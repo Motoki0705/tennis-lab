@@ -88,7 +88,7 @@ PATH_BOUNDARY = NonHydraPathBoundary(
             allow_role_root=True,
         ),
         BoundaryPathField(
-            "meiji_raw",
+            "match",
             PathRole.EXTERNAL_ASSET,
             PathDirection.INPUT,
             PathKind.DIRECTORY,
@@ -197,7 +197,7 @@ def _parser() -> argparse.ArgumentParser:
 
     build.add_argument("--web-windows", required=True, type=_project_path)
     build.add_argument("--web-windows-sha256", required=True)
-    build.add_argument("--meiji-raw", required=True, type=_project_path)
+    build.add_argument("--match", required=True, type=_project_path)
     build.add_argument("--output", type=_project_path, default=_DATASET)
 
     check.add_argument("--dataset", type=_project_path, default=_DATASET)
@@ -290,7 +290,7 @@ def main(argv: list[str] | None = None) -> None:
     )
     input_root = values.get("inputs")
     cache_root = values.get("cache")
-    raw_root = values.get("meiji_raw")
+    match_root = values.get("match")
     try:
         roots = RuntimePathRoots(
             project_root=PROJECT_ROOT,
@@ -301,7 +301,7 @@ def main(argv: list[str] | None = None) -> None:
             artifact_root=PROJECT_ROOT,
             output_root=output.parent if output is not None else PROJECT_ROOT,
             cache_root=cache_root if cache_root is not None else PROJECT_ROOT,
-            external_asset_root=raw_root if raw_root is not None else PROJECT_ROOT,
+            external_asset_root=match_root if match_root is not None else PROJECT_ROOT,
         )
         paths = PATH_BOUNDARY.validate(
             values, resolver=PathResolver(roots), independent_artifact_inputs=True
@@ -433,7 +433,7 @@ def main(argv: list[str] | None = None) -> None:
             sources,
             paths.declared("web_windows").path,
             args.web_windows_sha256,
-            paths.declared("meiji_raw").path,
+            paths.declared("match").path,
             paths.declared("output").path,
         )
     elif args.command == "verify":

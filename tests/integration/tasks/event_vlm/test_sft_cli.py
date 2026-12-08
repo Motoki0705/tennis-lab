@@ -1,10 +1,13 @@
 import json
+from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+import src.tasks.event_vlm.sft.release as sft_release
 from src.tasks.event_vlm.sft import __main__ as cli
+from src.tasks.event_vlm.sft.release import read_meiji_recording_hashes
 from src.tasks.event_vlm.sft.training import prepared, runner
 from src.tasks.event_vlm.sft.training.config import TrainingConfig
 from src.tasks.event_vlm.sft.training.text import render_tool_chat
@@ -56,6 +59,68 @@ def test_verify_resolves_project_relative_inputs_before_dispatch(
         ]
     )
     assert json.loads(capsys.readouterr().out) == {"held_out_teachers": 0}
+
+
+def test_assemble_uses_match_raw_with_the_fixed_recording_keys(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    inputs, campaign, windows, match = (
+        tmp_path / name for name in ("inputs", "campaign", "windows", "match_001")
+    )
+    for path in (inputs, campaign, windows, match / "raw"):
+        path.mkdir(parents=True)
+    media = b"The fixed camera recording"
+    (match / "raw/cam2.mp4").write_bytes(media)
+    (match / "match.json").write_text(json.dumps({"schema_version": 1, "match_id": "match_001"}))
+    monkeypatch.setattr(sft_release, "MEIJI_RECORDING_SHA256", {
+        "video_000/cam2": sha256(media).hexdigest(),
+    })
+    monkeypatch.setattr(cli, "PROJECT_ROOT", tmp_path)
+    sources = object()
+
+    def load(input_root: Path, campaign_root: Path) -> object:
+        assert (input_root, campaign_root) == (inputs, campaign)
+        return sources
+
+    def assemble(actual: object, web: Path, digest: str, match_root: Path, output: Path) -> None:
+        assert (actual, web, digest, match_root, output) == (
+            sources, windows, "b" * 64, match, tmp_path / "release",
+        )
+        assert read_meiji_recording_hashes(match_root, ["video_000/cam2"]) == {
+            "video_000/cam2": sha256(media).hexdigest()
+        }
+        with pytest.raises(ValueError, match="No fixed Meiji recording mapping"):
+            read_meiji_recording_hashes(match_root, ["video_001/cam2"])
+        with pytest.raises(ValueError, match="No fixed Meiji recording mapping"):
+            read_meiji_recording_hashes(tmp_path / "match_002", ["video_000/cam2"])
+
+    monkeypatch.setattr(cli.FrozenInputs, "load", staticmethod(load))
+    monkeypatch.setattr(cli, "assemble", assemble)
+    cli.main([
+        "assemble", "--inputs", "inputs", "--campaign", "campaign", "--web-windows", "windows",
+        "--web-windows-sha256", "b" * 64, "--match", "match_001", "--output", "release",
+    ])
+
+
+@pytest.mark.parametrize(
+    ("match_id", "media", "message"),
+    (
+        ("match_002", b"fixed camera", "Match registration ID"),
+        ("match_001", b"different camera", "SHA-256 mismatch.*cam2.mp4"),
+    ),
+)
+def test_fixed_sft_checks_registration_and_recording_bytes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, match_id: str, media: bytes, message: str,
+) -> None:
+    match = tmp_path / "match_001"
+    (match / "raw").mkdir(parents=True)
+    (match / "raw/cam2.mp4").write_bytes(media)
+    (match / "match.json").write_text(json.dumps({"schema_version": 1, "match_id": match_id}))
+    monkeypatch.setattr(sft_release, "MEIJI_RECORDING_SHA256", {
+        "video_000/cam2": sha256(b"fixed camera").hexdigest(),
+    })
+    with pytest.raises(ValueError, match=message):
+        read_meiji_recording_hashes(match, ["video_000/cam2"])
 
 
 def test_web_windows_rejects_a_file_as_a_preparation_root_before_dispatch(

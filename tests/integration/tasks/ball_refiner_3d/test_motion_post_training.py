@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 
 import numpy as np
@@ -17,6 +17,7 @@ from src.tasks.ball_refiner_3d.model_io.checkpoint import CHECKPOINT_SCHEMA
 from src.tasks.ball_refiner_3d.models.generators.regression import RegressionRefiner
 from src.tasks.ball_refiner_3d.post_training.dataset import (
     PREPARED_SCHEMA,
+    PreparedDataset,
     prepare_clip,
     save_clip,
     sha256_file,
@@ -26,10 +27,15 @@ from src.tasks.ball_refiner_3d.post_training.motion import BodySkeleton
 from src.tasks.ball_refiner_3d.scripts.post_train import main
 from src.tennis_scene.archive import load_scene_result, save_scene_result
 from src.tennis_scene.ball_event_schema import ball_event_metadata
+from src.tennis_scene.human_annotation.timeline import source_frame_index
 from src.tennis_scene.match_layout import MatchLayout
+from src.tennis_scene.match_manifest import generate_match_manifest
+from src.tennis_scene.pipeline.storage.clip_store import ClipStore
+from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
+from src.tennis_scene.pipeline.storage.scene_export import export_scene
 from src.tennis_scene.schema import SceneResult
 from src.utils.io import write_json_atomic
-from tests.support.tennis_scene.video_dataset import write_clip_metadata
+from tests.support.tennis_scene.video_dataset import add_clip
 
 pytestmark = pytest.mark.integration
 
@@ -189,189 +195,149 @@ def test_motion_runner_uses_worktree_links_and_scores_two_label_sources(
         assert prediction["event_logits"].shape == (scene.num_frames, 3)
 
 
-def test_meiji_post_training_reads_match_labels_instead_of_scene_event_columns(tmp_path: Path) -> None:
-    from src.tasks.ball_refiner_3d.post_training.dataset import (
-        INDEPENDENT_TEST,
-        MeijiBenchmark,
-    )
-    from src.tennis_scene.ball_event_labels import (
-        EVENT_CLASSES_V4,
-        EVENT_SUBTYPES_V4,
-    )
-    from src.tennis_scene.ball_event_schema import ball_event_metadata
+@pytest.mark.parametrize("problem", (None, "shared-source-frame", "reference-in-val"))
+def test_prepare_reads_match_labels_and_the_adopted_scene(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, problem: str | None,
+) -> None:
+    import src.tasks.ball_refiner_3d.post_training.dataset as dataset
 
-    root = tmp_path / "scene_archive"
-    match = MatchLayout(tmp_path / "match_001")
-    clips_rows = []
-    train_ids: list[str] = []
-    val_ids: list[str] = []
-    test_ids: list[str] = list(sorted(INDEPENDENT_TEST))
-    all_ids = [match.clip_id(f"clip_{i:03d}") for i in range(69)]
-    rest = [c for c in all_ids if c not in INDEPENDENT_TEST]
-    test_ids.extend(rest[:5])
-    val_ids.extend(rest[5:16])
-    train_ids.extend(rest[16:])
+    layout = MatchLayout(tmp_path / "match_001")
+    test_names = [f"clip_{index:03d}" for index in range(90, 97)]
+    splits = {"train": ["clip_000"], "val": ["clip_001"], "test": test_names}
+    reference_names = set(test_names[1:])
+    if problem == "reference-in-val":
+        reference_names.remove(test_names[-1])
+        reference_names.add("clip_001")
+    monkeypatch.setattr(dataset, "SPLIT_COUNTS", {role: len(names) for role, names in splits.items()})
+    skeleton = BodySkeleton(np.zeros((22, 3), np.float32), np.arange(22, dtype=np.int32) - 1)
+    monkeypatch.setattr(BodySkeleton, "load", staticmethod(lambda _path: skeleton))
+    smplx = tmp_path / "neutral.npz"
+    smplx.write_bytes(b"fixture neutral model")
+    template = _archive(tmp_path / "scene.npz")
+    write_json_atomic(layout.evaluation_splits_json, {
+        "schema_version": 1, "match_id": layout.match_id, "splits": splits,
+    })
 
-    frames = 12
-    frame_valid: NDArray[np.bool_] = np.ones(frames, dtype=np.bool_)
-    joints_valid: NDArray[np.bool_] = np.zeros((1, frames, 17), dtype=np.bool_)
-    ann_sha = "c" * 64
-    for idx, match_clip_id in enumerate(all_ids):
-        name = f"clip_{idx:03d}"
-        clip_id = "video_000/" + name
-        write_clip_metadata(
-            match.root, match_clip_id, frames=frames, cameras=2, fps=60.0, width=640, height=360
+    for index, name in enumerate(clip for names in splits.values() for clip in names):
+        clip_id = layout.clip_id(name)
+        scene = replace(template, metadata={**template.metadata, "dataset_clip_id": clip_id})
+        add_clip(
+            layout.root, clip_id, frames=scene.num_frames, fps=scene.fps,
+            width=scene.width, height=scene.height, cameras=2,
         )
-        match_clip = match.clip_json(name)
-        timeline = json.loads(match_clip.read_bytes())
-        timeline.update(global_start_sec=float(idx * 10), global_end_sec=float(idx * 10 + frames / 60.0))
-        write_json_atomic(match_clip, timeline)
-        clip_dir = root / "videos" / "video_000" / "clips" / f"clip_{idx:03d}"
-        clip_dir.mkdir(parents=True)
-        clip_json = clip_dir / "clip.json"
-        clip_json.write_text(
-            json.dumps(
-                {
-                    "clip_id": clip_id,
-                    "video_id": "video_000",
-                    "fps": 60.0,
-                    "num_frames": frames,
-                    "global_start_sec": float(idx * 10),
-                    "global_end_sec": float(idx * 10 + frames / 60.0),
-                }
-            )
-        )
-        scene_index = clip_dir / "scene" / "scene.json"
-        scene_index.parent.mkdir(parents=True)
-        scene_index.write_text("{}")
-        archive = clip_dir / "scene" / "exports" / "scene.npz"
-        if idx == 0:
-            scene = SceneResult(
-                frames,
-                60.0,
-                640,
-                360,
-                np.zeros((2, frames, 14, 2), np.float32),
-                np.ones((2, frames, 14), np.float32),
-                np.zeros((1, frames, 3), np.float32),
-                np.zeros((1, frames), np.float32),
-                ball_uv=np.zeros((2, frames, 2), np.float32),
-                ball_vis=np.ones((2, frames), dtype=np.bool_),
-                ball_3d=np.zeros((frames, 3), np.float32),
-                ball_3d_valid=frame_valid,
-                ball_rejection_code=np.zeros(frames, np.uint8),
-                human_kp_2d=np.zeros((1, 2, frames, 17, 2), np.float32),
-                human_kp_vis=np.ones((1, 2, frames, 17), np.float32),
-                player_track_ids=np.array([12], np.int32),
-                player_kp_3d=np.zeros((1, frames, 17, 3), np.float32),
-                player_kp_3d_vis=joints_valid,
-                player_kp_3d_rejection_code=np.ones((1, frames, 17), np.uint8),
-                player_observed=np.ones((1, frames), dtype=np.bool_),
-                player_valid=np.ones((1, frames), dtype=np.bool_),
-                player_rejection_code=np.zeros((1, frames), np.uint8),
-                player_heading_valid=np.zeros((1, frames), dtype=np.bool_),
-                player_smpl_valid=np.zeros((1, frames), dtype=np.bool_),
-                metadata={
-                    "scene_schema_version": 4,
-                    "dataset_clip_id": clip_id,
-                    "court_reference": {},
-                    "ball_events": ball_event_metadata(
-                        "annotation",
-                        {
-                            "code_commit": "a" * 40,
-                            "annotation_sha256": ann_sha,
-                            "labeler": "codex",
-                            "labeler_original": "Codex",
-                        },
-                        scene_version=4,
-                    ),
-                },
-                ball_event_frame=np.array([2], np.int32),
-                ball_event_kind=np.array([EVENT_CLASSES_V4.index("shot")], np.uint8),
-                ball_event_coverage=np.ones(frames, dtype=np.bool_),
-                ball_event_status=np.array([0], np.uint8),
-                ball_event_frame_uncertainty=np.array([1], np.uint8),
-                ball_event_subtype=np.array(
-                    [EVENT_SUBTYPES_V4.index("serve_overhead")], np.uint8
+        clip_json = layout.clip_json(name)
+        clip = json.loads(clip_json.read_bytes())
+        start = float(index)
+        stop = start + scene.num_frames / scene.fps
+        if problem == "shared-source-frame" and index < 2:
+            boundary = (scene.num_frames - 0.4) / scene.fps
+            start, stop = (0.0, boundary) if index == 0 else (boundary, boundary + scene.num_frames / scene.fps)
+        clip.update(global_start_sec=start, global_end_sec=stop)
+        for camera in clip["cameras"]:
+            offset = 0.7 / scene.fps if camera["camera_id"] == "cam0" else 0.0
+            camera.update(
+                offset_sec=offset,
+                source_frame_start=source_frame_index(
+                    start, offset_sec=offset, fps=scene.fps, frame_count=1000,
                 ),
-                ball_event_side=np.array([-1], np.int8),
+                source_frame_end=source_frame_index(
+                    start + (scene.num_frames - 1) / scene.fps,
+                    offset_sec=offset, fps=scene.fps, frame_count=1000,
+                ),
             )
-            save_scene_result(scene, archive)
-        clips_rows.append(
-            {
-                "clip_id": clip_id,
-                "fps": 60.0,
-                "frames": frames,
-                "cameras": [
-                    {"camera_id": "cam0", "sha256": "d" * 64},
-                    {"camera_id": "cam1", "sha256": "e" * 64},
-                ],
-                "players": {"track_ids": [12]},
-                "clip_json": {
-                    "path": str(clip_json.relative_to(root)),
-                    "sha256": sha256_file(clip_json),
-                },
-                "scene": {
-                    "path": str(scene_index.relative_to(root)),
-                    "sha256": sha256_file(scene_index),
-                },
-                "exports": {
-                    "scene/scene": {
-                        "path": str(archive.relative_to(root)),
-                        "sha256": sha256_file(archive) if archive.exists() else "0" * 64,
-                    },
-                    "scene/metadata": {
-                        "path": str(archive.with_suffix(".metadata.json").relative_to(root)),
-                        "sha256": sha256_file(archive.with_suffix(".metadata.json"))
-                        if archive.exists()
-                        else "0" * 64,
-                    },
-                },
-                "ball_events": {"annotation_sha256": ann_sha},
-            }
+        if problem == "shared-source-frame" and index < 2:
+            edge = "source_frame_end" if index == 0 else "source_frame_start"
+            assert clip["cameras"][0][edge] == 12
+            assert clip["cameras"][1][edge] == (11 if index == 0 else 12)
+        write_json_atomic(clip_json, clip)
+        media = {
+            camera: sha256_file(layout.clip_video(name, camera))
+            for camera in clip["camera_ids"]
+        }
+        videos = [
+            {"camera_id": camera, "path": layout.relative(layout.clip_video(name, camera)),
+             "sha256": digest, "fps": scene.fps, "num_frames": scene.num_frames,
+             "width": scene.width, "height": scene.height}
+            for camera, digest in media.items()
+        ]
+        root = layout.clip_scene_dir(name)
+        store = ClipStore(root, {"clip_id": clip_id, "videos": videos})
+        artifact = store.publish(
+            "scene_assembly", scene, ArtifactCodec(SceneResult),
+            schema="scene_result", version=scene.schema_version, identity={"task": "assembly"},
+            dependencies={}, provenance={},
         )
-    manifest_path = root / "manifest.json"
-    manifest_path.write_text(
-        json.dumps(
-            {
-                "schema": "tennis_multiview_benchmark_v1",
-                "scene_schema_version": 4,
-                "base": {
-                    "manifest_sha256": "1" * 64,
-                    "v2_manifest_sha256": "2" * 64,
-                },
-                "clips": clips_rows,
-            }
-        )
-    )
-    write_json_atomic(match.evaluation_splits_json, {
-        "schema_version": 1, "match_id": match.match_id,
-        "splits": {
-            role: [clip.split("/")[1] for clip in ids]
-            for role, ids in (("train", train_ids), ("val", val_ids), ("test", test_ids))
-        },
-    })
-    annotation = match.ball_events_json("clip_000")
-    write_json_atomic(annotation, {
-        "schema_version": 1, "clip_id": "match_001/clip_000", "created_by": "Codex gpt-6.2-sol",
-        "fps": 60.0, "num_frames": frames,
-        "media_sha256": {"cam0": "d" * 64, "cam1": "e" * 64}, "player_hint_camera": None,
-        "events": [
-            {"id": "bounce", "kind": "bounce", "subtype": "bounce", "frame": 7, "frame_uncertainty": 0,
-             "status": "certain", "cameras": ["cam1"], "evidence": "First bounce."},
-        ],
-        "unlabelable": [{"start": 8, "end": 9, "reason": "Hidden."}], "excluded_events": [],
-        "point_outcome": {"created_by": "Codex gpt-6.2-sol", "terminal_cause": "unknown", "serve_attempts": []},
-    })
+        archive = export_scene(store, scene, artifact, node="scene_assembly")
+        config = root / "configs" / "pipeline.yaml"
+        config.parent.mkdir()
+        config.write_text("device: cpu\n")
+        write_json_atomic(root / "annotation.json", {
+            "clip_id": clip_id, "clip_manifest_sha256": sha256_file(clip_json),
+            "media_sha256": media, "scene_index": "scene.json",
+            "scene_result": archive.relative_to(root).as_posix(),
+            "pipeline_config": config.relative_to(root).as_posix(),
+        })
+        write_json_atomic(layout.ball_events_json(name), {
+            "schema_version": 1, "clip_id": clip_id, "created_by": "fixture",
+            "fps": scene.fps, "num_frames": scene.num_frames, "media_sha256": media,
+            "player_hint_camera": None,
+            "events": [
+                {"id": "bounce", "kind": "bounce", "subtype": "bounce", "frame": 7,
+                 "frame_uncertainty": 0, "status": "certain", "cameras": ["cam1"],
+                 "evidence": "First bounce."},
+            ],
+            "unlabelable": [{"start": 8, "end": 9, "reason": "Hidden."}],
+            "excluded_events": [],
+            "point_outcome": {"created_by": "fixture", "terminal_cause": "unknown", "serve_attempts": []},
+        })
+        if name in reference_names:
+            write_json_atomic(layout.evaluation_dir / "independent_ball_events" / f"{name}.json", {
+                "schema": "tennis_scene.independent_ball_event_labels.v1",
+                "source": "ai", "role": "scoring", "clip_id": clip_id,
+                "fps": scene.fps, "frames": scene.num_frames, "media_sha256": media,
+                "events": [{"frame": 6, "kind": "bounce", "status": "certain"}],
+                "unlabelable": [],
+            })
 
-    bench = MeijiBenchmark.load(root, sha256_file(manifest_path), match_directory=match.root)
-    assert bench.scene_schema_version == 4
-    assert bench.base_sha256 == "2" * 64
-    assert set(bench.splits["test"]) == set(test_ids)
-    loaded = bench.scene("match_001/clip_000")
-    assert loaded.schema_version == 4
-    assert loaded.ball_event_frame is not None and loaded.ball_event_frame.tolist() == [2]
-    labels, digest = bench.labels("match_001/clip_000")
-    assert labels.events == (Event(7, "bounce", "certain", True, "bounce"),)
-    assert np.flatnonzero(~labels.coverage).tolist() == [8, 9]
-    assert digest == sha256_file(annotation)
+    manifest_sha = generate_match_manifest(layout.root)["manifest_sha256"]
+    checksums_sha = sha256_file(layout.checksums)
+    output = tmp_path / "prepared"
+    args = [
+        "prepare", "--match-directory", str(layout.root), "--manifest-sha256", manifest_sha,
+        "--smplx", str(smplx), "--output", str(output), "--checksums-sha256",
+    ]
+    with pytest.raises(ValueError, match="pinned input"):
+        main([*args, "0" * 64])
+    assert not output.exists()
+
+    errors = {
+        "shared-source-frame": "Source frames overlap across splits.*raw/cam0.mp4",
+        "reference-in-val": "six independent scoring labels.*test split",
+    }
+    if problem is not None:
+        with pytest.raises(ValueError, match=errors[problem]):
+            main([*args, checksums_sha])
+        assert not output.exists()
+        return
+
+    threads = torch.get_num_threads()
+    try:
+        main([*args, checksums_sha])
+    finally:
+        torch.set_num_threads(threads)
+    prepared = PreparedDataset.load(output, sha256_file(output / "inputs.json"), manifest_sha)
+    assert prepared.inputs["match_checksums_sha256"] == checksums_sha
+    assert prepared.inputs["splits"] == {
+        role: [layout.clip_id(name) for name in names] for role, names in splits.items()
+    }
+    test_clips = prepared.split("test")
+    assert {
+        clip.clip_id for clip in test_clips if clip.reference is not None
+    } == {layout.clip_id(name) for name in reference_names}
+    test_clip = test_clips[-1]
+    assert test_clip.labels.events == (Event(7, "bounce", "certain", True, "bounce"),)
+    assert np.flatnonzero(~test_clip.labels.coverage).tolist() == [8, 9]
+    assert test_clip.reference is not None
+    assert test_clip.reference.events == (Event(6, "bounce", "certain", True, None),)
+    np.testing.assert_array_equal(test_clip.motion.ball_m[2], [1, -3, 2])
+    assert test_clip.motion.track_ids == (5, None, None, None)

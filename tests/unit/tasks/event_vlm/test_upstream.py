@@ -79,3 +79,6 @@ def test_archived_prediction_inventory_joins_match_splits(tmp_path: Path) -> Non
         _load_upstream_manifest(
             path, digest, {**splits, "train": splits["test"], "test": splits["train"]}
         )
+    for clip_id in ("match_002/clip_000", "match_001/clip_069"):
+        with pytest.raises(ValueError, match="No fixed Meiji clip mapping"):
+            _load_upstream_manifest(path, digest, {**splits, "train": [clip_id]})
