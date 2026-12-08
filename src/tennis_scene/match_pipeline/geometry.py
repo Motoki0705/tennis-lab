@@ -2,15 +2,20 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
+import logging
 from dataclasses import replace
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING
 
 from src.tasks.court_detection.geometry.video_drift import DriftConfig
+from src.tasks.court_detection.inference.regions import iter_legacy_court_regions
 from src.tennis_scene.match_layout import MatchLayout
-from src.tennis_scene.pipeline.components.court.court_kp import CourtKPResult
+from src.tennis_scene.pipeline.components.court.court_kp import (
+    CourtKPModule,
+    read_court_frame,
+)
 from src.tennis_scene.pipeline.orchestration.clip_inputs import PreparedDatasetClip
 from src.tennis_scene.pipeline.provenance.video_artifact import VideoArtifactConfig
 from src.tennis_scene.pipeline.recipes.standard import standard_definition
@@ -19,6 +24,8 @@ from src.tennis_scene.pipeline.runtime.execution_plan import (
     ClipExecution,
     ExecutionPlan,
 )
+from src.tennis_scene.pipeline.runtime.inference_runtime import InferenceRuntime
+from src.tennis_scene.pipeline.runtime.model_assets import asset_hashes
 from src.tennis_scene.pipeline.runtime.runner import PlanExecutor
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.tennis_scene.pipeline.video_court.diagnostics import (
@@ -44,9 +51,12 @@ from .progress import StageResult
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
+    from src.tasks.court_detection.inference.predictor import CourtPredictor
     from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
     from src.tennis_scene.pipeline.contracts import ClipSource
     from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef
+
+LOG = logging.getLogger(__name__)
 
 
 def artifact_files(root: Path, reference: ArtifactRef) -> tuple[Path, ...]:
@@ -114,41 +124,46 @@ def seed_courts(
     workspace: Path,
     code: str,
 ) -> StageResult:
-    paths = [
-        workspace / f"{camera}.json" for camera in clips[0].media.source.camera_ids
-    ]
-    with TemporaryDirectory(prefix=".court-frames-", dir=workspace) as temporary:
-        executor = execute(
-            clips,
-            runtime,
-            code=code,
-            store_path=lambda clip: Path(temporary) / clip.inputs.record.clip_name,
-            targets=lambda source: tuple(
-                f"court_detection/{camera}" for camera in source.camera_ids
-            ),
-        )
-        for path, camera in zip(paths, clips[0].media.source.camera_ids, strict=True):
+    first = clips[0].media.source
+    paths = []
+    component = CourtKPModule(runtime.court_kp)
+    node = (match.match_id, "court_seeds")
+    inference = InferenceRuntime(
+        {node: component.model_specs()},
+        expected_assets={node: asset_hashes(component.asset_identities())},
+    )
+    with inference, inference.node(node) as models:
+        predictor: CourtPredictor = models.borrow("court")
+        for camera in first.camera_ids:
             rows = []
+            source_frames = {}
             for clip in clips:
                 source = clip.media.source
-                key = (source.clip_id, f"court_detection/{camera}")
-                result: CourtKPResult = executor.output(key)
-                if result.diagnostics is None:
-                    raise ValueError(
-                        f"{source.clip_id}/{camera}: court detector returned no geometry"
-                    )
-                frame = result.diagnostics["cameras"][0]["frames"][0]
-                rows.append(
-                    {
-                        "candidate_id": f"{source.clip_id}/{camera}/0",
-                        "clip_id": source.clip_id,
-                        "frame_index": 0,
-                        "matrix": frame.get("homography_court_metres_to_image_pixels"),
-                        "model_accepted": frame["status"] == "ok",
-                        "region_xyxy": [0, 0, *source.size],
-                        "source_sha256": source.video(camera).sha256,
-                    }
+                video = source.video(camera)
+                rgb = read_court_frame(video)
+                rgb_digest = hashlib.sha256(rgb.tobytes()).hexdigest()
+                source_frames[f"{source.clip_id}/0"] = {
+                    "media_sha256": video.sha256,
+                    "rgb_sha256": rgb_digest,
+                }
+                evaluations = iter_legacy_court_regions(
+                    predictor, rgb, runtime.court_kp.region_search
                 )
+                for index, (prediction, diagnostic) in enumerate(evaluations):
+                    geometry = prediction.cropped.homography
+                    matrix = None if geometry is None else geometry.matrix
+                    rows.append(
+                        {
+                            "candidate_id": f"{source.clip_id}/{camera}/region_{index:02d}",
+                            "clip_id": source.clip_id,
+                            "frame_index": 0,
+                            "matrix": None if matrix is None else matrix.tolist(),
+                            "model_accepted": diagnostic["accepted"],
+                            "region_xyxy": diagnostic["region_xyxy"],
+                            "source_sha256": rgb_digest,
+                        }
+                    )
+            path = workspace / f"{camera}.json"
             write_json_atomic(
                 path,
                 {
@@ -156,14 +171,26 @@ def seed_courts(
                     "dataset_id": match.match_id,
                     "video_id": match.match_id,
                     "camera_id": camera,
-                    "size_wh": list(clips[0].media.source.size),
+                    "size_wh": list(first.size),
                     "provenance": {
                         "implementation": code,
-                        "coordinate_convention": "full_frame_pixels",
+                        "coordinate_convention": "crop_pixels",
+                        "source_frames": source_frames,
                     },
                     "candidates": rows,
                 },
             )
+            paths.append(path)
+            LOG.info(
+                "Court seeds %s: %d crops, %d fitted, %d accepted by the model gate",
+                camera,
+                len(rows),
+                sum(row["matrix"] is not None for row in rows),
+                sum(bool(row["model_accepted"]) for row in rows),
+            )
+    for clip in clips:
+        clip.inputs.snapshot.assert_unchanged()
+        clip.media.snapshot.assert_unchanged()
     return StageResult(tuple(paths))
 
 
@@ -213,6 +240,13 @@ def build_court(
         False,
     )
     common = prepare_video_court(config, resolver, code_identity=code)
+    failed = {
+        camera_id: camera["diagnostics"]["reasons"]
+        for camera_id, camera in common.cameras.items()
+        if camera["status"] != "accepted"
+    }
+    if failed:
+        raise ValueError(f"Shared court estimation failed for cameras: {failed}")
     sources = tuple(clip.media.source for clip in clips)
     frames = {
         source.clip_id: list(sample_indices(source.num_frames, [4], 5))

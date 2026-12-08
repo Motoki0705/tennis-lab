@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import shutil
 from dataclasses import replace
@@ -11,6 +12,10 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
+from src.tasks.court_detection.geometry.video_shared.candidates import (
+    read_frozen_candidates,
+)
+from src.tasks.court_detection.inference import regions
 from src.tennis_scene.analytics.ingest.match_reader import read_annotated_match
 from src.tennis_scene.ball_events.annotation import read_event_annotation
 from src.tennis_scene.human_annotation.project import (
@@ -23,21 +28,28 @@ from src.tennis_scene.match_layout import MatchLayout
 from src.tennis_scene.match_manifest import verify_match_manifest
 from src.tennis_scene.match_pipeline import __main__ as command
 from src.tennis_scene.match_pipeline import events as event_stage
+from src.tennis_scene.match_pipeline import geometry as geometry_stage
 from src.tennis_scene.match_pipeline.events import EventEstimate, make_annotation
 from src.tennis_scene.match_pipeline.progress import StageResult
 from src.tennis_scene.pipeline.components.events.event_detection import (
     EventDetectionConfig,
 )
 from src.tennis_scene.pipeline.imports.scene_events import replay_scene_events
+from src.tennis_scene.pipeline.runtime.inference_runtime import ModelSpec
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from src.tennis_scene.pipeline.storage.scene_export import export_scene
 from src.tennis_scene.schema import SceneResult
+from src.utils.checksum import dual_sha256
 from src.utils.io import json_value, write_json_atomic
-from src.utils.video import VideoWriter
+from src.utils.video import VideoWriter, read_video_frame
+from tests.unit.tasks.court_detection.inference.test_unified_predictor import (
+    geometry_prediction,
+)
 from tests.unit.tennis_scene.conftest import v2_scene as v2_scene
 
-CLIP = "clip_000"
+CLIPS = ("clip_000", "clip_001", "clip_002")
+CLIP = CLIPS[0]
 CAMERAS = ("cam0", "cam1", "cam2")
 
 
@@ -45,8 +57,11 @@ def _source(layout: MatchLayout) -> None:
     layout.raw_dir.mkdir(parents=True)
     for index, camera in enumerate(CAMERAS):
         with VideoWriter(layout.raw_video(camera), fps=30000 / 1001) as writer:
-            for value in (20, 80, 160, 230):
-                writer.write_frame(np.full((48, 64, 3), value + index, np.uint8))
+            for value in (20, 80, 160, 210) * len(CLIPS):
+                pixel = np.array(
+                    [value + index, value + index + 9, value + index + 35], np.uint8
+                )
+                writer.write_frame(np.broadcast_to(pixel, (48, 64, 3)).copy())
     save_annotation(
         layout,
         HumanAnnotationProject(
@@ -54,7 +69,10 @@ def _source(layout: MatchLayout) -> None:
             sources=[
                 ClipSource(layout.raw_video(camera), camera, 0.0) for camera in CAMERAS
             ],
-            clips=[Clip(CLIP, 0.0, 0.1, key=CLIP)],
+            clips=[
+                Clip(name, section * 0.14, section * 0.14 + 0.1, key=name)
+                for section, name in enumerate(CLIPS)
+            ],
         ),
     )
 
@@ -180,6 +198,7 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     v2_scene: SceneResult,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     source = MatchLayout(tmp_path / "match_001")
     output = MatchLayout(tmp_path / "output" / "match_001")
@@ -228,9 +247,36 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
         ),
     )
 
+    monkeypatch.setattr(
+        regions, "region_proposals", lambda _: ((0, 0, 64, 48), (11, 7, 63, 46))
+    )
+
+    def predict(crop, **_options):
+        status = "joint_optimization_failed" if crop.shape[1] == 64 else "ok"
+        return geometry_prediction(status=status)
+
+    court_model = ModelSpec(
+        "court",
+        {},
+        "fixture",
+        "cpu",
+        "float32",
+        {},
+        lambda: SimpleNamespace(predict=predict),
+    )
+    monkeypatch.setattr(
+        geometry_stage.CourtKPModule, "model_specs", lambda _: {"court": court_model}
+    )
+    monkeypatch.setattr(geometry_stage.CourtKPModule, "asset_identities", lambda _: {})
+
+    def seed(*args) -> StageResult:
+        calls.append("seed_courts")
+        return geometry_stage.seed_courts(*args)
+
+    monkeypatch.setattr(command, "seed_courts", seed)
+
     # These steps normally need the learned models and camera calibration.
     for stage in (
-        "seed_courts",
         "build_court",
         "observe",
         "build_court_side",
@@ -250,7 +296,7 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
 
     def ball(layout, clip_source, **_kwargs) -> StageResult:
         calls.append("annotate_ball")
-        path = layout.ball_positions_json(CLIP)
+        path = layout.ball_positions_json(layout.clip_name(clip_source.clip_id))
         write_json_atomic(path, {"clip_id": clip_source.clip_id})
         return StageResult((path,), {"model": "fixture"})
 
@@ -297,9 +343,12 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
 
     def link(_layout, clips, _runtime, _code) -> StageResult:
         calls.append("link_identities")
-        (clip,) = clips
-        assert output.ball_events_json(CLIP).exists()
-        return _install_scene(clip, v2_scene)
+        assert all(output.ball_events_json(name).exists() for name in CLIPS)
+        return StageResult(
+            tuple(
+                file for clip in clips for file in _install_scene(clip, v2_scene).files
+            )
+        )
 
     monkeypatch.setattr(command, "annotate_ball", ball)
     monkeypatch.setattr(command, "annotate_events", events)
@@ -314,17 +363,44 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
         "true",
     ]
 
+    assert command.main([*args, "--clip", CLIPS[0], "--clip", CLIPS[1]]) == 1
+    assert "Shared court fitting requires at least 3 clips" in caplog.text
+    assert not output.root.exists()
     assert command.main(args) == 1
-    ledger = output.root.parent / ".match_001-build" / "progress.json"
+    workspace = output.root.parent / ".match_001-build"
+    ledger = workspace / "progress.json"
     assert (
         json.loads(ledger.read_text())["stages"]["ball_events/clip_000"]["reason"]
         == "fixture interruption"
     )
     assert not output.manifest_json.exists()
+    camera = CAMERAS[0]
+    seed_path = workspace / "court" / f"{camera}.json"
+    manifest = json.loads(seed_path.read_text())
+    clip_ids = tuple(output.clip_id(name) for name in CLIPS)
+    seeds = read_frozen_candidates(
+        seed_path,
+        sha256=dual_sha256(seed_path),
+        dataset_id=output.match_id,
+        video_id=output.match_id,
+        camera_id=camera,
+        size_wh=(64, 48),
+        clip_ids=clip_ids,
+    )
+    assert tuple(seed.clip_id for seed in seeds) == clip_ids
+    assert all(not seed.model_accepted for seed in seeds)
+    assert sum(row["matrix"] is None for row in manifest["candidates"]) == len(CLIPS)
+    np.testing.assert_array_equal(seeds[0].matrix, [[1, 0, 11], [0, 1, 7], [0, 0, 1]])
+    media = output.clip_video(CLIP, camera)
+    rgb = read_video_frame(media, 0).frame[..., ::-1]
+    assert manifest["provenance"]["source_frames"][f"{clip_ids[0]}/0"] == {
+        "media_sha256": dual_sha256(media),
+        "rgb_sha256": hashlib.sha256(rgb.tobytes()).hexdigest(),
+    }
     state["interrupt"] = False
     assert command.main(args) == 0
-    assert verify_match_manifest(output.root)["clips"] == 1
-    (adopted,) = read_annotated_match(output.root, verify_exports=True).clips
+    assert verify_match_manifest(output.root)["clips"] == len(CLIPS)
+    adopted, *_ = read_annotated_match(output.root, verify_exports=True).clips
     assert [(event.source_event_id, event.frame) for event in adopted.events] == [
         ("serve", 0),
         ("net", 2),
@@ -335,12 +411,13 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
         "build_court",
         "observe",
         "build_court_side",
-        "candidates_and_tracks",
+        *(["candidates_and_tracks"] * len(CLIPS)),
         "build_upstream_scenes",
-        "annotate_ball",
+        *(["annotate_ball"] * len(CLIPS)),
         "triangulate",
         "annotate_events",
         "annotate_events",
+        *(["triangulate", "annotate_events"] * (len(CLIPS) - 1)),
         "build_tracked_scenes",
         "adopt_tracked_scenes",
         "publish_events",
@@ -364,4 +441,4 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
     assert command.main([*args, "--export-crf", "18"]) == 1
     output.clip_video(CLIP, "cam2").write_bytes(b"changed")
     assert command.main(args) == 1
-    assert calls.count("annotate_ball") == 1
+    assert calls.count("annotate_ball") == len(CLIPS)

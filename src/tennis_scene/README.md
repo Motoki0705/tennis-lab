@@ -25,6 +25,7 @@ GVHMRの身体復元を組み合わせてSceneResultを作ります。根拠不�
    同一の試合ルートに元映像もコピーするため、出力先に元映像と全段の成果物を置ける容量が必要です。
    ボール注釈の保存枠は `--annotation-storage-mib` で指定します。既定は3072 MiBです。
    `--clip clip_NNN` を繰り返すと、選んだ区間だけを含む別の試合出力を作ります。
+   共有コートの白線を3クリップ以上で照合するため、試合に含める区間は3件以上必要です。
 
 3. `match_manifest verify` で `manifest.json` と `SHA256SUMS` を検証します。
    [終了原因レビュー](human_annotation/README.md#ポイント終了原因の確認)で映像と AI 推定を照合します。

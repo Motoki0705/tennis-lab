@@ -352,7 +352,7 @@ def main(argv: list[str] | None = None) -> int:
         "--clip",
         action="append",
         metavar="CLIP_NAME",
-        help="Select a clip for a separate output match",
+        help="Select clips for a separate output match (shared court fitting requires at least three)",
     )
     parser.add_argument("--export-fps", type=float)
     parser.add_argument("--export-width", type=int)

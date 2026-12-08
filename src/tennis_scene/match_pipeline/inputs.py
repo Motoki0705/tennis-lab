@@ -9,6 +9,7 @@ from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from src.tasks.court_detection.geometry.video_shared.fit import SharedPaintConfig
 from src.tennis_scene.evaluation.match import EvaluationSplits, MatchEvaluationSplits
 from src.tennis_scene.human_annotation.export import (
     ClipExportPlan,
@@ -44,6 +45,9 @@ def input_snapshot(
     keys = list(by_key) if selected is None else selected
     if not keys or len(set(keys)) != len(keys) or set(keys) - by_key.keys():
         raise ValueError("Select distinct registered clip names")
+    minimum = SharedPaintConfig().min_clips_per_line
+    if len(keys) < minimum:
+        raise ValueError(f"Shared court fitting requires at least {minimum} clips")
     project = replace(
         project, clips=[clip for clip in project.clips if clip.clip_key in keys]
     )
