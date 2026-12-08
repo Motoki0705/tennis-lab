@@ -14,13 +14,13 @@
 
 対応数は公開worker3ファイルのあるターンを分母にしたものです。イベントのみのターンを加えた和集合とは分けます。対応イベントの存在は、親判断の記録・受入・網羅性を保証しません。
 
-直近の観測（受入の判定とは別）: [結果 7417](../../../activity-e49e01c1f9f549c7845d92172fbf2886/README.md#record-22c4e2f4a43346b998482fbd4cdaad7f) failure / machine: worker&#95;logs.receive: delegation&#95;key=d-6e0a804a433b4185a31f6dcc0d26d1ea / ターン: 3 / 状態: blocked<br>[行動 7418](../../../activity-e49e01c1f9f549c7845d92172fbf2886/README.md#record-855a99a942c64f7facbb4a332dedd0ae) 記録 / 終了（成果受入とは別）
+直近の観測（受入の判定とは別）: [結果 62](../../../activity-e49e01c1f9f549c7845d92172fbf2886/README.md#record-22c4e2f4a43346b998482fbd4cdaad7f) failure / machine: worker&#95;logs.receive: delegation&#95;key=d-6e0a804a433b4185a31f6dcc0d26d1ea / ターン: 3 / 状態: blocked<br>[行動 63](../../../activity-e49e01c1f9f549c7845d92172fbf2886/README.md#record-855a99a942c64f7facbb4a332dedd0ae) 記録 / 終了（成果受入とは別）
 
 ## 活動別の結果と判断
 
 | 対象・期間 | 件数と未確認 | 最新の記録 |
 | --- | --- | --- |
-| [worker&#95;logs.receive / 担当issue &#35;2757](../../../activity-e49e01c1f9f549c7845d92172fbf2886/README.md)<br>2026-11-28T17:22:44.891965+00:00 〜 2026-11-28T17:22:44.971166+00:00 | 3 記録 / 判断 0 件。失敗・拒否の結果: 1 件。未判断の結果: 1 件。親の確認未記録: 1 件。判断済み未実行の計画: 0 件。記録不足の最終報告: 0 件（結果イベント単位）。最終報告の観測対象外: 0 件（結果イベント単位）。<br>公開workerログ: 0 ターン（分母）。対応イベントあり: 0 ターン / 対応イベントなし: 0 ターン。イベントのみ: 1 ターン。和集合: 1 ターン。最終報告なし（終了・欠落の根拠あり）: 0 ターン。稼働中: 0 ターン。終了未確認: 0 ターン。最終報告あり・公開保留: 1 ターン。 | [結果 7417](../../../activity-e49e01c1f9f549c7845d92172fbf2886/README.md#record-22c4e2f4a43346b998482fbd4cdaad7f) failure / machine: worker&#95;logs.receive: delegation&#95;key=d-6e0a804a433b4185a31f6dcc0d26d1ea / ターン: 3 / 状態: blocked<br>[行動 7418](../../../activity-e49e01c1f9f549c7845d92172fbf2886/README.md#record-855a99a942c64f7facbb4a332dedd0ae) 記録 / 終了（成果受入とは別） |
+| [worker&#95;logs.receive / 担当issue &#35;2757](../../../activity-e49e01c1f9f549c7845d92172fbf2886/README.md)<br>2026-11-28T17:22:44.891965+00:00 〜 2026-11-28T17:22:44.971166+00:00 | 3 記録 / 判断 0 件。失敗・拒否の結果: 1 件。未判断の結果: 1 件。親の確認未記録: 1 件。判断済み未実行の計画: 0 件。記録不足の最終報告: 0 件（結果イベント単位）。最終報告の観測対象外: 0 件（結果イベント単位）。<br>公開workerログ: 0 ターン（分母）。対応イベントあり: 0 ターン / 対応イベントなし: 0 ターン。イベントのみ: 1 ターン。和集合: 1 ターン。最終報告なし（終了・欠落の根拠あり）: 0 ターン。稼働中: 0 ターン。終了未確認: 0 ターン。最終報告あり・公開保留: 1 ターン。 | [結果 62](../../../activity-e49e01c1f9f549c7845d92172fbf2886/README.md#record-22c4e2f4a43346b998482fbd4cdaad7f) failure / machine: worker&#95;logs.receive: delegation&#95;key=d-6e0a804a433b4185a31f6dcc0d26d1ea / ターン: 3 / 状態: blocked<br>[行動 63](../../../activity-e49e01c1f9f549c7845d92172fbf2886/README.md#record-855a99a942c64f7facbb4a332dedd0ae) 記録 / 終了（成果受入とは別） |
 
 workerログ3ファイルはこのHEADに未収録。公開待ち・記録不足・ターン種別は未確認。
 
