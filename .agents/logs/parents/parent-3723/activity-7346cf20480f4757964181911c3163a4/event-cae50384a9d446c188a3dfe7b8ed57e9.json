@@ -1,0 +1,73 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "6c507aee78370535d33289cb6c956eb9e9fb75c0d315aab4f9e355f51c26d3eb",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/3736"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "1fa8abe553dd4753a56224ebb532e33c",
+          "instruction": "Execute parent.delegate",
+          "operation": "continue_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/3736"
+        }
+      ],
+      "reason": "# 親からの追加依頼（#3736、PR #3756 の正式レビュー前）\n\n実装を実データで確認した。構成は合意した「いま」の一覧になっている。以下を同じPRで直してほしい。いずれも #3736 の目的（クリックしなくても、いま誰が何をしているかが読める）の範囲内。\n\n## 確認して分かったこと\n\n- PR本文の実データ画像（`3736-after-*.png`）は、子65件のうち50件が「状態不明」で、親の下に実行中・失敗の子が1件も出ていない。原因は撮影時に掲示板DB・registryなどを隔離した状態ディレクトリへコピーしたことで、run記録の照合が外れた。同じブランチのコードを実際の状態に直接向けると、実行中4・失敗1・ターン終了45・未委任15と正しく取れ、親の下に子が表示された（親が確認済み）。実装の退行ではない。\n- 実データの画像は、マージ前に親が実際の状態で撮り直す。workerは撮り直さなくてよい。PR本文の「実データの画面」には、既存の画像が状態のコピーを使ったため子の状態が実際と異なることを一文で書き足す。\n\n## 直してほしい点\n\n1. **最新の行動は「表示できる最新の行動」にする**。実データでは親5件のうち3件が「行動非表示」になった。直近20件のうち非表示は1〜3件だけで、最新の1件が秘匿検査で非表示だと行全体が空になる。最新が非表示・未取得のときは、表示できる中で最も新しい行動とその時刻を出し、より新しい行動が非表示であることを小さく示す（例: 時刻の横に「以降1件非表示」）。表示できる行動が1件もないときだけ「行動非表示」「行動未取得」にする。子の行と未登録セッションも同じ規則にする。秘匿検査の合否と応答の内容は変えない。画面の選び方だけを変える。\n2. **1行の要約を読みやすくする**。長い報告文をそのまま1行に詰めているため、`## 見出し`、`**強調**`、表の `|` などのMarkdown記号が行に出る。1行表示は本文の最初の段落（最初の空行または見出しの前まで）を使い、行頭の見出し・箇条書き・引用の記号と、強調・コードの記号を取り除く。全文は詳細でそのまま読めるようにする。\n3. **並び順**。実行中の子がいる親は、親自身が待機中でも、作業中の親と同じ先頭の群に置く。次に、確認待ちの親と、失敗・停止中・更新途絶の子がいる親。最後にそれ以外。実データでは、子が3件実行中の親が、子のない待機中の親より下に並んだ。\n4. **件数から開いた一覧に親を示す**。全親を通した一覧（実データで60件）は、どの親の子かが分からない。親ごとにまとめて親の名前と `#番号` を見出しにするか、各行に親の名前を添える。\n\n## 進め方\n\n- テスト（`board_execution.cjs` など）とREADMEの該当箇所、テスト用データのスクリーンショットを合わせて更新する。\n- ローカル検証・pre-commit・push前の規約テストを通して同じPRへpushし、HEADと検証結果を報告する。\n- 実データを確認する場合は、状態をコピーせずに読む方法にする。稼働中の掲示板unit（ポート8790）は止めない・変更しない。同じ状態で2つ目の `board web` は起動できない（常駐の排他）ので、ブランチのコードで `ExecutionReader.read()` を直接呼ぶなど、常駐を起動しない読み取りにする。難しければ実データの確認は親に任せ、テスト用データで検証する。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "63ce9b24f2b849bc9cd8e84db15b5a4e",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=b7a5ad961ffeb6ae4b1be0177c230522c0529d97451cf6aae5b92ce8243945ab; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "cae50384a9d446c188a3dfe7b8ed57e9",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "7346cf20480f4757964181911c3163a4",
+      "delegation": {
+        "key": "d-b175427a43664717b278578b6a93dd50",
+        "turn": 3
+      },
+      "issue": 3736,
+      "parent": 3723,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-07T12:34:41.866262+00:00"
+      },
+      "recorded_at": "2026-12-07T12:34:41.866274+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

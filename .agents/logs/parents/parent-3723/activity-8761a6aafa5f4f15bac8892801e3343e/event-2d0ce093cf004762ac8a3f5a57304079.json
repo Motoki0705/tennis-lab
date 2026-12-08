@@ -1,0 +1,70 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "b6822972c2647f1ba59ee7f1862cf216ea357aaf6f370a4bf2e1255677d6ed64",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/3723"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "596a1d1df95749e9bb5f79f49f6aa417",
+          "instruction": "Execute parent.review-request",
+          "operation": "review",
+          "summary": "parent.review-request",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/3723, https://github.com/Motoki0705/tennis-lab/pull/3756"
+        }
+      ],
+      "reason": "子 #3736 の実装と親の追加依頼4点を実データで確認した。親 #3723 の最後の子で、マージ後に全体の受入へ進む。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "f31cc93ac52c4012a91df22c307f7170",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.review-request; artifact=operation judgement; content_sha256=d6d4483aa4ee73030d70386e96eefd5c5bd5bd1ea2039dd5c4d144dbc9632aa1; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "2d0ce093cf004762ac8a3f5a57304079",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "8761a6aafa5f4f15bac8892801e3343e",
+      "delegation": null,
+      "issue": null,
+      "parent": 3723,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": "e5f1f888619e4551820e0b0acefaf771"
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-07T12:51:06.195792+00:00"
+      },
+      "recorded_at": "2026-12-07T12:51:06.195809+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}
