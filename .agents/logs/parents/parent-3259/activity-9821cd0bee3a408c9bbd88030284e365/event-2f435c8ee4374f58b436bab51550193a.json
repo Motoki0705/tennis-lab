@@ -1,0 +1,121 @@
+{
+  "record": {
+    "data": {
+      "action_id": "c86363046d4d4424ba51663f1761f66f",
+      "auxiliary": {
+        "effective_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "elapsed_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "selected_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "usage": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "wait_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        }
+      },
+      "changes": {
+        "code": "unconfirmed",
+        "conditions": "unconfirmed",
+        "instruction": "unconfirmed",
+        "requirements": "unconfirmed",
+        "verified_scope": "unconfirmed"
+      },
+      "evidence": [
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=worker_logs.receive; artifact=worker-log journal publication view; content_sha256=c26cbbb3cff5bfe5c4e57839a024ff5348821a66cb32ba5922b093caad4a9371; private evidence"
+        }
+      ],
+      "final_report": {
+        "status": "observed",
+        "value": {
+          "kind": "unavailable",
+          "reason": "capture_source=worker_logs.receive; artifact=fixed final receipt; content_sha256=becaa161efb79ac22bc947340e43c69ef0612f3dd8f47d7ba8ac237e604f7c38; private evidence"
+        }
+      },
+      "observation": {
+        "execution": {
+          "evidence": [
+            {
+              "kind": "unavailable",
+              "reason": "capture_source=worker_logs.observation; artifact=fixed worker journal snapshot; content_sha256=017b0effd155f87aca7d3455923c7d60f856c92ecfee3f1f2c1aebe9b4e6be87; private evidence"
+            }
+          ],
+          "state": "ended"
+        },
+        "final": {
+          "evidence": [
+            {
+              "kind": "unavailable",
+              "reason": "capture_source=worker_logs.receive; artifact=fixed final receipt; content_sha256=becaa161efb79ac22bc947340e43c69ef0612f3dd8f47d7ba8ac237e604f7c38; private evidence"
+            }
+          ],
+          "state": "present"
+        },
+        "kind": "worker_turn",
+        "publication": {
+          "error": "private_identifier",
+          "evidence": [
+            {
+              "kind": "unavailable",
+              "reason": "capture_source=worker_logs.observation; artifact=fixed worker journal snapshot; content_sha256=017b0effd155f87aca7d3455923c7d60f856c92ecfee3f1f2c1aebe9b4e6be87; private evidence"
+            }
+          ],
+          "main_revision": null,
+          "pr_head": null,
+          "pr_url": null,
+          "stage": "awaiting_final",
+          "state": "pending"
+        },
+        "version": 1
+      },
+      "observer": "machine",
+      "previous_result_id": null,
+      "repeat": null,
+      "status": "failure",
+      "summary": "worker_logs.receive: delegation_key=d-c30e66dddbd845cc8800bb4901528690; turn=5; state=blocked; stage=awaiting_final; saved_to_main=False; error=private_identifier",
+      "verifies": []
+    },
+    "id": "2f435c8ee4374f58b436bab51550193a",
+    "kind": "result",
+    "schema_version": 2,
+    "scope": {
+      "activity_key": "9821cd0bee3a408c9bbd88030284e365",
+      "delegation": {
+        "key": "d-c30e66dddbd845cc8800bb4901528690",
+        "turn": 5
+      },
+      "issue": 3377,
+      "parent": 3259,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-03T07:01:57.154420+00:00"
+      },
+      "recorded_at": "2026-12-03T07:01:57.154439+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}
