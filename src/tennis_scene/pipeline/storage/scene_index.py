@@ -19,6 +19,7 @@ SCENE_INDEX_SCHEMA = "tennis_scene_index"
 SCENE_INDEX_VERSION = 1
 COMPONENT_SCHEMA = "component_artifact"
 COMPONENT_VERSION = 1
+COMPONENT_REFERENCE_KEYS = {"artifact_id", "execution_key", "path", "schema", "sha256", "version"}
 
 
 def has_scene_index_schema(index: Mapping[str, Any]) -> bool:
@@ -26,6 +27,14 @@ def has_scene_index_schema(index: Mapping[str, Any]) -> bool:
         index.get("schema") == SCENE_INDEX_SCHEMA
         and type(index.get("schema_version")) is int
         and index["schema_version"] == SCENE_INDEX_VERSION
+    )
+
+
+def has_component_schema(descriptor: Mapping[str, Any]) -> bool:
+    return (
+        descriptor.get("schema") == COMPONENT_SCHEMA
+        and type(descriptor.get("schema_version")) is int
+        and descriptor["schema_version"] == COMPONENT_VERSION
     )
 
 
@@ -60,6 +69,34 @@ def assert_current_component_lineage(
         raise ValueError("Scene export has no component input lineage")
     checked: set[str] = set()
     visiting: set[str] = set()
+    retained: dict[str, dict[str, Any]] = {}
+    source_sha256 = str(document.get("source_sha256"))
+
+    def check_arrays(reference: dict[str, Any], descriptor: dict[str, Any]) -> None:
+        if file_checksums is not None:
+            directory = (root / reference["path"]).parent
+            for name, array in descriptor["arrays"].items():
+                if Path(name).name != name or file_checksums.get(directory / name) != array["sha256"]:
+                    raise ValueError(f"Component array checksum mismatch: {descriptor['node']}/{name}")
+
+    def check_retained(value: Any) -> None:
+        if isinstance(value, dict):
+            if not COMPONENT_REFERENCE_KEYS.issubset(value):
+                for child in value.values():
+                    check_retained(child)
+                return
+            path = value["path"]
+            if path in retained:
+                if retained[path] != value:
+                    raise ValueError("Retained component references disagree")
+                return
+            descriptor = read_component_descriptor(root, value, node=None, source_sha256=source_sha256)
+            retained[path] = value
+            check_arrays(value, descriptor)
+            check_retained(descriptor)
+        elif isinstance(value, list):
+            for child in value:
+                check_retained(child)
 
     def visit(node: str) -> None:
         if node in checked:
@@ -70,12 +107,17 @@ def assert_current_component_lineage(
         reference = artifacts.get(node)
         if not isinstance(reference, dict):
             raise ValueError(f"Scene export missing active component: {node}")
-        descriptor = read_component_descriptor(root, reference, node=node, source_sha256=str(document.get("source_sha256")))
-        if file_checksums is not None:
-            directory = (root / reference["path"]).parent
-            for name, array in descriptor["arrays"].items():
-                if Path(name).name != name or file_checksums.get(directory / name) != array["sha256"]:
-                    raise ValueError(f"Component array checksum mismatch: {node}/{name}")
+        descriptor = read_component_descriptor(root, reference, node=node, source_sha256=source_sha256)
+        check_arrays(reference, descriptor)
+        # A match inventory includes the base of the multiview import as well as the active export.
+        if file_checksums is not None and node == "multiview_scene_inputs":
+            pins = descriptor.get("identity", {}).get("pins", {})
+            legacy = pins.get("legacy_scene")
+            if not isinstance(legacy, dict) or not COMPONENT_REFERENCE_KEYS.issubset(legacy):
+                raise ValueError("Multiview scene inputs lack a retained scene reference")
+            if descriptor.get("payload", {}).get("pins") != pins:
+                raise ValueError("Multiview scene input references disagree with their identity")
+            check_retained(legacy)
         dependencies = descriptor.get("dependencies")
         if not isinstance(dependencies, dict):
             raise ValueError(f"Scene export component has invalid dependencies: {node}")

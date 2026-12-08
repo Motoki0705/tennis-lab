@@ -22,6 +22,10 @@ from src.tennis_scene.pipeline.provenance.appearance_media import (
     require_appearance_media,
 )
 from src.tennis_scene.pipeline.provenance.artifacts import document_digest
+from src.tennis_scene.pipeline.provenance.saved_configuration import (
+    pipeline_config_bytes,
+    portable_settings,
+)
 from src.tennis_scene.pipeline.recipes.registry import (
     ECPOSE_RECIPE,
     FASTHMR_RECIPE,
@@ -259,8 +263,8 @@ def _clip_publication_identity(inputs: DatasetClipInputs, identity: Mapping[str,
         annotation = annotation_path(Path(event["match_directory"]), inputs.record.clip_id)
         identity = {**identity, EVENT_DETECTION: {**event, "annotation_sha256": file_identity(annotation)["sha256"]}}
     if identity.get("bind_appearance_media") is True:
-        return {**identity, APPEARANCE_MEDIA: appearance_media_identity(inputs.camera_ids, inputs.video_paths)}
-    return identity
+        identity = {**identity, APPEARANCE_MEDIA: appearance_media_identity(inputs.camera_ids, inputs.video_paths)}
+    return portable_settings(identity, inputs.clip_dir.parent.parent.resolve())
 
 
 def has_linked_annotation(root: Path) -> bool:
@@ -276,7 +280,7 @@ def has_linked_annotation(root: Path) -> bool:
 def completed_annotation(inputs: DatasetClipInputs, publication_identity: Mapping[str, object], *,
                          overwrite: bool = False, replace_linked_video: bool = False) -> Path | None:
     """Return a reusable marker, rejecting stale inputs/settings as before."""
-    destination = inputs.scene_dir / "annotation.json"
+    destination: Path = inputs.scene_dir / "annotation.json"
     with stable_scene_pointers(destination.parent):
         if not destination.exists() or overwrite:
             return None
@@ -334,13 +338,7 @@ def _pipeline_config_snapshot(pipeline_config_yaml: str, match_directory: Path) 
             raise ValueError("Expanded pipeline configuration contains an undeclared absolute path")
         return value
 
-    document = {
-        "schema": "tennis_scene.pipeline_config",
-        "schema_version": 1,
-        "path_roots": sorted(name for name, _ in roots),
-        "settings": relocate(configuration),
-    }
-    return (json.dumps(document, sort_keys=True, ensure_ascii=False, indent=2) + "\n").encode()
+    return pipeline_config_bytes(relocate(configuration), (name for name, _ in roots))
 
 
 def annotation_document(inputs: DatasetClipInputs, result: SceneResult, *, pipeline_config_yaml: str,
@@ -390,7 +388,7 @@ def annotation_document(inputs: DatasetClipInputs, result: SceneResult, *, pipel
 def publish_annotation(inputs: DatasetClipInputs, result: SceneResult, *, pipeline_config_yaml: str,
                        publication_identity: Mapping[str, object], expected_scene: Path | None = None) -> Path:
     """Validate a complete clip and atomically publish its dataset marker."""
-    destination = inputs.scene_dir
+    destination: Path = inputs.scene_dir
     with span("publication"), clip_store_lock(destination):
         require_stable_scene_pointers(destination)
         annotation = annotation_document(

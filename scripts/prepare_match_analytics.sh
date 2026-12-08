@@ -30,6 +30,15 @@ if [[ $complete == --complete ]]; then
         exit 1
     fi
 fi
+mkdir -p -- "$receipts"
+pinned_settings="$receipts/auto-settings-$settings_pin.json"
+if [[ ! -f $pinned_settings ]]; then
+    (set -o noclobber; cat -- "$settings" > "$pinned_settings")
+fi
+if ! printf '%s  %s\n' "$settings_pin" "$pinned_settings" | sha256sum --check --status; then
+    printf '%s\n' 'Automatic scoring settings SHA-256 mismatch.' >&2
+    exit 1
+fi
 
 export TENNIS_WEB_DB_CONTAINER TENNIS_WEB_DB_OWNER
 export TENNIS_WEB_DB_VOLUME="$TENNIS_WEB_DB_CONTAINER"
@@ -119,7 +128,8 @@ INSERT INTO teams (organization_id, slug, name)
 SQL
 )
 common=(--match-directory "$match_directory" --manifest-sha256 "$manifest" --owner-team "$auto_owner")
-run auto-ingest ingest --mode auto --clip-boundaries oracle --match-settings "$settings" "${common[@]}"
+run auto-ingest ingest --mode auto --clip-boundaries oracle --match-settings "$pinned_settings" \
+    --match-settings-sha256 "$settings_pin" "${common[@]}"
 run gt-ingest ingest --mode gt "${common[@]}" --annotation-sha256 "$annotation"
 gt_scope=("${common[@]}" --ingest-run "$(jq -er .ingest_run_id "$receipts/gt-ingest.json")")
 for stage in hitter geometry identity; do
@@ -140,8 +150,13 @@ auto_database=$DATABASE_URL
 reviewed_database="${DATABASE_URL%/*}/tennis_web_dev"
 gt_match=$(jq -er .match_context_id "$receipts/gt-ingest.json")
 visual="$match_directory/evaluation/visual_hitters.json"
-sha256sum "$match_directory/manifest.json" "$match_directory/SHA256SUMS" "$settings" "$visual" \
+if ! printf '%s  %s\n' "$settings_pin" "$pinned_settings" | sha256sum --check --status; then
+    printf '%s\n' 'Automatic scoring settings SHA-256 mismatch.' >&2
+    exit 1
+fi
+sha256sum "$match_directory/manifest.json" "$match_directory/SHA256SUMS" "$visual" \
     > "$receipts/inputs.sha256"
+printf '%s  %s\n' "$settings_pin" "$pinned_settings" >> "$receipts/inputs.sha256"
 read -r visual_sha _ < <(sha256sum "$visual")
 jq -n --arg manifest "$manifest" --arg links "$links" --arg annotation "$annotation" \
     --arg terminal_gt "$terminal_gt" --arg visual "$visual_sha" --arg settings "$settings_pin" \

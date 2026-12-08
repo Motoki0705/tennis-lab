@@ -34,6 +34,7 @@ def validate_options(args: argparse.Namespace) -> None:
             args.annotation_sha256,
             args.manual_supplement,
             args.match_settings,
+            args.match_settings_sha256,
             args.model_events,
             args.model_events_sha256,
         )

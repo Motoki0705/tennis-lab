@@ -21,7 +21,7 @@ from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from src.tennis_scene.pipeline.storage.scene_export import export_scene
 from src.tennis_scene.pipeline.storage.scene_source import read_scene_source
 from src.tennis_scene.schema import SceneResult
-from src.utils.io import write_json_atomic
+from src.utils.io import json_value, write_json_atomic
 from tests.support.tennis_scene.video_dataset import add_clip
 
 
@@ -106,6 +106,47 @@ def test_manifest_rejects_changed_component_bytes_even_on_generation(
     with pytest.raises(ValueError, match="Component array checksum mismatch"):
         generate_match_manifest(reconstructed_match.root)
     assert not reconstructed_match.manifest_json.exists()
+
+
+@pytest.mark.parametrize("missing", ["retained_descriptor", "upstream_array"])
+def test_manifest_rejects_missing_retained_multiview_inputs(
+    reconstructed_match: MatchLayout, v2_scene: SceneResult, missing: str,
+) -> None:
+    layout = reconstructed_match
+    root = layout.clip_scene_dir("clip_012")
+    index = json.loads((root / "scene.json").read_bytes())
+    store = ClipStore(root, index["source"])
+    upstream = store.publish(
+        "legacy_court", v2_scene.court_kp, ArtifactCodec(type(v2_scene.court_kp)),
+        schema="court", version=1, identity={"task": "legacy_court"}, dependencies={}, provenance={}, adopt=False,
+    )
+    retained = store.publish(
+        "scene_assembly", v2_scene, ArtifactCodec(SceneResult), schema="scene_result", version=2,
+        identity={"task": "legacy_assembly"}, dependencies={"court": upstream}, provenance={}, adopt=False,
+    )
+    pins = {"legacy_scene": json_value(retained)}
+    multiview = store.publish(
+        "multiview_scene_inputs", {"pins": pins}, ArtifactCodec(dict), schema="multiview_scene_inputs", version=1,
+        identity={"pins": pins}, dependencies={}, provenance={},
+    )
+    active = store.publish(
+        "scene_assembly", v2_scene, ArtifactCodec(SceneResult), schema="scene_result", version=2,
+        identity={"task": "multiview_assembly"}, dependencies={"inputs": multiview}, provenance={},
+    )
+    archive = export_scene(store, v2_scene, active, node="scene_assembly")
+    marker_path = root / "annotation.json"
+    marker = json.loads(marker_path.read_bytes())
+    write_json_atomic(marker_path, {**marker, "scene_result": archive.relative_to(root).as_posix()})
+    assert generate_match_manifest(layout.root) == verify_match_manifest(layout.root)
+    checksums = layout.checksums.read_bytes()
+    if missing == "retained_descriptor":
+        (root / retained.path).unlink()
+    else:
+        next((root / upstream.path).parent.glob("*.npy")).unlink()
+    for command in (verify_match_manifest, generate_match_manifest):
+        with pytest.raises(ValueError, match="Component (descriptor path/|array )checksum mismatch"):
+            command(layout.root)
+    assert layout.checksums.read_bytes() == checksums
 
 
 def test_manifest_command_uses_the_match_directory(

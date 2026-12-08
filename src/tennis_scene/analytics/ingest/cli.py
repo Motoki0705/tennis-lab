@@ -68,6 +68,7 @@ def add_commands(
             parser.add_argument("--owner-team", required=True, type=positive_int)
             parser.add_argument("--mode", choices=INGEST_MODES, default="gt")
             parser.add_argument("--match-settings", type=Path)
+            parser.add_argument("--match-settings-sha256")
             parser.add_argument("--clip-boundaries", choices=("oracle", "observed"))
             parser.add_argument("--model-events", type=Path)
             parser.add_argument("--model-events-sha256")
@@ -98,7 +99,7 @@ def _validate_ingest_options(args: argparse.Namespace) -> None:
             raise ValueError("Supply both --model-events and --model-events-sha256")
         return
     if any(value is not None for value in (
-        args.match_settings, args.clip_boundaries, args.model_events, args.model_events_sha256,
+        args.match_settings, args.match_settings_sha256, args.clip_boundaries, args.model_events, args.model_events_sha256,
     )):
         raise ValueError("Automatic settings and model events require --mode auto")
 
@@ -111,7 +112,7 @@ def _run_auto(args: argparse.Namespace) -> None:
     )
     from src.tennis_scene.analytics.ingest.auto_store import persist_auto_ingest
     inventory = read_match_inventory(args.match_directory, manifest_sha256=args.manifest_sha256)
-    settings = read_settings(args.match_settings)
+    settings = read_settings(args.match_settings, expected_sha256=args.match_settings_sha256)
     identities = read_match_identity_sidecars(inventory)
     model = None if args.model_events is None else ModelEvents.load(
         args.model_events, args.model_events_sha256, inventory.manifest_sha256

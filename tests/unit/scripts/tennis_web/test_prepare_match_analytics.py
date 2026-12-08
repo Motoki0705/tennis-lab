@@ -50,7 +50,11 @@ elif args[0] == "create":
 elif args[0] == "port":
     print("127.0.0.1:32831")
 elif args[0] == "start":
-    pass
+    if scenario == "replaced_settings":
+        settings = Path(os.environ["FAKE_INPUT_SETTINGS"])
+        config = json.loads(settings.read_bytes())
+        config["first_server"] = "B" if config["first_server"] == "A" else "A"
+        settings.write_text(json.dumps(config))
 elif args[0] == "exec" and "pg_isready" in args:
     pass
 elif args[:2] == ["exec", "-i"] and "CREATE DATABASE tennis_analytics" in args:
@@ -110,6 +114,7 @@ def _prepare(
             "FAKE_DOCKER_ROOT": str(tmp_path),
             "FAKE_DOCKER_SCENARIO": scenario,
             "FAKE_MATCH_DIRECTORY": os.path.relpath(match, ROOT),
+            "FAKE_INPUT_SETTINGS": str(settings),
             "OUT": str(out),
             "TENNIS_WEB_DB_CONTAINER": "isolated-test",
             "TENNIS_WEB_DB_OWNER": "test-owner",
@@ -181,3 +186,17 @@ def test_prepare_rejects_a_changed_auto_settings_file(tmp_path: Path) -> None:
     assert result.returncode == 1
     assert "settings SHA-256 mismatch" in result.stderr
     assert not (tmp_path / "commands").exists()
+
+
+def test_prepare_keeps_the_pinned_settings_after_source_replacement(tmp_path: Path) -> None:
+    from src.tennis_scene.analytics.ingest.auto import read_settings
+
+    result = _prepare(tmp_path, "replaced_settings", "--complete")
+    assert result.returncode == 73, result.stderr
+    [snapshot] = (tmp_path / "receipts").glob("auto-settings-*.json")
+    pin = snapshot.stem.removeprefix("auto-settings-")
+    original = read_settings(snapshot, expected_sha256=pin)
+    replaced = tmp_path / "inputs with spaces" / "settings.json"
+    assert read_settings(replaced).match.first_server != original.match.first_server
+    with pytest.raises(ValueError, match="Automatic scoring settings SHA-256 mismatch"):
+        read_settings(replaced, expected_sha256=pin)

@@ -29,6 +29,7 @@ from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef, ClipStore
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from src.tennis_scene.pipeline.storage.scene_index import (
     assert_current_component_lineage,
+    has_component_schema,
     has_scene_index_schema,
     read_component_descriptor,
 )
@@ -151,7 +152,7 @@ class FixedGeometryImporter:
         documents = {name: read_component_descriptor(root, ref, node=name, source_sha256=index["source_sha256"])
                      for name, ref in refs.items()}
         for name, document in documents.items():
-            if (document.get("schema") != "component_artifact_v1" or document.get("status") != "complete"
+            if (not has_component_schema(document) or document.get("status") != "complete"
                     or document.get("execution_key") != refs[name]["execution_key"]):
                 raise ValueError("Incomplete or inconsistent fixed geometry artifact")
         return root, manifest, index, documents

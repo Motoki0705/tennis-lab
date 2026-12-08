@@ -225,6 +225,7 @@ The JSON records the input pins, explicit reference mapping by fact kind, and co
 
 
 Run [prepare_match_analytics.sh](../../../scripts/prepare_match_analytics.sh) from the repository root with the match directory, the Auto scoring settings JSON, and its SHA-256. Set `OUT`, a new `TENNIS_WEB_DB_CONTAINER` name and its `TENNIS_WEB_DB_OWNER` label. The script builds the reviewed sequence from the match store and prepares Auto and independent GT scopes in a separate database. It records the loopback port and database scopes under `OUT` and leaves the container available for comparisons.
+The script saves the pinned Auto settings bytes under `OUT` and verifies their SHA-256 when ingest reads them.
 
 Add `--complete` to derive the train-based policy for `reviewed_sequence`, `annotated_sequence` and `auto` and export their ledgers, readings, audit scenes, statistics and train/val QA. Use a new directory for `OUT` on each complete run. Receipts record the input hashes, commands and elapsed time. `outputs.sha256` is written after all stages succeed.
 

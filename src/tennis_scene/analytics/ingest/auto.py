@@ -51,8 +51,11 @@ class AutoSettings:
     sha256: str
 
 
-def read_settings(path: Path) -> AutoSettings:
+def read_settings(path: Path, *, expected_sha256: str | None = None) -> AutoSettings:
     raw = path.read_bytes()
+    digest = sha256(raw).hexdigest()
+    if expected_sha256 is not None and digest != expected_sha256:
+        raise ValueError("Automatic scoring settings SHA-256 mismatch")
     settings = json_object(raw, "automatic match settings")
     required = {"rules", "match_format", "first_server", "initial_score"}
     if required - settings.keys() or settings.keys() - (
@@ -77,7 +80,7 @@ def read_settings(path: Path) -> AutoSettings:
     if match_format not in ("singles", "doubles"):
         raise ValueError("match_format must be singles or doubles")
     return AutoSettings(
-        match, match_format, side, count_to_dict(initial), sha256(raw).hexdigest()
+        match, match_format, side, count_to_dict(initial), digest
     )
 
 

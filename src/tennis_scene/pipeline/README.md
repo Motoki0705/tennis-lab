@@ -737,6 +737,7 @@ clips/clip_NNN/scene/
 component JSONは出力schema/version、入力artifact参照、設定・資産・実装識別、source/時間軸、配列参照とchecksum、出自を記録する。
 展開済み設定のスナップショットは `configs/` に置く。`path_roots` が実行時に割り当てるルートの名前を示し、
 展開後の絶対パスは `settings` 内の `root` と相対 `path` で表す。
+試合内のcomponent記述とscene metadataは、試合の入力を試合相対パスで示す。外部資産の来歴にはファイル名と、資産を固定したSHA-256を記録する。
 camera scopeはnode名（例`ball_detection/cam0`）と実行identityに含む。
 資産identityは有効な機能が読むcheckpointのSHA-256で、ファイルが無ければdefinition構築時に停止する。
 大配列は`.npy`へ分離する。読み込みはmmapを使い、メモリにある同じartifactを再利用する。

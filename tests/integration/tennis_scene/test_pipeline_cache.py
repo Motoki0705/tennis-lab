@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import tarfile
 from dataclasses import replace
+from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
@@ -109,9 +110,22 @@ def test_current_fp32_cache_is_reused_in_execute_and_load_modes(
     assert set(pipeline.last_runner.statuses.values()) == {"executed"}
     marker = publish_annotation(bound, scene, pipeline_config_yaml="device: cuda\n",
                                 publication_identity=publication, expected_scene=pipeline.completed_scene_export())
+    config_path = bound.scene_dir / json.loads(marker.read_bytes())["pipeline_config"]
+    assert json.loads(config_path.read_bytes()) == {
+        "schema": "tennis_scene.pipeline_config", "schema_version": 1, "path_roots": ["match"],
+        "settings": {"device": "cuda"},
+    }
+    assert scene.metadata["video_paths"] == [f"clips/clip_000/media/{camera}.mp4" for camera in _CAMERAS]
     store = pipeline.last_store
     assert store is not None
     published_refs = store.references()
+    for ref in published_refs.values():
+        descriptor = (store_root / ref.path).read_text()
+        assert str(tmp_path) not in descriptor
+    detection = store.descriptor(published_refs["person_detection/cam0"])
+    checkpoint = detection["identity"]["settings"]["models"]["detector"]["assets"]["checkpoint"]
+    assert checkpoint["path"] == cfg.people.dino_checkpoint.name
+    assert checkpoint["sha256"] == sha256(cfg.people.dino_checkpoint.read_bytes()).hexdigest()
 
     def no_prediction(*args: Any, **kwargs: Any) -> None:
         pytest.fail("FP32 is expected to reuse the artifacts from disk")
