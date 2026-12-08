@@ -1,0 +1,7 @@
+実装PR #3936を更新しました。`post_train prepare` は試合ディレクトリから69本を準備でき、#2600 の固定準備と分割47/11/11、ボール座標・有効マスク、独立採点6本が一致しました。最新公開版と試合内シーンを同じ抽出器で比較した3本では、`players` を含む全配列と選手枠IDが一致しました。 [実装PR #3936](https://github.com/Motoki0705/tennis-lab/pull/3936) [記録PR #3938](https://github.com/Motoki0705/tennis-lab/pull/3938)
+
+Event VLMの2本で候補・照合結果・予測SHA-256が一致しました。固定SFT評価444行の除外を維持し、試合内RAWから算出したSFT目録は公開目録とバイト一致しました。旧公開版・旧RAW配置を読むコードは0件です。影響範囲のpytest 300件とpre-commitが合格し、テストのimportを修正した最終HEADでpush前規約テスト296件が合格しました（292.17秒）。
+
+**親判断が必要です。** #2600 の固定準備と一致したのは、選手root有効マスク56/69本、SMPL有効マスク55/69本、選手枠ID63/69本、イベント教師0/69本です。この差を試合入力の版更新として受け入れるか、#2600 との一致を引き続き受入条件とするかを判断してください。 [比較結果とSHA-256](https://github.com/Motoki0705/tennis-lab/blob/4b935d5e1180079ab1ac24cdaac3827bd49b470b/knowledge/runs/run-i3927-match-learning-inputs/evidence/consumer-migration.json)
+
+PARENT_RESULT {"schema_version":2,"state":"needs_parent","wait":null,"pr":3936,"head":"0ce28bfd39196829ffa72fbdd6567587607c68ea","verification":[{"status":"passed","summary":"最終HEADのpush前規約テスト296件とpre-commitに合格"},{"status":"passed","summary":"試合入力69本の準備、分割47/11/11、独立採点6本、最新公開版との3本の全配列照合を確認"},{"status":"passed","summary":"Event VLMの2本、固定評価の除外、SFT公開目録のバイト一致を確認。旧公開版・旧RAW配置の読み込み0件"},{"status":"failed","summary":"#2600の固定準備との比較で選手有効マスク・選手枠ID・イベント教師に差があり、受入条件の親判断が必要"}]}
