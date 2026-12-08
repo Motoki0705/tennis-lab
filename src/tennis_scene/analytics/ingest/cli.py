@@ -79,6 +79,30 @@ def add_commands(
             parser.add_argument("--format", choices=("json", "csv"), default="json")
 
 
+def _validate_ingest_options(args: argparse.Namespace) -> None:
+    if args.mode == ANNOTATED_SEQUENCE:
+        from src.tennis_scene.analytics.ingest.sequence import validate_options
+
+        validate_options(args)
+        return
+    if any(value is not None for value in (
+        args.sequence_identity, args.sequence_terminal_mode, args.sequence_rules, args.sequence_player_output,
+    )):
+        raise ValueError("Sequence options require --mode annotated_sequence")
+    if args.mode == "auto":
+        if args.annotation_sha256 is not None or args.manual_supplement is not None:
+            raise ValueError("Auto ingest uses independent match settings and observed events")
+        if args.match_settings is None or args.clip_boundaries is None:
+            raise ValueError("Auto ingest requires --match-settings and --clip-boundaries")
+        if (args.model_events is None) != (args.model_events_sha256 is None):
+            raise ValueError("Supply both --model-events and --model-events-sha256")
+        return
+    if any(value is not None for value in (
+        args.match_settings, args.clip_boundaries, args.model_events, args.model_events_sha256,
+    )):
+        raise ValueError("Automatic settings and model events require --mode auto")
+
+
 def _run_auto(args: argparse.Namespace) -> None:
     from src.tennis_scene.analytics.ingest.auto import (
         ModelEvents,
@@ -86,13 +110,6 @@ def _run_auto(args: argparse.Namespace) -> None:
         read_settings,
     )
     from src.tennis_scene.analytics.ingest.auto_store import persist_auto_ingest
-
-    if args.annotation_sha256 is not None or args.manual_supplement is not None:
-        raise ValueError("Auto ingest uses independent match settings and observed events")
-    if args.match_settings is None or args.clip_boundaries is None:
-        raise ValueError("Auto ingest requires --match-settings and --clip-boundaries")
-    if (args.model_events is None) != (args.model_events_sha256 is None):
-        raise ValueError("Supply both --model-events and --model-events-sha256")
     inventory = read_match_inventory(args.match_directory, manifest_sha256=args.manifest_sha256)
     settings = read_settings(args.match_settings)
     identities = read_match_identity_sidecars(inventory)
@@ -112,6 +129,8 @@ def _run_auto(args: argparse.Namespace) -> None:
 
 
 def run(args: argparse.Namespace) -> None:
+    if args.command == "ingest":
+        _validate_ingest_options(args)
     values = {
         name: value.expanduser().absolute()
         for name, value in vars(args).items() if isinstance(value, Path)
@@ -136,17 +155,9 @@ def run(args: argparse.Namespace) -> None:
 
             run_sequence(args)
             return
-        if any(value is not None for value in (
-            args.sequence_identity, args.sequence_terminal_mode, args.sequence_rules, args.sequence_player_output,
-        )):
-            raise ValueError("Sequence options require --mode annotated_sequence")
         if args.mode == "auto":
             _run_auto(args)
             return
-        if any(value is not None for value in (
-            args.match_settings, args.clip_boundaries, args.model_events, args.model_events_sha256,
-        )):
-            raise ValueError("Automatic settings and model events require --mode auto")
 
     from src.tennis_scene.analytics.ingest.audit import (
         audit_report,

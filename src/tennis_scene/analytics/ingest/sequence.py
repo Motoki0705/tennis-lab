@@ -27,7 +27,7 @@ from src.tennis_scene.analytics.point_outcome.sequence.projection import (
 from src.tennis_scene.pipeline.provenance.source_identity import source_commit
 
 
-def run(args: argparse.Namespace) -> None:
+def validate_options(args: argparse.Namespace) -> None:
     if any(
         value is not None
         for value in (
@@ -44,6 +44,8 @@ def run(args: argparse.Namespace) -> None:
     if args.sequence_terminal_mode is None or args.sequence_rules is None:
         raise ValueError("Specify --sequence-terminal-mode and --sequence-rules")
 
+
+def run(args: argparse.Namespace) -> None:
     condition: IdentityCondition = args.sequence_identity or "match_default"
     inputs = FrozenInputs.read(args.match_directory, args.manifest_sha256)
     identity = inputs.identity(condition)
