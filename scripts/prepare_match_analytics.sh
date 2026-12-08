@@ -15,10 +15,6 @@ match_directory=$(realpath --no-symlinks --relative-to="$PWD" "$1")
 settings=$(realpath --no-symlinks --relative-to="$PWD" "$2")
 settings_pin=$3
 receipts=$(realpath --no-symlinks --relative-to="$PWD" -m "$OUT")
-if [[ $complete == --complete && -d $receipts && -n $(find "$receipts" -mindepth 1 -print -quit) ]]; then
-    printf '%s\n' 'Choose an empty receipt directory for --complete.' >&2
-    exit 1
-fi
 if [[ ! $settings_pin =~ ^[0-9a-f]{64}$ ]]; then
     printf '%s\n' 'AUTO_SETTINGS_SHA256 must be a lowercase SHA-256.' >&2
     exit 2
@@ -26,6 +22,13 @@ fi
 if ! printf '%s  %s\n' "$settings_pin" "$settings" | sha256sum --check --status; then
     printf '%s\n' 'Automatic scoring settings SHA-256 mismatch.' >&2
     exit 1
+fi
+if [[ $complete == --complete ]]; then
+    mkdir -p -- "$(dirname -- "$receipts")"
+    if ! mkdir -- "$receipts"; then
+        printf '%s\n' 'Provide a new output directory for --complete.' >&2
+        exit 1
+    fi
 fi
 
 export TENNIS_WEB_DB_CONTAINER TENNIS_WEB_DB_OWNER
@@ -189,5 +192,10 @@ for mode in reviewed_sequence annotated_sequence auto; do
 done
 (
     cd "$receipts"
-    find . -type f ! -name outputs.sha256 -print0 | sort -z | xargs -0 -r sha256sum
-) > "$receipts/outputs.sha256"
+    manifest_temp=$(mktemp .outputs.sha256.XXXXXXXX)
+    trap 'rm -- "$manifest_temp"' EXIT
+    find . -type f ! -name outputs.sha256 ! -path "./$manifest_temp" -print0 \
+        | sort -z | xargs -0 sha256sum > "$manifest_temp"
+    mv -- "$manifest_temp" outputs.sha256
+    trap - EXIT
+)

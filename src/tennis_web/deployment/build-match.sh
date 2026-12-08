@@ -5,7 +5,7 @@ if [[ $# -lt 1 || $# -gt 2 || (${2:-} != "" && ${2:-} != --prepare) ]]; then
   printf '%s\n' 'Usage: build-match.sh MATCH_DIRECTORY [--prepare]' >&2
   exit 2
 fi
-match_directory=$(realpath "$1")
+match_directory=$(realpath --no-symlinks "$1")
 phase=${2:-statistics}
 cd "$(dirname "${BASH_SOURCE[0]}")/../../.."
 :   "${OUT:?Set OUT to a directory for the build receipts}" \
@@ -13,9 +13,12 @@ cd "$(dirname "${BASH_SOURCE[0]}")/../../.."
   "${TENNIS_WEB_DB_OWNER:?Set TENNIS_WEB_DB_OWNER to the dedicated database owner label value}" \
   "${TENNIS_WEB_DB_VOLUME:?Set TENNIS_WEB_DB_VOLUME to the dedicated PostgreSQL volume}" \
   "${TENNIS_WEB_DB_PORT:?Set TENNIS_WEB_DB_PORT to the dedicated loopback port}"
+match_directory=$(realpath --no-symlinks --relative-to="$PWD" "$match_directory")
+OUT=$(realpath --no-symlinks --relative-to="$PWD" -m "$OUT")
 
 if [[ $phase == statistics ]]; then
   : "${FACT_POLICY:?Set FACT_POLICY to the audited reviewed_sequence fact policy}"
+  FACT_POLICY=$(realpath --no-symlinks --relative-to="$PWD" "$FACT_POLICY")
   policy_sha=$(.venv/bin/python - "$FACT_POLICY" <<'PY'
 import sys
 from pathlib import Path
@@ -75,9 +78,13 @@ git rev-parse HEAD > "$OUT/implementation-head"
 run() {
   local name=$1
   shift
+  printf '%q ' .venv/bin/python -m src.tennis_scene.analytics "$@" >> "$OUT/commands.sh"
+  printf '\n' >> "$OUT/commands.sh"
   /usr/bin/time -f '%e' -o "$OUT/$name.seconds" \
     .venv/bin/python -m src.tennis_scene.analytics "$@" > "$OUT/$name.json"
 }
+
+: > "$OUT/commands.sh"
 
 export DATABASE_URL="postgresql+psycopg://tennis_web_builder:tennis_web_builder@127.0.0.1:$TENNIS_WEB_DB_PORT/tennis_web_dev"
 psql=(docker exec -i "$container_id" psql -X -v ON_ERROR_STOP=1 -U tennis_web_builder -d tennis_web_dev)

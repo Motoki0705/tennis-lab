@@ -136,13 +136,28 @@ def _cmd_generate(args: argparse.Namespace) -> int:
     from src.tennis_scene.analytics.facts.policy import FactPolicy
     from src.tennis_scene.analytics.facts.reader import project_facts
     from src.tennis_scene.analytics.facts.readings import ReadingMode, read_view
+    from src.tennis_scene.analytics.metrics import ANNOTATED_SEQUENCE, REVIEWED_SEQUENCE
+    from src.tennis_scene.analytics.statistics_outcome_gt import OutcomeGtPolicy
 
     tables, scope, snapshot_sha256 = load_snapshot(args.snapshot)
     if args.snapshot_sha256 is not None and args.snapshot_sha256 != snapshot_sha256:
         raise ValueError("Snapshot SHA-256 differs from --snapshot-sha256")
-    _, selected_gt_sha = select_gt_release(tables, args.gt_release_sha256)
-    ledger = project_facts(tables, scope, reviewed_gt_sha256=selected_gt_sha)
     policy = FactPolicy.load(args.policy.read_bytes())
+    statistics_mode = policy.statistics_mode
+    requested_gt_sha = args.gt_release_sha256
+    if statistics_mode == REVIEWED_SEQUENCE:
+        outcome_gt = OutcomeGtPolicy.from_json(policy.training_inputs.get("outcome_gt"))
+        if outcome_gt is None:
+            raise ValueError("The reviewed fact policy must pin an outcome GT release")
+        if requested_gt_sha is not None and requested_gt_sha != outcome_gt.gt_sha256:
+            raise ValueError("GT release differs from the reviewed fact policy")
+        requested_gt_sha = outcome_gt.gt_sha256
+    _, selected_gt_sha = select_gt_release(tables, requested_gt_sha)
+    reviewed = {
+        ANNOTATED_SEQUENCE: False,
+        REVIEWED_SEQUENCE: True,
+    }.get(statistics_mode or "")
+    ledger = project_facts(tables, scope, reviewed=reviewed, reviewed_gt_sha256=selected_gt_sha)
     reading = read_view(ledger, ReadingMode.TEACHER, policy)
     cameras = tuple(args.cameras.split(","))
     media_sha256_by_camera: dict[str, str] | None = None

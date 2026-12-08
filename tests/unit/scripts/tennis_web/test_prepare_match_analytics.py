@@ -124,7 +124,8 @@ def _prepare(
 def test_prepare_keeps_the_created_docker_resources(
     scenario: str, tmp_path: Path
 ) -> None:
-    result = _prepare(tmp_path, scenario)
+    options = ("--complete",) if scenario == "replaced_container" else ()
+    result = _prepare(tmp_path, scenario, *options)
     out = tmp_path / "receipts"
     commands = [
         json.loads(line) for line in (tmp_path / "commands").read_text().splitlines()
@@ -154,18 +155,23 @@ def test_prepare_keeps_the_created_docker_resources(
         )
         assert "build-match.sh" in (out / "commands.sh").read_text()
         assert (out / "reviewed-prepare.seconds").is_file()
+        assert not (out / "outputs.sha256").exists()
 
 
 def test_complete_preserves_previous_receipts(tmp_path: Path) -> None:
     output = tmp_path / "receipts" / "outputs.sha256"
-    output.parent.mkdir()
+    statistics = output.parent / "reviewed" / "statistics.json"
+    statistics.parent.mkdir(parents=True)
+    statistics.write_text('{"generation":"previous"}\n')
     output.write_text("previous checksums\n")
 
     result = _prepare(tmp_path, "replaced_container", "--complete")
 
     assert result.returncode == 1
-    assert "empty receipt directory" in result.stderr
+    assert "new output directory" in result.stderr
     assert output.read_text() == "previous checksums\n"
+    assert json.loads(statistics.read_text()) == {"generation": "previous"}
+    assert not (output.parent / "database.json").exists()
     assert not (tmp_path / "commands").exists()
 
 
