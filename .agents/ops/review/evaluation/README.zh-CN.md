@@ -35,8 +35,8 @@ diff 字节指纹、截止时间及输入指纹。缺少本地历史对象时直
 provenance 记录原 context 指纹、排除的评论 ID 与脱敏数量。
 当时未保存的 PR/子任务讨论及 CI 原始日志保持不可用。
 
-准备过程只复制固定输入与 diff，不向审查工具提供答案表、修复 commit、当前 checkout、
-共享 memory 或后续评论。Git 工具只读固定 revision 及其祖先。
+准备过程只复制固定输入与 diff，不向审查工具提供答案表、修复 commit、当前 checkout
+或后续评论。Git 工具只读固定 revision 及其祖先。
 GitHub GET 只接受精确登记的 endpoint，其他请求返回 `UNREGISTERED_ENDPOINT`，不转发真实网络。
 本地评论写入器不会发布，也不作为审查工具开放。复用现有有界检索和 journal。
 正式 CLI 的权限、发布、排他及 gate 检查保持严格。

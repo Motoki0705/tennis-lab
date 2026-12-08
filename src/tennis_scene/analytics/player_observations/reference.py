@@ -6,7 +6,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
 from src.tennis_scene.analytics.identity.serves import ServeEvent, observe_serve
-from src.tennis_scene.analytics.ingest.annotation import V4Clip, V4Release
+from src.tennis_scene.analytics.ingest.annotation import AnnotatedClip, AnnotatedMatch
 from src.tennis_scene.analytics.ingest.score_adapter import ScoredVideo
 from src.tennis_scene.analytics.point_outcome.ground_truth import GroundTruth
 from src.tennis_scene.evaluation.match import VisualHitterReference
@@ -98,19 +98,19 @@ def ledger_from_scores(video: ScoredVideo) -> list[ScoreReference]:
             or key in keys
         ):
             raise ValueError(
-                f"{clip.v4.clip_id}: expected one confirmed point per clip"
+                f"{clip.annotated_clip.clip_id}: expected one confirmed point per clip"
             )
         keys.add(key)
         ledger.append(
             ScoreReference(
-                clip.v4.clip_id, score.before, after, score.server, score.winner
+                clip.annotated_clip.clip_id, score.before, after, score.server, score.winner
             )
         )
     return ledger
 
 
 def match_visual_players(
-    release: V4Release, reference: VisualHitterReference
+    release: AnnotatedMatch, reference: VisualHitterReference
 ) -> dict[tuple[str, str], str]:
     """Attach the match-local visual references to the reconstructed shot timeline."""
     clips = {clip.clip.clip_name: clip for clip in release.clips}
@@ -118,7 +118,7 @@ def match_visual_players(
         (clip.clip.clip_name, event.source_event_id): event
         for clip in release.clips
         for event in clip.events
-        if event.adopted_in_v4 and event.kind == "shot"
+        if event.adopted and event.kind == "shot"
     }
     result = {}
     for label in reference.labels:
@@ -148,7 +148,7 @@ def _one(values: Iterable[str | int | None]) -> str | int | None:
     return present.pop() if len(present) == 1 else None
 
 
-def _visual_receivers(clip: V4Clip, serve_ids: set[str]) -> dict[str, str]:
+def _visual_receivers(clip: AnnotatedClip, serve_ids: set[str]) -> dict[str, str]:
     events = [
         ServeEvent(
             i,
@@ -161,7 +161,7 @@ def _visual_receivers(clip: V4Clip, serve_ids: set[str]) -> dict[str, str]:
             not e.in_point,
         )
         for i, e in enumerate(clip.events)
-        if e.adopted_in_v4
+        if e.adopted
     ]
     result = {}
     indexes = [
@@ -206,8 +206,8 @@ def build_references(
             for attempt in terminal_point.serve_attempts
             if attempt.source_event_id is not None
         }
-        returns = _visual_receivers(clip.v4, set(linked))
-        events = {event.source_event_id: event for event in clip.v4.events}
+        returns = _visual_receivers(clip.annotated_clip, set(linked))
+        events = {event.source_event_id: event for event in clip.annotated_clip.events}
         attempts: dict[str, Values] = {}
         for event_id, attempt in linked.items():
             event = events[event_id]
@@ -229,5 +229,5 @@ def build_references(
                 for field in ("serve_end", "server_player", "receiver")
             },
         }
-        result[cid] = PointReference(point, attempts, contexts, clip.v4.split)
+        result[cid] = PointReference(point, attempts, contexts, clip.annotated_clip.split)
     return result

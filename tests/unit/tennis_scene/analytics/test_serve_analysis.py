@@ -135,7 +135,7 @@ def _overlapping_serve(
             evidence_ids.append(let["id"])
         attempt = fixture.attempt(point, event, 1, result)
         attempt.update(
-            source_kind="derived_v4_score",
+            source_kind="derived_annotation_score",
             evidence_json={
                 "number_reason": "confirmed_start_and_transitions",
                 "evidence_ball_event_ids": evidence_ids,
@@ -339,7 +339,7 @@ def test_overlapping_serve_uses_both_contact_windows(
         assert not speed.unknown_by_reason
 
 
-@pytest.mark.parametrize("annotate_let", [False, True], ids=["s3-conflict", "with-v4-let"])
+@pytest.mark.parametrize("annotate_let", [False, True], ids=["s3-conflict", "with-annotated-let"])
 def test_overlapping_fault_and_let_hold_the_attempt_in_statistics(annotate_let: bool) -> None:
     fixture, attempt = _overlapping_serve((1, 1), ("fault", "let"), annotate_let=annotate_let)
     assert attempt["result"] == "unknown"

@@ -175,7 +175,7 @@ def load_match_ground_truth(
         checked.add(clip_id)
         row = rows[clip_id]
         try:
-            point = _read_point(row, timeline, reviewed_v2=version == 2, check_score_binding=check_score_binding)
+            point = _read_point(row, timeline, allow_human_corrected_contact=version == 2, check_score_binding=check_score_binding)
             if (conflict := row.get("review_conflict")) is not None:
                 if (
                     point.terminal_cause != "unknown" or point.provenance != "human_reviewed"
@@ -202,15 +202,15 @@ def load_match_ground_truth(
 def scored_clip_timeline(clip: ScoredClip) -> ClipTimeline:
     score = clip.confirmed
     return ClipTimeline(
-        clip.v4.clip_id,
-        clip.v4.clip.num_frames,
-        clip.v4.clip.fps,
-        frozenset(clip.v4.clip.camera_ids),
+        clip.annotated_clip.clip_id,
+        clip.annotated_clip.clip.num_frames,
+        clip.annotated_clip.clip.fps,
+        frozenset(clip.annotated_clip.clip.camera_ids),
         clip.match_point_key,
         score.winner if score is not None else None,
-        tuple(event for event in clip.v4.events if event.adopted_in_v4),
+        tuple(event for event in clip.annotated_clip.events if event.adopted),
         tuple(
-            event for event in clip.v4.events if not event.adopted_in_v4 and event.kind == "shot"
+            event for event in clip.annotated_clip.events if not event.adopted and event.kind == "shot"
         ),
     )
 
@@ -228,7 +228,7 @@ def _event(
         return None
     event = events.get(_text(value, "event_id"))
     if event is None or (kind is not None and event.kind != kind):
-        raise ValueError(f"Unknown or incompatible V4 event ID: {value}")
+        raise ValueError(f"Unknown or incompatible annotated event ID: {value}")
     return event
 
 
@@ -293,7 +293,7 @@ def _read_attempts(
                 or event.source_event_id in used
                 or event.frame <= previous
             ):
-                raise ValueError("Serve evidence must identify consecutive V4 serves")
+                raise ValueError("Serve evidence must identify consecutive annotated serves")
             used.add(event.source_event_id)
             previous = event.frame
         attempts.append(
@@ -309,7 +309,7 @@ def _read_attempts(
 
 
 def _read_point(
-    row: dict[str, Any], clip: ClipTimeline, *, reviewed_v2: bool,
+    row: dict[str, Any], clip: ClipTimeline, *, allow_human_corrected_contact: bool,
     check_score_binding: bool,
 ) -> GroundTruthPoint:
     if (
@@ -354,8 +354,8 @@ def _read_point(
     adopted = {event.source_event_id: event for event in clip.adopted_events}
     contact_id = row["deciding_contact_event_id"]
     reviewed_contact = None
-    if reviewed_v2 and row["provenance"] == "human_corrected":
-        # C1 accepts a reviewed contact from the V4 timeline, including excluded shots.
+    if allow_human_corrected_contact and row["provenance"] == "human_corrected":
+        # C1 accepts a reviewed contact from the annotation timeline, including excluded shots.
         reviewed_contact = next(
             (event for event in clip.excluded_contacts if event.source_event_id == contact_id),
             None,
@@ -376,7 +376,7 @@ def _read_point(
         or (terminal is not None and terminal.frame != frame)
         or (contact is not None and contact.frame > frame)
     ):
-        raise ValueError("Terminal frame/time disagrees with the V4 timeline")
+        raise ValueError("Terminal frame/time disagrees with the annotation timeline")
     if contact is not None and (
         (not contact.in_point and reviewed_contact is None)
         or (cause == "double_fault" and contact.subtype not in SERVE_SUBTYPES)
@@ -409,7 +409,7 @@ def _read_point(
             for index in evidence_frames
         )
     ):
-        raise ValueError("Review evidence lies outside the V4 clip")
+        raise ValueError("Review evidence lies outside the annotated clip")
     return GroundTruthPoint(
         terminal_cause=cast(TerminalCause, cause),
         cause_detail=detail,

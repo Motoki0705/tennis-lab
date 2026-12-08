@@ -23,6 +23,7 @@ from src.tasks.player_association.evaluation.labels import ClipLabels
 from src.tasks.player_detection.evaluation.partial_labels import PartialDetectionMetrics
 from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
 from src.tennis_scene.generate_dataset.manifest import ClipManifest
+from src.tennis_scene.match_layout import MatchLayout
 from src.tennis_scene.pipeline.components.court.court_calibration import (
     CourtCalibrationOutput,
 )
@@ -95,7 +96,7 @@ def evaluate_clip(
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", type=Path, required=True, help="Asset root holding data/, ckpt/, third_party/")
-    parser.add_argument("--dataset", type=Path, required=True, help="Meiji structured dataset")
+    parser.add_argument("--dataset", type=Path, required=True, help="Labelled match directory (match.json and clips/)")
     parser.add_argument("--report", type=Path, required=True, help="New run-owned output directory")
     parser.add_argument("--clip", action="append", default=[], help="Subset of labelled clip IDs (repeatable)")
     parser.add_argument("--legacy-checkpoint", default="dino/checkpoint0029_4scale_swin.pth")
@@ -107,6 +108,7 @@ def main() -> None:
     report.mkdir(parents=True, exist_ok=True)
     if (report / "comparison.json").exists():
         raise FileExistsError(f"Completed comparison already exists: {report}")
+    layout = MatchLayout(dataset)
     paths = discover_labels(dataset)
     labelled = {path: ClipLabels.load(path) for path in paths}
     if args.clip:
@@ -130,9 +132,8 @@ def main() -> None:
         variant: dict[str, Any] = {"config_overrides": overrides, "clips": {}}
         summary["variants"][name] = variant
         for labels in labelled.values():
-            video, clip = labels.clip_id.split("/")
             try:
-                manifest = ClipManifest.load(dataset / "videos" / video / "clips" / clip)
+                manifest = ClipManifest.load(layout.clip_dir(layout.clip_name(labels.clip_id)))
                 source = build_clip_source(tuple(manifest.media_path(camera) for camera in manifest.camera_ids),
                                            tuple(manifest.camera_ids), clip_id=manifest.clip_id)
                 result = evaluate_clip(runtime, source, labels, report / name / "stores" / labels.clip_id, metric)

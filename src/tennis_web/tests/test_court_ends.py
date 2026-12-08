@@ -57,12 +57,13 @@ def _c16_fixture(tmp_path: Path, *, opening: str) -> tuple[Path, Tables]:
     rows[3]["observations"] = _ends("resolved")
     document = {
         "schema": SCHEMA,
+        "schema_version": 1,
         "dataset_id": "fixture",
         "video_id": "match",
         "identity": {"condition": "match_default"},
         "input_sha256": {
-            "benchmark_manifest": "a" * 64,
-            "benchmark_sha256sums": "b" * 64,
+            "match_manifest": "a" * 64,
+            "match_checksums": "b" * 64,
         },
         "opening_anchor": {
             "source": "operator_opening_team_a_end",
@@ -95,8 +96,8 @@ def _c16_fixture(tmp_path: Path, *, opening: str) -> tuple[Path, Tables]:
                 "settings": settings,
                 "input_pins": {
                     "c16": digest,
-                    "v6_manifest_sha256": "a" * 64,
-                    "v6_sums_sha256": "b" * 64,
+                    "reconstruction_manifest_sha256": "a" * 64,
+                    "reconstruction_checksums_sha256": "b" * 64,
                 },
             }
         ],

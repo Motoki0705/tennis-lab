@@ -17,6 +17,7 @@ from src.tasks.ball_refiner_3d.inference.segmentation import DEFAULT_PICKING
 from src.tasks.ball_refiner_3d.post_training.dataset import sha256_file, verify_file
 from src.tasks.ball_refiner_3d.post_training.labels import MATCH_TOLERANCE
 from src.tasks.event_vlm.context import context_report
+from src.tasks.event_vlm.frozen_meiji import frozen_clip_id
 from src.tasks.event_vlm.inputs import DEFAULT_AFTER_S, DEFAULT_BEFORE_S, bounded_span
 from src.tasks.event_vlm.matching import match_clip
 from src.tasks.event_vlm.media import (
@@ -53,7 +54,6 @@ from src.tasks.event_vlm.upstream import (
     TRAINING_SOURCE_SHA256,
     read_scores,
 )
-from src.tennis_scene.analytics.ingest.published_clip import published_clip_id
 from src.tennis_scene.pipeline.provenance.source_identity import source_commit
 from src.utils.inference_benchmark_inputs import read_pinned_json
 from src.utils.io import write_json_atomic, write_jsonl
@@ -98,7 +98,7 @@ def _make_clip(
     probability = read_scores(
         prediction_path,
         prediction.sha256,
-        clip_id=published_clip_id(clip.clip_id),
+        clip_id=frozen_clip_id(clip.clip_id),
         frames=clip.frames,
         fps=MEIJI_FPS[0] / MEIJI_FPS[1],
     )
@@ -367,11 +367,11 @@ def _load_upstream_manifest(
     splits: dict[str, list[str]],
 ) -> dict[str, Asset]:
     upstream = read_pinned_json(path, expected_sha256)
-    match_to_published = {
-        clip_id: published_clip_id(clip_id) for ids in splits.values() for clip_id in ids
+    match_to_frozen = {
+        clip_id: frozen_clip_id(clip_id) for ids in splits.values() for clip_id in ids
     }
-    published_splits = {
-        role: [match_to_published[clip_id] for clip_id in ids]
+    frozen_splits = {
+        role: [match_to_frozen[clip_id] for clip_id in ids]
         for role, ids in splits.items()
     }
     if (
@@ -382,17 +382,17 @@ def _load_upstream_manifest(
         or upstream["base_sha256"] != BASE_SHA256
         or upstream["fusion_sha256"] != FUSION_SHA256
         or upstream["picking"] != asdict(DEFAULT_PICKING)
-        or upstream["splits"] != published_splits
-        or set(upstream["clips"]) != set(match_to_published.values())
+        or upstream["splits"] != frozen_splits
+        or set(upstream["clips"]) != set(match_to_frozen.values())
         or set(upstream["archived_test_peak_replay_max_abs_delta"])
-        != set(published_splits["test"])
+        != set(frozen_splits["test"])
     ):
         raise ValueError(
             "Predictions must supply the fixed Coverage R2 Shared replay of all 69 clips"
         )
     return {
         clip_id: Asset(**upstream["clips"][old_id])
-        for clip_id, old_id in match_to_published.items()
+        for clip_id, old_id in match_to_frozen.items()
     }
 
 

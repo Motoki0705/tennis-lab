@@ -44,7 +44,7 @@ the source fingerprint, omitted comment IDs and sanitization count. PR/child
 discussions and raw CI logs that were not captured remain unavailable.
 
 Preparation copies only the frozen input and diff. The answer key, fix commits,
-current checkout, shared memory and later GitHub comments have no reviewer tools.
+current checkout and later GitHub comments have no reviewer tools.
 Git tools accept pinned revisions and their ancestors. GitHub GET accepts only
 exact registered endpoints. Other endpoints fail with `UNREGISTERED_ENDPOINT`;
 there is no live client or fallback. The local comment sink cannot publish and is

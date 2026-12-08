@@ -845,7 +845,7 @@ def statistics_input(
                     shot
                     for shot in bound.shots
                     if shot.event["point_id"] is not None
-                    or (len(in_clip) == 1 and not shot.event["adopted_in_v4"])
+                    or (len(in_clip) == 1 and not shot.event["adopted"])
                 ),
             )
             linked_ids.update(shot.id for shot in bound.shots)

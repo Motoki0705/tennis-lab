@@ -24,7 +24,7 @@ from src.tennis_scene.analytics.identity.pairs import (
     stable_roster_spans,
 )
 from src.tennis_scene.analytics.identity.serves import ServeEvent, observe_serve
-from src.tennis_scene.analytics.ingest.annotation import SERVE_SUBTYPES, V4Release
+from src.tennis_scene.analytics.ingest.annotation import SERVE_SUBTYPES, AnnotatedMatch
 from src.tennis_scene.analytics.ingest.score_adapter import POINT_KEY
 from src.tennis_scene.analytics.player_observations.inputs import (
     FrozenInputs,
@@ -96,7 +96,7 @@ def _attempt_window(
 def _serve_events(window: FrozenWindow) -> tuple[list[ServeEvent], dict[int, int]]:
     events, uncertainties = [], {}
     for i, row in enumerate(window.timeline.events):
-        if row.adopted_in_v4:
+        if row.adopted:
             if row.frame_uncertainty is None:
                 raise ValueError(
                     f"{window.timeline.clip_id}: missing adopted event uncertainty"
@@ -715,7 +715,7 @@ def build_observations(
 
 
 def build_observations_from_windows(
-    release: V4Release,
+    release: AnnotatedMatch,
     identity: IdentityInput,
     windows: Iterable[FrozenWindow],
     *,

@@ -104,18 +104,32 @@ if [[ -z $container_cluster || $container_cluster != "$loopback_cluster" ]]; the
   printf '%s\n' 'The loopback PostgreSQL connection differs from the dedicated container.' >&2
   exit 1
 fi
-if [[ $("${psql[@]}" -Atq -c "SELECT to_regclass('public.ingest_runs') IS NOT NULL") == t ]] &&
-  [[ $("${psql[@]}" -Atq -v manifest="$manifest" <<'SQL'
-SELECT count(*) FROM ingest_runs
-WHERE v4_manifest_sha256 IS DISTINCT FROM :'manifest'
-    OR summary_json->>'sequence_rules' IS DISTINCT FROM 'bounded_single_point'
-    OR summary_json->>'identity_condition' IS DISTINCT FROM 'match_default'
-    OR summary_json->>'terminal_mode' IS DISTINCT FROM 'unconstrained'
-    OR summary_json ? 'comparison_estimator';
+has_ingest_table=$("${psql[@]}" -Atq -c "SELECT to_regclass('public.ingest_runs') IS NOT NULL")
+populated=f
+if [[ "$has_ingest_table" == t ]]; then
+  populated=$("${psql[@]}" -Atq -c "SELECT EXISTS (SELECT 1 FROM ingest_runs)")
+fi
+if [[ "$populated" == t ]]; then
+  # The sequence pins are available before the ingest column is renamed.
+  mismatched_runs=$("${psql[@]}" -Atq -v manifest="$manifest" <<'SQL'
+SELECT count(*) FROM ingest_runs AS ingest
+WHERE ingest.summary_json->>'sequence_rules' IS DISTINCT FROM 'bounded_single_point'
+    OR ingest.summary_json->>'identity_condition' IS DISTINCT FROM 'match_default'
+    OR ingest.summary_json->>'terminal_mode' IS DISTINCT FROM 'unconstrained'
+    OR ingest.summary_json ? 'comparison_estimator'
+    OR NOT EXISTS (
+      SELECT 1 FROM match_contexts AS match
+      JOIN match_sequence_runs AS sequence
+        ON sequence.match_context_id = match.id AND sequence.owner_team_id = match.owner_team_id
+      WHERE match.ingest_run_id = ingest.id AND match.owner_team_id = ingest.owner_team_id
+        AND sequence.input_pins->>'reconstruction_manifest_sha256' = :'manifest'
+    );
 SQL
-) != 0 ]]; then
-  printf '%s\n' 'Select an empty Web DB project and port for the selected match.' >&2
-  exit 1
+)
+  if [[ "$mismatched_runs" != 0 ]]; then
+    printf '%s\n' 'Select an empty Web DB project and port for the selected match.' >&2
+    exit 1
+  fi
 fi
 "${psql[@]}" -q -f - <src/tennis_web/deployment/init-reader.sql
 run upgrade db upgrade

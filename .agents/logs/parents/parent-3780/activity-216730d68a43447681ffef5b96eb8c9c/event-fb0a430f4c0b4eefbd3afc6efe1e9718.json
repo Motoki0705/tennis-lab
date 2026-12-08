@@ -1,0 +1,73 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "4865c8fad721c22912598ee9fc57b2b90596898cd0967fe7721137fe26f035ca",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/3992"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "3173f650ccb2483f886dcf59621f87e2",
+          "instruction": "Execute parent.delegate",
+          "operation": "continue_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/3992"
+        }
+      ],
+      "reason": "# 親の判断（#3992）\n\n調査結果を受け取った。次のとおり決める。\n\n## 1. 文言の変更範囲\n\n版を指す文言は、メモ欄（`notes`）だけでなく、除外理由・再確認メモ・終了原因の根拠欄の326件すべてを対象にする。変えるのは版を指す語句だけで、対応表に載せた語句の置き換え以外は1文字も変えない。数値・フレーム・分類・識別子の欄は変えない。置き換え後の文が日本語として不自然にならないことを、種類ごとの置換前後の例（選手名・ペア名を含まないもの）で示す。\n\n## 2. 採用済みシーンの参照の付け替えを範囲に含める\n\n注釈の生バイトのSHA-256を保持している採用成分（`event_detection` の記述）、設定、書き出しのメタデータ、シーンの索引と完了の印、試合の目録を、変換後の注釈に合わせて付け替える。\n\n- 配列（`.npz`）と映像は1バイトも変えない。変えるのは、ハッシュを保持するJSON・YAMLと、それらを参照する上位の記述だけ。付け替えの前後で、全クリップの全配列のSHA-256が一致することを示す。\n- 付け替えは、現行のコードが書く形と同じ形で行う（現行のパイプラインが、変換後の注釈を入力にして同じ成分を作ったときに書く記述と一致させる）。手で組み立てた独自の形にしない。現行コードの書き出し関数を使えるなら使う。1〜2クリップで、現行のコードに変換後の注釈を与えて該当の段を実際に再実行し、付け替えた記述とバイト一致することを確かめる（GPUが要る段は再実行しない。イベントの取り込みとシーンの組み立てはCPUで足りるはず。足りなければ `needs_parent`）。\n- 子 #3784 の移行で、変更の無いファイルを新しく書いて作業ディスクを圧迫した経緯がある。変更の無いファイルはハードリンクで再利用し、新しく書くのは変わるファイルだけにする。実行前に新規の書き込み量を見積もり、作業ディスクへの新規の書き込みが 2 GB を超える見込みなら実行せずに `needs_parent` で返す。\n\n## 3. 出力と適用\n\n- `match_001` と保管ディスク側のコピーは書き換えない。\n- 検証用に、変換後の試合ディレクトリ全体を、`match_001` と同じファイルシステム上の作業用の場所（作業worktreeの中の、Git管理外の場所）にハードリンクで組み立てる。変更するファイルだけを新しいファイルとして置く（ハードリンク先を上書きしない。新しいファイルを作って名前を付け替える）。組み立てた後に、`match_001` の全ファイルのSHA-256が変わっていないことを `match_manifest verify` で確かめる。\n- 組み立てた試合ディレクトリで `match_manifest generate` と `verify`、標準APIでの69クリップの読み込みと依存鎖の検証、分析DBとWebの出力の比較（文言の列は対応表で読み替え、注釈・目録・成分のハッシュの列は変換前後の対応で読み替える）、学習の準備の再実行と保存配列の比較（配列は一致、入力の固定値だけが変わること）を行う。\n- 親が適用するためのコマンドを用意する。適用は、(a) `match_001` の対象ファイルが想定の変換前のハッシュであることを確かめ、(b) 置き換えるファイルを試合ディレクトリの外に退避し、(c) 変換後のファイルを配置し、(d) 目録とチェックサムを置き換え、(e) `match_manifest verify` を行う。dry-runで対象の一覧（ファイル数と種類別の内訳）を表示する。退避したファイルから適用前に戻すコマンドも用意する。\n- 人のレビューの付け替えは38行すべてを順番に行い、確定値・メモ・日付・件数が変わらないこと、確定版の終了原因が全69ポイントで一致することを示す。\n\n## 4. その他\n\n- 既存の学習準備の記録（子 #3927）は、変換前の入力の記録として残す。変換後の入力での準備結果のハッシュを、この子の記録に書く。\n- 親 #2750 の固定の成果物は現行の注釈・目録を参照していないとのことなので、変換しない。\n- コードの変更が必要になったら（固定値、テスト用データ）同じPRで行う。変換スクリプトは `knowledge/` の記録専用PRに置く。\n- 制約は前回の指示のとおり（公開リポジトリの注意、コンテナとボリュームの片付け、待機を宣言した後にpushしない）。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "a568516c83fc45be8b9c75915b209058",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=62e282c857688835a6c9b923665b8f95c5803880ff2e7a46d8cbb8b60507be63; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "fb0a430f4c0b4eefbd3afc6efe1e9718",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "216730d68a43447681ffef5b96eb8c9c",
+      "delegation": {
+        "key": "d-3e39ada1c9db4018a70aca444c1372bc",
+        "turn": 2
+      },
+      "issue": 3992,
+      "parent": 3780,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-08T09:03:33.705559+00:00"
+      },
+      "recorded_at": "2026-12-08T09:03:33.705577+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

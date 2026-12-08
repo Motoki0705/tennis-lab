@@ -31,7 +31,6 @@ from lib.state_files import (
 )
 from parent.session_records import LegacySessionError, prepare_legacy_sessions
 from parent.state import Store, state_directory
-from shared_memory.autodream_state import STATE_FILE, read_state
 
 
 class StateIncompatible(ValueError):
@@ -385,9 +384,6 @@ def check_for_activation(
         "parent-sessions/progressions": lambda: _progressions(parent),
         "dispatcher/schedule.json": Schedule(root / "dispatcher").read_optional,
         BOARD_STATE: session_migration_dry_run if session_migration else _check_board,
-        f"shared-memory/{STATE_FILE}": lambda: read_state(
-            root / "shared-memory" / STATE_FILE
-        ),
     }
     checked = {}
     for name, verify in checks.items():

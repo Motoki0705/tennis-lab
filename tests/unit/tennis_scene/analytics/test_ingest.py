@@ -77,12 +77,12 @@ def test_match_preserves_source_event_ids_adoption_and_split(
     let_bounce = early.events[2]
     assert (
         let_bounce.source_event_id,
-        let_bounce.adopted_in_v4,
+        let_bounce.adopted,
         let_bounce.in_point,
     ) == ("e003", True, False)
     assert let_bounce.excluded_reason is None
     excluded = early.events[-1]
-    assert (excluded.source_event_id, excluded.adopted_in_v4, excluded.in_point) == (
+    assert (excluded.source_event_id, excluded.adopted, excluded.in_point) == (
         "e008",
         False,
         False,
@@ -335,7 +335,7 @@ def test_overlap_after_serve_matches_source_events_and_reports_cross_split(
     )
     scored = _scores(inputs)
     original, duplicate = scored.clips[:2]
-    assert [event.subtype for event in duplicate.v4.events] == [
+    assert [event.subtype for event in duplicate.annotated_clip.events] == [
         "bounce",
         "groundstroke_forehand",
         "net_fault",
@@ -395,10 +395,10 @@ def test_terminal_derivation_requires_certain_labels_and_winner_consistency(
 
     uncertain = tuple(
         replace(event, status="probable") if event.source_event_id == "e007" else event
-        for event in net.v4.events
+        for event in net.annotated_clip.events
     )
     assert (
-        derive_terminal_cause(replace(net, v4=replace(net.v4, events=uncertain))).cause
+        derive_terminal_cause(replace(net, annotated_clip=replace(net.annotated_clip, events=uncertain))).cause
         == "unknown"
     )
     assert net.recorded_score is not None
@@ -408,14 +408,14 @@ def test_terminal_derivation_requires_certain_labels_and_winner_consistency(
         == "terminal_contact_conflicts_with_winner"
     )
 
-    last_attempt = double.v4.events[-2:]
-    ambiguous = replace(double, v4=replace(double.v4, events=last_attempt))
+    last_attempt = double.annotated_clip.events[-2:]
+    ambiguous = replace(double, annotated_clip=replace(double.annotated_clip, events=last_attempt))
     assert derive_terminal_cause(ambiguous).cause == "unknown"
 
     after_let = tuple(
-        event for event in net.v4.events if event.source_event_id != "e004"
+        event for event in net.annotated_clip.events if event.source_event_id != "e004"
     )
-    dead_ball = replace(net, v4=replace(net.v4, events=after_let))
+    dead_ball = replace(net, annotated_clip=replace(net.annotated_clip, events=after_let))
     assert derive_terminal_cause(dead_ball).cause == "unknown"
 
 
@@ -480,14 +480,14 @@ def test_manual_point_supplement_overrides_only_reviewed_fields(
     )
     row["end_frame"] = 20
     write_json(path.with_suffix(".json"), {"version": 1, "points": [row]})
-    with pytest.raises(ValueError, match="bound excludes an in-point V4 event"):
+    with pytest.raises(ValueError, match="bound excludes an in-point annotated event"):
         prepare_ingest(_scores(inputs), *read_supplement(path.with_suffix(".json")))
 
 
 @pytest.mark.parametrize(
     ("attempts", "message"),
     [
-        ([{"result": "fault", "source_event_id": "e003"}], "in-point V4 serve"),
+        ([{"result": "fault", "source_event_id": "e003"}], "in-point annotated serve"),
         (
             [{"result": "in", "source_event_id": "e004"}, {"result": "let"}],
             "conflicts with the preceding serve results",
@@ -625,7 +625,7 @@ def test_manual_attempt_input_checks_the_service_transition(
         "single-fault",
         "out-and-second-fault",
         "second-fault-and-server-won",
-        "v4-double-fault-and-legal-serve",
+        "annotated-double-fault-and-legal-serve",
         "unsupported-ace",
     ),
 )
@@ -716,7 +716,7 @@ def test_cli_audit_is_deterministic_and_recovers_counts_reasons_and_ids(
         assert capsys.readouterr() == first
         formats[format] = first.out
     report = json.loads(formats["json"])
-    assert report["input_hashes"]["v4_sha256sums_sha256"] == digest(
+    assert report["input_hashes"]["match_sha256sums_sha256"] == digest(
         inputs.root / "SHA256SUMS"
     )
     assert report["input_hashes"]["projects_json_sha256"] == inputs.annotation_sha256

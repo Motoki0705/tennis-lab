@@ -43,7 +43,7 @@ def _s3_attempt(
 ) -> None:
     """S3's attempt: in when the receiver returned the serve, else unresolved."""
     fixture.attempt(point, serve, 1, "in" if returned else "unknown").update(
-        source_kind="derived_v4_score",
+        source_kind="derived_annotation_score",
         evidence_json={
             "number_reason": "initial_or_transition_unconfirmed",
             "result_reason": "certain_in_point_return" if returned else None,
@@ -225,7 +225,7 @@ def test_out_f1_is_zero_when_an_out_reference_is_called_in() -> None:
         )
 
 
-def test_returned_in_reference_membership_depends_on_v4_order() -> None:
+def test_returned_in_reference_membership_depends_on_annotation_order() -> None:
     fixture = MatchFixture()
     fixture.gt_release()
     contacts = {}

@@ -37,7 +37,7 @@ READABLE_DEFINITION_VERSIONS = (*LEGACY_DEFINITION_VERSIONS, DEFINITION_VERSION)
 LEGACY_BIN_VERSION = "s4_bins.v2"
 BIN_VERSION = "s4_bins.v3"
 MIN_LINE_MARGIN_M = 0.15
-# Meiji V6 train p90 (0.071 m) for the height residual before pinning Z.
+# Training-split p90 (0.071 m) for the height residual before pinning Z.
 LINE_HEIGHT_UNCERTAINTY_M = 0.075
 # Quadratic air drag per unit mass. The lighter soft-tennis ball loses
 # more speed for the same cross section.

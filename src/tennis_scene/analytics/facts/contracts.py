@@ -57,7 +57,7 @@ class SourceKind(StrEnum):
     GEOMETRY_ESTIMATED = "geometry_estimated"
     PROJECTS_JSON = "projects_json"
     MANUAL_CONFIRMED = "manual_confirmed"
-    DERIVED_V4_SCORE = "derived_v4_score"
+    DERIVED_ANNOTATION_SCORE = "derived_annotation_score"
     POINT_RULE = "point_rule"
     AUTO_SCORE = "auto_score"
     MATCH_SEQUENCE = "match_sequence"

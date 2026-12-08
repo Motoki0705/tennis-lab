@@ -38,8 +38,7 @@ def select_clips(manifests: list[dict[str, Any]], excluded: set[str]) -> tuple[l
     return selected, audit
 
 
-def reserve(repo: Path, report: Path) -> None:
-    dataset = repo / 'data/tennis_multiview/processed/meiji_3cam/dataset'
+def reserve(repo: Path, dataset: Path, report: Path) -> None:
     protocol_path = dataset / 'annotations/player_association/unseen_protocol.json'
     previous = json.loads(protocol_path.read_text())
     if previous['evaluation_attempts'] != 0 or previous['tuning_complete'] or previous['status'] != 'reserved_not_labelled':
@@ -93,6 +92,7 @@ def reserve(repo: Path, report: Path) -> None:
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--repo', type=Path, required=True)
+    parser.add_argument('--dataset', type=Path, required=True)
     parser.add_argument('--report', type=Path, required=True)
     args = parser.parse_args()
-    reserve(args.repo.resolve(), args.report.resolve())
+    reserve(args.repo.resolve(), args.dataset.resolve(), args.report.resolve())

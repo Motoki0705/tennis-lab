@@ -161,7 +161,7 @@ def test_store_is_idempotent_and_rejects_tampered_or_conflicting_gt(
     clips = len(stored.document["points"])
     assert first["created"] is True
     assert first["lineage"] == "same_release"
-    clip_name = stored.video.clips[0].v4.clip.clip_name
+    clip_name = stored.video.clips[0].annotated_clip.clip.clip_name
     clip_id = stored.inputs.layout.clip_id(clip_name)
     assert first["serve_observations_sha256"] == point_sha256({clip_id: {"e001": ("let", None)}})
     assert first["serve_result_bases"] == {
@@ -247,7 +247,7 @@ def test_reviewed_service_change_uses_same_release_and_preserves_original_observ
     original = _cli(capsys, *stored.store_args())
     layout = stored.inputs.layout
     outcomes = read_match_point_outcomes(layout)
-    first_clip = stored.video.clips[0].v4.clip.clip_name
+    first_clip = stored.video.clips[0].annotated_clip.clip.clip_name
     clip_id = layout.clip_id(first_clip)
     point = outcomes.points[clip_id]
     first, second = point["serve_attempts"]

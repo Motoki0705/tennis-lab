@@ -167,7 +167,7 @@ def test_all_task_cli_output_contracts(
         ]
     if "extract_gvhmr_motions" in boundary.module:
         overrides += [
-            "dataset=meiji_3cam",
+            "dataset=evaluation_clips",
             f"paths.data_root={tmp_path / 'dataset-root'}",
         ]
     if boundary.module == "src.tasks.blcs.scripts.evaluate_real":

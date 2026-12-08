@@ -53,11 +53,11 @@ from src.tennis_scene.human_annotation.project import count_from_dict
 from src.utils.physics.ball.events import match_event_pairs
 from src.utils.tennis_scoring import other_side
 
-CONTACT = "v4_contact"
+CONTACT = "annotated_contact"
 HITTER = "visual_hitter"
 IDENTITY = "annotation_identity"
 SCORE = "projects_json"
-OUTCOME = "outcome_gt_v2"
+OUTCOME = "reviewed_outcome_gt"
 LINE_SOURCES = ("gt_terminal_out", "gt_terminal_in", "returned_in", "gt_serve")
 REFERENCE_BY_KIND: dict[FactKind, tuple[str, ...]] = {
     FactKind.CONTACT_KIND: (CONTACT,),
@@ -139,7 +139,7 @@ def for_scored_splits(
 
 
 def _eligible_annotation(event: Record) -> bool:
-    return event.get("adopted_in_v4") is True and event["in_point"]
+    return event.get("adopted") is True and event["in_point"]
 
 
 def _by_frame(events: Sequence[Record]) -> dict[int, Record]:
@@ -148,7 +148,7 @@ def _by_frame(events: Sequence[Record]) -> dict[int, Record]:
 
 
 def align_events(target: Tables, truth: Tables) -> dict[int, Record]:
-    """Match the exact V4 event or a unique timestamp without consulting its class."""
+    """Match the exact annotated event or a unique timestamp without consulting its class."""
     references: dict[str, list[Record]] = defaultdict(list)
     ref_clips = {row["id"]: row["clip_id"] for row in truth["clips"]}
     for event in truth["ball_events"]:
@@ -168,7 +168,7 @@ def align_events(target: Tables, truth: Tables) -> dict[int, Record]:
                 if ref is not None:
                     if event["frame"] != ref["frame"]:
                         raise ValueError(
-                            f"V4 event timeline disagrees in {clip['clip_id']}"
+                            f"annotated event timeline disagrees in {clip['clip_id']}"
                         )
                     aligned[event["id"]] = ref
         frames = _by_frame(
@@ -396,7 +396,7 @@ class References:
         if label is None or label.gt_local_player_id is None:
             return None
         if (label.frame, label.subtype) != (event["frame"], event["subtype"]):
-            raise ValueError(f"Visual hitter reference disagrees with V4: {label.key}")
+            raise ValueError(f"Visual hitter reference disagrees with the annotated contacts: {label.key}")
         return Witness(
             label.gt_local_player_id,
             HITTER,
@@ -561,7 +561,7 @@ class References:
         label = self.gt_labels.get(label_id, {})
         return self.gt_releases.get(label.get("release_id"), {})
 
-    def _v4_serve_relation(
+    def _annotated_serve_relation(
         self,
         source: FactSource,
         witnesses: Sequence[Witness],
@@ -615,7 +615,7 @@ class References:
             record.prediction.source if record.prediction is not None else record.source
         )
         if record.kind == FactKind.SCORING_TEAM and source.kind == SourceKind.MATCH_SEQUENCE:
-            # Annotated sequence inputs include the same V4 service-court
+            # Annotated sequence inputs include the same annotated service-court
             # observations used by these witnesses to name the pairs.
             if any(
                 anchor["reference_event_id"] in self.shared_scoring_contacts
@@ -644,10 +644,10 @@ class References:
                 return ReferenceStatus.SAME_SOURCE
             return ReferenceStatus.UNRESOLVED
         if (
-            source.kind == SourceKind.DERIVED_V4_SCORE
+            source.kind == SourceKind.DERIVED_ANNOTATION_SCORE
             and record.kind == FactKind.SERVE_RESULT
         ):
-            return self._v4_serve_relation(source, witnesses)
+            return self._annotated_serve_relation(source, witnesses)
         if source.kind in (SourceKind.UNKNOWN, SourceKind.MANUAL_CONFIRMED) and (
             record.value is not None or record.prediction is not None
         ):

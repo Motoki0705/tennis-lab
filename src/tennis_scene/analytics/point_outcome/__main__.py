@@ -107,7 +107,7 @@ def _evaluate(
         ("train", "val") if args.scope == "development" else ("train", "val", "test")
     )
     code_commit = source_commit()
-    match_point_keys = {clip.v4.clip_id: clip.match_point_key for clip in video.clips}
+    match_point_keys = {clip.annotated_clip.clip_id: clip.match_point_key for clip in video.clips}
     predictions = {
         mode: infer_mode(
             release,
@@ -182,7 +182,7 @@ def _match_references(args: argparse.Namespace, video: ScoredVideo) -> MatchGrou
 
 
 def _evaluate_stored(args: argparse.Namespace, resolver: PathResolver) -> None:
-    """Score the rule points one Auto ingest persisted against the V4 reference."""
+    """Score the rule points one Auto ingest persisted against the annotated reference."""
     release = read_annotated_match(args.match_directory, manifest_sha256=args.manifest_sha256)
     video = read_scores(
         release, args.match_directory, resolver, annotation_sha256=args.annotation_sha256

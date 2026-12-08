@@ -131,7 +131,7 @@ def _seed_run(
         owner_team_id=team,
         dataset_id="match_001",
         video_id="match_001",
-        v4_manifest_sha256=manifest_sha,
+        match_manifest_sha256=manifest_sha,
         projects_json_sha256="c" * 64,
         schema_version=1,
         definition_version="v1",
@@ -168,7 +168,7 @@ def _seed_run(
     )
     stream = _insert(
         connection, "event_streams", owner_team_id=team, clip_id=clip,
-        source_kind="annotation", producer="v4", producer_version="2",
+        source_kind="annotation", producer="detailed_annotation", producer_version="2",
         input_sha256=event_sha, status="complete", coverage=[[0, FRAMES]], provenance_json={},
     )
     common = {
@@ -189,7 +189,7 @@ def _seed_run(
         frame=CONTACT,
         status="probable",
         time_s=CONTACT / FPS,
-        adopted_in_v4=True,
+        adopted=True,
         statistical_eligible=True,
         in_point=True,
         visibility="private",
@@ -202,7 +202,7 @@ def _seed_run(
         frame=MISSING,
         status="certain",
         time_s=MISSING / FPS,
-        adopted_in_v4=True,
+        adopted=True,
         statistical_eligible=True,
         in_point=True,
     )
@@ -214,7 +214,7 @@ def _seed_run(
         frame=CONTACT + 1,
         status="certain",
         time_s=(CONTACT + 1) / FPS,
-        adopted_in_v4=False,
+        adopted=False,
         statistical_eligible=False,
         in_point=False,
         excluded_reason="dead_ball",
@@ -291,7 +291,7 @@ def test_hitter_writer_validates_pin_and_round_trips_cli_exports(
     assert chosen["rule_version"] == DEFAULT_THRESHOLDS.rule_version
     assert chosen["candidates_json"][0]["contact"]["distance_m"] == pytest.approx(0.55)
     assert chosen["evidence_json"]["source_event_id"] == "e011"
-    assert chosen["evidence_json"]["v4_manifest_sha256"] == manifest_sha
+    assert chosen["evidence_json"]["match_manifest_sha256"] == manifest_sha
     assert chosen["evidence_json"]["scene_npz_sha256"] == scene_sha
     assert chosen["evidence_json"]["event_component_sha256"] == event_sha
     assert abstained["ball_event_id"] == unresolved

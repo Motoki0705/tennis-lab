@@ -8,7 +8,7 @@ ONE_POINT_PER_CLIP_INFEASIBLE = "one_point_per_clip_infeasible"
 
 CONTACT_TIME_GUARD_FRAMES = 1
 
-# E002/E006: hide the central sample in seven-frame quadratic fits on V6 train.
+# E002/E006: hide the central sample in seven-frame quadratic fits on the training split.
 # Round the clip-bootstrap 95% upper bound of the p99 residual (0.11494 m) up.
 FLIGHT_MEASUREMENT_ERROR_M = 0.12
 # E002/E006: round up ½ρAv²(Cd + |Cl|)/m using 1.3 kg/m³, a 37 mm radius,
@@ -16,10 +16,10 @@ FLIGHT_MEASUREMENT_ERROR_M = 0.12
 SOFT_TENNIS_RESIDUAL_ACCELERATION_MPS2 = 800.0
 # E008: use the E002 train residual estimate as a distinct service-line clearance.
 DETAILED_SERVICE_LINE_ERROR_M = 0.12
-# E003/E009: round the V6 train clip-bootstrap 95% upper bound of the p95
+# E003/E009: round the training-split clip-bootstrap 95% upper bound of the p95
 # absolute contact timing residual up to a whole frame.
 CONTACT_SEARCH_RADIUS_FRAMES = 3
-# E009: round the V6 train clip-bootstrap 95% upper bound of the p99.9
+# E009: round the training-split clip-bootstrap 95% upper bound of the p99.9
 # downward acceleration (53.90 m/s²) up. Fits span seven post-bounce frames.
 MAX_VERTICAL_DECELERATION_MPS2 = 54.0
 

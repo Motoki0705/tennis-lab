@@ -57,7 +57,7 @@ class FrozenRelease:
 
     def validate(self, tables: Tables, policy: InputPolicy, *, oracle: bool) -> None:
         [run] = tables["ingest_runs"]
-        if (run["dataset_id"], run["video_id"], run["v4_manifest_sha256"]) != (
+        if (run["dataset_id"], run["video_id"], run["match_manifest_sha256"]) != (
             self.root.name,
             self.root.name,
             self.manifest_sha256,

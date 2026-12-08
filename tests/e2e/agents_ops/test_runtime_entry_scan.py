@@ -36,11 +36,11 @@ ENTRIES: dict[str, dict[str, str]] = json.loads(
 UNGUARDED = {"d-capacity"}
 # Tool hooks a controller writes into an agent's disposable workspace with the
 # absolute path of its own (frozen) tree, run as ``python -I -B <file>`` without
-# tl or the caller's environment (lib/agy_hook.py, explain_html/gemini.py).
+# tl or the caller's environment (lib/agy_hook.py).
 # Their ``tl`` entries, the --help probes, check the launch.
-PATH_HOOKS = {"agy-tool-hook", "explain-html-no-tools"}
+PATH_HOOKS = {"agy-tool-hook"}
 # Fixtures, and records of past runs and decisions, are not launch paths.
-RECORDS = ("tests/", ".agents/memory/", ".agents/logs/", "knowledge/")
+RECORDS = ("tests/", ".agents/logs/", "knowledge/")
 WORKFLOW_DEV_LAUNCH = "TL_RUNTIME_ROOT: ${{ github.workspace }}"
 ALLOWED = {
     # The Stable Core's own verification child of a candidate generation.
