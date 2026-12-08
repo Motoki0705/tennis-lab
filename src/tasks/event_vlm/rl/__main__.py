@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 from pathlib import Path
 
 from src.utils.configuration import (
@@ -19,7 +20,8 @@ from src.utils.paths import PROJECT_ROOT
 
 from .config import GrpoConfig
 from .model import merge_rl_adapter
-from .runner import train_grpo
+from .rollout_vllm import generate_round_rollouts_vllm
+from .runner import plan_grpo_round, train_grpo, train_grpo_round
 
 # The configuration catalog reads these declarations directly from source.
 PATH_BOUNDARY = NonHydraPathBoundary(
@@ -62,6 +64,15 @@ PATH_BOUNDARY = NonHydraPathBoundary(
             allow_role_root=True,
         ),
         BoundaryPathField(
+            "db_qa_bundle",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            required=False,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
             "cache",
             PathRole.CACHE,
             PathDirection.INPUT,
@@ -75,6 +86,33 @@ PATH_BOUNDARY = NonHydraPathBoundary(
             PathRole.ARTIFACT,
             PathDirection.INPUT,
             PathKind.DIRECTORY,
+            required=False,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "adapter",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            required=False,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "plan_file",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.FILE,
+            required=False,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "rollouts",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.FILE,
             required=False,
             must_exist=True,
             allow_role_root=True,
@@ -169,6 +207,70 @@ def _build_parser() -> argparse.ArgumentParser:
     merge_p.add_argument("--checkpoint-sha256", type=str, required=True)
     merge_p.add_argument("--output", type=_project_path, required=True)
 
+    plan_p = sub.add_parser(
+        "plan-round",
+        help="Write the next deterministic chunked GRPO round plan JSON.",
+    )
+    plan_p.add_argument("--config", type=_project_path, required=True)
+    plan_p.add_argument("--prepared-inputs", type=_project_path, required=True)
+    plan_p.add_argument("--prepared-sha256", type=str, required=True)
+    plan_p.add_argument("--output", type=_project_path, required=True)
+    plan_p.add_argument("--smoke-examples", type=int, default=None)
+    plan_p.add_argument("--max-rounds", type=int, default=None)
+    plan_p.add_argument("--max-epochs", type=int, default=None)
+
+    rollout_p = sub.add_parser(
+        "rollout-vllm",
+        help="Generate chunked GRPO rollouts for one planned round via vLLM.",
+    )
+    rollout_p.add_argument("--config", type=_project_path, required=True)
+    rollout_p.add_argument("--prepared-inputs", type=_project_path, required=True)
+    rollout_p.add_argument("--prepared-sha256", type=str, required=True)
+    rollout_p.add_argument("--inputs", type=_project_path, required=True)
+    rollout_p.add_argument("--manifest-sha256", type=str, required=True)
+    rollout_p.add_argument("--db-qa-jsonl", type=_project_path, required=True)
+    rollout_p.add_argument("--db-qa-bundle", type=_project_path, required=True)
+    rollout_p.add_argument("--db-qa-bundle-sha256", type=str, required=True)
+    rollout_p.add_argument("--cache", type=_project_path, required=True)
+    rollout_p.add_argument("--base-checkpoint", type=_project_path, default=None)
+    rollout_p.add_argument("--adapter", type=_project_path, default=None)
+    rollout_p.add_argument("--plan-file", type=_project_path, required=True)
+    rollout_p.add_argument("--output", type=_project_path, required=True)
+    rollout_p.add_argument("--camera-seed", type=int, default=3696)
+    rollout_p.add_argument("--batch-size", type=int, default=32)
+    rollout_p.add_argument("--max-num-batched-tokens", type=int, default=32768)
+
+    round_p = sub.add_parser(
+        "train-round",
+        help="Run precomputed multi-PPO-epoch GRPO update for one vLLM rollout round.",
+    )
+    round_p.add_argument("--config", type=_project_path, required=True)
+    round_p.add_argument("--prepared-inputs", type=_project_path, required=True)
+    round_p.add_argument("--prepared-sha256", type=str, required=True)
+    round_p.add_argument("--inputs", type=_project_path, required=True)
+    round_p.add_argument("--manifest-sha256", type=str, required=True)
+    round_p.add_argument("--db-qa-jsonl", type=_project_path, required=True)
+    round_p.add_argument("--cache", type=_project_path, required=True)
+    round_p.add_argument("--base-checkpoint", type=_project_path, default=None)
+    round_p.add_argument("--plan-file", type=_project_path, required=True)
+    round_p.add_argument("--rollouts", type=_project_path, required=True)
+    round_p.add_argument("--output", type=_project_path, required=True)
+    round_p.add_argument("--drive-output", type=str, default=None)
+    round_p.add_argument("--commit", type=str, required=True)
+    round_p.add_argument(
+        "--checkpointing",
+        choices=("none", "alternate", "full"),
+        default="alternate",
+    )
+    round_p.add_argument(
+        "--attention",
+        choices=("flash_attention_2", "sdpa", "eager"),
+        default="flash_attention_2",
+    )
+    round_p.add_argument("--reference-kernels", action="store_true")
+    round_p.add_argument("--sample-log-every", type=int, default=8)
+    round_p.add_argument("--drive-sync-every-rounds", type=int, default=2)
+
     return parser
 
 
@@ -241,6 +343,85 @@ def main(argv: list[str] | None = None) -> None:
             checkpoint_sha256=args.checkpoint_sha256,
             output=paths.declared("output").path,
         )
+        return
+
+    if args.command == "plan-round":
+        cfg = GrpoConfig.load(paths.declared("config").path)
+        plan = plan_grpo_round(
+            cfg=cfg,
+            prepared_root=paths.declared("prepared_inputs").path,
+            prepared_sha256=args.prepared_sha256,
+            output=paths.declared("output").path,
+            smoke_examples=args.smoke_examples,
+            max_rounds=args.max_rounds,
+            max_epochs=args.max_epochs,
+        )
+        print(json.dumps(plan, ensure_ascii=False))
+        return
+
+    if args.command == "rollout-vllm":
+        cfg = GrpoConfig.load(paths.declared("config").path)
+        plan = json.loads(paths.declared("plan_file").path.read_text(encoding="utf-8"))
+        if plan.get("done"):
+            raise ValueError("Cannot run rollout-vllm on a completed round plan")
+        adapter_dir = (
+            paths.declared("adapter").path
+            if "adapter" in paths
+            else (Path(plan["adapter_dir"]) if plan.get("adapter_dir") else None)
+        )
+        stats = generate_round_rollouts_vllm(
+            cfg=cfg,
+            prepared_root=paths.declared("prepared_inputs").path,
+            prepared_sha256=args.prepared_sha256,
+            a1_data_root=paths.declared("inputs").path,
+            a1_manifest_sha256=args.manifest_sha256,
+            db_qa_jsonl=paths.declared("db_qa_jsonl").path,
+            db_qa_bundle_dir=paths.declared("db_qa_bundle").path,
+            db_qa_bundle_sha256=args.db_qa_bundle_sha256,
+            cache=paths.declared("cache").path,
+            base_checkpoint=(
+                paths.declared("base_checkpoint").path
+                if "base_checkpoint" in paths
+                else None
+            ),
+            adapter_dir=adapter_dir,
+            indices=[int(v) for v in plan["indices"]],
+            round_seed=int(plan["round_seed"]),
+            output_dir=paths.declared("output").path,
+            camera_seed=args.camera_seed,
+            batch_size=args.batch_size,
+            max_num_batched_tokens=args.max_num_batched_tokens,
+        )
+        print(json.dumps(stats, ensure_ascii=False))
+        return
+
+    if args.command == "train-round":
+        cfg = GrpoConfig.load(paths.declared("config").path)
+        state = train_grpo_round(
+            cfg=cfg,
+            prepared_root=paths.declared("prepared_inputs").path,
+            prepared_sha256=args.prepared_sha256,
+            a1_data_root=paths.declared("inputs").path,
+            a1_manifest_sha256=args.manifest_sha256,
+            db_qa_jsonl=paths.declared("db_qa_jsonl").path,
+            cache=paths.declared("cache").path,
+            base_checkpoint=(
+                paths.declared("base_checkpoint").path
+                if "base_checkpoint" in paths
+                else None
+            ),
+            output=paths.declared("output").path,
+            plan_file=paths.declared("plan_file").path,
+            rollouts_file=paths.declared("rollouts").path,
+            commit=args.commit,
+            drive_output=args.drive_output,
+            checkpointing=args.checkpointing,
+            attention=args.attention,
+            reference_kernels=args.reference_kernels,
+            sample_log_every=args.sample_log_every,
+            drive_sync_every_rounds=args.drive_sync_every_rounds,
+        )
+        print(json.dumps(state, ensure_ascii=False))
         return
 
     raise ValueError(f"Unsupported command: {args.command}")

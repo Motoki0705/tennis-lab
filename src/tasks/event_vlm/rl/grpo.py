@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, cast
 
@@ -12,7 +13,7 @@ from torch import Tensor
 
 from .config import GrpoConfig
 from .dataset import PromptItem
-from .rewards import RewardBreakdown, score_completion
+from .rewards import RewardBreakdown, RewardTarget, score_completion
 
 
 @dataclass(frozen=True)
@@ -23,6 +24,20 @@ class RolloutCandidate:
     completion_text: str
     truncated: bool
     breakdown: RewardBreakdown
+
+
+@dataclass(frozen=True)
+class ScoredRollout:
+    """CPU-scored rollout group prior to loading vision tensors from disk."""
+
+    index: int
+    example_id: str
+    target: RewardTarget
+    candidates: tuple[RolloutCandidate, ...]
+    advantages: tuple[float, ...]
+    reward_mean: float
+    reward_std: float
+    skipped_zero_var: bool
 
 
 @dataclass(frozen=True)
@@ -364,6 +379,219 @@ def compute_completion_logprobs(
     return logprobs
 
 
+def score_rollout_candidates(
+    index: int,
+    target: RewardTarget,
+    raw_completions: Sequence[dict[str, Any]],
+    *,
+    cfg: GrpoConfig,
+) -> ScoredRollout:
+    """Score serialized vLLM rollout completions on CPU and compute group advantages."""
+    if len(raw_completions) != cfg.group_size:
+        raise ValueError(
+            f"Expected {cfg.group_size} completions for {target.example_id}, "
+            f"got {len(raw_completions)}"
+        )
+    candidates: list[RolloutCandidate] = []
+    rewards: list[float] = []
+    for entry in raw_completions:
+        tok_ids = [int(t) for t in entry["token_ids"]]
+        if not tok_ids:
+            raise ValueError(
+                f"Empty completion token_ids encountered for {target.example_id}"
+            )
+        text = str(entry["text"])
+        truncated = bool(entry["truncated"])
+        breakdown = score_completion(
+            text,
+            target,
+            enable_thinking=cfg.enable_thinking,
+            truncated=truncated,
+        )
+        candidates.append(
+            RolloutCandidate(
+                completion_ids=torch.tensor(tok_ids, dtype=torch.long),
+                completion_text=text,
+                truncated=truncated,
+                breakdown=breakdown,
+            )
+        )
+        rewards.append(breakdown.reward)
+
+    advs, mean, std, skipped = compute_group_advantages(
+        rewards, adv_eps=cfg.adv_eps, zero_var_eps=cfg.zero_var_eps
+    )
+    return ScoredRollout(
+        index=index,
+        example_id=target.example_id,
+        target=target,
+        candidates=tuple(candidates),
+        advantages=advs,
+        reward_mean=mean,
+        reward_std=std,
+        skipped_zero_var=skipped,
+    )
+
+
+def bind_rollout_item(scored: ScoredRollout, item: PromptItem) -> GroupRollout:
+    """Attach a loaded PromptItem to a CPU-scored rollout group."""
+    if scored.index != item.index or scored.example_id != item.example_id:
+        raise ValueError(
+            f"Rollout/item mismatch: scored=({scored.index}, {scored.example_id}) "
+            f"!= item=({item.index}, {item.example_id})"
+        )
+    return GroupRollout(
+        item=item,
+        candidates=scored.candidates,
+        advantages=scored.advantages,
+        reward_mean=scored.reward_mean,
+        reward_std=scored.reward_std,
+        skipped_zero_var=scored.skipped_zero_var,
+    )
+
+
+def _summarize_candidates(
+    target: RewardTarget,
+    cands: Sequence[RolloutCandidate],
+    *,
+    loss_sum: float,
+    kl_sum: float,
+    clip_count: int,
+    active_tokens: int,
+    active_groups: int,
+    skipped_zero_var_groups: int,
+) -> PromptUpdateMetrics:
+    g = len(cands)
+    rewards = [c.breakdown.reward for c in cands]
+    is_a1 = target.source_kind in ("web_a1", "meiji_a1_multicam")
+    exact_correct = sum(1 for c in cands if c.breakdown.exact_correct)
+    return PromptUpdateMetrics(
+        loss_sum=loss_sum,
+        kl_sum=kl_sum,
+        clip_count=clip_count,
+        active_tokens=active_tokens,
+        active_groups=active_groups,
+        skipped_zero_var_groups=skipped_zero_var_groups,
+        reward_sum=sum(rewards),
+        reward_sq_sum=sum(r * r for r in rewards),
+        rollout_count=g,
+        think_closed_count=sum(1 for c in cands if c.breakdown.think_closed),
+        has_reasoning_count=sum(1 for c in cands if c.breakdown.has_reasoning),
+        format_valid_count=sum(1 for c in cands if c.breakdown.format_valid),
+        label_valid_count=sum(1 for c in cands if c.breakdown.label_valid),
+        exact_correct_count=exact_correct,
+        kind_correct_count=sum(1 for c in cands if c.breakdown.kind_correct is True),
+        kind_support_count=sum(
+            1 for c in cands if c.breakdown.kind_correct is not None
+        ),
+        truncated_count=sum(1 for c in cands if c.breakdown.truncated),
+        completion_tokens_sum=sum(int(c.completion_ids.numel()) for c in cands),
+        reasoning_chars_sum=sum(c.breakdown.reasoning_chars for c in cands),
+        unique_completions_sum=len({c.completion_text.strip() for c in cands}),
+        a1_rollouts=g if is_a1 else 0,
+        a1_reward_sum=sum(rewards) if is_a1 else 0.0,
+        a1_exact_count=exact_correct if is_a1 else 0,
+        dbqa_rollouts=0 if is_a1 else g,
+        dbqa_reward_sum=0.0 if is_a1 else sum(rewards),
+        dbqa_exact_count=0 if is_a1 else exact_correct,
+    )
+
+
+def summarize_zero_var_metrics(scored: ScoredRollout) -> PromptUpdateMetrics:
+    """Summarize metrics for a zero-variance group without GPU or vision tensor I/O."""
+    return _summarize_candidates(
+        scored.target,
+        scored.candidates,
+        loss_sum=0.0,
+        kl_sum=0.0,
+        clip_count=0,
+        active_tokens=0,
+        active_groups=0,
+        skipped_zero_var_groups=1,
+    )
+
+
+def precompute_group_ref_and_old_logprobs(
+    model: Any,
+    rollout: GroupRollout,
+    video_out: Any,
+    video_grid_thw: Tensor,
+    *,
+    cfg: GrpoConfig,
+    pad_token_id: int,
+    device: torch.device,
+    policy_equals_ref: bool = False,
+) -> tuple[list[Tensor | None], list[Tensor | None]]:
+    """Precompute per-candidate (logp_ref, logp_old) on CPU in large no-grad batches."""
+    g = len(rollout.candidates)
+    logp_ref_by_cand: list[Tensor | None] = [None] * g
+    logp_old_by_cand: list[Tensor | None] = [None] * g
+    if rollout.skipped_zero_var:
+        return logp_ref_by_cand, logp_old_by_cand
+
+    active_indices = [
+        i for i in range(g) if abs(rollout.advantages[i]) >= cfg.zero_var_eps
+    ]
+    if not active_indices:
+        return logp_ref_by_cand, logp_old_by_cand
+
+    was_training = model.training
+    model.eval()
+    try:
+        chunk_size = cfg.ref_mini_batch_size
+        for start in range(0, len(active_indices), chunk_size):
+            sub_idx = active_indices[start : start + chunk_size]
+            completions = [rollout.candidates[i].completion_ids for i in sub_idx]
+            lengths = [int(c.numel()) for c in completions]
+
+            with model.disable_adapter():
+                flat_ref = (
+                    compute_completion_logprobs(
+                        model,
+                        rollout.item,
+                        completions,
+                        video_out,
+                        video_grid_thw,
+                        pad_token_id=pad_token_id,
+                        device=device,
+                        requires_grad=False,
+                    )
+                    .detach()
+                    .cpu()
+                )
+
+            if policy_equals_ref:
+                flat_old = flat_ref.clone()
+            else:
+                flat_old = (
+                    compute_completion_logprobs(
+                        model,
+                        rollout.item,
+                        completions,
+                        video_out,
+                        video_grid_thw,
+                        pad_token_id=pad_token_id,
+                        device=device,
+                        requires_grad=False,
+                    )
+                    .detach()
+                    .cpu()
+                )
+
+            ref_splits = torch.split(flat_ref, lengths)
+            old_splits = torch.split(flat_old, lengths)
+            for cand_i, ref_t, old_t in zip(
+                sub_idx, ref_splits, old_splits, strict=True
+            ):
+                logp_ref_by_cand[cand_i] = ref_t
+                logp_old_by_cand[cand_i] = old_t
+    finally:
+        if was_training:
+            model.train()
+
+    return logp_ref_by_cand, logp_old_by_cand
+
+
 def accumulate_group_gradients(
     model: Any,
     rollout: GroupRollout,
@@ -374,6 +602,8 @@ def accumulate_group_gradients(
     pad_token_id: int,
     device: torch.device,
     loss_scale_denom: float | None = None,
+    precomputed_logp_ref: Sequence[Tensor | None] | None = None,
+    precomputed_logp_old: Sequence[Tensor | None] | None = None,
 ) -> PromptUpdateMetrics:
     """Compute ref/policy logprobs in memory-safe mini-batches and backprop GRPO loss.
 
@@ -383,49 +613,31 @@ def accumulate_group_gradients(
     """
     cands = rollout.candidates
     g = len(cands)
-    rewards = [c.breakdown.reward for c in cands]
-    is_a1 = rollout.item.target.source_kind in ("web_a1", "meiji_a1_multicam")
-
-    think_closed = sum(1 for c in cands if c.breakdown.think_closed)
-    has_reasoning = sum(1 for c in cands if c.breakdown.has_reasoning)
-    format_valid = sum(1 for c in cands if c.breakdown.format_valid)
-    label_valid = sum(1 for c in cands if c.breakdown.label_valid)
-    exact_correct = sum(1 for c in cands if c.breakdown.exact_correct)
-    kind_correct = sum(1 for c in cands if c.breakdown.kind_correct is True)
-    kind_support = sum(1 for c in cands if c.breakdown.kind_correct is not None)
-    truncated_cnt = sum(1 for c in cands if c.breakdown.truncated)
-    comp_tokens = sum(int(c.completion_ids.numel()) for c in cands)
-    reasoning_chars = sum(c.breakdown.reasoning_chars for c in cands)
-    unique_completions = len({c.completion_text.strip() for c in cands})
-
     if rollout.skipped_zero_var:
-        return PromptUpdateMetrics(
+        return _summarize_candidates(
+            rollout.item.target,
+            cands,
             loss_sum=0.0,
             kl_sum=0.0,
             clip_count=0,
             active_tokens=0,
             active_groups=0,
             skipped_zero_var_groups=1,
-            reward_sum=sum(rewards),
-            reward_sq_sum=sum(r * r for r in rewards),
-            rollout_count=g,
-            think_closed_count=think_closed,
-            has_reasoning_count=has_reasoning,
-            format_valid_count=format_valid,
-            label_valid_count=label_valid,
-            exact_correct_count=exact_correct,
-            kind_correct_count=kind_correct,
-            kind_support_count=kind_support,
-            truncated_count=truncated_cnt,
-            completion_tokens_sum=comp_tokens,
-            reasoning_chars_sum=reasoning_chars,
-            unique_completions_sum=unique_completions,
-            a1_rollouts=g if is_a1 else 0,
-            a1_reward_sum=sum(rewards) if is_a1 else 0.0,
-            a1_exact_count=exact_correct if is_a1 else 0,
-            dbqa_rollouts=0 if is_a1 else g,
-            dbqa_reward_sum=0.0 if is_a1 else sum(rewards),
-            dbqa_exact_count=0 if is_a1 else exact_correct,
+        )
+
+    active_indices = [
+        i for i in range(g) if abs(rollout.advantages[i]) >= cfg.zero_var_eps
+    ]
+    if not active_indices:
+        return _summarize_candidates(
+            rollout.item.target,
+            cands,
+            loss_sum=0.0,
+            kl_sum=0.0,
+            clip_count=0,
+            active_tokens=0,
+            active_groups=0,
+            skipped_zero_var_groups=1,
         )
 
     loss_sum = 0.0
@@ -435,9 +647,10 @@ def accumulate_group_gradients(
     chunk_size = cfg.log_mini_batch_size
 
     model.train()
-    for start in range(0, g, chunk_size):
-        sub_cands = cands[start : start + chunk_size]
-        sub_advs = rollout.advantages[start : start + chunk_size]
+    for start in range(0, len(active_indices), chunk_size):
+        sub_idx = active_indices[start : start + chunk_size]
+        sub_cands = [cands[i] for i in sub_idx]
+        sub_advs = [rollout.advantages[i] for i in sub_idx]
         completions = [c.completion_ids for c in sub_cands]
 
         # Build aligned per-token advantage vector.
@@ -446,18 +659,30 @@ def accumulate_group_gradients(
             tok_adv_list.extend([adv] * int(cand.completion_ids.numel()))
         tok_adv = torch.tensor(tok_adv_list, dtype=torch.float32, device=device)
 
-        # Reference logprobs via zero-VRAM adapter disable.
-        with model.disable_adapter():
-            logp_ref = compute_completion_logprobs(
-                model,
-                rollout.item,
-                completions,
-                video_out,
-                video_grid_thw,
-                pad_token_id=pad_token_id,
-                device=device,
-                requires_grad=False,
-            )
+        # Reference logprobs (precomputed once per round or computed on the fly).
+        if precomputed_logp_ref is not None:
+            ref_parts: list[Tensor] = []
+            for cand_i in sub_idx:
+                part = precomputed_logp_ref[cand_i]
+                if part is None:
+                    raise ValueError(
+                        f"Missing precomputed logp_ref for active candidate {cand_i} "
+                        f"in {rollout.item.example_id}"
+                    )
+                ref_parts.append(part)
+            logp_ref = torch.cat(ref_parts, dim=0).to(device, non_blocking=True)
+        else:
+            with model.disable_adapter():
+                logp_ref = compute_completion_logprobs(
+                    model,
+                    rollout.item,
+                    completions,
+                    video_out,
+                    video_grid_thw,
+                    pad_token_id=pad_token_id,
+                    device=device,
+                    requires_grad=False,
+                )
 
         # Current policy logprobs (with grad).
         logp_theta = compute_completion_logprobs(
@@ -470,8 +695,28 @@ def accumulate_group_gradients(
             device=device,
             requires_grad=True,
         )
-        # For pure on-policy GRPO (ppo_epochs=1), logp_old == logp_theta.detach().
-        logp_old = logp_theta.detach()
+
+        if precomputed_logp_old is not None:
+            old_parts: list[Tensor] = []
+            for cand_i in sub_idx:
+                part = precomputed_logp_old[cand_i]
+                if part is None:
+                    raise ValueError(
+                        f"Missing precomputed logp_old for active candidate {cand_i} "
+                        f"in {rollout.item.example_id}"
+                    )
+                old_parts.append(part)
+            logp_old = torch.cat(old_parts, dim=0).to(device, non_blocking=True)
+        else:
+            # For pure on-policy GRPO (ppo_epochs=1), logp_old == logp_theta.detach().
+            logp_old = logp_theta.detach()
+
+        if logp_ref.shape != logp_theta.shape or logp_old.shape != logp_theta.shape:
+            raise ValueError(
+                f"Logprob shape mismatch in {rollout.item.example_id}: "
+                f"theta={tuple(logp_theta.shape)} ref={tuple(logp_ref.shape)} "
+                f"old={tuple(logp_old.shape)}"
+            )
 
         tok_loss, tok_kl, tok_clip = compute_grpo_token_loss(
             logp_theta=logp_theta,
@@ -499,31 +744,13 @@ def accumulate_group_gradients(
         clip_count += int(tok_clip.detach().sum().item())
         active_tokens += int(tok_loss.numel())
 
-    return PromptUpdateMetrics(
+    return _summarize_candidates(
+        rollout.item.target,
+        cands,
         loss_sum=loss_sum,
         kl_sum=kl_sum,
         clip_count=clip_count,
         active_tokens=active_tokens,
         active_groups=1,
         skipped_zero_var_groups=0,
-        reward_sum=sum(rewards),
-        reward_sq_sum=sum(r * r for r in rewards),
-        rollout_count=g,
-        think_closed_count=think_closed,
-        has_reasoning_count=has_reasoning,
-        format_valid_count=format_valid,
-        label_valid_count=label_valid,
-        exact_correct_count=exact_correct,
-        kind_correct_count=kind_correct,
-        kind_support_count=kind_support,
-        truncated_count=truncated_cnt,
-        completion_tokens_sum=comp_tokens,
-        reasoning_chars_sum=reasoning_chars,
-        unique_completions_sum=unique_completions,
-        a1_rollouts=g if is_a1 else 0,
-        a1_reward_sum=sum(rewards) if is_a1 else 0.0,
-        a1_exact_count=exact_correct if is_a1 else 0,
-        dbqa_rollouts=0 if is_a1 else g,
-        dbqa_reward_sum=0.0 if is_a1 else sum(rewards),
-        dbqa_exact_count=0 if is_a1 else exact_correct,
     )

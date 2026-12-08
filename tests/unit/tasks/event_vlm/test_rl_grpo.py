@@ -23,15 +23,20 @@ from src.tasks.event_vlm.rl.grpo import (
     GroupRollout,
     RolloutCandidate,
     accumulate_group_gradients,
+    bind_rollout_item,
     compute_group_advantages,
     compute_grpo_token_loss,
     compute_k3_kl,
+    precompute_group_ref_and_old_logprobs,
+    score_rollout_candidates,
+    summarize_zero_var_metrics,
 )
 from src.tasks.event_vlm.rl.rewards import (
     RewardTarget,
     score_completion,
     split_thinking_completion,
 )
+from src.tasks.event_vlm.rl.runner import build_round_schedule
 from src.tasks.event_vlm.schema import ContactLabel
 
 _CONFIG_PATH = Path("src/tasks/event_vlm/rl/m2-thinking-grpo.json")
@@ -433,7 +438,11 @@ def test_accumulate_group_gradients_cpu_end_to_end() -> None:
     torch.manual_seed(0)
     model = _TinyPeftVlm()
     cfg = dataclasses.replace(
-        GrpoConfig.load(_CONFIG_PATH), group_size=4, log_mini_batch_size=2, kl_beta=0.02
+        GrpoConfig.load(_CONFIG_PATH),
+        group_size=4,
+        ref_mini_batch_size=4,
+        log_mini_batch_size=2,
+        kl_beta=0.02,
     )
     target = RewardTarget(
         example_id="mock-0",
@@ -522,3 +531,137 @@ def test_db_qa_eval_vllm_thinking_extraction() -> None:
     )
     assert extract_contact_tool_answer("unclosed thought", enable_thinking=True) == ""
 
+
+def test_precomputed_logprobs_and_zero_adv_skip_match_direct_path() -> None:
+    torch.manual_seed(42)
+    model = _TinyPeftVlm()
+    cfg = dataclasses.replace(
+        GrpoConfig.load(_CONFIG_PATH),
+        group_size=4,
+        ref_mini_batch_size=4,
+        log_mini_batch_size=2,
+        kl_beta=0.02,
+    )
+    target = RewardTarget(
+        example_id="mock-precomp",
+        source_kind="web_a1",
+        question_type="contact_classification",
+        contact_label=ContactLabel(status="resolved", kind="shot", subtype="smash"),
+    )
+    item = PromptItem(
+        index=7,
+        example_id="mock-precomp",
+        input_ids=torch.tensor([[1, 2, 3, 4]], dtype=torch.long),
+        attention_mask=torch.ones((1, 4), dtype=torch.long),
+        mm_token_type_ids=torch.zeros((1, 4), dtype=torch.int32),
+        pixel_values_videos=torch.zeros((1, 4), dtype=torch.float32),
+        video_grid_thw=torch.tensor([[1, 2, 2]], dtype=torch.long),
+        target=target,
+    )
+    video_out = SimpleNamespace(pooler_output=(torch.zeros((1, 16)),))
+
+    # Build 4 completions where reward = [0.0, 0.5, 0.5, 1.0]:
+    # mean=0.5 so candidates 1 and 2 have exact advantage=0.0 and MUST be skipped!
+    reason = "Player hits an overhead smash cleanly across the net."
+    raw = [
+        {"token_ids": [5, 6, 7], "text": "truncated", "truncated": True},
+        {
+            "token_ids": [8, 9, 10, 11],
+            "text": f"{reason}</think>\n{_tool_xml('resolved', 'shot', 'volley_center')}",
+            "truncated": False,
+        },
+        {
+            "token_ids": [12, 13, 14, 15],
+            "text": f"{reason}</think>\n{_tool_xml('resolved', 'shot', 'volley_center')}",
+            "truncated": False,
+        },
+        {
+            "token_ids": [16, 17, 18],
+            "text": f"{reason}</think>\n{_tool_xml('resolved', 'shot', 'smash')}",
+            "truncated": False,
+        },
+    ]
+    scored = score_rollout_candidates(7, target, raw, cfg=cfg)
+    assert scored.skipped_zero_var is False
+    assert abs(scored.advantages[1]) < 1e-6
+    assert abs(scored.advantages[2]) < 1e-6
+    rollout = bind_rollout_item(scored, item)
+
+    logp_ref, logp_old = precompute_group_ref_and_old_logprobs(
+        model,
+        rollout,
+        video_out,
+        item.video_grid_thw,
+        cfg=cfg,
+        pad_token_id=0,
+        device=torch.device("cpu"),
+        policy_equals_ref=False,
+    )
+    assert logp_ref[0] is not None and logp_ref[3] is not None
+    assert logp_ref[1] is None and logp_ref[2] is None
+
+    # Compare gradients between precomputed path and direct path on PPO epoch 1
+    model.zero_grad()
+    m_pre = accumulate_group_gradients(
+        model,
+        rollout,
+        video_out,
+        item.video_grid_thw,
+        cfg=cfg,
+        pad_token_id=0,
+        device=torch.device("cpu"),
+        precomputed_logp_ref=logp_ref,
+        precomputed_logp_old=logp_old,
+    )
+    assert model.model.lora.weight.grad is not None
+    grad_pre = model.model.lora.weight.grad.clone()
+
+    model.zero_grad()
+    m_dir = accumulate_group_gradients(
+        model,
+        rollout,
+        video_out,
+        item.video_grid_thw,
+        cfg=cfg,
+        pad_token_id=0,
+        device=torch.device("cpu"),
+    )
+    assert model.model.lora.weight.grad is not None
+    grad_dir = model.model.lora.weight.grad.clone()
+
+    # Only the 2 active candidates (3 + 3 = 6 tokens) should contribute
+    assert m_pre.active_tokens == 6
+    assert m_dir.active_tokens == 6
+    assert torch.allclose(grad_pre, grad_dir, atol=1e-5)
+
+    # Zero-variance summary must report 0 active tokens and exact rollout stats
+    zvar_scored = score_rollout_candidates(7, target, [raw[3]] * 4, cfg=cfg)
+    assert zvar_scored.skipped_zero_var is True
+    zm = summarize_zero_var_metrics(zvar_scored)
+    assert zm.skipped_zero_var_groups == 1
+    assert zm.active_tokens == 0
+    assert zm.exact_correct_count == 4
+
+
+def test_build_round_schedule_deterministic_and_exact() -> None:
+    cfg = dataclasses.replace(
+        GrpoConfig.load(_CONFIG_PATH),
+        epochs=2,
+        prompts_per_round=256,
+        prompts_per_step=16,
+        ppo_epochs=2,
+    )
+    sched = build_round_schedule(5047, cfg=cfg, smoke_examples=None)
+    # 5047 -> 20 rounds per epoch (19*256 + 183) -> 40 rounds total
+    assert len(sched) == 40
+    assert sched[0].epoch == 1 and sched[0].step_start == 0
+    assert sched[0].steps_in_round == 32
+    assert sched[19].epoch == 1 and sched[19].is_epoch_end is True
+    assert len(sched[19].prompt_indices) == 183
+    assert sched[19].steps_in_round == 24  # ceil(183/16)=12 * 2
+    assert sched[20].epoch == 2 and sched[20].step_start == 632
+    assert sched[-1].is_last_round is True
+    assert sched[-1].total_steps == 1264
+    # Every prompt appears exactly once per epoch
+    ep1_indices = [idx for r in sched[:20] for idx in r.prompt_indices]
+    assert sorted(ep1_indices) == list(range(5047))

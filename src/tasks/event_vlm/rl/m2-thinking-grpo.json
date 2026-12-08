@@ -22,10 +22,12 @@
   "clip_low": 0.2,
   "clip_high": 0.28,
   "kl_beta": 0.02,
-  "ppo_epochs": 1,
+  "ppo_epochs": 2,
   "adv_eps": 0.0001,
   "zero_var_eps": 0.000001,
-  "log_mini_batch_size": 2,
+  "prompts_per_round": 256,
+  "ref_mini_batch_size": 8,
+  "log_mini_batch_size": 4,
   "checkpoint_every_steps": 50,
   "checkpoint_every_seconds": 1200
 }

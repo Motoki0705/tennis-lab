@@ -39,6 +39,8 @@ class GrpoConfig:
     ppo_epochs: int
     adv_eps: float
     zero_var_eps: float
+    prompts_per_round: int
+    ref_mini_batch_size: int
     log_mini_batch_size: int
     checkpoint_every_steps: int
     checkpoint_every_seconds: int
@@ -77,6 +79,10 @@ class GrpoConfig:
             raise ValueError("kl_beta must be >= 0 and ppo_epochs >= 1")
         if self.adv_eps <= 0.0 or self.zero_var_eps < 0.0:
             raise ValueError("adv_eps must be positive and zero_var_eps >= 0")
+        if self.prompts_per_round < self.prompts_per_step:
+            raise ValueError("prompts_per_round must be >= prompts_per_step")
+        if not 1 <= self.ref_mini_batch_size <= self.group_size:
+            raise ValueError("ref_mini_batch_size must be in [1, group_size]")
         if not 1 <= self.log_mini_batch_size <= self.group_size:
             raise ValueError("log_mini_batch_size must be in [1, group_size]")
         if self.checkpoint_every_steps < 1 or self.checkpoint_every_seconds < 1:
