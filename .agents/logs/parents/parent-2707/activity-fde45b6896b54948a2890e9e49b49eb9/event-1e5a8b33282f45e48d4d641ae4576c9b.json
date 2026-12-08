@@ -1,0 +1,67 @@
+{
+  "record": {
+    "data": {
+      "basis": [],
+      "evaluation": "continue",
+      "inputs": [
+        "5d1354a9698a44caae8083ecc06703e5"
+      ],
+      "next_actions": [
+        {
+          "actor": "worker",
+          "conditions": "速度のルールは計測の前に README に固定する。再計測は1回で打ち切る。配線の誤りを見つけたら投入せずに報告する。Co-DINO は複写した assets と 829cda0d を使う。PR はまだ作らない",
+          "expected_result": "原因確認の結論、MeMOTR TRT16 の全件結果、速度の再計測結果と Pareto、HEAD",
+          "id": "b08406ff76554d9889c4c2850d1805aa",
+          "instruction": "193ece37 を push する。TAQ・MeMOTR の低い Recall について、clip・camera 別、閾値未満を含む位置の Recall、入力処理と FrameKey の対応、overlay を確認する。配線の誤りが無ければ、MeMOTR TRT16 の全件 job と、固定したルールの速度再計測 job を投入する",
+          "operation": "continue_ai",
+          "summary": "primary: push、低い Recall の原因確認、MeMOTR TRT16 の全件、固定したルールでの速度再計測",
+          "target": "primary"
+        }
+      ],
+      "reason": "PT16 の全7条件の精度と同一 job の速度が完了した（193ece37、push 前検証は成功、自動再開の上限で push 前に停止）。時系列モデルは全条件・両スコア条件の全体 Recall で、最良の単フレーム対照（Co-DINO ViT-L）に劣後した。TAQ は標準で Recall@0.50 74.89%（smoke の 003/cam0 では 98.1%）、MeMOTR は 21.08% と低い。配線の誤りを除くため、結論の前に clip・camera 別の内訳、閾値未満を含む位置の Recall、入力処理と FrameKey の対応を確認する。速度は全条件で外部 CPU 負荷（中央値 3.26 コア[local path]）があり、Pareto の適格点が0件だった。マシンは常時共有されているので、静かな時間帯を最大45分まで待つこと、2巡目で順番を逆にすること、外部負荷の中央値が2コア以下なら適格とする基準を、計測の前に固定する。CUDA event の時間も併記して1回だけ再計測する。TAQ TRT16 は2回の修正後も IoU P05 0.975 で不合格のため、変換の失敗として Pareto 候補から外す。MeMOTR TRT16 は一致確認に合格したので、全件の精度を測る。Co-DINO の assets は親が #2707 側に複写して照合した。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "0a32d038825949da866944b14abef33e",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.decide; artifact=decision spec; content_sha256=2f565a0a358684a44d9dff656ad34951e0ae27d4fbc4693cfada273475087864; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "1e5a8b33282f45e48d4d641ae4576c9b",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "fde45b6896b54948a2890e9e49b49eb9",
+      "delegation": null,
+      "issue": null,
+      "parent": 2707,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-02T13:16:29.279395+00:00"
+      },
+      "recorded_at": "2026-12-02T13:16:29.279414+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {
+      "posix": 1
+    },
+    "replacements": 1,
+    "version": 2
+  }
+}

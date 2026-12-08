@@ -1,0 +1,55 @@
+{
+  "record": {
+    "data": {
+      "basis": [],
+      "evaluation": "continue",
+      "inputs": [
+        "04a936faa1b74e86ad77195cf5e2cd23",
+        "e6149586ecc64405a7c87782a5ce8bcd"
+      ],
+      "next_actions": [],
+      "reason": "調査2件を受けて、合意の範囲内で次の分析方針を事前に固定する。(1) 採点フレームは元動画の2フレームおき（約30Hz）で、採点外フレームは参照が無いため、時間方向の指標は採点点列で定義する。元フレーム単位で両端を確認できる欠測runと、物理的な再出現遅延はN/Aとして報告する。Issue本文の『採点対象の連続した観測可能区間で測る』に一致する。(2) 主条件は全元フレームを入力する stride 1（59.94fps）とする。学習時のSportsMOTは25fpsで、track寿命30フレームは秒に直すと半分以下になる。そこで、採点フレームと一致する stride 2（29.97fps）の入力を PT16 の副条件として事前に追加する。主比較とは混同しない。(3) TAQ-MOTR Mix は、固定commitに同梱され、重みと全854キーが strict 一致する sportsmot_train の設定で測る。Mix専用の設定ファイルは公開されていないことを明記する。(4) MOTR系の『native検出出力』は、track の採否・ID閾値・補間より前の decoder 出力の全有効query（検出queryと追跡queryの両方）の人物scoreとBBoxとする。検出queryだけの出力は、新規発見の診断として別に出す。最終track出力（ID付き）は別条件で採点する。(5) 優位・同等・劣後の判定は予測を見る前に固定する。clip×camera×選手を単位とするクラスタbootstrap（10,000回）で、単フレームの最良条件とのRecall差の95%CIを出す。下限が0より上なら優位、上限が0より下なら劣後、CIが±1.0ポイントの内側に収まれば同等、どれにも当たらなければ判定保留とする。Recall@0.50・Recall@0.75・小人物Recall@0.50・難例層ごとに同じ規則を使う。(6) 動きの大きさの層は、参照BBox中心の移動速度（平均BBox高/秒）で分ける。閾値は適格26,153組のP50とP90（0.296と1.179）に予測を見る前に固定する。交差の候補は、primary の調査にある定義（疑似BBox同士のIoU>0.10が続き、中心xの左右順が反転する区間）で固定する。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "0a32d038825949da866944b14abef33e",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.decide; artifact=decision spec; content_sha256=64ce067d2a4dd37ff9cad5438991048b105275d08c61c7c08280bdd22f170949; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "5f3d845b62f4462cbda7d1cee9764733",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "c6d478496d364ea1ab326b5a4d8a6879",
+      "delegation": null,
+      "issue": null,
+      "parent": 2707,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-01T17:04:49.624297+00:00"
+      },
+      "recorded_at": "2026-12-01T17:04:49.624318+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}
