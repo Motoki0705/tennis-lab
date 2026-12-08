@@ -62,9 +62,7 @@ from src.tennis_scene.pipeline.storage.scene_index import (
 )
 from src.tennis_scene.pipeline.storage.scene_pointers import ScenePointerUpdateError
 from src.tennis_scene.schema import SceneResult
-from src.tennis_scene.scripts.import_external_ball import main
-from src.utils.configuration import PathContractError
-from src.utils.io import json_value, load_json, write_json_atomic
+from src.utils.io import json_value, write_json_atomic
 from src.utils.video import VideoInfo
 from tests.integration.tennis_scene.test_video_court_side import build, prefix_stores
 from tests.support.tennis_scene.annotations import with_fixture_ball_events
@@ -316,7 +314,7 @@ def test_external_ball_swaps_both_pointers_and_reuses_the_saved_scene(
         replace_text(path, content)
 
     def assert_recovery_needed() -> None:
-        message = r"pending .*updates/external_ball/.*import_external_ball restore"
+        message = r"pending .*updates/external_ball/.*match_pipeline"
         with pytest.raises(ScenePointerUpdateError, match=message):
             indexed_scene_path(store.index_path)
         with pytest.raises(ScenePointerUpdateError, match=message):
@@ -440,41 +438,3 @@ def test_external_ball_swaps_both_pointers_and_reuses_the_saved_scene(
             )
     np.testing.assert_array_equal(load_scene_result(path).ball_3d, scene.ball_3d)
     assert not restore_publication(store.root)
-
-
-def test_external_ball_cli_validates_paths_before_publishing(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    court, record, _, store, _, _ = _saved_clip(tmp_path, monkeypatch, "fallback")
-    before = ScenePointers.read(store.root)
-    monkeypatch.chdir(tmp_path)
-    selection = [
-        "--match-directory",
-        record.match_id,
-        "--clip",
-        record.clip_name,
-    ]
-    publish = [
-        "publish",
-        *selection,
-        "--side-store",
-        "side",
-        "--side-digest",
-        court.side.digest,
-        "--court-store",
-        str(court.court.root),
-    ]
-    with pytest.raises(PathContractError, match="report output must be a file"):
-        main([*publish, "--report", "match_001"])
-    assert ScenePointers.read(store.root) == before
-    assert not (store.root / "components/external_ball_positions").exists()
-
-    assert main([*publish, "--report", "report.json"]) == 0
-    report = load_json(tmp_path / "report.json")
-    assert (
-        report["clips"][0]["scene_assembly"]["artifact_id"]
-        == ScenePointers.read(store.root).revision()
-    )
-    assert report["clips"][0]["valid_3d"] == record.num_frames - 1
-    assert main(["restore", *selection]) == 0
-    assert ScenePointers.read(store.root) == before

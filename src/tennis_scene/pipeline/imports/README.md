@@ -159,33 +159,4 @@ also records original pixels and the normalized source visibility.
 
 The command reads match-local `ai_annotation/ball_positions/clip_NNN.json`. Coordinates use half-open image bounds at their saved precision. The document retains reported visibility and confidence. [Format and writer](../../ball_positions.py)
 
-```bash
-.venv/bin/python -m src.tennis_scene.scripts.import_external_ball publish \
-  --match-directory "$MATCH_DIRECTORY" \
-  --side-store "$SIDE_STORE" --side-digest "$SIDE_DIGEST" \
-  --court-store "$COURT_STORE" --drift-store "$DRIFT_STORE" \
-  --report "$REPORT" --clip clip_000 --clip clip_020
-```
-
-Omit the repeated `--clip` flags to process the entire pinned video. Omit
-`--drift-store` if the side decision pins no drift artifact. A rejected clip
-keeps its previous pointers, and the report records the error and exits nonzero.
-
-The command stages and verifies the new component and export before switching
-`scene.json` and `annotation.json` by rename. A receipt at
-`updates/external_ball/<scene_assembly ID>.json` holds both versions of the
-pointers, the previous artifact/export references, and the pinned inputs.
-During a switch, `.scene-pointer-update.json` identifies the receipt. Scene
-index and SLCS readers raise an error with recovery instructions while the
-switch is pending. After an interruption, repeat the publish command at the
-same source revision to finish the switch, or run `restore` as shown below.
-
-```bash
-.venv/bin/python -m src.tennis_scene.scripts.import_external_ball restore \
-  --match-directory "$MATCH_DIRECTORY" --clip clip_000 --clip clip_020
-```
-
-Restore writes the exact previous pointer bytes and removes the new marker
-where the clip had no previous marker. Both generations of immutable files
-remain available. Omit `--clip` for the whole video. Restore checks that each
-pointer still belongs to the recorded update. [Executed Meiji update and reproduction command](../../../../knowledge/runs/run-meiji-external-ball-20261124/README.md)
+The [match build](../../README.md#試合を追加する) runs the import and records the selected scene references.

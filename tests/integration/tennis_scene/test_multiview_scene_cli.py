@@ -15,14 +15,17 @@ from omegaconf import OmegaConf
 
 from src.tasks.slcs.data.annotation import load_slcs_annotation
 from src.tennis_scene.generate_dataset.manifest import ClipManifest
+from src.tennis_scene.match_layout import MatchLayout
 from src.tennis_scene.multiview_scene import __main__ as scene_cli
 from src.tennis_scene.multiview_scene.configuration import MultiviewSceneConfig
 from src.tennis_scene.multiview_scene.inputs import INPUT_NODE, RECIPE
 from src.tennis_scene.multiview_scene.publication import (
+    change_publication,
     open_legacy_store,
     read_pointers,
 )
 from src.tennis_scene.pipeline.contracts import ClipSource, SourceVideo
+from src.tennis_scene.pipeline.orchestration.clip_inputs import select_dataset_clips
 from src.tennis_scene.pipeline.orchestration.dataset_publication import (
     ANNOTATION_SCHEMA_VERSION,
     scene_array_manifest,
@@ -147,7 +150,7 @@ def adopted_clip(tmp_path: Path, v2_scene: SceneResult):
         )
     )
     output = tmp_path / "new"
-    new = ClipStore(output / CLIP_ID, old.source)
+    new = ClipStore(MatchLayout(output / "match_001").clip_scene_dir("clip_000"), old.source)
     frozen = publish(
         new,
         INPUT_NODE,
@@ -217,9 +220,10 @@ def test_report_reads_the_saved_legacy_generation_after_publication(
     scene_args = (*common, "--players-per-side", 1)
     history = ("--legacy-generation", "before-multiview")
 
+    records = select_dataset_clips(dataset, [CLIP_ID])
+
     def change(phase: str) -> None:
-        invoke(monkeypatch, "multiview_scene", phase, *scene_args, "--output", output)
-        assert scene_cli.main() == 0
+        change_publication(dataset, output, records, restore=phase == "restore")
 
     def report(directory: Path, *options: str) -> None:
         invoke(
@@ -243,7 +247,7 @@ def test_report_reads_the_saved_legacy_generation_after_publication(
     def assert_recovery_needed() -> None:
         pending = scene_pointers.read_pending_scene_update(old.root)
         assert pending is not None and pending.receipt == journal
-        message = r"pending .*updates/multiview_scene/.*multiview_scene publish.*multiview_scene restore"
+        message = r"pending .*updates/multiview_scene/.*match_pipeline"
         with pytest.raises(scene_pointers.ScenePointerUpdateError, match=message):
             load_slcs_annotation(clip)
         with pytest.raises(scene_pointers.ScenePointerUpdateError, match=message):
@@ -320,20 +324,9 @@ def test_restore_uses_pending_receipt_before_the_first_pointer_change(
     monkeypatch: pytest.MonkeyPatch,
     adopted_clip,
 ) -> None:
-    dataset, progress, _, old, output, new_ref = adopted_clip
+    dataset, _, _, old, output, new_ref = adopted_clip
     before = read_pointers(old.root)
-    common = (
-        "--dataset",
-        dataset,
-        "--progress",
-        progress,
-        "--clip",
-        CLIP_ID,
-        "--players-per-side",
-        1,
-        "--output",
-        output,
-    )
+    records = select_dataset_clips(dataset, [CLIP_ID])
 
     def interrupt_first(path: Path, content: str | None) -> None:
         assert path == old.index_path
@@ -341,16 +334,14 @@ def test_restore_uses_pending_receipt_before_the_first_pointer_change(
 
     with monkeypatch.context() as patch:
         patch.setattr(scene_pointers, "_replace_text", interrupt_first)
-        invoke(monkeypatch, "multiview_scene", "publish", *common)
         with pytest.raises(OSError, match="simulated stop before"):
-            scene_cli.main()
+            change_publication(dataset, output, records, restore=False)
     assert read_pointers(old.root) == before
     pending = scene_pointers.read_pending_scene_update(old.root)
     assert pending is not None
     assert pending.receipt.name == f"{new_ref.artifact_id}.json"
 
-    invoke(monkeypatch, "multiview_scene", "restore", *common)
-    assert scene_cli.main() == 0
+    change_publication(dataset, output, records, restore=True)
     assert read_pointers(old.root) == before
     assert scene_pointers.read_pending_scene_update(old.root) is None
 

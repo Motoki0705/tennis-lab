@@ -1,7 +1,8 @@
-"""One production annotation root, regardless of the current worktree."""
+"""Production annotation storage, with an explicit root for isolated runs."""
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 from dataclasses import dataclass, replace
@@ -48,6 +49,7 @@ _AREAS: dict[Area, str] = {
     "migration_archive": "migration/archive",
 }
 _COMPONENT = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*\Z")
+RUNTIME_ROOT_ENV = "TENNIS_ANNOTATION_RUNTIME_ROOT"
 
 
 def _no_symlinks(path: Path, boundary: Path) -> None:
@@ -79,12 +81,12 @@ class AnnotationLayout:
             or self.root != self.root.absolute()
         ):
             raise ValueError("layout roots must be normalized")
-        if (
-            self.mode == "production"
-            and self.root != self.repository / "outputs/chat_annotation"
-        ):
-            raise ValueError("production root is fixed to outputs/chat_annotation")
-        _no_symlinks(self.root, self.repository)
+        boundary = self.repository
+        if self.mode == "production" and self.root != self.repository / "outputs/chat_annotation":
+            if str(self.root) != os.environ.get(RUNTIME_ROOT_ENV):
+                raise ValueError("production root is fixed unless an explicit runtime root is configured")
+            boundary = Path(self.root.anchor)
+        _no_symlinks(self.root, boundary)
         if self.review_namespace is not None and not _COMPONENT.fullmatch(
             self.review_namespace
         ):
@@ -109,7 +111,11 @@ class AnnotationLayout:
             text=True,
         )
         repository = Path(result.stdout.strip()).resolve().parent
-        return cls(repository, repository / "outputs/chat_annotation", "production")
+        configured = os.environ.get(RUNTIME_ROOT_ENV)
+        root = repository / "outputs/chat_annotation" if configured is None else Path(configured)
+        if root != root.resolve():
+            raise ValueError("annotation runtime root must be absolute and normalized")
+        return cls(repository, root, "production")
 
     @classmethod
     def testing(cls, root: Path) -> AnnotationLayout:

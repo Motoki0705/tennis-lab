@@ -120,7 +120,9 @@ def _resolve_target_fps(infos: Sequence[VideoInfo], settings: ExportSettings) ->
         raise ValueError(
             f"sources have mixed fps {fps_values}; set an explicit export fps"
         )
-    return float(fps_values[0])
+    # Keep the native rational rate when all views agree at the comparison
+    # precision. Rounding 60000/1001 changes the written media time base.
+    return float(infos[0].fps)
 
 
 def _resolve_target_size(

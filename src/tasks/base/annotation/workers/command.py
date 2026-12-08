@@ -9,10 +9,10 @@ from ..plan import ExecutionPlan
 from .contracts import Launch
 
 
-def codex_command(launch: Launch, plan: ExecutionPlan) -> list[str]:
-    directory = Path(launch.directory)
+def codex_exec(binary: str, *, model: str, effort: str) -> list[str]:
+    """Common headless command, with an explicit worker model and effort."""
     command = [
-        launch.codex_binary,
+        binary,
         "--disable",
         "daemon_auto_start",
         "--disable",
@@ -21,10 +21,10 @@ def codex_command(launch: Launch, plan: ExecutionPlan) -> list[str]:
         "--ignore-user-config",
         "--ignore-rules",
         "-m",
-        plan.agent_model,
+        model,
     ]
     for setting in (
-        f'model_reasoning_effort="{plan.agent_effort}"',
+        f'model_reasoning_effort="{effort}"',
         'approval_policy="never"',
         "agents.enabled=false",
         "skills.include_instructions=false",
@@ -34,6 +34,14 @@ def codex_command(launch: Launch, plan: ExecutionPlan) -> list[str]:
         "sandbox_workspace_write.exclude_tmpdir_env_var=true",
     ):
         command.extend(("-c", setting))
+    return command
+
+
+def codex_command(launch: Launch, plan: ExecutionPlan) -> list[str]:
+    directory = Path(launch.directory)
+    command = codex_exec(
+        launch.codex_binary, model=plan.agent_model, effort=plan.agent_effort,
+    )
     if launch.prepared.isolate_inputs:
         # The entire CLI is already inside the inherited Landlock boundary. A
         # second bwrap mount namespace needs host reads that this boundary denies.

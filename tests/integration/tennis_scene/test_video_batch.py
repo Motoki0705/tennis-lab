@@ -787,6 +787,9 @@ def test_publication_and_plan_cannot_adopt_different_weight_snapshots(tmp_path, 
     from src.tennis_scene.pipeline.orchestration import orchestrator as orchestration
     from src.tennis_scene.pipeline.orchestration import video_batch as batch
     from src.tennis_scene.pipeline.provenance.artifacts import document_digest
+    from src.tennis_scene.pipeline.provenance.saved_configuration import (
+        portable_settings,
+    )
     from src.tennis_scene.pipeline.recipes.assets import enabled_model_assets
     from tests.unit.tennis_scene.pipeline.test_auto_pipeline import materialize_assets
 
@@ -825,4 +828,4 @@ def test_publication_and_plan_cannot_adopt_different_weight_snapshots(tmp_path, 
     assert resumed.exit_code == 0 and all(outcome.status == "generated" for outcome in resumed.outcomes)
     for outcome in resumed.outcomes:
         marker = json.loads(outcome.annotation_path.read_text())
-        assert marker["publication_identity_sha256"] == document_digest(identities[0])
+        assert marker["publication_identity_sha256"] == document_digest(portable_settings(identities[0], dataset))
