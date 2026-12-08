@@ -88,7 +88,7 @@ SFTの入口を変更する前に、main `eca20f6efe3ba9e176d3d5486b1022db38439d
 
 ## 再現
 
-`repro.sh` は6本分をメモリで変換して元と変換後のSHA-256を出力する。`--apply` を付けると試合内に公開し、`match_manifest generate`、`match_manifest verify` を実行する。既存ラベルが変換後のバイトと一致する場合は再実行できる。入力の配置は `SCORING_MATCH`、`SCORING_BENCHMARK`、`SCORING_REFERENCES` で指定できる。
+`repro.sh` は実行記録にある6本をメモリで変換して元と変換後のSHA-256を出力する。6本がすべてtestに属することも照合する。`--apply` を付けると試合内に公開し、`match_manifest generate`、`match_manifest verify` を実行する。既存ラベルが変換後のバイトと一致する場合は再実行できる。入力の配置は `SCORING_MATCH`、`SCORING_BENCHMARK`、`SCORING_REFERENCES` で指定できる。
 
 ```bash
 bash knowledge/runs/run-i3927-match-learning-inputs/repro.sh

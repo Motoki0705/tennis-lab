@@ -14,10 +14,7 @@ from typing import Any
 
 import numpy as np
 
-from src.tasks.ball_refiner_3d.post_training.dataset import (
-    INDEPENDENT_TEST,
-    sha256_file,
-)
+from src.tasks.ball_refiner_3d.post_training.dataset import sha256_file
 from src.tasks.ball_refiner_3d.post_training.labels import Annotations
 from src.tennis_scene.evaluation.match import read_match_splits
 from src.tennis_scene.match_layout import match_lock
@@ -40,12 +37,14 @@ def _label_files(
     splits, split_sha = read_match_splits(layout)
     if split_sha != inventory.reference(layout.evaluation_splits_json)["sha256"]:
         raise ValueError("Evaluation splits do not match the inventory")
-    if not {layout.clip_id(name) for name in splits.test} >= INDEPENDENT_TEST:
+    recorded_labels = Path(__file__).parent / "evidence" / "scoring-labels.json"
+    scoring_ids = set(json.loads(recorded_labels.read_bytes())["labels"])
+    if len(scoring_ids) != 6 or not scoring_ids.issubset(layout.clip_id(name) for name in splits.test):
         raise ValueError("All six independent labels must belong to the pinned test split")
 
     files = {}
     evidence = {}
-    for clip_id in sorted(INDEPENDENT_TEST):
+    for clip_id in sorted(scoring_ids):
         name = layout.clip_name(clip_id)
         original_id = f"video_000/{name}"
         original_hash = pins["label_sha256"][original_id]
