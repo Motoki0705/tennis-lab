@@ -1,0 +1,75 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "7fe1bf3875adf97eeff57ae7c50df14da3b24a51c839442e94aa8348ac827bf4",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/3798"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "eeed397df46c462aaf9e996b74f216b5",
+          "instruction": "Execute parent.delegate",
+          "operation": "continue_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/3798"
+        }
+      ],
+      "reason": "# ローカル job の結果と続行\n\n待機していた3つのローカル job が終わった。自動再開が起動前に拒否された（`rejected_before_start`）ので、親が手動で再開する。\n\n- `issue-3798-reviewed-final-head`: **失敗**（終了値1、`KeyError: 'point_outcome_gt_labels'`）。ログ: `[local path]`\n- `issue-3798-auto-final-head`: 成功（終了値0）。\n- `issue-3798-prepush-final-head`: 成功（終了値0）。\n\n続き:\n\n1. reviewed の最終照合が失敗した原因を特定して直し、最終 HEAD で reviewed_sequence・annotated_sequence・Auto の照合をやり直す。失敗が照合スクリプトの入力の違い（専用 DB の表の有無など）なら、その前提をスクリプトで検査して、黙って読み飛ばさない。\n2. 子 issue の受入条件を最終 HEAD で確かめる。特に、(a) 新しく確定した勝者・終了原因・サーブ結果の全件照合、(b) 既存の確定が変わらないこと、(c) 保留の点の予測の正解率（保留理由ごと。現行は勝者 9/18）、(d) 下流の差分（台帳、3つの読み出し、厳格統計で変わるセル、QA の設問数）。\n3. 報告に、終端を「返球なし」と決めた点、再サーブで前のサーブを得点外とした点、未確認の区間を3D軌道で通過させた点のそれぞれについて、決めた条件と、決めなかった点（clip_041・clip_006 など）が保留に残る理由を、条件の定義で説明する。1試合の点に合わせた条件になっていないことを示す。\n4. 実装 PR と記録専用 PR を作り、ready にして返す。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "5e727b8705d84da099894d642dd9e710",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=9e623f1cd1d8bb3fb0f2998ebff5b4036e349fa13372296bd2bdb39e40682cc7; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "e10ef5e1adaf49d292dcff2b65f4ce0c",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "10978081cc6a4c27b07c7c1229510006",
+      "delegation": {
+        "key": "d-46dd0c9f82e64bbf9a90f396eecfdf57",
+        "turn": 2
+      },
+      "issue": 3798,
+      "parent": 3714,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-07T16:25:36.056842+00:00"
+      },
+      "recorded_at": "2026-12-07T16:25:36.056860+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {
+      "posix": 1
+    },
+    "replacements": 1,
+    "version": 2
+  }
+}

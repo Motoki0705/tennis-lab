@@ -1,0 +1,136 @@
+{
+  "record": {
+    "data": {
+      "action_id": "f628f18cb47344d4869724c50df035b3",
+      "auxiliary": {
+        "effective_model": {
+          "status": "observed",
+          "value": {
+            "effort": {
+              "status": "observed",
+              "value": "max"
+            },
+            "model": {
+              "status": "observed",
+              "value": "gpt-6.2-sol"
+            },
+            "source": {
+              "kind": "unavailable",
+              "reason": "capture_source=runner.result; artifact=result.json; content_sha256=0fa5ce1a263ec2d6bfbffa2b9aa83d1b588a82103de0e8419002811558bb7cfa; private evidence"
+            }
+          }
+        },
+        "elapsed_seconds": {
+          "status": "observed",
+          "value": {
+            "source": {
+              "kind": "unavailable",
+              "reason": "capture_source=runner.result; artifact=result.json; content_sha256=0fa5ce1a263ec2d6bfbffa2b9aa83d1b588a82103de0e8419002811558bb7cfa; private evidence"
+            },
+            "value": 3004.1397676467896
+          }
+        },
+        "selected_model": {
+          "status": "observed",
+          "value": {
+            "effort": "max",
+            "model": "gpt-6.2-sol",
+            "source": {
+              "kind": "unavailable",
+              "reason": "capture_source=runner.result; artifact=contract.settings (selection_sources retained in private snapshot); content_sha256=e07290e693a94cb5c4bb02c2fcb5bf25646c51321002463f74e589ebbb57f60f; private evidence"
+            },
+            "specified_by": "settings"
+          }
+        },
+        "usage": {
+          "status": "observed",
+          "value": {
+            "basis": "turn",
+            "cached_input_tokens": {
+              "status": "observed",
+              "value": 28153088
+            },
+            "counter_key": "9d6c943ea49948b78bd5a3032232cfa7",
+            "input_tokens": {
+              "status": "observed",
+              "value": 28481962
+            },
+            "output_tokens": {
+              "status": "observed",
+              "value": 111579
+            },
+            "source": {
+              "kind": "unavailable",
+              "reason": "capture_source=runner.result; artifact=result.json; content_sha256=0fa5ce1a263ec2d6bfbffa2b9aa83d1b588a82103de0e8419002811558bb7cfa; private evidence"
+            },
+            "total_tokens": {
+              "reason": "total_tokens not reported",
+              "status": "unavailable"
+            }
+          }
+        },
+        "wait_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        }
+      },
+      "changes": {
+        "code": "unconfirmed",
+        "conditions": "unconfirmed",
+        "instruction": "unconfirmed",
+        "requirements": "unconfirmed",
+        "verified_scope": "unconfirmed"
+      },
+      "evidence": [
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=parent.run-worker; artifact=result.json; content_sha256=0fa5ce1a263ec2d6bfbffa2b9aa83d1b588a82103de0e8419002811558bb7cfa; private evidence"
+        },
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=parent.worker-context; artifact=saved preflight comparison inputs; content_sha256=af5db5aad7bd903211e515f92f91b9ea547b34668efbacfec0160104e1e42f16; private evidence"
+        }
+      ],
+      "final_report": {
+        "status": "observed",
+        "value": {
+          "kind": "unavailable",
+          "reason": "capture_source=runner.result; artifact=final.md; content_sha256=774a45eaf61f42a4fb27f3f28b7b0bfaa4fe82cad8613056deb67ebaf5342646; private evidence"
+        }
+      },
+      "observer": "machine",
+      "previous_result_id": "89263e53a9bf4d99b6b5459e4eba7ab4",
+      "repeat": null,
+      "status": "success",
+      "summary": "runner.result: completed; turn_end_reason=completed; exit_code=0; task acceptance unconfirmed",
+      "verifies": []
+    },
+    "id": "e78804753c4e4eaa895f352740b9624b",
+    "kind": "result",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "7d924a3f73764505b0aefafa2b9f0d70",
+      "delegation": null,
+      "issue": 3718,
+      "parent": 3714,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "status": "observed",
+        "value": "2026-12-07T10:24:38.748524+00:00"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-07T10:24:38.758418+00:00"
+      },
+      "recorded_at": "2026-12-07T10:24:38.758427+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

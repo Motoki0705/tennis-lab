@@ -1,0 +1,70 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "22455d7e2fbaa5d7fe741a20f432a2d8cf146e41b79e5e2ea33ede3eec6fa5f6",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/3714"
+        }
+      ],
+      "evaluation": "adopt",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "f45c8d52622046209636de7450fd884d",
+          "instruction": "Execute parent.merge-continue",
+          "operation": "resume",
+          "summary": "parent.merge-continue",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/3714, https://github.com/Motoki0705/tennis-lab/pull/3826"
+        }
+      ],
+      "reason": "PR #3826 B6 (withdraw) — 親の判断: 重複の全解消と勝者の増分は、この PR の採用条件から外す。B1 の修正（統合の裏付けは2視点以上の直接観測に限る）を優先する。clip_008 の403・416と clip_021 の422・428は、片方の候補の直接観測が1視点しかなく、推定座標を裏付けに使わない限り統合できない。探索幅を広げても同じ。推定座標で候補を消すのは静かなフォールバックにあたるので行わない。親が head b22a8f9a で train・val を再計測し、既決31点（train 25、val 6）の勝者と終了原因の維持、全種類・全段の再現率の維持、物理バウンドの certain の一致（train 66/66、val 15/15）を確認した。子 issue #3806 の受入条件のうち「同じ接触の重複をなくす」「Auto で勝者が決まる点が増える」は未達として、理由（規則による検出器と直接観測の不足が上限）を issue と記録 PR #3823 に残す。採用範囲は、バウンドの確度付け、直接観測で裏付けられる重複の統合、当てはめ不成立の理由の保全、producer の混在の拒否とする。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "be1a2bb160e84fefa4d22daf1c6320d7",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.merge-continue; artifact=operation judgement; content_sha256=e7ef922c0b6226b2ab9204bbc1561e40cb32b8ed804e036ddc44281a0bb775ac; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "530089884bfc47688f7c9db3c12ee959",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "f3e5926e1b884809abad714643bd8bda",
+      "delegation": null,
+      "issue": null,
+      "parent": 3714,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-07T21:08:51.557719+00:00"
+      },
+      "recorded_at": "2026-12-07T21:08:51.557808+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

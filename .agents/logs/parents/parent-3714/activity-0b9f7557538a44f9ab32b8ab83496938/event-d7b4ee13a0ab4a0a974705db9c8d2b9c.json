@@ -1,0 +1,73 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "8ebe602edd3170f5d1642eae04236cfdcffee18b0f240fabbdc1a172cb849cef",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/3806"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "95ac041133f44ad19d5311a6801895a8",
+          "instruction": "Execute parent.delegate",
+          "operation": "continue_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/3806"
+        }
+      ],
+      "reason": "# #3806 の採否: 確度付けと、ラケット接触に限った重複の統合を実装 PR にする\n\n固定版 `9f7efac333fc45e7cda5b68335116210fc6cc9e6` の報告と、train の最小差分の切り分けを受け取った。切り分けから、保留の点を止めているのは点ごとに違う誤り（接触のない場所の打球候補、取りこぼしたバウンド、種類の取り違え、サーブの区分）で、後段の一般の規則で直せる共通の原因は二重検出だけだと分かった。規則による検出器の適合率の限界なので、この子ではそこまでにする。\n\n## 親の判断\n\n1. **バウンドの `certain` を採用する。** train 66/66、val 15/15 で種類が一致した。イベントの有無と時刻を変えないので、既決の点・再現率・適合率に影響しない。受入条件の「接触に `certain` の区分ができ、99%以上一致」を、バウンドについて満たす。打球・ネットには `certain` を出さない（条件が見つかっていないため）。\n2. **重複の統合は、ラケット接触（打球・サーブ）どうしに限って採用する。** バウンドどうし、バウンドと打球の統合は外す。\n   - 理由（物理）: 球が低く弾む場合、2回のバウンドが0.2秒以内に続くことは普通に起きる（val の clip_047 のフレーム282と290）。前後の飛行の当てはめだけでは、先行のバウンドを排除できなかった。ラケット接触は違う。同じ選手は、球が離れて戻るまで2回打てない。別の選手が続けて打つには、選手のあいだを球が飛ぶ時間が要る。\n   - 統合の条件に、この物理の条件を足す: 2つの打球候補の時刻の差が、候補の打点のあいだを球が飛ぶのに必要な時間（距離 ÷ 既存の球速の上限）より短い場合に限る。同じ選手に付く2候補は、短い窓の当てはめが1つの境目を支持する場合に限る（現在の条件）。新しい定数は作らず、既存の値を使う。\n   - この限定は val の結果を見た後に決めている。記録にそう明記する。\n3. **採否の確認**: 上の構成を固定してから、train と val を再計測する。\n   - 既決31点の勝者と終了原因がすべて同じまま。\n   - 物理の接触とプレー上の役割の再現率が、種類ごとに、train・val とも現行を下回らない。\n   - train の clip_016 が引き続き決まり、台帳と一致する。\n   - val でどれかの種類の再現率が下がった場合は、重複の統合を外し、バウンドの `certain` だけを PR にする。それ以上の調整はしない。\n4. **PR**: 実装 PR（`Closes #3806`）を作る。置き換え版のコードのうち、採用する構成が使わないものは PR に入れない（区間全体の数値積分の部品は、採用する構成が使う場合だけ入れる。使わない場合は、記録にコミット `56ed83f94abc96552df7d6267e79c0fde1ecf05e` を参照として残す）。producer の版、旧い producer の行との混在の拒否、未確認区間のテストは入れる。\n5. **記録 PR #3823**: 3つの結果を1つの記録にまとめる。(a) 置き換え版（勝者 31→14、採用せず）、(b) 補正の層の規則ごとの比較と train の最小差分の表、(c) 採用した構成の最終の数字。val を複数回見たこと、ボールの 3D に人手の 2D 座標が含まれることを明記する。\n6. 受入条件のうち「Auto で勝者が決まる点が30点から増える」は、#3798 の1点とこの子の1点で 32点（見込み）になる。イベント列の質そのものの改善は、規則による検出器の限界として、未達の内容を記録に書く（学習した検出器や VLM によるイベントの判定が要る、という結論でよい）。\n\n報告には、最終の構成での点ごとの前後、種類別の再現率・適合率・重複の数、`certain` の一致、通した検証を書く。最後に実装 PR と記録 PR の完全な HEAD を書く。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "00054cbd2c88443ab93c14caf7eca84f",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=cb47c6074c34da4b3292d15a0d10f1bd7abb77e672ee19486abee48cf1a21ae8; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "d7b4ee13a0ab4a0a974705db9c8d2b9c",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "0b9f7557538a44f9ab32b8ab83496938",
+      "delegation": {
+        "key": "d-315ef0ba0b984a0caad6c5312fd3fccf",
+        "turn": 9
+      },
+      "issue": 3806,
+      "parent": 3714,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-07T20:00:56.095818+00:00"
+      },
+      "recorded_at": "2026-12-07T20:00:56.095836+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

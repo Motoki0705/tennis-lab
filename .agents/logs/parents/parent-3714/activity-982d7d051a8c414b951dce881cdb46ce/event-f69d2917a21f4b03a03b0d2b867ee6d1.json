@@ -1,0 +1,75 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "5b76209a848918641f357460df526032fe64e56c975da85228d62606c4e20fd5",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/3752"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "1a818611cbd44faa93f338d98e1f0234",
+          "instruction": "Execute parent.delegate",
+          "operation": "continue_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/3752"
+        }
+      ],
+      "reason": "# 親の判断: `[local path]`・`[local path]` の明細と frontend の出典照合\n\n含めてよい。集計と明細が別の規則で採否を決めると、同じ画面で数が食い違う。採否を台帳に一本化するのがこの子の目的なので、明細も同じ世代・同じ方針の台帳の読み出しから作る。\n\n範囲は次のとおりに限る。\n\n- **backend**: `[local path]`・`[local path]` の明細を、統計と同じ台帳の読み出し（同じ世代、同じ方針ファイル）から作る。集計と明細で別々に読み出しを作らず、1回の読み出しを共有する。レスポンスの形（フィールド名、型、入れ子）は変えない。足すのは任意フィールドだけ。\n- **出典の語彙**: 意味が変わらない出典は、いまのキーをそのまま使う。キーを変えるのは、意味が変わるもの（旧 `practical.v1` の規則が台帳の採用の根拠に置き換わるもの）と、新しく増える区分（未検証の推定）だけにする。旧キーと新キーの対応表を PR 本文に載せる。\n- **frontend**: 出典の語彙の型、集計と明細の一致検査、表示ラベルの対応表の更新に限る。画面の構成、コンポーネントの追加・削除、見た目の変更はしない。`openapi.generated.ts` は生成し直す。frontend のテストと型検査を通す。\n- 集計と明細の一致検査は残す。検査を緩めたり外したりしない。語彙の更新後に、デモと V6 の両方でショット画面とサーブ画面の読み込みが通ることを確かめる。\n- Tennis Web の担当（#3538）へは親が掲示板で知らせる。PR 本文に、Web で値や出典が変わるセルと明細の件数、語彙の対応表を載せる。\n\n残りは子 issue と、これまでの指示のとおり進める。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "978233978b3e4753a4452a6b6aba3abb",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=b80e21a8a5331221ee192482e4aefac62118237483508eca2db1fd6bd33ffbc5; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "f69d2917a21f4b03a03b0d2b867ee6d1",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "982d7d051a8c414b951dce881cdb46ce",
+      "delegation": {
+        "key": "d-114d6f64f33f4da982a9900844364de2",
+        "turn": 4
+      },
+      "issue": 3752,
+      "parent": 3714,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-07T13:53:10.411893+00:00"
+      },
+      "recorded_at": "2026-12-07T13:53:10.411912+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {
+      "posix": 4
+    },
+    "replacements": 4,
+    "version": 2
+  }
+}
