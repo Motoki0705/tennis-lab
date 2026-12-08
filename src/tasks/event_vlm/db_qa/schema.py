@@ -8,7 +8,10 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
 
 from src.tasks.event_vlm.camera_layout import VideoLayout, video_item_count
 from src.tennis_scene.analytics.facts.contracts import FactKind, FactSource
-from src.tennis_scene.analytics.facts.readings import AdoptionBasis
+from src.tennis_scene.analytics.facts.readings import (
+    AdoptionBasis,
+    TeacherAdoptionBasis,
+)
 
 DbQaQuestionType = Literal[
     "contact_classification",
@@ -45,7 +48,6 @@ SamplingMode = Literal["uniform", "nonuniform"]
 SplitName = Literal["train", "val"]
 
 RULE_VERSION: Literal["db_qa.v3"] = "db_qa.v3"
-TeacherBasis = Literal[AdoptionBasis.CONFIRMED, AdoptionBasis.POLICY_RELAX]
 
 
 class StrictRecord(BaseModel):
@@ -194,7 +196,7 @@ class _QuestionRecord(StrictRecord):
     answer: AnswerSpec
     window: VideoWindowSpec
     snapshot_sha256: str = Field(min_length=64, max_length=64)
-    v4_manifest_sha256: str = Field(min_length=64, max_length=64)
+    match_manifest_sha256: str = Field(min_length=64, max_length=64)
     gt_release_sha256: str | None = None
     media_sha256: dict[str, str] = Field(default_factory=dict)
 
@@ -214,7 +216,7 @@ class FactEvidence(StrictRecord):
 
     record_id: str = Field(min_length=1)
     kind: FactKind
-    adoption_basis: TeacherBasis
+    adoption_basis: TeacherAdoptionBasis
     source: FactSource
 
 
@@ -225,7 +227,7 @@ class LedgerQaRecord(_QuestionRecord):
     evidence: tuple[FactEvidence, ...] = Field(min_length=1)
 
     @property
-    def adoption_basis(self) -> TeacherBasis:
+    def adoption_basis(self) -> TeacherAdoptionBasis:
         if any(
             ref.adoption_basis == AdoptionBasis.POLICY_RELAX for ref in self.evidence
         ):
@@ -255,7 +257,7 @@ class DbQaManifest(StrictRecord):
     ledger_sha256: str
     teacher_sha256: str
     policy_sha256: str
-    v4_manifest_sha256: str
+    match_manifest_sha256: str
     gt_release_sha256: str | None
     camera_seed: int
     min_cameras: int

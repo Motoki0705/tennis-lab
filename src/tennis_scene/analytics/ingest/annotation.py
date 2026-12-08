@@ -16,7 +16,7 @@ SERVE_SUBTYPES = ("serve_overhead", "serve_underhand")
 
 
 @dataclass(frozen=True)
-class V4Event:
+class AnnotatedEvent:
     source_event_id: str
     frame: int
     kind: str
@@ -24,7 +24,7 @@ class V4Event:
     status: str | None
     frame_uncertainty: int | None
     court_side: int | None
-    adopted_in_v4: bool
+    adopted: bool
     in_point: bool
     excluded_reason: str | None
     evidence: dict[str, Any]
@@ -32,12 +32,12 @@ class V4Event:
 
 
 @dataclass(frozen=True)
-class V4Clip:
+class AnnotatedClip:
     clip: ClipManifest
     split: str
     global_start_sec: float
     global_end_sec: float
-    events: tuple[V4Event, ...]
+    events: tuple[AnnotatedEvent, ...]
     coverage: NDArray[np.bool_]
     provenance: dict[str, Any]
 
@@ -48,7 +48,7 @@ class V4Clip:
 
 
 @dataclass(frozen=True)
-class V4Release:
+class AnnotatedMatch:
     benchmark_id: str
     dataset_id: str
     video_id: str
@@ -56,7 +56,7 @@ class V4Release:
     sha256sums_sha256: str
     verified_files: int
     listed_files: int
-    clips: tuple[V4Clip, ...]
+    clips: tuple[AnnotatedClip, ...]
     scene_schema_version: int = 4
 
 
@@ -86,8 +86,8 @@ def _event_rows(
     evidence: dict[str, Any],
     events: dict[tuple[int, str], tuple[str, str, int, int]],
     num_frames: int,
-) -> tuple[V4Event, ...]:
-    rows: list[V4Event] = []
+) -> tuple[AnnotatedEvent, ...]:
+    rows: list[AnnotatedEvent] = []
     seen: set[str] = set()
     hint_sides = evidence["player_hint_reference"]
 
@@ -112,7 +112,7 @@ def _event_rows(
         if events.pop(key, None) != label:
             raise ValueError(f"Component evidence and NPZ disagree for {source_id}")
         rows.append(
-            V4Event(
+            AnnotatedEvent(
                 source_id,
                 frame,
                 kind,
@@ -137,9 +137,9 @@ def _event_rows(
             or not reason.strip()
             or kind not in EVENT_CLASSES_V4
         ):
-            raise ValueError(f"Invalid V4 exclusion evidence for {source_id}")
+            raise ValueError(f"Invalid annotation exclusion evidence for {source_id}")
         rows.append(
-            V4Event(
+            AnnotatedEvent(
                 source_id,
                 frame,
                 kind,
@@ -151,7 +151,7 @@ def _event_rows(
                 False,
                 reason,
                 item,
-                "excluded_in_v4",
+                "annotation_excluded",
             )
         )
 
@@ -159,7 +159,7 @@ def _event_rows(
     result = []
     after_let = False
     for event in sorted(rows, key=lambda row: (row.frame, row.source_event_id)):
-        if event.adopted_in_v4:
+        if event.adopted:
             if event.in_point and event.subtype in SERVE_SUBTYPES:
                 after_let = False
             elif event.in_point and event.subtype == "service_let":
@@ -179,7 +179,7 @@ def decode_annotation_events(
     labels: dict[str, Any],
     evidence: dict[str, Any],
     num_frames: int,
-) -> tuple[V4Event, ...]:
+) -> tuple[AnnotatedEvent, ...]:
     """Join the detailed event columns to their original annotation IDs."""
     return _event_rows(evidence, _decoded_events(arrays, labels), num_frames)
 
@@ -195,7 +195,7 @@ def validate_annotation_coverage(
             or type(end) is not int
             or not 0 <= start <= end < len(coverage)
         ):
-            raise ValueError("Invalid V4 unlabelable frame interval")
+            raise ValueError("Invalid annotation unlabelable frame interval")
         expected[start : end + 1] = False
     if not np.array_equal(coverage, expected):
         raise ValueError("Component unlabelable intervals disagree with NPZ coverage")

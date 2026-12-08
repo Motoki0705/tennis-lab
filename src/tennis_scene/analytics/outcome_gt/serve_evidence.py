@@ -65,7 +65,7 @@ def classify_serve_attempts(
     clip: ClipTimeline,
     observed: Mapping[str, ServeObservation] | None,
 ) -> tuple[ServeEvidence, ...]:
-    """Apply build_draft.py's visual overrides, then its V4 return/ace rule."""
+    """Apply build_draft.py's visual overrides, then its annotated return/ace rule."""
     if observed is None and not point.reviewed_serves:
         return tuple(
             ServeEvidence(

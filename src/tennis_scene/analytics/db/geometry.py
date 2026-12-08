@@ -134,7 +134,7 @@ def _reconcile_events(
             .where(
                 event_table.c.owner_team_id == owner_team_id,
                 event_table.c.clip_id == clip_db_id,
-                event_table.c.adopted_in_v4.is_not(None),
+                event_table.c.adopted.is_not(None),
             )
         )
         .mappings()
@@ -165,7 +165,7 @@ def _reconcile_events(
             row["status"],
             row["court_side"] or 0,
             row["frame_uncertainty"],
-            row["adopted_in_v4"],
+            row["adopted"],
             row["excluded_reason"],
         )
         provenance = row["provenance_json"]
@@ -448,7 +448,7 @@ def _persist_clip(
     elif "event_detection" in record["metadata_json"] and (
         record["metadata_json"]["event_detection"]["sha256"] != clip.component_sha256
     ):
-        raise ValueError(f"{clip.clip_id}: V4 event component differs from ingest")
+        raise ValueError(f"{clip.clip_id}: annotated event component differs from ingest")
     events, event_ids, visibility = _reconcile_events(
         connection,
         owner_team_id=owner_team_id,
@@ -680,8 +680,8 @@ def store_geometry(
     run, rows = _run_scope(connection, owner_team_id, ingest_run_id)
     if run["summary_json"].get("input_mode") == "auto":
         raise ValueError("Auto geometry is derived from its observation stream at ingest")
-    pin = manifest_sha256 if manifest_sha256 is not None else run["v4_manifest_sha256"]
-    if run["v4_manifest_sha256"] != pin:
+    pin = manifest_sha256 if manifest_sha256 is not None else run["match_manifest_sha256"]
+    if run["match_manifest_sha256"] != pin:
         raise ValueError("Geometry manifest SHA-256 must match the ingest run")
     benchmark = IdentityBenchmark.load(benchmark_root, pin)
     if benchmark.dataset_id != run["dataset_id"] or benchmark.dataset_id != run["video_id"]:
@@ -716,7 +716,7 @@ def persist_geometry_observations(
 ) -> dict[str, GeometryResult]:
     """Write preloaded geometry inputs in the scope of their ingest."""
     run, rows = _run_scope(connection, owner_team_id, ingest_run_id)
-    if run["v4_manifest_sha256"] != manifest_sha256:
+    if run["match_manifest_sha256"] != manifest_sha256:
         raise ValueError("Geometry manifest SHA-256 must match the ingest run")
     return _persist_run(
         connection,

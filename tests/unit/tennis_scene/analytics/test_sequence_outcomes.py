@@ -49,7 +49,7 @@ def reviewed_point(
         ),
         score_after=ScoreCount((3, 1), (2, 2)),
     )
-    return clip, replace(gt.points[clip.v4.clip_id], winner_team="B")
+    return clip, replace(gt.points[clip.annotated_clip.clip_id], winner_team="B")
 
 
 def _projection(**confirmed: object) -> Row:
@@ -109,7 +109,7 @@ def test_bind_sequence_to_ledger_and_reviewed_cause(
     if case == "wrong_cause":
         projections = [_projection(terminal_cause="out_long")]
     if case == "wrong_winner_end":
-        assert next(event.court_side for event in clip.v4.events if event.source_event_id == "e001") == -1
+        assert next(event.court_side for event in clip.annotated_clip.events if event.source_event_id == "e001") == -1
         # The ledger says the serving side won, so the +Y label conflicts
         # even though the inference left the winner end unknown.
         label = replace(label, winner_side=1)

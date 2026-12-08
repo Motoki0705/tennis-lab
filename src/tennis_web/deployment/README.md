@@ -59,6 +59,10 @@ env -u TENNIS_WEB_ADMIN_DATABASE_URL \
 
 Web の版は `tennis_web.alembic_version` に記録します。更新したら上の `init-auth.sql` を再実行し、新しいテーブルの権限を適用します。`0002_web_sessions` を初めて適用した場合、利用者は Google で再ログインします。`.venv/bin/python -m src.tennis_web.backend.admin db downgrade base` は Web のアカウント・申請・権限・同意・セッション・選手表示名を削除し、Web スキーマを取り除きます。analytics の版とテーブルは独立しています。
 
+### 既存 DB の分析スキーマを更新する
+
+バックアップを取り、APIとDBを書き換える処理を止めてから、管理 URL で analytics の `db upgrade` を実行します。`0017_annotation_names` は既存行のIDを保ったまま、注釈の列・制約・値を更新します。試合ごとに同じ入力と集計の採否方針で [選手位置の保存](../../tennis_scene/analytics/README.md#sample-player-positions-in-a-reviewed-sequence) と [統計の生成](../../tennis_scene/analytics/README.md#regenerate-statistics-and-inspect-a-cell) を実行してください。入力の指紋には改名したフィールドが含まれます。集計後に `publish-match-list` を実行し、APIを起動します。
+
 ### 選手表示名を管理する
 
 管理用 DB 接続で次のコマンドを実行します。試合と選手IDは `players` の出力で確認します。表示名を省略すると端末の非表示入力で登録でき、実名をコマンド履歴に残さずに済みます。
@@ -182,7 +186,7 @@ TENNIS_WEB_VERIFY_TOKEN="$(
 )" .venv/bin/python -m scripts.tennis_web.verify_match "$OUT/statistics.json" --match-directory "$MATCH_DIRECTORY"
 ```
 
-照合結果の `shot_analysis` に、ショット種類・打点エリア別の件数、軌道の件数、条件付きセルの照合数が出ます。失点の内訳は勝者と高信頼度の終了原因がそろった点が対象です。採点台帳と GT v2 の確認をもとに、採用する点と保留する点を照合します。保留した点の理由は `terminal_cause_holds`、サーバー選手の根拠の確認結果は `server_players` と `server_player_holds` に出ます。 局面別の位置と理由別の欠測数は `OUT/positioning.json` に記録します。
+照合結果の `shot_analysis` に、ショット種類・打点エリア別の件数、軌道の件数、条件付きセルの照合数が出ます。失点の内訳は勝者と高信頼度の終了原因がそろった点が対象です。採点台帳とレビュー済み終了ラベルをもとに、採用する点と保留する点を照合します。保留した点の理由は `terminal_cause_holds`、サーバー選手の根拠の確認結果は `server_players` と `server_player_holds` に出ます。 局面別の位置と理由別の欠測数は `OUT/positioning.json` に記録します。
 
 `serve_analysis` はサーブと保存済み試行を打球IDで照合し、軌道がある件数と欠測理由を記録します。`position_analysis` は局面別の位置の件数を記録し、`position_point_end_slots` は確定勝敗別に終点の候補数、分母、欠測数を記録します。
 

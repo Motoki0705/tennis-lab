@@ -134,7 +134,7 @@ def _stored_clips(
     by_clip_point = {row["clip_id"]: row for row in point_rows}
     by_clip_events: dict[int, dict[str, _StoredEvent]] = {key: {} for key in ids}
     excluded: dict[int, list[_StoredEvent]] = defaultdict(list)
-    event_filter = events.c.adopted_in_v4.is_(True)
+    event_filter = events.c.adopted.is_(True)
     if include_excluded:
         event_filter |= events.c.kind == "shot"
     for row in connection.execute(
@@ -154,7 +154,7 @@ def _stored_clips(
             row["court_side"],
         )
         by_clip_events[row["clip_id"]][event.source_event_id] = event
-        if not row["adopted_in_v4"]:
+        if not row["adopted"]:
             excluded[row["clip_id"]].append(event)
     stored = {}
     for clip in clip_rows:
@@ -372,7 +372,7 @@ def store_outcome_gt(
     )
     if run is None:
         raise ValueError(f"No ingest run {ingest_run_id} in the requested scope")
-    if run["v4_manifest_sha256"] != pin:
+    if run["match_manifest_sha256"] != pin:
         raise ValueError("Manifest SHA-256 disagrees with the selected ingest run")
     sequence = None
     if run["summary_json"].get("input_mode") == ANNOTATED_SEQUENCE:

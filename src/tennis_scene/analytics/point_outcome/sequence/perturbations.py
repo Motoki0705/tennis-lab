@@ -23,7 +23,7 @@ from src.tennis_scene.analytics.comparison.contact_edits import (
     shift_contacts,
 )
 from src.tennis_scene.analytics.geometry import BallTrajectory
-from src.tennis_scene.analytics.ingest.annotation import V4Clip, V4Event
+from src.tennis_scene.analytics.ingest.annotation import AnnotatedClip, AnnotatedEvent
 from src.tennis_scene.analytics.player_observations.candidates import (
     build_observations_from_windows,
 )
@@ -121,11 +121,11 @@ def edit_ball(
     }
 
 
-def covered_contacts(clip: V4Clip) -> dict[Contact, V4Event]:
+def covered_contacts(clip: AnnotatedClip) -> dict[Contact, AnnotatedEvent]:
     rows = [
         ((event.frame, cast(EventKind, event.kind)), event)
         for event in clip.events
-        if event.adopted_in_v4
+        if event.adopted
         and event.kind in EVENT_KINDS
         and clip.coverage[event.frame]
     ]
@@ -136,13 +136,13 @@ def covered_contacts(clip: V4Clip) -> dict[Contact, V4Event]:
 
 
 def edit_labels(
-    clip: V4Clip,
+    clip: AnnotatedClip,
     session: ObservationClip,
-    originals: dict[Contact, V4Event],
+    originals: dict[Contact, AnnotatedEvent],
     aligned: Sequence[AlignedContact],
     case: Condition,
     ordinal: int,
-) -> tuple[V4Clip, Row, tuple[ContactProposal, ...]]:
+) -> tuple[AnnotatedClip, Row, tuple[ContactProposal, ...]]:
     edited = (
         delete_contacts(aligned, frozenset())
         if case.axis == "E-control"

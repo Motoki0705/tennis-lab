@@ -120,7 +120,7 @@ def test_evaluation_scores_use_match_split_instead_of_release_split(tmp_path: Pa
         "splits": {"train": ["clip_012"], "val": ["clip_030"], "test": ["clip_009"]},
     })
     scored, _ = read_evaluation_scores(release, inputs.layout, inputs.resolver())
-    assert [clip.v4.split for clip in scored.clips] == ["test", "train", "val"]
+    assert [clip.annotated_clip.split for clip in scored.clips] == ["test", "train", "val"]
 
 
 def test_match_reference_scores_and_rejects_wrong_digest(tmp_path: Path) -> None:

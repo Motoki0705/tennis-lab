@@ -92,7 +92,7 @@ def _native_identity_source(
             "event_component_sha256": clip.component.sha256,
         }
     ]
-    # The identity-only promotion shares the adopted V4 event component.
+    # The identity-only promotion shares the adopted event component.
     if row["scene_schema_version"] == 4:
         hitter_sources.append(
             {
@@ -151,11 +151,11 @@ def _load_clip(
             )
         )
         for event in events
-        if event["adopted_in_v4"] is True
+        if event["adopted"] is True
     ]
     if sorted(adopted) != sorted(signatures):
         raise ValueError(
-            f"{clip.clip_id}: adopted event IDs or labels differ from the V4 ingest"
+            f"{clip.clip_id}: adopted event IDs or labels differ from the annotated ingest"
         )
 
     source = _native_identity_source(row, clip, benchmark)
@@ -411,7 +411,7 @@ def _serve_rows(
                         **derived["evidence_json"],
                         "match_point_key": point["match_point_key"],
                         "projects_json_sha256": run["projects_json_sha256"],
-                        "v4_manifest_sha256": run["v4_manifest_sha256"],
+                        "match_manifest_sha256": run["match_manifest_sha256"],
                     },
                 }
                 by_point[key].append(
@@ -795,7 +795,7 @@ def store_identity(
     summary = run["summary_json"]
     mode = summary.get("input_mode", "gt")
     sequence = mode == ANNOTATED_SEQUENCE
-    if run["v4_manifest_sha256"] != manifest_sha256:
+    if run["match_manifest_sha256"] != manifest_sha256:
         raise ValueError("Identity manifest SHA-256 must match the ingest run")
     reference = mode == "gt" or sequence and summary["identity_condition"] == "gt_id"
     sidecars = FrozenInputs.read(root, manifest_sha256).identity("gt_id").sidecars if reference else None

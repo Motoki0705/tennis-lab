@@ -9,7 +9,7 @@ from numpy.typing import NDArray
 
 from src.tennis_scene.analytics.geometry import BallTrajectory, GeometryEvent
 from src.tennis_scene.analytics.identity.benchmark import IdentityBenchmark
-from src.tennis_scene.analytics.ingest.annotation import V4Event
+from src.tennis_scene.analytics.ingest.annotation import AnnotatedEvent
 from src.tennis_scene.analytics.point_outcome.contact_timing import ContactTiming
 from src.tennis_scene.analytics.point_outcome.sequence.observations import (
     ClipObservation,
@@ -43,7 +43,7 @@ def test_sequence_roster_covers_a_serve_window_through_a_short_gap(tmp_path: Pat
 
 def test_annotation_adapter_uses_contact_observations_only() -> None:
     events = (
-        V4Event(
+        AnnotatedEvent(
             "serve",
             20,
             "shot",
@@ -56,11 +56,11 @@ def test_annotation_adapter_uses_contact_observations_only() -> None:
             None,
             {},
         ),
-        V4Event("let", 40, "net", "service_let", "certain", 0, 0, True, True, None, {}),
-        V4Event(
+        AnnotatedEvent("let", 40, "net", "service_let", "certain", 0, 0, True, True, None, {}),
+        AnnotatedEvent(
             "bounce", 42, "bounce", "bounce", "certain", 2, 0, True, True, None, {}
         ),
-        V4Event(
+        AnnotatedEvent(
             "excluded",
             44,
             "shot",
@@ -73,7 +73,7 @@ def test_annotation_adapter_uses_contact_observations_only() -> None:
             "first service fault",
             {},
         ),
-        V4Event(
+        AnnotatedEvent(
             "replay",
             60,
             "shot",
@@ -86,7 +86,7 @@ def test_annotation_adapter_uses_contact_observations_only() -> None:
             None,
             {},
         ),
-        V4Event(
+        AnnotatedEvent(
             "excluded_bounce",
             70,
             "bounce",
@@ -99,7 +99,7 @@ def test_annotation_adapter_uses_contact_observations_only() -> None:
             "uncertain landing",
             {},
         ),
-        V4Event(
+        AnnotatedEvent(
             "landing", 75, "bounce", "bounce", "probable", 3, 0, True, True, None, {}
         ),
     )
@@ -133,7 +133,7 @@ def test_annotation_adapter_uses_contact_observations_only() -> None:
 
 
 def test_excluded_contacts_without_two_anchors_extend_to_clip_edges() -> None:
-    serve = V4Event(
+    serve = AnnotatedEvent(
         "serve",
         30,
         "shot",
@@ -146,7 +146,7 @@ def test_excluded_contacts_without_two_anchors_extend_to_clip_edges() -> None:
         None,
         {},
     )
-    excluded = V4Event(
+    excluded = AnnotatedEvent(
         "left",
         10,
         "bounce",

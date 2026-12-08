@@ -104,18 +104,20 @@ if [[ -z $container_cluster || $container_cluster != "$loopback_cluster" ]]; the
   printf '%s\n' 'The loopback PostgreSQL connection differs from the dedicated container.' >&2
   exit 1
 fi
-if [[ $("${psql[@]}" -Atq -c "SELECT to_regclass('public.ingest_runs') IS NOT NULL") == t ]] &&
-  [[ $("${psql[@]}" -Atq -v manifest="$manifest" <<'SQL'
+if [[ $("${psql[@]}" -Atq -c "SELECT to_regclass('public.ingest_runs') IS NOT NULL") == t ]]; then
+  mismatched_runs=$("${psql[@]}" -Atq -v manifest="$manifest" <<'SQL'
 SELECT count(*) FROM ingest_runs
-WHERE v4_manifest_sha256 IS DISTINCT FROM :'manifest'
+WHERE match_manifest_sha256 IS DISTINCT FROM :'manifest'
     OR summary_json->>'sequence_rules' IS DISTINCT FROM 'bounded_single_point'
     OR summary_json->>'identity_condition' IS DISTINCT FROM 'match_default'
     OR summary_json->>'terminal_mode' IS DISTINCT FROM 'unconstrained'
     OR summary_json ? 'comparison_estimator';
 SQL
-) != 0 ]]; then
-  printf '%s\n' 'Select an empty Web DB project and port for the selected match.' >&2
-  exit 1
+)
+  if [[ "$mismatched_runs" != 0 ]]; then
+    printf '%s\n' 'Select an empty Web DB project and port for the selected match.' >&2
+    exit 1
+  fi
 fi
 "${psql[@]}" -q -f - <src/tennis_web/deployment/init-reader.sql
 run upgrade db upgrade

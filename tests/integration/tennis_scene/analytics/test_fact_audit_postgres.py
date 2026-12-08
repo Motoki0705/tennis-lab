@@ -100,7 +100,7 @@ def test_audit_cli_scores_test_once_only_for_the_pinned_policy(
             "status": "probable",
             "court_side": 0,
             "in_point": True,
-            "adopted_in_v4": None,
+            "adopted": None,
             "statistical_eligible": True,
         }
         for clip in clips
@@ -112,7 +112,7 @@ def test_audit_cli_scores_test_once_only_for_the_pinned_policy(
                 "id": 1,
                 "summary_json": {"input_mode": "gt"},
                 "definition_version": "test",
-                "v4_manifest_sha256": manifest_sha,
+                "match_manifest_sha256": manifest_sha,
                 "projects_json_sha256": "d" * 64,
                 "derived_inputs_sha256": "e" * 64,
             }
@@ -134,7 +134,7 @@ def test_audit_cli_scores_test_once_only_for_the_pinned_policy(
             {
                 **row,
                 "status": "certain",
-                "adopted_in_v4": True,
+                "adopted": True,
                 "event_source": "annotation",
             }
             for row in events
@@ -201,7 +201,7 @@ def test_audit_cli_scores_test_once_only_for_the_pinned_policy(
         project_current = audit_cli.project_facts
 
         def project_before_qa(tables: Tables, scope: Scope, **options: Any) -> FactLedger:
-            projected = project_current(tables, scope, **options)
+            projected: FactLedger = project_current(tables, scope, **options)
             return replace(
                 projected,
                 records=tuple(

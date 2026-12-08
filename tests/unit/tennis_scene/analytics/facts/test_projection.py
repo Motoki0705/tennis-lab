@@ -78,7 +78,7 @@ def _event(row_id: int = 1, frame: int = 20, **fields: Any) -> Row:
         "kind": "shot",
         "subtype": "serve_overhead",
         "status": "certain",
-        "adopted_in_v4": True,
+        "adopted": True,
         "in_point": True,
         "statistical_eligible": True,
         **fields,
@@ -98,7 +98,7 @@ def _point(row_id: int = 1, **fields: Any) -> Row:
         "score_source": "projects_json",
         "outcome_prediction_id": None,
         "terminal_cause": "net_error",
-        "terminal_cause_source": "derived_v4_score",
+        "terminal_cause_source": "derived_annotation_score",
         "score_before_json": {"points": [0, 1]},
         "score_after_json": {"points": [0, 2]},
         "evidence_json": {},
@@ -164,7 +164,7 @@ def _record(
         ({"status": "uncertain", "confidence": 0.34}, "held", "serve_overhead"),
         ({"statistical_eligible": False}, "held", "serve_overhead"),
         (
-            {"event_source": "rule", "adopted_in_v4": None, "subtype": None},
+            {"event_source": "rule", "adopted": None, "subtype": None},
             "held",
             None,
         ),
@@ -173,7 +173,7 @@ def _record(
             "not_applicable",
             None,
         ),
-        ({"adopted_in_v4": False, "in_point": False}, "not_applicable", None),
+        ({"adopted": False, "in_point": False}, "not_applicable", None),
     ],
 )
 def test_contact_kind_and_subtype(
@@ -195,7 +195,7 @@ def test_contact_kind_and_subtype(
         assert kind.value == "shot" and kind.source.kind == "rule"
         assert subtype.prediction_missing_reason == "no_candidate"
     elif decision == "not_applicable":
-        assert subtype.exclusion_reason in ("outside_point", "v4_not_adopted")
+        assert subtype.exclusion_reason in ("outside_point", "annotation_not_adopted")
         assert not subtype.candidates
     else:
         assert kind.value == "shot" and subtype.value == expected
@@ -944,7 +944,7 @@ def _serve_view(
             "serve_number": number,
             "replay_index": replay,
             "result": result,
-            "source_kind": "derived_v4_score",
+            "source_kind": "derived_annotation_score",
             "fault_cause": "net_fault" if result == "fault" else None,
             "evidence_json": {
                 "number_reason": "confirmed_start_and_transitions",

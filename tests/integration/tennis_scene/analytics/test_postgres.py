@@ -23,7 +23,11 @@ from src.tennis_scene.analytics.__main__ import main
 from src.tennis_scene.analytics.db.connection import analytics_engine
 from src.tennis_scene.analytics.db.models import Base, MetricSnapshot
 from src.tennis_scene.analytics.db.snapshots import insert_metric_snapshot
-from src.tennis_scene.analytics.export import DOMAIN_TABLES, MATCH_SEQUENCE_TABLES
+from src.tennis_scene.analytics.export import (
+    DOMAIN_TABLES,
+    MATCH_SEQUENCE_TABLES,
+    json_export_bytes,
+)
 from src.tennis_scene.analytics.geometry import LEGACY_BIN_VERSION
 from src.tennis_scene.analytics.input_policy import InputPolicy
 from src.tennis_scene.analytics.metrics import (
@@ -191,7 +195,7 @@ def _graph(connection: Connection, team: int, *, include_positioning: bool = Fal
         owner_team_id=team,
         dataset_id="meiji_4cam",
         video_id="video-1",
-        v4_manifest_sha256="c" * 64,
+        match_manifest_sha256="c" * 64,
         projects_json_sha256="d" * 64,
         schema_version=1,
         definition_version="1",
@@ -214,7 +218,7 @@ def _graph(connection: Connection, team: int, *, include_positioning: bool = Fal
         server_team="A",
         winner_team="B",
         terminal_cause="double_fault",
-        terminal_cause_source="derived_v4_score",
+        terminal_cause_source="derived_annotation_score",
         note="",
     )
     event_stream = _event_stream(connection, team, clip)
@@ -224,7 +228,7 @@ def _graph(connection: Connection, team: int, *, include_positioning: bool = Fal
         owner_team_id=team,
         clip_id=clip,
         point_id=point,
-        source_event_id="v4,event-027",
+        source_event_id="annotation,event-027",
         frame=9,
         time_s=0.3,
         frame_uncertainty=1,
@@ -235,7 +239,7 @@ def _graph(connection: Connection, team: int, *, include_positioning: bool = Fal
         event_source="annotation",
         event_stream_id=event_stream,
         statistical_eligible=True,
-        adopted_in_v4=True,
+        adopted=True,
         in_point=True,
         provenance_json={"frame": 9, "label": "確認済み"},
     )
@@ -372,7 +376,7 @@ def _graph(connection: Connection, team: int, *, include_positioning: bool = Fal
         point_key="clip-point-1",
         match_point_key="match-point-11",
         estimator_version="outcome-v1",
-        input_mode="oracle_v4",
+        input_mode="annotation_oracle",
         input_sha256="a" * 64,
         provenance_json={"source": "fixture"},
         terminal_cause="net_error",
@@ -502,19 +506,70 @@ def test_alembic_upgrade_downgrade_upgrade_and_metadata_match(
     assert set(inspect(postgres_db).get_table_names()) == {"alembic_version"}
 
 
+def test_annotation_rename_migrates_stored_provenance_and_keeps_row_ids(
+    migrated_db: Engine,
+) -> None:
+    config = Config(ALEMBIC_INI)
+    predecessor = "0016_outcome_gt_generations"
+    policy_bytes = json_export_bytes({"groups": [{"prediction_source": "derived_annotation_score"}]})
+    with migrated_db.begin() as connection:
+        team = _access_rows(connection)["teams"]
+        graph = _graph(connection, team)
+        updates: dict[str, dict[str, Any]] = {
+            "event_streams": {"producer": "detailed_annotation"},
+            "clips": {"metadata_json": {
+                "terminal_annotation_evidence": {"source": "derived_annotation_score"},
+            }},
+            "ball_events": {"provenance_json": {
+                "annotation_in_point": True, "reason": "annotation_excluded",
+            }},
+            "serve_attempts": {"source_kind": "derived_annotation_score"},
+            "shot_hitter_estimates": {"evidence_json": {
+                "source": "rule", "match_manifest_sha256": "c" * 64,
+            }},
+            "metric_snapshots": {
+                "excluded_by_reason": {"annotation_excluded": 1},
+                "filters": {
+                    "mode": "gt",
+                    "input_policy": InputPolicy.for_mode("gt").to_record(),
+                    "fact_policy_sha256": sha256(policy_bytes).hexdigest(),
+                    "fact_policy": policy_bytes.decode(),
+                },
+            },
+        }
+        for name, fields in updates.items():
+            table = TABLES[name]
+            connection.execute(table.update().where(table.c.id == graph[name]).values(**fields))
+        before = {name: _row(connection, TABLES[name], key) for name, key in graph.items()}
+
+    command.downgrade(config, predecessor)
+    assert "adopted" not in {column["name"] for column in inspect(migrated_db).get_columns("ball_events")}
+    command.upgrade(config, "head")
+    assert main(["db", "check"]) == 0
+    with migrated_db.connect() as connection:
+        assert {name: _row(connection, TABLES[name], key) for name, key in graph.items()} == before
+        points = TABLES["points"]
+        with pytest.raises(IntegrityError, match="terminal_cause_provenance"):
+            connection.execute(
+                points.update().where(points.c.id == graph["points"]).values(terminal_cause="out_wide")
+            )
+
+
 def test_positioning_upgrade_from_0012_preserves_existing_analytics_rows(
     postgres_db: Engine, capsys: pytest.CaptureFixture[str],
 ) -> None:
     config = Config(ALEMBIC_INI)
     head = ScriptDirectory.from_config(config).get_current_head()
     assert head is not None
-    command.upgrade(config, "0012")
-    assert "player_position_samples" not in inspect(postgres_db).get_table_names()
+    command.upgrade(config, "head")
     with postgres_db.begin() as connection:
-        assert connection.exec_driver_sql("SELECT version_num FROM alembic_version").scalar_one() == "0012"
         team = _access_rows(connection)["teams"]
         graph = _graph(connection, team)
         before = {name: _row(connection, TABLES[name], key) for name, key in graph.items()}
+    command.downgrade(config, "0012")
+    assert "player_position_samples" not in inspect(postgres_db).get_table_names()
+    with postgres_db.connect() as connection:
+        assert connection.exec_driver_sql("SELECT version_num FROM alembic_version").scalar_one() == "0012"
 
     assert main(["db", "check"]) == 1
     assert "Target database is not up to date" in capsys.readouterr().err
@@ -543,7 +598,7 @@ def test_prepared_database_instance_is_checked_on_each_connection(
     monkeypatch.setenv("TENNIS_ANALYTICS_EXPECTED_CLUSTER", f"{cluster}other")
     rejected = analytics_engine(postgres_db.url)
     try:
-        with pytest.raises(ValueError, match="differs from the prepared V6 instance"):
+        with pytest.raises(ValueError, match="differs from the prepared PostgreSQL cluster"):
             rejected.connect()
     finally:
         rejected.dispose()
@@ -860,7 +915,7 @@ def test_postgres_rejects_bad_ownership_and_invalid_domain_states(
         )
 
 
-def test_postgres_preserves_ingest_and_v4_source_identity(migrated_db: Engine) -> None:
+def test_postgres_preserves_ingest_and_annotation_source_identity(migrated_db: Engine) -> None:
     with migrated_db.begin() as connection:
         access = _access_rows(connection)
         team = access["teams"]
@@ -879,7 +934,7 @@ def test_postgres_preserves_ingest_and_v4_source_identity(migrated_db: Engine) -
                     "video_id",
                     "schema_version",
                     "definition_version",
-                    "v4_manifest_sha256",
+                    "match_manifest_sha256",
                     "projects_json_sha256",
                     "manual_supplement_sha256",
                     "status",
@@ -900,7 +955,7 @@ def test_postgres_preserves_ingest_and_v4_source_identity(migrated_db: Engine) -
                     "event_source",
                     "event_stream_id",
                     "statistical_eligible",
-                    "adopted_in_v4",
+                    "adopted",
                     "court_side",
                     "in_point",
                 ),
@@ -940,7 +995,7 @@ def test_postgres_preserves_ingest_and_v4_source_identity(migrated_db: Engine) -
                 "event_source": "annotation",
                 "event_stream_id": graph["event_streams"],
                 "statistical_eligible": True,
-                "adopted_in_v4": True,
+                "adopted": True,
                 "in_point": True,
             }
             for index, (kind, subtype) in enumerate(cases)
@@ -962,27 +1017,27 @@ def test_postgres_preserves_ingest_and_v4_source_identity(migrated_db: Engine) -
             "ball_events",
             owner_team_id=team,
             clip_id=graph["clips"],
-            source_event_id="excluded-v4-id",
+            source_event_id="excluded-annotation-id",
             frame=64,
             time_s=64 / 30,
             kind="shot",
             event_source="annotation",
             event_stream_id=graph["event_streams"],
             statistical_eligible=False,
-            adopted_in_v4=False,
+            adopted=False,
             in_point=False,
             excluded_reason="Outside point.",
             provenance_json={"old_subtype": "other"},
         )
         lineage = _row(connection, events, excluded)
-        assert lineage["adopted_in_v4"] is False and lineage["in_point"] is False
+        assert lineage["adopted"] is False and lineage["in_point"] is False
         assert lineage["subtype"] is None and lineage["status"] is None
         assert lineage["provenance_json"] == {"old_subtype": "other"}
         _rejected(connection, "ball_events", excluded, "23514", excluded_reason=None)
         _rejected(connection, "ball_events", excluded, "23514", excluded_reason=" ")
         _rejected(connection, "ball_events", excluded, "23514", in_point=True)
 
-        # The first bounce after a let in the fixed V4 adopted-events ledger.
+        # The first bounce after a let in the adopted-event ledger.
         let_clip = _clip(
             connection, team, graph["match_contexts"], "clip_009", num_frames=200
         )
@@ -1003,14 +1058,14 @@ def test_postgres_preserves_ingest_and_v4_source_identity(migrated_db: Engine) -
             event_source="annotation",
             event_stream_id=let_stream,
             statistical_eligible=True,
-            adopted_in_v4=True,
+            adopted=True,
             in_point=False,
             provenance_json={"review_source": "service_let_first_bounce"},
         )
         recorded = _row(connection, events, bounce)
-        assert recorded["adopted_in_v4"] is True and recorded["in_point"] is False
+        assert recorded["adopted"] is True and recorded["in_point"] is False
         assert recorded["excluded_reason"] is None
-        _rejected(connection, "ball_events", bounce, "23514", adopted_in_v4=None)
+        _rejected(connection, "ball_events", bounce, "23514", adopted=None)
         _rejected(connection, "ball_events", bounce, "23514", status=None)
         _rejected(
             connection, "ball_events", bounce, "23514", excluded_reason="not adopted"
@@ -1082,7 +1137,7 @@ def test_cli_query_and_scoped_exports_agree_with_the_persisted_rows(
     assert len(json_events) == 1
     assert json_events[0]["id"] == own["ball_events"]
     assert json_events[0]["point_id"] == own["points"]
-    assert json_events[0]["source_event_id"] == "v4,event-027"
+    assert json_events[0]["source_event_id"] == "annotation,event-027"
     assert json_events[0]["provenance_json"] == {"frame": 9, "label": "確認済み"}
     assert main([*query, "--format", "csv"]) == 0
     _check_same_rows(

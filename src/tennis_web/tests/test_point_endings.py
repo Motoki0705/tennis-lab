@@ -27,7 +27,7 @@ pytestmark = pytest.mark.unit
     ],
     ids=(
         "reviewed",
-        "certain_v4",
+        "certain_annotation",
         "estimated_winner",
         "estimated_cause",
         "unknown_winner",

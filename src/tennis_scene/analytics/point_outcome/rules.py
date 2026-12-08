@@ -45,7 +45,7 @@ RULE_VERSION = f"point-outcome-v4/{DEFINITION_VERSION}"
 SERVE_LEAD_IN_S = 0.5
 SERVE_RESTART_GAP_S = 0.85
 
-InputMode = Literal["oracle_v4", "auto_events"]
+InputMode = Literal["annotation_oracle", "auto_events"]
 DETAILED_ANNOTATIONS: Literal["detailed_annotations"] = "detailed_annotations"
 EvidenceMode = InputMode | Literal["detailed_annotations"]
 FaultCause = Literal["net", "long", "wide", "long_wide", "other"]
@@ -388,7 +388,7 @@ def predict_point(
     ball_out_of_reach: NDArray[np.bool_] | None = None,
     unadopted_shot_frames: Sequence[int] | None = None,
 ) -> PointOutcome:
-    if mode not in ("oracle_v4", "auto_events", DETAILED_ANNOTATIONS):
+    if mode not in ("annotation_oracle", "auto_events", DETAILED_ANNOTATIONS):
         raise ValueError(f"Unknown point evidence mode: {mode!r}")
     if bounded_contacts and mode != DETAILED_ANNOTATIONS:
         raise ValueError("Bounded contact rules require detailed annotations")
@@ -407,7 +407,7 @@ def predict_point(
         return original
     from src.tennis_scene.analytics.point_outcome.whole_clip import explain_clip
 
-    return explain_clip(
+    outcome: PointOutcome = explain_clip(
         trajectory,
         events,
         original=original,
@@ -424,6 +424,7 @@ def predict_point(
         ball_out_of_reach=ball_out_of_reach,
         unadopted_shot_frames=unadopted_shot_frames,
     )
+    return outcome
 
 
 def _predict_ordered(

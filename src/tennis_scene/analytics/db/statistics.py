@@ -132,7 +132,7 @@ def _pins_match(record: object, expected: dict[str, int | str]) -> bool:
 
 def _validate_geometry_lineage(connection: Connection, tables: Tables) -> None:
     ingest = tables["ingest_runs"][0]
-    pin = ingest["v4_manifest_sha256"]
+    pin = ingest["match_manifest_sha256"]
     clips = {clip["id"]: clip for clip in tables["clips"]}
     clip_rows, matches = DOMAIN_TABLES["clips"], DOMAIN_TABLES["match_contexts"]
     versions = set(
@@ -718,7 +718,7 @@ def read_statistics_tables(
         mode=mode,
     )
     ingest = tables["ingest_runs"][0]
-    if manifest_sha256 is not None and ingest["v4_manifest_sha256"] != manifest_sha256:
+    if manifest_sha256 is not None and ingest["match_manifest_sha256"] != manifest_sha256:
         raise ValueError("Manifest SHA-256 disagrees with the selected ingest run")
     summary = ingest["summary_json"]
     if summary.get("comparison_estimator") != comparison_estimator:
@@ -765,7 +765,7 @@ def _validate_reviewed_outcomes(tables: Tables) -> None:
     releases = tables["point_outcome_gt_releases"]
     if len(releases) != 1 or (
         releases[0]["summary_json"].get("sequence_result_sha256") != sequence["result_sha256"]
-        or releases[0]["release_manifest_sha256"] != ingest["v4_manifest_sha256"]
+        or releases[0]["release_manifest_sha256"] != ingest["match_manifest_sha256"]
         or sequence["settings"].get("sequence_rules") != "bounded_single_point"
     ):
         raise ValueError("Select an outcome GT release bound to this bounded sequence")
@@ -836,7 +836,7 @@ def _validate_sequence_projection(tables: Tables) -> None:
         or run["rule_version"] != match["rules_json"].get("version")
         or run["settings"]["rules"] != match["rules_json"]
         or run["input_pins"]["player_identity_links_sha256"] != ingest["summary_json"]["identity_links_sha256"]
-        or run["input_pins"]["reconstruction_manifest_sha256"] != ingest["v4_manifest_sha256"]
+        or run["input_pins"]["reconstruction_manifest_sha256"] != ingest["match_manifest_sha256"]
     ):
         raise ValueError("Annotated sequence result disagrees with its pinned ingest")
     comparison = ingest["summary_json"].get("comparison_estimator")

@@ -5,7 +5,7 @@ import { metricPresentation } from "../../src/lib/contract/statistics-copy";
 import { metricText } from "../../src/lib/format";
 import { adminCommands, apiOrigin, authorization, matchId, matchUrl, requestAccess } from "./fixture";
 
-test("registered names select the same player's saved statistics across the V6 match", async ({ page }) => {
+test("registered names select the same player's saved statistics across the match", async ({ page }) => {
   test.setTimeout(120_000);
   const { id, sid } = await requestAccess(page);
   const route = `${apiOrigin}/v0/matches/m-${matchId}`;

@@ -108,7 +108,7 @@ class IdentityClip:
             or events["version"] != 2
             or events["provenance"]["annotation_sha256"] != self.annotation_sha256
         ):
-            raise ValueError(f"{self.clip_id}: expected matching V4 event annotations")
+            raise ValueError(f"{self.clip_id}: expected matching detailed event annotations")
         # Read the identity, event and root arrays only. A scene can contain
         # hundreds of MB of meshes that neither validation nor S3 needs.
         with self.open_archive() as archive:

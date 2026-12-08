@@ -57,7 +57,7 @@ TerminalCause = Literal[
     "unknown",
 ]
 TerminalCauseSource = Literal[
-    "manual_confirmed", "derived_v4_score", "point_rule", "match_sequence", "unknown"
+    "manual_confirmed", "derived_annotation_score", "point_rule", "match_sequence", "unknown"
 ]
 # Source of facts decided by the automatic point state machine.
 POINT_RULE_SOURCE = "point_rule"
@@ -73,7 +73,7 @@ TERMINAL_CAUSES_BY_SOURCE: Mapping[TerminalCauseSource, tuple[TerminalCause, ...
             "manual_confirmed": tuple(
                 cause for cause in get_args(TerminalCause) if cause != "unknown"
             ),
-            "derived_v4_score": ("net_error", "double_fault"),
+            "derived_annotation_score": ("net_error", "double_fault"),
             # The automatic point state machine can decide every terminal category.
             "point_rule": tuple(
                 cause for cause in get_args(TerminalCause) if cause != "unknown"
@@ -270,7 +270,7 @@ _RULES: dict[str, dict[str, Any]] = {
         "causes_by_source": dict(TERMINAL_CAUSES_BY_SOURCE),
         "max_causes_per_point": 1,
         "double_fault_can_also_count_as_net_error": False,
-        "eligibility": "Use confirmed or deterministic V4-plus-score provenance. The physical cause of a second serve fault belongs to the serve attempt.",
+        "eligibility": "Use confirmed or deterministic annotation-plus-score provenance. The physical cause of a second serve fault belongs to the serve attempt.",
     },
     "error_assessment": {
         "source": "manual_confirmed",

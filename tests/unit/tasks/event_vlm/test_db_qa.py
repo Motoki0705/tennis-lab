@@ -76,7 +76,7 @@ def _camera_origins(
 
 
 def _minimal_snapshot() -> dict[str, Any]:
-    """Synthetic snapshot using canonical V4 vocabulary (kind='shot', subtype='serve_overhead')."""
+    """Synthetic snapshot using detailed event vocabulary (kind='shot', subtype='serve_overhead')."""
     fps = 60.0
     return {
         "ingest_runs": [
@@ -84,7 +84,7 @@ def _minimal_snapshot() -> dict[str, Any]:
                 "id": 1,
                 "dataset_id": "meiji_4cam",
                 "video_id": "video_000",
-                "v4_manifest_sha256": "b" * 64,
+                "match_manifest_sha256": "b" * 64,
             }
         ],
         "clips": [
@@ -163,7 +163,7 @@ def _minimal_snapshot() -> dict[str, Any]:
                 "subtype": "serve_overhead",
                 "status": "certain",
                 "court_side": 1,
-                "adopted_in_v4": True,
+                "adopted": True,
                 "in_point": True,
             },
             {
@@ -176,7 +176,7 @@ def _minimal_snapshot() -> dict[str, Any]:
                 "subtype": "serve_overhead",
                 "status": "certain",
                 "court_side": 1,
-                "adopted_in_v4": True,
+                "adopted": True,
                 "in_point": True,
             },
             {
@@ -189,7 +189,7 @@ def _minimal_snapshot() -> dict[str, Any]:
                 "subtype": "bounce",
                 "status": "certain",
                 "court_side": -1,
-                "adopted_in_v4": True,
+                "adopted": True,
                 "in_point": True,
             },
             {
@@ -202,7 +202,7 @@ def _minimal_snapshot() -> dict[str, Any]:
                 "subtype": "groundstroke_forehand",
                 "status": "certain",
                 "court_side": -1,
-                "adopted_in_v4": True,
+                "adopted": True,
                 "in_point": True,
             },
             {
@@ -215,7 +215,7 @@ def _minimal_snapshot() -> dict[str, Any]:
                 "subtype": "groundstroke_backhand",
                 "status": "certain",
                 "court_side": 1,
-                "adopted_in_v4": True,
+                "adopted": True,
                 "in_point": True,
             },
             # Excluded event: must never be emitted
@@ -229,7 +229,7 @@ def _minimal_snapshot() -> dict[str, Any]:
                 "subtype": "smash",
                 "status": None,
                 "court_side": 1,
-                "adopted_in_v4": False,
+                "adopted": False,
                 "in_point": False,
             },
             # Clip 20 (val): one serve
@@ -243,7 +243,7 @@ def _minimal_snapshot() -> dict[str, Any]:
                 "subtype": "serve_overhead",
                 "status": "certain",
                 "court_side": 1,
-                "adopted_in_v4": True,
+                "adopted": True,
                 "in_point": True,
             },
             # Clip 30 (test): must never be emitted
@@ -257,7 +257,7 @@ def _minimal_snapshot() -> dict[str, Any]:
                 "subtype": "serve_overhead",
                 "status": "certain",
                 "court_side": 1,
-                "adopted_in_v4": True,
+                "adopted": True,
                 "in_point": True,
             },
         ],
@@ -508,13 +508,14 @@ def _project(snapshot: dict[str, Any]) -> FactLedger:
             {
                 "id": clip["id"],
                 "clip_id": clip["id"],
-                "producer": "v4_annotation",
+                "producer": "annotation",
                 "coverage": [[0, clip["num_frames"]]],
             }
             for clip in clips.values()
         ],
     )
-    return project_facts(snapshot, _SCOPE)
+    ledger: FactLedger = project_facts(snapshot, _SCOPE)
+    return ledger
 
 
 def _policy(
@@ -544,7 +545,7 @@ def _generate(
     return result
 
 
-def test_generate_all_12_types_v4_serve_reset_and_unlabelable_guard() -> None:
+def test_generate_all_12_types_annotated_serve_reset_and_unlabelable_guard() -> None:
     snap = _minimal_snapshot()
     recs_a, gt_sha = _generate(snap, snapshot_sha256=_FAKE_SHA, camera_seed=3668)
     recs_b, _ = _generate(snap, snapshot_sha256=_FAKE_SHA, camera_seed=3668)
@@ -577,7 +578,7 @@ def test_generate_all_12_types_v4_serve_reset_and_unlabelable_guard() -> None:
     snap_gap["event_streams"] = [{
         "id": 10,
         "clip_id": 10,
-        "producer": "v4_annotation",
+        "producer": "annotation",
         "coverage": [[0, 100], [101, 360]],
     }]
     recs_gap, _ = _generate(snap_gap, snapshot_sha256=_FAKE_SHA)
@@ -660,7 +661,7 @@ def test_major3_guard_only_caps_extension_never_trims_normal_window() -> None:
             "subtype": "groundstroke_forehand",
             "status": "certain",
             "court_side": 1,
-            "adopted_in_v4": True,
+            "adopted": True,
             "in_point": True,
         }
     )
@@ -1136,7 +1137,7 @@ def test_major2_camera_sync_offset_media_hash_and_eof_rejection(tmp_path: Path) 
             "subtype": "serve_overhead",
             "status": "certain",
             "court_side": 1,
-            "adopted_in_v4": True,
+            "adopted": True,
             "in_point": True,
         }
     ]

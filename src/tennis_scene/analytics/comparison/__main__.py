@@ -150,7 +150,7 @@ def _benchmark_observed(
     return {
         "dataset_id": run["dataset_id"],
         "video_id": run["video_id"],
-        "manifest_sha256": run["v4_manifest_sha256"],
+        "manifest_sha256": run["match_manifest_sha256"],
         "clip_count": len(observed["clips"]),
         "input_policy": policy.to_record(),
         "score_reconstruction": run["summary_json"][SCORE_EVIDENCE],
@@ -275,27 +275,27 @@ def run(
     paths, substitution_indexes = {}, {}
     for direction, steps in substitution_paths().items():
         path, before = [], None
-        for step, (part, policy) in enumerate(steps):
-            if policy not in variants:
-                tables, data, evidence = subs.build(policy)
+        for step, (part, substitution) in enumerate(steps):
+            if substitution not in variants:
+                tables, data, evidence = subs.build(substitution)
                 cells = aggregate_cells(
                     tables,
                     data,
                     scope={},
                     reference=False,
-                    inferred_point_reference=policy.point_result == POINT_RULE_SOURCE,
+                    inferred_point_reference=substitution.point_result == POINT_RULE_SOURCE,
                 )
-                variants[policy] = (
+                variants[substitution] = (
                     index_cells(
                         cells,
                         tables,
                         player_map=identity_map
-                        if policy.player_id == "auto_link"
+                        if substitution.player_id == "auto_link"
                         else None,
                     ),
                     evidence,
                 )
-            index, evidence = variants[policy]
+            index, evidence = variants[substitution]
             case = f"{direction}.{step}"
             substitution_indexes[case] = index
             counts: Row | None
@@ -307,7 +307,7 @@ def run(
                 {
                     "case": case,
                     "changed_component": part,
-                    "input_policy": policy.to_record(gt_policy),
+                    "input_policy": substitution.to_record(gt_policy),
                     "cell_counts": cell_counts(index),
                     **evidence,
                     "changes_from_previous": counts,

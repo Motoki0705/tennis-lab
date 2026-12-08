@@ -1,4 +1,4 @@
-"""Round-trip S3 with V4 ingest, a rebuilt v5 release and scoped analytics."""
+"""Round-trip S3 with annotation ingest, a rebuilt identity input and scoped analytics."""
 
 from __future__ import annotations
 
@@ -520,10 +520,10 @@ def test_rebuilt_auto_link_uses_public_analytics_pipeline(
     policy_path = tmp_path / "hybrid-policy.json"
     policy_path.write_text(json.dumps({
         "events": ["annotation"], "hitter": ["rule"], "player_id": ["auto_link"],
-        "line_call": ["manual_confirmed", "derived_v4_score"],
+        "line_call": ["manual_confirmed", "derived_annotation_score"],
         "score": ["projects_json"], "point_winner": ["projects_json"],
-        "terminal_cause": ["manual_confirmed", "derived_v4_score"],
-        "serve_attempt": ["manual_confirmed", "derived_v4_score"],
+        "terminal_cause": ["manual_confirmed", "derived_annotation_score"],
+        "serve_attempt": ["manual_confirmed", "derived_annotation_score"],
     }))
     generate = [
         "metrics",
@@ -704,9 +704,9 @@ def test_hybrid_pins_the_match_automatic_links(
     policy.write_text(json.dumps({
         "events": ["annotation"], "hitter": ["rule"], "player_id": ["auto_link"],
         "score": ["projects_json"], "point_winner": ["projects_json"],
-        "terminal_cause": ["manual_confirmed", "derived_v4_score"],
-        "line_call": ["geometry", "manual_confirmed", "derived_v4_score"],
-        "serve_attempt": ["manual_confirmed", "derived_v4_score"],
+        "terminal_cause": ["manual_confirmed", "derived_annotation_score"],
+        "line_call": ["geometry", "manual_confirmed", "derived_annotation_score"],
+        "serve_attempt": ["manual_confirmed", "derived_annotation_score"],
     }))
     report = json.loads(_call(capsys, [
         "metrics", "generate", "--mode", "hybrid", "--input-policy", str(policy),

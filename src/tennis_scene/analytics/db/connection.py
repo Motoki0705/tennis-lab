@@ -40,7 +40,7 @@ def analytics_engine(url: str | URL | None = None) -> Engine:
                     cursor.execute("SHOW cluster_name")
                     (actual,) = cursor.fetchone()
                 if actual != expected:
-                    raise ValueError("The PostgreSQL connection differs from the prepared V6 instance")
+                    raise ValueError("The PostgreSQL connection differs from the prepared PostgreSQL cluster")
             finally:
                 connection.rollback()
 

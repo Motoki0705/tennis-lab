@@ -290,7 +290,7 @@ def _write_dataset(
         teacher_sha256=teacher_sha256,
         policy_sha256=policy_sha256,
         snapshot_sha256=snapshot_sha256,
-        v4_manifest_sha256=str(ingest["v4_manifest_sha256"]),
+        match_manifest_sha256=str(ingest["match_manifest_sha256"]),
         gt_release_sha256=gt_sha,
         camera_seed=args.camera_seed,
         min_cameras=args.min_cameras,

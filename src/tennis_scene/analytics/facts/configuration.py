@@ -8,7 +8,7 @@ def ingest_configuration(run: Record) -> Record:
     return {
         "input_mode": summary.get("input_mode", "gt"),
         "definition_version": run["definition_version"],
-        "benchmark_sha256": run["v4_manifest_sha256"],
+        "benchmark_sha256": run["match_manifest_sha256"],
         "projects_sha256": run["projects_json_sha256"],
         "derived_inputs_sha256": run["derived_inputs_sha256"],
         "identity_condition": summary.get("identity_condition"),

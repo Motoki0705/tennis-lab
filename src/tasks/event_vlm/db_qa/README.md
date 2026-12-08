@@ -1,6 +1,6 @@
 # 事実台帳からの動画 QA
 
-`meiji-v6-db-qa-ledger-v3` は分析 DB の事実台帳から生成する12種類の動画 QA。1試合の固定スナップショットと [事実台帳の採否方針](../../../tennis_scene/analytics/README.md#freeze-a-hold-policy-and-read-facts)を入力にする。`teacher` が採用した確定値と `relax` の予測値を使う。方針ファイルを差し替えれば、同じ生成コードで採用を更新できる。
+分析 DB の事実台帳から12種類の動画 QAを生成する。1試合の固定スナップショットと [事実台帳の採否方針](../../../tennis_scene/analytics/README.md#freeze-a-hold-policy-and-read-facts)を入力にする。`teacher` が採用した確定値と `relax` の予測値を使う。方針ファイルを差し替えれば、同じ生成コードで採用を更新できる。
 
 設問の `evidence` は回答に使った各事実の `record_id`、種類、値の出典、採用根拠（`confirmed` または `policy_relax`）を持つ。設問のIDはデータ・クリップ・ポイント・設問種・接触アンカーから決める。同一の事実に複数の採用経路がある場合は確定を優先する。同じ強さの値が食い違ったらその設問を保留し、一致すれば運用行を優先して採用経路を固定する。勝者側の答えは同じポイントの勝者とサーバーの A/B を照合する。スコアによる対応づけは台帳の出典をたどれる。
 
@@ -54,9 +54,9 @@ OUT=outputs/event_vlm/db_qa
   --match-context 1 --owner-team 1 --output "$OUT/reviewed-sequence-snapshot.json"
 .venv/bin/python -m src.tasks.event_vlm.db_qa generate \
   --snapshot "$OUT/reviewed-sequence-snapshot.json" --snapshot-sha256 "$SNAPSHOT_SHA256" \
-  --policy "$FACT_POLICY" --output "$OUT/meiji-v6-db-qa-ledger-v3"
+  --policy "$FACT_POLICY" --output "$OUT/match-qa"
 ```
 
-`SNAPSHOT_SHA256` は snapshot が表示する SHA-256。`reviewed_sequence` 方針では、方針の outcome GT の SHA-256 と一致する版がスナップショットに必要。`--gt-release-sha256` を指定する場合も同じ SHA-256 を使う。他の方針でスナップショットに複数の版がある場合は、この引数で選ぶ。`--raw-video-dir` は元カメラ映像の SHA-256 を記録するオプション。出力は train・val の JSONL、train の均衡サンプル、サンプリング報告、スナップショット・台帳・教師読み出し・方針・各出力のハッシュを記した manifest。生成先に新しいディレクトリを指定する。
+`SNAPSHOT_SHA256` は snapshot が表示する SHA-256。スナップショットと生成物は `match_manifest_sha256` に試合マニフェストのダイジェストを記録する。`reviewed_sequence` 方針では、方針の outcome GT の SHA-256 と一致する版がスナップショットに必要。`--gt-release-sha256` を指定する場合も同じ SHA-256 を使う。他の方針でスナップショットに複数の版がある場合は、この引数で選ぶ。`--raw-video-dir` は元カメラ映像の SHA-256 を記録するオプション。出力は train・val の JSONL、train の均衡サンプル、サンプリング報告、スナップショット・台帳・教師読み出し・方針・各出力のハッシュを記した manifest。生成先に新しいディレクトリを指定する。
 
 `score` は旧版と新版の JSONL を読み、型付き回答の採点に使える。保存済みの旧版1,993問の再現用コードと入力は [明治 V6 保留監査の実行記録](../../../../knowledge/runs/run-i3718-meiji-v6-fact-hold-audit/README.md#現行-qa-の照合)で固定している。
