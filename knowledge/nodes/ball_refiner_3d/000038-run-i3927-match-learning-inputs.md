@@ -16,6 +16,7 @@ metrics:
   converted_scoring_labels: 6
   moved_label_bytes: 43574
   match_prepared_clips: 69
+  latest_scene_comparison_clips: 69
   event_pilot_candidates: 22
   sft_raw_video_hashes_equal: 4
   old_id_sft_evaluation_rows: 444
@@ -32,4 +33,6 @@ parents:
 
 4視点映像を使った独立採点の6ラベルを試合内の評価用データへ追加した。イベント、採点対象フレーム、映像のSHA-256が一致した。固定SFT評価の444行は旧クリップIDを持ち、旧IDを除外集合から外した比較では、その444行がIDによる遮断から外れた。 [外部教師と評価データの照合](../../runs/run-i3927-match-learning-inputs/evidence/event-inputs.json)
 
-試合内の入力で69クリップを準備し、最新公開版との比較に使った3本で選手特徴・有効マスク・選手枠のID・イベント教師が一致した。短窓2本の候補・照合結果は固定短窓と一致した。試合内のRAW 4本からハッシュを再計算したSFT目録は既存の公開目録とバイト一致した。 [実データでの検証結果](../../runs/run-i3927-match-learning-inputs/evidence/consumer-migration.json)
+最新公開版と試合内の準備結果を全69本で比較した。5配列のSHA-256、FPS、選手枠のID、イベント教師、採点対象範囲が全件一致した。 [全クリップのSHA-256](../../runs/run-i3927-match-learning-inputs/evidence/latest-scene-arrays.json)
+
+短窓2本の候補・照合結果は固定短窓と一致した。試合内のRAW 4本からハッシュを再計算したSFT目録は既存の公開目録とバイト一致した。 [実データでの検証結果](../../runs/run-i3927-match-learning-inputs/evidence/consumer-migration.json)
