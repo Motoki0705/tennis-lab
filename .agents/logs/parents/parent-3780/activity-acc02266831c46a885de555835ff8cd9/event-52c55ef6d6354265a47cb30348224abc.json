@@ -1,0 +1,73 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "c5c1b4af1e926bc8dd5e2b6eca0b08289e5413246e17d4562ccd6342fc1f8bce",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/3784"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "1cf6ac874088449bbcf76e261ec5d059",
+          "instruction": "Execute parent.delegate",
+          "operation": "continue_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/3784"
+        }
+      ],
+      "reason": "# マージ後の確認と記録専用PRの仕上げ（#3784）\n\n実装PR #3873 は、レビュー指摘5件の修正後にマージされた（マージコミット `37a95d577e7652db01e98c88579e83bb662b190c`）。親は、修正に対応するテスト17件の合格、注釈69件のハッシュ、再構成結果3,407文書に旧名と絶対パスが無いこと、保存済み設定が現行の形（`schema`・`path_roots`・`settings`）であることを確認した。残りを仕上げる。\n\n## 1. 記録専用PR #3874 にknowledgeのノードが無い（必須）\n\n#3874 は `knowledge/runs/run-i3784-match-scene-store/` を追加しているが、`knowledge/nodes/tennis_scene/` のノード文書と採番ファイルの更新が無い。先行の子の記録（`000207-run-match-input-migration.md`、`000217-run-i3783-match-annotation-migration.md`）と同じ形でノードを追加する。\n\n- 最新の `origin/main` を記録用ブランチに取り込み、採番の規則に従って番号を取る（main の採番は現在 218）。\n- 取り込み後の完全なcheckoutで knowledge の整合性検査と再現パスの検査を実行し、結果をPR本文に書く。\n- レビュー指摘への修正（B1〜B5）で変わった内容（保存済み設定の変換、元シーンの依存鎖の扱い、証跡出力先の保護）が記録に反映されていることを確かめる。記録と `match_001` の現在の状態（36,599ファイル、目録のSHA-256）が一致するようにする。\n\n## 2. マージ後の確認（必須）\n\n統合後の main（`37a95d577` 以降）のcheckoutで、次を確かめて結果をIssueコメントとPR本文に書く。\n\n- `match_manifest verify` が `match_001` で成功する。\n- 標準APIで69クリップの読み込みと依存鎖の検証が通る。\n- 試合ディレクトリからのWeb用DBの構築と、対照との統計の比較（全セルと主要な表の行ID）。直前の確認から main のanalyticsのコードが変わっていなければ、変わっていないことを差分で示して既存の結果を使ってよい。\n\n## 3. 容量\n\n物理 D: の空きは約 33 GiB、しきい値は 20 GiB。新規の書き込みが 2 GB を超える作業はしない。超える見込みなら実行せずに `needs_parent` で返す。作ったコンテナとボリュームは終了時に片付ける。\n\n## 4. その他\n\n- 記録専用PRの本文1行目は `Refs #3784, #3873` のままにする。本文と実行結果の欄に「未確認」「未実施」「未検証」「未完了」「未着手」「未実行」や unverified / incomplete を書かない。\n- `ai_annotation/`・`human_annotation/`・`evaluation/` を書き換えない。旧配置のデータと、名前が `tennis-lab-3714` で始まるコンテナ・ボリュームに触れない。\n- 公開リポジトリの注意は前回までの指示のとおり。待機を宣言した後にpushしない。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "618b885c1b2c4f4d8e1ae2ba6d5a52a4",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=955cd91d81f982c50ccdb4e1f753a5026c3e39d58de9b5f35a256c94ae8bb4c0; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "52c55ef6d6354265a47cb30348224abc",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "acc02266831c46a885de555835ff8cd9",
+      "delegation": {
+        "key": "d-f240d26ba81b4afeb18e310028f30604",
+        "turn": 19
+      },
+      "issue": 3784,
+      "parent": 3780,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-08T05:12:32.774882+00:00"
+      },
+      "recorded_at": "2026-12-08T05:12:32.774902+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}
