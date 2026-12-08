@@ -18,7 +18,7 @@
 
 #2542 で GPT-6.2 Sol が元の4視点映像を使って独立に採点したAIラベル。6本の旧ラベル、旧目録、試合内クリップをSHA-256で結び、同じFPS、フレーム数、4視点の媒体を確認した。試合内の保存先は `evaluation/independent_ball_events/clip_NNN.json`。採点イベント・区間・根拠を保ち、出所を `source: ai`、クリップIDを試合形式で記録した。 [採点の実行記録](../run-i2542-meiji-ball-events/inputs.json) · [ラベル変換](migrate_independent_labels.py)
 
-変換後の6ラベルは計43,574バイト。再生成した `SHA256SUMS` から追加6件を除いた36,599行は #3784 の照合済みファイルとバイト一致した。`manifest.json` と既存の評価ファイル3件もバイト一致した。 [ラベルの変換前後と目録のSHA-256](evidence/scoring-labels.json) · [#3784 の目録](../run-i3784-match-scene-store/evidence/post-merge-main.json)
+変換後の6ラベルは計43,574バイト。`match_manifest generate` と `match_manifest verify` は69クリップ・36,605件で同じ結果を返した。独立ジョブの終了値は0、所要は1,884.011秒だった。再生成した `SHA256SUMS` から追加6件を除いた36,599行は #3784 の照合済みファイルとバイト一致した。`manifest.json`、既存の評価ファイル3件、人とAIの注釈142件もバイト一致した。 [ラベルの変換前後と目録の検証結果](evidence/scoring-labels.json) · [#3784 の目録](../run-i3784-match-scene-store/evidence/post-merge-main.json)
 
 ## 詳細イベントの固定入力と評価除外
 
