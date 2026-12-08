@@ -1,0 +1,79 @@
+{
+  "record": {
+    "data": {
+      "action_id": "dfa3e14e513b4761b94e1873b4819b72",
+      "auxiliary": {
+        "effective_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "elapsed_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "selected_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "usage": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "wait_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        }
+      },
+      "changes": {
+        "code": "unconfirmed",
+        "conditions": "unconfirmed",
+        "instruction": "unconfirmed",
+        "requirements": "unconfirmed",
+        "verified_scope": "unconfirmed"
+      },
+      "evidence": [
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=review.run; artifact=output.json; content_sha256=d17acd6f91a3620f58585c1eacc301a2a6d26d72c2bdea4af2e6ffd5a8de33f5; private evidence"
+        }
+      ],
+      "final_report": {
+        "reason": "not a final-report observation",
+        "status": "unavailable"
+      },
+      "observer": "machine",
+      "previous_result_id": "1056a29d48d943f780ea123e8bea2259",
+      "repeat": null,
+      "status": "success",
+      "summary": "review.output.json: status=succeeded; verdict=request_changes; exception=True; previous_review_keys=['edd15f6b4bbe42cf8232920b78bf6901', 'afb94655842248aeac4bbb165dfe0715', '1d02217c73fb420597dfcb813260baed', '0e869c19df0f4935a91866c3d9ec9958', 'a97d36cdb0ab4ed4a72148be9ac360ed']; PR #2052の固定HEAD・差分全文・受入条件・先行修正・mainとの整合を確認しました。対象HEADのPythonを含む15 checkは成功していますが、稼働中の子を残して削除成功へ進み得るmajorを3件指摘します。隔離CPUテストは未実行です。",
+      "verifies": []
+    },
+    "id": "fe08da4e719a48f292dd1660a12af50c",
+    "kind": "result",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "ee4380deb1ea488fbc4b5357479ebac7",
+      "delegation": null,
+      "issue": null,
+      "parent": 1893,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": "15191286f03d43248b08894add6a7f27"
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-11-14T16:16:46.656158+00:00"
+      },
+      "recorded_at": "2026-11-14T16:16:46.656175+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}
