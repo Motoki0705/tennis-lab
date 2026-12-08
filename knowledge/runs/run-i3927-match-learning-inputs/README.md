@@ -73,6 +73,15 @@ SFTの入口を変更する前に、main `eca20f6efe3ba9e176d3d5486b1022db38439d
 
 実装 `0ce28bfd39196829ffa72fbdd6567587607c68ea` で固定コーパス・教師・SFTの走査を再実行した。固定SFTのval 240行・test 204行を含め、評価IDで遮断した行の件数と対象は記録値と一致した。実データ検証を実行した版からの差分は、後処理のテストにあるimport 1行。 [評価除外の走査結果](evidence/event-inputs.json)
 
+## 正式レビューの修正
+
+- 準備は試合時刻に加え、カメラごとの元動画フレーム範囲も検査する。切り出し時の丸めで分割間のクリップが同じ元フレームを共有すると拒否する。実データ69本の276カメラ区間で分割間の重複は0件だった。
+- 独立採点の対象は試合目録の `SHA256SUMS` に載る `evaluation/independent_ball_events/` の6本から決める。全6本がtestに属することを検査する。実データでは既存の準備結果と6本の注釈SHA-256が一致した。
+- 広域コーパスは、試合入力の設定に `meiji.manifest` または `meiji.gt_dirs` が混在すると母集団を作る前に拒否する。
+- SFTの公開生成は `match.json` の登録IDと、RAW 4本のSHA-256を固定SFTの元録画と照合する。実データから公開目録を再シリアライズし、固定SHA-256 `6676ad3a2b895449a1b8f2e04b1531caec91eafe3d0b101063b5c0c13629c285` と一致した。
+
+修正 `15a6849e55caa9ebea7b0185fc7dd69efa901709` で影響範囲16件と規約テスト272件が合格した。実装は `9248e23b734f8eef8f731fcf99a44b3446fadb73` でmainにマージされた。 [実装PRの検証結果](https://github.com/Motoki0705/tennis-lab/pull/3936)
+
 ## 再現
 
 `repro.sh` は6本分をメモリで変換して元と変換後のSHA-256を出力する。`--apply` を付けると試合内に公開し、`match_manifest generate`、`match_manifest verify` を実行する。既存ラベルが変換後のバイトと一致する場合は再実行できる。入力の配置は `SCORING_MATCH`、`SCORING_BENCHMARK`、`SCORING_REFERENCES` で指定できる。
@@ -110,4 +119,12 @@ export PYTHONPATH="$PWD"
 .venv/bin/python "$RECORD_CHECKOUT/knowledge/runs/run-i3927-match-learning-inputs/compare_latest_scenes.py" \
   --prepared "$VALIDATION_OUTPUT/prepared" --latest-scenes "$LATEST_PUBLISHED_SCENES" \
   --smplx "$SMPLX_MODEL" --output "$ARRAY_COMPARISON_JSON"
+```
+
+マージ後の再準備は統合済みmainの完全なチェックアウトで実行し、`RECORD_CHECKOUT` から記録済みの配列SHA-256を読む。新規出力ディレクトリには準備結果と照合JSONを保存する。
+
+```bash
+export PYTHONPATH="$PWD"
+.venv/bin/python "$RECORD_CHECKOUT/knowledge/runs/run-i3927-match-learning-inputs/verify_main_preparation.py" \
+  --match "$MATCH_DIRECTORY" --smplx "$SMPLX_MODEL" --output "$POST_MERGE_OUTPUT"
 ```
