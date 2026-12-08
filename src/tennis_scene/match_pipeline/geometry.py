@@ -43,7 +43,7 @@ from src.tennis_scene.pipeline.video_court_side.artifact import VideoCourtSideAr
 from src.tennis_scene.pipeline.video_court_side.inputs import PinnedSideInputs
 from src.tennis_scene.pipeline.video_court_side.prepare import build_video_court_side
 from src.utils.checksum import dual_sha256
-from src.utils.configuration import PathRole
+from src.utils.configuration import PathResolver, PathRole
 from src.utils.io import json_value, write_json_atomic
 
 from .progress import StageResult
@@ -202,7 +202,7 @@ def build_court(
     code: str,
 ) -> StageResult:
     request = workspace / "court-request.json"
-    resolver = runtime.resolver
+    resolver = PathResolver(replace(runtime.resolver.roots, artifact_root=workspace))
     seeds = {
         camera: workspace / f"{camera}.json"
         for camera in clips[0].media.source.camera_ids

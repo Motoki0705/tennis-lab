@@ -41,6 +41,7 @@ from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from src.tennis_scene.pipeline.storage.scene_export import export_scene
 from src.tennis_scene.schema import SceneResult
 from src.utils.checksum import dual_sha256
+from src.utils.configuration import PathRole
 from src.utils.io import json_value, write_json_atomic
 from src.utils.video import VideoWriter, read_video_frame
 from tests.unit.tasks.court_detection.inference.test_unified_predictor import (
@@ -202,6 +203,7 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
 ) -> None:
     source = MatchLayout(tmp_path / "match_001")
     output = MatchLayout(tmp_path / "output" / "match_001")
+    workspace = output.root.parent / ".match_001-build"
     _source(source)
     original = {
         p.relative_to(source.root): p.read_bytes()
@@ -275,9 +277,35 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
 
     monkeypatch.setattr(command, "seed_courts", seed)
 
+    def prepare_court(config, resolver, **_options):
+        request = json.loads(config.request.read_bytes())
+        assert (
+            resolver.resolve(PathRole.DATA, request["match_directory"]) == output.root
+        )
+        assert set(request["candidate_manifests"]) == set(CAMERAS)
+        for camera, ref in request["candidate_manifests"].items():
+            seed_path = resolver.resolve(PathRole.ARTIFACT, ref["path"])
+            assert seed_path == workspace / "court" / f"{camera}.json"
+            assert dual_sha256(seed_path) == ref["sha256"]
+        return SimpleNamespace(
+            digest="c" * 64,
+            cameras={camera: {"status": "accepted"} for camera in CAMERAS},
+        )
+
+    def build_court(*args) -> StageResult:
+        calls.append("build_court")
+        return geometry_stage.build_court(*args)
+
+    monkeypatch.setattr(command, "build_court", build_court)
+    monkeypatch.setattr(geometry_stage, "prepare_video_court", prepare_court)
+    monkeypatch.setattr(
+        geometry_stage,
+        "build_video_drift",
+        lambda *_, **__: SimpleNamespace(drift=SimpleNamespace(digest="d" * 64)),
+    )
+
     # These steps normally need the learned models and camera calibration.
     for stage in (
-        "build_court",
         "observe",
         "build_court_side",
         "candidates_and_tracks",
@@ -367,7 +395,6 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
     assert "Shared court fitting requires at least 3 clips" in caplog.text
     assert not output.root.exists()
     assert command.main(args) == 1
-    workspace = output.root.parent / ".match_001-build"
     ledger = workspace / "progress.json"
     assert (
         json.loads(ledger.read_text())["stages"]["ball_events/clip_000"]["reason"]
