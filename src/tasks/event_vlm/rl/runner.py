@@ -116,10 +116,11 @@ def _build_step_schedule(
     smoke_examples: int | None,
 ) -> list[tuple[int, list[int]]]:
     """Return list of (epoch_1based, prompt_indices) for each optimizer step."""
-    count = dataset_len if smoke_examples is None else min(dataset_len, smoke_examples)
     schedule: list[tuple[int, list[int]]] = []
     for epoch in range(1, cfg.epochs + 1):
-        order = epoch_order(count, cfg.seed, epoch)
+        order = epoch_order(dataset_len, cfg.seed, epoch)
+        if smoke_examples is not None:
+            order = order[: min(dataset_len, smoke_examples)]
         for start in range(0, len(order), cfg.prompts_per_step):
             schedule.append((epoch, order[start : start + cfg.prompts_per_step]))
     return schedule
@@ -636,11 +637,12 @@ def build_round_schedule(
     smoke_examples: int | None,
 ) -> list[RoundPlan]:
     """Build deterministic chunked-round schedule across all configured epochs."""
-    count = dataset_len if smoke_examples is None else min(dataset_len, smoke_examples)
     raw_rounds: list[tuple[int, int, bool, tuple[int, ...], int, int]] = []
     step_cursor = 0
     for epoch in range(1, cfg.epochs + 1):
-        order = epoch_order(count, cfg.seed, epoch)
+        order = epoch_order(dataset_len, cfg.seed, epoch)
+        if smoke_examples is not None:
+            order = order[: min(dataset_len, smoke_examples)]
         starts = list(range(0, len(order), cfg.prompts_per_round))
         for epoch_round_idx, start in enumerate(starts):
             indices = tuple(order[start : start + cfg.prompts_per_round])
