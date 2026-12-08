@@ -1,0 +1,67 @@
+{
+  "record": {
+    "data": {
+      "basis": [],
+      "evaluation": "continue",
+      "inputs": [
+        "71f33046dfe84abcb3537ef583cecf45"
+      ],
+      "next_actions": [
+        {
+          "actor": "worker",
+          "conditions": "ID の改善を検出精度の改善とみなさない。親の判断は人間が覆せることを明記する。PR の CI は待たない",
+          "expected_result": "PR 番号、HEAD、CI、未解決点",
+          "id": "c5ea5aeef44a40eda3afe96d77eaa193",
+          "instruction": "7054a258 を push して CPU CI を起動する。Closes #2707 の ready PR を日本語で作る。本文には完了条件の根拠、ID 比較、親の判断3点を書く",
+          "operation": "continue_ai",
+          "summary": "primary: 7054a258 の push と ready PR の作成",
+          "target": "primary"
+        }
+      ],
+      "reason": "標準経路との ID 比較を、#2363 の保存済み追跡（DINO TRT16＋StrongSORT++[local path]、GSI 補間は除外）で補った。対象は共通の6 clip・24系列で、映像の SHA-256、artifact ID、フレーム対応を照合した。TAQ PT16 は ID 一貫性 99.25%（標準経路 90.32%）だが、ID 付き対応点は5,162点少ない。これで完了条件の各項目に根拠がそろった。commit 7054a258 の push 前の規約検証は exit 0 で終わったが、worker が自動再開の上限で止まったので、親が再開して push と ready PR の作成をさせる。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "0a32d038825949da866944b14abef33e",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.decide; artifact=decision spec; content_sha256=f30369a807dd69daafa581888109924177ee70c638a1eb52ad03d8561d9db585; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "09149807283c428fb2ed58d42b65271f",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "89d77a8410fc40b29528cc68174dc0bc",
+      "delegation": null,
+      "issue": null,
+      "parent": 2707,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-02T16:10:43.313272+00:00"
+      },
+      "recorded_at": "2026-12-02T16:10:43.313298+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {
+      "posix": 1
+    },
+    "replacements": 1,
+    "version": 2
+  }
+}
