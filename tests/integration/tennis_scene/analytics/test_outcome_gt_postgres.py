@@ -22,9 +22,10 @@ from src.tennis_scene.analytics.db.models import (
     ServeAttempt,
     Team,
 )
+from src.tennis_scene.analytics.ingest.match_reader import read_annotated_match
 from src.tennis_scene.analytics.ingest.score_adapter import ScoredVideo, read_scores
-from src.tennis_scene.analytics.ingest.v4_reader import read_v4
 from src.tennis_scene.analytics.input_policy import InputPolicy
+from src.tennis_scene.match_manifest import generate_match_manifest
 from src.tennis_scene.point_outcomes import (
     outcome_annotation_sha256,
     point_sha256,
@@ -68,7 +69,6 @@ class _Stored:
     def store_args(self, overrides: dict[str, str] | None = None) -> list[str]:
         values = {
             "--match-directory": str(self.inputs.match_directory),
-            "--benchmark": str(self.inputs.root),
             "--manifest-sha256": self.inputs.manifest_sha256,
             "--ingest-run": str(self.ids["ingest_run_id"]),
             "--owner-team": str(self.owner),
@@ -81,6 +81,7 @@ class _Stored:
             self.inputs.layout, self.video, self.document,
             first_serve_observations=({"source_event_id": "e001", "result": "let", "fault_cause": None},),
         )
+        generate_match_manifest(self.inputs.root)
 
     @property
     def gt_digest(self) -> str:
@@ -127,9 +128,7 @@ def stored(
         owner = team.id
     inputs = make_ingest_fixture(tmp_path)
     ids = _cli(capsys, "ingest", *inputs.cli_args(), "--owner-team", str(owner))
-    release = read_v4(
-        inputs.root, manifest_sha256=inputs.manifest_sha256, verify_scene_exports=False
-    )
+    release = read_annotated_match(inputs.root, manifest_sha256=inputs.manifest_sha256)
     video = read_scores(release, inputs.match_directory, inputs.resolver())
     document = outcome_gt_document(video)
     # The deciding net error is an AI draft. Drafts still keep their own kind.
@@ -193,8 +192,11 @@ def test_store_is_idempotent_and_rejects_tampered_or_conflicting_gt(
     altered = json.loads(raw)
     altered["point_outcome"]["serve_observations"][0].update(result="fault", fault_cause="net")
     write_json(native, altered)
+    assert "Match file checksum mismatch" in _fails(capsys, *stored.store_args())
+    generate_match_manifest(stored.inputs.root)
     assert "visual observation and GT differ" in _fails(capsys, *stored.store_args())
     native.write_bytes(raw)
+    generate_match_manifest(stored.inputs.root)
     assert "differs from --terminal-gt-sha256" in _fails(
         capsys, *stored.store_args({"--terminal-gt-sha256": "6" * 64}),
     )
@@ -205,17 +207,28 @@ def test_store_is_idempotent_and_rejects_tampered_or_conflicting_gt(
     assert revised["gt_sha256"] != first["gt_sha256"]
     assert _counts(postgres_db) == (2, 2 * clips, 4)
     native.write_bytes(raw)
+    generate_match_manifest(stored.inputs.root)
     assert _cli(capsys, *stored.store_args())["point_outcome_gt_release_id"] == first["point_outcome_gt_release_id"]
-    assert "Release manifest SHA-256 differs" in _fails(
+    assert "Match manifest SHA-256 mismatch" in _fails(
         capsys, *stored.store_args(overrides={"--manifest-sha256": "5" * 64})
     )
-    manifest = stored.inputs.root / "manifest.json"
+    manifest = stored.inputs.layout.manifest_json
+    sums = stored.inputs.layout.checksums
+    original_sums = sums.read_text(encoding="utf-8")
+    original_sha = stored.inputs.manifest_sha256
     original_manifest = manifest.read_bytes()
     manifest.write_bytes(original_manifest + b"\n")
+    sums.write_text(
+        original_sums.replace(
+            f"{original_sha}  manifest.json",
+            f"{stored.inputs.manifest_sha256}  manifest.json",
+        ), encoding="utf-8",
+    )
     try:
         assert "disagrees with the selected ingest run" in _fails(capsys, *stored.store_args())
     finally:
         manifest.write_bytes(original_manifest)
+        sums.write_text(original_sums, encoding="utf-8")
     with postgres_db.begin() as connection:
         connection.execute(
             update(PointOutcomeGtLabel)
@@ -250,6 +263,7 @@ def test_reviewed_service_change_uses_same_release_and_preserves_original_observ
         }],
     })
     write_json(layout.point_outcome_review_json, review)
+    generate_match_manifest(layout.root)
     revised = _cli(capsys, *stored.store_args())
     assert revised["serve_result_bases"] == {
         "human_review_correction": 1,

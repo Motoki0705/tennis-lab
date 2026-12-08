@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 from dataclasses import fields, replace
 from pathlib import Path
-from typing import Any, TypeVar, cast
+from typing import Any, TypeVar
 
 import numpy as np
 
@@ -50,7 +50,6 @@ from src.tennis_scene.pipeline.orchestration.clip_inputs import (
     resolve_dataset_clip,
 )
 from src.tennis_scene.pipeline.orchestration.dataset_publication import (
-    ANNOTATION_RELATIVE_DIR,
     DECLARED_PIPELINE_CONTRACT,
     validate_dataset_result,
 )
@@ -60,11 +59,13 @@ from src.tennis_scene.pipeline.storage.clip_store import (
     ClipStore,
     clip_store_lock,
 )
-from src.tennis_scene.pipeline.storage.codec import ArtifactCodec, restore_type
+from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from src.tennis_scene.pipeline.storage.scene_index import (
     assert_current_component_lineage,
+    has_scene_index_schema,
     read_component_descriptor,
 )
+from src.tennis_scene.pipeline.storage.scene_source import read_scene_source
 from src.tennis_scene.schema import SceneResult
 from src.utils.checksum import dual_sha256
 from src.utils.geometry.keypoints import normalize_keypoints
@@ -236,15 +237,15 @@ def update_clip(
     start = time.perf_counter()
     clip = resolve_dataset_clip(dataset, clip_record)
     manifest = ClipManifest.load(clip.clip_dir)
-    root = (clip.clip_dir / ANNOTATION_RELATIVE_DIR).resolve()
+    root = clip.scene_dir.resolve()
     current, pending = current_publication(root)
     before = current if pending is None else pending.before
     index = before.index()
-    source = cast(ClipSource, restore_type(index["source"], ClipSource))
+    source = read_scene_source(root, index["source"])
     inputs = dict(clip.snapshot.files)
     if (
-        index.get("schema") != "tennis_scene_index_v1"
-        or document_digest(source) != index["source_sha256"]
+        not has_scene_index_schema(index)
+        or document_digest(index["source"]) != index["source_sha256"]
         or (manifest.match_id, manifest.match_id)
         != (court.side.decision.dataset_id, court.side.decision.video_id)
         or source.clip_id != clip_record.clip_id
@@ -302,7 +303,7 @@ def update_clip(
     else:
         if marker is not None or "scene_assembly" in refs:
             raise ValueError("An existing player scene lacks a saved camera_alignment")
-        failure_path = clip.clip_dir / "annotations" / "tennis_scene.failure.json"
+        failure_path = root / "failure.json"
         player_state = _saved_failure(failure_path, source, refs)
         inputs[failure_path] = player_state["saved_failure_sha256"]
     geometry, geometry_source = court.bind(

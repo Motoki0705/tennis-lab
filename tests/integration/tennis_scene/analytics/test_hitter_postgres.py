@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import csv
 import json
+from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -14,12 +16,16 @@ from sqlalchemy.exc import IntegrityError
 from src.tennis_scene.analytics.__main__ import main
 from src.tennis_scene.analytics.db.models import Base
 from src.tennis_scene.analytics.hitter import DEFAULT_THRESHOLDS
-from src.tennis_scene.analytics.hitter_v4 import file_sha256
+from src.tennis_scene.analytics.identity.benchmark import (
+    IdentityBenchmark,
+    IdentityClip,
+)
+from src.tennis_scene.analytics.ingest.input_files import FileRef, file_sha256
 from src.utils.schema.player import COCO_KP_IDX
 
 pytestmark = [pytest.mark.integration, pytest.mark.postgres]
 TABLES = Base.metadata.tables
-CLIP_ID = "video_000/clip_001"
+CLIP_ID = "match_001/clip_001"
 FPS = 60.0
 FRAMES = 32
 CONTACT = 8
@@ -27,9 +33,10 @@ MISSING = 23
 ANNOTATION_SHA = "b" * 64
 
 
-def _synthetic_v4(
-    root: Path, *, extra_clip_id: str | None = None
+def _synthetic_scene(
+    root: Path, monkeypatch: pytest.MonkeyPatch, *, extra_clip_id: str | None = None
 ) -> tuple[str, str, str]:
+    root.mkdir()
     scene = root / "scene.npz"
     roots: NDArray[np.float32] = np.empty((2, FRAMES, 3), dtype=np.float32)
     roots[0] = (4, -6, 1.0)
@@ -83,44 +90,23 @@ def _synthetic_v4(
             }
         )
     )
-    scene_sha = file_sha256(scene)
-    event_sha = file_sha256(evidence)
-    placeholder = {"path": "unused.json", "sha256": "a" * 64}
-    manifest: dict[str, Any] = {
-        "schema": "tennis_multiview_benchmark_v1",
-        "benchmark_id": "meiji_4cam/multiview-v4",
-        "scene_schema_version": 4,
-        "splits": {
-            "train": {"clips": 0, "clip_ids": []},
-            "val": {"clips": 1, "clip_ids": [CLIP_ID]},
-            "test": {"clips": 0, "clip_ids": []},
-        },
-        "clips": [
-            {
-                "clip_id": CLIP_ID,
-                "frames": FRAMES,
-                "fps": FPS,
-                "scene": placeholder,
-                "clip_json": placeholder,
-                "cameras": [],
-                "exports": {
-                    "scene/scene": {"path": scene.name, "sha256": scene_sha},
-                    "scene/metadata": placeholder,
-                },
-                "ball_events": {
-                    "component": {"path": evidence.name, "sha256": event_sha},
-                    "annotation_sha256": ANNOTATION_SHA,
-                    "by_kind": {"shot": 2},
-                },
-            }
-        ],
-    }
+    manifest_sha = "a" * 64
+    archive = FileRef(scene, file_sha256(scene))
+    component = FileRef(evidence, file_sha256(evidence))
+    clip = IdentityClip(
+        CLIP_ID, "val", FRAMES, FPS, 15, 15 + FRAMES / FPS,
+        component, archive, component, component, ANNOTATION_SHA,
+    )
+    clips = {CLIP_ID: clip}
     if extra_clip_id is not None:
-        manifest["splits"]["val"] = {"clips": 2, "clip_ids": [CLIP_ID, extra_clip_id]}
-        manifest["clips"].append({**manifest["clips"][0], "clip_id": extra_clip_id})
-    manifest_path = root / "manifest.json"
-    manifest_path.write_text(json.dumps(manifest))
-    return file_sha256(manifest_path), scene_sha, event_sha
+        clips[extra_clip_id] = replace(clip, clip_id=extra_clip_id)
+
+    def load(directory: Path, pin: str) -> SimpleNamespace:
+        assert directory == root and pin == manifest_sha
+        return SimpleNamespace(dataset_id=root.name, clips=clips)
+
+    monkeypatch.setattr(IdentityBenchmark, "load", load)
+    return manifest_sha, archive.sha256, component.sha256
 
 
 def _insert(connection: Connection, table_name: str, **values: Any) -> int:
@@ -143,8 +129,8 @@ def _seed_run(
         connection,
         "ingest_runs",
         owner_team_id=team,
-        dataset_id="meiji_4cam",
-        video_id="video_000",
+        dataset_id="match_001",
+        video_id="match_001",
         v4_manifest_sha256=manifest_sha,
         projects_json_sha256="c" * 64,
         schema_version=1,
@@ -156,8 +142,8 @@ def _seed_run(
         "match_contexts",
         owner_team_id=team,
         ingest_run_id=run,
-        dataset_id="meiji_4cam",
-        video_id="video_000",
+        dataset_id="match_001",
+        video_id="match_001",
         match_key="match",
         sport_type="soft_tennis",
         rules_json={},
@@ -175,7 +161,7 @@ def _seed_run(
         global_end_sec=15 + FRAMES / FPS,
         fps=FPS,
         num_frames=FRAMES,
-        scene_schema_version=4,
+        scene_schema_version=5,
         scene_npz_sha256=scene_sha,
         annotation_sha256=ANNOTATION_SHA,
         metadata_json={"event_detection": {"sha256": event_sha}},
@@ -239,7 +225,7 @@ def _seed_run(
 def _store_command(root: Path, team: int, run: int) -> list[str]:
     return [
         "hitter",
-        "--benchmark",
+        "--match-directory",
         str(root),
         "--ingest-run",
         str(run),
@@ -249,15 +235,13 @@ def _store_command(root: Path, team: int, run: int) -> list[str]:
 
 
 def test_hitter_writer_validates_pin_and_round_trips_cli_exports(
-    postgres_db: Engine, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    postgres_db: Engine, tmp_path: Path, capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     assert main(["db", "upgrade"]) == 0
     capsys.readouterr()
-    root = tmp_path / "v4"
-    root.mkdir()
-    manifest_sha, scene_sha, event_sha = _synthetic_v4(
-        root, extra_clip_id="video_001/clip_001"
-    )
+    root = tmp_path / "match_001"
+    manifest_sha, scene_sha, event_sha = _synthetic_scene(root, monkeypatch)
     events = TABLES["ball_events"]
     with postgres_db.begin() as connection:
         team, run, resolved, unresolved = _seed_run(
@@ -285,7 +269,7 @@ def test_hitter_writer_validates_pin_and_round_trips_cli_exports(
     original = archive.read_bytes()
     archive.write_bytes(original + b"unexpected contents")
     assert main(store) == 1
-    assert "V4 file SHA-256 mismatch" in capsys.readouterr().err
+    assert "scene archive SHA-256 mismatch" in capsys.readouterr().err
     archive.write_bytes(original)
 
     assert main(store) == 0
@@ -347,9 +331,9 @@ def test_hitter_writer_validates_pin_and_round_trips_cli_exports(
 @pytest.mark.parametrize(
     ("mismatch", "error"),
     [
-        ("missing_clip", "missing=['video_000/clip_002']"),
-        ("shot_status", "ingested shot differs from V4: status"),
-        ("clip_component_sha", "ingested clip event component SHA-256 differs"),
+        ("missing_clip", "Ingest clips differ from the match hitter inventory"),
+        ("shot_status", "ingested shot differs from adopted scene: status"),
+        ("clip_component_sha", "component or scene differs from ingest"),
         ("event_component_sha", "ingested shot event component SHA-256 differs"),
     ],
 )
@@ -359,12 +343,14 @@ def test_hitter_writer_rejects_incomplete_or_stale_ingest_without_storing_estima
     capsys: pytest.CaptureFixture[str],
     mismatch: str,
     error: str,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     assert main(["db", "upgrade"]) == 0
     capsys.readouterr()
-    extra_clip_id = "video_000/clip_002" if mismatch == "missing_clip" else None
-    manifest_sha, scene_sha, event_sha = _synthetic_v4(
-        tmp_path, extra_clip_id=extra_clip_id
+    root = tmp_path / "match_001"
+    extra_clip_id = "match_001/clip_002" if mismatch == "missing_clip" else None
+    manifest_sha, scene_sha, event_sha = _synthetic_scene(
+        root, monkeypatch, extra_clip_id=extra_clip_id
     )
     events = TABLES["ball_events"]
     clips = TABLES["clips"]
@@ -391,7 +377,7 @@ def test_hitter_writer_rejects_incomplete_or_stale_ingest_without_storing_estima
                 .values(provenance_json={"event_component_sha256": "d" * 64})
             )
 
-    assert main(_store_command(tmp_path, team, run)) == 1
+    assert main(_store_command(root, team, run)) == 1
     assert error in capsys.readouterr().err
     with postgres_db.connect() as connection:
         table = TABLES["shot_hitter_estimates"]

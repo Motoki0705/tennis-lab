@@ -963,6 +963,22 @@ def practical_input(
     return statistics_input(tables, input_policy=input_policy, reading=reading)
 
 
+def align_practical_contacts(
+    strict: Sequence[Contact], practical: Sequence[Contact],
+) -> dict[int, Contact]:
+    """Use the strict contact ID when both readings share an event view."""
+    by_view = {view.id: contact for contact in strict for view in contact.views}
+    aligned: dict[int, Contact] = {}
+    for contact in practical:
+        aliases = [by_view[view.id] for view in contact.views if view.id in by_view]
+        matched = next((row for row in aliases if row.id == contact.id), aliases[0] if aliases else None)
+        key = matched.id if matched is not None else contact.id
+        if key in aligned:
+            raise ValueError("The ledger readings group a contact into incompatible Web rows")
+        aligned[key] = contact
+    return aligned
+
+
 def _practical_attributions(
     tables: Tables, events: list[Row], reading: StatisticsReading | None,
 ) -> Tables:

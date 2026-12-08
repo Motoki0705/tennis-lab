@@ -58,7 +58,15 @@ def second_clip_calls(stages, kind):
                                observed=observed, confidence=(observed * .9).astype(np.float32), point_kind=observed.astype(np.uint8))
 
 
-def prefix_stores(tmp_path, monkeypatch, kind, *, uncertain_drift=False):
+def registered_clips(tmp_path, paths):
+    from src.tennis_scene.pipeline.orchestration.clip_inputs import prepare_video_inputs
+    from tests.integration.tennis_scene.test_video_court import make_build_request
+
+    make_build_request(tmp_path, paths)
+    return prepare_video_inputs(tmp_path / "match_001")
+
+
+def prefix_stores(tmp_path, monkeypatch, kind, *, uncertain_drift=False, registered=False):
     pipeline, paths, sources, _, _, court = shared_fixture(tmp_path, monkeypatch)
     first_balls = {name: stage.result for name, stage in pipeline.components.items() if name.startswith('ball_detection/')}
     # These stubs stand in for source-owned observations, including a later
@@ -85,11 +93,16 @@ def prefix_stores(tmp_path, monkeypatch, kind, *, uncertain_drift=False):
         reports["cam1"][CLIPS[1]] = summarize_clip([frame])
         court = publish_video_drift(court, tmp_path / "drift", protocol={"settings": asdict(DriftConfig())}, reports=reports)
         pipeline.config = replace(pipeline.config, video_court_drift=court.drift, video_court_unobservable_policy="warn")
+    directories = [tmp_path / f"clip-{i}" for i in range(len(sources))]
+    if registered:
+        prepared = registered_clips(tmp_path, paths)
+        directories = [clip.inputs.scene_dir for clip in prepared]
+        sources = [clip.media.source for clip in prepared]
     pins = {}
-    for i, source in enumerate(sources):
+    for i, (directory, source) in enumerate(zip(directories, sources, strict=True)):
         if i == 1:
             second_clip_calls(pipeline.components, kind)
-        store = ClipStore(tmp_path / f"clip-{i}", json_value(source))
+        store = ClipStore(directory, json_value(source))
         nodes = standard_definition(pipeline.config, source, code_identity=pipeline.code_identity, video_court=court,
                                     overrides=pipeline.components)
         runner = ComponentRunner(nodes, store)
@@ -113,7 +126,10 @@ def acquisition(tmp_path, **kwargs):
 
 def build_request(tmp_path, pins, selection=None):
     path = tmp_path / "inputs.json"
-    rows = {clip: {"role": "artifact", "directory": pin.directory.name, "inputs_digest": pin.digest} for clip, pin in pins.items()}
+    rows = {
+        clip: {"role": "artifact", "directory": pin.directory.relative_to(tmp_path).as_posix(), "inputs_digest": pin.digest}
+        for clip, pin in pins.items()
+    }
     write_json_atomic(path, {"schema": "video_court_side_inputs_v1", "clips": rows, "evidence_clip_ids": selection})
     return acquisition(tmp_path, action="build", request=path, request_sha256=dual_sha256(path), artifact_digest=None)
 
@@ -169,20 +185,12 @@ def republish_second_ball_stream(pipeline, court, store, source):
 
 
 def test_shared_player_build_load_and_publish_without_ball(tmp_path, monkeypatch):
-    import shutil
-
-    from src.tennis_scene.pipeline.orchestration.clip_inputs import (
-        resolve_dataset_clip,
-        select_dataset_clips,
-    )
     from src.tennis_scene.pipeline.orchestration.dataset_publication import (
-        ANNOTATION_RELATIVE_DIR,
         completed_annotation,
         publish_annotation,
     )
-    from tests.integration.tennis_scene.test_video_court import make_build_request
 
-    pipeline, paths, sources, court, ball_pins = prefix_stores(tmp_path, monkeypatch, "agreement")
+    pipeline, paths, _, court, ball_pins = prefix_stores(tmp_path, monkeypatch, "agreement")
     ball = build(pipeline, court, ball_pins, tmp_path)
     assert ball.decision.evidence == "ball" and "evidence" not in ball.decision.document()
     cfg = runtime(tmp_path, overrides=("court_side.evidence=player", "ball_detection.enabled=false",
@@ -190,9 +198,11 @@ def test_shared_player_build_load_and_publish_without_ball(tmp_path, monkeypatch
     pipeline.config = replace(cfg, video_court=pipeline.config.video_court)
     pipeline.components = {name: stage for name, stage in pipeline.components.items() if not name.startswith("ball_detection/")}
     project_fixture_player_boxes(pipeline.components)
+    prepared = registered_clips(tmp_path, paths)
     pins = {}
-    for i, source in enumerate(sources):
-        store = ClipStore(tmp_path / f"player-{i}", json_value(source))
+    for clip in prepared:
+        source = clip.media.source
+        store = ClipStore(clip.inputs.scene_dir, json_value(source))
         nodes = standard_definition(pipeline.config, source, code_identity=pipeline.code_identity,
                                     video_court=court, overrides=pipeline.components)
         runner = ComponentRunner(nodes, store)
@@ -214,16 +224,13 @@ def test_shared_player_build_load_and_publish_without_ball(tmp_path, monkeypatch
                                  max_frames=cfg.sampling_max_frames, code_identity=pipeline.code_identity)
     load = replace(bad_load, artifact_digest=player.digest)
     pipeline.config = replace(pipeline.config, video_court_side=load)
-    scene = pipeline.run(paths, video_role=PathRole.DATA, camera_ids=CAMERAS, store_root=pins[CLIPS[0]].directory,
+    inputs = prepared[0].inputs
+    scene = pipeline.run(inputs.video_paths, video_role=PathRole.DATA, camera_ids=CAMERAS, store_root=inputs.scene_dir,
                          clip_id=CLIPS[0])
     assert scene.metadata["court_reference"]["view_half_turns"] == [False, False, True]
     assert pipeline.last_receipt["video_court_side"]["evidence"] == "player"
 
-    make_build_request(tmp_path, paths)
-    dataset = tmp_path / "match_001"
-    inputs = resolve_dataset_clip(dataset, select_dataset_clips(dataset, CLIPS[:1])[0])
-    directory = inputs.clip_dir / ANNOTATION_RELATIVE_DIR
-    shutil.copytree(pins[CLIPS[0]].directory, directory)
+    directory = inputs.scene_dir
     assert not any(path.name.startswith("ball_") for path in (directory / "components").iterdir())
     materialize_assets(enabled_model_assets(pipeline.config).values(), tmp_path)
     identity = pipeline.publication_identity()
@@ -236,10 +243,14 @@ def test_shared_player_build_load_and_publish_without_ball(tmp_path, monkeypatch
         publish_annotation(inputs, scene, pipeline_config_yaml="", publication_identity=mismatch)
     selection = directory / pins[CLIPS[0]].references["player_selection/cam0"]["path"]
     name = next(iter(json.loads(selection.read_text())["arrays"]))
-    with (selection.parent / name).open("ab") as array:
-        array.write(b"corruption")
-    with pytest.raises(ValueError, match="array checksum mismatch"):
-        completed_annotation(inputs, identity)
+    path = selection.parent / name
+    before = path.read_bytes()
+    path.write_bytes(before + b"corruption")
+    try:
+        with pytest.raises(ValueError, match="array checksum mismatch"):
+            completed_annotation(inputs, identity)
+    finally:
+        path.write_bytes(before)
     assert_retired_side_input_cannot_reuse_build(pipeline, court, pins, player, tmp_path, "player_selection/cam1", 2)
 
 
@@ -619,23 +630,18 @@ def test_shared_load_requires_its_component_and_an_admissible_clip(tmp_path, mon
 
 
 def test_shared_marker_requires_an_admitted_clip_and_its_published_component(tmp_path, monkeypatch):
-    import shutil
-
     from src.tennis_scene.pipeline.imports.publish import bind_import, publish_import
     from src.tennis_scene.pipeline.orchestration.clip_inputs import (
         resolve_dataset_clip,
         select_dataset_clips,
     )
     from src.tennis_scene.pipeline.orchestration.dataset_publication import (
-        ANNOTATION_RELATIVE_DIR,
         completed_annotation,
         publish_annotation,
     )
     from src.tennis_scene.pipeline.provenance.artifacts import document_digest
-    from tests.integration.tennis_scene.test_video_court import make_build_request
 
-    pipeline, paths, sources, court, pins = prefix_stores(tmp_path, monkeypatch, "conflict")
-    make_build_request(tmp_path, paths)
+    pipeline, _, sources, court, pins = prefix_stores(tmp_path, monkeypatch, "conflict", registered=True)
     dataset = tmp_path / "match_001"
     a, b = [resolve_dataset_clip(dataset, record) for record in select_dataset_clips(dataset, CLIPS)]
     cfg = replace(pipeline.config, video_court_side=build_request(tmp_path, pins))
@@ -646,17 +652,16 @@ def test_shared_marker_requires_an_admitted_clip_and_its_published_component(tmp
         patch.setitem(pipeline.components, "court_side", CourtSideModule(CAMERAS, cfg.court_side, max_frames=cfg.sampling_max_frames))
         with pytest.raises(ValueError, match="court_side.*override"):
             pipeline.publication_identity()
-    scene = pipeline.run(paths, video_role=PathRole.DATA, camera_ids=CAMERAS, store_root=pins[CLIPS[0]].directory, clip_id=CLIPS[0])
-    directory = a.clip_dir / ANNOTATION_RELATIVE_DIR
-    shutil.copytree(pins[CLIPS[0]].directory, directory)
+    scene = pipeline.run(a.video_paths, video_role=PathRole.DATA, camera_ids=CAMERAS, store_root=a.scene_dir, clip_id=CLIPS[0])
+    directory = a.scene_dir
     marker = publish_annotation(a, scene, pipeline_config_yaml="fixture: true\n", publication_identity=identity)
     assert completed_annotation(a, identity) == marker
     with pytest.raises(ValueError, match="shared decision or policy"):
         publish_annotation(a, scene, pipeline_config_yaml="", publication_identity={**identity, "video_court_side_digest": "b" * 64})
 
     # Even an otherwise matching completion marker cannot admit the conflicting clip.
-    other_marker = b.clip_dir / ANNOTATION_RELATIVE_DIR / "annotation.json"
-    other_marker.parent.mkdir(parents=True)
+    other_marker = b.scene_dir / "annotation.json"
+    other_marker.parent.mkdir(parents=True, exist_ok=True)
     write_json_atomic(other_marker, {**json.loads(marker.read_text()), "clip_id": CLIPS[1],
                                      "publication_identity_sha256": document_digest(identity),
                                      "clip_manifest_sha256": b.manifest_sha256, "media_sha256": b.media_sha256})

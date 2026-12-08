@@ -31,8 +31,15 @@ from src.tennis_scene.pipeline.contracts import ClipSource
 from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.pipeline.provenance.source_identity import source_digests
 from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef, ClipStore
-from src.tennis_scene.pipeline.storage.codec import ArtifactCodec, restore_type
-from src.tennis_scene.pipeline.storage.scene_index import read_component_descriptor
+from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
+from src.tennis_scene.pipeline.storage.scene_index import (
+    has_scene_index_schema,
+    read_component_descriptor,
+)
+from src.tennis_scene.pipeline.storage.scene_source import (
+    read_scene_source,
+    scene_source_document,
+)
 from src.utils.io import json_value
 
 _Output = TypeVar("_Output", frame_schema.FramePoseCandidates, PoseTracks)
@@ -50,7 +57,7 @@ def _read(
     root = directory.resolve()
     index = json.loads((root / "scene.json").read_text())
     if (
-        index.get("schema") != "tennis_scene_index_v1"
+        not has_scene_index_schema(index)
         or document_digest(index["source"]) != index["source_sha256"]
     ):
         raise ValueError("Invalid clip store source")
@@ -71,7 +78,7 @@ def _read(
     value = ArtifactCodec(output_type).load(
         descriptor["payload"], (root / ref.path).parent, descriptor["arrays"]
     )
-    source: ClipSource = restore_type(index["source"], ClipSource)
+    source: ClipSource = read_scene_source(root, index["source"])
     if (
         value.camera_ids != source.camera_ids
         or len(value.frame_offsets) != source.num_frames + 1
@@ -209,7 +216,7 @@ def track_store(
             origin,
             json_value(ref),
             node=frame_schema.NODE,
-            source_sha256=document_digest(source),
+            source_sha256=document_digest(scene_source_document(origin, source)),
         )
         views = load_reprojection_views(
             root, source, frame_poses, descriptor["provenance"]

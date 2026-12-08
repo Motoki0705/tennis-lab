@@ -46,7 +46,7 @@ def test_identity_benchmark_rejects_bad_pins_and_sidecar_order(
     if broken == "manifest":
         pin = "0" * 64
     if broken == "links":
-        links = root / "player_identity_links.json"
+        links = next((root / "scene/player_identity").glob("*/player_identity_links.json"))
         links.write_bytes(links.read_bytes() + b"\n")
     with pytest.raises(ValueError, match=message):
         IdentityBenchmark.load(root, pin)
@@ -57,7 +57,7 @@ def test_mixed_spans_keep_unassigned_frames_and_original_interval_numbers(
 ) -> None:
     root = make_identity_fixture(make_ingest_fixture(tmp_path))
     benchmark = IdentityBenchmark.load(root, digest(root / "manifest.json"))
-    clip = benchmark.clips["video_000/clip_009"]
+    clip = benchmark.clips["match_001/clip_009"]
     scene, events = clip.read_scene(benchmark.sidecars)
     spans = identity_spans(scene)
     assert [
@@ -90,7 +90,7 @@ def test_auto_link_spans_preserve_full_tracks_and_reject_other_inputs(
 ) -> None:
     root = make_identity_fixture(make_ingest_fixture(tmp_path, duplicate="shared_serve"))
     benchmark = IdentityBenchmark.load(root, digest(root / "manifest.json"))
-    clip_id = "video_000/clip_010"
+    clip_id = "match_001/clip_010"
     sidecars = benchmark.sidecars
     scene, _ = benchmark.clips[clip_id].read_scene(sidecars)
     spans = auto_link_spans(clip_id, scene, sidecars)
@@ -141,7 +141,7 @@ def test_court_switch_keeps_pair_key_and_conflicting_scoring_anchors_abstain(
     benchmark = IdentityBenchmark.load(root, digest(root / "manifest.json"))
     teams = []
     for name in ("clip_012", "clip_030"):
-        scene, _ = benchmark.clips[f"video_000/{name}"].read_scene(benchmark.sidecars)
+        scene, _ = benchmark.clips[f"match_001/{name}"].read_scene(benchmark.sidecars)
         spans = identity_spans(scene)
         (court,) = stable_court_spans(scene, spans)
         teams.append(court.members(spans))
@@ -169,7 +169,7 @@ def test_singles_one_player_per_side_and_short_observations_are_held(
 ) -> None:
     root = make_identity_fixture(make_ingest_fixture(tmp_path))
     benchmark = IdentityBenchmark.load(root, digest(root / "manifest.json"))
-    scene, _ = benchmark.clips["video_000/clip_012"].read_scene(benchmark.sidecars)
+    scene, _ = benchmark.clips["match_001/clip_012"].read_scene(benchmark.sidecars)
     scene.metadata["players_per_side"] = 1
     assert scene.player_valid is not None
     scene.player_valid[2:] = False

@@ -1,0 +1,13 @@
+{
+  "api_receipt_sha256": "5e418ddbb0dad4f47f5495e6b3dfaf1d266b51a888ee8dca6164effe60932b9d",
+  "candidate_duration_seconds": 265.661,
+  "candidate_head": "b614c9fc6cd9cf76d1373061775d900ecad9ef1f",
+  "clips": 69,
+  "control_duration_seconds": 266.579,
+  "main_control_head": "e58e4c47162b631d6cc82d473b1b897a36b57d5e",
+  "match_list_title": "match_001",
+  "metric_cells": 3412,
+  "position_rows": 1580,
+  "serve_attempts": 94,
+  "winners_matching_evaluation": 69
+}

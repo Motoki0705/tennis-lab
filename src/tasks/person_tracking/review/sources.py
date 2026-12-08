@@ -21,6 +21,7 @@ from src.tasks.player_detection.annotation.pose.reviews import validate_and_rema
 from src.tennis_scene.pipeline.storage.codec import unpack_value
 from src.tennis_scene.pipeline.storage.scene_index import (
     assert_current_component_lineage,
+    has_scene_index_schema,
     read_component_descriptor,
 )
 from src.utils.checksum import dual_sha256
@@ -419,7 +420,7 @@ class ComponentStore:
         self.directory, self.resolver, self.references = directory, resolver, references
         self.index_file = CheckedFile.open(directory / "scene.json")
         self.document = read_json(self.index_file.path)
-        if self.document["schema"] != "tennis_scene_index_v1":
+        if not has_scene_index_schema(self.document):
             raise ValueError("Unsupported component scene index")
         self.source = self.document["source"]
         self.source_videos = {

@@ -13,13 +13,12 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from src.tennis_scene.analytics.db.connection import analytics_engine
 from src.tennis_scene.analytics.export import export_records, write_csv, write_json
-from src.tennis_scene.analytics.geometry_v4 import MEIJI_V4_MANIFEST_SHA256
-from src.tennis_scene.analytics.ingest.published_clip import MATCH_ANNOTATION_SHA256
+from src.tennis_scene.analytics.geometry import MatchFormat
+from src.tennis_scene.analytics.ingest.match_reader import read_annotated_match
 from src.tennis_scene.analytics.ingest.score_adapter import (
     ScoredVideo,
     read_scores,
 )
-from src.tennis_scene.analytics.ingest.v4_reader import read_v4
 from src.tennis_scene.analytics.point_outcome.evaluation import evaluate, infer_mode
 from src.tennis_scene.analytics.point_outcome.ground_truth import (
     MatchGroundTruth,
@@ -29,7 +28,7 @@ from src.tennis_scene.analytics.point_outcome.ground_truth import (
 from src.tennis_scene.analytics.point_outcome.inputs import (
     auto_event_provenance,
     generate_automatic_rows,
-    manifest_rows,
+    reconstruction_row,
 )
 from src.tennis_scene.analytics.point_outcome.rules import RULE_VERSION, InputMode
 from src.tennis_scene.analytics.point_outcome.store import persist_predictions
@@ -39,6 +38,7 @@ from src.tennis_scene.analytics.point_outcome.stored import (
 )
 from src.tennis_scene.analytics.profiles import resolve_profile
 from src.tennis_scene.match_layout import MatchLayout
+from src.tennis_scene.match_manifest import read_match_inventory
 from src.tennis_scene.pipeline.provenance.source_identity import source_commit
 from src.utils.configuration import (
     BoundaryPathField,
@@ -56,19 +56,10 @@ PATH_BOUNDARY = NonHydraPathBoundary(
     name="tennis_scene.analytics.point_outcome",
     fields=(
         BoundaryPathField(
-            "benchmark",
-            PathRole.ARTIFACT,
-            PathDirection.INPUT,
-            PathKind.DIRECTORY,
-            allow_role_root=True,
-            must_exist=True,
-        ),
-        BoundaryPathField(
             "match_directory",
             PathRole.DATA,
             PathDirection.INPUT,
             PathKind.DIRECTORY,
-            required=False,
             must_exist=True,
         ),
         BoundaryPathField(
@@ -83,13 +74,13 @@ PATH_BOUNDARY = NonHydraPathBoundary(
 
 
 def _evaluate(
-    args: argparse.Namespace, benchmark: Path, resolver: PathResolver
+    args: argparse.Namespace, resolver: PathResolver
 ) -> None:
     if (args.ingest_run is None) != (args.owner_team is None):
         raise ValueError("--ingest-run and --owner-team must be supplied together")
     if args.rows_csv is not None and args.rows_csv.exists():
         raise FileExistsError(f"CSV destination already exists: {args.rows_csv}")
-    release = read_v4(benchmark, verify_scene_exports=False)
+    release = read_annotated_match(args.match_directory, manifest_sha256=args.manifest_sha256)
     video = read_scores(
         release, args.match_directory, resolver, annotation_sha256=args.annotation_sha256
     )
@@ -100,7 +91,18 @@ def _evaluate(
         dataset_id=release.dataset_id,
         sport_type=video.match.rules.sport,
     )
-    manifest = manifest_rows(benchmark)
+    scene_rows = {clip.clip_id: reconstruction_row(clip) for clip in release.clips}
+    inventory = read_match_inventory(args.match_directory, manifest_sha256=release.manifest_sha256)
+    counts = {
+        inventory.read_json(inventory.layout.root / clip.provenance["scene_metadata"]["path"])["players_per_side"]
+        for clip in release.clips
+    }
+    if counts == {1}:
+        match_format: MatchFormat = "singles"
+    elif counts == {2}:
+        match_format = "doubles"
+    else:
+        raise ValueError("The reconstruction must use a consistent match format")
     splits = (
         ("train", "val") if args.scope == "development" else ("train", "val", "test")
     )
@@ -110,12 +112,12 @@ def _evaluate(
         mode: infer_mode(
             release,
             match_point_keys,
-            benchmark,
-            manifest,
+            inventory.layout.root,
+            scene_rows,
             splits,
             mode,
             profile,
-            "doubles",
+            match_format,
             code_commit=code_commit,
         )
         for mode in MODES
@@ -160,7 +162,7 @@ def _evaluate(
             "splits": splits,
             "estimator_version": RULE_VERSION,
             "code_commit": code_commit,
-            "v4_manifest_sha256": release.manifest_sha256,
+            "match_manifest_sha256": release.manifest_sha256,
             "projects_sha256": video.projects_sha256,
             "terminal_gt_sha256": gt.sha256 if gt is not None else None,
             "terminal_gt_protocol": gt.protocol if gt is not None else None,
@@ -181,7 +183,7 @@ def _match_references(args: argparse.Namespace, video: ScoredVideo) -> MatchGrou
 
 def _evaluate_stored(args: argparse.Namespace, resolver: PathResolver) -> None:
     """Score the rule points one Auto ingest persisted against the V4 reference."""
-    release = read_v4(args.benchmark, verify_scene_exports=False)
+    release = read_annotated_match(args.match_directory, manifest_sha256=args.manifest_sha256)
     video = read_scores(
         release, args.match_directory, resolver, annotation_sha256=args.annotation_sha256
     )
@@ -211,7 +213,7 @@ def _evaluate_stored(args: argparse.Namespace, resolver: PathResolver) -> None:
             "ingest_run_id": run.ingest_run_id,
             "auto_manifest_sha256": run.manifest_sha256,
             "point_inference": run.point_inference,
-            "v4_manifest_sha256": release.manifest_sha256,
+            "match_manifest_sha256": release.manifest_sha256,
             "projects_sha256": video.projects_sha256,
             "terminal_gt_sha256": gt.sha256,
             "terminal_gt_protocol": gt.protocol,
@@ -225,7 +227,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     raw = commands.add_parser(
-        "auto-events", help="generate 69 clips of raw automatic events"
+        "auto-events", help="generate raw automatic events from the match"
     )
     run = commands.add_parser(
         "evaluate", help="estimate points and compare score chains"
@@ -235,11 +237,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="score the rule points persisted by one Auto ingest on every split",
     )
     for command in (raw, run, stored):
-        command.add_argument("--benchmark", required=True, type=Path)
-    for command in (run, stored):
-        command.add_argument("--data-root", type=Path, default=PROJECT_ROOT / "data")
         command.add_argument("--match-directory", required=True, type=Path)
-        command.add_argument("--annotation-sha256", default=MATCH_ANNOTATION_SHA256)
+        command.add_argument("--manifest-sha256")
+    for command in (run, stored):
+        command.add_argument("--annotation-sha256")
         command.add_argument("--terminal-gt-sha256")
     run.add_argument("--scope", choices=("development", "full"), default="development")
     run.add_argument("--mode", choices=(*MODES, "both"), default="both")
@@ -252,15 +253,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         values = {
             name: path.expanduser().resolve()
-            for name in ("benchmark", "match_directory", "rows_csv")
+            for name in ("match_directory", "rows_csv")
             if (path := getattr(args, name, None)) is not None
         }
         roots = RuntimePathRoots(
             project_root=PROJECT_ROOT,
-            data_root=getattr(args, "data_root", PROJECT_ROOT / "data")
-            .expanduser()
-            .resolve(),
-            artifact_root=values["benchmark"],
+            data_root=values["match_directory"].parent,
+            artifact_root=PROJECT_ROOT,
             output_root=values["rows_csv"].parent
             if "rows_csv" in values
             else PROJECT_ROOT,
@@ -273,21 +272,22 @@ def main(argv: Sequence[str] | None = None) -> int:
         for name in values:
             setattr(args, name, paths.declared(name).path)
         if args.command == "auto-events":
+            inventory = read_match_inventory(args.match_directory, manifest_sha256=args.manifest_sha256)
             write_json(
                 sys.stdout,
                 {
                     "schema": "tennis_point_auto_events",
                     "version": 1,
-                    "v4_manifest_sha256": MEIJI_V4_MANIFEST_SHA256,
+                    "match_manifest_sha256": inventory.manifest_sha256,
                     "code_commit": source_commit(),
                     "provenance": auto_event_provenance(),
-                    "clips": list(generate_automatic_rows(args.benchmark)),
+                    "clips": list(generate_automatic_rows(inventory)),
                 },
             )
         elif args.command == "evaluate-stored":
             _evaluate_stored(args, resolver)
         else:
-            _evaluate(args, args.benchmark, resolver)
+            _evaluate(args, resolver)
     except (KeyError, OSError, SQLAlchemyError, TypeError, ValueError) as error:
         print(f"point-outcome: {error}", file=sys.stderr)
         return 1

@@ -40,16 +40,18 @@ from src.tennis_scene.analytics.facts.test_scoring import (
     TestScoringReceipt,
     ledger_for_test_policy,
 )
-from src.tennis_scene.analytics.hitter_v4 import FileRef
 from src.tennis_scene.analytics.identity.benchmark import IdentityBenchmark
 from src.tennis_scene.analytics.identity.pairs import (
-    identity_spans,
     pair_key,
+    sidecar_identity_spans,
     stable_court_spans,
 )
 from src.tennis_scene.analytics.metrics import ANNOTATED_SEQUENCE
+from src.tennis_scene.analytics.player_observations.inputs import FrozenInputs
 from src.tennis_scene.analytics.statistics_outcome_gt import OutcomeGtPolicy
-from src.tennis_scene.analytics.visual_labels import read_visual_labels
+from src.tennis_scene.analytics.visual_labels import read_match_visual_labels
+from src.tennis_scene.match_manifest import read_match_inventory
+from src.tennis_scene.player_identity.sidecars import PlayerIdentitySidecars
 
 
 def _read(
@@ -148,14 +150,16 @@ def _select_gt(tables: Tables, sha: str) -> dict[str, list[Record]]:
 
 
 def _native_identity_reference(
-    benchmark: IdentityBenchmark, clips: list[Record]
+    benchmark: IdentityBenchmark, sidecars: PlayerIdentitySidecars, clips: list[Record],
 ) -> dict[str, list[Record]]:
-    """Read annotation IDs for an annotated sequence scope without a separate GT ingest."""
+    """Project independent evaluation identity intervals onto the measured player axis."""
     identities, pairs = [], []
-    evidence = {"source": "annotation", "links_sha256": benchmark.sidecars.links_sha256}
+    evidence = {"source": "annotation", "links_sha256": sidecars.links_sha256}
     for row in clips:
-        scene, _ = benchmark.clips[row["clip_id"]].read_scene(benchmark.sidecars)
-        spans = identity_spans(scene)
+        clip_id = row["clip_id"]
+        scene, _ = benchmark.clips[clip_id].read_scene(benchmark.sidecars)
+        assert scene.player_track_ids is not None
+        spans = sidecar_identity_spans(clip_id, scene.num_frames, scene.player_track_ids.tolist(), sidecars)
         for span in spans:
             identities.append(
                 {
@@ -167,15 +171,10 @@ def _native_identity_reference(
                     "evidence_json": evidence,
                 }
             )
-        for span in stable_court_spans(scene, spans):
-            if span.reason is not None:
+        for court_span in stable_court_spans(scene, spans):
+            if court_span.reason is not None:
                 continue
-            for side, slots in ((-1, span.negative_slots), (1, span.positive_slots)):
-                members = tuple(
-                    sorted(
-                        gid for i in slots if (gid := spans[i].global_id) is not None
-                    )
-                )
+            for side, members in zip((-1, 1), court_span.members(spans), strict=True):
                 if members:
                     pairs.append(
                         {
@@ -183,8 +182,8 @@ def _native_identity_reference(
                             "court_side": side,
                             "pair_key": pair_key(members),
                             "scoring_team": None,
-                            "start_frame": span.start,
-                            "end_frame": span.end,
+                            "start_frame": court_span.start,
+                            "end_frame": court_span.end,
                             "evidence_json": evidence,
                         }
                     )
@@ -196,13 +195,11 @@ def run(args: argparse.Namespace, engine: Engine) -> None:
     if hold_policy is None and (args.score_test is not None or args.comparison_output is not None):
         raise ValueError("--score-test and --comparison-output require --policy")
     tables, scope, truth, truth_scope = _read(args, engine)
-    # Storage tiers can place the benchmark behind a symlink inside DATA_ROOT.
-    # Retain that path for video playback and verify files at their resolved paths.
-    benchmark_root = Path(os.path.abspath(args.benchmark))
-    data_root = Path(os.path.abspath(args.data_root))
-    if not benchmark_root.is_relative_to(data_root):
-        raise ValueError("The benchmark must be located under DATA_ROOT")
-    benchmark = IdentityBenchmark.load(benchmark_root, args.manifest_sha256)
+    inventory = read_match_inventory(args.match_directory, manifest_sha256=args.manifest_sha256)
+    match_directory = Path(os.path.abspath(args.match_directory))
+    data_root = match_directory.parent
+    benchmark = IdentityBenchmark.load(inventory.layout.root, inventory.manifest_sha256)
+    reference_identities = FrozenInputs.read(inventory.layout.root, inventory.manifest_sha256).identity("gt_id").sidecars
     ingest = _validate_timeline(tables, benchmark)
     reference_ingest = _validate_timeline(truth, benchmark)
     if ingest["summary_json"].get("input_mode") == "auto" and (
@@ -220,14 +217,9 @@ def run(args: argparse.Namespace, engine: Engine) -> None:
         args.terminal_gt_min_confidence,
     )
     selected = _select_gt(truth, policy.gt_sha256)
-    visual, visual_sha = read_visual_labels(
-        args.hitter_reference,
-        {name: clip.split for name, clip in benchmark.clips.items()},
+    visual, visual_sha = read_match_visual_labels(
+        inventory, {name: clip.split for name, clip in benchmark.clips.items()},
     )
-    if visual_sha != args.hitter_reference_sha256:
-        raise ValueError(
-            "Visual hitter reference SHA-256 disagrees with --hitter-reference-sha256"
-        )
 
     qa_ledger = project_facts(
         tables, scope, reviewed=(
@@ -261,7 +253,7 @@ def run(args: argparse.Namespace, engine: Engine) -> None:
         "projects_sha256": reference_release["projects_json_sha256"],
         "serve_observations_sha256": reference_release["serve_observations_sha256"],
         "visual_hitter_sha256": visual_sha,
-        "annotation_identity_sha256": benchmark.sidecars.links_sha256,
+        "annotation_identity_sha256": reference_identities.links_sha256,
     }
     if args.score_test is None or (hold_policy is not None and hold_policy.statistics_mode is not None):
         inputs["statistics_mode"] = qa_ledger.statistics_mode
@@ -281,7 +273,7 @@ def run(args: argparse.Namespace, engine: Engine) -> None:
             row["evidence_json"].get("source") == "annotation"
             for row in ref_tables["player_identity_maps"]
         )
-        else _native_identity_reference(benchmark, ref_tables["clips"])
+        else _native_identity_reference(benchmark, reference_identities, ref_tables["clips"])
     )
     builder = References(
         target_tables, ref_tables, visual, visual_sha, policy, annotation=annotation
@@ -323,17 +315,12 @@ def run(args: argparse.Namespace, engine: Engine) -> None:
             args.comparison_output.write_bytes(comparison_payload)
             print(f"comparison_sha256={sha256(comparison_payload).hexdigest()}", file=sys.stderr)
     if args.scenes_output is not None:
-        manifest = FileRef(
-            benchmark_root / "manifest.json", benchmark.manifest_sha256
-        ).read_json()
+        cameras = {
+            clip_id: inventory.scene_index(clip_id)[1]["source"]["videos"]
+            for clip_id in benchmark.clips
+        }
         scenes = export_scenes(
-            ledger,
-            judgments,
-            tables,
-            benchmark,
-            {row["clip_id"]: row for row in manifest["clips"]},
-            benchmark_root,
-            data_root,
+            ledger, judgments, tables, benchmark, cameras, match_directory, data_root,
             admissions=assessed,
         )
         scenes_payload = json_export_bytes(scenes)

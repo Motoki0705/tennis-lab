@@ -75,7 +75,7 @@ def shared_fixture(tmp_path, monkeypatch):
         members = {source.clip_id: {'sha256': source.video(camera).sha256, 'num_frames': source.num_frames, 'fps': source.fps} for source in sources}
         identity = {'profile': PROFILE, 'dataset_id': 'match_001', 'video_id': 'match_001', 'camera_id': camera,
                     'size_wh': [1280, 720], 'sources': members, 'implementation': 'fake-known-h'}
-        docs[camera] = {'schema': 'video_court_camera_v1', 'dataset_id': 'match_001', 'video_id': 'match_001',
+        docs[camera] = {'schema': 'video_court_camera', 'schema_version': 1, 'dataset_id': 'match_001', 'video_id': 'match_001',
                         'camera_id': camera, 'size_wh': [1280, 720], 'identity': identity, 'sources': members,
                         'status': 'accepted', 'matrix': matrices()[i].tolist(), 'clips': {clip: report() for clip in CLIPS},
                         'diagnostics': {'profile': PROFILE, 'selected_initializer': f'{camera}/known-h', 'fit_frames': [[CLIPS[0], 1], [CLIPS[1], 2]]}}
@@ -391,7 +391,7 @@ def test_shared_artifact_change_is_part_of_dataset_marker_identity(tmp_path, mon
     bound = resolve_dataset_clip((tmp_path / 'match_001').resolve(), record)
     identity = pipeline.publication_identity()
     result = pipeline.run(bound.video_paths, video_role=PathRole.DATA, camera_ids=CAMERAS,
-                          store_root=bound.clip_dir / 'annotations/tennis_scene', clip_id=record.clip_id)
+                          store_root=bound.clip_dir / 'scene', clip_id=record.clip_id)
     destination = publish_annotation(bound, result, pipeline_config_yaml='fixture: video_court\n',
                                      publication_identity=identity)
     assert completed_annotation(bound, identity) == destination

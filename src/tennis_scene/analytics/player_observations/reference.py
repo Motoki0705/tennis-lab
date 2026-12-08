@@ -2,18 +2,17 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
 from src.tennis_scene.analytics.identity.serves import ServeEvent, observe_serve
+from src.tennis_scene.analytics.ingest.annotation import V4Clip, V4Release
 from src.tennis_scene.analytics.ingest.score_adapter import ScoredVideo
-from src.tennis_scene.analytics.ingest.v4_reader import V4Clip, V4Release
 from src.tennis_scene.analytics.point_outcome.ground_truth import GroundTruth
 from src.tennis_scene.evaluation.match import VisualHitterReference
 from src.utils.tennis_match import (
     MatchSetup,
     MatchState,
-    Player,
     PointContext,
     PointWon,
     initial_states,
@@ -22,14 +21,7 @@ from src.utils.tennis_match import (
 )
 from src.utils.tennis_scoring import CourtEnd, ScoreCount, Side
 
-# Fixed by the independent visual identity and team-end audit.
-ROSTER: dict[Side, tuple[str, str]] = {
-    "A": ("player_02", "player_04"),
-    "B": ("player_01", "player_03"),
-}
-SLOTS = {
-    gid: Player(team, i) for team, pair in ROSTER.items() for i, gid in enumerate(pair)
-}
+Roster = Mapping[Side, tuple[str, ...]]
 Values = dict[str, str | int | None]
 
 
@@ -47,10 +39,10 @@ class LegalService:
     state: MatchState
     context: PointContext
 
-    def values(self) -> Values:
+    def values(self, roster: Roster) -> Values:
         context = self.context
         return {
-            "server_player": ROSTER[context.server.team][context.server.slot],
+            "server_player": roster[context.server.team][context.server.slot],
             "server_team": context.server.team,
             "serve_end": context.court_end,
             "service_court": context.service_court,
@@ -91,7 +83,7 @@ def replay_scores(
 
 def ledger_from_scores(video: ScoredVideo) -> list[ScoreReference]:
     if not video.match_complete:
-        raise ValueError("The audit requires the complete confirmed Meiji score chain")
+        raise ValueError("The audit requires the complete confirmed match score chain")
     ledger = []
     keys: set[str] = set()
     for clip in video.clips:
@@ -106,7 +98,7 @@ def ledger_from_scores(video: ScoredVideo) -> list[ScoreReference]:
             or key in keys
         ):
             raise ValueError(
-                f"{clip.v4.clip_id}: expected one confirmed point per V6 clip"
+                f"{clip.v4.clip_id}: expected one confirmed point per clip"
             )
         keys.add(key)
         ledger.append(
@@ -120,7 +112,7 @@ def ledger_from_scores(video: ScoredVideo) -> list[ScoreReference]:
 def match_visual_players(
     release: V4Release, reference: VisualHitterReference
 ) -> dict[tuple[str, str], str]:
-    """Attach the match-local visual references to the published shot timeline."""
+    """Attach the match-local visual references to the reconstructed shot timeline."""
     clips = {clip.clip.clip_name: clip for clip in release.clips}
     shots = {
         (clip.clip.clip_name, event.source_event_id): event
@@ -133,7 +125,7 @@ def match_visual_players(
         key = (label.clip_name, label.source_event_id)
         event = shots.get(key)
         if event is None or (event.frame, event.subtype) != (label.frame, label.subtype):
-            raise ValueError(f"{key}: visual hitter reference differs from the published shot")
+            raise ValueError(f"{key}: visual hitter reference differs from the reconstructed shot")
         if label.player_id is not None:
             result[clips[label.clip_name].clip_id, label.source_event_id] = label.player_id
     return result

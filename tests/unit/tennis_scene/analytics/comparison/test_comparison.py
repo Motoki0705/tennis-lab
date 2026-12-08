@@ -48,10 +48,13 @@ from src.tennis_scene.analytics.point_outcome.inputs import ObservationClip
 from src.tennis_scene.analytics.point_outcome.rules import PointOutcome
 from src.tennis_scene.analytics.statistics import aggregate_cells
 from src.tennis_scene.analytics.statistics_inputs import statistics_input
-from src.tennis_scene.analytics.statistics_outcome_gt import DEFAULT_OUTCOME_GT_POLICY
 from src.tennis_scene.analytics.visual_labels import VisualLabel
 from src.utils.configuration import PathContractError
-from tests.support.tennis_scene.analytics_statistics import MatchFixture
+from tests.support.tennis_scene.analytics_ingest import make_ingest_fixture
+from tests.support.tennis_scene.analytics_statistics import (
+    FIXTURE_GT_POLICY,
+    MatchFixture,
+)
 from tests.support.tennis_scene.auto_scene import (
     FPS,
     FRAMES,
@@ -117,61 +120,22 @@ def test_comparison_accepts_explicit_version_equal_to_legacy_rules(tmp_path: Pat
     validate_match_rules(tables, settings.match)
 
 
-def test_frozen_release_rejects_mismatched_pin_and_overlapping_clip_boundaries(
+def test_comparison_rejects_mismatched_pin_and_overlapping_clip_boundaries(
     tmp_path: Path,
 ) -> None:
-    entries: list[dict[str, Any]] = []
-    splits: dict[str, dict[str, Any]] = {}
-    for split, count in (("train", 47), ("val", 11), ("test", 11)):
-        split_ids = []
-        for _ in range(count):
-            i = len(entries)
-            name = f"video_000/clip_{i:03d}"
-            path = tmp_path / f"clip-{i}.json"
-            pin = _write(
-                path,
-                {
-                    "dataset_id": "meiji_4cam",
-                    "video_id": "video_000",
-                    "clip_id": name,
-                    "fps": 10,
-                    "num_frames": 10,
-                    "global_start_sec": i,
-                    "global_end_sec": i + 1,
-                },
-            )
-            entries.append(
-                {
-                    "clip_id": name,
-                    "clip_json": {"path": path.name, "sha256": pin},
-                    "fps": 10,
-                    "frames": 10,
-                }
-            )
-            split_ids.append(name)
-        splits[split] = {"clip_ids": split_ids}
-    manifest = {
-        "benchmark_id": "meiji_4cam/example",
-        "clips": entries,
-        "splits": splits,
-    }
-    pin = _write(tmp_path / "manifest.json", manifest)
-    release = FrozenRelease.read(tmp_path, pin)
-    assert release.timeline["video_000/clip_068"] == ("test", 10, 10, 68, 69)
+    inputs = make_ingest_fixture(tmp_path / "disjoint")
+    release = FrozenRelease.read(inputs.root, inputs.manifest_sha256)
+    assert release.timeline["match_001/clip_030"] == ("test", 30, 36, 30, 31.2)
     with pytest.raises(ValueError, match="SHA-256 mismatch"):
-        FrozenRelease.read(tmp_path, "a" * 64)
-    path = tmp_path / "clip-1.json"
-    clip = json.loads(path.read_bytes())
-    entries[1]["clip_json"]["sha256"] = _write(path, {**clip, "global_start_sec": 0.5})
+        FrozenRelease.read(inputs.root, "a" * 64)
+    overlap = make_ingest_fixture(tmp_path / "overlap", duplicate="shared_serve")
     with pytest.raises(ValueError, match="disjoint source intervals"):
-        FrozenRelease.read(tmp_path, _write(tmp_path / "manifest.json", manifest))
+        FrozenRelease.read(overlap.root, overlap.manifest_sha256)
 
 
-def _comparison_argv(root: Path, settings: Path, hitter: Path) -> list[str]:
-    argv = ["comparison"]
-    argv.extend(("--release-root", str(root), "--match-settings", str(settings)))
-    argv.extend(("--hitter-reference", str(hitter)))
-    for option in ("manifest", "match-settings", "hitter-reference", "terminal-gt"):
+def _comparison_argv(root: Path, settings: Path) -> list[str]:
+    argv = ["comparison", "--match-directory", str(root), "--match-settings", str(settings)]
+    for option in ("manifest", "match-settings", "terminal-gt"):
         argv.extend((f"--{option}-sha256", "a" * 64))
     for number, option in enumerate(
         ("gt-context", "hybrid-context", "auto-context", "observed-context", "owner-team"), 1
@@ -183,10 +147,8 @@ def _comparison_argv(root: Path, settings: Path, hitter: Path) -> list[str]:
 def test_fixed_comparison_cli_validates_input_kinds_before_reading(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    settings = tmp_path / "settings"
-    settings.write_text("{}", encoding="utf-8")
-    monkeypatch.setattr(sys, "argv", _comparison_argv(tmp_path, settings, tmp_path))
-    with pytest.raises(PathContractError, match="comparison.hitter_reference must be an existing file"):
+    monkeypatch.setattr(sys, "argv", _comparison_argv(tmp_path, tmp_path))
+    with pytest.raises(PathContractError, match="comparison.match_settings must be an existing file"):
         main()
 
 
@@ -569,7 +531,7 @@ def test_observed_points_use_the_c3_reference_anchor(
     before = {"games": [0, 0], "points": [0, 0]}
     after = {"games": [0, 0], "points": [1, 0]}
     point = reference.point(clip, score_before_json=before, score_after_json=after)
-    policy = DEFAULT_OUTCOME_GT_POLICY
+    policy = FIXTURE_GT_POLICY
     reference.gt_release()
     label = reference.gt_label(point, "out_long", terminal_frame=80)
     if opening is not None:

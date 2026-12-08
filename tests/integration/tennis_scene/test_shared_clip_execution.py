@@ -15,6 +15,7 @@ import pytest
 from src.tennis_scene.generate_dataset.pseudo_annotation import (
     generate_pseudo_annotations,
 )
+from src.tennis_scene.match_layout import MatchLayout
 from src.tennis_scene.pipeline.components.people.person_detection import (
     PersonDetectionModule,
 )
@@ -86,7 +87,7 @@ def test_existing_entries_and_multi_clip_plan_publish_the_same_scene(tmp_path: P
     pipeline, paths, stages = setup_pipeline(tmp_path, monkeypatch)
     dataset, clip, paths = _register_clip(tmp_path, paths)
     clip_id = "match_001/clip_000"
-    root = clip / "annotations/tennis_scene"
+    root = clip / "scene"
     expected = pipeline.run(paths, video_role=PathRole.DATA, camera_ids=("cam0", "cam1", "cam2"), store_root=root, clip_id=clip_id)
     assert pipeline.last_runner is not None and pipeline.last_store is not None
     before = json.loads((root / "scene.json").read_text())
@@ -130,7 +131,7 @@ def test_existing_entries_and_multi_clip_plan_publish_the_same_scene(tmp_path: P
     def run(videos: Sequence[Path], cameras: Sequence[str], directory: Path) -> SceneResult:
         calls.append(1)
         return pipeline.run(videos, video_role=PathRole.DATA, camera_ids=cameras,
-                            store_root=directory / "annotations/tennis_scene", clip_id=clip_id)
+                            store_root=directory / "scene", clip_id=clip_id)
     # publication_identity normally hashes enabled assets; all component
     # overrides are fake here, so this integration uses their fixed identity.
     first = generate_pseudo_annotations(dataset, run, pipeline_config_yaml="device: cpu\n", publication_identity={"fixture": "fixed"})
@@ -145,15 +146,14 @@ def test_existing_entries_and_multi_clip_plan_publish_the_same_scene(tmp_path: P
 
 
 @pytest.mark.parametrize("entry", ["single", "batch"])
-def test_alternative_people_publication_preserves_legacy_scene(
+def test_alternative_people_publication_requires_overwrite_of_the_match_scene(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, entry: str,
 ) -> None:
     fixture, paths, stages = setup_pipeline(tmp_path, monkeypatch)
     dataset, clip, _ = _register_clip(tmp_path, paths)
     record, = select_dataset_clips(dataset)
     bound = resolve_dataset_clip(dataset, record)
-    root = clip / "annotations/tennis_scene"
-    scoped = root / "people-models/rfdetr-l+rtmpose-x"
+    root = clip / "scene"
     alternate_config = runtime(tmp_path, overrides=("people_models.detector=rfdetr-l", "people_models.pose=rtmpose-x"))
     for config in (fixture.config, alternate_config):
         materialize_assets(enabled_model_assets(config).values(), tmp_path, court=config.court_kp)
@@ -176,13 +176,16 @@ def test_alternative_people_publication_preserves_legacy_scene(
     overrides = {name: stage for name, stage in stages.items()
                  if name.split("/", 1)[0] not in {"person_detection", "person_pose_features"}}
 
-    def run_single(pipeline: TennisSceneOrchestrator, identity: Mapping[str, object]) -> Path:
+    def run_single(
+        pipeline: TennisSceneOrchestrator, identity: Mapping[str, object], *, overwrite: bool = False,
+    ) -> Path:
         def run(videos: Sequence[Path], cameras: Sequence[str], directory: Path) -> SceneResult:
             return pipeline.run(videos, video_role=PathRole.DATA, camera_ids=cameras,
-                                store_root=directory / "annotations/tennis_scene", clip_id=record.clip_id)
+                                store_root=directory / "scene", clip_id=record.clip_id,
+                                match=MatchLayout(dataset))
         outcome, = generate_pseudo_annotations(
             dataset, run, pipeline_config_yaml="fixture: true\n", publication_identity=identity,
-            continue_on_error=False, scene_export=pipeline.completed_scene_export,
+            continue_on_error=False, scene_export=pipeline.completed_scene_export, overwrite=overwrite,
         )
         marker = outcome.annotation_path
         assert outcome.status == "generated" and isinstance(marker, Path)
@@ -197,27 +200,35 @@ def test_alternative_people_publication_preserves_legacy_scene(
 
     alternate = TennisSceneOrchestrator(alternate_config, components=overrides)
     alternate_identity = alternate.publication_identity()
-    if entry == "batch":
-        batch = run_video_batch(dataset, alternate, pipeline_config_yaml="fixture: true\n",
-                                continue_on_error=False, synchronize_cuda=False)
-        assert batch.exit_code == 0
-        alternate_marker = scoped / "annotation.json"
-    else:
-        alternate_marker = run_single(alternate, alternate_identity)
-        alternate.run(bound.video_paths, video_role=PathRole.DATA, camera_ids=bound.camera_ids,
-                      store_root=None, clip_id=record.clip_id)
-        assert legacy.last_store is not None and alternate.last_store is not None
-        cache = alternate_config.cache_directory / legacy.last_store.source_key[:20]
-        assert alternate.last_store.root == cache / "people-models/rfdetr-l+rtmpose-x"
-        assert alternate.completed_scene_export().is_relative_to(alternate.last_store.root)
-    assert alternate_config.output_path.parent == tmp_path / "run/people-models/rfdetr-l+rtmpose-x"
-    assert alternate_marker == scoped / "annotation.json"
-    assert completed_annotation(bound, alternate_identity) == alternate_marker
-    assert completed_annotation(bound, legacy_identity) == legacy_marker
+    with pytest.raises(ValueError, match="use overwrite=true"):
+        if entry == "batch":
+            run_video_batch(dataset, alternate, pipeline_config_yaml="fixture: true\n", continue_on_error=False)
+        else:
+            run_single(alternate, alternate_identity)
     assert legacy_marker.read_bytes() == old_marker
     assert (root / "scene.json").read_bytes() == old_index
     assert annotation_scene_path(root, json.loads(old_marker)) == old_archive
-    assert annotation_scene_path(scoped, json.loads(alternate_marker.read_bytes())) != old_archive
+    if entry == "batch":
+        batch = run_video_batch(dataset, alternate, pipeline_config_yaml="fixture: true\n",
+                                continue_on_error=False, synchronize_cuda=False, overwrite=True)
+        assert batch.exit_code == 0
+        alternate_marker = batch.outcomes[0].annotation_path
+    else:
+        alternate_marker = run_single(alternate, alternate_identity, overwrite=True)
+        alternate.run(bound.video_paths, video_role=PathRole.DATA, camera_ids=bound.camera_ids,
+                      store_root=None, clip_id=record.clip_id)
+        assert legacy.last_store is not None and alternate.last_store is not None
+        assert legacy.last_store.source["videos"][0]["path"] == f"clips/{record.clip_name}/media/cam0.mp4"
+        assert alternate.last_store.source["videos"][0]["path"] == str(bound.video_paths[0])
+        cache = alternate_config.cache_directory / alternate.last_store.source_key[:20]
+        assert alternate.last_store.root == cache / "people-models/rfdetr-l+rtmpose-x"
+        assert alternate.completed_scene_export().is_relative_to(alternate.last_store.root)
+    assert alternate_config.output_path.parent == tmp_path / "run/people-models/rfdetr-l+rtmpose-x"
+    assert alternate_marker == root / "annotation.json"
+    assert completed_annotation(bound, alternate_identity) == alternate_marker
+    with pytest.raises(ValueError, match="use overwrite=true"):
+        completed_annotation(bound, legacy_identity)
+    assert annotation_scene_path(root, json.loads(alternate_marker.read_bytes())) != old_archive
 
 
 def test_recording_preserves_dataset_publication_identity_and_scene_bytes(
@@ -227,11 +238,11 @@ def test_recording_preserves_dataset_publication_identity_and_scene_bytes(
     materialize_assets(enabled_model_assets(pipeline.config).values(), tmp_path, court=pipeline.config.court_kp)
     dataset, clip, _ = _register_clip(tmp_path, paths)
     clip_id = "match_001/clip_000"
-    store = clip / "annotations/tennis_scene"
+    store = clip / "scene"
 
     def run(videos: Sequence[Path], cameras: Sequence[str], directory: Path) -> SceneResult:
         return pipeline.run(videos, video_role=PathRole.DATA, camera_ids=cameras,
-                            store_root=directory / "annotations/tennis_scene", clip_id=clip_id)
+                            store_root=directory / "scene", clip_id=clip_id)
 
     def publish() -> tuple[str, bytes, bytes]:
         outcome, = generate_pseudo_annotations(
@@ -245,7 +256,7 @@ def test_recording_preserves_dataset_publication_identity_and_scene_bytes(
         return str(marker["publication_identity_sha256"]), scene.read_bytes(), scene.with_suffix(".metadata.json").read_bytes()
 
     baseline = publish()
-    store.rename(clip / "annotations/plain")
+    store.rename(tmp_path / "unrecorded-scene")
     trace = tmp_path / "recording.json"
     with InferenceRecorder(trace, synchronize_cuda=False):
         recorded = publish()
@@ -291,7 +302,7 @@ def test_clip_appearance_conditions_invalidate_cached_association_and_marker(tmp
     monkeypatch.setattr(cv2, "VideoCapture", Capture)
     monkeypatch.setattr(cv2, "useOptimized", lambda: True)
     monkeypatch.delenv("OPENCV_FFMPEG_CAPTURE_OPTIONS", raising=False)
-    root = clip / "annotations/tennis_scene"
+    root = clip / "scene"
     clip_id = bound.record.clip_id
     baseline = pipeline.publication_identity()
     result = pipeline.run(paths, video_role=PathRole.DATA, camera_ids=bound.camera_ids, store_root=root, clip_id=clip_id)

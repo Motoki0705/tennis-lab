@@ -9,9 +9,11 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
+import yaml
 
 from src.tennis_scene.ball_event_schema import BALL_EVENT_FIELDS
 from src.tennis_scene.ball_events.annotation import annotation_path
+from src.tennis_scene.match_layout import MatchLayout
 from src.tennis_scene.pipeline.components.events.event_detection import EVENT_DETECTION
 from src.tennis_scene.pipeline.orchestration.clip_inputs import DatasetClipInputs
 from src.tennis_scene.pipeline.provenance.appearance_media import (
@@ -20,19 +22,19 @@ from src.tennis_scene.pipeline.provenance.appearance_media import (
     require_appearance_media,
 )
 from src.tennis_scene.pipeline.provenance.artifacts import document_digest
+from src.tennis_scene.pipeline.provenance.saved_configuration import (
+    pipeline_config_bytes,
+    portable_settings,
+)
 from src.tennis_scene.pipeline.recipes.registry import (
     ECPOSE_RECIPE,
     FASTHMR_RECIPE,
     STANDARD_RECIPE,
     RecipeName,
     parse_recipe,
-    recipe_directory,
 )
 from src.tennis_scene.pipeline.runtime.errors import ReconstructionUnavailable
-from src.tennis_scene.pipeline.runtime.model_assets import (
-    file_identity,
-    people_model_names,
-)
+from src.tennis_scene.pipeline.runtime.model_assets import file_identity
 from src.tennis_scene.pipeline.storage.clip_store import clip_store_lock
 from src.tennis_scene.pipeline.storage.scene_export import validate_scene_export
 from src.tennis_scene.pipeline.storage.scene_index import (
@@ -58,22 +60,11 @@ if TYPE_CHECKING:
     from src.tennis_scene.generate_dataset.manifest import DatasetClipRecord
 
 ANNOTATION_SCHEMA_VERSION = 1
-ANNOTATION_RELATIVE_DIR = Path("annotations") / "tennis_scene"
 DECLARED_PIPELINE_CONTRACT = "declared_components_v1"
 
 
 def _publication_recipe(identity: Mapping[str, object]) -> RecipeName:
     return parse_recipe(identity.get("recipe", STANDARD_RECIPE)) if identity.get("schema") == "declared_component_pipeline_v1" else STANDARD_RECIPE
-
-
-def annotation_root(clip_dir: Path, identity: Mapping[str, object]) -> Path:
-    selection = None
-    if identity.get("schema") == "declared_component_pipeline_v1" and "people_models" in identity:
-        models = identity["people_models"]
-        if not isinstance(models, Mapping) or set(models) != {"detector", "pose"}:
-            raise ValueError("Publication requires the declared detector and pose models")
-        selection = people_model_names(models)
-    return Path(recipe_directory(clip_dir / ANNOTATION_RELATIVE_DIR, _publication_recipe(identity), people_models=selection))
 
 
 def scene_array_manifest(result: SceneResult) -> dict[str, dict[str, object]]:
@@ -172,7 +163,7 @@ def _required_publication_components(inputs: DatasetClipInputs, identity: Mappin
         require_current_body_artifacts,
     )
 
-    root = annotation_root(inputs.clip_dir, identity)
+    root = inputs.scene_dir
     document = json.loads((root / 'scene.json').read_text()) if index is None else index
     reference = document['artifacts']['scene_assembly']
     recipe = _publication_recipe(identity)
@@ -245,7 +236,7 @@ def _required_scene_components(inputs: DatasetClipInputs, identity: Mapping[str,
                 "court_unobservable_policy": identity["video_court_unobservable_policy"], **clips[clip]}
     if expected["status"] == "failed":
         raise ReconstructionUnavailable(expected["reason"], f"{clip}: {expected.get('detail', expected['reason'])}", diagnostics=expected)
-    root = annotation_root(inputs.clip_dir, identity)
+    root = inputs.scene_dir
     index = json.loads((root / "scene.json").read_text()) if index is None else index
     videos = index["source"]["videos"]
     if index["source"]["clip_id"] != clip or {v["camera_id"]: v["sha256"] for v in videos} != inputs.media_sha256:
@@ -272,8 +263,8 @@ def _clip_publication_identity(inputs: DatasetClipInputs, identity: Mapping[str,
         annotation = annotation_path(Path(event["match_directory"]), inputs.record.clip_id)
         identity = {**identity, EVENT_DETECTION: {**event, "annotation_sha256": file_identity(annotation)["sha256"]}}
     if identity.get("bind_appearance_media") is True:
-        return {**identity, APPEARANCE_MEDIA: appearance_media_identity(inputs.camera_ids, inputs.video_paths)}
-    return identity
+        identity = {**identity, APPEARANCE_MEDIA: appearance_media_identity(inputs.camera_ids, inputs.video_paths)}
+    return portable_settings(identity, inputs.clip_dir.parent.parent.resolve())
 
 
 def has_linked_annotation(root: Path) -> bool:
@@ -289,7 +280,7 @@ def has_linked_annotation(root: Path) -> bool:
 def completed_annotation(inputs: DatasetClipInputs, publication_identity: Mapping[str, object], *,
                          overwrite: bool = False, replace_linked_video: bool = False) -> Path | None:
     """Return a reusable marker, rejecting stale inputs/settings as before."""
-    destination = annotation_root(inputs.clip_dir, publication_identity) / "annotation.json"
+    destination: Path = inputs.scene_dir / "annotation.json"
     with stable_scene_pointers(destination.parent):
         if not destination.exists() or overwrite:
             return None
@@ -320,13 +311,43 @@ def completed_annotation(inputs: DatasetClipInputs, publication_identity: Mappin
     return destination
 
 
+def _pipeline_config_snapshot(pipeline_config_yaml: str, match_directory: Path) -> bytes:
+    configuration = yaml.safe_load(pipeline_config_yaml)
+    if not isinstance(configuration, dict):
+        raise ValueError("The expanded pipeline configuration must be a mapping")
+    root_settings = configuration.pop("paths", {})
+    if not isinstance(root_settings, dict):
+        raise ValueError("Pipeline path roots must be a mapping")
+    roots = [("match", match_directory)]
+    for name, value in root_settings.items():
+        path = Path(value)
+        if not path.is_absolute():
+            raise ValueError(f"Expanded pipeline path root must be absolute: {name}")
+        roots.append((name, path))
+    roots.sort(key=lambda root: len(root[1].parts), reverse=True)
+
+    def relocate(value: Any) -> Any:
+        if isinstance(value, dict):
+            return {key: relocate(item) for key, item in value.items()}
+        if isinstance(value, list):
+            return [relocate(item) for item in value]
+        if isinstance(value, str) and (path := Path(value)).is_absolute():
+            for root_name, root in roots:
+                if path.is_relative_to(root):
+                    return {"root": root_name, "path": path.relative_to(root).as_posix()}
+            raise ValueError("Expanded pipeline configuration contains an undeclared absolute path")
+        return value
+
+    return pipeline_config_bytes(relocate(configuration), (name for name, _ in roots))
+
+
 def annotation_document(inputs: DatasetClipInputs, result: SceneResult, *, pipeline_config_yaml: str,
                         publication_identity: Mapping[str, object], expected_scene: Path | None = None,
                         index: dict[str, Any] | None = None) -> dict[str, Any]:
     """Validate an export snapshot and prepare its marker under the clip-store lock."""
     from src.tennis_scene.pipeline.storage.scene_index import resolve_indexed_scene
 
-    destination = annotation_root(inputs.clip_dir, publication_identity)
+    destination = inputs.scene_dir
     publication_identity = _clip_publication_identity(inputs, publication_identity)
     validate_dataset_result(result, inputs.record)
     inputs.snapshot.assert_unchanged()
@@ -338,7 +359,7 @@ def annotation_document(inputs: DatasetClipInputs, result: SceneResult, *, pipel
     if expected_scene is not None and scene_path != expected_scene.resolve():
         raise ValueError("Cannot publish a superseded scene export")
     validate_scene_export(result, scene_path)
-    config_bytes = pipeline_config_yaml.encode("utf-8")
+    config_bytes = _pipeline_config_snapshot(pipeline_config_yaml, inputs.clip_dir.parent.parent)
     config_path = destination / "configs" / f"{hashlib.sha256(config_bytes).hexdigest()}.yaml"
     if not config_path.exists():
         config_path.parent.mkdir(exist_ok=True)
@@ -367,7 +388,7 @@ def annotation_document(inputs: DatasetClipInputs, result: SceneResult, *, pipel
 def publish_annotation(inputs: DatasetClipInputs, result: SceneResult, *, pipeline_config_yaml: str,
                        publication_identity: Mapping[str, object], expected_scene: Path | None = None) -> Path:
     """Validate a complete clip and atomically publish its dataset marker."""
-    destination = annotation_root(inputs.clip_dir, publication_identity)
+    destination: Path = inputs.scene_dir
     with span("publication"), clip_store_lock(destination):
         require_stable_scene_pointers(destination)
         annotation = annotation_document(
@@ -377,21 +398,15 @@ def publish_annotation(inputs: DatasetClipInputs, result: SceneResult, *, pipeli
         inputs.snapshot.assert_unchanged()
         marker = destination / "annotation.json"
         save_json_atomic(annotation, marker)
-        _failure_path(inputs.clip_dir, publication_identity).unlink(missing_ok=True)
+        (destination / "failure.json").unlink(missing_ok=True)
         return marker
 
 
-def _failure_path(clip_dir: Path, identity: Mapping[str, object]) -> Path:
-    root = annotation_root(clip_dir, identity)
-    if root == clip_dir / ANNOTATION_RELATIVE_DIR:
-        return clip_dir / "annotations" / "tennis_scene.failure.json"
-    return root / "failure.json"
-
-
-def record_annotation_failure(clip_dir: Path, clip_id: str, error: Exception, *,
-                              publication_identity: Mapping[str, object] | None = None) -> str:
+def record_annotation_failure(clip_dir: Path, clip_id: str, error: Exception) -> str:
     """Record failure only for the affected clip; never publish completion."""
+    layout = MatchLayout(clip_dir.parent.parent)
+    path = layout.clip_scene_dir(clip_dir.name) / "failure.json"
+    layout.relative(path)
     message = f"{type(error).__name__}: {error}"
-    save_json_atomic({"clip_id": clip_id, "failed_at": utc_now_iso(), "error": message},
-                     _failure_path(clip_dir, publication_identity or {}))
+    save_json_atomic({"clip_id": clip_id, "failed_at": utc_now_iso(), "error": message}, path)
     return message

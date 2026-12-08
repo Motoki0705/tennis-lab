@@ -36,7 +36,10 @@ from src.tasks.ball_detection.model_io.contracts import BallCandidateConfig
 from src.tennis_scene.pipeline.observation_types import ObjectObservations
 from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
-from src.tennis_scene.pipeline.storage.scene_index import read_component_descriptor
+from src.tennis_scene.pipeline.storage.scene_index import (
+    has_scene_index_schema,
+    read_component_descriptor,
+)
 from src.utils.io import write_json_atomic
 
 
@@ -58,7 +61,7 @@ def pose_reference(
     if not index.is_file():
         return reference, dict(record, status="missing_scene", known_distance_frames=0)
     document = json.loads(index.read_text())
-    if (document["schema"] != "tennis_scene_index_v1"
+    if (not has_scene_index_schema(document)
             or document_digest(document["source"]) != document["source_sha256"]):
         raise ValueError(f"Invalid pose scene source: {index}")
     source = document["source"]

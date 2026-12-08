@@ -15,8 +15,8 @@ from src.tennis_scene.analytics.comparison.inputs import (
     clip_translation,
 )
 from src.tennis_scene.analytics.events import statistically_eligible
-from src.tennis_scene.analytics.geometry_v4 import SPLIT_COUNTS
 from src.tennis_scene.analytics.hitter import DEFAULT_THRESHOLDS
+from src.tennis_scene.analytics.ingest.annotation import SPLITS
 from src.tennis_scene.analytics.outcome_gt.line_calls import (
     DECISIVE_CALLS,
     REFERENCE_SOURCES,
@@ -183,7 +183,7 @@ def identity_accuracy(gt: Tables, predicted: Tables) -> tuple[dict[str, str], Ro
             "player_track_frames": counts(tracks, mapping, split),
             "court_side_frames": counts(teams, {"A": "A", "B": "B"}, split),
         }
-        for split in SPLIT_COUNTS
+        for split in SPLITS
     }
 
 
@@ -266,7 +266,7 @@ def line_accuracy(
 ) -> Row:
     contacts = {row.id: row for row in target.contacts}
     result = {}
-    for split in SPLIT_COUNTS:
+    for split in SPLITS:
         sources = {}
         for source in REFERENCE_SOURCES:
             decisions = []
@@ -328,7 +328,7 @@ def event_accuracy(gt: Tables, auto: Tables, matches: dict[int, int]) -> Row:
                 "reason": "rule_produces_only_shot_bounce_net",
             },
         }
-        for split in SPLIT_COUNTS
+        for split in SPLITS
     }
 
 
@@ -405,7 +405,7 @@ def point_score_accuracy(
     auto_frames = {row["id"]: row["frame"] for row in auto["ball_events"]}
     auto_attempts = group_rows(auto["serve_attempts"], "clip_id")
     counts = {}
-    for split in ("overall", *SPLIT_COUNTS):
+    for split in ("overall", *SPLITS):
         clip_groups = [
             (row, target.get(translate[row["clip_id"]], []))
             for row in gt["points"]
