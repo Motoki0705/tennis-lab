@@ -1,0 +1,5 @@
+候補の目録を再生成し、元の試合と同じ36,605項目の検証と、標準APIでの69クリップの読み込みに合格しました。旧世代2,484パスと実行時ロック69件を候補から外しました。配列2,277パスは新しい参照先が同じinodeを共有し、元の試合の置換・取り除き対象2,694パスもSHA-256が一致しました。 [#3992の作業経過](https://github.com/Motoki0705/tennis-lab/issues/3992#issuecomment-7515282611)
+
+候補側のDB・Web再構築、学習準備、適用dry-runの3ジョブを開始しました。再開後に結果を対照と比較し、検証記録を揃えて #4004 を更新します。
+
+PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"local","job_ids":["20261208T111712Z_c6d129260937_i3992-active-web","20261208T111712Z_b7b927380526_i3992-active-preparation","20261208T111712Z_eecb6ea83b7f_i3992-active-dry-run"]},"pr":4004,"head":"de56e18eecb0ff515befaa42d908bc11ec2dfa80","verification":[{"status":"passed","summary":"最終候補で目録を生成・検証し、36,605項目、標準APIで69クリップ、参照外の世代と実行時ロック0件を確認"},{"status":"passed","summary":"元の試合で置換・取り除き対象2,694パスのSHA-256を再確認"}]}
