@@ -74,7 +74,17 @@ bash "$BUNDLE/snapshot_web.sh" "$CONTROL" "$STAGE/match_001" "$OUT/candidate"
 
 ## 親による適用と復旧
 
-`dry-run` は両目録と対象ファイルのSHA-256を確認する。置換・追加・取り除きのパス、種類別の件数と処理前後の総バイト、実行時ロックの件数を表示する。親が結果を確認した後、試合と同じファイルシステム上にあり、試合と候補の両方から独立した新規ディレクトリ `BACKUP` を指定して適用する。置換・取り除きの元ファイルを `BACKUP` にハードリンクで退避し、置換・追加を配置して、退避済みの旧世代のパスを外す。最後に候補で再生成した目録と `SHA256SUMS` を置き、標準の目録検証を実行する。
+### 適用前の照合
+
+親が `staged-active` の36,606ファイルを、`SHA256SUMS` を含めて変換前の試合と照合した。同じinodeが33,912、置換210、追加2,484、取り除き2,484だった。追加した配列2,277件はすべて試合の既存ファイルと同じinodeで、取り除く配列2,277件の内容はすべて候補の別パスに残った。ロックファイルは0件で、採用中の索引から参照されない書き出し・イベント成分も0件だった。
+
+注釈69本は、元のファイルに4種の語句の置き換えを適用した結果とバイト一致した。人のレビューは入力ハッシュ38件だけが異なった。置換・追加したJSON・YAMLには、版を指す文言、旧収録名、旧公開版名、旧クリップID、絶対パスがいずれも0件だった。チェックサム一覧の項目は候補のファイルと一致し、文字ファイルのSHA-256は一覧の記録と一致した。
+
+### 作業ディスクへの適用
+
+2026-12-08に親が `match_001` に適用した。`transfer.py dry-run` は置換210件、追加2,484件、取り除き2,484件の計5,178パスと、ロック0件を表示した。共有キューの実行中・待機中のジョブが0件であることを確かめ、保管タイマーを停止してから `transfer.py apply` を実行した。終了値は0だった。
+
+実行時は、試合と同じファイルシステム上にあり、試合と候補の両方から独立したディレクトリを `BACKUP` に指定した。置換・取り除きの対象2,694ファイルと受領記録 `receipt.json` 1件を退避した。退避は人間の確認まで保管し、その後に親が削除する。
 
 ```bash
 .venv/bin/python "$BUNDLE/transfer.py" dry-run --match "$MATCH" --stage "$STAGE"
@@ -82,10 +92,19 @@ bash "$BUNDLE/snapshot_web.sh" "$CONTROL" "$STAGE/match_001" "$OUT/candidate"
   --match "$MATCH" --stage "$STAGE" --backup "$BACKUP"
 ```
 
-適用前に戻すときは、退避した世代とライブ側のファイルのSHA-256を確認した上で、置換・取り除き前のファイルを戻して、今回追加したファイルを外す。元の試合目録とチェックサムで全ファイルを検証する。
+適用後の `match_manifest verify` は69クリップ・36,605項目で成功した。AI注釈69本の版を指す文言は0件だった。標準の読み込みで人のレビューを合成した69ポイントを確認し、分析用の `read_annotated_match` で69クリップを読み込んだ。
+
+- 目録のSHA-256 `d2814e8bcf0b7918a311b9922df2e884783fad0b1f136127a6615d3ebe948e2d`
+- `SHA256SUMS` のSHA-256 `e73d4ce5b4ce3f08ea5de0cd0d951f2641c2ce80f343527f0f98ffcff95cd390`
+
+### 保管ディスクへの反映
+
+親が `storage-tier index` と `storage-tier mirror` を実行した。`mirror` の所要は約3時間52分だった。保管ディスクの `match_manifest verify` は作業ディスクと同じ目録のSHA-256で成功し、両ディスクの `SHA256SUMS` は `cmp` で一致した。`storage-tier verify` の終了値は0だった。検証後に保管タイマーを `start` で再開した。 [常駐入力の保管手順](../../../.agents/ops/storage_tier/README.md#resident-inputs-and-unmanaged-e-references)
+
+### 復旧
+
+`restore` は、退避した2,694ファイルと受領記録が `BACKUP` に揃っている間だけ使える。退避と作業ディスクのファイルのSHA-256を確認し、置換・取り除き前のファイルを戻して、今回追加したパスを外す。元の試合目録とチェックサムで全ファイルを検証する。
 
 ```bash
 .venv/bin/python "$BUNDLE/transfer.py" restore --match "$MATCH" --backup "$BACKUP"
 ```
-
-保管ディスクへの反映は、親が適用後の目録を確認してから既存の保管手順で行う。 [常駐入力の保管手順](../../../.agents/ops/storage_tier/README.md#resident-inputs-and-unmanaged-e-references)
