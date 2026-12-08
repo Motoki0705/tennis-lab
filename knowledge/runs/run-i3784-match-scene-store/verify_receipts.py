@@ -155,8 +155,26 @@ def main() -> None:
                 and row["qa_train"] > 0 and row["qa_val"] > 0 for row in modes.values()),
         "Analytics and QA coverage differs",
     )
+    merged = read("post-merge-main.json")
+    merged_web = merged["web_comparison"]
+    require(
+        merged["exit_code"] == 0 and merged["manifest"] == manifest
+        and merged["standard_api_clips"] == scene["clips_loaded"]
+        and merged["automatic_identity_rows"] == scene["automatic_identity_rows"]
+        and merged["annotation_and_evaluation_files_matching"] == len(annotations["files"])
+        and merged["scene_documents_scanned"] == sum(audit["document_counts"].values())
+        and merged["pipeline_configs_matching"] == audit["pipeline_configs_matching"]
+        and merged["legacy_scene_pins_matching"] == audit["multiview_inputs_matching"]
+        and merged_web["implementation_diff_files"] == 0
+        and merged_web["reused_candidate_head"] == web["candidate_head"]
+        and merged_web["control_head"] == web["main_control_head"]
+        and merged_web["statistics_cells_matching"] == web["metric_cells"]
+        and merged_web["table_row_id_sets_matching"] == len(tables),
+        "Merged main evidence differs",
+    )
     print(json.dumps({
         "clips": manifest["clips"],
+        "post_merge_main": merged["main_head"],
         "files": manifest["files"],
         "non_identity_arrays": len(compared),
         "automatic_identity_rows": scene["automatic_identity_rows"],

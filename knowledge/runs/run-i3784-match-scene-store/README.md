@@ -150,6 +150,21 @@ mainの `17e6ea2d4` と `69386f0ad` は事実台帳からの統計を導入し�
 試合目録のコマンド入口を分けた後も、当時の生成・検証ライブラリの構文木は一致した。
 レビュー修正後は更新した目録で生成・検証を実行した。 [レビュー前のstore照合](evidence/store-code-parity.json) · [更新後の目録](evidence/manifest-verify.json)
 
+### マージ後の確認
+
+マージ済みmain `37a95d577e7652db01e98c88579e83bb662b190c` のcheckoutで
+`.venv/bin/python -m src.tennis_scene.match_manifest verify data/tennis_multiview/matches/match_001` を実行した。
+36,599ファイルのSHA-256と元シーンまでの依存鎖が一致し、目録のSHA-256は
+`da5fda32774e7668c3976230e737b2911572c994a5a331704d1383529cc6bf6d` だった。
+`verify_migration.py` で標準APIの読み込み69件と自動連結276行を再確認した。
+`audit_migrated_store.py` で保存文書3,407件、展開済み設定69件、元シーンの参照69件を照合し、
+注釈・評価145ファイルのSHA-256も以前の記録と一致した。読み取り専用ジョブは1,021.602秒、終了値0だった。
+
+Web構築・検証と集計の実測版 `2730804f487ee2f7573cdba2ba6d561ad34a36e9` からの差分を
+`git diff --exit-code` で確認した。`src`、`scripts`、`config`、`configs`、`pyproject.toml`、`uv.lock`
+の変更は0件で、試合目録も実測時と同一だった。このため統計3,412セルと主要14表の行数・行IDの比較には既存の実行結果を使った。
+[マージ後の照合](evidence/post-merge-main.json)
+
 ### Web用DBと3構成の再現
 
 実装のcheckoutを起点に、対照に使うmainのcheckoutを `OLD_CHECKOUT`、
