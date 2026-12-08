@@ -7,7 +7,7 @@ CPU marker 表达式仍以 `.spin/cmds.py` 为准，court dataset
 集成测试通过注册表选择，不再由runner明确排除。CI 与本地测量均使用 `spin test -q --no-cov --dist=worksteal`、
 明确worker数量（本地默认2，CI参见[分片设置](sharding.zh-CN.md)）、各原生库线程数为 1、隐藏 CUDA、`--durations=50 --durations-min=1` 和 JUnit。
 
-pytest的stdout/stderr实时转发到job日志，并保存到`pytest.log`，保持现有`ci_watch`对失败nodeid和setup异常的识别。输出pipe关闭时launcher失败并停止测试process group。
+pytest的stdout/stderr实时转发到job日志，并保存到`pytest.log`。输出pipe关闭时launcher失败并停止测试process group。
 
 
 ## 通道注册表与计划

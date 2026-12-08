@@ -7,7 +7,6 @@
     "agy-tool-hook": {"module": "lib.agy_hook"},
     "board": {"module": "board"},
     "board-claude-hook": {"module": "board.claude_hook"},
-    "ci-watch": {"module": "ci_watch"},
     "cleanup": {"module": "cleanup.cleanup"},
     "d-capacity": {"module": "lib.d_capacity"},
     "d-capacity-watchdog": {"module": "d_capacity.watchdog"},

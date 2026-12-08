@@ -187,7 +187,7 @@ def test_all_entry_sources_are_resolvable_by_launcher(
 ) -> None:
     monkeypatch.syspath_prepend(str(ROOT / ".agents/ops"))
     entries = importlib.import_module("runtime.entries")
-    assert len(archived.entries) == 48
+    assert len(archived.entries) == 38
     for entry, row in archived.entries.items():
         source = entries.runnable_source(archived.root, row["module"])
         assert source.is_file(), (entry, source)
