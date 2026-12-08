@@ -20,8 +20,6 @@ RUN_LOCATIONS = (
     "parent-sessions/reviews/*/attempts/*/agent-runtime",
     "review/runs/*/agent-runtime",
     "dispatcher/judgements/*/agent-runtime",
-    "ops-report/*/agent-runtime",
-    "ops-report/*/scouts/*/runtime",
 )
 
 

@@ -1,7 +1,6 @@
 # レビュー用の取得と隔離CPUテスト
 
-正式レビューと全体調査が共有する実装。全体調査の `opsreport` は互換入口と台帳adapterを持ち、
-正式レビューの `review_server` は複数の固定commitとrunごとのjournalを使う。
+正式レビューが使う実装。`review_server` は複数の固定commitとrunごとのjournalを使う。
 
 - `retrieval*`・`mcp_server`: 固定commitのgit読取、GitHub GET、ページ境界・切詰め・取得証拠。
 - `reproduction`: 許可された既存CPUテストだけを使い捨てcloneで実行する。
@@ -11,7 +10,7 @@
 
 ## GitHub取得ツール
 
-正式レビュー・全体調査のGitHub取得には **gh 2.97.0以上の安定版**が必要。
+正式レビューのGitHub取得には **gh 2.97.0以上の安定版**が必要。
 `--allow-escape-sequences` が定義された
 [公式v2.97.0のAPI実装](https://github.com/cli/cli/blob/v2.97.0/pkg/cmd/api/api.go) を最小版とする。
 各GETの前に `gh --version` を検査し、旧版・版不明・prereleaseは
@@ -40,4 +39,5 @@
 サービス内は同時1件で、通常pytestには共通ロックを課さない。
 OSの実機probeが有効でなければ `cpu_tests` を公開せず理由を返す。
 node IDは親が固定commitに存在するCPUテストを選び、任意コマンド・テスト生成・依存追加は受け付けない。
-probeと許可リストの準備手順は [全体調査の隔離実行](../../ops-report/README.md) を参照。
+実機probe（`repro_isolation.probe`）を起動するCLI入口は、運用レポートと一緒に撤去した。
+入口を再び用意するまで有効なproofを作れないため、`cpu_tests` は理由付きの非公開のままになる。

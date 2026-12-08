@@ -20,11 +20,7 @@ from .retrieval import (
     text_page,
 )
 
-SCOPES = {
-    "knowledge": "knowledge",
-    "memory": ".agents/memory",
-    "ops_memory": ".agents/memory/ops-report",
-}
+SCOPES = {"knowledge": "knowledge"}
 
 
 class GitReader:
@@ -69,14 +65,14 @@ class GitReader:
             ),
             Tool(
                 "record_paths",
-                "Page committed knowledge/shared memory/dedicated ops memory paths. Dedicated memory uses its separately pinned SHA.",
+                "Page committed knowledge paths at the fixed base SHA.",
                 self.record_paths,
                 {"scope": scope, "prefix": STRING, **PAGE},
                 ("scope",),
             ),
             Tool(
                 "record_file",
-                "Read a line/character range within one committed knowledge or memory file; path is relative to the selected scope.",
+                "Read a line/character range within one committed knowledge file; path is relative to the selected scope.",
                 self.record_file,
                 {"scope": scope, "path": STRING, **TEXT},
                 ("scope", "path"),
@@ -325,14 +321,8 @@ class GitReader:
     ) -> Retrieved:
         path_arg(prefix, empty=True)
         root = SCOPES[scope]
-        sha = self.r.ops_memory_sha if scope == "ops_memory" else self.r.base_sha
+        sha = self.r.base_sha
         rows = self.tree(sha, root + "/" + prefix)
-        if scope == "memory":
-            rows = [
-                row
-                for row in rows
-                if not row["path"].startswith(SCOPES["ops_memory"] + "/")
-            ]
         data, paging = list_page(rows, page, per_page)
         return Retrieved(
             data, [self.source(sha, root + "/" + prefix, scope=scope)], paging
@@ -340,14 +330,4 @@ class GitReader:
 
     def record_file(self, scope: str, path: str, **ranges: Any) -> Retrieved:
         path_arg(path)
-        if scope == "memory" and (
-            path == "ops-report" or path.startswith("ops-report/")
-        ):
-            raise RetrievalError(
-                "INVALID_ARGUMENT", "dedicated memory must use scope=ops_memory"
-            )
-        return self.file(
-            SCOPES[scope] + "/" + path,
-            sha=self.r.ops_memory_sha if scope == "ops_memory" else self.r.base_sha,
-            **ranges,
-        )
+        return self.file(SCOPES[scope] + "/" + path, sha=self.r.base_sha, **ranges)

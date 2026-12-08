@@ -367,8 +367,6 @@ def test_saved_codex_review_continues_only_through_its_continuation_pin(
     [
         ("codex", None, "write"),
         ("claude", None, "write"),
-        ("claude", "ops_report", "read-only"),
-        ("codex", "ops_scout", "read-only"),
         ("codex", "issue_judgement", "read-only"),
     ],
 )

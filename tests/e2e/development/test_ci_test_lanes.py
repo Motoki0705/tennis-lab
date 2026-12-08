@@ -64,9 +64,6 @@ def _matches_actions_path(path: str, pattern: str) -> bool:
         "mixed_log_formats",
         "code",
         "mixed",
-        "shared_memory",
-        "ops_report",
-        "mixed_memory_code",
     ],
 )
 def test_ci_is_manual_dispatch_only_and_labeler_ignores_logs(changes: str) -> None:
@@ -99,9 +96,6 @@ def test_ci_is_manual_dispatch_only_and_labeler_ignores_logs(changes: str) -> No
         ".agents/logs/parents/parent-*/child-*/d-*/README.md",
         ".agents/logs/parents/parent-*/child-*/d-*/*-*/README.md",
     }
-    memory = ".agents/memory"
-    layers = ("workflow", "decision", "environment", "gotcha")
-    summary = f"{memory}/SUMMARY.md"
     assert set(ignored) == expected_ignored
 
     log = ".agents/logs/parents/parent-1/child-10/d-abc/0001-initial/"
@@ -122,14 +116,6 @@ def test_ci_is_manual_dispatch_only_and_labeler_ignores_logs(changes: str) -> No
         log + "README.md",
     ]
     code = ["src/utils/example.py"]
-    shared_memory = [
-        summary,
-        *(
-            f"{memory}/{layer}/{name}"
-            for layer in layers
-            for name in ("index.md", "entry.md")
-        ),
-    ]
     files = {
         "logs": worker_logs,
         "decision_logs": decision_logs,
@@ -139,17 +125,8 @@ def test_ci_is_manual_dispatch_only_and_labeler_ignores_logs(changes: str) -> No
         "mixed_log_formats": [*worker_logs, *decision_logs, *readmes],
         "code": code,
         "mixed": [*worker_logs, *decision_logs, *readmes, *code],
-        "shared_memory": shared_memory,
-        "ops_report": [f"{memory}/ops-report/SUMMARY.md"],
-        "mixed_memory_code": [*shared_memory, *code],
     }[changes]
-    should_run = changes in {
-        "code",
-        "mixed",
-        "ops_report",
-        "mixed_memory_code",
-        "shared_memory",
-    }
+    should_run = changes in {"code", "mixed"}
     assert (
         any(
             not any(_matches_actions_path(p, pattern) for pattern in ignored)
@@ -161,8 +138,6 @@ def test_ci_is_manual_dispatch_only_and_labeler_ignores_logs(changes: str) -> No
         ".agents/ops/worker_logs/schema.py",
         ".agents/ops/decision_logs/publication.py",
         ".agents/ops/decision_logs/README.md",
-        ".agents/ops/shared_memory/publish.py",
-        ".agents/skills/memory/SKILL.md",
         "tests/e2e/agents_ops/test_agents_docs.py",
         ".github/workflows/ci.yml",
         log + "stderr.log",
@@ -173,107 +148,6 @@ def test_ci_is_manual_dispatch_only_and_labeler_ignores_logs(changes: str) -> No
         "group": "ci-${{ github.event.pull_request.number || github.ref }}",
         "cancel-in-progress": "${{ github.event_name == 'pull_request' }}",
     }
-
-
-@pytest.mark.parametrize("event", ["push", "pull_request"])
-@pytest.mark.parametrize(
-    ("paths", "exempt"),
-    [
-        (["workflow/a-12-b-3.md", "environment/index.md", "SUMMARY.md"], True),
-        (["workflow/valid-name.md", "../../src/utils/example.py"], False),
-        (["workflow/Draft.md"], False),
-        (["workflow/bad_name.md"], False),
-        (["workflow/bad name.md"], False),
-        (["workflow/-bad.md"], False),
-        (["workflow/bad-.md"], False),
-        (["workflow/bad--name.md"], False),
-        (["workflow/a.b.md"], False),
-        (["workflow/.md"], False),
-        (["workflow/観察.md"], False),
-        (["workflow/docs/entry.md"], False),
-        (["workflow/data.json"], False),
-        (["ops-report/SUMMARY.md"], False),
-    ],
-)
-def test_shared_memory_ci_scope_checks_exact_filenames_and_the_event_diff(
-    tmp_path: Path, event: str, paths: list[str], exempt: bool
-) -> None:
-    workflow = yaml.safe_load((REPO_ROOT / ".github/workflows/ci.yml").read_text())
-    relative = [Path(os.path.normpath(f".agents/memory/{path}")) for path in paths]
-    repo = tmp_path / "source"
-    repo.mkdir()
-
-    def git(*args: str) -> str:
-        return subprocess.check_output(
-            [
-                "git",
-                "-c",
-                "user.name=CI Test",
-                "-c",
-                "user.email=ci@example.test",
-                *args,
-            ],
-            cwd=repo,
-            text=True,
-            stderr=subprocess.PIPE,
-        ).strip()
-
-    git("init", "-qb", "main")
-    git("commit", "-qm", "Base", "--allow-empty")
-    base = git("rev-parse", "HEAD")
-    for path in relative:
-        (repo / path.parent).mkdir(parents=True, exist_ok=True)
-        (repo / path).write_text("changed\n")
-    git("add", "-A")
-    git("commit", "-qm", "Topic")
-    head = git("rev-parse", "HEAD")
-    payload: dict[str, object]
-    if event == "push":
-        revision = head
-        payload = {"before": base, "after": head, "ref": "refs/heads/main"}
-    else:
-        tree = git("rev-parse", f"{head}^{{tree}}")
-        revision = git(
-            "commit-tree", tree, "-p", base, "-p", head, "-m", "GitHub merge"
-        )
-        git("checkout", "--detach", revision)
-        git("branch", "-f", "main", revision)
-        payload = {"pull_request": {"base": {"sha": base}, "head": {"sha": head}}}
-    checkout = tmp_path / "checkout"
-    git("clone", "--depth=2", repo.as_uri(), str(checkout))
-    event_path, output = tmp_path / "event.json", tmp_path / "output"
-    event_path.write_text(json.dumps(payload))
-    step = workflow["jobs"]["scope"]["steps"][1]
-    command = shlex.split(step["run"])
-    # The step is an explicit development launch of the workspace checkout.
-    # Here the code comes from this repository and the diff from the clone.
-    assert step["env"]["TL_RUNTIME_ROOT"] == "${{ github.workspace }}"
-    assert step["env"]["TL_REPO_ROOT"] == "${{ github.workspace }}"
-    inherited = {
-        key: value
-        for key, value in os.environ.items()
-        if not key.startswith("TL_RUNTIME_") and key != "TL_REPO_ROOT"
-    }
-    result = subprocess.run(
-        [sys.executable, *command[1:]],
-        cwd=checkout,
-        env={
-            **inherited,
-            "PYTHONPATH": str(REPO_ROOT / ".agents/ops"),
-            "TL_RUNTIME_ROOT": str(REPO_ROOT),
-            "TL_REPO_ROOT": str(checkout),
-            "TL_RUNTIME_HOME": str(tmp_path / "tl-runtime"),
-            "GITHUB_EVENT_NAME": event,
-            "GITHUB_SHA": revision,
-            "GITHUB_EVENT_PATH": str(event_path),
-            "GITHUB_OUTPUT": str(output),
-        },
-        capture_output=True,
-        text=True,
-        timeout=10,
-    )
-    assert result.returncode == 0, result.stderr
-    assert output.read_text() == f"shared_memory_only={str(exempt).lower()}\n"
 
 
 def test_actions_parallelize_lint_and_cpu_shards_and_always_aggregate() -> None:
@@ -317,19 +191,13 @@ def test_actions_parallelize_lint_and_cpu_shards_and_always_aggregate() -> None:
     assert scope["steps"][0]["with"]["fetch-depth"] == (
         "${{ github.event_name == 'pull_request' && '0' || '2' }}"
     )
-    assert (
-        scope["outputs"]["shared_memory_only"]
-        == "${{ steps.paths.outputs.shared_memory_only }}"
-    )
-    assert (
-        scope["outputs"]["knowledge_records_only"]
-        == "${{ steps.knowledge.outputs.records_only }}"
-    )
+    assert scope["outputs"] == {
+        "knowledge_records_only": "${{ steps.knowledge.outputs.records_only }}"
+    }
     assert lint["needs"] == ["scope"]
     assert (
         lint["if"]
-        == "${{ !cancelled() && needs.scope.outputs.shared_memory_only != 'true' "
-        "&& needs.scope.outputs.knowledge_records_only != 'true' }}"
+        == "${{ !cancelled() && needs.scope.outputs.knowledge_records_only != 'true' }}"
     )
     commands = [
         shlex.split(step["run"])
@@ -357,8 +225,7 @@ def test_actions_parallelize_lint_and_cpu_shards_and_always_aggregate() -> None:
     assert aggregate["name"] == "Python"
     assert (
         aggregate["if"]
-        == "${{ always() && needs.scope.outputs.shared_memory_only != 'true' "
-        "&& needs.scope.outputs.knowledge_records_only != 'true' }}"
+        == "${{ always() && needs.scope.outputs.knowledge_records_only != 'true' }}"
     )
     assert set(aggregate["needs"]) == {
         "scope",
@@ -1215,6 +1082,7 @@ def test_system_dependencies_are_verified_and_failures_are_not_hidden(
         if s["name"] == "Install pinned system dependencies"
     )
     assert step["timeout-minutes"] == 8
+
     def install() -> subprocess.CompletedProcess[str]:
         return subprocess.run(
             [
@@ -1240,7 +1108,8 @@ def test_system_dependencies_are_verified_and_failures_are_not_hidden(
         assert reason in completed.stdout + completed.stderr
     calls = [json.loads(line) for line in log.read_text().splitlines()]
     assert not any(
-        Path(row[0]).name in {"apt-get", "sudo", "ffmpeg", "ffprobe", "rclone"} for row in calls
+        Path(row[0]).name in {"apt-get", "sudo", "ffmpeg", "ffprobe", "rclone"}
+        for row in calls
     )
     if scenario in {
         "cached",
@@ -1254,7 +1123,10 @@ def test_system_dependencies_are_verified_and_failures_are_not_hidden(
         assert not any(Path(row[0]).name == "curl" for row in calls)
     if expected == 0:
         assert github_path.read_text().strip() == str(output / "bin")
-        assert all((output / "bin" / name).is_file() for name in ("ffmpeg", "ffprobe", "rclone"))
+        assert all(
+            (output / "bin" / name).is_file()
+            for name in ("ffmpeg", "ffprobe", "rclone")
+        )
         assert "Verified rclone SHA256SUMS signature" in completed.stdout
     else:
         assert not github_path.exists()
@@ -1271,7 +1143,9 @@ def test_system_dependencies_are_verified_and_failures_are_not_hidden(
         (cache / f".{ffmpeg_archive}.previous.part").write_bytes(b"partial archive")
         retry = install()
         assert retry.returncode == 0, retry.stdout + retry.stderr
-        assert (cache / ffmpeg_archive).read_bytes() == (archives / ffmpeg_archive).read_bytes()
+        assert (cache / ffmpeg_archive).read_bytes() == (
+            archives / ffmpeg_archive
+        ).read_bytes()
         assert github_path.read_text().strip() == str(output / "bin")
 
 

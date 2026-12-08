@@ -44,7 +44,7 @@ def dispatch(retrieval: Retrieval, request: Any) -> dict[str, Any] | None:
         result = {
             "protocolVersion": version,
             "capabilities": {"tools": {"listChanged": False}},
-            "serverInfo": {"name": "ops-report-retrieval", "version": "1.0"},
+            "serverInfo": {"name": "retrieval", "version": "1.0"},
             "instructions": NOTICE,
         }
     elif method == "ping":
@@ -113,10 +113,6 @@ def main() -> int:
         required=True,
         help="private directory outside the agent checkout; append-only retrieval.jsonl",
     )
-    parser.add_argument(
-        "--ops-memory-sha",
-        help="separately pinned dedicated memory commit; default is base-sha",
-    )
     args = parser.parse_args()
     try:
         retrieval = Retrieval(
@@ -125,7 +121,6 @@ def main() -> int:
             args.repository,
             args.round_id,
             args.journal_dir,
-            ops_memory_sha=args.ops_memory_sha,
         )
         serve(retrieval, sys.stdin.buffer, sys.stdout.buffer)
     except (OSError, ValueError, RetrievalError) as exc:

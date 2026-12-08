@@ -124,4 +124,4 @@ status:
     description: "人間の承認が必要"
   - name: ops-report
     color: "0E8A16"
-    description: "運用レポート（.agents/ops/ops-report）"
+    description: "運用レポート（撤去済み。過去のレポートissue用）"

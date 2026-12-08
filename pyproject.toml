@@ -135,6 +135,7 @@ namespaces = false
 [tool.setuptools.package-data]
 "src.utils.models.components.ops.msda.vendor" = ["LICENSE", "NOTICE.md", "origin.json"]
 "src.tasks.ball_detection.annotation.review" = ["worker-instructions.md"]
+"src.tasks.base.annotation" = ["worker-decision.toml"]
 "src.tasks.ball_refiner_3d.visualization.dataset_review" = ["static/*.html", "static/*.css", "static/*.mjs"]
 "src.submodules.visualization.review" = ["static/*.html", "static/*.css", "static/*.js"]
 "src.tasks.court_side.review" = ["static/*.html", "static/*.css", "static/*.js"]
