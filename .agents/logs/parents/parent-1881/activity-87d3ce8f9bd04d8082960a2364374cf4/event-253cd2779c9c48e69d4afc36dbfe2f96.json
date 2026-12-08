@@ -1,0 +1,82 @@
+{
+  "record": {
+    "data": {
+      "action_id": "42a136b1b483430ba86ccf9fb9602dde",
+      "auxiliary": {
+        "effective_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "elapsed_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "selected_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "usage": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "wait_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        }
+      },
+      "changes": {
+        "code": "unconfirmed",
+        "conditions": "unconfirmed",
+        "instruction": "unconfirmed",
+        "requirements": "unconfirmed",
+        "verified_scope": "unconfirmed"
+      },
+      "evidence": [
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=parent.delegate; artifact=command response; content_sha256=4e34c37fbb90599f6441a7b66a25b459138b89f6eef9a611262daa1e7ec68ec7; private evidence"
+        }
+      ],
+      "final_report": {
+        "reason": "not a final-report observation",
+        "status": "unavailable"
+      },
+      "observer": "machine",
+      "previous_result_id": null,
+      "repeat": null,
+      "status": "success",
+      "summary": "parent.delegate: success; {\n  \"action\": \"launch\",\n  \"agent\": \"codex\",\n  \"branch\": \"codex/parent-comment-curation\",\n  \"child\": 1881,\n  \"delegated\": true,\n  \"parent\": 1881\n}",
+      "verifies": []
+    },
+    "id": "253cd2779c9c48e69d4afc36dbfe2f96",
+    "kind": "result",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "87d3ce8f9bd04d8082960a2364374cf4",
+      "delegation": {
+        "key": "d-0fd767fbb5ae4ffda5e37e139ab61422",
+        "turn": 1
+      },
+      "issue": 1881,
+      "parent": 1881,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-11-12T09:30:58.285878+00:00"
+      },
+      "recorded_at": "2026-11-12T09:30:58.285892+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}
