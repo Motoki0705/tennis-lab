@@ -1,0 +1,78 @@
+{
+  "collection_blocked_source_counts": [
+    0,
+    0
+  ],
+  "collection_blocked_sources_equal": true,
+  "collection_manifest_sha256": "9329fc8fb3e8e620725bd8bd1888800dec9619fb403d9a98432aae4ad21a8718",
+  "collection_source_count": 119,
+  "external_rows": {
+    "accepted_teachers": {
+      "changed_row_count": 0,
+      "changed_row_indices_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "clips_with_old_ids": 16,
+      "id_matches_after": 0,
+      "id_matches_before": 0,
+      "rows": 22,
+      "rows_with_old_ids": 22,
+      "sha256": "846c2d232363142c68155dec9d71d547114c02d5ff17ed1a21ac4ababaee00d8"
+    },
+    "sft_test": {
+      "changed_row_count": 204,
+      "changed_row_indices_sha256": "66fdc66d6cd3b7c94efe6d70162eb37dccf02076192b40ab52ce8d8211ec2ab4",
+      "clips_with_old_ids": 11,
+      "id_matches_after": 0,
+      "id_matches_before": 204,
+      "rows": 664,
+      "rows_with_old_ids": 204,
+      "sha256": "e1d91a756ab81cd1e1660a45df02e8e0f9bb994e00bc840558582e6e4016c3d5"
+    },
+    "sft_train": {
+      "changed_row_count": 0,
+      "changed_row_indices_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "clips_with_old_ids": 47,
+      "id_matches_after": 0,
+      "id_matches_before": 0,
+      "rows": 3349,
+      "rows_with_old_ids": 903,
+      "sha256": "4ca7f76d0544c9af03abdbf5dcc8bc01abee86eb9ca5e4380701c3164a3dab57"
+    },
+    "sft_val": {
+      "changed_row_count": 240,
+      "changed_row_indices_sha256": "0606c81b1b69de3b7dcafe53d6dde7ddf656111ba7f9506d21d2648a17984e1e",
+      "clips_with_old_ids": 11,
+      "id_matches_after": 0,
+      "id_matches_before": 240,
+      "rows": 848,
+      "rows_with_old_ids": 240,
+      "sha256": "5804d4006e4655a1b1a6bc8bcefc1644329ee30dbef9cac0de1e0f14222b886b"
+    },
+    "teacher_candidates": {
+      "changed_row_count": 0,
+      "changed_row_indices_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "clips_with_old_ids": 26,
+      "id_matches_after": 0,
+      "id_matches_before": 0,
+      "rows": 40,
+      "rows_with_old_ids": 40,
+      "sha256": "00f3303f46d26792316b01bf8cd0932ae1a032f165378df953e77928a29a3db9"
+    },
+    "window_candidates": {
+      "changed_row_count": 444,
+      "changed_row_indices_sha256": "28a21df5a56728591dc8e4a427e25ca3ff5ca54f5a9caa13b2dc6e0e33fdddb3",
+      "clips_with_old_ids": 69,
+      "id_matches_after": 0,
+      "id_matches_before": 444,
+      "rows": 1347,
+      "rows_with_old_ids": 1347,
+      "sha256": "095ffe9ef225156c6be9ee2a331917d4c3f47effefa6364041a3e69f8075f179"
+    }
+  },
+  "match_evaluation_annotations": 22,
+  "replay_clips": 69,
+  "replay_manifest_sha256": "2ff8014a52db5b40cb1b0b161326dcbe9a017138b72b8bb5e31dc914f4bef083",
+  "sft_evaluation_examples": 1512,
+  "sft_manifest_sha256": "6676ad3a2b895449a1b8f2e04b1531caec91eafe3d0b101063b5c0c13629c285",
+  "teacher_manifest_sha256": "499db5885181260a488b9082e2656a9c109e5fc0c99be9db85e43e03107f2c3f",
+  "window_manifest_sha256": "f9c21df846b75b19de68eae8af2684dddd37dfc100e19889618f87ecdd133bea"
+}
