@@ -1,0 +1,79 @@
+{
+  "record": {
+    "data": {
+      "action_id": "d020946e507247098dcd7195ab1df51a",
+      "auxiliary": {
+        "effective_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "elapsed_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "selected_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "usage": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "wait_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        }
+      },
+      "changes": {
+        "code": "unconfirmed",
+        "conditions": "unconfirmed",
+        "instruction": "unconfirmed",
+        "requirements": "unconfirmed",
+        "verified_scope": "unconfirmed"
+      },
+      "evidence": [
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=merge.progression; artifact=progression state; content_sha256=c363e849e4b53bb0dcdc1898336fad1fed592e1f3ecf05c4d7ef7f5a9d825e0a; private evidence"
+        }
+      ],
+      "final_report": {
+        "reason": "not a final-report observation",
+        "status": "unavailable"
+      },
+      "observer": "machine",
+      "previous_result_id": "f02a3e17f06c4a1092fd1f43ab358e1d",
+      "repeat": null,
+      "status": "partial",
+      "summary": "Automatic progression: parent_wait; blocker_repair_limit",
+      "verifies": []
+    },
+    "id": "738dfdb7226f4784972fea59ee46a8bf",
+    "kind": "result",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "d5939964cfec41719d4d25c8226ebfc3",
+      "delegation": null,
+      "issue": null,
+      "parent": 3700,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": "489dbdca07fd4deb8691ad2afb3c0801"
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-07T13:31:10.480672+00:00"
+      },
+      "recorded_at": "2026-12-07T13:31:10.480692+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

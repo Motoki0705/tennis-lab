@@ -1,0 +1,72 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "e3a6e9ac4175b5a9131c3131fce3405c51e55c44677039a676b70df8b2bdec65",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/3761"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "801523615cfe4407be960034f7da7522",
+          "instruction": "Execute parent.delegate",
+          "operation": "start_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/3761"
+        }
+      ],
+      "reason": "子Issueにない文脈だけを書きます。\n\n- 基準commitは未マージの PR #3757 のHEAD（2c12559bc2797bc284f1192e01a12dd10fdbcaf1）です。その変更を引き継ぎ、この子のPR（Closes #3761）にまとめてください。#3757 はこの子のPRができた後に親が閉じます。\n- 並行して #3743（親CLIの応答による案内）と #3755（定期回収の規模）のワーカーが動いています。競合したら取り込んでください。\n- 実環境のstateは `[local path]` 配下です。読み取り専用で扱い、検証には写しを使ってください。worktreeのコードは `tl --dev <worktree> <entry>` で試せます。実レビュアー・実ワーカーの起動は不要です。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "dfe44c05ede0457fbddcdb3e9ae811c7",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=b77ef3905df52529648ca6e9fada8dbbb923ae77997062d71e5640b538be95d8; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "46ecd1ebab7a41e29d8dcc2f5c46051a",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "2ae1d7f05c8744ae9000048a7f338a3b",
+      "delegation": null,
+      "issue": 3761,
+      "parent": 3700,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-07T12:50:55.801105+00:00"
+      },
+      "recorded_at": "2026-12-07T12:50:55.801118+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {
+      "home": 1
+    },
+    "replacements": 1,
+    "version": 2
+  }
+}
