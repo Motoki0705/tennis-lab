@@ -23,7 +23,7 @@ matches/
     └── clips/clip_000/
         ├── clip.json
         ├── media/
-        └── annotations/tennis_scene/
+        └── scene/
             ├── annotation.json
             ├── scene.json
             └── exports/

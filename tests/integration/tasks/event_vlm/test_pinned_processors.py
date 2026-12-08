@@ -61,8 +61,7 @@ def pinned_inputs(request: pytest.FixtureRequest) -> tuple[str, VlmInputs]:
 @pytest.fixture(scope="module")
 def real_video() -> VideoFrames:
     path = Path(
-        "data/tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v4/"
-        "videos/video_000/clips/clip_000/media/cam0.mp4"
+        "data/tennis_multiview/matches/match_001/clips/clip_000/media/cam0.mp4"
     )
     frames = []
     with RandomAccessVideoReader(path) as reader:

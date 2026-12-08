@@ -9,20 +9,19 @@ raw ID の観測区間、元画像/crop、選別後の実観測を同じframeで
 `--data-root` / `--artifact-root`と入力パスは絶対パスを要求し、各rootの外へ出るsymlinkも拒否する。
 
 ```bash
-ROOT=/home/kamimura/projects/tennis-lab
+ROOT=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
 OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 "$ROOT/.venv/bin/python" \
   -m src.tasks.person_tracking.scripts.review_dataset \
   --data-root "$ROOT/data" --artifact-root "$ROOT/outputs" \
   --campaign "$ROOT/outputs/chat_annotation/player_pose/ball-mix-v2-20261002" \
   --pose-dataset "$ROOT/data/ball_detection/ball-mix-v2-player-pose-v1" \
-  --store "$ROOT/outputs/tennis_scene/evaluate/i964-qualification-r14-20261001/store" \
-  --reference "$ROOT/data/tennis_multiview/processed/meiji_3cam/dataset/videos/video_000/clips/clip_000/annotations/player_association/labels.json" \
   --port 8896
 ```
 
 `http://127.0.0.1:8896`を開く。`--campaign` / `--pose-dataset`は両方指定する。
 componentだけを読む場合はこの2引数を省略できる。`--store` / `--reference`は複数指定可能。
 参照labelは指定したstoreのclipに対応するものを明示し、対応clipのないlabelや同じclipへの重複指定は停止する。
+試合ディレクトリのラベル配置は [選手対応レビューの起動例](../../player_association/review/README.md#起動) を参照する。
 公開Ball storeをcampaignのRGBに差し替える引数はない。campaignの固定snapshotだけを読む。
 
 ## 操作と表示の意味

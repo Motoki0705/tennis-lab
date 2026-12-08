@@ -115,11 +115,10 @@ def runtime(repo: Path, report: Path, first_clip: Path, device: str) -> Pipeline
     )
 
 
-def plan(repo: Path, report: Path) -> None:
+def plan(repo: Path, dataset: Path, report: Path) -> None:
     target = report / 'plan.json'
     if target.exists():
         raise FileExistsError(target)
-    dataset = repo / 'data/tennis_multiview/processed/meiji_3cam/dataset'
     previous = repo / 'outputs/player_association/evaluate/meiji_clips/i933-observe-v1-20260927'
     observed = previous / 'observe.json'
     reservation = dataset / 'annotations/player_association/unseen_protocol.json'
@@ -331,6 +330,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--phase', choices=('plan', 'resume-plan', 'extract'), required=True)
     parser.add_argument('--repo', type=Path, required=True)
+    parser.add_argument('--dataset', type=Path)
     parser.add_argument('--report', type=Path, required=True)
     parser.add_argument('--source-report', type=Path)
     args = parser.parse_args()
@@ -344,7 +344,12 @@ def main() -> None:
     else:
         if args.source_report is not None:
             parser.error('--source-report is only valid for resume-plan')
-        (plan if args.phase == 'plan' else extract)(args.repo.resolve(), args.report.resolve())
+        if args.phase == 'plan':
+            if args.dataset is None:
+                parser.error('--dataset is required for plan')
+            plan(args.repo.resolve(), args.dataset.resolve(), args.report.resolve())
+        else:
+            extract(args.repo.resolve(), args.report.resolve())
 
 
 if __name__ == '__main__':

@@ -312,7 +312,7 @@ class CameraProjector:
         set, setback/height are sampled uniformly per camera and the HFOV is
         solved so the camera-side baseline spans the sampled fraction of the
         image width. Real broadcast footage varies far beyond the narrow
-        jitter defaults (e.g. tennis_clip.mp4 PnP-fits to setback 32.7 m,
+        jitter defaults (e.g. a broadcast sample PnP-fits to setback 32.7 m,
         height 11.4 m, HFOV 28 deg), so sim-to-real training should use the
         ranges.
         """
