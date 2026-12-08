@@ -1,0 +1,70 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "703a25aa5700421fab4c8842e99fb919b1afc2ed14d6124f39d62ef9065a1710",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/3700"
+        }
+      ],
+      "evaluation": "adopt",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "ac8d2399dd1c432893661a628709d1d6",
+          "instruction": "Execute parent.merge-continue",
+          "operation": "resume",
+          "summary": "parent.merge-continue",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/3700, https://github.com/Motoki0705/tennis-lab/pull/3768"
+        }
+      ],
+      "reason": "PR #3768 B1 (confirm_fix) — 作成ワーカーが commit ebd1a5a49 で修正。最新ターンが修正ターンのとき、その対象PRの検証証拠がなければ受入照合を拒否する（development.py）。親が差分と回帰 test_delegate_resumes_creating_session_after_automatic_blocker_repair の拡張を確認。修正ループが未起動の回を数えて上限に達し報告が届かなかったため、親がワーカーのローカルcommitをpushして確認した。\nPR #3768 B2 (confirm_fix) — 作成ワーカーが commit ebd1a5a49 で修正。起動直前の needs-human を専用の例外で区別し、予約を残さない（repair_admission.py・manual_workers.py）。回帰 test_manual_repair_rechecks_needs_human_immediately_before_popen を拡張。\nPR #3768 B3 (confirm_fix) — 作成ワーカーが commit ebd1a5a49 で修正。dispatcherの予約後の台帳競合を最大3回再試行し、続く場合は理由と merge-continue を案内する（supervisor.py）。回帰 test_dispatch_repair_defers_after_concurrent_receipt_update を追加。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "0ab69f04e83443f8803e6adf9a0fa195",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.merge-continue; artifact=operation judgement; content_sha256=c2f4a04f00a83be8e60f4eeae5ffa61b5f8b5b3f54de6f5d5c9e453d9d1a7bc8; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "54ed0268d05d4ad4aa70c5e4d640a538",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "9e29f81ba2184481aa87e41756c9c33c",
+      "delegation": null,
+      "issue": null,
+      "parent": 3700,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-07T14:15:25.503067+00:00"
+      },
+      "recorded_at": "2026-12-07T14:15:25.503086+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}
