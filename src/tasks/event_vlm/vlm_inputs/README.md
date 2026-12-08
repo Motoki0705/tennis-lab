@@ -97,8 +97,8 @@ positions when masking the loss.
 ## Tests
 
 The unit tests exercise token accounting and document boundaries. The local
-integration test requires all four cached revisions and the multiview-v4
-Meiji videos. It encodes a real window with each official processor and checks
+integration test requires all four cached revisions and the camera 0 video of
+clip 000 in `data/tennis_multiview/matches/match_001`. It encodes a real window with each official processor and checks
 the final labels and two raw CPT documents.
 
 ```bash

@@ -42,14 +42,15 @@ readerは以下のschemaを明示的に受け付ける。未知version・checksu
 未保存のoptional component・RGB欠損は明示する。配置rowと人物IDを結びつけるidentityが無い場合は推測せず停止する。
 coordinate decoderは`motion_alignment/mesh_placement.py`の保存変換に従い、center / scale適用済みvertexへscaleやhip offsetを二重適用しない。
 
-2026-10-04の現物調査では、`data/tennis_multivew`のclip manifestはファイル76件（Meiji 57件、放送の`dataset` / `curated_ball_v1`各9件、tennis 1件）。公開体系別の実ファイル数であり、独立source数・GVHMR学習量ではない。旧annotation marker 1件はあり、採用component storeの`scene.json`は無かった。`outputs/tennis_scene`にはindex 5件、そのうちGVHMR / placement保存3件（2026-09-27の**同じ**Meiji実clip: 3 camera・1010 frame・2人）。これらは履歴snapshotであり、現在のproduction pipeline実行済みとは扱わない。
+試合の採用済み再構成を確認するには `data/tennis_multiview/matches/<match_id>/clips/<clip_id>/scene/scene.json` を開く。
+[試合内の採用中の再構成](../../../tennis_scene/README.md#試合内の採用中の再構成)
 `data/ACCAD`の252 npzは現行PLCS single_objectのmotion sourceであり、GVHMR学習datasetと同一視しない。
 
 ## 検証
 
 ```bash
 OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 \
-/home/kamimura/projects/tennis-lab/.venv/bin/python -m pytest -n 2 \
+.venv/bin/python -m pytest -n 2 \
   tests/unit/submodules/visualization/review \
   tests/unit/utils/configuration/test_inventory.py \
   tests/e2e/development/test_configuration_audit.py

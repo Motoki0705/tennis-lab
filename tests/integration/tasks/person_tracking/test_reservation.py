@@ -31,10 +31,11 @@ def test_reservation_chooses_longest_unused_per_video_and_records_exclusions() -
 
 
 def test_evaluated_reservation_cannot_be_changed(tmp_path: Path) -> None:
-    path = tmp_path / 'data/tennis_multiview/processed/meiji_3cam/dataset/annotations/player_association/unseen_protocol.json'
+    dataset = tmp_path / 'association_dataset'
+    path = dataset / 'annotations/player_association/unseen_protocol.json'
     path.parent.mkdir(parents=True)
     content = json.dumps({'evaluation_attempts': 1, 'tuning_complete': False, 'status': 'reserved_not_labelled'})
     path.write_text(content)
     with pytest.raises(ValueError, match='zero evaluations'):
-        benchmark().reserve(tmp_path, tmp_path / 'report')
+        benchmark().reserve(tmp_path, dataset, tmp_path / 'report')
     assert path.read_text() == content and not (tmp_path / 'report').exists()
