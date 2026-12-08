@@ -14,6 +14,8 @@ from src.tennis_scene.pipeline.runtime.cpu_workers import finish_interrupt_clean
 from src.utils.checksum import dual_sha256
 from src.utils.io import utc_now_iso, write_json_atomic
 
+from .deadline import announce_stage
+
 
 @dataclass(frozen=True)
 class StageResult:
@@ -49,7 +51,12 @@ class MatchProgress:
             raise ValueError(f"Match stage output must be a regular file: {relative}")
         return relative
 
+    def complete(self, name: str) -> bool:
+        status: str | None = self.document["stages"].get(name, {}).get("status")
+        return status == "complete"
+
     def run(self, name: str, action: Callable[[], StageResult]) -> dict[str, Any]:
+        announce_stage(name, self.path.parent)
         stages = self.document["stages"]
         previous = stages.get(name)
         if previous and previous["status"] == "complete":

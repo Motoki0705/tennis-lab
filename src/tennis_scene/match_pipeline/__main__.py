@@ -7,6 +7,7 @@ import json
 import logging
 import os
 import shutil
+import sys
 from functools import partial
 from pathlib import Path
 
@@ -19,7 +20,6 @@ from src.tasks.base.annotation.worker_decision import load_worker_decision
 from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
 from src.tennis_scene.human_annotation.export import ExportSettings
 from src.tennis_scene.match_layout import MatchLayout
-from src.tennis_scene.match_manifest import generate_match_manifest
 from src.tennis_scene.multiview_scene.configuration import MultiviewSceneConfig
 from src.tennis_scene.pipeline.orchestration.clip_inputs import prepare_video_inputs
 from src.tennis_scene.pipeline.orchestration.orchestrator import TennisSceneOrchestrator
@@ -40,6 +40,13 @@ from src.utils.configuration.output_layout import register_output_resolvers
 from src.utils.paths import PROJECT_ROOT
 
 from .ball import annotate_ball
+from .deadline import (
+    DEFAULT_SECONDS,
+    STAGE_TIMEOUT,
+    WORKER_FD,
+    announce_stage,
+    supervise,
+)
 from .events import annotate_events
 from .geometry import (
     bind_court,
@@ -50,7 +57,8 @@ from .geometry import (
     seed_courts,
 )
 from .inputs import export_media, input_snapshot, media_plans, prepare_inputs
-from .progress import MatchProgress, StageResult
+from .progress import MatchProgress
+from .publication import publish_match, verify_published_match
 from .reconstruction import (
     adopt_tracked_scenes,
     build_tracked_scenes,
@@ -117,31 +125,27 @@ def pipeline_config(
     return cfg
 
 
-def _manifest(output: MatchLayout) -> StageResult:
-    return StageResult(
-        (output.manifest_json, output.checksums), generate_match_manifest(output.root)
-    )
-
-
 def _run(
     args: argparse.Namespace,
     *,
     source: MatchLayout,
-    output: MatchLayout,
+    destination: MatchLayout,
     external_assets: Path | None,
 ) -> dict:
-    if source.match_id != output.match_id or (
-        output.root.is_relative_to(source.root)
-        or source.root.is_relative_to(output.root)
+    if source.match_id != destination.match_id or (
+        destination.root.is_relative_to(source.root)
+        or source.root.is_relative_to(destination.root)
     ):
         raise ValueError("Output must be a separate directory with the same match ID")
-    workspace = output.root.with_name(f".{output.match_id}-build")
+    workspace = destination.root.with_name(f".{destination.match_id}-build")
     if (
         workspace.is_symlink()
         or workspace.is_relative_to(source.root)
         or source.root.is_relative_to(workspace)
     ):
         raise ValueError("Match build workspace must be separate from the source")
+    announce_stage("preflight", workspace)
+    output = MatchLayout(workspace / "working" / destination.match_id)
     settings = ExportSettings(
         output.root,
         args.export_fps,
@@ -172,11 +176,12 @@ def _run(
     storage_bytes = args.annotation_storage_mib * 1024**2
 
     with store_lock(workspace, ".build.lock"):
+        announce_stage("input_validation", workspace)
         project, fingerprints = input_snapshot(source, args.clip)
         if (
             not (workspace / "progress.json").is_file()
-            and output.root.exists()
-            and any(output.root.iterdir())
+            and destination.root.exists()
+            and any(destination.root.iterdir())
         ):
             raise ValueError(
                 "Output already contains files without a match build receipt"
@@ -205,18 +210,26 @@ def _run(
                 "storage_bytes": storage_bytes,
             },
         }
-        state = MatchProgress(workspace / "progress.json", output.root.parent, identity)
-        output.root.mkdir(exist_ok=True)
+        state = MatchProgress(
+            workspace / "progress.json", destination.root.parent, identity
+        )
+        publication = partial(publish_match, output, destination, workspace)
+        if state.complete("manifest"):
+            state.run("manifest", publication)
+            return verify_published_match(destination)
+        output.root.mkdir(parents=True, exist_ok=True)
         state.run(
             "match_inputs",
             lambda: prepare_inputs(source, output, project, fingerprints),
         )
+        announce_stage("media_plan", workspace)
         for plan in media_plans(output, settings):
             state.run(
                 f"media/{plan.clip_name}",
                 partial(export_media, plan, settings, workspace),
             )
 
+        announce_stage("clip_inputs", workspace)
         clips = prepare_video_inputs(output.root)
         implementation = orchestrator.code_identity
         court_work = workspace / "court"
@@ -334,7 +347,7 @@ def _run(
             "player_identity",
             lambda: link_identities(output, clips, runtime, implementation),
         )
-        summary: dict = state.run("manifest", lambda: _manifest(output))
+        summary: dict = state.run("manifest", publication)
         return summary
 
 
@@ -405,7 +418,7 @@ def main(argv: list[str] | None = None) -> int:
         summary = _run(
             args,
             source=MatchLayout(paths.declared("match_directory").path),
-            output=MatchLayout(paths.declared("output").path),
+            destination=MatchLayout(paths.declared("output").path),
             external_assets=None
             if external is None
             else paths.declared("external_assets").path,
@@ -417,5 +430,21 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
+def _entrypoint() -> int:
+    fd = os.environ.get(WORKER_FD)
+    if fd is not None:
+        os.set_inheritable(int(fd), False)
+        return main()
+    try:
+        limit = int(os.environ.get(STAGE_TIMEOUT, DEFAULT_SECONDS))
+    except ValueError:
+        limit = 0
+    if limit < 1:
+        raise SystemExit(f"{STAGE_TIMEOUT} must be a positive integer")
+    return supervise(
+        [sys.executable, "-m", "src.tennis_scene.match_pipeline", *sys.argv[1:]], limit
+    )
+
+
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(_entrypoint())

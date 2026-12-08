@@ -30,10 +30,12 @@ from src.tennis_scene.pipeline.runtime.runner import PlanExecutor
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.tennis_scene.pipeline.video_court.diagnostics import (
     DriftReference,
+    clip_report,
     load_video_drift,
 )
 from src.tennis_scene.pipeline.video_court.drift_build import build_video_drift
 from src.tennis_scene.pipeline.video_court.estimator import PROFILE, sample_indices
+from src.tennis_scene.pipeline.video_court.policy import require_accepted_drift
 from src.tennis_scene.pipeline.video_court.prepare import prepare_video_court
 from src.tennis_scene.pipeline.video_court.store import (
     VideoCourtArtifact,
@@ -249,7 +251,7 @@ def build_court(
         raise ValueError(f"Shared court estimation failed for cameras: {failed}")
     sources = tuple(clip.media.source for clip in clips)
     frames = {
-        source.clip_id: list(sample_indices(source.num_frames, [4], 5))
+        source.clip_id: list(sample_indices(source.num_frames, [1, 3, 7, 8, 9], 10))
         for source in sources
     }
     drift = build_video_drift(
@@ -261,6 +263,19 @@ def build_court(
         provenance={"implementation": code},
         workers=4,
     )
+    for camera_id, camera in common.cameras.items():
+        for source in sources:
+            report = require_accepted_drift(
+                camera,
+                source.clip_id,
+                clip_report(drift, camera_id, source.clip_id),
+                runtime.video_court_unobservable_policy,
+                artifact_digest=common.digest,
+                drift_digest=drift.drift.digest,
+            )
+            LOG.info(
+                "Shared court %s/%s: %s", source.clip_id, camera_id, report["status"]
+            )
     pointer = match.shared_scene_dir / "court.json"
     write_json_atomic(
         pointer,

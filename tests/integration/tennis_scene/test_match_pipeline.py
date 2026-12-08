@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import shutil
+import sys
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -29,6 +30,8 @@ from src.tennis_scene.match_manifest import verify_match_manifest
 from src.tennis_scene.match_pipeline import __main__ as command
 from src.tennis_scene.match_pipeline import events as event_stage
 from src.tennis_scene.match_pipeline import geometry as geometry_stage
+from src.tennis_scene.match_pipeline import publication
+from src.tennis_scene.match_pipeline.deadline import supervise
 from src.tennis_scene.match_pipeline.events import EventEstimate, make_annotation
 from src.tennis_scene.match_pipeline.progress import StageResult
 from src.tennis_scene.pipeline.components.events.event_detection import (
@@ -204,6 +207,7 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
     source = MatchLayout(tmp_path / "match_001")
     output = MatchLayout(tmp_path / "output" / "match_001")
     workspace = output.root.parent / ".match_001-build"
+    working = MatchLayout(workspace / "working" / output.match_id)
     _source(source)
     original = {
         p.relative_to(source.root): p.read_bytes()
@@ -211,7 +215,7 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
         if p.is_file()
     }
     calls: list[str] = []
-    state = {"interrupt": True}
+    state = {"interrupt": True, "interrupt_linking": True}
     monkeypatch.setenv("TENNIS_RUN_ID", "fixture")
     monkeypatch.setenv("TENNIS_GPU_RESOURCE", "all")
     monkeypatch.setenv("TENNIS_LAB_DINO_EXTENSION", shutil.which("true") or "/bin/true")
@@ -280,7 +284,7 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
     def prepare_court(config, resolver, **_options):
         request = json.loads(config.request.read_bytes())
         assert (
-            resolver.resolve(PathRole.DATA, request["match_directory"]) == output.root
+            resolver.resolve(PathRole.DATA, request["match_directory"]) == working.root
         )
         assert set(request["candidate_manifests"]) == set(CAMERAS)
         for camera, ref in request["candidate_manifests"].items():
@@ -298,11 +302,30 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
 
     monkeypatch.setattr(command, "build_court", build_court)
     monkeypatch.setattr(geometry_stage, "prepare_video_court", prepare_court)
+
+    def sample(frame_count, numerators, denominator):
+        assert (frame_count, numerators, denominator) == (3, [1, 3, 7, 8, 9], 10)
+        return (1,)
+
+    def drift(*_, frame_plan, **__):
+        assert frame_plan == {
+            camera: {working.clip_id(name): [1] for name in CLIPS} for camera in CAMERAS
+        }
+        return SimpleNamespace(drift=SimpleNamespace(digest="d" * 64))
+
+    monkeypatch.setattr(geometry_stage, "sample_indices", sample)
+    monkeypatch.setattr(geometry_stage, "build_video_drift", drift)
     monkeypatch.setattr(
         geometry_stage,
-        "build_video_drift",
-        lambda *_, **__: SimpleNamespace(drift=SimpleNamespace(digest="d" * 64)),
+        "clip_report",
+        lambda *_: {
+            "status": "failed",
+            "frames": [
+                {"frame_index": 1, "status": "failed", "reason": "drift_unobservable"}
+            ],
+        },
     )
+    monkeypatch.setattr(publication, "_court_files", lambda _: set())
 
     # These steps normally need the learned models and camera calibration.
     for stage in (
@@ -367,11 +390,24 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
         assert options["camera_sides"] == {"cam0": -1, "cam1": 1, "cam2": 1}
         if state["interrupt"]:
             raise RuntimeError("fixture interruption")
-        return event_stage.annotate_events(layout, clip, workspace, **options)
+        result: StageResult = event_stage.annotate_events(layout, clip, workspace, **options)
+        return result
 
-    def link(_layout, clips, _runtime, _code) -> StageResult:
+    def link(layout, clips, _runtime, _code) -> StageResult:
         calls.append("link_identities")
-        assert all(output.ball_events_json(name).exists() for name in CLIPS)
+        assert all(layout.ball_events_json(name).exists() for name in CLIPS)
+        if state["interrupt_linking"]:
+            root = layout.clip_scene_dir(CLIP)
+            for name in (
+                "components/old/descriptor.json",
+                "configs/old.yaml",
+                "exports/old.npz",
+                ".scene.lock",
+            ):
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b"prior generation")
+            raise RuntimeError("fixture interrupted linking")
         return StageResult(
             tuple(
                 file for clip in clips for file in _install_scene(clip, v2_scene).files
@@ -418,15 +454,28 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
     assert all(not seed.model_accepted for seed in seeds)
     assert sum(row["matrix"] is None for row in manifest["candidates"]) == len(CLIPS)
     np.testing.assert_array_equal(seeds[0].matrix, [[1, 0, 11], [0, 1, 7], [0, 0, 1]])
-    media = output.clip_video(CLIP, camera)
+    media = working.clip_video(CLIP, camera)
     rgb = read_video_frame(media, 0).frame[..., ::-1]
     assert manifest["provenance"]["source_frames"][f"{clip_ids[0]}/0"] == {
         "media_sha256": dual_sha256(media),
         "rgb_sha256": hashlib.sha256(rgb.tobytes()).hexdigest(),
     }
     state["interrupt"] = False
+    assert command.main(args) == 1
+    assert (
+        json.loads(ledger.read_text())["stages"]["player_identity"]["reason"]
+        == "fixture interrupted linking"
+    )
+    assert not output.root.exists()
+    state["interrupt_linking"] = False
     assert command.main(args) == 0
     assert verify_match_manifest(output.root)["clips"] == len(CLIPS)
+    assert (working.clip_scene_dir(CLIP) / "components/old/descriptor.json").is_file()
+    assert not (output.clip_scene_dir(CLIP) / "components/old").exists()
+    assert not (output.clip_scene_dir(CLIP) / "configs/old.yaml").exists()
+    assert not (output.clip_scene_dir(CLIP) / "exports/old.npz").exists()
+    assert not list(output.root.rglob("*.lock"))
+    assert command.main(args) == 0
     adopted, *_ = read_annotated_match(output.root, verify_exports=True).clips
     assert [(event.source_event_id, event.frame) for event in adopted.events] == [
         ("serve", 0),
@@ -449,6 +498,7 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
         "adopt_tracked_scenes",
         "publish_events",
         "link_identities",
+        "link_identities",
     ]
     estimate = read_event_annotation(output.ball_events_json(CLIP))
     assert estimate.point_outcome.terminal_cause == "net_error"
@@ -469,3 +519,18 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
     output.clip_video(CLIP, "cam2").write_bytes(b"changed")
     assert command.main(args) == 1
     assert calls.count("annotate_ball") == len(CLIPS)
+
+
+def test_stage_deadline_records_timed_out_worker(tmp_path: Path) -> None:
+    worker = (
+        "from pathlib import Path; from sys import argv; from time import sleep; "
+        "from src.tennis_scene.match_pipeline.deadline import announce_stage; "
+        "announce_stage('shared_court', Path(argv[1])); sleep(30)"
+    )
+    assert supervise([sys.executable, "-c", worker, str(tmp_path)], 2.0) == 124
+    (receipt,) = (tmp_path / "timeouts").glob("*.json")
+    record = json.loads(receipt.read_bytes())
+    assert record["stage"] == "shared_court"
+    assert record["status"] == "failed"
+    assert record["error_type"] == "StageTimeout"
+    assert "2-second deadline" in record["reason"]

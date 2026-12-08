@@ -78,7 +78,7 @@ def prepare_inputs(
         output.relative(destination)
         if not destination.exists():
             destination.parent.mkdir(parents=True, exist_ok=True)
-            with TemporaryDirectory(prefix=".copy-", dir=destination.parent) as staging:
+            with TemporaryDirectory(prefix=".copy-", dir=output.root.parent) as staging:
                 temporary = Path(staging) / destination.name
                 shutil.copyfile(source.root / relative, temporary)
                 if dual_sha256(temporary) != digest:

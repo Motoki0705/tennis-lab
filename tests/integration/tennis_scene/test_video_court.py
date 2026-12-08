@@ -519,7 +519,8 @@ def test_corrupt_or_wrong_parent_drift_never_reverts_to_embedded_reports(tmp_pat
     assert pipeline.last_receipt['status'] == 'failed'
 
 
-def test_drift_preparation_uses_exact_plan_and_preserves_common_artifact(tmp_path, monkeypatch):
+@pytest.mark.parametrize('workers', (1, 2))
+def test_drift_preparation_uses_exact_plan_and_preserves_common_artifact(tmp_path, monkeypatch, workers):
     from dataclasses import asdict
 
     from src.tasks.court_detection.geometry.video_drift import DriftConfig
@@ -534,11 +535,25 @@ def test_drift_preparation_uses_exact_plan_and_preserves_common_artifact(tmp_pat
         calls.append((path, frame, camera['camera_id']))
         return {**template, 'frame_index': frame}
 
+    class Pool:
+        def __init__(self, *, max_workers, mp_context):
+            assert max_workers == 2
+            assert mp_context.get_start_method() == 'spawn'
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            pass
+
+        map = staticmethod(map)
+
     monkeypatch.setattr(drift_build, '_measure', measure)
+    monkeypatch.setattr(drift_build, 'ProcessPoolExecutor', Pool)
     plan = {camera: {clip: [3, 7] for clip in CLIPS} for camera in CAMERAS}
     before = base.digest
     result = drift_build.build_video_drift(base, tuple(sources), frame_plan=plan, directory=tmp_path / 'drift',
-                                           provenance={'unit': 'exact frame selection'}, config=DriftConfig())
+                                           provenance={'unit': 'exact frame selection'}, config=DriftConfig(), workers=workers)
     assert len(calls) == 12
     assert result.digest == before
     assert result.drift_cameras['cam0']['protocol']['settings'] == asdict(DriftConfig())
