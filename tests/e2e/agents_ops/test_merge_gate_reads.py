@@ -98,7 +98,7 @@ def test_ci_rollups_are_shared_only_within_one_observation(
 def bind_task_adoption(gate_env: GateEnv, issue: int) -> None:
     p = gate_env.review.p
     proposals = importlib.import_module("parent.proposals")
-    model = importlib.import_module("opsreport.proposals")
+    model = importlib.import_module("issues.report_proposals")
     adoption = importlib.import_module("issues.adoption")
     text, _ = model.render_proposals(
         [

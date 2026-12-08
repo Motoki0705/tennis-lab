@@ -384,7 +384,6 @@ class Retrieval:
         round_id: str,
         journal_dir: Path,
         *,
-        ops_memory_sha: str | None = None,
         timeout: float = 45,
         max_source_bytes: int = MAX_SOURCE_BYTES,
     ) -> None:
@@ -397,9 +396,8 @@ class Retrieval:
                 "timeout and source byte limit must be positive and finite"
             )
         self.base_sha = base_sha
-        self.ops_memory_sha = ops_memory_sha if ops_memory_sha is not None else base_sha
-        if not SHA.fullmatch(base_sha) or not SHA.fullmatch(self.ops_memory_sha):
-            raise ValueError("base_sha and ops_memory_sha must be full commit SHAs")
+        if not SHA.fullmatch(base_sha):
+            raise ValueError("base_sha must be a full commit SHA")
         if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository):
             raise ValueError("repository must be owner/name on github.com")
         if not re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", round_id):
@@ -410,16 +408,14 @@ class Retrieval:
         self.repository = repository
         self.round_id = round_id
         self.command = CommandReader(self.repo, timeout, max_source_bytes)
-        for sha in {base_sha, self.ops_memory_sha}:
-            if self.command.git("cat-file", "-t", sha).strip() != b"commit":
-                raise ValueError("revision is not a commit")
+        if self.command.git("cat-file", "-t", base_sha).strip() != b"commit":
+            raise ValueError("revision is not a commit")
         self.journal = Journal(
             journal_dir,
             {
                 "schema_version": 1,
                 "round_id": round_id,
                 "base_sha": base_sha,
-                "ops_memory_sha": self.ops_memory_sha,
                 "repository": repository,
             },
         )

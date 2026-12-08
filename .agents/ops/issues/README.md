@@ -23,7 +23,7 @@
 この分類ラベルの付与から実行承認・担当予約は生成しない。既存の実行根拠・停止・レビュー・merge条件を維持し、
 `needs-human` は引き続き人間の承認待ちを意味する。提案のラベル操作・本文編集は承認にならない。
 改善提案の正本・公開・会話判断・取り出し・期限は [終了時改善](../parent/README.md#終了時の改善提案) を参照する。
-親CLIの担当・委任・worker起動、dispatcher/supervisor、本文補足、Project表示、ops-report/triageの作業対象から提案を除外する。
+親CLIの担当・委任・worker起動、dispatcher/supervisor、本文補足、Project表示の作業対象から提案を除外する。
 
 | 利用場面 | テンプレート |
 |---|---|
@@ -129,14 +129,13 @@ repo:Motoki0705/tennis-lab is:issue is:open -label:"issue:parent" -label:"issue:
 | issues API・親CLI | `family` のroot/子、`GitHub.issue` の明示対象を拒否。`issue_rows` は列挙から除外。作業draftのラベルとしても指定不可 |
 | dispatcher・提案整理 | 全open/all列挙から除外。`is_container`/guardも拒否し、正式関係・依存への混入はエラー |
 | 補足追加・issue-labeler workflow | 自動イベントのjob条件で除外。手動入口は最新Issueを再取得し、書込/agent起動より前に除外 |
-| ops-reportの履歴・triage・採否収集 | `shell.gh_list` がラベルと本文を取得して除外。organizationは上の共通列挙を使用 |
 | project_progress | 正式treeの読取・Projectへの登録/同期対象で拒否。別Project itemは成果の分母に入れない |
 | worker_status・board | GitHub snapshot/担当同期は共通 `GitHub.issue/family` から読む。ローカル表示はその入口で登録された親registryだけを使用 |
 | herdr_labels | GitHub Issue列挙を行わず、共通の親CLIが検証して担当登録したregistryを使用 |
 | ラベル整理CLI | open Issueの列挙から除外 |
 
-旧 `weekly-report` のunit/コードは撤去済み。現行はops-reportであり、再導入を防ぐ検査と移行手順も
-[ops-report](../ops-report/README.md) にある。
+運用レポート（ops-report）・triageと旧 `weekly-report` のunit/コードは撤去済み。ホストに残るunitの扱いは
+[撤去済みunit](../ops_control/README.md#撤去済みunit) にある。既存の `ops-report` レポートissueは記録容器として除外を続ける。
 証拠コメントや既存permalinkを明示的に読む汎用の資料取得APIは、作業候補化せず閲覧できる。
 
 ## 親issueの補足追加状態
@@ -334,8 +333,8 @@ parent_body = render_parent_body(
 親・子の `render` specでは役割ラベルを生成するため、任意の `labels` への4種の役割ラベルの混入を拒否する。
 
 レポート経由でも、親は**レポートissueではなく開発用の親issue**。採用、Issue整理、人間合意、自律着手の根拠を
-区別する。既存の手動親は `tl parent receive-proposal --help`、未担当の採用提案は
-[triage](../ops-report/README.md#採用提案の自動issue化) が扱う。書式・重複検出には以下を使う。
+区別する。既存の手動親は `tl parent receive-proposal --help` で受け取る。未担当の採用提案を起票していたtriageは
+撤去済みで、レポート本文は [report_proposals.py](report_proposals.py) が解析する。書式・重複検出には以下を使う。
 
 1. `render_child_body(..., source=ProposalSource(proposal_id, report_number, option))` を使う。
    提案IDは周期に依存しない不透明なASCII tokenとして受け取り、ID生成はレポート側に任せる。
@@ -364,6 +363,8 @@ parent_body = render_parent_body(
 
 ## triageによる出典と復旧契約
 
+triageは撤去済み。この節は既存issueに残る出典markerの書式で、親CLIの出典検査と下記の共通APIが読み続ける。
+
 `render_standalone_body(sections)` は子の具体的な必須節・Acceptanceを持ち、親参照を持たない単独作業の本文を生成する。
 triageはrole=standaloneにだけ `ai-proposed` と `STANDALONE_LABEL` を付ける。
 人間が単独テンプレートで起票する本文は自由形式で、親・子の必須節を要求しない。
@@ -390,7 +391,6 @@ anchorが別の正式親へ移っても、元の親・分割子の出典は対�
 `plan_sha256` と `node` は、作成応答を失ったときに同じ計画のissueを全open/closed状態から復旧する識別子。
 actor/sessionの所有権を表さない。既存作業をreuseするときは内容・タイトル・state・正式親・labelsを保持し、
 出典markerと元提案の出典節だけを追加する。他の提案で索引済みのissueや取消された作業へ無断で統合しない。
-計画の保存・書込前の再照合・中断復旧の手順は上記triage READMEを正本とする。
 
 ## CLIと整合検査
 

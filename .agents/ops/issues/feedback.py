@@ -308,7 +308,6 @@ def render_issue(repo: str, period: Period, items: Sequence[dict[str, Any]]) -> 
         marker(FEEDBACK_PREFIX, period.fields())
         + "\n\n親が運用中に観測した改善点と根拠を集約します。"
         f"追記は [CLIの手順]({root}/parent-session/references/feedback.md) に従って行ってください。"
-        f"項目に取り組む手順は [parent-feedbackスキル]({root}/parent-feedback/SKILL.md) を参照してください。"
         "\n\n## 項目一覧（コメントから自動更新）\n\n"
         "| 項目ID | 要約 | 領域 | 共感数 | 観測した親 | 取り組み先 |\n"
         "| --- | --- | --- | ---: | --- | --- |\n"

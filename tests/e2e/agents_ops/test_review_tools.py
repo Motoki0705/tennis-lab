@@ -10,10 +10,10 @@ from typing import Any
 
 import pytest
 
-from tests.e2e.agents_ops.test_ops_report_retrieval import (
+from tests.e2e.agents_ops.test_review_retrieval import (
     Scenario,
 )
-from tests.e2e.agents_ops.test_ops_report_retrieval import (
+from tests.e2e.agents_ops.test_review_retrieval import (
     scenario as scenario,
 )
 

@@ -15,7 +15,7 @@ from . import execution
 from .policy import digest
 
 if TYPE_CHECKING:
-    from opsreport.proposals import ParsedProposal
+    from issues.report_proposals import ParsedProposal
 
     from .github import GitHub
     from .session import ParentSession

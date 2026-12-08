@@ -47,7 +47,6 @@ assert Path('/proc/self/comm').read_text().strip() == 'claude'
 raise SystemExit(subprocess.run(sys.argv[1:], check=False).returncode)
 """
     nodes = [
-        "test_ops_report_triage.py::test_adoption_receipt_and_agreement_are_three_distinct_states",
         "test_board_doorbell.py::test_headless_root_hook_uses_native_ancestor_and_rejects_unowned_process",
         "test_herdr_labels.py::test_lifecycle_hook_cannot_claim_an_unrelated_agent_process",
     ]

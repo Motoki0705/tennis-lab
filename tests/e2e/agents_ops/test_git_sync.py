@@ -416,7 +416,7 @@ def test_running_jobs_and_services_neither_defer_nor_stop_the_update(
         SUPERVISOR,
         "tennis-lab-board-web.service",
         "tennis-lab-cleanup.service",
-        "tennis-lab-ops-report.service",
+        "tennis-lab-worktree-cleanup.service",
         "tennis-lab-dispatch-judgement.service",
     ):
         state["units"][unit].update(ActiveState="active", SubState="running")

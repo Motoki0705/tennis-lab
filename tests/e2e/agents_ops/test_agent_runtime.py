@@ -907,7 +907,7 @@ def test_resume_refuses_changed_read_dirs_before_launch(
     assert not (h.root / "rejected").exists()
 
 
-@pytest.mark.parametrize("profile", ["review", "ops_scout"])
+@pytest.mark.parametrize("profile", ["review", "issue_judgement"])
 def test_read_dirs_do_not_change_codex_profile_arguments(
     h: Harness, profile: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:

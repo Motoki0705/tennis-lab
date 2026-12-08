@@ -4,9 +4,6 @@
     {
       "id": "ops-scenarios",
       "files": [
-        "tests/e2e/agents_ops/explain_html/test_authoring.py",
-        "tests/e2e/agents_ops/explain_html/test_browser.py",
-        "tests/e2e/agents_ops/test_adopted_proposal_issues.py",
         "tests/e2e/agents_ops/test_board.py",
         "tests/e2e/agents_ops/test_board_doorbell.py",
         "tests/e2e/agents_ops/test_board_messages.py",
@@ -24,52 +21,6 @@
         "tests/e2e/agents_ops/test_issue_format.py",
         "tests/e2e/agents_ops/test_judgement_execution.py",
         "tests/e2e/agents_ops/test_judgement_sources.py",
-        "tests/e2e/agents_ops/test_ops_report.py",
-        "tests/e2e/agents_ops/test_ops_report_audit.py",
-        "tests/e2e/agents_ops/test_ops_report_ledger.py",
-        "tests/e2e/agents_ops/test_ops_report_memory.py",
-        "tests/e2e/agents_ops/test_ops_report_native.py",
-        "tests/e2e/agents_ops/test_ops_report_reproduction.py",
-        "tests/e2e/agents_ops/test_ops_report_retrieval.py",
-        "tests/e2e/agents_ops/test_ops_report_schedule.py",
-        "tests/e2e/agents_ops/test_ops_report_triage.py",
-        "tests/e2e/agents_ops/test_parent_completion_resume.py",
-        "tests/e2e/agents_ops/test_parent_development.py",
-        "tests/e2e/agents_ops/test_parent_launch.py",
-        "tests/e2e/agents_ops/test_parent_lock_scope.py",
-        "tests/e2e/agents_ops/test_parent_notes.py",
-        "tests/e2e/agents_ops/test_parent_session.py",
-        "tests/e2e/agents_ops/test_parent_storage_split.py",
-        "tests/e2e/agents_ops/test_project_progress.py"
-      ],
-      "paths": [
-        "tests/e2e/agents_ops/test_adopted_proposal_issues.py",
-        "tests/e2e/agents_ops/test_board.py",
-        "tests/e2e/agents_ops/test_board_doorbell.py",
-        "tests/e2e/agents_ops/test_board_messages.py",
-        "tests/e2e/agents_ops/test_board_presence.py",
-        "tests/e2e/agents_ops/test_board_web.py",
-        "tests/e2e/agents_ops/test_ci_watch.py",
-        "tests/e2e/agents_ops/test_cleanup.py",
-        "tests/e2e/agents_ops/test_codex_terminal_clear.py",
-        "tests/e2e/agents_ops/test_dispatcher_judgement.py",
-        "tests/e2e/agents_ops/test_dispatcher_supervisor.py",
-        "tests/e2e/agents_ops/test_environment_isolation.py",
-        "tests/e2e/agents_ops/test_execution_basis.py",
-        "tests/e2e/agents_ops/test_herdr_labels.py",
-        "tests/e2e/agents_ops/test_human_agreement.py",
-        "tests/e2e/agents_ops/test_issue_format.py",
-        "tests/e2e/agents_ops/test_judgement_execution.py",
-        "tests/e2e/agents_ops/test_judgement_sources.py",
-        "tests/e2e/agents_ops/test_ops_report.py",
-        "tests/e2e/agents_ops/test_ops_report_audit.py",
-        "tests/e2e/agents_ops/test_ops_report_ledger.py",
-        "tests/e2e/agents_ops/test_ops_report_memory.py",
-        "tests/e2e/agents_ops/test_ops_report_native.py",
-        "tests/e2e/agents_ops/test_ops_report_reproduction.py",
-        "tests/e2e/agents_ops/test_ops_report_retrieval.py",
-        "tests/e2e/agents_ops/test_ops_report_schedule.py",
-        "tests/e2e/agents_ops/test_ops_report_triage.py",
         "tests/e2e/agents_ops/test_parent_completion_resume.py",
         "tests/e2e/agents_ops/test_parent_development.py",
         "tests/e2e/agents_ops/test_parent_launch.py",
@@ -78,6 +29,37 @@
         "tests/e2e/agents_ops/test_parent_session.py",
         "tests/e2e/agents_ops/test_parent_storage_split.py",
         "tests/e2e/agents_ops/test_project_progress.py",
+        "tests/e2e/agents_ops/test_review_reproduction.py",
+        "tests/e2e/agents_ops/test_review_retrieval.py"
+      ],
+      "paths": [
+        "tests/e2e/agents_ops/test_board.py",
+        "tests/e2e/agents_ops/test_board_doorbell.py",
+        "tests/e2e/agents_ops/test_board_messages.py",
+        "tests/e2e/agents_ops/test_board_presence.py",
+        "tests/e2e/agents_ops/test_board_web.py",
+        "tests/e2e/agents_ops/test_ci_watch.py",
+        "tests/e2e/agents_ops/test_cleanup.py",
+        "tests/e2e/agents_ops/test_codex_terminal_clear.py",
+        "tests/e2e/agents_ops/test_dispatcher_judgement.py",
+        "tests/e2e/agents_ops/test_dispatcher_supervisor.py",
+        "tests/e2e/agents_ops/test_environment_isolation.py",
+        "tests/e2e/agents_ops/test_execution_basis.py",
+        "tests/e2e/agents_ops/test_herdr_labels.py",
+        "tests/e2e/agents_ops/test_human_agreement.py",
+        "tests/e2e/agents_ops/test_issue_format.py",
+        "tests/e2e/agents_ops/test_judgement_execution.py",
+        "tests/e2e/agents_ops/test_judgement_sources.py",
+        "tests/e2e/agents_ops/test_parent_completion_resume.py",
+        "tests/e2e/agents_ops/test_parent_development.py",
+        "tests/e2e/agents_ops/test_parent_launch.py",
+        "tests/e2e/agents_ops/test_parent_lock_scope.py",
+        "tests/e2e/agents_ops/test_parent_notes.py",
+        "tests/e2e/agents_ops/test_parent_session.py",
+        "tests/e2e/agents_ops/test_parent_storage_split.py",
+        "tests/e2e/agents_ops/test_project_progress.py",
+        "tests/e2e/agents_ops/test_review_reproduction.py",
+        "tests/e2e/agents_ops/test_review_retrieval.py",
         "tests/conftest.py",
         "tests/README.md",
         ".agents/ops/**",
@@ -88,7 +70,7 @@
         "tests/e2e/agents_ops/**",
         "tests/support/agents_ops/**"
       ],
-      "reason": "Independent AI operations: board/HTTP delivery, parent authorization and recovery, dispatcher, Projects, Herdr and report publication. Preserve real process/Git/DB scenarios on related changes; keep merge gate and GPU queue always-run (#1544).",
+      "reason": "Independent AI operations: board/HTTP delivery, parent authorization and recovery, dispatcher, Projects, Herdr and the review retrieval tools. Preserve real process/Git/DB scenarios on related changes; keep merge gate and GPU queue always-run (#1544).",
       "owner": "Motoki0705"
     },
     {
@@ -295,34 +277,11 @@
       "owner": "Motoki0705"
     },
     {
-      "id": "dsh-runtime",
-      "files": [
-        "tests/e2e/dsh/test_events.py",
-        "tests/e2e/dsh/test_headless.py",
-        "tests/e2e/dsh/test_runner.py",
-        "tests/e2e/dsh/test_runtime.py"
-      ],
-      "paths": [
-        "tests/e2e/dsh/test_events.py",
-        "tests/e2e/dsh/test_headless.py",
-        "tests/e2e/dsh/test_runner.py",
-        "tests/e2e/dsh/test_runtime.py",
-        "tests/conftest.py",
-        "tests/README.md",
-        "tools/dsh/**",
-        "tests/e2e/dsh/**"
-      ],
-      "reason": "Pinned dsh Node runtime, headless configuration and worktree runner isolation are independent developer tooling; manual session-state acceptance is unchanged (#1544).",
-      "owner": "Motoki0705"
-    },
-    {
       "id": "agent-skills",
       "files": [
-        "tests/e2e/skills/test_codex_scheduled_followup.py",
         "tests/e2e/skills/test_research_session.py"
       ],
       "paths": [
-        "tests/e2e/skills/test_codex_scheduled_followup.py",
         "tests/e2e/skills/test_research_session.py",
         "tests/conftest.py",
         "tests/README.md",
@@ -331,7 +290,7 @@
         ".github/ISSUE_TEMPLATE/**",
         "scripts/lit_search.py"
       ],
-      "reason": "Heartbeat entrypoints and research-session templates/offline literature helper are skill-specific operational contracts (#1544).",
+      "reason": "Research-session templates and the offline literature helper are skill-specific operational contracts (#1544).",
       "owner": "Motoki0705"
     },
     {
@@ -749,8 +708,7 @@
         "tests/**/*.mjs",
         "tests/**/*.cjs",
         "scripts/ci_metrics/package*.json",
-        ".agents/ops/board/*",
-        ".agents/ops/explain_html/**"
+        ".agents/ops/board/*"
       ],
       "reason": "Existing Node regressions and the self-contained Chromium refresh race require Node/Playwright; run on UI changes and full main requests.",
       "owner": "Motoki0705"
