@@ -10,7 +10,7 @@ import socket
 import subprocess
 import sys
 import tempfile
-from contextlib import closing, suppress
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -196,35 +196,6 @@ def test_native_clear_holds_old_thread_until_multi_parent_resume(
         assert json.loads(read.stdout)["post"]["body"] == post["body"]
         private_output_absent(inbox.stdout + read.stdout, env)
         assert b.modules.receivers.bind_receiver(env)["status"] == "held"
-        notify = importlib.import_module("ci_watch.notify")
-        incident = {
-            "id": "a" * 32,
-            "candidates": [
-                {"number": 100 + parent, "issues": [parent], "branch": ""}
-                for parent in (2, 8)
-            ],
-            "occurrences": [
-                {
-                    "test_id": "tests/test_example.py::test_case",
-                    "workflow": "ci.yml",
-                    "sha": "b" * 40,
-                    "run_id": 123,
-                    "attempt": 1,
-                }
-            ],
-            "recovery": None,
-        }
-        notice = {"id": "c" * 32, "send_key_version": 2}
-        watch = b.home / "watch"
-        watch.mkdir()
-        with closing(notify.WatchStore(watch)) as store:
-            for _ in range(2):
-                notify.notify(env, store, "o/r", incident, notice)
-                notice = store.get("notice", notice["id"])
-                assert [
-                    (item["parent"], item["state"], item["retryable"])
-                    for item in notice["delivery"]["targets"]
-                ] == [(2, "receiver_paused", True), (8, "receiver_paused", True)]
         assert b.modules.receivers.bind_receiver(env)["status"] == "held"
         assert not calls.exists()
         assert w.labels.registry.read_bytes() == registry

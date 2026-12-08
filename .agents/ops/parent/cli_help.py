@@ -158,7 +158,7 @@ def configure(
         "--spec / --*-file の入力は1つだけ - で標準入力から読める。",
         "board / display は共通引数を付けず、操作名の後へ掲示板・表示の引数を渡す（例 tl parent board inbox --unread）。",
         "引数・出力・終了コードは各CLIと同じ。操作の説明は tl parent board --help / tl parent display --help。",
-        "日次jobのimprovement-expireはtimerがtl経由で実行する。.agents/ops/parent/README.md「改善提案の期限」参照。",
+        "improvement-expireの日次timerは撤去済みで、手動で実行する。.agents/ops/parent/README.md「改善提案の期限」参照。",
         "",
     ]
     for reference, title, names in TOPICS:

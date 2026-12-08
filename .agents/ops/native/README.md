@@ -125,7 +125,6 @@ merge controller は merge を確定して保存した後、この service を `
 
 | service | 区切り | 単一所有 |
 |---|---|---|
-| `tennis-lab-dispatch-supervisor.service`（`tl dispatcher supervise`） | reconcile の1周期の後 | supervisor lock |
 | `tennis-lab-board-web.service`（`tl board web`） | 2秒ごとの確認。受付を止め、処理中の要求を終える | `board/web.lock` |
 | `tennis-lab-d-capacity.service`（`tl d-capacity-watchdog`） | 1回の計測の後 | state の `.lock` |
 

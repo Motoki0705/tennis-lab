@@ -1718,12 +1718,6 @@ def _main(args: argparse.Namespace, scope: guidance.Scope, attempt: command_atte
                     for k, r in candidates(source_session).items()
                     if r["proposal"] is None and r["publication"] is None
                 ]
-        if command == "status" and recipient is not None:
-            from board.parent_bells import shared_registry
-            from ci_watch.notify import status as main_ci_status
-
-            if shared_registry(os.environ, store):
-                result.update(main_ci_status(os.environ, recipient, gh.repo, parent))
         if command in {
             "register",
             "summary",

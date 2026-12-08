@@ -1,0 +1,37 @@
+{
+  "baseline": {
+    "checksums_sha256": "8f0b56697256bc0b7eb3d1cda4c99a64c1848e92cb37d64572d140248641d100",
+    "manifest_sha256": "da5fda32774e7668c3976230e737b2911572c994a5a331704d1383529cc6bf6d"
+  },
+  "baseline_inventory_files": 36605,
+  "byte_identical_paths_reused_from_previous_candidate": 36605,
+  "candidate": {
+    "checksums_sha256": "e73d4ce5b4ce3f08ea5de0cd0d951f2641c2ce80f343527f0f98ffcff95cd390",
+    "manifest_sha256": "d2814e8bcf0b7918a311b9922df2e884783fad0b1f136127a6615d3ebe948e2d"
+  },
+  "intermediate_checksums_sha256": "34e3c98de7daa80ad43bc94545d22100199464ee2f8c51e45a4bfdec911e0c5c",
+  "intermediate_inventory_files": 39089,
+  "logical_bytes_removed": 29903379290,
+  "new_inventory_bytes": 7146220,
+  "paths_removed": 2484,
+  "preexisting_orphan_paths": 0,
+  "removed_by_suffix": {
+    ".json": 138,
+    ".npy": 2208,
+    ".npz": 69,
+    ".yaml": 69
+  },
+  "removed_bytes_by_suffix": {
+    ".json": 17866117,
+    ".npy": 15607566568,
+    ".npz": 14266907487,
+    ".yaml": 11039118
+  },
+  "removed_paths_reused_by_inode": 2277,
+  "result_inventory_files": 36605,
+  "runtime_locks_excluded": 69,
+  "runtime_locks_in_candidate": 0,
+  "runtime_locks_in_plan": 0,
+  "source_paths_rechecked": 2694,
+  "write_bytes_upper_bound": 189531891
+}

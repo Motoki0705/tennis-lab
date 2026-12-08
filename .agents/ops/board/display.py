@@ -427,7 +427,6 @@ def snapshot(env: Mapping[str, str]) -> dict[str, Any] | None:
 def _contexts(
     env: Mapping[str, str], identity: str
 ) -> tuple[dict[str, Any] | None, str]:
-    from ci_watch.notify import hook_notice
     from lib.ops_review.progression_notify import notifications
 
     store = registry_store(env)
@@ -462,8 +461,6 @@ def _contexts(
                 f"[worker-result] {worker_notifications.label(workers)}。"
                 f"tl parent {scope}--parent {parent} status で確認。"
             )
-    if main_ci := hook_notice(env, identity):
-        lines.append(main_ci)
     board = _snapshot(env, identity, allow_unassigned=True)
     if active_assignments_for(registry(env), identity) != active:
         raise BoardError("parent assignments changed while preparing hook context")
