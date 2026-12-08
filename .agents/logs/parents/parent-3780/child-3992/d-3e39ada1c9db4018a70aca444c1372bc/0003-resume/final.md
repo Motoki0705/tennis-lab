@@ -1,0 +1,5 @@
+変換後の39,089ファイルと変換前の36,605ファイルの目録検証が通り、候補69クリップを標準APIで読み込めました。承認された326件の置換だけが入り、対象欄の旧文言は0件です。レビューは入力ハッシュ38欄だけが変わり、全69ポイントの終了原因が一致しました。配列・映像もSHA-256で照合済みです。[#3992 の検証記録](https://github.com/Motoki0705/tennis-lab/issues/3992#issuecomment-7513606109)
+
+対照DBは統計3,412セルとWeb検証を完了しました。表の書き出しが先頭1表で止まる不具合を修正し、対照・候補の全表出力を起動しました。学習入力の再準備と適用dry-runも起動済みです。再開後に結果を比較し、記録専用PRにまとめます。
+
+PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"local","job_ids":["20261208T100745Z_308364412567_i3992-baseline-web-all-tables","20261208T100745Z_a98ca1103a6a_i3992-candidate-web-all-tables","20261208T100745Z_9a1ed4774006_i3992-preparation-equivalence","20261208T100745Z_f56c05c3937b_i3992-apply-dry-run"]},"pr":null,"head":null,"verification":[{"status":"passed","summary":"固定main 259f5a4fffcb65d1ecedfbc5f70446b4c9176ad4で変換前36605ファイルと候補39089ファイルの目録検証が通り、標準APIで候補69クリップを読み込み"},{"status":"passed","summary":"注釈69本のバイト比較、326件の限定置換と残存0件、レビュー38ハッシュと終了原因69ポイント、配列・映像のSHA-256を照合"},{"status":"passed","summary":"対照の統計3412セルとWeb検証に成功。表一覧と書き出し結果の一致を検査する処理を追加"},{"status":"not_run","summary":"両DBの全表とWeb出力の比較、学習入力の比較、適用dry-runの結果はローカルジョブから受領する"}]}
