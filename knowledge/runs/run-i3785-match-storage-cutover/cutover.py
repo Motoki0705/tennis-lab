@@ -11,6 +11,7 @@ import stat
 import subprocess
 from collections import Counter
 from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -393,28 +394,24 @@ def require_closed_tree(
             )
 
 
-def require_complete_mirror(d: Volume, e: Volume) -> None:
-    for volume in d, e:
-        real_directory(volume.root / MATCH, volume.mount)
-    for basename in ("manifest.json", "SHA256SUMS"):
-        local = d.root / MATCH / basename
-        mirror = e.root / MATCH / basename
-        if (
-            local.is_symlink()
-            or mirror.is_symlink()
-            or not mirror.is_file()
-            or local.read_bytes() != mirror.read_bytes()
-        ):
-            raise ValueError("Eの試合の目録とチェックサムを先にDと照合してください")
-    checksums = (d.root / MATCH / "SHA256SUMS").read_text().splitlines()
-    declared = {line.split("  ", 1)[1] for line in checksums}
-    actual = {
-        name
-        for name, entry in snapshot(e.root / MATCH).entries.items()
-        if entry["kind"] == "file"
-    }
-    if actual != declared | {"SHA256SUMS"}:
-        raise ValueError("Eの試合のファイル集合がDのチェックサム一覧と異なります")
+@contextmanager
+def verified_mirror(d: Volume, e: Volume) -> Iterator[None]:
+    from src.tennis_scene.match_layout import MatchLayout, match_lock
+    from src.tennis_scene.match_manifest import verify_match_manifest
+
+    local = MatchLayout(d.root / MATCH)
+    mirror = MatchLayout(e.root / MATCH)
+    real_directory(local.root, d.mount)
+    real_directory(mirror.root, e.mount)
+    with match_lock(local, exclusive=False), match_lock(mirror, exclusive=False):
+        for volume, layout in ((d, local), (e, mirror)):
+            try:
+                verify_match_manifest(layout.root)
+            except (OSError, ValueError) as error:
+                raise ValueError(f"{volume.name} の試合を検証できません: {error}") from error
+        if local.checksums.read_bytes() != mirror.checksums.read_bytes():
+            raise ValueError("D/Eの試合のSHA256SUMSが異なります")
+        yield
 
 
 def stage2(
@@ -440,7 +437,6 @@ def stage2(
             for p in paths
         ):
             raise ValueError("第1段の操作を先に終えてください")
-        require_complete_mirror(d, e)
         require_closed_tree(d, set(STAGE2_D_FILES) | {BENCHMARKS}, STAGE2_D_EMPTY)
         require_closed_tree(e, set(STAGE2_E_FILES), STAGE2_E_EMPTY)
 
@@ -452,14 +448,15 @@ def stage2(
         for path in empty:
             print(f"RMDIR {volume.name}: {path}")
     if apply:
-        (d.root / old_path(BENCHMARKS)).unlink()
-        for volume, paths, empty in (
-            (d, STAGE2_D_FILES, STAGE2_D_EMPTY),
-            (e, STAGE2_E_FILES, STAGE2_E_EMPTY),
-        ):
-            delete_files(volume, paths)
-            for path in empty:
-                (volume.root / old_path(path)).rmdir()
+        with verified_mirror(d, e):
+            (d.root / old_path(BENCHMARKS)).unlink()
+            for volume, paths, empty in (
+                (d, STAGE2_D_FILES, STAGE2_D_EMPTY),
+                (e, STAGE2_E_FILES, STAGE2_E_EMPTY),
+            ):
+                delete_files(volume, paths)
+                for path in empty:
+                    (volume.root / old_path(path)).rmdir()
 
 
 def main() -> int:
