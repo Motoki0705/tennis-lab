@@ -1,0 +1,7 @@
+Aの事前照合で、69クリップすべての `legacy_scene` 参照と元インデックスが、公開切り替え時の記録とハッシュで一致しました。参照の付け替え、配列のバイト照合、試合マニフェスト、Web用DBの再検証を独立jobに渡しました。
+
+Cでは旧ベンチマークのfixtureを試合形式へ統一しました。ローカルコミット `69cb635c1e561ed834baf7162f8eb98a8743a6d1` で関連テスト102件とpre-commitが通り、PostgreSQL回帰とpush前検査を実行中です。準備スクリプトの処理順、trainでの方針導出、専用コンテナの検査、新規出力先とQAのGT版照合について、根拠を追記しました。[実装PR #3873](https://github.com/Motoki0705/tennis-lab/pull/3873)
+
+Bの統合checkoutでは `kg_validate` が924ノードで合格し、再現パス検査は1件の欠落を報告しました。`run-i3808-meiji-v6-remeasurement` が参照する旧スクリプトは計測版 `248b8de0c2ee88146e278577cd62e27fc0b24c86` に存在します。計測値を保ち、再現手順にその固定checkoutを検査器が認識できる形で明示する案について、親の判断が必要です。
+
+PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"local","job_ids":["20261208T010733Z_7d9bf03a7ba5_scene-store-rebind-and-accept-match","20261208T010733Z_67f666884be1_scene-store-match-fixture-db-regressions","20261208T010733Z_b0b1e590b037_scene-store-match-fixture-prepush"]},"pr":3873,"head":"18c9edd3476779e6901220aa08c9aa49174213a3","verification":[{"status":"passed","summary":"69クリップの元インデックスとlegacy_scene参照が公開切り替え時の記録に一致"},{"status":"passed","summary":"試合形式fixtureの関連テスト102件とpre-commitに合格"},{"status":"passed","summary":"統合checkoutのkg_validateで924ノード、エラー・警告0件"},{"status":"failed","summary":"統合checkoutの再現パス検査でrun-i3808の旧準備スクリプト1件を欠落と報告。計測版には存在"}]}
