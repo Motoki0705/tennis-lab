@@ -1,5 +1,10 @@
 # issueの自律着手判断
 
+判定timer（`tennis-lab-dispatch-judgement`）と常駐supervisor（`tennis-lab-dispatch-supervisor`）のunitは撤去済みで、
+自動の判定・割当・親の起動は動かない（[撤去済みunit](../ops_control/README.md#撤去済みunit)）。
+以下のCLIは手動実行でだけ使える。このパッケージの `runtime` / `schedule` / `state` / `supervisor` / `repairs` は
+親CLIとレビュー進行が実行基盤として読み込む。
+
 `judgement` はopen issueを収集し、固定した入力とコードをread-onlyのCodex判定エージェントに渡す。
 構造化結果を検証したスクリプトだけが判断コメントと自律着手根拠を記録する。
 正式な子は既存の最上位親へ戻し、単独issueは自身を候補にする。新しい階層や担当は作らない。
@@ -322,7 +327,7 @@ tl dispatcher init \
   --repo Motoki0705/tennis-lab --cwd "$PWD" --max-parents 1 --max-children 2
 tl dispatcher status
 tl dispatcher enable
-# 通常はtimerがrun、常駐supervisorがsuperviseを呼ぶ
+# unitは撤去済み。判定と1周期の照合は手動で呼ぶ
 tl dispatcher run
 tl dispatcher supervise --once
 # 明示的な再判断。disabled中や終了未確認runがある場合は実行しない
@@ -444,36 +449,16 @@ runner喪失時は、先に [共通ランナーの子孫回収確認](../lib/REA
 [起動指示](parent_bootstrap.md) は [自律親の参照手順](../../skills/parent-session/references/dispatch.md) を使う。jobのprivateな `input.json` はschema_version=1。repo・親番号・assignment_id・job_id・候補・authorization、両stateの場所・runtime_dir・親の実装枠を渡す。
 supervisorは実行環境と予約を照合して担当を受理し、親の最終出力（schema_version・state・reason・resume_condition）から待機・終了・失敗を記録する。保存形式と実行契約は [supervisor.py](supervisor.py) と [state.py](state.py) を参照する。
 
-## systemdへの導入・有効化・停止
+## 手動実行と停止
 
-merge後にmain checkoutで人間が実施する。worktreeからinstallすると、リンク作成前に拒否する。
-導入はunitリンクとdaemon-reloadだけで、有効化は対象を指定する。
-制御・残存照合・user bus/lingerの扱いは [ops_control README](../ops_control/README.md) が正本。
-
-```bash
-cd ~/projects/tennis-lab
-spin ops install dispatcher --dry-run
-spin ops install dispatcher
-systemd-analyze calendar '*-*-* 08:00:00 Asia/Tokyo' '*-*-* 20:00:00 Asia/Tokyo'
-systemd-analyze --user verify .agents/ops/dispatcher/systemd/*
-tl dispatcher init --repo Motoki0705/tennis-lab --cwd "$PWD"
-spin ops on dispatcher
-systemctl --user cat tennis-lab-dispatch-judgement.timer tennis-lab-dispatch-supervisor.service
-systemctl --user list-timers --all 'tennis-lab-dispatch-*'
-spin ops status dispatcher
-spin ops logs dispatcher
-
-# 停止。timerのdisableだけでは実行中のserviceは停止しない
-spin ops off dispatcher
-```
-
-再開時はinitを繰り返さず、status/実プロセスを照合して `spin ops on dispatcher` を実行する。
-停止後に管理job・子・判定の照合が残ると非0を返す。既存の復旧手順で確認してから再開する。
-状態ファイルの失敗では `spin ops logs dispatcher` に理由・対象種別・復旧手順が出る。
+unitは撤去済みで、`spin ops` の対象にも無い。判定は `tl dispatcher run --explicit`、
+予約・runtimeの照合は `tl dispatcher supervise --once` を手動で実行する。
+停止は `tl dispatcher shutdown`、状態は `tl dispatcher status` で確認する。
+停止後に管理job・子・判定の照合が残る場合は、既存の復旧手順で確認してから再開する。
+状態ファイルの失敗では、コマンドの出力に理由・対象種別・復旧手順が出る。
 表示する `dispatcher/schedule.json` などは既定の保存先に対する識別子で、override 時は指定した状態ディレクトリを確認する。
 同じ所有者の通常の一時ファイルは残っていても次の書き込みが進む。危険な一時ファイルを拒否した場合は
 dispatcher と書き手の停止を確認し、リンクを辿らずに該当エントリを確認・退避してから status を照合する。
-timerはPersistent=trueで復帰時を1回へ集約する。ランダム遅延はなく、精度は1秒。
 supervisorは1秒ごとにruntime/イベントを照合するが、判定agentを呼ばない。
 
 新しいruntime世代がactiveになると、supervisorは周期のreconcileを終えた境界で `{"result":"handover"}` を出して終了0で退出し、

@@ -16,11 +16,6 @@ from typing import Any
 import pytest
 
 ROOT = Path(__file__).resolve().parents[3]
-SUPERVISOR = "tennis-lab-dispatch-supervisor.service"
-JUDGEMENT_TIMER = "tennis-lab-dispatch-judgement.timer"
-JUDGEMENT = "tennis-lab-dispatch-judgement.service"
-WATCH_TIMER = "tennis-lab-ci-watch.timer"
-WATCH = "tennis-lab-ci-watch.service"
 CLEANUP_TIMER = "tennis-lab-cleanup.timer"
 CLEANUP = "tennis-lab-cleanup.service"
 GIT_SYNC_TIMER = "tennis-lab-git-sync.timer"
@@ -28,11 +23,7 @@ STORAGE_TIMER = "tennis-lab-storage-tier.timer"
 STORAGE = "tennis-lab-storage-tier.service"
 STORAGE_NOTIFY = "tennis-lab-failure-notify@tennis-lab-storage-tier.service.service"
 FAILURE_NOTIFY_TEMPLATE = "tennis-lab-failure-notify@.service"
-DISPATCHER_UNITS = {SUPERVISOR, JUDGEMENT_TIMER, JUDGEMENT}
-# The registered ``agents`` group has one member. Multi-member group behaviour is
-# exercised through this group, which the fixture adds to the copied registry.
-BUNDLE = ("dispatcher", "ci-watch", "cleanup")
-BUNDLE_UNITS = {*DISPATCHER_UNITS, WATCH_TIMER, WATCH, CLEANUP_TIMER, CLEANUP}
+D_CAPACITY = "tennis-lab-d-capacity.service"
 
 
 @dataclass
@@ -87,8 +78,6 @@ def control_factory(tmp_path: Path) -> Callable[[str], ControlEnv]:
         )
         shutil.copy(ROOT / ".agents/ops/install_units.sh", ops)
         for job in (
-            "dispatcher",
-            "ci_watch",
             "cleanup",
             "board",
             "parent",
@@ -99,11 +88,6 @@ def control_factory(tmp_path: Path) -> Callable[[str], ControlEnv]:
             "lib",
         ):
             shutil.copytree(ROOT / f".agents/ops/{job}/systemd", ops / job / "systemd")
-        with (ops / "ops_control/targets.py").open("a") as stream:
-            stream.write(
-                '\nTARGETS["bundle"] = Target('
-                f'name="bundle", kind="group", members={BUNDLE!r})\n'
-            )
         spin = repo / ".spin"
         spin.mkdir()
         shutil.copy(ROOT / ".spin/cmds.py", spin)
@@ -113,7 +97,6 @@ def control_factory(tmp_path: Path) -> Callable[[str], ControlEnv]:
         )
         subprocess.run(["git", "init", "-q", str(repo)], check=True)
         fake = Path(__file__).with_name("fake_ops_control.py").read_text()
-        (ops / "dispatcher/__main__.py").write_text(fake)
         bin_dir = base / "bin"
         bin_dir.mkdir()
         for command in ("systemctl", "journalctl"):
@@ -155,7 +138,7 @@ def control_factory(tmp_path: Path) -> Callable[[str], ControlEnv]:
                 ).replace("%h/projects/tennis-lab", str(repo)),
                 "LoadState": "loaded",
                 "UnitFileState": "disabled"
-                if timer or path.name == SUPERVISOR
+                if timer or path.name == D_CAPACITY
                 else "static",
                 "ActiveState": "inactive",
                 "SubState": "dead",
@@ -169,17 +152,7 @@ def control_factory(tmp_path: Path) -> Callable[[str], ControlEnv]:
             }
         units[STORAGE]["OnFailure"] = STORAGE_NOTIFY
         units[STORAGE_NOTIFY] = units[FAILURE_NOTIFY_TEMPLATE].copy()
-        control.write(
-            {
-                "units": units,
-                "dispatcher": {
-                    "schema_version": 1,
-                    "enabled": False,
-                    "parents": [],
-                    "active_judgement": None,
-                },
-            }
-        )
+        control.write({"units": units})
         return control
 
     return make
@@ -197,77 +170,58 @@ def checked(control: ControlEnv, *args: str) -> dict[str, Any]:
     return data
 
 
-def test_group_matches_individual_persistent_on_and_complete_off(
-    control_factory: Callable[[str], ControlEnv],
-) -> None:
-    grouped, individual = control_factory("grouped"), control_factory("individual")
-    checked(grouped, "on", "bundle")
-    for name in BUNDLE:
-        checked(individual, "on", name)
+def test_on_is_persistent_and_off_stops_only_the_target(control: ControlEnv) -> None:
+    checked(control, "on", "cleanup")
     enabled = {
         unit
-        for unit, data in grouped.read()["units"].items()
+        for unit, data in control.read()["units"].items()
         if data["UnitFileState"] == "enabled"
     }
-    assert enabled == {SUPERVISOR, JUDGEMENT_TIMER, WATCH_TIMER, CLEANUP_TIMER}
-    for env in (grouped, individual):
-        state = env.read()
-        for unit in BUNDLE_UNITS:
-            state["units"][unit]["ActiveState"] = "active"
-        env.write(state)
-    checked(grouped, "off", "bundle")
-    for name in BUNDLE:
-        checked(individual, "off", name)
-    for env in (grouped, individual):
-        assert not env.read()["dispatcher"]["enabled"]
-        for unit in BUNDLE_UNITS:
-            assert env.read()["units"][unit]["ActiveState"] == "inactive"
-        assert env.read()["units"][GIT_SYNC_TIMER]["UnitFileState"] == "disabled"
-
-    # Compare mutations, not reads or fixture-specific absolute source paths.
-    def mutations(env: ControlEnv) -> list[list[str]]:
-        return [
-            [Path(arg).name if arg.startswith(str(env.repo)) else arg for arg in call]
-            for call in env.calls()
-            if (call[0] == "dispatcher" and call[1] != "status")
-            or (call[0] == "systemctl" and call[2] != "show")
-        ]
-
-    assert mutations(grouped) == mutations(individual)
-    assert ["systemctl", "--user", "link", JUDGEMENT_TIMER] in mutations(grouped)
+    assert enabled == {CLEANUP_TIMER}
+    state = control.read()
+    for unit in (CLEANUP_TIMER, CLEANUP, GIT_SYNC_TIMER):
+        state["units"][unit]["ActiveState"] = "active"
+    control.write(state)
+    checked(control, "off", "cleanup")
+    state = control.read()
+    for unit in (CLEANUP_TIMER, CLEANUP):
+        assert state["units"][unit]["ActiveState"] == "inactive"
+    assert state["units"][GIT_SYNC_TIMER]["ActiveState"] == "active"
+    mutations = [
+        [Path(arg).name if arg.startswith(str(control.repo)) else arg for arg in call]
+        for call in control.calls()
+        if call[2] != "show"
+    ]
+    assert ["systemctl", "--user", "link", CLEANUP_TIMER] in mutations
     # Re-enabling works after disable has removed and relinked the unit source.
-    checked(grouped, "on", "dispatcher")
+    checked(control, "on", "cleanup")
 
 
 def test_status_distinguishes_enablement_activity_result_and_schedule(
     control: ControlEnv,
 ) -> None:
     state = control.read()
-    state["units"][WATCH_TIMER].update(UnitFileState="enabled", ActiveState="active")
-    state["units"][WATCH].update(Result="exit-code", ExecMainStatus="17")
+    state["units"][CLEANUP_TIMER].update(UnitFileState="enabled", ActiveState="active")
+    state["units"][CLEANUP].update(Result="exit-code", ExecMainStatus="17")
     control.write(state)
     data = checked(control, "status")
     assert {row["target"] for row in data["targets"]} == {
-        "dispatcher",
-        "ci-watch",
         "cleanup",
-        "proposal-expiry",
-        "parent-feedback",
         "parent-publications",
         "git-sync",
         "worktree-cleanup",
         "storage-tier",
         "d-capacity",
     }
-    watch = next(row for row in data["targets"] if row["target"] == "ci-watch")
-    units = {unit["unit"]: unit for unit in watch["units"]}
-    assert units[WATCH_TIMER]["unit_file_state"] == "enabled"
-    assert units[WATCH_TIMER]["active_state"] == "active"
-    assert units[WATCH_TIMER]["next_elapse_realtime"] == "Thu 2026-11-12 20:00:00 JST"
-    assert units[WATCH]["active_state"] == "inactive"
-    assert units[WATCH]["last_result"] == "exit-code"
-    assert units[WATCH]["exec_main_status"] == "17"
-    assert units[WATCH]["next_elapse_realtime"] is None
+    cleanup = next(row for row in data["targets"] if row["target"] == "cleanup")
+    units = {unit["unit"]: unit for unit in cleanup["units"]}
+    assert units[CLEANUP_TIMER]["unit_file_state"] == "enabled"
+    assert units[CLEANUP_TIMER]["active_state"] == "active"
+    assert units[CLEANUP_TIMER]["next_elapse_realtime"] == "Thu 2026-11-12 20:00:00 JST"
+    assert units[CLEANUP]["active_state"] == "inactive"
+    assert units[CLEANUP]["last_result"] == "exit-code"
+    assert units[CLEANUP]["exec_main_status"] == "17"
+    assert units[CLEANUP]["next_elapse_realtime"] is None
 
 
 @pytest.mark.parametrize(
@@ -313,7 +267,7 @@ def test_unavailable_manager_is_an_error_before_mutations(
     state = control.read()
     state["manager"] = mode
     control.write(state)
-    result = control.run(action, "ci-watch")
+    result = control.run(action, "cleanup")
     assert result.returncode != 0
     data = json.loads(result.stdout)
     assert data["manager"] == "unavailable"
@@ -325,207 +279,87 @@ def test_unavailable_manager_is_an_error_before_mutations(
     assert not Path(control.environment["XDG_CONFIG_HOME"]).exists()
 
 
-@pytest.mark.parametrize(
-    "residue",
-    [
-        "timer-active",
-        "timer-enabled",
-        "service-active",
-        "supervisor-active",
-        "children",
-        "job",
-        "occupied",
-        "judgement",
-        "dispatcher-enabled",
-        "bad-evidence",
-    ],
-)
-def test_off_reports_residual_units_and_unconfirmed_dispatcher_children(
-    control: ControlEnv,
-    residue: str,
-) -> None:
+@pytest.mark.parametrize("residue", ["timer-active", "timer-enabled", "service-active"])
+def test_off_reports_residual_units(control: ControlEnv, residue: str) -> None:
     state = control.read()
-    for unit in BUNDLE_UNITS:
+    for unit in (CLEANUP_TIMER, CLEANUP):
         state["units"][unit]["ActiveState"] = "active"
-    after: dict[str, Any] = {
-        "schema_version": 1,
-        "enabled": False,
-        "active_judgement": None,
-        "parents": [],
-    }
-    if residue in {
-        "timer-active",
-        "timer-enabled",
-        "service-active",
-        "supervisor-active",
-    }:
-        unit = {
-            "timer-active": JUDGEMENT_TIMER,
-            "timer-enabled": JUDGEMENT_TIMER,
-            "service-active": JUDGEMENT,
-            "supervisor-active": SUPERVISOR,
-        }[residue]
-        if residue == "timer-enabled":
-            state["sticky_enabled"] = [unit]
-            state["units"][unit]["UnitFileState"] = "enabled"
-        else:
-            state["sticky_active"] = [unit]
-    elif residue in {"children", "job", "occupied", "bad-evidence"}:
-        parent: dict[str, Any] = {
-            "parent": "o/r#1",
-            "children_pending": [],
-            "jobs": [],
-            "occupies_slot": False,
-        }
-        if residue == "children":
-            parent["children_pending"] = [42]
-        elif residue == "job":
-            parent["jobs"] = [{"id": "job-1", "phase": "running"}]
-        elif residue == "occupied":
-            parent["occupies_slot"] = True
-        else:
-            del parent["jobs"]
-        after["parents"] = [parent]
-    elif residue == "judgement":
-        after["active_judgement"] = "judgement-1"
+    unit = CLEANUP if residue == "service-active" else CLEANUP_TIMER
+    if residue == "timer-enabled":
+        state["sticky_enabled"] = [unit]
+        state["units"][unit]["UnitFileState"] = "enabled"
     else:
-        after["enabled"] = True
-    state["after_shutdown"] = after
+        state["sticky_active"] = [unit]
     control.write(state)
-    result = control.run("off", "bundle")
+    result = control.run("off", "cleanup")
     assert result.returncode != 0
     data = json.loads(result.stdout)
     assert data["outcome"] == "partial_failure"
-    assert data["targets"][0]["errors"]
-    assert [row["outcome"] for row in data["targets"][1:]] == ["ok", "ok"]
-    assert control.read()["units"][WATCH]["ActiveState"] == "inactive"
-    assert control.read()["units"][GIT_SYNC_TIMER]["UnitFileState"] == "disabled"
+    assert any(unit in error for error in data["targets"][0]["errors"])
 
 
-def test_shutdown_failure_still_disables_supervisor_and_stops_other_targets(
-    control: ControlEnv,
-) -> None:
+def test_failed_disable_still_stops_the_service(control: ControlEnv) -> None:
     state = control.read()
-    state["dispatcher_fail"] = ["shutdown"]
+    state["units"][CLEANUP]["ActiveState"] = "active"
+    state["fail_commands"] = [f"disable:{CLEANUP_TIMER}"]
     control.write(state)
-    result = control.run("off", "bundle")
+    result = control.run("off", "cleanup")
     assert result.returncode != 0
-    assert "fake dispatcher failure" in result.stdout
+    assert "fake unit operation failed" in result.stdout
     calls = control.calls()
-    shutdown = calls.index(["dispatcher", "shutdown"])
-    assert (
-        calls.index(["systemctl", "--user", "disable", "--now", SUPERVISOR]) > shutdown
-    )
-    assert ["systemctl", "--user", "stop", WATCH] in calls
+    disable = calls.index(["systemctl", "--user", "disable", "--now", CLEANUP_TIMER])
+    assert calls.index(["systemctl", "--user", "stop", CLEANUP]) > disable
+    assert control.read()["units"][CLEANUP]["ActiveState"] == "inactive"
 
 
-def test_dispatcher_enable_failure_does_not_start_its_units_but_continues_group(
-    control: ControlEnv,
-) -> None:
-    state = control.read()
-    state["dispatcher_fail"] = ["enable"]
-    control.write(state)
-    result = control.run("on", "bundle")
-    assert result.returncode != 0
-    data = json.loads(result.stdout)
-    assert data["outcome"] == "partial_failure"
-    assert data["targets"][0]["errors"]
-    assert [row["outcome"] for row in data["targets"][1:]] == ["ok", "ok"]
-    assert control.read()["units"][SUPERVISOR]["UnitFileState"] == "disabled"
-    assert control.read()["units"][WATCH_TIMER]["UnitFileState"] == "enabled"
-
-
-@pytest.mark.parametrize("target", ["cleanup", "bundle"])
-def test_manager_loss_during_mutation_stays_unavailable(
-    control: ControlEnv, target: str
-) -> None:
+def test_manager_loss_during_mutation_stays_unavailable(control: ControlEnv) -> None:
     state = control.read()
     state["lose_bus_after_mutation"] = True
     control.write(state)
-    result = control.run("on", target)
+    result = control.run("on", "cleanup")
     assert result.returncode != 0
     data = json.loads(result.stdout)
     assert data["manager"] == data["outcome"] == "unavailable"
     assert "loginctl enable-linger" in data["error"]
-    if target == "cleanup":
-        assert control.read()["units"][CLEANUP_TIMER]["UnitFileState"] == "enabled"
-    else:
-        assert control.read()["units"][SUPERVISOR]["UnitFileState"] == "enabled"
-        for timer in (WATCH_TIMER, CLEANUP_TIMER):
-            assert [
-                "systemctl",
-                "--user",
-                "enable",
-                "--now",
-                timer,
-            ] not in control.calls()
-            assert control.read()["units"][timer]["UnitFileState"] == "disabled"
+    assert control.read()["units"][CLEANUP_TIMER]["UnitFileState"] == "enabled"
 
 
-@pytest.mark.parametrize("loss_point", ["verification", "shutdown", "source"])
 @pytest.mark.parametrize("reconnect", [True, False], ids=["transient", "persistent"])
-def test_off_manager_loss_keeps_reports_and_attempts_all_stops(
-    control: ControlEnv, loss_point: str, reconnect: bool
+def test_off_manager_loss_keeps_the_report_and_attempts_all_stops(
+    control: ControlEnv, reconnect: bool
 ) -> None:
     state = control.read()
-    for unit in BUNDLE_UNITS:
+    for unit in (CLEANUP_TIMER, CLEANUP):
         state["units"][unit]["ActiveState"] = "active"
-    for unit in (SUPERVISOR, JUDGEMENT_TIMER, WATCH_TIMER, CLEANUP_TIMER):
-        state["units"][unit]["UnitFileState"] = "enabled"
-    state["dispatcher"]["enabled"] = True
-    if loss_point == "verification":
-        trigger = [
-            "systemctl",
-            "--user",
-            "link",
-            str(control.repo / ".agents/ops/dispatcher/systemd" / SUPERVISOR),
-        ]
-    elif loss_point == "shutdown":
-        trigger = ["dispatcher", "shutdown"]
-    else:
-        trigger = ["systemctl", "--user", "stop", JUDGEMENT]
+    state["units"][CLEANUP_TIMER]["UnitFileState"] = "enabled"
+    trigger = ["systemctl", "--user", "disable", "--now", CLEANUP_TIMER]
     state["lose_bus_after_call"] = trigger
     if reconnect:
-        # Fail the unit operation/read and its manager probe, then reconnect.
+        # Fail the next unit operation and its manager probe, then reconnect.
         state["bus_failures_remaining"] = 2
     control.write(state)
-    result = control.run("off", "bundle")
+    result = control.run("off", "cleanup")
     calls = control.calls()
-    cut = calls.index(trigger)
-    for timer, service in ((WATCH_TIMER, WATCH), (CLEANUP_TIMER, CLEANUP)):
-        assert calls.index(["systemctl", "--user", "disable", "--now", timer]) > cut
-        assert calls.index(["systemctl", "--user", "stop", service]) > cut
-    assert ["systemctl", "--user", "disable", "--now", SUPERVISOR] in calls
-    assert ["systemctl", "--user", "stop", JUDGEMENT] in calls
+    assert calls.index(["systemctl", "--user", "stop", CLEANUP]) > calls.index(trigger)
     assert result.returncode != 0, result.stdout + result.stderr
     data = json.loads(result.stdout)
     assert data["manager"] == data["outcome"] == "unavailable"
     assert "loginctl enable-linger" in data["error"]
-    assert [report["target"] for report in data["targets"]] == list(BUNDLE)
-    dispatcher, *others = data["targets"]
-    assert dispatcher["outcome"] == "unavailable"
-    assert any("loginctl enable-linger" in error for error in dispatcher["errors"])
-    assert dispatcher["dispatcher"]["enabled"] is False
+    (report,) = data["targets"]
+    assert report["target"] == "cleanup"
+    assert report["outcome"] == "unavailable"
+    assert any("loginctl enable-linger" in error for error in report["errors"])
     if reconnect:
-        assert dispatcher["units"]  # Keep the evidence obtained after reconnection.
-        assert [report["outcome"] for report in others] == ["ok", "ok"]
-        for timer, service in ((WATCH_TIMER, WATCH), (CLEANUP_TIMER, CLEANUP)):
-            assert control.read()["units"][timer]["UnitFileState"] != "enabled"
-            assert control.read()["units"][service]["ActiveState"] == "inactive"
+        assert report["units"]  # Keep the evidence obtained after reconnection.
     else:
-        assert [report["outcome"] for report in others] == [
-            "unavailable",
-            "unavailable",
-        ]
-        assert all(report["errors"] for report in others)
-        assert control.read()["units"][WATCH]["ActiveState"] == "active"
+        assert control.read()["units"][CLEANUP]["ActiveState"] == "active"
 
 
 def test_incomplete_unit_properties_never_imply_inactive(control: ControlEnv) -> None:
     state = control.read()
     state["omit_properties"] = ["ActiveState"]
     control.write(state)
-    result = control.run("status", "ci-watch")
+    result = control.run("status", "cleanup")
     assert result.returncode != 0
     assert "missing systemd properties: ActiveState" in result.stdout
     assert json.loads(result.stdout)["targets"][0]["units"] == []
@@ -534,10 +368,7 @@ def test_incomplete_unit_properties_never_imply_inactive(control: ControlEnv) ->
 @pytest.mark.parametrize(
     "target",
     [
-        "ci-watch",
         "cleanup",
-        "proposal-expiry",
-        "parent-feedback",
         "parent-publications",
         "git-sync",
         "worktree-cleanup",
@@ -549,10 +380,7 @@ def test_run_starts_only_oneshot_without_enabling_timer(
 ) -> None:
     checked(control, "run", target)
     prefix = {
-        "ci-watch": "tennis-lab-ci-watch",
         "cleanup": "tennis-lab-cleanup",
-        "proposal-expiry": "tennis-lab-improvement-expire",
-        "parent-feedback": "tennis-lab-parent-feedback",
         "parent-publications": "tennis-lab-parent-publications",
         "git-sync": "tennis-lab-git-sync",
         "worktree-cleanup": "tennis-lab-worktree-cleanup",
@@ -566,12 +394,10 @@ def test_run_starts_only_oneshot_without_enabling_timer(
 @pytest.mark.parametrize(
     "args",
     [
-        ("run", "dispatcher"),
-        ("run", "agents"),
-        ("run", "bundle"),
+        ("run", "d-capacity"),
         ("on",),
         ("on", "unknown"),
-        ("off", "agents", "--dry-run"),
+        ("off", "cleanup", "--dry-run"),
     ],
 )
 def test_invalid_actions_have_no_side_effects(
@@ -596,7 +422,8 @@ def test_git_sync_controls_real_registered_timer_and_stops_running_service(
     assert state["units"][timer]["UnitFileState"] == "linked"
     assert state["units"][service]["ActiveState"] == "inactive"
     assert all(
-        state["units"][name]["UnitFileState"] != "enabled" for name in BUNDLE_UNITS
+        state["units"][name]["UnitFileState"] != "enabled"
+        for name in (CLEANUP_TIMER, CLEANUP, STORAGE_TIMER)
     )
     source = control.repo / ".agents/ops/git_sync/systemd" / timer
     assert "OnCalendar=*-*-* *:00,30:00 Asia/Tokyo" in source.read_text()
@@ -613,25 +440,22 @@ def test_install_preview_and_update_never_enable_or_start(control: ControlEnv) -
     assert result.returncode == 0, result.stderr
     for source in (control.repo / ".agents/ops").glob("*/systemd/*"):
         assert (config / source.name).resolve() == source
-    unit = config / WATCH_TIMER
+    unit = config / CLEANUP_TIMER
     unit.unlink()
     unit.symlink_to(control.repo / "obsolete-source")
     assert control.run("install").returncode == 0
-    assert unit.resolve() == control.repo / ".agents/ops/ci_watch/systemd" / WATCH_TIMER
+    assert (
+        unit.resolve() == control.repo / ".agents/ops/cleanup/systemd" / CLEANUP_TIMER
+    )
     mutations = [call for call in control.calls() if call[2] != "show"]
     assert mutations == [["systemctl", "--user", "daemon-reload"]] * 2
 
 
-@pytest.mark.parametrize(
-    "target,expected", [("agents", DISPATCHER_UNITS), ("bundle", BUNDLE_UNITS)]
-)
-def test_targeted_install_expands_a_group_to_its_members_only(
-    control: ControlEnv, target: str, expected: set[str]
-) -> None:
-    result = control.run("install", target)
+def test_targeted_install_links_only_the_target_units(control: ControlEnv) -> None:
+    result = control.run("install", "cleanup")
     assert result.returncode == 0, result.stderr
     config = Path(control.environment["XDG_CONFIG_HOME"]) / "systemd/user"
-    assert {path.name for path in config.iterdir()} == expected
+    assert {path.name for path in config.iterdir()} == {CLEANUP_TIMER, CLEANUP}
 
 
 def test_status_file_is_reported_as_last_run_and_never_read_leniently(
@@ -658,9 +482,7 @@ def test_status_file_is_reported_as_last_run_and_never_read_leniently(
 @pytest.mark.parametrize(
     "target,expected",
     [
-        ("agents", DISPATCHER_UNITS),
-        ("bundle", BUNDLE_UNITS),
-        ("dispatcher", DISPATCHER_UNITS),
+        ("cleanup", {CLEANUP_TIMER, CLEANUP}),
         ("git-sync", {"tennis-lab-git-sync.timer", "tennis-lab-git-sync.service"}),
         (
             "storage-tier",
@@ -699,7 +521,7 @@ def test_new_target_only_needs_registry_entry_and_unit_files(
         source.parent.mkdir(parents=True, exist_ok=True)
         source.write_text("[Unit]\n")
         state["units"][source.name] = {
-            **state["units"][WATCH_TIMER if suffix == "timer" else WATCH],
+            **state["units"][CLEANUP_TIMER if suffix == "timer" else CLEANUP],
             "FragmentPath": str(source),
             "UnitFileState": "disabled",
         }
@@ -713,38 +535,17 @@ def test_new_target_only_needs_registry_entry_and_unit_files(
         assert control.run("run", "future").returncode == 2
     assert control.run("logs", "future").returncode == 0
     checked(control, "off", "future")
-    assert not any(call[0] == "dispatcher" for call in control.calls())
     config = Path(control.environment["XDG_CONFIG_HOME"]) / "systemd/user"
     for source in (ops / "future/systemd").iterdir():
         assert (config / source.name).is_symlink()
         assert (config / source.name).resolve() == source
 
 
-@pytest.mark.parametrize(
-    "target,unit,calendar,command",
-    [
-        (
-            "proposal-expiry",
-            "tennis-lab-improvement-expire",
-            "daily",
-            "improvement-expire",
-        ),
-        ("parent-feedback", "tennis-lab-parent-feedback", "hourly", "feedback-rotate"),
-        (
-            "parent-publications",
-            "tennis-lab-parent-publications",
-            "*:0/5",
-            "maintain-publications",
-        ),
-    ],
-)
-def test_issue_maintenance_timer_installs_without_starting(
+def test_parent_publications_timer_installs_without_starting(
     control: ControlEnv,
-    target: str,
-    unit: str,
-    calendar: str,
-    command: str,
 ) -> None:
+    target, unit = "parent-publications", "tennis-lab-parent-publications"
+    calendar, command = "*:0/5", "maintain-publications"
     result = control.run("install", target)
     assert result.returncode == 0, result.stderr
     config = Path(control.environment["XDG_CONFIG_HOME"]) / "systemd/user"
@@ -756,16 +557,14 @@ def test_issue_maintenance_timer_installs_without_starting(
     service = (config / f"{unit}.service").read_text()
     assert f"OnCalendar={calendar}" in timer and "Persistent=true" in timer
     assert "Type=oneshot" in service and command in service
-    assert "improvement-extract" not in service
     assert "ExecStart=%h/.local/bin/tl parent " in service
-    if target == "parent-publications":
-        assert "TimeoutStartSec=130s" in service
-        assert "TimeoutStopSec=10s" in service
-        assert any(
-            line.startswith("ExecStopPost=%h/.local/bin/tl parent ")
-            and line.endswith("maintain-publications --service-exit")
-            for line in service.splitlines()
-        )
+    assert "TimeoutStartSec=130s" in service
+    assert "TimeoutStopSec=10s" in service
+    assert any(
+        line.startswith("ExecStopPost=%h/.local/bin/tl parent ")
+        and line.endswith("maintain-publications --service-exit")
+        for line in service.splitlines()
+    )
     assert "PYTHONPATH" not in service
     assert [call for call in control.calls() if call[2] != "show"] == [
         ["systemctl", "--user", "daemon-reload"]
@@ -782,21 +581,6 @@ def test_parent_publications_run_reports_a_failed_service(control: ControlEnv) -
     target = output["targets"][0]
     assert target["outcome"] == "partial_failure"
     assert target["errors"]
-
-
-def test_ci_watch_installs_timer_and_launcher_without_starting(
-    control: ControlEnv,
-) -> None:
-    assert control.run("install", "ci-watch").returncode == 0
-    config = Path(control.environment["XDG_CONFIG_HOME"]) / "systemd/user"
-    timer = config / "tennis-lab-ci-watch.timer"
-    service = config / "tennis-lab-ci-watch.service"
-    assert set(config.iterdir()) == {timer, service}
-    assert "OnCalendar=*-*-* *:00/2:00 UTC" in timer.read_text()
-    assert "ExecStart=%h/.local/bin/tl ci-watch watch --repo " in service.read_text()
-    assert [call for call in control.calls() if call[2] != "show"] == [
-        ["systemctl", "--user", "daemon-reload"]
-    ]
 
 
 def test_worktree_cleanup_timer_public_controls_and_tokyo_schedule(
@@ -888,18 +672,18 @@ def test_other_registered_timers_require_their_failure_notification(
     registry = control.repo / ".agents/ops/ops_control/targets.py"
     with registry.open("a") as stream:
         stream.write(
-            '\nTARGETS["ci-watch"] = timer_target("ci-watch", "tennis-lab-ci-watch", '
+            '\nTARGETS["cleanup"] = timer_target("cleanup", "tennis-lab-cleanup", '
             "notify_on_failure=True)\n"
         )
     state = control.read()
-    handler = "tennis-lab-failure-notify@tennis-lab-ci-watch.service.service"
-    state["units"][WATCH]["OnFailure"] = handler
+    handler = "tennis-lab-failure-notify@tennis-lab-cleanup.service.service"
+    state["units"][CLEANUP]["OnFailure"] = handler
     state["units"][handler] = {
         **state["units"][FAILURE_NOTIFY_TEMPLATE],
         "LoadState": "not-found",
     }
     control.write(state)
-    result = control.run("on", "ci-watch")
+    result = control.run("on", "cleanup")
     assert result.returncode == 1, result.stdout + result.stderr
     assert f"{handler}: load_state=not-found" in result.stdout
     assert all(call[2] == "show" for call in control.calls())
