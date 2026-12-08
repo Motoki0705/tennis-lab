@@ -1,0 +1,5 @@
+[#4004](https://github.com/Motoki0705/tennis-lab/pull/4004) を更新しました。親の実行報告に基づき、作業ディスクへの適用、両ディスクの目録検証と `SHA256SUMS` の一致、保管タイマーの再開をノード221とREADMEに記録しました。復旧は、退避した2,694ファイルと受領記録が揃っている間だけ実行できます。 [適用と復旧の記録](https://github.com/Motoki0705/tennis-lab/blob/4c5744cc5ffe6d5ca716216ea3d6318c57f5d716/knowledge/runs/run-i3992-annotation-wording/README.md#親による適用と復旧)
+
+最新の `origin/main` を取り込んだ完全なcheckoutで、knowledge検査は930ノードでエラー・警告0件でした。push前の規約テスト174件とVercelプレビュー2件も成功しました。pre-commitのruff・mypyは対象ファイルがなくスキップされました。
+
+PARENT_RESULT {"schema_version":2,"state":"done","wait":null,"pr":4004,"head":"4c5744cc5ffe6d5ca716216ea3d6318c57f5d716","verification":[{"status":"passed","summary":"完全なcheckoutでknowledgeの930ノードを検査し、エラー・警告0件"},{"status":"passed","summary":"push前の規約テスト174件とVercelプレビュー2件が成功"},{"status":"passed","summary":"PR本文の先頭行はRefs #3992で、実行証拠が公開HEADと一致"}]}
