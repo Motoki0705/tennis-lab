@@ -28,7 +28,7 @@ sources:
 dataset:
   version: ball-mix-v1
   jpeg_quality: 90
-  # Taller clips (Meiji / chat 1080p) are downscaled to this height; TrackNet
+  # Taller chat-annotation clips are downscaled to this height. TrackNet
   # (720p) is stored byte-for-byte.
   max_height: 720
 
