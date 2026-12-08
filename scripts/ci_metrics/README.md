@@ -9,7 +9,7 @@ selected through the registry with no runner exclusion. Both CI and the local me
 `spin test -q --no-cov --dist=worksteal`, an explicit worker count (local default two; CI choices in [sharding](sharding.md)), native thread counts of one,
 CUDA hidden, `--durations=50 --durations-min=1`, and JUnit.
 
-Pytest stdout/stderr is streamed to the job log and saved in `pytest.log`. This preserves the existing `ci_watch` failure signatures, including failed nodeids and setup exceptions. A closed output pipe fails the launcher and terminates its test process group.
+Pytest stdout/stderr is streamed to the job log and saved in `pytest.log`. A closed output pipe fails the launcher and terminates its test process group.
 
 
 ## Lane registry and planning

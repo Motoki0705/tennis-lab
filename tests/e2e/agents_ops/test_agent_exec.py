@@ -467,9 +467,19 @@ RETIRED_UNITS = [
     ("tennis-lab-cross-review.timer", ".agents/ops/review/README.md"),
     *[
         (f"tennis-lab-{stem}.{kind}", ".agents/ops/ops_control/README.md")
-        for stem in ("weekly-report", "ops-report", "ops-triage", "memory-autodream")
+        for stem in (
+            "weekly-report",
+            "ops-report",
+            "ops-triage",
+            "memory-autodream",
+            "ci-watch",
+            "dispatch-judgement",
+            "improvement-expire",
+            "parent-feedback",
+        )
         for kind in ("service", "timer")
     ],
+    ("tennis-lab-dispatch-supervisor.service", ".agents/ops/ops_control/README.md"),
 ]
 
 

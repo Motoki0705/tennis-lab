@@ -2566,7 +2566,7 @@ def test_installer_disabled_install_and_main_source_only(tmp_path: Path) -> None
     )
     assert install.returncode == 0, install.stderr
     assert log.read_text().splitlines() == ["--user daemon-reload"]
-    unit = tmp_path / "config/systemd/user/tennis-lab-dispatch-judgement.timer"
+    unit = tmp_path / "config/systemd/user/tennis-lab-git-sync.timer"
     assert unit.is_symlink() and unit.resolve().is_relative_to(repo)
     enabled = subprocess.run(
         [str(source / "install_units.sh"), "--enable"],
@@ -2701,7 +2701,7 @@ def test_supervisor_journal_identifies_unsafe_state_without_private_values(
     assert failure["reason"] == "symlink"
     assert failure["state_path"] == f"dispatcher/{entry}"
     assert "symbolic link" in result.stderr
-    assert "spin ops off dispatcher" in failure["recovery"]
+    assert "tl dispatcher shutdown" in failure["recovery"]
     assert "inspect" in failure["recovery"].lower()
     journal = result.stdout + result.stderr
     for private in (str(d.h.root), target.name, "private/session"):

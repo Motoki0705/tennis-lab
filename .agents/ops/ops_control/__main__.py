@@ -66,9 +66,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--lines must be nonnegative")
     targets = select(args.target)
     if args.action == "run" and any(target.run_unit is None for target in targets):
-        parser.error(
-            "run requires a timer + oneshot target (dispatcher/agents cannot run once)"
-        )
+        parser.error("run requires a timer + oneshot target")
     controller = Controller(repo_root())
     reports = []
     try:

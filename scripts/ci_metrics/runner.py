@@ -289,7 +289,7 @@ def run(
             )
             state["process_group_id"] = process.pid
             write_json(output / "run.json", state)
-            # Keep the live job log consumed by ci_watch as well as the artifact.
+            # Keep the live job log as well as the artifact.
             # An unbuffered pipe forwards available bytes without waiting for a
             # full buffer or newline; cancellation still targets the whole group.
             assert process.stdout is not None
