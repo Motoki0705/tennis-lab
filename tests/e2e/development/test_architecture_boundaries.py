@@ -368,6 +368,7 @@ TENNIS_SCENE_REEXPORT_ALLOWLIST = {
 }
 TENNIS_SCENE_DYNAMIC_IMPORT_ALLOWLIST: dict[tuple[str, str], str] = {}
 TENNIS_SCENE_ANALYTICS_IMPORT_ALLOWLIST = {
+    "ball_events.annotation": "Parse and pin the shared match event sidecar at ingest.",
     "ball_events.observations": "Shared ball and player evidence contracts.",
     "ball_events.rules": "Court-space event rules shared with point-outcome analysis.",
     "human_annotation.project": "Shared match settings and score types.",

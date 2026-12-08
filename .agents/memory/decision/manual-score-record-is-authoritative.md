@@ -10,7 +10,7 @@ citations:
 - path: src/tennis_scene/analytics/ingest/score_adapter.py
   symbol: def read_scores
 - path: src/tennis_scene/analytics/README.md
-  symbol: '#frozen-v4-audit-and-ingest'
+  symbol: '#audit-and-ingest-a-match'
 - path: .agents/logs/parents/parent-2753/child-2753/d-24ce9cb876034f31a9ec49ac3ab129b6/0002-resume/final.md
   symbol: 勝者は手動記録どおり
   note: 判断の適用例

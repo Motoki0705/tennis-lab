@@ -64,7 +64,7 @@ Pass `--manual-supplement` to `audit` or `ingest`. JSON uses `{"version": 1, "po
   "version": 1,
   "points": [
     {
-      "clip_id": "video_000/clip_000",
+      "clip_id": "match_001/clip_000",
       "point_key": "point",
       "reviewer": "reviewer-id",
       "terminal_cause": "out_wide",

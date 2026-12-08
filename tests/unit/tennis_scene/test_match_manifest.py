@@ -15,6 +15,7 @@ from src.tennis_scene.match_manifest import (
     read_match_inventory,
     verify_match_manifest,
 )
+from src.tennis_scene.match_manifest.__main__ import main
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from src.tennis_scene.pipeline.storage.scene_export import export_scene
@@ -105,6 +106,18 @@ def test_manifest_rejects_changed_component_bytes_even_on_generation(
     with pytest.raises(ValueError, match="Component array checksum mismatch"):
         generate_match_manifest(reconstructed_match.root)
     assert not reconstructed_match.manifest_json.exists()
+
+
+def test_manifest_command_uses_the_match_directory(
+    reconstructed_match: MatchLayout, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.chdir(reconstructed_match.root.parent)
+    main(["generate", reconstructed_match.match_id])
+    generated = json.loads(capsys.readouterr().out)
+    main(["verify", reconstructed_match.match_id])
+    assert json.loads(capsys.readouterr().out) == generated
+    assert generated["match_id"] == reconstructed_match.match_id
 
 
 def test_manifest_rejects_files_added_after_publication(

@@ -15,8 +15,40 @@ from src.tennis_scene.analytics.point_outcome.sequence.contracts import TERMINAL
 from src.tennis_scene.analytics.point_outcome.sequence_settings import SEQUENCE_RULES
 from src.tennis_scene.match_manifest import read_match_inventory
 from src.tennis_scene.player_identity.sidecars import read_match_identity_sidecars
-from src.utils.configuration import PathResolver, RuntimePathRoots
+from src.utils.configuration import (
+    BoundaryPathField,
+    NonHydraPathBoundary,
+    PathDirection,
+    PathKind,
+    PathResolver,
+    PathRole,
+    RuntimePathRoots,
+)
 from src.utils.paths import PROJECT_ROOT
+
+PATH_BOUNDARY = NonHydraPathBoundary(
+    name="tennis_scene.analytics.ingest",
+    fields=(
+        BoundaryPathField(
+            "match_directory", PathRole.DATA, PathDirection.INPUT, PathKind.DIRECTORY, must_exist=True,
+        ),
+        BoundaryPathField(
+            "manual_supplement", PathRole.ARTIFACT, PathDirection.INPUT, PathKind.FILE,
+            must_exist=True, allow_role_root=True, required=False,
+        ),
+        BoundaryPathField(
+            "match_settings", PathRole.ARTIFACT, PathDirection.INPUT, PathKind.FILE,
+            must_exist=True, allow_role_root=True, required=False,
+        ),
+        BoundaryPathField(
+            "model_events", PathRole.ARTIFACT, PathDirection.INPUT, PathKind.FILE,
+            must_exist=True, allow_role_root=True, required=False,
+        ),
+        BoundaryPathField(
+            "sequence_player_output", PathRole.OUTPUT, PathDirection.OUTPUT, PathKind.FILE, required=False,
+        ),
+    ),
+)
 
 
 def add_commands(
@@ -80,6 +112,24 @@ def _run_auto(args: argparse.Namespace) -> None:
 
 
 def run(args: argparse.Namespace) -> None:
+    values = {
+        name: value.expanduser().absolute()
+        for name, value in vars(args).items() if isinstance(value, Path)
+    }
+    output = values.get("sequence_player_output")
+    resolver = PathResolver(
+        RuntimePathRoots(
+            project_root=PROJECT_ROOT,
+            data_root=values["match_directory"].resolve().parent,
+            checkpoint_root=PROJECT_ROOT,
+            artifact_root=PROJECT_ROOT,
+            output_root=output.parent.resolve() if output is not None else PROJECT_ROOT,
+            cache_root=PROJECT_ROOT,
+            external_asset_root=PROJECT_ROOT,
+        )
+    )
+    paths = PATH_BOUNDARY.validate(values, resolver=resolver, independent_artifact_inputs=True)
+    args = argparse.Namespace(**{**vars(args), **paths})
     if args.command == "ingest":
         if args.mode == ANNOTATED_SEQUENCE:
             from src.tennis_scene.analytics.ingest.sequence import run as run_sequence
@@ -112,13 +162,6 @@ def run(args: argparse.Namespace) -> None:
     layout = inventory.layout
     for path in layout.annotation_files:
         inventory.verify_file(path)
-    resolver = PathResolver(
-        RuntimePathRoots(
-            project_root=PROJECT_ROOT, data_root=layout.root.parent, checkpoint_root=PROJECT_ROOT,
-            artifact_root=PROJECT_ROOT, output_root=PROJECT_ROOT, cache_root=PROJECT_ROOT,
-            external_asset_root=PROJECT_ROOT,
-        )
-    )
     release = read_annotated_match(layout.root, manifest_sha256=inventory.manifest_sha256)
     video = read_scores(release, layout.root, resolver, annotation_sha256=args.annotation_sha256)
     batch = prepare_ingest(video, *read_supplement(args.manual_supplement))

@@ -14,9 +14,26 @@ from src.tennis_scene.analytics.player_observations.inputs import (
     IDENTITY_CONDITIONS,
     FrozenInputs,
 )
-from src.utils.configuration import PathResolver, RuntimePathRoots
+from src.utils.configuration import (
+    BoundaryPathField,
+    NonHydraPathBoundary,
+    PathDirection,
+    PathKind,
+    PathResolver,
+    PathRole,
+    RuntimePathRoots,
+)
 from src.utils.paths import PROJECT_ROOT
 from src.utils.tennis_scoring import CourtEnd
+
+PATH_BOUNDARY = NonHydraPathBoundary(
+    name="tennis_scene.analytics.player_observations",
+    fields=(
+        BoundaryPathField(
+            "match_directory", PathRole.DATA, PathDirection.INPUT, PathKind.DIRECTORY, must_exist=True,
+        ),
+    ),
+)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -32,10 +49,16 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     args = parser.parse_args(argv)
     try:
-        root = args.match_directory.expanduser().resolve(strict=True)
-        if not root.is_dir():
-            raise ValueError("match_directory must be an existing directory")
-        frozen = FrozenInputs.read(root, args.manifest_sha256)
+        root = args.match_directory.expanduser().absolute()
+        resolver = PathResolver(
+            RuntimePathRoots(
+                project_root=PROJECT_ROOT, data_root=root.resolve().parent, checkpoint_root=PROJECT_ROOT,
+                artifact_root=PROJECT_ROOT, output_root=PROJECT_ROOT, cache_root=PROJECT_ROOT,
+                external_asset_root=PROJECT_ROOT,
+            )
+        )
+        paths = PATH_BOUNDARY.validate({"match_directory": root}, resolver=resolver)
+        frozen = FrozenInputs.read(paths.declared("match_directory").path, args.manifest_sha256)
         if args.command == "generate":
             result = build_observations(
                 frozen, frozen.identity(args.identity), opening_a_end=cast(CourtEnd, args.opening_a_end)
@@ -43,13 +66,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         else:
             from src.tennis_scene.analytics.player_observations.audit import audit_match
 
-            resolver = PathResolver(
-                RuntimePathRoots(
-                    project_root=PROJECT_ROOT, data_root=root.parent, checkpoint_root=PROJECT_ROOT,
-                    artifact_root=PROJECT_ROOT, output_root=PROJECT_ROOT, cache_root=PROJECT_ROOT,
-                    external_asset_root=PROJECT_ROOT,
-                )
-            )
             result = audit_match(frozen, resolver=resolver)
         write_json(sys.stdout, result)
     except (KeyError, OSError, TypeError, ValueError) as error:

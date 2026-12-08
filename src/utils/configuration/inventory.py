@@ -589,6 +589,10 @@ _NON_HYDRA_BOUNDARY_BINDINGS: Mapping[str, tuple[str, str]] = {
         "tennis_scene.analytics.ingest",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
     ),
+    "src.tennis_scene.match_manifest.__main__": (
+        "tennis_scene.match_manifest",
+        "src.utils.configuration.paths.NonHydraPathBoundary.validate",
+    ),
     "src.tennis_scene.analytics.point_outcome.__main__": (
         "tennis_scene.analytics.point_outcome",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
@@ -975,7 +979,13 @@ _RUNTIME_BOUNDARIES: tuple[RuntimeBoundary, ...] = (
         "run",
         domain="tennis_scene",
         kind=BoundaryKind.CALLABLE,
-        optional_policy="the manual supplement is optional",
+        optional_policy="supplements, Auto inputs, and generated sequence observations are mode-specific",
+    ),
+    _non_hydra_boundary(
+        "src.tennis_scene.match_manifest.__main__",
+        "main",
+        domain="tennis_scene",
+        executable_module=True,
     ),
     _non_hydra_boundary(
         "src.tennis_scene.analytics.point_outcome.__main__",
@@ -992,11 +1002,7 @@ _RUNTIME_BOUNDARIES: tuple[RuntimeBoundary, ...] = (
         "main",
         domain="tennis_scene",
         executable_module=True,
-        optional_policy=(
-            "audit requires two saved candidate files and the score, terminal, "
-            "match settings and visual references; generation requires a detached "
-            "binding pin only for automatic identities"
-        ),
+        optional_policy="audit reads the evaluation references from the selected match",
     ),
     _non_hydra_boundary(
         "src.tennis_scene.analytics.point_outcome.sequence.__main__",

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import json
 import os
 import re
@@ -297,19 +296,3 @@ def verify_match_manifest(directory: Path) -> dict[str, Any]:
         if layout.checksums.read_text(encoding="utf-8") != _checksum_text(checksums):
             raise ValueError("SHA256SUMS disagrees with the match inventory")
     return _summary(document, checksums)
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("generate", "verify"))
-    parser.add_argument("match_directory", type=Path)
-    args = parser.parse_args()
-    command = generate_match_manifest if args.action == "generate" else verify_match_manifest
-    try:
-        print(json.dumps(command(args.match_directory), sort_keys=True))
-    except (KeyError, OSError, ValueError) as error:
-        parser.exit(1, f"{error}\n")
-
-
-if __name__ == "__main__":
-    main()

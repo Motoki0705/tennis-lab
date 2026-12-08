@@ -245,7 +245,7 @@ def _auto_clip(
         stream = model.stream(observed)
     else:
         profile = resolve_profile(
-            dataset_id=clip.dataset_id, sport_type=settings.match.to_dict()["rules"]["type"],
+            dataset_id=clip.match_id, sport_type=settings.match.to_dict()["rules"]["type"],
         )
         stream = refined_rule_stream(observed, profile, match_format=settings.match_format)
     return AutoClip(
