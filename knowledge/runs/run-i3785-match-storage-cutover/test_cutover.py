@@ -78,15 +78,16 @@ def test_documented_premerge_timer_gate(service_state: str, status: int) -> None
     result = subprocess.run(
         ["bash", "-c", """systemctl() {
           case "$*" in
-            '--user disable --now tennis-lab-storage-tier.timer') echo disabled ;;
-            *tennis-lab-storage-tier.timer) echo inactive ;;
+            '--user stop tennis-lab-storage-tier.timer') timer_state=inactive; echo stopped ;;
+            '--user show --property=ActiveState --value tennis-lab-storage-tier.timer') echo "$timer_state" ;;
             *tennis-lab-storage-tier.service) echo "$SERVICE_STATE" ;;
             *) return 2 ;;
           esac
         }
+        timer_state=active
         SERVICE_STATE=$1
         """ + command, "test", service_state],
         check=False, text=True, capture_output=True,
     )
     assert result.returncode == status
-    assert result.stdout == "disabled\n"
+    assert result.stdout == "stopped\n"
