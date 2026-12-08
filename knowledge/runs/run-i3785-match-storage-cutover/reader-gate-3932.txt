@@ -1,0 +1,17 @@
+head_sha bb300bdb8b62298d39741486de7d4a6b10cdb326
+check-readers exit_code 1
+scripts/analysis/wide_domain_corpus.py:92
+src/tasks/ball_refiner_3d/post_training/dataset.py:21
+src/tasks/ball_refiner_3d/post_training/dataset.py:278
+src/tasks/ball_refiner_3d/post_training/dataset.py:80
+src/tasks/ball_refiner_3d/post_training/dataset.py:91
+src/tasks/event_vlm/dataset.py:101
+src/tasks/event_vlm/dataset.py:371
+src/tasks/event_vlm/dataset.py:56
+src/tasks/event_vlm/domain_corpus/evaluation_exclusion.py:15
+src/tasks/event_vlm/domain_corpus/evaluation_exclusion.py:187
+src/tasks/event_vlm/sft/README.md:74
+src/tasks/event_vlm/sft/release.py:493
+src/tennis_scene/analytics/ingest/published_clip.py
+src/tennis_scene/analytics/ingest/published_clip.py:9
+tests/integration/tasks/ball_refiner_3d/test_motion_post_training.py:337
