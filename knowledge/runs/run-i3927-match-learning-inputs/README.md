@@ -82,6 +82,10 @@ SFTの入口を変更する前に、main `eca20f6efe3ba9e176d3d5486b1022db38439d
 
 修正 `15a6849e55caa9ebea7b0185fc7dd69efa901709` で影響範囲16件と規約テスト272件が合格した。実装は `9248e23b734f8eef8f731fcf99a44b3446fadb73` でmainにマージされた。 [実装PRの検証結果](https://github.com/Motoki0705/tennis-lab/pull/3936)
 
+## マージ後の再準備
+
+統合済みmain `157ac36ef9992c396504bc1ccd3a7628d4641467` の完全なチェックアウトで、試合ディレクトリから69本を再準備した。分割は47/11/11で、独立採点6本を含む420配列のSHA-256と、69個の準備アーカイブが記録値と一致した。イベント教師と来歴を格納する `inputs.json` もSHA-256 `61c1f63fe37834e594a62edd472e3aef9e99835aa88631827350c27e1542c43c` で一致した。CPUでの準備は228.077秒、照合を含む独立ジョブ全体は243.617秒、終了値は0。準備結果は120,325,040バイトだった。 [全配列とアーカイブの照合結果](evidence/post-merge-preparation.json)
+
 ## 再現
 
 `repro.sh` は6本分をメモリで変換して元と変換後のSHA-256を出力する。`--apply` を付けると試合内に公開し、`match_manifest generate`、`match_manifest verify` を実行する。既存ラベルが変換後のバイトと一致する場合は再実行できる。入力の配置は `SCORING_MATCH`、`SCORING_BENCHMARK`、`SCORING_REFERENCES` で指定できる。
