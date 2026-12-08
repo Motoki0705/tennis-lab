@@ -1,0 +1,5 @@
+S2の費用記録を [Draft PR #3231](https://github.com/Motoki0705/tennis-lab/pull/3231) のHEAD `55eb42574e9aa6f011f35c3e53190d28b3790be4` に反映しました。prepushは113件通過、16.32秒です。残り本番費用は **2.67〜4.01 GPU時間**の試算で、暫定配分1.5時間を超えます。
+
+BVH同期を修正したforkで3本のCUDA wheelを再構築し、`sm_120` とSHA-256を確認しました。修正版を固定したローカルHEAD `17b3e0c843bde0c94d496cfbfe003867b829d71b` のCPUテストは8件通過、knowledge検証はエラー・警告0件です。同じcheckpointからの冷間bake 2回、解析fixture、B00の4視点試験を登録しました。 [R3DG fork `f8bb9c00bb7cafe96cf3b76fa71ad4938be5443f`](https://github.com/Motoki0705/Relightable3DGaussian/commit/f8bb9c00bb7cafe96cf3b76fa71ad4938be5443f)
+
+PARENT_RESULT {"schema_version":1,"state":"waiting","wait":{"kind":"queue","job_ids":["0-8203808825505559204_2026-12-02T05-59-34-494440795Z_3615875_i2710-r3dg-bvh-repeat-a.job","0-8203808825163432083_2026-12-02T05-59-34-836567916Z_3615950_i2710-r3dg-bvh-repeat-b.job","0-8203808824855712202_2026-12-02T05-59-35-144287797Z_3616034_i2710-r3dg-fixture-v3.job","0-8203808824521988037_2026-12-02T05-59-35-478011962Z_3616106_i2710-r3dg-b00-smoke-v3.job"]}}
