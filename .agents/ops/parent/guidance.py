@@ -163,7 +163,7 @@ class Scope:
 def wait_for_assignment_events() -> dict[str, Any]:
     return action(
         "receive-worker",
-        "この担当のワーカーと全レビュー・マージ進行の次の出来事を待つ。",
+        "この担当のワーカー結果と、全レビュー・マージ進行の親待ち・異議・完了を待つ。",
         timeout=300,
     )
 
@@ -176,7 +176,7 @@ def review_actions(run: Any, status: str | None) -> list[dict[str, Any]]:
     return [
         action(
             "receive-worker",
-            "このレビュー・マージ進行に絞って次の出来事を待つ。",
+            "この進行の出来事を待つ。進行中の指摘対応表とPR取り下げも受領できる。",
             run_id=run,
             timeout=300,
         ),

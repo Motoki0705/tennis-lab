@@ -49,9 +49,10 @@ EXAMPLES = {
     "delegate": "delegate --child 1217\nIssue本文で起動する。続きは --resume --result-id ID --instruction-file FILE。調査への回答には --plan-action を加える。",
     "receive-worker": (
         "receive-worker --timeout 300\n"
-        "対象指定を省くと、この担当のワーカーと全レビュー・マージ進行から次の未受領の出来事を1件返す。"
-        "同じコマンドで残りを受領する。\n"
-        "--run-id RUN は一つの進行に絞る。--result-id ID は指定した結果を再確認する。自律親の休止は --park。"
+        "対象指定を省くと、この担当のワーカー結果と全進行の親待ち・異議・完了を未受領のものから1件返す。\n"
+        "--run-id RUN は一つの進行に絞り、進行中の指摘対応表（blockers_resolved）と"
+        "PR取り下げ（pr_withdrawn）も受領する。\n"
+        "--result-id ID は指定した結果を再確認する。自律親の休止は --park。"
     ),
     "cancel-worker-launch": "cancel-worker-launch --child 1217 --worker quality --run-dir RUN_DIR\n起動応答または障害調査で確認したrunを指定。ランナー消滅とrun dir不在が確認できる予約を取り消す。",
     "register": "register --summary 推論時間の短縮\n表示要約は全角12字以内。担当登録後は agree で実行根拠を記録する。",

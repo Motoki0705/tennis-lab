@@ -628,12 +628,17 @@ def receive(
                     "event": None,
                     "error": "receipt_timeout",
                     "reason": (
-                        "指定した対象に未受領の出来事がないまま時間切れになった。"
+                        "指定した受領条件で結果を待って時間切れになった。"
                         if any(value is not None for value in (child, worker, review_run))
-                        else "この担当に未受領のワーカー結果や進行の出来事がないまま時間切れになった。"
+                        else "この担当のワーカー結果・親待ち・異議・完了を待って時間切れになった。"
                     ),
                     "applied": "none",
-                    "repair": "受領待ちを続けるか、inbox で判断待ちと残件を確認する。",
+                    "repair": (
+                        "進行中の指摘対応表（blockers_resolved）とPR取り下げ（pr_withdrawn）は、"
+                        "receive-worker --run-id RUN --timeout 0 で対象の進行IDを指定して受領する。"
+                        if review_run is None
+                        else "この進行の受領待ちを続けるか、merge-status --run-id RUN で状態を確認する。"
+                    ),
                     "next_actions": [
                         {"command": "receive-worker", "repeat_request": True}
                     ],

@@ -224,16 +224,28 @@ def test_receive_drains_all_parallel_progressions_once(parent_env: ParentEnv) ->
     assert replay["event"] == received[1]["event"]
 
 
-def test_scoped_receive_reports_blocker_resolution_during_dependency_wait(
+def test_receive_timeout_guides_to_results_available_by_run_id(
     parent_env: ParentEnv,
 ) -> None:
     p = parent_env
-    p.agreed()
+    p.cli("register")
     run, identifier = save_progression(
         p, "1", status="running", kind="blockers_resolved", pr=100
     )
-    unscoped = p.cli("receive-worker", "--timeout", "0", ok=False)
+    withdrawn, withdrawal_id = save_progression(
+        p, "2", status="withdrawn", kind="pr_withdrawn", pr=101
+    )
+    unscoped_args = ("receive-worker", "--timeout", "0")
+    unscoped = p.cli(*unscoped_args, ok=False)
     assert unscoped.returncode == 124
+    timeout = json.loads(unscoped.stdout)
+    assert timeout["error"] == "receipt_timeout" and timeout["event"] is None
+    assert all(
+        term in timeout["repair"]
+        for term in ("--run-id", "blockers_resolved", "pr_withdrawn")
+    )
+    assert follow(timeout, "receive-worker") == unscoped_args
+
     args = ("receive-worker", "--run-id", run, "--timeout", "0")
     received = json.loads(p.cli(*args).stdout)
     event = received["event"]
@@ -241,6 +253,8 @@ def test_scoped_receive_reports_blocker_resolution_during_dependency_wait(
     assert event["blocker_responses"][0]["response"]["status"] == "fixed"
     assert received["next_actions"][0]["arguments"]["run_id"] == run
     assert p.cli(*args, ok=False).returncode == 124
+    withdrawal = json.loads(p.cli(*unscoped_args, "--run-id", withdrawn).stdout)["event"]
+    assert (withdrawal["id"], withdrawal["kind"]) == (withdrawal_id, "pr_withdrawn")
 
 
 def save_manual_turn(p: ParentEnv, directory: Path, state: str) -> str | None:
