@@ -1,0 +1,73 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "e915a54bbb93c9ac0f59d21f4613966e78c25be38e818e63c98bf47124a4acae",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/3927"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "355a9722e93f4b91a8d472b820dafecf",
+          "instruction": "Execute parent.delegate",
+          "operation": "continue_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/3927"
+        }
+      ],
+      "reason": "# マージ後の確認と記録の仕上げ（#3927）\n\n実装PR #3936 は、レビュー指摘4件の修正後にマージされた（マージコミット `9248e23b734f8eef8f731fcf99a44b3446fadb73`）。親は、マージ後のコードで旧配置を読む箇所の検査（子 #3785 の記録にある検査）が0件で通ることを確認した。\n\n記録専用PR #3938 を次のとおり仕上げる。\n\n1. 最新の `origin/main` を取り込む。\n2. レビュー指摘への修正で変わった内容を記録に反映する: (a) 分割をまたいで同じ元動画フレームを共有するクリップを準備が拒否すること、実データ276カメラ区間で重複0件だったこと。(b) 独立採点の対象を試合内の評価入力から決めること。(c) 広域コーパスの設定で新旧のキーの混在を拒否すること。(d) SFTの公開生成が試合の登録IDと固定録画のハッシュを照合すること。\n3. 統合後の main のcheckoutで、試合ディレクトリからの後処理学習の準備（69本）が成功し、結果が記録済みの準備結果（配列のSHA-256）と一致することを確かめて記録する。準備の再実行が新規に 2 GB を超えて書く、または30分を超える見込みなら、修正が準備の出力を変えないことを差分とテストで示して、記録済みの結果を使う。\n4. 完全なcheckoutで knowledge の整合性検査と再現パスの検査を実行し、結果をPR本文に書く。本文1行目は `Refs #3927, #3936` のまま。本文に「未確認」「未実施」「未検証」「未完了」「未着手」「未実行」や unverified / incomplete を書かない。\n5. `done` で返す。\n\n制約は前回までのとおり（データの書き換え・削除をしない、GPUを使わない、公開リポジトリの注意、待機を宣言した後にpushしない）。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "4247ec733e3246e893ddc36cea5ca90e",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=f23e323c92e0dfa78d7bfb94ede79dadab21e992539079874500aba39c22bff5; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "68be9caa55a241e282da14fa86d2da2c",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "bda722f615dd4e958930d8a2e4d2f6c5",
+      "delegation": {
+        "key": "d-a80790c7321f48498a31428b4717d72b",
+        "turn": 11
+      },
+      "issue": 3927,
+      "parent": 3780,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-08T07:44:06.962247+00:00"
+      },
+      "recorded_at": "2026-12-08T07:44:06.962263+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}
