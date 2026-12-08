@@ -1,0 +1,70 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "301ccd180e8251a5fa2561a05a1d095a9b2b00048e0068b1ec8f254822e60ee6",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/3714"
+        }
+      ],
+      "evaluation": "adopt",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "849efefefe774d7db08b04ad6584bf7c",
+          "instruction": "Execute parent.merge-continue",
+          "operation": "resume",
+          "summary": "parent.merge-continue",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/3714, https://github.com/Motoki0705/tennis-lab/pull/3799"
+        }
+      ],
+      "reason": "PR #3799 B1 (confirm_fix) — 修正を確認した。\nPR #3799 B2 (confirm_fix) — 修正を確認した。\nPR #3799 B3 (confirm_fix) — 修正を確認した。\nPR #3799 B4 (confirm_fix) — 修正を確認した。\nPR #3799 B5 (confirm_fix) — 修正を確認した。\nPR #3799 B6 (confirm_fix) — 修正を確認した。\nPR #3799 B7 (confirm_fix) — 修正を確認した。\nPR #3799 B8 (confirm_fix) — 修正を確認した。\nPR #3799 B9 (confirm_fix) — 修正を確認した。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "cb3ce056986241f0ae5cdc57a38055a4",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.merge-continue; artifact=operation judgement; content_sha256=411dcf287032c1964a58eb6b916f817177db552a28ae00ae682ac55b8a46489b; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "8968227df53440fda282c92248772124",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "b752e22e1e8943b9adee324acceee4d2",
+      "delegation": null,
+      "issue": null,
+      "parent": 3714,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-07T17:16:43.745560+00:00"
+      },
+      "recorded_at": "2026-12-07T17:16:43.745578+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

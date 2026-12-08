@@ -1,0 +1,70 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "301ccd180e8251a5fa2561a05a1d095a9b2b00048e0068b1ec8f254822e60ee6",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/3714"
+        }
+      ],
+      "evaluation": "request_changes",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "15fad83718a6488a9d145b181b3e5b8b",
+          "instruction": "Execute parent.merge-continue",
+          "operation": "resume",
+          "summary": "parent.merge-continue",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/3714, https://github.com/Motoki0705/tennis-lab/pull/3811"
+        }
+      ],
+      "reason": "PR #3811 B2 (request_fix) — 指摘は妥当。val を見てから方式を変え、同じ val で再照合した結果は、独立した確認にならない。既知の val の再照合を受入の証拠として扱わない。次を行う。(1) train だけで方式を固定した時点（val を見る前。接地高さへの投影による水平変位を誤差に含める前）の方式で、val の36件を照合した結果を、着弾ごとに示す（確定・保留、判定、参照との一致）。保存済みの初回照合があればそれを使い、なければその時点の実装で再実行する。(2) 最終方式の val の確定が、(1) の確定の部分集合で、判定が同じかを示す。(1) の確定に誤りがなく、最終方式が確定を保留へ移しただけなら、(1) を独立した val の確認として記録し、最終方式はそれより保守的であることを根拠にする。(3) (1) の確定に誤りがあった場合は、val を開発データとして記録し、独立した確認は未実施と明記する。そのうえで、接地高さへの投影の項が train だけから導けるかを示す（train の診断で同じ差が出ているか、train のどの着弾の確定・保留がこの項で変わるか）。導けない項は外す。(4) V6 と独立した確認を加える。観測ノイズを train の残差の大きさに合わせた合成軌道を、速度・入射角・フレーム位相・前後のサンプル数の格子で作り、ラインから ±0.3 m 以内の着弾について、確定した判定の誤り率と保留率を報告する。確定の誤りが出る条件があれば、その条件を保留にする。合成の条件は V6 の個別の着弾に合わせない。(5) 記録 PR #3814 に (1)〜(4) の結果を載せ、ライン判定の最終方式の独立した実データでの確認は、親 #3714 の1回限りの test 採点で行う項目として明記する。test の正誤は見ない。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "9cca70fa1c7c41fdb4c84729c2a6e5d1",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.merge-continue; artifact=operation judgement; content_sha256=d5724b137defd779ea102dc05ee7b89874bf04ffbc0b14cfa11002f2b092cfc6; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "8acc3d81aad34062be1832449d6537f8",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "2f32c08bd7104a9cbffc40e66affb35f",
+      "delegation": null,
+      "issue": null,
+      "parent": 3714,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-07T16:57:56.963148+00:00"
+      },
+      "recorded_at": "2026-12-07T16:57:56.963168+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

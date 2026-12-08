@@ -1,0 +1,70 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "5c695be911d9337bcb83c7e045238972a946499ce6ded4df9d6eecf3af49ce08",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/3714"
+        }
+      ],
+      "evaluation": "adopt",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "ec8feb460754437eb6bbcc9afd5b51d6",
+          "instruction": "Execute parent.merge-continue",
+          "operation": "resume",
+          "summary": "parent.merge-continue",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/3714, https://github.com/Motoki0705/tennis-lab/pull/3811"
+        }
+      ],
+      "reason": "PR #3811 B1 (confirm_fix) — 修正を確認した。\nPR #3811 B2 (confirm_fix) — 検証の扱いを親が判断し、確認した。\nPR #3811 B3 (confirm_fix) — 修正を確認した。\nPR #3811 B4 (confirm_fix) — 修正を確認した。\nPR #3811 B5 (confirm_fix) — 修正を確認した。\nPR #3811 B6 (confirm_fix) — 修正を確認した。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "af2086f621dd4182a8c93ec246e4793a",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.merge-continue; artifact=operation judgement; content_sha256=19b70ff4e472c307e22a2f9a5f0d195bbb4fb633638c9144fc0f23555194bc1c; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "6f9f4028e5654cb89c00f756d161e3d5",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "ea13cb185d914ca1926321beff2214b1",
+      "delegation": null,
+      "issue": null,
+      "parent": 3714,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-07T18:17:10.190604+00:00"
+      },
+      "recorded_at": "2026-12-07T18:17:10.190625+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}
