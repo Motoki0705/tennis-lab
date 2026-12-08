@@ -1,0 +1,83 @@
+{
+  "record": {
+    "data": {
+      "action_id": "339a666ec69146018e51d582bc97ac5a",
+      "auxiliary": {
+        "effective_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "elapsed_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "selected_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "usage": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "wait_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        }
+      },
+      "changes": {
+        "code": "unconfirmed",
+        "conditions": "unconfirmed",
+        "instruction": "unconfirmed",
+        "requirements": "unconfirmed",
+        "verified_scope": "unconfirmed"
+      },
+      "evidence": [
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=parent.review-request; artifact=saved parent verification; content_sha256=28985cc2a7dfac0a2d3ee3a44cf31e9866fcc84452d5799d77ae871f9bc42976; private evidence"
+        },
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=parent.record-result; artifact=registry task verification and child issue evidence; content_sha256=28985cc2a7dfac0a2d3ee3a44cf31e9866fcc84452d5799d77ae871f9bc42976; private evidence"
+        }
+      ],
+      "final_report": {
+        "reason": "not a final-report observation",
+        "status": "unavailable"
+      },
+      "observer": "parent_verification",
+      "previous_result_id": null,
+      "repeat": null,
+      "status": "success",
+      "summary": "parent.record-result: PRs=[3553]; HEAD e254436be610a680c8dc4628a2a49836646ae5f7。受入テスト775件（PostgreSQL 17 の analytics・多視点・FastHMR/GVHMR を含む）、標準配置・motion alignment・LOCO読込の回帰68件、prepush 297件、pre-commit が成功（ワーカー報告、検証記録 https://github.com/Motoki0705/tennis-lab/issues/3548#issuecomment-7434005529）。kg_validate はエラー・警告0件。旧モジュール名の一致は削除済みモジュールの規約登録と過去記録のみ。親が差分を確認: 54ファイル、+57/-14214、3パッケージ外の変更は README・inventory・境界検査・テスト整理・knowledge固定リンク6件。",
+      "verifies": []
+    },
+    "id": "9242e5a22d684626a0d9d0c04cca5060",
+    "kind": "result",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "79a44556f78a4134936e7bfadb3bc727",
+      "delegation": null,
+      "issue": null,
+      "parent": 3524,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": "459a5e93e53b49d79aa7eb3fd2743dac"
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-05T07:43:30.063213+00:00"
+      },
+      "recorded_at": "2026-12-05T07:43:30.063229+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

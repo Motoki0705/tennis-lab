@@ -1,0 +1,83 @@
+{
+  "record": {
+    "data": {
+      "action_id": "b073c8fb0d884b3b8fbd9de51f62d77c",
+      "auxiliary": {
+        "effective_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "elapsed_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "selected_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "usage": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "wait_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        }
+      },
+      "changes": {
+        "code": "unconfirmed",
+        "conditions": "unconfirmed",
+        "instruction": "unconfirmed",
+        "requirements": "unconfirmed",
+        "verified_scope": "unconfirmed"
+      },
+      "evidence": [
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=parent.review-request; artifact=saved parent verification; content_sha256=64fe8a4e0ea96273ef67f8f4f84d6e9da16ae33277c5dee7c3c0130a12e8f2c8; private evidence"
+        },
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=parent.record-result; artifact=registry task verification and child issue evidence; content_sha256=64fe8a4e0ea96273ef67f8f4f84d6e9da16ae33277c5dee7c3c0130a12e8f2c8; private evidence"
+        }
+      ],
+      "final_report": {
+        "reason": "not a final-report observation",
+        "status": "unavailable"
+      },
+      "observer": "parent_verification",
+      "previous_result_id": null,
+      "repeat": null,
+      "status": "success",
+      "summary": "parent.record-result: PRs=[3615]; HEAD b59d13c7a665c432a86cad30ff4f9112efbfbd66。対象回帰589件、analytics 727件、prepush 440件、pre-commit が成功（ワーカー報告）。固定 V6 の `clip_000` で SceneResult v2・v4 の型付き復元と index 経由の v5 読込を各356フレーム確認。固定 Clip Studio 台帳69クリップを読込。親が差分を確認: 34ファイル、+248/-1277。テストの変更は v1 を書いていた fixture を現行版へ寄せたもの、`lanes.json` は削除したベンチの登録解除。",
+      "verifies": []
+    },
+    "id": "0646f9b0aeca47d6b4aaba1cd91014a7",
+    "kind": "result",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "1188b8c9139c4cb0987546f811417888",
+      "delegation": null,
+      "issue": null,
+      "parent": 3524,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": "61a7ba76db7d4d71b4e460203201a2cb"
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-05T12:42:13.316565+00:00"
+      },
+      "recorded_at": "2026-12-05T12:42:13.316582+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

@@ -1,0 +1,79 @@
+{
+  "record": {
+    "data": {
+      "action_id": "f2b10058e03941b7a6ccec6af9d76b25",
+      "auxiliary": {
+        "effective_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "elapsed_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "selected_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "usage": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "wait_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        }
+      },
+      "changes": {
+        "code": "unconfirmed",
+        "conditions": "unconfirmed",
+        "instruction": "unconfirmed",
+        "requirements": "unconfirmed",
+        "verified_scope": "unconfirmed"
+      },
+      "evidence": [
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=merge.progression; artifact=progression state; content_sha256=008b72d3e12861d4b7cddcce0073310bd9532e2c6d004e793bdfd2f8c71dbd71; private evidence"
+        }
+      ],
+      "final_report": {
+        "reason": "not a final-report observation",
+        "status": "unavailable"
+      },
+      "observer": "machine",
+      "previous_result_id": "2e726b9dcbc0477ba04b509c1a968178",
+      "repeat": null,
+      "status": "partial",
+      "summary": "Automatic progression: parent_wait; 同じHEADのCI試行2をレビュー進行CLIで照合してください。成功なら現HEADで進行し、同じ失敗が再発した場合はColabテストの修正を別Issue・PRとして扱う判断をお願いします。",
+      "verifies": []
+    },
+    "id": "5acba1f545444451bf1e06d4f6def92d",
+    "kind": "result",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "c55fd9ba63b042c98e33a9023f3af2eb",
+      "delegation": null,
+      "issue": null,
+      "parent": 3524,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": "f37e4c64fdaa472e8b1f24288be734ca"
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-05T13:18:16.528101+00:00"
+      },
+      "recorded_at": "2026-12-05T13:18:16.528114+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

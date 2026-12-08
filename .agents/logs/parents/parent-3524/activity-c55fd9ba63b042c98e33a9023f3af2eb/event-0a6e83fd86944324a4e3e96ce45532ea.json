@@ -1,0 +1,83 @@
+{
+  "record": {
+    "data": {
+      "action_id": "4c075c6a699f4513b37d362d3d9d6ec2",
+      "auxiliary": {
+        "effective_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "elapsed_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "selected_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "usage": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "wait_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        }
+      },
+      "changes": {
+        "code": "unconfirmed",
+        "conditions": "unconfirmed",
+        "instruction": "unconfirmed",
+        "requirements": "unconfirmed",
+        "verified_scope": "unconfirmed"
+      },
+      "evidence": [
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=parent.review-request; artifact=saved parent verification; content_sha256=493f2beee31b44e345677b0d05c6376f8929d6d62ad9cdf477a09e8bd0c83f17; private evidence"
+        },
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=parent.record-result; artifact=registry task verification and child issue evidence; content_sha256=493f2beee31b44e345677b0d05c6376f8929d6d62ad9cdf477a09e8bd0c83f17; private evidence"
+        }
+      ],
+      "final_report": {
+        "reason": "not a final-report observation",
+        "status": "unavailable"
+      },
+      "observer": "parent_verification",
+      "previous_result_id": null,
+      "repeat": null,
+      "status": "success",
+      "summary": "parent.record-result: PRs=[3591]; HEAD 09ceea0486c7b09e6586b35b9b77e48b95bde9a1。analytics 単体650件、PostgreSQL 17 結合75件（Web API含む）、多視点・Blender・設定262件、prepush 440件、Ruff・mypy が成功（ワーカー報告）。GitHub CI 成功。固定打者ラベルは V4・V6 各111件を読み込み、記録済みSHA-256と一致。削除対象の検索結果は過去記録17件と境界検査の登録3件のみ。親が差分を確認: 43ファイル、+293/-5701、変更は4件の範囲と関連README・設定台帳・テスト。",
+      "verifies": []
+    },
+    "id": "0a6e83fd86944324a4e3e96ce45532ea",
+    "kind": "result",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "c55fd9ba63b042c98e33a9023f3af2eb",
+      "delegation": null,
+      "issue": null,
+      "parent": 3524,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": "f37e4c64fdaa472e8b1f24288be734ca"
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-05T12:20:27.115108+00:00"
+      },
+      "recorded_at": "2026-12-05T12:20:27.115122+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}
