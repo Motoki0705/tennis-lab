@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 from collections import Counter
+from errno import EEXIST, ENOTEMPTY
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -57,21 +58,33 @@ def inventory_pins(match: MatchLayout, expected: dict[str, str]) -> dict[str, st
     return {**inventory.checksums, "SHA256SUMS": inventory.checksums_sha256}
 
 
+def inventory_delta(old: dict[str, str], new: dict[str, str]) -> dict[str, list[str | None]]:
+    return {name: [old.get(name), new.get(name)] for name in sorted(old.keys() | new.keys())
+            if old.get(name) != new.get(name)}
+
+
 def validate_plan(live: MatchLayout, staged: MatchLayout, receipt: dict[str, Any]) -> None:
     old = inventory_pins(live, receipt["baseline"])
     new = inventory_pins(staged, receipt["candidate"])
-    changes = {name: [old.get(name), digest] for name, digest in new.items() if old.get(name) != digest}
-    if changes != receipt["files"] or old.keys() - new.keys():
+    changes = inventory_delta(old, new)
+    if changes != receipt["files"] or any(Path(name).name.endswith(".lock") for name in changes):
         raise ValueError("The current and staged inventories disagree with the migration receipt")
 
 
-def check_files(live: MatchLayout, staged: MatchLayout, changes: dict[str, Any]) -> None:
+def check_files(live: MatchLayout, staged: MatchLayout, receipt: dict[str, Any]) -> None:
     digest = FileHashes()
-    for name, (before, after) in changes.items():
+    for name, (before, after) in receipt["files"].items():
         existing = checked_path(live, name)
         candidate = checked_path(staged, name)
         if digest(existing) != before or digest(candidate) != after:
             raise ValueError(f"The migration file differs from its expected hash: {name}")
+    # Recheck the inventory pins while the caller holds the match lock.
+    # The standard inventory reader obtains its own shared lock.
+    for match, key in ((live, "baseline"), (staged, "candidate")):
+        pins = receipt[key]
+        if (digest(match.manifest_json) != pins["manifest_sha256"]
+                or digest(match.checksums) != pins["checksums_sha256"]):
+            raise ValueError("The match inventory changed during migration validation")
 
 
 def install(source: Path, destination: Path, temporary_directory: Path) -> None:
@@ -82,8 +95,21 @@ def install(source: Path, destination: Path, temporary_directory: Path) -> None:
         link.replace(destination)
 
 
+def withdraw(path: Path, mount: Path) -> None:
+    path.unlink(missing_ok=True)
+    for parent in path.parents:
+        if parent == mount or not parent.exists():
+            break
+        try:
+            parent.rmdir()
+        except OSError as error:
+            if error.errno not in (ENOTEMPTY, EEXIST):
+                raise
+            break
+
+
 def restore(live: MatchLayout, backup: Path, receipt: dict[str, Any]) -> None:
-    """Restore replaced files and withdraw only the matching files added by this migration."""
+    """Restore the backed-up files and withdraw the migration's added paths."""
     changes = receipt["files"]
     digest = FileHashes()
     with match_lock(live):
@@ -96,7 +122,7 @@ def restore(live: MatchLayout, backup: Path, receipt: dict[str, Any]) -> None:
         for name in publication_order(changes):
             path = checked_path(live, name)
             if changes[name][0] is None:
-                path.unlink(missing_ok=True)
+                withdraw(path, live.root)
             else:
                 install(checked_path(saved, name), path, backup)
     print(json.dumps(verify_match_manifest(live.root), sort_keys=True))
@@ -107,7 +133,7 @@ def apply(live: MatchLayout, staged: MatchLayout, backup: Path, receipt: dict[st
     changes = receipt["files"]
     validate_plan(live, staged, receipt)
     with match_lock(live):
-        check_files(live, staged, changes)
+        check_files(live, staged, receipt)
         backup.mkdir(mode=0o700)
         saved = MatchLayout(backup / live.match_id)
         for name, (before, _) in changes.items():
@@ -117,9 +143,34 @@ def apply(live: MatchLayout, staged: MatchLayout, backup: Path, receipt: dict[st
                 path.hardlink_to(checked_path(live, name))
         write_json_atomic(backup / "receipt.json", receipt)
         for name in publication_order(changes):
-            install(checked_path(staged, name), checked_path(live, name), backup)
+            path = checked_path(live, name)
+            if changes[name][1] is None:
+                withdraw(path, live.root)
+            else:
+                install(checked_path(staged, name), path, backup)
     print(json.dumps(verify_match_manifest(live.root), sort_keys=True))
     inventory_pins(live, receipt["candidate"])
+
+
+def dry_run(live: MatchLayout, staged: MatchLayout, receipt: dict[str, Any]) -> dict[str, Any]:
+    validate_plan(live, staged, receipt)
+    changes = receipt["files"]
+    summaries = {operation: Counter() for operation in ("replace", "add", "remove")}
+    sizes = {operation: Counter(before=0, after=0) for operation in summaries}
+    paths: dict[str, dict[str, list[int | None]]] = {operation: {} for operation in summaries}
+    with match_lock(live, exclusive=False):
+        check_files(live, staged, receipt)
+        for name, (before, after) in sorted(changes.items()):
+            operation = "add" if before is None else "remove" if after is None else "replace"
+            category = "inventory" if name in INVENTORY else Path(name).suffix
+            old_size = None if before is None else checked_path(live, name).stat().st_size
+            new_size = None if after is None else checked_path(staged, name).stat().st_size
+            summaries[operation][category] += 1
+            sizes[operation]["before"] += old_size or 0
+            sizes[operation]["after"] += new_size or 0
+            paths[operation][name] = [old_size, new_size]
+    return {"files": len(changes), "by_action_and_type": summaries, "bytes_by_action": sizes,
+            "runtime_locks_in_plan": sum(Path(name).name.endswith(".lock") for name in changes), "paths": paths}
 
 
 def main() -> None:
@@ -152,18 +203,7 @@ def main() -> None:
             parser.error("apply requires a new --backup separate from the staged directory")
         apply(live, staged, backup, receipt)
         return
-    validate_plan(live, staged, receipt)
-    with match_lock(live, exclusive=False):
-        check_files(live, staged, receipt["files"])
-    summary = {"replace": Counter(), "add": Counter()}
-    for name, (before, _) in receipt["files"].items():
-        operation = "add" if before is None else "replace"
-        category = "inventory" if name in INVENTORY else Path(name).suffix
-        summary[operation][category] += 1
-    print(json.dumps({
-        "files": len(receipt["files"]), "by_action_and_type": summary,
-        "paths": sorted(receipt["files"]),
-    }, ensure_ascii=False, indent=2))
+    print(json.dumps(dry_run(live, staged, receipt), ensure_ascii=False, indent=2))
 
 
 if __name__ == "__main__":

@@ -52,7 +52,7 @@ docker create --name "$TENNIS_WEB_DB_CONTAINER" --network bridge \
   --env POSTGRES_PASSWORD=tennis_web_builder postgres:17 > "$OUT/container"
 container_created=1
 docker start "$TENNIS_WEB_DB_CONTAINER" >/dev/null
-timeout 45 docker exec "$TENNIS_WEB_DB_CONTAINER" sh -c '
+timeout 180 docker exec "$TENNIS_WEB_DB_CONTAINER" sh -c '
   until pg_isready -h 127.0.0.1 -U tennis_web_builder -d tennis_web_dev >/dev/null; do sleep 1; done
 '
 export TENNIS_WEB_DB_PORT

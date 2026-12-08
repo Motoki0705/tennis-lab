@@ -1,1 +1,18 @@
-{"array_counts": {"ball_m": 69, "ball_valid": 69, "coverage": 69, "players": 69, "reference_coverage": 6, "root_valid": 69, "smpl_valid": 69}, "arrays_compared": 420, "baseline_prepared_inputs_sha256": "61c1f63fe37834e594a62edd472e3aef9e99835aa88631827350c27e1542c43c", "compared_archives": 69, "manifest_sha256": "d2814e8bcf0b7918a311b9922df2e884783fad0b1f136127a6615d3ebe948e2d", "match_checksums_sha256": "34e3c98de7daa80ad43bc94545d22100199464ee2f8c51e45a4bfdec911e0c5c", "prepared_inputs_sha256": "0c724b29cb2f4155c80beffb6b7af6816ea26204f064132cd5185a0c9982b5f6", "seconds": 187.382}
+{
+  "array_counts": {
+    "ball_m": 69,
+    "ball_valid": 69,
+    "coverage": 69,
+    "players": 69,
+    "reference_coverage": 6,
+    "root_valid": 69,
+    "smpl_valid": 69
+  },
+  "arrays_compared": 420,
+  "baseline_prepared_inputs_sha256": "61c1f63fe37834e594a62edd472e3aef9e99835aa88631827350c27e1542c43c",
+  "compared_archives": 69,
+  "manifest_sha256": "d2814e8bcf0b7918a311b9922df2e884783fad0b1f136127a6615d3ebe948e2d",
+  "match_checksums_sha256": "e73d4ce5b4ce3f08ea5de0cd0d951f2641c2ce80f343527f0f98ffcff95cd390",
+  "prepared_inputs_sha256": "292e1052fd92f665182e01cda8e4c418dc212e38072ba3c1decfd583176ac435",
+  "seconds": 229.833
+}

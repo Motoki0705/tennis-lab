@@ -1,1 +1,37 @@
-{"by_action_and_type": {"add": {".json": 138, ".npy": 2208, ".npz": 69, ".yaml": 69}, "replace": {".json": 208, "inventory": 2}}, "files": 2694}
+{
+  "by_action_and_type": {
+    "add": {
+      ".json": 138,
+      ".npy": 2208,
+      ".npz": 69,
+      ".yaml": 69
+    },
+    "remove": {
+      ".json": 138,
+      ".npy": 2208,
+      ".npz": 69,
+      ".yaml": 69
+    },
+    "replace": {
+      ".json": 208,
+      "inventory": 2
+    }
+  },
+  "bytes_by_action": {
+    "add": {
+      "after": 29912453165,
+      "before": 0
+    },
+    "remove": {
+      "after": 0,
+      "before": 29903379290
+    },
+    "replace": {
+      "after": 9371009,
+      "before": 9370821
+    }
+  },
+  "files": 5178,
+  "full_report_sha256": "01201ccbd0b2bd5cb8f2b25e735b2bb72b2398cd1c289b13b6f94def9f530a92",
+  "runtime_locks_in_plan": 0
+}

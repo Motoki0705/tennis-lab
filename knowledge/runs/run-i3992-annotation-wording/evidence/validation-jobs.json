@@ -1,1 +1,78 @@
-{"application_fixture": {"apply": true, "dry_run": true, "original_inventory_matched": true, "restore": true}, "jobs": {"apply_dry_run": {"duration_seconds": 160.888, "exit_code": 0, "id": "20261208T100745Z_f56c05c3937b_i3992-apply-dry-run"}, "baseline_web": {"duration_seconds": 264.071, "exit_code": 0, "id": "20261208T100745Z_308364412567_i3992-baseline-web-all-tables"}, "candidate_web": {"duration_seconds": 264.064, "exit_code": 0, "id": "20261208T100745Z_a98ca1103a6a_i3992-candidate-web-all-tables"}, "training_preparation": {"duration_seconds": 194.578, "exit_code": 0, "id": "20261208T100745Z_9a1ed4774006_i3992-preparation-equivalence"}}, "source_head": "259f5a4fffcb65d1ecedfbc5f70446b4c9176ad4", "unit_tests": {"added": 0, "duration_seconds": 1.85, "exit_code": 0, "passed": 31, "targets": ["tests/unit/tennis_scene/test_point_outcomes.py", "tests/unit/tennis_scene/test_match_manifest.py", "tests/unit/tennis_scene/pipeline/components/test_event_detection.py"]}}
+{
+  "application_fixture": {
+    "all_three_operations": true,
+    "apply": true,
+    "dry_run": true,
+    "original_inventory_matched": true,
+    "preexisting_orphan_preserved": true,
+    "restore": true
+  },
+  "intermediate_candidate_jobs": {
+    "apply_dry_run": {
+      "duration_seconds": 160.888,
+      "exit_code": 0,
+      "id": "20261208T100745Z_f56c05c3937b_i3992-apply-dry-run"
+    },
+    "candidate_web": {
+      "duration_seconds": 264.064,
+      "exit_code": 0,
+      "id": "20261208T100745Z_a98ca1103a6a_i3992-candidate-web-all-tables"
+    },
+    "training_preparation": {
+      "duration_seconds": 194.578,
+      "exit_code": 0,
+      "id": "20261208T100745Z_9a1ed4774006_i3992-preparation-equivalence"
+    }
+  },
+  "jobs": {
+    "apply_dry_run": {
+      "duration_seconds": 174.088,
+      "exit_code": 0,
+      "id": "20261208T111712Z_eecb6ea83b7f_i3992-active-dry-run"
+    },
+    "baseline_web": {
+      "duration_seconds": 264.071,
+      "exit_code": 0,
+      "id": "20261208T100745Z_308364412567_i3992-baseline-web-all-tables"
+    },
+    "candidate_rebuild": {
+      "duration_seconds": 1852.147,
+      "exit_code": 0,
+      "id": "20261208T104511Z_e9da24d255ad_i3992-active-generation-stage"
+    },
+    "candidate_web": {
+      "compared_statistic_cells": 3412,
+      "compared_tables": 40,
+      "duration_seconds": 402.518,
+      "exit_code": 0,
+      "id": "20261208T112241Z_647a1105dc7d_i3992-active-web-retry",
+      "postgres_readiness_timeout_seconds": 180
+    },
+    "candidate_web_readiness_timeout": {
+      "dedicated_resources_removed": true,
+      "duration_seconds": 48.063,
+      "exit_code": 124,
+      "id": "20261208T111712Z_c6d129260937_i3992-active-web",
+      "phase": "postgres_initialization",
+      "timeout_seconds": 45
+    },
+    "training_preparation": {
+      "duration_seconds": 238.811,
+      "exit_code": 0,
+      "id": "20261208T111712Z_b7b927380526_i3992-active-preparation"
+    }
+  },
+  "source_head": "259f5a4fffcb65d1ecedfbc5f70446b4c9176ad4",
+  "unit_tests": {
+    "added": 2,
+    "duration_seconds": 2.06,
+    "exit_code": 0,
+    "passed": 33,
+    "targets": [
+      "tests/unit/tennis_scene/test_point_outcomes.py",
+      "tests/unit/tennis_scene/test_match_manifest.py",
+      "tests/unit/tennis_scene/pipeline/components/test_event_detection.py",
+      "knowledge/runs/run-i3992-annotation-wording/test_transfer.py"
+    ]
+  }
+}

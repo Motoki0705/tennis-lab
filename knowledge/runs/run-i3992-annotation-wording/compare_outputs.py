@@ -67,7 +67,7 @@ def add_mapping(mapping: dict[str, str], before: str, after: str) -> None:
 def replacements(receipt: dict[str, Any], left: Path, right: Path) -> dict[str, str]:
     result: dict[str, str] = {}
     for old, new in receipt["files"].values():
-        if old is not None:
+        if old is not None and new is not None:
             add_mapping(result, old, new)
     for pins in receipt["scene_pins"].values():
         for field in ("event_component", "scene_metadata"):
@@ -96,7 +96,9 @@ def normalize(value: Any, mapping: dict[str, str], *, rewrite_text: bool = False
     return value
 
 
-def derived_pins(before: Path, after: Path, mapping: dict[str, str]) -> dict[str, list[str]]:
+def derived_pins(
+    before: Path, after: Path, mapping: dict[str, str], receipt: dict[str, Any],
+) -> dict[str, list[str]]:
     c16_paths = [root / "player-observations.json" for root in (before, after)]
     c16 = [path.read_bytes() for path in c16_paths]
     if normalize(json.loads(c16[0]), mapping) != json.loads(c16[1]):
@@ -104,13 +106,17 @@ def derived_pins(before: Path, after: Path, mapping: dict[str, str]) -> dict[str
 
     c16_hashes = [sha256(raw).hexdigest() for raw in c16]
     sequence_hashes = []
-    for root, c16_hash in zip((before, after), c16_hashes, strict=True):
+    for root, c16_hash, side in zip((before, after), c16_hashes, ("baseline", "candidate"), strict=True):
         sequence, = rows(root / "tables/public.match_sequence_runs.csv")
         ingest, = rows(root / "tables/public.ingest_runs.csv")
+        pins = sequence["input_pins"]
+        for key, digest in receipt[side].items():
+            if pins[f"reconstruction_{key}"] != digest:
+                raise ValueError(f"The {side} DB was built against a different reconstruction inventory")
         input_hash = digest_json({
-            "version": sequence["result_version"], "settings": sequence["settings"], "pins": sequence["input_pins"],
+            "version": sequence["result_version"], "settings": sequence["settings"], "pins": pins,
         })
-        if (sequence["input_pins"]["c16"] != c16_hash or sequence["input_sha256"] != input_hash
+        if (pins["c16"] != c16_hash or sequence["input_sha256"] != input_hash
                 or ingest["derived_inputs_sha256"] != input_hash or ingest["summary_json"]["input_sha256"] != input_hash):
             raise ValueError("Sequence and ingest receipts do not match the generated inputs")
         sequence_hashes.append(input_hash)
@@ -118,7 +124,8 @@ def derived_pins(before: Path, after: Path, mapping: dict[str, str]) -> dict[str
     projection_hashes = [projection_version([digest]) for digest in c16_hashes]
     for pair in (c16_hashes, sequence_hashes, projection_hashes):
         add_mapping(mapping, *pair)
-    return {"c16_sha256": c16_hashes, "sequence_input_sha256": sequence_hashes, "projection_sha256": projection_hashes}
+    return {"c16_sha256": c16_hashes, "sequence_input_sha256": sequence_hashes, "projection_sha256": projection_hashes,
+            "match_checksums_sha256": [receipt[side]["checksums_sha256"] for side in ("baseline", "candidate")]}
 
 
 def scene_provenance(match: Path, pins: dict[str, str]) -> dict[str, dict[str, Any]]:
@@ -130,7 +137,7 @@ def scene_provenance(match: Path, pins: dict[str, str]) -> dict[str, dict[str, A
 
 def check_clip_lineage(
     left: list[dict[str, Any]], right: list[dict[str, Any]], roots: tuple[Path, Path],
-    receipt: dict[str, Any], mapping: dict[str, str],
+    receipt: dict[str, Any], retirements: dict[str, Any], mapping: dict[str, str],
 ) -> dict[str, Any]:
     original = scene_provenance(roots[0], receipt["baseline"])
     candidate = scene_provenance(roots[1], receipt["candidate"])
@@ -158,12 +165,20 @@ def check_clip_lineage(
         if expected != b:
             raise ValueError(f"Unexpected adopted-scene provenance change for {clip}")
 
-        original_component = a["event_detection"]
-        retained = roots[1] / original_component["path"]
-        if sha256(retained.read_bytes()).hexdigest() != original_component["sha256"]:
-            raise ValueError(f"The historical annotation lineage was not retained for {clip}")
+        proof = retirements["clips"][clip]
+        removed_path = a["event_detection"]["path"]
+        for label, side in (("before", a), ("after", b)):
+            for role, key in (("event_component", "event_detection"), ("scene_metadata", "scene_metadata"),
+                              ("scene_archive", "scene_npz")):
+                record = {field: side[key][field] for field in ("path", "sha256")}
+                if proof[label][role] != record:
+                    raise ValueError(f"Recorded {role} lineage disagrees with the adopted scene for {clip}")
+        if (receipt["files"][removed_path] != [a["event_detection"]["sha256"], None]
+                or (roots[1] / removed_path).exists()
+                or any(proof["previous_annotation_hashes"][key] != a["annotation_provenance"][key] for key in RETIRED_PINS)):
+            raise ValueError(f"Recorded historical annotation lineage disagrees with the source for {clip}")
         old_meta.update(b)
-    return {"clips_checked": len(left), "index_revision_increment": 2, "retained_legacy_hash_fields": sorted(RETIRED_PINS)}
+    return {"clips_checked": len(left), "index_revision_increment": 2, "recorded_legacy_hash_fields": sorted(RETIRED_PINS)}
 
 
 def check_publication(
@@ -206,13 +221,14 @@ def main() -> None:
         parser.add_argument(f"--{argument}", required=True, type=Path)
     args = parser.parse_args()
     receipt = read(args.stage, "receipt.json")
+    retirements = read(args.stage, "retirements.json")
     before, after = args.baseline, args.candidate
     commit = receipt["source_head"]
     if source_commit() != commit or any((root / "implementation-head").read_text().strip() != commit for root in (before, after)):
         raise ValueError("Both builds must use the pinned main checkout")
     mapping = replacements(receipt, before, after)
     csv.field_size_limit(sys.maxsize)
-    derived = derived_pins(before, after, mapping)
+    derived = derived_pins(before, after, mapping, receipt)
     counts = table_counts(before)
     if counts != table_counts(after):
         raise ValueError("The database table inventory or row counts differ")
@@ -228,7 +244,7 @@ def main() -> None:
             raise ValueError(f"The exported rows disagree with the count for {table}")
         if table == "public.clips":
             provenance["scene"] = check_clip_lineage(
-                left, right, (args.match.resolve(), (args.stage / "match_001").resolve()), receipt, mapping,
+                left, right, (args.match.resolve(), (args.stage / "match_001").resolve()), receipt, retirements, mapping,
             )
         if table == "public.published_match_summaries":
             provenance["publication"] = check_publication(left, right, counts, derived["projection_sha256"])
