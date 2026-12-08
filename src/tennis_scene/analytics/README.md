@@ -202,7 +202,7 @@ A timing fit rejection records `timing_comparison` inside the saved contact or f
 | `no_point_segment_detected`, `point_inference_requires_rule_stream`, `point_missing` | A clip cannot contribute a point to Auto scoring. | The observed timeline needs an inferred point from a supported rule stream. | [Auto ingest](ingest/auto_store.py), [score candidates](point_outcome/score_candidates.py) |
 | `trajectory_timing_comparison_unavailable` | Stored geometry lacks the raw comparisons for a timing fit rejection. | Re-extract annotated geometry or prepare a new Auto ingest to save the comparisons. | [hold origins](facts/hold_origins.py) |
 | `source_evidence_unavailable`, `unsupported_hold_source` | The ledger lacks the source row or an explanation for the recorded source. | Evidence must be available through a known held-fact projection. | [hold origins](facts/hold_origins.py) |
-| `annotation_not_adopted`, `outside_point`, `not_a_point`, `landing_not_applicable`, `bounce_outside_point`, `let_after_bounce`, `net_stopped`, `service_let` | The observation is outside the relevant fact population. | In-point, supported contacts and an applicable point or landing. | [contact and landing facts](facts/observations.py), [point facts](facts/outcomes.py) |
+| `unadopted_annotation`, `outside_point`, `not_a_point`, `landing_not_applicable`, `bounce_outside_point`, `let_after_bounce`, `net_stopped`, `service_let` | The observation is outside the relevant fact population. | In-point, supported contacts and an applicable point or landing. | [contact and landing facts](facts/observations.py), [point facts](facts/outcomes.py) |
 
 #### Audit the fact ledger
 

@@ -195,7 +195,7 @@ def test_contact_kind_and_subtype(
         assert kind.value == "shot" and kind.source.kind == "rule"
         assert subtype.prediction_missing_reason == "no_candidate"
     elif decision == "not_applicable":
-        assert subtype.exclusion_reason in ("outside_point", "annotation_not_adopted")
+        assert subtype.exclusion_reason in ("outside_point", "unadopted_annotation")
         assert not subtype.candidates
     else:
         assert kind.value == "shot" and subtype.value == expected

@@ -521,14 +521,14 @@ def test_annotation_rename_migrates_stored_provenance_and_keeps_row_ids(
                 "terminal_annotation_evidence": {"source": "derived_annotation_score"},
             }},
             "ball_events": {"provenance_json": {
-                "annotation_in_point": True, "reason": "annotation_excluded",
+                "annotation_in_point": True, "reason": "excluded_annotation",
             }},
             "serve_attempts": {"source_kind": "derived_annotation_score"},
             "shot_hitter_estimates": {"evidence_json": {
                 "source": "rule", "match_manifest_sha256": "c" * 64,
             }},
             "metric_snapshots": {
-                "excluded_by_reason": {"annotation_excluded": 1},
+                "excluded_by_reason": {"excluded_annotation": 1},
                 "filters": {
                     "mode": "gt",
                     "input_policy": InputPolicy.for_mode("gt").to_record(),

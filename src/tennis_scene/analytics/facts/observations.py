@@ -69,7 +69,7 @@ def project_contacts(projection: Projection) -> dict[int, FactRecord]:
             )
         }
         excluded = (
-            "annotation_not_adopted"
+            "unadopted_annotation"
             if event["adopted"] is False
             else "outside_point"
             if not event["in_point"]

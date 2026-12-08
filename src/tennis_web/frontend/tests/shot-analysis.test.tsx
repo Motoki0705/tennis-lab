@@ -157,7 +157,7 @@ test("shot pages are joined in order and rejected when they disagree", () => {
   // The match-wide coverage the screens show counts the same rows.
   const coverage = { ...page.coverage, byZone: { ...page.coverage.byZone, baseline: page.coverage.byZone.baseline + 1 } };
   assert.throws(() => joinShotPages(ok.map((p) => ({ ...p, coverage }))), /The shot coverage counts \d+ shots in baseline, the rows \d+/);
-  const unknown = { ...page.coverage, unknownStroke: page.coverage.unknownStroke + 2, unknownStrokeByReason: { ...page.coverage.unknownStrokeByReason, annotation_excluded: 2 } };
+  const unknown = { ...page.coverage, unknownStroke: page.coverage.unknownStroke + 2, unknownStrokeByReason: { ...page.coverage.unknownStrokeByReason, excluded_annotation: 2 } };
   assert.doesNotThrow(() => joinShotPages(ok.map((p) => ({ ...p, coverage: unknown }))), "unknown strokes may include excluded shots");
   const repeated = ok.map((p, i) => (i === 2 ? { ...p, shots: [ok[0].shots[0], ...p.shots.slice(1)] } : p));
   assert.throws(() => joinShotPages(repeated), /repeat a shot/);
