@@ -8,6 +8,7 @@ import json
 import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from typing import Any
@@ -879,6 +880,58 @@ def test_current_review_reports_unchecked_without_inventing_coverage(
     assert report["conditions"]["astra_fixed"]["code_unconfirmed_rate"] is None
     by_run = {case["run_id"]: case for case in report["detection"]}
     assert by_run["current"]["unchecked"] == ["Could not retrieve the target code."]
+
+
+def test_adjudication_template_preserves_blocker_trigger_and_failure(
+    small_case: Any, modules: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    c, e = modules.catalog, modules.execution
+    cli = importlib.import_module(c.__package__ + ".cli_impl")
+    state = small_case.state
+    model = "gpt-6-astra"
+    e.initialize(state, data=small_case.data)
+    slot = e.reserve(state, 1699, model, "fixture", data=small_case.data)
+    common = {"prs": [1699], "title": "Guard", "detail": "See guard.py:8."}
+    blockers = [
+        {
+            **common,
+            "trigger": "Submit valid input without a concurrent operation.",
+            "failure": "The wrong record is accepted silently.",
+        },
+        {
+            **common,
+            "trigger": "Submit valid input while a second write holds the lock.",
+            "failure": "The operation reports a conflict and can be retried.",
+        },
+    ]
+    output = {
+        "summary": "Reviewed",
+        "blockers": blockers,
+        "minors": [],
+        "unchecked": [],
+    }
+    runner_evidence(state / "runs" / slot["id"], model, output=json.dumps(output))
+    row = e.collect(state, slot["id"], data=small_case.data)
+    assert row["output_status"] == "valid"
+    monkeypatch.setattr(c, "DATA", small_case.data)
+    monkeypatch.setattr(e, "load", partial(e.load, data=small_case.data))
+
+    path = state / "adjudications.json"
+    assert (
+        cli.main(
+            ["adjudication-template", "--state-dir", str(state), "--output", str(path)]
+        )
+        == 0
+    )
+    candidates = json.loads(path.read_text())["candidate_matches"]
+    assert [candidate["finding"]["id"] for candidate in candidates] == [
+        "blocker-1",
+        "blocker-2",
+    ]
+    assert [
+        (candidate["finding"]["trigger"], candidate["finding"]["failure"])
+        for candidate in candidates
+    ] == [(blocker["trigger"], blocker["failure"]) for blocker in blockers]
 
 
 def test_runtime_failure_candidate_is_retained_but_excluded_from_quality(
