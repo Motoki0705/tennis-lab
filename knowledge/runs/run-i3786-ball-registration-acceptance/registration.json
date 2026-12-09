@@ -1,0 +1,40 @@
+{
+  "status": "passed",
+  "source_commit": "dc6f5bea1d8768742f1d7bdaeb1017ef793e8a10",
+  "registered": {
+    "clip_000": {
+      "plan_sha256": "ee86dbee9e676ec484b7723bca41e2e98c0a5fce8998a9bf4dc968308c2d7303",
+      "frames": {
+        "cam0": 356,
+        "cam1": 356,
+        "cam2": 356,
+        "cam3": 356
+      },
+      "model": "gpt-6.1-sol",
+      "effort": "max"
+    },
+    "clip_001": {
+      "plan_sha256": "4750238fa80b8ae17549647eada46925978de76363613b556dce6d8a8f63138b",
+      "frames": {
+        "cam0": 561,
+        "cam1": 561,
+        "cam2": 561,
+        "cam3": 561
+      },
+      "model": "gpt-6.1-sol",
+      "effort": "max"
+    },
+    "clip_033": {
+      "plan_sha256": "6db750fd81fe2998d0c397383c85827f8ed85935ac5d55a2ed85e1d3f3495af3",
+      "frames": {
+        "cam0": 415,
+        "cam1": 415,
+        "cam2": 415,
+        "cam3": 415
+      },
+      "model": "gpt-6.1-sol",
+      "effort": "max"
+    }
+  },
+  "codex_turns": 0
+}
