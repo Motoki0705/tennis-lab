@@ -1,0 +1,9 @@
+**親判断待ちです。** 非思考 val 64件は `m2-base`・`m2-a1-e03` ともに **60/64一致（93.75%）** で、95%の受入基準に必要な61件に届きませんでした。全件の生成を完了し、既存の `evaluation compare` で同じ結果を再現しました。追加検証の条件と配信形式の採否を親へ返します。 [不一致8件の一覧](https://github.com/Motoki0705/tennis-lab/issues/4067#issuecomment-7560241732)
+
+[PR #4081](https://github.com/Motoki0705/tennis-lab/pull/4081) の公開 HEAD は `cc0a1a88664227cdf8105a31ec5936b96335f581` です。main の登録簿を取り込み、E: の A1 epoch-03 BF16 を再照合しました。関連テスト165件、pre-commit、push 前の規約テスト278件が通過しました。
+
+GPU 計測版 `f3854a647cdbdb39040327ffe2b38d734de8d752` では、ループバック待受、600秒での停止と GPU 解放を確認しました。3形式の golden 計90入力で L1・L2 が一致し、Run A の LoRA は2形式とも統合 BF16 と厳格判定が8/10一致しました。 [3形式の比較表と計測ログ](https://github.com/Motoki0705/tennis-lab/pull/4081#issuecomment-7560240946)
+
+M4・M5 の保存出力は A1 の golden 各8件をリプレイできました。通常の起動 CLI と DB QA の固定 JPEG を組み合わせた確認は、#4081 と #4021 が main に揃い、続行指示を受けた後に行います。 [子 Issue の引継ぎ記録](https://github.com/Motoki0705/tennis-lab/issues/4067#issuecomment-7560488153)
+
+PARENT_RESULT {"schema_version":2,"state":"needs_parent","wait":null,"pr":4081,"head":"cc0a1a88664227cdf8105a31ec5936b96335f581","verification":[{"status":"passed","summary":"公開HEADでE:のA1 BF16を正式登録簿で再照合。関連165件、pre-commit、規約278件に合格"},{"status":"passed","summary":"GPU計測版f3854a647cdbdb39040327ffe2b38d734de8d752でループバック待受、600秒停止、GPU解放を確認"},{"status":"passed","summary":"3形式のgolden計90入力でL1・L2一致。L0・L3・起動と切替の所要・VRAM・容量をPRと子Issueに記録"},{"status":"passed","summary":"M4・M5の保存済みA1 goldenを各8件リプレイし、拒否条件と条件ラベルを単体テストで確認"},{"status":"failed","summary":"非思考val各64件は両モデルとも60/64一致（93.75%）で95%基準未達。追加検証の条件と配信形式の採否は親判断"},{"status":"not_run","summary":"#4081と#4021のmain反映後に通常CLIとDB QAの固定JPEGを組み合わせる確認は続行指示待ち"}]}
