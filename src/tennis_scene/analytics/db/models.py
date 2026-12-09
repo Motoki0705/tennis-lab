@@ -1219,8 +1219,8 @@ class PointOutcomeGtLabel(_OwnedRecord, Base):
     terminal_event_id: Mapped[int | None] = mapped_column(BigInteger)
     terminal_frame: Mapped[int | None]
     terminal_time_s: Mapped[float | None] = mapped_column(Double)
-    winner_team: Mapped[str] = mapped_column(Text)
-    winner_side: Mapped[int]
+    winner_team: Mapped[str | None] = mapped_column(Text)
+    winner_side: Mapped[int | None]
     winner_consistency: Mapped[str] = mapped_column(Text)
     confidence: Mapped[str] = mapped_column(Text)
     label_source_kind: Mapped[str] = mapped_column(Text)

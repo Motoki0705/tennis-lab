@@ -141,6 +141,8 @@ def bind_sequence_outcome(
         cause_hold = REVIEW_CONFLICT
     elif label.winner_consistency == "conflict":
         cause_hold = "outcome_gt_terminal_winner_conflict"
+    elif label.winner_side is None:
+        cause_hold = "outcome_gt_winner_end_unavailable"
     elif any(
         end is not None and end != label.winner_side
         for end in (ledger_winner_end, facts["winner_side"]["confirmed"])

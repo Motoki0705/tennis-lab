@@ -90,6 +90,7 @@ def test_reviewed_sequence_policy_admits_human_reviews_only() -> None:
         ("wrong_winner", "sequence_score_conflict", None),
         ("wrong_cause", None, "sequence_terminal_cause_conflict"),
         ("wrong_winner_end", None, "outcome_gt_winner_end_conflict"),
+        ("missing_winner_end", None, "outcome_gt_winner_end_unavailable"),
         ("pending_review", None, "human_review_conflict"),
     ],
 )
@@ -113,6 +114,8 @@ def test_bind_sequence_to_ledger_and_reviewed_cause(
         # The ledger says the serving side won, so the +Y label conflicts
         # even though the inference left the winner end unknown.
         label = replace(label, winner_side=1)
+    if case == "missing_winner_end":
+        label = replace(label, winner_side=None)
     if case == "no_anchor":
         sources[7] = "e004"
     binding = bind_sequence_outcome(

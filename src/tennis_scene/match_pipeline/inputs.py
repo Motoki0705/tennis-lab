@@ -97,7 +97,7 @@ def prepare_inputs(
             for camera in project.sources
         ],
     )
-    save_annotation(output, remapped)
+    save_annotation(output, remapped, reuse_identical=True)
     # An empty review supplies the normal AI-first reader contract.
     # Its subsequent edits are independent of the reproduction ledger.
     review = output.point_outcome_review_json

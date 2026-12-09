@@ -177,6 +177,7 @@ def test_cli_checks_the_composed_outcome_pin(
     ("field", "invalid", "message"),
     [
         ("winner_team", "B", "winner disagrees"),
+        ("winner_team", None, "winner disagrees"),
         ("winner_side", True, "court side"),
         ("terminal_event_id", "e008", "Unknown or incompatible annotated event"),
         ("terminal_time_s", 2.0, "annotation timeline"),

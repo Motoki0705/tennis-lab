@@ -7,6 +7,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+from threading import Lock
 from time import monotonic
 from typing import Any
 
@@ -23,10 +24,17 @@ class StageResult:
     details: dict[str, Any] = field(default_factory=dict)
 
 
+class StageFailure(RuntimeError):
+    def __init__(self, reason: str, details: dict[str, Any]) -> None:
+        super().__init__(reason)
+        self.details = details
+
+
 class MatchProgress:
     def __init__(self, path: Path, root: Path, identity: dict[str, Any]) -> None:
         self.path = path
         self.root = root
+        self.lock = Lock()
         if path.is_file():
             self.document = json.loads(path.read_text())
             if self.document["identity"] != identity:
@@ -55,24 +63,31 @@ class MatchProgress:
         status: str | None = self.document["stages"].get(name, {}).get("status")
         return status == "complete"
 
-    def run(self, name: str, action: Callable[[], StageResult]) -> dict[str, Any]:
-        announce_stage(name, self.path.parent)
-        stages = self.document["stages"]
-        previous = stages.get(name)
-        if previous and previous["status"] == "complete":
+    def run(
+        self, name: str, action: Callable[[], StageResult], *, timeout_factor: int = 1
+    ) -> dict[str, Any]:
+        announce_stage(name, self.path.parent, timeout_factor=timeout_factor)
+        with self.lock:
+            stages = self.document["stages"]
+            previous = stages.get(name)
+            if previous and previous["status"] == "complete":
+                row = None
+            else:
+                row = stages[name] = {
+                    "status": "running",
+                    "started_at": utc_now_iso(),
+                    "attempt": 1 if previous is None else previous["attempt"] + 1,
+                }
+                self._save()
+        if row is None:
             for path, digest in previous["files"].items():
                 self.verify(path, digest)
             print(f"{name}: reused", flush=True)
             details: dict[str, Any] = previous["details"]
             return details
 
-        row = stages[name] = {
-            "status": "running",
-            "started_at": utc_now_iso(),
-            "attempt": 1 if previous is None else previous["attempt"] + 1,
-        }
-        self._save()
         start = monotonic()
+        update: dict[str, Any]
         print(f"{name}: running", flush=True)
         try:
             result = action()
@@ -80,20 +95,24 @@ class MatchProgress:
                 self._relative(path): dual_sha256(path)
                 for path in sorted(set(result.files))
             }
-            row.update(status="complete", files=files, details=result.details)
+            update = dict(status="complete", files=files, details=result.details)
         except BaseException as error:
             # Operational logs can contain local paths from dependency errors.
             reason = re.sub(r"(?<![\w/])/(?:[^\s'\x22:]+)", "<path>", str(error))
-            row.update(
+            update = dict(
                 status="failed" if isinstance(error, Exception) else "interrupted",
                 reason=reason or type(error).__name__,
                 error_type=type(error).__name__,
             )
+            if isinstance(error, StageFailure):
+                update["details"] = error.details
             raise
         finally:
-            with finish_interrupt_cleanup():
+            with finish_interrupt_cleanup(), self.lock:
                 row.update(
-                    seconds=round(monotonic() - start, 3), finished_at=utc_now_iso()
+                    update,
+                    seconds=round(monotonic() - start, 3),
+                    finished_at=utc_now_iso(),
                 )
                 self._save()
         print(f"{name}: complete ({row['seconds']:.3f}s)", flush=True)
