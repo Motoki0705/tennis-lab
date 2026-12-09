@@ -6,7 +6,12 @@ from typing import cast
 
 import pytest
 
-from src.tasks.base.annotation.paths import AnnotationLayout, Area
+from src.tasks.base.annotation.artifacts import (
+    data_reference,
+    verify_reference,
+    write_asset,
+)
+from src.tasks.base.annotation.paths import RUNTIME_ROOT_ENV, AnnotationLayout, Area
 
 
 def test_worktree_and_main_resolve_same_root(tmp_path: Path) -> None:
@@ -75,3 +80,30 @@ def test_root_symlink_is_rejected_before_resolver_normalizes_it(tmp_path: Path) 
     root.symlink_to(tmp_path / "elsewhere", target_is_directory=True)
     with pytest.raises(ValueError, match="symlink"):
         AnnotationLayout.testing(root)
+
+
+def test_explicit_external_runtime_owns_its_artifacts_and_registry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repository = tmp_path / "repo"
+    runtime = tmp_path / "archive" / "annotation"
+    monkeypatch.setenv(RUNTIME_ROOT_ENV, str(runtime))
+    layout = AnnotationLayout(repository, runtime, "production")
+    request = layout.path("campaigns", "match-001", "request.json")
+    reference = write_asset(layout, request, b"{}\n")
+    assert reference.path == "campaigns/match-001/request.json"
+    assert verify_reference(layout, reference) == request
+    assert layout.path("cache", "frame.jpg") == runtime / "cache/frame.jpg"
+    assert layout.registry == runtime / "registry.sqlite3"
+
+    data = repository / "data" / "match.json"
+    data.parent.mkdir(parents=True)
+    data.write_bytes(b"{}\n")
+    assert verify_reference(layout, data_reference(layout, data)) == data
+
+    (runtime / "predictions").symlink_to(repository, target_is_directory=True)
+    with pytest.raises(ValueError, match="symlink"):
+        layout.path("predictions", "request.json")
+    (runtime / "registry.sqlite3").symlink_to(data)
+    with pytest.raises(ValueError, match="symlink"):
+        _ = layout.registry

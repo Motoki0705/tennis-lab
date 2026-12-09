@@ -138,6 +138,15 @@ class AnnotationLayout:
             )
         )
 
+    def _check_runtime_path(self, candidate: Path) -> None:
+        _no_symlinks(candidate, self.root)
+        boundary = (
+            self.repository
+            if self.root.is_relative_to(self.repository)
+            else Path(self.root.anchor)
+        )
+        _no_symlinks(self.root, boundary)
+
     def path(self, area: Area, *components: str) -> Path:
         if area not in _AREAS:
             raise ValueError(f"unregistered annotation output area: {area}")
@@ -157,7 +166,7 @@ class AnnotationLayout:
         )
         for part in components:
             candidate /= part
-        _no_symlinks(candidate, self.repository)
+        self._check_runtime_path(candidate)
         resolved: Path
         if area == "cache":
             resolved = self.resolver.validate(PathRole.CACHE, candidate)
@@ -176,7 +185,7 @@ class AnnotationLayout:
             if self.review_namespace is not None
             else self.root / "registry.sqlite3"
         )
-        _no_symlinks(candidate, self.repository)
+        self._check_runtime_path(candidate)
         return candidate
 
     def artifact_path(self, reference: ArtifactRef) -> Path:
@@ -188,7 +197,10 @@ class AnnotationLayout:
             "artifact": PathRole.ARTIFACT,
         }[reference.role]
         candidate = self.resolver.roots.root(role) / reference.path
-        _no_symlinks(candidate, self.repository)
+        if reference.role == "annotation":
+            self._check_runtime_path(candidate)
+        else:
+            _no_symlinks(candidate, self.repository)
         if reference.role == "annotation" and Path(reference.path).parts[0] == "cache":
             # Cache artifacts keep annotation-root-relative identities, but the
             # shared resolver reserves this prefix for its cache role.
