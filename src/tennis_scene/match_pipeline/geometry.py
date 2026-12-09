@@ -7,7 +7,7 @@ import json
 import logging
 from dataclasses import replace
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from src.tasks.court_detection.geometry.video_drift import DriftConfig
 from src.tasks.court_detection.inference.regions import iter_legacy_court_regions
@@ -16,8 +16,18 @@ from src.tennis_scene.pipeline.components.court.court_kp import (
     CourtKPModule,
     read_court_frame,
 )
+from src.tennis_scene.pipeline.imports.external_ball_geometry import (
+    PinnedBallCourt,
+    prepare_ball_geometry,
+    read_prepared_geometry,
+)
 from src.tennis_scene.pipeline.orchestration.clip_inputs import PreparedDatasetClip
 from src.tennis_scene.pipeline.provenance.video_artifact import VideoArtifactConfig
+from src.tennis_scene.pipeline.recipes.assets import (
+    declared_model_identities,
+    enabled_model_assets,
+    standard_model_components,
+)
 from src.tennis_scene.pipeline.recipes.standard import standard_definition
 from src.tennis_scene.pipeline.runtime.batching import BatchConfig
 from src.tennis_scene.pipeline.runtime.execution_plan import (
@@ -25,7 +35,10 @@ from src.tennis_scene.pipeline.runtime.execution_plan import (
     ExecutionPlan,
 )
 from src.tennis_scene.pipeline.runtime.inference_runtime import InferenceRuntime
-from src.tennis_scene.pipeline.runtime.model_assets import asset_hashes
+from src.tennis_scene.pipeline.runtime.model_assets import (
+    ModelAssetSnapshot,
+    asset_hashes,
+)
 from src.tennis_scene.pipeline.runtime.runner import PlanExecutor
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.tennis_scene.pipeline.video_court.diagnostics import (
@@ -41,7 +54,6 @@ from src.tennis_scene.pipeline.video_court.store import (
     VideoCourtArtifact,
     VideoCourtStore,
 )
-from src.tennis_scene.pipeline.video_court_side.artifact import VideoCourtSideArtifact
 from src.tennis_scene.pipeline.video_court_side.inputs import PinnedSideInputs
 from src.tennis_scene.pipeline.video_court_side.prepare import build_video_court_side
 from src.utils.checksum import dual_sha256
@@ -51,14 +63,41 @@ from src.utils.io import json_value, write_json_atomic
 from .progress import StageResult
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Sequence
 
     from src.tasks.court_detection.inference.predictor import CourtPredictor
     from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
-    from src.tennis_scene.pipeline.contracts import ClipSource
     from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef
 
 LOG = logging.getLogger(__name__)
+
+
+def match_model_identity(runtime: PipelineRuntimeConfig) -> dict[str, Any]:
+    components = standard_model_components(runtime, ())
+    stages = (
+        "court_detection",
+        "ball_detection",
+        "person_detection",
+        "person_pose_features",
+        "person_appearance_features",
+        "hmr2_features",
+        "gvhmr",
+        "body_placement",
+    )
+    identity = {
+        "checkpoints": {
+            name: runtime.court_kp.asset_catalog.file_identity(path)
+            for name, path in enabled_model_assets(runtime).items()
+            if name not in {"aflink", "association_encoder"}
+        },
+        "models": {
+            stage: declared_model_identities(runtime, stage, components[stage])
+            for stage in stages
+        },
+        "court_model_assets": CourtKPModule(runtime.court_kp).asset_identities(),
+    }
+    ModelAssetSnapshot.capture(identity).assert_unchanged()
+    return identity
 
 
 def artifact_files(root: Path, reference: ArtifactRef) -> tuple[Path, ...]:
@@ -73,50 +112,6 @@ def geometry_config(
     return VideoArtifactConfig(
         "load", directory, match.match_id, match.match_id, None, None, digest, False
     )
-
-
-def execute(
-    clips: Sequence[PreparedDatasetClip],
-    runtime: PipelineRuntimeConfig,
-    *,
-    code: str,
-    store_path: Callable[[PreparedDatasetClip], Path],
-    targets: Callable[[ClipSource], tuple[str, ...]],
-    court: VideoCourtArtifact | None = None,
-    side: VideoCourtSideArtifact | None = None,
-    scene: bool = False,
-) -> PlanExecutor:
-    runs = []
-    for clip in clips:
-        source = clip.media.source
-        nodes = standard_definition(
-            runtime,
-            source,
-            code_identity=code,
-            video_court=court,
-            video_court_side=side,
-            assemble_ball=False,
-        )
-        store = ClipStore(store_path(clip), json_value(source), memory_entries=0)
-        runs.append(
-            ClipExecution(
-                source.clip_id,
-                nodes,
-                store,
-                targets=targets(source),
-                scene_node="scene_assembly" if scene else None,
-            )
-        )
-    plan = ExecutionPlan(runs)
-    executor = PlanExecutor(plan, batching=BatchConfig())
-    bindings = {clip.inputs.record.clip_id: clip for clip in clips}
-
-    def verify(key: str) -> None:
-        bindings[key].inputs.snapshot.assert_unchanged()
-        bindings[key].media.snapshot.assert_unchanged()
-
-    executor.run(before_export=verify if scene else None)
-    return executor
 
 
 def seed_courts(
@@ -314,25 +309,34 @@ def observe(
     court: VideoCourtArtifact,
     code: str,
 ) -> StageResult:
-    executor = execute(
-        clips,
-        runtime,
-        code=code,
-        court=court,
-        store_path=lambda clip: clip.inputs.scene_dir,
-        targets=lambda source: (
-            "court_calibration",
-            *(
-                f"{name}/{camera}"
-                for camera in source.camera_ids
-                for name in (
-                    "person_pose_features",
-                    "person_appearance_features",
-                    "ball_points",
-                )
-            ),
-        ),
-    )
+    runs = []
+    for clip in clips:
+        source = clip.media.source
+        nodes = standard_definition(
+            runtime, source, code_identity=code, video_court=court
+        )
+        store = ClipStore(clip.inputs.scene_dir, json_value(source), memory_entries=0)
+        runs.append(
+            ClipExecution(
+                source.clip_id,
+                nodes,
+                store,
+                targets=(
+                    "court_calibration",
+                    *(
+                        f"{name}/{camera}"
+                        for camera in source.camera_ids
+                        for name in (
+                            "person_pose_features",
+                            "person_appearance_features",
+                            "ball_points",
+                        )
+                    ),
+                ),
+            )
+        )
+    executor = PlanExecutor(ExecutionPlan(runs), batching=BatchConfig())
+    executor.run()
     return StageResult(
         tuple(
             path
@@ -369,8 +373,27 @@ def build_court_side(
     )
 
 
-def read_court_side(match: MatchLayout, pins: dict[str, str]) -> VideoCourtSideArtifact:
-    return VideoCourtSideArtifact.load(match.court_side_store, pins["side"])
+def prepare_geometry(
+    clip: PreparedDatasetClip, court: PinnedBallCourt, code: str
+) -> StageResult:
+    reference = prepare_ball_geometry(clip, court, code)
+    geometry = read_prepared_geometry(clip, reference)
+    return StageResult(
+        artifact_files(clip.inputs.scene_dir, reference),
+        {
+            "geometry": json_value(reference),
+            "camera_sides": geometry.camera_sides,
+            "court_reprojection_rmse_px": {
+                camera: fit["rmse_px"]
+                for camera, fit in zip(
+                    geometry.alignment.camera_ids,
+                    geometry.alignment.document["camera_fits"],
+                    strict=True,
+                )
+            },
+            "court_side_verdict": geometry.provenance["shared_side_clip_verdict"],
+        },
+    )
 
 
 def scene_config_snapshot(runtime: PipelineRuntimeConfig) -> str:

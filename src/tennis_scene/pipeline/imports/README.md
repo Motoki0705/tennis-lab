@@ -124,39 +124,16 @@ fitting. They do not establish real-video annotation accuracy or acceptance.
 
 ## External clip ball positions
 
-`src.tennis_scene.scripts.import_external_ball publish` adds ball 3D to a
-structured player-only dataset. It binds each `<clip>_ball_positions.json` to
-`clip.json`, matching camera names, dimensions, FPS and the complete zero-based
-frame axis. The JSON provides frame ordinals and pixels. The saved dataset and
-shared court pin the media SHA-256. All four point statuses are accepted inside
-the image. The import records normalized `visible_in_frame` as a source
-attribute and uses pixel bounds for the visibility mask.
+The [match pipeline](../../README.md#試合を追加する) imports ball positions from
+`ai_annotation/ball_positions/clip_NNN.json`. It checks the clip and ordered
+camera grid against `clip.json` and binds the annotation to the prepared
+`external_ball_camera_geometry` descriptor. The descriptor pins the fixed court
+calibration, shared ball-based orientation and observation digests.
 
-The update reads the existing `scene_assembly`, calibration and camera
-alignment as fixed artifacts by reference and checksum. It checks the ordered
-cameras, half-turns and camera parameters against the pinned ball-based video
-court side before reusing the camera alignment. A clip with a recorded failure
-upstream of camera alignment uses its existing calibration with the pinned
-half-turns. The scene records the historical failure reason, an empty player
-axis with validity masks, and that player validation was skipped for those
-cameras. The import runs on CPU and leaves the standard runner's cache
-identity checks in effect.
-
-The completion marker declares the scene version, which the import checks
-against the archive metadata and adopted component lineage. A v2 publication
-exports `scene_assembly`. A v3 or v4 publication with saved event annotations reuses
-the event rows, coverage and evidence on the same timeline and camera geometry.
-Its `event_detection` export depends on the new `scene_assembly`. Clips with
-inferred events require a new event detection run for the changed trajectory,
-so this command rejects them before switching pointers.
-
-The ball fit uses the annotation geometry policy above. In the exported
-archive, `metadata.external_ball.status_codes` and `status_labels` describe the
-input positions in camera/frame order. `ball_vis` identifies those accepted
-in frame, and `ball_rejection_code` distinguishes insufficient views (1) from
-a failed geometric solve (7). The immutable `external_ball_positions` component
-also records original pixels and the normalized source visibility.
-
-The command reads match-local `ai_annotation/ball_positions/clip_NNN.json`. Coordinates use half-open image bounds at their saved precision. The document retains reported visibility and confidence. [Format and writer](../../ball_positions.py)
-
-The [match build](../../README.md#試合を追加する) runs the import and records the selected scene references.
+The import triangulates native pixel coordinates with the annotation geometry
+policy above. It publishes a ball-only SceneResult v2 with an empty player
+axis for the multiview body recipe, using a recoverable index and marker update.
+The exported `external_ball` provenance pins the annotation SHA-256, stored
+positions and geometry. `status_codes` indexes `status_labels` in camera/frame
+order. `ball_vis` marks accepted positions, and `ball_rejection_code` distinguishes
+insufficient views (1) and a failed geometric solve (7). [Position format](../../ball_positions.py)

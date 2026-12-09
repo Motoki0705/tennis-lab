@@ -97,21 +97,11 @@ result = runner.output("ball_triangulation")
 
 ## 导入每个片段的外部球坐标
 
-`src.tennis_scene.scripts.import_external_ball publish` 为已有的球员重建数据集补充球的
-3D轨迹。它根据 `clip.json` 核对片段、相机、分辨率、帧率和完整帧序列，并通过
-保存的来源与共享球场校验视频 SHA-256。画面内的四种状态均以等权重参与三角测量，
-`visible_in_frame` 的不同写法归一化后保留为来源属性。
+[比赛生成流程](../../README.md#試合を追加する)根据 `clip.json` 核对
+`ai_annotation/ball_positions/clip_NNN.json` 中的片段、相机顺序和帧序列。标注记录准备好的
+`external_ball_camera_geometry` 描述符的 SHA-256，描述符固定球场标定、由球得出的共享朝向和观测摘要。
 
-导入使用已保存的场景、标定和相机对齐产物，并比对视频级的球场朝向及相机参数。
-对于保存了球员重建失败记录的片段，根据现有标定和视频级朝向构建相机几何。
-场景记录原失败原因、空的球员轴及有效掩码，以及是否经过球员验证。
-导入会核对完成标记声明的场景版本、归档的元数据和已采用产物的依赖关系。v2导出引用
-`scene_assembly`。带有事件标注的v3或v4在相同视频、时间轴和相机几何下保留事件列、覆盖掩码和证据，
-其 `event_detection` 导出依赖新的 `scene_assembly`。已有推断事件的片段需要在新轨迹上重新
-检测事件，本命令会在切换引用前停止。
-场景元数据中的 `external_ball.status_codes` 和 `status_labels` 按相机和帧保留输入状态。
-`ball_vis` 标记画面内的位置，`ball_rejection_code` 区分视角不足（1）与几何求解失败（7）。
-
-从比赛的 `ai_annotation/ball_positions/clip_NNN.json` 读取原像素坐标。在保存精度下用半开图像边界选点，保留记录的可见性和置信度。[保存格式](../../ball_positions.py)
-
-[比赛生成命令](../../README.md#試合を追加する)负责导入球的位置并切换采用的场景引用。
+导入按上述规则对原像素坐标做三角测量，发布球员轴为空的 SceneResult v2 供多视角人体重建使用。
+索引与完成标记更新可以从中断恢复。`external_ball` 保存标注的 SHA-256、坐标和几何引用。
+`status_codes` 按相机和帧索引 `status_labels`。`ball_vis` 标识采用的坐标，
+`ball_rejection_code` 区分视角不足（1）和几何求解失败（7）。 [坐标格式](../../ball_positions.py)

@@ -10,7 +10,7 @@ import signal
 import subprocess
 import sys
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import suppress
 from hashlib import sha256
@@ -41,9 +41,11 @@ from src.tennis_scene.ball_positions import (
 )
 from src.tennis_scene.human_annotation.project import ClipScore
 from src.tennis_scene.match_layout import MatchLayout, camera_filename
+from src.tennis_scene.pipeline.imports.external_ball_geometry import (
+    PreparedBallGeometry,
+)
 from src.tennis_scene.pipeline.orchestration.clip_inputs import PreparedDatasetClip
 from src.tennis_scene.pipeline.provenance.artifacts import document_digest
-from src.tennis_scene.visualization.review.store import StoreReader
 from src.utils.checksum import dual_sha256
 from src.utils.io import write_json_atomic
 from src.utils.paths import PROJECT_ROOT
@@ -367,11 +369,11 @@ def _convert(
     *,
     model: str,
     score: ClipScore | None,
-    camera_sides: dict[str, int],
+    geometry: PreparedBallGeometry,
 ) -> tuple[MatchBallPositions, BallEventAnnotation]:
     source = clip.media.source
     point = annotation.point_outcome
-    near = camera_sides[annotation.reference_camera]
+    near = geometry.camera_sides[annotation.reference_camera]
     sides = {None: None, "near": near, "far": -near}
     reference = next(
         (
@@ -398,7 +400,7 @@ def _convert(
         height=facts.height,
         fps=facts.fps,
         num_frames=facts.num_frames,
-        metadata=None,
+        metadata={"camera_geometry_sha256": geometry.reference.sha256},
         cameras={
             camera: BallPositionCamera(
                 input_file=Path(facts.cameras[camera]).name,
@@ -669,10 +671,14 @@ def annotate_clip(
     worker: WorkerDecision,
     players_per_side: Literal[1, 2],
     score: ClipScore | None,
-    camera_ids: Sequence[str],
+    geometry: PreparedBallGeometry,
     limit: float,
 ) -> StageResult:
     source = clip.media.source
+    if geometry.alignment.camera_ids != source.camera_ids:
+        raise ValueError(
+            "AI annotation cameras disagree with the prepared ball geometry"
+        )
     name = clip.inputs.record.clip_name
     work = workspace / name
     receipt = workspace / f"{name}.receipt.json"
@@ -714,14 +720,6 @@ def annotate_clip(
         "-",
     ]
     recorded_command = [Path(binary).name, *command[1:]]
-    view = StoreReader(clip.inputs.scene_dir / "scene.json").descriptor(
-        "camera_alignment"
-    )
-    fits = view["payload"]["geometry"]["document"]["camera_fits"]
-    camera_sides = {
-        camera: -1 if fit["camera_center_court_m"][1] < 0 else 1
-        for camera, fit in zip(camera_ids, fits, strict=True)
-    }
     input_hash = document_digest(
         {
             "files": {key: sha256(raw).hexdigest() for key, raw in inputs.items()},
@@ -729,7 +727,7 @@ def annotate_clip(
             "manifest": clip.inputs.manifest_sha256,
             "command": recorded_command,
             "binary_sha256": dual_sha256(Path(binary)),
-            "camera_sides": camera_sides,
+            "camera_geometry_sha256": geometry.reference.sha256,
             "score": None
             if score is None
             else {"server": score.server, "winner": score.winner},
@@ -801,7 +799,7 @@ def annotate_clip(
                     facts,
                     model=worker.agent_model,
                     score=score,
-                    camera_sides=camera_sides,
+                    geometry=geometry,
                 )
         except (OSError, ValueError) as error:
             annotation = None
@@ -859,7 +857,7 @@ def annotate_match(
     worker: WorkerDecision,
     players_per_side: Literal[1, 2],
     scores: dict[str, ClipScore | None],
-    camera_ids: Sequence[str],
+    geometry: Mapping[str, PreparedBallGeometry],
     parallel: int,
 ) -> None:
     if shutil.which("ffmpeg") is None:
@@ -890,7 +888,7 @@ def annotate_match(
                 worker=worker,
                 players_per_side=players_per_side,
                 score=scores[name],
-                camera_ids=camera_ids,
+                geometry=geometry[name],
                 limit=limit,
             ),
             timeout_factor=3,

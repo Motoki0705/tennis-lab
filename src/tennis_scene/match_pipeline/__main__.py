@@ -27,10 +27,15 @@ from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
 from src.tennis_scene.human_annotation.export import ExportSettings
 from src.tennis_scene.match_layout import MatchLayout
 from src.tennis_scene.multiview_scene.configuration import MultiviewSceneConfig
+from src.tennis_scene.pipeline.imports.external_ball_geometry import (
+    PinnedBallCourt,
+    read_prepared_geometry,
+)
 from src.tennis_scene.pipeline.orchestration.clip_inputs import prepare_video_inputs
-from src.tennis_scene.pipeline.orchestration.orchestrator import TennisSceneOrchestrator
 from src.tennis_scene.pipeline.provenance.artifacts import document_digest
+from src.tennis_scene.pipeline.provenance.source_identity import source_digests
 from src.tennis_scene.pipeline.provenance.video_artifact import store_lock
+from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef
 from src.utils.checksum import dual_sha256
 from src.utils.configuration import (
     BoundaryPathField,
@@ -56,8 +61,9 @@ from .geometry import (
     bind_court,
     build_court,
     build_court_side,
+    match_model_identity,
     observe,
-    read_court_side,
+    prepare_geometry,
     seed_courts,
 )
 from .inputs import (
@@ -73,7 +79,6 @@ from .publication import publish_match, resume_published_match
 from .reconstruction import (
     adopt_tracked_scenes,
     build_tracked_scenes,
-    build_upstream_scenes,
     candidates_and_tracks,
     link_identities,
     publish_events,
@@ -123,7 +128,6 @@ PATH_BOUNDARY = NonHydraPathBoundary(
 def pipeline_config(
     parent: Path,
     workspace: Path,
-    players_per_side: int,
     *,
     external_assets: Path | None = None,
 ) -> DictConfig:
@@ -136,7 +140,6 @@ def pipeline_config(
             overrides=[
                 "event_detection.method=rule",
                 "ball_reconstruction.enabled=false",
-                f"player_association.players_per_side={players_per_side}",
                 "people_models.runtime.dino_detector.precision=fp16",
                 "people_models.runtime.vitpose.precision=fp16",
             ],
@@ -200,12 +203,11 @@ def _run(
     cfg = pipeline_config(
         output.root.parent,
         workspace,
-        args.players_per_side,
         external_assets=external_assets,
     )
     runtime = PipelineRuntimeConfig.from_config(cfg, bind_inputs=False)
-    orchestrator = TennisSceneOrchestrator(runtime)
-    model_settings = orchestrator.publication_identity()
+    implementation = document_digest(source_digests(PROJECT_ROOT / "src"))
+    model_settings = match_model_identity(runtime)
 
     with store_lock(workspace, ".build.lock"):
         announce_stage("input_validation", workspace)
@@ -252,7 +254,7 @@ def _run(
         receipt = state.completed_stage("manifest")
         if receipt is not None:
             announce_stage("manifest", workspace)
-            verified = resume_published_match(
+            verified: dict[str, Any] = resume_published_match(
                 destination,
                 receipt,
                 state.root,
@@ -274,7 +276,6 @@ def _run(
 
         announce_stage("clip_inputs", workspace)
         clips = prepare_video_inputs(output.root)
-        implementation = orchestrator.code_identity
         court_work = workspace / "court"
         court_work.mkdir(exist_ok=True)
         state.run(
@@ -293,21 +294,32 @@ def _run(
             "court_side",
             lambda: build_court_side(output, clips, runtime, court, implementation),
         )
-        side = read_court_side(output, side_pins)
+        pinned = PinnedBallCourt.load(
+            output.court_side_store,
+            side_pins["side"],
+            output.court_store,
+            output.court_drift_store,
+        )
+        geometry = {}
         for clip in clips:
             name = clip.inputs.record.clip_name
             state.run(
                 f"tracking/{name}",
                 partial(
-                    candidates_and_tracks, output, clip, side, args.players_per_side
+                    candidates_and_tracks,
+                    output,
+                    clip,
+                    pinned.side,
+                    args.players_per_side,
                 ),
             )
-        state.run(
-            "upstream_scenes",
-            lambda: build_upstream_scenes(
-                output, clips, runtime, court, side, implementation
-            ),
-        )
+            saved = state.run(
+                f"prepare_geometry/{name}",
+                partial(prepare_geometry, clip, pinned, implementation),
+            )
+            geometry[name] = read_prepared_geometry(
+                clip, ArtifactRef(**saved["geometry"])
+            )
 
         annotate_match(
             output,
@@ -318,14 +330,14 @@ def _run(
             worker=worker,
             players_per_side=args.players_per_side,
             scores={clip.clip_key: clip.score for clip in project.clips},
-            camera_ids=side.decision.camera_ids,
+            geometry=geometry,
             parallel=args.annotation_parallel,
         )
         for clip in clips:
             name = clip.inputs.record.clip_name
             state.run(
                 f"ball_3d/{name}",
-                partial(triangulate, output, clip, side, implementation),
+                partial(triangulate, output, clip, geometry[name], implementation),
             )
 
         tracked = workspace / "tracked"
@@ -335,7 +347,13 @@ def _run(
         state.run(
             "tracked_scenes",
             lambda: build_tracked_scenes(
-                clips, body, tracked, implementation, args.players_per_side
+                output,
+                clips,
+                body,
+                tracked,
+                geometry,
+                implementation,
+                args.players_per_side,
             ),
         )
         state.run("adopt_scenes", lambda: adopt_tracked_scenes(output, clips, tracked))

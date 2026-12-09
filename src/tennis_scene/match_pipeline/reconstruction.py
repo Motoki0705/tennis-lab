@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -12,9 +11,10 @@ import numpy as np
 from src.tennis_scene.match_layout import MatchLayout
 from src.tennis_scene.multiview_pose.inputs import PinnedCourtSide, read_saved_inputs
 from src.tennis_scene.multiview_pose.reconstruct import DEFAULT_CONFIG, reconstruct
+from src.tennis_scene.multiview_pose.schema import NODE as POSE_NODE
 from src.tennis_scene.multiview_pose.storage import publish_candidates
 from src.tennis_scene.multiview_scene.configuration import MultiviewSceneConfig
-from src.tennis_scene.multiview_scene.inputs import read_inputs
+from src.tennis_scene.multiview_scene.inputs import FrozenInputs, read_inputs
 from src.tennis_scene.multiview_scene.publication import change_publication
 from src.tennis_scene.multiview_scene.recipe import (
     adapter_settings,
@@ -28,13 +28,16 @@ from src.tennis_scene.pipeline.components.events.event_detection import (
     EVENT_DETECTION,
     EventDetectionConfig,
 )
-from src.tennis_scene.pipeline.imports.external_ball_geometry import PinnedBallCourt
-from src.tennis_scene.pipeline.imports.external_ball_update import update_clip
+from src.tennis_scene.pipeline.imports.external_ball_geometry import (
+    PreparedBallGeometry,
+)
+from src.tennis_scene.pipeline.imports.external_ball_update import (
+    POSITIONS_NODE,
+    TRIANGULATION_NODE,
+    update_clip,
+)
 from src.tennis_scene.pipeline.imports.scene_events import replay_scene_events
 from src.tennis_scene.pipeline.orchestration.clip_inputs import PreparedDatasetClip
-from src.tennis_scene.pipeline.orchestration.dataset_publication import (
-    publish_annotation,
-)
 from src.tennis_scene.pipeline.runtime.batching import BatchConfig
 from src.tennis_scene.pipeline.runtime.execution_plan import ExecutionPlan
 from src.tennis_scene.pipeline.runtime.runner import PlanExecutor
@@ -46,16 +49,16 @@ from src.tennis_scene.player_identity.saved_descriptors import (
 )
 from src.tennis_scene.visualization.review.store import StoreReader
 from src.utils.checksum import dual_sha256
-from src.utils.io import write_json_atomic
+from src.utils.io import json_value, write_json_atomic
 
-from .geometry import artifact_files, execute, geometry_config, scene_config_snapshot
+from .geometry import artifact_files, scene_config_snapshot
 from .progress import StageResult
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
-    from src.tennis_scene.pipeline.video_court.store import VideoCourtArtifact
+    from src.tennis_scene.pipeline.contracts import ClipSource
     from src.tennis_scene.pipeline.video_court_side.artifact import (
         VideoCourtSideArtifact,
     )
@@ -95,76 +98,21 @@ def candidates_and_tracks(
     return StageResult((*artifact_files(root, pose), *artifact_files(root, tracks)))
 
 
-def build_upstream_scenes(
-    match: MatchLayout,
-    clips: Sequence[PreparedDatasetClip],
-    runtime: PipelineRuntimeConfig,
-    court: VideoCourtArtifact,
-    side: VideoCourtSideArtifact,
-    code: str,
-) -> StageResult:
-    cfg = replace(
-        runtime,
-        video_court_side=geometry_config(match, match.court_side_store, side.digest),
-    )
-    executor = execute(
-        clips,
-        cfg,
-        court=court,
-        side=side,
-        code=code,
-        store_path=lambda clip: clip.inputs.scene_dir,
-        targets=lambda _: ("scene_assembly",),
-        scene=True,
-    )
-    files = [
-        path
-        for (clip_id, _), ref in executor.plan.references.items()
-        for path in artifact_files(executor.plan.clips[clip_id].store.root, ref)
-    ]
-    pipeline_yaml = scene_config_snapshot(cfg)
-    for clip in clips:
-        key = clip.inputs.record.clip_id
-        base = executor.output((key, "scene_assembly"))
-        export = executor.plan.exports[key]
-        publish_annotation(
-            clip.inputs,
-            base,
-            pipeline_config_yaml=pipeline_yaml,
-            publication_identity={
-                "code": code,
-                "shared_court": court.digest,
-                "court_side": side.digest,
-            },
-            expected_scene=export,
-        )
-        files.extend((export, export.with_suffix(".metadata.json")))
-    return StageResult(tuple(files))
-
-
 def triangulate(
     match: MatchLayout,
     clip: PreparedDatasetClip,
-    side: VideoCourtSideArtifact,
+    prepared: PreparedBallGeometry,
     code: str,
 ) -> StageResult:
     bounds, root = clip.inputs, clip.inputs.scene_dir
-    geometry = PinnedBallCourt.load(
-        match.court_side_store, side.digest, match.court_store, match.court_drift_store
-    )
     output = update_clip(
-        match.root,
-        bounds.record,
+        clip,
         match.ball_positions_json(bounds.record.clip_name),
-        geometry,
+        prepared,
         code,
     )
-    if not output["valid_3d"]:
-        raise ValueError(
-            f"{bounds.record.clip_id}: annotated ball has no valid triangulated frames"
-        )
     store = StoreReader(root / "scene.json")
-    nodes = ("external_ball_positions", "ball_triangulation", "scene_assembly")
+    nodes = (POSITIONS_NODE, TRIANGULATION_NODE, "scene_assembly")
     files = tuple(
         path
         for node in nodes
@@ -176,10 +124,74 @@ def triangulate(
     )
 
 
+def tracked_scene_inputs(
+    clip: PreparedDatasetClip,
+    store: StoreReader,
+    prepared: PreparedBallGeometry,
+    positions_sha256: str,
+    runtime: MultiviewSceneConfig,
+    players_per_side: int,
+) -> tuple[ClipSource, FrozenInputs]:
+    prepared.require_index(store.document)
+    assembly = store.descriptor("scene_assembly")
+    ball = store.descriptor(TRIANGULATION_NODE)
+    positions = store.descriptor(POSITIONS_NODE)
+    external = assembly["payload"]["metadata"].get("external_ball")
+    alignment_ref = json_value(prepared.reference)
+    positions_ref = store.references[POSITIONS_NODE]
+    if (
+        assembly["dependencies"]
+        != {
+            "calibration": json_value(prepared.calibration),
+            "alignment": alignment_ref,
+            "ball": store.references[TRIANGULATION_NODE],
+        }
+        or ball["dependencies"]
+        != {"positions": positions_ref, "alignment": alignment_ref}
+        or positions["payload"]["sha256"] != positions_sha256
+        or not isinstance(external, dict)
+        or external["input_sha256"] != positions_sha256
+        or external["positions"] != positions_ref
+        or external["camera_geometry"] != alignment_ref
+        or external["geometry_provenance"] != prepared.provenance
+        or assembly["payload"]["metadata"]["court_reference"]
+        != prepared.alignment.document
+    ):
+        raise ValueError(
+            "Multiview scene does not use the prepared cameras and annotated ball"
+        )
+    side = store.descriptor(POSE_NODE)["provenance"]["court_side"]
+    for key, prepared_key in (
+        ("digest", "shared_side_digest"),
+        ("diagnostics_digest", "shared_side_diagnostics_digest"),
+        ("court_digest", "shared_court_digest"),
+        ("drift_digest", "shared_court_drift_digest"),
+        ("calibration_digest", "calibration_digest"),
+        ("reference_camera", "reference_camera"),
+        ("view_half_turns", "view_half_turns"),
+    ):
+        if side[key] != prepared.provenance[prepared_key]:
+            raise ValueError(
+                f"Multiview tracking and prepared camera geometry disagree: {key}"
+            )
+    source, frozen = read_inputs(
+        clip.inputs,
+        store,
+        store,
+        clip.inputs.scene_dir,
+        players_per_side=players_per_side,
+        threshold=runtime.human_vis_threshold,
+        crops=runtime.crops,
+    )
+    return source, frozen
+
+
 def build_tracked_scenes(
+    match: MatchLayout,
     clips: Sequence[PreparedDatasetClip],
     runtime: MultiviewSceneConfig,
     workspace: Path,
+    geometry: Mapping[str, PreparedBallGeometry],
     code: str,
     players_per_side: int,
 ) -> StageResult:
@@ -187,15 +199,15 @@ def build_tracked_scenes(
     expected = {}
     settings = adapter_settings(runtime, code)
     for clip in clips:
+        name = clip.inputs.record.clip_name
         source_store = StoreReader(clip.inputs.scene_dir / "scene.json")
-        source, frozen = read_inputs(
-            clip.inputs,
+        source, frozen = tracked_scene_inputs(
+            clip,
             source_store,
-            source_store,
-            clip.inputs.scene_dir,
-            players_per_side=players_per_side,
-            threshold=runtime.human_vis_threshold,
-            crops=runtime.crops,
+            geometry[name],
+            dual_sha256(match.ball_positions_json(name)),
+            runtime,
+            players_per_side,
         )
         prepared = prepare_store(
             MatchLayout(workspace / clip.inputs.record.match_id).clip_scene_dir(
@@ -223,9 +235,15 @@ def build_tracked_scenes(
 
         result = executor.output(plan.scene_key(key))
         ball = scene_fields(StoreReader(prepared.legacy_index), _BALL_FIELDS)
-        if result.metadata["status"] != "ok" or any(
-            not np.array_equal(getattr(result, name), value)
-            for name, value in ball.items()
+        if (
+            result.metadata["status"] != "ok"
+            or result.metadata["reused_alignment"] != prepared.pins["alignment"]
+            or result.metadata["reused_ball"] != prepared.pins["ball"]
+            or result.metadata["external_ball"] != prepared.pins["external_ball"]
+            or any(
+                not np.array_equal(getattr(result, name), value)
+                for name, value in ball.items()
+            )
         ):
             raise ValueError(
                 f"{key}: incomplete multiview scene or changed ball arrays"

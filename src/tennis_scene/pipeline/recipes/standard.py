@@ -201,8 +201,7 @@ def standard_scene_node(cfg: PipelineRuntimeConfig) -> str:
 
 def standard_definition(cfg: PipelineRuntimeConfig, source: ClipSource, *, code_identity: str,
                         overrides: dict[str, Any] | None = None, video_court: VideoCourtArtifact | None = None,
-                        video_court_side: VideoCourtSideArtifact | None = None,
-                        assemble_ball: bool = True) -> tuple[ComponentNode, ...]:
+                        video_court_side: VideoCourtSideArtifact | None = None) -> tuple[ComponentNode, ...]:
     """Overrides select implementations through the same declarations, including tests.
 
     ``settings`` of a standard component are built lazily so that asset
@@ -452,10 +451,7 @@ def standard_definition(cfg: PipelineRuntimeConfig, source: ClipSource, *, code_
             "joint_confidence": cfg.joint_confidence,
             "visibility": cfg.human_vis_threshold,
         })
-    if not assemble_ball and cfg.enabled["ball_reconstruction"]:
-        raise ValueError("A player scene cannot require ball reconstruction")
-    scene_has_ball = include_ball and assemble_ball
-    if scene_has_ball:
+    if include_ball:
         add("ball_triangulation", BallTriangulationModule(ids, reprojection_px=cfg.ball_reprojection_px,
             min_frames=cfg.ball_min_frames, enabled=cfg.enabled["ball_reconstruction"]),
             BallTriangulationInputAssembler(0.0), {"alignment": "camera_alignment", "calibration": "court_calibration", **balls},
@@ -473,10 +469,10 @@ def standard_definition(cfg: PipelineRuntimeConfig, source: ClipSource, *, code_
     add("body_placement", components["body_placement"], placement_assembler, placement_bindings,
         partial(body_placement_settings, cfg))
     add(_SCENE_ASSEMBLY, SceneAssemblyModule(ids, require_people=cfg.enabled["player_reconstruction"],
-        require_ball=cfg.enabled["ball_reconstruction"], require_body=body_enabled, include_ball=scene_has_ball),
-        SceneAssemblyInputAssembler(cfg.human_vis_threshold, include_ball=scene_has_ball),
+        require_ball=cfg.enabled["ball_reconstruction"], require_body=body_enabled, include_ball=include_ball),
+        SceneAssemblyInputAssembler(cfg.human_vis_threshold, include_ball=include_ball),
         {**reconstructed, "skeleton": "player_triangulation", "placement": "body_placement",
-         **({"ball": "ball_triangulation"} if scene_has_ball else {})}, lambda: {"enabled": cfg.enabled})
+         **({"ball": "ball_triangulation"} if include_ball else {})}, lambda: {"enabled": cfg.enabled})
     if cfg.event_detection is not None:
         events = EventDetectionModule(cfg.event_detection, source.clip_id)
         add(EVENT_DETECTION, events, EventDetectionInputAssembler(), {"scene": _SCENE_ASSEMBLY},
