@@ -133,3 +133,8 @@ meiji-ia へ接続できなければ、そのモデルの配置を止めて親 I
    A1 は SFT release の partition を、DB QA は v2/v3 manifest の
    `train_balanced.jsonl`・`val.jsonl` を読む。新しいデータ版でも同じ kind の読取処理を使う。
    `list_samples` で train・val の件数と代表 ID を確認する。
+
+## エンジンと gateway を使う
+
+[ローカル配信と忠実度照合](engine/README.md) に、vLLM の別環境、共有 queue での起動、
+gateway の設定、保存済み評価のリプレイ、配信形式の比較手順を記載している。

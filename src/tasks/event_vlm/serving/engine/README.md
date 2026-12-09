@@ -20,7 +20,8 @@ SHA-256 を `verify_weights` で照合してからエンジンが起動する。
 
 ## エンジンを予約する
 
-`engine.json` では登録簿と checkpoint root を指定する。
+`engine.json` では登録簿と [E: の checkpoint root](../README.md#e-の正本を配信元に指定する)
+を指定する。gateway にも同じ登録簿と checkpoint root を渡す。
 
 ```json
 {

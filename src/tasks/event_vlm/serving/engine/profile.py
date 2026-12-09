@@ -10,8 +10,9 @@ from pydantic import Field
 
 from src.tasks.event_vlm.schema import Nonempty, Record
 
+from ..registry import Registry, WeightFormat
+
 HOST = "127.0.0.1"
-Format = Literal["bf16", "lora", "lora-training-base"]
 Port = Annotated[int, Field(ge=1, le=65535)]
 
 
@@ -26,13 +27,13 @@ class Runtime(Record):
     chat_template: Nonempty
     tool_call_parser: Nonempty
     reasoning_parser: Nonempty
-    enable_lora: dict[Format, bool]
+    enable_lora: dict[WeightFormat, bool]
     max_lora_rank: int
 
 
 class ModelProfile(Record):
     a1_condition: Nonempty
-    formats: tuple[Format, ...]
+    formats: tuple[WeightFormat, ...]
     enable_thinking: bool = False
     temperature: float = 0.0
     top_p: float = 1.0
@@ -55,7 +56,7 @@ class LaunchSpec(Record):
     schema_version: Literal[1]
     registry: Path
     checkpoint_root: Path
-    weight_format: Format
+    weight_format: WeightFormat
     models: tuple[Nonempty, ...] = Field(min_length=1)
 
 
@@ -67,7 +68,7 @@ class WeightPin:
 
 @dataclass(frozen=True)
 class VerifiedLaunch:
-    weight_format: Format
+    weight_format: WeightFormat
     base_model_id: str
     tokenizer_path: Path
     model_path: Path
@@ -79,8 +80,6 @@ class VerifiedLaunch:
 
 
 def prepare_launch(spec: LaunchSpec) -> VerifiedLaunch:
-    from ..registry import Registry  # type: ignore[import-not-found]
-
     registry = Registry.load(spec.registry)
     for name in spec.models:
         if (

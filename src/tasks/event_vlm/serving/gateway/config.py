@@ -17,6 +17,9 @@ from src.tasks.event_vlm.vlm_inputs import VideoFrames
 from src.utils.inference_benchmark_inputs import read_pinned_json
 
 from ..engine.profile import HOST, PROFILES, Port, WeightPin
+from ..provenance import model_provenance
+from ..registry import Registry
+from ..registry.datasets import asset_path
 from .app import LiveModel, create_app
 from .replay import M4_NODE, M5_NODE, Replay
 from .samples import A1Release, DbQaRelease, Samples, Split
@@ -90,7 +93,7 @@ def _qa_decoder(config: GatewayConfig) -> Callable[[QaRecord], tuple[VideoFrames
 
 
 def _qa_records(
-    registry: Any, dataset_id: str, data_root: Path, split: Split
+    registry: Registry, dataset_id: str, data_root: Path, split: Split
 ) -> dict[str, QaRecord]:
     result: dict[str, QaRecord] = {}
     for item in registry.list_samples(dataset_id, split, data_root=data_root):
@@ -101,9 +104,7 @@ def _qa_records(
     return result
 
 
-def build_samples(config: GatewayConfig, registry: Any) -> Samples:
-    from ..registry.datasets import asset_path  # type: ignore[import-not-found]
-
+def build_samples(config: GatewayConfig, registry: Registry) -> Samples:
     datasets: dict[str, A1Release | DbQaRelease] = {}
     for entry in registry.datasets:
         path = asset_path(config.data_root, entry.manifest.path)
@@ -122,9 +123,7 @@ def build_samples(config: GatewayConfig, registry: Any) -> Samples:
     return Samples(datasets)
 
 
-def _live_models(config: GatewayConfig, registry: Any) -> dict[str, LiveModel]:
-    from ..provenance import model_provenance  # type: ignore[import-not-found]
-
+def _live_models(config: GatewayConfig, registry: Registry) -> dict[str, LiveModel]:
     selected = config.live_models
     ids = (
         [entry.model_id for entry in registry.models] if selected is None else selected
@@ -161,8 +160,6 @@ def _live_models(config: GatewayConfig, registry: Any) -> dict[str, LiveModel]:
 
 
 def load_app(config: GatewayConfig) -> Any:
-    from ..registry import Registry  # type: ignore[import-not-found]
-
     registry = Registry.load(config.registry)
     samples = build_samples(config, registry)
     replays = {}

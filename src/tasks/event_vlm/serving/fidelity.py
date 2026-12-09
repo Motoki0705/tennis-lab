@@ -43,6 +43,7 @@ from .gateway.samples import (
     SampleRef,
     Samples,
 )
+from .registry import Registry
 
 GOLDEN_SET = Path(__file__).with_name("golden.json")
 REFERENCES = {
@@ -469,8 +470,6 @@ async def _golden(
 
 
 async def measure(config: Measurement) -> bool:
-    from .registry import Registry  # type: ignore[import-not-found]
-
     gateway = GatewayConfig.load(config.gateway)
     lease = EngineLease.model_validate_json(gateway.lease.read_bytes())
     config.output.mkdir(parents=True, exist_ok=True)
