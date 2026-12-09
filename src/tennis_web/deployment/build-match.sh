@@ -7,4 +7,4 @@ if [[ $# -lt 1 || $# -gt 2 || (${2:-} != "" && ${2:-} != --prepare) ]]; then
 fi
 match_directory=$(realpath --no-symlinks "$1")
 cd "$(dirname "${BASH_SOURCE[0]}")/../../.."
-exec .venv/bin/python -m src.tennis_scene.analytics.match_build web "$match_directory" "${@:2}"
+exec .venv/bin/python -m src.tennis_scene.analytics match-build web "$match_directory" "${@:2}"

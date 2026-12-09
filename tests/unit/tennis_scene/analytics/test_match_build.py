@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 
+from src.tennis_scene.analytics.__main__ import main as analytics_main
 from src.tennis_scene.analytics.match_build import build
 from src.tennis_scene.analytics.match_build.build import (
     PolicyChoice,
@@ -74,6 +75,11 @@ def calls(match: MatchLayout, monkeypatch: pytest.MonkeyPatch) -> list[str]:
             return run_system(argv, **kwargs)
         _, _, _, command, *args = argv
         log.append(command)
+        if command == "db":
+            stdout = (
+                b"" if args == ["upgrade"] else b"No new upgrade operations detected.\n"
+            )
+            return subprocess.CompletedProcess(argv, 0, stdout, b"")
         receipt: dict[str, Any] = {}
         if command == "ingest":
             players = (
@@ -150,13 +156,23 @@ def test_reviewed_waits_resumes_and_verifies_completed_statistics(
     match: MatchLayout,
     tmp_path: Path,
     calls: list[str],
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     output = tmp_path / "statistics"
     folder = output / "reviewed_sequence"
     strict = PolicyChoice("strict")
-    result = build_match_analytics(
-        match.root, output, choice=strict, database_lifetime="cleanup"
-    )
+    argv = [
+        "match-build",
+        "run",
+        str(match.root),
+        "--output",
+        str(output),
+        "--database",
+        "cleanup",
+        "--strict",
+    ]
+    assert analytics_main(argv) == 3
+    result = json.loads(capsys.readouterr().out)
     assert result["status"] == "waiting_for_input"
     assert "human_annotation/point_outcome_review.json" in result["resume"]
     assert calls[-2:] == ["outcome-gt", "remove-database"]
@@ -165,11 +181,15 @@ def test_reviewed_waits_resumes_and_verifies_completed_statistics(
     assert state["stages"]["outcome-gt"]["status"] == "complete"
     assert state["stages"]["statistics"]["status"] == "not_run"
     assert state["database"]["state"] == "removed"
+    assert json.loads((folder / "upgrade.json").read_bytes())["stdout"] == ""
+    assert (
+        "No new upgrade operations"
+        in json.loads((folder / "schema.json").read_bytes())["stdout"]
+    )
 
     _save_review(match)
-    result = build_match_analytics(
-        match.root, output, choice=strict, database_lifetime="cleanup"
-    )
+    assert analytics_main(argv) == 0
+    result = json.loads(capsys.readouterr().out)
     assert result["status"] == "complete"
     assert calls.count("audit") == 1
     assert calls[-3:] == ["positioning", "metrics", "remove-database"]

@@ -21,6 +21,7 @@ from typing import Any, Literal
 from src.tennis_scene.analytics.facts.policy import FactPolicy
 from src.tennis_scene.analytics.input_policy import SEQUENCE_MODES
 from src.tennis_scene.analytics.metrics import REVIEWED_SEQUENCE
+from src.tennis_scene.analytics.point_outcome.inputs import digest_json
 from src.tennis_scene.evaluation.match import read_match_splits
 from src.tennis_scene.match_manifest import (
     MatchInventory,
@@ -29,7 +30,6 @@ from src.tennis_scene.match_manifest import (
     refresh_point_review_checksums,
     verify_match_manifest,
 )
-from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.point_outcomes import read_match_point_outcomes
 from src.utils.checksum import dual_sha256
 from src.utils.io import write_json_atomic
@@ -166,6 +166,7 @@ class _Commands:
         files: tuple[Path, ...] = (),
         fields: dict[str, Any] | None = None,
         validate: Callable[[dict[str, Any]], None] | None = None,
+        json_output: bool = True,
     ) -> dict[str, Any]:
         command = [sys.executable, "-m", "src.tennis_scene.analytics", *arguments]
         if self.progress is not None:
@@ -181,14 +182,19 @@ class _Commands:
                 stdout=subprocess.PIPE,
                 check=True,
             )
-            document: dict[str, Any] = json.loads(
-                b"{}" if not result.stdout and fields is not None else result.stdout
-            )
+            try:
+                document: dict[str, Any] = (
+                    json.loads(result.stdout)
+                    if json_output
+                    else {"stdout": result.stdout.decode("utf-8")}
+                )
+            except json.JSONDecodeError as error:
+                raise ValueError(f"Analytics stage {name} did not emit a JSON receipt") from error
             if validate is not None:
                 validate(document)
             receipt = self.out / f"{name}.json"
-            if fields is not None:
-                document = {**document, **fields}
+            if fields is not None or not json_output:
+                document = {**document, **(fields or {})}
                 write_json_atomic(receipt, document)
             else:
                 _write_bytes(receipt, result.stdout)
@@ -293,8 +299,8 @@ def _prepare(
     database.psql(
         "-q", "-f", "-", input_text=(_DEPLOYMENT / "init-reader.sql").read_text()
     )
-    commands.run("upgrade", "db", "upgrade")
-    commands.run("schema", "db", "check")
+    commands.run("upgrade", "db", "upgrade", json_output=False)
+    commands.run("schema", "db", "check", json_output=False)
     owner = int(
         database.psql(
             "-Atq",
@@ -454,8 +460,8 @@ def _select_policy(
             "--output",
             _local(derived),
             files=(policy,),
-            fields={},
             validate=publish_policy,
+            json_output=False,
         )
     return policy, receipt["fact_policy_sha256"]
 
@@ -577,7 +583,7 @@ def _snapshot(inventory: MatchInventory, progress: _Progress) -> MatchInventory:
     layout = inventory.layout
     review = layout.point_outcome_review_json
     review_name = layout.relative(review)
-    pinned = document_digest(
+    pinned = digest_json(
         {
             name: digest
             for name, digest in inventory.checksums.items()

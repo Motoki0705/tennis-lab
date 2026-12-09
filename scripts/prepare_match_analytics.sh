@@ -61,7 +61,7 @@ PY
 
 mkdir -p "$receipts"
 git rev-parse HEAD > "$receipts/implementation-head"
-database=$(.venv/bin/python -m src.tennis_scene.analytics.match_build start-database \
+database=$(.venv/bin/python -m src.tennis_scene.analytics match-build start-database \
     --container "$TENNIS_WEB_DB_CONTAINER" --volume "$TENNIS_WEB_DB_VOLUME" --owner "$TENNIS_WEB_DB_OWNER")
 container_id=$(jq -er .container_id <<< "$database")
 TENNIS_WEB_DB_PORT=$(jq -er .port <<< "$database")

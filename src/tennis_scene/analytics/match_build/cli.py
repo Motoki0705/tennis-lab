@@ -7,42 +7,41 @@ import json
 import os
 import secrets
 import signal
-import sys
 from pathlib import Path
 from types import FrameType
+from typing import TYPE_CHECKING
 
 from src.tennis_scene.analytics.input_policy import SEQUENCE_MODES
 from src.tennis_scene.analytics.metrics import REVIEWED_SEQUENCE
 
-from .build import PolicyChoice, build_match_analytics, build_web_match
-from .database import DatabaseSpec, connect_database, start_database
+if TYPE_CHECKING:
+    from .build import PolicyChoice
 
 
-def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description=__doc__)
-    sub = parser.add_subparsers(dest="command", required=True)
+def add_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    parser = commands.add_parser("match-build", help=__doc__)
+    sub = parser.add_subparsers(dest="build_command", required=True)
     run = sub.add_parser(
         "run", help="build or resume analytics with a dedicated database"
     )
-    run.add_argument("match", type=Path)
-    run.add_argument("--output", type=Path, required=True)
+    run.add_argument("build_match_directory", metavar="MATCH_DIRECTORY", type=Path)
+    run.add_argument("--output", dest="output_dir", type=Path, required=True)
     run.add_argument("--mode", choices=SEQUENCE_MODES, default=REVIEWED_SEQUENCE)
     run.add_argument("--database", choices=("cleanup", "keep"), required=True)
     policy = run.add_mutually_exclusive_group()
     policy.add_argument("--strict", action="store_true")
-    policy.add_argument("--fact-policy", type=Path)
+    policy.add_argument("--fact-policy", dest="build_fact_policy", type=Path)
     policy.add_argument("--derive-fact-policy", action="store_true")
     web = sub.add_parser(
         "web", help="run the Web build on the specified dedicated database"
     )
-    web.add_argument("match", type=Path)
+    web.add_argument("build_match_directory", metavar="MATCH_DIRECTORY", type=Path)
     web.add_argument("--prepare", action="store_true")
     database = sub.add_parser(
         "start-database", help="provision a new database for analytics comparisons"
     )
     for name in ("container", "volume", "owner"):
         database.add_argument(f"--{name}", required=True)
-    return parser
 
 
 def _required(name: str) -> str:
@@ -53,37 +52,58 @@ def _required(name: str) -> str:
 
 
 def _policy(args: argparse.Namespace) -> PolicyChoice | None:
+    from .build import PolicyChoice
+
     if args.strict:
         return PolicyChoice("strict")
     if args.derive_fact_policy:
         return PolicyChoice("derive")
     return (
-        PolicyChoice("file", args.fact_policy) if args.fact_policy is not None else None
+        PolicyChoice("file", args.build_fact_policy)
+        if args.build_fact_policy is not None
+        else None
     )
+
+
+def path_arguments(args: argparse.Namespace) -> dict[str, Path]:
+    if args.build_command == "web":
+        args.output_dir = Path(_required("OUT"))
+        args.build_fact_policy = (
+            None if args.prepare else Path(_required("FACT_POLICY"))
+        )
+    paths = {
+        "build_match_directory": args.build_match_directory.expanduser().resolve(
+            strict=True
+        ),
+        "output_dir": args.output_dir.expanduser().resolve(),
+    }
+    if args.build_fact_policy is not None:
+        paths["build_fact_policy"] = args.build_fact_policy.expanduser().resolve()
+    return paths
 
 
 def _interrupt(signum: int, frame: FrameType | None) -> None:
     raise KeyboardInterrupt
 
 
-def main(argv: list[str] | None = None) -> int:
-    args = _parser().parse_args(argv)
+def run_command(args: argparse.Namespace) -> int:
+    from .build import build_match_analytics, build_web_match
+    from .database import DatabaseSpec, connect_database, start_database
+
     try:
-        if args.command == "run":
+        if args.build_command == "run":
             old_handler = signal.signal(signal.SIGTERM, _interrupt)
             try:
                 result = build_match_analytics(
-                    args.match,
-                    args.output,
+                    args.build_match_directory,
+                    args.output_dir,
                     mode=args.mode,
                     choice=_policy(args),
                     database_lifetime=args.database,
                 )
             finally:
                 signal.signal(signal.SIGTERM, old_handler)
-        elif args.command == "web":
-            policy = None if args.prepare else Path(_required("FACT_POLICY"))
-            out = Path(_required("OUT"))
+        elif args.build_command == "web":
             spec = DatabaseSpec(
                 _required("TENNIS_WEB_DB_CONTAINER"),
                 _required("TENNIS_WEB_DB_VOLUME"),
@@ -95,7 +115,12 @@ def main(argv: list[str] | None = None) -> int:
                 port=int(_required("TENNIS_WEB_DB_PORT")),
                 target=os.environ.get("TENNIS_WEB_DB_CONTAINER_ID"),
             )
-            result = build_web_match(args.match, out, database, policy=policy)
+            result = build_web_match(
+                args.build_match_directory,
+                args.output_dir,
+                database,
+                policy=args.build_fact_policy,
+            )
         else:
             spec = DatabaseSpec(
                 args.container, args.volume, args.owner, secrets.token_hex(16)
@@ -103,12 +128,5 @@ def main(argv: list[str] | None = None) -> int:
             result = start_database(spec).receipt()
     except KeyboardInterrupt:
         return 130
-    except (OSError, ValueError, KeyError) as error:
-        print(f"match_build: {error}", file=sys.stderr)
-        return 1
     print(json.dumps(result, sort_keys=True))
     return 3 if result.get("status") == "waiting_for_input" else 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

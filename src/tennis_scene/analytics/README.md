@@ -208,9 +208,12 @@ A timing fit rejection records `timing_comparison` inside the saved contact or f
 
 Use Docker with PostgreSQL 17 and the repository Python environment. Point the builder at a
 match with `manifest.json` and `SHA256SUMS`, and place the analytics output outside it.
+Use the Alembic, SQLAlchemy and psycopg versions in `uv.lock`. If the shared virtual environment
+lacks them, install the pinned versions with `uv pip install --target` and add that directory to
+`PYTHONPATH`.
 
 ```bash
-.venv/bin/python -m src.tennis_scene.analytics.match_build run "$MATCH_DIRECTORY" \
+.venv/bin/python -m src.tennis_scene.analytics match-build run "$MATCH_DIRECTORY" \
   --output "$STATISTICS_ROOT" --database cleanup --strict
 ```
 

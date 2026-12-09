@@ -66,6 +66,22 @@ PATH_BOUNDARY = NonHydraPathBoundary(
             PathDirection.OUTPUT,
             PathKind.DIRECTORY,
             allow_role_root=True,
+            required=False,
+        ),
+        BoundaryPathField(
+            "build_match_directory",
+            PathRole.DATA,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            must_exist=True,
+            required=False,
+        ),
+        BoundaryPathField(
+            "build_fact_policy",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.FILE,
+            required=False,
         ),
     ),
 )
@@ -159,9 +175,11 @@ def _format_arg(parser: argparse.ArgumentParser) -> None:
 
 def _parser() -> argparse.ArgumentParser:
     from src.tennis_scene.analytics.geometry_cli import add_geometry_arguments
+    from src.tennis_scene.analytics.match_build import cli as match_build_cli
 
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    match_build_cli.add_commands(commands)
 
     geometry = commands.add_parser(
         "geometry", help="extract and audit pinned shot geometry"
@@ -584,6 +602,24 @@ def main(argv: Sequence[str] | None = None) -> int:
     ):
         parser.error("--output-dir is required for CSV exports and only applies to CSV")
     try:
+        if args.command == "match-build":
+            from src.tennis_scene.analytics.match_build import cli as match_build_cli
+
+            if args.build_command != "start-database":
+                values = match_build_cli.path_arguments(args)
+                policy = values.get("build_fact_policy")
+                roots = RuntimePathRoots(
+                    project_root=PROJECT_ROOT,
+                    data_root=values["build_match_directory"].parent,
+                    checkpoint_root=PROJECT_ROOT,
+                    artifact_root=PROJECT_ROOT if policy is None else policy.parent,
+                    output_root=values["output_dir"],
+                    cache_root=PROJECT_ROOT,
+                    external_asset_root=PROJECT_ROOT,
+                )
+                paths = PATH_BOUNDARY.validate(values, resolver=PathResolver(roots))
+                args = argparse.Namespace(**{**vars(args), **paths})
+            return match_build_cli.run_command(args)
         if args.command == "export" and args.output_dir is not None:
             destination = args.output_dir
             if destination.exists() or destination.is_symlink():
