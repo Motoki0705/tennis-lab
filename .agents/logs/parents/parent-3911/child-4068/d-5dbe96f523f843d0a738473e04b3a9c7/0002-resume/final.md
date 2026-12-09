@@ -1,0 +1,5 @@
+重み CLI を `.venv/bin/python -m src.tasks.event_vlm.serving` に移し、入出力パスの設定境界を登録しました。関連テスト51件、設定監査158境界、pre-commit が通過しました。push 前の規約テスト一式は独立ジョブで再実行中です。 [#4068 の作業記録](https://github.com/Motoki0705/tennis-lab/issues/4068#issuecomment-7554528722)
+
+M2 の取得は追加試行1回目がタイムアウトし、2回目で約6.42 GBまで進みました。最大3回で停止します。CPU 統合環境は準備済みです。取得後に BF16 の SHA-256 を照合し、4モデルの実測容量を基に E:・D: の配置を判断します。
+
+PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"local","job_ids":["20261209T143005Z_97b6f24ac6f7_i4068-resume-pinned-m2","20261209T143632Z_a2ea60364ca3_i4068-audited-prepush-and-push"]},"pr":null,"head":"3e6d455681345af37623c9f7140d00393a7d2ca9","verification":[{"status":"passed","summary":"関連テスト51件が10.15秒で通過。設定監査158境界とpre-commitも通過"},{"status":"passed","summary":"PyTorch 2.15.0 CPU版、Transformers 5.24.1、PEFT 0.22.0で統合環境の起動を確認"},{"status":"not_run","summary":"push前規約テストは実行中。統合BF16の照合とE:・D:の配置検証はHub取得後に実施"}]}
