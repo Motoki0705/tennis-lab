@@ -42,17 +42,41 @@ DEFAULT_RUNTIME = Path.home() / ".local/share/tennis-lab/vllm-0.34.0/bin/python"
 PATH_BOUNDARY = NonHydraPathBoundary(
     name="event_vlm.serving",
     fields=(
-        *(
-            BoundaryPathField(
-                name,
-                PathRole.ARTIFACT,
-                PathDirection.INPUT,
-                PathKind.FILE,
-                must_exist=True,
-                allow_role_root=True,
-                required=False,
-            )
-            for name in ("plan", "config", "measure", "python")
+        BoundaryPathField(
+            "plan",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.FILE,
+            must_exist=True,
+            allow_role_root=True,
+            required=False,
+        ),
+        BoundaryPathField(
+            "config",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.FILE,
+            must_exist=True,
+            allow_role_root=True,
+            required=False,
+        ),
+        BoundaryPathField(
+            "measure",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.FILE,
+            must_exist=True,
+            allow_role_root=True,
+            required=False,
+        ),
+        BoundaryPathField(
+            "python",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.FILE,
+            must_exist=True,
+            allow_role_root=True,
+            required=False,
         ),
         BoundaryPathField(
             "reports",
@@ -64,15 +88,19 @@ PATH_BOUNDARY = NonHydraPathBoundary(
             many=True,
             required=False,
         ),
-        *(
-            BoundaryPathField(
-                name,
-                PathRole.OUTPUT,
-                PathDirection.OUTPUT,
-                PathKind.FILE,
-                required=False,
-            )
-            for name in ("lease", "output")
+        BoundaryPathField(
+            "lease",
+            PathRole.OUTPUT,
+            PathDirection.OUTPUT,
+            PathKind.FILE,
+            required=False,
+        ),
+        BoundaryPathField(
+            "output",
+            PathRole.OUTPUT,
+            PathDirection.OUTPUT,
+            PathKind.FILE,
+            required=False,
         ),
     ),
 )

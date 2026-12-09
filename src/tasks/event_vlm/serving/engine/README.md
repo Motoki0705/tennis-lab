@@ -9,7 +9,9 @@ repo の `.venv` は gateway とデータの組み立てに使う。WSL2 の RTX
 ```bash
 VLLM_ENV="$HOME/.local/share/tennis-lab/vllm-0.34.0"
 uv venv --python 3.12 "$VLLM_ENV"
-uv pip install --python "$VLLM_ENV/bin/python" --torch-backend cu130 'vllm==0.34.0' av
+uv pip install --python "$VLLM_ENV/bin/python" --torch-backend cu130 \
+  'vllm==0.34.0' av 'omegaconf==2.4.1rc2' 'scipy==1.17.1'
+uv pip check --python "$VLLM_ENV/bin/python"
 ```
 
 登録簿が指定した配信用の重みを用意する。未学習 M2 の Hub revision
