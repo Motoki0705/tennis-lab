@@ -35,6 +35,10 @@ BF16 の照合値は [既存評価の重み識別子](../evaluation/model_files.
 各ファイルは実バイトから SHA-256 を計算する。配信用 adapter は
 `adapter_config.json` と `adapter_model.safetensors` の SHA-256 マップを
 キー順で JSON にした値を SHA-256 にする。
+A1 epoch-03 は当時の BF16 ファイル集合を再現するため
+`include_merge_metadata: false` を登録する。元の統合成果物には
+`merged_checkpoint.json` がなく、対応する学習 checkpoint は版ディレクトリの
+`checkpoint.json` で照合する。
 Run A の学習時ベースは混合 SFT の統合重み。Run A の
 `identity.base_checkpoint_sha256` は、その統合前の混合 SFT
 `checkpoint.json` を識別する。準備時はその SHA-256 と統合重みの識別子を照合する。

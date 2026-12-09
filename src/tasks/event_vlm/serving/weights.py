@@ -173,14 +173,23 @@ def _prepare_adapter(
             ),
         )
 
-    metadata = json.loads((output / MERGED_CHECKPOINT_METADATA).read_bytes())
-    if (
-        metadata.get("schema_version") != 1
-        or metadata.get("checkpoint_sha256") != source.checkpoint.sha256
-        or (metadata.get("base_model"), metadata.get("base_revision"))
-        != (hub_source.repo_id, hub_source.revision)
-    ):
-        raise ValueError(f"Unexpected merged checkpoint metadata: {output}")
+    metadata_path = output / MERGED_CHECKPOINT_METADATA
+    if merged_source is None or source.include_merge_metadata:
+        metadata = json.loads(metadata_path.read_bytes())
+        if (
+            metadata.get("schema_version") != 1
+            or metadata.get("checkpoint_sha256") != source.checkpoint.sha256
+            or (metadata.get("base_model"), metadata.get("base_revision"))
+            != (hub_source.repo_id, hub_source.revision)
+        ):
+            raise ValueError(f"Unexpected merged checkpoint metadata: {output}")
+        if not source.include_merge_metadata:
+            # Reproduce the historical file set after checking the local export.
+            metadata_path.unlink()
+    elif model.merged.sha256 is None:
+        raise ValueError(
+            "A recovered historical export requires a registered BF16 SHA-256"
+        )
     inspected = inspect_merged(output, snapshot)
     if model.merged.sha256 is not None:
         require_digest(output, inspected.sha256, model.merged.sha256)

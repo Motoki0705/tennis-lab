@@ -50,7 +50,8 @@
         "adapter": {
           "path": "event-vlm-m2-a1-e03-v1/adapter",
           "sha256": "c40371f3ca8d70242d97ee24744dd002b97d456bbd0257364a4234b3ce7bc7ae"
-        }
+        },
+        "include_merge_metadata": false
       },
       "knowledge": {
         "training": "run-i3585-m2-a1-lora-train",
@@ -84,7 +85,7 @@
       "model_id": "m2-grpo-runA-e01",
       "merged": {
         "path": "event-vlm-m2-grpo-runa-e01-v1/bf16",
-        "sha256": null
+        "sha256": "f02614460b6d882179924fbc9fd4e1639f48aec09ef924ac74b5a47b291fb7f0"
       },
       "source": {
         "kind": "adapter",

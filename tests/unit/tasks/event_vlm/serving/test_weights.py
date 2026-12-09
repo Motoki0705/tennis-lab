@@ -17,8 +17,11 @@ def _directory_hash(value: object) -> str:
     return _sha(json.dumps(value, sort_keys=True).encode())
 
 
+@pytest.mark.parametrize(
+    "historical_export", [False, True], ids=["current-export", "historical-export"]
+)
 def test_add_checkpoint_and_verify_prepared_weights_through_cli(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], historical_export: bool
 ) -> None:
     model_root = tmp_path / "ckpt"
     hub = model_root / "base-v1" / "bf16"
@@ -60,14 +63,14 @@ def test_add_checkpoint_and_verify_prepared_weights_through_cli(
         "base_revision": revision,
         "checkpoint_sha256": pins["checkpoint_sha256"],
     }
-    (merged / "merged_checkpoint.json").write_text(
-        json.dumps(merged_metadata), encoding="utf-8"
-    )
     merged_files = {
         "config.json": _sha(b"{}"),
         "model.safetensors": _sha(b"merged-tensors"),
-        "merged_checkpoint.json": _sha(json.dumps(merged_metadata).encode()),
     }
+    if not historical_export:
+        metadata_bytes = json.dumps(merged_metadata).encode()
+        (merged / "merged_checkpoint.json").write_bytes(metadata_bytes)
+        merged_files["merged_checkpoint.json"] = _sha(metadata_bytes)
     expected = _directory_hash({"snapshot": snapshot, "checkpoint": merged_files})
     registry_doc: dict[str, Any] = {
         "schema_version": 1,
@@ -87,7 +90,10 @@ def test_add_checkpoint_and_verify_prepared_weights_through_cli(
             },
             {
                 "model_id": "run-b",
-                "merged": {"path": "run-b-v1/bf16", "sha256": None},
+                "merged": {
+                    "path": "run-b-v1/bf16",
+                    "sha256": expected if historical_export else None,
+                },
                 "source": {
                     "kind": "adapter",
                     "base_model_id": "base",
@@ -115,29 +121,40 @@ def test_add_checkpoint_and_verify_prepared_weights_through_cli(
         "--checkpoint-root",
         str(model_root),
     ]
-    cli.main(
-        [
-            "prepare",
-            *options,
-            "--checkpoint",
-            str(raw),
-            "--merged-source",
-            str(merged),
-            "--candidate",
-        ]
-    )
+    prepare = [
+        "prepare",
+        *options,
+        "--checkpoint",
+        str(raw),
+        "--merged-source",
+        str(merged),
+    ]
+    if historical_export:
+        with pytest.raises(SystemExit, match="1"):
+            cli.main(prepare)
+        assert "merged_checkpoint.json" in capsys.readouterr().err
+        assert not (model_root / "run-b-v1").exists()
+        registry_doc["models"][1]["source"]["include_merge_metadata"] = False
+        Registry.model_validate(registry_doc).save(path)
+        cli.main(prepare)
+    else:
+        cli.main([*prepare, "--candidate"])
     assert json.loads(capsys.readouterr().out)["sha256"] == expected
-    with pytest.raises(SystemExit, match="1"):
-        cli.main(["verify", *options])
-    assert "No registered BF16 SHA-256" in capsys.readouterr().err
-
-    registry_doc["models"][1]["merged"]["sha256"] = expected
-    Registry.model_validate(registry_doc).save(path)
+    if not historical_export:
+        with pytest.raises(SystemExit, match="1"):
+            cli.main(["verify", *options])
+        assert "No registered BF16 SHA-256" in capsys.readouterr().err
+        registry_doc["models"][1]["merged"]["sha256"] = expected
+        Registry.model_validate(registry_doc).save(path)
     cli.main(["verify", *options])
     checked = json.loads(capsys.readouterr().out)
     assert checked["sha256"] == expected
     assert checked["artifacts"][-1]["files"] == merged_files
-    (model_root / "run-b-v1" / "bf16" / "model.safetensors").write_bytes(b"wrong")
+    published = model_root / "run-b-v1" / "bf16"
+    if historical_export:
+        (published / "merged_checkpoint.json").write_text(json.dumps(merged_metadata))
+    else:
+        (published / "model.safetensors").write_bytes(b"wrong")
     with pytest.raises(SystemExit, match="1"):
         cli.main(["verify", *options])
     assert "SHA-256 mismatch" in capsys.readouterr().err

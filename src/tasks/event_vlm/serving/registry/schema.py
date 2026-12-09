@@ -65,6 +65,7 @@ class AdapterSource(RegistryRecord):
     drive_id: Identifier
     checkpoint: Pin
     adapter: Pin
+    include_merge_metadata: bool = True
 
 
 class KnowledgeLinks(RegistryRecord):
