@@ -21,7 +21,7 @@ metrics:
   codex_turns: 0
 repro:
   commit: a9ebc43b9a6f85d40c18983cac1a9c6b69864847
-  command: timeout --kill-after=15s 1800s .venv/bin/python outputs/issue-3786/verify_ball_registration.py
+  command: timeout --kill-after=15s 1800s .venv/bin/python knowledge/runs/run-i3786-annotation-runtime-boundary/check_registration.py
 artifacts:
   run_dir: knowledge/runs/run-i3786-annotation-runtime-boundary
 parents:
