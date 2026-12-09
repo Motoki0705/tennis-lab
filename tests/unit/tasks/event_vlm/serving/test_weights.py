@@ -1,0 +1,143 @@
+import hashlib
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from src.tasks.event_vlm.serving.registry import Registry
+from src.tasks.event_vlm.serving.weights import main
+
+
+def _sha(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _directory_hash(value: object) -> str:
+    return _sha(json.dumps(value, sort_keys=True).encode())
+
+
+def test_add_checkpoint_and_verify_prepared_weights_through_cli(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    model_root = tmp_path / "ckpt"
+    hub = model_root / "base-v1" / "bf16"
+    hub.mkdir(parents=True)
+    (hub / "config.json").write_bytes(b"{}")
+    (hub / "model.safetensors").write_bytes(b"base-tensors")
+    snapshot = {"config.json": _sha(b"{}"), "model.safetensors": _sha(b"base-tensors")}
+    raw = tmp_path / "download"
+    adapter = raw / "adapter"
+    adapter.mkdir(parents=True)
+    (adapter / "adapter_config.json").write_bytes(b"{}")
+    (adapter / "adapter_model.safetensors").write_bytes(b"new-adapter")
+    files = {
+        "adapter_config.json": _sha(b"{}"),
+        "adapter_model.safetensors": _sha(b"new-adapter"),
+    }
+    revision = "a" * 40
+    metadata = {
+        "schema_version": 1,
+        "identity": {
+            "model": "fixture/base",
+            "revision": revision,
+            "base_checkpoint_sha256": None,
+        },
+        "files": {f"adapter/{name}": digest for name, digest in files.items()},
+        "progress": {"step": 27},
+    }
+    (raw / "checkpoint.json").write_text(json.dumps(metadata), encoding="utf-8")
+    main(["fingerprint-adapter", str(raw)])
+    pins = json.loads(capsys.readouterr().out)
+    assert pins["adapter"]["sha256"] == _directory_hash(files)
+    merged = tmp_path / "merge"
+    merged.mkdir()
+    (merged / "config.json").write_bytes(b"{}")
+    (merged / "model.safetensors").write_bytes(b"merged-tensors")
+    merged_metadata = {
+        "schema_version": 1,
+        "base_model": "fixture/base",
+        "base_revision": revision,
+        "checkpoint_sha256": pins["checkpoint_sha256"],
+    }
+    (merged / "merged_checkpoint.json").write_text(
+        json.dumps(merged_metadata), encoding="utf-8"
+    )
+    merged_files = {
+        "config.json": _sha(b"{}"),
+        "model.safetensors": _sha(b"merged-tensors"),
+        "merged_checkpoint.json": _sha(json.dumps(merged_metadata).encode()),
+    }
+    expected = _directory_hash({"snapshot": snapshot, "checkpoint": merged_files})
+    registry_doc: dict[str, Any] = {
+        "schema_version": 1,
+        "datasets": [],
+        "models": [
+            {
+                "model_id": "base",
+                "merged": {
+                    "path": "base-v1/bf16",
+                    "sha256": _directory_hash({"snapshot": snapshot}),
+                },
+                "source": {
+                    "kind": "hub",
+                    "repo_id": "fixture/base",
+                    "revision": revision,
+                },
+            },
+            {
+                "model_id": "run-b",
+                "merged": {"path": "run-b-v1/bf16", "sha256": None},
+                "source": {
+                    "kind": "adapter",
+                    "base_model_id": "base",
+                    "drive_path": "outputs/example/run-b/epoch-01",
+                    "drive_id": "fixture",
+                    "checkpoint": {
+                        "path": "run-b-v1/checkpoint.json",
+                        "sha256": pins["checkpoint_sha256"],
+                    },
+                    "adapter": {
+                        "path": "run-b-v1/adapter",
+                        "sha256": pins["adapter"]["sha256"],
+                    },
+                },
+            },
+        ],
+    }
+    path = tmp_path / "registry.json"
+    Registry.model_validate(registry_doc).save(path)
+    options = [
+        "--registry",
+        str(path),
+        "--model-id",
+        "run-b",
+        "--checkpoint-root",
+        str(model_root),
+    ]
+    main(
+        [
+            "prepare",
+            *options,
+            "--checkpoint",
+            str(raw),
+            "--merged-source",
+            str(merged),
+            "--candidate",
+        ]
+    )
+    assert json.loads(capsys.readouterr().out)["sha256"] == expected
+    with pytest.raises(SystemExit, match="1"):
+        main(["verify", *options])
+    assert "No registered BF16 SHA-256" in capsys.readouterr().err
+
+    registry_doc["models"][1]["merged"]["sha256"] = expected
+    Registry.model_validate(registry_doc).save(path)
+    main(["verify", *options])
+    checked = json.loads(capsys.readouterr().out)
+    assert checked["sha256"] == expected
+    assert checked["artifacts"][-1]["files"] == merged_files
+    (model_root / "run-b-v1" / "bf16" / "model.safetensors").write_bytes(b"wrong")
+    with pytest.raises(SystemExit, match="1"):
+        main(["verify", *options])
+    assert "SHA-256 mismatch" in capsys.readouterr().err

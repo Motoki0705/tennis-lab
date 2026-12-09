@@ -60,7 +60,7 @@ class Registry(RegistryRecord):
         return registry
 
     def save(self, path: Path) -> None:
-        write_json_atomic(path, self.model_dump(mode="json", exclude_none=True))
+        write_json_atomic(path, self.model_dump(mode="json"))
 
     def resolve_model(self, model_id: str) -> ModelEntry:
         for model in self.models:
@@ -88,7 +88,10 @@ class Registry(RegistryRecord):
     def list_samples(
         self, dataset_id: str, split: str, *, data_root: Path
     ) -> tuple[Sample, ...]:
-        return read_samples(self.resolve_dataset(dataset_id), split, data_root)
+        samples: tuple[Sample, ...] = read_samples(
+            self.resolve_dataset(dataset_id), split, data_root
+        )
+        return samples
 
     def resolve_sample(
         self, dataset_id: str, split: str, sample_id: str, *, data_root: Path

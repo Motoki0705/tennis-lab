@@ -46,10 +46,16 @@ class Pin(RegistryRecord):
     sha256: Sha256
 
 
+class MergedWeights(RegistryRecord):
+    path: RelativePath
+    sha256: Sha256 | None
+
+
 class HubSource(RegistryRecord):
     kind: Literal["hub"]
     repo_id: Annotated[str, StringConstraints(pattern=r"^[\w.-]+/[\w.-]+$")]
     revision: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{40}$")]
+    files: tuple[RelativePath, ...] = ()
 
 
 class AdapterSource(RegistryRecord):
@@ -74,7 +80,7 @@ class KnowledgeLinks(RegistryRecord):
 
 class ModelEntry(RegistryRecord):
     model_id: Identifier
-    merged: Pin
+    merged: MergedWeights
     source: Annotated[HubSource | AdapterSource, Field(discriminator="kind")]
     joined_adapter: Pin | None = None
     knowledge: KnowledgeLinks | None = None

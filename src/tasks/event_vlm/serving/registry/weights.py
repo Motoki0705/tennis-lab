@@ -43,7 +43,7 @@ def require_digest(path: Path, actual: str, expected: str) -> None:
 def adapter_file_digests(directory: Path) -> dict[str, str]:
     from src.tasks.event_vlm.evaluation.model_files import model_file_digests
 
-    files = model_file_digests(directory)
+    files: dict[str, str] = model_file_digests(directory)
     if files.keys() != {ADAPTER_CONFIG, ADAPTER_WEIGHTS}:
         raise ValueError(f"Expected a PEFT config and safetensors at {directory}")
     return files
@@ -61,15 +61,12 @@ def verify_adapter(root: Path, pin: Pin) -> VerifiedArtifact:
     return VerifiedArtifact(path, digest, files)
 
 
-def _verify_merged(
-    root: Path, model: ModelEntry, snapshot: VerifiedArtifact | None
-) -> VerifiedArtifact:
+def inspect_merged(path: Path, snapshot: VerifiedArtifact | None) -> VerifiedArtifact:
     from src.tasks.event_vlm.evaluation.model_files import (
         model_file_digests,
         model_identity_sha256,
     )
 
-    path = asset_path(root, model.merged.path)
     files = model_file_digests(path)
     if "config.json" not in files or not any(f.endswith(".safetensors") for f in files):
         raise ValueError(f"Expected Hugging Face model weights at {path}")
@@ -78,8 +75,18 @@ def _verify_merged(
         if snapshot is None
         else model_identity_sha256(snapshot.files, files)
     )
-    require_digest(path, digest, model.merged.sha256)
     return VerifiedArtifact(path, digest, files)
+
+
+def _verify_merged(
+    root: Path, model: ModelEntry, snapshot: VerifiedArtifact | None
+) -> VerifiedArtifact:
+    if model.merged.sha256 is None:
+        raise ValueError(f"No registered BF16 SHA-256 for {model.model_id}")
+    path = asset_path(root, model.merged.path)
+    checked = inspect_merged(path, snapshot)
+    require_digest(path, checked.sha256, model.merged.sha256)
+    return checked
 
 
 def verify_weights(

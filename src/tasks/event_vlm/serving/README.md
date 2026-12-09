@@ -18,3 +18,93 @@ DB QA `QaRecord` を `Sample.record` に保持する。
 A1 の ID は `candidate_id`、DB QA の ID は `variant_id`。DB QA の train は
 `train_balanced.jsonl` の順序を保ち、繰り返しを `/repeat-N` で区別する。
 利用できる split は `train` と `val`。
+
+## MVP の登録
+
+[mvp.json](registry/mvp.json) が配信するファイルと入力版を固定する。
+
+| model_id | 学習時のベース | 使用する checkpoint |
+| --- | --- | --- |
+| `m2-base` | 固定 Hub revision | 未学習 BF16 |
+| `m2-a1-e03` | `m2-base` | A1 SFT epoch-03 |
+| `m2-mixed-e01` | `m2-base` | 混合 SFT epoch-01 |
+| `m2-grpo-runA-e01` | `m2-mixed-e01` | GRPO Run A epoch-01 |
+
+BF16 の照合値は [既存評価の重み識別子](../evaluation/model_files.py) と同じ。
+未学習版は Hub ファイル集合、統合版は Hub と統合済みの両ファイル集合を使う。
+各ファイルは実バイトから SHA-256 を計算する。配信用 adapter は
+`adapter_config.json` と `adapter_model.safetensors` の SHA-256 マップを
+キー順で JSON にした値を SHA-256 にする。
+Run A の学習時ベースは混合 SFT の統合重み。Run A の
+`identity.base_checkpoint_sha256` は、その統合前の混合 SFT
+`checkpoint.json` を識別する。準備時はその SHA-256 と統合重みの識別子を照合する。
+未学習ベースで配信する Run A では、混合 SFT と Run A の LoRA を連結した
+rank 32 の PEFT adapter を使う。
+
+`serving.provenance.model_provenance(registry, model_id, knowledge_root=...,
+checkpoint_root=...)` が来歴カードを返す。`description` はモデル一覧用。
+カードの `training` と `validation` は knowledge のノード ID、`/?node=<id>`、
+設定、指標、成果物の SHA-256 を保持する。混合 SFT と Run A は照合済みの
+`checkpoint.json` を読み、`knowledge未記録` を表示する。
+
+## 重みを準備する
+
+リポジトリのルートで実行する。`WEIGHT_STAGE` は E: の作業領域に置いた
+準備専用の checkpoint root。`HUB_SNAPSHOT` には固定 revision の取得済み
+snapshot を指定する。Hub の収集には `huggingface_hub.snapshot_download` に
+登録済みの `source.repo_id`、`source.revision`、`allow_patterns=source.files` を渡す。
+統合には [merge-adapter の環境](../sft/training/README.md#evaluate-epoch-checkpoints)
+を使う。下記の統合コマンドは CPU で実行する。
+
+```bash
+W=(.venv/bin/python -m src.tasks.event_vlm.serving.weights)
+"${W[@]}" prepare --model-id m2-base --checkpoint-root "$WEIGHT_STAGE" \
+  --hub-snapshot "$HUB_SNAPSHOT"
+
+# MODEL_ID と RAW_CHECKPOINT は checkpoint ごとに指定する。Run A は混合 SFT の後。
+"${W[@]}" fetch-adapter --model-id "$MODEL_ID" --output "$RAW_CHECKPOINT" \
+  --rclone-config "$RCLONE_CONFIG"
+CUDA_VISIBLE_DEVICES='' "${W[@]}" prepare --model-id "$MODEL_ID" \
+  --checkpoint-root "$WEIGHT_STAGE" --checkpoint "$RAW_CHECKPOINT"
+"${W[@]}" verify --model-id "$MODEL_ID" --checkpoint-root "$WEIGHT_STAGE" --format bf16
+"${W[@]}" verify --model-id "$MODEL_ID" --checkpoint-root "$WEIGHT_STAGE" --format lora
+```
+
+`fetch-adapter` は Drive のディレクトリ ID を確認し、`checkpoint.json` と
+adapter を `download --verify` で取得する。学習再開用の `state.pt` は不要。
+検証済みのローカル取得物を使うときは、同じディレクトリを `--checkpoint` に指定できる。
+作業先に完成版がある場合は `verify` で再照合できる。
+
+既知の統合 SHA-256 と一致しない場合は、meiji-ia から保存済みの統合重みを
+回収して `prepare --merged-source <取得先>` で照合する。混合 SFT の保存先は
+`$TENNIS_MEIJI_IA_ROOT/preparation/mixed-3696/merged/epoch-01`。
+meiji-ia へ接続できなければ、そのモデルの配置を止めて親 Issue の担当へ連絡する。
+
+照合済みの版ディレクトリを E: の対応する `ckpt/<version>` に配置し、
+[storage tier の手順](../../../../.agents/ops/storage_tier/README.md#cli) に沿って
+`tl storage-tier index ckpt/<version>` で登録する。容量を確認して
+`hydrate` で D: の `ckpt/<version>` に配置し、`verify` でミラーを照合する。
+最後に両側で serving の `weights verify` を実行し、
+ファイルごとの SHA-256 とモデルの登録値を確認する。
+
+## モデル・checkpoint・データセット版を追加する
+
+1. 新しいモデル ID と未使用の `ckpt/<version>` を決める。Hub モデルには
+   リポジトリ、commit revision、使用するファイル集合を登録する。
+   確定した学習 checkpoint には Drive のパスと ID、学習時ベースの
+   `base_model_id` を指定する。Drive CLI の `download --verify` で取得後、
+   `weights fingerprint-adapter <取得先>` で `checkpoint.sha256` と
+   `adapter.sha256` を得る。
+2. 既知の統合 SHA-256 があればその値で `prepare` を実行する。新規統合では
+   作業用の登録簿に `merged.sha256: null` を設定し、
+   `prepare --candidate --registry <作業用登録簿>` で候補を計算する。
+   出力の SHA-256 を照合証拠と共に登録し、`weights verify` を通してから配置する。
+   学習時ベースにも adapter がある場合は、元の Hub を共通ベースにする
+   連結 adapter とその `joined_adapter` の SHA-256 も登録する。
+3. 対応する knowledge ノードがあれば ID を指定し、来歴カードで同じ重みを参照することを確認する。
+   GRPO Run B は完成した世代を選び、`base_model_id: m2-base` で同じ手順を使える。
+4. データセットには版付き ID、`kind`、`version`、`data/` からの
+   manifest パスと SHA-256、提供する split を追加する。
+   A1 は SFT release の partition を、DB QA は v2/v3 manifest の
+   `train_balanced.jsonl`・`val.jsonl` を読む。新しいデータ版でも同じ kind の読取処理を使う。
+   `list_samples` で train・val の件数と代表 ID を確認する。
