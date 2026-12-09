@@ -1,0 +1,5 @@
+`42a9d4ebb6d585837d5dd2634d38a3ea2cb24f56` に修正をコミットしました。生成済み3クリップでは、`clip_033` の直前に必要な点が抽出対象に含まれず、人手スコアの連鎖が切れていました。レビュー済みモードは取り込み・打者・幾何・選手IDまで進み、終了原因の保存前に該当クリップと再開手順を記録します。明示したAIモードは、スコアの問題を監査に残し、観測されたイベント列で集計します。
+
+合成試験5件と pre-commit が通りました。実データ3クリップの両モード、69クリップの全表・全セル比較、影響範囲のテストと push 前の規約テストを独立ジョブに登録しました。結果を確認してから実装PRと記録専用PRを作成します。
+
+PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"local","job_ids":["20261209T171737Z_8dff4cd55e3f_issue-4033-generated-match-v2","20261209T171737Z_617bef4005b7_issue-4033-score-gap-match001-parity","20261209T171737Z_eb4de9a0_issue-4033-score-gap-verification"]},"pr":null,"head":"42a9d4ebb6d585837d5dd2634d38a3ea2cb24f56","verification":[{"status":"passed","summary":"合成試験5件に合格。レビュー済みモードでのスコア待ちとAIモードでの集計を確認"},{"status":"passed","summary":"対象HEADのpre-commitでruffとmypyに合格"}]}

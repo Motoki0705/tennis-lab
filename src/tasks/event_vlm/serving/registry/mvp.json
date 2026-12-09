@@ -1,0 +1,138 @@
+{
+  "schema_version": 1,
+  "models": [
+    {
+      "model_id": "m2-base",
+      "merged": {
+        "path": "event-vlm-m2-base-v1/bf16",
+        "sha256": "8a380278d0e2dd4ed030869add6de07df161a4b77275a533b29ac488fc878f45"
+      },
+      "source": {
+        "kind": "hub",
+        "repo_id": "Qwen/Qwen3.5-4B",
+        "revision": "851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a",
+        "files": [
+          "chat_template.jinja",
+          "config.json",
+          "merges.txt",
+          "model.safetensors-00001-of-00002.safetensors",
+          "model.safetensors-00002-of-00002.safetensors",
+          "model.safetensors.index.json",
+          "preprocessor_config.json",
+          "tokenizer.json",
+          "tokenizer_config.json",
+          "video_preprocessor_config.json",
+          "vocab.json"
+        ]
+      },
+      "knowledge": {
+        "validation": [
+          "run-i3585-m2-a0-nonthinking-tool-val848",
+          "run-i3585-m2-a0-thinking-tool-val848"
+        ]
+      }
+    },
+    {
+      "model_id": "m2-a1-e03",
+      "merged": {
+        "path": "event-vlm-m2-a1-e03-v1/bf16",
+        "sha256": "14571772bb204c49edf87986a19ddafbdf4b530bec1dc9e7db9a7ea83cc2dcf7"
+      },
+      "source": {
+        "kind": "adapter",
+        "base_model_id": "m2-base",
+        "drive_path": "outputs/event_vlm/sft/m2-a1/production/20261205T170133Z-a3d1/training/checkpoints/epoch-03",
+        "drive_id": "164KLGuXD4tLsP3TOq3qUxGEcfXgOMnO1",
+        "checkpoint": {
+          "path": "event-vlm-m2-a1-e03-v1/checkpoint.json",
+          "sha256": "ff05953fbedb23e84ca5175d4a3fd0e296d44fb691f50ff1759d690804af3e68"
+        },
+        "adapter": {
+          "path": "event-vlm-m2-a1-e03-v1/adapter",
+          "sha256": "c40371f3ca8d70242d97ee24744dd002b97d456bbd0257364a4234b3ce7bc7ae"
+        },
+        "include_merge_metadata": false
+      },
+      "knowledge": {
+        "training": "run-i3585-m2-a1-lora-train",
+        "validation": [
+          "run-i3585-m2-a1-nonthinking-tool-val848"
+        ]
+      }
+    },
+    {
+      "model_id": "m2-mixed-e01",
+      "merged": {
+        "path": "event-vlm-m2-mixed-e01-v1/bf16",
+        "sha256": "4aa7d1ace631b8c09560e5f4c3ee0efc4ceedb5710967c7de1ec71c7b47ee913"
+      },
+      "source": {
+        "kind": "adapter",
+        "base_model_id": "m2-base",
+        "drive_path": "outputs/event_vlm/sft/m2-mixed-3696/20261207T053359Z-3696/training/checkpoints/epoch-01",
+        "drive_id": "1lladuCGWm9ZYudk1DNmI7EHfNQTA9ube",
+        "checkpoint": {
+          "path": "event-vlm-m2-mixed-e01-v1/checkpoint.json",
+          "sha256": "1d16819aa226f82af43ce3dc74b4a842c16d93e6f65eb205b15fd68c60cbf8e8"
+        },
+        "adapter": {
+          "path": "event-vlm-m2-mixed-e01-v1/adapter",
+          "sha256": "6588d6804f389d2c62a746206fb1214b5e464c86ec66455d3eb13a8945344704"
+        }
+      }
+    },
+    {
+      "model_id": "m2-grpo-runA-e01",
+      "merged": {
+        "path": "event-vlm-m2-grpo-runa-e01-v1/bf16",
+        "sha256": "f02614460b6d882179924fbc9fd4e1639f48aec09ef924ac74b5a47b291fb7f0"
+      },
+      "source": {
+        "kind": "adapter",
+        "base_model_id": "m2-mixed-e01",
+        "drive_path": "outputs/event_vlm/rl/m2-thinking-grpo-4018/runA_sft_ep01/checkpoints/epoch-01",
+        "drive_id": "1ZOBpYAl7kNdXsDdFRVLEmLjGBpRRQRm1",
+        "checkpoint": {
+          "path": "event-vlm-m2-grpo-runa-e01-v1/checkpoint.json",
+          "sha256": "3eb0fcf38c1b5601db90f47638feecffbfb85c883b2fb7be63b62b180cd448f1"
+        },
+        "adapter": {
+          "path": "event-vlm-m2-grpo-runa-e01-v1/adapter",
+          "sha256": "5ba8bafde8252c3c50454fc3aab5d4d48918951ae12f995c9bc261c6086295fd"
+        }
+      },
+      "joined_adapter": {
+        "path": "event-vlm-m2-grpo-runa-e01-v1/joined-adapter",
+        "sha256": "4076c9e02a453bbc20ea17627a63aeb9d1a6d03bb971ebc8cefdbab2165b2ee8"
+      }
+    }
+  ],
+  "datasets": [
+    {
+      "dataset_id": "event-vlm-sft-v1",
+      "kind": "a1",
+      "version": "event-vlm-sft-v1",
+      "manifest": {
+        "path": "event_vlm/event-vlm-sft-v1/manifest.json",
+        "sha256": "6676ad3a2b895449a1b8f2e04b1531caec91eafe3d0b101063b5c0c13629c285"
+      },
+      "splits": [
+        "train",
+        "val"
+      ]
+    },
+    {
+      "dataset_id": "meiji-db-qa-v2-3696",
+      "kind": "db_qa",
+      "version": "meiji-db-qa-v2-3696",
+      "manifest": {
+        "path": "event_vlm/meiji-db-qa-v2-3696/manifest.json",
+        "sha256": "7b056ed526a2ec1d7714d02d80d18d2d6fa35af380e0780d708f12bcc8629155"
+      },
+      "splits": [
+        "train",
+        "val"
+      ]
+    }
+  ]
+}

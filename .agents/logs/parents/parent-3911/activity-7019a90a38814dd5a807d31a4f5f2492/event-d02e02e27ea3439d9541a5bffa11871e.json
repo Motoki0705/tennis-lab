@@ -1,0 +1,70 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "707de1a4c52e9a184212411ef14d24d6546f5ab397dbe5e5234974dfc5cbe813",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/4067"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "9fd59307b1ab419d997296d306698394",
+          "instruction": "Execute parent.delegate",
+          "operation": "start_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/4067"
+        }
+      ],
+      "reason": "UI選定に依存しないvLLM・gateway・忠実度照合を並行で進める",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "20f129bccd654c4a998ebfd68d171212",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=1d1ddcb97eb1e9a184aa7b2d1338d15d9db02ea850ec48de4c431ed58bb9d6bc; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "d02e02e27ea3439d9541a5bffa11871e",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "7019a90a38814dd5a807d31a4f5f2492",
+      "delegation": null,
+      "issue": 4067,
+      "parent": 3911,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-09T13:28:28.587291+00:00"
+      },
+      "recorded_at": "2026-12-09T13:28:28.587306+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

@@ -1,0 +1,5 @@
+GPU の照合3件は、起動後の `[local path]` が HTTP 403 を返し、最初の生成前に停止しました。vLLM 0.34.0 の標準サーバーに必要な `--enable-scale-out` を追加しました。CPU 上の標準 API ルーターで、認証付き要求の HTTP 200 と、認証なしの HTTP 401 を確認しました。 [vLLM の Renderer API](https://docs.vllm.ai/en/v0.34.0/serving/online_serving/renderer/)
+
+ローカル修正版 `f3854a647cdbdb39040327ffe2b38d734de8d752` で関連テスト141件と pre-commit が通過しました。照合結果には、vLLM の起動から各モデルの初回生成応答までの秒数も追加しました。独立ジョブで規約テストを実行し、通過後に PR #4081 へ push して `m2-base` の実配信 golden 10件を再投入します。 [PR の診断・修正記録](https://github.com/Motoki0705/tennis-lab/pull/4081#issuecomment-7558192664)
+
+PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"local","job_ids":["20261209T162805Z_982b1684aae7_i4067-prepush-publish-render-enabled"]},"pr":4081,"head":"2d70cae3bddc4b45d249bfcccc1a60cb707f678b","verification":[{"status":"failed","summary":"公開済みHEADのGPU照合3件はvLLMのrenderが403を返し、最初の生成前に停止"},{"status":"passed","summary":"ローカル修正版f3854a647cdbdb39040327ffe2b38d734de8d752でvLLM標準ルーターの認証付き200・認証なし401、関連テスト141件、pre-commitを確認"},{"status":"not_run","summary":"修正版のpush前規約テストは独立ジョブで実行中。通過後にpushしてm2-baseの実配信goldenを再投入"}]}
