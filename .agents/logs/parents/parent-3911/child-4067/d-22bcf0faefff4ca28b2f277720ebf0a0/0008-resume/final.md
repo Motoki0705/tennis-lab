@@ -1,0 +1,5 @@
+[PR #4081](https://github.com/Motoki0705/tennis-lab/pull/4081) の公開 HEAD が `f3854a647cdbdb39040327ffe2b38d734de8d752` になりました。push 前の規約テストは278件合格で、規約 CLI の実行時間は220.79秒でした。 [規約テストと push の記録](https://github.com/Motoki0705/tennis-lab/pull/4081#issuecomment-7558297514)
+
+同じ HEAD の `m2-base` 実配信 golden 10件を排他 queue で実行中です。結果受領後に入力 token と初回生成応答までの時間を確認し、val 64件の再照合へ進みます。
+
+PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"queue","job_ids":["0-8203166089508966008_2026-12-09T16-31-50-491033991Z_2147071_i4067-bf16-m2-base-golden-render-enabled.job"]},"pr":4081,"head":"f3854a647cdbdb39040327ffe2b38d734de8d752","verification":[{"status":"passed","summary":"公開HEADのpush前規約テスト278件に合格。pytest 216.72秒、規約CLI 220.79秒"},{"status":"not_run","summary":"修正版m2-baseの実配信golden 10件と初回生成応答までの時間は排他ジョブの結果待ち"}]}
