@@ -231,10 +231,13 @@ async def _parity(
     client: httpx.AsyncClient,
     lease: EngineLease,
 ) -> bool:
+    if lease.weight_format not in ("bf16", "lora"):
+        raise ValueError("parity64 requires BF16 or shared-base LoRA")
     passed = True
     dataset = samples.datasets[A1_DATASET]
     assert isinstance(dataset, A1Release)
     for model_id in config.models:
+        weight_sha = lease.weights[model_id]
         gold = _reference_rows(config, gateway, model_id)
         references: list[RawPrediction] = []
         actual: list[RawPrediction] = []
@@ -248,7 +251,12 @@ async def _parity(
                 client, lease, model_id, SampleRef(split="val", sample_id=sample_id)
             )
             _compatible(saved, response)
-            if saved.model_files_sha256 != response["weight_sha256"]:
+            if (
+                response["weight_format"] != lease.weight_format
+                or response["weight_sha256"] != weight_sha
+            ):
+                raise ValueError(f"Serving engine changed during parity for {model_id}")
+            if lease.weight_format == "bf16" and saved.model_files_sha256 != weight_sha:
                 raise ValueError(f"Parity model files differ for {model_id}")
             if not actual:
                 first_response_seconds = response["process_to_response_seconds"]
@@ -258,6 +266,7 @@ async def _parity(
                     saved.model_dump()
                     | response["raw"]
                     | {
+                        "model_files_sha256": weight_sha,
                         "prepare_seconds": 0.0,
                         "prepare_work_seconds": None,
                         "inference_seconds": response["gateway_seconds"],
@@ -271,7 +280,16 @@ async def _parity(
             (config.output / f"{model_id}-{name}-raw.jsonl").write_text(
                 "".join(row.model_dump_json() + "\n" for row in rows), encoding="utf-8"
             )
-        evidence = compare(references, actual)
+        # The LoRA artifact has its own verified identity. Compare the strict
+        # outcomes with BF16 while preserving each identity in the saved rows.
+        comparable = (
+            [row.model_copy(update={"model_files_sha256": None}) for row in actual]
+            if lease.weight_format == "lora"
+            else actual
+        )
+        evidence = compare(references, comparable)
+        evidence["weight_format"] = lease.weight_format
+        evidence["weight_sha256"] = weight_sha
         evidence["process_to_first_response_seconds"] = first_response_seconds
         evidence["mismatches"] = [
             {

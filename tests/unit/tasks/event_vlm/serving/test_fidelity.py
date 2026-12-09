@@ -1,7 +1,7 @@
 from pathlib import Path
 
 from src.tasks.event_vlm.serving.engine.launch import server_command
-from src.tasks.event_vlm.serving.engine.profile import VerifiedLaunch
+from src.tasks.event_vlm.serving.engine.profile import LaunchSpec, VerifiedLaunch
 from src.tasks.event_vlm.serving.fidelity import GoldenSet, token_difference
 
 
@@ -50,3 +50,16 @@ def test_engine_binds_loopback_and_loads_rank_32_adapter() -> None:
     assert command[command.index("--max-lora-rank") + 1] == "32"
     assert command[command.index("--lora-modules") + 1] == f"{adapter_id}={adapter}"
     assert command[command.index("--chat-template") + 1] == "/model/chat_template.jinja"
+
+
+def test_launch_defaults_to_four_models_on_a_shared_base() -> None:
+    plan = LaunchSpec(
+        schema_version=1, registry=Path("/registry"), checkpoint_root=Path("/ckpt")
+    )
+    assert plan.weight_format == "lora"
+    assert plan.models == (
+        "m2-base",
+        "m2-a1-e03",
+        "m2-mixed-e01",
+        "m2-grpo-runA-e01",
+    )

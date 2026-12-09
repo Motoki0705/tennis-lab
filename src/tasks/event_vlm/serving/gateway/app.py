@@ -183,7 +183,7 @@ def _display(metadata: dict[str, Any]) -> str:
         f"| {cell(metadata.get('submitted') or metadata['prediction'])} | {cell(metadata['reference'])} | {result} |\n\n"
         f"{videos}\n\n"
         f"`{metadata['model_id']}` · SHA-256 `{metadata['weight_sha256'][:12]}` · "
-        f"`{metadata['route']}` · `{metadata['condition']}`"
+        f"形式 `{metadata['weight_format']}` · `{metadata['route']}` · `{metadata['condition']}`"
     )
 
 
@@ -298,7 +298,13 @@ def create_app(
                 route = "sample"
             if weight_sha is None:
                 raise ValueError("The run did not record a weight SHA-256")
-            log.update(condition=condition_name, route=route, weight_sha256=weight_sha)
+            weight_format = lease.weight_format if lease is not None else "replay"
+            log.update(
+                condition=condition_name,
+                route=route,
+                weight_sha256=weight_sha,
+                weight_format=weight_format,
+            )
             prepared = await run_in_threadpool(
                 samples.prepare,
                 ref,
@@ -321,6 +327,7 @@ def create_app(
                 **ref.model_dump(mode="json"),
                 "route": route,
                 "weight_sha256": weight_sha,
+                "weight_format": weight_format,
                 "condition": condition_name,
                 "settings": (
                     condition.model_dump(mode="json")
@@ -338,7 +345,6 @@ def create_app(
             }
             if lease is not None:
                 metadata.update(
-                    weight_format=lease.weight_format,
                     base_sha256=lease.base_sha256,
                     adapter_sha256=lease.adapter_sha256.get(model),
                     engine_job=lease.queue_job,

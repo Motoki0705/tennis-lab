@@ -251,7 +251,12 @@ def gateway(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Fixture:
     journal = tmp_path / "requests.jsonl"
     app = create_app(
         FixtureSamples({}),
-        {"m2-base": LiveModel("Base model evidence", {"bf16": WeightPin(WEIGHT)})},
+        {
+            "m2-base": LiveModel(
+                "Base model evidence",
+                {"bf16": WeightPin(WEIGHT), "lora": WeightPin(WEIGHT)},
+            )
+        },
         {"m5-replay": Replay("m5-run", "M5 saved evaluation", {"row-1": _raw()})},
         lease_path=path,
         journal_path=journal,
@@ -264,14 +269,22 @@ def gateway(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Fixture:
     return Fixture(TestClient(app), path, journal, upstream)
 
 
+@pytest.mark.parametrize("weight_format", ("bf16", "lora"))
 def test_live_payload_preserves_evaluation_tool_and_logs_an_override(
-    gateway: Fixture,
+    gateway: Fixture, weight_format: str
 ) -> None:
+    lease = json.loads(gateway.lease.read_text())
+    lease["weight_format"] = weight_format
+    gateway.lease.write_text(json.dumps(lease))
     response = gateway.request(
         tennis_lab={"show_upstream_kind": True}, tennis_lab_trace=True
     )
     assert response.status_code == 200, response.text
     metadata = response.json()["tennis_lab"]
+    assert metadata["weight_format"] == weight_format
+    assert (
+        f"形式 `{weight_format}`" in response.json()["choices"][0]["message"]["content"]
+    )
     assert metadata["prediction"] == metadata["reference"] == LABEL.model_dump()
     assert metadata["correct"] is True
     assert metadata["condition"].startswith("custom-")
@@ -297,6 +310,7 @@ def test_live_payload_preserves_evaluation_tool_and_logs_an_override(
     assert media.status_code == 200 and media.headers["content-type"] == "video/mp4"
     entry = gateway.logs()[-1]
     assert entry["condition"] == metadata["condition"] and entry["sample_id"] == "row-1"
+    assert entry["weight_format"] == entry["output"]["weight_format"] == weight_format
     assert entry["seconds"] > 0 and entry["output"]["raw"]["text"] == TOOL
 
 
@@ -347,6 +361,8 @@ def test_stream_relays_reasoning_and_appends_scoring(gateway: Fixture) -> None:
     ]
     assert chunks[1]["choices"][0]["delta"] == {"reasoning_content": "Visible bounce."}
     report = chunks[2]["tennis_lab"]
+    assert report["weight_format"] == "bf16"
+    assert "形式 `bf16`" in chunks[2]["choices"][0]["delta"]["content"]
     assert report["correct"] is True
     assert report["raw"]["thinking_text"] == "Visible bounce."
     assert report["raw"]["final_answer"] == TOOL
@@ -364,6 +380,11 @@ def test_replay_uses_fixed_run_and_works_without_an_engine(gateway: Fixture) -> 
     assert result["choices"][0]["message"]["reasoning_content"] == "Visible bounce."
     assert result["tennis_lab"]["condition"] == "evaluation-replay/m5-run"
     assert result["tennis_lab"]["correct"] is True
+    assert (
+        result["tennis_lab"]["weight_format"]
+        == gateway.logs()[-1]["weight_format"]
+        == "replay"
+    )
     assert gateway.request("m5-replay", temperature=0.0).status_code == 400
     assert not gateway.upstream
 

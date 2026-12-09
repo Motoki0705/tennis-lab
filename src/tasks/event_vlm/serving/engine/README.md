@@ -27,13 +27,14 @@ SHA-256 を `verify_weights` で照合してからエンジンが起動する。
 {
   "schema_version": 1,
   "registry": "/path/to/mvp.json",
-  "checkpoint_root": "/path/to/ckpt",
-  "weight_format": "bf16",
-  "models": ["m2-base"]
+  "checkpoint_root": "/path/to/ckpt"
 }
 ```
 
-`bf16` は選んだ1モデル、`lora` は共通の未学習 M2 と選んだ adapter を配信する。
+`weight_format` の既定は `lora` で、未学習 M2 と3つの adapter を同じプロセスで配信する。
+`models` に ID を列挙すると配信するモデルを指定できる。
+統合重みを使うときは `"weight_format": "bf16"` と `"models": ["m2-base"]` のように
+1モデルを明示する。
 `lora-training-base` は `m2-grpo-runA-e01` とその起点の統合混合SFTモデルを配信する。
 モデルごとの許可形式と起動時の最大長、動画、parser、LoRA の設定は
 [profiles.json](profiles.json) にある。
@@ -105,6 +106,7 @@ curl -s http://127.0.0.1:8000/v1/chat/completions \
 `answer_format`、`temperature`、`top_p`、`top_k`、`seed`、`max_new_tokens` を指定する。
 `answer_format` は A1 で `free`・`clarified`・`tool_call` を受け付ける。DB QA の列挙・
 件数・秒数の設問は `free`。応答の末尾および `tennis_lab` と JSONL log に条件名が入る。
+配信形式も同じ箇所に記録し、リプレイは `replay` と表示する。
 `stream:true` で SSE を使う。思考は `reasoning_content`、採点と映像リンクは `content`
 に入る。モデルが受け取った RGB フレームの時刻を使い、動画アイテムごとに MP4 を配信する。
 
@@ -135,8 +137,10 @@ curl -s http://127.0.0.1:8000/v1/chat/completions \
 `parity64` は A1 val の64件を評価コードの既定の方法で選ぶ。`references` に
 `m2-base/raw.jsonl` と `m2-a1-e03/raw.jsonl` を配置する。参照は knowledge の
 `run-i3585-m2-a0-nonthinking-tool-val848` と
-`run-i3585-m2-a1-nonthinking-tool-val848` の epoch-03。出力する2つの JSONL を
+`run-i3585-m2-a1-nonthinking-tool-val848` の epoch-03。BF16 の計測で出力する2つの JSONL を
 既存の `evaluation compare` に渡せる。照合 JSON には厳格採点の不一致 ID も入る。
+共通ベース LoRA の計測では、配信側の raw に LoRA の SHA-256 を記録し、統合 BF16 の
+保存出力と同じ入力条件の厳格判定・生出力を照合する。
 
 ```bash
 .venv/bin/python -m src.tasks.event_vlm.serving.engine compare-formats \

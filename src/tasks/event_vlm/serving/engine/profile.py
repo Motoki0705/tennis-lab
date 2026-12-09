@@ -56,8 +56,10 @@ class LaunchSpec(Record):
     schema_version: Literal[1]
     registry: Path
     checkpoint_root: Path
-    weight_format: WeightFormat
-    models: tuple[Nonempty, ...] = Field(min_length=1)
+    weight_format: WeightFormat = "lora"
+    models: tuple[Nonempty, ...] = Field(
+        default_factory=lambda: tuple(PROFILES.models), min_length=1
+    )
 
 
 @dataclass(frozen=True)
