@@ -395,6 +395,7 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
     def codex(argv, work, prompt, log, stderr, detail, limit):
         name = work.name
         attempts[name] += 1
+        scratch = work / "tmp" / "trajectory.json"
         if attempts[name] == 1:
             simultaneous.wait()
             assert {p.name for p in work.iterdir()} == {
@@ -405,13 +406,18 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
                 "media",
                 "check",
             }
+            scratch.parent.mkdir()
+            scratch.write_text("[]")
         else:
             assert (work / "annotation.json").is_file()
+            assert scratch.read_text() == "[]"
             assert "Reuse that work" in prompt
         assert argv[1] == "exec"
         assert Path(argv[argv.index("-C") + 1]) == Path(".")
         assert "--ignore-user-config" in argv
         assert "project_doc_max_bytes=0" in argv
+        assert "sandbox_workspace_write.exclude_slash_tmp=true" in argv
+        assert "sandbox_workspace_write.exclude_tmpdir_env_var=true" in argv
         assert "./check" in prompt
         inputs = json.loads((work / "input.json").read_bytes())
         assert set(inputs) == {
@@ -614,6 +620,8 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
     ]
     estimate = read_event_annotation(output.ball_events_json(CLIP))
     assert estimate.point_outcome.terminal_cause == "net_error"
+    assert estimate.point_outcome.serve_attempts[0]["serve_number"] == 1
+    assert estimate.point_outcome.serve_attempts[0]["replay_index"] == 0
     assert estimate.coverage().tolist() == [True, False, True]
     assert estimate.point_outcome.winner_team == "B"
     assert estimate.point_outcome.winner_consistency == "consistent"
@@ -671,10 +679,14 @@ def test_annotation_attempt_cleans_up_its_child(
 import json
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from signal import pause
 
 assert sys.stdin.read() == "Annotate"
+assert Path(tempfile.gettempdir()) == Path.cwd() / "tmp"
+with tempfile.NamedTemporaryFile(prefix="scratch-", delete=False) as scratch:
+    scratch.write(b"partial trajectory")
 child = subprocess.Popen([sys.executable, "-c", "from signal import pause; pause()"])
 Path("child.pid").write_text(str(child.pid))
 if sys.argv[1] == "True":
@@ -695,6 +707,8 @@ else:
             ai_annotation._invoke(
                 command_line, tmp_path, "Annotate", log, stderr, detail, 2
             )
+    (scratch,) = (tmp_path / "tmp").glob("scratch-*")
+    assert scratch.read_bytes() == b"partial trajectory"
     try:
         descriptor = open_pidfd(int((tmp_path / "child.pid").read_text()))
     except ProcessLookupError:

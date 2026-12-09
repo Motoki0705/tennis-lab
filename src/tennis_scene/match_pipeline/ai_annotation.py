@@ -537,10 +537,15 @@ def _invoke(
     detail: dict[str, Any],
     limit: float,
 ) -> None:
+    scratch = work / "tmp"
+    if scratch.is_symlink():
+        raise ValueError("Annotation tmp must be a physical directory")
+    scratch.mkdir(exist_ok=True)
     start = monotonic()
     env = {
         **os.environ,
         "PATH": f"{Path(sys.executable).parent}:{os.environ.get('PATH', os.defpath)}",
+        "TMPDIR": str(scratch),
     }
     try:
         with (
@@ -701,6 +706,10 @@ def annotate_clip(
         "--ignore-user-config",
         "-c",
         "project_doc_max_bytes=0",
+        "-c",
+        "sandbox_workspace_write.exclude_slash_tmp=true",
+        "-c",
+        "sandbox_workspace_write.exclude_tmpdir_env_var=true",
         "--json",
         "-",
     ]

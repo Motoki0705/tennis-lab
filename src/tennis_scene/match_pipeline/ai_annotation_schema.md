@@ -6,6 +6,8 @@ Use zero-based original frame indices. Write evidence, reasons, rationale and no
 
 For each camera, include frames `0` through `num_frames - 1` exactly once in order. Mark the center of the ball in play in native pixels `[x, y]`, with the top-left pixel at `[0, 0]`.
 
+The active ball is this point's ball from the server's toss until it becomes dead, including the deciding bounce or stop. Use `no_active_ball` before the first toss, between a fault and the next toss, and after the ball is dead.
+
 | State | Meaning |
 | --- | --- |
 | `observed` | The ball is directly visible in this image. |
@@ -32,8 +34,12 @@ Use unique IDs for events and exclusions. `in_point` includes service attempts a
 
 ## Serve and outcome
 
-List serve attempts in time order. A let repeats the serve number and increments `replay_index`. After a first fault, the second serve starts at replay index `0`. An in serve or second fault ends the sequence. Use `null` for both number and replay index if the position in the sequence is unknown, and link distinct serve event IDs when possible. Give `fault_cause` only for a fault.
+Each clip is cut to include one point from its first serve attempt. Start at `serve_number: 1`, `replay_index: 0`. Use `null` for both only when the video shows that an earlier attempt was cut and the number cannot be determined.
 
-Choose `net_error`, `out_long`, `out_wide`, `out_both`, `double_fault`, `unreturned`, `other`, or `unknown`. Give `cause_detail` for `unreturned` (`serve_ace` or `rally_untouched`) or `other` (short `snake_case`). Give `undetermined_reason` only for `unknown`. The `deciding_contact_event_id` is the decisive shot and `terminal_event_id` is the event that ends the point, if labeled. Its frame must match `terminal_frame`. Use `null` where the evidence is insufficient.
+List attempts in time order. A let repeats the serve number and increments `replay_index`. After a first fault, the second serve starts at replay index `0`. An in serve or second fault ends the sequence. Link distinct serve event IDs when possible. Give `fault_cause` only for a fault.
+
+Choose `net_error`, `out_long`, `out_wide`, `out_both`, `double_fault`, `unreturned`, `other`, or `unknown`. Give `cause_detail` for `unreturned` (`serve_ace` or `rally_untouched`) or `other` (short `snake_case`). Give `undetermined_reason` only for `unknown`.
+
+The `deciding_contact_event_id` is the decisive shot. `terminal_frame` is the frame where the result is decided, such as the decisive net contact, out bounce or second bounce. If a labeled event ends the point, give its ID as `terminal_event_id` and use the same frame. If the video cuts off before the end, use `null` for the terminal frame and event.
 
 Give `winner` as `server`, `receiver`, or `null`. Give `winner_end` as `near`, `far`, or `null`. When a serve identifies the server's end, these two estimates must agree with it. Cite the relevant cameras and frames in `evidence`.
