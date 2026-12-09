@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
-import asyncio
 import hashlib
 import json
 import subprocess
@@ -301,7 +299,8 @@ async def _golden(
         [
             str(config.vllm_python),
             "-m",
-            "src.tasks.event_vlm.serving.engine.offline",
+            "src.tasks.event_vlm.serving.engine",
+            "_offline",
             str(lease.tokenizer),
             str(lease.max_model_len),
         ],
@@ -499,25 +498,3 @@ def compare_formats(inputs: list[Path]) -> list[dict[str, Any]]:
             }
         )
     return result
-
-
-def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    commands = parser.add_subparsers(dest="action", required=True)
-    run = commands.add_parser("measure")
-    run.add_argument("config", type=Path)
-    formats = commands.add_parser("compare-formats")
-    formats.add_argument("--output", type=Path, required=True)
-    formats.add_argument("reports", type=Path, nargs="+")
-    args = parser.parse_args(argv)
-    if args.action == "measure":
-        if not asyncio.run(
-            measure(Measurement.model_validate_json(args.config.read_bytes()))
-        ):
-            raise SystemExit(1)
-    else:
-        write_json_atomic(args.output, compare_formats(args.reports))
-
-
-if __name__ == "__main__":
-    main()

@@ -446,6 +446,10 @@ _NON_HYDRA_BOUNDARY_BINDINGS: Mapping[str, tuple[str, str]] = {
         "event_vlm.evaluation",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
     ),
+    "src.tasks.event_vlm.serving.engine.launch": (
+        "event_vlm.serving",
+        "src.utils.configuration.paths.NonHydraPathBoundary.validate",
+    ),
     "src.tasks.event_vlm.db_qa.__main__": (
         "event_vlm.db_qa",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
@@ -792,6 +796,10 @@ _RUNTIME_BOUNDARIES: tuple[RuntimeBoundary, ...] = (
         "src.tasks.event_vlm.evaluation.__main__", "main", domain="event_vlm",
         executable_module=True,
         optional_policy="inference, rescoring, comparison and val transport select their own input and output paths",
+    ),
+    _non_hydra_boundary(
+        "src.tasks.event_vlm.serving.engine.launch", "main", domain="event_vlm",
+        optional_policy="queue, gateway and fidelity subcommands select their explicit input and output paths",
     ),
     _non_hydra_boundary(
         "src.tasks.event_vlm.db_qa.__main__", "main", domain="event_vlm",

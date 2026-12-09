@@ -51,7 +51,3 @@ def main() -> None:
             rendered = reference._preprocess_chat_one(**args)
             ids = rendered["prompt_token_ids"]
             print(json.dumps(ids), file=output, flush=True)
-
-
-if __name__ == "__main__":
-    main()

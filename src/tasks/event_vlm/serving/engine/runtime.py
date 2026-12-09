@@ -44,7 +44,3 @@ def main() -> None:
         flush=True,
     )
     vllm_main()
-
-
-if __name__ == "__main__":
-    main()

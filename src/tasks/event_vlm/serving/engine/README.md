@@ -131,7 +131,7 @@ curl -s http://127.0.0.1:8000/v1/chat/completions \
 既存の `evaluation compare` に渡せる。照合 JSON には厳格採点の不一致 ID も入る。
 
 ```bash
-.venv/bin/python -m src.tasks.event_vlm.serving.fidelity compare-formats \
+.venv/bin/python -m src.tasks.event_vlm.serving.engine compare-formats \
   --output "$RUN_ROOT/formats.json" "$RUN_ROOT"/*/*-golden.json
 ```
 

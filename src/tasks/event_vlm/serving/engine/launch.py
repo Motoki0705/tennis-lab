@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 import fcntl
 import hashlib
 import json
@@ -19,12 +20,62 @@ from urllib.request import ProxyHandler, Request, build_opener
 
 from src.tasks.event_vlm.evaluation.tool_generation import structured_output_config
 from src.tasks.event_vlm.schema import Nonempty, Record, Sha256
+from src.utils.configuration import (
+    BoundaryPathField,
+    NonHydraPathBoundary,
+    PathContractError,
+    PathDirection,
+    PathKind,
+    PathResolver,
+    PathRole,
+    RuntimePathRoots,
+)
 from src.utils.io import write_json_atomic
+from src.utils.paths import PROJECT_ROOT
 
 from .profile import HOST, PROFILES, LaunchSpec, Port, VerifiedLaunch, prepare_launch
 
 QUEUE = ".agents/skills/training-queue/scripts/training_queue.sh"
 DEFAULT_RUNTIME = Path.home() / ".local/share/tennis-lab/vllm-0.34.0/bin/python"
+
+
+PATH_BOUNDARY = NonHydraPathBoundary(
+    name="event_vlm.serving",
+    fields=(
+        *(
+            BoundaryPathField(
+                name,
+                PathRole.ARTIFACT,
+                PathDirection.INPUT,
+                PathKind.FILE,
+                must_exist=True,
+                allow_role_root=True,
+                required=False,
+            )
+            for name in ("plan", "config", "measure", "python")
+        ),
+        BoundaryPathField(
+            "reports",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.FILE,
+            must_exist=True,
+            allow_role_root=True,
+            many=True,
+            required=False,
+        ),
+        *(
+            BoundaryPathField(
+                name,
+                PathRole.OUTPUT,
+                PathDirection.OUTPUT,
+                PathKind.FILE,
+                required=False,
+            )
+            for name in ("lease", "output")
+        ),
+    ),
+)
 
 
 class EngineLease(Record):
@@ -53,7 +104,8 @@ def server_command(plan: VerifiedLaunch, python: Path, port: int) -> list[str]:
     command = [
         str(python),
         "-m",
-        "src.tasks.event_vlm.serving.engine.runtime",
+        "src.tasks.event_vlm.serving.engine",
+        "_vllm",
         "serve",
         str(plan.model_path),
         "--host",
@@ -241,7 +293,7 @@ def run_engine(args: argparse.Namespace) -> None:
                 command = [
                     sys.executable,
                     "-m",
-                    "src.tasks.event_vlm.serving.fidelity",
+                    "src.tasks.event_vlm.serving.engine",
                     "measure",
                     str(args.measure),
                 ]
@@ -288,30 +340,78 @@ def _interrupt(signum: int, _frame: object) -> None:
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("enqueue", "run"))
-    parser.add_argument("--plan", type=Path, required=True)
-    parser.add_argument("--lease", type=Path, required=True)
-    parser.add_argument("--duration", type=_positive, required=True)
-    parser.add_argument("--port", type=_port, default=8001)
-    parser.add_argument("--python", type=Path, default=DEFAULT_RUNTIME)
-    parser.add_argument("--measure", type=Path)
-    parser.add_argument("--provider")
-    parser.add_argument("--session")
-    parser.add_argument("--issue", type=_positive)
-    parser.add_argument("--idempotency-key")
+    commands = parser.add_subparsers(dest="action", required=True)
+    for action in ("enqueue", "run"):
+        serve = commands.add_parser(action)
+        serve.add_argument("--plan", type=Path, required=True)
+        serve.add_argument("--lease", type=Path, required=True)
+        serve.add_argument("--duration", type=_positive, required=True)
+        serve.add_argument("--port", type=_port, default=8001)
+        serve.add_argument("--python", type=Path, default=DEFAULT_RUNTIME)
+        serve.add_argument("--measure", type=Path)
+        if action == "enqueue":
+            serve.add_argument("--provider")
+            serve.add_argument("--session")
+            serve.add_argument("--issue", type=_positive)
+            serve.add_argument("--idempotency-key")
+    commands.add_parser("gateway").add_argument("--config", type=Path, required=True)
+    commands.add_parser("measure").add_argument("config", type=Path)
+    formats = commands.add_parser("compare-formats")
+    formats.add_argument("--output", type=Path, required=True)
+    formats.add_argument("reports", type=Path, nargs="+")
     args = parser.parse_args(argv)
-    for field in ("plan", "lease", "measure"):
-        value = getattr(args, field)
-        if value is not None:
-            setattr(args, field, value.absolute())
-    # Keep the virtualenv executable path. Resolving its symlink loses the venv.
-    args.python = args.python.absolute()
+    values = {
+        key: value.expanduser().absolute()
+        for key, value in vars(args).items()
+        if isinstance(value, Path)
+    }
+    paths: dict[str, object] = dict(values)
+    if args.action == "compare-formats":
+        paths["reports"] = [path.expanduser().absolute() for path in args.reports]
+    root: Path = PROJECT_ROOT
+    output = values.get("lease") or values.get("output")
+    roots = RuntimePathRoots(
+        root, root, root, root, output.parent.resolve() if output else root, root, root
+    )
+    try:
+        resolved = PATH_BOUNDARY.validate(
+            paths, resolver=PathResolver(roots), independent_artifact_inputs=True
+        )
+    except PathContractError as exc:
+        parser.error(str(exc))
+    vars(args).update(
+        {name: resolved.declared(name).path for name in values if name != "python"}
+    )
+    if "python" in values:
+        # Invoke the virtualenv link instead of its system interpreter target.
+        args.python = values["python"]
+    if args.action == "gateway":
+        import uvicorn
+
+        from ..gateway.config import GatewayConfig, load_app
+
+        config = GatewayConfig.load(args.config)
+        uvicorn.run(load_app(config), host=HOST, port=config.port, proxy_headers=False)
+        return
+    if args.action in ("measure", "compare-formats"):
+        from ..fidelity import Measurement, compare_formats, measure
+
+        if args.action == "compare-formats":
+            write_json_atomic(
+                args.output,
+                compare_formats(
+                    [entry.path for entry in resolved.declared_many("reports")]
+                ),
+            )
+        elif not asyncio.run(
+            measure(Measurement.model_validate_json(args.config.read_bytes()))
+        ):
+            raise SystemExit(1)
+        return
     if args.action == "run":
         signal.signal(signal.SIGTERM, _interrupt)
         run_engine(args)
         return
-    if not args.python.is_file():
-        parser.error(f"vLLM interpreter is missing: {args.python}")
     LaunchSpec.model_validate_json(args.plan.read_bytes())
     git_dir = subprocess.check_output(
         ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], text=True
