@@ -1,0 +1,70 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "2cc0cff4ceacc283f00d1a6c073eac63c6f5cb26b53ab8bdb8f3f4ff301a2e7c",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/4066"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "5c3cbac4e7b6419f94934ece10757a78",
+          "instruction": "Execute parent.delegate",
+          "operation": "start_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/4066"
+        }
+      ],
+      "reason": "人間が12/11にUIを選べるよう、既存UIの調査とPoCを先行させる",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "3e185b021abd44188ba39826eca4e91e",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=a3b68619d2953c72bb43e49133a7c18f3bfc1371ce711cc9b7cf1ee49e050d70; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "87660db1e431428b9645392bf5708e3e",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "f2c134c739394a63a5e066fd1a6b96f0",
+      "delegation": null,
+      "issue": 4066,
+      "parent": 3911,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-09T13:25:39.167257+00:00"
+      },
+      "recorded_at": "2026-12-09T13:25:39.167274+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}
