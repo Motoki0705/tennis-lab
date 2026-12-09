@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-import argparse
 import hashlib
 import json
 import shutil
 import subprocess
 import sys
-from dataclasses import asdict
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -17,7 +15,7 @@ from src.tasks.event_vlm.evaluation.model_files import MERGED_CHECKPOINT_METADAT
 from src.utils.paths import PROJECT_ROOT
 
 from .checkpoint import Checkpoint
-from .registry import DEFAULT_REGISTRY, Registry
+from .registry import Registry
 from .registry.schema import AdapterSource, HubSource, ModelEntry, Pin
 from .registry.weights import (
     VerifiedArtifact,
@@ -43,6 +41,12 @@ def _adapter_fingerprints(directory: Path, checkpoint: Checkpoint) -> VerifiedAr
     for name, sha in files.items():
         require_digest(adapter_dir / name, sha, checkpoint.files[f"adapter/{name}"])
     return VerifiedArtifact(adapter_dir, adapter_identity_sha256(files), files)
+
+
+def fingerprint_adapter(directory: Path) -> tuple[str, VerifiedArtifact]:
+    digest = hashlib.sha256((directory / "checkpoint.json").read_bytes()).hexdigest()
+    checkpoint = Checkpoint.load(directory, Pin(path="checkpoint.json", sha256=digest))
+    return digest, _adapter_fingerprints(directory, checkpoint)
 
 
 def _verify_checkpoint(
@@ -260,81 +264,3 @@ def prepare_weights(
             )
         stage.rename(output)
     return VerifiedArtifact(output / suffix[0], verified.sha256, verified.files)
-
-
-def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description=__doc__)
-    commands = parser.add_subparsers(dest="command", required=True)
-    fingerprint = commands.add_parser("fingerprint-adapter")
-    fingerprint.add_argument("checkpoint", type=Path)
-    fetch = commands.add_parser("fetch-adapter")
-    fetch.add_argument("--rclone-config", type=Path, required=True)
-    fetch.add_argument("--output", type=Path, required=True)
-    prepare = commands.add_parser("prepare")
-    prepare.add_argument("--hub-snapshot", type=Path)
-    prepare.add_argument("--checkpoint", type=Path)
-    prepare.add_argument("--merged-source", type=Path)
-    prepare.add_argument("--candidate", action="store_true")
-    verify = commands.add_parser("verify")
-    verify.add_argument(
-        "--format", choices=("bf16", "lora", "lora-training-base"), default="bf16"
-    )
-    for cmd in (fetch, prepare, verify):
-        cmd.add_argument("--registry", type=Path, default=DEFAULT_REGISTRY)
-        cmd.add_argument("--model-id", required=True)
-    for cmd in (prepare, verify):
-        cmd.add_argument("--checkpoint-root", type=Path, required=True)
-    return parser
-
-
-def main(argv: list[str] | None = None) -> None:
-    parser = _parser()
-    args = parser.parse_args(argv)
-    try:
-        if args.command == "fingerprint-adapter":
-            digest = hashlib.sha256(
-                (args.checkpoint / "checkpoint.json").read_bytes()
-            ).hexdigest()
-            pin = Pin(path="checkpoint.json", sha256=digest)
-            artifact = _adapter_fingerprints(
-                args.checkpoint, Checkpoint.load(args.checkpoint, pin)
-            )
-            result = {"checkpoint_sha256": digest, "adapter": asdict(artifact)}
-        else:
-            registry = Registry.load(args.registry)
-            if args.command == "fetch-adapter":
-                artifact = fetch_adapter(
-                    registry,
-                    args.model_id,
-                    args.output,
-                    rclone_config=args.rclone_config,
-                )
-                result = asdict(artifact)
-            elif args.command == "prepare":
-                artifact = prepare_weights(
-                    registry,
-                    args.model_id,
-                    args.checkpoint_root,
-                    hub_snapshot=args.hub_snapshot,
-                    checkpoint=args.checkpoint,
-                    merged_source=args.merged_source,
-                    candidate=args.candidate,
-                )
-                result = {
-                    "status": "candidate" if args.candidate else "verified",
-                    **asdict(artifact),
-                }
-            else:
-                weights = registry.verify_weights(
-                    args.model_id,
-                    checkpoint_root=args.checkpoint_root,
-                    format=args.format,
-                )
-                result = asdict(weights)
-    except (KeyError, OSError, ValueError) as exc:
-        parser.exit(1, f"{exc}\n")
-    print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True, default=str))
-
-
-if __name__ == "__main__":
-    main()

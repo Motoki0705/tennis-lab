@@ -5,8 +5,8 @@ from typing import Any
 
 import pytest
 
+from src.tasks.event_vlm.serving import __main__ as cli
 from src.tasks.event_vlm.serving.registry import Registry
-from src.tasks.event_vlm.serving.weights import main
 
 
 def _sha(data: bytes) -> str:
@@ -47,7 +47,7 @@ def test_add_checkpoint_and_verify_prepared_weights_through_cli(
         "progress": {"step": 27},
     }
     (raw / "checkpoint.json").write_text(json.dumps(metadata), encoding="utf-8")
-    main(["fingerprint-adapter", str(raw)])
+    cli.main(["fingerprint-adapter", str(raw)])
     pins = json.loads(capsys.readouterr().out)
     assert pins["adapter"]["sha256"] == _directory_hash(files)
     merged = tmp_path / "merge"
@@ -115,7 +115,7 @@ def test_add_checkpoint_and_verify_prepared_weights_through_cli(
         "--checkpoint-root",
         str(model_root),
     ]
-    main(
+    cli.main(
         [
             "prepare",
             *options,
@@ -128,16 +128,40 @@ def test_add_checkpoint_and_verify_prepared_weights_through_cli(
     )
     assert json.loads(capsys.readouterr().out)["sha256"] == expected
     with pytest.raises(SystemExit, match="1"):
-        main(["verify", *options])
+        cli.main(["verify", *options])
     assert "No registered BF16 SHA-256" in capsys.readouterr().err
 
     registry_doc["models"][1]["merged"]["sha256"] = expected
     Registry.model_validate(registry_doc).save(path)
-    main(["verify", *options])
+    cli.main(["verify", *options])
     checked = json.loads(capsys.readouterr().out)
     assert checked["sha256"] == expected
     assert checked["artifacts"][-1]["files"] == merged_files
     (model_root / "run-b-v1" / "bf16" / "model.safetensors").write_bytes(b"wrong")
     with pytest.raises(SystemExit, match="1"):
-        main(["verify", *options])
+        cli.main(["verify", *options])
     assert "SHA-256 mismatch" in capsys.readouterr().err
+
+
+def test_fetch_checks_config_kind_before_producing_any_output(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def unexpected_fetch(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("Drive fetch began before input validation")
+
+    monkeypatch.setattr(cli, "fetch_adapter", unexpected_fetch)
+    output = tmp_path / "download" / "adapter"
+    with pytest.raises(SystemExit, match="1"):
+        cli.main(
+            [
+                "fetch-adapter",
+                "--model-id",
+                "m2-a1-e03",
+                "--rclone-config",
+                str(tmp_path),
+                "--output",
+                str(output),
+            ]
+        )
+    assert "rclone_config must be an existing file" in capsys.readouterr().err
+    assert not output.parent.exists()

@@ -57,7 +57,7 @@ snapshot を指定する。Hub の収集には `huggingface_hub.snapshot_downloa
 を使う。下記の統合コマンドは CPU で実行する。
 
 ```bash
-W=(.venv/bin/python -m src.tasks.event_vlm.serving.weights)
+W=(.venv/bin/python -m src.tasks.event_vlm.serving)
 "${W[@]}" prepare --model-id m2-base --checkpoint-root "$WEIGHT_STAGE" \
   --hub-snapshot "$HUB_SNAPSHOT"
 
