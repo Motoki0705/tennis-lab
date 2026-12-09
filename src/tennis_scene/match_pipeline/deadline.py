@@ -24,20 +24,47 @@ STAGE_TIMEOUT = "TENNIS_MATCH_STAGE_TIMEOUT_SECONDS"
 DEFAULT_SECONDS = 4 * 60 * 60
 
 
-def announce_stage(name: str, workspace: Path | None = None) -> None:
+def stage_timeout_seconds() -> int:
+    try:
+        limit = int(os.environ.get(STAGE_TIMEOUT, DEFAULT_SECONDS))
+    except ValueError:
+        limit = 0
+    if limit < 1:
+        raise ValueError(f"{STAGE_TIMEOUT} must be a positive integer")
+    return limit
+
+
+def announce_stage(
+    name: str, workspace: Path | None = None, *, timeout_factor: int = 1
+) -> None:
     fd = os.environ.get(WORKER_FD)
     if fd is not None:
-        message = {"stage": name, "workspace": str(workspace) if workspace else None}
+        message = {
+            "stage": name,
+            "workspace": str(workspace) if workspace else None,
+            "timeout_factor": timeout_factor,
+        }
         os.write(int(fd), (json.dumps(message) + "\n").encode())
 
 
+def _signal_session(leader: int, sig: signal.Signals) -> None:
+    # Codex attempts use separate process groups within the supervised session.
+    groups = {leader}
+    for path in Path("/proc").glob("[0-9]*/stat"):
+        with suppress(FileNotFoundError, ProcessLookupError, PermissionError):
+            fields = path.read_bytes().rsplit(b")", 1)[1].split()
+            if int(fields[3]) == leader:
+                groups.add(int(fields[2]))
+    for group in groups:
+        with suppress(ProcessLookupError):
+            os.killpg(group, sig)
+
+
 def _stop(process: subprocess.Popen[bytes], sig: signal.Signals) -> None:
-    with suppress(ProcessLookupError):
-        os.killpg(process.pid, sig)
+    _signal_session(process.pid, sig)
     with suppress(subprocess.TimeoutExpired):
         process.wait(timeout=5)
-    with suppress(ProcessLookupError):
-        os.killpg(process.pid, signal.SIGKILL)
+    _signal_session(process.pid, signal.SIGKILL)
     with suppress(subprocess.TimeoutExpired):
         process.wait(timeout=5)
 
@@ -86,6 +113,7 @@ def supervise(command: Sequence[str], limit: float) -> int:
         sig: signal.signal(sig, interrupt) for sig in (signal.SIGINT, signal.SIGTERM)
     }
     stage, workspace = "startup", None
+    current_limit = limit
     expiry = monotonic() + limit
     pending = b""
     try:
@@ -103,7 +131,8 @@ def supervise(command: Sequence[str], limit: float) -> int:
                     workspace = (
                         Path(event["workspace"]) if event["workspace"] else workspace
                     )
-                    expiry = monotonic() + limit
+                    current_limit = limit * event.get("timeout_factor", 1)
+                    expiry = monotonic() + current_limit
     except KeyboardInterrupt:
         _stop(process, stop_signal)
         return 128 + stop_signal
@@ -117,5 +146,5 @@ def supervise(command: Sequence[str], limit: float) -> int:
         for sig, handler in handlers.items():
             signal.signal(sig, handler)
     _stop(process, signal.SIGTERM)
-    _record_timeout(stage, workspace, limit)
+    _record_timeout(stage, workspace, current_limit)
     return 124

@@ -273,7 +273,9 @@ def publish_tracked_video(
     if roots.keys() != linking.links.keys() or roots.keys() != tracking.keys() or roots.keys() != evidence.keys():
         raise ValueError("Identity linking must cover all published match clips")
     stores = {
-        clip.inputs.record.clip_id: ClipStore(clip.inputs.scene_dir, json_value(clip.media.source), memory_entries=0)
+        clip.inputs.record.clip_id: ClipStore(
+            clip.inputs.scene_dir, json_value(clip.media.source), memory_entries=0, defer_adoption=True
+        )
         for clip in clips
     }
     directory.mkdir(parents=True, exist_ok=True)

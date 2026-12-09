@@ -1,8 +1,7 @@
-"""Production annotation storage, with an explicit root for isolated runs."""
+"""One production annotation root, regardless of the current worktree."""
 
 from __future__ import annotations
 
-import os
 import re
 import subprocess
 from dataclasses import dataclass, replace
@@ -49,7 +48,6 @@ _AREAS: dict[Area, str] = {
     "migration_archive": "migration/archive",
 }
 _COMPONENT = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*\Z")
-RUNTIME_ROOT_ENV = "TENNIS_ANNOTATION_RUNTIME_ROOT"
 
 
 def _no_symlinks(path: Path, boundary: Path) -> None:
@@ -81,12 +79,12 @@ class AnnotationLayout:
             or self.root != self.root.absolute()
         ):
             raise ValueError("layout roots must be normalized")
-        boundary = self.repository
-        if self.mode == "production" and self.root != self.repository / "outputs/chat_annotation":
-            if str(self.root) != os.environ.get(RUNTIME_ROOT_ENV):
-                raise ValueError("production root is fixed unless an explicit runtime root is configured")
-            boundary = Path(self.root.anchor)
-        _no_symlinks(self.root, boundary)
+        if (
+            self.mode == "production"
+            and self.root != self.repository / "outputs/chat_annotation"
+        ):
+            raise ValueError("production root is fixed to outputs/chat_annotation")
+        _no_symlinks(self.root, self.repository)
         if self.review_namespace is not None and not _COMPONENT.fullmatch(
             self.review_namespace
         ):
@@ -111,11 +109,7 @@ class AnnotationLayout:
             text=True,
         )
         repository = Path(result.stdout.strip()).resolve().parent
-        configured = os.environ.get(RUNTIME_ROOT_ENV)
-        root = repository / "outputs/chat_annotation" if configured is None else Path(configured)
-        if root != root.resolve():
-            raise ValueError("annotation runtime root must be absolute and normalized")
-        return cls(repository, root, "production")
+        return cls(repository, repository / "outputs/chat_annotation", "production")
 
     @classmethod
     def testing(cls, root: Path) -> AnnotationLayout:
@@ -138,15 +132,6 @@ class AnnotationLayout:
             )
         )
 
-    def _check_runtime_path(self, candidate: Path) -> None:
-        _no_symlinks(candidate, self.root)
-        boundary = (
-            self.repository
-            if self.root.is_relative_to(self.repository)
-            else Path(self.root.anchor)
-        )
-        _no_symlinks(self.root, boundary)
-
     def path(self, area: Area, *components: str) -> Path:
         if area not in _AREAS:
             raise ValueError(f"unregistered annotation output area: {area}")
@@ -166,7 +151,7 @@ class AnnotationLayout:
         )
         for part in components:
             candidate /= part
-        self._check_runtime_path(candidate)
+        _no_symlinks(candidate, self.repository)
         resolved: Path
         if area == "cache":
             resolved = self.resolver.validate(PathRole.CACHE, candidate)
@@ -185,7 +170,7 @@ class AnnotationLayout:
             if self.review_namespace is not None
             else self.root / "registry.sqlite3"
         )
-        self._check_runtime_path(candidate)
+        _no_symlinks(candidate, self.repository)
         return candidate
 
     def artifact_path(self, reference: ArtifactRef) -> Path:
@@ -197,10 +182,7 @@ class AnnotationLayout:
             "artifact": PathRole.ARTIFACT,
         }[reference.role]
         candidate = self.resolver.roots.root(role) / reference.path
-        if reference.role == "annotation":
-            self._check_runtime_path(candidate)
-        else:
-            _no_symlinks(candidate, self.repository)
+        _no_symlinks(candidate, self.repository)
         if reference.role == "annotation" and Path(reference.path).parts[0] == "cache":
             # Cache artifacts keep annotation-root-relative identities, but the
             # shared resolver reserves this prefix for its cache role.

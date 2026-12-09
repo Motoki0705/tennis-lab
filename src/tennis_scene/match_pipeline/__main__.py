@@ -14,7 +14,6 @@ from pathlib import Path
 from hydra import compose, initialize_config_dir
 from omegaconf import DictConfig, OmegaConf
 
-from src.tasks.base.annotation.paths import RUNTIME_ROOT_ENV
 from src.tasks.base.annotation.reproducibility import checkout_identity
 from src.tasks.base.annotation.worker_decision import load_worker_decision
 from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
@@ -25,7 +24,6 @@ from src.tennis_scene.pipeline.orchestration.clip_inputs import prepare_video_in
 from src.tennis_scene.pipeline.orchestration.orchestrator import TennisSceneOrchestrator
 from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.pipeline.provenance.video_artifact import store_lock
-from src.tennis_scene.visualization.review.store import StoreReader
 from src.utils.checksum import dual_sha256
 from src.utils.configuration import (
     BoundaryPathField,
@@ -39,15 +37,13 @@ from src.utils.configuration import (
 from src.utils.configuration.output_layout import register_output_resolvers
 from src.utils.paths import PROJECT_ROOT
 
-from .ball import annotate_ball
+from .ai_annotation import annotate_match
 from .deadline import (
-    DEFAULT_SECONDS,
-    STAGE_TIMEOUT,
     WORKER_FD,
     announce_stage,
+    stage_timeout_seconds,
     supervise,
 )
-from .events import annotate_events
 from .geometry import (
     bind_court,
     build_court,
@@ -159,6 +155,9 @@ def _run(
     binary = shutil.which(args.codex_binary)
     if binary is None:
         raise ValueError("Codex binary is unavailable")
+    binary = str(Path(binary).resolve())
+    if shutil.which("ffmpeg") is None:
+        raise ValueError("ffmpeg is required to prepare synchronized clip media")
     extension = os.environ.get("TENNIS_LAB_DINO_EXTENSION")
     if not extension or not Path(extension).is_file():
         raise ValueError(
@@ -173,7 +172,6 @@ def _run(
     runtime = PipelineRuntimeConfig.from_config(cfg, bind_inputs=False)
     orchestrator = TennisSceneOrchestrator(runtime)
     model_settings = orchestrator.publication_identity()
-    storage_bytes = args.annotation_storage_mib * 1024**2
 
     with store_lock(workspace, ".build.lock"):
         announce_stage("input_validation", workspace)
@@ -207,7 +205,6 @@ def _run(
                 "model": worker.agent_model,
                 "effort": worker.agent_effort,
                 "codex_sha256": dual_sha256(Path(binary)),
-                "storage_bytes": storage_bytes,
             },
         }
         state = MatchProgress(
@@ -216,7 +213,8 @@ def _run(
         publication = partial(publish_match, output, destination, workspace)
         if state.complete("manifest"):
             state.run("manifest", publication)
-            return verify_published_match(destination)
+            verified: dict = verify_published_match(destination)
+            return verified
         output.root.mkdir(parents=True, exist_ok=True)
         state.run(
             "match_inputs",
@@ -266,66 +264,23 @@ def _run(
             ),
         )
 
-        runtime_root = str(workspace / "annotation")
-        current = os.environ.get(RUNTIME_ROOT_ENV)
-        if current is not None and current != runtime_root:
-            raise ValueError(
-                "The annotation runtime root belongs to a different match build"
-            )
-        os.environ[RUNTIME_ROOT_ENV] = runtime_root
-        try:
-            annotation_scope = f"match-{document_digest(identity)[:24]}"
-            for clip in clips:
-                name = clip.inputs.record.clip_name
-                state.run(
-                    f"ball_2d/{name}",
-                    partial(
-                        annotate_ball,
-                        output,
-                        clip.media.source,
-                        worker=worker,
-                        binary=binary,
-                        code=code,
-                        scope_id=annotation_scope,
-                        additional_storage_bytes=storage_bytes,
-                    ),
-                )
-        finally:
-            if current is None:
-                os.environ.pop(RUNTIME_ROOT_ENV, None)
-
-        winner_by_name = {
-            clip.clip_key: clip.score.winner if clip.score is not None else None
-            for clip in project.clips
-        }
-        event_work = workspace / "events"
-        event_work.mkdir(exist_ok=True)
+        annotate_match(
+            output,
+            clips,
+            workspace / "ai_annotation",
+            state,
+            binary=binary,
+            worker=worker,
+            players_per_side=args.players_per_side,
+            scores={clip.clip_key: clip.score for clip in project.clips},
+            camera_ids=side.decision.camera_ids,
+            parallel=args.annotation_parallel,
+        )
         for clip in clips:
             name = clip.inputs.record.clip_name
             state.run(
                 f"ball_3d/{name}",
                 partial(triangulate, output, clip, side, implementation),
-            )
-            cameras = StoreReader(clip.inputs.scene_dir / "scene.json").descriptor(
-                "camera_alignment"
-            )
-            fits = cameras["payload"]["geometry"]["document"]["camera_fits"]
-            court_sides = {
-                camera: -1 if fit["camera_center_court_m"][1] < 0 else 1
-                for camera, fit in zip(side.decision.camera_ids, fits, strict=True)
-            }
-            state.run(
-                f"ball_events/{name}",
-                partial(
-                    annotate_events,
-                    output,
-                    clip,
-                    event_work,
-                    binary=binary,
-                    worker=worker,
-                    camera_sides=court_sides,
-                    winner_team=winner_by_name[name],
-                ),
             )
 
         tracked = workspace / "tracked"
@@ -379,10 +334,10 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         help="Root containing the pinned model implementations",
     )
-    parser.add_argument("--annotation-storage-mib", type=int, default=3072)
+    parser.add_argument("--annotation-parallel", type=int, default=3)
     args = parser.parse_args(argv)
-    if args.annotation_storage_mib < 1:
-        parser.error("--annotation-storage-mib must be positive")
+    if args.annotation_parallel < 1:
+        parser.error("--annotation-parallel must be positive")
     if not all(
         os.environ.get(name) for name in ("TENNIS_RUN_ID", "TENNIS_GPU_RESOURCE")
     ):
@@ -436,11 +391,9 @@ def _entrypoint() -> int:
         os.set_inheritable(int(fd), False)
         return main()
     try:
-        limit = int(os.environ.get(STAGE_TIMEOUT, DEFAULT_SECONDS))
-    except ValueError:
-        limit = 0
-    if limit < 1:
-        raise SystemExit(f"{STAGE_TIMEOUT} must be a positive integer")
+        limit = stage_timeout_seconds()
+    except ValueError as error:
+        raise SystemExit(str(error)) from None
     return supervise(
         [sys.executable, "-m", "src.tennis_scene.match_pipeline", *sys.argv[1:]], limit
     )

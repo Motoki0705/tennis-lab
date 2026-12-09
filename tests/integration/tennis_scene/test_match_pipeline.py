@@ -4,50 +4,65 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import select
 import shutil
+import subprocess
 import sys
 from dataclasses import replace
-from fractions import Fraction
 from pathlib import Path
+from threading import Barrier
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
+from src.tasks.base.annotation.workers.processes import open_pidfd
 from src.tasks.court_detection.geometry.video_shared.candidates import (
     read_frozen_candidates,
 )
 from src.tasks.court_detection.inference import regions
 from src.tennis_scene.analytics.ingest.match_reader import read_annotated_match
 from src.tennis_scene.ball_events.annotation import read_event_annotation
+from src.tennis_scene.ball_positions import MatchBallPositions
 from src.tennis_scene.human_annotation.project import (
     Clip,
+    ClipScore,
     ClipSource,
     HumanAnnotationProject,
+    MatchSettings,
 )
 from src.tennis_scene.human_annotation.storage import save_annotation
 from src.tennis_scene.match_layout import MatchLayout
 from src.tennis_scene.match_manifest import verify_match_manifest
 from src.tennis_scene.match_pipeline import __main__ as command
-from src.tennis_scene.match_pipeline import ball as ball_stage
-from src.tennis_scene.match_pipeline import events as event_stage
+from src.tennis_scene.match_pipeline import ai_annotation, publication
 from src.tennis_scene.match_pipeline import geometry as geometry_stage
-from src.tennis_scene.match_pipeline import publication
 from src.tennis_scene.match_pipeline.deadline import supervise
-from src.tennis_scene.match_pipeline.events import EventEstimate, make_annotation
 from src.tennis_scene.match_pipeline.progress import StageResult
 from src.tennis_scene.pipeline.components.events.event_detection import (
     EventDetectionConfig,
 )
 from src.tennis_scene.pipeline.imports.scene_events import replay_scene_events
+from src.tennis_scene.pipeline.orchestration.identity_publication import (
+    publish_tracked_video,
+)
 from src.tennis_scene.pipeline.runtime.inference_runtime import ModelSpec
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from src.tennis_scene.pipeline.storage.scene_export import export_scene
+from src.tennis_scene.player_identity.descriptors import ClipAppearance
+from src.tennis_scene.player_identity.linking import ClipDescriptors, link_players
+from src.tennis_scene.player_identity.linking_config import (
+    CLIP_CACHED,
+    PlayerIdentityLinkingConfig,
+)
 from src.tennis_scene.schema import SceneResult
 from src.utils.checksum import dual_sha256
 from src.utils.configuration import PathRole
 from src.utils.io import json_value, write_json_atomic
+from src.utils.tennis_rules import ScoringRules
+from src.utils.tennis_scoring import ScoreCount
 from src.utils.video import VideoWriter, read_video_frame
 from tests.unit.tasks.court_detection.inference.test_unified_predictor import (
     geometry_prediction,
@@ -72,11 +87,22 @@ def _source(layout: MatchLayout) -> None:
         layout,
         HumanAnnotationProject(
             match_id=layout.match_id,
+            match=MatchSettings("A", "B", ScoringRules.soft_tennis(9), "A"),
             sources=[
                 ClipSource(layout.raw_video(camera), camera, 0.0) for camera in CAMERAS
             ],
             clips=[
-                Clip(name, section * 0.14, section * 0.14 + 0.1, key=name)
+                Clip(
+                    name,
+                    section * 0.14,
+                    section * 0.14 + 0.1,
+                    key=name,
+                    score=ClipScore(
+                        "confirmed", ScoreCount(), "anchor", "A", "manual", "B", ""
+                    )
+                    if section == 0
+                    else None,
+                )
                 for section, name in enumerate(CLIPS)
             ],
         ),
@@ -98,7 +124,16 @@ def _install_scene(clip, base: SceneResult) -> StageResult:
         human_kp_vis=np.repeat(base.human_kp_vis[:, :1], 3, axis=1),
         metadata={
             **base.metadata,
-            "court_reference": {"camera_ids": list(CAMERAS)},
+            "pipeline_contract": "declared_components_v1",
+            "status": "success",
+            "validity_statistics": {},
+            "court_reference": {
+                "camera_ids": list(CAMERAS),
+                "camera_fits": [
+                    {"K": np.eye(3).tolist(), "R": np.eye(3).tolist(), "t": [0, -y, -2]}
+                    for y in (-3, 5, 8)
+                ],
+            },
             "camera_ids": list(CAMERAS),
             "dataset_clip_id": source.clip_id,
         },
@@ -141,9 +176,17 @@ def _install_scene(clip, base: SceneResult) -> StageResult:
     return StageResult((marker, path, config, store.index_path))
 
 
-def _event_estimate() -> dict:
+def _estimate() -> dict:
     return {
-        "player_hint_camera": None,
+        "reference_camera": "cam1",
+        "ball": {
+            camera: [
+                {"frame": 0, "state": "observed", "xy": [22, 24]},
+                {"frame": 1, "state": "estimated", "xy": [23, 25]},
+                {"frame": 2, "state": "out_of_frame", "xy": None},
+            ]
+            for camera in CAMERAS
+        },
         "events": [
             {
                 "id": "serve",
@@ -154,7 +197,7 @@ def _event_estimate() -> dict:
                 "status": "certain",
                 "cameras": ["cam1"],
                 "evidence": "Overhead strike",
-                "player_hint": None,
+                "player_hint": "far",
                 "in_point": True,
             },
             {
@@ -178,15 +221,13 @@ def _event_estimate() -> dict:
             "cause_detail": None,
             "undetermined_reason": None,
             "deciding_contact_event_id": "serve",
-            "deciding_contact_side": -1,
             "terminal_event_id": "net",
             "terminal_frame": 2,
-            "winner_side": 1,
-            "winner_team": "B",
+            "winner": "receiver",
+            "winner_end": "near",
             "confidence": "high",
             "rationale": "The ball hit the tape.",
             "evidence": {"cameras": ["cam2"], "frames": [2]},
-            "winner_consistency": "consistent",
             "serve_attempts": [
                 {
                     "serve_number": 1,
@@ -221,7 +262,6 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
     monkeypatch.setenv("TENNIS_RUN_ID", "fixture")
     monkeypatch.setenv("TENNIS_GPU_RESOURCE", "all")
     monkeypatch.setenv("TENNIS_LAB_DINO_EXTENSION", shutil.which("true") or "/bin/true")
-    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
     monkeypatch.setattr(command, "checkout_identity", lambda _: ("a" * 40, "b" * 64))
     monkeypatch.setattr(
         command,
@@ -238,7 +278,7 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
         lambda *_: SimpleNamespace(decision=SimpleNamespace(camera_ids=CAMERAS)),
     )
     monkeypatch.setattr(
-        command,
+        ai_annotation,
         "StoreReader",
         lambda _: SimpleNamespace(
             descriptor=lambda _: {
@@ -279,7 +319,8 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
 
     def seed(*args) -> StageResult:
         calls.append("seed_courts")
-        return geometry_stage.seed_courts(*args)
+        result: StageResult = geometry_stage.seed_courts(*args)
+        return result
 
     monkeypatch.setattr(command, "seed_courts", seed)
 
@@ -300,7 +341,8 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
 
     def build_court(*args) -> StageResult:
         calls.append("build_court")
-        return geometry_stage.build_court(*args)
+        result: StageResult = geometry_stage.build_court(*args)
+        return result
 
     monkeypatch.setattr(command, "build_court", build_court)
     monkeypatch.setattr(geometry_stage, "prepare_video_court", prepare_court)
@@ -347,67 +389,82 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
 
         monkeypatch.setattr(command, stage, synthetic)
 
-    def ball(layout, clip_source, **_kwargs) -> StageResult:
-        calls.append("annotate_ball")
-        inputs = ball_stage.video_inputs(clip_source, layout.match_id)
-        assert tuple(item.annotation.source.camera_id for item in inputs) == CAMERAS
-        for item, video in zip(inputs, clip_source.videos, strict=True):
-            assert item.annotation.source.media_sha256 == dual_sha256(video.path)
-            frames = item.annotation.frames
-            assert [frame.frame_index for frame in frames] == [0, 1, 2]
-            time_base = Fraction(item.annotation.source.time_base)
-            assert [frame.pts * time_base for frame in frames] == [
-                0,
-                Fraction(1001, 30000),
-                Fraction(2002, 30000),
-            ]
-        path = layout.ball_positions_json(layout.clip_name(clip_source.clip_id))
-        write_json_atomic(path, {"clip_id": clip_source.clip_id})
-        return StageResult((path,), {"model": "fixture"})
+    simultaneous = Barrier(3, timeout=4)
+    attempts: dict[str, int] = dict.fromkeys(CLIPS, 0)
 
-    def fake_event_worker(argv, *, stdout, **_kwargs):
-        schema = json.loads(Path(argv[argv.index("--output-schema") + 1]).read_text())
-        assert len(schema["$defs"]["Event"]["properties"]["subtype"]["enum"]) == 13
-        assert Path(argv[argv.index("-i") + 1]).is_file()
-        Path(argv[argv.index("-o") + 1]).write_text(json.dumps(_event_estimate()))
-        print(json.dumps({"type": "thread.started", "thread_id": "test"}), file=stdout)
-        print(
-            json.dumps(
-                {
-                    "type": "turn.completed",
-                    "usage": {
-                        "input_tokens": 9,
-                        "output_tokens": 2,
-                        "cached_input_tokens": 0,
-                    },
-                }
-            ),
-            file=stdout,
-        )
-        return SimpleNamespace(returncode=0)
-
-    monkeypatch.setattr(
-        event_stage, "subprocess", SimpleNamespace(run=fake_event_worker, DEVNULL=-3)
-    )
-
-    def events(layout, clip, workspace, **options) -> StageResult:
-        calls.append("annotate_events")
-        document = _event_estimate()
-        document["point_outcome"]["serve_attempts"][0]["source_event_id"] = "net"
-        with pytest.raises(ValueError, match="serve events"):
-            make_annotation(
-                EventEstimate.model_validate(document),
-                clip,
-                model="fixture",
-                winner_team=None,
+    def codex(argv, work, prompt, log, stderr, detail, limit):
+        name = work.name
+        attempts[name] += 1
+        if attempts[name] == 1:
+            simultaneous.wait()
+            assert {p.name for p in work.iterdir()} == {
+                "prompt.md",
+                "SCHEMA.md",
+                "schema.json",
+                "input.json",
+                "media",
+                "check",
+            }
+        else:
+            assert (work / "annotation.json").is_file()
+            assert "Reuse that work" in prompt
+        assert argv[1] == "exec"
+        assert Path(argv[argv.index("-C") + 1]) == Path(".")
+        assert "--ignore-user-config" in argv
+        assert "project_doc_max_bytes=0" in argv
+        assert "./check" in prompt
+        inputs = json.loads((work / "input.json").read_bytes())
+        assert set(inputs) == {
+            "clip",
+            "fps",
+            "num_frames",
+            "width",
+            "height",
+            "cameras",
+            "players_per_side",
+        }
+        assert inputs["clip"] == name
+        assert inputs["num_frames"] == 3
+        assert inputs["cameras"] == {
+            camera: f"media/{camera}.mp4" for camera in CAMERAS
+        }
+        for camera in CAMERAS:
+            assert dual_sha256(work / inputs["cameras"][camera]) == dual_sha256(
+                working.clip_video(name, camera)
             )
-        assert options["camera_sides"] == {"cam0": -1, "cam1": 1, "cam2": 1}
-        if state["interrupt"]:
-            raise RuntimeError("fixture interruption")
-        result: StageResult = event_stage.annotate_events(
-            layout, clip, workspace, **options
+        schema = json.loads((work / "schema.json").read_bytes())
+        assert len(schema["$defs"]["Event"]["properties"]["subtype"]["enum"]) == 13
+
+        estimate = _estimate()
+        if name == CLIP and state["interrupt"]:
+            estimate["point_outcome"]["serve_attempts"][0]["source_event_id"] = "net"
+        if name == CLIPS[1] and attempts[name] == 1:
+            estimate["ball"]["cam2"][2]["frame"] = 1
+        candidate = work / "annotation.json"
+        candidate.write_text(json.dumps(estimate))
+        if name == CLIPS[2]:
+            check = subprocess.run(
+                ["./check"],
+                cwd=work,
+                capture_output=True,
+                text=True,
+                timeout=30,
+                env={
+                    **os.environ,
+                    "PATH": f"{Path(sys.executable).parent}:{os.defpath}",
+                    "PYTHONPATH": "",
+                },
+                check=False,
+            )
+            assert check.returncode == 0, check.stderr
+        log.write_text(
+            '{"type":"turn.completed","usage":{"input_tokens":9,"output_tokens":2}}\n'
         )
-        return result
+        detail.update(
+            exit_code=0, usage={"input_tokens": 9, "output_tokens": 2}, seconds=0.1
+        )
+
+    monkeypatch.setattr(ai_annotation, "_invoke", codex)
 
     def link(layout, clips, _runtime, _code) -> StageResult:
         calls.append("link_identities")
@@ -424,14 +481,48 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(b"prior generation")
             raise RuntimeError("fixture interrupted linking")
+        config = PlayerIdentityLinkingConfig.preset("match_default")
+        appearance = ClipAppearance(
+            np.array([0], np.int32),
+            CAMERAS,
+            CLIP_CACHED,
+            "b" * 64,
+            np.broadcast_to(np.array([1.0, 0.0]), (1, 3, 1, 2)).copy(),
+            np.ones((1, 3, 1), bool),
+            np.array([1.0]),
+        )
+        tracking = {}
+        descriptors = []
+        for index, clip in enumerate(clips):
+            _install_scene(clip, v2_scene)
+            key = clip.media.source.clip_id
+            store = ClipStore(clip.inputs.scene_dir, json_value(clip.media.source))
+            # The publisher pins this component by digest and reads the typed event result.
+            tracking[key] = store.publish(
+                "multiview_tracking",
+                v2_scene,
+                ArtifactCodec(SceneResult),
+                schema="fixture_tracking",
+                version=1,
+                identity={"fixture": "tracking"},
+                dependencies={},
+                provenance={},
+            ).sha256
+            descriptors.append(ClipDescriptors(key, float(index), appearance))
+        result = link_players(descriptors, config, identity_scope=layout.match_id)
         return StageResult(
-            tuple(
-                file for clip in clips for file in _install_scene(clip, v2_scene).files
+            publish_tracked_video(
+                layout.player_identity_store,
+                clips,
+                result,
+                config,
+                tracking=tracking,
+                evidence=dict.fromkeys(tracking, {"fixture": "appearance"}),
+                code="a" * 64,
+                pipeline_yaml="device: cpu\n",
             )
         )
 
-    monkeypatch.setattr(command, "annotate_ball", ball)
-    monkeypatch.setattr(command, "annotate_events", events)
     monkeypatch.setattr(command, "link_identities", link)
     args = [
         str(source.root),
@@ -448,10 +539,19 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
     assert not output.root.exists()
     assert command.main(args) == 1
     ledger = workspace / "progress.json"
-    assert (
-        json.loads(ledger.read_text())["stages"]["ball_events/clip_000"]["reason"]
-        == "fixture interruption"
+    stages = json.loads(ledger.read_text())["stages"]
+    failed = stages[f"ai_annotation/{CLIP}"]
+    assert failed["status"] == "failed"
+    assert "serve events" in failed["reason"]
+    assert failed["details"]["attempts"] == 2
+    assert (workspace / "ai_annotation" / CLIP / "annotation.json").is_file()
+    assert not working.ball_positions_json(CLIP).exists()
+    assert stages[f"ai_annotation/{CLIPS[1]}"]["details"]["attempts"] == 2
+    assert stages[f"ai_annotation/{CLIPS[2]}"]["details"]["attempts"] == 1
+    assert all(
+        stages[f"ai_annotation/{name}"]["status"] == "complete" for name in CLIPS[1:]
     )
+    assert "triangulate" not in calls
     assert not output.manifest_json.exists()
     camera = CAMERAS[0]
     seed_path = workspace / "court" / f"{camera}.json"
@@ -505,11 +605,7 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
         "build_court_side",
         *(["candidates_and_tracks"] * len(CLIPS)),
         "build_upstream_scenes",
-        *(["annotate_ball"] * len(CLIPS)),
-        "triangulate",
-        "annotate_events",
-        "annotate_events",
-        *(["triangulate", "annotate_events"] * (len(CLIPS) - 1)),
+        *(["triangulate"] * len(CLIPS)),
         "build_tracked_scenes",
         "adopt_tracked_scenes",
         "publish_events",
@@ -519,12 +615,27 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
     estimate = read_event_annotation(output.ball_events_json(CLIP))
     assert estimate.point_outcome.terminal_cause == "net_error"
     assert estimate.coverage().tolist() == [True, False, True]
+    assert estimate.point_outcome.winner_team == "B"
+    assert estimate.point_outcome.winner_consistency == "consistent"
+    assert estimate.point_outcome.winner_side == 1
+    assert estimate.point_outcome.deciding_contact_side == -1
     assert (
-        json.loads(ledger.read_text())["stages"]["ball_events/clip_000"]["details"][
-            "usage"
-        ]["input_tokens"]
-        == 9
+        read_event_annotation(
+            output.ball_events_json(CLIPS[1])
+        ).point_outcome.winner_team
+        is None
     )
+    ball = MatchBallPositions.model_validate_json(
+        output.ball_positions_json(CLIP).read_bytes()
+    )
+    assert ball.cameras["cam2"].frames[0].xy == (22.0, 24.0)
+    assert ball.cameras["cam2"].frames[0].pts is None
+    completed = json.loads(ledger.read_text())["stages"][f"ai_annotation/{CLIP}"][
+        "details"
+    ]
+    assert completed["usage"]["input_tokens"] == 27
+    assert completed["attempts"] == 3
+    assert not (workspace / "ai_annotation" / CLIP).exists()
     assert not source.clips_dir.exists()
     assert {
         p.relative_to(source.root): p.read_bytes()
@@ -534,7 +645,7 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
     assert command.main([*args, "--export-crf", "18"]) == 1
     output.clip_video(CLIP, "cam2").write_bytes(b"changed")
     assert command.main(args) == 1
-    assert calls.count("annotate_ball") == len(CLIPS)
+    assert attempts == {CLIP: 3, CLIPS[1]: 2, CLIPS[2]: 1}
 
 
 def test_stage_deadline_records_timed_out_worker(tmp_path: Path) -> None:
@@ -550,3 +661,45 @@ def test_stage_deadline_records_timed_out_worker(tmp_path: Path) -> None:
     assert record["status"] == "failed"
     assert record["error_type"] == "StageTimeout"
     assert "2-second deadline" in record["reason"]
+
+
+@pytest.mark.parametrize("completed", [True, False], ids=["normal-exit", "deadline"])
+def test_annotation_attempt_cleans_up_its_child(
+    tmp_path: Path, completed: bool
+) -> None:
+    worker = """
+import json
+import subprocess
+import sys
+from pathlib import Path
+from signal import pause
+
+assert sys.stdin.read() == "Annotate"
+child = subprocess.Popen([sys.executable, "-c", "from signal import pause; pause()"])
+Path("child.pid").write_text(str(child.pid))
+if sys.argv[1] == "True":
+    print(json.dumps({"type": "turn.completed", "usage": {"input_tokens": 9}}))
+else:
+    pause()
+"""
+    log, stderr = tmp_path / "events.jsonl", tmp_path / "error.log"
+    detail: dict = {}
+    command_line = [sys.executable, "-c", worker, str(completed)]
+    if completed:
+        ai_annotation._invoke(
+            command_line, tmp_path, "Annotate", log, stderr, detail, 5
+        )
+        assert detail["usage"] == {"input_tokens": 9}
+    else:
+        with pytest.raises(TimeoutError, match="attempt deadline"):
+            ai_annotation._invoke(
+                command_line, tmp_path, "Annotate", log, stderr, detail, 2
+            )
+    try:
+        descriptor = open_pidfd(int((tmp_path / "child.pid").read_text()))
+    except ProcessLookupError:
+        return
+    try:
+        assert select.select([descriptor], [], [], 2)[0] == [descriptor]
+    finally:
+        os.close(descriptor)

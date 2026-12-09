@@ -1,0 +1,906 @@
+"""Annotate each synchronized clip with one Codex turn and a bounded retry."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+from collections import Counter
+from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextlib import suppress
+from hashlib import sha256
+from pathlib import Path
+from time import monotonic
+from typing import Any, Literal
+
+from pydantic import ConfigDict, Field, ValidationError
+
+from src.tasks.base.annotation.contracts import Document, canonical_bytes
+from src.tasks.base.annotation.telemetry.contracts import Usage
+from src.tasks.base.annotation.worker_decision import WorkerDecision
+from src.tennis_scene.analytics.metrics import TerminalCause
+from src.tennis_scene.analytics.outcome_gt.vocabulary import GroundTruthConfidence
+from src.tennis_scene.ball_event_labels import EVENT_SUBTYPES_V4
+from src.tennis_scene.ball_events.annotation import (
+    LEGACY_NOTE_SOURCE,
+    AnnotatedEvent,
+    BallEventAnnotation,
+    ExcludedEvent,
+    ServeObservation,
+    UnlabelableInterval,
+)
+from src.tennis_scene.ball_positions import (
+    BallPositionCamera,
+    BallPositionFrame,
+    MatchBallPositions,
+)
+from src.tennis_scene.human_annotation.project import ClipScore
+from src.tennis_scene.match_layout import MatchLayout, camera_filename
+from src.tennis_scene.pipeline.orchestration.clip_inputs import PreparedDatasetClip
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest
+from src.tennis_scene.visualization.review.store import StoreReader
+from src.utils.checksum import dual_sha256
+from src.utils.io import write_json_atomic
+from src.utils.paths import PROJECT_ROOT
+from src.utils.tennis_service import ServiceState
+
+from .deadline import stage_timeout_seconds
+from .progress import MatchProgress, StageFailure, StageResult
+
+_PROTOCOL = "src/tennis_scene/README.md#試合を追加する"
+_SERVES = {"serve_overhead", "serve_underhand"}
+_COORDINATES = {"observed", "interpolated", "estimated"}
+_END = Literal["near", "far"]
+_PRIVATE_EVIDENCE = re.compile(
+    r"(?<![\w/])(?:/[^\s/]+/[^\s]+|[A-Za-z]:[\\/])|\b(?:match|clip|video)_\d+\b",
+    re.IGNORECASE,
+)
+
+
+class ClipFacts(Document):
+    clip: str
+    fps: float = Field(gt=0)
+    num_frames: int = Field(gt=0)
+    width: int = Field(gt=0)
+    height: int = Field(gt=0)
+    cameras: dict[str, str]
+    players_per_side: Literal[1, 2]
+
+
+class BallFrame(Document):
+    frame: int = Field(ge=0)
+    state: Literal[
+        "observed",
+        "interpolated",
+        "estimated",
+        "out_of_frame",
+        "no_active_ball",
+        "unknown",
+    ]
+    xy: tuple[float, float] | None
+
+
+class Event(AnnotatedEvent):
+    model_config = ConfigDict(extra="forbid")
+    subtype: str = Field(json_schema_extra={"enum": list(EVENT_SUBTYPES_V4)})
+    player_hint: _END | None
+    in_point: bool
+
+
+class Exclusion(ExcludedEvent):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["shot", "bounce", "net", "unknown"]
+    cameras_checked: list[str]
+    in_point: bool
+
+
+class ServeAttempt(Document):
+    serve_number: Literal[1, 2] | None
+    replay_index: int | None = Field(ge=0)
+    result: Literal["in", "fault", "let", "unknown"]
+    fault_cause: Literal["net", "long", "wide", "long_wide", "other"] | None
+    source_event_id: str | None
+
+
+class Evidence(Document):
+    cameras: list[str]
+    frames: list[int]
+
+
+class PointEstimate(Document):
+    terminal_cause: TerminalCause
+    cause_detail: str | None
+    undetermined_reason: str | None
+    deciding_contact_event_id: str | None
+    terminal_event_id: str | None
+    terminal_frame: int | None
+    confidence: GroundTruthConfidence
+    rationale: str = Field(min_length=1)
+    evidence: Evidence
+    serve_attempts: list[ServeAttempt]
+    winner: Literal["server", "receiver"] | None
+    winner_end: _END | None
+
+
+class Annotation(Document):
+    reference_camera: str
+    ball: dict[str, list[BallFrame]]
+    events: list[Event]
+    excluded_events: list[Exclusion]
+    unlabelable: list[UnlabelableInterval]
+    notes: str
+    point_outcome: PointEstimate
+
+
+def _decode(raw: bytes) -> Any:
+    def unique(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("Duplicate JSON object key")
+            result[key] = value
+        return result
+
+    return json.loads(raw, object_pairs_hook=unique)
+
+
+def validate_annotation(path: Path, facts: ClipFacts) -> Annotation:
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("annotation.json must be a regular file")
+    try:
+        raw = path.read_bytes()
+        _decode(raw)
+        annotation: Annotation = Annotation.model_validate_json(raw)
+    except ValidationError as error:
+        errors = error.errors(
+            include_input=False, include_url=False, include_context=False
+        )
+        raise ValueError(
+            "; ".join(
+                f"{'.'.join(map(str, row['loc'])) or 'annotation.json'}: {row['msg']}"
+                for row in errors[:12]
+            )
+        ) from None
+
+    if annotation.ball.keys() != facts.cameras.keys():
+        raise ValueError("ball: camera keys must match input.json")
+    for camera, frames in annotation.ball.items():
+        if len(frames) != facts.num_frames:
+            raise ValueError(
+                f"ball.{camera}: expected {facts.num_frames} rows, got {len(frames)}"
+            )
+        for index, row in enumerate(frames):
+            field = f"ball.{camera}.{index}"
+            if row.frame != index:
+                raise ValueError(f"{field}.frame: expected {index}, got {row.frame}")
+            if (row.xy is not None) != (row.state in _COORDINATES):
+                raise ValueError(
+                    f"{field}.xy: coordinates disagree with state {row.state}"
+                )
+            if row.xy is not None and not (
+                0 <= row.xy[0] < facts.width and 0 <= row.xy[1] < facts.height
+            ):
+                raise ValueError(f"{field}.xy: position is outside the image")
+
+    _validate_events(annotation, facts)
+    return annotation
+
+
+def check() -> int:
+    """Validate the candidate in the current Codex working directory."""
+    try:
+        facts = ClipFacts.model_validate_json(Path("input.json").read_bytes())
+        validate_annotation(Path("annotation.json"), facts)
+    except (OSError, ValueError) as error:
+        print(error, file=sys.stderr)
+        return 1
+    print("annotation.json is valid")
+    return 0
+
+
+def _validate_attempts(attempts: list[ServeAttempt], events: dict[str, Event]) -> None:
+    # An edited interval can begin on either serve or during a replay sequence.
+    positions = {(ServiceState(1), False), (ServiceState(2), False)}
+    seen = set()
+    last = -1
+    for attempt in attempts:
+        if (attempt.serve_number is None) != (attempt.replay_index is None):
+            raise ValueError("A service position requires both number and replay index")
+        if attempt.serve_number is not None:
+            positions = {
+                (ServiceState(attempt.serve_number, attempt.replay_index), True)
+                for p, exact in positions
+                if p.number == attempt.serve_number
+                and attempt.replay_index >= p.replay_index
+                and (not exact or attempt.replay_index == p.replay_index)
+            }
+        if not positions or (
+            attempt.fault_cause is not None and attempt.result != "fault"
+        ):
+            raise ValueError(
+                "Service result, fault cause or numbering disagrees with the preceding attempt"
+            )
+        calls = ("let", "fault") if attempt.result == "unknown" else (attempt.result,)
+        positions = {
+            (following, exact or following.number != p.number)
+            for p, exact in positions
+            for call in calls
+            if (following := p.next_attempt(call)) is not None
+        }
+        if attempt.source_event_id is not None:
+            event = events.get(attempt.source_event_id)
+            if (
+                event is None
+                or event.subtype not in _SERVES
+                or not event.in_point
+                or event.frame <= last
+                or event.id in seen
+            ):
+                raise ValueError(
+                    "Service evidence must name ordered, distinct serve events"
+                )
+            seen.add(event.id)
+            last = event.frame
+
+
+def _validate_events(annotation: Annotation, facts: ClipFacts) -> None:
+    point = annotation.point_outcome
+    items: tuple[Event | Exclusion, ...] = (
+        *annotation.events,
+        *annotation.excluded_events,
+    )
+    events = {event.id: event for event in annotation.events}
+    cameras = facts.cameras.keys()
+    if len({item.id for item in items}) != len(items):
+        raise ValueError("events/excluded_events: IDs must be unique")
+    if len({(event.frame, event.kind) for event in annotation.events}) != len(events):
+        raise ValueError("events: duplicate frame and kind")
+    if annotation.reference_camera not in cameras:
+        raise ValueError("reference_camera: expected a camera from input.json")
+    evidence_rows: list[tuple[Event | Exclusion, list[str]]] = [
+        *((event, event.cameras) for event in annotation.events),
+        *((event, event.cameras_checked) for event in annotation.excluded_events),
+    ]
+    for item, views in evidence_rows:
+        if item.frame >= facts.num_frames or not cameras >= set(views):
+            raise ValueError(
+                f"events/excluded_events at frame {item.frame}: frame or camera is outside the clip"
+            )
+    for index, span in enumerate(annotation.unlabelable):
+        if not 0 <= span.start <= span.end < facts.num_frames:
+            raise ValueError(f"unlabelable.{index}: interval is outside the clip")
+
+    terminal = events.get(point.terminal_event_id or "")
+    contact = events.get(point.deciding_contact_event_id or "")
+    if point.terminal_event_id is not None and (
+        terminal is None
+        or not terminal.in_point
+        or terminal.frame != point.terminal_frame
+    ):
+        raise ValueError(
+            "point_outcome.terminal_event_id: expected an in-point event at terminal_frame"
+        )
+    if point.deciding_contact_event_id is not None and (
+        contact is None
+        or contact.kind != "shot"
+        or not contact.in_point
+        or point.terminal_frame is not None
+        and contact.frame > point.terminal_frame
+        or point.terminal_cause == "double_fault"
+        and contact.subtype not in _SERVES
+    ):
+        raise ValueError(
+            "point_outcome.deciding_contact_event_id: expected a deciding shot before or at the end"
+        )
+    if (
+        point.terminal_frame is not None
+        and not 0 <= point.terminal_frame < facts.num_frames
+    ):
+        raise ValueError("point_outcome.terminal_frame: frame is outside the clip")
+    if any(
+        not 0 <= index < facts.num_frames for index in point.evidence.frames
+    ) or not cameras >= set(point.evidence.cameras):
+        raise ValueError("point_outcome.evidence: frame or camera is outside the clip")
+    if (
+        (point.terminal_cause == "unknown")
+        != bool(point.undetermined_reason and point.undetermined_reason.strip())
+        or point.terminal_cause == "unreturned"
+        and point.cause_detail not in ("serve_ace", "rally_untouched")
+        or point.terminal_cause == "other"
+        and not re.fullmatch(r"[a-z][a-z0-9_]*", point.cause_detail or "")
+        or point.terminal_cause not in ("unreturned", "other")
+        and point.cause_detail is not None
+    ):
+        raise ValueError(
+            "point_outcome: cause_detail or undetermined_reason disagrees with terminal_cause"
+        )
+    _validate_attempts(point.serve_attempts, events)
+    server_ends = {
+        event.player_hint
+        for event in annotation.events
+        if event.in_point and event.subtype in _SERVES and event.player_hint is not None
+    }
+    if len(server_ends) > 1 or (
+        server_ends
+        and point.winner is not None
+        and point.winner_end is not None
+        and (point.winner_end in server_ends) != (point.winner == "server")
+    ):
+        raise ValueError(
+            "point_outcome.winner/winner_end: disagrees with the serve player_hint"
+        )
+
+    for field, description in [
+        ("notes", annotation.notes),
+        ("point_outcome.rationale", point.rationale),
+        ("point_outcome.undetermined_reason", point.undetermined_reason or ""),
+        *(
+            (f"events.{i}.evidence", event.evidence)
+            for i, event in enumerate(annotation.events)
+        ),
+        *(
+            (f"excluded_events.{i}.reason", item.reason)
+            for i, item in enumerate(annotation.excluded_events)
+        ),
+        *(
+            (f"unlabelable.{i}.reason", item.reason)
+            for i, item in enumerate(annotation.unlabelable)
+        ),
+    ]:
+        if LEGACY_NOTE_SOURCE.search(description) or _PRIVATE_EVIDENCE.search(
+            description
+        ):
+            raise ValueError(
+                f"{field}: evidence contains a recording identifier or absolute path"
+            )
+
+
+def _convert(
+    annotation: Annotation,
+    clip: PreparedDatasetClip,
+    facts: ClipFacts,
+    *,
+    model: str,
+    score: ClipScore | None,
+    camera_sides: dict[str, int],
+) -> tuple[MatchBallPositions, BallEventAnnotation]:
+    source = clip.media.source
+    point = annotation.point_outcome
+    near = camera_sides[annotation.reference_camera]
+    sides = {None: None, "near": near, "far": -near}
+    reference = next(
+        (
+            event
+            for event in annotation.events
+            if event.id == point.deciding_contact_event_id
+        ),
+        None,
+    )
+    winner_team = None if score is None else score.winner
+    consistent = (
+        winner_team is not None
+        and point.winner is not None
+        and score is not None
+        and ((score.server == winner_team) == (point.winner == "server"))
+    )
+    manifest = json.loads(clip.inputs.manifest_path.read_bytes())
+    ball = MatchBallPositions(
+        schema_version=1,
+        clip_id=source.clip_id,
+        created_by=model,
+        coordinate_system="native_pixels_top_left",
+        width=facts.width,
+        height=facts.height,
+        fps=facts.fps,
+        num_frames=facts.num_frames,
+        metadata=None,
+        cameras={
+            camera: BallPositionCamera(
+                input_file=Path(facts.cameras[camera]).name,
+                source=None,
+                target=None,
+                metadata=None,
+                frames=[
+                    BallPositionFrame(
+                        frame=row.frame,
+                        state=row.state,
+                        xy=row.xy,
+                        confidence=None,
+                        reported_visibility=None,
+                        support_frames=None,
+                        time_seconds=None,
+                        pts=None,
+                        occlusion=None,
+                        break_before=None,
+                        notes=None,
+                    )
+                    for row in rows
+                ],
+            )
+            for camera, rows in annotation.ball.items()
+        },
+    )
+    events = BallEventAnnotation.model_validate(
+        {
+            "schema_version": 1,
+            "clip_id": source.clip_id,
+            "created_by": model,
+            "fps": facts.fps,
+            "num_frames": facts.num_frames,
+            "media_sha256": clip.inputs.media_sha256,
+            "player_hint_camera": annotation.reference_camera,
+            "events": [
+                {
+                    **event.model_dump(exclude={"in_point"}),
+                    "source_event_id": event.id,
+                    "old_in_point": event.in_point,
+                }
+                for event in annotation.events
+            ],
+            "excluded_events": [
+                {
+                    **event.model_dump(exclude={"in_point", "kind"}),
+                    "source_event_id": event.id,
+                    "old_in_point": event.in_point,
+                    "old_kind": event.kind,
+                }
+                for event in annotation.excluded_events
+            ],
+            "unlabelable": [item.model_dump() for item in annotation.unlabelable],
+            "notes": annotation.notes,
+            "point_outcome": {
+                **point.model_dump(exclude={"winner", "winner_end"}),
+                "created_by": model,
+                "point_key": "point",
+                "protocol": _PROTOCOL,
+                "match_point_key": f"point@{manifest['global_start_sec']}-{manifest['global_end_sec']}",
+                "winner_team": winner_team,
+                "winner_side": sides[point.winner_end],
+                "deciding_contact_side": sides[
+                    None if reference is None else reference.player_hint
+                ],
+                "winner_consistency": "consistent" if consistent else "conflict",
+                "terminal_time_s": None
+                if point.terminal_frame is None
+                else point.terminal_frame / facts.fps,
+                "serve_observations": [
+                    ServeObservation(
+                        source_event_id=attempt.source_event_id,
+                        result=attempt.result,
+                        fault_cause=attempt.fault_cause,
+                    ).model_dump()
+                    for attempt in point.serve_attempts
+                    if attempt.source_event_id is not None
+                ],
+            },
+        }
+    )
+    return ball, events
+
+
+def _workspace_inputs(work: Path, facts: ClipFacts) -> dict[str, bytes]:
+    root = Path(__file__).parent
+    relative_project = os.path.relpath(PROJECT_ROOT, work)
+    return {
+        "input.json": facts.canonical_bytes() + b"\n",
+        "schema.json": canonical_bytes(Annotation.model_json_schema()) + b"\n",
+        "prompt.md": (root / "ai_annotation_prompt.md").read_bytes(),
+        "SCHEMA.md": (root / "ai_annotation_schema.md").read_bytes(),
+        "check": (
+            "#!/usr/bin/env python\n"
+            "import sys\n"
+            "from pathlib import Path\n"
+            "sys.dont_write_bytecode = True\n"
+            f"sys.path.insert(0, str(Path(__file__).parent / {relative_project!r}))\n"
+            "from src.tennis_scene.match_pipeline.ai_annotation import check\n"
+            "raise SystemExit(check())\n"
+        ).encode(),
+    }
+
+
+def _prepare_media(work: Path, clip: PreparedDatasetClip, facts: ClipFacts) -> None:
+    work.mkdir(exist_ok=True)
+    media = work / "media"
+    if work.is_symlink() or media.is_symlink():
+        raise ValueError(
+            "Annotation work and media directories must be physical directories"
+        )
+    media.mkdir(exist_ok=True)
+    clip.inputs.snapshot.assert_unchanged()
+    for video in clip.media.source.videos:
+        copy = work / facts.cameras[video.camera_id]
+        if copy.is_symlink():
+            raise ValueError(
+                f"Annotation media must be a physical copy: {video.camera_id}"
+            )
+        if not copy.exists() or dual_sha256(copy) != video.sha256:
+            # Replace a damaged local copy without changing the source or the partial answer.
+            copy.unlink(missing_ok=True)
+            shutil.copyfile(video.path, copy)
+        if dual_sha256(copy) != video.sha256:
+            raise ValueError(
+                f"Annotation media changed while copying: {video.camera_id}"
+            )
+
+
+def _invoke(
+    command: list[str],
+    work: Path,
+    prompt: str,
+    log: Path,
+    stderr: Path,
+    detail: dict[str, Any],
+    limit: float,
+) -> None:
+    start = monotonic()
+    env = {
+        **os.environ,
+        "PATH": f"{Path(sys.executable).parent}:{os.environ.get('PATH', os.defpath)}",
+    }
+    try:
+        with (
+            log.open("x", encoding="utf-8") as stream,
+            stderr.open("x", encoding="utf-8") as errors,
+        ):
+            process = subprocess.Popen(
+                command,
+                cwd=work,
+                env=env,
+                text=True,
+                stdin=subprocess.PIPE,
+                stdout=stream,
+                stderr=errors,
+                process_group=0,
+            )
+            try:
+                process.communicate(prompt, timeout=limit)
+            except subprocess.TimeoutExpired:
+                raise TimeoutError(
+                    f"Codex exceeded the {limit:g}-second attempt deadline"
+                ) from None
+            finally:
+                # Clean both timed-out workers and children left after normal exit.
+                with suppress(ProcessLookupError):
+                    os.killpg(process.pid, signal.SIGKILL)
+                if process.stdin is not None and not process.stdin.closed:
+                    process.stdin.close()
+                detail["exit_code"] = process.wait(timeout=5)
+    finally:
+        detail["seconds"] = round(monotonic() - start, 3)
+
+    turns = []
+    failed = False
+    with log.open(encoding="utf-8") as stream:
+        for line in stream:
+            event = json.loads(line)
+            if not isinstance(event, dict):
+                raise ValueError("Codex emitted a non-object event")
+            if event.get("type") == "turn.completed":
+                turns.append(event.get("usage"))
+            elif event.get("type") in ("error", "turn.failed"):
+                failed = True
+    if len(turns) == 1 and isinstance(turns[0], dict):
+        usage = Usage.model_validate(
+            {k: turns[0][k] for k in Usage.model_fields if k in turns[0]}
+        )
+        detail["usage"] = usage.model_dump(exclude_none=True)
+    if detail["exit_code"] != 0 or failed or len(turns) != 1 or not detail.get("usage"):
+        raise RuntimeError(
+            f"Codex failed (exit {detail['exit_code']}, completed turns {len(turns)}, error event {failed})"
+        )
+
+
+def _once(
+    work: Path,
+    inputs: dict[str, bytes],
+    clip: PreparedDatasetClip,
+    facts: ClipFacts,
+    command: list[str],
+    prompt: str,
+    log: Path,
+    stderr: Path,
+    detail: dict[str, Any],
+    limit: float,
+) -> Annotation | None:
+    # These files always describe the original request, including on a retry.
+    for name, raw in inputs.items():
+        path = work / name
+        path.unlink(missing_ok=True)
+        path.write_bytes(raw)
+    (work / "check").chmod(0o700)
+    _prepare_media(work, clip, facts)
+    try:
+        _invoke(command, work, prompt, log, stderr, detail, limit)
+    except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as error:
+        detail["reason"] = str(error)
+
+    annotation = None
+    try:
+        annotation = validate_annotation(work / "annotation.json", facts)
+        detail["check"] = "annotation.json is valid"
+    except (OSError, ValueError) as error:
+        detail["check"] = str(error)
+        detail.setdefault("reason", "annotation.json failed validation")
+    clip.inputs.snapshot.assert_unchanged()
+    for video in clip.media.source.videos:
+        media = work / facts.cameras[video.camera_id]
+        if media.is_symlink() or dual_sha256(media) != video.sha256:
+            detail["reason"] = f"Codex modified copied clip media: {video.camera_id}"
+            break
+    return annotation if "reason" not in detail else None
+
+
+def _totals(attempts: list[dict[str, Any]]) -> dict[str, Any]:
+    usage: Counter[str] = Counter()
+    for attempt in attempts:
+        usage.update(attempt.get("usage", {}))
+    return {
+        "attempts": len(attempts),
+        "usage": dict(usage),
+        "seconds": round(sum(attempt.get("seconds", 0.0) for attempt in attempts), 3),
+        "attempt_results": attempts,
+    }
+
+
+def _retry_note(detail: dict[str, Any]) -> str:
+    # Diagnostics describe the validation location and rule rather than copying the answer.
+    return (
+        "\n\nThe previous attempt left its files in this directory. Reuse that work. "
+        f"It failed: {detail['reason']}. ./check reported: {detail.get('check', 'input preparation failed')}"
+    )
+
+
+def annotate_clip(
+    layout: MatchLayout,
+    clip: PreparedDatasetClip,
+    workspace: Path,
+    *,
+    binary: str,
+    worker: WorkerDecision,
+    players_per_side: Literal[1, 2],
+    score: ClipScore | None,
+    camera_ids: Sequence[str],
+    limit: float,
+) -> StageResult:
+    source = clip.media.source
+    name = clip.inputs.record.clip_name
+    work = workspace / name
+    receipt = workspace / f"{name}.receipt.json"
+    outputs = (layout.ball_positions_json(name), layout.ball_events_json(name))
+    facts = ClipFacts(
+        clip=name,
+        fps=source.fps,
+        num_frames=source.num_frames,
+        width=source.size[0],
+        height=source.size[1],
+        cameras={
+            camera: f"media/{camera_filename(camera)}" for camera in source.camera_ids
+        },
+        players_per_side=players_per_side,
+    )
+    inputs = _workspace_inputs(work, facts)
+    command = [
+        binary,
+        "exec",
+        "-m",
+        worker.agent_model,
+        "-c",
+        f"model_reasoning_effort={json.dumps(worker.agent_effort)}",
+        "-c",
+        'approval_policy="never"',
+        "-s",
+        "workspace-write",
+        "-C",
+        ".",
+        "--skip-git-repo-check",
+        "--ignore-user-config",
+        "-c",
+        "project_doc_max_bytes=0",
+        "--json",
+        "-",
+    ]
+    recorded_command = [Path(binary).name, *command[1:]]
+    view = StoreReader(clip.inputs.scene_dir / "scene.json").descriptor(
+        "camera_alignment"
+    )
+    fits = view["payload"]["geometry"]["document"]["camera_fits"]
+    camera_sides = {
+        camera: -1 if fit["camera_center_court_m"][1] < 0 else 1
+        for camera, fit in zip(camera_ids, fits, strict=True)
+    }
+    input_hash = document_digest(
+        {
+            "files": {key: sha256(raw).hexdigest() for key, raw in inputs.items()},
+            "media": dict(clip.inputs.media_sha256),
+            "manifest": clip.inputs.manifest_sha256,
+            "command": recorded_command,
+            "binary_sha256": dual_sha256(Path(binary)),
+            "camera_sides": camera_sides,
+            "score": None
+            if score is None
+            else {"server": score.server, "winner": score.winner},
+        }
+    )
+    if work.is_symlink() or receipt.is_symlink():
+        raise ValueError("Annotation work and receipt paths must be physical")
+    if receipt.is_file():
+        saved = json.loads(receipt.read_bytes())
+        if saved["input_sha256"] != input_hash or saved["outputs"] != {
+            path.parent.name: dual_sha256(path) for path in outputs
+        }:
+            raise ValueError(
+                f"{name}: annotation receipt inputs or published files changed"
+            )
+        if work.exists():
+            shutil.rmtree(work)
+        return StageResult(
+            (*outputs, receipt, *(workspace / log for log in saved["logs"])),
+            saved["details"],
+        )
+
+    attempts = [
+        json.loads(path.read_bytes())
+        for path in sorted(
+            workspace.glob(f"{name}.attempt-*.json"),
+            key=lambda p: int(p.stem.rsplit("-", 1)[1]),
+        )
+    ]
+    logs = sorted(workspace.glob(f"{name}.attempt-*.log.jsonl"))
+    first = (
+        max(
+            [attempt["attempt"] for attempt in attempts]
+            + [int(path.name.split(".")[1].removeprefix("attempt-")) for path in logs],
+            default=0,
+        )
+        + 1
+    )
+    model = {"model": worker.agent_model, "effort": worker.agent_effort}
+    prompt = inputs["prompt.md"].decode()
+    if attempts and "reason" in attempts[-1]:
+        prompt += _retry_note(attempts[-1])
+    elif first > 1:
+        prompt += (
+            "\n\nThe previous run was interrupted. Reuse its files and run ./check."
+        )
+
+    work.mkdir(exist_ok=True)
+    for number in range(first, first + 2):
+        stem = f"{name}.attempt-{number}"
+        log, stderr, run = (
+            workspace / (stem + suffix) for suffix in (".log.jsonl", ".stderr", ".json")
+        )
+        detail: dict[str, Any] = {
+            "attempt": number,
+            "command": recorded_command,
+            **model,
+        }
+        logs.append(log)
+        attempts.append(detail)
+        try:
+            annotation = _once(
+                work, inputs, clip, facts, command, prompt, log, stderr, detail, limit
+            )
+            if annotation is not None:
+                ball, events = _convert(
+                    annotation,
+                    clip,
+                    facts,
+                    model=worker.agent_model,
+                    score=score,
+                    camera_sides=camera_sides,
+                )
+        except (OSError, ValueError) as error:
+            annotation = None
+            detail["reason"] = str(error)
+
+        write_json_atomic(run, detail)
+        if annotation is None:
+            prompt = inputs["prompt.md"].decode() + _retry_note(detail)
+            continue
+
+        for path, document in zip(outputs, (ball, events), strict=True):
+            write_json_atomic(path, document.model_dump(mode="json"))
+        details = {
+            **model,
+            **_totals(attempts),
+            "ball_states": {
+                camera: dict(Counter(row.state for row in rows))
+                for camera, rows in annotation.ball.items()
+            },
+            "events": dict(Counter(event.subtype for event in events.events)),
+            "winner": annotation.point_outcome.winner,
+            "winner_end": annotation.point_outcome.winner_end,
+        }
+        kept_logs = [path for path in logs if path.is_file()]
+        write_json_atomic(
+            receipt,
+            {
+                "input_sha256": input_hash,
+                "outputs": {path.parent.name: dual_sha256(path) for path in outputs},
+                "annotation": annotation.model_dump(mode="json"),
+                "details": details,
+                "logs": [path.name for path in kept_logs],
+            },
+        )
+        shutil.rmtree(work)
+        return StageResult((*outputs, receipt, *kept_logs), details)
+
+    failure = attempts[-1]
+    raise StageFailure(
+        f"{failure['reason']}. {failure.get('check', '')}".rstrip(),
+        {
+            **model,
+            **_totals(attempts),
+        },
+    )
+
+
+def annotate_match(
+    layout: MatchLayout,
+    clips: Sequence[PreparedDatasetClip],
+    workspace: Path,
+    progress: MatchProgress,
+    *,
+    binary: str,
+    worker: WorkerDecision,
+    players_per_side: Literal[1, 2],
+    scores: dict[str, ClipScore | None],
+    camera_ids: Sequence[str],
+    parallel: int,
+) -> None:
+    if shutil.which("ffmpeg") is None:
+        raise ValueError("ffmpeg is required for Codex annotation")
+    workspace.mkdir(exist_ok=True)
+    needed = sum(
+        video.path.stat().st_size
+        for clip in clips
+        if not progress.complete(f"ai_annotation/{clip.inputs.record.clip_name}")
+        for video in clip.media.source.videos
+    )
+    if shutil.disk_usage(workspace).free < needed:
+        raise ValueError(
+            f"Annotation workspace needs {needed} available bytes for clip media"
+        )
+    limit = stage_timeout_seconds()
+
+    def run(clip: PreparedDatasetClip) -> None:
+        name = clip.inputs.record.clip_name
+        # Two independently bounded attempts plus a window for validation and cleanup.
+        progress.run(
+            f"ai_annotation/{name}",
+            lambda: annotate_clip(
+                layout,
+                clip,
+                workspace,
+                binary=binary,
+                worker=worker,
+                players_per_side=players_per_side,
+                score=scores[name],
+                camera_ids=camera_ids,
+                limit=limit,
+            ),
+            timeout_factor=3,
+        )
+
+    failures = {}
+    with ThreadPoolExecutor(max_workers=parallel) as pool:
+        pending = {
+            pool.submit(run, clip): clip.inputs.record.clip_name for clip in clips
+        }
+        for future in as_completed(pending):
+            try:
+                future.result()
+            except Exception as error:
+                failures[pending[future]] = str(error)
+    if failures:
+        raise ValueError(
+            "AI annotation failed: "
+            + "; ".join(
+                f"{name}: {reason}" for name, reason in sorted(failures.items())
+            )
+        )
