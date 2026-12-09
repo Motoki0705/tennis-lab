@@ -53,9 +53,10 @@ def model_source(
         )
     checkpoint_config = json.loads((checkpoint / "config.json").read_bytes())
     snapshot_config = json.loads((snapshot / "config.json").read_bytes())
-    if checkpoint_config.get("model_type") != snapshot_config.get(
-        "model_type"
-    ) or checkpoint_config != snapshot_config:
+    if (
+        checkpoint_config.get("model_type") != snapshot_config.get("model_type")
+        or checkpoint_config != snapshot_config
+    ):
         raise ValueError("Checkpoint architecture differs from the selected model")
     metadata_path = checkpoint / MERGED_CHECKPOINT_METADATA
     if not metadata_path.is_file():
@@ -64,11 +65,10 @@ def model_source(
         )
     metadata = json.loads(metadata_path.read_bytes())
     expected_repo, expected_revision = _expected_base_identity(snapshot, model)
-    if (
-        metadata.get("schema_version") != 1
-        or (metadata.get("base_model"), metadata.get("base_revision"))
-        != (expected_repo, expected_revision)
-    ):
+    if metadata.get("schema_version") != 1 or (
+        metadata.get("base_model"),
+        metadata.get("base_revision"),
+    ) != (expected_repo, expected_revision):
         raise ValueError(
             "Checkpoint base model or revision differs from the selected model"
         )
@@ -90,7 +90,10 @@ def _files(directory: Path, ancestors: tuple[Path, ...] = ()) -> Iterator[Path]:
             raise ValueError(f"Model asset is not a readable file: {path}")
 
 
-def _file_digests(directory: Path, hub_blobs: Path | None = None) -> dict[str, str]:
+def model_file_digests(
+    directory: Path, *, hub_blobs: Path | None = None
+) -> dict[str, str]:
+    """Hash the files in a model directory, excluding hidden files."""
     digests = {}
     for path in _files(directory):
         target = path.resolve(strict=True)
@@ -107,12 +110,22 @@ def _file_digests(directory: Path, hub_blobs: Path | None = None) -> dict[str, s
     return digests
 
 
+def model_identity_sha256(
+    snapshot: dict[str, str], checkpoint: dict[str, str] | None = None
+) -> str:
+    """Calculate the identity recorded by evaluation and knowledge."""
+    files = {"snapshot": snapshot}
+    if checkpoint is not None:
+        files["checkpoint"] = checkpoint
+    return hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()
+
+
 def model_files_sha256(cache: Path, model: str, checkpoint: Path | None) -> str:
     snapshot = model_snapshot(cache, model)
     source = model_source(snapshot, checkpoint, model=model)
     # M5 hashes the bytes of all shards, including the CPU-offloaded Engram.
     hub_blobs = None if model == "M5" else (snapshot.parents[1] / "blobs").resolve()
-    files = {"snapshot": _file_digests(snapshot, hub_blobs)}
-    if source != snapshot:
-        files["checkpoint"] = _file_digests(source)
-    return hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()
+    return model_identity_sha256(
+        model_file_digests(snapshot, hub_blobs=hub_blobs),
+        model_file_digests(source) if source != snapshot else None,
+    )
