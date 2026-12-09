@@ -1,0 +1,73 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "4b61c2920ff360ded5a1c9e39969e55b75f621bff0a72a219210404ee1d01f9a",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/3786"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "fc729df4d82c4755ae951399d7ea76b5",
+          "instruction": "Execute parent.delegate",
+          "operation": "continue_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/3786"
+        }
+      ],
+      "reason": "# 設計変更: Codex注釈段の最小化（人間の判断、2026-12-09）\n\n## 人間の指示（原文）\n\n> ボール、イベントについて入力は簡潔なプロンプト（目的だけの）と出力するべきスキーマのみを与えて、１回の実行ですべてのカメラについて推論するようにしたいです。これによってボールやイベントを多視点で推論できます。\n> また、codexの環境制御も最小限にして、自由にしたいです。\n> したがって実装も最小限化を目指します。\n\nこれは #3786 の入口のうち、ボール2D注釈とイベント注釈の2段の作り直しです。再構成・3D化・シーン組み立て・選手ID・目録の段と、保存形式（`ai_annotation/ball_positions/clip_NNN.json`、`ai_annotation/ball_events/clip_NNN.json`）は変えません。\n\n## まず行うこと\n\n実行中の共有queueのjob `i3786-match001-annotated` は旧方式のボール注釈（カメラ別のCodex起動）へ進みます。旧方式でCodexを消費しないよう、ボール注釈に入る前に取り消してください。再構成段の成果を新方式の検証に使える場合は、`upstream_scenes` の完了まで待ってから止めても構いません。\n\n## 親の決定\n\n1. **実行の単位**: クリップごとに、ボールで1回、イベントで1回の `codex exec` にする。どちらも全カメラの同期クリップ動画を1つの作業ディレクトリに置き、Codexが多視点を見比べて判断できるようにする。カメラ別の起動は廃止する。ボールとイベントの段は分けたままにする。\n2. **入力**: 作業ディレクトリに置くのは次の3種類だけにする。\n   - 全カメラのクリップ動画（`media/<camera>.mp4`）\n   - 出力スキーマ（JSON Schema）\n   - 映像から決められない事実だけを書いた入力ファイル（fps、フレーム数、画像サイズ、カメラ名。イベント段では、人のスコアで確定した勝者チーム。無ければ null）\n3. **プロンプト**: 目的だけを書く。何を注釈するか、入力と出力ファイルの場所、スキーマに従うことまで。探索手順、道具の使い方、語彙や規則の列挙は書かない。出力の解釈に必要な定義（状態の意味、除外の規則、サーブ試行の並べ方、終了原因の語彙など）は、スキーマの enum と description に持たせる。一覧画像の事前生成と添付はやめる。\n4. **出力**: Codexが作業ディレクトリの決まった相対パスにJSONファイルを書く。最終応答をスキーマで縛る方式は使わない（ボールは全カメラ・全フレームで行数が多いため。2段を同じ方式に揃える）。\n5. **Codexの出力スキーマ**: 保存形式のうち判断が必要な項目だけにする。クリップID、fps、動画のハッシュ、モデル名、時刻換算、件数の集計などの機械的な項目は、親が保存形式へ変換するときに足す。ボールは全カメラの全フレームをちょうど1回ずつ含むこと。最小の項目集合は作業者が決め、保存形式との対応表を報告する。\n6. **検証と失敗**: Codexの終了後、親がスキーマと整合（フレームの欠落・重複、範囲、サーブ順、終了イベント、勝者の保持）を検証する。通らなければ理由を付けて段を失敗させる。自動の再試行、部分採用、既定値での穴埋めはしない。\n7. **残す環境制御**: モデルとeffortの明示（`worker-decision.toml`）、非対話実行、作業ディレクトリの指定、書き込みを作業ディレクトリに限ること（元映像と人の注釈を守るため）、イベントログの保存（利用量と実行コマンドの記録）、誰が実行しても同じ条件になるための指定（ユーザー設定とrepoの指示文書を読み込まない指定）。段の期限は入口の共通の期限だけにする。\n8. **外す環境制御と実装**: 読み取りの隔離（Landlock）、専用のCodexホーム、スキル・子エージェント・ネットワーク・一時領域・GPU・スレッド数の個別指定、ボール注釈の道具と画像の仲介、注釈システムの台帳・版管理・資源予約・制限時間ごとの自動継続、提示画像の証跡の照合、Codex固有の期限、`--annotation-storage-mib`。入口は `src/tasks/annotation` と `src/tasks/ball_detection/annotation` の注釈システムに依存しない形にする（注釈システム自体は他の用途があるので削除しない）。\n9. **記録**: `progress.json` には、これまでどおり段ごとのモデル、effort、利用量、所要を残す。\n\n実装は最小限を目指してください。2段で共有できる起動・検証・変換の部品は1つにまとめ、入口のためだけの抽象は増やさないでください。README も新しい形に合わせて短くしてください。\n\n## 検証\n\n- 1回目の通しで `upstream_scenes` まで完了した3クリップの作業ディレクトリが使えるなら、新しい2段を先にそこで確認して構いません。元動画からの通しは、最後に1回で済むように進めてください（再構成だけで約1時間45分かかるため）。\n- 現在の `match_001` の同じクリップと比べ、次を報告してください。\n  - ボール2D: 状態の内訳、座標の差（画素）、3D化の成立フレーム数\n  - イベント: 件数、フレームの差、種類と細分類の一致、終了原因とサーブ試行の一致\n  - Codexの利用量と所要（クリップ別、段別）\n- 読み取りを制限しないので、Codexのイベントログから、作業ディレクトリの外にある既存の注釈（`data/tennis_multiview/matches/match_001/` 配下の `ai_annotation/`、`human_annotation/point_outcome_review.json`）を読んでいないことを確認して報告してください。読んでいた場合は、その比較結果を根拠に使わず、親へ返してください。\n- 完成した試合ディレクトリに、ロックファイルと参照されない世代が無いこと、目録とチェックサムの検証が通ることも確認してください。\n\n## 併せて確認すること\n\n- #4033 の作業者が見つけた `player_identity` 段の停止（Issueコメントに記載）が、今のHEADで解消しているかを確認してください。\n- 公開repoです。選手名・ペア名（`match.json` の `sides` の値を含む）、ホームディレクトリの絶対パスを、Issue・PR・コメント・ログの引用に書かないでください。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "df0e8fda6ee04ae490e0d24f01673229",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=2e3e717ec665a922ccf8c4505d7e9366658d81c352b49a104fef7090e5955ae4; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "39afbb393c21422fb10729b4d1a9e092",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "bc8ecdc3a9d84e7686f5c056387de7a3",
+      "delegation": {
+        "key": "d-943e51bfa87c48708fbf932783811676",
+        "turn": 12
+      },
+      "issue": 3786,
+      "parent": 3780,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-09T02:54:06.038409+00:00"
+      },
+      "recorded_at": "2026-12-09T02:54:06.038424+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}
