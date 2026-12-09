@@ -8,6 +8,7 @@
 
 `verify_weights(model_id, checkpoint_root=..., format=...)` はファイル本体を
 照合し、`model_path`、`adapter_path`、照合済みの `sha256` とファイル別 SHA-256 を返す。
+登録簿の重みパスは、呼び出し側が指定する単一の `checkpoint_root` からの相対パス。
 `bf16` は統合重み、`lora` は未学習のベースと配信用 adapter、
 `lora-training-base` は学習時のベースと元の adapter を使用する。
 
@@ -32,13 +33,15 @@ A1 の ID は `candidate_id`、DB QA の ID は `variant_id`。DB QA の train �
 
 BF16 の照合値は [既存評価の重み識別子](../evaluation/model_files.py) と同じ。
 未学習版は Hub ファイル集合、統合版は Hub と統合済みの両ファイル集合を使う。
-各ファイルは実バイトから SHA-256 を計算する。配信用 adapter は
+各ディレクトリ内の隠しファイル・隠しディレクトリを除いた全ファイルの相対パスと、
+実バイトから計算した SHA-256 を照合に使う。配信用 adapter は
 `adapter_config.json` と `adapter_model.safetensors` の SHA-256 マップを
 キー順で JSON にした値を SHA-256 にする。
 A1 epoch-03 は当時の BF16 ファイル集合を再現するため
-`include_merge_metadata: false` を登録する。元の統合成果物には
-`merged_checkpoint.json` がなく、対応する学習 checkpoint は版ディレクトリの
-`checkpoint.json` で照合する。
+`include_merge_metadata: false` を登録する。meiji-ia の保管原本と同じ9ファイルで
+照合する。今回のローカル再現で追加された `merged_checkpoint.json` は
+BF16 ディレクトリ外に保管した。学習元は版ディレクトリ直下の `checkpoint.json` で照合する。
+現行形式の統合重みでは BF16 ディレクトリの `merged_checkpoint.json` も照合対象に含める。
 Run A の学習時ベースは混合 SFT の統合重み。Run A の
 `identity.base_checkpoint_sha256` は、その統合前の混合 SFT
 `checkpoint.json` を識別する。準備時はその SHA-256 と統合重みの識別子を照合する。
@@ -51,9 +54,24 @@ checkpoint_root=...)` が来歴カードを返す。`description` はモデル�
 設定、指標、成果物の SHA-256 を保持する。混合 SFT と Run A は照合済みの
 `checkpoint.json` を読み、`knowledge未記録` を表示する。
 
+## E: の正本を配信元に指定する
+
+配信には E: の storage tier ミラーの `ckpt/` を使う。エンジンと gateway の設定では
+同じ絶対パスを `checkpoint_root` に指定する。照合 CLI でも同じ値を明示する。
+指定先に登録ファイルが揃わない場合はエラーになる。
+
+```bash
+W=(.venv/bin/python -m src.tasks.event_vlm.serving)
+E_CHECKPOINT_ROOT="$(
+  set -o pipefail
+  tl storage-tier scan | jq -er '.mirror | strings | select(startswith("/")) | . + "/ckpt"'
+)" || exit 1
+"${W[@]}" verify --model-id m2-base --checkpoint-root "$E_CHECKPOINT_ROOT" --format bf16
+```
+
 ## 重みを準備する
 
-リポジトリのルートで実行する。`WEIGHT_STAGE` は E: の作業領域に置いた
+リポジトリのルートで前節の `W` を使う。`WEIGHT_STAGE` は E: の作業領域に用意した
 準備専用の checkpoint root。`HUB_SNAPSHOT` には固定 revision の取得済み
 snapshot を指定する。Hub の収集には `huggingface_hub.snapshot_download` に
 登録済みの `source.repo_id`、`source.revision`、`allow_patterns=source.files` を渡す。
@@ -61,7 +79,6 @@ snapshot を指定する。Hub の収集には `huggingface_hub.snapshot_downloa
 を使う。下記の統合コマンドは CPU で実行する。
 
 ```bash
-W=(.venv/bin/python -m src.tasks.event_vlm.serving)
 "${W[@]}" prepare --model-id m2-base --checkpoint-root "$WEIGHT_STAGE" \
   --hub-snapshot "$HUB_SNAPSHOT"
 
@@ -86,10 +103,11 @@ meiji-ia へ接続できなければ、そのモデルの配置を止めて親 I
 
 照合済みの版ディレクトリを E: の対応する `ckpt/<version>` に配置し、
 [storage tier の手順](../../../../.agents/ops/storage_tier/README.md#cli) に沿って
-`tl storage-tier index ckpt/<version>` で登録する。容量を確認して
-`hydrate` で D: の `ckpt/<version>` に配置し、`verify` でミラーを照合する。
-最後に両側で serving の `weights verify` を実行し、
-ファイルごとの SHA-256 とモデルの登録値を確認する。
+`tl storage-tier index ckpt/<version>` で登録する。`index` は tree SHA-256 を返し、
+監査ログに E: の照合を `verified`（`both_sides: false`）として記録する。
+再照合する場合は `tl storage-tier index --dry-run ckpt/<version>`
+の tree SHA-256 を登録時と比較する。最後に `verify` の `--checkpoint-root` へ
+`$E_CHECKPOINT_ROOT` を渡し、配信する形式ごとにファイルとモデルの SHA-256 を確認する。
 
 ## モデル・checkpoint・データセット版を追加する
 
@@ -97,16 +115,18 @@ meiji-ia へ接続できなければ、そのモデルの配置を止めて親 I
    リポジトリ、commit revision、使用するファイル集合を登録する。
    確定した学習 checkpoint には Drive のパスと ID、学習時ベースの
    `base_model_id` を指定する。Drive CLI の `download --verify` で取得後、
-   `weights fingerprint-adapter <取得先>` で `checkpoint.sha256` と
+   `"${W[@]}" fingerprint-adapter <取得先>` で `checkpoint.sha256` と
    `adapter.sha256` を得る。
 2. 既知の統合 SHA-256 があればその値で `prepare` を実行する。新規統合では
    作業用の登録簿に `merged.sha256: null` を設定し、
    `prepare --candidate --registry <作業用登録簿>` で候補を計算する。
-   出力の SHA-256 を照合証拠と共に登録し、`weights verify` を通してから配置する。
+   出力の SHA-256 を登録して `verify` で照合し、E: の正本へ配置・index した後、
+   `$E_CHECKPOINT_ROOT` から再照合する。
    学習時ベースにも adapter がある場合は、元の Hub を共通ベースにする
    連結 adapter とその `joined_adapter` の SHA-256 も登録する。
 3. 対応する knowledge ノードがあれば ID を指定し、来歴カードで同じ重みを参照することを確認する。
-   GRPO Run B は完成した世代を選び、`base_model_id: m2-base` で同じ手順を使える。
+   GRPO Run B は完成した世代を選び、`base_model_id: m2-base` を指定する。
+   `WEIGHT_STAGE` に照合済みの `event-vlm-m2-base-v1` を用意し、手順1・2で新しい版を登録する。
 4. データセットには版付き ID、`kind`、`version`、`data/` からの
    manifest パスと SHA-256、提供する split を追加する。
    A1 は SFT release の partition を、DB QA は v2/v3 manifest の

@@ -119,7 +119,15 @@ def _parser() -> argparse.ArgumentParser:
     prepare.add_argument("--merged-source", type=_project_path)
     prepare.add_argument("--candidate", action="store_true")
     verify = commands.add_parser("verify")
-    verify.add_argument("--checkpoint-root", type=_project_path, required=True)
+    verify.add_argument(
+        "--checkpoint-root",
+        type=_project_path,
+        required=True,
+        help=(
+            "Single root for all registered weights. "
+            "For serving, use the E: mirror's ckpt directory."
+        ),
+    )
     verify.add_argument(
         "--format", choices=("bf16", "lora", "lora-training-base"), default="bf16"
     )

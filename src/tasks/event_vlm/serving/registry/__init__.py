@@ -108,4 +108,5 @@ class Registry(RegistryRecord):
         checkpoint_root: Path,
         format: WeightFormat = "bf16",
     ) -> VerifiedWeights:
+        """Verify all registered weight paths against the caller's single root."""
         return verify_weights(self, model_id, checkpoint_root, format)
