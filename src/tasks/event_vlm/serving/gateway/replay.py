@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass
+from importlib import import_module
 from pathlib import Path
+from typing import Any
 
 from pydantic import TypeAdapter
 
@@ -18,6 +20,19 @@ M4_NODE = "run-i3506-m4-nonthinking-tool-val848"
 M5_NODE = "run-i3478-m5-thinking-tool-val848"
 BASE_NODE = "run-i3585-m2-a0-nonthinking-tool-val848"
 A1_NODE = "run-i3585-m2-a1-nonthinking-tool-val848"
+
+
+def evaluation_node(knowledge_root: Path, node_id: str) -> Any:
+    # The model registry supplies the common provenance reader.
+    try:
+        provenance = import_module("src.utils.provenance")
+    except ModuleNotFoundError as exc:
+        if exc.name != "src.utils.provenance":
+            raise
+        raise RuntimeError(
+            "Replay requires the serving provenance reader from #4068"
+        ) from exc
+    return provenance.load_node(knowledge_root, "event_vlm", node_id)
 
 
 def pinned_rows(raw: Path, sha256: str) -> list[RawPrediction]:
@@ -40,9 +55,7 @@ class Replay:
 
     @classmethod
     def load(cls, raw: Path, knowledge_root: Path, node_id: str) -> Replay:
-        from src.utils.provenance import load_node  # type: ignore[import-not-found]
-
-        node = load_node(knowledge_root, "event_vlm", node_id)
+        node = evaluation_node(knowledge_root, node_id)
         rows = pinned_rows(raw, node.artifacts["sha256"]["raw.jsonl"])
         expected = node.config["model_files_sha256"]
         if (

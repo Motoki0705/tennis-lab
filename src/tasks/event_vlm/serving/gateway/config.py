@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from functools import partial
+from importlib import import_module
 from pathlib import Path
 from typing import Any, Literal
 
@@ -61,16 +62,22 @@ def _qa_decoder(config: GatewayConfig) -> Callable[[QaRecord], tuple[VideoFrames
             "A registered DB QA release needs camera videos or a verified bundle"
         )
 
-    def decode(record: QaRecord) -> tuple[VideoFrames, ...]:
-        if record.split in bundles:
-            from src.tasks.event_vlm.db_qa.bundle import (  # type: ignore[import-not-found]
-                load_bundled_video_payloads,
-            )
+    bundle_loader = None
+    if bundles:
+        try:
+            module = import_module("src.tasks.event_vlm.db_qa.bundle")
+        except ModuleNotFoundError as exc:
+            if exc.name != "src.tasks.event_vlm.db_qa.bundle":
+                raise
+            raise RuntimeError(
+                "DB QA bundle configuration requires the loader from #4021"
+            ) from exc
+        bundle_loader = module.load_bundled_video_payloads
 
+    def decode(record: QaRecord) -> tuple[VideoFrames, ...]:
+        if bundle_loader is not None and record.split in bundles:
             root, manifest = bundles[record.split]
-            result: tuple[VideoFrames, ...] = load_bundled_video_payloads(
-                record, root, manifest
-            )
+            result: tuple[VideoFrames, ...] = bundle_loader(record, root, manifest)
             return result
         if config.db_qa_raw_videos is None:
             raise ValueError(f"No DB QA media for {record.split}")

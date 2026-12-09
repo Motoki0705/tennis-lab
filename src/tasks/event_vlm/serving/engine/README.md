@@ -12,9 +12,9 @@ uv venv --python 3.12 "$VLLM_ENV"
 uv pip install --python "$VLLM_ENV/bin/python" --torch-backend cu130 'vllm==0.34.0' av
 ```
 
-[登録簿](../registry/) が指定した配信用の重みを用意する。未学習 M2 の Hub revision
+登録簿が指定した配信用の重みを用意する。未学習 M2 の Hub revision
 は `851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a`。ローカルの registry に記したパスと
-SHA-256 を `verify_weights` で照合してからエンジンが起動する。
+SHA-256 を `verify_weights` で照合してからエンジンが起動する。 [登録簿と重み準備 #4068](https://github.com/Motoki0705/tennis-lab/issues/4068)
 
 ## エンジンを予約する
 
@@ -70,6 +70,7 @@ bundle がある場合は、`db_qa_bundles` に `train` または `val` ごと�
 の `sha256` を指定する。配信は [DB QA の bundle ローダー](../../db_qa/) を呼び出す。
 bundle の版を指定しない split では、`db_qa_raw_videos` のカメラ動画を使う。
 #3696 の保存済み評価と画素まで比較する場合はその run の bundle を指定する。
+この設定には [#4021 の bundle ローダー](https://github.com/Motoki0705/tennis-lab/pull/4021) が必要。
 
 `replay_root/m4/raw.jsonl` は #3506 の非思考 val 全件、`replay_root/m5/raw.jsonl` は
 #3478 の思考 val 全件。Drive の場所は各 knowledge ノードに記載されている。ロード時に

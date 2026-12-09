@@ -36,7 +36,7 @@ from .engine.launch import DEFAULT_RUNTIME, EngineLease
 from .gateway.app import _trace_messages
 from .gateway.config import GatewayConfig, build_samples, load_app
 from .gateway.engine import load_tokenizer
-from .gateway.replay import A1_NODE, BASE_NODE, pinned_rows
+from .gateway.replay import A1_NODE, BASE_NODE, evaluation_node, pinned_rows
 from .gateway.samples import (
     A1_DATASET,
     DB_QA_DATASET,
@@ -187,12 +187,10 @@ async def _request(
 def _reference_rows(
     config: Measurement, gateway: GatewayConfig, model_id: str
 ) -> dict[str, RawPrediction]:
-    from src.utils.provenance import load_node  # type: ignore[import-not-found]
-
     if config.references is None:
         raise ValueError("The suite requires saved evaluation references")
     node_id, artifact = REFERENCES[model_id]
-    node = load_node(gateway.knowledge_root, "event_vlm", node_id)
+    node = evaluation_node(gateway.knowledge_root, node_id)
     return {
         row.candidate_id: row
         for row in pinned_rows(
