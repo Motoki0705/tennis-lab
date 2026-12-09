@@ -1,0 +1,188 @@
+{
+  "candidate_manifests": 4,
+  "clips": [
+    "match_001/clip_000",
+    "match_001/clip_001",
+    "match_001/clip_033"
+  ],
+  "court_digest": "68fdda26458b52422346ffdb00ccfa80e4be9d9a91aa4f0567d2a14e646d42c0",
+  "drift_digest": "91004cc44a914e5980596e748dadc7d1c23a113d4ac5497fd3644d936bb33eab",
+  "implementation": "c1a8aad4f1f20aec9de16ace14006ccab944df189a844d38de7f46bc76370d21",
+  "per_clip_camera": {
+    "match_001/clip_000": {
+      "cam0": {
+        "common": "accepted",
+        "frames": [
+          35,
+          106,
+          248,
+          284,
+          319
+        ],
+        "max_measured_displacement_px": 0.693802044766601,
+        "measurement": "ok",
+        "reason": null,
+        "status": "ok"
+      },
+      "cam1": {
+        "common": "accepted",
+        "frames": [
+          35,
+          106,
+          248,
+          284,
+          319
+        ],
+        "max_measured_displacement_px": 1.0831309193195433,
+        "measurement": "ok",
+        "reason": null,
+        "status": "ok"
+      },
+      "cam2": {
+        "common": "accepted",
+        "frames": [
+          35,
+          106,
+          248,
+          284,
+          319
+        ],
+        "max_measured_displacement_px": 0.6712374173843043,
+        "measurement": "ok",
+        "reason": null,
+        "status": "ok"
+      },
+      "cam3": {
+        "common": "accepted",
+        "frames": [
+          35,
+          106,
+          248,
+          284,
+          319
+        ],
+        "max_measured_displacement_px": 1.1135712005777347,
+        "measurement": "ok",
+        "reason": null,
+        "status": "ok"
+      }
+    },
+    "match_001/clip_001": {
+      "cam0": {
+        "common": "accepted",
+        "frames": [
+          56,
+          168,
+          392,
+          448,
+          504
+        ],
+        "max_measured_displacement_px": 0.6326654764749956,
+        "measurement": "failed",
+        "reason": "drift_unobservable",
+        "status": "warning"
+      },
+      "cam1": {
+        "common": "accepted",
+        "frames": [
+          56,
+          168,
+          392,
+          448,
+          504
+        ],
+        "max_measured_displacement_px": 1.3189697924108759,
+        "measurement": "failed",
+        "reason": "drift_unobservable",
+        "status": "warning"
+      },
+      "cam2": {
+        "common": "accepted",
+        "frames": [
+          56,
+          168,
+          392,
+          448,
+          504
+        ],
+        "max_measured_displacement_px": 1.123481077481631,
+        "measurement": "ok",
+        "reason": null,
+        "status": "ok"
+      },
+      "cam3": {
+        "common": "accepted",
+        "frames": [
+          56,
+          168,
+          392,
+          448,
+          504
+        ],
+        "max_measured_displacement_px": 1.6981740460381733,
+        "measurement": "failed",
+        "reason": "drift_unobservable",
+        "status": "warning"
+      }
+    },
+    "match_001/clip_033": {
+      "cam0": {
+        "common": "accepted",
+        "frames": [
+          41,
+          124,
+          289,
+          331,
+          372
+        ],
+        "max_measured_displacement_px": 0.6889995019979118,
+        "measurement": "failed",
+        "reason": "drift_unobservable",
+        "status": "warning"
+      },
+      "cam1": {
+        "common": "accepted",
+        "frames": [
+          41,
+          124,
+          289,
+          331,
+          372
+        ],
+        "max_measured_displacement_px": 3.7594524543140437,
+        "measurement": "ok",
+        "reason": null,
+        "status": "ok"
+      },
+      "cam2": {
+        "common": "accepted",
+        "frames": [
+          41,
+          124,
+          289,
+          331,
+          372
+        ],
+        "max_measured_displacement_px": 1.2382505268769197,
+        "measurement": "failed",
+        "reason": "drift_unobservable",
+        "status": "warning"
+      },
+      "cam3": {
+        "common": "accepted",
+        "frames": [
+          41,
+          124,
+          289,
+          331,
+          372
+        ],
+        "max_measured_displacement_px": 6.326345945246876,
+        "measurement": "warning",
+        "reason": "camera_moved_possible",
+        "status": "warning"
+      }
+    }
+  },
+  "status": "passed"
+}
