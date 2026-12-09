@@ -310,7 +310,7 @@ def test_document_only_papers_reject_old_storage_and_require_metadata(tmp_path: 
     seed_registry(tmp_path, active("topic"))
     common = ("--title", "Paper", "--authors", "Author", "--summary", "Contribution", "--reason", "Research question", "--tasks", "topic", "--source", "https://arxiv.org/abs/2401.00001v1")
     run(tmp_path, "kg_papers.py", "--id", "paper-2024-meta", *common)
-    note = tmp_path / "Papers/paper-2024-meta/paper.md"
+    note = tmp_path / "Papers/human/paper-2024-meta/paper.md"
     assert sorted(p.name for p in note.parent.iterdir()) == ["paper.md"]
     assert {"pdf", "sha256", "license"}.isdisjoint(yaml.safe_load(note.read_text().split("---", 2)[1]))
     node(tmp_path, "run-cite", "topic", "--papers", "paper-2024-meta")
