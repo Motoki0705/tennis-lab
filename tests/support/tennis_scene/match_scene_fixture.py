@@ -22,6 +22,7 @@ def place_scene(
     row: dict[str, Any],
     *,
     links_sha256: str | None = None,
+    point_outcome: dict[str, Any] | None = None,
 ) -> None:
     """Use the fixture's event arrays in a match-scoped index and publication marker."""
     clip_data = json.loads((seed / row["clip_json"]["path"]).read_bytes())
@@ -64,7 +65,9 @@ def place_scene(
         "media_sha256": media_digests, "player_hint_camera": "cam0",
         "events": [{**item, "cameras": ["cam0"], "evidence": "Fixture contact."} for item in evidence["events"]],
         "excluded_events": evidence["excluded_events"], "unlabelable": evidence["unlabelable"],
-        "point_outcome": {"created_by": "fixture", "terminal_cause": "unknown", "serve_attempts": []},
+        "point_outcome": point_outcome if point_outcome is not None else {
+            "created_by": "fixture", "terminal_cause": "unknown", "serve_attempts": [],
+        },
     })
     refs: dict[str, dict[str, Any]] = {}
 

@@ -191,6 +191,7 @@ def make_identity_fixture(
     damage: str | None = None,
     court_gap: bool = False,
     automatic_only: bool = False,
+    point_outcomes: dict[str, dict[str, Any]] | None = None,
 ) -> Path:
     root = inputs.data_root / "identity-scene-seed"
     copytree(inputs.scene_seed, root)
@@ -261,7 +262,8 @@ def make_identity_fixture(
         (sidecars / path.name).write_bytes(path.read_bytes())
     tracked_refs = {}
     for clip in clips:
-        place_scene(root, layout, clip, links_sha256=links_sha)
+        point = None if point_outcomes is None else point_outcomes[clip["clip_id"]]
+        place_scene(root, layout, clip, links_sha256=links_sha, point_outcome=point)
         name = clip["clip_id"].split("/")[1]
         scene = layout.clip_scene_dir(name)
         index = scene / "scene.json"

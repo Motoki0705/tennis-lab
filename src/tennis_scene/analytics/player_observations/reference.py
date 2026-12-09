@@ -188,7 +188,7 @@ def build_references(
         contexts = legal[cid]
         terminal_point = terminal.points[cid]
         a_end: CourtEnd | None = None
-        if terminal_point.winner_consistency == "consistent":
+        if terminal_point.winner_consistency == "consistent" and terminal_point.winner_side is not None:
             sign = (
                 terminal_point.winner_side
                 if score.winner == "A"

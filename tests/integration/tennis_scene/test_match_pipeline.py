@@ -25,6 +25,7 @@ from src.tasks.court_detection.inference import regions
 from src.tennis_scene.analytics.ingest.match_reader import read_annotated_match
 from src.tennis_scene.ball_events.annotation import read_event_annotation
 from src.tennis_scene.ball_positions import MatchBallPositions
+from src.tennis_scene.human_annotation.point_outcome_review import build_review
 from src.tennis_scene.human_annotation.project import (
     Clip,
     ClipScore,
@@ -32,14 +33,18 @@ from src.tennis_scene.human_annotation.project import (
     HumanAnnotationProject,
     MatchSettings,
 )
-from src.tennis_scene.human_annotation.storage import save_annotation
+from src.tennis_scene.human_annotation.storage import (
+    StaleAnnotationError,
+    save_annotation,
+)
 from src.tennis_scene.match_layout import MatchLayout
 from src.tennis_scene.match_manifest import verify_match_manifest
 from src.tennis_scene.match_pipeline import __main__ as command
 from src.tennis_scene.match_pipeline import ai_annotation, publication
 from src.tennis_scene.match_pipeline import geometry as geometry_stage
+from src.tennis_scene.match_pipeline import inputs as input_stage
 from src.tennis_scene.match_pipeline.deadline import supervise
-from src.tennis_scene.match_pipeline.progress import StageResult
+from src.tennis_scene.match_pipeline.progress import MatchProgress, StageResult
 from src.tennis_scene.pipeline.components.events.event_detection import (
     EventDetectionConfig,
 )
@@ -64,6 +69,7 @@ from src.utils.io import json_value, write_json_atomic
 from src.utils.tennis_rules import ScoringRules
 from src.utils.tennis_scoring import ScoreCount
 from src.utils.video import VideoWriter, read_video_frame
+from tests.support.tennis_scene.video_dataset import write_clip_metadata
 from tests.unit.tasks.court_detection.inference.test_unified_predictor import (
     geometry_prediction,
 )
@@ -654,6 +660,110 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
     output.clip_video(CLIP, "cam2").write_bytes(b"changed")
     assert command.main(args) == 1
     assert attempts == {CLIP: 3, CLIPS[1]: 2, CLIPS[2]: 1}
+
+
+@pytest.mark.parametrize("edited", [False, True], ids=["identical", "edited"])
+def test_resume_after_saving_match_inputs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, edited: bool
+) -> None:
+    source, output = (
+        MatchLayout(tmp_path / name / "match_001") for name in ("source", "output")
+    )
+    _source(source)
+    output.root.mkdir(parents=True)
+    project, files = input_stage.input_snapshot(source, None)
+    path = tmp_path / "progress.json"
+    identity = {"inputs": files}
+    state = MatchProgress(path, tmp_path, identity)
+
+    def prepare() -> StageResult:
+        result: StageResult = input_stage.prepare_inputs(source, output, project, files)
+        return result
+
+    def interrupt_after_save(*args, **kwargs):
+        save_annotation(*args, **kwargs)
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patch:
+        patch.setattr(input_stage, "save_annotation", interrupt_after_save)
+        with pytest.raises(KeyboardInterrupt):
+            state.run("match_inputs", prepare)
+    assert not state.complete("match_inputs")
+    if edited:
+        document = json.loads(output.match_json.read_bytes())
+        write_json_atomic(output.match_json, {**document, "venue": "Edited"})
+    saved = {path: path.read_bytes() for path in output.annotation_files}
+    state = MatchProgress(path, tmp_path, identity)
+    if edited:
+        with pytest.raises(StaleAnnotationError):
+            state.run("match_inputs", prepare)
+    else:
+        state.run("match_inputs", prepare)
+        assert state.complete("match_inputs")
+        assert output.evaluation_splits_json.is_file()
+    assert {path: path.read_bytes() for path in output.annotation_files} == saved
+
+
+def test_review_video_contains_all_five_synchronized_views(tmp_path: Path) -> None:
+    layout = MatchLayout(tmp_path / "match_001")
+    clip_id = layout.clip_id(CLIP)
+    write_clip_metadata(layout.root, clip_id, frames=3, cameras=5, width=32, height=24)
+    camera_ids = tuple(f"cam{index}" for index in range(5))
+    hashes = {}
+    for index, camera in enumerate(camera_ids):
+        path = layout.clip_video(CLIP, camera)
+        path.parent.mkdir(exist_ok=True)
+        with VideoWriter(path, fps=30) as writer:
+            for frame in range(3):
+                writer.write_frame(
+                    np.full((24, 32, 3), 30 * (index + 1) + 15 * frame, np.uint8)
+                )
+        hashes[camera] = dual_sha256(path)
+    write_json_atomic(
+        layout.ball_events_json(CLIP),
+        {
+            "schema_version": 1,
+            "clip_id": clip_id,
+            "created_by": "fixture",
+            "fps": 30.0,
+            "num_frames": 3,
+            "media_sha256": hashes,
+            "player_hint_camera": None,
+            "events": [],
+            "excluded_events": [],
+            "unlabelable": [],
+            "point_outcome": {
+                "created_by": "fixture",
+                "protocol": "test",
+                "terminal_cause": "unknown",
+                "terminal_event_id": None,
+                "deciding_contact_event_id": None,
+                "serve_attempts": [],
+                "evidence": {"cameras": [], "frames": [1]},
+            },
+        },
+    )
+    write_json_atomic(
+        layout.point_outcome_review_json,
+        {
+            "schema_version": 1,
+            "created_by": "human",
+            "match_id": layout.match_id,
+            "rounds": [],
+        },
+    )
+
+    page = build_review(layout, tmp_path / "review")
+    assert page.is_file()
+    video = page.parent / f"{CLIP}.mp4"
+    frame = read_video_frame(video, 1)
+    assert frame.original_size == (1440, 540)
+    positions = [(135, 240), (135, 720), (135, 1200), (405, 240), (405, 720)]
+    np.testing.assert_allclose(
+        [float(frame.frame[y, x, 0]) for y, x in positions],
+        [45, 75, 105, 135, 165],
+        atol=3,
+    )
 
 
 def test_stage_deadline_records_timed_out_worker(tmp_path: Path) -> None:
