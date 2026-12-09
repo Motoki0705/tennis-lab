@@ -1,0 +1,138 @@
+# ローカル配信と忠実度照合
+
+## 実行環境
+
+repo の `.venv` は gateway とデータの組み立てに使う。WSL2 の RTX 5060 Ti 用の
+[vLLM 0.34.0 CUDA 13.0 wheel](https://github.com/vllm-project/vllm/releases/tag/v0.34.0)
+は、worktree の外の `~/.local/share/tennis-lab/vllm-0.34.0` に入れる。
+
+```bash
+VLLM_ENV="$HOME/.local/share/tennis-lab/vllm-0.34.0"
+uv venv --python 3.12 "$VLLM_ENV"
+uv pip install --python "$VLLM_ENV/bin/python" --torch-backend cu130 'vllm==0.34.0' av
+```
+
+[登録簿](../registry/) が指定した配信用の重みを用意する。未学習 M2 の Hub revision
+は `851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a`。ローカルの registry に記したパスと
+SHA-256 を `verify_weights` で照合してからエンジンが起動する。
+
+## エンジンを予約する
+
+`engine.json` では登録簿と checkpoint root を指定する。
+
+```json
+{
+  "schema_version": 1,
+  "registry": "/path/to/mvp.json",
+  "checkpoint_root": "/path/to/ckpt",
+  "weight_format": "bf16",
+  "models": ["m2-base"]
+}
+```
+
+`bf16` は選んだ1モデル、`lora` は共通の未学習 M2 と選んだ adapter を配信する。
+`lora-training-base` は `m2-grpo-runA-e01` とその起点の統合混合SFTモデルを配信する。
+モデルごとの許可形式と起動時の最大長、動画、parser、LoRA の設定は
+[profiles.json](profiles.json) にある。
+
+```bash
+.venv/bin/python -m src.tasks.event_vlm.serving.engine enqueue \
+  --plan "$RUN_ROOT/engine.json" --lease "$RUN_ROOT/engine-ready.json" \
+  --duration 600 --port 8001
+```
+
+GPU の排他枠 `all` を共有 queue に予約する。制限時間には重みの照合と起動を含む。
+`engine_ready` の時点で `127.0.0.1:8001` が開き、制限時間で vLLM に TERM が送られる。
+queue は同じプロセスグループの終了を確認して枠を解放する。開始・停止と SHA-256 は
+queue ログに記録される。`engine-ready.json` は gateway が同じ vLLM を識別するために使う。
+
+## gateway を起動する
+
+```json
+{
+  "schema_version": 1,
+  "registry": "/path/to/mvp.json",
+  "checkpoint_root": "/path/to/ckpt",
+  "data_root": "/path/to/data",
+  "a1_inputs": "/path/to/data/event_vlm",
+  "db_qa_raw_videos": "/path/to/match/raw",
+  "knowledge_root": "knowledge",
+  "replay_root": "/path/to/replays",
+  "lease": "/path/to/run/engine-ready.json",
+  "journal": "/path/to/run/requests.jsonl",
+  "previews": "/path/to/run/previews",
+  "port": 8000
+}
+```
+
+`a1_inputs` は SFT リリースが参照する明治の短窓の親ディレクトリ。DB QA の固定 JPEG
+bundle がある場合は、`db_qa_bundles` に `train` または `val` ごとの `root` と manifest
+の `sha256` を指定する。配信は [DB QA の bundle ローダー](../../db_qa/) を呼び出す。
+bundle の版を指定しない split では、`db_qa_raw_videos` のカメラ動画を使う。
+#3696 の保存済み評価と画素まで比較する場合はその run の bundle を指定する。
+
+`replay_root/m4/raw.jsonl` は #3506 の非思考 val 全件、`replay_root/m5/raw.jsonl` は
+#3478 の思考 val 全件。Drive の場所は各 knowledge ノードに記載されている。ロード時に
+そのノードの SHA-256 を照合する。リプレイだけを使うときは `live_models` を `[]` にする。
+
+- M4 の非思考 run。[knowledge](../../../../../knowledge/nodes/event_vlm/000030-run-i3506-m4-nonthinking-tool-val848.md)
+- M5 の思考 run。[knowledge](../../../../../knowledge/nodes/event_vlm/000037-run-i3478-m5-thinking-tool-val848.md)
+
+```bash
+.venv/bin/python -m src.tasks.event_vlm.serving.gateway --config "$RUN_ROOT/gateway.json"
+```
+
+別の端末で `curl http://127.0.0.1:8000/v1/models` を実行すると登録モデルを確認できる。
+
+クライアントの API base URL は `http://127.0.0.1:8000/v1`。チャット欄に
+`/sample val <sample_id>` を送る。別の登録データセットは
+`/sample <dataset_id> <split> <sample_id>` で選ぶ。サンプルに対する1回の比較として
+受け付ける。DB QA では `meiji-db-qa-v2-3696` を指定する。
+
+```bash
+curl -s http://127.0.0.1:8000/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"m2-base","messages":[{"role":"user","content":"/sample val video_000/clip_023/oracle_gt/e025"}],"stream":false}'
+```
+
+条件を変えるときは `tennis_lab` に `enable_thinking`、`show_upstream_kind`、
+`answer_format`、`temperature`、`top_p`、`top_k`、`seed`、`max_new_tokens` を指定する。
+`answer_format` は A1 で `free`・`clarified`・`tool_call` を受け付ける。DB QA の列挙・
+件数・秒数の設問は `free`。応答の末尾および `tennis_lab` と JSONL log に条件名が入る。
+`stream:true` で SSE を使う。思考は `reasoning_content`、採点と映像リンクは `content`
+に入る。モデルが受け取った RGB フレームの時刻を使い、動画アイテムごとに MP4 を配信する。
+
+## 照合
+
+下記の設定を `measure.json` に保存して、エンジンの `enqueue` に
+`--measure "$RUN_ROOT/measure.json"` を追加する。計測は同じ排他 GPU job で実行する。
+
+```json
+{
+  "schema_version": 1,
+  "gateway": "/path/to/run/gateway.json",
+  "output": "/path/to/run/fidelity",
+  "models": ["m2-base"],
+  "suite": "golden",
+  "references": "/path/to/references"
+}
+```
+
+`golden` は [固定10件](../golden.json) の既定条件を、オンライン経路の実際の prompt ID と
+`LLM.chat` のオフライン renderer で比較する。出力には候補ごとの入力長、不一致の token
+位置、教師と生成出力、重みの SHA-256、初回要求と起動の時間、VRAM、ローカルファイルの
+論理バイト数が入る。RL の greedy 出力は温度を0にした追加の条件で取得する。
+
+`parity64` は A1 val の64件を評価コードの既定の方法で選ぶ。`references` に
+`m2-base/raw.jsonl` と `m2-a1-e03/raw.jsonl` を配置する。参照は knowledge の
+`run-i3585-m2-a0-nonthinking-tool-val848` と
+`run-i3585-m2-a1-nonthinking-tool-val848` の epoch-03。出力する2つの JSONL を
+既存の `evaluation compare` に渡せる。照合 JSON には厳格採点の不一致 ID も入る。
+
+```bash
+.venv/bin/python -m src.tasks.event_vlm.serving.fidelity compare-formats \
+  --output "$RUN_ROOT/formats.json" "$RUN_ROOT"/*/*-golden.json
+```
+
+配信形式の比較は同じモデルの BF16 記録を基準にする。L0 の配信重みの固定と、BF16 と
+同じ SHA-256 かを別々に記録する。L3 は厳格採点と生出力の一致件数を記録する。
