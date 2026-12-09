@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import subprocess
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -75,6 +77,10 @@ def calls(match: MatchLayout, monkeypatch: pytest.MonkeyPatch) -> list[str]:
             return run_system(argv, **kwargs)
         _, _, _, command, *args = argv
         log.append(command)
+        if command == "audit":
+            with redirect_stdout(StringIO()) as capture:
+                code = analytics_main([command, *args])
+            return subprocess.CompletedProcess(argv, code, capture.getvalue().encode(), b"")
         if command == "db":
             stdout = (
                 b"" if args == ["upgrade"] else b"No new upgrade operations detected.\n"
@@ -258,6 +264,57 @@ def test_annotation_only_requires_an_explicit_policy_and_does_not_use_reviewed_s
     assert report["fact_policy_selection"] == "strict"
     assert not (output / "reviewed_sequence").exists()
     assert "positioning" not in calls
+
+
+def test_score_gap_holds_reviewed_build_and_leaves_annotated_sequence_available(
+    match: MatchLayout,
+    tmp_path: Path,
+    calls: list[str],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    document = json.loads(match.score_json.read_bytes())
+    document["scores"]["clip_030"]["before"]["points"] = [2, 1]
+    write_json_atomic(match.score_json, document)
+    generate_match_manifest(match.root)
+    audit = ["audit", "--match-directory", str(match.root)]
+    assert analytics_main(audit) == 1
+    assert "clip_030: score chain or server order" in capsys.readouterr().err
+
+    output = tmp_path / "statistics"
+    strict = PolicyChoice("strict")
+    reviewed = build_match_analytics(
+        match.root, output, choice=strict, database_lifetime="cleanup"
+    )
+    folder = output / "reviewed_sequence"
+    audit_receipt = json.loads((folder / "ingest-audit.json").read_bytes())
+    assert reviewed["status"] == "waiting_for_input"
+    assert reviewed["stage"] == "outcome-gt"
+    assert reviewed["reason"] == audit_receipt["reason"]
+    assert "Publish the corrected inputs" in reviewed["resume"]
+    assert audit_receipt["reason_code"] == "human_score_chain_mismatch"
+    assert audit_receipt["clip_id"] == "match_001/clip_030"
+    state = json.loads((folder / "progress.json").read_bytes())
+    assert state["stages"]["identity"]["status"] == "complete"
+    assert state["stages"]["statistics"]["status"] == "not_run"
+    assert not (folder / "statistics.json").exists()
+    assert "outcome-gt" not in calls
+
+    annotated = build_match_analytics(
+        match.root,
+        output,
+        mode="annotated_sequence",
+        choice=strict,
+        database_lifetime="cleanup",
+    )
+    folder = output / "annotated_sequence"
+    assert annotated["status"] == "complete"
+    assert json.loads((folder / "ingest-audit.json").read_bytes()) == audit_receipt
+    state = json.loads((folder / "progress.json").read_bytes())
+    assert state["stages"]["outcome-gt"]["status"] == "not_run"
+    report = json.loads((folder / "statistics.json").read_bytes())
+    assert report["mode"] == "annotated_sequence"
+    assert report["outcome_gt_policy"] is None
+    assert "outcome-gt" not in calls
 
 
 def test_analytics_refuses_mutated_match_files_before_resuming(

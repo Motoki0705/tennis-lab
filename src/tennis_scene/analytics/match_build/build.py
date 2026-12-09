@@ -379,7 +379,7 @@ def _select_policy(
     scope: _Sequence,
     inventory: MatchInventory,
     mode: str,
-    terminal_gt: str,
+    terminal_gt: str | None,
     choice: PolicyChoice | None,
 ) -> tuple[Path | None, str | None]:
     if choice is None:
@@ -421,6 +421,8 @@ def _select_policy(
                 f"Independent reference is missing: {layout.relative(reference)}",
                 f"{_POLICY_HELP}. Use a new output for a different evaluated release",
             )
+    if terminal_gt is None:
+        raise ValueError("Fact policy derivation requires stored outcome references")
     audit = commands.run(
         "fact-audit",
         "facts",
@@ -470,7 +472,7 @@ def _statistics(
     commands: _Commands,
     scope: _Sequence,
     mode: str,
-    terminal_gt: str,
+    terminal_gt: str | None,
     choice: PolicyChoice,
     policy: Path | None,
     digest: str | None,
@@ -491,7 +493,11 @@ def _statistics(
                 "The generated statistics do not match the requested mode, policy or clip count"
             )
 
-    gt = _reviewed_gt(terminal_gt) if mode == REVIEWED_SEQUENCE else ()
+    gt: tuple[str, ...] = ()
+    if mode == REVIEWED_SEQUENCE:
+        if terminal_gt is None:
+            raise ValueError("Reviewed statistics require stored outcome references")
+        gt = _reviewed_gt(terminal_gt)
     policy_args = ("--fact-policy", _local(policy)) if policy is not None else ()
     report = commands.run(
         "statistics",
@@ -650,6 +656,43 @@ def _close_database(out: Path, progress: _Progress) -> None:
     write_json_atomic(out / "database.json", record)
 
 
+def _prepare_outcome_reference(
+    commands: _Commands,
+    scope: _Sequence,
+    inventory: MatchInventory,
+    *,
+    mode: str,
+    derive: bool,
+    score_audit: dict[str, Any],
+    progress: _Progress,
+) -> str | None:
+    if mode != REVIEWED_SEQUENCE and not derive:
+        progress.stage(
+            "outcome-gt",
+            "not_run",
+            reason="Annotation-only statistics use the observed sequence",
+        )
+        return None
+    if score_audit.get("status") == "waiting_for_input":
+        raise _InputWait("outcome-gt", score_audit["reason"], score_audit["resume"])
+    review = inventory.layout.relative(inventory.layout.point_outcome_review_json)
+    if review not in inventory.checksums:
+        raise _InputWait("outcome-gt", f"{review} is missing", f"Save {review} and rerun")
+    gt = commands.run("outcome-gt", "outcome-gt", "store", *scope.ingest_args)
+    digest: str = gt["gt_sha256"]
+    if mode == REVIEWED_SEQUENCE:
+        if not any(gt["label_source_kinds"].get(source, 0) for source in _REVIEWED_SOURCES):
+            raise _InputWait(
+                "positioning", "No point outcome has a human review",
+                f"Save {review} with the point outcome review tool and rerun the same command",
+            )
+        commands.run(
+            "positioning", "positioning", "--match-directory", scope.match,
+            *scope.match_args, *_reviewed_gt(digest),
+        )
+    return digest
+
+
 def _run_managed(
     inventory: MatchInventory,
     out: Path,
@@ -700,7 +743,9 @@ def _run_managed(
             _local(inventory.layout.root),
             "--manifest-sha256",
             inventory.manifest_sha256,
+            "--report-score-chain-hold",
         )
+    score_audit = json.loads((out / "ingest-audit.json").read_bytes())
     spec = _spec(match_id, secrets.token_hex(16))
     record: dict[str, Any] = {"instance": spec.instance, "state": "provisioning"}
     progress.document["database"] = record
@@ -712,31 +757,15 @@ def _run_managed(
         progress.save()
         write_json_atomic(out / "database.json", record)
         scope = _prepare(commands, database, inventory)
-        review = inventory.layout.relative(inventory.layout.point_outcome_review_json)
-        if review not in inventory.checksums:
-            raise _InputWait(
-                "outcome-gt", f"{review} is missing", f"Save {review} and rerun"
-            )
-        gt = commands.run("outcome-gt", "outcome-gt", "store", *scope.ingest_args)
-        if mode == REVIEWED_SEQUENCE:
-            if not any(
-                gt["label_source_kinds"].get(source, 0) for source in _REVIEWED_SOURCES
-            ):
-                raise _InputWait(
-                    "positioning",
-                    "No point outcome has a human review",
-                    f"Save {review} with the point outcome review tool and rerun the same command",
-                )
-            commands.run(
-                "positioning",
-                "positioning",
-                "--match-directory",
-                scope.match,
-                *scope.match_args,
-                *_reviewed_gt(gt["gt_sha256"]),
-            )
+        terminal_gt = _prepare_outcome_reference(
+            commands, scope, inventory,
+            mode=mode,
+            derive=choice is not None and choice.selection == "derive",
+            score_audit=score_audit,
+            progress=progress,
+        )
         policy, digest = _select_policy(
-            commands, scope, inventory, mode, gt["gt_sha256"], choice
+            commands, scope, inventory, mode, terminal_gt, choice
         )
         assert choice is not None
         current = read_match_inventory(
@@ -744,12 +773,16 @@ def _run_managed(
         )
         if current.checksums_sha256 != inventory.checksums_sha256:
             raise ValueError("The match inventory changed during the statistics build")
-        current.verify_file(current.layout.point_outcome_review_json)
+        review = current.layout.point_outcome_review_json
+        if current.layout.relative(review) in current.checksums:
+            current.verify_file(review)
+        elif review.exists():
+            raise ValueError("The point outcome review changed during statistics generation")
         result = _statistics(
             commands,
             scope,
             mode,
-            gt["gt_sha256"],
+            terminal_gt,
             choice,
             policy,
             digest,

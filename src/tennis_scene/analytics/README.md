@@ -225,8 +225,13 @@ and stored point outcomes. The default `reviewed_sequence` mode uses high-confid
 input wait after storing the outcomes. Save
 [`human_annotation/point_outcome_review.json`](../human_annotation/README.md#ポイント終了原因の確認)
 and rerun the same command. The builder validates the review and republishes `SHA256SUMS`
-only after checking that every other checksum matches. For explicitly annotation-only statistics
-pass `--mode annotated_sequence`. Its output uses annotation and inference provenance.
+only after checking that every other checksum matches. Review mode also waits if the human
+score chain breaks, including after selecting nonconsecutive clips. The ingest audit
+identifies the clip. Confirm the intervening points and the score and server order in
+Human Annotation, then publish the corrected inputs and use a new statistics output.
+For explicitly annotation-only statistics, pass `--mode annotated_sequence`. With a strict
+or supplied policy, it uses the observed sequence and records annotation and inference
+provenance. A score-chain wait remains visible in the ingest audit.
 
 Choose one reading explicitly with `--strict`, `--fact-policy FILE` for a policy audited
 for the selected mode and release, or `--derive-fact-policy` to audit and derive it in the same

@@ -78,6 +78,11 @@ def add_commands(
             parser.add_argument("--sequence-player-output", type=Path, help="export the generated player observations")
         else:
             parser.add_argument("--format", choices=("json", "csv"), default="json")
+            parser.add_argument(
+                "--report-score-chain-hold",
+                action="store_true",
+                help="Record a score chain mismatch as a JSON input wait",
+            )
 
 
 def _validate_ingest_options(args: argparse.Namespace) -> None:
@@ -166,7 +171,10 @@ def run(args: argparse.Namespace) -> None:
         write_audit,
     )
     from src.tennis_scene.analytics.ingest.match_reader import read_annotated_match
-    from src.tennis_scene.analytics.ingest.score_adapter import read_scores
+    from src.tennis_scene.analytics.ingest.score_adapter import (
+        ScoreChainMismatch,
+        read_scores,
+    )
     from src.tennis_scene.analytics.ingest.store import persist_ingest
     from src.tennis_scene.analytics.ingest.supplement import read_supplement
 
@@ -175,7 +183,32 @@ def run(args: argparse.Namespace) -> None:
     for path in layout.annotation_files:
         inventory.verify_file(path)
     release = read_annotated_match(layout.root, manifest_sha256=inventory.manifest_sha256)
-    video = read_scores(release, layout.root, resolver, annotation_sha256=args.annotation_sha256)
+    report_hold = args.command == "audit" and args.report_score_chain_hold
+    if report_hold and args.format != "json":
+        raise ValueError("--report-score-chain-hold requires JSON output")
+    try:
+        video = read_scores(
+            release, layout.root, resolver, annotation_sha256=args.annotation_sha256
+        )
+    except ScoreChainMismatch as error:
+        if not report_hold:
+            raise
+        write_json(
+            sys.stdout,
+            {
+                "status": "waiting_for_input",
+                "reason_code": "human_score_chain_mismatch",
+                "reason": str(error),
+                "clip_id": layout.clip_id(error.clip_name),
+                "manifest_sha256": inventory.manifest_sha256,
+                "resume": (
+                    "Confirm the intervening points and the score and server order "
+                    "in Human Annotation. Publish the corrected inputs to a new "
+                    "match and use a new statistics output."
+                ),
+            },
+        )
+        return
     batch = prepare_ingest(video, *read_supplement(args.manual_supplement))
     if args.command == "audit":
         write_audit(sys.stdout, audit_report(batch), args.format)

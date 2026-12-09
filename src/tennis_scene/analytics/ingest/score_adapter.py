@@ -27,6 +27,18 @@ from src.utils.tennis_scoring import ScoreCount, advance_point, match_over
 
 TIME_TOLERANCE_SEC = 1e-9
 POINT_KEY = "point"
+
+
+class ScoreChainMismatch(ValueError):
+    """A confirmed point disagrees with the preceding score or server."""
+
+    def __init__(self, clip_name: str) -> None:
+        super().__init__(
+            f"{clip_name}: score chain or server order disagrees with the previous point"
+        )
+        self.clip_name = clip_name
+
+
 @dataclass(frozen=True)
 class PointIdentityHold:
     reason: str
@@ -251,9 +263,7 @@ def _validate_chain(
             or view["discontinuous"]
             or view["expected_server"] is not None
         ):
-            raise ValueError(
-                f"{clip.name}: score chain or server order disagrees with the previous point"
-            )
+            raise ScoreChainMismatch(clip.name)
         assert score.before is not None and score.winner is not None
         current = advance_point(match.rules, score.before, score.winner)
         after[clip.name] = current
