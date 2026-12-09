@@ -69,10 +69,10 @@ def video_inputs(source: ClipSource, match_id: str) -> tuple[LocalVideoInput, ..
                             "track_id": "play-ball",
                         },
                         "frame_range": {"start": 0, "stop": source.num_frames},
-                        "frames": [
+                        "frames": tuple(
                             {"frame_index": index, "pts": pts}
                             for index, pts in enumerate(timeline.pts)
-                        ],
+                        ),
                     }
                 ),
             )

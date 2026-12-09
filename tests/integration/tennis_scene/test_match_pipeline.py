@@ -7,6 +7,7 @@ import json
 import shutil
 import sys
 from dataclasses import replace
+from fractions import Fraction
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -28,6 +29,7 @@ from src.tennis_scene.human_annotation.storage import save_annotation
 from src.tennis_scene.match_layout import MatchLayout
 from src.tennis_scene.match_manifest import verify_match_manifest
 from src.tennis_scene.match_pipeline import __main__ as command
+from src.tennis_scene.match_pipeline import ball as ball_stage
 from src.tennis_scene.match_pipeline import events as event_stage
 from src.tennis_scene.match_pipeline import geometry as geometry_stage
 from src.tennis_scene.match_pipeline import publication
@@ -347,6 +349,18 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
 
     def ball(layout, clip_source, **_kwargs) -> StageResult:
         calls.append("annotate_ball")
+        inputs = ball_stage.video_inputs(clip_source, layout.match_id)
+        assert tuple(item.annotation.source.camera_id for item in inputs) == CAMERAS
+        for item, video in zip(inputs, clip_source.videos, strict=True):
+            assert item.annotation.source.media_sha256 == dual_sha256(video.path)
+            frames = item.annotation.frames
+            assert [frame.frame_index for frame in frames] == [0, 1, 2]
+            time_base = Fraction(item.annotation.source.time_base)
+            assert [frame.pts * time_base for frame in frames] == [
+                0,
+                Fraction(1001, 30000),
+                Fraction(2002, 30000),
+            ]
         path = layout.ball_positions_json(layout.clip_name(clip_source.clip_id))
         write_json_atomic(path, {"clip_id": clip_source.clip_id})
         return StageResult((path,), {"model": "fixture"})
@@ -390,7 +404,9 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
         assert options["camera_sides"] == {"cam0": -1, "cam1": 1, "cam2": 1}
         if state["interrupt"]:
             raise RuntimeError("fixture interruption")
-        result: StageResult = event_stage.annotate_events(layout, clip, workspace, **options)
+        result: StageResult = event_stage.annotate_events(
+            layout, clip, workspace, **options
+        )
         return result
 
     def link(layout, clips, _runtime, _code) -> StageResult:
