@@ -16,7 +16,7 @@ config:
   dataset: event-vlm-sft-v1
   split: train
   train_examples: 3349
-  train_manifest_sha256: ae2169b18666453fc0c76302764f22f1b6039092bac640c1f1e3f5b24d3f1280
+  train_manifest_sha256: ae2169b18666453fc0c76302764f22f1b6039092bac640641fe9a31b28cc6db3
   config_file: src/tasks/event_vlm/sft/training/m2-a1.json
   method: lora
   vision_encoder_frozen: true
