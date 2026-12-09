@@ -5,7 +5,6 @@ from __future__ import annotations
 import hashlib
 import json
 import subprocess
-from dataclasses import asdict
 from itertools import zip_longest
 from pathlib import Path
 from time import perf_counter
@@ -16,6 +15,7 @@ from pydantic import Field
 
 from src.tasks.event_vlm.contact_tool import CONTACT_TOOL, thinking_template_options
 from src.tasks.event_vlm.db_qa.sft_bridge import build_db_qa_messages
+from src.tasks.event_vlm.evaluation.format_comparison import _outcome
 from src.tasks.event_vlm.evaluation.inference import _video_chat
 from src.tasks.event_vlm.evaluation.runner import (
     EvaluationInputs,
@@ -262,8 +262,8 @@ async def _parity(
         evidence["mismatches"] = [
             {
                 "sample_id": a.candidate_id,
-                "reference": asdict(_parse_row(a)),
-                "gateway": asdict(_parse_row(b)),
+                "reference": _outcome(_parse_row(a)),
+                "gateway": _outcome(_parse_row(b)),
             }
             for a, b in zip(references, actual, strict=True)
             if _parse_row(a) != _parse_row(b)
@@ -335,11 +335,13 @@ async def _golden(
                     actual_ids = trace["prompt_token_ids"]
                     offline_system = _system_text(tokenizer, expected_ids)
                     gateway_system = _system_text(tokenizer, actual_ids)
+                    template_kwargs = dict(trace["chat_template_kwargs"])
+                    visible_tools = template_kwargs.pop("tools", None)
                     level_1 = (
                         trace["messages"] == _trace_messages(reference["conversation"])
                         and trace["tools"] == reference["tools"]
-                        and trace["chat_template_kwargs"]
-                        == reference["chat_template_kwargs"]
+                        and visible_tools == reference["tools"]
+                        and template_kwargs == reference["chat_template_kwargs"]
                         and gateway_system == offline_system
                     )
                     level_2 = token_difference(expected_ids, actual_ids)

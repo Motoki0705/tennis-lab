@@ -280,7 +280,16 @@ def test_live_payload_preserves_evaluation_tool_and_logs_an_override(
     assert (
         outgoing["tools"] == [CONTACT_TOOL] and outgoing["tool_choice"] == TOOL_CHOICE
     )
-    assert outgoing["chat_template_kwargs"] == {"enable_thinking": False}
+    assert outgoing["chat_template_kwargs"] == {
+        "enable_thinking": False,
+        "tools": [CONTACT_TOOL],
+    }
+    assert list(outgoing["chat_template_kwargs"]["tools"][0]["function"]) == [
+        "name",
+        "description",
+        "strict",
+        "parameters",
+    ]
     assert outgoing["messages"][0]["content"][0]["video_url"]["url"].startswith(
         "data:video/x-numpy;base64,"
     )

@@ -125,12 +125,13 @@ class Condition(Record):
     def request_body(
         self, model_id: str, sample_id: str, messages: list[dict[str, Any]]
     ) -> dict[str, Any]:
+        template = thinking_template_options(
+            enable_thinking=self.enable_thinking, model="M2"
+        )
         body = {
             "model": model_id,
             "messages": messages,
-            "chat_template_kwargs": thinking_template_options(
-                enable_thinking=self.enable_thinking, model="M2"
-            ),
+            "chat_template_kwargs": template,
             "temperature": self.temperature,
             "top_p": self.top_p,
             "top_k": self.top_k,
@@ -142,6 +143,10 @@ class Condition(Record):
         if self.seed is not None:
             body["seed"] = candidate_seed(self.seed, sample_id)
         if self.answer_format == "tool_call":
+            # vLLM reorders the tool fields during OpenAI validation. Qwen's
+            # template serializes the tool dict directly, so pass the evaluator's
+            # original order to the renderer while retaining the named-call schema.
+            template["tools"] = [CONTACT_TOOL]
             body.update(
                 tools=[CONTACT_TOOL], tool_choice=TOOL_CHOICE, parallel_tool_calls=False
             )
