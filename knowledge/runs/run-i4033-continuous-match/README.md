@@ -37,3 +37,5 @@ TENNIS_MATCH_STAGE_TIMEOUT_SECONDS=14400 \
 ```
 
 GPU・再構成の実行はこの1回。通し検証の続行は選手対応の扱いと条件の判断後とする。
+
+保存済み配列をCPUで照合し、追跡片の分裂、既存試合でも起きていた同じ停止、最終出力の依存を確認した。 [選手対応の診断](association-diagnosis.md)

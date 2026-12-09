@@ -1,0 +1,1081 @@
+{
+  "association_camera_samples": {
+    "cam0": 80,
+    "cam1": 96,
+    "cam2": 64,
+    "cam3": 80
+  },
+  "calibration_change": {
+    "cam0": {
+      "camera_center_displacement_m": 0.00830084794010521,
+      "court_grid_px_max": 1.690568021857595,
+      "court_grid_px_median": 0.6614408736883284,
+      "footpoint_shift_m_median": 0.07589840223653199,
+      "footpoint_shift_m_p95": 0.15745281674841455,
+      "paired_footpoints": 6321,
+      "rotation_change_deg": 0.05966258817302564,
+      "valid_footpoints_after": 6321,
+      "valid_footpoints_before": 6321
+    },
+    "cam1": {
+      "camera_center_displacement_m": 0.006164594700611877,
+      "court_grid_px_max": 3.8498403235328946,
+      "court_grid_px_median": 3.574374986914515,
+      "footpoint_shift_m_median": 0.30476528285580334,
+      "footpoint_shift_m_p95": 1.224163113945772,
+      "paired_footpoints": 5983,
+      "rotation_change_deg": 0.19585897660252616,
+      "valid_footpoints_after": 5983,
+      "valid_footpoints_before": 5983
+    },
+    "cam2": {
+      "camera_center_displacement_m": 0.01821989470288838,
+      "court_grid_px_max": 1.331314774771223,
+      "court_grid_px_median": 1.2544697518496415,
+      "footpoint_shift_m_median": 0.085526345252981,
+      "footpoint_shift_m_p95": 0.42143415990189953,
+      "paired_footpoints": 5981,
+      "rotation_change_deg": 0.08333567424883456,
+      "valid_footpoints_after": 5981,
+      "valid_footpoints_before": 5981
+    },
+    "cam3": {
+      "camera_center_displacement_m": 0.18862761415250517,
+      "court_grid_px_max": 4.918143725480651,
+      "court_grid_px_median": 3.7653983689094535,
+      "footpoint_shift_m_median": 0.6800324658404792,
+      "footpoint_shift_m_p95": 1.0206798216138924,
+      "paired_footpoints": 5932,
+      "rotation_change_deg": 0.20283466116491375,
+      "valid_footpoints_after": 5932,
+      "valid_footpoints_before": 5932
+    }
+  },
+  "calibration_receipts": {
+    "new": {
+      "fit_rmse_px": {
+        "cam0": 0.3932399598731741,
+        "cam1": 0.5989574647870785,
+        "cam2": 0.4584368278707157,
+        "cam3": 0.13977642333773352
+      },
+      "local_calibration": "f363edc5d2dbc5bb9dfbab55ff207f6e10127fe5c8b986fdd0d51ad8981904ef",
+      "shared_court": "4f474e327dabd96d0c4b18666894caf6aa728aa1122cca16ef7bfcbdef6b95ff",
+      "shared_court_source_clips_per_camera": {
+        "cam0": 3,
+        "cam1": 3,
+        "cam2": 3,
+        "cam3": 3
+      },
+      "shared_drift": "c96bddd82205f474c4e303aff1211fef27f5ecbfc8a117a37061078e68327d22",
+      "side_turns": [
+        false,
+        false,
+        true,
+        true
+      ]
+    },
+    "old": {
+      "fit_rmse_px": {
+        "cam0": 0.34919302728701807,
+        "cam1": 0.5958993346406976,
+        "cam2": 0.3196663455868468,
+        "cam3": 0.3132258444973065
+      },
+      "local_calibration": "855f907686e1e7f235c1cc55590232936636d703881a72acf52c8e04bca298c1",
+      "shared_court": "84a5fb641887077280f317bab16e476f0ae865f809fdb2b66a063067144b2b32",
+      "shared_court_source_clips_per_camera": {
+        "cam0": 69,
+        "cam1": 69,
+        "cam2": 69,
+        "cam3": 69
+      },
+      "shared_drift": "b6cb3242158894c61e5dc040773034bcd928a28d509c4cca8ed35a2834f2045a",
+      "side_turns": [
+        false,
+        false,
+        true,
+        true
+      ]
+    }
+  },
+  "cam0_track1_switch_rule": {
+    "chosen_split_frames": [],
+    "max_evaluable_jump_whole_clip_m": 2.5977165502439465,
+    "max_evaluable_transition_jump_m": 2.251179663589136,
+    "max_jump_required_m": 3.0,
+    "minimum_valid_each_side": 8,
+    "transition_search_frames": [
+      970,
+      1050
+    ],
+    "unmeasurable_window_pairs": 60,
+    "window_frames": 15
+  },
+  "cam0_track_switch_visual_samples": {
+    "cam0_id1_counts_by_frame_span": {
+      "0:980": {
+        "-1": 9,
+        "1": 809
+      },
+      "980:1516": {
+        "-1": 480,
+        "1": 3
+      }
+    },
+    "cam0_id1_vs_id4_iou_ge_0_5": 1,
+    "cam0_id1_vs_id4_iou_zero": 473,
+    "cam0_id1_vs_id4_shared": 482,
+    "inspected_cam0_frames": [
+      241,
+      550,
+      800,
+      1040,
+      1250,
+      1450
+    ]
+  },
+  "cases": {
+    "new_observations_new_calibration": {
+      "message": "Identity 1 (990 frames) is too close to player identity 4 (1514 frames)",
+      "seconds": 0.79,
+      "selection": {
+        "-1": {
+          "players": [
+            0,
+            2
+          ],
+          "runner_up": null
+        },
+        "1": {
+          "players": [
+            3,
+            4
+          ],
+          "runner_up": 1
+        }
+      },
+      "status": "ambiguous_players"
+    },
+    "new_observations_reference_calibration": {
+      "message": "Identity 1 (990 frames) is too close to player identity 4 (1514 frames)",
+      "seconds": 0.773,
+      "selection": {
+        "-1": {
+          "players": [
+            0,
+            2
+          ],
+          "runner_up": null
+        },
+        "1": {
+          "players": [
+            3,
+            4
+          ],
+          "runner_up": 1
+        }
+      },
+      "status": "ambiguous_players"
+    },
+    "reference_observations_new_calibration": {
+      "message": "Identity 1 (829 frames) is too close to player identity 4 (1514 frames)",
+      "seconds": 0.793,
+      "selection": {
+        "-1": {
+          "players": [
+            0,
+            2
+          ],
+          "runner_up": null
+        },
+        "1": {
+          "players": [
+            3,
+            4
+          ],
+          "runner_up": 1
+        }
+      },
+      "status": "ambiguous_players"
+    },
+    "reference_observations_reference_calibration": {
+      "message": "Identity 1 (830 frames) is too close to player identity 4 (1514 frames)",
+      "seconds": 0.791,
+      "selection": {
+        "-1": {
+          "players": [
+            0,
+            2
+          ],
+          "runner_up": 5
+        },
+        "1": {
+          "players": [
+            3,
+            4
+          ],
+          "runner_up": 1
+        }
+      },
+      "status": "ambiguous_players"
+    }
+  },
+  "config": {
+    "max_handoff_overlap_s": 0.2,
+    "max_runner_up_ratio": 0.5
+  },
+  "detection_delta": {
+    "cam0": {
+      "frames_with_identical_boxes": 0,
+      "frames_with_same_box_count": 1404,
+      "median_iou_of_pairs_at_least_0_5": 0.972875669287796,
+      "paired_boxes_iou_at_least_0_5": 15077,
+      "paired_boxes_iou_at_least_0_9": 14329,
+      "runtime_setting_keys_changed": [],
+      "setting_keys_changed": [
+        "assets",
+        "device",
+        "models"
+      ],
+      "total_boxes_before_after": [
+        15114,
+        15153
+      ]
+    },
+    "cam1": {
+      "frames_with_identical_boxes": 0,
+      "frames_with_same_box_count": 1475,
+      "median_iou_of_pairs_at_least_0_5": 0.9807899924054969,
+      "paired_boxes_iou_at_least_0_5": 9109,
+      "paired_boxes_iou_at_least_0_9": 9090,
+      "runtime_setting_keys_changed": [],
+      "setting_keys_changed": [
+        "assets",
+        "device",
+        "models"
+      ],
+      "total_boxes_before_after": [
+        9122,
+        9139
+      ]
+    },
+    "cam2": {
+      "frames_with_identical_boxes": 0,
+      "frames_with_same_box_count": 1463,
+      "median_iou_of_pairs_at_least_0_5": 0.9781175339112864,
+      "paired_boxes_iou_at_least_0_5": 8292,
+      "paired_boxes_iou_at_least_0_9": 8207,
+      "runtime_setting_keys_changed": [],
+      "setting_keys_changed": [
+        "assets",
+        "device",
+        "models"
+      ],
+      "total_boxes_before_after": [
+        8321,
+        8320
+      ]
+    },
+    "cam3": {
+      "frames_with_identical_boxes": 0,
+      "frames_with_same_box_count": 1468,
+      "median_iou_of_pairs_at_least_0_5": 0.9802702429602477,
+      "paired_boxes_iou_at_least_0_5": 9336,
+      "paired_boxes_iou_at_least_0_9": 9309,
+      "runtime_setting_keys_changed": [],
+      "setting_keys_changed": [
+        "assets",
+        "device",
+        "models"
+      ],
+      "total_boxes_before_after": [
+        9363,
+        9357
+      ]
+    }
+  },
+  "fixed_selected_tracks_reference_camera_case": {
+    "message": "Identity 1 (990 frames) is too close to player identity 4 (1514 frames)",
+    "seconds": 0.767,
+    "selection": {
+      "-1": {
+        "players": [
+          0,
+          2
+        ],
+        "runner_up": null
+      },
+      "1": {
+        "players": [
+          3,
+          4
+        ],
+        "runner_up": 1
+      }
+    },
+    "status": "ambiguous_players"
+  },
+  "four_view_player_input_join": {
+    "adoptable_3d_ids": [
+      0,
+      1,
+      2,
+      6
+    ],
+    "clip_id": "match_001/clip_002",
+    "detection_support_by_id_and_view": [
+      [
+        1503,
+        1516,
+        1516,
+        1516
+      ],
+      [
+        1508,
+        1442,
+        1515,
+        1415
+      ],
+      [
+        1516,
+        1516,
+        1515,
+        1516
+      ],
+      [
+        1516,
+        1445,
+        1516,
+        1516
+      ]
+    ],
+    "selected_court_frames": {
+      "0": 1516,
+      "1": 1516,
+      "2": 1516,
+      "6": 1439
+    },
+    "sides": [
+      -1,
+      1,
+      -1,
+      1
+    ],
+    "view_order": [
+      "cam0",
+      "cam1",
+      "cam2",
+      "cam3"
+    ],
+    "visibility_threshold": 0.15
+  },
+  "identities": {
+    "1": {
+      "centroid_median_all_seen_xy_m": [
+        -2.198738050528304,
+        12.07424547990476
+      ],
+      "centroid_median_inside_xy_m": [
+        -1.9927661415981999,
+        11.772323757612346
+      ],
+      "centroid_p05_inside_xy_m": [
+        -3.1246761900698985,
+        7.456964754341951
+      ],
+      "centroid_p95_inside_xy_m": [
+        -0.7602180684534615,
+        12.548395794333052
+      ],
+      "segments": [
+        {
+          "camera": "cam0",
+          "camera_raw_track_ids": {
+            "2": 1301
+          },
+          "candidate": true,
+          "candidate_index": 1,
+          "end": 1516,
+          "footpoint_frames": 1301,
+          "footpoint_median_xy_m": [
+            -2.2891294439144527,
+            11.958980798565499
+          ],
+          "footpoint_p05_xy_m": [
+            -10.783729825907143,
+            7.742766008805198
+          ],
+          "footpoint_p95_xy_m": [
+            -0.8095714029931909,
+            17.121924179169966
+          ],
+          "largest_valid_runs": [
+            [
+              161,
+              979
+            ],
+            [
+              1034,
+              1403
+            ],
+            [
+              1412,
+              1516
+            ],
+            [
+              986,
+              991
+            ],
+            [
+              980,
+              983
+            ]
+          ],
+          "observed_frames": 1301,
+          "selected_multiview_id_counts": {
+            "-1": 489,
+            "1": 812
+          },
+          "start": 0,
+          "track_id": 1,
+          "valid_span": [
+            161,
+            1516
+          ]
+        },
+        {
+          "camera": "cam1",
+          "camera_raw_track_ids": {
+            "5": 656
+          },
+          "candidate": true,
+          "candidate_index": 8,
+          "end": 1516,
+          "footpoint_frames": 656,
+          "footpoint_median_xy_m": [
+            -1.9303646407563395,
+            11.301032056642331
+          ],
+          "footpoint_p05_xy_m": [
+            -2.372350580823946,
+            7.022731804187154
+          ],
+          "footpoint_p95_xy_m": [
+            -0.6321681210684702,
+            12.356118167392484
+          ],
+          "largest_valid_runs": [
+            [
+              277,
+              641
+            ],
+            [
+              2,
+              273
+            ],
+            [
+              693,
+              705
+            ],
+            [
+              677,
+              680
+            ],
+            [
+              274,
+              276
+            ]
+          ],
+          "observed_frames": 656,
+          "selected_multiview_id_counts": {
+            "-1": 74,
+            "1": 580,
+            "6": 2
+          },
+          "start": 0,
+          "track_id": 3,
+          "valid_span": [
+            2,
+            705
+          ]
+        }
+      ]
+    },
+    "4": {
+      "centroid_median_all_seen_xy_m": [
+        -2.0749911784729878,
+        12.239901118003468
+      ],
+      "centroid_median_inside_xy_m": [
+        -2.0749911784729878,
+        12.239901118003468
+      ],
+      "centroid_p05_inside_xy_m": [
+        -3.679350837840447,
+        7.636905637564873
+      ],
+      "centroid_p95_inside_xy_m": [
+        -0.6686843205141748,
+        13.429287542053075
+      ],
+      "segments": [
+        {
+          "camera": "cam0",
+          "camera_raw_track_ids": {
+            "53": 535
+          },
+          "candidate": true,
+          "candidate_index": 4,
+          "end": 1516,
+          "footpoint_frames": 535,
+          "footpoint_median_xy_m": [
+            -2.324059566025195,
+            11.66362443478511
+          ],
+          "footpoint_p05_xy_m": [
+            -4.123335574324206,
+            6.607821881989059
+          ],
+          "footpoint_p95_xy_m": [
+            -0.4469942851239999,
+            12.476055742710134
+          ],
+          "largest_valid_runs": [
+            [
+              1006,
+              1516
+            ],
+            [
+              980,
+              1005
+            ]
+          ],
+          "observed_frames": 535,
+          "selected_multiview_id_counts": {
+            "-1": 2,
+            "1": 533
+          },
+          "start": 0,
+          "track_id": 4,
+          "valid_span": [
+            980,
+            1516
+          ]
+        },
+        {
+          "camera": "cam1",
+          "camera_raw_track_ids": {
+            "27": 324,
+            "35": 8
+          },
+          "candidate": true,
+          "candidate_index": 9,
+          "end": 984,
+          "footpoint_frames": 332,
+          "footpoint_median_xy_m": [
+            -2.3606641353677804,
+            12.213496261339138
+          ],
+          "footpoint_p05_xy_m": [
+            -3.4162281859470425,
+            9.796986732797876
+          ],
+          "footpoint_p95_xy_m": [
+            -1.7715580617605466,
+            13.231699417018538
+          ],
+          "largest_valid_runs": [
+            [
+              702,
+              975
+            ],
+            [
+              644,
+              678
+            ],
+            [
+              679,
+              693
+            ],
+            [
+              976,
+              984
+            ],
+            [
+              698,
+              701
+            ]
+          ],
+          "observed_frames": 332,
+          "selected_multiview_id_counts": {
+            "-1": 3,
+            "1": 329
+          },
+          "start": 0,
+          "track_id": 4,
+          "valid_span": [
+            644,
+            984
+          ]
+        },
+        {
+          "camera": "cam1",
+          "camera_raw_track_ids": {
+            "35": 64
+          },
+          "candidate": true,
+          "candidate_index": 10,
+          "end": 1516,
+          "footpoint_frames": 64,
+          "footpoint_median_xy_m": [
+            -4.153054575150021,
+            6.217527775969799
+          ],
+          "footpoint_p05_xy_m": [
+            -4.281040973972674,
+            5.948504601499777
+          ],
+          "footpoint_p95_xy_m": [
+            -3.7614302220661395,
+            8.685611795176996
+          ],
+          "largest_valid_runs": [
+            [
+              984,
+              1048
+            ]
+          ],
+          "observed_frames": 64,
+          "selected_multiview_id_counts": {
+            "1": 64
+          },
+          "start": 984,
+          "track_id": 4,
+          "valid_span": [
+            984,
+            1048
+          ]
+        },
+        {
+          "camera": "cam1",
+          "camera_raw_track_ids": {
+            "35": 468
+          },
+          "candidate": true,
+          "candidate_index": 11,
+          "end": 1516,
+          "footpoint_frames": 468,
+          "footpoint_median_xy_m": [
+            -2.2850904745680496,
+            12.300156563230484
+          ],
+          "footpoint_p05_xy_m": [
+            -3.624705103125901,
+            9.239929471002181
+          ],
+          "footpoint_p95_xy_m": [
+            -0.8203583543790293,
+            13.091801057088094
+          ],
+          "largest_valid_runs": [
+            [
+              1048,
+              1516
+            ]
+          ],
+          "observed_frames": 468,
+          "selected_multiview_id_counts": {
+            "-1": 10,
+            "1": 458
+          },
+          "start": 0,
+          "track_id": 5,
+          "valid_span": [
+            1048,
+            1516
+          ]
+        },
+        {
+          "camera": "cam2",
+          "camera_raw_track_ids": {
+            "1": 1514
+          },
+          "candidate": true,
+          "candidate_index": 12,
+          "end": 1516,
+          "footpoint_frames": 1514,
+          "footpoint_median_xy_m": [
+            -2.230398884466611,
+            12.380035656271769
+          ],
+          "footpoint_p05_xy_m": [
+            -3.887969688219503,
+            7.667921795154591
+          ],
+          "footpoint_p95_xy_m": [
+            -0.7867268360001619,
+            13.786443497126095
+          ],
+          "largest_valid_runs": [
+            [
+              2,
+              1516
+            ]
+          ],
+          "observed_frames": 1514,
+          "selected_multiview_id_counts": {
+            "-1": 1,
+            "1": 1513
+          },
+          "start": 0,
+          "track_id": 0,
+          "valid_span": [
+            2,
+            1516
+          ]
+        },
+        {
+          "camera": "cam3",
+          "camera_raw_track_ids": {
+            "3": 744
+          },
+          "candidate": true,
+          "candidate_index": 19,
+          "end": 1516,
+          "footpoint_frames": 744,
+          "footpoint_median_xy_m": [
+            -1.817971584640751,
+            12.18849278628788
+          ],
+          "footpoint_p05_xy_m": [
+            -2.283452716819865,
+            7.927348062734641
+          ],
+          "footpoint_p95_xy_m": [
+            -0.5821666821253675,
+            12.78367734723246
+          ],
+          "largest_valid_runs": [
+            [
+              359,
+              752
+            ],
+            [
+              2,
+              346
+            ],
+            [
+              347,
+              352
+            ],
+            [
+              354,
+              356
+            ]
+          ],
+          "observed_frames": 744,
+          "selected_multiview_id_counts": {
+            "-1": 2,
+            "1": 742
+          },
+          "start": 0,
+          "track_id": 2,
+          "valid_span": [
+            2,
+            752
+          ]
+        },
+        {
+          "camera": "cam3",
+          "camera_raw_track_ids": {
+            "30": 2,
+            "31": 664
+          },
+          "candidate": true,
+          "candidate_index": 21,
+          "end": 1516,
+          "footpoint_frames": 666,
+          "footpoint_median_xy_m": [
+            -2.1950549045252856,
+            12.479551352445368
+          ],
+          "footpoint_p05_xy_m": [
+            -3.8648346421715307,
+            7.535129846718864
+          ],
+          "footpoint_p95_xy_m": [
+            -0.35333713787922383,
+            13.913882686257061
+          ],
+          "largest_valid_runs": [
+            [
+              1104,
+              1516
+            ],
+            [
+              849,
+              1103
+            ]
+          ],
+          "observed_frames": 666,
+          "selected_multiview_id_counts": {
+            "-1": 3,
+            "1": 663
+          },
+          "start": 0,
+          "track_id": 4,
+          "valid_span": [
+            849,
+            1516
+          ]
+        }
+      ]
+    }
+  },
+  "implementation_head": "42a9d4ebb6d585837d5dd2634d38a3ea2cb24f56",
+  "input_models": {
+    "new": {
+      "person_appearance_features": {
+        "checkpoint_sha256": "bedc8fcc37f296045df19d901b162dd032bfa85d9b4f2406eff8313536d444dc",
+        "declared_backend": null,
+        "dtype": "float32",
+        "has_engine_plan": false
+      },
+      "person_detection": {
+        "checkpoint_sha256": "e61688afe3af91b25955e9f9601d04b42068327a2e076ee871828089aa4ffed5",
+        "declared_backend": null,
+        "dtype": "float16",
+        "has_engine_plan": false
+      },
+      "person_pose_features": {
+        "checkpoint_sha256": "50e33f4077ef2a6bcfd7110c58742b24c5859b7798fb0eedd6d2215e0a8980bc",
+        "declared_backend": null,
+        "dtype": "float16",
+        "has_engine_plan": false
+      }
+    },
+    "reference": {
+      "person_appearance_features": {
+        "checkpoint_sha256": "bedc8fcc37f296045df19d901b162dd032bfa85d9b4f2406eff8313536d444dc",
+        "declared_backend": "tensorrt",
+        "dtype": "float16",
+        "has_engine_plan": true
+      },
+      "person_detection": {
+        "checkpoint_sha256": "e61688afe3af91b25955e9f9601d04b42068327a2e076ee871828089aa4ffed5",
+        "declared_backend": "tensorrt",
+        "dtype": "float16",
+        "has_engine_plan": true
+      },
+      "person_pose_features": {
+        "checkpoint_sha256": "50e33f4077ef2a6bcfd7110c58742b24c5859b7798fb0eedd6d2215e0a8980bc",
+        "declared_backend": "tensorrt",
+        "dtype": "float16",
+        "has_engine_plan": true
+      }
+    }
+  },
+  "old_calibration_reselection": {
+    "cam0": {
+      "boxes": true,
+      "observed": true,
+      "origin_rows": true
+    },
+    "cam1": {
+      "boxes": false,
+      "observed": false,
+      "origin_rows": false
+    },
+    "cam2": {
+      "boxes": true,
+      "observed": true,
+      "origin_rows": true
+    },
+    "cam3": {
+      "boxes": true,
+      "observed": true,
+      "origin_rows": true
+    }
+  },
+  "pairs": [
+    {
+      "a": 1,
+      "b": 4,
+      "forbidden": "same_camera_482_shared_frames"
+    },
+    {
+      "a": 8,
+      "b": 9,
+      "forbidden": "same_camera_12_shared_frames"
+    },
+    {
+      "a": 1,
+      "appearance": 4.0,
+      "b": 8,
+      "cosine": 0.9404677707747986,
+      "geometry": 4.7199567795057495,
+      "median_m": 0.608356415510963,
+      "shared_frames": 497
+    },
+    {
+      "a": 1,
+      "appearance": 4.0,
+      "b": 12,
+      "cosine": 0.9618411829127427,
+      "geometry": 3.2112985433949834,
+      "median_m": 1.419227929927232,
+      "shared_frames": 1301
+    },
+    {
+      "a": 8,
+      "appearance": 3.011523114434891,
+      "b": 12,
+      "cosine": 0.9118686615167948,
+      "geometry": 4.803936912453495,
+      "median_m": 0.5278043111904438,
+      "shared_frames": 656
+    },
+    {
+      "a": 1,
+      "appearance": 4.0,
+      "b": 21,
+      "cosine": 0.9566325460069456,
+      "geometry": -10.0,
+      "median_m": 9.822882256495538,
+      "shared_frames": 612
+    }
+  ],
+  "progress_sha256": "6ed33c51febc36994ed79d999d62078e1f9c2ac01a99e3a16db22d30e198c380",
+  "projected_camera_sides_control": {
+    "clip_000": {
+      "center_y_sign_for_annotation": {
+        "cam0": -1,
+        "cam1": -1,
+        "cam2": 1,
+        "cam3": 1
+      },
+      "equals_existing_player_aligned_projection": true
+    },
+    "clip_001": {
+      "center_y_sign_for_annotation": {
+        "cam0": -1,
+        "cam1": -1,
+        "cam2": 1,
+        "cam3": 1
+      },
+      "equals_existing_player_aligned_projection": true
+    },
+    "clip_002": {
+      "center_y_sign_for_annotation": {
+        "cam0": -1,
+        "cam1": -1,
+        "cam2": 1,
+        "cam3": 1
+      },
+      "equals_existing_player_aligned_projection": null
+    },
+    "complete_stage_measured_seconds": 4684.345
+  },
+  "published_cohort": {
+    "clip_002": {
+      "has_visible_association": false,
+      "has_visible_raw_tracking": false,
+      "legacy_assembly_artifact_id": "2e5e901e73a513bb34678f219837b4bfe74701c41bc7b3208fbe41af3186dff0",
+      "legacy_assembly_sha256": "58f038a538e1ef1470008b7d32adf542ec9e1fe3f015799d50caf07a3520e03b",
+      "legacy_dependencies": [
+        "alignment",
+        "ball",
+        "calibration"
+      ],
+      "legacy_player_status": "unavailable",
+      "presence_gate": {
+        "player_frames": 1514,
+        "player_id": 4,
+        "ratio": 0.5482166446499339,
+        "runner_frames": 830,
+        "runner_id": 1
+      },
+      "reason_code": "player_association_failed",
+      "saved_failure_sha256": "168fcd1ab9e79a2eab7a3a6ae54840476d90a3aa2ee8e87f672b79c2daea70da"
+    },
+    "complete_with_runner_up": 8,
+    "known_max_successful_runner_up_ratio": 0.444141689373297,
+    "legacy_presence_gate_clips": [
+      "clip_002",
+      "clip_004",
+      "clip_014",
+      "clip_018",
+      "clip_023",
+      "clip_028",
+      "clip_036",
+      "clip_038",
+      "clip_039"
+    ],
+    "legacy_selected_path_counts": {
+      "reused": 55,
+      "unavailable": 14
+    },
+    "legacy_unavailable_reason_counts": {
+      "court_side_failed": 1,
+      "player_association_failed": 13
+    },
+    "published_clips": 69
+  },
+  "raw_track_delta": {
+    "cam0": {
+      "new_input_saved_observations": 15045,
+      "new_input_saved_track_count": 27,
+      "old_input_replay_observations": 15004,
+      "old_input_replay_seconds": 11.152,
+      "old_input_replay_track_count": 28
+    },
+    "cam1": {
+      "new_input_saved_observations": 9053,
+      "new_input_saved_track_count": 16,
+      "old_input_replay_observations": 9044,
+      "old_input_replay_seconds": 5.036,
+      "old_input_replay_track_count": 17
+    },
+    "cam2": {
+      "new_input_saved_observations": 8281,
+      "new_input_saved_track_count": 10,
+      "old_input_replay_observations": 8281,
+      "old_input_replay_seconds": 4.295,
+      "old_input_replay_track_count": 10
+    },
+    "cam3": {
+      "new_input_saved_observations": 9286,
+      "new_input_saved_track_count": 20,
+      "old_input_replay_observations": 9298,
+      "old_input_replay_seconds": 5.746,
+      "old_input_replay_track_count": 22
+    }
+  },
+  "raw_track_pinned_replay_control": {
+    "boxes_equal": true,
+    "seconds": 11.011,
+    "source_rows_equal": true,
+    "track_ids_equal": true
+  },
+  "reference_scene_assembly_revision": "73d2b8fdc3ff57fb8ccac7e9aa787759d61a9c02",
+  "same_source_sha256": "592bc242715b6be55a7e22e6d0e041927452b2257712f08f2162a6fd6617066a",
+  "saved_diagnostic_controls": {
+    "clip_000": {
+      "candidates": true,
+      "identities": true,
+      "selection": true
+    },
+    "clip_001": {
+      "candidates": true,
+      "identities": true,
+      "selection": true
+    }
+  },
+  "synchronized_camera_sha256": {
+    "cam0": "467f44f38104b4134b9c1425f0022515c9f2b2fa3b8309116ebd1bee35585113",
+    "cam1": "bcb1df13e99605297a427e77db5e59bd53744b87146d31156e17b7a727787fc7",
+    "cam2": "f4a216010f607157ea14d3ab62f617460452c175c5ffcc697a79f63a19114a5d",
+    "cam3": "2de4983837d196d0aa8bc2d92f86b9f4642db36fa020d7eada34a318691ca274"
+  }
+}
