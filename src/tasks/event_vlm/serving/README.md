@@ -51,14 +51,15 @@ rank 32 の PEFT adapter を使う。
 `serving.provenance.model_provenance(registry, model_id, knowledge_root=...,
 checkpoint_root=...)` が来歴カードを返す。`description` はモデル一覧用。
 カードの `training` と `validation` は knowledge のノード ID、`/?node=<id>`、
-設定、指標、成果物の SHA-256 を保持する。混合 SFT と Run A は照合済みの
+設定、指標、成果物の SHA-256 を保持する。学習 manifest の SHA-256 は knowledge と
+照合済みの `checkpoint.json` の両方で確認する。混合 SFT と Run A は照合済みの
 `checkpoint.json` を読み、`knowledge未記録` を表示する。
 
 ## E: の正本を配信元に指定する
 
 配信には E: の storage tier ミラーの `ckpt/` を使う。エンジンと gateway の設定では
 同じ絶対パスを `checkpoint_root` に指定する。照合 CLI でも同じ値を明示する。
-指定先に登録ファイルが揃わない場合はエラーになる。
+指定先に登録ファイルが揃わない場合や、重み配下のリンク先が指定先の外にある場合はエラーになる。
 
 ```bash
 W=(.venv/bin/python -m src.tasks.event_vlm.serving)

@@ -75,28 +75,46 @@ def model_source(
     return checkpoint
 
 
-def _files(directory: Path, ancestors: tuple[Path, ...] = ()) -> Iterator[Path]:
-    resolved = directory.resolve(strict=True)
+def _resolve_model_asset(path: Path, within: Path | None) -> Path:
+    resolved = path.resolve(strict=True)
+    if within is not None and not resolved.is_relative_to(within):
+        raise ValueError(f"Model asset escapes its checkpoint root: {path}")
+    return resolved
+
+
+def _files(
+    directory: Path,
+    resolved: Path,
+    *,
+    within: Path | None,
+    ancestors: tuple[Path, ...] = (),
+) -> Iterator[tuple[Path, Path]]:
     if resolved in ancestors:
         raise ValueError(f"Cycle in model directory: {directory}")
-    for path in directory.iterdir():
-        if path.name.startswith("."):
+    for entry in resolved.iterdir():
+        if entry.name.startswith("."):
             continue
-        if path.is_dir():
-            yield from _files(path, (*ancestors, resolved))
-        elif path.is_file():
-            yield path
+        path = directory / entry.name
+        target = _resolve_model_asset(entry, within)
+        if target.is_dir():
+            yield from _files(
+                path, target, within=within, ancestors=(*ancestors, resolved)
+            )
+        elif target.is_file():
+            yield path, target
         else:
             raise ValueError(f"Model asset is not a readable file: {path}")
 
 
 def model_file_digests(
-    directory: Path, *, hub_blobs: Path | None = None
+    directory: Path, *, hub_blobs: Path | None = None, within: Path | None = None
 ) -> dict[str, str]:
-    """Hash the files in a model directory, excluding hidden files."""
+    """Hash visible model files, optionally bounding their resolved locations."""
+    if within is not None:
+        within = within.resolve(strict=True)
+    resolved = _resolve_model_asset(directory, within)
     digests = {}
-    for path in _files(directory):
-        target = path.resolve(strict=True)
+    for path, target in _files(directory, resolved, within=within):
         if (
             target.parent == hub_blobs
             and re.fullmatch(r"[0-9a-f]{64}", target.name)

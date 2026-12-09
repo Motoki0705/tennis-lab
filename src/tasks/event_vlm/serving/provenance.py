@@ -77,6 +77,14 @@ def model_provenance(
             raise ValueError(
                 f"Integrated checkpoint differs from knowledge for {model_id}"
             )
+        checkpoint = Checkpoint.load(checkpoint_root, source.checkpoint)
+        if (
+            checkpoint.identity.get("train_manifest_sha256")
+            != train.config["train_manifest_sha256"]
+        ):
+            raise ValueError(
+                f"Training manifest differs from {train.node_id} for {model_id}"
+            )
         checkpoint_info.update(epoch=epoch, checkpoint_sha256=source.checkpoint.sha256)
         method = str(train.config["method"])
         base_config = train.config

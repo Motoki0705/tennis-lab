@@ -40,10 +40,12 @@ def require_digest(path: Path, actual: str, expected: str) -> None:
         raise ValueError(f"SHA-256 mismatch at {path}: {actual} != {expected}")
 
 
-def adapter_file_digests(directory: Path) -> dict[str, str]:
+def adapter_file_digests(
+    directory: Path, *, checkpoint_root: Path | None = None
+) -> dict[str, str]:
     from src.tasks.event_vlm.evaluation.model_files import model_file_digests
 
-    files: dict[str, str] = model_file_digests(directory)
+    files: dict[str, str] = model_file_digests(directory, within=checkpoint_root)
     if files.keys() != {ADAPTER_CONFIG, ADAPTER_WEIGHTS}:
         raise ValueError(f"Expected a PEFT config and safetensors at {directory}")
     return files
@@ -55,19 +57,24 @@ def adapter_identity_sha256(files: dict[str, str]) -> str:
 
 def verify_adapter(root: Path, pin: Pin) -> VerifiedArtifact:
     path = asset_path(root, pin.path)
-    files = adapter_file_digests(path)
+    files = adapter_file_digests(path, checkpoint_root=root)
     digest = adapter_identity_sha256(files)
     require_digest(path, digest, pin.sha256)
     return VerifiedArtifact(path, digest, files)
 
 
-def inspect_merged(path: Path, snapshot: VerifiedArtifact | None) -> VerifiedArtifact:
+def inspect_merged(
+    path: Path,
+    snapshot: VerifiedArtifact | None,
+    *,
+    checkpoint_root: Path | None = None,
+) -> VerifiedArtifact:
     from src.tasks.event_vlm.evaluation.model_files import (
         model_file_digests,
         model_identity_sha256,
     )
 
-    files = model_file_digests(path)
+    files = model_file_digests(path, within=checkpoint_root)
     if "config.json" not in files or not any(f.endswith(".safetensors") for f in files):
         raise ValueError(f"Expected Hugging Face model weights at {path}")
     digest = (
@@ -84,7 +91,7 @@ def _verify_merged(
     if model.merged.sha256 is None:
         raise ValueError(f"No registered BF16 SHA-256 for {model.model_id}")
     path = asset_path(root, model.merged.path)
-    checked = inspect_merged(path, snapshot)
+    checked = inspect_merged(path, snapshot, checkpoint_root=root)
     require_digest(path, checked.sha256, model.merged.sha256)
     return checked
 

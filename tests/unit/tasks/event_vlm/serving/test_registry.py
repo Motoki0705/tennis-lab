@@ -20,19 +20,25 @@ def _digest(value: object) -> str:
 def _write_files(directory: Path, files: dict[str, bytes]) -> dict[str, str]:
     directory.mkdir()
     for name, content in files.items():
-        (directory / name).write_bytes(content)
+        path = directory / name
+        path.parent.mkdir(exist_ok=True, parents=True)
+        path.write_bytes(content)
     return {name: _sha(content) for name, content in files.items()}
 
 
 def test_verifies_pinned_serving_files_for_each_lora_base(tmp_path: Path) -> None:
+    root = tmp_path / "checkpoints"
+    root.mkdir()
+
     def full(directory: str, weights: bytes) -> dict[str, str]:
         return _write_files(
-            tmp_path / directory, {"model.safetensors": weights, "config.json": b"{}"}
+            root / directory,
+            {"weights/model.safetensors": weights, "config.json": b"{}"},
         )
 
     def adapter(directory: str, weights: bytes) -> dict[str, str]:
         return _write_files(
-            tmp_path / directory,
+            root / directory,
             {"adapter_model.safetensors": weights, "adapter_config.json": b"{}"},
         )
 
@@ -81,27 +87,49 @@ def test_verifies_pinned_serving_files_for_each_lora_base(tmp_path: Path) -> Non
             "datasets": [],
         }
     )
-    merged = registry.verify_weights("rl", checkpoint_root=tmp_path)
-    assert merged.model_path == tmp_path / "rl"
+    merged = registry.verify_weights("rl", checkpoint_root=root)
+    assert merged.model_path == root / "rl"
     assert merged.sha256 == _digest({"snapshot": hub, "checkpoint": rl})
-    common = registry.verify_weights("rl", checkpoint_root=tmp_path, format="lora")
-    assert common.model_path == tmp_path / "hub"
-    assert common.adapter_path == tmp_path / "joined"
+    common = registry.verify_weights("rl", checkpoint_root=root, format="lora")
+    assert common.model_path == root / "hub"
+    assert common.adapter_path == root / "joined"
     assert common.sha256 == _digest({"snapshot": hub, "checkpoint": joined})
     split = registry.verify_weights(
-        "rl", checkpoint_root=tmp_path, format="lora-training-base"
+        "rl", checkpoint_root=root, format="lora-training-base"
     )
-    assert split.model_path == tmp_path / "sft"
-    assert split.adapter_path == tmp_path / "rl-lora"
+    assert split.model_path == root / "sft"
+    assert split.adapter_path == root / "rl-lora"
     assert split.sha256 == _digest({"snapshot": sft, "checkpoint": rl_lora})
-    (tmp_path / "sft" / "model.safetensors").write_bytes(b"wrong")
+    shard = root / "rl" / "weights" / "model.safetensors"
+    local = shard.rename(root / "shared.safetensors")
+    shard.symlink_to(local)
+    assert registry.verify_weights("rl", checkpoint_root=root).sha256 == merged.sha256
+    outside = local.rename(tmp_path / "external.safetensors")
+    shard.unlink()
+    shard.symlink_to(outside)
+    with pytest.raises(ValueError, match="escapes.*checkpoint root.*model.safetensors"):
+        registry.verify_weights("rl", checkpoint_root=root)
+
+    shard.unlink()
+    outside.rename(shard)
+    external_dir = shard.parent.rename(tmp_path / "external-directory")
+    shard.parent.symlink_to(external_dir, target_is_directory=True)
+    with pytest.raises(ValueError, match="escapes.*checkpoint root.*weights"):
+        registry.verify_weights("rl", checkpoint_root=root)
+
+    joined_file = root / "joined" / "adapter_model.safetensors"
+    joined_target = joined_file.rename(tmp_path / "external-adapter.safetensors")
+    joined_file.symlink_to(joined_target)
+    with pytest.raises(ValueError, match="escapes.*checkpoint root.*adapter_model"):
+        registry.verify_weights("rl", checkpoint_root=root, format="lora")
+
+    (root / "sft" / "weights" / "model.safetensors").write_bytes(b"wrong")
     with pytest.raises(ValueError, match="SHA-256 mismatch.*sft"):
-        registry.verify_weights(
-            "rl", checkpoint_root=tmp_path, format="lora-training-base"
-        )
-    (tmp_path / "joined" / "adapter_model.safetensors").write_bytes(b"tampered")
+        registry.verify_weights("rl", checkpoint_root=root, format="lora-training-base")
+    joined_file.unlink()
+    joined_file.write_bytes(b"tampered")
     with pytest.raises(ValueError, match="SHA-256 mismatch.*joined"):
-        registry.verify_weights("rl", checkpoint_root=tmp_path, format="lora")
+        registry.verify_weights("rl", checkpoint_root=root, format="lora")
 
 
 def test_rejects_unknown_ids_and_test_split_before_accessing_files(
