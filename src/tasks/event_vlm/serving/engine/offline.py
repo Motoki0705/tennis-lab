@@ -10,7 +10,7 @@ from pathlib import Path
 from .runtime import register_video_loader
 
 
-def main() -> None:
+def render_reference(snapshot: Path, max_model_len: int) -> None:
     # Stdout belongs to the JSONL protocol. vLLM sends diagnostics to stderr.
     output = sys.stdout
     with redirect_stdout(sys.stderr):
@@ -24,12 +24,11 @@ def main() -> None:
         )
 
         register_video_loader()
-        snapshot = Path(sys.argv[1])
         arguments = EngineArgs(
             model=str(snapshot),
             tokenizer=str(snapshot),
             dtype="bfloat16",
-            max_model_len=int(sys.argv[2]),
+            max_model_len=max_model_len,
             limit_mm_per_prompt={"image": 0, "video": 2},
             mm_processor_cache_gb=0,
             media_io_kwargs={

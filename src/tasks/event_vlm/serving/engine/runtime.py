@@ -22,12 +22,9 @@ def register_video_loader() -> None:
     VIDEO_LOADER_REGISTRY.register(VIDEO_LOADER)(PresampledVideoLoader)
 
 
-def main() -> None:
+def initialize_vllm() -> None:
     register_video_loader()
     import torch
-    from vllm.entrypoints.cli.main import (  # type: ignore[import-not-found]
-        main as vllm_main,
-    )
 
     print(
         json.dumps(
@@ -43,4 +40,3 @@ def main() -> None:
         ),
         flush=True,
     )
-    vllm_main()
