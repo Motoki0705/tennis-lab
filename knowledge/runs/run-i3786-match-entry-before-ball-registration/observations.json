@@ -1,0 +1,82 @@
+{
+  "code_commit": "906d7cd1b83a6313aeee9d83005fb5b1a23a8f96",
+  "queue_exit_code": 1,
+  "clip_names": [
+    "clip_000",
+    "clip_001",
+    "clip_033"
+  ],
+  "stages": {
+    "ball_2d/clip_000": {
+      "status": "failed",
+      "seconds": 1.361,
+      "recorded_files": 0
+    },
+    "court_seeds": {
+      "status": "complete",
+      "seconds": 228.15,
+      "recorded_files": 4
+    },
+    "court_side": {
+      "status": "complete",
+      "seconds": 0.727,
+      "recorded_files": 3
+    },
+    "match_inputs": {
+      "status": "complete",
+      "seconds": 635.604,
+      "recorded_files": 11
+    },
+    "media/clip_000": {
+      "status": "complete",
+      "seconds": 67.228,
+      "recorded_files": 6
+    },
+    "media/clip_001": {
+      "status": "complete",
+      "seconds": 100.882,
+      "recorded_files": 6
+    },
+    "media/clip_033": {
+      "status": "complete",
+      "seconds": 72.553,
+      "recorded_files": 6
+    },
+    "observations": {
+      "status": "complete",
+      "seconds": 1933.073,
+      "recorded_files": 768
+    },
+    "shared_court": {
+      "status": "complete",
+      "seconds": 149.669,
+      "recorded_files": 16
+    },
+    "tracking/clip_000": {
+      "status": "complete",
+      "seconds": 9.845,
+      "recorded_files": 40
+    },
+    "tracking/clip_001": {
+      "status": "complete",
+      "seconds": 13.928,
+      "recorded_files": 40
+    },
+    "tracking/clip_033": {
+      "status": "complete",
+      "seconds": 9.861,
+      "recorded_files": 40
+    },
+    "upstream_scenes": {
+      "status": "complete",
+      "seconds": 288.003,
+      "recorded_files": 1434
+    }
+  },
+  "ball_registration_error": {
+    "document": "VideoAnnotationInput",
+    "field": "frames",
+    "error_type": "tuple_type"
+  },
+  "codex_turns": 0
+}
