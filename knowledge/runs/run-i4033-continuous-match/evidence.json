@@ -1,0 +1,142 @@
+{
+  "implementation_head": "42a9d4ebb6d585837d5dd2634d38a3ea2cb24f56",
+  "preserved": {
+    "all_pinned_files_present": true,
+    "bytes_in_complete_stages": 36989413684,
+    "digest_scope": "Rehashed completed court, synchronized media, tracking, 3D candidates and copied input metadata. The six raw media files and 768 observation files were checked for presence.",
+    "digest_verification_seconds": 1.077,
+    "files_in_complete_stages": 940,
+    "progress_sha256": "6ed33c51febc36994ed79d999d62078e1f9c2ac01a99e3a16db22d30e198c380",
+    "relative_run_directory": "outputs/issue-4033/continuous-3clips-42a9d4e",
+    "verified_artifact_digests": 166
+  },
+  "queue": {
+    "duration_seconds": 5108.537,
+    "estimate_seconds": 16200,
+    "exit_code": 1,
+    "finished_at_ns": 1796844178010754577,
+    "job_id": "0-8203160931297055523_2026-12-09T17-57-48-702944476Z_2634108_i4033-continuous-reviewed.job",
+    "log_sha256": "b2b10ffc28fc89d5d1b6558e01728b10db082a84917c212c9cbafe9565edfa45",
+    "started_at_ns": 1796839069474227657,
+    "state": "failed"
+  },
+  "settings": {
+    "annotation_parallel": 3,
+    "export_fps": 59.94005994005994,
+    "frames_by_clip": {
+      "clip_000": 356,
+      "clip_001": 561,
+      "clip_002": 1516
+    },
+    "mode": "reviewed_sequence",
+    "players_per_side": 2,
+    "policy": "strict",
+    "stage_timeout_seconds": 14400,
+    "statistics_database": "cleanup"
+  },
+  "source": {
+    "checksums_sha256": "e73d4ce5b4ce3f08ea5de0cd0d951f2641c2ce80f343527f0f98ffcff95cd390",
+    "clip_002_existing_ball_positions_sha256": "2c934ea49361d94b7a93dd143744c24c333a9af041b27e5d9da0188fd94a45e2",
+    "clip_002_existing_events_sha256": "b4efd415fc0a0bafa2691d7146e0d134daad21df61cff221a3b07db74571eee7",
+    "manifest_checksums_and_human_input_files_rechecked": 7,
+    "manifest_sha256": "d2814e8bcf0b7918a311b9922df2e884783fad0b1f136127a6615d3ebe948e2d"
+  },
+  "stages": {
+    "court_seeds": {
+      "attempt": 1,
+      "file_count": 4,
+      "seconds": 235.898,
+      "status": "complete"
+    },
+    "court_side": {
+      "attempt": 1,
+      "file_count": 3,
+      "seconds": 0.613,
+      "status": "complete"
+    },
+    "match_inputs": {
+      "attempt": 1,
+      "file_count": 11,
+      "seconds": 644.245,
+      "status": "complete"
+    },
+    "media/clip_000": {
+      "attempt": 1,
+      "file_count": 6,
+      "seconds": 63.865,
+      "status": "complete"
+    },
+    "media/clip_001": {
+      "attempt": 1,
+      "file_count": 6,
+      "seconds": 97.276,
+      "status": "complete"
+    },
+    "media/clip_002": {
+      "attempt": 1,
+      "file_count": 6,
+      "seconds": 256.173,
+      "status": "complete"
+    },
+    "observations": {
+      "attempt": 1,
+      "file_count": 768,
+      "seconds": 3173.399,
+      "status": "complete"
+    },
+    "shared_court": {
+      "attempt": 1,
+      "file_count": 16,
+      "seconds": 153.547,
+      "status": "complete"
+    },
+    "tracking/clip_000": {
+      "attempt": 1,
+      "file_count": 40,
+      "seconds": 9.74,
+      "status": "complete"
+    },
+    "tracking/clip_001": {
+      "attempt": 1,
+      "file_count": 40,
+      "seconds": 14.18,
+      "status": "complete"
+    },
+    "tracking/clip_002": {
+      "attempt": 1,
+      "file_count": 40,
+      "seconds": 35.409,
+      "status": "complete"
+    },
+    "upstream_scenes": {
+      "attempt": 1,
+      "seconds": 92.595,
+      "status": "failed"
+    }
+  },
+  "stop": {
+    "boundary_candidate": {
+      "id": 4,
+      "presence_frames": 1514
+    },
+    "clip": "clip_002",
+    "codex_attempts_by_clip": {
+      "clip_000": 0,
+      "clip_001": 0,
+      "clip_002": 0
+    },
+    "component": "player_association",
+    "message": "Identity 1 (990 frames) is too close to player identity 4 (1514 frames)",
+    "published_match": false,
+    "reason_code": "player_association_ambiguous_players",
+    "review_wait": false,
+    "runner_up": {
+      "id": 1,
+      "presence_frames": 990
+    },
+    "runner_up_ratio": 0.6538969616908851,
+    "runner_up_ratio_limit": 0.5,
+    "stage": "upstream_scenes",
+    "statistics_generated": false
+  }
+}
