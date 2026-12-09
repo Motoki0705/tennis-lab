@@ -6,9 +6,7 @@ import argparse
 import json
 import os
 import secrets
-import signal
 from pathlib import Path
-from types import FrameType
 from typing import TYPE_CHECKING
 
 from src.tennis_scene.analytics.input_policy import SEQUENCE_MODES
@@ -82,27 +80,19 @@ def path_arguments(args: argparse.Namespace) -> dict[str, Path]:
     return paths
 
 
-def _interrupt(signum: int, frame: FrameType | None) -> None:
-    raise KeyboardInterrupt
-
-
 def run_command(args: argparse.Namespace) -> int:
     from .build import build_match_analytics, build_web_match
     from .database import DatabaseSpec, connect_database, start_database
 
     try:
         if args.build_command == "run":
-            old_handler = signal.signal(signal.SIGTERM, _interrupt)
-            try:
-                result = build_match_analytics(
-                    args.build_match_directory,
-                    args.output_dir,
-                    mode=args.mode,
-                    choice=_policy(args),
-                    database_lifetime=args.database,
-                )
-            finally:
-                signal.signal(signal.SIGTERM, old_handler)
+            result = build_match_analytics(
+                args.build_match_directory,
+                args.output_dir,
+                mode=args.mode,
+                choice=_policy(args),
+                database_lifetime=args.database,
+            )
         elif args.build_command == "web":
             spec = DatabaseSpec(
                 _required("TENNIS_WEB_DB_CONTAINER"),

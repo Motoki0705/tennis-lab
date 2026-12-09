@@ -8,13 +8,16 @@ GVHMRの身体復元を組み合わせてSceneResultを作ります。根拠不�
 1. `data/tennis_multiview/matches/match_NNN/raw/` に `cam0.mp4` から順に元映像を置きます。
    [Human Annotation](human_annotation/README.md) で同期、ポイント区間、スコアを保存します。
    試合の入力は `match.json`、`raw/`、`human_annotation/{sync,clips,score}.json` です。
+   統計まで進める場合、入力ファイルや選択した区間のスコアが揃うまで終了値3で待機します。
+   理由は出力先の隣の `.match_NNN-build/human-inputs.json` に残ります。入力を保存して同じコマンドを再実行します。
 2. 同じ試合 ID を持つ別の出力先を指定し、次のコマンドを共有 training queue に登録します。
    `--players-per-side` はシングルスで1、ダブルスで2です。
 
    ```bash
    .venv/bin/python -m src.tennis_scene.match_pipeline \
      data/tennis_multiview/matches/match_002 \
-     --output outputs/reconstruction/match_002 --players-per-side 2
+     --output outputs/reconstruction/match_002 --players-per-side 2 \
+     --statistics-output outputs/statistics/match_002 --statistics-database cleanup --strict
    ```
 
    映像は3〜5視点です。元映像の FPS または解像度が混在する場合は
@@ -27,14 +30,15 @@ GVHMRの身体復元を組み合わせてSceneResultを作ります。根拠不�
    `--clip clip_NNN` を繰り返すと、選んだ区間だけを含む別の試合出力を作ります。
    共有コートの白線を3クリップ以上で照合するため、試合に含める区間は3件以上必要です。
 
-3. `match_manifest verify` で `manifest.json` と `SHA256SUMS` を検証します。
-   [終了原因レビュー](human_annotation/README.md#ポイント終了原因の確認)で映像と AI 推定を照合します。
-   レビュー前は `ai_annotation/ball_events/clip_NNN.json` の推定が使われます。レビュー後は
-   `human_annotation/point_outcome_review.json` の変更を読み込み時に合成します。レビューに伴う目録の更新は同じ手順に含まれます。
-4. [Web の試合取り込み](../tennis_web/deployment/build-match.sh)に生成した試合ディレクトリを渡します。
-   分析用DBもまとめて準備する場合は[分析の試合準備](analytics/README.md#audit-the-fact-ledger)を参照します。
-   `evaluation/splits.json` の初期区分は全クリップを `test` にします。
-   独立した評価ラベルを用意している場合は、対応する試合の `evaluation/` に登録します。
+3. 既定の `reviewed_sequence` は、分析DBに終了原因まで保存し、人のレビューを待ちます。
+   [終了原因レビュー](human_annotation/README.md#ポイント終了原因の確認)で映像と AI 推定を照合し、
+   **生成した試合**の `human_annotation/point_outcome_review.json` に保存します。
+   同じコマンドを再実行すると、照合済みの再構成を再利用し、レビューだけをチェックサム一覧に反映します。
+4. 分析の状態と統計は `--statistics-output` の下にモード別のディレクトリで保存します。
+   AIの推定による統計は `--statistics-mode annotated_sequence` を明示します。
+   方針を指定した strict、監査済みファイル、実行時の導出と、専用DBの保存・片付けの契約は
+   [目録から統計を作る手順](analytics/README.md#build-statistics-from-a-published-match)を参照してください。
+   `--statistics-output` を省略した場合の到達点は、公開された試合目録です。
 
 入口は同期クリップを書き出して検証し、共有コート、コート向き、人物観測、3D候補、時間追跡と選手選別、
 身体復元、ボール2Dと詳細イベントのAI注釈、ボール3D、SceneResult、選手ID、試合目録まで実行します。
@@ -45,7 +49,7 @@ Codex は1クリップの全視点を1回で見て、[注釈の定義](match_pip
 注釈が失敗した場合は途中の出力を引き継いで1回再試行します。2回とも失敗したクリップがあれば、全クリップの注釈を試みた後に理由を表示して停止します。
 途中の出力と実行ログは `.match_NNN-build/ai_annotation/` で確認できます。
 中断した場合は同じコマンドを再実行します。完成済みの段は入力と成果物のチェックサムが一致した場合に再利用します。
-元映像、人の編集、設定または実装が変わった場合は新しい出力先を指定します。
+元映像、再構成に使った入力、設定または実装が変わった場合は新しい出力先を指定します。
 共有コートとドリフトの検証を全クリップ・全視点に適用してから、Codex の注釈に進みます。
 試合の完成時は、作業ディレクトリから採用中の索引が参照する世代を目録にまとめ、完成した試合ディレクトリを一度に公開します。
 中断からの再開に必要な途中の世代とロックは作業ディレクトリに残ります。

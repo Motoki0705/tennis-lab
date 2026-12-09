@@ -44,6 +44,14 @@ class MatchInventory:
     clips: Mapping[str, dict[str, Any]]
     checksums: Mapping[str, str]
 
+    @property
+    def reconstruction_checksums_sha256(self) -> str:
+        review = self.layout.relative(self.layout.point_outcome_review_json)
+        digest: str = document_digest({
+            name: value for name, value in self.checksums.items() if name != review
+        })
+        return digest
+
     def reference(self, path: Path) -> dict[str, str]:
         name = self.layout.relative(path)
         if name not in self.checksums:
@@ -312,6 +320,21 @@ def refresh_point_review_checksums(inventory: MatchInventory, *, review_sha256: 
         ):
             raise ValueError("Point outcome review changed during review registration")
         _publish_checksums(layout, checksums)
+
+
+def register_point_review(inventory: MatchInventory) -> MatchInventory:
+    """Adopt a saved human review against the inventory's unchanged inputs."""
+    from src.tennis_scene.point_outcomes import read_match_point_outcomes
+
+    layout = inventory.layout
+    path = layout.point_outcome_review_json
+    if path.is_file():
+        digest = dual_sha256(path)
+        if digest != inventory.checksums.get(layout.relative(path)):
+            read_match_point_outcomes(layout)
+            refresh_point_review_checksums(inventory, review_sha256=digest)
+            return read_match_inventory(layout.root, manifest_sha256=inventory.manifest_sha256)
+    return inventory
 
 
 def generate_match_manifest(directory: Path) -> dict[str, Any]:

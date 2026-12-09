@@ -8,6 +8,7 @@ import os
 import secrets
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 from collections.abc import Callable, Iterator
@@ -15,22 +16,21 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import NamedTemporaryFile
+from threading import current_thread, main_thread
 from time import monotonic
 from typing import Any, Literal
 
 from src.tennis_scene.analytics.facts.policy import FactPolicy
 from src.tennis_scene.analytics.input_policy import SEQUENCE_MODES
 from src.tennis_scene.analytics.metrics import REVIEWED_SEQUENCE
-from src.tennis_scene.analytics.point_outcome.inputs import digest_json
 from src.tennis_scene.evaluation.match import read_match_splits
 from src.tennis_scene.match_manifest import (
     MatchInventory,
     match_files_stamp,
     read_match_inventory,
-    refresh_point_review_checksums,
+    register_point_review,
     verify_match_manifest,
 )
-from src.tennis_scene.point_outcomes import read_match_point_outcomes
 from src.utils.checksum import dual_sha256
 from src.utils.io import write_json_atomic
 from src.utils.paths import PROJECT_ROOT
@@ -579,17 +579,26 @@ def _lock(directory: Path) -> Iterator[None]:
         os.close(fd)
 
 
+@contextmanager
+def _handle_termination() -> Iterator[None]:
+    def interrupt(signum: int, frame: Any) -> None:
+        raise KeyboardInterrupt
+
+    if current_thread() is not main_thread():
+        yield
+        return
+    previous = signal.signal(signal.SIGTERM, interrupt)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGTERM, previous)
+
+
 def _snapshot(inventory: MatchInventory, progress: _Progress) -> MatchInventory:
     layout = inventory.layout
     review = layout.point_outcome_review_json
     review_name = layout.relative(review)
-    pinned = digest_json(
-        {
-            name: digest
-            for name, digest in inventory.checksums.items()
-            if name != review_name
-        }
-    )
+    pinned = inventory.reconstruction_checksums_sha256
     previous = progress.document.get("match")
     if previous is not None and previous["sha256"] != pinned:
         raise ValueError("Match files other than the point outcome review have changed")
@@ -604,11 +613,7 @@ def _snapshot(inventory: MatchInventory, progress: _Progress) -> MatchInventory:
         )
     stamp = match_files_stamp(inventory)
     if review_sha is not None and review_sha != inventory.checksums.get(review_name):
-        read_match_point_outcomes(layout)
-        refresh_point_review_checksums(inventory, review_sha256=review_sha)
-        inventory = read_match_inventory(
-            layout.root, manifest_sha256=inventory.manifest_sha256
-        )
+        inventory = register_point_review(inventory)
     elif previous is not None and previous["file_stamp"] != stamp:
         verify_match_manifest(layout.root)
     if review_sha != inventory.checksums.get(review_name):
@@ -791,7 +796,7 @@ def build_match_analytics(
     if out.is_symlink():
         raise ValueError("The statistics mode directory must be a physical directory")
     out.mkdir(parents=True, exist_ok=True)
-    with _lock(out):
+    with _handle_termination(), _lock(out):
         inventory = read_match_inventory(match)
         progress = _Progress(out, inventory.layout.match_id, mode, database_lifetime)
         inventory = _snapshot(inventory, progress)

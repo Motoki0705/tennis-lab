@@ -63,6 +63,12 @@ class MatchProgress:
         status: str | None = self.document["stages"].get(name, {}).get("status")
         return status == "complete"
 
+    def completed_stage(self, name: str) -> dict[str, Any] | None:
+        if self.complete(name):
+            row: dict[str, Any] = self.document["stages"][name]
+            return row
+        return None
+
     def run(
         self, name: str, action: Callable[[], StageResult], *, timeout_factor: int = 1
     ) -> dict[str, Any]:

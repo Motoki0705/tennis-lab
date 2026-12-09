@@ -23,6 +23,7 @@ from src.tasks.court_detection.geometry.video_shared.candidates import (
 )
 from src.tasks.court_detection.inference import regions
 from src.tennis_scene.analytics.ingest.match_reader import read_annotated_match
+from src.tennis_scene.analytics.match_build.build import PolicyChoice
 from src.tennis_scene.ball_events.annotation import read_event_annotation
 from src.tennis_scene.ball_positions import MatchBallPositions
 from src.tennis_scene.human_annotation.point_outcome_review import build_review
@@ -38,7 +39,7 @@ from src.tennis_scene.human_annotation.storage import (
     save_annotation,
 )
 from src.tennis_scene.match_layout import MatchLayout
-from src.tennis_scene.match_manifest import verify_match_manifest
+from src.tennis_scene.match_manifest import read_match_inventory, verify_match_manifest
 from src.tennis_scene.match_pipeline import __main__ as command
 from src.tennis_scene.match_pipeline import ai_annotation, publication
 from src.tennis_scene.match_pipeline import geometry as geometry_stage
@@ -62,6 +63,10 @@ from src.tennis_scene.player_identity.linking_config import (
     CLIP_CACHED,
     PlayerIdentityLinkingConfig,
 )
+from src.tennis_scene.point_outcomes import (
+    read_match_point_outcomes,
+    review_input_sha256,
+)
 from src.tennis_scene.schema import SceneResult
 from src.utils.checksum import dual_sha256
 from src.utils.configuration import PathRole
@@ -80,7 +85,7 @@ CLIP = CLIPS[0]
 CAMERAS = ("cam0", "cam1", "cam2")
 
 
-def _source(layout: MatchLayout) -> None:
+def _source(layout: MatchLayout, *, supply_scores: bool = False) -> None:
     layout.raw_dir.mkdir(parents=True)
     for index, camera in enumerate(CAMERAS):
         with VideoWriter(layout.raw_video(camera), fps=30000 / 1001) as writer:
@@ -107,6 +112,16 @@ def _source(layout: MatchLayout) -> None:
                         "confirmed", ScoreCount(), "anchor", "A", "manual", "B", ""
                     )
                     if section == 0
+                    else ClipScore(
+                        "unknown",
+                        ScoreCount(),
+                        "anchor",
+                        "A",
+                        "manual",
+                        None,
+                        "Fixture uncertainty",
+                    )
+                    if supply_scores
                     else None,
                 )
                 for section, name in enumerate(CLIPS)
@@ -252,12 +267,13 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
     monkeypatch: pytest.MonkeyPatch,
     v2_scene: SceneResult,
     caplog: pytest.LogCaptureFixture,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     source = MatchLayout(tmp_path / "match_001")
     output = MatchLayout(tmp_path / "output" / "match_001")
     workspace = output.root.parent / ".match_001-build"
     working = MatchLayout(workspace / "working" / output.match_id)
-    _source(source)
+    _source(source, supply_scores=True)
     original = {
         p.relative_to(source.root): p.read_bytes()
         for p in source.root.rglob("*")
@@ -657,9 +673,118 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
         if p.is_file()
     } == original
     assert command.main([*args, "--export-crf", "18"]) == 1
+
+    statistics = tmp_path / "statistics"
+    analytics_args = [
+        *args,
+        "--statistics-output",
+        str(statistics),
+        "--statistics-database",
+        "cleanup",
+        "--strict",
+    ]
+    analytics_calls = []
+
+    def downstream(match, path, *, mode, choice, database_lifetime):
+        assert (match, path, mode, choice, database_lifetime) == (
+            output.root,
+            statistics,
+            "reviewed_sequence",
+            PolicyChoice("strict"),
+            "cleanup",
+        )
+        inventory = read_match_inventory(match)
+        inventory.verify_file(output.point_outcome_review_json)
+        review = read_match_point_outcomes(output)
+        analytics_calls.append(inventory.reconstruction_checksums_sha256)
+        return {"status": "complete" if review.review.rounds else "waiting_for_input"}
+
+    monkeypatch.setattr(command, "build_match_analytics", downstream)
+    original_inventory = read_match_inventory(output.root)
+    assert command.main(analytics_args) == 3
+    assert (
+        json.loads(capsys.readouterr().out.splitlines()[-1])["analytics"]["status"]
+        == "waiting_for_input"
+    )
+
+    outcome = read_match_point_outcomes(output)
+    clip_id = output.clip_id(CLIP)
+    write_json_atomic(
+        output.point_outcome_review_json,
+        {
+            "schema_version": 1,
+            "match_id": output.match_id,
+            "created_by": "human",
+            "rounds": [
+                {
+                    "date": "2026-12-09",
+                    "reviewer": {"kind": "human", "role": "human"},
+                    "points": [
+                        {
+                            "clip_name": CLIP,
+                            "input_sha256": review_input_sha256(
+                                outcome.drafts[clip_id],
+                                outcome.annotation_digests()[clip_id],
+                            ),
+                            "provenance": "human_reviewed",
+                            "changes": {},
+                            "reviewed": None,
+                            "note": None,
+                        }
+                    ],
+                }
+            ],
+        },
+    )
+    assert command.main(analytics_args) == 0
+    resumed = capsys.readouterr().out.splitlines()
+    assert "manifest: reused" in resumed
+    assert json.loads(resumed[-1])["analytics"]["status"] == "complete"
+    current = read_match_inventory(output.root)
+    assert current.manifest_sha256 == original_inventory.manifest_sha256
+    assert current.checksums_sha256 != original_inventory.checksums_sha256
+    assert analytics_calls == [original_inventory.reconstruction_checksums_sha256] * 2
+
     output.clip_video(CLIP, "cam2").write_bytes(b"changed")
-    assert command.main(args) == 1
+    assert command.main(analytics_args) == 1
+    assert len(analytics_calls) == 2
     assert attempts == {CLIP: 3, CLIPS[1]: 2, CLIPS[2]: 1}
+
+
+def test_statistics_wait_for_human_inputs_before_gpu_preflight(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.delenv("TENNIS_RUN_ID", raising=False)
+    source = MatchLayout(tmp_path / "match_001")
+    source.root.mkdir()
+    output = tmp_path / "reconstruction" / source.match_id
+    argv = [
+        str(source.root),
+        "--output",
+        str(output),
+        "--players-per-side",
+        "1",
+        "--statistics-output",
+        str(tmp_path / "statistics"),
+        "--statistics-database",
+        "cleanup",
+    ]
+    receipt = output.parent / ".match_001-build" / "human-inputs.json"
+    assert command.main(argv) == 3
+    result = json.loads(capsys.readouterr().out)
+    assert result["status"] == "waiting_for_input"
+    for path in source.annotation_files:
+        assert source.relative(path) in result["reason"]
+    assert json.loads(receipt.read_bytes()) == result
+
+    _source(source)
+    assert command.main(argv) == 3
+    result = json.loads(capsys.readouterr().out)
+    assert result["reason"] == "Human scores are missing for: clip_001, clip_002"
+    assert json.loads(receipt.read_bytes()) == result
+    assert not output.exists()
 
 
 @pytest.mark.parametrize("edited", [False, True], ids=["identical", "edited"])
