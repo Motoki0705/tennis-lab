@@ -42,12 +42,6 @@ fi
 
 export TENNIS_WEB_DB_CONTAINER TENNIS_WEB_DB_OWNER
 export TENNIS_WEB_DB_VOLUME="$TENNIS_WEB_DB_CONTAINER"
-if docker container inspect "$TENNIS_WEB_DB_CONTAINER" >/dev/null 2>&1 ||
-    docker volume inspect "$TENNIS_WEB_DB_VOLUME" >/dev/null 2>&1; then
-    echo 'Provide a new container and volume name.' >&2
-    exit 1
-fi
-
 export PYTHONHASHSEED=0 CUDA_VISIBLE_DEVICES=''
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1
 read -r match_id manifest links annotation < <(.venv/bin/python - "$match_directory" <<'PY'
@@ -67,34 +61,14 @@ PY
 
 mkdir -p "$receipts"
 git rev-parse HEAD > "$receipts/implementation-head"
-owner_label="org.tennis-lab.tennis-web.owner"
-instance_label="org.tennis-lab.tennis-web.instance"
-instance=$(.venv/bin/python -c 'from secrets import token_hex; print(token_hex(16))')
-labels=(--label "$owner_label=$TENNIS_WEB_DB_OWNER" --label "$instance_label=$instance")
-docker volume create "${labels[@]}" "$TENNIS_WEB_DB_VOLUME" >/dev/null
-container_id=$(docker create --name "$TENNIS_WEB_DB_CONTAINER" "${labels[@]}" \
-    --publish 127.0.0.1::5432 \
-    --mount "type=volume,source=$TENNIS_WEB_DB_VOLUME,target=/var/lib/postgresql/data" \
-    --env POSTGRES_USER=tennis_web_builder --env POSTGRES_PASSWORD=tennis_web_builder \
-    --env POSTGRES_DB=tennis_web_dev postgres:17 -c "cluster_name=$instance")
-# The stopped container now holds a reference to this volume. Validate before
-# running the PostgreSQL entrypoint, which can initialize or alter the volume.
-if ! docker volume inspect "$TENNIS_WEB_DB_VOLUME" | jq -e \
-    --arg owner_label "$owner_label" --arg owner "$TENNIS_WEB_DB_OWNER" \
-    --arg instance_label "$instance_label" --arg instance "$instance" \
-    '.[0].Labels | .[$owner_label] == $owner and .[$instance_label] == $instance' >/dev/null; then
-    printf '%s\n' 'The mounted volume was not created by this preparation.' >&2
-    exit 1
-fi
-docker start "$container_id" >/dev/null
-address=$(docker port "$container_id" 5432/tcp)
-[[ $address =~ ^127\.0\.0\.1:[0-9]+$ ]]
-export TENNIS_WEB_DB_PORT="${address##*:}"
-export TENNIS_WEB_DB_CONTAINER_ID="$container_id" TENNIS_ANALYTICS_EXPECTED_CLUSTER="$instance"
-jq -n --arg container "$TENNIS_WEB_DB_CONTAINER" --arg id "$container_id" --argjson port "$TENNIS_WEB_DB_PORT" \
-    '{container:$container, container_id:$id, port:$port, reviewed_database:"tennis_web_dev", auto_database:"tennis_analytics"}' \
-    > "$receipts/database.json"
-timeout 60 bash -c 'until docker exec "$1" pg_isready -q -h 127.0.0.1 -U tennis_web_builder -d tennis_web_dev; do sleep 1; done' _ "$container_id"
+database=$(.venv/bin/python -m src.tennis_scene.analytics.match_build start-database \
+    --container "$TENNIS_WEB_DB_CONTAINER" --volume "$TENNIS_WEB_DB_VOLUME" --owner "$TENNIS_WEB_DB_OWNER")
+container_id=$(jq -er .container_id <<< "$database")
+TENNIS_WEB_DB_PORT=$(jq -er .port <<< "$database")
+TENNIS_WEB_DB_INSTANCE=$(jq -er .instance <<< "$database")
+export TENNIS_WEB_DB_PORT TENNIS_WEB_DB_INSTANCE
+export TENNIS_WEB_DB_CONTAINER_ID="$container_id" TENNIS_ANALYTICS_EXPECTED_CLUSTER="$TENNIS_WEB_DB_INSTANCE"
+printf '%s\n' "$database" > "$receipts/database.json"
 
 printf 'OUT=%q ' "$receipts/reviewed" > "$receipts/commands.sh"
 printf '%q ' bash src/tennis_web/deployment/build-match.sh "$match_directory" --prepare >> "$receipts/commands.sh"
