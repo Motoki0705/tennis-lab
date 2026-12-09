@@ -121,6 +121,7 @@ class EngineLease(Record):
     expires_at: float
     startup_seconds: float
     bytes_on_disk: int
+    process_started_monotonic: float | None = None
 
     @property
     def url(self) -> str:
@@ -160,6 +161,8 @@ def server_command(plan: VerifiedLaunch, python: Path, port: int) -> list[str]:
         json.dumps({"video": {"video_backend": cfg.video_loader, "num_frames": -1}}),
         "--mm-processor-cache-gb",
         "0",
+        # The gateway renders prompts before enforcing the context limit.
+        "--enable-scale-out",
         "--enable-auto-tool-choice",
         "--tool-call-parser",
         cfg.tool_call_parser,
@@ -284,9 +287,9 @@ def run_engine(args: argparse.Namespace) -> None:
             HF_HUB_OFFLINE="1",
             VLLM_ALLOW_RUNTIME_LORA_UPDATING="0",
         )
-        process = subprocess.Popen(
-            server_command(plan, args.python, args.port), env=env
-        )
+        command = server_command(plan, args.python, args.port)
+        process_started_monotonic = time.monotonic()
+        process = subprocess.Popen(command, env=env)
         reason = "failed"
         published = False
         try:
@@ -306,6 +309,7 @@ def run_engine(args: argparse.Namespace) -> None:
                 expires_at=time.time() + deadline - time.monotonic(),
                 startup_seconds=time.monotonic() - started,
                 bytes_on_disk=plan.bytes_on_disk,
+                process_started_monotonic=process_started_monotonic,
             )
             write_json_atomic(args.lease, lease.model_dump(mode="json"))
             published = True

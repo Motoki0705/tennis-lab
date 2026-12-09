@@ -46,6 +46,7 @@ def test_engine_binds_loopback_and_loads_rank_32_adapter() -> None:
     command = server_command(plan, python, 8001)
     assert command[0] == str(python)
     assert command[command.index("--host") + 1] == "127.0.0.1"
+    assert "--enable-scale-out" in command
     assert command[command.index("--max-lora-rank") + 1] == "32"
     assert command[command.index("--lora-modules") + 1] == f"{adapter_id}={adapter}"
     assert command[command.index("--chat-template") + 1] == "/model/chat_template.jinja"

@@ -47,6 +47,8 @@ GPU の排他枠 `all` を共有 queue に予約する。制限時間には重�
 `engine_ready` の時点で `127.0.0.1:8001` が開き、制限時間で vLLM に TERM が送られる。
 queue は同じプロセスグループの終了を確認して枠を解放する。開始・停止と SHA-256 は
 queue ログに記録される。`engine-ready.json` は gateway が同じ vLLM を識別するために使う。
+gateway は vLLM 0.34.0 の `--enable-scale-out` で使える
+`/v1/chat/completions/render` で、生成前に展開済みの入力 token 数を確認する。
 
 ## gateway を起動する
 
@@ -123,8 +125,11 @@ curl -s http://127.0.0.1:8000/v1/chat/completions \
 
 `golden` は [固定10件](../golden.json) の既定条件を、オンライン経路の実際の prompt ID と
 `LLM.chat` のオフライン renderer で比較する。出力には候補ごとの入力長、不一致の token
-位置、教師と生成出力、重みの SHA-256、初回要求と起動の時間、VRAM、ローカルファイルの
-論理バイト数が入る。RL の greedy 出力は温度を0にした追加の条件で取得する。
+位置、教師と生成出力、重みの SHA-256、VRAM、ローカルファイルの論理バイト数が入る。
+`startup_seconds` は重み照合の開始から待受確認まで、`process_to_first_response_seconds`
+は vLLM プロセスの起動から各モデルの最初の生成応答まで、`first_request_seconds` は
+その要求の送信から応答までの秒数を表す。共通ベースの LoRA は同じプロセスでモデルを
+順に測る。RL の greedy 出力は温度を0にした追加の条件で取得する。
 
 `parity64` は A1 val の64件を評価コードの既定の方法で選ぶ。`references` に
 `m2-base/raw.jsonl` と `m2-a1-e03/raw.jsonl` を配置する。参照は knowledge の

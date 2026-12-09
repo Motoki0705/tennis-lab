@@ -7,7 +7,7 @@ import json
 import subprocess
 from itertools import zip_longest
 from pathlib import Path
-from time import perf_counter
+from time import monotonic
 from typing import Any, Literal
 
 import httpx
@@ -157,6 +157,7 @@ def _evaluation_prompt(
 
 async def _request(
     client: httpx.AsyncClient,
+    lease: EngineLease,
     model: str,
     ref: SampleRef,
     overrides: dict[str, Any] | None = None,
@@ -173,12 +174,18 @@ async def _request(
     }
     if overrides is not None:
         body["tennis_lab"] = overrides
-    start = perf_counter()
+    start = monotonic()
     response = await client.post("/v1/chat/completions", json=body)
+    received = monotonic()
     if response.is_error:
         raise ValueError(f"Gateway failed {model}/{ref.sample_id}: {response.text}")
     value: dict[str, Any] = response.json()["tennis_lab"]
-    value["gateway_seconds"] = perf_counter() - start
+    value["gateway_seconds"] = received - start
+    value["process_to_response_seconds"] = (
+        received - lease.process_started_monotonic
+        if lease.process_started_monotonic is not None
+        else None
+    )
     return value
 
 
@@ -221,24 +228,29 @@ async def _parity(
     gateway: GatewayConfig,
     samples: Samples,
     client: httpx.AsyncClient,
+    lease: EngineLease,
 ) -> bool:
     passed = True
     dataset = samples.datasets[A1_DATASET]
     assert isinstance(dataset, A1Release)
     for model_id in config.models:
         gold = _reference_rows(config, gateway, model_id)
-        references, actual = [], []
+        references: list[RawPrediction] = []
+        actual: list[RawPrediction] = []
+        first_response_seconds: float | None = None
         for row in validation_rows(dataset.release, "val", 64):
             sample_id = row.candidate.candidate_id
             saved = gold[sample_id]
             if not dataset.matches_replay(saved.dataset_sha256):
                 raise ValueError(f"Reference dataset SHA-256 differs for {model_id}")
             response = await _request(
-                client, model_id, SampleRef(split="val", sample_id=sample_id)
+                client, lease, model_id, SampleRef(split="val", sample_id=sample_id)
             )
             _compatible(saved, response)
             if saved.model_files_sha256 != response["weight_sha256"]:
                 raise ValueError(f"Parity model files differ for {model_id}")
+            if not actual:
+                first_response_seconds = response["process_to_response_seconds"]
             references.append(saved)
             actual.append(
                 RawPrediction.model_validate(
@@ -259,6 +271,7 @@ async def _parity(
                 "".join(row.model_dump_json() + "\n" for row in rows), encoding="utf-8"
             )
         evidence = compare(references, actual)
+        evidence["process_to_first_response_seconds"] = first_response_seconds
         evidence["mismatches"] = [
             {
                 "sample_id": a.candidate_id,
@@ -312,7 +325,8 @@ async def _golden(
     try:
         with GpuMemory() as memory:
             for model_id in config.models:
-                rows = []
+                rows: list[dict[str, Any]] = []
+                first_response_seconds: float | None = None
                 references = (
                     _reference_rows(config, gateway, model_id)
                     if config.references is not None and model_id in REFERENCES
@@ -320,7 +334,9 @@ async def _golden(
                 )
                 for entry in golden.samples:
                     ref = entry.ref()
-                    response = await _request(client, model_id, ref)
+                    response = await _request(client, lease, model_id, ref)
+                    if not rows:
+                        first_response_seconds = response["process_to_response_seconds"]
                     if (response["origin"], response["layout"], response["views"]) != (
                         entry.origin,
                         entry.layout,
@@ -350,6 +366,7 @@ async def _golden(
                     if response["settings"]["temperature"] != 0:
                         greedy = await _request(
                             client,
+                            lease,
                             model_id,
                             ref,
                             {"temperature": 0, "top_p": 1, "top_k": 0},
@@ -429,6 +446,7 @@ async def _golden(
                         "profile_sha256": lease.profile_sha256,
                         "template_sha256": lease.template_sha256,
                         "startup_seconds": lease.startup_seconds,
+                        "process_to_first_response_seconds": first_response_seconds,
                         "first_request_seconds": rows[0]["gateway_seconds"],
                         "first_generation_seconds": rows[0]["generation_seconds"],
                         "peak_vram_mib": peak,
@@ -462,7 +480,7 @@ async def measure(config: Measurement) -> bool:
         base_url="http://127.0.0.1",
     ) as client:
         if config.suite == "parity64":
-            return await _parity(config, gateway, samples, client)
+            return await _parity(config, gateway, samples, client, lease)
         return await _golden(config, gateway, samples, client, lease)
 
 
