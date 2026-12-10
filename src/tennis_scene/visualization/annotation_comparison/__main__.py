@@ -69,7 +69,7 @@ def _source_arg(value: str) -> tuple[str, Path]:
     return name.strip(), Path(directory).expanduser().resolve()
 
 
-def build_comparison(
+def _build_comparison(
     media: MatchLayout,
     sources: Sequence[tuple[str, MatchLayout]],
     output: Path,
@@ -157,7 +157,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         "--output",
         required=True,
         type=Path,
-        help="New directory for the report and MP4 files",
+        help="New directory under the checkout's outputs/ for the report and MP4 files",
     )
     parser.add_argument(
         "--clip",
@@ -183,7 +183,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         project_root=PROJECT_ROOT,
         data_root=PROJECT_ROOT,
         artifact_root=PROJECT_ROOT,
-        output_root=output.parent.resolve(),
+        output_root=(PROJECT_ROOT / "outputs").resolve(),
         checkpoint_root=PROJECT_ROOT,
         cache_root=PROJECT_ROOT,
         external_asset_root=PROJECT_ROOT,
@@ -205,7 +205,7 @@ def main(argv: Sequence[str] | None = None) -> None:
             )
         }
         cv2.setNumThreads(2)
-        report = build_comparison(
+        report = _build_comparison(
             MatchLayout(paths.declared("media_match").path),
             [(name, layouts[path]) for name, path in args.source],
             paths.declared("output").path,

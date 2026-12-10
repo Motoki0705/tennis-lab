@@ -17,7 +17,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from src.tasks.base.annotation.media import encode_video
-from src.tennis_scene.ball_positions import BallPositionFrame
+from src.tennis_scene.ball_positions import REPORTED_VISIBILITY, BallPositionFrame
 from src.tennis_scene.generate_dataset.manifest import ClipManifest
 from src.tennis_scene.human_annotation.imaging import letterbox_frame
 
@@ -45,7 +45,8 @@ _OVERVIEW_SIZE = (800, 450)
 _ZOOM_X = 832
 _ZOOM_SIZE = (432, 450)
 _ZOOM = 4.0
-_TRACK_LEFT, _TRACK_RIGHT, _DETAIL_X = 244, 802, 826
+_POSITION_X, _POSITION_SIZE = 244, (82, 38)
+_TRACK_LEFT, _TRACK_RIGHT, _DETAIL_X = 348, 802, 826
 _ROWS_TOP = 542
 
 Image: TypeAlias = NDArray[np.uint8]
@@ -73,16 +74,17 @@ def _marker(
     point: Point | tuple[int, int],
     index: int,
     *,
+    outline: bool,
     scale: float = 1.0,
     legend: bool = False,
 ) -> None:
     x, y = round(point[0]), round(point[1])
-    color = _PALETTE[index % len(_PALETTE)]
+    color = (0, 0, 0) if outline else _PALETTE[index % len(_PALETTE)]
+    thickness = 5 if outline else 2
     shape = (index + index // 4) % 4
     radius = 7 if legend else round((5, 12, 16, 30)[index % 4] * scale)
     if shape == 0:
-        for stroke, width in (((0, 0, 0), 5), (color, 2)):
-            cv2.circle(image, (x, y), radius, stroke, width, cv2.LINE_AA)
+        cv2.circle(image, (x, y), radius, color, thickness, cv2.LINE_AA)
         return
     vertices = (
         ((0, -1), (1, 0), (0, 1), (-1, 0)),
@@ -90,8 +92,21 @@ def _marker(
         ((-0.5, -0.87), (0.5, -0.87), (1, 0), (0.5, 0.87), (-0.5, 0.87), (-1, 0)),
     )[shape - 1]
     contour = np.rint(np.array(vertices) * radius + (x, y)).astype(np.int32)
-    for stroke, width in (((0, 0, 0), 5), (color, 2)):
-        cv2.polylines(image, [contour], True, stroke, width, cv2.LINE_AA)
+    cv2.polylines(image, [contour], True, color, thickness, cv2.LINE_AA)
+
+
+def _overlay_markers(
+    image: Image,
+    points: Sequence[tuple[int, Point | tuple[int, int]]],
+    *,
+    scale: float = 1.0,
+    legend: bool = False,
+) -> None:
+    # Paint every outline before the colored strokes. Larger markers yield to smaller ones.
+    ordered = sorted(points, key=lambda item: item[0] % 4, reverse=True)
+    for outline in (True, False):
+        for index, point in ordered:
+            _marker(image, point, index, outline=outline, scale=scale, legend=legend)
 
 
 def _native_crop(
@@ -123,24 +138,27 @@ def _zoom_view(image: Image, points: list[tuple[int, Point]]) -> tuple[Image, st
         tile_size = (width // 2 - 2, tile_height - 2)
         for slot, (index, point) in enumerate(points):
             tile, offset = _native_crop(image, point, _ZOOM, tile_size)
-            _marker(tile, point * _ZOOM + offset, index, scale=0.5)
+            _overlay_markers(tile, [(index, point * _ZOOM + offset)], scale=0.5)
+            _text(tile, str(index + 1), (6, 18))
             x, y = (slot % 2) * (width // 2), (slot // 2) * tile_height
             panel[y : y + tile_size[1], x : x + tile_size[0]] = tile
         return panel, f"Ball detail / {_ZOOM:g}x per position"
     panel, offset = _native_crop(image, (low + high) * 0.5, zoom, _ZOOM_SIZE)
-    for index, point in points:
-        _marker(panel, point * zoom + offset, index)
+    _overlay_markers(panel, [(index, point * zoom + offset) for index, point in points])
     return panel, f"Ball detail / {zoom:.1f}x"
 
 
-def _position_label(row: BallPositionFrame, outside: bool) -> str:
+def _position_label(row: BallPositionFrame, outside: bool, reported: str) -> str:
     reasons = [row.state]
     if outside:
         reasons.insert(0, "outside_image")
     if row.occlusion == "occluded":
         reasons.append("occluded")
-    if row.reported_visibility is False or row.reported_visibility == "no":
-        reasons.append("not_visible")
+    if (
+        reported in {"not_visible", "out_of_frame", "unverified"}
+        and reported != row.state
+    ):
+        reasons.append(reported)
     return " / ".join(reasons)
 
 
@@ -160,10 +178,11 @@ class _Lane:
         observations = source.positions.observations
         rejection = observations.rejection[camera_index]
         states = tuple(
-            _position_label(row, code == 1)
-            for row, code in zip(
+            _position_label(row, code == 1, REPORTED_VISIBILITY[visibility])
+            for row, code, visibility in zip(
                 source.positions.document.cameras[camera].frames,
                 rejection,
+                observations.reported_visibility[camera_index],
                 strict=True,
             )
         )
@@ -209,6 +228,7 @@ class FrameRenderer:
         self.background[:] = _BACKGROUND
         _text(self.background, f"{clip.clip_name} / {camera}", (_MARGIN, 28), scale=0.8)
         _text(self.background, "Annotations", (_MARGIN, 525), color=_MUTED)
+        _text(self.background, f"Ball {_ZOOM:g}x", (_POSITION_X, 525), color=_MUTED)
         _text(self.background, "0", (_TRACK_LEFT, 525), color=_MUTED)
         _text(self.background, "Event timeline", (450, 525), color=_MUTED)
         _text(
@@ -220,8 +240,13 @@ class FrameRenderer:
         _text(self.background, "Closest event", (_DETAIL_X, 525), color=_MUTED)
         for index, lane in enumerate(self.lanes):
             y = _ROWS_TOP + index * self.row_height
-            _marker(self.background, (26, y + 12), index, legend=True)
-            _text(self.background, lane.name, (45, y + 16), max_width=_TRACK_LEFT - 55)
+            _overlay_markers(self.background, [(index, (26, y + 12))], legend=True)
+            _text(
+                self.background,
+                f"{index + 1}. {lane.name}",
+                (45, y + 16),
+                max_width=_POSITION_X - 55,
+            )
             cv2.line(
                 self.background,
                 (_TRACK_LEFT, y + 17),
@@ -254,9 +279,14 @@ class FrameRenderer:
         scale = np.array(
             (fit.scaled_width / image.shape[1], fit.scaled_height / image.shape[0])
         )
-        for index, point in points:
-            mapped = (point + 0.5) * scale - 0.5 + (fit.pad_x, fit.pad_y)
-            _marker(overview, mapped, index, scale=0.55)
+        _overlay_markers(
+            overview,
+            [
+                (index, (point + 0.5) * scale - 0.5 + (fit.pad_x, fit.pad_y))
+                for index, point in points
+            ],
+            scale=0.55,
+        )
         zoom, label = _zoom_view(image, points)
         canvas[
             _IMAGE_TOP : _IMAGE_TOP + _OVERVIEW_SIZE[1],
@@ -275,8 +305,21 @@ class FrameRenderer:
                 (45, y + 34),
                 color=_MUTED,
                 scale=0.48,
-                max_width=_TRACK_LEFT - 55,
+                max_width=_POSITION_X - 55,
             )
+            if lane.usable[frame]:
+                point = lane.uv[frame]
+                tile, offset = _native_crop(image, point, _ZOOM, _POSITION_SIZE)
+                _overlay_markers(tile, [(index, point * _ZOOM + offset)], legend=True)
+                width, height = _POSITION_SIZE
+                canvas[y : y + height, _POSITION_X : _POSITION_X + width] = tile
+                _text(
+                    canvas,
+                    f"({point[0]:.2f}, {point[1]:.2f}) px",
+                    (_TRACK_LEFT, y + 36),
+                    color=_MUTED,
+                    scale=0.43,
+                )
             nearest = lane.closest_event(frame)
             if nearest is None:
                 _text(canvas, "No events", (_DETAIL_X, y + 20), color=_MUTED)

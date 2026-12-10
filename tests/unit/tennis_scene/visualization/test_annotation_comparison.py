@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from fractions import Fraction
 from pathlib import Path
 from typing import Any
@@ -12,11 +13,15 @@ import pytest
 
 from src.tennis_scene.generate_dataset.manifest import ClipManifest
 from src.tennis_scene.match_layout import MatchLayout
+from src.tennis_scene.visualization.annotation_comparison import (
+    __main__ as comparison_cli,
+)
 from src.tennis_scene.visualization.annotation_comparison import load_annotations
 from src.tennis_scene.visualization.annotation_comparison.__main__ import main
 from src.tennis_scene.visualization.annotation_comparison.render import (
     MAX_VIDEO_BYTES,
     FrameRenderer,
+    _zoom_view,
 )
 from src.utils.checksum import dual_sha256
 from src.utils.io import write_json_atomic
@@ -42,7 +47,9 @@ _EVENTS = (
 @pytest.fixture
 def match_inputs(
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> tuple[MatchLayout, tuple[tuple[str, MatchLayout], ...]]:
+    monkeypatch.setattr(comparison_cli, "PROJECT_ROOT", tmp_path)
     match = MatchLayout(tmp_path / "match_001")
     write_clip_metadata(
         match.root,
@@ -75,7 +82,9 @@ def match_inputs(
                     "state": "observed" if point is not None else missing_state,
                     "occlusion": "occluded" if point is None and index == 2 else None,
                     "confidence": None,
-                    "reported_visibility": None,
+                    "reported_visibility": "out_of_frame"
+                    if (index, frame) == (0, 4)
+                    else None,
                     "support_frames": None,
                     "time_seconds": None,
                     "pts": None,
@@ -207,13 +216,59 @@ def test_native_zoom_positions_and_separate_event_and_missing_lanes(
     assert text["bounce / bounce  @ 2"] < text["net / net_fault  @ 2"]
     renderer.draw(image, 4)
     assert "outside_image / observed" in text
+    assert "unknown / out_of_frame" in text
+
+
+def test_shared_zoom_keeps_each_stroke_with_nearby_centers() -> None:
+    image: np.ndarray = np.zeros((140, 160, 3), np.uint8)
+    positions = ((100, 100), (100, 98.25), (97, 96.75), (97, 105.5))
+    canvas, label = _zoom_view(
+        image, [(i, np.array(xy, dtype=np.float64)) for i, xy in enumerate(positions)]
+    )
+    assert label == "Ball detail / 4.0x"
+    for color in ((66, 228, 240), (233, 180, 86), (0, 159, 230), (167, 121, 204)):
+        assert np.count_nonzero((canvas == color).all(axis=-1)) > 30
+
+
+def test_reused_marker_has_a_numbered_native_crop_for_each_source(
+    match_inputs: tuple[MatchLayout, tuple[tuple[str, MatchLayout], ...]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    match, layouts = match_inputs
+    clip = ClipManifest.load(match.clip_dir(_CLIP))
+    (source,) = load_annotations(clip, layouts[:1])
+    labels: dict[str, int] = {}
+    put_text = cv2.putText
+
+    def capture_text(
+        image: np.ndarray, label: str, origin: tuple[int, int], *args: Any
+    ) -> np.ndarray:
+        labels[label] = origin[1]
+        put_text(image, label, origin, *args)
+        return image
+
+    monkeypatch.setattr(cv2, "putText", capture_text)
+    sources = [replace(source, name=f"source-{i}") for i in range(1, 18)]
+    renderer = FrameRenderer(clip, "cam0", sources)
+    image: np.ndarray = np.zeros((120, 160, 3), np.uint8)
+    image[52, 80] = (31, 172, 109)
+    frame = renderer.draw(image, 1)
+    first, last = labels["1. source-1"] - 16, labels["17. source-17"] - 16
+    assert first < last
+    for y in (first, last):
+        crop = frame[y : y + 38, 244:326]
+        assert crop[26, 72].tolist() == [31, 172, 109]
+        assert np.count_nonzero((crop == (66, 228, 240)).all(axis=-1)) > 10
 
 
 def test_cli_writes_all_frames_and_comparison_from_four_sources(
     tmp_path: Path,
     match_inputs: tuple[MatchLayout, tuple[tuple[str, MatchLayout], ...]],
 ) -> None:
-    output = tmp_path / "comparison"
+    storage = tmp_path / "worktree-output-storage"
+    storage.mkdir()
+    (tmp_path / "outputs").symlink_to(storage, target_is_directory=True)
+    output = tmp_path / "outputs" / "comparison"
     main(_cli_args(*match_inputs, output))
 
     raw = (output / "comparison.json").read_text(encoding="utf-8")
@@ -299,7 +354,7 @@ def test_cli_refuses_incompatible_source_grid(
     if field == "num_frames":
         payload["cameras"]["cam0"]["frames"].pop()
     write_json_atomic(path, payload)
-    output = tmp_path / "should-not-exist"
+    output = tmp_path / "outputs" / "should-not-exist"
     with pytest.raises(SystemExit) as error:
         main(_cli_args(match, sources, output))
     assert error.value.code == 1
@@ -308,3 +363,27 @@ def test_cli_refuses_incompatible_source_grid(
         in capsys.readouterr().err
     )
     assert not output.exists()
+
+
+@pytest.mark.parametrize("route", ["outside", "symlink", "parent"])
+def test_cli_rejects_output_outside_the_checkout_outputs(
+    route: str,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    match_inputs: tuple[MatchLayout, tuple[tuple[str, MatchLayout], ...]],
+) -> None:
+    outputs = tmp_path / "outputs"
+    outputs.mkdir()
+    public = tmp_path / "knowledge" / "runs"
+    public.mkdir(parents=True)
+    (outputs / "link").symlink_to(public, target_is_directory=True)
+    targets = {
+        "outside": public,
+        "symlink": outputs / "link",
+        "parent": outputs / ".." / "knowledge" / "runs",
+    }
+    with pytest.raises(SystemExit) as error:
+        main(_cli_args(*match_inputs, targets[route] / "annotation-comparison"))
+    assert error.value.code == 1
+    assert "Resolved output path is outside its root" in capsys.readouterr().err
+    assert not list(public.iterdir())
