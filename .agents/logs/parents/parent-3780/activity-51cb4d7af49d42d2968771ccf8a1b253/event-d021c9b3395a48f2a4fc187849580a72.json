@@ -1,0 +1,73 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "4014da6259a12e08773e68806c8509b129f38c17724791e5a54a579c1082f89e",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/4181"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "8af12a40487945ab94dd9dc513eada40",
+          "instruction": "Execute parent.delegate",
+          "operation": "continue_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/4181"
+        }
+      ],
+      "reason": "指示の変更（人の判断、2026-12-11 00:45 JST ごろ）\n\n人が会話で次の2点を決めた。原文は「Terraに関しては、今回は棄却しましょう。そして既定経路について、GPT 6.2 Solにしましょう。」。そのため、実装中の作業を止めた。作業コピーに残っている未コミットの変更（`ai_annotation.py` の更新と `annotation_audit.py` の追加）は、内容を確かめてから続きに使ってよい。\n\nPR #4193 を次の内容に変えて、最終HEADで報告してほしい。\n\n1. **Terra を外す**: 試合入口で選べるモデルから `gpt-6.1-terra` を取り除く。指定されたら、既存のモデル名の拒否と同じく起動前に失敗させる。README とテストも合わせる。\n2. **既定を gpt-6.2-sol にする**: `--annotation-model` を省略したときのモデルを `gpt-6.2-sol` にする。`gpt-6.1-sol` は基準として指定できるまま残す。ヘルプ・README・テストを合わせる。\n3. **通信の遮断は仕上げる**: 注釈を作る Codex が実行するコマンドからは、外部に接続できないようにする。Codex 本体とモデルAPIの接続は残す。制限をかけられない環境では起動を失敗させる。CPUテストで、接続できないこと（ローカルの待ち受けへの接続でよい）と、作業ディレクトリへの書き込みはできることを示す。\n4. **実際の Codex で短く確かめる**: 実データの全面的な再実行はしない。代わりに、遮断を有効にした注釈環境で、実際の Codex を1回だけ短く起動する。モデルが応答すること、コマンドからの外部接続が失敗することを確かめる。全3クリップの実データ確認は、#4218 と合わせた最終の通し確認で親が行う。\n5. **ログ監査**: 完了段の注釈ログの監査に、外部取得（`curl`・`wget`・`pip`・`git clone`・URL など）と検出器の利用（`torch.load`・`ultralytics`・YOLO・TrackNet など）の検出を加え、件数を記録する。既存の Sol 6.2 の隔離版のログにも適用し、0件であることを記録する。\n6. **記録**: Terra の実行（`new-route-gpt-6.1-terra` と `isolation-retry-gpt-6.1-terra`）は、人の判断で今回は不採用とした診断記録として残す。不採用の理由（旧来の写し、外部検出器の利用）を書き、結果としては扱わない。Terra の追加の実データ実行はしない。#4182 の比較入力は、旧来・gpt-6.1-sol・隔離版の gpt-6.2-sol の3種で確定とする。\n7. PR本文と検証欄を最終HEADの結果に合わせる。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "f649f51f91c7443fa1d4aae2e8c110ca",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=b55e053be52f179edeaf0166cd68b0fce39ba72d255d05bcb2b8ff88864577e4; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "d021c9b3395a48f2a4fc187849580a72",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "51cb4d7af49d42d2968771ccf8a1b253",
+      "delegation": {
+        "key": "d-3e7bc656c39b48c4bf5a602639587def",
+        "turn": 14
+      },
+      "issue": 4181,
+      "parent": 3780,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-10T15:46:05.734337+00:00"
+      },
+      "recorded_at": "2026-12-10T15:46:05.734353+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}
