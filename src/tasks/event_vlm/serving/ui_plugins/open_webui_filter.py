@@ -1,6 +1,6 @@
 """
 title: Event VLM Comparison
-version: 1.2.0
+version: 1.2.1
 """
 
 import re
@@ -27,6 +27,14 @@ from src.tasks.event_vlm.serving.video_chat import (
 )
 
 REPLAY_OVERRIDES = "event_vlm_replay_overrides"
+GENERATION_LABELS = {
+    "enable_thinking": "思考",
+    "temperature": "temperature",
+    "top_p": "top-p",
+    "top_k": "top-k",
+    "max_new_tokens": "出力上限",
+    "seed": "seed",
+}
 
 
 def _selected_models(metadata: dict[str, Any] | None) -> tuple[str, ...]:
@@ -68,7 +76,7 @@ class Filter:
         if not is_sample_command(content):
             if body["model"] not in VIDEO_MODELS:
                 raise ValueError(VIDEO_UNSUPPORTED)
-            payload = await read_video_request(
+            payload: dict[str, Any] = await read_video_request(
                 body, context, (__user__ or {}).get("id")
             )
             if "metadata" in body:
@@ -215,6 +223,14 @@ class Filter:
         return event
 
 
+def _setting_value(value: bool | int | float | None) -> str:
+    if value is None:
+        return "なし"
+    if isinstance(value, bool):
+        return "あり" if value else "なし"
+    return f"{value:g}" if isinstance(value, float) else f"{value:,}"
+
+
 def video_condition_text(metadata: dict[str, Any]) -> tuple[str, str]:
     digest = metadata["video_sha256"]
     if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
@@ -225,21 +241,25 @@ def video_condition_text(metadata: dict[str, Any]) -> tuple[str, str]:
         metadata["prompt_type"]
     ]
     thinking = "思考あり" if settings["enable_thinking"] else "思考なし"
-    condition = (
-        "評価と同じ greedy"
-        if not metadata["condition"].startswith("custom-")
-        else "非評価条件"
+    mode = "greedy" if settings["temperature"] == 0 else "サンプリング"
+    changes = metadata["condition_changes"]
+    condition = "非評価条件" if changes else "登録条件と一致"
+    differences = " · ".join(
+        f"{GENERATION_LABELS[key]} {_setting_value(change['registered'])} → {_setting_value(change['applied'])}"
+        for key, change in changes.items()
     )
+    comparison = f"- 登録値からの変更　{differences}\n" if differences else ""
     target = inputs["target_s"]
     anchor = (
         f" · 判定 {target:g} 秒"
         if target is not None
         else f" · 開始 {inputs['start_s']:g} 秒"
     )
-    return f"{prompt} · {thinking} · {condition}", (
+    return f"{prompt} · {thinking} · {mode} · {condition}", (
         f"- 動画 SHA-256 `{digest}`\n"
         f"- 区間 {inputs['duration_s']:g} 秒{anchor} · {inputs['fps']} fps · {inputs['width']}×{inputs['height']}\n"
         f"- 入力 {inputs['frames']} フレーム（{inputs['first_s']:.3f}〜{inputs['last_s']:.3f} 秒） · {metadata['prompt_tokens']:,} token\n"
         f"- 生成 temperature {settings['temperature']:g} · top-p {settings['top_p']:g} · top-k {settings['top_k']} · 最大 {settings['max_new_tokens']:,} token\n"
+        f"{comparison}"
         "- カメラ cam0。カメラ番号は表示用です。モデルには番号を入れる前の映像が渡ります。"
     )

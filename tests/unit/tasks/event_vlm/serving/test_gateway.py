@@ -47,6 +47,9 @@ from src.tasks.event_vlm.serving.gateway.samples import (
 )
 from src.tasks.event_vlm.serving.registry import Registry
 from src.tasks.event_vlm.serving.registry.schema import ModelProfile
+from src.tasks.event_vlm.serving.ui_plugins.open_webui_filter import (
+    video_condition_text,
+)
 from src.tasks.event_vlm.sft.chat import WEB_SETTINGS
 from src.tasks.event_vlm.vlm_inputs import VideoFrames
 from src.utils.provenance import build_card
@@ -178,7 +181,7 @@ def gateway(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Fixture:
         port=8001,
         api_key="local",
         weight_format="bf16",
-        weights={"m2-base": WEIGHT},
+        weights={"m2-base": WEIGHT, "m2-grpo-runA-e01": WEIGHT},
         base_sha256=WEIGHT,
         adapter_sha256={},
         profile_sha256="b" * 64,
@@ -284,7 +287,10 @@ def gateway(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Fixture:
             "m2-base": LiveModel(
                 "Base model evidence",
                 {"bf16": (WeightPin(WEIGHT),), "lora": (WeightPin(WEIGHT),)},
-            )
+            ),
+            "m2-grpo-runA-e01": LiveModel(
+                "RL Run A model evidence", {"bf16": (WeightPin(WEIGHT),)}
+            ),
         },
         {"m5-replay": Replay("m5-run", "M5 saved evaluation", {"row-1": _raw()})},
         lease_path=path,
@@ -479,6 +485,75 @@ def test_video_chat_context_is_preserved_at_preflight(
         replay.status_code == 400
         and "自由会話は未対応" in replay.json()["error"]["message"]
     )
+
+
+@pytest.mark.parametrize(
+    ("generation", "thinking", "mode", "registration", "expected_changes"),
+    [
+        (
+            {},
+            None,
+            "greedy",
+            "非評価条件",
+            {
+                "temperature": {"registered": 0.7, "applied": 0.0},
+                "top_p": {"registered": 0.8, "applied": 1.0},
+                "top_k": {"registered": 20, "applied": 0},
+                "seed": {"registered": 0, "applied": None},
+            },
+        ),
+        (
+            {"temperature": 0.7, "top_p": 0.8, "top_k": 20},
+            None,
+            "サンプリング",
+            "登録条件と一致",
+            {},
+        ),
+        (
+            {"temperature": 0.7, "top_p": 0.8, "top_k": 20},
+            False,
+            "サンプリング",
+            "非評価条件",
+            {"enable_thinking": {"registered": True, "applied": False}},
+        ),
+    ],
+    ids=["default-greedy", "registered-sampling", "sampling-without-thinking"],
+)
+def test_video_chat_reports_run_a_generation_and_changes(
+    gateway: Fixture,
+    uploaded_media: bytes,
+    generation: dict[str, Any],
+    thinking: bool | None,
+    mode: str,
+    registration: str,
+    expected_changes: dict[str, Any],
+) -> None:
+    response = gateway.request(
+        model="m2-grpo-runA-e01",
+        command="Describe the ball.",
+        tennis_lab_video={
+            "data": b64encode(uploaded_media).decode(),
+            "settings": {"width": 96, "height": 64, "enable_thinking": thinking},
+        },
+        **generation,
+    )
+    assert response.status_code == 200, response.text
+    report = response.json()["tennis_lab"]
+    request = gateway.upstream[-1]
+    assert (request["temperature"], request["top_p"], request["top_k"]) == (
+        (0, 1, 0) if not generation else (0.7, 0.8, 20)
+    )
+    assert report["condition_changes"] == expected_changes
+    assert gateway.logs()[-1]["condition_changes"] == expected_changes
+    summary, details = video_condition_text(report)
+    assert summary.endswith(f" · {mode} · {registration}")
+    if mode == "greedy":
+        assert "temperature 0.7 → 0" in details
+        assert "思考 あり → なし" not in details
+    elif expected_changes:
+        assert "思考 あり → なし" in details
+    else:
+        assert "登録値からの変更" not in details
 
 
 def test_rejects_the_wrong_weight_even_if_the_engine_serves_the_same_model(
@@ -689,6 +764,7 @@ def test_replay_uses_fixed_run_and_works_without_an_engine(gateway: Fixture) -> 
     models = gateway.client.get("/v1/models").json()["data"]
     assert {row["id"]: row["description"] for row in models} == {
         "m2-base": "Base model evidence",
+        "m2-grpo-runA-e01": "RL Run A model evidence",
         "m5-replay": "M5 saved evaluation",
     }
     result = gateway.request("m5-replay").json()

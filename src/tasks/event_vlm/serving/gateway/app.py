@@ -412,7 +412,7 @@ def create_app(
                     first_user == len(messages) - 1
                     and video_plan.draft == messages[first_user]["content"][0]["text"]
                 )
-                condition_name, condition = resolve_video(
+                condition_name, condition, changes = resolve_video(
                     request, training=training, profile=live.profile
                 )
                 lease = engine.lease_for(lease_path, model, live.weights)
@@ -424,6 +424,7 @@ def create_app(
                 route = "video_chat"
                 camera_ids, layout = CAMERAS, "separate"
                 details = {
+                    "condition_changes": changes,
                     "video_sha256": digest,
                     "input_settings": video_plan.info(),
                     "prompt_type": "training" if training else "free",
