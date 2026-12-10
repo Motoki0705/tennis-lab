@@ -1,0 +1,72 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "dcd830a579fb12442d708b51f912e472afae12456ea507a41d8938498c8ad39e",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/3911"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "860a26428419493ba512bd9bbc4d8d8a",
+          "instruction": "Execute parent.review-request",
+          "operation": "review",
+          "summary": "parent.review-request",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/3911, https://github.com/Motoki0705/tennis-lab/pull/4284"
+        }
+      ],
+      "reason": "#4276 の受入条件5件について、ワーカーが実機（GPU、Open WebUI 0.14）で証拠を揃え、担当親が PR #4284（HEAD e1db7be7）の差分と証拠を照合した。\n\n- 生成条件: 評価・Qwen3.5-4B 思考あり・思考なし・RL Run A・自由入力を、`[local path]`・`[local path]`・`[local path]` の後の自由会話で選べる。`requests.jsonl` に適用値が記録されている。評価既定の固定8件（golden-a1、明治5件・Web 3件）は #4221 の記録と入力・条件名が一致した（`gpu-e1db-final/golden-a1.json`）。\n- 区間とイベント時刻: 元動画のフレーム単位の時刻表示、1フレーム送り、開始・終了・イベントの設定ボタン、バー上の区間表示がある。非対称な区間で、イベント 0.583333 秒が入力内 0.25 秒（14枚中3枚目）とプロンプトに一致した。\n- スラッシュ候補: 新規と更新済みの Open WebUI で `[local path]`・`[local path]` が候補に出る。\n- `[local path]` の後の自由会話: 1モデルと混合4列で2往復を確認し、M4・M5 は「自由会話は未対応」と出る。\n- #4264 の minor 2件: README と token 概算の説明を更新した。\n\nEvent VLM のテスト485件と pre-commit が通過している。Vercel の2件は外部のデプロイ上限による失敗で、この変更とは関係しない。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "394f1bcefddc47f08c0ee2b4c1d99d44",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.review-request; artifact=operation judgement; content_sha256=365ba098b4386319ec14dfd8ea450567620785329fd70fdb23916ba591a70ece; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "3f1c2fa4d26c4db6ae3c487bd2c69fc9",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "c2a91c0ce1c54796a452c19e4af4ca51",
+      "delegation": null,
+      "issue": null,
+      "parent": 3911,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": "86b1fdae392642ae8d2c1623c8462e0c"
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-10T17:51:31.114972+00:00"
+      },
+      "recorded_at": "2026-12-10T17:51:31.114990+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {
+      "posix": 6
+    },
+    "replacements": 6,
+    "version": 2
+  }
+}
