@@ -1,0 +1,5 @@
+規約テストで指摘された試験コードのインポート2か所を `18b149d2b` で修正しました。失敗していた規約テスト2件、追加した試合入口テスト2件、Ruff と mypy は合格しました。規約テスト全体の再実行が合格したら、#4126 のブランチ向けにドラフト PR を作ります。 [#4181 の進捗](https://github.com/Motoki0705/tennis-lab/issues/4181#issuecomment-7573712796)
+
+Sol の実データジョブは登録済みで、結果は未確認です。実行版は `937a6f9f7` に固定し、修正版との `src/` の差分がないことを確認しました。CLI が拒否した `gpt-6.1-tera` については、CLI の一覧にある `gpt-6.1-terra` を使うか親の判断待ちです。
+
+PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"local","job_ids":["20261210T031344Z_8fed6274d786_i4181-prepush-18b149d2b"]},"pr":null,"head":"18b149d2b412e7090ade67c4e57f31accb8c39eb","verification":[{"status":"passed","summary":"修正後のインポート境界テスト2件、追加した試合入口テスト2件、pre-commitに合格"},{"status":"not_run","summary":"規約テスト全体を修正版で独立ジョブとして再検証中"},{"status":"not_run","summary":"gpt-6.2-solの実データジョブを登録済み。実行版937a6f9f7と修正版のsrc/が同一であることを確認済み"},{"status":"failed","summary":"Codex CLIがgpt-6.1-teraを拒否。gpt-6.1-terraの使用は親判断待ち"}]}
