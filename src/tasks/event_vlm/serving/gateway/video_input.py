@@ -28,10 +28,8 @@ from src.tasks.event_vlm.sft.adapters import pack_video_frames
 from src.tasks.event_vlm.sft.chat import WEB_SETTINGS, contact_question
 from src.tasks.event_vlm.vlm_inputs import VideoFrames
 
-from ..engine.profile import PROFILES
 from ..generation import SamplingOptions
 from ..video_chat import MAX_UPLOAD_BYTES, UPLOAD_SIZE_ERROR, VIDEO_DRAFT
-from .settings_ui import settings_page
 
 CAMERAS = WEB_SETTINGS.camera_ids
 _WEB_SIZE = WEB_SETTINGS.size
@@ -211,14 +209,17 @@ def _plan(timeline: Timeline, settings: VideoSettings) -> VideoPlan:
         if sample is not None
         else None
     )
+    # The settings player uses the original media timeline, including any
+    # delay before the first video frame. Legacy seconds are video-relative.
+    origin = timeline.pts[0] * timeline.time_base if settings.window else Fraction(0)
     return VideoPlan(
         settings,
         clock,
         frames,
-        tuple(timeline.boundary_seconds(frame) for frame in frames),
-        start,
-        end,
-        at if training else None,
+        tuple(float(origin + timeline.boundary(frame)) for frame in frames),
+        start + origin,
+        end + origin,
+        at + origin if training else None,
         at - first if training else None,
         sample,
         tuple(differences),
@@ -319,21 +320,19 @@ class VideoUploads:
             self._setup_videos.move_to_end(token)
             return entry
 
-    def page(self, token: str) -> str:
+    def page_config(self, token: str) -> dict[str, Any]:
         timeline = self.setup(token).timeline
         count = len(timeline.pts)
-        config = {
+        return {
             "command": VIDEO_DRAFT,
             "duration": timeline.boundary_seconds(count),
-            "frame_times": [timeline.boundary_seconds(frame) for frame in range(count)],
-            "source_fps": float(timeline.rate),
-            "budget": PROFILES.runtime.max_model_len,
-            "output_budget": max(
-                profile.max_new_tokens for profile in PROFILES.models.values()
+            "media_end": float(
+                (timeline.pts[-1] + timeline.durations[-1]) * timeline.time_base
             ),
+            "frame_times": [float(pts * timeline.time_base) for pts in timeline.pts],
+            "source_fps": float(timeline.rate),
             "defaults": VideoSettings().model_dump(mode="json"),
         }
-        return settings_page("video_settings.html", "auto", config)
 
     def draft(self, token: str, settings: VideoSettings) -> dict[str, Any]:
         plan = _plan(self.setup(token).timeline, settings)

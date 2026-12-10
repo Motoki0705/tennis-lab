@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import time
 from base64 import b64decode, b64encode
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
@@ -47,9 +48,12 @@ from src.tasks.event_vlm.serving.gateway.samples import (
 )
 from src.tasks.event_vlm.serving.registry import Registry
 from src.tasks.event_vlm.serving.registry.schema import ModelProfile
+from src.tasks.event_vlm.serving.ui_plugins.chat_history import saved_answer
 from src.tasks.event_vlm.serving.ui_plugins.open_webui_filter import (
+    Filter,
     video_condition_text,
 )
+from src.tasks.event_vlm.serving.video_chat import SAMPLE_CHAT_FOOTER, VIDEO_FOOTER
 from src.tasks.event_vlm.sft.chat import WEB_SETTINGS
 from src.tasks.event_vlm.vlm_inputs import VideoFrames
 from src.utils.provenance import build_card
@@ -513,6 +517,7 @@ def test_video_chat_context_is_preserved_at_preflight(
                 "temperature": {"registered": 0.7, "applied": 1.0},
                 "top_p": {"registered": 0.8, "applied": 0.95},
                 "presence_penalty": {"registered": 0, "applied": 1.5},
+                "max_new_tokens": {"registered": 1024, "applied": 4096},
             },
         ),
         (
@@ -615,6 +620,154 @@ def test_sample_chat_reuses_comparison_history_before_generation(
         assert report["video_payload_sha256"] == comparison["video_payload_sha256"]
         assert report["messages"][0] == comparison["trace"]["messages"][0]
         assert gateway.upstream[previous_calls + 1]["messages"] == render["messages"]
+
+
+@pytest.mark.parametrize("route", ["video_chat", "sample_chat"])
+@pytest.mark.parametrize(("limit", "status"), [(None, 200), (512, 200), (8190, 400)])
+def test_chat_reserves_the_selected_completion_budget_before_generating(
+    gateway: Fixture, uploaded_media: bytes, route: str, limit: int | None, status: int
+) -> None:
+    options = {} if limit is None else {"max_new_tokens": limit}
+    fields: dict[str, Any]
+    if route == "video_chat":
+        fields = {
+            "tennis_lab_video": {
+                "data": b64encode(uploaded_media).decode(),
+                "settings": {"generation": options, "enable_thinking": True},
+            }
+        }
+        fields["messages"] = [{"role": "user", "content": "What happens?"}]
+    else:
+        comparison = gateway.request("m2-grpo-runA-e01").json()["tennis_lab"]
+        initial = comparison["sample_history"]
+        answer = initial.pop("answer")
+        assert initial["enable_thinking"]
+        assert comparison["settings"]["max_new_tokens"] == 1024
+        fields = {
+            "messages": [
+                {"role": "assistant", "content": answer},
+                {"role": "user", "content": "What happens?"},
+            ],
+            "tennis_lab_sample_chat": initial,
+            "tennis_lab": options,
+        }
+    count = len(gateway.upstream)
+    model = "m2-base" if route == "video_chat" else "m2-grpo-runA-e01"
+    response = gateway.request(model, **fields)
+    assert response.status_code == status, response.text
+    actual = gateway.upstream[count:]
+    assert [body["max_completion_tokens"] for body in actual] == [limit or 4096] * (
+        2 if status == 200 else 1
+    )
+    if status == 400:
+        error = response.json()["error"]
+        assert error["code"] == "context_length_exceeded"
+        assert "3 prompt + 8190 output" in error["message"]
+    else:
+        assert response.json()["tennis_lab"]["settings"]["max_new_tokens"] == (
+            limit or 4096
+        )
+
+
+@pytest.mark.parametrize(
+    ("route", "reason", "answer", "notice"),
+    [
+        (
+            "sample",
+            "length",
+            None,
+            "出力上限（1,024 token）に達しました。最終回答が生成されませんでした。",
+        ),
+        ("sample_chat", "stop", None, "モデルが最終回答を出さずに生成を終了しました。"),
+        (
+            "video_chat",
+            "length",
+            None,
+            "出力上限（4,096 token）に達しました。最終回答が生成されませんでした。",
+        ),
+        (
+            "video_chat",
+            "length",
+            "The ball",
+            "出力上限（4,096 token）に達しました。回答が途中で終了しました。",
+        ),
+    ],
+)
+def test_stream_explains_output_termination_without_changing_model_history(
+    gateway: Fixture,
+    uploaded_media: bytes,
+    monkeypatch: pytest.MonkeyPatch,
+    route: str,
+    reason: str,
+    answer: str | None,
+    notice: str,
+) -> None:
+    fields: dict[str, Any] = {}
+    if route == "video_chat":
+        fields = {
+            "command": "What happens?",
+            "tennis_lab_video": {
+                "data": b64encode(uploaded_media).decode(),
+                "settings": {"enable_thinking": True},
+            },
+        }
+    elif route == "sample_chat":
+        previous = gateway.request().json()["tennis_lab"]["sample_history"]
+        fields = {
+            "tennis_lab_sample_chat": previous,
+            "messages": [
+                {"role": "assistant", "content": previous.pop("answer")},
+                {"role": "user", "content": "What happens?"},
+            ],
+        }
+    decode = engine.decode_completion
+
+    def terminated(*args: Any) -> Any:
+        raw = decode(*args)
+        return replace(
+            raw,
+            finish_reason=reason,
+            final_answer=answer,
+            text=answer or "",
+            thinking_text="Internal reasoning",
+        )
+
+    monkeypatch.setattr(engine, "decode_completion", terminated)
+    response = gateway.request(stream=True, **fields)
+    chunks = [
+        json.loads(line[6:])
+        for line in response.text.splitlines()
+        if line.startswith("data: {")
+    ]
+    closing = next(chunk for chunk in chunks if "tennis_lab" in chunk)
+    assert closing["tennis_lab"]["route"] == route
+    assert closing["choices"][0]["finish_reason"] == reason
+    assert gateway.logs()[-1]["output"]["output_notice"] == notice
+
+    async def ignore(_: dict[str, Any]) -> None:
+        pass
+
+    model = {
+        "id": "m2-base",
+        "info": {
+            "meta": {
+                "event_vlm_gateway": "http://127.0.0.1:8000",
+                "event_vlm_provenance": "Fixture provenance",
+            }
+        },
+    }
+    displayed = asyncio.run(Filter().stream(closing, model, ignore))
+    content = displayed["choices"][0]["delta"]["content"]
+    assert f"**{notice}**" in content
+    if route == "sample":
+        from src.tasks.event_vlm.serving.ui_plugins.chat_history import saved_state
+
+        saved = saved_state({"content": content})
+        assert saved is not None and saved["answer"] == ""
+    else:
+        footer = VIDEO_FOOTER if route == "video_chat" else SAMPLE_CHAT_FOOTER
+        reply = {"content": ((answer or "") + content).lstrip("\n")}
+        assert saved_answer(reply, footer) == (answer or "")
 
 
 def test_rejects_the_wrong_weight_even_if_the_engine_serves_the_same_model(

@@ -228,15 +228,20 @@ class Filter:
                 },
             }
         )
+        # Everything after the conversation footer is excluded from model history.
+        output_notice = metadata.get("output_notice")
+        output_status = f"\n\n**{output_notice}**\n" if output_notice else ""
         if route == "video_chat":
             delta["content"] += (
                 f"{VIDEO_FOOTER} · {summary}</summary>\n\n{condition}\n{weight}\n{provenance}\n\n</details>\n"
+                + output_status
                 + history_reference({"overrides": metadata["request_generation"]})
             )
             return event
         if route == "sample_chat":
             delta["content"] += (
                 f"{SAMPLE_CHAT_FOOTER}</summary>\n\n{condition}\n{weight}\n{provenance}\n\n</details>\n"
+                + output_status
             )
             return event
         notice = ""
@@ -244,7 +249,7 @@ class Filter:
             choices = "・".join(unsupported)
             notice = f"\n\n**リプレイでは未対応**　{choices} は適用せず、保存条件で表示します。"
         delta["content"] = (
-            f"\n\n**{condition}**\n\n{generation}{notice}"
+            f"{output_status}\n\n**{condition}**\n\n{generation}{notice}"
             f"{delta['content']}\n\n<details>\n<summary>来歴</summary>\n\n"
             f"{weight}\n{provenance}\n\n</details>\n"
         )

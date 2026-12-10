@@ -20,6 +20,8 @@ from ..engine.profile import PROFILES, ModelProfile
 from ..generation import (
     PRESET_VALUES,
     SAMPLING_FIELDS,
+    THINKING_CHAT_OUTPUT_TOKENS,
+    OutputTokens,
     PresencePenalty,
     Preset,
     SamplingOptions,
@@ -31,14 +33,11 @@ from ..generation import (
 from .samples import A1_DATASET, SampleRef
 from .video_input import Upload
 
-OutputTokens = Annotated[int, Field(gt=0)]
-
 
 class Options(SamplingOptions):
     enable_thinking: bool | None = None
     show_upstream_kind: bool | None = None
     answer_format: AnswerFormat | None = None
-    max_new_tokens: OutputTokens | None = None
 
 
 class SampleChat(Record):
@@ -107,6 +106,7 @@ class ChatRequest(SamplingOptions):
             include={
                 *SAMPLING_FIELDS,
                 "generation_preset",
+                "max_new_tokens",
                 "max_tokens",
                 "max_completion_tokens",
             },
@@ -231,6 +231,15 @@ def resolve(
         | recommendation
         | overrides
     )
+    if (
+        default_preset == "auto"
+        and preset != "evaluation"
+        and values["enable_thinking"]
+        and "max_new_tokens" not in overrides
+    ):
+        values["max_new_tokens"] = max(
+            default.max_new_tokens, THINKING_CHAT_OUTPUT_TOKENS
+        )
     if values["temperature"] == 0:
         if "seed" in overrides:
             raise ValueError("A seed requires nonzero temperature")

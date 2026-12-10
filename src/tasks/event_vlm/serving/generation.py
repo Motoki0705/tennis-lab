@@ -25,6 +25,8 @@ TopP = Annotated[float, Field(gt=0, le=1)]
 MAX_TOP_K = 248_320
 TopK = Annotated[int, Field(ge=0, le=MAX_TOP_K)]
 PresencePenalty = Annotated[float, Field(ge=-2, le=2)]
+OutputTokens = Annotated[int, Field(gt=0)]
+THINKING_CHAT_OUTPUT_TOKENS = 4096
 MAX_SEED = 2**63 - 1
 
 
@@ -83,6 +85,7 @@ class SamplingOptions(Record):
     top_k: TopK | None = None
     presence_penalty: PresencePenalty | None = None
     seed: Seed | None = None
+    max_new_tokens: OutputTokens | None = None
 
 
 def generation_controls(default: Preset) -> dict[str, Any]:
@@ -92,4 +95,6 @@ def generation_controls(default: Preset) -> dict[str, Any]:
         "values": PRESET_VALUES,
         "max_top_k": MAX_TOP_K,
         "max_seed": str(MAX_SEED),
+        "context_limit": PROFILES.runtime.max_model_len,
+        "thinking_chat_output_tokens": THINKING_CHAT_OUTPUT_TOKENS,
     }

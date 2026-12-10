@@ -77,6 +77,26 @@ def test_irregular_native_timestamps_override_nominal_fps() -> None:
             window=FrameWindow(start_frame=0, end_frame=4, event_frame=1), fps=10
         ),
     )
-    assert plan.frame_times_s == (0, 0.14, 0.25, 0.31)
+    assert plan.frame_times_s == (5.01, 5.15, 5.26, 5.32)
     assert plan.info()["event_offset_s"] == 0.14
-    assert plan.info()["interval_end_s"] == 0.39
+    assert plan.info()["interval_end_s"] == 5.4
+
+
+def test_delayed_video_frame_selection_uses_the_original_media_clock() -> None:
+    timeline = Timeline(
+        64, 32, Fraction(1, 8), Fraction(8), tuple(range(4, 20)), (1,) * 16
+    )
+    plan = _plan(
+        timeline,
+        VideoSettings(
+            window=FrameWindow(start_frame=1, end_frame=9, event_frame=4), fps=8
+        ),
+    )
+    assert plan.frames == tuple(range(1, 10))
+    assert plan.frame_times_s == tuple(tick / 8 for tick in range(5, 14))
+    assert plan.info()["event_s"] == 1.0
+    assert plan.info()["event_offset_s"] == 0.375
+    assert (
+        plan.draft
+        and "at 0.375000 s from the first displayed frame (sample 4 of 9)" in plan.draft
+    )

@@ -19,6 +19,7 @@
   <form>
     <p>そのまま質問を送ると、思考に合わせた Qwen 推奨値で会話を続けます。条件を選ぶ場合は最初の自由質問の前に入力欄へ反映してください。</p>
     <div id="generation"></div>
+    <p id="defaults"></p>
     <p id="status" role="status"></p>
     <button id="apply" disabled>チャット入力欄に反映</button>
   </form>
@@ -34,6 +35,19 @@
   const button = document.getElementById('apply');
   const status = document.getElementById('status');
   function refresh() {
+    const choice = controls.basePreset();
+    const fixed = controls.fixedThinking();
+    const reserved = config.generation.thinking_chat_output_tokens.toLocaleString('ja-JP');
+    let defaults;
+    if (choice === 'evaluation') {
+      defaults = '評価では、各モデルに登録された思考の有無と出力上限を使います。';
+    } else {
+      const thinking = choice === 'auto' ? '各列の比較時の思考の有無を引き継ぎます。'
+        : `プリセットの思考 ${fixed ? 'あり' : 'なし'} を使います。`;
+      defaults = `${thinking} 出力上限が空欄の場合は、思考ありで ${reserved} token、思考なしで各モデルの登録値を予約します。`;
+    }
+    const context = config.generation.context_limit.toLocaleString('ja-JP');
+    document.getElementById('defaults').textContent = `${defaults} 映像・質問・履歴と出力予約を含む上限は ${context} token です。`;
     try {
       controls.read();
       button.disabled = !embedded;

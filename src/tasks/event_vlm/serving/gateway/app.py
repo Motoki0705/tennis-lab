@@ -304,6 +304,15 @@ def create_app(
     journal_path.parent.mkdir(parents=True, exist_ok=True)
     journal = Journal(journal_path, Lock())
     uploads = VideoUploads()
+    video_model_defaults = {
+        name: {
+            "enable_thinking": profile.enable_thinking,
+            "max_new_tokens": profile.max_new_tokens,
+        }
+        for name, live in models.items()
+        if name in VIDEO_MODELS
+        for profile in (live.profile or PROFILES.models[name],)
+    }
     app = FastAPI(
         title="Tennis Lab Event VLM", docs_url=None, redoc_url=None, openapi_url=None
     )
@@ -345,9 +354,16 @@ def create_app(
     @app.get(VIDEO_SETTINGS_PATH + "/{digest}", response_model=None)  # type: ignore[untyped-decorator]
     def video_settings(digest: Sha256) -> HTMLResponse:
         try:
-            return HTMLResponse(uploads.page(digest))
+            config = uploads.page_config(digest)
         except ValueError as exc:
             return HTMLResponse(str(exc), status_code=404)
+        return HTMLResponse(
+            settings_page(
+                "video_settings.html",
+                "auto",
+                {**config, "model_defaults": video_model_defaults},
+            )
+        )
 
     @app.get(VIDEO_SETTINGS_PATH + "/{token}/source", response_model=None)  # type: ignore[untyped-decorator]
     def video_source(token: Sha256) -> FileResponse | JSONResponse:
@@ -680,9 +696,9 @@ def create_app(
                     f"{detail} 質問を短くしてください。"
                 )
                 if is_video:
-                    detail += (
-                        "区間・fps・解像度を下げるには新しい会話を開いてください。"
-                    )
+                    detail += "出力上限や区間・fps・解像度を下げるには、入力設定を開いてください。"
+                else:
+                    detail += "出力上限は自由会話の開始前に調整できます。"
             record(error=detail)
             return _error(detail, "context_length_exceeded", 400)
         except DatasetUnavailableError as exc:
@@ -696,6 +712,25 @@ def create_app(
             return _error(str(exc), "invalid_request", 400)
 
         def finish(completion: Completion, usage: dict[str, Any]) -> str:
+            answer = (
+                _video_answer(completion)
+                if label == "tool_call"
+                else _answer(completion)
+            )
+            if completion.finish_reason == "length":
+                limit = settings["max_new_tokens"]
+                reason = (
+                    "回答が途中で終了しました。"
+                    if answer.strip()
+                    else "最終回答が生成されませんでした。"
+                )
+                metadata["output_notice"] = (
+                    f"出力上限（{limit:,} token）に達しました。{reason}"
+                )
+            elif not answer.strip():
+                metadata["output_notice"] = (
+                    "モデルが最終回答を出さずに生成を終了しました。"
+                )
             if conversation:
                 assert lease is not None
                 metadata["prompt_tokens"] = len(prompt_ids)
@@ -710,7 +745,7 @@ def create_app(
                     chat_template_kwargs=body["chat_template_kwargs"],
                     template_sha256=lease.template_sha256,
                 )
-                return _video_answer(completion) if label == "tool_call" else ""
+                return answer if label == "tool_call" else ""
             assert prepared is not None
             prediction, value, reference, correct = _evaluate(
                 completion, prepared.reference, label
@@ -735,9 +770,7 @@ def create_app(
                     "enable_thinking": settings["enable_thinking"],
                     "question_sha256": prepared.question_sha256,
                     "video_payload_sha256": details["video_payload_sha256"],
-                    "answer": _video_answer(completion)
-                    if label == "tool_call"
-                    else _answer(completion),
+                    "answer": answer,
                 }
             metadata.update(
                 prediction=value,

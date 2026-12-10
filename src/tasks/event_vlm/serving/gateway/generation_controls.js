@@ -35,6 +35,21 @@ function generationControls(container, config) {
     inputs.set(key, input);
   }
   container.append(label, summary, fields);
+  const output = document.createElement('input');
+  if (config.default === 'auto') {
+    const outputLabel = document.createElement('label');
+    output.type = 'number';
+    output.name = 'max_new_tokens';
+    output.min = 1;
+    output.max = config.context_limit - 1;
+    output.step = 1;
+    outputLabel.append('出力上限（token）', output);
+    container.append(outputLabel);
+  }
+
+  function basePreset() {
+    return preset.value === 'custom' ? config.default : preset.value;
+  }
 
   function show() {
     const choice = preset.value;
@@ -42,8 +57,9 @@ function generationControls(container, config) {
     fields.hidden = !custom;
     for (const input of inputs.values()) input.disabled = !custom;
     const settings = config.values[choice];
+    const thinking = settings?.enable_thinking ? 'あり' : 'なし';
     summary.textContent = custom ? `空欄には「${config.labels[config.default]}」の値を使います。`
-      : settings ? `temperature ${settings.temperature} · top-p ${settings.top_p} · top-k ${settings.top_k} · presence_penalty ${settings.presence_penalty}`
+      : settings ? `思考 ${thinking} · temperature ${settings.temperature} · top-p ${settings.top_p} · top-k ${settings.top_k} · presence_penalty ${settings.presence_penalty}`
       : '';
     if (settings) {
       for (const [key, input] of inputs) input.value = settings[key] ?? '';
@@ -53,8 +69,10 @@ function generationControls(container, config) {
   }
 
   function read() {
-    if (preset.value === config.default) return {};
-    const result = {generation_preset: preset.value};
+    const result = {};
+    if (preset.value !== config.default) result.generation_preset = preset.value;
+    if (!output.checkValidity()) throw new Error('出力上限の値が範囲外です。');
+    if (output.value) result.max_new_tokens = output.valueAsNumber;
     if (preset.value !== 'custom') return result;
     for (const [key, input] of inputs) {
       if (!input.checkValidity()) throw new Error(`${key} の値が範囲外です。`);
@@ -82,7 +100,9 @@ function generationControls(container, config) {
   show();
   return {
     read,
-    fixesThinking: () => preset.value in config.values
-      || (config.default === 'auto' && preset.value === 'evaluation'),
+    basePreset,
+    fixedThinking: () => config.values[basePreset()]?.enable_thinking,
+    fixesThinking: () => basePreset() in config.values
+      || (config.default === 'auto' && basePreset() === 'evaluation'),
   };
 }

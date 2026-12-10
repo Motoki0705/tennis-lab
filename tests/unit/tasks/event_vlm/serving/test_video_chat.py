@@ -5,6 +5,7 @@ from typing import Any
 
 import pytest
 
+from src.tasks.event_vlm.serving.gateway.conditions import ChatRequest, resolve_video
 from src.tasks.event_vlm.serving.ui_plugins.chat_history import (
     check_comparison_start,
     history_reference,
@@ -99,7 +100,14 @@ def test_reasoning_only_reply_preserves_the_video_conversation() -> None:
     history = _comparison()
     reply = _reply("left", "first", "m2-base", "")
     final = reply["output"][1]["content"][0]
-    final["text"] = final["text"].lstrip("\n")
+    final["text"] = (
+        final["text"]
+        .lstrip("\n")
+        .replace(
+            "UI fields",
+            "UI fields\n\n出力上限（1,024 token）に達しました。最終回答が生成されませんでした。",
+        )
+    )
     history["left"] = reply
     history["right"]["error"] = {"content": "The other column failed"}
 
@@ -166,7 +174,8 @@ def test_video_generation_is_frozen_even_if_webui_parameters_change() -> None:
         conversation_request({**body, "temperature": 0.7}, history, "next")
 
 
-def test_saved_legacy_greedy_video_keeps_its_generation() -> None:
+@pytest.mark.parametrize("alias", ["max_tokens", "max_completion_tokens"])
+def test_saved_legacy_greedy_video_keeps_its_generation(alias: str) -> None:
     history = _comparison()
     history["left"].pop("output")
     history["left"]["content"] = (
@@ -174,14 +183,24 @@ def test_saved_legacy_greedy_video_keeps_its_generation() -> None:
         + VIDEO_FOOTER
         + "</summary>\n\n- 生成 temperature 0 · top-p 1 · top-k 0 · 最大 512 token\n"
     )
-    request, _ = conversation_request(
-        {"model": "m2-base", "messages": []}, history, "next"
-    )
-    assert {key: request[key] for key in ("temperature", "top_p", "top_k")} == {
+    body = {"model": "m2-base", "messages": [], alias: 512}
+    request, _ = conversation_request(body, history, "next")
+    expected = {
         "temperature": 0,
         "top_p": 1,
         "top_k": 0,
+        "presence_penalty": 0,
+        "max_completion_tokens": 512,
     }
+    assert {key: request[key] for key in expected} == expected
+    request["model"] = body["model"]
+    request["tennis_lab_video"]["data"] = "eA=="
+    chat = ChatRequest.model_validate(request)
+    _, condition, _ = resolve_video(chat, training=False)
+    upstream = condition.request_body(chat.model, "video-hash", [])
+    assert {key: upstream[key] for key in expected} == expected
+    with pytest.raises(ValueError, match="生成条件を変更するには新しい会話"):
+        conversation_request({**body, alias: 1024}, history, "next")
 
 
 def test_replay_model_displays_the_unsupported_video_error() -> None:

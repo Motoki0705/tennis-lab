@@ -79,17 +79,33 @@ def conversation_request(
 
 
 def _first_generation(reply: dict[str, Any]) -> dict[str, Any]:
+    footer = final_text(reply)
     state = saved_state(reply)
     if state is not None:
         overrides = state.get("overrides")
         if isinstance(overrides, dict) and overrides.keys() <= set(_GENERATE):
+            limit = re.search(r"^- 生成 [^\n]+ · 出力上限 ([\d,]+)", footer, re.M)
+            if limit and not {"max_tokens", "max_completion_tokens"} & overrides.keys():
+                return {
+                    **overrides,
+                    "max_completion_tokens": int(limit[1].replace(",", "")),
+                }
             return overrides
         raise ValueError("保存された動画の生成条件を読み取れません。")
-    # #4222 stored greedy values in the footer, but did not record sampling seeds.
-    if re.search(
-        r"^- 生成 temperature 0 · top-p 1 · top-k 0 · ", final_text(reply), re.M
-    ):
-        return {"temperature": 0.0, "top_p": 1.0, "top_k": 0}
+    # The legacy greedy request omitted presence_penalty, which vLLM treated as 0.
+    limit = re.search(
+        r"^- 生成 temperature 0 · top-p 1 · top-k 0 · 最大 ([\d,]+) token$",
+        footer,
+        re.M,
+    )
+    if limit:
+        return {
+            "temperature": 0.0,
+            "top_p": 1.0,
+            "top_k": 0,
+            "presence_penalty": 0.0,
+            "max_completion_tokens": int(limit[1].replace(",", "")),
+        }
     raise ValueError("前の生成条件を読み取れません。新しい会話で動画を開いてください。")
 
 
@@ -171,10 +187,13 @@ def _video_request(
             f"動画の会話では生成設定 {', '.join(unsupported)} は未対応です。設定を解除してください。"
         )
     requested = {key: body[key] for key in _GENERATE if body.get(key) is not None}
-    if generation is not None and any(
-        generation.get(key) != value for key, value in requested.items()
-    ):
-        raise ValueError("生成条件を変更するには新しい会話を開いてください。")
+    if generation is not None:
+        saved = dict(generation)
+        if "max_tokens" in saved or "max_completion_tokens" in saved:
+            limit = saved.get("max_completion_tokens", saved.get("max_tokens"))
+            saved.update(max_tokens=limit, max_completion_tokens=limit)
+        if any(saved.get(key) != value for key, value in requested.items()):
+            raise ValueError("生成条件を変更するには新しい会話を開いてください。")
     system = [
         {"role": "system", "content": message["content"]}
         for message in body["messages"]
