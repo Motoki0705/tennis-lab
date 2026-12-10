@@ -11,6 +11,7 @@ from src.tennis_scene.match_layout import MatchLayout
 from src.tennis_scene.match_manifest import (
     generate_match_manifest,
     read_match_inventory,
+    register_point_review,
     verify_match_manifest,
 )
 from src.tennis_scene.pipeline.provenance.video_artifact import validate_digest
@@ -142,6 +143,31 @@ def verify_published_match(layout: MatchLayout) -> dict[str, Any]:
     return summary
 
 
+def resume_published_match(
+    layout: MatchLayout,
+    receipt: dict[str, Any],
+    parent: Path,
+    *,
+    register_review: bool,
+) -> dict[str, Any]:
+    """Verify a finished reconstruction against its publication receipt."""
+    manifest, sums = (
+        receipt["files"][path.relative_to(parent).as_posix()]
+        for path in (layout.manifest_json, layout.checksums)
+    )
+    inventory = read_match_inventory(layout.root, manifest_sha256=manifest)
+    immutable = receipt["details"].get("reconstruction_checksums_sha256")
+    if (immutable is None and inventory.checksums_sha256 != sums) or (
+        immutable is not None and inventory.reconstruction_checksums_sha256 != immutable
+    ):
+        raise ValueError(
+            "Published match inputs other than the point outcome review have changed"
+        )
+    if register_review:
+        register_point_review(inventory)
+    return verify_published_match(layout)
+
+
 def publish_match(
     source: MatchLayout, output: MatchLayout, workspace: Path
 ) -> StageResult:
@@ -150,10 +176,10 @@ def publish_match(
     if output.root.exists() and any(output.root.iterdir()):
         # A crash after the atomic rename can leave the final stage in progress.
         summary = verify_published_match(output)
-        current = read_match_inventory(
+        inventory = read_match_inventory(
             output.root, manifest_sha256=summary["manifest_sha256"]
         )
-        if set(current.checksums) != {*paths, "manifest.json"} or any(
+        if set(inventory.checksums) != {*paths, "manifest.json"} or any(
             not source_path.samefile(output.root / name)
             for name, source_path in paths.items()
         ):
@@ -173,4 +199,10 @@ def publish_match(
                 raise ValueError("Match inventory does not cover the publication files")
             destination.replace(output.root)
             sync_directory(output.root.parent)
-    return StageResult((output.manifest_json, output.checksums), summary)
+    return StageResult(
+        (output.manifest_json, output.checksums),
+        {
+            **summary,
+            "reconstruction_checksums_sha256": inventory.reconstruction_checksums_sha256,
+        },
+    )

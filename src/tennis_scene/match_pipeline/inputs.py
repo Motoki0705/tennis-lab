@@ -32,6 +32,35 @@ from src.utils.video import probe_video_info
 from .progress import StageResult
 
 
+def missing_human_inputs(layout: MatchLayout, selected: list[str] | None) -> str | None:
+    """Identify edits the operator still needs to supply for match statistics."""
+    missing = [
+        layout.relative(path) for path in layout.annotation_files if not path.is_file()
+    ]
+    if missing:
+        return "Human input files are missing: " + ", ".join(missing)
+    project, _ = load_annotation(layout)
+    return missing_project_edits(project, selected)
+
+
+def missing_project_edits(
+    project: HumanAnnotationProject, selected: list[str] | None
+) -> str | None:
+    if not project.clips:
+        return "No point boundaries have been saved"
+    if project.match is None:
+        return "Match scoring settings have not been saved"
+    unscored = [
+        clip.clip_key
+        for clip in project.clips
+        if (selected is None or clip.clip_key in selected)
+        and (clip.score is None or clip.score.status == "auto")
+    ]
+    if unscored:
+        return "Human scores are missing for: " + ", ".join(unscored)
+    return None
+
+
 def input_snapshot(
     layout: MatchLayout, selected: list[str] | None
 ) -> tuple[HumanAnnotationProject, dict[str, str]]:

@@ -33,10 +33,18 @@ with (root / "commands").open("a") as log:
     print(json.dumps(args), file=log)
 
 if args[:2] == ["container", "inspect"]:
-    sys.exit(1)
+    if not (root / "started").exists():
+        sys.exit("Error: No such container: " + args[-1])
+    labels = json.loads((root / "created").read_text())
+    print(json.dumps([{
+        "Id": container_id, "Name": "/isolated-test", "State": {"Running": True},
+        "Config": {"Labels": labels},
+        "NetworkSettings": {"Ports": {"5432/tcp": [{"HostIp": "127.0.0.1", "HostPort": "32831"}]}},
+        "Mounts": [{"Destination": "/var/lib/postgresql/data", "Type": "volume", "Name": "isolated-test", "RW": True}],
+    }]))
 if args[:2] == ["volume", "inspect"]:
     if not (root / "created").exists():
-        sys.exit(1)
+        sys.exit(f"Error response from daemon: get {args[-1]}: no such volume")
     labels = json.loads((root / "created").read_text())
     if scenario == "foreign_volume":
         labels["org.tennis-lab.tennis-web.instance"] = "other"
@@ -50,6 +58,7 @@ elif args[0] == "create":
 elif args[0] == "port":
     print("127.0.0.1:32831")
 elif args[0] == "start":
+    (root / "started").touch()
     if scenario == "replaced_settings":
         settings = Path(os.environ["FAKE_INPUT_SETTINGS"])
         config = json.loads(settings.read_bytes())
@@ -61,7 +70,7 @@ elif args[:2] == ["exec", "-i"] and "CREATE DATABASE tennis_analytics" in args:
     # The original container disappeared after reviewed setup.
     assert (root / "reviewed_completed").exists()
     sys.exit(73 if args[2] == container_id else 0)
-else:
+elif args[:2] != ["container", "inspect"]:
     sys.exit("Unexpected Docker command")
 """
 
@@ -138,13 +147,12 @@ def test_prepare_keeps_the_created_docker_resources(
     if scenario == "foreign_volume":
         assert result.returncode == 1, result.stderr
         assert "volume was not created" in result.stderr
-        assert [command[0] for command in commands] == [
-            "container",
-            "volume",
-            "volume",
-            "create",
-            "volume",
+        assert commands[:2] == [
+            ["container", "inspect", "isolated-test"],
+            ["volume", "inspect", "isolated-test"],
         ]
+        assert commands[2][:2] == ["volume", "create"]
+        assert not any(command[0] in ("create", "start", "rm") or command[:2] == ["volume", "rm"] for command in commands)
         assert not (out / "database.json").exists()
     else:
         assert result.returncode == 73, result.stderr

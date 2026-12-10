@@ -450,15 +450,20 @@ def project_gt_labels(
         if not binding or score is None:
             source = FactSource(table, row_id, SourceKind.OUTCOME_GT, "winner_team")
             held = row["winner_consistency"] == "conflict" or reason is not None
-            candidate = Candidate(row["winner_team"], source) if held else None
+            winner = row["winner_team"]
+            candidate = Candidate(winner, source) if held and winner is not None else None
             projection.add(
                 FactKind.POINT_WINNER,
                 subject,
                 source,
-                value=None if held else row["winner_team"],
+                value=None if held else winner,
                 prediction=candidate,
                 candidates=(candidate,) if candidate is not None else (),
-                reason=reason or "outcome_gt_winner_conflict",
+                reason=reason or (
+                    "confirmed_winner_unavailable"
+                    if winner is None
+                    else "outcome_gt_winner_conflict"
+                ),
                 dependencies=deps,
                 blocked_by=deps,
                 metadata=metadata,

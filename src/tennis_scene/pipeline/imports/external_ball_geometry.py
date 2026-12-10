@@ -1,14 +1,15 @@
-"""Bind archived camera parameters to a pinned ball-based court side."""
+"""Prepare and verify the camera geometry shared by annotation and ball import."""
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-import numpy as np
-
-from src.tennis_scene.ball_positions import BallPositionObservations
+from src.tennis_scene.pipeline.components.court.camera_alignment import (
+    CameraAlignmentOutput,
+)
 from src.tennis_scene.pipeline.components.court.camera_geometry import (
     CameraGeometryResult,
     describe_camera_geometry,
@@ -16,9 +17,15 @@ from src.tennis_scene.pipeline.components.court.camera_geometry import (
 from src.tennis_scene.pipeline.components.court.court_calibration import (
     CourtCalibrationOutput,
 )
-from src.tennis_scene.pipeline.components.court.court_side import CourtSideInput
-from src.tennis_scene.pipeline.contracts import ClipSource
-from src.tennis_scene.pipeline.observation_types import GroupedObservations
+from src.tennis_scene.pipeline.orchestration.clip_inputs import PreparedDatasetClip
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest
+from src.tennis_scene.pipeline.storage.clip_store import (
+    ArtifactRef,
+    ClipArtifactReader,
+    ClipStore,
+)
+from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
+from src.tennis_scene.pipeline.storage.scene_source import scene_source_document
 from src.tennis_scene.pipeline.video_court.diagnostics import (
     DriftReference,
     load_video_drift,
@@ -30,12 +37,15 @@ from src.tennis_scene.pipeline.video_court.store import (
 from src.tennis_scene.pipeline.video_court_side.artifact import (
     VideoCourtSideArtifact,
     require_accepted_courts,
+    shared_calibration_digest,
 )
-from src.tennis_scene.pipeline.video_court_side.prepare import calibration_digest
-from src.utils.geometry.triangulation import PinholeCamera
+from src.tennis_scene.pipeline.video_court_side.inputs import PinnedSideInputs
+from src.utils.io import json_value
 
+# The saved experiment reader still uses this label for historical artifacts.
 SAVED_GEOMETRY = "saved_camera_alignment"
 SHARED_GEOMETRY = "calibration_and_shared_ball_court_side"
+SHARED_ALIGNMENT_NODE = "external_ball_camera_geometry"
 
 
 @dataclass(frozen=True)
@@ -53,9 +63,7 @@ class PinnedBallCourt:
     ) -> PinnedBallCourt:
         side = VideoCourtSideArtifact.load(side_store, side_digest)
         if side.decision.evidence != "ball":
-            raise ValueError(
-                "External ball import requires a ball-based shared court side"
-            )
+            raise ValueError("Match geometry requires a ball-based shared court side")
         side.output()
         court = VideoCourtStore(court_store).load(side.decision.court_digest)
         drift = side.decision.court_drift_digest
@@ -66,92 +74,163 @@ class PinnedBallCourt:
         side.check_court(court, "warn")
         return cls(side, court)
 
-    def bind(
-        self,
-        source: ClipSource,
-        calibration: CourtCalibrationOutput,
-        positions: BallPositionObservations,
-        saved: CameraGeometryResult | None,
-    ) -> tuple[CameraGeometryResult, dict[str, Any]]:
-        decision = self.side.decision
-        self.court.check_source(source)
+
+@dataclass(frozen=True)
+class PreparedBallGeometry:
+    reference: ArtifactRef
+    calibration: ArtifactRef
+    source_sha256: str
+    alignment: CameraGeometryResult
+
+    @property
+    def provenance(self) -> dict[str, Any]:
+        value: dict[str, Any] = self.alignment.document["side_validation"]
+        return value
+
+    @property
+    def camera_sides(self) -> dict[str, int]:
+        return {
+            camera.camera_id: -1 if camera.center[1] < 0 else 1
+            for camera in self.alignment.cameras
+        }
+
+    def require_index(self, index: dict[str, Any]) -> None:
         if (
-            source.clip_id not in self.side.clips
-            or source.camera_ids != decision.camera_ids
-            or source.camera_ids != positions.camera_ids
-            or calibration.calibration.camera_ids != source.camera_ids
-            or calibration.calibration.excluded
+            document_digest(index["source"]) != self.source_sha256
+            or index["source_sha256"] != self.source_sha256
+            or index["artifacts"].get(SHARED_ALIGNMENT_NODE)
+            != json_value(self.reference)
+            or index["artifacts"].get("court_calibration")
+            != json_value(self.calibration)
         ):
-            raise ValueError(
-                "Shared ball court side requires the complete calibrated camera axis"
-            )
-        require_accepted_courts(self.court, (source.clip_id,), "warn")
-        self.side.require_clip(source.clip_id, "warn")
-        # Use the same calibration signature as the builder of the pinned side.
-        # The imported observations are never scored to choose a new side.
-        usable = positions.usable[None, :, :, None]
-        grouped = GroupedObservations(
-            np.array([0], dtype=np.int64),
-            positions.uv_px.astype(np.float32)[None, :, :, None, :],
-            usable.astype(np.float32),
-            usable,
-            np.where(usable[..., 0], 0, -1).astype(np.int64),
-        )
-        if (
-            calibration_digest(CourtSideInput(source, calibration, grouped), self.court)
-            != decision.calibration_digest
-        ):
-            raise ValueError(
-                "Calibration disagrees with the pinned shared ball court side"
-            )
-        side = self.side.output()
-        turns, reference = side.view_half_turns, side.reference_camera
-        cameras = tuple(
+            raise ValueError("Scene index disagrees with the prepared ball geometry")
+
+
+def _aligned(
+    calibration: CourtCalibrationOutput, provenance: dict[str, Any]
+) -> CameraGeometryResult:
+    turns = tuple(provenance["view_half_turns"])
+    return describe_camera_geometry(
+        calibration.calibration,
+        calibration.reference_camera,
+        turns,
+        tuple(
             view.camera.half_turned(turn)
             for view, turn in zip(calibration.calibration.views, turns, strict=True)
-        )
-        provenance = {
-            "origin": SAVED_GEOMETRY if saved is not None else SHARED_GEOMETRY,
-            "player_validation": "inherited_from_saved_alignment"
-            if saved is not None
-            else "not_run",
-            "shared_side_digest": self.side.digest,
-            "shared_side_diagnostics_digest": decision.diagnostics_digest,
-            "shared_court_digest": decision.court_digest,
-            "shared_court_drift_digest": decision.court_drift_digest,
-            "calibration_digest": decision.calibration_digest,
-            "reference_camera": reference,
-            "view_half_turns": list(turns),
-            "shared_side_clip_verdict": self.side.clip_verdict(source.clip_id, "warn"),
-        }
-        if saved is not None:
-            require_matching_alignment(saved, reference, turns, cameras)
-            return saved, provenance
-        geometry = describe_camera_geometry(
-            calibration.calibration, reference, turns, cameras, provenance
-        )
-        return geometry, provenance
+        ),
+        provenance,
+    )
 
 
-def require_matching_alignment(
-    saved: CameraGeometryResult,
-    reference: str,
-    turns: tuple[bool, ...],
-    cameras: tuple[PinholeCamera, ...],
-) -> None:
-    """Reject conflicting saved axes, gauge or matrices before touching publication."""
-    ids = tuple(camera.camera_id for camera in cameras)
+def prepare_ball_geometry(
+    clip: PreparedDatasetClip, pinned: PinnedBallCourt, code: str
+) -> ArtifactRef:
+    source, root = clip.media.source, clip.inputs.scene_dir
+    decision = pinned.side.decision
+    pinned.court.check_source(source)
     if (
-        (saved.camera_ids, saved.reference_camera, saved.view_half_turns)
-        != (ids, reference, turns)
-        or tuple(camera.camera_id for camera in saved.cameras) != ids
-        or any(
-            not np.array_equal(getattr(actual, field), getattr(expected, field))
-            for actual, expected in zip(saved.cameras, cameras, strict=True)
-            for field in ("intrinsic", "rotation", "translation")
-        )
+        source.clip_id not in pinned.side.clips
+        or source.camera_ids != decision.camera_ids
+        or source.camera_ids != clip.inputs.camera_ids
+        or (clip.inputs.record.match_id, clip.inputs.record.match_id)
+        != (decision.dataset_id, decision.video_id)
+        or {video.camera_id: video.sha256 for video in source.videos}
+        != clip.inputs.media_sha256
     ):
         raise ValueError(
-            "Saved camera_alignment conflicts with pinned shared court orientation "
-            f"(saved {saved.reference_camera}/{saved.view_half_turns}, pinned {reference}/{turns})"
+            "Clip and camera order disagree with the pinned ball court side"
         )
+    require_accepted_courts(pinned.court, (source.clip_id,), "warn")
+    pinned.side.require_clip(source.clip_id, "warn")
+    pin = PinnedSideInputs.from_store(root)
+    if pin.source != source or pin.digest != decision.input_revisions[source.clip_id]:
+        raise ValueError(
+            "Saved calibration and ball observations differ from the pinned side inputs"
+        )
+    pin.verify_arrays()
+    store = ClipStore(root, json_value(source), memory_entries=0)
+    calibration_ref = ArtifactRef(**pin.references["court_calibration"])
+    calibration = store.load(calibration_ref, ArtifactCodec(CourtCalibrationOutput))
+    if (
+        calibration.calibration.camera_ids != source.camera_ids
+        or calibration.calibration.excluded
+        or calibration.reference_camera != decision.reference_camera
+        or shared_calibration_digest(source, calibration, pinned.court)
+        != decision.calibration_digest
+    ):
+        raise ValueError("Camera matrices differ from the pinned ball court side")
+    side = pinned.side.output()
+    provenance = {
+        "origin": SHARED_GEOMETRY,
+        "side_evidence": decision.evidence,
+        "shared_side_digest": pinned.side.digest,
+        "shared_side_diagnostics_digest": decision.diagnostics_digest,
+        "shared_court_digest": decision.court_digest,
+        "shared_court_drift_digest": decision.court_drift_digest,
+        "calibration_digest": decision.calibration_digest,
+        "reference_camera": side.reference_camera,
+        "view_half_turns": list(side.view_half_turns),
+        "shared_side_clip_verdict": pinned.side.clip_verdict(source.clip_id, "warn"),
+        "side_input_digest": pin.digest,
+        "ball_observations_digest": pinned.side.clips[
+            source.clip_id
+        ].observations_digest,
+    }
+    clip.inputs.snapshot.assert_unchanged()
+    if store.active("court_calibration") != calibration_ref:
+        raise ValueError("Calibration changed during ball geometry preparation")
+    return store.publish(
+        SHARED_ALIGNMENT_NODE,
+        CameraAlignmentOutput(_aligned(calibration, provenance)),
+        ArtifactCodec(CameraAlignmentOutput),
+        schema="aligned_cameras",
+        version=1,
+        identity={
+            "clip_manifest_sha256": clip.inputs.manifest_sha256,
+            "code_sha256": code,
+            "calibration": json_value(calibration_ref),
+            "geometry": provenance,
+        },
+        dependencies={"calibration": calibration_ref},
+        provenance=provenance,
+    )
+
+
+def read_prepared_geometry(
+    clip: PreparedDatasetClip, reference: ArtifactRef
+) -> PreparedBallGeometry:
+    """Read the exact preparation pinned by progress, even during pointer recovery."""
+    source, root = clip.media.source, clip.inputs.scene_dir
+    source_sha256 = document_digest(scene_source_document(root, source))
+    store = ClipArtifactReader(root, source_sha256)
+    descriptor = store.descriptor(reference)
+    identity = descriptor["identity"]
+    calibration_ref = ArtifactRef(**descriptor["dependencies"]["calibration"])
+    provenance = descriptor["provenance"]
+    if (
+        (descriptor["node"], reference.schema, reference.version, descriptor["status"])
+        != (SHARED_ALIGNMENT_NODE, "aligned_cameras", 1, "complete")
+        or document_digest(identity) != reference.execution_key
+        or identity["clip_manifest_sha256"] != clip.inputs.manifest_sha256
+        or identity["calibration"] != json_value(calibration_ref)
+        or identity["geometry"] != provenance
+        or provenance["origin"] != SHARED_GEOMETRY
+        or provenance["side_evidence"] != "ball"
+    ):
+        raise ValueError("Invalid prepared ball geometry identity")
+    calibration = store.load(calibration_ref, ArtifactCodec(CourtCalibrationOutput))
+    geometry = store.load(reference, ArtifactCodec(CameraAlignmentOutput)).geometry
+    if (
+        geometry is None
+        or calibration.calibration.camera_ids != source.camera_ids
+        or tuple(view.source_index for view in calibration.calibration.views)
+        != tuple(range(len(source.camera_ids)))
+        or provenance["reference_camera"] != calibration.reference_camera
+        or json_value(geometry) != json_value(_aligned(calibration, provenance))
+    ):
+        raise ValueError(
+            "Prepared camera order, orientation or matrices disagree with calibration"
+        )
+    prepared = PreparedBallGeometry(reference, calibration_ref, source_sha256, geometry)
+    prepared.require_index(json.loads((root / "scene.json").read_bytes()))
+    return prepared

@@ -10,20 +10,32 @@ import shutil
 import sys
 from functools import partial
 from pathlib import Path
+from typing import Any
 
 from hydra import compose, initialize_config_dir
 from omegaconf import DictConfig, OmegaConf
 
 from src.tasks.base.annotation.reproducibility import checkout_identity
 from src.tasks.base.annotation.worker_decision import load_worker_decision
+from src.tennis_scene.analytics.input_policy import SEQUENCE_MODES
+from src.tennis_scene.analytics.match_build.build import (
+    PolicyChoice,
+    build_match_analytics,
+)
+from src.tennis_scene.analytics.metrics import REVIEWED_SEQUENCE
 from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
 from src.tennis_scene.human_annotation.export import ExportSettings
 from src.tennis_scene.match_layout import MatchLayout
 from src.tennis_scene.multiview_scene.configuration import MultiviewSceneConfig
+from src.tennis_scene.pipeline.imports.external_ball_geometry import (
+    PinnedBallCourt,
+    read_prepared_geometry,
+)
 from src.tennis_scene.pipeline.orchestration.clip_inputs import prepare_video_inputs
-from src.tennis_scene.pipeline.orchestration.orchestrator import TennisSceneOrchestrator
 from src.tennis_scene.pipeline.provenance.artifacts import document_digest
+from src.tennis_scene.pipeline.provenance.source_identity import source_digests
 from src.tennis_scene.pipeline.provenance.video_artifact import store_lock
+from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef
 from src.utils.checksum import dual_sha256
 from src.utils.configuration import (
     BoundaryPathField,
@@ -35,6 +47,7 @@ from src.utils.configuration import (
     RuntimePathRoots,
 )
 from src.utils.configuration.output_layout import register_output_resolvers
+from src.utils.io import write_json_atomic
 from src.utils.paths import PROJECT_ROOT
 
 from .ai_annotation import annotate_match
@@ -48,17 +61,24 @@ from .geometry import (
     bind_court,
     build_court,
     build_court_side,
+    match_model_identity,
     observe,
-    read_court_side,
+    prepare_geometry,
     seed_courts,
 )
-from .inputs import export_media, input_snapshot, media_plans, prepare_inputs
+from .inputs import (
+    export_media,
+    input_snapshot,
+    media_plans,
+    missing_human_inputs,
+    missing_project_edits,
+    prepare_inputs,
+)
 from .progress import MatchProgress
-from .publication import publish_match, verify_published_match
+from .publication import publish_match, resume_published_match
 from .reconstruction import (
     adopt_tracked_scenes,
     build_tracked_scenes,
-    build_upstream_scenes,
     candidates_and_tracks,
     link_identities,
     publish_events,
@@ -87,6 +107,20 @@ PATH_BOUNDARY = NonHydraPathBoundary(
             required=False,
             must_exist=True,
         ),
+        BoundaryPathField(
+            "statistics_output",
+            PathRole.OUTPUT,
+            PathDirection.OUTPUT,
+            PathKind.DIRECTORY,
+            required=False,
+        ),
+        BoundaryPathField(
+            "fact_policy",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.FILE,
+            required=False,
+        ),
     ),
 )
 
@@ -94,7 +128,6 @@ PATH_BOUNDARY = NonHydraPathBoundary(
 def pipeline_config(
     parent: Path,
     workspace: Path,
-    players_per_side: int,
     *,
     external_assets: Path | None = None,
 ) -> DictConfig:
@@ -107,7 +140,6 @@ def pipeline_config(
             overrides=[
                 "event_detection.method=rule",
                 "ball_reconstruction.enabled=false",
-                f"player_association.players_per_side={players_per_side}",
                 "people_models.runtime.dino_detector.precision=fp16",
                 "people_models.runtime.vitpose.precision=fp16",
             ],
@@ -121,6 +153,22 @@ def pipeline_config(
     return cfg
 
 
+def _workspace(source: MatchLayout, destination: MatchLayout) -> Path:
+    if source.match_id != destination.match_id or (
+        destination.root.is_relative_to(source.root)
+        or source.root.is_relative_to(destination.root)
+    ):
+        raise ValueError("Output must be a separate directory with the same match ID")
+    workspace: Path = destination.root.with_name(f".{destination.match_id}-build")
+    if (
+        workspace.is_symlink()
+        or workspace.is_relative_to(source.root)
+        or source.root.is_relative_to(workspace)
+    ):
+        raise ValueError("Match build workspace must be separate from the source")
+    return workspace
+
+
 def _run(
     args: argparse.Namespace,
     *,
@@ -128,18 +176,7 @@ def _run(
     destination: MatchLayout,
     external_assets: Path | None,
 ) -> dict:
-    if source.match_id != destination.match_id or (
-        destination.root.is_relative_to(source.root)
-        or source.root.is_relative_to(destination.root)
-    ):
-        raise ValueError("Output must be a separate directory with the same match ID")
-    workspace = destination.root.with_name(f".{destination.match_id}-build")
-    if (
-        workspace.is_symlink()
-        or workspace.is_relative_to(source.root)
-        or source.root.is_relative_to(workspace)
-    ):
-        raise ValueError("Match build workspace must be separate from the source")
+    workspace = _workspace(source, destination)
     announce_stage("preflight", workspace)
     output = MatchLayout(workspace / "working" / destination.match_id)
     settings = ExportSettings(
@@ -166,16 +203,19 @@ def _run(
     cfg = pipeline_config(
         output.root.parent,
         workspace,
-        args.players_per_side,
         external_assets=external_assets,
     )
     runtime = PipelineRuntimeConfig.from_config(cfg, bind_inputs=False)
-    orchestrator = TennisSceneOrchestrator(runtime)
-    model_settings = orchestrator.publication_identity()
+    implementation = document_digest(source_digests(PROJECT_ROOT / "src"))
+    model_settings = match_model_identity(runtime)
 
     with store_lock(workspace, ".build.lock"):
         announce_stage("input_validation", workspace)
         project, fingerprints = input_snapshot(source, args.clip)
+        if args.statistics_output is not None:
+            reason = missing_project_edits(project, None)
+            if reason is not None:
+                return _record_human_input_wait(workspace, reason)
         if (
             not (workspace / "progress.json").is_file()
             and destination.root.exists()
@@ -193,6 +233,7 @@ def _run(
                 {
                     "models": model_settings,
                     "dino_extension_sha256": dual_sha256(Path(extension)),
+                    "players_per_side": args.players_per_side,
                 }
             ),
             "export": {
@@ -211,9 +252,16 @@ def _run(
             workspace / "progress.json", destination.root.parent, identity
         )
         publication = partial(publish_match, output, destination, workspace)
-        if state.complete("manifest"):
-            state.run("manifest", publication)
-            verified: dict = verify_published_match(destination)
+        receipt = state.completed_stage("manifest")
+        if receipt is not None:
+            announce_stage("manifest", workspace)
+            verified: dict[str, Any] = resume_published_match(
+                destination,
+                receipt,
+                state.root,
+                register_review=args.statistics_output is not None,
+            )
+            print("manifest: reused", flush=True)
             return verified
         output.root.mkdir(parents=True, exist_ok=True)
         state.run(
@@ -229,7 +277,6 @@ def _run(
 
         announce_stage("clip_inputs", workspace)
         clips = prepare_video_inputs(output.root)
-        implementation = orchestrator.code_identity
         court_work = workspace / "court"
         court_work.mkdir(exist_ok=True)
         state.run(
@@ -248,21 +295,32 @@ def _run(
             "court_side",
             lambda: build_court_side(output, clips, runtime, court, implementation),
         )
-        side = read_court_side(output, side_pins)
+        pinned = PinnedBallCourt.load(
+            output.court_side_store,
+            side_pins["side"],
+            output.court_store,
+            output.court_drift_store,
+        )
+        geometry = {}
         for clip in clips:
             name = clip.inputs.record.clip_name
             state.run(
                 f"tracking/{name}",
                 partial(
-                    candidates_and_tracks, output, clip, side, args.players_per_side
+                    candidates_and_tracks,
+                    output,
+                    clip,
+                    pinned.side,
+                    args.players_per_side,
                 ),
             )
-        state.run(
-            "upstream_scenes",
-            lambda: build_upstream_scenes(
-                output, clips, runtime, court, side, implementation
-            ),
-        )
+            saved = state.run(
+                f"prepare_geometry/{name}",
+                partial(prepare_geometry, clip, pinned, implementation),
+            )
+            geometry[name] = read_prepared_geometry(
+                clip, ArtifactRef(**saved["geometry"])
+            )
 
         annotate_match(
             output,
@@ -273,14 +331,14 @@ def _run(
             worker=worker,
             players_per_side=args.players_per_side,
             scores={clip.clip_key: clip.score for clip in project.clips},
-            camera_ids=side.decision.camera_ids,
+            geometry=geometry,
             parallel=args.annotation_parallel,
         )
         for clip in clips:
             name = clip.inputs.record.clip_name
             state.run(
                 f"ball_3d/{name}",
-                partial(triangulate, output, clip, side, implementation),
+                partial(triangulate, output, clip, geometry[name], implementation),
             )
 
         tracked = workspace / "tracked"
@@ -290,7 +348,13 @@ def _run(
         state.run(
             "tracked_scenes",
             lambda: build_tracked_scenes(
-                clips, body, tracked, implementation, args.players_per_side
+                output,
+                clips,
+                body,
+                tracked,
+                geometry,
+                implementation,
+                args.players_per_side,
             ),
         )
         state.run("adopt_scenes", lambda: adopt_tracked_scenes(output, clips, tracked))
@@ -304,6 +368,53 @@ def _run(
         )
         summary: dict = state.run("manifest", publication)
         return summary
+
+
+def _record_human_input_wait(workspace: Path, reason: str) -> dict[str, Any]:
+    result = {
+        "stage": "human-inputs",
+        "status": "waiting_for_input",
+        "reason": reason,
+        "resume": "Save the missing inputs in Human Annotation and rerun the same command",
+    }
+    write_json_atomic(workspace / "human-inputs.json", result)
+    return result
+
+
+def _statistics_preflight(
+    args: argparse.Namespace,
+    source: MatchLayout,
+    destination: MatchLayout,
+    output: Path,
+) -> dict[str, Any] | None:
+    workspace = _workspace(source, destination)
+    if any(
+        output.is_relative_to(path)
+        for path in (source.root, destination.root, workspace)
+    ):
+        raise ValueError(
+            "Keep statistics output outside the input, published match and build workspace"
+        )
+    with store_lock(workspace, ".build.lock"):
+        receipt = workspace / "human-inputs.json"
+        reason = missing_human_inputs(source, args.clip)
+        if reason is None:
+            if receipt.exists():
+                write_json_atomic(
+                    receipt, {"stage": "human-inputs", "status": "complete"}
+                )
+            return None
+        return _record_human_input_wait(workspace, reason)
+
+
+def _statistics_choice(
+    args: argparse.Namespace, fact_policy: Path | None
+) -> PolicyChoice | None:
+    if args.strict:
+        return PolicyChoice("strict")
+    if args.derive_fact_policy:
+        return PolicyChoice("derive")
+    return None if fact_policy is None else PolicyChoice("file", fact_policy)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -335,13 +446,43 @@ def main(argv: list[str] | None = None) -> int:
         help="Root containing the pinned model implementations",
     )
     parser.add_argument("--annotation-parallel", type=int, default=3)
+    parser.add_argument(
+        "--statistics-output",
+        type=Path,
+        help="Directory for analytics receipts and statistics",
+    )
+    parser.add_argument(
+        "--statistics-mode",
+        choices=SEQUENCE_MODES,
+        help="Statistics mode (default reviewed_sequence)",
+    )
+    parser.add_argument("--statistics-database", choices=("cleanup", "keep"))
+    policy = parser.add_mutually_exclusive_group()
+    policy.add_argument(
+        "--strict", action="store_true", help="Use the strict statistics reading"
+    )
+    policy.add_argument("--fact-policy", type=Path, help="Audited statistics policy")
+    policy.add_argument(
+        "--derive-fact-policy",
+        action="store_true",
+        help="Audit and derive a statistics policy",
+    )
     args = parser.parse_args(argv)
     if args.annotation_parallel < 1:
         parser.error("--annotation-parallel must be positive")
-    if not all(
-        os.environ.get(name) for name in ("TENNIS_RUN_ID", "TENNIS_GPU_RESOURCE")
-    ):
-        parser.error("Register this match build in the shared training queue")
+    if args.statistics_output is None:
+        if any(
+            (
+                args.statistics_mode,
+                args.statistics_database,
+                args.strict,
+                args.fact_policy,
+                args.derive_fact_policy,
+            )
+        ):
+            parser.error("Statistics options require --statistics-output")
+    elif args.statistics_database is None:
+        parser.error("--statistics-output requires --statistics-database")
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     try:
         source_root = args.match_directory.expanduser().resolve(strict=True)
@@ -351,7 +492,25 @@ def main(argv: list[str] | None = None) -> int:
             if args.external_assets is None
             else args.external_assets.expanduser().resolve(strict=True)
         )
+        statistics = (
+            None
+            if args.statistics_output is None
+            else args.statistics_output.expanduser().resolve()
+        )
+        fact_policy = (
+            None
+            if args.fact_policy is None
+            else args.fact_policy.expanduser().resolve()
+        )
         arguments = {"match_directory": source_root, "output": output_root}
+        output_authority = output_root.parent
+        if statistics is not None:
+            arguments["statistics_output"] = statistics
+            output_authority = Path(
+                os.path.commonpath((output_authority, statistics.parent))
+            )
+        if fact_policy is not None:
+            arguments["fact_policy"] = fact_policy
         if external is not None:
             arguments["external_assets"] = external
         paths = PATH_BOUNDARY.validate(
@@ -360,9 +519,11 @@ def main(argv: list[str] | None = None) -> int:
                 RuntimePathRoots(
                     project_root=PROJECT_ROOT,
                     data_root=source_root.parent,
-                    output_root=output_root.parent,
+                    output_root=output_authority,
                     checkpoint_root=PROJECT_ROOT,
-                    artifact_root=PROJECT_ROOT,
+                    artifact_root=PROJECT_ROOT
+                    if fact_policy is None
+                    else fact_policy.parent,
                     cache_root=PROJECT_ROOT,
                     external_asset_root=PROJECT_ROOT
                     if external is None
@@ -370,14 +531,46 @@ def main(argv: list[str] | None = None) -> int:
                 )
             ),
         )
+        source = MatchLayout(paths.declared("match_directory").path)
+        destination = MatchLayout(paths.declared("output").path)
+        if statistics is not None:
+            statistics = paths.declared("statistics_output").path
+            waiting = _statistics_preflight(args, source, destination, statistics)
+            if waiting is not None:
+                print(json.dumps(waiting, sort_keys=True), flush=True)
+                return 3
+        if not all(
+            os.environ.get(name) for name in ("TENNIS_RUN_ID", "TENNIS_GPU_RESOURCE")
+        ):
+            parser.error("Register this match build in the shared training queue")
         summary = _run(
             args,
-            source=MatchLayout(paths.declared("match_directory").path),
-            destination=MatchLayout(paths.declared("output").path),
+            source=source,
+            destination=destination,
             external_assets=None
             if external is None
             else paths.declared("external_assets").path,
         )
+        if summary.get("status") == "waiting_for_input":
+            print(json.dumps(summary, sort_keys=True), flush=True)
+            return 3
+        if statistics is not None:
+            announce_stage("analytics", _workspace(source, destination))
+            result = build_match_analytics(
+                destination.root,
+                statistics,
+                mode=args.statistics_mode or REVIEWED_SEQUENCE,
+                choice=_statistics_choice(
+                    args,
+                    None if fact_policy is None else paths.declared("fact_policy").path,
+                ),
+                database_lifetime=args.statistics_database,
+            )
+            summary["analytics"] = result
+            print(json.dumps(summary, sort_keys=True), flush=True)
+            return 3 if result["status"] == "waiting_for_input" else 0
+    except KeyboardInterrupt:
+        return 130
     except Exception as error:
         LOG.error("%s: %s", type(error).__name__, error)
         return 1
@@ -394,9 +587,10 @@ def _entrypoint() -> int:
         limit = stage_timeout_seconds()
     except ValueError as error:
         raise SystemExit(str(error)) from None
-    return supervise(
+    status: int = supervise(
         [sys.executable, "-m", "src.tennis_scene.match_pipeline", *sys.argv[1:]], limit
     )
+    return status
 
 
 if __name__ == "__main__":

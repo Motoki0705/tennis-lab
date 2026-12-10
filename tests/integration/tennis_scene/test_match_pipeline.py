@@ -23,6 +23,12 @@ from src.tasks.court_detection.geometry.video_shared.candidates import (
 )
 from src.tasks.court_detection.inference import regions
 from src.tennis_scene.analytics.ingest.match_reader import read_annotated_match
+from src.tennis_scene.analytics.match_build.build import PolicyChoice
+from src.tennis_scene.analytics.player_observations.candidates import build_observations
+from src.tennis_scene.analytics.player_observations.inputs import (
+    FrozenInputs as AnalyticsInputs,
+)
+from src.tennis_scene.analytics.point_outcome.sequence.match import observe_match
 from src.tennis_scene.ball_events.annotation import read_event_annotation
 from src.tennis_scene.ball_positions import MatchBallPositions
 from src.tennis_scene.human_annotation.point_outcome_review import build_review
@@ -38,49 +44,80 @@ from src.tennis_scene.human_annotation.storage import (
     save_annotation,
 )
 from src.tennis_scene.match_layout import MatchLayout
-from src.tennis_scene.match_manifest import verify_match_manifest
+from src.tennis_scene.match_manifest import read_match_inventory, verify_match_manifest
 from src.tennis_scene.match_pipeline import __main__ as command
-from src.tennis_scene.match_pipeline import ai_annotation, publication
+from src.tennis_scene.match_pipeline import ai_annotation, publication, reconstruction
 from src.tennis_scene.match_pipeline import geometry as geometry_stage
 from src.tennis_scene.match_pipeline import inputs as input_stage
 from src.tennis_scene.match_pipeline.deadline import supervise
 from src.tennis_scene.match_pipeline.progress import MatchProgress, StageResult
-from src.tennis_scene.pipeline.components.events.event_detection import (
-    EventDetectionConfig,
+from src.tennis_scene.multiview_pose.inputs import PinnedCourtSide, SavedPoseInputs
+from src.tennis_scene.multiview_scene.inputs import INPUT_NODE, RECIPE, FrozenInputs
+from src.tennis_scene.multiview_scene.recipe import (
+    FrozenInput,
+    ViewInputs,
+    adapter_settings,
 )
-from src.tennis_scene.pipeline.imports.scene_events import replay_scene_events
+from src.tennis_scene.pipeline.components.ball.ball_points import BALL_POINTS_PORT
+from src.tennis_scene.pipeline.components.court.camera_geometry import (
+    CalibrationSet,
+    LocalCourtCalibration,
+)
+from src.tennis_scene.pipeline.components.court.court_calibration import (
+    CourtCalibrationOutput,
+)
+from src.tennis_scene.pipeline.components.court.court_kp import CourtKPResult
+from src.tennis_scene.pipeline.components.scene.assembly import assemble_automatic_scene
+from src.tennis_scene.pipeline.contracts import AssemblyContext, ComponentIO, InputPort
+from src.tennis_scene.pipeline.imports import external_ball_geometry
 from src.tennis_scene.pipeline.orchestration.identity_publication import (
     publish_tracked_video,
+)
+from src.tennis_scene.pipeline.runtime.execution_plan import (
+    ClipExecution,
+    ComponentNode,
 )
 from src.tennis_scene.pipeline.runtime.inference_runtime import ModelSpec
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
-from src.tennis_scene.pipeline.storage.scene_export import export_scene
+from src.tennis_scene.pipeline.video_court_side.artifact import (
+    shared_calibration_digest,
+)
+from src.tennis_scene.pipeline.video_court_side.inputs import PinnedSideInputs
 from src.tennis_scene.player_identity.descriptors import ClipAppearance
 from src.tennis_scene.player_identity.linking import ClipDescriptors, link_players
 from src.tennis_scene.player_identity.linking_config import (
     CLIP_CACHED,
     PlayerIdentityLinkingConfig,
 )
+from src.tennis_scene.point_outcomes import (
+    read_match_point_outcomes,
+    review_input_sha256,
+)
 from src.tennis_scene.schema import SceneResult
+from src.tennis_scene.visualization.review.store import StoreReader
 from src.utils.checksum import dual_sha256
 from src.utils.configuration import PathRole
 from src.utils.io import json_value, write_json_atomic
 from src.utils.tennis_rules import ScoringRules
 from src.utils.tennis_scoring import ScoreCount
-from src.utils.video import VideoWriter, read_video_frame
+from src.utils.video import VideoInfo, VideoWriter, read_video_frame
 from tests.support.tennis_scene.video_dataset import write_clip_metadata
 from tests.unit.tasks.court_detection.inference.test_unified_predictor import (
     geometry_prediction,
 )
-from tests.unit.tennis_scene.conftest import v2_scene as v2_scene
+from tests.unit.tennis_scene.multiview_pose.test_reconstruct import (
+    cameras,
+    observed_inputs,
+    person,
+)
 
 CLIPS = ("clip_000", "clip_001", "clip_002")
 CLIP = CLIPS[0]
 CAMERAS = ("cam0", "cam1", "cam2")
 
 
-def _source(layout: MatchLayout) -> None:
+def _source(layout: MatchLayout, *, supply_scores: bool = False) -> None:
     layout.raw_dir.mkdir(parents=True)
     for index, camera in enumerate(CAMERAS):
         with VideoWriter(layout.raw_video(camera), fps=30000 / 1001) as writer:
@@ -107,6 +144,16 @@ def _source(layout: MatchLayout) -> None:
                         "confirmed", ScoreCount(), "anchor", "A", "manual", "B", ""
                     )
                     if section == 0
+                    else ClipScore(
+                        "unknown",
+                        ScoreCount(),
+                        "anchor",
+                        "A",
+                        "manual",
+                        None,
+                        "Fixture uncertainty",
+                    )
+                    if supply_scores
                     else None,
                 )
                 for section, name in enumerate(CLIPS)
@@ -115,71 +162,254 @@ def _source(layout: MatchLayout) -> None:
     )
 
 
-def _install_scene(clip, base: SceneResult) -> StageResult:
-    root, source = clip.inputs.scene_dir, clip.media.source
-    base = replace(
-        base,
-        width=64,
-        height=48,
-        fps=source.fps,
-        court_kp=np.repeat(base.court_kp[:1], 3, axis=0),
-        court_vis=np.repeat(base.court_vis[:1], 3, axis=0),
-        ball_uv=np.repeat(base.ball_uv[:1], 3, axis=0),
-        ball_vis=np.repeat(base.ball_vis[:1], 3, axis=0),
-        human_kp_2d=np.repeat(base.human_kp_2d[:, :1], 3, axis=1),
-        human_kp_vis=np.repeat(base.human_kp_vis[:, :1], 3, axis=1),
-        metadata={
-            **base.metadata,
-            "pipeline_contract": "declared_components_v1",
-            "status": "success",
-            "validity_statistics": {},
-            "court_reference": {
-                "camera_ids": list(CAMERAS),
-                "camera_fits": [
-                    {"K": np.eye(3).tolist(), "R": np.eye(3).tolist(), "t": [0, -y, -2]}
-                    for y in (-3, 5, 8)
-                ],
-            },
-            "camera_ids": list(CAMERAS),
-            "dataset_clip_id": source.clip_id,
-        },
+def _camera_fixture(monkeypatch, calls):
+    oriented = tuple(
+        replace(
+            camera, intrinsic=np.diag([64 / 1280, 48 / 720, 1.0]) @ camera.intrinsic
+        )
+        for camera in cameras()
     )
-    store = ClipStore(root, json_value(source))
-    ref = store.publish(
-        "scene_assembly",
-        base,
-        ArtifactCodec(SceneResult),
-        schema="scene_result",
-        version=2,
-        identity={"fixture": "scene"},
-        dependencies={},
-        provenance={},
-    )
-    export_scene(store, base, ref, node="scene_assembly")
-    _, path, _ = replay_scene_events(
-        root,
-        EventDetectionConfig(
-            "annotation", match_directory=clip.inputs.clip_dir.parent.parent
+    # Two players occupy opposite ends and share the complete three-frame grid.
+    group = np.stack((person() + [-0.5, -3, 0], person() + [0.5, 3, 0]))
+    poses = observed_inputs(oriented, [[group] * 3] * 3)
+    turns = (False, False, True)
+    local = CalibrationSet(
+        tuple(
+            LocalCourtCalibration(camera.half_turned(turn), i, 0, np.eye(3), 0.1)
+            for i, (camera, turn) in enumerate(zip(oriented, turns, strict=True))
         ),
-        code_commit="a" * 40,
-        code_identity="b" * 64,
+        {},
     )
-    config = root / "configs" / "fixture.yaml"
-    config.parent.mkdir(exist_ok=True)
-    config.write_text("device: cpu\n")
-    marker = root / "annotation.json"
-    write_json_atomic(
-        marker,
+    refs = [
         {
-            "clip_id": source.clip_id,
-            "scene_index": "scene.json",
-            "scene_result": path.relative_to(root).as_posix(),
-            "pipeline_config": config.relative_to(root).as_posix(),
-            "clip_manifest_sha256": clip.inputs.manifest_sha256,
-            "media_sha256": clip.inputs.media_sha256,
-        },
+            "dataset_id": "match_001",
+            "video_id": "match_001",
+            "camera_id": camera,
+            "artifact_digest": "a" * 64,
+            "drift_digest": None,
+        }
+        for camera in CAMERAS
+    ]
+    calibration = CourtCalibrationOutput(
+        CourtKPResult(
+            np.zeros((3, 3, 14, 2), np.float32),
+            np.zeros((3, 3, 14), np.float32),
+            np.arange(3, dtype=np.int32),
+            {"temporal_policy": "static_video_shared_broadcast", "shared_courts": refs},
+        ),
+        local,
+        CAMERAS[0],
+        dict.fromkeys(CAMERAS),
     )
-    return StageResult((marker, path, config, store.index_path))
+    court = SimpleNamespace(
+        manifest={
+            "dataset_id": "match_001",
+            "video_id": "match_001",
+            "cameras": dict.fromkeys(CAMERAS, "a" * 64),
+        },
+        check_source=lambda _: None,
+    )
+
+    def observe(clips, *_):
+        calls.append("observe")
+        for clip in clips:
+            store = ClipStore(clip.inputs.scene_dir, json_value(clip.media.source))
+
+            def save(node, value, schema, version, deps=None, *, store=store):
+                return store.publish(
+                    node,
+                    value,
+                    ArtifactCodec(type(value)),
+                    schema=schema,
+                    version=version,
+                    identity={"fixture": node},
+                    dependencies=deps or {},
+                    provenance={},
+                )
+
+            save("court_calibration", calibration, "local_court_calibration", 1)
+            for camera, detection, pose in zip(
+                CAMERAS, poses.detections, poses.poses, strict=True
+            ):
+                det = save(
+                    f"person_detection/{camera}", detection, "person_detections", 2
+                )
+                save(
+                    f"person_pose_features/{camera}",
+                    pose,
+                    "person_pose_features",
+                    2,
+                    {"detections": det},
+                )
+                ball = save(f"ball_detection/{camera}", {}, "fixture_ball_detection", 1)
+                save(
+                    f"ball_points/{camera}",
+                    {},
+                    BALL_POINTS_PORT.schema,
+                    BALL_POINTS_PORT.version,
+                    {"detections": ball},
+                )
+        return StageResult(())
+
+    pinned_court = {}
+
+    def build_side(match, clips, *_):
+        calls.append("build_court_side")
+        pins = [PinnedSideInputs.from_store(clip.inputs.scene_dir) for clip in clips]
+        digest = shared_calibration_digest(pins[0].source, calibration, court)
+        decision = SimpleNamespace(
+            dataset_id=match.match_id,
+            video_id=match.match_id,
+            camera_ids=CAMERAS,
+            diagnostics_digest="d" * 64,
+            court_digest="a" * 64,
+            court_drift_digest=None,
+            evidence="ball",
+            reference_camera=CAMERAS[0],
+            calibration_digest=digest,
+            input_revisions={pin.source.clip_id: pin.digest for pin in pins},
+        )
+        side = SimpleNamespace(
+            digest="e" * 64,
+            decision=decision,
+            output=lambda: SimpleNamespace(
+                reference_camera=CAMERAS[0], view_half_turns=turns
+            ),
+            clips={
+                pin.source.clip_id: SimpleNamespace(observations_digest="f" * 64)
+                for pin in pins
+            },
+            require_clip=lambda *_: None,
+            clip_verdict=lambda *_: {"status": "ok", "reason": None},
+        )
+        pinned_court["value"] = external_ball_geometry.PinnedBallCourt(side, court)
+        return StageResult((), {"side": side.digest})
+
+    def pose_inputs(root, _):
+        store = StoreReader(root / "scene.json")
+        source = PinnedSideInputs.from_store(root).source
+        shared = pinned_court["value"].side
+        return SavedPoseInputs(
+            replace(poses, source=source),
+            {
+                name: store_ref
+                for name, store_ref in ClipStore(root, store.source)
+                .references()
+                .items()
+                if name == "court_calibration"
+                or name.startswith(("person_detection/", "person_pose_features/"))
+            },
+            {
+                "digest": shared.digest,
+                "diagnostics_digest": shared.decision.diagnostics_digest,
+                "court_digest": shared.decision.court_digest,
+                "drift_digest": None,
+                "calibration_digest": shared.decision.calibration_digest,
+                "reference_camera": CAMERAS[0],
+                "view_half_turns": list(turns),
+                "evidence": "ball",
+            },
+            ("dino", "vitpose_h"),
+        )
+
+    monkeypatch.setattr(command, "observe", observe)
+    monkeypatch.setattr(command, "build_court_side", build_side)
+    monkeypatch.setattr(
+        external_ball_geometry.PinnedBallCourt, "load", lambda *_: pinned_court["value"]
+    )
+    monkeypatch.setattr(
+        external_ball_geometry, "require_accepted_courts", lambda *_: None
+    )
+    monkeypatch.setattr(PinnedCourtSide, "load", lambda *_: None)
+    monkeypatch.setattr(reconstruction, "read_saved_inputs", pose_inputs)
+    return oriented
+
+
+class _FixtureSceneInputs:
+    version = 1
+
+    def assemble(self, _context, artifacts):
+        return artifacts["tracked"]
+
+
+class _FixtureTrackedScene:
+    io = ComponentIO(
+        "scene_assembly",
+        FrozenInputs,
+        SceneResult,
+        {"tracked": InputPort(INPUT_NODE)},
+        "scene_result",
+        2,
+    )
+
+    def __init__(self, source, pins):
+        self.source = source
+        self.pins = pins
+
+    def process(self, inputs):
+        source, people = self.source, inputs.people
+        assert people.sides == (-1, 1)
+        assert people.grouped.visibility.any(axis=(1, 2, 3)).all()
+        return assemble_automatic_scene(
+            video_paths=source.paths,
+            camera_ids=source.camera_ids,
+            info=VideoInfo(source.fps, *source.size, source.num_frames),
+            court=inputs.calibration.court,
+            active_indices=(0, 1, 2),
+            geometry=inputs.alignment.geometry,
+            grouped_people=people.grouped,
+            skeleton=people.skeleton,
+            players=None,
+            ball=inputs.ball,
+            metadata={
+                "status": "ok",
+                "pipeline_contract": "declared_components_v1",
+                "dataset_clip_id": source.clip_id,
+                "player_reconstruction_method": RECIPE,
+                "players_per_side": self.pins["players_per_side"],
+                "reused_ball": self.pins["ball"],
+                "reused_alignment": self.pins["alignment"],
+                "external_ball": self.pins["external_ball"],
+            },
+        )
+
+
+def _without_body_inference(prepared, cfg, implementation, *, prepare_only):
+    assert not prepare_only
+    source = prepared.source
+    imported, scene = FrozenInput(), _FixtureTrackedScene(source, prepared.pins)
+    context = AssemblyContext(source)
+    nodes = [
+        ComponentNode(
+            INPUT_NODE,
+            imported,
+            imported.io,
+            ViewInputs(),
+            {},
+            context,
+            {},
+            implementation,
+            "load",
+            required_import_identity={
+                "recipe": RECIPE,
+                "pins": prepared.pins,
+                "adapter_settings": adapter_settings(cfg, implementation),
+            },
+        ),
+        ComponentNode(
+            "scene_assembly",
+            scene,
+            scene.io,
+            _FixtureSceneInputs(),
+            {"tracked": INPUT_NODE},
+            context,
+            {},
+            implementation,
+        ),
+    ]
+    return ClipExecution(
+        source.clip_id, nodes, prepared.store, scene_node="scene_assembly"
+    )
 
 
 def _estimate() -> dict:
@@ -250,14 +480,14 @@ def _estimate() -> dict:
 def test_match_command_resumes_from_raw_edits_and_creates_inventory(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    v2_scene: SceneResult,
     caplog: pytest.LogCaptureFixture,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     source = MatchLayout(tmp_path / "match_001")
     output = MatchLayout(tmp_path / "output" / "match_001")
     workspace = output.root.parent / ".match_001-build"
     working = MatchLayout(workspace / "working" / output.match_id)
-    _source(source)
+    _source(source, supply_scores=True)
     original = {
         p.relative_to(source.root): p.read_bytes()
         for p in source.root.rglob("*")
@@ -269,37 +499,13 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
     monkeypatch.setenv("TENNIS_GPU_RESOURCE", "all")
     monkeypatch.setenv("TENNIS_LAB_DINO_EXTENSION", shutil.which("true") or "/bin/true")
     monkeypatch.setattr(command, "checkout_identity", lambda _: ("a" * 40, "b" * 64))
+    monkeypatch.setattr(command, "source_digests", lambda _: {"fixture": "c" * 64})
     monkeypatch.setattr(
-        command,
-        "TennisSceneOrchestrator",
-        lambda _: SimpleNamespace(
-            code_identity="c" * 64,
-            publication_identity=lambda: {"assets": "fixture"},
-        ),
+        command, "match_model_identity", lambda _: {"assets": "fixture"}
     )
     monkeypatch.setattr(command, "bind_court", lambda match, cfg, _: (None, cfg))
-    monkeypatch.setattr(
-        command,
-        "read_court_side",
-        lambda *_: SimpleNamespace(decision=SimpleNamespace(camera_ids=CAMERAS)),
-    )
-    monkeypatch.setattr(
-        ai_annotation,
-        "StoreReader",
-        lambda _: SimpleNamespace(
-            descriptor=lambda _: {
-                "payload": {
-                    "geometry": {
-                        "document": {
-                            "camera_fits": [
-                                {"camera_center_court_m": [0, y, 2]} for y in (-3, 5, 8)
-                            ],
-                        }
-                    }
-                }
-            },
-        ),
-    )
+    oriented = _camera_fixture(monkeypatch, calls)
+    monkeypatch.setattr(reconstruction, "make_clip_execution", _without_body_inference)
 
     monkeypatch.setattr(
         regions, "region_proposals", lambda _: ((0, 0, 64, 48), (11, 7, 63, 46))
@@ -377,23 +583,21 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
     )
     monkeypatch.setattr(publication, "_court_files", lambda _: set())
 
-    # These steps normally need the learned models and camera calibration.
     for stage in (
-        "observe",
-        "build_court_side",
         "candidates_and_tracks",
-        "build_upstream_scenes",
+        "prepare_geometry",
         "triangulate",
         "build_tracked_scenes",
         "adopt_tracked_scenes",
         "publish_events",
     ):
+        actual = getattr(command, stage)
 
-        def synthetic(*args, name=stage, **kwargs) -> StageResult:
+        def counted(*args, name=stage, function=actual, **kwargs):
             calls.append(name)
-            return StageResult(())
+            return function(*args, **kwargs)
 
-        monkeypatch.setattr(command, stage, synthetic)
+        monkeypatch.setattr(command, stage, counted)
 
     simultaneous = Barrier(3, timeout=4)
     attempts: dict[str, int] = dict.fromkeys(CLIPS, 0)
@@ -448,6 +652,12 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
         assert len(schema["$defs"]["Event"]["properties"]["subtype"]["enum"]) == 13
 
         estimate = _estimate()
+        estimate["reference_camera"] = "cam2"
+        for camera in oriented:
+            for frame in (0, 1):
+                pixel, valid = camera.project(np.array([0.4 + frame * 0.1, 1.1, 1.3]))
+                assert valid
+                estimate["ball"][camera.camera_id][frame]["xy"] = pixel.tolist()
         if name == CLIP and state["interrupt"]:
             estimate["point_outcome"]["serve_attempts"][0]["source_event_id"] = "net"
         if name == CLIPS[1] and attempts[name] == 1:
@@ -495,31 +705,20 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
             raise RuntimeError("fixture interrupted linking")
         config = PlayerIdentityLinkingConfig.preset("match_default")
         appearance = ClipAppearance(
-            np.array([0], np.int32),
+            np.array([0, 1], np.int32),
             CAMERAS,
             CLIP_CACHED,
             "b" * 64,
-            np.broadcast_to(np.array([1.0, 0.0]), (1, 3, 1, 2)).copy(),
-            np.ones((1, 3, 1), bool),
-            np.array([1.0]),
+            np.broadcast_to(np.eye(2)[:, None, None], (2, 3, 1, 2)).copy(),
+            np.ones((2, 3, 1), bool),
+            np.ones(2),
         )
         tracking = {}
         descriptors = []
         for index, clip in enumerate(clips):
-            _install_scene(clip, v2_scene)
             key = clip.media.source.clip_id
-            store = ClipStore(clip.inputs.scene_dir, json_value(clip.media.source))
-            # The publisher pins this component by digest and reads the typed event result.
-            tracking[key] = store.publish(
-                "multiview_tracking",
-                v2_scene,
-                ArtifactCodec(SceneResult),
-                schema="fixture_tracking",
-                version=1,
-                identity={"fixture": "tracking"},
-                dependencies={},
-                provenance={},
-            ).sha256
+            store = StoreReader(clip.inputs.scene_dir / "scene.json")
+            tracking[key] = store.references["multiview_tracking"]["sha256"]
             descriptors.append(ClipDescriptors(key, float(index), appearance))
         result = link_players(descriptors, config, identity_scope=layout.match_id)
         return StageResult(
@@ -603,6 +802,27 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
     assert not (output.clip_scene_dir(CLIP) / "configs/old.yaml").exists()
     assert not (output.clip_scene_dir(CLIP) / "exports/old.npz").exists()
     assert not list(output.root.rglob("*.lock"))
+    assert "upstream_scenes" not in json.loads(ledger.read_text())["stages"]
+    for name in CLIPS:
+        store = StoreReader(output.clip_scene_dir(name) / "scene.json")
+        assert not any(
+            node.startswith(
+                (
+                    "person_tracking/",
+                    "player_selection/",
+                    "ball_detection/",
+                    "ball_points/",
+                )
+            )
+            or node in {"player_association", "camera_alignment"}
+            for node in store.references
+        )
+        scene = store.descriptor("scene_assembly")["payload"]["metadata"]
+        assert scene["track_ids"] == [0, 1]
+        assert (
+            scene["external_ball"]["camera_geometry"]
+            == store.references["external_ball_camera_geometry"]
+        )
     assert command.main(args) == 0
     adopted, *_ = read_annotated_match(output.root, verify_exports=True).clips
     assert [(event.source_event_id, event.frame) for event in adopted.events] == [
@@ -615,8 +835,7 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
         "build_court",
         "observe",
         "build_court_side",
-        *(["candidates_and_tracks"] * len(CLIPS)),
-        "build_upstream_scenes",
+        *(["candidates_and_tracks", "prepare_geometry"] * len(CLIPS)),
         *(["triangulate"] * len(CLIPS)),
         "build_tracked_scenes",
         "adopt_tracked_scenes",
@@ -642,7 +861,10 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
     ball = MatchBallPositions.model_validate_json(
         output.ball_positions_json(CLIP).read_bytes()
     )
-    assert ball.cameras["cam2"].frames[0].xy == (22.0, 24.0)
+    np.testing.assert_allclose(
+        ball.cameras["cam2"].frames[0].xy,
+        oriented[2].project(np.array([0.4, 1.1, 1.3]))[0],
+    )
     assert ball.cameras["cam2"].frames[0].pts is None
     completed = json.loads(ledger.read_text())["stages"][f"ai_annotation/{CLIP}"][
         "details"
@@ -657,9 +879,144 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
         if p.is_file()
     } == original
     assert command.main([*args, "--export-crf", "18"]) == 1
-    output.clip_video(CLIP, "cam2").write_bytes(b"changed")
-    assert command.main(args) == 1
+
+    statistics = tmp_path / "statistics"
+    analytics_args = [
+        *args,
+        "--statistics-output",
+        str(statistics),
+        "--statistics-database",
+        "cleanup",
+        "--strict",
+    ]
+    analytics_calls = []
+
+    def downstream(match, path, *, mode, choice, database_lifetime):
+        assert (match, path, mode, choice, database_lifetime) == (
+            output.root,
+            statistics,
+            "reviewed_sequence",
+            PolicyChoice("strict"),
+            "cleanup",
+        )
+        inventory = read_match_inventory(match)
+        inventory.verify_file(output.point_outcome_review_json)
+        # Run the real observation builders used by annotated sequence ingestion.
+        inputs = AnalyticsInputs.read(match)
+        identity = inputs.identity("match_default")
+        observed = observe_match(inputs, identity, boundaries="observed", opening="unknown")
+        assert observed.match.setup.discipline == "singles"
+        for roster_only in (False, True):
+            players = build_observations(
+                inputs, identity, opening_a_end=1, roster_only=roster_only
+            )
+            assert [row["clip_id"] for row in players["points"]] == [
+                output.clip_id(name) for name in CLIPS
+            ]
+            assert len(players["identity"]["registry_ids"]) == 2
+        review = read_match_point_outcomes(output)
+        analytics_calls.append(inventory.reconstruction_checksums_sha256)
+        return {"status": "complete" if review.review.rounds else "waiting_for_input"}
+
+    monkeypatch.setattr(command, "build_match_analytics", downstream)
+    original_inventory = read_match_inventory(output.root)
+    assert command.main(analytics_args) == 3
+    assert (
+        json.loads(capsys.readouterr().out.splitlines()[-1])["analytics"]["status"]
+        == "waiting_for_input"
+    )
+
+    outcome = read_match_point_outcomes(output)
+    clip_id = output.clip_id(CLIP)
+    write_json_atomic(
+        output.point_outcome_review_json,
+        {
+            "schema_version": 1,
+            "match_id": output.match_id,
+            "created_by": "human",
+            "rounds": [
+                {
+                    "date": "2026-12-09",
+                    "reviewer": {"kind": "human", "role": "human"},
+                    "points": [
+                        {
+                            "clip_name": CLIP,
+                            "input_sha256": review_input_sha256(
+                                outcome.drafts[clip_id],
+                                outcome.annotation_digests()[clip_id],
+                            ),
+                            "provenance": "human_reviewed",
+                            "changes": {},
+                            "reviewed": None,
+                            "note": None,
+                        }
+                    ],
+                }
+            ],
+        },
+    )
+    assert command.main(analytics_args) == 0
+    resumed = capsys.readouterr().out.splitlines()
+    assert "manifest: reused" in resumed
+    assert json.loads(resumed[-1])["analytics"]["status"] == "complete"
+    current = read_match_inventory(output.root)
+    assert current.manifest_sha256 == original_inventory.manifest_sha256
+    assert current.checksums_sha256 != original_inventory.checksums_sha256
+    assert analytics_calls == [original_inventory.reconstruction_checksums_sha256] * 2
+
+    changed_count = analytics_args.copy()
+    changed_count[changed_count.index("--players-per-side") + 1] = "2"
+    caplog.clear()
+    assert command.main(changed_count) == 1
+    assert "Match build inputs or settings changed. Choose a new output." in caplog.text
+    assert "manifest: reused" not in capsys.readouterr().out
+    assert len(analytics_calls) == 2
+
+    synced_media = output.clip_video(CLIP, "cam2")
+    original_media = synced_media.read_bytes()
+    synced_media.write_bytes(b"changed")
+    try:
+        assert command.main(analytics_args) == 1
+    finally:
+        synced_media.write_bytes(original_media)
+    assert len(analytics_calls) == 2
     assert attempts == {CLIP: 3, CLIPS[1]: 2, CLIPS[2]: 1}
+
+
+def test_statistics_wait_for_human_inputs_before_gpu_preflight(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.delenv("TENNIS_RUN_ID", raising=False)
+    source = MatchLayout(tmp_path / "match_001")
+    source.root.mkdir()
+    output = tmp_path / "reconstruction" / source.match_id
+    argv = [
+        str(source.root),
+        "--output",
+        str(output),
+        "--players-per-side",
+        "1",
+        "--statistics-output",
+        str(tmp_path / "statistics"),
+        "--statistics-database",
+        "cleanup",
+    ]
+    receipt = output.parent / ".match_001-build" / "human-inputs.json"
+    assert command.main(argv) == 3
+    result = json.loads(capsys.readouterr().out)
+    assert result["status"] == "waiting_for_input"
+    for path in source.annotation_files:
+        assert source.relative(path) in result["reason"]
+    assert json.loads(receipt.read_bytes()) == result
+
+    _source(source)
+    assert command.main(argv) == 3
+    result = json.loads(capsys.readouterr().out)
+    assert result["reason"] == "Human scores are missing for: clip_001, clip_002"
+    assert json.loads(receipt.read_bytes()) == result
+    assert not output.exists()
 
 
 @pytest.mark.parametrize("edited", [False, True], ids=["identical", "edited"])

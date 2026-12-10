@@ -206,6 +206,52 @@ A timing fit rejection records `timing_comparison` inside the saved contact or f
 | `source_evidence_unavailable`, `unsupported_hold_source` | The ledger lacks the source row or an explanation for the recorded source. | Evidence must be available through a known held-fact projection. | [hold origins](facts/hold_origins.py) |
 | `unadopted_annotation`, `outside_point`, `not_a_point`, `landing_not_applicable`, `bounce_outside_point`, `let_after_bounce`, `net_stopped`, `service_let` | The observation is outside the relevant fact population. | In-point, supported contacts and an applicable point or landing. | [contact and landing facts](facts/observations.py), [point facts](facts/outcomes.py) |
 
+#### Build statistics from a published match
+
+Use Docker with PostgreSQL 17 and the repository Python environment. Point the builder at a
+match with `manifest.json` and `SHA256SUMS`, and place the analytics output outside it.
+Use the Alembic, SQLAlchemy and psycopg versions in `uv.lock`. If the shared virtual environment
+lacks them, install the pinned versions with `uv pip install --target` and add that directory to
+`PYTHONPATH`.
+
+```bash
+.venv/bin/python -m src.tennis_scene.analytics match-build run "$MATCH_DIRECTORY" \
+  --output "$STATISTICS_ROOT" --database cleanup --strict
+```
+
+The command builds the ingest audit, annotated sequence, hitters, geometry, player identities
+and stored point outcomes. The default `reviewed_sequence` mode uses high-confidence sources
+`human_reviewed` and `human_corrected`. If there are no human labels, the command records an
+input wait after storing the outcomes. Save
+[`human_annotation/point_outcome_review.json`](../human_annotation/README.md#ポイント終了原因の確認)
+and rerun the same command. The builder validates the review and republishes `SHA256SUMS`
+only after checking that every other checksum matches. Review mode also waits if the human
+score chain breaks, including after selecting nonconsecutive clips. The ingest audit
+identifies the clip. Confirm the intervening points and the score and server order in
+Human Annotation, then publish the corrected inputs and use a new statistics output.
+For explicitly annotation-only statistics, pass `--mode annotated_sequence`. With a strict
+or supplied policy, it uses the observed sequence and records annotation and inference
+provenance. A score-chain wait remains visible in the ingest audit.
+
+Choose one reading explicitly with `--strict`, `--fact-policy FILE` for a policy audited
+for the selected mode and release, or `--derive-fact-policy` to audit and derive it in the same
+run. Derivation needs train clips with independent comparisons and the evaluation identity
+and visual hitter references. A missing choice or missing evaluation evidence returns an
+input wait with the available ways to proceed. A change to the evaluated match release uses a
+new output directory.
+
+Each mode has its own directory under `STATISTICS_ROOT`. It contains `progress.json`,
+`statistics.json`, the ingest audit, per-stage receipts and `database.json`. The command
+returns 3 on an input wait. Rerun it to resume. The ingest audit can be reused, and the DB
+stages are rebuilt in a new dedicated instance after cleanup. A completed result pins its
+review, policy and receipt checksums and is reused on an identical rerun.
+
+`--database cleanup` removes the dedicated container and volume. Use `--database keep` to keep
+the dedicated DB after successful generation, for example for
+[Web deployment](../../tennis_web/deployment/README.md#開発用-postgresql-17). The receipt
+identifies its loopback port and owned resources. Input waits and failed builds clean up their
+provisional database.
+
 #### Audit the fact ledger
 
 Run against a match with a pinned reconstruction. `DATABASE_URL` selects the target scope. For a separate GT match, pass `--reference-match-context`; set `FACTS_REFERENCE_DATABASE_URL` when its scope lives in a different database. Auto requires known clip boundaries and a separate GT scope on the same clip timeline. The GT scope needs the stored reviewed outcome reference. Its annotated contact, score and identity records remain independently addressable. An annotated sequence can also use its own stored contact annotations, reviewed outcomes and the independent identity intervals under `evaluation/`.

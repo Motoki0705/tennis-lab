@@ -44,6 +44,14 @@ class MatchInventory:
     clips: Mapping[str, dict[str, Any]]
     checksums: Mapping[str, str]
 
+    @property
+    def reconstruction_checksums_sha256(self) -> str:
+        review = self.layout.relative(self.layout.point_outcome_review_json)
+        digest: str = document_digest({
+            name: value for name, value in self.checksums.items() if name != review
+        })
+        return digest
+
     def reference(self, path: Path) -> dict[str, str]:
         name = self.layout.relative(path)
         if name not in self.checksums:
@@ -172,6 +180,19 @@ def _file_snapshot(layout: MatchLayout) -> dict[str, tuple[int, ...]]:
     return files
 
 
+def match_files_stamp(inventory: MatchInventory) -> str:
+    """Detect edits to physical files since an earlier execution of the same inventory."""
+    layout = inventory.layout
+    review = layout.relative(layout.point_outcome_review_json)
+    with match_lock(layout, exclusive=False):
+        snapshot = _file_snapshot(layout)
+    snapshot.pop(review, None)
+    if snapshot.keys() != inventory.checksums.keys() - {review, "manifest.json"}:
+        raise ValueError("The match directory inventory has changed")
+    digest: str = document_digest(snapshot)
+    return digest
+
+
 def _file_record(layout: MatchLayout, path: Path, checksums: dict[Path, str]) -> dict[str, str]:
     relative = layout.relative(path)
     if path not in checksums:
@@ -259,6 +280,63 @@ def _checksum_text(checksums: dict[str, str]) -> str:
     return "".join(f"{digest}  {name}\n" for name, digest in sorted(checksums.items()))
 
 
+def _publish_checksums(layout: MatchLayout, checksums: dict[str, str]) -> None:
+    with tempfile.NamedTemporaryFile(
+        mode="w", encoding="utf-8", dir=layout.root, delete=False
+    ) as stream:
+        temporary = Path(stream.name)
+        try:
+            stream.write(_checksum_text(checksums))
+            stream.flush()
+            os.fsync(stream.fileno())
+            temporary.replace(layout.checksums)
+            sync_directory(layout.root)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+
+def refresh_point_review_checksums(inventory: MatchInventory, *, review_sha256: str) -> None:
+    """Republish the checksums only if the human review is the sole changed file."""
+    layout = inventory.layout
+    review_name = layout.relative(layout.point_outcome_review_json)
+    with match_lock(layout):
+        manifest = layout.manifest_json.read_bytes()
+        if (
+            sha256(manifest).hexdigest() != inventory.manifest_sha256
+            or dual_sha256(layout.checksums) != inventory.checksums_sha256
+        ):
+            raise ValueError("The match inventory changed during review registration")
+        document, checksums = _capture(layout)
+        checksums["manifest.json"] = inventory.manifest_sha256
+        if (
+            json.loads(manifest) != document
+            or {name: digest for name, digest in checksums.items() if name != review_name}
+            != {name: digest for name, digest in inventory.checksums.items() if name != review_name}
+        ):
+            raise ValueError("Match files other than the point outcome review have changed")
+        if (
+            checksums.get(review_name) != review_sha256
+            or dual_sha256(layout.point_outcome_review_json) != review_sha256
+        ):
+            raise ValueError("Point outcome review changed during review registration")
+        _publish_checksums(layout, checksums)
+
+
+def register_point_review(inventory: MatchInventory) -> MatchInventory:
+    """Adopt a saved human review against the inventory's unchanged inputs."""
+    from src.tennis_scene.point_outcomes import read_match_point_outcomes
+
+    layout = inventory.layout
+    path = layout.point_outcome_review_json
+    if path.is_file():
+        digest = dual_sha256(path)
+        if digest != inventory.checksums.get(layout.relative(path)):
+            read_match_point_outcomes(layout)
+            refresh_point_review_checksums(inventory, review_sha256=digest)
+            return read_match_inventory(layout.root, manifest_sha256=inventory.manifest_sha256)
+    return inventory
+
+
 def generate_match_manifest(directory: Path) -> dict[str, Any]:
     validate_match_id(directory.name)
     layout = MatchLayout(directory.resolve(strict=True))
@@ -266,22 +344,7 @@ def generate_match_manifest(directory: Path) -> dict[str, Any]:
         document, checksums = _capture(layout)
         write_json_atomic(layout.manifest_json, document, create_parents=False)
         checksums["manifest.json"] = dual_sha256(layout.manifest_json)
-        with tempfile.NamedTemporaryFile(
-            mode="w", encoding="utf-8", dir=layout.root, delete=False
-        ) as stream:
-            temporary = Path(stream.name)
-            try:
-                stream.write(_checksum_text(checksums))
-                stream.flush()
-                os.fsync(stream.fileno())
-            except BaseException:
-                temporary.unlink(missing_ok=True)
-                raise
-        try:
-            temporary.replace(layout.checksums)
-            sync_directory(layout.root)
-        finally:
-            temporary.unlink(missing_ok=True)
+        _publish_checksums(layout, checksums)
     return _summary(document, checksums)
 
 
