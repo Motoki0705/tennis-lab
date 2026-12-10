@@ -1,0 +1,7 @@
+#4276 を実装し、[PR #4284](https://github.com/Motoki0705/tennis-lab/pull/4284) を ready で作成しました。生成条件の選択、動画のフレーム単位の区間・イベント指定、スラッシュ候補、比較後の自由会話を含みます。
+
+ローカル最新 `74c1c68b` で Event VLM のテスト483件が通過し、固定キャッシュが必要な既存25件は skip しました。代替の生成応答を使った Open WebUI では、1モデルと混合4列でそれぞれ2往復し、入力映像と履歴を照合しました。新規と更新済みの両方でスラッシュ候補を確認しました。 [新規の画面](https://github.com/Motoki0705/tennis-lab/blob/74c1c68b54b42fcd58696ae6864361222d9bb7a9/outputs/event_vlm/serving/issue-4276/warm-fixed-head/slash-candidates-fresh.png) [更新後の画面](https://github.com/Motoki0705/tennis-lab/blob/74c1c68b54b42fcd58696ae6864361222d9bb7a9/outputs/event_vlm/serving/issue-4276/warm-fixed-head/slash-candidates-upgraded.png)
+
+最終版の push 前規約テストと撮影手順の確認を待っています。実機の GPU 検証は別ポートで予約済みで、12月11日 02:15 JST 頃に開始する見込みです。各生成条件の実推論と golden-a1 8件の照合は実機ジョブで確認します。
+
+PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"local","job_ids":["20261210T163618Z_094798fc681e_i4276-prepush-history","20261210T163918Z_2a074340f536_i4276-ui-evidence"]},"pr":4284,"head":"c52c118706f70edea9d711e5982832e5b2696d9f","verification":[{"status":"passed","summary":"ローカル最新74c1c68bでEvent VLM 483件、Ruff、mypyが通過。既存25件は固定キャッシュ条件でskip"},{"status":"passed","summary":"新規と更新済みOpen WebUIでスラッシュ候補を確認。代替応答で1モデルと混合4列の各2往復、動画の区間と入力ハッシュを照合"},{"status":"not_run","summary":"GPU実機とgolden-a1は共有キューの0-8203079371411885182_2026-12-10T16-37-08-588114817Z_1390300_i4276-openwebui-acceptance.jobで待機中"}]}
