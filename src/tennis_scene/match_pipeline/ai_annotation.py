@@ -10,11 +10,12 @@ import signal
 import subprocess
 import sys
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import suppress
 from hashlib import sha256
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from time import monotonic
 from typing import Any, Literal
 
@@ -23,6 +24,7 @@ from pydantic import ConfigDict, Field, ValidationError
 from src.tasks.base.annotation.contracts import Document, canonical_bytes
 from src.tasks.base.annotation.telemetry.contracts import Usage
 from src.tasks.base.annotation.worker_decision import WorkerDecision
+from src.tasks.base.annotation.workers import isolation
 from src.tennis_scene.analytics.metrics import TerminalCause
 from src.tennis_scene.analytics.outcome_gt.vocabulary import GroundTruthConfidence
 from src.tennis_scene.ball_event_labels import EVENT_SUBTYPES_V4
@@ -48,15 +50,50 @@ from src.tennis_scene.pipeline.orchestration.clip_inputs import PreparedDatasetC
 from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.utils.checksum import dual_sha256
 from src.utils.io import write_json_atomic
-from src.utils.paths import PROJECT_ROOT
 from src.utils.tennis_service import ServiceState
 
+from .annotation_audit import audit_annotation_logs
+from .annotation_check import CHECK, annotation_check
 from .deadline import stage_timeout_seconds
 from .progress import MatchProgress, StageFailure, StageResult
 
 _PROTOCOL = "src/tennis_scene/README.md#試合を追加する"
 _SERVES = {"serve_overhead", "serve_underhand"}
 _COORDINATES = {"observed", "interpolated", "estimated"}
+DEFAULT_ANNOTATION_MODEL = "gpt-6.2-sol"
+ANNOTATION_MODELS = (DEFAULT_ANNOTATION_MODEL, "gpt-6.1-sol")
+_COMMAND_PROFILE = "match-annotation"
+# The inherited Landlock policy owns file access. Only the command's network
+# policy is applied here, so Codex can still connect to its model provider.
+_COMMAND_PERMISSIONS = (
+    "-c",
+    f'default_permissions="{_COMMAND_PROFILE}"',
+    "-c",
+    f'permissions.{_COMMAND_PROFILE}.filesystem={{":root"="write"}}',
+    "-c",
+    f"permissions.{_COMMAND_PROFILE}.network.enabled=false",
+)
+# Install Landlock in a separate interpreter. The parent runs clip workers in threads.
+_ISOLATION_BOOTSTRAP = """\
+import runpy
+import sys
+
+source, *worker_args = sys.argv[1:]
+runpy.run_path(source)["exec_private_worker"](*worker_args)
+"""
+_NETWORK_PROBE = """\
+import socket
+from pathlib import Path
+
+for kind in (socket.SOCK_STREAM, socket.SOCK_DGRAM):
+    try:
+        with socket.socket(socket.AF_INET, kind):
+            pass
+    except PermissionError:
+        continue
+    raise SystemExit("An IP socket was permitted")
+Path("annotation-sandbox-ready").touch()
+"""
 _END = Literal["near", "far"]
 _PRIVATE_EVIDENCE = re.compile(
     r"(?<![\w/])(?:/[^\s/]+/[^\s]+|[A-Za-z]:[\\/])|\b(?:match|clip|video)_\d+\b",
@@ -154,8 +191,11 @@ def _decode(raw: bytes) -> Any:
 def validate_annotation(path: Path, facts: ClipFacts) -> Annotation:
     if path.is_symlink() or not path.is_file():
         raise ValueError("annotation.json must be a regular file")
+    return _validate_annotation(path.read_bytes(), facts)
+
+
+def _validate_annotation(raw: bytes, facts: ClipFacts) -> Annotation:
     try:
-        raw = path.read_bytes()
         _decode(raw)
         annotation: Annotation = Annotation.model_validate_json(raw)
     except ValidationError as error:
@@ -191,18 +231,6 @@ def validate_annotation(path: Path, facts: ClipFacts) -> Annotation:
 
     _validate_events(annotation, facts)
     return annotation
-
-
-def check() -> int:
-    """Validate the candidate in the current Codex working directory."""
-    try:
-        facts = ClipFacts.model_validate_json(Path("input.json").read_bytes())
-        validate_annotation(Path("annotation.json"), facts)
-    except (OSError, ValueError) as error:
-        print(error, file=sys.stderr)
-        return 1
-    print("annotation.json is valid")
-    return 0
 
 
 def _validate_attempts(attempts: list[ServeAttempt], events: dict[str, Event]) -> None:
@@ -362,45 +390,25 @@ def _validate_events(annotation: Annotation, facts: ClipFacts) -> None:
             )
 
 
-def _convert(
+def _ball_positions(
     annotation: Annotation,
     clip: PreparedDatasetClip,
     facts: ClipFacts,
-    *,
-    model: str,
-    score: ClipScore | None,
-    geometry: PreparedBallGeometry,
-) -> tuple[MatchBallPositions, BallEventAnnotation]:
-    source = clip.media.source
-    point = annotation.point_outcome
-    near = geometry.camera_sides[annotation.reference_camera]
-    sides = {None: None, "near": near, "far": -near}
-    reference = next(
-        (
-            event
-            for event in annotation.events
-            if event.id == point.deciding_contact_event_id
-        ),
-        None,
-    )
-    winner_team = None if score is None else score.winner
-    consistent = (
-        winner_team is not None
-        and point.winner is not None
-        and score is not None
-        and ((score.server == winner_team) == (point.winner == "server"))
-    )
-    manifest = json.loads(clip.inputs.manifest_path.read_bytes())
-    ball = MatchBallPositions(
+    model: dict[str, str],
+) -> MatchBallPositions:
+    return MatchBallPositions(
         schema_version=1,
-        clip_id=source.clip_id,
-        created_by=model,
+        clip_id=clip.media.source.clip_id,
+        created_by=model["model"],
         coordinate_system="native_pixels_top_left",
         width=facts.width,
         height=facts.height,
         fps=facts.fps,
         num_frames=facts.num_frames,
-        metadata={"camera_geometry_sha256": geometry.reference.sha256},
+        metadata={
+            "annotation": model,
+            "media_sha256": dict(clip.inputs.media_sha256),
+        },
         cameras={
             camera: BallPositionCamera(
                 input_file=Path(facts.cameras[camera]).name,
@@ -427,13 +435,55 @@ def _convert(
             for camera, rows in annotation.ball.items()
         },
     )
+
+
+def materialize_events(
+    layout: MatchLayout,
+    clip: PreparedDatasetClip,
+    workspace: Path,
+    score: ClipScore | None,
+    geometry: PreparedBallGeometry,
+) -> StageResult:
+    name = clip.inputs.record.clip_name
+    source = clip.media.source
+    saved = json.loads((workspace / f"{name}.receipt.json").read_bytes())
+    positions = layout.ball_positions_json(name)
+    if (
+        geometry.alignment.camera_ids != source.camera_ids
+        or geometry.provenance["ball_positions_sha256"]
+        != saved["outputs"][positions.parent.name]
+    ):
+        raise ValueError(
+            "AI annotation receipt disagrees with the prepared camera geometry"
+        )
+    annotation = Annotation.model_validate_json(canonical_bytes(saved["annotation"]))
+    model = {key: saved["details"][key] for key in ("model", "effort")}
+    point = annotation.point_outcome
+    near = geometry.camera_sides[annotation.reference_camera]
+    sides = {None: None, "near": near, "far": -near}
+    reference = next(
+        (
+            event
+            for event in annotation.events
+            if event.id == point.deciding_contact_event_id
+        ),
+        None,
+    )
+    winner_team = None if score is None else score.winner
+    consistent = (
+        winner_team is not None
+        and point.winner is not None
+        and score is not None
+        and ((score.server == winner_team) == (point.winner == "server"))
+    )
+    manifest = json.loads(clip.inputs.manifest_path.read_bytes())
     events = BallEventAnnotation.model_validate(
         {
             "schema_version": 1,
             "clip_id": source.clip_id,
-            "created_by": model,
-            "fps": facts.fps,
-            "num_frames": facts.num_frames,
+            "created_by": model["model"],
+            "fps": source.fps,
+            "num_frames": source.num_frames,
             "media_sha256": clip.inputs.media_sha256,
             "player_hint_camera": annotation.reference_camera,
             "events": [
@@ -457,7 +507,8 @@ def _convert(
             "notes": annotation.notes,
             "point_outcome": {
                 **point.model_dump(exclude={"winner", "winner_end"}),
-                "created_by": model,
+                "created_by": model["model"],
+                "annotation": model,
                 "point_key": "point",
                 "protocol": _PROTOCOL,
                 "match_point_key": f"point@{manifest['global_start_sec']}-{manifest['global_end_sec']}",
@@ -469,7 +520,7 @@ def _convert(
                 "winner_consistency": "consistent" if consistent else "conflict",
                 "terminal_time_s": None
                 if point.terminal_frame is None
-                else point.terminal_frame / facts.fps,
+                else point.terminal_frame / source.fps,
                 "serve_observations": [
                     ServeObservation(
                         source_event_id=attempt.source_event_id,
@@ -482,26 +533,19 @@ def _convert(
             },
         }
     )
-    return ball, events
+    path = layout.ball_events_json(name)
+    write_json_atomic(path, events.model_dump(mode="json"))
+    return StageResult((path,), model)
 
 
-def _workspace_inputs(work: Path, facts: ClipFacts) -> dict[str, bytes]:
+def _workspace_inputs(facts: ClipFacts) -> dict[str, bytes]:
     root = Path(__file__).parent
-    relative_project = os.path.relpath(PROJECT_ROOT, work)
     return {
         "input.json": facts.canonical_bytes() + b"\n",
         "schema.json": canonical_bytes(Annotation.model_json_schema()) + b"\n",
         "prompt.md": (root / "ai_annotation_prompt.md").read_bytes(),
         "SCHEMA.md": (root / "ai_annotation_schema.md").read_bytes(),
-        "check": (
-            "#!/usr/bin/env python\n"
-            "import sys\n"
-            "from pathlib import Path\n"
-            "sys.dont_write_bytecode = True\n"
-            f"sys.path.insert(0, str(Path(__file__).parent / {relative_project!r}))\n"
-            "from src.tennis_scene.match_pipeline.ai_annotation import check\n"
-            "raise SystemExit(check())\n"
-        ).encode(),
+        "check": CHECK,
     }
 
 
@@ -530,6 +574,53 @@ def _prepare_media(work: Path, clip: PreparedDatasetClip, facts: ClipFacts) -> N
             )
 
 
+def _private_worker_args(work: Path, command: Sequence[str]) -> list[str]:
+    return [
+        sys.executable,
+        "-I",
+        "-c",
+        _ISOLATION_BOOTSTRAP,
+        str(Path(isolation.__file__).resolve()),
+        str(work),
+        *command,
+    ]
+
+
+def _sandbox_command(binary: str, command: Sequence[str]) -> list[str]:
+    return [
+        binary,
+        *_COMMAND_PERMISSIONS,
+        "sandbox",
+        "--permission-profile",
+        _COMMAND_PROFILE,
+        "--",
+        *command,
+    ]
+
+
+def _require_command_sandbox(binary: str, workspace: Path) -> None:
+    """Verify the inherited file sandbox and Codex's command network sandbox."""
+    with TemporaryDirectory(prefix=".sandbox-", dir=workspace) as temporary:
+        work = Path(temporary)
+        home = work / ".codex"
+        home.mkdir()
+        command = _sandbox_command(binary, [sys.executable, "-I", "-c", _NETWORK_PROBE])
+        result = subprocess.run(
+            _private_worker_args(work, command),
+            cwd=work,
+            env={"HOME": str(work), "CODEX_HOME": str(home), "PATH": os.defpath},
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+        )
+        if result.returncode != 0 or not (work / "annotation-sandbox-ready").is_file():
+            raise RuntimeError(
+                f"Cannot isolate the network for Codex annotation commands "
+                f"(sandbox probe exit {result.returncode}): {result.stderr.strip()}"
+            )
+
+
 def _invoke(
     command: list[str],
     work: Path,
@@ -538,24 +629,43 @@ def _invoke(
     stderr: Path,
     detail: dict[str, Any],
     limit: float,
+    *,
+    check_directory: Path,
 ) -> None:
     scratch = work / "tmp"
     if scratch.is_symlink():
         raise ValueError("Annotation tmp must be a physical directory")
     scratch.mkdir(exist_ok=True)
+    marker = work / ".match-annotation-root"
+    marker.unlink(missing_ok=True)
+    marker.touch(exist_ok=False)
     start = monotonic()
     env = {
-        **os.environ,
-        "PATH": f"{Path(sys.executable).parent}:{os.environ.get('PATH', os.defpath)}",
+        **{
+            key: os.environ[key]
+            for key in ("LANG", "TZ", "OPENAI_API_KEY")
+            if key in os.environ
+        },
+        "HOME": str(work),
+        "PATH": f"{Path(sys.executable).parent}:{os.defpath}",
         "TMPDIR": str(scratch),
+        "CUDA_VISIBLE_DEVICES": "",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TENNIS_MATCH_CHECK_DIR": str(check_directory),
     }
     try:
         with (
+            TemporaryDirectory(prefix=".codex-session-", dir=work) as session,
             log.open("x", encoding="utf-8") as stream,
             stderr.open("x", encoding="utf-8") as errors,
         ):
+            home = isolation.private_work_home(
+                Path(session),
+                Path(os.environ.get("CODEX_HOME", Path.home() / ".codex")),
+            )
+            env["CODEX_HOME"] = str(home)
             process = subprocess.Popen(
-                command,
+                _private_worker_args(work, command),
                 cwd=work,
                 env=env,
                 text=True,
@@ -621,8 +731,22 @@ def _once(
         path.write_bytes(raw)
     (work / "check").chmod(0o700)
     _prepare_media(work, clip, facts)
+
+    def validate(raw: bytes) -> None:
+        _validate_annotation(raw, facts)
+
     try:
-        _invoke(command, work, prompt, log, stderr, detail, limit)
+        with annotation_check(work, validate) as check_directory:
+            _invoke(
+                command,
+                work,
+                prompt,
+                log,
+                stderr,
+                detail,
+                limit,
+                check_directory=check_directory,
+            )
     except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as error:
         detail["reason"] = str(error)
 
@@ -662,6 +786,42 @@ def _retry_note(detail: dict[str, Any]) -> str:
     )
 
 
+def _codex_command(binary: str, worker: WorkerDecision) -> list[str]:
+    return [
+        binary,
+        *_COMMAND_PERMISSIONS,
+        "--strict-config",
+        "--disable",
+        "daemon_auto_start",
+        "--disable",
+        "multi_agent",
+        "exec",
+        "-m",
+        worker.agent_model,
+        "-c",
+        f"model_reasoning_effort={json.dumps(worker.agent_effort)}",
+        "-c",
+        'approval_policy="never"',
+        "-C",
+        ".",
+        "--skip-git-repo-check",
+        "--ignore-user-config",
+        "--ignore-rules",
+        "-c",
+        "agents.enabled=false",
+        "-c",
+        "skills.include_instructions=false",
+        "-c",
+        'web_search="disabled"',
+        "-c",
+        "project_doc_max_bytes=0",
+        "-c",
+        'project_root_markers=[".match-annotation-root"]',
+        "--json",
+        "-",
+    ]
+
+
 def annotate_clip(
     layout: MatchLayout,
     clip: PreparedDatasetClip,
@@ -670,19 +830,13 @@ def annotate_clip(
     binary: str,
     worker: WorkerDecision,
     players_per_side: Literal[1, 2],
-    score: ClipScore | None,
-    geometry: PreparedBallGeometry,
     limit: float,
 ) -> StageResult:
     source = clip.media.source
-    if geometry.alignment.camera_ids != source.camera_ids:
-        raise ValueError(
-            "AI annotation cameras disagree with the prepared ball geometry"
-        )
     name = clip.inputs.record.clip_name
     work = workspace / name
     receipt = workspace / f"{name}.receipt.json"
-    outputs = (layout.ball_positions_json(name), layout.ball_events_json(name))
+    positions = layout.ball_positions_json(name)
     facts = ClipFacts(
         clip=name,
         fps=source.fps,
@@ -694,32 +848,10 @@ def annotate_clip(
         },
         players_per_side=players_per_side,
     )
-    inputs = _workspace_inputs(work, facts)
-    command = [
-        binary,
-        "exec",
-        "-m",
-        worker.agent_model,
-        "-c",
-        f"model_reasoning_effort={json.dumps(worker.agent_effort)}",
-        "-c",
-        'approval_policy="never"',
-        "-s",
-        "workspace-write",
-        "-C",
-        ".",
-        "--skip-git-repo-check",
-        "--ignore-user-config",
-        "-c",
-        "project_doc_max_bytes=0",
-        "-c",
-        "sandbox_workspace_write.exclude_slash_tmp=true",
-        "-c",
-        "sandbox_workspace_write.exclude_tmpdir_env_var=true",
-        "--json",
-        "-",
-    ]
+    inputs = _workspace_inputs(facts)
+    command = _codex_command(binary, worker)
     recorded_command = [Path(binary).name, *command[1:]]
+    isolation_sha256 = dual_sha256(Path(isolation.__file__))
     input_hash = document_digest(
         {
             "files": {key: sha256(raw).hexdigest() for key, raw in inputs.items()},
@@ -727,10 +859,7 @@ def annotate_clip(
             "manifest": clip.inputs.manifest_sha256,
             "command": recorded_command,
             "binary_sha256": dual_sha256(Path(binary)),
-            "camera_geometry_sha256": geometry.reference.sha256,
-            "score": None
-            if score is None
-            else {"server": score.server, "winner": score.winner},
+            "isolation_sha256": isolation_sha256,
         }
     )
     if work.is_symlink() or receipt.is_symlink():
@@ -738,7 +867,7 @@ def annotate_clip(
     if receipt.is_file():
         saved = json.loads(receipt.read_bytes())
         if saved["input_sha256"] != input_hash or saved["outputs"] != {
-            path.parent.name: dual_sha256(path) for path in outputs
+            positions.parent.name: dual_sha256(positions)
         }:
             raise ValueError(
                 f"{name}: annotation receipt inputs or published files changed"
@@ -746,7 +875,7 @@ def annotate_clip(
         if work.exists():
             shutil.rmtree(work)
         return StageResult(
-            (*outputs, receipt, *(workspace / log for log in saved["logs"])),
+            (positions, receipt, *(workspace / log for log in saved["logs"])),
             saved["details"],
         )
 
@@ -793,14 +922,7 @@ def annotate_clip(
                 work, inputs, clip, facts, command, prompt, log, stderr, detail, limit
             )
             if annotation is not None:
-                ball, events = _convert(
-                    annotation,
-                    clip,
-                    facts,
-                    model=worker.agent_model,
-                    score=score,
-                    geometry=geometry,
-                )
+                ball = _ball_positions(annotation, clip, facts, model)
         except (OSError, ValueError) as error:
             annotation = None
             detail["reason"] = str(error)
@@ -810,32 +932,34 @@ def annotate_clip(
             prompt = inputs["prompt.md"].decode() + _retry_note(detail)
             continue
 
-        for path, document in zip(outputs, (ball, events), strict=True):
-            write_json_atomic(path, document.model_dump(mode="json"))
+        write_json_atomic(positions, ball.model_dump(mode="json"))
+        kept_logs = [path for path in logs if path.is_file()]
         details = {
             **model,
             **_totals(attempts),
+            "input_isolation": {"method": "linux_landlock", "sha256": isolation_sha256},
+            "command_network": {"profile": _COMMAND_PROFILE, "access": "disabled"},
+            "log_audit": audit_annotation_logs(kept_logs),
             "ball_states": {
                 camera: dict(Counter(row.state for row in rows))
                 for camera, rows in annotation.ball.items()
             },
-            "events": dict(Counter(event.subtype for event in events.events)),
+            "events": dict(Counter(event.subtype for event in annotation.events)),
             "winner": annotation.point_outcome.winner,
             "winner_end": annotation.point_outcome.winner_end,
         }
-        kept_logs = [path for path in logs if path.is_file()]
         write_json_atomic(
             receipt,
             {
                 "input_sha256": input_hash,
-                "outputs": {path.parent.name: dual_sha256(path) for path in outputs},
+                "outputs": {positions.parent.name: dual_sha256(positions)},
                 "annotation": annotation.model_dump(mode="json"),
                 "details": details,
                 "logs": [path.name for path in kept_logs],
             },
         )
         shutil.rmtree(work)
-        return StageResult((*outputs, receipt, *kept_logs), details)
+        return StageResult((positions, receipt, *kept_logs), details)
 
     failure = attempts[-1]
     raise StageFailure(
@@ -856,13 +980,12 @@ def annotate_match(
     binary: str,
     worker: WorkerDecision,
     players_per_side: Literal[1, 2],
-    scores: dict[str, ClipScore | None],
-    geometry: Mapping[str, PreparedBallGeometry],
     parallel: int,
 ) -> None:
     if shutil.which("ffmpeg") is None:
         raise ValueError("ffmpeg is required for Codex annotation")
     workspace.mkdir(exist_ok=True)
+    _require_command_sandbox(binary, workspace)
     needed = sum(
         video.path.stat().st_size
         for clip in clips
@@ -887,8 +1010,6 @@ def annotate_match(
                 binary=binary,
                 worker=worker,
                 players_per_side=players_per_side,
-                score=scores[name],
-                geometry=geometry[name],
                 limit=limit,
             ),
             timeout_factor=3,

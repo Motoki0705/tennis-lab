@@ -17,6 +17,10 @@ from omegaconf import DictConfig, OmegaConf
 
 from src.tasks.base.annotation.reproducibility import checkout_identity
 from src.tasks.base.annotation.worker_decision import load_worker_decision
+from src.tasks.base.annotation.workers.isolation import (
+    python_runtime_paths,
+    require_private_paths,
+)
 from src.tennis_scene.analytics.input_policy import SEQUENCE_MODES
 from src.tennis_scene.analytics.match_build.build import (
     PolicyChoice,
@@ -54,7 +58,12 @@ from src.utils.configuration.output_layout import register_output_resolvers
 from src.utils.io import write_json_atomic
 from src.utils.paths import PROJECT_ROOT
 
-from .ai_annotation import annotate_match
+from .ai_annotation import (
+    ANNOTATION_MODELS,
+    DEFAULT_ANNOTATION_MODEL,
+    annotate_match,
+    materialize_events,
+)
 from .deadline import (
     WORKER_FD,
     announce_stage,
@@ -140,9 +149,11 @@ def pipeline_config(
     configs = PROJECT_ROOT / "src" / "tennis_scene" / "configs"
     with initialize_config_dir(version_base="1.3", config_dir=str(configs)):
         cfg = compose(
-            config_name="pipeline_x3d_dpt",
+            config_name="pipeline",
             overrides=[
                 "event_detection.method=rule",
+                "ball_detection.enabled=false",
+                "ball_detection.checkpoint=null",
                 "ball_reconstruction.enabled=false",
                 "people_models.runtime.dino_detector.precision=fp16",
                 "people_models.runtime.vitpose.precision=fp16",
@@ -192,7 +203,9 @@ def _run(
         False,
     )
     code = checkout_identity(PROJECT_ROOT)
-    worker = load_worker_decision()
+    worker = load_worker_decision().model_copy(
+        update={"agent_model": args.annotation_model}
+    )
     binary = shutil.which(args.codex_binary)
     if binary is None:
         raise ValueError("Codex binary is unavailable")
@@ -209,7 +222,19 @@ def _run(
         workspace,
         external_assets=external_assets,
     )
-    runtime = PipelineRuntimeConfig.from_config(cfg, bind_inputs=False)
+    runtime = PipelineRuntimeConfig.from_config(
+        cfg, bind_inputs=False, bind_ball_detection=False
+    )
+    require_private_paths(
+        (
+            PROJECT_ROOT,
+            source.root,
+            workspace,
+            runtime.roots.checkpoint_root,
+            runtime.roots.external_asset_root,
+        ),
+        additional_runtime=python_runtime_paths(),
+    )
     implementation = document_digest(source_digests(PROJECT_ROOT / "src"))
     model_settings = match_model_identity(runtime)
 
@@ -281,6 +306,17 @@ def _run(
 
         announce_stage("clip_inputs", workspace)
         clips = prepare_video_inputs(output.root)
+        annotation_dir = workspace / "ai_annotation"
+        annotate_match(
+            output,
+            clips,
+            annotation_dir,
+            state,
+            binary=binary,
+            worker=worker,
+            players_per_side=args.players_per_side,
+            parallel=args.annotation_parallel,
+        )
         court_work = workspace / "court"
         court_work.mkdir(exist_ok=True)
         state.run(
@@ -320,26 +356,32 @@ def _run(
             )
             saved = state.run(
                 f"prepare_geometry/{name}",
-                partial(prepare_geometry, clip, pinned, implementation),
+                partial(
+                    prepare_geometry,
+                    clip,
+                    pinned,
+                    implementation,
+                    output.ball_positions_json(name),
+                ),
             )
             geometry[name] = read_prepared_geometry(
                 clip, ArtifactRef(**saved["geometry"])
             )
 
-        annotate_match(
-            output,
-            clips,
-            workspace / "ai_annotation",
-            state,
-            binary=binary,
-            worker=worker,
-            players_per_side=args.players_per_side,
-            scores={clip.clip_key: clip.score for clip in project.clips},
-            geometry=geometry,
-            parallel=args.annotation_parallel,
-        )
+        scores = {clip.clip_key: clip.score for clip in project.clips}
         for clip in clips:
             name = clip.inputs.record.clip_name
+            state.run(
+                f"annotation_events/{name}",
+                partial(
+                    materialize_events,
+                    output,
+                    clip,
+                    annotation_dir,
+                    scores[name],
+                    geometry[name],
+                ),
+            )
             state.run(
                 f"ball_3d/{name}",
                 partial(triangulate, output, clip, geometry[name], implementation),
@@ -457,6 +499,12 @@ def main(argv: list[str] | None = None) -> int:
         help="Root containing the pinned model implementations",
     )
     parser.add_argument("--annotation-parallel", type=int, default=3)
+    parser.add_argument(
+        "--annotation-model",
+        choices=ANNOTATION_MODELS,
+        default=DEFAULT_ANNOTATION_MODEL,
+        help=f"Codex model for match annotation (default: {DEFAULT_ANNOTATION_MODEL})",
+    )
     parser.add_argument(
         "--statistics-output",
         type=Path,

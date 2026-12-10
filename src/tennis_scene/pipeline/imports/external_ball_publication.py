@@ -305,11 +305,10 @@ def _stage_publication(
     )
     _verify_archive(archive, scene, descriptor)
     doc["artifacts"].update(json_value(nodes))
-    # The detector ball only supported the fixed court-side decision. Keep its
-    # files in the build workspace and publish the independently annotated ball.
+    # Older stores may contain detector components used to fix the court side.
     for camera_id in clip.camera_ids:
         for evidence in ("ball_detection", "ball_points"):
-            del doc["artifacts"][f"{evidence}/{camera_id}"]
+            doc["artifacts"].pop(f"{evidence}/{camera_id}", None)
     doc["revision"] += 1
     doc[PUBLICATION] = assembly_id
     doc["exports"]["scene"] = {

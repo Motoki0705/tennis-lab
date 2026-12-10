@@ -143,11 +143,14 @@ def update_clip(
         positions_path, manifest, media_sha256=inputs.media_sha256
     )
     positions = saved.observations
-    if (
-        positions.camera_ids != prepared.alignment.camera_ids
-        or saved.document.metadata
-        != {"camera_geometry_sha256": prepared.reference.sha256}
-    ):
+    pinned_positions = prepared.provenance.get("ball_positions_sha256")
+    # Earlier prepared scenes bound the annotation to the already fixed cameras.
+    matches_geometry = (
+        saved.document.metadata == {"camera_geometry_sha256": prepared.reference.sha256}
+        if pinned_positions is None
+        else positions.sha256 == pinned_positions
+    )
+    if positions.camera_ids != prepared.alignment.camera_ids or not matches_geometry:
         raise ValueError("Ball annotation disagrees with the prepared camera geometry")
     snapshot = InputSnapshot(
         (*inputs.snapshot.files, (positions_path, positions.sha256))
@@ -260,6 +263,12 @@ def update_clip(
                 "positions": json_value(points_ref),
                 "camera_geometry": json_value(prepared.reference),
                 "geometry_provenance": prepared.provenance,
+                **(
+                    {"annotation": saved.document.metadata["annotation"]}
+                    if pinned_positions is not None
+                    and saved.document.metadata is not None
+                    else {}
+                ),
                 "status_labels": list(STATES),
                 "status_codes": positions.status.tolist(),
                 "reported_visibility_labels": list(REPORTED_VISIBILITY),

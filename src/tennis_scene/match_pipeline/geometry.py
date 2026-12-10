@@ -17,6 +17,7 @@ from src.tennis_scene.pipeline.components.court.court_kp import (
     read_court_frame,
 )
 from src.tennis_scene.pipeline.imports.external_ball_geometry import (
+    AnnotatedBallSideInputs,
     PinnedBallCourt,
     prepare_ball_geometry,
     read_prepared_geometry,
@@ -54,7 +55,6 @@ from src.tennis_scene.pipeline.video_court.store import (
     VideoCourtArtifact,
     VideoCourtStore,
 )
-from src.tennis_scene.pipeline.video_court_side.inputs import PinnedSideInputs
 from src.tennis_scene.pipeline.video_court_side.prepare import build_video_court_side
 from src.utils.checksum import dual_sha256
 from src.utils.configuration import PathResolver, PathRole
@@ -76,7 +76,6 @@ def match_model_identity(runtime: PipelineRuntimeConfig) -> dict[str, Any]:
     components = standard_model_components(runtime, ())
     stages = (
         "court_detection",
-        "ball_detection",
         "person_detection",
         "person_pose_features",
         "person_appearance_features",
@@ -313,7 +312,11 @@ def observe(
     for clip in clips:
         source = clip.media.source
         nodes = standard_definition(
-            runtime, source, code_identity=code, video_court=court
+            runtime,
+            source,
+            code_identity=code,
+            video_court=court,
+            observations_only=True,
         )
         store = ClipStore(clip.inputs.scene_dir, json_value(source), memory_entries=0)
         runs.append(
@@ -329,7 +332,6 @@ def observe(
                         for name in (
                             "person_pose_features",
                             "person_appearance_features",
-                            "ball_points",
                         )
                     ),
                 ),
@@ -355,8 +357,8 @@ def build_court_side(
 ) -> StageResult:
     side = build_video_court_side(
         {
-            clip.inputs.record.clip_id: PinnedSideInputs.from_store(
-                clip.inputs.scene_dir
+            clip.inputs.record.clip_id: AnnotatedBallSideInputs.read(
+                clip, match.ball_positions_json(clip.inputs.record.clip_name)
             )
             for clip in clips
         },
@@ -367,16 +369,24 @@ def build_court_side(
         code_identity=code,
         court_policy=runtime.video_court_unobservable_policy,
     )
-    side.output()
+    for clip in clips:
+        side.require_clip(clip.inputs.record.clip_id, "fail")
+    orientation = side.output()
     return StageResult(
-        tuple(match.court_side_store.rglob("*.json")), {"side": side.digest}
+        tuple(match.court_side_store.rglob("*.json")),
+        {
+            "side": side.digest,
+            "reference_camera": orientation.reference_camera,
+            "view_half_turns": list(orientation.view_half_turns),
+            "scored_frames": orientation.frames,
+        },
     )
 
 
 def prepare_geometry(
-    clip: PreparedDatasetClip, court: PinnedBallCourt, code: str
+    clip: PreparedDatasetClip, court: PinnedBallCourt, code: str, positions: Path
 ) -> StageResult:
-    reference = prepare_ball_geometry(clip, court, code)
+    reference = prepare_ball_geometry(clip, court, code, positions_path=positions)
     geometry = read_prepared_geometry(clip, reference)
     return StageResult(
         artifact_files(clip.inputs.scene_dir, reference),
