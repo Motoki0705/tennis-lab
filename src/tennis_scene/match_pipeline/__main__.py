@@ -58,7 +58,12 @@ from src.utils.configuration.output_layout import register_output_resolvers
 from src.utils.io import write_json_atomic
 from src.utils.paths import PROJECT_ROOT
 
-from .ai_annotation import ANNOTATION_MODELS, annotate_match, materialize_events
+from .ai_annotation import (
+    ANNOTATION_MODELS,
+    DEFAULT_ANNOTATION_MODEL,
+    annotate_match,
+    materialize_events,
+)
 from .deadline import (
     WORKER_FD,
     announce_stage,
@@ -198,11 +203,9 @@ def _run(
         False,
     )
     code = checkout_identity(PROJECT_ROOT)
-    worker = load_worker_decision()
-    if args.annotation_model is not None:
-        worker = worker.model_copy(update={"agent_model": args.annotation_model})
-    if worker.agent_model not in ANNOTATION_MODELS:
-        raise ValueError(f"Unsupported match annotation model: {worker.agent_model}")
+    worker = load_worker_decision().model_copy(
+        update={"agent_model": args.annotation_model}
+    )
     binary = shutil.which(args.codex_binary)
     if binary is None:
         raise ValueError("Codex binary is unavailable")
@@ -499,7 +502,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--annotation-model",
         choices=ANNOTATION_MODELS,
-        help="Codex model for match annotation (default: gpt-6.1-sol)",
+        default=DEFAULT_ANNOTATION_MODEL,
+        help=f"Codex model for match annotation (default: {DEFAULT_ANNOTATION_MODEL})",
     )
     parser.add_argument(
         "--statistics-output",

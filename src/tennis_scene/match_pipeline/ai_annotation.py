@@ -52,6 +52,7 @@ from src.utils.checksum import dual_sha256
 from src.utils.io import write_json_atomic
 from src.utils.tennis_service import ServiceState
 
+from .annotation_audit import audit_annotation_logs
 from .annotation_check import CHECK, annotation_check
 from .deadline import stage_timeout_seconds
 from .progress import MatchProgress, StageFailure, StageResult
@@ -59,7 +60,19 @@ from .progress import MatchProgress, StageFailure, StageResult
 _PROTOCOL = "src/tennis_scene/README.md#試合を追加する"
 _SERVES = {"serve_overhead", "serve_underhand"}
 _COORDINATES = {"observed", "interpolated", "estimated"}
-ANNOTATION_MODELS = ("gpt-6.1-sol", "gpt-6.2-sol", "gpt-6.1-terra")
+DEFAULT_ANNOTATION_MODEL = "gpt-6.2-sol"
+ANNOTATION_MODELS = (DEFAULT_ANNOTATION_MODEL, "gpt-6.1-sol")
+_COMMAND_PROFILE = "match-annotation"
+# The inherited Landlock policy owns file access. Only the command's network
+# policy is applied here, so Codex can still connect to its model provider.
+_COMMAND_PERMISSIONS = (
+    "-c",
+    f'default_permissions="{_COMMAND_PROFILE}"',
+    "-c",
+    f'permissions.{_COMMAND_PROFILE}.filesystem={{":root"="write"}}',
+    "-c",
+    f"permissions.{_COMMAND_PROFILE}.network.enabled=false",
+)
 # Install Landlock in a separate interpreter. The parent runs clip workers in threads.
 _ISOLATION_BOOTSTRAP = """\
 import runpy
@@ -67,6 +80,19 @@ import sys
 
 source, *worker_args = sys.argv[1:]
 runpy.run_path(source)["exec_private_worker"](*worker_args)
+"""
+_NETWORK_PROBE = """\
+import socket
+from pathlib import Path
+
+for kind in (socket.SOCK_STREAM, socket.SOCK_DGRAM):
+    try:
+        with socket.socket(socket.AF_INET, kind):
+            pass
+    except PermissionError:
+        continue
+    raise SystemExit("An IP socket was permitted")
+Path("annotation-sandbox-ready").touch()
 """
 _END = Literal["near", "far"]
 _PRIVATE_EVIDENCE = re.compile(
@@ -548,6 +574,53 @@ def _prepare_media(work: Path, clip: PreparedDatasetClip, facts: ClipFacts) -> N
             )
 
 
+def _private_worker_args(work: Path, command: Sequence[str]) -> list[str]:
+    return [
+        sys.executable,
+        "-I",
+        "-c",
+        _ISOLATION_BOOTSTRAP,
+        str(Path(isolation.__file__).resolve()),
+        str(work),
+        *command,
+    ]
+
+
+def _sandbox_command(binary: str, command: Sequence[str]) -> list[str]:
+    return [
+        binary,
+        *_COMMAND_PERMISSIONS,
+        "sandbox",
+        "--permission-profile",
+        _COMMAND_PROFILE,
+        "--",
+        *command,
+    ]
+
+
+def _require_command_sandbox(binary: str, workspace: Path) -> None:
+    """Verify the inherited file sandbox and Codex's command network sandbox."""
+    with TemporaryDirectory(prefix=".sandbox-", dir=workspace) as temporary:
+        work = Path(temporary)
+        home = work / ".codex"
+        home.mkdir()
+        command = _sandbox_command(binary, [sys.executable, "-I", "-c", _NETWORK_PROBE])
+        result = subprocess.run(
+            _private_worker_args(work, command),
+            cwd=work,
+            env={"HOME": str(work), "CODEX_HOME": str(home), "PATH": os.defpath},
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+        )
+        if result.returncode != 0 or not (work / "annotation-sandbox-ready").is_file():
+            raise RuntimeError(
+                f"Cannot isolate the network for Codex annotation commands "
+                f"(sandbox probe exit {result.returncode}): {result.stderr.strip()}"
+            )
+
+
 def _invoke(
     command: list[str],
     work: Path,
@@ -557,7 +630,7 @@ def _invoke(
     detail: dict[str, Any],
     limit: float,
     *,
-    check_address: str,
+    check_directory: Path,
 ) -> None:
     scratch = work / "tmp"
     if scratch.is_symlink():
@@ -578,7 +651,7 @@ def _invoke(
         "TMPDIR": str(scratch),
         "CUDA_VISIBLE_DEVICES": "",
         "PYTHONDONTWRITEBYTECODE": "1",
-        "TENNIS_MATCH_CHECK_SOCKET": check_address,
+        "TENNIS_MATCH_CHECK_DIR": str(check_directory),
     }
     try:
         with (
@@ -592,15 +665,7 @@ def _invoke(
             )
             env["CODEX_HOME"] = str(home)
             process = subprocess.Popen(
-                [
-                    sys.executable,
-                    "-I",
-                    "-c",
-                    _ISOLATION_BOOTSTRAP,
-                    str(Path(isolation.__file__).resolve()),
-                    str(work),
-                    *command,
-                ],
+                _private_worker_args(work, command),
                 cwd=work,
                 env=env,
                 text=True,
@@ -671,9 +736,16 @@ def _once(
         _validate_annotation(raw, facts)
 
     try:
-        with annotation_check(validate) as address:
+        with annotation_check(work, validate) as check_directory:
             _invoke(
-                command, work, prompt, log, stderr, detail, limit, check_address=address
+                command,
+                work,
+                prompt,
+                log,
+                stderr,
+                detail,
+                limit,
+                check_directory=check_directory,
             )
     except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as error:
         detail["reason"] = str(error)
@@ -717,6 +789,8 @@ def _retry_note(detail: dict[str, Any]) -> str:
 def _codex_command(binary: str, worker: WorkerDecision) -> list[str]:
     return [
         binary,
+        *_COMMAND_PERMISSIONS,
+        "--strict-config",
         "--disable",
         "daemon_auto_start",
         "--disable",
@@ -728,9 +802,6 @@ def _codex_command(binary: str, worker: WorkerDecision) -> list[str]:
         f"model_reasoning_effort={json.dumps(worker.agent_effort)}",
         "-c",
         'approval_policy="never"',
-        "-s",
-        # The launcher enforces Landlock for the CLI and every descendant.
-        "danger-full-access",
         "-C",
         ".",
         "--skip-git-repo-check",
@@ -862,10 +933,13 @@ def annotate_clip(
             continue
 
         write_json_atomic(positions, ball.model_dump(mode="json"))
+        kept_logs = [path for path in logs if path.is_file()]
         details = {
             **model,
             **_totals(attempts),
             "input_isolation": {"method": "linux_landlock", "sha256": isolation_sha256},
+            "command_network": {"profile": _COMMAND_PROFILE, "access": "disabled"},
+            "log_audit": audit_annotation_logs(kept_logs),
             "ball_states": {
                 camera: dict(Counter(row.state for row in rows))
                 for camera, rows in annotation.ball.items()
@@ -874,7 +948,6 @@ def annotate_clip(
             "winner": annotation.point_outcome.winner,
             "winner_end": annotation.point_outcome.winner_end,
         }
-        kept_logs = [path for path in logs if path.is_file()]
         write_json_atomic(
             receipt,
             {
@@ -912,6 +985,7 @@ def annotate_match(
     if shutil.which("ffmpeg") is None:
         raise ValueError("ffmpeg is required for Codex annotation")
     workspace.mkdir(exist_ok=True)
+    _require_command_sandbox(binary, workspace)
     needed = sum(
         video.path.stat().st_size
         for clip in clips

@@ -7,6 +7,7 @@ import json
 import os
 import select
 import shutil
+import socket
 import subprocess
 import sys
 from dataclasses import replace
@@ -622,14 +623,14 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
     simultaneous = Barrier(3, timeout=4)
     attempts: dict[str, int] = dict.fromkeys(CLIPS, 0)
 
-    def codex(argv, work, prompt, log, stderr, detail, limit, *, check_address):
+    def codex(argv, work, prompt, log, stderr, detail, limit, *, check_directory):
         name = work.name
         assert not calls
         attempts[name] += 1
         scratch = work / "tmp" / "trajectory.json"
         if attempts[name] == 1:
             simultaneous.wait()
-            assert {p.name for p in work.iterdir()} == {
+            assert {p.name for p in work.iterdir() if p != check_directory} == {
                 "prompt.md",
                 "SCHEMA.md",
                 "schema.json",
@@ -697,7 +698,7 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
                     **os.environ,
                     "PATH": f"{Path(sys.executable).parent}:{os.defpath}",
                     "PYTHONPATH": "",
-                    "TENNIS_MATCH_CHECK_SOCKET": check_address,
+                    "TENNIS_MATCH_CHECK_DIR": str(check_directory),
                 },
                 check=False,
             )
@@ -710,6 +711,7 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
         )
 
     monkeypatch.setattr(ai_annotation, "_invoke", codex)
+    monkeypatch.setattr(ai_annotation, "_require_command_sandbox", lambda *_: None)
 
     def link(layout, clips, _runtime, _code) -> StageResult:
         calls.append("link_identities")
@@ -766,8 +768,6 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
         "1",
         "--codex-binary",
         "true",
-        "--annotation-model",
-        "gpt-6.2-sol",
     ]
 
     assert command.main([*args, "--clip", CLIPS[0], "--clip", CLIPS[1]]) == 1
@@ -920,6 +920,9 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
     assert completed["usage"]["input_tokens"] == 27
     assert completed["attempts"] == 3
     assert (completed["model"], completed["effort"]) == ("gpt-6.2-sol", "max")
+    assert completed["command_network"]["access"] == "disabled"
+    assert completed["log_audit"]["external_acquisition_commands"] == 0
+    assert completed["log_audit"]["detector_commands"] == 0
     receipt = json.loads(
         (workspace / "ai_annotation" / f"{CLIP}.receipt.json").read_bytes()
     )
@@ -932,7 +935,7 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
         if p.is_file()
     } == original
     assert command.main([*args, "--export-crf", "18"]) == 1
-    assert command.main(args[:-2]) == 1
+    assert command.main([*args, "--annotation-model", "gpt-6.1-sol"]) == 1
     assert "Match build inputs or settings changed" in caplog.text
 
     statistics = tmp_path / "statistics"
@@ -1101,7 +1104,7 @@ def test_match_observation_plan_has_no_ball_detector(tmp_path, monkeypatch):
     geometry_stage.observe((clip,), runtime, None, "fixture-code")
 
 
-@pytest.mark.parametrize("model", ["unknown-model", "gpt-6.1-tera"])
+@pytest.mark.parametrize("model", ["unknown-model", "gpt-6.1-tera", "gpt-6.1-terra"])
 def test_unknown_annotation_model_is_rejected_before_opening_inputs(
     tmp_path, capsys, model
 ):
@@ -1326,6 +1329,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from time import monotonic, sleep
 
 assert Path("media/cam0.mp4").read_bytes() == b"synchronized video"
 assert "PYTHONPATH" not in os.environ
@@ -1347,12 +1351,21 @@ invalid["point_outcome"]["serve_attempts"][0]["source_event_id"] = "net"
 candidate.write_text(json.dumps(invalid))
 check = subprocess.run(["./check"], capture_output=True)
 assert check.returncode == 1 and b"serve events" in check.stderr
+exchange = Path(os.environ["TENNIS_MATCH_CHECK_DIR"])
+key = "a" * 32
+(exchange / (key + ".request")).symlink_to(sys.argv[1])
+response = exchange / (key + ".response")
+deadline = monotonic() + 2
+while not response.exists() and monotonic() < deadline:
+    sleep(0.05)
+reply = json.loads(response.read_bytes())
+assert isinstance(reply, str) and "private input" not in reply
 print(json.dumps({"type": "turn.completed", "usage": {"input_tokens": 9}}))
 """
     detail: dict = {}
     with ai_annotation.annotation_check(
-        lambda raw: ai_annotation._validate_annotation(raw, facts)
-    ) as address:
+        work, lambda raw: ai_annotation._validate_annotation(raw, facts)
+    ) as check_directory:
         ai_annotation._invoke(
             [sys.executable, "-c", worker, *map(str, forbidden)],
             work,
@@ -1361,9 +1374,89 @@ print(json.dumps({"type": "turn.completed", "usage": {"input_tokens": 9}}))
             tmp_path / "stderr",
             detail,
             5,
-            check_address=address,
+            check_directory=check_directory,
         )
     assert detail["usage"] == {"input_tokens": 9}
+
+
+def test_annotation_commands_have_no_network_but_can_write_and_check(
+    tmp_path: Path,
+) -> None:
+    binary = shutil.which("codex")
+    if binary is None:
+        pytest.skip("The real command sandbox requires the Codex CLI")
+    assert binary is not None
+    ai_annotation._require_command_sandbox(binary, tmp_path)
+    work = tmp_path / "work"
+    work.mkdir()
+    check = work / "check"
+    check.write_bytes(ai_annotation.CHECK)
+    check.chmod(0o700)
+
+    def validate(candidate: bytes) -> None:
+        assert candidate == b"synthetic candidate"
+
+    worker = """
+import socket
+import subprocess
+import sys
+from pathlib import Path
+
+try:
+    with socket.create_connection(("127.0.0.1", int(sys.argv[1])), timeout=1):
+        pass
+except PermissionError:
+    print("IP connection denied")
+else:
+    raise AssertionError("A sandboxed command connected to the listener")
+Path("annotation.json").write_bytes(b"synthetic candidate")
+subprocess.run(["./check"], check=True)
+"""
+    with (
+        socket.socket() as listener,
+        ai_annotation.annotation_check(work, validate) as check_directory,
+    ):
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+        host, port = listener.getsockname()
+        # Establish that the endpoint can be reached outside the command sandbox.
+        with socket.create_connection((host, port), timeout=1):
+            connection, _ = listener.accept()
+            connection.close()
+        result = subprocess.run(
+            ai_annotation._private_worker_args(
+                work,
+                ai_annotation._sandbox_command(
+                    binary, [sys.executable, "-I", "-c", worker, str(port)]
+                ),
+            ),
+            cwd=work,
+            env={
+                "HOME": str(work),
+                "CODEX_HOME": str(work),
+                "PATH": f"{Path(sys.executable).parent}:{os.defpath}",
+                "TENNIS_MATCH_CHECK_DIR": str(check_directory),
+            },
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+    assert result.returncode == 0, result.stderr
+    assert set(result.stdout.splitlines()) == {
+        "IP connection denied",
+        "annotation.json is valid",
+    }
+    assert (work / "annotation.json").read_bytes() == b"synthetic candidate"
+
+
+def test_annotation_sandbox_preflight_fails_without_a_verified_probe(
+    tmp_path: Path,
+) -> None:
+    binary = shutil.which("true")
+    assert binary is not None
+    with pytest.raises(RuntimeError, match="Cannot isolate the network"):
+        ai_annotation._require_command_sandbox(binary, tmp_path)
 
 
 @pytest.mark.parametrize("completed", [True, False], ids=["normal-exit", "deadline"])
@@ -1401,7 +1494,7 @@ else:
             stderr,
             detail,
             5,
-            check_address="unused",
+            check_directory=tmp_path,
         )
         assert detail["usage"] == {"input_tokens": 9}
     else:
@@ -1414,7 +1507,7 @@ else:
                 stderr,
                 detail,
                 2,
-                check_address="unused",
+                check_directory=tmp_path,
             )
     (scratch,) = (tmp_path / "tmp").glob("scratch-*")
     assert scratch.read_bytes() == b"partial trajectory"

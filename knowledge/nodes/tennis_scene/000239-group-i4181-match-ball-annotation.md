@@ -14,12 +14,13 @@ members:
 parents: []
 papers: []
 tags: []
-summary_impact: none
+summary_impact: updated
 ---
 
 ローカルの既存シーンと重みを注釈プロセスから隔離し、4視点の `clip_000`〜`clip_002` を元動画から再実行した。
-採用できる比較入力は **GPT-6.2 Sol の隔離版**。GPT-6.1 Terra の隔離版では `clip_002` で外部のニューラル検出器が実行されたため、診断として記録する。
-初回の2実行も読み取り境界の不備で失効した。 [Sol初回](000237-run-i4181-match-ball-sol62.md) · [Terra初回](000238-run-i4181-match-ball-terra61.md)
+2026-12-11 の人の判断で、試合入口の既定は **GPT-6.2 Sol** に決まった。比較入力は旧来の注釈、基準の GPT-6.1 Sol、隔離版の GPT-6.2 Sol。
+GPT-6.1 Terra は今回は不採用。初回は既存座標の写し、隔離再実行は外部のニューラル検出器を使ったため、どちらも診断として残す。
+初回の Sol も読み取り境界の不備で失効した。 [Sol初回](000237-run-i4181-match-ball-sol62.md) · [Terra初回](000238-run-i4181-match-ball-terra61.md)
 
 再実行は2モデルとも `max`、3並列で1回ずつ起動し、試合目録を公開した。統計は `positioning` で人の終了原因レビュー待ちに入り、入口の終了値は3。
 基準はニューラルネットのボール観測で向きを決めた3クリップの連続実行。 [基準](../../runs/run-i4033-continuous-match/direct-run.md) · [Solの隔離版](000240-run-i4181-match-ball-sol62-isolated.md) · [Terraの隔離版](000241-run-i4181-match-ball-terra61-isolated.md)
@@ -41,6 +42,8 @@ summary_impact: none
 | gpt-6.1-terra | 計 | 378 | 8 | 10 | 10 |
 
 Terraの `clip_002` はGitHubからTrackNetFastの重みを取得し（68行目）、読み込み（79行目）、同期済み映像でCPU推論を実行した（81・89行目）。この経路はローカルの読み取り制限の外にある。終了原因と勝者が基準と一致したTerraの結果も、モデル比較には使わない。
+
+隔離版 Sol のハッシュが一致した3ログに、追加した監査を再適用した。221コマンドで外部取得は0件、検出器の読み込み・推論も0件。`clip_002` の17行目は `find_spec` によるライブラリの有無の確認で、検出器名への言及が1件あった。
 
 ## 所要秒
 
@@ -133,4 +136,4 @@ Terraの `clip_002` はGitHubからTrackNetFastの重みを取得し（68行目�
 Sol のボール位置・イベントは `outputs/issue-4181/isolation-retry-gpt-6.2-sol/reconstruction/match_001/ai_annotation/` にある。
 比較CLIで既存注釈、基準のGPT-6.1 Sol、隔離版Solを読み込み、3クリップ×4視点のフレーム格子と映像SHA-256を照合した。 [#4182 の比較入力](https://github.com/Motoki0705/tennis-lab/issues/4182#issuecomment-7590993195)
 
-この記録は固定3クリップでの試合入口の検証と注釈経路の診断に用いる。標準のクリップ再構成に関する判断は研究サマリーの既存の根拠に従い、注釈モデルの品質と既定値は独立した比較入力が揃ってから人が判断する。
+この記録は固定3クリップの実測で、通信遮断を追加する前の版による。新しい既定値と通信遮断を含む3クリップの通し確認は #4218 と合わせて行う。

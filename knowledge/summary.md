@@ -1,6 +1,6 @@
 # Tennis Lab Knowledge Summary
 
-更新日: 2026-12-06
+更新日: 2026-12-11
 
 研究トピックごとの**現在の判断**（採用中の構成とその根拠、未解決の課題、次の実験）をまとめた入口です。数値・条件・考察の正本は各[ノード](nodes/)、再現手順は[runs](runs/)にあります。2026-11-05までの日付順の記録は、[凍結アーカイブ](history/summary-2026-11-05.md)に原文のまま残しています。
 
@@ -12,7 +12,8 @@
 
 ## 標準pipeline（tennis_scene）
 
-標準のシーン再構成は、各カメラのコートkeypoint・人物box/pose・ボールの2D観測からカメラを校正し、人物の関節とボールを三角測量します。PLCS・BLCS・SLCSの学習モデルは標準pipelineに入っていません。
+標準再構成は2D観測で校正・三角測量。PLCS・BLCS・SLCSは未採用。
+試合の注釈はGPT-6.2 Solが既定。 [採否](nodes/tennis_scene/000239-group-i4181-match-ball-annotation.md)
 
 - **clip長の上限**　全長gridは2048点までで、超過時は停止します。1055点で上限4096との一致をCPUで確認しました。 [比較範囲と下流条件](nodes/tennis_scene/000047-run-frame-sampling-limit-20261117.md)
 - **明示profileのボール部品**　X3D/CSN＋DPT T32の接続を受入れ、既定はi935です。4camでcourt推定が停止するため、3D比較には条件があります。 [許容差と採否](nodes/tennis_scene/000043-run-scene-x3d-dpt-20261116.md)

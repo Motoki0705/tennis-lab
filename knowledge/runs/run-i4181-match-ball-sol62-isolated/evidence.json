@@ -905,6 +905,21 @@
     "b8d05e8c25114e532d07da8b95a01f746e10f91d",
     "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
   ],
+  "command_signature_audit": {
+    "commands": 221,
+    "confirmed_detector_use_commands": 0,
+    "detector_commands": 1,
+    "detector_locations": [
+      {
+        "file": "clip_002.attempt-1.log.jsonl",
+        "line": 17
+      }
+    ],
+    "detector_match_review": "The command only checked whether a library was installed with importlib.util.find_spec.",
+    "external_acquisition_commands": 0,
+    "external_acquisition_locations": [],
+    "unparsed_lines": 0
+  },
   "comparison_input": {
     "compatibility_check_cameras_per_clip": 4,
     "compatibility_check_clips": 3,
