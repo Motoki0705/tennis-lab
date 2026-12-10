@@ -531,6 +531,11 @@ def main(argv: list[str] | None = None) -> None:
     pak.add_argument("--max-length", type=int, default=8192)
     pak.add_argument("--max-new-tokens", type=int, default=128)
     pak.add_argument("--max-num-batched-tokens", type=int, default=32768)
+    pak.add_argument(
+        "--enable-thinking",
+        action="store_true",
+        help="enable thinking mode (<think>...</think>) during vLLM evaluation",
+    )
     pak.add_argument("--output", dest="output_dir", type=_project_path, required=True)
     args = parser.parse_args(argv)
     if args.command == "run":
@@ -596,7 +601,9 @@ def main(argv: list[str] | None = None) -> None:
                 name, path_str = raw_spec.split("=", 1)
                 specs.append((name, _project_path(path_str)))
             if not specs:
-                parser.error("--engine transformers requires at least one --adapter-spec")
+                parser.error(
+                    "--engine transformers requires at least one --adapter-spec"
+                )
             summary = evaluate_pass_at_k_transformers(
                 dataset=args.dataset,
                 inputs_root=args.inputs,
@@ -632,6 +639,7 @@ def main(argv: list[str] | None = None) -> None:
                 max_length=args.max_length,
                 max_new_tokens=args.max_new_tokens,
                 max_num_batched_tokens=args.max_num_batched_tokens,
+                enable_thinking=args.enable_thinking,
             )
         print(json.dumps(summary, ensure_ascii=False, indent=2))
     else:

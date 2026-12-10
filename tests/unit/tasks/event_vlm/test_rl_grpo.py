@@ -665,3 +665,31 @@ def test_build_round_schedule_deterministic_and_exact() -> None:
     # Every prompt appears exactly once per epoch
     ep1_indices = [idx for r in sched[:20] for idx in r.prompt_indices]
     assert sorted(ep1_indices) == list(range(5047))
+
+
+def test_pass_at_k_thinking_scoring_and_invalid_label_rejection() -> None:
+    from src.tasks.event_vlm.evaluation.pass_at_k import score_pass_at_k_rows
+
+    rows = [
+        {
+            "candidate_id": "c1",
+            "source": "web_annotation",
+            "gt_status": "resolved",
+            "gt_kind": "shot",
+            "gt_subtype": "groundstroke_forehand",
+            "samples": [
+                f"Clear forehand swing.</think>\n\n{_tool_xml('resolved', 'shot', 'groundstroke_forehand')}<|im_end|>",
+                f"Hallucinated subtype.</think>\n\n{_tool_xml('resolved', 'shot', 'serve_headshake')}<|im_end|>",
+                "Unclosed thought without closing tag",
+                f"Wrong subtype.</think>\n\n{_tool_xml('resolved', 'shot', 'groundstroke_backhand')}",
+            ],
+        }
+    ]
+    summary = score_pass_at_k_rows(rows, ks=(1, 4), enable_thinking=True)
+    overall = summary["overall"]
+    assert overall["think_closed_rate"] == pytest.approx(0.75)
+    # 2 of 4 samples are invalid (hallucinated subtype + unclosed think)
+    assert overall["parse_error_rate"] == pytest.approx(0.5)
+    assert overall["kind"]["pass@1"] == pytest.approx(0.5)
+    assert overall["subtype"]["pass@1"] == pytest.approx(0.25)
+    assert overall["subtype"]["pass@4"] == pytest.approx(1.0)

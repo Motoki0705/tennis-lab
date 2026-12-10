@@ -9,11 +9,15 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from pydantic import ValidationError
+
 from src.tasks.event_vlm.contact_tool import (
+    THINK_END,
     ContactToolError,
     contact_template_options,
     parse_contact_tool,
 )
+from src.tasks.event_vlm.schema import ContactLabel
 from src.tasks.event_vlm.sft.adapters import ModelAdapter, video_payloads
 from src.tasks.event_vlm.sft.chat import prepare_chat
 from src.tasks.event_vlm.sft.release import Release
@@ -37,18 +41,20 @@ def compute_pass_at_k(n: int, c: int, k: int) -> float:
     return 1.0 - (math.comb(n - c, k) / math.comb(n, k))
 
 
-def _canonical_tuple(raw_text: str) -> tuple[str | None, str | None, str | None] | None:
+def _canonical_tuple(
+    raw_text: str, *, enable_thinking: bool = False
+) -> tuple[str | None, str | None, str | None] | None:
+    cleaned = raw_text.replace("<|im_end|>", "").replace("<|endoftext|>", "")
+    if enable_thinking:
+        if "<think>" in cleaned or cleaned.count(THINK_END) != 1:
+            return None
+        cleaned = cleaned.split(THINK_END, 1)[1].strip()
     try:
-        parsed = json.loads(parse_contact_tool(raw_text))
-    except (ContactToolError, json.JSONDecodeError, ValueError):
+        parsed = json.loads(parse_contact_tool(cleaned))
+        label = ContactLabel.model_validate(parsed)
+    except (ContactToolError, ValidationError, json.JSONDecodeError, ValueError):
         return None
-    if not isinstance(parsed, dict):
-        return None
-    return (
-        parsed.get("status"),
-        parsed.get("kind"),
-        parsed.get("subtype"),
-    )
+    return (label.status, label.kind, label.subtype)
 
 
 def _aggregate_group(
@@ -80,9 +86,7 @@ def _aggregate_group(
             if k <= n_samples
         }
         maj_key = f"maj_{match_key}"
-        maj_acc = round(
-            sum(1 for r in subset if r[maj_key]) / len(subset), 6
-        )
+        maj_acc = round(sum(1 for r in subset if r[maj_key]) / len(subset), 6)
         return {
             "support": len(subset),
             **pass_k,
@@ -91,9 +95,10 @@ def _aggregate_group(
 
     total_samples = sum(len(r["samples"]) for r in rows)
     total_parse_errors = sum(int(r["parse_errors"]) for r in rows)
+    total_think_closed = sum(int(r.get("think_closed", 0)) for r in rows)
     avg_unique = sum(int(r["unique_predictions"]) for r in rows) / total
 
-    return {
+    result: dict[str, Any] = {
         "count": total,
         "n_samples": n_samples,
         "parse_error_rate": round(total_parse_errors / total_samples, 6)
@@ -104,11 +109,18 @@ def _aggregate_group(
         "subtype": _metric_block(resolved_rows, "subtype_correct"),
         "exact": _metric_block(rows, "exact_correct"),
     }
+    if any("think_closed" in r for r in rows):
+        result["think_closed_rate"] = (
+            round(total_think_closed / total_samples, 6) if total_samples else 0.0
+        )
+    return result
 
 
 def score_pass_at_k_rows(
     rows: Sequence[Mapping[str, Any]],
     ks: Sequence[int] = (1, 4, 8, 16),
+    *,
+    enable_thinking: bool = False,
 ) -> dict[str, Any]:
     """Score per-candidate multi-sample outputs into overall and by_source pass@k."""
     scored: list[dict[str, Any]] = []
@@ -117,7 +129,9 @@ def score_pass_at_k_rows(
         gt_kind = row.get("gt_kind")
         gt_subtype = row.get("gt_subtype")
         samples: Sequence[str] = row["samples"]
-        parsed = [_canonical_tuple(text) for text in samples]
+        parsed = [
+            _canonical_tuple(text, enable_thinking=enable_thinking) for text in samples
+        ]
         parse_errors = sum(1 for p in parsed if p is None)
         valid = [p for p in parsed if p is not None]
 
@@ -160,22 +174,27 @@ def score_pass_at_k_rows(
             maj_sub = False
             maj_exact = False
 
-        scored.append(
-            {
-                "candidate_id": row["candidate_id"],
-                "source": row["source"],
-                "gt_status": gt_status,
-                "samples": samples,
-                "parse_errors": parse_errors,
-                "unique_predictions": len(set(valid)),
-                "kind_correct": kind_c,
-                "subtype_correct": sub_c,
-                "exact_correct": exact_c,
-                "maj_kind_correct": maj_kind,
-                "maj_subtype_correct": maj_sub,
-                "maj_exact_correct": maj_exact,
-            }
-        )
+        entry: dict[str, Any] = {
+            "candidate_id": row["candidate_id"],
+            "source": row["source"],
+            "gt_status": gt_status,
+            "samples": samples,
+            "parse_errors": parse_errors,
+            "unique_predictions": len(set(valid)),
+            "kind_correct": kind_c,
+            "subtype_correct": sub_c,
+            "exact_correct": exact_c,
+            "maj_kind_correct": maj_kind,
+            "maj_subtype_correct": maj_sub,
+            "maj_exact_correct": maj_exact,
+        }
+        if enable_thinking:
+            entry["think_closed"] = sum(
+                1
+                for text in samples
+                if "<think>" not in text and text.count(THINK_END) == 1
+            )
+        scored.append(entry)
 
     by_source: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for item in scored:
@@ -208,6 +227,7 @@ def evaluate_pass_at_k_vllm(
     max_length: int = 8192,
     max_new_tokens: int = 128,
     max_num_batched_tokens: int = 32768,
+    enable_thinking: bool = False,
 ) -> dict[str, Any]:
     """Run n-sample vLLM decoding on event-vlm-sft-v1 val and compute pass@k."""
     from vllm import LLM, SamplingParams  # type: ignore[import-not-found]
@@ -224,40 +244,50 @@ def evaluate_pass_at_k_vllm(
         raise FileNotFoundError(f"Checkpoint directory not found: {model_path}")
 
     adapter = ModelAdapter.load(model, cache, contact_tool=True)
-    options = contact_template_options(enable_thinking=False, model=model)
+    options = contact_template_options(enable_thinking=enable_thinking, model=model)
     tools = options.pop("tools")
-    contact_tool = VllmContactTool(
-        adapter.inputs.tokenizer, model, enable_thinking=False
+    contact_tool = (
+        None
+        if enable_thinking
+        else VllmContactTool(adapter.inputs.tokenizer, model, enable_thinking=False)
     )
-    structured_config = structured_output_config(False, model=model)
+    structured_config = (
+        None if enable_thinking else structured_output_config(False, model=model)
+    )
     chat_template = adapter.inputs.processor.chat_template
 
     VIDEO_LOADER_REGISTRY.register(VIDEO_LOADER)(PresampledVideoLoader)
-    llm = LLM(
-        model=str(model_path),
-        tokenizer=str(snapshot),
-        trust_remote_code=EVALUATION_MODEL_SPECS[model].trust_remote_code,
-        dtype="bfloat16",
-        max_model_len=max_length,
-        max_num_seqs=max(batch_size * n_samples, 256),
-        max_num_batched_tokens=max_num_batched_tokens,
-        limit_mm_per_prompt={"image": 0, "video": 2},
-        enable_prefix_caching=True,
-        enable_chunked_prefill=True,
-        structured_outputs_config=structured_config,
-        mm_processor_cache_gb=0,
-        media_io_kwargs={"video": {"video_backend": VIDEO_LOADER, "num_frames": -1}},
-    )
-    sampling_params = SamplingParams(
-        n=n_samples,
-        temperature=temperature,
-        top_p=top_p,
-        top_k=top_k,
-        max_tokens=max_new_tokens,
-        seed=seed,
-        structured_outputs=contact_tool.params,
-        skip_special_tokens=False,
-    )
+    llm_kwargs: dict[str, Any] = {
+        "model": str(model_path),
+        "tokenizer": str(snapshot),
+        "trust_remote_code": EVALUATION_MODEL_SPECS[model].trust_remote_code,
+        "dtype": "bfloat16",
+        "max_model_len": max_length,
+        "max_num_seqs": max(batch_size * n_samples, 256),
+        "max_num_batched_tokens": max_num_batched_tokens,
+        "limit_mm_per_prompt": {"image": 0, "video": 2},
+        "enable_prefix_caching": True,
+        "enable_chunked_prefill": True,
+        "mm_processor_cache_gb": 0,
+        "media_io_kwargs": {"video": {"video_backend": VIDEO_LOADER, "num_frames": -1}},
+    }
+    if structured_config is not None:
+        llm_kwargs["structured_outputs_config"] = structured_config
+    llm = LLM(**llm_kwargs)
+
+    sp_kwargs: dict[str, Any] = {
+        "n": n_samples,
+        "temperature": temperature,
+        "max_tokens": max_new_tokens,
+        "skip_special_tokens": False,
+    }
+    if temperature > 0.0:
+        sp_kwargs["top_p"] = top_p
+        sp_kwargs["top_k"] = top_k
+        sp_kwargs["seed"] = seed
+    if contact_tool is not None:
+        sp_kwargs["structured_outputs"] = contact_tool.params
+    sampling_params = SamplingParams(**sp_kwargs)
 
     sample_rows: list[dict[str, Any]] = []
     for start in range(0, len(rows), batch_size):
@@ -306,18 +336,19 @@ def evaluate_pass_at_k_vllm(
             )
 
     ks = tuple(k for k in (1, 2, 4, 8, 16) if k <= n_samples)
-    summary = score_pass_at_k_rows(sample_rows, ks=ks)
+    summary = score_pass_at_k_rows(sample_rows, ks=ks, enable_thinking=enable_thinking)
     summary.update(
         {
             "model": model,
             "checkpoint": str(checkpoint) if checkpoint is not None else "base",
             "dataset_sha256": dataset_sha256,
+            "enable_thinking": enable_thinking,
             "sampling": {
                 "n": n_samples,
                 "temperature": temperature,
-                "top_p": top_p,
-                "top_k": top_k,
-                "seed": seed,
+                "top_p": top_p if temperature > 0.0 else None,
+                "top_k": top_k if temperature > 0.0 else None,
+                "seed": seed if temperature > 0.0 else None,
                 "max_new_tokens": max_new_tokens,
             },
         }
@@ -332,9 +363,7 @@ def evaluate_pass_at_k_vllm(
     return summary
 
 
-def _apply_lora_inplace(
-    model: Any, adapter_dir: Path
-) -> dict[str, Any]:
+def _apply_lora_inplace(model: Any, adapter_dir: Path) -> dict[str, Any]:
     """Merge a PEFT LoRA adapter into base model weights in-place and return CPU backups."""
     import torch
     from safetensors.torch import load_file
@@ -442,7 +471,11 @@ def _decode_n_from_prefill(
         attn_mask = model_inputs["attention_mask"].expand(n_samples, -1).contiguous()
 
         finished = torch.zeros(n_samples, dtype=torch.bool, device=device)
-        pad_id = tokenizer.pad_token_id if tokenizer.pad_token_id is not None else sorted(eos_ids)[0]
+        pad_id = (
+            tokenizer.pad_token_id
+            if tokenizer.pad_token_id is not None
+            else sorted(eos_ids)[0]
+        )
         generated: list[list[int]] = [[] for _ in range(n_samples)]
 
         for _ in range(max_new_tokens):
@@ -466,7 +499,10 @@ def _decode_n_from_prefill(
             if bool(finished.all().item()):
                 break
             attn_mask = torch.cat(
-                [attn_mask, torch.ones((n_samples, 1), dtype=attn_mask.dtype, device=device)],
+                [
+                    attn_mask,
+                    torch.ones((n_samples, 1), dtype=attn_mask.dtype, device=device),
+                ],
                 dim=1,
             )
             step_out = model(
@@ -526,7 +562,9 @@ def evaluate_pass_at_k_transformers(
             eos_ids.update(int(x) for x in tokenizer.eos_token_id)
     gen_cfg_path = snapshot / "generation_config.json"
     if gen_cfg_path.exists():
-        raw_eos = json.loads(gen_cfg_path.read_text(encoding="utf-8")).get("eos_token_id")
+        raw_eos = json.loads(gen_cfg_path.read_text(encoding="utf-8")).get(
+            "eos_token_id"
+        )
         if isinstance(raw_eos, int):
             eos_ids.add(raw_eos)
         elif isinstance(raw_eos, list):
