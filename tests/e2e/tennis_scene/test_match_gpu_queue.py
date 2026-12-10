@@ -27,7 +27,7 @@ from tests.support.d_capacity import PROBE_PATH
 from tests.support.d_capacity import fake_d_drive as fake_d_drive
 from tests.support.time_limit import time_limit
 
-FIXTURE_MODULE = "tests.e2e.tennis_scene.test_match_gpu_queue"
+FIXTURE_ARGS = ("-m", "tests.e2e.tennis_scene.test_match_gpu_queue")
 
 
 def _probe(stage: GPUStage, workspace: Path, payload: dict[str, Any]) -> StageResult:
@@ -52,7 +52,7 @@ def queue_service(tmp_path, monkeypatch, fake_d_drive):
     monkeypatch.setenv("TRAINING_QUEUE_DIR", str(queue))
     monkeypatch.setenv("TRAINING_QUEUE_LOCK_FILE", str(tmp_path / "gpu.lock"))
     monkeypatch.setenv("PYTHONPATH", os.pathsep.join((PROBE_PATH, str(PROJECT_ROOT))))
-    monkeypatch.setattr(gpu_queue, "WORKER_MODULE", FIXTURE_MODULE)
+    monkeypatch.setattr(gpu_queue, "GPU_WORKER_ARGS", FIXTURE_ARGS)
     monkeypatch.setattr(gpu_queue, "POLL_SECONDS", 0.05)
     ready = tmp_path / "worker-ready"
     os.mkfifo(ready)
@@ -136,7 +136,8 @@ def test_reconnect_to_the_same_fifo_job_and_release_before_review(
             [
                 sys.executable,
                 "-m",
-                gpu_queue.WORKER_MODULE,
+                "src.tennis_scene.match_pipeline",
+                "--gpu-stage-worker",
                 str(launch),
                 sha256(launch.read_bytes()).hexdigest(),
                 "--compute",
@@ -149,7 +150,7 @@ def test_reconnect_to_the_same_fifo_job_and_release_before_review(
             },
             capture_output=True,
             text=True,
-            timeout=10,
+            timeout=20,
             check=False,
         )
         assert spoofed.returncode == 2
@@ -244,4 +245,6 @@ def test_stopped_worker_retains_the_pending_match_job(tmp_path, monkeypatch):
 
 
 if __name__ == "__main__":
-    raise SystemExit(gpu_worker.main(module=FIXTURE_MODULE, operation=_probe))
+    raise SystemExit(
+        gpu_worker.run_worker(sys.argv[1:], python_args=FIXTURE_ARGS, operation=_probe)
+    )

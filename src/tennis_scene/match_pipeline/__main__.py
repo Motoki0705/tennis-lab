@@ -68,7 +68,13 @@ from .geometry import (
     match_model_identity,
     prepare_geometry,
 )
-from .gpu_queue import CALLER_CUDA_DEVICES, GPUStage, GPUStageTimeout, MatchGPUQueue
+from .gpu_queue import (
+    CALLER_CUDA_DEVICES,
+    GPU_WORKER_FLAG,
+    GPUStage,
+    GPUStageTimeout,
+    MatchGPUQueue,
+)
 from .inputs import (
     export_media,
     input_snapshot,
@@ -634,6 +640,10 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _entrypoint() -> int:
+    if sys.argv[1:2] == [GPU_WORKER_FLAG]:
+        from .gpu_worker import run_worker
+
+        return run_worker(sys.argv[2:])
     fd = os.environ.get(WORKER_FD)
     if fd is not None:
         os.set_inheritable(int(fd), False)

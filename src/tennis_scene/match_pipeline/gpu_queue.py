@@ -24,7 +24,8 @@ from .deadline import WORKER_FD, announce_stage, stage_timeout_seconds
 from .progress import StageFailure, StageResult
 
 QUEUE_SCRIPT = ".agents/skills/training-queue/scripts/training_queue.sh"
-WORKER_MODULE = "src.tennis_scene.match_pipeline.gpu_worker"
+GPU_WORKER_FLAG = "--gpu-stage-worker"
+GPU_WORKER_ARGS = ("-m", "src.tennis_scene.match_pipeline", GPU_WORKER_FLAG)
 CALLER_CUDA_DEVICES = "TENNIS_MATCH_GPU_VISIBLE_DEVICES"
 POLL_SECONDS = 1.0
 HEARTBEAT_SECONDS = 60
@@ -199,8 +200,7 @@ class MatchGPUQueue:
                     for key, value in sorted(request["variables"].items())
                 ),
                 request["python"],
-                "-m",
-                WORKER_MODULE,
+                *GPU_WORKER_ARGS,
                 str(launch),
                 sha256(launch.read_bytes()).hexdigest(),
             ]

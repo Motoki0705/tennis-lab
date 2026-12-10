@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-import argparse
 import json
 import os
 import re
 import subprocess
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from hashlib import sha256
 from pathlib import Path
 from typing import Any
@@ -17,7 +16,7 @@ from src.utils.io import write_json_atomic
 from src.utils.training_queue import NEW_NAME, regular
 
 from .deadline import record_timeout
-from .gpu_queue import WORKER_MODULE, GPUStage, attempt_key, job_state, result_path
+from .gpu_queue import GPU_WORKER_ARGS, GPUStage, attempt_key, job_state, result_path
 from .progress import StageResult
 
 
@@ -103,29 +102,30 @@ def execute_stage(
     return result
 
 
-def main(
+def run_worker(
+    args: Sequence[str],
     *,
-    module: str = WORKER_MODULE,
+    python_args: Sequence[str] = GPU_WORKER_ARGS,
     operation: Callable[[GPUStage, Path, dict[str, Any]], StageResult] = execute_stage,
 ) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("launch", type=Path)
-    parser.add_argument("sha256")
-    parser.add_argument("--compute", action="store_true")
-    args = parser.parse_args()
-    launch: Path = args.launch
+    compute = len(args) == 3 and args[2] == "--compute"
+    if len(args) != 2 and not compute:
+        print("GPU stage worker requires a launch path and SHA-256", file=sys.stderr)
+        return 2
+    launch, digest = Path(args[0]), args[1]
     try:
         contents = launch.read_bytes()
-        if sha256(contents).hexdigest() != args.sha256:
+        if sha256(contents).hexdigest() != digest:
             raise ValueError("GPU stage request changed since queue registration")
         request = json.loads(contents)
         stage = GPUStage(request["stage"])
         job = _require_allocation(request)
     except (OSError, ValueError, KeyError) as error:
-        parser.error(str(error))
+        print(error, file=sys.stderr, flush=True)
+        return 2
     workspace = launch.parents[2]
     receipt = result_path(launch, request)
-    if args.compute:
+    if compute:
         try:
             result = operation(stage, workspace, request["payload"])
             write_json_atomic(
@@ -145,7 +145,7 @@ def main(
     limit = request["deadline_seconds"]
     try:
         code = subprocess.run(
-            [sys.executable, "-m", module, str(launch), args.sha256, "--compute"],
+            [sys.executable, *python_args, str(launch), digest, "--compute"],
             timeout=limit,
             check=False,
         ).returncode
@@ -156,7 +156,3 @@ def main(
             receipt, {"job": job, "status": "timed_out", "reason": reason}
         )
         return 124
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())
