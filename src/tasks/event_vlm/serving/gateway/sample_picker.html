@@ -13,7 +13,8 @@
   .clip { grid-column: 1 / -1; }
   .event-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; }
   .hide-labels { display: flex; align-items: center; gap: 4px; }
-  select { display: block; width: 100%; margin: 2px 0; padding: 4px; font: inherit; }
+  select, #generation input { display: block; width: 100%; margin: 2px 0; padding: 4px; font: inherit; }
+  [hidden] { display: none; }
   #event { font-variant-numeric: tabular-nums; }
   #event option { padding: 2px 4px; }
   details { margin: 10px 0; }
@@ -37,11 +38,14 @@
   <details>
     <summary>比較条件</summary>
     <div class="fields" id="conditions"></div>
+    <div id="generation"></div>
+    <p id="generation-status" role="status"></p>
   </details>
   <button type="button" id="compare" disabled>このイベントで比較</button>
 </main>
-<script id="catalog" type="application/json"><!-- catalog --></script>
+<script id="catalog" type="application/json"><!-- config --></script>
 <script>
+  /* generation controls */
   const catalog = JSON.parse(document.getElementById('catalog').textContent);
   const split = document.getElementById('split');
   const sport = document.getElementById('sport');
@@ -69,7 +73,17 @@
   }
 
   function updateCompare() {
-    compare.disabled = !embedded || !selected();
+    const status = document.getElementById('generation-status');
+    try {
+      generation.read();
+      status.textContent = '';
+      compare.disabled = !embedded || !selected();
+    } catch (error) {
+      status.textContent = error.message;
+      compare.disabled = true;
+    }
+    const thinking = conditions.find(condition => condition.name === '思考').control;
+    thinking.disabled = generation.fixesThinking();
   }
 
   function showEvents(previous = '') {
@@ -106,6 +120,9 @@
     document.getElementById('conditions').append(label);
     return {name, control};
   });
+  const generationContainer = document.getElementById('generation');
+  const generation = generationControls(generationContainer, catalog.generation);
+  generationContainer.addEventListener('input', updateCompare);
 
   split.addEventListener('change', showSports);
   sport.addEventListener('change', showClips);
@@ -125,8 +142,10 @@
       if (!event) return;
       const command = [`/sample ${catalog.dataset} ${split.value} ${event.sample_id}`];
       for (const {name, control} of conditions) {
-        if (control.selectedIndex > 0) command.push(`${name}=${control.value}`);
+        if (!control.disabled && control.selectedIndex > 0) command.push(`${name}=${control.value}`);
       }
+      const sampling = generation.read();
+      if (Object.keys(sampling).length) command.push(`生成=${JSON.stringify(sampling)}`);
       window.parent.postMessage({type: 'input:prompt:submit', text: command.join('\n')}, parentOrigin);
     });
   }

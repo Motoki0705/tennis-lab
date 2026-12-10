@@ -380,12 +380,22 @@ def test_uploaded_video_draft_and_edited_prompt(
 ) -> None:
     source = b64encode(uploaded_media).decode()
     digest = hashlib.sha256(uploaded_media).hexdigest()
-    response = gateway.request(command="/video", tennis_lab_video={"data": source})
+    response = gateway.request(
+        command="/video",
+        tennis_lab_video={"data": source, "media_type": "video/mp4"},
+    )
     assert response.status_code == 200 and not gateway.upstream
     page = urlsplit(response.json()["tennis_lab_video_settings"]).path
     assert (
-        page.endswith(digest)
+        not page.endswith(digest)
         and "チャット入力欄に反映" in gateway.client.get(page).text
+    )
+    part = gateway.client.get(page + "/source", headers={"Range": "bytes=4-15"})
+    assert part.status_code == 206 and part.content == uploaded_media[4:16]
+    assert part.headers["Content-Type"] == "video/mp4"
+    assert (
+        gateway.client.get(page.rsplit("/", 1)[0] + f"/{digest}/source").status_code
+        == 404
     )
     settings = {"target_s": 1.0, "width": 96, "height": 64}
     draft = gateway.client.post(page + "/draft", json=settings).json()
@@ -410,7 +420,12 @@ def test_uploaded_video_draft_and_edited_prompt(
         )
         request = gateway.upstream[-1]
         assert ("tools" in request) is use_draft
-        assert request["temperature"] == 0
+        assert (
+            request["temperature"],
+            request["top_p"],
+            request["top_k"],
+            request["presence_penalty"],
+        ) == (0.7, 0.8, 20, 1.5)
         video, part = request["messages"][0]["content"]
         assert part["text"] == text
         pixels, times = PresampledVideoLoader.load_bytes(
@@ -488,44 +503,42 @@ def test_video_chat_context_is_preserved_at_preflight(
 
 
 @pytest.mark.parametrize(
-    ("generation", "thinking", "mode", "registration", "expected_changes"),
+    ("generation", "thinking", "preset", "expected_changes"),
     [
         (
             {},
             None,
-            "greedy",
-            "非評価条件",
+            "qwen-thinking",
             {
-                "temperature": {"registered": 0.7, "applied": 0.0},
-                "top_p": {"registered": 0.8, "applied": 1.0},
-                "top_k": {"registered": 20, "applied": 0},
-                "seed": {"registered": 0, "applied": None},
+                "temperature": {"registered": 0.7, "applied": 1.0},
+                "top_p": {"registered": 0.8, "applied": 0.95},
+                "presence_penalty": {"registered": 0, "applied": 1.5},
             },
         ),
         (
-            {"temperature": 0.7, "top_p": 0.8, "top_k": 20},
+            {"tennis_lab": {"generation_preset": "evaluation"}},
             None,
-            "サンプリング",
-            "登録条件と一致",
+            "evaluation",
             {},
         ),
         (
-            {"temperature": 0.7, "top_p": 0.8, "top_k": 20},
+            {},
             False,
-            "サンプリング",
-            "非評価条件",
-            {"enable_thinking": {"registered": True, "applied": False}},
+            "qwen-instruct",
+            {
+                "enable_thinking": {"registered": True, "applied": False},
+                "presence_penalty": {"registered": 0, "applied": 1.5},
+            },
         ),
     ],
-    ids=["default-greedy", "registered-sampling", "sampling-without-thinking"],
+    ids=["default-thinking", "registered-sampling", "default-instruct"],
 )
 def test_video_chat_reports_run_a_generation_and_changes(
     gateway: Fixture,
     uploaded_media: bytes,
     generation: dict[str, Any],
     thinking: bool | None,
-    mode: str,
-    registration: str,
+    preset: str,
     expected_changes: dict[str, Any],
 ) -> None:
     response = gateway.request(
@@ -541,19 +554,67 @@ def test_video_chat_reports_run_a_generation_and_changes(
     report = response.json()["tennis_lab"]
     request = gateway.upstream[-1]
     assert (request["temperature"], request["top_p"], request["top_k"]) == (
-        (0, 1, 0) if not generation else (0.7, 0.8, 20)
+        (1, 0.95, 20) if preset == "qwen-thinking" else (0.7, 0.8, 20)
     )
+    assert report["generation_preset"] == preset
     assert report["condition_changes"] == expected_changes
     assert gateway.logs()[-1]["condition_changes"] == expected_changes
     summary, details = video_condition_text(report)
-    assert summary.endswith(f" · {mode} · {registration}")
-    if mode == "greedy":
-        assert "temperature 0.7 → 0" in details
-        assert "思考 あり → なし" not in details
-    elif expected_changes:
+    assert "サンプリング" in summary
+    if thinking is False:
         assert "思考 あり → なし" in details
-    else:
+    if not expected_changes:
         assert "登録値からの変更" not in details
+
+
+@pytest.mark.parametrize("fault", [None, "changed-video", "oversized"])
+def test_sample_chat_reuses_comparison_history_before_generation(
+    gateway: Fixture, fault: str | None
+) -> None:
+    comparison = gateway.request(tennis_lab_trace=True).json()["tennis_lab"]
+    initial = comparison["sample_history"]
+    assert initial.pop("answer") == LABEL.model_dump_json()
+    if fault == "changed-video":
+        initial["video_payload_sha256"] = ["f" * 64]
+    messages = [
+        {"role": "assistant", "content": LABEL.model_dump_json()},
+        {"role": "user", "content": "What color is the ball?"},
+        {"role": "assistant", "content": "Bright yellow."},
+        {
+            "role": "user",
+            "content": "oversized question"
+            if fault == "oversized"
+            else "Where did it land?",
+        },
+    ]
+    previous_calls = len(gateway.upstream)
+    response = gateway.request(messages=messages, tennis_lab_sample_chat=initial)
+    if fault == "changed-video":
+        assert response.status_code == 400
+        assert (
+            "同じ質問・入力映像を再現できません" in response.json()["error"]["message"]
+        )
+        assert len(gateway.upstream) == previous_calls
+        return
+    render = gateway.upstream[previous_calls]
+    assert render["messages"][0] == gateway.upstream[0]["messages"][0]
+    assert render["messages"][1:] == [
+        {"role": item["role"], "content": [{"type": "text", "text": item["content"]}]}
+        for item in messages
+    ]
+    assert "tools" not in render
+    if fault == "oversized":
+        assert response.status_code == 400
+        assert response.json()["error"]["code"] == "context_length_exceeded"
+        assert len(gateway.upstream) == previous_calls + 1
+    else:
+        assert response.status_code == 200, response.text
+        report = gateway.logs()[-1]
+        assert report["route"] == "sample_chat"
+        assert report["generation_preset"] == "qwen-instruct"
+        assert report["video_payload_sha256"] == comparison["video_payload_sha256"]
+        assert report["messages"][0] == comparison["trace"]["messages"][0]
+        assert gateway.upstream[previous_calls + 1]["messages"] == render["messages"]
 
 
 def test_rejects_the_wrong_weight_even_if_the_engine_serves_the_same_model(
@@ -722,7 +783,7 @@ def test_registration_can_add_a_serving_profile_without_breaking_existing_models
     live = serving_config._live_models(
         standard_config, Registry.load(standard_config.registry)
     )
-    name, settings = resolve(
+    name, settings, preset = resolve(
         "m2-run-b",
         qa=False,
         is_contact=True,
@@ -734,6 +795,7 @@ def test_registration_can_add_a_serving_profile_without_breaking_existing_models
         True,
         0.5,
     )
+    assert preset == "evaluation"
 
 
 def test_stream_relays_reasoning_and_appends_scoring(gateway: Fixture) -> None:
@@ -806,10 +868,11 @@ def test_preview_preserves_nonuniform_timestamps_and_rgb_order() -> None:
 
 
 def test_run_a_condition_contains_pinned_training_sampling() -> None:
-    name, condition = resolve(
+    name, condition, preset = resolve(
         "m2-grpo-runA-e01", qa=False, is_contact=True, overrides={}
     )
     assert name == "rl-run-a-training-sampling"
+    assert preset == "evaluation"
     assert (
         condition.enable_thinking,
         condition.temperature,

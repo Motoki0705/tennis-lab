@@ -7,6 +7,8 @@ import re
 from collections.abc import Sequence
 from typing import Any
 
+from ..generation import PRESET_LABELS, SamplingOptions
+
 A1_DATASET = "event-vlm-sft-v1"
 DB_QA_UNAVAILABLE = "DB-QA（未対応）"
 EVALUATION = "評価既定"
@@ -63,14 +65,20 @@ def sample_request(
     if split not in ("train", "val"):
         raise ValueError("split は train または val を選んでください。")
 
-    overrides: dict[str, bool | str] = {}
+    overrides: dict[str, Any] = {}
     explicit = []
     seen = set()
     for condition in conditions:
         label, value = condition.split("=", 1)
-        if label not in OPTIONS or label in seen:
+        if label in seen or (label not in OPTIONS and label != "生成"):
             raise ValueError(f"不明または重複した条件です。{label}")
         seen.add(label)
+        if label == "生成":
+            generation = SamplingOptions.model_validate_json(value)
+            overrides.update(generation.model_dump(exclude_none=True))
+            preset = generation.generation_preset
+            explicit.append(f"生成={PRESET_LABELS[preset or 'custom']}")
+            continue
         key, values = OPTIONS[label]
         if value == EVALUATION:
             continue

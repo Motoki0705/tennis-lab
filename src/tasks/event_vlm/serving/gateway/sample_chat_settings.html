@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>サンプルの自由会話</title>
+<style>
+  :root { color-scheme: light dark; font: 14px/1.5 system-ui, sans-serif; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 2px; }
+  details { border: 1px solid GrayText; border-radius: 12px; padding: 10px 14px; }
+  summary { cursor: pointer; font-weight: 600; }
+  .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr)); gap: 8px 12px; }
+  [hidden] { display: none; }
+  input, select { display: block; width: 100%; padding: 4px; font: inherit; }
+  button { padding: 6px 12px; font: inherit; font-weight: 600; }
+</style>
+<details>
+  <summary>自由会話の生成条件</summary>
+  <form>
+    <p>そのまま質問を送ると、思考に合わせた Qwen 推奨値で会話を続けます。条件を選ぶ場合は最初の自由質問の前に入力欄へ反映してください。</p>
+    <div id="generation"></div>
+    <p id="status" role="status"></p>
+    <button id="apply" disabled>チャット入力欄に反映</button>
+  </form>
+</details>
+<script id="config" type="application/json"><!-- config --></script>
+<script>
+  /* generation controls */
+  const config = JSON.parse(document.getElementById('config').textContent);
+  const controls = generationControls(document.getElementById('generation'), config.generation);
+  const origin = document.referrer ? new URL(document.referrer).origin : null;
+  const embedded = window.parent !== window && origin;
+  const form = document.querySelector('form');
+  const button = document.getElementById('apply');
+  const status = document.getElementById('status');
+  function refresh() {
+    try {
+      controls.read();
+      button.disabled = !embedded;
+      status.textContent = '';
+    } catch (error) {
+      status.textContent = error.message;
+      button.disabled = true;
+    }
+  }
+  form.addEventListener('input', refresh);
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    window.parent.postMessage({
+      type: 'input:prompt', text: `${config.command}${JSON.stringify(controls.read())}\n`,
+    }, origin);
+  });
+  if (embedded) new ResizeObserver(() => window.parent.postMessage({
+    type: 'iframe:height', height: Math.ceil(document.body.getBoundingClientRect().height),
+  }, origin)).observe(document.body);
+  refresh();
+</script>
+</html>

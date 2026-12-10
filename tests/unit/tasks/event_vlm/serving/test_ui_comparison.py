@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 
 from src.tasks.event_vlm.serving.gateway.conditions import ChatRequest
+from src.tasks.event_vlm.serving.ui_plugins.chat_history import saved_state
 from src.tasks.event_vlm.serving.ui_plugins.comparison import sample_request
 from src.tasks.event_vlm.serving.ui_plugins.open_webui_filter import Filter
 
@@ -108,7 +109,12 @@ def test_replays_keep_saved_conditions_when_compared_with_custom_live(
         model_id=model,
         route="replay",
         weight_format="replay",
-        settings={"enable_thinking": saved_thinking, "answer_format": "tool_call"},
+        settings={
+            "enable_thinking": saved_thinking,
+            "answer_format": "tool_call",
+            "seed": None,
+            "max_new_tokens": 512,
+        },
     )
     result = asyncio.run(plugin.stream(event, _model(model), _ignore, context))
     text = result["choices"][0]["delta"]["content"]
@@ -197,10 +203,17 @@ def _closing(question: str = "Classify the contact in this clip.") -> dict[str, 
             "weight_format": "lora",
             "weight_sha256": SERVED_LORA,
             "condition": "custom-cab234f09abc",
+            "generation_preset": "evaluation",
             "settings": {
                 "enable_thinking": False,
                 "show_upstream_kind": True,
                 "answer_format": "tool_call",
+                "temperature": 0.0,
+                "top_p": 1.0,
+                "top_k": 0,
+                "presence_penalty": 0,
+                "seed": None,
+                "max_new_tokens": 512,
             },
             "question_sha256": hashlib.sha256(question.encode()).hexdigest(),
             "trace": {
@@ -348,3 +361,28 @@ def test_filter_never_shows_a_preview_from_another_origin_or_model(
 
     result = asyncio.run(Filter().stream(event, _model(), emit))
     assert error in result["error"]["message"]
+
+
+def test_the_first_live_column_opens_free_chat_settings_and_saves_its_answer() -> None:
+    plugin = Filter()
+    emitted: list[dict[str, Any]] = []
+
+    async def emit(message: dict[str, Any]) -> None:
+        emitted.append(message)
+
+    event = _closing()
+    source = {"answer": '{"status":"unresolved","kind":null,"subtype":null}'}
+    event["tennis_lab"]["sample_history"] = source
+    result = asyncio.run(
+        plugin.stream(
+            event,
+            _model(),
+            emit,
+            {"user_message": {"models": ["m4-replay", "m2-a1-e03", "m2-base"]}},
+        )
+    )
+    assert saved_state(result["choices"][0]["delta"]) == source
+    assert emitted[-1] == {
+        "type": "embeds",
+        "data": {"embeds": [GATEWAY + "/sample-chat-settings"]},
+    }

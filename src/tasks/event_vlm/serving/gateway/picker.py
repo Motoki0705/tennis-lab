@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass
 from fractions import Fraction
 from functools import cached_property
@@ -15,8 +14,7 @@ from src.tasks.event_vlm.sft.chat import Example
 from ..registry import Registry
 from ..ui_plugins.comparison import EVALUATION, OPTIONS
 from .samples import A1_DATASET
-
-_TEMPLATE = Path(__file__).with_name("sample_picker.html")
+from .settings_ui import settings_page
 
 
 class PickerEvent(TypedDict):
@@ -64,7 +62,9 @@ class SamplePicker:
                 for sport, clips in sorted(sports.items())
             }
 
-        data = json.dumps(
+        return settings_page(
+            "sample_picker.html",
+            "evaluation",
             {
                 "dataset": dataset.dataset_id,
                 "splits": splits,
@@ -73,9 +73,4 @@ class SamplePicker:
                     for label, (_, values) in OPTIONS.items()
                 },
             },
-            ensure_ascii=False,
-            separators=(",", ":"),
-        )
-        return _TEMPLATE.read_text("utf-8").replace(
-            "<!-- catalog -->", data.replace("<", "\\u003c")
         )

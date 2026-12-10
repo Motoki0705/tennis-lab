@@ -4,97 +4,223 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>動画の入力設定</title>
 <style>
-  :root { color-scheme: light dark; font: 14px system-ui, sans-serif; }
-  body { margin: 0; }
+  :root { color-scheme: light dark; font: 14px/1.5 system-ui, sans-serif; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 2px; }
   main { border: 1px solid GrayText; border-radius: 12px; padding: 14px; }
   h1 { font-size: 1.1rem; margin: 0 0 8px; }
   p { margin: 8px 0; }
+  video { display: block; width: 100%; height: min(45vw, 16rem); background: #141414; border-radius: 6px; }
   .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr)); gap: 8px 12px; }
-  input, select { display: block; width: 100%; box-sizing: border-box; padding: 4px; font: inherit; }
-  button { padding: 6px 12px; font: inherit; font-weight: 600; }
-  #status { font-variant-numeric: tabular-nums; }
+  input, select { display: block; width: 100%; padding: 4px; font: inherit; }
+  button { padding: 6px 10px; font: inherit; font-weight: 600; }
+  .controls, .positions { display: flex; align-items: baseline; gap: 6px 10px; flex-wrap: wrap; }
+  .positions { padding-bottom: 12px; }
+  .positions span { display: block; margin-top: 3px; font-variant-numeric: tabular-nums; }
+  .timeline { position: relative; padding: 12px 0 4px; }
+  .marks { position: absolute; left: 8px; right: 8px; top: 6px; height: 6px; pointer-events: none; }
+  .mark { position: absolute; height: 100%; width: 3px; background: CanvasText; }
+  #selection { background: Highlight; }
+  #event-mark { background: #e18400; width: 4px; height: 12px; top: -3px; }
+  [hidden] { display: none; }
+  details { margin: 8px 0; }
+  summary { cursor: pointer; }
+  #cursor, #status { font-variant-numeric: tabular-nums; }
 </style>
 <main>
   <h1>動画の入力設定</h1>
   <p id="source"></p>
+  <video id="player" preload="metadata" playsinline muted></video>
+  <p id="playback-error" role="status" hidden></p>
+  <div class="timeline">
+    <div class="marks" aria-hidden="true">
+      <div id="selection" class="mark"></div>
+      <div id="start-mark" class="mark"></div>
+      <div id="end-mark" class="mark"></div>
+      <div id="event-mark" class="mark" hidden></div>
+    </div>
+    <input id="position" aria-label="元動画の位置" type="range" min="0" step="1" value="0">
+  </div>
+  <div class="controls">
+    <button id="play" type="button">再生</button>
+    <button id="previous" type="button">前のフレーム</button>
+    <button id="next" type="button">次のフレーム</button>
+    <output id="cursor" for="position"></output>
+  </div>
   <form>
-    <div class="fields">
+    <p>
       <label>プロンプト
         <select id="mode"><option value="free">自由プロンプト</option><option value="training">学習プロンプト</option></select>
       </label>
+    </p>
+    <div class="positions">
+      <div><button id="set-start" type="button">開始に設定</button><span id="start-time"></span></div>
+      <div><button id="set-end" type="button">終了に設定</button><span id="end-time"></span></div>
+      <div id="event-field" hidden><button id="set-event" type="button">イベントに設定</button><span id="event-time"></span></div>
+    </div>
+    <div class="fields">
       <label>思考
         <select id="thinking"><option value="default">モデル既定</option><option value="yes">あり</option><option value="no">なし</option></select>
       </label>
-      <label id="start-field">開始（秒） <input id="start" type="number" min="0" step="any" required></label>
-      <label id="target-field" hidden>判定する瞬間（秒） <input id="target" type="number" min="0" step="any" required></label>
-      <label>区間の長さ（秒） <input id="duration" type="number" min="0.01" max="4" step="any" required></label>
       <label>fps <input id="fps" type="number" min="1" step="1" required></label>
       <label>幅（px） <input id="width" type="number" min="32" step="2" required></label>
       <label>高さ（px） <input id="height" type="number" min="32" step="2" required></label>
     </div>
-    <p id="status" aria-live="polite"></p>
-    <button type="submit" id="apply" disabled>チャット入力欄に反映</button>
+    <details>
+      <summary>生成条件</summary>
+      <div id="generation"></div>
+    </details>
+    <p id="status" role="status"></p>
+    <p id="estimate" hidden></p>
+    <button id="apply" disabled>チャット入力欄に反映</button>
   </form>
 </main>
 <script id="config" type="application/json"><!-- config --></script>
 <script>
+  /* generation controls */
   const config = JSON.parse(document.getElementById('config').textContent);
   const field = id => document.getElementById(id);
   const form = document.querySelector('form');
   const status = field('status');
+  const estimate = field('estimate');
   const apply = field('apply');
+  const generation = generationControls(field('generation'), config.generation);
   const origin = document.referrer ? new URL(document.referrer).origin : null;
   const embedded = window.parent !== window && origin;
   const fmt = value => value.toLocaleString('ja-JP');
+  const seconds = value => value.toFixed(6);
+  const times = config.frame_times;
+  const last = times.length - 1;
+  const player = field('player');
+  const bar = field('position');
+  bar.max = last;
+  player.src = window.location.pathname + '/source';
+  const at = index => index === null ? '未指定' : seconds(times[index]) + ' 秒';
   for (const id of ['fps', 'width', 'height']) field(id).value = config.defaults[id];
   field('fps').max = Math.floor(config.source_fps);
-  field('start').value = config.defaults.start_s;
-  field('duration').value = config.defaults.duration_s;
-  field('target').value = Math.min(config.duration / 2, config.defaults.duration_s / 2).toFixed(3);
-  field('source').textContent = `元動画 ${config.duration.toFixed(3)} 秒・${config.source_fps.toFixed(3)} fps`;
+  field('fps').value = Math.min(config.defaults.fps, Number(field('fps').max));
+  field('source').textContent = '元動画 ' + config.duration.toFixed(3) + ' 秒・' + config.source_fps.toFixed(3) + ' fps';
+  const budget = '上限 ' + fmt(config.budget) + ' token（出力と会話履歴を含む）';
 
-  let previous;
+  let index = 0;
+  let start = 0;
+  let end = times.findIndex(time => time > config.defaults.duration_s) - 1;
+  if (end < 0) end = last;
+  end = Math.min(last, Math.max(end, 1));
+  let eventFrame = null;
+  let pending;
   let draft;
   let settings;
-  async function refresh() {
-    previous?.abort();
-    const controller = new AbortController();
-    previous = controller;
-    const training = field('mode').value === 'training';
-    field('target-field').hidden = field('target').disabled = !training;
-    field('start-field').hidden = field('start').disabled = training;
-    apply.disabled = true;
-    draft = null;
-    const budget = `上限 ${fmt(config.budget)} token（出力と会話履歴を含む）`;
-    if (!form.checkValidity()) {
-      status.textContent = `区間は4秒以内、fpsは元動画以下、幅と高さは32以上の偶数を指定してください。${budget}`;
-      return;
+
+  function showCursor(frame) {
+    index = frame;
+    bar.value = frame;
+    bar.setAttribute('aria-valuetext', at(frame) + ' · フレーム ' + (frame + 1));
+    field('cursor').textContent = at(frame) + ' · フレーム ' + (frame + 1) + '/' + times.length;
+    field('previous').disabled = frame === 0;
+    field('next').disabled = frame === last;
+  }
+
+  function seek(frame) {
+    player.pause();
+    showCursor(frame);
+    const frameDuration = (times[frame + 1] ?? config.duration) - times[frame];
+    player.currentTime = times[frame] + Math.min(0.001, frameDuration / 2);
+  }
+
+  function follow(time) {
+    let low = 0;
+    let high = times.length;
+    while (low + 1 < high) {
+      const middle = Math.floor((low + high) / 2);
+      if (times[middle] <= time + 0.000001) low = middle;
+      else high = middle;
     }
-    status.textContent = `入力の目安を計算中。${budget}`;
-    const thinking = field('thinking').value;
-    settings = {
-      duration_s: field('duration').valueAsNumber,
-      start_s: training ? 0 : field('start').valueAsNumber,
-      target_s: training ? field('target').valueAsNumber : null,
-      fps: field('fps').valueAsNumber,
-      width: field('width').valueAsNumber,
-      height: field('height').valueAsNumber,
-      enable_thinking: thinking === 'default' ? null : thinking === 'yes',
+    showCursor(low);
+  }
+
+  bar.addEventListener('input', () => seek(bar.valueAsNumber));
+  field('previous').addEventListener('click', () => seek(index - 1));
+  field('next').addEventListener('click', () => seek(index + 1));
+  field('play').addEventListener('click', () => {
+    if (player.paused) player.play().catch(showPlaybackError);
+    else player.pause();
+  });
+  player.addEventListener('play', () => field('play').textContent = '一時停止');
+  player.addEventListener('pause', () => field('play').textContent = '再生');
+  player.addEventListener('ended', () => showCursor(last));
+  if ('requestVideoFrameCallback' in player) {
+    const onFrame = (_, frame) => {
+      if (!player.paused && !player.seeking) follow(frame.mediaTime);
+      player.requestVideoFrameCallback(onFrame);
     };
+    player.requestVideoFrameCallback(onFrame);
+  } else {
+    player.addEventListener('timeupdate', () => {
+      if (!player.paused && !player.seeking) follow(player.currentTime);
+    });
+  }
+  function showPlaybackError() {
+    field('playback-error').hidden = false;
+    field('playback-error').textContent = '元動画を再生できません。H.264 の MP4 を添付して開き直してください。';
+  }
+  player.addEventListener('error', showPlaybackError);
+  field('set-start').addEventListener('click', () => { player.pause(); start = index; refresh(); });
+  field('set-end').addEventListener('click', () => { player.pause(); end = index; refresh(); });
+  field('set-event').addEventListener('click', () => { player.pause(); eventFrame = index; refresh(); });
+
+  async function refresh() {
+    pending?.abort();
+    const controller = new AbortController();
+    pending = controller;
+    const training = field('mode').value === 'training';
+    field('event-field').hidden = !training;
+    field('thinking').disabled = generation.fixesThinking();
+    field('start-time').textContent = at(start);
+    field('end-time').textContent = at(end);
+    field('event-time').textContent = at(eventFrame);
+    const percent = frame => last ? 100 * frame / last : 0;
+    field('start-mark').style.left = percent(start) + '%';
+    field('end-mark').style.left = percent(end) + '%';
+    field('selection').style.left = percent(start) + '%';
+    field('selection').style.width = Math.max(0, percent(end) - percent(start)) + '%';
+    field('event-mark').hidden = !training || eventFrame === null;
+    field('event-mark').style.left = percent(eventFrame) + '%';
+    apply.disabled = true;
+    estimate.hidden = true;
+    draft = null;
     try {
-      // A sandboxed WebUI iframe has an opaque origin. This draft endpoint does not take credentials.
-      const response = await fetch(`${window.location.pathname}/draft`, {
+      const sampling = generation.read();
+      if (!form.checkValidity()) throw new Error('fps は元動画以下、幅と高さは32以上の偶数を指定してください。');
+      if (training && eventFrame === null) throw new Error('プログレスバーでフレームを選び、イベントに設定してください。');
+      const thinking = field('thinking').value;
+      settings = {
+        window: {start_frame: start, end_frame: end, event_frame: training ? eventFrame : null},
+        fps: field('fps').valueAsNumber,
+        width: field('width').valueAsNumber,
+        height: field('height').valueAsNumber,
+        enable_thinking: generation.fixesThinking() || thinking === 'default' ? null : thinking === 'yes',
+        generation: sampling,
+      };
+      status.textContent = '入力フレームを計算中。';
+      // Open WebUI isolates embeds in a sandbox with an opaque origin.
+      const response = await fetch(window.location.pathname + '/draft', {
         method: 'POST', body: JSON.stringify(settings), signal: controller.signal,
       });
       const result = await response.json();
       if (controller.signal.aborted) return;
       if (!response.ok) throw new Error(result.error.message);
       draft = result.draft;
-      const estimate = result.visual_tokens_estimate + (training ? 153 : 0);
-      status.textContent = `${result.frames} フレーム（${result.first_s.toFixed(3)}〜${result.last_s.toFixed(3)} 秒）・入力の目安 ${fmt(estimate)} token${training ? '' : '＋質問'}・出力予約の既定 ${fmt(config.output_budget)} token。${budget}`;
+      const event = training ? ' · 入力内のイベント ' + seconds(result.event_offset_s) + ' 秒（' + result.event_sample + ' フレーム目）' : '';
+      const differences = result.training_differences.join('。');
+      status.textContent = '入力 ' + result.frames + ' フレーム（元動画 ' + seconds(result.first_s) + '〜' + seconds(result.last_s) + ' 秒）' + event
+        + (differences ? '。' + differences : '');
+      estimate.textContent = '映像のみの概算 ' + fmt(result.visual_tokens_estimate) + ' token。質問・ツール定義・チャットテンプレート・履歴の token は生成前に計測します。'
+        + '出力予約はモデルにより既定で最大 ' + fmt(config.output_budget) + ' token。' + budget;
+      estimate.hidden = false;
       apply.disabled = !embedded;
     } catch (error) {
-      if (!controller.signal.aborted) status.textContent = `${error.message} ${budget}`;
+      if (!controller.signal.aborted) status.textContent = error.message + ' ' + budget;
     }
   }
 
@@ -103,12 +229,13 @@
     event.preventDefault();
     if (apply.disabled) return;
     window.parent.postMessage({
-      type: 'input:prompt', text: `${config.command}${JSON.stringify(settings)}\n${draft ?? ''}`,
+      type: 'input:prompt', text: config.command + JSON.stringify(settings) + '\n' + (draft ?? ''),
     }, origin);
   });
   if (embedded) new ResizeObserver(() => window.parent.postMessage({
     type: 'iframe:height', height: Math.ceil(document.body.getBoundingClientRect().height),
   }, origin)).observe(document.body);
+  showCursor(0);
   refresh();
 </script>
 </html>

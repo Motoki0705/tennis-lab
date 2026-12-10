@@ -44,19 +44,23 @@ from src.tasks.event_vlm.schema import ContactLabel, Sha256
 
 from ..engine.launch import EngineLease
 from ..engine.profile import PROFILES, ModelProfile, WeightPin
+from ..generation import SAMPLING_FIELDS, Preset
 from ..ui_plugins.comparison import PICKER_COMMAND
 from ..video_chat import (
+    SAMPLE_CHAT_DRAFT,
+    SAMPLE_CHAT_SETTINGS_PATH,
     VIDEO_COMMAND,
     VIDEO_MODELS,
     VIDEO_SETTINGS_PATH,
     VIDEO_UNSUPPORTED,
 )
 from . import engine
-from .conditions import ChatRequest, resolve, resolve_video
+from .conditions import ChatRequest, changes_from_registration, resolve, resolve_video
 from .media import store_previews
 from .picker import SamplePicker
 from .replay import Replay
-from .samples import DatasetUnavailableError, DbQaRelease, Samples
+from .samples import A1_DATASET, DatasetUnavailableError, DbQaRelease, Samples
+from .settings_ui import settings_page
 from .video_input import CAMERAS, VideoSettings, VideoUploads
 
 
@@ -167,6 +171,15 @@ def _trace_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
     ]
 
 
+def _video_hashes(trace: list[dict[str, Any]]) -> list[str]:
+    return [
+        part["sha256"]
+        for message in trace
+        for part in message["content"]
+        if part["type"] == "video_url"
+    ]
+
+
 def _sse(payload: dict[str, Any]) -> str:
     return "data: " + json.dumps(payload, ensure_ascii=False) + "\n\n"
 
@@ -237,13 +250,17 @@ def _display(metadata: dict[str, Any]) -> str:
     )
 
 
-def _video_messages(request: ChatRequest) -> tuple[list[dict[str, Any]], int]:
+def _conversation_messages(
+    request: ChatRequest, *, starts_with_answer: bool = False
+) -> tuple[list[dict[str, Any]], int]:
     messages: list[dict[str, Any]] = []
     start = 0
     for index, message in enumerate(request.messages):
-        if message.role == "system" and index == 0:
+        if message.role == "system" and index == 0 and not starts_with_answer:
             start = 1
-        elif message.role != ("assistant" if (index - start) % 2 else "user"):
+        elif message.role != (
+            "assistant" if (index - start + starts_with_answer) % 2 else "user"
+        ):
             raise ValueError("動画の会話履歴は質問と回答を順番に含めてください。")
         if not isinstance(message.content, str) or (
             message.role != "assistant" and not message.content.strip()
@@ -332,6 +349,26 @@ def create_app(
         except ValueError as exc:
             return HTMLResponse(str(exc), status_code=404)
 
+    @app.get(VIDEO_SETTINGS_PATH + "/{token}/source", response_model=None)  # type: ignore[untyped-decorator]
+    def video_source(token: Sha256) -> FileResponse | JSONResponse:
+        try:
+            entry = uploads.setup(token)
+        except ValueError as exc:
+            return _error(str(exc), "not_found", 404)
+        return FileResponse(
+            entry.path,
+            media_type=entry.media_type,
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.get(SAMPLE_CHAT_SETTINGS_PATH, response_model=None)  # type: ignore[untyped-decorator]
+    def sample_chat_settings() -> HTMLResponse:
+        return HTMLResponse(
+            settings_page(
+                "sample_chat_settings.html", "auto", {"command": SAMPLE_CHAT_DRAFT}
+            )
+        )
+
     @app.post(VIDEO_SETTINGS_PATH + "/{digest}/draft", response_model=None)  # type: ignore[untyped-decorator]
     async def video_draft(digest: Sha256, request: Request) -> JSONResponse:
         headers = {"Access-Control-Allow-Origin": "null"}
@@ -377,6 +414,10 @@ def create_app(
             journal.write({**log, **fields, "seconds": time.perf_counter() - started})
 
         is_video = request.tennis_lab_video is not None
+        is_sample_chat = request.tennis_lab_sample_chat is not None
+        conversation = is_video or is_sample_chat
+        traced_messages: list[dict[str, Any]] = []
+        preset: Preset = "evaluation"
         try:
             saved = None
             lease = None
@@ -386,6 +427,8 @@ def create_app(
             body: dict[str, Any] = {}
             prompt_ids: list[int] = []
             details: dict[str, Any]
+            if is_video and is_sample_chat:
+                raise ValueError("添付動画と評価サンプルは同じ要求に指定できません。")
             if (upload := request.tennis_lab_video) is not None:
                 if model not in VIDEO_MODELS:
                     raise ValueError(VIDEO_UNSUPPORTED)
@@ -396,15 +439,15 @@ def create_app(
                         raise ValueError(
                             "動画の入力設定がありません。/video で設定してください。"
                         )
-                    digest = await run_in_threadpool(uploads.register, upload)
+                    token = await run_in_threadpool(uploads.register, upload)
                     return _embed_response(
                         envelope,
                         request.stream,
                         "tennis_lab_video_settings",
-                        f"{url}{VIDEO_SETTINGS_PATH}/{digest}",
+                        f"{url}{VIDEO_SETTINGS_PATH}/{token}",
                         "動画の入力設定を選んで、質問を入力欄に反映できます。",
                     )
-                messages, first_user = _video_messages(request)
+                messages, first_user = _conversation_messages(request)
                 digest, video_plan, videos = await run_in_threadpool(
                     uploads.prepare, upload
                 )
@@ -412,8 +455,9 @@ def create_app(
                     first_user == len(messages) - 1
                     and video_plan.draft == messages[first_user]["content"][0]["text"]
                 )
-                condition_name, condition, changes = resolve_video(
-                    request, training=training, profile=live.profile
+                profile = live.profile or PROFILES.models[model]
+                condition_name, condition, preset = resolve_video(
+                    request, training=training, profile=profile
                 )
                 lease = engine.lease_for(lease_path, model, live.weights)
                 video = await run_in_threadpool(video_part, videos[0])
@@ -424,15 +468,79 @@ def create_app(
                 route = "video_chat"
                 camera_ids, layout = CAMERAS, "separate"
                 details = {
-                    "condition_changes": changes,
+                    "condition_changes": changes_from_registration(
+                        condition, profile, is_contact=training
+                    ),
                     "video_sha256": digest,
                     "input_settings": video_plan.info(),
                     "prompt_type": "training" if training else "free",
                     "provenance": dict(
                         live.provenance or {"description": live.summary}
                     ),
+                    "request_generation": request.model_dump(
+                        include={
+                            *SAMPLING_FIELDS,
+                            "max_tokens",
+                            "max_completion_tokens",
+                        },
+                        exclude_none=True,
+                    ),
                 }
                 log.update(details)
+            elif (source := request.tennis_lab_sample_chat) is not None:
+                if model not in VIDEO_MODELS:
+                    raise ValueError(VIDEO_UNSUPPORTED)
+                if source.ref.dataset != A1_DATASET:
+                    raise ValueError("自由会話では A1 のサンプルを選んでください。")
+                log.update(route="sample_chat", **source.ref.model_dump(mode="json"))
+                history, _ = _conversation_messages(request, starts_with_answer=True)
+                overrides = request.overrides()
+                if overrides.keys() & {
+                    "answer_format",
+                    "show_upstream_kind",
+                    "enable_thinking",
+                }:
+                    raise ValueError("自由会話の生成条件を設定画面で指定してください。")
+                live = models[model]
+                condition_name, condition, preset = resolve(
+                    model,
+                    qa=False,
+                    is_contact=False,
+                    overrides=overrides,
+                    profile=live.profile,
+                    default_preset="auto",
+                    default_thinking=source.enable_thinking,
+                )
+                prepared = await run_in_threadpool(
+                    samples.prepare,
+                    source.ref,
+                    answer_format=source.answer_format,
+                    show_upstream_kind=source.show_upstream_kind,
+                )
+                first = await run_in_threadpool(prepared.video_messages)
+                traced_messages = _trace_messages(first + history)
+                if (
+                    prepared.question_sha256 != source.question_sha256
+                    or _video_hashes(traced_messages) != source.video_payload_sha256
+                ):
+                    raise ValueError("比較時と同じ質問・入力映像を再現できません。")
+                lease = engine.lease_for(lease_path, model, live.weights)
+                body = condition.request_body(
+                    model, source.ref.sample_id, first + history
+                )
+                videos, camera_ids, layout = (
+                    prepared.videos,
+                    prepared.camera_ids,
+                    prepared.layout,
+                )
+                details = {
+                    **source.ref.model_dump(mode="json"),
+                    "input_sha256": prepared.input_sha256,
+                    "question_sha256": prepared.question_sha256,
+                }
+                label = condition.answer_format
+                weight_sha = lease.weights[model]
+                route = "sample_chat"
             elif request.messages[-1].command().strip() == PICKER_COMMAND:
                 if picker is None or (model not in models and model not in replays):
                     return _error("Unknown model or A1 sample picker", "not_found", 404)
@@ -462,7 +570,7 @@ def create_app(
                     dataset, row = await run_in_threadpool(samples.get, ref)
                     lease = engine.lease_for(lease_path, model, live.weights)
                     answer = getattr(row, "answer", None)
-                    condition_name, condition = resolve(
+                    condition_name, condition, preset = resolve(
                         model,
                         qa=answer is not None,
                         is_contact=answer is None or answer.answer_type == "contact_a1",
@@ -509,16 +617,32 @@ def create_app(
                 weight_format=weight_format,
             )
             settings = (
-                condition.model_dump(mode="json")
+                condition.applied()
                 if condition is not None
                 else saved.generation.model_dump(mode="json")
                 if saved
                 else {}
             )
-            log["settings"] = settings
+            generation: dict[str, Any] = {
+                "generation_preset": preset,
+                "settings": settings,
+            }
             if condition is not None and lease is not None:
+                if not traced_messages:
+                    traced_messages = _trace_messages(body["messages"])
+                generation["vllm_sampling"] = {
+                    key: body[key]
+                    for key in (*SAMPLING_FIELDS, "max_completion_tokens")
+                    if key in body
+                }
+                details["video_payload_sha256"] = _video_hashes(traced_messages)
+                log.update(
+                    generation, video_payload_sha256=details["video_payload_sha256"]
+                )
                 async with client_factory(lease) as client:
                     prompt_ids = await engine.preflight(client, lease, body, condition)
+            else:
+                log.update(generation)
             names = await run_in_threadpool(
                 store_previews, preview_root, videos, camera_ids, layout
             )
@@ -529,7 +653,7 @@ def create_app(
                 "weight_sha256": weight_sha,
                 "weight_format": weight_format,
                 "condition": condition_name,
-                "settings": settings,
+                **generation,
                 "layout": layout,
                 "views": len(camera_ids),
                 "camera_ids": list(camera_ids),
@@ -550,11 +674,15 @@ def create_app(
             )
         except engine.TokenLimitError as exc:
             detail = str(exc)
-            if is_video:
+            if conversation:
                 detail = (
-                    f"{PROFILES.runtime.max_model_len:,} token の上限を超えました。{detail} "
-                    "質問を短くするか出力上限を下げてください。動画の設定を小さくするには新しい会話を開いてください。"
+                    f"{PROFILES.runtime.max_model_len:,} token の上限を超えました。"
+                    f"{detail} 質問を短くしてください。"
                 )
+                if is_video:
+                    detail += (
+                        "区間・fps・解像度を下げるには新しい会話を開いてください。"
+                    )
             record(error=detail)
             return _error(detail, "context_length_exceeded", 400)
         except DatasetUnavailableError as exc:
@@ -568,13 +696,13 @@ def create_app(
             return _error(str(exc), "invalid_request", 400)
 
         def finish(completion: Completion, usage: dict[str, Any]) -> str:
-            if is_video:
+            if conversation:
                 assert lease is not None
                 metadata["prompt_tokens"] = len(prompt_ids)
                 record(
                     output={**metadata, "raw": asdict(completion)},
                     usage=usage,
-                    messages=_trace_messages(body["messages"]),
+                    messages=traced_messages,
                     prompt_token_ids_sha256=hashlib.sha256(
                         json.dumps(prompt_ids).encode()
                     ).hexdigest(),
@@ -595,6 +723,22 @@ def create_app(
                     else {"status": prediction.status, "kind": None, "subtype": None}
                 )
                 correct = prediction.label == prepared.reference
+            if (
+                route == "sample"
+                and model in VIDEO_MODELS
+                and ref.dataset == A1_DATASET
+            ):
+                metadata["sample_history"] = {
+                    "ref": ref.model_dump(mode="json"),
+                    "answer_format": label,
+                    "show_upstream_kind": show_upstream_kind,
+                    "enable_thinking": settings["enable_thinking"],
+                    "question_sha256": prepared.question_sha256,
+                    "video_payload_sha256": details["video_payload_sha256"],
+                    "answer": _video_answer(completion)
+                    if label == "tool_call"
+                    else _answer(completion),
+                }
             metadata.update(
                 prediction=value,
                 reference=reference,
@@ -610,7 +754,7 @@ def create_app(
             if request.tennis_lab_trace and lease is not None:
                 metadata["trace"] = {
                     "prompt_token_ids": prompt_ids,
-                    "messages": _trace_messages(body["messages"]),
+                    "messages": traced_messages,
                     "tools": body.get("tools"),
                     "chat_template_kwargs": body["chat_template_kwargs"],
                     "template_sha256": lease.template_sha256,
