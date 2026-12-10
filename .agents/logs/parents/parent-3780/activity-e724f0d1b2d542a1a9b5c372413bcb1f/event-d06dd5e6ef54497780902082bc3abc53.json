@@ -1,0 +1,70 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "c1df3c0986af6c2e59205943c3e25f8dc66e931842c31ea08091190270ed418d",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/3780"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "e9db14d4031a4965a1d19abfc307e72c",
+          "instruction": "Execute parent.review-request",
+          "operation": "review",
+          "summary": "parent.review-request",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/3780, https://github.com/Motoki0705/tennis-lab/pull/4193"
+        }
+      ],
+      "reason": "対象PRを正式レビューとマージ条件の照合に進める。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "4b9e12e5e6114465ae6c11fd40266f86",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.review-request; artifact=operation judgement; content_sha256=18dcb0ac5709308d7d1b3c6a4901a6c6dac4809c4838b96e3685140cca62b24c; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "d06dd5e6ef54497780902082bc3abc53",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "e724f0d1b2d542a1a9b5c372413bcb1f",
+      "delegation": null,
+      "issue": null,
+      "parent": 3780,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": "a665d8d00c3a40e6b0aaa8298e457492"
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-10T08:10:29.393407+00:00"
+      },
+      "recorded_at": "2026-12-10T08:10:29.393429+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}
