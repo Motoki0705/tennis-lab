@@ -450,6 +450,10 @@ _NON_HYDRA_BOUNDARY_BINDINGS: Mapping[str, tuple[str, str]] = {
         "event_vlm.serving",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
     ),
+    "src.tasks.event_vlm.serving.ui_plugins.__main__": (
+        "event_vlm.serving.ui_plugins",
+        "src.utils.configuration.paths.NonHydraPathBoundary.validate",
+    ),
     "src.tasks.event_vlm.db_qa.__main__": (
         "event_vlm.db_qa",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
@@ -800,6 +804,11 @@ _RUNTIME_BOUNDARIES: tuple[RuntimeBoundary, ...] = (
     _non_hydra_boundary(
         "src.tasks.event_vlm.serving.engine.launch", "main", domain="event_vlm",
         optional_policy="queue, gateway and fidelity subcommands select their explicit input and output paths",
+    ),
+    _non_hydra_boundary(
+        "src.tasks.event_vlm.serving.ui_plugins.__main__",
+        "main", domain="event_vlm", executable_module=True,
+        optional_policy="the local UI origins have explicit defaults; sample listing requires a split",
     ),
     _non_hydra_boundary(
         "src.tasks.event_vlm.db_qa.__main__", "main", domain="event_vlm",
