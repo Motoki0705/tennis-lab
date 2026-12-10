@@ -58,6 +58,9 @@ config:
     log_mini_batch_size: 4
     seed: 0
   lsf_jobs:
+    pilot:
+    - 4245
+    - 4246
     train:
     - 4249
     - 4250
@@ -72,6 +75,11 @@ config:
     transformers: 5.22.0
     torch: 2.14.0
 metrics:
+  pilot_4246_rounds: 2
+  pilot_4246_updates: 12
+  pilot_4246_peak_vram_gib: 16.65
+  pilot_4246_reward_mean: 0.004
+  pilot_4246_think_closed_rate: 0.107
   train_round01_reward: 0.001
   train_round01_exact: 0.0
   train_round08_reward: 0.168
@@ -119,6 +127,11 @@ artifacts:
   drive_outputs:
   - outputs/event_vlm/rl/m2-thinking-grpo-4018/runB_untrained/checkpoints
   - outputs/event_vlm/eval/m2-thinking-grpo-4018/eval-ep01-v2
+  sha256:
+    a1_val_thinking_greedy/runB_ep01/summary.json: d8a6f1eead16268a4ce8b43412983435b3340595b21749a50a004deb4efdd917
+    a1_val_thinking_pass8/runB_ep01/summary.json: 892e05f7dbc7153f5c6ebc4dd89fcbe123f16f0c6dac75c9bd1fcd1c6614eee6
+    db_qa_val_thinking/runB_ep01/summary.json: 8da28b8c95f92e6b9202614a250ba2edb8388d39591a1fbed21e13c263c742fb
+    db_qa_val_thinking/runB_ep01/predictions.jsonl: be62f653f107592157716a3e6f68e8e91de0efd36d3463ed3d456f937cfca94f
   remote_root: /hpc_share/$USER/eval-3585/runs/m2-thinking-grpo-4018/runB_untrained
 parents:
 - run-i3585-m2-a0-thinking-tool-val848
@@ -137,12 +150,12 @@ repro:
   eval_commit: 8c20ee3afc8ef3b152ea1cf3dc41a1bc8abd3175
   branch: refs/heads/feat/issue-4018-m2-thinking-grpo
   uv_lock_sha256: e42947a25bd9530fdadd60f9e5146f6506e3aca8e75bd5441085500e1c81b958
-  command: .venv/bin/python -m src.tasks.event_vlm.rl train --config src/tasks/event_vlm/rl/m2-thinking-grpo.json --init-model-path "$BASE_MODEL_PATH" --prepared-root "$PREPARED_ROOT" --output-dir "$OUT_DIR" --max-epochs 1
+  command: "See src/tasks/event_vlm/rl/README.md (chunked vLLM round loop: plan-round -> rollout-vllm --allow-repacked-v2-bundle -> train-round --checkpointing full -> merge-adapter)"
 ---
 
 ## 要約
 
-未学習の M2（`Qwen/Qwen3.5-4B`）を初期値とし、[Run A](000049-run-i4018-m2-thinking-grpo-runa-ep01.md) と完全同一の混合 train 5,047 件・報酬関数・ハイパーパラメータ・seed `0` で Zero-SFT 思考あり GRPO を 1 epoch（20 ラウンド・632 optimizer steps）学習した（`meiji-ia` A100 80GB 排他、LSF 4249 + 4250、OOM 0 回、ピーク割当 VRAM 21.0〜24.8 GiB）。
+未学習の M2（`Qwen/Qwen3.5-4B`）を初期値とし、[Run A](000049-run-i4018-m2-thinking-grpo-runa-ep01.md) と完全同一の混合 train 5,047 件・報酬関数・ハイパーパラメータ・seed `0` で Zero-SFT 思考あり GRPO を 1 epoch（20 ラウンド・632 optimizer steps）学習した（`meiji-ia` A100 80GB 排他、LSF 4249 + 4250、OOM 0 回、ピーク割当 VRAM 21.0〜24.8 GiB）。本学習に先立ち 2 ラウンドの統制パイロット（LSF 4245 → 4246、48 混合プロンプト × 2 ラウンド = 12 更新、ピーク VRAM `16.65 GiB`、平均報酬 `0.004`、`think_closed 10.7%`）で両 arm の安定性と `lr=2e-5`・`max_new_tokens=1024` 構成を確認した（合意記録: `#4018` コメント `7594884004`）。
 
 ## 学習推移（3 段階相転移、ロールアウト時 `T=0.7`）
 
@@ -167,7 +180,7 @@ SFT なしから 3 段階の相転移が発生した（Stage 1 R01–R08: `</thi
 - **A1 `val` 848（参考：非思考 Greedy `M2-tool_call`）**:
   - 全体 kind `52.94%`（F1 `23.08%`）/ sub `25.74%`（F1 `10.51%`）、parse error `0.0%`。
 - **DB QA `val` 419（Thinking Greedy, `T=0.0, max_new_tokens=1024`）**:
-  - 全体 **30.79%**（Tier 1 `2.36%`, Tier 2 `45.11%`, Tier 3 `23.08%`, MAE `0.594`, parse error `80/419`）。特に `landing_line_call 81.8%`, `serve_result 66.7%`, `shot_course 55.3%` まで自力到達した一方、`contact_classification` は `0.0%` にとどまった。
+  - 全体 **30.79%**（Tier 1 `2.36%`, Tier 2 `45.11%`, Tier 3 `23.08%`, MAE `0.594`, parse error `80/419`）。保存済み `predictions.jsonl` 419 件を厳格 `<think>` 規則で再検査した結果、`dup_open=0`・`multi_close=1`（該当 1 件 `net_split_time_comparison:7568c8799ffc59e2` は元から誤答／パースエラー）であり全体精度・MAE・parse error 件数は完全不変。特に `landing_line_call 81.8%`, `serve_result 66.7%`, `shot_course 55.3%` まで自力到達した一方、`contact_classification` は `0.0%` にとどまった。
 
 ## 考察（多数クラス崩壊）
 

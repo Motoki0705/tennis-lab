@@ -130,4 +130,4 @@ runはpipelineのcheckpoint、固定split・metricのbenchmark、同一構造・
 | side | 現行のボール検出器での決定率と誤判定 |
 | 人物 | clip_000の全pipelineでの品質、ダブルスの実データ |
 | SLCS | v2 datasetの再生成、固定testと複数seed |
-| Event VLM | [混合SFT](nodes/event_vlm/000048-group-i3696-m2-mixed-sft-vs-baseline.md)67.03%/DB62.53%。[#4018 GRPO](nodes/event_vlm/000051-group-i4018-m2-thinking-grpo-controlled.md)Run A 56.51%/DB47.73%(Run B 25.25%)。Ep2・test未完 |
+| Event VLM | [混合SFT](nodes/event_vlm/000048-group-i3696-m2-mixed-sft-vs-baseline.md)67.03%/DB62.53%。[#4018 GRPO](nodes/event_vlm/000051-group-i4018-m2-thinking-grpo-controlled.md)思考Greedy A54.53%/B25.25%(A p@16 76.59%)。test未完 |

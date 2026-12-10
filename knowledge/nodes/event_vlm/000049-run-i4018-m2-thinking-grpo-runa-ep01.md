@@ -58,12 +58,16 @@ config:
     log_mini_batch_size: 4
     seed: 0
   lsf_jobs:
+    pilot:
+    - 4245
+    - 4246
     train:
     - 4247
     - 4248
     eval:
     - 4252
     - 4262
+    - 4287
   runtime:
     host: meiji-ia
     gpu: A100-80GB-exclusive
@@ -72,6 +76,11 @@ config:
     transformers: 5.22.0
     torch: 2.14.0
 metrics:
+  pilot_4246_rounds: 2
+  pilot_4246_updates: 12
+  pilot_4246_peak_vram_gib: 16.65
+  pilot_4246_reward_mean: 0.184
+  pilot_4246_think_closed_rate: 0.272
   train_round01_reward: 0.194
   train_round01_exact: 0.148
   train_round14_reward_peak: 0.713
@@ -101,6 +110,18 @@ metrics:
   a1_val848_thinking_t07_avg_unique: 1.69
   a1_val848_thinking_t07_think_closed: 0.987
   a1_val848_thinking_t07_parse_error: 0.017
+  a1_val848_thinking_t07_n16_pass1_kind_acc: 0.752298
+  a1_val848_thinking_t07_n16_maj16_kind_acc: 0.779412
+  a1_val848_thinking_t07_n16_pass16_kind_acc: 0.904412
+  a1_val848_thinking_t07_n16_pass1_sub_acc: 0.566866
+  a1_val848_thinking_t07_n16_maj16_sub_acc: 0.599265
+  a1_val848_thinking_t07_n16_pass16_sub_acc: 0.765931
+  a1_val848_thinking_t07_n16_web_sub_pass16: 0.758224
+  a1_val848_thinking_t07_n16_og_sub_pass16: 0.738739
+  a1_val848_thinking_t07_n16_up_sub_pass16: 0.845361
+  a1_val848_thinking_t07_n16_avg_unique: 1.9575
+  a1_val848_thinking_t07_n16_think_closed: 0.988429
+  a1_val848_thinking_t07_n16_parse_error: 0.015183
   a1_val848_nonthinking_greedy_kind_acc: 0.7574
   a1_val848_nonthinking_greedy_kind_f1: 0.504
   a1_val848_nonthinking_greedy_sub_acc: 0.5723
@@ -117,6 +138,13 @@ artifacts:
   - outputs/event_vlm/rl/m2-thinking-grpo-4018/runA_sft_ep01/checkpoints
   - outputs/event_vlm/eval/m2-thinking-grpo-4018/eval-ep01
   - outputs/event_vlm/eval/m2-thinking-grpo-4018/eval-ep01-v2
+  sha256:
+    a1_val_thinking_greedy/runA_ep01/summary.json: 524fe0be9b5ed343eb022852d3a5d79273c93cb19828d12c212baa7ade30f6fd
+    a1_val_thinking_pass8/runA_ep01/summary.json: d56aeee5e75c7d481bbd32d25c886b17210b0b239f0f0ea3ff44c8767c11372b
+    a1_val_thinking_pass16/runA_ep01/summary.json: 5e218343da7beef42d37c3bcda945279609e1142960f19754f55e2545a56c679
+    a1_val_thinking_pass16/runA_ep01/samples.jsonl: 5a872dc4dcd659df19bf9de8bb2ec5eb4ccd54cd48a6e62a97bdc6ef21b2166c
+    db_qa_val_thinking/runA_ep01/summary.json: a8b39563595113a395f0128d8ac371e8e630f18da8dd3e0c3239c0a9c7943aed
+    db_qa_val_thinking/runA_ep01/predictions.jsonl: 22425b88512407a890ed8de2fe6159ea328e9d0e94cb48475d345d2094c369f3
   remote_root: /hpc_share/$USER/eval-3585/runs/m2-thinking-grpo-4018/runA_sft_ep01
 parents:
 - run-i3696-m2-mixed-lora-train
@@ -135,12 +163,12 @@ repro:
   eval_commit: 8c20ee3afc8ef3b152ea1cf3dc41a1bc8abd3175
   branch: refs/heads/feat/issue-4018-m2-thinking-grpo
   uv_lock_sha256: e42947a25bd9530fdadd60f9e5146f6506e3aca8e75bd5441085500e1c81b958
-  command: .venv/bin/python -m src.tasks.event_vlm.rl train --config src/tasks/event_vlm/rl/m2-thinking-grpo.json --init-model-path "$MODEL_PATH" --prepared-root "$PREPARED_ROOT" --output-dir "$OUT_DIR" --max-epochs 1
+  command: "See src/tasks/event_vlm/rl/README.md (chunked vLLM round loop: plan-round -> rollout-vllm --allow-repacked-v2-bundle -> train-round --base-checkpoint .../mixed-3696/merged/epoch-01 --checkpointing full -> merge-adapter)"
 ---
 
 ## 要約
 
-混合 SFT（#3696）の `epoch-01` BF16 統合重み（`val` 848 `pass@16` で多様性 `uniq=2.36`・上限精度 `kind 95.34% / sub 86.15%` が最大）を初期値とし、混合 train 5,047 件（`web_a1` 2,446 + `meiji_a1_multicam` 903 + `db_qa` 1,698）上で思考あり GRPO（`enable_thinking=True`）を 1 epoch（20 ラウンド・632 optimizer steps）学習した（`meiji-ia` A100 80GB 排他、LSF 4247 + 4248、OOM 0 回、ピーク割当 VRAM 19.4〜24.8 GiB）。
+混合 SFT（#3696）の `epoch-01` BF16 統合重み（`val` 848 `pass@16` で多様性 `uniq=2.36`・上限精度 `kind 95.34% / sub 86.15%` が最大）を初期値とし、混合 train 5,047 件（`web_a1` 2,446 + `meiji_a1_multicam` 903 + `db_qa` 1,698）上で思考あり GRPO（`enable_thinking=True`）を 1 epoch（20 ラウンド・632 optimizer steps）学習した（`meiji-ia` A100 80GB 排他、LSF 4247 + 4248、OOM 0 回、ピーク割当 VRAM 19.4〜24.8 GiB）。本学習に先立ち 2 ラウンドの統制パイロット（LSF 4245 → 4246、48 混合プロンプト × 2 ラウンド = 12 更新、ピーク VRAM `16.65 GiB`、平均報酬 `0.184`、`think_closed 27.2%`）を実施し、`max_new_tokens=1024`・`lr=2e-5`・`checkpointing=full`・`ppo_epochs=2` を確定した（合意記録: `#4018` コメント `7594884004`）。
 
 ## 学習推移（ロールアウト時 `T=0.7`、PPO Epoch 1 平均）
 
@@ -160,14 +188,18 @@ R01→R10 で打ち切りを伴う冗長思考を `897 → 328` token へ圧縮�
 - **A1 `val` 848（Thinking Greedy, `T=0.0, presence_penalty=0.0, max_new_tokens=1024`）**:
   - 全体 kind **72.67%** / sub **54.53%**（`web` `75.33% / 55.10%`, `oracle_gt` sub `50.45%`, `upstream_pred` sub `55.67%`、think closed `93.4%`, parse error `6.8%`）。
   - RL 前 `mixed ep01` Thinking Greedy（kind `25.00%` / sub `19.49%`, parse error `64.0%`）から **+47.67 pt kind / +35.04 pt sub** 改善。
-- **A1 `val` 848（Thinking `T=0.7, n=8, presence_penalty=0.0, max_new_tokens=1024`）**:
+- **A1 `val` 848（Thinking `T=0.7, n=16` Pass@16、LSF 4287、`presence_penalty=0.0, max_new_tokens=1024`）**:
+  - `pass@1`: kind **75.23%** / sub **56.69%** / exact **54.55%**（think closed `98.84%`, parse error `1.52%`, `uniq=1.96`）
+  - `maj@16`: kind **77.94%** / sub **59.93%** / exact **57.67%**
+  - `pass@16`: kind **90.44%** / sub **76.59%** / exact **73.70%**（由来別 sub `pass@16`: `web` `75.82%`, `oracle_gt` `73.87%`, `upstream_pred` `84.54%`）
+- **A1 `val` 848（Thinking `T=0.7, n=8`, LSF 4262）**:
   - `pass@1`: kind **75.11%** / sub **56.51%**（think closed `98.7%`, parse error `1.7%`, `uniq=1.69`）
   - `maj@8`: kind **77.33%** / sub **59.44%**
   - `pass@8`: kind **87.99%** / sub **72.92%**（`oracle_gt` `75.68%`, `upstream_pred` `79.38%`）
 - **A1 `val` 848（参考：非思考 Greedy `M2-tool_call`）**:
   - 全体 kind **75.74%**（F1 `50.40%`）/ sub **57.23%**（F1 `26.57%`）、parse error `0.0%`。思考 GRPO のみの学習で非思考性能も初期値 `mixed ep01`（`74.14% / 57.11%`, sub F1 `23.68%`）から劣化せず微増した。
 - **DB QA `val` 419（Thinking Greedy, `T=0.0, max_new_tokens=1024`）**:
-  - 全体 **47.73%**（Tier 1 `34.65%`, Tier 2 `55.26%`, Tier 3 `34.62%`, MAE `0.384`, parse error `30/419`）。RL 前 `mixed ep01` Thinking Greedy（`5.97%`, PE `376/419`）から **+41.76 pt** 改善し、非思考の従来 SFT `epoch-03`（`32.22%`）も **+15.51 pt** 上回った。
+  - 全体 **47.73%**（Tier 1 `34.65%`, Tier 2 `55.26%`, Tier 3 `34.62%`, MAE `0.384`, parse error `30/419`）。保存済み `predictions.jsonl` 全 419 件について重複 `<think>` / 複数 `</think>` は `0` 件であり、厳格思考形式規則でも結果は完全不変。RL 前 `mixed ep01` Thinking Greedy（`5.97%`, PE `376/419`）から **+41.76 pt** 改善し、非思考の従来 SFT `epoch-03`（`32.22%`）も **+15.51 pt** 上回った。
 
 ## 考察
 
