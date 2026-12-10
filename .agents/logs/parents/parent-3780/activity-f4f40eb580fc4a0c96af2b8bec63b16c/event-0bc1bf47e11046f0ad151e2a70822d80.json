@@ -1,0 +1,70 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "3f2a58bb3eea579d7d3985f9bd4038f0b4b8ba7ca1fa4ee8425ffe802925635f",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/4207"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "863a3d5674d547c4bb2b584c4a5dd94d",
+          "instruction": "Execute parent.delegate",
+          "operation": "start_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/4207"
+        }
+      ],
+      "reason": "# 親からの追加の文脈（#4207）\n\n## 基準と積み方\n\n- 作業用の worktree は `origin/codex/parent-3780-issue-4181-primary`（ドラフト PR #4193。Codex の注釈をクリップ書き出しの直後へ移し、ニューラルネットのボール検出を外した版。PR #4126 を含む）を基準に作ってある。\n- 最初に `origin/codex/parent-3780-issue-4180-primary`（ドラフト PR #4198。人のレビューをブラウザで保存し、同じ起動のまま統計まで進む）を取り込む。両方が入った状態が、この子の出発点になる。取り込みで衝突した場合は、両方の意図（段の順序は #4181、レビューの待機と保存は #4180）を保って解消し、解消の内容を報告に書く。\n- PR は #4193 のブランチを base にしたドラフトで作る。マージの順は #4126、#4198、#4193、この PR の予定。上流が main に入ったら、親が base の付け替えを依頼する。\n- #4181 と #4180 のワーカーは、それぞれの PR の続き（実データ実行の結果待ち、レビュー対応）を持っている。この子の変更は、入口の起動と予約の構造に絞り、段の中身には触れない。\n\n## いま起きていること（事実）\n\n- 共有キューでは、`gpt-6.2-sol` の3クリップ実行（#4181 の実データ検証、コマンド全体が `resource=all`）が走っており、`gpt-6.1-terra` の実行がその後ろで待っている。前者はまだ GPU を使わない段（入力の取り込み、書き出し、注釈）にいる。この2つの実行は今の構成のまま最後まで走らせる。止めない、書き換えない。\n- 入口の該当箇所は `src/tennis_scene/match_pipeline/__main__.py` の `Register this match build in the shared training queue`。入口は期限の管理のために自分自身を子プロセスとして起動し直している（同ファイルの末尾付近）。\n- 共有キューの使い方は `.agents/skills/training-queue/SKILL.md`。キューの状態は repo root の `.training_queue/` を共有する。\n\n## 決めてほしいこと（Issue の範囲内。決めた内容と理由を PR に書く）\n\n- GPU の区間をキューに載せる方法（入口が区間を実行するジョブを登録して完了を待つ、など）。ジョブの名前、見積もり、issue 欄の付け方。\n- GPU を使う段の宣言の持ち方と、宣言に反した GPU 使用の検出方法。\n- 予約待ちと段の期限の関係。\n\n## 親に戻すこと\n\n- training queue 自体の変更が要ると分かった場合。\n- GPU を使う段が連続せず、予約を複数回取る必要がある場合の扱いで、所要時間に大きく効く選択がある場合。\n\n## 急ぎ\n\n人間は所要時間を気にしている。確定の目標は 12/13。範囲を広げず、予約の範囲の変更と、その試験・文書に絞る。\n\n## 書き方\n\n公開リポジトリなので、選手名・ペア名（`match.json` の `sides` の値を含む）・メールアドレス・ホームディレクトリの絶対パスを、Issue・PR・コメント・記録に書かない。パスは repo からの相対で書く。確認していないことは未確認と書く。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "64f1c2348b3c46cdbea9fbd23b65058a",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=28501b29871886fe308cc297b2869d83dd86344dd9a11876489187b4036e7dc6; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "0bc1bf47e11046f0ad151e2a70822d80",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "f4f40eb580fc4a0c96af2b8bec63b16c",
+      "delegation": null,
+      "issue": 4207,
+      "parent": 3780,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-10T03:54:07.904174+00:00"
+      },
+      "recorded_at": "2026-12-10T03:54:07.904192+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}
