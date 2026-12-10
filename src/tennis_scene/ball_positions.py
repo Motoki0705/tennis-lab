@@ -9,19 +9,13 @@ from hashlib import sha256
 from itertools import pairwise
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Annotated, Any, Literal, get_args
+from typing import TYPE_CHECKING, Annotated, Any, Literal, get_args
 
 import numpy as np
 from numpy.typing import NDArray
 from pydantic import Field, StringConstraints
 
-from src.tasks.ball_detection.annotation.video import read_annotation
-from src.tasks.ball_detection.annotation.video.contracts import (
-    BallTarget,
-    VideoAnnotationInput,
-    VideoBallAnnotation,
-    VideoIdentity,
-)
+from src.tasks.ball_detection.video_identity import BallTarget, VideoIdentity
 from src.tasks.base.annotation.contracts import Document, canonical_bytes
 from src.tennis_scene.generate_dataset.manifest import ClipManifest
 from src.tennis_scene.match_layout import (
@@ -29,6 +23,12 @@ from src.tennis_scene.match_layout import (
     camera_filename,
     split_match_clip_id,
 )
+
+if TYPE_CHECKING:
+    from src.tasks.ball_detection.annotation.video.contracts import (
+        VideoAnnotationInput,
+        VideoBallAnnotation,
+    )
 
 PositionState = Literal[
     "observed", "interpolated", "candidate_supported", "estimated", "occlusion_estimated",
@@ -123,6 +123,10 @@ class MatchBallPositions(Document):
                 raise ValueError(f"{camera_id}: invalid source timeline")
 
     def saved_video_annotation(self, camera_id: str, expected: VideoAnnotationInput) -> VideoBallAnnotation:
+        from src.tasks.ball_detection.annotation.video.contracts import (
+            VideoBallAnnotation,
+        )
+
         stream = self.cameras[camera_id]
         rows = []
         for frame in stream.frames:
@@ -136,7 +140,7 @@ class MatchBallPositions(Document):
                 "occlusion": frame.occlusion, "position": position,
                 "break_before": frame.break_before, "notes": frame.notes,
             })
-        saved = VideoBallAnnotation.model_validate_json(canonical_bytes({
+        saved: VideoBallAnnotation = VideoBallAnnotation.model_validate_json(canonical_bytes({
             "schema_version": "video_ball_annotation.v3",
             "coordinate_system": "native_pixels_top_left_endpoint",
             "source": None if stream.source is None else stream.source.model_dump(mode="json"),
@@ -232,6 +236,8 @@ def export_video_ball_positions(
     expected_inputs: Mapping[str, VideoAnnotationInput] | None = None,
 ) -> Path:
     """Write completed saved annotation revisions on the registered match clip grid."""
+    from src.tasks.ball_detection.annotation.video import read_annotation
+
     clip = ClipManifest.load(layout.clip_dir(name))
     if revisions.keys() != set(clip.camera_ids):
         raise ValueError("Saved revisions must cover exactly the registered cameras")

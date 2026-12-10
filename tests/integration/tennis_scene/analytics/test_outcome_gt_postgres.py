@@ -5,8 +5,10 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from pathlib import Path
+from shutil import copyfile
 from typing import Any
 
+import numpy as np
 import pytest
 from sqlalchemy import Engine, func, select, update
 from sqlalchemy.exc import IntegrityError
@@ -15,6 +17,7 @@ from sqlalchemy.orm import Session
 from src.tennis_scene.analytics.__main__ import main
 from src.tennis_scene.analytics.db.models import (
     BallEvent,
+    Clip,
     Organization,
     PointOutcomeGtLabel,
     PointOutcomeGtRelease,
@@ -25,15 +28,20 @@ from src.tennis_scene.analytics.db.models import (
 from src.tennis_scene.analytics.ingest.match_reader import read_annotated_match
 from src.tennis_scene.analytics.ingest.score_adapter import ScoredVideo, read_scores
 from src.tennis_scene.analytics.input_policy import InputPolicy
+from src.tennis_scene.match_layout import MatchLayout
 from src.tennis_scene.match_manifest import generate_match_manifest
+from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from src.tennis_scene.point_outcomes import (
     outcome_annotation_sha256,
     point_sha256,
     read_match_point_outcomes,
     review_input_sha256,
 )
+from src.tennis_scene.schema import SceneResult
+from tests.support.tennis_scene.analytics_identity import make_identity_fixture
 from tests.support.tennis_scene.analytics_ingest import (
     IngestFixture,
+    digest,
     make_ingest_fixture,
     write_json,
 )
@@ -152,6 +160,159 @@ def _counts(db: Engine) -> tuple[int, ...]:
         )
 
 
+def _attach_scene_observations(layout: MatchLayout, clip_id: str) -> None:
+    directory = layout.clip_scene_dir(layout.clip_name(clip_id))
+    index_path = directory / "scene.json"
+    index = json.loads(index_path.read_bytes())
+    assembly = directory / "components/scene_assembly/fixture/scene_assembly.json"
+    assembly.parent.mkdir(parents=True)
+    columns = (
+        "court_kp",
+        "court_vis",
+        "player_position",
+        "player_yaw",
+        "player_valid",
+        "player_track_ids",
+        "player_kp_3d",
+        "player_kp_3d_vis",
+        "ball_3d",
+        "ball_3d_valid",
+    )
+    with np.load(
+        directory / "exports/adopted/scene.npz", allow_pickle=False
+    ) as archive:
+        scene = SceneResult(
+            num_frames=int(archive["num_frames"]),
+            fps=float(archive["fps"]),
+            width=30,
+            height=20,
+            player_smpl_valid=archive["player_valid"],
+            metadata={"dataset_clip_id": clip_id, "scene_schema_version": 2},
+            **{column: archive[column] for column in columns},
+        )
+    payload, arrays = ArtifactCodec(SceneResult).dump(scene, assembly.parent)
+    write_json(
+        assembly,
+        {
+            "node": "scene_assembly",
+            "artifact_id": "a" * 64,
+            "source_sha256": index["source_sha256"],
+            "output_schema": "scene_result",
+            "output_version": 2,
+            "payload": payload,
+            "arrays": arrays,
+            "dependencies": {},
+        },
+    )
+    reference = {
+        "path": assembly.relative_to(directory).as_posix(),
+        "artifact_id": "a" * 64,
+        "schema": "scene_result",
+        "version": 2,
+        "sha256": digest(assembly),
+    }
+    index["artifacts"]["scene_assembly"] = reference
+    event_reference = index["artifacts"]["event_detection"]
+    event_path = directory / event_reference["path"]
+    event = json.loads(event_path.read_bytes())
+    event["dependencies"]["scene"] = reference
+    for column in columns:
+        member = payload[column]["array"]
+        name = f"assembly-{member}"
+        copyfile(assembly.parent / member, event_path.parent / name)
+        event["payload"][column] = {"array": name}
+        event["arrays"][name] = arrays[member]
+    write_json(event_path, event)
+    event_reference["sha256"] = digest(event_path)
+    index["exports"]["scene"]["inputs"]["event_detection"] = event_reference
+    write_json(index_path, index)
+
+
+def test_store_preserves_missing_score_winner_and_winner_end(
+    postgres_db: Engine,
+    stored: _Stored,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    first, last = stored.document["points"][0], stored.document["points"][-1]
+    layout = stored.inputs.layout
+    last_name = layout.clip_name(last["clip_id"])
+    scores = layout.score_json
+    document = json.loads(scores.read_bytes())
+    document["scores"][last_name].update(status="auto", winner=None)
+    write_json(scores, document)
+    first["winner_side"] = None
+    last.update(match_point_key=None, winner_team=None, winner_consistency="conflict")
+    stored.write_annotations()
+    review = json.loads(layout.point_outcome_review_json.read_bytes())
+    write_json(layout.point_outcome_review_json, {**review, "rounds": []})
+    published = MatchLayout(
+        make_identity_fixture(
+            stored.inputs,
+            automatic_only=True,
+            rebuilt=True,
+            point_outcomes={
+                row["clip_id"]: json.loads(
+                    layout.ball_events_json(
+                        layout.clip_name(row["clip_id"])
+                    ).read_bytes()
+                )["point_outcome"]
+                for row in stored.inputs.clips
+            },
+        )
+    )
+    for row in stored.inputs.clips:
+        _attach_scene_observations(published, row["clip_id"])
+    generate_match_manifest(published.root)
+    ingest_args = {
+        "--match-directory": str(published.root),
+        "--manifest-sha256": digest(published.manifest_json),
+        "--owner-team": str(stored.owner),
+    }
+    ingested = _cli(
+        capsys,
+        "ingest",
+        *(item for pair in ingest_args.items() for item in pair),
+        "--mode",
+        "annotated_sequence",
+        "--clip-boundaries",
+        "observed",
+        "--sequence-terminal-mode",
+        "unconstrained",
+        "--sequence-rules",
+        "bounded_single_point",
+        "--sequence-identity",
+        "match_default",
+    )
+
+    result = _cli(
+        capsys,
+        *stored.store_args(
+            {**ingest_args, "--ingest-run": str(ingested["ingest_run_id"])}
+        ),
+    )
+
+    with postgres_db.connect() as connection:
+        stored_winners = {
+            row.clip_id: (row.winner_team, row.winner_side, row.terminal_cause)
+            for row in connection.execute(
+                select(
+                    Clip.clip_id,
+                    PointOutcomeGtLabel.winner_team,
+                    PointOutcomeGtLabel.winner_side,
+                    PointOutcomeGtLabel.terminal_cause,
+                )
+                .join(Clip, Clip.id == PointOutcomeGtLabel.clip_id)
+                .where(
+                    PointOutcomeGtLabel.release_id
+                    == result["point_outcome_gt_release_id"]
+                )
+            )
+        }
+    assert len(stored_winners) == len(stored.document["points"])
+    assert stored_winners[first["clip_id"]] == (first["winner_team"], None, "net_error")
+    assert stored_winners[last["clip_id"]] == (None, -1, "unknown")
+
+
 def test_store_is_idempotent_and_rejects_tampered_or_conflicting_gt(
     postgres_db: Engine, stored: _Stored, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -163,7 +324,9 @@ def test_store_is_idempotent_and_rejects_tampered_or_conflicting_gt(
     assert first["lineage"] == "same_release"
     clip_name = stored.video.clips[0].annotated_clip.clip.clip_name
     clip_id = stored.inputs.layout.clip_id(clip_name)
-    assert first["serve_observations_sha256"] == point_sha256({clip_id: {"e001": ("let", None)}})
+    assert first["serve_observations_sha256"] == point_sha256(
+        {clip_id: {"e001": ("let", None)}}
+    )
     assert first["serve_result_bases"] == {
         "selected_visual_observation": 1,
         "returned_after_bounce": 1,

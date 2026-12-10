@@ -7,6 +7,28 @@
 - 目録のSHA-256は `40b7c5c525150afdcd4a97f2c9cc321839c306b0d91065d66975ce113f6c21b9`。 `verify_match_manifest` で1,144ファイルを照合した（247秒）。物理ファイルはチェックサム一覧自身を含め1,145、公開ルートからの参照外ファイルとロックファイルは各0。元の目録・チェックサム一覧と人手入力を含む7ファイルも、開始時のSHA-256と一致した。
 - 既定モードと明示したAIモードは別々の専用PostgreSQLを作成した。両方で受領記録の状態 `removed` と、記録されたコンテナとボリュームの消去を `docker inspect` で照合した。
 
+## 人のレビューを保存した後の再開
+
+人が3ポイントの現在の判定を確認し、保存したレビューを公開側に置いた。実装 `21e2b5a8b601af27a146942a4248ad8b45ab8dbd` と同じ引数・環境・出力先で、共有キューから下記の試合コマンドを1回再実行した。`manifest: reused`、終了値0、入口の所要882.330秒。統計は `outputs/issue-4033/continuous-3clips-direct-21e2b5a8b6/statistics/reviewed_sequence/statistics.json` に保存した。 [再開ログと出力のハッシュ](reviewed-resume.json)
+
+| 分析の段 | 所要秒 | 結果 |
+| --- | ---: | --- |
+| スキーマ / 移行 | 3.856 / 4.201 | 専用DBに作成 |
+| 取り込み監査 | 5.489 | 前回の受領記録を再利用。秒数は前回の実行 |
+| 取り込み / 打者 / 幾何 / 選手ID | 4.567 / 8.850 / 5.156 / 4.511 | 再構築 |
+| 終了原因 / ポジショニング / 統計 | 5.579 / 4.978 / 16.101 | 完了 |
+
+| セル状態 | 人のレビュー後 | AIモードの参照 | 差 |
+| --- | ---: | ---: | ---: |
+| `complete` | 297 | 95 | +202 |
+| `partial` | 467 | 228 | +239 |
+| `unavailable` | 2,476 | 2,809 | −333 |
+| 計 | 3,240 | 3,132 | +108 |
+
+`outcome-gt.json` の `label_source_kinds` は `human_reviewed` が3件。統計の `outcome_gt_policy` と `input_policy` は同じ終了原因のダイジェストと、高信頼を要求する既定条件を記録した。2件の `point_results` は `terminal_cause_source: outcome_gt` と `outcome_gt_label_source_kind: human_reviewed` を持つ。1件は信頼度が `medium` のため `terminal_gt_below_min_confidence` で終了原因を保留した。
+
+公開目録の1,144件を再照合し、実行前後で変わった公開ファイルは `SHA256SUMS` だけだった。差分は人が保存したレビューの1行。公開側に保存されたレビューのバイト列、作業コピーの空のレビュー、再構成の進捗記録は一致した。元試合は36,606ファイルのメタデータと、目録・チェックサム一覧・人手入力を含む7ファイルのSHA-256が一致した。新しい専用DBのコンテナとボリュームの片付けを `docker inspect` で確かめた。
+
 ## 固定校正・多視点追跡の確認
 
 `prepare_geometry` は共有コートの再投影とドリフト、ボール由来の共有コート向き、固定校正のチェックサムを確かめる。AI注釈から公開まで、同じカメラ順・半回転・行列と、ボール注釈の参照を照合する。採用した選手の3D関節は、多視点候補の再投影と観測の支持条件で検査する。 [準備の実装](https://github.com/Motoki0705/tennis-lab/blob/21e2b5a8b601af27a146942a4248ad8b45ab8dbd/src/tennis_scene/pipeline/imports/external_ball_geometry.py#L125) · [多視点への入力照合](https://github.com/Motoki0705/tennis-lab/blob/21e2b5a8b601af27a146942a4248ad8b45ab8dbd/src/tennis_scene/match_pipeline/reconstruction.py#L127)

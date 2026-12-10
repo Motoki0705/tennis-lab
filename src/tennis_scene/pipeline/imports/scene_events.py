@@ -58,7 +58,7 @@ def verify_archive_extension(base: Path, derived: Path) -> int:
 
 
 def _base_v2_archive(store_root: Path, index: dict[str, Any], assembly: Any) -> Path:
-    """Resolve the immutable v2 scene archive from either a v2 or v3 adopted store."""
+    """Resolve the immutable v2 scene archive before or after event publication."""
     index_path = store_root / "scene.json"
     current_archive = Path(indexed_scene_path(index_path))
     export_inputs = index["exports"]["scene"]["inputs"]
@@ -67,7 +67,7 @@ def _base_v2_archive(store_root: Path, index: dict[str, Any], assembly: Any) -> 
     event_ref = index["artifacts"].get(EVENT_DETECTION)
     if (
         isinstance(event_ref, dict)
-        and (event_ref.get("schema"), event_ref.get("version")) == ("scene_result", 3)
+        and (event_ref.get("schema"), event_ref.get("version")) in {("scene_result", 3), ("scene_result", 4)}
         and export_inputs == {EVENT_DETECTION: event_ref}
     ):
         base_archive = Path(store_root / "exports" / str(assembly.artifact_id) / "scene.npz")
@@ -75,7 +75,7 @@ def _base_v2_archive(store_root: Path, index: dict[str, Any], assembly: Any) -> 
             raise ValueError(f"Missing immutable v2 scene export for replay: {base_archive}")
         verify_archive_extension(base_archive, current_archive)
         return base_archive
-    raise ValueError("Event replay requires an adopted SceneResult v2 assembly or v3 event export")
+    raise ValueError("Event replay requires an adopted SceneResult v2 assembly or v3/v4 event export")
 
 
 def replay_scene_events(

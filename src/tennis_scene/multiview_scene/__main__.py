@@ -274,7 +274,7 @@ def write_completion(
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "phase", choices=("prepare", "run", "report", "publish", "restore")
+        "phase", choices=("prepare", "run", "report")
     )
     parser.add_argument(
         "--dataset",
@@ -357,13 +357,6 @@ def main() -> int:
     if any(record.clip_id not in progress["clips"] for record in records):
         raise ValueError("Selected clips must be in the original batch record")
     with clip_store_lock(output):
-        if args.phase in {"publish", "restore"}:
-            from src.tennis_scene.multiview_scene.publication import change_publication
-
-            change_publication(
-                args.dataset, output, records, restore=args.phase == "restore"
-            )
-            return 0
         if args.phase == "report":
             write_completion(args, records, progress)
             return 0

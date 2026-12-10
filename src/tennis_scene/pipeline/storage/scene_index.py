@@ -62,6 +62,7 @@ def read_component_descriptor(root: Path, reference: Mapping[str, Any], *, node:
 def assert_current_component_lineage(
     document: dict[str, Any], root: Path, inputs: dict[str, Any], *,
     file_checksums: Mapping[Path, str] | None = None,
+    retained_files: set[Path] | None = None,
 ) -> set[str]:
     """Reject an old export even if its file checksum still matches."""
     artifacts = document.get("artifacts")
@@ -73,11 +74,16 @@ def assert_current_component_lineage(
     source_sha256 = str(document.get("source_sha256"))
 
     def check_arrays(reference: dict[str, Any], descriptor: dict[str, Any]) -> None:
-        if file_checksums is not None:
-            directory = (root / reference["path"]).parent
+        if retained_files is not None or file_checksums is not None:
+            metadata = root / reference["path"]
+            if retained_files is not None:
+                retained_files.add(metadata)
             for name, array in descriptor["arrays"].items():
-                if Path(name).name != name or file_checksums.get(directory / name) != array["sha256"]:
+                path = metadata.parent / name
+                if Path(name).name != name or (file_checksums is not None and file_checksums.get(path) != array["sha256"]):
                     raise ValueError(f"Component array checksum mismatch: {descriptor['node']}/{name}")
+                if retained_files is not None:
+                    retained_files.add(path)
 
     def check_retained(value: Any) -> None:
         if isinstance(value, dict):
@@ -110,7 +116,7 @@ def assert_current_component_lineage(
         descriptor = read_component_descriptor(root, reference, node=node, source_sha256=source_sha256)
         check_arrays(reference, descriptor)
         # A match inventory includes the base of the multiview import as well as the active export.
-        if file_checksums is not None and node == "multiview_scene_inputs":
+        if (file_checksums is not None or retained_files is not None) and node == "multiview_scene_inputs":
             pins = descriptor.get("identity", {}).get("pins", {})
             legacy = pins.get("legacy_scene")
             if not isinstance(legacy, dict) or not COMPONENT_REFERENCE_KEYS.issubset(legacy):

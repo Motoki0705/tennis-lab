@@ -1,0 +1,182 @@
+"""Snapshot human edits and generate synchronized media in a separate match."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+from dataclasses import replace
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from src.tasks.court_detection.geometry.video_shared.fit import SharedPaintConfig
+from src.tennis_scene.evaluation.match import EvaluationSplits, MatchEvaluationSplits
+from src.tennis_scene.human_annotation.export import (
+    ClipExportPlan,
+    ExportSettings,
+    encode_clip,
+    plan_clip_export,
+    publish_export,
+    verify_existing_export,
+)
+from src.tennis_scene.human_annotation.project import HumanAnnotationProject
+from src.tennis_scene.human_annotation.storage import (
+    load_annotation,
+    save_annotation,
+)
+from src.tennis_scene.match_layout import MatchLayout
+from src.utils.checksum import dual_sha256
+from src.utils.io import sync_directory, write_json_atomic
+from src.utils.video import probe_video_info
+
+from .progress import StageResult
+
+
+def input_snapshot(
+    layout: MatchLayout, selected: list[str] | None
+) -> tuple[HumanAnnotationProject, dict[str, str]]:
+    project, annotation_digest = load_annotation(layout)
+    paths = tuple(source.path for source in project.sources)
+    if layout.discover_camera_paths() != paths or not 3 <= len(paths) <= 5:
+        raise ValueError(
+            "Reconstruction requires 3–5 registered cameras in camera order"
+        )
+    by_key = {clip.clip_key: clip for clip in project.clips}
+    keys = list(by_key) if selected is None else selected
+    if not keys or len(set(keys)) != len(keys) or set(keys) - by_key.keys():
+        raise ValueError("Select distinct registered clip names")
+    minimum = SharedPaintConfig().min_clips_per_line
+    if len(keys) < minimum:
+        raise ValueError(f"Shared court fitting requires at least {minimum} clips")
+    project = replace(
+        project, clips=[clip for clip in project.clips if clip.clip_key in keys]
+    )
+    raw = tuple(
+        p for p in sorted(layout.raw_dir.rglob("*")) if not p.is_dir() or p.is_symlink()
+    )
+    files = {}
+    for path in (*layout.annotation_files, *raw):
+        relative = layout.relative(path)
+        if path.is_symlink() or not path.is_file():
+            raise ValueError(f"Match input must be a regular file: {relative}")
+        files[relative] = dual_sha256(path)
+    if load_annotation(layout)[1] != annotation_digest:
+        raise ValueError("Human annotations changed during match registration")
+    return project, files
+
+
+def prepare_inputs(
+    source: MatchLayout,
+    output: MatchLayout,
+    project: HumanAnnotationProject,
+    files: dict[str, str],
+) -> StageResult:
+    for relative, digest in files.items():
+        if not relative.startswith("raw/"):
+            continue
+        destination = output.root / relative
+        output.relative(destination)
+        if not destination.exists():
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            with TemporaryDirectory(prefix=".copy-", dir=output.root.parent) as staging:
+                temporary = Path(staging) / destination.name
+                shutil.copyfile(source.root / relative, temporary)
+                if dual_sha256(temporary) != digest:
+                    raise ValueError(f"Match input changed while copying: {relative}")
+                with temporary.open("rb") as stream:
+                    os.fsync(stream.fileno())
+                temporary.replace(destination)
+                sync_directory(destination.parent)
+        elif dual_sha256(destination) != digest:
+            raise ValueError(f"Copied match input changed: {relative}")
+
+    remapped = replace(
+        project,
+        sources=[
+            replace(camera, path=output.raw_video(camera.camera_id))
+            for camera in project.sources
+        ],
+    )
+    save_annotation(output, remapped, reuse_identical=True)
+    # An empty review supplies the normal AI-first reader contract.
+    # Its subsequent edits are independent of the reproduction ledger.
+    review = output.point_outcome_review_json
+    if not review.exists():
+        write_json_atomic(
+            review,
+            {
+                "schema_version": 1,
+                "created_by": "human",
+                "match_id": output.match_id,
+                "rounds": [],
+            },
+        )
+    output.evaluation_dir.mkdir(exist_ok=True)
+    splits = MatchEvaluationSplits(
+        schema_version=1,
+        match_id=output.match_id,
+        splits=EvaluationSplits(
+            train=[], val=[], test=[clip.clip_key for clip in project.clips]
+        ),
+    )
+    write_json_atomic(output.evaluation_splits_json, splits.model_dump(mode="json"))
+    return StageResult(
+        (
+            *output.annotation_files,
+            output.evaluation_splits_json,
+            *(output.root / p for p in files if p.startswith("raw/")),
+        )
+    )
+
+
+def media_plans(
+    layout: MatchLayout, settings: ExportSettings
+) -> tuple[ClipExportPlan, ...]:
+    project, _ = load_annotation(layout)
+    videos = tuple(probe_video_info(camera.path) for camera in project.sources)
+    return tuple(
+        plan_clip_export(project, videos, clip, settings) for clip in project.clips
+    )
+
+
+def export_media(
+    plan: ClipExportPlan,
+    settings: ExportSettings,
+    workspace: Path,
+) -> StageResult:
+    # Publish the export receipt before the rename to identify completed media on retry.
+    pin = workspace / f"{plan.clip_name}.json"
+    destination = plan.layout.clip_dir(plan.clip_name)
+    if verify_existing_export(plan, settings):
+        if not pin.is_file():
+            raise ValueError(
+                f"{plan.clip_name}: existing export lacks its build receipt"
+            )
+        media = json.loads(pin.read_text())
+        if any(
+            dual_sha256(destination / name) != digest for name, digest in media.items()
+        ):
+            raise ValueError(f"{plan.clip_name}: existing clip media changed")
+    else:
+        with TemporaryDirectory(prefix=".clip-", dir=workspace) as staging:
+            directory = Path(staging)
+            encode_clip(plan, directory, crf=settings.crf)
+            write_json_atomic(
+                pin,
+                {
+                    path.relative_to(directory).as_posix(): dual_sha256(path)
+                    for path in sorted(directory.rglob("*"))
+                    if path.is_file()
+                },
+            )
+            publish_export(directory, plan, overwrite=False)
+    return StageResult(
+        (
+            pin,
+            plan.layout.clip_json(plan.clip_name),
+            *(
+                plan.layout.clip_video(plan.clip_name, camera.camera_id)
+                for camera in plan.cameras
+            ),
+        )
+    )

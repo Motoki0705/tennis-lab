@@ -41,9 +41,7 @@ PUBLICATION = "external_ball_publication"
 SCHEMA = "external_ball_publication_v1"
 _RECEIPT_DIRECTORY = Path("updates") / "external_ball"
 _RECOVERY = (
-    "re-run the original publish command at the same source revision, "
-    "or run '.venv/bin/python -m src.tennis_scene.scripts.import_external_ball "
-    "restore --dataset <dataset> --video <video> --clip <clip>'."
+    "rerun the original src.tennis_scene.match_pipeline command to resume ball publication."
 )
 
 

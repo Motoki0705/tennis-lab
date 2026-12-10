@@ -1,0 +1,70 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "d364a03e47f40df9e047eb9adb17cdd1d682ec7ad7226363a88122292af56ec9",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/4182"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "c88e20baedbe44a884225928568f76b1",
+          "instruction": "Execute parent.delegate",
+          "operation": "start_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/4182"
+        }
+      ],
+      "reason": "# 親からの追加の文脈（#4182）\n\n## 基準\n\n- main を基準にする（#3989 はマージ済み。試合の配置と注釈の読み手は main にある）。この道具は注釈ファイルと映像を読むだけなので、#4126・#4180・#4181 の未マージのコードには依存させない。PR は main 向けに作る。\n\n## 今すぐ使える入力（読み取り専用）\n\n- (1) 旧来: `data/tennis_multiview/matches/match_001` の `clip_000`〜`clip_002`。\n- (2) 今回 `gpt-6.1-sol`: `.claude/worktrees/parent-3780-issue-4033-primary/outputs/issue-4033/continuous-3clips-direct-21e2b5a8b6/reconstruction/match_001`。ほかのワーカーが使っているので書き換えない。\n- 既に記録した (1) 対 (2) の数値（道具の出力の照合に使う）。ボール3Dの元になった位置のフレーム数は 356→263、561→541、1,516→972。`clip_002` の両方が位置を出したフレームの画素差は、cam0〜cam3 の順に中央値 0.39 / 0.33 / 0.35 / 2.54、95パーセンタイル 13.1 / 23.9 / 16.6 / 45.0、cam3 は935フレームの30.3%で10画素超。イベントの種類は3クリップとも一致（7、11、20件）、細分類は 6/7、10/11、15/20 が一致。数え方が違って一致しない場合は、違いの理由を報告する。\n\n## 後から届く入力\n\n- (3) `gpt-6.2-sol` と (4) `gpt-6.1-tera` は、子 #4181 のワーカーが実データで実行する。出力先の予定は `.claude/worktrees/parent-3780-issue-4181-primary/outputs/issue-4181/new-route-gpt-6.2-sol` と `.../new-route-gpt-6.1-tera`（中の配置は (2) と同じ）。注釈の段が終わった時点で注釈ファイルは読める。完成の時刻は未定（数時間後の見込み）。\n\n## このターンの進め方\n\n1. 道具を実装し、(1) と (2) の2種類で動作確認する（テスト、数値の照合、動画の形式と容量の確認）。\n2. PR を作り、ここまでを報告してターンを終える。(3) と (4) を待って止まり続けない。\n3. (3) と (4) ができたら、親が場所を伝えて再開を依頼する。そのとき4種類で12本を作る。\n\n## 動画の作り\n\n- 判断する人は、ボールの位置が数画素ずれているかを見たい。全体の映像は縮小してよいが、拡大表示は元の解像度の画素から作る。\n- 4種類の印は、重なっても見分けられるようにする（色と形、輪郭線）。色覚の違いがあっても区別できる組み合わせにする。\n- Artifact の1回の送信は合計 64 MiB まで、1ファイル 32 MiB まで。クリップごとに分けて送るので、1本 12 MiB 以下なら載せられる。\n- 表示の文字は、注釈が持つ値（英語の列挙名）をそのまま使ってよい。選手名などの個人情報は画面に入れない。\n\n## 書き方\n\n公開リポジトリなので、選手名・ペア名（`match.json` の `sides` の値を含む）・メールアドレス・ホームディレクトリの絶対パスを、Issue・PR・コメント・記録に書かない。パスは repo からの相対で書く。動画と静止画を Issue・PR・コメントに添付しない。確認していないことは未確認と書く。\n\n## 急ぎ\n\n人間は所要時間を気にしている。範囲を広げず、比較動画と比較表に絞る。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "8f0bcdeb839848b0ab02837dff8d16ef",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=ad3e4e41d5cb46a8ee058b94f8308c7bc2b3e333bc9160abc42b7da8798e7fa0; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "d8666728c5b04181b66c1d5107e797e8",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "064ccc340ee846d0b12084c6b3c30925",
+      "delegation": null,
+      "issue": 4182,
+      "parent": 3780,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-10T02:46:35.912736+00:00"
+      },
+      "recorded_at": "2026-12-10T02:46:35.912752+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

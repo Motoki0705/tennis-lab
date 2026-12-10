@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "runtime": {
+    "vllm_version": "0.34.0",
+    "dtype": "bfloat16",
+    "video_loader": "tennis_lab_presampled",
+    "limit_mm_per_prompt": {"image": 0, "audio": 0, "video": 2},
+    "max_model_len": 8192,
+    "max_num_seqs": 1,
+    "gpu_memory_utilization": 0.85,
+    "chat_template": "chat_template.jinja",
+    "tool_call_parser": "tennis_lab_qwen3_coder",
+    "reasoning_parser": "qwen3",
+    "enable_lora": {"bf16": false, "lora": true, "lora-training-base": true},
+    "max_lora_rank": 32
+  },
+  "models": {
+    "m2-base": {"a1_condition": "evaluation-greedy", "formats": ["bf16", "lora"]},
+    "m2-a1-e03": {"a1_condition": "evaluation-greedy", "formats": ["bf16", "lora"]},
+    "m2-mixed-e01": {"a1_condition": "default-greedy", "formats": ["bf16", "lora"]},
+    "m2-grpo-runA-e01": {
+      "a1_condition": "rl-run-a-training-sampling",
+      "formats": ["bf16", "lora", "lora-training-base"],
+      "enable_thinking": true,
+      "temperature": 0.7,
+      "top_p": 0.8,
+      "top_k": 20,
+      "max_new_tokens": 1024
+    }
+  }
+}

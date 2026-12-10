@@ -1,0 +1,7 @@
+Codex 注釈をクリップ書き出しの直後に移し、同じボール位置をコート向きの判定と三角測量に使うようにしました。試合の観測計画からニューラルネットのボール検出を外し、勝者と決定打のコート側は向きの確定後に変換します。変更前の依存調査と進捗は #4181 に記録しました。 [依存調査](https://github.com/Motoki0705/tennis-lab/issues/4181#issuecomment-7573218700) · [実装と実行状況](https://github.com/Motoki0705/tennis-lab/issues/4181#issuecomment-7573555860)
+
+`937a6f9f7` で試合入口とボール3D公開の11件、共有コート向きの回帰6件、Ruff と mypy が合格しました。push 前の規約テストは SQLAlchemy が不足して初回の収集で停止したため、比較元と同じ依存を指定して独立ジョブで再実行中です。合格後、#4126 のブランチ向けにドラフト PR を作ります。
+
+`gpt-6.2-sol` / `max` の3クリップ実行は共有GPUキューに登録済みです。実データの結果はまだ未確認です。指定された `gpt-6.1-tera` は実機の Codex CLI が拒否しました。CLI の一覧にある `gpt-6.1-terra` を使って進めてよいか、親の判断が必要です。 [CLI の確認結果](https://github.com/Motoki0705/tennis-lab/issues/4181#issuecomment-7573296629)
+
+PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"local","job_ids":["20261210T030502Z_f27dea941b40_i4181-prepush-937a6f9f7"]},"pr":null,"head":"937a6f9f7daf230b6776e17a11cdf010455c5683","verification":[{"status":"passed","summary":"試合入口・ボール3D公開11件、共有コート向きの回帰6件、pre-commitのRuffとmypyに合格"},{"status":"failed","summary":"初回のpush前規約テストはSQLAlchemyが無く収集で停止。比較元と同じ依存を指定した再実行が進行中"},{"status":"failed","summary":"実機Codex CLIはgpt-6.1-teraを終了値1で拒否。CLI一覧にあるgpt-6.1-terraの採用は親判断待ち"},{"status":"not_run","summary":"gpt-6.2-solの実データ実行は共有キューに登録済み。jobは0-8203128220081745130_2026-12-10T03-02-59-918254869Z_143668_i4181-gpt-6-2-sol.job"}]}

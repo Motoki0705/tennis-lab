@@ -3,7 +3,56 @@
 同期済みの固定カメラ動画から、camera-local CourtV2観測、人物・球の2D観測、三角測量、
 GVHMRの身体復元を組み合わせてSceneResultを作ります。根拠不足は欠測または理由付き失敗として保存します。
 
-## 標準経路
+## 試合を追加する
+
+1. `data/tennis_multiview/matches/match_NNN/raw/` に `cam0.mp4` から順に元映像を置きます。
+   [Human Annotation](human_annotation/README.md) で同期、ポイント区間、スコアを保存します。
+   試合の入力は `match.json`、`raw/`、`human_annotation/{sync,clips,score}.json` です。
+2. 同じ試合 ID を持つ別の出力先を指定し、次のコマンドを共有 training queue に登録します。
+   `--players-per-side` はシングルスで1、ダブルスで2です。
+
+   ```bash
+   .venv/bin/python -m src.tennis_scene.match_pipeline \
+     data/tennis_multiview/matches/match_002 \
+     --output outputs/reconstruction/match_002 --players-per-side 2
+   ```
+
+   映像は3〜5視点です。元映像の FPS または解像度が混在する場合は
+   `--export-fps` または `--export-width` と `--export-height` を指定します。
+   固定済みモデルと DINO の CUDA 拡張は[導入案内](../../docs/installation/README.ja.md#dino-cuda-extension)に従います。
+   別の場所に導入したモデル実装は `--external-assets` で指定できます。
+   AI 注釈には `worker-decision.toml` で指定した Codex のモデルと effort を使います。
+   同一の試合ルートに元映像もコピーするため、出力先に元映像と全段の成果物を置ける容量が必要です。
+   `--annotation-parallel` は同時に注釈するクリップの上限です。既定は3です。
+   `--clip clip_NNN` を繰り返すと、選んだ区間だけを含む別の試合出力を作ります。
+   共有コートの白線を3クリップ以上で照合するため、試合に含める区間は3件以上必要です。
+
+3. `match_manifest verify` で `manifest.json` と `SHA256SUMS` を検証します。
+   [終了原因レビュー](human_annotation/README.md#ポイント終了原因の確認)で映像と AI 推定を照合します。
+   レビュー前は `ai_annotation/ball_events/clip_NNN.json` の推定が使われます。レビュー後は
+   `human_annotation/point_outcome_review.json` の変更を読み込み時に合成します。レビューに伴う目録の更新は同じ手順に含まれます。
+4. [Web の試合取り込み](../tennis_web/deployment/build-match.sh)に生成した試合ディレクトリを渡します。
+   分析用DBもまとめて準備する場合は[分析の試合準備](analytics/README.md#audit-the-fact-ledger)を参照します。
+   `evaluation/splits.json` の初期区分は全クリップを `test` にします。
+   独立した評価ラベルを用意している場合は、対応する試合の `evaluation/` に登録します。
+
+入口は同期クリップを書き出して検証し、共有コート、コート向き、人物観測、3D候補、時間追跡と選手選別、
+身体復元、ボール2Dと詳細イベントのAI注釈、ボール3D、SceneResult、選手ID、試合目録まで実行します。
+Codex は1クリップの全視点を1回で見て、[注釈の定義](match_pipeline/ai_annotation_schema.md)に沿ってボール、イベントとポイントの結果を推定します。
+人のスコアの勝者は、推定後に整合性の記録に使います。
+
+出力先の隣の `.match_NNN-build/progress.json` に段の状態、失敗理由、所要、Codex のモデルと利用量を記録します。
+注釈が失敗した場合は途中の出力を引き継いで1回再試行します。2回とも失敗したクリップがあれば、全クリップの注釈を試みた後に理由を表示して停止します。
+途中の出力と実行ログは `.match_NNN-build/ai_annotation/` で確認できます。
+中断した場合は同じコマンドを再実行します。完成済みの段は入力と成果物のチェックサムが一致した場合に再利用します。
+元映像、人の編集、設定または実装が変わった場合は新しい出力先を指定します。
+共有コートとドリフトの検証を全クリップ・全視点に適用してから、Codex の注釈に進みます。
+試合の完成時は、作業ディレクトリから採用中の索引が参照する世代を目録にまとめ、完成した試合ディレクトリを一度に公開します。
+中断からの再開に必要な途中の世代とロックは作業ディレクトリに残ります。
+段ごとの期限は既定で4時間です。`TENNIS_MATCH_STAGE_TIMEOUT_SECONDS` で変更できます。
+AI注釈は試行ごとにこの期限を適用します。ほかの段では期限超過時に終了値124と段・理由を `.match_NNN-build/timeouts/` に記録します。
+
+## クリップ単位のモデル評価
 
 1. 各cameraのframe 0だけをKP＋LINE共同推定し、固定コートの初期校正を作る。
 2. 全画面の人物検出にpose・外観特徴を付けて追跡し、コート座標で選手を選別する。各camera/frameの検出点と観測maskを保存する。
@@ -13,7 +62,7 @@ GVHMRの身体復元を組み合わせてSceneResultを作ります。根拠不�
 6. GVHMRの関節姿勢を保ち、三角測量COCO17へ位置・yawを時系列で配置。
 7. 元動画の時間軸でSceneResult、品質mask、診断を保存。
 
-既定の通常モデル経路はCourt・人物・球の手動入力を要求しません。
+単一クリップのモデル評価は Court・人物・球を自動で推定します。
 `ball_detection.method=gpt_annotation`では白紙注釈・自動継続・保存済みv3の再読込・固定幾何の
 三角測量・任意dataset公開を一連で実行できます。[利用と復旧](pipeline/direct_annotation/README.ja.md)を参照してください。
 
@@ -64,7 +113,7 @@ storeの採用済みartifactは読み取り専用のHTML galleryで確認でき�
 source・採用artifactの依存・欠損区間・同frameのRGB/2D/3Dを確認する画面と、
 `--serve --port 8903`での起動方法は[visualization/review/README.md](visualization/review/README.md)を参照してください。
 
-## 登録済みvideoの一括再構成
+## 登録済みクリップでのモデル一括評価
 
 `run_video_batch`は指定した試合の書き出し済みclipを1つの
 `ExecutionPlan`へまとめます。モデルを段階ごとに共有し、各推論はclip・cameraごとの
@@ -77,7 +126,7 @@ source・採用artifactの依存・欠損区間・同frameのRGB/2D/3Dを確認�
 
 | 用途 | `court_side.evidence` | `ball_detection.enabled` | `ball_reconstruction.enabled` |
 |---|---|---|---|
-| プレーヤーのみの本番 | `player` | `false` | `false` |
+| プレーヤーのみのモデル評価 | `player` | `false` | `false` |
 | ボール推論・再構成も含むbenchmark | `player` | `true` | `true` |
 
 ボールありでX3D/CSN＋DPT T32を使う場合は`pipeline_config=pipeline_x3d_dpt`も指定します。
