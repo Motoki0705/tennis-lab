@@ -24,6 +24,11 @@ from src.tasks.court_detection.geometry.video_shared.candidates import (
 from src.tasks.court_detection.inference import regions
 from src.tennis_scene.analytics.ingest.match_reader import read_annotated_match
 from src.tennis_scene.analytics.match_build.build import PolicyChoice
+from src.tennis_scene.analytics.player_observations.candidates import build_observations
+from src.tennis_scene.analytics.player_observations.inputs import (
+    FrozenInputs as AnalyticsInputs,
+)
+from src.tennis_scene.analytics.point_outcome.sequence.match import observe_match
 from src.tennis_scene.ball_events.annotation import read_event_annotation
 from src.tennis_scene.ball_positions import MatchBallPositions
 from src.tennis_scene.human_annotation.point_outcome_review import build_review
@@ -895,6 +900,19 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
         )
         inventory = read_match_inventory(match)
         inventory.verify_file(output.point_outcome_review_json)
+        # Run the real observation builders used by annotated sequence ingestion.
+        inputs = AnalyticsInputs.read(match)
+        identity = inputs.identity("match_default")
+        observed = observe_match(inputs, identity, boundaries="observed", opening="unknown")
+        assert observed.match.setup.discipline == "singles"
+        for roster_only in (False, True):
+            players = build_observations(
+                inputs, identity, opening_a_end=1, roster_only=roster_only
+            )
+            assert [row["clip_id"] for row in players["points"]] == [
+                output.clip_id(name) for name in CLIPS
+            ]
+            assert len(players["identity"]["registry_ids"]) == 2
         review = read_match_point_outcomes(output)
         analytics_calls.append(inventory.reconstruction_checksums_sha256)
         return {"status": "complete" if review.review.rounds else "waiting_for_input"}
@@ -945,8 +963,21 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
     assert current.checksums_sha256 != original_inventory.checksums_sha256
     assert analytics_calls == [original_inventory.reconstruction_checksums_sha256] * 2
 
-    output.clip_video(CLIP, "cam2").write_bytes(b"changed")
-    assert command.main(analytics_args) == 1
+    changed_count = analytics_args.copy()
+    changed_count[changed_count.index("--players-per-side") + 1] = "2"
+    caplog.clear()
+    assert command.main(changed_count) == 1
+    assert "Match build inputs or settings changed. Choose a new output." in caplog.text
+    assert "manifest: reused" not in capsys.readouterr().out
+    assert len(analytics_calls) == 2
+
+    synced_media = output.clip_video(CLIP, "cam2")
+    original_media = synced_media.read_bytes()
+    synced_media.write_bytes(b"changed")
+    try:
+        assert command.main(analytics_args) == 1
+    finally:
+        synced_media.write_bytes(original_media)
     assert len(analytics_calls) == 2
     assert attempts == {CLIP: 3, CLIPS[1]: 2, CLIPS[2]: 1}
 

@@ -241,6 +241,34 @@ def test_score_and_visual_side_hints_cannot_change_candidates() -> None:
     )
 
 
+def test_singles_roster_resolves_the_server_and_receiver_on_opposite_ends() -> None:
+    original = _window()
+    players = original.scene.players
+    tracks = [0, 2]
+    assert players.track_ids is not None and original.placed is not None
+    singles = replace(
+        original,
+        scene=replace(
+            original.scene,
+            players=PlayerEvidence(
+                players.positions[tracks], players.valid[tracks], players.track_ids[tracks]
+            ),
+        ),
+        identities=[
+            replace(original.identities[slot], local_index=index)
+            for index, slot in enumerate(tracks)
+        ],
+        placed=original.placed[tracks],
+    )
+    teams, _ = _opening_anchor(singles, 1, automatic=False)
+    assert teams == {"player_02": "A", "player_01": "B"}
+    observations = point_candidates(singles, teams, automatic=False)["observations"]
+    for field, player in (("server_player", "player_02"), ("receiver", "player_01")):
+        assert observations[field]["status"] == "resolved"
+        [candidate] = observations[field]["candidates"]
+        assert candidate["value"] == player
+
+
 def test_roster_only_keeps_pair_ends_without_contact_votes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
