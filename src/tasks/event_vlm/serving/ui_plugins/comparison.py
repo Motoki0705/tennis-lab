@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+from collections.abc import Sequence
 from typing import Any
 
 A1_DATASET = "event-vlm-sft-v1"
@@ -21,6 +22,10 @@ OPTIONS: dict[str, tuple[str, dict[str, bool | str]]] = {
 }
 
 
+def includes_replay(models: Sequence[str]) -> bool:
+    return any(model in REPLAY_IDS for model in models)
+
+
 def _request(model_id: str, command: str) -> dict[str, Any]:
     return {
         "model": model_id,
@@ -30,7 +35,7 @@ def _request(model_id: str, command: str) -> dict[str, Any]:
 
 
 def sample_request(
-    model_id: str, command: str
+    model_id: str, command: str, *, selected_models: Sequence[str] = ()
 ) -> tuple[dict[str, Any], tuple[str, ...]]:
     """Return the gateway request and conditions unsupported by a replay."""
     parts = command.split()
@@ -75,9 +80,12 @@ def sample_request(
         explicit.append(f"{label}={value}")
 
     request = _request(model_id, f"/sample {dataset} {split} {sample_id}")
+    if split == "train" and includes_replay((*selected_models, model_id)):
+        raise ValueError(
+            "M4・M5 のリプレイは A1 の val のみ選べます。"
+            "train を比較するにはリプレイを外してください。"
+        )
     if model_id in REPLAY_IDS:
-        if split != "val":
-            raise ValueError("M4・M5 のリプレイは A1 の val のみ選べます。")
         return request, tuple(explicit)
     if overrides:
         request["tennis_lab"] = overrides

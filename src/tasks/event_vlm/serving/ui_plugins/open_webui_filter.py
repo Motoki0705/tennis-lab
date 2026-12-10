@@ -1,6 +1,6 @@
 """
 title: Event VLM Comparison
-version: 1.1.0
+version: 1.1.1
 """
 
 from collections.abc import Awaitable, Callable
@@ -9,12 +9,18 @@ from typing import Any
 from src.tasks.event_vlm.serving.ui_plugins.comparison import (
     PICKER_COMMAND,
     condition_text,
+    includes_replay,
     preview_urls,
     sample_request,
     served_weight_text,
 )
 
 REPLAY_OVERRIDES = "event_vlm_replay_overrides"
+
+
+def _selected_models(metadata: dict[str, Any] | None) -> tuple[str, ...]:
+    user_message = (metadata or {}).get("user_message") or {}
+    return tuple(user_message.get("models") or ())
 
 
 class Filter:
@@ -37,7 +43,10 @@ class Filter:
             content = content[0].get("text")
         if message["role"] != "user" or not isinstance(content, str):
             raise ValueError("サンプル指定は /event-vlm のフォームから送ってください。")
-        payload, unsupported = sample_request(body["model"], content)
+        models = _selected_models(__metadata__) or _selected_models(metadata)
+        payload, unsupported = sample_request(
+            body["model"], content, selected_models=models
+        )
         if unsupported and __metadata__ is None:
             raise ValueError(
                 "リプレイの条件を表示できません。評価既定を選んでください。"
@@ -70,12 +79,14 @@ class Filter:
                         "message": "gateway のサンプル選択画面の URL が無効です。"
                     }
                 }
-            models = ((__metadata__ or {}).get("user_message") or {}).get("models")
+            models = _selected_models(__metadata__)
             if models and __model__["id"] in models and __model__["id"] != models[0]:
                 event["choices"][0]["delta"]["content"] = (
                     "サンプル選択画面は先頭のモデル列にあります。"
                 )
             else:
+                if includes_replay((*models, __model__["id"])):
+                    location += "?replay=1"
                 await __event_emitter__(
                     {"type": "embeds", "data": {"embeds": [location]}}
                 )

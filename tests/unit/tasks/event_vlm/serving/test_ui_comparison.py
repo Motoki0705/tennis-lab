@@ -224,43 +224,70 @@ async def _ignore(_: dict[str, Any]) -> None:
 
 
 @pytest.mark.parametrize(
-    ("models", "location", "embedded"),
+    ("model_id", "models", "location", "suffix"),
     [
-        (["m2-a1-e03", "m5-replay"], GATEWAY + "/samples", True),
-        (["m5-replay", "m2-a1-e03"], GATEWAY + "/samples", False),
-        (["m2-a1-e03"], "http://127.0.0.1:9000/samples", False),
+        ("m2-a1-e03", ["m2-a1-e03", "m5-replay"], GATEWAY + "/samples", "?replay=1"),
+        ("m4-replay", [], GATEWAY + "/samples", "?replay=1"),
+        ("m2-a1-e03", ["m2-a1-e03", "m2-base"], GATEWAY + "/samples", ""),
+        ("m2-a1-e03", ["m5-replay", "m2-a1-e03"], GATEWAY + "/samples", None),
+        ("m2-a1-e03", ["m2-a1-e03"], "http://127.0.0.1:9000/samples", None),
     ],
 )
 def test_picker_embeds_only_the_registered_gateway_in_the_first_model_column(
-    models: list[str], location: str, embedded: bool
+    model_id: str, models: list[str], location: str, suffix: str | None
 ) -> None:
     received: list[dict[str, Any]] = []
 
     async def emit(message: dict[str, Any]) -> None:
         received.append(message)
 
-    command, overrides = sample_request("m2-a1-e03", " /samples ")
+    command, overrides = sample_request(model_id, " /samples ")
     assert not overrides and command["messages"] == [
         {"role": "user", "content": "/samples"}
     ]
     event = {
-        "model": "m2-a1-e03",
+        "model": model_id,
         "choices": [{"delta": {"content": "サンプルを選ぶ"}, "finish_reason": "stop"}],
         "tennis_lab_picker": location,
     }
     result = asyncio.run(
-        Filter().stream(event, _model(), emit, {"user_message": {"models": models}})
+        Filter().stream(
+            event, _model(model_id), emit, {"user_message": {"models": models}}
+        )
     )
-    if embedded:
+    if suffix is not None:
         assert received == [
-            {"type": "embeds", "data": {"embeds": [GATEWAY + "/samples"]}}
+            {"type": "embeds", "data": {"embeds": [GATEWAY + "/samples" + suffix]}}
         ]
     else:
         assert not received
     if location != GATEWAY + "/samples":
         assert "URL が無効" in result["error"]["message"]
-    elif not embedded:
+    elif suffix is None:
         assert "先頭のモデル列" in result["choices"][0]["delta"]["content"]
+
+
+def test_filter_uses_current_comparison_before_forwarding_a_train_sample() -> None:
+    live = "m2-a1-e03"
+    replay = "m4-replay"
+    command = {"role": "user", "content": "/sample train event-1"}
+    plugin = Filter()
+
+    # A train selection from an earlier live-only picker can arrive after adding a replay.
+    current = {"user_message": {"models": [live, replay]}}
+    for model_id in (live, replay):
+        with pytest.raises(ValueError, match="train を比較するにはリプレイを外して"):
+            asyncio.run(
+                plugin.request({"model": model_id, "messages": [command]}, current)
+            )
+
+    current["user_message"]["models"] = [live, "m2-base"]
+    forwarded = asyncio.run(
+        plugin.request({"model": live, "messages": [command]}, current)
+    )
+    assert forwarded["messages"] == [
+        {"role": "user", "content": "/sample event-vlm-sft-v1 train event-1"}
+    ]
 
 
 @pytest.mark.parametrize(

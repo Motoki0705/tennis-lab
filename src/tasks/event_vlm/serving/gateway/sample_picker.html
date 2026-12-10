@@ -23,6 +23,7 @@
 </style>
 <main>
   <h1>サンプルを選ぶ</h1>
+  <p id="split-notice" hidden>リプレイを含む比較は val に対応しています。train を比較するには、比較対象からリプレイを外して選択画面を開き直してください。</p>
   <div class="fields">
     <label>split <select id="split"></select></label>
     <label>種目 <select id="sport"></select></label>
@@ -52,7 +53,12 @@
   const sources = {oracle_gt: '人手の時刻', upstream_pred: '上流検出の時刻', web_annotation: 'Web 注釈'};
   const parentOrigin = document.referrer ? new URL(document.referrer).origin : null;
   const embedded = window.parent !== window && parentOrigin;
-  const events = () => catalog.splits[split.value]?.[sport.value]?.[clip.value] ?? [];
+  const includesReplay = new URLSearchParams(window.location.search).get('replay') === '1';
+  const splits = Object.keys(catalog.splits).filter(id => !includesReplay || id === 'val');
+  document.getElementById('split-notice').hidden = !includesReplay;
+  const events = () => splits.includes(split.value)
+    ? catalog.splits[split.value]?.[sport.value]?.[clip.value] ?? []
+    : [];
   const selected = () => events().find(event => event.sample_id === eventList.value);
 
   function setOptions(control, options, placeholder) {
@@ -106,7 +112,7 @@
   clip.addEventListener('change', () => showEvents());
   hideLabels.addEventListener('change', () => showEvents(eventList.value));
   eventList.addEventListener('change', updateCompare);
-  setOptions(split, Object.keys(catalog.splits).map(id => [id, id]), 'split を選択');
+  setOptions(split, splits.map(id => [id, id]), 'split を選択');
   showSports();
 
   if (embedded) {
