@@ -17,6 +17,8 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
+import src.tennis_scene.configuration.pipeline as pipeline_configuration
+import src.tennis_scene.pipeline.recipes.assets as assets
 from src.tasks.base.annotation.workers.processes import open_pidfd
 from src.tasks.court_detection.geometry.video_shared.candidates import (
     read_frozen_candidates,
@@ -26,7 +28,6 @@ from src.tennis_scene.analytics.ingest.match_reader import read_annotated_match
 from src.tennis_scene.analytics.match_build.build import PolicyChoice
 from src.tennis_scene.ball_events.annotation import read_event_annotation
 from src.tennis_scene.ball_positions import MatchBallPositions
-from src.tennis_scene.configuration import pipeline as pipeline_configuration
 from src.tennis_scene.human_annotation.point_outcome_review import build_review
 from src.tennis_scene.human_annotation.project import (
     Clip,
@@ -68,7 +69,6 @@ from src.tennis_scene.pipeline.imports import external_ball_geometry
 from src.tennis_scene.pipeline.orchestration.identity_publication import (
     publish_tracked_video,
 )
-from src.tennis_scene.pipeline.recipes import assets
 from src.tennis_scene.pipeline.runtime.errors import ReconstructionUnavailable
 from src.tennis_scene.pipeline.runtime.execution_plan import (
     ClipExecution,
