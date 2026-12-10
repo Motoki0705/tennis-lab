@@ -1,0 +1,70 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "91055ca4bb8c8d5b3c3e812e207e00b7922d1b1933417eca96e87b42f02cdfc3",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/3911"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "ed8916da0fea4db58370921e2ce04223",
+          "instruction": "Execute parent.review-request",
+          "operation": "review",
+          "summary": "parent.review-request",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/3911, https://github.com/Motoki0705/tennis-lab/pull/4264"
+        }
+      ],
+      "reason": "#4222 の受入条件7件について、PR本文・証拠（E: worktree outputs の event_vlm/serving/issue-4222/gpu-3/・gpu-4/）・JSONL を担当親が照合した。\n- 添付動画: データセット外の合成 MP4 を添付し、M2 の4モデルが学習プロンプトで回答し、続けて自由プロンプトで2往復目に答えた（four-model-follow-up.png）。\n- 文脈: 4モデルとも、2往復目の messages に元動画・最初の質問・そのモデル自身の回答が入っている（verified-histories.json、requests.jsonl）。\n- 入力設定: 既定 17フレーム・640×360・2,513 token、変更後 5フレーム・320×180・226 token（accepted-inputs.json）。プレビューは cam0 つき。\n- 学習プロンプトの同値: Web A1 val GRW4OUknRwg…/e010 を添付した経路とデータセット経路で、本文・動画データ・token ID 列が一致（web-parity.json）。token ID 列の SHA-256 a5e18693… は #4221 の固定 golden と同じ。\n- エラー: 8,192 token 超過は生成前に止まり（render 400、generation なし）、理由と調整を表示。2本目の動画、M4・M5 の自由会話も拒否表示（token-error.png、second-video-error.png、m4-m5-error.png）。\n- 記録: 各回答に動画 SHA-256・入力設定・プロンプト種別・思考・生成条件・来歴を表示し、JSONL に記録。\n- テスト: 関連342件、push 前の規約テスト272件、pre-commit が通過（ワーカー報告）。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "47cfafa022b74be7aec2d8e2b68cf985",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.review-request; artifact=operation judgement; content_sha256=dda06bc6c95c73d2c31c35bc3cba502edbcb9aade5fba6ddc781ca4df2c8ac12; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "f1f733005fd0462cb0fe3bd001084985",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "95eaf242e070442c9f93c682715380d7",
+      "delegation": null,
+      "issue": null,
+      "parent": 3911,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": "2088596ccdb7483e93ebbf74784bfb50"
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-10T13:33:59.777819+00:00"
+      },
+      "recorded_at": "2026-12-10T13:33:59.777838+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}
