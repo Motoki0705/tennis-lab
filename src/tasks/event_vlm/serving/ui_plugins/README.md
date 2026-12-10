@@ -25,29 +25,41 @@ uv pip check --python "$WEBUI_ENV/bin/python"
 
 ## 2. gateway を起動する
 
-`REPLAYS` に配置済みリプレイの親ディレクトリを指定します。例では E: の
-storage tier を使います。下のコマンドで `engine.json` と `gateway.json` を用意します。
+`MIRROR` に登録済みの `ckpt/` と `data/` がある E: の正本の絶対パスを指定します。
+`REPLAYS` には配置済みリプレイの親ディレクトリの絶対パスを指定します。
+下のコマンドで `engine.json` と `gateway.json` を用意します。
 gateway は vLLM の準備が出来る前から起動できるので、UI の設定を先に済ませられます。
 
 ```bash
 RUN_ROOT="$PWD/outputs/event_vlm/serving/open-webui"
 REGISTRY="$PWD/src/tasks/event_vlm/serving/registry/mvp.json"
-MIRROR="$(tl storage-tier scan | jq -er '.mirror | strings | select(startswith("/"))')"
+MIRROR=/abs/path/to/tennis-lab-mirror
 REPLAYS=/abs/path/to/replays
 
-jq -n --arg registry "$REGISTRY" --arg ckpt "$MIRROR/ckpt" \
-  '{schema_version:1, registry:$registry, checkpoint_root:$ckpt}' \
-  > "$RUN_ROOT/engine.json"
+(
+  set -euo pipefail
+  if [[ "$MIRROR" != /* || ! -d "$MIRROR/ckpt" || ! -d "$MIRROR/data/event_vlm" ]]; then
+    printf 'MIRROR に登録済み ckpt/ と data/event_vlm/ のある絶対パスを指定してください。\n' >&2
+    exit 1
+  fi
+  if [[ "$REPLAYS" != /* || ! -r "$REPLAYS/m4/raw.jsonl" || ! -r "$REPLAYS/m5/raw.jsonl" ]]; then
+    printf 'REPLAYS に M4・M5 の raw.jsonl が揃った絶対パスを指定してください。\n' >&2
+    exit 1
+  fi
+  jq -n --arg registry "$REGISTRY" --arg ckpt "$MIRROR/ckpt" \
+    '{schema_version:1, registry:$registry, checkpoint_root:$ckpt}' \
+    > "$RUN_ROOT/engine.json"
 
-jq --arg data "$MIRROR/data" --arg replays "$REPLAYS" \
-  --arg run "$RUN_ROOT" --arg knowledge "$PWD/knowledge" \
-  '. + {port:8000, data_root:$data, a1_inputs:($data+"/event_vlm"),
-        knowledge_root:$knowledge, replay_root:$replays,
-        lease:($run+"/engine-ready.json"), journal:($run+"/requests.jsonl"),
-        previews:($run+"/previews")}' \
-  "$RUN_ROOT/engine.json" > "$RUN_ROOT/gateway.json"
+  jq --arg data "$MIRROR/data" --arg replays "$REPLAYS" \
+    --arg run "$RUN_ROOT" --arg knowledge "$PWD/knowledge" \
+    '. + {port:8000, data_root:$data, a1_inputs:($data+"/event_vlm"),
+          knowledge_root:$knowledge, replay_root:$replays,
+          lease:($run+"/engine-ready.json"), journal:($run+"/requests.jsonl"),
+          previews:($run+"/previews")}' \
+    "$RUN_ROOT/engine.json" > "$RUN_ROOT/gateway.json"
 
-.venv/bin/python -m src.tasks.event_vlm.serving.gateway --config "$RUN_ROOT/gateway.json"
+  .venv/bin/python -m src.tasks.event_vlm.serving.gateway --config "$RUN_ROOT/gateway.json"
+)
 ```
 
 ## 3. Open WebUI を接続する
@@ -90,17 +102,38 @@ RUN_ROOT="$PWD/outputs/event_vlm/serving/open-webui"
   --gateway-config "$RUN_ROOT/gateway.json" install --email event-vlm@example.test
 ```
 
+プラグインを更新した場合は `install` を再実行して、新しい比較を送信します。
+
 ## 4. vLLM を予約して比較する
 
-共有 training queue で、ひとつの vLLM プロセスに4モデルを登録します。オプションの
-`--duration` は重みの照合と起動も含む秒数です。`engine-ready.json` が出てから
-M2 の比較を送信してください。制限時間で止まった場合は同じコマンドで予約し直します。
+別端末のリポジトリルートで、共有 training queue のワーカーを確認してから予約します。
+未起動ならリポジトリにある CLI で起動します。WSL2 では物理 D: を `/mnt/d` に
+マウントし、入場に必要な空き容量を用意します。
+[D: の容量保護](../../../../../.agents/ops/d_capacity/README.md)
 
 ```bash
-.venv/bin/python -m src.tasks.event_vlm.serving.engine enqueue \
-  --plan "$RUN_ROOT/engine.json" --lease "$RUN_ROOT/engine-ready.json" \
-  --duration 600 --port 8001
+(
+  set -euo pipefail
+  RUN_ROOT="$PWD/outputs/event_vlm/serving/open-webui"
+  queue_git_dir="$(git rev-parse --path-format=absolute --git-common-dir)"
+  export TRAINING_QUEUE_DIR="$(dirname "$queue_git_dir")/.training_queue"
+  QUEUE=.agents/skills/training-queue/scripts/training_queue.sh
+  queue_status="$(bash "$QUEUE" status)"
+  if ! grep -q '^worker: RUNNING' <<< "$queue_status"; then
+    bash "$QUEUE" start --idle-timeout 2147483647
+  fi
+  queue_status="$(bash "$QUEUE" status)"
+  printf '%s\n' "$queue_status"
+  grep -q '^worker: RUNNING' <<< "$queue_status" || exit 1
+  .venv/bin/python -m src.tasks.event_vlm.serving.engine enqueue \
+    --plan "$RUN_ROOT/engine.json" --lease "$RUN_ROOT/engine-ready.json" \
+    --duration 600 --port 8001
+)
 ```
+
+`--duration` は重みの照合と起動も含む秒数です。`engine-ready.json` が出てから
+M2 の比較を送信してください。待機理由は同じ共有キューの `list --schedule` で確認できます。
+制限時間でエンジンが止まったら予約し直します。
 
 1. `install` が表示した URL をブラウザで開き、管理者アカウントでサインインします。
    サインイン後、必要に応じてモデル付きの URL をもう一度開きます。モデルの組み合わせを
@@ -111,13 +144,15 @@ M2 の比較を送信してください。制限時間で止まった場合は�
    サンプルIDを入力します。初期値は val の
    `video_000/clip_023/oracle_gt/e025` です。DB QA はフォームに未対応と表示します。
 3. まず **評価既定**でフォームを確定して送信します。各列に回答・教師ラベル・厳格採点、
-   条件名とモデルへの入力映像が出ます。列を選んで **来歴** を押すとベース、手法、
-   データ、checkpoint、knowledge のリンクまたは **knowledge未記録** を確認できます。
+   条件名とモデルへの入力映像が出ます。列を選んで **来歴** を押すと、その回答の
+   配信重みの形式とSHA-256、ベース、手法、データ、checkpoint、
+   knowledge のリンクまたは **knowledge未記録** を確認できます。
    画面の幅に収まらない列は、比較欄を横にスクロールして確認できます。
 4. 思考、上流kindの提示、回答形式を変えるには、フォームを開き直します。M2 に実際に適用した
    条件が回答に付き、評価既定から変わった応答は **非評価条件** と `custom-…` が付きます。
-   思考テキストは Open WebUI の折り畳み欄で読みます。M4・M5 の欄には **リプレイ（保存条件）**
-   が付き、フォームで指定した条件変更は M2 の列に適用されます。
+   思考テキストは Open WebUI の折り畳み欄で読みます。上流検出結果があるサンプルで
+   上流kindを提示できます。上流検出結果のないサンプルに指定すると **上流kind未対応** が出ます。
+   M4・M5 は **リプレイ（保存条件）** で表示し、明示した条件には **リプレイでは未対応** が出ます。
 
 サンプルIDを探すときは登録済みの一覧からコピーします。
 

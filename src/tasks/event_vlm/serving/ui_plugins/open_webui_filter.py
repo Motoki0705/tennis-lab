@@ -1,6 +1,6 @@
 """
 title: Event VLM Comparison
-version: 1.0.0
+version: 1.0.1
 """
 
 from collections.abc import Awaitable, Callable
@@ -10,11 +10,16 @@ from src.tasks.event_vlm.serving.ui_plugins.comparison import (
     condition_text,
     preview_urls,
     sample_request,
+    served_weight_text,
 )
+
+REPLAY_OVERRIDES = "event_vlm_replay_overrides"
 
 
 class Filter:
-    async def request(self, body: dict[str, Any]) -> dict[str, Any]:
+    async def request(
+        self, body: dict[str, Any], __metadata__: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
         metadata = body.get("metadata", {})
         user_message = metadata.get("user_message") or {}
         if user_message.get("files"):
@@ -31,7 +36,15 @@ class Filter:
             content = content[0].get("text")
         if message["role"] != "user" or not isinstance(content, str):
             raise ValueError("サンプル指定は /event-vlm のフォームから送ってください。")
-        payload = sample_request(body["model"], content)
+        payload, unsupported = sample_request(body["model"], content)
+        if unsupported and __metadata__ is None:
+            raise ValueError(
+                "リプレイの条件を表示できません。評価既定を選んでください。"
+            )
+        if __metadata__ is not None:
+            __metadata__.pop(REPLAY_OVERRIDES, None)
+            if unsupported:
+                __metadata__[REPLAY_OVERRIDES] = unsupported
         # Open WebUI uses this to route the response to its chat and message.
         if "metadata" in body:
             payload["metadata"] = metadata
@@ -42,6 +55,7 @@ class Filter:
         event: dict[str, Any],
         __model__: dict[str, Any],
         __event_emitter__: Callable[[dict[str, Any]], Awaitable[None]],
+        __metadata__: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         if "tennis_lab" not in event:
             return event
@@ -56,7 +70,14 @@ class Filter:
             model = __model__["info"]["meta"]
             videos = preview_urls(metadata, model["event_vlm_gateway"])
             condition = condition_text(metadata)
+            metadata.pop("trace", None)
+            weight = served_weight_text(metadata)
             provenance = model["event_vlm_provenance"]
+            unsupported = (
+                __metadata__.get(REPLAY_OVERRIDES)
+                if __metadata__ is not None and metadata["route"] == "replay"
+                else None
+            )
             (choice,) = event["choices"]
             delta = choice["delta"]
             if not isinstance(delta["content"], str) or not provenance:
@@ -75,9 +96,13 @@ class Filter:
                 },
             }
         )
+        notice = ""
+        if unsupported:
+            choices = "・".join(unsupported)
+            notice = f"\n\n**リプレイでは未対応**　{choices} は適用せず、保存条件で表示します。"
         delta["content"] = (
-            f"\n\n**{condition}**"
+            f"\n\n**{condition}**{notice}"
             f"{delta['content']}\n\n<details>\n<summary>来歴</summary>\n\n"
-            f"{provenance}\n\n</details>\n"
+            f"{weight}\n{provenance}\n\n</details>\n"
         )
         return event

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
 from typing import Any
 
@@ -19,8 +20,10 @@ OPTIONS: dict[str, tuple[str, dict[str, bool | str]]] = {
 }
 
 
-def sample_request(model_id: str, command: str) -> dict[str, Any]:
-    """Use one A1 sample per turn and retain the fixed conditions of replays."""
+def sample_request(
+    model_id: str, command: str
+) -> tuple[dict[str, Any], tuple[str, ...]]:
+    """Return the gateway request and conditions unsupported by a replay."""
     parts = command.split()
     if not parts or parts[0] != "/sample":
         raise ValueError("/event-vlm のフォームから A1 のサンプルを選んでください。")
@@ -45,6 +48,7 @@ def sample_request(model_id: str, command: str) -> dict[str, Any]:
         raise ValueError("split は train または val を選んでください。")
 
     overrides: dict[str, bool | str] = {}
+    explicit = []
     seen = set()
     for condition in conditions:
         label, value = condition.split("=", 1)
@@ -57,6 +61,7 @@ def sample_request(model_id: str, command: str) -> dict[str, Any]:
         if value not in values:
             raise ValueError(f"{label} の指定が無効です。{value}")
         overrides[key] = values[value]
+        explicit.append(f"{label}={value}")
 
     request: dict[str, Any] = {
         "model": model_id,
@@ -68,9 +73,34 @@ def sample_request(model_id: str, command: str) -> dict[str, Any]:
     if model_id in REPLAY_IDS:
         if split != "val":
             raise ValueError("M4・M5 のリプレイは A1 の val のみ選べます。")
-    elif overrides:
+        return request, tuple(explicit)
+    if overrides:
         request["tennis_lab"] = overrides
-    return request
+    if overrides.get("show_upstream_kind") is True:
+        request["tennis_lab_trace"] = True
+    return request, ()
+
+
+def _upstream_text(metadata: dict[str, Any]) -> str:
+    requested = metadata["settings"]["show_upstream_kind"]
+    if type(requested) is not bool:
+        raise ValueError("gateway の上流kind設定が無効です。")
+    if not requested:
+        return "上流kindなし"
+
+    # A1 adds this sentence only when prepare_chat finds an upstream detection.
+    (question,) = (
+        part["text"]
+        for message in metadata["trace"]["messages"]
+        if message["role"] == "user"
+        for part in message["content"]
+        if part["type"] == "text"
+    )
+    if hashlib.sha256(question.encode()).hexdigest() != metadata["question_sha256"]:
+        raise ValueError("gateway の質問とトレースが一致しません。")
+    if re.search(r"(?:^|\s)The upstream detector proposed [a-z_]+\.(?:\s|$)", question):
+        return "上流kindあり"
+    return "上流kind未対応（このサンプルに上流検出結果なし）"
 
 
 def condition_text(metadata: dict[str, Any]) -> str:
@@ -84,16 +114,23 @@ def condition_text(metadata: dict[str, Any]) -> str:
     if route == "replay":
         labels.insert(0, "リプレイ（保存条件）")
     elif route == "sample":
-        if type(settings["show_upstream_kind"]) is not bool:
-            raise ValueError("gateway の上流kind設定が無効です。")
-        labels.append(
-            "上流kindあり" if settings["show_upstream_kind"] else "上流kindなし"
-        )
+        labels.append(_upstream_text(metadata))
         if metadata["condition"].startswith("custom-"):
             labels.insert(0, "非評価条件")
     else:
         raise ValueError("gateway の応答経路が無効です。")
     return " · ".join(labels)
+
+
+def served_weight_text(metadata: dict[str, Any]) -> str:
+    format = metadata["weight_format"]
+    sha256 = metadata["weight_sha256"]
+    if format not in ("bf16", "lora", "lora-training-base", "replay") or (
+        not isinstance(sha256, str) or not re.fullmatch(r"[0-9a-f]{64}", sha256)
+    ):
+        raise ValueError("gateway の配信重みの形式または SHA-256 が無効です。")
+    label = "保存応答の重み" if format == "replay" else "この回答の配信重み"
+    return f"- {label}　`{format}` · SHA-256 `{sha256}`"
 
 
 def preview_urls(metadata: dict[str, Any], gateway: str) -> list[str]:

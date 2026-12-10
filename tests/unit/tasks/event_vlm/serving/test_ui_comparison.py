@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 from typing import Any
 
 import pytest
@@ -14,6 +15,8 @@ from src.tasks.event_vlm.serving.ui_plugins.open_webui_filter import Filter
 SAMPLE_ID = "video_000/clip_023/oracle_gt/e025"
 GATEWAY = "http://127.0.0.1:8000"
 PREVIEW = GATEWAY + "/media/" + "d8" * 32 + ".mp4"
+SERVED_LORA = "0cd5cc4271866bc3590dcc3532d0912198e0628ee911cd9ffc6c4d2e83988d65"
+EVALUATED_BF16 = "14571772bb204c49edf87986a19ddafbdf4b530bec1dc9e7db9a7ea83cc2dcf7"
 
 
 def test_filter_sends_only_the_current_sample_and_evaluation_defaults() -> None:
@@ -53,7 +56,7 @@ def test_filter_sends_only_the_current_sample_and_evaluation_defaults() -> None:
 
 
 def test_live_conditions_include_explicit_false_and_a1_train() -> None:
-    payload = sample_request(
+    payload, unsupported = sample_request(
         "m2-grpo-runA-e01",
         "/sample event-vlm-sft-v1 train train/example\n"
         "思考=なし\n上流kind=あり\n回答形式=clarified",
@@ -66,19 +69,52 @@ def test_live_conditions_include_explicit_false_and_a1_train() -> None:
         "show_upstream_kind": True,
         "answer_format": "clarified",
     }
+    assert request.tennis_lab_trace
+    assert not unsupported
 
 
-@pytest.mark.parametrize("model", ["m4-replay", "m5-replay"])
+@pytest.mark.parametrize(
+    ("model", "condition", "saved_thinking"),
+    [
+        ("m4-replay", "思考=あり", False),
+        ("m5-replay", "思考=なし", True),
+        ("m5-replay", "回答形式=free", True),
+    ],
+)
 def test_replays_keep_saved_conditions_when_compared_with_custom_live(
-    model: str,
+    model: str, condition: str, saved_thinking: bool
 ) -> None:
-    payload = sample_request(
-        model, f"/sample val {SAMPLE_ID}\n思考=あり\n回答形式=free"
+    plugin = Filter()
+    context: dict[str, Any] = {}
+    payload = asyncio.run(
+        plugin.request(
+            {
+                "model": model,
+                "messages": [
+                    {"role": "user", "content": f"/sample val {SAMPLE_ID}\n{condition}"}
+                ],
+            },
+            context,
+        )
     )
     request = ChatRequest.model_validate(payload)
     assert request.model == model
     assert request.sample().sample_id == SAMPLE_ID
     assert "tennis_lab" not in payload
+    assert not request.tennis_lab_trace
+    event = _closing()
+    event["model"] = model
+    event["tennis_lab"].update(
+        model_id=model,
+        route="replay",
+        weight_format="replay",
+        settings={"enable_thinking": saved_thinking, "answer_format": "tool_call"},
+    )
+    result = asyncio.run(plugin.stream(event, _model(model), _ignore, context))
+    text = result["choices"][0]["delta"]["content"]
+    thinking = "思考あり" if saved_thinking else "思考なし"
+    assert f"リプレイ（保存条件） · {thinking} · tool_call" in text
+    assert f"リプレイでは未対応**　{condition}" in text
 
 
 @pytest.mark.parametrize(
@@ -134,39 +170,69 @@ def test_filter_rejects_file_references_attached_to_a_valid_sample() -> None:
         )
 
 
-def _model() -> dict[str, Any]:
+def _model(model_id: str = "m2-a1-e03") -> dict[str, Any]:
     return {
-        "id": "m2-grpo-runA-e01",
+        "id": model_id,
         "info": {
             "meta": {
                 "event_vlm_gateway": GATEWAY,
-                "event_vlm_provenance": "- checkpoint epoch-01\n- knowledge未記録",
+                "event_vlm_provenance": (
+                    "- 学習checkpoint　epoch-03\n"
+                    f"- 統合BF16の照合値　SHA-256 `{EVALUATED_BF16}`"
+                ),
             }
         },
     }
 
 
-def _closing() -> dict[str, Any]:
+def _closing(question: str = "Classify the contact in this clip.") -> dict[str, Any]:
     return {
-        "model": "m2-grpo-runA-e01",
+        "model": "m2-a1-e03",
         "choices": [
             {"delta": {"content": "\n\n| モデルの回答 |"}, "finish_reason": "stop"}
         ],
         "tennis_lab": {
-            "model_id": "m2-grpo-runA-e01",
+            "model_id": "m2-a1-e03",
             "route": "sample",
+            "weight_format": "lora",
+            "weight_sha256": SERVED_LORA,
             "condition": "custom-cab234f09abc",
             "settings": {
                 "enable_thinking": False,
                 "show_upstream_kind": True,
                 "answer_format": "tool_call",
             },
+            "question_sha256": hashlib.sha256(question.encode()).hexdigest(),
+            "trace": {
+                "messages": [
+                    {
+                        "role": "user",
+                        "content": [
+                            {"type": "video_url", "sha256": "77" * 32},
+                            {"type": "text", "text": question},
+                        ],
+                    }
+                ]
+            },
             "videos": [PREVIEW],
         },
     }
 
 
-def test_filter_preserves_reasoning_and_displays_actual_response_condition() -> None:
+async def _ignore(_: dict[str, Any]) -> None:
+    pass
+
+
+@pytest.mark.parametrize(
+    ("question", "message"),
+    [
+        ("Classify the contact.", "上流kind未対応（このサンプルに上流検出結果なし）"),
+        ("Classify the contact. The upstream detector proposed shot.", "上流kindあり"),
+    ],
+)
+def test_filter_preserves_reasoning_and_displays_actual_response_condition(
+    question: str, message: str
+) -> None:
     emitted: list[dict[str, Any]] = []
 
     async def emit(message: dict[str, Any]) -> None:
@@ -177,11 +243,14 @@ def test_filter_preserves_reasoning_and_displays_actual_response_condition() -> 
     assert asyncio.run(plugin.stream(reasoning, _model(), emit)) is reasoning
     assert not emitted
 
-    actual = asyncio.run(plugin.stream(_closing(), _model(), emit))
+    actual = asyncio.run(plugin.stream(_closing(question), _model(), emit))
     content = actual["choices"][0]["delta"]["content"]
-    assert "非評価条件 · 思考なし · tool_call · 上流kindあり" in content
+    assert f"非評価条件 · 思考なし · tool_call · {message}" in content
+    assert "trace" not in actual["tennis_lab"]
     assert "| モデルの回答 |" in content
-    assert "<summary>来歴</summary>" in content and "knowledge未記録" in content
+    details = content.split("<summary>来歴</summary>", 1)[1]
+    assert f"この回答の配信重み　`lora` · SHA-256 `{SERVED_LORA}`" in details
+    assert f"統合BF16の照合値　SHA-256 `{EVALUATED_BF16}`" in details
     assert emitted == [
         {
             "type": "files",
@@ -197,6 +266,8 @@ def test_filter_preserves_reasoning_and_displays_actual_response_condition() -> 
     [
         ("videos", ["http://127.0.0.1:9000/media/" + "d8" * 32 + ".mp4"], "映像URL"),
         ("model_id", "m2-base", "モデルID"),
+        ("question_sha256", "00" * 32, "質問とトレースが一致しません"),
+        ("weight_sha256", "invalid", "配信重み"),
     ],
 )
 def test_filter_never_shows_a_preview_from_another_origin_or_model(

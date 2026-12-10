@@ -127,7 +127,6 @@ def _provenance(
                 f"- ベース　{_code(info['model'])} · {_code(info['revision'])}",
                 "- 手法　保存済み評価のリプレイ",
                 f"- 評価データ　{_code(info['dataset'])} · {_code(info['split'])}",
-                f"- checkpoint　{_code(info['model_files_sha256'])}",
                 f"- knowledge　{_node_link(knowledge, node.node_id, node.link)}",
             ]
         )
@@ -143,7 +142,7 @@ def _provenance(
     checkpoint = {
         key: value
         for key, value in card.checkpoint.items()
-        if key not in ("config", "files", "progress")
+        if key not in ("config", "files", "progress", "model_files_sha256")
     }
     if isinstance(entry.source, AdapterSource):
         base["base_model_id"] = entry.source.base_model_id
@@ -153,15 +152,19 @@ def _provenance(
         checkpoint["step"] = f"step {progress['step']}"
     nodes = ([card.training] if card.training else []) + list(card.validation)
     links = " · ".join(_node_link(knowledge, node.node_id, node.link) for node in nodes)
-    return "\n".join(
-        [
-            f"- ベース　{_fields(base)}",
-            f"- 手法　{_code(card.method)}",
-            f"- 学習データ　{_fields(card.data) or 'なし'}",
-            f"- checkpoint　{_fields(checkpoint)}",
-            f"- {links if links else card.knowledge_status}",
-        ]
-    )
+    lines = [
+        f"- ベース　{_fields(base)}",
+        f"- 手法　{_code(card.method)}",
+        f"- 学習データ　{_fields(card.data) or 'なし'}",
+    ]
+    if checkpoint:
+        lines.append(f"- 学習checkpoint　{_fields(checkpoint)}")
+    if isinstance(entry.source, AdapterSource) and (
+        bf16 := card.checkpoint.get("model_files_sha256")
+    ):
+        lines.append(f"- 統合BF16の照合値　SHA-256 {_code(bf16)}")
+    lines.append(f"- {links if links else card.knowledge_status}")
+    return "\n".join(lines)
 
 
 def _install_filter(client: httpx.Client) -> None:
