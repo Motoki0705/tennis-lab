@@ -1,0 +1,72 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "dcd830a579fb12442d708b51f912e472afae12456ea507a41d8938498c8ad39e",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/3911"
+        }
+      ],
+      "evaluation": "request_changes",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "7888940a571e41a5982a8c6302f00dc2",
+          "instruction": "Execute parent.merge-continue",
+          "operation": "resume",
+          "summary": "parent.merge-continue",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/3911, https://github.com/Motoki0705/tennis-lab/pull/4284"
+        }
+      ],
+      "reason": "PR #4284 B1 (request_fix) — 静かなフォールバックの禁止と、人間が結果を体感するという #3911 の目的に反する。出力上限で切れた・最終回答なしで止まった、という終了状態を回答欄に明示し、その表示文はモデルへの履歴に入れないこと。GPU 証拠の4件（requests.jsonl の 2・18・20・22）で実際に起きている。\nPR #4284 B2 (request_fix) — 人間の決定で、自分の動画と自由会話は思考ありで Qwen 推奨値が既定になる。1,024 token では回答に届かない例が GPU 証拠で複数あり、体感の目的を満たさない。生成条件の画面で出力上限を変えられるようにし、思考ありの既定で実際に回答まで届くことを実機で示し、出力予約を含めて 8,192 token を超える送信は生成前に拒否すること。\nPR #4284 B3 (request_fix) — 送信前の設定画面の表示が実際の条件と食い違う（思考ありでも「モデル既定」）。推奨値が決める思考の有無と、[local path] の後の自由会話で思考をどこから引き継ぐかを、送信前に画面で分かるようにすること。\nPR #4284 B4 (request_fix) — 人間が見て選んだ瞬間と、モデルに判定させる瞬間がずれ、通知もされない。スマートフォンなどの MP4 では映像の開始 PTS が 0 でないことはよくあるので、設定プレーヤーとフレーム計画の時刻の原点をそろえ、映像の開始が遅い MP4 での単体テストか実機の証拠を付けること。\nPR #4284 B5 (request_fix) — 保存済みの生成条件が通知なく変わるのは静かなフォールバックにあたる。更新前のチャットを続けるときは、保存された条件（greedy、presence_penalty なし、出力上限を含む）を正確に復元するか、「更新前の会話は続けられません。新しいチャットを開いてください」のような明示的なエラーにするか、どちらかにすること。どちらを選ぶかはワーカーに任せる。更新前の会話は 12/10〜12/11 の試用と検証のものだけなので、エラーでも差し支えない。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "85ae790fcec642b289379dc00ee6e997",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.merge-continue; artifact=operation judgement; content_sha256=0d5a773428f47e52d92cacf9ca2d4b98ea00307a0716c30c6aba83699ff885e0; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "dfcf817d17da4861a8565d23d9542b8a",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "81e4551d891f49dbb251d5ab1fa1afaf",
+      "delegation": null,
+      "issue": null,
+      "parent": 3911,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-10T18:22:48.201925+00:00"
+      },
+      "recorded_at": "2026-12-10T18:22:48.201946+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {
+      "posix": 1
+    },
+    "replacements": 1,
+    "version": 2
+  }
+}
