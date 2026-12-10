@@ -109,18 +109,23 @@ def _files(
     resolved: Path,
     *,
     within: Path | None,
+    include_hidden: bool,
     ancestors: tuple[Path, ...] = (),
 ) -> Iterator[tuple[Path, Path]]:
     if resolved in ancestors:
         raise ValueError(f"Cycle in model directory: {directory}")
     for entry in resolved.iterdir():
-        if entry.name.startswith("."):
+        if not include_hidden and entry.name.startswith("."):
             continue
         path = directory / entry.name
         target = _resolve_model_asset(entry, within)
         if target.is_dir():
             yield from _files(
-                path, target, within=within, ancestors=(*ancestors, resolved)
+                path,
+                target,
+                within=within,
+                include_hidden=include_hidden,
+                ancestors=(*ancestors, resolved),
             )
         elif target.is_file():
             yield path, target
@@ -129,14 +134,20 @@ def _files(
 
 
 def model_file_digests(
-    directory: Path, *, hub_blobs: Path | None = None, within: Path | None = None
+    directory: Path,
+    *,
+    hub_blobs: Path | None = None,
+    within: Path | None = None,
+    include_hidden: bool = False,
 ) -> dict[str, str]:
-    """Hash visible model files, optionally bounding their resolved locations."""
+    """Hash model files, optionally bounding their resolved locations."""
     if within is not None:
         within = within.resolve(strict=True)
     resolved = _resolve_model_asset(directory, within)
     digests = {}
-    for path, target in _files(directory, resolved, within=within):
+    for path, target in _files(
+        directory, resolved, within=within, include_hidden=include_hidden
+    ):
         if (
             target.parent == hub_blobs
             and re.fullmatch(r"[0-9a-f]{64}", target.name)
@@ -150,10 +161,12 @@ def model_file_digests(
     return digests
 
 
-def directory_files_sha256(directory: Path) -> str:
+def directory_files_sha256(directory: Path, *, include_hidden: bool = False) -> str:
     """Hash the sorted relative-path to file-byte SHA-256 mapping for a weight directory."""
     return hashlib.sha256(
-        json.dumps(model_file_digests(directory), sort_keys=True).encode()
+        json.dumps(
+            model_file_digests(directory, include_hidden=include_hidden), sort_keys=True
+        ).encode()
     ).hexdigest()
 
 

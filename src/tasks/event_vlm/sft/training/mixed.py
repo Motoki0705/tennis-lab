@@ -26,7 +26,7 @@ from src.tasks.event_vlm.db_qa.sft_bridge import encode_db_qa_for_sft
 from src.tasks.event_vlm.inputs import InputSettings
 from src.tasks.event_vlm.schema import require_training_split
 from src.tasks.event_vlm.sft.adapters import EncodedChat, ModelAdapter
-from src.tasks.event_vlm.sft.chat import prepare_chat
+from src.tasks.event_vlm.sft.chat import Chat, Example, prepare_chat
 from src.utils.inference_benchmark_inputs import read_pinned_bytes, read_pinned_json
 from src.utils.io import write_json_atomic
 
@@ -49,6 +49,9 @@ from .prepared import (
 _VISION_KEYS = {"pixel_values_videos", "video_grid_thw"}
 _TEXT_KEYS = {"input_ids", "attention_mask", "mm_token_type_ids", "labels"}
 _MEIJI_CAMERAS: tuple[str, ...] = ("cam0", "cam1", "cam2", "cam3")
+MIXED_CAMERA_SEED = 3696
+MIXED_MIN_CAMERAS = 2
+MIXED_MAX_CAMERAS = 4
 
 
 def _meiji_cell_size_for_layout(layout: VideoLayout) -> tuple[int, int]:
@@ -57,6 +60,28 @@ def _meiji_cell_size_for_layout(layout: VideoLayout) -> tuple[int, int]:
     if layout in ("horizontal_3", "grid_2x2"):
         return (480, 288)
     raise ValueError(f"Unsupported layout: {layout}")
+
+
+def prepare_mixed_a1_chat(
+    row: Example, *, camera_seed: int, min_cameras: int, max_cameras: int
+) -> Chat:
+    if row.sport == "tennis":
+        return prepare_chat(row, "a1", for_training=True)
+    cameras, layout = sample_cameras(
+        _MEIJI_CAMERAS,
+        key=row.candidate.candidate_id,
+        seed=camera_seed,
+        min_cameras=min_cameras,
+        max_cameras=max_cameras,
+    )
+    settings = InputSettings(
+        before_s=1.0,
+        after_s=1.0,
+        sample_fps=(8, 1),
+        camera_ids=cameras,
+        size=_meiji_cell_size_for_layout(layout),
+    )
+    return prepare_chat(row, "a1", for_training=True, settings=settings, layout=layout)
 
 
 def _copy_or_link_tensor(
@@ -124,6 +149,7 @@ class MixedEntryMeta:
     question_type: str
     camera_count: int
     layout: str
+    cameras: tuple[str, ...]
 
 
 def _mixed_identity(
@@ -156,9 +182,9 @@ def prepare_mixed_inputs(
     output: Path,
     max_length: int = 8192,
     model: str = "M2",
-    meiji_camera_seed: int = 3696,
-    min_cameras: int = 2,
-    max_cameras: int = 4,
+    meiji_camera_seed: int = MIXED_CAMERA_SEED,
+    min_cameras: int = MIXED_MIN_CAMERAS,
+    max_cameras: int = MIXED_MAX_CAMERAS,
     reuse_web_prepared: tuple[Path, str] | None = None,
 ) -> dict[str, Any]:
     """Build a unified mixed SFT prepared cache (Web A1 + 2-4cam Meiji A1 + 2-4cam DB QA)."""
@@ -219,47 +245,23 @@ def prepare_mixed_inputs(
 
         for out_idx, row in enumerate(a1_rows):
             cid = row.candidate.candidate_id
-            if row.sport == "tennis":
-                if web_prepared is not None:
-                    ve, te = _reuse_example(
-                        source=web_prepared.text.parent,
-                        source_index=out_idx,
-                        vision=web_prepared.visual_entries[out_idx],
-                        text=web_prepared.entries[out_idx],
-                        stage=stage,
-                        index=out_idx,
-                        example_id=cid,
-                    )
-                else:
-                    chat = prepare_chat(row, "a1", for_training=True)
-                    encoded = adapter.encode(
-                        chat,
-                        release.media_root(row, for_training=True),
-                        max_length=max_length,
-                        contact_tool=True,
-                    )
-                    ve, te = _save_example(stage, out_idx, cid, encoded)
-                meta = MixedEntryMeta(
-                    cid, "web_a1", "contact_classification", 1, "separate"
+            chat = prepare_mixed_a1_chat(
+                row,
+                camera_seed=meiji_camera_seed,
+                min_cameras=min_cameras,
+                max_cameras=max_cameras,
+            )
+            if row.sport == "tennis" and web_prepared is not None:
+                ve, te = _reuse_example(
+                    source=web_prepared.text.parent,
+                    source_index=out_idx,
+                    vision=web_prepared.visual_entries[out_idx],
+                    text=web_prepared.entries[out_idx],
+                    stage=stage,
+                    index=out_idx,
+                    example_id=cid,
                 )
             else:
-                cams, layout = sample_cameras(
-                    _MEIJI_CAMERAS,
-                    key=cid,
-                    seed=meiji_camera_seed,
-                    min_cameras=min_cameras,
-                    max_cameras=max_cameras,
-                )
-                settings = InputSettings(
-                    before_s=1.0,
-                    after_s=1.0,
-                    sample_fps=(8, 1),
-                    camera_ids=cams,
-                    size=_meiji_cell_size_for_layout(layout),
-                )
-                chat = prepare_chat(
-                    row, "a1", for_training=True, settings=settings, layout=layout
-                )
                 encoded = adapter.encode(
                     chat,
                     release.media_root(row, for_training=True),
@@ -267,16 +269,19 @@ def prepare_mixed_inputs(
                     contact_tool=True,
                 )
                 ve, te = _save_example(stage, out_idx, cid, encoded)
-                meta = MixedEntryMeta(
-                    cid,
-                    "meiji_a1_multicam",
-                    "contact_classification",
-                    len(cams),
-                    layout,
-                )
             vision_entries.append(ve)
             text_entries.append(te)
-            meta_entries.append(meta)
+            cameras = tuple(view.camera_id for view in chat.plan.views)
+            meta_entries.append(
+                MixedEntryMeta(
+                    cid,
+                    "web_a1" if row.sport == "tennis" else "meiji_a1_multicam",
+                    "contact_classification",
+                    len(cameras),
+                    chat.layout,
+                    cameras,
+                )
+            )
 
         encoded_qa_cache: dict[str, tuple[int, VisionExample, PreparedExample]] = {}
         for out_idx, (line_idx, rec) in enumerate(db_qa_records, start=len(a1_rows)):
@@ -316,6 +321,7 @@ def prepare_mixed_inputs(
                     rec.question_type,
                     len(rec.window.camera_ids),
                     rec.window.layout,
+                    rec.window.camera_ids,
                 )
             )
 
@@ -344,6 +350,10 @@ def prepare_mixed_inputs(
                 "context_length": adapter.inputs.context_length,
                 "pad_token_id": pad_id,
                 "max_length": max_length,
+                "db_qa_bundle_schema_version": bundle_manifest["schema_version"],
+                "meiji_camera_seed": meiji_camera_seed,
+                "meiji_min_cameras": min_cameras,
+                "meiji_max_cameras": max_cameras,
                 "examples": [asdict(e) for e in text_entries],
                 "metadata": [asdict(m) for m in meta_entries],
             },

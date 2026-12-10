@@ -410,6 +410,7 @@ def _cmd_eval_vllm(args: argparse.Namespace) -> int:
         max_length=args.max_length,
         max_new_tokens=args.max_new_tokens,
         max_num_batched_tokens=args.max_num_batched_tokens,
+        enable_thinking=args.enable_thinking,
     )
     print(json.dumps(summary, ensure_ascii=False, indent=2))
     return 0
@@ -521,6 +522,7 @@ def build_parser() -> argparse.ArgumentParser:
     ev.add_argument("--max-length", type=int, default=8192)
     ev.add_argument("--max-new-tokens", type=int, default=256)
     ev.add_argument("--max-num-batched-tokens", type=int, default=32768)
+    ev.add_argument("--enable-thinking", action="store_true")
     ev.set_defaults(func=_cmd_eval_vllm)
     return parser
 

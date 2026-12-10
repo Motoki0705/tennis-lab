@@ -130,4 +130,4 @@ runはpipelineのcheckpoint、固定split・metricのbenchmark、同一構造・
 | side | 現行のボール検出器での決定率と誤判定 |
 | 人物 | clip_000の全pipelineでの品質、ダブルスの実データ |
 | SLCS | v2 datasetの再生成、固定testと複数seed |
-| Event VLM | [M2混合SFT](nodes/event_vlm/000048-group-i3696-m2-mixed-sft-vs-baseline.md)のA1詳細精度67.03%、DB QA 62.53%は基準を上回り、`upstream_pred`の詳細精度は68.04%→63.92%。単一seed・630→948更新。`epoch-01`の詳細pass@16は86.15%。GRPO・test評価は未完 |
+| Event VLM | [混合SFT](nodes/event_vlm/000048-group-i3696-m2-mixed-sft-vs-baseline.md)67.03%/DB62.53%。[#4018 GRPO](nodes/event_vlm/000051-group-i4018-m2-thinking-grpo-controlled.md)思考Greedy A54.53%/B25.25%(A p@16 76.59%)。test未完 |

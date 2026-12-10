@@ -14,6 +14,7 @@ from src.tasks.event_vlm.contact_tool import (
     ContactToolError,
     contact_template_options,
     parse_contact_tool,
+    split_thinking_completion,
     unique_json_keys,
 )
 from src.tasks.event_vlm.evaluation.model_files import model_snapshot, model_source
@@ -47,13 +48,23 @@ def build_vllm_qa_messages(
     ]
 
 
-def extract_contact_tool_answer(raw_text: str) -> str:
+def strip_thinking_prefix(raw_text: str, *, enable_thinking: bool) -> str:
+    """Return the answer after a valid thinking completion, or an empty prediction."""
+    cleaned = raw_text.replace("<|im_end|>", "").replace("<|endoftext|>", "")
+    _, _, answer = split_thinking_completion(cleaned, enable_thinking=enable_thinking)
+    return answer
+
+
+def extract_contact_tool_answer(raw_text: str, *, enable_thinking: bool = False) -> str:
     """Extract arguments only from a single, named submit_contact tool call."""
+    body = strip_thinking_prefix(raw_text, enable_thinking=enable_thinking)
+    if not body:
+        return ""
     try:
-        return parse_contact_tool(raw_text)
+        return str(parse_contact_tool(body))
     except ContactToolError:
         pass
-    text = raw_text.strip()
+    text = body.strip()
     close = "</tool_call>"
     if not text.startswith(TOOL_OPEN) or not text.endswith(close):
         return ""
@@ -100,11 +111,13 @@ def resolve_eval_model_source(
     model: str,
     expected_model_files_sha256: str | None = None,
 ) -> Path:
-    return model_source(
-        snapshot,
-        checkpoint,
-        model=model,
-        expected_model_files_sha256=expected_model_files_sha256,
+    return Path(
+        model_source(
+            snapshot,
+            checkpoint,
+            model=model,
+            expected_model_files_sha256=expected_model_files_sha256,
+        )
     )
 
 
@@ -122,6 +135,7 @@ def evaluate_db_qa_vllm(
     max_length: int = 8192,
     max_new_tokens: int = 256,
     max_num_batched_tokens: int = 32768,
+    enable_thinking: bool = False,
 ) -> dict[str, Any]:
     """Run deterministic vLLM inference on DB QA val records and score all 12 types."""
     records = load_val_records(val_jsonl)
@@ -141,7 +155,9 @@ def evaluate_db_qa_vllm(
     )
 
     adapter = ModelAdapter.load(model, cache, contact_tool=True)
-    tool_options = contact_template_options(enable_thinking=False, model=model)
+    tool_options = contact_template_options(
+        enable_thinking=enable_thinking, model=model
+    )
     contact_tools = tool_options.pop("tools")
     chat_template = adapter.inputs.processor.chat_template
 
@@ -160,7 +176,11 @@ def evaluate_db_qa_vllm(
         mm_processor_cache_gb=0,
         media_io_kwargs={"video": {"video_backend": VIDEO_LOADER, "num_frames": -1}},
     )
-    sampling_plain = SamplingParams(temperature=0.0, max_tokens=max_new_tokens)
+    sampling_plain = SamplingParams(
+        temperature=0.0,
+        max_tokens=max_new_tokens,
+        skip_special_tokens=not enable_thinking,
+    )
     sampling_tool = SamplingParams(
         temperature=0.0, max_tokens=max_new_tokens, skip_special_tokens=False
     )
@@ -182,7 +202,7 @@ def evaluate_db_qa_vllm(
             ]
             chat_kwargs: dict[str, Any] = {
                 "sampling_params": sampling_tool if use_tool else sampling_plain,
-                "chat_template_kwargs": {"enable_thinking": False},
+                "chat_template_kwargs": {"enable_thinking": enable_thinking},
                 "use_tqdm": False,
             }
             if use_tool:
@@ -192,9 +212,13 @@ def evaluate_db_qa_vllm(
             for rec, out in zip(chunk, outputs, strict=True):
                 raw_text = out.outputs[0].text if out.outputs else ""
                 pred = (
-                    extract_contact_tool_answer(raw_text)
+                    extract_contact_tool_answer(
+                        raw_text, enable_thinking=enable_thinking
+                    )
                     if use_tool
-                    else raw_text.strip()
+                    else strip_thinking_prefix(
+                        raw_text, enable_thinking=enable_thinking
+                    )
                 )
                 predictions[rec.question_id] = pred
                 raw_outputs.append(
@@ -223,6 +247,7 @@ def evaluate_db_qa_vllm(
     summary["val_jsonl"] = str(val_jsonl)
     summary["records_sha256"] = bundle_manifest["records_sha256"]
     summary["bundle_sha256"] = bundle_sha256
+    summary["enable_thinking"] = enable_thinking
 
     output_dir.mkdir(parents=True, exist_ok=True)
     (output_dir / "predictions.jsonl").write_text(

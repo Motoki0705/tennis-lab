@@ -12,6 +12,7 @@ from .schema import ContactLabel
 
 TOOL_NAME = "submit_contact"
 TOOL_OPEN = "<tool_call>"
+THINK_OPEN = "<think>"
 THINK_END = "</think>"
 ARGUMENTS = ("status", "kind", "subtype")
 CONTACT_TOOL: dict[str, Any] = {
@@ -74,6 +75,18 @@ def thinking_template_options(
     if enable_thinking and model != "M2":
         options["reasoning_effort"] = "xhigh"
     return options
+
+
+def split_thinking_completion(
+    completion_text: str, *, enable_thinking: bool
+) -> tuple[bool, str, str]:
+    """Split the completion after the prompt's opening tag into validity, reasoning and answer."""
+    if not enable_thinking:
+        return True, "", completion_text.strip()
+    if THINK_OPEN in completion_text or completion_text.count(THINK_END) != 1:
+        return False, "", ""
+    reasoning, answer = completion_text.split(THINK_END, 1)
+    return True, reasoning.strip(), answer.strip()
 
 
 def contact_template_options(
