@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>動画の入力設定</title>
+<style>
+  :root { color-scheme: light dark; font: 14px system-ui, sans-serif; }
+  body { margin: 0; }
+  main { border: 1px solid GrayText; border-radius: 12px; padding: 14px; }
+  h1 { font-size: 1.1rem; margin: 0 0 8px; }
+  p { margin: 8px 0; }
+  .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr)); gap: 8px 12px; }
+  input, select { display: block; width: 100%; box-sizing: border-box; padding: 4px; font: inherit; }
+  button { padding: 6px 12px; font: inherit; font-weight: 600; }
+  #status { font-variant-numeric: tabular-nums; }
+</style>
+<main>
+  <h1>動画の入力設定</h1>
+  <p id="source"></p>
+  <form>
+    <div class="fields">
+      <label>プロンプト
+        <select id="mode"><option value="free">自由プロンプト</option><option value="training">学習プロンプト</option></select>
+      </label>
+      <label>思考
+        <select id="thinking"><option value="default">モデル既定</option><option value="yes">あり</option><option value="no">なし</option></select>
+      </label>
+      <label id="start-field">開始（秒） <input id="start" type="number" min="0" step="any" required></label>
+      <label id="target-field" hidden>判定する瞬間（秒） <input id="target" type="number" min="0" step="any" required></label>
+      <label>区間の長さ（秒） <input id="duration" type="number" min="0.01" max="4" step="any" required></label>
+      <label>fps <input id="fps" type="number" min="1" step="1" required></label>
+      <label>幅（px） <input id="width" type="number" min="32" step="2" required></label>
+      <label>高さ（px） <input id="height" type="number" min="32" step="2" required></label>
+    </div>
+    <p id="status" aria-live="polite"></p>
+    <button type="submit" id="apply" disabled>チャット入力欄に反映</button>
+  </form>
+</main>
+<script id="config" type="application/json"><!-- config --></script>
+<script>
+  const config = JSON.parse(document.getElementById('config').textContent);
+  const field = id => document.getElementById(id);
+  const form = document.querySelector('form');
+  const status = field('status');
+  const apply = field('apply');
+  const origin = document.referrer ? new URL(document.referrer).origin : null;
+  const embedded = window.parent !== window && origin;
+  const fmt = value => value.toLocaleString('ja-JP');
+  for (const id of ['fps', 'width', 'height']) field(id).value = config.defaults[id];
+  field('fps').max = Math.floor(config.source_fps);
+  field('start').value = config.defaults.start_s;
+  field('duration').value = config.defaults.duration_s;
+  field('target').value = Math.min(config.duration / 2, config.defaults.duration_s / 2).toFixed(3);
+  field('source').textContent = `元動画 ${config.duration.toFixed(3)} 秒・${config.source_fps.toFixed(3)} fps`;
+
+  let previous;
+  let draft;
+  let settings;
+  async function refresh() {
+    previous?.abort();
+    const controller = new AbortController();
+    previous = controller;
+    const training = field('mode').value === 'training';
+    field('target-field').hidden = field('target').disabled = !training;
+    field('start-field').hidden = field('start').disabled = training;
+    apply.disabled = true;
+    draft = null;
+    const budget = `上限 ${fmt(config.budget)} token（出力と会話履歴を含む）`;
+    if (!form.checkValidity()) {
+      status.textContent = `区間は4秒以内、fpsは元動画以下、幅と高さは32以上の偶数を指定してください。${budget}`;
+      return;
+    }
+    status.textContent = `入力の目安を計算中。${budget}`;
+    const thinking = field('thinking').value;
+    settings = {
+      duration_s: field('duration').valueAsNumber,
+      start_s: training ? 0 : field('start').valueAsNumber,
+      target_s: training ? field('target').valueAsNumber : null,
+      fps: field('fps').valueAsNumber,
+      width: field('width').valueAsNumber,
+      height: field('height').valueAsNumber,
+      enable_thinking: thinking === 'default' ? null : thinking === 'yes',
+    };
+    try {
+      // A sandboxed WebUI iframe has an opaque origin. This draft endpoint does not take credentials.
+      const response = await fetch(`${window.location.pathname}/draft`, {
+        method: 'POST', body: JSON.stringify(settings), signal: controller.signal,
+      });
+      const result = await response.json();
+      if (controller.signal.aborted) return;
+      if (!response.ok) throw new Error(result.error.message);
+      draft = result.draft;
+      const estimate = result.visual_tokens_estimate + (training ? 153 : 0);
+      status.textContent = `${result.frames} フレーム（${result.first_s.toFixed(3)}〜${result.last_s.toFixed(3)} 秒）・入力の目安 ${fmt(estimate)} token${training ? '' : '＋質問'}・出力予約の既定 ${fmt(config.output_budget)} token。${budget}`;
+      apply.disabled = !embedded;
+    } catch (error) {
+      if (!controller.signal.aborted) status.textContent = `${error.message} ${budget}`;
+    }
+  }
+
+  form.addEventListener('input', refresh);
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    if (apply.disabled) return;
+    window.parent.postMessage({
+      type: 'input:prompt', text: `${config.command}${JSON.stringify(settings)}\n${draft ?? ''}`,
+    }, origin);
+  });
+  if (embedded) new ResizeObserver(() => window.parent.postMessage({
+    type: 'iframe:height', height: Math.ceil(document.body.getBoundingClientRect().height),
+  }, origin)).observe(document.body);
+  refresh();
+</script>
+</html>

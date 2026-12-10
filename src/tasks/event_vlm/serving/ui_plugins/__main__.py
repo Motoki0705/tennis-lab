@@ -30,6 +30,7 @@ from ..gateway.replay import M4_NODE, M5_NODE, evaluation_node
 from ..provenance import model_provenance
 from ..registry import Registry
 from ..registry.schema import AdapterSource
+from ..video_chat import VIDEO_COMMAND, VIDEO_MODELS
 from .comparison import (
     A1_DATASET,
     DB_QA_UNAVAILABLE,
@@ -180,7 +181,7 @@ def _install_filter(client: httpx.Client) -> None:
         "id": FILTER_ID,
         "name": "Event VLM Comparison",
         "content": Path(__file__).with_name("open_webui_filter.py").read_text("utf-8"),
-        "meta": {"description": "Event VLM のサンプル指定・比較条件・入力映像"},
+        "meta": {"description": "Event VLM のサンプル比較・添付動画との会話・入力映像"},
     }
     existing = next(
         (
@@ -218,7 +219,12 @@ def _install_prompts(client: httpx.Client) -> None:
         "name": "Event VLM サンプル選択",
         "content": PICKER_COMMAND,
     }
-    for form in (prompt_form(), picker):
+    video = {
+        "command": "/event-vlm-video",
+        "name": "Event VLM 動画の入力設定",
+        "content": VIDEO_COMMAND,
+    }
+    for form in (prompt_form(), picker, video):
         current = existing.get(form["command"])
         if current is None:
             client.post(f"{prompts}/create", json=form).raise_for_status()
@@ -246,7 +252,7 @@ def _model_form(
             "event_vlm_provenance": provenance,
             "capabilities": {
                 "builtin_tools": False,
-                "file_upload": False,
+                "file_upload": model_id in VIDEO_MODELS or model_id in REPLAY_IDS,
                 "file_context": False,
                 "vision": False,
                 "web_search": False,

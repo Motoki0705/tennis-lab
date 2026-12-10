@@ -2,7 +2,6 @@ import hashlib
 import json
 import time
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -13,6 +12,7 @@ from src.tasks.event_vlm.serving.engine.profile import LaunchSpec, prepare_launc
 from src.tasks.event_vlm.serving.gateway import config as serving_config
 from src.tasks.event_vlm.serving.gateway.engine import EngineResponseError, lease_for
 from src.tasks.event_vlm.serving.registry import DatasetEntry, Registry, WeightFormat
+from src.utils.provenance import build_card
 
 
 def _sha(content: bytes) -> str:
@@ -212,7 +212,9 @@ def test_lease_verifies_combined_weight_and_accepts_loaded_base(
     monkeypatch.setattr(
         serving_config,
         "model_provenance",
-        lambda *_, **__: SimpleNamespace(description="evidence"),
+        lambda _, model_id, **__: build_card(
+            model_id, base={}, method="fixture", data={}, checkpoint={}
+        ),
     )
     models = serving_config._live_models(config, registry)
     path.write_text(lease.model_dump_json())

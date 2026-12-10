@@ -47,8 +47,9 @@ def _matches_weights(lease: EngineLease, model: str, expected: WeightPin) -> boo
     ):
         return False
     claimed: str = lease.weights[model]
+    expected_base: str = expected.base_sha256
     if expected.adapter_sha256 is None:
-        return claimed == expected.base_sha256
+        return claimed == expected_base
     adapter = lease.adapter_files.get(model)
     if not lease.base_files or not adapter:
         return False
@@ -110,7 +111,12 @@ async def preflight(
     response = await client.post(
         "/v1/chat/completions/render", json={**body, "mm_payload": "none"}
     )
-    _error(response)
+    try:
+        _error(response)
+    except EngineResponseError as exc:
+        if response.status_code == 400 and "maximum context length" in str(exc):
+            raise TokenLimitError(str(exc)) from exc
+        raise
     data = response.json()
     ids = data.get("token_ids")
     if not isinstance(ids, list) or not ids or any(type(i) is not int for i in ids):
