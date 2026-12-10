@@ -1,0 +1,5 @@
+`m2-a1-e03` の共通ベース LoRA 配信は、保存済み A100 評価と **62/64一致（96.88%）** で、95%基準を通過しました。厳格判定・生出力とも同じ結果です。LoRA の不一致2件は、統合 BF16 の不一致4件に含まれます。 [比較結果](https://github.com/Motoki0705/tennis-lab/pull/4081#issuecomment-7563508880)
+
+オフライン評価2件は、vLLM 起動後に作業用データの Web 動画欠落で停止しました。選定64件を CPU でデコードし、入力と質問のハッシュを照合する独立ジョブを登録しました。通過後に、同時24件・バッチ上限32,768で各モデルの1回目の再試行を投入します。GPU 使用済みは857.26秒で、60分の上限内です。
+
+PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"local","job_ids":["20261209T194034Z_c78d8127f52c_i4067-offline-media-preflight-and-retry"]},"pr":4081,"head":"b769713d65911d96d8ff3a9324df82387a9e28b3","verification":[{"status":"passed","summary":"4モデル共通ベースLoRAのA1 val64は、保存済みA100評価との厳格判定・生出力が各62/64一致"},{"status":"failed","summary":"オフライン初回2件は作業用データのWeb動画欠落で、生成出力前に終了値1"},{"status":"not_run","summary":"CPUで64件を事前検証し、通過後にGPU予算内で同条件の再試行2件を登録"}]}

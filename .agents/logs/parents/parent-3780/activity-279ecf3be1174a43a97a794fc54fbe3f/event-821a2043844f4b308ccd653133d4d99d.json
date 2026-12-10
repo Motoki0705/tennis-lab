@@ -1,0 +1,70 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "89fa8bb708610dc7f3df8a7fc76a37f4cb9f8ae0bbb9645c730419530b0023dc",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/4182"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "60d121981ea845e59178893da3fdcd85",
+          "instruction": "Execute parent.delegate",
+          "operation": "start_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/4182"
+        }
+      ],
+      "reason": "比較の道具は注釈ファイルと映像を読むだけで、#4181 のコードに依存しない。#4181 に依存するのは最終の入力データだけなので、道具の実装は main を基準に先行させる。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "8546d0f755a04dc4bbf0c717e80529d4",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=74c4481d3aab93dbed60018b350b746bf4c6ce13df09ed9d3ceabc484d9913db; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "821a2043844f4b308ccd653133d4d99d",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "279ecf3be1174a43a97a794fc54fbe3f",
+      "delegation": null,
+      "issue": 4182,
+      "parent": 3780,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-10T02:46:01.843775+00:00"
+      },
+      "recorded_at": "2026-12-10T02:46:01.843792+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

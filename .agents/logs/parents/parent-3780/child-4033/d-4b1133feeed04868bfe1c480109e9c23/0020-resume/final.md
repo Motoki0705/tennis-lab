@@ -1,0 +1,7 @@
+元動画から試合目録、専用PostgreSQL、統計出力までをつなぐ実装をpushし、基底を `main` にした実装PRのドラフトを解除しました。検証済みHEADは `96146ed06e8388f3c3e789048edf0c54ccdd429c` です。実装の版が変わった場合に、公開済みの試合とレビューから分析だけを再開する手順もREADMEに追記しました。[実装PR #4126](https://github.com/Motoki0705/tennis-lab/pull/4126)
+
+- **実データ**。`21e2b5a8b` で連続3クリップを処理し、人のレビュー待ちで終了値3になりました。レビュー後は同じコマンドで目録を再利用し、882.330秒、終了値0で統計3,240セルを生成しました。内訳は `complete` 297、`partial` 467、`unavailable` 2,476です。信頼度 `medium` の終了原因1件は保留されました。69クリップの対照比較では32表の行数と3,412セルが一致しました。[実データの記録PR #4127](https://github.com/Motoki0705/tennis-lab/pull/4127)
+- **公開HEADの検証**。pre-commit、影響範囲56件、専用PostgreSQLの回帰1件、push前の規約272件が合格しました。影響範囲のうち1件は並列実行中に15秒制限に達し、同じHEADでの単独再実行で9.68秒で合格しました。
+- **残る確認**。Vercelの2件はデプロイのレート制限で失敗し、24時間後の再試行が案内されています。正式レビューと統合は親へ引き継ぎます。マージ後は、親の続行指示を受けて、確定版の入口と公開済み目録からの統計再開を確認します。[PRのチェック](https://github.com/Motoki0705/tennis-lab/pull/4126/checks)
+
+PARENT_RESULT {"schema_version":2,"state":"done","wait":null,"pr":4126,"head":"96146ed06e8388f3c3e789048edf0c54ccdd429c","verification":[{"status":"passed","summary":"公開HEADでpre-commit、影響範囲56件、専用PostgreSQLの回帰1件、push前の規約272件に合格"},{"status":"passed","summary":"21e2b5a8b601af27a146942a4248ad8b45ab8dbdで人の実データレビュー後に同じコマンドを再開し終了値0、統計3,240セルと目録のチェックサム1,144件を照合。記録PR #4127に保存"},{"status":"failed","summary":"Vercelの2件はデプロイのレート制限で失敗。24時間後の再試行が案内されている"}]}

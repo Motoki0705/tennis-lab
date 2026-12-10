@@ -1,0 +1,63 @@
+{
+  "code_commit": "33522df18fed688e51cae4e6dd20cf3abc92b1ad",
+  "queue_exit_code": 1,
+  "clips": [
+    "clip_000",
+    "clip_001",
+    "clip_033"
+  ],
+  "stages": {
+    "court_seeds": {
+      "status": "complete",
+      "seconds": 260.049
+    },
+    "match_inputs": {
+      "status": "complete",
+      "seconds": 746.094
+    },
+    "media/clip_000": {
+      "status": "complete",
+      "seconds": 72.916
+    },
+    "media/clip_001": {
+      "status": "complete",
+      "seconds": 107.985
+    },
+    "media/clip_033": {
+      "status": "complete",
+      "seconds": 79.044
+    },
+    "shared_court": {
+      "status": "failed",
+      "seconds": 1.81
+    }
+  },
+  "shared_court_error": "PathContractError",
+  "cameras": {
+    "cam0": {
+      "crops": 36,
+      "homographies": 18,
+      "standalone_gate_acceptances": 1,
+      "source_frames": 3
+    },
+    "cam1": {
+      "crops": 36,
+      "homographies": 20,
+      "standalone_gate_acceptances": 7,
+      "source_frames": 3
+    },
+    "cam2": {
+      "crops": 36,
+      "homographies": 17,
+      "standalone_gate_acceptances": 6,
+      "source_frames": 3
+    },
+    "cam3": {
+      "crops": 36,
+      "homographies": 19,
+      "standalone_gate_acceptances": 2,
+      "source_frames": 3
+    }
+  },
+  "codex_turns": 0
+}

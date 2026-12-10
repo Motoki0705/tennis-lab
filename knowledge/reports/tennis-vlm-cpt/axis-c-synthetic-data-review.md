@@ -6,42 +6,42 @@
 
 ### Cosmopedia
 
-- **書誌**　Ben Allal・Lozhkov・van Strien（2024）。Hugging Faceの技術記事、査読なし。 [書誌ノード](../../Papers/paper-2024-cosmopedia/paper.md) · [技術記事](https://huggingface.co/blog/cosmopedia)
+- **書誌**　Ben Allal・Lozhkov・van Strien（2024）。Hugging Faceの技術記事、査読なし。 [書誌ノード](../../Papers/unverified/paper-2024-cosmopedia/paper.md) · [技術記事](https://huggingface.co/blog/cosmopedia)
 - **方法・条件**　講義の目次とWeb記事を生成の種にし、Webを145クラスタに分け、112トピックを残した。読者層と形式を変え、Mixtral-8×7B-Instructで教材・記事・物語等を生成した。合成コーパスは3,000万件超、250億token、生成費用は1万H100 GPU時間超。`cosmo-1b`のカードではモデルは1.8B、学習データ300億token中250億が合成で、6周・延べ1,800億token。学習step数はカード内で二つの記載があり、確定値は未確認。 [生成工程](https://huggingface.co/blog/cosmopedia#technical-stack) · [モデルカード](https://huggingface.co/HuggingFaceTB/cosmo-1b#training-dataset)
 - **効果・限界**　ARC・MMLU等でTinyLlama 1.1Bを上回った項目がある。モデル間比較には学習量・データの違いが含まれる。著者は似た導入文の反復と、歴史・数理の誤生成も観察した。v2ではBISAC由来の約34,000トピックを先に定め、関連Webページを検索して種を選んだ。1.8B・延べ80億tokenの形式比較では、検索後のWeb由来教材がキュレーション済み資料由来の教材に近い成績だった。v2の比較は技術記事の報告。 [v1の結果](https://huggingface.co/blog/cosmopedia#training-stack) · [v2のトピック設計と比較](https://huggingface.co/blog/smollm#from-cosmopedia-v1-to-v2)
 - **再現実装・適用**　生成コード・データ・重みが公開されている。テニスでは競技・ルール版・既存ラベルに基づく目次を先に置き、クラスタは漏れや偏りの発見に使う。生成量を拡大する前に、少数の資料で読者と用途を変えて試し、導入文反復、出典一致、監査費用を測る。 [生成コード](https://github.com/huggingface/cosmopedia) · [データ](https://huggingface.co/datasets/HuggingFaceTB/cosmopedia)
 
 ### FinePhrase
 
-- **書誌**　Niklaus et al.（2026）、*How Can We Synthesize High-Quality Pretraining Data? A Systematic Study of Prompt Design, Generator Model, and Source Data*。COLM 2026査読採択。数値はarXiv v2。 [書誌ノード](../../Papers/paper-2026-finephrase/paper.md) · [COLM掲載](https://proceedings.colm.cc/paper_files/paper/2026/hash/d88f6f81e1aaf606776ffdd06fdf24ef-Abstract-Conference.html) · [DOI](https://doi.org/10.48550/arXiv.2604.13977)
+- **書誌**　Niklaus et al.（2026）、*How Can We Synthesize High-Quality Pretraining Data? A Systematic Study of Prompt Design, Generator Model, and Source Data*。COLM 2026査読採択。数値はarXiv v2。 [書誌ノード](../../Papers/unverified/paper-2026-finephrase/paper.md) · [COLM掲載](https://proceedings.colm.cc/paper_files/paper/2026/hash/d88f6f81e1aaf606776ffdd06fdf24ef-Abstract-Conference.html) · [DOI](https://doi.org/10.48550/arXiv.2604.13977)
 - **方法・条件**　Webの同じ原資料からFAQ・表（本文の表と関連QA）・手順教材・数理問題を生成し、従来の要約・書き換えなどと比較。主実験はQwen 2アーキテクチャの1.2Bを初期化から210億tokenで学習。形式・生成器の比較はFineWeb-Edu高スコア層を原資料と混合先に使い、自然文と合成を50:50にした。サイズ比較は学習側500M〜6.2B、生成器270M〜27Bの範囲も検証。 [§2–3、Table 5](https://arxiv.org/html/2604.13977v2)
 - **効果・限界**　英語12課題のmacroスコアで、DCLM 13.77に対し数理問題15.31、表14.83、FAQ 14.45、手順教材14.30。FAQは合成のみ13.12、混合14.45。既存の一般言語理解では自然文が優位な項目もある。混合率sweepでは60〜80%合成付近で平均が高かった。テンプレート遵守率が高くても同じ書き出しが集中した。1B級生成器で性能・費用のバランスが良い条件が多いが、複雑な書き換えでは4Bの改善例もある。公開版の4,860億tokenと最大約30倍の生成効率は、異なる生成器とデコード条件を含む比較。日本語の競技規則・打法の正確性や動画での転移は未確認。 [§4–7、Appendix E](https://arxiv.org/html/2604.13977v2)
 - **再現実装・適用**　著者の生成フレームワーク、prompt、データが公開されている。ルールの例外はFAQ、紛らわしいsubtypeは比較表、動作・接触の順序は手順教材として、同じ検証済み知識から試作する。形式適合率、事実・条件保持率、反復率、合格資料当たりの費用を同時に見る。原資料と混合先の品質はそれぞれ監査する。 [生成コード・prompt](https://github.com/huggingface/finephrase) · [FinePhraseデータ](https://huggingface.co/datasets/HuggingFaceFW/finephrase)
 
 ### Beyond Rephrasing
 
-- **書誌**　Tao et al.（2026）、*Beyond Rephrasing: Book-Level Organization Improves Synthetic Textbook Data for Mid-Training*。arXiv v2のプレプリント、査読採択は未確認。 [書誌ノード](../../Papers/paper-2026-beyond-rephrasing/paper.md) · [DOI](https://doi.org/10.48550/arXiv.2607.28109)
+- **書誌**　Tao et al.（2026）、*Beyond Rephrasing: Book-Level Organization Improves Synthetic Textbook Data for Mid-Training*。arXiv v2のプレプリント、査読採択は未確認。 [書誌ノード](../../Papers/unverified/paper-2026-beyond-rephrasing/paper.md) · [DOI](https://doi.org/10.48550/arXiv.2607.28109)
 - **方法・条件**　分野taxonomyから検索し、取得した抜粋を埋め込みとKMeansでクラスタ化。階層目次を作って審査し、各節に関連抜粋10個を渡して生成し、章順に組む。約68.6万冊・320億tokenを生成。主比較は30B総／3B活性のMoEで中間学習2,000億token中160億（8%）の書籍部分だけを交換する。Llama 3 8Bでも総1,000億中80億を交換。Full・Splitは同一本文・同一tokenで文書境界を変え、RandomConcatは他の本の節を結合して文書長を合わせる。Rephraseは同一検索プール・読者および形式分布を揃えて個別文書を書き換える。packing時に文書境界でattentionと位置をリセット。 [§3–4、Appendix E–F](https://arxiv.org/html/2607.28109v2)
 - **効果・限界**　主比較28課題の平均はFull 55.90、Split 54.88、RandomConcat 54.89、Rephrase 54.73、Natural Books 54.81。Llama 3 8BのFullはRandomConcatより0.86点高い。FullとSplitの差には境界リセットの減少も含まれ、長さを合わせた対照が隣接順の検討に効く。最終生成はFull約20,000、Rephrase約19,700 H20 GPU時間で、Fullはクラスタ要約にも約1,000時間を使った。各条件は学習1回で、報告された区間はベンチマーク間のばらつきに基づく。要素別比較はLLM採点。文書長の中央値は約44K tokenで、短い日英テニス教材・動画VLMへの転移は未確認。 [§4–8、Appendix G–I](https://arxiv.org/html/2607.28109v2)
 - **再現実装・適用**　Appendix Bにprompt、Cに作例、Iに補足実装を提出した旨がある。実装の公開取得先と生成データの入手は未確認。社内検索コーパスと自然書籍の混合分は非公開。テニスでは前提・時系列・対比・例外を読める章節を構成し、出典を節と主張に結び付ける。同じ章を節単位でも書き出せるようにし、文書長・境界・隣接順の寄与を次段階の対照で調べる。 [Appendix B–C・I](https://arxiv.org/html/2607.28109v2)
 
 ### Rho-1
 
-- **書誌**　Lin et al.（2024）、*Not All Tokens Are What You Need for Pretraining*。NeurIPS 2024査読済み。 [書誌ノード](../../Papers/paper-2024-rho-1/paper.md) · [出版DOI](https://doi.org/10.52202/079017-0914) · [会議論文](https://proceedings.neurips.cc/paper_files/paper/2024/file/3322a9a72a1707de14badd5e552ff466-Paper-Conference.pdf)
+- **書誌**　Lin et al.（2024）、*Not All Tokens Are What You Need for Pretraining*。NeurIPS 2024査読済み。 [書誌ノード](../../Papers/unverified/paper-2024-rho-1/paper.md) · [出版DOI](https://doi.org/10.52202/079017-0914) · [会議論文](https://proceedings.neurips.cc/paper_files/paper/2024/file/3322a9a72a1707de14badd5e552ff466-Paper-Conference.pdf)
 - **方法・条件**　清浄な対象データで参照LMを学習し、各位置の `現在LMの負の対数尤度 − 参照LMの負の対数尤度` が大きい順にlossを適用（Selective Language Modeling）。参照側のスコアを用意し、同じ入力文脈で未選択位置のlossをマスクする。TinyLlama 1.1BとMistral 7Bで数学OpenWebMathを約150億入力token、選択率60%・70%。一般条件はTinyLlama 1.1BでSlimPajama・StarCoderData・OpenWebMathを6:3:1、800億入力token。 [§2–3、Table 1](https://proceedings.neurips.cc/paper_files/paper/2024/file/3322a9a72a1707de14badd5e552ff466-Paper-Conference.pdf)
 - **効果・限界**　通常の全位置lossに対し、数学9課題のfew-shot平均は1.1Bで21.6→38.1、7Bで55.8→66.2。著者は一般15課題でも平均6.8%改善と報告。15B入力でloss対象は9B／10.5Bであり、入力tokenと計算量を記録する必要がある。数学条件で非選択tokenの損失が増加。参照分布と作成費用に依存し、テニスの稀な条件・例外が損失差で適切に拾えるかは未確認。 [Table 1、Figure 5、Appendix C](https://proceedings.neurips.cc/paper_files/paper/2024/file/3322a9a72a1707de14badd5e552ff466-Paper-Conference.pdf)
 - **再現実装・適用**　著者リポジトリには重みと数学評価スクリプト・出力がある。参照学習・CPT全工程の公開実装は未確認。文書整備では章節の知識密度と根拠を評価し、lossの選択は計算予算・参照データ・能力保持を揃えられる段階の比較候補にする。 [著者リポジトリ](https://github.com/microsoft/rho)
 
 ### DoReMi
 
-- **書誌**　Xie et al.（2023）、*DoReMi: Optimizing Data Mixtures Speeds Up Language Model Pretraining*。NeurIPS 2023査読済み。 [書誌ノード](../../Papers/paper-2023-doremi/paper.md) · [出版DOI](https://doi.org/10.52202/075280-3059)
+- **書誌**　Xie et al.（2023）、*DoReMi: Optimizing Data Mixtures Speeds Up Language Model Pretraining*。NeurIPS 2023査読済み。 [書誌ノード](../../Papers/unverified/paper-2023-doremi/paper.md) · [出版DOI](https://doi.org/10.52202/075280-3059)
 - **方法・条件**　参照LMに対するドメイン別超過損失をGroup DROで抑えるようにproxyとドメイン重みを更新。平均した重みで学習データを再サンプルし、通常の次token予測で本学習する。参照・proxyはいずれも280M、本学習8Bで初期化から。The Pile 22ドメイン・200k stepとGLaM 8ドメイン・300k step。グローバルバッチ512、最大長1,024で各コーパス内の比較予算を統一した。 [§2–3、Appendix C](https://arxiv.org/html/2305.10429v4)
 - **効果・限界**　The Pileの既定混合に対し、5課題のone-shot exact match平均が6.5点上がり、既定混合の精度に約1/2.6のstep数で到達。参照・proxy学習は8B学習の約8%のFLOPsを別途要した。ドメイン定義と参照モデルで重みが変わり、細分化し過ぎると少数サンプルの損失に重みが集中し得る。小規模コーパスや動画VLMに同じ重みを適用した効果は未確認。 [§3・6](https://arxiv.org/html/2305.10429v4)
 - **再現実装・適用**　著者のPyTorch実装がある。競技・言語・知識カテゴリ・自然文/合成の内訳を文書数とtoken数で可視化し、少数カテゴリはcoverageも見る。学習なしの今段階では手で定めた層別割当と比較用manifestを用意する。 [DoReMi実装](https://github.com/sangmichaelxie/doremi)
 
 ### Demystifying Synthetic Data in LLM Pre-training
 
-- **書誌**　Kang et al.（2025）、*Demystifying Synthetic Data in LLM Pre-training: A Systematic Study of Scaling Laws, Benefits, and Pitfalls*。EMNLP 2025 Main査読済み。 [書誌ノード](../../Papers/paper-2025-demystifying-synthetic-data/paper.md) · [出版DOI](https://doi.org/10.18653/v1/2025.emnlp-main.544)
+- **書誌**　Kang et al.（2025）、*Demystifying Synthetic Data in LLM Pre-training: A Systematic Study of Scaling Laws, Benefits, and Pitfalls*。EMNLP 2025 Main査読済み。 [書誌ノード](../../Papers/unverified/paper-2025-demystifying-synthetic-data/paper.md) · [出版DOI](https://doi.org/10.18653/v1/2025.emnlp-main.544)
 - **方法・条件**　英語CommonCrawlを基準に、同じWeb文書を整文・QAへ書き換えた合成と、キーワードから目次を作り目次だけを渡して章を書く合成教科書（TXBK）を区別。主実験はMistral 7B Instructで生成し、合成を0/33/67/100%混合。Llama 3系100M〜3Bを初期化から学習、固定1Bのデータ量比較は10億〜2,000億token。評価はThe Pile等の英語14領域とWikitext-103の検証損失。 [§3–5、Appendix A–B](https://arxiv.org/html/2510.01631v1)
 - **効果・限界**　書き換えは自然文との混合で有利、良好な比率は方式・モデル・予算依存。著者が報告する約30%は主に書き換えの損失比較。小規模側ではTXBKの良好な比率が5%未満の条件もあり、TXBKのみは自然文のみより悪化した。概要の5〜10倍は大きいtoken予算域で同じ検証損失に達する学習量の比較で、§4.1.3に外挿を含む。損失の比較範囲は英語テキスト。1世代の観察からの再帰学習や、出典に立脚した章節・動画精度への一般化は未確認。 [Figure 1・4、§7](https://arxiv.org/html/2510.01631v1)
 - **再現実装・適用**　学習基盤Meta Linguaと論文のprompt・設定を確認。論文の完全なデータ・実行一式の公開は未確認。テニスでは合成物を出典付きで種類別に記録し、自然文を含む対照を残す。生成token・許諾・監査に要する費用も学習token数と併記する。 [Meta Lingua](https://github.com/facebookresearch/lingua) · [設定・prompt](https://aclanthology.org/2025.emnlp-main.544.pdf)

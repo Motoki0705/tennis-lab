@@ -1,0 +1,70 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "cc9a4ca97873d06abdace3df4f2b44f8a51a074afb2d96c41435f1889e9afae9",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/3911"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "0e36013b51264edaa077c716bae89aac",
+          "instruction": "Execute parent.review-request",
+          "operation": "review",
+          "summary": "parent.review-request",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/3911, https://github.com/Motoki0705/tennis-lab/pull/4169"
+        }
+      ],
+      "reason": "#4069 の受入条件5件について、PR本文とスクリーンショットで証拠を確認した（担当親）。\n- 同じ A1 val サンプルで、M2 の4モデルと M4・M5 のリプレイが6列に並ぶ（comparison.png）。9応答のサンプルIDと入力映像の SHA-256 が一致している。\n- 来歴は最大2クリックで開ける。base・手法・データ・checkpoint・knowledge ノードが出る（provenance-m2-a1-e03.png）。\n- 思考あり・なしの区別と、評価と異なる条件の表示がある（conditions.png）。\n- M4・M5 はリプレイで並ぶ。\n- 導入は新しい venv に3コマンド、約29秒（キャッシュあり）。\nDB QA は MVP の対象外（2026-12-10 人間の決定）で、「未対応」と明示する方針。対象UIは Open WebUI（人間の決定で試用前に先行）。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "c6518aaa48d24b1288041d0a424e8e8d",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.review-request; artifact=operation judgement; content_sha256=154529350cda2c0b43fba8c81b90ba1b30be292fdb621ab4c51e14644aaaaad5; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "5b4daa22eccd4a3886e00864511d3fbf",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "42a54432a3dd4fcea1c7083513aabb8f",
+      "delegation": null,
+      "issue": null,
+      "parent": 3911,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": "3b4cf46043bb4fefa71ef65f1c1a56f0"
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-10T01:22:04.536030+00:00"
+      },
+      "recorded_at": "2026-12-10T01:22:04.536058+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

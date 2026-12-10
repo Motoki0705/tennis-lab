@@ -65,10 +65,13 @@ function identityGroups(entries: Identity[]): Identity[][] {
   return [...groups.values()];
 }
 
+export type RegisteredPaperRef = Pick<Paper, "id" | "externalIds"> &
+  Partial<Pick<Paper, "file" | "tier">>;
+
 /** Strict documents, with browsing isolated to each search's dependencies. */
 export async function loadCitations(
   directory = path.join(KNOWLEDGE_DIR, "citation_map"),
-  registered: Pick<Paper, "id" | "externalIds">[] = [],
+  registered: RegisteredPaperRef[] = [],
 ): Promise<CitationReadLibrary> {
   const library: CitationReadLibrary = {
     papers: [],
@@ -187,7 +190,8 @@ export async function loadCitations(
       throw new Error(
         `cannot attribute invalid Papers document id: ${paper.id}`,
       );
-    const file = `Papers/${paper.id}/paper.md`;
+    const file =
+      paper.file ?? `Papers/${paper.tier ?? "human"}/${paper.id}/paper.md`;
     try {
       identities.push({
         id: paper.id,
@@ -290,7 +294,7 @@ export async function loadCitations(
 }
 
 export async function readCitations(
-  registered: Pick<Paper, "id" | "externalIds">[],
+  registered: RegisteredPaperRef[],
   directory?: string,
 ): Promise<CitationLoadResult> {
   try {

@@ -1,0 +1,73 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "4014da6259a12e08773e68806c8509b129f38c17724791e5a54a579c1082f89e",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/4181"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "8dd81d34802049f9bf8ec0f24a54fed2",
+          "instruction": "Execute parent.delegate",
+          "operation": "continue_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/4181"
+        }
+      ],
+      "reason": "# 親の判断（#4181、2回目）\n\n## モデル名\n\n`gpt-6.1-terra` を正式な選択値として採用する。実データ検証を進めてよい。\n\n- 理由: 人間の指示は音声入力で「GPT-6.1 Tera」と書かれていた。Codex CLI に実在し `max` を選べるのは `gpt-6.1-terra` で、`gpt-6.1-tera` は存在しない。人間が指したのは実在するモデルだと親が判断した。人間には親から報告する。\n- 選択肢は `gpt-6.1-sol`（既定）、`gpt-6.2-sol`、`gpt-6.1-terra` の3つにする。存在しない `gpt-6.1-tera` は選択肢に入れない。\n- Issue #4181 と #4182 の本文の表記は親が直す。\n\n## 実データ実行\n\n- `gpt-6.1-terra` / `max` の実行を、いま走っている `gpt-6.2-sol` の実行の後ろに、すぐ共有キューへ登録してよい。出力先は `outputs/issue-4181/new-route-gpt-6.1-terra`。承認の範囲は Issue のとおり（モデルごとに1回、失敗時の再実行を各1回まで）。\n- 比較動画の子（#4182）は、各実行の注釈の段が終わった時点で注釈ファイルを読む。注釈の段が終わったことと、注釈ファイル（ボール位置、イベント）の場所は、最終の報告を待たずに分かるようにしておく（例: 出力先の決まった場所に、完了した段と注釈の場所を書いた小さなファイルを置く。既存の進捗ファイルで足りるなら、その場所を Issue コメントに書く）。\n- 2つの実行が終わるまでの間に、残りの作業（文書、追加の試験、記録）を進める。\n\n## そのほか\n\n- #4033 のブランチは、人のレビュー後の再実行が終わり次第、main の取り込みと更新が入る。PR #4193 は、その後にもう一度基準を取り込む。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "113b5758b4dc4bd28ed328aec3144008",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=b62717f60c8b7da4ed3a6e19e5ffb0bf21a4eab2ff41782ed6fb25a1dda3bd89; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "b46f64bce1fa4544bb092d5b23efe0cb",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "e2729d4ea6ab48fc8f92d993b72e66dc",
+      "delegation": {
+        "key": "d-3e7bc656c39b48c4bf5a602639587def",
+        "turn": 4
+      },
+      "issue": 4181,
+      "parent": 3780,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-10T03:22:01.326277+00:00"
+      },
+      "recorded_at": "2026-12-10T03:22:01.326294+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

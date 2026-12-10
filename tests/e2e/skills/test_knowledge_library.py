@@ -77,7 +77,7 @@ def test_concurrent_registration_allocates_unique_numbers(tmp_path: Path) -> Non
 def test_document_only_paper_registration_and_experiment_references(tmp_path: Path) -> None:
     seed_registry(tmp_path, "new_topic")
     command(tmp_path, "kg_papers.py", "--id", "paper-2024-fixture", "--title", "Paper", "--authors", "Author", "--tasks", "new_topic", "--source", "https://example.org/paper/v1", "--summary", "Research contribution", "--reason", "Does this method address our research question?", "--external-id", "doi=10.5555/FIXTURE")
-    note = tmp_path / "Papers/paper-2024-fixture/paper.md"
+    note = tmp_path / "Papers/human/paper-2024-fixture/paper.md"
     data = meta(note)
     assert data["source"] == "https://example.org/paper/v1"
     assert data["summary"] == "Research contribution"
@@ -89,6 +89,50 @@ def test_document_only_paper_registration_and_experiment_references(tmp_path: Pa
     node = next((tmp_path / "nodes").rglob("*.md"))
     node.write_text(node.read_text().replace("paper-2024-fixture", "paper-2024-missing"))
     assert "unknown paper" in command(tmp_path, "kg_validate.py", check=False).stdout
+
+
+def test_papers_tiers_isolate_human_and_unverified_and_reject_flat_layout(tmp_path: Path) -> None:
+    create(tmp_path, "run-one")
+    command(tmp_path, "kg_papers.py", "--id", "paper-2024-human", "--title", "Human Paper", "--authors", "Author A", "--tasks", "new_topic", "--source", "https://example.org/human", "--summary", "Human contribution", "--reason", "Approved by human", "--external-id", "doi=10.5555/human")
+    unverified = tmp_path / "Papers/unverified/paper-2024-legacy/paper.md"
+    unverified.parent.mkdir(parents=True)
+    unverified.write_text(
+        "---\n"
+        "id: paper-2024-legacy\n"
+        "type: paper\n"
+        "title: Legacy Paper\n"
+        "year: 2024\n"
+        "authors: [Author B]\n"
+        "tasks: [new_topic]\n"
+        "source: https://example.org/legacy\n"
+        "summary: Legacy summary\n"
+        "reason: Pre-existing unverified registration\n"
+        "external_ids: {doi: 10.5555/legacy}\n"
+        "---\n"
+    )
+    (tmp_path / "Papers/human/README.md").write_text("# Human papers\n")
+    (tmp_path / "Papers/unverified/README.md").write_text("# Unverified papers\n")
+    command(tmp_path, "kg_validate.py")
+
+    # Cross-tier duplicate external_id/source is rejected by kg_papers.py before writing.
+    dup = command(tmp_path, "kg_papers.py", "--id", "paper-2024-dup", "--title", "Dup", "--authors", "Author C", "--tasks", "new_topic", "--source", "https://example.org/other", "--summary", "Dup", "--reason", "Dup", "--external-id", "doi=10.5555/legacy", check=False)
+    assert dup.returncode == 2 and "duplicate literature" in dup.stderr
+    assert not (tmp_path / "Papers/human/paper-2024-dup").exists()
+
+    # Cross-tier duplicate paper ID is rejected by kg_validate.py.
+    dup_id = tmp_path / "Papers/human/paper-2024-legacy/paper.md"
+    dup_id.parent.mkdir(parents=True)
+    dup_id.write_text(unverified.read_text().replace("https://example.org/legacy", "https://example.org/legacy-2").replace("10.5555/legacy", "10.5555/legacy-2"))
+    dup_res = command(tmp_path, "kg_validate.py", check=False)
+    assert dup_res.returncode == 1 and "duplicate paper id" in dup_res.stdout
+    shutil.rmtree(dup_id.parent)
+
+    # Legacy flat layout directly under Papers/ is rejected.
+    flat = tmp_path / "Papers/paper-2024-flat/paper.md"
+    flat.parent.mkdir(parents=True)
+    flat.write_text(unverified.read_text().replace("paper-2024-legacy", "paper-2024-flat"))
+    flat_res = command(tmp_path, "kg_validate.py", check=False)
+    assert flat_res.returncode == 1 and "expected Papers/human/ or Papers/unverified/ directory" in flat_res.stdout
 
 
 def test_invalid_schema_reports_errors_instead_of_crashing(tmp_path: Path) -> None:
@@ -289,7 +333,7 @@ def test_missing_library_or_orphan_papers_are_not_silently_ignored(tmp_path: Pat
     result = command(tmp_path, 'kg_validate.py', check=False)
     assert result.returncode == 1 and 'missing nodes directory' in result.stdout
     create(tmp_path, 'run-one')
-    orphan = tmp_path / 'Papers/paper-2024-orphan'
+    orphan = tmp_path / 'Papers/human/paper-2024-orphan'
     orphan.mkdir(parents=True)
     (orphan / 'paper.pdf').write_bytes(b'%PDF-fixture')
     assert 'missing paper.md' in command(tmp_path, 'kg_validate.py', check=False).stdout

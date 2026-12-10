@@ -667,6 +667,28 @@ def test_score_provenance_and_pending_review_are_not_scored(
     assert result.reason == "human_review_conflict"
 
 
+@pytest.mark.parametrize("binding_hold", [None, "sequence_point_unresolved"])
+def test_nullable_outcome_gt_winner_has_no_candidate(
+    point_oracle: dict[str, list[Record]], binding_hold: str | None
+) -> None:
+    [label] = point_oracle["point_outcome_gt_labels"]
+    label["winner_team"] = None
+    label["winner_consistency"] = "conflict" if binding_hold is None else "consistent"
+    if binding_hold is not None:
+        label["evidence_json"][SEQUENCE_BINDING] = {"hold_reason": binding_hold}
+
+    projection = Projection(point_oracle)
+    project_gt_labels(projection, {})
+    [winner] = [
+        record for record in projection.records.values()
+        if record.kind == FactKind.POINT_WINNER and record.source.kind == SourceKind.OUTCOME_GT
+    ]
+    assert winner.decision == Decision.HELD
+    assert winner.hold_reason == (binding_hold or "confirmed_winner_unavailable")
+    assert winner.prediction_missing_reason == MissingPrediction.NO_CANDIDATE
+    assert winner.candidates == ()
+
+
 def _annotated_event(row_id: int, source_id: str, frame: int, kind: str) -> Record:
     return {
         "id": row_id,

@@ -1,0 +1,70 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "323b8b29d53d92817d205e006939448142ab6267a8e24a327fdaa881ffc74d64",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/4180"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "410264d06ab34be5b02ef70eb3be9bb3",
+          "instruction": "Execute parent.delegate",
+          "operation": "start_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/4180"
+        }
+      ],
+      "reason": "# 親からの追加の文脈（#4180）\n\n## 基準と積み方\n\n- 作業用の worktree は `origin/codex/parent-3780-issue-4033-primary`（PR #4126、現在 `21e2b5a8b`）を基準に作ってある。#3989 は main にマージ済み。\n- #4033 のワーカーが同じブランチで続きの作業をしている（人のレビュー後の再実行、main の取り込み、「コードの版が変わったら分析だけの経路で続けられる」案内の追記）。PR を作る前に、そのブランチの最新をもう一度取り込む。\n- PR は #4126 のブランチを base にしたドラフトで作る。#4126 が main に入ったら、親が base の付け替えを依頼する。\n- #4181（Codex のボール注釈の前倒し、ニューラルネットのボール検出の除去、注釈モデルの選択）が、同じ基準の上で並行に進んでいる。入口の前半（段の順序、注釈、コートサイド、再構成）は #4181 が変える。そこには触れない。共通で触る場所（入口の `__main__.py`、README）の変更は小さく保つ。\n\n## 実データで使うもの\n\n- 公開済みの試合: `.claude/worktrees/parent-3780-issue-4033-primary/outputs/issue-4033/continuous-3clips-direct-21e2b5a8b6/reconstruction/match_001`。#4033 のワーカーがこの出力で再実行中なので、書き換えない。検証は、この worktree の `outputs/issue-4180/` へ複製した試合で行う。複製の際、書き込む対象（`human_annotation/`）は元とハードリンクを共有しない実体にする。\n- 人間が 2026-12-10 に保存したレビューは、上の試合の `human_annotation/point_outcome_review.json` に置いてある（3件とも現在の判定を確認、訂正なし）。検証で送る保存の内容はこれと同じにする。複製した試合では、レビュー未保存の状態（`rounds` が空）から始める。\n- 現在の挙動の参考: 同じ出力の `pipeline.stdout`（終了値3で止まったときの案内）と `point-outcome-review/index.html`（静的ページ）。\n\n## 設計で決めてほしいこと（Issue の範囲内。決めた内容と理由を PR に書く）\n\n- 待機中に人へ示す文面（URL、何をすればよいか、保存後に何が起きるか）。\n- 保存の要求の検証で拒否する条件と、画面への返し方。\n- 待機中の期限と、ポートが使用中のときの挙動。\n- 統計の方針の監査など、ほかの理由で `reviewed_sequence` が進めない場合は、今までどおり理由を示して止まる（レビューの待機と混ぜない）。\n\n## 人間による最後の確認\n\n実装と検証が終わったら、人間が Windows 側のブラウザで実際の画面を開いて保存し、統計まで進むことを確かめる。その起動手順（コマンド、開くURL、保存後に期待される表示）を報告に書く。\n\n## 急ぎ\n\n人間は所要時間を気にしている。範囲を広げず、保存の方式と待機・続行に絞る。\n\n## 書き方\n\n公開リポジトリなので、選手名・ペア名（`match.json` の `sides` の値を含む）・メールアドレス・ホームディレクトリの絶対パスを、Issue・PR・コメント・記録に書かない。パスは repo からの相対で書く。確認していないことは未確認と書く。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "2693eac1803c4e899dff7845bbd42f17",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=464f25c5c95b968bf0e1ddd1a7f10639eb73644ca272298c67a0b1c42c2c7f62; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "a5d4b308c09f4fcc853a9c20a608f124",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "b09937501bd64ee7966b672303ca54e9",
+      "delegation": null,
+      "issue": 4180,
+      "parent": 3780,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-10T02:39:50.824177+00:00"
+      },
+      "recorded_at": "2026-12-10T02:39:50.824196+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

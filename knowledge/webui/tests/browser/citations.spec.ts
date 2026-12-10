@@ -230,6 +230,7 @@ test("missing or empty storage displays no searches; malformed and conflicting d
   const paperPath = path.join(
     citationFixtureRoot,
     "Papers",
+    "human",
     "paper-2024-fixture-d",
     "paper.md",
   );
