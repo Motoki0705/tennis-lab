@@ -35,8 +35,9 @@ def stage_timeout_seconds() -> int:
 
 
 def announce_stage(
-    name: str, workspace: Path | None = None, *, timeout_factor: int = 1
+    name: str, workspace: Path | None = None, *, timeout_factor: int | None = 1
 ) -> None:
+    """Start a stage deadline, or pause it while a human acts."""
     fd = os.environ.get(WORKER_FD)
     if fd is not None:
         message = {
@@ -113,16 +114,20 @@ def supervise(command: Sequence[str], limit: float) -> int:
         sig: signal.signal(sig, interrupt) for sig in (signal.SIGINT, signal.SIGTERM)
     }
     stage, workspace = "startup", None
-    current_limit = limit
-    expiry = monotonic() + limit
+    current_limit: float | None = limit
+    expiry: float | None = monotonic() + limit
     pending = b""
+
+    def remaining() -> float | None:
+        return None if expiry is None else max(0.0, expiry - monotonic())
+
     try:
         with selectors.DefaultSelector() as selector:
             selector.register(read_fd, selectors.EVENT_READ)
-            while selector.select(max(0.0, expiry - monotonic())):
+            while selector.select(remaining()):
                 block = os.read(read_fd, 4096)
                 if not block:
-                    code = process.wait(timeout=max(0.0, expiry - monotonic()))
+                    code = process.wait(timeout=remaining())
                     return code if code >= 0 else 128 - code
                 *records, pending = (pending + block).split(b"\n")
                 for record in records:
@@ -131,8 +136,9 @@ def supervise(command: Sequence[str], limit: float) -> int:
                     workspace = (
                         Path(event["workspace"]) if event["workspace"] else workspace
                     )
-                    current_limit = limit * event.get("timeout_factor", 1)
-                    expiry = monotonic() + current_limit
+                    factor = event.get("timeout_factor", 1)
+                    current_limit = None if factor is None else limit * factor
+                    expiry = None if current_limit is None else monotonic() + current_limit
     except KeyboardInterrupt:
         _stop(process, stop_signal)
         return 128 + stop_signal
@@ -145,6 +151,7 @@ def supervise(command: Sequence[str], limit: float) -> int:
         os.close(read_fd)
         for sig, handler in handlers.items():
             signal.signal(sig, handler)
+    assert current_limit is not None
     _stop(process, signal.SIGTERM)
     _record_timeout(stage, workspace, current_limit)
     return 124

@@ -11,6 +11,10 @@ from typing import TYPE_CHECKING
 
 from src.tennis_scene.analytics.input_policy import SEQUENCE_MODES
 from src.tennis_scene.analytics.metrics import REVIEWED_SEQUENCE
+from src.tennis_scene.point_outcome_review.server import (
+    DEFAULT_REVIEW_PORT,
+    add_review_port_argument,
+)
 
 if TYPE_CHECKING:
     from .build import PolicyChoice
@@ -26,6 +30,7 @@ def add_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) 
     run.add_argument("--output", dest="output_dir", type=Path, required=True)
     run.add_argument("--mode", choices=SEQUENCE_MODES, default=REVIEWED_SEQUENCE)
     run.add_argument("--database", choices=("cleanup", "keep"), required=True)
+    add_review_port_argument(run)
     policy = run.add_mutually_exclusive_group()
     policy.add_argument("--strict", action="store_true")
     policy.add_argument("--fact-policy", dest="build_fact_policy", type=Path)
@@ -92,6 +97,7 @@ def run_command(args: argparse.Namespace) -> int:
                 mode=args.mode,
                 choice=_policy(args),
                 database_lifetime=args.database,
+                review_port=DEFAULT_REVIEW_PORT if args.review_port is None else args.review_port,
             )
         elif args.build_command == "web":
             spec = DatabaseSpec(

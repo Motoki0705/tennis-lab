@@ -36,6 +36,10 @@ from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.pipeline.provenance.source_identity import source_digests
 from src.tennis_scene.pipeline.provenance.video_artifact import store_lock
 from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef
+from src.tennis_scene.point_outcome_review.server import (
+    DEFAULT_REVIEW_PORT,
+    add_review_port_argument,
+)
 from src.utils.checksum import dual_sha256
 from src.utils.configuration import (
     BoundaryPathField,
@@ -417,6 +421,13 @@ def _statistics_choice(
     return None if fact_policy is None else PolicyChoice("file", fact_policy)
 
 
+def _review_wait(waiting: bool) -> None:
+    if waiting:
+        announce_stage("point-outcome-review", timeout_factor=None)
+    else:
+        announce_stage("analytics")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("match_directory", type=Path)
@@ -457,6 +468,7 @@ def main(argv: list[str] | None = None) -> int:
         help="Statistics mode (default reviewed_sequence)",
     )
     parser.add_argument("--statistics-database", choices=("cleanup", "keep"))
+    add_review_port_argument(parser)
     policy = parser.add_mutually_exclusive_group()
     policy.add_argument(
         "--strict", action="store_true", help="Use the strict statistics reading"
@@ -471,7 +483,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.annotation_parallel < 1:
         parser.error("--annotation-parallel must be positive")
     if args.statistics_output is None:
-        if any(
+        if args.review_port is not None or any(
             (
                 args.statistics_mode,
                 args.statistics_database,
@@ -565,6 +577,8 @@ def main(argv: list[str] | None = None) -> int:
                     None if fact_policy is None else paths.declared("fact_policy").path,
                 ),
                 database_lifetime=args.statistics_database,
+                review_port=DEFAULT_REVIEW_PORT if args.review_port is None else args.review_port,
+                on_review_wait=_review_wait,
             )
             summary["analytics"] = result
             print(json.dumps(summary, sort_keys=True), flush=True)

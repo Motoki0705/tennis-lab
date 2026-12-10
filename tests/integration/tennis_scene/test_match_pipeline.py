@@ -31,7 +31,6 @@ from src.tennis_scene.analytics.player_observations.inputs import (
 from src.tennis_scene.analytics.point_outcome.sequence.match import observe_match
 from src.tennis_scene.ball_events.annotation import read_event_annotation
 from src.tennis_scene.ball_positions import MatchBallPositions
-from src.tennis_scene.human_annotation.point_outcome_review import build_review
 from src.tennis_scene.human_annotation.project import (
     Clip,
     ClipScore,
@@ -44,7 +43,11 @@ from src.tennis_scene.human_annotation.storage import (
     save_annotation,
 )
 from src.tennis_scene.match_layout import MatchLayout
-from src.tennis_scene.match_manifest import read_match_inventory, verify_match_manifest
+from src.tennis_scene.match_manifest import (
+    read_match_inventory,
+    register_point_review,
+    verify_match_manifest,
+)
 from src.tennis_scene.match_pipeline import __main__ as command
 from src.tennis_scene.match_pipeline import ai_annotation, publication, reconstruction
 from src.tennis_scene.match_pipeline import geometry as geometry_stage
@@ -90,6 +93,7 @@ from src.tennis_scene.player_identity.linking_config import (
     CLIP_CACHED,
     PlayerIdentityLinkingConfig,
 )
+from src.tennis_scene.point_outcome_review import prepare_review
 from src.tennis_scene.point_outcomes import (
     read_match_point_outcomes,
     review_input_sha256,
@@ -888,16 +892,24 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
         "--statistics-database",
         "cleanup",
         "--strict",
+        "--review-port",
+        "0",
     ]
     analytics_calls = []
+    stage_events = []
+    monkeypatch.setattr(command, "announce_stage", lambda name, *args, **kw: stage_events.append((name, kw)))
+    work_review = working.point_outcome_review_json
+    before_review = work_review.read_bytes()
+    assert work_review.samefile(output.point_outcome_review_json)
 
-    def downstream(match, path, *, mode, choice, database_lifetime):
-        assert (match, path, mode, choice, database_lifetime) == (
+    def downstream(match, path, *, mode, choice, database_lifetime, review_port, on_review_wait):
+        assert (match, path, mode, choice, database_lifetime, review_port) == (
             output.root,
             statistics,
             "reviewed_sequence",
             PolicyChoice("strict"),
             "cleanup",
+            0,
         )
         inventory = read_match_inventory(match)
         inventory.verify_file(output.point_outcome_review_json)
@@ -916,45 +928,48 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
             assert len(players["identity"]["registry_ids"]) == 2
         review = read_match_point_outcomes(output)
         analytics_calls.append(inventory.reconstruction_checksums_sha256)
-        return {"status": "complete" if review.review.rounds else "waiting_for_input"}
+        if not review.review.rounds:
+            on_review_wait(True)
+            clip_id = output.clip_id(CLIP)
+            write_json_atomic(
+                output.point_outcome_review_json,
+                {
+                    **review.review.model_dump(mode="json"),
+                    "rounds": [
+                        {
+                            "date": "2026-12-09",
+                            "reviewer": {"kind": "human", "role": "human"},
+                            "points": [
+                                {
+                                    "clip_name": CLIP,
+                                    "input_sha256": review_input_sha256(
+                                        review.drafts[clip_id],
+                                        review.annotation_digests()[clip_id],
+                                    ),
+                                    "provenance": "human_reviewed",
+                                    "changes": {},
+                                    "reviewed": None,
+                                    "note": None,
+                                }
+                            ],
+                        }
+                    ],
+                },
+            )
+            on_review_wait(False)
+            register_point_review(inventory)
+        return {"status": "complete"}
 
     monkeypatch.setattr(command, "build_match_analytics", downstream)
     original_inventory = read_match_inventory(output.root)
-    assert command.main(analytics_args) == 3
-    assert (
-        json.loads(capsys.readouterr().out.splitlines()[-1])["analytics"]["status"]
-        == "waiting_for_input"
-    )
+    assert command.main(analytics_args) == 0
+    assert json.loads(capsys.readouterr().out.splitlines()[-1])["analytics"]["status"] == "complete"
+    assert stage_events[-3:] == [
+        ("analytics", {}), ("point-outcome-review", {"timeout_factor": None}), ("analytics", {}),
+    ]
+    assert not output.point_outcome_review_json.samefile(work_review)
+    assert work_review.read_bytes() == before_review
 
-    outcome = read_match_point_outcomes(output)
-    clip_id = output.clip_id(CLIP)
-    write_json_atomic(
-        output.point_outcome_review_json,
-        {
-            "schema_version": 1,
-            "match_id": output.match_id,
-            "created_by": "human",
-            "rounds": [
-                {
-                    "date": "2026-12-09",
-                    "reviewer": {"kind": "human", "role": "human"},
-                    "points": [
-                        {
-                            "clip_name": CLIP,
-                            "input_sha256": review_input_sha256(
-                                outcome.drafts[clip_id],
-                                outcome.annotation_digests()[clip_id],
-                            ),
-                            "provenance": "human_reviewed",
-                            "changes": {},
-                            "reviewed": None,
-                            "note": None,
-                        }
-                    ],
-                }
-            ],
-        },
-    )
     assert command.main(analytics_args) == 0
     resumed = capsys.readouterr().out.splitlines()
     assert "manifest: reused" in resumed
@@ -1110,9 +1125,10 @@ def test_review_video_contains_all_five_synchronized_views(tmp_path: Path) -> No
         },
     )
 
-    page = build_review(layout, tmp_path / "review")
-    assert page.is_file()
-    video = page.parent / f"{CLIP}.mp4"
+    outcome = read_match_point_outcomes(layout)
+    page = prepare_review(layout, outcome, tmp_path, (CLIP,))
+    assert "レビューを保存" in page
+    video = tmp_path / f"{CLIP}.mp4"
     frame = read_video_frame(video, 1)
     assert frame.original_size == (1440, 540)
     positions = [(135, 240), (135, 720), (135, 1200), (405, 240), (405, 720)]
@@ -1136,6 +1152,18 @@ def test_stage_deadline_records_timed_out_worker(tmp_path: Path) -> None:
     assert record["status"] == "failed"
     assert record["error_type"] == "StageTimeout"
     assert "2-second deadline" in record["reason"]
+
+
+def test_stage_deadline_restarts_after_the_human_review_wait(tmp_path: Path) -> None:
+    worker = (
+        "from pathlib import Path; from sys import argv; from time import sleep; "
+        "from src.tennis_scene.match_pipeline.deadline import announce_stage; "
+        "announce_stage('point-outcome-review', Path(argv[1]), timeout_factor=None); "
+        "sleep(2.2); announce_stage('analytics'); sleep(30)"
+    )
+    assert supervise([sys.executable, "-c", worker, str(tmp_path)], limit=2) == 124
+    (receipt,) = (tmp_path / "timeouts").glob("*.json")
+    assert json.loads(receipt.read_text())["stage"] == "analytics"
 
 
 @pytest.mark.parametrize("completed", [True, False], ids=["normal-exit", "deadline"])
