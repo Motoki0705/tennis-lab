@@ -1,0 +1,73 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "8f1de520cb3d03f69a1f7b36bf4fd07cc85dfe08b8b8f1cc6da7b6f63ef8a80c",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/4067"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "99c21bfdcde24d3488d94dcb137e7dfd",
+          "instruction": "Execute parent.delegate",
+          "operation": "continue_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/4067"
+        }
+      ],
+      "reason": "マージ後のmainで実GPUの起動・停止とGPU解放を再確認（B1/B4修正後は未計測）",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "d20d33d15e1e4968b5b2a6223a45bd5f",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=ee18b28889b46a4179b912de78aa9636095b797ce033d6a64109d5dbf0031d1c; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "5f86a66087f042088adbfe3669fbc836",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "f7f7eff439394e11b1b4c51620ee4282",
+      "delegation": {
+        "key": "d-22bcf0faefff4ca28b2f277720ebf0a0",
+        "turn": 20
+      },
+      "issue": 4067,
+      "parent": 3911,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-10T01:07:43.561637+00:00"
+      },
+      "recorded_at": "2026-12-10T01:07:43.561658+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}
