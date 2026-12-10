@@ -1,0 +1,89 @@
+{
+  "record": {
+    "data": {
+      "action_id": "eba8b40a1fb2467a84c10c681b5cb5bd",
+      "auxiliary": {
+        "effective_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "elapsed_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "selected_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "usage": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "wait_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        }
+      },
+      "changes": {
+        "code": "unconfirmed",
+        "conditions": "unconfirmed",
+        "instruction": "unconfirmed",
+        "requirements": "unconfirmed",
+        "verified_scope": "unconfirmed"
+      },
+      "evidence": [
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=parent.verify-result; artifact=saved parent verification; content_sha256=2572108dcd54b969a2e106fb9182dc7ed4e09534c1bef3e8420e4f2c4dae9b32; private evidence"
+        },
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=parent.verify-result; artifact=registry task verification; content_sha256=2572108dcd54b969a2e106fb9182dc7ed4e09534c1bef3e8420e4f2c4dae9b32; private evidence"
+        },
+        {
+          "content_sha256": null,
+          "kind": "public",
+          "revision": "66c49f833230f62f3984b8d8dd871dddcf1b16d9",
+          "url": "https://github.com/Motoki0705/tennis-lab/pull/4228"
+        }
+      ],
+      "final_report": {
+        "reason": "not a final-report observation",
+        "status": "unavailable"
+      },
+      "observer": "parent_verification",
+      "previous_result_id": null,
+      "repeat": null,
+      "status": "success",
+      "summary": "parent.verify-result: PRs=[4228]; ## #4221 マージ後の受入確認（担当親、2026-12-10）",
+      "verifies": []
+    },
+    "id": "197cd19860244443892b12bc1bbb358f",
+    "kind": "result",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "e63e852f6576400c94beddaf39b06c12",
+      "delegation": null,
+      "issue": 4221,
+      "parent": 3911,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-10T08:29:50.550741+00:00"
+      },
+      "recorded_at": "2026-12-10T08:29:50.550756+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}
