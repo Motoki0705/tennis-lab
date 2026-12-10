@@ -8,7 +8,7 @@ title: GPT-6.2 Solのボール注釈で試合を再構成する3クリップ検�
 issue: 4181
 provider: codex
 date: '2026-12-10'
-status: done
+status: failed
 config:
   match_id: match_001
   clips:
@@ -57,6 +57,8 @@ repro:
     --external-assets "$ASSETS_ROOT" --clip clip_000 --clip clip_001 --clip clip_002
     --statistics-output "$RUN/statistics" --statistics-database cleanup --strict
 ---
+
+実行時の読み取り境界に不備があり、モデル比較の入力として失効した。受領記録の `clip_002.attempt-1.log.jsonl` の32行目では、Codex が作業ディレクトリの外にあるボール検出重みの一覧と試合入口のソースを読み取った。この証拠はソース・重みの置き場へのアクセスを示す。以下の所要とファイルは初回実行の診断用に保持する。
 
 `gpt-6.2-sol` の `max` で、連続する3クリップを元動画から1回で処理した。公開目録と終了原因の保存が完了し、入口は終了値3でレビュー待ちに入った。Codex は各クリップで初回の試行に成功した。ボール3Dの有効フレーム数はクリップ順に 263, 540, 972。公開したボール位置の SHA-256 はコート向きと3Dシーンの来歴の両方に一致した。 [段・イベント・来歴の実測値](../../runs/run-i4181-match-ball-sol62/evidence.json)
 

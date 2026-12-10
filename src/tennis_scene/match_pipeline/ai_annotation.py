@@ -15,6 +15,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import suppress
 from hashlib import sha256
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from time import monotonic
 from typing import Any, Literal
 
@@ -23,6 +24,7 @@ from pydantic import ConfigDict, Field, ValidationError
 from src.tasks.base.annotation.contracts import Document, canonical_bytes
 from src.tasks.base.annotation.telemetry.contracts import Usage
 from src.tasks.base.annotation.worker_decision import WorkerDecision
+from src.tasks.base.annotation.workers import isolation
 from src.tennis_scene.analytics.metrics import TerminalCause
 from src.tennis_scene.analytics.outcome_gt.vocabulary import GroundTruthConfidence
 from src.tennis_scene.ball_event_labels import EVENT_SUBTYPES_V4
@@ -48,9 +50,9 @@ from src.tennis_scene.pipeline.orchestration.clip_inputs import PreparedDatasetC
 from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.utils.checksum import dual_sha256
 from src.utils.io import write_json_atomic
-from src.utils.paths import PROJECT_ROOT
 from src.utils.tennis_service import ServiceState
 
+from .annotation_check import CHECK, annotation_check
 from .deadline import stage_timeout_seconds
 from .progress import MatchProgress, StageFailure, StageResult
 
@@ -155,8 +157,11 @@ def _decode(raw: bytes) -> Any:
 def validate_annotation(path: Path, facts: ClipFacts) -> Annotation:
     if path.is_symlink() or not path.is_file():
         raise ValueError("annotation.json must be a regular file")
+    return _validate_annotation(path.read_bytes(), facts)
+
+
+def _validate_annotation(raw: bytes, facts: ClipFacts) -> Annotation:
     try:
-        raw = path.read_bytes()
         _decode(raw)
         annotation: Annotation = Annotation.model_validate_json(raw)
     except ValidationError as error:
@@ -192,18 +197,6 @@ def validate_annotation(path: Path, facts: ClipFacts) -> Annotation:
 
     _validate_events(annotation, facts)
     return annotation
-
-
-def check() -> int:
-    """Validate the candidate in the current Codex working directory."""
-    try:
-        facts = ClipFacts.model_validate_json(Path("input.json").read_bytes())
-        validate_annotation(Path("annotation.json"), facts)
-    except (OSError, ValueError) as error:
-        print(error, file=sys.stderr)
-        return 1
-    print("annotation.json is valid")
-    return 0
 
 
 def _validate_attempts(attempts: list[ServeAttempt], events: dict[str, Event]) -> None:
@@ -511,23 +504,14 @@ def materialize_events(
     return StageResult((path,), model)
 
 
-def _workspace_inputs(work: Path, facts: ClipFacts) -> dict[str, bytes]:
+def _workspace_inputs(facts: ClipFacts) -> dict[str, bytes]:
     root = Path(__file__).parent
-    relative_project = os.path.relpath(PROJECT_ROOT, work)
     return {
         "input.json": facts.canonical_bytes() + b"\n",
         "schema.json": canonical_bytes(Annotation.model_json_schema()) + b"\n",
         "prompt.md": (root / "ai_annotation_prompt.md").read_bytes(),
         "SCHEMA.md": (root / "ai_annotation_schema.md").read_bytes(),
-        "check": (
-            "#!/usr/bin/env python\n"
-            "import sys\n"
-            "from pathlib import Path\n"
-            "sys.dont_write_bytecode = True\n"
-            f"sys.path.insert(0, str(Path(__file__).parent / {relative_project!r}))\n"
-            "from src.tennis_scene.match_pipeline.ai_annotation import check\n"
-            "raise SystemExit(check())\n"
-        ).encode(),
+        "check": CHECK,
     }
 
 
@@ -564,24 +548,43 @@ def _invoke(
     stderr: Path,
     detail: dict[str, Any],
     limit: float,
+    *,
+    check_address: str,
 ) -> None:
     scratch = work / "tmp"
     if scratch.is_symlink():
         raise ValueError("Annotation tmp must be a physical directory")
     scratch.mkdir(exist_ok=True)
+    marker = work / ".match-annotation-root"
+    marker.unlink(missing_ok=True)
+    marker.touch(exist_ok=False)
     start = monotonic()
     env = {
-        **os.environ,
-        "PATH": f"{Path(sys.executable).parent}:{os.environ.get('PATH', os.defpath)}",
+        **{
+            key: os.environ[key]
+            for key in ("LANG", "TZ", "OPENAI_API_KEY")
+            if key in os.environ
+        },
+        "HOME": str(work),
+        "PATH": f"{Path(sys.executable).parent}:{os.defpath}",
         "TMPDIR": str(scratch),
+        "CUDA_VISIBLE_DEVICES": "",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TENNIS_MATCH_CHECK_SOCKET": check_address,
     }
     try:
         with (
+            TemporaryDirectory(prefix=".codex-session-", dir=work) as session,
             log.open("x", encoding="utf-8") as stream,
             stderr.open("x", encoding="utf-8") as errors,
         ):
+            home = isolation.private_work_home(
+                Path(session),
+                Path(os.environ.get("CODEX_HOME", Path.home() / ".codex")),
+            )
+            env["CODEX_HOME"] = str(home)
             process = subprocess.Popen(
-                command,
+                [sys.executable, "-I", isolation.__file__, str(work), *command],
                 cwd=work,
                 env=env,
                 text=True,
@@ -647,8 +650,15 @@ def _once(
         path.write_bytes(raw)
     (work / "check").chmod(0o700)
     _prepare_media(work, clip, facts)
+
+    def validate(raw: bytes) -> None:
+        _validate_annotation(raw, facts)
+
     try:
-        _invoke(command, work, prompt, log, stderr, detail, limit)
+        with annotation_check(validate) as address:
+            _invoke(
+                command, work, prompt, log, stderr, detail, limit, check_address=address
+            )
     except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as error:
         detail["reason"] = str(error)
 
@@ -688,6 +698,43 @@ def _retry_note(detail: dict[str, Any]) -> str:
     )
 
 
+def _codex_command(binary: str, worker: WorkerDecision) -> list[str]:
+    return [
+        binary,
+        "--disable",
+        "daemon_auto_start",
+        "--disable",
+        "multi_agent",
+        "exec",
+        "-m",
+        worker.agent_model,
+        "-c",
+        f"model_reasoning_effort={json.dumps(worker.agent_effort)}",
+        "-c",
+        'approval_policy="never"',
+        "-s",
+        # The launcher enforces Landlock for the CLI and every descendant.
+        "danger-full-access",
+        "-C",
+        ".",
+        "--skip-git-repo-check",
+        "--ignore-user-config",
+        "--ignore-rules",
+        "-c",
+        "agents.enabled=false",
+        "-c",
+        "skills.include_instructions=false",
+        "-c",
+        'web_search="disabled"',
+        "-c",
+        "project_doc_max_bytes=0",
+        "-c",
+        'project_root_markers=[".match-annotation-root"]',
+        "--json",
+        "-",
+    ]
+
+
 def annotate_clip(
     layout: MatchLayout,
     clip: PreparedDatasetClip,
@@ -714,32 +761,10 @@ def annotate_clip(
         },
         players_per_side=players_per_side,
     )
-    inputs = _workspace_inputs(work, facts)
-    command = [
-        binary,
-        "exec",
-        "-m",
-        worker.agent_model,
-        "-c",
-        f"model_reasoning_effort={json.dumps(worker.agent_effort)}",
-        "-c",
-        'approval_policy="never"',
-        "-s",
-        "workspace-write",
-        "-C",
-        ".",
-        "--skip-git-repo-check",
-        "--ignore-user-config",
-        "-c",
-        "project_doc_max_bytes=0",
-        "-c",
-        "sandbox_workspace_write.exclude_slash_tmp=true",
-        "-c",
-        "sandbox_workspace_write.exclude_tmpdir_env_var=true",
-        "--json",
-        "-",
-    ]
+    inputs = _workspace_inputs(facts)
+    command = _codex_command(binary, worker)
     recorded_command = [Path(binary).name, *command[1:]]
+    isolation_sha256 = dual_sha256(Path(isolation.__file__))
     input_hash = document_digest(
         {
             "files": {key: sha256(raw).hexdigest() for key, raw in inputs.items()},
@@ -747,6 +772,7 @@ def annotate_clip(
             "manifest": clip.inputs.manifest_sha256,
             "command": recorded_command,
             "binary_sha256": dual_sha256(Path(binary)),
+            "isolation_sha256": isolation_sha256,
         }
     )
     if work.is_symlink() or receipt.is_symlink():
@@ -823,6 +849,7 @@ def annotate_clip(
         details = {
             **model,
             **_totals(attempts),
+            "input_isolation": {"method": "linux_landlock", "sha256": isolation_sha256},
             "ball_states": {
                 camera: dict(Counter(row.state for row in rows))
                 for camera, rows in annotation.ball.items()

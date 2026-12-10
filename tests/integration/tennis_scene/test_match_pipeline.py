@@ -618,7 +618,7 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
     simultaneous = Barrier(3, timeout=4)
     attempts: dict[str, int] = dict.fromkeys(CLIPS, 0)
 
-    def codex(argv, work, prompt, log, stderr, detail, limit):
+    def codex(argv, work, prompt, log, stderr, detail, limit, *, check_address):
         name = work.name
         assert not calls
         attempts[name] += 1
@@ -639,14 +639,13 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
             assert (work / "annotation.json").is_file()
             assert scratch.read_text() == "[]"
             assert "Reuse that work" in prompt
-        assert argv[1] == "exec"
+        assert "exec" in argv
         assert argv[argv.index("-m") + 1] == "gpt-6.2-sol"
         assert 'model_reasoning_effort="max"' in argv
         assert Path(argv[argv.index("-C") + 1]) == Path(".")
         assert "--ignore-user-config" in argv
         assert "project_doc_max_bytes=0" in argv
-        assert "sandbox_workspace_write.exclude_slash_tmp=true" in argv
-        assert "sandbox_workspace_write.exclude_tmpdir_env_var=true" in argv
+        assert 'project_root_markers=[".match-annotation-root"]' in argv
         assert "./check" in prompt
         inputs = json.loads((work / "input.json").read_bytes())
         assert set(inputs) == {
@@ -694,6 +693,7 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
                     **os.environ,
                     "PATH": f"{Path(sys.executable).parent}:{os.defpath}",
                     "PYTHONPATH": "",
+                    "TENNIS_MATCH_CHECK_SOCKET": check_address,
                 },
                 check=False,
             )
@@ -955,7 +955,9 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
         # Run the real observation builders used by annotated sequence ingestion.
         inputs = AnalyticsInputs.read(match)
         identity = inputs.identity("match_default")
-        observed = observe_match(inputs, identity, boundaries="observed", opening="unknown")
+        observed = observe_match(
+            inputs, identity, boundaries="observed", opening="unknown"
+        )
         assert observed.match.setup.discipline == "singles"
         for roster_only in (False, True):
             players = build_observations(
@@ -1249,6 +1251,80 @@ def test_stage_deadline_records_timed_out_worker(tmp_path: Path) -> None:
     assert "2-second deadline" in record["reason"]
 
 
+def test_annotation_process_and_tools_cannot_read_host_artifacts(tmp_path, monkeypatch):
+    work = tmp_path / "work"
+    work.mkdir()
+    (work / "media").mkdir()
+    (work / "media/cam0.mp4").write_bytes(b"synchronized video")
+    forbidden = [
+        tmp_path / "data/scene/ball_positions.npy",
+        tmp_path / "ckpt/ball_detector.pt",
+        tmp_path / "other_clip/annotation.json",
+    ]
+    for path in forbidden:
+        path.parent.mkdir(parents=True)
+        path.write_bytes(b"old experiment")
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "host-codex"))
+    monkeypatch.setenv("PYTHONPATH", str(tmp_path))
+    facts = ai_annotation.ClipFacts(
+        clip=CLIP,
+        fps=30.0,
+        num_frames=3,
+        width=64,
+        height=48,
+        cameras={camera: f"media/{camera}.mp4" for camera in CAMERAS},
+        players_per_side=1,
+    )
+    for name, raw in ai_annotation._workspace_inputs(facts).items():
+        (work / name).write_bytes(raw)
+    (work / "check").chmod(0o700)
+    (work / "annotation.json").write_text(json.dumps(_estimate()))
+    worker = """
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+assert Path("media/cam0.mp4").read_bytes() == b"synchronized video"
+assert "PYTHONPATH" not in os.environ
+for name in sys.argv[1:]:
+    try:
+        Path(name).read_bytes()
+    except PermissionError:
+        pass
+    else:
+        raise AssertionError("annotation CLI read an original artifact")
+    tool = subprocess.run(["cat", name], capture_output=True, check=False)
+    assert tool.returncode != 0 and not tool.stdout
+Path("tmp/external.npy").symlink_to(sys.argv[1])
+assert subprocess.run(["cat", "tmp/external.npy"], capture_output=True).returncode != 0
+assert subprocess.run(["./check"], capture_output=True).returncode == 0
+candidate = Path("annotation.json")
+invalid = json.loads(candidate.read_bytes())
+invalid["point_outcome"]["serve_attempts"][0]["source_event_id"] = "net"
+candidate.write_text(json.dumps(invalid))
+check = subprocess.run(["./check"], capture_output=True)
+assert check.returncode == 1 and b"serve events" in check.stderr
+print(json.dumps({"type": "turn.completed", "usage": {"input_tokens": 9}}))
+"""
+    detail: dict = {}
+    with ai_annotation.annotation_check(
+        lambda raw: ai_annotation._validate_annotation(raw, facts)
+    ) as address:
+        ai_annotation._invoke(
+            [sys.executable, "-c", worker, *map(str, forbidden)],
+            work,
+            "Annotate",
+            tmp_path / "events.jsonl",
+            tmp_path / "stderr",
+            detail,
+            5,
+            check_address=address,
+        )
+    assert detail["usage"] == {"input_tokens": 9}
+
+
 @pytest.mark.parametrize("completed", [True, False], ids=["normal-exit", "deadline"])
 def test_annotation_attempt_cleans_up_its_child(
     tmp_path: Path, completed: bool
@@ -1277,13 +1353,27 @@ else:
     command_line = [sys.executable, "-c", worker, str(completed)]
     if completed:
         ai_annotation._invoke(
-            command_line, tmp_path, "Annotate", log, stderr, detail, 5
+            command_line,
+            tmp_path,
+            "Annotate",
+            log,
+            stderr,
+            detail,
+            5,
+            check_address="unused",
         )
         assert detail["usage"] == {"input_tokens": 9}
     else:
         with pytest.raises(TimeoutError, match="attempt deadline"):
             ai_annotation._invoke(
-                command_line, tmp_path, "Annotate", log, stderr, detail, 2
+                command_line,
+                tmp_path,
+                "Annotate",
+                log,
+                stderr,
+                detail,
+                2,
+                check_address="unused",
             )
     (scratch,) = (tmp_path / "tmp").glob("scratch-*")
     assert scratch.read_bytes() == b"partial trajectory"

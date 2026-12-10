@@ -17,6 +17,10 @@ from omegaconf import DictConfig, OmegaConf
 
 from src.tasks.base.annotation.reproducibility import checkout_identity
 from src.tasks.base.annotation.worker_decision import load_worker_decision
+from src.tasks.base.annotation.workers.isolation import (
+    python_runtime_paths,
+    require_private_paths,
+)
 from src.tennis_scene.analytics.input_policy import SEQUENCE_MODES
 from src.tennis_scene.analytics.match_build.build import (
     PolicyChoice,
@@ -213,6 +217,16 @@ def _run(
     )
     runtime = PipelineRuntimeConfig.from_config(
         cfg, bind_inputs=False, bind_ball_detection=False
+    )
+    require_private_paths(
+        (
+            PROJECT_ROOT,
+            source.root,
+            workspace,
+            runtime.roots.checkpoint_root,
+            runtime.roots.external_asset_root,
+        ),
+        additional_runtime=python_runtime_paths(),
     )
     implementation = document_digest(source_digests(PROJECT_ROOT / "src"))
     model_settings = match_model_identity(runtime)

@@ -11,6 +11,7 @@ import ctypes
 import os
 import platform
 import shutil
+import sys
 from collections.abc import Iterable
 from pathlib import Path
 
@@ -27,9 +28,24 @@ RUNTIME_READ_ROOTS = (
 )
 
 
-def require_private_paths(paths: Iterable[Path]) -> None:
+def python_runtime_paths() -> tuple[Path, ...]:
+    """Allow the selected Python installation and its virtual environment."""
+    return tuple(
+        dict.fromkeys(
+            Path(prefix).resolve()
+            for prefix in (sys.prefix, sys.base_prefix)
+            if prefix not in {"/usr", "/usr/local"}
+        )
+    )
+
+
+def require_private_paths(
+    paths: Iterable[Path], *, additional_runtime: tuple[Path, ...] = ()
+) -> None:
     """Original inputs must not overlap the trusted executable/library trees."""
-    roots = tuple(Path(root).resolve() for root in RUNTIME_READ_ROOTS)
+    roots = (
+        tuple(Path(root).resolve() for root in RUNTIME_READ_ROOTS) + additional_runtime
+    )
     if any(path.resolve().is_relative_to(root) for path in paths for root in roots):
         raise ValueError(
             "annotation media/repository overlaps a readable system runtime"
@@ -38,17 +54,32 @@ def require_private_paths(paths: Iterable[Path]) -> None:
 
 def private_home(directory: Path, source: Path) -> Path:
     """Share credentials, never other threads, caches, rules or project config."""
-    home = directory / "work" / ".codex"
+    return private_work_home(directory / "work", source)
+
+
+def private_work_home(work: Path, source: Path) -> Path:
+    home = work / ".codex"
+    if home.is_symlink():
+        raise ValueError("Private Codex home must be a physical directory")
     home.mkdir(mode=0o700, exist_ok=True)
     auth = source / "auth.json"
-    if auth.exists() and not (home / "auth.json").exists():
-        shutil.copyfile(auth, home / "auth.json")
-        (home / "auth.json").chmod(0o600)
+    copied = home / "auth.json"
+    if copied.is_symlink():
+        raise ValueError("Private Codex credentials must be a physical file")
+    if auth.exists() and not copied.exists():
+        shutil.copyfile(auth, copied)
+        copied.chmod(0o600)
     return home
 
 
 def restrict_attempt(directory: Path, executable: Path) -> None:
     """Call in the child before exec; no project/media directory is readable."""
+    restrict_work(
+        directory / "work", executable, (directory / "input", directory / "exchange")
+    )
+
+
+def restrict_work(work: Path, executable: Path, read_paths: tuple[Path, ...]) -> None:
     if platform.system() != "Linux" or platform.machine() not in {"x86_64", "aarch64"}:
         raise RuntimeError("private annotation inputs require Linux Landlock")
     libc = ctypes.CDLL(None, use_errno=True)
@@ -79,11 +110,10 @@ def restrict_attempt(directory: Path, executable: Path) -> None:
     ruleset = checked(syscall(444, ctypes.byref(spec), ctypes.sizeof(spec), 0))
     try:
         allowed: list[tuple[Path, int]] = [
-            (directory / "work", all_access),
-            (directory / "input", read),
-            (directory / "exchange", read),
+            (work, all_access),
             (executable.resolve(strict=True), read),
         ]
+        allowed.extend((path, read) for path in read_paths)
         allowed.extend(
             (executable.resolve().with_name(name), read)
             for name in ("codex-code-mode-host", "codex-exec-server")
@@ -118,3 +148,11 @@ def restrict_attempt(directory: Path, executable: Path) -> None:
         checked(syscall(446, ruleset, 0))
     finally:
         os.close(ruleset)
+
+
+if __name__ == "__main__":
+    # A separate interpreter installs Landlock before exec, without a preexec_fn
+    # in the multithreaded parent. The caller starts this file with Python -I.
+    work, binary, *arguments = sys.argv[1:]
+    restrict_work(Path(work), Path(binary), python_runtime_paths())
+    os.execv(binary, [binary, *arguments])

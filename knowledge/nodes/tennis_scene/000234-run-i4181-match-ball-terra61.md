@@ -8,7 +8,7 @@ title: GPT-6.1 Terraのボール注釈で試合を再構成する3クリップ�
 issue: 4181
 provider: codex
 date: '2026-12-10'
-status: done
+status: failed
 config:
   match_id: match_001
   clips:
@@ -58,6 +58,8 @@ repro:
     --clip clip_002 --statistics-output "$RUN/statistics" --statistics-database cleanup
     --strict
 ---
+
+既存の球座標とイベントを読み取ったため、モデル比較の入力として失効した。`clip_000.attempt-1.log.jsonl` の58・64行目で重みを読み、159行目で既存のシーンを読み、186行目で既存の球座標から注釈を生成した。座標がある1,052点はすべて既存座標と小数第2位まで一致した。以下の所要とファイルは初回実行の診断用に保持する。
 
 `gpt-6.1-terra` の `max` で、連続する3クリップを元動画から1回で処理した。公開目録と終了原因の保存が完了し、入口は終了値3でレビュー待ちに入った。Codex は各クリップで初回の試行に成功した。ボール3Dの有効フレーム数はクリップ順に 263, 540, 976。公開したボール位置の SHA-256 はコート向きと3Dシーンの来歴の両方に一致した。 [段・イベント・来歴の実測値](../../runs/run-i4181-match-ball-terra61/evidence.json)
 
