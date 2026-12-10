@@ -21,18 +21,23 @@ import uvicorn
 
 from src.tennis_scene import point_outcome_review
 from src.tennis_scene.analytics.__main__ import main as analytics_main
+from src.tennis_scene.analytics.ingest.match_reader import read_annotated_match
 from src.tennis_scene.analytics.match_build import build
 from src.tennis_scene.analytics.match_build.build import (
     PolicyChoice,
     build_match_analytics,
 )
 from src.tennis_scene.analytics.match_build.database import DatabaseSpec
+from src.tennis_scene.analytics.point_outcome.ground_truth import (
+    annotated_clip_timeline,
+)
 from src.tennis_scene.match_layout import MatchLayout
 from src.tennis_scene.match_manifest import (
     generate_match_manifest,
     read_match_inventory,
     verify_match_manifest,
 )
+from src.tennis_scene.point_outcome_review import server as review_server
 from src.tennis_scene.point_outcomes import (
     read_match_point_outcomes,
     review_input_sha256,
@@ -177,6 +182,46 @@ def _save_review(layout: MatchLayout) -> None:
     write_json_atomic(layout.point_outcome_review_json, _review_payload(layout, layout.clip_names()))
 
 
+def _save_timed_correction(layout: MatchLayout, name: str) -> None:
+    review = _review_payload(layout, (name,))
+    review["rounds"][0]["points"][0].update(
+        provenance="human_corrected",
+        changes={"terminal_frame": 30, "terminal_time_s": 1.0},
+    )
+    write_json_atomic(layout.point_outcome_review_json, review)
+
+
+def test_reconfirming_a_clip_preserves_the_original_correction(
+    match: MatchLayout,
+) -> None:
+    name = match.clip_names()[0]
+    _save_timed_correction(match, name)
+    prior = read_match_point_outcomes(match)
+    release = read_annotated_match(match.root)
+    timelines = tuple(annotated_clip_timeline(clip) for clip in release.clips)
+    new_round = _review_payload(match, (name,))["rounds"][-1]
+    review_path = match.point_outcome_review_json
+    original_bytes = review_path.read_bytes()
+
+    new_round["date"] = "2026-12-08"
+    with pytest.raises(ValueError, match="Point review rounds must follow the review dates"):
+        review_server._save_review(
+            match, prior, timelines, (name,), json.dumps(new_round).encode(),
+        )
+    assert review_path.read_bytes() == original_bytes
+
+    new_round["date"] = "2026-12-10"
+    review_server._save_review(
+        match, prior, timelines, (name,), json.dumps(new_round).encode(),
+    )
+    saved = read_match_point_outcomes(match)
+    assert len(saved.review.rounds) == 2
+    assert saved.review.rounds[0].canonical_bytes() == prior.review.rounds[0].canonical_bytes()
+    assert type(saved.review.rounds[0].points[0].changes["terminal_time_s"]) is float
+    assert saved.review.rounds[1].model_dump(mode="json") == new_round
+    assert saved.points[match.clip_id(name)]["provenance"] == "human_reviewed"
+
+
 def _post(url: str, payload: dict[str, Any]) -> dict[str, Any]:
     request = Request(
         url + "review", data=json.dumps(payload).encode(),
@@ -217,7 +262,12 @@ def test_reviewed_http_save_continues_and_pins_completed_statistics(
     )
     path = match.point_outcome_review_json
     names = match.clip_names()
-    write_json_atomic(path, _review_payload(match, names[:1]))
+    _save_timed_correction(match, names[0])
+    prior = read_match_point_outcomes(match)
+    prior_clip_id = match.clip_id(names[0])
+    prior_hash = review_input_sha256(
+        prior.points[prior_clip_id], prior.annotation_digests()[prior_clip_id],
+    )
     generate_match_manifest(match.root)
     work_review = tmp_path / "work-review.json"
     work_review.hardlink_to(path)
@@ -270,13 +320,15 @@ def test_reviewed_http_save_continues_and_pins_completed_statistics(
             assert data_match is not None
             data = json.loads(data_match[1])
             assert "レビューを保存" in page
+            assert data["latest_review_date"] == "2026-12-09"
+            assert "review" not in data
             assert [row["name"] for row in data["rows"]] == list(names[1:])
             with urlopen(Request(url + f"{names[1]}.mp4", headers={"Range": "bytes=0-5"}), timeout=5) as response:
                 assert response.status == 206
                 assert response.read() == b"review"
 
-            payload = _review_payload(match, names[1:])
-            edits = payload["rounds"][-1]["points"]
+            payload = _review_payload(match, names[1:])["rounds"][-1]
+            edits = payload["points"]
             for edit, row in zip(edits, data["rows"], strict=True):
                 assert edit["input_sha256"] == row["input_sha256"]
             last = edits.pop()
@@ -315,7 +367,13 @@ def test_reviewed_http_save_continues_and_pins_completed_statistics(
 
     assert not path.samefile(work_review)
     assert work_review.read_bytes() == before
-    assert json.loads(path.read_bytes()) == payload
+    saved = read_match_point_outcomes(match)
+    assert len(saved.review.rounds) == 2
+    assert saved.review.rounds[0].canonical_bytes() == prior.review.rounds[0].canonical_bytes()
+    assert saved.review.rounds[1].model_dump(mode="json") == payload
+    assert review_input_sha256(
+        saved.points[prior_clip_id], saved.annotation_digests()[prior_clip_id],
+    ) == prior_hash
     published = read_match_inventory(match.root)
     assert published.manifest_sha256 == inventory.manifest_sha256
     assert published.reconstruction_checksums_sha256 == inventory.reconstruction_checksums_sha256

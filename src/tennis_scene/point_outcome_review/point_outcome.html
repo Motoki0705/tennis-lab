@@ -161,14 +161,14 @@ for (const control of ['contact','terminal']) {
 save.onclick = async () => {
   const now = new Date();
   const date = new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0,10);
-  const latest = data.review.rounds.at(-1)?.date;
+  const latest = data.latest_review_date;
   if (latest && date < latest) {
     message.textContent = 'この端末の日付が保存済みのレビューより前です。';
     return;
   }
-  const payload = {...data.review, rounds:[...data.review.rounds, {
+  const payload = {
     date, reviewer:{kind:'human',role:'human'}, points:[...pending.values()]
-  }]};
+  };
   saving = true;
   save.disabled = true;
   message.textContent = 'レビューを確認して保存しています。';

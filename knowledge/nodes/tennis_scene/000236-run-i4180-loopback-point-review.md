@@ -54,9 +54,9 @@ tags: []
 2. Dockerを起動した環境で上記のコマンドを実行する。共有venvにDB依存が足りないこの検証環境では、
    `PYTHONPATH` に `../parent-3780-issue-4033-primary/outputs/issue-4033/pydeps` を設定した。
 3. URLが表示されたら Windows 側から `GET /` で画面を表示する。検証ではWindowsの `curl.exe` で画面を取得し、
-   続けて映像を範囲取得した。元のレビューJSONをブラウザと同じ
-   `POST /review` のデータとして送信した。HTTPヘッダーは `Content-Type: application/json` と
-   `Origin: http://localhost:8905` を指定した。
+   続けて映像を範囲取得した。実測時の実装では元のレビューJSONを `POST /review` で送信した。
+   現行の実装で同じ確認を再現するときは、元のレビューJSONの `rounds` から追加するラウンド1件を送る。
+   HTTPヘッダーは `Content-Type: application/json` と `Origin: http://localhost:8905` を指定する。
 4. 対話で再現するときは、空のレビューを入れた試合を用意する。人による確認では
    `outputs/issue-4180/windows-review/match_001` を使った。
    上記コマンドの試合と出力を `outputs/issue-4180/windows-review/` 下の `match_001` と
