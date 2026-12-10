@@ -1,0 +1,1085 @@
+{
+  "analytics": {
+    "reason": "No point outcome has a human review",
+    "stage": "positioning",
+    "status": "waiting_for_input"
+  },
+  "analytics_stages": {
+    "derive-policy": {
+      "status": "not_run"
+    },
+    "fact-audit": {
+      "status": "not_run"
+    },
+    "geometry": {
+      "seconds": 4.623,
+      "status": "complete"
+    },
+    "hitter": {
+      "seconds": 4.389,
+      "status": "complete"
+    },
+    "identity": {
+      "seconds": 4.518,
+      "status": "complete"
+    },
+    "ingest": {
+      "seconds": 4.578,
+      "status": "complete"
+    },
+    "ingest-audit": {
+      "seconds": 5.5,
+      "status": "complete"
+    },
+    "outcome-gt": {
+      "seconds": 5.351,
+      "status": "complete"
+    },
+    "positioning": {
+      "reason": "No point outcome has a human review",
+      "status": "waiting_for_input"
+    },
+    "schema": {
+      "seconds": 3.904,
+      "status": "complete"
+    },
+    "statistics": {
+      "status": "not_run"
+    },
+    "upgrade": {
+      "seconds": 4.167,
+      "status": "complete"
+    }
+  },
+  "annotation_total_usage": {
+    "cache_write_input_tokens": 0,
+    "cached_input_tokens": 59336960,
+    "input_tokens": 60767892,
+    "output_tokens": 169094,
+    "reasoning_output_tokens": 90996
+  },
+  "annotation_wall_seconds_latest_stage_window": 2251.22,
+  "clips": {
+    "clip_000": {
+      "annotation": {
+        "attempt_results": [
+          {
+            "attempt": 1,
+            "exit_code": 0,
+            "seconds": 1194.63,
+            "usage": {
+              "cache_write_input_tokens": 0,
+              "cached_input_tokens": 15963392,
+              "input_tokens": 16221980,
+              "output_tokens": 39354,
+              "reasoning_output_tokens": 21557
+            }
+          }
+        ],
+        "attempts": 1,
+        "effort": "max",
+        "model": "gpt-6.1-terra",
+        "seconds": 1194.63,
+        "usage": {
+          "cache_write_input_tokens": 0,
+          "cached_input_tokens": 15963392,
+          "input_tokens": 16221980,
+          "output_tokens": 39354,
+          "reasoning_output_tokens": 21557
+        },
+        "winner": "server",
+        "winner_end": "near"
+      },
+      "ball_3d": {
+        "frames": 356,
+        "valid_3d": 263
+      },
+      "ball_events_sha256": "074c5374e04ff294890fa5c625db23380eec9ce7cf8575a642b85c6cb4fc45c3",
+      "ball_positions_sha256": "31b5cc127335ed9579b52647ef0a0c788d9e80304d25e97164c7c8a33d03a4aa",
+      "ball_provenance": {
+        "annotation": {
+          "effort": "max",
+          "model": "gpt-6.1-terra"
+        },
+        "neural_ball_components": [],
+        "orientation_input_matches": true,
+        "published_positions_sha256": "31b5cc127335ed9579b52647ef0a0c788d9e80304d25e97164c7c8a33d03a4aa",
+        "scene_input_matches": true
+      },
+      "components": {
+        "ball_triangulation": {
+          "files": 8,
+          "generations": 1
+        },
+        "body_placement": {
+          "files": 12,
+          "generations": 1
+        },
+        "body_view_selection": {
+          "files": 17,
+          "generations": 1
+        },
+        "court_calibration": {
+          "files": 20,
+          "generations": 1
+        },
+        "court_detection": {
+          "files": 16,
+          "generations": 4
+        },
+        "event_detection": {
+          "files": 33,
+          "generations": 1
+        },
+        "external_ball_camera_geometry": {
+          "files": 13,
+          "generations": 1
+        },
+        "external_ball_positions": {
+          "files": 5,
+          "generations": 1
+        },
+        "gvhmr": {
+          "files": 21,
+          "generations": 1
+        },
+        "hmr2_features": {
+          "files": 9,
+          "generations": 1
+        },
+        "multiview_pose": {
+          "files": 21,
+          "generations": 1
+        },
+        "multiview_scene_inputs": {
+          "files": 58,
+          "generations": 1
+        },
+        "multiview_tracking": {
+          "files": 19,
+          "generations": 1
+        },
+        "person_appearance_features": {
+          "files": 24,
+          "generations": 4
+        },
+        "person_detection": {
+          "files": 20,
+          "generations": 4
+        },
+        "person_pose_features": {
+          "files": 16,
+          "generations": 4
+        },
+        "scene_assembly": {
+          "files": 48,
+          "generations": 2
+        }
+      },
+      "court_side_verdict": {
+        "reason": null,
+        "status": "ok"
+      },
+      "events": [
+        {
+          "frame": 132,
+          "status": "certain",
+          "subtype": "serve_overhead"
+        },
+        {
+          "frame": 169,
+          "status": "certain",
+          "subtype": "bounce"
+        },
+        {
+          "frame": 198,
+          "status": "certain",
+          "subtype": "groundstroke_forehand"
+        },
+        {
+          "frame": 225,
+          "status": "certain",
+          "subtype": "volley_center"
+        },
+        {
+          "frame": 274,
+          "status": "certain",
+          "subtype": "bounce"
+        },
+        {
+          "frame": 299,
+          "status": "certain",
+          "subtype": "groundstroke_forehand"
+        },
+        {
+          "frame": 326,
+          "status": "certain",
+          "subtype": "net_fault"
+        }
+      ],
+      "outcome": {
+        "terminal_cause": "net_error",
+        "winner_consistency": "consistent",
+        "winner_side": 1
+      },
+      "point_outcome_fields": {
+        "cause_detail": null,
+        "terminal_cause": "net_error",
+        "terminal_frame": 326,
+        "winner_side": 1
+      },
+      "raw_events": [
+        {
+          "frame": 132,
+          "status": "certain",
+          "subtype": "serve_overhead"
+        },
+        {
+          "frame": 169,
+          "status": "certain",
+          "subtype": "bounce"
+        },
+        {
+          "frame": 198,
+          "status": "certain",
+          "subtype": "groundstroke_forehand"
+        },
+        {
+          "frame": 225,
+          "status": "certain",
+          "subtype": "volley_center"
+        },
+        {
+          "frame": 274,
+          "status": "certain",
+          "subtype": "bounce"
+        },
+        {
+          "frame": 299,
+          "status": "certain",
+          "subtype": "groundstroke_forehand"
+        },
+        {
+          "frame": 326,
+          "status": "certain",
+          "subtype": "net_fault"
+        }
+      ],
+      "raw_outcome": {
+        "terminal_cause": "net_error",
+        "winner": "server",
+        "winner_end": "near"
+      },
+      "receipt_sha256": "a53d4d00270c44f79b448116520ba0f1c2311271b3f6efbcc2670185be8d5002"
+    },
+    "clip_001": {
+      "annotation": {
+        "attempt_results": [
+          {
+            "attempt": 1,
+            "exit_code": 0,
+            "seconds": 1609.377,
+            "usage": {
+              "cache_write_input_tokens": 0,
+              "cached_input_tokens": 18561280,
+              "input_tokens": 19175034,
+              "output_tokens": 51642,
+              "reasoning_output_tokens": 27111
+            }
+          }
+        ],
+        "attempts": 1,
+        "effort": "max",
+        "model": "gpt-6.1-terra",
+        "seconds": 1609.377,
+        "usage": {
+          "cache_write_input_tokens": 0,
+          "cached_input_tokens": 18561280,
+          "input_tokens": 19175034,
+          "output_tokens": 51642,
+          "reasoning_output_tokens": 27111
+        },
+        "winner": "receiver",
+        "winner_end": "far"
+      },
+      "ball_3d": {
+        "frames": 561,
+        "valid_3d": 540
+      },
+      "ball_events_sha256": "31d6855ebfa61bd9cf6e1d0dc4f6bfcb140d116611cb91e86c5d51d8acf09703",
+      "ball_positions_sha256": "a91f4477e1f575d6a076bc77104d9f48b00e2cb810cf89d3bc9d96b05bed5b4b",
+      "ball_provenance": {
+        "annotation": {
+          "effort": "max",
+          "model": "gpt-6.1-terra"
+        },
+        "neural_ball_components": [],
+        "orientation_input_matches": true,
+        "published_positions_sha256": "a91f4477e1f575d6a076bc77104d9f48b00e2cb810cf89d3bc9d96b05bed5b4b",
+        "scene_input_matches": true
+      },
+      "components": {
+        "ball_triangulation": {
+          "files": 8,
+          "generations": 1
+        },
+        "body_placement": {
+          "files": 12,
+          "generations": 1
+        },
+        "body_view_selection": {
+          "files": 17,
+          "generations": 1
+        },
+        "court_calibration": {
+          "files": 20,
+          "generations": 1
+        },
+        "court_detection": {
+          "files": 16,
+          "generations": 4
+        },
+        "event_detection": {
+          "files": 33,
+          "generations": 1
+        },
+        "external_ball_camera_geometry": {
+          "files": 13,
+          "generations": 1
+        },
+        "external_ball_positions": {
+          "files": 5,
+          "generations": 1
+        },
+        "gvhmr": {
+          "files": 21,
+          "generations": 1
+        },
+        "hmr2_features": {
+          "files": 9,
+          "generations": 1
+        },
+        "multiview_pose": {
+          "files": 21,
+          "generations": 1
+        },
+        "multiview_scene_inputs": {
+          "files": 58,
+          "generations": 1
+        },
+        "multiview_tracking": {
+          "files": 19,
+          "generations": 1
+        },
+        "person_appearance_features": {
+          "files": 24,
+          "generations": 4
+        },
+        "person_detection": {
+          "files": 20,
+          "generations": 4
+        },
+        "person_pose_features": {
+          "files": 16,
+          "generations": 4
+        },
+        "scene_assembly": {
+          "files": 48,
+          "generations": 2
+        }
+      },
+      "court_side_verdict": {
+        "reason": null,
+        "status": "ok"
+      },
+      "events": [
+        {
+          "frame": 92,
+          "status": "certain",
+          "subtype": "serve_overhead"
+        },
+        {
+          "frame": 133,
+          "status": "certain",
+          "subtype": "bounce"
+        },
+        {
+          "frame": 164,
+          "status": "certain",
+          "subtype": "groundstroke_forehand"
+        },
+        {
+          "frame": 232,
+          "status": "certain",
+          "subtype": "bounce"
+        },
+        {
+          "frame": 265,
+          "status": "certain",
+          "subtype": "groundstroke_forehand"
+        },
+        {
+          "frame": 328,
+          "status": "certain",
+          "subtype": "bounce"
+        },
+        {
+          "frame": 361,
+          "status": "probable",
+          "subtype": "groundstroke_forehand"
+        },
+        {
+          "frame": 420,
+          "status": "certain",
+          "subtype": "bounce"
+        },
+        {
+          "frame": 446,
+          "status": "certain",
+          "subtype": "groundstroke_forehand"
+        },
+        {
+          "frame": 493,
+          "status": "probable",
+          "subtype": "smash"
+        },
+        {
+          "frame": 526,
+          "status": "certain",
+          "subtype": "bounce"
+        }
+      ],
+      "outcome": {
+        "terminal_cause": "unreturned",
+        "winner_consistency": "consistent",
+        "winner_side": -1
+      },
+      "point_outcome_fields": {
+        "cause_detail": "rally_untouched",
+        "terminal_cause": "unreturned",
+        "terminal_frame": null,
+        "winner_side": -1
+      },
+      "raw_events": [
+        {
+          "frame": 92,
+          "status": "certain",
+          "subtype": "serve_overhead"
+        },
+        {
+          "frame": 133,
+          "status": "certain",
+          "subtype": "bounce"
+        },
+        {
+          "frame": 164,
+          "status": "certain",
+          "subtype": "groundstroke_forehand"
+        },
+        {
+          "frame": 232,
+          "status": "certain",
+          "subtype": "bounce"
+        },
+        {
+          "frame": 265,
+          "status": "certain",
+          "subtype": "groundstroke_forehand"
+        },
+        {
+          "frame": 328,
+          "status": "certain",
+          "subtype": "bounce"
+        },
+        {
+          "frame": 361,
+          "status": "probable",
+          "subtype": "groundstroke_forehand"
+        },
+        {
+          "frame": 420,
+          "status": "certain",
+          "subtype": "bounce"
+        },
+        {
+          "frame": 446,
+          "status": "certain",
+          "subtype": "groundstroke_forehand"
+        },
+        {
+          "frame": 493,
+          "status": "probable",
+          "subtype": "smash"
+        },
+        {
+          "frame": 526,
+          "status": "certain",
+          "subtype": "bounce"
+        }
+      ],
+      "raw_outcome": {
+        "terminal_cause": "unreturned",
+        "winner": "receiver",
+        "winner_end": "far"
+      },
+      "receipt_sha256": "703aa6870d4150d89959c1b6774357085f8df828c88e903b9a859dc1ff5a8c64"
+    },
+    "clip_002": {
+      "annotation": {
+        "attempt_results": [
+          {
+            "attempt": 1,
+            "exit_code": 0,
+            "seconds": 2243.871,
+            "usage": {
+              "cache_write_input_tokens": 0,
+              "cached_input_tokens": 24812288,
+              "input_tokens": 25370878,
+              "output_tokens": 78098,
+              "reasoning_output_tokens": 42328
+            }
+          }
+        ],
+        "attempts": 1,
+        "effort": "max",
+        "model": "gpt-6.1-terra",
+        "seconds": 2243.871,
+        "usage": {
+          "cache_write_input_tokens": 0,
+          "cached_input_tokens": 24812288,
+          "input_tokens": 25370878,
+          "output_tokens": 78098,
+          "reasoning_output_tokens": 42328
+        },
+        "winner": "receiver",
+        "winner_end": "near"
+      },
+      "ball_3d": {
+        "frames": 1516,
+        "valid_3d": 976
+      },
+      "ball_events_sha256": "3a9b53401473ca02fffe0334a3a34d0828dd82275b5af673439d8e03a9fd7c20",
+      "ball_positions_sha256": "38abb3d7e5b16766f1e0ba494c1eaa73a006229b5af30aa30190a0aa1a7117ce",
+      "ball_provenance": {
+        "annotation": {
+          "effort": "max",
+          "model": "gpt-6.1-terra"
+        },
+        "neural_ball_components": [],
+        "orientation_input_matches": true,
+        "published_positions_sha256": "38abb3d7e5b16766f1e0ba494c1eaa73a006229b5af30aa30190a0aa1a7117ce",
+        "scene_input_matches": true
+      },
+      "components": {
+        "ball_triangulation": {
+          "files": 8,
+          "generations": 1
+        },
+        "body_placement": {
+          "files": 12,
+          "generations": 1
+        },
+        "body_view_selection": {
+          "files": 17,
+          "generations": 1
+        },
+        "court_calibration": {
+          "files": 20,
+          "generations": 1
+        },
+        "court_detection": {
+          "files": 16,
+          "generations": 4
+        },
+        "event_detection": {
+          "files": 33,
+          "generations": 1
+        },
+        "external_ball_camera_geometry": {
+          "files": 13,
+          "generations": 1
+        },
+        "external_ball_positions": {
+          "files": 5,
+          "generations": 1
+        },
+        "gvhmr": {
+          "files": 21,
+          "generations": 1
+        },
+        "hmr2_features": {
+          "files": 9,
+          "generations": 1
+        },
+        "multiview_pose": {
+          "files": 21,
+          "generations": 1
+        },
+        "multiview_scene_inputs": {
+          "files": 58,
+          "generations": 1
+        },
+        "multiview_tracking": {
+          "files": 19,
+          "generations": 1
+        },
+        "person_appearance_features": {
+          "files": 24,
+          "generations": 4
+        },
+        "person_detection": {
+          "files": 20,
+          "generations": 4
+        },
+        "person_pose_features": {
+          "files": 16,
+          "generations": 4
+        },
+        "scene_assembly": {
+          "files": 48,
+          "generations": 2
+        }
+      },
+      "court_side_verdict": {
+        "reason": null,
+        "status": "ok"
+      },
+      "events": [
+        {
+          "frame": 77,
+          "status": "certain",
+          "subtype": "serve_overhead"
+        },
+        {
+          "frame": 125,
+          "status": "probable",
+          "subtype": "bounce"
+        },
+        {
+          "frame": 657,
+          "status": "certain",
+          "subtype": "serve_overhead"
+        },
+        {
+          "frame": 717,
+          "status": "probable",
+          "subtype": "bounce"
+        },
+        {
+          "frame": 745,
+          "status": "certain",
+          "subtype": "groundstroke_backhand"
+        },
+        {
+          "frame": 794,
+          "status": "certain",
+          "subtype": "bounce"
+        },
+        {
+          "frame": 820,
+          "status": "certain",
+          "subtype": "groundstroke_backhand"
+        },
+        {
+          "frame": 875,
+          "status": "probable",
+          "subtype": "volley_backhand"
+        },
+        {
+          "frame": 937,
+          "status": "certain",
+          "subtype": "bounce"
+        },
+        {
+          "frame": 967,
+          "status": "certain",
+          "subtype": "groundstroke_forehand"
+        },
+        {
+          "frame": 1017,
+          "status": "probable",
+          "subtype": "volley_forehand"
+        },
+        {
+          "frame": 1040,
+          "status": "certain",
+          "subtype": "bounce"
+        },
+        {
+          "frame": 1056,
+          "status": "probable",
+          "subtype": "groundstroke_backhand"
+        },
+        {
+          "frame": 1143,
+          "status": "certain",
+          "subtype": "smash"
+        },
+        {
+          "frame": 1168,
+          "status": "certain",
+          "subtype": "bounce"
+        },
+        {
+          "frame": 1190,
+          "status": "certain",
+          "subtype": "groundstroke_backhand"
+        },
+        {
+          "frame": 1268,
+          "status": "certain",
+          "subtype": "smash"
+        },
+        {
+          "frame": 1288,
+          "status": "probable",
+          "subtype": "bounce"
+        },
+        {
+          "frame": 1323,
+          "status": "certain",
+          "subtype": "groundstroke_forehand"
+        },
+        {
+          "frame": 1465,
+          "status": "certain",
+          "subtype": "bounce"
+        }
+      ],
+      "outcome": {
+        "terminal_cause": "out_long",
+        "winner_consistency": "consistent",
+        "winner_side": -1
+      },
+      "point_outcome_fields": {
+        "cause_detail": null,
+        "terminal_cause": "out_long",
+        "terminal_frame": 1465,
+        "winner_side": -1
+      },
+      "raw_events": [
+        {
+          "frame": 77,
+          "status": "certain",
+          "subtype": "serve_overhead"
+        },
+        {
+          "frame": 125,
+          "status": "probable",
+          "subtype": "bounce"
+        },
+        {
+          "frame": 657,
+          "status": "certain",
+          "subtype": "serve_overhead"
+        },
+        {
+          "frame": 717,
+          "status": "probable",
+          "subtype": "bounce"
+        },
+        {
+          "frame": 745,
+          "status": "certain",
+          "subtype": "groundstroke_backhand"
+        },
+        {
+          "frame": 794,
+          "status": "certain",
+          "subtype": "bounce"
+        },
+        {
+          "frame": 820,
+          "status": "certain",
+          "subtype": "groundstroke_backhand"
+        },
+        {
+          "frame": 875,
+          "status": "probable",
+          "subtype": "volley_backhand"
+        },
+        {
+          "frame": 937,
+          "status": "certain",
+          "subtype": "bounce"
+        },
+        {
+          "frame": 967,
+          "status": "certain",
+          "subtype": "groundstroke_forehand"
+        },
+        {
+          "frame": 1017,
+          "status": "probable",
+          "subtype": "volley_forehand"
+        },
+        {
+          "frame": 1040,
+          "status": "certain",
+          "subtype": "bounce"
+        },
+        {
+          "frame": 1056,
+          "status": "probable",
+          "subtype": "groundstroke_backhand"
+        },
+        {
+          "frame": 1143,
+          "status": "certain",
+          "subtype": "smash"
+        },
+        {
+          "frame": 1168,
+          "status": "certain",
+          "subtype": "bounce"
+        },
+        {
+          "frame": 1190,
+          "status": "certain",
+          "subtype": "groundstroke_backhand"
+        },
+        {
+          "frame": 1268,
+          "status": "certain",
+          "subtype": "smash"
+        },
+        {
+          "frame": 1288,
+          "status": "probable",
+          "subtype": "bounce"
+        },
+        {
+          "frame": 1323,
+          "status": "certain",
+          "subtype": "groundstroke_forehand"
+        },
+        {
+          "frame": 1465,
+          "status": "certain",
+          "subtype": "bounce"
+        }
+      ],
+      "raw_outcome": {
+        "terminal_cause": "out_long",
+        "winner": "receiver",
+        "winner_end": "near"
+      },
+      "receipt_sha256": "a18a5cb9ee831cee647f34e4c9ac29eeaf0fac926ecc3b00b0d6aa9cdc796ce3"
+    }
+  },
+  "code": [
+    "d38c8d3bc2e541b26cdc3517943e9e64953108bb",
+    "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  ],
+  "court_side": {
+    "match_001/clip_000": {
+      "reference_camera": "cam0",
+      "view_half_turns": [
+        false,
+        false,
+        true,
+        true
+      ]
+    },
+    "match_001/clip_001": {
+      "reference_camera": "cam0",
+      "view_half_turns": [
+        false,
+        false,
+        true,
+        true
+      ]
+    },
+    "match_001/clip_002": {
+      "reference_camera": "cam0",
+      "view_half_turns": [
+        false,
+        false,
+        true,
+        true
+      ]
+    }
+  },
+  "court_side_details": {
+    "reference_camera": "cam0",
+    "scored_frames": 868,
+    "side": "7b13a44b9931d2db5b79cb8f621a9c842a59feb6749142b878b31dd0660a26ca",
+    "view_half_turns": [
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "court_side_matches_reference": true,
+  "exit_codes": {
+    "pipeline.attempt-1.exit-code": 3
+  },
+  "inventory_entries": 1144,
+  "model": {
+    "effort": "max",
+    "model": "gpt-6.1-terra"
+  },
+  "observations_seconds_delta": -193.389,
+  "physical_files": 1145,
+  "published": true,
+  "queue": {
+    "finished_at_ns": 1796888968880379699,
+    "id": "0-8203126774009691495_2026-12-10T03-27-05-990308504Z_333246_i4181-gpt-6-1-terra.job",
+    "started_at_ns": 1796881029126596900,
+    "status": "done",
+    "wall_seconds": 7939.754
+  },
+  "receipts": {
+    "codex_binary_sha256": "3ad531ae35b6619a9a6545d8d337aefb6efe9a63c7595da813a2c1e837944c1f",
+    "dino_extension_sha256": "23ceb4159a2d12d943e2cdb65fd257bfc53218469fc81a1972d45368bb715638",
+    "match_inventory_sha256": "6503fd654851e3b372aac3b97ff3914edd4964039d9448ebca3907ef7d84f251",
+    "match_manifest_sha256": "19779cbd71c7e20160048eb76439b6aa0f2b703fb6110c831599e9e88e2d5bf5",
+    "pipeline_stdout_sha256": "16a7b4b7d1d15179a32e449f980ff59a7e291d98cfed52ed5f07403fb5b1f499",
+    "progress_sha256": "f204cf0acf28888e03b8f7e05b764d1cef6a8e188045c42c0c1a74d7577ca25e",
+    "source_manifest_sha256": "d2814e8bcf0b7918a311b9922df2e884783fad0b1f136127a6615d3ebe948e2d",
+    "statistics_progress_sha256": "48bc62c72eb8c6ccd6c57018b6945a5a18eb292d119fd2d22413592e0cf0414a"
+  },
+  "stages": {
+    "adopt_scenes": {
+      "attempt": 1,
+      "seconds": 41.477,
+      "status": "complete"
+    },
+    "ai_annotation/clip_000": {
+      "attempt": 1,
+      "seconds": 1200.188,
+      "status": "complete"
+    },
+    "ai_annotation/clip_001": {
+      "attempt": 1,
+      "seconds": 1614.939,
+      "status": "complete"
+    },
+    "ai_annotation/clip_002": {
+      "attempt": 1,
+      "seconds": 2251.0,
+      "status": "complete"
+    },
+    "annotation_events/clip_000": {
+      "attempt": 1,
+      "seconds": 0.087,
+      "status": "complete"
+    },
+    "annotation_events/clip_001": {
+      "attempt": 1,
+      "seconds": 0.102,
+      "status": "complete"
+    },
+    "annotation_events/clip_002": {
+      "attempt": 1,
+      "seconds": 0.125,
+      "status": "complete"
+    },
+    "ball_3d/clip_000": {
+      "attempt": 1,
+      "seconds": 1.046,
+      "status": "complete"
+    },
+    "ball_3d/clip_001": {
+      "attempt": 1,
+      "seconds": 0.805,
+      "status": "complete"
+    },
+    "ball_3d/clip_002": {
+      "attempt": 1,
+      "seconds": 1.59,
+      "status": "complete"
+    },
+    "court_seeds": {
+      "attempt": 1,
+      "seconds": 266.222,
+      "status": "complete"
+    },
+    "court_side": {
+      "attempt": 1,
+      "seconds": 0.482,
+      "status": "complete"
+    },
+    "manifest": {
+      "attempt": 1,
+      "seconds": 252.825,
+      "status": "complete"
+    },
+    "match_inputs": {
+      "attempt": 1,
+      "seconds": 661.09,
+      "status": "complete"
+    },
+    "media/clip_000": {
+      "attempt": 1,
+      "seconds": 66.201,
+      "status": "complete"
+    },
+    "media/clip_001": {
+      "attempt": 1,
+      "seconds": 99.065,
+      "status": "complete"
+    },
+    "media/clip_002": {
+      "attempt": 1,
+      "seconds": 259.716,
+      "status": "complete"
+    },
+    "observations": {
+      "attempt": 1,
+      "seconds": 3003.24,
+      "status": "complete"
+    },
+    "player_identity": {
+      "attempt": 1,
+      "seconds": 58.221,
+      "status": "complete"
+    },
+    "prepare_geometry/clip_000": {
+      "attempt": 1,
+      "seconds": 0.309,
+      "status": "complete"
+    },
+    "prepare_geometry/clip_001": {
+      "attempt": 1,
+      "seconds": 0.409,
+      "status": "complete"
+    },
+    "prepare_geometry/clip_002": {
+      "attempt": 1,
+      "seconds": 0.752,
+      "status": "complete"
+    },
+    "scene_events": {
+      "attempt": 1,
+      "seconds": 47.107,
+      "status": "complete"
+    },
+    "shared_court": {
+      "attempt": 1,
+      "seconds": 160.24,
+      "status": "complete"
+    },
+    "tracked_scenes": {
+      "attempt": 1,
+      "seconds": 316.354,
+      "status": "complete"
+    },
+    "tracking/clip_000": {
+      "attempt": 1,
+      "seconds": 9.827,
+      "status": "complete"
+    },
+    "tracking/clip_001": {
+      "attempt": 1,
+      "seconds": 14.29,
+      "status": "complete"
+    },
+    "tracking/clip_002": {
+      "attempt": 1,
+      "seconds": 35.185,
+      "status": "complete"
+    }
+  }
+}
