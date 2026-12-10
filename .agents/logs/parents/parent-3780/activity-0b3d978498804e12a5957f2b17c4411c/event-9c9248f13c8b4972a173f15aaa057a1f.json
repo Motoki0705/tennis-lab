@@ -1,0 +1,73 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "e662f2e0a3bdbd0362ff5dcfe370c835a1948ac1cf885e0256eb89651fbe004e",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/4207"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "ac489a78de2848b7972caf2ecb73e941",
+          "instruction": "Execute parent.delegate",
+          "operation": "continue_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/4207"
+        }
+      ],
+      "reason": "上流の #4193 が main にマージされた（`da0ad565e`）。#4181 は閉じた。#4193 には次が入っている: 注釈ワーカーの読み取り隔離（Landlock）、注釈コマンドの外部接続の禁止（制限できない環境では起動前に失敗）、Terra の除外、既定モデルの `gpt-6.2-sol`。人の判断（2026-12-11）で、既定の注釈モデルは gpt-6.2-sol、Terra は今回不採用になった。\n\n次を順に進めてほしい。\n\n1. PR #4218 の base を `main` に変え、最新の `origin/main` を取り込んで競合を解消する。GPU の予約は3つの推論段だけにし、Codex 注釈・人のレビュー待ち・分析DBと統計は予約の外、という設計を保つ。#4193 の隔離と通信禁止、#4198 のレビュー画面の流れ（保存後にサーバーが終了して構築が続く）を壊さないこと。\n2. 回帰試験と push 前の規約テストを通して push する。\n3. **最終の通し確認を始める**: 統合した版で、元動画から3クリップを新しい出力先で処理する。注釈モデルは指定せず、既定（gpt-6.2-sol）を使う。入口は直接起動し、GPU の段だけを共有キューで予約する。このプロセスは、ワーカーの終了後も動き続けるように起動する。\n4. レビュー画面が立ち上がったところで、URL（ポート）・各段の所要時間・注釈ログの監査結果を、needs_parent で報告する。監査は、作業ディレクトリ外の読み取り・外部取得・検出器の利用の件数とする。終了原因のレビューは人が行うので、代わりに保存しないこと。途中で失敗した場合は、その段と理由をそのまま報告する。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "f698879df9b349d897240ba343882873",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=2f31ed95db226f941172fdfecd2b1e10217bc6aa4623348e5273fe8fb391496c; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "9c9248f13c8b4972a173f15aaa057a1f",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "0b3d978498804e12a5957f2b17c4411c",
+      "delegation": {
+        "key": "d-157e30d95a314a7d85ac72c18c6ef034",
+        "turn": 5
+      },
+      "issue": 4207,
+      "parent": 3780,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-10T16:26:19.774604+00:00"
+      },
+      "recorded_at": "2026-12-10T16:26:19.774622+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}
