@@ -11,6 +11,7 @@ members:
 - run-i4181-match-ball-terra61-isolated
 - run-i4181-match-ball-sol62
 - run-i4181-match-ball-terra61
+- run-i4181-sol62-command-network
 parents: []
 papers: []
 tags: []
@@ -136,4 +137,4 @@ Terraの `clip_002` はGitHubからTrackNetFastの重みを取得し（68行目�
 Sol のボール位置・イベントは `outputs/issue-4181/isolation-retry-gpt-6.2-sol/reconstruction/match_001/ai_annotation/` にある。
 比較CLIで既存注釈、基準のGPT-6.1 Sol、隔離版Solを読み込み、3クリップ×4視点のフレーム格子と映像SHA-256を照合した。 [#4182 の比較入力](https://github.com/Motoki0705/tennis-lab/issues/4182#issuecomment-7590993195)
 
-この記録は固定3クリップの実測で、通信遮断を追加する前の版による。新しい既定値と通信遮断を含む3クリップの通し確認は #4218 と合わせて行う。
+固定3クリップの実測は通信遮断を追加する前の版による。通信遮断を追加した版では、実際の GPT-6.2 Sol でモデル応答、HTTPSの取得失敗、直接 IP 接続の拒否、作業先への書き込みを合成入力で確認した。新しい既定値と通信遮断を含む元動画3クリップの通し確認は #4218 と合わせて行う。 [実セッションの確認](000242-run-i4181-sol62-command-network.md)
