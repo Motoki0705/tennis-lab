@@ -1,0 +1,79 @@
+{
+  "record": {
+    "data": {
+      "action_id": "eca370d0c7f64ba78e276983188cc2d9",
+      "auxiliary": {
+        "effective_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "elapsed_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "selected_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "usage": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "wait_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        }
+      },
+      "changes": {
+        "code": "unconfirmed",
+        "conditions": "unconfirmed",
+        "instruction": "unconfirmed",
+        "requirements": "unconfirmed",
+        "verified_scope": "unconfirmed"
+      },
+      "evidence": [
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=review_tools.github_comment; artifact=retrieval received receipt; content_sha256=9b190b265be6341ad8eb201082d2d786b197e313fbdbd299957b6891083765ca; private evidence"
+        }
+      ],
+      "final_report": {
+        "reason": "not a final-report observation",
+        "status": "unavailable"
+      },
+      "observer": "machine",
+      "previous_result_id": null,
+      "repeat": null,
+      "status": "failure",
+      "summary": "review_tools.github_comment: failure; error=UNSUPPORTED_GH_VERSION",
+      "verifies": []
+    },
+    "id": "40f78e94faeb4f35a30fd9ef4922e409",
+    "kind": "result",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "2c5a14a0ee5d4efc96d23a7372589a39",
+      "delegation": null,
+      "issue": null,
+      "parent": 1990,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": "b2d9da204a5c489bb113fc4fbdfdbce6"
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-11-15T03:59:03.631332+00:00"
+      },
+      "recorded_at": "2026-11-15T03:59:03.631352+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

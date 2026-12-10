@@ -8,27 +8,29 @@ import os
 import subprocess
 import time
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
 from issues.cli import GitHubHTTPError
 from lib import knowledge_ci
+from lib.agent_settings import session_contract
 from lib.d_capacity import CapacityError
 from lib.git_environment import git_environment
-from lib.ops_review import knowledge_evidence, knowledge_records
+from lib.ops_review import blocker_resolution, knowledge_evidence, knowledge_records
 from lib.ops_review.merge_gate_policy import auto_merge
 from lib.ops_review.progression import (
     KNOWLEDGE_MERGE,
     MERGEABILITY_UNKNOWN,
     REBOUND_COMPARISON_CHANGED,
     REBOUND_HEAD_CHANGED,
+    REPAIR_NOT_RESERVED,
     MergeHold,
     RateWait,
     is_transient_read,
     progression_subject,
 )
-from lib.repair_turn import parse_report
+from lib.repair_turn import parse_blocker_report, parse_report
 from lib.repair_turn import request as repair_request
 from parent.execution import authorization, requirement_body
 from parent.github import GitHub
@@ -36,11 +38,11 @@ from parent.policy import child_stopped, closing_issues, digest, object_value
 from parent.session import ParentSession
 from parent.session_records import dispatcher_owned
 from parent.snapshot import comparison
-from parent.state import Store
+from parent.state import RegistryConflict, Store
 from parent.work_targets import stopped_self_work
 from parent.worker_instruction import InstructionTooLarge
+from parent.worker_prs import OpenPRConflict
 
-NOT_RESERVED = "repair launch failed before its reservation; no runtime started"
 ERROR_CHARS = 300
 
 
@@ -106,6 +108,8 @@ class LiveBackend:
         self.key = f"{self.repo.casefold()}#{self.parent}"
         self.gh = ProgressionGitHub(self.repo, clock=clock)
         self.gh.evidence_directory = store.directory / "evidence-issues"
+        self._repair_waits: dict[str, Callable[[], dict[str, Any] | None]] = {}
+        self.allow_held_continuation = False
 
     def _owns(self, state: dict[str, Any]) -> bool:
         row = self.store.parents.get(self.key, {})
@@ -124,6 +128,10 @@ class LiveBackend:
         with self.store.consistent_snapshot():
             if not self._owns(state):
                 return "owner_changed"
+            if not self.allow_held_continuation and state["id"] in self.store.parents[
+                self.key
+            ].get("progression_holds", {}):
+                return "progression_held"
         return None
 
     def authorize(self) -> None:
@@ -139,6 +147,8 @@ class LiveBackend:
         # The parent CLI uses this same operation lock for basis-revoke. Pin
         # the owner through spawn, including changes made by the dispatcher.
         with self.store.operation(self.key):
+            if reason := self.local(self.state):
+                raise ValueError(reason)
             self.authorize()
             with self.store.locked():
                 self.store.focus(self.key)
@@ -307,8 +317,10 @@ class LiveBackend:
 
         for body in bodies.values():
             check_task_adoptions(self.gh, body)
-        if target.get("rebound_head") and any(
-            digest(requirement_body(body)) != target["requirements_sha256"][str(n)]
+        requirements = target.get("requirements_sha256", {})
+        if (target.get("rebound_head") or target.get("blocker_resolution")) and any(
+            str(n) in requirements
+            and digest(requirement_body(body)) != requirements[str(n)]
             for n, body in bodies.items()
         ):
             return "work requirements changed after rebind; use merge-rebind"
@@ -399,6 +411,13 @@ class LiveBackend:
             return {
                 "outcome": "needs_parent",
                 "parent_request": "PR has no registered creating Codex worker",
+                "not_started": True,
+            }
+        if attempt["details"].get("blockers") and not worker.get("source"):
+            return {
+                "outcome": "needs_parent",
+                "parent_request": "creating worker session provenance is missing",
+                "not_started": True,
             }
         details = json.dumps(attempt["details"], ensure_ascii=False, indent=2)
         try:
@@ -407,7 +426,28 @@ class LiveBackend:
                     self.parent, worker["progression_id"], attempt["id"], details
                 )
                 return {"outcome": "running"}
+            from lib.ops_review.progression_workers import source
             from parent.manual_workers import run_worker
+
+            def check_creator(session: ParentSession) -> None:
+                if state["id"] in session.row.get("progression_holds", {}):
+                    raise ValueError("progression_held")
+                if authorization(session) != state["request"]["authorization"]:
+                    raise ValueError(
+                        "progression execution authority changed; use merge-rebind"
+                    )
+                if (
+                    session.row["tasks"][str(worker["child"])]["delegation_id"]
+                    != worker["delegation_id"]
+                ):
+                    raise ValueError("creating_worker_changed")
+                if worker.get("source") and attempt["details"].get("blockers"):
+                    actual = source(session, worker["child"], allow_failed=True)
+                    if any(
+                        actual[k] != worker["source"][k]
+                        for k in ("session_id", "contract")
+                    ):
+                        raise ValueError("creating worker session or contract changed")
 
             prompt = self.run_directory(state) / ("repair-" + attempt["id"] + ".txt")
             prompt.write_text(details, encoding="utf-8")
@@ -423,11 +463,41 @@ class LiveBackend:
                 resume=True,
                 restart_evidence=None,
                 repair=repair_request(attempt["id"], target["number"]),
+                expected_generation=state["generation"],
+                prepare_decision=check_creator,
+                launch_guard=lambda row: (
+                    state["id"] not in row.get("progression_holds", {})
+                ),
             )
         except InstructionTooLarge as exc:
             # Raised before the turn is reserved; no runtime started.
-            return failed(f"repair prompt rejected before launch: {exc}")
+            return {
+                **failed(f"repair prompt rejected before launch: {exc}"),
+                "not_started": True,
+            }
+        except OpenPRConflict as exc:
+            return {
+                "outcome": "needs_parent",
+                "parent_request": str(exc),
+                "next_actions": exc.next_actions,
+                "not_started": True,
+            }
+        except RegistryConflict:
+            raise  # The controller recovers the same attempt before retrying admission.
+        except ValueError as exc:
+            if not attempt["details"].get("blockers"):
+                raise
+            observed = self.recover_repair(state, target, attempt)
+            if observed == failed(REPAIR_NOT_RESERVED):
+                return {
+                    "outcome": "needs_parent",
+                    "parent_request": str(exc),
+                    "not_started": True,
+                }
+            raise
         if code:
+            if receipt.get("retryable_conflict"):
+                raise RegistryConflict(receipt["reason"])
             if receipt.get("launch_state") == "capacity_deferred":
                 raise CapacityError(receipt["reason"])
             if receipt.get("launch_state") == "rejected_before_start":
@@ -435,6 +505,7 @@ class LiveBackend:
                     "outcome": "needs_parent",
                     "parent_request": receipt.get("reason")
                     or "Repair launch was rejected before starting; inspect the admission result",
+                    "not_started": True,
                 }
             if receipt.get("runner_summary") is None:
                 raise ValueError(f"repair worker failed: {receipt}")
@@ -451,8 +522,8 @@ class LiveBackend:
 
         ``None`` means the evidence cannot decide. An attempt that was never
         reserved, whose runtime ended without completing, or whose final report
-        is unusable is ``failed``; it counts toward the repair limit and returns
-        to the parent instead of being recovered again.
+        is unusable is ``failed``. Proven pre-start failures do not consume a
+        repair or verification-resume slot.
         """
         from dispatcher.runtime import Runtime
 
@@ -468,7 +539,7 @@ class LiveBackend:
                 ]
                 if not matches:
                     # reserve() saves the job before anything can launch it.
-                    return failed(NOT_RESERVED)
+                    return failed(REPAIR_NOT_RESERVED)
                 if len(matches) != 1:
                     return None
                 # The dispatcher owns launching its durable job reservation.
@@ -477,6 +548,18 @@ class LiveBackend:
                     return {"outcome": "running"}
                 if job["phase"] != "ended":
                     return None
+                if job.get("cancelled_before_start"):
+                    return {
+                        "outcome": "needs_parent",
+                        "parent_request": job.get("diagnostic")
+                        or "creating worker launch was refused",
+                        "not_started": True,
+                        **(
+                            {"next_actions": actions}
+                            if (actions := job.get("admission_next_actions"))
+                            else {}
+                        ),
+                    }
                 directory = Path(job["directory"]) / "runtime"
                 runner = Path(job["runner"])
             else:
@@ -485,12 +568,13 @@ class LiveBackend:
                 saved = task.get("repair_attempts", {}).get(attempt["id"])
                 if not saved:
                     # run_worker saves the reservation before the runtime starts.
-                    return failed(NOT_RESERVED)
+                    return failed(REPAIR_NOT_RESERVED)
                 if saved["launch_state"] in {
-                    "reserved",
                     "cancelled_unstarted",
                     "capacity_deferred",
                 }:
+                    return {"outcome": "reserved", "not_started": True}
+                if saved["launch_state"] == "reserved":
                     return {"outcome": "reserved"}
                 command = saved["command"]
                 directory = Path(command[command.index("--run-dir") + 1])
@@ -508,18 +592,62 @@ class LiveBackend:
         record = proof["record"]
         if record.get("result") != "completed":
             error = record.get("error")
-            return failed(
+            failure = failed(
                 f"repair runtime ended with {record.get('turn_end_reason')}"
                 + (f": {error[:ERROR_CHARS]}" if isinstance(error, str) else "")
             )
+            if (
+                record.get("turn_end_reason") == "startup_failed"
+                and record.get("agent_spawned") is False
+            ):
+                failure["not_started"] = True
+            return failure
         try:
-            report = parse_report(
-                (directory / "final.md").read_text(encoding="utf-8"),
-                repair_id=attempt["id"],
-                pr=target["number"],
-            )
-        except (OSError, ValueError) as exc:
+            if blockers := attempt.get("details", {}).get("blockers"):
+                expected = worker["source"]
+                contract = record["contract"]
+                if (
+                    contract.get("repair")
+                    != repair_request(attempt["id"], target["number"])
+                    or session_contract(contract) != expected["contract"]
+                    or record["runtime"].get("session_id") != expected["session_id"]
+                ):
+                    raise ValueError(
+                        "blocker report differs from the creating worker session"
+                    )
+                report = parse_blocker_report(
+                    (directory / "final.md").read_text(encoding="utf-8"),
+                    repair_id=attempt["id"],
+                    pr=target["number"],
+                    finding_ids={row["id"] for row in blockers},
+                )
+            else:
+                report = parse_report(
+                    (directory / "final.md").read_text(encoding="utf-8"),
+                    repair_id=attempt["id"],
+                    pr=target["number"],
+                )
+        except (OSError, ValueError, KeyError, TypeError) as exc:
             return failed(f"repair final report is unusable: {exc}")
+        if blockers:
+            head = self.pr(target["number"])["head"]["sha"]
+            base = attempt["details"]["head"]
+            if report["wait"] is not None:
+                if head != base:
+                    return failed(
+                        "PR HEAD changed while blocker verification was waiting"
+                    )
+                return {**report, "outcome": "reported"}
+            original = {row["id"] for row in blockers if "previous_fix" in row}
+            new_fix = any(
+                row["status"] == "fixed" and row["id"] not in original
+                for row in report["responses"]
+            )
+            if head != report["head_sha"] or (new_fix and head == base):
+                return failed(
+                    "blocker fixes require a new pushed PR HEAD matching the report"
+                )
+            return {**report, "outcome": "reported"}
         if report["outcome"] == "repaired":
             head = self.pr(target["number"])["head"]["sha"]
             if head != report["head_sha"]:
@@ -527,6 +655,22 @@ class LiveBackend:
                     f"repair report head {report['head_sha']} differs from PR head {head}"
                 )
         return report
+
+    def repair_wait(
+        self, target: dict[str, Any], attempt: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        from parent.worker_monitor import wait_observer
+
+        identifier = attempt["id"]
+        if identifier not in self._repair_waits:
+            with self.store.consistent_snapshot():
+                task = self.store.parents[self.key]["tasks"][
+                    str(target["worker"]["child"])
+                ]
+            self._repair_waits[identifier] = wait_observer(
+                self.store, task, attempt["report"]["wait"]
+            )
+        return self._repair_waits[identifier]()
 
     @contextmanager
     def merge_slot(self) -> Iterator[None]:
@@ -547,8 +691,12 @@ class LiveBackend:
         rebound = target.get("rebound_head") is not None
         with (
             self.merge_slot(),
-            self.store.operation(self.key) if rebound else nullcontext(),
+            self.store.operation(self.key),
         ):
+            if reason := self.local(self.state):
+                raise MergeHold(reason)
+            if reason := blocker_resolution.head_error(target, head):
+                raise MergeHold(reason)
             if rebound:
                 self.verify_bound_merge(target, head)
             result = subprocess.run(
@@ -706,43 +854,20 @@ class LiveBackend:
                     )
 
     def confirm_knowledge(self, target: dict[str, Any], pr: dict[str, Any]) -> None:
-        if (
-            pr.get("state") != "closed"
-            or not pr.get("merged_at")
-            or pr["base"]["ref"] != "main"
-        ):
-            raise ValueError("knowledge PR is not confirmed merged into main")
-        commit = knowledge_records.commit_sha(
-            pr.get("merge_commit_sha"), "merge commit"
+        comparison = knowledge_records.merged_comparison(
+            self.gh, pr, head=target["merge_head"]
         )
-        actual = object_value(self.gh.get(f"repos/{self.repo}/commits/{commit}"))
-        parents = actual.get("parents")
-        mismatch = "knowledge merge parents differ from the verified comparison"
-        if (
-            actual.get("sha") != commit
-            or not isinstance(parents, list)
-            or len(parents) != 2
-            or not all(isinstance(parent, dict) for parent in parents)
-            or parents[1].get("sha") != target["merge_head"]
-        ):
-            raise ValueError(mismatch)
-        actual_base = parents[0].get("sha")
-        if actual_base != target["merge_base"]:
+        if comparison.base != target["merge_base"]:
             # In older intents merge_base was also the base verified by CI.
             verified_base = target.get("verified_base", target["merge_base"])
             try:
                 knowledge_ci.require_ancestor_base(
-                    Path(self.state["checkout"]), verified_base, actual_base
+                    Path(self.state["checkout"]), verified_base, comparison.base
                 )
             except ValueError as exc:
-                raise ValueError(mismatch) from exc
-        main = knowledge_records.base_tip(self.gh, "main")
-        if commit != main:
-            comparison = object_value(
-                self.gh.get(f"repos/{self.repo}/compare/{commit}...{main}")
-            )
-            if object_value(comparison.get("merge_base_commit")).get("sha") != commit:
-                raise ValueError("knowledge merge commit is not on main")
+                raise ValueError(
+                    "knowledge merge parents differ from the verified comparison"
+                ) from exc
 
     def issue_states(self, issues: list[int]) -> dict[str, Any]:
         states = {}
@@ -874,13 +999,13 @@ class LiveBackend:
         from lib.ops_review import progression_notify
 
         progression_event(self.store.directory, state, event)
+        if not progression_notify.handles_event(event):
+            return
         with self.store.locked():
             if not self._owns(state):
                 return  # The durable private event remains visible to the new owner.
             row = self.store.parents[self.key]
             autonomous = dispatcher_owned(row)
-            if not autonomous and event["kind"] not in progression_notify.KINDS:
-                return
             delivered = row.setdefault("progression_notifications", {})
             token = f"{state['id']}:{event['id']}"
             if token in delivered:

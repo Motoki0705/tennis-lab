@@ -7,6 +7,7 @@ from html import escape
 from typing import TYPE_CHECKING, Any
 
 from .board_sources import board_question_ref, verify_notification
+from .guidance import Refusal
 from .policy import MAX_NOTE_CHARS, digest, marker, nonempty, object_value
 
 if TYPE_CHECKING:
@@ -169,15 +170,27 @@ def saved(history: History) -> dict[str, Record]:
     }
 
 
-def completion(session: ParentSession) -> Record | None:
+def completion(session: ParentSession, record_url: str | None = None) -> Record | None:
     history = session.gh.record_history(session.parent, session.login)
-    record = saved(history).get("completion")
-    statuses = publication_status(history)
+    history.require_valid()
+    record = next(
+        (
+            row
+            for row in reversed(history.records)
+            if row.payload.get("event") == "notification_record"
+            and row.payload["key"] == "completion"
+            and (record_url is None or row.url == record_url)
+        ),
+        None,
+    )
     if record and not any(
-        r["key"] == "completion" and r["state"] == "published" for r in statuses
+        row.payload.get("event") == "notification"
+        and row.source == "legacy_parent_comment"
+        and row.payload["record_url"] == record.url
+        for row in history.records
     ):
         raise ValueError(
-            "completion notification is not published on the parent; retry notify with the same spec before completion or release --ended"
+            "completion notification is not published on the parent; retry the completion submission"
         )
     return record
 
@@ -189,26 +202,28 @@ def publication_status(history: History) -> list[dict[str, Any]]:
         if r.payload.get("event") == "notification":
             if r.source != "legacy_parent_comment":
                 raise ValueError("notification is not published on the parent issue")
-            notices[r.payload["key"]] = r.url
+            notices[r.payload["record_url"]] = r.url
     return [
         {
             "key": key,
             "kind": r.payload["notification"]["kind"],
             "state": "published"
-            if key in notices
+            if r.url in notices
             else (
                 "archived"
                 if r.payload["notification"]["kind"] == "question"
                 else "pending"
             ),
             "record_url": r.url,
-            "url": notices.get(key),
+            "url": notices.get(r.url),
         }
         for key, r in saved(history).items()
     ]
 
 
-def notify(session: ParentSession, spec: dict[str, Any]) -> dict[str, Any]:
+def notify(
+    session: ParentSession, spec: dict[str, Any], *, acceptance: bool = False
+) -> dict[str, Any]:
     from .record_writer import post_once, url
 
     session.owner()
@@ -217,7 +232,11 @@ def notify(session: ParentSession, spec: dict[str, Any]) -> dict[str, Any]:
     history.require_valid()
     existing = saved(history)
     previous = existing.get(spec["key"])
-    if previous and previous.payload["notification"] != spec:
+    if (
+        previous
+        and previous.payload["notification"] != spec
+        and not (acceptance and spec["key"] == "completion")
+    ):
         raise ValueError(
             "notification key conflict; publish a distinct decision/difference"
         )
@@ -239,9 +258,13 @@ def notify(session: ParentSession, spec: dict[str, Any]) -> dict[str, Any]:
             "record_url": previous.url,
         }
     sources = {r.url for r in history.records}
-    if any(ref not in sources for ref in spec["evidence"]):
-        raise ValueError(
-            "notification evidence missing from the verified parent history"
+    if missing := [ref for ref in spec["evidence"] if ref not in sources]:
+        raise Refusal(
+            "notification_evidence_missing",
+            "notification evidence missing from the verified parent history",
+            "この親の検証済み記録を開き、通知の判断を裏付ける URL を evidence に指定する。",
+            missing=missing,
+            available=[r.url for r in history.records if r.publisher_verified][-5:],
         )
     if any(
         not board_question_ref(key)
@@ -254,6 +277,19 @@ def notify(session: ParentSession, spec: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("notification resolves an unknown question")
     verify_notification(session, spec)
     sha = digest(spec)
+    outbox_key = "notification:" + spec["key"]
+    if spec["key"] == "completion":
+        original = next(
+            (
+                row
+                for row in history.records
+                if row.payload.get("event") == "notification_record"
+                and row.payload["key"] == "completion"
+            ),
+            None,
+        )
+        if original and original.payload["notification_sha256"] != sha:
+            outbox_key += ":" + sha
     record = session.post(
         {
             "event": "notification_record",
@@ -277,7 +313,7 @@ def notify(session: ParentSession, spec: dict[str, Any]) -> dict[str, Any]:
         session,
         session.parent,
         marker(event) + "\n\n" + text,
-        "notification:" + spec["key"],
+        outbox_key,
     )
     session.sync_progress()
     return {
@@ -294,9 +330,9 @@ def progress_lines(session: ParentSession, history: History) -> list[str]:
     events = history.session_events()
     decisions = saved(history)
     notices = {
-        r.payload["key"]: r.url
-        for r in history.records
-        if r.payload.get("event") == "notification"
+        row["key"]: row["url"]
+        for row in publication_status(history)
+        if row["state"] == "published"
     }
     resolved = {
         key for r in decisions.values() for key in r.payload["notification"]["resolves"]

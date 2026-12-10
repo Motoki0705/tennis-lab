@@ -1,0 +1,5 @@
+既存DBの移行履歴を残す理由を、analyticsのREADMEとIssueの残存行一覧に追記しました。PostgreSQL 17の結合テスト3件が合格し、`0016` からのupgradeで行が保たれ、9つのCHECK制約と2つの一意制約が有効になることを確認しました。downgrade後の行もupgrade前と一致しました。 [検証結果](https://github.com/Motoki0705/tennis-lab/issues/3944#issuecomment-7508140704)
+
+`main` の `c238b2aef` を取り込み、競合は0件です。作業HEAD `6491f4fcf` のpush前検証を独立ジョブで実行しています。合格後に既存PRを更新し、日本語ラベル4件の不足を既存の不具合として記載します。 [PR #3965](https://github.com/Motoki0705/tennis-lab/pull/3965)
+
+PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"local","job_ids":["20261208T072404Z_6c236a9e023b_i3944-parent-decision"]},"pr":3965,"head":"31e3c5b7b3b1f7d8867e9e4a1eed89590787072d","verification":[{"status":"passed","summary":"PostgreSQL結合テスト3件が合格。0016からの行保持、9つのCHECK制約と2つの一意制約、downgrade後の行の一致を確認"},{"status":"passed","summary":"変更コミットのpre-commitでruffとmypyに合格。main c238b2aefを競合0件で取り込み"},{"status":"not_run","summary":"push対象の作業HEAD 6491f4fcf126951168f2eaefd326e3ab7b3f1961 のpush前規約テストを実行中"}]}

@@ -1,0 +1,85 @@
+{
+  "record": {
+    "data": {
+      "action_id": "4421bae2b5454795b36c192731b83f10",
+      "auxiliary": {
+        "effective_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "elapsed_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "selected_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "usage": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "wait_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        }
+      },
+      "changes": {
+        "code": "unconfirmed",
+        "conditions": "unconfirmed",
+        "instruction": "unconfirmed",
+        "requirements": "unconfirmed",
+        "verified_scope": "unconfirmed"
+      },
+      "evidence": [
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=parent.improvement; artifact=parent issue comment; content_sha256=3d62694ed691c7fbdaa42a2ceba2e2de0cb3f66930b884a023445e5c7f917c8d; private evidence"
+        },
+        {
+          "content_sha256": "803117ec7563211ed2f2ec06c41bf2a003aaea11632e6684cc3d7a7c6ccd22e3",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/3177#issuecomment-7366404564"
+        }
+      ],
+      "final_report": {
+        "reason": "not a final-report observation",
+        "status": "unavailable"
+      },
+      "observer": "machine",
+      "previous_result_id": null,
+      "repeat": null,
+      "status": "success",
+      "summary": "parent comment recorded: event=candidate; state=None",
+      "verifies": []
+    },
+    "id": "81b1657174cb48269f09a857f4d6b9c2",
+    "kind": "result",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "71d3c0c7483c4b22864c77363460ae5d",
+      "delegation": null,
+      "issue": null,
+      "parent": 3101,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-03T03:17:22.543557+00:00"
+      },
+      "recorded_at": "2026-12-03T03:17:22.543577+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

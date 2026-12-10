@@ -3,7 +3,9 @@ from __future__ import annotations
 from dataclasses import replace
 from pathlib import Path
 
+import numpy as np
 import pytest
+from numpy.typing import NDArray
 
 from src.tennis_scene.analytics.identity.benchmark import IdentityBenchmark
 from src.tennis_scene.analytics.identity.pairs import (
@@ -14,6 +16,7 @@ from src.tennis_scene.analytics.identity.pairs import (
     pair_key,
     resolve_teams,
     stable_court_spans,
+    stable_roster_spans,
 )
 from src.tennis_scene.player_identity_schema import (
     PlayerIdentityInterval,
@@ -43,7 +46,7 @@ def test_identity_benchmark_rejects_bad_pins_and_sidecar_order(
     if broken == "manifest":
         pin = "0" * 64
     if broken == "links":
-        links = root / "player_identity_links.json"
+        links = next((root / "scene/player_identity").glob("*/player_identity_links.json"))
         links.write_bytes(links.read_bytes() + b"\n")
     with pytest.raises(ValueError, match=message):
         IdentityBenchmark.load(root, pin)
@@ -54,7 +57,7 @@ def test_mixed_spans_keep_unassigned_frames_and_original_interval_numbers(
 ) -> None:
     root = make_identity_fixture(make_ingest_fixture(tmp_path))
     benchmark = IdentityBenchmark.load(root, digest(root / "manifest.json"))
-    clip = benchmark.clips["video_000/clip_009"]
+    clip = benchmark.clips["match_001/clip_009"]
     scene, events = clip.read_scene(benchmark.sidecars)
     spans = identity_spans(scene)
     assert [
@@ -87,7 +90,7 @@ def test_auto_link_spans_preserve_full_tracks_and_reject_other_inputs(
 ) -> None:
     root = make_identity_fixture(make_ingest_fixture(tmp_path, duplicate="shared_serve"))
     benchmark = IdentityBenchmark.load(root, digest(root / "manifest.json"))
-    clip_id = "video_000/clip_010"
+    clip_id = "match_001/clip_010"
     sidecars = benchmark.sidecars
     scene, _ = benchmark.clips[clip_id].read_scene(sidecars)
     spans = auto_link_spans(clip_id, scene, sidecars)
@@ -138,7 +141,7 @@ def test_court_switch_keeps_pair_key_and_conflicting_scoring_anchors_abstain(
     benchmark = IdentityBenchmark.load(root, digest(root / "manifest.json"))
     teams = []
     for name in ("clip_012", "clip_030"):
-        scene, _ = benchmark.clips[f"video_000/{name}"].read_scene(benchmark.sidecars)
+        scene, _ = benchmark.clips[f"match_001/{name}"].read_scene(benchmark.sidecars)
         spans = identity_spans(scene)
         (court,) = stable_court_spans(scene, spans)
         teams.append(court.members(spans))
@@ -166,13 +169,13 @@ def test_singles_one_player_per_side_and_short_observations_are_held(
 ) -> None:
     root = make_identity_fixture(make_ingest_fixture(tmp_path))
     benchmark = IdentityBenchmark.load(root, digest(root / "manifest.json"))
-    scene, _ = benchmark.clips["video_000/clip_012"].read_scene(benchmark.sidecars)
+    scene, _ = benchmark.clips["match_001/clip_012"].read_scene(benchmark.sidecars)
     scene.metadata["players_per_side"] = 1
     assert scene.player_valid is not None
     scene.player_valid[2:] = False
     scene.player_valid[1, 1:12] = False
     identities = identity_spans(scene)
-    short, incomplete, stable = stable_court_spans(scene, identities)
+    short, incomplete, stable = stable_court_spans(scene, identities, bridge_short_gaps=True)
     assert (short.start, short.end, short.reason) == (0, 1, "court_roster_not_stable")
     assert (incomplete.start, incomplete.end, incomplete.reason) == (
         1,
@@ -185,3 +188,109 @@ def test_singles_one_player_per_side_and_short_observations_are_held(
         (("p2",), ("p1",)),
     )
     assert pair_key(stable.members(identities)[1]) == "p1"
+
+
+def _doubles_roots(
+    frames: int,
+) -> tuple[NDArray[np.float32], NDArray[np.bool_], list[IdentitySpan]]:
+    positions: NDArray[np.float32] = np.zeros((4, frames, 3), dtype=np.float32)
+    positions[:, :, 1] = np.array([-7, 3, -5, 9], dtype=np.float32)[:, None]
+    valid: NDArray[np.bool_] = np.ones((4, frames), dtype=np.bool_)
+    spans = [
+        IdentitySpan(i, track_id, 0, frames, f"p{i + 1}", {})
+        for i, track_id in enumerate((12, 8, 35, 23))
+    ]
+    return positions, valid, spans
+
+
+def test_doubles_bridges_multiple_bounded_gaps_with_half_open_evidence() -> None:
+    roots, valid, identities = _doubles_roots(36)
+    valid[0, 10:12] = False
+    roots[1, 13:15, 1] = 0.1  # Inside the net deadband, with a valid root.
+    valid[2, 25] = False
+
+    [span] = stable_roster_spans(roots, valid, identities, fps=40, size=2, bridge_short_gaps=True)
+    assert (span.start, span.end, span.reason) == (0, 36, None)
+    assert span.members(identities) == (("p1", "p3"), ("p2", "p4"))
+    assert span.bridged_gaps == ((10, 15), (25, 26))
+    observed_only = stable_roster_spans(roots, valid, identities, fps=40, size=2)
+    assert [(span.start, span.end) for span in observed_only if span.reason is None] == [
+        (0, 10), (15, 25), (26, 36),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("gap_frames", "net_distance", "bridged"),
+    [
+        pytest.param(10, 3, True, id="quarter-second"),
+        pytest.param(11, 3, False, id="beyond-cap"),
+        pytest.param(4, 0.75, False, id="net-round-trip-at-limit"),
+        pytest.param(4, 0.875, True, id="net-round-trip-too-far"),
+    ],
+)
+def test_doubles_bridge_checks_time_cap_and_net_round_trip(
+    gap_frames: int, net_distance: float, bridged: bool,
+) -> None:
+    stop = 10 + gap_frames
+    roots, valid, identities = _doubles_roots(stop + 10)
+    roots[0, :, 1] = -net_distance
+    valid[0, 10:stop] = False
+    spans = stable_roster_spans(roots, valid, identities, fps=40, size=2, bridge_short_gaps=True)
+    if bridged:
+        [span] = spans
+        assert span.bridged_gaps == ((10, stop),)
+    else:
+        assert [(span.start, span.end, span.reason) for span in spans] == [
+            (0, 10, None), (10, stop, "court_roster_incomplete"), (stop, stop + 10, None),
+        ]
+
+
+@pytest.mark.parametrize("change", ["end_change", "pair_change", "opposite_observation"])
+def test_doubles_does_not_bridge_conflicting_rosters(change: str) -> None:
+    roots, valid, identities = _doubles_roots(22)
+    valid[2, 10:12] = False
+    if change == "end_change":
+        roots[:, 12:, 1] *= -1
+    elif change == "pair_change":
+        roots[:2, 12:, 1] *= -1
+    else:
+        roots[0, 10, 1] = 1
+    before, hold, after = stable_roster_spans(
+        roots, valid, identities, fps=40, size=2, bridge_short_gaps=True,
+    )
+    assert (before.end, hold.start, hold.end, after.start) == (10, 10, 12, 12)
+    assert hold.reason == "court_roster_incomplete"
+
+
+def test_doubles_does_not_bridge_an_unresolved_identity_interval() -> None:
+    roots, valid, identities = _doubles_roots(21)
+    player = identities.pop(0)
+    identities.extend([
+        replace(player, end=10),
+        replace(player, start=10, end=11, global_id=None),
+        replace(player, start=11),
+    ])
+    before, hold, after = stable_roster_spans(
+        roots, valid, identities, fps=40, size=2, bridge_short_gaps=True,
+    )
+    assert before.members(identities) == after.members(identities)
+    assert (hold.start, hold.end, hold.reason) == (10, 11, "global_identity_unresolved")
+
+
+def test_doubles_applies_time_cap_across_a_short_reappearance() -> None:
+    roots, valid, identities = _doubles_roots(31)
+    valid[0, 10:15] = valid[0, 16:21] = False
+    spans = stable_roster_spans(roots, valid, identities, fps=40, size=2, bridge_short_gaps=True)
+    assert [(span.start, span.end, span.reason) for span in spans] == [
+        (0, 10, None), (10, 15, "court_roster_incomplete"), (15, 16, "court_roster_not_stable"),
+        (16, 21, "court_roster_incomplete"), (21, 31, None),
+    ]
+
+
+def test_doubles_keeps_short_clip_edge_gaps_on_hold() -> None:
+    roots, valid, identities = _doubles_roots(14)
+    valid[0, :2] = valid[3, 12:] = False
+    spans = stable_roster_spans(roots, valid, identities, fps=40, size=2, bridge_short_gaps=True)
+    assert [(span.start, span.end, span.reason) for span in spans] == [
+        (0, 2, "court_roster_incomplete"), (2, 12, None), (12, 14, "court_roster_incomplete"),
+    ]

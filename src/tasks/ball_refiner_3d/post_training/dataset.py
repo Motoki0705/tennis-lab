@@ -1,12 +1,12 @@
-"""Verify the Meiji release and materialize its public SceneResult inputs once."""
+"""Combine match annotations and pinned SceneResult exports for post-training."""
 
 from __future__ import annotations
 
 import hashlib
-import math
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
 import numpy as np
@@ -19,15 +19,19 @@ from src.tasks.ball_refiner_3d.post_training.motion import (
     extract_motion,
 )
 from src.tennis_scene.archive import load_scene_result
+from src.tennis_scene.ball_events.annotation import read_event_annotation
+from src.tennis_scene.evaluation.match import read_match_splits
+from src.tennis_scene.generate_dataset.manifest import ClipManifest
+from src.tennis_scene.match_manifest import MatchInventory, read_match_inventory
+from src.tennis_scene.pipeline.storage.scene_index import resolve_indexed_scene
 from src.tennis_scene.schema import SceneResult
 from src.utils.inference_benchmark_inputs import read_pinned_json
 from src.utils.io import write_json_atomic
 
 PREPARED_SCHEMA = "ball_refiner_3d.meiji_motion.v1"
 SPLIT_COUNTS = {"train": 47, "val": 11, "test": 11}
-INDEPENDENT_TEST = frozenset(
-    f"video_000/clip_{i:03d}" for i in (27, 28, 40, 43, 56, 64)
-)
+INDEPENDENT_LABEL_DIRECTORY = "independent_ball_events"
+INDEPENDENT_LABEL_COUNT = 6
 
 
 def sha256_file(path: Path) -> str:
@@ -58,158 +62,173 @@ class Clip:
 
 
 @dataclass(frozen=True, slots=True)
-class MeijiBenchmark:
-    root: Path
-    manifest_sha256: str
-    base_sha256: str
+class MatchTrainingInputs:
+    inventory: MatchInventory
+    split_sha256: str
     splits: dict[str, list[str]]
-    clips: dict[str, dict[str, Any]]
+    clips: dict[str, ClipManifest]
     timeline: dict[str, tuple[float, float]]
-    scene_schema_version: int = 3
+    independent_clip_ids: frozenset[str]
 
     @classmethod
-    def load(cls, root: Path, manifest_sha256: str) -> MeijiBenchmark:
-        manifest = read_pinned_json(root / "manifest.json", manifest_sha256)
-        supported = {
-            ("meiji_4cam/multiview-v3", 3),
-            ("meiji_4cam/multiview-v4", 4),
-            ("meiji_4cam/multiview-v5", 5),
+    def load(
+        cls, match_directory: Path, manifest_sha256: str, checksums_sha256: str
+    ) -> MatchTrainingInputs:
+        inventory = read_match_inventory(match_directory, manifest_sha256=manifest_sha256)
+        if inventory.checksums_sha256 != checksums_sha256:
+            raise ValueError("Match SHA256SUMS digest differs from the pinned input")
+        layout = inventory.layout
+        assignments, split_sha = read_match_splits(layout)
+        if inventory.reference(layout.evaluation_splits_json)["sha256"] != split_sha:
+            raise ValueError("Match evaluation splits differ from SHA256SUMS")
+        splits = {
+            role: [layout.clip_id(name) for name in names]
+            for role, names in assignments.model_dump().items()
         }
         if (
-            manifest["schema"] != "tennis_multiview_benchmark_v1"
-            or (manifest["benchmark_id"], manifest["scene_schema_version"])
-            not in supported
-            or manifest["provenance"]["method"] != "annotation"
-            or manifest["splits"]["seed"] != 42
-        ):
-            raise ValueError("Require a published annotated Meiji v3, v4 or v5 benchmark")
-        scene_version = int(manifest["scene_schema_version"])
-        rows = manifest["clips"]
-        clips = {row["clip_id"]: row for row in rows}
-        splits: dict[str, list[str]] = {
-            split: manifest["splits"][split]["clip_ids"] for split in SPLIT_COUNTS
-        }
-        all_ids = [clip_id for ids in splits.values() for clip_id in ids]
-        if (
-            len(rows) != len(clips)
-            or len(all_ids) != len(clips)
-            or set(all_ids) != set(clips)
+            {clip_id for ids in splits.values() for clip_id in ids} != inventory.clips.keys()
             or {split: len(ids) for split, ids in splits.items()} != SPLIT_COUNTS
-            or set(manifest["splits"]["pinned_test_clips"]) != INDEPENDENT_TEST
-            or not INDEPENDENT_TEST.issubset(splits["test"])
         ):
-            raise ValueError(
-                "Manifest must retain the disjoint 47/11/11 split and six independent test clips"
-            )
-        timeline = _timeline(root, clips, splits)
-        base_sha = manifest["base"].get(
-            "v2_manifest_sha256", manifest["base"]["manifest_sha256"]
+            raise ValueError("Split and scene inventory must cover 47/11/11 clips")
+        reference_dir = layout.relative(layout.evaluation_dir / INDEPENDENT_LABEL_DIRECTORY)
+        independent_clip_ids = frozenset(
+            layout.clip_id(path.stem)
+            for path in map(Path, inventory.checksums)
+            if path.parent.as_posix() == reference_dir and path.suffix == ".json"
         )
-        return cls(
-            root,
-            manifest_sha256,
-            base_sha,
-            splits,
-            clips,
-            timeline,
-            scene_schema_version=scene_version,
-        )
+        if (
+            len(independent_clip_ids) != INDEPENDENT_LABEL_COUNT
+            or not independent_clip_ids.issubset(splits["test"])
+        ):
+            raise ValueError("The match must inventory six independent scoring labels in the test split")
 
-    def scene(self, clip_id: str) -> SceneResult:
-        row = self.clips[clip_id]
-        index = row["scene"]
-        verify_file(_within(self.root, index["path"]), index["sha256"])
-        exports = row["exports"]
-        archive = _within(self.root, exports["scene/scene"]["path"])
-        sidecar = _within(self.root, exports["scene/metadata"]["path"])
-        if archive.with_suffix(".metadata.json") != sidecar:
-            raise ValueError(f"Archive and pinned sidecar disagree for {clip_id}")
-        verify_file(archive, exports["scene/scene"]["sha256"])
-        verify_file(sidecar, exports["scene/metadata"]["sha256"])
+        clips = {}
+        timeline = {}
+        source_timelines: dict[str, dict[str, tuple[int, int]]] = {}
+        for clip_id in inventory.clips:
+            name = layout.clip_name(clip_id)
+            raw = inventory.read_json(layout.clip_json(name))
+            clip = ClipManifest.from_dict(raw, clip_dir=layout.clip_dir(name))
+            start, stop = raw["global_start_sec"], raw["global_end_sec"]
+            if (
+                start < 0
+                or clip.num_frames > MAX_FRAMES
+                or abs((stop - start) * clip.fps - clip.num_frames) > 1.01
+            ):
+                raise ValueError(f"Unexpected source timeline for {clip_id}")
+            clips[clip_id] = clip
+            timeline[clip_id] = (start, stop)
+            for camera in raw["cameras"]:
+                first = camera.get("source_frame_start")
+                last = camera.get("source_frame_end")
+                source = camera["source_path"]
+                if type(first) is not int or type(last) is not int or not 0 <= first <= last:
+                    raise ValueError(f"Invalid source frame range for {clip_id} in {source}")
+                # The exporter records the inclusive endpoints of sampled frames.
+                source_timelines.setdefault(source, {})[clip_id] = (first, last + 1)
+        _check_disjoint_timeline(timeline, splits)
+        for source, intervals in source_timelines.items():
+            _check_disjoint_timeline(intervals, splits, source=source)
+        return cls(inventory, split_sha, splits, clips, timeline, independent_clip_ids)
+
+    def _media_hashes(self, clip: ClipManifest) -> dict[str, str]:
+        return {
+            camera: self.inventory.reference(clip.media_path(camera))["sha256"]
+            for camera in clip.camera_ids
+        }
+
+    def labels(self, clip_id: str) -> tuple[Annotations, str]:
+        clip = self.clips[clip_id]
+        path = self.inventory.layout.ball_events_json(clip.clip_name)
+        digest = self.inventory.reference(path)["sha256"]
+        annotation = read_event_annotation(path, expected_sha256=digest)
+        if (
+            (annotation.clip_id, annotation.fps, annotation.num_frames)
+            != (clip_id, clip.fps, clip.num_frames)
+            or annotation.media_sha256 != self._media_hashes(clip)
+        ):
+            raise ValueError(f"Event annotations disagree with the scene media or frame grid for {clip_id}")
+        return Annotations.from_match(annotation), digest
+
+    def independent_labels(self, clip_id: str) -> tuple[Annotations, str]:
+        clip = self.clips[clip_id]
+        path = self.inventory.layout.evaluation_dir / INDEPENDENT_LABEL_DIRECTORY / f"{clip.clip_name}.json"
+        doc = self.inventory.read_json(path)
+        expected = {
+            "schema": "tennis_scene.independent_ball_event_labels.v1",
+            "source": "ai",
+            "role": "scoring",
+            "clip_id": clip_id,
+            "fps": clip.fps,
+            "frames": clip.num_frames,
+            "media_sha256": self._media_hashes(clip),
+        }
+        if any(doc.get(name) != value for name, value in expected.items()):
+            raise ValueError(f"Independent label grid/provenance differs for {clip_id}")
+        return Annotations.from_document(doc), self.inventory.reference(path)["sha256"]
+
+    def scene(self, clip_id: str) -> tuple[SceneResult, str]:
+        clip = self.clips[clip_id]
+        root, index = self.inventory.scene_index(clip_id)
+        media = self._media_hashes(clip)
+        expected = [
+            (camera, path, media[camera], clip.fps, clip.num_frames)
+            for camera, path in zip(clip.camera_ids, clip.video_paths, strict=True)
+        ]
+        if [
+            (video["camera_id"], video["path"], video["sha256"], video["fps"], video["num_frames"])
+            for video in index["source"]["videos"]
+        ] != expected:
+            raise ValueError(f"Scene index media or frame grid differs for {clip_id}")
+        archive = resolve_indexed_scene(index, root)
+        for role in ("scene", "metadata"):
+            reference = index["exports"]["scene"]["files"][role]
+            if self.inventory.reference(root / reference["path"])["sha256"] != reference["sha256"]:
+                raise ValueError(f"Scene {role} differs from SHA256SUMS for {clip_id}")
         scene = load_scene_result(archive)
         if (
-            scene.schema_version != self.scene_schema_version
-            or scene.metadata["dataset_clip_id"] != clip_id
-            or scene.num_frames != row["frames"]
-            or scene.fps != row["fps"]
-            or scene.metadata["ball_events"]["provenance"]["annotation_sha256"]
-            != row["ball_events"]["annotation_sha256"]
-        ):
-            raise ValueError(
-                f"Scene timeline/provenance differs from manifest for {clip_id}"
-            )
-        return scene
+            scene.metadata["dataset_clip_id"],
+            scene.num_frames,
+            scene.fps,
+            scene.width,
+            scene.height,
+        ) != (clip_id, clip.num_frames, clip.fps, clip.width, clip.height):
+            raise ValueError(f"Scene timeline/provenance differs from match for {clip_id}")
+        return scene, self.inventory.reference(archive)["sha256"]
 
 
-def _timeline(
-    root: Path,
-    clips: Mapping[str, dict[str, Any]],
+def _check_disjoint_timeline(
+    timeline: Mapping[str, tuple[float, float]],
     splits: Mapping[str, list[str]],
-) -> dict[str, tuple[float, float]]:
-    timeline: dict[str, tuple[float, float]] = {}
-    by_video: dict[str, list[tuple[float, float, str]]] = {}
+    *,
+    source: str | None = None,
+) -> None:
     roles = {clip_id: role for role, ids in splits.items() for clip_id in ids}
-    for clip_id, row in clips.items():
-        record = row["clip_json"]
-        clip = read_pinned_json(_within(root, record["path"]), record["sha256"])
-        start, stop = clip["global_start_sec"], clip["global_end_sec"]
-        if (
-            clip["clip_id"] != clip_id
-            or clip["fps"] != row["fps"]
-            or clip["num_frames"] != row["frames"]
-            or not 1 <= row["frames"] <= MAX_FRAMES
-            or not math.isfinite(clip["fps"])
-            or clip["fps"] <= 0
-            or not 0 <= start < stop < math.inf
-            or abs((stop - start) * clip["fps"] - row["frames"]) > 1.01
-        ):
-            raise ValueError(f"Unexpected source timeline for {clip_id}")
-        timeline[clip_id] = (start, stop)
-        by_video.setdefault(clip["video_id"], []).append((start, stop, clip_id))
-    for rows in by_video.values():
-        previous_ends: dict[str, float] = {}
-        for start, stop, clip_id in sorted(rows):
-            role = roles[clip_id]
-            if any(
-                start < end for other, end in previous_ends.items() if role != other
-            ):
-                raise ValueError(f"Source intervals overlap across splits at {clip_id}")
-            previous_ends[role] = max(stop, previous_ends.get(role, 0.0))
-    return timeline
+    previous_ends: dict[str, float] = {}
+    for clip_id, (start, stop) in sorted(timeline.items(), key=lambda item: item[1]):
+        role = roles[clip_id]
+        if any(start < end for other, end in previous_ends.items() if role != other):
+            if source is not None:
+                raise ValueError(f"Source frames overlap across splits in {source} at {clip_id}")
+            raise ValueError(f"Source intervals overlap across splits at {clip_id}")
+        previous_ends[role] = max(stop, previous_ends.get(role, 0.0))
 
 
 def prepare_clip(
     scene: SceneResult,
     clip_id: str,
     skeleton: BodySkeleton,
+    labels: Annotations,
     reference: Annotations | None = None,
 ) -> Clip:
     return Clip(
         clip_id,
         scene.fps,
         extract_motion(scene, skeleton),
-        Annotations.from_scene(scene),
+        labels,
         reference,
     )
 
-
-def _independent(
-    root: Path, pins: Mapping[str, Any], row: Mapping[str, Any]
-) -> tuple[Annotations, str]:
-    clip_id = row["clip_id"]
-    digest = pins["label_sha256"][clip_id]
-    doc = read_pinned_json(_within(root, f"{clip_id}/labels.json"), digest)
-    expected = {
-        "schema": "meiji_event_labels.v1",
-        "benchmark": "multiview-v2",
-        "clip_id": clip_id,
-        "fps": row["fps"],
-        "frames": row["frames"],
-        "role": "scoring",
-    }
-    if any(doc.get(name) != value for name, value in expected.items()):
-        raise ValueError(f"Independent label grid/provenance differs for {clip_id}")
-    return Annotations.from_document(doc), digest
 
 
 def save_clip(path: Path, clip: Clip) -> dict[str, Any]:
@@ -244,69 +263,54 @@ def save_clip(path: Path, clip: Clip) -> dict[str, Any]:
     return result
 
 
-def prepare_benchmark(
-    benchmark: MeijiBenchmark,
-    smplx: Path,
-    independent_root: Path,
-    pins_path: Path,
-    pins_sha256: str,
-    output: Path,
-) -> Path:
-    if output.resolve().is_relative_to(benchmark.root.resolve()):
+def prepare_match(inputs: MatchTrainingInputs, smplx: Path, output: Path) -> Path:
+    inventory = inputs.inventory
+    if output.resolve().is_relative_to(inventory.layout.root):
         raise ValueError("Prepared inputs require their own output directory")
-    pins = read_pinned_json(pins_path, pins_sha256)
-    if pins[
-        "manifest_sha256"
-    ] != benchmark.base_sha256 or not INDEPENDENT_TEST.issubset(pins["label_sha256"]):
-        raise ValueError("Independent label pins must use the benchmark's v2 base")
+    if output.exists():
+        raise FileExistsError(output)
     references = {
-        clip_id: _independent(independent_root, pins, benchmark.clips[clip_id])
-        for clip_id in sorted(INDEPENDENT_TEST)
+        clip_id: inputs.independent_labels(clip_id) for clip_id in sorted(inputs.independent_clip_ids)
     }
+    supervision = {clip_id: inputs.labels(clip_id) for clip_id in inputs.clips}
     asset_sha256 = sha256_file(smplx)
     skeleton = BodySkeleton.load(smplx)
     verify_file(smplx, asset_sha256)
-    output.mkdir(parents=True, exist_ok=False)
+    output.parent.mkdir(parents=True, exist_ok=True)
     prepared = {}
-    for clip_id, row in benchmark.clips.items():
-        reference, reference_sha = references.get(clip_id, (None, None))
-        clip = prepare_clip(benchmark.scene(clip_id), clip_id, skeleton, reference)
-        expected = tuple(
-            identity
-            for key in ("selected_ids_negative_y", "selected_ids_positive_y")
-            for identity in _padded_ids(row["players"][key])
+    with TemporaryDirectory(dir=output.parent, prefix=f".{output.name}-") as temporary:
+        stage = Path(temporary)
+        for clip_id, source in inputs.clips.items():
+            reference, reference_sha = references.get(clip_id, (None, None))
+            labels, annotation_sha = supervision[clip_id]
+            scene, archive_sha = inputs.scene(clip_id)
+            clip = prepare_clip(scene, clip_id, skeleton, labels, reference)
+            path = stage / "clips" / f"{clip_id.replace('/', '--')}.npz"
+            prepared[clip_id] = {
+                **save_clip(path, clip),
+                "source_interval_s": inputs.timeline[clip_id],
+                "scene_index_sha256": inventory.clips[clip_id]["scene"]["sha256"],
+                "scene_archive_sha256": archive_sha,
+                "annotation_sha256": annotation_sha,
+                "reference_annotation_sha256": reference_sha,
+            }
+            print(f"Prepared {clip_id} ({source.num_frames} frames)", flush=True)
+        write_json_atomic(
+            stage / "inputs.json",
+            {
+                "schema": PREPARED_SCHEMA,
+                "manifest_sha256": inventory.manifest_sha256,
+                "match_checksums_sha256": inventory.checksums_sha256,
+                "match_evaluation_splits_sha256": inputs.split_sha256,
+                "smplx_sha256": asset_sha256,
+                "splits": inputs.splits,
+                "clips": prepared,
+            },
         )
-        if clip.motion.track_ids != expected:
-            raise ValueError(
-                f"Stable player slots disagree with manifest for {clip_id}"
-            )
-        path = output / "clips" / f"{clip_id.replace('/', '--')}.npz"
-        prepared[clip_id] = {
-            **save_clip(path, clip),
-            "source_interval_s": benchmark.timeline[clip_id],
-            "scene_index_sha256": row["scene"]["sha256"],
-            "scene_archive_sha256": row["exports"]["scene/scene"]["sha256"],
-            "annotation_sha256": row["ball_events"]["annotation_sha256"],
-            "reference_annotation_sha256": reference_sha,
-        }
-        print(f"Prepared {clip_id} ({row['frames']} frames)", flush=True)
-    manifest_path = output / "inputs.json"
-    write_json_atomic(
-        manifest_path,
-        {
-            "schema": PREPARED_SCHEMA,
-            "manifest_sha256": benchmark.manifest_sha256,
-            "smplx_sha256": asset_sha256,
-            "reference_pins_sha256": pins_sha256,
-            "splits": benchmark.splits,
-            "clips": prepared,
-        },
-    )
-    return manifest_path
-
-
-def _padded_ids(ids: list[int]) -> list[int | None]:
-    return [*sorted(ids), *([None] * (2 - len(ids)))]
+        if output.exists():
+            raise FileExistsError(output)
+        stage.rename(output)
+    return output / "inputs.json"
 
 
 @dataclass(frozen=True, slots=True)

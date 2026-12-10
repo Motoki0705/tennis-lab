@@ -4,6 +4,8 @@ import { RatioTrack } from "@/components/metrics/metric-value";
 import {
   ANALYSIS_STROKES,
   CONTACT_ZONES,
+  practicalShotPopulation,
+  rowsUnder,
   shotConditionKey,
   ZONE_LABEL,
   ZONE_RANGE,
@@ -48,7 +50,8 @@ export function ZoneAnalysis(data: ShotScreenData) {
   const estimatedZones = sideRows.filter((r) => r.zone === null && r.practicalZone !== null).length;
   const unattributed = unattributedShots(data.shots);
   const zoneRows = inZone(zone);
-  const rows = stroke === "all" ? zoneRows : zoneRows.filter((row) => row.stroke === stroke);
+  const rows = stroke === "all" ? zoneRows : rowsUnder(zoneRows, subject, { stroke });
+  const zoneStrokes = zoneRows.map((row) => practicalShotPopulation(row)?.stroke ?? null);
   const cells = table[shotConditionKey({ zone, stroke: stroke === "all" ? undefined : stroke })];
   // Keep the scale fixed across zones and subjects, including saved means without a drawable row.
   const domains = measureDomains(
@@ -183,7 +186,7 @@ export function ZoneAnalysis(data: ShotScreenData) {
               </ul>
               <details className="text-[11px] text-muted-foreground">
                 <summary className="cursor-pointer">種類の判定</summary>
-                <p>種類不明 {zoneRows.filter((r) => r.stroke === null).length}本、センターボレー {zoneRows.filter((r) => r.stroke === "volley_center").length}本。</p>
+                <p>種類不明 {zoneStrokes.filter((kind) => kind === null).length}本、センターボレー {zoneStrokes.filter((kind) => kind === "volley_center").length}本。</p>
               </details>
             </div>
           </section>

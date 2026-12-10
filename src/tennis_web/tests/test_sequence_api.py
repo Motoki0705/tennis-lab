@@ -24,7 +24,6 @@ from src.tennis_scene.analytics.db.statistics import (
 )
 from src.tennis_scene.analytics.export import export_records
 from src.tennis_scene.analytics.hitter import DEFAULT_THRESHOLDS
-from src.tennis_scene.analytics.hitter_v4 import FileRef
 from src.tennis_scene.analytics.identity.benchmark import (
     IdentityBenchmark,
     IdentityClip,
@@ -34,6 +33,7 @@ from src.tennis_scene.analytics.identity.pairs import (
     MAPPING_VERSION,
     pair_key,
 )
+from src.tennis_scene.analytics.ingest.input_files import FileRef
 from src.tennis_scene.analytics.ingest.score_adapter import read_scores
 from src.tennis_scene.analytics.ingest.sequence_store import (
     SequenceComparison,
@@ -64,9 +64,14 @@ from tests.integration.tennis_scene.analytics.test_sequence_postgres import (
 from tests.support.tennis_scene.analytics_ingest import (
     digest,
     make_ingest_fixture,
+    read_fixture_annotation,
+    write_fixture_annotation,
     write_json,
 )
-from tests.support.tennis_scene.analytics_outcome_gt import outcome_gt_document
+from tests.support.tennis_scene.analytics_outcome_gt import (
+    outcome_gt_document,
+    write_match_outcome_fixture,
+)
 
 pytestmark = [pytest.mark.integration, pytest.mark.postgres]
 
@@ -94,26 +99,30 @@ def test_reviewed_sequence_serves_the_same_point_as_analytics(
     ambiguous = case == "two_openings_one_hold"
     server_conflict = case == "server_conflict"
     assert main(["db", "upgrade"]) == 0
-    observed = _observations(tmp_path)
+    observed = _observations(tmp_path, clip_name="clip_009")
+    manifest = tmp_path / "manifest.json"
+    write_json(manifest, {"benchmark_id": observed.release.benchmark_id})
+    benchmark_pin = digest(manifest)
+    observed = replace(
+        observed,
+        release=replace(observed.release, manifest_sha256=benchmark_pin),
+        pins={**observed.pins, "reconstruction_manifest_sha256": benchmark_pin},
+    )
     [view] = observed.match.clips
     [clip] = observed.release.clips
     serve = clip.events[0]
     clip_events = clip.events if ambiguous else (serve,)
-    fixture = make_ingest_fixture(tmp_path / "ledger")
-    ledger = json.loads(fixture.projects.read_text())
-    project = ledger["projects"]["video_000"]
+    fixture = make_ingest_fixture(tmp_path / "ledger", only_clip=clip.clip.clip_name)
+    project = read_fixture_annotation(fixture.match_directory)
     project["match"]["rules"]["match_games"] = 9
-    source = fixture.data_root / "cam0.mp4"
-    source.touch()
-    project["sources"] = [{"camera_id": "cam0", "path": source.name, "offset_sec": 1.0}]
+    project["sources"] = [{"camera_id": "cam0", "path": "raw/cam0.mp4", "offset_sec": 1.0}]
     entry = project["clips"][0]
     entry.update(name=clip.clip.clip_name, start_sec=clip.global_start_sec, end_sec=clip.global_end_sec)
     entry["score"].update(winner="B", before_source="anchor", before={"games": [0, 0], "points": [0, 0]})
     project["clips"] = [entry]
-    ledger["dataset_id"] = observed.release.dataset_id
-    write_json(fixture.projects, ledger)
+    write_fixture_annotation(fixture.match_directory, project)
     [camera] = clip.clip.cameras
-    clip = replace(clip, clip=replace(clip.clip, cameras=({**camera, "source_path": str(source)},)), events=clip_events)
+    clip = replace(clip, clip=replace(clip.clip, cameras=({**camera, "source_path": "raw/cam0.mp4"},)), events=clip_events)
     [release_clip] = observed.release.clips
     if not ambiguous:
         archive = _scene_archive(tmp_path / "scene.npz", clip.clip.num_frames, clip.clip.fps)
@@ -152,8 +161,7 @@ def test_reviewed_sequence_serves_the_same_point_as_analytics(
             **candidate,
             "facts": {**facts, "server_player": {**facts["server_player"], "confirmed": "a2"}},
         },))
-    monkeypatch.setattr(sequence_outcomes, "read_annotation_components", lambda *args, **kwargs: release)
-    monkeypatch.setattr(outcome_gt, "_release_lineage", lambda *args: "same_release")
+    monkeypatch.setattr(sequence_outcomes, "read_annotated_match", lambda *args, **kwargs: release)
     with postgres_db.begin() as connection:
         owner = _access_rows(connection)["teams"]
     receipt = persist_annotated_sequence(
@@ -161,17 +169,16 @@ def test_reviewed_sequence_serves_the_same_point_as_analytics(
         identity_condition="match_default", source_head="f" * 40, opening=opening,
     )
     match_id = receipt["match_context_id"]
-    benchmark_pin = release.manifest_sha256
     with postgres_db.begin() as connection:
         raw = export_records(connection, owner_team_id=owner, match_context_id=match_id)
         clip_id = raw["clips"][0]["id"]
         if ambiguous:
-            _scoped_identity(connection, owner, clip_id)
+            _scoped_identity(connection, owner, clip_id, manifest_sha256=benchmark_pin)
         else:
             [event_row] = raw["ball_events"]
             lineage = {
                 "source": "auto_link", "links_sha256": "e" * 64,
-                "benchmark_manifest_sha256": benchmark_pin, "identity_scope": "fixture/video_000",
+                "benchmark_manifest_sha256": benchmark_pin, "identity_scope": "match_001",
                 "scene_npz_sha256": raw["clips"][0]["scene_npz_sha256"],
             }
             scene = {"scene_npz_sha256": raw["clips"][0]["scene_npz_sha256"], "event_component_sha256": "b" * 64}
@@ -200,8 +207,8 @@ def test_reviewed_sequence_serves_the_same_point_as_analytics(
         manifest_sha256=benchmark_pin, identity_manifest_sha256=benchmark_pin,
     )
     before = generate_statistics(postgres_db, mode=ANNOTATED_SEQUENCE, **source_args)
-    document = outcome_gt_document(read_scores(release, fixture.projects, fixture.resolver()))
-    document["version"] = 2
+    video = read_scores(release, fixture.match_directory, fixture.resolver())
+    document = outcome_gt_document(video)
     [label] = document["points"]
     label.update(
         terminal_cause="other", cause_detail="body_hit", undetermined_reason=None,
@@ -212,17 +219,20 @@ def test_reviewed_sequence_serves_the_same_point_as_analytics(
             "result": "unknown", "fault_cause": None,
         }],
     )
-    gt_path = tmp_path / "gt-v2.json"
-    write_json(gt_path, document)
+    write_match_outcome_fixture(fixture.layout, video, document)
+    monkeypatch.setattr(outcome_gt, "read_match_inventory", lambda *args, **kwargs: SimpleNamespace(
+        layout=fixture.layout, clips={tracked.clip_id: {} for tracked in release.clips},
+        verify_file=lambda path: path.read_bytes(),
+    ))
     with postgres_db.begin() as connection:
         stored = outcome_gt.store_outcome_gt(
-            connection, gt_path, gt_sha256=digest(gt_path), benchmark=tmp_path,
+            connection, fixture.match_directory,
             manifest_sha256=benchmark_pin, ingest_run_id=receipt["ingest_run_id"], owner_team_id=owner,
-            projects=fixture.projects, projects_sha256=digest(fixture.projects), data_root=fixture.data_root,
+            annotation_sha256=fixture.annotation_sha256,
         )
     assert stored["confirmed_score_points"] == (0 if ambiguous else 1)
     assert generate_statistics(postgres_db, mode=ANNOTATED_SEQUENCE, **source_args)["generation"] == before["generation"]
-    policy = OutcomeGtPolicy(digest(gt_path), ("human_reviewed",), "high")
+    policy = OutcomeGtPolicy(stored["gt_sha256"], ("human_reviewed",), "high")
     report = generate_statistics(postgres_db, mode=REVIEWED_SEQUENCE, outcome_gt=policy, **source_args)
     [reviewed] = report["point_outcomes"]
     match_url = f"/v0/matches/m-{match_id}"
@@ -337,7 +347,7 @@ def test_reviewed_sequence_serves_the_same_point_as_analytics(
         serve_analysis["pointId"], serve_analysis["pointOutcome"], serve_analysis["pointWinnerTeam"],
     ) == (point["id"], "lost", "B")
     assert serve_analysis["evidence"]["scoreLabelIds"]
-    assert serve_analysis["evidence"]["projectsSha256"] == digest(fixture.projects)
+    assert serve_analysis["evidence"]["projectsSha256"] == fixture.annotation_sha256
     assert serve_analysis["serveSideMissingReason"] == "shot_geometry_missing"
     assert a1["pointId"] == point["id"] and a1["shotId"] == point["shots"][0]["id"]
     condition = "phase=serve_contact&outcome=lost&zone=net_to_service_line"
@@ -410,7 +420,7 @@ def test_read_api_selects_c16_by_each_matches_digest(
         observed,
         release=release,
         match=match,
-        pins={**observed.pins, "v6_sums_sha256": release.sha256sums_sha256},
+        pins={**observed.pins, "reconstruction_checksums_sha256": release.sha256sums_sha256},
     )
     projection = project_sequence(
         match,
@@ -428,12 +438,13 @@ def test_read_api_selects_c16_by_each_matches_digest(
         content = json.dumps(
             {
                 "schema": SCHEMA,
+                "schema_version": 1,
                 "dataset_id": release.dataset_id,
                 "video_id": release.video_id,
                 "identity": {"condition": "match_default"},
                 "input_sha256": {
-                    "benchmark_manifest": release.manifest_sha256,
-                    "benchmark_sha256sums": release.sha256sums_sha256,
+                    "match_manifest": release.manifest_sha256,
+                    "match_checksums": release.sha256sums_sha256,
                 },
                 "opening_anchor": {
                     "source": "operator_opening_team_a_end",

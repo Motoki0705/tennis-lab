@@ -22,22 +22,20 @@ from lib.state_files import StateFileError
 from runtime import skill_notice
 from runtime.context import RuntimeContextError, repo_root
 from runtime.context import response as runtime_response
-from worker_logs.sources import read_original
 
-from . import forwarding, metrics, worker_notifications
+from . import command_attempt, forwarding, guidance, metrics, worker_notifications
 from .agreement_comments import record_ignored
 from .execution import execution_input, record_autonomous, validate_candidate
 from .github import GitHub
-from .log_publication import BEFORE_WORKER, Continuation, read_only
-from .manual_workers import RunnerEnvironmentUnavailable, require_runner_environment
+from .log_publication import Continuation, read_only
 from .policy import issue_number, nonempty, number, object_value
 from .proposals import receive
 from .session import ParentSession
-from .state import RegistryStateError, Store, state_directory, unique_object
+from .state import RegistryConflict, RegistryStateError, Store, state_directory
 
 
 def read_text(path: str) -> str:
-    return nonempty(Path(path).read_text(encoding="utf-8"), path)
+    return nonempty(command_attempt.read_input(path), path)
 
 
 def saved_note(session: ParentSession, reference: str) -> str:
@@ -66,7 +64,36 @@ def saved_note(session: ParentSession, reference: str) -> str:
 
 
 def read_object(path: str) -> dict[str, Any]:
-    return object_value(json.loads(read_text(path), object_pairs_hook=unique_object))
+    def unique_input(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        if len(pairs) != len(dict(pairs)):
+            raise ValueError("duplicate keys in JSON input")
+        return dict(pairs)
+
+    try:
+        return object_value(
+            json.loads(command_attempt.read_input(path), object_pairs_hook=unique_input)
+        )
+    except json.JSONDecodeError as exc:
+        raise guidance.Refusal(
+            "invalid_json", exc.msg,
+            "該当する行・列を修正し、JSONオブジェクトを1個だけ入力に渡す。",
+            line=exc.lineno, column=exc.colno,
+        ) from exc
+    except ValueError as exc:
+        raise guidance.Refusal(
+            "invalid_json", str(exc), "UTF-8のJSONオブジェクトを、重複キーなしで1個だけ渡す。",
+        ) from exc
+
+
+class UsageError(ValueError):
+    def __init__(self, reason: str, parser: argparse.ArgumentParser) -> None:
+        super().__init__(reason)
+        self.parser = parser
+
+
+class ParentArgumentParser(argparse.ArgumentParser):
+    def error(self, message: str) -> None:
+        raise UsageError(message, self)
 
 
 WORK_ITEM_HELP = (
@@ -77,13 +104,13 @@ WORK_ITEM_HELP = (
 def parser() -> argparse.ArgumentParser:
     from .cli_help import configure
 
-    root = argparse.ArgumentParser(
-        prog="parent",
+    root = ParentArgumentParser(
+        prog="tl parent",
         description="親Issueの担当、委任、正式レビュー、受入を管理。共通引数は操作名の前に指定する。",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     try:
-        models = implementation_models()
+        implementation_models()
     except (OSError, ValueError) as exc:
         root.error(str(exc))
     root.add_argument("--repo", help="対象のowner/repo。省略時はgit remoteから特定")
@@ -108,18 +135,22 @@ def parser() -> argparse.ArgumentParser:
     )
     commands.add_parser("summary").add_argument("--text", required=True)
     commands.add_parser("assignments")
+    commands.add_parser("inbox", help="この親の判断待ちと残件を一度に読む")
     for command in (
         "status",
-        "checking",
         "wait-supplement",
-        "reconcile",
-        "sync",
         "state-migrate",
     ):
         commands.add_parser(command)
+    commands.add_parser("checking").add_argument("--details", action="store_true")
+    commands.add_parser("reconcile").add_argument(
+        "--repair-progress", action="store_true", help="現在のIssueから進捗概要を修復する"
+    )
     commands.add_parser("note").add_argument("--body-file", required=True)
     commands.add_parser("notify").add_argument("--spec", required=True)
-    commands.add_parser("evidence").add_argument("--create", action="store_true")
+    evidence = commands.add_parser("evidence")
+    evidence.add_argument("--create", action="store_true")
+    evidence.add_argument("--details", action="store_true", help="検証済みの記録URLも表示する")
     evidence_close = commands.add_parser(
         "evidence-close"
     ).add_mutually_exclusive_group()
@@ -174,46 +205,18 @@ def parser() -> argparse.ArgumentParser:
             project.add_argument("--event", choices=EVENTS, required=True)
             project.add_argument("--spec", required=True)
     commands.add_parser("workflow-report").add_argument("--spec", required=True)
+    commands.add_parser("acceptance-template").add_argument(
+        "--details", action="store_true", help="検証済み証拠を全件表示する"
+    )
+    commands.add_parser("maintain-publications")
     cancellation = commands.add_parser("record-cancellation")
     cancellation.add_argument("--child", type=int, required=True, help=WORK_ITEM_HELP)
     cancellation.add_argument("--spec", required=True)
-    for name in ("start-worker", "continue-worker", "inspect-worker", "stop-worker"):
+    for name in ("worker-diagnostics", "stop-worker"):
         worker = commands.add_parser(name)
         worker.add_argument("--child", type=int, required=True, help=WORK_ITEM_HELP)
-        if name in {"start-worker", "continue-worker"}:
-            worker.add_argument(
-                "--prompt-file",
-                required=name == "start-worker",
-                help="task/fix instructions; pending planning answers are sent automatically",
-            )
-            worker.add_argument(
-                "--additional-instruction-file",
-                help="extra instructions appended separately to a pending planning answer",
-            )
-            if name == "start-worker":
-                worker.add_argument("--model", choices=models)
-            else:
-                worker.add_argument("--model", help="must match the saved worker model")
-            worker.add_argument(
-                "--planning",
-                action="store_true",
-                help="investigate and report before implementation",
-            )
-        if name == "start-worker":
-            worker.add_argument("--branch")
-            worker.add_argument("--worktree", type=Path)
-            worker.add_argument(
-                "--from",
-                dest="base_ref",
-                help="基準commitから専用branchとworktreeを準備する",
-            )
-        if name == "continue-worker":
-            worker.add_argument("--evidence-file")
-        if name == "inspect-worker":
-            worker.add_argument("--result-id", help="通知IDで対象の系列とrunを指定する")
         if name == "stop-worker":
             worker.add_argument("--spec", required=True)
-    commands.add_parser("ack-worker-result").add_argument("--id", required=True)
     inputs = commands.add_parser("basis-input")
     inputs.add_argument("--ignored-comments")
     inputs.add_argument("--context")
@@ -230,7 +233,7 @@ def parser() -> argparse.ArgumentParser:
     release_input = release.add_mutually_exclusive_group(required=True)
     release_input.add_argument("--note-file")
     release_input.add_argument(
-        "--spec", help="structured acceptance and next improvements; requires --ended"
+        "--spec", help="acceptance-template の input。--ended と指定する"
     )
     handoff = commands.add_parser("handoff")
     handoff.add_argument("--accept", action="store_true")
@@ -250,28 +253,81 @@ def parser() -> argparse.ArgumentParser:
     agree_input.add_argument("--improvement-approval")
     agree.add_argument("--report", type=int)
     agree.add_argument("--proposal")
+    agree.add_argument("--details", action="store_true")
+    commands.add_parser("agreement-template")
     commands.add_parser("create-child").add_argument("--spec", required=True)
+    commands.add_parser("create-child-template")
     receipt = commands.add_parser("receive-proposal")
     receipt.add_argument("--report", type=int, required=True)
     receipt.add_argument("--proposal", required=True)
-    delegate = commands.add_parser("delegate")
+    delegate = commands.add_parser(
+        "delegate", help="担当Issueからワーカーを準備して起動を確認する"
+    )
     delegate.add_argument("--child", type=int, required=True, help=WORK_ITEM_HELP)
-    delegate.add_argument("--agent", choices=("codex",), required=True)
-    delegate.add_argument("--branch", required=True)
+    delegate.add_argument(
+        "--agent", choices=("codex",), default="codex", help=argparse.SUPPRESS
+    )
+    delegate.add_argument("--branch")
     delegate.add_argument(
         "--worktree",
         type=Path,
-        required=True,
         help="メインcheckoutの .claude/worktrees 配下に作成済みの専用worktree",
     )
+    delegate.add_argument("--from", dest="base_ref", help="専用worktreeの基準commit")
+    delegate.add_argument(
+        "--instruction-file", type=Path, help="Issueにない追加の文脈または回答"
+    )
+    delegate.add_argument("--planning", action="store_true", help="調査だけを委任する")
+    mode = delegate.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--resume",
+        action="store_true",
+        help="--result-id の結果から同じセッションを再開する",
+    )
+    mode.add_argument(
+        "--reserve-only",
+        action="store_true",
+        help="研究の記録担当など、専用worktreeを予約する",
+    )
+    mode.add_argument(
+        "--replace-session",
+        action="store_true",
+        help="--result-id と再開不能の証拠を指定してセッションを置換する",
+    )
+    delegate.add_argument(
+        "--result-id", help="受領またはworker-diagnosticsで確認した継続元の結果ID"
+    )
+    delegate.add_argument("--plan-action", choices=("approve", "investigate", "reject"))
+    delegate.add_argument("--reason", help="委任または続行の判断理由")
+    delegate.add_argument("--model", help="初回のモデル。継続は保存したモデルを使う")
+    delegate.add_argument("--model-reason-file", type=Path)
     delegate.add_argument("--dependencies", type=int, nargs="*")
     delegate.add_argument(
         "--restart-evidence-file",
         help="再予約または旧Astraからの引継ぎで、元の担当の終了と引継ぎ内容を記したファイル",
     )
-    result = commands.add_parser("record-result")
+    receive_worker = commands.add_parser(
+        "receive-worker", help="担当中の次の出来事を待って受領する"
+    )
+    receive_worker.add_argument("--child", type=int, help=WORK_ITEM_HELP)
+    receive_worker.add_argument("--worker")
+    receive_worker.add_argument("--result-id")
+    receive_worker.add_argument(
+        "--details", action="store_true", help="ワーカーの最終報告の全文を表示する"
+    )
+    receive_worker.add_argument(
+        "--run-id", help="指定したレビュー・マージ進行の出来事を受領する"
+    )
+    receive_worker.add_argument(
+        "--timeout", type=float, help="待ち時間の秒数。0は即時確認"
+    )
+    receive_worker.add_argument(
+        "--park", action="store_true", help="結果がなければ自律親の休止を記録する"
+    )
+    result = commands.add_parser("verify-result")
     result.add_argument("--child", type=int, required=True, help=WORK_ITEM_HELP)
     result.add_argument("--evidence-file", required=True)
+    result.add_argument("--pr", type=int, help="検証証拠に対応するPRを指定する")
     policy = commands.add_parser("configure-delegation")
     policy.add_argument(
         "--max-parallel-children", required=True, help="all or a positive integer"
@@ -281,42 +337,6 @@ def parser() -> argparse.ArgumentParser:
     ended.add_argument("--child", type=int, required=True, help=WORK_ITEM_HELP)
     ended.add_argument("--delegation-id", required=True)
     ended.add_argument("--evidence-file", required=True)
-    manual = commands.add_parser("run-worker")
-    manual.add_argument(
-        "--from",
-        dest="base_ref",
-        help="新規担当のworktree準備・委任・初回起動をまとめる",
-    )
-    manual.add_argument("--child", type=int, required=True, help=WORK_ITEM_HELP)
-    manual.add_argument(
-        "--prompt-file",
-        type=Path,
-        help="task/fix instructions; pending planning answers are sent automatically",
-    )
-    manual.add_argument("--additional-instruction-file")
-    continuation = manual.add_mutually_exclusive_group()
-    continuation.add_argument("--resume", action="store_true")
-    continuation.add_argument(
-        "--replace-session",
-        action="store_true",
-        help="start a new session with explicit evidence that the saved session cannot resume",
-    )
-    manual.add_argument(
-        "--planning",
-        action="store_true",
-        help="investigate and report before implementation",
-    )
-    manual.add_argument("--restart-evidence-file")
-    manual.add_argument("--repair-id")
-    manual.add_argument("--repair-pr", type=int)
-    manual.add_argument(
-        "--model",
-        help=f"initial model ({', '.join(models)}); resume inherits the saved model",
-    )
-    manual.add_argument(
-        "--model-reason-file",
-        help="optional note retained with the worker record",
-    )
     cancel_launch = commands.add_parser("cancel-worker-launch")
     cancel_launch.add_argument("--child", type=int, required=True, help=WORK_ITEM_HELP)
     cancel_launch.add_argument("--run-dir", type=Path, required=True)
@@ -326,27 +346,6 @@ def parser() -> argparse.ArgumentParser:
     run_record.add_argument(
         "--existing-pr", type=int, help="未登録の作成workerを既存PRと照合する"
     )
-    wait = commands.add_parser(
-        "wait-worker", help="指定ワーカーの終了・回収と手動委任の後続処理を待つ"
-    )
-    wait.add_argument("--child", type=int, required=True, help=WORK_ITEM_HELP)
-    wait.add_argument(
-        "--after-run",
-        metavar="RUN_DIR|none",
-        help="手動担当の次のrunを待つ。初回は none、再開時は直前の run_dir",
-    )
-    wait.add_argument(
-        "--timeout", type=float, help="finite positive seconds; default: no limit"
-    )
-    decision = commands.add_parser(
-        "decide-worker-plan",
-        help="bind a parent answer to the latest completed planning final",
-    )
-    decision.add_argument("--child", type=int, required=True, help=WORK_ITEM_HELP)
-    decision.add_argument(
-        "--action", choices=("approve", "investigate", "reject"), required=True
-    )
-    decision.add_argument("--answer-file", required=True)
     refresh = commands.add_parser(
         "refresh-worker-plan",
         help="refresh the saved controller; normal continuation does this automatically",
@@ -420,20 +419,13 @@ def parser() -> argparse.ArgumentParser:
     preflight_evidence.add_argument("--evidence-ref")
     request = commands.add_parser("review-request")
     request.add_argument("--prs", type=int, nargs="+", required=True)
-    evidence = request.add_mutually_exclusive_group(required=True)
-    evidence.add_argument(
-        "--evidence-ref", help="この親のnoteが返したbody_sha256またはURL"
-    )
-    evidence.add_argument(
-        "--evidence-file",
-        help="受入条件・対象HEAD・テスト結果を記したファイル",
-    )
-    request.add_argument("--reason-file")
-    instruction = request.add_mutually_exclusive_group(required=True)
-    instruction.add_argument("--instruction", help="レビュー指示を直接指定")
+    reason = request.add_mutually_exclusive_group()
+    reason.add_argument("--reason", help="正式レビューを依頼する理由")
+    reason.add_argument("--reason-file")
+    instruction = request.add_mutually_exclusive_group()
+    instruction.add_argument("--instruction", help="レビューで特に確認する点")
     instruction.add_argument(
-        "--instruction-file",
-        help="原要件とレビューで確認すべき点を記したファイル",
+        "--instruction-file", help="レビューで特に確認する点を書いたファイル"
     )
     request.add_argument(
         "--wait", action="store_true", help="最初の通知または完了まで待つ"
@@ -455,16 +447,30 @@ def parser() -> argparse.ArgumentParser:
     knowledge.add_argument("--wait", action="store_true")
     status = commands.add_parser("merge-status")
     status.add_argument("--run-id")
+    hold = commands.add_parser("merge-hold", help="自動進行を親の判断まで保留する")
+    hold.add_argument("--run-id", required=True)
+    hold.add_argument("--reason", required=True)
+    abandon = commands.add_parser(
+        "merge-abandon", help="未マージで閉じたPRの進行を終了する"
+    )
+    abandon.add_argument("--run-id", required=True)
+    abandon.add_argument("--pr", type=int, required=True)
+    withdrawal = abandon.add_mutually_exclusive_group(required=True)
+    withdrawal.add_argument("--reason")
+    withdrawal.add_argument("--reason-file")
     commands.add_parser("merge-parked")
     confirmation = commands.add_parser("merge-confirm")
     confirmation.add_argument("--prs", nargs="+", type=int, required=True)
     confirmation.add_argument("--wait", action="store_true")
     resume = commands.add_parser("merge-continue")
     resume.add_argument("--run-id")
-    resume.add_argument(
+    continuation_input = resume.add_mutually_exclusive_group(required=True)
+    continuation_input.add_argument(
         "--instruction-file",
-        required=True,
-        help="majorの対処・検証または続行理由。記録専用のマージ送信前は受入確認JSON",
+        help="中断後の続行理由。記録専用のマージ送信前は受入確認JSON",
+    )
+    continuation_input.add_argument(
+        "--blocker-decisions", help="PR・指摘IDごとの判断を記したversion 1 JSON"
     )
     resume_scope = resume.add_mutually_exclusive_group()
     resume_scope.add_argument("--prs", nargs="+", type=int)
@@ -477,25 +483,20 @@ def parser() -> argparse.ArgumentParser:
     resume.add_argument("--wait", action="store_true")
     rebind = commands.add_parser("merge-rebind")
     rebind.add_argument("--run-id", required=True)
-    rebind.add_argument(
-        "--spec", required=True, help="実行根拠・HEAD・base・閉鎖対象のversion 1 JSON"
+    rebind_mode = rebind.add_mutually_exclusive_group(required=True)
+    rebind_mode.add_argument(
+        "--spec", help="実行根拠・HEAD・base・閉鎖対象のversion 1 JSON"
     )
-    waiting = commands.add_parser("wait-merge")
-    waiting.add_argument("--run-id")
-    waiting.add_argument("--after", type=int, default=0)
-    waiting.add_argument("--timeout", type=float)
+    rebind_mode.add_argument(
+        "--template", action="store_true", help="現在の再結合入力を組み立てる"
+    )
     for name in (
         "delegate",
-        "run-worker",
         "cancel-worker-launch",
-        "wait-worker",
         "record-worker-ended",
         "record-worker-run",
-        "start-worker",
-        "continue-worker",
-        "inspect-worker",
+        "worker-diagnostics",
         "stop-worker",
-        "decide-worker-plan",
         "refresh-worker-plan",
         "worker-log-status",
         "publish-worker-log",
@@ -504,15 +505,13 @@ def parser() -> argparse.ArgumentParser:
             "--worker",
             help="統合担当はprimary、補助担当は委任時に付けた名前。複数担当の操作時に指定する",
         )
-    for name in ("delegate", "start-worker"):
-        commands.choices[name].add_argument(
-            "--handoff-from-astra",
-            metavar="DELEGATION_ID",
-            help="終了した旧Astra担当の委任ID。同じPR・branch・worktreeを新しいSol担当へ移す",
-        )
-    commands.choices["start-worker"].add_argument(
-        "--handoff-evidence-file",
-        help="旧Astraからの引継ぎ理由・成果と未処理指摘の記録",
+    delegate.add_argument(
+        "--handoff-from-astra",
+        metavar="DELEGATION_ID",
+        help="終了確認済みの旧Astra担当と同じPR・branch・worktreeを引き継ぐ",
+    )
+    commands.choices["maintain-publications"].add_argument(
+        "--service-exit", action="store_true", help="record the systemd service result"
     )
     decision_capture.add_parsers(commands)
     for name in forwarding.OWNERS:
@@ -553,17 +552,29 @@ def _runtime_info(
     return info, observation
 
 
-def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
-    args = argv if isinstance(argv, argparse.Namespace) else parser().parse_args(argv)
+def _main(args: argparse.Namespace, scope: guidance.Scope, attempt: command_attempt.Attempt) -> int:
     capture_token = None
     continuation = None
+    gh: GitHub | None = None
     public_session_output = args.command in {"assignments", "summary"}
 
     unacknowledged: skill_notice.Observation | None = None
     worker_recipient: tuple[Store, str, str] | None = None
 
-    def emit(value: dict[str, Any], *, indent: int | None = None) -> None:
+    def capture(store: Store, gh: GitHub, parent: int, enabled: bool = True) -> Any:
+        if enabled and not attempt.audit_started:
+            # Validate and pin the assignment before the detached audit GET.
+            # The mutation must prepare against the same owner after that GET.
+            with store.snapshot():
+                key = f"{gh.repo.casefold()}#{parent}"
+                attempt.observe(store.directory, key, store.parents.get(key, {}))
+            attempt.audit = decision_capture.begin(args, store, gh.repo, parent, gh.detached().issue)
+            attempt.audit_started = True
+        return attempt.audit if enabled else None
+
+    def emit(value: Any, *, indent: int | None = None, failed: bool = False) -> None:
         nonlocal unacknowledged
+        value = guidance.response(args, scope, value, failed=failed)
         if worker_recipient is not None:
             value = {
                 **value,
@@ -580,6 +591,7 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
             ),
             flush=True,
         )
+        command_attempt.effect("response")
         # The notice counts as delivered only once the response is written out.
         if unacknowledged is not None:
             skill_notice.acknowledge(unacknowledged)
@@ -589,8 +601,6 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
         runtime_info, unacknowledged = _runtime_info(
             args, public_session_output=public_session_output
         )
-        if args.command == "run-worker":
-            require_runner_environment()
         if args.command == "publish-worker-log":
             if (args.source_parent and not args.all_parents) or (
                 args.pr and not args.adopt_orphan_prs
@@ -662,12 +672,15 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
             or args.command
             in {
                 "status",
+                "inbox",
+                "acceptance-template",
+                "agreement-template",
+                "create-child-template",
+                "maintain-publications",
                 "basis-input",
                 "basis-record",
                 "basis-check",
                 "wait-supplement",
-                "wait-worker",
-                "wait-merge",
                 "merge-status",
                 "merge-parked",
                 "worker-log-status",
@@ -742,9 +755,11 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                 indent=2,
             )
             return int(display["status"] == "error")
-        workers = {"start-worker", "continue-worker", "inspect-worker", "stop-worker"}
+        workers = {"worker-diagnostics", "stop-worker"}
         store: Store
         if args.command in workers | {
+            "delegate",
+            "receive-worker",
             "workflow-report",
             "record-cancellation",
             "improvement-decide",
@@ -765,7 +780,6 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
         gh._read_only_cache = read_only(args) and args.command not in {
             "review-inspect",
             "wait-supplement",
-            "wait-worker",
         }
         if args.command in {"feedback", "feedback-rotate"}:
             from datetime import datetime
@@ -835,86 +849,116 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
             )
             emit(value, indent=2)
             return 2 if value["errors"] else 0
+        if args.command == "maintain-publications":
+            from .publication_maintenance import maintain, record_service_exit
+
+            if args.service_exit:
+                if args.parent is not None:
+                    raise ValueError("--service-exit applies to the repository sweep")
+                result = record_service_exit(
+                    gh.repo,
+                    store.directory,
+                    os.environ.get("INVOCATION_ID", ""),
+                    os.environ.get("SERVICE_RESULT", ""),
+                )
+                if result is not None:
+                    emit({"maintenance": result}, indent=2)
+                return 0
+            target = (
+                issue_number(args.parent, gh.repo) if args.parent is not None else None
+            )
+            value = maintain(gh.repo, store, repo_root(), target)
+            emit(value, indent=2)
+            return 0 if value["maintenance"]["status"] == "completed" else 2
         if args.parent is None:
             raise ValueError("--parent is required for this command")
         parent = issue_number(args.parent, gh.repo)
+        scope = guidance.Scope(
+            gh.repo, parent, scope.state_dir, scope.dispatcher_state_dir, scope.original
+        )
         parent_key = f"{gh.repo.casefold()}#{parent}"
         recipient = identity
         if recipient is None:
             with suppress(ValueError):
                 recipient = session_identity(os.environ)
-        if recipient is not None and args.command != "wait-worker":
+        if recipient is not None and args.command in {"status", "worker-diagnostics", "review-request", "handoff"}:
             worker_recipient = (store, parent_key, recipient)
             if args.command in {
                 "status",
-                "inspect-worker",
-                "run-worker",
+                "worker-diagnostics",
                 "review-request",
             }:
                 worker_notifications.reconcile(
                     os.environ, store, gh.repo, parent, recipient
                 )
 
-        def accept_worker_result(value: dict[str, Any]) -> None:
-            identifier = value.get("worker_result_id")
-            generation = value.get("worker_result_generation")
-            if recipient is None or identifier is None or generation is None:
-                return
-            # The exact result has already been written to stdout.
-            acknowledgement = worker_notifications.acknowledge(
-                store, parent_key, recipient, identifier, expected_generation=generation
-            )
-            if acknowledgement.get("changed"):
-                worker_notifications.project_display(
-                    os.environ,
-                    store,
-                    gh.repo,
-                    parent,
-                    recipient,
-                    acknowledgement["generation"],
-                )
+        if args.command == "receive-worker":
+            from .development import accepted, report, require_receipt_owner
+            from .worker_receipt import receive as receive_worker
 
-        if args.command in {"merge-status", "wait-merge"}:
-            from lib.ops_review.merge_gate_impl import latest, view, wait
+            owner = nonempty(identity, "parent identity")
+            row = store.read_record(parent_key) or {}
+            generation = row.get("generation")
+            managed = bool(row.get("dispatch"))
+            if managed or args.park:
+                with store.locked():
+                    session = ParentSession(gh, store, parent, owner)
+                    session.owner()
+                    if args.park and (
+                        not managed
+                        or session.row["dispatch"].get("controller_mode") == "handoff"
+                    ):
+                        raise ValueError("--park requires a running autonomous parent")
+                    require_receipt_owner(session, dict(os.environ))
+
+            def park() -> dict[str, Any]:
+                with store.operation(parent_key), store.locked():
+                    session = ParentSession(gh, store, parent, owner)
+                    if session.owner()["generation"] != generation:
+                        raise ValueError("parent assignment changed before parking")
+                    accepted(session, dict(os.environ))
+                    return report(
+                        session,
+                        {
+                            "schema_version": 1,
+                            "state": "waiting",
+                            "reason": "担当中のワーカーとレビュー進行の結果を待つ。",
+                            "resume_condition": "判断が必要な結果または完了が確定したら受領する。",
+                            "evidence": "担当中の結果を確認した。",
+                        },
+                    )
+
+            return receive_worker(
+                store,
+                gh.repo,
+                parent,
+                owner,
+                lambda value: emit(value, indent=2, failed=value["status"] == "timeout"),
+                child=args.child,
+                worker=args.worker,
+                result_id=args.result_id,
+                review_run=args.run_id,
+                timeout=args.timeout,
+                details=args.details,
+                park=park if args.park else None,
+            )
+        if args.command == "delegate" and not args.reserve_only:
+            from .delegation import delegate
+
+            launch_logs = Continuation(args, store, gh.repo, parent, identity)
+            capture_token = CURRENT.set(capture(store, gh, parent))
+            code, value = delegate(
+                args, gh, store, parent, nonempty(identity, "parent identity")
+            )
+            result = launch_logs.complete(args, value, exit_code=code)
+            emit(result, indent=2, failed=code != 0)
+            return code
+
+        if args.command == "merge-status":
+            from lib.ops_review.merge_gate_impl import latest, view
 
             path = latest(store, gh.repo, parent, args.run_id)
-            value = (
-                wait(path, after=args.after, timeout=args.timeout)
-                if args.command == "wait-merge"
-                else view(path, store=store)
-            )
-            emit(value, indent=2)
-            return 0
-        if args.command == "wait-worker":
-            from .worker_wait import wait_worker
-
-            code, value = wait_worker(
-                store,
-                parent_key,
-                number(args.child),
-                timeout=args.timeout,
-                worker=args.worker,
-                after_run=args.after_run,
-                recipient=recipient,
-                progress=lambda detail: print(
-                    json.dumps({"wait_target": detail}, ensure_ascii=False),
-                    file=sys.stderr,
-                    flush=True,
-                ),
-            )
-            emit(value, indent=2)
-            if value["wait_state"] in {"ended", "followup_error"}:
-                accept_worker_result(value)
-            return code
-        if args.command == "ack-worker-result":
-            owner = nonempty(identity, "parent identity")
-            acknowledgement = worker_notifications.acknowledge(
-                store, parent_key, owner, args.id
-            )
-            display = worker_notifications.refresh_display(
-                os.environ, store, gh.repo, parent, owner, acknowledgement["generation"]
-            )
-            emit({**acknowledgement, "display_sync": display}, indent=2)
+            emit(view(path, store=store), indent=2)
             return 0
         continuation = Continuation(args, store, gh.repo, parent, identity)
         if args.command == "publish-worker-log" and (
@@ -1007,8 +1051,7 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                 "lib.ops_review.review_inspection"
             )
             inspection = inspection_module.inspect_reviews(gh, store, parent, args.prs)
-            emit(inspection, indent=2)
-            return (
+            code = (
                 2
                 if inspection["errors"]
                 or any(
@@ -1017,6 +1060,8 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                 )
                 else 0
             )
+            emit(inspection, indent=2, failed=code != 0)
+            return code
         if args.command == "review-preflight":
             from .review_handoff import preflight
 
@@ -1025,6 +1070,10 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                 evidence = None
                 evidence_error = None
                 try:
+                    if args.operation == "review-request" and (
+                        args.evidence_ref is not None or args.evidence_file is not None
+                    ):
+                        raise ValueError("evidence inputs belong to merge-knowledge")
                     if args.evidence_ref is not None:
                         evidence = saved_note(session, args.evidence_ref)
                     elif args.evidence_file is not None:
@@ -1037,7 +1086,7 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                 if evidence_error is not None:
                     outcome["errors"].append(evidence_error)
                     outcome["ready"] = False
-            emit(outcome, indent=2)
+            emit(outcome, indent=2, failed=not outcome["ready"])
             return 0 if outcome["ready"] else 2
         if args.command in {"decision-log-status", "retry-decision-capture"}:
             from decision_logs.capture import status as capture_status
@@ -1065,9 +1114,15 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
             continuation.sweep()
             emit(value)
             return 0 if value["status"] == "captured" else 2
-        if args.command in BEFORE_WORKER:
-            continuation.sweep()
         capture_source = not read_only(args)
+        if args.command == "merge-abandon" and args.reason_file is not None:
+            args.reason = read_text(args.reason_file)
+        if args.command == "release" and args.ended != bool(args.spec):
+            raise ValueError(
+                "use release --ended --spec with acceptance-template input"
+            )
+        if args.command in {"release", "workflow-report"} and args.spec:
+            args.submission = read_object(args.spec)
         if args.command in {
             "improvement",
             "improvement-propose",
@@ -1078,18 +1133,19 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
             capture_source = capture_source and (
                 owner.get("status") == "active" and owner.get("session") == identity
             )
-        if args.command != "run-worker":
-            with metrics.timed("decision.capture"):
-                capture_token = CURRENT.set(
-                    decision_capture.begin(args, store, gh.repo, parent)
-                    if capture_source
-                    else None
-                )
+        with metrics.timed("decision.capture"):
+            capture_token = CURRENT.set(capture(store, gh, parent, capture_source))
         if args.command == "merge-rebind":
             from lib.ops_review.merge_gate_impl import latest, view
-            from lib.ops_review.progression_rebind import apply
+            from lib.ops_review.progression_rebind import apply, template
 
             path = latest(store, gh.repo, parent, args.run_id)
+            if args.template:
+                with store.snapshot(), gh.history_read_scope():
+                    session = ParentSession(gh, store, parent, identity)
+                    result = template(path, session)
+                emit(result, indent=2)
+                return 0
             apply(
                 path,
                 store,
@@ -1097,6 +1153,28 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                 read_object(args.spec),
             )
             emit(continuation.complete(args, view(path)), indent=2)
+            return 0
+        if args.command == "merge-hold":
+            from lib.ops_review.merge_gate_impl import hold_progression, latest, view
+
+            path = latest(store, gh.repo, parent, args.run_id)
+            hold_progression(
+                path, store, nonempty(identity, "parent identity"), args.reason
+            )
+            emit(continuation.complete(args, view(path, store=store)), indent=2)
+            return 0
+        if args.command == "merge-abandon":
+            from lib.ops_review.merge_gate_impl import abandon_progression, latest, view
+
+            path = latest(store, gh.repo, parent, args.run_id)
+            abandon_progression(
+                path,
+                store,
+                nonempty(identity, "parent identity"),
+                number(args.pr),
+                args.reason,
+            )
+            emit(continuation.complete(args, view(path, store=store)), indent=2)
             return 0
         if args.command == "merge-continue":
             from lib.ops_review.merge_gate_impl import (
@@ -1108,15 +1186,21 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
 
             if args.retry_review is not None and args.run_id is None:
                 raise ValueError("--retry-review requires --run-id")
-            path = latest(store, gh.repo, parent, args.run_id)
+            path = latest(store, gh.repo, parent, args.run_id or attempt.review_run)
+            attempt.review_run = path.parent.name
             after = len(view(path)["events"])
             continue_progression(
                 path,
                 store,
                 nonempty(identity, "parent identity"),
-                read_text(args.instruction_file),
+                read_text(args.instruction_file) if args.instruction_file else "",
                 prs=args.prs,
                 retry_review=args.retry_review,
+                blocker_decisions=(
+                    read_object(args.blocker_decisions)
+                    if args.blocker_decisions
+                    else None
+                ),
             )
             value = wait(path, after=after) if args.wait else view(path)
             value = continuation.complete(args, value)
@@ -1161,64 +1245,6 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
             # Waiting does not need ownership, a registry transaction or an operation lock.
             emit(wait_supplement(gh, parent))
             return 0
-        if args.command == "run-worker":
-            from lib.repair_turn import request as repair_request
-
-            from .manual_workers import run_worker
-
-            capture_started = False
-
-            def begin_capture() -> None:
-                nonlocal capture_token, capture_started
-                if not capture_started:
-                    capture_started = True
-                    capture_token = CURRENT.set(
-                        decision_capture.begin(args, store, gh.repo, parent)
-                    )
-
-            try:
-                code, worker_result = run_worker(
-                    gh,
-                    store,
-                    parent,
-                    nonempty(identity, "parent identity"),
-                    child=number(args.child),
-                    prompt=args.prompt_file,
-                    base_ref=args.base_ref,
-                    resume=args.resume,
-                    worker=args.worker,
-                    repair=repair_request(args.repair_id, args.repair_pr)
-                    if args.repair_id is not None or args.repair_pr is not None
-                    else None,
-                    replace_session=args.replace_session,
-                    planning=args.planning,
-                    model=args.model,
-                    model_reason=read_text(args.model_reason_file)
-                    if args.model_reason_file
-                    else None,
-                    additional=read_original(args.additional_instruction_file)
-                    if args.additional_instruction_file
-                    else None,
-                    restart_evidence=read_text(args.restart_evidence_file)
-                    if args.restart_evidence_file
-                    else None,
-                    begin_capture=begin_capture,
-                )
-            except RunnerEnvironmentUnavailable:
-                raise
-            except (
-                ValueError,
-                OSError,
-                KeyError,
-                TypeError,
-                subprocess.TimeoutExpired,
-            ):
-                begin_capture()
-                raise
-            begin_capture()
-            worker_result = continuation.complete(args, worker_result, exit_code=code)
-            emit(worker_result, indent=2)
-            return code
         if args.command in workers:
             from .development import worker_command
 
@@ -1232,15 +1258,31 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                 )
             worker_result = continuation.complete(args, worker_result)
             emit(worker_result, indent=2)
-            if args.command == "inspect-worker" or (
-                args.command == "stop-worker"
-                and worker_result.get("termination_confirmed")
+            if args.command == "stop-worker" and worker_result.get(
+                "termination_confirmed"
             ):
-                accept_worker_result(worker_result)
+                result_id = worker_result.get("worker_result_id")
+                if result_id and recipient:
+                    ack = worker_notifications.acknowledge(
+                        store,
+                        parent_key,
+                        recipient,
+                        result_id,
+                        expected_generation=worker_result["worker_result_generation"],
+                    )
+                    if ack.get("changed"):
+                        worker_notifications.project_display(
+                            os.environ,
+                            store,
+                            gh.repo,
+                            parent,
+                            recipient,
+                            ack["generation"],
+                        )
             return 0
         operation = (
             nullcontext()
-            if read_only(args) or args.command == "reconcile"
+            if read_only(args) or (args.command == "reconcile" and not args.repair_progress)
             else store.operation(f"{gh.repo.casefold()}#{parent}")
         )
         project_operation = (
@@ -1355,12 +1397,27 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                 # Status works outside a live session; disclose no raw session identifiers.
                 session.session = recipient
                 result = session.status()
+            elif command == "inbox":
+                from .inbox import inspect
+
+                session.session = recipient
+                result = inspect(session)
             elif command == "checking":
                 result = session.checking()
             elif command == "evidence":
                 result = gh.evidence_issues().describe(
                     parent, session.login, create=args.create
                 )
+                if args.details:
+                    history = gh.record_history(parent, session.login)
+                    history.require_valid()
+                    result = {
+                        "evidence_issue": result,
+                        "records": [
+                            {"event": record.payload.get("event"), "url": record.url}
+                            for record in history.records if record.publisher_verified
+                        ],
+                    }
             elif command == "note":
                 result = session.note(read_text(args.body_file))
                 session.sync_progress()
@@ -1369,15 +1426,26 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
 
                 result = notify(session, read_object(args.spec))
             elif command == "workflow-report":
-                from .development import load, report
+                from .development import report
 
-                spec = load(Path(args.spec))
-                if spec.get("schema_version") == 2 and "acceptance" in spec:
-                    from .completion import submit
+                spec = args.submission
+                if spec.get("schema_version") == 3:
+                    from .completion import submit_acceptance
 
-                    result = submit(session, spec, managed_report=True)
+                    result = submit_acceptance(session, spec, managed_report=True)
                 else:
                     result = report(session, spec)
+            elif command in {"agreement-template", "create-child-template"}:
+                from . import input_templates
+
+                session.session = recipient
+                create = input_templates.child if command == "create-child-template" else input_templates.agreement
+                result = create(session)
+            elif command == "acceptance-template":
+                from .completion import acceptance_template
+
+                session.session = recipient
+                result = acceptance_template(session, details=args.details)
             elif command == "record-cancellation":
                 from .development import load, record_cancellation
 
@@ -1394,23 +1462,14 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
             elif command == "release":
                 with continuation.ending_assignment():
                     if args.spec:
-                        if not args.ended:
-                            raise ValueError(
-                                "structured finish requires release --ended"
-                            )
-                        from .completion import release
+                        from .completion import submit_acceptance
 
-                        spec = read_object(args.spec)
-                        if spec.get("schema_version") == 2:
-                            from .completion import submit
-
-                            result = submit(session, spec, managed_report=False)
-                        else:
-                            result = release(session, spec)
+                        result = submit_acceptance(
+                            session, args.submission, managed_report=False
+                        )
                     else:
                         result = session.lifecycle(
-                            "ended" if args.ended else "released",
-                            read_text(args.note_file),
+                            "released", read_text(args.note_file)
                         )
             elif command == "handoff":
                 if args.summary is not None and not args.accept:
@@ -1435,13 +1494,14 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
             elif command == "receive-proposal":
                 result = receive(session, args.report, args.proposal)
             elif command == "reconcile":
-                result = session.reconcile()
-            elif command == "sync":
-                session.owner()
-                result = {
-                    "progress": session.sync_progress(),
-                    "launch_plan": session.launch_plan(),
-                }
+                if args.repair_progress:
+                    session.owner()
+                    result = {
+                        "progress": session.sync_progress(),
+                        "launch_plan": session.launch_plan(),
+                    }
+                else:
+                    result = session.reconcile()
             elif command == "configure-delegation":
                 if args.max_parallel_children != "all" and not re.fullmatch(
                     r"[1-9][0-9]*", args.max_parallel_children
@@ -1477,6 +1537,12 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
 
                 result = cancel_worker_launch(session, number(args.child), args.run_dir)
             elif command == "delegate":
+                if not args.branch or args.worktree is None:
+                    raise ValueError("--reserve-only requires --branch and --worktree")
+                if args.instruction_file or args.base_ref or args.planning:
+                    raise ValueError(
+                        "--reserve-only records a worktree without a worker turn"
+                    )
                 result = session.delegate(
                     number(args.child),
                     args.agent,
@@ -1524,31 +1590,20 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                 result = decide(
                     session, args.candidate, args.action, read_object(args.spec)
                 )
-            elif command in {
-                "decide-worker-plan",
-                "refresh-worker-plan",
-            }:
-                from . import worker_preflight
+            elif command == "refresh-worker-plan":
+                from .development import refresh_worker_plan
 
-                if command == "decide-worker-plan":
-                    result = worker_preflight.decide(
-                        session,
-                        number(args.child),
-                        args.action,
-                        read_original(args.answer_file),
-                    )
-                else:
-                    from .development import refresh_worker_plan
-
-                    result = refresh_worker_plan(
-                        session,
-                        args.dispatcher_state_dir,
-                        number(args.child),
-                        read_text(args.evidence_file),
-                    )
-            elif command == "record-result":
+                result = refresh_worker_plan(
+                    session,
+                    args.dispatcher_state_dir,
+                    number(args.child),
+                    read_text(args.evidence_file),
+                )
+            elif command == "verify-result":
                 result = session.record_result(
-                    number(args.child), read_text(args.evidence_file)
+                    number(args.child),
+                    read_text(args.evidence_file),
+                    pr=number(args.pr) if args.pr is not None else None,
                 )
             elif command == "review-request":
                 from .review_choice import selection as review_choice
@@ -1569,13 +1624,9 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                     result = handoff_review(
                         session,
                         args.prs,
-                        args.instruction
-                        if args.instruction is not None
-                        else read_text(args.instruction_file),
-                        saved_note(session, args.evidence_ref)
-                        if args.evidence_ref is not None
-                        else read_text(args.evidence_file),
-                        read_text(args.reason_file) if args.reason_file else None,
+                        read_text(args.instruction_file)
+                        if args.instruction_file is not None else args.instruction,
+                        args.reason or (read_text(args.reason_file) if args.reason_file else None),
                         review_selection=review_choice(session, args),
                         options=options,
                     )
@@ -1615,7 +1666,15 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
             path = state_path(store, result["review_run_id"])
             if not result["reused"]:
                 with metrics.phase("review_start"):
-                    start(path)
+                    try:
+                        start(path)
+                    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+                        raise guidance.Refusal(
+                            "review_controller_start_failed",
+                            str(exc),
+                            "保存済みの進行で起動失敗の原因を確認する。原因を解消してから同じ進行を続ける。",
+                            run_id=result["review_run_id"],
+                        ) from exc
             if args.wait:
                 with metrics.phase("review_wait"):
                     result = wait(path)
@@ -1649,7 +1708,7 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                 }
             )
             integration_failed = result["stop"]["state"] == "stopping"
-        if command == "release" and args.ended:
+        if command == "release" and args.ended and result.get("state") != "incomplete":
             from .improvements import candidates
 
             with store.locked():
@@ -1659,17 +1718,10 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                     for k, r in candidates(source_session).items()
                     if r["proposal"] is None and r["publication"] is None
                 ]
-        if command == "status" and recipient is not None:
-            from board.parent_bells import shared_registry
-            from ci_watch.notify import status as main_ci_status
-
-            if shared_registry(os.environ, store):
-                result.update(main_ci_status(os.environ, recipient, gh.repo, parent))
         if command in {
             "register",
             "summary",
             "reconcile",
-            "sync",
             "release",
             "handoff",
         }:
@@ -1788,12 +1840,11 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
         result = continuation.complete(
             args, result, exit_code=1 if integration_failed else 0
         )
-        emit(result, indent=2)
+        emit(result, indent=2, failed=integration_failed)
         return 1 if integration_failed else 0
-    except RunnerEnvironmentUnavailable as exc:
-        print(f"parent-session: {exc}", file=sys.stderr)
-        return 2
-    except (ValueError, OSError, KeyError, TypeError, subprocess.TimeoutExpired) as exc:
+    except (ValueError, OSError, KeyError, TypeError, subprocess.SubprocessError) as exc:
+        if isinstance(exc, RegistryConflict) and attempt.retryable:
+            raise
         with metrics.timed("decision.capture"):
             decision_capture.failed(exc)
         if continuation is not None:
@@ -1809,31 +1860,58 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
             elif isinstance(exc, RuntimeContextError):
                 detail = f"parent CLI runtime unavailable ({exc.code})"
             elif isinstance(
-                exc, (OSError, KeyError, TypeError, subprocess.TimeoutExpired)
+                exc, (OSError, KeyError, TypeError, subprocess.SubprocessError)
             ):
                 detail = "could not read or update parent session state"
-        print(
-            f"parent-session: {reason}{detail}\n操作の説明: parent {args.command} --help",
-            file=sys.stderr,
-        )
+        failure: Exception = exc
+        if isinstance(exc, RegistryConflict):
+            failure = guidance.Refusal(
+                "registry_conflict",
+                "parent registry changed during the operation",
+                "現在の状態を照合し、保存済みの結果や進行から続ける。",
+                attempts=attempt.index,
+                **({"run_id": attempt.review_run} if attempt.review_run is not None else {}),
+            )
+            detail = str(failure)
+        applied = [
+            {key: item for key, item in record.items() if key != "task_marker"}
+            for record in attempt.effects
+            if record["kind"] != "response" and record["state"] != "rejected"
+        ]
+        outcome = guidance.refusal(args, scope, reason + detail, applied or "none", failure)
+        print(json.dumps(outcome, ensure_ascii=False), file=sys.stderr)
         return 2
     finally:
         if capture_token is not None:
             CURRENT.reset(capture_token)
+        if gh is not None:
+            gh.close()
 
 
 def main(argv: list[str] | None = None) -> int:
     arguments = sys.argv[1:] if argv is None else argv
     if arguments and arguments[0] in forwarding.OWNERS:
         return forwarding.forward(arguments[0], arguments[1:])
-    with metrics.phase("parser_build"):
-        root = parser()
-    with metrics.phase("argument_parse"):
-        args, extras = root.parse_known_args(argv)
+    try:
+        with metrics.phase("parser_build"):
+            root = parser()
+        with metrics.phase("argument_parse"):
+            args, extras = root.parse_known_args(argv)
+        if extras and args.command not in forwarding.OWNERS:
+            raise UsageError(f"unrecognized arguments: {' '.join(extras)}", root)
+    except UsageError as exc:
+        print(json.dumps({
+            "error": "invalid_arguments",
+            "reason": str(exc),
+            "applied": "none",
+            "repair": "操作と必須引数を確認して入力を修正する。",
+            "usage": exc.parser.format_usage().strip(),
+            "next_actions": [{"shell": exc.parser.prog + " --help", "purpose": "操作の引数を確認する。"}],
+        }, ensure_ascii=False), file=sys.stderr)
+        raise SystemExit(2) from None
     if args.command in forwarding.OWNERS:
         return forwarding.reject_common_options(args.command)
-    if extras:
-        root.error(f"unrecognized arguments: {' '.join(extras)}")
+    args.original = tuple(arguments)
     destination = os.environ.get("PARENT_METRICS_FILE")
     with metrics.command(
         args.command, Path(destination) if destination else None
@@ -1843,10 +1921,17 @@ def main(argv: list[str] | None = None) -> int:
         streams = [
             key
             for key, value in vars(args).items()
-            if (key == "spec" or key.endswith("_file")) and str(value) == "-"
+            if (key in {"spec", "blocker_decisions"} or key.endswith("_file"))
+            and str(value) == "-"
         ]
         if len(streams) > 1:
-            print("parent: only one input may consume stdin (-)", file=sys.stderr)
+            scope = guidance.Scope.from_args(args)
+            error = guidance.Refusal(
+                "multiple_stdin_inputs", "only one input may consume stdin (-)",
+                "1つの入力に - を使い、他の入力はファイル名を指定する。",
+            )
+            print(json.dumps(guidance.refusal(args, scope, str(error), "none", error),
+                             ensure_ascii=False), file=sys.stderr)
             return 2
         with tempfile.TemporaryDirectory() if streams else nullcontext() as directory:
             if streams:
@@ -1858,6 +1943,17 @@ def main(argv: list[str] | None = None) -> int:
                     key,
                     path if isinstance(getattr(args, key), Path) else str(path),
                 )
-            result = _main(args)
+            scope = guidance.Scope.from_args(args)
+            attempt = command_attempt.Attempt(args.command)
+            token = command_attempt.ACTIVE.set(attempt)
+            try:
+                while True:
+                    try:
+                        result = _main(args, scope, attempt)
+                        break
+                    except RegistryConflict:
+                        attempt.index += 1
+            finally:
+                command_attempt.ACTIVE.reset(token)
         row["exit_code"] = result
         return result

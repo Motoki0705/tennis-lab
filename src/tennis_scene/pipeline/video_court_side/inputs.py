@@ -36,12 +36,16 @@ from src.tennis_scene.pipeline.provenance.video_artifact import (
 from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef
 from src.tennis_scene.pipeline.storage.codec import (
     ArtifactCodec,
-    restore_type,
     verified_array_path,
 )
 from src.tennis_scene.pipeline.storage.scene_index import (
     assert_current_component_lineage,
+    has_scene_index_schema,
     read_component_descriptor,
+)
+from src.tennis_scene.pipeline.storage.scene_source import (
+    read_scene_source,
+    scene_source_document,
 )
 from src.utils.configuration import PathResolver, PathRole
 
@@ -63,7 +67,7 @@ class PinnedSideInputs:
     evidence: EvidenceKind = "ball"
 
     def __post_init__(self) -> None:
-        if document_digest(self.source) != self.source_digest:
+        if document_digest(scene_source_document(self.directory.resolve(), self.source)) != self.source_digest:
             raise ValueError("Court side clip/source membership disagrees with its pinned revision")
         self._validate_references()
 
@@ -100,9 +104,9 @@ class PinnedSideInputs:
         directory = directory.resolve()
         if index is None:
             index = json.loads((directory / "scene.json").read_text())
-        if index.get("schema") != "tennis_scene_index_v1":
+        if not has_scene_index_schema(index):
             raise ValueError("Invalid court side input store schema")
-        source: ClipSource = restore_type(index["source"], ClipSource)
+        source: ClipSource = read_scene_source(directory, index["source"])
         nodes = ["court_calibration", *(f"{side_input_stage(evidence)}/{c}" for c in source.camera_ids)]
         refs = {node: index["artifacts"][node] for node in nodes}
         pin = cls(directory, source, index["source_sha256"], refs, evidence)

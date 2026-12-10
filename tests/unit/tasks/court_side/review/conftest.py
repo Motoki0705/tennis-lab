@@ -110,7 +110,8 @@ def stored_case(tmp_path: Path) -> Path:
         },
     )
     document = {
-        "schema": "tennis_scene_index_v1",
+        "schema": "tennis_scene_index",
+        "schema_version": 1,
         "source_sha256": "test-source",
         "source": {"clip_id": "test/fixture", "videos": videos},
         "artifacts": references,

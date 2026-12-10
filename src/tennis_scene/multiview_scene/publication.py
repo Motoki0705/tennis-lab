@@ -11,9 +11,9 @@ from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Any
 
 from src.tennis_scene.archive import load_scene_result
+from src.tennis_scene.match_layout import MatchLayout
 from src.tennis_scene.multiview_scene.inputs import INPUT_NODE, RECIPE
 from src.tennis_scene.pipeline.orchestration.dataset_publication import (
-    ANNOTATION_RELATIVE_DIR,
     scene_array_manifest,
 )
 from src.tennis_scene.pipeline.provenance.artifacts import document_digest
@@ -40,10 +40,7 @@ PUBLICATION = "multiview_scene_publication"
 LEGACY_GENERATIONS = ("active", "before-multiview")
 _RECEIPT_DIRECTORY = Path("updates") / "multiview_scene"
 _RECOVERY = (
-    "re-run '.venv/bin/python -m src.tennis_scene.multiview_scene publish' "
-    "with the original arguments, or run "
-    "'.venv/bin/python -m src.tennis_scene.multiview_scene restore' "
-    "with the same --dataset, --progress, --output, --players-per-side and clip selection."
+    "rerun the original src.tennis_scene.match_pipeline command to resume the scene publication."
 )
 
 
@@ -210,10 +207,11 @@ def change_publication(
 ) -> None:
     selected: list[tuple[Path, StoreReader | None]] = []
     for record in records:
-        root = (dataset / record.path / ANNOTATION_RELATIVE_DIR).resolve(strict=True)
+        root = MatchLayout(dataset).clip_scene_dir(record.clip_name).resolve(strict=True)
         candidate = None
         if not restore:
-            candidate = StoreReader(output / record.clip_id / "scene.json")
+            staged = MatchLayout(output / record.match_id)
+            candidate = StoreReader(staged.clip_scene_dir(record.clip_name) / "scene.json")
             indexed_scene_path(candidate.index_path)
             metadata = candidate.descriptor("scene_assembly")["payload"]["metadata"]
             if (

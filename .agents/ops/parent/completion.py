@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import re
+from collections import Counter
 from typing import TYPE_CHECKING, Any
 
 from issues.format import raw_section, visible_lines
 from issues.improvement import candidate_key, fields, text
 
 from .execution import authorization, requirement_body
-from .policy import digest
+from .guidance import Refusal
+from .policy import closing_issues, digest
+from .session_records import dispatcher_owned
 
 if TYPE_CHECKING:
     from .session import ParentSession
@@ -178,6 +181,117 @@ def status(session: ParentSession) -> dict[str, Any]:
     }
 
 
+def acceptance_template(session: ParentSession, *, details: bool = False) -> dict[str, Any]:
+    from dispatcher.supervisor import children_pending
+    from lib.ops_review.merge_gate_impl import completion as confirmed_merge
+
+    from .development import verify_completion
+    from .notifications import publication_status
+
+    required = requirements(session)
+    parent, targets = session.work_items()
+    history = session.gh.record_history(session.parent, session.login)
+    history.require_valid()
+    try:
+        verified_prs = verify_completion(session)
+        blocked = None
+    except ValueError as exc:
+        verified_prs, blocked = [], str(exc)
+    evidence = [
+        {"event": r.payload.get("event"), "url": r.url}
+        for r in history.records
+        if r.publisher_verified
+    ]
+    merged = []
+    for pr in session.gh.pulls():
+        n = pr["number"]
+        issues = closing_issues(pr.get("body") or "", session.gh.repo) & targets.keys()
+        if not pr.get("merged_at") or not (issues or n in verified_prs):
+            continue
+        try:
+            proof = confirmed_merge(session.store, session.gh.repo, session.parent, n)
+        except ValueError:
+            proof = None
+        merged.append(
+            {
+                "number": n,
+                "url": f"https://github.com/{session.gh.repo}/pull/{n}",
+                "issues": sorted(issues),
+                "head": pr["head"]["sha"],
+                "merge_commit": pr.get("merge_commit_sha"),
+                "post_merge": {
+                    "head": proof["merge_head"],
+                    "merge_commit": proof["merge_commit"],
+                    "issues": proof["issues"],
+                }
+                if proof
+                else None,
+            }
+        )
+    return {
+        "input": {
+            "schema_version": 3,
+            "basis_ref": required["basis_ref"],
+            "acceptance": [
+                {"id": item["id"], "state": "unverified", "evidence": ""}
+                for item in required["criteria"]
+            ],
+        },
+        "criteria": required["criteria"],
+        "facts": {
+            "parent": {"number": parent.number, "state": parent.state},
+            "autonomous": dispatcher_owned(session.row),
+            "targets": [
+                {"number": n, "state": issue.state, "state_reason": issue.state_reason}
+                for n, issue in sorted(targets.items())
+            ],
+            "merged_prs": sorted(merged, key=lambda pr: pr["number"]),
+            "verified_prs": verified_prs,
+            "pending_workers": children_pending(session.row),
+            "notifications": publication_status(history),
+            "evidence": evidence if details else evidence[-5:],
+            "evidence_count": len(evidence),
+            "blocked": blocked,
+        },
+    }
+
+
+def acceptance_outcomes(value: Any, required: dict[str, Any]) -> list[dict[str, str]]:
+    expected = {item["id"] for item in required["criteria"]}
+    ids: Counter[str] = Counter()
+    invalid = []
+    results: list[dict[str, str]] = []
+    if isinstance(value, list):
+        for index, row in enumerate(value):
+            if not isinstance(row, dict) or set(row) != {"id", "state", "evidence"}:
+                invalid.append(index)
+                continue
+            identifier = row["id"]
+            if isinstance(identifier, str):
+                ids[identifier] += 1
+            if (
+                not isinstance(identifier, str)
+                or row["state"] not in ("met", "unmet", "unverified")
+                or not isinstance(row["evidence"], str)
+                or not row["evidence"].strip()
+            ):
+                invalid.append(index)
+                continue
+            results.append(row)
+    missing = expected - set(ids)
+    unexpected = set(ids) - expected
+    duplicates = sorted(identifier for identifier, count in ids.items() if count > 1)
+    if missing or unexpected or invalid or duplicates or not isinstance(value, list):
+        raise Refusal(
+            "acceptance_incomplete",
+            "finish must cover each agreed acceptance criterion exactly once, with a state and nonempty evidence",
+            "最新の雛形の ID ごとに state と evidence を記入する。根拠を確認できない場合も unverified と理由を記入する。",
+            missing=sorted(missing), unexpected=sorted(unexpected), invalid_rows=invalid,
+            duplicate_ids=duplicates,
+        )
+    return results
+
+
 def validate_finish(
     spec: dict[str, Any],
     required: dict[str, Any],
@@ -205,19 +319,7 @@ def validate_finish(
     text(spec["summary"])
     if spec["basis_ref"] != required["basis_ref"]:
         raise ValueError("finish refers to a different agreement/acceptance snapshot")
-    if not isinstance(spec["acceptance"], list):
-        raise ValueError("finish requires every acceptance result")
-    ids = []
-    for result in spec["acceptance"]:
-        fields(result, {"id", "state", "evidence"})
-        ids.append(text(result["id"]))
-        text(result["evidence"])
-        if result["state"] not in ("met", "unmet", "unverified"):
-            raise ValueError("invalid acceptance result state")
-    if sorted(ids) != sorted(item["id"] for item in required["criteria"]):
-        raise ValueError(
-            "finish must cover each agreed acceptance criterion exactly once"
-        )
+    acceptance_outcomes(spec["acceptance"], required)
     if not isinstance(spec["remaining_required"], list):
         raise ValueError("remaining_required must be an explicit list")
     for item in spec["remaining_required"]:
@@ -248,7 +350,11 @@ def validate_finish(
 
 
 def record(
-    session: ParentSession, spec: dict[str, Any], *, prs: list[int] | None = None
+    session: ParentSession,
+    spec: dict[str, Any],
+    *,
+    prs: list[int] | None = None,
+    notification_ref: str | None = None,
 ) -> dict[str, Any]:
     session.owner()
     auth = authorization(session)
@@ -268,7 +374,7 @@ def record(
     if spec["state"] == "completed":
         from .notifications import completion as published_completion
 
-        if published_completion(session) is None:
+        if published_completion(session, notification_ref) is None:
             raise ValueError(
                 "completed finish requires a published completion notification"
             )
@@ -304,63 +410,81 @@ def record(
         {"event": "completion", "generation": session.row["generation"], **receipt},
         "\n\n".join(description),
     )
-    session.row["completion"] = receipt
+    session.row["completion"] = {
+        **receipt,
+        **({"remaining_required": spec["remaining_required"]} if spec["remaining_required"] else {}),
+    }
     session.store.save()
     return receipt
 
 
-def submit(
+def submit_acceptance(
     session: ParentSession, submission: dict[str, Any], *, managed_report: bool
 ) -> dict[str, Any]:
-    """Publish a completion and consume the same acceptance input on either path."""
+    """The parent supplies the judgement for each agreed criterion."""
     from .development import report, verify_completion
     from .improvements import candidates
     from .notifications import notify
 
-    finish = dict(submission)
-    evidence = finish.pop("evidence", None)
-    artifacts = finish.pop("artifacts", [])
-    resolves = finish.pop("resolves", [])
-    finish["schema_version"] = 1
-    if submission.get("schema_version") != 2 or finish.get("state") != "completed":
-        raise ValueError("combined completion requires version 2 and state=completed")
+    keys = {"schema_version", "basis_ref", "acceptance"}
+    if set(submission) != keys:
+        raise Refusal(
+            "acceptance_fields",
+            f"acceptance submission requires exactly {sorted(keys)}",
+            "雛形全体ではなく input のオブジェクトを使い、basis_ref と全条件の判定を渡す。",
+            missing=sorted(keys - submission.keys()),
+            unexpected=sorted(submission.keys() - keys),
+        )
+    if (
+        type(submission["schema_version"]) is not int
+        or submission["schema_version"] != 3
+    ):
+        raise ValueError("use the input from acceptance-template")
     signature = digest(submission)
     if not managed_report and session.row.get("status") == "ended":
-        if session.row.get("completion_submission") != signature:
-            raise ValueError("ended parent has a different completion submission")
-        return release(session, finish)
+        if (
+            session.row.get("session") != session.session
+            or session.row.get("completion_submission") != signature
+        ):
+            raise ValueError("ended assignment has a different completion submission")
+        return dict(session.status())
     session.owner()
     session.public(submission)
     auth = authorization(session)
     required = requirements(session)
-    validate_finish(finish, required, candidates(session), session.parent)
-    prs = verify_completion(session)
-    from .notifications import strings
-
-    urls = strings(artifacts, "artifacts", empty=True)
-    urls = list(
-        dict.fromkeys(
-            [*urls, *(f"https://github.com/{session.gh.repo}/pull/{n}" for n in prs)]
-        )
-    )
-    criteria = {item["id"]: item["criterion"] for item in required["criteria"]}
-    notice = {
+    recorded = candidates(session)
+    remaining = []
+    for outcome in acceptance_outcomes(submission["acceptance"], required):
+        if outcome["state"] != "met":
+            remaining.append(f"{text(outcome['id'])} — {text(outcome['evidence'])}")
+    finish = {
+        **submission,
         "schema_version": 1,
-        "key": "completion",
-        "kind": "completion",
-        "summary": finish["summary"],
-        "evidence": evidence,
-        "resolves": resolves,
-        "details": {
-            "achievements": [
-                f"{criteria[item['id']]} — {item['evidence']}"
-                for item in finish["acceptance"]
-            ],
-            "artifacts": urls,
-            "remaining": finish["remaining_required"],
+        "state": "incomplete" if remaining else "completed",
+        "remaining_required": remaining,
+        "improvements": {
+            "reviewed": True,
+            "candidates": [f"I-{session.parent}-{key}" for key in sorted(recorded)],
         },
+        "summary": "受入条件の判定を記録した。"
+        if remaining
+        else "合意した受入条件をすべて確認した。",
     }
-    published = notify(session, notice)
+    validate_finish(finish, required, recorded, session.parent)
+    if remaining:
+        result = record(session, finish)
+        session.sync_progress()
+        return {
+            "state": "incomplete",
+            "assignment": session.row["status"],
+            "completion": result,
+        }
+    prs = verify_completion(session)
+    published = notify(
+        session,
+        completion_notice(session, finish, required, prs),
+        acceptance=True,
+    )
     if authorization(session) != auth:
         raise ValueError("completion authorization changed during notification")
     session.row["completion_submission"] = signature
@@ -377,8 +501,51 @@ def submit(
                 "finish": finish,
             },
             verified_prs=prs,
+            notification_ref=published["record_url"],
         )
-    return release(session, finish, verified_prs=prs)
+    return release(
+        session,
+        finish,
+        verified_prs=prs,
+        notification_ref=published["record_url"],
+    )
+
+
+def completion_notice(
+    session: ParentSession,
+    finish: dict[str, Any],
+    required: dict[str, Any],
+    prs: list[int],
+) -> dict[str, Any]:
+    parent, targets = session.work_items()
+    facts = "\n".join(
+        f"- #{n}: {item.state} ({item.state_reason or 'state_reason 未設定'})"
+        for n, item in sorted(targets.items())
+    )
+    urls = [f"https://github.com/{session.gh.repo}/pull/{n}" for n in prs]
+    note = session.note(
+        f"全体受入の機械確認 / #{parent.number}\n\n"
+        f"受入条件の版 {required['basis_ref']}\n\n"
+        f"マージ済み・マージ後確認済みPR {', '.join(urls)}\n\n"
+        f"対象Issueの状態\n{facts}\n\n未終了ワーカー 0件"
+    )
+    criteria = {item["id"]: item["criterion"] for item in required["criteria"]}
+    return {
+        "schema_version": 1,
+        "key": "completion",
+        "kind": "completion",
+        "summary": finish["summary"],
+        "evidence": [note["url"]],
+        "resolves": [],
+        "details": {
+            "achievements": [
+                f"{criteria[item['id']]} — {item['evidence']}"
+                for item in finish["acceptance"]
+            ],
+            "artifacts": urls,
+            "remaining": [],
+        },
+    }
 
 
 def release(
@@ -386,6 +553,7 @@ def release(
     spec: dict[str, Any],
     *,
     verified_prs: list[int] | None = None,
+    notification_ref: str,
 ) -> dict[str, Any]:
     previous = session.row.get("completion", {})
     if session.row.get("status") == "ended" and previous.get("finish_sha256") == digest(
@@ -393,8 +561,10 @@ def release(
     ):
         # Replay repairs no execution and never revives the ended source owner.
         return dict(session.status())
-    record(session, spec, prs=verified_prs)
-    return dict(session.lifecycle("ended", spec["summary"]))
+    record(session, spec, prs=verified_prs, notification_ref=notification_ref)
+    return dict(
+        session.lifecycle("ended", spec["summary"], completion_ref=notification_ref)
+    )
 
 
 def require_report_receipt(

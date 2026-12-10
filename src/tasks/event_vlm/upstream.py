@@ -20,7 +20,6 @@ from src.tasks.ball_refiner_3d.post_training.dataset import (
     sha256_file,
     verify_file,
 )
-from src.tennis_scene.ball_events.annotation import MEIJI_V3_MANIFEST_SHA256
 from src.tennis_scene.pipeline.provenance.source_identity import source_commit
 from src.utils.inference_benchmark_inputs import read_pinned_json
 from src.utils.io import write_json_atomic
@@ -28,6 +27,8 @@ from src.utils.paths import PROJECT_ROOT
 
 PREDICTION_SCHEMA = "event_vlm.coverage_r2_predictions.v1"
 PREPARED_SHA256 = "e0c54222f9cfbfde278956e4438d158fe9fa4a17e92ec791b607bac396c24677"
+# Recorded in the prepared feature asset and probability headers for this checkpoint.
+TRAINING_SOURCE_SHA256 = "790f05016e31ff4eb3fa8fc7d681d1a22ff0540928672e2a274a64543cd2a28a"
 BASE_SHA256 = "b0d4399c23bf77bac115f46027cee545f99a41e9957c4e605f0eeb73ed16bde0"
 FUSION_SHA256 = "4b4ff5fccbed9c518d2357908e4e441c50bc2c91064e9857de42fe592c3fe3a4"
 EVIDENCE_SHA256 = "90ab19627d55ee89db57f3c03828a90f1ad303fcfccb7ddcf770e20cd2f83929"
@@ -45,7 +46,7 @@ def read_scores(
         if (
             data["clip_id"].item() != clip_id
             or data["fps"].item() != fps
-            or data["manifest_sha256"].item() != MEIJI_V3_MANIFEST_SHA256
+            or data["manifest_sha256"].item() != TRAINING_SOURCE_SHA256
             or data["prepared_sha256"].item() != PREPARED_SHA256
             or data["event_classes"].tolist() != list(EVENT_CLASSES)
             or not np.array_equal(data["frame"], np.arange(frames))
@@ -94,7 +95,7 @@ def replay(prepared: Path, checkpoint: Path, archived_run: Path, output: Path) -
     fusion = archived_run / "best.pt"
     verify_file(fusion, FUSION_SHA256)
     verify_file(checkpoint, BASE_SHA256)
-    dataset = PreparedDataset.load(prepared, PREPARED_SHA256, MEIJI_V3_MANIFEST_SHA256)
+    dataset = PreparedDataset.load(prepared, PREPARED_SHA256, TRAINING_SOURCE_SHA256)
     splits = dataset.inputs["splits"]
     all_ids = [clip_id for ids in splits.values() for clip_id in ids]
     if (
@@ -162,7 +163,7 @@ def replay(prepared: Path, checkpoint: Path, archived_run: Path, output: Path) -
                     clip_id=clip_id,
                     fps=clip.fps,
                     frame=np.arange(frames, dtype=np.int32),
-                    manifest_sha256=MEIJI_V3_MANIFEST_SHA256,
+                    manifest_sha256=TRAINING_SOURCE_SHA256,
                     prepared_sha256=PREPARED_SHA256,
                     event_classes=EVENT_CLASSES,
                     event_probability=probability,
@@ -175,7 +176,7 @@ def replay(prepared: Path, checkpoint: Path, archived_run: Path, output: Path) -
                 "run": RUN_NAME,
                 "epoch": epoch,
                 "prepared_sha256": PREPARED_SHA256,
-                "prepared_manifest_sha256": MEIJI_V3_MANIFEST_SHA256,
+                "prepared_manifest_sha256": TRAINING_SOURCE_SHA256,
                 "base_sha256": BASE_SHA256,
                 "fusion_sha256": FUSION_SHA256,
                 "archived_run_sha256": pins["run.json"],

@@ -1,0 +1,127 @@
+{
+  "clips": {
+    "match_001/clip_000": {
+      "archived_event_count": 8,
+      "archived_npz_sha256": "adf30f0692346301ba2ddf1bf0757bde0c12eb76714b5442c17d29aefff9fc3d",
+      "coverage_matches_archived": true,
+      "events_match_archived": false,
+      "features": {
+        "ball_m": {
+          "adopted_sha256": "1626072bcbe0d3b97f3f0697d3e82485778c1ce03c90c7d721edb3382e05647d",
+          "archived_sha256": "1626072bcbe0d3b97f3f0697d3e82485778c1ce03c90c7d721edb3382e05647d",
+          "different_elements": 0
+        },
+        "ball_valid": {
+          "adopted_sha256": "ca16c77b97ff4b737037cf6b4538e21f3e20830d910ff4c16f094a146b408626",
+          "archived_sha256": "ca16c77b97ff4b737037cf6b4538e21f3e20830d910ff4c16f094a146b408626",
+          "different_elements": 0
+        },
+        "players": {
+          "adopted_sha256": "01579de15c869b1399e12257e86f36b4e209349e50116ce8feabe51ce5757e66",
+          "archived_sha256": "c803f0a4181c00ef12c43487fdd8cba7009e172145064745b47a5ceb4b7233fc",
+          "different_elements": 30301
+        },
+        "root_valid": {
+          "adopted_sha256": "af5ebf66eb5cc66fd701b789e036e277d8621e0a6e74abb0f7aa9b687fd34194",
+          "archived_sha256": "af5ebf66eb5cc66fd701b789e036e277d8621e0a6e74abb0f7aa9b687fd34194",
+          "different_elements": 0
+        },
+        "smpl_valid": {
+          "adopted_sha256": "cc53f1f0a91ade465f45d229392d216468fca8af17e6f1fcb07f1f7b90cd823e",
+          "archived_sha256": "cc53f1f0a91ade465f45d229392d216468fca8af17e6f1fcb07f1f7b90cd823e",
+          "different_elements": 0
+        }
+      },
+      "frames": 356,
+      "match_annotation_sha256": "9f836262cf7d6ce953a3ce8f7ee4004bce02dceef64788f090ad028cdc5f3b3a",
+      "match_event_count": 7,
+      "max_absolute_player_feature_delta": 4.144012928009033e-05,
+      "same_track_ids": true
+    },
+    "match_001/clip_027": {
+      "archived_event_count": 4,
+      "archived_npz_sha256": "63529fc3cd72299ca7820016de641e53693cf25c6f7fb51e4f4a41ab7c20a9ae",
+      "coverage_matches_archived": true,
+      "events_match_archived": false,
+      "features": {
+        "ball_m": {
+          "adopted_sha256": "bd672026b4358a58e8cedd1a526f2292422061617ebeb1a70e9a1df879733f74",
+          "archived_sha256": "bd672026b4358a58e8cedd1a526f2292422061617ebeb1a70e9a1df879733f74",
+          "different_elements": 0
+        },
+        "ball_valid": {
+          "adopted_sha256": "d7b5dbca7ce0ec6e7cd151a721c489e9192243ea8a16df44b1def7c3e0c52cd0",
+          "archived_sha256": "d7b5dbca7ce0ec6e7cd151a721c489e9192243ea8a16df44b1def7c3e0c52cd0",
+          "different_elements": 0
+        },
+        "players": {
+          "adopted_sha256": "33b183d3ed6fc09afaf97c379e5259a23a76a55bdac846a38f327572380c938c",
+          "archived_sha256": "a848b9b04b070a2418452c0a4498c7133f6249a5892f7e8a982bcf5fc1a8cc2c",
+          "different_elements": 19624
+        },
+        "root_valid": {
+          "adopted_sha256": "b6ac1a8741acd50d0f0853fc147be048d01f6544807a08e04596d2c910793a04",
+          "archived_sha256": "b6ac1a8741acd50d0f0853fc147be048d01f6544807a08e04596d2c910793a04",
+          "different_elements": 0
+        },
+        "smpl_valid": {
+          "adopted_sha256": "b6ac1a8741acd50d0f0853fc147be048d01f6544807a08e04596d2c910793a04",
+          "archived_sha256": "b6ac1a8741acd50d0f0853fc147be048d01f6544807a08e04596d2c910793a04",
+          "different_elements": 0
+        }
+      },
+      "frames": 235,
+      "match_annotation_sha256": "d74403605d6e74c406126e226ba77caed1603265a8aec85485ff854434973578",
+      "match_event_count": 4,
+      "max_absolute_player_feature_delta": 3.286823630332947e-05,
+      "same_track_ids": true
+    },
+    "match_001/clip_043": {
+      "archived_event_count": 15,
+      "archived_npz_sha256": "16229df461c615ceef7051db98031d7033266c8fc90c256f409627ba59afdd7d",
+      "coverage_matches_archived": true,
+      "events_match_archived": false,
+      "features": {
+        "ball_m": {
+          "adopted_sha256": "336b158cda7ac10c7c34cfeeceedb13f3994004755d125097450b1b3dfbabb71",
+          "archived_sha256": "336b158cda7ac10c7c34cfeeceedb13f3994004755d125097450b1b3dfbabb71",
+          "different_elements": 0
+        },
+        "ball_valid": {
+          "adopted_sha256": "2718bd02a0e307bd83d3e9cb0e7c8a35098080ff5d327d164f35de46c305d57e",
+          "archived_sha256": "2718bd02a0e307bd83d3e9cb0e7c8a35098080ff5d327d164f35de46c305d57e",
+          "different_elements": 0
+        },
+        "players": {
+          "adopted_sha256": "206c6664724733e3187feb2629eacfb28e451474f53976b83d24276fa32b47bc",
+          "archived_sha256": "c364677fbdd98633a9adac98597e20b377636defb4ed11d4e04973e7432e3347",
+          "different_elements": 51256
+        },
+        "root_valid": {
+          "adopted_sha256": "dbbc74b562215176495ede1a994f738e050ff36fd7ebf9589e89f74a6559a7a8",
+          "archived_sha256": "dbbc74b562215176495ede1a994f738e050ff36fd7ebf9589e89f74a6559a7a8",
+          "different_elements": 0
+        },
+        "smpl_valid": {
+          "adopted_sha256": "dbbc74b562215176495ede1a994f738e050ff36fd7ebf9589e89f74a6559a7a8",
+          "archived_sha256": "dbbc74b562215176495ede1a994f738e050ff36fd7ebf9589e89f74a6559a7a8",
+          "different_elements": 0
+        }
+      },
+      "frames": 709,
+      "match_annotation_sha256": "1a9a0d5c96150b8ae0c0dc76713f9ad7b83922b4eb256ce2df81d63a2c96c3a3",
+      "match_event_count": 6,
+      "max_absolute_player_feature_delta": 4.0014274418354034e-05,
+      "same_track_ids": true
+    }
+  },
+  "match_manifest_sha256": "da5fda32774e7668c3976230e737b2911572c994a5a331704d1383529cc6bf6d",
+  "prepared_sha256": "e0c54222f9cfbfde278956e4438d158fe9fa4a17e92ec791b607bac396c24677",
+  "smplx_sha256": "376021446ddc86e99acacd795182bbef903e61d33b76b9d8b359c2b0865bd992",
+  "splits": {
+    "test": 11,
+    "train": 47,
+    "val": 11
+  },
+  "training_scene_manifest_sha256": "790f05016e31ff4eb3fa8fc7d681d1a22ff0540928672e2a274a64543cd2a28a"
+}

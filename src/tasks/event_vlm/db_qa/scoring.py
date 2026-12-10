@@ -11,7 +11,9 @@ from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from .schema import AnswerSpec, DbQaRecord
+from src.tasks.event_vlm.evaluation.scoring import parse_prediction
+
+from .schema import AnswerSpec, DbQaRecord, QaRecord
 
 _INT_RE = re.compile(r"[-+]?\d+")
 _DECIMAL_RE = re.compile(r"[-+]?\d+(?:\.\d+)?")
@@ -24,7 +26,8 @@ class ScoredItem:
 
     question_id: str
     question_type: str
-    provenance_tier: str
+    adoption: str
+    legacy: bool
     match_point_key: str
     answer_bucket: str
     correct: bool
@@ -81,7 +84,9 @@ def _parse_finite_seconds(raw: str) -> float | None:
     return None
 
 
-def score_answer(spec: AnswerSpec, prediction_text: str) -> tuple[bool, bool, float | None, Any]:
+def score_answer(
+    spec: AnswerSpec, prediction_text: str
+) -> tuple[bool, bool, float | None, Any]:
     """Return (correct, parse_error, abs_error, parsed_value) for one prediction.
 
     Never raises on malformed or out-of-range model outputs; classifies them as parse_error.
@@ -91,18 +96,13 @@ def score_answer(spec: AnswerSpec, prediction_text: str) -> tuple[bool, bool, fl
         return False, True, None, None
 
     if spec.answer_type == "contact_a1":
-        try:
-            obj = json.loads(raw)
-        except (json.JSONDecodeError, ValueError):
-            return False, True, None, None
-        if not isinstance(obj, dict):
-            return False, True, None, None
-        keys = ("status", "kind", "subtype")
-        if any(k not in obj for k in keys):
-            return False, True, None, obj
+        prediction = parse_prediction(raw)
+        if prediction.label is None:
+            return False, prediction.status == "parse_error", None, None
+        obj = prediction.label.model_dump(mode="json")
         expected = spec.value
-        correct = all(obj.get(k) == expected.get(k) for k in keys)
-        return correct, False, None, {k: obj.get(k) for k in keys}
+        correct = all(value == expected.get(key) for key, value in obj.items())
+        return correct, False, None, obj
 
     if spec.answer_type == "enum":
         norm = _normalize_text(raw)
@@ -123,7 +123,12 @@ def score_answer(spec: AnswerSpec, prediction_text: str) -> tuple[bool, bool, fl
         if int_val is None:
             return False, True, None, None
         expected_int = int(spec.value)
-        return int_val == expected_int, False, float(abs(int_val - expected_int)), int_val
+        return (
+            int_val == expected_int,
+            False,
+            float(abs(int_val - expected_int)),
+            int_val,
+        )
 
     if spec.answer_type == "seconds":
         sec_val = _parse_finite_seconds(raw)
@@ -137,10 +142,10 @@ def score_answer(spec: AnswerSpec, prediction_text: str) -> tuple[bool, bool, fl
 
 
 def score_predictions(
-    records: Sequence[DbQaRecord],
+    records: Sequence[QaRecord],
     predictions_by_question_id: Mapping[str, str],
 ) -> dict[str, Any]:
-    """Score predictions with breakdowns by question_type, provenance_tier, and bucket."""
+    """Score predictions with breakdowns by question_type, adoption, and bucket."""
     items: list[ScoredItem] = []
     for rec in records:
         pred = predictions_by_question_id.get(rec.question_id, "")
@@ -149,7 +154,10 @@ def score_predictions(
             ScoredItem(
                 question_id=rec.question_id,
                 question_type=rec.question_type,
-                provenance_tier=rec.provenance_tier,
+                adoption=rec.provenance_tier
+                if isinstance(rec, DbQaRecord)
+                else rec.adoption_basis,
+                legacy=isinstance(rec, DbQaRecord),
                 match_point_key=rec.match_point_key,
                 answer_bucket=rec.answer.answer_bucket,
                 correct=correct,
@@ -173,13 +181,16 @@ def score_predictions(
         }
 
     by_qtype: dict[str, list[ScoredItem]] = defaultdict(list)
-    by_tier: dict[str, list[ScoredItem]] = defaultdict(list)
+    by_adoption: dict[str, dict[str, list[ScoredItem]]] = defaultdict(
+        lambda: defaultdict(list)
+    )
     by_qtype_bucket: dict[str, dict[str, list[ScoredItem]]] = defaultdict(
         lambda: defaultdict(list)
     )
     for item in items:
         by_qtype[item.question_type].append(item)
-        by_tier[item.provenance_tier].append(item)
+        breakdown = "by_provenance_tier" if item.legacy else "by_adoption_basis"
+        by_adoption[breakdown][item.adoption].append(item)
         by_qtype_bucket[item.question_type][item.answer_bucket].append(item)
 
     return {
@@ -187,13 +198,13 @@ def score_predictions(
         "by_question_type": {
             qtype: _summarize(group) for qtype, group in sorted(by_qtype.items())
         },
-        "by_provenance_tier": {
-            tier: _summarize(group) for tier, group in sorted(by_tier.items())
+        **{
+            name: {basis: _summarize(group) for basis, group in sorted(groups.items())}
+            for name, groups in by_adoption.items()
         },
         "by_question_type_and_bucket": {
             qtype: {
-                bucket: _summarize(group)
-                for bucket, group in sorted(buckets.items())
+                bucket: _summarize(group) for bucket, group in sorted(buckets.items())
             }
             for qtype, buckets in sorted(by_qtype_bucket.items())
         },

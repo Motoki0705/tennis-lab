@@ -5,7 +5,6 @@ from __future__ import annotations
 import importlib
 import json
 import subprocess
-import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
@@ -23,7 +22,7 @@ from tests.e2e.agents_ops.test_manual_worker_runs import (
 from tests.e2e.agents_ops.test_manual_worker_runs import reserved as reserved
 from tests.e2e.agents_ops.test_parent_session import ParentEnv
 from tests.e2e.agents_ops.test_parent_session import parent_env as parent_env
-from tests.e2e.agents_ops.test_wait_worker import command, connected, listening, message
+from tests.e2e.agents_ops.test_worker_receipt import connected, listening
 from tests.support.agents_ops.runtime_dev import use_repository
 from tests.unit.agents_ops.test_repair_turn import report
 
@@ -42,6 +41,8 @@ def test_same_repair_reservation_before_during_and_after_launch(
 ) -> None:
     p = reserved
     first = creating_worker(p)
+    source = json.loads(p.cli("receive-worker", "--timeout", "0").stdout)["event"]
+    assert source["run_dir"] == str(first)
     for key, value in p.env.items():
         monkeypatch.setenv(key, value)
     use_repository(monkeypatch, p.repo)
@@ -63,7 +64,7 @@ def test_same_repair_reservation_before_during_and_after_launch(
     assert len(task(p)["worker_runs"]) == 2
     assert len((p.root / "runner-calls.jsonl").read_text().splitlines()) == 1
     args = (
-        "run-worker",
+        "fixture-run",
         "--child",
         "10",
         "--resume",
@@ -75,56 +76,33 @@ def test_same_repair_reservation_before_during_and_after_launch(
         str(prompt),
     )
     socket_path = p.root / "repair.sock"
-    # A socket handshake holds the launched runner before it creates a receipt.
-    with tempfile.TemporaryDirectory(prefix="repair-wait-") as temp:
-        pending = Path(temp) / "pending.sock"
-        with listening(pending) as waiting_server, listening(socket_path) as listener:
-            waiter = subprocess.Popen(
-                command(
-                    runner, "wait-worker", "--child", "10", "--after-run", str(first)
-                ),
-                cwd=p.repo,
-                env={**p.env, "WAIT_PENDING_SOCKET": str(pending)},
-                text=True,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
+    # A socket handshake holds the repair before it creates a runtime receipt.
+    with listening(socket_path) as listener, ThreadPoolExecutor() as executor:
+        launched = executor.submit(
+            manual,
+            p,
+            *args,
+            runner=runner,
+            MANUAL_REPAIR_SOCKET=str(socket_path),
+            MANUAL_PLANNING_FINAL=json.dumps(report()),
+        )
+        with connected(listener) as connection:
+            assert connection.recv(7) == b"started"
+            diagnosis = json.loads(
+                manual(p, "worker-diagnostics", "--child", "10", runner=runner).stdout
             )
-            try:
-                with connected(waiting_server) as waiting:
-                    assert message(waiting) == b"pending\n"
-                    assert waiter.poll() is None and not latest(p).exists()
-                    waiting.sendall(b"C")
-                with ThreadPoolExecutor() as executor:
-                    launched = executor.submit(
-                        manual,
-                        p,
-                        *args,
-                        runner=runner,
-                        MANUAL_REPAIR_SOCKET=str(socket_path),
-                        MANUAL_PLANNING_FINAL=json.dumps(report()),
-                    )
-                    with connected(listener) as connection:
-                        assert connection.recv(7) == b"started"
-                        assert waiter.poll() is None
-                        duplicate = json.loads(manual(p, *args, runner=runner).stdout)
-                        assert duplicate["launch_state"] == "starting"
-                        assert (
-                            len(
-                                (p.root / "runner-calls.jsonl").read_text().splitlines()
-                            )
-                            == 2
-                        )
-                        connection.sendall(b"x")
-                    result = json.loads(launched.result(timeout=45).stdout)
-                stdout, stderr = waiter.communicate(timeout=15)
-                assert waiter.returncode == 0, stderr + stdout
-            finally:
-                if waiter.poll() is None:
-                    waiter.kill()
-                    waiter.communicate(timeout=10)
-    waited = json.loads(stdout)
-    assert waited["run_dir"] == result["run_dir"]
-    assert waited["wait_state"] == "ended" and waited["cleanup_complete"]
+            assert not diagnosis["termination_confirmed"]
+            assert "worker_result_id" not in diagnosis
+            duplicate = json.loads(manual(p, *args, runner=runner).stdout)
+            assert duplicate["launch_state"] == "starting"
+            assert len((p.root / "runner-calls.jsonl").read_text().splitlines()) == 2
+            assert p.cli("receive-worker", "--timeout", "0", ok=False).returncode == 124
+            connection.sendall(b"x")
+        result = json.loads(launched.result(timeout=45).stdout)
+    assert json.loads((Path(result["run_dir"]) / "result.json").read_text())[
+        "cleanup_complete"
+    ]
+    assert p.cli("receive-worker", "--timeout", "0", ok=False).returncode == 124
     ended = json.loads(manual(p, *args, runner=runner).stdout)
     assert ended["launch_state"] == "ended"
     assert result["run_dir"] == ended["run_dir"]
@@ -175,17 +153,27 @@ def test_same_repair_reservation_before_during_and_after_launch(
     )
 
 
-def test_repair_popen_rejection_reuses_reservation(reserved: ParentEnv) -> None:
+@pytest.mark.parametrize("cancel", [False, True])
+def test_repair_popen_rejection_reuses_reservation(
+    reserved: ParentEnv, cancel: bool
+) -> None:
     p = reserved
-    creating_worker(p)
+    first = creating_worker(p)
     before = len(p.calls())
     args = ("--resume", "--repair-id", "ci-2", "--repair-pr", "42")
     failed = run(p, *args, ok=False, MANUAL_ADMISSION_FAILURE="1")
     assert json.loads(failed.stdout)["launch_state"] == "rejected_before_start"
     directory = latest(p)
     assert not directory.exists()
+    if cancel:
+        diagnostic = json.loads(p.cli("worker-diagnostics", "--child", "10").stdout)
+        (action,) = diagnostic["next_actions"]
+        assert action["command"] == "cancel-worker-launch"
+        assert action["arguments"]["run_dir"] == str(directory)
+        p.cli("cancel-worker-launch", "--child", "10", "--run-dir", str(directory))
+        assert latest(p) == first
     run(p, *args, MANUAL_PLANNING_FINAL=json.dumps({**report(), "repair_id": "ci-2"}))
-    assert latest(p) == directory
+    assert (latest(p) == directory) is not cancel
     assert len(task(p)["worker_runs"]) == 2
     assert len((p.root / "runner-calls.jsonl").read_text().splitlines()) == 2
     assert not any(
@@ -265,7 +253,7 @@ def test_confirmed_unstarted_repair_can_retry_only_the_same_request(
     assert latest(p) == first
     changed = manual(
         p,
-        "run-worker",
+        "fixture-run",
         "--child",
         "10",
         "--prompt-file",
@@ -341,7 +329,7 @@ def test_manual_repair_rechecks_needs_human_immediately_before_popen(
     reserved: ParentEnv, monkeypatch: pytest.MonkeyPatch, target: str, timing: str
 ) -> None:
     p = reserved
-    creating_worker(p)
+    first = creating_worker(p)
     for key, value in p.env.items():
         monkeypatch.setenv(key, value)
     monkeypatch.setenv("MANUAL_STATE_DIR", str(state_dir(p)))
@@ -410,5 +398,22 @@ def test_manual_repair_rechecks_needs_human_immediately_before_popen(
     assert {"parent": "parent issue #1", "child": "child issue #10", "pr": "PR #42"}[
         target
     ] in result["reason"]
-    assert task(p)["repair_attempts"]["ci-needs-human"]["launch_state"] == "reserved"
-    assert not latest(p).exists()
+    assert result["next_action"] == "continue_review"
+    saved = task(p)
+    attempt = saved["repair_attempts"]["ci-needs-human"]
+    assert attempt["launch_state"] == "cancelled_unstarted"
+    assert saved["preflight"]["turns"][-1]["cancelled"]
+    rejected = Path(attempt["command"][attempt["command"].index("--run-dir") + 1])
+    assert not rejected.exists()
+    assert latest(p) == first
+
+    remote = p.state()
+    row = (
+        remote["prs"][0]
+        if target == "pr"
+        else remote["issues"]["1" if target == "parent" else "10"]
+    )
+    row["labels"] = [label for label in row["labels"] if label["name"] != "needs-human"]
+    p.save(remote)
+    diagnostics = json.loads(p.cli("worker-diagnostics", "--child", "10").stdout)
+    assert diagnostics["run_dir"] == str(first) and diagnostics["termination_confirmed"]

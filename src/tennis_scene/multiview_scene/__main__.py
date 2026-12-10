@@ -11,6 +11,7 @@ from typing import Any
 
 import numpy as np
 
+from src.tennis_scene.match_layout import MatchLayout
 from src.tennis_scene.multiview_scene.configuration import MultiviewSceneConfig
 from src.tennis_scene.multiview_scene.inputs import RECIPE, read_inputs
 from src.tennis_scene.multiview_scene.publication import (
@@ -31,9 +32,6 @@ from src.tennis_scene.multiview_scene.report import (
 from src.tennis_scene.pipeline.orchestration.clip_inputs import (
     resolve_dataset_clip,
     select_dataset_clips,
-)
-from src.tennis_scene.pipeline.orchestration.dataset_publication import (
-    ANNOTATION_RELATIVE_DIR,
 )
 from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.pipeline.provenance.source_identity import source_digests
@@ -134,7 +132,7 @@ def run_recipe(
         try:
             start = perf_counter()
             clip = resolve_dataset_clip(args.dataset, record)
-            old = StoreReader(clip.clip_dir / ANNOTATION_RELATIVE_DIR / "scene.json")
+            old = StoreReader(clip.scene_dir / "scene.json")
             tracks = StoreReader(args.tracks / key / "scene.json")
             source, frozen = read_inputs(
                 clip,
@@ -214,7 +212,7 @@ def write_completion(
     for record in records:
         key = record.clip_id
         old = open_legacy_store(
-            args.dataset / record.path / ANNOTATION_RELATIVE_DIR,
+            MatchLayout(args.dataset).clip_scene_dir(record.clip_name),
             args.legacy_generation or "active",
         )
         old_state = progress["clips"][key]
@@ -276,7 +274,7 @@ def write_completion(
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "phase", choices=("prepare", "run", "report", "publish", "restore")
+        "phase", choices=("prepare", "run", "report")
     )
     parser.add_argument(
         "--dataset",
@@ -359,13 +357,6 @@ def main() -> int:
     if any(record.clip_id not in progress["clips"] for record in records):
         raise ValueError("Selected clips must be in the original batch record")
     with clip_store_lock(output):
-        if args.phase in {"publish", "restore"}:
-            from src.tennis_scene.multiview_scene.publication import change_publication
-
-            change_publication(
-                args.dataset, output, records, restore=args.phase == "restore"
-            )
-            return 0
         if args.phase == "report":
             write_completion(args, records, progress)
             return 0

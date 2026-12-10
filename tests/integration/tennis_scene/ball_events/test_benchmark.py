@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from hashlib import sha256
 from pathlib import Path
 
@@ -11,10 +12,12 @@ import pytest
 from numpy.typing import NDArray
 
 from src.tennis_scene.ball_events import detect_scene_events
-from src.tennis_scene.ball_events.__main__ import main, run_benchmark
+from src.tennis_scene.ball_events.__main__ import main, run_match
+from src.tennis_scene.match_manifest import generate_match_manifest
 from src.tennis_scene.schema import SceneResult
 from src.utils.configuration import PathContractError
-from tests.support.tennis_scene.annotations import publish_scene_to_clip_store
+from tests.support.tennis_scene.annotations import publish_dataset_annotations
+from tests.support.tennis_scene.video_dataset import add_clip
 
 
 def _doubles_scene() -> SceneResult:
@@ -80,44 +83,31 @@ def test_player_masks_distinguish_wrist_root_and_ball_only_shot() -> None:
     assert distant.features["player_track_id"] == 24
 
 
-def test_benchmark_records_success_and_pinned_scene_failure(tmp_path: Path) -> None:
-    root = tmp_path / "benchmark"
-    first_id, second_id = "video_000/clip_003", "video_000/clip_004"
-    export = publish_scene_to_clip_store(root / first_id, first_id, _doubles_scene())
-    scene_index = export.parents[2] / "scene.json"
+def test_match_records_success_and_pinned_scene_failure(tmp_path: Path) -> None:
+    root = tmp_path / "match_001"
+    first_id, second_id = "match_001/clip_003", "match_001/clip_004"
+    scenes = {}
+    for clip_id in (first_id, second_id):
+        add_clip(root, clip_id, frames=3, cameras=2, width=640, height=360)
+        scene = _doubles_scene()
+        scenes[clip_id] = replace(scene, metadata={
+            **scene.metadata, "dataset_clip_id": clip_id,
+            "camera_ids": ["cam0", "cam1"], "status": "ok", "validity_statistics": {},
+            "pipeline_contract": "declared_components_v1",
+            "court_reference": {"camera_ids": ["cam0", "cam1"]},
+        })
+    publish_dataset_annotations(root, scenes)
+    manifest_sha = generate_match_manifest(root)["manifest_sha256"]
+    scene_index = root / "clips/clip_003/scene/scene.json"
     scene_sha = sha256(scene_index.read_bytes()).hexdigest()
-    manifest = root / "manifest.json"
-    manifest.write_text(
-        json.dumps(
-            {
-                "schema": "tennis_multiview_benchmark_v1",
-                "benchmark_id": "example",
-                "totals": {"clips": 2},
-                "clips": [
-                    {
-                        "clip_id": clip_id,
-                        "frames": 3,
-                        "fps": 30,
-                        "scene": {
-                            "path": str(scene_index.relative_to(root)),
-                            "sha256": digest,
-                        },
-                    }
-                    for clip_id, digest in (
-                        (first_id, scene_sha),
-                        (second_id, "0" * 64),
-                    )
-                ],
-            }
-        )
-    )
-    manifest_sha = sha256(manifest.read_bytes()).hexdigest()
+    bad_index = root / "clips/clip_004/scene/scene.json"
+    bad_index.write_bytes(bad_index.read_bytes() + b"corrupted index")
     out = tmp_path / "outputs"
     method_version = "a" * 40
     with pytest.raises(ValueError, match="manifest SHA-256"):
-        run_benchmark(root, "f" * 64, out, method_version=method_version)
+        run_match(root, "f" * 64, out, method_version=method_version)
     assert not out.exists()
-    assert not run_benchmark(root, manifest_sha, out, method_version=method_version)
+    assert not run_match(root, manifest_sha, out, method_version=method_version)
 
     prediction = json.loads((out / f"predictions/{first_id}.json").read_text())
     assert prediction["schema"] == "ball_event_predictions.v1"
@@ -156,10 +146,10 @@ def test_benchmark_records_success_and_pinned_scene_failure(tmp_path: Path) -> N
 
 
 def test_cli_rejects_output_symlink_outside_declared_root(tmp_path: Path) -> None:
-    benchmark = tmp_path / "benchmark"
+    match = tmp_path / "match_001"
     output_root = tmp_path / "outputs"
     outside = tmp_path / "outside"
-    for directory in (benchmark, output_root, outside):
+    for directory in (match, output_root, outside):
         directory.mkdir()
     (output_root / "tennis_scene").symlink_to(outside, target_is_directory=True)
 
@@ -168,8 +158,8 @@ def test_cli_rejects_output_symlink_outside_declared_root(tmp_path: Path) -> Non
     ):
         main(
             [
-                "--benchmark",
-                str(benchmark),
+                "--match-directory",
+                str(match),
                 "--manifest-sha256",
                 "a" * 64,
                 "--output-root",

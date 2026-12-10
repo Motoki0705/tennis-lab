@@ -1,0 +1,2764 @@
+[
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_000",
+    "error_xy_m": [
+      0.15,
+      0.2682992352567055
+    ],
+    "frame": 132,
+    "margin_m": 0.9445415345778662,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "serve_gt:returned_after_bounce",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_000",
+    "error_xy_m": [
+      0.15,
+      0.16559779355996382
+    ],
+    "frame": 225,
+    "margin_m": 3.1510056339676358,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_001",
+    "error_xy_m": [
+      0.15,
+      0.2334284112005813
+    ],
+    "frame": 91,
+    "margin_m": 0.7057317068739716,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "serve_gt:returned_after_bounce",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_001",
+    "error_xy_m": [
+      0.15,
+      0.1705067968715855
+    ],
+    "frame": 164,
+    "margin_m": 2.129505273298417,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_001",
+    "error_xy_m": [
+      0.15,
+      0.1947974339902638
+    ],
+    "frame": 262,
+    "margin_m": 2.973962637826585,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_001",
+    "error_xy_m": [
+      0.15,
+      0.22733304183123182
+    ],
+    "frame": 362,
+    "margin_m": 1.9912095338854479,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_001",
+    "error_xy_m": [
+      0.15,
+      0.15
+    ],
+    "frame": 495,
+    "margin_m": 3.3884555018691525,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "terminal_gt",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_002",
+    "error_xy_m": [
+      0.15,
+      0.24464605039517354
+    ],
+    "frame": 659,
+    "margin_m": 0.8383285452393748,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "serve_gt:returned_after_bounce",
+    "split": "val"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_002",
+    "error_xy_m": [
+      0.15,
+      0.45265741693093614
+    ],
+    "frame": 745,
+    "margin_m": 1.7923286010094466,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "val"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_002",
+    "error_xy_m": [
+      0.21416632909009917,
+      0.5018212675463398
+    ],
+    "frame": 875,
+    "margin_m": 2.5930530250755237,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "val"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_002",
+    "error_xy_m": [
+      0.15,
+      0.308874127872475
+    ],
+    "frame": 1014,
+    "margin_m": 2.8314599620114267,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "val"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_002",
+    "error_xy_m": [
+      0.3608459105786689,
+      0.7268866519498199
+    ],
+    "frame": 1144,
+    "margin_m": 2.924420835014488,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "val"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_002",
+    "error_xy_m": [
+      0.15,
+      0.25947868149569536
+    ],
+    "frame": 1270,
+    "margin_m": 3.4675349674979876,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "val"
+  },
+  {
+    "after": "out_long",
+    "after_missing_reason": null,
+    "before": "out_long",
+    "clip": "clip_002",
+    "error_xy_m": [
+      0.15,
+      0.2043349967483055
+    ],
+    "frame": 1323,
+    "margin_m": -1.6291607857209924,
+    "previously_measured_after": "out_long",
+    "reference": "out",
+    "reference_source": "terminal_gt",
+    "split": "val"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_003",
+    "error_xy_m": [
+      0.15,
+      0.2746721236152482
+    ],
+    "frame": 87,
+    "margin_m": 1.0649009035040211,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "serve_gt:returned_after_bounce",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_003",
+    "error_xy_m": [
+      0.15,
+      0.15
+    ],
+    "frame": 164,
+    "margin_m": 3.7284029827666227,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_005",
+    "error_xy_m": [
+      0.15,
+      0.3390565847422168
+    ],
+    "frame": 157,
+    "margin_m": 0.9599818006637039,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "serve_gt:returned_after_bounce",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_006",
+    "error_xy_m": [
+      0.15,
+      0.3571426164308809
+    ],
+    "frame": 109,
+    "margin_m": 1.3463635953114501,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "serve_gt:returned_after_bounce",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_006",
+    "error_xy_m": [
+      0.15,
+      0.17706431810901416
+    ],
+    "frame": 176,
+    "margin_m": 2.507923798596496,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_006",
+    "error_xy_m": [
+      0.15,
+      0.2649491694441705
+    ],
+    "frame": 257,
+    "margin_m": 1.9876802592651424,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_006",
+    "error_xy_m": [
+      0.15,
+      0.1510024980491049
+    ],
+    "frame": 339,
+    "margin_m": 2.1402834782158435,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_006",
+    "error_xy_m": [
+      0.15,
+      0.2869458466595795
+    ],
+    "frame": 464,
+    "margin_m": 1.9150920147652655,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_006",
+    "error_xy_m": [
+      0.15,
+      0.15
+    ],
+    "frame": 545,
+    "margin_m": 2.991777576061701,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_006",
+    "error_xy_m": [
+      0.15,
+      0.5664429500269524
+    ],
+    "frame": 688,
+    "margin_m": 0.9397553343319057,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_007",
+    "error_xy_m": [
+      0.15,
+      0.22800556264752134
+    ],
+    "frame": 159,
+    "margin_m": 1.118933502249388,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "serve_gt:returned_after_bounce",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_008",
+    "error_xy_m": [
+      0.15,
+      0.2515199346410423
+    ],
+    "frame": 64,
+    "margin_m": 1.765587117295294,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "serve_gt:returned_after_bounce",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_008",
+    "error_xy_m": [
+      0.15,
+      0.21493166309340625
+    ],
+    "frame": 141,
+    "margin_m": 2.2715564500974543,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_008",
+    "error_xy_m": [
+      0.15,
+      0.35732569502838163
+    ],
+    "frame": 247,
+    "margin_m": 0.3292777242910129,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_008",
+    "error_xy_m": [
+      0.15,
+      0.21977363087871327
+    ],
+    "frame": 324,
+    "margin_m": 1.9545828577703799,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_008",
+    "error_xy_m": [
+      0.15,
+      0.2288613753180212
+    ],
+    "frame": 416,
+    "margin_m": 3.0168157638929562,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "train"
+  },
+  {
+    "after": "uncertain",
+    "after_missing_reason": null,
+    "before": "uncertain",
+    "clip": "clip_008",
+    "error_xy_m": [
+      0.15,
+      0.2619701080661448
+    ],
+    "frame": 526,
+    "margin_m": -0.1423387537529978,
+    "previously_measured_after": "uncertain",
+    "reference": "out",
+    "reference_source": "terminal_gt",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_009",
+    "error_xy_m": [
+      0.15,
+      0.3361159250882369
+    ],
+    "frame": 606,
+    "margin_m": 1.5386242177236347,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "serve_gt:returned_after_bounce",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_009",
+    "error_xy_m": [
+      0.15,
+      0.2633331767996565
+    ],
+    "frame": 697,
+    "margin_m": 1.1731107227179138,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_009",
+    "error_xy_m": [
+      0.15,
+      0.15
+    ],
+    "frame": 769,
+    "margin_m": 3.926966175228069,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_009",
+    "error_xy_m": [
+      0.15,
+      0.2974051817873785
+    ],
+    "frame": 882,
+    "margin_m": 1.2734505386927704,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "terminal_gt",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_010",
+    "error_xy_m": [
+      0.15832241730544094,
+      0.3847710975803168
+    ],
+    "frame": 73,
+    "margin_m": 1.313862747643022,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "serve_gt:returned_after_bounce",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_010",
+    "error_xy_m": [
+      0.15,
+      0.15
+    ],
+    "frame": 149,
+    "margin_m": 1.49057636242943,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_010",
+    "error_xy_m": [
+      0.15,
+      0.24078176730667686
+    ],
+    "frame": 294,
+    "margin_m": 2.1227375184814403,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "train"
+  },
+  {
+    "after": "uncertain",
+    "after_missing_reason": null,
+    "before": "out_long",
+    "clip": "clip_010",
+    "error_xy_m": [
+      0.9004801917003339,
+      12.692345803636998
+    ],
+    "frame": 452,
+    "margin_m": -3.980387989048491,
+    "previously_measured_after": "uncertain",
+    "reference": "out",
+    "reference_source": "terminal_gt",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_011",
+    "error_xy_m": [
+      0.15,
+      0.25824754098093844
+    ],
+    "frame": 536,
+    "margin_m": 0.6966261138904534,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_011",
+    "error_xy_m": [
+      0.15,
+      0.15
+    ],
+    "frame": 603,
+    "margin_m": 2.3842058782021693,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_011",
+    "error_xy_m": [
+      0.15,
+      0.2171006819219809
+    ],
+    "frame": 762,
+    "margin_m": 1.9930303430023355,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_011",
+    "error_xy_m": [
+      0.15,
+      0.15
+    ],
+    "frame": 847,
+    "margin_m": 2.0894695204082034,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_011",
+    "error_xy_m": [
+      0.2334339580707347,
+      0.7030006578341764
+    ],
+    "frame": 967,
+    "margin_m": 4.318251678552371,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_012",
+    "error_xy_m": [
+      0.15,
+      0.2337095093961704
+    ],
+    "frame": 615,
+    "margin_m": 2.056372279413014,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "serve_gt:returned_after_bounce",
+    "split": "val"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_012",
+    "error_xy_m": [
+      0.15,
+      0.215288540410209
+    ],
+    "frame": 689,
+    "margin_m": 0.46738778174662043,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "val"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_012",
+    "error_xy_m": [
+      0.15,
+      0.23281136647551398
+    ],
+    "frame": 774,
+    "margin_m": 3.20006137947526,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "val"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_013",
+    "error_xy_m": [
+      0.15,
+      0.2565833820113413
+    ],
+    "frame": 184,
+    "margin_m": 0.6807448307351672,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "serve_gt:returned_after_bounce",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_013",
+    "error_xy_m": [
+      0.15,
+      0.15
+    ],
+    "frame": 265,
+    "margin_m": 2.1634700685876074,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_014",
+    "error_xy_m": [
+      0.15,
+      0.26429438202162897
+    ],
+    "frame": 131,
+    "margin_m": 0.938346142943668,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "serve_gt:returned_after_bounce",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_014",
+    "error_xy_m": [
+      0.15,
+      0.2085176841500169
+    ],
+    "frame": 254,
+    "margin_m": 2.9465226149872876,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_015",
+    "error_xy_m": [
+      0.15,
+      0.21739256888842226
+    ],
+    "frame": 570,
+    "margin_m": 0.767301107594554,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "serve_gt:returned_after_bounce",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_015",
+    "error_xy_m": [
+      0.1622342325257573,
+      0.32173120473172667
+    ],
+    "frame": 646,
+    "margin_m": 0.7729403370216229,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_016",
+    "error_xy_m": [
+      0.15,
+      0.18640762343120987
+    ],
+    "frame": 675,
+    "margin_m": 1.6437856896855914,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "serve_gt:returned_after_bounce",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_016",
+    "error_xy_m": [
+      0.15,
+      0.32881745647948185
+    ],
+    "frame": 762,
+    "margin_m": 2.14832802574247,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_016",
+    "error_xy_m": [
+      0.15,
+      0.15
+    ],
+    "frame": 846,
+    "margin_m": 0.7900853881630644,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "train"
+  },
+  {
+    "after": "out_wide",
+    "after_missing_reason": null,
+    "before": "out_wide",
+    "clip": "clip_016",
+    "error_xy_m": [
+      0.15,
+      0.15
+    ],
+    "frame": 1011,
+    "margin_m": -0.6370613520502276,
+    "previously_measured_after": "out_wide",
+    "reference": "out",
+    "reference_source": "terminal_gt",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_017",
+    "error_xy_m": [
+      0.15,
+      0.32480609318520354
+    ],
+    "frame": 181,
+    "margin_m": 1.7576545460130375,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "serve_gt:returned_after_bounce",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_017",
+    "error_xy_m": [
+      0.15,
+      0.43806418733622027
+    ],
+    "frame": 254,
+    "margin_m": 2.259822877408919,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "terminal_gt",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_018",
+    "error_xy_m": [
+      0.15,
+      0.3204009422769287
+    ],
+    "frame": 175,
+    "margin_m": 1.9685656741687576,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "serve_gt:returned_after_bounce",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_018",
+    "error_xy_m": [
+      0.15,
+      0.18825642580003152
+    ],
+    "frame": 251,
+    "margin_m": 0.3414280381914111,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "terminal_gt",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_020",
+    "error_xy_m": [
+      0.15,
+      0.3809093573082156
+    ],
+    "frame": 112,
+    "margin_m": 1.7897241562928081,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "serve_gt:returned_after_bounce",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_020",
+    "error_xy_m": [
+      0.15,
+      0.15
+    ],
+    "frame": 178,
+    "margin_m": 3.4959097483107064,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_020",
+    "error_xy_m": [
+      0.15,
+      0.26243740264736737
+    ],
+    "frame": 331,
+    "margin_m": 0.9654556721770261,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_020",
+    "error_xy_m": [
+      0.15,
+      0.15
+    ],
+    "frame": 407,
+    "margin_m": 3.869382504709162,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_020",
+    "error_xy_m": [
+      0.15,
+      0.6488823597597055
+    ],
+    "frame": 547,
+    "margin_m": 1.038535119110319,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "terminal_gt",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_021",
+    "error_xy_m": [
+      0.15,
+      0.31635215062412153
+    ],
+    "frame": 113,
+    "margin_m": 1.351679322753986,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "serve_gt:returned_after_bounce",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_021",
+    "error_xy_m": [
+      0.15,
+      0.437648931506781
+    ],
+    "frame": 191,
+    "margin_m": 2.7593600578545936,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_021",
+    "error_xy_m": [
+      0.15,
+      0.15
+    ],
+    "frame": 270,
+    "margin_m": 1.1405217677353714,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "train"
+  },
+  {
+    "after": "out_wide",
+    "after_missing_reason": null,
+    "before": "out_wide",
+    "clip": "clip_021",
+    "error_xy_m": [
+      0.15,
+      0.1958198421497989
+    ],
+    "frame": 424,
+    "margin_m": -2.6978142448845124,
+    "previously_measured_after": "out_wide",
+    "reference": "out",
+    "reference_source": "terminal_gt",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_022",
+    "error_xy_m": [
+      0.15,
+      0.2048232031297178
+    ],
+    "frame": 598,
+    "margin_m": 0.8263652617065714,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "serve_gt:returned_after_bounce",
+    "split": "val"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_022",
+    "error_xy_m": [
+      0.15,
+      0.29907599817192004
+    ],
+    "frame": 688,
+    "margin_m": 1.4343822590914193,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "val"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_022",
+    "error_xy_m": [
+      0.15,
+      0.15
+    ],
+    "frame": 803,
+    "margin_m": 2.929651197641117,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "val"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_023",
+    "error_xy_m": [
+      0.15,
+      0.19962792811271043
+    ],
+    "frame": 916,
+    "margin_m": 0.9582752425565977,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "serve_gt:returned_after_bounce",
+    "split": "val"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_023",
+    "error_xy_m": [
+      0.15,
+      0.38619609727076654
+    ],
+    "frame": 996,
+    "margin_m": 2.8951830741667974,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "val"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_023",
+    "error_xy_m": [
+      0.15,
+      0.15
+    ],
+    "frame": 1068,
+    "margin_m": 2.242924852118503,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "val"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_023",
+    "error_xy_m": [
+      0.15,
+      0.15
+    ],
+    "frame": 1346,
+    "margin_m": 3.970693720319536,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "val"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_023",
+    "error_xy_m": [
+      0.15,
+      0.1501947538181655
+    ],
+    "frame": 1464,
+    "margin_m": 1.9776591984286154,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "val"
+  },
+  {
+    "after": "out_long",
+    "after_missing_reason": null,
+    "before": "out_long",
+    "clip": "clip_023",
+    "error_xy_m": [
+      0.15,
+      0.19183768797268624
+    ],
+    "frame": 1587,
+    "margin_m": -2.5168802057697834,
+    "previously_measured_after": "out_long",
+    "reference": "out",
+    "reference_source": "terminal_gt",
+    "split": "val"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "uncertain",
+    "clip": "clip_024",
+    "error_xy_m": [
+      0.15,
+      0.5544267601959791
+    ],
+    "frame": 238,
+    "margin_m": 0.5253301911721804,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "serve_gt:visual_ace",
+    "split": "val"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_025",
+    "error_xy_m": [
+      0.15,
+      0.24260698356813817
+    ],
+    "frame": 144,
+    "margin_m": 1.982794663193673,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "serve_gt:returned_after_bounce",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_025",
+    "error_xy_m": [
+      0.15,
+      0.35985570755121943
+    ],
+    "frame": 220,
+    "margin_m": 1.307360501947524,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_025",
+    "error_xy_m": [
+      0.15,
+      0.2599855039327474
+    ],
+    "frame": 300,
+    "margin_m": 1.0616781645708948,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "train"
+  },
+  {
+    "after": "uncertain",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_026",
+    "error_xy_m": [
+      0.15,
+      0.1922413632556929
+    ],
+    "frame": 852,
+    "margin_m": null,
+    "previously_measured_after": "uncertain",
+    "reference": "in",
+    "reference_source": "serve_gt:returned_after_bounce",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_026",
+    "error_xy_m": [
+      0.15,
+      0.1865611811152371
+    ],
+    "frame": 950,
+    "margin_m": 0.44353707622513705,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "train"
+  },
+  {
+    "after": "out_wide",
+    "after_missing_reason": null,
+    "before": "out_wide",
+    "clip": "clip_026",
+    "error_xy_m": [
+      0.15,
+      0.20304005718391888
+    ],
+    "frame": 1020,
+    "margin_m": -0.6639338820597377,
+    "previously_measured_after": "out_wide",
+    "reference": "out",
+    "reference_source": "terminal_gt",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_029",
+    "error_xy_m": [
+      0.15,
+      0.17678690731211325
+    ],
+    "frame": 529,
+    "margin_m": 1.9528261789546746,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "val"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_029",
+    "error_xy_m": [
+      0.17170402753393177,
+      0.20991670270577442
+    ],
+    "frame": 679,
+    "margin_m": 2.155873251039747,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "val"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_029",
+    "error_xy_m": [
+      0.15,
+      0.214648280724107
+    ],
+    "frame": 774,
+    "margin_m": 4.426528865315713,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "val"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_029",
+    "error_xy_m": [
+      0.5758875005678243,
+      0.964621759201815
+    ],
+    "frame": 899,
+    "margin_m": 3.4275915080652717,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "terminal_gt",
+    "split": "val"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_030",
+    "error_xy_m": [
+      0.15,
+      0.29947907497319504
+    ],
+    "frame": 151,
+    "margin_m": 2.0333966963353043,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "serve_gt:returned_after_bounce",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_030",
+    "error_xy_m": [
+      0.15,
+      0.1613924864541122
+    ],
+    "frame": 279,
+    "margin_m": 2.1491001845696167,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_030",
+    "error_xy_m": [
+      0.15,
+      0.34077135098975425
+    ],
+    "frame": 382,
+    "margin_m": 1.4650323330023913,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "terminal_gt",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_031",
+    "error_xy_m": [
+      0.15,
+      0.4415410741735101
+    ],
+    "frame": 147,
+    "margin_m": 1.2302526517348933,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "serve_gt:returned_after_bounce",
+    "split": "train"
+  },
+  {
+    "after": "out_long",
+    "after_missing_reason": null,
+    "before": "uncertain",
+    "clip": "clip_031",
+    "error_xy_m": [
+      0.15,
+      0.26059872034650367
+    ],
+    "frame": 202,
+    "margin_m": -0.4712993321970854,
+    "previously_measured_after": "out_long",
+    "reference": "out",
+    "reference_source": "terminal_gt",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_032",
+    "error_xy_m": [
+      0.15,
+      0.3351925678141888
+    ],
+    "frame": 135,
+    "margin_m": 1.3755880094939932,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "serve_gt:returned_after_bounce",
+    "split": "val"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_032",
+    "error_xy_m": [
+      0.15,
+      0.15
+    ],
+    "frame": 217,
+    "margin_m": 1.8543047449755266,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "val"
+  },
+  {
+    "after": "not_applicable",
+    "after_missing_reason": "trajectory_residual_too_large",
+    "before": "out_long",
+    "clip": "clip_032",
+    "error_xy_m": null,
+    "frame": 329,
+    "margin_m": null,
+    "previously_measured_after": "not_applicable",
+    "reference": "out",
+    "reference_source": "terminal_gt",
+    "split": "val"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_033",
+    "error_xy_m": [
+      0.15,
+      0.3243485951040191
+    ],
+    "frame": 106,
+    "margin_m": 0.6969011484916022,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "serve_gt:returned_after_bounce",
+    "split": "val"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_033",
+    "error_xy_m": [
+      0.15,
+      0.38493428197933804
+    ],
+    "frame": 175,
+    "margin_m": 3.351582597624729,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "val"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_033",
+    "error_xy_m": [
+      0.15,
+      0.3638968140603385
+    ],
+    "frame": 250,
+    "margin_m": 0.40580628400799823,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "val"
+  },
+  {
+    "after": "uncertain",
+    "after_missing_reason": null,
+    "before": "uncertain",
+    "clip": "clip_033",
+    "error_xy_m": [
+      0.15,
+      0.284319345215312
+    ],
+    "frame": 338,
+    "margin_m": 0.050099535713319904,
+    "previously_measured_after": "uncertain",
+    "reference": "in",
+    "reference_source": "terminal_gt",
+    "split": "val"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_034",
+    "error_xy_m": [
+      0.15,
+      0.1666893138492088
+    ],
+    "frame": 454,
+    "margin_m": 1.649722780787061,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "serve_gt:returned_after_bounce",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_034",
+    "error_xy_m": [
+      0.15,
+      0.41432308533655104
+    ],
+    "frame": 546,
+    "margin_m": 1.505697161284235,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_034",
+    "error_xy_m": [
+      0.15,
+      0.24659259105989023
+    ],
+    "frame": 619,
+    "margin_m": 1.819160865629406,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_034",
+    "error_xy_m": [
+      0.15,
+      0.39570570327967775
+    ],
+    "frame": 724,
+    "margin_m": 1.6713381617360565,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_034",
+    "error_xy_m": [
+      0.15,
+      0.15184480121377086
+    ],
+    "frame": 800,
+    "margin_m": 2.553651460750867,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_034",
+    "error_xy_m": [
+      0.15,
+      0.2677389967307754
+    ],
+    "frame": 940,
+    "margin_m": 1.2505216181771037,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_035",
+    "error_xy_m": [
+      0.15,
+      0.3338811610498482
+    ],
+    "frame": 1741,
+    "margin_m": 2.0222046045141124,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "serve_gt:returned_after_bounce",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_035",
+    "error_xy_m": [
+      0.25812952617634805,
+      0.6370249308013904
+    ],
+    "frame": 1819,
+    "margin_m": 2.4857169072470326,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_036",
+    "error_xy_m": [
+      0.15,
+      0.29010707744219166
+    ],
+    "frame": 140,
+    "margin_m": 1.3239081145651874,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "serve_gt:returned_after_bounce",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_036",
+    "error_xy_m": [
+      0.15,
+      0.3446078981688372
+    ],
+    "frame": 217,
+    "margin_m": 2.3215496377483418,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "train"
+  },
+  {
+    "after": "out_long",
+    "after_missing_reason": null,
+    "before": "out_long",
+    "clip": "clip_036",
+    "error_xy_m": [
+      0.15,
+      0.4483101954397097
+    ],
+    "frame": 310,
+    "margin_m": -1.3321806521479078,
+    "previously_measured_after": "out_long",
+    "reference": "out",
+    "reference_source": "terminal_gt",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_038",
+    "error_xy_m": [
+      0.15,
+      0.29213839396958596
+    ],
+    "frame": 76,
+    "margin_m": 1.8340317778834612,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "serve_gt:returned_after_bounce",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_038",
+    "error_xy_m": [
+      0.15,
+      0.41574595506175005
+    ],
+    "frame": 156,
+    "margin_m": 1.357204841116587,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_039",
+    "error_xy_m": [
+      0.15,
+      0.33077165664616187
+    ],
+    "frame": 750,
+    "margin_m": 4.400161422256492,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "train"
+  },
+  {
+    "after": "out_wide",
+    "after_missing_reason": null,
+    "before": "out_wide",
+    "clip": "clip_041",
+    "error_xy_m": [
+      0.15,
+      0.33087807633082833
+    ],
+    "frame": 151,
+    "margin_m": -0.19161376098945473,
+    "previously_measured_after": "out_wide",
+    "reference": "out",
+    "reference_source": "serve_gt:selected_visual_observation",
+    "split": "train"
+  },
+  {
+    "after": "uncertain",
+    "after_missing_reason": null,
+    "before": "uncertain",
+    "clip": "clip_041",
+    "error_xy_m": [
+      0.15,
+      0.17347054166319886
+    ],
+    "frame": 552,
+    "margin_m": 0.05936379013935919,
+    "previously_measured_after": "uncertain",
+    "reference": "out",
+    "reference_source": "serve_gt:selected_visual_observation",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_041",
+    "error_xy_m": [
+      0.15,
+      0.5962231494907225
+    ],
+    "frame": 641,
+    "margin_m": 3.8332797728169905,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_042",
+    "error_xy_m": [
+      0.15,
+      0.3926181483482435
+    ],
+    "frame": 102,
+    "margin_m": 1.9304579545405507,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "serve_gt:returned_after_bounce",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_042",
+    "error_xy_m": [
+      0.15,
+      0.28013291682498354
+    ],
+    "frame": 177,
+    "margin_m": 3.0824967811514825,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_042",
+    "error_xy_m": [
+      0.15,
+      0.47487924567292034
+    ],
+    "frame": 261,
+    "margin_m": 1.3593145751562905,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_044",
+    "error_xy_m": [
+      0.15,
+      0.33313459527389816
+    ],
+    "frame": 75,
+    "margin_m": 1.3465168054845535,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "serve_gt:returned_after_bounce",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_044",
+    "error_xy_m": [
+      0.15,
+      0.5993739861400124
+    ],
+    "frame": 268,
+    "margin_m": 4.187648617258202,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "train"
+  },
+  {
+    "after": "uncertain",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_044",
+    "error_xy_m": [
+      0.15,
+      0.7031181651250411
+    ],
+    "frame": 389,
+    "margin_m": 0.5699303717001408,
+    "previously_measured_after": "uncertain",
+    "reference": "in",
+    "reference_source": "terminal_gt",
+    "split": "train"
+  },
+  {
+    "after": "uncertain",
+    "after_missing_reason": null,
+    "before": "uncertain",
+    "clip": "clip_045",
+    "error_xy_m": [
+      0.3757490400436614,
+      0.9227317541413546
+    ],
+    "frame": 185,
+    "margin_m": -0.17501774687963714,
+    "previously_measured_after": "uncertain",
+    "reference": "in",
+    "reference_source": "serve_gt:returned_after_bounce",
+    "split": "val"
+  },
+  {
+    "after": "out_wide",
+    "after_missing_reason": null,
+    "before": "out_wide",
+    "clip": "clip_045",
+    "error_xy_m": [
+      0.15,
+      0.4318936497625011
+    ],
+    "frame": 239,
+    "margin_m": -2.6553393666984744,
+    "previously_measured_after": "out_wide",
+    "reference": "out",
+    "reference_source": "terminal_gt",
+    "split": "val"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_046",
+    "error_xy_m": [
+      0.15,
+      0.23986800991190335
+    ],
+    "frame": 92,
+    "margin_m": 1.341315452145548,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "serve_gt:returned_after_bounce",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_046",
+    "error_xy_m": [
+      0.15,
+      0.15
+    ],
+    "frame": 176,
+    "margin_m": 2.0535789731042304,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_047",
+    "error_xy_m": [
+      0.15,
+      0.3881909283526345
+    ],
+    "frame": 633,
+    "margin_m": 1.4645498857901278,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "serve_gt:returned_after_bounce",
+    "split": "val"
+  },
+  {
+    "after": "out_long",
+    "after_missing_reason": null,
+    "before": "out_long",
+    "clip": "clip_047",
+    "error_xy_m": [
+      0.15,
+      0.15
+    ],
+    "frame": 719,
+    "margin_m": -1.1046708712177842,
+    "previously_measured_after": "out_long",
+    "reference": "out",
+    "reference_source": "terminal_gt",
+    "split": "val"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_049",
+    "error_xy_m": [
+      0.15,
+      0.3719499263014812
+    ],
+    "frame": 929,
+    "margin_m": 4.985654403938543,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "uncertain",
+    "clip": "clip_050",
+    "error_xy_m": [
+      0.15,
+      0.29314916275642183
+    ],
+    "frame": 131,
+    "margin_m": 0.5173782229078073,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "serve_gt:returned_after_bounce",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_050",
+    "error_xy_m": [
+      0.15,
+      0.19113137724168014
+    ],
+    "frame": 200,
+    "margin_m": 3.894177478878222,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_050",
+    "error_xy_m": [
+      0.15,
+      0.2267970244191274
+    ],
+    "frame": 334,
+    "margin_m": 2.8067326598591342,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_050",
+    "error_xy_m": [
+      0.15,
+      0.3800908414971351
+    ],
+    "frame": 416,
+    "margin_m": 2.7916022426486578,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_050",
+    "error_xy_m": [
+      0.15,
+      0.44788459827532784
+    ],
+    "frame": 504,
+    "margin_m": 3.9374080675359786,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_050",
+    "error_xy_m": [
+      0.15,
+      0.18824404022127927
+    ],
+    "frame": 578,
+    "margin_m": 2.7955704017079523,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_051",
+    "error_xy_m": [
+      0.2247118644293776,
+      0.3015348508558675
+    ],
+    "frame": 63,
+    "margin_m": 1.2710848248954534,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "serve_gt:returned_after_bounce",
+    "split": "train"
+  },
+  {
+    "after": "out_long",
+    "after_missing_reason": null,
+    "before": "out_long",
+    "clip": "clip_051",
+    "error_xy_m": [
+      0.15,
+      0.31050095812549927
+    ],
+    "frame": 211,
+    "margin_m": -2.9815016513818278,
+    "previously_measured_after": "out_long",
+    "reference": "out",
+    "reference_source": "terminal_gt",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_052",
+    "error_xy_m": [
+      0.15,
+      0.2661943240865854
+    ],
+    "frame": 75,
+    "margin_m": 1.1392082358308708,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "serve_gt:returned_after_bounce",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_054",
+    "error_xy_m": [
+      0.15,
+      0.2790613711239317
+    ],
+    "frame": 117,
+    "margin_m": 0.4270456159462557,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "serve_gt:returned_after_bounce",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_054",
+    "error_xy_m": [
+      0.15,
+      0.1942102884782423
+    ],
+    "frame": 193,
+    "margin_m": 2.9643939031352473,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_054",
+    "error_xy_m": [
+      0.1675190122727221,
+      0.7419773393084382
+    ],
+    "frame": 290,
+    "margin_m": 2.83012263078067,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_054",
+    "error_xy_m": [
+      0.15,
+      0.5258573122280304
+    ],
+    "frame": 363,
+    "margin_m": 4.634005970394727,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_054",
+    "error_xy_m": [
+      0.15,
+      0.15
+    ],
+    "frame": 523,
+    "margin_m": 1.8400521558420846,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_054",
+    "error_xy_m": [
+      0.15,
+      0.508266544995332
+    ],
+    "frame": 662,
+    "margin_m": 1.223815538282318,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "terminal_gt",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_055",
+    "error_xy_m": [
+      0.2535240304431719,
+      0.2964402600535054
+    ],
+    "frame": 440,
+    "margin_m": 1.6032394574684194,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "serve_gt:returned_after_bounce",
+    "split": "train"
+  },
+  {
+    "after": "not_applicable",
+    "after_missing_reason": "trajectory_ground_contact_unresolved",
+    "before": "uncertain",
+    "clip": "clip_055",
+    "error_xy_m": null,
+    "frame": 579,
+    "margin_m": null,
+    "previously_measured_after": "not_applicable",
+    "reference": "out",
+    "reference_source": "terminal_gt",
+    "split": "train"
+  },
+  {
+    "after": "uncertain",
+    "after_missing_reason": null,
+    "before": "uncertain",
+    "clip": "clip_057",
+    "error_xy_m": [
+      0.15,
+      0.4105208447009247
+    ],
+    "frame": 114,
+    "margin_m": 0.022294350238017374,
+    "previously_measured_after": "uncertain",
+    "reference": "in",
+    "reference_source": "serve_gt:returned_after_bounce",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_058",
+    "error_xy_m": [
+      0.15,
+      0.3176363404228822
+    ],
+    "frame": 558,
+    "margin_m": 1.880430539894172,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_059",
+    "error_xy_m": [
+      0.1721163361397297,
+      0.22956604607384
+    ],
+    "frame": 35,
+    "margin_m": 1.5180267482024763,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "serve_gt:returned_after_bounce",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_059",
+    "error_xy_m": [
+      0.15,
+      0.17857042175454996
+    ],
+    "frame": 223,
+    "margin_m": 3.2480473412423776,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_059",
+    "error_xy_m": [
+      0.2687036036009371,
+      0.4430595717076405
+    ],
+    "frame": 380,
+    "margin_m": 2.4111271769556883,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "terminal_gt",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_060",
+    "error_xy_m": [
+      0.15,
+      0.30571837174112226
+    ],
+    "frame": 36,
+    "margin_m": 1.7188757930809762,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "serve_gt:returned_after_bounce",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_061",
+    "error_xy_m": [
+      0.15,
+      0.4060004425562941
+    ],
+    "frame": 152,
+    "margin_m": 0.8460051166266537,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "serve_gt:returned_after_bounce",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_061",
+    "error_xy_m": [
+      0.15,
+      0.2287143215665308
+    ],
+    "frame": 219,
+    "margin_m": 3.653587414084582,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_062",
+    "error_xy_m": [
+      0.15,
+      0.44533100812534065
+    ],
+    "frame": 112,
+    "margin_m": 1.0253330252631767,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "serve_gt:returned_after_bounce",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_062",
+    "error_xy_m": [
+      0.15,
+      0.21365760376661697
+    ],
+    "frame": 169,
+    "margin_m": 3.438717790211871,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_062",
+    "error_xy_m": [
+      0.15,
+      0.2956730655695804
+    ],
+    "frame": 318,
+    "margin_m": 1.769704786262937,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "terminal_gt",
+    "split": "train"
+  },
+  {
+    "after": "uncertain",
+    "after_missing_reason": null,
+    "before": "uncertain",
+    "clip": "clip_063",
+    "error_xy_m": [
+      0.15483595712845316,
+      0.775518085168408
+    ],
+    "frame": 172,
+    "margin_m": -0.07258426604765802,
+    "previously_measured_after": "uncertain",
+    "reference": "in",
+    "reference_source": "serve_gt:returned_after_bounce",
+    "split": "val"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_065",
+    "error_xy_m": [
+      0.15,
+      0.5343614328239746
+    ],
+    "frame": 167,
+    "margin_m": 1.2287963088400349,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "serve_gt:returned_after_bounce",
+    "split": "train"
+  },
+  {
+    "after": "uncertain",
+    "after_missing_reason": null,
+    "before": "uncertain",
+    "clip": "clip_066",
+    "error_xy_m": [
+      0.27341178813410744,
+      0.5914352575835675
+    ],
+    "frame": 116,
+    "margin_m": -0.08065070361977025,
+    "previously_measured_after": "uncertain",
+    "reference": "in",
+    "reference_source": "serve_gt:returned_after_bounce",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_066",
+    "error_xy_m": [
+      0.15,
+      0.19150268724851977
+    ],
+    "frame": 192,
+    "margin_m": 1.1652457760736934,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_066",
+    "error_xy_m": [
+      0.15,
+      0.6274624266332349
+    ],
+    "frame": 330,
+    "margin_m": 2.7189511818022063,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_066",
+    "error_xy_m": [
+      0.15,
+      0.4005809899832247
+    ],
+    "frame": 408,
+    "margin_m": 2.573933215009568,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "train"
+  },
+  {
+    "after": "out_wide",
+    "after_missing_reason": null,
+    "before": "out_wide",
+    "clip": "clip_066",
+    "error_xy_m": [
+      0.15,
+      0.15
+    ],
+    "frame": 524,
+    "margin_m": -1.1833562214072688,
+    "previously_measured_after": "out_wide",
+    "reference": "out",
+    "reference_source": "terminal_gt",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_067",
+    "error_xy_m": [
+      0.1839156650817667,
+      0.2810568645184449
+    ],
+    "frame": 91,
+    "margin_m": 0.9398973662538431,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "serve_gt:returned_after_bounce",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_067",
+    "error_xy_m": [
+      0.15,
+      0.2700844243995008
+    ],
+    "frame": 192,
+    "margin_m": 3.2958065550673963,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_067",
+    "error_xy_m": [
+      0.17991819210888568,
+      0.6000461585604926
+    ],
+    "frame": 298,
+    "margin_m": 2.4563392409362694,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_068",
+    "error_xy_m": [
+      0.21136941773975093,
+      0.6012432371778326
+    ],
+    "frame": 25,
+    "margin_m": 1.9169078722898485,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "serve_gt:returned_after_bounce",
+    "split": "train"
+  },
+  {
+    "after": "in",
+    "after_missing_reason": null,
+    "before": "in",
+    "clip": "clip_068",
+    "error_xy_m": [
+      0.15,
+      0.2271647193845873
+    ],
+    "frame": 125,
+    "margin_m": 1.5477249835489553,
+    "previously_measured_after": "in",
+    "reference": "in",
+    "reference_source": "returned",
+    "split": "train"
+  },
+  {
+    "after": "out_long",
+    "after_missing_reason": null,
+    "before": "out_long",
+    "clip": "clip_068",
+    "error_xy_m": [
+      0.30694308816047117,
+      3.2205733932547074
+    ],
+    "frame": 360,
+    "margin_m": -4.110823331111425,
+    "previously_measured_after": "out_long",
+    "reference": "out",
+    "reference_source": "terminal_gt",
+    "split": "train"
+  }
+]

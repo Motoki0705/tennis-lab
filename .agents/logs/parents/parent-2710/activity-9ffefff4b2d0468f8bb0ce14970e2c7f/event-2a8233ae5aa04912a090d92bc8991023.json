@@ -1,0 +1,67 @@
+{
+  "record": {
+    "data": {
+      "basis": [],
+      "evaluation": "wait",
+      "inputs": [
+        "83a4ab44161f4d9783b21f807f0ccd60"
+      ],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "W2ターン4の結果が届いた時点",
+          "expected_result": "人間の予算判断（上限の引上げ、配分、条件変更の可否）",
+          "id": "db5cf21046d443e3aafd3a183d45ed73",
+          "instruction": "W2ターン4の結果を受けて、W1・W2・S1・S2の消費と残り見積もり、S1の直射未達、W2のOOM対策の結果を掲示板で人間に一度に質問する",
+          "operation": "continue_ai",
+          "summary": "W2の本番形状SDSの実測を待ち、4手法の生成費用とS1の直射未達を合わせて人間に予算を確認する",
+          "target": "Issue #2710 の生成予算"
+        }
+      ],
+      "reason": "S1は7,000更新・天候箱casterで8光条件中7条件のコート面可視率中央値が1.0、方位0°・高度45°だけ0.0（可視率0.9以上の床点32.9%）で、直射の合格基準に未達。遮蔽は箱の+X側・上端付近（中心中央値(8.99, 3.18, 8.09) m、σ最大0.572 m、opacity 0.827）の浮遊Gaussianで、カメラからはほとんど遮られて見えない位置にある。支柱影の向きと長さは合う（終端差0.05〜0.09 m）。累計0.788 GPU時間、残り1.48〜3.19（中央1.80）時間でS1の残枠0.712時間を超える。本番の30,000更新は残り費用に含まれ、その時点で同じ基準で再判定するのが次の候補だが、4手法の合計が生成上限6 GPU時間を超えるため、人間の予算判断まで本番学習を投入しない。",
+      "recheck_scope": [],
+      "resume_conditions": [
+        "人間が生成予算とS1の配分を回答した"
+      ],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "c50d0be67dee4e19b8bb87e431f8ba5d",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.decide; artifact=decision spec; content_sha256=25d6f343ea6172407cb54c8f3e37da88c63fec46e903d432bf894f96232cf4d1; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "2a8233ae5aa04912a090d92bc8991023",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "9ffefff4b2d0468f8bb0ce14970e2c7f",
+      "delegation": null,
+      "issue": null,
+      "parent": 2710,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-02T13:28:22.580140+00:00"
+      },
+      "recorded_at": "2026-12-02T13:28:22.580159+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

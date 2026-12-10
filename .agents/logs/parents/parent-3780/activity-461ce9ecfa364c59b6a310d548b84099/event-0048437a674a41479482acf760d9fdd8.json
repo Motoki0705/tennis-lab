@@ -1,0 +1,70 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "b380ff630013a1abdf1ce929f1fac350c7aeb5ef9530302021fcc729f8668944",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/3944"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "644aef61d7724ade8fbcc96ab5fa54ad",
+          "instruction": "Execute parent.delegate",
+          "operation": "start_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/3944"
+        }
+      ],
+      "reason": "# 親からの補足（#3944）\n\n- 人間の判断（2026-12-08、親 #3780 の会話）: 「分析DBの値の名前（`adopted_in_v4` など）の改名も含めましょう。」版名はコードにも出力にも残さない方針である。\n- 親が main で数えた目安（正式な洗い出しはやり直す）: `src/tennis_scene/analytics` に `adopted_in_v4` 61か所、`oracle_v4` 9、`v4_clips` 4、`v4_return_orders` 3、`reviewed_v2` 3、`excluded_in_v4` 2、`v4_point_eligibility`・`v4_not_adopted`・`v4_detailed_annotation` 各2、`reference_v1` 6。`clip.v4`・`scored.v4`・`first.v4`・`auto_score.v4` のような名前は、データセットの版か定義の版かを中身から判定する。`src/tennis_web` に `excluded_in_v4`・`adopted_in_v4`・`certain_v4`。DBの移行は17本で、最初の移行に列 `adopted_in_v4` と制約がある。\n- 分類表と対応表をIssueコメントに書いたら、止まらずに実装へ進む。判断がつかない名前だけを `needs_parent` に残す。\n- 並行する変更: 子 #3927 が `src/tennis_scene/analytics/ingest/published_clip.py` の削除と利用箇所の変更を進めている。そのファイルと利用箇所の旧クリップIDの扱いには触れない。子 #3785 のPR #3932 は保管設定とREADMEを変更中。マージ前に最新の main を取り込む。\n- 比較の基準は、作業開始時点の main の変更なしcheckoutで、試合ディレクトリから作った対照とする。固定の過去の基準は使わない。\n- DBの構築は、自分で作ったコンテナとボリュームだけを使い、終了時に片付ける。名前が `tennis-lab-3714` で始まるコンテナとボリュームに触れない。\n- 物理 D: の空きは約 32 GiB、しきい値は 20 GiB。新規の書き込みが 3 GB を超える作業はしない。超える見込みなら実行せずに `needs_parent` で返す。\n- `match_001` のファイルを変更しない（読み取りだけ）。\n- フロントエンドの変更は、名前の置き換えと、それに伴うテスト用データの更新に限る。表示の文言や画面の構成を変える必要が出たら `needs_parent` で返す。\n- 公開リポジトリなので、選手名・ペア名、メールアドレス、ホームディレクトリを含む絶対パスを、PR・コメント・記録・コミットに書かない。\n- 実装PRの本文1行目は `Closes #3944`。記録専用PRを作る場合はknowledgeのノード文書と採番を含め、本文1行目は `Refs #3944, #<実装PR番号>`。本文に「未確認」「未実施」「未検証」「未完了」「未着手」「未実行」や unverified / incomplete を書かない。\n- 待機を宣言した後にpushしない。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "15c822380c884df79ed5cf2dfa9570d6",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=2a5511bfa47655e063941120665412c627e7f4b36c7ac90f4ce3b10310d1edaa; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "0048437a674a41479482acf760d9fdd8",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "461ce9ecfa364c59b6a310d548b84099",
+      "delegation": null,
+      "issue": 3944,
+      "parent": 3780,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-08T06:15:57.026111+00:00"
+      },
+      "recorded_at": "2026-12-08T06:15:57.026133+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

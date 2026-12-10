@@ -1,0 +1,75 @@
+{
+  "record": {
+    "data": {
+      "basis": [],
+      "evaluation": "adopt",
+      "inputs": [
+        "229d0c39f2584d7a86bd3f0318b39113"
+      ],
+      "next_actions": [
+        {
+          "actor": "worker",
+          "conditions": "D0のbranchとHEAD 5259e16a97c0e209626f2d9fe33bee37f94cf7e1を引き継ぐ。srcは変更しない。",
+          "expected_result": "表示経路の診断結果と、Refs #2743の記録専用PR番号・HEAD・実行証拠。",
+          "id": "9d4b09cc5136424792fa479fd6362bff",
+          "instruction": "rendererとBlender exportで±π境界・quaternion符号・頂点補間による見かけの急変と消失を確認し、D0のknowledge記録専用PRを作る。",
+          "operation": "continue_ai",
+          "summary": "D0の表示経路の追加診断とknowledge記録PR",
+          "target": "#2743 primary"
+        },
+        {
+          "actor": "worker",
+          "conditions": "#2798・#2803の対象ファイル、renderer・Blender export・標準pipelineの組込は変更しない。",
+          "expected_result": "readyの実装PR番号・HEAD・検証結果。",
+          "id": "f717cb032beb4bafaee6dafa5ad3645c",
+          "instruction": "player_motion_refinement・RefinedPlayerMotion・A1/A2/C1/C2・人工破損harnessを実装し、テスト付きのPRを作る。",
+          "operation": "start_ai",
+          "summary": "player_motion_refinementの実装PR",
+          "target": "#2743 impl"
+        }
+      ],
+      "reason": "D0は受入可能。validation 11 clipで、0.20秒以内の補完候補は24区間・86 frameですべて身体配置の棄却（root・heading有効）。物理的な急変候補12件は判定保留、最終headingと幾何参照の差は中央値4.59°・P95 17.45°。CPUでのmesh再生成は確認済み、計算量は小さい。B1は#2742の上流結果を待って保留する。 改善の余地は小さいが、合意どおりE0〜E5の比較は安価に実行できる。表示経路（±π境界252件、Blenderの頂点補間）が利用者の見た急変・消失の原因になり得る点は未確認なので、D0の追加診断として確かめる。D0記録と実装は目的が異なるため別PRに分ける。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "c25de51a70aa4d429e36173602e4f04f",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.decide; artifact=decision spec; content_sha256=86c67e7d4fc5626a88678ca8b1903a20c29d4b09089494328455ec4a978170f1; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "a36a6b603eda4f9fa8a2d6eceb6c06c8",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "f8db6aa843f6452caf77667d5b903ef8",
+      "delegation": null,
+      "issue": null,
+      "parent": 2743,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-11-29T04:06:47.623197+00:00"
+      },
+      "recorded_at": "2026-11-29T04:06:47.623220+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

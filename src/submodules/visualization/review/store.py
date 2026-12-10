@@ -20,6 +20,7 @@ from src.submodules.visualization.review.geometry import placed_vertices
 from src.tennis_scene.pipeline.storage.codec import unpack_value
 from src.tennis_scene.pipeline.storage.scene_index import (
     assert_current_component_lineage,
+    has_scene_index_schema,
     read_component_descriptor,
 )
 from src.utils.checksum import dual_sha256
@@ -50,7 +51,7 @@ class PoseReviewStore:
         index = self.root / "scene.json"
         self.index_hash = dual_sha256(index)
         self.document: dict[str, Any] = json.loads(index.read_text())
-        if self.document["schema"] != "tennis_scene_index_v1":
+        if not has_scene_index_schema(self.document):
             raise ValueError("Unsupported scene index schema")
         source = self.document["source"]
         self.videos = {video["camera_id"]: video for video in source["videos"]}

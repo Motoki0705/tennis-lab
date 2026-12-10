@@ -1,7 +1,7 @@
-import type { FilterKey } from "./explorer";
+import type { AnyFilterKey } from "./explorer";
 
 /** Display names for the conditions; URL keys and stored values stay raw. */
-export const FILTER_LABELS: Record<FilterKey, string> = {
+export const FILTER_LABELS: Record<AnyFilterKey, string> = {
   task: "タスク",
   query: "検索語",
   status: "状態",
@@ -9,7 +9,18 @@ export const FILTER_LABELS: Record<FilterKey, string> = {
   tag: "タグ",
   issue: "Issue",
   paper: "関連論文",
+  paperTier: "区分",
 };
+
+const PAPER_TIER_LABELS: ReadonlyMap<string, string> = new Map([
+  ["human", "人間承認"],
+  ["unverified", "未認証"],
+]);
+
+/** Unknown paper tiers are shown verbatim instead of being mapped. */
+export function paperTierLabel(tier: string): string {
+  return PAPER_TIER_LABELS.get(tier) ?? tier;
+}
 
 /**
  * Statuses defined by the knowledge node format, in workflow order. A Map, not

@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import { metricCellKey, playerSubject, subjectPlayer, type MetricSubject } from "./metric-subject";
 
 import type {
-  MatchDetail, MetricCell, MetricEvidence, MetricUnit, PracticalMetricEvidence, ServeAnalysis, ServeAnalysisCondition,
+  MatchDetail, MetricCell, MetricEvidence, MetricUnit, PracticalMetricEvidence, PracticalSource, ServeAnalysis, ServeAnalysisCondition,
   ServeAnalysisMetricId, ServeAnalysisRow, ServeCourse, ServePointOutcome, ServeSide, ServeType,
 } from "./types";
 
@@ -56,6 +56,48 @@ const METRIC_IDS = Object.keys(SERVE_METRIC_UNITS);
 const TEAM_IDS = ["A", "B"] as const;
 const RESULTS = ["in", "fault", "let"] as const;
 const nonempty = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0;
+
+function checkPracticalPopulation(
+  rows: ServeAnalysisRow[], subject: MetricSubject, spec: ServeMetricSpec, evidence: PracticalMetricEvidence,
+) {
+  const player = subjectPlayer(subject);
+  let candidates = 0, denominator = 0, numerator = 0, measurement = 0, estimated = 0;
+  const sources: Partial<Record<PracticalSource, number>> = {};
+  for (const row of rows) {
+    const population = row.practicalPopulation;
+    if (!population) continue;
+    candidates++;
+    if (population.result === "let" || population.serveSide !== spec.bins.serve_side
+      || population.pointOutcome !== spec.bins.point_outcome
+      || (player === null ? population.serverTeam !== subject : population.playerId !== player)) continue;
+    const used = new Set(population.resultSources);
+    if (spec.id === "serve.course_share") {
+      if (row.practicalCourse === null) continue;
+      row.practicalCourseSources.forEach((source) => used.add(source));
+      numerator += Number(row.practicalCourse === spec.bins.serve_course);
+    } else {
+      if (population.result === null) continue;
+      if (spec.id === "serve.type_share") {
+        if (population.serveType === null) continue;
+        numerator += Number(population.serveType === spec.bins.serve_type);
+      } else {
+        if (population.speedKmh === null) continue;
+        population.speedSources.forEach((source) => used.add(source));
+        numerator++;
+        measurement += population.speedKmh;
+      }
+    }
+    denominator++;
+    estimated += Number(used.size > 0);
+    for (const source of used) sources[source] = (sources[source] ?? 0) + 1;
+  }
+  if (evidence.candidateCount !== candidates || evidence.denominator !== denominator || evidence.numerator !== numerator
+    || evidence.estimatedCount !== estimated || !isDeepStrictEqual(evidence.bySource, sources)
+    || (spec.id === "serve.mean_speed" && denominator > 0
+      && Math.abs((evidence.measurementSum ?? -1) - measurement) > 1e-9 * Math.max(1, measurement))) {
+    throw new Error(`Serve rows disagree with the practical ${spec.id} of ${subject} under ${serveConditionKey(spec.bins)}.`);
+  }
+}
 
 function checkFact(row: ServeAnalysisRow, field: string, value: unknown, reason: unknown, present: boolean) {
   if (value === null ? !nonempty(reason) : !present || reason !== null) {
@@ -148,8 +190,12 @@ export function checkServeAnalysis(match: MatchDetail, analysis: ServeAnalysis):
       throw new Error(`Invalid evidence for serve metric ${key}.`);
     }
     // The backend's candidate count includes every serve, even those outside this condition and lets.
-    if (evidence.candidateCount !== analysis.serves.length) {
-      throw new Error(`Serve metric ${key} counts ${evidence.candidateCount} candidates but the API returned ${analysis.serves.length} rows.`);
+    const strictCount = analysis.serves.filter((row) => row.strictCandidate !== false).length;
+    if (evidence.candidateCount !== strictCount) {
+      throw new Error(`Serve metric ${key} counts ${evidence.candidateCount} candidates but the API returned ${strictCount} strict rows.`);
+    }
+    if (evidence.practical.version === "ledger_practical.v2") {
+      checkPracticalPopulation(analysis.serves, subject, spec, evidence.practical);
     }
     cells.delete(key);
     return { value, evidence: { ...evidence, practical: evidence.practical } };

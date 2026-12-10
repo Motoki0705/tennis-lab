@@ -1,0 +1,73 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "4a423ace75a21c379c92f96060d6fa9b5d662fe7e0feda150b5670da16957397",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/4068"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "043ca4d89b494297a92e767ac0c4ef2c",
+          "instruction": "Execute parent.delegate",
+          "operation": "continue_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/4068"
+        }
+      ],
+      "reason": "HF取得は現在約8MB/sで通るため追加試行を許可し、取得を#4068に一本化する",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "7a3b15913a8a4d8daab4d723d0524221",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=c4109336c5dccd3c9314ef6ae21de4b82439de150f6ef07f8e1abbccd04bdaea; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "b0cdbeeed4a64e85a9d36a20cd42ba17",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "bc3ca6cee0634d81a2997689bdb261fe",
+      "delegation": {
+        "key": "d-5dbe96f523f843d0a738473e04b3a9c7",
+        "turn": 4
+      },
+      "issue": 4068,
+      "parent": 3911,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-09T14:52:14.666822+00:00"
+      },
+      "recorded_at": "2026-12-09T14:52:14.666837+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

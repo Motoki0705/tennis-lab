@@ -1,0 +1,70 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "5fb27ab2987e6825f8e321e28ed11464eb62f2b1169d61147fa5cb33f78435d3",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/3780"
+        }
+      ],
+      "evaluation": "adopt",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "53202ecc9bea4abe9f1b2b0065d6e4ac",
+          "instruction": "Execute parent.merge-continue",
+          "operation": "resume",
+          "summary": "parent.merge-continue",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/3780, https://github.com/Motoki0705/tennis-lab/pull/4193"
+        }
+      ],
+      "reason": "PR #4193 B1 (confirm_fix) — 注釈ワーカーは Landlock で作業ディレクトリ・入力・実行環境以外を読めなくなり、加えて Codex の権限設定で注釈コマンドの外部接続を禁じた（制限できない環境では起動前に失敗する）。人の判断（2026-12-11）で Terra は今回不採用となり、試合入口の選択肢から外して起動前に拒否するようにした。既定は gpt-6.2-sol。Terra の2回の実行は不採用の理由を添えた診断記録に改め、#4182 の比較入力は旧来・gpt-6.1-sol・隔離版 gpt-6.2-sol の3種で確定した。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "7393a48de06d41f0a3eeeb1275094741",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.merge-continue; artifact=operation judgement; content_sha256=f96c91bab723c35b0fa93d00b3e48831c29b0312076d25db1a34fe1f349de812; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "0b56b69cd2054a049ad7412cb06a8429",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "feca09ebff4e4bcd8a6d7861af264c34",
+      "delegation": null,
+      "issue": null,
+      "parent": 3780,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-10T16:24:46.376062+00:00"
+      },
+      "recorded_at": "2026-12-10T16:24:46.376080+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

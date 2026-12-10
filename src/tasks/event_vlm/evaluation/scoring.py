@@ -32,6 +32,7 @@ from ..contact_tool import (
     TOOL_OPEN,
     ContactToolError,
     parse_contact_tool,
+    unique_json_keys,
 )
 
 Engine = Literal["transformers", "vllm"]
@@ -145,18 +146,9 @@ class Prediction:
     parse_error_reason: str | None = field(default=None, compare=False)
 
 
-def _unique_keys(items: list[tuple[str, Any]]) -> dict[str, Any]:
-    result: dict[str, Any] = {}
-    for key, value in items:
-        if key in result:
-            raise ValueError(f"Repeated JSON key: {key}")
-        result[key] = value
-    return result
-
-
 def parse_prediction(text: str) -> Prediction:
     try:
-        value = json.loads(text, object_pairs_hook=_unique_keys)
+        value = json.loads(text, object_pairs_hook=unique_json_keys)
     except (ValueError, RecursionError):
         return Prediction("parse_error", parse_error_reason="invalid_json")
     if not isinstance(value, dict):

@@ -167,7 +167,7 @@ class Schedule:
             raise DispatcherError(
                 "schedule_exists",
                 "dispatcher/schedule.json already exists.",
-                "Use `spin ops status dispatcher` to inspect the existing installation.",
+                "Use `tl dispatcher status` to inspect the existing installation.",
                 state_path="dispatcher/schedule.json",
             )
         self.write(

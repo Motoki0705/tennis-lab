@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from src.tennis_scene.match_layout import MatchLayout
 from src.tennis_scene.pipeline.contracts import ClipSource
 from src.tennis_scene.pipeline.orchestration.source import build_clip_source
 from src.utils.checksum import dual_sha256
@@ -51,6 +52,13 @@ class DatasetClipInputs:
     def clip_dir(self) -> Path:
         return self.manifest_path.parent
 
+    @property
+    def scene_dir(self) -> Path:
+        layout = MatchLayout(self.clip_dir.parent.parent)
+        root = layout.clip_scene_dir(self.record.clip_name)
+        layout.relative(root)
+        return root
+
 
 @dataclass(frozen=True)
 class PreparedDatasetClip:
@@ -58,62 +66,42 @@ class PreparedDatasetClip:
     media: SourceInputs
 
 
-def prepare_video_inputs(dataset_dir: Path, video_id: str,
-                         clip_ids: Sequence[str] | None = None) -> tuple[str, tuple[PreparedDatasetClip, ...]]:
-    """Freeze and validate the whole video selection before creating outputs."""
-    from src.tennis_scene.generate_dataset.manifest import (
-        ClipManifest,
-        load_dataset_manifest,
-        validate_id_component,
-    )
-
-    if not dataset_dir.is_absolute() or dataset_dir.resolve(strict=False) != dataset_dir:
-        raise ValueError("dataset_dir must be an absolute normalized Path from PathResolver.")
-    validate_id_component(video_id, field_name="video_id")
-    dataset = load_dataset_manifest(dataset_dir)
-    selected = (tuple(key for key in sorted(dataset.clips) if dataset.clips[key].video_id == video_id)
-                if clip_ids is None else tuple(clip_ids))
-    if not selected or len(set(selected)) != len(selected):
-        raise ValueError("Video selection must contain nonempty, unique clip IDs")
-    unknown = set(selected) - dataset.clips.keys()
-    if unknown:
-        raise ValueError(f"Unknown clip IDs: {sorted(unknown)}")
-    if any(dataset.clips[key].video_id != video_id for key in selected):
-        raise ValueError("Video selection contains clips from another video")
+def prepare_video_inputs(match_directory: Path, clip_ids: Sequence[str] | None = None
+                         ) -> tuple[PreparedDatasetClip, ...]:
+    """Freeze and validate the whole match selection before creating outputs."""
     prepared = []
-    for key in selected:
-        record = dataset.clips[key]
-        bound = resolve_dataset_clip(dataset_dir, record)
-        manifest = ClipManifest.load(bound.clip_dir)
-        if manifest.dataset_id != dataset.dataset_id:
-            raise ValueError(f"Clip belongs to another dataset: {key}")
+    for record in select_dataset_clips(match_directory, clip_ids):
+        bound = resolve_dataset_clip(match_directory, record)
         if len(set(path.resolve() for path in bound.video_paths)) != len(bound.camera_ids):
-            raise ValueError(f"Camera media must be one-to-one: {key}")
-        media = prepare_clip_source(bound.video_paths, bound.camera_ids, clip_id=key)
+            raise ValueError(f"Camera media must be one-to-one: {record.clip_id}")
+        media = prepare_clip_source(bound.video_paths, bound.camera_ids, clip_id=record.clip_id)
         source = media.source
         if ((source.num_frames, *source.size) != (record.num_frames, record.width, record.height)
                 or abs(source.fps - record.fps) > 1e-6):
-            raise ValueError(f"Actual media timeline disagrees with dataset record: {key}")
+            raise ValueError(f"Actual media timeline disagrees with clip.json: {record.clip_id}")
         bound.snapshot.assert_unchanged()
         prepared.append(PreparedDatasetClip(bound, media))
-    return dataset.dataset_id, tuple(prepared)
+    return tuple(prepared)
 
 
-def select_dataset_clips(dataset_dir: Path, clip_ids: Sequence[str] | None = None) -> tuple[DatasetClipRecord, ...]:
-    """Resolve an explicit dataset selection without constructing any models."""
-    from src.tennis_scene.generate_dataset.manifest import load_dataset_manifest
+def select_dataset_clips(match_directory: Path, clip_ids: Sequence[str] | None = None
+                         ) -> tuple[DatasetClipRecord, ...]:
+    """Resolve an explicit selection of exported clips before loading models."""
+    from src.tennis_scene.generate_dataset.manifest import load_match_clips
 
-    if not dataset_dir.is_absolute() or dataset_dir.resolve(strict=False) != dataset_dir:
-        raise ValueError("dataset_dir must be an absolute normalized Path from PathResolver.")
-    dataset = load_dataset_manifest(dataset_dir)
-    selected = sorted(dataset.clips) if clip_ids is None else list(clip_ids)
-    unknown = [clip_id for clip_id in selected if clip_id not in dataset.clips]
+    if not match_directory.is_absolute() or match_directory.resolve(strict=False) != match_directory:
+        raise ValueError("match_directory must be an absolute normalized Path from PathResolver.")
+    records = load_match_clips(match_directory)
+    selected = tuple(records) if clip_ids is None else tuple(clip_ids)
+    if not selected or len(set(selected)) != len(selected):
+        raise ValueError("Match selection must contain nonempty, unique clip IDs")
+    unknown = set(selected) - records.keys()
     if unknown:
-        raise KeyError(f"clip_id not found in dataset: {unknown[0]!r}")
-    return tuple(dataset.clips[clip_id] for clip_id in selected)
+        raise KeyError(f"Unknown clip IDs: {sorted(unknown)}")
+    return tuple(records[clip_id] for clip_id in selected)
 
 
-def resolve_dataset_clip(dataset_dir: Path, record: DatasetClipRecord) -> DatasetClipInputs:
+def resolve_dataset_clip(match_directory: Path, record: DatasetClipRecord) -> DatasetClipInputs:
     """Bind a manifest and existing media, and pin their hashes before execution.
 
     The record and clip manifest must describe the same timeline. Actual media
@@ -122,7 +110,7 @@ def resolve_dataset_clip(dataset_dir: Path, record: DatasetClipRecord) -> Datase
     """
     from src.tennis_scene.generate_dataset.manifest import ClipManifest
 
-    clip_dir = dataset_dir / record.path
+    clip_dir = match_directory / record.path
     manifest_path = clip_dir / "clip.json"
     if not manifest_path.exists():
         raise FileNotFoundError(f"clip manifest not found: {manifest_path}")

@@ -19,7 +19,7 @@ from typing import Any
 import pytest
 
 from tests.e2e.agents_ops.test_ops_control import (
-    SUPERVISOR,
+    D_CAPACITY,
     ControlEnv,
 )
 from tests.e2e.agents_ops.test_ops_control import (
@@ -413,24 +413,19 @@ def test_running_jobs_and_services_neither_defer_nor_stop_the_update(
 ) -> None:
     state = sync.control.read()
     for unit in (
-        SUPERVISOR,
+        D_CAPACITY,
         "tennis-lab-board-web.service",
         "tennis-lab-cleanup.service",
-        "tennis-lab-ops-report.service",
-        "tennis-lab-dispatch-judgement.service",
+        "tennis-lab-worktree-cleanup.service",
+        "tennis-lab-storage-tier.service",
     ):
         state["units"][unit].update(ActiveState="active", SubState="running")
-    state["dispatcher"].update(
-        enabled=True,
-        active_judgement={"job_id": "j1"},
-        parents=[{"jobs": [{"phase": "running"}]}],
-    )
     sync.control.write(state)
     target = sync.publish({"app.py": "new\n"})
     result = sync.run("fast_forwarded")
     assert result["head_after"] == target == git(sync.repo, "rev-parse", "HEAD")
     assert sync.control.calls() == []
-    assert sync.control.read()["units"][SUPERVISOR]["ActiveState"] == "active"
+    assert sync.control.read()["units"][D_CAPACITY]["ActiveState"] == "active"
     assert not (sync.directory / "resume.json").exists()
     assert not (sync.repo / ".git/ops-code.blocked").exists()
 

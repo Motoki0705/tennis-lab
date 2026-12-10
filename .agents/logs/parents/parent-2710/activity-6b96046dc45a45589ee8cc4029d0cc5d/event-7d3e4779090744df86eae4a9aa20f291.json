@@ -1,0 +1,67 @@
+{
+  "record": {
+    "data": {
+      "basis": [],
+      "evaluation": "wait",
+      "inputs": [
+        "0a4f712eb8954caea3f2438482e54be5"
+      ],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "ssh meiji-ia が通った時点",
+          "expected_result": "Driveに保存済みの入力からLSFのCPU検証を再開できる",
+          "id": "00c0cf3c1b7f433b99e4b3662ab7755b",
+          "instruction": "会話で人間にWindowsのFortiClientでのVPN再接続を依頼し、ssh meiji-ia が通ったらw2担当を再開する",
+          "operation": "continue_ai",
+          "summary": "人間に大学VPNの再接続を依頼し、meiji-iaへの到達を監視する",
+          "target": "meiji-iaへの接続（W2のSDS実行環境）"
+        }
+      ],
+      "reason": "W2の本番SDS入力（4.40 GB）はDriveに保存・照合済みだが、meiji-iaの名前解決に失敗し（大学VPNの切断と見られる）、LSFのジョブを投入できない。VPNの再接続は人間の操作なので、復旧を待つ。手元で進められるW2の段は残っていない。",
+      "recheck_scope": [],
+      "resume_conditions": [
+        "ssh meiji-ia が通るようになったら、w2担当を再開し、Driveに保存済みの入力からLSFのCPU検証→A100の本番形状3更新→本番SDSへ進める"
+      ],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "c50d0be67dee4e19b8bb87e431f8ba5d",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.decide; artifact=decision spec; content_sha256=428c2a286db3a99094f406d8dd7cf63cf11d6fa18702105ff7edf966b170cc4d; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "7d3e4779090744df86eae4a9aa20f291",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "6b96046dc45a45589ee8cc4029d0cc5d",
+      "delegation": null,
+      "issue": null,
+      "parent": 2710,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-04T14:35:52.043645+00:00"
+      },
+      "recorded_at": "2026-12-04T14:35:52.043664+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

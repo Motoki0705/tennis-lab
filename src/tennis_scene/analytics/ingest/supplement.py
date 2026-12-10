@@ -9,9 +9,9 @@ from io import StringIO
 from pathlib import Path
 from typing import Any, Literal, get_args
 
+from src.tennis_scene.analytics.ingest.annotation import SERVE_SUBTYPES
 from src.tennis_scene.analytics.ingest.input_files import decode_json, json_object
 from src.tennis_scene.analytics.ingest.score_adapter import POINT_KEY, ScoredClip
-from src.tennis_scene.analytics.ingest.v4_reader import SERVE_SUBTYPES
 from src.tennis_scene.analytics.metrics import (
     TERMINAL_CAUSES_BY_SOURCE,
     ErrorAssessment,
@@ -259,7 +259,7 @@ def validate_supplement(
         )
     start, end = point.start_frame, point.end_frame
     if any(
-        frame >= scored.v4.clip.num_frames
+        frame >= scored.annotated_clip.clip.num_frames
         for frame in (start, end)
         if frame is not None
     ):
@@ -272,14 +272,14 @@ def validate_supplement(
             (start is not None and event.frame < start)
             or (end is not None and event.frame > end)
         )
-        for event in scored.v4.events
+        for event in scored.annotated_clip.events
     ):
         raise ValueError(
-            f"{point.clip_id}: a manually confirmed point bound excludes an in-point V4 event"
+            f"{point.clip_id}: a manually confirmed point bound excludes an in-point annotated event"
         )
     event_frames = {
         event.source_event_id: event.frame
-        for event in scored.v4.events
+        for event in scored.annotated_clip.events
         if event.in_point and event.subtype in SERVE_SUBTYPES
     }
     frame = -1
@@ -289,7 +289,7 @@ def validate_supplement(
             if new_frame is None or new_frame <= frame:
                 raise ValueError(
                     f"{point.clip_id}: manual attempt {attempt.source_event_id} must reference "
-                    "an in-point V4 serve in frame order"
+                    "an in-point annotated serve in frame order"
                 )
             frame = new_frame
     if not point.serve_attempts:

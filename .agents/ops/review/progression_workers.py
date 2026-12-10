@@ -1,4 +1,4 @@
-"""Creating-worker provenance and explicit continuation after a parent's fixes."""
+"""Creating-worker provenance for a progression and its continuations."""
 
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ def source(
     delegation = task["delegation_id"]
     dispatch = session.row.get("dispatch")
     if dispatch:
-        from dispatcher.supervisor import Supervisor
+        from dispatcher.supervisor import Supervisor, resume_job
 
         jobs = [
             j
@@ -32,7 +32,10 @@ def source(
         if not jobs or any(j["phase"] != "ended" for j in jobs):
             raise ValueError("creating worker termination is unconfirmed")
         job = max(jobs, key=lambda j: j["sequence"])
-        if job.get("cancelled_before_start") or job["delegation_id"] != delegation:
+        if job["delegation_id"] != delegation:
+            raise ValueError("creating worker has no completed current turn")
+        job = resume_job(session.row, job)
+        if job is None:
             raise ValueError("creating worker has no completed current turn")
         directory = Path(job["directory"]) / "runtime"
         runner = Path(job["runner"])
@@ -90,18 +93,24 @@ def bind_creator(
     }
 
 
-def refresh(
-    backend: Any, state: dict[str, Any], prs: list[int] | None, evidence: str
-) -> None:
+def refresh(backend: Any, state: dict[str, Any], prs: list[int] | None) -> None:
     """The owner's explicit continuation may follow a proven same-worker chain."""
     from dispatcher.repairs import register_progression
+    from lib.ops_review import blocker_resolution
     from lib.ops_review.progression_backend import ProgressionGitHub
+    from parent.manual_workers import (
+        cancel_worker_launch,
+        latest_run,
+        repair_for_run,
+        unclaimed_repair,
+    )
     from parent.review_handoff import runner_ended
 
     selected = [
         t
         for t in state["targets"].values()
-        if t["stage"] != "completed" and (prs is None or t["number"] in prs)
+        if t["stage"] not in blocker_resolution.TERMINAL_STAGES
+        and (prs is None or t["number"] in prs)
     ]
     gh = ProgressionGitHub(backend.repo, store=backend.store)
     with backend.store.locked():
@@ -120,10 +129,20 @@ def refresh(
                 or task.get("branch") != target["branch"]
             ):
                 raise ValueError("creating worker identity changed")
+            old, current = worker["delegation_id"], task["delegation_id"]
+            if (
+                old == current
+                and "blocker_resolution" in target
+                and target.get("resume_stage")
+                in blocker_resolution.GATE_STAGES | {"blocker_wait"}
+                and not blocker_resolution.pending(state["review"], target)
+            ):
+                # The parent supplied the remaining dispositions. No worker
+                # is required to finish a turn whose fixes are already known.
+                continue
             original = worker.get("source")
             if not original:
                 raise ValueError("creating worker session provenance is missing")
-            old, current = worker["delegation_id"], task["delegation_id"]
             handoff = task.get("astra_handoff", {})
             migrated = (
                 old == handoff.get("from")
@@ -137,8 +156,20 @@ def refresh(
                     cursor = step["to"]
             if cursor != current:
                 raise ValueError("creating worker continuation lineage is unconfirmed")
+            if worker["kind"] == "manual":
+                directory = latest_run(session, task)
+                reserved = repair_for_run(task, directory)
+                if (
+                    reserved
+                    and unclaimed_repair(task, directory)
+                    and any(
+                        a["id"] == reserved["request"]["repair_id"]
+                        for a in target["attempts"]
+                    )
+                ):
+                    cancel_worker_launch(session, worker["child"], directory)
             runner_ended(session, worker["child"], persist=False)
-            actual = source(session, worker["child"])
+            actual = source(session, worker["child"], allow_failed=True)
             if not migrated and (
                 actual["session_id"] != original["session_id"]
                 or actual["contract"] != original["contract"]
@@ -167,10 +198,3 @@ def refresh(
                     }
                 )
                 target["worker"] = updated
-        if (
-            state["review"]["stage"] == "parent_wait"
-            and state["review"].get("result", {}).get("verdict") == "major"
-        ):
-            session.record_results(
-                sorted({n for t in selected for n in t["issues"]}), evidence
-            )

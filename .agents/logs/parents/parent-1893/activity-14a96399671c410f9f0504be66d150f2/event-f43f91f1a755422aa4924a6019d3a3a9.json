@@ -1,0 +1,85 @@
+{
+  "record": {
+    "data": {
+      "action_id": "7f80aeb709fb4ebab26d95ee498159f7",
+      "auxiliary": {
+        "effective_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "elapsed_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "selected_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "usage": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "wait_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        }
+      },
+      "changes": {
+        "code": "unconfirmed",
+        "conditions": "unconfirmed",
+        "instruction": "unconfirmed",
+        "requirements": "unconfirmed",
+        "verified_scope": "unconfirmed"
+      },
+      "evidence": [
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=parent.review-request; artifact=saved parent verification; content_sha256=86b49f92373aa257057e52f38c943fbbd41074c74b8b2c04f41a7635d448f41d; private evidence"
+        },
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=parent.record-result; artifact=registry task verification and child issue evidence; content_sha256=86b49f92373aa257057e52f38c943fbbd41074c74b8b2c04f41a7635d448f41d; private evidence"
+        }
+      ],
+      "final_report": {
+        "reason": "not a final-report observation",
+        "status": "unavailable"
+      },
+      "observer": "parent_verification",
+      "previous_result_id": null,
+      "repeat": null,
+      "status": "success",
+      "summary": "parent.record-result: PRs=[2034]; - PR #2034 head e94750302c81566f15a468e680a4b8cf316bba14（origin/main から作成、commit 1件）。対象HEADのCI 15件成功（初回は無関係な test_board.py の Herdr 不在で分割7が失敗し、再実行で成功）。",
+      "verifies": [
+        "cd9ee45df0b0441ba70ab63a7a697517"
+      ]
+    },
+    "id": "f43f91f1a755422aa4924a6019d3a3a9",
+    "kind": "result",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "14a96399671c410f9f0504be66d150f2",
+      "delegation": null,
+      "issue": null,
+      "parent": 1893,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": "a97d36cdb0ab4ed4a72148be9ac360ed"
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-11-14T11:58:18.898244+00:00"
+      },
+      "recorded_at": "2026-11-14T11:58:18.898255+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

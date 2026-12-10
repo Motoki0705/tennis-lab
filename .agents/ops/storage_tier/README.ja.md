@@ -45,18 +45,19 @@ hardlinkはD:内またはE:内で使い、D:/E:間では使わない。コピー
 
 ## 常駐入力と未管理のE:参照
 
-`resident_units` にACCAD・samples・smplh・smplxと、
-`data/tennis_multiview/{raw,processed}/meiji_4cam` の両方を宣言する。
-processedには `projects.json` を含む。`resident` 単位として既存の全件SHA-256による
-index・mirror・verify・hydrateを使うが、evictは常に保持し、日次cycleでも削除しない。
-payloadと祖先は実dirとし、他単位と同じsymlink・mount検査を行う。
-tennis_multiview全体のデータセット管理対象化は別タスクのままとする。
+`resident_units` はACCAD・samples・smplh・smplxと `data/tennis_multiview/matches/match_001`
+をD:に常駐させる。映像・注釈・再構成・チェックサムを含む試合全体が1単位で、
+常駐試合を追加するときは試合ディレクトリを宣言する。各単位にはSHA-256による
+index・mirror・verify・hydrateを使う。evictと日次cycleではD:に保持する。
+単位の実体と祖先は実ディレクトリとし、他の単位と同じmount検査を行う。
 
-`unmanaged_data_links` はD:に許すE:参照を明示列挙する。
-tennis_multiviewのraw/processedはD:の実コンテナにし、meiji_4cam以外の列挙した子だけをE:へlinkする。
-`meiji_3cam.tar` のファイル参照も許す。その他の旧トップレベルの対象を含め、正確な一覧は
-[config.toml](config.toml)を正本とする。dataset・常駐・参照の宣言の重複・包含は拒否する。
-新しい2キーを省略した旧custom configも引き続き使える。
+D:・E:ともに `data/tennis_multiview/` の直下は `matches/` のみとする。
+E:の試合は [`match_manifest verify`](../../../src/tennis_scene/README.md#試合内の採用中の再構成)
+で完全性を確認する。E:だけに置く保管映像はE:側のcheckout相当パスにある
+`archive/tennis-recordings/` に収める。この保管先はstorage-tierの走査範囲外になる。
+
+`unmanaged_data_links` はD:に許すE:参照を [config.toml](config.toml) に列挙する。
+dataset・常駐・参照の境界は互いに重複・包含できない。
 
 存在する参照は、link文字列が `Config.mirror / relative_path` の**絶対pathと完全一致**するsymlinkだけを許す。
 相対pathや別表記は拒否する。E:側の対象は存在する通常fileまたは実dirで、祖先のsymlink・入れ子mountも拒否する。
@@ -86,7 +87,7 @@ Git repositoryの同一性は照会成功後、runtime checkoutごとにプロ�
 同じ論理DATA名と正規E:入力を返す。alignmentのscene-root境界とClipSourceの保存もこの契約に従う。
 E:側の参照subtreeからの脱出、宣言外の外部link、不一致、未mount、親pathからの脱出は拒否する。
 解決結果は従来どおりE:の正規pathとし、`PathResolver.relative` で検証済み参照を論理DATA相対名へ戻す。
-Clip Studioの発見・project保存・review CLIはこのAPIを使う。保存名を維持し、合成pipelineの物理workspaceも変えない。通常の実dir/custom DATA rootと他のroleの包含規則は変えない。
+Human Annotationの発見・project保存・review CLIはこのAPIを使う。保存名を維持し、合成pipelineの物理workspaceも変えない。通常の実dir/custom DATA rootと他のroleの包含規則は変えない。
 切替後にconsumerを再開する前に、このレビュー済みruntimeと設定を使う。
 
 Linuxでは `O_PATH|O_NOFOLLOW` のfdからの `readlinkat(fd, "")` でも古いlinkのatimeが動き得る。
@@ -103,7 +104,7 @@ Linuxでは `O_PATH|O_NOFOLLOW` のfdからの `readlinkat(fd, "")` でも古い
 全体scanでtarget検証を省くと不正配置を隠すため、この読取りは省けない。
 
 初回の移行では過去outputsをE:だけに保持し、D:のoutputs rootは空から始める。
-常駐入力をhash照合して取得し、許可したE:参照を作る。Clip Studio利用者と切替中の停止・再開時刻を調整し、
+常駐入力をhash照合して取得し、許可したE:参照を作る。Human Annotation利用者と切替中の停止・再開時刻を調整し、
 D:の元のdata相対pathからraw動画とprocessedの `projects.json` を開けることを確認する。
 移行の容量受入はLinux側の空きを使う。新規起動の可否は
 [物理D:の容量watchdog](../d_capacity/README.md)がWindows側の空きを使って判定する。

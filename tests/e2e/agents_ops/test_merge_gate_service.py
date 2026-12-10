@@ -15,7 +15,7 @@ import pytest
 from tests.e2e.agents_ops.test_parent_session import OPS, ParentEnv, run_git
 from tests.e2e.agents_ops.test_parent_session import parent_env as parent_env
 from tests.e2e.agents_ops.test_progression_cli import prepared, progression_path
-from tests.e2e.agents_ops.test_wait_worker import connected, listening
+from tests.e2e.agents_ops.test_worker_receipt import connected, listening
 from tests.support.agents_ops.model_pins import (
     REVIEW_AGENT,
     REVIEW_FIXED_MODEL,
@@ -70,7 +70,7 @@ with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as channel:
     channel.connect(os.environ["MERGE_GATE_TEST_REVIEW"])
     channel.sendall(b"reviewing")
     assert channel.recv(1) == b"C"
-result = {"verdict": "approve", "summary": "Passed", "major": []}
+result = {"summary": "Passed", "blockers": [], "minors": [], "unchecked": []}
 session = "review-fixture"
 """
 # Both fakes report 6 input tokens, 3 of them cached, and 4 output tokens.
@@ -219,8 +219,6 @@ def review_args(
         *p.review_flags(model),
         "--instruction-file",
         p.note("変更をレビューする。"),
-        "--evidence-file",
-        p.note("現HEADの受入結果を確認した。"),
         "--agent-exec",
         str(runner),
     )
@@ -294,8 +292,6 @@ def test_git_sync_during_merge_wait_neither_stops_the_controller_nor_the_waiter(
                 channel.sendall(b"C")
             with connected(polling) as controller:
                 assert controller.recv(64) == b"waiting"
-                events = json.loads(path.read_text())["events"]
-                after = max((event["id"] for event in events), default=0)
                 with subprocess.Popen(
                     [
                         *dev_command("parent", source=frozen),
@@ -303,11 +299,9 @@ def test_git_sync_during_merge_wait_neither_stops_the_controller_nor_the_waiter(
                         "o/r",
                         "--parent",
                         "1",
-                        "wait-merge",
+                        "receive-worker",
                         "--run-id",
                         result["review_run_id"],
-                        "--after",
-                        str(after),
                         "--timeout",
                         "12",
                     ],
@@ -341,11 +335,9 @@ def test_git_sync_during_merge_wait_neither_stops_the_controller_nor_the_waiter(
                         if waiter.poll() is None:
                             waiter.kill()
             assert waiter.returncode == 0, stdout + stderr
-            assert json.loads(stdout)["events"][-1]["id"] > after
+            assert json.loads(stdout)["event"]["kind"] == "completed"
             joined = json.loads(
-                p.cli(
-                    "wait-merge", "--run-id", result["review_run_id"], "--timeout", "10"
-                ).stdout
+                p.cli("merge-status", "--run-id", result["review_run_id"]).stdout
             )
             assert joined["status"] == "completed", joined
             assert joined["review_usage"]["confirmed_launches"] == 1
@@ -371,9 +363,9 @@ def test_start_failure_is_visible_and_continue_launches_a_fresh_unit(
     result = p.cli(*review_args(p, fake), ok=False)
     assert result.returncode == 2
     assert "injected start failure" in result.stderr
-    paused = json.loads(p.cli("wait-merge", "--timeout", "2").stdout)
-    assert paused["status"] == "parent_wait"
-    assert paused["events"][-1]["reason"] == "controller_start_failed"
+    paused = json.loads(p.cli("receive-worker", "--timeout", "2").stdout)["event"]
+    assert paused["kind"] == "parent_wait"
+    assert paused["reason"] == "controller_start_failed"
     assert not calls.read_text()
     (first,) = launches(p)
     del p.env["MERGE_GATE_TEST_FAIL_START"]
@@ -382,14 +374,14 @@ def test_start_failure_is_visible_and_continue_launches_a_fresh_unit(
         p.cli(
             "merge-continue",
             "--run-id",
-            paused["review_run_id"],
+            paused["run_id"],
             "--instruction-file",
             p.note("実行環境を修復した。"),
             "--wait",
         ).stdout
     )
     assert continued["status"] == "completed", continued
-    assert continued["review_run_id"] == paused["review_run_id"]
+    assert continued["review_run_id"] == paused["run_id"]
     assert len(calls.read_text().splitlines()) == 1
     resumed = launches(p)[-1]
     assert resumed["unit"] != first["unit"]

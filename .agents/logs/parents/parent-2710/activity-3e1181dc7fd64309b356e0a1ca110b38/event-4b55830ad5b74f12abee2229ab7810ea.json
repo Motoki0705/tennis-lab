@@ -1,0 +1,65 @@
+{
+  "record": {
+    "data": {
+      "basis": [],
+      "evaluation": "continue",
+      "inputs": [
+        "49c1a3e5a3b24c4bb80ef3e6264ecb1b"
+      ],
+      "next_actions": [
+        {
+          "actor": "worker",
+          "conditions": "本番再学習は投入しない。比較jobは約60分以内",
+          "expected_result": "リセット前のPSNR差と上空成分数、#3231更新",
+          "id": "b7e9a1c9e662454ebc8fdc5a173635ba",
+          "instruction": "2,000更新時点のPSNRと上空成分を比較、30,000更新の再学習（法線勾配選定なし）を準備のみ",
+          "operation": "continue_ai",
+          "summary": "r3dg担当がリセット前の画質比較を投入し、再学習のjob定義を準備する",
+          "target": "helper r3dg"
+        }
+      ],
+      "reason": "短期診断で上空成分の主因は法線勾配による候補選定と判明した（6,000更新で−96.7%、PSNR差はほぼ0）。ただし比較点がopacityリセット直後なので、リセット前の時点で画質を比べ直す。30,000更新の再学習は人間の回答待ちのため、1条件のjob定義だけ準備する。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "c50d0be67dee4e19b8bb87e431f8ba5d",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.decide; artifact=decision spec; content_sha256=afbe8ba8679c4da3d748e96a12ba2310137fadaa2903d2164ac1999479c45e98; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "4b55830ad5b74f12abee2229ab7810ea",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "3e1181dc7fd64309b356e0a1ca110b38",
+      "delegation": null,
+      "issue": null,
+      "parent": 2710,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-04T23:52:51.647881+00:00"
+      },
+      "recorded_at": "2026-12-04T23:52:51.647901+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

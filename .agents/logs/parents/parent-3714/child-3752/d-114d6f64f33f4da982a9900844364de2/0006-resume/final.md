@@ -1,0 +1,7 @@
+V6 のショット画面で、実用集計が89件を採用した条件の明細を0件に絞っていた不具合を修正しました。ショット・サーブの明細選択に台帳の実用割当を使い、集計との照合を維持しています。
+
+frontend テスト182件、型検査、変更ファイルの ESLint が通過しました。保存済みの V6 API 応答でも、3構成すべてでショット・サーブの明細とセルの照合が通りました。厳格10,060セルと実用差分の SHA-256 を再現した版から、統計コードと OpenAPI に差分はありません。
+
+実装 HEAD は `4057ef0cd8d23c021d67a302e4cf71e52fe953c2`、記録 HEAD は `9d330813103710b4d7be523ff6a37dcf4b8152b5` です。同名テストの収集設定と knowledge の文字数を修正し、構成ごとに世代を分けた V6 検証と最終検査を投入しました。両 PR は結果確認後に作成します。 [検証の引き渡し記録](https://github.com/Motoki0705/tennis-lab/blob/4057ef0cd8d23c021d67a302e4cf71e52fe953c2/outputs/issue-3752/web-retest-handoff.md)
+
+PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"local","job_ids":["20261207T152047Z_2f84f59c13d7_issue-3752-importlib-regression","20261207T152048Z_cdceac230af5_issue-3752-ledger-web-prepush","20261207T152048Z_c60b689bc3ba_issue-3752-isolated-v6-web","20261207T152048Z_c1e02faf390d_issue-3752-isolated-legacy-auto","20261207T152049Z_6ba2f7ef2fc2_issue-3752-knowledge-final-repro","20261207T152049Z_cc42f6c85317_issue-3752-knowledge-final-checks"]},"pr":null,"head":"4057ef0cd8d23c021d67a302e4cf71e52fe953c2","verification":[{"status":"passed","summary":"frontendテスト182件、型検査、変更ファイルのESLintに合格した。"},{"status":"passed","summary":"保存済みV6の3構成で、各1,470ショットセル・144サーブセルを変更後のfrontendで明細と照合した。"},{"status":"passed","summary":"importlibモードで、収集エラーに関係した同名ファイル4本から70ケースを収集した。"},{"status":"passed","summary":"前実装HEAD 1068924800bdabd5e4c2bb87de72a712daec2c61 で厳格10,060セルと実用差分のSHA-256を再現し、規約検査418件に合格した。統計とWeb backendのコード差分は0。"}]}

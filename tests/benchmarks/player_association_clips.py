@@ -89,7 +89,7 @@ from src.tasks.player_association.geometry.footpoints import (
 from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
 from src.tennis_scene.generate_dataset.manifest import (
     ClipManifest,
-    load_dataset_manifest,
+    load_match_clips,
 )
 from src.tennis_scene.pipeline.components.court.court_calibration import (
     CourtCalibrationOutput,
@@ -503,7 +503,7 @@ def _summary(results: dict[str, Any]) -> dict[str, Any]:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", type=Path, required=True, help="Root holding data/, ckpt/ and third_party/")
-    parser.add_argument("--dataset", type=Path, required=True, help="Structured dataset directory (dataset.json)")
+    parser.add_argument("--dataset", type=Path, required=True, help="Match directory (match.json and clips/)")
     parser.add_argument("--report", type=Path, required=True, help="Run-owned directory: player_association/evaluate/<experiment>/<run-id>")
     parser.add_argument("--phase", choices=("observe", "sheets", "labels", "calibrate", "evaluate"), default="observe")
     parser.add_argument("--review", type=Path, help="labels: reviewed track assignment (YAML)")
@@ -515,7 +515,7 @@ def main() -> None:
     parser.add_argument("--observe", type=Path, help="calibrate/evaluate: report directory of the observe phase")
     parser.add_argument("--sides", type=Path, help="calibrate/evaluate: JSON of saved court-side decisions based on reviewed ball annotations")
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG, help="calibrate/evaluate: association config YAML")
-    parser.add_argument("--players-per-side", type=int, default=1, help="calibrate/evaluate: 1 = singles (every Meiji 3cam clip), 2 = doubles")
+    parser.add_argument("--players-per-side", type=int, default=1, help="calibrate/evaluate: 1 = singles, 2 = doubles")
     parser.add_argument("--geometry-only", action="store_true", help="evaluate: ignore the appearance section of --config")
     parser.add_argument("--encoder", default="clipreid_vitb16_market1501", help="calibrate: appearance encoder")
     parser.add_argument("--min-shared-s", type=float, default=2., help="calibrate: shared observation time of a pseudo-labelled pair")
@@ -535,8 +535,8 @@ def main() -> None:
             parser.error("--phase labels requires --review")
         print(json.dumps({"labels": labels(dataset, report, args.review.resolve())}), flush=True)
         return
-    manifest = load_dataset_manifest(dataset)
-    records = [manifest.clips[key] for key in sorted(manifest.clips) if not args.clip or key in args.clip]
+    manifest = load_match_clips(dataset)
+    records = [manifest[key] for key in sorted(manifest) if not args.clip or key in args.clip]
     if args.clip and len(records) != len(args.clip):
         raise ValueError(f"Unknown clip IDs: {sorted(set(args.clip) - {r.clip_id for r in records})}")
     if args.phase == "sheets":

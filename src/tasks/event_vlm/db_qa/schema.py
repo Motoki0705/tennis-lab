@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
 
 from src.tasks.event_vlm.camera_layout import VideoLayout, video_item_count
+from src.tennis_scene.analytics.facts.contracts import FactKind, FactSource
+from src.tennis_scene.analytics.facts.readings import (
+    AdoptionBasis,
+    TeacherAdoptionBasis,
+)
 
 DbQaQuestionType = Literal[
     "contact_classification",
@@ -38,12 +43,11 @@ ALL_QUESTION_TYPES: tuple[DbQaQuestionType, ...] = (
     "point_winner_side",
 )
 
-ProvenanceTier = Literal["tier1_direct", "tier2_derived", "tier3_uncertain"]
 AnswerType = Literal["contact_a1", "enum", "integer", "seconds"]
 SamplingMode = Literal["uniform", "nonuniform"]
 SplitName = Literal["train", "val"]
 
-RULE_VERSION = "db_qa.v2"
+RULE_VERSION: Literal["db_qa.v3"] = "db_qa.v3"
 
 
 class StrictRecord(BaseModel):
@@ -72,7 +76,7 @@ class CameraOriginSpec(StrictRecord):
 
 
 class EvidenceRef(StrictRecord):
-    """Reference to an analytics DB row that grounds a QA record."""
+    """Saved v2 DB row reference."""
 
     table: str = Field(min_length=1)
     row_id: int = Field(ge=1)
@@ -101,7 +105,10 @@ class AnswerSpec(StrictRecord):
         elif self.answer_type == "enum":
             if not isinstance(self.value, str) or not self.value:
                 raise ValueError("enum answer must be a non-empty string")
-            if self.allowed_values is not None and self.value not in self.allowed_values:
+            if (
+                self.allowed_values is not None
+                and self.value not in self.allowed_values
+            ):
                 raise ValueError(
                     f"enum value {self.value!r} not in allowed_values {self.allowed_values}"
                 )
@@ -134,7 +141,9 @@ class VideoWindowSpec(StrictRecord):
     sample_relative_sec: tuple[float, ...] = Field(min_length=1)
     camera_ids: tuple[str, ...] = Field(min_length=1)
     camera_origins: dict[str, CameraOriginSpec] = Field(default_factory=dict)
-    camera_physical_frame_spans: dict[str, tuple[int, int]] = Field(default_factory=dict)
+    camera_physical_frame_spans: dict[str, tuple[int, int]] = Field(
+        default_factory=dict
+    )
     layout: VideoLayout
     cell_size: tuple[int, int]
     composed_size: tuple[int, int]
@@ -150,10 +159,15 @@ class VideoWindowSpec(StrictRecord):
             raise ValueError("sample_frames and sample_relative_sec length mismatch")
         if list(self.sample_frames) != sorted(self.sample_frames):
             raise ValueError("sample_frames must be sorted in ascending order")
-        if self.sample_frames[0] < self.start_frame or self.sample_frames[-1] >= self.stop_frame:
+        if (
+            self.sample_frames[0] < self.start_frame
+            or self.sample_frames[-1] >= self.stop_frame
+        ):
             raise ValueError("sample_frames must lie within [start_frame, stop_frame)")
-        if self.extends_beyond_clip_end and self.next_clip_guard_sec is not None and (
-            self.stop_global_sec > self.next_clip_guard_sec + 1e-6
+        if (
+            self.extends_beyond_clip_end
+            and self.next_clip_guard_sec is not None
+            and (self.stop_global_sec > self.next_clip_guard_sec + 1e-6)
         ):
             raise ValueError(
                 f"Extended window stop {self.stop_global_sec:.3f}s exceeds next-clip guard "
@@ -168,10 +182,7 @@ class VideoWindowSpec(StrictRecord):
         return self
 
 
-class DbQaRecord(StrictRecord):
-    """Single deterministic QA record grounded in an analytics DB snapshot."""
-
-    schema_version: Literal["event_vlm.db_qa_record.v2"] = "event_vlm.db_qa_record.v2"
+class _QuestionRecord(StrictRecord):
     question_id: str = Field(min_length=1)
     variant_id: str = Field(min_length=1)
     question_type: DbQaQuestionType
@@ -184,26 +195,69 @@ class DbQaRecord(StrictRecord):
     question: str = Field(min_length=1)
     answer: AnswerSpec
     window: VideoWindowSpec
-    evidence: tuple[EvidenceRef, ...] = Field(min_length=1)
-    provenance_tier: ProvenanceTier
-    provenance_tags: tuple[str, ...] = Field(min_length=1)
     snapshot_sha256: str = Field(min_length=64, max_length=64)
     v4_manifest_sha256: str = Field(min_length=64, max_length=64)
     gt_release_sha256: str | None = None
     media_sha256: dict[str, str] = Field(default_factory=dict)
-    rule_version: str = RULE_VERSION
+
+
+class DbQaRecord(_QuestionRecord):
+    """Read the saved v2 records used by the mixed SFT pipeline."""
+
+    schema_version: Literal["event_vlm.db_qa_record.v2"] = "event_vlm.db_qa_record.v2"
+    evidence: tuple[EvidenceRef, ...] = Field(min_length=1)
+    provenance_tier: Literal["tier1_direct", "tier2_derived", "tier3_uncertain"]
+    provenance_tags: tuple[str, ...] = Field(min_length=1)
+    rule_version: str = "db_qa.v2"
+
+
+class FactEvidence(StrictRecord):
+    """Ledger ID, admission and source of the value used to answer a question."""
+
+    record_id: str = Field(min_length=1)
+    kind: FactKind
+    adoption_basis: TeacherAdoptionBasis
+    source: FactSource
+
+
+class LedgerQaRecord(_QuestionRecord):
+    schema_version: Literal["event_vlm.db_qa_record.v3"] = "event_vlm.db_qa_record.v3"
+    rule_version: Literal["db_qa.v3"] = RULE_VERSION
+    anchor_events: tuple[str, ...]
+    evidence: tuple[FactEvidence, ...] = Field(min_length=1)
+
+    @property
+    def adoption_basis(self) -> TeacherAdoptionBasis:
+        if any(
+            ref.adoption_basis == AdoptionBasis.POLICY_RELAX for ref in self.evidence
+        ):
+            return AdoptionBasis.POLICY_RELAX
+        return AdoptionBasis.CONFIRMED
+
+
+QaRecord = DbQaRecord | LedgerQaRecord
+QA_RECORD_ADAPTER: TypeAdapter[QaRecord] = TypeAdapter(
+    Annotated[QaRecord, Field(discriminator="schema_version")]
+)
 
 
 class DbQaManifest(StrictRecord):
     """Manifest pinning inputs, split isolation, and audit statistics."""
 
-    schema_version: Literal["event_vlm.db_qa_manifest.v2"] = "event_vlm.db_qa_manifest.v2"
+    schema_version: Literal["event_vlm.db_qa_manifest.v3"] = (
+        "event_vlm.db_qa_manifest.v3"
+    )
     rule_version: str = RULE_VERSION
     dataset_id: str
     video_id: str
     ingest_run_id: int
+    owner_team_id: int
+    match_context_id: int
     snapshot_sha256: str
-    v4_manifest_sha256: str
+    ledger_sha256: str
+    teacher_sha256: str
+    policy_sha256: str
+    match_manifest_sha256: str
     gt_release_sha256: str | None
     camera_seed: int
     min_cameras: int
@@ -211,7 +265,7 @@ class DbQaManifest(StrictRecord):
     total_records: int
     split_counts: dict[str, int]
     question_type_counts: dict[str, dict[str, int]]
-    provenance_tier_counts: dict[str, dict[str, int]]
+    adoption_basis_counts: dict[str, dict[str, int]]
     camera_count_distribution: dict[str, int]
     layout_distribution: dict[str, int]
     token_budget_max: int

@@ -516,6 +516,10 @@ def main(argv: list[str] | None = None) -> None:
     pak.add_argument("--engine", choices=("vllm", "transformers"), default="vllm")
     pak.add_argument("--checkpoint", type=_project_path, default=None)
     pak.add_argument(
+        "--expected-model-files-sha256",
+        help="Pin the file set of a vLLM merged checkpoint without base model metadata.",
+    )
+    pak.add_argument(
         "--adapter-spec",
         action="append",
         default=[],
@@ -594,6 +598,13 @@ def main(argv: list[str] | None = None) -> None:
         )
 
         if args.engine == "transformers":
+            if (
+                args.checkpoint is not None
+                or args.expected_model_files_sha256 is not None
+            ):
+                parser.error(
+                    "--checkpoint and --expected-model-files-sha256 require --engine vllm"
+                )
             specs: list[tuple[str, Path]] = []
             for raw_spec in args.adapter_spec:
                 if "=" not in raw_spec:
@@ -622,6 +633,8 @@ def main(argv: list[str] | None = None) -> None:
                 limit=args.limit,
             )
         else:
+            if args.adapter_spec:
+                parser.error("--adapter-spec requires --engine transformers")
             summary = evaluate_pass_at_k_vllm(
                 dataset=args.dataset,
                 inputs_root=args.inputs,
@@ -629,6 +642,7 @@ def main(argv: list[str] | None = None) -> None:
                 cache=args.cache,
                 model=args.model,
                 checkpoint=args.checkpoint,
+                expected_model_files_sha256=args.expected_model_files_sha256,
                 output_dir=args.output_dir,
                 n_samples=args.n_samples,
                 temperature=args.temperature,

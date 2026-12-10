@@ -26,8 +26,12 @@ from src.tennis_scene.pipeline.orchestration.people_artifacts import (
 from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.pipeline.runtime.model_assets import DetectorName, PoseName
 from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef
-from src.tennis_scene.pipeline.storage.codec import ArtifactCodec, restore_type
-from src.tennis_scene.pipeline.storage.scene_index import read_component_descriptor
+from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
+from src.tennis_scene.pipeline.storage.scene_index import (
+    has_scene_index_schema,
+    read_component_descriptor,
+)
+from src.tennis_scene.pipeline.storage.scene_source import read_scene_source
 from src.tennis_scene.pipeline.video_court.diagnostics import (
     DriftReference,
     load_video_drift,
@@ -197,10 +201,10 @@ def read_saved_inputs(directory: Path, side: PinnedCourtSide) -> SavedPoseInputs
     """Load the complete dependency closure through its explicitly named ports."""
     root = directory.resolve()
     index = json.loads((root / "scene.json").read_text())
-    if index.get("schema") != "tennis_scene_index_v1":
+    if not has_scene_index_schema(index):
         raise ValueError("Expected a tennis scene input store")
-    source = restore_type(index["source"], ClipSource)
-    if document_digest(source) != index["source_sha256"]:
+    source = read_scene_source(root, index["source"])
+    if document_digest(index["source"]) != index["source_sha256"]:
         raise ValueError("Input store source digest mismatch")
     court_node = "court_calibration"
     court_ref, court_doc = _descriptor(

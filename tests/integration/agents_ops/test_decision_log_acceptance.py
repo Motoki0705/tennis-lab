@@ -71,7 +71,7 @@ def test_delegation_direct_verification_parallel_join_and_handoff(
             session.store.directory,
             "o/r",
             1,
-            "parent.run-worker",
+            "parent.delegate",
             "start_ai",
             scope=scope,
             decision_id=initial["decision_id"],

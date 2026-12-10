@@ -1,0 +1,70 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "0c1e9f504927dd3d45dbcca941feb400a4d73d8cd4e00a789da4f7a350c33e4b",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/3780"
+        }
+      ],
+      "evaluation": "request_changes",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "522df44453bf475580581c152152fba2",
+          "instruction": "Execute parent.merge-continue",
+          "operation": "resume",
+          "summary": "parent.merge-continue",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/3780, https://github.com/Motoki0705/tennis-lab/pull/3965"
+        }
+      ],
+      "reason": "PR #3965 B4 (request_fix) — 動画QAの保存記録（event_vlm.db_qa_record の v2・v3）の項目名は改名の対象から外す。親 #2750 が比較と評価に使っている固定の成果物がこの項目名を持ち、変換すると採点の入口で読めなくなる。子 #3944 の対象外に「src/tasks/event_vlm の固定の成果物（親 #2750 の管理物）」を定めている。旧形式と新形式の両方を読む互換の読み取りや、新しい形式番号の採番は行わない。修正内容: (1) src/tasks/event_vlm/db_qa の保存記録の項目名を改名前に戻す。(2) 分析DBの改名後の列を読む箇所では、DBの列名（改名後）とQA記録の項目名（保存時の名前）の対応を、読み取りの境界に明示的に書く。(3) 改名前に生成した保存済みのQA記録を score で読めることを、既存の保存記録または同じ形のテストデータで確かめる。(4) この例外と解除の条件（親 #2750 の比較が完了し、固定の成果物を作り直すとき）を db_qa のREADMEに1〜2文で書く。(5) origin/feat/issue-3696-m2-mixed-sft（親 #2750 の作業中のブランチ）が db_qa を変更しているので、このPRの db_qa への変更は最小限にし、同じ箇所に触れる場合は内容を報告する。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "3ad594e6a2f54be8bdc7b763c3643bbc",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.merge-continue; artifact=operation judgement; content_sha256=29a715831efc5e860de15f7e100ff5a160a3a58bc8e651bbf93b28a36570b9a1; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "b9a7a2e8959147c49c17a5c7e683bd77",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "4fc6ca0a89c745f7a11cb0bdaba1b920",
+      "delegation": null,
+      "issue": null,
+      "parent": 3780,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-08T08:23:57.444315+00:00"
+      },
+      "recorded_at": "2026-12-08T08:23:57.444336+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

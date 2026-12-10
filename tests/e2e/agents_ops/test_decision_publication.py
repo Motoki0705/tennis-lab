@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import importlib
 import json
+import signal
 from concurrent.futures import ThreadPoolExecutor
 from html import unescape
 from pathlib import Path
@@ -31,9 +32,99 @@ from tests.support.agents_ops.worker_logs import journal as worker_journal
 from tests.support.agents_ops.worker_logs import schema as worker_schema
 
 
+def parent_readmes(files: dict[str, bytes], parent: int) -> dict[str, bytes]:
+    parents = frozenset(
+        int(match[1])
+        for name in files
+        if (
+            match := navigation.PARENT_DIRECTORY.fullmatch(
+                "/".join(name.split("/")[:4])
+            )
+        )
+        is not None
+    ) | {parent}
+    prefix = f"{navigation.ROOT}/parent-{parent}/"
+    own_files = {name: raw for name, raw in files.items() if name.startswith(prefix)}
+    return dict(navigation.snapshot(own_files, parents).readmes)
+
+
 @pytest.fixture
 def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> DecisionEnv:
     return DecisionEnv(tmp_path, monkeypatch)
+
+
+@pytest.fixture
+def legacy_checkout(monkeypatch: pytest.MonkeyPatch) -> None:
+    def commit(
+        self: Any,
+        batch: dict[str, Any],
+        revision: dict[str, Any],
+        files: dict[str, bytes],
+    ) -> str:
+        head: str = self.commit_from_worktree(
+            batch, revision, files, self.worktree(batch)
+        )
+        self.verify(batch, revision, head)
+        return head
+
+    monkeypatch.setattr(publication.Publisher, "commit_from_index", commit)
+
+
+def saved_revision(args: tuple[str, ...]) -> bool:
+    return args[0] == "update-ref" and args[1].startswith(
+        "refs/tennis-lab/decision-logs/"
+    )
+
+
+@pytest.mark.parametrize("kind", ["decision", "worker"])
+@pytest.mark.parametrize("stage", ["pr_create", "merge_attempted"])
+@pytest.mark.parametrize("dispatch", [False, True])
+def test_deadline_does_not_strand_a_publication_attempt(
+    env: DecisionEnv,
+    monkeypatch: pytest.MonkeyPatch,
+    kind: str,
+    stage: str,
+    dispatch: bool,
+) -> None:
+    deadline = importlib.import_module("parent.publication_deadline")
+    if kind == "decision":
+        publisher = env.decision_publisher(env.capture())
+        module = publication
+    else:
+        publisher = env.publisher(env.ready())
+        module = worker_journal
+    if stage == "merge_attempted":
+        env.github.pause_reads = True
+        assert publisher.publish()["state"] == "pending"
+        env.github.pause_reads = False
+    real_save = module.atomic
+    armed = False
+
+    def interrupt_after_intent(path: Path, document: dict[str, Any]) -> None:
+        nonlocal armed
+        real_save(path, document)
+        row = document["batches"][-1] if kind == "decision" else document
+        if dispatch and not armed and path == publisher.path and row["stage"] == stage:
+            armed = True
+            signal.raise_signal(signal.SIGALRM)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(module, "atomic", interrupt_after_intent)
+        with (
+            pytest.raises(deadline.PublicationBudgetExpired),
+            deadline.publication_budget(25 if dispatch else 8),
+        ):
+            publisher.publish()
+    document = json.loads(publisher.path.read_bytes())
+    row = document["batches"][-1] if kind == "decision" else document
+    flag = "pr_create_attempted" if stage == "pr_create" else "merge_attempted"
+    assert armed is dispatch
+    assert bool(row.get(flag)) is dispatch
+    assert env.github.calls.count("create" if stage == "pr_create" else "merge") == int(
+        dispatch
+    )
+    assert publisher.publish()["saved_to_main"]
+    assert env.github.calls == ["create", "merge"]
 
 
 def recovery_owner(
@@ -324,7 +415,7 @@ def test_unassigned_publication_rechecks_before_external_writes(
     target, name = {
         "repository": (env.github, "repository"),
         "plan": (publication.Publisher, "plan"),
-        "staged": (publication.Publisher, "git"),
+        "staged": (publication.GitTransport, "git"),
         "verified": (publication.Publisher, "verify"),
         "push": (publication.Publisher, "remote"),
         "pushed": (publication.Publisher, "git"),
@@ -340,7 +431,7 @@ def test_unassigned_publication_rechecks_before_external_writes(
         value = original(*a, **kw)
         if not fired and (
             boundary not in {"staged", "pushed"}
-            or a[1] == ("add" if boundary == "staged" else "push")
+            or a[1] == ("update-index" if boundary == "staged" else "push")
         ):
             fired = True
             reassign()
@@ -358,12 +449,9 @@ def test_unassigned_publication_rechecks_before_external_writes(
         document = json.loads(log.path.with_name("publication.json").read_bytes())
         batch = document["batches"][0]
         assert batch["stage"] != "committed" and batch["revisions"][-1]["head"] is None
-        if boundary != "verified":
-            tree = env.decision_publisher(log).worktree(batch)
-            assert (
-                not tree.exists()
-                or git(tree, "rev-parse", "HEAD") == batch["revisions"][-1]["base"]
-            )
+        publisher = env.decision_publisher(log)
+        assert publisher.local_revision(publisher.revision_ref(batch, 1)) is None
+        assert not publisher.worktree(batch).exists()
     # Return only this isolated fixture's assignment to retry the saved batch.
     registry.write_bytes(original_registry)
     assert cli.main(args) == 0
@@ -628,6 +716,7 @@ def test_failed_dispatch_does_not_save_bookkeeping_after_owner_change(
 
 
 @pytest.mark.parametrize("damage", ["planned_bytes", "outside_plan", "ignored_plan"])
+@pytest.mark.usefixtures("legacy_checkout")
 def test_interrupted_publication_rejects_worktree_changes_outside_frozen_plan(
     env: DecisionEnv,
     monkeypatch: pytest.MonkeyPatch,
@@ -679,6 +768,7 @@ def test_interrupted_publication_rejects_worktree_changes_outside_frozen_plan(
 
 @pytest.mark.parametrize("unassigned", [False, True], ids=["own", "unassigned"])
 @pytest.mark.parametrize("point", ["staged", "committed"])
+@pytest.mark.usefixtures("legacy_checkout")
 def test_publication_resume_retains_ignored_outside_plan_files(
     env: DecisionEnv,
     monkeypatch: pytest.MonkeyPatch,
@@ -746,6 +836,7 @@ def test_publication_resume_retains_ignored_outside_plan_files(
 
 
 @pytest.mark.parametrize("unassigned", [False, True], ids=["own", "unassigned"])
+@pytest.mark.usefixtures("legacy_checkout")
 def test_publication_cleanup_retains_ignored_outside_plan_files(
     env: DecisionEnv,
     monkeypatch: pytest.MonkeyPatch,
@@ -851,7 +942,7 @@ def test_batch_publication_replay_and_no_self_generated_publication_loop(
     assert not list((env.root / ".claude/worktrees").glob("decision-log-*"))
     saved = env.upstream_files()
     assert len(navigation.records(saved)) == 6
-    assert all(saved[n] == raw for n, raw in navigation.generate(saved).items())
+    assert all(saved[n] == raw for n, raw in parent_readmes(saved, 1).items())
     assert all(r["publication_status"] == "published" for r in log.status())
     entries = copy.deepcopy(log.read()["entries"])
     env.capture(rows)  # Delivery replay reuses every original record ID.
@@ -1022,14 +1113,16 @@ def test_publication_reconciles_boundary_response_loss(
 
         def interrupted(*args: str, **kwargs: Any) -> bytes:
             nonlocal fired
-            if not fired and point == "before_commit" and args[0] == "add":
+            if not fired and point == "before_commit" and args[0] == "for-each-ref":
                 fired = True
                 raise Crash()
             raw: bytes = real(*args, **kwargs)
-            if not fired and args[0] == {
-                "after_commit": "commit",
-                "after_push": "push",
-            }.get(point):
+            if not fired and (
+                point == "after_commit"
+                and saved_revision(args)
+                or point == "after_push"
+                and args[0] == "push"
+            ):
                 fired = True
                 raise Crash()
             return raw
@@ -1059,8 +1152,9 @@ def test_publication_reconciles_boundary_response_loss(
     assert len(navigation.records(env.upstream_files())) == 6
 
 
-def test_main_advance_regenerates_other_parents_and_reuses_open_pr(
+def test_main_advance_preserves_other_parents_and_reuses_open_pr(
     env: DecisionEnv,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     left, right = env.capture(parent=1), env.capture(parent=2)
     env.github.pause_reads = True
@@ -1071,14 +1165,22 @@ def test_main_advance_regenerates_other_parents_and_reuses_open_pr(
         pr["mergeable"] = True
     assert a.publish()["saved_to_main"]
     first = env.upstream_files()
+    snapshot = b.snapshot
+
+    def scoped_snapshot(ref: str, *, paths: tuple[str, ...]) -> dict[str, bytes]:
+        assert navigation.ROOT not in paths
+        assert f"{navigation.ROOT}/parent-1" not in paths
+        return dict(snapshot(ref, paths=paths))
+
+    monkeypatch.setattr(b, "snapshot", scoped_snapshot)
     b_result = b.publish()
     assert b_result["saved_to_main"], b_result
     saved = env.upstream_files()
     assert len(navigation.records(saved)) == 12
-    assert all(saved[n] == raw for n, raw in navigation.generate(saved).items())
-    assert all(saved[n] == raw for n, raw in first.items() if "/event-" in n)
+    assert all(saved[n] == raw for n, raw in parent_readmes(saved, 2).items())
+    assert all(saved[n] == raw for n, raw in first.items() if "/parent-1/" in n)
     index = saved[".agents/logs/parents/README.md"].decode()
-    assert "](parent-1/README.md)" in index and "](parent-2/README.md)" in index
+    assert "](parent-1)" in index and "](parent-2)" in index
     assert env.github.calls.count("create") == 2
     document = json.loads(b.path.read_text())
     assert len(document["batches"][0]["revisions"]) == 2
@@ -1116,8 +1218,39 @@ def test_unrelated_main_advances_keep_open_revision_and_full_generation_bytes(
     saved = env.upstream_files()
     assert len(navigation.records(saved)) == 12
     assert {name: raw for name, raw in saved.items() if name.endswith("README.md")} == (
-        navigation.generate(saved)
+        {**parent_readmes(saved, 1), **parent_readmes(saved, 2)}
     )
+
+
+def test_parent_index_keeps_legacy_navigation_and_confirmed_history(
+    env: DecisionEnv, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    legacy = env.decision_publisher(env.capture(parent=1))
+    commit = legacy.commit
+
+    def commit_legacy(batch: dict[str, Any], revision: dict[str, Any]) -> None:
+        revision.pop("navigation", None)
+        commit(batch, revision)
+
+    with monkeypatch.context() as old_generation:
+        old_generation.setattr(legacy, "commit", commit_legacy)
+        published = legacy.publish()
+    assert published["saved_to_main"]
+    prior = env.upstream_files()
+    root_index = f"{navigation.ROOT}/README.md"
+    assert not prior[root_index].startswith(navigation.PARENT_INDEX_MARKER)
+
+    current = env.decision_publisher(env.capture(parent=2)).publish()
+    assert current["saved_to_main"]
+    saved = env.upstream_files()
+    assert saved[root_index].startswith(navigation.PARENT_INDEX_MARKER)
+    assert b"](parent-1)" in saved[root_index]
+    assert all(
+        saved[path] == raw for path, raw in prior.items() if "/parent-1/" in path
+    )
+    replay = env.decision_publisher(legacy.journal).publish()
+    assert replay["saved_to_main"] and replay["head"] == published["head"]
+    assert env.github.calls == ["create", "merge"] * 2
 
 
 def test_snapshot_matches_individual_blobs_with_binary_and_duplicate_contents(
@@ -1227,7 +1360,7 @@ def test_open_pr_recovers_interrupted_regeneration_without_losing_revisions(
         nonlocal fired
         if not fired and (
             point == "before_commit"
-            and args[:2] == ("worktree", "add")
+            and args[0] == "for-each-ref"
             or point == "before_push"
             and args[0] == "push"
         ):
@@ -1236,7 +1369,7 @@ def test_open_pr_recovers_interrupted_regeneration_without_losing_revisions(
         raw: bytes = real_git(*args, **kwargs)
         if not fired and (
             point.startswith("after_commit")
-            and args[0] == "commit"
+            and saved_revision(args)
             or point == "after_push"
             and args[0] == "push"
         ):
@@ -1255,7 +1388,7 @@ def test_open_pr_recovers_interrupted_regeneration_without_losing_revisions(
     committed = (
         None
         if point == "before_commit"
-        else git(publisher.worktree(pending), "rev-parse", "HEAD")
+        else git(env.root, "rev-parse", publisher.revision_ref(pending, 2))
     )
     assert pending["revisions"][1]["head"] == (
         committed if point in {"before_push", "after_push"} else None
@@ -1274,9 +1407,7 @@ def test_open_pr_recovers_interrupted_regeneration_without_losing_revisions(
     assert env.github.calls == ["create", "merge"]
     final = json.loads(publisher.path.read_text())["batches"][0]
     assert final["revisions"][0] == original["revisions"][0]
-    assert len(final["revisions"]) == (
-        3 if point == "after_commit_main_advanced_again" else 2
-    )
+    assert len(final["revisions"]) == 2
     assert final["revisions"][1]["base"] == base
     if committed is not None:
         assert final["revisions"][1]["head"] == committed
@@ -1285,7 +1416,7 @@ def test_open_pr_recovers_interrupted_regeneration_without_losing_revisions(
     assert len(navigation.records(saved)) == (
         8 if point == "after_commit_main_advanced_again" else 7
     )
-    assert all(saved[n] == raw for n, raw in navigation.generate(saved).items())
+    assert all(saved[n] == raw for n, raw in parent_readmes(saved, 1).items())
     assert git(env.upstream, "show", "main:upstream-note.txt") == (
         "Another independent main advance"
         if point == "after_commit_main_advanced_again"
@@ -1344,7 +1475,7 @@ def test_existing_worker_files_are_immutable_and_legacy_turns_have_navigation(
         and "対応イベントなし" in raw.decode()
     ]
     assert legacy and all("instruction.md" in r and "final.md" in r for r in legacy)
-    navigation.validate_links(saved, navigation.generate(saved))
+    navigation.validate_links(saved, parent_readmes(saved, 1))
 
 
 def test_typed_termination_after_prior_publication_recovers_without_rewriting_history(
@@ -1418,6 +1549,7 @@ def test_publication_gate_rejects_tampering_before_merge(
     revision = batch["revisions"][-1]
     if fault in {"code", "old_event", "readme", "symlink"}:
         tree = publisher.worktree(batch)
+        git(env.root, "worktree", "add", "--detach", str(tree), revision["head"])
         if fault == "code":
             (tree / "code.py").write_text("injected = True\n")
         elif fault == "old_event":
@@ -1495,6 +1627,14 @@ def test_existing_published_event_cannot_be_changed_in_a_later_batch(
     document = json.loads(publisher.path.read_text())
     batch = document["batches"][-1]
     tree = publisher.worktree(batch)
+    git(
+        env.root,
+        "worktree",
+        "add",
+        "--detach",
+        str(tree),
+        batch["revisions"][-1]["head"],
+    )
     target = tree / navigation.event_path(old)
     payload = json.loads(target.read_text())
     payload["record"]["data"]["summary"] = "Rewritten earlier observation"
@@ -1502,7 +1642,7 @@ def test_existing_published_event_cannot_be_changed_in_a_later_batch(
     # Even an attacker who regenerates the READMEs cannot rewrite old events.
     snapshot = publisher.snapshot(batch["revisions"][-1]["head"])
     snapshot[navigation.event_path(old)] = target.read_bytes()
-    for name, raw in navigation.generate(snapshot).items():
+    for name, raw in parent_readmes(snapshot, 1).items():
         (tree / name).write_bytes(raw)
     git(tree, "add", "--all")
     git(tree, "commit", "--amend", "--no-edit", "-q")
@@ -1602,15 +1742,7 @@ def test_last_boundary_main_advance_has_explicit_readme_only_recovery(
     recovered = env.decision_publisher(log).publish(retry=True)
     assert recovered["saved_to_main"] and len(env.github.rows) == 2, recovered
     saved = env.upstream_files()
-    delegation = directory.rsplit("/", 1)[0]
-    expected_readmes = {
-        ".agents/logs/parents/README.md",
-        ".agents/logs/parents/parent-2/README.md",
-        ".agents/logs/parents/parent-2/child-20/README.md",
-        delegation + "/README.md",
-        delegation + "/turn-0001/README.md",
-        directory + "/README.md",
-    }
+    expected_readmes = set(parent_readmes(saved, 2))
     assert env.github.rows[101]["changed_files"] == len(expected_readmes)
     assert {
         name
@@ -1618,10 +1750,49 @@ def test_last_boundary_main_advance_has_explicit_readme_only_recovery(
         if before_repair.get(name) != saved.get(name)
     } == expected_readmes
     assert all(saved[n] == raw for n, raw in addition.items())
-    assert all(saved[n] == raw for n, raw in navigation.generate(saved).items())
+    assert all(saved[n] == raw for n, raw in parent_readmes(saved, 1).items())
     assert len(navigation.records(saved)) == 6
     assert env.decision_publisher(log).publish()["saved_to_main"]
     assert env.github.calls.count("create") == 2
+
+
+@pytest.mark.parametrize("entry", ["another_parent", "explicit", "maintenance"])
+def test_worker_only_parent_gets_full_navigation(
+    env: DecisionEnv, monkeypatch: pytest.MonkeyPatch, entry: str
+) -> None:
+    worker = env.ready(parent=2, child=20)
+    assert env.publisher(worker).publish()["saved_to_main"]
+    before = env.upstream_files()
+    log = env.capture([], parent=2)
+    assert not log.status() and not env.decision_publisher(log).path.exists()
+
+    if entry == "another_parent":
+        assert env.decision_publisher(env.capture()).publish()["saved_to_main"]
+    elif entry == "explicit":
+        assert env.decision_publisher(log).publish(retry=True)["saved_to_main"]
+    else:
+        maintenance = importlib.import_module("parent.publication_maintenance")
+        state = importlib.import_module("parent.state")
+        worker_journal.atomic(
+            env.state / "registry.json",
+            {
+                "version": 1,
+                "parents": {"o/r#2": recovery_owner()},
+            },
+        )
+        monkeypatch.setattr(publication, "GitHub", lambda _: env.github)
+        report = maintenance.maintain("o/r", state.Store(env.state), env.root, None)[
+            "maintenance"
+        ]
+        assert report["status"] == "completed" and report["checked"] == 1
+
+    saved = env.upstream_files()
+    assert all(saved[n] == raw for n, raw in before.items())
+    readmes = parent_readmes(saved, 2)
+    assert len(readmes) == 6
+    assert all(saved[n] == raw for n, raw in readmes.items())
+    assert not log.status()
+    assert env.github.calls == ["create", "merge"] * 2
 
 
 @pytest.mark.parametrize(
@@ -1730,7 +1901,7 @@ def test_late_worker_files_refresh_navigation_without_new_capture_records(
     assert refreshed["saved_to_main"], refreshed
     saved = env.upstream_files()
     assert directory + "/README.md" in saved
-    assert all(saved[n] == value for n, value in navigation.generate(saved).items())
+    assert all(saved[n] == value for n, value in parent_readmes(saved, 1).items())
     assert (
         len(navigation.records(saved)) == 6 and log.path.read_bytes() == journal_before
     )
@@ -1742,15 +1913,18 @@ def test_renderer_upgrade_uses_the_same_readme_only_publication_exception(
     env: DecisionEnv, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     log = env.capture()
+    render = navigation.render_parent
 
-    def previous_renderer(files: dict[str, bytes]) -> dict[str, bytes]:
-        generated: dict[str, bytes] = navigation.generate(files)
+    def previous_renderer(
+        files: dict[str, bytes], rows: list[dict[str, Any]], parents: frozenset[int]
+    ) -> dict[str, bytes]:
+        generated: dict[str, bytes] = render(files, rows, parents)
         generated[".agents/logs/parents/README.md"] += "\n旧版の派生表示。\n".encode()
         return generated
 
     with monkeypatch.context() as patch:
-        patch.setattr(publication, "generate", previous_renderer)
-        patch.setattr(publication.policy, "generate", previous_renderer)
+        patch.setattr(navigation, "render_parent", previous_renderer)
+        patch.setattr(publication.policy, "render_parent", previous_renderer)
         assert env.decision_publisher(log).publish()["saved_to_main"]
     frozen = log.path.read_bytes()
     old_events = {
@@ -1762,7 +1936,7 @@ def test_renderer_upgrade_uses_the_same_readme_only_publication_exception(
     assert repaired["saved_to_main"], repaired
     saved = env.upstream_files()
     assert all(saved[name] == raw for name, raw in old_events.items())
-    assert all(saved[name] == raw for name, raw in navigation.generate(saved).items())
+    assert all(saved[name] == raw for name, raw in parent_readmes(saved, 1).items())
     assert log.path.read_bytes() == frozen
     repair = env.github.rows[max(env.github.rows)]
     assert all(
@@ -1777,9 +1951,12 @@ def test_renderer_upgrade_does_not_excuse_an_unconfirmed_publication(
     log = env.capture()
     publisher = env.decision_publisher(log)
     original_note = publisher.note
+    render = navigation.render_parent
 
-    def previous_renderer(files: dict[str, bytes]) -> dict[str, bytes]:
-        generated: dict[str, bytes] = navigation.generate(files)
+    def previous_renderer(
+        files: dict[str, bytes], rows: list[dict[str, Any]], parents: frozenset[int]
+    ) -> dict[str, bytes]:
+        generated: dict[str, bytes] = render(files, rows, parents)
         generated[".agents/logs/parents/README.md"] += b"\nEarlier derived layout.\n"
         return generated
 
@@ -1789,8 +1966,8 @@ def test_renderer_upgrade_does_not_excuse_an_unconfirmed_publication(
         original_note(batch, status, **kwargs)
 
     with monkeypatch.context() as patch:
-        patch.setattr(publication, "generate", previous_renderer)
-        patch.setattr(publication.policy, "generate", previous_renderer)
+        patch.setattr(navigation, "render_parent", previous_renderer)
+        patch.setattr(publication.policy, "render_parent", previous_renderer)
         patch.setattr(publisher, "note", interrupted_note)
         with pytest.raises(Crash):
             publisher.publish()

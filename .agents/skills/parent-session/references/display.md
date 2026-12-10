@@ -4,14 +4,14 @@ HerdrのAgent一覧へ、自分の名前・セッションの要約・担当中�
 
 担当の正本はparent registry。`parent display <操作>` で使い、共通引数は付けない。
 仕様・ホスト設定・失敗時の扱いは[表示CLI README](../../../ops/herdr_labels/README.md)を参照する。
-[担当と合意](ownership.md)の担当登録・引継ぎを済ませてから表示する。
+[担当と合意](../SKILL.md#担当と合意)の担当登録・引継ぎを済ませてから表示する。
 会話に現れたissue番号や古いターミナル題名から担当を推測しない。
 
 parent CLIの`register` / `reconcile` / `sync` / `handoff` / `release`が同期する。
 結果の `display_sync` を確認する。引継ぎ受領では `previous_display_sync` で前任の表示・未読も確かめる。
 `parent_action_applied: true`なら担当操作は適用済みなので、表示だけを`parent display sync`で再試行する。
 
-表示する要約はセッションの作業をまとめ、`parent summary --text` で保存する（[担当と合意](ownership.md)）。
+表示する要約はセッションの作業をまとめ、`parent summary --text` で保存する（[親CLIの要約](../../../ops/parent/README.md#セッションの要約と担当一覧)）。
 保存済みの要約がない `register` / `handoff --accept` は、担当を書き込む前に拒否される。
 `register --summary` / `handoff --accept --summary` で指定して再実行する。
 `missing_legacy` が出た場合も、名前・担当番号・未読で作業を続けられる。要約を入れるときは `parent summary --text` で保存・同期する。

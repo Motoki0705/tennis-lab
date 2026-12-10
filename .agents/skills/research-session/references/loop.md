@@ -31,16 +31,16 @@
 `base_sha` は今回の実験の開始commit、`experiment_brief` は具体指示のファイル。
 
 ```bash
-tl parent --parent "$research_issue" run-worker \
+tl parent --parent "$research_issue" delegate \
   --child "$loop_issue" --worker "$experiment_worker" \
-  --from "$base_sha" --prompt-file "$experiment_brief"
+  --from "$base_sha" --instruction-file "$experiment_brief"
 ```
 
 初回は `--from` で作った専用worktreeを使う。同じ実験の続きは既存worktree・ワーカーを指定して
-`run-worker --resume` で再開する。親の起動・待機・回収は [parent-sessionのワーカー手順](../../parent-session/references/workers.md) を使う。
+`delegate --resume --result-id ID` で再開する。親の起動・待機・回収は [parent-sessionのワーカー手順](../../parent-session/SKILL.md#分割と委任) を使う。
 
 - 親が共有queueの稼働を確認し、ワーカーはローカルGPUの学習・評価・smokeを [training queue](../../training-queue/SKILL.md) に投入する。`--issue` は委任先の研究ループの子、`--provider` と `--session` は実行元を指定する。ワーカーからqueue workerを起動しない。Colabは人間が指定した場合に [Colabの手順](../../tennis-colab/SKILL.md) を使う。
-- 実験担当は測定値・条件・ログ・job IDと、専用worktreeのcommitや再現に必要な差分を返す。親は [待機結果](../../parent-session/references/workers.md#ciローカルqueueの待機) と成果物を照合する。
+- 実験担当は測定値・条件・ログ・job IDと、専用worktreeのcommitや再現に必要な差分を返す。親は [待機結果](../../../ops/parent/README.md#ワーカーの起動と受領) と成果物を照合する。
 - 実験の基準commitから実行commitまでの `git diff --name-status` と `git diff` を読み、作業ツリーの `git status --short` も確認する。禁止パスとともに、許可された設定変更による評価コード・GT・データ版の差し替えがないか実行コマンドと記録で照合する。条件違反の測定は比較から外し、その理由を残して固定条件でやり直す。
 
 ## 成果の確定と連絡
@@ -70,11 +70,11 @@ tl parent --parent "$research_issue" run-worker \
 
 1. 採用成果ごとに、研究issueの直属に「取り込み」の子を1件作る。
    採用コードをその子の実装branchに取り込み、再現根拠と検証したHEADを通常PRに残して `Closes #<取り込みの子>` を書く。
-   親は [正式レビューとマージ](../../parent-session/references/review.md) に従って
+   親は [正式レビューとマージ](../../parent-session/SKILL.md#レビューと受入) に従って
    `review-preflight`、`review-request`、マージ結果の照合を進める。
 2. 研究記録とその成果の [run/groupノード](records.md#確定した知見を昇格する) を、作業中の記録専用draft PRに揃える。
    本文に `Refs #<取り込みの子>, #<実装PR>` と現HEADの実行証拠を記し、readyにする。
-   実装PRのマージを確認し、[記録専用マージ](../../parent-session/references/review.md#記録専用prをマージする) の
+   実装PRのマージを確認し、[記録専用マージ](../../../ops/review/README.md#記録専用prの実行証拠) の
    `review-preflight --operation merge-knowledge` と `merge-knowledge` で取り込む。
    取り込んだら [同じ記録branchで次のdraftを開く](records.md#draft-prを更新する)。
 
@@ -84,13 +84,13 @@ tl parent --parent "$research_issue" run-worker \
 [掲示板](../../parent-session/references/board.md) の `info`（宛先 `human`）で知らせる。
 成果時は再現結果・採否の状態・影響・関連PRを伝える。予定した最終testの実施前なら、testによる判定が未実施であると明記する。
 終了時は到達点・停止理由・確定した知見・残課題と `report.md` へのリンクを伝える。
-issueへの記録は [記録と終了](../../parent-session/references/finish.md) の通知手順に沿う。
+issueへの記録は [記録と終了](../../parent-session/SKILL.md#レビューと受入) の通知手順に沿う。
 固定条件の変更や承認の判断が必要になったら、同じ手順の掲示板の質問を使い、依存する操作を保留する。
 
 ## 終了と再開
 
 目標達成、予算到達、人間の停止、または改善の収束で、次の実験の投入を止める。収束と判断した場合は根拠も記録する。
-実行中の実験やjobは [ワーカーの停止・回収](../../parent-session/references/workers.md) に従って扱う。
+実行中の実験やjobは [ワーカーの停止・回収](../../../ops/parent/README.md#ワーカーの起動と受領) に従って扱う。
 終了時に最終testを行う合意なら、対象候補と実行条件を確認し、[最終testと採否](#最終testと採否) に従う。
 候補が無い、または停止指示や残予算により実施できなかった評価は、その理由と判定できなかったことを記録する。
 
@@ -99,18 +99,18 @@ issueへの記録は [記録と終了](../../parent-session/references/finish.md
 現在のPRをdraftのまま、既に予約したworktreeで最終記録を作る初回ターンを起動する。
 
 ```bash
-tl parent --parent "$research_issue" run-worker \
-  --child "$loop_issue" --worker primary --prompt-file "$final_brief"
+tl parent --parent "$research_issue" delegate \
+  --child "$loop_issue" --worker primary --instruction-file "$final_brief"
 ```
 
 最終記録を揃えたら、本文に `Closes #<研究ループの子>` と現HEADの実行証拠を書き、記録PRをreadyにする。
-親は `primary` と全実験ワーカーの終了・回収を照合し、[記録専用マージ](../../parent-session/references/review.md#記録専用prをマージする)
+親は `primary` と全実験ワーカーの終了・回収を照合し、[記録専用マージ](../../../ops/review/README.md#記録専用prの実行証拠)
 で研究ループの子が `closed/completed` になったことを確認する。その上で最終報告を研究issueと掲示板に公開する。
-担当の終了は [parent-sessionの全体の受入](../../parent-session/references/finish.md#全体の受入)
+担当の終了は [parent-sessionの全体の受入](../../parent-session/SKILL.md#レビューと受入)
 に従い、未達や中断の扱いと区別する。研究issueのcloseは人間が報告を確認して行う。
 
 中断・交代後は、研究issue本文の固定条件と合意の版、記録branchの最新 `state.md`・`ledger.md`、
 `tl parent --parent "$research_issue" status` を照合する。研究ループの子と取り込みの子、記録中のPR、worktree、
 worker、queue jobの現状態を確認し、
 結果を回収してから残予算と次の一手を更新する。既に稼働中の実験はそのまま引き継ぐ。
-担当が変わる場合は [引継ぎ](../../parent-session/references/ownership.md#引継ぎ) を使う。
+担当が変わる場合は [引継ぎ](../../parent-session/SKILL.md#担当と合意) を使う。

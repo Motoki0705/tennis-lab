@@ -113,7 +113,7 @@ class ImportFixture:
 
 
 def make_import_fixture(tmp_path: Path, *, omit_court_arrays: bool = False, source: ClipSource | None = None) -> ImportFixture:
-    inputs = make_inputs(frames=4)
+    inputs = make_inputs(frames=4) if source is None else make_inputs(frames=4, camera_ids=source.camera_ids)
     if source is not None:
         inputs = replace(inputs, fps=source.fps, clip_id=source.clip_id)
     historical = make_store(tmp_path / "historical", inputs, source=source)

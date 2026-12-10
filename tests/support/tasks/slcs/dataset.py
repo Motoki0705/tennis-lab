@@ -15,13 +15,16 @@ from src.tasks.slcs.data.dino_tokens import (
     sample_frame_indices,
     write_dino_tokens,
 )
-from src.tennis_scene.clip_studio.export import (
+from src.tennis_scene.generate_dataset.manifest import ClipManifest
+from src.tennis_scene.human_annotation.export import (
     CameraExportPlan,
     ClipExportPlan,
     ExportSettings,
     export_clip,
 )
-from src.tennis_scene.generate_dataset.manifest import ClipManifest
+from src.tennis_scene.human_annotation.project import ClipSource, HumanAnnotationProject
+from src.tennis_scene.human_annotation.storage import save_annotation
+from src.tennis_scene.match_layout import MatchLayout
 from src.tennis_scene.schema import SceneResult
 from src.utils.video import probe_video_info, save_video_rgb
 from tests.support.tennis_scene.annotations import publish_dataset_annotations
@@ -43,8 +46,7 @@ DEFAULT_FIXTURE_DINO_SPEC = DinoTokenSpec(
 class SLCSFixtureDatasetConfig:
     """Shape and seed parameters for the test-only dataset composer."""
 
-    dataset_id: str = "fixture_dataset"
-    videos: tuple[str, ...] = ("video_000", "video_001", "video_002")
+    videos: tuple[str, ...] = ("match_001", "match_002", "match_003")
     clips_per_video: int = 1
     num_frames: int = 37
     num_players: int = 2
@@ -134,52 +136,35 @@ def make_fixture_scene(
 
 
 def _export_clip_fixture(
-    dataset_root: Path,
-    source_root: Path,
+    layout: MatchLayout,
+    sources: list[ClipSource],
     *,
-    dataset_id: str,
-    video_id: str,
-    clip_name: str,
+    clip_index: int,
     config: SLCSFixtureDatasetConfig,
-    rng: np.random.Generator,
 ) -> ClipManifest:
-    cameras: list[CameraExportPlan] = []
-    for camera_index in range(config.num_cameras):
-        camera_id = f"cam{camera_index}"
-        source_path = source_root / video_id / clip_name / f"{camera_id}.mp4"
-        frames = rng.integers(
-            0,
-            255,
-            size=(config.num_frames, config.height, config.width, 3),
-            dtype=np.uint8,
+    start = clip_index * config.num_frames
+    end = start + config.num_frames
+    cameras = tuple(
+        CameraExportPlan(
+            source.camera_id, source.path, 0.0, probe_video_info(source.path), tuple(range(start, end))
         )
-        save_video_rgb(frames, source_path, fps=config.fps, crf=10)
-        source_info = probe_video_info(source_path)
-        cameras.append(
-            CameraExportPlan(
-                camera_id=camera_id,
-                source_path=source_path,
-                offset_sec=0.0,
-                source_info=source_info,
-                frame_indices=tuple(range(config.num_frames)),
-            )
-        )
+        for source in sources
+    )
     plan = ClipExportPlan(
-        dataset_id=dataset_id,
-        video_id=video_id,
-        clip_name=clip_name,
-        global_start_sec=0.0,
-        global_end_sec=config.num_frames / config.fps,
+        layout=layout,
+        clip_name=f"clip_{clip_index:03d}",
+        global_start_sec=start / config.fps,
+        global_end_sec=end / config.fps,
         fps=config.fps,
         width=config.width,
         height=config.height,
         num_frames=config.num_frames,
-        cameras=tuple(cameras),
+        cameras=cameras,
     )
     result = export_clip(
         plan,
         ExportSettings(
-            output_dir=dataset_root,
+            output_dir=layout.root,
             fps=config.fps,
             width=config.width,
             height=config.height,
@@ -198,25 +183,24 @@ def build_slcs_dataset_fixture(
     cfg = config or SLCSFixtureDatasetConfig()
     root = Path(dataset_root).resolve()
     rng = np.random.default_rng(cfg.seed)
-    source_root = root / ".fixture_sources"
-    scenes: dict[str, SceneResult] = {}
     manifests: list[ClipManifest] = []
-    for video_id in cfg.videos:
-        for clip_index in range(cfg.clips_per_video):
-            clip_name = f"clip_{clip_index:03d}"
-            manifest = _export_clip_fixture(
-                root,
-                source_root,
-                dataset_id=cfg.dataset_id,
-                video_id=video_id,
-                clip_name=clip_name,
-                config=cfg,
-                rng=rng,
+    for match_id in cfg.videos:
+        layout = MatchLayout(root / match_id)
+        layout.raw_dir.mkdir(parents=True)
+        sources = [ClipSource(layout.raw_video(f"cam{i}"), f"cam{i}") for i in range(cfg.num_cameras)]
+        for source in sources:
+            frames = rng.integers(
+                0, 255, size=(cfg.num_frames * cfg.clips_per_video, cfg.height, cfg.width, 3),
+                dtype=np.uint8,
             )
+            save_video_rgb(frames, source.path, fps=cfg.fps, crf=10)
+        save_annotation(layout, HumanAnnotationProject(match_id=match_id, sources=sources))
+        scenes: dict[str, SceneResult] = {}
+        for clip_index in range(cfg.clips_per_video):
+            manifest = _export_clip_fixture(layout, sources, clip_index=clip_index, config=cfg)
             manifests.append(manifest)
             scenes[manifest.clip_id] = make_fixture_scene(cfg, rng, manifest.camera_ids)
-
-    publish_dataset_annotations(root, scenes)
+        publish_dataset_annotations(layout.root, scenes)
 
     for manifest in manifests:
         frame_idx = sample_frame_indices(cfg.num_frames, cfg.dino_spec.frame_stride)

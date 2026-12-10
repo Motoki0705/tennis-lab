@@ -1,0 +1,83 @@
+{
+  "record": {
+    "data": {
+      "action_id": "36c121b714c34c7f8c053490a80ff284",
+      "auxiliary": {
+        "effective_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "elapsed_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "selected_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "usage": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "wait_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        }
+      },
+      "changes": {
+        "code": "unconfirmed",
+        "conditions": "unconfirmed",
+        "instruction": "unconfirmed",
+        "requirements": "unconfirmed",
+        "verified_scope": "unconfirmed"
+      },
+      "evidence": [
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=parent.review-request; artifact=saved parent verification; content_sha256=a370d8a16be47b8016dec4cb114405263507ec96d4d200553adcdcfa06a296b8; private evidence"
+        },
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=parent.record-result; artifact=registry task verification and child issue evidence; content_sha256=a370d8a16be47b8016dec4cb114405263507ec96d4d200553adcdcfa06a296b8; private evidence"
+        }
+      ],
+      "final_report": {
+        "reason": "not a final-report observation",
+        "status": "unavailable"
+      },
+      "observer": "parent_verification",
+      "previous_result_id": null,
+      "repeat": null,
+      "status": "success",
+      "summary": "parent.record-result: PRs=[3503]; HEAD 554183f916f0a445f7f7f7ee2d6181364889222a。ワーカー報告: 新規テスト22件と除外・timer・書式7件を追加、影響範囲pytest 59件・既存除外回帰9件成功、pre-commit（ruff・mypy）成功、prepush 304件成功（local job 20261204T095859Z_9b9ecf4bf6a6_prepush、exit 0）。実repoでの feedback-rotate --dry-run は 2026-12-04〜12-07(JST) の作成予定1件・終了対象0件。",
+      "verifies": []
+    },
+    "id": "4fd5213347e340928c092ad658f88397",
+    "kind": "result",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "b2c156c50eef4afa9384cb3e9c3c4673",
+      "delegation": null,
+      "issue": null,
+      "parent": 3481,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": "59a90d80f3de4985af867442ebf14929"
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-04T10:05:49.133266+00:00"
+      },
+      "recorded_at": "2026-12-04T10:05:49.133297+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

@@ -176,7 +176,9 @@ def validate(files: dict[str, bytes], guard: Guard | None = None) -> dict[str, A
         "record_source",
     )
     fields(meta["instruction"], {"kind", "additional_instructions"})
-    require(meta["instruction"]["kind"] in {"task", "answer"}, "record_instruction")
+    require(
+        meta["instruction"]["kind"] in {"task", "answer", "issue"}, "record_instruction"
+    )
     require(
         isinstance(meta["instruction"]["additional_instructions"], list),
         "record_instruction",

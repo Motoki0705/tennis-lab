@@ -2065,6 +2065,146 @@ def test_dispatch_repair_rechecks_registration_after_claim(
     assert (d.row()["session"], d.row()["generation"]) == owner
 
 
+@pytest.mark.parametrize("boundary", ["claim", "popen"])
+def test_dispatch_repair_defers_after_concurrent_receipt_update(
+    registered_repair: tuple[DispatchHarness, Any],
+    monkeypatch: pytest.MonkeyPatch,
+    boundary: str,
+) -> None:
+    d, runtime_type = registered_repair
+    key = "o/r#1"
+    job_id = d.control.start_repair(1, "pipeline-1", "ci-registry", "Failed import.")
+    row = d.row()
+    reservation = row["dispatch"]["jobs"][job_id]
+    backend_type = importlib.import_module(
+        "lib.ops_review.progression_backend"
+    ).LiveBackend
+    backend = backend_type(
+        {
+            "id": "parent-1-" + "1" * 32,
+            "request": {"repo": "o/r", "parent_issue": 1},
+            "owner": row["session"],
+            "generation": row["generation"],
+            "targets": {},
+        },
+        d.h.store,
+    )
+    admission = importlib.import_module("parent.repair_admission")
+    registry = d.h.store
+    receiver = type(registry)(registry.directory, d.schedule)
+    conflict = importlib.import_module("parent.state").RegistryConflict
+
+    def concurrent_receipt() -> None:
+        # Model the receipt transaction for a different result while the
+        # launch transaction has released its lock to read GitHub.
+        with registry.unlocked_read(), receiver.locked():
+            receiver.parents[key].setdefault("progression_receipts", {})["0" * 64] = (
+                True
+            )
+            receiver.save()
+
+    popen = MagicMock()
+    popen.return_value.wait.return_value = 0
+    monkeypatch.setattr("runtime.context.ChildCommand.popen", popen)
+
+    def execute(job: dict[str, Any]) -> int:
+        runtime = runtime_type(Path(job["runner"]))
+        runtime.launch_context = lambda: d.control.launch_admission(key, job_id)
+        return cast(int, runtime.execute(job, 0))
+
+    with monkeypatch.context() as inject:
+        if boundary == "claim":
+            original = d.control._validate_start
+
+            def check_start(*args: Any) -> None:
+                original(*args)
+                concurrent_receipt()
+
+            inject.setattr(d.control, "_validate_start", check_start)
+            with pytest.raises(conflict):
+                d.control.claim(key, job_id)
+        else:
+            claimed = d.control.claim(key, job_id)
+            assert claimed is not None
+            inject.setattr(
+                admission, "require_repair_labels", lambda *_: concurrent_receipt()
+            )
+            with pytest.raises(conflict):
+                execute(claimed)
+    popen.assert_not_called()
+    after = d.row()
+    deferred = after["dispatch"]["jobs"][job_id]
+    assert (after["session"], after["generation"]) == (
+        row["session"],
+        row["generation"],
+    )
+    assert after["progression_receipts"] == {"0" * 64: True}
+    assert deferred["phase"] == "reserved" and deferred["worker"] is None
+    assert deferred["registry_retries"] == 1
+    assert backend.recover_repair(
+        {}, {"worker": {"child": 10, "kind": "dispatcher"}}, {"id": "ci-registry"}
+    ) == {"outcome": "running"}
+    continued = d.control.claim(key, job_id)
+    assert continued is not None
+    assert continued["resume_from"] == reservation["resume_from"]
+    assert continued["repair"] == reservation["repair"]
+    assert execute(continued) == 0
+    popen.assert_called_once()
+
+
+def test_unstarted_repair_keeps_previous_result_usable(
+    registered_repair: tuple[DispatchHarness, Any],
+) -> None:
+    d, runtime_type = registered_repair
+    development = importlib.import_module("parent.development")
+    delegation = importlib.import_module("parent.delegation")
+    progression_workers = importlib.import_module("lib.ops_review.progression_workers")
+    pr = d.h.gh.prs[0]
+    d.h.gh.prs.append(
+        {**pr, "number": 41, "state": "closed", "merged_at": "2026-10-22"}
+    )
+    d.h.gh.issues[10].update(state="closed", state_reason="completed")
+    with d.h.store.snapshot():
+        session = d.control._session("o/r#1", d.row())
+    original = development.inspect_worker(session, 10)
+    result_id = original["worker_result_id"]
+    cancelled_id = d.control.start_repair(1, "pipeline-1", "ignored", "Fix regression")
+    claimed = d.control.claim("o/r#1", cancelled_id)
+    assert claimed is not None
+    pr["labels"].append({"name": "needs-human"})
+    runtime = runtime_type(Path(claimed["runner"]))
+    runtime.launch_context = lambda: d.control.launch_admission("o/r#1", cancelled_id)
+    with pytest.raises(ValueError, match="needs-human"):
+        runtime.execute(claimed, 0)
+    pr["labels"].clear()
+
+    before = d.row()
+    diagnosis = development.inspect_worker(session, 10)
+    assert diagnosis["job_id"] == cancelled_id and diagnosis["cancelled_before_start"]
+    assert "needs-human" in diagnosis["reason"]
+    assert diagnosis["resume_source_job_id"] == original["job_id"]
+    assert diagnosis["worker_result_id"] == result_id
+    creator = before["dispatch"]["jobs"][original["job_id"]]
+    source = str(Path(creator["directory"]) / "runtime")
+    with d.h.store.locked():
+        delegation.prepare_continuation(
+            session,
+            {
+                "resume": True,
+                "replace_session": False,
+                "child": 10,
+                "result_id": result_id,
+                "plan_action": None,
+            },
+        )
+        assert progression_workers.source(session, 10)["directory"] == source
+    assert d.row() == before
+
+    resumed = d.control.start_repair(1, "pipeline-1", "retry", "Fix regression")
+    claimed = d.control.claim("o/r#1", resumed)
+    assert claimed is not None and claimed["resume_from"] == source
+
+
 def test_cancelled_resume_reservation_reuses_original_session(
     d: DispatchHarness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -2426,7 +2566,7 @@ def test_installer_disabled_install_and_main_source_only(tmp_path: Path) -> None
     )
     assert install.returncode == 0, install.stderr
     assert log.read_text().splitlines() == ["--user daemon-reload"]
-    unit = tmp_path / "config/systemd/user/tennis-lab-dispatch-judgement.timer"
+    unit = tmp_path / "config/systemd/user/tennis-lab-git-sync.timer"
     assert unit.is_symlink() and unit.resolve().is_relative_to(repo)
     enabled = subprocess.run(
         [str(source / "install_units.sh"), "--enable"],
@@ -2561,7 +2701,7 @@ def test_supervisor_journal_identifies_unsafe_state_without_private_values(
     assert failure["reason"] == "symlink"
     assert failure["state_path"] == f"dispatcher/{entry}"
     assert "symbolic link" in result.stderr
-    assert "spin ops off dispatcher" in failure["recovery"]
+    assert "tl dispatcher shutdown" in failure["recovery"]
     assert "inspect" in failure["recovery"].lower()
     journal = result.stdout + result.stderr
     for private in (str(d.h.root), target.name, "private/session"):
@@ -3582,6 +3722,23 @@ def test_repair_completion_wakes_progression_and_final_notice_wakes_parent_once(
     assert row["dispatch"]["jobs"][repair_id]["phase"] == "ended"
     assert row["dispatch"]["phase"] == "waiting"
     assert row["dispatch"]["wake_requested"] is False
+    development = importlib.import_module("parent.development")
+    delegation = importlib.import_module("parent.delegation")
+    with d.h.store.snapshot():
+        session = d.control._session("o/r#1", row)
+    result = development.inspect_worker(session, 10)
+    assert result["termination_confirmed"] and result["job_id"] == repair_id
+    with d.h.store.snapshot():
+        delegation.prepare_continuation(
+            session,
+            {
+                "resume": True,
+                "replace_session": False,
+                "child": 10,
+                "result_id": result["worker_result_id"],
+                "plan_action": None,
+            },
+        )
     # A saved final notification is independently idempotent and uses the
     # existing dispatcher wake path for the waiting parent.
     state = {

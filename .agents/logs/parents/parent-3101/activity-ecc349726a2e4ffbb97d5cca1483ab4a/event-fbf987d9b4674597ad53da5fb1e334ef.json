@@ -1,0 +1,116 @@
+{
+  "record": {
+    "data": {
+      "basis": [],
+      "evaluation": "adopt",
+      "inputs": [
+        "f554c40931504988be65b470e9f4cc8b",
+        "bb05123e912d4af9bff0c0a2a6bb7a82"
+      ],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "計画の承認後",
+          "expected_result": "第1段階 registryと親CLIの基盤の子Issueが作成される",
+          "id": "6e61a2777e3c4d4bafe528e4addb2867",
+          "instruction": "第1段階 registryと親CLIの基盤の子Issueを、前段への依存を付けて作成する",
+          "operation": "record",
+          "summary": "第1段階 registryと親CLIの基盤の子Issueを作成する",
+          "target": "#3101"
+        },
+        {
+          "actor": "parent",
+          "conditions": "計画の承認後",
+          "expected_result": "第2段階 掲示板の名前・受信・質問の子Issueが作成される",
+          "id": "68b96c87a96b402a87ffb519093b9215",
+          "instruction": "第2段階 掲示板の名前・受信・質問の子Issueを、前段への依存を付けて作成する",
+          "operation": "record",
+          "summary": "第2段階 掲示板の名前・受信・質問の子Issueを作成する",
+          "target": "#3101"
+        },
+        {
+          "actor": "parent",
+          "conditions": "計画の承認後",
+          "expected_result": "第3段階 Herdr表示とhook通知の子Issueが作成される",
+          "id": "dd30c9b99c1047dc828baa8bfa33472a",
+          "instruction": "第3段階 Herdr表示とhook通知の子Issueを、前段への依存を付けて作成する",
+          "operation": "record",
+          "summary": "第3段階 Herdr表示とhook通知の子Issueを作成する",
+          "target": "#3101"
+        },
+        {
+          "actor": "parent",
+          "conditions": "計画の承認後",
+          "expected_result": "第4段階 共有stateの移行の子Issueが作成される",
+          "id": "030efcbe58234568a7354909a559e884",
+          "instruction": "第4段階 共有stateの移行の子Issueを、前段への依存を付けて作成する",
+          "operation": "record",
+          "summary": "第4段階 共有stateの移行の子Issueを作成する",
+          "target": "#3101"
+        },
+        {
+          "actor": "parent",
+          "conditions": "計画の承認後",
+          "expected_result": "第5段階 複数担当の解禁の子Issueが作成される",
+          "id": "8489777447f4420cbd315a9450ed9a0e",
+          "instruction": "第5段階 複数担当の解禁の子Issueを、前段への依存を付けて作成する",
+          "operation": "record",
+          "summary": "第5段階 複数担当の解禁の子Issueを作成する",
+          "target": "#3101"
+        },
+        {
+          "actor": "parent",
+          "conditions": "子Issueの作成後",
+          "expected_result": "第1段階の受入条件を満たすPR",
+          "id": "329904f3e1684216a65b185a6c08c6b4",
+          "instruction": "registryと親CLIの基盤を実装し、PRを作る",
+          "operation": "start_ai",
+          "summary": "第1段階の実装をSolワーカーに委任する",
+          "target": "第1段階の子Issue"
+        }
+      ],
+      "reason": "See existing worker_plan reason in referenced evidence",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "633867fb15e144a1b696d21279c48f90",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.decide-worker-plan; artifact=saved planning answer; content_sha256=64b84a08f8448734bbc4816f7a5ca9ffbfe992a03d783cd355fc61f8137c1048; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "fbf987d9b4674597ad53da5fb1e334ef",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "ecc349726a2e4ffbb97d5cca1483ab4a",
+      "delegation": null,
+      "issue": null,
+      "parent": 3101,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-01T18:47:37.992475+00:00"
+      },
+      "recorded_at": "2026-12-01T18:47:37.992492+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

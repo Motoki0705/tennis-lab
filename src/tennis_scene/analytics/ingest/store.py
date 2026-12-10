@@ -17,6 +17,7 @@ from src.tennis_scene.analytics.events import (
     coverage_intervals,
 )
 from src.tennis_scene.analytics.geometry import GeometryEvent
+from src.tennis_scene.analytics.ingest.annotation import AnnotatedClip
 from src.tennis_scene.analytics.ingest.audit import (
     INGEST_DEFINITION_VERSION,
     PreparedClip,
@@ -24,8 +25,7 @@ from src.tennis_scene.analytics.ingest.audit import (
     audit_report,
 )
 from src.tennis_scene.analytics.ingest.score_adapter import POINT_KEY
-from src.tennis_scene.analytics.ingest.v4_reader import V4Clip
-from src.tennis_scene.clip_studio.project import count_to_dict
+from src.tennis_scene.human_annotation.project import count_to_dict
 
 _TABLES = Base.metadata.tables
 
@@ -38,7 +38,7 @@ def _insert(connection: Connection, table: Table, values: dict[str, Any]) -> int
     )
 
 
-def annotation_clip_fields(clip: V4Clip, scene_schema_version: int) -> dict[str, Any]:
+def annotation_clip_fields(clip: AnnotatedClip, scene_schema_version: int) -> dict[str, Any]:
     return {
         "clip_id": clip.clip_id,
         "clip_name": clip.clip.clip_name,
@@ -53,7 +53,7 @@ def annotation_clip_fields(clip: V4Clip, scene_schema_version: int) -> dict[str,
     }
 
 
-def annotation_clip_metadata(clip: V4Clip) -> dict[str, Any]:
+def annotation_clip_metadata(clip: AnnotatedClip) -> dict[str, Any]:
     return {
         **clip.provenance,
         "camera_origins": [
@@ -80,15 +80,15 @@ def _store_clip(
     manifest_sha256: str,
 ) -> None:
     scored = item.scored
-    clip = scored.v4
+    clip = scored.annotated_clip
     score = scored.confirmed
     local_review = item.manual_attempts
     metadata = {
         **annotation_clip_metadata(clip),
-        "clip_studio_score": scored.recorded_score.to_dict()
+        "human_annotation_score": scored.recorded_score.to_dict()
         if scored.recorded_score is not None
         else None,
-        "terminal_v4_evidence": {
+        "terminal_annotation_evidence": {
             "cause": item.terminal.cause,
             "clip_id": item.terminal_clip_id,
             "source_event_ids": list(item.terminal.event_ids),
@@ -192,7 +192,7 @@ def store_annotation_events(
     connection: Connection,
     owner: int,
     clip_pk: int,
-    clip: V4Clip,
+    clip: AnnotatedClip,
     point_events: Set[str],
     points_by_event: Mapping[str, int | None],
     *,
@@ -202,7 +202,7 @@ def store_annotation_events(
 ) -> dict[str, int]:
     annotation_pin = clip.provenance["event_detection"]["sha256"]
     stream = EventStream(
-        "annotation", "v4_detailed_annotation", "2", annotation_pin,
+        "annotation", "detailed_annotation", "2", annotation_pin,
         clip.clip.num_frames, coverage_intervals(clip.coverage),
         tuple(
             StreamEvent(
@@ -212,8 +212,8 @@ def store_annotation_events(
                     event.status, in_point=event.in_point,
                     excluded_reason=event.excluded_reason,
                 ),
-                statistical_eligible=event.adopted_in_v4,
-                adopted_in_v4=event.adopted_in_v4,
+                statistical_eligible=event.adopted,
+                adopted=event.adopted,
             )
             for event in clip.events
         ),
@@ -242,7 +242,7 @@ def store_annotation_events(
                 "event_source": stream.source_kind,
                 "event_stream_id": stream_id,
                 "statistical_eligible": normalized.statistical_eligible,
-                "adopted_in_v4": event.adopted_in_v4,
+                "adopted": event.adopted,
                 "in_point": in_point,
                 "excluded_reason": event.excluded_reason,
                 "provenance_json": {
@@ -253,10 +253,10 @@ def store_annotation_events(
                         "sha256"
                     ],
                     "event_evidence": event.evidence,
-                    "v4_point_eligibility": event.in_point,
+                    "annotation_in_point": event.in_point,
                     "outside_point_reason": (
                         "projects_not_point"
-                        if event.adopted_in_v4 and not_point
+                        if event.adopted and not_point
                         else event.outside_point_reason
                     ),
                 },
@@ -312,7 +312,7 @@ def persist_ingest(
         "owner_team_id": owner_team_id,
         "dataset_id": release.dataset_id,
         "video_id": release.video_id,
-        "v4_manifest_sha256": release.manifest_sha256,
+        "match_manifest_sha256": release.manifest_sha256,
         "projects_json_sha256": video.projects_sha256,
         "manual_supplement_sha256": batch.manual_supplement_sha256,
         "derived_inputs_sha256": identity_links_sha256,

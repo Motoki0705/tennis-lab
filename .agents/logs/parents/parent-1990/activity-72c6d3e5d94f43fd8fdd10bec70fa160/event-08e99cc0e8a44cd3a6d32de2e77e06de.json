@@ -1,0 +1,79 @@
+{
+  "record": {
+    "data": {
+      "action_id": "d01549c5d57d4aefa46e4bc343872473",
+      "auxiliary": {
+        "effective_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "elapsed_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "selected_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "usage": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "wait_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        }
+      },
+      "changes": {
+        "code": "unconfirmed",
+        "conditions": "unconfirmed",
+        "instruction": "unconfirmed",
+        "requirements": "unconfirmed",
+        "verified_scope": "unconfirmed"
+      },
+      "evidence": [
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=review.run; artifact=result.json; content_sha256=1cf0bb787c5970fefe32a807bcc530bbf0c0d5bb58b87ce7d63b91f1f4c6996d; private evidence"
+        }
+      ],
+      "final_report": {
+        "reason": "not a final-report observation",
+        "status": "unavailable"
+      },
+      "observer": "machine",
+      "previous_result_id": "848ce15e9b5044ae88c254114455049d",
+      "repeat": null,
+      "status": "failure",
+      "summary": "review.result.json: status=failed; verdict=incomplete; exception=True; previous_review_keys=['0accf6d5fb8441e297d5e3a87a410e21', 'c4a66d00ffa843cf9f1d72421e434aeb', '1b22d22bdbf140eda2780708eda76370', 'f441570e8f5c409b8834f7dd0ba4e367']; 未完了。対象の縮約／親判断待ち。",
+      "verifies": []
+    },
+    "id": "08e99cc0e8a44cd3a6d32de2e77e06de",
+    "kind": "result",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "72c6d3e5d94f43fd8fdd10bec70fa160",
+      "delegation": null,
+      "issue": null,
+      "parent": 1990,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": "ac04feb2159d45a58df80ff1461f49f7"
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-11-15T01:38:01.994580+00:00"
+      },
+      "recorded_at": "2026-11-15T01:38:01.994593+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

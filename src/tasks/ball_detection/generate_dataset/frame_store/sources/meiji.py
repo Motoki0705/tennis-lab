@@ -27,9 +27,10 @@ from src.tasks.ball_detection.generate_dataset.frame_store.clip import (
     SourceFrame,
     VideoFrames,
 )
+from src.tennis_scene.generate_dataset.manifest import ClipManifest, load_match_clips
+from src.tennis_scene.match_layout import MatchLayout, validate_match_id
 
 SCHEMA = "video_ball_annotation.v2"
-DATASET_FILE = "dataset.json"
 EXPECTED_VISIBILITY = {
     "observed": "visible",
     "interpolated": "not_independently_visible",
@@ -116,26 +117,30 @@ def read_camera(annotation_path: Path, video_path: Path, *, video_id: str, clip_
 
 
 def collect_meiji(config: MeijiSourceConfig) -> list[ClipSpec]:
-    """Every camera of every clip listed in ``dataset.json``; each must be annotated."""
+    """Read one match or a directory of matches with external camera annotations."""
     root = config.root
-    dataset = json.loads((root / DATASET_FILE).read_text(encoding="utf-8"))
+    try:
+        validate_match_id(root.name)
+    except ValueError:
+        matches = MatchLayout.match_directories(root)
+    else:
+        matches = (root,)
+    if not matches:
+        raise ValueError(f"Meiji root {root} contains no match_NNN directories")
     specs: list[ClipSpec] = []
-    for entry in dataset["clips"]:
-        clip_dir = root / entry["path"]
-        clip = json.loads((clip_dir / "clip.json").read_text(encoding="utf-8"))
-        if clip["clip_id"] != entry["clip_id"] or clip["video_id"] != entry["video_id"]:
-            raise ValueError(f"{clip_dir}: clip.json identity differs from {DATASET_FILE}")
-        for camera in clip["cameras"]:
-            camera_id = camera["camera_id"]
-            specs.append(
-                read_camera(
-                    clip_dir / "outsource" / f"{camera_id}_annotations.json",
-                    clip_dir / camera["video"],
-                    video_id=entry["video_id"],
-                    clip_name=entry["clip_name"],
-                    camera_id=camera_id,
+    for match in matches:
+        for entry in load_match_clips(match).values():
+            clip = ClipManifest.load(match / entry.path)
+            for camera_id in clip.camera_ids:
+                specs.append(
+                    read_camera(
+                        clip.clip_dir / "outsource" / f"{camera_id}_annotations.json",
+                        clip.media_path(camera_id),
+                        video_id=entry.match_id,
+                        clip_name=entry.clip_name,
+                        camera_id=camera_id,
+                    )
                 )
-            )
     if not specs or not any(np.any(spec.labels.instances["point_kind"] == 0) for spec in specs):
         raise ValueError(f"Meiji root {root} contains no observed ball")
     return specs

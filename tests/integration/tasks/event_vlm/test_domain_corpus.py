@@ -70,7 +70,7 @@ _HTML_BODY = (
 )
 
 
-@pytest.mark.parametrize("meiji", [False, True], ids=["fixture", "meiji-v4"])
+@pytest.mark.parametrize("meiji", [False, True], ids=["fixture", "match"])
 def test_training_admission_rejects_short_gt_and_misattributed_holdout(
     meiji: bool,
 ) -> None:
@@ -82,12 +82,13 @@ def test_training_admission_rejects_short_gt_and_misattributed_holdout(
         )
         root = plan_path.parents[3]
         plan = json.loads(plan_path.read_text())
-        manifest = root / plan["meiji_manifest"]
-        gt_dirs = [root / path for path in plan["meiji_gt_dirs"]]
+        match_directory = root / "data/tennis_multiview/matches/match_001"
+        split_path = match_directory / "evaluation/splits.json"
+        annotations = match_directory / "ai_annotation/ball_events"
         teachers = [root / path for path in plan["meiji_teacher_files"]]
-        if not all(path.exists() for path in (manifest, *gt_dirs, *teachers)):
-            pytest.skip("local Meiji v4 evaluation assets are unavailable")
-        evaluation = load_meiji_evaluation(manifest, gt_dirs, teachers)
+        if not all(path.exists() for path in (split_path, annotations)):
+            pytest.skip("local match evaluation assets are unavailable")
+        evaluation = load_meiji_evaluation(match_directory, [path for path in teachers if path.is_file()])
         shorts = [phrase for phrase in evaluation.texts if 8 <= len(phrase) < 32]
         assert shorts
         assert len(evaluation.text_matches(shorts)) == len(shorts)

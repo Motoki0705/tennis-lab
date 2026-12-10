@@ -10,11 +10,11 @@ from math import isclose, isfinite
 from types import MappingProxyType
 from typing import Any, Literal, Self, TypeAlias, get_args
 
+from src.tennis_scene.analytics.facts.metric_evidence import PracticalEstimate
 from src.tennis_scene.analytics.positioning_contract import (
     POSITION_METRIC,
     ZONE_VERSION,
 )
-from src.tennis_scene.analytics.practical_estimates import PracticalEstimate
 from src.tennis_scene.analytics.serve_conditions import (
     SERVE_ANALYSIS_VERSION,
     SERVE_BIN_VALUES,
@@ -27,6 +27,7 @@ from src.tennis_scene.analytics.shot_analysis import (
     ANALYSIS_STROKES,
     CONTACT_ZONE_VERSION,
     CONTACT_ZONES,
+    READABLE_CONTACT_ZONE_VERSIONS,
     SHOT_ANALYSIS_METRICS,
     SHOT_MISS_RESULTS,
 )
@@ -56,7 +57,7 @@ TerminalCause = Literal[
     "unknown",
 ]
 TerminalCauseSource = Literal[
-    "manual_confirmed", "derived_v4_score", "point_rule", "match_sequence", "unknown"
+    "manual_confirmed", "derived_annotation_score", "point_rule", "match_sequence", "unknown"
 ]
 # Source of facts decided by the automatic point state machine.
 POINT_RULE_SOURCE = "point_rule"
@@ -72,7 +73,7 @@ TERMINAL_CAUSES_BY_SOURCE: Mapping[TerminalCauseSource, tuple[TerminalCause, ...
             "manual_confirmed": tuple(
                 cause for cause in get_args(TerminalCause) if cause != "unknown"
             ),
-            "derived_v4_score": ("net_error", "double_fault"),
+            "derived_annotation_score": ("net_error", "double_fault"),
             # The automatic point state machine can decide every terminal category.
             "point_rule": tuple(
                 cause for cause in get_args(TerminalCause) if cause != "unknown"
@@ -269,7 +270,7 @@ _RULES: dict[str, dict[str, Any]] = {
         "causes_by_source": dict(TERMINAL_CAUSES_BY_SOURCE),
         "max_causes_per_point": 1,
         "double_fault_can_also_count_as_net_error": False,
-        "eligibility": "Use confirmed or deterministic V4-plus-score provenance. The physical cause of a second serve fault belongs to the serve attempt.",
+        "eligibility": "Use confirmed or deterministic annotation-plus-score provenance. The physical cause of a second serve fault belongs to the serve attempt.",
     },
     "error_assessment": {
         "source": "manual_confirmed",
@@ -839,7 +840,7 @@ class MetricRecord:
         if definition.bin_axes and (not bins or not self.bin_version):
             raise ValueError("Binned metrics require condition bins and bin_version")
         if self.metric_id in SHOT_ANALYSIS_METRICS and (
-            self.bin_version != CONTACT_ZONE_VERSION
+            self.bin_version not in READABLE_CONTACT_ZONE_VERSIONS
             or ("stroke" in bins and bins["stroke"] not in ANALYSIS_STROKES)
             or ("zone" in bins and bins["zone"] not in CONTACT_ZONES)
         ):
@@ -891,6 +892,35 @@ class MetricRecord:
         self._validate_estimate(definition)
         if (practical := self.practical_estimate) is not None:
             practical.validate(definition.value_kind)
+            self._validate_practical_interval(definition, practical)
+
+    def _validate_practical_interval(
+        self, definition: MetricDefinition, practical: PracticalEstimate
+    ) -> None:
+        low, high = practical.lower_bound, practical.upper_bound
+        unresolved = practical.unresolved_point_count
+        if low is None and high is None and unresolved is None:
+            return
+        if (
+            definition.unit != "point"
+            or definition.value_kind != "rate"
+            or type(unresolved) is not int
+            or not 0 <= unresolved <= practical.unknown_count
+            or practical.denominator + unresolved == 0
+            or low is None or high is None
+            or type(low) not in (int, float)
+            or type(high) not in (int, float)
+            or not 0 <= low <= high <= 1
+        ):
+            raise ValueError("Practical intervals require a point rate and unresolved point count")
+        expected_low, expected_high = rate_bounds(
+            practical.numerator, practical.denominator, unresolved
+        )
+        if not (
+            isclose(low, expected_low, rel_tol=1e-12)
+            and isclose(high, expected_high, rel_tol=1e-12)
+        ):
+            raise ValueError("Practical interval disagrees with its point counts")
 
     def _validate_estimate(self, definition: MetricDefinition) -> None:
         if self.metric_id == POSITION_METRIC and self.estimate_kind not in ("reference", "unavailable"):

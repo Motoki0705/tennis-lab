@@ -1,0 +1,65 @@
+{
+  "record": {
+    "data": {
+      "basis": [],
+      "evaluation": "continue",
+      "inputs": [
+        "4567b1cb758443cebf671734b5450b67"
+      ],
+      "next_actions": [
+        {
+          "actor": "worker",
+          "conditions": "GPUはtraining queue経由、このターン合計25分以内、1 job 15分以内、GPU 13 GiB以内、ターン内で完了を待つ。量子化・解像度・frame数・SDSの省略や簡略化はしない。本番準備・天候QA・1,024枚生成は投入しない",
+          "expected_result": "#3233更新、ばらつきと対策の比較表、本番形状のVRAMと秒/更新、W2総費用の表",
+          "id": "771eb4a77723441a82d46f9d119ac699",
+          "instruction": "分割なしの小型SDSを同条件で3回以上繰り返して勾配cosine・相対L2を出し、2つの対策の差がそれを超えないかで判定する。合格した対策で9 frame・720×480の雨・霧を各3更新以上測り、W2全体の残りGPU時間をp10/p50/p90で出す",
+          "operation": "continue_ai",
+          "summary": "w2担当が分割なしの再実行のばらつきを測って対策を判定し直し、合格すれば本番形状SDSとW2総費用を出す",
+          "target": "helper w2 (draft PR #3233)"
+        }
+      ],
+      "reason": "W2の本番形状は、VAE 32行分割（cos 0.99056/0.99434）と初段配置変更（0.98951/0.99331）のどちらもcosine ≥0.999の基準に届かず未計測。ただし計算内容が同じはずの配置変更でもずれており、分割なし同士の再実行のばらつきを測らないと判定できない。床はTSDFがalignment平面に対しp50 −0.167 m、NHTは+0.605 mで、TSDFの方が近いが偏りがある。共有proxyの床は解析平面とし、TSDFは床より上の構造物に使う方針とする（実装は予算判断の後）。分割なし同士のばらつきを基準に対策を判定し直し、合格すれば本番形状とW2の総費用を測らせる。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "c50d0be67dee4e19b8bb87e431f8ba5d",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.decide; artifact=decision spec; content_sha256=adf4b19609d207462e3a607ec248fc89de69af19555992c4716bfd27621a1148; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "991e4eee3bfc4dbc8bf1a5feaec6e240",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "250cccb4c32948f7bc7763d9c61209db",
+      "delegation": null,
+      "issue": null,
+      "parent": 2710,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-03T02:29:19.898374+00:00"
+      },
+      "recorded_at": "2026-12-03T02:29:19.898397+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

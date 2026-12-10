@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import subprocess
-import sys
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
 from pathlib import Path
@@ -19,6 +18,7 @@ from worker_logs.lifecycle import (
 )
 from worker_logs.ownership import publication_owner
 from worker_logs.reconciliation import (
+    AUTOMATIC_RECOVERY,
     continue_workers,
     decision_journal,
     require_batch_captures,
@@ -26,25 +26,27 @@ from worker_logs.reconciliation import (
 from worker_logs.schema import integer
 
 from . import metrics
+from .publication_deadline import PublicationBudgetExpired, publication_budget
 from .state import Store
 
 READ_ONLY = {
+    "acceptance-template",
+    "agreement-template",
+    "create-child-template",
+    "inbox",
     "status",
     "worker-log-status",
-    "inspect-worker",
+    "worker-diagnostics",
     "decision-log-status",
     "review-inspect",
     "review-preflight",
     "basis-input",
     "basis-check",
     "wait-supplement",
-    "wait-worker",
-    "wait-merge",
     "merge-status",
     "merge-parked",
     "state-migrate",
 }
-BEFORE_WORKER = {"start-worker", "continue-worker"}
 EXPLICIT_PUBLICATION = {"publish-worker-log", "publish-decision-log"}
 MUTATIONS = {
     "register",
@@ -61,16 +63,13 @@ MUTATIONS = {
     "receive-proposal",
     "delegate",
     "configure-delegation",
-    "run-worker",
     "record-worker-run",
     "record-worker-ended",
     "cancel-worker-launch",
-    "record-result",
+    "verify-result",
     "record-cancellation",
-    "decide-worker-plan",
     "refresh-worker-plan",
     "workflow-report",
-    "sync",
     "reconcile",
     "stop",
     "resume",
@@ -82,18 +81,21 @@ MUTATIONS = {
     "review-request",
     "merge-knowledge",
     "merge-continue",
+    "merge-hold",
+    "merge-abandon",
     "merge-rebind",
     "retry-decision-capture",
     "release",
     "handoff",
     "publish-worker-log",
     "publish-decision-log",
-} | BEFORE_WORKER
+}
 
 
 def read_only(args: Any) -> bool:
     return bool(
         args.command in READ_ONLY
+        or args.command == "merge-rebind" and args.template
         or getattr(args, "dry_run", False)
         or args.command in {"project-setup", "project-sync"}
         and not args.apply
@@ -128,11 +130,10 @@ def publish_decision_boundary(
     existing = read(log.path.with_name("publication.json"), log.repo, parent)
     require_batch_captures(log, existing)
     limit = {r["id"] for r in log.status() if r["publication_status"] != "published"}
+    publisher = Publisher(root, log, record_ids=limit)
     value: dict[str, Any] = {}
     for _ in range(2):
-        value = Publisher(root, log, record_ids=limit).publish(
-            retry=retry, owner_check=owner_check, actor=actor
-        )
+        value = publisher.publish(retry=retry, owner_check=owner_check, actor=actor)
         if value["state"] != "merged" or value.get("error") or not value["unpublished"]:
             break
         if not any(
@@ -315,7 +316,7 @@ class Continuation:
         except (ValueError, OSError, KeyError, TypeError, AttributeError):
             self.initial_owner = {}
         if (
-            args.command in EXPLICIT_PUBLICATION | {"run-worker"}
+            args.command in EXPLICIT_PUBLICATION | {"delegate"}
             and self.initial_owner.get("session") == identity
         ):
             # Publication after an explicit command or manual launch uses the
@@ -436,8 +437,11 @@ class Continuation:
         if command in EXPLICIT_PUBLICATION and self.generation is None:
             self.error = "log_owner_unavailable"
             return
-        with metrics.timed("publication.worker_logs"):
-            self._sweep(command, allow_batch=allow_batch)
+        try:
+            with metrics.timed("publication.worker_logs"), publication_budget(30):
+                self._sweep(command, allow_batch=allow_batch)
+        except PublicationBudgetExpired:
+            self.error = self.error or "publication_budget_exhausted"
 
     def _sweep(self, command: str, *, allow_batch: bool) -> None:
         try:
@@ -524,18 +528,19 @@ class Continuation:
             self.error = (
                 str(exc) if isinstance(exc, PublicationError) else "publication_failed"
             )
-        if self.error:
-            print(
-                "parent-session: log publication remains incomplete; inspect worker-log-status",
-                file=sys.stderr,
-            )
 
     def complete(self, args: Any, value: Any, *, exit_code: int = 0) -> Any:
         from decision_logs import parent_commands as capture
 
-        self.sweep()
         with metrics.timed("decision.capture"):
             value = capture.complete(args, value, exit_code=exit_code)
+        self.sweep()
+        if self.error and isinstance(value, dict):
+            value = {
+                **value,
+                "publication_error": self.error,
+                "publication_recovery": dict(AUTOMATIC_RECOVERY),
+            }
         return self.finish_exit(args, value)
 
     def failed(self) -> Any:
@@ -598,6 +603,8 @@ class Continuation:
     def finish_exit(self, args: Any, value: Any) -> Any:
         if args.command not in {"release", "handoff"} or not isinstance(value, dict):
             return value
+        if self.deferred_end and self.generation is None:
+            return value
         owner: dict[str, Any] = {}
         event = (
             "handoff_accepted"
@@ -631,14 +638,19 @@ class Continuation:
                 if not self._same_owner(owner):
                     self.error = "log_owner_mismatch"
                 else:
-                    published = publish_decisions(
-                        self.repo,
-                        self.parent,
-                        state_dir=self.store.directory,
-                        root=repo_root(),
-                        owner_check=lambda: self._same_owner(self._publication_owner()),
-                    )
+                    with publication_budget(60):
+                        published = publish_decisions(
+                            self.repo,
+                            self.parent,
+                            state_dir=self.store.directory,
+                            root=repo_root(),
+                            owner_check=lambda: self._same_owner(
+                                self._publication_owner()
+                            ),
+                        )
                     self.error = self.error or published.get("error")
+            except PublicationBudgetExpired:
+                self.error = "publication_budget_exhausted"
             except (
                 ValueError,
                 OSError,
@@ -675,6 +687,7 @@ class Continuation:
             )
         return {
             **value,
+            **({"publication_error": self.error} if self.error else {}),
             "publication_exit": checkpoint,
             "remaining_publications": checkpoint["remaining"],
             "publication_inventory_error": None

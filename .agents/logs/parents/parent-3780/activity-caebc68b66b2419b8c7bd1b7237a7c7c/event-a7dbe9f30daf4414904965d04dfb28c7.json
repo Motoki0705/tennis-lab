@@ -1,0 +1,73 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "3527fb7c1d401728e4fab3deab9f2e91986d5242b8a8617fd17ef52ed103a6fe",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/3783"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "462292a5f74b4873b04617f670c3bb3b",
+          "instruction": "Execute parent.delegate",
+          "operation": "continue_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/3783"
+        }
+      ],
+      "reason": "# 記録専用PR #3821 の衝突の解消\n\n記録専用PR #3821 が main と衝突している。衝突は `knowledge/nodes/tennis_scene/.sequence` の1ファイルで、main は 216、このPRは 212。\n\n- 最新の `origin/main` を記録用ブランチに取り込み、knowledge の採番の規則に従って番号を取り直す。番号を参照する箇所があれば合わせて直す。\n- 取り込み後の完全なcheckoutで `kg_validate` と再現パスの検査を実行し、結果をPR本文の検証欄に反映する。再現スクリプトの内容と記録した数値は変えない。\n- PR本文の1行目は `Refs #3783, #3820` のままにする。本文と実行結果の欄に「未確認」「未実施」「未検証」「未完了」「未着手」「未実行」や unverified / incomplete を書かない。\n- 物理 D: の空きが少ない（約 32 GiB、しきい値 20 GiB）。データの再生成やDBの再構築はしない。今回の作業はブランチの取り込みと検査だけにする。\n- `match_001` のデータ、旧配置のデータには触れない。公開リポジトリの注意は前回までの指示のとおり。待機を宣言した後にpushしない。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "5509084cbc384bef9df2b3c892f2bcb7",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=dfab4aadd9bc0efebfbe45bccd8503daa1df3aca9ca09fa1546e47bfffc76e02; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "a7dbe9f30daf4414904965d04dfb28c7",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "caebc68b66b2419b8c7bd1b7237a7c7c",
+      "delegation": {
+        "key": "d-43fb855921a746aea8dba8412e35a2a5",
+        "turn": 15
+      },
+      "issue": 3783,
+      "parent": 3780,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-08T02:43:17.924431+00:00"
+      },
+      "recorded_at": "2026-12-08T02:43:17.924451+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

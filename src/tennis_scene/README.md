@@ -3,7 +3,78 @@
 同期済みの固定カメラ動画から、camera-local CourtV2観測、人物・球の2D観測、三角測量、
 GVHMRの身体復元を組み合わせてSceneResultを作ります。根拠不足は欠測または理由付き失敗として保存します。
 
-## 標準経路
+## 試合を追加する
+
+1. `data/tennis_multiview/matches/match_NNN/raw/` に `cam0.mp4` から順に元映像を置きます。
+   [Human Annotation](human_annotation/README.md) で同期、ポイント区間、スコアを保存します。
+   試合の入力は `match.json`、`raw/`、`human_annotation/{sync,clips,score}.json` です。
+   統計まで進める場合、入力ファイルや選択した区間のスコアが揃うまで終了値3で待機します。
+   理由は出力先の隣の `.match_NNN-build/human-inputs.json` に残ります。入力を保存して同じコマンドを再実行します。
+2. 同じ試合 ID を持つ別の出力先を指定し、次のコマンドを共有 training queue に登録します。
+   `--players-per-side` はシングルスで1、ダブルスで2です。
+
+   ```bash
+   .venv/bin/python -m src.tennis_scene.match_pipeline \
+     data/tennis_multiview/matches/match_002 \
+     --output outputs/reconstruction/match_002 --players-per-side 2 \
+     --statistics-output outputs/statistics/match_002 --statistics-database cleanup --strict
+   ```
+
+   映像は3〜5視点です。元映像の FPS または解像度が混在する場合は
+   `--export-fps` または `--export-width` と `--export-height` を指定します。
+   固定済みモデルと DINO の CUDA 拡張は[導入案内](../../docs/installation/README.ja.md#dino-cuda-extension)に従います。
+   別の場所に導入したモデル実装は `--external-assets` で指定できます。
+   Codex の注釈モデルは `--annotation-model` で選びます。
+   `gpt-6.2-sol` が既定です。比較基準には `--annotation-model gpt-6.1-sol` を指定できます。
+   effort は `worker-decision.toml` の `max` を使います。
+   モデルを変える場合は別の出力先を指定します。
+   同一の試合ルートに元映像もコピーするため、出力先に元映像と全段の成果物を置ける容量が必要です。
+   `--annotation-parallel` は同時に注釈するクリップの上限です。既定は3です。
+   `--clip clip_NNN` を繰り返すと、選んだ区間だけを含む別の試合出力を作ります。
+   共有コートの白線を3クリップ以上で照合するため、試合に含める区間は3件以上必要です。
+
+3. 既定の `reviewed_sequence` は、未レビューのクリップがあると端末に URL を表示して待ちます。
+   [終了原因レビューの手順](human_annotation/README.md#ポイント終了原因の確認)に従ってブラウザで全件を保存すると、
+   同じ実行が分析DBへの取り込みと統計まで進みます。
+4. 分析の状態と統計は `--statistics-output` の下にモード別のディレクトリで保存します。
+   AIの推定による統計は `--statistics-mode annotated_sequence` を明示します。
+   方針を指定した strict、監査済みファイル、実行時の導出と、専用DBの保存・片付けの契約は
+   [目録から統計を作る手順](analytics/README.md#build-statistics-from-a-published-match)を参照してください。
+   `--statistics-output` を省略した場合の到達点は、公開された試合目録です。
+
+入口は同期クリップを書き出して検証します。Codex は1クリップの全視点を1回で見て、
+[注釈の定義](match_pipeline/ai_annotation_schema.md)に沿ってボール、イベントとポイントの結果を推定します。
+続いて共有コート、ドリフト、人物の検出・姿勢・外見を調べ、Codex の各カメラのボール位置から共有コート向きを決めます。
+`no_active_ball` のフレームはそのカメラのボール観測から除きます。向きを決められない場合は、理由を記録して停止します。
+多視点の3D候補と時間追跡から公開する選手を選び、`prepare_geometry/<clip>` で校正に共有コート向きを適用します。
+ここで再投影とドリフト、コート向きに使った観測と校正を照合します。選手の3D候補には同じ校正で関節の再投影と観測の支持を確認します。
+固定した向きから勝者と決定打のコート側を変換し、推定後に人のスコアとの整合性を記録します。
+ボールの三角測量には向きの判定と同じ Codex 注釈を使い、カメラ順、行列、注釈のハッシュを照合します。
+身体を復元して選手、ボール3D、詳細イベントをひとつのシーンにまとめ、選手ID、試合目録、指定された統計を順に作ります。
+
+出力先の隣の `.match_NNN-build/progress.json` に段の状態、失敗理由、所要、Codex のモデルと利用量を記録します。
+注釈には権限プロファイルに対応した Codex CLI と、Linux x86_64 または aarch64 の Landlock ABI 3 以上が必要です。Codex とそのツールのファイルアクセスを
+専用の作業ディレクトリ、実行ファイル、システムと Python の実行環境に制限します。`./check` は候補JSONを親の検証器に渡します。
+Codex 本体はモデル API に接続します。注釈中のコマンドはネットワークを遮断し、遮断と作業先への書き込みを確認してから起動します。
+完了段の `log_audit` に、外部取得や検出器に言及したコマンドの件数とログ行を記録します。
+`ai_annotation/<clip>` が `complete` になると、その段の `files` から保存済みのボール位置と注釈受領記録を参照できます。
+受領記録の `annotation.events` は映像上のイベントを保持し、勝者などのコート側を変換したイベントファイルは `annotation_events/<clip>` で作ります。
+注釈が失敗した場合は途中の出力を引き継いで1回再試行します。2回とも失敗したクリップがあれば、全クリップの注釈を試みた後に理由を表示して停止します。
+途中の出力と実行ログは `.match_NNN-build/ai_annotation/` で確認できます。
+中断した場合は同じコマンドを再実行します。完成済みの段は入力と成果物のチェックサムが一致した場合に再利用します。
+元映像、再構成に使った入力、設定または実装が変わった場合は新しい出力先を指定します。
+実装を更新して `Match build inputs or settings changed. Choose a new output.` と表示された場合、
+目録を公開済みなら、`python -m src.tennis_scene.analytics match-build run` にその試合を指定します。
+新しい統計出力先と採否方針を選ぶと、目録から分析を続けられます。
+試合の完成時は、作業ディレクトリから採用中の索引が参照する世代を目録にまとめ、完成した試合ディレクトリを一度に公開します。
+公開シーンのボール座標と軌道には Codex 注釈のハッシュ、モデル、effort を保存します。
+中断からの再開に必要な途中の世代とロックは作業ディレクトリに残ります。
+段ごとの期限は既定で4時間です。`TENNIS_MATCH_STAGE_TIMEOUT_SECONDS` で変更できます。
+AI注釈は試行ごとにこの期限を適用します。ほかの段では期限超過時に終了値124と段・理由を `.match_NNN-build/timeouts/` に記録します。
+終了原因レビューの画面と動画を準備する間は分析段の期限を適用します。URLを表示してから保存を待つ間は段の期限を停止し、
+保存後に分析段の期限を新しく開始します。
+
+## クリップ単位のモデル評価
 
 1. 各cameraのframe 0だけをKP＋LINE共同推定し、固定コートの初期校正を作る。
 2. 全画面の人物検出にpose・外観特徴を付けて追跡し、コート座標で選手を選別する。各camera/frameの検出点と観測maskを保存する。
@@ -13,7 +84,7 @@ GVHMRの身体復元を組み合わせてSceneResultを作ります。根拠不�
 6. GVHMRの関節姿勢を保ち、三角測量COCO17へ位置・yawを時系列で配置。
 7. 元動画の時間軸でSceneResult、品質mask、診断を保存。
 
-既定の通常モデル経路はCourt・人物・球の手動入力を要求しません。
+単一クリップのモデル評価は Court・人物・球を自動で推定します。
 `ball_detection.method=gpt_annotation`では白紙注釈・自動継続・保存済みv3の再読込・固定幾何の
 三角測量・任意dataset公開を一連で実行できます。[利用と復旧](pipeline/direct_annotation/README.ja.md)を参照してください。
 
@@ -46,10 +117,10 @@ dataset生成は実clipから入力を束縛し、設定中のサンプル動画
 | 場所 | 責務 |
 |---|---|
 | [scripts/](scripts/) | 単一clip・video batch・dataset生成、モデル資産の [preflight](scripts/preflight.py)、アプリ操作のCLI |
-| [configuration/](configuration/) | 用途別の設定検証と実行設定。再構成とvideo batchは [`pipeline`](configuration/pipeline.py)、dataset生成は [`dataset`](configuration/dataset.py)、Clip Studioは [`clip_studio`](configuration/clip_studio.py)、可視化とBlenderは [`visualization`](configuration/visualization.py)・[`blender`](configuration/blender.py) を直接importする。共通の解析関数は [`common`](configuration/common.py) にある |
+| [configuration/](configuration/) | 用途別の設定検証と実行設定。再構成とvideo batchは [`pipeline`](configuration/pipeline.py)、dataset生成は [`dataset`](configuration/dataset.py)、Human Annotationは [`human_annotation`](configuration/human_annotation.py)、可視化とBlenderは [`visualization`](configuration/visualization.py)・[`blender`](configuration/blender.py) を直接importする。共通の解析関数は [`common`](configuration/common.py) にある |
 | [pipeline/](pipeline/README.md) | `standard`、`fasthmr`、`ecpose` のrecipe、componentのIO宣言と入力組立、runner、clip store、execute/load |
 | [schema.py](schema.py)・[archive.py](archive.py) | `SceneResult` の定義と保存・読み込み。`load_scene_result` は archive、`scene.json`、clip storeを受け付ける |
-| [player_identity/](player_identity/)・[player_identity_schema.py](player_identity_schema.py) | v5の選手同一性サイドカー、明治4カメラ派生版の生成・検証、SceneResultの同一性フィールドの検証 |
+| [player_identity/](player_identity/)・[player_identity_schema.py](player_identity_schema.py) | 選手同一性サイドカーの保存と読み込み、SceneResultの同一性フィールドの検証 |
 
 保存済み観測から出発する多視点経路は [候補生成](multiview_pose/README.md) →
 [時間追跡・選手選別](multiview_tracking/README.md) → [身体とSceneResultの生成](multiview_scene/README.md) の順に実行します。
@@ -58,15 +129,15 @@ dataset生成は実clipから入力を束縛し、設定中のサンプル動画
 storeの採用済みartifactは読み取り専用のHTML galleryで確認できます。
 
 ```bash
-.venv/bin/python -m src.tennis_scene.scripts.visualize_component_store --store <clip>/annotations/tennis_scene --output <dir> [--videos]
+.venv/bin/python -m src.tennis_scene.scripts.visualize_component_store --store <clip>/scene --output <dir> [--videos]
 ```
 
 source・採用artifactの依存・欠損区間・同frameのRGB/2D/3Dを確認する画面と、
 `--serve --port 8903`での起動方法は[visualization/review/README.md](visualization/review/README.md)を参照してください。
 
-## 登録済みvideoの一括再構成
+## 登録済みクリップでのモデル一括評価
 
-`run_video_batch`は`dataset.json`に登録された同じ`video_id`の全clipを1つの
+`run_video_batch`は指定した試合の書き出し済みclipを1つの
 `ExecutionPlan`へまとめます。モデルを段階ごとに共有し、各推論はclip・cameraごとの
 既存windowとbatch設定を使うのが既定です。`batching.enabled=true`で互換なframe・検出crop・
 時間窓を複数clip/cameraから集めます。各上限と比較条件は
@@ -77,7 +148,7 @@ source・採用artifactの依存・欠損区間・同frameのRGB/2D/3Dを確認�
 
 | 用途 | `court_side.evidence` | `ball_detection.enabled` | `ball_reconstruction.enabled` |
 |---|---|---|---|
-| プレーヤーのみの本番 | `player` | `false` | `false` |
+| プレーヤーのみのモデル評価 | `player` | `false` | `false` |
 | ボール推論・再構成も含むbenchmark | `player` | `true` | `true` |
 
 ボールありでX3D/CSN＋DPT T32を使う場合は`pipeline_config=pipeline_x3d_dpt`も指定します。
@@ -86,7 +157,7 @@ source・採用artifactの依存・欠損区間・同frameのRGB/2D/3Dを確認�
 人物対応での保存CLIP再利用は共通の`player_association.reuse_clip_embeddings`を
 同じoverridesで指定できます。既定は`false`で、benchmarkの比較時に明示して切り替えます。
 
-meiji_4camの例です。
+`match_001` の例です。
 この動画はダブルスなので、`player_association.players_per_side=2`も明示します。
 人物数の既定値は各side 1人です。
 `court_kp.mode=clip`を選ぶ例です。
@@ -94,8 +165,7 @@ meiji_4camの例です。
 ```bash
 # GPU実行はこのコマンドを共有training queueへ登録する。
 .venv/bin/python -m src.tennis_scene.scripts.run_video_batch \
-  dataset_directory=tennis_multiview/processed/meiji_4cam/dataset \
-  video_id=video_000 \
+  match_directory=tennis_multiview/matches/match_001 \
   batching.enabled=true \
   pipeline_config=pipeline \
   'pipeline_overrides=["event_detection.method=rule","court_kp.mode=clip","court_side.mode=clip","court_side.evidence=player","ball_detection.enabled=false","ball_reconstruction.enabled=false","player_association.players_per_side=2"]'
@@ -103,14 +173,14 @@ meiji_4camの例です。
 
 `court_kp.mode=video_shared`では、計画を組む前に`prepare_video_court`でvideo全体の
 共有コートをbuildまたはloadし、同じ成果物を全clipへ束縛します。次は準備済みbundleを
-ARTIFACT rootの`tennis_scene/court_shared/meiji_4cam`からloadする例です。
+ARTIFACT rootの`tennis_scene/court_shared/match_001`からloadする例です。
 `VIDEO_COURT_ARTIFACT_DIGEST`へ準備APIが返したdigestを設定して実行します。
 
 ```bash
 .venv/bin/python -m src.tennis_scene.scripts.run_video_batch \
-  dataset_directory=tennis_multiview/processed/meiji_4cam/dataset \
-  video_id=video_000 batching.enabled=true pipeline_config=pipeline \
-  "pipeline_overrides=[\"event_detection.method=rule\",\"court_kp.mode=video_shared\",\"court_kp.video_shared.action=load\",\"court_kp.video_shared.directory=tennis_scene/court_shared/meiji_4cam\",\"court_kp.video_shared.dataset_id=meiji_4cam\",\"court_kp.video_shared.video_id=video_000\",\"court_kp.video_shared.artifact_digest=$VIDEO_COURT_ARTIFACT_DIGEST\",\"court_side.mode=clip\",\"court_side.evidence=player\",\"ball_detection.enabled=false\",\"ball_reconstruction.enabled=false\",\"player_association.players_per_side=2\"]"
+  match_directory=tennis_multiview/matches/match_001 \
+  batching.enabled=true pipeline_config=pipeline \
+  "pipeline_overrides=[\"event_detection.method=rule\",\"court_kp.mode=video_shared\",\"court_kp.video_shared.action=load\",\"court_kp.video_shared.directory=tennis_scene/court_shared/match_001\",\"court_kp.video_shared.match_id=match_001\",\"court_kp.video_shared.artifact_digest=$VIDEO_COURT_ARTIFACT_DIGEST\",\"court_side.mode=clip\",\"court_side.evidence=player\",\"ball_detection.enabled=false\",\"ball_reconstruction.enabled=false\",\"player_association.players_per_side=2\"]"
 ```
 
 dataset/videoのscopeと各clipのmediaを共有成果物へ照合します。build用request、診断成果物の
@@ -131,13 +201,13 @@ meiji_4camでは、同じoverridesへ`people_models.runtime.dino_detector.precis
 `people_models.runtime.vitpose.precision=fp16`も明示します。両方の既定値は`fp32`です。
 精度を変更すると対応するcomponentと下流のcacheが更新されます。
 
-`clip_ids=[video_000/clip_000,video_000/clip_001]`で明示subsetを指定できます。
+`clip_ids=[match_001/clip_000,match_001/clip_001]`で明示subsetを指定できます。
 別video・未知・重複・空の指定、manifestと実mediaのcamera対応・FPS・解像度・frame数の
 不一致は、推論の開始前に拒否します。対象と展開済み設定は開始時に固定します。
 実行中に登録されたclipは次回の対象になります。
 
 clipの全nodeが完成すると、共通のexportとdataset publisherがそのclipの
-`annotation.json`を[人物モデルの組合せに対応するstore](pipeline/README.md#成果物)に公開します。`continue_on_error=true`では、
+`annotation.json`を[クリップ内のscene store](pipeline/README.md#成果物)に公開します。`continue_on_error=true`では、
 `clip_too_long`などの入力・再構成失敗を記録し、そのclipの未完了nodeをblockedにして
 他のclipを続けます。共有モデルの読込・解放失敗、CUDA/deviceエラー、中断は実行を停止します。
 失敗が残ると終了コードは非0です。`continue_on_error=false`で最初の失敗時に停止できます。
@@ -209,9 +279,8 @@ CLIP は `person_appearance_features` の1280次元特徴を使います。上�
 連結は `clip.json` の `global_start_sec` 順に照合します。
 入力が欠けた場合は理由を `progress.json` に記録して、動画の連結結果の公開を止めます。
 完了時は各クリップで [SceneResult v5](#sceneresult-v5) を採用し、`source=auto_link` を記録します。
-動画の `annotations/tennis_scene/player_identity/<links SHA-256>/` に
+試合の `scene/player_identity/<links SHA-256>/` に
 `player_identity_links.json`、`identity_registry.json`、`identity_gallery.json` を置きます。
-recipe や人物モデルを選んだ場合は対応するサブディレクトリ内に保存します。
 `progress.json` の `player_identity_linking` には出力パス、ハッシュ、各クリップの結果が入ります。
 閾値を通過した行は `accepted`、照合を保留した行は `unresolved` です。
 公開の切替が中断された場合は、同じ動画の全クリップを指定して `run_video_batch` を再実行します。
@@ -298,24 +367,7 @@ v3の疎なイベント配列を詳細イベント検出向けに拡張し、ポ
 | `ball_event_subtype` | E / uint8 | 13クラス（`serve_overhead`, `serve_underhand`, `groundstroke_forehand`, `groundstroke_backhand`, `volley_forehand`, `volley_backhand`, `volley_center`, `smash`, `service_let`, `net_in`, `net_fault`, `bounce`, `unknown`） |
 | `ball_event_side` | E / int8 | 打者のコート側（`shot` は -1/+1/0、それ以外は 0） |
 
-v4 では `ball_event_in_point` および `ball_event_score` を持ちません（`source="annotation"`、`metadata.ball_events.version=2`）。`rule`・`refiner` 経路および既存 `multiview-v3` は引き続き SceneResult v3（`metadata.ball_events.version=1`）を使います。利用側は `metadata.ball_events.classes`・`metadata.ball_events.subtypes` に記録された版ごとの列挙順で読み出せます。
-
-### 明治4カメラのイベント注釈版
-
-[注釈版ごとの固定manifest](pipeline/README.md#ボールイベントの設定)と69クリップの注釈からCPUで派生版を作ります。
-動画、既存のコンポーネント、既存のexportはhard linkで共有し、クリップごとのscene indexで新しいexportを採用します。
-
-```bash
-# multiview-v3（SceneResult v3）の生成・再検証
-.venv/bin/python -m src.tennis_scene.scripts.build_meiji_event_benchmark --version v3
-
-# multiview-v4（SceneResult v4・13クラス詳細ラベル）の生成・再検証
-.venv/bin/python -m src.tennis_scene.scripts.build_meiji_event_benchmark --version v4
-```
-
-`data/tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v3`（および `multiview-v4`）に、注釈・基準入力・
-ハッシュ・集計・train/val/testのclip IDを記したmanifestと `SHA256SUMS` を保存します。
-同じcommitと入力で既存の派生版を再検証できます。`--output` で新しい同一ファイルシステム上の出力先を指定できます。
+v4 では `ball_event_in_point` および `ball_event_score` を持ちません（`source="annotation"`、`metadata.ball_events.version=2`）。`rule`・`refiner` 経路は SceneResult v3（`metadata.ball_events.version=1`）を使います。利用側は `metadata.ball_events.classes`・`metadata.ball_events.subtypes` に記録された版ごとの列挙順で読み出せます。
 
 ## SceneResult v5
 
@@ -357,50 +409,39 @@ P 軸は既存の行順で、`player_track_ids[p]` はその行のクリップ�
 打球を選手へ帰属する際は、打者のローカルインデックスと元フレームで `player_frame_global_id_index[p, t]` を引き、
 `-1` の場合は集計を保留します。グローバル ID を照合する範囲は `identity_scope` です。
 
-### 明治4カメラの選手同一性注釈版
+### 試合内の採用中の再構成
 
-リポジトリのルートで実行します。凍結した `multiview-v4` と
-[独立4視点 GT](../../knowledge/runs/run-i2746-cross-clip-player-id-ablation/gt_cross_clip.json) を
-[コードで固定した SHA-256](player_identity/meiji_benchmark.py) に照合してから CPU で生成します。
+`data/tennis_multiview/` には `matches/` を置きます。各試合は `match.json`、
+元の映像・音声 `raw/`、人手の同期・区間・スコア・レビュー `human_annotation/`、
+AI注釈 `ai_annotation/`、評価参照 `evaluation/`、切り出し `clips/` を持ちます。
+[保存先の配置規約](../../.agents/ops/storage_tier/README.ja.md#常駐入力と未管理のe参照)
+
+`data/tennis_multiview/matches/match_001/` の各 `clips/clip_NNN/scene/` を
+[`load_scene_result`](archive.py) に渡すと、採用中の再構成を読み込めます。
+`scene.json` は採用中のexportと、上流の追跡、検出、pose、校正、ボールなどの
+componentをSHA-256で結びます。試合全体を確認するときは
+次のコマンドで `manifest.json` と `SHA256SUMS` を検証します。
 
 ```bash
-.venv/bin/python -m src.tennis_scene.scripts.build_meiji_event_benchmark --version v5
+match=data/tennis_multiview/matches/match_001
+.venv/bin/python -m src.tennis_scene.match_manifest verify "$match"
+.venv/bin/python -m src.tennis_scene.scripts.visualization \
+  "paths.artifact_root=$PWD/$match" input=clips/clip_000/scene/scene.json
 ```
 
-既定の出力は `data/tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v5` です。
-既存の動画・コンポーネント・export を v4 とハードリンク共有し、各クリップの `scene/scene.json` で v5 を採用します。
-全69クリップで元の NPY メンバーがバイト単位で一致し、v4 の train/val/test 47/11/11 割当を引き継ぎます。
-同じコマンドを再実行すると全ファイルのチェックサム・リンク・シーン内容を検証し、`status="verified"` を返します。
-`--output` で v4 と同一ファイルシステム上の別ディレクトリにも生成できます。
+自動連結のレジストリとリンクは `scene/player_identity/<links-sha256>/` に置きます。
+各クリップの完成マーカーが採用中のリンクのSHA-256を記録します。
+評価用の人物IDは `evaluation/player_identity.json` に置きます。
+[選手観測と集計](analytics/README.md#player-observations) · [リンク仕様](player_identity/README.md)
 
-`manifest.json` の `player_identities` に件数とサイドカーのパス・SHA-256 を記録します。
-公開サイドカーは `schema` と `schema_version=1` で識別します。#2746 の実験用
-[`contract.py`](../../knowledge/runs/run-i2746-cross-clip-player-id-ablation/contract.py) の版とは独立に管理します。
-
-### 明治4カメラの公開済み multiview-v6
-
-公開版は `data/tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v6` にあります。
-`manifest.json` の各クリップの `scene.path` を公開ルートから解決し、[`load_scene_result`](archive.py) で
-SceneResult v5 を読み込めます。選手観測の読み込みと集計は [analytics の手順](analytics/README.md#meiji-v6-player-observations) を参照してください。
-
-SceneResult v5 は GT を `source=annotation` として保持します。manifest と各 scene は同じ標準リンク文書の SHA-256 を参照します。
-[GT 文書と標準サイドカーの仕様](player_identity/README.md)
-
-各クリップの `scene/components/multiview_tracking/` には T2 の記述子と全トラックの配列を含めます。
-manifest の `tracking.path` は公開ルートからの相対パスです。`SHA256SUMS` と標準リンクが参照する
-`player_identities.tracking_annotation` の GT 文書から、公開物の追跡と選手 ID の対応を照合できます。
-上流の観測、骨格候補、校正・時刻合わせは SHA-256 参照で記録します。
-
-公開済みの `match_default` は `benchmarks/multiview-v6-identity/<manifest-sha256>/match_default/` にあります。
-
-| `videos/video_000/` のファイル | `schema` | フィールド |
+| ファイル | `schema` | フィールド |
 |---|---|---|
-| `identity_registry.json` | `tennis_scene.identity_registry.v1` | `identity_scope`、`registry_version`、番号順の `registry_ids` |
-| `player_identity_links.json` | `tennis_scene.player_identity_links.v1` | 同じレジストリの3フィールド、`identity_registry_sha256`、`base_manifest_sha256`、`annotation_sha256`、`source`、`method`、`margin_kind`、`statuses`、`links` |
+| `identity_registry.json` | `tennis_scene.identity_registry` | `identity_scope`、`registry_version`、番号順の `registry_ids` |
+| `player_identity_links.json` | `tennis_scene.player_identity_links` | レジストリの3フィールド、`identity_registry_sha256`、`base_manifest_sha256`、`source`、`method`、`margin_kind`、`statuses`、`links` |
 
 `links` の各行は `clip_id` と、上記 `per_player` と同じフィールドを持ちます。
 クリップごとに `local_player_index` の順に並び、打者推定の `local_player_id` は `player_track_id` で照合します。
-[`load_player_identity_sidecars`](player_identity/sidecars.py) に manifest の2つの SHA-256 を渡すと、
+[`load_player_identity_sidecars`](player_identity/sidecars.py) に試合内のチェックサムを渡すと、
 ファイルとレジストリ参照、各クリップのリンク行を検証できます。`validate_scene(clip_id, scene)` はシーンの
 レジストリ、リンクファイルのハッシュ、P 軸順の行を照合します。
 
@@ -431,6 +472,6 @@ README用GIFのCPU生成コマンド・入力hash・目視確認結果は
 - [player pose evaluation](evaluation/player_pose/README.md): 固定SMPL再射影データによる人物検出・2D pose採点。
 - [ground_truth](ground_truth/README.md): 人間提供の評価用正解の厳格な reader（再構成入力への接続なし）。
 - [generate_dataset](generate_dataset/README.md): 構造化clipへの増分疑似アノテーション。
-- [clip_studio](clip_studio/README.md): 同期・ラリーclip切り出し。
+- [human_annotation](human_annotation/README.md): 同期・ラリーclip切り出し。
 - [motion_alignment](motion_alignment/README.md): COCO17への身体配置。
 - [synthetic_data_generation](../synthetic_data_generation/README.md): 合成データ生成。

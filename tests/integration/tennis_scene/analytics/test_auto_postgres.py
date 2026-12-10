@@ -6,15 +6,12 @@ import json
 from collections.abc import Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
-from dataclasses import asdict, replace
+from dataclasses import replace
 from functools import partial
-from importlib import import_module
 from pathlib import Path
-from shutil import rmtree
 from typing import Any
 from uuid import uuid4
 
-import numpy as np
 import pytest
 from sqlalchemy import Engine, insert, select, update
 from sqlalchemy.exc import IntegrityError
@@ -27,7 +24,6 @@ from src.tennis_scene.analytics.comparison.contact_edits import (
     check_edited_contacts,
     delete_contacts,
 )
-from src.tennis_scene.analytics.comparison.inputs import FrozenRelease
 from src.tennis_scene.analytics.comparison.report import compare_cells, index_cells
 from src.tennis_scene.analytics.comparison.stream_evidence import (
     read_excluded_unit_references,
@@ -40,27 +36,23 @@ from src.tennis_scene.analytics.db.statistics import (
     generate_statistics,
     read_statistics_tables,
 )
-from src.tennis_scene.analytics.events import stream_coverage
+from src.tennis_scene.analytics.events import REFINED_SOURCE, stream_coverage
 from src.tennis_scene.analytics.export import export_records
-from src.tennis_scene.analytics.geometry import BallTrajectory, GeometryEvent
+from src.tennis_scene.analytics.facts.reader import read_facts
+from src.tennis_scene.analytics.geometry import (
+    BallTrajectory,
+    FittedRacketContact,
+    GeometryEvent,
+)
 from src.tennis_scene.analytics.ingest.auto import (
-    read_auto_identities,
-    read_auto_release,
+    read_auto_match,
     read_settings,
 )
 from src.tennis_scene.analytics.ingest.auto_store import persist_auto_ingest
 from src.tennis_scene.analytics.ingest.projection import project_auto_clip
-from src.tennis_scene.analytics.ingest.score_adapter import read_scores
-from src.tennis_scene.analytics.ingest.terminal_cause import derive_terminal_cause
-from src.tennis_scene.analytics.ingest.v4_reader import (
-    V4Release,
-    _BenchmarkFiles,
-    _read_clip,
-)
 from src.tennis_scene.analytics.input_policy import InputPolicy, validate_inputs
 from src.tennis_scene.analytics.point_outcome import auto_point
 from src.tennis_scene.analytics.point_outcome.auto_point import stored_outcome
-from src.tennis_scene.analytics.point_outcome.inputs import digest_json
 from src.tennis_scene.analytics.point_outcome.rules import PointOutcome
 from src.tennis_scene.analytics.point_outcome.stored import (
     read_persisted_run,
@@ -69,32 +61,21 @@ from src.tennis_scene.analytics.profiles import resolve_profile
 from src.tennis_scene.analytics.serve_conditions import SERVE_METRIC_AXES
 from src.tennis_scene.analytics.shot_analysis import SHOT_ANALYSIS_METRICS
 from src.tennis_scene.analytics.statistics import aggregate_statistics
-from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
-from src.tennis_scene.player_identity.descriptors import ClipAppearance
-from src.tennis_scene.player_identity.export import write_pipeline_identity_outputs
-from src.tennis_scene.player_identity.linking import ClipDescriptors, link_players
-from src.tennis_scene.player_identity.linking_config import (
-    CLIP_CACHED,
-    PlayerIdentityLinkingConfig,
+from src.tennis_scene.match_manifest import (
+    generate_match_manifest,
+    read_match_inventory,
 )
-from src.tennis_scene.schema import SceneResult
-from tests.support.tennis_scene.analytics_ingest import (
-    _create_clip,
-    _event,
-    digest,
-    make_ingest_fixture,
-    write_json,
-    write_sums,
-)
+from src.tennis_scene.player_identity.sidecars import read_match_identity_sidecars
+from src.utils.physics.ball.localization import fit_ball_event
+from tests.support.tennis_scene.analytics_ingest import digest, write_json
+from tests.support.tennis_scene.auto_match import auto_observations
 from tests.support.tennis_scene.auto_scene import (
     FPS,
     FRAMES,
     LANDING,
     SECOND_BOUNCE,
     SERVE,
-    ace_arrays,
 )
-from tests.support.tennis_scene.window_release import detector_window_release
 
 pytestmark = [pytest.mark.integration, pytest.mark.postgres]
 _TABLES = Base.metadata.tables
@@ -121,186 +102,23 @@ def _owner(engine: Engine) -> str:
     return str(owner)
 
 
-def _observation_clip(
-    root: Path, name: str, *, start: float = 10.0, held: bool = False,
-) -> tuple[dict[str, Any], str, ClipDescriptors, tuple[str, object]]:
-    frames = FRAMES
-    row = _create_clip(root, name, start, [], [], [], num_frames=frames)
-    clip_id = row["clip_id"]
-    index = root / row["scene"]["path"]
-    doc = json.loads(index.read_bytes())
-    rmtree(index.parent)
-    component = index.parent / "components/scene_assembly/one/scene_assembly.json"
-    component.parent.mkdir(parents=True)
-
-    # Track 12 serves an ace from +Y. Track 19 waits on the far half.
-    arrays = ace_arrays()
-    if held:
-        arrays["ball_3d_valid"][LANDING - 4 :] = False
-    roots, ids = arrays["player_position"], arrays["player_track_ids"]
-    scene = SceneResult(
-        num_frames=frames,
-        fps=FPS,
-        width=30,
-        height=20,
-        court_kp=np.zeros((1, frames, 1, 2), np.float32),
-        court_vis=np.zeros((1, frames, 1), np.float32),
-        player_position=roots,
-        player_yaw=np.zeros((2, frames), np.float32),
-        player_valid=np.ones((2, frames), bool),
-        player_track_ids=ids,
-        player_kp_3d=arrays["player_kp_3d"],
-        player_kp_3d_vis=arrays["player_kp_3d_vis"],
-        ball_3d=arrays["ball_3d"],
-        ball_3d_valid=arrays["ball_3d_valid"],
-        metadata={"dataset_clip_id": clip_id},
-    )
-    payload, arrays = ArtifactCodec(SceneResult).dump(scene, component.parent)
-    write_json(
-        component,
-        {
-            "node": "scene_assembly",
-            "artifact_id": "b" * 64,
-            "source_sha256": doc["source_sha256"],
-            "output_schema": "scene_result",
-            "output_version": 2,
-            "payload": payload,
-            "arrays": arrays,
-        },
-    )
-    assembly_pin = digest(component)
-    doc["artifacts"] = {
-        "scene_assembly": {
-            "artifact_id": "b" * 64,
-            "path": str(component.relative_to(index.parent)),
-            "schema": "scene_result",
-            "version": 2,
-            "sha256": assembly_pin,
-        }
-    }
-    appearance = ClipAppearance(
-        ids,
-        ("cam0",),
-        CLIP_CACHED,
-        "3" * 64,
-        np.eye(2, dtype=np.float64).reshape((2, 1, 1, 2)),
-        np.ones((2, 1, 1), bool),
-        np.ones(2, np.float64),
-    )
-    feature_path = index.parent / "components/player_identity_features/one/identity.json"
-    feature_path.parent.mkdir(parents=True)
-    payload, arrays = ArtifactCodec(ClipAppearance).dump(appearance, feature_path.parent)
-    write_json(
-        feature_path,
-        {
-            "node": "player_identity_features",
-            "artifact_id": "f" * 64,
-            "source_sha256": doc["source_sha256"],
-            "output_schema": "clip_player_identity_features",
-            "output_version": 1,
-            "status": "complete",
-            "dependencies": {"scene": doc["artifacts"]["scene_assembly"]},
-            "payload": payload,
-            "arrays": arrays,
-        },
-    )
-    feature_ref = {
-        "artifact_id": "f" * 64,
-        "path": str(feature_path.relative_to(index.parent)),
-        "schema": "clip_player_identity_features",
-        "version": 1,
-        "sha256": digest(feature_path),
-    }
-    doc["artifacts"]["player_identity_features"] = feature_ref
-    del doc["exports"]
-    write_json(index, doc)
-    row["scene"]["sha256"] = digest(index)
-    del row["ball_events"], row["exports"]
-    return row, assembly_pin, ClipDescriptors(clip_id, start, appearance), (row["clip_json"]["sha256"], feature_ref)
-
-
-def _observations(
-    tmp_path: Path, *, overlapping: bool = False,
-    include_held: bool = False, held_opening: bool = False,
-) -> tuple[Path, str, dict[str, str], Path, str, Path]:
-    root = tmp_path / "release"
-    names = ["clip_000", "clip_001"] if overlapping else ["clip_000"]
-    clips = [_observation_clip(root, name, held=held_opening) for name in names]
-    if include_held:
-        clips.append(_observation_clip(root, "clip_001", start=20.0, held=True))
-    ids = [record["clip_id"] for record, _, _, _ in clips]
-    manifest = root / "manifest.json"
-    write_json(manifest, {
-        "schema": "tennis_multiview_benchmark_v1",
-        "benchmark_id": "meiji_4cam/multiview-v5",
-        "scene_schema_version": 5,
-        "clips": [row for row, _, _, _ in clips],
-        "totals": {"clips": len(ids)},
-        "splits": {
-            "train": {"clips": len(ids), "clip_ids": ids},
-            "val": {"clips": 0, "clip_ids": []},
-            "test": {"clips": 0, "clip_ids": []},
-        },
-    })
-    write_sums(root)
-    pin = digest(manifest)
-    settings = tmp_path / "settings.json"
-    write_json(
-        settings,
-        {
-            "rules": {"type": "soft_tennis", "match_games": 9},
-            "match_format": "singles",
-            "team_a_court_side": 1,
-            "first_server": "A",
-            "initial_score": {"games": [0, 0], "points": [0, 0]},
-        },
-    )
-    config = PlayerIdentityLinkingConfig.preset("match_default")
-    links = link_players(
-        [descriptors for _, _, descriptors, _ in clips],
-        config,
-        identity_scope="meiji_4cam/video_000",
-    )
-    directory = tmp_path / "auto_link"
-    path_pins = write_pipeline_identity_outputs(
-        directory, links, config, inputs={row["clip_id"]: binding for row, _, _, binding in clips},
-    )
-    assert path_pins.open(directory).links["base_manifest_sha256"] != pin
-    assert not list(tmp_path.rglob("projects.json"))
-    assert not list(root.rglob("event_detection.json"))
-    assert not (root / "identity_registry.json").exists()
-    return root, pin, {row["clip_id"]: assembly for row, assembly, _, _ in clips}, directory, path_pins.links_sha256, settings
-
-
-def test_detector_window_release_uses_observed_boundaries_and_scene_v2(
-    postgres_db: Engine, tmp_path: Path, capsys: pytest.CaptureFixture[str],
+def test_auto_ingest_rejects_an_unregistered_detector_window_release(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    _call(capsys, "db", "upgrade")
-    owner = _owner(postgres_db)
-    root, pin, _, links, links_pin, settings = detector_window_release(tmp_path)
-    ingest = [
-        "ingest", "--mode", "auto", "--owner-team", owner,
-        "--release-root", str(root), "--manifest-sha256", pin,
-        "--match-settings", str(settings), "--auto-identity-dir", str(links),
-        "--identity-links-sha256", links_pin, "--clip-boundaries",
-    ]
-    assert "requires observed point boundaries" in _call(capsys, *ingest, "oracle", expected=1)
-    run = _call(capsys, *ingest, "observed")
-    assert run["point_inference"]["boundaries"] == "observed"
-    assert _call(capsys, *ingest, "observed") == run
-    where = ["--owner-team", owner, "--match-context", str(run["match_context_id"])]
-    saved = _call(capsys, "export", *where)
-    [clip] = saved["clips"]
-    assert (clip["scene_schema_version"], clip["split"]) == (2, "unassigned")
-    [point] = saved["points"]
-    assert point["winner_team"] == "A"
-    assert point["terminal_cause"] == "unreturned"
-    [attempt] = saved["serve_attempts"]
-    assert (attempt["serve_number"], attempt["result"]) == (1, "in")
-    report = _call(capsys, "metrics", "generate", "--mode", "auto", *where,
-                   "--manifest-sha256", pin, "--identity-manifest-sha256", pin)
-    assert report["input_policy"]["oracle_clip_boundaries"] is False
-    assert report["metric_snapshots"]
+    root = tmp_path / "release"
+    root.mkdir()
+    settings = tmp_path / "settings.json"
+    write_json(settings, {
+        "rules": {"type": "soft_tennis", "match_games": 9}, "match_format": "singles",
+        "team_a_court_side": 1, "first_server": "A",
+        "initial_score": {"games": [0, 0], "points": [0, 0]},
+    })
+    error = _call(
+        capsys, "ingest", "--mode", "auto", "--owner-team", "1",
+        "--match-directory", str(root), "--match-settings", str(settings),
+        "--clip-boundaries", "observed", expected=1,
+    )
+    assert "match_id must have the form match_NNN" in error
 
 
 def test_auto_cli_accepts_unmodified_pipeline_sidecars_without_gt(
@@ -311,7 +129,7 @@ def test_auto_cli_accepts_unmodified_pipeline_sidecars_without_gt(
 ) -> None:
     _call(capsys, "db", "upgrade")
     owner = _owner(postgres_db)
-    root, pin, assemblies, links, links_pin, settings = _observations(tmp_path, include_held=True)
+    root, pin, assemblies, links, _, settings = auto_observations(tmp_path, include_held=True)
     operator_settings = json.loads(settings.read_bytes())
     # The video starts on a break point. A's ace saves it.
     before = {"games": [0, 0], "points": [0, 3]}
@@ -324,29 +142,24 @@ def test_auto_cli_accepts_unmodified_pipeline_sidecars_without_gt(
         "auto",
         "--owner-team",
         owner,
-        "--release-root",
+        "--match-directory",
         str(root),
         "--manifest-sha256",
         pin,
         "--match-settings",
         str(settings),
-        "--auto-identity-dir",
-        str(links),
-        "--identity-links-sha256",
-        links_pin,
         "--clip-boundaries",
         "observed",
     ]
-    assert "rejects projects.json" in _call(
-        capsys, *ingest, "--projects", "missing.json", expected=1
+    assert "Auto ingest uses independent match settings" in _call(
+        capsys, *ingest, "--annotation-sha256", "a" * 64, expected=1
     )
     assert "Match settings accept only" in _call(capsys, *ingest, expected=1)
     write_json(settings, operator_settings)
     annotated = links / "player_identity_links.json"
     original = annotated.read_bytes()
     write_json(annotated, {**json.loads(original), "source": "annotation"})
-    reject = [digest(annotated) if arg == links_pin else arg for arg in ingest]
-    assert "source=auto_link" in _call(capsys, *reject, expected=1)
+    assert "SHA-256 mismatch" in _call(capsys, *ingest, expected=1)
     annotated.write_bytes(original)
 
     run = _call(capsys, *ingest)
@@ -359,12 +172,12 @@ def test_auto_cli_accepts_unmodified_pipeline_sidecars_without_gt(
     saved = _call(capsys, "export", *where)
     assert not any("point_outcome_gt_" in statement for statement in sql_statements)
     assert len(saved["event_streams"]) == 2
-    clip = next(row for row in saved["clips"] if row["clip_id"] == "video_000/clip_000")
+    clip = next(row for row in saved["clips"] if row["clip_id"] == "match_001/clip_000")
     stream = next(row for row in saved["event_streams"] if row["clip_id"] == clip["id"])
     clip_events = [row for row in saved["ball_events"] if row["clip_id"] == clip["id"]]
     assert (stream["source_kind"], stream["input_sha256"], stream["status"]) == (
         "rule",
-        assemblies["video_000/clip_000"],
+        assemblies["match_001/clip_000"],
         "partial",
     )
     assert sorted((event["kind"], event["frame"]) for event in clip_events) == [
@@ -374,7 +187,7 @@ def test_auto_cli_accepts_unmodified_pipeline_sidecars_without_gt(
     ]
     shot = next(event for event in clip_events if event["kind"] == "shot")
     assert shot["event_stream_id"] == stream["id"]
-    assert shot["adopted_in_v4"] is None and shot["statistical_eligible"]
+    assert shot["adopted"] is None and shot["statistical_eligible"]
     assert 0 < shot["confidence"] < 1
     assert any(row["status"] == "crossed" for row in saved["net_plane_crossings"])
     attributed = next(
@@ -399,7 +212,7 @@ def test_auto_cli_accepts_unmodified_pipeline_sidecars_without_gt(
     assert prediction["terminal_frame"] == SECOND_BOUNCE
     assert prediction["provenance_json"]["boundaries"] == "observed"
     assert point["outcome_prediction_id"] == prediction["id"]
-    assert point["match_point_key"] == "auto:video_000/clip_000:segment:0"
+    assert point["match_point_key"] == "auto:match_001/clip_000:segment:0"
     assert (point["start_frame"], point["end_frame"]) == (0, SECOND_BOUNCE)
     assert (point["score_status"], point["score_source"]) == ("auto", "auto_score")
     assert (point["score_before_json"], point["score_after_json"]) == (before, after)
@@ -446,7 +259,7 @@ def test_auto_cli_accepts_unmodified_pipeline_sidecars_without_gt(
         )
     persisted = read_persisted_run(records)
     assert persisted.boundaries == "observed"
-    [stored] = persisted.clips["video_000/clip_000"].points
+    [stored] = persisted.clips["match_001/clip_000"].points
     assert stored.outcome == stored_outcome(prediction)
     assert (stored.outcome.cause_detail, stored.outcome.winner_side) == ("serve_ace", 1)
     assert [(item.frame, item.attempt.result) for item in stored.attempts] == [
@@ -482,7 +295,7 @@ def test_auto_cli_accepts_unmodified_pipeline_sidecars_without_gt(
         "--identity-manifest-sha256",
         pin,
     ]
-    assert "gt requires an ingest with a pinned projects.json" in _call(
+    assert "gt requires an ingest with a pinned match annotation" in _call(
         capsys, *generate, expected=1
     )
     sql_statements.clear()
@@ -638,8 +451,8 @@ def test_auto_cli_accepts_unmodified_pipeline_sidecars_without_gt(
         "--match-context",
         str(evaluation["match_context_id"]),
     )
-    point = next(row for row in found["points"] if row["match_point_key"] == "auto:video_000/clip_000:point")
-    held_point = next(row for row in found["points"] if row["match_point_key"] == "auto:video_000/clip_001:point")
+    point = next(row for row in found["points"] if row["match_point_key"] == "auto:match_001/clip_000:point")
+    held_point = next(row for row in found["points"] if row["match_point_key"] == "auto:match_001/clip_001:point")
     assert held_point["evidence_json"]["score_reconstruction"]["hold_reason"] == "score_chain_interrupted"
     assert (point["terminal_cause"], point["winner_team"]) == ("unreturned", "A")
     assert point["score_status"] == "unknown" and point["score_after_json"] is None
@@ -674,11 +487,8 @@ def test_auto_cli_accepts_unmodified_pipeline_sidecars_without_gt(
     write_json(index_path, index)
     row["scene"]["sha256"] = digest(index_path)
     write_json(manifest_path, manifest)
-    write_sums(root)
-    changed_release = [digest(manifest_path) if arg == pin else arg for arg in ingest]
-    assert "Identity features do not bind the active scene_assembly" in _call(
-        capsys, *changed_release, expected=1
-    )
+    with pytest.raises(ValueError, match="superseded|checksum"):
+        generate_match_manifest(root)
 
 
 def test_held_rule_winner_produces_a_score_rate_interval_without_gt(
@@ -689,16 +499,16 @@ def test_held_rule_winner_produces_a_score_rate_interval_without_gt(
 ) -> None:
     _call(capsys, "db", "upgrade")
     owner = _owner(postgres_db)
-    root, pin, _, links, links_pin, settings = _observations(tmp_path, held_opening=True)
+    root, pin, _, _, _, settings = auto_observations(tmp_path, held_opening=True)
     write_json(settings, {
         **json.loads(settings.read_bytes()),
         "initial_score": {"games": [0, 0], "points": [0, 3]},
     })
     auto = _call(
         capsys, "ingest", "--mode", "auto", "--owner-team", owner,
-        "--release-root", str(root), "--manifest-sha256", pin,
-        "--match-settings", str(settings), "--auto-identity-dir", str(links),
-        "--identity-links-sha256", links_pin, "--clip-boundaries", "observed",
+        "--match-directory", str(root), "--manifest-sha256", pin,
+        "--match-settings", str(settings),
+        "--clip-boundaries", "observed",
     )
     sql_statements.clear()
     run = _call(
@@ -735,11 +545,13 @@ def test_projected_contact_and_ball_conditions_use_the_same_database_and_cell_ke
 ) -> None:
     _call(capsys, "db", "upgrade")
     owner = int(_owner(postgres_db))
-    root, pin, _, links, links_pin, settings_path = _observations(tmp_path)
+    root, pin, _, _, _, settings_path = auto_observations(tmp_path)
     settings = read_settings(settings_path)
-    sidecars = read_auto_identities(links, links_pin)
-    release = read_auto_release(root, pin, settings, sidecars)
+    inventory = read_match_inventory(root, manifest_sha256=pin)
+    sidecars = read_match_identity_sidecars(inventory)
+    release = read_auto_match(inventory, settings, sidecars)
     [clip] = release.clips
+    assert clip.stream.producer == REFINED_SOURCE
     originally_available = clip.observed.arrays["ball_3d_valid"]
     positions = clip.observed.arrays["ball_3d"]
     unedited = project_auto_clip(
@@ -782,6 +594,19 @@ def test_projected_contact_and_ball_conditions_use_the_same_database_and_cell_ke
             )
         [event_stream] = tables["event_streams"]
         assert event_stream["input_sha256"] == source.observed.observation_sha256
+        if name == "control":
+            [stored_clip] = tables["clips"]
+            other_clip = {**stored_clip, "id": stored_clip["id"] + 1}
+            mixed = {
+                **tables,
+                "clips": [stored_clip, other_clip],
+                "event_streams": [event_stream, {
+                    **event_stream, "id": event_stream["id"] + 1, "clip_id": other_clip["id"],
+                    "producer": deletion.stream.producer, "producer_version": deletion.stream.producer_version,
+                }],
+            }
+            with pytest.raises(ValueError, match="cannot mix contact refinement"):
+                validate_inputs(mixed, policy)
         _, cells = aggregate_statistics(tables, generation="conditions", input_policy=policy)
         indexes[name] = index_cells(cells, tables)
         [point] = tables["points"]
@@ -806,136 +631,130 @@ def test_projected_contact_and_ball_conditions_use_the_same_database_and_cell_ke
     assert not any("point_outcome_gt_" in statement for statement in sql_statements)
 
 
+def test_mixed_contact_producers_are_rejected_at_ingest_and_fact_read(
+    postgres_db: Engine, tmp_path: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    _call(capsys, "db", "upgrade")
+    owner = int(_owner(postgres_db))
+    root, pin, _, _, _, settings_path = auto_observations(tmp_path, include_held=True)
+    settings = read_settings(settings_path)
+    inventory = read_match_inventory(root, manifest_sha256=pin)
+    sidecars = read_match_identity_sidecars(inventory)
+    release = read_auto_match(inventory, settings, sidecars)
+    first, second = release.clips
+    legacy = auto_point.rule_stream(second.observed)
+    mixed = replace(release, clips=(first, replace(second, stream=legacy)))
+    runs = _TABLES["ingest_runs"]
+    with pytest.raises(ValueError, match="cannot mix contact refinement"):
+        persist_auto_ingest(postgres_db, owner, mixed, settings, sidecars, oracle_clip_boundaries=True)
+    with postgres_db.connect() as connection:
+        assert connection.scalars(select(runs.c.id)).all() == []
+
+    scoped = persist_auto_ingest(postgres_db, owner, release, settings, sidecars, oracle_clip_boundaries=True)
+    match_id = scoped["match_context_id"]
+    streams, clips = (_TABLES[name] for name in ("event_streams", "clips"))
+    with postgres_db.begin() as connection:
+        assert read_facts(connection, match_context_id=match_id, owner_team_id=owner).records
+        clip_id = connection.scalar(select(clips.c.id).where(
+            clips.c.clip_id == second.clip.clip_id, clips.c.match_context_id == match_id,
+        ))
+        connection.execute(update(streams).where(streams.c.clip_id == clip_id).values(
+            producer=legacy.producer, producer_version=legacy.producer_version,
+        ))
+        with pytest.raises(ValueError, match="cannot mix contact refinement"):
+            read_facts(connection, match_context_id=match_id, owner_team_id=owner)
+
+
+def test_fitted_contact_is_shared_by_point_geometry_and_hitter(
+    postgres_db: Engine, tmp_path: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    _call(capsys, "db", "upgrade")
+    owner = int(_owner(postgres_db))
+    root, pin, _, _, _, settings_path = auto_observations(tmp_path)
+    settings = read_settings(settings_path)
+    inventory = read_match_inventory(root, manifest_sha256=pin)
+    sidecars = read_match_identity_sidecars(inventory)
+    release = read_auto_match(inventory, settings, sidecars)
+    [clip] = release.clips
+    raw_shot = next(row for row in clip.stream.events if row.contact.kind == "shot")
+    frame = raw_shot.contact.frame
+    arrays = clip.observed.arrays
+    result = fit_ball_event(
+        arrays["ball_3d"], arrays["ball_3d_valid"], fps=FPS,
+        center_frame=frame, frame_uncertainty=1, first_frame=0,
+        last_frame=LANDING - 1, drag_per_m=0.035,
+    )
+    assert result.estimate is not None
+    # Set the fixed contact anchor deliberately apart from the raw sample.
+    time = frame + 0.3
+    position = (1.75, 11.4, 2.2)
+    assert tuple(arrays["ball_3d"][frame]) != position
+    fit = replace(result.estimate, fractional_frame=time, position_xyz_m=position)
+    fitted = FittedRacketContact(
+        raw_shot.contact.source_event_id, frame, "shot", status="probable",
+        fractional_frame=time, fit=fit,
+    )
+    localized = replace(raw_shot, contact=fitted, evidence={
+        **raw_shot.evidence,
+        "features": {**raw_shot.evidence["features"], "ball_position_m": list(position),
+                     "refined_contact_time": time},
+    })
+    stream = replace(clip.stream, events=tuple(
+        localized if row is raw_shot else row for row in clip.stream.events
+    ))
+    scoped = persist_auto_ingest(
+        postgres_db, owner, replace(release, clips=(replace(clip, stream=stream),)),
+        settings, sidecars, oracle_clip_boundaries=True,
+    )
+    with postgres_db.connect() as connection:
+        rows, _ = read_statistics_tables(
+            connection, scoped["match_context_id"], owner, "auto", None, None, pin,
+        )
+    saved = next(row for row in rows["ball_events"] if row["kind"] == "shot")
+    assert saved["time_s"] == pytest.approx(time / FPS)
+    [prediction] = rows["point_outcome_predictions"]
+    event = next(row for row in prediction["evidence_json"]["input_events"] if row["kind"] == "shot")
+    assert event["fractional_frame"] == time
+    assert event["fit"]["position_xyz_m"] == list(position)
+    geometry = next(row for row in rows["shot_geometry_features"] if row["ball_event_id"] == saved["id"])
+    assert geometry["contact_time_s"] == pytest.approx(time / FPS)
+    assert geometry["quality_json"]["contact"]["position_xyz_m"] == list(position)
+    hitter = next(row for row in rows["shot_hitter_estimates"] if row["ball_event_id"] == saved["id"])
+    assert hitter["local_player_id"] == 12, hitter["rejection_reason"]
+    assert event["court_side"] == geometry["quality_json"]["hitter_court_side"] == 1
+    assert hitter["evidence_json"]["refined_contact_xyz_m"] == list(position)
+    assert hitter["evidence_json"]["refined_contact_frame"] == time
+
+
 def test_e_control_inference_is_independent_of_annotation_and_scoring_labels(
     tmp_path: Path,
 ) -> None:
-    root, pin, _, links, links_pin, settings_path = _observations(tmp_path)
+    root, pin, _, _, _, settings_path = auto_observations(tmp_path)
+    inventory = read_match_inventory(root, manifest_sha256=pin)
+    sidecars = read_match_identity_sidecars(inventory)
     settings = read_settings(settings_path)
-    release = read_auto_release(
-        root, pin, settings, read_auto_identities(links, links_pin)
-    )
-    [clip] = release.clips
-    profile = resolve_profile(dataset_id=release.dataset_id, sport_type="soft_tennis")
-    pilot = import_module("knowledge.runs.run-meiji-v6-error-propagation-pilot.pilot")
-    reference = make_ingest_fixture(tmp_path / "reference")
-    projects = json.loads(reference.projects.read_bytes())
-    match = projects["projects"][release.video_id]
-    fixture_score = next(row for row in match["clips"] if row["name"] == "clip_009")
-
-    inferences = []
-    decoded_details = []
-    for index, (serve, side, status, cause_label, winner) in enumerate(
-        (
-            ("serve_overhead", "near", "certain", "net_fault", "A"),
-            ("serve_underhand", "far", "probable", "net_in", "B"),
-        )
-    ):
-        annotations = reference.data_root / f"annotations-{index}"
-        row = _create_clip(
-            annotations,
-            clip.clip.clip_name,
-            clip.start,
-            [
-                _event("e01", SERVE, serve, hint=side, status=status),
-                _event("e02", LANDING, "bounce"),
-                _event("e03", LANDING + 8, "groundstroke_forehand", hint="far"),
-                _event("e04", SECOND_BOUNCE - 2, cause_label),
-                _event("e05", SECOND_BOUNCE, "bounce", in_point=False),
-            ],
-            [],
-            [],
-            end=clip.end,
-            num_frames=FRAMES,
-        )
-        write_sums(annotations)
-        files = _BenchmarkFiles(annotations, (annotations / "SHA256SUMS").read_bytes())
-        annotated = _read_clip(
-            files,
-            row,
-            clip.split,
-            release.dataset_id,
-            scene_evidence="component",
-            scene_schema_version=5,
-        )
-        match["clips"] = [
-            {
-                **fixture_score,
-                "name": clip.clip.clip_name,
-                "start_sec": clip.start,
-                "end_sec": clip.end,
-                "score": {**fixture_score["score"], "winner": winner},
-            }
-        ]
-        projects_path = annotations / "projects.json"
-        write_json(projects_path, projects)
-        [scored] = read_scores(
-            V4Release(
-                "fixture",
-                release.dataset_id,
-                release.video_id,
-                pin,
-                digest(annotations / "SHA256SUMS"),
-                0,
-                0,
-                (annotated,),
-            ),
-            projects_path,
-            reference.resolver(),
-        ).clips
-        e01 = annotated.events[0]
-        decoded_details.append(
-            (
-                e01.subtype,
-                e01.court_side,
-                e01.status,
-                derive_terminal_cause(scored).cause,
-                scored.score_after,
-            )
-        )
-
-        benchmark = FrozenRelease(annotations, pin, {clip.clip.clip_id: row}, {})
-        coarse = pilot.AnnotatedContacts.read(benchmark, files, clip)
-        rows = align_contact_hypotheses(clip.observed, coarse.contacts)
-        accepted, _ = check_edited_contacts(
-            clip.observed, delete_contacts(rows, frozenset())
-        )
-        projected = project_auto_clip(clip, contacts=accepted)
-        estimates = {
+    initial = read_auto_match(inventory, settings, sidecars)
+    [clip] = initial.clips
+    outcomes = {}
+    for overt_label, winner in (("serve_overhead", "A"), ("serve_underhand", "B")):
+        write_json(inventory.layout.ball_events_json("clip_000"), {"subtype": overt_label})
+        write_json(inventory.layout.score_json, {"winner_team": winner})
+        [current] = read_auto_match(inventory, settings, sidecars).clips
+        assert current.stream == clip.stream
+        assert current.observed.observation_sha256 == clip.observed.observation_sha256
+        profile = resolve_profile(dataset_id=initial.dataset_id, sport_type=settings.match.rules.sport)
+        outcomes[winner] = {
             boundary: auto_point.infer_points(
-                projected.observed.hitter_scene(),
-                projected.observed.trajectory(stream_coverage(projected.stream)),
-                projected.stream,
+                current.observed.hitter_scene(),
+                current.observed.trajectory(stream_coverage(current.stream)),
+                current.stream,
                 profile=profile,
                 match_format=settings.match_format,
                 boundaries=boundary,
             )
             for boundary in auto_point.BOUNDARY_KINDS
         }
-        inferences.append(
-            digest_json(
-                {
-                    "stream": asdict(projected.stream),
-                    "points": {
-                        boundary: [
-                            {
-                                **asdict(point),
-                                "retry_candidates": sorted(point.retry_candidates),
-                            }
-                            for point in points
-                        ]
-                        for boundary, points in estimates.items()
-                    },
-                }
-            )
-        )
-
-    original, swapped = decoded_details
-    assert original[:4] == ("serve_overhead", -1, "certain", "net_error")
-    assert swapped[:4] == ("serve_underhand", 1, "probable", "unknown")
-    assert original[-1] != swapped[-1] and all(
-        row[-1] is not None for row in decoded_details
-    )
-    assert inferences[0] == inferences[1]
+    assert outcomes["A"] == outcomes["B"]
 
 
 @pytest.fixture
@@ -961,10 +780,11 @@ def test_stream_evidence_preserves_content_across_database_insert_orders(
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    root, pin, _, links, links_pin, settings_path = _observations(tmp_path)
+    root, pin, _, _, _, settings_path = auto_observations(tmp_path)
     settings = read_settings(settings_path)
-    sidecars = read_auto_identities(links, links_pin)
-    target = read_auto_release(root, pin, settings, sidecars)
+    inventory = read_match_inventory(root, manifest_sha256=pin)
+    sidecars = read_match_identity_sidecars(inventory)
+    target = read_auto_match(inventory, settings, sidecars)
     [clip] = target.clips
     other = replace(target, clips=(project_auto_clip(clip, contacts=[(SERVE, "shot")]),))
     cases = ((target, "a" * 64), (other, "b" * 64))
@@ -1047,6 +867,8 @@ def test_stream_evidence_preserves_content_across_database_insert_orders(
             point_id=point_id, provenance_json=provenance,
         ))
         changed = read_stream_fingerprints(connection, match_context_id=context, owner_team_id=owner)
+        with pytest.raises(ValueError, match="rule stream contact digest"):
+            read_statistics_tables(connection, context, owner, "auto", None, None, pin)
     assert changed.keys() == references[1].keys()
     assert resolve_stream_evidence(indexes[1], changed, units[1]) != expected
 
@@ -1059,7 +881,7 @@ def test_observed_rule_point_conflict_interrupts_auto_score_ledger(
 ) -> None:
     _call(capsys, "db", "upgrade")
     owner = _owner(postgres_db)
-    root, pin, _, links, links_pin, settings = _observations(tmp_path, include_held=True)
+    root, pin, _, _, _, settings = auto_observations(tmp_path, include_held=True)
     predict = auto_point.predict_point
 
     def predict_with_conflict(
@@ -1080,16 +902,16 @@ def test_observed_rule_point_conflict_interrupts_auto_score_ledger(
     monkeypatch.setattr(auto_point, "predict_point", predict_with_conflict)
     auto = _call(
         capsys, "ingest", "--mode", "auto", "--owner-team", owner,
-        "--release-root", str(root), "--manifest-sha256", pin,
-        "--match-settings", str(settings), "--auto-identity-dir", str(links),
-        "--identity-links-sha256", links_pin, "--clip-boundaries", "observed",
+        "--match-directory", str(root), "--manifest-sha256", pin,
+        "--match-settings", str(settings),
+        "--clip-boundaries", "observed",
     )
     assert auto["point_inference"]["boundaries"] == "observed"
     scope = ["--owner-team", owner, "--match-context", str(auto["match_context_id"])]
     saved = _call(capsys, "export", *scope)
     by_key = {row["match_point_key"]: row for row in saved["points"]}
-    first = by_key["auto:video_000/clip_000:segment:0"]
-    later = by_key["auto:video_000/clip_001:segment:0"]
+    first = by_key["auto:match_001/clip_000:segment:0"]
+    later = by_key["auto:match_001/clip_001:segment:0"]
     assert first["evidence_json"]["hold_reason"] == "multiple_points_or_server_conflict"
     assert (first["server_team"], later["server_team"]) == ("A", "A")
     for point, reason in (
@@ -1121,7 +943,7 @@ def test_model_stream_is_registered_in_its_own_input_scope(
 ) -> None:
     _call(capsys, "db", "upgrade")
     owner = _owner(postgres_db)
-    root, pin, assemblies, links, links_pin, settings = _observations(tmp_path, overlapping=True)
+    root, pin, assemblies, _, _, settings = auto_observations(tmp_path, overlapping=True)
     model_path = tmp_path / "model.json"
     document: dict[str, Any] = {
             "schema": "analytics_model_events_v1",
@@ -1161,23 +983,19 @@ def test_model_stream_is_registered_in_its_own_input_scope(
         "auto",
         "--owner-team",
         owner,
-        "--release-root",
+        "--match-directory",
         str(root),
         "--manifest-sha256",
         pin,
         "--match-settings",
         str(settings),
-        "--auto-identity-dir",
-        str(links),
-        "--identity-links-sha256",
-        links_pin,
         "--clip-boundaries",
         "observed",
         "--model-events",
         str(model_path),
         "--model-events-sha256",
     ]
-    first = document["clips"]["video_000/clip_000"]
+    first = document["clips"]["match_001/clip_000"]
     first["coverage"] = []
     write_json(model_path, document)
     assert "outside stream coverage" in _call(capsys, *args, digest(model_path), expected=1)

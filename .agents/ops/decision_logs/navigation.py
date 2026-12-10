@@ -5,7 +5,9 @@ from __future__ import annotations
 import heapq
 import posixpath
 import re
+from bisect import bisect_left
 from collections import defaultdict
+from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import Any
 from urllib.parse import urlsplit
@@ -33,12 +35,14 @@ from .trace_presentation import (
     turn_fields,
     turn_summary,
 )
-from .turns import ROOT, Turn, by_prefix, inventory, turn_key
+from .turns import ROOT, WORKER, Turn, by_prefix, inventory, turn_key
 
 EVENT = re.compile(
     rf"{re.escape(ROOT)}/parent-([1-9][0-9]*)/activity-([a-f0-9]{{32}})"
     r"/event-([a-f0-9]{32})\.json"
 )
+PARENT_DIRECTORY = re.compile(rf"{re.escape(ROOT)}/parent-([1-9][0-9]*)")
+PARENT_INDEX_MARKER = b"<!-- decision-log-parent-index:v1 -->\n"
 KIND = {"result": "結果", "decision": "判断", "action": "行動", "correction": "訂正"}
 STATE = {
     "decided_not_executed": "判断済み未実行",
@@ -119,24 +123,139 @@ def records(files: dict[str, bytes]) -> list[dict[str, Any]]:
 
 
 def link(source: str, target: str, label: str, anchor: str = "") -> str:
-    relative = posixpath.relpath(target, posixpath.dirname(source))
+    relative = posixpath.relpath("/" + target, posixpath.dirname("/" + source))
     return f"[{prose(label)}]({relative}{anchor})"
 
 
+@dataclass(frozen=True)
+class NavigationSnapshot:
+    files: dict[str, bytes]
+    readmes: dict[str, bytes]
+    event_paths: tuple[str, ...]
+
+
+def snapshot(
+    files: dict[str, bytes], parents: frozenset[int] | None = None
+) -> NavigationSnapshot:
+    rows = records(files)
+    readmes = (
+        render(files, rows) if parents is None else render_parent(files, rows, parents)
+    )
+    # The source envelopes and worker triples are unchanged by the overlay.
+    # render() has checked links and anchors against these exact output bytes.
+    return NavigationSnapshot(
+        {**files, **readmes}, readmes, tuple(event_path(row) for row in rows)
+    )
+
+
 def generate(files: dict[str, bytes]) -> dict[str, bytes]:
+    return render(files, records(files))
+
+
+def parent_index_paths(parents: frozenset[int]) -> tuple[str, ...]:
+    pages = (len(parents) + INDEX_ROWS - 1) // INDEX_ROWS
+    if pages <= 1:
+        return (f"{ROOT}/README.md",)
+    return (
+        f"{ROOT}/README.md",
+        *(
+            f"{ROOT}/parent-index-directories-{i:04d}/README.md"
+            for i in range(1, pages + 1)
+        ),
+    )
+
+
+def missing_worker_navigation(names: frozenset[str]) -> frozenset[int]:
+    """Select worker parents needing a view from Git path names alone."""
+    missing = set()
+    for name in names:
+        if not name.endswith("/meta.json") or not (match := WORKER.fullmatch(name)):
+            continue
+        directory = name.rpartition("/")[0]
+        delegation = directory.rpartition("/")[0]
+        sequence = match[4].partition("-")[0]
+        if any(
+            path + "/README.md" not in names
+            for path in (
+                directory,
+                f"{delegation}/turn-{sequence}",
+                delegation,
+                delegation.rpartition("/")[0],
+                f"{ROOT}/parent-{match[1]}",
+            )
+        ):
+            missing.add(int(match[1]))
+    return frozenset(missing)
+
+
+def render_parent(
+    files: dict[str, bytes], rows: list[dict[str, Any]], parents: frozenset[int]
+) -> dict[str, bytes]:
+    """Generate selected parents' pages and an index backed by Git paths."""
+    root, *chunks = parent_index_paths(parents)
+    directories = [f"{ROOT}/parent-{parent}" for parent in sorted(parents)]
+    index = {}
+
+    def entries(source: str, targets: list[str]) -> str:
+        return "".join(
+            "- " + link(source, path, f"親issue #{path.rpartition('-')[2]}") + "\n"
+            for path in targets
+        )
+
+    lines = (
+        "# 親の結果・判断記録\n\n結果・判断・件数は各親のページを参照してください。\n\n"
+    )
+    if chunks:
+        for i, path in enumerate(chunks):
+            offset = i * INDEX_ROWS
+            links = [link(path, root, "親一覧")]
+            if i:
+                links.append(link(path, chunks[i - 1], "前のページ"))
+            if i + 1 < len(chunks):
+                links.append(link(path, chunks[i + 1], "次のページ"))
+            index[path] = (
+                f"# 親一覧（{i + 1} / {len(chunks)}）\n\n"
+                + " · ".join(links)
+                + "\n\n"
+                + entries(path, directories[offset : offset + INDEX_ROWS])
+            ).encode("utf-8")
+        lines += (
+            link(root, chunks[0], f"全{len(parents)}件の一覧（{len(chunks)}ページ）")
+            + "\n"
+        )
+    else:
+        lines += entries(root, directories)
+    index[root] = PARENT_INDEX_MARKER + lines.encode("utf-8")
+    for path, raw in index.items():
+        require(len(raw) < PAGE_BYTES, "prepared_content_changed")
+        Guard().check([path, raw.removeprefix(PARENT_INDEX_MARKER).decode("utf-8")])
+
+    return render(
+        files, rows, root_pages=index, parent_directories=frozenset(directories)
+    )
+
+
+def render(
+    files: dict[str, bytes],
+    rows: list[dict[str, Any]],
+    *,
+    root_pages: dict[str, bytes] | None = None,
+    parent_directories: frozenset[str] = frozenset(),
+) -> dict[str, bytes]:
     """Return every required README. No clock, private state, Git, or LLM calls.
 
-    Worker-only parents and event-only turns share the same logical inventory.
+    Rows are the validated records from this exact snapshot.
     """
-    rows = records(files)
     turn_inventory = inventory(files, rows)
     turn_groups = by_prefix(turn_inventory)
     if not rows and not turn_inventory:
-        return {}
+        return root_pages or {}
     by_id = {r["id"]: r for r in rows}
     labels = {r["id"]: f"{KIND[r['kind']]} {i}" for i, r in enumerate(rows, 1)}
     result_states = states(rows)
-    aggregated = aggregate(rows)
+    repeated = {
+        item["record_ids"][0]: item for item in aggregate(rows) if item["count"] > 1
+    }
     incoming: dict[str, list[str]] = defaultdict(list)
     decisions: dict[str, list[dict[str, Any]]] = defaultdict(list)
     actions: dict[str, list[dict[str, Any]]] = defaultdict(list)
@@ -152,10 +271,11 @@ def generate(files: dict[str, bytes]) -> dict[str, bytes]:
         elif row["kind"] == "result" and row["data"]["action_id"]:
             action_results[row["data"]["action_id"]].append(row["id"])
 
-    parents = sorted(
-        {r["scope"]["parent"] for r in rows} | {key[1] for key in turn_inventory}
+    event_parents = {r["scope"]["parent"] for r in rows}
+    parents = sorted(event_parents | {key[1] for key in turn_inventory})
+    views: dict[str, list[dict[str, Any]]] = (
+        {f"{ROOT}/README.md": rows} if root_pages is None else {}
     )
-    views: dict[str, list[dict[str, Any]]] = {f"{ROOT}/README.md": rows}
     titles = {f"{ROOT}/README.md": "親の結果・判断記録"}
     turns = {
         key: item.directory
@@ -235,6 +355,16 @@ def generate(files: dict[str, bytes]) -> dict[str, bytes]:
             path,
         )
     }
+    ordered_views = sorted(views)
+    upper_readmes: dict[str, str] = {}
+    child_readmes: dict[str, list[str]] = defaultdict(list)
+    for path in ordered_views:
+        if path == f"{ROOT}/README.md":
+            continue
+        upper = str(PurePosixPath(path).parent.parent / "README.md")
+        upper_readmes[path] = upper
+        if path not in activity_groups:
+            child_readmes[upper].append(path)
     record_pages: dict[str, str] = {}
     detail_pages: dict[str, tuple[str, list[dict[str, Any]], int, int]] = {}
     for path, selected in activity_groups.items():
@@ -304,10 +434,10 @@ def generate(files: dict[str, bytes]) -> dict[str, bytes]:
             "#record-" + record_id,
         )
 
-    def latest_action(plan_id: str) -> dict[str, Any] | None:
-        history = actions[plan_id]
+    latest_actions = {}
+    for plan_id, history in actions.items():
         previous = {a["data"]["previous_action_id"] for a in history}
-        return next((a for a in history if a["id"] not in previous), None)
+        latest_actions[plan_id] = next(a for a in history if a["id"] not in previous)
 
     def result_brief(source: str, record_id: str) -> str:
         data = by_id[record_id]["data"]
@@ -325,7 +455,7 @@ def generate(files: dict[str, bytes]) -> dict[str, bytes]:
         output = []
         for plan in decision["data"]["next_actions"]:
             history = actions[plan["id"]]
-            latest = latest_action(plan["id"])
+            latest = latest_actions.get(plan["id"])
             status = (
                 STATE[latest["data"]["state"]]
                 if latest
@@ -460,7 +590,7 @@ def generate(files: dict[str, bytes]) -> dict[str, bytes]:
             + " |"
         )
 
-    generated: dict[str, bytes] = {}
+    generated: dict[str, bytes] = dict(root_pages or {})
     table_header = [
         "| 時刻・対象 | 結果 | 親の判断と理由 | 次の行動・実行状態 | 根拠 |",
         "| --- | --- | --- | --- | --- |",
@@ -469,7 +599,7 @@ def generate(files: dict[str, bytes]) -> dict[str, bytes]:
     def counts(selected: list[dict[str, Any]]) -> str:
         reports = [r for r in selected if r["kind"] == "result"]
         pending = sum(
-            (latest := latest_action(p["id"])) is None
+            (latest := latest_actions.get(p["id"])) is None
             or latest["data"]["state"] == "decided_not_executed"
             for r in selected
             if r["kind"] == "decision"
@@ -742,21 +872,22 @@ def generate(files: dict[str, bytes]) -> dict[str, bytes]:
                 "",
             ]
         members = {r["id"] for r in selected}
-        for item in aggregated:
-            if item["count"] > 1 and set(item["record_ids"]) <= members:
+        for row in selected:
+            item = repeated.get(row["id"])
+            if (
+                item is not None
+                and item["count"] <= len(members)
+                and members.issuperset(item["record_ids"])
+            ):
                 lines += [
                     f"同条件の取得・確認 {item['count']} 件（{prose(item['first_at'])} 〜 {prose(item['last_at'])}）。原記録は上表に保持。",
                     "",
                 ]
         return lines
 
-    for path, selected in sorted(views.items()):
-        up = (
-            str(PurePosixPath(path).parent.parent / "README.md")
-            if path != f"{ROOT}/README.md"
-            else None
-        )
-        lines = header(path, titles[path], selected, up)
+    for path in ordered_views:
+        selected = views[path]
+        lines = header(path, titles[path], selected, upper_readmes.get(path))
         important = [r for r in selected if r["kind"] == "decision"]
         if important and path != f"{ROOT}/README.md":
             lines += [
@@ -772,15 +903,11 @@ def generate(files: dict[str, bytes]) -> dict[str, bytes]:
             lines += [""]
         if path != f"{ROOT}/README.md":
             lines += ["直近の観測（受入の判定とは別）: " + latest(path, selected), ""]
-        children = sorted(
-            p
-            for p in views
-            if p != path
-            and PurePosixPath(p).parent.parent == PurePosixPath(path).parent
-            and p not in activity_groups
-        )
         lines += catalog(
-            path, "children", "下の階層", [(p, titles[p], views[p]) for p in children]
+            path,
+            "children",
+            "下の階層",
+            [(p, titles[p], views[p]) for p in child_readmes.get(path, ())],
         )
         activities = sorted(
             {event_path(r).rsplit("/", 1)[0] + "/README.md" for r in selected}
@@ -821,7 +948,7 @@ def generate(files: dict[str, bytes]) -> dict[str, bytes]:
                 "",
             ]
         directories = sorted(set(legacy[path]))
-        if directories and path in logical_turns | set(artifact_directories):
+        if directories and (path in logical_turns or path in artifact_directories):
             for directory in directories:
                 lines += [
                     "対応イベントなし: "
@@ -845,7 +972,7 @@ def generate(files: dict[str, bytes]) -> dict[str, bytes]:
                     f"親 #{p} の既存workerログ"
                     + (
                         "（対応イベントあり）"
-                        if any(r["scope"]["parent"] == p for r in rows)
+                        if p in event_parents
                         else "（対応イベント未確認）"
                     ),
                     views.get(f"{ROOT}/parent-{p}/README.md", []),
@@ -881,12 +1008,18 @@ def generate(files: dict[str, bytes]) -> dict[str, bytes]:
             ]
         lines += detail_table(path, selected)
         save(path, lines)
-    validate_links({**files, **generated}, generated)
+    validate_links({**files, **generated}, generated, directories=parent_directories)
     return generated
 
 
-def validate_links(files: dict[str, bytes], readmes: dict[str, bytes]) -> None:
+def validate_links(
+    files: dict[str, bytes],
+    readmes: dict[str, bytes],
+    *,
+    directories: frozenset[str] = frozenset(),
+) -> None:
     """Check all generated relative targets and record anchors in the same tree."""
+    names: list[str] | None = None
     for source, raw in readmes.items():
         for target in re.findall(r"\]\(([^)]+)\)", raw.decode("utf-8")):
             if urlsplit(target).scheme:
@@ -894,11 +1027,16 @@ def validate_links(files: dict[str, bytes], readmes: dict[str, bytes]) -> None:
                 continue
             path, _, anchor = target.partition("#")
             name = posixpath.normpath(posixpath.join(posixpath.dirname(source), path))
-            require(
-                name.startswith(ROOT + "/")
-                and (name in files or any(p.startswith(name + "/") for p in files)),
-                "unsafe_reference",
-            )
+            require(name.startswith(ROOT + "/"), "unsafe_reference")
+            if name not in files and name not in directories:
+                if names is None:
+                    names = sorted(files)
+                prefix = name + "/"
+                index = bisect_left(names, prefix)
+                require(
+                    index < len(names) and names[index].startswith(prefix),
+                    "unsafe_reference",
+                )
             if anchor:
                 require(
                     name in files and f'id="{anchor}"'.encode() in files[name],

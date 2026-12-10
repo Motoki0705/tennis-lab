@@ -58,6 +58,15 @@ class ContactToolError(ValueError):
         self.reason = reason
 
 
+def unique_json_keys(items: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in items:
+        if key in result:
+            raise ValueError(f"Repeated JSON key: {key}")
+        result[key] = value
+    return result
+
+
 def thinking_template_options(
     *, enable_thinking: bool, model: str | None = None
 ) -> dict[str, Any]:

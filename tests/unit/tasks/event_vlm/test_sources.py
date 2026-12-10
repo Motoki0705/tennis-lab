@@ -1,19 +1,18 @@
 from dataclasses import replace
 from pathlib import Path
-from types import SimpleNamespace
 from typing import cast
 
-import numpy as np
 import pytest
 
 from src.tasks.event_vlm import sources
 from src.tasks.event_vlm.context import context_report
-from src.tasks.event_vlm.schema import Asset, GroundTruth, Split
 from src.tasks.event_vlm.sources import (
     SourceSpan,
-    V4Clip,
     require_disjoint_splits,
 )
+from src.tennis_scene.match_layout import MatchLayout
+from src.utils.io import save_json_atomic
+from tests.support.tennis_scene.video_dataset import write_clip_metadata
 
 
 def test_split_isolation_keeps_touching_clips_and_rejects_frame_leakage() -> None:
@@ -29,70 +28,78 @@ def test_split_isolation_keeps_touching_clips_and_rejects_frame_leakage() -> Non
 
 
 def test_window_selection_reads_only_training_annotation_documents(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
 ) -> None:
-    benchmark = SimpleNamespace(
-        root=tmp_path,
-        splits={"train": ["train-clip"], "val": ["val-clip"], "test": ["test-clip"]},
-        clips={
-            key: {"clip_id": key} for key in ("train-clip", "val-clip", "test-clip")
-        },
-    )
-    monkeypatch.setattr(sources.MeijiBenchmark, "load", lambda *_args: benchmark)
-    asset = Asset(path="clip.json", sha256="a" * 64)
-    opened: list[str] = []
-
-    def read_clip(_root: Path, row: dict[str, str], split: Split) -> V4Clip:
-        opened.append(row["clip_id"])
-        events = (
-            GroundTruth(
-                event_id="serve",
-                original_frame=42,
-                kind="shot",
-                subtype="serve_overhead",
-                annotation_status="certain",
-            ),
-            GroundTruth(
-                event_id="bounce",
-                original_frame=66,
-                kind="bounce",
-                subtype="bounce",
-                annotation_status="certain",
-            ),
+    layout = MatchLayout(tmp_path / "match_001")
+    for clip in ("clip_000", "clip_001", "clip_002"):
+        write_clip_metadata(
+            layout.root,
+            layout.clip_id(clip),
+            frames=100,
+            cameras=4,
+            fps=60_000 / 1_001,
+            width=1920,
+            height=1080,
         )
-        return V4Clip(
-            row["clip_id"],
-            split,
-            100,
-            (),
-            asset,
-            asset,
-            asset,
-            events,
-            np.ones(100, dtype=bool),
-            {
-                "events": [
-                    {
-                        "id": "serve",
-                        "frame": 42,
-                        "kind": "shot",
-                        "subtype": "serve_overhead",
-                        "frame_window_checked": [25, 57],
-                    },
-                    {
-                        "id": "bounce",
-                        "frame": 66,
-                        "kind": "bounce",
-                        "subtype": "bounce",
-                    },
-                ]
+    save_json_atomic(
+        {
+            "schema_version": 1,
+            "match_id": layout.match_id,
+            "splits": {
+                "train": ["clip_000"],
+                "val": ["clip_001"],
+                "test": ["clip_002"],
             },
-            (),
-        )
+        },
+        layout.evaluation_splits_json,
+    )
+    save_json_atomic(
+        {
+            "schema_version": 1,
+            "clip_id": layout.clip_id("clip_000"),
+            "created_by": "Codex gpt-6.2-sol",
+            "fps": 60_000 / 1_001,
+            "num_frames": 100,
+            "media_sha256": {f"cam{i}": str(i) * 64 for i in range(4)},
+            "player_hint_camera": None,
+            "excluded_events": [],
+            "unlabelable": [],
+            "events": [
+                {
+                    "id": "serve",
+                    "frame": 42,
+                    "kind": "shot",
+                    "subtype": "serve_overhead",
+                    "status": "certain",
+                    "frame_window_checked": [25, 57],
+                    "cameras": ["cam0"],
+                    "evidence": "Racket contact.",
+                    "frame_uncertainty": 1,
+                },
+                {
+                    "id": "bounce",
+                    "frame": 66,
+                    "kind": "bounce",
+                    "subtype": "bounce",
+                    "status": "certain",
+                    "cameras": ["cam1"],
+                    "evidence": "Ground contact.",
+                    "frame_uncertainty": 0,
+                },
+            ],
+            "point_outcome": {
+                "created_by": "Codex gpt-6.2-sol",
+                "terminal_cause": "unknown",
+                "serve_attempts": [],
+            },
+        },
+        layout.ball_events_json("clip_000"),
+    )
 
-    monkeypatch.setattr(sources, "_read_v4_clip", read_clip)
-    _, training = sources.read_v4(tmp_path, split="train")
-    assert opened == ["train-clip"]
+    match, training = sources.read_match_events(layout.root, split="train")
+    assert match.splits["test"] == ["match_001/clip_002"]
+    assert [clip.clip_id for clip in training] == ["match_001/clip_000"]
+    assert training[0].assets[1][1].path == "clips/clip_000/media/cam1.mp4"
     measured = context_report(training)
     assert (measured["split"], measured["event_count"]) == ("train", 2)
     gaps = cast(

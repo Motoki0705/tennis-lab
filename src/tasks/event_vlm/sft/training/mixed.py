@@ -7,31 +7,44 @@ import json
 import os
 from collections import Counter
 from dataclasses import asdict, dataclass
-from importlib.metadata import version
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import monotonic
 from typing import Any
 
-from safetensors.torch import load, save
-from torch import Tensor
 from torch.utils.data import Dataset
 
 from src.tasks.ball_refiner_3d.post_training.dataset import sha256_file
 from src.tasks.event_vlm.camera_layout import VideoLayout, sample_cameras
-from src.tasks.event_vlm.db_qa.bundle import load_bundled_video_payloads
-from src.tasks.event_vlm.db_qa.schema import DbQaRecord
+from src.tasks.event_vlm.db_qa.bundle import (
+    load_bundled_video_payloads,
+    record_sha256,
+    validate_bundle_records,
+)
+from src.tasks.event_vlm.db_qa.schema import QA_RECORD_ADAPTER, QaRecord
 from src.tasks.event_vlm.db_qa.sft_bridge import encode_db_qa_for_sft
 from src.tasks.event_vlm.inputs import InputSettings
 from src.tasks.event_vlm.schema import require_training_split
-from src.tasks.event_vlm.sft.adapters import ChatTokens, EncodedChat, ModelAdapter
+from src.tasks.event_vlm.sft.adapters import EncodedChat, ModelAdapter
 from src.tasks.event_vlm.sft.chat import prepare_chat
 from src.utils.inference_benchmark_inputs import read_pinned_bytes, read_pinned_json
 from src.utils.io import write_json_atomic
 
 from .bundle import load_train_release, training_rows
 from .config import training_model_spec
-from .prepared import PreparedExample, TensorFile, VisionExample
+from .prepared import (
+    PreparedExample,
+    PreparedInputs,
+    TensorFile,
+    VisionExample,
+    _example_path,
+    _pad_id,
+    _read_tensors,
+    _text_entries,
+    _write_tensors,
+    processor_versions,
+    validate_optional_identity,
+)
 
 _VISION_KEYS = {"pixel_values_videos", "video_grid_thw"}
 _TEXT_KEYS = {"input_ids", "attention_mask", "mm_token_type_ids", "labels"}
@@ -46,22 +59,6 @@ def _meiji_cell_size_for_layout(layout: VideoLayout) -> tuple[int, int]:
     raise ValueError(f"Unsupported layout: {layout}")
 
 
-def _write_tensors(
-    root: Path, index: int, tensors: dict[str, Tensor]
-) -> tuple[str, int]:
-    payload = save({name: tensor.contiguous() for name, tensor in tensors.items()})
-    (root / f"{index:06d}.safetensors").write_bytes(payload)
-    return hashlib.sha256(payload).hexdigest(), len(payload)
-
-
-def _read_tensors(root: Path, index: int, entry: TensorFile) -> dict[str, Tensor]:
-    payload = read_pinned_bytes(root / f"{index:06d}.safetensors", entry.sha256)
-    if len(payload) != entry.bytes:
-        raise ValueError(f"Prepared tensor size mismatch for {entry.candidate_id}")
-    tensors: dict[str, Tensor] = load(payload)
-    return tensors
-
-
 def _copy_or_link_tensor(
     src_root: Path,
     src_index: int,
@@ -69,16 +66,55 @@ def _copy_or_link_tensor(
     dst_root: Path,
     dst_index: int,
 ) -> tuple[str, int]:
-    src_path = src_root / f"{src_index:06d}.safetensors"
+    src_path = _example_path(src_root, src_index)
     payload = read_pinned_bytes(src_path, src_entry.sha256)
     if len(payload) != src_entry.bytes:
-        raise ValueError(f"Existing cache tensor size mismatch for {src_entry.candidate_id}")
-    dst_path = dst_root / f"{dst_index:06d}.safetensors"
+        raise ValueError(
+            f"Existing cache tensor size mismatch for {src_entry.candidate_id}"
+        )
+    dst_path = _example_path(dst_root, dst_index)
     try:
         os.link(src_path, dst_path)
     except OSError:
         dst_path.write_bytes(payload)
     return src_entry.sha256, src_entry.bytes
+
+
+def _save_example(
+    stage: Path, index: int, example_id: str, encoded: EncodedChat
+) -> tuple[VisionExample, PreparedExample]:
+    visual = {key: encoded.batch[key] for key in _VISION_KEYS}
+    text = {key: encoded.batch[key] for key in _TEXT_KEYS}
+    vision_sha, vision_bytes = _write_tensors(stage / "vision", index, visual)
+    text_sha, text_bytes = _write_tensors(stage / "tool_call", index, text)
+    return (
+        VisionExample(
+            example_id, vision_sha, vision_bytes, visual["video_grid_thw"].tolist()
+        ),
+        PreparedExample(example_id, text_sha, text_bytes, encoded.tokens),
+    )
+
+
+def _reuse_example(
+    *,
+    source: Path,
+    source_index: int,
+    vision: VisionExample,
+    text: PreparedExample,
+    stage: Path,
+    index: int,
+    example_id: str,
+) -> tuple[VisionExample, PreparedExample]:
+    vision_sha, vision_bytes = _copy_or_link_tensor(
+        source / "vision", source_index, vision, stage / "vision", index
+    )
+    text_sha, text_bytes = _copy_or_link_tensor(
+        source / "tool_call", source_index, text, stage / "tool_call", index
+    )
+    return (
+        VisionExample(example_id, vision_sha, vision_bytes, vision.video_grid_thw),
+        PreparedExample(example_id, text_sha, text_bytes, text.tokens),
+    )
 
 
 @dataclass(frozen=True)
@@ -96,16 +132,16 @@ def _mixed_identity(
     db_qa_bundle_sha256: str,
     model: str,
 ) -> dict[str, Any]:
+    spec = training_model_spec(model)
     return {
         "schema_version": f"{model.lower()}_mixed_sft.v1",
-        "model_revision": training_model_spec(model).revision,
+        "model": spec.repo_id,
+        "model_revision": spec.revision,
+        "enable_thinking": False,
         "a1_train_manifest_sha256": a1_train_sha256,
         "db_qa_jsonl_sha256": db_qa_jsonl_sha256,
         "db_qa_bundle_sha256": db_qa_bundle_sha256,
-        "processor_versions": {
-            name: version(name)
-            for name in ("transformers", "huggingface-hub", "tokenizers", "numpy", "av")
-        },
+        "processor_versions": processor_versions(),
     }
 
 
@@ -131,55 +167,45 @@ def prepare_mixed_inputs(
         raise FileExistsError(output)
     started = monotonic()
 
-    release = load_train_release(a1_data_root, a1_manifest_sha256)
-    a1_rows = training_rows(release)
-
-    # Optionally reuse verified Web A1 tensors from existing prepared cache.
-    web_reuse_map: dict[str, tuple[int, VisionExample, PreparedExample]] = {}
-    web_reuse_root: Path | None = None
-    if reuse_web_prepared is not None:
-        web_reuse_root, text_sha = reuse_web_prepared
-        text_manifest = read_pinned_json(
-            web_reuse_root / "tool_call" / "manifest.json", text_sha
-        )
-        vis_manifest = read_pinned_json(
-            web_reuse_root / "vision" / "manifest.json",
-            text_manifest["vision_manifest_sha256"],
-        )
-        for idx, (ve, te) in enumerate(
-            zip(vis_manifest["examples"], text_manifest["examples"], strict=True)
-        ):
-            web_reuse_map[te["candidate_id"]] = (
-                idx,
-                VisionExample(**ve),
-                PreparedExample(
-                    te["candidate_id"], te["sha256"], te["bytes"], ChatTokens(**te["tokens"])
-                ),
-            )
-
-    # Load balanced DB QA train records (strictly split=='train').
-    db_qa_jsonl_sha256 = sha256_file(db_qa_balanced_jsonl)
-    db_qa_records: list[tuple[int, DbQaRecord]] = []
-    for line_idx, line in enumerate(
-        db_qa_balanced_jsonl.read_text(encoding="utf-8").splitlines()
-    ):
+    db_qa_records: list[tuple[int, QaRecord]] = []
+    qa_jsonl = db_qa_balanced_jsonl.read_bytes()
+    db_qa_jsonl_sha256 = hashlib.sha256(qa_jsonl).hexdigest()
+    for line_idx, line in enumerate(qa_jsonl.decode("utf-8").splitlines()):
         if not line.strip():
             continue
         raw_obj = json.loads(line)
-        rec = DbQaRecord.model_validate(raw_obj.get("record", raw_obj))
+        rec = QA_RECORD_ADAPTER.validate_python(raw_obj.get("record", raw_obj))
         require_training_split(rec.split)
         db_qa_records.append((line_idx, rec))
     if not db_qa_records:
         raise ValueError(f"No train DB QA records found in {db_qa_balanced_jsonl}")
-
     bundle_manifest = read_pinned_json(
         db_qa_bundle_dir / "manifest.json", db_qa_bundle_sha256
     )
+    validate_bundle_records([rec for _, rec in db_qa_records], bundle_manifest)
+
+    release = load_train_release(a1_data_root, a1_manifest_sha256)
+    a1_rows = training_rows(release)
+    web_prepared = None
+    if reuse_web_prepared is not None:
+        web_prepared = PreparedInputs(
+            *reuse_web_prepared,
+            a1_manifest_sha256,
+            [row.candidate.candidate_id for row in a1_rows],
+            max_length,
+            model=model,
+            answer_format="tool_call",
+        )
 
     adapter = ModelAdapter.load(model, cache, contact_tool=True)
-    pad_id = adapter.inputs.tokenizer.pad_token_id
-    if type(pad_id) is not int or not 1 <= max_length <= adapter.inputs.context_length:
-        raise ValueError("Invalid pad_token_id or max_length")
+    pad_id = _pad_id(adapter.inputs, max_length)
+    if web_prepared is not None and (
+        web_prepared.context_length,
+        web_prepared.pad_token_id,
+    ) != (adapter.inputs.context_length, pad_id):
+        raise ValueError(
+            "Web prepared context_length or pad_token_id differs from the processor"
+        )
 
     output.parent.mkdir(parents=True, exist_ok=True)
     vision_entries: list[VisionExample] = []
@@ -191,25 +217,18 @@ def prepare_mixed_inputs(
         (stage / "vision").mkdir(parents=True, mode=0o700)
         (stage / "tool_call").mkdir(parents=True, mode=0o700)
 
-        out_idx = 0
-
-        # 1. Existing A1 train rows (Web reused/1-cam, Meiji resampled 2-4 cams).
-        for row in a1_rows:
+        for out_idx, row in enumerate(a1_rows):
             cid = row.candidate.candidate_id
             if row.sport == "tennis":
-                if web_reuse_root is not None and cid in web_reuse_map:
-                    src_idx, src_ve, src_te = web_reuse_map[cid]
-                    v_sha, v_bytes = _copy_or_link_tensor(
-                        web_reuse_root / "vision", src_idx, src_ve, stage / "vision", out_idx
-                    )
-                    t_sha, t_bytes = _copy_or_link_tensor(
-                        web_reuse_root / "tool_call", src_idx, src_te, stage / "tool_call", out_idx
-                    )
-                    vision_entries.append(
-                        VisionExample(cid, v_sha, v_bytes, src_ve.video_grid_thw)
-                    )
-                    text_entries.append(
-                        PreparedExample(cid, t_sha, t_bytes, src_te.tokens)
+                if web_prepared is not None:
+                    ve, te = _reuse_example(
+                        source=web_prepared.text.parent,
+                        source_index=out_idx,
+                        vision=web_prepared.visual_entries[out_idx],
+                        text=web_prepared.entries[out_idx],
+                        stage=stage,
+                        index=out_idx,
+                        example_id=cid,
                     )
                 else:
                     chat = prepare_chat(row, "a1", for_training=True)
@@ -219,18 +238,9 @@ def prepare_mixed_inputs(
                         max_length=max_length,
                         contact_tool=True,
                     )
-                    v_tensors = {k: encoded.batch[k] for k in _VISION_KEYS}
-                    t_tensors = {k: encoded.batch[k] for k in _TEXT_KEYS}
-                    v_sha, v_bytes = _write_tensors(stage / "vision", out_idx, v_tensors)
-                    t_sha, t_bytes = _write_tensors(stage / "tool_call", out_idx, t_tensors)
-                    vision_entries.append(
-                        VisionExample(
-                            cid, v_sha, v_bytes, v_tensors["video_grid_thw"].tolist()
-                        )
-                    )
-                    text_entries.append(PreparedExample(cid, t_sha, t_bytes, encoded.tokens))
-                meta_entries.append(
-                    MixedEntryMeta(cid, "web_a1", "contact_classification", 1, "separate")
+                    ve, te = _save_example(stage, out_idx, cid, encoded)
+                meta = MixedEntryMeta(
+                    cid, "web_a1", "contact_classification", 1, "separate"
                 )
             else:
                 cams, layout = sample_cameras(
@@ -256,41 +266,37 @@ def prepare_mixed_inputs(
                     max_length=max_length,
                     contact_tool=True,
                 )
-                v_tensors = {k: encoded.batch[k] for k in _VISION_KEYS}
-                t_tensors = {k: encoded.batch[k] for k in _TEXT_KEYS}
-                v_sha, v_bytes = _write_tensors(stage / "vision", out_idx, v_tensors)
-                t_sha, t_bytes = _write_tensors(stage / "tool_call", out_idx, t_tensors)
-                vision_entries.append(
-                    VisionExample(cid, v_sha, v_bytes, v_tensors["video_grid_thw"].tolist())
+                ve, te = _save_example(stage, out_idx, cid, encoded)
+                meta = MixedEntryMeta(
+                    cid,
+                    "meiji_a1_multicam",
+                    "contact_classification",
+                    len(cams),
+                    layout,
                 )
-                text_entries.append(PreparedExample(cid, t_sha, t_bytes, encoded.tokens))
-                meta_entries.append(
-                    MixedEntryMeta(
-                        cid, "meiji_a1_multicam", "contact_classification", len(cams), layout
-                    )
-                )
-            out_idx += 1
+            vision_entries.append(ve)
+            text_entries.append(te)
+            meta_entries.append(meta)
 
-        # 2. Balanced DB QA train records (cache encoded tensors by variant_id for fast repeats).
         encoded_qa_cache: dict[str, tuple[int, VisionExample, PreparedExample]] = {}
-        for line_idx, rec in db_qa_records:
+        for out_idx, (line_idx, rec) in enumerate(db_qa_records, start=len(a1_rows)):
             example_id = f"dbqa:{line_idx:05d}:{rec.variant_id}"
-            if rec.variant_id in encoded_qa_cache:
-                src_idx, src_ve, src_te = encoded_qa_cache[rec.variant_id]
-                v_sha, v_bytes = _copy_or_link_tensor(
-                    stage / "vision", src_idx, src_ve, stage / "vision", out_idx
-                )
-                t_sha, t_bytes = _copy_or_link_tensor(
-                    stage / "tool_call", src_idx, src_te, stage / "tool_call", out_idx
-                )
-                vision_entries.append(
-                    VisionExample(example_id, v_sha, v_bytes, src_ve.video_grid_thw)
-                )
-                text_entries.append(
-                    PreparedExample(example_id, t_sha, t_bytes, src_te.tokens)
+            cache_key = record_sha256(rec)
+            if (cached := encoded_qa_cache.get(cache_key)) is not None:
+                src_idx, src_ve, src_te = cached
+                ve, te = _reuse_example(
+                    source=stage,
+                    source_index=src_idx,
+                    vision=src_ve,
+                    text=src_te,
+                    stage=stage,
+                    index=out_idx,
+                    example_id=example_id,
                 )
             else:
-                payloads = load_bundled_video_payloads(rec, db_qa_bundle_dir, bundle_manifest)
+                payloads = load_bundled_video_payloads(
+                    rec, db_qa_bundle_dir, bundle_manifest
+                )
                 encoded = encode_db_qa_for_sft(
                     rec,
                     adapter,
@@ -298,18 +304,11 @@ def prepare_mixed_inputs(
                     max_length=max_length,
                     contact_tool=(rec.answer.answer_type == "contact_a1"),
                 )
-                v_tensors = {k: encoded.batch[k] for k in _VISION_KEYS}
-                t_tensors = {k: encoded.batch[k] for k in _TEXT_KEYS}
-                v_sha, v_bytes = _write_tensors(stage / "vision", out_idx, v_tensors)
-                t_sha, t_bytes = _write_tensors(stage / "tool_call", out_idx, t_tensors)
-                ve = VisionExample(
-                    example_id, v_sha, v_bytes, v_tensors["video_grid_thw"].tolist()
-                )
-                te = PreparedExample(example_id, t_sha, t_bytes, encoded.tokens)
-                vision_entries.append(ve)
-                text_entries.append(te)
-                encoded_qa_cache[rec.variant_id] = (out_idx, ve, te)
+                ve, te = _save_example(stage, out_idx, example_id, encoded)
+                encoded_qa_cache[cache_key] = (out_idx, ve, te)
 
+            vision_entries.append(ve)
+            text_entries.append(te)
             meta_entries.append(
                 MixedEntryMeta(
                     example_id,
@@ -319,7 +318,6 @@ def prepare_mixed_inputs(
                     rec.window.layout,
                 )
             )
-            out_idx += 1
 
         ident = _mixed_identity(
             a1_manifest_sha256, db_qa_jsonl_sha256, db_qa_bundle_sha256, model
@@ -359,8 +357,12 @@ def prepare_mixed_inputs(
             "db_qa_jsonl_sha256": db_qa_jsonl_sha256,
             "db_qa_bundle_sha256": db_qa_bundle_sha256,
             "examples": len(text_entries),
-            "source_counts": dict(sorted(Counter(m.source_kind for m in meta_entries).items())),
-            "layout_counts": dict(sorted(Counter(m.layout for m in meta_entries).items())),
+            "source_counts": dict(
+                sorted(Counter(m.source_kind for m in meta_entries).items())
+            ),
+            "layout_counts": dict(
+                sorted(Counter(m.layout for m in meta_entries).items())
+            ),
             "camera_counts": dict(
                 sorted(Counter(str(m.camera_count) for m in meta_entries).items())
             ),
@@ -368,6 +370,7 @@ def prepare_mixed_inputs(
             "visual_tokens": sum(e.tokens.video for e in text_entries),
             "supervised_tokens": sum(e.tokens.output for e in text_entries),
             "max_tokens": max(e.tokens.total for e in text_entries),
+            "min_tokens": min(e.tokens.total for e in text_entries),
             "vision_bytes": sum(e.bytes for e in vision_entries),
             "text_bytes": sum(e.bytes for e in text_entries),
             "elapsed_seconds": monotonic() - started,
@@ -386,31 +389,37 @@ class MixedPreparedInputs(Dataset[EncodedChat]):
         sha256: str,
         max_length: int,
         *,
+        a1_train_manifest_sha256: str,
         model: str = "M2",
     ) -> None:
         self.revision = training_model_spec(model).revision
         self.text = root / "tool_call"
         manifest = read_pinned_json(self.text / "manifest.json", sha256)
-        if manifest.get("schema_version") != f"{model.lower()}_mixed_sft.v1":
-            raise ValueError(
-                f"Mixed manifest schema mismatch: {manifest.get('schema_version')}"
-            )
-        if manifest.get("model_revision") != self.revision:
-            raise ValueError("Mixed manifest model_revision mismatch")
-        if manifest.get("max_length") != max_length:
-            raise ValueError("Mixed manifest max_length mismatch")
+        identity = {
+            "schema_version": f"{model.lower()}_mixed_sft.v1",
+            "model_revision": self.revision,
+            "a1_train_manifest_sha256": a1_train_manifest_sha256,
+            "processor_versions": processor_versions(),
+        }
+        for key, expected in {
+            **identity,
+            "max_length": max_length,
+            "answer_format": "tool_call",
+        }.items():
+            if manifest.get(key) != expected:
+                raise ValueError(f"Mixed manifest {key} mismatch")
+        validate_optional_identity(manifest, model, a1_train_manifest_sha256)
 
         self.vision = root / "vision"
         vis_manifest = read_pinned_json(
             self.vision / "manifest.json", manifest["vision_manifest_sha256"]
         )
+        for key, expected in identity.items():
+            if vis_manifest.get(key) != expected:
+                raise ValueError(f"Mixed vision manifest {key} mismatch")
+        validate_optional_identity(vis_manifest, model, a1_train_manifest_sha256)
         self.visual_entries = [VisionExample(**e) for e in vis_manifest["examples"]]
-        self.entries = [
-            PreparedExample(
-                row["candidate_id"], row["sha256"], row["bytes"], ChatTokens(**row["tokens"])
-            )
-            for row in manifest["examples"]
-        ]
+        self.entries = _text_entries(manifest)
         if [e.candidate_id for e in self.visual_entries] != [
             e.candidate_id for e in self.entries
         ]:

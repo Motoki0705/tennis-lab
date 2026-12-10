@@ -9,6 +9,7 @@ from typing import Any
 from urllib.parse import unquote
 
 from .errors import BoardError
+from .literal_matcher import LiteralMatcher
 from .prose import single_backtick_openers
 from .session_key import PREFIX
 
@@ -44,10 +45,19 @@ SESSION_TOKEN = re.compile(
     rf"|{PREFIX}[0-9a-f]{{64}}",
     re.IGNORECASE,
 )
+_ASCII_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+_SESSION_ENV_KEYS = (
+    "CLAUDE_CODE_SESSION_ID",
+    "CODEX_SESSION_ID",
+    "CODEX_THREAD_ID",
+    "ANTIGRAVITY_CONVERSATION_ID",
+    "ANTIGRAVITY_TRAJECTORY_ID",
+    "ANTIGRAVITY_CSRF_TOKEN",
+)
 
 
 def _path_view(value: str) -> str:
-    if not _CODE_IDENTIFIER_LIST.search(value):
+    if "`" not in value or not _CODE_IDENTIFIER_LIST.search(value):
         return value
     openers = single_backtick_openers(value)
 
@@ -74,25 +84,18 @@ def decoded_text(value: str) -> str:
     return value
 
 
-def public(value: Any, parents: Mapping[str, Any], env: Mapping[str, str]) -> None:
-    secrets = [row["session"].partition(":")[2] for row in parents.values()]
-    secrets.extend(
-        env.get(key, "")
-        for key in (
-            "CLAUDE_CODE_SESSION_ID",
-            "CODEX_SESSION_ID",
-            "CODEX_THREAD_ID",
-            "ANTIGRAVITY_CONVERSATION_ID",
-            "ANTIGRAVITY_TRAJECTORY_ID",
-            "ANTIGRAVITY_CSRF_TOKEN",
-        )
-    )
+class PublicGuard:
+    """Reuse the session matcher for strings from the same observation."""
 
-    def check(item: Any) -> None:
+    def __init__(self, parents: Mapping[str, Any], env: Mapping[str, str]) -> None:
+        self._session_values = LiteralMatcher(
+            [row["session"].partition(":")[2] for row in parents.values()]
+            + [env.get(key, "") for key in _SESSION_ENV_KEYS]
+        )
+
+    def check(self, item: Any) -> None:
         if isinstance(item, str):
-            if any(
-                secret and secret in item for secret in secrets
-            ) or SESSION_TOKEN.search(item):
+            if self._session_values.search(item) or SESSION_TOKEN.search(item):
                 raise BoardError("board text contains private session information")
             # A slash between standalone code identifiers is prose punctuation.
             # Recognize only literal syntax before decoding or normalization, so
@@ -102,29 +105,34 @@ def public(value: Any, parents: Mapping[str, Any], env: Mapping[str, str]) -> No
                 path_text = unicodedata.normalize("NFKC", decoded_text(literal))
             except ValueError:
                 raise BoardError("board text contains ambiguous encoding") from None
-            if SESSION_TOKEN.search(path_text) or any(
-                secret and secret in path_text for secret in secrets
+            if path_text != item and (
+                SESSION_TOKEN.search(path_text) or self._session_values.search(path_text)
             ):
                 raise BoardError("board text contains private session information")
+            views = (literal,) if path_text == literal else (literal, path_text)
             if any(
-                ABSOLUTE_PATH.search(view) or view.strip().strip("\"'`") == "/"
-                for view in (literal, path_text)
+                ("/" in view or "\\" in view)
+                and (ABSOLUTE_PATH.search(view) or view.strip().strip("\"'`") == "/")
+                for view in views
             ):
                 raise BoardError("board text contains a private path")
-            if any(
+            invalid_control = _ASCII_CONTROL.search(item) if item.isascii() else any(
                 unicodedata.category(c).startswith("C") and c not in "\n\t"
                 for c in item
-            ):
+            )
+            if invalid_control:
                 raise BoardError("board text contains invalid control characters")
         elif isinstance(item, Mapping):
             for key, entry in item.items():
-                check(key)
-                check(entry)
+                self.check(key)
+                self.check(entry)
         elif isinstance(item, (list, tuple)):
             for entry in item:
-                check(entry)
+                self.check(entry)
 
-    check(value)
+
+def public(value: Any, parents: Mapping[str, Any], env: Mapping[str, str]) -> None:
+    PublicGuard(parents, env).check(value)
 
 
 def truncate(value: str, limit: int) -> str:

@@ -1,0 +1,5 @@
+`match_001` の3クリップで、全12視点の切り出しとコート候補144件の生成まで完了しました。候補ファイル4件と、元動画・RGBのハッシュ12組はすべて一致しました。共有コートの開始時に候補の参照パスが規約で拒否され、終了値1でした。Codexの呼び出しは0回です。経過は [PR #3989](https://github.com/Motoki0705/tennis-lab/pull/3989) に記録しました。
+
+候補ディレクトリを参照の起点にする修正を `f2ab8430c9f4fb5aead238867620e0d4959c1fd9` にコミットし、関連テスト288件とpre-commitが通りました。実行記録も別ブランチに追加しました。push前検証と、生成済みの3クリップで共有コートとドリフトを確認するCPUジョブの結果を受けて、全体の再実行に進みます。
+
+PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"local","job_ids":["20261208T114231Z_51360745d8dc_i3786-court-path-prepush","20261208T114231Z_728e266b23db_i3786-shared-court-3clips"]},"pr":3989,"head":"33522df18fed688e51cae4e6dd20cf3abc92b1ad","verification":[{"status":"passed","summary":"実データ3クリップの全12視点を切り出し、コート候補144件を生成。候補ファイル4件と映像・RGBハッシュ12組を照合"},{"status":"failed","summary":"現PR HEADの実データ実行はshared_courtの候補参照で終了値1。Codex呼び出しは0回"},{"status":"passed","summary":"ローカル修正版f2ab8430cの関連テスト288件とpre-commitに合格"},{"status":"not_run","summary":"修正版の全体の実データ生成、Codex注釈、目録と既存注釈の比較は、規約テストと共有コートのCPU検証の結果待ち"}]}

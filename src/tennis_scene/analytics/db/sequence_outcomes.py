@@ -9,16 +9,17 @@ from sqlalchemy import Connection
 
 from src.tennis_scene.analytics.db.statistics import _validate_sequence_projection
 from src.tennis_scene.analytics.export import export_records
+from src.tennis_scene.analytics.ingest.match_reader import read_annotated_match
 from src.tennis_scene.analytics.ingest.score_adapter import (
     ScoredClip,
     ScoredVideo,
     read_scores,
 )
-from src.tennis_scene.analytics.ingest.v4_reader import read_annotation_components
 from src.tennis_scene.analytics.input_policy import match_scoring_rules
 from src.tennis_scene.analytics.metrics import ANNOTATED_SEQUENCE
 from src.tennis_scene.analytics.point_outcome.ground_truth import GroundTruth
 from src.tennis_scene.analytics.sequence_outcomes import (
+    FIRST_SERVER_A,
     SequenceOutcomeBinding,
     bind_sequence_outcome,
     opening_event,
@@ -40,14 +41,14 @@ class StoredSequence:
 
     @property
     def scored_clips(self) -> dict[str, ScoredClip]:
-        return {clip.v4.clip_id: clip for clip in self.ledger.clips}
+        return {clip.annotated_clip.clip_id: clip for clip in self.ledger.clips}
 
     def bindings(self, gt: GroundTruth) -> dict[str, SequenceOutcomeBinding]:
         first = self.ledger.clips[0]
-        anchor = opening_event(gt.points[first.v4.clip_id])
+        anchor = opening_event(gt.points[first.annotated_clip.clip_id])
         opening = self.run["settings"].get("opening_evidence", {})
         opening_verified = (
-            self.run["settings"].get("opening") == "first_server_a"
+            self.run["settings"].get("opening") == FIRST_SERVER_A
             and first.confirmed is not None
             and first.confirmed.before == ScoreCount()
             and first.confirmed.server == self.ledger.match.first_server
@@ -56,7 +57,7 @@ class StoredSequence:
             and opening.get("source_event_id") == anchor
             and any(
                 event.source_event_id == anchor and event.court_side == opening["end"]
-                for event in first.v4.events
+                for event in first.annotated_clip.events
             )
         )
         clips = {row["clip_id"]: row["id"] for row in self.tables["clips"]}
@@ -83,11 +84,9 @@ def read_stored_sequence(
     *,
     owner: int,
     ingest_run: int,
-    benchmark: Path,
     manifest_sha256: str,
-    projects: Path,
-    projects_sha256: str,
-    data_root: Path,
+    match_directory: Path,
+    annotation_sha256: str | None,
 ) -> StoredSequence:
     tables = export_records(
         connection,
@@ -104,11 +103,12 @@ def read_stored_sequence(
         or "comparison_estimator" in run["settings"]
     ):
         raise ValueError("Reviewed outcomes require the bounded_single_point ingest")
-    release = read_annotation_components(benchmark, manifest_sha256=manifest_sha256)
+    match_directory = match_directory.resolve(strict=True)
+    release = read_annotated_match(match_directory, manifest_sha256=manifest_sha256)
     provider = PathResolver(
         RuntimePathRoots(
             project_root=PROJECT_ROOT,
-            data_root=data_root.resolve(),
+            data_root=match_directory.parent,
             checkpoint_root=PROJECT_ROOT,
             artifact_root=PROJECT_ROOT,
             output_root=PROJECT_ROOT,
@@ -117,7 +117,7 @@ def read_stored_sequence(
         )
     )
     ledger = read_scores(
-        release, projects.resolve(), provider, projects_sha256=projects_sha256
+        release, match_directory.resolve(), provider, annotation_sha256=annotation_sha256
     )
     [match] = tables["match_contexts"]
     if ledger.match.rules != match_scoring_rules(match):
@@ -138,7 +138,5 @@ def read_stored_sequence(
         for row in tables["clips"]
     }
     if actual != expected:
-        raise ValueError(
-            "The stored sequence timeline disagrees with the pinned release"
-        )
+        raise ValueError("The stored sequence timeline disagrees with the pinned match")
     return StoredSequence(ledger, tables)

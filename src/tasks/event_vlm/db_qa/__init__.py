@@ -1,11 +1,7 @@
 """Analytics-DB derived multi-view video QA generation, sampling, and scoring."""
 
-from .generator import (
-    REQUIRED_SNAPSHOT_TABLES,
-    SERVE_SUBTYPES,
-    generate_db_qa_records,
-    load_snapshot,
-)
+from .generator import generate_db_qa_records
+from .questions import SERVE_SUBTYPES
 from .sampler import SampledRecord, SamplingReport, sample_balanced_rounds
 from .schema import (
     ALL_QUESTION_TYPES,
@@ -16,7 +12,7 @@ from .schema import (
     DbQaQuestionType,
     DbQaRecord,
     EvidenceRef,
-    ProvenanceTier,
+    LedgerQaRecord,
     VideoWindowSpec,
 )
 from .scoring import ScoredItem, score_answer, score_predictions
@@ -29,6 +25,7 @@ from .sft_bridge import (
     format_assistant_answer,
     sha256_file_stream,
 )
+from .snapshot import load_snapshot
 from .video_design import (
     VIDEO_DESIGN_BY_QUESTION_TYPE,
     VideoInputDesign,
@@ -44,8 +41,7 @@ __all__ = [
     "DbQaQuestionType",
     "DbQaRecord",
     "EvidenceRef",
-    "ProvenanceTier",
-    "REQUIRED_SNAPSHOT_TABLES",
+    "LedgerQaRecord",
     "RULE_VERSION",
     "SERVE_SUBTYPES",
     "SampledRecord",

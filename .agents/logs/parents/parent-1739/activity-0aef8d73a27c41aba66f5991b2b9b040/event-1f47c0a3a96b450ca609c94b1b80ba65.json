@@ -1,0 +1,85 @@
+{
+  "record": {
+    "data": {
+      "action_id": "1db0ae3d6dd7404f866147b5c864d137",
+      "auxiliary": {
+        "effective_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "elapsed_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "selected_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "usage": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "wait_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        }
+      },
+      "changes": {
+        "code": "unconfirmed",
+        "conditions": "unconfirmed",
+        "instruction": "unconfirmed",
+        "requirements": "unconfirmed",
+        "verified_scope": "unconfirmed"
+      },
+      "evidence": [
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=parent.review-request; artifact=saved parent verification; content_sha256=ea546be742be76943876bb74c3c93c262eb8c8c79290b192ff4e15a41537c7c2; private evidence"
+        },
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=parent.record-result; artifact=registry task verification and child issue evidence; content_sha256=ea546be742be76943876bb74c3c93c262eb8c8c79290b192ff4e15a41537c7c2; private evidence"
+        }
+      ],
+      "final_report": {
+        "reason": "not a final-report observation",
+        "status": "unavailable"
+      },
+      "observer": "parent_verification",
+      "previous_result_id": "32fecc5b010f4c598c2468a7b4907776",
+      "repeat": null,
+      "status": "success",
+      "summary": "parent.record-result: PRs=[2462]; - #2450 HEAD 63e9730fa23a57d46e7df4d9d4fed9e9204e9f94: origin/main をmergeし、knowledge/summary.md の競合を解消した。CPU回帰104件が成功、pre-commit成功、knowledge検査は751ノードでエラー0。GitHub CI（Python）成功。",
+      "verifies": [
+        "1ec77c2dd88b4dd2856826e510306f61"
+      ]
+    },
+    "id": "1f47c0a3a96b450ca609c94b1b80ba65",
+    "kind": "result",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "0aef8d73a27c41aba66f5991b2b9b040",
+      "delegation": null,
+      "issue": null,
+      "parent": 1739,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": "4e6844a42e9b4f61b0b4b9007b78e9f8"
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-11-26T07:04:54.453918+00:00"
+      },
+      "recorded_at": "2026-11-26T07:04:54.453933+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

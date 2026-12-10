@@ -16,7 +16,7 @@ from src.tennis_scene.analytics.sequence_outcomes import (
 )
 from src.tennis_scene.analytics.statistics import aggregate_statistics
 from src.tennis_scene.analytics.statistics_outcome_gt import OutcomeGtPolicy
-from src.tennis_scene.clip_studio.project import count_to_dict
+from src.tennis_scene.human_annotation.project import count_to_dict
 from src.utils.tennis_rules import ScoringRules
 from src.utils.tennis_scoring import ScoreCount, advance_point, require_side, server_at
 from tests.support.tennis_scene.analytics_statistics import MatchFixture

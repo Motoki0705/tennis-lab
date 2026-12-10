@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from dataclasses import fields
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 from zipfile import ZipFile
 
 import numpy as np
@@ -19,9 +19,8 @@ from src.tennis_scene.pipeline.components.events.event_detection import (
     EventDetectionModule,
     EventDetectionResult,
 )
-from src.tennis_scene.pipeline.contracts import ClipSource
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
-from src.tennis_scene.pipeline.storage.codec import ArtifactCodec, restore_type
+from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from src.tennis_scene.pipeline.storage.scene_export import (
     export_scene,
     validate_scene_export,
@@ -29,6 +28,7 @@ from src.tennis_scene.pipeline.storage.scene_export import (
     write_scene_archive_extension,
 )
 from src.tennis_scene.pipeline.storage.scene_index import indexed_scene_path
+from src.tennis_scene.pipeline.storage.scene_source import read_scene_source
 from src.tennis_scene.schema import SceneResult, validate_scene_result_arrays
 from src.utils.io import json_value
 
@@ -58,7 +58,7 @@ def verify_archive_extension(base: Path, derived: Path) -> int:
 
 
 def _base_v2_archive(store_root: Path, index: dict[str, Any], assembly: Any) -> Path:
-    """Resolve the immutable v2 scene archive from either a v2 or v3 adopted store."""
+    """Resolve the immutable v2 scene archive before or after event publication."""
     index_path = store_root / "scene.json"
     current_archive = Path(indexed_scene_path(index_path))
     export_inputs = index["exports"]["scene"]["inputs"]
@@ -67,7 +67,7 @@ def _base_v2_archive(store_root: Path, index: dict[str, Any], assembly: Any) -> 
     event_ref = index["artifacts"].get(EVENT_DETECTION)
     if (
         isinstance(event_ref, dict)
-        and (event_ref.get("schema"), event_ref.get("version")) == ("scene_result", 3)
+        and (event_ref.get("schema"), event_ref.get("version")) in {("scene_result", 3), ("scene_result", 4)}
         and export_inputs == {EVENT_DETECTION: event_ref}
     ):
         base_archive = Path(store_root / "exports" / str(assembly.artifact_id) / "scene.npz")
@@ -75,7 +75,7 @@ def _base_v2_archive(store_root: Path, index: dict[str, Any], assembly: Any) -> 
             raise ValueError(f"Missing immutable v2 scene export for replay: {base_archive}")
         verify_archive_extension(base_archive, current_archive)
         return base_archive
-    raise ValueError("Event replay requires an adopted SceneResult v2 assembly or v3 event export")
+    raise ValueError("Event replay requires an adopted SceneResult v2 assembly or v3/v4 event export")
 
 
 def replay_scene_events(
@@ -90,7 +90,7 @@ def replay_scene_events(
     index_path = store_root / "scene.json"
     index = json.loads(index_path.read_text(encoding="utf-8"))
     store = ClipStore(store_root, index["source"], memory_entries=0)
-    source = cast(ClipSource, restore_type(index["source"], ClipSource))
+    source = read_scene_source(store_root.resolve(), index["source"])
     assembly = store.references()["scene_assembly"]
     if (assembly.schema, assembly.version) != ("scene_result", 2):
         raise ValueError("Event replay requires the adopted SceneResult v2 assembly export")

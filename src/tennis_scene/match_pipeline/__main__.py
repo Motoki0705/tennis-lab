@@ -1,0 +1,659 @@
+"""Generate a match reconstruction from raw videos and saved human edits."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import os
+import shutil
+import sys
+from functools import partial
+from pathlib import Path
+from typing import Any
+
+from hydra import compose, initialize_config_dir
+from omegaconf import DictConfig, OmegaConf
+
+from src.tasks.base.annotation.reproducibility import checkout_identity
+from src.tasks.base.annotation.worker_decision import load_worker_decision
+from src.tasks.base.annotation.workers.isolation import (
+    python_runtime_paths,
+    require_private_paths,
+)
+from src.tennis_scene.analytics.input_policy import SEQUENCE_MODES
+from src.tennis_scene.analytics.match_build.build import (
+    PolicyChoice,
+    build_match_analytics,
+)
+from src.tennis_scene.analytics.metrics import REVIEWED_SEQUENCE
+from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
+from src.tennis_scene.human_annotation.export import ExportSettings
+from src.tennis_scene.match_layout import MatchLayout
+from src.tennis_scene.multiview_scene.configuration import MultiviewSceneConfig
+from src.tennis_scene.pipeline.imports.external_ball_geometry import (
+    PinnedBallCourt,
+    read_prepared_geometry,
+)
+from src.tennis_scene.pipeline.orchestration.clip_inputs import prepare_video_inputs
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest
+from src.tennis_scene.pipeline.provenance.source_identity import source_digests
+from src.tennis_scene.pipeline.provenance.video_artifact import store_lock
+from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef
+from src.tennis_scene.point_outcome_review.server import (
+    DEFAULT_REVIEW_PORT,
+    add_review_port_argument,
+)
+from src.utils.checksum import dual_sha256
+from src.utils.configuration import (
+    BoundaryPathField,
+    NonHydraPathBoundary,
+    PathDirection,
+    PathKind,
+    PathResolver,
+    PathRole,
+    RuntimePathRoots,
+)
+from src.utils.configuration.output_layout import register_output_resolvers
+from src.utils.io import write_json_atomic
+from src.utils.paths import PROJECT_ROOT
+
+from .ai_annotation import (
+    ANNOTATION_MODELS,
+    DEFAULT_ANNOTATION_MODEL,
+    annotate_match,
+    materialize_events,
+)
+from .deadline import (
+    WORKER_FD,
+    announce_stage,
+    stage_timeout_seconds,
+    supervise,
+)
+from .geometry import (
+    bind_court,
+    build_court,
+    build_court_side,
+    match_model_identity,
+    observe,
+    prepare_geometry,
+    seed_courts,
+)
+from .inputs import (
+    export_media,
+    input_snapshot,
+    media_plans,
+    missing_human_inputs,
+    missing_project_edits,
+    prepare_inputs,
+)
+from .progress import MatchProgress
+from .publication import publish_match, resume_published_match
+from .reconstruction import (
+    adopt_tracked_scenes,
+    build_tracked_scenes,
+    candidates_and_tracks,
+    link_identities,
+    publish_events,
+    triangulate,
+)
+
+LOG = logging.getLogger(__name__)
+PATH_BOUNDARY = NonHydraPathBoundary(
+    name="tennis_scene.match_pipeline",
+    fields=(
+        BoundaryPathField(
+            "match_directory",
+            PathRole.DATA,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            must_exist=True,
+        ),
+        BoundaryPathField(
+            "output", PathRole.OUTPUT, PathDirection.OUTPUT, PathKind.DIRECTORY
+        ),
+        BoundaryPathField(
+            "external_assets",
+            PathRole.EXTERNAL_ASSET,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            required=False,
+            must_exist=True,
+        ),
+        BoundaryPathField(
+            "statistics_output",
+            PathRole.OUTPUT,
+            PathDirection.OUTPUT,
+            PathKind.DIRECTORY,
+            required=False,
+        ),
+        BoundaryPathField(
+            "fact_policy",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.FILE,
+            required=False,
+        ),
+    ),
+)
+
+
+def pipeline_config(
+    parent: Path,
+    workspace: Path,
+    *,
+    external_assets: Path | None = None,
+) -> DictConfig:
+    if not OmegaConf.has_resolver("tennis_output"):
+        register_output_resolvers()
+    configs = PROJECT_ROOT / "src" / "tennis_scene" / "configs"
+    with initialize_config_dir(version_base="1.3", config_dir=str(configs)):
+        cfg = compose(
+            config_name="pipeline",
+            overrides=[
+                "event_detection.method=rule",
+                "ball_detection.enabled=false",
+                "ball_detection.checkpoint=null",
+                "ball_reconstruction.enabled=false",
+                "people_models.runtime.dino_detector.precision=fp16",
+                "people_models.runtime.vitpose.precision=fp16",
+            ],
+        )
+    cfg.paths.data_root = str(parent)
+    cfg.paths.artifact_root = str(parent)
+    cfg.paths.output_root = str(workspace)
+    if external_assets is not None:
+        cfg.paths.external_asset_root = str(external_assets.resolve(strict=True))
+    cfg.output_directory = "scene"
+    return cfg
+
+
+def _workspace(source: MatchLayout, destination: MatchLayout) -> Path:
+    if source.match_id != destination.match_id or (
+        destination.root.is_relative_to(source.root)
+        or source.root.is_relative_to(destination.root)
+    ):
+        raise ValueError("Output must be a separate directory with the same match ID")
+    workspace: Path = destination.root.with_name(f".{destination.match_id}-build")
+    if (
+        workspace.is_symlink()
+        or workspace.is_relative_to(source.root)
+        or source.root.is_relative_to(workspace)
+    ):
+        raise ValueError("Match build workspace must be separate from the source")
+    return workspace
+
+
+def _run(
+    args: argparse.Namespace,
+    *,
+    source: MatchLayout,
+    destination: MatchLayout,
+    external_assets: Path | None,
+) -> dict:
+    workspace = _workspace(source, destination)
+    announce_stage("preflight", workspace)
+    output = MatchLayout(workspace / "working" / destination.match_id)
+    settings = ExportSettings(
+        output.root,
+        args.export_fps,
+        args.export_width,
+        args.export_height,
+        args.export_crf,
+        False,
+    )
+    code = checkout_identity(PROJECT_ROOT)
+    worker = load_worker_decision().model_copy(
+        update={"agent_model": args.annotation_model}
+    )
+    binary = shutil.which(args.codex_binary)
+    if binary is None:
+        raise ValueError("Codex binary is unavailable")
+    binary = str(Path(binary).resolve())
+    if shutil.which("ffmpeg") is None:
+        raise ValueError("ffmpeg is required to prepare synchronized clip media")
+    extension = os.environ.get("TENNIS_LAB_DINO_EXTENSION")
+    if not extension or not Path(extension).is_file():
+        raise ValueError(
+            "Select the installed DINO CUDA binary with TENNIS_LAB_DINO_EXTENSION"
+        )
+    cfg = pipeline_config(
+        output.root.parent,
+        workspace,
+        external_assets=external_assets,
+    )
+    runtime = PipelineRuntimeConfig.from_config(
+        cfg, bind_inputs=False, bind_ball_detection=False
+    )
+    require_private_paths(
+        (
+            PROJECT_ROOT,
+            source.root,
+            workspace,
+            runtime.roots.checkpoint_root,
+            runtime.roots.external_asset_root,
+        ),
+        additional_runtime=python_runtime_paths(),
+    )
+    implementation = document_digest(source_digests(PROJECT_ROOT / "src"))
+    model_settings = match_model_identity(runtime)
+
+    with store_lock(workspace, ".build.lock"):
+        announce_stage("input_validation", workspace)
+        project, fingerprints = input_snapshot(source, args.clip)
+        if args.statistics_output is not None:
+            reason = missing_project_edits(project, None)
+            if reason is not None:
+                return _record_human_input_wait(workspace, reason)
+        if (
+            not (workspace / "progress.json").is_file()
+            and destination.root.exists()
+            and any(destination.root.iterdir())
+        ):
+            raise ValueError(
+                "Output already contains files without a match build receipt"
+            )
+        identity = {
+            "match_id": source.match_id,
+            "inputs": fingerprints,
+            "clips": [clip.clip_key for clip in project.clips],
+            "code": list(code),
+            "reconstruction": document_digest(
+                {
+                    "models": model_settings,
+                    "dino_extension_sha256": dual_sha256(Path(extension)),
+                    "players_per_side": args.players_per_side,
+                }
+            ),
+            "export": {
+                "fps": settings.fps,
+                "width": settings.width,
+                "height": settings.height,
+                "crf": settings.crf,
+            },
+            "annotation": {
+                "model": worker.agent_model,
+                "effort": worker.agent_effort,
+                "codex_sha256": dual_sha256(Path(binary)),
+            },
+        }
+        state = MatchProgress(
+            workspace / "progress.json", destination.root.parent, identity
+        )
+        publication = partial(publish_match, output, destination, workspace)
+        receipt = state.completed_stage("manifest")
+        if receipt is not None:
+            announce_stage("manifest", workspace)
+            verified: dict[str, Any] = resume_published_match(
+                destination,
+                receipt,
+                state.root,
+                register_review=args.statistics_output is not None,
+            )
+            print("manifest: reused", flush=True)
+            return verified
+        output.root.mkdir(parents=True, exist_ok=True)
+        state.run(
+            "match_inputs",
+            lambda: prepare_inputs(source, output, project, fingerprints),
+        )
+        announce_stage("media_plan", workspace)
+        for plan in media_plans(output, settings):
+            state.run(
+                f"media/{plan.clip_name}",
+                partial(export_media, plan, settings, workspace),
+            )
+
+        announce_stage("clip_inputs", workspace)
+        clips = prepare_video_inputs(output.root)
+        annotation_dir = workspace / "ai_annotation"
+        annotate_match(
+            output,
+            clips,
+            annotation_dir,
+            state,
+            binary=binary,
+            worker=worker,
+            players_per_side=args.players_per_side,
+            parallel=args.annotation_parallel,
+        )
+        court_work = workspace / "court"
+        court_work.mkdir(exist_ok=True)
+        state.run(
+            "court_seeds",
+            lambda: seed_courts(output, clips, runtime, court_work, implementation),
+        )
+        court_pins = state.run(
+            "shared_court",
+            lambda: build_court(output, clips, runtime, court_work, implementation),
+        )
+        court, runtime = bind_court(output, runtime, court_pins)
+        state.run(
+            "observations", lambda: observe(clips, runtime, court, implementation)
+        )
+        side_pins = state.run(
+            "court_side",
+            lambda: build_court_side(output, clips, runtime, court, implementation),
+        )
+        pinned = PinnedBallCourt.load(
+            output.court_side_store,
+            side_pins["side"],
+            output.court_store,
+            output.court_drift_store,
+        )
+        geometry = {}
+        for clip in clips:
+            name = clip.inputs.record.clip_name
+            state.run(
+                f"tracking/{name}",
+                partial(
+                    candidates_and_tracks,
+                    output,
+                    clip,
+                    pinned.side,
+                    args.players_per_side,
+                ),
+            )
+            saved = state.run(
+                f"prepare_geometry/{name}",
+                partial(
+                    prepare_geometry,
+                    clip,
+                    pinned,
+                    implementation,
+                    output.ball_positions_json(name),
+                ),
+            )
+            geometry[name] = read_prepared_geometry(
+                clip, ArtifactRef(**saved["geometry"])
+            )
+
+        scores = {clip.clip_key: clip.score for clip in project.clips}
+        for clip in clips:
+            name = clip.inputs.record.clip_name
+            state.run(
+                f"annotation_events/{name}",
+                partial(
+                    materialize_events,
+                    output,
+                    clip,
+                    annotation_dir,
+                    scores[name],
+                    geometry[name],
+                ),
+            )
+            state.run(
+                f"ball_3d/{name}",
+                partial(triangulate, output, clip, geometry[name], implementation),
+            )
+
+        tracked = workspace / "tracked"
+        body = MultiviewSceneConfig.from_batch_yaml(
+            OmegaConf.to_yaml(cfg, resolve=True)
+        )
+        state.run(
+            "tracked_scenes",
+            lambda: build_tracked_scenes(
+                output,
+                clips,
+                body,
+                tracked,
+                geometry,
+                implementation,
+                args.players_per_side,
+            ),
+        )
+        state.run("adopt_scenes", lambda: adopt_tracked_scenes(output, clips, tracked))
+        state.run(
+            "scene_events",
+            lambda: publish_events(output, clips, code=implementation, commit=code[0]),
+        )
+        state.run(
+            "player_identity",
+            lambda: link_identities(output, clips, runtime, implementation),
+        )
+        summary: dict = state.run("manifest", publication)
+        return summary
+
+
+def _record_human_input_wait(workspace: Path, reason: str) -> dict[str, Any]:
+    result = {
+        "stage": "human-inputs",
+        "status": "waiting_for_input",
+        "reason": reason,
+        "resume": "Save the missing inputs in Human Annotation and rerun the same command",
+    }
+    write_json_atomic(workspace / "human-inputs.json", result)
+    return result
+
+
+def _statistics_preflight(
+    args: argparse.Namespace,
+    source: MatchLayout,
+    destination: MatchLayout,
+    output: Path,
+) -> dict[str, Any] | None:
+    workspace = _workspace(source, destination)
+    if any(
+        output.is_relative_to(path)
+        for path in (source.root, destination.root, workspace)
+    ):
+        raise ValueError(
+            "Keep statistics output outside the input, published match and build workspace"
+        )
+    with store_lock(workspace, ".build.lock"):
+        receipt = workspace / "human-inputs.json"
+        reason = missing_human_inputs(source, args.clip)
+        if reason is None:
+            if receipt.exists():
+                write_json_atomic(
+                    receipt, {"stage": "human-inputs", "status": "complete"}
+                )
+            return None
+        return _record_human_input_wait(workspace, reason)
+
+
+def _statistics_choice(
+    args: argparse.Namespace, fact_policy: Path | None
+) -> PolicyChoice | None:
+    if args.strict:
+        return PolicyChoice("strict")
+    if args.derive_fact_policy:
+        return PolicyChoice("derive")
+    return None if fact_policy is None else PolicyChoice("file", fact_policy)
+
+
+def _review_wait(waiting: bool) -> None:
+    if waiting:
+        announce_stage("point-outcome-review", timeout_factor=None)
+    else:
+        announce_stage("analytics")
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("match_directory", type=Path)
+    parser.add_argument(
+        "--output",
+        type=Path,
+        required=True,
+        help="New match directory with the same match ID",
+    )
+    parser.add_argument("--players-per-side", type=int, choices=(1, 2), required=True)
+    parser.add_argument(
+        "--clip",
+        action="append",
+        metavar="CLIP_NAME",
+        help="Select clips for a separate output match (shared court fitting requires at least three)",
+    )
+    parser.add_argument("--export-fps", type=float)
+    parser.add_argument("--export-width", type=int)
+    parser.add_argument("--export-height", type=int)
+    parser.add_argument(
+        "--export-crf", type=int, default=17, choices=range(52), metavar="0–51"
+    )
+    parser.add_argument("--codex-binary", default="codex")
+    parser.add_argument(
+        "--external-assets",
+        type=Path,
+        help="Root containing the pinned model implementations",
+    )
+    parser.add_argument("--annotation-parallel", type=int, default=3)
+    parser.add_argument(
+        "--annotation-model",
+        choices=ANNOTATION_MODELS,
+        default=DEFAULT_ANNOTATION_MODEL,
+        help=f"Codex model for match annotation (default: {DEFAULT_ANNOTATION_MODEL})",
+    )
+    parser.add_argument(
+        "--statistics-output",
+        type=Path,
+        help="Directory for analytics receipts and statistics",
+    )
+    parser.add_argument(
+        "--statistics-mode",
+        choices=SEQUENCE_MODES,
+        help="Statistics mode (default reviewed_sequence)",
+    )
+    parser.add_argument("--statistics-database", choices=("cleanup", "keep"))
+    add_review_port_argument(parser)
+    policy = parser.add_mutually_exclusive_group()
+    policy.add_argument(
+        "--strict", action="store_true", help="Use the strict statistics reading"
+    )
+    policy.add_argument("--fact-policy", type=Path, help="Audited statistics policy")
+    policy.add_argument(
+        "--derive-fact-policy",
+        action="store_true",
+        help="Audit and derive a statistics policy",
+    )
+    args = parser.parse_args(argv)
+    if args.annotation_parallel < 1:
+        parser.error("--annotation-parallel must be positive")
+    if args.statistics_output is None:
+        if args.review_port is not None or any(
+            (
+                args.statistics_mode,
+                args.statistics_database,
+                args.strict,
+                args.fact_policy,
+                args.derive_fact_policy,
+            )
+        ):
+            parser.error("Statistics options require --statistics-output")
+    elif args.statistics_database is None:
+        parser.error("--statistics-output requires --statistics-database")
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    try:
+        source_root = args.match_directory.expanduser().resolve(strict=True)
+        output_root = args.output.expanduser().resolve()
+        external = (
+            None
+            if args.external_assets is None
+            else args.external_assets.expanduser().resolve(strict=True)
+        )
+        statistics = (
+            None
+            if args.statistics_output is None
+            else args.statistics_output.expanduser().resolve()
+        )
+        fact_policy = (
+            None
+            if args.fact_policy is None
+            else args.fact_policy.expanduser().resolve()
+        )
+        arguments = {"match_directory": source_root, "output": output_root}
+        output_authority = output_root.parent
+        if statistics is not None:
+            arguments["statistics_output"] = statistics
+            output_authority = Path(
+                os.path.commonpath((output_authority, statistics.parent))
+            )
+        if fact_policy is not None:
+            arguments["fact_policy"] = fact_policy
+        if external is not None:
+            arguments["external_assets"] = external
+        paths = PATH_BOUNDARY.validate(
+            arguments,
+            resolver=PathResolver(
+                RuntimePathRoots(
+                    project_root=PROJECT_ROOT,
+                    data_root=source_root.parent,
+                    output_root=output_authority,
+                    checkpoint_root=PROJECT_ROOT,
+                    artifact_root=PROJECT_ROOT
+                    if fact_policy is None
+                    else fact_policy.parent,
+                    cache_root=PROJECT_ROOT,
+                    external_asset_root=PROJECT_ROOT
+                    if external is None
+                    else external.parent,
+                )
+            ),
+        )
+        source = MatchLayout(paths.declared("match_directory").path)
+        destination = MatchLayout(paths.declared("output").path)
+        if statistics is not None:
+            statistics = paths.declared("statistics_output").path
+            waiting = _statistics_preflight(args, source, destination, statistics)
+            if waiting is not None:
+                print(json.dumps(waiting, sort_keys=True), flush=True)
+                return 3
+        if not all(
+            os.environ.get(name) for name in ("TENNIS_RUN_ID", "TENNIS_GPU_RESOURCE")
+        ):
+            parser.error("Register this match build in the shared training queue")
+        summary = _run(
+            args,
+            source=source,
+            destination=destination,
+            external_assets=None
+            if external is None
+            else paths.declared("external_assets").path,
+        )
+        if summary.get("status") == "waiting_for_input":
+            print(json.dumps(summary, sort_keys=True), flush=True)
+            return 3
+        if statistics is not None:
+            announce_stage("analytics", _workspace(source, destination))
+            result = build_match_analytics(
+                destination.root,
+                statistics,
+                mode=args.statistics_mode or REVIEWED_SEQUENCE,
+                choice=_statistics_choice(
+                    args,
+                    None if fact_policy is None else paths.declared("fact_policy").path,
+                ),
+                database_lifetime=args.statistics_database,
+                review_port=DEFAULT_REVIEW_PORT if args.review_port is None else args.review_port,
+                on_review_wait=_review_wait,
+            )
+            summary["analytics"] = result
+            print(json.dumps(summary, sort_keys=True), flush=True)
+            return 3 if result["status"] == "waiting_for_input" else 0
+    except KeyboardInterrupt:
+        return 130
+    except Exception as error:
+        LOG.error("%s: %s", type(error).__name__, error)
+        return 1
+    print(json.dumps(summary, sort_keys=True), flush=True)
+    return 0
+
+
+def _entrypoint() -> int:
+    fd = os.environ.get(WORKER_FD)
+    if fd is not None:
+        os.set_inheritable(int(fd), False)
+        return main()
+    try:
+        limit = stage_timeout_seconds()
+    except ValueError as error:
+        raise SystemExit(str(error)) from None
+    status: int = supervise(
+        [sys.executable, "-m", "src.tennis_scene.match_pipeline", *sys.argv[1:]], limit
+    )
+    return status
+
+
+if __name__ == "__main__":
+    raise SystemExit(_entrypoint())

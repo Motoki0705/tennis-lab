@@ -112,12 +112,12 @@ the complete response and error details remain private evidence.
 
 | Surface | Observed source and boundaries |
 |---|---|
-| `run-worker` | Parent CLI request/refusal/response; the exact bound runner's `result.json`, selected/effective settings, reported counters, end reason and final availability |
-| `start-worker` / `continue-worker` | Parent CLI request/refusal/reservation; dispatcher job binding, durable cancellation/runner return, bound runner writes. Reservation is not observed startup |
+| `delegate` | Parent CLI request/refusal/response; the exact bound runner's `result.json`, selected/effective settings, reported counters, end reason and final availability |
+| `delegate --resume` | Parent CLI request/refusal/reservation; dispatcher job binding, durable cancellation/runner return, bound runner writes. Reservation is not observed startup |
 | Dispatcher direct child starts | The same saved job binding and runner callbacks, including bootstrap children; no fabricated parent decision |
 | `record-worker-run` / `record-worker-ended` | Explicit registration of existing runner evidence / the parent's explicit termination confirmation |
-| `record-result` | Saved verification and its PR/evidence fields; explicit verification references captured results. Combined `review-request --prs` uses this same method |
-| `note` / `decide-worker-plan` | Canonical comment reference / saved planning-answer outcome. They do not invent a common decision; `decide` can reference the original reason |
+| `review-request` / `verify-result` | Formal review captures verification for the target HEAD. Explicit verification during recovery can reference captured results |
+| `note` / `delegate --plan-action` | Canonical comment reference / saved planning-answer outcome. They do not invent a common decision; `decide` can reference the original reason |
 | `improvement` / `improvement-propose` / `improvement-decide` / `improvement-extract` | Observations and explicit splitting decisions reference the canonical candidate, then link to proposal publication, conversation decisions and grouped extraction requests/results. Capture only while the source parent owns the work |
 | `agree` / `basis-record` / `create-child` / `workflow-report` | Existing basis, creation and acceptance results. A successor's agree observes human approval through its source comment; approval does not imply execution |
 | `delegate`, `stop` / `resume` / `stop-worker`, `handoff` / `release` | Parent command outcomes and canonical comments; dispatcher cancellation and runner stop/recovery writes are separate facts |
@@ -149,13 +149,12 @@ No polling, agent restart or Git publication is added by capture.
 
 ## Review causal links
 
-Use `decide` to name the observed progression result and the parent's next action. Pass the returned decision ID to `review-request` or `merge-continue`; optional retry/comparison metadata keeps the causal link explicit.
-The CLI's automatic review, CI, repair, merge and post-merge observations are recorded as `machine`, never as parent verification. `merge-continue` records the parent's instruction; `--rereview` is the explicit request for an additional broad review.
+Pass `--reason` when delegating or requesting a review. The CLI links the reason to the action. Acceptance captures the judgement and evidence for each criterion. Automatic review, repair, merge and post-merge observations are recorded as `machine`.
 State, recovery and model choices follow the [automatic progression contract](../review/README.md). Capture does not launch work or publish Git artifacts. The [private comparison harness](../review/evaluation/README.md) retains historical output separately.
 
 ## Explicit parent decisions
 
-Run from the same configured parent state and assigned session:
+Use `decide` for standalone judgements, such as research decisions without a parent CLI operation. Run from the assigned session:
 
 ```bash
 tl parent --repo OWNER/REPO --parent N decision-log-status
@@ -189,7 +188,7 @@ command (or review/merge command); its later results reference the linked action
 
 `improvement-decide` records human judgment in the canonical candidate without extending publication authority over an ended source journal.
 The successor captures approval when importing it through agree. Cross-parent references use the source comment URL, not a foreign graph record ID.
-See [end-of-task improvements](../../skills/parent-session/references/finish.md#次回改善) for the operation and human-confirmation trust boundary.
+See [end-of-task improvements](../parent/README.md#終了時の改善提案) for the operation and human-confirmation trust boundary.
 
 ## Capture failure and recovery
 
@@ -282,8 +281,7 @@ and intermediate failures remain available; durations and usage are not invented
 
 ## Git publication and navigation
 
-From the assigned parent session, after recording a decision or receiving a group
-of results, explicitly run:
+The [scheduled publication service](../worker_logs/README.md#通常操作と自動回収) retries saved decision records. Use the following operations from the assigned session to recover a specific publication:
 
 ```bash
 tl parent --repo OWNER/REPO --parent N publish-decision-log --dry-run
@@ -292,9 +290,8 @@ tl parent --repo OWNER/REPO --parent N publish-decision-log
 tl parent --repo OWNER/REPO --parent N publish-decision-log --retry
 ```
 
-There is no timer, polling or implicit publication on each capture. The command
-uses the configured parent state and checks the original assigned session, which
-can also continue publication after assignment end. It grants no implementation authority.
+The recovery command checks the configured parent state and original assigned session.
+The original session can also continue publication after assignment end.
 It prepares a fixed set of captured records through `Journal.prepare_many()`, then
 freezes ready unpublished `Journal.public_payloads()` in one parent batch. Blocked captures
 stay visible in status; independently safe records can still be published.
@@ -373,9 +370,11 @@ The public tree keeps the existing worker files in place:
           # Existing instruction.md, final.md and meta.json stay unchanged.
 ```
 
-Each event is the exact shared `{record, sanitization}` envelope. Every README is
-derived from the public event set and existing worker files at that HEAD. The
-renderer never reads private capture/publication state or calls an LLM. It orders
+Each event is the exact shared `{record, sanitization}` envelope. Publication
+regenerates navigation for the target parent's public events and worker files at
+that HEAD. The root index and its pages list parent directories from Git.
+Previously published parent pages keep their paths and are refreshed when that
+parent publishes. The renderer uses only public files. It orders
 references causally, uses time/ID only to break ties between independent records,
 and separates activities, including branches and joins. Tables show
 **時刻・対象 | 結果 | 親の判断と理由 | 次の行動・実行状態 | 根拠**.
@@ -389,7 +388,7 @@ When worker files arrive later, it links both ways with their existing folder's
 README; the earlier turn address remains valid, including an initial retry after
 a pre-start refusal. Worker instruction/final contents are linked, not duplicated.
 
-Every worker-only parent receives navigation, even when the input has no events.
+The full-tree audit renderer includes worker-only parents, even when the input has no events.
 The turn key is `(repo.casefold(), parent, issue, delegation_key, sequence)`;
 activity, phase and initial/resume are not identity keys. The inventory is the
 union of validated worker triples and event-scoped turns. Counts separate the
@@ -404,8 +403,10 @@ A failed turn can have a README without pretending that a final was published.
 Private pending work is visible only through published typed observations;
 otherwise **公開待ち** directs readers to `decision-log-status` for reconciliation.
 An open PR remains labelled as observed at that snapshot. Later main arrival is
-recognized from validated files in the input tree. Refresh uses the existing
-explicit `publish-decision-log --retry` late-file repair, without timers or polling.
+recognized from validated files in the input tree. Git paths identify parents
+whose worker files still need navigation. Their README pages can be published
+by scheduled recovery or `publish-decision-log --retry`, including parents with
+no decision events.
 
 ### Typed turn and termination observations
 
@@ -513,26 +514,29 @@ public error code and block generation without masking the offending value.
 ## Publication exception and recovery
 
 This is a distinct exception from the [worker three-file exception](../worker_logs/README.md#専用prと限定merge例外).
-The dedicated branch is `decision-log/parent-<P>/<random-batch-key>`; detached
-publication worktrees are created only below the original repo's
-`.claude/worktrees/decision-log-<batch-key>-<revision>`. Each revision is one commit
-whose sole parent is its pinned main. The command may create and merge this log PR
+The dedicated branch is `decision-log/parent-<P>/<random-batch-key>`. New revisions
+use a temporary Git index and retain the verified commit in a local ref until
+confirmation. Older revisions with an existing detached checkout can resume below
+the original repo's `.claude/worktrees/decision-log-<batch-key>-<revision>`.
+Each revision is one commit whose sole parent is its pinned main. The command may create and merge this log PR
 without Codex review, `Python` or `AGENT_AUTO_MERGE` only after checking:
 
 - The complete raw Git diff, old/new modes and blob bytes. New events must use
   their canonical parent/activity/ID paths and match the frozen journal envelopes.
   Existing events and all worker files are immutable. Deletions, renames, symlinks,
   executable files, gitlinks, extra files and code/rule changes are rejected.
-- The complete schema, graph, metadata, public text, paths and links. Required
-  READMEs must exist and match regeneration from that PR's HEAD byte for byte;
-  arbitrary text, missing pages and orphan README changes fail closed.
+- The schema, graph, metadata, public text, paths and links in the publication
+  scope, with new event IDs checked against the full filename inventory. Required
+  READMEs must match regeneration from that PR's HEAD byte for byte. Revisions
+  prepared by the previous renderer retain their original full-tree check.
 - Origin/repository, branch, fixed marker, exact HEAD, main base ref, changed-file
   count and every paginated GitHub PR file/status, followed by a fresh PR check.
 
-Before merging, fetch current main and compare its log tree with the pinned base.
-When a descendant has the same log tree, reuse the verified revision. A changed
-log tree requires full regeneration and an exact lease to update the same PR branch.
-Three observed log tree advances yield `pending / main_advanced` for
+Before merging, fetch current main and compare the target parent subtree, root
+index and parent directory list with the pinned base. A descendant with identical
+inputs can reuse the verified revision. Changed inputs require regeneration in
+that scope and an exact lease to update the same PR branch.
+Three observed advances affecting those inputs yield `pending / main_advanced` for
 an explicit later retry, without waiting or polling. Other parents' and children's
 events and links are retained. A stale GitHub `base.sha` is a snapshot, not a reason
 to erase main updates. The merge is HEAD-bound. Confirm the actual merge tree's
@@ -589,18 +593,9 @@ captures have confirmed published facts; a merged batch can still leave newer or
 blocked captures unpublished. Pending with exit 0 is not publication success;
 errors or blocked captures return exit 2.
 
-The exact workflow patterns live in `ci.yml` and `pull-request-labeler.yml`; ignore
-rules live in `.gitignore`. They cover the existing three files and the new event
-and hierarchy README paths, never the publisher implementation or arbitrary raw
-logs. `paths-ignore` checks paths only, not change status or contents: an ordinary
-PR editing an existing event, adding hand-written README text, or mixing the new
-format with the worker three files can also skip CI and labeler. This grants no
-publication exception. The dedicated publication command checks the complete
-contents and exact regenerated README bytes; the normal `merge_gate.py` still
-requires review and successful `Python` at that PR's HEAD, and rejects a missing
-check. These two checks enforce the boundary, not workflow suppression. Native
-GitHub path-filter limits still apply. Live workflow suppression and GitHub
-rendering must be checked after the implementation merges, as part of #1817.
+The [labeler](../../../.github/workflows/pull-request-labeler.yml) selects by path.
+The checks in this section determine eligibility for dedicated publication.
+Changes to the publisher follow [ordinary review and merge](../review/README.md).
 
 ## Validation
 

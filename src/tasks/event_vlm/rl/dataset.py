@@ -204,7 +204,11 @@ class MixedRlDataset(Dataset[PromptItem]):
     ) -> None:
         training_model_spec(model)
         self.prepared = MixedPreparedInputs(
-            prepared_root, prepared_sha256, max_length, model=model
+            prepared_root,
+            prepared_sha256,
+            max_length,
+            model=model,
+            a1_train_manifest_sha256=a1_manifest_sha256,
         )
         self.targets = load_mixed_reward_targets(
             prepared=self.prepared,

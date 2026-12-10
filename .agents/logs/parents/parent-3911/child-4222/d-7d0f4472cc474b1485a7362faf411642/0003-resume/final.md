@@ -1,0 +1,7 @@
+Open WebUI と vLLM の実機で、データセット外の添付動画を使い、M2 の4モデルすべてと2往復できました。次の質問には、同じ動画、最初の質問、各モデル自身の直前の回答が渡ったことを JSONL で照合しました。2本目の動画と M4・M5 の拒否表示も撮影済みです。 [4モデルの会話](https://github.com/Motoki0705/tennis-lab/blob/b7de6c3281910275a7e8f5db27fa8754c66d1499/outputs/event_vlm/serving/issue-4222/gpu-3/four-model-follow-up.png)
+
+Web A1 の1件では、添付とデータセットの両経路で、学習プロンプト、17フレーム・640×360の動画、入力2,513 token の ID 列が一致しました。 [照合結果](https://github.com/Motoki0705/tennis-lab/blob/b7de6c3281910275a7e8f5db27fa8754c66d1499/outputs/event_vlm/serving/issue-4222/gpu-3/web-parity.json)
+
+設定変更ケースは、ブラウザ自動操作が入力欄への反映を待たずに停止しました。入力待ちを修正し、設定変更後の推論と token 上限エラーの追加確認を同じコミットで予約しました。その結果を回収してから PR を作成します。 [#4222 の進捗](https://github.com/Motoki0705/tennis-lab/issues/4222#issuecomment-7587528351)
+
+PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"queue","job_ids":["0-8203090868315843233_2026-12-10T13-25-31-684156766Z_693238_i4222-openwebui-video-remaining.job"]},"pr":null,"head":"b7de6c3281910275a7e8f5db27fa8754c66d1499","verification":[{"status":"passed","summary":"M2の4モデルで2往復し、モデル別の履歴をvLLM messagesと照合。Web A1の本文、17フレーム・640×360、2,513 tokenのID列が一致。2本目の動画とM4・M5の拒否表示を撮影。規約テスト272件に合格済み。"},{"status":"failed","summary":"前回ジョブの設定変更ケースはブラウザ自動操作の入力待ち不足で終了。入力待ちを修正し、設定と質問が入力欄に入ることを実ブラウザで確認。"},{"status":"not_run","summary":"設定変更後の推論とtoken上限エラーの実機検証を追加ジョブに投入済み。"}]}

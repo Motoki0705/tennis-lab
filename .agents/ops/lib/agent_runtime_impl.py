@@ -423,11 +423,9 @@ def _run(args: argparse.Namespace, signals: ExitStack) -> dict[str, Any]:
     if args.mcp_config is not None:
         if args.mode != "read-only" or (agent, args.profile) not in {
             ("codex", "review"),
-            ("codex", "ops_scout"),
             ("claude", "review"),
-            ("claude", "ops_report"),
         }:
-            raise ValueError("MCP config requires a read-only review/audit profile")
+            raise ValueError("MCP config requires a read-only review profile")
         mcp_bytes = args.mcp_config.read_bytes()
         contract["mcp_config_sha256"] = hashlib.sha256(mcp_bytes).hexdigest()
     if branch == "(detached)":

@@ -8,6 +8,7 @@
 |---|---|---|
 | `load` | 継承した `--root-fd` と書込み時の `--lock-fd`、構造の読取りには `validate: false` | `version`、索引の `exists`、casefold したキーごとの `owners`。構造の読取りでは元の `keys` |
 | `get` | `key`、必要なら `casefold: true` | 固定した記録、欠落なら `null`。casefold 後の複数一致はエラー |
+| `observe` | `load` 済みの検証付き読み取り view | 最新の `view` と、内容が変化したキーの `changed`。この応答の view が後続の `get` の基準になる |
 | `worker_tasks`、`review_refs` | `keys` | worker の参照または進行の照合に使うフィールドと、指定した全記録の実行根拠 |
 | `suspend`、`refresh` | `refresh` は対象の `focus`。全体の場合は `null` | `suspend` は `null`。 `refresh` は反映候補の別親のキー配列、変更がなければ `null` |
 | `accept` | 反映候補のキーに対応するローカル編集 `local`、その他の所有者編集 `owners` | 照合後の `load` と同じ形式 |
@@ -28,6 +29,8 @@
 ## ロック、再検証、保存
 
 Python が `registry.lock` と従来の外側のロックを取得する。Python の `StateDirectory` がディレクトリを検査し、開いた FD を渡す。子はその FD に相対の操作を行い、索引・本体・一時ファイルを所有者、リンク数、モード、ファイル種別で検査する。ディレクトリとロックの名前が指す inode は要求時と保存前に照合する。読み取り snapshot は v2 本体の FD を固定する。共有ロックを使う snapshot は通常、取得後すぐにロックを解放する。
+
+`observe` は読み取り snapshot を更新する。v2 では指紋が変わった本体を読み、変化した行のキーを返す。削除したキーも `changed` に含む。更新の照合には既存の読み取り snapshot と同じ所有者索引・ジャーナルの検査を使う。
 
 掲示板は SQLite の短い処理中も共有ロックを保持し、参照した担当が変わらないようにする。registry には書き込まないため、未完了の expiry journal がある間も配送結果を SQLite に保存できる。
 

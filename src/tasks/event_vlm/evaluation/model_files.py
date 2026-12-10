@@ -39,9 +39,17 @@ def _expected_base_identity(snapshot: Path, model: str | None) -> tuple[str, str
 
 
 def model_source(
-    snapshot: Path, checkpoint: Path | None, *, model: str | None = None
+    snapshot: Path,
+    checkpoint: Path | None,
+    *,
+    model: str | None = None,
+    expected_model_files_sha256: str | None = None,
 ) -> Path:
     if checkpoint is None:
+        if expected_model_files_sha256 is not None:
+            raise ValueError(
+                "--expected-model-files-sha256 requires a merged checkpoint"
+            )
         return snapshot
     if (checkpoint / "adapter_config.json").is_file():
         raise ValueError(
@@ -53,47 +61,82 @@ def model_source(
         )
     checkpoint_config = json.loads((checkpoint / "config.json").read_bytes())
     snapshot_config = json.loads((snapshot / "config.json").read_bytes())
-    if checkpoint_config.get("model_type") != snapshot_config.get(
-        "model_type"
-    ) or checkpoint_config != snapshot_config:
-        raise ValueError("Checkpoint architecture differs from the selected model")
-    metadata_path = checkpoint / MERGED_CHECKPOINT_METADATA
-    if not metadata_path.is_file():
-        raise ValueError(
-            f"Merged checkpoint is missing base model metadata ({MERGED_CHECKPOINT_METADATA})"
-        )
-    metadata = json.loads(metadata_path.read_bytes())
-    expected_repo, expected_revision = _expected_base_identity(snapshot, model)
     if (
-        metadata.get("schema_version") != 1
-        or (metadata.get("base_model"), metadata.get("base_revision"))
-        != (expected_repo, expected_revision)
+        checkpoint_config.get("model_type") != snapshot_config.get("model_type")
+        or checkpoint_config != snapshot_config
     ):
+        raise ValueError("Checkpoint architecture differs from the selected model")
+    if not any(path.is_file() for path in checkpoint.glob("*.safetensors")):
         raise ValueError(
-            "Checkpoint base model or revision differs from the selected model"
+            "A merged checkpoint must contain at least one *.safetensors weight file"
         )
+    metadata_path = checkpoint / MERGED_CHECKPOINT_METADATA
+    if metadata_path.exists():
+        metadata = json.loads(metadata_path.read_bytes())
+        expected_repo, expected_revision = _expected_base_identity(snapshot, model)
+        if metadata.get("schema_version") != 1 or (
+            metadata.get("base_model"),
+            metadata.get("base_revision"),
+        ) != (expected_repo, expected_revision):
+            raise ValueError(
+                "Checkpoint base model or revision differs from the selected model"
+            )
+    elif expected_model_files_sha256 is None:
+        raise ValueError(
+            f"Merged checkpoint is missing base model metadata ({MERGED_CHECKPOINT_METADATA}). "
+            "Legacy weights require --expected-model-files-sha256"
+        )
+    if expected_model_files_sha256 is not None:
+        if not re.fullmatch(r"[0-9a-f]{64}", expected_model_files_sha256):
+            raise ValueError("Expected a lowercase SHA-256 for the merged model files")
+        actual = directory_files_sha256(checkpoint)
+        if actual != expected_model_files_sha256:
+            raise ValueError(
+                f"Merged checkpoint model files SHA-256 mismatch: {actual}"
+            )
     return checkpoint
 
 
-def _files(directory: Path, ancestors: tuple[Path, ...] = ()) -> Iterator[Path]:
-    resolved = directory.resolve(strict=True)
+def _resolve_model_asset(path: Path, within: Path | None) -> Path:
+    resolved = path.resolve(strict=True)
+    if within is not None and not resolved.is_relative_to(within):
+        raise ValueError(f"Model asset escapes its checkpoint root: {path}")
+    return resolved
+
+
+def _files(
+    directory: Path,
+    resolved: Path,
+    *,
+    within: Path | None,
+    ancestors: tuple[Path, ...] = (),
+) -> Iterator[tuple[Path, Path]]:
     if resolved in ancestors:
         raise ValueError(f"Cycle in model directory: {directory}")
-    for path in directory.iterdir():
-        if path.name.startswith("."):
+    for entry in resolved.iterdir():
+        if entry.name.startswith("."):
             continue
-        if path.is_dir():
-            yield from _files(path, (*ancestors, resolved))
-        elif path.is_file():
-            yield path
+        path = directory / entry.name
+        target = _resolve_model_asset(entry, within)
+        if target.is_dir():
+            yield from _files(
+                path, target, within=within, ancestors=(*ancestors, resolved)
+            )
+        elif target.is_file():
+            yield path, target
         else:
             raise ValueError(f"Model asset is not a readable file: {path}")
 
 
-def _file_digests(directory: Path, hub_blobs: Path | None = None) -> dict[str, str]:
+def model_file_digests(
+    directory: Path, *, hub_blobs: Path | None = None, within: Path | None = None
+) -> dict[str, str]:
+    """Hash visible model files, optionally bounding their resolved locations."""
+    if within is not None:
+        within = within.resolve(strict=True)
+    resolved = _resolve_model_asset(directory, within)
     digests = {}
-    for path in _files(directory):
-        target = path.resolve(strict=True)
+    for path, target in _files(directory, resolved, within=within):
         if (
             target.parent == hub_blobs
             and re.fullmatch(r"[0-9a-f]{64}", target.name)
@@ -107,12 +150,29 @@ def _file_digests(directory: Path, hub_blobs: Path | None = None) -> dict[str, s
     return digests
 
 
+def directory_files_sha256(directory: Path) -> str:
+    """Hash the sorted relative-path to file-byte SHA-256 mapping for a weight directory."""
+    return hashlib.sha256(
+        json.dumps(model_file_digests(directory), sort_keys=True).encode()
+    ).hexdigest()
+
+
+def model_identity_sha256(
+    snapshot: dict[str, str], checkpoint: dict[str, str] | None = None
+) -> str:
+    """Calculate the identity recorded by evaluation and knowledge."""
+    files = {"snapshot": snapshot}
+    if checkpoint is not None:
+        files["checkpoint"] = checkpoint
+    return hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()
+
+
 def model_files_sha256(cache: Path, model: str, checkpoint: Path | None) -> str:
     snapshot = model_snapshot(cache, model)
     source = model_source(snapshot, checkpoint, model=model)
     # M5 hashes the bytes of all shards, including the CPU-offloaded Engram.
     hub_blobs = None if model == "M5" else (snapshot.parents[1] / "blobs").resolve()
-    files = {"snapshot": _file_digests(snapshot, hub_blobs)}
-    if source != snapshot:
-        files["checkpoint"] = _file_digests(source)
-    return hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()
+    return model_identity_sha256(
+        model_file_digests(snapshot, hub_blobs=hub_blobs),
+        model_file_digests(source) if source != snapshot else None,
+    )

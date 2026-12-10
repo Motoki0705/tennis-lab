@@ -59,6 +59,8 @@ def check_summary() -> list[str]:
         path,
         base / "README.md",
         base / "Papers/README.md",
+        base / "Papers/human/README.md",
+        base / "Papers/unverified/README.md",
         *sorted((base / "docs").rglob("*.md")),
         *sorted((base / "reports").glob("*.md")),
         *sorted((base / "research").rglob("*.md")),

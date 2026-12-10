@@ -54,8 +54,12 @@ export interface KnowledgeGraph {
   citations: import("./citation-types").CitationLoadResult;
 }
 
+export type PaperTier = "human" | "unverified";
+
 export interface Paper {
   id: string;
+  tier: PaperTier;
+  file: string;
   title: string;
   year: number;
   authors: string[];

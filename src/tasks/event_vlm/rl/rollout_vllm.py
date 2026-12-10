@@ -13,7 +13,10 @@ from src.tasks.event_vlm.camera_layout import (
     sample_cameras,
 )
 from src.tasks.event_vlm.contact_tool import contact_template_options
-from src.tasks.event_vlm.db_qa.bundle import load_bundled_video_payloads
+from src.tasks.event_vlm.db_qa.bundle import (
+    load_bundled_video_payloads,
+    validate_bundle_records,
+)
 from src.tasks.event_vlm.db_qa.eval_vllm import build_vllm_qa_messages
 from src.tasks.event_vlm.db_qa.schema import DbQaRecord
 from src.tasks.event_vlm.evaluation.model_files import model_snapshot
@@ -113,6 +116,7 @@ def _load_prompt_sources(
     bundle_manifest = read_pinned_json(
         db_qa_bundle_dir / "manifest.json", db_qa_bundle_sha256
     )
+    validate_bundle_records(list(db_qa_by_id.values()), bundle_manifest)
     metadata: list[dict[str, Any]] = manifest["metadata"]
     return metadata, release, a1_by_id, db_qa_by_id, bundle_manifest
 

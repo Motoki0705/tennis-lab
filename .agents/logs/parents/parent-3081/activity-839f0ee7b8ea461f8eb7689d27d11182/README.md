@@ -1,0 +1,32 @@
+# worker&#95;logs.publish / 担当issue &#35;3093
+
+結果 → 親の判断と理由 → 実際の行動 → 次の結果を、参照で辿る表示です。
+
+反映範囲: このHEADの記録集合 3 件。記録時刻 2026-12-08T00:01:42.784078+00:00 〜 2026-12-08T00:01:43.408932+00:00。
+
+公開待ち: このHEADのmain反映と、まだGitに無い非公開記録は `decision-log-status` で照合してください。ここでは未公開件数や最新状態を推測しません。
+
+[上の階層](../README.md) · [親一覧](../../README.md)
+
+3 記録 / 判断 0 件。失敗・拒否の結果: 0 件。未判断の結果: 1 件。親の確認未記録: 1 件。判断済み未実行の計画: 0 件。記録不足の最終報告: 0 件（結果イベント単位）。最終報告の観測対象外: 0 件（結果イベント単位）。
+
+公開workerログ: 1 ターン（分母）。対応イベントあり: 1 ターン / 対応イベントなし: 0 ターン。イベントのみ: 0 ターン。和集合: 1 ターン。最終報告なし（終了・欠落の根拠あり）: 0 ターン。稼働中: 0 ターン。終了未確認: 0 ターン。最終報告あり・公開保留: 0 ターン。
+
+対応数は公開worker3ファイルのあるターンを分母にしたものです。イベントのみのターンを加えた和集合とは分けます。対応イベントの存在は、親判断の記録・受入・網羅性を保証しません。
+
+直近の観測（受入の判定とは別）: [結果 682](README.md#record-0c0b793f18c54766ad00d5b59dc196a2) success / machine: worker&#95;logs.publish: delegation&#95;key=d-e4c7633d03424680a7816b6b6857e80f / ターン: 14 / 状態: merged<br>[行動 683](README.md#record-6c4c2f139e454f8787b6b747337c1f0e) 公開 / 終了（成果受入とは別）
+
+## 全記録の詳細
+
+| 時刻・対象 | 結果 | 親の判断と理由 | 次の行動・実行状態 | 根拠 |
+| --- | --- | --- | --- | --- |
+| <a id="record-7b0e04dcd3434d5a95ca794f955e4a4d"></a>[行動 681](README.md#record-7b0e04dcd3434d5a95ca794f955e4a4d)<br>2026-12-08T00:01:42.784078+00:00（記録時刻）<br>[親 &#35;3081](../README.md) / [担当 &#35;3093](../child-3093/README.md) / [ターン 14](../child-3093/d-e4c7633d03424680a7816b6b6857e80f/turn-0014/README.md) | [結果 682](README.md#record-0c0b793f18c54766ad00d5b59dc196a2) | 記録不足・判断: parent decision not recorded for this operation | worker&#95;logs.publish: requested<br>公開 / 要求済み・実行未確認 | [記録本文](event-7b0e04dcd3434d5a95ca794f955e4a4d.json)<br>次の記録: [結果 682](README.md#record-0c0b793f18c54766ad00d5b59dc196a2)、[行動 683](README.md#record-6c4c2f139e454f8787b6b747337c1f0e) |
+| <a id="record-0c0b793f18c54766ad00d5b59dc196a2"></a>[結果 682](README.md#record-0c0b793f18c54766ad00d5b59dc196a2)<br>2026-12-08T00:01:43.098410+00:00（記録時刻）<br>[親 &#35;3081](../README.md) / [担当 &#35;3093](../child-3093/README.md) / [ターン 14](../child-3093/d-e4c7633d03424680a7816b6b6857e80f/turn-0014/README.md) | worker&#95;logs.publish: delegation&#95;key=d-e4c7633d03424680a7816b6b6857e80f<br>ターン: 14<br>状態: merged<br>段階: merged<br>main保存確認: はい<br>エラー: 記録値なし<br>success / machine<br>親の確認未記録<br>最終報告あり: [根拠](https://github.com/Motoki0705/tennis-lab/blob/5e8923b53a5d143c4420da3736d85161501d749a/.agents/logs/parents/parent-3081/child-3093/d-e4c7633d03424680a7816b6b6857e80f/0014-resume/final.md)（固定版）<br>終了確認 / 最終報告あり / main保存の観測（照合時点） / [公開PR](https://github.com/Motoki0705/tennis-lab/pull/3855) / [PR HEAD](https://github.com/Motoki0705/tennis-lab/commit/5e8923b53a5d143c4420da3736d85161501d749a) / [照合先main（観測時点）](https://github.com/Motoki0705/tennis-lab/commit/5d50a265cbdd1acc9573989b55cbdaf81ba21a37)<br>前回との差: コード: 未確認 / 実行条件: 未確認 / 指示: 未確認 / 要件: 未確認 / 確認済み範囲: 未確認 | 未判断 | 判断待ち | [記録本文](event-0c0b793f18c54766ad00d5b59dc196a2.json)<br>根拠非公開・記録不足: capture&#95;source=worker&#95;logs.publish; artifact=worker-log journal publication view; content&#95;sha256=787dbe7e530d83779eb0db8b57c1f6a0521a61021f9aae9eb14a5b62f482d828; private evidence<br>[根拠](https://github.com/Motoki0705/tennis-lab/blob/5e8923b53a5d143c4420da3736d85161501d749a/.agents/logs/parents/parent-3081/child-3093/d-e4c7633d03424680a7816b6b6857e80f/0014-resume/meta.json)（固定版）<br>前の記録: [行動 681](README.md#record-7b0e04dcd3434d5a95ca794f955e4a4d)、[結果 677](../activity-40c9f17172054966bf87763d9609a454/README.md#record-8e62d1442f2c4113af9ff2f7f56ec2f8)<br>次の記録: [行動 683](README.md#record-6c4c2f139e454f8787b6b747337c1f0e) |
+| <a id="record-6c4c2f139e454f8787b6b747337c1f0e"></a>[行動 683](README.md#record-6c4c2f139e454f8787b6b747337c1f0e)<br>2026-12-08T00:01:43.408932+00:00（記録時刻）<br>[親 &#35;3081](../README.md) / [担当 &#35;3093](../child-3093/README.md) / [ターン 14](../child-3093/d-e4c7633d03424680a7816b6b6857e80f/turn-0014/README.md) | [結果 682](README.md#record-0c0b793f18c54766ad00d5b59dc196a2) | 記録不足・判断: parent decision not recorded for this operation | worker&#95;logs.publish: ended<br>公開 / 終了（成果受入とは別） | [記録本文](event-6c4c2f139e454f8787b6b747337c1f0e.json)<br>前の記録: [行動 681](README.md#record-7b0e04dcd3434d5a95ca794f955e4a4d)、[結果 682](README.md#record-0c0b793f18c54766ad00d5b59dc196a2) |
+
+<details><summary>反映した記録と補助情報</summary>
+
+- [結果 682](README.md#record-0c0b793f18c54766ad00d5b59dc196a2)<br>時刻: 発生時刻: 未取得: source occurrence time unavailable / 受信時刻: 観測: 2026-12-08T00:01:43.098397+00:00 / 記録時刻: 2026-12-08T00:01:43.098410+00:00<br>補助情報（欠測と累積値を保持、加算なし）: 実効モデル: 未取得: not reported by this source / 実行秒数: 未取得: not reported by this source / 選択モデル: 未取得: not reported by this source / 使用量: 未取得: not reported by this source / 待機秒数: 未取得: not reported by this source
+
+</details>
+

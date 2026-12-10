@@ -1,0 +1,122 @@
+{
+  "auto": {
+    "by_split": {
+      "test": {
+        "confirmed": 578,
+        "confirmed_checked": 217,
+        "confirmed_wrong": 0,
+        "held": 449,
+        "held_prediction_checked": 89,
+        "held_prediction_correct": 86,
+        "practical_adopted": 708,
+        "practical_checked": 306,
+        "practical_wrong": 3,
+        "strict_adopted": 578,
+        "strict_checked": 217,
+        "strict_wrong": 0,
+        "teacher_adopted": 687,
+        "teacher_checked": 298,
+        "teacher_wrong": 2
+      },
+      "train": {
+        "confirmed": 2575,
+        "confirmed_checked": 709,
+        "confirmed_wrong": 5,
+        "held": 2008,
+        "held_prediction_checked": 375,
+        "held_prediction_correct": 366,
+        "practical_adopted": 3178,
+        "practical_checked": 1084,
+        "practical_wrong": 14,
+        "strict_adopted": 2575,
+        "strict_checked": 709,
+        "strict_wrong": 5,
+        "teacher_adopted": 3090,
+        "teacher_checked": 1064,
+        "teacher_wrong": 11
+      },
+      "val": {
+        "confirmed": 686,
+        "confirmed_checked": 223,
+        "confirmed_wrong": 1,
+        "held": 558,
+        "held_prediction_checked": 96,
+        "held_prediction_correct": 95,
+        "practical_adopted": 851,
+        "practical_checked": 318,
+        "practical_wrong": 2,
+        "strict_adopted": 686,
+        "strict_checked": 223,
+        "strict_wrong": 1,
+        "teacher_adopted": 831,
+        "teacher_checked": 315,
+        "teacher_wrong": 2
+      }
+    },
+    "policy_thresholds": {
+      "min_comparisons": 10,
+      "reject_below_accuracy": 0.7,
+      "relax_min_accuracy": 0.9
+    }
+  },
+  "reviewed_sequence": {
+    "by_split": {
+      "test": {
+        "confirmed": 1140,
+        "confirmed_checked": 236,
+        "confirmed_wrong": 0,
+        "held": 224,
+        "held_prediction_checked": 13,
+        "held_prediction_correct": 10,
+        "practical_adopted": 1234,
+        "practical_checked": 249,
+        "practical_wrong": 3,
+        "strict_adopted": 1140,
+        "strict_checked": 236,
+        "strict_wrong": 0,
+        "teacher_adopted": 1145,
+        "teacher_checked": 241,
+        "teacher_wrong": 2
+      },
+      "train": {
+        "confirmed": 4850,
+        "confirmed_checked": 737,
+        "confirmed_wrong": 3,
+        "held": 823,
+        "held_prediction_checked": 46,
+        "held_prediction_correct": 40,
+        "practical_adopted": 5205,
+        "practical_checked": 783,
+        "practical_wrong": 9,
+        "strict_adopted": 4850,
+        "strict_checked": 737,
+        "strict_wrong": 3,
+        "teacher_adopted": 4876,
+        "teacher_checked": 762,
+        "teacher_wrong": 4
+      },
+      "val": {
+        "confirmed": 1270,
+        "confirmed_checked": 246,
+        "confirmed_wrong": 0,
+        "held": 199,
+        "held_prediction_checked": 17,
+        "held_prediction_correct": 13,
+        "practical_adopted": 1364,
+        "practical_checked": 263,
+        "practical_wrong": 4,
+        "strict_adopted": 1270,
+        "strict_checked": 246,
+        "strict_wrong": 0,
+        "teacher_adopted": 1275,
+        "teacher_checked": 251,
+        "teacher_wrong": 0
+      }
+    },
+    "policy_thresholds": {
+      "min_comparisons": 10,
+      "reject_below_accuracy": 0.7,
+      "relax_min_accuracy": 0.9
+    }
+  }
+}

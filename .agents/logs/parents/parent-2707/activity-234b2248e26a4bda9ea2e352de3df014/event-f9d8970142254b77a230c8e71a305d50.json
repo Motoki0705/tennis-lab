@@ -1,0 +1,65 @@
+{
+  "record": {
+    "data": {
+      "basis": [],
+      "evaluation": "continue",
+      "inputs": [
+        "e9a9381cbbec40b695754c026de964c6"
+      ],
+      "next_actions": [
+        {
+          "actor": "worker",
+          "conditions": "TRT16 は入れない。#2702 のファイルは読むだけ。PR はまだ作らない",
+          "expected_result": "各 job の終了状態と receipt、比較表と判定、速度と Pareto、overlay、未解決点",
+          "id": "0894fb8ae4934efba58fd66152e482ef",
+          "instruction": "PT16 の7条件を1条件1 job で queue に投入する（half、ホスト RAM の上限を記録）。単フレーム対照8条件、Co-DINO 2モデル（固定 commit 829cda0d から別プロセスで）、TAQ・MeMOTR PT16 を、1つの同一 job（all）で測る。結果を受け取ったら、比較表、bootstrap 判定、時間・ID 診断、感度、Pareto、overlay を作り、knowledge に記録する",
+          "operation": "continue_ai",
+          "summary": "primary: PT16 全7条件の精度 job と、Co-DINO を含む同一 job の速度計測を投入し、結果を集計する",
+          "target": "primary"
+        }
+      ],
+      "reason": "primary は GPU 確認の記録（b4948eb4）を push した。規約テスト212件と knowledge 検証が通った。PT16 は両モデルとも合格した。TRT16 は TAQ が非有限 logit、MeMOTR が IoU P05 0.949 で一致基準に届かなかった。TRT16 の原因調査は assets に任せた（判断 b68327a944cf42728de9a501dc4fa06d）。結果が出るまで、TRT16 は本番の全件 job に入れない。人間が GPU の本使用を許可した（会話「今後GPUを本使用していいものとします。」）ので、PT16 の全7条件の精度 job と、Co-DINO を含む同一 job の速度計測を今すぐ投入する。TRT16 が合格したら、TRT16 を含めた同一 job を改めて測る。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "0a32d038825949da866944b14abef33e",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.decide; artifact=decision spec; content_sha256=8023d263bbcd58bc423246b8238087a353a22c7f10eaa6fbba7ac5bda62898a5; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "f9d8970142254b77a230c8e71a305d50",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "234b2248e26a4bda9ea2e352de3df014",
+      "delegation": null,
+      "issue": null,
+      "parent": 2707,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-02T06:47:05.716692+00:00"
+      },
+      "recorded_at": "2026-12-02T06:47:05.716713+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

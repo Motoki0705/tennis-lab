@@ -22,6 +22,7 @@ from tests.e2e.agents_ops.test_herdr_labels import Labels
 from tests.e2e.agents_ops.test_herdr_labels import labels as labels
 from tests.e2e.agents_ops.test_parent_session import ParentEnv
 from tests.e2e.agents_ops.test_parent_session import parent_env as parent_env
+from tests.support.agents_ops.improvements import end_after_verified_merge
 
 OPS = Path(__file__).resolve().parents[3] / ".agents/ops"
 NOW = datetime(2026, 10, 22, tzinfo=UTC)
@@ -1032,7 +1033,7 @@ def test_parent_lifecycle_names_and_board_failure_recovery(
         json.loads(run_board({**p.env, **second}, "whoami").stdout)["name"]
         == first["name"]
     )
-    ended = p.cli("release", "--ended", "--note-file", p.note(), extra=second)
+    ended = end_after_verified_merge(p, extra=second)
     assert json.loads(ended.stdout)["board_sync"]["status"] == "retired"
     with board.storage.Store(board.storage.directory(p.env)).read() as connection:
         assert board.names.for_parent(connection, "o/r", 1).retired_at is not None
@@ -1052,7 +1053,7 @@ def test_renamed_assignment_survives_parent_sync_and_handoff(
     assert renamed["old_name"] == first
     assert renamed["new_name"][0] != first[0]
     assert renamed["display_sync"]["status"] == "not_configured"
-    assert json.loads(p.cli("sync").stdout)["board_sync"]["name"] == renamed["new_name"]
+    assert json.loads(p.cli("reconcile", "--repair-progress").stdout)["board_sync"]["name"] == renamed["new_name"]
     p.cli("handoff", "--note-file", p.note())
     accepted = p.cli(
         "handoff",
@@ -1209,7 +1210,7 @@ def add_unnamed_parents(p: ParentEnv) -> Path:
 
 
 @pytest.mark.parametrize(
-    "action", ["register", "reconcile", "sync", "release", "ended", "handoff", "accept"]
+    "action", ["register", "reconcile", "repair-progress", "release", "ended", "handoff", "accept"]
 )
 def test_parent_actions_name_all_unnamed_active_peers_without_changing_ownership(
     board: SimpleNamespace, parent_env: ParentEnv, action: str
@@ -1222,12 +1223,12 @@ def test_parent_actions_name_all_unnamed_active_peers_without_changing_ownership
     peers_before = json.loads(path.read_text())["parents"]
     github_before = p.state()
     args = {
+        "repair-progress": ["reconcile", "--repair-progress"],
         "release": ["release", "--note-file", p.note()],
-        "ended": ["release", "--ended", "--note-file", p.note()],
         "handoff": ["handoff", "--note-file", p.note()],
         "accept": ["handoff", "--accept", "--note-file", p.note()],
     }.get(action, [action])
-    result = p.cli(*args)
+    result = end_after_verified_merge(p) if action == "ended" else p.cli(*args)
     data = json.loads(result.stdout)
     assert data["parent_action_applied"] is True
     assert data["board_sync"]["name"] == own["name"]
@@ -1640,6 +1641,7 @@ def prepare_roster(
             state=status, tokens={"tl_owner": board.service.owner_token(identity)}
         )
     state["panes"]["w1:child"] = {
+        "pane_id": "w1:child",
         "terminal_id": "term-child",
         "agent": "codex",
         "state": "working",
@@ -1921,7 +1923,7 @@ def test_timezone_is_required_and_ended_callback_cannot_resurrect_name(
     with pytest.raises(board.errors.BoardError, match="timezone"):
         board.names.timestamp(datetime(2026, 10, 22))
     parent_env.cli("register")
-    parent_env.cli("release", "--ended", "--note-file", parent_env.note())
+    end_after_verified_merge(parent_env)
     result = board.service.sync_parent(parent_env.env, "o/r", 1)
     assert result["status"] == "retired"
     with board.storage.Store(

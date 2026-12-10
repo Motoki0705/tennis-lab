@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection, Sequence
-from dataclasses import dataclass, replace
+from collections.abc import Collection, Mapping, Sequence
+from dataclasses import asdict, dataclass, replace
 from math import ceil, floor
-from typing import Literal, cast
+from typing import Any, Literal, cast
+
+import numpy as np
+from numpy.typing import NDArray
 
 from src.tennis_scene.analytics.geometry import (
     DEFINITION_VERSION,
@@ -14,7 +17,6 @@ from src.tennis_scene.analytics.geometry import (
     GeometryEvent,
     MatchFormat,
     ShotGeometry,
-    extract_geometry,
 )
 from src.tennis_scene.analytics.metrics import TerminalCause
 from src.tennis_scene.analytics.point_outcome.evidence import (
@@ -26,6 +28,10 @@ from src.tennis_scene.analytics.point_outcome.flight_bounds import (
     FLIGHT_GAP_HOLDS,
     GAP_BOUNDARY_UNCERTAIN,
 )
+from src.tennis_scene.analytics.point_outcome.geometry import (
+    TimingShot,
+    timing_geometry,
+)
 from src.tennis_scene.analytics.point_outcome.sequence_settings import (
     DETAILED_SERVICE_LINE_ERROR_M,
     FLIGHT_MEASUREMENT_ERROR_M,
@@ -35,11 +41,11 @@ from src.utils.tennis_rules import standard_rule_profile
 from src.utils.tennis_scoring import CourtEnd
 from src.utils.tennis_service import ServiceState
 
-RULE_VERSION = f"point-outcome-v3/{DEFINITION_VERSION}"
+RULE_VERSION = f"point-outcome-v4/{DEFINITION_VERSION}"
 SERVE_LEAD_IN_S = 0.5
 SERVE_RESTART_GAP_S = 0.85
 
-InputMode = Literal["oracle_v4", "auto_events"]
+InputMode = Literal["annotation_oracle", "auto_events"]
 DETAILED_ANNOTATIONS: Literal["detailed_annotations"] = "detailed_annotations"
 EvidenceMode = InputMode | Literal["detailed_annotations"]
 FaultCause = Literal["net", "long", "wide", "long_wide", "other"]
@@ -68,6 +74,51 @@ class ServeAttempt:
 
 
 @dataclass(frozen=True, slots=True)
+class PointHypothesis:
+    """A possible outcome and the observations that rank it."""
+
+    winner_side: CourtEnd | None
+    terminal_cause: TerminalCause
+    serve_call: Literal["in", "fault"] | None = None
+    weight: float = 0.0
+    observations: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class RestartEvidence:
+    previous_serve_id: str
+    restart_id: str
+    condition: str
+    contact_window: tuple[int, int] | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class PointDecision:
+    final_serve_id: str | None
+    hypotheses: tuple[PointHypothesis, ...]
+    restarts: tuple[RestartEvidence, ...] = ()
+    line_margin_m: float | None = None
+    line_error_m: float | None = None
+    condition: str | None = None
+    observed_through_frame: int | None = None
+
+    def ranking_penalty(
+        self, winner_side: CourtEnd, serve_call: Literal["in", "fault"] | None = None
+    ) -> float:
+        best = max((row.weight for row in self.hypotheses), default=0.0)
+        matching = max(
+            (
+                row.weight
+                for row in self.hypotheses
+                if row.winner_side == winner_side
+                and (row.serve_call is None or serve_call in (None, row.serve_call))
+            ),
+            default=0.0,
+        )
+        return best - matching
+
+
+@dataclass(frozen=True, slots=True)
 class PointOutcome:
     terminal_cause: TerminalCause = "unknown"
     cause_detail: str | None = None
@@ -82,6 +133,19 @@ class PointOutcome:
     confidence: Literal["high", "low", "undetermined"] = "undetermined"
     hold_reason: str | None = None
     cause_hold_reason: str | None = None
+    decision: PointDecision | None = None
+
+    @property
+    def winner_attribution_event_id(self) -> str | None:
+        if self.winner_side is None or self.terminal_frame is not None or self.decision is None:
+            return None
+        return self.deciding_contact_event_id or self.decision.final_serve_id
+
+    def to_record(self) -> dict[str, Any]:
+        evidence = asdict(self)
+        if self.decision is None:
+            del evidence["decision"]
+        return evidence
 
 
 @dataclass(frozen=True, slots=True)
@@ -137,7 +201,7 @@ def _net_support(flight: _Flight, net: GeometryEvent) -> tuple[GeometryEvent, ..
 
 
 def _landing_call(
-    evidence: FlightEvidence, geo: ShotGeometry, flight: _Flight
+    evidence: FlightEvidence, geo: TimingShot | ShotGeometry, flight: _Flight
 ) -> tuple[set[str], str | None]:
     if not flight.bounces:
         return set(), flight.interruption or geo.landing.missing_reason or "no_landing"
@@ -159,7 +223,7 @@ def _fault_direction(calls: set[str]) -> FaultCause | None:
 
 def _serve_result(
     evidence: FlightEvidence,
-    geo: ShotGeometry,
+    geo: TimingShot | ShotGeometry,
     flight: _Flight,
     *,
     use_detailed_service_line: bool,
@@ -317,11 +381,68 @@ def predict_point(
     dead_ball_ids: Collection[str] = (),
     bounded_contacts: bool = False,
     excluded_contact_windows: Sequence[tuple[float, float]] = (),
+    one_point_per_clip: bool = False,
+    serving_players: Mapping[str, str | int] | None = None,
+    dead_ball_windows: Sequence[tuple[int, int]] = (),
+    restart_blockers: Sequence[int] | None = None,
+    ball_out_of_reach: NDArray[np.bool_] | None = None,
+    unadopted_shot_frames: Sequence[int] | None = None,
 ) -> PointOutcome:
-    if mode not in ("oracle_v4", "auto_events", DETAILED_ANNOTATIONS):
+    if mode not in ("annotation_oracle", "auto_events", DETAILED_ANNOTATIONS):
         raise ValueError(f"Unknown point evidence mode: {mode!r}")
     if bounded_contacts and mode != DETAILED_ANNOTATIONS:
         raise ValueError("Bounded contact rules require detailed annotations")
+    original = _predict_ordered(
+        trajectory,
+        events,
+        mode=mode,
+        profile=profile,
+        match_format=match_format,
+        retry_candidates=retry_candidates,
+        dead_ball_ids=dead_ball_ids,
+        bounded_contacts=bounded_contacts,
+        excluded_contact_windows=excluded_contact_windows,
+    )
+    if not one_point_per_clip:
+        return original
+    from src.tennis_scene.analytics.point_outcome.whole_clip import explain_clip
+
+    outcome: PointOutcome = explain_clip(
+        trajectory,
+        events,
+        original=original,
+        mode=mode,
+        profile=profile,
+        match_format=match_format,
+        bounded_contacts=bounded_contacts,
+        retry_candidates=retry_candidates,
+        dead_ball_ids=dead_ball_ids,
+        excluded_contact_windows=excluded_contact_windows,
+        serving_players=serving_players or {},
+        dead_ball_windows=dead_ball_windows,
+        restart_blockers=restart_blockers,
+        ball_out_of_reach=ball_out_of_reach,
+        unadopted_shot_frames=unadopted_shot_frames,
+    )
+    return outcome
+
+
+def _predict_ordered(
+    trajectory: BallTrajectory,
+    events: Sequence[GeometryEvent],
+    *,
+    mode: EvidenceMode,
+    profile: CourtNetProfile,
+    match_format: MatchFormat,
+    retry_candidates: Collection[str] = (),
+    dead_ball_ids: Collection[str] = (),
+    bounded_contacts: bool = False,
+    excluded_contact_windows: Sequence[tuple[float, float]] = (),
+    full_clip: bool = False,
+    play_serve_id: str | None = None,
+    ball_out_of_reach: NDArray[np.bool_] | None = None,
+    unadopted_shot_frames: Sequence[int] | None = None,
+) -> PointOutcome:
     annotated = mode != "auto_events"
     evidence = FlightEvidence(
         trajectory,
@@ -331,8 +452,11 @@ def predict_point(
         flight_error_m=FLIGHT_MEASUREMENT_ERROR_M if bounded_contacts else None,
         excluded_contact_windows=excluded_contact_windows,
         interval_timing=bounded_contacts,
+        use_uncovered_motion=full_clip,
+        ball_out_of_reach=ball_out_of_reach,
+        unadopted_shot_frames=unadopted_shot_frames,
     )
-    geometry = extract_geometry(
+    geometry = timing_geometry(
         trajectory, events, profile=profile, match_format=match_format
     )
     shots = {shot.shot_event.source_event_id: shot for shot in geometry.shots}
@@ -444,6 +568,8 @@ def predict_point(
             corroborating_bounce = None
             if uncovered_serve:
                 result, fault, reason = "unknown", None, evidence.contact_gap_reason()
+            elif result == "unknown" and shot.source_event_id == play_serve_id:
+                result, reason = "in", None
             elif (
                 reason == "uncertain_contact"
                 and outcome is not None
@@ -543,7 +669,7 @@ def predict_point(
                 observed_events[retry] = replace(
                     observed_events[retry], subtype=SERVE_SUBTYPES[0]
                 )
-                geometry = extract_geometry(
+                geometry = timing_geometry(
                     trajectory,
                     observed_events,
                     profile=profile,
@@ -732,6 +858,16 @@ def predict_point(
         if reply is not None:
             last_shot = shot
             continue
+        if full_clip and calls == {"in"} and first_bounce is not None:
+            if flight.interruption == "unknown_contact":
+                return hold("unknown_contact", shot, first_bounce)
+            reason = evidence.unreturned_tail_hold(first_bounce)
+            if reason is None:
+                # One point is supplied by the caller. The observed first
+                # landing closes the point even without a second bounce label.
+                detail = "serve_ace" if is_serve else "rally_untouched"
+                return decided("unreturned", shot, first_bounce, side, detail=detail)
+            return hold(reason, shot, first_bounce)
         return hold(
             net_hold or line_hold or flight.interruption or "no_decisive_contact", shot
         )

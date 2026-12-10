@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import sys
 from collections.abc import Sequence
+from hashlib import sha256
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -16,16 +17,24 @@ from src.tennis_scene.analytics.db.connection import analytics_engine, migration
 from src.tennis_scene.analytics.export import (
     DOMAIN_TABLES,
     export_records,
+    json_export_bytes,
     query_records,
     write_csv_export,
     write_json,
     write_records,
 )
+from src.tennis_scene.analytics.facts.policy import (
+    FactPolicy,
+    Thresholds,
+    derive_policy,
+)
+from src.tennis_scene.analytics.facts.readings import ReadingMode, read_view
 from src.tennis_scene.analytics.identity.attribution import SHOT_ATTRIBUTION_FIELDS
 from src.tennis_scene.analytics.ingest import cli as ingest_cli
 from src.tennis_scene.analytics.ingest.input_files import json_object
-from src.tennis_scene.analytics.input_policy import MODES
+from src.tennis_scene.analytics.input_policy import MODES, SEQUENCE_MODES
 from src.tennis_scene.analytics.metrics import (
+    ANNOTATED_SEQUENCE,
     METRIC_DEFINITION_FIELDS,
     METRIC_DEFINITIONS,
     REVIEWED_SEQUENCE,
@@ -33,7 +42,6 @@ from src.tennis_scene.analytics.metrics import (
 from src.tennis_scene.analytics.outcome_gt.vocabulary import (
     GT_CONFIDENCES,
     GT_SOURCE_KINDS,
-    TERMINAL_GT_SHA256,
 )
 from src.utils.configuration import (
     BoundaryPathField,
@@ -58,6 +66,22 @@ PATH_BOUNDARY = NonHydraPathBoundary(
             PathDirection.OUTPUT,
             PathKind.DIRECTORY,
             allow_role_root=True,
+            required=False,
+        ),
+        BoundaryPathField(
+            "build_match_directory",
+            PathRole.DATA,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            must_exist=True,
+            required=False,
+        ),
+        BoundaryPathField(
+            "build_fact_policy",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.FILE,
+            required=False,
         ),
     ),
 )
@@ -80,7 +104,7 @@ def _gt_sources(text: str) -> tuple[str, ...]:
 
 
 _DEFAULT_GT_POLICY_ARGS = (
-    f"--terminal-gt-sha256 {TERMINAL_GT_SHA256} "
+    "--terminal-gt-sha256 MATCH_OUTCOME_SHA256 "
     f"--terminal-gt-sources {','.join(GT_SOURCE_KINDS)} "
     "--terminal-gt-min-confidence high"
 )
@@ -151,9 +175,11 @@ def _format_arg(parser: argparse.ArgumentParser) -> None:
 
 def _parser() -> argparse.ArgumentParser:
     from src.tennis_scene.analytics.geometry_cli import add_geometry_arguments
+    from src.tennis_scene.analytics.match_build import cli as match_build_cli
 
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    match_build_cli.add_commands(commands)
 
     geometry = commands.add_parser(
         "geometry", help="extract and audit pinned shot geometry"
@@ -163,7 +189,7 @@ def _parser() -> argparse.ArgumentParser:
     positioning = commands.add_parser(
         "positioning", help="store positions from a pinned reviewed doubles sequence"
     )
-    positioning.add_argument("--benchmark", required=True, type=Path)
+    positioning.add_argument("--match-directory", required=True, type=Path)
     positioning.add_argument("--manifest-sha256", required=True)
     positioning.add_argument("--match-context", required=True, type=_positive_int)
     positioning.add_argument("--owner-team", required=True, type=_positive_int)
@@ -193,6 +219,7 @@ def _parser() -> argparse.ArgumentParser:
     generate.add_argument("--identity-manifest-sha256")
     generate.add_argument("--mode", choices=MODES, default="gt")
     generate.add_argument("--input-policy", type=Path, help="JSON object mapping facts to allowed sources")
+    generate.add_argument("--fact-policy", type=Path, help="Train-derived policy for the practical fact reading")
     _gt_policy_args(generate, required=False)
     generate.add_argument(
         "--terminal-gt-reference-below-high", action="store_true",
@@ -230,6 +257,45 @@ def _parser() -> argparse.ArgumentParser:
     )
     _format_arg(export)
 
+    facts = commands.add_parser("facts", help="read the analytics fact ledger")
+    fact_commands = facts.add_subparsers(dest="facts_command", required=True)
+    fact_export = fact_commands.add_parser("export", help="export JSON and its SHA-256")
+    fact_audit = fact_commands.add_parser("audit", help="compare facts against a pinned reference")
+    fact_read = fact_commands.add_parser("read", help="read facts admitted by one reading")
+    fact_read.add_argument("--mode", type=ReadingMode, choices=list(ReadingMode), required=True)
+    fact_read.add_argument("--policy", type=Path)
+    for fact_command in (fact_export, fact_audit, fact_read):
+        fact_scope = fact_command.add_mutually_exclusive_group(required=True)
+        fact_scope.add_argument("--ingest-run", type=_positive_int)
+        fact_scope.add_argument("--match-context", type=_positive_int)
+        fact_command.add_argument("--owner-team", type=_positive_int)
+        fact_command.add_argument(
+            "--statistics-mode", choices=SEQUENCE_MODES,
+            help="select the reviewed or annotation-only sequence when both are stored",
+        )
+    for fact_command in (fact_export, fact_read):
+        fact_command.add_argument("--terminal-gt-sha256", help="select the reviewed sequence binding")
+    fact_audit.add_argument("--reference-match-context", type=_positive_int)
+    fact_audit.add_argument("--match-directory", type=Path, required=True)
+    fact_audit.add_argument("--manifest-sha256", required=True)
+    fact_audit.add_argument("--terminal-gt-sha256", required=True)
+    fact_audit.add_argument("--terminal-gt-sources", default="human_reviewed,human_corrected")
+    fact_audit.add_argument("--terminal-gt-min-confidence", choices=("high", "medium", "low"), default="high")
+    fact_audit.add_argument("--scenes-output", type=Path)
+    fact_audit.add_argument("--policy", type=Path)
+    fact_audit.add_argument("--comparison-output", type=Path)
+    fact_audit.add_argument("--score-test", metavar="POLICY_SHA256", help="score test once with the supplied policy digest")
+
+    fact_policy = fact_commands.add_parser("policy", help="manage a frozen hold policy")
+    policy_commands = fact_policy.add_subparsers(dest="policy_command", required=True)
+    derive = policy_commands.add_parser("derive", help="derive a policy from a fact audit's train split")
+    defaults = Thresholds()
+    derive.add_argument("--audit", type=Path, required=True)
+    derive.add_argument("--output", type=Path, required=True)
+    derive.add_argument("--relax-min-accuracy", type=float, default=defaults.relax_min_accuracy)
+    derive.add_argument("--reject-below-accuracy", type=float, default=defaults.reject_below_accuracy)
+    derive.add_argument("--min-comparisons", type=_positive_int, default=defaults.min_comparisons)
+
     attributions = commands.add_parser(
         "attributions", help="read shot attribution for an ingest run or match"
     )
@@ -244,10 +310,8 @@ def _parser() -> argparse.ArgumentParser:
     hitter = commands.add_parser(
         "hitter", help="store hitter estimates for a pinned ingest"
     )
-    hitter.add_argument("--benchmark", required=True, type=Path)
-    hitter.add_argument(
-        "--manifest-sha256", help="required for an ingested SceneResult v5 release"
-    )
+    hitter.add_argument("--match-directory", required=True, type=Path)
+    hitter.add_argument("--manifest-sha256", help="expected match manifest SHA-256")
     hitter.add_argument("--ingest-run", required=True, type=_positive_int)
     hitter.add_argument("--owner-team", required=True, type=_positive_int)
 
@@ -257,29 +321,14 @@ def _parser() -> argparse.ArgumentParser:
     )
     gt_commands = outcome_gt.add_subparsers(dest="outcome_gt_command", required=True)
     store = gt_commands.add_parser("store", help="store the GT beside an ingest run")
-    store.add_argument("--terminal-gt", required=True, type=Path)
     store.add_argument(
-        "--terminal-gt-sha256",
-        default=TERMINAL_GT_SHA256,
-        help="expected GT file SHA-256 (defaults to the frozen v1 reference)",
-    )
-    store.add_argument("--serve-observations", type=Path, help="v1 visual serve observations TSV")
-    store.add_argument(
-        "--serve-observations-sha256",
-        help="expected TSV SHA-256 (optional with the frozen Meiji GT pin)",
-    )
-    store.add_argument(
-        "--benchmark",
-        required=True,
-        type=Path,
-        help="the ingested release, whose manifest pins the GT's annotation lineage",
+        "--terminal-gt-sha256", help="expected digest of the composed match outcomes",
     )
     store.add_argument("--manifest-sha256", required=True)
     store.add_argument("--ingest-run", required=True, type=_positive_int)
     store.add_argument("--owner-team", required=True, type=_positive_int)
-    store.add_argument("--projects", type=Path, help="Confirmed ledger for a bounded sequence")
-    store.add_argument("--projects-sha256", help="SHA-256 of the confirmed ledger")
-    store.add_argument("--data-root", type=Path, help="Root of the ledger's source paths")
+    store.add_argument("--match-directory", required=True, type=Path, help="Match with AI estimates and human reviews")
+    store.add_argument("--annotation-sha256", help="SHA-256 of the four match annotation files")
     line_calls = gt_commands.add_parser(
         "line-calls",
         help="evaluate geometric line calls by reference source under a GT policy",
@@ -291,10 +340,8 @@ def _parser() -> argparse.ArgumentParser:
     identity = commands.add_parser(
         "identity", help="store v5 identities, court pairs and confirmed serve attempts"
     )
-    identity.add_argument("--benchmark", required=True, type=Path)
+    identity.add_argument("--match-directory", required=True, type=Path)
     identity.add_argument("--manifest-sha256", required=True)
-    identity.add_argument("--auto-identity-dir", type=Path)
-    identity.add_argument("--identity-links-sha256")
     identity.add_argument("--ingest-run", required=True, type=_positive_int)
     identity.add_argument("--owner-team", required=True, type=_positive_int)
     _format_arg(identity)
@@ -325,6 +372,7 @@ def _run_metric_snapshots(args: argparse.Namespace) -> None:
                     input_sources=json_object(args.input_policy.read_bytes(), "input policy")
                     if args.input_policy is not None else None,
                     geometry_line_call_reference=args.geometry_line_call_reference,
+                    fact_policy_payload=args.fact_policy.read_bytes() if args.fact_policy is not None else None,
                 ),
             )
         else:
@@ -389,33 +437,66 @@ def _run(args: argparse.Namespace) -> None:
         run_geometry_command(args)
         return
 
+    if args.command == "facts" and args.facts_command == "policy":
+        thresholds = Thresholds(
+            args.relax_min_accuracy, args.reject_below_accuracy, args.min_comparisons
+        )
+        policy_payload = derive_policy(args.audit.read_bytes(), thresholds)
+        args.output.write_bytes(policy_payload)
+        print(f"sha256={sha256(policy_payload).hexdigest()}", file=sys.stderr)
+        return
+
     engine = analytics_engine()
     try:
+        if args.command == "facts":
+            if args.facts_command == "audit":
+                from src.tennis_scene.analytics.facts import audit_cli
+
+                audit_cli.run(args, engine)
+                return
+            from src.tennis_scene.analytics.facts.reader import read_facts
+
+            with engine.connect() as connection:
+                connection.execution_options(
+                    isolation_level="REPEATABLE READ", postgresql_readonly=True,
+                )
+                ledger = read_facts(
+                    connection, ingest_run_id=args.ingest_run,
+                    match_context_id=args.match_context, owner_team_id=args.owner_team,
+                    reviewed=(
+                        args.statistics_mode != ANNOTATED_SEQUENCE
+                        if args.statistics_mode is not None else None
+                    ),
+                    reviewed_gt_sha256=args.terminal_gt_sha256,
+                )
+            if args.facts_command == "read":
+                policy = FactPolicy.load(args.policy.read_bytes()) if args.policy is not None else None
+                records = read_view(ledger, args.mode, policy).to_record()
+            else:
+                records = ledger.to_record()
+            payload = json_export_bytes(records)
+            sys.stdout.buffer.write(payload)
+            print(f"sha256={sha256(payload).hexdigest()}", file=sys.stderr)
+            return
         if args.command == "positioning":
             from src.tennis_scene.analytics.db.positioning import store_positioning
 
             policy = _outcome_gt_policy(args)
             assert policy is not None
             write_json(sys.stdout, store_positioning(
-                engine, args.benchmark, owner_team_id=args.owner_team,
+                engine, args.match_directory, owner_team_id=args.owner_team,
                 match_context_id=args.match_context, manifest_sha256=args.manifest_sha256,
                 outcome_gt=policy,
             ))
             return
         if args.command == "identity":
             from src.tennis_scene.analytics.db.identity import store_identity
-            from src.tennis_scene.analytics.ingest.auto import read_auto_identities
 
-            if (args.auto_identity_dir is None) != (args.identity_links_sha256 is None):
-                raise ValueError("Supply both --auto-identity-dir and --identity-links-sha256")
-            sidecars = None if args.auto_identity_dir is None else read_auto_identities(
-                args.auto_identity_dir, args.identity_links_sha256, args.manifest_sha256
-            )
             with engine.begin() as transaction:
                 report = store_identity(
-                    transaction, args.benchmark,
+                    transaction, args.match_directory,
                     manifest_sha256=args.manifest_sha256, ingest_run_id=args.ingest_run,
-                    owner_team_id=args.owner_team, external_sidecars=sidecars,
+                    owner_team_id=args.owner_team,
                 )
             if args.format == "json":
                 write_json(sys.stdout, report)
@@ -454,16 +535,12 @@ def _run(args: argparse.Namespace) -> None:
             with engine.begin() as transaction:
                 report = store_outcome_gt(
                     transaction,
-                    args.terminal_gt,
+                    args.match_directory,
                     gt_sha256=args.terminal_gt_sha256,
-                    benchmark=args.benchmark,
                     manifest_sha256=args.manifest_sha256,
                     ingest_run_id=args.ingest_run,
                     owner_team_id=args.owner_team,
-                    serve_observations=args.serve_observations,
-                    serve_observations_sha256=args.serve_observations_sha256,
-                    projects=args.projects, projects_sha256=args.projects_sha256,
-                    data_root=args.data_root,
+                    annotation_sha256=args.annotation_sha256,
                 )
             write_json(sys.stdout, report)
             return
@@ -473,7 +550,7 @@ def _run(args: argparse.Namespace) -> None:
             with engine.begin() as transaction:
                 report = store_hitters(
                     transaction,
-                    args.benchmark,
+                    args.match_directory,
                     ingest_run_id=args.ingest_run,
                     owner_team_id=args.owner_team,
                     manifest_sha256=args.manifest_sha256,
@@ -525,6 +602,24 @@ def main(argv: Sequence[str] | None = None) -> int:
     ):
         parser.error("--output-dir is required for CSV exports and only applies to CSV")
     try:
+        if args.command == "match-build":
+            from src.tennis_scene.analytics.match_build import cli as match_build_cli
+
+            if args.build_command != "start-database":
+                values = match_build_cli.path_arguments(args)
+                policy = values.get("build_fact_policy")
+                roots = RuntimePathRoots(
+                    project_root=PROJECT_ROOT,
+                    data_root=values["build_match_directory"].parent,
+                    checkpoint_root=PROJECT_ROOT,
+                    artifact_root=PROJECT_ROOT if policy is None else policy.parent,
+                    output_root=values["output_dir"],
+                    cache_root=PROJECT_ROOT,
+                    external_asset_root=PROJECT_ROOT,
+                )
+                paths = PATH_BOUNDARY.validate(values, resolver=PathResolver(roots))
+                args = argparse.Namespace(**{**vars(args), **paths})
+            return match_build_cli.run_command(args)
         if args.command == "export" and args.output_dir is not None:
             destination = args.output_dir
             if destination.exists() or destination.is_symlink():

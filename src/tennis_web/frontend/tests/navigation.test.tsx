@@ -122,12 +122,12 @@ test("matches are listed newest first in month groups, undated last", () => {
 });
 
 test("API matches without a date stack up newest import first, then by id", () => {
-  // The V6 API returns matches by ascending id with playedOn null.
+  // The API returns matches by ascending id with playedOn null.
   const api = [
-    { id: "m-1", title: "v6 / video_000", playedOn: null, importedAt: "2026-12-05T08:04:56.168332Z" },
-    { id: "m-2", title: "v6 / video_001", playedOn: null, importedAt: "2026-12-05T17:30:00.000001+09:00" },
-    { id: "m-9", title: "v6 / video_002", playedOn: null, importedAt: "2026-12-06T09:00:00Z" },
-    { id: "m-10", title: "v6 / video_003", playedOn: null, importedAt: "2026-12-06T09:00:00Z" },
+    { id: "m-1", title: "match_001", playedOn: null, importedAt: "2026-12-05T08:04:56.168332Z" },
+    { id: "m-2", title: "match_002", playedOn: null, importedAt: "2026-12-05T17:30:00.000001+09:00" },
+    { id: "m-9", title: "match_003", playedOn: null, importedAt: "2026-12-06T09:00:00Z" },
+    { id: "m-10", title: "match_004", playedOn: null, importedAt: "2026-12-06T09:00:00Z" },
   ];
   const [group, ...rest] = sidebarMatchGroups(api);
   assert.deepEqual(rest, []);

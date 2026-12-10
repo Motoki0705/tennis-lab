@@ -312,6 +312,9 @@ export function buildDemoShotAnalysis(seed: number, generation: string, points: 
       row.outcome = adoptOutcome(contact);
       row.practicalZone = practicalZone(contact);
       row.practicalOutcome = practicalOutcome(contact, row.outcome);
+      row.practicalPopulation = { side: row.hitter.side, playerId: row.hitter.playerId, stroke: row.stroke };
+      row.practicalZoneSources = row.zone === null && row.practicalZone !== null
+        ? ["nearest_bin", "unverified_estimate"] : [];
       checkOutcome(row);
       contacts.push(contact);
       if (endRng.chance(UNRESOLVED_END_SHARE)) {

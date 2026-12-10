@@ -7,22 +7,121 @@ import io
 import json
 from collections import defaultdict
 from collections.abc import Sequence
+from math import isclose
 from pathlib import Path
-from typing import Any
+from tempfile import TemporaryDirectory
+from typing import Any, cast
 
+import av
 import numpy as np
 from PIL import Image
 
 from src.tasks.event_vlm.camera_layout import compose_multiview_frame, video_item_count
+from src.tasks.event_vlm.media import decoded_frame_index, video_clock
+from src.tasks.event_vlm.sources import within
 from src.tasks.event_vlm.vlm_inputs import VideoFrames
+from src.utils.inference_benchmark_inputs import read_pinned_bytes
+from src.utils.io import write_json_atomic
 
-from .schema import DbQaRecord
+from .schema import QaRecord, VideoWindowSpec
 from .sft_bridge import sha256_file_stream
 
+_BUNDLE_SCHEMA = "event_vlm.db_qa_media_bundle.v2"
 
-def _encode_jpeg_bytes(rgb: np.ndarray[Any, Any], quality: int = 92) -> bytes:
+
+def _json_sha256(value: Any) -> str:
+    return hashlib.sha256(
+        json.dumps(
+            value, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+        ).encode()
+    ).hexdigest()
+
+
+def record_sha256(record: QaRecord) -> str:
+    return _json_sha256(record.model_dump(mode="json"))
+
+
+def _frame_contract_sha256(record: QaRecord) -> str:
+    return _json_sha256(
+        {"clip_id": record.clip_id, "window": record.window.model_dump(mode="json")}
+    )
+
+
+def _unique_records(records: Sequence[QaRecord]) -> dict[str, QaRecord]:
+    if not records:
+        raise ValueError("A DB QA media bundle requires at least one record")
+    unique: dict[str, QaRecord] = {}
+    for record in records:
+        if record.clip_id != record.window.clip_id:
+            raise ValueError(
+                f"Record and window clip_id differ for {record.variant_id}"
+            )
+        if unique.setdefault(record.variant_id, record) != record:
+            raise ValueError(
+                f"Conflicting DB QA records for variant_id {record.variant_id}"
+            )
+    return unique
+
+
+def _bundle_entries(manifest: dict[str, Any]) -> dict[str, Any]:
+    if (
+        manifest.get("schema_version") != _BUNDLE_SCHEMA
+        or not isinstance(manifest.get("records_sha256"), str)
+        or not isinstance(manifest.get("split"), list)
+        or not isinstance(manifest.get("entries"), dict)
+    ):
+        raise ValueError(
+            "DB QA bundle is missing the v2 record contract. Repack with pack-bundle"
+        )
+    return cast(dict[str, Any], manifest["entries"])
+
+
+def _checked_entry(
+    record: QaRecord, manifest: dict[str, Any], entries: dict[str, Any], digest: str
+) -> dict[str, Any]:
+    if record.split not in manifest["split"]:
+        raise ValueError(f"DB QA bundle split mismatch for {record.variant_id}")
+    entry = entries.get(record.variant_id)
+    if not isinstance(entry, dict):
+        raise ValueError(
+            f"variant_id {record.variant_id} not found in DB QA media bundle"
+        )
+    if entry.get("split") != record.split:
+        raise ValueError(f"DB QA bundle split mismatch for {record.variant_id}")
+    if entry.get("frame_contract_sha256") != _frame_contract_sha256(record):
+        raise ValueError(
+            f"DB QA bundle frame contract mismatch for {record.variant_id}"
+        )
+    if entry.get("record_sha256") != digest:
+        raise ValueError(
+            f"DB QA bundle record SHA-256 mismatch for {record.variant_id}"
+        )
+    return entry
+
+
+def validate_bundle_records(
+    records: Sequence[QaRecord], manifest: dict[str, Any]
+) -> None:
+    """Match the complete record set before encoding. Identical oversamples share one entry."""
+    entries = _bundle_entries(manifest)
+    unique = _unique_records(records)
+    if manifest["split"] != sorted({record.split for record in unique.values()}):
+        raise ValueError("DB QA bundle split mismatch for the requested records")
+    digests = {}
+    for variant_id, record in unique.items():
+        digests[variant_id] = digest = record_sha256(record)
+        _checked_entry(record, manifest, entries, digest)
+    if entries.keys() != unique.keys() or manifest["records_sha256"] != _json_sha256(
+        digests
+    ):
+        raise ValueError(
+            "DB QA bundle records_sha256 mismatch for the requested record set"
+        )
+
+
+def _encode_jpeg_bytes(rgb: np.ndarray[Any, Any], quality: int) -> bytes:
     buf = io.BytesIO()
-    Image.fromarray(rgb, mode="RGB").save(buf, format="JPEG", quality=quality)
+    Image.fromarray(rgb).save(buf, format="JPEG", quality=quality)
     return buf.getvalue()
 
 
@@ -32,58 +131,150 @@ def _decode_jpeg_bytes(raw: bytes) -> np.ndarray[Any, Any]:
         return arr
 
 
-def _safe_filename(variant_id: str) -> str:
-    return hashlib.sha256(variant_id.encode("utf-8")).hexdigest()[:24] + ".npz"
+def _physical_frame(window: VideoWindowSpec, cam: str, frame: int) -> int:
+    origin = window.camera_origins[cam]
+    span_lo, span_hi = window.camera_physical_frame_spans[cam]
+    physical: int = origin.source_frame_start + frame
+    if (
+        not window.start_frame <= frame < window.stop_frame
+        or not span_lo <= physical < span_hi
+        or (not window.extends_beyond_clip_end and physical > origin.source_frame_end)
+    ):
+        raise ValueError(
+            f"Physical frame {physical} for {window.clip_id}/{cam} outside the requested clip window"
+        )
+    return physical
 
 
 def _decode_camera_frames_batch(
-    video_path: Path,
-    *,
-    source_fps: float,
-    needed_phys_frames: Sequence[int],
+    video_path: Path, source_fps: float, sorted_frames: list[int]
 ) -> dict[int, Image.Image]:
-    """Decode all needed physical frames for one camera in a single forward pass."""
-    import av
-
-    sorted_frames = sorted(set(needed_phys_frames))
-    if not sorted_frames:
-        return {}
-    targets = [(pf, pf / source_fps) for pf in sorted_frames]
-    half_frame_tol = 0.5 / source_fps
-
+    """Select exact frame indices on each camera's presentation grid."""
     decoded: dict[int, Image.Image] = {}
     with av.open(str(video_path)) as container:
         stream = container.streams.video[0]
-        time_base = stream.time_base
-        if time_base is None:
-            raise ValueError(f"Video stream missing time_base: {video_path}")
-        seek_sec = max(0.0, targets[0][1] - 1.0)
-        container.seek(int(seek_sec / float(time_base)), stream=stream)
-        idx = 0
-        for frame in container.decode(video=0):
-            if frame.pts is None:
-                continue
-            sec = float(frame.pts * time_base)
-            if sec + half_frame_tol < targets[idx][1]:
-                continue
-            img = frame.to_image()
-            while idx < len(targets) and sec + half_frame_tol >= targets[idx][1]:
-                decoded[targets[idx][0]] = img
-                idx += 1
-            if idx >= len(targets):
-                break
-
-    if len(decoded) != len(sorted_frames):
-        missing = [pf for pf in sorted_frames if pf not in decoded]
-        raise RuntimeError(
-            f"Premature EOF decoding {video_path}: missing {len(missing)} frames "
-            f"(first missing={missing[0]}, last={missing[-1]})"
+        rate = stream.average_rate
+        if rate is None or not isclose(float(rate), source_fps, rel_tol=1e-5):
+            raise ValueError(
+                f"Video stream FPS disagrees with the record: {video_path}"
+            )
+        size = (stream.width, stream.height)
+        clock = video_clock(
+            stream, (rate.numerator, rate.denominator), size, stream.frames
         )
-    return decoded
+        container.seek(
+            clock.pts(sorted_frames[0]), stream=stream, backward=True, any_frame=False
+        )
+        wanted = iter(sorted_frames)
+        target = next(wanted)
+        previous: int | None = None
+        for frame in container.decode(stream):
+            physical = decoded_frame_index(cast(av.VideoFrame, frame), clock, size)
+            if physical < 0 and previous is None:
+                continue  # Pre-roll discarded by the stream's presentation start.
+            if (stream.frames and physical >= stream.frames) or (
+                previous is not None and physical != previous + 1
+            ):
+                raise ValueError(
+                    f"Decoded frame/PTS discontinuity at {physical}: {video_path}"
+                )
+            if physical > target:
+                raise ValueError(
+                    f"Decoded frame {physical} skipped requested frame {target}: {video_path}"
+                )
+            if physical == target:
+                decoded[physical] = frame.to_image()
+                next_target = next(wanted, None)
+                if next_target is None:
+                    return decoded
+                target = next_target
+            previous = physical
+    raise RuntimeError(
+        f"Premature EOF decoding {video_path}: first missing frame {target}"
+    )
+
+
+def _clip_frames(
+    records: Sequence[QaRecord], raw_video_dir: Path
+) -> dict[str, dict[int, Image.Image]]:
+    needed_by_cam: dict[str, set[int]] = defaultdict(set)
+    fps_by_cam: dict[str, float] = {}
+    for record in records:
+        win = record.window
+        for cam in win.camera_ids:
+            fps = win.camera_origins[cam].source_fps
+            if fps_by_cam.setdefault(cam, fps) != fps:
+                raise ValueError(f"Conflicting source FPS for {record.clip_id}/{cam}")
+            needed_by_cam[cam].update(
+                _physical_frame(win, cam, f) for f in win.sample_frames
+            )
+    return {
+        cam: _decode_camera_frames_batch(
+            raw_video_dir / f"{cam}.mp4", fps_by_cam[cam], sorted(needed)
+        )
+        for cam, needed in needed_by_cam.items()
+    }
+
+
+def _frame_indices(window: VideoWindowSpec) -> tuple[int, ...]:
+    return tuple(f - window.sample_frames[0] for f in window.sample_frames)
+
+
+def _pack_window(
+    record: QaRecord,
+    decoded: dict[str, dict[int, Image.Image]],
+    stage: Path,
+    jpeg_quality: int,
+) -> dict[str, Any]:
+    win = record.window
+    num_videos = video_item_count(len(win.camera_ids), win.layout)
+    per_video_jpegs: list[list[bytes]] = [[] for _ in range(num_videos)]
+    for frame in win.sample_frames:
+        cam_arrays = [
+            np.asarray(
+                decoded[cam][_physical_frame(win, cam, frame)].resize(
+                    win.cell_size, Image.Resampling.BILINEAR
+                ),
+                dtype=np.uint8,
+            )
+            for cam in win.camera_ids
+        ]
+        for jpegs, rgb in zip(
+            per_video_jpegs,
+            compose_multiview_frame(cam_arrays, win.layout),
+            strict=True,
+        ):
+            jpegs.append(_encode_jpeg_bytes(rgb, jpeg_quality))
+
+    filename = hashlib.sha256(record.variant_id.encode()).hexdigest()[:24]
+    path = stage / "media" / f"{filename}.npz"
+    arrays = {
+        "fps": np.array(win.fps, dtype=np.float64),
+        "frame_indices": np.array(_frame_indices(win), dtype=np.int64),
+        "num_videos": np.array(num_videos, dtype=np.int64),
+    }
+    for i, jpegs in enumerate(per_video_jpegs):
+        arrays[f"video_{i}"] = np.frombuffer(b"".join(jpegs), dtype=np.uint8)
+        arrays[f"video_{i}_offsets"] = np.cumsum(
+            [0, *(len(jpeg) for jpeg in jpegs)], dtype=np.int64
+        )
+    np.savez(path, **arrays)
+    return {
+        "path": path.relative_to(stage).as_posix(),
+        "sha256": sha256_file_stream(path),
+        "bytes": path.stat().st_size,
+        "num_videos": num_videos,
+        "num_frames": len(win.sample_frames),
+        "composed_size": list(win.composed_size),
+        "layout": win.layout,
+        "split": record.split,
+        "record_sha256": record_sha256(record),
+        "frame_contract_sha256": _frame_contract_sha256(record),
+    }
 
 
 def pack_db_qa_media_bundle(
-    records: Sequence[DbQaRecord],
+    records: Sequence[QaRecord],
     raw_video_dir: Path,
     output_dir: Path,
     *,
@@ -91,180 +282,118 @@ def pack_db_qa_media_bundle(
     jpeg_quality: int = 92,
     verify_media_sha256: bool = True,
 ) -> dict[str, Any]:
-    """Pack unique DbQaRecord variants into a portable, SHA-256 pinned media bundle.
-
-    Decodes each (clip_id, camera_id) in one forward pass using per-camera physical
-    frame origins, tiles 3-cam horizontal and 4-cam 2x2 frames, and stores JPEG-encoded
-    arrays under output_dir/media/. Never includes test split records.
-    """
+    """Pack unique QA variants and pin their records and layout-composed frames."""
     allowed_set = set(allowed_splits)
     if "test" in allowed_set:
         raise ValueError("test split is strictly forbidden in media bundles")
-    for rec in records:
-        if rec.split not in allowed_set:
-            raise ValueError(
-                f"Record {rec.variant_id} has split={rec.split!r}, allowed={sorted(allowed_set)}"
-            )
-
+    splits = {record.split for record in records}
+    if not splits <= allowed_set:
+        raise ValueError(
+            f"Record splits {sorted(splits)} must be within {sorted(allowed_set)}"
+        )
     if output_dir.exists():
         raise FileExistsError(output_dir)
-    media_dir = output_dir / "media"
-    media_dir.mkdir(parents=True, exist_ok=True)
+    unique = _unique_records(records)
 
-    # Deduplicate by variant_id while preserving deterministic order.
-    unique_records: dict[str, DbQaRecord] = {}
-    for rec in records:
-        unique_records.setdefault(rec.variant_id, rec)
-    ordered_unique = [unique_records[k] for k in sorted(unique_records.keys())]
-
-    # Verify pinned media hashes once per camera if present.
     verified_cam_hashes: dict[str, str] = {}
-    if verify_media_sha256:
-        for rec in ordered_unique:
-            for cam, expected_sha in rec.media_sha256.items():
+    by_clip: dict[str, list[QaRecord]] = defaultdict(list)
+    for variant_id in sorted(unique):
+        record = unique[variant_id]
+        by_clip[record.clip_id].append(record)
+        if verify_media_sha256:
+            for cam, expected in record.media_sha256.items():
                 if cam not in verified_cam_hashes:
-                    mp4 = raw_video_dir / f"{cam}.mp4"
-                    if not mp4.is_file():
-                        raise FileNotFoundError(f"Missing raw camera video: {mp4}")
-                    verified_cam_hashes[cam] = sha256_file_stream(mp4)
-                if verified_cam_hashes[cam] != expected_sha:
-                    raise ValueError(
-                        f"Media SHA-256 mismatch for {cam}: "
-                        f"expected {expected_sha}, got {verified_cam_hashes[cam]}"
+                    verified_cam_hashes[cam] = sha256_file_stream(
+                        raw_video_dir / f"{cam}.mp4"
                     )
+                if verified_cam_hashes[cam] != expected:
+                    raise ValueError(f"Media SHA-256 mismatch for {cam}")
 
-    # Group by clip_id so each camera MP4 is seeked once per clip.
-    by_clip: dict[str, list[DbQaRecord]] = defaultdict(list)
-    for rec in ordered_unique:
-        by_clip[rec.clip_id].append(rec)
-
-    entries: dict[str, dict[str, Any]] = {}
-    total_bytes = 0
-
-    for clip_id in sorted(by_clip.keys()):
-        clip_recs = by_clip[clip_id]
-        needed_by_cam: dict[str, set[int]] = defaultdict(set)
-        fps_by_cam: dict[str, float] = {}
-        for rec in clip_recs:
-            for cam in rec.window.camera_ids:
-                origin = rec.window.camera_origins[cam]
-                fps_by_cam[cam] = origin.source_fps
-                span_lo, span_hi = rec.window.camera_physical_frame_spans[cam]
-                for f in rec.window.sample_frames:
-                    pf = origin.source_frame_start + f
-                    if not (span_lo <= pf < span_hi):
-                        raise ValueError(
-                            f"Physical frame {pf} for {clip_id}/{cam} outside [{span_lo}, {span_hi})"
-                        )
-                    needed_by_cam[cam].add(pf)
-
-        decoded_by_cam: dict[str, dict[int, Image.Image]] = {}
-        for cam in sorted(needed_by_cam.keys()):
-            mp4 = raw_video_dir / f"{cam}.mp4"
-            if not mp4.is_file():
-                raise FileNotFoundError(f"Missing raw camera video: {mp4}")
-            decoded_by_cam[cam] = _decode_camera_frames_batch(
-                mp4,
-                source_fps=fps_by_cam[cam],
-                needed_phys_frames=sorted(needed_by_cam[cam]),
-            )
-
-        for rec in clip_recs:
-            win = rec.window
-            cell_w, cell_h = win.cell_size
-            num_videos = video_item_count(len(win.camera_ids), win.layout)
-            per_video_jpegs: list[list[bytes]] = [[] for _ in range(num_videos)]
-            for f in win.sample_frames:
-                cam_arrays = []
-                for cam in win.camera_ids:
-                    pf = win.camera_origins[cam].source_frame_start + f
-                    img = decoded_by_cam[cam][pf].resize(
-                        (cell_w, cell_h), Image.Resampling.BILINEAR
-                    )
-                    cam_arrays.append(np.asarray(img, dtype=np.uint8))
-                composed = compose_multiview_frame(cam_arrays, win.layout)
-                for v_idx in range(num_videos):
-                    per_video_jpegs[v_idx].append(
-                        _encode_jpeg_bytes(composed[v_idx], quality=jpeg_quality)
-                    )
-
-            rel_name = f"media/{_safe_filename(rec.variant_id)}"
-            out_file = output_dir / rel_name
-            first_frame = win.sample_frames[0]
-            indices = np.array(
-                [f - first_frame for f in win.sample_frames], dtype=np.int64
-            )
-            save_dict: dict[str, Any] = {
-                "fps": np.array(float(win.fps), dtype=np.float64),
-                "frame_indices": indices,
-                "num_videos": np.array(num_videos, dtype=np.int64),
-            }
-            for v_idx in range(num_videos):
-                save_dict[f"video_{v_idx}"] = np.array(
-                    per_video_jpegs[v_idx], dtype=object
+    output_dir.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=output_dir.parent) as temporary:
+        stage = Path(temporary) / "bundle"
+        (stage / "media").mkdir(parents=True)
+        entries = {}
+        for clip_id in sorted(by_clip):
+            clip_records = by_clip[clip_id]
+            frames = _clip_frames(clip_records, raw_video_dir)
+            for record in clip_records:
+                entries[record.variant_id] = _pack_window(
+                    record, frames, stage, jpeg_quality
                 )
-            np.savez(out_file, **save_dict)
-            file_bytes = out_file.stat().st_size
-            total_bytes += file_bytes
-            entries[rec.variant_id] = {
-                "path": rel_name,
-                "sha256": sha256_file_stream(out_file),
-                "bytes": file_bytes,
-                "num_videos": num_videos,
-                "num_frames": len(win.sample_frames),
-                "composed_size": list(win.composed_size),
-                "layout": win.layout,
-                "split": rec.split,
-            }
-
-    manifest = {
-        "schema_version": "event_vlm.db_qa_media_bundle.v1",
-        "allowed_splits": sorted(allowed_set),
-        "unique_variants": len(entries),
-        "total_bytes": total_bytes,
-        "jpeg_quality": jpeg_quality,
-        "entries": entries,
-    }
-    manifest_path = output_dir / "manifest.json"
-    manifest_path.write_text(
-        json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
-        encoding="utf-8",
-    )
-    manifest["manifest_sha256"] = sha256_file_stream(manifest_path)
+        manifest = {
+            "schema_version": _BUNDLE_SCHEMA,
+            "allowed_splits": sorted(allowed_set),
+            "split": sorted(splits),
+            "records_sha256": _json_sha256(
+                {variant: entry["record_sha256"] for variant, entry in entries.items()}
+            ),
+            "unique_variants": len(entries),
+            "total_bytes": sum(entry["bytes"] for entry in entries.values()),
+            "jpeg_quality": jpeg_quality,
+            "entries": entries,
+        }
+        write_json_atomic(stage / "manifest.json", manifest)
+        manifest["manifest_sha256"] = sha256_file_stream(stage / "manifest.json")
+        stage.rename(output_dir)
     return manifest
 
 
+def _load_video(
+    jpegs: np.ndarray[Any, Any],
+    offsets: np.ndarray[Any, Any],
+    window: VideoWindowSpec,
+) -> VideoFrames:
+    indices = _frame_indices(window)
+    if (
+        jpegs.dtype != np.uint8
+        or jpegs.ndim != 1
+        or offsets.dtype != np.int64
+        or offsets.shape != (len(indices) + 1,)
+        or offsets[0] != 0
+        or offsets[-1] != len(jpegs)
+        or np.any(offsets[1:] <= offsets[:-1])
+    ):
+        raise ValueError("Invalid bundle JPEG bytes or offsets")
+    frames = np.stack(
+        [
+            _decode_jpeg_bytes(jpegs[start:stop].tobytes())
+            for start, stop in zip(offsets[:-1], offsets[1:], strict=True)
+        ]
+    )
+    if frames.shape != (
+        len(indices),
+        window.composed_size[1],
+        window.composed_size[0],
+        3,
+    ):
+        raise ValueError("Decoded bundle dimensions disagree with the record")
+    return VideoFrames(frames, fps=window.fps, frame_indices=indices)
+
+
 def load_bundled_video_payloads(
-    record: DbQaRecord,
+    record: QaRecord,
     bundle_dir: Path,
     manifest: dict[str, Any],
 ) -> tuple[VideoFrames, ...]:
-    """Load and SHA-256 verify layout-composed VideoFrames from a packed bundle."""
-    entry = manifest["entries"].get(record.variant_id)
-    if entry is None:
-        raise KeyError(f"variant_id {record.variant_id} not found in media bundle")
-    npz_path = bundle_dir / entry["path"]
-    actual_sha = sha256_file_stream(npz_path)
-    if actual_sha != entry["sha256"]:
-        raise ValueError(
-            f"Bundle file SHA-256 mismatch for {record.variant_id}: "
-            f"expected {entry['sha256']}, got {actual_sha}"
-        )
-    with np.load(npz_path, allow_pickle=True) as data:
-        fps = float(data["fps"].item())
-        indices = tuple(int(x) for x in data["frame_indices"].tolist())
-        num_videos = int(data["num_videos"].item())
-        expected_videos = video_item_count(
-            len(record.window.camera_ids), record.window.layout
-        )
-        if num_videos != expected_videos:
+    """Verify this record and payload, then decode the bundle without pickle."""
+    entries = _bundle_entries(manifest)
+    entry = _checked_entry(record, manifest, entries, record_sha256(record))
+    raw = read_pinned_bytes(within(bundle_dir, entry["path"]), entry["sha256"])
+    if len(raw) != entry["bytes"]:
+        raise ValueError(f"DB QA bundle file size mismatch for {record.variant_id}")
+    win = record.window
+    expected_videos = video_item_count(len(win.camera_ids), win.layout)
+    with np.load(io.BytesIO(raw), allow_pickle=False) as data:
+        if (
+            data["num_videos"].item() != expected_videos
+            or data["fps"].item() != win.fps
+            or not np.array_equal(data["frame_indices"], _frame_indices(win))
+        ):
             raise ValueError(
-                f"Bundle num_videos={num_videos} disagrees with layout "
-                f"{record.window.layout!r} ({expected_videos})"
+                f"DB QA bundle video metadata differs from the record: {record.variant_id}"
             )
-        payloads: list[VideoFrames] = []
-        for v_idx in range(num_videos):
-            jpegs = data[f"video_{v_idx}"]
-            frames = np.stack([_decode_jpeg_bytes(bytes(raw)) for raw in jpegs])
-            payloads.append(VideoFrames(frames, fps=fps, frame_indices=indices))
-        return tuple(payloads)
+        return tuple(
+            _load_video(data[f"video_{i}"], data[f"video_{i}_offsets"], win)
+            for i in range(expected_videos)
+        )

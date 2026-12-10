@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from src.tennis_scene.analytics.input_policy import match_scoring_rules
 from src.tennis_scene.analytics.statistics_attribution import Row, only_known
 from src.tennis_scene.analytics.statistics_inputs import CanonicalPoint
-from src.tennis_scene.clip_studio.project import count_from_dict
+from src.tennis_scene.human_annotation.project import count_from_dict
 from src.utils.tennis_rules import ScoringRules
 from src.utils.tennis_scoring import (
     ZERO,
@@ -62,7 +62,7 @@ def _counts(
         return None
     transitions = []
     for view in point.local:
-        if view.row["score_status"] != "confirmed":
+        if view.row["score_status"] != "confirmed" and not view.row.get("ledger_score_admitted"):
             continue
         raw_before, raw_after = (
             view.row["score_before_json"],

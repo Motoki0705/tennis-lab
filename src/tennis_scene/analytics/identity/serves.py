@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any, Literal
 import numpy as np
 from numpy.typing import NDArray
 
-from src.tennis_scene.analytics.ingest.v4_reader import SERVE_SUBTYPES
+from src.tennis_scene.analytics.ingest.annotation import SERVE_SUBTYPES
 from src.utils.tennis_rules import STANDARD_SERVICE_ATTEMPTS
 from src.utils.tennis_service import AdjudicatedServiceCall, ServiceState
 
@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 
 ATTEMPT_VERSION = "s3_serve_attempts.v2"
 ATTEMPT_VERSIONS = {"s3_serve_attempts.v1", ATTEMPT_VERSION}
-ATTEMPT_SOURCE = "derived_v4_score"
+ATTEMPT_SOURCE = "derived_annotation_score"
 
 
 @dataclass(frozen=True)

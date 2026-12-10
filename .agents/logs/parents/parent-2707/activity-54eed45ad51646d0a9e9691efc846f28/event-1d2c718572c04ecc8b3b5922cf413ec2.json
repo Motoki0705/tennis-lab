@@ -1,0 +1,67 @@
+{
+  "record": {
+    "data": {
+      "basis": [],
+      "evaluation": "continue",
+      "inputs": [
+        "e2fa3ed396b34f5290a560614be0476c"
+      ],
+      "next_actions": [
+        {
+          "actor": "worker",
+          "conditions": "標準経路の追跡成果物が無ければ新しく生成せず、見積もりを返して PR を作らない。3D 置換は実施しない判断を PR に明記する",
+          "expected_result": "HEAD と CI、標準経路との ID 比較、PR 番号、未解決点",
+          "id": "47754a8f8aa443f2a6a8164172495358",
+          "instruction": "7620db7d を push する。保存済みの標準経路の追跡成果物で ID 診断を出し、native track と並べる。完了したら ready の PR を作る（日本語、Closes #2707）",
+          "operation": "continue_ai",
+          "summary": "primary: 7620db7d の push、標準経路との ID 比較、PR の作成",
+          "target": "primary"
+        }
+      ],
+      "reason": "MeMOTR TRT16 の全件 R50/R75 は 21.11%[local path] で、PT16 と同等。最良の単フレーム対照には全11層で劣った。速度の再計測では、新しい基準で12条件が適格だった。主の Pareto は単フレームの6条件で、時系列の標準設定はどの frontier にも入らなかった。適格な wall の P50 は、TAQ PT16 87.38 ms、MeMOTR TRT16 68.69 ms、RF-DETR-L TRT16 26.34 ms。完了条件と照合すると、C 節の『既存の単フレーム検出＋person_tracking 経路との ID 比較』が抜けているので、保存済みの成果物で補わせる。4視点から 3D までの置換は実施しない。理由は2つある。(1) Issue は下流の実験を、有望な条件が出てからの追加判断にしている。(2) 時系列モデルは精度と速度の両方で単フレームに劣り、交差での独立 box も Co-DINO を下回った。この判断は PR に明記し、人間が覆せるようにする。TAQ TRT16 は、Issue の変換故障の規定に従って除外する。Co-DINO ViT-L は共有負荷下の参考値とする。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "0a32d038825949da866944b14abef33e",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.decide; artifact=decision spec; content_sha256=34cd46d478399edf054aca37f75636f6a7ef0ee2da0ac8e8b06c4f2a850ddc26; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "1d2c718572c04ecc8b3b5922cf413ec2",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "54eed45ad51646d0a9e9691efc846f28",
+      "delegation": null,
+      "issue": null,
+      "parent": 2707,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-02T15:53:17.419605+00:00"
+      },
+      "recorded_at": "2026-12-02T15:53:17.419622+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {
+      "posix": 1
+    },
+    "replacements": 1,
+    "version": 2
+  }
+}

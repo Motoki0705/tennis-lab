@@ -1,0 +1,65 @@
+{
+  "record": {
+    "data": {
+      "basis": [],
+      "evaluation": "continue",
+      "inputs": [
+        "e8ab0ed5dc2149e1b71e7ccb8b4fbe9c"
+      ],
+      "next_actions": [
+        {
+          "actor": "worker",
+          "conditions": "GPU・queue は使わない。人間の回答が出たら親が GPU smoke を指示する",
+          "expected_result": "commit SHA、ONNX parity の receipt、TRT 構築計画と未解決点",
+          "id": "24905406c40f4a059611b9e40ab2a35f",
+          "instruction": "状態を明示した入出力の ONNX export を作り、ONNX Runtime CPU と PT FP32 adapter の連続フレーム parity を確かめる。TRT engine の構築とGPU smoke のコマンド・見積もりを用意する",
+          "operation": "continue_ai",
+          "summary": "assets: TRT16変換の準備（CPU）",
+          "target": "assets"
+        }
+      ],
+      "reason": "assets の実装ターンで、両adapterがCPU FP32で公式推論と完全一致し、resetの再現も確認できた。時系列モジュールの感度条件（Issueの条件B）を予測を見る前に固定する。TAQ-MOTR Mix: qpn_interact_max_state=1（標準）と -1（HQGへの履歴入力なし）。MeMOTR: long_memory_lambda=0.01（標準）、0（長期EMAの更新停止）、0.04（直近特徴の寄与を強める）。どれも PT16・stride 1・全cohortで測る。学習時と異なる設定なので、推論時の感度比較と明記し、単フレーム版の代わりにはしない。重みの利用条件は人間の回答待ちなので、assets は次にTRT16変換の準備をCPUでできる範囲（ONNX export と ONNX Runtime CPU の parity）まで進める。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "0a32d038825949da866944b14abef33e",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.decide; artifact=decision spec; content_sha256=22eb3c521d0e224e07b5ef0f0268c0d379f361b0c5bc5717e2ea883a1a3733cc; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "aa8495b8126e4078b60a5069fc4c1513",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "f88e3fb310e9448492ec8b40f58d2a8f",
+      "delegation": null,
+      "issue": null,
+      "parent": 2707,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-01T17:47:51.144710+00:00"
+      },
+      "recorded_at": "2026-12-01T17:47:51.144748+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

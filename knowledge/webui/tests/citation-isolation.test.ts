@@ -221,7 +221,7 @@ test("Papers conflicts reject the citation participant and retain unrelated vali
   );
   assert.ok(error);
   assert.ok(error.files.includes(`citation_map/papers/${paper("B").id}.md`));
-  assert.ok(error.files.includes(`Papers/${badRegistered.id}/paper.md`));
+  assert.ok(error.files.includes(`Papers/human/${badRegistered.id}/paper.md`));
   assert.ok(!loaded.papers.some((p) => p.id === paper("B").id));
   assert.deepEqual(loaded.registeredIds, { [paper("D").id]: registeredD.id });
   assert.ok(loaded.searchErrors.some((s) => s.id === mixed));
@@ -241,7 +241,7 @@ test("a registered bridge invalidates both citation aliases instead of choosing 
   };
   const loaded = await loadCitations(dir, [bridge]);
   const error = loaded.documentErrors.find((e) =>
-    e.files.includes(`Papers/${bridge.id}/paper.md`),
+    e.files.includes(`Papers/human/${bridge.id}/paper.md`),
   );
   assert.ok(error);
   for (const id of [d.id, other.id]) {

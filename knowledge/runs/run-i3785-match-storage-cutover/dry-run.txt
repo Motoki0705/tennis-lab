@@ -1,0 +1,101 @@
+RENAME E: data/tennis_multiview/raw/meiji_3cam -> archive/tennis-recordings/raw/meiji_3cam [21 files]
+UNLINK D: data/tennis_multiview/raw/meiji_3cam
+RENAME E: data/tennis_multiview/raw/tennis_clip -> archive/tennis-recordings/raw/tennis_clip [1 files]
+UNLINK D: data/tennis_multiview/raw/tennis_clip
+RENAME E: data/tennis_multiview/raw/tennis_clip_source -> archive/tennis-recordings/raw/tennis_clip_source [1 files]
+UNLINK D: data/tennis_multiview/raw/tennis_clip_source
+RENAME E: data/tennis_multiview/processed/meiji_3cam -> archive/tennis-recordings/processed/meiji_3cam [592 files]
+UNLINK D: data/tennis_multiview/processed/meiji_3cam
+RENAME E: data/tennis_multiview/processed/meiji_3cam.tar -> archive/tennis-recordings/processed/meiji_3cam.tar [1 files]
+UNLINK D: data/tennis_multiview/processed/meiji_3cam.tar
+RENAME E: data/tennis_multiview/processed/tennis_clip -> archive/tennis-recordings/processed/tennis_clip [7 files]
+UNLINK D: data/tennis_multiview/processed/tennis_clip
+RENAME E: data/tennis_multiview/processed/tennis_clip_source -> archive/tennis-recordings/processed/tennis_clip_source [58 files]
+UNLINK D: data/tennis_multiview/processed/tennis_clip_source
+UNLINK D: data/tennis_multiview_linux_retained
+UNLINK E: data/tennis_multiview_linux_retained [11 aliases, then rmdir]
+DELETE D: data/tennis_multiview/processed/meiji_4cam/point_outcome_gt [57 files]
+ALLOCATED D: files=57 logical_bytes=962308882 unique_bytes=962433024 retained_bytes=0 reclaim_bytes=962433024
+DELETE E: data/tennis_multiview/processed/meiji_4cam/benchmarks/README.md [1 files]
+ALLOCATED E: files=1 logical_bytes=3069 unique_bytes=4096 retained_bytes=0 reclaim_bytes=4096
+STAGE2 GATE: legacy reader references
+.agents/ops/storage_tier/config.toml:15
+.agents/ops/storage_tier/config.toml:16
+.agents/ops/storage_tier/config.toml:21
+.agents/ops/storage_tier/config.toml:22
+.agents/ops/storage_tier/config.toml:23
+.agents/ops/storage_tier/config.toml:24
+.agents/ops/storage_tier/config.toml:25
+.agents/ops/storage_tier/config.toml:26
+.agents/ops/storage_tier/config.toml:27
+scripts/analysis/wide_domain_corpus.py:92
+src/tasks/ball_refiner_3d/post_training/dataset.py:21
+src/tasks/ball_refiner_3d/post_training/dataset.py:278
+src/tasks/ball_refiner_3d/post_training/dataset.py:80
+src/tasks/ball_refiner_3d/post_training/dataset.py:91
+src/tasks/event_vlm/dataset.py:101
+src/tasks/event_vlm/dataset.py:371
+src/tasks/event_vlm/dataset.py:56
+src/tasks/event_vlm/domain_corpus/evaluation_exclusion.py:15
+src/tasks/event_vlm/domain_corpus/evaluation_exclusion.py:187
+src/tasks/event_vlm/sft/README.md:74
+src/tasks/event_vlm/sft/release.py:493
+src/tasks/person_tracking/review/README.md:19
+src/tasks/player_association/README.md:57
+src/tennis_scene/analytics/ingest/published_clip.py
+src/tennis_scene/analytics/ingest/published_clip.py:9
+tests/benchmarks/README.md:171
+tests/benchmarks/README.md:184
+tests/benchmarks/association_recalibration_features.py:122
+tests/benchmarks/person_unseen.py:147
+tests/benchmarks/person_unseen_freeze.py:61
+tests/benchmarks/player_association_reserve.py:42
+tests/benchmarks/player_detection_comparison.sh:47
+tests/benchmarks/player_detection_far_diagnosis.py:51
+tests/integration/agents_ops/test_storage_resident_data.py:232
+tests/integration/agents_ops/test_storage_resident_data.py:275
+tests/integration/tasks/ball_refiner_3d/test_motion_post_training.py:337
+tests/integration/tasks/event_vlm/test_pinned_processors.py:64
+tests/integration/tasks/person_tracking/test_reservation.py:34
+tests/integration/utils/configuration/test_storage_references.py:165
+UNLINK D: data/tennis_multiview/processed/meiji_4cam/benchmarks
+DELETE D: data/tennis_multiview/raw/meiji_4cam [6 files]
+DELETE D: data/tennis_multiview/processed/meiji_4cam/dataset [829 files]
+DELETE D: data/tennis_multiview/processed/meiji_4cam/projects.json [1 files]
+ALLOCATED D: files=836 logical_bytes=37606105356 unique_bytes=37608112128 retained_bytes=37255528448 reclaim_bytes=352583680
+DELETE E: data/tennis_multiview/raw/meiji_4cam [6 files]
+DELETE E: data/tennis_multiview/processed/meiji_4cam/dataset [346 files]
+DELETE E: data/tennis_multiview/processed/meiji_4cam/projects.json [1 files]
+DELETE E: data/tennis_multiview/processed/meiji_4cam/benchmarks/.multiview-v3-555a246aa [18927 files]
+DELETE E: data/tennis_multiview/processed/meiji_4cam/benchmarks/.multiview-v3-59a62db3c [18927 files]
+DELETE E: data/tennis_multiview/processed/meiji_4cam/benchmarks/.multiview-v3-cba442a2d [18927 files]
+DELETE E: data/tennis_multiview/processed/meiji_4cam/benchmarks/.multiview-v5-before-p2786-round1 [21413 files]
+DELETE E: data/tennis_multiview/processed/meiji_4cam/benchmarks/multiview-player-evaluation-v1 [67 files]
+DELETE E: data/tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v1 [16616 files]
+DELETE E: data/tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v2 [16443 files]
+DELETE E: data/tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v3 [18927 files]
+DELETE E: data/tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v4 [21342 files]
+DELETE E: data/tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v5 [21413 files]
+DELETE E: data/tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v6 [14959 files]
+DELETE E: data/tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v6-identity [5 files]
+ALLOCATED E: files=188319 logical_bytes=900112963942 unique_bytes=262888837120 retained_bytes=91495600128 reclaim_bytes=171393236992
+RMDIR D: data/tennis_multiview/processed/meiji_4cam
+RMDIR D: data/tennis_multiview/raw
+RMDIR D: data/tennis_multiview/processed
+RMDIR E: data/tennis_multiview/processed/meiji_4cam/benchmarks
+RMDIR E: data/tennis_multiview/processed/meiji_4cam
+RMDIR E: data/tennis_multiview/raw
+RMDIR E: data/tennis_multiview/processed
+POSE: video_000/clip_003 source_frames=369 evaluation_frames=185 overlays=4
+POSE: video_000/clip_057 source_frames=285 evaluation_frames=143 overlays=4
+POSE: video_000/clip_004 source_frames=586 evaluation_frames=294 overlays=4
+POSE: video_000/clip_013 source_frames=469 evaluation_frames=235 overlays=4
+POSE: video_000/clip_040 source_frames=417 evaluation_frames=209 overlays=4
+POSE: video_000/clip_028 source_frames=1288 evaluation_frames=645 overlays=4
+POSE TOTAL: source_frames=3414 evaluation_frames=1711 evaluation_images=6844 body_inputs=6 manifest_sha256=3dc496513380a39d4511ff7f8711f4192eababa5109f6a0506f88a60baa70580
+ALIAS E: .worktree-outputs/parent-1722-issue-2605-primary names=3675 inodes=220 allocated_bytes=288948224
+ALIAS E: .worktree-outputs/parent-2742-issue-2742-solver names=855 inodes=235 allocated_bytes=851304448
+ALIAS E: .worktree-outputs/parent-2748-issue-2939-primary names=21413 inodes=17963 allocated_bytes=91495600128
+ALIAS E: .worktree-outputs/parent-2882-issue-3113-primary names=1050 inodes=345 allocated_bytes=3080896512
+ALIAS E: [mount-relative]/tennis-lab-demo.xcx2PbVb names=1106 inodes=1106 allocated_bytes=17078992896
+ALIAS E TOTAL: names=28099 inodes=17963

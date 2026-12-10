@@ -1,0 +1,200 @@
+[
+  {
+    "configuration": "reviewed_sequence",
+    "record_id": "points/41/score_after_json/score_after",
+    "clip": "video_000/clip_040",
+    "kind": "score_after",
+    "decision": "held",
+    "hold_reason": "multiple_candidates",
+    "policy_decision": "relax",
+    "value": null,
+    "prediction": {
+      "games": [
+        2,
+        3
+      ],
+      "points": [
+        2,
+        0
+      ]
+    },
+    "prediction_source": "match_sequence",
+    "reference": [
+      {
+        "source": "projects_json",
+        "value": {
+          "games": [
+            2,
+            3
+          ],
+          "points": [
+            1,
+            1
+          ]
+        }
+      }
+    ],
+    "upstream_reason_codes": [
+      "score_uncertainty_propagated"
+    ]
+  },
+  {
+    "configuration": "reviewed_sequence",
+    "record_id": "points/41/score_before_json/score_before",
+    "clip": "video_000/clip_040",
+    "kind": "score_before",
+    "decision": "held",
+    "hold_reason": "multiple_candidates",
+    "policy_decision": "relax",
+    "value": null,
+    "prediction": {
+      "games": [
+        2,
+        3
+      ],
+      "points": [
+        1,
+        0
+      ]
+    },
+    "prediction_source": "match_sequence",
+    "reference": [
+      {
+        "source": "projects_json",
+        "value": {
+          "games": [
+            2,
+            3
+          ],
+          "points": [
+            0,
+            1
+          ]
+        }
+      }
+    ],
+    "upstream_reason_codes": [
+      "score_uncertainty_propagated"
+    ]
+  },
+  {
+    "configuration": "reviewed_sequence",
+    "record_id": "shot_geometry_features/28/landing_result/landing_result",
+    "clip": "video_000/clip_004",
+    "kind": "landing_result",
+    "decision": "held",
+    "hold_reason": "line_boundary_spanned",
+    "policy_decision": "estimate",
+    "value": null,
+    "prediction": "out_long",
+    "prediction_source": "geometry_observed",
+    "reference": [
+      {
+        "source": "returned_in",
+        "value": "in"
+      }
+    ],
+    "upstream_reason_codes": [
+      "line_boundary_spanned"
+    ]
+  },
+  {
+    "configuration": "auto",
+    "record_id": "points/54/score_after_json/score_after",
+    "clip": "video_000/clip_053",
+    "kind": "score_after",
+    "decision": "held",
+    "hold_reason": "score_after_unresolved",
+    "policy_decision": "relax",
+    "value": null,
+    "prediction": {
+      "games": [
+        3,
+        4
+      ],
+      "points": [
+        1,
+        2
+      ]
+    },
+    "prediction_source": "auto_score",
+    "reference": [
+      {
+        "source": "projects_json",
+        "value": {
+          "games": [
+            3,
+            4
+          ],
+          "points": [
+            2,
+            1
+          ]
+        }
+      }
+    ],
+    "upstream_reason_codes": [
+      "score_uncertainty_propagated"
+    ]
+  },
+  {
+    "configuration": "auto",
+    "record_id": "points/54/score_before_json/score_before",
+    "clip": "video_000/clip_053",
+    "kind": "score_before",
+    "decision": "held",
+    "hold_reason": "score_before_unresolved",
+    "policy_decision": "relax",
+    "value": null,
+    "prediction": {
+      "games": [
+        3,
+        4
+      ],
+      "points": [
+        1,
+        1
+      ]
+    },
+    "prediction_source": "auto_score",
+    "reference": [
+      {
+        "source": "projects_json",
+        "value": {
+          "games": [
+            3,
+            4
+          ],
+          "points": [
+            2,
+            0
+          ]
+        }
+      }
+    ],
+    "upstream_reason_codes": [
+      "score_uncertainty_propagated"
+    ]
+  },
+  {
+    "configuration": "auto",
+    "record_id": "shot_geometry_features/33/landing_result/landing_result",
+    "clip": "video_000/clip_004",
+    "kind": "landing_result",
+    "decision": "held",
+    "hold_reason": "line_boundary_spanned",
+    "policy_decision": "estimate",
+    "value": null,
+    "prediction": "out_long",
+    "prediction_source": "geometry_observed",
+    "reference": [
+      {
+        "source": "returned_in",
+        "value": "in"
+      }
+    ],
+    "upstream_reason_codes": [
+      "line_boundary_spanned"
+    ]
+  }
+]

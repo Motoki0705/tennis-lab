@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from math import isfinite
 from typing import Any
@@ -14,13 +14,20 @@ from src.tennis_scene.analytics.ingest.input_files import sha256_value
 
 STREAM_KINDS = ("annotation", "rule", "model")
 STREAM_STATUSES = ("complete", "partial", "unavailable")
+REFINED_SOURCE = "analytics.rule_contact_refinement.v2"
+
+
+def validate_contact_refinement_scope(editions: Iterable[tuple[object, object]]) -> None:
+    selected = set(editions)
+    if len(selected) > 1 and any(producer == REFINED_SOURCE for producer, _ in selected):
+        raise ValueError("An Auto ingest cannot mix contact refinement producers or versions")
 
 
 @dataclass(frozen=True, slots=True)
 class StreamEvent:
     contact: GeometryEvent
     statistical_eligible: bool
-    adopted_in_v4: bool | None = None
+    adopted: bool | None = None
     confidence: float | None = None
     evidence: dict[str, Any] = field(default_factory=dict)
 
@@ -60,14 +67,14 @@ class EventStream:
             ids.add(contact.source_event_id)
             if type(event.statistical_eligible) is not bool or (
                 (self.source_kind == "annotation")
-                != (type(event.adopted_in_v4) is bool)
+                != (type(event.adopted) is bool)
             ):
-                raise ValueError("V4 adoption belongs to annotation streams")
-            if self.source_kind != "annotation" and event.adopted_in_v4 is not None:
-                raise ValueError("Predicted events cannot have a V4 adoption flag")
+                raise ValueError("The adoption flag is required for annotation streams")
+            if self.source_kind != "annotation" and event.adopted is not None:
+                raise ValueError("Predicted events cannot have an adoption flag")
             if self.source_kind != "annotation" and contact.status is None:
                 raise ValueError("Predicted contacts require a status")
-            # A V4 completeness gap can still contain individually annotated events.
+            # An annotation coverage gap can still contain individually annotated events.
             if (
                 self.source_kind != "annotation"
                 and event.statistical_eligible
@@ -101,6 +108,21 @@ def statistically_eligible(event: Mapping[str, Any]) -> bool:
 
 def frame_in_coverage(frame: int, coverage: Sequence[Sequence[int]]) -> bool:
     return any(start <= frame < end for start, end in coverage)
+
+
+def interval_in_coverage(
+    start: int, stop: int, coverage: Sequence[Sequence[int]]
+) -> bool:
+    """Check a nonempty half-open interval against ordered coverage ranges."""
+    for lo, hi in coverage:
+        if hi <= start:
+            continue
+        if lo > start:
+            return False
+        if hi >= stop:
+            return True
+        start = hi
+    return False
 
 
 def validate_coverage(coverage: Sequence[Sequence[int]], frames: int) -> None:

@@ -7,7 +7,7 @@ from dataclasses import dataclass, replace
 from functools import cache
 from itertools import pairwise
 from time import perf_counter
-from typing import Any
+from typing import Any, Literal
 
 from src.tennis_scene.analytics.point_outcome.contact_timing import ContactTiming
 from src.tennis_scene.analytics.point_outcome.sequence.baseline import opening_roster
@@ -142,7 +142,13 @@ def _cost(
     rejected, local, players = option.rejected, float(option.rejected), 0.0
     shared = []
     roster_votes: dict[RosterSpan, float] = {}
-    if point.outcome.winner_side not in (None, state.match.end_for(winner)):
+    winner_end = state.match.end_for(winner)
+    if point.outcome.winner_side is None and point.outcome.decision is not None:
+        serve_call: Literal["in", "fault"] | None = (
+            None if option.latent else "fault" if option.double_fault else "in"
+        )
+        local += point.outcome.decision.ranking_penalty(winner_end, serve_call)
+    if point.outcome.winner_side not in (None, winner_end):
         rejected += 1
         local += 0.5 if point.outcome.confidence == "low" else 1.0
         if reasons is not None:
@@ -314,8 +320,8 @@ def build_graph(
         raise ValueError("Choose an explicit terminal mode for whole-match DP")
     bounded_contacts = bounded_contacts_enabled(sequence_rules)
     setup = observed.setup
-    if setup.discipline != "doubles" or setup.rules.match_format != "game_match":
-        raise ValueError("Joint inference requires a doubles game match")
+    if setup.rules.match_format != "game_match":
+        raise ValueError("Joint inference requires a game match")
     if any(item.service != ServiceState() for item in setup.initial):
         raise ValueError("Joint inference starts at a point opening")
     if any(

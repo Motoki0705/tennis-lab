@@ -28,6 +28,7 @@ import numpy as np
 
 from src.submodules.vendor.gvhmr.body_model import load_smpl_faces
 from src.tennis_scene.archive import load_scene_result
+from src.tennis_scene.match_layout import MatchLayout, split_match_clip_id
 from src.tennis_scene.visualization.blender.export.camera import (
     PinholeCamera,
     to_blender_camera,
@@ -206,6 +207,16 @@ def export_blender_bundle(
         )
     camera_index = camera_ids.index(config.camera_id)
     video_path = Path(video_paths[camera_index])
+    clip_id = scene.metadata.get("dataset_clip_id")
+    if video_path.parts[:1] == ("clips",) and isinstance(clip_id, str):
+        match_id, name = split_match_clip_id(clip_id)
+        for parent in scene_path.resolve().parents:
+            if parent.name == match_id:
+                layout = MatchLayout(parent)
+                video_path = layout.clip_video(name, config.camera_id)
+                if layout.relative(video_path) != video_paths[camera_index]:
+                    raise ValueError("Scene video path disagrees with the registered match clip")
+                break
     if not video_path.is_file():
         raise FileNotFoundError(
             f"Source video for {config.camera_id} not found: {video_path}"

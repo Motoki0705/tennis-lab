@@ -8,6 +8,11 @@ external fixed inputs. Both publish new immutable scene artifacts through
 `bind_import` / `publish_import`. Neither runs GPT, models, calibration, nor
 training-data publication. Workflow/CLI composition belongs to the caller.
 
+For a registered match clip, the annotation workflow writes the completed
+worker revisions to `ai_annotation/ball_positions/clip_NNN.json`. The scene
+import then reads that match document through the shared position reader and
+checks it against the pinned camera media and worker request.
+
 ## Contracts
 
 | Input | Scene artifact schema | Interpretation |
@@ -119,66 +124,16 @@ fitting. They do not establish real-video annotation accuracy or acceptance.
 
 ## External clip ball positions
 
-`src.tennis_scene.scripts.import_external_ball publish` adds ball 3D to a
-structured player-only dataset. It binds each `<clip>_ball_positions.json` to
-`clip.json`, matching camera names, dimensions, FPS and the complete zero-based
-frame axis. The JSON provides frame ordinals and pixels. The saved dataset and
-shared court pin the media SHA-256. All four point statuses are accepted inside
-the image. The import records normalized `visible_in_frame` as a source
-attribute and uses pixel bounds for the visibility mask.
+The [match pipeline](../../README.md#試合を追加する) imports ball positions from
+`ai_annotation/ball_positions/clip_NNN.json`. It checks the clip and ordered
+camera grid against `clip.json` and binds the annotation to the prepared
+`external_ball_camera_geometry` descriptor. The descriptor pins the fixed court
+calibration, shared ball-based orientation and observation digests.
 
-The update reads the existing `scene_assembly`, calibration and camera
-alignment as fixed artifacts by reference and checksum. It checks the ordered
-cameras, half-turns and camera parameters against the pinned ball-based video
-court side before reusing the camera alignment. A clip with a recorded failure
-upstream of camera alignment uses its existing calibration with the pinned
-half-turns. The scene records the historical failure reason, an empty player
-axis with validity masks, and that player validation was skipped for those
-cameras. The import runs on CPU and leaves the standard runner's cache
-identity checks in effect.
-
-The completion marker declares the scene version, which the import checks
-against the archive metadata and adopted component lineage. A v2 publication
-exports `scene_assembly`. A v3 or v4 publication with saved event annotations reuses
-the event rows, coverage and evidence on the same timeline and camera geometry.
-Its `event_detection` export depends on the new `scene_assembly`. Clips with
-inferred events require a new event detection run for the changed trajectory,
-so this command rejects them before switching pointers.
-
-The ball fit uses the annotation geometry policy above. In the exported
-archive, `metadata.external_ball.status_codes` and `status_labels` describe the
-input positions in camera/frame order. `ball_vis` identifies those accepted
-in frame, and `ball_rejection_code` distinguishes insufficient views (1) from
-a failed geometric solve (7). The immutable `external_ball_positions` component
-also records original pixels and the normalized source visibility.
-
-```bash
-.venv/bin/python -m src.tennis_scene.scripts.import_external_ball publish \
-  --dataset "$DATASET" --video video_000 --positions "$POSITIONS" \
-  --side-store "$SIDE_STORE" --side-digest "$SIDE_DIGEST" \
-  --court-store "$COURT_STORE" --drift-store "$DRIFT_STORE" \
-  --report "$REPORT" --clip clip_000 --clip clip_020
-```
-
-Omit the repeated `--clip` flags to process the entire pinned video. Omit
-`--drift-store` if the side decision pins no drift artifact. A rejected clip
-keeps its previous pointers, and the report records the error and exits nonzero.
-
-The command stages and verifies the new component and export before switching
-`scene.json` and `annotation.json` by rename. A receipt at
-`updates/external_ball/<scene_assembly ID>.json` holds both versions of the
-pointers, the previous artifact/export references, and the pinned inputs.
-During a switch, `.scene-pointer-update.json` identifies the receipt. Scene
-index and SLCS readers raise an error with recovery instructions while the
-switch is pending. After an interruption, repeat the publish command at the
-same source revision to finish the switch, or run `restore` as shown below.
-
-```bash
-.venv/bin/python -m src.tennis_scene.scripts.import_external_ball restore \
-  --dataset "$DATASET" --video video_000 --clip clip_000 --clip clip_020
-```
-
-Restore writes the exact previous pointer bytes and removes the new marker
-where the clip had no previous marker. Both generations of immutable files
-remain available. Omit `--clip` for the whole video. Restore checks that each
-pointer still belongs to the recorded update. [Executed Meiji update and reproduction command](../../../../knowledge/runs/run-meiji-external-ball-20261124/README.md)
+The import triangulates native pixel coordinates with the annotation geometry
+policy above. It publishes a ball-only SceneResult v2 with an empty player
+axis for the multiview body recipe, using a recoverable index and marker update.
+The exported `external_ball` provenance pins the annotation SHA-256, stored
+positions and geometry. `status_codes` indexes `status_labels` in camera/frame
+order. `ball_vis` marks accepted positions, and `ball_rejection_code` distinguishes
+insufficient views (1) and a failed geometric solve (7). [Position format](../../ball_positions.py)

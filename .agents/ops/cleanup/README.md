@@ -172,7 +172,7 @@ worktree は clean なものしか消さないので、復元は `git worktree a
 
 ## レポート JSON（schema_version 2）
 
-運用レポート（#1057）はこの形式を読む。互換性のない変更では `schema_version` を上げる
+互換性のない変更では `schema_version` を上げる
 （v2: worktree を独立 entry にし `kind` を追加、reason kind に `block` を追加、
 `worktree_state` の disposable を1つに統合）。
 
@@ -224,7 +224,7 @@ worktree は clean なものしか消さないので、復元は `git worktree a
 `apply-auto --report-json %S/tennis-lab-agents/cleanup/report-latest.json` を実行する
 （`%S` = `~/.local/state`）。`Persistent=true` で停止中の分は起動時に実行。導入・有効化はPR merge後に
 人間がメインcheckoutから `spin ops install cleanup`、`spin ops on cleanup` の順で行う。
-`cleanup` はbranch整理の独立対象で、`agents` の集合には含まない。停止は `spin ops off cleanup`。
+`cleanup` はbranch整理の独立対象。停止は `spin ops off cleanup`。
 共通の状態・導入・ログ・user bus/lingerの契約は [ops_control README](../ops_control/README.md) を参照する。
 
 ## テスト

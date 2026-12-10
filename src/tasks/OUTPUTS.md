@@ -149,7 +149,7 @@ Hydraログを有効にする入口はOUTPUT配下の対応する用途・実験
 | tennis_scene `pipeline` | 最終NPZはOUTPUT / `output_directory` / `<output_name>.npz`。stage JSONはARTIFACT / 各stageの `output_path`。既定では同じrunの相対階層 |
 | tennis_scene `reference_clip` | OUTPUT / `output_dir`。既定はgenerate/reference_clip run |
 | tennis_scene `visualization`、`visualize_tasks` | OUTPUT / `output`・`preview_output`、`output_directory`。入力sceneはARTIFACT |
-| tennis_scene `clip_studio`、`generate_dataset` | DATAのsource/dataset/clipに付随する編集・生成データ。HydraログだけOUTPUTのgenerate run |
+| tennis_scene `human_annotation`、`generate_dataset` | DATAのsource/dataset/clipに付随する編集・生成データ。HydraログだけOUTPUTのgenerate run |
 
 sceneを入力とするSLCS学習準備は[生成ガイド](slcs/generate_dataset/README.md)を参照。
 これまでの学習結果・採否・残課題は[実RGB SLCS総括](../../knowledge/reports/slcs-real-rgb.md)へ集約する。

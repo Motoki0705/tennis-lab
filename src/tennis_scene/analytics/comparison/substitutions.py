@@ -8,6 +8,7 @@ from dataclasses import asdict, dataclass, replace
 from typing import Literal
 
 import numpy as np
+from numpy.typing import NDArray
 
 from src.tennis_scene.analytics.comparison.inputs import (
     FrozenRelease,
@@ -15,6 +16,8 @@ from src.tennis_scene.analytics.comparison.inputs import (
     clip_translation,
     rekey_clip_rows,
 )
+from src.tennis_scene.analytics.facts.contracts import Scope
+from src.tennis_scene.analytics.facts.reader import project_facts
 from src.tennis_scene.analytics.geometry import GeometryEvent
 from src.tennis_scene.analytics.identity.attribution import derive_shot_attributions
 from src.tennis_scene.analytics.ingest.auto import AutoSettings
@@ -53,7 +56,7 @@ from src.tennis_scene.analytics.statistics_inputs import (
     StatisticsInput,
     statistics_input,
 )
-from src.tennis_scene.clip_studio.project import count_from_dict
+from src.tennis_scene.human_annotation.project import count_from_dict
 
 
 @dataclass(frozen=True)
@@ -163,7 +166,7 @@ class AnnotatedReplay:
 def replay_annotation(
     release: FrozenRelease, gt: Tables, auto: Tables, settings: AutoSettings
 ) -> dict[str, AnnotatedReplay]:
-    """Run the existing oracle_v4 state machine with the exact selected annotation rows."""
+    """Run the existing annotation_oracle state machine with the exact selected annotation rows."""
     auto_clips = {clip["clip_id"]: clip for clip in auto["clips"]}
     events = group_rows(gt["ball_events"], "clip_id")
     streams = {row["clip_id"]: row for row in gt["event_streams"]}
@@ -209,17 +212,17 @@ def replay_annotation(
         dead_ball = frozenset(
             row["source_event_id"]
             for row in events[clip["id"]]
-            if not row["adopted_in_v4"]
+            if not row["adopted"]
             and row["kind"] != "unknown"
             and row["provenance_json"]["event_evidence"]["old_in_point"] is False
         )
-        coverage = np.zeros(clip["num_frames"], dtype=np.bool_)
+        coverage: NDArray[np.bool_] = np.zeros(clip["num_frames"], dtype=np.bool_)
         for start, end in stream["coverage"]:
             coverage[start:end] = True
         outcome = predict_point(
             observed.trajectory(coverage),
             contacts,
-            mode="oracle_v4",
+            mode="annotation_oracle",
             profile=profile,
             match_format=settings.match_format,
             dead_ball_ids=dead_ball,
@@ -561,7 +564,7 @@ def _replay_scores(
                 **{
                     key: value
                     for key, value in row["metadata_json"].items()
-                    if key not in ("clip_studio_score", SCORE_EVIDENCE)
+                    if key not in ("human_annotation_score", SCORE_EVIDENCE)
                 },
                 "point_inference": {
                     **row["metadata_json"].get("point_inference", {}),
@@ -650,7 +653,7 @@ class Substitutions:
                     "metadata_json": {
                         key: value
                         for key, value in row["metadata_json"].items()
-                        if key != "terminal_v4_evidence"
+                        if key != "terminal_annotation_evidence"
                     },
                 }
                 for row in tables["clips"]
@@ -658,9 +661,15 @@ class Substitutions:
         if policy.score == "auto_score":
             _replay_scores(tables, self.settings, reference_results=reference_results)
         tables["shot_attributions"] = derive_shot_attributions(tables)
+        [match] = tables["match_contexts"]
+        input_policy = self.gt_policy if reference_results else None
+        ledger = project_facts(
+            tables, Scope(match["owner_team_id"], match["ingest_run_id"], match["id"]),
+            reviewed=False, statistics_policy=input_policy,
+        )
         data = statistics_input(
             tables,
-            input_policy=self.gt_policy if reference_results else None,
+            input_policy=input_policy, ledger=ledger,
             confirmed_outcomes=frozenset(row["id"] for row in tables["points"])
             if reference_results
             else frozenset(),

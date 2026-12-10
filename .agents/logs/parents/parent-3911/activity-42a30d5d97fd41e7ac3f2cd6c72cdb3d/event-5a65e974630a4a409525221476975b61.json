@@ -1,0 +1,70 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "e825e999dabbb8c888e1500031c82d5166abbe94a5e7e2db2189211283b9dda2",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/3911"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "8aef5269e89942768c2b02b6f3dfded6",
+          "instruction": "Execute parent.review-request",
+          "operation": "review",
+          "summary": "parent.review-request",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/3911, https://github.com/Motoki0705/tennis-lab/pull/4081"
+        }
+      ],
+      "reason": "#4067 のコードは揃った。受入条件6件のうち5件は、PR本文とコメントの証拠で確認できる。\n- vLLM を training queue で時間制限付きで起動し、127.0.0.1 だけで待ち受け、600秒で停止して GPU を解放する。\n- golden の90入力で L1・L2 が一致した。\n- M4・M5 をリプレイで返せる。\n- 拒否条件と条件ラベルは単体テストがある。\n- 配信形式3候補の比較が報告されている。\n\n残る1件（val 64件で保存済み A100 評価と95%以上）は、GPU の違いで評価コード自身も58/64にとどまることが分かった。この基準の扱いを人間が判断している最中で、コードの変更を要する見込みは低い。12/13 の期限があるため、判断と並行して正式レビューに回す。\n\n既定の配信形式は共通ベース LoRA（親の判断）。DB QA は MVP の対象外になった（2026-12-10 人間の決定）。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "8e424b3e49b54e05bc3e05b9ed6125b7",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.review-request; artifact=operation judgement; content_sha256=5342848ce89bf9f43f8b4ddb5c212a878c707b2026b141e11579f1b85ea677ce; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "5a65e974630a4a409525221476975b61",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "42a30d5d97fd41e7ac3f2cd6c72cdb3d",
+      "delegation": null,
+      "issue": null,
+      "parent": 3911,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": "4501ea99c42e40c7b522fd2846abe492"
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-10T00:30:08.888112+00:00"
+      },
+      "recorded_at": "2026-12-10T00:30:08.888134+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

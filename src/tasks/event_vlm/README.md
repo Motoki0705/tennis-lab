@@ -1,6 +1,6 @@
 # 詳細イベント分類の入力契約
 
-明治4視点の multiview-v4 から、候補ごとに 1920×1080・60000/1001 fps の最大窓を作る。採用済み620件を `oracle_gt`、coverage-r2 の固定ピークを `upstream_pred` として同じ契約で保存する。教師生成・学習・評価は `derive_input` で選んだ元フレームと視点を使う。
+試合のクリップ映像と `ai_annotation/ball_events/` の注釈から、候補ごとに 1920×1080・60000/1001 fps の最大窓を作る。採用済み620件を `oracle_gt`、coverage-r2 の固定ピークを `upstream_pred` として同じ契約で保存する。教師生成・学習・評価は `derive_input` で選んだ元フレームと視点を使う。
 
 | 成果物 | 内容 |
 | --- | --- |
@@ -19,7 +19,7 @@
 
 最大窓は候補の前 **2秒**、後 **3秒**。秒を元FPSでフレームへ換算して切り下げ、候補を含む半開区間にする。先頭・末尾はclip境界で切り、各候補の元フレームを保存する。
 
-窓長の選定には固定V4のtrain 47クリップ・414イベントを使った。`context` コマンドはこのsplitの注釈だけを読み込む。下表は元フレーム単位。分位点は並び替え後の添字を切り下げた値で、中央値は2点の平均を許す。
+窓長の選定には `evaluation/splits.json` の train 47クリップ・414イベントを使った。`context` コマンドはこのsplitの注釈だけを読み込む。下表は元フレーム単位。分位点は並び替え後の添字を切り下げた値で、中央値は2点の平均を許す。
 
 | trainの観測区間 | n | 中央値 | p90 | 最大 |
 | --- | ---: | ---: | ---: | ---: |
@@ -39,7 +39,7 @@
 
 ## 候補照合とsplit
 
-coverage-r2 Shared seed 42 は [#2712](https://github.com/Motoki0705/tennis-lab/issues/2712) の L 対照を使う。公開済みtest 11本のピークを再現し、train・valを含む69本を同じ重みと全長特徴で推論する。V4の47/11/11 splitに揃え、clip内の近接窓と各視点を同じsplitへ置く。元収録のclip時間範囲とカメラごとの物理フレーム範囲も照合する。
+coverage-r2 Shared seed 42 は [#2712](https://github.com/Motoki0705/tennis-lab/issues/2712) の L 対照を使う。公開済みtest 11本のピークを再現し、train・valを含む69本を同じ重みと全長特徴で推論する。試合の47/11/11 splitに揃え、clip内の近接窓と各視点を同じsplitへ置く。元収録のclip時間範囲とカメラごとの物理フレーム範囲も照合する。
 
 確率0.5以上、同クラスのピーク間隔3フレーム。共通の `score_clip` で元フレーム±2のクラス別1対1照合を行い、結果を `score_clip_outcome` に記録する。certain/probableの既知接触はcoverageにかかわらず一次照合する。共通採点でcoverage外、uncertain近傍（当該kind）、unknown近傍（全kind）となったピークは `unscored` を保持する。
 
@@ -68,21 +68,24 @@ Webの `SourceView` には準備台帳の表示順PTSと最終フレームの表
 次のコマンドはリポジトリのルートから実行する。CLIの相対パスはリポジトリのルートを基準にする。`PREDICTION_MANIFEST` は [固定重みのリプレイ](upstream.py) の出力にある `manifest.json`。`PREDICTION_SHA256` には保存済みのSHA-256を指定する。リプレイを再実行する場合は共有training queue経由で `.venv/bin/python -m src.tasks.event_vlm replay --help` にある引数と保存済みパスを使う。
 
 ```bash
-WINDOW_DATA=data/event_vlm/meiji-v4-short-windows-v2
+WINDOW_DATA=outputs/event_vlm/short_windows
 .venv/bin/python -m src.tasks.event_vlm context
 .venv/bin/python -m src.tasks.event_vlm generate \
+  --match data/tennis_multiview/matches/match_001 \
   --prediction-manifest "$PREDICTION_MANIFEST" \
   --prediction-sha256 "$PREDICTION_SHA256" \
   --output "$WINDOW_DATA" --workers 4
 (cd "$WINDOW_DATA" && sha256sum -c --quiet SHA256SUMS)
 ```
 
-`generate` は新しい版ディレクトリへ書く。版を再生成するときは新規パスを渡す。映像で小さく試す場合は `--clip-id video_000/clip_027` を指定する。生成した版のmanifestは `pilot` と記録される。完全版の `upstream/manifest.json` と全予測を使えば、同じSHA-256を指定して再生成できる。
+`generate` は新しい版ディレクトリへ書く。版を再生成するときは新規パスを渡す。映像で小さく試す場合は `--clip-id match_001/clip_027` を指定する。生成した版のmanifestは `pilot` と記録される。完全版の `upstream/manifest.json` と全予測を使えば、同じSHA-256を指定して再生成できる。
+
+#2750 が比較に使う固定リプレイ・短窓・教師・SFTは保存時のクリップIDを持つ。リプレイの読み取りと評価除外は、対象の試合とクリップを明示した対応表を使う。この例外は #2750 の比較が完了し、固定成果物を作り直すときに解除する。
 
 ```bash
 .venv/bin/python -m src.tasks.event_vlm sheet \
   --dataset "$WINDOW_DATA" --manifest-sha256 "$WINDOW_MANIFEST_SHA256" \
-  --candidate-id video_000/clip_000/oracle_gt/e001 \
+  --candidate-id match_001/clip_000/oracle_gt/e001 \
   --view cam2 --view cam3 --before-s 1 --after-s 1 --fps 8 --size 480x270 \
   --output outputs/event_vlm/analyze/short_window_contract/example-sheet
 .venv/bin/python -m pytest -q -n 0 tests/unit/tasks/event_vlm tests/integration/tasks/event_vlm

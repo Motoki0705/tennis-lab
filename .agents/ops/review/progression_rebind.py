@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from lib.ops_review import knowledge_evidence, knowledge_records
+from lib.ops_review import blocker_resolution, knowledge_evidence, knowledge_records
 from lib.ops_review.knowledge_progression import related_targets
 from lib.ops_review.merge_gate_impl import (
     bind_owner,
@@ -23,6 +23,7 @@ from lib.ops_review.parent_review_impl import (
     review_runner,
     saved_request,
 )
+from lib.ops_review.parent_review_policy import saved_result
 from lib.ops_review.progression import (
     KNOWLEDGE_MERGE,
     read,
@@ -45,7 +46,6 @@ from parent.snapshot import snapshot
 from parent.state import Store
 from parent.work_targets import require_separate_self_prs
 
-FINAL_STAGES = {"completed", "transferred"}
 OBSERVE_MERGE_STAGES = {"merge_pending", "post_merge_wait"}
 PIN_FIELDS = ("number", "head_sha", "base_ref", "base_sha", "issues")
 
@@ -115,7 +115,8 @@ def review_materials(
     context = read(launch / "context.json")
     result_path = directory / "result.json"
     if "result" in review and (
-        not result_path.is_file() or read(result_path) != review["result"]
+        not result_path.is_file()
+        or saved_result(read(result_path)) != review["result"]
     ):
         raise ValueError("saved review result differs from the launch result")
     requirements = {
@@ -131,13 +132,19 @@ def checked_target(
     session: ParentSession,
     root: Path,
     old: dict[str, Any],
-    expected: dict[str, Any],
+    expected: dict[str, Any] | None,
     *,
     merged: bool,
 ) -> dict[str, Any]:
     n = old["number"]
     pr = object_value(session.gh.get(f"repos/{session.gh.repo}/pulls/{n}"))
-    LiveBackend.rebind_pr(session.gh.repo, pr, old, expected)
+    observed = {
+        "number": n,
+        "head_sha": pr["head"]["sha"],
+        "base_ref": pr["base"]["ref"],
+        "base_sha": pr["base"]["sha"],
+    }
+    LiveBackend.rebind_pr(session.gh.repo, pr, old, expected or observed)
     if merged:
         declared = closing_references(pr.get("body") or "", session.gh.repo)
         if (
@@ -145,14 +152,14 @@ def checked_target(
             or pr.get("state") != "closed"
             or pr["head"]["sha"] != old.get("merge_head")
             or pr["base"]["ref"] != old["base_ref"]
-            or expected["issues"] != old["issues"]
+            or (expected is not None and expected["issues"] != old["issues"])
             or declared
             != {(session.gh.repo.casefold(), issue) for issue in old["issues"]}
             or not pr.get("merge_commit_sha")
             or old.get("merge_commit", pr["merge_commit_sha"]) != pr["merge_commit_sha"]
         ):
             raise ValueError(f"PR #{n}: saved merge intent/result cannot be reconciled")
-        if "worker_child" in expected:
+        if expected is not None and "worker_child" in expected:
             raise ValueError(
                 f"PR #{n}: a submitted merge cannot change creating worker"
             )
@@ -170,9 +177,69 @@ def checked_target(
             head=entry["head_sha"],
             base=entry["base_sha"],
         )
-    if actual != set(expected["issues"]):
+    if expected is not None and actual != set(expected["issues"]):
         raise ValueError(f"PR #{n}: current closing Issues differ from rebind spec")
     return {**entry, "issues": sorted(actual), "pr": pr}
+
+
+def template(path: Path, session: ParentSession) -> dict[str, Any]:
+    with controller_lock(path, read_only=True):
+        state = read_controller_state(path)
+        if state["id"] != path.parent.name or state["status"] != "parent_wait":
+            raise ValueError("merge-rebind requires a stopped progression in parent_wait")
+        current = bind_owner(session, state, rebind=True)
+        spec: dict[str, Any] = {
+            "schema_version": 1,
+            "execution_basis_sha256": current["execution_basis_sha256"],
+            "reason": "",
+            "prs": [],
+        }
+        fill = {"reason": "現行の合意のもとで、このPRと閉鎖対象を再結合する理由。"}
+        if state["review"]["stage"] != "not_required":
+            spec["review_instruction"] = state["request"]["instruction"]
+            fill["review_instruction"] = "現行の受入条件でレビューする指示に更新する。"
+        knowledge = []
+        for old in state["targets"].values():
+            if old["stage"] in blocker_resolution.TERMINAL_STAGES:
+                continue
+            stage = old.get("resume_stage", old["stage"])
+            if stage == "repair_pending":
+                raise ValueError(
+                    f"PR #{old['number']}: reconcile the existing repair before rebinding"
+                )
+            merged = stage in OBSERVE_MERGE_STAGES
+            observed = checked_target(
+                session, Path(state["checkout"]), old, None, merged=merged
+            )
+            pin = (
+                {
+                    "number": old["number"],
+                    "head_sha": observed["head"]["sha"],
+                    "base_ref": observed["base"]["ref"],
+                    "base_sha": observed["base"]["sha"],
+                    "issues": old["issues"],
+                }
+                if merged
+                else {key: observed[key] for key in PIN_FIELDS}
+            )
+            spec["prs"].append(pin)
+            if state["request"].get("kind") == KNOWLEDGE_MERGE and not merged:
+                knowledge.append(
+                    {
+                        "pr_number": pin["number"],
+                        "head_sha": pin["head_sha"],
+                        "acceptance": "",
+                        "summary": "",
+                        "execution": "",
+                    }
+                )
+        if knowledge:
+            spec["knowledge_evidence"] = {"schema_version": 1, "prs": knowledge}
+            fill["knowledge_evidence"] = (
+                "対象HEADの受入を verified とし、検証結果を summary に記入する。"
+                "execution は verified または not_required。"
+            )
+        return {"review_run_id": state["id"], "input": spec, "fill": fill}
 
 
 def prepare_entries(
@@ -192,7 +259,7 @@ def prepare_entries(
     active = {
         t["number"]: t
         for t in state["targets"].values()
-        if t["stage"] not in FINAL_STAGES
+        if t["stage"] not in blocker_resolution.TERMINAL_STAGES
     }
     if set(active) != set(pins) or not active:
         raise ValueError("rebind spec must identify each unfinished PR exactly once")
@@ -297,7 +364,7 @@ def needs_review(
     review = state["review"].get("result", {})
     request = state["request"]
     if (
-        review.get("verdict") not in {"approve", "major"}
+        not review
         or instruction != request["instruction"]
         or {**request["authorization"], "generation": current["generation"]} != current
     ):
@@ -305,8 +372,12 @@ def needs_review(
     for n, fresh in entries.items():
         prior = state["targets"][str(n)]
         observed = materials.get(n, {})
+        trusted_heads = {
+            review.get("reviewed_heads", {}).get(str(n)),
+            prior.get("blocker_resolution", {}).get("head"),
+        }
         if (
-            review.get("reviewed_heads", {}).get(str(n)) != fresh["head_sha"]
+            fresh["head_sha"] not in trusted_heads
             or observed.get("merge_base_sha") != fresh["merge_base_sha"]
             or prior["issues"] != fresh["issues"]
             or prior["dependencies"] != fresh["dependencies"]
@@ -382,25 +453,18 @@ def apply(path: Path, store: Store, identity: str, spec: dict[str, Any]) -> None
 def verify_continuation(
     backend: LiveBackend, state: dict[str, Any], prs: list[int] | None
 ) -> None:
-    """Keep rebound inputs pinned through continuation, with explicit major fixes."""
-    review = state["review"]
-    findings = review.get("result", {}).get("major", [])
-    fixes = (
-        {n for finding in findings for n in finding["prs"]}
-        if review["stage"] == "parent_wait"
-        else set()
-    )
+    """Keep rebound inputs pinned through continuation."""
     for target in state["targets"].values():
         n = target["number"]
         stage = target.get("resume_stage", target["stage"])
         if (
             not target.get("rebound_head")
             or (prs is not None and n not in prs)
-            or stage not in {"gate_wait", "dependency_wait"}
+            or stage not in {"gate_wait", "dependency_wait", "blocker_wait"}
         ):
             continue
         pr = backend.pr(n)
-        head = pr["head"]["sha"] if n in fixes else target["rebound_head"]
+        head = target.get("blocker_resolution", {}).get("head", target["rebound_head"])
         target.update(backend.rebound_snapshot(target, pr, head=head))
         if reason := backend.human(state, target):
             raise ValueError(f"PR #{n}: {reason}")
@@ -446,12 +510,21 @@ def update_state(
         n = entry["number"]
         if n not in entries:
             continue
-        entry.update(entries[n])
         target = state["targets"][str(n)]
+        if entry["head_sha"] != entries[n]["head_sha"]:
+            entry.pop("verification", None)
+            target.pop("verification", None)
+        entry.update(entries[n])
         target.update(
             entries[n],
             stage="parent_wait",
-            resume_stage="gate_wait",
+            resume_stage=(
+                "blocker_wait"
+                if not rerun
+                and target.get("blocker_resolution")
+                and blocker_resolution.pending(state["review"], target)
+                else "gate_wait"
+            ),
             next_poll=0,
             observed_head=None,
             rebound_head=entry["head_sha"],
@@ -470,6 +543,8 @@ def update_state(
     if rerun:
         previous = state["review"]
         if previous["stage"] != "requested":
+            if table := blocker_resolution.table(state):
+                previous["blocker_responses"] = table
             state.setdefault("review_history", []).append(previous)
             state["review_basis_round"] = previous["round"] + 1
         else:
@@ -479,6 +554,8 @@ def update_state(
             "round": state["review_basis_round"],
             "rebind_heads": {str(n): entry["head_sha"] for n, entry in entries.items()},
         }
+        for target in state["targets"].values():
+            target.pop("blocker_resolution", None)
         request["instruction"] = spec["review_instruction"]
     state.setdefault("rebindings", []).append(
         {

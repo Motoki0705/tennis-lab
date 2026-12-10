@@ -6,7 +6,7 @@ The references cover different shots, so each one is reported separately:
 * ``gt_terminal_in``: the GT's deciding contact of an unreturned point, which
   the opponent never touched and therefore landed in.
 * ``gt_serve``: GT serve attempts called in or out long, wide or both.
-* ``returned_in``: an opponent's return after a V4-annotated first bounce.
+* ``returned_in``: an opponent's return after a annotated first bounce.
   Pre-bounce replies and unresolved order are tracked separately.
 
 Statistics bind contacts without an outcome GT policy. The evaluator uses the
@@ -20,10 +20,10 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from src.tennis_scene.analytics.sequence_outcomes import events_for_point
 from src.tennis_scene.analytics.statistics_attribution import Row, Tables, group_rows
 from src.tennis_scene.analytics.statistics_inputs import (
     Contact,
-    events_for_point,
     statistics_input,
 )
 from src.tennis_scene.analytics.statistics_outcome_gt import (
@@ -31,7 +31,7 @@ from src.tennis_scene.analytics.statistics_outcome_gt import (
     gt_attempt_unknown_reason,
     select_outcome_gt,
 )
-from src.tennis_scene.analytics.statistics_outcomes import v4_return_orders
+from src.tennis_scene.analytics.statistics_outcomes import annotated_return_orders
 
 EVALUATION_VERSION = "geometry_line_call_eval.v2"
 OUT_CALLS = ("out_long", "out_wide", "out_both")
@@ -92,7 +92,7 @@ def _return_orders(tables: Tables, contacts: Iterable[Contact]) -> dict[int, str
         in_clip = points.get(clip["id"], ())
         for point in in_clip:
             observations.update(
-                v4_return_orders(clip, events_for_point(ordered, point, len(in_clip)))
+                annotated_return_orders(clip, events_for_point(ordered, point, len(in_clip)))
             )
     result = {}
     for contact in contacts:

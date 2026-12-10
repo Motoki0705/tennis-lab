@@ -57,6 +57,16 @@ KEYPOINT_CONTRACT = "camera_view_v2"
 """Camera-local KP14 order: the only court keypoint contract of the pipeline."""
 
 
+def read_court_frame(video: SourceVideo) -> NDArray[np.uint8]:
+    packet = read_video_frame(video.path, 0)
+    if tuple(packet.original_size) != (video.width, video.height):
+        raise ValueError(f"Court frame size {packet.original_size} disagrees with source {(video.width, video.height)}")
+    rgb = cast("NDArray[np.uint8]", cv2.cvtColor(packet.frame, cv2.COLOR_BGR2RGB))
+    if rgb.dtype != np.uint8 or rgb.ndim != 3 or rgb.shape[-1] != 3 or min(rgb.shape[:2]) <= 1:
+        raise ValueError("Court image must be uint8 RGB (H,W,3)")
+    return rgb
+
+
 @dataclass(frozen=True)
 class CourtDetectionInput:
     video: SourceVideo
@@ -175,7 +185,7 @@ class CourtKPModule(InferenceComponent[CourtDetectionInput, CourtKPResult]):
     def process_with_models(self, inputs: CourtDetectionInput, models: ModelBorrower) -> CourtKPResult:
         video = inputs.video
         predictor: CourtPredictor = models.borrow("court")
-        return self._result(video, self.predict_image(self._read_rgb(video), predictor))
+        return self._result(video, self.predict_image(read_court_frame(video), predictor))
 
     def batch_adapter(self) -> BatchAdapter:
         return self
@@ -189,7 +199,7 @@ class CourtKPModule(InferenceComponent[CourtDetectionInput, CourtKPResult]):
 
         def units() -> Generator[BatchUnit, None, None]:
             predictor: CourtPredictor = models.borrow(self.batch_alias)
-            rgb = self._read_rgb(video)
+            rgb = read_court_frame(video)
             full = (0, 0, video.width, video.height)
             channels = int(sum(head.output_channels for head in predictor.adapter.spec.target_bundle.targets.values()))
 
@@ -245,16 +255,6 @@ class CourtKPModule(InferenceComponent[CourtDetectionInput, CourtKPResult]):
             except ValueError as error:
                 results.append(error)
         return results
-
-    @staticmethod
-    def _read_rgb(video: SourceVideo) -> NDArray[np.uint8]:
-        packet = read_video_frame(video.path, 0)
-        if tuple(packet.original_size) != (video.width, video.height):
-            raise ValueError(f"Court frame size {packet.original_size} disagrees with source {(video.width, video.height)}")
-        rgb = cast("NDArray[np.uint8]", cv2.cvtColor(packet.frame, cv2.COLOR_BGR2RGB))
-        if rgb.dtype != np.uint8 or rgb.ndim != 3 or rgb.shape[-1] != 3 or min(rgb.shape[:2]) <= 1:
-            raise ValueError("Court image must be uint8 RGB (H,W,3)")
-        return rgb
 
     def _result(self, video: SourceVideo, prediction: CourtImagePrediction) -> CourtKPResult:
         if self._checkpoint_identity is None:

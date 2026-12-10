@@ -1,1 +1,1 @@
-"""Read-only multiview-v4 and Clip Studio adapters for analytics ingest."""
+"""Match reconstruction and score adapters for analytics ingest."""

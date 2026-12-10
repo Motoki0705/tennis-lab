@@ -55,8 +55,23 @@ main() {
   local -A retired_units=(
     [tennis-lab-cross-review.service]=.agents/ops/review/README.md
     [tennis-lab-cross-review.timer]=.agents/ops/review/README.md
-    [tennis-lab-weekly-report.service]=.agents/ops/ops-report/README.md
-    [tennis-lab-weekly-report.timer]=.agents/ops/ops-report/README.md
+    [tennis-lab-weekly-report.service]=.agents/ops/ops_control/README.md
+    [tennis-lab-weekly-report.timer]=.agents/ops/ops_control/README.md
+    [tennis-lab-ops-report.service]=.agents/ops/ops_control/README.md
+    [tennis-lab-ops-report.timer]=.agents/ops/ops_control/README.md
+    [tennis-lab-ops-triage.service]=.agents/ops/ops_control/README.md
+    [tennis-lab-ops-triage.timer]=.agents/ops/ops_control/README.md
+    [tennis-lab-memory-autodream.service]=.agents/ops/ops_control/README.md
+    [tennis-lab-memory-autodream.timer]=.agents/ops/ops_control/README.md
+    [tennis-lab-ci-watch.service]=.agents/ops/ops_control/README.md
+    [tennis-lab-ci-watch.timer]=.agents/ops/ops_control/README.md
+    [tennis-lab-dispatch-judgement.service]=.agents/ops/ops_control/README.md
+    [tennis-lab-dispatch-judgement.timer]=.agents/ops/ops_control/README.md
+    [tennis-lab-dispatch-supervisor.service]=.agents/ops/ops_control/README.md
+    [tennis-lab-improvement-expire.service]=.agents/ops/ops_control/README.md
+    [tennis-lab-improvement-expire.timer]=.agents/ops/ops_control/README.md
+    [tennis-lab-parent-feedback.service]=.agents/ops/ops_control/README.md
+    [tennis-lab-parent-feedback.timer]=.agents/ops/ops_control/README.md
   )
   local retired found f
   for retired in "${!retired_units[@]}"; do

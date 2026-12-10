@@ -1,0 +1,7 @@
+#4222 の実装と実機検証が完了し、レビュー可能な状態で PR を作成しました。 [PR #4264](https://github.com/Motoki0705/tennis-lab/pull/4264)
+
+- データセット外の合成 MP4 をブラウザから添付し、M2 の4モデルすべてと2往復しました。各モデルに、元動画・最初の質問・そのモデル自身の回答が渡ることを JSONL で照合しました。 [4モデルの会話](https://github.com/Motoki0705/tennis-lab/blob/b7de6c3281910275a7e8f5db27fa8754c66d1499/outputs/event_vlm/serving/issue-4222/gpu-3/four-model-follow-up.png)
+- 既定の入力は17フレーム・640×360で2,513 token、変更後は5フレーム・320×180で226 tokenでした。Web A1 の1件は、添付とデータセットの両経路で本文・動画・token ID 列が一致しました。 [入力の照合結果](https://github.com/Motoki0705/tennis-lab/blob/b7de6c3281910275a7e8f5db27fa8754c66d1499/outputs/event_vlm/serving/issue-4222/accepted-inputs.json)
+- 編集した下書きが自由プロンプトとして扱われることと、8,192 token 超過・2本目の動画・M4/M5 の拒否表示を確認しました。追加10ケースを含む関連テスト342件、push 前の規約テスト272件、pre-commit が通過しました。 [証拠ファイル一覧](https://github.com/Motoki0705/tennis-lab/blob/b7de6c3281910275a7e8f5db27fa8754c66d1499/outputs/event_vlm/serving/issue-4222/SHA256SUMS)
+
+PARENT_RESULT {"schema_version":2,"state":"done","wait":null,"pr":4264,"head":"b7de6c3281910275a7e8f5db27fa8754c66d1499","verification":[{"status":"passed","summary":"Open WebUI 0.14.0・vLLM 0.34.0でM2の4モデルと2往復し、モデル別履歴、2条件の入力とプレビュー、Web A1の2,513 tokenのID列同値、下書き編集、上限超過・2本目・M4/M5の拒否表示を確認。"},{"status":"passed","summary":"関連テスト342件（追加10ケース）、push前の規約テスト272件、pre-commitに合格。PR #4264がreadyで対象HEADと一致することを確認。"}]}

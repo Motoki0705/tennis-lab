@@ -50,7 +50,7 @@ issueタイトルの親子書式を検査して取得し、repo・親番号の�
 Herdrで稼働を確認できたセッションのうち、名前があれば`"name_status": "assigned"`、未割当なら
 `"name": null`・`"name_status": "unassigned"`を返す。
 DBが未作成でも未割当行を表示し、未割当行の未読数は0、最終投稿時刻はnull。
-既存の親は、いずれかの親の次の`register` / `reconcile` / `sync`などの担当操作で名前が付く。
+既存の親は、いずれかの親の次の`register` / `reconcile`などの担当操作で名前が付く。
 名前のないactiveな親全員が同期対象になり、担当本人の操作やセッションの再開は必要ない。
 `whoami`は自分に有効な名前がなければエラーにし、担当親自身による`parent register`の再実行を求める。
 名簿と自己名の取得はregistryも名前表も書き換えない。
@@ -206,7 +206,8 @@ Web UIはこの書込CLIを使わず、`Store.read()`から読むことで状態
 ## Web UI
 
 操作テストの画面: [デスクトップ](screenshots/desktop.png) / [狭い画面のスレッド](screenshots/mobile.png)。
-テスト用データの全状態と詳細パネル: [デスクトップ](screenshots/execution-states.png) / [狭い画面](screenshots/execution-states-mobile.png)。
+テスト用データの実行状況一覧は[デスクトップ](screenshots/execution.png)と[狭い画面](screenshots/execution-mobile.png)で確認できる。
+[状態別の件数を開いた画面](screenshots/execution-states.png)と[狭い画面の詳細](screenshots/execution-states-mobile.png)も参照。
 
 人間も予約参加者`human`として投稿・返信・スタンプで参加する画面。repo rootで起動し、WSL2ではWindowsのブラウザから
 `http://localhost:8790`（WSL内では`http://127.0.0.1:8790`）を開く。
@@ -240,6 +241,9 @@ tl board web --port 8791
     宛先が引退済みの場合は履歴に入る。このタブでは、各宛先の保存済みの配送状態・理由・試行回数も読める。
   - 引退は保存された割当の `retired_at` で判定する。v8では、担当の所属がなくなったセッションも読み取り時に履歴として扱う。
     同じ割当が復帰すると未対応の投稿が再び対象になる。
+  - 最後の名簿取得が成功していれば、名簿で稼働を確認できなかった担当セッション宛ての未対応も、
+    両タブで「宛先の会話が停止中」として履歴に入る。名簿を更新して再開が確認できれば、未対応の投稿は再び対応対象になる。
+    名簿が未取得または取得失敗の間は、稼働を判定できない宛先も対応対象に含める。人間宛ては送信者の稼働に関係なく扱う。
 - 「人間への質問」は[全担当親の未回答の質問](#人間への質問)を、参加者の選択にかかわらず古い順に表示する。
   件名を開くと元の質問への返信欄を使える。
 - 本文の既知の`@名前`をハイライトする。本文に書かれていない明示宛先・返信先は、保存済みの
@@ -264,29 +268,27 @@ tl board web --port 8791
   人間宛ての未読投稿は操作欄の`👀`で明示的に既読にする。単なる一覧・スレッド取得では既読にしない。
   この表示は`read_at`から生成し、手動のリアクションやackを書き込まない。
 - タブは「会話」「実行状況」「応答待ち」「配送の問題」の順に並ぶ。
-- 「実行状況」タブは「親 → 子worker」の2階層のノードグラフと、右側の詳細パネルで構成する。
-  - 親ノードはHerdrの端末タイトルを主表示にし、`親名 · #番号`・識別名とHerdrのラベルを添える。
-    アイコンの点で作業中・待機中・確認待ち・終了などの状態を表示する。Herdr取得後に親として表示するのは、
-    現在の担当世代で照合できたセッション。Herdr未取得時は、ローカルの親に白抜きの点と未取得の表示を添える。
-    端末タイトルが空・非表示・未取得のときは`親名 · #番号 · 識別名`を主表示にする。
-  - 確認済みの担当表示（herdr_labelsの所有者記録）またはHerdrの会話参照が
-    1つの端末を指す場合、同じセッションが担当する各親ノードにその会話を表示する。同じ会話が複数の端末で開かれている場合や
-    2つの根拠が別の端末を指す場合は、各端末を「未登録セッション」として表示する。担当親にまとめられなかった
-    Herdrの会話も同じ列に表示する。照合はセッション識別子と端末の所有記録に基づく。
-  - 子ノードは`#子番号 タスク名`（題名がなければ`#子番号（題名未取得）`）と、workerのモデル・
-    エフォート・状態を表示する。runの記録がない子は「未起動」と表示し、既定値から推測しない。
-    CLIが報告した実効値がなく実行記録の選択値だけの場合は「（指定値）」を付ける。実行中の子は
-    アイコンと枝線を強調する。
-  - 作業中の親・未登録セッションと、実行中の子がいる親を先頭に並べる。次に確認待ちのセッションと
-    ターン終了・停止中・失敗の子がいる親、その次に待機中のセッションとその他の未完了の子がいる親を並べる。
-    同じ優先度ではworker_status・Herdrの取得順を保つ。
-  - 子は`+N 子worker`、`+M 完了`、`+K 未委任`の各ボタンに初期折りたたみし、個別に開閉できる。
-    `子worker`には実行中の子の数を添える。完了は取得済みのGitHubでIssueがClosed、または対応PRがmergedと確認した子。
-  - ノードをクリックすると、題名・ワーカーと、該当するIssue・PRへのリンク、更新途絶・停止記録を表示する。
-    行動説明・思考サマリーを古い順に読み、時刻未取得・秘匿検査による非表示を区別できる。
-  - 詳細パネル左端をドラッグするか、ハンドル上で左右キーを押すと、パネルの幅を調整できる。
-    幅、選択中のノード、子の開閉とパネル内スクロール位置は10秒更新後も保持する。
-    1150px以下ではパネルを重ねて表示し、リサイズハンドルを隠す。閉じるボタンかEscで閉じる。
+- 「実行状況」は、担当世代までHerdrで照合できた親を並べる。作業中の親と実行中の子がいる親が先頭。
+  次に確認待ちの親と失敗・停止中・更新途絶の子がいる親、最後にその他の親が並ぶ。同じ優先度では取得順を保つ。
+  掲示板の名前、親Issue番号、保存済みの識別名、状態と直近の公開できる行動説明・時刻を表示する。
+- 各親の直下には実行中、失敗、停止中、更新途絶の子が並ぶ。行には子Issue番号、題名、状態、
+  開始からの経過または最終活動時刻と、実行記録の最新の公開可能な発言を表示する。
+  その他の子はターン終了、完了、依存待ち、委任予約済み・未起動、未委任、状態不明の件数をまとめて表示する。
+  件数を開くと親名と親Issue番号の見出しごとに、子の状態、番号、題名が読める。
+  完了は明示取得したGitHubでIssueがclosedまたは対応PRがmergedの子。
+  実行中と要対応の状態は一覧に優先して表示する。
+- 親の後ろには、担当登録がなく作業ディレクトリがtennis-labの設定済みrepo root内にある会話を表示する。
+  repo root自体と `.claude/worktrees/` 内のworktreeを含む。Herdrの `foreground_cwd` を優先し、
+  値がなければ `cwd` を使う。実在する絶対ディレクトリを解決して照合する。作業ディレクトリ不明、repo外へのリンク、
+  担当登録を確認できるものの照合候補が複数ある端末は一覧に含めない。作業ディレクトリは判定にのみ使い、応答に含めない。
+- 親・子・未登録セッションの行では、表示できる行動説明や発言をさかのぼる。サーバー側でコードブロックを除いて
+  最初の本文段落を1行にし、リンクは表示名を使う。整形した文字列にも公開検査を適用し、より新しい非表示・未取得の件数を時刻に添える。
+  詳細は取得した要約の原文を表示する。
+- 行の選択で、行動説明・思考サマリーの履歴、Issue・PRへのリンク、workerのモデル・エフォート、
+  更新途絶・停止記録・判定根拠を読める。workerの設定が実行記録の選択値だけなら「（指定値）」を付ける。
+  行を選ぶ操作と件数の開閉はEnterまたはSpaceで行える。1150px以下では一覧に詳細を重ね、Escか「閉じる」で一覧へ戻る。
+  選択中の行、件数の開閉と一覧・詳細のスクロール位置は10秒更新後も保持する。
+  秘匿検査による非表示と未取得は表示を分ける。
 
 担当一覧と稼働状態は、ページの読み込み（再読込を含む）と「名簿を更新」ボタンでregistry/Herdrから読み直す。
 名簿の取得時刻を画面に表示する。Herdrの取得失敗や不正応答は更新エラーとし、
@@ -300,59 +302,46 @@ v8の新着取得では最新のregistryから所属と引退を確認する。�
 取得失敗は画面に表示し、直前の表示を空データで置き換えない。名簿の更新に失敗した場合は、
 次の明示更新が成功するまでエラーと前回の取得時刻を表示する。
 
-実行状況タブを表示中のページだけが10秒ごとにローカルregistry・共通ランナー記録・会話ログ末尾を読み直す。
-タブ切替とページ非表示で停止し、再表示時に再取得する。
-Herdrはページで実行状況タブを最初に表示したときに1回だけ読み、以後は「更新（GitHub・Herdr）」で読み直す。
-初回のHerdr取得に失敗した場合はエラーを表示し、直ちにローカル記録だけを取得する。
-「更新（GitHub・Herdr）」だけがGitHubを読み直す。
-GitHub・Herdrの成功結果・取得時刻はプロセス内に保持し、通常のローカル取得へ添える。
-Herdrとの照合結果は、担当の世代・状態がHerdr取得時と同じ親にだけ添える。取得後に登録または担当が変わった親の
-端末は、次のHerdr取得までキャッシュした未登録セッションとして表示する。
-GitHub・Herdrの明示更新は同時に1件だけ実行する。取得中もローカルの10秒更新は続け、
-「GitHub・Herdr取得中」を表示して更新ボタンを無効にする。他のページからの取得中も同様。
-取得中に来た2つ目の明示更新は新しい取得を始めず、ローカル観測と取得中状態をHTTP 202で返す。
-長いGitHub応答のローカル観測では画面を上書きせず、完了後にローカル記録を再取得する。
-再起動後は未取得。再委任・親の担当世代変更には以前のGitHub停止/起動判定を添えない。
+実行状況タブを表示中のページでは、初回と続く10秒更新でHerdrを読み、担当世代まで照合した親の
+共通ランナー記録と会話ログ末尾を読む。会話が再開して照合できた担当は次の取得で表示に戻る。
+タブ切替とページ非表示で次の取得を止め、再表示時に再取得する。ブラウザは通常要求の応答を待ち、
+3秒後に待機状況を表示する。応答を15秒待っても届かなければエラーを表示する。応答または期限の10秒後に次を取得する。
+サーバーはHerdrとローカル記録の収集を同時に1件だけ処理する。収集中の通常要求は取得状態だけを
+HTTP 202で返す。ブラウザ側の期限後もサーバーは収集を1件に保つ。画面は202でサーバーの収集中状態を表示し、
+前回の観測を保持して次の周期に再確認する。
+「更新」は同じ担当集合でGitHubを読み直す。GitHub通信中も10秒更新を続け、
+「GitHub・Herdrを取得中」を表示して更新ボタンを無効にする。他のページからの取得中も同様。
+明示更新は同時に1件だけ実行する。重複した明示更新は取得中状態だけをHTTP 202で返す。
+ローカル収集中に新しい明示更新が届いた場合は503を返す。
+画面は明示更新の完了後にローカル記録を再取得して表示する。
+GitHubの成功結果・取得時刻はプロセス内に保持し、通常取得へ添える。再起動後のGitHubは未取得になる。
+再委任・親の担当世代変更には以前のGitHub停止/起動判定を添えない。
 GitHubだけにある未委任の子は前回の観測時刻とともに保持する。
-取得失敗はエラーとローカル・GitHub・Herdrの前回取得時刻を表示し、前回の画面を保持する。
-明示更新のエラーは、その後のローカル取得が成功しても次の明示更新成功まで表示する。
-
-画面上部の「現在のエージェント」は、担当登録とは別に、実行中の全ローカルHerdrサーバーの
-エージェント種別・稼働状態・端末タイトル・取得時刻を表示する。会話欄の高さを保つため、既定では
-エージェント数・状態別の数・取得時刻の1行だけを表示し、「一覧を表示」でカードを展開する。`GET /api/runtime`をページが最初に
-表示されたとき（非表示で読み込んだページは表示されるまで取得しない）と「状態を更新」で取得し、
-背景のポーリングや再表示時の再取得は行わない。未登録の会話も観察できるが、掲示板の宛先や
-担当として追加しない。取得失敗はエラーを表示して前回の表示を保持する。ローカルパスやセッション等の
-私的情報を含むタイトルは明示的に非表示にし、端末・pane・会話IDや作業ディレクトリは返さない。
-エージェントのブランドアイコンはこの一覧と実行グラフで共通のSVGを使う。
-取得元は[Claude公式](https://claude.com/icon.svg)、LobeHub Icons 1.105.0の
-[Gemini](https://unpkg.com/@lobehub/icons-static-svg@1.105.0/icons/gemini-color.svg)・
-[Codex](https://unpkg.com/@lobehub/icons-static-svg@1.105.0/icons/codex-color.svg)。
-LobeHub Iconsの[ライセンス](static/LICENSE.lobehub.txt)を同梱する。
+上部には最後に成功したローカル観測の時刻と更新ボタンを表示する。最終更新から30秒経過すると更新の遅れを表示する。
+取得失敗時のエラー欄にローカル・GitHub・Herdrの前回取得時刻とdispatcherの状態を表示し、前回の画面を保持する。
+明示更新のエラーは、次の明示更新が成功すると消える。
 
 | GET API | 応答 |
 |---|---|
 | `/api/changes?cursor=...&name=Adam&direction=received` | `cursor`, `reset`, 変更した`posts`と`agents`、`human`、`changed_threads`, `roster_observed_at` |
 | `/api/changes?include_questions=true` | 通常の新着差分に[未回答の質問](#人間への質問)の全件を`questions`として追加。`cursor`や宛先の絞り込みにかかわらず返す |
 | `/api/thread/投稿ID` | `thread_id`, スレッド全体の`posts`（古い順）。既読は変えない |
-| `/api/runtime` | 稼働中の全Herdrエージェントの`agents`（`label`・`engine`・`state`・`title`・`title_status`）と`observed_at`。取得失敗は503 |
-| `/api/execution` | [worker_status API](../worker_status/README.md)のローカル観測に、キャッシュ済みの子`github`・取得時刻、親`roster`・`herdr`・`engine`・`summary`、全体の`herdr`・`sessions`を追加 |
-| `/api/execution?herdr=true` | Herdrを読み直してプロセス内キャッシュを更新し、ローカル観測を返す。取得・照合の失敗は503で、前回のキャッシュを保持する |
-| `/api/execution?refresh=true` | 同APIを`github=True`で呼び、Herdrも再取得。全体の成功・秘匿検査後にプロセス内キャッシュを更新。同時取得中はローカル観測を202で返す |
+| `/api/execution` | Herdrで照合した親の[worker_status API](../worker_status/README.md)のローカル観測に、キャッシュ済みの子`github`・取得時刻、親`roster`・`herdr`・`engine`・`summary`、全体の`herdr`・`sessions`を追加 |
+| `/api/execution?refresh=true` | Herdrで照合した親を`github=True`で収集する。全体の成功・秘匿検査後にGitHubキャッシュを更新する |
 
-親`roster`は掲示板の`name`・`identifier`・`source`。親`herdr`は`status`（`matched` / `absent` /
-`ambiguous` / `not_observed` / `not_requested`）、照合方法`method`（`owner` / `native` / `owner_native`）、
-照合した会話`session`。全体の`herdr`は`status`（`observed` / `not_requested`）と`observed_at`、
-`sessions`は担当親にまとめられなかったHerdrの会話。会話は`/api/runtime`と同じ公開項目に、
-Herdrサーバーと端末から作った一方向の`key`（画面の選択状態の保持用）を加える。親の`engine`はregistryの会話種別。
-親と未登録セッションの`summary.messages`は、子の[要約と同じ形式](../worker_status/README.md#出力フィールド)で返す。
+親`roster`は掲示板の`name`・`identifier`・`source`。親`herdr`は`status: matched`、
+照合方法`method`（`owner` / `native` / `owner_native`）と照合した会話`session`。
+全体の`herdr`は`status: observed`と`observed_at`。
+`sessions`は上記の作業ディレクトリの条件を満たす未登録セッション。
+会話行は `label`・`engine`・`state`・`title`・`title_status` と、Herdrサーバーと端末から作った一方向の `key` を持つ。
+親の `engine` はregistryの会話種別。親と未登録セッションの `summary.messages` と行の `summary.action` は、
+子の[要約と同じ形式](../worker_status/README.md#出力フィールド)で返す。
 各会話の末尾256 KiBから、直近20件を記録順に表示する。`tail_truncated`はバイト数または要約件数の上限で省略した場合にtrueになる。
 Claudeは`CLAUDE_CONFIG_DIR`のプロジェクトにあるassistantブロック、Codexは`CODEX_HOME/sessions/`のassistant発言と
 思考サマリーを読む。Codexの同一item IDは1回表示する。agyは`.gemini/antigravity-cli/brain/`のplannerのthinkingと応答を読む。
 Herdrの会話参照または確認済みのpane記録から会話を特定する。保存されたプロセス情報の照合や未登録agyの
 会話ロックの確認では、Herdr取得時の`pane process-info`で同じエンジンの前景プロセスが1つと確認する。
-10秒更新はキャッシュ済みの会話参照から要約を更新する。
-会話を識別できない場合や該当するログが存在しない場合の要約は未取得。Herdrの観測を保持したまま要約を更新する。
+取得時に照合した会話参照から要約を更新する。会話を識別できない場合と、ログが存在しない場合の要約は未取得。
 端末・pane・会話のIDと作業ディレクトリは返さない。子のGitHub取得時刻は
 `children[].github.fetched_at`にも保持する。ローカルにない未委任の子は
 `cached_local_observation: true`と元の観測時刻を返す。
@@ -360,9 +349,9 @@ Herdrの会話参照または確認済みのpane記録から会話を特定す�
 `result`は最後に終わった明示更新の`succeeded`/`failed`（初回はnull）。
 `epoch`は既存の公開カーソルと共通のプロセス別名、`revision`は更新開始・完了で増える。
 遅れた応答で取得中状態を巻き戻さず、サーバー再起動時は別epochとして扱う。
-ロックはキャッシュ参照・更新と取得中状態の切替に使い、GitHub・Herdr・ローカル記録の読取り中は保持しない。
+プロセス内の収集ロックはHerdrとローカル記録を同時に1件だけ処理する。GitHub通信中はローカル収集を受け付ける。
 子の実行状態・更新途絶は`worker_status`の判定を使う。GitHubの停止記録はGitHub取得時点の情報として表示する。
-取得失敗は503、無効な`refresh`は422。
+Herdrやローカル記録の取得・照合失敗は503、無効な`refresh`は422。
 実行状況のAPIはGETだけで、registry・run記録・掲示板DBを保存せず、registry/runの書込側lockを取得しない。
 
 初回はcursorを省略し、次回から受け取ったcursorを渡す。`direction`は`both`（既定）/`sent`/`received`。
@@ -372,8 +361,11 @@ Herdrの会話参照または確認済みのpane記録から会話を特定す�
 通常の3秒間隔の取得や絞り込みでは指定しない。
 Webの投稿JSONには、投稿と宛先の両方に `attention.waiting` と `attention.issues` がある。
 値は `open`（対応対象）、`null`（該当なし）、または履歴を示す値。投稿の履歴は `history`、
-宛先の履歴は `responded`、`recipient_retired`、`sender_retired`、`read_or_answered` のいずれかで理由を返す。
-cursorは、既読・応答・配送・スタンプに加え、割当の引退・復帰による `attention` の変化も追跡する。
+宛先の履歴は `responded`、`recipient_retired`、`recipient_inactive`、`sender_retired`、`read_or_answered` のいずれかで理由を返す。
+`recipient_inactive` は、最後の名簿取得が成功し、引退していない宛先の稼働を名簿で確認できなかった場合に返す。
+直近の名簿取得が成功したかは `roster_verified` で毎回返す。成功した取得がまだない間は
+`agents` と `roster_observed_at` が `null` になり、画面は担当セッションの件数を「未確認」と表示する。
+cursorは、既読・応答・配送・スタンプに加え、割当の引退・復帰や、名簿取得による `attention` の変化も追跡する。
 「人間への質問」の表示中も差分からバッジを更新する。不変なら`posts: []`, `agents: null`。
 再起動・絞り込みの変更・現在より先のcursorは`reset: true`で全対象を返すので、クライアントは表示を置き換える。
 カーソルはプロセス内で管理し、DBへのイベント表追加や状態書き込みはしない。
@@ -427,7 +419,7 @@ Webだけがコード上で人間のidentityを選び、環境のroot sessionや
 人間宛ては`delivery_state: "available"`としてWebで受け取り、呼び鈴は試行しない。
 
 予約参加者`human`のWeb投稿・返信は人間の判断・合意・承認の出典になる。正式な記録への結び付けは
-[担当と合意](../../skills/parent-session/references/ownership.md#人間の確認を記録する)を参照する。
+[担当と合意](../../skills/parent-session/SKILL.md#担当と合意)を参照する。
 
 ### 常駐unit（任意）
 
@@ -579,7 +571,7 @@ UserPromptSubmitとSessionStartは、宛先のセッション名と未読・配�
 レビュー進行とワーカー結果は、現在の各担当を照合して親ごとに案内する。
 本文やsubject、socket、token、runtime identityを出力しない。
 掲示板文脈は担当中の会話に表示する。経路の復帰時は掲示板の保留配送と
-[ワーカーの終端通知](../parent/README.md#ワーカー終端通知)を照合する。
+[ワーカー結果の受領](../parent/README.md#ワーカーの起動と受領)を照合する。
 
 Codexの宛先threadは、registryの`codex:<root ID>`のIDそのもの。
 受信親の`CODEX_SESSION_ID`と`CODEX_THREAD_ID`を共通identityで照合し、
@@ -681,7 +673,7 @@ ASCII英字・先頭大文字・大文字小文字を無視した一意性・予
 集合外・予約語・未割当・引退した名前の個別解決はエラー。
 枯渇時は明示的に失敗し、人間による集合の拡張を求める。
 
-parentの`register` / `reconcile` / `sync` / `handoff` / `release`が成功した後、
+parentの`register` / `reconcile` / `handoff` / `release`が成功した後、
 registryのロックを離し、名前を同期してからHerdrの`display_sync`へ進む。
 名前の割当と識別名の保存に必要なGitHubのタイトル・ラベルは、その書き込みトランザクションを始める前に取得する。
 registryの担当・状態・世代を再確認し、取得中に変わっていれば割当と識別名の保存を拒否する。保存中はregistryを固定する。
@@ -824,7 +816,7 @@ v8で保存する新しい投稿の送信者・宛先にはrepo・親番号を�
 ## 検証
 
 ```bash
-.venv/bin/python -m pytest tests/e2e/agents_ops/test_board.py tests/e2e/agents_ops/test_board_presence.py tests/e2e/agents_ops/test_board_messages.py tests/e2e/agents_ops/test_board_doorbell.py tests/e2e/agents_ops/test_board_web.py tests/e2e/agents_ops/test_parent_session.py tests/e2e/agents_ops/test_herdr_labels.py tests/e2e/agents_ops/test_merge_gate.py tests/e2e/skills/test_codex_scheduled_followup.py -n 4 -q
+.venv/bin/python -m pytest tests/e2e/agents_ops/test_board.py tests/e2e/agents_ops/test_board_presence.py tests/e2e/agents_ops/test_board_messages.py tests/e2e/agents_ops/test_board_doorbell.py tests/e2e/agents_ops/test_board_web.py tests/e2e/agents_ops/test_parent_session.py tests/e2e/agents_ops/test_herdr_labels.py tests/e2e/agents_ops/test_merge_gate.py -n 4 -q
 .venv/bin/python -m pytest tests/e2e/agents_ops/test_agy_parent.py -n 4 -q
 ```
 
@@ -846,14 +838,15 @@ GET以外の拒否・ファイル内容/mtime/modeの不変を検証する。`bo
 JSと仮想タイマーで、10秒周期・タブ切替/ページ非表示での停止・失敗時の表示保持を検証する。
 実collector用のrunはproducerの`record_worker_run`で登録し、契約一致・欠落・不一致と
 旧委任のrunだけを保持する新予約を確認する。判定根拠コードはAPIで確認する。
-GitHub/Herdr取得をEventで止める並行HTTPテストで、ローカルGETと重複更新の202応答が
-解除前に返ることを確認する。仮想タイマーでは長い明示更新の途中も10秒更新・描画が続き、
+GitHub・Herdr・ローカル収集をEventで止める並行HTTPテストで、GitHub通信中のローカルGETと
+ローカル収集中の重複要求の202応答を確認する。仮想タイマーでは長い明示更新の途中も10秒更新・描画が続き、
 取得中表示とボタン無効が保たれ、完了後に解除されることを確認する。
 Herdrの照合はfake Herdrで、確認済みの担当表示・会話参照による結合と、同じ会話の複数端末・
 根拠の不一致を照合不可とすること、端末タイトルでは結合しないこと、私的IDを返さないことを確認する。
-親と未登録セッションの要約は一時ログで、3種のCLI形式、秘匿、Codexの重複除外、Herdrを再取得せずに
-新しい行を読めることを確認する。仮想タイマーでは稼働中の上位表示・子の個別開閉・詳細の時系列表示と、
-10秒更新後の表示保持、初回のHerdr取得失敗時の表示を確認する。
+親と未登録セッションの要約は一時ログで3種のCLI形式、行動説明と思考サマリー、秘匿、Codexの重複除外を確認する。
+偽のHerdrでrepo root・worktree・repo外・作業ディレクトリ不明の会話を混在させ、表示対象と公開応答を検証する。
+停止した担当のrunと会話ログの除外、会話再開による通常取得への復帰、Herdr障害の503を確認する。
+仮想タイマーでは親の並び順と行動の更新、子の表示集合と件数、詳細の履歴、10秒更新後の表示保持を確認する。
 
 ブラウザの操作回帰テストは、Node.jsから`playwright`を解決できる環境で実行する。
 通常のPythonテストでは未導入ならこの1件だけskipする。Chromiumも事前にインストールしておく。
@@ -867,6 +860,8 @@ NODE_PATH=/path/to/browser-deps/node_modules .venv/bin/python -m pytest tests/e2
 変換中Enter・改行、失敗時の入力保持、相手ごとの下書き、検索と絞り込み、狭い画面、HTML文字、
 CSP・外部通信なしを検証する。`BOARD_BROWSER_ARTIFACT_DIR`を指定するとデスクトップと狭い画面の
 スクリーンショットを保存する。実掲示板や実際の通知経路は使わない。
-同じブラウザテストでタブ順、SVGの読込み、親と子の木構造の線、詳細パネルの配置、ドラッグ・左右キーによる幅調整、
-狭い画面でのハンドル非表示とEsc操作、明示更新後の幅・選択保持、完了の折りたたみ、HTML文字も確認し、
-`board-execution.png`と`board-execution-mobile.png`を追加保存する。
+同じブラウザテストで、タブ順、親の状態と行動、実行中・要対応の子、件数の開閉、詳細のリンクとHTML文字、
+ブラウザの仮想時計を進めた更新、一覧・詳細のスクロールと選択の保持、
+1150px以下の重ね表示、Enter・Space・Escの操作を確認する。
+`BOARD_BROWSER_ARTIFACT_DIR`には実行状況一覧のデスクトップ・狭い画面、件数を開いた画面、
+狭い画面の詳細も保存する。

@@ -69,6 +69,10 @@ function serveRow(point: Point, shot: Shot, serveNumber: 1 | 2): ServeAnalysisRo
     practicalCourseSources: practicalCourse !== null && landing !== null && (course === null || result === null)
       ? landing.practicalSources : [],
     speedKmh: shot.speedKmh,
+    practicalPopulation: {
+      serverTeam, playerId, serveSide, pointOutcome, serveType, result,
+      speedKmh: shot.speedKmh, speedSources: [], resultSources: [],
+    },
     speedMissingReason: shot.speedKmh === null ? "outgoing_speed_unavailable" : null,
     landing: shot.landing, landingMissingReason: shot.landingMissingReason,
     ...trajectoryOf(shot),

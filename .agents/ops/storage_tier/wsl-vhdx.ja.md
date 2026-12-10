@@ -73,10 +73,9 @@ runner_service="$(sudo cat /opt/actions-runner/.service)" || exit 1
 [[ "$runner_service" =~ ^actions\.runner\.[A-Za-z0-9_.@-]+\.service$ ]] || exit 1
 system_units=(tennis-lab-training-queue.service "$runner_service")
 user_units=(
-    tennis-lab-dispatch-supervisor.service
     tennis-lab-board-web.service
     tennis-lab-d-capacity.service
-    tennis-lab-{storage-tier,dispatch-judgement,ops-report,ops-triage,improvement-expire,memory-autodream,cleanup,git-sync,worktree-cleanup}.{timer,service}
+    tennis-lab-{storage-tier,cleanup,git-sync,worktree-cleanup}.{timer,service}
 )
 fields=Id,LoadState,UnitFileState,ActiveState,FragmentPath
 sudo systemctl show --property="$fields" "${system_units[@]}"

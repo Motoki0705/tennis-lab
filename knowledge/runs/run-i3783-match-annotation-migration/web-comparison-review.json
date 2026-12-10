@@ -1,0 +1,139 @@
+{
+  "changed_statistics_sections_after_normalization": [],
+  "points": 69,
+  "positioning_input": {
+    "baseline_sha256": "b22127a9947d0d8396d9e541431e802903435bae3ef8e31285e32956b23b566d",
+    "current_sha256": "425456e7116a1d34b2dd48eca51e10bcb17851fbfd3d9fda9549b89ba04f0576",
+    "verified_historical_digests": {
+      "a00d8fbfbe2e17401d19716933912056106aa126": {
+        "observed_sha256": "eb0e2c77300511ebc693fcd1dd29dbfa44ffbe332aed6c3f8a8b3781589a539c",
+        "recomputed_sha256": "eb0e2c77300511ebc693fcd1dd29dbfa44ffbe332aed6c3f8a8b3781589a539c",
+        "sequence_table_sha256": "a53bce50bf74f2291c1fb005a73218f0529fb8f7ef1f9822a677b73907f8398e"
+      },
+      "c42183e2ff2ba05252255431180e2531573b8149": {
+        "observed_sha256": "25a275abc0dd1ffc2360019643143b2ecbad1e48495c405fe4bd57405a652ae1",
+        "recomputed_sha256": "25a275abc0dd1ffc2360019643143b2ecbad1e48495c405fe4bd57405a652ae1",
+        "sequence_table_sha256": "32ab6724e090f81ac8afa5219cc75b48de3177ca3aa5b564dd51220352ded87e"
+      }
+    }
+  },
+  "raw_changed_statistics_sections": [
+    "generation",
+    "input_policy",
+    "metric_snapshots",
+    "outcome_gt_policy",
+    "point_outcomes",
+    "point_results"
+  ],
+  "statistics_cells": 3412,
+  "tables": {
+    "ball_events": {
+      "changed_columns_after_normalization": {},
+      "inventory_diff": 0,
+      "new_rows": 913,
+      "old_rows": 913,
+      "raw_changed_columns": {}
+    },
+    "clips": {
+      "changed_columns_after_normalization": {},
+      "inventory_diff": 0,
+      "new_rows": 69,
+      "old_rows": 69,
+      "raw_changed_columns": {}
+    },
+    "match_contexts": {
+      "changed_columns_after_normalization": {},
+      "inventory_diff": 0,
+      "new_rows": 1,
+      "old_rows": 1,
+      "raw_changed_columns": {}
+    },
+    "metric_snapshots": {
+      "changed_columns_after_normalization": {},
+      "inventory_diff": 0,
+      "new_rows": 3412,
+      "old_rows": 3412,
+      "raw_changed_columns": {
+        "filters": 3412
+      }
+    },
+    "player_identity_maps": {
+      "changed_columns_after_normalization": {},
+      "inventory_diff": 0,
+      "new_rows": 276,
+      "old_rows": 276,
+      "raw_changed_columns": {}
+    },
+    "player_position_samples": {
+      "changed_columns_after_normalization": {},
+      "inventory_diff": 0,
+      "new_rows": 1580,
+      "old_rows": 1580,
+      "raw_changed_columns": {
+        "evidence_json": 1580,
+        "input_sha256": 1580
+      }
+    },
+    "point_outcome_gt_labels": {
+      "changed_columns_after_normalization": {},
+      "inventory_diff": 0,
+      "new_rows": 69,
+      "old_rows": 69,
+      "raw_changed_columns": {}
+    },
+    "point_score_predictions": {
+      "changed_columns_after_normalization": {},
+      "inventory_diff": 0,
+      "new_rows": 0,
+      "old_rows": 0,
+      "raw_changed_columns": {}
+    },
+    "points": {
+      "changed_columns_after_normalization": {},
+      "inventory_diff": 0,
+      "new_rows": 69,
+      "old_rows": 69,
+      "raw_changed_columns": {}
+    },
+    "published_match_summaries": {
+      "changed_columns_after_normalization": {},
+      "inventory_diff": 0,
+      "new_rows": 1,
+      "old_rows": 1,
+      "raw_changed_columns": {
+        "input_fingerprints": 1,
+        "input_revision": 1,
+        "outcome_gt_sha256": 1,
+        "summary": 1
+      }
+    },
+    "serve_attempts": {
+      "changed_columns_after_normalization": {},
+      "inventory_diff": 0,
+      "new_rows": 94,
+      "old_rows": 94,
+      "raw_changed_columns": {}
+    },
+    "shot_geometry_features": {
+      "changed_columns_after_normalization": {},
+      "inventory_diff": 0,
+      "new_rows": 330,
+      "old_rows": 330,
+      "raw_changed_columns": {}
+    },
+    "shot_hitter_estimates": {
+      "changed_columns_after_normalization": {},
+      "inventory_diff": 0,
+      "new_rows": 330,
+      "old_rows": 330,
+      "raw_changed_columns": {}
+    },
+    "team_pair_assignments": {
+      "changed_columns_after_normalization": {},
+      "inventory_diff": 0,
+      "new_rows": 421,
+      "old_rows": 421,
+      "raw_changed_columns": {}
+    }
+  }
+}

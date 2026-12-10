@@ -20,10 +20,11 @@ from src.tennis_scene.player_identity_schema import (
 from src.utils.inference_benchmark_inputs import read_pinned_json
 
 if TYPE_CHECKING:
+    from src.tennis_scene.match_manifest import MatchInventory
     from src.tennis_scene.schema import SceneResult
 
-IDENTITY_REGISTRY_SCHEMA = "tennis_scene.identity_registry.v1"
-PLAYER_IDENTITY_LINKS_SCHEMA = "tennis_scene.player_identity_links.v1"
+IDENTITY_REGISTRY_SCHEMA = "tennis_scene.identity_registry"
+PLAYER_IDENTITY_LINKS_SCHEMA = "tennis_scene.player_identity_links"
 _REGISTRY_FIELDS = ("identity_scope", "registry_version", "registry_ids")
 IDENTITY_FEATURES_NODE = "player_identity_features"
 
@@ -176,3 +177,33 @@ def load_player_identity_sidecars(
             for clip_id, entries in by_clip.items()
         },
     )
+
+
+def read_match_identity_sidecars(inventory: MatchInventory) -> PlayerIdentitySidecars:
+    """Read the automatic identity links adopted by every clip in a match."""
+    layout = inventory.layout
+    digests = {
+        inventory.read_json(layout.root / row["completion"]["path"]).get("player_identity_links_sha256")
+        for row in inventory.clips.values()
+    }
+    if len(digests) != 1 or None in digests:
+        raise ValueError("Reconstructed clips must adopt the same automatic identity links")
+    [digest] = digests
+    if not isinstance(digest, str):
+        raise ValueError("Invalid automatic identity links SHA-256")
+    validate_identity_digest(digest, location="match player identity links")
+    directory = layout.player_identity_store / digest
+    links = directory / "player_identity_links.json"
+    registry = directory / "identity_registry.json"
+    if inventory.reference(links)["sha256"] != digest:
+        raise ValueError("Player identity links disagree with the match checksums")
+    sidecars = load_player_identity_sidecars(
+        registry, links, registry_sha256=inventory.reference(registry)["sha256"], links_sha256=digest,
+    )
+    if (
+        sidecars.links["source"] != "auto_link"
+        or sidecars.registry["identity_scope"] != layout.match_id
+        or sidecars.per_clip.keys() != inventory.clips.keys()
+    ):
+        raise ValueError("Automatic identity links disagree with the match or clip inventory")
+    return sidecars

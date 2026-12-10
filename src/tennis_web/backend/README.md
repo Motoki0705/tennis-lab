@@ -86,7 +86,7 @@ Web テーブルの版管理には `tennis_web.alembic_version` を使います�
 | `c16_point_unmatched`、`c16_opening_held`、`c16_team_alignment_unresolved` | C16 と保存済みの点または A/B の対応を確認できない |
 | `shot_geometry_missing`、`contact_coordinates_missing`、`landing_coordinates_missing`、S4 の着地欠測理由 | エンドは解決したが位置が保存されていない |
 
-打点と着地点それぞれの `*MissingReason` に理由を返します。未解決の得点・ゲーム番号・役割・時刻範囲は `null` になります。V6 の試合日と会場は analytics の試合スコープに保存されていないため `null` です。`importedAt` は試合スコープを analytics DB に取り込んだ時刻（`match_contexts.created_at`）で、同じ入力の再取り込みでは変わりません。`players` と `pairs` は global player ID 由来で仮名フラグを持ちます。ペアへの A/B の割当が不明でも、分かっているメンバーは一覧に残ります。`insights` は空配列です。
+打点と着地点それぞれの `*MissingReason` に理由を返します。未解決の得点・ゲーム番号・役割・時刻範囲は `null` になります。試合日と会場は analytics の試合スコープに保存されていない場合 `null` です。`importedAt` は試合スコープを analytics DB に取り込んだ時刻（`match_contexts.created_at`）で、同じ入力の再取り込みでは変わりません。`players` と `pairs` は global player ID 由来で仮名フラグを持ちます。ペアへの A/B の割当が不明でも、分かっているメンバーは一覧に残ります。`insights` は空配列です。
 
 ### ショット別・エリア別
 
@@ -142,4 +142,4 @@ Web テーブルの版管理には `tennis_web.alembic_version` を使います�
 CI_REQUIRE_POSTGRES=1 .venv/bin/python -m pytest -n 0 -m postgres src/tennis_web/tests
 ```
 
-PostgreSQL の結合テストは `DATABASE_URL` に指定されたテスト用 DB に一時スキーマを作成します。CI は PostgreSQL 17 サービス上で小さな analytics fixture を取り込みます。V6 全セルのローカル照合は [開発用 DB の手順](../deployment/README.md#v6-全セルの照合) にあります。
+PostgreSQL の結合テストは `DATABASE_URL` に指定されたテスト用 DB に一時スキーマを作成します。CI は PostgreSQL 17 サービス上で小さな analytics fixture を取り込みます。試合の全セルのローカル照合は [開発用 DB の手順](../deployment/README.md#試合の全セルの照合) にあります。

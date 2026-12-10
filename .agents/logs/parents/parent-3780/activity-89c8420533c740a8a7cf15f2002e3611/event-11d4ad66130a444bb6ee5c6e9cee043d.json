@@ -1,0 +1,73 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "c0a9a5a463040a4af6c65f4849f070e4749c8c34bc2cf5457bcb970d58568fd0",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/3944"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "d16cf5410ac44258992d3b41ec1fece9",
+          "instruction": "Execute parent.delegate",
+          "operation": "continue_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/3944"
+        }
+      ],
+      "reason": "# 親の判断（#3944）\n\n分類表と対応表を確認した。改名の対応と、定義の版・保存形式の番号を改名しない分類は、そのまま採用する。\n\n1. **DBの移行履歴は整理しない。** 稼働中のWeb用のDBをその場で更新する運用があるため、追加した前方の移行（`0017_annotation_names`）を採用する。過去の移行ファイルに残る改名前の列名・値は、適用済みの履歴として残す。この例外を、受入条件2の「残す理由がある行」の一覧と、`src/tennis_scene/analytics` のREADMEの移行の説明に1文で書く。\n2. **軌道の欠測理由4件の日本語ラベルは、このPRで追加しない。** 対照でも失敗する既存の不具合で、表示文言の追加はこの子の範囲外。PR本文には、対照と候補の両方で同じ1件が失敗する既存の不具合として、テスト名と不足しているラベルのキーを書く。親が別件として人間に報告する。\n3. 既存のDBに `0017` を適用する経路（改名前のスキーマとデータを持つDBからの `upgrade`）で、行が保たれ、改名後の制約がすべて有効になることを、テストまたは実行結果で示してあるかを確かめる。示していなければ追加する。`downgrade` を用意している場合は往復も確かめる。\n4. 最新の main を取り込み、競合が無いことを確かめる（子 #3927 のPR #3936 が `src/tennis_scene/analytics/ingest/published_clip.py` を削除する。先にマージされた場合は取り込む）。\n5. PR本文の「親判断」の節を上の結果に書き換え、`done` で返す。記録専用PRを作る場合の注意は前回の指示のとおり。\n\n制約は前回までのとおり（`match_001` を変更しない、作ったコンテナとボリュームを片付ける、新規の書き込み 3 GB まで、公開リポジトリの注意、待機を宣言した後にpushしない）。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "3bda0d858b8f4c30a457928e70979d3f",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=e406e4040f757b02aa98d3910e5aac7c8fd62fade79e72238269efdfced5c354; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "11d4ad66130a444bb6ee5c6e9cee043d",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "89c8420533c740a8a7cf15f2002e3611",
+      "delegation": {
+        "key": "d-dd62f963de6b44ffb7debd31266c178c",
+        "turn": 4
+      },
+      "issue": 3944,
+      "parent": 3780,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-08T07:17:23.535849+00:00"
+      },
+      "recorded_at": "2026-12-08T07:17:23.535932+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

@@ -1,4 +1,4 @@
-"""Command line arguments shared by the audit and PostgreSQL ingest."""
+"""Read a match for audit or PostgreSQL ingest."""
 
 from __future__ import annotations
 
@@ -13,6 +13,8 @@ from src.tennis_scene.analytics.input_policy import INGEST_MODES
 from src.tennis_scene.analytics.metrics import ANNOTATED_SEQUENCE
 from src.tennis_scene.analytics.point_outcome.sequence.contracts import TERMINAL_MODES
 from src.tennis_scene.analytics.point_outcome.sequence_settings import SEQUENCE_RULES
+from src.tennis_scene.match_manifest import read_match_inventory
+from src.tennis_scene.player_identity.sidecars import read_match_identity_sidecars
 from src.utils.configuration import (
     BoundaryPathField,
     NonHydraPathBoundary,
@@ -28,28 +30,22 @@ PATH_BOUNDARY = NonHydraPathBoundary(
     name="tennis_scene.analytics.ingest",
     fields=(
         BoundaryPathField(
-            "v4_root",
-            PathRole.ARTIFACT,
-            PathDirection.INPUT,
-            PathKind.DIRECTORY,
-            must_exist=True,
-            allow_role_root=True,
+            "match_directory", PathRole.DATA, PathDirection.INPUT, PathKind.DIRECTORY, must_exist=True,
         ),
         BoundaryPathField(
-            "projects",
-            PathRole.DATA,
-            PathDirection.INPUT,
-            PathKind.FILE,
-            must_exist=True,
+            "manual_supplement", PathRole.ARTIFACT, PathDirection.INPUT, PathKind.FILE,
+            must_exist=True, allow_role_root=True, required=False,
         ),
         BoundaryPathField(
-            "manual_supplement",
-            PathRole.ARTIFACT,
-            PathDirection.INPUT,
-            PathKind.FILE,
-            must_exist=True,
-            allow_role_root=True,
-            required=False,
+            "match_settings", PathRole.ARTIFACT, PathDirection.INPUT, PathKind.FILE,
+            must_exist=True, allow_role_root=True, required=False,
+        ),
+        BoundaryPathField(
+            "model_events", PathRole.ARTIFACT, PathDirection.INPUT, PathKind.FILE,
+            must_exist=True, allow_role_root=True, required=False,
+        ),
+        BoundaryPathField(
+            "sequence_player_output", PathRole.OUTPUT, PathDirection.OUTPUT, PathKind.FILE, required=False,
         ),
     ),
 )
@@ -60,69 +56,73 @@ def add_commands(
     positive_int: Callable[[str], int],
 ) -> None:
     for name, help_text in (
-        ("audit", "audit the frozen V4 annotation and score inputs"),
-        ("ingest", "store checked V4 annotation and score inputs in PostgreSQL"),
+        ("audit", "audit the reconstructed match and score inputs"),
+        ("ingest", "store checked match observations in PostgreSQL"),
     ):
         parser = commands.add_parser(name, help=help_text)
-        parser.add_argument("--release-root", dest="v4_root", required=True, type=Path)
-        parser.add_argument("--projects", required=name == "audit", type=Path)
-        parser.add_argument(
-            "--data-root",
-            type=Path,
-            default=PROJECT_ROOT / "data",
-            help="root for Clip Studio's data-relative camera paths",
-        )
+        parser.add_argument("--match-directory", required=True, type=Path)
+        parser.add_argument("--manifest-sha256", help="expected match manifest SHA-256")
+        parser.add_argument("--annotation-sha256", help="expected match annotation SHA-256")
         parser.add_argument("--manual-supplement", type=Path)
-        parser.add_argument(
-            "--manifest-sha256",
-            help="expected release manifest SHA-256 (required for v5, defaults to frozen Meiji V4)",
-        )
-        parser.add_argument("--projects-sha256", help="expected projects.json SHA-256")
         if name == "ingest":
             parser.add_argument("--owner-team", required=True, type=positive_int)
             parser.add_argument("--mode", choices=INGEST_MODES, default="gt")
             parser.add_argument("--match-settings", type=Path)
+            parser.add_argument("--match-settings-sha256")
             parser.add_argument("--clip-boundaries", choices=("oracle", "observed"))
-            parser.add_argument("--auto-identity-dir", type=Path)
-            parser.add_argument("--identity-links-sha256")
             parser.add_argument("--model-events", type=Path)
             parser.add_argument("--model-events-sha256")
             parser.add_argument("--sequence-identity", choices=("match_default", "gt_id"))
             parser.add_argument("--sequence-terminal-mode", choices=TERMINAL_MODES)
             parser.add_argument("--sequence-rules", choices=SEQUENCE_RULES)
-            parser.add_argument("--sequence-player-observations", type=Path)
-            parser.add_argument("--sequence-player-observations-sha256")
+            parser.add_argument("--sequence-player-output", type=Path, help="export the generated player observations")
         else:
             parser.add_argument("--format", choices=("json", "csv"), default="json")
+            parser.add_argument(
+                "--report-score-chain-hold",
+                action="store_true",
+                help="Record a score chain mismatch as a JSON input wait",
+            )
+
+
+def _validate_ingest_options(args: argparse.Namespace) -> None:
+    if args.mode == ANNOTATED_SEQUENCE:
+        from src.tennis_scene.analytics.ingest.sequence import validate_options
+
+        validate_options(args)
+        return
+    if any(value is not None for value in (
+        args.sequence_identity, args.sequence_terminal_mode, args.sequence_rules, args.sequence_player_output,
+    )):
+        raise ValueError("Sequence options require --mode annotated_sequence")
+    if args.mode == "auto":
+        if args.annotation_sha256 is not None or args.manual_supplement is not None:
+            raise ValueError("Auto ingest uses independent match settings and observed events")
+        if args.match_settings is None or args.clip_boundaries is None:
+            raise ValueError("Auto ingest requires --match-settings and --clip-boundaries")
+        if (args.model_events is None) != (args.model_events_sha256 is None):
+            raise ValueError("Supply both --model-events and --model-events-sha256")
+        return
+    if any(value is not None for value in (
+        args.match_settings, args.match_settings_sha256, args.clip_boundaries, args.model_events, args.model_events_sha256,
+    )):
+        raise ValueError("Automatic settings and model events require --mode auto")
 
 
 def _run_auto(args: argparse.Namespace) -> None:
     from src.tennis_scene.analytics.ingest.auto import (
         ModelEvents,
-        read_auto_identities,
-        read_auto_release,
+        read_auto_match,
         read_settings,
     )
     from src.tennis_scene.analytics.ingest.auto_store import persist_auto_ingest
-
-    if any(value is not None for value in (args.projects, args.projects_sha256, args.manual_supplement)):
-        raise ValueError("Auto ingest rejects projects.json and manual supplement inputs")
-    if any(value is None for value in (
-        args.manifest_sha256, args.match_settings, args.clip_boundaries,
-        args.auto_identity_dir, args.identity_links_sha256,
-    )):
-        raise ValueError(
-            "Auto ingest requires --manifest-sha256, --match-settings, --clip-boundaries, "
-            "--auto-identity-dir and --identity-links-sha256"
-        )
-    if (args.model_events is None) != (args.model_events_sha256 is None):
-        raise ValueError("Supply both --model-events and --model-events-sha256")
-    settings = read_settings(args.match_settings)
-    identities = read_auto_identities(args.auto_identity_dir, args.identity_links_sha256)
+    inventory = read_match_inventory(args.match_directory, manifest_sha256=args.manifest_sha256)
+    settings = read_settings(args.match_settings, expected_sha256=args.match_settings_sha256)
+    identities = read_match_identity_sidecars(inventory)
     model = None if args.model_events is None else ModelEvents.load(
-        args.model_events, args.model_events_sha256, args.manifest_sha256
+        args.model_events, args.model_events_sha256, inventory.manifest_sha256
     )
-    release = read_auto_release(args.v4_root, args.manifest_sha256, settings, identities, model)
+    release = read_auto_match(inventory, settings, identities, model)
     engine = analytics_engine()
     try:
         result = persist_auto_ingest(
@@ -135,89 +135,91 @@ def _run_auto(args: argparse.Namespace) -> None:
 
 
 def run(args: argparse.Namespace) -> None:
-    identity_pin = None
+    if args.command == "ingest":
+        _validate_ingest_options(args)
+    values = {
+        name: value.expanduser().absolute()
+        for name, value in vars(args).items() if isinstance(value, Path)
+    }
+    output = values.get("sequence_player_output")
+    resolver = PathResolver(
+        RuntimePathRoots(
+            project_root=PROJECT_ROOT,
+            data_root=values["match_directory"].resolve().parent,
+            checkpoint_root=PROJECT_ROOT,
+            artifact_root=PROJECT_ROOT,
+            output_root=output.parent.resolve() if output is not None else PROJECT_ROOT,
+            cache_root=PROJECT_ROOT,
+            external_asset_root=PROJECT_ROOT,
+        )
+    )
+    paths = PATH_BOUNDARY.validate(values, resolver=resolver, independent_artifact_inputs=True)
+    args = argparse.Namespace(**{**vars(args), **paths})
     if args.command == "ingest":
         if args.mode == ANNOTATED_SEQUENCE:
             from src.tennis_scene.analytics.ingest.sequence import run as run_sequence
 
             run_sequence(args)
             return
-        if any(value is not None for value in (
-            args.sequence_identity, args.sequence_player_observations,
-            args.sequence_player_observations_sha256, args.sequence_terminal_mode,
-            args.sequence_rules,
-        )):
-            raise ValueError("Sequence observations require --mode annotated_sequence")
         if args.mode == "auto":
             _run_auto(args)
             return
-        if any(value is not None for value in (
-            args.match_settings, args.clip_boundaries, args.model_events, args.model_events_sha256,
-        )):
-            raise ValueError("Automatic match settings and model events require --mode auto")
-        if args.projects is None:
-            raise ValueError("GT and Hybrid ingest require --projects")
-        if args.mode == "hybrid":
-            from src.tennis_scene.analytics.ingest.auto import read_auto_identities
-
-            if any(value is None for value in (args.auto_identity_dir, args.identity_links_sha256, args.manifest_sha256)):
-                raise ValueError("Hybrid ingest requires pinned auto_link sidecars and a release manifest")
-            sidecars = read_auto_identities(args.auto_identity_dir, args.identity_links_sha256, args.manifest_sha256)
-            identity_pin = sidecars.links_sha256
-        elif args.auto_identity_dir is not None or args.identity_links_sha256 is not None:
-            raise ValueError("Detached auto_link sidecars require --mode hybrid or --mode auto")
 
     from src.tennis_scene.analytics.ingest.audit import (
         audit_report,
         prepare_ingest,
         write_audit,
     )
-    from src.tennis_scene.analytics.ingest.score_adapter import read_scores
+    from src.tennis_scene.analytics.ingest.match_reader import read_annotated_match
+    from src.tennis_scene.analytics.ingest.score_adapter import (
+        ScoreChainMismatch,
+        read_scores,
+    )
     from src.tennis_scene.analytics.ingest.store import persist_ingest
     from src.tennis_scene.analytics.ingest.supplement import read_supplement
-    from src.tennis_scene.analytics.ingest.v4_reader import read_v4
 
-    values = {
-        name: value.expanduser().resolve()
-        for name in ("v4_root", "projects", "manual_supplement")
-        if (value := getattr(args, name)) is not None
-    }
-    resolver = PathResolver(
-        RuntimePathRoots(
-            project_root=PROJECT_ROOT,
-            data_root=args.data_root.expanduser().resolve(),
-            checkpoint_root=PROJECT_ROOT,
-            artifact_root=PROJECT_ROOT,
-            output_root=PROJECT_ROOT,
-            cache_root=PROJECT_ROOT,
-            external_asset_root=PROJECT_ROOT,
+    inventory = read_match_inventory(args.match_directory, manifest_sha256=args.manifest_sha256)
+    layout = inventory.layout
+    for path in layout.annotation_files:
+        inventory.verify_file(path)
+    release = read_annotated_match(layout.root, manifest_sha256=inventory.manifest_sha256)
+    report_hold = args.command == "audit" and args.report_score_chain_hold
+    if report_hold and args.format != "json":
+        raise ValueError("--report-score-chain-hold requires JSON output")
+    try:
+        video = read_scores(
+            release, layout.root, resolver, annotation_sha256=args.annotation_sha256
         )
-    )
-    paths = PATH_BOUNDARY.validate(
-        values, resolver=resolver, independent_artifact_inputs=True
-    )
-    release = read_v4(
-        paths.declared("v4_root").path,
-        manifest_sha256=args.manifest_sha256,
-        allow_scene_v5=True,
-    )
-    if identity_pin is not None and release.scene_schema_version != 5:
-        raise ValueError("Hybrid auto_link sidecars require a native SceneResult v5 ingest")
-    video = read_scores(
-        release,
-        paths.declared("projects").path,
-        resolver,
-        projects_sha256=args.projects_sha256,
-    )
-    supplement_path = (
-        paths.declared("manual_supplement").path
-        if "manual_supplement" in paths
-        else None
-    )
-    batch = prepare_ingest(video, *read_supplement(supplement_path))
+    except ScoreChainMismatch as error:
+        if not report_hold:
+            raise
+        write_json(
+            sys.stdout,
+            {
+                "status": "waiting_for_input",
+                "reason_code": "human_score_chain_mismatch",
+                "reason": str(error),
+                "clip_id": layout.clip_id(error.clip_name),
+                "manifest_sha256": inventory.manifest_sha256,
+                "input_hashes": {
+                    "match_manifest_sha256": inventory.manifest_sha256,
+                    "match_sha256sums_sha256": inventory.checksums_sha256,
+                },
+                "resume": (
+                    "Confirm the intervening points and the score and server order "
+                    "in Human Annotation. Publish the corrected inputs to a new "
+                    "match and use a new statistics output."
+                ),
+            },
+        )
+        return
+    batch = prepare_ingest(video, *read_supplement(args.manual_supplement))
     if args.command == "audit":
         write_audit(sys.stdout, audit_report(batch), args.format)
         return
+    identity_pin = (
+        read_match_identity_sidecars(inventory).links_sha256 if args.mode == "hybrid" else None
+    )
     engine = analytics_engine()
     try:
         result = persist_ingest(engine, args.owner_team, batch, identity_links_sha256=identity_pin)

@@ -1,7 +1,7 @@
 # workerターンのGit保存
 
 親の具体指示とworkerの最終報告を、実装PRとは別の追記専用ログPRへ保存する。
-手動 `run-worker`、自律 `start-worker` / `continue-worker`、dispatcherの直接入口が同じ保存処理を使う。
+手動 `delegate`、自律 `delegate`、dispatcherの直接入口が同じ保存処理を使う。
 runnerの契約・終了判定・終了値は共通ランナーの記録に従う。公開ログは担当registry、実行証拠、成果の受理を置き換えない。
 
 ## 保存する内容と送受信の境界
@@ -56,7 +56,7 @@ raw・stderr等は追跡対象にしない。判断記録と生成READMEの追�
 | `decision` | nullable。approve/investigate/rejectと判断元の公開sequence |
 | `sources` | 標準指示のcommit/path/blob、送信した担当issueのURLと本文digest |
 | `instruction` | task/answer、親の追加指示原文の `additional_instructions` 配列 |
-| `worker` | agent、model/effortの選択値、観測値または明示的な未取得。通常はmax、[修正ターン](../../skills/parent-session/references/review.md)はhigh |
+| `worker` | agent、model/effortの選択値、観測値または明示的な未取得。通常はmax、[修正ターン](../review/README.md)はhigh |
 | `runtime` | completedというターン終了の事実。タスク成功の認定ではない |
 | `artifacts` | 固定した開始commit、報告に明記された同repoのPR/commit参照 |
 | `files / sanitization` | 公開本文のdigest、無害化の版・本文別の総置換件数・ローカルパスの種類別マスク件数 |
@@ -102,22 +102,35 @@ URLは原文と復号後の両方から取り出し、query/fragmentも復号し
 - ログ専用のmerge例外は、元の指示・受信記録から再生成し公開検査を通ったファイルに限定する。固定baseを唯一の親に持つ1 commit、Git上の全差分とGitHubが返す変更一覧が、各ターンの3ファイルの追加に完全一致することを照合する。既存ファイルの変更、rename、symlink、実行可能ファイルを拒否する。
 - merge直前にrepo、branch、marker、最新HEADを照合する。merge後はHEADとmerge commitがmainの祖先であること、全ファイルがmainで元の内容と一致することを確認し、`saved_to_main=true` を記録する。
 
-通常の [merge gate](../../skills/parent-session/references/review.md) とops-report memoryのCI必須処理は変更しない。
-保存実装、schema、公開検査、workflow、規則を変更するコードPRは通常レビューと対象HEADのPython成功が必要。
+保存実装、schema、公開検査、workflow、規則を変更するコードPRは [通常の正式レビューとマージ](../review/README.md) の対象。
 
 ## workflowの範囲と制約
 
-`ci.yml`のpull_requestとmain push、labelerのpull_request_targetでは、この形式の
-instruction.md/final.md/meta.jsonと、[別検査の判断記録・生成README](../decision_logs/README.ja.md#限定公開例外と復旧)を
-`paths-ignore` にする。ログのみは未起動、通常規模の混在PRは通常起動。
-knowledge.ymlの対象パス・手動workflow入口は変更せず、skip ciのcommit messageで代用しない。
-labelerにはpushイベントを追加しない。ログ実装のREADMEやPythonは除外対象ではない。
+[labeler](../../../.github/workflows/pull-request-labeler.yml) の `paths-ignore` は、この形式の3ファイルと
+[判断記録・生成README](../decision_logs/README.ja.md#限定公開例外と復旧) に適用する。
+ラベル付けの有無と専用マージの可否は別に判定する。専用マージの内容検査は [限定merge例外](#専用prと限定merge例外) に従う。
 
-[GitHubのnative path filter](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#git-diff-comparisons)には差分評価上限・diff生成timeout等の制約があり、任意の巨大差分の絶対保証はしない。
-本入口のログ専用PR（最大96ファイル）と通常規模の混在PRを検証対象にする。
-通常・混在PRでworkflowが起動しなくても、repo内の通常merge gateは対象HEADの `Python` 成功を要求し、
-欠落時にはfail-closedで止まる。未検証のコードが静かにmergeされる例外へ広げない。
-mainにGitHub側の必須checkが導入された場合は、Pendingを無視せずmerge失敗を記録し、親が設定と契約を確認する。
+## 通常操作と自動回収
+
+CLIは委任・レビュー・マージや担当終了で監査記録を捕捉する。公開待ちの記録はローカルに保持し、`parent status` の
+`remaining_publications` と `publication_recovery` に出す。担当終了時は同じ残件が `publication_exit` に残る。
+公開の失敗は委任・レビュー依頼・マージの成否から独立して記録する。
+
+運用の導入時に `spin ops install parent-publications` と `spin ops on parent-publications` を実行する。
+`tennis-lab-parent-publications.service` が5分ごとに、担当中と終了済みのワーカーログと判断ログを回収する。
+回収は担当中の親を先に確認する。判断ログは初回に原本を検証し、journal・batch・捕捉ファイルの
+識別情報が同じ間は確認結果を再利用する。`parent status` は現在の原本を読む。
+開始から120秒で処理中の親も中断し、`maintenance_budget_exhausted` を記録する。
+次回は同じ巡回の確認済み親を引き継ぎ、中断した親から再開する。担当が変わった親は確認し直す。
+確認が1件も進まなかった回の次は別の未確認親から始める。
+`parent status` の `publication_maintenance.sweep` に直近の回収結果、処理段階、親番号、未確認の親数を表示する。
+`checked` は一巡の累計、`checked_this_run` は直近の起動で確認した件数。
+中断または失敗した回は `spin ops run parent-publications` でも `partial_failure` になる。
+systemdの130秒の制限で停止した場合は `service_timeout` を記録する。親を指定した手動回収の結果は `publication_maintenance.targeted` に出る。
+通常操作に伴う回収はワーカーログに30秒、引継ぎなどで行う判断ログ公開に60秒の上限を設ける。
+上限に達した回の `publication_budget_exhausted` と残件は通常応答または終了checkpointに残る。
+残り時間が不足している場合はPR作成・マージの試行記録を保存する前に中断する。試行記録を保存したら、時間制限付きの送信を行う。
+`remaining_publications` で現在の残件と個別の原因を確認し、原因を直した後は以下の復旧手順で対象を照合できる。
 
 ## 状態と復旧CLI
 
@@ -126,7 +139,7 @@ workerの終了値はrunnerの結果であり、公開CLIも保留なら0を返�
 `pending` なら同じturnの `publish-worker-log` で公開を続ける。他の作業を一律停止せず、未保存の事実を残す。
 公開エラーの終了値は2。状態ごとの原因と次の操作は下の表で照合する。
 
-親の操作は [復旧](../../skills/parent-session/references/recovery.md)、ターンと委任の指定は `parent publish-worker-log --help` を参照。
+ターンと委任の指定は `tl parent publish-worker-log --help` を参照。
 
 
 新しいworker/sessionを起動しない。statusは読み取り専用、dry-runはGit/HTTPの書込みもjournal更新も行わない。
@@ -166,12 +179,10 @@ PRのbase SHA・固定base・観測したmainを残す。他のidentity不一致
 汎用 `publication_failed` のprivate `diagnostic` には例外の型、固定の要約、利用可能なerrno名を記録する。
 診断原文は通常出力には含めない。
 
-定期poll、新しいtimer、追加agent、通常gateの変更は導入しない。
-
 ## 続行・一括回収・終了checkpoint
 
 新規turnの公開時点は上記の節目に集約する。移行前のturnは親の書込み操作で続行する。
-手動 `run-worker` では実行環境の拒否を先に処理し、公開の続行はターンの結果を返すときに行う。
+手動 `delegate` では実行環境の拒否を先に処理し、公開の続行はターンの結果を返すときに行う。
 所有確認は親operation lock→registry lockで行い、公開中は両方を解放する。
 各journalの公開開始直前にも担当・generationを照合し、引継ぎ後は以降のjournalを開始しない。準備済みjournalを直接公開する場合、この照合は `service.publish` の入口で行う。
 同じ照合をsupervisorと明示的な一括回収にも渡し、orphan PRの巡回も世代変更で停止する。
@@ -193,7 +204,7 @@ worker公開の最終入口は `service.publish(owner_check=...)`。
 | 明示的な `--all-parents` | 回収親の担当・世代を固定し、元の親を変更せず `continue_workers` → `service.publish` |
 | `--adopt-orphan-prs`（元journalあり） | 回収親の照合を通常の `continue_workers` → `service.publish` へ渡す |
 | `--adopt-orphan-prs`（元journalなし） | `recover_orphans` の各PRと `OrphanRecovery.recover` の検査後・merge処理開始前で照合。元turnのlock取得前に行い、registryとturnのlock順序を反転させない |
-| 通常の `run-worker` 終了後 | 起動予約時の世代を `finish_manual` → `finish` → `service.publish` へ渡す。新規turnは受信・固定まで、旧turnは公開まで。workerの終了値は保持 |
+| 通常の `delegate` 終了後 | 起動予約時の世代を `finish_manual` → `finish` → `service.publish` へ渡す。新規turnは受信・固定まで、旧turnは公開まで。workerの終了値は保持 |
 | supervisorの通常の子終了 | 新規turnは受信まで。旧turnはregistry内で担当・世代を固定し、lock解放後の各 `service.publish` で照合。不一致の親の残りを停止 |
 
 worker/decisionの公開はいずれもmergeable=nullなら固定HEADのmerge要求へ進み、falseなら拒否する。
@@ -249,7 +260,7 @@ remaining_complete=falseを残す。判断ログの公開入口も、未公開�
 | pr_number / pr_head | PR番号・固定HEAD、欠測はNone | 現在のbatchのPR・最新revision、欠測はNone |
 | unpublished_count / batch_key | 両方None | 未公開記録数、batch keyまたはNone |
 
-`release --ended` は担当終了を確定したロック内で担当世代を照合し、その世代の終了結果と残件・再開先を保存する。公開は明示的な再開操作で行う。
+`release --ended` は担当終了を確定したロック内で担当世代を照合し、その世代の終了結果と残件・回収先を保存する。保留中の公開は定期サービスが引き継ぐ。
 `--ended` なしのrelease・handoffは担当変更を確定後、worker続行→終了結果のcapture完了→判断ログ公開の順で処理する。
 typed終了観測は `record_exit(persist=False)` の公開直前snapshotを捕捉する。
 同世代の構造化completion・終了コメントへ結び、supervisorは既存の世代別終了結果も参照する。
@@ -261,7 +272,7 @@ typed終了観測は `record_exit(persist=False)` の公開直前snapshotを捕�
 判断ログの各batchの公開開始前と終了記録前にも所有者・generationを照合する。引継ぎ済みなら旧世代から新たな
 公開を始めず、旧世代のprivate checkpointにlog_owner_mismatchと現在の再開担当を残す。
 supervisorの旧世代markerは照合して消費するが、後任のregistryへ旧世代の終了結果を上書きしない。
-start/continue-workerのsupervisor照合は親operation lockの前に行い、予約だけをoperation lockで保護する。
+delegateのsupervisor照合は親operation lockの前に行い、予約だけをoperation lockで保護する。
 `worker_logs.lifecycle.record_exit()` がprivateな
 `publication-exits/<repo digest>/<parent>/<generation>-<event>.json` にcheckpointを保存し、CLIの
 `publication_exit` へ返す。supervisorではregistryにも保存しstatusから参照できる。
@@ -279,7 +290,7 @@ resume_commandはworkerログ、decision_resume_commandは判断ログの再開�
 担当なし親の判断ログは、担当を変えずに[明示的な公開入口](../decision_logs/README.ja.md#git公開と閲覧)から回収できる。
 公開の未完了・破損・取得失敗で担当終了／引継ぎを拒否せず、errorと残件・再開先を残す。
 
-次の書込みも終了イベントも発生しない強制終了の後は、明示的な一括続行を使う。
+次の書込みも終了イベントも発生しない強制終了の後も、定期サービスが保存済みのjournalを照合する。
 過去の失敗runnerを成功へ書き換えたり、失われたjournalをPRから復元したりしない。
 
 ## 検証
@@ -294,8 +305,6 @@ unitは公開schema・無害化・追加専用policy、e2eはfake GitHubと使�
 
 実運用の受入確認はコードPRの通常merge後に親が指示する。それまでは未確認とする。
 
-1. 公開可能な正規turnを専用CLIで公開・mergeし、journal・3ファイル・PR・mainを照合する（来歴、冪等性、保存成功）。
-2. CIとlabelerのrun履歴をイベント・PR番号・merge commitで取得し、ログPRとmain mergeで未起動を確認する。
-   pull_request_targetはdefault branchのworkflowを使うため、PR headのcheck一覧だけで判定しない（CI省略）。
-3. 別の通常/混在probe PRで従来のworkflow起動を確認する。混在probeは実装PRへ入れず、確認後に未mergeで閉じる。
-4. 対照PRのCI完了後にも履歴を再取得し、照会時刻・対象workflow・PR番号・commitを実装PRへ記録する。
+1. 公開可能な正規turnを専用CLIで公開・マージする。元のjournal、公開検査済みの3ファイル、PRの差分、main上の保存内容が一致することと、再送時に重複しないことを確かめる。
+2. [labeler](../../../.github/workflows/pull-request-labeler.yml) の `pull_request_target` の実行履歴で、ログだけのPRは対象外、ラベル規則に当たるファイルを含む通常または混在PRは起動して期待するラベルが付くことを確かめる。履歴はdefault branchのworkflowを参照する。対照専用に作ったPRは確認後に閉じる。
+3. 照会時刻、workflowとイベント、各PR番号と確認したHEAD、観測したラベルとマージコミットを記録する。

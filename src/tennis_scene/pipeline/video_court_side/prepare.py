@@ -4,13 +4,14 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 import numpy as np
 from numpy.typing import NDArray
 
 from src.tasks.court_side.hypothesis import (
     CourtSideConfig,
+    EvidenceKind,
     PlayerCourtSideConfig,
     SideConfig,
     SideEvidence,
@@ -23,6 +24,7 @@ from src.tennis_scene.pipeline.components.court.court_side import (
     CourtSideInput,
     PlayerCourtSideInput,
 )
+from src.tennis_scene.pipeline.contracts import ClipSource
 from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.pipeline.provenance.video_artifact import (
     VideoArtifactConfig,
@@ -37,6 +39,7 @@ from src.utils.io import json_value, write_json_atomic
 from .artifact import (
     DIAGNOSTICS_SCHEMA,
     SCHEMA,
+    SCHEMA_VERSION,
     ClipMeasurement,
     SideAssessment,
     VideoCourtSideArtifact,
@@ -44,11 +47,27 @@ from .artifact import (
     require_accepted_courts,
     shared_calibration_digest,
 )
-from .inputs import CourtSideBuildRequest, PinnedSideInputs, selected_evidence_clips
+from .inputs import CourtSideBuildRequest, selected_evidence_clips
+
+
+class SideInputs(Protocol):
+    @property
+    def source(self) -> ClipSource: ...
+
+    @property
+    def evidence(self) -> EvidenceKind: ...
+
+    @property
+    def digest(self) -> str: ...
+
+    def assemble(self) -> CourtSideInput | PlayerCourtSideInput: ...
+
+    def assert_current(self) -> None: ...
 
 
 def calibration_digest(inputs: CourtSideInput | PlayerCourtSideInput, court: VideoCourtArtifact) -> str:
-    return shared_calibration_digest(inputs.source, inputs.calibration, court)
+    digest: str = shared_calibration_digest(inputs.source, inputs.calibration, court)
+    return digest
 
 
 def observations_digest(indices: NDArray[np.int64], uv: NDArray[np.float32], visible: NDArray[np.bool_]) -> str:
@@ -83,7 +102,7 @@ def measure_clip_side(inputs: CourtSideInput | PlayerCourtSideInput, thresholds:
 
 
 def build_video_court_side(
-    stores: Mapping[str, PinnedSideInputs], *, court: VideoCourtArtifact, directory: Path,
+    stores: Mapping[str, SideInputs], *, court: VideoCourtArtifact, directory: Path,
     thresholds: SideConfig, max_frames: int, code_identity: str,
     evidence_clip_ids: Sequence[str] | None = None, rebuild: bool = False, court_policy: str = "warn",
 ) -> VideoCourtSideArtifact:
@@ -105,7 +124,7 @@ def build_video_court_side(
         if pin.evidence != kind:
             raise ValueError(f"Pinned court side evidence differs from the build settings: {clip}")
         court.check_source(pin.source)
-    identity: dict[str, Any] = dict(schema=SCHEMA, dataset_id=court.manifest["dataset_id"], video_id=court.manifest["video_id"],
+    identity: dict[str, Any] = dict(schema=SCHEMA, schema_version=SCHEMA_VERSION, dataset_id=court.manifest["dataset_id"], video_id=court.manifest["video_id"],
                     court_digest=court.digest, court_drift_digest=drift_identity(court).get("artifact_digest"),
                     thresholds=json_value(thresholds), max_frames=max_frames,
                     implementation=code_identity, input_revisions={clip: pin.digest for clip, pin in stores.items()},
@@ -137,7 +156,10 @@ def build_video_court_side(
         court.verify()
         for pin in stores.values():
             pin.assert_current()
-        diagnostics = publish_document(directory, {"schema": DIAGNOSTICS_SCHEMA, "clips": json_value(per_clip)}, repair=rebuild)
+        diagnostics = publish_document(
+            directory, {"schema": DIAGNOSTICS_SCHEMA, "schema_version": SCHEMA_VERSION, "clips": json_value(per_clip)},
+            repair=rebuild,
+        )
         decision = VideoSideDecision(**identity, calibration_digest=geometry, camera_ids=pooled.camera_ids,
                                      reference_camera=pooled.reference_camera, shared=SideAssessment.judge(pooled, thresholds),
                                      diagnostics_digest=diagnostics)

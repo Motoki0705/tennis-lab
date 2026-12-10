@@ -1,0 +1,65 @@
+{
+  "record": {
+    "data": {
+      "basis": [],
+      "evaluation": "continue",
+      "inputs": [
+        "dd9e9bbd7427460e91447e9b967e4356"
+      ],
+      "next_actions": [
+        {
+          "actor": "worker",
+          "conditions": "手元GPUはtraining queue経由・1 job 15分以内・13 GiB以内。設定値を自分で変えない（接続の誤りを公式どおりに直すことを除く）",
+          "expected_result": "比較表、推移、判定、#3231更新",
+          "id": "8040b1b9911d46fc9e19b04908996c01",
+          "instruction": "初期点数・解像度・cameras_extent・percent_dense・densify閾値と日程・R3DG固有の分割を3者で表にし、0〜2,000更新の推移と公式設定を比べる。接続の誤りなら公式どおりに直して短区間を測り、13 GiBに収まれば本番を再投入する。公式どおりの挙動なら外挿値と選択肢を返して止まる",
+          "operation": "continue_ai",
+          "summary": "r3dg担当がGaussian数の急増の原因をS1・W2との設定・推移の比較で切り分ける",
+          "target": "helper r3dg (draft PR #3231)"
+        }
+      ],
+      "reason": "S2のgeometryは1,800更新で3,435,231 GaussianとなりCUDA OOMで停止した。同じB00入力のS1は30,000更新で1,288,835、W2の静的3DGSは5,000更新で265,438で、桁が違う。大容量GPUへの移行や設定変更を決める前に、手法本来の挙動か接続の誤りかを設定とGaussian数の推移の比較で切り分けさせる。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "c50d0be67dee4e19b8bb87e431f8ba5d",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.decide; artifact=decision spec; content_sha256=8275d018855d0fd5890f361a34d2d3bc2e4df59b3b2af893a9ed5d8a1a27d59d; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "545ee379c10841b8a4afc854a2da3b36",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "5c3f7a7846844dba97bb6d399fc2f5c1",
+      "delegation": null,
+      "issue": null,
+      "parent": 2710,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-04T13:42:34.403482+00:00"
+      },
+      "recorded_at": "2026-12-04T13:42:34.403504+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

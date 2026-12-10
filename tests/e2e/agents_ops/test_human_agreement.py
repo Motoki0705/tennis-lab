@@ -30,6 +30,7 @@ def agreements(p: ParentEnv) -> list[dict[str, Any]]:
 def delegation_args(worktree: Path, child: int = 10) -> tuple[str, ...]:
     return (
         "delegate",
+        "--reserve-only",
         "--child",
         str(child),
         "--agent",

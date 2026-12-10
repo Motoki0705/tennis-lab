@@ -1,0 +1,65 @@
+{
+  "record": {
+    "data": {
+      "basis": [],
+      "evaluation": "continue",
+      "inputs": [
+        "de3ccdd71f3f47519429184d4825c98c"
+      ],
+      "next_actions": [
+        {
+          "actor": "worker",
+          "conditions": "GPUは合計30分以内・1 job 15分以内。caster範囲・しきい値の追加変更をしない",
+          "expected_result": "公式経路との比較表、v2判定、決めたオフセット（必要時）、投入したjob、#3231更新",
+          "id": "372d2039700440fe8cc5231748cfe738",
+          "instruction": "meiji-iaの準備ジョブを先に投入する。公式relightingの可視性の求め方を確かめて差を表にし、公式どおりの経路でv2判定と支柱影を出す。合格なら材質学習（A100）・QA・生成を投入し、自己遮蔽が主因なら候補列から最小の合格オフセットを採る。浮遊成分が主因なら図と統計を返して止まる",
+          "operation": "continue_ai",
+          "summary": "r3dg担当が公式R3DGの可視性の経路で直射v2を測り直し、必要なら始点オフセットを規則で決める",
+          "target": "helper r3dg (draft PR #3231)"
+        }
+      ],
+      "reason": "S2の直射v2は8条件で偽の遮蔽95〜98%と、同じ床ROIのS1（14〜19%）と桁が違う。遮った成分のピークはずらした始点から0.03〜0.04 mで、個々のalphaも小さく、光線が床のぼやけた層の内側から出て低alphaの成分を累積している疑いが強い。公式R3DGのrelightingの可視性の求め方と今回の測り方の違いを確かめ、公式どおりの経路でv2判定をやり直させる。自己遮蔽が主因なら、S1のdepth biasと同じ規則で光線の始点オフセットを決めることを承認する。meiji-iaの準備は独立なので先に投入させる。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "c50d0be67dee4e19b8bb87e431f8ba5d",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.decide; artifact=decision spec; content_sha256=b7e9809d5c8eb08360f7b083d6afbe0a02928fa056b374888fe0f315cae02dcc; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "b4e071826ad842749fa1afa9f959531a",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "1e082d2581a04fe19c120de11ce55fa3",
+      "delegation": null,
+      "issue": null,
+      "parent": 2710,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-04T15:40:39.053643+00:00"
+      },
+      "recorded_at": "2026-12-04T15:40:39.053664+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

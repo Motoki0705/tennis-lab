@@ -1,7 +1,12 @@
 """Decode the bytes whose identities are recorded by ingest."""
 
+from __future__ import annotations
+
 import json
 import re
+from dataclasses import dataclass
+from hashlib import file_digest, sha256
+from pathlib import Path
 from typing import Any
 
 
@@ -29,3 +34,38 @@ def json_object(raw: bytes, label: str) -> dict[str, Any]:
     if not isinstance(value, dict):
         raise ValueError(f"{label}: expected a JSON object")
     return value
+
+
+def file_sha256(path: Path) -> str:
+    with path.open("rb") as handle:
+        return file_digest(handle, "sha256").hexdigest()
+
+
+@dataclass(frozen=True, slots=True)
+class FileRef:
+    path: Path
+    sha256: str
+
+    @classmethod
+    def from_manifest(
+        cls, root: Path, row: dict[str, Any], *, within: Path | None = None
+    ) -> FileRef:
+        relative = Path(row["path"])
+        path = (root / relative).resolve()
+        if relative.is_absolute() or ".." in relative.parts or not path.is_relative_to(within or root):
+            raise ValueError(f"Pinned file path escapes its directory: {relative}")
+        return cls(path, row["sha256"])
+
+    def verify(self) -> Path:
+        if file_sha256(self.path) != self.sha256:
+            raise ValueError(f"Pinned file SHA-256 mismatch: {self.path}")
+        return self.path
+
+    def read_json(self) -> dict[str, Any]:
+        data = self.path.read_bytes()
+        if sha256(data).hexdigest() != self.sha256:
+            raise ValueError(f"Pinned file SHA-256 mismatch: {self.path}")
+        document = json.loads(data)
+        if not isinstance(document, dict):
+            raise ValueError(f"Expected a pinned JSON object: {self.path}")
+        return document

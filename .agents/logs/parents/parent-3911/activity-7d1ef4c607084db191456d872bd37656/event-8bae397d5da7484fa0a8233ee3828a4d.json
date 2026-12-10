@@ -1,0 +1,72 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "dc9ab73c83a91dba3e88f8d02fe73c5683f55ad8e7366e0bc15c5080c4d3df5e",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/3911"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "73da60ca60434f8d8c233552bed041d3",
+          "instruction": "Execute parent.review-request",
+          "operation": "review",
+          "summary": "parent.review-request",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/3911, https://github.com/Motoki0705/tennis-lab/pull/4106"
+        }
+      ],
+      "reason": "#4068 の受入条件5件について、PR本文と差分で証拠を確認した（担当親）。\n- 4モデルの重みSHA-256: A1 `14571772bb20…`、Run A の起点 `1d16819aa226…`。E: の照合ログと storage tier の tree SHA-256 がそろっている。\n- 未登録のモデル・データセット、test split、SHA-256 の不一致を拒否する: 単体テストがある。\n- 来歴カード: 実ノード 000041・000042 を読むテストと、checkpoint だけから作るテストがある。\n- E: から直接配信する: 親の 2026-12-10 の判断で受入条件4を置き換えた。`checkpoint_root` を1つだけ明示し、[local path] を暗黙に切り替えない。\n- 追加手順: README と fixture テスト（CLI で版を追加して照合する）がある。\nCI の Vercel 失敗は、Web デプロイのレート制限で、この PR と関係ない。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "e424ee928a6e4599aaf0603c50b2c574",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.review-request; artifact=operation judgement; content_sha256=c597c13a697504d1e4ecaa1c45a7fc18a50db88e17c39710043a45af00daf6eb; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "8bae397d5da7484fa0a8233ee3828a4d",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "7d1ef4c607084db191456d872bd37656",
+      "delegation": null,
+      "issue": null,
+      "parent": 3911,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": "4af4c9537b144750a91cc16c04255ecf"
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-09T16:19:35.072178+00:00"
+      },
+      "recorded_at": "2026-12-09T16:19:35.072195+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {
+      "windows": 1
+    },
+    "replacements": 1,
+    "version": 2
+  }
+}

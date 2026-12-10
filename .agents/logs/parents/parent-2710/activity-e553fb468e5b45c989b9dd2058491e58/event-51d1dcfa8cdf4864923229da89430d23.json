@@ -1,0 +1,65 @@
+{
+  "record": {
+    "data": {
+      "basis": [],
+      "evaluation": "continue",
+      "inputs": [
+        "a4e562b1d38f4334aaa660b4cf022920"
+      ],
+      "next_actions": [
+        {
+          "actor": "worker",
+          "conditions": "GPUはtraining queue経由、このjob 1件10分以内、GPU 13 GiB以内、ホストRSS 8 GiB以下。opacity・scaleのしきい値による選別は親の承認なしに追加しない。本番準備・32視点QA・1,024枚生成は投入しない",
+          "expected_result": "#3193更新、2,000/4,500/7,000更新×箱有無の可視率表、方位0°・高度45°の遮蔽成分の統計、合否、更新した費用表",
+          "id": "868d85cc6ffe4fc3a6c71782460273a3",
+          "instruction": "timeoutを単位1つの形（570sなど）に直して同じ計測jobを再投入し、ターン内で完了を待つ。方位0°・高度45°で遮っている成分の統計を出し、合否と費用表を確定してREADMEとPR本文に反映しpushする",
+          "operation": "continue_ai",
+          "summary": "sun担当が計測jobの時間指定を直して再投入し、完了を待って遮蔽成分の統計・合否・費用表をまとめる",
+          "target": "helper sun (draft PR #3193)"
+        }
+      ],
+      "reason": "7,000更新・天候箱casterで、コート面の可視率中央値は8光条件中7条件で1.0、方位0°・高度45°だけ0.0だった。4,500更新の計測と支柱影・AO計時のjobは、GNU timeoutが9m30sを受け付けず起動直後にexit 125で失敗した（GPU未使用）。自動再開の上限に達しているため親が手動で再開し、時間指定を直して再投入し、ターン内で完了を待って、方位0°・高度45°の遮蔽成分の統計と合否・費用表を回収させる。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "c50d0be67dee4e19b8bb87e431f8ba5d",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.decide; artifact=decision spec; content_sha256=9165e8edcb59d2d936df403ec0875ca96f23187d892f7f18e8f548cae4e2483b; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "51d1dcfa8cdf4864923229da89430d23",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "e553fb468e5b45c989b9dd2058491e58",
+      "delegation": null,
+      "issue": null,
+      "parent": 2710,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-02T12:36:28.582343+00:00"
+      },
+      "recorded_at": "2026-12-02T12:36:28.582369+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

@@ -2,30 +2,34 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 from collections import Counter, defaultdict
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from fcntl import LOCK_EX, LOCK_NB, flock
 from pathlib import Path
+from time import perf_counter
 from typing import Any
 
-from pydantic import ValidationError
-
+from src.tasks.ball_refiner_3d.post_training.dataset import sha256_file
 from src.tasks.event_vlm.contact_tool import (
     THINK_END,
     ContactToolError,
     contact_template_options,
     parse_contact_tool,
 )
-from src.tasks.event_vlm.schema import ContactLabel
 from src.tasks.event_vlm.sft.adapters import ModelAdapter, video_payloads
-from src.tasks.event_vlm.sft.chat import prepare_chat
+from src.tasks.event_vlm.sft.chat import Example, prepare_chat
 from src.tasks.event_vlm.sft.release import Release
 from src.tasks.event_vlm.vlm_inputs import EVALUATION_MODEL_SPECS
+from src.utils.inference_benchmark_inputs import read_pinned_bytes
 from src.utils.io import write_json_atomic
 
-from .model_files import model_snapshot
+from .model_files import model_files_sha256, model_snapshot, model_source
 from .runner import EvaluationInputs, validation_rows
+from .scoring import Prediction, parse_prediction
 from .tool_generation import VllmContactTool, structured_output_config
 from .vllm_video import VIDEO_LOADER, PresampledVideoLoader, video_part
 
@@ -41,20 +45,16 @@ def compute_pass_at_k(n: int, c: int, k: int) -> float:
     return 1.0 - (math.comb(n - c, k) / math.comb(n, k))
 
 
-def _canonical_tuple(
-    raw_text: str, *, enable_thinking: bool = False
-) -> tuple[str | None, str | None, str | None] | None:
+def _parse_sample(raw_text: str, *, enable_thinking: bool = False) -> Prediction:
     cleaned = raw_text.replace("<|im_end|>", "").replace("<|endoftext|>", "")
     if enable_thinking:
         if "<think>" in cleaned or cleaned.count(THINK_END) != 1:
-            return None
+            return Prediction("parse_error")
         cleaned = cleaned.split(THINK_END, 1)[1].strip()
     try:
-        parsed = json.loads(parse_contact_tool(cleaned))
-        label = ContactLabel.model_validate(parsed)
-    except (ContactToolError, ValidationError, json.JSONDecodeError, ValueError):
-        return None
-    return (label.status, label.kind, label.subtype)
+        return parse_prediction(parse_contact_tool(cleaned))
+    except ContactToolError:
+        return Prediction("parse_error")
 
 
 def _aggregate_group(
@@ -104,6 +104,7 @@ def _aggregate_group(
         "parse_error_rate": round(total_parse_errors / total_samples, 6)
         if total_samples
         else 0.0,
+        "invalid_labels": sum(int(row["invalid_labels"]) for row in rows),
         "avg_unique_predictions": round(avg_unique, 4),
         "kind": _metric_block(resolved_rows, "kind_correct"),
         "subtype": _metric_block(resolved_rows, "subtype_correct"),
@@ -129,11 +130,13 @@ def score_pass_at_k_rows(
         gt_kind = row.get("gt_kind")
         gt_subtype = row.get("gt_subtype")
         samples: Sequence[str] = row["samples"]
-        parsed = [
-            _canonical_tuple(text, enable_thinking=enable_thinking) for text in samples
+        parsed = [_parse_sample(text, enable_thinking=enable_thinking) for text in samples]
+        parse_errors = sum(p.status == "parse_error" for p in parsed)
+        valid = [
+            (p.label.status, p.label.kind, p.label.subtype)
+            for p in parsed
+            if p.label is not None
         ]
-        parse_errors = sum(1 for p in parsed if p is None)
-        valid = [p for p in parsed if p is not None]
 
         kind_c = sum(
             1
@@ -180,6 +183,7 @@ def score_pass_at_k_rows(
             "gt_status": gt_status,
             "samples": samples,
             "parse_errors": parse_errors,
+            "invalid_labels": sum(p.status == "invalid_label" for p in parsed),
             "unique_predictions": len(set(valid)),
             "kind_correct": kind_c,
             "subtype_correct": sub_c,
@@ -218,6 +222,7 @@ def evaluate_pass_at_k_vllm(
     model: str,
     checkpoint: Path | None,
     output_dir: Path,
+    expected_model_files_sha256: str | None = None,
     n_samples: int = 16,
     temperature: float = 0.7,
     top_p: float = 0.8,
@@ -230,6 +235,14 @@ def evaluate_pass_at_k_vllm(
     enable_thinking: bool = False,
 ) -> dict[str, Any]:
     """Run n-sample vLLM decoding on event-vlm-sft-v1 val and compute pass@k."""
+    snapshot = model_snapshot(cache, model)
+    model_path = model_source(
+        snapshot,
+        checkpoint,
+        model=model,
+        expected_model_files_sha256=expected_model_files_sha256,
+    )
+
     from vllm import LLM, SamplingParams  # type: ignore[import-not-found]
     from vllm.multimodal.video import (  # type: ignore[import-not-found]
         VIDEO_LOADER_REGISTRY,
@@ -238,11 +251,6 @@ def evaluate_pass_at_k_vllm(
     release = Release.load(dataset, inputs_root, dataset_sha256)
     rows = validation_rows(release, "val", limit=None)
     eval_inputs = EvaluationInputs()
-    snapshot = model_snapshot(cache, model)
-    model_path = checkpoint if checkpoint is not None else snapshot
-    if not model_path.is_dir():
-        raise FileNotFoundError(f"Checkpoint directory not found: {model_path}")
-
     adapter = ModelAdapter.load(model, cache, contact_tool=True)
     options = contact_template_options(enable_thinking=enable_thinking, model=model)
     tools = options.pop("tools")
@@ -324,22 +332,14 @@ def evaluate_pass_at_k_vllm(
         )
         for row, out in zip(chunk, outputs, strict=True):
             texts = [cand.text for cand in out.outputs]
-            sample_rows.append(
-                {
-                    "candidate_id": row.candidate.candidate_id,
-                    "source": row.candidate.source,
-                    "gt_status": row.label.status,
-                    "gt_kind": row.label.kind,
-                    "gt_subtype": row.label.subtype,
-                    "samples": texts,
-                }
-            )
+            sample_rows.append({**_sample_reference(row), "samples": texts})
 
     ks = tuple(k for k in (1, 2, 4, 8, 16) if k <= n_samples)
     summary = score_pass_at_k_rows(sample_rows, ks=ks, enable_thinking=enable_thinking)
     summary.update(
         {
             "model": model,
+            "base_revision": EVALUATION_MODEL_SPECS[model].revision,
             "checkpoint": str(checkpoint) if checkpoint is not None else "base",
             "dataset_sha256": dataset_sha256,
             "enable_thinking": enable_thinking,
@@ -353,6 +353,8 @@ def evaluate_pass_at_k_vllm(
             },
         }
     )
+    if expected_model_files_sha256 is not None:
+        summary["model_files_sha256"] = expected_model_files_sha256
 
     output_dir.mkdir(parents=True, exist_ok=True)
     (output_dir / "samples.jsonl").write_text(
@@ -363,16 +365,57 @@ def evaluate_pass_at_k_vllm(
     return summary
 
 
-def _apply_lora_inplace(model: Any, adapter_dir: Path) -> dict[str, Any]:
+def _lora_files(adapter_dir: Path, model: str) -> tuple[dict[str, Any], dict[str, str]]:
+    spec = EVALUATION_MODEL_SPECS[model]
+    identity = (spec.repo_id, spec.revision)
+    config_path = adapter_dir / "adapter_config.json"
+    raw_config = config_path.read_bytes()
+    config = json.loads(raw_config)
+    if (
+        not isinstance(config, dict)
+        or (config.get("base_model_name_or_path"), config.get("revision")) != identity
+    ):
+        raise ValueError(
+            f"LoRA base model or revision differs from the selected model: {adapter_dir}"
+        )
+
+    files = {config_path.name: hashlib.sha256(raw_config).hexdigest()}
+    metadata_path = adapter_dir / "adapter_metadata.json"
+    if metadata_path.exists():
+        raw_metadata = metadata_path.read_bytes()
+        metadata = json.loads(raw_metadata)
+        pairs = (
+            ("base_model", "base_revision"),
+            ("base_model_name_or_path", "revision"),
+        )
+        declared = [
+            (metadata.get(repo), metadata.get(revision))
+            for repo, revision in pairs
+            if isinstance(metadata, dict) and (repo in metadata or revision in metadata)
+        ]
+        if not declared or any(pair != identity for pair in declared):
+            raise ValueError(
+                f"LoRA metadata base model or revision differs from the selected model: {adapter_dir}"
+            )
+        files[metadata_path.name] = hashlib.sha256(raw_metadata).hexdigest()
+    weights = adapter_dir / "adapter_model.safetensors"
+    files[weights.name] = sha256_file(weights)
+    return config, files
+
+
+def _apply_lora_inplace(
+    model: Any, adapter_dir: Path, cfg: dict[str, Any], weights_sha256: str
+) -> dict[str, Any]:
     """Merge a PEFT LoRA adapter into base model weights in-place and return CPU backups."""
     import torch
-    from safetensors.torch import load_file
+    from safetensors.torch import load
 
-    cfg = json.loads((adapter_dir / "adapter_config.json").read_text(encoding="utf-8"))
     r = int(cfg["r"])
     alpha = float(cfg["lora_alpha"])
     scaling = alpha / float(r)
-    weights = load_file(str(adapter_dir / "adapter_model.safetensors"), device="cpu")
+    weights = load(
+        read_pinned_bytes(adapter_dir / "adapter_model.safetensors", weights_sha256)
+    )
 
     pairs: dict[str, dict[str, Any]] = defaultdict(dict)
     for key, tensor in weights.items():
@@ -522,6 +565,200 @@ def _decode_n_from_prefill(
     ]
 
 
+def _sample_reference(row: Example) -> dict[str, Any]:
+    return {
+        "candidate_id": row.candidate.candidate_id,
+        "source": row.candidate.source,
+        "gt_status": row.label.status,
+        "gt_kind": row.label.kind,
+        "gt_subtype": row.label.subtype,
+    }
+
+
+def _read_saved_samples(
+    path: Path, references: Mapping[str, dict[str, Any]], n_samples: int
+) -> tuple[dict[str, dict[str, Any]], int]:
+    saved: dict[str, dict[str, Any]] = {}
+    complete_end = 0
+    if not path.exists():
+        return saved, complete_end
+    with path.open("rb") as handle:
+        for line in handle:
+            if not line.endswith(b"\n"):
+                break
+            rec = json.loads(line)
+            cid = rec.get("candidate_id") if isinstance(rec, dict) else None
+            if not isinstance(cid, str) or cid not in references or cid in saved:
+                raise ValueError(
+                    f"Unexpected or duplicate pass-at-k sample candidate: {cid}"
+                )
+            samples = rec.get("samples")
+            if (
+                not isinstance(samples, list)
+                or len(samples) != n_samples
+                or any(not isinstance(sample, str) for sample in samples)
+                or rec != {**references[cid], "samples": samples}
+            ):
+                raise ValueError(
+                    f"Saved pass-at-k sample row differs from the request: {cid}"
+                )
+            saved[cid] = rec
+            complete_end += len(line)
+    return saved, complete_end
+
+
+@dataclass(frozen=True)
+class _AdapterRun:
+    output: Path
+    adapter: Path
+    config: dict[str, Any]
+    request: dict[str, Any]
+    saved: dict[str, dict[str, Any]]
+    complete_end: int
+
+
+def _prepare_adapter_runs(
+    output_dir: Path,
+    adapter_specs: Sequence[tuple[str, Path]],
+    model: str,
+    base_request: dict[str, Any],
+    references: Mapping[str, dict[str, Any]],
+) -> list[_AdapterRun]:
+    runs = []
+    for name, adapter_dir in adapter_specs:
+        adapter_dir = adapter_dir.resolve(strict=True)
+        config, files = _lora_files(adapter_dir, model)
+        out = output_dir / name
+        request = {
+            **base_request,
+            "adapter_name": name,
+            "adapter_dir": str(adapter_dir),
+            "adapter_files_sha256": files,
+        }
+        samples_path = out / "samples.jsonl"
+        request_path = out / "run_request.json"
+        if request_path.exists():
+            if json.loads(request_path.read_bytes()) != request:
+                raise ValueError(
+                    f"Saved pass-at-k run_request.json differs for adapter {name}"
+                )
+        elif samples_path.exists():
+            raise ValueError(
+                f"Existing pass-at-k samples for {name} require run_request.json"
+            )
+        saved, complete_end = _read_saved_samples(
+            samples_path, references, request["sampling"]["n"]
+        )
+        runs.append(_AdapterRun(out, adapter_dir, config, request, saved, complete_end))
+    return runs
+
+
+def _load_transformers_model(
+    snapshot: Path, model_id: str, cache: Path
+) -> tuple[Any, ModelAdapter, set[int]]:
+    import torch
+    from transformers import AutoModelForImageTextToText
+
+    adapter = ModelAdapter.load(model_id, cache, contact_tool=True)
+    tokenizer_eos = adapter.inputs.tokenizer.eos_token_id
+    eos_ids: set[int] = set()
+    gen_cfg_path = snapshot / "generation_config.json"
+    generation_eos = (
+        json.loads(gen_cfg_path.read_bytes()).get("eos_token_id")
+        if gen_cfg_path.exists()
+        else None
+    )
+    for eos in (tokenizer_eos, generation_eos):
+        if isinstance(eos, int):
+            eos_ids.add(eos)
+        elif isinstance(eos, list):
+            eos_ids.update(int(x) for x in eos)
+    if not eos_ids:
+        raise ValueError("The fixed model has no EOS token for pass-at-k decoding")
+    base_model = AutoModelForImageTextToText.from_pretrained(
+        snapshot,
+        trust_remote_code=EVALUATION_MODEL_SPECS[model_id].trust_remote_code,
+        dtype=torch.bfloat16,
+        device_map={"": "cuda:0"},
+        local_files_only=True,
+        use_safetensors=True,
+    )
+    base_model.eval()
+    return base_model, adapter, eos_ids
+
+
+def _write_missing_samples(
+    run: _AdapterRun,
+    rows: Sequence[Example],
+    references: Mapping[str, dict[str, Any]],
+    release: Release,
+    eval_inputs: EvaluationInputs,
+    base_model: Any,
+    adapter: ModelAdapter,
+    eos_ids: set[int],
+) -> None:
+    import torch
+
+    backups = _apply_lora_inplace(
+        base_model,
+        run.adapter,
+        run.config,
+        run.request["adapter_files_sha256"]["adapter_model.safetensors"],
+    )
+    sampling = run.request["sampling"]
+    started = perf_counter()
+    try:
+        with (run.output / "samples.jsonl").open("a+b") as handle:
+            handle.truncate(run.complete_end)
+            for idx, row in enumerate(rows):
+                cid = row.candidate.candidate_id
+                if cid in run.saved:
+                    continue
+                chat = prepare_chat(
+                    row,
+                    "a1",
+                    for_training=False,
+                    show_upstream_kind=eval_inputs.show_upstream_kind,
+                    settings=eval_inputs.for_sport(row.sport),
+                )
+                encoded = adapter.encode(
+                    chat,
+                    release.media_root(row, for_training=False),
+                    max_length=run.request["max_length"],
+                    enable_thinking=run.request["enable_thinking"],
+                    contact_tool=True,
+                )
+                seed_material = f"{sampling['seed']}\0{cid}".encode()
+                cand_seed = int.from_bytes(
+                    hashlib.sha256(seed_material).digest()[:4], "big"
+                )
+                texts = _decode_n_from_prefill(
+                    base_model,
+                    adapter.inputs.tokenizer,
+                    encoded.batch,
+                    n_samples=sampling["n"],
+                    temperature=sampling["temperature"],
+                    top_p=sampling["top_p"],
+                    top_k=sampling["top_k"],
+                    max_new_tokens=sampling["max_new_tokens"],
+                    eos_ids=eos_ids,
+                    seed=cand_seed,
+                )
+                rec = {**references[cid], "samples": texts}
+                handle.write((json.dumps(rec, ensure_ascii=False) + "\n").encode())
+                handle.flush()
+                run.saved[cid] = rec
+                if (idx + 1) % 50 == 0 or (idx + 1) == len(rows):
+                    elapsed = perf_counter() - started
+                    print(
+                        f"[{run.output.name}] {idx + 1}/{len(rows)} ({elapsed:.1f}s)",
+                        flush=True,
+                    )
+    finally:
+        _restore_lora_backups(base_model, backups)
+        torch.cuda.empty_cache()
+
+
 def evaluate_pass_at_k_transformers(
     *,
     dataset: Path,
@@ -540,146 +777,99 @@ def evaluate_pass_at_k_transformers(
     max_new_tokens: int = 72,
     limit: int | None = None,
 ) -> dict[str, Any]:
-    """Run local BF16 Transformers pass@k across one or more LoRA adapters sharing one base load."""
-    import hashlib
-    from time import perf_counter
-
-    import torch
-    from transformers import AutoModelForImageTextToText
+    """Run or resume pinned Transformers pass@k requests sharing one base model."""
+    labels = [name for name, _ in adapter_specs]
+    if (
+        not labels
+        or len(set(labels)) != len(labels)
+        or any(
+            not name or name in (".", "..") or Path(name).name != name
+            for name in labels
+        )
+    ):
+        raise ValueError(
+            "Require unique, nonempty adapter names without path components"
+        )
+    if n_samples < 1:
+        raise ValueError("Pass-at-k requires at least one sample")
 
     release = Release.load(dataset, inputs_root, dataset_sha256)
     rows = validation_rows(release, "val", limit=limit)
+    references = {row.candidate.candidate_id: _sample_reference(row) for row in rows}
     eval_inputs = EvaluationInputs()
     snapshot = model_snapshot(cache, model_id)
-    adapter = ModelAdapter.load(model_id, cache, contact_tool=True)
-    tokenizer = adapter.inputs.tokenizer
-
-    eos_ids: set[int] = set()
-    if tokenizer.eos_token_id is not None:
-        if isinstance(tokenizer.eos_token_id, int):
-            eos_ids.add(tokenizer.eos_token_id)
-        else:
-            eos_ids.update(int(x) for x in tokenizer.eos_token_id)
-    gen_cfg_path = snapshot / "generation_config.json"
-    if gen_cfg_path.exists():
-        raw_eos = json.loads(gen_cfg_path.read_text(encoding="utf-8")).get(
-            "eos_token_id"
-        )
-        if isinstance(raw_eos, int):
-            eos_ids.add(raw_eos)
-        elif isinstance(raw_eos, list):
-            eos_ids.update(int(x) for x in raw_eos)
-
-    base_model = AutoModelForImageTextToText.from_pretrained(
-        snapshot,
-        trust_remote_code=EVALUATION_MODEL_SPECS[model_id].trust_remote_code,
-        dtype=torch.bfloat16,
-        device_map={"": "cuda:0"},
-        local_files_only=True,
-        use_safetensors=True,
-    )
-    base_model.eval()
-
+    spec = EVALUATION_MODEL_SPECS[model_id]
+    sampling = {
+        "n": n_samples,
+        "temperature": temperature,
+        "top_p": top_p,
+        "top_k": top_k,
+        "seed": seed,
+        "max_new_tokens": max_new_tokens,
+    }
+    base_request = {
+        "schema_version": "event_vlm.transformers_pass_at_k.v1",
+        "engine": "transformers",
+        "model": spec.repo_id,
+        "revision": spec.revision,
+        "model_files_sha256": model_files_sha256(cache, model_id, None),
+        "dataset_sha256": dataset_sha256,
+        "split": "val",
+        "limit": limit,
+        "candidate_order_sha256": hashlib.sha256(
+            json.dumps(list(references)).encode()
+        ).hexdigest(),
+        "inputs": eval_inputs.model_dump(mode="json"),
+        "answer_format": "tool_call",
+        "enable_thinking": False,
+        "max_length": max_length,
+        "sampling": sampling,
+    }
     ks = tuple(k for k in (1, 2, 4, 8, 16) if k <= n_samples)
     all_summaries: dict[str, Any] = {}
     output_dir.mkdir(parents=True, exist_ok=True)
-
-    for label_name, adapter_dir in adapter_specs:
-        sub_out = output_dir / label_name
-        sub_out.mkdir(parents=True, exist_ok=True)
-        samples_path = sub_out / "samples.jsonl"
-        existing: dict[str, dict[str, Any]] = {}
-        if samples_path.exists():
-            for line in samples_path.read_text(encoding="utf-8").splitlines():
-                if line.strip():
-                    rec = json.loads(line)
-                    existing[rec["candidate_id"]] = rec
-
-        if len(existing) < len(rows):
-            backups = _apply_lora_inplace(base_model, adapter_dir)
-            started = perf_counter()
-            try:
-                with samples_path.open("a", encoding="utf-8") as fh:
-                    for idx, row in enumerate(rows):
-                        cid = row.candidate.candidate_id
-                        if cid in existing:
-                            continue
-                        chat = prepare_chat(
-                            row,
-                            "a1",
-                            for_training=False,
-                            show_upstream_kind=eval_inputs.show_upstream_kind,
-                            settings=eval_inputs.for_sport(row.sport),
-                        )
-                        encoded = adapter.encode(
-                            chat,
-                            release.media_root(row, for_training=False),
-                            max_length=max_length,
-                            contact_tool=True,
-                        )
-                        cand_seed = int.from_bytes(
-                            hashlib.sha256(f"{seed}\0{cid}".encode()).digest()[:4],
-                            "big",
-                        )
-                        texts = _decode_n_from_prefill(
-                            base_model,
-                            tokenizer,
-                            encoded.batch,
-                            n_samples=n_samples,
-                            temperature=temperature,
-                            top_p=top_p,
-                            top_k=top_k,
-                            max_new_tokens=max_new_tokens,
-                            eos_ids=eos_ids,
-                            seed=cand_seed,
-                        )
-                        rec = {
-                            "candidate_id": cid,
-                            "source": row.candidate.source,
-                            "gt_status": row.label.status,
-                            "gt_kind": row.label.kind,
-                            "gt_subtype": row.label.subtype,
-                            "samples": texts,
-                        }
-                        fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
-                        fh.flush()
-                        existing[cid] = rec
-                        if (idx + 1) % 50 == 0 or (idx + 1) == len(rows):
-                            elapsed = perf_counter() - started
-                            print(
-                                f"[{label_name}] {idx + 1}/{len(rows)} ({elapsed:.1f}s)",
-                                flush=True,
-                            )
-            finally:
-                _restore_lora_backups(base_model, backups)
-                torch.cuda.empty_cache()
-
-        ordered_rows = [existing[row.candidate.candidate_id] for row in rows]
-        summary = score_pass_at_k_rows(ordered_rows, ks=ks)
-        summary.update(
-            {
-                "model": model_id,
-                "adapter_name": label_name,
-                "adapter_dir": str(adapter_dir),
-                "dataset_sha256": dataset_sha256,
-                "engine": "transformers",
-                "sampling": {
-                    "n": n_samples,
-                    "temperature": temperature,
-                    "top_p": top_p,
-                    "top_k": top_k,
-                    "seed": seed,
-                    "max_new_tokens": max_new_tokens,
-                },
-            }
+    with (output_dir / ".pass-at-k.lock").open("a") as lock:
+        flock(lock, LOCK_EX | LOCK_NB)
+        runs = _prepare_adapter_runs(
+            output_dir, adapter_specs, model_id, base_request, references
         )
-        write_json_atomic(sub_out / "summary.json", summary)
-        all_summaries[label_name] = summary
-        print(
-            f"=== DONE [{label_name}] web_kind@16={summary['by_source'].get('web_annotation', {}).get('kind', {}).get('pass@16')} "
-            f"web_sub@16={summary['by_source'].get('web_annotation', {}).get('subtype', {}).get('pass@16')} ===",
-            flush=True,
-        )
+        runtime = None
+        for run in runs:
+            request_path = run.output / "run_request.json"
+            if not request_path.exists():
+                write_json_atomic(request_path, run.request)
 
-    write_json_atomic(output_dir / "all_summaries.json", all_summaries)
+            if len(run.saved) < len(rows):
+                if runtime is None:
+                    runtime = _load_transformers_model(snapshot, model_id, cache)
+                _write_missing_samples(
+                    run, rows, references, release, eval_inputs, *runtime
+                )
+            else:
+                with (run.output / "samples.jsonl").open("r+b") as handle:
+                    handle.truncate(run.complete_end)
+
+            ordered_rows = [run.saved[cid] for cid in references]
+            summary = score_pass_at_k_rows(ordered_rows, ks=ks)
+            name = run.output.name
+            summary.update(
+                {
+                    "model": model_id,
+                    "base_revision": spec.revision,
+                    "adapter_name": name,
+                    "adapter_dir": str(run.adapter),
+                    "dataset_sha256": dataset_sha256,
+                    "engine": "transformers",
+                    "sampling": sampling,
+                }
+            )
+            write_json_atomic(run.output / "summary.json", summary)
+            all_summaries[name] = summary
+            print(
+                f"=== DONE [{name}] web_kind@16={summary['by_source'].get('web_annotation', {}).get('kind', {}).get('pass@16')} "
+                f"web_sub@16={summary['by_source'].get('web_annotation', {}).get('subtype', {}).get('pass@16')} ===",
+                flush=True,
+            )
+
+        write_json_atomic(output_dir / "all_summaries.json", all_summaries)
     return all_summaries

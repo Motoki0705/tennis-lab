@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 
+from src.tennis_scene.analytics.ingest.match_reader import read_annotated_match
 from src.tennis_scene.analytics.ingest.score_adapter import read_scores
-from src.tennis_scene.analytics.ingest.v4_reader import read_v4
 from src.tennis_scene.analytics.point_outcome.evaluation import (
     Prediction,
     evaluate,
@@ -24,15 +24,13 @@ def test_split_gap_abstention_and_a_b_metrics_have_separate_denominators(
     tmp_path: Path,
 ) -> None:
     asset = make_ingest_fixture(tmp_path, full_match=True)
-    release = read_v4(
-        asset.root, manifest_sha256=asset.manifest_sha256, verify_scene_exports=False
-    )
-    video = read_scores(release, asset.projects, asset.resolver())
+    release = read_annotated_match(asset.root, manifest_sha256=asset.manifest_sha256)
+    video = read_scores(release, asset.match_directory, asset.resolver())
     predictions = {}
     truth = {}
     splits = ("train", "val")
     for index, scored in enumerate(video.clips):
-        clip = scored.v4
+        clip = scored.annotated_clip
         truth[clip.clip_id] = GroundTruthPoint(
             terminal_cause=(
                 "out_long" if index == 1 else "unknown" if index == 4 else "net_error"
@@ -66,7 +64,7 @@ def test_split_gap_abstention_and_a_b_metrics_have_separate_denominators(
             "point",
             scored.match_point_key,
             "rule-v1",
-            "oracle_v4",
+            "annotation_oracle",
             "0" * 64,
             {},
             outcome,
@@ -74,13 +72,13 @@ def test_split_gap_abstention_and_a_b_metrics_have_separate_denominators(
 
     report = evaluate(
         video,
-        {"oracle_v4": predictions},
+        {"annotation_oracle": predictions},
         splits,
         GroundTruth("0" * 64, "fixture", truth),
     )
     assert {row["clip_id"] for row in report["rows"]} == predictions.keys()
     combined = report["metrics"]["overall"]
-    points = combined["point_outcome"]["oracle_v4"]
+    points = combined["point_outcome"]["annotation_oracle"]
     assert points["point_count"] == 6
     assert points["cause_by_label"]["net_error"]["tp"] == 1
     assert points["cause_by_label"]["net_error"]["fn"] == 3
@@ -91,13 +89,13 @@ def test_split_gap_abstention_and_a_b_metrics_have_separate_denominators(
     assert points["terminal_time"]["missing_reference_count"] == 1
     assert points["terminal_time"]["paired_count"] == 1
     assert points["terminal_time"]["absolute_error_frames"]["median"] == 3
-    high = combined["point_outcome_high_confidence"]["oracle_v4"]
+    high = combined["point_outcome_high_confidence"]["annotation_oracle"]
     assert high["point_count"] == 5
     assert high["cause_macro_f1"] == 0.4
     assert high["winner_side"]["reference_count"] == 5
     a_scores, b_scores = (
         combined["score_chain"]["A"],
-        combined["score_chain"]["B/oracle_v4"],
+        combined["score_chain"]["B/annotation_oracle"],
     )
     assert a_scores["P0"]["after_score"]["correct"] == 2
     assert a_scores["P2"]["after_score"]["correct"] == 6
@@ -139,11 +137,11 @@ def test_terminal_error_quantiles_use_absolute_offsets_in_each_timebase() -> Non
 
 def test_wrong_emitted_counts_propagate_until_an_anchor(tmp_path: Path) -> None:
     asset = make_ingest_fixture(tmp_path, full_match=True)
-    release = read_v4(asset.root, manifest_sha256=asset.manifest_sha256)
-    video = read_scores(release, asset.projects, asset.resolver())
+    release = read_annotated_match(asset.root, manifest_sha256=asset.manifest_sha256)
+    video = read_scores(release, asset.match_directory, asset.resolver())
     predictions = {}
     for index, scored in enumerate(video.clips):
-        clip_id = scored.v4.clip_id
+        clip_id = scored.annotated_clip.clip_id
         score = scored.confirmed
         assert score is not None
         # One wrong winner, a subsequent correct one, then a missing winner.
@@ -162,14 +160,14 @@ def test_wrong_emitted_counts_propagate_until_an_anchor(tmp_path: Path) -> None:
             "point",
             scored.match_point_key,
             "rule-v1",
-            "oracle_v4",
+            "annotation_oracle",
             "0" * 64,
             {},
             outcome,
         )
 
-    result = evaluate(video, {"oracle_v4": predictions}, ("train", "val", "test"), None)
-    policies = result["metrics"]["overall"]["score_chain"]["B/oracle_v4"]
+    result = evaluate(video, {"annotation_oracle": predictions}, ("train", "val", "test"), None)
+    policies = result["metrics"]["overall"]["score_chain"]["B/annotation_oracle"]
     assert policies["P0"]["wrong_emitted_after_streak_lengths"] == [2]
     assert policies["P0"]["non_exact_after_streak_lengths"] == [8]
     assert policies["P2"]["non_exact_after_streak_lengths"] == [3]

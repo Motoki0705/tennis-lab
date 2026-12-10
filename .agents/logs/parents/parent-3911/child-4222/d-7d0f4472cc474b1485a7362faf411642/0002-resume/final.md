@@ -1,0 +1,5 @@
+Open WebUI が起動待ちの55秒を超えたため、初回の GPU ジョブは推論前に終了しました。Open WebUI と gateway を先に起動し、両方の応答を確認したうえで、同じコミットの実機検証を再投入しました。 [#4222 の進捗](https://github.com/Motoki0705/tennis-lab/issues/4222#issuecomment-7587309637)
+
+push 前の規約テストは272件、268.88秒で合格しました。Web A1 の1件では、添付とデータセットの両経路で、学習プロンプトの本文、17フレーム・640×360のRGB、表示時刻、vLLM に渡す動画データが一致しました。4モデルでの会話、token ID、ブラウザのエラー表示は再投入したジョブで確認します。 [CPUでの照合結果](https://github.com/Motoki0705/tennis-lab/blob/b7de6c3281910275a7e8f5db27fa8754c66d1499/outputs/event_vlm/serving/issue-4222/web-parity-cpu.json)
+
+PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"queue","job_ids":["0-8203091329513643450_2026-12-10T13-17-50-486356549Z_679240_i4222-openwebui-video-chat.job"]},"pr":null,"head":"b7de6c3281910275a7e8f5db27fa8754c66d1499","verification":[{"status":"passed","summary":"対象HEADで単体・メディア結合テスト342件、pre-commit、push前の規約テスト272件に合格。Web A1 1件で添付とデータセットの本文・17フレームのRGB・時刻・動画データが一致。"},{"status":"failed","summary":"初回GPUジョブはOpen WebUIの起動待ち55秒で推論前に終了。"},{"status":"not_run","summary":"Open WebUIとgatewayを事前起動し、同じHEADのvLLM実機検証を再投入済み。"}]}

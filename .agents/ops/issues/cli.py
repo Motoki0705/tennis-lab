@@ -15,6 +15,7 @@ import argparse
 import copy
 import json
 import re
+import shlex
 import subprocess
 import sys
 import time
@@ -624,7 +625,22 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(result, ensure_ascii=False, sort_keys=True, indent=2))
         return code
     except (ValueError, OSError, subprocess.TimeoutExpired) as exc:
-        print(f"issue-format: {exc}", file=sys.stderr)
+        if args.command != "render":
+            print(f"issue-format: {exc}", file=sys.stderr)
+            return 2
+        result = {
+            "error": "invalid_issue_spec",
+            "reason": f"issue-format: {exc}",
+            "applied": "none",
+            "repair": "該当する項目を修正し、spec のJSONオブジェクトを1個渡す。",
+            "next_actions": [{
+                "purpose": "修正した入力から子Issueの下書きを検査する。",
+                "shell": shlex.join(["tl", "issues", "render", "--spec", args.spec]),
+            }],
+        }
+        if isinstance(exc, json.JSONDecodeError):
+            result["facts"] = {"line": exc.lineno, "column": exc.colno}
+        print(json.dumps(result, ensure_ascii=False), file=sys.stderr)
         return 2
 
 

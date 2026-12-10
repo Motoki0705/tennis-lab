@@ -115,7 +115,8 @@ def _verified_timeline(
     return timeline
 
 
-def _pts_index(frame: VideoFrame, clock: FrameClock, size: Size) -> int:
+def decoded_frame_index(frame: VideoFrame, clock: FrameClock, size: Size) -> int:
+    """Return the physical index of a decoded frame on the declared PTS grid."""
     if (
         frame.pts is None
         or frame.time_base is None
@@ -170,7 +171,7 @@ def _encode_cut_points(
             stream.codec_context.sample_aspect_ratio = source_stream.sample_aspect_ratio
         count = 0
         for index, frame in enumerate(reader.decode(source_stream)):
-            if _pts_index(frame, source_clock, view.size) != index:
+            if decoded_frame_index(frame, source_clock, view.size) != index:
                 raise ValueError(
                     f"Source frame/PTS discontinuity in {source} at {index}"
                 )
@@ -453,6 +454,19 @@ def materialize_view(
     return windows
 
 
+def iter_presentation_frames(
+    path: Path, timeline: Timeline, indices: tuple[int, ...]
+) -> Generator[VideoFrame, None, None]:
+    if not indices or tuple(sorted(set(indices))) != indices:
+        raise ValueError("Selected presentation frames must be sorted and unique")
+    wanted = set(indices)
+    for index, frame in enumerate(
+        decode_range(path, timeline, indices[0], indices[-1] + 1), start=indices[0]
+    ):
+        if index in wanted:
+            yield frame
+
+
 def iter_selected_frames(
     path: Path,
     view: WindowView,
@@ -462,15 +476,8 @@ def iter_selected_frames(
 ) -> Generator[VideoFrame, None, None]:
     """Decode the selected original-grid offsets from the saved window."""
     if isinstance(view.window_clock, PresentationClock):
-        if not indices or tuple(sorted(set(indices))) != indices:
-            raise ValueError("Selected presentation frames must be sorted and unique")
         timeline = _verified_timeline(path, view.window_clock, view.size, total_frames)
-        wanted_indices = set(indices)
-        for index, frame in enumerate(
-            decode_range(path, timeline, indices[0], indices[-1] + 1), start=indices[0]
-        ):
-            if index in wanted_indices:
-                yield frame
+        yield from iter_presentation_frames(path, timeline, indices)
         return
     with av.open(str(path)) as reader:
         stream = _video_stream(reader)
@@ -485,7 +492,7 @@ def iter_selected_frames(
         previous: int | None = None
         for decoded in reader.decode(stream):
             frame = cast(VideoFrame, decoded)
-            index = _pts_index(frame, clock, view.size)
+            index = decoded_frame_index(frame, clock, view.size)
             if not 0 <= index < total_frames or (
                 previous is not None and index != previous + 1
             ):

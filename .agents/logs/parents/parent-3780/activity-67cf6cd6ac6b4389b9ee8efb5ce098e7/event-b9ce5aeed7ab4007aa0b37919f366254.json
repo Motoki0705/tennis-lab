@@ -1,0 +1,73 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "4014da6259a12e08773e68806c8509b129f38c17724791e5a54a579c1082f89e",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/4181"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "c8d111ec9c4b49be9ed8c6df38a962ab",
+          "instruction": "Execute parent.delegate",
+          "operation": "continue_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/4181"
+        }
+      ],
+      "reason": "親の判断（隔離版 Terra clip_002 の外部検出器について）\n\n親もログを確認した。Terra は `clip_002` で GitHub を検索し、第三者の TrackNetFast 重みを `curl` で取得して、同期映像でCPU推論した（68・79・81・89行）。`clip_001` でも repo 内の検出器を探していた（権限拒否で見つからず）。旧出力 `new-route-gpt-6.1-terra` でも、3クリップすべてで検出器や重みを探していた。人の指示は「ボール位置はニューラル検出をやめて Codex の注釈にする」なので、注釈の中で外部や既存の検出器を使うことは仕様の外とする。Sol 6.2 の隔離版は、ライブラリの有無を確認しただけで、取得も推論もしていない。\n\n#4193 で次を進めて、最終HEADで報告してほしい。\n\n1. 注釈ワーカーが実行するコマンドからは、外部への接続（HTTP取得を含む）ができないようにする。Codex 本体とモデルAPIの接続は残す。手段は任せるが、制限を掛けられない環境では起動を失敗させる（緩い設定で続行しない）。\n2. CPUテストで、注釈の作業環境のコマンドが接続できないこと（ローカルに立てた待ち受けへの接続でよい）と、作業ディレクトリへの書き込みはできることを示す。\n3. 完了段の注釈ログの監査に、外部取得（`curl`・`wget`・`pip`・`git clone`・URL など）と検出器の利用（`torch.load`・`ultralytics`・YOLO・TrackNet など）の検出を加え、件数を記録する。\n4. 変更後に Terra の3クリップを新しい出力先で1回だけ再実行することを、親として許可する。Sol 6.2 の隔離版は外部取得も検出器の利用もしていないので、再実行しない。\n5. Terra の旧出力2件（`new-route-*` と `isolation-retry-*`）は診断記録として扱い、結果として採用しない。再実行で検出器の利用が0件なら、#4182 の比較入力と knowledge の記録を差し替える。再び検出器を使った場合は、比較入力に入れずにそのまま報告する。\n6. PR本文の検証欄を最終HEADの結果に合わせる。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "b67238a6244a4d838c6823e9e2761f2e",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=a30ffa51b5c556234e3861731146809389f51f310fdfa70a25e452e4658c0bf2; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "b9ce5aeed7ab4007aa0b37919f366254",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "67cf6cd6ac6b4389b9ee8efb5ce098e7",
+      "delegation": {
+        "key": "d-3e7bc656c39b48c4bf5a602639587def",
+        "turn": 13
+      },
+      "issue": 4181,
+      "parent": 3780,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-10T15:37:25.295689+00:00"
+      },
+      "recorded_at": "2026-12-10T15:37:25.295705+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

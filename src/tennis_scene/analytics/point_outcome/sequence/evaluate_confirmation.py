@@ -1,4 +1,4 @@
-"""Evaluate whole-match confirmation on the pinned Meiji V6 observations."""
+"""Evaluate whole-match confirmation on pinned match observations."""
 
 from __future__ import annotations
 
@@ -13,9 +13,11 @@ from tempfile import TemporaryDirectory
 from time import perf_counter
 from typing import Any
 
+from src.tennis_scene.analytics.export import json_export_sha256
+from src.tennis_scene.analytics.ingest.annotation import SPLITS
 from src.tennis_scene.analytics.ingest.input_files import json_object
-from src.tennis_scene.analytics.ingest.v4_reader import SPLITS
-from src.tennis_scene.analytics.outcome_gt.vocabulary import TERMINAL_GT_SHA256
+from src.tennis_scene.analytics.player_observations.candidates import build_observations
+from src.tennis_scene.analytics.player_observations.inputs import FrozenInputs
 from src.tennis_scene.analytics.point_outcome.inputs import digest_json
 from src.tennis_scene.analytics.point_outcome.sequence.confirmation_metrics import (
     ADOPTION_RULE,
@@ -38,10 +40,10 @@ from src.tennis_scene.analytics.point_outcome.sequence.lattice import (
     Lattice,
     reachability,
 )
-from src.tennis_scene.analytics.point_outcome.sequence.meiji import (
-    MeijiObservations,
-    read_meiji_observations,
-    read_meiji_references,
+from src.tennis_scene.analytics.point_outcome.sequence.match import (
+    MatchObservations,
+    read_match_observations,
+    read_match_references,
 )
 from src.tennis_scene.analytics.point_outcome.sequence.opening import first_server_as_a
 from src.tennis_scene.analytics.point_outcome.sequence.perturbations import (
@@ -54,7 +56,6 @@ from src.tennis_scene.analytics.point_outcome.sequence.perturbations import (
 from src.tennis_scene.analytics.point_outcome.sequence.player_evidence import (
     project_player_evidence,
 )
-from src.tennis_scene.analytics.point_outcome.sequence.projection import PLAYER_PINS
 from src.tennis_scene.analytics.point_outcome.sequence_settings import (
     ONE_POINT_PER_CLIP_INFEASIBLE,
     SequenceRules,
@@ -62,7 +63,6 @@ from src.tennis_scene.analytics.point_outcome.sequence_settings import (
 )
 from src.tennis_scene.pipeline.provenance.source_identity import source_commit
 from src.utils.configuration import PathResolver
-from src.utils.inference_benchmark_inputs import read_pinned_json
 
 Row = dict[str, Any]
 
@@ -93,7 +93,7 @@ def _compact_graph(graph: JointGraph, layers: Layers) -> JointGraph:
 
 def _infer_condition(
     root: Path,
-    original: MeijiObservations,
+    original: MatchObservations,
     fixed: Row,
     case: Condition,
     mode: TerminalMode,
@@ -161,7 +161,7 @@ def _score_condition(
     match: MatchInput,
     references: References,
     splits: frozenset[str],
-    reference_v1: References | None,
+    review_baseline: References | None,
 ) -> None:
     with path.open("rb") as stream:
         graph = pickle.load(stream)
@@ -173,9 +173,9 @@ def _score_condition(
             row["holds"] = [reason]
     receipt["splits"] = scores
     receipt["point_status"] = point_status
-    if reference_v1 is not None:
-        prior, _ = score_match(graph, layers, match, reference_v1, splits=splits)
-        receipt["M3_v1"] = {split: prior[split]["M3"] for split in splits}
+    if review_baseline is not None:
+        prior, _ = score_match(graph, layers, match, review_baseline, splits=splits)
+        receipt["M3_review_baseline"] = {split: prior[split]["M3"] for split in splits}
     resources = receipt["resources"]
     resources["peak_rss_kib"] = max(
         resources["peak_rss_kib"], resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
@@ -242,12 +242,17 @@ def _terminal_reference_summary(references: References, splits: frozenset[str]) 
     }
 
 
+def _load_player_document(root: Path, manifest_sha256: str) -> Row:
+    frozen = FrozenInputs.read(root, manifest_sha256)
+    document: Row = build_observations(frozen, frozen.identity("match_default"), opening_a_end=1)
+    return document
+
+
 def run_evaluation(
     *,
     root: Path,
     resolver: PathResolver,
-    players: Path,
-    terminal_reference: tuple[Path, str],
+    terminal_reference_sha256: str,
     terminal_modes: Sequence[TerminalMode],
     requested_splits: Sequence[str],
     candidate: str,
@@ -276,9 +281,9 @@ def run_evaluation(
     )
 
     started = perf_counter()
-    player_pin = PLAYER_PINS["match_default"]
-    fixed = read_pinned_json(players, player_pin)
-    original = read_meiji_observations(root, boundaries="observed", opening="unknown")
+    original = read_match_observations(root, boundaries="observed", opening="unknown")
+    fixed = _load_player_document(root, original.release.manifest_sha256)
+    player_pin = json_export_sha256(fixed)
     observation_load_seconds = perf_counter() - started
     modes = {}
     condition_pins: dict[str, Row] = {}
@@ -293,18 +298,16 @@ def run_evaluation(
                 )
         # The pinned references are opened after all inference in the registered batch.
         started = perf_counter()
-        references = read_meiji_references(
+        references = read_match_references(
             root,
             original,
             resolver=resolver,
             first_server_is_a=True,
-            terminal_reference=terminal_reference,
+            terminal_reference_sha256=terminal_reference_sha256,
         )
-        reference_v1 = None
-        if references.audit["terminal_gt_sha256"] != TERMINAL_GT_SHA256:
-            reference_v1 = read_meiji_references(
-                root, original, resolver=resolver, first_server_is_a=True,
-            )
+        review_baseline = read_match_references(
+            root, original, resolver=resolver, first_server_is_a=True, through_review=1,
+        )
         reference_load_seconds = perf_counter() - started
         for mode in terminal_modes:
             conditions = {}
@@ -313,7 +316,7 @@ def run_evaluation(
                 scoring_seconds = _run_isolated(
                     _score_condition, f"Scoring for {mode}/{case.label}",
                     path, original.match, references, splits,
-                    reference_v1 if case == CONTROL else None,
+                    review_baseline if case == CONTROL else None,
                 )
                 with path.open("rb") as stream:
                     receipt = pickle.load(stream)
@@ -350,11 +353,12 @@ def run_evaluation(
             **original.pins,
             "c16": player_pin,
             "conditions": condition_pins,
-            **({"terminal_gt_v1_sha256": TERMINAL_GT_SHA256} if reference_v1 is not None else {}),
+            "terminal_gt_initial_review_sha256": review_baseline.audit["terminal_gt_sha256"],
             **{
                 name: references.audit[name]
                 for name in (
-                    "v4_manifest_sha256",
+                    "reconstruction_manifest_sha256",
+                    "evaluation_splits_sha256",
                     "projects_sha256",
                     "terminal_gt_sha256",
                     "serve_observations_sha256",

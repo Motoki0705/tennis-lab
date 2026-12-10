@@ -43,7 +43,7 @@ def test_explicit_search_adoption_records_path_and_joins_by_external_id(tmp_path
     command(tmp_path, "kg_validate.py")
     assert not (tmp_path / "Papers").exists()  # Discovery/validation alone never adopts.
     command(tmp_path, "kg_papers.py", "--id", "paper-2024-selected-b", "--tasks", "plcs", "--from-search", "search-fixture-comparison-depth2", "--citation-id", ids["B"])
-    note = tmp_path / "Papers/paper-2024-selected-b/paper.md"
+    note = tmp_path / "Papers/human/paper-2024-selected-b/paper.md"
     data = metadata(note)
     assert data["title"] == "Fixture B"
     assert data["source"] == "https://example.org/fixture-b"
@@ -52,7 +52,8 @@ def test_explicit_search_adoption_records_path_and_joins_by_external_id(tmp_path
     for token in ("search-fixture-comparison-depth2", "Fixture A", ids["A"], "ref-1", "comparison", "foundation", "Section 3, paragraph 1", "ref-6"):
         assert token in data["reason"]
     assert {p.name for p in note.parent.iterdir()} == {"paper.md"}
-    assert {p.name for p in (tmp_path / "Papers").iterdir()} == {"paper-2024-selected-b"}
+    assert {p.name for p in (tmp_path / "Papers").iterdir()} == {"human"}
+    assert {p.name for p in (tmp_path / "Papers/human").iterdir()} == {"paper-2024-selected-b"}
     monkeypatch.syspath_prepend(str(SCRIPTS))
     monkeypatch.setenv("KNOWLEDGE_DIR", str(tmp_path))
     citations = importlib.import_module("kg_citations")
@@ -62,7 +63,7 @@ def test_explicit_search_adoption_records_path_and_joins_by_external_id(tmp_path
     assert before == {p.relative_to(tmp_path): p.read_bytes() for p in (tmp_path / "citation_map").rglob("*.md")}
     duplicate = command(tmp_path, "kg_papers.py", "--id", "paper-2024-alias-b", "--tasks", "plcs", "--title", "Alias B", "--authors", "Author", "--source", "https://example.org/alias-b", "--summary", "Alias", "--reason", "Research question", "--external-id", "arxiv=2401.00002v4", check=False)
     assert duplicate.returncode == 2 and "duplicate literature" in duplicate.stderr
-    assert not (tmp_path / "Papers/paper-2024-alias-b").exists()
+    assert not (tmp_path / "Papers/human/paper-2024-alias-b").exists()
 
 
 def test_adoption_rejects_unreached_and_unknown_evidence_before_writing(tmp_path: Path) -> None:
@@ -84,7 +85,7 @@ def test_adoption_rejects_unreached_and_unknown_evidence_before_writing(tmp_path
 def test_comparison_search_adopts_an_unexpanded_foundation_with_all_decisions(tmp_path: Path) -> None:
     ids = seed(tmp_path)
     command(tmp_path, "kg_papers.py", "--id", "paper-2024-selected-c", "--tasks", "plcs", "--from-search", "search-fixture-comparison-depth2", "--citation-id", ids["C"])
-    data = metadata(tmp_path / "Papers/paper-2024-selected-c/paper.md")
+    data = metadata(tmp_path / "Papers/human/paper-2024-selected-c/paper.md")
     assert data["title"] == "Fixture C" and data["external_ids"] == {"doi": "10.5555/fixture-c"}
     paths = data["reason"].splitlines()[1:]
     assert len(paths) == 2
@@ -100,7 +101,7 @@ def test_comparison_search_adopts_an_unexpanded_foundation_with_all_decisions(tm
 def test_adoption_records_every_citing_paper_within_the_search(tmp_path: Path, search_suffix: str, sources: list[str]) -> None:
     ids = seed(tmp_path)
     command(tmp_path, "kg_papers.py", "--id", "paper-2024-selected-d", "--tasks", "plcs", "--from-search", f"search-fixture-{search_suffix}", "--citation-id", ids["D"], "--summary", "Human-provided summary of the unread fixture D.")
-    paths = metadata(tmp_path / "Papers/paper-2024-selected-d/paper.md")["reason"].splitlines()[1:]
+    paths = metadata(tmp_path / "Papers/human/paper-2024-selected-d/paper.md")["reason"].splitlines()[1:]
     assert len(paths) == len(sources)
     for source, line in zip(sources, paths, strict=True):
         assert f"Fixture {source} ({ids[source]})" in line
@@ -121,7 +122,7 @@ def test_conflicting_external_ids_fail_registration_and_the_knowledge_gate(tmp_p
     assert not (tmp_path / "Papers").exists()
     # Preexisting hand-edited Papers metadata must be rejected by the same rule.
     data = metadata(tmp_path / f"citation_map/papers/{ids['B']}.md")
-    note = tmp_path / "Papers/paper-2024-conflicting-b/paper.md"
+    note = tmp_path / "Papers/human/paper-2024-conflicting-b/paper.md"
     note.parent.mkdir(parents=True)
     registered = {key: data[key] for key in ("title", "year", "authors", "source", "summary", "external_ids")}
     registered.update(id="paper-2024-conflicting-b", type="paper", tasks=["plcs"], reason="Research question")

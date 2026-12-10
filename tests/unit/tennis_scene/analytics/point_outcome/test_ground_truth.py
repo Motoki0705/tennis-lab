@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from argparse import Namespace
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -7,12 +8,16 @@ from typing import Any
 import pytest
 
 from src.tennis_scene.analytics.ingest.score_adapter import ScoredVideo
-from src.tennis_scene.analytics.point_outcome.__main__ import main
-from src.tennis_scene.analytics.point_outcome.ground_truth import load_ground_truth
+from src.tennis_scene.analytics.point_outcome import __main__ as outcome_cli
+from src.tennis_scene.analytics.point_outcome.ground_truth import (
+    GroundTruth,
+    MatchGroundTruth,
+)
 from tests.support.tennis_scene.analytics_ingest import (
     digest,
     write_json,
 )
+from tests.support.tennis_scene.analytics_outcome_gt import load_ground_truth
 
 
 def test_loader_keeps_unknown_as_covered_gt_row_and_checks_file_digest(
@@ -40,7 +45,7 @@ def test_loader_keeps_unknown_as_covered_gt_row_and_checks_file_digest(
         load_ground_truth(file, video, expected_sha256=checksum)
 
 
-def test_pinned_reviewed_reference_requires_v2_opt_in_and_preserves_conflict_reason(
+def test_pinned_reviewed_reference_requires_correction_opt_in_and_preserves_conflict_reason(
     tmp_path: Path, gt_inputs: tuple[ScoredVideo, dict[str, Any]],
 ) -> None:
     video, data = gt_inputs
@@ -52,7 +57,7 @@ def test_pinned_reviewed_reference_requires_v2_opt_in_and_preserves_conflict_rea
         reviewer="human:fixture",
         review_conflict={"reason": reason, "status": "pending_human_review"},
     )
-    path = tmp_path / "terminal-cause-v2.json"
+    path = tmp_path / "reviewed-terminal-cause.json"
     write_json(path, data)
     checksum = digest(path)
     with pytest.raises(ValueError, match="schema, version, or input pins"):
@@ -62,7 +67,7 @@ def test_pinned_reviewed_reference_requires_v2_opt_in_and_preserves_conflict_rea
     assert reviewed.review_conflicts == {unknown["clip_id"]: reason}
 
 
-def test_only_v2_human_corrections_can_cite_excluded_v4_contacts(
+def test_only_accepted_human_corrections_can_cite_excluded_annotated_contacts(
     tmp_path: Path, gt_inputs: tuple[ScoredVideo, dict[str, Any]],
 ) -> None:
     video, data = gt_inputs
@@ -70,15 +75,15 @@ def test_only_v2_human_corrections_can_cite_excluded_v4_contacts(
     label = data["points"][0]
     deciding_id = label["deciding_contact_event_id"]
     events = tuple(
-        replace(event, adopted_in_v4=False, in_point=False)
+        replace(event, adopted=False, in_point=False)
         if event.source_event_id == deciding_id else event
-        for event in first.v4.events
+        for event in first.annotated_clip.events
     )
-    video = replace(video, clips=(replace(first, v4=replace(first.v4, events=events)), *remaining))
+    video = replace(video, clips=(replace(first, annotated_clip=replace(first.annotated_clip, events=events)), *remaining))
     path = tmp_path / "review.json"
     label.update(provenance="human_corrected", reviewer="human:fixture")
     write_json(path, data)
-    with pytest.raises(ValueError, match="Unknown or incompatible V4 event ID"):
+    with pytest.raises(ValueError, match="Unknown or incompatible annotated event ID"):
         load_ground_truth(path, video, expected_sha256=digest(path))
 
     data["version"] = 2
@@ -88,7 +93,7 @@ def test_only_v2_human_corrections_can_cite_excluded_v4_contacts(
 
     label["provenance"] = "human_reviewed"
     write_json(path, data)
-    with pytest.raises(ValueError, match="Unknown or incompatible V4 event ID"):
+    with pytest.raises(ValueError, match="Unknown or incompatible annotated event ID"):
         load_ground_truth(path, video, expected_sha256=digest(path), accepted_versions=(2,))
 
 
@@ -136,7 +141,7 @@ def test_loader_checks_the_service_transition(
         return
 
     first = load_ground_truth(path, video, expected_sha256=checksum).points[
-        "video_000/clip_009"
+        "match_001/clip_009"
     ]
     assert [
         (attempt.serve_number, attempt.replay_index, attempt.result)
@@ -155,43 +160,27 @@ def test_loader_rejects_unfrozen_file_by_default(
         load_ground_truth(file, video)
 
 
-def test_cli_rejects_an_explicit_alternate_gt_pin(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+def test_cli_checks_the_composed_outcome_pin(
+    tmp_path: Path, gt_inputs: tuple[ScoredVideo, dict[str, Any]], monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    labels = tmp_path / "synthetic-labels.json"
-    projects = tmp_path / "projects.json"
-    write_json(labels, {})
-    write_json(projects, {})
-    assert (
-        main(
-            [
-                "evaluate",
-                "--scope",
-                "full",
-                "--data-root",
-                str(tmp_path),
-                "--benchmark",
-                str(tmp_path),
-                "--projects",
-                str(projects),
-                "--terminal-gt",
-                str(labels),
-                "--terminal-gt-sha256",
-                digest(labels),
-            ]
-        )
-        == 1
-    )
-    assert "differs from the frozen Meiji pin" in capsys.readouterr().err
+    video, _ = gt_inputs
+    composed = MatchGroundTruth(GroundTruth("a" * 64, "fixture protocol", {}), {}, "c" * 64)
+    monkeypatch.setattr(outcome_cli, "load_match_ground_truth", lambda *args, **kwargs: composed)
+    args = Namespace(match_directory=tmp_path / "match_001", terminal_gt_sha256="b" * 64)
+    with pytest.raises(ValueError, match="differs from the composed match outcomes"):
+        outcome_cli._match_references(args, video)
+    args.terminal_gt_sha256 = "a" * 64
+    assert outcome_cli._match_references(args, video) is composed
 
 
 @pytest.mark.parametrize(
     ("field", "invalid", "message"),
     [
         ("winner_team", "B", "winner disagrees"),
+        ("winner_team", None, "winner disagrees"),
         ("winner_side", True, "court side"),
-        ("terminal_event_id", "e008", "Unknown or incompatible V4 event"),
-        ("terminal_time_s", 2.0, "V4 timeline"),
+        ("terminal_event_id", "e008", "Unknown or incompatible annotated event"),
+        ("terminal_time_s", 2.0, "annotation timeline"),
         ("terminal_cause", "unknown", "undetermined_reason"),
         ("match_point_key", None, "Point identity"),
         ("reviewer", "ai:fixture", "review provenance"),
@@ -232,7 +221,7 @@ def test_loader_rejects_gt_pinned_to_another_release(
     tmp_path: Path, gt_inputs: tuple[ScoredVideo, dict[str, Any]]
 ) -> None:
     video, data = gt_inputs
-    data["inputs"]["v4_manifest_sha256"] = "4" * 64
+    data["inputs"]["match_manifest_sha256"] = "4" * 64
     file = tmp_path / "synthetic-labels.json"
     write_json(file, data)
     with pytest.raises(ValueError, match="input pins differ"):

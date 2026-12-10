@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 from typing import TYPE_CHECKING, Any
 
+from parent import command_attempt
 from parent.github import GitHub
 from parent.policy import nonempty, number, object_value
 
@@ -113,6 +114,10 @@ def setup(
 ) -> dict[str, Any]:
     snapshot = api.snapshot(owner, project_number)
     writable(snapshot)
+    for connection in ("fields", "views"):
+        command_attempt.verify_project_creations(
+            connection, {node["id"] for node in snapshot[connection]}
+        )
     plan = setup_plan(snapshot)
     if any(action.get("columns") for action in plan):
         nonempty(snapshot["project"]["owner"].get("login"), "Project owner login")
@@ -521,6 +526,9 @@ def sync(
     spec: dict[str, Any],
 ) -> dict[str, Any]:
     observation = observe(gh, api, parent, owner, project_number)
+    command_attempt.verify_project_creations(
+        "items", {item["id"] for item in observation["snapshot"]["items"]}
+    )
     plan = sync_plan(observation, parent, event, spec)
     if apply and plan:
         latest = observe(gh, api, parent, owner, project_number)

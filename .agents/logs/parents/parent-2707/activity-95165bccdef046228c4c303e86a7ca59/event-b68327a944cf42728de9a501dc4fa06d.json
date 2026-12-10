@@ -1,0 +1,65 @@
+{
+  "record": {
+    "data": {
+      "basis": [],
+      "evaluation": "continue",
+      "inputs": [
+        "43e1b299c96e41558d56f05f5c8bb7a8"
+      ],
+      "next_actions": [
+        {
+          "actor": "worker",
+          "conditions": "演算の意味を変えない。INT8・FP8、fallback、単フレーム化を使わない。queue 経由で i2707-trt- を付け、1 job 30分以内、合計 GPU 2時間まで。PR は作らない",
+          "expected_result": "原因の層と根拠、各回の parity 結果、合格した engine と設定、または不合格の記録",
+          "id": "74bd427df0fa4b29a98f95d0bbe66bc1",
+          "instruction": "primary の b4948eb4 を取り込み、層ごとの出力比較で TAQ の非有限値と MeMOTR の誤差の発生箇所を特定する。特定した層の精度を FP32 に固定して各モデル2回まで再構築し、交差を含む連続入力で parity を確かめる",
+          "operation": "continue_ai",
+          "summary": "assets: TRT16 の不一致の原因を層ごとに特定し、FP32 固定で各モデル2回まで修正を試す",
+          "target": "assets"
+        }
+      ],
+      "reason": "GPU の確認で、PT16 は両モデルとも1系列を最後まで処理し、CPU での再採点も一致した。GPU FP32 との IoU P05 は TAQ 0.998857、MeMOTR 0.994368、ピーク VRAM 増分は 0.8〜0.9 GiB だった。TRT16 は両モデルとも構築できたが、TAQ は非有限の logit で停止し、MeMOTR は IoU P05 0.949 で一致基準 0.98 に届かなかった。Issue は変換故障を Pareto 候補から外すことを求めるが、MSDA と状態更新を FP32 に保つ今の方針の延長で、特定した層を FP32 に固定すれば直る可能性がある。そこで、回数を限った原因調査を、ONNX と TRT を作った assets に任せる。PT16 の全件 job は primary に別途指示する。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "0a32d038825949da866944b14abef33e",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.decide; artifact=decision spec; content_sha256=37985d3292108298737730893dcce52bd4798c6520c7f8673d0839dc8708d08b; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "b68327a944cf42728de9a501dc4fa06d",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "95165bccdef046228c4c303e86a7ca59",
+      "delegation": null,
+      "issue": null,
+      "parent": 2707,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-02T05:55:26.391263+00:00"
+      },
+      "recorded_at": "2026-12-02T05:55:26.391283+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

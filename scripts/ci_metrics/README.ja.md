@@ -7,7 +7,7 @@ CPU対象を計画・観測する道具です。CIは[分割と完全性照合](
 登録表で選択し、runnerでの明示除外はありません。CIとローカル計測は `spin test -q --no-cov --dist=worksteal`、
 worker数の明示（ローカル既定2、CIは[分割設定](sharding.ja.md)参照）、native thread各1、CUDA不可視、`--durations=50 --durations-min=1`、JUnitを使います。
 
-pytestのstdout/stderrはjobログへ転送し、`pytest.log`にも保存します。既存の`ci_watch`が失敗nodeidとsetup例外を識別できます。出力pipeが閉じた場合はlauncherを失敗にし、テストのprocess groupを停止します。
+pytestのstdout/stderrはjobログへ転送し、`pytest.log`にも保存します。出力pipeが閉じた場合はlauncherを失敗にし、テストのprocess groupを停止します。
 
 
 ## レーン登録表と計画

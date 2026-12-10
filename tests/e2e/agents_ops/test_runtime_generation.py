@@ -182,24 +182,12 @@ def _run(
             os.close(guard)
 
 
-def _memory(repo: Path) -> Path:
-    memory = repo / ".agents/memory"
-    for name in ("decision", "environment", "gotcha", "workflow"):
-        (memory / name).mkdir(parents=True)
-    skill = repo / ".agents/skills/memory/SKILL.md"
-    skill.parent.mkdir(parents=True)
-    skill.write_text("# Memory\n\n## 形式\n")
-    summary = memory / "SUMMARY.md"
-    summary.write_text("original summary\n")
-    return summary
-
-
 def test_all_entry_sources_are_resolvable_by_launcher(
     archived: Archive, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.syspath_prepend(str(ROOT / ".agents/ops"))
     entries = importlib.import_module("runtime.entries")
-    assert len(archived.entries) == 48
+    assert len(archived.entries) == 38
     for entry, row in archived.entries.items():
         source = entries.runnable_source(archived.root, row["module"])
         assert source.is_file(), (entry, source)
@@ -363,7 +351,6 @@ def test_all_entries_help_from_git_archive(tmp_path: Path, archived: Archive) ->
     assert error["code"] == "runtime_environment_invalid"
     assert "TL_REPO_ROOT" in error["detail"]
     assert not (tmp_path / "state").exists()
-    assert not (archived.root / ".agents/memory").exists()
 
 
 def test_archive_targets_configured_repo_not_the_caller(
@@ -377,8 +364,6 @@ def test_archive_targets_configured_repo_not_the_caller(
     caller.mkdir()
     run_git(caller, "init", "-q")
     run_git(caller, "remote", "add", "origin", "https://github.com/wrong/repo.git")
-    input_summary = _memory(caller)
-    output_summary = _memory(target)
     env = archived.environment(work, target, inherit=parent_env.env)
     env["GIT_DIR"] = str(caller / ".git")
     runtime_home = Path(env["TL_RUNTIME_HOME"])
@@ -402,11 +387,6 @@ def test_archive_targets_configured_repo_not_the_caller(
     store = _run("parent", "state-migrate", cwd=caller, env=env)
     assert store.returncode == 0, store.stderr
     assert json.loads(store.stdout)["version"] == 2
-    sync = _run("shared_memory", "sync-index", cwd=caller, env=env)
-    assert sync.returncode == 0, sync.stderr
-    assert output_summary.read_text().startswith("# 共有memory SUMMARY")
-    assert input_summary.read_text() == "original summary\n"
-    assert not (archived.root / ".agents/memory").exists()
 
 
 def test_skill_notice_reaches_a_session_once_through_the_parent_entry(
@@ -1617,19 +1597,7 @@ def test_update_recheck_recovers_activation_after_board_commit(
     ]
 
 
-@pytest.mark.parametrize(
-    ("invalid_field", "diagnostic"),
-    [(None, None), ("repo", "repo"), ("review", "review"), ("result", "result")],
-)
-def test_verifier_and_merge_controller_share_progression_contract(
-    tmp_path: Path, archived: Archive, invalid_field: str | None, diagnostic: str | None
-) -> None:
-    candidate = archived.stage(tmp_path)
-    _write_dependency_lock(candidate.root / "uv.lock", mismatch=None)
-    (candidate.root / TABLE).write_text(
-        '{"schema_version":1,"entries":{"parent":{"module":"parent"}}}'
-    )
-    env = candidate.environment(tmp_path, tmp_path)
+def _saved_review_progression(checkout: Path) -> dict[str, Any]:
     identifier = "parent-1-" + "a" * 32
     choice = {"model": "gpt-6.2-sol", "effort": "max"}
     fixed = {**choice, "service_tier": "priority"}
@@ -1672,14 +1640,14 @@ def test_verifier_and_merge_controller_share_progression_contract(
             "execution_basis_kind": "human_agreement",
         },
     }
-    state: dict[str, Any] = {
+    return {
         "schema_version": 1,
         "id": identifier,
         "request": request,
         "owner": "codex:fixture",
         "generation": 1,
         "status": "requested",
-        "checkout": str(tmp_path),
+        "checkout": str(checkout),
         "options": {},
         "decisions": [],
         "events": [],
@@ -1693,11 +1661,164 @@ def test_verifier_and_merge_controller_share_progression_contract(
             }
         },
     }
-    if invalid_field == "repo":
+
+
+def test_saved_target_stages_remain_readable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Freeze the v1 names independently of ACTIVE_STAGES and new_state.
+    saved: list[dict[str, object]] = [
+        {"stage": "gate_wait"},
+        {"stage": "dependency_wait"},
+        {"stage": "repair_pending", "attempts": [{"id": "saved-repair"}]},
+        {"stage": "merge_pending", "merge_head": "a" * 40},
+        {"stage": "post_merge_wait", "merge_commit": "b" * 40},
+        {"stage": "completed", "merge_commit": "c" * 40},
+        {"stage": "transferred", "transferred_to": "parent-1-" + "2" * 32},
+        {"stage": "parent_wait", "resume_stage": "gate_wait"},
+        {"stage": "ci_wait", "ci_head": None, "ci_since": None},
+        {"stage": "parent_wait", "resume_stage": "ci_wait", "reason": "ci_timeout"},
+    ]
+    state = _saved_review_progression(tmp_path)
+    pr = state["request"]["prs"][0]
+    target = state["targets"]["12"]
+    state["request"]["prs"] = []
+    state["targets"] = {}
+    for number, fields in enumerate(saved, start=12):
+        state["request"]["prs"].append({**pr, "number": number})
+        state["targets"][str(number)] = {**target, "number": number, **fields}
+
+    path = tmp_path / "progressions" / state["id"] / "state.json"
+    path.parent.mkdir(parents=True)
+    content = json.dumps(state)
+    path.write_text(content)
+    monkeypatch.syspath_prepend(str(ROOT / ".agents/ops"))
+    contract = importlib.import_module("runtime.state_contract")
+
+    contract._progressions(tmp_path)
+    assert path.read_text() == content
+
+    state["targets"]["12"]["stage"] = "unknown_wait"
+    path.write_text(json.dumps(state))
+    with pytest.raises(ValueError, match="unknown progression target or stage"):
+        contract._progressions(tmp_path)
+
+
+@pytest.mark.parametrize(
+    "archived", [True, False], ids=["before-routing", "with-responses"]
+)
+@pytest.mark.parametrize(
+    "remaining", [False, True], ids=["all-transferred", "one-left"]
+)
+def test_transferred_blockers_are_readable_history(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, archived: bool, remaining: bool
+) -> None:
+    state = _saved_review_progression(tmp_path)
+    target = state["targets"]["12"]
+    if remaining:
+        state["request"]["prs"].append({**state["request"]["prs"][0], "number": 13})
+        state["targets"]["13"] = {**target, "number": 13}
+    target.update(stage="transferred", transferred_to="parent-1-" + "3" * 32)
+    finding = {
+        "prs": [12],
+        "title": "Unresolved review finding",
+        "detail": "Stored for audit",
+    }
+    state["status"] = "parent_wait" if remaining else "completed"
+    if archived:
+        state["review"].update(
+            stage="parent_wait",
+            result={
+                "verdict": "major",
+                "summary": "Review",
+                "major": [finding],
+            },
+        )
+    else:
+        state["review"].update(
+            stage="accepted",
+            result={
+                "summary": "Review",
+                "blockers": [finding],
+                "minors": [],
+                "unchecked": [],
+            },
+        )
+        target["blocker_resolution"] = {
+            "round": 1,
+            "head": target["head_sha"],
+            "responses": {
+                "B1": {"status": "objected", "reason": "Manual confirmation used"},
+            },
+        }
+    path = tmp_path / "progressions" / state["id"] / "state.json"
+    path.parent.mkdir(parents=True)
+    content = json.dumps(state)
+    path.write_text(content)
+    monkeypatch.syspath_prepend(str(ROOT / ".agents/ops"))
+    contract = importlib.import_module("runtime.state_contract")
+    progression = importlib.import_module("lib.ops_review.progression")
+
+    contract._progressions(tmp_path)
+    restored = progression.read_controller_state(path)
+    assert restored["targets"]["12"] == target
+    assert not progression.blocker_resolution.active(restored)
+    if remaining:
+        assert restored["targets"]["13"]["stage"] == "gate_wait"
+    else:
+        assert restored["status"] == "completed"
+    assert progression.blocker_resolution.table(restored)[0]["finding"]["id"] == "B1"
+    assert path.read_text() == content
+
+
+@pytest.mark.parametrize(
+    ("saved_case", "diagnostic"),
+    [
+        ("gate_wait", None),
+        ("ci_wait", None),
+        ("resume_ci_wait", None),
+        ("unknown_stage", "unknown progression target or stage"),
+        ("unknown_resume_stage", "invalid progression target resume_stage"),
+        ("repo", "repo"),
+        ("review", "review"),
+        ("result", "result"),
+    ],
+)
+def test_verifier_and_merge_controller_share_progression_contract(
+    tmp_path: Path, archived: Archive, saved_case: str, diagnostic: str | None
+) -> None:
+    candidate = archived.stage(tmp_path)
+    _write_dependency_lock(candidate.root / "uv.lock", mismatch=None)
+    (candidate.root / TABLE).write_text(
+        '{"schema_version":1,"entries":{"parent":{"module":"parent"}}}'
+    )
+    env = candidate.environment(tmp_path, tmp_path)
+    state = _saved_review_progression(tmp_path)
+    identifier = state["id"]
+    request = state["request"]
+    pr = request["prs"][0]
+    target = state["targets"]["12"]
+    if saved_case == "ci_wait":
+        target.update(stage="ci_wait", ci_head=None, ci_since=None)
+    elif saved_case == "resume_ci_wait":
+        state.update(status="parent_wait")
+        target.update(
+            stage="parent_wait",
+            resume_stage="ci_wait",
+            reason="ci_timeout",
+            ci_head=pr["head_sha"],
+            ci_since=1000,
+            next_poll=1060,
+        )
+    elif saved_case == "unknown_stage":
+        target.update(stage="unknown_wait")
+    elif saved_case == "unknown_resume_stage":
+        target.update(stage="parent_wait", resume_stage="unknown_wait")
+    elif saved_case == "repo":
         del request["repo"]
-    elif invalid_field == "review":
+    elif saved_case == "review":
         state["review"] = []
-    elif invalid_field == "result":
+    elif saved_case == "result":
         state["review"] = {"stage": "accepted", "round": 1, "result": []}
     state_dir = Path(env["XDG_STATE_HOME"])
     path = (

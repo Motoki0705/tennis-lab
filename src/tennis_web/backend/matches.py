@@ -24,6 +24,12 @@ from src.tennis_scene.analytics.db.statistics import (
     read_statistics_tables,
     statistics_generation_matches,
 )
+from src.tennis_scene.analytics.facts.contracts import FactLedger
+from src.tennis_scene.analytics.facts.reader import statistics_ledger
+from src.tennis_scene.analytics.geometry import (
+    contact_zone_version,
+    geometry_bin_version,
+)
 from src.tennis_scene.analytics.input_policy import InputPolicy, match_scoring_rules
 from src.tennis_scene.analytics.metrics import (
     MATCH_SEQUENCE_SOURCE,
@@ -34,21 +40,24 @@ from src.tennis_scene.analytics.player_observations.court_ends import C16Documen
 from src.tennis_scene.analytics.point_outcome.auto_score import available_score
 from src.tennis_scene.analytics.positioning_contract import POSITION_METRIC
 from src.tennis_scene.analytics.sequence_outcomes import SEQUENCE_BINDING
-from src.tennis_scene.analytics.serve_analysis import observe_serves
+from src.tennis_scene.analytics.serve_analysis import Serve, observe_serves
 from src.tennis_scene.analytics.serve_conditions import SERVE_METRIC_AXES
 from src.tennis_scene.analytics.shot_analysis import (
-    CONTACT_ZONE_VERSION,
     SHOT_ANALYSIS_METRICS,
 )
+from src.tennis_scene.analytics.shot_outcomes import practical_zone
 from src.tennis_scene.analytics.statistics_attribution import Row, Tables, only_known
 from src.tennis_scene.analytics.statistics_confirmation import ConfirmationRoute
 from src.tennis_scene.analytics.statistics_inputs import (
     CanonicalPoint,
+    Contact,
     StatisticsInput,
+    align_practical_contacts,
+    practical_input,
     shot_analysis_coverage,
     statistics_input,
 )
-from src.tennis_scene.clip_studio.project import count_from_dict
+from src.tennis_scene.human_annotation.project import count_from_dict
 from src.tennis_web.backend.access import has_media_consent, visible_match
 from src.tennis_web.backend.match_list import (
     input_fingerprints,
@@ -243,6 +252,10 @@ def _published_matches(account_id: UUID) -> Select[tuple[MatchContext]]:
     return _matches_with_metrics().where(visible_match(account_id))
 
 
+def _match_title(dataset_id: str, video_id: str) -> str:
+    return video_id if dataset_id == video_id else f"{dataset_id} / {video_id}"
+
+
 def list_matches(
     connection: Connection, account_id: UUID, reads: MatchListReads
 ) -> list[MatchSummary]:
@@ -276,7 +289,7 @@ def list_matches(
         summary: MatchSummary = MatchSummary.model_validate(row["summary"])
         if not reads.is_current(connection, snapshot, match, summary.source.input_policy):
             summary = summary.model_copy(update={
-                "title": f"{row['dataset_id']} / {row['video_id']}",
+                "title": _match_title(row["dataset_id"], row["video_id"]),
                 "metrics_status": "stale",
             })
         summaries.append((match, summary))
@@ -460,6 +473,11 @@ def get_serves(
     return inputs.serve_analysis
 
 
+def _serve_key(serve: Serve) -> tuple[str, tuple[int, ...]]:
+    attempts = tuple(sorted(row["id"] for row in serve.attempts))
+    return ("attempt", attempts) if attempts else ("event", serve.event_ids)
+
+
 def get_shots(
     connection: Connection,
     account_id: UUID,
@@ -472,14 +490,17 @@ def get_shots(
         return None
     inputs = reads.read(connection, match)
     inputs.require_current()
-    selected = [
-        shot for shot in inputs.data.contacts
-        if shot.analysis_exclusion is None
-        and (query.stroke is None or shot.stroke == query.stroke)
-        and (query.zone is None or shot.practical_zone == query.zone)
-        and (query.side is None or shot.team == query.side)
-        and (query.player_id is None or shot.player == query.player_id)
-    ]
+    selected = list(inputs.shot_candidates)
+    if any(value is not None for value in (query.stroke, query.zone, query.side, query.player_id)):
+        selected = [
+            (shot, strict) for shot, strict in selected
+            if (practical := inputs.practical_contacts.get(shot.id)) is not None
+            and practical.analysis_exclusion is None
+            and (query.stroke is None or practical.stroke == query.stroke)
+            and (query.zone is None or practical_zone(practical, inputs.practical_data.reading)[0] == query.zone)
+            and (query.side is None or practical.team == query.side)
+            and (query.player_id is None or practical.player == query.player_id)
+        ]
     links = {
         shot.id: (index, _point_id(point))
         for _, point in inputs.visible_points
@@ -489,10 +510,10 @@ def get_shots(
     }
     return ShotPage(
         generation=inputs.generation.id,
-        zone_version=CONTACT_ZONE_VERSION,
+        zone_version=contact_zone_version(geometry_bin_version(inputs.tables["shot_geometry_features"])),
         shots=[
-            inputs.shots.analysis_shot(shot, *links.get(shot.id, (index, None)))
-            for index, shot in enumerate(
+            inputs.shots.analysis_shot(shot, *links.get(shot.id, (index, None)), strict_candidate=strict)
+            for index, (shot, strict) in enumerate(
                 selected[query.offset : query.offset + query.limit], query.offset + 1
             )
         ],
@@ -528,6 +549,7 @@ class _MatchInputs:
         )
         return practical and statistics_generation_matches(
             self.tables, self.actual_policy, generation.policy, generation.id, require_current_version=True,
+            fact_policy_sha256=generation.fact_policy.sha256 if generation.fact_policy is not None else None,
         )
 
     def require_current(self) -> None:
@@ -535,8 +557,32 @@ class _MatchInputs:
             raise MetricsStaleError(f"Match {self.match['id']} inputs have changed")
 
     @cached_property
+    def ledger(self) -> FactLedger:
+        ledger: FactLedger = statistics_ledger(self.tables, self.actual_policy)
+        return ledger
+
+    @cached_property
     def data(self) -> StatisticsInput:
-        return statistics_input(self.tables, input_policy=self.actual_policy)
+        return statistics_input(self.tables, input_policy=self.actual_policy, ledger=self.ledger)
+
+    @cached_property
+    def practical_data(self) -> StatisticsInput:
+        return practical_input(self.tables, self.ledger, self.actual_policy, self.generation.fact_policy)
+
+    @cached_property
+    def practical_contacts(self) -> dict[int, Contact]:
+        contacts: dict[int, Contact] = align_practical_contacts(
+            self.data.contacts, self.practical_data.contacts,
+        )
+        return contacts
+
+    @cached_property
+    def shot_candidates(self) -> tuple[tuple[Contact, bool], ...]:
+        strict = {row.id: row for row in self.data.contacts if row.analysis_exclusion is None}
+        rows = [(row, True) for row in strict.values()]
+        rows.extend((row, False) for key, row in self.practical_contacts.items()
+                    if key not in strict and row.analysis_exclusion is None)
+        return tuple(sorted(rows, key=lambda item: item[0].id))
 
     @cached_property
     def visible_points(self) -> list[tuple[int, CanonicalPoint]]:
@@ -544,7 +590,10 @@ class _MatchInputs:
 
     @cached_property
     def shots(self) -> ShotProjection:
-        return ShotProjection(self.tables, self.c16_documents, display_names=self.display_names)
+        return ShotProjection(
+            self.tables, self.c16_documents, display_names=self.display_names,
+            practical_reading=self.practical_data.reading, practical_contacts=self.practical_contacts,
+        )
 
     @cached_property
     def shot_coverage(self) -> ShotAnalysisCoverage:
@@ -592,15 +641,19 @@ class _MatchInputs:
 
     @cached_property
     def serve_analysis(self) -> ServeAnalysis:
+        strict = tuple(observe_serves(self.tables, self.data))
+        practical = {_serve_key(serve): serve for serve in observe_serves(self.tables, self.practical_data)}
+        rows = [(serve, practical.pop(_serve_key(serve), None), True) for serve in strict]
+        rows.extend((serve, serve, False) for serve in practical.values())
         return ServeAnalysis(
             match_id=f"m-{self.match['id']}",
             generation=self.generation.id,
             serves=[
                 serve_row(
                     serve, _point_id(serve.point) if serve.point is not None else None,
-                    index, self.shots,
+                    index, self.shots, practical=adopted, strict_candidate=strict_candidate,
                 )
-                for index, serve in enumerate(observe_serves(self.tables, self.data), 1)
+                for index, (serve, adopted, strict_candidate) in enumerate(rows, 1)
             ],
             metrics=self.view_metrics(MatchDetailView.SERVES),
         )
@@ -664,7 +717,7 @@ def _project_match(inputs: _MatchInputs) -> _MatchProjection:
     unresolved = sum(not point.local and bool(point.sequence_point_ids) for point in inputs.data.points)
     summary = MatchSummary(
         id=f"m-{match['id']}",
-        title=f"{match['dataset_id']} / {match['video_id']}",
+        title=_match_title(match["dataset_id"], match["video_id"]),
         played_on=None,
         imported_at=match["created_at"],
         venue=None,
@@ -691,7 +744,7 @@ def _project_match(inputs: _MatchInputs) -> _MatchProjection:
             {
                 "input_policy": generation.policy.mode,
                 "release": ingest["dataset_id"],
-                "manifest_sha256": ingest["v4_manifest_sha256"],
+                "manifest_sha256": ingest["match_manifest_sha256"],
                 "generation": generation.id,
                 "definition_version": only_known(
                     row["definition_version"] for row in generation.snapshots

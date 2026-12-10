@@ -1,0 +1,79 @@
+{
+  "record": {
+    "data": {
+      "action_id": "2a8fcef7eb8c4a7a82531f2b01159872",
+      "auxiliary": {
+        "effective_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "elapsed_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "selected_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "usage": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "wait_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        }
+      },
+      "changes": {
+        "code": "unconfirmed",
+        "conditions": "unconfirmed",
+        "instruction": "unconfirmed",
+        "requirements": "unconfirmed",
+        "verified_scope": "unconfirmed"
+      },
+      "evidence": [
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=merge_gate.merge; artifact=evaluation; content_sha256=8b3cb5cb14110a6142b3cd7e6fc4474f63964b8900d52365022f93fee02ea937; private evidence"
+        }
+      ],
+      "final_report": {
+        "reason": "not a final-report observation",
+        "status": "unavailable"
+      },
+      "observer": "machine",
+      "previous_result_id": "db104ac2df0c487fb05cc34dc9a48372",
+      "repeat": null,
+      "status": "success",
+      "summary": "merge_gate.evaluation: pr=1918; decision=merge; action=eligible; status=None; reasons=()",
+      "verifies": []
+    },
+    "id": "30d196989a764adc972bf9e16b3ae8ab",
+    "kind": "result",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "4eac588e5e9b45a998f76f33400089ad",
+      "delegation": null,
+      "issue": null,
+      "parent": 1893,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-11-13T03:05:35.430221+00:00"
+      },
+      "recorded_at": "2026-11-13T03:05:35.430234+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

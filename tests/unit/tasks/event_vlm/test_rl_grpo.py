@@ -688,8 +688,9 @@ def test_pass_at_k_thinking_scoring_and_invalid_label_rejection() -> None:
     summary = score_pass_at_k_rows(rows, ks=(1, 4), enable_thinking=True)
     overall = summary["overall"]
     assert overall["think_closed_rate"] == pytest.approx(0.75)
-    # 2 of 4 samples are invalid (hallucinated subtype + unclosed think)
-    assert overall["parse_error_rate"] == pytest.approx(0.5)
+    # 1 of 4 is a parse error (unclosed think) and 1 of 4 is an invalid_label (hallucinated subtype)
+    assert overall["parse_error_rate"] == pytest.approx(0.25)
+    assert overall["invalid_labels"] == 1
     assert overall["kind"]["pass@1"] == pytest.approx(0.5)
     assert overall["subtype"]["pass@1"] == pytest.approx(0.25)
     assert overall["subtype"]["pass@4"] == pytest.approx(1.0)

@@ -1,5 +1,10 @@
 # issueの自律着手判断
 
+判定timer（`tennis-lab-dispatch-judgement`）と常駐supervisor（`tennis-lab-dispatch-supervisor`）のunitは撤去済みで、
+自動の判定・割当・親の起動は動かない（[撤去済みunit](../ops_control/README.md#撤去済みunit)）。
+以下のCLIは手動実行でだけ使える。このパッケージの `runtime` / `schedule` / `state` / `supervisor` / `repairs` は
+親CLIとレビュー進行が実行基盤として読み込む。
+
 `judgement` はopen issueを収集し、固定した入力とコードをread-onlyのCodex判定エージェントに渡す。
 構造化結果を検証したスクリプトだけが判断コメントと自律着手根拠を記録する。
 正式な子は既存の最上位親へ戻し、単独issueは自身を候補にする。新しい階層や担当は作らない。
@@ -91,7 +96,7 @@ GitHub GETの接続断は[共有readerの有限再試行](../issues/README.md#gi
   gitlinkの先にある未固定ファイルやuntrackedファイルを着手根拠にしない。
 - `input_sha256`、`execution_inputs`（報告容器以外について `parent.execution.execution_input()` で生成した実行根拠用の入力）。
 - `improvement_extractions`（共有receiptから読む取り出し先parent番号と候補・承認群の索引）。本文の出典目印と照合し、
-  対象の索引もdigestへ固定する。索引がない旧snapshotは再収集する。承認の正本と復旧は[改善手順](../../skills/parent-session/references/finish.md#次回改善)を参照。
+  対象の索引もdigestへ固定する。索引がない旧snapshotは再収集する。承認の正本と復旧は[改善手順](../parent/README.md#終了時の改善提案)を参照。
 
 ページは100件ずつ末尾まで読み、重複・欠落した型・正式関係の不一致・親循環・HTTP失敗を拒否する。
 `/parent` の「親なし」以外の404を成功や空配列に変換しない。
@@ -163,7 +168,7 @@ agentがstartableを返し、機械的阻害条件がある場合はrun全体を
 最新の判定と同内容なら書かず、変わった場合はrevisionを増やして追記する。過去の判断をPATCHで消さない。
 旧revisionなし記録もそのまま読み、欠けた値を補わない。他publisherの同形マーカーを自分の記録として扱わない。
 判断の保存と、人間への質問や全体影響の通知は別の操作。通知基準と入口は
-[parent-session](../../skills/parent-session/references/finish.md)と[親CLI](../../skills/parent-session/references/finish.md)を参照する。
+[parent-session](../../skills/parent-session/SKILL.md)を参照する。
 
 形式・識別は `parent/judgement_comments.py` が正本。共通readerを通し、人間合意後のコメント検査・
 自律根拠の指示射影・判定digestから同じ条件で除外する。先頭行のマーカー、publisher、repo・issue、
@@ -322,7 +327,7 @@ tl dispatcher init \
   --repo Motoki0705/tennis-lab --cwd "$PWD" --max-parents 1 --max-children 2
 tl dispatcher status
 tl dispatcher enable
-# 通常はtimerがrun、常駐supervisorがsuperviseを呼ぶ
+# unitは撤去済み。判定と1周期の照合は手動で呼ぶ
 tl dispatcher run
 tl dispatcher supervise --once
 # 明示的な再判断。disabled中や終了未確認runがある場合は実行しない
@@ -371,7 +376,7 @@ agyの親担当は[人間が起動する対話TUI](../parent/README.md#agyの手
 
 初期の開発親上限は1、各親の実装runtime上限は2。これは手動親の `launch_policy` の既定nullとは別である。
 自律親だけ予約上限も2に揃え、実runtimeの上限はさらに `start-child` で検査する。
-子の選択・依存・予約上限は [parentのlaunch_plan](../../skills/parent-session/references/workers.md) を使う。
+子の選択・依存・予約上限は [parentのlaunch_plan](../parent/README.md#ワーカーの起動と受領) を使う。
 dispatcherは起動選択を再実装せず、既存の委任予約を受け取って実runtimeと終了証拠を照合する。
 子の予約/停止/closeや親の待機だけでは枠を解放しない。taskの終了証拠と、過去の全runtime jobsを両方数える。
 再委任でdelegation_idやworker_endedを変えても、生存/終了未確認の旧jobを消せない。
@@ -379,7 +384,7 @@ dispatcherは起動選択を再実装せず、既存の委任予約を受け取�
 確認後に現在のdelegation_idへだけparentの `worker_ended` 形式の証拠を記録する。
 子の結果は親へ終了イベントとして戻す。exit 0や子の最終文を成果物の合格に読み替えない。
 
-子taskの任意の調査とターン来歴は [parentの契約](../../skills/parent-session/references/workers.md) を使う。
+子taskの任意の調査とターン来歴は [parentの契約](../parent/README.md#ワーカーの起動と受領) を使う。
 jobの `phase` はruntimeの状態、jobの `preflight.phase` は起動時のplanning/implementingである。
 start-childとworkerのclaimは予約したターン・実行対象・現在の操作権限を照合する。本文や依存の意味は親が判断する。
 未起動取消は履歴を保持し、そのターンに割り当てた回答を次の同session継続へ戻す。
@@ -444,36 +449,16 @@ runner喪失時は、先に [共通ランナーの子孫回収確認](../lib/REA
 [起動指示](parent_bootstrap.md) は [自律親の参照手順](../../skills/parent-session/references/dispatch.md) を使う。jobのprivateな `input.json` はschema_version=1。repo・親番号・assignment_id・job_id・候補・authorization、両stateの場所・runtime_dir・親の実装枠を渡す。
 supervisorは実行環境と予約を照合して担当を受理し、親の最終出力（schema_version・state・reason・resume_condition）から待機・終了・失敗を記録する。保存形式と実行契約は [supervisor.py](supervisor.py) と [state.py](state.py) を参照する。
 
-## systemdへの導入・有効化・停止
+## 手動実行と停止
 
-merge後にmain checkoutで人間が実施する。worktreeからinstallすると、リンク作成前に拒否する。
-導入はunitリンクとdaemon-reloadだけで、有効化は対象を指定する。
-制御・残存照合・user bus/lingerの扱いは [ops_control README](../ops_control/README.md) が正本。
-
-```bash
-cd ~/projects/tennis-lab
-spin ops install dispatcher --dry-run
-spin ops install dispatcher
-systemd-analyze calendar '*-*-* 08:00:00 Asia/Tokyo' '*-*-* 20:00:00 Asia/Tokyo'
-systemd-analyze --user verify .agents/ops/dispatcher/systemd/*
-tl dispatcher init --repo Motoki0705/tennis-lab --cwd "$PWD"
-spin ops on dispatcher
-systemctl --user cat tennis-lab-dispatch-judgement.timer tennis-lab-dispatch-supervisor.service
-systemctl --user list-timers --all 'tennis-lab-dispatch-*'
-spin ops status dispatcher
-spin ops logs dispatcher
-
-# 停止。timerのdisableだけでは実行中のserviceは停止しない
-spin ops off dispatcher
-```
-
-再開時はinitを繰り返さず、status/実プロセスを照合して `spin ops on dispatcher` を実行する。
-停止後に管理job・子・判定の照合が残ると非0を返す。既存の復旧手順で確認してから再開する。
-状態ファイルの失敗では `spin ops logs dispatcher` に理由・対象種別・復旧手順が出る。
+unitは撤去済みで、`spin ops` の対象にも無い。判定は `tl dispatcher run --explicit`、
+予約・runtimeの照合は `tl dispatcher supervise --once` を手動で実行する。
+停止は `tl dispatcher shutdown`、状態は `tl dispatcher status` で確認する。
+停止後に管理job・子・判定の照合が残る場合は、既存の復旧手順で確認してから再開する。
+状態ファイルの失敗では、コマンドの出力に理由・対象種別・復旧手順が出る。
 表示する `dispatcher/schedule.json` などは既定の保存先に対する識別子で、override 時は指定した状態ディレクトリを確認する。
 同じ所有者の通常の一時ファイルは残っていても次の書き込みが進む。危険な一時ファイルを拒否した場合は
 dispatcher と書き手の停止を確認し、リンクを辿らずに該当エントリを確認・退避してから status を照合する。
-timerはPersistent=trueで復帰時を1回へ集約する。ランダム遅延はなく、精度は1秒。
 supervisorは1秒ごとにruntime/イベントを照合するが、判定agentを呼ばない。
 
 新しいruntime世代がactiveになると、supervisorは周期のreconcileを終えた境界で `{"result":"handover"}` を出して終了0で退出し、

@@ -5,8 +5,10 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from pathlib import Path
+from shutil import copyfile
 from typing import Any
 
+import numpy as np
 import pytest
 from sqlalchemy import Engine, func, select, update
 from sqlalchemy.exc import IntegrityError
@@ -15,6 +17,7 @@ from sqlalchemy.orm import Session
 from src.tennis_scene.analytics.__main__ import main
 from src.tennis_scene.analytics.db.models import (
     BallEvent,
+    Clip,
     Organization,
     PointOutcomeGtLabel,
     PointOutcomeGtRelease,
@@ -22,16 +25,30 @@ from src.tennis_scene.analytics.db.models import (
     ServeAttempt,
     Team,
 )
-from src.tennis_scene.analytics.ingest.score_adapter import read_scores
-from src.tennis_scene.analytics.ingest.v4_reader import read_v4
+from src.tennis_scene.analytics.ingest.match_reader import read_annotated_match
+from src.tennis_scene.analytics.ingest.score_adapter import ScoredVideo, read_scores
 from src.tennis_scene.analytics.input_policy import InputPolicy
+from src.tennis_scene.match_layout import MatchLayout
+from src.tennis_scene.match_manifest import generate_match_manifest
+from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
+from src.tennis_scene.point_outcomes import (
+    outcome_annotation_sha256,
+    point_sha256,
+    read_match_point_outcomes,
+    review_input_sha256,
+)
+from src.tennis_scene.schema import SceneResult
+from tests.support.tennis_scene.analytics_identity import make_identity_fixture
 from tests.support.tennis_scene.analytics_ingest import (
     IngestFixture,
     digest,
     make_ingest_fixture,
     write_json,
 )
-from tests.support.tennis_scene.analytics_outcome_gt import outcome_gt_document
+from tests.support.tennis_scene.analytics_outcome_gt import (
+    outcome_gt_document,
+    write_match_outcome_fixture,
+)
 
 pytestmark = [pytest.mark.integration, pytest.mark.postgres]
 
@@ -55,36 +72,36 @@ class _Stored:
     owner: int
     ids: dict[str, Any]
     document: dict[str, Any]
-    gt: Path
-    serve_observations: Path
+    video: ScoredVideo
 
-    def store_args(
-        self, gt: Path | None = None, overrides: dict[str, str] | None = None
-    ) -> list[str]:
-        gt = gt or self.gt
+    def store_args(self, overrides: dict[str, str] | None = None) -> list[str]:
         values = {
-            "--terminal-gt": str(gt),
-            "--terminal-gt-sha256": digest(gt),
-            "--serve-observations": str(self.serve_observations),
-            "--serve-observations-sha256": digest(self.serve_observations),
-            "--benchmark": str(self.inputs.root),
+            "--match-directory": str(self.inputs.match_directory),
             "--manifest-sha256": self.inputs.manifest_sha256,
             "--ingest-run": str(self.ids["ingest_run_id"]),
             "--owner-team": str(self.owner),
             **(overrides or {}),
         }
-        return [
-            "outcome-gt",
-            "store",
-            *(item for pair in values.items() for item in pair),
-        ]
+        return ["outcome-gt", "store", *(item for pair in values.items() for item in pair)]
+
+    def write_annotations(self) -> None:
+        write_match_outcome_fixture(
+            self.inputs.layout, self.video, self.document,
+            first_serve_observations=({"source_event_id": "e001", "result": "let", "fault_cause": None},),
+        )
+        generate_match_manifest(self.inputs.root)
+
+    @property
+    def gt_digest(self) -> str:
+        digest: str = read_match_point_outcomes(self.inputs.layout).sha256
+        return digest
 
     def policy_args(
         self, sources: str = "ai_draft,human_reviewed,human_corrected", *, minimum: str = "high"
     ) -> list[str]:
         return [
             "--terminal-gt-sha256",
-            digest(self.gt),
+            self.gt_digest,
             "--terminal-gt-sources",
             sources,
             "--terminal-gt-min-confidence",
@@ -119,24 +136,16 @@ def stored(
         owner = team.id
     inputs = make_ingest_fixture(tmp_path)
     ids = _cli(capsys, "ingest", *inputs.cli_args(), "--owner-team", str(owner))
-    release = read_v4(
-        inputs.root, manifest_sha256=inputs.manifest_sha256, verify_scene_exports=False
-    )
-    document = outcome_gt_document(
-        read_scores(release, inputs.projects, inputs.resolver())
-    )
+    release = read_annotated_match(inputs.root, manifest_sha256=inputs.manifest_sha256)
+    video = read_scores(release, inputs.match_directory, inputs.resolver())
+    document = outcome_gt_document(video)
     # The deciding net error is an AI draft. Drafts still keep their own kind.
     document["points"][0].update(
         confidence="high", provenance="ai_draft", reviewer="ai:fixture"
     )
-    gt = tmp_path / "terminal_cause_gt.v1.json"
-    write_json(gt, document)
-    serve_observations = tmp_path / "serves.tsv"
-    clip = document["points"][0]["clip_id"].rsplit("_", 1)[1]
-    serve_observations.write_text(
-        f"clip\tevent\tresult\tfault_cause\n{clip}\t001\tlet\t-\n"
-    )
-    return _Stored(inputs, owner, ids, document, gt, serve_observations)
+    fixture = _Stored(inputs, owner, ids, document, video)
+    fixture.write_annotations()
+    return fixture
 
 
 def _counts(db: Engine) -> tuple[int, ...]:
@@ -151,6 +160,159 @@ def _counts(db: Engine) -> tuple[int, ...]:
         )
 
 
+def _attach_scene_observations(layout: MatchLayout, clip_id: str) -> None:
+    directory = layout.clip_scene_dir(layout.clip_name(clip_id))
+    index_path = directory / "scene.json"
+    index = json.loads(index_path.read_bytes())
+    assembly = directory / "components/scene_assembly/fixture/scene_assembly.json"
+    assembly.parent.mkdir(parents=True)
+    columns = (
+        "court_kp",
+        "court_vis",
+        "player_position",
+        "player_yaw",
+        "player_valid",
+        "player_track_ids",
+        "player_kp_3d",
+        "player_kp_3d_vis",
+        "ball_3d",
+        "ball_3d_valid",
+    )
+    with np.load(
+        directory / "exports/adopted/scene.npz", allow_pickle=False
+    ) as archive:
+        scene = SceneResult(
+            num_frames=int(archive["num_frames"]),
+            fps=float(archive["fps"]),
+            width=30,
+            height=20,
+            player_smpl_valid=archive["player_valid"],
+            metadata={"dataset_clip_id": clip_id, "scene_schema_version": 2},
+            **{column: archive[column] for column in columns},
+        )
+    payload, arrays = ArtifactCodec(SceneResult).dump(scene, assembly.parent)
+    write_json(
+        assembly,
+        {
+            "node": "scene_assembly",
+            "artifact_id": "a" * 64,
+            "source_sha256": index["source_sha256"],
+            "output_schema": "scene_result",
+            "output_version": 2,
+            "payload": payload,
+            "arrays": arrays,
+            "dependencies": {},
+        },
+    )
+    reference = {
+        "path": assembly.relative_to(directory).as_posix(),
+        "artifact_id": "a" * 64,
+        "schema": "scene_result",
+        "version": 2,
+        "sha256": digest(assembly),
+    }
+    index["artifacts"]["scene_assembly"] = reference
+    event_reference = index["artifacts"]["event_detection"]
+    event_path = directory / event_reference["path"]
+    event = json.loads(event_path.read_bytes())
+    event["dependencies"]["scene"] = reference
+    for column in columns:
+        member = payload[column]["array"]
+        name = f"assembly-{member}"
+        copyfile(assembly.parent / member, event_path.parent / name)
+        event["payload"][column] = {"array": name}
+        event["arrays"][name] = arrays[member]
+    write_json(event_path, event)
+    event_reference["sha256"] = digest(event_path)
+    index["exports"]["scene"]["inputs"]["event_detection"] = event_reference
+    write_json(index_path, index)
+
+
+def test_store_preserves_missing_score_winner_and_winner_end(
+    postgres_db: Engine,
+    stored: _Stored,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    first, last = stored.document["points"][0], stored.document["points"][-1]
+    layout = stored.inputs.layout
+    last_name = layout.clip_name(last["clip_id"])
+    scores = layout.score_json
+    document = json.loads(scores.read_bytes())
+    document["scores"][last_name].update(status="auto", winner=None)
+    write_json(scores, document)
+    first["winner_side"] = None
+    last.update(match_point_key=None, winner_team=None, winner_consistency="conflict")
+    stored.write_annotations()
+    review = json.loads(layout.point_outcome_review_json.read_bytes())
+    write_json(layout.point_outcome_review_json, {**review, "rounds": []})
+    published = MatchLayout(
+        make_identity_fixture(
+            stored.inputs,
+            automatic_only=True,
+            rebuilt=True,
+            point_outcomes={
+                row["clip_id"]: json.loads(
+                    layout.ball_events_json(
+                        layout.clip_name(row["clip_id"])
+                    ).read_bytes()
+                )["point_outcome"]
+                for row in stored.inputs.clips
+            },
+        )
+    )
+    for row in stored.inputs.clips:
+        _attach_scene_observations(published, row["clip_id"])
+    generate_match_manifest(published.root)
+    ingest_args = {
+        "--match-directory": str(published.root),
+        "--manifest-sha256": digest(published.manifest_json),
+        "--owner-team": str(stored.owner),
+    }
+    ingested = _cli(
+        capsys,
+        "ingest",
+        *(item for pair in ingest_args.items() for item in pair),
+        "--mode",
+        "annotated_sequence",
+        "--clip-boundaries",
+        "observed",
+        "--sequence-terminal-mode",
+        "unconstrained",
+        "--sequence-rules",
+        "bounded_single_point",
+        "--sequence-identity",
+        "match_default",
+    )
+
+    result = _cli(
+        capsys,
+        *stored.store_args(
+            {**ingest_args, "--ingest-run": str(ingested["ingest_run_id"])}
+        ),
+    )
+
+    with postgres_db.connect() as connection:
+        stored_winners = {
+            row.clip_id: (row.winner_team, row.winner_side, row.terminal_cause)
+            for row in connection.execute(
+                select(
+                    Clip.clip_id,
+                    PointOutcomeGtLabel.winner_team,
+                    PointOutcomeGtLabel.winner_side,
+                    PointOutcomeGtLabel.terminal_cause,
+                )
+                .join(Clip, Clip.id == PointOutcomeGtLabel.clip_id)
+                .where(
+                    PointOutcomeGtLabel.release_id
+                    == result["point_outcome_gt_release_id"]
+                )
+            )
+        }
+    assert len(stored_winners) == len(stored.document["points"])
+    assert stored_winners[first["clip_id"]] == (first["winner_team"], None, "net_error")
+    assert stored_winners[last["clip_id"]] == (None, -1, "unknown")
+
+
 def test_store_is_idempotent_and_rejects_tampered_or_conflicting_gt(
     postgres_db: Engine, stored: _Stored, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -160,7 +322,11 @@ def test_store_is_idempotent_and_rejects_tampered_or_conflicting_gt(
     clips = len(stored.document["points"])
     assert first["created"] is True
     assert first["lineage"] == "same_release"
-    assert first["serve_observations_sha256"] == digest(stored.serve_observations)
+    clip_name = stored.video.clips[0].annotated_clip.clip.clip_name
+    clip_id = stored.inputs.layout.clip_id(clip_name)
+    assert first["serve_observations_sha256"] == point_sha256(
+        {clip_id: {"e001": ("let", None)}}
+    )
     assert first["serve_result_bases"] == {
         "selected_visual_observation": 1,
         "returned_after_bounce": 1,
@@ -184,52 +350,48 @@ def test_store_is_idempotent_and_rejects_tampered_or_conflicting_gt(
     assert label is not None
     assert (label.label_source_kind, label.reviewer) == ("ai_draft", "ai:fixture")
 
-    wrong_observations = stored.gt.parent / "wrong-serves.tsv"
-    wrong_observations.write_text(
-        stored.serve_observations.read_text().replace("let\t-", "fault\tnet")
-    )
-    assert "Serve observations SHA-256 differs" in _fails(
-        capsys,
-        *stored.store_args(overrides={"--serve-observations": str(wrong_observations)}),
-    )
-    assert "visual observation and GT differ" in _fails(
-        capsys,
-        *stored.store_args(
-            overrides={
-                "--serve-observations": str(wrong_observations),
-                "--serve-observations-sha256": digest(wrong_observations),
-            }
-        ),
-    )
-    tampered = stored.gt.parent / "tampered.json"
-    tampered.write_bytes(stored.gt.read_bytes() + b"\n")
+    native = stored.inputs.layout.ball_events_json(clip_name)
+    raw = native.read_bytes()
+    altered = json.loads(raw)
+    altered["point_outcome"]["serve_observations"][0].update(result="fault", fault_cause="net")
+    write_json(native, altered)
+    assert "Match file checksum mismatch" in _fails(capsys, *stored.store_args())
+    generate_match_manifest(stored.inputs.root)
+    assert "visual observation and GT differ" in _fails(capsys, *stored.store_args())
+    native.write_bytes(raw)
+    generate_match_manifest(stored.inputs.root)
     assert "differs from --terminal-gt-sha256" in _fails(
-        capsys,
-        *stored.store_args(tampered, {"--terminal-gt-sha256": digest(stored.gt)}),
+        capsys, *stored.store_args({"--terminal-gt-sha256": "6" * 64}),
     )
-    changed = json.loads(json.dumps(stored.document))
-    changed["points"][0]["rationale"] = "A different review."
-    revised = stored.gt.parent / "revised.json"
-    write_json(revised, changed)
-    assert "Stored outcome GT of the same version differs: gt_sha256" in _fails(
-        capsys, *stored.store_args(revised)
-    )
-    other = json.loads(json.dumps(stored.document))
-    other["inputs"]["v4_manifest_sha256"] = "4" * 64
-    unrelated = stored.gt.parent / "unrelated.json"
-    write_json(unrelated, other)
-    assert "neither the ingested release nor its base" in _fails(
-        capsys, *stored.store_args(unrelated)
-    )
-    other = json.loads(json.dumps(stored.document))
-    other["inputs"]["projects_sha256"] = "6" * 64
-    write_json(unrelated, other)
-    assert "projects.json pin differs from the ingest run" in _fails(
-        capsys, *stored.store_args(unrelated)
-    )
-    assert "disagrees with the selected ingest run" in _fails(
+    stored.document["points"][0]["rationale"] = "A different review."
+    stored.write_annotations()
+    revised = _cli(capsys, *stored.store_args())
+    assert revised["created"] is True and revised["gt_version"] == first["gt_version"]
+    assert revised["gt_sha256"] != first["gt_sha256"]
+    assert _counts(postgres_db) == (2, 2 * clips, 4)
+    native.write_bytes(raw)
+    generate_match_manifest(stored.inputs.root)
+    assert _cli(capsys, *stored.store_args())["point_outcome_gt_release_id"] == first["point_outcome_gt_release_id"]
+    assert "Match manifest SHA-256 mismatch" in _fails(
         capsys, *stored.store_args(overrides={"--manifest-sha256": "5" * 64})
     )
+    manifest = stored.inputs.layout.manifest_json
+    sums = stored.inputs.layout.checksums
+    original_sums = sums.read_text(encoding="utf-8")
+    original_sha = stored.inputs.manifest_sha256
+    original_manifest = manifest.read_bytes()
+    manifest.write_bytes(original_manifest + b"\n")
+    sums.write_text(
+        original_sums.replace(
+            f"{original_sha}  manifest.json",
+            f"{stored.inputs.manifest_sha256}  manifest.json",
+        ), encoding="utf-8",
+    )
+    try:
+        assert "disagrees with the selected ingest run" in _fails(capsys, *stored.store_args())
+    finally:
+        manifest.write_bytes(original_manifest)
+        sums.write_text(original_sums, encoding="utf-8")
     with postgres_db.begin() as connection:
         connection.execute(
             update(PointOutcomeGtLabel)
@@ -239,11 +401,64 @@ def test_store_is_idempotent_and_rejects_tampered_or_conflicting_gt(
     assert "Stored outcome GT rows differ from the pinned file" in _fails(
         capsys, *stored.store_args()
     )
-    assert _counts(postgres_db) == (1, clips, 2)
-    assert main(["db", "downgrade", "0004"]) == 0
-    assert _counts(postgres_db) == (1, clips, 2)
+    assert _counts(postgres_db) == (2, 2 * clips, 4)
+
+
+def test_reviewed_service_change_uses_same_release_and_preserves_original_observations(
+    stored: _Stored, postgres_db: Engine, capsys: pytest.CaptureFixture[str],
+) -> None:
+    original = _cli(capsys, *stored.store_args())
+    layout = stored.inputs.layout
+    outcomes = read_match_point_outcomes(layout)
+    first_clip = stored.video.clips[0].annotated_clip.clip.clip_name
+    clip_id = layout.clip_id(first_clip)
+    point = outcomes.points[clip_id]
+    first, second = point["serve_attempts"]
+    review = outcomes.review.model_dump(mode="json")
+    review["rounds"].append({
+        "date": "2026-12-06", "reviewer": {"kind": "human", "role": "human"}, "points": [{
+            "clip_name": first_clip, "provenance": "human_corrected", "reviewed": None, "note": None,
+            "input_sha256": review_input_sha256(point, outcome_annotation_sha256(outcomes.annotations[clip_id])),
+            "changes": {"serve_attempts": [
+                {**first, "result": "fault", "fault_cause": "net"},
+                {**second, "serve_number": 2, "replay_index": 0},
+            ]},
+        }],
+    })
+    write_json(layout.point_outcome_review_json, review)
+    generate_match_manifest(layout.root)
+    revised = _cli(capsys, *stored.store_args())
+    assert revised["serve_result_bases"] == {
+        "human_review_correction": 1,
+        "returned_after_bounce": 1,
+    }
+    assert revised["serve_observations_sha256"] == original["serve_observations_sha256"]
+    assert revised["point_outcome_gt_release_id"] != original["point_outcome_gt_release_id"]
+    assert _counts(postgres_db) == (2, 2 * len(outcomes.points), 4)
+
+
+def test_store_upgrades_a_database_with_a_legacy_reviewed_release(
+    stored: _Stored, postgres_db: Engine, capsys: pytest.CaptureFixture[str],
+) -> None:
+    initial = _cli(capsys, *stored.store_args())
+    release_id = initial["point_outcome_gt_release_id"]
+    with postgres_db.begin() as connection:
+        connection.execute(
+            update(PointOutcomeGtRelease).where(PointOutcomeGtRelease.id == release_id)
+            .values(gt_sha256="e" * 64, adapter_version="point_outcome_gt_store.v3"),
+        )
+    assert main(["db", "downgrade", "0015_fact_test_score_receipts"]) == 0
     assert main(["db", "upgrade"]) == 0
-    assert _counts(postgres_db) == (1, clips, 2)
+    capsys.readouterr()
+    revised = _cli(capsys, *stored.store_args())
+    assert revised["created"] is True and revised["gt_version"] == initial["gt_version"]
+    assert revised["gt_sha256"] == initial["gt_sha256"]
+    with postgres_db.connect() as connection:
+        previous = connection.execute(
+            select(PointOutcomeGtRelease.gt_sha256, PointOutcomeGtRelease.adapter_version)
+            .where(PointOutcomeGtRelease.id == release_id),
+        ).one()
+    assert previous == ("e" * 64, "point_outcome_gt_store.v3")
 
 
 @pytest.mark.parametrize(
@@ -281,29 +496,20 @@ def _gt_snapshot(report: dict[str, Any]) -> dict[str, Any]:
     )
 
 
-def test_store_keeps_v1_and_v2_releases_independent(
-    postgres_db: Engine, stored: _Stored, capsys: pytest.CaptureFixture[str], tmp_path: Path,
+def test_store_keeps_the_pending_human_review_hold(
+    postgres_db: Engine, stored: _Stored, capsys: pytest.CaptureFixture[str],
 ) -> None:
-    v1 = _cli(capsys, *stored.store_args())
-    v2_path = tmp_path / "terminal_cause_gt.v2.json"
-    stored.document["version"] = 2
     stored.document["points"][1]["review_conflict"] = {
         "status": "pending_human_review", "reason": "winner disagrees with the reviewed cause",
     }
-    write_json(v2_path, stored.document)
-    v2 = _cli(capsys, *stored.store_args(v2_path))
-    assert v2["point_outcome_gt_release_id"] != v1["point_outcome_gt_release_id"]
-    assert _cli(capsys, *stored.store_args())["created"] is False
-    assert _cli(capsys, *stored.store_args(v2_path))["created"] is False
+    stored.write_annotations()
+    receipt = _cli(capsys, *stored.store_args())
+    assert receipt["gt_version"] == 2
     with postgres_db.connect() as connection:
-        releases = connection.execute(select(
-            PointOutcomeGtRelease.gt_version, PointOutcomeGtRelease.gt_sha256,
-        ).order_by(PointOutcomeGtRelease.gt_version)).all()
-        assert releases == [(1, digest(stored.gt)), (2, digest(v2_path))]
         evidence = connection.scalars(select(PointOutcomeGtLabel.evidence_json)
-            .where(PointOutcomeGtLabel.release_id == v2["point_outcome_gt_release_id"])).all()
+            .where(PointOutcomeGtLabel.release_id == receipt["point_outcome_gt_release_id"])).all()
         assert [row["human_review_conflict"] for row in evidence if "human_review_conflict" in row] == [
-            "winner disagrees with the reviewed cause"
+            "winner disagrees with the reviewed cause",
         ]
     assert "GT v2" in _fails(capsys, "db", "downgrade", "0009")
 
@@ -312,10 +518,9 @@ def test_medium_gt_reference_policy_persists_and_retraces_the_label(
     postgres_db: Engine, stored: _Stored, capsys: pytest.CaptureFixture[str]
 ) -> None:
     stored.document["points"][0]["confidence"] = "medium"
-    write_json(stored.gt, stored.document)
+    stored.write_annotations()
     receipt = _cli(capsys, *stored.store_args())
     assert receipt["confidence"]["medium"] == 1
-    assert "medium-confidence outcome GT labels (1)" in _fails(capsys, "db", "downgrade", "0007")
     assert "requires an outcome GT selection" in _fails(
         capsys, *stored.generate_args(), "--terminal-gt-reference-below-high"
     )
@@ -346,8 +551,24 @@ def test_medium_gt_reference_policy_persists_and_retraces_the_label(
         if item["group"] == "denominator_support_outcome_gt_label_ids"
     )
     assert (adopted["record"]["label"]["confidence"], adopted["record"]["label"]["label_source_kind"]) == ("medium", "ai_draft")
-    assert adopted["record"]["release"]["gt_sha256"] == digest(stored.gt)
+    assert adopted["record"]["release"]["gt_sha256"] == stored.gt_digest
     assert _cli(capsys, *high_args)["metric_snapshots"] == high["metric_snapshots"]
+
+
+def test_legacy_medium_gt_blocks_downgrade(
+    postgres_db: Engine, stored: _Stored, capsys: pytest.CaptureFixture[str],
+) -> None:
+    stored.document["points"][0]["confidence"] = "medium"
+    stored.write_annotations()
+    receipt = _cli(capsys, *stored.store_args())
+    # Retain coverage of the earlier migration with a database-only legacy release.
+    with postgres_db.begin() as connection:
+        connection.execute(
+            update(PointOutcomeGtRelease)
+            .where(PointOutcomeGtRelease.id == receipt["point_outcome_gt_release_id"])
+            .values(gt_version=1)
+        )
+    assert "medium-confidence outcome GT labels (1)" in _fails(capsys, "db", "downgrade", "0007")
 
 
 def test_statistics_record_the_run_policy_and_trace_gt_labels(
@@ -427,7 +648,7 @@ def test_statistics_record_the_run_policy_and_trace_gt_labels(
     assert [item["record"]["label"]["label_source_kind"] for item in labels] == [
         "ai_draft"
     ]
-    assert labels[0]["record"]["release"]["gt_sha256"] == digest(stored.gt)
+    assert labels[0]["record"]["release"]["gt_sha256"] == stored.gt_digest
     assert labels[0]["record"]["label"]["confidence"] == "high"
     assert [row["result"] for row in labels[0]["record"]["serve_attempts"]] == [
         "let",

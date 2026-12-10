@@ -1,0 +1,65 @@
+{
+  "record": {
+    "data": {
+      "basis": [],
+      "evaluation": "continue",
+      "inputs": [
+        "561ebfd070d04b40b5827cc8ecf9ba36"
+      ],
+      "next_actions": [
+        {
+          "actor": "worker",
+          "conditions": "計算条件とguardは変えない。途中出力を黙って上書きしない",
+          "expected_result": "A0のfit・val結果、#3188更新",
+          "id": "50d7c137bcd7424a82c6c36d2ca5e07c",
+          "instruction": "比較結果を確認し、fitを再開または退避して最初から再投入、実valを依存付きで投入",
+          "operation": "continue_ai",
+          "summary": "primary担当が中断したA0本番fitを再投入し実valを続ける",
+          "target": "helper primary"
+        }
+      ],
+      "reason": "03:30のマシン再起動で本番fit-r5が学習中に中断した（入口の照合は通過）。queue workerも止まっていたため親が再起動した。条件を変えずにfitをやり直し、実valを依存付きで投入する。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "c50d0be67dee4e19b8bb87e431f8ba5d",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.decide; artifact=decision spec; content_sha256=416b21367167bf7a3c42b5b1b8c50561a44b23c12c7957b5272023f44df1cf15; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "00e1bbff57874fda9cbd2ed5f9a3b4e8",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "18b93ab9c5274d5cb9d6e1b118958840",
+      "delegation": null,
+      "issue": null,
+      "parent": 2710,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-04T23:52:01.921197+00:00"
+      },
+      "recorded_at": "2026-12-04T23:52:01.921227+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

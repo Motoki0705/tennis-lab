@@ -1,0 +1,79 @@
+{
+  "record": {
+    "data": {
+      "action_id": "c12c8e35aa1a446ebdb47f7b2f251e2c",
+      "auxiliary": {
+        "effective_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "elapsed_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "selected_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "usage": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "wait_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        }
+      },
+      "changes": {
+        "code": "unconfirmed",
+        "conditions": "unconfirmed",
+        "instruction": "unconfirmed",
+        "requirements": "unconfirmed",
+        "verified_scope": "unconfirmed"
+      },
+      "evidence": [
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=parent.review-request; artifact=command response; content_sha256=5b4d3105e8ce208c2169e90bb4704a3908ceb8541cc00b74b54f97d22e510de0; private evidence"
+        }
+      ],
+      "final_report": {
+        "reason": "not a final-report observation",
+        "status": "unavailable"
+      },
+      "observer": "machine",
+      "previous_result_id": null,
+      "repeat": null,
+      "status": "rejected",
+      "summary": "parent.review-request: rejected before execution; ValueError; details in private evidence",
+      "verifies": []
+    },
+    "id": "63e0af3616ac44f89c297834e7f08909",
+    "kind": "result",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "fb02e73c380c49ff8255a6e21e78779e",
+      "delegation": null,
+      "issue": null,
+      "parent": 1859,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": "b61691aa13584921a07503ce84c01d44"
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-11-19T04:58:03.904354+00:00"
+      },
+      "recorded_at": "2026-11-19T04:58:03.904369+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

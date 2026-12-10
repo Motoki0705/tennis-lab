@@ -146,7 +146,7 @@ _COURT_SCHEMA = StrictConfigSchema(
     fields={"checkpoint": ConfigField.of(str), "subpixel_refine": ConfigField.of(bool), "mode": ConfigField.of(str),
             "video_shared": ConfigField.mapping(StrictConfigSchema(name="tennis_scene.court_kp.video_shared", fields={
                 **_SHARED_FIELDS,
-                **{name: ConfigField.of(str, type(None)) for name in ('dataset_id', 'video_id', 'drift_directory', 'drift_digest')}})),
+                **{name: ConfigField.of(str, type(None)) for name in ('match_id', 'drift_directory', 'drift_digest')}})),
             "postprocess": ConfigField.mapping(_POSTPROCESS_SCHEMA),
             "region_search": ConfigField.mapping(_COURT_REGION_SCHEMA)},
 )
@@ -263,8 +263,7 @@ _BALL_RECONSTRUCTION_SCHEMA = StrictConfigSchema(name="tennis_scene.ball_reconst
 
 _EVENT_DETECTION_SCHEMA = StrictConfigSchema(name="tennis_scene.event_detection", fields={
     "method": ConfigField.of(str, type(None)),
-    "annotation_directory": ConfigField.of(str, type(None), required=False),
-    "annotation_benchmark_manifest": ConfigField.of(str, type(None), required=False),
+    "match_directory": ConfigField.of(str, type(None), required=False),
     "checkpoint": ConfigField.of(str, type(None), required=False),
     "checkpoint_sha256": ConfigField.of(str, type(None), required=False),
     "fps_tolerance": ConfigField.of(float, int, type(None), required=False),
@@ -353,7 +352,7 @@ def _court_side_acquisition(
         raise SemanticConfigurationError("court_side.mode must be clip or video_shared")
     if court is None:
         raise SemanticConfigurationError("court_side.mode=video_shared requires court_kp.mode=video_shared")
-    config = VideoArtifactConfig.from_mapping({**options, "dataset_id": court.dataset_id, "video_id": court.video_id}, resolver)
+    config = VideoArtifactConfig.from_mapping({**options, "match_id": court.video_id}, resolver)
     if cache_source == "load" and config.action != "load":
         raise SemanticConfigurationError("Load-only execution requires court_side.video_shared.action=load")
     return config, policy
@@ -460,7 +459,7 @@ class PipelineRuntimeConfig:
 
     @property
     def omit_ball_components(self) -> bool:
-        return self.court_side_evidence == "player" and not self.enabled["ball_detection"]
+        return self.ball_detection is None and not self.enabled["ball_detection"]
 
     def require_event_detection(self) -> EventDetectionConfig:
         if self.event_detection is None:
@@ -470,8 +469,9 @@ class PipelineRuntimeConfig:
     @classmethod
     def from_config(
         cls, cfg: DictConfig, *, bind_inputs: bool = True, bind_event_detection: bool = True,
+        bind_ball_detection: bool = True,
     ) -> PipelineRuntimeConfig:
-        """Bind reconstruction settings, or explicitly omit events for stage-only use."""
+        """Bind settings, with optional omission of models for stage-only plans."""
         value, roots, resolver = pipeline_asset_configuration(cfg, bind_event_detection=bind_event_detection)
         recipe = parse_recipe(value.get("recipe", STANDARD_RECIPE))
         raw_videos = _sequence(value["video_paths"], name="video_paths") if bind_inputs else ()
@@ -567,6 +567,8 @@ class PipelineRuntimeConfig:
         ball_method = cast(str, ball_section["method"])
         if ball_method not in {"model", "gpt_annotation"}:
             raise SemanticConfigurationError("ball_detection.method must be model/gpt_annotation")
+        if not bind_ball_detection and ball_section["enabled"]:
+            raise SemanticConfigurationError("Set ball_detection.enabled=false to omit ball detection")
         direct = _mapping(value["direct_annotation"], name="direct_annotation")
         direct_config = None
         if ball_method == "gpt_annotation":
@@ -593,7 +595,7 @@ class PipelineRuntimeConfig:
         else:
             if any(direct[k] is not None for k in ("request", "request_sha256", "bundle", "bundle_sha256")) or direct["publish_dataset"] or direct["resume"] != "workflow":
                 raise SemanticConfigurationError("Direct annotation options require ball_detection.method=gpt_annotation")
-            if evidence_kind(court_side) == "player" and not ball_section["enabled"]:
+            if not bind_ball_detection or (evidence_kind(court_side) == "player" and not ball_section["enabled"]):
                 ball_config = None
             else:
                 if ball_section["checkpoint"] is None:
@@ -717,14 +719,12 @@ class PipelineRuntimeConfig:
         event_detection = None
         if bind_event_detection:
             event = _mapping(value[EVENT_DETECTION], name=EVENT_DETECTION)
-            annotation_directory = cast(str | None, event.get("annotation_directory"))
-            benchmark_manifest = cast(str | None, event.get("annotation_benchmark_manifest"))
+            event_match = cast(str | None, event.get("match_directory"))
             event_checkpoint = cast(str | None, event.get("checkpoint"))
             tolerance = cast(float | int | None, event.get("fps_tolerance"))
             event_detection = EventDetectionConfig(
                 cast(EventSource, event["method"]),
-                annotation_directory=None if annotation_directory is None else resolver.resolve(PathRole.DATA, annotation_directory),
-                annotation_benchmark_manifest=None if benchmark_manifest is None else resolver.resolve(PathRole.DATA, benchmark_manifest),
+                match_directory=None if event_match is None else resolver.resolve(PathRole.DATA, event_match),
                 checkpoint=None if event_checkpoint is None else resolver.resolve(PathRole.CHECKPOINT, event_checkpoint),
                 checkpoint_sha256=cast(str | None, event.get("checkpoint_sha256")),
                 fps_tolerance=None if tolerance is None else float(tolerance),
@@ -740,7 +740,7 @@ class PipelineRuntimeConfig:
 
 _VIDEO_BATCH_SCHEMA = StrictConfigSchema(
     name="tennis_scene.run_video_batch",
-    fields={**_GENERATE_SCHEMA.fields, "video_id": ConfigField.of(str),
+    fields={**_GENERATE_SCHEMA.fields,
             "pipeline_config": ConfigField.of(str), "progress_directory": ConfigField.of(str),
             "batching": ConfigField.of(dict), "record_cuda": ConfigField.of(bool),
             "record_cuda_synchronize": ConfigField.of(bool), "record_sample_interval": ConfigField.of(float, int)},
@@ -750,7 +750,6 @@ _VIDEO_BATCH_SCHEMA = StrictConfigSchema(
 @dataclass(frozen=True, slots=True)
 class VideoBatchRuntimeConfig:
     generation: GenerateDatasetRuntimeConfig
-    video_id: str
     pipeline_config: str
     progress_directory: Path
     batching: BatchConfig
@@ -760,11 +759,8 @@ class VideoBatchRuntimeConfig:
 
 
 def parse_video_batch_config(cfg: DictConfig) -> VideoBatchRuntimeConfig:
-    from src.tennis_scene.generate_dataset.manifest import validate_id_component
-
     value = _VIDEO_BATCH_SCHEMA.validate(_plain(cfg))
     generation = _generate_dataset_runtime(value)
-    video_id = validate_id_component(cast(str, value["video_id"]), field_name="video_id")
     pipeline_config = cast(str, value["pipeline_config"])
     if pipeline_config not in {"pipeline", "pipeline_x3d_dpt"}:
         raise SemanticConfigurationError("pipeline_config must select pipeline or pipeline_x3d_dpt")
@@ -776,7 +772,7 @@ def parse_video_batch_config(cfg: DictConfig) -> VideoBatchRuntimeConfig:
     sample_interval = float(cast(float, value["record_sample_interval"]))
     if not math.isfinite(sample_interval) or sample_interval <= 0:
         raise SemanticConfigurationError("record_sample_interval must be finite and positive")
-    return VideoBatchRuntimeConfig(generation, video_id, pipeline_config,
+    return VideoBatchRuntimeConfig(generation, pipeline_config,
         PathResolver(generation.roots).resolve(PathRole.OUTPUT, cast(str, value["progress_directory"])), batching,
         cast(bool, value["record_cuda"]), cast(bool, value["record_cuda_synchronize"]), sample_interval)
 

@@ -1,0 +1,70 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "301ccd180e8251a5fa2561a05a1d095a9b2b00048e0068b1ec8f254822e60ee6",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/3714"
+        }
+      ],
+      "evaluation": "request_changes",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "242656e552014a43a8f54e309ae83062",
+          "instruction": "Execute parent.merge-continue",
+          "operation": "resume",
+          "summary": "parent.merge-continue",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/3714, https://github.com/Motoki0705/tennis-lab/pull/3811"
+        }
+      ],
+      "reason": "PR #3811 B2 (request_fix) — HEAD 9a23b52d9da3f6ce93c71ff3ae4b8f95fa7bcc98 の追加検証を受け取った。次は受け入れる: val の初回照合は33件確定・誤り1件（clip_045 打点185）で、val は開発データとして記録する。合成軌道で浅い入射角の誤確定（69件）が見つかり、高さの誤差を水平の移動に換算する項を加えて、開発用と別の seed の両方で誤り0件になった。実データでの独立した確認は親の1回限りの test 採点に残す。残る問題: この項が前後の飛行の傾きの大きい方を使うため、明らかに決まる着弾が保留になっている。train の clip_010 フレーム452（余白 −3.98 m。参照はアウト）と clip_044 フレーム389（余白 +0.57 m。参照はイン、保留理由は opponent_half_ambiguous）。4 m 外の球を保留にする規則は採用しない。確定は旧版の162件を下回らない条件も満たしていない（161件）。次の1点だけを直す。(1) 接地点は前の飛行と後の飛行の両方の上にある1点なので、各飛行が独立に与える接地点の区間（接地高さへの投影位置 ± 高さの誤差 × その飛行の傾き）の共通部分を、ライン判定の位置の区間にする。2つの区間が重ならない場合は、理由つきで保留にする。片方の飛行の傾きが極端に大きい（鉛直速度がほぼ0）場合でも、もう片方の区間が判定を決める。軸ごとの下限0.15 m と、既存の誤差（探索端への切り詰めを含む）は残す。(2) 合成軌道の格子に、前後で傾きが大きく違う着弾（鉛直の反発係数が低い・後の飛行が短い・後の飛行の鉛直速度がほぼ0）を加える。条件は V6 の個別の着弾に合わせず、反発係数と摩擦の範囲で作る。開発用の seed と、未使用の別の seed で、確定の誤りが0件であることを確かめる。誤りが出る場合は共通部分の規則を採用せず、現在の規則（大きい方）に戻して、その結果を報告する。(3) V6 を再計測し、train の確定数・誤り数、上の2件の扱い、val（開発データ）の結果、打点ゾーンと深さの保留を報告する。clip_010・clip_044 を個別に扱う条件は入れない。(4) 記録 PR #3814 を最終の HEAD に合わせて更新する。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "098984fdda704f80ae9d64c5670e4127",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.merge-continue; artifact=operation judgement; content_sha256=1cd55dfa15ace19a59c810af84d0d67b1e76e3d2bf9df9f92954ded0f7e8301a; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "03c2243b4a56400d94bde95d38465652",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "601fd69f9c67473e971270599e1b1051",
+      "delegation": null,
+      "issue": null,
+      "parent": 3714,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-07T17:29:53.608000+00:00"
+      },
+      "recorded_at": "2026-12-07T17:29:53.608025+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

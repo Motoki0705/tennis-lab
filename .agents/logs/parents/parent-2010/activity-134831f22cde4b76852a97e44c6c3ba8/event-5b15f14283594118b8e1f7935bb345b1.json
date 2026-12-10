@@ -1,0 +1,88 @@
+{
+  "record": {
+    "data": {
+      "action_id": "00e59f15b85e452b8e4e011e81961a63",
+      "auxiliary": {
+        "effective_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "elapsed_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "selected_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "usage": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "wait_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        }
+      },
+      "changes": {
+        "code": "unconfirmed",
+        "conditions": "unconfirmed",
+        "instruction": "unconfirmed",
+        "requirements": "unconfirmed",
+        "verified_scope": "unconfirmed"
+      },
+      "evidence": [
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=parent.record-result; artifact=saved parent verification; content_sha256=7d92e01997b770420e7cde2b62dc542fa6166c314dcae3f8eeca81aa9c4fbbaf; private evidence"
+        },
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=parent.record-result; artifact=registry task verification and child issue evidence; content_sha256=7d92e01997b770420e7cde2b62dc542fa6166c314dcae3f8eeca81aa9c4fbbaf; private evidence"
+        }
+      ],
+      "final_report": {
+        "reason": "not a final-report observation",
+        "status": "unavailable"
+      },
+      "observer": "parent_verification",
+      "previous_result_id": null,
+      "repeat": null,
+      "status": "success",
+      "summary": "parent.record-result: PRs=[2054]; #2040 の worker が PR #2054（branch `codex/gh-http-client`、HEAD f229a13333fb718189da7f488571531684243d48、`Closes #2040`）を完了した。対象HEADの Python CI・CPU 10 shard・Lint・System dependency tests が成功し、PR は main へ clean に merge 可能。",
+      "verifies": [
+        "0a477c52ed7447cf80a00240c61b7dda"
+      ]
+    },
+    "id": "5b15f14283594118b8e1f7935bb345b1",
+    "kind": "result",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "134831f22cde4b76852a97e44c6c3ba8",
+      "delegation": {
+        "key": "d-e69170b939514ebe8a02ededea5711a5",
+        "turn": 3
+      },
+      "issue": 2040,
+      "parent": 2010,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-11-15T01:28:47.311173+00:00"
+      },
+      "recorded_at": "2026-11-15T01:28:47.311189+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

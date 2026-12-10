@@ -12,17 +12,18 @@
 
 ## 標準pipeline（tennis_scene）
 
-標準のシーン再構成は、各カメラのコートkeypoint・人物box/pose・ボールの2D観測からカメラを校正し、人物の関節とボールを三角測量します。PLCS・BLCS・SLCSの学習モデルは標準pipelineに入っていません。
+標準再構成は2D観測で校正・三角測量。PLCS・BLCS・SLCSは未採用。
+試合の注釈はGPT-6.2 Solが既定。 [採否](nodes/tennis_scene/000239-group-i4181-match-ball-annotation.md)
 
 - **clip長の上限**　全長gridは2048点までで、超過時は停止します。1055点で上限4096との一致をCPUで確認しました。 [比較範囲と下流条件](nodes/tennis_scene/000047-run-frame-sampling-limit-20261117.md)
 - **明示profileのボール部品**　X3D/CSN＋DPT T32の接続を受入れ、既定はi935です。4camでcourt推定が停止するため、3D比較には条件があります。 [許容差と採否](nodes/tennis_scene/000043-run-scene-x3d-dpt-20261116.md)
 - **動作確認**　公開3カメラのMeiji clip_000で、既定設定がSceneResult v2の保存まで完走。独立した3D精度・全frameの目視品質は未確認。 [標準pipeline](nodes/tennis_scene/000028-run-multiview-sample-standard-pipeline-20261021.md) · [クリーン導入](nodes/tennis_scene/000030-run-clean-standard-install-20261021.md)
 - **ボール3Dの平滑化**: 三角測量の後、局所運動のconsensusで外れ値を除き、頑健な2次LOESSをかけます（既定で有効）。[導入時の比較](nodes/tennis_scene/000031-run-scene-ball-loess-20261026.md)では3D有効frameが821→859/1010に増え、隣接移動量のp95も下がりました。一方、元の2D観測への再投影中央値は3.554→4.810 pxに増えました。滑らかさと観測追従の交換関係であり、3D精度の向上とは扱いません。
 - **ボール3Dの評価基盤**（2026-11-03）: clip_000の人間参照を使い、[固定入力のCPU replay比較](nodes/tennis_scene/000032-run-ball3d-evaluation-foundation-20261103.md)を作りました。[レビュー修正後](nodes/tennis_scene/000033-run-ball3d-foundation-review-20261103.md)、全方式に共通の768点でのLOVO中央値/p90は、既定が8.97/25.40 px、LOESSなしが9.70/28.02 pxです。共通点は全対象の52.53%に限られ、可用性を条件とする比較です。[誤差分解](nodes/tennis_scene/000034-run-ball3d-error-decomposition-20261103.md)では、top-8候補にargmax失敗の約半数を回収できる候補がある一方、既存の採用maskを保つ3D候補oracleの改善は小さく、校正誤差と同期ずれも分離できていません。
-- **全試合DPと統計**　明治V6ではE012の`bounded_single_point`を採用。新版のtestで得点後スコアの確定6→7/11。欠測・時刻ずれの4水準で全seedの勝者保持が改善し、誤確定4→0件。C21の得点率はA・Bとも[0, 1]で、統計方針は#3545で見直す。 [採否の根拠](nodes/tennis_scene/000202-group-i3491-match-sequence-confirmation.md)
+- **全試合DP・統計**　明治V6はE012 `bounded_single_point`。testの得点後スコア確定6→7/11、欠測・時刻ずれで誤確定4→0。台帳で厳格10,060セル一致、実用率894セルに区間・未確定点数。 [DP](nodes/tennis_scene/000202-group-i3491-match-sequence-confirmation.md) · [統計](nodes/tennis_scene/000211-run-i3752-meiji-v6-statistics-readings.md)
 - **V4打者・V5帰属**　val 59/60・test 49/51一致、誤確定0。[打者GT](nodes/tennis_scene/000110-run-i2759-v4-hitter-rule-eval.md) V5ペア側238/238一致、試行番号87/94保留。[監査](nodes/tennis_scene/000119-run-meiji-v5-identity-attribution-audit.md)
 - **multiview-v6**　公開69本は#2748の標準入力。4人実測94.59%→99.24%、4人配置90.74%→97.33%、確定GT連結271/271。 [監査](nodes/tennis_scene/000181-run-i3113-meiji-v6-quality-audit.md)
-- **球・接触の誤差**　Autoは現行Cを維持。C23のtestでは従来の全試合DP・C15とも、確認した2D・3D位置誤差と2D欠測を通過。3D欠測・接触削除・時刻ずれは最弱水準から未達。 [Auto](nodes/tennis_scene/000193-run-meiji-v6-error-propagation.md) · [C23の比較](nodes/tennis_scene/000197-run-i3449-sequence-error-propagation.md)
+- **Auto接触**　明治V6は既決31/58点を維持、増分0点、確定バウンド81/81一致。C23は3D欠測・接触削除・時刻ずれが課題。 [補正](nodes/tennis_scene/000214-run-i3806-meiji-v6-racket-contact-refinement.md) · [C23](nodes/tennis_scene/000197-run-i3449-sequence-error-propagation.md)
 
 - **動画一括推論の現行本番構成**: [player証拠と特徴分離のCPU統合](nodes/tennis_scene/000072-run-i1752-player-main-cpu-20261119.md)で、共有コートload・clip単位のplayer side判定・ball両機能off・ダブルス2・DINO/ViTPose fp16を明示します。ballありのbenchmarkも共通設定で選択可能です。保存済み3clipの単独/共有判定は#2270と完全一致しました。全69clipのplayer証拠の採否、新構成のGPU再測定と本番実行は未確認です。
 - **固定3クリップの動画一括推論**　同一HEAD・ボール無効で逐次PyTorch FP16は2,186秒、モデル共有は1,686秒、横断バッチ追加は1,707秒、TensorRT FP16は1,319秒でした。主要5モデルと身体モデルのロードは共有で18→6回。TensorRTは横断バッチPyTorch比でPeak VRAM 4.49→1.76 GiB、Peak RSS 8.16→3.77 GiB。全条件で3件と12選手IDが揃い、TensorRTのC1比3D関節差はP95 9.06 mm、最大0.698 m、SMPL有効フレームは1減りました。固定順で各1回の結果です。 [同一入力の統制比較](nodes/tennis_scene/000107-run-i2696-exec-system-ablation.md)
@@ -129,4 +130,4 @@ runはpipelineのcheckpoint、固定split・metricのbenchmark、同一構造・
 | side | 現行のボール検出器での決定率と誤判定 |
 | 人物 | clip_000の全pipelineでの品質、ダブルスの実データ |
 | SLCS | v2 datasetの再生成、固定testと複数seed |
-| Event VLM | [A0・A1](nodes/event_vlm/000043-group-i3585-m2-a0-a1-val848.md)でM2非思考SFTがval 848詳細66.79%。[#4018思考GRPO](nodes/event_vlm/000046-group-i4018-m2-thinking-grpo-controlled.md)はRun AがT=0.7 p@1 56.51%・DB QA 47.73%でRun B（25.25%）を圧倒。Ep2・希少クラス・test未完 |
+| Event VLM | [混合SFT](nodes/event_vlm/000048-group-i3696-m2-mixed-sft-vs-baseline.md)67.03%/DB62.53%。[#4018 GRPO](nodes/event_vlm/000051-group-i4018-m2-thinking-grpo-controlled.md)Run A 56.51%/DB47.73%(Run B 25.25%)。Ep2・test未完 |

@@ -53,6 +53,7 @@ from src.tennis_scene.pipeline.runtime.inference_runtime import (
 from src.tennis_scene.pipeline.runtime.model_assets import file_identity
 from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef, ClipStore
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
+from src.tennis_scene.pipeline.storage.scene_source import scene_source_document
 from src.tennis_scene.schema import SceneResult
 from src.utils.io import json_value
 
@@ -195,7 +196,10 @@ def prepare_store(
     *,
     code_commit: str | None = None,
 ) -> PreparedClip:
-    store = ClipStore(root, json_value(source), memory_entries=0)
+    source_document = scene_source_document(legacy_index.parent.resolve(), source)
+    if document_digest(source_document) != inputs.pins["source_sha256"]:
+        raise ValueError("Multiview inputs refer to a different clip source")
+    store = ClipStore(root, source_document, memory_entries=0)
     identity = {"recipe": RECIPE, "pins": inputs.pins, "adapter_settings": settings}
     ref = store.active(INPUT_NODE)
     if ref is None or ref.execution_key != document_digest(identity):

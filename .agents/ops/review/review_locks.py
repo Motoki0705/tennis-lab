@@ -44,7 +44,11 @@ def exclusive_lock(path: Path, *, kind: str, read_only: bool) -> Iterator[None]:
 
 def lease_targets(state: dict[str, Any]) -> list[dict[str, Any]]:
     return sorted(
-        (t for t in state["targets"].values() if t["stage"] != "transferred"),
+        (
+            t
+            for t in state["targets"].values()
+            if t["stage"] not in {"transferred", "withdrawn"}
+        ),
         key=lambda target: target["number"],
     )
 

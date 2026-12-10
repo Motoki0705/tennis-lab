@@ -10,7 +10,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from src.tennis_scene.analytics.identity.benchmark import IdentityClip
-from src.tennis_scene.analytics.ingest.v4_reader import SERVE_SUBTYPES
+from src.tennis_scene.analytics.ingest.annotation import SERVE_SUBTYPES
 from src.tennis_scene.analytics.positioning_contract import PositionPhase, PositionZone
 from src.tennis_scene.analytics.sequence_outcomes import SEQUENCE_BINDING
 from src.tennis_scene.analytics.statistics_attribution import (
@@ -97,7 +97,7 @@ def point_moments(point: CanonicalPoint, clip_events: list[Row]) -> Iterator[Mom
     has_serve = False
     for shot in point.shots:
         # Contact rows come from the same canonical point as the Web shot list.
-        # In particular, an annotation rejected by V4 is not an extra contact.
+        # Excluded annotations do not contribute extra contacts.
         if shot.exclusion is not None:
             continue
         event = shot.views[0].event

@@ -1,0 +1,67 @@
+{
+  "record": {
+    "data": {
+      "basis": [],
+      "evaluation": "continue",
+      "inputs": [
+        "d5e49f017e1242528a95470b0b869711"
+      ],
+      "next_actions": [
+        {
+          "actor": "worker",
+          "conditions": "GPUはtraining queue経由、このターン合計30分以内、1 job 15分以内、GPU 13 GiB以内、ホストRSS 8 GiB以下。本番準備・32視点QA・1,024枚生成は投入しない",
+          "expected_result": "#3193更新、直射ゼロの原因と修正後の可視率、定常速度の費用表",
+          "id": "7eb091a0be584893b179e4c1c0f8fedc",
+          "instruction": "影mapの範囲を受光側に合わせる案と2,000 step学習のgeometryを分けて測る。太陽高度45°以上でコート面の可視率中央値0.9以上と、ネット・支柱の影の向きと長さを確認する。geometry 1,000〜2,000 step、AO数百セル、材質200〜300 step、描画数十視点の定常速度からp10/p50/p90の見積もりを出す",
+          "operation": "continue_ai",
+          "summary": "sun担当が実B00の直射ゼロの原因を切り分けて直し、定常速度で費用を測り直す",
+          "target": "helper sun (draft PR #3193)"
+        }
+      ],
+      "reason": "S1はfixtureで影3,720点のCPU参照一致と再開の一致を確認したが、実B00の4視点で太陽可視率と直射成分が全画素ゼロだった。影mapの受光点が2〜3 texelに集中しており、範囲の取り方か16更新の初期geometryが原因と考えられる。S1の成立に関わるので先に直す。約8.77 GPU時間の見積もりは初期化込みの短い段を回数で割った値で、同じ3DGS系のS2の定常0.126秒[local path]。人間に4手法の合算で予算を確認するため、定常速度で測り直す。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "c50d0be67dee4e19b8bb87e431f8ba5d",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.decide; artifact=decision spec; content_sha256=f719b74f1c01bf4ec20573b1b99eb0f493781a7d389b3e09d5f4d8fbf5520d9d; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "2d740f1040cc461f8d8b2550e457bdc2",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "2d6c90ade2144ce1a07565d2da9426c6",
+      "delegation": null,
+      "issue": null,
+      "parent": 2710,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-02T06:13:09.764157+00:00"
+      },
+      "recorded_at": "2026-12-02T06:13:09.764177+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {
+      "posix": 1
+    },
+    "replacements": 1,
+    "version": 2
+  }
+}

@@ -1,9 +1,7 @@
 from __future__ import annotations
 
 import json
-import sys
 from dataclasses import replace
-from importlib import import_module
 from pathlib import Path
 
 import numpy as np
@@ -15,7 +13,11 @@ from src.tennis_scene.analytics.identity.pairs import (
     IdentitySpan,
     sidecar_identity_spans,
 )
-from src.tennis_scene.analytics.ingest.v4_reader import V4Clip, V4Event
+from src.tennis_scene.analytics.ingest.annotation import (
+    AnnotatedClip,
+    AnnotatedEvent,
+    AnnotatedMatch,
+)
 from src.tennis_scene.analytics.player_observations.__main__ import main
 from src.tennis_scene.analytics.player_observations.audit import (
     _field_metrics,
@@ -32,24 +34,31 @@ from src.tennis_scene.analytics.player_observations.inputs import (
     FrozenWindow,
 )
 from src.tennis_scene.analytics.player_observations.reference import (
-    ROSTER,
     PointReference,
     ScoreReference,
     Values,
+    match_visual_players,
     replay_scores,
 )
-from src.tennis_scene.analytics.point_outcome.sequence.observations import (
-    annotation_events,
-)
 from src.tennis_scene.ball_events.observations import PlayerEvidence
+from src.tennis_scene.evaluation.match import VisualHitterLabel, VisualHitterReference
 from src.tennis_scene.generate_dataset.manifest import ClipManifest
-from src.tennis_scene.player_identity.sidecars import PlayerIdentitySidecars
+from src.tennis_scene.player_identity.sidecars import (
+    IdentityRegistryDocument,
+    PlayerIdentityLinksDocument,
+    PlayerIdentitySidecars,
+)
+from src.tennis_scene.player_identity_schema import validate_player_identity_rows
 from src.utils.tennis_match import InitialCondition, MatchSetup
 from src.utils.tennis_rules import ScoringRules
-from src.utils.tennis_scoring import CourtEnd, ScoreCount
+from src.utils.tennis_scoring import CourtEnd, ScoreCount, Side
 
+ROSTER: dict[Side, tuple[str, ...]] = {
+    "A": ("player_02", "player_04"),
+    "B": ("player_01", "player_03"),
+}
 TEAMS = {gid: team for team, players in ROSTER.items() for gid in players}
-CLIP_ID = "video_000/clip_000"
+CLIP_ID = "match_001/clip_000"
 TRACKS = [41, 11, 22, 35]
 GIDS = ("player_02", "player_04", "player_01", "player_03")
 FRAMES = 31
@@ -58,8 +67,8 @@ FPS = 20.0
 
 def _event(
     key: str, frame: int, kind: str, subtype: str, *, in_point: bool = True
-) -> V4Event:
-    return V4Event(
+) -> AnnotatedEvent:
+    return AnnotatedEvent(
         key,
         frame,
         kind,
@@ -108,9 +117,8 @@ def _window(*, end: CourtEnd = 1, server_x: float = -3) -> FrozenWindow:
     )
     clip = ClipManifest(
         Path("."),
-        "meiji_4cam",
         CLIP_ID,
-        "video_000",
+        "match_001",
         "clip_000",
         FPS,
         FRAMES,
@@ -120,7 +128,7 @@ def _window(*, end: CourtEnd = 1, server_x: float = -3) -> FrozenWindow:
         (),
         (),
     )
-    timeline = V4Clip(
+    timeline = AnnotatedClip(
         clip, "test", 4.5, 6.05, events, np.ones(FRAMES, dtype=np.bool_), {}
     )
     spans = [
@@ -137,6 +145,30 @@ def _window(*, end: CourtEnd = 1, server_x: float = -3) -> FrozenWindow:
     return FrozenWindow(
         timeline, scene, spans, np.ones((4, FRAMES), dtype=np.bool_), {"clip": "pin"}
     )
+
+
+def test_visual_hitter_join_uses_match_player_ids_and_validates_the_shot() -> None:
+    timeline = _window().timeline
+    release = AnnotatedMatch("fixture", "meiji_4cam", "video_000", "manifest", "sums", 0, 0, (timeline,))
+    reference = VisualHitterReference(
+        schema_version=1, match_id="match_001", source_labels_sha256="d" * 64,
+        labels=[
+            VisualHitterLabel(
+                clip_name="clip_000", source_event_id="s1", frame=5, subtype="serve_overhead",
+                player_id="player_03", visibility_status="confirmed", audit_note="visible contact",
+                missing_reason=None,
+            ),
+            VisualHitterLabel(
+                clip_name="clip_000", source_event_id="s2", frame=14, subtype="serve_overhead",
+                player_id=None, visibility_status="unidentifiable", audit_note="contact obscured",
+                missing_reason="unidentifiable",
+            ),
+        ],
+    )
+    assert match_visual_players(release, reference) == {(CLIP_ID, "s1"): "player_03"}
+    reference.labels[1] = reference.labels[1].model_copy(update={"frame": 15})
+    with pytest.raises(ValueError, match="differs from the reconstructed shot"):
+        match_visual_players(release, reference)
 
 
 @pytest.mark.parametrize(("end", "court"), [(1, "right"), (-1, "left")])
@@ -209,6 +241,34 @@ def test_score_and_visual_side_hints_cannot_change_candidates() -> None:
     )
 
 
+def test_singles_roster_resolves_the_server_and_receiver_on_opposite_ends() -> None:
+    original = _window()
+    players = original.scene.players
+    tracks = [0, 2]
+    assert players.track_ids is not None and original.placed is not None
+    singles = replace(
+        original,
+        scene=replace(
+            original.scene,
+            players=PlayerEvidence(
+                players.positions[tracks], players.valid[tracks], players.track_ids[tracks]
+            ),
+        ),
+        identities=[
+            replace(original.identities[slot], local_index=index)
+            for index, slot in enumerate(tracks)
+        ],
+        placed=original.placed[tracks],
+    )
+    teams, _ = _opening_anchor(singles, 1, automatic=False)
+    assert teams == {"player_02": "A", "player_01": "B"}
+    observations = point_candidates(singles, teams, automatic=False)["observations"]
+    for field, player in (("server_player", "player_02"), ("receiver", "player_01")):
+        assert observations[field]["status"] == "resolved"
+        [candidate] = observations[field]["candidates"]
+        assert candidate["value"] == player
+
+
 def test_roster_only_keeps_pair_ends_without_contact_votes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -232,46 +292,16 @@ def test_roster_only_keeps_pair_ends_without_contact_votes(
         assert attempt["return_event_id"] is None
 
 
-def test_coarse_annotations_drop_let_roles_before_point_and_player_projection(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(sys, "dont_write_bytecode", True)
-    conditions = import_module(
-        "knowledge.runs.run-i3390-match-sequence-ablation.conditions"
-    )
-    original = _window()
-    events = [
-        event if event.kind == "shot" else replace(event, court_side=None)
-        for event in original.timeline.events
-    ]
-    events[4] = replace(events[4], subtype="net_fault", kind="net")
-    events[3] = replace(events[3], subtype="serve_underhand")
-    source = replace(original.timeline, events=tuple(events))
-    coarse = conditions.coarse_clip(source)
-    first, let, bounce, second, net_fault, hit = annotation_events(coarse.events)
-    assert (let.kind, let.subtype, let.frame) == ("unknown", None, 9)
-    assert (net_fault.kind, net_fault.subtype, net_fault.frame) == ("unknown", None, 19)
-    assert first.subtype == second.subtype
-    assert hit.kind == "shot" and hit.subtype is None
-    assert bounce.in_point and not annotation_events(source.events)[2].in_point
-    assert coarse.coverage is original.timeline.coverage
-    player = point_candidates(
-        replace(original, timeline=coarse), TEAMS, automatic=False
-    )
-    assert player["attempts"][0]["link_reason"] != "service_let"
-    assert player["attempts"][1]["return_event_id"] is None
-
-
 def test_generate_rejects_evaluation_arguments(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setattr(
-        FrozenInputs, "read", lambda *_: pytest.fail("benchmark loaded")
+        FrozenInputs, "read", lambda *_: pytest.fail("match loaded")
     )
     with pytest.raises(SystemExit) as exc:
         main(
             [
-                "--benchmark",
+                "--match-directory",
                 str(tmp_path),
                 "--manifest-sha256",
                 "0" * 64,
@@ -280,26 +310,26 @@ def test_generate_rejects_evaluation_arguments(
                 "gt_id",
                 "--opening-a-end",
                 "1",
-                "--projects",
-                str(tmp_path / "projects.json"),
+                "--annotation-sha256",
+                "a" * 64,
             ]
         )
     assert exc.value.code == 2
-    assert "unrecognized arguments: --projects" in capsys.readouterr().err
+    assert "unrecognized arguments: --annotation-sha256" in capsys.readouterr().err
 
 
-def test_generation_validates_benchmark_kind_before_loading(
+def test_generation_validates_match_directory_before_loading(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     not_a_directory = tmp_path / "manifest.json"
     not_a_directory.touch()
     monkeypatch.setattr(
-        FrozenInputs, "read", lambda *_: pytest.fail("benchmark loaded")
+        FrozenInputs, "read", lambda *_: pytest.fail("match loaded")
     )
     assert (
         main(
             [
-                "--benchmark",
+                "--match-directory",
                 str(not_a_directory),
                 "--manifest-sha256",
                 "0" * 64,
@@ -313,7 +343,7 @@ def test_generation_validates_benchmark_kind_before_loading(
         == 1
     )
     result = capsys.readouterr()
-    assert "benchmark must be an existing directory" in result.err
+    assert "match_directory must be an existing directory" in result.err
     assert result.out == ""
 
 
@@ -371,9 +401,17 @@ def test_mixed_sidecar_intervals_hold_a_contact_spanning_an_id_change() -> None:
             {"start_frame": 12, "end_frame": FRAMES, "global_player_id": "player_02"},
         ],
     )
-    sidecar = PlayerIdentitySidecars(
-        {"registry_ids": list(GIDS)}, {}, "pin", {CLIP_ID: rows}
+    registry = IdentityRegistryDocument(
+        schema="tennis_scene.identity_registry", schema_version=1, identity_scope="match_001",
+        registry_version=1, registry_ids=list(GIDS),
     )
+    links = PlayerIdentityLinksDocument(
+        **registry, source="auto_link", method="fixture", margin_kind="none",
+        statuses=["accepted", "mixed_track"], identity_registry_sha256="a" * 64,
+        base_manifest_sha256="b" * 64, links=[],
+    )
+    checked = validate_player_identity_rows(rows, list(GIDS), location=CLIP_ID, frames=FRAMES)
+    sidecar = PlayerIdentitySidecars(registry, links, "pin", {CLIP_ID: checked})
     identities = sidecar_identity_spans(CLIP_ID, FRAMES, TRACKS, sidecar)
     assert [
         (s.start, s.end, s.global_id) for s in identities if s.local_index == 0
@@ -553,11 +591,11 @@ def test_c12_replay_checks_legal_partner_order_across_points() -> None:
         for key in ("p0", "p1", "p2")
     ]
     ids = {gid: gid for gid in GIDS}
-    wrong = _rule_metrics(same_player, ids, {"server_player"})
+    wrong = _rule_metrics(same_player, ids, {"server_player"}, ROSTER)
     assert wrong["compatible_rows"] == 3 and wrong["games_with_consistent_order"] == 0
     same_player[-1][2]["server_player"] = _resolved("player_04")
     assert (
-        _rule_metrics(same_player, ids, {"server_player"})[
+        _rule_metrics(same_player, ids, {"server_player"}, ROSTER)[
             "games_with_consistent_order"
         ]
         == 1
@@ -582,7 +620,7 @@ def test_audit_distinguishes_reference_gaps_ambiguity_and_wrong_ends() -> None:
         ),
         ({"clip_id": "c"}, {"serve_end": None}, {"serve_end": _resolved(1)}),
     ]
-    metrics = _field_metrics(rows, "serve_end", {})
+    metrics = _field_metrics(rows, "serve_end", {}, TEAMS)
     assert metrics["resolution_rate"] == pytest.approx(2 / 3)
     assert metrics["coverage"] == 0.5 and metrics["accuracy_decided"] == 0
     assert metrics["candidate_reference_inclusion"] == 0.5
@@ -614,7 +652,7 @@ def test_an_absent_attempt_remains_in_the_reference_denominator() -> None:
         "test",
     )
     audit = audit_condition(
-        {"points": [point]}, {CLIP_ID: reference}, {gid: gid for gid in GIDS}
+        {"points": [point]}, {CLIP_ID: reference}, {gid: gid for gid in GIDS}, ROSTER
     )
     metrics = audit["observation_metrics"]["attempt/all"]["serve_end"]
     assert (metrics["correct"], metrics["reference_count"], metrics["coverage"]) == (

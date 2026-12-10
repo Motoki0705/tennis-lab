@@ -1,0 +1,81 @@
+{
+  "record": {
+    "data": {
+      "action_id": "e6e2619105e043728606618a8e94c7b4",
+      "auxiliary": {
+        "effective_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "elapsed_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "selected_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "usage": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "wait_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        }
+      },
+      "changes": {
+        "code": "unconfirmed",
+        "conditions": "unconfirmed",
+        "instruction": "unconfirmed",
+        "requirements": "unconfirmed",
+        "verified_scope": "unconfirmed"
+      },
+      "evidence": [
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=merge.progression; artifact=progression state; content_sha256=66315a2e578c1b613584dc5324fe29b7f76707f88e3f6d24ecdb5f375220125f; private evidence"
+        }
+      ],
+      "final_report": {
+        "reason": "not a final-report observation",
+        "status": "unavailable"
+      },
+      "observer": "machine",
+      "previous_result_id": null,
+      "repeat": null,
+      "status": "partial",
+      "summary": "Automatic progression: parent_wait; review_failed: [Errno 21] Is a directory: '[local path]'",
+      "verifies": []
+    },
+    "id": "ad1c37a9921b4ce4bb514ccbe6756e9a",
+    "kind": "result",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "d66d359c9be5402eabe28dbf2428b788",
+      "delegation": null,
+      "issue": null,
+      "parent": 3780,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": "c91acde6c71347f0a404dedd44899840"
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-08T07:12:19.776975+00:00"
+      },
+      "recorded_at": "2026-12-08T07:12:19.776989+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {
+      "posix": 1
+    },
+    "replacements": 2,
+    "version": 2
+  }
+}

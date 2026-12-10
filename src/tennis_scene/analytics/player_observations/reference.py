@@ -2,22 +2,17 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from pathlib import Path
 
-from src.tennis_scene.analytics.hitter_v4 import FileRef
-from src.tennis_scene.analytics.identity.benchmark import IdentityBenchmark
-from src.tennis_scene.analytics.identity.pairs import sidecar_identity_spans
 from src.tennis_scene.analytics.identity.serves import ServeEvent, observe_serve
+from src.tennis_scene.analytics.ingest.annotation import AnnotatedClip, AnnotatedMatch
 from src.tennis_scene.analytics.ingest.score_adapter import ScoredVideo
-from src.tennis_scene.analytics.ingest.v4_reader import V4Clip
 from src.tennis_scene.analytics.point_outcome.ground_truth import GroundTruth
-from src.tennis_scene.analytics.visual_labels import read_visual_labels
+from src.tennis_scene.evaluation.match import VisualHitterReference
 from src.utils.tennis_match import (
     MatchSetup,
     MatchState,
-    Player,
     PointContext,
     PointWon,
     initial_states,
@@ -26,14 +21,7 @@ from src.utils.tennis_match import (
 )
 from src.utils.tennis_scoring import CourtEnd, ScoreCount, Side
 
-# Fixed by the independent V5 identity and team-end audit, not a generator input.
-ROSTER: dict[Side, tuple[str, str]] = {
-    "A": ("player_02", "player_04"),
-    "B": ("player_01", "player_03"),
-}
-SLOTS = {
-    gid: Player(team, i) for team, pair in ROSTER.items() for i, gid in enumerate(pair)
-}
+Roster = Mapping[Side, tuple[str, ...]]
 Values = dict[str, str | int | None]
 
 
@@ -51,10 +39,10 @@ class LegalService:
     state: MatchState
     context: PointContext
 
-    def values(self) -> Values:
+    def values(self, roster: Roster) -> Values:
         context = self.context
         return {
-            "server_player": ROSTER[context.server.team][context.server.slot],
+            "server_player": roster[context.server.team][context.server.slot],
             "server_team": context.server.team,
             "serve_end": context.court_end,
             "service_court": context.service_court,
@@ -95,7 +83,7 @@ def replay_scores(
 
 def ledger_from_scores(video: ScoredVideo) -> list[ScoreReference]:
     if not video.match_complete:
-        raise ValueError("The audit requires the complete confirmed Meiji score chain")
+        raise ValueError("The audit requires the complete confirmed match score chain")
     ledger = []
     keys: set[str] = set()
     for clip in video.clips:
@@ -110,81 +98,36 @@ def ledger_from_scores(video: ScoredVideo) -> list[ScoreReference]:
             or key in keys
         ):
             raise ValueError(
-                f"{clip.v4.clip_id}: expected one confirmed point per V6 clip"
+                f"{clip.annotated_clip.clip_id}: expected one confirmed point per clip"
             )
         keys.add(key)
         ledger.append(
             ScoreReference(
-                clip.v4.clip_id, score.before, after, score.server, score.winner
+                clip.annotated_clip.clip_id, score.before, after, score.server, score.winner
             )
         )
     return ledger
 
 
-def visual_player_references(
-    scores: ScoredVideo, v4_root: Path, v5: IdentityBenchmark, labels: FileRef
+def match_visual_players(
+    release: AnnotatedMatch, reference: VisualHitterReference
 ) -> dict[tuple[str, str], str]:
-    """Join the S2 RGB labels through the checked V4 and V5 track axes."""
-    clips = {clip.v4.clip_id: clip.v4 for clip in scores.clips}
-    if (
-        v5.clips.keys() != clips.keys()
-        or v5.sidecars.links["source"] != "annotation"
-        or v5.sidecars.links["base_manifest_sha256"] != scores.release.manifest_sha256
-        or set(v5.sidecars.registry["registry_ids"]) != SLOTS.keys()
-    ):
-        raise ValueError("S2 visual references require the V4-to-V5 identity promotion")
-    visual, digest = read_visual_labels(
-        labels.path, {key: clip.split for key, clip in clips.items()}
-    )
-    if digest != labels.sha256:
-        raise ValueError("Unexpected S2 visual hitter labels SHA-256")
-    by_clip = {clip_id for clip_id, _ in visual}
-    events = {
-        clip_id: {
-            e.source_event_id: e
-            for e in clips[clip_id].events
-            if e.adopted_in_v4 and e.kind == "shot"
-        }
-        for clip_id in by_clip
+    """Attach the match-local visual references to the reconstructed shot timeline."""
+    clips = {clip.clip.clip_name: clip for clip in release.clips}
+    shots = {
+        (clip.clip.clip_name, event.source_event_id): event
+        for clip in release.clips
+        for event in clip.events
+        if event.adopted and event.kind == "shot"
     }
-    identities = {}
-    for clip_id in sorted(by_clip):
-        v4, reference = clips[clip_id], v5.clips[clip_id]
-        # This V5 is the identity-only promotion of the S2 input.
-        if (
-            reference.annotation_sha256
-            != v4.provenance["annotation_provenance"]["annotation_sha256"]
-        ):
-            raise ValueError(f"{clip_id}: V4 and V5 hitter annotation hashes differ")
-        tracks = FileRef.from_manifest(
-            v4_root, v4.provenance["scene_metadata"]
-        ).read_json()["track_ids"]
-        if tracks != reference.metadata.read_json()["track_ids"]:
-            raise ValueError(f"{clip_id}: V4 and V5 track axes differ")
-        identities[clip_id] = sidecar_identity_spans(
-            clip_id, reference.frames, tracks, v5.sidecars
-        )
-
     result = {}
-    for key, label in visual.items():
-        event = events[label.clip_id].get(label.source_event_id)
-        if event is None or (event.frame, event.subtype) != (
-            label.frame,
-            label.subtype,
-        ):
-            raise ValueError(f"{key}: S2 visual label differs from the frozen event")
-        p = label.gt_local_player_index
-        if p is None:
-            continue
-        spans = [
-            span
-            for span in identities[label.clip_id]
-            if span.local_index == p and span.start <= label.frame < span.end
-        ]
-        if len(spans) != 1 or spans[0].track_id != label.gt_local_player_id:
-            raise ValueError(f"{key}: S2 visual label differs from the V5 track axis")
-        if spans[0].global_id is not None:
-            result[key] = spans[0].global_id
+    for label in reference.labels:
+        key = (label.clip_name, label.source_event_id)
+        event = shots.get(key)
+        if event is None or (event.frame, event.subtype) != (label.frame, label.subtype):
+            raise ValueError(f"{key}: visual hitter reference differs from the reconstructed shot")
+        if label.player_id is not None:
+            result[clips[label.clip_name].clip_id, label.source_event_id] = label.player_id
     return result
 
 
@@ -205,7 +148,7 @@ def _one(values: Iterable[str | int | None]) -> str | int | None:
     return present.pop() if len(present) == 1 else None
 
 
-def _visual_receivers(clip: V4Clip, serve_ids: set[str]) -> dict[str, str]:
+def _visual_receivers(clip: AnnotatedClip, serve_ids: set[str]) -> dict[str, str]:
     events = [
         ServeEvent(
             i,
@@ -218,7 +161,7 @@ def _visual_receivers(clip: V4Clip, serve_ids: set[str]) -> dict[str, str]:
             not e.in_point,
         )
         for i, e in enumerate(clip.events)
-        if e.adopted_in_v4
+        if e.adopted
     ]
     result = {}
     indexes = [
@@ -245,7 +188,7 @@ def build_references(
         contexts = legal[cid]
         terminal_point = terminal.points[cid]
         a_end: CourtEnd | None = None
-        if terminal_point.winner_consistency == "consistent":
+        if terminal_point.winner_consistency == "consistent" and terminal_point.winner_side is not None:
             sign = (
                 terminal_point.winner_side
                 if score.winner == "A"
@@ -263,8 +206,8 @@ def build_references(
             for attempt in terminal_point.serve_attempts
             if attempt.source_event_id is not None
         }
-        returns = _visual_receivers(clip.v4, set(linked))
-        events = {event.source_event_id: event for event in clip.v4.events}
+        returns = _visual_receivers(clip.annotated_clip, set(linked))
+        events = {event.source_event_id: event for event in clip.annotated_clip.events}
         attempts: dict[str, Values] = {}
         for event_id, attempt in linked.items():
             event = events[event_id]
@@ -286,5 +229,5 @@ def build_references(
                 for field in ("serve_end", "server_player", "receiver")
             },
         }
-        result[cid] = PointReference(point, attempts, contexts, clip.v4.split)
+        result[cid] = PointReference(point, attempts, contexts, clip.annotated_clip.split)
     return result

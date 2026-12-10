@@ -488,7 +488,11 @@ def prepare_turn(
             "implementing" if decision["action"] == "approve" else "planning"
         )
     else:
-        text = original_text(instruction, "worker instruction")
+        text = (
+            original_text(instruction, "worker instruction")
+            if instruction is not None or resume
+            else ""
+        )
         selected_phase = "planning" if planning else "implementing"
     if additional is not None:
         text += "\n\n## 親の追加指示\n\n" + original_text(additional)
@@ -523,8 +527,12 @@ def prepare_turn(
             "head_at_start": None,
             "reply_only": False,
             "instruction_source": {
-                "kind": "answer" if decision else "task",
-                "text": decision["answer"] if decision else original_text(instruction),
+                "kind": "answer"
+                if decision
+                else "issue"
+                if instruction is None
+                else "task",
+                "text": decision["answer"] if decision else instruction or "",
                 "additional": (
                     [instruction] if decision and instruction is not None else []
                 )

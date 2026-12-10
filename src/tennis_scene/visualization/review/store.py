@@ -7,8 +7,12 @@ from pathlib import Path
 from typing import Any
 
 from src.tennis_scene.pipeline.storage.codec import unpack_value
-from src.tennis_scene.pipeline.storage.scene_index import read_component_descriptor
+from src.tennis_scene.pipeline.storage.scene_index import (
+    has_scene_index_schema,
+    read_component_descriptor,
+)
 from src.tennis_scene.pipeline.storage.scene_pointers import stable_scene_pointers
+from src.tennis_scene.pipeline.storage.scene_source import scene_video_path
 
 
 class StoreReader:
@@ -25,12 +29,15 @@ class StoreReader:
         if document is None:
             document = self._read_live_index()
         self.document = document
-        if document.get("schema") != "tennis_scene_index_v1":
-            raise ValueError("Expected tennis_scene_index_v1 scene.json")
+        if not has_scene_index_schema(document):
+            raise ValueError("Unsupported scene index schema")
         self.source = document["source"]
         self.source_sha256 = str(document["source_sha256"])
         self.camera_ids = tuple(video["camera_id"] for video in self.source["videos"])
-        self.videos = {video["camera_id"]: Path(video["path"]) for video in self.source["videos"]}
+        self.videos = {
+            video["camera_id"]: scene_video_path(self.root, self.source["clip_id"], video["camera_id"], video["path"])
+            for video in self.source["videos"]
+        }
         self.frame_count = int(self.source["videos"][0]["num_frames"])
         self.size = (int(self.source["videos"][0]["width"]), int(self.source["videos"][0]["height"]))
         self.references: dict[str, dict[str, Any]] = document["artifacts"]

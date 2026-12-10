@@ -446,7 +446,7 @@ export interface components {
              */
             practicalCall: "in" | "out" | "unknown";
             /** Practicalsources */
-            practicalSources: ("outcome_dependent" | "inferred_winner" | "most_likely_path" | "observed_landing" | "estimated_landing" | "nominal_line_call" | "nearest_bin" | "estimated_measurement")[];
+            practicalSources: ("outcome_dependent" | "inferred_winner" | "most_likely_path" | "observed_landing" | "estimated_landing" | "nominal_line_call" | "nearest_bin" | "estimated_measurement" | "policy_relax" | "measured_estimate" | "unverified_estimate")[];
             /**
              * Source
              * @enum {string}
@@ -1055,19 +1055,55 @@ export interface components {
             denominator: number;
             /** Estimatedcount */
             estimatedCount: number;
+            /** Lowerbound */
+            lowerBound?: number | null;
             /** Measurementsum */
             measurementSum: number | null;
             /** Numerator */
             numerator: number;
             /** Unknowncount */
             unknownCount: number;
+            /** Unresolvedpointcount */
+            unresolvedPointCount?: number | null;
+            /** Upperbound */
+            upperBound?: number | null;
             /** Value */
             value: number | null;
             /**
              * Version
-             * @constant
+             * @enum {string}
              */
-            version: "practical.v1";
+            version: "ledger_practical.v2" | "practical.v1";
+        };
+        /** PracticalServePopulation */
+        PracticalServePopulation: {
+            /** Playerid */
+            playerId: string | null;
+            /** Pointoutcome */
+            pointOutcome: ("won" | "lost") | null;
+            /** Result */
+            result: ("in" | "fault" | "let") | null;
+            /** Resultsources */
+            resultSources: ("outcome_dependent" | "inferred_winner" | "most_likely_path" | "observed_landing" | "estimated_landing" | "nominal_line_call" | "nearest_bin" | "estimated_measurement" | "policy_relax" | "measured_estimate" | "unverified_estimate")[];
+            /** Serveside */
+            serveSide: ("deuce" | "ad") | null;
+            /** Servetype */
+            serveType: ("serve_overhead" | "serve_underhand") | null;
+            /** Serverteam */
+            serverTeam: ("A" | "B") | null;
+            /** Speedkmh */
+            speedKmh: number | null;
+            /** Speedsources */
+            speedSources: ("outcome_dependent" | "inferred_winner" | "most_likely_path" | "observed_landing" | "estimated_landing" | "nominal_line_call" | "nearest_bin" | "estimated_measurement" | "policy_relax" | "measured_estimate" | "unverified_estimate")[];
+        };
+        /** PracticalShotPopulation */
+        PracticalShotPopulation: {
+            /** Playerid */
+            playerId: string | null;
+            /** Side */
+            side: ("A" | "B") | null;
+            /** Stroke */
+            stroke: ("forehand" | "backhand" | "volley_forehand" | "volley_backhand" | "smash" | "volley_center" | "serve_overhead" | "serve_underhand") | null;
         };
         /** PracticalShotResult */
         PracticalShotResult: {
@@ -1077,7 +1113,7 @@ export interface components {
              */
             result: "legal" | "net_error" | "out_long" | "out_wide" | "out_both";
             /** Sources */
-            sources: ("outcome_dependent" | "inferred_winner" | "most_likely_path" | "observed_landing" | "estimated_landing" | "nominal_line_call" | "nearest_bin" | "estimated_measurement")[];
+            sources: ("outcome_dependent" | "inferred_winner" | "most_likely_path" | "observed_landing" | "estimated_landing" | "nominal_line_call" | "nearest_bin" | "estimated_measurement" | "policy_relax" | "measured_estimate" | "unverified_estimate")[];
         };
         /** ReferenceValue */
         ReferenceValue: {
@@ -1152,7 +1188,8 @@ export interface components {
             /** Practicalcourse */
             practicalCourse: ("t" | "body" | "wide") | null;
             /** Practicalcoursesources */
-            practicalCourseSources: ("outcome_dependent" | "inferred_winner" | "most_likely_path" | "observed_landing" | "estimated_landing" | "nominal_line_call" | "nearest_bin" | "estimated_measurement")[];
+            practicalCourseSources: ("outcome_dependent" | "inferred_winner" | "most_likely_path" | "observed_landing" | "estimated_landing" | "nominal_line_call" | "nearest_bin" | "estimated_measurement" | "policy_relax" | "measured_estimate" | "unverified_estimate")[];
+            practicalPopulation?: components["schemas"]["PracticalServePopulation"] | null;
             /** Result */
             result: ("in" | "fault" | "let") | null;
             /** Resultmissingreason */
@@ -1177,6 +1214,8 @@ export interface components {
             speedKmh: number | null;
             /** Speedmissingreason */
             speedMissingReason: string | null;
+            /** Strictcandidate */
+            strictCandidate?: false | null;
             trajectory: components["schemas"]["ShotTrajectory"] | null;
             /** Trajectorymissingreason */
             trajectoryMissingReason: string | null;
@@ -1346,12 +1385,17 @@ export interface components {
             /** Pointid */
             pointId: string | null;
             practicalOutcome: components["schemas"]["PracticalShotResult"] | null;
+            practicalPopulation?: components["schemas"]["PracticalShotPopulation"] | null;
             /** Practicalzone */
             practicalZone: ("net_front" | "service_line" | "midcourt" | "baseline" | "behind_baseline") | null;
+            /** Practicalzonesources */
+            practicalZoneSources?: ("outcome_dependent" | "inferred_winner" | "most_likely_path" | "observed_landing" | "estimated_landing" | "nominal_line_call" | "nearest_bin" | "estimated_measurement" | "policy_relax" | "measured_estimate" | "unverified_estimate")[] | null;
             /** Role */
             role: ("serve" | "return" | "rally") | null;
             /** Speedkmh */
             speedKmh: number | null;
+            /** Strictcandidate */
+            strictCandidate?: false | null;
             /** Stroke */
             stroke: ("forehand" | "backhand" | "volley_forehand" | "volley_backhand" | "smash" | "volley_center" | "serve_overhead" | "serve_underhand") | null;
             /** Timesec */
@@ -1390,9 +1434,9 @@ export interface components {
             total: number;
             /**
              * Zoneversion
-             * @constant
+             * @enum {string}
              */
-            zoneVersion: "contact_zone.v1";
+            zoneVersion: "contact_zone.v1" | "contact_zone.v2";
         };
         /** ShotTrajectory */
         ShotTrajectory: {

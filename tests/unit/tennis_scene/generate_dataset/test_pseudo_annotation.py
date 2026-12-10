@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from hashlib import sha256
 from pathlib import Path
 
 import pytest
@@ -15,7 +16,7 @@ from src.tennis_scene.schema import SceneResult
 from src.utils.io import load_json
 from tests.support.tennis_scene.annotations import publish_scene_to_clip_store
 
-CLIP_ID = "video_000/clip_000"
+CLIP_ID = "match_001/clip_000"
 IDENTITY = {"checkpoint": "sha-one"}
 
 
@@ -52,7 +53,7 @@ def _body_scene(clip: Path, scene: SceneResult, mode: str = 'current'):
 
     video = clip / 'media/cam0.mp4'
     source = ClipSource(CLIP_ID, (SourceVideo('cam0', video, dual_sha256(video), scene.num_frames, scene.fps, scene.width, scene.height),))
-    store = ClipStore(clip / 'annotations/tennis_scene', json_value(source), memory_entries=0)
+    store = ClipStore(clip / 'scene', json_value(source), memory_entries=0)
     frames = np.array([0, 2], np.int64)
     request = BodyRecoveryRequest(video, frames, np.zeros((2, 17, 3), np.float32), np.ones((2, 3), np.float32),
         source.size, np.eye(3))
@@ -93,7 +94,7 @@ def test_current_marker_rejects_incompatible_body_lineage(
         publication_identity={'schema': 'declared_component_pipeline_v1'})[0]
     assert outcome.status == 'failed'
     assert outcome.error is not None and message in outcome.error
-    assert not (_clip(structured_dataset) / 'annotations/tennis_scene/annotation.json').exists()
+    assert not (_clip(structured_dataset) / 'scene/annotation.json').exists()
 
 
 def _scene_receipt(store, archive):
@@ -149,7 +150,7 @@ def test_current_body_publication_can_resume_and_reuse_without_inference(
 
 
 def _clip(dataset: Path) -> Path:
-    return dataset / "videos/video_000/clips/clip_000"
+    return dataset / "clips/clip_000"
 
 
 def _publishing_runner(scene: SceneResult, calls: list[int] | None = None) -> SceneRunner:
@@ -189,7 +190,14 @@ def test_config_is_content_addressed_and_the_export_stays_immutable(
     export = (annotations / marker["scene_result"]).parent
     assert sorted(path.name for path in export.iterdir()) == ["scene.metadata.json", "scene.npz"]
     config = annotations / marker["pipeline_config"]
-    assert config.parent.name == "configs" and config.read_text() == "device: cpu\n"
+    assert config.parent.name == "configs"
+    assert config.stem == sha256(config.read_bytes()).hexdigest()
+    assert load_json(config) == {
+        "schema": "tennis_scene.pipeline_config",
+        "schema_version": 1,
+        "path_roots": ["match"],
+        "settings": {"device": "cpu"},
+    }
 
 
 def test_completed_annotation_cannot_hide_changed_weights(
@@ -207,7 +215,7 @@ def test_historical_marker_without_identity_is_never_silently_reused(
     structured_dataset: Path, valid_scene_result: SceneResult
 ) -> None:
     from src.utils.io import save_json_atomic
-    save_json_atomic({"version": 1, "scene_result": "scene.npz"}, _clip(structured_dataset) / "annotations/tennis_scene/annotation.json")
+    save_json_atomic({"version": 1, "scene_result": "scene.npz"}, _clip(structured_dataset) / "scene/annotation.json")
     outcome = generate_pseudo_annotations(structured_dataset, _publishing_runner(valid_scene_result),
         pipeline_config_yaml="x: 1", publication_identity=IDENTITY)[0]
     assert outcome.status == "failed" and "use overwrite=true" in str(outcome.error)
@@ -225,9 +233,9 @@ def test_contract_violation_records_failure_without_completion_marker(
     outcomes = generate_pseudo_annotations(structured_dataset, lambda *_: valid_scene_result,
         pipeline_config_yaml="device: cpu\n", publication_identity=IDENTITY)
     assert outcomes[0].status == "failed" and message in str(outcomes[0].error)
-    annotations = _clip(structured_dataset) / "annotations"
-    assert not (annotations / "tennis_scene/annotation.json").exists()
-    assert message in load_json(annotations / "tennis_scene.failure.json")["error"]
+    annotations = _clip(structured_dataset) / "scene"
+    assert not (annotations / "annotation.json").exists()
+    assert message in load_json(annotations / "failure.json")["error"]
 
 
 def test_integrity_failure_propagates_without_completion_marker(structured_dataset: Path) -> None:
@@ -242,9 +250,9 @@ def test_integrity_failure_propagates_without_completion_marker(structured_datas
         generate_pseudo_annotations(structured_dataset, runner, pipeline_config_yaml="device: cpu\n",
             publication_identity=IDENTITY, continue_on_error=False)
     assert caught.value is error
-    annotations = _clip(structured_dataset) / "annotations"
-    assert not (annotations / "tennis_scene/annotation.json").exists()
-    assert "FileIntegrityError" in load_json(annotations / "tennis_scene.failure.json")["error"]
+    annotations = _clip(structured_dataset) / "scene"
+    assert not (annotations / "annotation.json").exists()
+    assert "FileIntegrityError" in load_json(annotations / "failure.json")["error"]
 
 
 def test_publication_preserves_the_store_and_slcs_follows_the_index(
@@ -254,13 +262,13 @@ def test_publication_preserves_the_store_and_slcs_follows_the_index(
     from src.tennis_scene.generate_dataset.manifest import ClipManifest
     clip = _clip(structured_dataset)
     export = publish_scene_to_clip_store(clip, CLIP_ID, valid_scene_result)
-    index_before = (clip / "annotations/tennis_scene/scene.json").read_bytes()
+    index_before = (clip / "scene/scene.json").read_bytes()
     outcomes = generate_pseudo_annotations(structured_dataset, lambda *_: valid_scene_result,
         pipeline_config_yaml="device: cpu", publication_identity=IDENTITY)
     assert outcomes[0].status == "generated" and outcomes[0].annotation_path is not None
-    assert (clip / "annotations/tennis_scene/scene.json").read_bytes() == index_before
+    assert (clip / "scene/scene.json").read_bytes() == index_before
     marker = load_json(outcomes[0].annotation_path)
-    assert marker["scene_result"] == str(export.relative_to(clip / "annotations/tennis_scene"))
+    assert marker["scene_result"] == str(export.relative_to(clip / "scene"))
     loaded = load_slcs_annotation(ClipManifest.load(clip))
     assert loaded.player_position.shape == valid_scene_result.player_position.shape
 
@@ -276,27 +284,17 @@ def test_input_change_during_run_cannot_publish_completion_marker(
         return valid_scene_result
     result = generate_pseudo_annotations(structured_dataset, run, pipeline_config_yaml="device: cpu\n", publication_identity=IDENTITY)[0]
     assert result.status == "failed" and "inputs changed during reconstruction" in str(result.error)
-    assert not (_clip(structured_dataset) / "annotations/tennis_scene/annotation.json").exists()
-    assert (_clip(structured_dataset) / "annotations/tennis_scene.failure.json").is_file()
+    assert not (_clip(structured_dataset) / "scene/annotation.json").exists()
+    assert (_clip(structured_dataset) / "scene/failure.json").is_file()
 
 
 def test_failure_and_overwrite_markers_are_clip_local(
     structured_dataset: Path, valid_scene_result: SceneResult,
 ) -> None:
-    import shutil
+    from src.tennis_scene.generate_dataset.manifest import ClipManifest
+    from tests.support.tennis_scene.video_dataset import add_clip
 
-    from src.tennis_scene.generate_dataset.manifest import (
-        ClipManifest,
-        register_exported_clip,
-    )
-    from src.utils.io import save_json_atomic
-
-    other = _clip(structured_dataset).with_name("clip_001")
-    shutil.copytree(_clip(structured_dataset), other)
-    manifest = load_json(other / "clip.json")
-    manifest.update(clip_name="clip_001", clip_id="video_000/clip_001")
-    save_json_atomic(manifest, other / "clip.json")
-    register_exported_clip(structured_dataset, other / "clip.json")
+    other = add_clip(structured_dataset, "match_001/clip_001", frames=3, cameras=1, width=64, height=36)
     fail = True
     def run(videos: Sequence[Path], cameras: Sequence[str], directory: Path) -> SceneResult:
         clip_id = ClipManifest.load(directory).clip_id
@@ -305,28 +303,37 @@ def test_failure_and_overwrite_markers_are_clip_local(
         publish_scene_to_clip_store(directory, clip_id, valid_scene_result)
         return valid_scene_result
     first = generate_pseudo_annotations(structured_dataset, run, pipeline_config_yaml="test: true", publication_identity=IDENTITY)
-    assert [(r.clip_id, r.status) for r in first] == [(CLIP_ID, "failed"), ("video_000/clip_001", "generated")]
-    failed_marker = _clip(structured_dataset) / "annotations/tennis_scene.failure.json"
+    assert [(r.clip_id, r.status) for r in first] == [(CLIP_ID, "failed"), ("match_001/clip_001", "generated")]
+    failed_marker = _clip(structured_dataset) / "scene/failure.json"
     assert failed_marker.is_file()
-    assert not (_clip(structured_dataset) / "annotations/tennis_scene/annotation.json").exists()
-    assert not (other / "annotations/tennis_scene.failure.json").exists()
+    assert not (_clip(structured_dataset) / "scene/annotation.json").exists()
+    assert not (other / "scene/failure.json").exists()
     fail = False
     resumed = generate_pseudo_annotations(structured_dataset, run, pipeline_config_yaml="test: true", publication_identity=IDENTITY,
                                          clip_ids=[CLIP_ID], overwrite=True)
     assert resumed[0].status == "generated" and not failed_marker.exists()
-    assert (other / "annotations/tennis_scene/annotation.json").is_file()
+    assert (other / "scene/annotation.json").is_file()
 
 
 @pytest.mark.parametrize("field,value", [("num_frames", 4), ("fps", 29.), ("width", 65)])
-def test_manifest_timeline_mismatch_fails_before_runner(
-    structured_dataset: Path, field: str, value: object,
+def test_manifest_change_after_selection_fails_before_runner(
+    structured_dataset: Path, field: str, value: object, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from src.utils.io import save_json_atomic
 
     path = _clip(structured_dataset) / "clip.json"
     manifest = load_json(path)
-    manifest[field] = value
-    save_json_atomic(manifest, path)
+    from src.tennis_scene.pipeline.orchestration.clip_inputs import select_dataset_clips
+
+    def change_after_selection(match_directory, clip_ids):
+        records = select_dataset_clips(match_directory, clip_ids)
+        manifest[field] = value
+        save_json_atomic(manifest, path)
+        return records
+
+    monkeypatch.setattr(
+        "src.tennis_scene.generate_dataset.pseudo_annotation.select_dataset_clips", change_after_selection
+    )
     calls: list[int] = []
     def forbidden(*args: object) -> SceneResult:
         calls.append(1)

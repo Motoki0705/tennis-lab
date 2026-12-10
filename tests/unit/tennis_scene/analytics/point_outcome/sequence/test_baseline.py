@@ -1,17 +1,11 @@
 from __future__ import annotations
 
-import builtins
-import io
 import json
 import sys
-from argparse import Namespace
 from collections.abc import Callable
 from dataclasses import asdict, replace
-from functools import partial
 from importlib import import_module
-from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
-from runpy import run_path
 from typing import Any
 
 import numpy as np
@@ -19,8 +13,10 @@ import pytest
 
 from src.tennis_scene.analytics.comparison.sequence_baseline import project_score_prefix
 from src.tennis_scene.analytics.geometry import BallTrajectory, GeometryEvent
-from src.tennis_scene.analytics.ingest.v4_reader import V4Release
-from src.tennis_scene.analytics.outcome_gt.vocabulary import TERMINAL_GT_SHA256
+from src.tennis_scene.analytics.ingest.annotation import AnnotatedMatch
+from src.tennis_scene.analytics.player_observations.candidates import (
+    SCHEMA as PLAYER_OBSERVATION_SCHEMA,
+)
 from src.tennis_scene.analytics.point_outcome.sequence import evaluate_confirmation
 from src.tennis_scene.analytics.point_outcome.sequence.baseline import infer_baseline
 from src.tennis_scene.analytics.point_outcome.sequence.confirmation.__main__ import (
@@ -55,11 +51,9 @@ from src.tennis_scene.analytics.point_outcome.sequence.joint_evaluation import (
 )
 from src.tennis_scene.analytics.point_outcome.sequence.lattice import (
     Arc,
-    WeightedPaths,
     reachability,
-    weighted_paths,
 )
-from src.tennis_scene.analytics.point_outcome.sequence.meiji import MeijiObservations
+from src.tennis_scene.analytics.point_outcome.sequence.match import MatchObservations
 from src.tennis_scene.analytics.point_outcome.sequence.observations import (
     ClipObservation,
     CourtRoster,
@@ -78,14 +72,16 @@ from src.tennis_scene.analytics.point_outcome.sequence.player_evidence import (
     PlayerAttempt,
     PlayerEvidence,
     _attempt_fields,
+    project_player_evidence,
+)
+from src.tennis_scene.analytics.point_outcome.sequence.projection import (
+    project_sequence,
 )
 from src.tennis_scene.analytics.profiles import SOFT_TENNIS_STANDARD
-from src.utils.paths import PROJECT_ROOT
 from src.utils.tennis_match import InitialCondition, MatchSetup, PointWon, transition
 from src.utils.tennis_rules import ScoringRules
 from src.utils.tennis_scoring import ScoreCount, match_over
-from tests.support import process_rss
-from tests.support.module_process import assert_module_succeeds
+from tests.support.tennis_scene.analytics_statistics import FIXTURE_GT_SHA256
 
 XYZ = tuple[float, float, float]
 RULES = ScoringRules.soft_tennis(9)
@@ -434,6 +430,63 @@ def test_one_point_policy_reports_an_infeasible_clip_or_match_end() -> None:
         )
 
 
+def test_bounded_singles_projects_the_opening_player_and_one_scored_point() -> None:
+    clip = _clip(0, (OPENING, BOUNCE), {20: ORIGIN, 32: LEGAL})
+    clip = replace(
+        clip, rosters=(CourtRoster(0, len(clip.track.valid), (("p1",), ("p3",))),)
+    )
+    match = MatchInput(
+        MatchSetup(RULES, "singles", (KNOWN_OPENING,)),
+        SOFT_TENNIS_STANDARD,
+        (clip,),
+        "observed",
+    )
+    evidence = project_player_evidence(
+        {
+            "schema": PLAYER_OBSERVATION_SCHEMA,
+            "schema_version": 1,
+            "dataset_id": "match_001",
+            "video_id": "match_001",
+            "identity": {
+                "scope": "match_001",
+                "condition": "match_default",
+                "source": "auto_link",
+                "registry_ids": ["p1", "p3"],
+            },
+            "input_sha256": {"match_manifest": "manifest", "match_checksums": "sums"},
+            "settings": {"opening_a_end": 1},
+            "teams_by_player": {"p3": "A", "p1": "B"},
+            "points": [
+                {
+                    "clip_id": clip.clip_id,
+                    "point_key": "point",
+                    "fps": clip.track.fps,
+                    "num_frames": len(clip.track.valid),
+                    "source_start_sec": clip.source_start_s,
+                    "source_end_sec": clip.source_end_s,
+                    "attempts": [],
+                    "point_flags": [],
+                }
+            ],
+        },
+        match,
+        dataset="match_001",
+        video="match_001",
+        manifest="manifest",
+        sums="sums",
+        condition="match_default",
+    )
+    assert evidence.slots == {"p1": (-1, 0), "p3": (1, 0)}
+    result = project_sequence(
+        match, evidence, terminal_mode="unconstrained", sequence_rules="bounded_single_point"
+    )
+    [point] = result.points
+    assert point["facts"]["server_pair"]["confirmed"] == "p3"
+    score = point["facts"]["score_after"]
+    assert not score["missing_value"]
+    assert {tuple(row["points"]) for row in score["candidates"]} == {(1, 0), (0, 1)}
+
+
 def test_infeasible_clip_holds_all_facts_and_keeps_scoring_remaining_conditions(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -443,8 +496,8 @@ def test_infeasible_clip_holds_all_facts_and_keeps_scoring_remaining_conditions(
         _clip(1, events, {20: (-2, 11, 2), 32: (2, -4, 0.04), 44: (2, -7, 0.04)}),
         clip_id="unreported-clip",
     )
-    release = V4Release("fixture", "meiji_4cam", "video_000", "manifest", "sums", 0, 0, ())
-    observed = MeijiObservations(_match(first, later), release, {})
+    release = AnnotatedMatch("fixture", "meiji_4cam", "video_000", "manifest", "sums", 0, 0, ())
+    observed = MatchObservations(_match(first, later), release, {})
     empty = replace(_clip(1, (), {0: ORIGIN}), clip_id="unreported-clip")
     ref = ReferencePoint(
         first.clip_id, "train", start_frame=20, terminal_frame=44, winner_side=1,
@@ -455,17 +508,18 @@ def test_infeasible_clip_holds_all_facts_and_keeps_scoring_remaining_conditions(
     references = References(
         (ref, replace(ref, clip_id=later.clip_id, split="val")),
         {
-            "terminal_gt_sha256": TERMINAL_GT_SHA256,
+            "terminal_gt_sha256": FIXTURE_GT_SHA256,
             "known_terminal_causes": 2,
             "terminal_cause_exclusions": {},
-            "v4_manifest_sha256": "manifest",
+            "reconstruction_manifest_sha256": "manifest",
+            "evaluation_splits_sha256": "splits",
             "projects_sha256": "scores",
             "serve_observations_sha256": "serves",
         },
     )
     failed = "E4-1-s42"
 
-    def prepare(_: Path, original: MeijiObservations, case: Condition) -> EditedObservations:
+    def prepare(_: Path, original: MatchObservations, case: Condition) -> EditedObservations:
         if case.label == failed:
             original = replace(original, match=_match(first, empty))
         return EditedObservations(original, {})
@@ -475,19 +529,19 @@ def test_infeasible_clip_holds_all_facts_and_keeps_scoring_remaining_conditions(
         return 1.0
 
     monkeypatch.setattr(evaluate_confirmation, "source_commit", lambda: "a" * 40)
-    monkeypatch.setattr(evaluate_confirmation, "read_pinned_json", lambda *_: {})
-    monkeypatch.setattr(evaluate_confirmation, "read_meiji_observations", lambda *_, **__: observed)
+    monkeypatch.setattr(evaluate_confirmation, "_load_player_document", lambda *_: {})
+    monkeypatch.setattr(evaluate_confirmation, "read_match_observations", lambda *_, **__: observed)
     monkeypatch.setattr(evaluate_confirmation, "prepare_condition", prepare)
     monkeypatch.setattr(evaluate_confirmation, "rebuild_player_observations", lambda *_: {})
     monkeypatch.setattr(
         evaluate_confirmation, "project_player_evidence", lambda *_, **__: PlayerEvidence({}, {}, {}),
     )
-    monkeypatch.setattr(evaluate_confirmation, "read_meiji_references", lambda *_, **__: references)
+    monkeypatch.setattr(evaluate_confirmation, "read_match_references", lambda *_, **__: references)
     monkeypatch.setattr(evaluate_confirmation, "_run_isolated", run_inline)
 
     report = evaluate_confirmation.run_evaluation(
-        root=tmp_path, resolver=_resolver(tmp_path), players=tmp_path / "players",
-        terminal_reference=(tmp_path / "gt", TERMINAL_GT_SHA256),
+        root=tmp_path, resolver=_resolver(tmp_path),
+        terminal_reference_sha256=FIXTURE_GT_SHA256,
         terminal_modes=("unconstrained",), requested_splits=("train",),
         sequence_rules="bounded_single_point", candidate="fixture",
     )
@@ -750,214 +804,6 @@ def test_joint_charges_both_ends_of_one_roster_span_once_across_points() -> None
     )
 
 
-@pytest.mark.skipif(sys.platform != "linux", reason="Condition RSS uses Linux procfs")
-def test_joint_reference_changes_only_scoring_and_development_omits_test(
-    tmp_path: Path,
-) -> None:
-    assert_module_succeeds(__file__, str(tmp_path), cwd=PROJECT_ROOT)
-
-
-def _check_joint_reference_changes_only_scoring(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    source = PROJECT_ROOT / "knowledge/runs/run-i3353-match-sequence/compare.py"
-    # A file import can cache bytecode next to the script.
-    runner = tmp_path / source.name
-    runner.write_bytes(source.read_bytes())
-    spec = spec_from_file_location("meiji_match_comparison", runner)
-    assert spec is not None and spec.loader is not None
-    comparison = module_from_spec(spec)
-    spec.loader.exec_module(comparison)
-    monkeypatch.setattr(
-        comparison, "resource", process_rss.resource_with_vmhwm(comparison.resource)
-    )
-    stable_report = run_path(str(source.with_name("compare_reproduction.py")))[
-        "stable_report"
-    ]
-
-    second_bounce = replace(BOUNCE, source_event_id="second_bounce", frame=44)
-    train = _clip(
-        0,
-        (OPENING, BOUNCE, second_bounce),
-        {20: (-2, 11, 2), 32: (2, -4, 0.04), 44: (2, -7, 0.04)},
-    )
-    val = _clip(1, (OPENING, BOUNCE), {20: ORIGIN, 32: LEGAL})
-    test = _clip(2, (OPENING, BOUNCE), {20: ORIGIN, 32: LEGAL})
-    release = V4Release(
-        "fixture", "meiji_4cam", "video_000", "manifest", "sums", 0, 0, ()
-    )
-    observed = MeijiObservations(_match(train, val, test), release, {})
-    monkeypatch.setattr(comparison, "PROJECT_ROOT", tmp_path)
-    monkeypatch.setattr(comparison, "build_graph", partial(build_graph, terminal_mode="unconstrained"))
-    monkeypatch.setattr(
-        comparison, "read_meiji_observations", lambda *args, **kwargs: observed
-    )
-    monkeypatch.setattr(
-        comparison,
-        "load_player_evidence",
-        lambda *args, **kwargs: PlayerEvidence({}, {}, {}),
-    )
-    monkeypatch.setattr(comparison, "GRID", ((1.0, 1.0),))
-
-    root = tmp_path / "data/tennis_multiview/processed/meiji_4cam"
-    scores = root / "projects.json"
-    terminal = root / "point_outcome_gt/terminal_cause_gt.v1.json"
-    serves = root / "point_outcome_gt/observations_v1/serves.tsv"
-    serves.parent.mkdir(parents=True)
-    guarded_paths = {scores, terminal, serves}
-    guarded_names = {path.name for path in guarded_paths}
-    opened: set[Path] = set()
-    predictions: list[WeightedPaths] = []
-    inference_finished = False
-    original_open = io.open
-
-    def guard(file: Any, *args: Any, **kwargs: Any) -> Any:
-        if isinstance(file, (str, Path)) and Path(file).name in guarded_names:
-            path = Path(file).resolve()
-            if path in guarded_paths:
-                assert inference_finished, (
-                    f"read {path.name} before inference completed"
-                )
-                opened.add(path)
-        return original_open(file, *args, **kwargs)
-
-    def finish_inference(*args: Any, **kwargs: Any) -> WeightedPaths:
-        nonlocal inference_finished
-        assert not inference_finished
-        prediction = weighted_paths(*args, **kwargs)
-        predictions.append(prediction)
-        inference_finished = True
-        return prediction
-
-    def read_references(dataset: Path, *args: Any, **kwargs: Any) -> References:
-        assert dataset == root
-        score = json.loads(scores.read_text())
-        test_score = score.pop("test_score")
-        test_attempts = test_score.pop("attempts")
-        test_a, test_b = test_score.pop("points")
-        test_after = ScoreCount(points=(test_a, test_b))
-        count = ScoreCount(points=(score.pop("points_a"), score.pop("points_b")))
-        attempt = ReferenceAttempt(20, 1, 0, serves.read_text(), None, 1, "visual")
-        return References(
-            (
-                ReferencePoint(
-                    train.clip_id,
-                    "train",
-                    20,
-                    after=count,
-                    attempts=(attempt,),
-                    **score,
-                    **json.loads(terminal.read_text()),
-                ),
-                ReferencePoint(val.clip_id, "val", 20),
-                ReferencePoint(
-                    test.clip_id,
-                    "test",
-                    20,
-                    after=test_after,
-                    attempts=(attempt,) * test_attempts,
-                    **test_score,
-                ),
-            ),
-            {
-                "ledger_points": 3,
-                "game_boundaries": int(score["game_ended"])
-                + int(test_score["game_ended"]),
-                "known_causes": 1 + int(test_score["terminal_cause"] is not None),
-                "serve_attempts": 1 + test_attempts,
-            },
-        )
-
-    monkeypatch.setattr(comparison, "weighted_paths", finish_inference)
-    monkeypatch.setattr(comparison, "read_meiji_references", read_references)
-    options = Namespace(
-        scope="development",
-        boundaries="observed",
-        opening="c2",
-        identity="match_default",
-        players=root / "player-observations.json",
-    )
-
-    def run(
-        side: int,
-        winner: str,
-        frame: int,
-        cause: str,
-        service: str,
-        *,
-        change_test: bool = False,
-        final_peak_kib: int | None = None,
-    ) -> dict[str, Any]:
-        nonlocal inference_finished
-        inference_finished = False
-        opened.clear()
-        scores.write_text(
-            json.dumps(
-                {
-                    "winner": winner,
-                    "winner_side": side,
-                    "game_ended": side == -1,
-                    "points_a": int(side == 1),
-                    "points_b": int(side == -1),
-                    "test_score": {
-                        "winner": "B" if change_test else "A",
-                        "winner_side": -1 if change_test else 1,
-                        "game_ended": change_test,
-                        "terminal_cause": "double_fault" if change_test else None,
-                        "terminal_frame": 51 if change_test else None,
-                        "attempts": 2 if change_test else 0,
-                        "points": [0, 1] if change_test else [1, 0],
-                    },
-                }
-            )
-        )
-        terminal.write_text(
-            json.dumps({"terminal_frame": frame, "terminal_cause": cause})
-        )
-        serves.write_text(service)
-        with monkeypatch.context() as guarded:
-            guarded.setattr(io, "open", guard)
-            guarded.setattr(builtins, "open", guard)
-            process_rss.reset_rss_peak()
-            budget = comparison.ConditionBudget()
-            result: dict[str, Any] = comparison.run(options, budget)
-            if final_peak_kib is not None:
-                # Simulate a peak reached after the graph's last budget check.
-                def read_final_peak(field: str) -> int:
-                    assert field == "VmHWM"
-                    return final_peak_kib
-
-                guarded.setattr(process_rss, "rss_kib", read_final_peak)
-            budget.check(budget.arcs, budget.states)
-            result["execution"] = budget.receipt()
-        assert opened == guarded_paths
-        return result
-
-    limit_kib = 2 * 1024**2
-    original = run(1, "A", 44, "unreturned", "in", final_peak_kib=limit_kib)
-    assert original["execution"]["peak_rss_kib"] == limit_kib
-    changed = run(-1, "B", 56, "double_fault", "fault")
-    changed_test = run(1, "A", 44, "unreturned", "in", change_test=True)
-    assert predictions[0] == predictions[1] == predictions[2]
-    assert stable_report(original) == stable_report(changed_test)
-    first, altered = original["connected_dp"], changed["connected_dp"]
-    for name in ("score_after", "winner_side", "terminal_cause", "game_boundary"):
-        assert first["groups"]["train"]["facts"][name]["correct"] == 1
-        assert altered["groups"]["train"]["facts"][name]["wrong"] == 1
-    assert "test" not in first["groups"]
-    assert "whole_score_path_included" not in first
-    assert [row["clip_id"] for row in first["rows"]] == [train.clip_id, val.clip_id]
-
-    over_limit_kib = limit_kib + 1
-    with pytest.raises(
-        RuntimeError,
-        match=rf"^Condition budget exceeded: .*'peak_rss_kib': {over_limit_kib},",
-    ):
-        run(1, "A", 44, "unreturned", "in", final_peak_kib=over_limit_kib)
-    assert opened == guarded_paths
-
-
 @pytest.mark.parametrize(
     "constraint", ["service_order", "end_changes", "game_boundary"]
 )
@@ -1032,8 +878,3 @@ def test_diagnostic_connects_legal_moves_across_only_the_selected_field(
     )
     with pytest.raises(ValueError, match="diagnostic scoring"):
         score_candidates(graph, support.connected, 2, 20)
-
-
-if __name__ == "__main__":
-    with pytest.MonkeyPatch.context() as child_patches:
-        _check_joint_reference_changes_only_scoring(Path(sys.argv[1]), child_patches)

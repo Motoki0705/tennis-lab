@@ -228,6 +228,35 @@ def base_tip(gh: GitHub, branch: str) -> str:
     return commit_sha(object_value(result.get("commit")).get("sha"), "base tip")
 
 
+def merged_comparison(gh: GitHub, pr: dict[str, Any], *, head: str) -> Comparison:
+    """Identify the actual two-parent merge of the bound HEAD on main."""
+    if (
+        pr.get("merged") is not True
+        or pr.get("state") != "closed"
+        or not pr.get("merged_at")
+        or pr["base"]["ref"] != "main"
+    ):
+        raise ValueError("knowledge PR is not confirmed merged into main")
+    commit = commit_sha(pr.get("merge_commit_sha"), "merge commit")
+    actual = object_value(gh.get(f"repos/{gh.repo}/commits/{commit}"))
+    parents = actual.get("parents")
+    if (
+        actual.get("sha") != commit
+        or not isinstance(parents, list)
+        or len(parents) != 2
+        or not all(isinstance(parent, dict) for parent in parents)
+        or parents[1].get("sha") != head
+    ):
+        raise ValueError("knowledge merge parents differ from the verified comparison")
+    base = commit_sha(parents[0].get("sha"), "merge first parent")
+    main = base_tip(gh, "main")
+    if commit != main:
+        ancestry = object_value(gh.get(f"repos/{gh.repo}/compare/{commit}...{main}"))
+        if object_value(ancestry.get("merge_base_commit")).get("sha") != commit:
+            raise ValueError("knowledge merge commit is not on main")
+    return Comparison(head=head, base=base, merge=commit)
+
+
 def require_current_comparison(
     root: Path,
     comparison: Comparison,

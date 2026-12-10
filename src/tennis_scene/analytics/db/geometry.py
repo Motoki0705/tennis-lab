@@ -8,10 +8,10 @@ from math import isclose
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import Connection, RowMapping, Table, delete, select
+from sqlalchemy import Connection, RowMapping, Table, delete, select, update
 from sqlalchemy.dialects.postgresql import insert
 
-from src.tennis_scene.analytics import geometry_v4
+from src.tennis_scene.analytics import geometry_inputs
 from src.tennis_scene.analytics.db.models import (
     VISIBILITIES,
     BallEvent,
@@ -34,6 +34,7 @@ from src.tennis_scene.analytics.geometry import (
     BIN_VERSION,
     DEFINITION_VERSION,
     READABLE_DEFINITION_VERSIONS,
+    TIMING_COMPARISON,
     BallTrajectory,
     FlightArc,
     GeometryEvent,
@@ -43,12 +44,27 @@ from src.tennis_scene.analytics.geometry import (
     ShotGeometry,
     extract_geometry,
 )
-from src.tennis_scene.analytics.geometry_v4 import GeometryClip
+from src.tennis_scene.analytics.geometry_inputs import GeometryClip
 from src.tennis_scene.analytics.identity.benchmark import IdentityBenchmark
-from src.tennis_scene.analytics.ingest.v4_reader import validate_annotation_coverage
+from src.tennis_scene.analytics.ingest.annotation import validate_annotation_coverage
 from src.tennis_scene.analytics.profiles import CourtNetProfile, resolve_profile
 
 _S4_DEFINITIONS = ("s4_geometry.v1", *READABLE_DEFINITION_VERSIONS)
+
+
+def _adds_timing_comparison(previous: dict[str, Any], current: dict[str, Any]) -> bool:
+    """Allow a retry to add diagnostics while preserving the saved result and row ID."""
+    comparable = current.copy()
+    for field in ("contact", "first_bounce_evidence"):
+        if (
+            isinstance(current.get(field), dict)
+            and isinstance(before := previous.get(field), dict)
+            and TIMING_COMPARISON not in before
+        ):
+            comparable[field] = {
+                key: value for key, value in current[field].items() if key != TIMING_COMPARISON
+            }
+    return comparable == previous
 
 
 def _write_once(
@@ -68,6 +84,15 @@ def _write_once(
     predicate = [table.c[key] == values[key] for key in keys]
     existing = connection.execute(select(table).where(*predicate)).mappings().one()
     differences = sorted(key for key, value in values.items() if existing[key] != value)
+    if (
+        table is ShotGeometryFeature.__table__
+        and differences == ["quality_json"]
+        and _adds_timing_comparison(existing["quality_json"], values["quality_json"])
+    ):
+        connection.execute(
+            update(table).where(table.c.id == existing["id"]).values(quality_json=values["quality_json"])
+        )
+        differences = []
     if differences:
         raise ValueError(
             f"Conflicting {table.name} evidence for {dict((key, values[key]) for key in keys)} "
@@ -109,7 +134,7 @@ def _reconcile_events(
             .where(
                 event_table.c.owner_team_id == owner_team_id,
                 event_table.c.clip_id == clip_db_id,
-                event_table.c.adopted_in_v4.is_not(None),
+                event_table.c.adopted.is_not(None),
             )
         )
         .mappings()
@@ -140,7 +165,7 @@ def _reconcile_events(
             row["status"],
             row["court_side"] or 0,
             row["frame_uncertainty"],
-            row["adopted_in_v4"],
+            row["adopted"],
             row["excluded_reason"],
         )
         provenance = row["provenance_json"]
@@ -228,13 +253,15 @@ def _shot_record(shot: ShotGeometry, fps: float) -> dict[str, Any]:
         if shot.outgoing is None
         else shot.outgoing.speed_mps,
         "outgoing_heading_rad": shot.outgoing_heading_rad,
-        "speed_method": "one_sided_secant" if shot.incoming or shot.outgoing else None,
+        "speed_method": "local_drag_flight_fit" if shot.incoming or shot.outgoing else None,
         "speed_window_frames": {
             "incoming": [] if shot.incoming is None else list(shot.incoming.frames),
             "outgoing": [] if shot.outgoing is None else list(shot.outgoing.frames),
         },
         "first_bounce_frame": None if bounce is None else bounce.frame,
-        "first_bounce_time_s": None if bounce is None else bounce.center / fps,
+        "first_bounce_time_s": (
+            None if landing.position is None else landing.position.fit.fractional_frame / fps
+        ),
         "first_bounce_x_m": point[0],
         "first_bounce_y_m": point[1],
         "first_bounce_z_m": point[2],
@@ -421,7 +448,7 @@ def _persist_clip(
     elif "event_detection" in record["metadata_json"] and (
         record["metadata_json"]["event_detection"]["sha256"] != clip.component_sha256
     ):
-        raise ValueError(f"{clip.clip_id}: V4 event component differs from ingest")
+        raise ValueError(f"{clip.clip_id}: annotated event component differs from ingest")
     events, event_ids, visibility = _reconcile_events(
         connection,
         owner_team_id=owner_team_id,
@@ -556,7 +583,7 @@ def persist_observed_geometry(
     _store_geometry_result(
         connection, result, event_ids,
         common={"owner_team_id": clip["owner_team_id"], "clip_id": clip["id"], "visibility": clip["visibility"]},
-        source=geometry_v4.geometry_provenance(clip, manifest_sha256),
+        source=geometry_inputs.geometry_provenance(clip, manifest_sha256),
         profile_id=profile_id, profile_visibility="team",
         profile_source_kind=profile.source_kind, fps=trajectory.fps,
     )
@@ -653,35 +680,18 @@ def store_geometry(
     run, rows = _run_scope(connection, owner_team_id, ingest_run_id)
     if run["summary_json"].get("input_mode") == "auto":
         raise ValueError("Auto geometry is derived from its observation stream at ingest")
-    native = rows[0]["scene_schema_version"] == 5
-    if native and manifest_sha256 is None:
-        raise ValueError(
-            "SceneResult v5 geometry requires an explicit --manifest-sha256"
-        )
-    pin = (
-        manifest_sha256
-        if manifest_sha256 is not None
-        else geometry_v4.MEIJI_V4_MANIFEST_SHA256
+    pin = manifest_sha256 if manifest_sha256 is not None else run["match_manifest_sha256"]
+    if run["match_manifest_sha256"] != pin:
+        raise ValueError("Geometry manifest SHA-256 must match the ingest run")
+    benchmark = IdentityBenchmark.load(benchmark_root, pin)
+    if benchmark.dataset_id != run["dataset_id"] or benchmark.dataset_id != run["video_id"]:
+        raise ValueError("Geometry and ingest must belong to the same match")
+    if {row["clip_id"] for row in rows} != benchmark.clips.keys():
+        raise ValueError("Ingest clips differ from the match geometry inventory")
+    clips = tuple(
+        geometry_inputs.read_native_geometry(benchmark.clips[row["clip_id"]])
+        for row in rows
     )
-    if run["v4_manifest_sha256"] != pin:
-        raise ValueError("The geometry manifest SHA-256 must match the ingest run")
-    if native:
-        benchmark = IdentityBenchmark.load(benchmark_root, pin)
-        if benchmark.dataset_id != run["dataset_id"]:
-            raise ValueError("Geometry and ingest have different dataset IDs")
-        expected = {
-            name for name in benchmark.clips if name.split("/")[0] == run["video_id"]
-        }
-        if expected != {row["clip_id"] for row in rows}:
-            raise ValueError("Geometry requires the complete pinned video clip set")
-        clips = tuple(
-            geometry_v4.read_native_geometry(benchmark.clips[row["clip_id"]])
-            for row in rows
-        )
-    else:
-        if run["dataset_id"] != "meiji_4cam":
-            raise ValueError("The frozen V4 geometry reader requires Meiji V4")
-        clips = geometry_v4.read_frozen_v4(benchmark_root, pin)
     results = _persist_run(
         connection,
         rows,
@@ -694,7 +704,7 @@ def store_geometry(
     return clips, results
 
 
-def persist_v4_geometry(
+def persist_geometry_observations(
     connection: Connection,
     *,
     owner_team_id: int,
@@ -704,14 +714,10 @@ def persist_v4_geometry(
     profile: CourtNetProfile | None = None,
     overrides: dict[str, Any] | None = None,
 ) -> dict[str, GeometryResult]:
-    """Write already loaded frozen V4 geometry inputs."""
+    """Write preloaded geometry inputs in the scope of their ingest."""
     run, rows = _run_scope(connection, owner_team_id, ingest_run_id)
-    if (
-        rows[0]["scene_schema_version"] != 4
-        or run["dataset_id"] != "meiji_4cam"
-        or run["v4_manifest_sha256"] != manifest_sha256
-    ):
-        raise ValueError("Ingest run belongs to a different V4 release")
+    if run["match_manifest_sha256"] != manifest_sha256:
+        raise ValueError("Geometry manifest SHA-256 must match the ingest run")
     return _persist_run(
         connection,
         rows,

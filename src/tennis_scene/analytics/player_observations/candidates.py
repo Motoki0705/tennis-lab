@@ -24,8 +24,8 @@ from src.tennis_scene.analytics.identity.pairs import (
     stable_roster_spans,
 )
 from src.tennis_scene.analytics.identity.serves import ServeEvent, observe_serve
+from src.tennis_scene.analytics.ingest.annotation import SERVE_SUBTYPES, AnnotatedMatch
 from src.tennis_scene.analytics.ingest.score_adapter import POINT_KEY
-from src.tennis_scene.analytics.ingest.v4_reader import SERVE_SUBTYPES, V4Release
 from src.tennis_scene.analytics.player_observations.inputs import (
     FrozenInputs,
     FrozenWindow,
@@ -34,7 +34,7 @@ from src.tennis_scene.analytics.player_observations.inputs import (
 from src.tennis_scene.ball_events.observations import PLAYER_LANDMARKS
 from src.utils.tennis_scoring import CourtEnd, Side
 
-SCHEMA = "tennis_scene.player_observations.v1"
+SCHEMA = "tennis_scene.player_observations"
 CONTACT_FIELDS = ("server_player", "server_team", "serve_end", "service_court")
 TEAM_FIELDS = {"A": "team_a_end", "B": "team_b_end"}
 FIELDS = (*CONTACT_FIELDS, "receiver", *TEAM_FIELDS.values())
@@ -96,7 +96,7 @@ def _attempt_window(
 def _serve_events(window: FrozenWindow) -> tuple[list[ServeEvent], dict[int, int]]:
     events, uncertainties = [], {}
     for i, row in enumerate(window.timeline.events):
-        if row.adopted_in_v4:
+        if row.adopted:
             if row.frame_uncertainty is None:
                 raise ValueError(
                     f"{window.timeline.clip_id}: missing adopted event uncertainty"
@@ -385,7 +385,7 @@ def _rosters(window: FrozenWindow) -> list[CourtSpan]:
         players.valid[:, :, 0],
         window.identities,
         fps=window.scene.fps,
-        size=2,
+        size=len(players.positions) // 2,
     )
     return spans
 
@@ -715,7 +715,7 @@ def build_observations(
 
 
 def build_observations_from_windows(
-    release: V4Release,
+    release: AnnotatedMatch,
     identity: IdentityInput,
     windows: Iterable[FrozenWindow],
     *,
@@ -739,6 +739,7 @@ def build_observations_from_windows(
     ]
     return {
         "schema": SCHEMA,
+        "schema_version": 1,
         "dataset_id": release.dataset_id,
         "video_id": release.video_id,
         "identity": {
@@ -750,13 +751,13 @@ def build_observations_from_windows(
             "registry_ids": identity.sidecars.registry["registry_ids"],
         },
         "input_sha256": {
-            "benchmark_manifest": release.manifest_sha256,
-            "benchmark_sha256sums": release.sha256sums_sha256,
+            "match_manifest": release.manifest_sha256,
+            "match_checksums": release.sha256sums_sha256,
             **identity.pins,
         },
         "settings": {
             "opening_a_end": opening_a_end,
-            "events": "frozen_v6_annotation_time_and_type",
+            "events": "annotation_time_and_type",
             "hitter_version": DEFAULT_THRESHOLDS.rule_version,
             "net_deadband_m": NET_DEADBAND_M,
             "min_stable_seconds": MIN_STABLE_SECONDS,

@@ -9,7 +9,7 @@
 保留实测与父任务完成的问题判定。采用判断已记录于结果报告，正式审查实机验收仍待父任务完成。
 常规 pytest 只运行离线契约测试，不启动比较。
 
-历史请求、输出与测量保持不变。当前执行使用approve/major整体审查输出，历史输出按其保存的schema读取。比较观察不授予生产merge权限。
+历史请求、输出与测量保持不变。当前执行使用包含 blocker、minor 和未确认事项的[正式审查输出](../README.md#正式レビュー結果)。历史输出按其保存的 schema 读取。比较观察不授予生产merge权限。
 
 
 ## 固定资料与隔离
@@ -35,8 +35,8 @@ diff 字节指纹、截止时间及输入指纹。缺少本地历史对象时直
 provenance 记录原 context 指纹、排除的评论 ID 与脱敏数量。
 当时未保存的 PR/子任务讨论及 CI 原始日志保持不可用。
 
-准备过程只复制固定输入与 diff，不向审查工具提供答案表、修复 commit、当前 checkout、
-共享 memory 或后续评论。Git 工具只读固定 revision 及其祖先。
+准备过程只复制固定输入与 diff，不向审查工具提供答案表、修复 commit、当前 checkout
+或后续评论。Git 工具只读固定 revision 及其祖先。
 GitHub GET 只接受精确登记的 endpoint，其他请求返回 `UNREGISTERED_ENDPOINT`，不转发真实网络。
 本地评论写入器不会发布，也不作为审查工具开放。复用现有有界检索和 journal。
 正式 CLI 的权限、发布、排他及 gate 检查保持严格。
@@ -118,12 +118,13 @@ wall time 从预约到 runtime 结束，不含人工收集延迟；agent 时间�
 - 条件 3 `reuse_select`: 用事先选择投影配对样本，并计入所有实际额外调用。
   反事实投影不重复加到物理总量。联合发现需父任务裁定，不能直接相加各 run 的检测数。
 
-检测和漏检按不同 gold ID 计数，区分 blocker/major。未裁定保持 pending 而非零。
+检测和漏检按 gold ID 及其历史严重度统计。当前结果中，只有与 blocker 匹配的标准问题才计为检出。未裁定保持 pending 而非零。
 runtime 失败和无效或缺失输出从质量计数及问题率分母排除，比较保持 incomplete。
 失败 runtime 的可恢复 final 保留为调查候选 `candidate_only`，即使填写 match 也不算检测成功；
 失败调用的实测资源仍全部计入。
 runtime 失败计数包含 agent 启动前的失败；正常复用的 `not_invoked` 与失败区分。误报、问题无法确认、代码 `not_reviewed`、
 证据等待、格式失败、runtime 失败及失败并集分别报告。
+条件包含缺少逐 PR 覆盖范围的当前结果时，`code_unconfirmed_rate` 为 `null`。各 run 的 `unchecked` 保留在 `detection` 中。
 额外启动率为含多个独立调用的 episode 数除以已观察 episode 数。
 资格比较的 episode 为案例/模型，选择投影则按案例计算。
 
@@ -174,7 +175,7 @@ tl review-evaluation audit-reuse \
 
 最小方案没有 gold blocker，且仅重复一次。暂定负例不证明不存在缺陷；缓存、顺序和工具差异仍有不确定性。
 历史比较报告保留当时的策略和证据。当前正式审查策略、示例、用量查询及 fixed 回退以
-[父级模型选择步骤](../../../skills/parent-session/references/review.md)为准。
+[审查模型设置](../../lib/README.md#レビュー専用の選択入力)为准。
 此 harness 在部署设置为 fixed 或 select 时都显式选择比较模型，
 保留已批准的 Astra/xhigh 参考设置和不可变证据。
 

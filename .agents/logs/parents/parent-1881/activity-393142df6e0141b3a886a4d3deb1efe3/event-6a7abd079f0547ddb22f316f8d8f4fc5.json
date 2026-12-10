@@ -1,0 +1,70 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "814b0c270d84725f50d85c903c9b3561d336dd08513e15444ea3ff342da4726b",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/1881#issuecomment-6825271649"
+        }
+      ],
+      "evaluation": "request_changes",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "worker",
+          "conditions": "同じsession・gpt-6.1-sol / max、同じbranch/PR",
+          "expected_result": "修正commitと回帰テスト、対象HEADのCI成功",
+          "id": "a352ba6ebafd46adac686fa9bbed2080",
+          "instruction": "既知の投稿済み記録の欠落を読取時に拒否、完了は親側通知の公開・一致を条件にし、回帰テストを追加",
+          "operation": "continue_ai",
+          "summary": "レビュー指摘pr-1927-1/2を同じworkerで修正",
+          "target": "#1881 PR #1927"
+        }
+      ],
+      "reason": "review run [private identifier] の major 2件（pr-1927-1: 証拠用Issue側の取消記録が削除されると旧合意が有効化されるfail-open、pr-1927-2: 完了通知の親側公開を確認せず完了・担当終了できる）を親が妥当と判断した。同じsol workerに修正させる。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "b03386e074b143c290eb807dc63c8162",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.decide; artifact=decision spec; content_sha256=45948b79333593b392b0c6e034f50d4593a0e0b086a326bfa4947205b037cad1; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "6a7abd079f0547ddb22f316f8d8f4fc5",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "393142df6e0141b3a886a4d3deb1efe3",
+      "delegation": null,
+      "issue": null,
+      "parent": 1881,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-11-12T13:44:26.433656+00:00"
+      },
+      "recorded_at": "2026-11-12T13:44:26.433677+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 1,
+    "version": 2
+  }
+}

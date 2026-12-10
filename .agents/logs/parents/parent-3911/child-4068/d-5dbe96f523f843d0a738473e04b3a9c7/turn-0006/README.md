@@ -1,0 +1,37 @@
+# 担当issue &#35;4068 のターン 6
+
+結果 → 親の判断と理由 → 実際の行動 → 次の結果を、参照で辿る表示です。
+
+反映範囲: このHEADの記録集合 6 件。記録時刻 2026-12-09T15:43:58.057519+00:00 〜 2026-12-09T15:45:38.386547+00:00。
+
+公開待ち: このHEADのmain反映と、まだGitに無い非公開記録は `decision-log-status` で照合してください。ここでは未公開件数や最新状態を推測しません。
+
+[上の階層](../README.md) · [親一覧](../../../../README.md)
+
+6 記録 / 判断 0 件。失敗・拒否の結果: 0 件。未判断の結果: 2 件。親の確認未記録: 2 件。判断済み未実行の計画: 0 件。記録不足の最終報告: 0 件（結果イベント単位）。最終報告の観測対象外: 0 件（結果イベント単位）。
+
+公開workerログ: 1 ターン（分母）。対応イベントあり: 1 ターン / 対応イベントなし: 0 ターン。イベントのみ: 0 ターン。和集合: 1 ターン。最終報告なし（終了・欠落の根拠あり）: 0 ターン。稼働中: 0 ターン。終了未確認: 0 ターン。最終報告あり・公開保留: 0 ターン。
+
+対応数は公開worker3ファイルのあるターンを分母にしたものです。イベントのみのターンを加えた和集合とは分けます。対応イベントの存在は、親判断の記録・受入・網羅性を保証しません。
+
+直近の観測（受入の判定とは別）: [結果 162](../../../activity-f2b64b08d8924906b5066f9de7f8416b/README.md#record-a183bb97603f460ca5bcb172749fd0b9) success / machine: worker&#95;logs.publish: delegation&#95;key=d-5dbe96f523f843d0a738473e04b3a9c7 / ターン: 6 / 状態: merged<br>[行動 163](../../../activity-f2b64b08d8924906b5066f9de7f8416b/README.md#record-de46ceea9a3940a8936c9e5914dd17f8) 公開 / 終了（成果受入とは別）
+
+## 活動別の結果と判断
+
+| 対象・期間 | 件数と未確認 | 最新の記録 |
+| --- | --- | --- |
+| [worker&#95;logs.receive / 担当issue &#35;4068](../../../activity-5da22d2cfa2145e1bebcc675ce62b5c1/README.md)<br>2026-12-09T15:43:58.057519+00:00 〜 2026-12-09T15:43:58.898243+00:00 | 3 記録 / 判断 0 件。失敗・拒否の結果: 0 件。未判断の結果: 1 件。親の確認未記録: 1 件。判断済み未実行の計画: 0 件。記録不足の最終報告: 0 件（結果イベント単位）。最終報告の観測対象外: 0 件（結果イベント単位）。<br>公開workerログ: 1 ターン（分母）。対応イベントあり: 1 ターン / 対応イベントなし: 0 ターン。イベントのみ: 0 ターン。和集合: 1 ターン。最終報告なし（終了・欠落の根拠あり）: 0 ターン。稼働中: 0 ターン。終了未確認: 0 ターン。最終報告あり・公開保留: 0 ターン。 | [結果 159](../../../activity-5da22d2cfa2145e1bebcc675ce62b5c1/README.md#record-87a3517066c4472bab24a1cc1b39559a) partial / machine: worker&#95;logs.receive: delegation&#95;key=d-5dbe96f523f843d0a738473e04b3a9c7 / ターン: 6 / 状態: ready<br>[行動 160](../../../activity-5da22d2cfa2145e1bebcc675ce62b5c1/README.md#record-41d6b0b5f34141adab824acb6f0ee44e) 記録 / 終了（成果受入とは別） |
+| [worker&#95;logs.publish / 担当issue &#35;4068](../../../activity-f2b64b08d8924906b5066f9de7f8416b/README.md)<br>2026-12-09T15:45:37.674101+00:00 〜 2026-12-09T15:45:38.386547+00:00 | 3 記録 / 判断 0 件。失敗・拒否の結果: 0 件。未判断の結果: 1 件。親の確認未記録: 1 件。判断済み未実行の計画: 0 件。記録不足の最終報告: 0 件（結果イベント単位）。最終報告の観測対象外: 0 件（結果イベント単位）。<br>公開workerログ: 1 ターン（分母）。対応イベントあり: 1 ターン / 対応イベントなし: 0 ターン。イベントのみ: 0 ターン。和集合: 1 ターン。最終報告なし（終了・欠落の根拠あり）: 0 ターン。稼働中: 0 ターン。終了未確認: 0 ターン。最終報告あり・公開保留: 0 ターン。 | [結果 162](../../../activity-f2b64b08d8924906b5066f9de7f8416b/README.md#record-a183bb97603f460ca5bcb172749fd0b9) success / machine: worker&#95;logs.publish: delegation&#95;key=d-5dbe96f523f843d0a738473e04b3a9c7 / ターン: 6 / 状態: merged<br>[行動 163](../../../activity-f2b64b08d8924906b5066f9de7f8416b/README.md#record-de46ceea9a3940a8936c9e5914dd17f8) 公開 / 終了（成果受入とは別） |
+
+[既存workerログのフォルダー](../0006-resume/README.md)
+
+| 実行（観測時点） | 最終報告 | 公開の所在 | 根拠 |
+| --- | --- | --- | --- |
+| 終了確認 | 最終報告あり | main / このHEADに公開3ファイルを確認<br>[公開PR](https://github.com/Motoki0705/tennis-lab/pull/4095)<br>[PR HEAD](https://github.com/motoki0705/tennis-lab/commit/fd49d05059285bc4bcffd475bf603a3988e00eb6)<br>[照合先main（観測時点）](https://github.com/motoki0705/tennis-lab/commit/c651b9bd7c3c4145ffba11731dc36cb7498a864c) | 根拠非公開・記録不足: capture&#95;source=worker&#95;logs.observation; artifact=fixed worker journal snapshot; content&#95;sha256=b723bce605a569f73e02b1bac04aa48b48dd04a2bc8440b9896056ab8ce13195; private evidence<br>根拠非公開・記録不足: capture&#95;source=worker&#95;logs.receive; artifact=fixed final receipt; content&#95;sha256=7ec833907d4569ddb157d7fc36441aac50d32382ea6032e3664f9db0bbdaf1de; private evidence<br>根拠非公開・記録不足: capture&#95;source=worker&#95;logs.observation; artifact=fixed worker journal snapshot; content&#95;sha256=5d53a340cd20c3fe489df49f871bb177596b1a28dadd1b81e8657420bdac3600; private evidence<br>[根拠](https://github.com/Motoki0705/tennis-lab/blob/fd49d05059285bc4bcffd475bf603a3988e00eb6/.agents/logs/parents/parent-3911/child-4068/d-5dbe96f523f843d0a738473e04b3a9c7/0006-resume/final.md)（固定版）<br>ほか1件の根拠は記録本文を参照 |
+
+[instruction.md](../0006-resume/instruction.md)
+
+[final.md](../0006-resume/final.md)
+
+[meta.json](../0006-resume/meta.json)
+

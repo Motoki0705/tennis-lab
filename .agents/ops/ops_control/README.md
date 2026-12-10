@@ -1,66 +1,51 @@
 # 運用ジョブの制御
 
-`spin ops` の実処理と対象表の正本。[targets.py](targets.py) が常駐 service、timer＋oneshot service、
-その集合を宣言する。[systemd.py](systemd.py) が user manager と unit の状態を取得し、
+`spin ops` の実処理と対象表の正本。[targets.py](targets.py) が常駐 service と timer＋oneshot service を
+宣言する。[systemd.py](systemd.py) が user manager と unit の状態を取得し、
 [control.py](control.py) が開始・停止手順と照合を実行する。[.spin](../../../.spin/README.md) は引数を渡す入口。
 
 ## 操作
 
 ```bash
-spin ops status                         # 全登録対象（集合は展開・重複除去）
-spin ops status agents
+spin ops status                         # 全登録対象
+spin ops status cleanup
 spin ops install --dry-run              # bus不要、リンク予定だけ表示
 spin ops install                        # 全unitのリンク・更新とdaemon-reloadだけ
-spin ops install dispatcher              # 指定対象のunitだけ導入
-spin ops on agents
-spin ops off agents
-spin ops on dispatcher
-spin ops off report
-spin ops run triage                      # timerの有効化を変えずoneshotを単発実行
-spin ops logs dispatcher --lines 100
-spin ops logs agents --follow
+spin ops install git-sync               # 指定対象のunitだけ導入
+spin ops on git-sync
+spin ops off cleanup
+spin ops run cleanup                     # timerの有効化を変えずoneshotを単発実行
+spin ops logs storage-tier --lines 100
+spin ops logs d-capacity --follow
 spin ops legacy                          # tl の外で動く旧コードの一覧。あれば非0
 ```
 
 `status` / `install` の対象省略は全対象。`on` / `off` / `run` / `logs` は対象を必須とする。
-`run` はtimer＋oneshotだけで、常駐serviceやそれを含む集合は操作前に拒否する。
+`run` はtimer＋oneshotだけで、常駐serviceは操作前に拒否する。
 systemctl と journalctl は常に `--user`。`logs` は全対象unitを `--unit` で指定し、journalctlの終了コードを返す。
 user managerが停止していても、過去のjournalは読める。
 
 | 対象 | 役割 |
 |---|---|
-| `dispatcher` | 常駐supervisorと判定timer/service、既存dispatcher CLIのenable/shutdownを統合 |
-| `report` | 運用レポートの予定確認timer/service |
-| `triage` | 採用提案のissue化timer/service |
-| `ci-watch` | [main push CIの監視](../ci_watch/README.md#main-push-の監視)。agentsに含めない |
-| `agents` | dispatcher・report・triageの集合。同じ個別操作を順番に行う |
-| `proposal-expiry` | 改善提案の[期限切れclose](../parent/README.md#改善提案の期限)を日次実行するtimer/service。agentsに含めない |
-| `parent-feedback` | [親運用フィードバック](../parent/README.md#親運用フィードバック)の3日周期の生成・終了を毎時確認するtimer/service。agentsに含めない |
-| `memory-autodream` | [共有memoryの定期保守](../shared_memory/README.md#autodream)を点検するtimer/service。agentsに含めない |
-| `cleanup` | 既存のmerge済みbranch整理timer/service。agentsに含めない。worktreeの期限削除とは別 |
-| `git-sync` | [メインcheckoutの30分周期fast-forward](../git_sync/README.md)。agentsに含めない |
-| `worktree-cleanup` | [作成から336時間のworktree強制削除](../worktree_cleanup/README.md)。毎日04:30 Asia/Tokyo。agentsに含めない |
-| `storage-tier` | [D:/E:のミラー・取得・未使用単位の削除と失敗時のWindows通知](../storage_tier/README.md)。agentsに含めない |
+| `parent-publications` | [親の監査記録](../worker_logs/README.md#通常操作と自動回収)の公開を5分ごとに再試行するtimer/service |
+| `cleanup` | 既存のmerge済みbranch整理timer/service。worktreeの期限削除とは別 |
+| `git-sync` | [メインcheckoutの30分周期fast-forward](../git_sync/README.md) |
+| `worktree-cleanup` | [作成から336時間のworktree強制削除](../worktree_cleanup/README.md)。毎日04:30 Asia/Tokyo |
+| `storage-tier` | [D:/E:のミラー・取得・未使用単位の削除と失敗時のWindows通知](../storage_tier/README.md) |
 | `d-capacity` | [物理D:の空き監視とWindows通知](../d_capacity/README.md)。常駐service。 |
 
 `on` は `enable --now` を実行し、永続的な `enabled` と `active` を照合する。
-dispatcherは先に既存CLIの `enable` を実行する。初回だけ [dispatcherの導入手順](../dispatcher/README.md#systemdへの導入有効化停止)
-に従ってstateを初期化する。初期化失敗や状態破損を、disabledへ読み替えない。
 
-`off` はtimerの次回起動を無効化し、実行中serviceも停止する。dispatcherは対象表に宣言した順で
-判定timer無効化 → 既存CLIのshutdown → 判定service停止 → supervisor無効化・停止を行う。
+`off` はtimerの次回起動を無効化し、実行中serviceも停止する。
 `disable` は導入時の直接リンクも削除するため、事前に取得した `FragmentPath` の解決済みソースを
 `systemctl --user link` で再リンクする。このリンクは次回起動を有効にしない。
-停止の一部に失敗しても後続の停止と集合内の別対象の停止を試み、結果をまとめる。
+停止の一部に失敗しても後続の停止を試み、結果をまとめる。
 
-停止後は全unitの有効化・稼働状態と、dispatcher statusの `enabled`、`active_judgement`、
-各親の `children_pending` / jobの `phase` / `occupies_slot` を照合する。
-残存・回復待ち・照合不能は `partial_failure` と非0。`shutdown` の成功コードだけでは終了を認めない。
+停止後は全unitの有効化・稼働状態を照合する。残存・照合不能は `partial_failure` と非0。
 ただしuser managerの接続喪失は対象の `outcome: "unavailable"` とエラーを保持し、後続の停止・照合を続ける。
 再リンク元の取得に失敗しても `disable --now` と後続のservice停止を試みる。
-接続が復帰して後続対象を停止できても、全体の `manager` / `outcome` は `unavailable`、終了コードは非0とする。
-回復待ちの判定や子については [dispatcher README](../dispatcher/README.md) の既存の復旧契約に従う。
-終了を確認できない記録を削除・初期化しない。状態が `failed` のserviceは終了済みとして扱い、最終失敗をstatusに残す。
+接続が復帰して後続の停止ができても、全体の `manager` / `outcome` は `unavailable`、終了コードは非0とする。
+状態が `failed` のserviceは終了済みとして扱い、最終失敗をstatusに残す。
 
 ## 旧コードの検出
 
@@ -116,20 +101,17 @@ user managerへの接続を操作前に確認する。bus接続不能・manager�
 | `next_elapse_realtime` / `next_elapse_monotonic` | timerの次回予定。それぞれの時計系を保持 |
 | `last_trigger` | timerの最終発火 |
 | `fragment_path` | user managerが読んだunitソース |
-| `main_pid` | 現在のservice main process。常駐supervisorの保守signal対応を照合する |
+| `main_pid` | 現在のservice main process |
 | `exec_start` | managerが保持する実行入口。`tl <entry>` を使っているかを確認できる |
 
 適用されない値・空の値はnull。必須propertyの欠落をinactive/disabledで補わない。
-reportのtimer予定は予定確認の時刻で、実際のレポート生成slotは
-[ops-reportのschedule](../ops-report/README.md) で確認する。
 
 ## 対象の追加
 
 timer＋oneshotは `TARGETS` に `timer_target("対象名", "unitのstem")` を1件加え、
 `.agents/ops/<job>/systemd/<stem>.{timer,service}` を置く。`status/install/on/off/run/logs` が同じ入口に載る。
-常駐serviceだけなら `service_target`、独自手順は `Target` の `before_on` / `off_steps` へ宣言する。
+常駐serviceだけなら `service_target`、独自の停止手順は `Target` の `off_steps` へ宣言する。
 停止順序と残存確認対象の全unitを表に持たせ、CLIに対象名の分岐を追加しない。
-集合は `kind="group"` と `members` で定義する。保守ジョブを `agents` へ追加しない。
 unitを追加する担当はserviceの停止時に子プロセスも終了する契約を定める。
 
 Windowsで失敗通知を出すtimer対象は、serviceに `OnFailure=tennis-lab-failure-notify@%n.service` を宣言し、
@@ -143,12 +125,37 @@ serviceの `ExecStart` は `%h/.local/bin/tl <entry> …` とし、有効世代�
 `Target.status_file` を指定すると、state rootからの相対パスにあるjob固有JSONを
 `last_run` として状態に含める。未実行はnull、読込失敗はエラーとなる。
 
+## 撤去済みunit
+
+次のunitはソースごと撤去した。[install_units.sh](../install_units.sh) は、ホストにリンクが残っていると導入前に停止する。
+
+| unit | 撤去したもの |
+|---|---|
+| `tennis-lab-weekly-report.{service,timer}` | 旧週次レポート |
+| `tennis-lab-ops-report.{service,timer}` / `tennis-lab-ops-triage.{service,timer}` | 運用レポートと採用提案のissue化 |
+| `tennis-lab-memory-autodream.{service,timer}` | 共有memoryの定期保守 |
+| `tennis-lab-ci-watch.{service,timer}` | main push CIの監視 |
+| `tennis-lab-dispatch-judgement.{service,timer}` / `tennis-lab-dispatch-supervisor.service` | issueの自律着手判定と、判定で予約した親の常駐監視 |
+| `tennis-lab-improvement-expire.{service,timer}` | 改善提案の期限切れclose。`tl parent improvement-expire` の手動実行は残る |
+| `tennis-lab-parent-feedback.{service,timer}` | 親運用フィードバックの期間ローテーション。`tl parent feedback-rotate` の手動実行は残る |
+
+ホストに残っている場合は、対象のstemごとに停止・無効化・リンク削除を行い、最後にdaemon-reloadする。
+
+```bash
+stem=tennis-lab-ops-triage                 # 残っているunitのstem
+systemctl --user disable --now "$stem.timer"
+systemctl --user stop "$stem.service"
+rm -f ~/.config/systemd/user/"$stem".{service,timer}
+rm -f ~/.config/systemd/user/timers.target.wants/"$stem.timer"
+systemctl --user daemon-reload
+```
+
 ## 検証
 
 ```bash
 .venv/bin/python -m pytest -n 2 tests/e2e/agents_ops/test_ops_control.py
 ```
 
-一時git repoとfake systemctl/journalctl/dispatcher CLIで公開spin入口を実行する。
-集合と個別操作の一致、残存unit/子/判定、接続不能・途中切断、リンク復元、導入だけの動作、
+一時git repoとfake systemctl/journalctlで公開spin入口を実行する。
+残存unit、接続不能・途中切断、リンク復元、導入だけの動作、
 対象表＋unitだけの拡張を検証する。実ホストのunit導入・有効化は行わない。

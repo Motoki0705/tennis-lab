@@ -10,12 +10,12 @@
 
 2 記録 / 判断 0 件。失敗・拒否の結果: 0 件。未判断の結果: 0 件。親の確認未記録: 0 件。判断済み未実行の計画: 0 件。記録不足の最終報告: 0 件（結果イベント単位）。最終報告の観測対象外: 0 件（結果イベント単位）。
 
-直近の観測（受入の判定とは別）: [行動 10106](README.md#record-f3c68cbedb5245e09711365eb7a8d397) 記録 / 実行中
+直近の観測（受入の判定とは別）: [行動 71](README.md#record-f3c68cbedb5245e09711365eb7a8d397) 記録 / 実行中
 
 ## 全記録の詳細
 
 | 時刻・対象 | 結果 | 親の判断と理由 | 次の行動・実行状態 | 根拠 |
 | --- | --- | --- | --- | --- |
-| <a id="record-1afc31fcf9294bada8be274e27024519"></a>[行動 10105](README.md#record-1afc31fcf9294bada8be274e27024519)<br>2026-12-01T01:08:14.425776+00:00（記録時刻）<br>[親 &#35;2891](../README.md) / 親の直接活動 | 結果記録なし | 記録不足・判断: parent decision not recorded for this operation | parent.create-child: requested<br>記録 / 要求済み・実行未確認 | [記録本文](event-1afc31fcf9294bada8be274e27024519.json)<br>次の記録: [行動 10106](README.md#record-f3c68cbedb5245e09711365eb7a8d397) |
-| <a id="record-f3c68cbedb5245e09711365eb7a8d397"></a>[行動 10106](README.md#record-f3c68cbedb5245e09711365eb7a8d397)<br>2026-12-01T01:08:14.466545+00:00（記録時刻）<br>[親 &#35;2891](../README.md) / 親の直接活動 | 結果記録なし | 記録不足・判断: parent decision not recorded for this operation | parent handler entered; no AI launch implied<br>記録 / 実行中 | [記録本文](event-f3c68cbedb5245e09711365eb7a8d397.json)<br>前の記録: [行動 10105](README.md#record-1afc31fcf9294bada8be274e27024519) |
+| <a id="record-1afc31fcf9294bada8be274e27024519"></a>[行動 70](README.md#record-1afc31fcf9294bada8be274e27024519)<br>2026-12-01T01:08:14.425776+00:00（記録時刻）<br>[親 &#35;2891](../README.md) / 親の直接活動 | 結果記録なし | 記録不足・判断: parent decision not recorded for this operation | parent.create-child: requested<br>記録 / 要求済み・実行未確認 | [記録本文](event-1afc31fcf9294bada8be274e27024519.json)<br>次の記録: [行動 71](README.md#record-f3c68cbedb5245e09711365eb7a8d397) |
+| <a id="record-f3c68cbedb5245e09711365eb7a8d397"></a>[行動 71](README.md#record-f3c68cbedb5245e09711365eb7a8d397)<br>2026-12-01T01:08:14.466545+00:00（記録時刻）<br>[親 &#35;2891](../README.md) / 親の直接活動 | 結果記録なし | 記録不足・判断: parent decision not recorded for this operation | parent handler entered; no AI launch implied<br>記録 / 実行中 | [記録本文](event-f3c68cbedb5245e09711365eb7a8d397.json)<br>前の記録: [行動 70](README.md#record-1afc31fcf9294bada8be274e27024519) |
 

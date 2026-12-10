@@ -47,7 +47,7 @@ test("a stale generation is explained and the match can be retried", async ({ pa
   await expect(page.getByRole("heading", { name: "試合の流れ" })).toBeVisible();
 });
 
-test("the V6 comparison uses Japanese copy and accounts for every saved metric and reason", async ({ page }) => {
+test("the match comparison uses Japanese copy and accounts for every saved metric and reason", async ({ page }) => {
   test.setTimeout(60_000);
   const { id, sid } = await requestAccess(page);
   const headers = authorization({ aud: "tennis-web-api", sub: id, sid });
@@ -87,7 +87,7 @@ test("the V6 comparison uses Japanese copy and accounts for every saved metric a
   await expect(detail).not.toContainText(/error_assessment_undetermined|point_won/);
 });
 
-test("an approved player sees V6 serve metrics and rows from the API", async ({ page }) => {
+test("an approved player sees the match's serve metrics and rows from the API", async ({ page }) => {
   test.setTimeout(60_000);
   const { id, sid } = await requestAccess(page);
   const headers = authorization({ aud: "tennis-web-api", sub: id, sid });
@@ -95,7 +95,8 @@ test("an approved player sees V6 serve metrics and rows from the API", async ({ 
   const response = await page.request.get(serveUrl, { headers });
   expect(response.status()).toBe(200);
   const analysis: components["schemas"]["ServeAnalysis"] = await response.json();
-  const pairA = analysis.serves.filter(({ serverTeam }) => serverTeam === "A").length;
+  const pairA = analysis.serves.filter(({ practicalPopulation, serverTeam }) =>
+    (practicalPopulation === undefined ? serverTeam : practicalPopulation?.serverTeam) === "A").length;
   expect(pairA).toBeGreaterThan(0);
 
   await page.goto(`${matchUrl}/serve`);
@@ -151,7 +152,7 @@ test("the header follows the detail when the summary endpoint has a different ge
   }
 });
 
-test("positioning loads all V6 pages after switching from the summary", async ({ page }) => {
+test("positioning loads all position pages after switching from the summary", async ({ page }) => {
   await requestAccess(page);
   await page.goto(matchUrl);
   await expect(page.getByRole("heading", { name: "試合の流れ" })).toBeVisible();
@@ -200,7 +201,7 @@ test("the selected point and its list row use one match response", async ({ page
 });
 
 test("a summary point opens and plays its consented video from the API host", async ({ page, request }, info) => {
-  test.skip(!process.env.TENNIS_WEB_BROWSER_MEDIA_ROOT, "Set TENNIS_WEB_BROWSER_MEDIA_ROOT to test local V6 playback.");
+  test.skip(!process.env.TENNIS_WEB_BROWSER_MEDIA_ROOT, "Set TENNIS_WEB_BROWSER_MEDIA_ROOT to test local point playback.");
   test.setTimeout(90_000);
   const { id, sid } = await requestAccess(page);
   const headers = authorization({ aud: "tennis-web-api", sub: id, sid });

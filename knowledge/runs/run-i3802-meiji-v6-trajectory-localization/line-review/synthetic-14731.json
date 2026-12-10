@@ -1,0 +1,94 @@
+{
+  "counts": {
+    "abs_offset:0.075": {
+      "correct": 118,
+      "held": 9602
+    },
+    "abs_offset:0.15": {
+      "correct": 2543,
+      "held": 7177
+    },
+    "abs_offset:0.225": {
+      "correct": 5437,
+      "held": 4283
+    },
+    "abs_offset:0.3": {
+      "correct": 6559,
+      "held": 3161
+    },
+    "all": {
+      "correct": 14657,
+      "held": 24223
+    },
+    "angle:10": {
+      "correct": 654,
+      "held": 12306
+    },
+    "angle:25": {
+      "correct": 6037,
+      "held": 6923
+    },
+    "angle:45": {
+      "correct": 7966,
+      "held": 4994
+    },
+    "axis:baseline": {
+      "correct": 6726,
+      "held": 12714
+    },
+    "axis:sideline": {
+      "correct": 7931,
+      "held": 11509
+    },
+    "noise:exact": {
+      "correct": 3564,
+      "held": 4212
+    },
+    "noise:height_minus": {
+      "correct": 2450,
+      "held": 5326
+    },
+    "noise:height_plus": {
+      "correct": 2343,
+      "held": 5433
+    },
+    "noise:median": {
+      "correct": 3302,
+      "held": 4474
+    },
+    "noise:p90": {
+      "correct": 2998,
+      "held": 4778
+    }
+  },
+  "implementation_head": "9a23b52d9da3f6ce93c71ff3ae4b8f95fa7bcc98",
+  "noise": [
+    {
+      "axis_noise_sigma_m": 0.0,
+      "scenario": "exact",
+      "z_bias_m": 0.0
+    },
+    {
+      "axis_noise_sigma_m": 0.016940386690677572,
+      "scenario": "median",
+      "z_bias_m": 0.0
+    },
+    {
+      "axis_noise_sigma_m": 0.04077937300483085,
+      "scenario": "p90",
+      "z_bias_m": 0.0
+    },
+    {
+      "axis_noise_sigma_m": 0.04077937300483085,
+      "scenario": "height_minus",
+      "z_bias_m": -0.07121641362735887
+    },
+    {
+      "axis_noise_sigma_m": 0.04077937300483085,
+      "scenario": "height_plus",
+      "z_bias_m": 0.07121641362735887
+    }
+  ],
+  "seed": 14731,
+  "wrong": []
+}

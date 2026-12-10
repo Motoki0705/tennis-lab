@@ -1,0 +1,70 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "15b9a3b5444f314abcc7f7ffb2e0d79c1f7a41638e88b94390fa9f9bbbf19a60",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/3780"
+        }
+      ],
+      "evaluation": "request_changes",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "0341e1b149a44803837338c49805abfa",
+          "instruction": "Execute parent.merge-continue",
+          "operation": "resume",
+          "summary": "parent.merge-continue",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/3780, https://github.com/Motoki0705/tennis-lab/pull/3820"
+        }
+      ],
+      "reason": "PR #3820 B1 (request_fix) — 修正を求める。共有データの `match_001/ai_annotation/ball_events/` の該当ファイルを差し替えてよい（この子が作成した移行先で、移行元の旧配置は変更しない。一時ファイルから原子的に置き換える）。ただし版名の語だけを別の語句へ置き換える方法は採らない。`notes` のうち、旧配置の名前（`multiview-vN`、旧系列名 `video_000`、収録環境名）に触れる文を、句点区切りの文単位で丸ごと削除する。これらは注釈時点で旧配置のファイルと照合できなかったという検証範囲の注記で、移行時に試合内の clip.json・fps・フレーム数・映像ハッシュと照合済みのため古い記述になっている。削除対象の文に出所・検証範囲以外の観察内容が含まれる場合は削除せず、該当クリップと文を needs_parent で返す。`notes` の残りと他の全項目は元と一致させ、イベントの照合（採用620・除外293・判定不能1,885フレーム、内容一致）は `notes` の削除文を除いて元と比較する。記録PRにはクリップ別の削除文数と、削除前後の `notes` のSHA-256を残す。差し替え後に全69ファイルで旧配置の名前が0件であることを確認する。\nPR #3820 B5 (request_fix) — 修正を求める。旧追跡への固定は採らない（旧版の再構成は後続の子で削除するため）。目視の対応確認を追加する作業も行わない。S2打者の目視ラベルは、現行の評価が使っている経路（ラベルの局所トラックIDを旧再構成のトラック軸と人物対応で試合内の選手IDへ変換する `visual_player_references` の結果）で一度だけ変換し、追跡に依存しない評価用の参照（クリップ、イベントID、フレーム、種別、選手ID、視認状態、注記）として `match_001/evaluation/` に保存する。現行評価が選手IDなしとして読み飛ばすラベルは、選手IDを null とし理由を記録して同じファイルに残す。評価はこのファイルを読み、ラベルから選手IDへの変換のために旧版を読まない。検証は、全111件について保存した参照が現行の `visual_player_references` の出力（キーと選手ID、読み飛ばしを含む）と一致すること、選手IDの名前空間が `evaluation/player_identity.json` と同じであること（異なる場合は4人の一対一対応を明示して検証）。新しい追跡のトラック位置との突き合わせは参照の作成条件にしない。旧経路の変換で現行評価の参照を再現できないラベルがあれば、件数と内訳を needs_parent で返す。公開再構成そのものの読み手（スコア・イベント・シーンの読込）の一本化は #3784 の範囲で、この子では変えない。\nPR #3820 B7 (request_fix) — 修正を求める。レビューを映像とイベント証拠に結び付ける形式へ更新し、共有データの `match_001/human_annotation/point_outcome_review.json` を差し替えてよい（この子が作成した移行先で、移行元の旧配置は変更しない。一時ファイルから原子的に置き換える）。差し替え後に、合成結果が最新の確定版と69ポイント・全項目で一致すること、レビューは2回分（1ポイント、37ポイント）のままであること、レビュー担当者の個人名が入らないことを確認する。B1の `notes` の修正でイベント証拠のハッシュが変わる場合は、B1の差し替え後の内容に結び付ける。映像または証拠が変わった場合は既存レビューを適用せずエラーで止める（静かに読み飛ばさない）。記録PRの変換スクリプトと照合結果も同じ形式へ更新する。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "2aeeba32d9dd4a2581e6c1acb0026427",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.merge-continue; artifact=operation judgement; content_sha256=f51f3a83ce3a7067408ebab2a6a2f02d44d28570c7ba5ccd912af1a00ea4b220; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "044e6aa3bc5a4fc49496de29e84204aa",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "4fac2a90ba6a4bafa81654900335d706",
+      "delegation": null,
+      "issue": null,
+      "parent": 3780,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-07T19:36:10.065880+00:00"
+      },
+      "recorded_at": "2026-12-07T19:36:10.065901+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

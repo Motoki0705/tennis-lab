@@ -40,14 +40,19 @@ def comment(
         op.mark_failed(lost_source="parent.comment")
 
 
-def verification(session: Any, child: int) -> None:
+def verification(
+    session: Any, child: int, *, heads: dict[int, str] | None = None
+) -> None:
     op = current()
     if op is None:
         return
     try:
         proof = session.worker_task(child)["verification"]
-        targets = op.row.get("verification_targets", [])
-        if not targets:
+        parent_verified = (
+            heads is None or op.row["entrypoint"] == "parent.verify-result"
+        )
+        targets = op.row.get("verification_targets", []) if parent_verified else []
+        if not targets and heads is None:
             from pathlib import Path
 
             from .parent_commands import capture_for_runtime
@@ -79,16 +84,25 @@ def verification(session: Any, child: int) -> None:
                 proof,
                 artifact="saved parent verification",
                 status="success",
-                observer="parent_verification",
+                observer="parent_verification" if parent_verified else "machine",
                 verifies=targets,
-                summary=f"parent.record-result: PRs={proof['prs']}; "
+                summary=f"{op.row['entrypoint']}: PRs={proof['prs']}; "
                 + proof["evidence"].splitlines()[0],
                 evidence=[
                     source(
-                        "parent.record-result",
-                        "registry task verification and child issue evidence",
+                        op.row["entrypoint"],
+                        "registry task verification",
                         proof,
-                    )
+                    ),
+                    *[
+                        {
+                            "kind": "public",
+                            "url": f"https://github.com/{session.gh.repo}/pull/{pr}",
+                            "revision": head,
+                            "content_sha256": None,
+                        }
+                        for pr, head in (heads or {}).items()
+                    ],
                 ],
             )
     except Exception:

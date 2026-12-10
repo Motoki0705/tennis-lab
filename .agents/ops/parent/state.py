@@ -22,7 +22,7 @@ from lib.state_files import (
     open_state_lock,
 )
 
-from . import metrics
+from . import command_attempt, metrics
 from .execution import validate_authorization
 from .policy import digest, object_value
 from .registry_native import (
@@ -258,10 +258,20 @@ class _Rows(MutableMapping[str, dict[str, Any]]):
                 local={key: self.local[key] for key in changed if key in self.local},
                 owners=self.local_owners(include_mode=True),
             )
-            for key in changed:
-                self.local.pop(key, None)
-                for projection in self.projections.values():
-                    projection.pop(key, None)
+            self._discard(changed)
+
+    def observe(self) -> list[str]:
+        response = self.native.request("observe")
+        self.metadata = response["view"]
+        changed: list[str] = response["changed"]
+        self._discard(changed)
+        return changed
+
+    def _discard(self, keys: Iterable[str]) -> None:
+        for key in keys:
+            self.local.pop(key, None)
+            for projection in self.projections.values():
+                projection.pop(key, None)
 
     def project(
         self, op: str, keys: Iterable[str]
@@ -513,6 +523,10 @@ class Store:
         ):
             yield self
 
+    def observe_changes(self) -> list[str]:
+        """Advance a read-only snapshot and return the keys of changed records."""
+        return self.parents.observe()
+
     @contextmanager
     def consistent_snapshot(self, *, hold_lock: bool = False) -> Iterator[Store]:
         """Pin a read-only view, optionally keeping writers out through its use."""
@@ -636,6 +650,11 @@ class Store:
             )
             self._verify_files(files)
             rows.metadata = rows.native.request("publish")
+            command_attempt.effect("registry")
+            attempt = command_attempt.ACTIVE.get()
+            if attempt is not None:
+                for key, row in rows.local.items():
+                    attempt.saved(self.directory, key, row or {})
         self._write_invalid = False
 
     @staticmethod
@@ -644,3 +663,4 @@ class Store:
         with atomic_state_writer(path) as stream, metrics.timed("state.serialize"):
             json.dump(value, stream, ensure_ascii=False, indent=2, sort_keys=True)
             stream.write("\n")
+        command_attempt.effect("local_state", file=path.name)

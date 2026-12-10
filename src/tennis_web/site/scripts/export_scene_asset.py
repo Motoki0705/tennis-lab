@@ -1,4 +1,4 @@
-"""Export one V6 SceneResult window as the public site's 3D asset.
+"""Export one reconstructed clip window as the public site's 3D asset.
 
 The site draws each placed body only as a sparse cloud of SMPL vertex
 positions, never the body model's mesh faces, parameters or files, together
@@ -25,6 +25,7 @@ import numpy as np
 from src.submodules.smpl_assets import SMPL_ASSET_SOURCES
 from src.tennis_scene.ball_event_labels import EVENT_CLASSES_V4
 from src.tennis_scene.installation_assets import THIRD_PARTY_ASSETS
+from src.tennis_scene.match_manifest import read_match_inventory
 from src.tennis_scene.visualization.rendering.smpl_court import (
     load_smpl_joint_regressor,
     smpl_vertices_to_court,
@@ -44,8 +45,6 @@ if TYPE_CHECKING:
     from numpy.typing import NDArray
 
 SCHEMA = "tennis_web_site_scene_v1"
-V6_MANIFEST_SHA256 = "24d1c297f9a5e37a9eee461264036a31f0029fc4b1dbbc68bc3993c6a401c955"
-V6_BENCHMARK_ID = "meiji_4cam/multiview-v6"
 JOINT_REGRESSOR_SHA256 = SMPL_ASSET_SOURCES["smpl_neutral_joint_regressor"].sha256
 # The SMPL+H neutral model (SMPL mesh topology) the pipeline already reads for faces; the
 # export reads only its rest template and skinning weights to find the face vertices.
@@ -64,7 +63,7 @@ PATH_BOUNDARY = NonHydraPathBoundary(
     name="tennis_web.export_site_scene",
     fields=(
         BoundaryPathField(
-            "v6_root",
+            "match_directory",
             PathRole.DATA,
             PathDirection.INPUT,
             PathKind.DIRECTORY,
@@ -121,7 +120,7 @@ class ExportConfig:
 
 # The rally the site shows: four players placed in every frame and seven shots.
 DEFAULT_CONFIG = ExportConfig(
-    clip_id="video_000/clip_002",
+    clip_id="match_001/clip_002",
     start_frame=855,
     end_frame=1275,
     stride=2,
@@ -373,41 +372,20 @@ def build_asset(
     return SceneAsset(payload=payload, descriptor=descriptor, attribution=attribution)
 
 
-def _manifest_clip(v6_root: Path, clip_id: str) -> tuple[dict[str, Any], str]:
-    manifest_path = v6_root / "manifest.json"
-    digest = dual_sha256(manifest_path)
-    if digest != V6_MANIFEST_SHA256:
-        raise ValueError(
-            f"V6 manifest SHA-256 {digest} != pinned {V6_MANIFEST_SHA256}."
-        )
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    if manifest.get("benchmark_id") != V6_BENCHMARK_ID:
-        raise ValueError(f"Unexpected benchmark_id {manifest.get('benchmark_id')!r}.")
-    matches = [clip for clip in manifest["clips"] if clip["clip_id"] == clip_id]
-    if len(matches) != 1:
-        raise ValueError(f"Expected one V6 clip {clip_id!r}, found {len(matches)}.")
-    return matches[0], digest
-
-
-def _verified(v6_root: Path, record: dict[str, str]) -> tuple[Path, str]:
-    path = v6_root / record["path"]
-    digest = dual_sha256(path)
-    if digest != record["sha256"]:
-        raise ValueError(
-            f"{record['path']} SHA-256 {digest} != manifest {record['sha256']}."
-        )
-    return path, digest
-
-
 def load_window(
-    v6_root: Path, config: ExportConfig
+    match_directory: Path, config: ExportConfig
 ) -> tuple[SceneWindow, dict[str, Any]]:
-    """Read the pinned clip, verify every input digest, and slice the window."""
+    """Read the adopted scene and slice its pinned arrays."""
     from src.tennis_scene.archive import load_scene_result
 
-    clip, manifest_digest = _manifest_clip(v6_root, config.clip_id)
-    scene_path, scene_digest = _verified(v6_root, clip["exports"]["scene/scene"])
-    _, metadata_digest = _verified(v6_root, clip["exports"]["scene/metadata"])
+    inventory = read_match_inventory(match_directory)
+    root, index = inventory.scene_index(config.clip_id)
+    files = index["exports"]["scene"]["files"]
+    scene_path = root / files["scene"]["path"]
+    scene_digest = inventory.verify_file(scene_path)
+    metadata_digest = inventory.verify_file(root / files["metadata"]["path"])
+    if (scene_digest, metadata_digest) != (files["scene"]["sha256"], files["metadata"]["sha256"]):
+        raise ValueError("Scene files differ from the adopted export")
     scene = load_scene_result(scene_path)
     if config.end_frame > scene.num_frames:
         raise ValueError(
@@ -440,10 +418,10 @@ def load_window(
         ball_event_kind=np.asarray(scene.ball_event_kind),
     )
     source = {
-        "benchmark_id": V6_BENCHMARK_ID,
-        "manifest_sha256": manifest_digest,
+        "match_id": inventory.layout.match_id,
+        "manifest_sha256": inventory.manifest_sha256,
         "clip_id": config.clip_id,
-        "scene_npz": clip["exports"]["scene/scene"]["path"],
+        "scene_npz": inventory.layout.relative(scene_path),
         "scene_npz_sha256": scene_digest,
         "scene_metadata_sha256": metadata_digest,
         "source_fps": float(scene.fps),
@@ -469,7 +447,7 @@ def write_asset(asset: SceneAsset, out_dir: Path) -> tuple[Path, Path, Path]:
 
 def main(argv: Sequence[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
-    parser.add_argument("--v6-root", type=Path, required=True, help="Absolute path")
+    parser.add_argument("--match-directory", type=Path, required=True, help="Absolute path")
     parser.add_argument(
         "--joint-regressor", type=Path, required=True, help="Absolute path"
     )
@@ -485,7 +463,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         required=True,
         help="Absolute path; the site reads src/tennis_web/site/public/scene",
     )
-    parser.add_argument("--clip", default=DEFAULT_CONFIG.clip_id)
+    parser.add_argument("--clip", required=True, help="canonical match_NNN/clip_NNN ID")
     parser.add_argument("--start-frame", type=int, default=DEFAULT_CONFIG.start_frame)
     parser.add_argument("--end-frame", type=int, default=DEFAULT_CONFIG.end_frame)
     parser.add_argument("--stride", type=int, default=DEFAULT_CONFIG.stride)
@@ -494,22 +472,22 @@ def main(argv: Sequence[str] | None = None) -> None:
     )
     args = parser.parse_args(argv)
     raw = {
-        "v6_root": args.v6_root,
+        "match_directory": args.match_directory,
         "joint_regressor": args.joint_regressor,
         "body_model": args.body_model,
         "out_dir": args.out_dir,
     }
     if not all(path.is_absolute() for path in raw.values()):
         parser.error(
-            "--v6-root, --joint-regressor, --body-model and --out-dir must be absolute"
+            "--match-directory, --joint-regressor, --body-model and --out-dir must be absolute"
         )
-    v6_root = args.v6_root.resolve()
+    match_directory = args.match_directory.resolve()
     regressor = args.joint_regressor.resolve()
     body_model = args.body_model.resolve()
     out_dir = args.out_dir.resolve()
     roots = RuntimePathRoots(
         project_root=out_dir,
-        data_root=v6_root,
+        data_root=match_directory,
         checkpoint_root=Path(os.path.commonpath([regressor.parent, body_model.parent])),
         artifact_root=out_dir,
         output_root=out_dir,
@@ -518,7 +496,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     )
     paths = PATH_BOUNDARY.validate(
         {
-            "v6_root": v6_root,
+            "match_directory": match_directory,
             "joint_regressor": regressor,
             "body_model": body_model,
             "out_dir": out_dir,
@@ -547,7 +525,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         )
     joint_regressor = load_smpl_joint_regressor(regressor_path)
     face = face_vertex_ids(*load_body_model(body_model_path), joint_regressor)
-    window, source = load_window(paths.declared("v6_root").path, config)
+    window, source = load_window(paths.declared("match_directory").path, config)
     asset = build_asset(window, joint_regressor, config, source, face)
     payload_path, descriptor_path, attribution_path = write_asset(
         asset, paths.declared("out_dir").path

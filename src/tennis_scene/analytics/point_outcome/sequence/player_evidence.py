@@ -1,4 +1,4 @@
-"""Read the pinned C16 observations without adopting their A/B assignment."""
+"""Read player observations without adopting their A/B assignment."""
 
 from __future__ import annotations
 
@@ -124,12 +124,13 @@ def project_player_evidence(
     pins = document["input_sha256"]
     if (
         document["schema"] != SCHEMA
+        or document.get("schema_version") != 1
         or document["dataset_id"] != dataset
         or document["video_id"] != video
-        or pins["benchmark_manifest"] != manifest
-        or pins["benchmark_sha256sums"] != sums
+        or pins["match_manifest"] != manifest
+        or pins["match_checksums"] != sums
         or identity["condition"] != condition
-        or identity["scope"] != f"{dataset}/{video}"
+        or not identity["scope"] == dataset == video
         or (condition, identity["source"])
         not in (("gt_id", "annotation"), ("match_default", "auto_link"))
     ):
@@ -146,13 +147,14 @@ def project_player_evidence(
     teams = document["teams_by_player"]
     if set(teams) - set(identity["registry_ids"]) or set(teams.values()) - {"A", "B"}:
         raise ValueError("Player observations contain an unregistered pair member")
+    players_per_side = 1 if observed.setup.discipline == "singles" else 2
     slots = {}
     for team, pair in pair_ends.items():
         players = sorted(gid for gid, label in teams.items() if label == team)
-        if len(players) == 2:
+        if len(players) == players_per_side:
             slots.update({gid: (pair, slot) for slot, gid in enumerate(players)})
         elif players:
-            raise ValueError("The opening roster must provide both partners or neither")
+            raise ValueError("The opening roster size disagrees with the match discipline")
 
     if [row["clip_id"] for row in document["points"]] != [
         clip.clip_id for clip in observed.clips

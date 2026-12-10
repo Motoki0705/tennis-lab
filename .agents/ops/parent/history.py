@@ -149,7 +149,11 @@ def _logical_key(family: Family, payload: dict[str, Any]) -> str:
         elif event == "note":
             fields = ("generation", "body_sha256")
         elif event in {"notification", "notification_record"}:
-            fields = ("key",)
+            fields = (
+                ("key", "notification_sha256")
+                if payload["key"] == "completion"
+                else ("key",)
+            )
         elif event in {"child_stopped", "child_resumed"}:
             fields = ("child", "operation")
     elif family == "parent-review":

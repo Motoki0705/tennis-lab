@@ -1,0 +1,97 @@
+{
+  "record": {
+    "data": {
+      "basis": [],
+      "evaluation": "continue",
+      "inputs": [
+        "cc315363f34c45d8b89eefc95ddb4b0e",
+        "4d846b2cf2104b4ebc30a376128e653c",
+        "8d7c94ab819f420b943b41ce88702747"
+      ],
+      "next_actions": [
+        {
+          "actor": "worker",
+          "conditions": "GPUはtraining queue経由、1job約60分以内、13 GiB以内",
+          "expected_result": "#3193更新、S1の費用表とsmoke結果",
+          "id": "478911617d844ecda7208b3c1afef77a",
+          "instruction": "Motoki0705/GS-IR fork、CUDA 13環境、B00完全K、方向光シャドウマップ、smoke、配分内なら準備段階",
+          "operation": "continue_ai",
+          "summary": "sun担当がS1 GS-IRをfork上で実装しsmoke・計測する",
+          "target": "helper sun (draft PR #3193)"
+        },
+        {
+          "actor": "worker",
+          "conditions": "同上",
+          "expected_result": "draft PR、S2の費用表とsmoke結果",
+          "id": "51e6e4843e4f4d04a6a49c538cd29cf3",
+          "instruction": "Motoki0705/Relightable3DGaussian fork、マスクなしCOLMAP入力、太陽円盤visibility、smoke、配分内なら準備段階",
+          "operation": "start_ai",
+          "summary": "r3dg担当がS2 R3DGをfork上で実装しsmoke・計測する",
+          "target": "new helper r3dg (base sun branch)"
+        },
+        {
+          "actor": "worker",
+          "conditions": "同上。弱/中の設定はW2と合わせるまで凍結しない",
+          "expected_result": "#3194更新、W1の費用表とQA候補表",
+          "id": "9fd30438a66b41b18a96ce869fb76416",
+          "instruction": "Motoki0705/WeatherEdit fork、粒子adapter、共通合成、校正候補の計測、smoke",
+          "operation": "continue_ai",
+          "summary": "weather担当がW1 WeatherEditをfork上で実装しsmoke・計測する",
+          "target": "helper weather (draft PR #3194)"
+        },
+        {
+          "actor": "worker",
+          "conditions": "同上。13 GiBを超えるなら条件を変えずに止まる",
+          "expected_result": "draft PR、W2の費用表と16 GB判定",
+          "id": "5bf57194b71448ce8ddb42edd67902c3",
+          "instruction": "Motoki0705/let-it-snow・2DGS fork、CogVideoX-2B固定revision、霧SDS接続、雨config正規化、本番形状のSDS計測",
+          "operation": "start_ai",
+          "summary": "w2担当が派生W2をfork上で実装し16 GBでの成立を測る",
+          "target": "new helper w2 (base weather branch)"
+        }
+      ],
+      "reason": "人間が掲示板で、ライセンスは選択肢A（Motoki0705配下の公開forkで改変を管理し、tennis-labには接続コード・固定commit・ライセンス情報だけを置く）、W2は選択肢A（霧にもneural dynamics・物理loss・Video-SDSを接続する派生W2、論文設定は維持）と回答した（回答 board:0006619bc435092aea695fd1c13e16c5 と board:0006619bcbc0a34f4aa35027ace5bfc7、親Issueに記録済み）。さらに会話で「今後GPUを本使用していいものとします」と指示があった。ライセンス非依存の準備（#3188凍結入力、#3193シーン・光源、#3194 QA・shard、#3198実画像タグ）が揃ったので、4手法の公式fork上の実装を並行して始める。S1とS2、W1とW2は独立に進められるため4担当に分ける。生成の上限はIssueの6 GPU時間の初期案で、親の暫定配分はW1 0.5・W2 2.5・S1 1.5・S2 1.5 GPU時間。各担当は、smokeで実測した見積もりが配分に収まる場合だけ準備段階に進み、1,024枚の本番生成は投入せず、32視点QAで止まる。超える場合は数値を返し、親が合算して人間に予算を確認する。条件変更（解像度・密度・量子化・クラウド・手法変更）は人間の判断事項として返す。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "c50d0be67dee4e19b8bb87e431f8ba5d",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.decide; artifact=decision spec; content_sha256=361a797b728affeadcfaef9cf1db65d0cfc42d532e517394bbad77a4dbdbcc1b; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "e926105772224b1a885aa5d842719cc7",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "072833974781477781f42cce3a0ce592",
+      "delegation": null,
+      "issue": null,
+      "parent": 2710,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-02T00:41:36.707809+00:00"
+      },
+      "recorded_at": "2026-12-02T00:41:36.707838+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

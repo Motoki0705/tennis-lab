@@ -1,0 +1,73 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "4865c8fad721c22912598ee9fc57b2b90596898cd0967fe7721137fe26f035ca",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/3992"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "611eadd56def4fb5b06a70dd92d66687",
+          "instruction": "Execute parent.delegate",
+          "operation": "continue_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/3992"
+        }
+      ],
+      "reason": "# 親の確認結果と追加の指示（#3992）\n\n## 親が候補を照合した結果\n\n候補（作業worktreeの `.cache/issue-3992/staged/match_001`）を、現在の `match_001` と照合した。\n\n- 候補39,159ファイルのうち、36,396は `match_001` と同じinode。置換210（JSON 209、チェックサム一覧1）、追加2,553（NPY 2,208、NPZ 69、JSON 138、YAML 69、`.scene.lock` 69）。追加の配列2,277件はすべて `match_001` の既存ファイルと同じinode。置換・追加に配列・映像の内容変更は無い。\n- 注釈69本は、元のファイルに4種の語句の置き換えを適用した結果とバイト一致。人のレビューは入力ハッシュ38件だけが違う。\n- 置換・追加したJSON・YAMLに、版を指す文言・旧収録名・旧公開版名・旧クリップID・絶対パスは0件。\n- 変更の無い36,396パスは、候補のチェックサム一覧の記録が現在の一覧と同じ。\n\n## 直してほしい点\n\n1. **付け替え前の世代を残さない。** 候補には、付け替え前の世代のイベント成分・設定・書き出しが、シーンの索引から参照されない形で残っている（例: `clip_000` の `components/event_detection/`・`configs/`・`exports/` に2つずつあり、索引が参照するのは新しい方だけ）。この親issueの合意は「採用中の系統だけを残し、途中生成物と旧版は残さない」「現行コードを端から端まで流すと保存形式が再現される」である。採用中の索引からたどれない記述・設定・書き出しを取り除いた候補に組み立て直す。\n   - 取り除く対象は、標準の依存鎖の検証（`multiview_scene_inputs` が参照する元のシーンとその上流を含む）でたどれるものを除いた残り、として機械的に決める。今回の付け替えで不要になったものに限り、付け替え前から参照されていなかったものが見つかった場合は、取り除かずに一覧を `needs_parent` で返す。\n   - 取り除く対象の一覧（クリップ別の件数、種類別の件数、合計バイト、ほかのパスと実体を共有するかどうか）を示す。組み立て直した候補のファイル数が、現在の36,605（チェックサム一覧の項目数）と比べてどうなるかを示す。\n   - 付け替え前後のハッシュの対応（注釈、イベント成分、設定、書き出し、目録）は、記録の証拠ファイルに残す。「旧来歴は保持した過去の成分から照合できる」という前提をやめ、記録の対応表から照合できるようにする。\n2. **`.scene.lock` を候補に残さない。** 69件ある。目録にもチェックサム一覧にも無い実行時のファイルで、試合ディレクトリに持ち込まない。適用の対象に入らないことをdry-runで示す。\n3. **適用と復旧の拡張。** `transfer.py` の `apply` を、置換・追加・取り除きの3種に対応させる。取り除くファイルも削除せず、置換するファイルと同じく試合の外の `BACKUP` へ退避する。`restore` は3種すべてを戻す。`dry-run` は3種の一覧と件数・バイトを表示する。試験データで適用と復旧の往復を確かめる。\n4. **検証のやり直し。** 組み立て直した候補で、目録の生成と検証、標準APIでの69クリップの読み込みと依存鎖の検証、分析DBとWebの出力の比較、学習準備の比較をやり直す。変わるのは取り除いた分だけのはずなので、前回の結果を再利用できる検証は、候補の該当入力（注釈・索引・採用中の成分）がバイト一致することを示したうえで再利用してよい。DBの再構築が必要かどうかを判断し、理由を記録に書く。\n\n## 制約\n\n- `match_001` と保管ディスク側のコピーは書き換えない。組み立て直しの後に、`match_001` の対象ファイル（置換・取り除きの対象）のSHA-256が変わっていないことを示す。\n- 作業ディスクへの新規の書き込みは 1 GB まで。\n- 記録専用PR #4004 を更新し、最新の main を取り込む。本文1行目は `Refs #3992`。完全なcheckoutで knowledge の検査を行う。その他は前回までの指示のとおり。`done` で返す。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "f98f93dc46cc4f2a8035c78566128d23",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=ec8bcd8bfc1a7a9dc7d87b587e49687a024414d6a4ccbd9566391c1cca5ad96a; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "2e743dc55bcf4668acc35d7e007b4ce4",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "40c9d4d128364cdabcce9a58b28c0601",
+      "delegation": {
+        "key": "d-3e39ada1c9db4018a70aca444c1372bc",
+        "turn": 5
+      },
+      "issue": 3992,
+      "parent": 3780,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-08T10:27:02.000114+00:00"
+      },
+      "recorded_at": "2026-12-08T10:27:02.000130+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

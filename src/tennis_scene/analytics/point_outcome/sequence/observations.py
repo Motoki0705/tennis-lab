@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 from itertools import pairwise
 from math import ceil, floor, isfinite
-from typing import Literal
+from typing import Any, Literal
+
+import numpy as np
+from numpy.typing import NDArray
 
 from src.tennis_scene.analytics.geometry import BallTrajectory, GeometryEvent
 from src.tennis_scene.analytics.identity.pairs import (
@@ -15,7 +19,7 @@ from src.tennis_scene.analytics.identity.pairs import (
     sidecar_identity_spans,
     stable_court_spans,
 )
-from src.tennis_scene.analytics.ingest.v4_reader import SERVE_SUBTYPES, V4Event
+from src.tennis_scene.analytics.ingest.annotation import SERVE_SUBTYPES, AnnotatedEvent
 from src.tennis_scene.analytics.point_outcome.contact_timing import (
     ContactProposal,
     ContactTiming,
@@ -65,6 +69,10 @@ class ClipObservation:
     contact_proposals: tuple[ContactProposal, ...] | None = None
     timing: dict[str, ContactTiming] = field(default_factory=dict)
     ambiguous_order: frozenset[str] = frozenset()
+    dead_ball_windows: tuple[tuple[int, int], ...] = ()
+    restart_blockers: tuple[int, ...] = ()
+    unadopted_shot_frames: tuple[int, ...] = ()
+    ball_out_of_reach: NDArray[np.bool_] | None = None
 
     def __post_init__(self) -> None:
         if (
@@ -96,6 +104,11 @@ class ClipObservation:
             raise ValueError(
                 f"{self.clip_id}: excluded contact window outside the clip"
             )
+        if any(
+            not 0 <= frame < len(self.track.valid)
+            for frame in (*self.restart_blockers, *self.unadopted_shot_frames)
+        ):
+            raise ValueError(f"{self.clip_id}: excluded shot outside the clip")
 
     def roster(self, frame: int) -> CourtRoster | None:
         return next(
@@ -126,6 +139,23 @@ class ClipObservation:
                 if (timing := self.timing.get(event.source_event_id)) is not None
             ),
         )
+
+
+_RESIDUAL_BALL = re.compile(r"残球|フォルト球|旧球|最初の球")
+_CONFIRMED_RESTART = re.compile(
+    r"(?:第?[2２]サーブ|[2２]本目)[^。]*?(?<!未)確認(?:できる|できた|している|した)?(?=。|$)"
+)
+
+
+def residual_ball_windows(
+    intervals: Iterable[dict[str, Any]],
+) -> tuple[tuple[int, int], ...]:
+    """Read annotation notes that identify the old ball and confirm the retry."""
+    return tuple(
+        (row["start"], row["end"])
+        for row in intervals
+        if _RESIDUAL_BALL.search(row["reason"]) and _CONFIRMED_RESTART.search(row["reason"])
+    )
 
 
 def resolve_clip_timing(clip: ClipObservation) -> ClipObservation:
@@ -167,12 +197,12 @@ def resolve_clip_timing(clip: ClipObservation) -> ClipObservation:
     )
 
 
-def annotation_events(events: Iterable[V4Event]) -> tuple[GeometryEvent, ...]:
+def annotation_events(events: Iterable[AnnotatedEvent]) -> tuple[GeometryEvent, ...]:
     """Use adopted contact labels, ignoring exclusion text and old point membership."""
     result = []
     after_let = False
     for event in events:
-        if not event.adopted_in_v4:
+        if not event.adopted:
             continue
         if event.subtype in SERVE_SUBTYPES:
             after_let = False
@@ -194,7 +224,7 @@ def annotation_events(events: Iterable[V4Event]) -> tuple[GeometryEvent, ...]:
 
 
 def excluded_contact_windows(
-    events: Iterable[V4Event],
+    events: Iterable[AnnotatedEvent],
     *,
     num_frames: int,
 ) -> tuple[tuple[int, int], ...]:
@@ -202,7 +232,7 @@ def excluded_contact_windows(
     boundaries = {0, num_frames - 1}
     excluded = []
     for event in events:
-        if event.adopted_in_v4:
+        if event.adopted:
             boundaries.add(event.frame)
         else:
             excluded.append(event.frame)
@@ -229,7 +259,7 @@ def court_rosters(
         )
     return tuple(
         CourtRoster(span.start, span.end, span.members(identities))
-        for span in stable_court_spans(scene, identities)
+        for span in stable_court_spans(scene, identities, bridge_short_gaps=True)
         if span.reason is None
     )
 

@@ -115,7 +115,7 @@ def test_generation_reads_published_scenes_and_reuses_complete_results(
     split_file = runtime.precompute.data.split_file
     split_bytes = split_file.read_bytes()
     assignments = load_split_assignments(split_file, index)
-    assert set(assignments) == set(index.video_ids())
+    assert set(assignments) == set(index.match_ids())
     for split in ("train", "val", "test"):
         dataset = SLCSWindowDataset(
             dataset_root=index.root,
@@ -166,7 +166,7 @@ def test_incomplete_scene_fails_before_feature_work(tmp_path: Path, fault: str) 
     index = build_slcs_dataset_fixture(
         tmp_path / "clips", SLCSFixtureDatasetConfig(num_frames=6)
     )
-    annotation = index.clip_dir(index.clips[0]) / "annotations/tennis_scene"
+    annotation = index.clip_dir(index.clips[0]) / "scene"
     marker = annotation / "annotation.json"
     if fault == "missing_marker":
         marker.unlink()

@@ -101,43 +101,11 @@ bind時に期待するimport identityも固定する。bundleや注釈revision�
 
 ## 外部のクリップ別ボール座標
 
-`src.tennis_scene.scripts.import_external_ball publish` は保存済みの選手のみの
-データセットへボール3Dを追加します。クリップ・カメラ名、フレーム数・連番、
-解像度、FPSを `clip.json` と照合し、メディアは保存済みsourceと共有コートの
-SHA-256に結び付けます。画面内の4ステータスを等重みで三角測量します。
-`visible_in_frame` の表記は正規化して入力属性に保存し、採否は座標の画面内判定で決まります。
+[試合の生成](../../README.md#試合を追加する)では、`ai_annotation/ball_positions/clip_NNN.json`
+のクリップとカメラ順・フレーム軸を `clip.json` と照合します。注釈には準備済みの
+`external_ball_camera_geometry` の記述子SHA-256を付けます。記述子は固定校正、ボール由来の共有コート向きと観測を固定します。
 
-既存の `scene_assembly`・校正・`camera_alignment` を参照とchecksumで固定し、
-共有コート向きと既存のカメラ順・半回転・パラメータを照合します。
-保存済みの人物再構成が停止したclipでは、既存校正とボール由来の共有向きで幾何を構成します。
-選手軸は空で、無効を表すmaskと停止理由、人物による再検証の有無をsceneに記録します。
-CPUで読み込んだ固定成果物を使い、通常runnerのキャッシュ照合は標準経路で引き続き有効です。
-
-完成markerのSceneResult版は、保存済みのmetadataと採用成果物の系譜に照合します。
-v2のexportは `scene_assembly` を参照します。イベント注釈付きのv3・v4では同じ映像・時間軸・幾何で
-イベント列、coverage、根拠を引き継ぎ、新しい `scene_assembly` に依存する `event_detection` をexportします。
-推定イベント付きのclipを更新するには新しい軌道でのイベント推定が必要なため、このコマンドは参照の切替前に停止します。
-
-sceneの `metadata.external_ball.status_codes` はcamera × frameの入力ステータスを
-`status_labels` の添字で表します。採用座標は `ball_vis`、3D欠測理由は
-`ball_rejection_code`（1はview不足、7は幾何solver不成立）で確認できます。
-
-```bash
-.venv/bin/python -m src.tennis_scene.scripts.import_external_ball publish \
-  --dataset "$DATASET" --video video_000 --positions "$POSITIONS" \
-  --side-store "$SIDE_STORE" --side-digest "$SIDE_DIGEST" \
-  --court-store "$COURT_STORE" --drift-store "$DRIFT_STORE" \
-  --report "$REPORT" --clip clip_000 --clip clip_020
-
-.venv/bin/python -m src.tennis_scene.scripts.import_external_ball restore \
-  --dataset "$DATASET" --video video_000 --clip clip_000 --clip clip_020
-```
-
-`--clip` を省略すると動画全件を処理します。参照の切替前に成果物を検証し、
-`updates/external_ball/<scene_assembly ID>.json` に入力の版と切替前後の参照を保存します。
-矛盾したclipは切り替えず、reportへ理由を残して終了コードを1にします。
-切替中は `.scene-pointer-update.json` に復旧用の記録を示し、scene indexとSLCSの読込は復旧手順付きのエラーを返します。
-中断後は同じソースの版で `publish` を再実行するか、上記の `restore` を実行します。
-`restore` は元の参照をバイト単位で戻し、
-元のannotationが無かったclipからは追加したmarkerを除去します。旧版・新版の不変成果物を保持します。
-[Meijiでの実行記録とコマンド](../../../../knowledge/runs/run-meiji-external-ball-20261124/README.md)
+元のピクセル座標を上記の方針で三角測量し、選手軸が空のSceneResult v2を多視点の身体復元へ渡します。
+索引と完了マーカーの切り替えは中断から復旧できます。公開シーンの `external_ball` に注釈のSHA-256、
+座標と幾何の参照を記録します。`status_codes` はカメラ・フレーム順で `status_labels` の添字を持ちます。
+採用座標は `ball_vis`、3Dの欠測理由は `ball_rejection_code`（1が視点不足、7が幾何求解の失敗）で確認できます。 [座標の保存形式](../../ball_positions.py)

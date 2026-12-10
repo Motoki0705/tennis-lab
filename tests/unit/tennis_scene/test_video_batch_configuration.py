@@ -17,14 +17,14 @@ from src.utils.paths import PROJECT_ROOT
 def test_explicit_pipeline_preset_and_subset(tmp_path: Path, name: str, expected: str) -> None:
     with initialize_config_dir(version_base="1.3", config_dir=str(PROJECT_ROOT / "src/tennis_scene/configs")):
         cfg = compose(config_name="run_video_batch", overrides=[f"paths.data_root={tmp_path}",
-            "dataset_directory=dataset", "video_id=video_000", f"pipeline_config={name}",
-            "clip_ids=[video_000/clip_037]", "batching.enabled=true", "batching.sizes.dino=1",
+            "match_directory=match_001", f"pipeline_config={name}",
+            "clip_ids=[match_001/clip_037]", "batching.enabled=true", "batching.sizes.dino=1",
             "batching.clips_per_pass=3", "record_cuda=true", "record_cuda_synchronize=false",
             "record_sample_interval=0.25", 'pipeline_overrides=["event_detection.method=rule"]'])
         parsed = parse_video_batch_config(cfg)
         _, pipeline = _compose_pipeline_config(parsed.generation, config_name=parsed.pipeline_config)
-    assert parsed.video_id == "video_000" and parsed.generation.clip_ids == ("video_000/clip_037",)
-    assert parsed.generation.dataset_directory == tmp_path / "dataset"
+    assert parsed.generation.clip_ids == ("match_001/clip_037",)
+    assert parsed.generation.match_directory == tmp_path / "match_001"
     assert parsed.batching.enabled and parsed.batching.sizes.dino == 1
     assert parsed.batching.max_working_bytes == BatchConfig().max_working_bytes
     assert parsed.batching.clips_per_pass == 3 and parsed.record_cuda
@@ -33,10 +33,10 @@ def test_explicit_pipeline_preset_and_subset(tmp_path: Path, name: str, expected
 
 
 @pytest.mark.parametrize("override,message", [
-    ("+typo=true", "typo"), ("video_id=../bad", "video_id"),
+    ("+typo=true", "typo"), ("match_directory=invalid", "match_id"),
     ("pipeline_config=unknown", "pipeline_config"),
     ('pipeline_overrides=["paths.data_root=elsewhere"]', "path authority"),
-    ("clip_ids=[video_000/clip_000,video_000/clip_000]", "unique"),
+    ("clip_ids=[match_001/clip_000,match_001/clip_000]", "unique"),
     ("+batching.sizes.typo=2", "typo"), ("batching.sizes.hmr2=0", "sizes.hmr2"),
     ("batching.max_pending_items=1", "cover every configured batch"),
     ("batching.clips_per_pass=-1", "clips_per_pass"),
@@ -44,7 +44,7 @@ def test_explicit_pipeline_preset_and_subset(tmp_path: Path, name: str, expected
 ])
 def test_batch_config_rejects_unknown_fields_and_invalid_authority(override: str, message: str) -> None:
     with initialize_config_dir(version_base="1.3", config_dir=str(PROJECT_ROOT / "src/tennis_scene/configs")):
-        cfg = compose(config_name="run_video_batch", overrides=["dataset_directory=dataset", "video_id=video_000", override])
+        cfg = compose(config_name="run_video_batch", overrides=["match_directory=match_001", override])
         with pytest.raises((ValueError, TypeError), match=message):
             parse_video_batch_config(cfg)
 
@@ -54,7 +54,7 @@ def _linking(tmp_path: Path, *settings: str):
     options += ",".join(f'"player_identity_linking.{item}"' for item in settings) + "]"
     with initialize_config_dir(version_base="1.3", config_dir=str(PROJECT_ROOT / "src/tennis_scene/configs")):
         cfg = compose(config_name="run_video_batch", overrides=[
-            f"paths.data_root={tmp_path}", "dataset_directory=dataset", "video_id=video_000",
+            f"paths.data_root={tmp_path}", "match_directory=match_001",
             f"pipeline_overrides={options}",
         ])
         parsed = parse_video_batch_config(cfg)
@@ -77,11 +77,11 @@ def test_identity_preset_from_video_overrides(tmp_path: Path, preset: str, encod
 
 def test_identity_axes_override_the_selected_preset(tmp_path: Path) -> None:
     config = _linking(tmp_path, "preset=open_set_safe", "matching.regime=closed_set", "matching.margin_mode=row_margin",
-                      "gallery.init_mode=explicit_clip", "gallery.clip_id=video_000/clip_004",
+                      "gallery.init_mode=explicit_clip", "gallery.clip_id=match_001/clip_004",
                       "solver.scope_mode=window_clustering_greedy")
     assert config is not None
     assert config.min_score == .70 and config.margin_mode == "row_margin"
-    assert config.clip_id == "video_000/clip_004" and config.scope_mode == "window_clustering_greedy"
+    assert config.clip_id == "match_001/clip_004" and config.scope_mode == "window_clustering_greedy"
 
 
 @pytest.mark.parametrize("settings,error", [

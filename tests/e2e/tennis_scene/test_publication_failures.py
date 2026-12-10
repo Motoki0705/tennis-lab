@@ -48,7 +48,7 @@ with pytest.MonkeyPatch.context() as patch:
             fixture['paths'][0].write_bytes(b'changed before dataset publication')
             return publish(*args, **kwargs)
         patch.setattr(pseudo_annotation, 'publish_annotation', changed_before_publication)
-        overrides += ['dataset_directory=dataset', 'pipeline_overrides=["gvhmr.enabled=false","event_detection.method=rule"]']
+        overrides += ['match_directory=match_001', 'pipeline_overrides=["gvhmr.enabled=false","event_detection.method=rule"]']
         module = 'src.tennis_scene.scripts.generate_dataset'
     sys.argv = [module, *overrides]
     runpy.run_module(module, run_name='__main__')
@@ -61,8 +61,8 @@ def test_publication_failure_exits_nonzero_and_keeps_failure_record(tmp_path: Pa
     result = subprocess.run([sys.executable, "-c", _HARNESS, str(root), entry], cwd=PROJECT_ROOT,
         env={**os.environ, "CUDA_VISIBLE_DEVICES": ""}, capture_output=True, text=True, timeout=60, check=False)
     assert result.returncode == 1, result.stdout + result.stderr
-    clip = root / "dataset/videos/video_000/clips/clip_000"
-    assert not (clip / "annotations/tennis_scene/annotation.json").exists()
+    clip = root / "match_001/clips/clip_000"
+    assert not (clip / "scene/annotation.json").exists()
     if entry == "single":
         assert "scene export write failure" in result.stdout + result.stderr
         receipts = list((root / "stages").glob("*/run.json"))
@@ -72,10 +72,10 @@ def test_publication_failure_exits_nonzero_and_keeps_failure_record(tmp_path: Pa
         assert "scene export write failure" in receipt["error"]
         assert json.loads((receipts[0].parent / "scene.json").read_text())["exports"] == {}
     else:
-        failure_path = clip / "annotations/tennis_scene.failure.json"
+        failure_path = clip / "scene/failure.json"
         assert failure_path.exists(), result.stdout + result.stderr
         failure = json.loads(failure_path.read_text())
-        assert failure["clip_id"] == "video_000/clip_000"
+        assert failure["clip_id"] == "match_001/clip_000"
         assert "inputs changed during reconstruction" in failure["error"]
         # The component scene is complete, while the dataset publication failed.
-        assert "scene" in json.loads((clip / "annotations/tennis_scene/scene.json").read_text())["exports"]
+        assert "scene" in json.loads((clip / "scene/scene.json").read_text())["exports"]

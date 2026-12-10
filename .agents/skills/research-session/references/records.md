@@ -60,7 +60,7 @@ awk '
    この起点で研究ループの子の `primary` に予約する。親が日々の記録を更新し、`primary` は終了時の記録PRを担当する。
 
    ```bash
-   tl parent --parent "$research_issue" delegate --child "$loop_issue" \
+   tl parent --parent "$research_issue" delegate --reserve-only --child "$loop_issue" \
      --worker primary --agent codex --branch "$record_branch" --worktree "$record_tree"
    ```
 
@@ -69,7 +69,7 @@ awk '
    実験結果の回収、jobの開始・中断、交代のたびに再開に必要な記録を更新してpushする。
 3. 採用成果は [実装PRに付随する記録PR](loop.md#採用成果のprを取り込む) として、
    研究終了時は [研究ループの子を閉じる記録PR](loop.md#終了と再開) として現在のdraftを確定する。
-   実行証拠は [記録PRの作り方](../../parent-session/references/workers.md#ナレッジ記録prの作成) に従う。
+   実行証拠は [記録PRの作り方](../../../ops/review/README.md#記録専用prの実行証拠) に従う。
 4. 付随する記録PRをマージしたら、記録worktreeのHEADがそのPRでマージしたHEADと一致し、
    作業ツリーがcleanであることを確認する。`origin/main` を取得し、同じbranchを
    `git merge --ff-only origin/main` で進める。次の記録更新をcommitして同じbranchをpushし、

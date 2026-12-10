@@ -39,6 +39,7 @@ from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec, restore_type
 from src.tennis_scene.pipeline.storage.scene_index import (
     assert_current_component_lineage,
+    has_scene_index_schema,
     read_component_descriptor,
 )
 from src.utils.checksum import dual_sha256
@@ -78,7 +79,7 @@ class FixedInputBundle:
 
 def _source(index: dict[str, Any]) -> ClipSource:
     if (
-        index.get("schema") != "tennis_scene_index_v1"
+        not has_scene_index_schema(index)
         or document_digest(index["source"]) != index["source_sha256"]
     ):
         raise ValueError("Store source/schema checksum mismatch")

@@ -1,0 +1,3 @@
+最終HEAD `27cf2743b41c459dfe6221eeb2c338d68179a11f` で、承認された追加確認1回を独立ジョブに登録しました。期限は290秒です。終了後に、モデル応答、外部 HTTP・直接 IP 接続の終了値、ファイル保存を照合し、ログ行とともに knowledge と PR #4193 に記録します。
+
+PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"local","job_ids":["20261210T160711Z_eba7d6e3784c_i4181-sol62-network-inline-27cf2743b"]},"pr":4193,"head":"27cf2743b41c459dfe6221eeb2c338d68179a11f","verification":[{"status":"passed","summary":"PR HEADとクリーンな作業ツリーを照合し、登録前に確認用スクリプトの構文検査を完了"}]}

@@ -14,6 +14,7 @@ import yaml
 from src.tasks.player_association.review.service import AssociationReviewService
 from src.tennis_scene.pipeline.storage.codec import encode_value
 from src.utils.checksum import dual_sha256
+from tests.support.tennis_scene.video_dataset import write_clip_metadata
 
 
 def write_json(path: Path, value: Any) -> None:
@@ -23,59 +24,16 @@ def write_json(path: Path, value: Any) -> None:
 
 @pytest.fixture
 def review_inputs(tmp_path: Path) -> dict[str, Any]:
-    dataset, artifacts = tmp_path / "dataset", tmp_path / "outputs"
-    clip_id, frames, width, height = "video_000/clip_000", 5, 160, 96
-    clip = dataset / "videos/video_000/clips/clip_000"
+    dataset, artifacts = tmp_path / "match_001", tmp_path / "outputs"
+    clip_id, frames, width, height = "match_001/clip_000", 5, 160, 96
+    clip = write_clip_metadata(dataset, clip_id, frames=frames, cameras=2, width=width, height=height)
     cameras = ["cam0", "cam1"]
-    media = [f"media/{camera}.avi" for camera in cameras]
-    write_json(
-        dataset / "dataset.json",
-        {
-            "version": 2,
-            "dataset_id": "test",
-            "created_at": "test",
-            "updated_at": "test",
-            "clips": [
-                {
-                    "clip_id": clip_id,
-                    "video_id": "video_000",
-                    "clip_name": "clip_000",
-                    "path": "videos/video_000/clips/clip_000",
-                    "num_cameras": 2,
-                    "num_frames": frames,
-                    "fps": 30,
-                    "width": width,
-                    "height": height,
-                }
-            ],
-        },
-    )
-    write_json(
-        clip / "clip.json",
-        {
-            "version": 2,
-            "dataset_id": "test",
-            "clip_id": clip_id,
-            "video_id": "video_000",
-            "clip_name": "clip_000",
-            "fps": 30,
-            "num_frames": frames,
-            "width": width,
-            "height": height,
-            "global_start_sec": 0,
-            "global_end_sec": frames / 30,
-            "camera_ids": cameras,
-            "video_paths": media,
-            "cameras": [],
-            "sync_source": "test",
-            "exported_at": "test",
-        },
-    )
+    media = [f"media/{camera}.mp4" for camera in cameras]
     for relative in media:
         path = clip / relative
         path.parent.mkdir(parents=True, exist_ok=True)
         writer = cv2.VideoWriter(
-            str(path), cv2.VideoWriter.fourcc(*"MJPG"), 30, (width, height)
+            str(path), cv2.VideoWriter.fourcc(*"mp4v"), 30, (width, height)
         )
         assert writer.isOpened()
         for frame in range(frames):
@@ -146,7 +104,8 @@ def review_inputs(tmp_path: Path) -> dict[str, Any]:
         ],
     }
     index: dict[str, Any] = {
-        "schema": "tennis_scene_index_v1",
+        "schema": "tennis_scene_index",
+        "schema_version": 1,
         "source": source,
         "source_sha256": "test-source",
         "artifacts": {},

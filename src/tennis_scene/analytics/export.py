@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import csv
 import json
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
@@ -18,7 +18,10 @@ from src.tennis_scene.analytics.identity.attribution import (
     SHOT_ATTRIBUTION_FIELDS,
     derive_shot_attributions,
 )
-from src.tennis_scene.analytics.identity.pairs import ASSIGNMENT_VERSION
+from src.tennis_scene.analytics.identity.pairs import (
+    ASSIGNMENT_VERSIONS,
+    active_pair_assignments,
+)
 from src.tennis_scene.analytics.input_policy import (
     snapshot_policy,
     validate_input_scope,
@@ -61,16 +64,24 @@ def _json_encoder(*, indent: int | None = None) -> json.JSONEncoder:
     )
 
 
+def _json_export_chunks(value: Any) -> Iterator[str]:
+    yield from _json_encoder(indent=2).iterencode(value)
+    yield "\n"
+
+
 def write_json(stream: TextIO, value: Any) -> None:
-    stream.write(_json_encoder(indent=2).encode(value) + "\n")
+    stream.writelines(_json_export_chunks(value))
+
+
+def json_export_bytes(value: Any) -> bytes:
+    return "".join(_json_export_chunks(value)).encode("utf-8")
 
 
 def json_export_sha256(value: Any) -> str:
     """Hash the UTF-8 export bytes as the encoder produces them."""
     digest = sha256()
-    for chunk in _json_encoder(indent=2).iterencode(value):
+    for chunk in _json_export_chunks(value):
         digest.update(chunk.encode("utf-8"))
-    digest.update(b"\n")
     return digest.hexdigest()
 
 
@@ -258,6 +269,7 @@ def export_scopes(
         "shot_geometry_features": geometry.c.ball_event_id.in_(event_ids),
         "net_plane_crossings": crossing_scope,
         "player_identity_maps": tables["player_identity_maps"].c.clip_id.in_(clip_ids),
+        POSITION_TABLE: tables[POSITION_TABLE].c.clip_id.in_(clip_ids),
         "team_pair_assignments": tables["team_pair_assignments"].c.clip_id.in_(
             clip_ids
         ),
@@ -340,8 +352,9 @@ def export_records(
             connection, owner_team_id=owner_team_id, ingest_run_id=ingest["id"],
             point_ids=select(points.c.id).where(conditions["points"]),
         ))
+    records["team_pair_assignments"] = active_pair_assignments(records["team_pair_assignments"])
     if mode is None and any(
-        row["assignment_version"] == ASSIGNMENT_VERSION
+        row["assignment_version"] in ASSIGNMENT_VERSIONS
         for row in records["team_pair_assignments"]
     ):
         records["shot_attributions"] = derive_shot_attributions(records)

@@ -17,8 +17,13 @@ from typing import Any
 
 import pytest
 
-from tests.e2e.agents_ops.test_parent_session import ParentEnv, evidence_number
+from tests.e2e.agents_ops.test_parent_session import (
+    ParentEnv,
+    evidence_number,
+    legacy_ended,
+)
 from tests.e2e.agents_ops.test_parent_session import parent_env as parent_env
+from tests.support.agents_ops.capacity_admission import REAL_RUNNER
 from tests.support.agents_ops.improvements import candidate_spec
 from tests.support.agents_ops.runtime_dev import dev_command, unmanaged_launch
 
@@ -84,7 +89,7 @@ def decide(
 
 
 def source_finished(p: ParentEnv) -> None:
-    p.cli("release", "--ended", "--note-file", p.note("担当終了。成果受入は未確認。"))
+    legacy_ended(p)
     state = p.state()
     state["issues"]["1"].update(state="closed", state_reason="completed")
     p.save(state)
@@ -151,6 +156,7 @@ def create_approved_child(p: ParentEnv) -> str:
     create_improvement_child(p)
     p.cli(
         "delegate",
+        "--reserve-only",
         "--child",
         "12",
         "--agent",
@@ -211,7 +217,7 @@ def run_improvement_worker(
             "o/r",
             "--parent",
             "11",
-            "run-worker",
+            "fixture-run",
             "--child",
             "12",
             "--prompt-file",
@@ -352,6 +358,8 @@ def test_candidate_reason_and_approval_are_linked_without_writing_ended_source_j
 def test_human_revocation_stops_a_running_offline_worker_and_confirms_cleanup(
     parent_env: ParentEnv,
 ) -> None:
+    from tests.e2e.agents_ops.test_manual_worker_runs import ENTRY
+
     p = parent_env
     previous = create_approved_child(p)
     fake_cli = p.root / "bin/codex"
@@ -370,13 +378,14 @@ def test_human_revocation_stops_a_running_offline_worker_and_confirms_cleanup(
     proc = subprocess.Popen(
         [
             sys.executable,
-            "-m",
-            "parent",
+            "-c",
+            ENTRY,
+            str(REAL_RUNNER),
             "--repo",
             "o/r",
             "--parent",
             "11",
-            "run-worker",
+            "fixture-run",
             "--child",
             "12",
             "--prompt-file",
@@ -435,7 +444,7 @@ def test_human_revocation_stops_a_running_offline_worker_and_confirms_cleanup(
 
 @pytest.mark.parametrize(
     "entry",
-    ["register", "agree", "create-child", "delegate", "run-worker", "start-worker"],
+    ["register", "agree", "create-child", "delegate", "reserve"],
 )
 def test_proposal_never_becomes_a_work_target(
     parent_env: ParentEnv, entry: str
@@ -450,9 +459,10 @@ def test_proposal_never_becomes_a_work_target(
         args = [entry]
     elif entry in {"agree", "create-child"}:
         args = [entry, "--spec", p.spec({})]
-    elif entry in {"delegate", "start-worker"}:
+    elif entry == "reserve":
         args = [
-            entry,
+            "delegate",
+            "--reserve-only",
             "--child",
             "10",
             "--branch",
@@ -460,11 +470,8 @@ def test_proposal_never_becomes_a_work_target(
             "--worktree",
             str(p.repo),
         ]
-        args += (
-            ["--agent", "codex"] if entry == "delegate" else ["--prompt-file", p.note()]
-        )
     else:
-        args = [entry, "--child", "10", "--prompt-file", p.note()]
+        args = [entry, "--child", "10"]
     if entry != "register":
         # Exercise the real gate after a previously registered work Issue has
         # been converted to proposal; no new registration may bypass it.
@@ -481,7 +488,8 @@ def test_proposal_never_becomes_a_work_target(
         state["issues"]["10"] = proposal
         p.save(state)
     denied = p.cli(*args, parent="10", ok=False)
-    assert "proposal" in denied.stderr or "実行根拠" in denied.stderr
+    response = denied.stderr + denied.stdout
+    assert "proposal" in response or "実行根拠" in response
     assert not (p.root / "runner-calls.jsonl").exists()
 
 

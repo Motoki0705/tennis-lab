@@ -64,30 +64,26 @@ def _retired_assignments(connection: sqlite3.Connection) -> set[int]:
 def _waiting_attention(
     kind: str,
     recipient: dict[str, Any],
-    recipient_retired: bool,
+    recipient_history: str | None,
     sender_retired: bool,
 ) -> str | None:
     if kind not in {"question", "request"}:
         return None
     if recipient["response_state"] is not None:
         return "responded"
-    if recipient_retired:
-        return "recipient_retired"
     if recipient["assignment_id"] is None and sender_retired:
         return "sender_retired"
-    return "open"
+    return recipient_history or "open"
 
 
 def _delivery_attention(
-    recipient: dict[str, Any], recipient_retired: bool
+    recipient: dict[str, Any], recipient_history: str | None
 ) -> str | None:
     if recipient["delivery_state"] not in {"held", "delivery_failed"}:
         return None
     if recipient["read_at"] is not None:
         return "read_or_answered"
-    if recipient_retired:
-        return "recipient_retired"
-    return "open"
+    return recipient_history or "open"
 
 
 def _summarize_attention(states: list[str | None]) -> str | None:
@@ -101,11 +97,12 @@ def web_post_view(
     post_id: str,
     *,
     retired_assignments: set[int] | None = None,
+    live_assignments: set[int] | None = None,
 ) -> dict[str, Any]:
     """Project the saved delivery record and current attention separately."""
     if retired_assignments is None:
         retired_assignments = _retired_assignments(connection)
-    post = post_view(connection, post_id)
+    post: dict[str, Any] = post_view(connection, post_id)
     attempts = dict(
         connection.execute(
             "SELECT assignment_id, attempted_at FROM deliveries WHERE post_id=?",
@@ -115,13 +112,21 @@ def web_post_view(
     sender_retired = post["sender"]["assignment_id"] in retired_assignments
     for recipient in post["recipients"]:
         assignment_id = recipient["assignment_id"]
-        recipient_retired = assignment_id in retired_assignments
+        recipient_history = None
+        if assignment_id in retired_assignments:
+            recipient_history = "recipient_retired"
+        elif (
+            assignment_id is not None
+            and live_assignments is not None
+            and assignment_id not in live_assignments
+        ):
+            recipient_history = "recipient_inactive"
         recipient["attempted_at"] = attempts[assignment_id]
         recipient["attention"] = {
             "waiting": _waiting_attention(
-                post["kind"], recipient, recipient_retired, sender_retired
+                post["kind"], recipient, recipient_history, sender_retired
             ),
-            "issues": _delivery_attention(recipient, recipient_retired),
+            "issues": _delivery_attention(recipient, recipient_history),
         }
     post["attention"] = {
         view: _summarize_attention(
@@ -143,7 +148,15 @@ class BoardReader:
     def __init__(self, env: Mapping[str, str]) -> None:
         self.env = dict(env)
         self.store = Store(directory(env))
-        self._refresh_roster()
+        self.roster: list[dict[str, Any]] = []
+        self.roster_observed_at: str | None = None
+        try:
+            self._refresh_roster()
+        except BoardError:
+            # Start without a roster when its sources are unavailable. Reads
+            # still require valid board data and an ownership index.
+            with self.store.read():
+                self.parents = registry(self.env)
         self.epoch = secrets.token_hex(8)
         self.revision = 0
         self.versions: dict[str, int] = {}
@@ -163,7 +176,9 @@ class BoardReader:
         return parents, roster, datetime.now(UTC).isoformat()
 
     def _refresh_roster(self) -> None:
+        self.roster_verified = False
         self.parents, self.roster, self.roster_observed_at = self._load_roster()
+        self.roster_verified = True
 
     def _snapshot(
         self,
@@ -174,14 +189,6 @@ class BoardReader:
             retired_assignments = _retired_assignments(connection)
             if sessions:
                 retired_assignments.update(departed_assignments(connection, parents))
-            posts = [
-                web_post_view(
-                    connection, post_id, retired_assignments=retired_assignments
-                )
-                for (post_id,) in connection.execute(
-                    "SELECT id FROM posts ORDER BY id DESC"
-                )
-            ]
             roster = []
             for row in self.roster:
                 # Cache presence for the observed session. Name and counts are
@@ -195,6 +202,29 @@ class BoardReader:
                 roster.append(
                     roster_entry(connection, parents, identity, self.env, row["state"])
                 )
+            live_assignments = None
+            if self.roster_verified:
+                live_names = {row["name"] for row in roster}
+                # Roster names are current. Saved posts still address the
+                # same assignment ID after a rename.
+                live_assignments = {
+                    assignment_id
+                    for assignment_id, name in connection.execute(
+                        "SELECT id, name FROM name_assignments WHERE retired_at IS NULL"
+                    )
+                    if name in live_names
+                }
+            posts = [
+                web_post_view(
+                    connection,
+                    post_id,
+                    retired_assignments=retired_assignments,
+                    live_assignments=live_assignments,
+                )
+                for (post_id,) in connection.execute(
+                    "SELECT id FROM posts ORDER BY id DESC"
+                )
+            ]
             state = activity.summary(connection, None)
             human = {
                 "name": "human",
@@ -237,7 +267,9 @@ class BoardReader:
             # Include the complete projection, including reaction actors and
             # timestamps, so additions/removals also refresh open threads.
             hashes = {post["id"]: fingerprint(post) for post in posts}
-            roster_hash = fingerprint([roster, human, self.roster_observed_at])
+            roster_hash = fingerprint(
+                [roster, human, self.roster_observed_at, self.roster_verified]
+            )
             changed = [
                 post_id
                 for post_id, value in hashes.items()
@@ -262,7 +294,12 @@ class BoardReader:
                     if (reset or self.versions[post["id"]] > after)
                     and matches(post, name, direction)
                 ],
-                "agents": roster if reset or self.roster_revision > after else None,
+                "agents": (
+                    roster
+                    if self.roster_observed_at is not None
+                    and (reset or self.roster_revision > after)
+                    else None
+                ),
                 "human": human,
                 "changed_threads": sorted(
                     {
@@ -272,6 +309,7 @@ class BoardReader:
                     }
                 ),
                 "roster_observed_at": self.roster_observed_at,
+                "roster_verified": self.roster_verified,
             }
         return result
 
@@ -293,48 +331,43 @@ class BoardReader:
         }
 
     def execution_names(
-        self, observation: dict[str, Any], herdr: dict[str, Any] | None
+        self, observation: dict[str, Any], herdr: dict[str, Any]
     ) -> dict[str, Any]:
         """Join board names and read transcript tails using private session references."""
         parents = registry(self.env)
-        private = herdr["private"] if herdr else {}
-        session_ids = herdr["session_ids"] if herdr else {}
-        secrets = {**parents, **private}
+        if any(
+            parents.get(key) != match["owner"]
+            for key, match in herdr["parents"].items()
+        ):
+            raise BoardError("parent assignment changed during execution lookup; retry")
+        secrets = {**parents, **herdr["private"]}
         guard = Guard(secrets, self.env)
         summaries = []
         with self.store.read() as connection:
             for parent in observation["parents"]:
                 repo, number = parent["repo"].casefold(), parent["parent"]
-                row = parents.get(f"{repo}#{number}")
-                engine, session_id, identifier = None, None, None
-                assignment = None
-                if (
-                    row is not None
-                    and row["generation"] == parent["generation"]
-                    and row["status"] == parent["assignment"]
-                ):
-                    engine, _, session_id = row["session"].partition(":")
-                    assignment = session_name(connection, parents, row["session"])
-                    identifier = identifier_for(connection, repo, number, assignment)
+                identity = parents[f"{repo}#{number}"]["session"]
+                engine, _, session_id = identity.partition(":")
+                assignment = session_name(connection, parents, identity)
                 parent["roster"] = {
                     "name": assignment.name if assignment else None,
-                    "identifier": identifier,
+                    "identifier": identifier_for(connection, repo, number, assignment),
                     "source": "board_names / parent_registry",
                 }
                 parent["engine"] = engine
                 summaries.append((parent, session_id))
         for parent, session_id in summaries:
             parent["summary"] = session_summary(
-                parent["engine"],
-                session_id
-                if parent["herdr"]["status"] in {"matched", "not_requested"}
-                else None,
-                guard,
-                self.env,
+                parent["engine"], session_id, guard, self.env
             )
+        observation["sessions"] = [
+            session
+            for session in observation["sessions"]
+            if session["key"] in herdr["unregistered"]
+        ]
         for session in observation["sessions"]:
             session["summary"] = session_summary(
-                session["engine"], session_ids.get(session["key"]), guard, self.env
+                session["engine"], herdr["session_ids"].get(session["key"]), guard, self.env
             )
         public(observation, secrets, self.env)
         return observation

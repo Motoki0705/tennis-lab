@@ -1,0 +1,79 @@
+{
+  "record": {
+    "data": {
+      "action_id": "879d69a6b5d14f179723560c687f84d6",
+      "auxiliary": {
+        "effective_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "elapsed_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "selected_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "usage": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "wait_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        }
+      },
+      "changes": {
+        "code": "unconfirmed",
+        "conditions": "unconfirmed",
+        "instruction": "unconfirmed",
+        "requirements": "unconfirmed",
+        "verified_scope": "unconfirmed"
+      },
+      "evidence": [
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=review.run; artifact=result.json; content_sha256=de472d36b758aca88e1fd22a721f23795f4c69d7dbf78108668a282ed5455038; private evidence"
+        }
+      ],
+      "final_report": {
+        "reason": "not a final-report observation",
+        "status": "unavailable"
+      },
+      "observer": "machine",
+      "previous_result_id": "e0234e55332246eeaf4705a523c294ea",
+      "repeat": null,
+      "status": "success",
+      "summary": "review.result.json: status=succeeded; verdict=request_changes; exception=True; previous_review_keys=['0accf6d5fb8441e297d5e3a87a410e21', 'c4a66d00ffa843cf9f1d72421e434aeb', '1b22d22bdbf140eda2780708eda76370', 'f441570e8f5c409b8834f7dd0ba4e367', 'ac04feb2159d45a58df80ff1461f49f7', 'b2d9da204a5c489bb113fc4fbdfdbce6', '59d2cf1791df46e8a80f25d1b6e888f4', '5c4323c650d747b5993f206588e86103']; run [private identifier]として固定HEAD・差分を照合し、majorを3件確認しました。CI全14ジョブ成功とCPUログを確認済みです。隔離CPUテストは許可リスト未設定で実行できず、実機の配置切替・mount・systemd動作は未検証です。",
+      "verifies": []
+    },
+    "id": "c384c352fd0147c88b794026964c43de",
+    "kind": "result",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "77b82637acb843868152e0bdb4e1c103",
+      "delegation": null,
+      "issue": null,
+      "parent": 1990,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": "89d123717d1a4d9f9dd008e5eb673971"
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-11-15T14:27:33.450660+00:00"
+      },
+      "recorded_at": "2026-11-15T14:27:33.450786+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 1,
+    "version": 2
+  }
+}

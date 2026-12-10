@@ -18,7 +18,7 @@ from src.tennis_scene.analytics.point_outcome.evaluation import (
 from src.tennis_scene.analytics.point_outcome.inputs import digest_json
 from src.tennis_scene.analytics.point_outcome.rules import InputMode
 from src.tennis_scene.analytics.point_outcome.scoring import AnchorPolicy, ScoreChain
-from src.tennis_scene.clip_studio.project import count_to_dict
+from src.tennis_scene.human_annotation.project import count_to_dict
 
 _TABLES = Base.metadata.tables
 _OUTCOME_KEY = (
@@ -81,7 +81,7 @@ def _clip_scope(
     if run is None or (
         run["dataset_id"],
         run["video_id"],
-        run["v4_manifest_sha256"],
+        run["match_manifest_sha256"],
         run["projects_json_sha256"],
     ) != (
         video.release.dataset_id,
@@ -89,7 +89,7 @@ def _clip_scope(
         video.release.manifest_sha256,
         video.projects_sha256,
     ):
-        raise ValueError("Ingest scope and V4/project hashes must match the evaluation")
+        raise ValueError("Ingest scope, match manifest and score ledger must match the evaluation")
     linked = clips.join(matches, clips.c.match_context_id == matches.c.id).outerjoin(
         points, (points.c.clip_id == clips.c.id) & (points.c.point_key == POINT_KEY)
     )
@@ -115,11 +115,11 @@ def _clip_scope(
     )
     by_clip = {row["clip_id"]: row for row in rows}
     if len(rows) != len(by_clip) or by_clip.keys() != {
-        scored.v4.clip_id for scored in video.clips
+        scored.annotated_clip.clip_id for scored in video.clips
     }:
         raise ValueError("Ingest scope does not contain the same unique clip inventory")
     for scored in video.clips:
-        clip = scored.v4
+        clip = scored.annotated_clip
         row = by_clip[clip.clip_id]
         if (
             row["scene_npz_sha256"] != clip.provenance["scene_npz"]["sha256"]
@@ -162,7 +162,7 @@ def persist_predictions(
                     raise ValueError(
                         f"{clip_id}: prediction identity differs from the point ledger"
                     )
-                evidence = asdict(prediction.outcome)
+                evidence = prediction.outcome.to_record()
                 ids[clip_id] = _store_once(
                     connection,
                     _TABLES["point_outcome_predictions"],
@@ -196,7 +196,7 @@ def persist_predictions(
                     "estimator_version": SCORING_VERSION,
                     "input_mode": mode,
                     "anchor_policy": policy,
-                    "v4_manifest_sha256": video.release.manifest_sha256,
+                    "match_manifest_sha256": video.release.manifest_sha256,
                     "projects_sha256": video.projects_sha256,
                     "splits": splits,
                     "point_stream_sha256": digest_json(

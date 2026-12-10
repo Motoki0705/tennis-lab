@@ -1,0 +1,73 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "1a61ef82e18439c028efa18b857e05c25608c5ab5d3c15e39b8da1b354586410",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/3722"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "06769aea763f45a0bc1ae9a7d27d26c4",
+          "instruction": "Execute parent.delegate",
+          "operation": "continue_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/3722"
+        }
+      ],
+      "reason": "PR #3739 のマージ後、運用環境で定期回収を有効化したところ完了しませんでした。#3722 の受入条件「公開の失敗は残件として見え、復旧後に公開される」が実環境で満たせていません。新しいPRで直してください（Issueは閉じていますが、同じ子の続きとして扱います）。\n\n## 観測（2026-12-07、世代 000093-7ff074e11a37）\n\n- `spin ops install parent-publications` → `spin ops on parent-publications` → `spin ops run parent-publications` の結果が `partial_failure`。\n- journal: `tennis-lab-parent-publications.service: start operation timed out. Terminating.`、`Consumed 4min 57.524s CPU time.`（`TimeoutStartSec=5min` で打ち切り）。\n- 親1件に絞っても同じ: `timeout 280 tl parent --repo Motoki0705/tennis-lab --parent 3700 maintain-publications` が real 4m40s / user 4m08s で打ち切り、出力なし。\n- 45秒でSIGINTを送ったときのスタック: `publication_maintenance.maintain` → `log_publication.publish_decision_boundary` → `decision_logs/publication.py` の `publish` → `_publish` → `commit` → `plan` → `decision_logs/navigation.py:775 generate` の `children = sorted(p for p in views if … PurePosixPath(p).parent.parent == …)`。mainの `.agents/logs` は現在 27,833 ファイルです。\n- 5分ごとにCPUを使い切って失敗し続けるので、親が `spin ops off parent-publications` で止めました。現在は無効（unitはリンク済み）です。親 #3700 の判断ログの公開は残件のままです。\n\n## 求める結果\n\n- 現在の規模の実データで、定期回収の1回がタイマーの間隔と制限時間に十分収まり、残件を実際に公開できる。親が通常操作の副作用として行う公開も同じ経路なら、同様に遅くないこと。\n- 今後ログが増えても同じ形で詰まらないこと（規模に対する伸び方を根拠で示す）。\n- 1回で終わらない・失敗した場合に、残件と原因が照会（status など）で見え、黙って繰り返さないこと。\n- 実データの規模（実stateとmainの `.agents/logs` の写し）で所要時間を測った結果を返してください。E2Eの小さな入力だけでは今回の問題を検出できませんでした。規模に対する検出力のあるテストを足してください。\n\n直し方は任せます。マージ後に親が再度有効化して、実環境で1回の完了と残件の公開を確認します。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "ca696c3aa43f4ad5b12eac8d1fdb43db",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=05b2fd40ec1df56f25416dc51d7027fc7b9147b6093dac7bbc73d6aa2ca2a54d; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "74f85dc0ae8f49b8ba5e46b0b10c7ebf",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "fa47e2978ffc453e9d7bfc59c1b6baf7",
+      "delegation": {
+        "key": "d-7a3e96d90b904ece948206486ba53fdb",
+        "turn": 8
+      },
+      "issue": 3722,
+      "parent": 3700,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-07T12:12:21.288744+00:00"
+      },
+      "recorded_at": "2026-12-07T12:12:21.288761+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

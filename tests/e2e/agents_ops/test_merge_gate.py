@@ -255,6 +255,7 @@ def make_gate_env(
                 p.save(state)
                 p.cli(
                     "delegate",
+                    "--reserve-only",
                     "--child",
                     "1",
                     "--agent",
@@ -266,7 +267,7 @@ def make_gate_env(
                 )
                 manual(
                     p,
-                    "run-worker",
+                    "fixture-run",
                     "--child",
                     "1",
                     "--prompt-file",
@@ -275,7 +276,7 @@ def make_gate_env(
                 if variant == "parent_self_worker_rejected_resume":
                     rejected = manual(
                         p,
-                        "run-worker",
+                        "fixture-run",
                         "--child",
                         "1",
                         "--resume",
@@ -293,7 +294,7 @@ def make_gate_env(
                 state["prs"] = prs
                 p.save(state)
             p.cli(
-                "record-result",
+                "verify-result",
                 "--child",
                 "1",
                 "--evidence-file",
@@ -310,6 +311,7 @@ def make_gate_env(
             for child in (10, 11):
                 p.cli(
                     "delegate",
+                    "--reserve-only",
                     "--child",
                     str(child),
                     "--agent",
@@ -325,7 +327,7 @@ def make_gate_env(
             for child in (10, 11):
                 completed_implementation(p, child)
                 p.cli(
-                    "record-result", "--child", str(child), "--evidence-file", p.note()
+                    "verify-result", "--child", str(child), "--evidence-file", p.note()
                 )
 
     # Only scenarios that exercise interactions between PRs need three targets.
