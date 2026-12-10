@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import time
+from base64 import b64decode, b64encode
 from collections.abc import Callable
 from dataclasses import dataclass
 from io import BytesIO
@@ -26,6 +27,7 @@ from src.tasks.event_vlm.evaluation.scoring import (
     RawPrediction,
     SamplingSettings,
 )
+from src.tasks.event_vlm.evaluation.vllm_video import PresampledVideoLoader, video_part
 from src.tasks.event_vlm.schema import ContactLabel
 from src.tasks.event_vlm.serving.engine.launch import EngineLease
 from src.tasks.event_vlm.serving.engine.profile import WeightPin
@@ -45,8 +47,12 @@ from src.tasks.event_vlm.serving.gateway.samples import (
 )
 from src.tasks.event_vlm.serving.registry import Registry
 from src.tasks.event_vlm.serving.registry.schema import ModelProfile
+from src.tasks.event_vlm.serving.ui_plugins.open_webui_filter import (
+    video_condition_text,
+)
 from src.tasks.event_vlm.sft.chat import WEB_SETTINGS
 from src.tasks.event_vlm.vlm_inputs import VideoFrames
+from src.utils.provenance import build_card
 
 WEIGHT = "a" * 64
 LABEL = ContactLabel(status="resolved", kind="bounce", subtype="bounce")
@@ -101,7 +107,7 @@ class FixtureSamples(Samples):
             "c" * 64,
             "web_annotation",
             "separate",
-            1,
+            ("cam0",),
         )
 
 
@@ -175,7 +181,7 @@ def gateway(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Fixture:
         port=8001,
         api_key="local",
         weight_format="bf16",
-        weights={"m2-base": WEIGHT},
+        weights={"m2-base": WEIGHT, "m2-grpo-runA-e01": WEIGHT},
         base_sha256=WEIGHT,
         adapter_sha256={},
         profile_sha256="b" * 64,
@@ -200,6 +206,15 @@ def gateway(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Fixture:
         payload = json.loads(request.content)
         upstream.append(payload)
         if request.url.path.endswith("/render"):
+            if payload["messages"][-1]["content"][-1]["text"] == "oversized question":
+                return httpx.Response(
+                    400,
+                    json={
+                        "error": {
+                            "message": "Input length (9421) exceeds model's maximum context length (8192)."
+                        }
+                    },
+                )
             return httpx.Response(
                 200,
                 json={
@@ -241,6 +256,7 @@ def gateway(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Fixture:
             return httpx.Response(
                 200, text=sse, headers={"Content-Type": "text/event-stream"}
             )
+        tool = "tools" in payload
         return httpx.Response(
             200,
             json={
@@ -248,9 +264,11 @@ def gateway(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Fixture:
                 "usage": usage,
                 "choices": [
                     {
-                        "token_ids": [7, EOF_SENTINEL],
-                        "finish_reason": "tool_calls",
-                        "message": {"tool_calls": calls},
+                        "token_ids": [7 if tool else 8, EOF_SENTINEL],
+                        "finish_reason": "tool_calls" if tool else "stop",
+                        "message": {"tool_calls": calls}
+                        if tool
+                        else {"content": "Visible bounce."},
                     }
                 ],
             },
@@ -269,7 +287,10 @@ def gateway(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Fixture:
             "m2-base": LiveModel(
                 "Base model evidence",
                 {"bf16": (WeightPin(WEIGHT),), "lora": (WeightPin(WEIGHT),)},
-            )
+            ),
+            "m2-grpo-runA-e01": LiveModel(
+                "RL Run A model evidence", {"bf16": (WeightPin(WEIGHT),)}
+            ),
         },
         {"m5-replay": Replay("m5-run", "M5 saved evaluation", {"row-1": _raw()})},
         lease_path=path,
@@ -301,6 +322,7 @@ def test_live_payload_preserves_evaluation_tool_and_logs_an_override(
     assert metadata["correct"] is True
     assert metadata["condition"].startswith("custom-")
     assert metadata["trace"]["prompt_token_ids"] == IDS
+    assert metadata["camera_ids"] == ["cam0"]
     outgoing = gateway.upstream[-1]
     assert (
         outgoing["tools"] == [CONTACT_TOOL] and outgoing["tool_choice"] == TOOL_CHOICE
@@ -315,9 +337,7 @@ def test_live_payload_preserves_evaluation_tool_and_logs_an_override(
         "strict",
         "parameters",
     ]
-    assert outgoing["messages"][0]["content"][0]["video_url"]["url"].startswith(
-        "data:video/x-numpy;base64,"
-    )
+    assert outgoing["messages"][0]["content"][0] == video_part(_video())
     media = gateway.client.get(urlsplit(metadata["videos"][0]).path)
     assert media.status_code == 200 and media.headers["content-type"] == "video/mp4"
     entry = gateway.logs()[-1]
@@ -344,6 +364,196 @@ def test_invalid_sample_never_reaches_generation(
     if tokens == 8190:
         assert response.json()["error"]["code"] == "context_length_exceeded"
     assert "error" in gateway.logs()[-1]
+
+
+@pytest.fixture(scope="module")
+def uploaded_media() -> bytes:
+    frames: NDArray[np.uint8] = np.zeros((54, 32, 64, 3), np.uint8)
+    frames[..., 0] = np.arange(54)[:, None, None] * 4
+    encoded: bytes = encode_preview(VideoFrames(frames, 24, tuple(range(54))))
+    return encoded
+
+
+def test_uploaded_video_draft_and_edited_prompt(
+    gateway: Fixture,
+    uploaded_media: bytes,
+) -> None:
+    source = b64encode(uploaded_media).decode()
+    digest = hashlib.sha256(uploaded_media).hexdigest()
+    response = gateway.request(command="/video", tennis_lab_video={"data": source})
+    assert response.status_code == 200 and not gateway.upstream
+    page = urlsplit(response.json()["tennis_lab_video_settings"]).path
+    assert (
+        page.endswith(digest)
+        and "チャット入力欄に反映" in gateway.client.get(page).text
+    )
+    settings = {"target_s": 1.0, "width": 96, "height": 64}
+    draft = gateway.client.post(page + "/draft", json=settings).json()
+    assert draft["draft"].startswith(
+        "Classify the contact in this tennis clip at 1.000000 s from the first displayed frame (sample 9 of 17)."
+    )
+    assert draft["frames"] == 17
+    assert draft["visual_tokens_estimate"] == 54
+
+    for use_draft in (True, False):
+        text = draft["draft"] if use_draft else draft["draft"] + " Explain in English."
+        response = gateway.request(
+            command=text, tennis_lab_video={"data": source, "settings": settings}
+        )
+        assert response.status_code == 200, response.text
+        result = response.json()
+        metadata = result["tennis_lab"]
+        assert metadata["prompt_type"] == ("training" if use_draft else "free")
+        assert metadata["video_sha256"] == digest
+        assert result["choices"][0]["message"]["content"] == (
+            LABEL.model_dump_json() if use_draft else "Visible bounce."
+        )
+        request = gateway.upstream[-1]
+        assert ("tools" in request) is use_draft
+        assert request["temperature"] == 0
+        video, part = request["messages"][0]["content"]
+        assert part["text"] == text
+        pixels, times = PresampledVideoLoader.load_bytes(
+            b64decode(video["video_url"]["url"].split(",")[1]),
+            num_frames=-1,
+        )
+        assert pixels.shape == (17, 64, 96, 3)
+        assert [timestamp / times["fps"] for timestamp in times["frames_indices"]] == [
+            i / 8 for i in range(17)
+        ]
+        assert pixels[-1, 32, 45, 0] - pixels[0, 32, 45, 0] > 180
+        preview = gateway.client.get(urlsplit(metadata["videos"][0]).path)
+        with av.open(BytesIO(preview.content)) as player:
+            assert [
+                (frame.width, frame.height) for frame in player.decode(video=0)
+            ] == [(96, 64)] * 17
+        entry = gateway.logs()[-1]
+        assert (
+            entry["messages"][0]["content"][0]["sha256"]
+            == hashlib.sha256(video["video_url"]["url"].encode()).hexdigest()
+        )
+        assert entry["settings"]["enable_thinking"] is False
+        assert entry["output"]["provenance"]["description"] == "Base model evidence"
+
+
+@pytest.mark.parametrize("budget_error", (False, True))
+def test_video_chat_context_is_preserved_at_preflight(
+    gateway: Fixture,
+    uploaded_media: bytes,
+    budget_error: bool,
+) -> None:
+    last = "oversized question" if budget_error else "Can you expand?"
+    history = [
+        {"role": "user", "content": "What happens?"},
+        {"role": "assistant", "content": "The first answer"},
+        {"role": "user", "content": last},
+    ]
+    upload = {
+        "data": b64encode(uploaded_media).decode(),
+        "settings": {
+            "duration_s": 0.75,
+            "start_s": 0.5,
+            "fps": 4,
+            "width": 80,
+            "height": 48,
+        },
+    }
+    response = gateway.request(messages=history, tennis_lab_video=upload)
+    render = gateway.upstream[0]
+    assert [message["content"][-1]["text"] for message in render["messages"]] == [
+        message["content"] for message in history
+    ]
+    assert [len(message["content"]) for message in render["messages"]] == [2, 1, 1]
+    assert "truncate_prompt_tokens" not in render
+    if budget_error:
+        assert response.status_code == 400 and len(gateway.upstream) == 1
+        assert response.json()["error"]["code"] == "context_length_exceeded"
+        assert "質問を短く" in response.json()["error"]["message"]
+    else:
+        assert response.status_code == 200, response.text
+        settings = response.json()["tennis_lab"]["input_settings"]
+        assert (settings["frames"], settings["first_s"], settings["last_s"]) == (
+            4,
+            0.5,
+            1.25,
+        )
+        assert gateway.upstream[1]["messages"] == render["messages"]
+    replay = gateway.request(
+        model="m5-replay", messages=history, tennis_lab_video=upload
+    )
+    assert (
+        replay.status_code == 400
+        and "自由会話は未対応" in replay.json()["error"]["message"]
+    )
+
+
+@pytest.mark.parametrize(
+    ("generation", "thinking", "mode", "registration", "expected_changes"),
+    [
+        (
+            {},
+            None,
+            "greedy",
+            "非評価条件",
+            {
+                "temperature": {"registered": 0.7, "applied": 0.0},
+                "top_p": {"registered": 0.8, "applied": 1.0},
+                "top_k": {"registered": 20, "applied": 0},
+                "seed": {"registered": 0, "applied": None},
+            },
+        ),
+        (
+            {"temperature": 0.7, "top_p": 0.8, "top_k": 20},
+            None,
+            "サンプリング",
+            "登録条件と一致",
+            {},
+        ),
+        (
+            {"temperature": 0.7, "top_p": 0.8, "top_k": 20},
+            False,
+            "サンプリング",
+            "非評価条件",
+            {"enable_thinking": {"registered": True, "applied": False}},
+        ),
+    ],
+    ids=["default-greedy", "registered-sampling", "sampling-without-thinking"],
+)
+def test_video_chat_reports_run_a_generation_and_changes(
+    gateway: Fixture,
+    uploaded_media: bytes,
+    generation: dict[str, Any],
+    thinking: bool | None,
+    mode: str,
+    registration: str,
+    expected_changes: dict[str, Any],
+) -> None:
+    response = gateway.request(
+        model="m2-grpo-runA-e01",
+        command="Describe the ball.",
+        tennis_lab_video={
+            "data": b64encode(uploaded_media).decode(),
+            "settings": {"width": 96, "height": 64, "enable_thinking": thinking},
+        },
+        **generation,
+    )
+    assert response.status_code == 200, response.text
+    report = response.json()["tennis_lab"]
+    request = gateway.upstream[-1]
+    assert (request["temperature"], request["top_p"], request["top_k"]) == (
+        (0, 1, 0) if not generation else (0.7, 0.8, 20)
+    )
+    assert report["condition_changes"] == expected_changes
+    assert gateway.logs()[-1]["condition_changes"] == expected_changes
+    summary, details = video_condition_text(report)
+    assert summary.endswith(f" · {mode} · {registration}")
+    if mode == "greedy":
+        assert "temperature 0.7 → 0" in details
+        assert "思考 あり → なし" not in details
+    elif expected_changes:
+        assert "思考 あり → なし" in details
+    else:
+        assert "登録値からの変更" not in details
 
 
 def test_rejects_the_wrong_weight_even_if_the_engine_serves_the_same_model(
@@ -373,7 +583,9 @@ def standard_config(
     monkeypatch.setattr(
         serving_config,
         "model_provenance",
-        lambda *_, **__: SimpleNamespace(description="evidence"),
+        lambda _, model_id, **__: build_card(
+            model_id, base={}, method="fixture", data={}, checkpoint={}
+        ),
     )
     monkeypatch.setattr(
         Replay,
@@ -552,11 +764,16 @@ def test_replay_uses_fixed_run_and_works_without_an_engine(gateway: Fixture) -> 
     models = gateway.client.get("/v1/models").json()["data"]
     assert {row["id"]: row["description"] for row in models} == {
         "m2-base": "Base model evidence",
+        "m2-grpo-runA-e01": "RL Run A model evidence",
         "m5-replay": "M5 saved evaluation",
     }
     result = gateway.request("m5-replay").json()
     assert result["choices"][0]["message"]["reasoning_content"] == "Visible bounce."
     assert result["tennis_lab"]["condition"] == "evaluation-replay/m5-run"
+    assert result["tennis_lab"]["camera_ids"] == ["cam0"]
+    content = result["choices"][0]["message"]["content"]
+    assert "**カメラ順**" in content and "(cam0)" in content
+    assert "カメラ番号は表示用です。" in content
     assert result["tennis_lab"]["correct"] is True
     assert (
         result["tennis_lab"]["weight_format"]

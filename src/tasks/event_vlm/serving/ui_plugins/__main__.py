@@ -30,7 +30,15 @@ from ..gateway.replay import M4_NODE, M5_NODE, evaluation_node
 from ..provenance import model_provenance
 from ..registry import Registry
 from ..registry.schema import AdapterSource
-from .comparison import A1_DATASET, DB_QA_UNAVAILABLE, EVALUATION, OPTIONS, REPLAY_IDS
+from ..video_chat import VIDEO_COMMAND, VIDEO_MODELS
+from .comparison import (
+    A1_DATASET,
+    DB_QA_UNAVAILABLE,
+    EVALUATION,
+    OPTIONS,
+    PICKER_COMMAND,
+    REPLAY_IDS,
+)
 
 WEBUI_VERSION = "0.14.0"
 FILTER_ID = "tennis_lab_event_vlm"
@@ -173,7 +181,7 @@ def _install_filter(client: httpx.Client) -> None:
         "id": FILTER_ID,
         "name": "Event VLM Comparison",
         "content": Path(__file__).with_name("open_webui_filter.py").read_text("utf-8"),
-        "meta": {"description": "Event VLM のサンプル指定・比較条件・入力映像"},
+        "meta": {"description": "Event VLM のサンプル比較・添付動画との会話・入力映像"},
     }
     existing = next(
         (
@@ -200,23 +208,30 @@ def _install_filter(client: httpx.Client) -> None:
         client.post(f"{route}/toggle").raise_for_status()
 
 
-def _install_prompt(client: httpx.Client) -> None:
+def _install_prompts(client: httpx.Client) -> None:
     prompts = "/api/v1/prompts"
-    form = prompt_form()
-    current = next(
-        (
-            row
-            for row in client.get(f"{prompts}/").raise_for_status().json()
-            if row["command"] == PROMPT_COMMAND
-        ),
-        None,
-    )
-    if current is None:
-        client.post(f"{prompts}/create", json=form).raise_for_status()
-    elif any(current[key] != value for key, value in form.items()):
-        client.post(
-            f"{prompts}/id/{current['id']}/update", json=form
-        ).raise_for_status()
+    existing = {
+        row["command"]: row
+        for row in client.get(f"{prompts}/").raise_for_status().json()
+    }
+    picker = {
+        "command": "/event-vlm-picker",
+        "name": "Event VLM サンプル選択",
+        "content": PICKER_COMMAND,
+    }
+    video = {
+        "command": "/event-vlm-video",
+        "name": "Event VLM 動画の入力設定",
+        "content": VIDEO_COMMAND,
+    }
+    for form in (prompt_form(), picker, video):
+        current = existing.get(form["command"])
+        if current is None:
+            client.post(f"{prompts}/create", json=form).raise_for_status()
+        elif any(current[key] != value for key, value in form.items()):
+            client.post(
+                f"{prompts}/id/{current['id']}/update", json=form
+            ).raise_for_status()
 
 
 def _model_form(
@@ -237,7 +252,7 @@ def _model_form(
             "event_vlm_provenance": provenance,
             "capabilities": {
                 "builtin_tools": False,
-                "file_upload": False,
+                "file_upload": model_id in VIDEO_MODELS or model_id in REPLAY_IDS,
                 "file_context": False,
                 "vision": False,
                 "web_search": False,
@@ -309,7 +324,7 @@ def _install(
                 "Open WebUI の OpenAI 接続先を gateway のみに設定してください。"
             )
         _install_filter(client)
-        _install_prompt(client)
+        _install_prompts(client)
         _install_models(client, forms)
 
     selected = ",".join(form["id"] for form in forms)

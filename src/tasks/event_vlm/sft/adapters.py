@@ -10,40 +10,49 @@ from pathlib import Path
 
 import numpy as np
 import torch
+from PIL import Image
 from torch import Tensor
 
-from src.tasks.event_vlm.camera_layout import compose_multiview_frame
+from src.tasks.event_vlm.camera_layout import VideoLayout, compose_multiview_frame
 from src.tasks.event_vlm.inputs import iter_model_frames
-from src.tasks.event_vlm.schema import ContactLabel, PresentationClock
+from src.tasks.event_vlm.schema import ContactLabel, PresentationClock, SourceClock
 from src.tasks.event_vlm.vlm_inputs import VideoFrames, VlmInputs, load_inputs
 
 from .chat import Chat
 
 
-def video_payloads(chat: Chat, media_root: Path) -> tuple[VideoFrames, ...]:
-    plan = chat.plan
-    frames = list(iter_model_frames(plan, media_root))
-    clock = plan.views[0].source_clock
-    first = plan.source_frames[0]
+def pack_video_frames(
+    images: Iterable[tuple[Image.Image, ...]],
+    clock: SourceClock,
+    source_frames: tuple[int, ...],
+    layout: VideoLayout,
+) -> tuple[VideoFrames, ...]:
+    first = source_frames[0]
     if isinstance(clock, PresentationClock):
         # The processor computes indices / fps. Use the native tick grid for
         # irregular video so this quotient remains the actual presentation time.
         origin = clock.pts(first)
-        indices = tuple(clock.pts(frame) - origin for frame in plan.source_frames)
+        indices = tuple(clock.pts(frame) - origin for frame in source_frames)
         rate = 1 / Fraction(*clock.time_base)
     else:
-        indices = tuple(frame - first for frame in plan.source_frames)
-        rate = Fraction(*plan.window.original_fps)
-    composed_frames = [
-        compose_multiview_frame(frame.images, chat.layout) for frame in frames
-    ]
+        indices = tuple(frame - first for frame in source_frames)
+        rate = 1 / clock.period
+    composed_frames = [compose_multiview_frame(frame, layout) for frame in images]
+    if len(composed_frames) != len(source_frames):
+        raise ValueError("Decoded frames and the input plan differ in length")
     return tuple(
-        VideoFrames(
-            np.stack([composed[i] for composed in composed_frames]),
-            fps=float(rate),
-            frame_indices=indices,
-        )
-        for i in range(chat.video_count)
+        VideoFrames(np.stack(view), fps=float(rate), frame_indices=indices)
+        for view in zip(*composed_frames, strict=True)
+    )
+
+
+def video_payloads(chat: Chat, media_root: Path) -> tuple[VideoFrames, ...]:
+    plan = chat.plan
+    return pack_video_frames(
+        (frame.images for frame in iter_model_frames(plan, media_root)),
+        plan.views[0].source_clock,
+        plan.source_frames,
+        chat.layout,
     )
 
 

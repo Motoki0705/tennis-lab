@@ -19,6 +19,7 @@ from src.tennis_scene.ball_events.annotation import (
 from src.tennis_scene.match_layout import (
     HUMAN_AUTHOR,
     MatchLayout,
+    split_match_clip_id,
     validate_clip_name,
     validate_match_id,
 )
@@ -134,9 +135,24 @@ class MatchPointOutcomes:
     drafts: dict[str, dict[str, Any]]
     points: dict[str, dict[str, Any]]
 
+    def apply_review(self, review: PointOutcomeReview) -> MatchPointOutcomes:
+        if review.match_id != self.review.match_id:
+            raise ValueError("Review does not belong to the match")
+        points = apply_point_reviews(self.drafts, review, self.annotation_digests())
+        return MatchPointOutcomes(review, self.annotations, self.drafts, points)
+
+    def unreviewed_clips(self) -> tuple[str, ...]:
+        return tuple(
+            split_match_clip_id(clip_id)[1]
+            for clip_id, point in self.points.items()
+            if point["provenance"] == "ai_draft"
+        )
+
     @property
     def protocol(self) -> str:
-        protocols = {annotation.point_outcome.protocol for annotation in self.annotations.values()}
+        protocols: set[str | None] = {
+            annotation.point_outcome.protocol for annotation in self.annotations.values()
+        }
         if len(protocols) != 1 or None in protocols:
             raise ValueError("Match point estimates must identify one outcome protocol")
         protocol = protocols.pop()
@@ -193,10 +209,17 @@ class MatchPointOutcomes:
         return observed
 
 
-def read_match_point_outcomes(layout: MatchLayout) -> MatchPointOutcomes:
+def read_match_point_outcomes(
+    layout: MatchLayout, *, allow_missing_review: bool = False,
+) -> MatchPointOutcomes:
     path = layout.point_outcome_review_json
     layout.relative(path)
-    review: PointOutcomeReview = PointOutcomeReview.model_validate_json(path.read_bytes())
+    if allow_missing_review and not path.exists():
+        review = PointOutcomeReview(
+            schema_version=1, match_id=layout.match_id, created_by=HUMAN_AUTHOR, rounds=[],
+        )
+    else:
+        review = PointOutcomeReview.model_validate_json(path.read_bytes())
     if (review.match_id, review.created_by) != (layout.match_id, HUMAN_AUTHOR):
         raise ValueError("Review does not belong to the match")
     annotations = {}

@@ -1,0 +1,5 @@
+#4222 の添付動画チャットを `b7de6c3281910275a7e8f5db27fa8754c66d1499` にコミットしました。Open WebUI 0.14.0 のブラウザで、標準の添付ボタンから動画を読み込み、既定の17フレームを確認して学習プロンプトを入力欄に反映できました。単体・メディア結合テスト342件と pre-commit が通過しました。
+
+M2 の4モデルでの2往復、Web A1 との入力照合、エラー表示の撮影は共有 GPU キューに登録済みです。先行ジョブの見積もりでは12月11日0時台（JST）に開始します。push 前の規約テストも独立ジョブで実行中です。両方の結果を確認してから、スクリーンショットと JSONL の証拠を添えて PR を作成します。 [#4222 の進捗](https://github.com/Motoki0705/tennis-lab/issues/4222#issuecomment-7580704825)
+
+PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"queue","job_ids":["0-8203106878821191947_2026-12-10T08-58-41-178808052Z_3204380_i4222-openwebui-video-chat.job"]},"pr":null,"head":"b7de6c3281910275a7e8f5db27fa8754c66d1499","verification":[{"status":"passed","summary":"対象HEADで単体・メディア結合テスト342件とpre-commitに合格。Open WebUI 0.14.0で動画添付から学習プロンプトの下書き反映まで確認。"},{"status":"not_run","summary":"vLLM実機検証は共有キューで待機中。push前の規約テストは独立ジョブ20261210T085741Z_1b877d131e55_i4222-prepushで実行中。"}]}

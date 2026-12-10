@@ -46,7 +46,7 @@ class PreparedSample:
     question_sha256: str
     origin: str
     layout: VideoLayout
-    view_count: int
+    camera_ids: tuple[str, ...]
 
     def video_messages(self) -> list[dict[str, Any]]:
         videos = iter(self.videos)
@@ -210,7 +210,7 @@ class Samples:
                 _question_hash(messages),
                 row.candidate.source,
                 chat.layout,
-                len(chat.plan.views),
+                chat.plan.settings.camera_ids,
             )
             if replay is not None and (
                 prepared.input_sha256 != replay.input_sha256
@@ -236,5 +236,5 @@ class Samples:
             _question_hash(messages),
             row.question_type,
             row.window.layout,
-            len(row.window.camera_ids),
+            row.window.camera_ids,
         )
