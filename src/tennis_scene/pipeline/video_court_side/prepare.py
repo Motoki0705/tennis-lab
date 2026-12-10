@@ -4,13 +4,14 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 import numpy as np
 from numpy.typing import NDArray
 
 from src.tasks.court_side.hypothesis import (
     CourtSideConfig,
+    EvidenceKind,
     PlayerCourtSideConfig,
     SideConfig,
     SideEvidence,
@@ -23,6 +24,7 @@ from src.tennis_scene.pipeline.components.court.court_side import (
     CourtSideInput,
     PlayerCourtSideInput,
 )
+from src.tennis_scene.pipeline.contracts import ClipSource
 from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.pipeline.provenance.video_artifact import (
     VideoArtifactConfig,
@@ -45,11 +47,27 @@ from .artifact import (
     require_accepted_courts,
     shared_calibration_digest,
 )
-from .inputs import CourtSideBuildRequest, PinnedSideInputs, selected_evidence_clips
+from .inputs import CourtSideBuildRequest, selected_evidence_clips
+
+
+class SideInputs(Protocol):
+    @property
+    def source(self) -> ClipSource: ...
+
+    @property
+    def evidence(self) -> EvidenceKind: ...
+
+    @property
+    def digest(self) -> str: ...
+
+    def assemble(self) -> CourtSideInput | PlayerCourtSideInput: ...
+
+    def assert_current(self) -> None: ...
 
 
 def calibration_digest(inputs: CourtSideInput | PlayerCourtSideInput, court: VideoCourtArtifact) -> str:
-    return shared_calibration_digest(inputs.source, inputs.calibration, court)
+    digest: str = shared_calibration_digest(inputs.source, inputs.calibration, court)
+    return digest
 
 
 def observations_digest(indices: NDArray[np.int64], uv: NDArray[np.float32], visible: NDArray[np.bool_]) -> str:
@@ -84,7 +102,7 @@ def measure_clip_side(inputs: CourtSideInput | PlayerCourtSideInput, thresholds:
 
 
 def build_video_court_side(
-    stores: Mapping[str, PinnedSideInputs], *, court: VideoCourtArtifact, directory: Path,
+    stores: Mapping[str, SideInputs], *, court: VideoCourtArtifact, directory: Path,
     thresholds: SideConfig, max_frames: int, code_identity: str,
     evidence_clip_ids: Sequence[str] | None = None, rebuild: bool = False, court_policy: str = "warn",
 ) -> VideoCourtSideArtifact:

@@ -4,10 +4,12 @@ import type { KnowledgeGraph } from "@/lib/types";
 import {
   EMPTY_FILTERS,
   filterNodes,
+  filterPapers,
   formatValue,
   metricsCsv,
   type Filters,
 } from "@/lib/explorer";
+import { paperTierLabel } from "@/lib/filter-labels";
 import { DetailPanel } from "./DetailPanel";
 import { GraphView } from "./GraphView";
 import { CitationExplorer, CitationSearchList } from "./CitationExplorer";
@@ -120,12 +122,9 @@ export function ResearchExplorer({ graph }: { graph: KnowledgeGraph }) {
     new Set(compared.flatMap((n) => Object.keys(n.metrics ?? {}))),
   ).sort();
   const paper = graph.papers.find((p) => p.id === paperId);
-  const papers = graph.papers.filter(
-    (p) =>
-      (!filters.task || p.tasks.includes(filters.task)) &&
-      `${p.title} ${p.authors.join(" ")} ${p.id}`
-        .toLowerCase()
-        .includes(filters.query.toLowerCase()),
+  const papers = useMemo(
+    () => filterPapers(graph.papers, filters),
+    [graph.papers, filters],
   );
   function update(key: keyof Filters, value: string) {
     applyFilters({ ...filters, [key]: value });
@@ -395,7 +394,12 @@ export function ResearchExplorer({ graph }: { graph: KnowledgeGraph }) {
                     key={p.id}
                     onClick={() => setPaperId(p.id)}
                   >
-                    <span className="eyebrow">PAPER / {p.year}</span>
+                    <div className="paper-card-head">
+                      <span className="eyebrow">PAPER / {p.year}</span>
+                      <span className={`paper-tier-badge ${p.tier}`}>
+                        {paperTierLabel(p.tier)}
+                      </span>
+                    </div>
                     <h3>{p.title}</h3>
                     <p>
                       {p.authors.slice(0, 2).join(", ")}
@@ -416,8 +420,20 @@ export function ResearchExplorer({ graph }: { graph: KnowledgeGraph }) {
               )}
               {paper && (
                 <article className="paper-detail">
+                  <div className="paper-detail-meta">
+                    <span className={`paper-tier-badge ${paper.tier}`}>
+                      {paperTierLabel(paper.tier)}
+                    </span>
+                    <span className="paper-detail-path">{paper.file}</span>
+                  </div>
                   <h2>{paper.title}</h2>
                   <p>{paper.authors.join(", ")}</p>
+                  {paper.tier === "unverified" && (
+                    <p className="paper-tier-note">
+                      人間の明示的な採録承認を経ずに登録された既存論文（
+                      <code>Papers/unverified/</code>）です。
+                    </p>
+                  )}
                   <div className="paper-actions">
                     <a href={paper.source} target="_blank" rel="noreferrer">
                       一次資料を開く ↗

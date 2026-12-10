@@ -1,0 +1,157 @@
+"""Supervise the CLI worker independently of its Python and native threads."""
+
+from __future__ import annotations
+
+import json
+import os
+import selectors
+import signal
+import subprocess
+import sys
+from contextlib import suppress
+from pathlib import Path
+from time import monotonic
+from typing import TYPE_CHECKING
+from uuid import uuid4
+
+from src.utils.io import utc_now_iso, write_json_atomic
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+WORKER_FD = "TENNIS_MATCH_WATCHDOG_FD"
+STAGE_TIMEOUT = "TENNIS_MATCH_STAGE_TIMEOUT_SECONDS"
+DEFAULT_SECONDS = 4 * 60 * 60
+
+
+def stage_timeout_seconds() -> int:
+    try:
+        limit = int(os.environ.get(STAGE_TIMEOUT, DEFAULT_SECONDS))
+    except ValueError:
+        limit = 0
+    if limit < 1:
+        raise ValueError(f"{STAGE_TIMEOUT} must be a positive integer")
+    return limit
+
+
+def announce_stage(
+    name: str, workspace: Path | None = None, *, timeout_factor: int | None = 1
+) -> None:
+    """Start a stage deadline, or pause it while a human acts."""
+    fd = os.environ.get(WORKER_FD)
+    if fd is not None:
+        message = {
+            "stage": name,
+            "workspace": str(workspace) if workspace else None,
+            "timeout_factor": timeout_factor,
+        }
+        os.write(int(fd), (json.dumps(message) + "\n").encode())
+
+
+def _signal_session(leader: int, sig: signal.Signals) -> None:
+    # Codex attempts use separate process groups within the supervised session.
+    groups = {leader}
+    for path in Path("/proc").glob("[0-9]*/stat"):
+        with suppress(FileNotFoundError, ProcessLookupError, PermissionError):
+            fields = path.read_bytes().rsplit(b")", 1)[1].split()
+            if int(fields[3]) == leader:
+                groups.add(int(fields[2]))
+    for group in groups:
+        with suppress(ProcessLookupError):
+            os.killpg(group, sig)
+
+
+def _stop(process: subprocess.Popen[bytes], sig: signal.Signals) -> None:
+    _signal_session(process.pid, sig)
+    with suppress(subprocess.TimeoutExpired):
+        process.wait(timeout=5)
+    _signal_session(process.pid, signal.SIGKILL)
+    with suppress(subprocess.TimeoutExpired):
+        process.wait(timeout=5)
+
+
+def _record_timeout(stage: str, workspace: Path | None, limit: float) -> None:
+    reason = f"Match stage {stage} exceeded its {limit:g}-second deadline"
+    print(reason, file=sys.stderr, flush=True)
+    if workspace is not None:
+        path = workspace / "timeouts" / f"{uuid4().hex}.json"
+        write_json_atomic(
+            path,
+            {
+                "stage": stage,
+                "status": "failed",
+                "error_type": "StageTimeout",
+                "reason": reason,
+                "finished_at": utc_now_iso(),
+            },
+        )
+
+
+def supervise(command: Sequence[str], limit: float) -> int:
+    """Bound each announced stage and tear down this invocation's process group."""
+    read_fd, write_fd = os.pipe()
+    try:
+        process = subprocess.Popen(
+            command,
+            env={**os.environ, WORKER_FD: str(write_fd)},
+            pass_fds=(write_fd,),
+            start_new_session=True,
+        )
+    except BaseException:
+        os.close(read_fd)
+        raise
+    finally:
+        os.close(write_fd)
+
+    stop_signal = signal.SIGINT
+
+    def interrupt(signum: int, _frame: object) -> None:
+        nonlocal stop_signal
+        stop_signal = signal.Signals(signum)
+        raise KeyboardInterrupt
+
+    handlers = {
+        sig: signal.signal(sig, interrupt) for sig in (signal.SIGINT, signal.SIGTERM)
+    }
+    stage, workspace = "startup", None
+    current_limit: float | None = limit
+    expiry: float | None = monotonic() + limit
+    pending = b""
+
+    def remaining() -> float | None:
+        return None if expiry is None else max(0.0, expiry - monotonic())
+
+    try:
+        with selectors.DefaultSelector() as selector:
+            selector.register(read_fd, selectors.EVENT_READ)
+            while selector.select(remaining()):
+                block = os.read(read_fd, 4096)
+                if not block:
+                    code = process.wait(timeout=remaining())
+                    return code if code >= 0 else 128 - code
+                *records, pending = (pending + block).split(b"\n")
+                for record in records:
+                    event = json.loads(record)
+                    stage = event["stage"]
+                    workspace = (
+                        Path(event["workspace"]) if event["workspace"] else workspace
+                    )
+                    factor = event.get("timeout_factor", 1)
+                    current_limit = None if factor is None else limit * factor
+                    expiry = None if current_limit is None else monotonic() + current_limit
+    except KeyboardInterrupt:
+        _stop(process, stop_signal)
+        return 128 + stop_signal
+    except subprocess.TimeoutExpired:
+        pass
+    except BaseException:
+        _stop(process, signal.SIGTERM)
+        raise
+    finally:
+        os.close(read_fd)
+        for sig, handler in handlers.items():
+            signal.signal(sig, handler)
+    assert current_limit is not None
+    _stop(process, signal.SIGTERM)
+    _record_timeout(stage, workspace, current_limit)
+    return 124

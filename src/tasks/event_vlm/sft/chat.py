@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
+from fractions import Fraction
 from typing import Any, Literal, Self
 
 from pydantic import model_validator
@@ -131,7 +132,8 @@ class Chat:
 
     @property
     def video_count(self) -> int:
-        return video_item_count(len(self.plan.views), self.layout)
+        count: int = video_item_count(len(self.plan.views), self.layout)
+        return count
 
     def messages(self) -> list[dict[str, Any]]:
         return [
@@ -143,6 +145,29 @@ class Chat:
                 ],
             }
         ]
+
+
+def contact_question(
+    sport: Sport,
+    seconds: Fraction,
+    target_index: int,
+    frame_count: int,
+    camera_ids: tuple[str, ...],
+    layout: VideoLayout,
+) -> str:
+    name = "soft tennis" if sport == "soft_tennis" else "tennis"
+    return " ".join(
+        [
+            f"Classify the contact in this {name} clip at {float(seconds):.6f} s "
+            f"from the first displayed frame (sample {target_index + 1} of {frame_count}).",
+            describe_camera_layout(camera_ids, layout),
+            f"{_LABELS}.",
+            "Return JSON with status, kind, and subtype. Use status resolved for a "
+            "classified contact, no_event for absence of contact, or unresolved "
+            "when the evidence is insufficient. For no_event and unresolved, use "
+            "null kind and subtype.",
+        ]
+    )
 
 
 def prepare_chat(
@@ -170,17 +195,15 @@ def prepare_chat(
     plan = derive_input(example.window, settings)
     target_index = plan.source_frames.index(example.window.target_frame)
     seconds = -plan.relative_time(plan.source_frames[0])
-    sport = "soft tennis" if example.sport == "soft_tennis" else "tennis"
     question = [
-        f"Classify the contact in this {sport} clip at {float(seconds):.6f} s "
-        f"from the first displayed frame (sample {target_index + 1} of "
-        f"{len(plan.source_frames)}).",
-        describe_camera_layout(settings.camera_ids, resolved_layout),
-        f"{_LABELS}.",
-        "Return JSON with status, kind, and subtype. Use status resolved for a "
-        "classified contact, no_event for absence of contact, or unresolved "
-        "when the evidence is insufficient. For no_event and unresolved, use "
-        "null kind and subtype.",
+        contact_question(
+            example.sport,
+            seconds,
+            target_index,
+            len(plan.source_frames),
+            settings.camera_ids,
+            resolved_layout,
+        )
     ]
     if show_upstream_kind and candidate.upstream is not None:
         question.append(f"The upstream detector proposed {candidate.upstream.kind}.")

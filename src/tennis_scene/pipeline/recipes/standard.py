@@ -201,16 +201,22 @@ def standard_scene_node(cfg: PipelineRuntimeConfig) -> str:
 
 def standard_definition(cfg: PipelineRuntimeConfig, source: ClipSource, *, code_identity: str,
                         overrides: dict[str, Any] | None = None, video_court: VideoCourtArtifact | None = None,
-                        video_court_side: VideoCourtSideArtifact | None = None) -> tuple[ComponentNode, ...]:
+                        video_court_side: VideoCourtSideArtifact | None = None,
+                        observations_only: bool = False) -> tuple[ComponentNode, ...]:
     """Overrides select implementations through the same declarations, including tests.
 
     ``settings`` of a standard component are built lazily so that asset
     identities (which require every enabled asset to exist) are computed only
     for components that are not overridden.
-    Stage-only callers can leave event detection unbound.
+    An observations-only plan stops at court calibration and raw person features.
     """
     ids = source.camera_ids
     overrides = {} if overrides is None else overrides
+    include_ball = not cfg.omit_ball_components
+    if observations_only and include_ball:
+        raise ValueError("Court and person observations require ball detection to be omitted")
+    if not observations_only and not include_ball and cfg.court_side_evidence == "ball":
+        raise ValueError("A ball-based court side requires ball observations in a complete standard plan")
     validate_override_names(overrides, cfg.recipe)
     check_shared_side_execution(cfg, overrides)
     if (cfg.video_court is None) != (video_court is None):
@@ -327,7 +333,6 @@ def standard_definition(cfg: PipelineRuntimeConfig, source: ClipSource, *, code_
         else:
             add(f"court_detection/{camera}", SharedCourtModule(cfg.video_court_unobservable_policy), SharedCourtAssembler(video_court), {},
                 partial(shared_settings, camera), camera=camera)
-    include_ball = not cfg.omit_ball_components
     if include_ball and not cfg.enabled["ball_detection"] and cfg.cache_source != "load":
         if cfg.component_sources["court_side"] != "load" and "court_side" not in overrides:
             raise ValueError("court_side decides sides from the ball alone; it requires ball_detection.enabled or execution.court_side=load")
@@ -360,6 +365,8 @@ def standard_definition(cfg: PipelineRuntimeConfig, source: ClipSource, *, code_
             lambda: {**components['person_appearance_features'].cache_identity(), "encoder": cfg.tracking.encoder,
                 "assets": bind_assets(people_enabled, {} if tracking_encoder is None else dict(tracking_encoder.weights)),
                 "enabled": people_enabled}, camera=camera, after_components=('person_detection', 'person_pose_features'))
+        if observations_only:
+            continue
         pose_component = overrides.get(f'person_pose_features/{camera}', components['person_pose_features'])
         appearance_component = overrides.get(f'person_appearance_features/{camera}', components['person_appearance_features'])
         tracker = components['person_tracking']
@@ -377,6 +384,8 @@ def standard_definition(cfg: PipelineRuntimeConfig, source: ClipSource, *, code_
                     encoder_assets)}, camera=camera)
         add(f"pose_estimation/{camera}", components["pose_estimation"], PoseEstimationInputAssembler(),
             {"selection": f"player_selection/{camera}"}, lambda: components['pose_estimation'].cache_identity(), camera=camera)
+    if observations_only:
+        return tuple(nodes)
     poses = {f"pose_{c}": f"pose_estimation/{c}" for c in ids}
     balls = {f"ball_{c}": f"ball_points/{c}" for c in ids} if include_ball else {}
     tracks = {f"tracks_{c}": f"player_selection/{c}" for c in ids}

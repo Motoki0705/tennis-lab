@@ -1,0 +1,73 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "4a423ace75a21c379c92f96060d6fa9b5d662fe7e0feda150b5670da16957397",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/4068"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "6a94304fb52a45a5b7ef21a1b6634546",
+          "instruction": "Execute parent.delegate",
+          "operation": "continue_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/4068"
+        }
+      ],
+      "reason": "独立ジョブ2件の失敗（規約テスト3件、HF取得タイムアウト）を受けて同じセッションで続行する",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "6b1030ddac324981a1365f2211876fab",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=38689539f342dffb23111b751569832dda43c09424a3d00e4d89136acfd16a1b; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "706c2b42249f4de485760161a2660ce3",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "d0c08d8c8fdf4bbc87c9fbda50a6f9e2",
+      "delegation": {
+        "key": "d-5dbe96f523f843d0a738473e04b3a9c7",
+        "turn": 2
+      },
+      "issue": 4068,
+      "parent": 3911,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-09T14:28:33.730219+00:00"
+      },
+      "recorded_at": "2026-12-09T14:28:33.730239+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

@@ -108,7 +108,9 @@ Register only papers the human has selected as needed. Set `PAPER_ID`,
 `PAPER_TITLE`, `AUTHOR`, `SOURCE_URL`, `PAPER_SUMMARY` (research contribution),
 and `PAPER_REASON` (research question or adoption reason) from that evidence.
 Additional authors/tasks are separate arguments. The command writes a complete
-`paper.md`; use its body for additional reading notes and limitations.
+`Papers/human/<id>/paper.md`; use its body for additional reading notes and limitations.
+Pre-existing papers registered without explicit human approval live under
+`Papers/unverified/<id>/paper.md` and are never written by `kg_papers.py`.
 
 <!-- example:paper -->
 ```bash

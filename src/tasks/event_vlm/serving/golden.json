@@ -1,0 +1,88 @@
+{
+  "schema_version": 1,
+  "a1_val_examples_sha256": "5804d4006e4655a1b1a6bc8bcefc1644329ee30dbef9cac0de1e0f14222b886b",
+  "db_qa_val_sha256": "65cfd621c4f3edc68f4cf8343a2fc2e108cc7ef612982be5092cb24f29c41543",
+  "db_qa_val_bundle_sha256": "37ded341706cb01cc00e0696ac8c30099d9f7a6a88e3460661f7fc202c1bea5c",
+  "samples": [
+    {
+      "dataset": "event-vlm-sft-v1",
+      "split": "val",
+      "sample_id": "video_000/clip_023/oracle_gt/e025",
+      "origin": "oracle_gt",
+      "layout": "separate",
+      "views": 2
+    },
+    {
+      "dataset": "event-vlm-sft-v1",
+      "split": "val",
+      "sample_id": "video_000/clip_012/oracle_gt/e013",
+      "origin": "oracle_gt",
+      "layout": "separate",
+      "views": 2
+    },
+    {
+      "dataset": "event-vlm-sft-v1",
+      "split": "val",
+      "sample_id": "video_000/clip_047/upstream_pred/384-bounce",
+      "origin": "upstream_pred",
+      "layout": "separate",
+      "views": 2
+    },
+    {
+      "dataset": "event-vlm-sft-v1",
+      "split": "val",
+      "sample_id": "video_000/clip_002/upstream_pred/821-shot",
+      "origin": "upstream_pred",
+      "layout": "separate",
+      "views": 2
+    },
+    {
+      "dataset": "event-vlm-sft-v1",
+      "split": "val",
+      "sample_id": "video_000/clip_033/upstream_pred/218-bounce",
+      "origin": "upstream_pred",
+      "layout": "separate",
+      "views": 2
+    },
+    {
+      "dataset": "event-vlm-sft-v1",
+      "split": "val",
+      "sample_id": "GRW4OUknRwg__f46ee0cfb3db53fd__f000056800-000057450/web_annotation/e010",
+      "origin": "web_annotation",
+      "layout": "separate",
+      "views": 1
+    },
+    {
+      "dataset": "event-vlm-sft-v1",
+      "split": "val",
+      "sample_id": "1WAjW7l89YQ__56e36db935f82937__f000007582-000008361/web_annotation/e008",
+      "origin": "web_annotation",
+      "layout": "separate",
+      "views": 1
+    },
+    {
+      "dataset": "event-vlm-sft-v1",
+      "split": "val",
+      "sample_id": "-ygefQ6dXFc__8609b19949134194__f000000695-000001345/web_annotation/e021",
+      "origin": "web_annotation",
+      "layout": "separate",
+      "views": 1
+    },
+    {
+      "dataset": "meiji-db-qa-v2-3696",
+      "split": "val",
+      "sample_id": "bounce_within_fixed_window:50ffdc642f6516a3@5472770f",
+      "origin": "bounce_within_fixed_window",
+      "layout": "horizontal_3",
+      "views": 3
+    },
+    {
+      "dataset": "meiji-db-qa-v2-3696",
+      "split": "val",
+      "sample_id": "net_split_time_comparison:fc675484942355b6@15c5da6f",
+      "origin": "net_split_time_comparison",
+      "layout": "grid_2x2",
+      "views": 4
+    }
+  ]
+}

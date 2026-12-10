@@ -323,6 +323,21 @@ def _check_web_labels(
             raise ValueError(f"Web candidates differ from the frozen labels: {clip_id}")
 
 
+def read_partition_examples(
+    root: Path, partition: dict[str, Any], split: Split
+) -> list[Example]:
+    ref = partition["examples"]
+    if (
+        partition["use"] != SPLIT_USES[split]
+        or ref["path"] != f"{split}/examples.jsonl"
+    ):
+        raise ValueError(f"Unexpected dataset partition: {split}")
+    examples = _rows(root, ref, Example)
+    if any(row.candidate.split != split for row in examples):
+        raise ValueError(f"Candidate is outside its declared {split} partition")
+    return examples
+
+
 @dataclass(frozen=True)
 class Release:
     root: Path
@@ -341,17 +356,9 @@ class Release:
         return cls(root, inputs, manifest)
 
     def _split(self, split: Split) -> list[Example]:
-        partition = self.manifest["partitions"][split]
-        ref = partition["examples"]
-        if (
-            partition["use"] != SPLIT_USES[split]
-            or ref["path"] != f"{split}/examples.jsonl"
-        ):
-            raise ValueError(f"Unexpected dataset partition: {split}")
-        examples = _rows(self.root, ref, Example)
-        if any(row.candidate.split != split for row in examples):
-            raise ValueError(f"Candidate is outside its declared {split} partition")
-        return examples
+        return read_partition_examples(
+            self.root, self.manifest["partitions"][split], split
+        )
 
     def training(self, variant: Variant) -> list[Example]:
         if variant not in ("a1", "a2"):
@@ -444,7 +451,11 @@ def read_meiji_recording_hashes(
 
 
 def assemble(
-    sources: FrozenInputs, web: Path, web_sha256: str, match_directory: Path, output: Path
+    sources: FrozenInputs,
+    web: Path,
+    web_sha256: str,
+    match_directory: Path,
+    output: Path,
 ) -> str:
     if output.exists():
         raise FileExistsError(output)

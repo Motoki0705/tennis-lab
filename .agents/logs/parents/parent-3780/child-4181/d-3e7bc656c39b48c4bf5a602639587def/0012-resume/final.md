@@ -1,0 +1,7 @@
+PR #4193 に `5958ff8ae031abb421d08c633d6747cf7be1a286` を push し、main との競合解消を確認しました。最終HEADで回帰51件、push前の規約テスト273件が合格しました。#4198 のレビュー保存後に統計構築が続くことと、注釈ワーカーから作業コピーのスコア、既存座標、検出重みを読めないことを確認しました。 [PR #4193](https://github.com/Motoki0705/tennis-lab/pull/4193)
+
+隔離版の実測は `b8d05e8c` で行いました。両モデルとも3クリップでコート向き・終了原因・勝者が基準と一致しました。既存の試合成果物を読み取った記録は0件で、権限拒否は Sol が11件、Terra が10件でした。Sol 6.2 の比較入力は差し替え済みです。 [実測記録](https://github.com/Motoki0705/tennis-lab/blob/5958ff8ae031abb421d08c633d6747cf7be1a286/knowledge/nodes/tennis_scene/000239-group-i4181-match-ball-annotation.md) · [比較入力](https://github.com/Motoki0705/tennis-lab/issues/4182#issuecomment-7590993195)
+
+**親の判断が必要です。** Terra は `clip_002` で公開の TrackNetFast を取得・実行したため、比較入力を保留しました。最終座標への影響は未確認です。承認済みの再実行枠は使用済みなので、ツールによる外部取得の制限と Terra の追加実行を承認するか、Terra を未達として扱うかを判断してください。
+
+PARENT_RESULT {"schema_version":2,"state":"needs_parent","wait":null,"pr":4193,"head":"5958ff8ae031abb421d08c633d6747cf7be1a286","verification":[{"status":"passed","summary":"最終HEADで関連回帰51件と規約テスト273件に合格。#4198のレビュー保存後の再開と注釈ワーカーの読み取り拒否を確認"},{"status":"passed","summary":"隔離版2件のコート向き・終了原因・勝者は基準と一致。Sol 6.2の比較入力を差し替え済み"},{"status":"failed","summary":"隔離版Terra clip_002でTrackNetFastを外部取得して実行。比較保留。追加試行枠と外部取得対策は親判断待ち"}]}

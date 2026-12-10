@@ -13,6 +13,7 @@ from src.tennis_scene.match_layout import MatchLayout
 from src.tennis_scene.match_manifest import (
     generate_match_manifest,
     read_match_inventory,
+    refresh_point_review_checksums,
     verify_match_manifest,
 )
 from src.tennis_scene.match_manifest.__main__ import main
@@ -171,6 +172,33 @@ def test_manifest_rejects_files_added_after_publication(
 
     with pytest.raises(ValueError, match="SHA256SUMS disagrees"):
         verify_match_manifest(layout.root)
+
+    published = read_match_inventory(layout.root)
+    digest = sha256(layout.point_outcome_review_json.read_bytes()).hexdigest()
+    refresh_point_review_checksums(published, review_sha256=digest)
+    updated = read_match_inventory(layout.root)
+    assert updated.manifest_sha256 == published.manifest_sha256
+    assert updated.checksums == {
+        **published.checksums, "human_annotation/point_outcome_review.json": digest,
+    }
+    assert verify_match_manifest(layout.root)["files"] == len(updated.checksums)
+
+
+def test_review_registration_rejects_a_second_edit_before_writing_checksums(
+    reconstructed_match: MatchLayout,
+) -> None:
+    layout = reconstructed_match
+    generate_match_manifest(layout.root)
+    inventory = read_match_inventory(layout.root)
+    checksums = layout.checksums.read_bytes()
+    write_json_atomic(layout.point_outcome_review_json, {})
+    config = layout.clip_scene_dir("clip_012") / "configs" / "pipeline.yaml"
+    config.write_text("device: cuda\n")
+    with pytest.raises(ValueError, match="other than the point outcome review"):
+        refresh_point_review_checksums(
+            inventory, review_sha256=sha256(layout.point_outcome_review_json.read_bytes()).hexdigest(),
+        )
+    assert layout.checksums.read_bytes() == checksums
 
 
 def test_manifest_requires_the_match_scene_directory(

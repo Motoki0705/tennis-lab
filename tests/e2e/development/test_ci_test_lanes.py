@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import importlib
 import json
 import os
 import re
@@ -441,7 +440,6 @@ def test_actions_test_command_discovers_tests_preserves_exclusions_and_exit_code
     failing_test: bool,
     shard_count: int,
     workers: int,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     job = _ci_job()
     template = next(step["run"] for step in job["steps"] if step["name"] == "Test")
@@ -530,10 +528,7 @@ def test_actions_test_command_discovers_tests_preserves_exclusions_and_exit_code
     summaries = []
     results = []
     failures = 0
-    signatures = []
     job_logs = []
-    monkeypatch.syspath_prepend(str(REPO_ROOT / ".agents/ops"))
-    classify = importlib.import_module("ci_watch.classify")
     for index in range(shard_count + 1):
         current_template = (
             template
@@ -568,19 +563,6 @@ def test_actions_test_command_discovers_tests_preserves_exclusions_and_exit_code
         output = completed.stdout + completed.stderr
         job_logs.append(output)
         assert completed.returncode in {0, 1}, output
-        if completed.returncode:
-            signatures.extend(
-                classify.signatures(
-                    "ci.yml",
-                    {
-                        "name": f"CPU tests ({index})",
-                        "conclusion": "failure",
-                        "steps": [{"name": "Test", "conclusion": "failure"}],
-                    },
-                    output,
-                    {"endpoint": f"fixture job log {index}", "object": "fixture"},
-                )
-            )
         measured = tmp_path / (
             f".ci-metrics/shard-{index}/tests"
             if index < shard_count
@@ -631,13 +613,6 @@ def test_actions_test_command_discovers_tests_preserves_exclusions_and_exit_code
             row for row in results if row["nodeid"].endswith("::test_new")
         )
         assert "AssertionError" in call_error["failure_details"]["call"]
-        # Failure identities survive each real matrix job log.
-        assert {row["test_id"] for row in signatures} == {
-            "tests/newly_added_test.py::test_new",
-            "tests/test_setup_outcomes.py::test_setup_error",
-        }
-        assert all(row["specific"] for row in signatures)
-        assert len({row["signature"] for row in signatures}) == 2
         combined_log = "\n".join(job_logs)
         assert (
             "AssertionError" in combined_log

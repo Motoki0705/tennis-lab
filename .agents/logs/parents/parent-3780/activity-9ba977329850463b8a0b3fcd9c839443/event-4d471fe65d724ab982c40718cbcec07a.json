@@ -1,0 +1,73 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "4865c8fad721c22912598ee9fc57b2b90596898cd0967fe7721137fe26f035ca",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/3992"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "ffcd01bc826c47cf9e5ad32c85abf9a7",
+          "instruction": "Execute parent.delegate",
+          "operation": "continue_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/3992"
+        }
+      ],
+      "reason": "# 親による適用の結果の記録（#3992）\n\n親が候補（`staged-active`）を独自に照合したうえで、`match_001` に適用した。記録専用PR #4004 に次の事実を追記する。データには触れない。\n\n## 親の照合（適用前）\n\n- 候補36,606ファイル（チェックサム一覧を含む）。現在の試合と同じinodeが33,912、置き換え210、追加2,484、取り除き2,484。追加の配列2,277件はすべて試合の既存ファイルと同じinodeで、取り除く配列2,277件の内容はすべて候補の別のパスに残る。ロックファイル0件。採用中の索引から参照されない書き出し・イベント成分は0件。\n- 注釈69本は、元のファイルに4種の語句の置き換えを適用した結果とバイト一致。人のレビューは入力ハッシュ38件だけが違う。置き換え・追加したJSON・YAMLに版を指す文言・旧収録名・旧公開版名・旧クリップID・絶対パスは0件。チェックサム一覧の項目は候補のファイルと一致し、文字ファイルの記録ハッシュは実ファイルと一致。\n\n## 適用（2026-12-08）\n\n- `transfer.py dry-run` は5,178パス（置き換え210、追加2,484、取り除き2,484）、ロック0件を表示した。共有キューに実行中・待機中のジョブが無いことを確かめ、保管タイマーを止めてから `transfer.py apply` を実行した。終了値0。\n- 適用後の作業ディスク: `match_manifest verify` は69クリップ・36,605ファイル・目録のSHA-256 `d2814e8bcf0b7918a311b9922df2e884783fad0b1f136127a6615d3ebe948e2d`、チェックサム一覧のSHA-256 `e73d4ce5b4ce3f08ea5de0cd0d951f2641c2ce80f343527f0f98ffcff95cd390`。AI注釈69本に版を指す文言0件。標準の読み込みで、人のレビューの合成が69ポイント、分析用の読み込み（`read_annotated_match`）が69クリップ。\n- 退避: 置き換え・取り除きの対象2,694ファイルと受領記録1件を、試合の外（同じファイルシステム）に退避した。削除はしていない。退避の削除は、人間の確認後に親が行う。\n- 保管ディスク: `storage-tier index`、`mirror` を実行（`mirror` は約3時間52分）。保管ディスクの `match_manifest verify` は同じ目録のSHA-256で成功。両ディスクの `SHA256SUMS` は `cmp` で一致。`storage-tier verify` は終了値0。タイマーは `start` で再開した。\n\n## 仕上げ\n\n- 記録のノードとREADMEの「親による適用と復旧」の節を、適用済みの状態に合わせる（復旧コマンドは、退避が残っている間だけ使えることを書く）。\n- 最新の `origin/main` を取り込み、完全なcheckoutで knowledge の検査を実行する。本文1行目は `Refs #3992`。本文に「未確認」「未実施」「未検証」「未完了」「未着手」「未実行」や unverified / incomplete を書かない。\n- 公開リポジトリの注意は前回のとおり。待機を宣言した後にpushしない。`done` で返す。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "815582398f6c4d17827c895866429d29",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=953ce63af3c31ecd429813efedbee7cb56c1dd950a1a775de6f848b2e337a583; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "4d471fe65d724ab982c40718cbcec07a",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "9ba977329850463b8a0b3fcd9c839443",
+      "delegation": {
+        "key": "d-3e39ada1c9db4018a70aca444c1372bc",
+        "turn": 9
+      },
+      "issue": 3992,
+      "parent": 3780,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-08T17:17:56.136951+00:00"
+      },
+      "recorded_at": "2026-12-08T17:17:56.136968+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

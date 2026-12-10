@@ -4,13 +4,17 @@ from __future__ import annotations
 
 import json
 from collections import Counter
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 
+from src.tennis_scene.pipeline.components.events.event_detection import (
+    EVENT_DETECTION,
+    EventDetectionResult,
+)
 from src.tennis_scene.pipeline.components.people.player_identity_features import (
     IDENTITY_FEATURES_NODE,
 )
@@ -20,7 +24,12 @@ from src.tennis_scene.pipeline.orchestration.dataset_publication import (
 )
 from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.pipeline.runtime.runner import PlanExecutor
-from src.tennis_scene.pipeline.storage.clip_store import ClipStore, clip_store_lock
+from src.tennis_scene.pipeline.storage.clip_store import (
+    ArtifactRef,
+    ClipStore,
+    clip_store_lock,
+)
+from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from src.tennis_scene.pipeline.storage.scene_export import write_scene_export
 from src.tennis_scene.pipeline.storage.scene_pointers import (
     begin_scene_pointer_update,
@@ -34,6 +43,7 @@ from src.tennis_scene.player_identity.export import (
     LINKS_FILE,
     REGISTRY_FILE,
     promote_scene,
+    write_identity_outputs,
     write_pipeline_identity_outputs,
 )
 from src.tennis_scene.player_identity.linking import LinkingResult
@@ -208,16 +218,28 @@ def _stage_clip(
 ) -> _Adoption:
     plan = executor.plan
     clip_id = clip.inputs.record.clip_id
+    scene_key = plan.scene_key(clip_id)
+    features_key = (clip_id, IDENTITY_FEATURES_NODE)
+    return _stage_linked_scene(
+        clip, store, executor.output(scene_key),
+        {key[1]: plan.references[key] for key in (scene_key, features_key)},
+        sidecars, linking, identity=identity, pipeline_yaml=pipeline_yaml,
+    )
+
+
+def _stage_linked_scene(
+    clip: PreparedDatasetClip, store: ClipStore, base: SceneResult,
+    references: Mapping[str, ArtifactRef], sidecars: PlayerIdentitySidecars,
+    linking: LinkingResult, *, identity: Mapping[str, object], pipeline_yaml: str,
+) -> _Adoption:
+    clip_id = clip.inputs.record.clip_id
     root = store.root
     require_stable_scene_pointers(root)
     before = _Pointers.read(root)
     index = store.staged_index_for_publication(before.scene)
-    scene_key = plan.scene_key(clip_id)
-    features_key = (clip_id, IDENTITY_FEATURES_NODE)
-    references = {key[1]: plan.references[key] for key in (scene_key, features_key)}
     if any(index["artifacts"].get(node) != json_value(ref) for node, ref in references.items()):
         raise ValueError(f"{clip_id}: cannot publish links over superseded component inputs")
-    scene = promote_scene(executor.output(scene_key), sidecars, linking.links[clip_id])
+    scene = promote_scene(base, sidecars, linking.links[clip_id])
     export_id = document_digest({"inputs": references, "links_manifest_sha256": sidecars.links_sha256})
     destination = root / "exports" / export_id
     scene_path = destination / "scene.npz"
@@ -239,6 +261,64 @@ def _stage_clip(
     )
     marker["player_identity_links_sha256"] = sidecars.links_sha256
     return _adoption(store, before, index, marker)
+
+
+def publish_tracked_video(
+    directory: Path, clips: Sequence[PreparedDatasetClip], linking: LinkingResult,
+    config: PlayerIdentityLinkingConfig, *, tracking: Mapping[str, str], evidence: Mapping[str, Any],
+    code: str, pipeline_yaml: str,
+) -> tuple[Path, ...]:
+    """Adopt links for the tracked scene using its validated annotation component."""
+    roots = {clip.inputs.record.clip_id: clip.inputs.scene_dir for clip in clips}
+    if roots.keys() != linking.links.keys() or roots.keys() != tracking.keys() or roots.keys() != evidence.keys():
+        raise ValueError("Identity linking must cover all published match clips")
+    stores = {
+        clip.inputs.record.clip_id: ClipStore(
+            clip.inputs.scene_dir, json_value(clip.media.source), memory_entries=0, defer_adoption=True
+        )
+        for clip in clips
+    }
+    directory.mkdir(parents=True, exist_ok=True)
+    with (clip_store_lock(directory), TemporaryDirectory(prefix=".staging-", dir=directory) as temporary,
+          _locked_clips(roots)):
+        staged = Path(temporary)
+        hashes = write_identity_outputs(
+            staged, linking, config,
+            base_manifest_sha256=document_digest({
+                clip.inputs.record.clip_id: clip.inputs.manifest_sha256 for clip in clips
+            }),
+            tracking_sha256=document_digest(tracking), identity_inputs_sha256=document_digest(evidence),
+        )
+        sidecars = hashes.open(staged)
+        destination = directory / hashes.links_sha256
+        changes = {}
+        for clip in clips:
+            key = clip.inputs.record.clip_id
+            store = stores[key]
+            references = store.references()
+            if references["multiview_tracking"].sha256 != tracking[key]:
+                raise ValueError(f"{key}: selected tracks changed before identity publication")
+            annotation = references[EVENT_DETECTION]
+            base = store.load(annotation, ArtifactCodec(EventDetectionResult))
+            changes[key] = _stage_linked_scene(
+                clip, store, base, {EVENT_DETECTION: annotation}, sidecars, linking,
+                identity={"code": code, "links": hashes.links_sha256}, pipeline_yaml=pipeline_yaml,
+            )
+            clip.inputs.snapshot.assert_unchanged()
+        if destination.is_dir():
+            hashes.open(destination)
+            if dual_sha256(destination / GALLERY_FILE) != hashes.gallery_sha256:
+                raise ValueError("Existing identity gallery changed on disk")
+        else:
+            staged.rename(destination)
+        _switch_video(directory, changes)
+    return (
+        *(destination / name for name in (REGISTRY_FILE, LINKS_FILE, GALLERY_FILE)),
+        *(path for change in changes.values() for path in (
+            change.root / "scene.json", change.root / "annotation.json",
+            change.archive, change.archive.with_suffix(".metadata.json"),
+        )),
+    )
 
 
 def publish_linked_video(

@@ -14,6 +14,9 @@ import pytest
 from src.tennis_scene.analytics.comparison.sequence_baseline import project_score_prefix
 from src.tennis_scene.analytics.geometry import BallTrajectory, GeometryEvent
 from src.tennis_scene.analytics.ingest.annotation import AnnotatedMatch
+from src.tennis_scene.analytics.player_observations.candidates import (
+    SCHEMA as PLAYER_OBSERVATION_SCHEMA,
+)
 from src.tennis_scene.analytics.point_outcome.sequence import evaluate_confirmation
 from src.tennis_scene.analytics.point_outcome.sequence.baseline import infer_baseline
 from src.tennis_scene.analytics.point_outcome.sequence.confirmation.__main__ import (
@@ -69,6 +72,10 @@ from src.tennis_scene.analytics.point_outcome.sequence.player_evidence import (
     PlayerAttempt,
     PlayerEvidence,
     _attempt_fields,
+    project_player_evidence,
+)
+from src.tennis_scene.analytics.point_outcome.sequence.projection import (
+    project_sequence,
 )
 from src.tennis_scene.analytics.profiles import SOFT_TENNIS_STANDARD
 from src.utils.tennis_match import InitialCondition, MatchSetup, PointWon, transition
@@ -421,6 +428,63 @@ def test_one_point_policy_reports_an_infeasible_clip_or_match_end() -> None:
             _match(played), evidence, terminal_mode="match_complete",
             sequence_rules="bounded_single_point",
         )
+
+
+def test_bounded_singles_projects_the_opening_player_and_one_scored_point() -> None:
+    clip = _clip(0, (OPENING, BOUNCE), {20: ORIGIN, 32: LEGAL})
+    clip = replace(
+        clip, rosters=(CourtRoster(0, len(clip.track.valid), (("p1",), ("p3",))),)
+    )
+    match = MatchInput(
+        MatchSetup(RULES, "singles", (KNOWN_OPENING,)),
+        SOFT_TENNIS_STANDARD,
+        (clip,),
+        "observed",
+    )
+    evidence = project_player_evidence(
+        {
+            "schema": PLAYER_OBSERVATION_SCHEMA,
+            "schema_version": 1,
+            "dataset_id": "match_001",
+            "video_id": "match_001",
+            "identity": {
+                "scope": "match_001",
+                "condition": "match_default",
+                "source": "auto_link",
+                "registry_ids": ["p1", "p3"],
+            },
+            "input_sha256": {"match_manifest": "manifest", "match_checksums": "sums"},
+            "settings": {"opening_a_end": 1},
+            "teams_by_player": {"p3": "A", "p1": "B"},
+            "points": [
+                {
+                    "clip_id": clip.clip_id,
+                    "point_key": "point",
+                    "fps": clip.track.fps,
+                    "num_frames": len(clip.track.valid),
+                    "source_start_sec": clip.source_start_s,
+                    "source_end_sec": clip.source_end_s,
+                    "attempts": [],
+                    "point_flags": [],
+                }
+            ],
+        },
+        match,
+        dataset="match_001",
+        video="match_001",
+        manifest="manifest",
+        sums="sums",
+        condition="match_default",
+    )
+    assert evidence.slots == {"p1": (-1, 0), "p3": (1, 0)}
+    result = project_sequence(
+        match, evidence, terminal_mode="unconstrained", sequence_rules="bounded_single_point"
+    )
+    [point] = result.points
+    assert point["facts"]["server_pair"]["confirmed"] == "p3"
+    score = point["facts"]["score_after"]
+    assert not score["missing_value"]
+    assert {tuple(row["points"]) for row in score["candidates"]} == {(1, 0), (0, 1)}
 
 
 def test_infeasible_clip_holds_all_facts_and_keeps_scoring_remaining_conditions(

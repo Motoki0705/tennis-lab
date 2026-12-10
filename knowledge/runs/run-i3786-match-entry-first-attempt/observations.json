@@ -1,0 +1,28 @@
+{
+  "code_commit": "47ea97534d2ac099f174eb6cc90a7a1951aa604e",
+  "queue_exit_code": 1,
+  "clips": [
+    "clip_000",
+    "clip_001"
+  ],
+  "stages": {
+    "court_seeds": {
+      "status": "failed",
+      "seconds": 69.456
+    },
+    "match_inputs": {
+      "status": "complete",
+      "seconds": 661.656
+    },
+    "media/clip_000": {
+      "status": "complete",
+      "seconds": 70.259
+    },
+    "media/clip_001": {
+      "status": "complete",
+      "seconds": 107.017
+    }
+  },
+  "court_seed_error": "CourtRegionUnavailable",
+  "codex_turns": 0
+}

@@ -9,11 +9,14 @@ import {
   type RefObject,
 } from "react";
 import {
-  activeFilterKeys,
   facetCounts,
   FILTER_KEYS,
   filterNodes,
+  PAPER_FILTER_KEYS,
+  PAPER_TIER_ORDER,
+  paperTierCounts,
   relaxedCounts,
+  type AnyFilterKey,
   type FacetKey,
   type FilterKey,
   type Filters,
@@ -22,6 +25,7 @@ import {
   compareIssueNumbers,
   FILTER_LABELS,
   orderStatuses,
+  paperTierLabel,
   statusLabel,
   taskLabel,
 } from "@/lib/filter-labels";
@@ -34,20 +38,22 @@ import {
 import type { KnowledgeNode, Paper } from "@/lib/types";
 import { TagPicker, type LinkedRoute, type TagMode } from "./TagPicker";
 
-/** Experiments use every condition; Papers are narrowed by task and query only. */
+/** Experiments use node facets; Papers are narrowed by task, query and tier. */
 export type FilterScope = "experiments" | "papers";
-const SCOPE_KEYS: Record<FilterScope, readonly FilterKey[]> = {
+const SCOPE_KEYS: Record<FilterScope, readonly AnyFilterKey[]> = {
   experiments: FILTER_KEYS,
-  papers: ["task", "query"],
+  papers: PAPER_FILTER_KEYS,
 };
 const DETAIL_KEYS: readonly FilterKey[] = ["provider", "issue", "paper", "tag"];
 
-function valueLabel(key: FilterKey, value: string, papers: Paper[]): string {
+function valueLabel(key: AnyFilterKey, value: string, papers: Paper[]): string {
   switch (key) {
     case "task":
       return taskLabel(value);
     case "status":
       return statusLabel(value);
+    case "paperTier":
+      return paperTierLabel(value);
     case "issue":
       return `#${value}`;
     case "paper":
@@ -77,7 +83,7 @@ function ActiveFilters({
   searchRef,
   onChange,
 }: {
-  keys: FilterKey[];
+  keys: AnyFilterKey[];
   filters: Filters;
   papers: Paper[];
   tagState: ReturnType<typeof selectedTagState>;
@@ -99,7 +105,7 @@ function ActiveFilters({
       : searchRef.current;
     target?.focus();
   }, [signature, remaining, searchRef]);
-  const warning = (key: FilterKey) =>
+  const warning = (key: AnyFilterKey) =>
     key !== "tag"
       ? null
       : tagState === "unknown"
@@ -384,13 +390,20 @@ export function LibraryFilters({
   const searchRef = useRef<HTMLInputElement>(null);
   const toggleRef = useRef<HTMLButtonElement>(null);
   const experiments = scope === "experiments";
-  const keys = activeFilterKeys(filters).filter((key) =>
-    SCOPE_KEYS[scope].includes(key),
-  );
-  const detailCount = keys.filter((key) => DETAIL_KEYS.includes(key)).length;
+  const keys = SCOPE_KEYS[scope].filter((key) => filters[key] !== "");
+  const detailCount = keys.filter((key) =>
+    (DETAIL_KEYS as readonly AnyFilterKey[]).includes(key),
+  ).length;
   const tagState = experiments
     ? selectedTagState(nodes, filters.tag, result.count)
     : "none";
+  const tierSummary = useMemo(
+    () =>
+      experiments
+        ? { total: 0, counts: { human: 0, unverified: 0 } }
+        : paperTierCounts(papers, filters),
+    [experiments, papers, filters],
+  );
   const statuses = useMemo(
     () => orderStatuses(nodes.flatMap((n) => (n.status ? [n.status] : []))),
     [nodes],
@@ -434,6 +447,41 @@ export function LibraryFilters({
             onChange={(e) => onChange({ ...filters, query: e.target.value })}
           />
         </label>
+        {!experiments && (
+          <div
+            className="status-segment"
+            role="group"
+            aria-label={FILTER_LABELS.paperTier}
+          >
+            <button
+              type="button"
+              aria-pressed={!filters.paperTier}
+              aria-label={`すべての区分（${tierSummary.total}件）`}
+              onClick={() => onChange({ ...filters, paperTier: "" })}
+            >
+              すべて<span>{tierSummary.total}</span>
+            </button>
+            {PAPER_TIER_ORDER.map((tier) => {
+              const count = tierSummary.counts[tier];
+              const pressed = filters.paperTier === tier;
+              return (
+                <button
+                  type="button"
+                  key={tier}
+                  data-tier={tier}
+                  aria-pressed={pressed}
+                  aria-label={`区分 ${paperTierLabel(tier)}（${count}件）`}
+                  title={tier}
+                  onClick={() => onChange({ ...filters, paperTier: tier })}
+                >
+                  <i aria-hidden className={`paper-tier-dot ${tier}`} />
+                  {paperTierLabel(tier)}
+                  <span>{count}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
         {experiments && (
           <>
             <div

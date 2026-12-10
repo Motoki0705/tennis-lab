@@ -1,0 +1,73 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "4b61c2920ff360ded5a1c9e39969e55b75f621bff0a72a219210404ee1d01f9a",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/3786"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "b774e721052c49d6a500ff19b306a0a2",
+          "instruction": "Execute parent.delegate",
+          "operation": "continue_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/3786"
+        }
+      ],
+      "reason": "# 続行の指示\n\n自動再開が止まった原因は、親が証跡Issue #3781 に付けた記録コメントです。仕様の変更ではありません。\n\nそのコメントの内容は、人間の次の判断の記録です。「スコアは人間の手で行う。他の人間が必要な部分もそのままにする」。#3786 の確定仕様は変わりません。Codexは勝者を映像から推論し、親が人のスコアと照合します。保存する勝者は人のスコアの値です。\n\n3つのジョブはすべて終了値0で終わっています（push前の規約テスト、回帰テスト、実データ3クリップの注釈）。予定どおり続けてください。\n\n1. 実データ3クリップの結果を、現在の `match_001` の同じクリップと比べて報告する。\n   - ボール: カメラ別の状態の内訳（特に `unknown` の割合）、座標の差（画素。中央値と大きく外れた割合）、三角測量が成立したフレーム数の比較\n   - イベント: 件数、フレームの差、種類と細分類の一致\n   - 終了原因、サーブ試行、勝者（Codexの `winner` と人のスコアの照合結果）の一致\n   - クリップごとの所要、利用量（入力・出力・キャッシュのトークン）、試行回数\n   - 既存の注釈へのアクセスの監査結果\n2. 元動画から目録までの通し検証を1回実行し、完成した試合ディレクトリの検証（ロックファイルと参照されない世代が無いこと、目録とチェックサム）まで確かめる。\n3. PR #3989 を更新し、本文を `Closes #3786` で始める。親は結果を受けて正式レビューに進める。\n\n公開repoです。選手名・ペア名、ホームディレクトリの絶対パスを、Issue・PR・コメント・ログの引用に書かないでください。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "e6c74504804d4c5c93d499a49f60dd51",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=dbc3a313e234f5b69ec1222fcd84ba4280092bd671feea174b88d22bd5366a7b; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "15b458ded97c49f4800efee65128a9ac",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "7e78f98022fe4b16aedab18eb3840ca8",
+      "delegation": {
+        "key": "d-943e51bfa87c48708fbf932783811676",
+        "turn": 14
+      },
+      "issue": 3786,
+      "parent": 3780,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-09T13:08:40.682693+00:00"
+      },
+      "recorded_at": "2026-12-09T13:08:40.682710+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

@@ -12,7 +12,6 @@ from zipfile import ZipFile
 
 import numpy as np
 
-from src.tennis_scene.pipeline.components.events.event_detection import EVENT_DETECTION
 from src.tennis_scene.pipeline.orchestration.clip_inputs import (
     DatasetClipInputs,
     InputSnapshot,
@@ -40,16 +39,7 @@ from src.utils.io import json_value, utc_now_iso, write_json_atomic
 PUBLICATION = "external_ball_publication"
 SCHEMA = "external_ball_publication_v1"
 _RECEIPT_DIRECTORY = Path("updates") / "external_ball"
-_RECOVERY = (
-    "re-run the original publish command at the same source revision, "
-    "or run '.venv/bin/python -m src.tennis_scene.scripts.import_external_ball "
-    "restore --dataset <dataset> --video <video> --clip <clip>'."
-)
-
-
-def _scene_export_node(version: int) -> str:
-    """Resolve the producer recorded in the original publication format."""
-    return EVENT_DETECTION if version in (3, 4) else "scene_assembly"
+_RECOVERY = "rerun the original src.tennis_scene.match_pipeline command to resume ball publication."
 
 
 def _encode(document: dict[str, Any]) -> str:
@@ -99,8 +89,8 @@ class ScenePointers:
                 raise ValueError("Saved scene export has no annotation marker")
             return None
         version = marker.get("scene_schema_version")
-        if type(version) is not int or version not in (2, 3, 4):
-            raise ValueError("Saved annotation must declare SceneResult v2, v3 or v4")
+        if type(version) is not int or version != 2:
+            raise ValueError("Prepared ball publication must declare SceneResult v2")
         artifacts = index["artifacts"]
         assembly = artifacts.get("scene_assembly")
         if not isinstance(assembly, dict) or (
@@ -108,30 +98,14 @@ class ScenePointers:
             assembly.get("version"),
         ) != ("scene_result", 2):
             raise ValueError("Saved scene requires an adopted SceneResult v2 assembly")
-        node = _scene_export_node(version)
-        reference = artifacts.get(node)
         export = index["exports"].get("scene")
-        if (
-            not isinstance(reference, dict)
-            or (reference.get("schema"), reference.get("version"))
-            != ("scene_result", version)
-            or not isinstance(export, dict)
-            or export.get("inputs") != {node: reference}
-        ):
-            raise ValueError(
-                f"SceneResult v{version} export must reference the adopted {node}"
-            )
+        if not isinstance(export, dict) or export.get("inputs") != {
+            "scene_assembly": assembly
+        }:
+            raise ValueError("Ball scene export must reference the adopted assembly")
         path: Path = resolve_indexed_scene(
             index, root, required_components={"scene_assembly": assembly}
         )
-        if version in (3, 4):
-            descriptor = read_component_descriptor(
-                root, reference, node=node, source_sha256=index["source_sha256"]
-            )
-            if descriptor["dependencies"].get("scene") != assembly:
-                raise ValueError(
-                    "Saved event_detection does not use the adopted scene_assembly"
-                )
         metadata = json.loads(
             path.with_suffix(".metadata.json").read_text(encoding="utf-8")
         )
@@ -300,10 +274,6 @@ def publish_scene_revision(
                     "schema": SCHEMA,
                     **json_value(receipt),
                     "pointer_digests": receipt.pointer_digests(),
-                    "previous_scene_assembly": before.index()["artifacts"].get(
-                        "scene_assembly"
-                    ),
-                    "previous_scene_export": before.index()["exports"].get("scene"),
                 },
             )
         receipt.activate(root, current)
@@ -319,7 +289,7 @@ def _stage_publication(
     identity: dict[str, Any],
     statistics: dict[str, Any],
 ) -> PublicationReceipt:
-    node = _scene_export_node(scene.schema_version)
+    node = "scene_assembly"
     reference = nodes[node]
     assembly_id = nodes["scene_assembly"].artifact_id
     destination = root / "exports" / reference.artifact_id
@@ -335,6 +305,10 @@ def _stage_publication(
     )
     _verify_archive(archive, scene, descriptor)
     doc["artifacts"].update(json_value(nodes))
+    # Older stores may contain detector components used to fix the court side.
+    for camera_id in clip.camera_ids:
+        for evidence in ("ball_detection", "ball_points"):
+            doc["artifacts"].pop(f"{evidence}/{camera_id}", None)
     doc["revision"] += 1
     doc[PUBLICATION] = assembly_id
     doc["exports"]["scene"] = {
@@ -349,8 +323,7 @@ def _stage_publication(
     }
     identity_digest = document_digest(identity)
     config = root / "configs" / f"{identity_digest}.yaml"
-    # JSON is a subset of YAML. Keep the exact pinned import recipe beside the
-    # previous reconstruction's immutable config.
+    # JSON is a subset of YAML and retains the exact pinned input recipe.
     if config.exists():
         if json.loads(config.read_text()) != identity:
             raise ValueError("Saved external ball publication recipe changed")
@@ -359,7 +332,7 @@ def _stage_publication(
     annotation = {
         "version": ANNOTATION_SCHEMA_VERSION,
         "clip_id": clip.record.clip_id,
-        "generator": "src.tennis_scene.scripts.import_external_ball",
+        "generator": "src.tennis_scene.match_pipeline",
         "generated_at": utc_now_iso(),
         "scene_result": str(archive.relative_to(root)),
         "scene_index": "scene.json",

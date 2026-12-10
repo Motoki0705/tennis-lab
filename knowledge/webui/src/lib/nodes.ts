@@ -11,7 +11,78 @@ import {
   markdownFiles,
   renderMarkdown,
 } from "./content";
-import type { Paper, JsonValue } from "./types";
+import type { Paper, PaperTier, JsonValue } from "./types";
+
+const PAPER_TIERS: readonly PaperTier[] = ["human", "unverified"];
+const PAPER_ID_RE = /^paper-[1-9][0-9]{3}-[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+async function listPaperFiles(): Promise<{ file: string; tier: PaperTier }[]> {
+  const stat = await fs
+    .lstat(PAPERS_DIR)
+    .catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return null;
+      throw error;
+    });
+  if (!stat) return [];
+  if (!stat.isDirectory() || stat.isSymbolicLink())
+    throw new Error(`${PAPERS_DIR}: expected regular Papers directory`);
+  const topEntries = await fs.readdir(PAPERS_DIR, { withFileTypes: true });
+  const tierDirs = new Map<PaperTier, string>();
+  for (const entry of topEntries) {
+    const full = path.join(PAPERS_DIR, entry.name);
+    if (entry.name === "README.md" && entry.isFile() && !entry.isSymbolicLink())
+      continue;
+    if (
+      entry.isSymbolicLink() ||
+      !entry.isDirectory() ||
+      !PAPER_TIERS.includes(entry.name as PaperTier)
+    ) {
+      throw new Error(
+        `${full}: expected Papers/human/ or Papers/unverified/ directory. Run kg_validate.py.`,
+      );
+    }
+    tierDirs.set(entry.name as PaperTier, full);
+  }
+  const results: { file: string; tier: PaperTier }[] = [];
+  for (const tier of PAPER_TIERS) {
+    const tierDir = tierDirs.get(tier);
+    if (!tierDir) continue;
+    const entries = (await fs.readdir(tierDir, { withFileTypes: true })).sort(
+      (a, b) => a.name.localeCompare(b.name),
+    );
+    for (const entry of entries) {
+      const full = path.join(tierDir, entry.name);
+      if (
+        entry.name === "README.md" &&
+        entry.isFile() &&
+        !entry.isSymbolicLink()
+      )
+        continue;
+      if (
+        entry.isSymbolicLink() ||
+        !entry.isDirectory() ||
+        !PAPER_ID_RE.test(entry.name)
+      ) {
+        throw new Error(
+          `${full}: expected Papers/${tier}/paper-YYYY-slug/ directory. Run kg_validate.py.`,
+        );
+      }
+      const children = await fs.readdir(full, { withFileTypes: true });
+      if (
+        children.length !== 1 ||
+        children[0].name !== "paper.md" ||
+        !children[0].isFile() ||
+        children[0].isSymbolicLink()
+      ) {
+        throw new Error(
+          `${full}: only regular paper.md is allowed. Run kg_validate.py.`,
+        );
+      }
+      results.push({ file: path.join(full, "paper.md"), tier });
+    }
+  }
+  return results;
+}
 
 import type {
   KnowledgeEdge,
@@ -157,18 +228,30 @@ export async function getGraph(): Promise<KnowledgeGraph> {
     sequences.add(seqKey);
     targets.set(path.resolve(file), `/?node=${encodeURIComponent(data.id)}`);
   }
-  const paperFiles = (await markdownFiles(PAPERS_DIR)).filter(
-    (f) => path.basename(f) === "paper.md",
-  );
-  for (const file of paperFiles) {
+  const paperEntries = await listPaperFiles();
+  const paperIds = new Set<string>();
+  for (const { file } of paperEntries) {
     const { data } = matter(await fs.readFile(file, "utf8"));
+    if (
+      typeof data.id !== "string" ||
+      !PAPER_ID_RE.test(data.id) ||
+      data.id !== path.basename(path.dirname(file)) ||
+      paperIds.has(data.id)
+    ) {
+      throw new Error(
+        `Invalid or duplicate paper identity: ${file}. Run kg_validate.py.`,
+      );
+    }
+    paperIds.add(data.id);
     targets.set(path.resolve(file), `/?paper=${encodeURIComponent(data.id)}`);
   }
   const papers: Paper[] = await Promise.all(
-    paperFiles.map(async (file) => {
+    paperEntries.map(async ({ file, tier }) => {
       const { data, content } = matter(await fs.readFile(file, "utf8"));
       return {
         id: data.id,
+        tier,
+        file: path.relative(KNOWLEDGE_DIR, file).split(path.sep).join("/"),
         title: data.title,
         year: data.year,
         authors: asStringArray(data.authors),

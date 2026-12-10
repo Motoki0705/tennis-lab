@@ -1,0 +1,5 @@
+未学習 M2 の取得は、許可された追加試行3回を使い切って停止しました。タイムアウトと接続リセットで途切れ、E: の作業領域に **7.18 GB（77%）** を保存しています。残りは **2.14 GB** です。再開には、同じ revision の完全な snapshot の所在、または追加試行の許可が必要です。 [#4068 の停止記録](https://github.com/Motoki0705/tennis-lab/issues/4068#issuecomment-7554952108)
+
+実装は `3e6d455681345af37623c9f7140d00393a7d2ca9` まで push 済みです。関連テスト51件と push 前の規約テスト278件が通過し、元 adapter 3組と Run A の rank 32 連結 adapter の SHA-256 も照合済みです。BF16 の統合・照合、E:・D: への配置、PR 作成が残っています。
+
+PARENT_RESULT {"schema_version":2,"state":"needs_parent","wait":null,"pr":null,"head":"3e6d455681345af37623c9f7140d00393a7d2ca9","verification":[{"status":"passed","summary":"関連テスト51件、設定監査158境界、pre-commit、push前規約テスト278件が通過し、同一HEADのpushを確認"},{"status":"passed","summary":"4モデルの来歴カード、実データの件数、元adapter 3組とRun A rank 32連結adapterのSHA-256を照合"},{"status":"failed","summary":"M2の取得は許可された追加試行3回で完了せず停止。7,175,743,000 Bを保持し、残り2,144,085,096 B"},{"status":"not_run","summary":"完全なM2の取得待ちで、統合BF16の照合とE:・D:配置の検証を保留"}]}

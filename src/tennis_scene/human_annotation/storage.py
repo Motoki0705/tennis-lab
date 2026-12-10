@@ -248,8 +248,9 @@ def save_annotation(
     project: HumanAnnotationProject,
     *,
     expected_digest: str | None = None,
+    reuse_identical: bool = False,
 ) -> str:
-    """Validate and commit the edits together, rolling back an interrupted save."""
+    """Commit the edits together, with exact snapshot reuse for a resumed build."""
     updated = annotation_documents(layout, project)
     with match_lock(layout):
         layout.relative(layout.annotation_dir)
@@ -261,7 +262,7 @@ def save_annotation(
             if any(path.exists() for path in updated)
             else ({}, None, {})
         )
-        if expected_digest != digest:
+        if expected_digest != digest and not (reuse_identical and current == updated):
             raise StaleAnnotationError(
                 f"{layout.match_id}: the saved annotation changed, reload it"
             )

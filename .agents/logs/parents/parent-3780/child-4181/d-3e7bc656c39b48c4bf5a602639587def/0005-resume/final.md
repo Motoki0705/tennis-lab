@@ -1,0 +1,5 @@
+[ドラフト PR #4193](https://github.com/Motoki0705/tennis-lab/pull/4193) を `d38c8d3bc` に更新しました。正式名は `gpt-6.1-terra` です。この版で回帰18件、push 前の規約テスト272件、Ruff と mypy が合格しました。push 時点の #4126 の基準版 `21e2b5a8b` は取り込み済みです。
+
+Sol は元映像を準備中で、Terra はその後ろでGPU枠を待っています。両モデルの実データ結果は未確認です。比較動画の担当には、注釈の完了を確認できる進捗ファイルと、公開前のボール位置・イベントを読む手順を共有しました。 [比較用入力の引き継ぎ](https://github.com/Motoki0705/tennis-lab/issues/4181#issuecomment-7574002563)
+
+PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"queue","job_ids":["0-8203128220081745130_2026-12-10T03-02-59-918254869Z_143668_i4181-gpt-6-2-sol.job","0-8203126774009691495_2026-12-10T03-27-05-990308504Z_333246_i4181-gpt-6-1-terra.job"]},"pr":4193,"head":"d38c8d3bc2e541b26cdc3517943e9e64953108bb","verification":[{"status":"passed","summary":"対象HEADで回帰18件（42.43秒）、規約テスト272件（272.20秒）、Ruffとmypyに合格"},{"status":"passed","summary":"実機Codex CLIでgpt-6.2-solとgpt-6.1-terraのmaxを確認"},{"status":"not_run","summary":"Solは元映像準備を実行中。TerraはGPU枠待ち。注釈・コート向き・3D・統計の実データ結果は未確認"}]}

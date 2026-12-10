@@ -8,7 +8,7 @@ from dataclasses import dataclass, field, replace
 from math import isclose, isfinite
 from typing import Any, Protocol, cast, get_args
 
-from src.tennis_scene.analytics.ingest.annotation import SERVE_SUBTYPES
+from src.tennis_scene.analytics.ingest.annotation import SERVE_SUBTYPES, AnnotatedClip
 from src.tennis_scene.analytics.ingest.score_adapter import (
     POINT_KEY,
     ScoredClip,
@@ -26,6 +26,7 @@ from src.tennis_scene.analytics.outcome_gt.vocabulary import (
 )
 from src.tennis_scene.match_layout import MatchLayout
 from src.tennis_scene.point_outcomes import (
+    MatchPointOutcomes,
     apply_point_reviews,
     point_sha256,
     read_match_point_outcomes,
@@ -87,7 +88,7 @@ class GroundTruthAttempt:
 class GroundTruthPoint:
     terminal_cause: TerminalCause
     cause_detail: str | None
-    winner_side: CourtEnd
+    winner_side: CourtEnd | None
     deciding_contact_event_id: str | None
     terminal_event_id: str | None
     terminal_frame: int | None
@@ -135,7 +136,21 @@ def load_match_ground_truth(
     """Compose the point labels and bind them to the selected reconstruction timeline."""
     if release_dataset_id != layout.match_id:
         raise ValueError("The reconstruction and point references must belong to the same match")
-    outcome = read_match_point_outcomes(layout)
+    return compose_match_ground_truth(
+        layout, read_match_point_outcomes(layout), clips,
+        check_score_binding=check_score_binding, through_review=through_review,
+    )
+
+
+def compose_match_ground_truth(
+    layout: MatchLayout,
+    outcome: MatchPointOutcomes,
+    clips: Iterable[ClipTimeline],
+    *,
+    check_score_binding: bool,
+    through_review: int | None = None,
+) -> MatchGroundTruth:
+    """Validate composed labels against the reconstruction before storing them."""
     rows = outcome.points
     version = 2
     if through_review is not None:
@@ -200,18 +215,28 @@ def load_match_ground_truth(
 
 
 def scored_clip_timeline(clip: ScoredClip) -> ClipTimeline:
-    score = clip.confirmed
+    return annotated_clip_timeline(
+        clip.annotated_clip,
+        match_point_key=clip.match_point_key,
+        confirmed_winner=clip.confirmed.winner if clip.confirmed is not None else None,
+    )
+
+
+def annotated_clip_timeline(
+    clip: AnnotatedClip,
+    *,
+    match_point_key: str | None = None,
+    confirmed_winner: str | None = None,
+) -> ClipTimeline:
     return ClipTimeline(
-        clip.annotated_clip.clip_id,
-        clip.annotated_clip.clip.num_frames,
-        clip.annotated_clip.clip.fps,
-        frozenset(clip.annotated_clip.clip.camera_ids),
-        clip.match_point_key,
-        score.winner if score is not None else None,
-        tuple(event for event in clip.annotated_clip.events if event.adopted),
-        tuple(
-            event for event in clip.annotated_clip.events if not event.adopted and event.kind == "shot"
-        ),
+        clip.clip_id,
+        clip.clip.num_frames,
+        clip.clip.fps,
+        frozenset(clip.clip.camera_ids),
+        match_point_key,
+        confirmed_winner,
+        tuple(event for event in clip.events if event.adopted),
+        tuple(event for event in clip.events if not event.adopted and event.kind == "shot"),
     )
 
 
@@ -312,21 +337,20 @@ def _read_point(
     row: dict[str, Any], clip: ClipTimeline, *, allow_human_corrected_contact: bool,
     check_score_binding: bool,
 ) -> GroundTruthPoint:
+    winner_team = row["winner_team"]
     if (
         row["point_key"] != POINT_KEY
-        or row["winner_team"] not in ("A", "B")
+        or winner_team not in (None, "A", "B")
         or (check_score_binding and (
             row["match_point_key"] != clip.match_point_key
-            or clip.confirmed_winner is None
-            or row["winner_team"] != clip.confirmed_winner
+            or winner_team != clip.confirmed_winner
         ))
     ):
         raise ValueError("Point identity or winner disagrees with confirmed scores")
     winner_side = row["winner_side"]
     contact_side = row["deciding_contact_side"]
     if (
-        type(winner_side) is not int
-        or winner_side not in (-1, 1)
+        (winner_side is not None and (type(winner_side) is not int or winner_side not in (-1, 1)))
         or (
             contact_side is not None
             and (type(contact_side) is not int or contact_side not in (-1, 1))
@@ -413,7 +437,7 @@ def _read_point(
     return GroundTruthPoint(
         terminal_cause=cast(TerminalCause, cause),
         cause_detail=detail,
-        winner_side=cast(CourtEnd, winner_side),
+        winner_side=cast(CourtEnd | None, winner_side),
         deciding_contact_event_id=contact.source_event_id
         if contact is not None
         else None,
@@ -426,7 +450,7 @@ def _read_point(
         undetermined_reason=reason,
         point_key=row["point_key"],
         match_point_key=row["match_point_key"],
-        winner_team=row["winner_team"],
+        winner_team=winner_team,
         deciding_contact_side=cast(CourtEnd | None, contact_side),
         serve_attempts=attempts,
         reviewer=reviewer,

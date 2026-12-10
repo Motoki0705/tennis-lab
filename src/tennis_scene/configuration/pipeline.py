@@ -459,7 +459,7 @@ class PipelineRuntimeConfig:
 
     @property
     def omit_ball_components(self) -> bool:
-        return self.court_side_evidence == "player" and not self.enabled["ball_detection"]
+        return self.ball_detection is None and not self.enabled["ball_detection"]
 
     def require_event_detection(self) -> EventDetectionConfig:
         if self.event_detection is None:
@@ -469,8 +469,9 @@ class PipelineRuntimeConfig:
     @classmethod
     def from_config(
         cls, cfg: DictConfig, *, bind_inputs: bool = True, bind_event_detection: bool = True,
+        bind_ball_detection: bool = True,
     ) -> PipelineRuntimeConfig:
-        """Bind reconstruction settings, or explicitly omit events for stage-only use."""
+        """Bind settings, with optional omission of models for stage-only plans."""
         value, roots, resolver = pipeline_asset_configuration(cfg, bind_event_detection=bind_event_detection)
         recipe = parse_recipe(value.get("recipe", STANDARD_RECIPE))
         raw_videos = _sequence(value["video_paths"], name="video_paths") if bind_inputs else ()
@@ -566,6 +567,8 @@ class PipelineRuntimeConfig:
         ball_method = cast(str, ball_section["method"])
         if ball_method not in {"model", "gpt_annotation"}:
             raise SemanticConfigurationError("ball_detection.method must be model/gpt_annotation")
+        if not bind_ball_detection and ball_section["enabled"]:
+            raise SemanticConfigurationError("Set ball_detection.enabled=false to omit ball detection")
         direct = _mapping(value["direct_annotation"], name="direct_annotation")
         direct_config = None
         if ball_method == "gpt_annotation":
@@ -592,7 +595,7 @@ class PipelineRuntimeConfig:
         else:
             if any(direct[k] is not None for k in ("request", "request_sha256", "bundle", "bundle_sha256")) or direct["publish_dataset"] or direct["resume"] != "workflow":
                 raise SemanticConfigurationError("Direct annotation options require ball_detection.method=gpt_annotation")
-            if evidence_kind(court_side) == "player" and not ball_section["enabled"]:
+            if not bind_ball_detection or (evidence_kind(court_side) == "player" and not ball_section["enabled"]):
                 ball_config = None
             else:
                 if ball_section["checkpoint"] is None:

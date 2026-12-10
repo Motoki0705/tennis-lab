@@ -2,38 +2,21 @@
 
 ## 開発用 PostgreSQL 17
 
-リポジトリルートで Docker、`jq`、`/usr/bin/time`、`uv.lock` で同期した `.venv` を使います。FastAPI、uvicorn、SQLAlchemy、psycopg、Alembic は既存の依存に含まれています。共有 `.venv` で不足する場合は、`uv pip install --target` で同じ版を作業用ディレクトリに置き、`PYTHONPATH` に追加できます。
-
-試合ディレクトリには、採用済みの再構成、試合単位の `manifest.json` と `SHA256SUMS`、人手注釈とAI注釈が必要です。選手観測は試合内の再構成と `match_default` の連結から構築時に生成します。
-```bash
-export MATCH_DIRECTORY="$PWD/data/tennis_multiview/matches/match_001"
-export OUT="$PWD/outputs/tennis-web-match"
-export TENNIS_WEB_DB_CONTAINER=tennis-web-match-local
-export TENNIS_WEB_DB_OWNER=local-dev
-export TENNIS_WEB_DB_VOLUME="${TENNIS_WEB_DB_CONTAINER}-pgdata"
-export TENNIS_WEB_DB_PORT=55611
-owner_label="org.tennis-lab.tennis-web.owner=$TENNIS_WEB_DB_OWNER"
-docker volume create --label "$owner_label" "$TENNIS_WEB_DB_VOLUME"
-docker run --detach --rm --name "$TENNIS_WEB_DB_CONTAINER" --network bridge \
-  --label "$owner_label" --publish "127.0.0.1:$TENNIS_WEB_DB_PORT:5432" \
-  --mount "type=volume,source=$TENNIS_WEB_DB_VOLUME,target=/var/lib/postgresql/data" \
-  --env POSTGRES_DB=tennis_web_dev --env POSTGRES_USER=tennis_web_builder \
-  --env POSTGRES_PASSWORD=tennis_web_builder postgres:17
-```
-
-担当ごとに名前、所有者ラベル、専用ボリューム、空いているポートを選びます。初期化前に、コンテナ名、コンテナとボリュームの所有者ラベル、マウント、公開ポート、接続先のクラスタを照合します。共有の `tennis-web-dev` と研究用の `tennis-lab-3523-pg` は拒否します。
-
-`FACT_POLICY` に対象の `reviewed_sequence` 集計用の監査済み方針を指定します。`--prepare` を付けると入力のDB保存まで実行し、統計を生成する前に止まります。
+[目録から統計を作る手順](../../tennis_scene/analytics/README.md#build-statistics-from-a-published-match)を使います。
+Web の構築では `--database keep` と、監査済み方針の `--fact-policy FILE` または `--derive-fact-policy` を指定します。
+`STATISTICS_ROOT` は統計の出力先です。次の値を API の設定と観測ファイルの登録に使います。
 
 ```bash
-.venv/bin/python -m src.tennis_scene.match_manifest verify "$MATCH_DIRECTORY"
-export FACT_POLICY="$PWD/outputs/reviewed_sequence-policy.json"
-bash src/tennis_web/deployment/build-match.sh "$MATCH_DIRECTORY"
+export OUT="$STATISTICS_ROOT/reviewed_sequence"
+export TENNIS_WEB_DB_CONTAINER=$(jq -er .container "$OUT/database.json")
+export TENNIS_WEB_DB_PORT=$(jq -er .port "$OUT/database.json")
 ```
 
-構築では analytics の Alembic を `head` まで適用します。採用中のシーンと自動連結を照合して `bounded_single_point` を取り込み、打者、幾何、選手ID、局面別の選手位置を保存します。終了原因は人がレビューまたは修正した高信頼度のラベルを使います。勝者は同じ点に照合した採点台帳の確定値です。 [analytics の入力契約](../../tennis_scene/analytics/README.md#bind-reviewed-outcomes-to-a-bounded-sequence)
-
-`OUT` に各段階のJSON、所要秒数、実行時のGit HEAD、`player-observations.json` を保存します。専用DBを停止するときは `docker stop "$TENNIS_WEB_DB_CONTAINER"` を使います。ボリュームは次回の起動に使えます。
+Docker、`jq`、`uv.lock` で同期した `.venv` が必要です。既存の専用開発DBへ取り込む場合は
+`build-match.sh MATCH_DIRECTORY [--prepare]` も使えます。`OUT`、
+`TENNIS_WEB_DB_{CONTAINER,OWNER,VOLUME,PORT}` と `FACT_POLICY` を指定します。
+`--prepare` は分析用の入力をDBへ保存する入口です。この場合の `FACT_POLICY` は省略できます。
+共有DB名を拒否し、所有者ラベル・ボリューム・ループバックポート・接続先クラスタを照合します。
 
 ## ローカル API
 

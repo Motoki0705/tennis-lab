@@ -20,6 +20,8 @@ from kg_registry import load_tasks
 from kg_schema import TASK_RE, http_url, nonempty_text
 
 PAPER_RE = re.compile(r"^paper-[1-9][0-9]{3}-[a-z0-9]+(?:-[a-z0-9]+)*$")
+PAPER_TIERS = ("human", "unverified")
+DEFAULT_PAPER_TIER = "human"
 
 
 def papers_dir() -> Path:
@@ -27,20 +29,43 @@ def papers_dir() -> Path:
     return directory.parent / "Papers"
 
 
+def paper_tier(path: Path) -> str:
+    """Return the storage tier directory name ('human' or 'unverified') for a paper.md path."""
+    return path.parent.parent.name
+
+
 def load_papers() -> list[Node]:
     directory = papers_dir()
     if directory.is_symlink():
         raise ValueError(f"{directory}: symlinks are not allowed")
-    for path in sorted(directory.iterdir()) if directory.exists() else []:
+    if not directory.exists():
+        return []
+    if not directory.is_dir():
+        raise ValueError(f"{directory}: expected Papers directory")
+    papers: list[Node] = []
+    seen_tiers: dict[str, Path] = {}
+    for path in sorted(directory.iterdir()):
         if path.name == "README.md" and path.is_file() and not path.is_symlink():
             continue
-        if path.is_symlink() or not path.is_dir() or not PAPER_RE.fullmatch(path.name):
-            raise ValueError(f"{path}: expected Papers/paper-YYYY-slug/ directory")
-        if not (path / "paper.md").is_file():
-            raise ValueError(f"{path}: missing paper.md")
-        if any(p.name != "paper.md" or p.is_symlink() or not p.is_file() for p in path.iterdir()):
-            raise ValueError(f"{path}: only regular paper.md is allowed")
-    return [parse_node(p) for p in sorted(directory.glob("*/paper.md"))]
+        if path.is_symlink() or not path.is_dir() or path.name not in PAPER_TIERS:
+            raise ValueError(f"{path}: expected Papers/human/ or Papers/unverified/ directory")
+        seen_tiers[path.name] = path
+    for tier in PAPER_TIERS:
+        tier_dir = seen_tiers.get(tier)
+        if tier_dir is None:
+            continue
+        for entry in sorted(tier_dir.iterdir()):
+            if entry.name == "README.md" and entry.is_file() and not entry.is_symlink():
+                continue
+            if entry.is_symlink() or not entry.is_dir() or not PAPER_RE.fullmatch(entry.name):
+                raise ValueError(f"{entry}: expected Papers/{tier}/paper-YYYY-slug/ directory")
+            note = entry / "paper.md"
+            if not note.is_file() or note.is_symlink():
+                raise ValueError(f"{entry}: missing paper.md")
+            if any(p.name != "paper.md" or p.is_symlink() or not p.is_file() for p in entry.iterdir()):
+                raise ValueError(f"{entry}: only regular paper.md is allowed")
+            papers.append(parse_node(note))
+    return papers
 
 
 def validate_papers(nodes: list[Node], papers: list[Node] | None = None) -> ValidationResult:
@@ -51,8 +76,8 @@ def validate_papers(nodes: list[Node], papers: list[Node] | None = None) -> Vali
     for paper in papers:
         meta = paper.meta
         loc = str(paper.path)
-        if not PAPER_RE.fullmatch(paper.id) or paper.id != paper.path.parent.name:
-            result.errors.append(f"{loc}: expected Papers/paper-YYYY-slug/paper.md")
+        if paper_tier(paper.path) not in PAPER_TIERS or not PAPER_RE.fullmatch(paper.id) or paper.id != paper.path.parent.name:
+            result.errors.append(f"{loc}: expected Papers/<human|unverified>/paper-YYYY-slug/paper.md")
         if paper.id in known:
             result.errors.append(f"{loc}: duplicate paper id")
         known.add(paper.id)
@@ -199,7 +224,7 @@ def main() -> None:
         errors = validate_library(library, [*existing, prospective])
         if errors:
             raise ValueError("; ".join(errors))
-        target = papers_dir() / args.id
+        target = papers_dir() / DEFAULT_PAPER_TIER / args.id
         meta: dict[str, Any] = dict(id=args.id, type="paper", title=title, year=int(args.id.split("-")[1]), authors=authors, tasks=args.tasks, source=source, summary=summary, reason=reason, external_ids=values)
         target.mkdir(parents=True, exist_ok=False)
         try:

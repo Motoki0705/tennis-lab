@@ -21,8 +21,12 @@ knowledge/
     synthetic_data_generation/...
     <task>/000002-group-<slug>.md
   Papers/
-    paper-2024-gvhmr/
-      paper.md                       # 人間が採録した論文の書誌・要約・採録理由・読解
+    human/                           # 人間が採録を承認した論文（新規登録の既定）
+      paper-YYYY-slug/
+        paper.md                     # 書誌・要約・採録理由・読解
+    unverified/                      # 人間の明示承認を経ずに登録された既存論文の隔離領域
+      paper-2024-gvhmr/
+        paper.md
   citation_map/                      # 探索した文献。Papersへの登録とは独立
     papers/cite-<identity digest>.md  # 文献・参考文献ごとの判断（未読の参照先も含む）
     searches/search-<slug>.md         # 探索条件と世代・問題箇所への参照

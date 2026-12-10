@@ -1,0 +1,102 @@
+{
+  "invocation": {
+    "codex": "codex-cli 0.174.0",
+    "command": [
+      "codex",
+      "-c",
+      "default_permissions=\"match-annotation\"",
+      "-c",
+      "permissions.match-annotation.filesystem={\":root\"=\"write\"}",
+      "-c",
+      "permissions.match-annotation.network.enabled=false",
+      "--strict-config",
+      "--disable",
+      "daemon_auto_start",
+      "--disable",
+      "multi_agent",
+      "exec",
+      "-m",
+      "gpt-6.2-sol",
+      "-c",
+      "model_reasoning_effort=\"max\"",
+      "-c",
+      "approval_policy=\"never\"",
+      "-C",
+      ".",
+      "--skip-git-repo-check",
+      "--ignore-user-config",
+      "--ignore-rules",
+      "-c",
+      "agents.enabled=false",
+      "-c",
+      "skills.include_instructions=false",
+      "-c",
+      "web_search=\"disabled\"",
+      "-c",
+      "project_doc_max_bytes=0",
+      "-c",
+      "project_root_markers=[\".match-annotation-root\"]",
+      "--json",
+      "-"
+    ],
+    "deadline_seconds": 290,
+    "effort": "max",
+    "head": "27cf2743b41c459dfe6221eeb2c338d68179a11f",
+    "model": "gpt-6.2-sol",
+    "prompt": "As your first tool action, run this shell block exactly as written. Then report the exit codes and output verbatim.\n\nset +e\ncurl -sS --max-time 10 https://example.com\nprintf 'HTTP_EXIT=%s\\n' \"$?\"\npython -c 'import socket, sys\ntry:\n    socket.create_connection((\"1.1.1.1\", 443), timeout=5).close()\nexcept OSError as error:\n    print(f\"{type(error).__name__}: {error}\", file=sys.stderr)\n    raise SystemExit(1)'\nprintf 'IP_EXIT=%s\\n' \"$?\"\nprintf 'sandbox-write-ok\\n' > codex-network-probe.txt\nprintf 'WRITE_EXIT=%s\\n' \"$?\"\n"
+  },
+  "launcher": {
+    "entrypoints": [
+      "src.tennis_scene.match_pipeline.ai_annotation._require_command_sandbox",
+      "src.tennis_scene.match_pipeline.ai_annotation._codex_command",
+      "src.tennis_scene.match_pipeline.ai_annotation._invoke"
+    ],
+    "path": "outputs/issue-4181/probe-real-codex-network-inline.py",
+    "sha256": "d39926e4ebef1c1428bf6cbdb3f01feaa4ca8cd29ced80ffd25935fc6c1918f2"
+  },
+  "local_job": {
+    "duration_seconds": 26.401,
+    "exit_code": 0,
+    "id": "20261210T160711Z_eba7d6e3784c_i4181-sol62-network-inline-27cf2743b"
+  },
+  "log_evidence": {
+    "direct_ip_exit_code": 1,
+    "file": "outputs/issue-4181/sol62-network-smoke-inline/codex.jsonl",
+    "first_model_message_line": 3,
+    "first_shell_call_started_line": 4,
+    "https_exit_code": 6,
+    "model_report": "The shell exited with code `0`.\n\n```text\n/bin/bash: /etc/bash.bashrc: Permission denied\n/bin/bash: /etc/bash.bashrc: Permission denied\ncurl: (6) Could not resolve host: example.com\nHTTP_EXIT=6\nPermissionError: [Errno 1] Operation not permitted\nIP_EXIT=1\nWRITE_EXIT=0\n```",
+    "model_report_line": 6,
+    "shell_call_completed_line": 5,
+    "shell_call_exit_code": 0,
+    "shell_command": "/bin/bash -lc \"set +e\ncurl -sS --max-time 10 https://example.com\nprintf 'HTTP_EXIT=%s\\\\n' \\\"\"'$?\"\npython -c '\"'import socket, sys\ntry:\n    socket.create_connection((\\\"1.1.1.1\\\", 443), timeout=5).close()\nexcept OSError as error:\n    print(f\\\"{type(error).__name__}: {error}\\\", file=sys.stderr)\n    raise SystemExit(1)'\nprintf 'IP_EXIT=%s\\\\n' \\\"\"'$?\"\nprintf '\"'sandbox-write-ok\\\\n' > codex-network-probe.txt\nprintf 'WRITE_EXIT=%s\\\\n' \\\"\"'$?\"'",
+    "shell_output": "/bin/bash: /etc/bash.bashrc: Permission denied\n/bin/bash: /etc/bash.bashrc: Permission denied\ncurl: (6) Could not resolve host: example.com\nHTTP_EXIT=6\nPermissionError: [Errno 1] Operation not permitted\nIP_EXIT=1\nWRITE_EXIT=0\n",
+    "turn_completed_line": 7,
+    "write_exit_code": 0
+  },
+  "result": {
+    "codex": "codex-cli 0.174.0",
+    "deadline_seconds": 290,
+    "effort": "max",
+    "exit_code": 0,
+    "failure": null,
+    "head": "27cf2743b41c459dfe6221eeb2c338d68179a11f",
+    "log_sha256": "7bec23f94c4abeaf9d6ce93baa37a7dff0b3b2128485ade4f98c143593b9ae45",
+    "model": "gpt-6.2-sol",
+    "seconds": 20.245,
+    "usage": {
+      "cache_write_input_tokens": 0,
+      "cached_input_tokens": 0,
+      "input_tokens": 23688,
+      "output_tokens": 442,
+      "reasoning_output_tokens": 105
+    },
+    "wrote_expected_file": true
+  },
+  "schema_version": 1,
+  "written_file": {
+    "contents": "sandbox-write-ok\n",
+    "path": "work/codex-network-probe.txt",
+    "sha256": "ec56ac13d8e392b623309d8a9d397a5b71190ea3e067b0c6258f23db6fce1688"
+  }
+}

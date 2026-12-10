@@ -154,7 +154,10 @@ class FrozenInputs:
                 )
                 scene = observed.hitter_scene()
                 mask = observed.arrays["player_smpl_valid"]
-                if mask.shape != (4, observed.frames) or mask.dtype != np.bool_:
+                if (
+                    mask.shape != scene.players.valid.shape[:2]
+                    or mask.dtype != np.bool_
+                ):
                     raise ValueError(f"{clip.clip_id}: invalid body-placement mask")
                 placed = mask
             else:
@@ -169,29 +172,30 @@ class FrozenInputs:
                     ),
                 )
                 arrays = observed.arrays
-                shape = (4, observed.frames, len(PLAYER_LANDMARKS))
-                positions: NDArray[np.float32] = np.zeros((*shape, 3), dtype=np.float32)
-                valid: NDArray[np.bool_] = np.zeros(shape, dtype=np.bool_)
                 roots = arrays["player_position"]
                 root_mask = arrays["player_valid"]
+                ids = arrays["player_track_ids"]
                 if (
-                    roots.shape != (*shape[:2], 3)
+                    roots.shape[1:] != (observed.frames, 3)
                     or roots.dtype != np.float32
-                    or root_mask.shape != shape[:2]
+                    or root_mask.shape != roots.shape[:2]
                     or root_mask.dtype != np.bool_
                 ):
                     raise ValueError(f"{clip.clip_id}: invalid player root arrays")
+                shape = (*roots.shape[:2], len(PLAYER_LANDMARKS))
+                positions: NDArray[np.float32] = np.zeros((*shape, 3), dtype=np.float32)
+                valid: NDArray[np.bool_] = np.zeros(shape, dtype=np.bool_)
                 positions[:, :, 0] = roots
                 valid[:, :, 0] = root_mask
                 scene = HitterScene(
                     arrays["ball_3d"],
                     arrays["ball_3d_valid"],
-                    PlayerEvidence(positions, valid, arrays["player_track_ids"]),
+                    PlayerEvidence(positions, valid, ids),
                     observed.fps,
                 )
             ids = scene.players.track_ids
-            if ids is None or len(ids) != 4:
-                raise ValueError(f"{clip.clip_id}: invalid doubles P axis")
+            if ids is None or len(ids) not in (2, 4):
+                raise ValueError(f"{clip.clip_id}: expected a singles or doubles P axis")
             yield FrozenWindow(
                 clip,
                 scene,

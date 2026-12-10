@@ -1,0 +1,75 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "3a22dfdb2b5eb3ae7b15fb9fa7cd04016efd6376d92c2eb968feec2d141a1314",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/4033"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "1c4a2aaab38e4f20949186b339782a67",
+          "instruction": "Execute parent.delegate",
+          "operation": "continue_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/4033"
+        }
+      ],
+      "reason": "# #4033 続き: clip_002 の選手対応が未決になる原因の切り分け（GPU・Codexなし）\n\n## 目的\n\n先頭3クリップの通し実行は、`upstream_scenes` 段の `clip_002` で `AssociationUndecided(AMBIGUOUS_PLAYERS)`（Identity 1: 990フレーム、player identity 4: 1514フレーム、`src/tasks/player_association/association/associate.py` の `max_runner_up_ratio` 判定）になった。人のスコアが連続する最小の組は `clip_000`〜`clip_002` なので、このクリップが通らない限り、レビュー済みモードの実データ確認へ進めない。原因を事実で確定し、最小で正しい直し方の選択肢を返す。\n\n親が確認済みの事実:\n\n- 既存 `data/tennis_multiview/matches/match_001` の `clip_002` は完成しており、`multiview_tracking` の選抜は4人とも `selected`（コート内 1516/1516/1516/1441 フレーム）で、コート内に200フレームを超える5人目はいない。\n- 失敗したのは多視点追跡（`tracking/clip_002` は完了）ではなく、`build_upstream_scenes` が `scene_assembly` を目標に実行する標準経路の中の、カメラ別追跡とカメラ間対応である。\n- #3786 の全工程実行（`clip_000`[local path]`clip_001`[local path]`clip_033`、共有コートはこの3本から推定）は同じ段を通過している。\n\n## 調べること（保持した作業ディレクトリと完了済み11段を再利用する。新しいGPU実行とCodexは使わない）\n\n1. **Identity 1 の正体**: どのカメラのどの追跡片か、出現する時間範囲、コート上の位置。実在の5人目（審判・ボールパーソンなど）がプレー領域に入っているのか、選手4人の誰かの追跡片が統合されなかったものか。後者なら、統合されなかった理由（同一カメラ重複の禁止、幾何スコア、外見スコア、足元点の有無）を診断値で示す。必要なら該当フレームの画像を数枚、作業ディレクトリに保存して確認する（公開記録に個人名・顔の分かる画像は載せない）。\n2. **既存 `match_001` との差の原因**: 入力の差か、コードの差か。少なくとも次を比べる。\n   - 共有コート（今回は3クリップから推定、既存は試合全体）と `clip_002` のカメラ校正の差。足元点のコート座標がどれだけずれるか。\n   - カメラ別の人物検出・追跡の差。\n   - 既存の `clip_002` が作られた時点から、選手対応・追跡・その設定に入った変更（`git log` で該当ファイルを確認）。\n   可能なら、既存 `match_001` 側の入力（校正）で同じ対応を計算し、通るかどうかを確かめる。\n3. **この対応結果の使われ方**: 最終の公開シーン（多視点追跡で選手を置き換えた後）と目録・統計のどこが、`upstream_scenes` のカメラ間対応の結果に依存しているか。依存が無い、または一部だけなら、その範囲をコードの行で示す。\n4. **同種の失敗の広がり**（安く分かる範囲で）: 既存 `match_001` の他クリップで同じ判定が未決になりそうかを、保存済みの成果物から見積もれるなら示す。見積もれないなら「不明」と書く。\n\n## 返すもの\n\n- 上の1〜4の事実（根拠のファイル・行・数値つき）。\n- 直し方の選択肢と、それぞれの影響範囲・リスク・追加の実行費用（再実行が必要な段と所要）。推奨を1つ。\n- 共有モジュール（`src/tasks/player_association`、`src/tasks/person_tracking`、標準パイプラインの構成）のしきい値や判定は、このターンでは変更しない。静かな回避（未決を握りつぶす、しきい値を根拠なく緩める）は不可。入口（`src/tennis_scene/match_pipeline`）側だけで完結し、挙動が一意で、根拠が1〜3で確定した修正に限り、実装してテストを付けてよい。その場合も、実データの再実行はキューに積まず、親へ返す。\n- 記録は `knowledge/runs/run-i4033-continuous-match/` に追記する（個人名、ホーム配下の絶対パスは書かない）。\n- 結果は `needs_parent` で返す。\n\n## 補足\n\n- 記録PR #4127 のノード番号（000222、000223）は、記録PR #4101（000222〜000230）と重なっている。#4101 が先にマージされる前提で、#4127 側を後で振り直す。このターンで振り直さなくてよい。\n- ジョブIDを `PARENT_RESULT` に書く場合は、表示された文字列をそのまま写す。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "0c61c033269e47fabeadfc251bf57108",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=49df68cc8dd24878500874ef8ce53097bf192c8202df69935a8c9c9f60c1b6a4; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "90878091346f47e4b8de3877815e15b8",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "c30748d60e404bc791389bba4903fdb7",
+      "delegation": {
+        "key": "d-4b1133feeed04868bfe1c480109e9c23",
+        "turn": 12
+      },
+      "issue": 4033,
+      "parent": 3780,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-09T19:34:56.668312+00:00"
+      },
+      "recorded_at": "2026-12-09T19:34:56.668349+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {
+      "posix": 2
+    },
+    "replacements": 2,
+    "version": 2
+  }
+}
