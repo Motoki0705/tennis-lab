@@ -1,0 +1,70 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "65347090699a4d3ed647d0b0e93da9f9a8fe3a0db0fd5d60f980eb0b951e2363",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/4068"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "741d7884d693418c87017cf6b989df49",
+          "instruction": "Execute parent.delegate",
+          "operation": "start_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/4068"
+        }
+      ],
+      "reason": "C3とC4が使う登録簿APIと重みを先に固定する",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "6fb83ba793064bbea4248589a157a4af",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=7dc87907a38fcbe158147fa2df0cd112f6947a62de6d28f090020c9b9d2951c8; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "162ad8a0d282499d8e4c6dbeeaf8b00d",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "33427d4d6c31476182ae9e4446d7468d",
+      "delegation": null,
+      "issue": 4068,
+      "parent": 3911,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-09T13:27:10.728012+00:00"
+      },
+      "recorded_at": "2026-12-09T13:27:10.728033+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

@@ -237,6 +237,7 @@ def _run(
                 {
                     "models": model_settings,
                     "dino_extension_sha256": dual_sha256(Path(extension)),
+                    "players_per_side": args.players_per_side,
                 }
             ),
             "export": {

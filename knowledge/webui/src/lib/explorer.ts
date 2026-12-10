@@ -1,4 +1,4 @@
-import type { KnowledgeNode } from "./types";
+import type { KnowledgeNode, Paper, PaperTier } from "./types";
 
 export interface Filters {
   task: string;
@@ -8,6 +8,7 @@ export interface Filters {
   tag: string;
   issue: string;
   paper: string;
+  paperTier: string;
   order: string;
 }
 export const EMPTY_FILTERS: Filters = {
@@ -18,6 +19,7 @@ export const EMPTY_FILTERS: Filters = {
   tag: "",
   issue: "",
   paper: "",
+  paperTier: "",
   order: "newest",
 };
 /** Conditions that narrow the node set; `order` only sorts it. */
@@ -31,6 +33,11 @@ export const FILTER_KEYS = [
   "paper",
 ] as const;
 export type FilterKey = (typeof FILTER_KEYS)[number];
+/** Conditions that narrow the Papers list. */
+export const PAPER_FILTER_KEYS = ["task", "query", "paperTier"] as const;
+export type PaperFilterKey = (typeof PAPER_FILTER_KEYS)[number];
+export type AnyFilterKey = FilterKey | PaperFilterKey;
+export const PAPER_TIER_ORDER: readonly PaperTier[] = ["human", "unverified"];
 /** Exact-match conditions whose candidate values come from node metadata. */
 export type FacetKey = "status" | "provider" | "tag" | "issue" | "paper";
 
@@ -165,6 +172,33 @@ export function metricsCsv(nodes: KnowledgeNode[]): string {
   ]
     .map((row) => row.map(cell).join(","))
     .join("\r\n");
+}
+
+export function filterPapers(
+  papers: Paper[],
+  filters: Pick<Filters, "task" | "query" | "paperTier">,
+): Paper[] {
+  const query = filters.query.toLowerCase();
+  return papers.filter(
+    (p) =>
+      (!filters.task || p.tasks.includes(filters.task)) &&
+      (!filters.paperTier || p.tier === filters.paperTier) &&
+      `${p.title} ${p.authors.join(" ")} ${p.id}`.toLowerCase().includes(query),
+  );
+}
+
+export function paperTierCounts(
+  papers: Paper[],
+  filters: Pick<Filters, "task" | "query">,
+): { total: number; counts: Record<PaperTier, number> } {
+  const base = filterPapers(papers, {
+    task: filters.task,
+    query: filters.query,
+    paperTier: "",
+  });
+  const counts: Record<PaperTier, number> = { human: 0, unverified: 0 };
+  for (const paper of base) counts[paper.tier] += 1;
+  return { total: base.length, counts };
 }
 
 /** Preserve structured measurements and booleans at every display/export boundary. */

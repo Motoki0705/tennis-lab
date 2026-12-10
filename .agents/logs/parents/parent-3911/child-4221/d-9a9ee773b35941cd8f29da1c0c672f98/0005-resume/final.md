@@ -1,0 +1,9 @@
+#4221 の実装と受入検証が完了しました。[PR #4228](https://github.com/Motoki0705/tennis-lab/pull/4228)
+
+- 登録簿の4,197件が選択画面と一致しました。12月10日に Open WebUI と vLLM の実機で、明治の2カメラと Web テニスの1カメラを比較しました。[選択画面](https://github.com/Motoki0705/tennis-lab/blob/b7405badf42c79dc75130efb24b4edf02beed58d/outputs/event_vlm/serving/issue-4221/gpu-check-2/meiji-picker-in-chat.png) · [明治の比較](https://github.com/Motoki0705/tennis-lab/blob/b7405badf42c79dc75130efb24b4edf02beed58d/outputs/event_vlm/serving/issue-4221/gpu-check-2/meiji-comparison.png) · [Web テニスの比較](https://github.com/Motoki0705/tennis-lab/blob/b7405badf42c79dc75130efb24b4edf02beed58d/outputs/event_vlm/serving/issue-4221/gpu-check-2/web-comparison.png)
+- 選択画面と旧フォームで同じイベントを送信し、M2実推論・M4リプレイの両方で入力SHA-256が一致しました。[要求ログ](https://github.com/Motoki0705/tennis-lab/blob/b7405badf42c79dc75130efb24b4edf02beed58d/outputs/event_vlm/serving/issue-4221/gpu-check-2/requests.jsonl)
+- 固定A1 8件すべてで、入力 token 列が既存 golden と一致しました。合成3・4カメラの配置テスト、関連85件、pre-commit、push 前の規約テスト272件も通過しました。[token 照合](https://github.com/Motoki0705/tennis-lab/blob/b7405badf42c79dc75130efb24b4edf02beed58d/outputs/event_vlm/serving/issue-4221/gpu-check-2/golden-token-report.json)
+
+Web テニスでは `free` 条件の適用を確認し、M2の回答は `invalid_json` として採点されました。チャット欄への直接入力は補足試験が通信待機で終了したため、`[local path]` の直接送信は gateway で確認しました。
+
+PARENT_RESULT {"schema_version":2,"state":"done","wait":null,"pr":4228,"head":"b7405badf42c79dc75130efb24b4edf02beed58d","verification":[{"status":"passed","summary":"登録簿4,197件と選択一覧が一致。導入済み環境を更新し、Open WebUIとvLLMで明治2カメラとWebテニス1カメラを撮影"},{"status":"passed","summary":"選択画面と旧フォームでM2実推論・M4リプレイの入力SHA-256が一致。固定A1 goldenのL1とL2は8件全件一致"},{"status":"passed","summary":"合成3・4カメラの配置とラベルを検証。関連85件、pre-commit、push前規約272件が通過"}]}

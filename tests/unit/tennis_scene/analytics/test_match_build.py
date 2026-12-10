@@ -37,6 +37,7 @@ from src.tennis_scene.point_outcomes import (
     read_match_point_outcomes,
     review_input_sha256,
 )
+from src.utils.checksum import dual_sha256
 from src.utils.io import write_json_atomic
 from tests.support.tennis_scene.analytics_identity import make_identity_fixture
 from tests.support.tennis_scene.analytics_ingest import make_ingest_fixture
@@ -235,6 +236,12 @@ def test_reviewed_http_save_continues_and_pins_completed_statistics(
     assert path.samefile(work_review)
     assert calls == ["audit"]
     assert json.loads((folder / "progress.json").read_bytes())["stages"]["outcome-gt"]["status"] == "waiting_for_input"
+    audit = folder / "ingest-audit.json"
+    before_review = audit.read_bytes()
+    assert (
+        json.loads(before_review)["input_hashes"]["match_sha256sums_sha256"]
+        == inventory.checksums_sha256
+    )
 
     run_server = uvicorn.Server.run
     servers: list[uvicorn.Server] = []
@@ -318,11 +325,14 @@ def test_reviewed_http_save_continues_and_pins_completed_statistics(
         "No new upgrade operations"
         in json.loads((folder / "schema.json").read_bytes())["stdout"]
     )
-
     result = json.loads(capsys.readouterr().out)
     assert result["status"] == "complete"
-    assert calls.count("audit") == 1
+    assert calls.count("audit") == 2
     assert calls[-3:] == ["positioning", "metrics", "remove-database"]
+    state = json.loads((folder / "progress.json").read_bytes())
+    new_checksums = json.loads(audit.read_bytes())["input_hashes"]["match_sha256sums_sha256"]
+    assert new_checksums == state["match"]["checksums_sha256"] == dual_sha256(match.checksums)
+    assert before_review != audit.read_bytes()
     receipt = folder / "statistics.json"
     report = json.loads(receipt.read_bytes())
     assert report["mode"] == "reviewed_sequence"
@@ -333,6 +343,20 @@ def test_reviewed_http_save_continues_and_pins_completed_statistics(
     assert report["fact_policy_selection"] == "strict"
     assert report["fact_policy_sha256"] is None
     verify_match_manifest(match.root)
+
+    # Reopen a completed receipt produced by the old resume path, which pinned
+    # the pre-review audit even after rebuilding the database with the new review.
+    audit.write_bytes(before_review)
+    state["stages"]["ingest-audit"]["sha256"][audit.name] = dual_sha256(audit)
+    write_json_atomic(folder / "progress.json", state)
+    commands = (folder / "commands.sh").read_bytes()
+    calls.clear()
+    assert build_match_analytics(
+        match.root, output, choice=strict, database_lifetime="cleanup"
+    ) == result
+    assert calls == ["audit"]
+    assert json.loads(audit.read_bytes())["input_hashes"]["match_sha256sums_sha256"] == new_checksums
+    assert (folder / "commands.sh").read_bytes().startswith(commands)
 
     calls.clear()
     assert (
@@ -496,6 +520,26 @@ def test_analytics_refuses_mutated_match_files_before_resuming(
         build_match_analytics(
             match.root, output, choice=strict, database_lifetime="cleanup"
         )
+    assert not calls
+
+
+def test_first_annotated_build_refuses_replaced_synchronized_media(
+    match: MatchLayout,
+    tmp_path: Path,
+    calls: list[str],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    output = tmp_path / "statistics"
+    media = match.clip_video("clip_009", "cam0")
+    media.write_bytes(b"replacement synchronized video")
+    argv = [
+        "match-build", "run", str(match.root), "--output", str(output),
+        "--mode", "annotated_sequence", "--database", "cleanup", "--strict",
+    ]
+    assert analytics_main(argv) == 1
+    error = capsys.readouterr().err
+    assert "clip_009: stale scene media or clip metadata" in error
+    assert not (output / "annotated_sequence" / "statistics.json").exists()
     assert not calls
 
 

@@ -1,0 +1,256 @@
+{
+  "annotated": {
+    "cell_status_counts": {
+      "complete": 183,
+      "partial": 138,
+      "unavailable": 2771
+    },
+    "clip_count": 3,
+    "clips_by_split": {
+      "test": 3
+    },
+    "contacts_resolved": 14,
+    "fact_policy_selection": "strict",
+    "fact_policy_sha256": null,
+    "geometry": 14,
+    "hitter_rejections": {},
+    "identities": 12,
+    "migration": "0018_nullable_gt_winner",
+    "mode": "annotated_sequence",
+    "nullable_winner_fields": 2,
+    "point_projection": [
+      {
+        "anchor_frame": 132,
+        "clip_id": "match_001/clip_000",
+        "has_point": true,
+        "hold_reason": null,
+        "same_point": true,
+        "split": "test",
+        "winner_confirmed": null,
+        "winner_hold_reason": "multiple_candidates"
+      },
+      {
+        "anchor_frame": 92,
+        "clip_id": "match_001/clip_001",
+        "has_point": true,
+        "hold_reason": null,
+        "same_point": true,
+        "split": "test",
+        "winner_confirmed": "B",
+        "winner_hold_reason": null
+      },
+      {
+        "anchor_frame": 107,
+        "clip_id": "match_001/clip_033",
+        "has_point": true,
+        "hold_reason": null,
+        "same_point": true,
+        "split": "test",
+        "winner_confirmed": null,
+        "winner_hold_reason": "multiple_candidates"
+      }
+    ],
+    "points": 3,
+    "positioning_reference": null,
+    "reference_outcomes": 0,
+    "reused_seconds": 5.631,
+    "seconds": 67.077,
+    "sequence_hold": null,
+    "shots": 14,
+    "snapshot_count": 3092,
+    "stages": {
+      "derive-policy": {
+        "status": "not_run"
+      },
+      "fact-audit": {
+        "status": "not_run"
+      },
+      "geometry": {
+        "seconds": 5.446,
+        "sha256": {
+          "geometry.json": "14d3737b6b65dae2e12f17b08b6bf4961fbead73185d2b431bd973f7cd32587c",
+          "geometry.seconds": "15965040808ecd3bd6cb46ac4187af2e528565e1230b28a9d5468c4ceed4da7f"
+        },
+        "status": "complete"
+      },
+      "hitter": {
+        "seconds": 6.806,
+        "sha256": {
+          "hitter.json": "b395368ebb9add795828e3c7191ab65e33e8342d90ed2c54756fa46db388e367",
+          "hitter.seconds": "a18fe4e22b367b4d1a5451717cf0a1d5398d0a5ec8b820e28fedfd55fcc00196"
+        },
+        "status": "complete"
+      },
+      "identity": {
+        "seconds": 5.231,
+        "sha256": {
+          "identity.json": "ee8c86f1eddac876809c37421236390ab2e157ded04637d06c828ad24ccd67d3",
+          "identity.seconds": "f6438c0e995b1ac2995199b27016d2684771b96c76cb33d2d38849d6d825a4e1"
+        },
+        "status": "complete"
+      },
+      "ingest": {
+        "seconds": 5.775,
+        "sha256": {
+          "ingest.json": "99d00595cfefff7e1e4b15fa5f5cecc5c62e4adf9151b2573402415384bb7bb1",
+          "ingest.seconds": "738b8670027360ede8a8d8f605a01eb573ec41388290b365804c03954b37675a",
+          "player-observations.json": "922da18ebb14f435020dbe2b5b28e7ef0ae94185cdd379569b4aa73bef2388db"
+        },
+        "status": "complete"
+      },
+      "ingest-audit": {
+        "seconds": 4.645,
+        "sha256": {
+          "ingest-audit.json": "6c0fdddd0fba5f423c38ff11fc6e76345af09e5f04a8bd9148ed183adc881bce",
+          "ingest-audit.seconds": "043f8a46d8ff9cd3f2bcf1031a825cae7776b80afdf57032f9f52331689135db"
+        },
+        "status": "complete"
+      },
+      "outcome-gt": {
+        "reason": "Annotation-only statistics use the observed sequence",
+        "status": "not_run"
+      },
+      "positioning": {
+        "status": "not_run"
+      },
+      "schema": {
+        "seconds": 5.12,
+        "sha256": {
+          "schema.json": "832281d1631713f137e48075a19e8f875f6c97a1f076ac2f7f43d6e078003345",
+          "schema.seconds": "cd6850574c4683a8b1615c89a73ed5b29d97a0c064e2e5c202d6bb6d606fdd7f"
+        },
+        "status": "complete"
+      },
+      "statistics": {
+        "seconds": 12.2,
+        "sha256": {
+          "statistics.json": "62a5d7f3d4883f15ba4e6315d877de64a944519433e3bc922cb5faa194ac87d1",
+          "statistics.seconds": "d5dc0a9882fa24527ff7c4d12c25bc9759cdeed1e56193b159037e0406884b70"
+        },
+        "status": "complete"
+      },
+      "upgrade": {
+        "seconds": 5.467,
+        "sha256": {
+          "upgrade.json": "c42610842068df6d14645d3661c7c1e7af273324e1ebce2a6341e5c96efb2207",
+          "upgrade.seconds": "93d07611c880b39d73c085d098d44405f84ea06479dbd19312117c6448875c5b"
+        },
+        "status": "complete"
+      }
+    },
+    "statistics_sha256": "62a5d7f3d4883f15ba4e6315d877de64a944519433e3bc922cb5faa194ac87d1",
+    "statistics_version": "analytics_statistics.v19",
+    "status": "complete"
+  },
+  "clip_count": 3,
+  "evidence_review_input": [
+    {
+      "clip_id": "match_001/clip_000",
+      "review_source": "ai_draft",
+      "same_point_key": true,
+      "same_review_input": false
+    },
+    {
+      "clip_id": "match_001/clip_001",
+      "review_source": "human_reviewed",
+      "same_point_key": true,
+      "same_review_input": false
+    },
+    {
+      "clip_id": "match_001/clip_033",
+      "review_source": "human_reviewed",
+      "same_point_key": true,
+      "same_review_input": false
+    }
+  ],
+  "head": "42a9d4ebb6d585837d5dd2634d38a3ea2cb24f56",
+  "reconstruction_head": "f312ea206473d4c8aaac9c60bd28cdd54940d5ae",
+  "reviewed": {
+    "ingest_audit_sha256": "6c0fdddd0fba5f423c38ff11fc6e76345af09e5f04a8bd9148ed183adc881bce",
+    "mode": "reviewed_sequence",
+    "reason": "clip_033: score chain or server order disagrees with the previous point",
+    "reason_code": "human_score_chain_mismatch",
+    "resume": "Confirm the intervening points and the score and server order in Human Annotation. Publish the corrected inputs to a new match and use a new statistics output.",
+    "seconds": 113.149,
+    "stage": "outcome-gt",
+    "stages": {
+      "derive-policy": {
+        "status": "not_run"
+      },
+      "fact-audit": {
+        "status": "not_run"
+      },
+      "geometry": {
+        "seconds": 5.839,
+        "sha256": {
+          "geometry.json": "14d3737b6b65dae2e12f17b08b6bf4961fbead73185d2b431bd973f7cd32587c",
+          "geometry.seconds": "134794070824ace87e24dd4fb9c40d6173f1e32cf7fac044a5bdb9731d36dbf0"
+        },
+        "status": "complete"
+      },
+      "hitter": {
+        "seconds": 7.499,
+        "sha256": {
+          "hitter.json": "b395368ebb9add795828e3c7191ab65e33e8342d90ed2c54756fa46db388e367",
+          "hitter.seconds": "090e1e1f72d7a8dcd8dba843bf8252fb469c815ee0c913a8a0a009404e7d84a5"
+        },
+        "status": "complete"
+      },
+      "identity": {
+        "seconds": 5.389,
+        "sha256": {
+          "identity.json": "ee8c86f1eddac876809c37421236390ab2e157ded04637d06c828ad24ccd67d3",
+          "identity.seconds": "30abe03cae3ae7d305da97111d07b5f6ddd84b768f2fefa5fb1d86615059ca70"
+        },
+        "status": "complete"
+      },
+      "ingest": {
+        "seconds": 5.833,
+        "sha256": {
+          "ingest.json": "99d00595cfefff7e1e4b15fa5f5cecc5c62e4adf9151b2573402415384bb7bb1",
+          "ingest.seconds": "9e73b3b5a35f5c369f77a5f44906433803d51587fa66a15ebe09eaf51902a076",
+          "player-observations.json": "922da18ebb14f435020dbe2b5b28e7ef0ae94185cdd379569b4aa73bef2388db"
+        },
+        "status": "complete"
+      },
+      "ingest-audit": {
+        "seconds": 5.415,
+        "sha256": {
+          "ingest-audit.json": "6c0fdddd0fba5f423c38ff11fc6e76345af09e5f04a8bd9148ed183adc881bce",
+          "ingest-audit.seconds": "031a1709ce5f67e6ad9c0df8648cd944494901fd58fe8bd1dbfbc11efcac5f3f"
+        },
+        "status": "complete"
+      },
+      "outcome-gt": {
+        "reason": "clip_033: score chain or server order disagrees with the previous point",
+        "resume": "Confirm the intervening points and the score and server order in Human Annotation. Publish the corrected inputs to a new match and use a new statistics output.",
+        "status": "waiting_for_input"
+      },
+      "positioning": {
+        "status": "not_run"
+      },
+      "schema": {
+        "seconds": 4.965,
+        "sha256": {
+          "schema.json": "832281d1631713f137e48075a19e8f875f6c97a1f076ac2f7f43d6e078003345",
+          "schema.seconds": "46a86f338780214803c1da92f18307aee82306b6a6d9ebfc44159edbef6655f0"
+        },
+        "status": "complete"
+      },
+      "statistics": {
+        "status": "not_run"
+      },
+      "upgrade": {
+        "seconds": 5.393,
+        "sha256": {
+          "upgrade.json": "c42610842068df6d14645d3661c7c1e7af273324e1ebce2a6341e5c96efb2207",
+          "upgrade.seconds": "a993b2b73c0de7022fb1888755d5f98e60a0098c08f63d8e243057ac27168ebd"
+        },
+        "status": "complete"
+      }
+    },
+    "status": "waiting_for_input"
+  },
+  "source_checksums": "3c04f7983885d7fb88faa538042fe69072343aef8929b53a3a18f0bf24194984",
+  "source_manifest": "b6a76bb38d799e35e2c32194d606df947f5c7d4972333670bcb72799771e74c2"
+}

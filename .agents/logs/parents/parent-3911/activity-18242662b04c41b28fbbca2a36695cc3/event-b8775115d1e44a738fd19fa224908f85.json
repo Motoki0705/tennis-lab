@@ -1,0 +1,72 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "95b8f455e32659c9ed0dfbd80fe7f6eb4fc6f69c8fce481dd9dde4eabb36844f",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/4221"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "80c7725286b545129f63fd69bf86a24d",
+          "instruction": "Execute parent.delegate",
+          "operation": "start_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/4221"
+        }
+      ],
+      "reason": "Issue にない補足（担当親より）:\n\n- 期限: 12/12 中に実機のスクリーンショットまで揃えてほしい。12/13 に担当親が受入確認する。\n- 実装の手がかり（担当親が確認した事実で、方式は任せる）:\n  - Open WebUI 0.14 は、tool・action が返す HTMLResponse をチャット内に埋め込んで表示する。`open_webui/utils/actions.py` と `utils/middleware.py` の `process_tool_result` の Rich UI embeds を参照。\n  - 2・3・4カメラの配置規則は `src/tasks/event_vlm/camera_layout.py`（`layout_for_camera_count`・`compose_multiview_frame`・`describe_camera_layout`）にある。規則を再実装せず、これを使ってほしい。\n  - プレビューの MP4 は `src/tasks/event_vlm/serving/gateway/media.py` で作っている。\n- 実機確認の環境: #4069 のワーカーが作った Open WebUI 0.14 の venv と設定が `[local path]` にある（`open-webui/`、`gpu-retry/gateway.json`、`engine.json`）。再利用してよい。担当親が人間の試用に使った gateway と Open WebUI（ポート 8000・45881）は停止済みで、ポートは空いている。\n- training queue は 13:30 時点で別の親（#4181）の job が実行中と待機中にある。GPU job は queue に入れて順番を待ってよい。待ち時間が期限を危うくしそうなら、早めに状況を報告してほしい。\n- 人間は今日の試用で「判定したいイベントを具体的に選びたい」と言っている。選択画面の使いやすさは、実データで人間が操作する前提で確かめてほしい。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "cf92bdcad883420eaa963f15847f5bdb",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=1f453d07e81c2fce757e27f2a768f6b0e99c88e986f07f6d3e54c2afd5006f82; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "b8775115d1e44a738fd19fa224908f85",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "18242662b04c41b28fbbca2a36695cc3",
+      "delegation": null,
+      "issue": 4221,
+      "parent": 3911,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-10T04:53:39.028003+00:00"
+      },
+      "recorded_at": "2026-12-10T04:53:39.028021+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {
+      "posix": 1
+    },
+    "replacements": 1,
+    "version": 2
+  }
+}

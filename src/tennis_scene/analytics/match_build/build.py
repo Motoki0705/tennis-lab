@@ -152,17 +152,20 @@ class _Progress:
 
 
 class _Commands:
-    def __init__(self, out: Path, progress: _Progress | None = None) -> None:
+    def __init__(
+        self, out: Path, progress: _Progress | None = None, *, append: bool = False
+    ) -> None:
         self.out = out
         self.progress = progress
         self.env = dict(os.environ)
         self.command_log = out / "commands.sh"
-        _write_bytes(self.command_log, b"")
-        head = subprocess.check_output(
-            ["git", "rev-parse", "HEAD"],
-            cwd=PROJECT_ROOT,
-        )
-        _write_bytes(out / "implementation-head", head)
+        if not append:
+            _write_bytes(self.command_log, b"")
+            head = subprocess.check_output(
+                ["git", "rev-parse", "HEAD"],
+                cwd=PROJECT_ROOT,
+            )
+            _write_bytes(out / "implementation-head", head)
 
     def run(
         self,
@@ -638,18 +641,27 @@ def _snapshot(inventory: MatchInventory, progress: _Progress) -> MatchInventory:
     stamp = match_files_stamp(inventory)
     if review_sha is not None and review_sha != inventory.checksums.get(review_name):
         inventory = register_point_review(inventory)
-    elif previous is not None and previous["file_stamp"] != stamp:
+    elif (
+        previous is None
+        or previous.get("verified_file_stamp") != stamp
+        or previous["checksums_sha256"] != inventory.checksums_sha256
+    ):
         verify_match_manifest(layout.root)
     if review_sha != inventory.checksums.get(review_name):
         raise ValueError(
             "The point outcome review is missing or changed during registration"
         )
+    if (
+        match_files_stamp(inventory) != stamp
+        or dual_sha256(layout.checksums) != inventory.checksums_sha256
+    ):
+        raise ValueError("The match inventory changed during verification")
     progress.document["match"] = {
         "sha256": pinned,
         "manifest_sha256": inventory.manifest_sha256,
         "checksums_sha256": inventory.checksums_sha256,
         "review_sha256": review_sha,
-        "file_stamp": stamp,
+        "verified_file_stamp": stamp,
     }
     progress.save()
     return inventory
@@ -711,6 +723,38 @@ def _prepare_outcome_reference(
     return digest
 
 
+def _ingest_audit(
+    inventory: MatchInventory, progress: _Progress, commands: _Commands | None = None
+) -> dict[str, Any]:
+    def current(document: dict[str, Any]) -> bool:
+        pins: dict[str, str] = document.get("input_hashes", {})
+        return (
+            pins.get("match_manifest_sha256"), pins.get("match_sha256sums_sha256")
+        ) == (inventory.manifest_sha256, inventory.checksums_sha256)
+
+    def validate(document: dict[str, Any]) -> None:
+        if not current(document):
+            raise ValueError("The ingest audit refers to a different match inventory")
+
+    if progress.stages["ingest-audit"]["status"] == "complete":
+        receipt = progress.path.with_name("ingest-audit.json")
+        saved: dict[str, Any] = json.loads(receipt.read_bytes())
+        if current(saved):
+            return saved
+    if commands is None:
+        commands = _Commands(progress.path.parent, progress, append=True)
+    return commands.run(
+        "ingest-audit",
+        "audit",
+        "--match-directory",
+        _local(inventory.layout.root),
+        "--manifest-sha256",
+        inventory.manifest_sha256,
+        "--report-score-chain-hold",
+        validate=validate,
+    )
+
+
 def _run_managed(
     inventory: MatchInventory,
     out: Path,
@@ -747,6 +791,7 @@ def _run_managed(
                 port=retained["port"],
                 target=retained["container_id"],
             )
+        _ingest_audit(inventory, progress)
         return result
 
     _close_database(out, progress)
@@ -756,17 +801,7 @@ def _run_managed(
             progress.stages[name] = {"status": "not_run"}
     progress.save()
     commands = _Commands(out, progress)
-    if progress.stages["ingest-audit"]["status"] != "complete":
-        commands.run(
-            "ingest-audit",
-            "audit",
-            "--match-directory",
-            _local(inventory.layout.root),
-            "--manifest-sha256",
-            inventory.manifest_sha256,
-            "--report-score-chain-hold",
-        )
-    score_audit = json.loads((out / "ingest-audit.json").read_bytes())
+    score_audit = _ingest_audit(inventory, progress, commands)
     keep = False
     try:
         if mode == REVIEWED_SEQUENCE and score_audit.get("status") != "waiting_for_input":
@@ -786,6 +821,7 @@ def _run_managed(
                     read_match_inventory(inventory.layout.root, manifest_sha256=inventory.manifest_sha256),
                     progress,
                 )
+                score_audit = _ingest_audit(inventory, progress, commands)
                 progress.stage("outcome-gt", "not_run")
 
         spec = _spec(match_id, secrets.token_hex(16))
@@ -811,7 +847,10 @@ def _run_managed(
         current = read_match_inventory(
             inventory.layout.root, manifest_sha256=inventory.manifest_sha256
         )
-        if current.checksums_sha256 != inventory.checksums_sha256:
+        if (
+            current.checksums_sha256 != inventory.checksums_sha256
+            or match_files_stamp(current) != progress.document["match"]["verified_file_stamp"]
+        ):
             raise ValueError("The match inventory changed during the statistics build")
         review = current.layout.point_outcome_review_json
         if current.layout.relative(review) in current.checksums:

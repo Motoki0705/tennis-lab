@@ -1,0 +1,99 @@
+{
+  "implementation_head": "42a9d4ebb6d585837d5dd2634d38a3ea2cb24f56",
+  "invocations": {
+    "generated_annotated": {
+      "exit_code": 0,
+      "seconds": 67.077
+    },
+    "generated_annotated_reuse": {
+      "database_receipt_unchanged": true,
+      "exit_code": 0,
+      "seconds": 5.631
+    },
+    "generated_reviewed": {
+      "exit_code": 3,
+      "seconds": 113.149,
+      "stage": "outcome-gt"
+    },
+    "legacy_web": {
+      "exit_code": 0,
+      "seconds": 192.292
+    },
+    "new_reviewed": {
+      "exit_code": 0,
+      "seconds": 329.608
+    }
+  },
+  "jobs": {
+    "generated_match": {
+      "duration_seconds": 192.586,
+      "exit_code": 0,
+      "finished_at": "2026-12-09T17:20:50.019440+00:00",
+      "job_id": "20261209T171737Z_8dff4cd55e3f_issue-4033-generated-match-v2",
+      "started_at": "2026-12-09T17:17:37.294171+00:00"
+    },
+    "reviewed_parity": {
+      "duration_seconds": 553.163,
+      "exit_code": 0,
+      "finished_at": "2026-12-09T17:26:50.841174+00:00",
+      "job_id": "20261209T171737Z_617bef4005b7_issue-4033-score-gap-match001-parity",
+      "started_at": "2026-12-09T17:17:37.539576+00:00"
+    },
+    "verification": {
+      "duration_seconds": 355.894,
+      "exit_code": 0,
+      "finished_at": "2026-12-09T17:23:33.835972+00:00",
+      "job_id": "20261209T171737Z_eb4fde9ba010_issue-4033-score-gap-verification",
+      "started_at": "2026-12-09T17:17:37.795841+00:00"
+    }
+  },
+  "previous_observation": {
+    "command_exit_code": 1,
+    "implementation_head": "3f7d232e16befce1ba258e49fe2a0649ff908fd3",
+    "job_id": "20261209T165802Z_02b542febdb1_issue-4033-generated-match",
+    "reason": "clip_033: score chain or server order disagrees with the previous point",
+    "stage": "ingest-audit"
+  },
+  "resources": {
+    "kinds_confirmed_absent": [
+      "container",
+      "volume"
+    ],
+    "original_matches_unchanged": true,
+    "temporary_database_pairs_removed": 4
+  },
+  "verification": {
+    "nullable_outcome_postgres": {
+      "exit_code": 0,
+      "passed": 1,
+      "seconds": 3.79
+    },
+    "pre_commit": {
+      "exit_code": 0,
+      "hooks": [
+        "ruff",
+        "mypy"
+      ]
+    },
+    "prepush": {
+      "base": "bcab635e12e22890027052c3a77a46418d8596e9",
+      "exit_code": 0,
+      "passed": 272,
+      "pytest_seconds": 244.78,
+      "seconds": 249.21
+    },
+    "pytest": {
+      "exit_code": 0,
+      "passed": 32,
+      "seconds": 87.91
+    },
+    "synthetic_video_resume": {
+      "changed_media_exit_code": 1,
+      "first_statistics_exit_code": 3,
+      "resume_exit_code": 0,
+      "resume_stdout": "manifest: reused",
+      "seconds": 39.05,
+      "test": "tests/integration/tennis_scene/test_match_pipeline.py::test_match_command_resumes_from_raw_edits_and_creates_inventory"
+    }
+  }
+}

@@ -1,0 +1,70 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "6bcdb257d7ba2c38554d7f8b6b0efcc3db9fc550bacc6027b6405d6c6269d69e",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/3780"
+        }
+      ],
+      "evaluation": "request_changes",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "bda71d9c21a645a3900359b063f54077",
+          "instruction": "Execute parent.merge-continue",
+          "operation": "resume",
+          "summary": "parent.merge-continue",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/3780, https://github.com/Motoki0705/tennis-lab/pull/4193"
+        }
+      ],
+      "reason": "PR #4193 B1 (request_fix) — 指摘は親の集計とログ照合でも再現した（Terra clip_000 は旧来と4視点で画素差0.00、`data/tennis_multiview/.../scene/` の位置とイベントを読み、検出重みも読み込んだ）。修正 b8d05e8c2・f227873d2 は Landlock で作業ディレクトリ・入力・実行環境以外の読み取りを禁じる方針で妥当だが、検証の待機中に HEAD が進んで進行が止まった。続けて、(1) 既存の再構成・検出重みに加え、人の入力（作業コピーの `human_annotation/score.json` など）も読めないことを、模擬ファイルを使うCPUテストで示す、(2) キュー済みの隔離版 Terra・Sol 6.2 の実データ再実行を新しい出力先で完了し、注釈ログに作業ディレクトリ外の読み取りが無いこと、コート向き・終了原因・勝者の基準一致を確認する、(3) knowledge の実測と #4182 の比較入力の場所を新しい出力に差し替える、まで進めて最終HEADで報告してほしい。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "b3f95c56d9234afb8da78935a7de812f",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.merge-continue; artifact=operation judgement; content_sha256=f9fe4ea4e7a03a1b61f16d22eccb6958083c548948f6c62aa45aec1cde90fbbd; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "918df4c1998c4e5c97b74cd36030c1fa",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "fa57d357ebf945d8bfa073678c87ae38",
+      "delegation": null,
+      "issue": null,
+      "parent": 3780,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-10T08:52:01.898113+00:00"
+      },
+      "recorded_at": "2026-12-10T08:52:01.898132+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

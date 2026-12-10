@@ -1,0 +1,229 @@
+{
+  "comparison": {
+    "cells": {
+      "complete": 95,
+      "partial": 228,
+      "unavailable": 2809
+    },
+    "mode": "annotated_sequence",
+    "reviewed_minus_annotated": {
+      "complete": 202,
+      "partial": 239,
+      "unavailable": -333
+    },
+    "statistics_sha256": "1f7a30743666c81abeb915a16fec024c43144840019e390af0d2e16aeb4f0083"
+  },
+  "files": {
+    "checksum_entries_changed": [
+      "human_annotation/point_outcome_review.json"
+    ],
+    "hashes": {
+      "manifest_sha256": {
+        "after": "40b7c5c525150afdcd4a97f2c9cc321839c306b0d91065d66975ce113f6c21b9",
+        "before": "40b7c5c525150afdcd4a97f2c9cc321839c306b0d91065d66975ce113f6c21b9"
+      },
+      "published_checksum_list_sha256": {
+        "after": "7796d12c105a10ebc2a629d82b6750d81b86b955a0ca00315f6076d1b4320fa6",
+        "before": "19429cfa157f6cce4c543bb40cdd2c9af606a7dbf85ca123f13854248c0223df"
+      },
+      "published_review_sha256": {
+        "after": "c1f709aefc6e6a866d82f2d57643c9871fde9ca843af68344a898bc4d85770c7",
+        "before": "c1f709aefc6e6a866d82f2d57643c9871fde9ca843af68344a898bc4d85770c7"
+      },
+      "working_progress_sha256": {
+        "after": "b770fb095e6ec78c284e5ceeb76f4c8ca71a993c9e3ab3c5d1d8f9580fe85022",
+        "before": "b770fb095e6ec78c284e5ceeb76f4c8ca71a993c9e3ab3c5d1d8f9580fe85022"
+      },
+      "working_review_sha256": {
+        "after": "69ecd7ff29cb08f9d2563ab2452a44838e01ec464438e1c2d6d0f6582de8bfe2",
+        "before": "69ecd7ff29cb08f9d2563ab2452a44838e01ec464438e1c2d6d0f6582de8bfe2"
+      }
+    },
+    "original_files": 36606,
+    "pipeline_exit_code": 0,
+    "published_changed_paths": [
+      "SHA256SUMS"
+    ],
+    "published_files": 1145,
+    "saved_reviews_are_distinct": true,
+    "source_changed_paths": [],
+    "working_review_rounds": 0
+  },
+  "implementation_head": "21e2b5a8b601af27a146942a4248ad8b45ab8dbd",
+  "pipeline": {
+    "exit_code": 0,
+    "files_checked": 1144,
+    "manifest_reused": true,
+    "seconds": 882.33,
+    "stderr_sha256": "1a6884506bd13868d17e45c14e8fa94dfa4817d9d4b20ee91eedcb3c3c56e9eb",
+    "stdout_sha256": "f9070110219c834e1f282cf10a8d1b3376c972dc4174d7d5fd61989972f77721"
+  },
+  "queue": {
+    "job_id": "0-8203130385850104096_2026-12-10T02-26-54-149895903Z_4022266_i4033-reviewed-resume.job",
+    "log_sha256": "6468496d68fa0360c1da9356e7051a7c45f2b89704c3a79fb8e55bbbdef99cfd",
+    "state": "done",
+    "wall_seconds": 889.646
+  },
+  "reviewed": {
+    "cells": {
+      "complete": 297,
+      "partial": 467,
+      "unavailable": 2476
+    },
+    "clip_count": 3,
+    "database": {
+      "container": "tennis-lab-analytics-match_001-da678b124f3e",
+      "container_absent": true,
+      "new_instance": true,
+      "receipt_sha256": "d813fb8d81596954ea15558c7b9906602356fed1c574fc81229f31f04b2533c7",
+      "state": "removed",
+      "volume": "tennis-lab-analytics-match_001-da678b124f3e-data",
+      "volume_absent": true
+    },
+    "fact_policy_selection": "strict",
+    "fact_policy_sha256": null,
+    "generation": "b7ff767b2321f432a18d75ca0d6cb598cb3de10c42b7235ca02c0bc4b605db7e",
+    "input_policy": {
+      "mode": "reviewed_sequence",
+      "oracle_clip_boundaries": false,
+      "outcome_gt": {
+        "gt_sha256": "30ba7534fae7ded1671c1afa1b51f9054a5a143ab857be77ef360d708d9c415f",
+        "min_confidence": "high",
+        "sources": [
+          "human_reviewed",
+          "human_corrected"
+        ]
+      },
+      "sources": {
+        "events": [
+          "annotation"
+        ],
+        "hitter": [
+          "rule"
+        ],
+        "line_call": [
+          "geometry"
+        ],
+        "player_id": [
+          "auto_link"
+        ],
+        "point_winner": [
+          "projects_json"
+        ],
+        "score": [
+          "projects_json"
+        ],
+        "serve_attempt": [
+          "human_corrected",
+          "human_reviewed",
+          "match_sequence"
+        ],
+        "terminal_cause": [
+          "human_corrected",
+          "human_reviewed"
+        ]
+      }
+    },
+    "mode": "reviewed_sequence",
+    "outcome_gt_policy": {
+      "gt_sha256": "30ba7534fae7ded1671c1afa1b51f9054a5a143ab857be77ef360d708d9c415f",
+      "min_confidence": "high",
+      "sources": [
+        "human_reviewed",
+        "human_corrected"
+      ]
+    },
+    "outcome_receipt_sha256": "00eda44ab686c98a5b5caed89383fb850dab24335b465e1bc5cec6c3e940f1c0",
+    "point_results": [
+      {
+        "outcome_gt_hold": null,
+        "outcome_gt_label_source_kind": "human_reviewed",
+        "point_id": 1,
+        "score_source": "projects_json",
+        "terminal_cause": "net_error",
+        "terminal_cause_source": "outcome_gt",
+        "terminal_cause_unknown_reason": null
+      },
+      {
+        "outcome_gt_hold": "terminal_gt_below_min_confidence",
+        "outcome_gt_label_source_kind": null,
+        "point_id": 2,
+        "score_source": "projects_json",
+        "terminal_cause": null,
+        "terminal_cause_source": null,
+        "terminal_cause_unknown_reason": "terminal_gt_below_min_confidence"
+      },
+      {
+        "outcome_gt_hold": null,
+        "outcome_gt_label_source_kind": "human_reviewed",
+        "point_id": 3,
+        "score_source": "projects_json",
+        "terminal_cause": "out_long",
+        "terminal_cause_source": "outcome_gt",
+        "terminal_cause_unknown_reason": null
+      }
+    ],
+    "progress_sha256": "1823631044776176c7f7f63da68f0b0c50e7083fb14cb8580e8d05c0e88da9da",
+    "relative_path": "statistics/reviewed_sequence/statistics.json",
+    "stages": {
+      "geometry": {
+        "reused": false,
+        "seconds": 5.156,
+        "status": "complete"
+      },
+      "hitter": {
+        "reused": false,
+        "seconds": 8.85,
+        "status": "complete"
+      },
+      "identity": {
+        "reused": false,
+        "seconds": 4.511,
+        "status": "complete"
+      },
+      "ingest": {
+        "reused": false,
+        "seconds": 4.567,
+        "status": "complete"
+      },
+      "ingest-audit": {
+        "reused": true,
+        "seconds": 5.489,
+        "status": "complete"
+      },
+      "outcome-gt": {
+        "reused": false,
+        "seconds": 5.579,
+        "status": "complete"
+      },
+      "positioning": {
+        "reused": false,
+        "seconds": 4.978,
+        "status": "complete"
+      },
+      "schema": {
+        "reused": false,
+        "seconds": 3.856,
+        "status": "complete"
+      },
+      "statistics": {
+        "reused": false,
+        "seconds": 16.101,
+        "status": "complete"
+      },
+      "upgrade": {
+        "reused": false,
+        "seconds": 4.201,
+        "status": "complete"
+      }
+    },
+    "statistics_sha256": "89a911129839aec655451bd3c178bcaf38d4478e6f3d41f13d1b11ad203a626b",
+    "stored_confidence": {
+      "high": 2,
+      "medium": 1
+    },
+    "stored_label_source_kinds": {
+      "human_reviewed": 3
+    }
+  }
+}

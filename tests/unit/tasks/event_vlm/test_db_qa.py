@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import asdict, replace
+from hashlib import sha256
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -28,6 +29,7 @@ from src.tasks.event_vlm.db_qa import (
 from src.tasks.event_vlm.db_qa.__main__ import main
 from src.tasks.event_vlm.db_qa.schema import DbQaQuestionType, LedgerQaRecord
 from src.tasks.event_vlm.db_qa.snapshot import SNAPSHOT_VERSION
+from src.tasks.event_vlm.serving.registry import Registry
 from src.tasks.event_vlm.sft.adapters import ModelAdapter, pack_chats
 from src.tasks.event_vlm.vlm_inputs import TokenCounts
 from src.tennis_scene.analytics.facts.contracts import (
@@ -935,6 +937,33 @@ def test_cli_reads_scoped_snapshot_and_policy(tmp_path: Path) -> None:
     assert {json.loads(row)["v4_manifest_sha256"] for row in rows} == {"b" * 64}
     records = [LedgerQaRecord.model_validate_json(row) for row in rows]
     assert {row.question_type for row in records} == set(ALL_QUESTION_TYPES)
+    registry = Registry.model_validate(
+        {
+            "schema_version": 1,
+            "models": [],
+            "datasets": [
+                {
+                    "dataset_id": "qa-fixture",
+                    "version": "fixture-v1",
+                    "kind": "db_qa",
+                    "manifest": {
+                        "path": "qa/manifest.json",
+                        "sha256": sha256((output / "manifest.json").read_bytes()).hexdigest(),
+                    },
+                    "splits": ["train"],
+                }
+            ],
+        }
+    )
+    balanced = [
+        json.loads(line)
+        for line in (output / "train_balanced.jsonl").read_text().splitlines()
+    ]
+    samples = registry.list_samples("qa-fixture", "train", data_root=tmp_path)
+    assert [sample.sample_id for sample in samples] == [
+        f"{row['record']['variant_id']}/repeat-{row['repeat_index']}"
+        for row in balanced
+    ]
     with pytest.raises(FileExistsError):
         main(args)
 

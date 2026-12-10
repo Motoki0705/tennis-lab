@@ -1,0 +1,7 @@
+#4067 の gateway、時間制限付き vLLM 起動、忠実度照合 CLI を `c7e825e71017` にコミットしました。[起動・検証手順](https://github.com/Motoki0705/tennis-lab/blob/c7e825e71017570bb6df556deeeff9c3c29543e9/src/tasks/event_vlm/serving/engine/README.md)
+
+- 回帰テスト141件と pre-commit に合格しました。M4・M5 は SHA-256 を照合した保存済み出力から A1 の golden 各8件を再生しました。DB QA の2件は #3696 の固定 bundle から展開しました。[実データ検証の記録](https://github.com/Motoki0705/tennis-lab/issues/4067#issuecomment-7553920808)
+- CPU の vLLM 照合で、OpenAI 経路がツール定義のキー順を変え、入力 token ID に差が出ることを確認しました。評価と同じ順序を渡すよう修正し、golden 10件 × 2条件を再照合中です。規約テストに合格すると同じ独立ジョブで PR を作成します。
+- vLLM 0.34.0 と CUDA 13.0 の別環境を構築しました。Blackwell の動作確認は共有 queue の排他待ちです。#4068 の重み配置後に、M2 の時間切れと GPU 解放、4モデルの L2、2モデル各64件の L3、配信3形式の比較を実測します。
+
+PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"local","job_ids":["20261209T141903Z_581454918e61_i4067-vllm-cpu-render-parity-v2","20261209T141927Z_b93a71a084ec_i4067-prepush-publish-v4"]},"pr":null,"head":"c7e825e71017570bb6df556deeeff9c3c29543e9","verification":[{"status":"passed","summary":"対象HEADで回帰141件とpre-commitに合格。M4・M5の実データリプレイ16応答とDB QA固定bundleの2件を確認"},{"status":"passed","summary":"vLLM 0.34.0とPyTorch 2.14.0+cu130を配布元のSHA-256で照合し、別環境の依存202件を確認"},{"status":"not_run","summary":"M2実配信の起動・時間切れ・GPU解放、4モデルのL2、各64件のL3、3配信形式の実測は重み配置後"}]}
