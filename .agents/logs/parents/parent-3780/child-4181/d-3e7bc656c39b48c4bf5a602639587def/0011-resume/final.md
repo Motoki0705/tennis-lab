@@ -1,0 +1,5 @@
+最新の main を取り込み、候補 `5958ff8ae031abb421d08c633d6747cf7be1a286` で回帰51件が通りました。レビュー保存後に統計構築が続くことと、注釈ワーカーから作業コピーの `score.json`、既存座標、検出重みを読めないことを確認しました。規約テストの結果を受けて PR #4193 に push します。
+
+隔離版の両モデルでコート向き・終了原因・勝者は基準と一致しました。Sol 6.2 の比較入力を差し替えました。Terra は `clip_002` で公開の TrackNetFast を取得して実行したため、比較を保留しました。追加試行には親の判断が必要です。 [実測とログ監査](https://github.com/Motoki0705/tennis-lab/issues/4181#issuecomment-7591181403) · [比較入力](https://github.com/Motoki0705/tennis-lab/issues/4182#issuecomment-7590993195)
+
+PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"local","job_ids":["20261210T153018Z_eada7865f657_i4181-prepush-5958ff8ae"]},"pr":4193,"head":"f227873d26e931c8c50c0cc7ec5af3b5910602ce","verification":[{"status":"passed","summary":"候補5958ff8aeで関連回帰51件に合格。#4198のレビュー保存後の再開と注釈ワーカーの読み取り拒否を確認"},{"status":"passed","summary":"隔離版2件は入口終了値3。コート向き・終了原因・勝者は基準と一致。Sol 6.2の比較入力を差し替え"},{"status":"failed","summary":"隔離版Terra clip_002で外部のニューラル検出器を実行。再実行枠は使用済み"}]}
