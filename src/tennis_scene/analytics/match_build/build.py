@@ -24,16 +24,16 @@ from src.tennis_scene.analytics.facts.policy import FactPolicy
 from src.tennis_scene.analytics.input_policy import SEQUENCE_MODES
 from src.tennis_scene.analytics.metrics import REVIEWED_SEQUENCE
 from src.tennis_scene.evaluation.match import read_match_splits
-from src.tennis_scene.human_annotation.point_outcome_review.server import (
-    DEFAULT_REVIEW_PORT,
-    serve_review,
-)
 from src.tennis_scene.match_manifest import (
     MatchInventory,
     match_files_stamp,
     read_match_inventory,
     register_point_review,
     verify_match_manifest,
+)
+from src.tennis_scene.point_outcome_review.server import (
+    DEFAULT_REVIEW_PORT,
+    serve_review,
 )
 from src.tennis_scene.point_outcomes import read_match_point_outcomes
 from src.utils.checksum import dual_sha256

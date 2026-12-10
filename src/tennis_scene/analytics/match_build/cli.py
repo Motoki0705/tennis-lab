@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 
 from src.tennis_scene.analytics.input_policy import SEQUENCE_MODES
 from src.tennis_scene.analytics.metrics import REVIEWED_SEQUENCE
-from src.tennis_scene.human_annotation.point_outcome_review.server import (
+from src.tennis_scene.point_outcome_review.server import (
     DEFAULT_REVIEW_PORT,
     add_review_port_argument,
 )

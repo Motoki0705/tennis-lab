@@ -19,6 +19,7 @@ from urllib.request import Request, urlopen
 import pytest
 import uvicorn
 
+from src.tennis_scene import point_outcome_review
 from src.tennis_scene.analytics.__main__ import main as analytics_main
 from src.tennis_scene.analytics.match_build import build
 from src.tennis_scene.analytics.match_build.build import (
@@ -26,7 +27,6 @@ from src.tennis_scene.analytics.match_build.build import (
     build_match_analytics,
 )
 from src.tennis_scene.analytics.match_build.database import DatabaseSpec
-from src.tennis_scene.human_annotation import point_outcome_review
 from src.tennis_scene.match_layout import MatchLayout
 from src.tennis_scene.match_manifest import (
     generate_match_manifest,

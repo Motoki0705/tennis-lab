@@ -7,6 +7,11 @@ import sys
 from pathlib import Path
 
 from src.tennis_scene.match_manifest import read_match_inventory, register_point_review
+from src.tennis_scene.point_outcome_review.server import (
+    DEFAULT_REVIEW_PORT,
+    add_review_port_argument,
+    serve_review,
+)
 from src.tennis_scene.point_outcomes import read_match_point_outcomes
 from src.utils.configuration import (
     BoundaryPathField,
@@ -18,8 +23,6 @@ from src.utils.configuration import (
     RuntimePathRoots,
 )
 from src.utils.paths import PROJECT_ROOT
-
-from .server import DEFAULT_REVIEW_PORT, add_review_port_argument, serve_review
 
 PATH_BOUNDARY = NonHydraPathBoundary(
     name="tennis_scene.point_outcome_review",

@@ -25,10 +25,6 @@ from src.tennis_scene.analytics.match_build.build import (
 from src.tennis_scene.analytics.metrics import REVIEWED_SEQUENCE
 from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
 from src.tennis_scene.human_annotation.export import ExportSettings
-from src.tennis_scene.human_annotation.point_outcome_review.server import (
-    DEFAULT_REVIEW_PORT,
-    add_review_port_argument,
-)
 from src.tennis_scene.match_layout import MatchLayout
 from src.tennis_scene.multiview_scene.configuration import MultiviewSceneConfig
 from src.tennis_scene.pipeline.imports.external_ball_geometry import (
@@ -40,6 +36,10 @@ from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.pipeline.provenance.source_identity import source_digests
 from src.tennis_scene.pipeline.provenance.video_artifact import store_lock
 from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef
+from src.tennis_scene.point_outcome_review.server import (
+    DEFAULT_REVIEW_PORT,
+    add_review_port_argument,
+)
 from src.utils.checksum import dual_sha256
 from src.utils.configuration import (
     BoundaryPathField,

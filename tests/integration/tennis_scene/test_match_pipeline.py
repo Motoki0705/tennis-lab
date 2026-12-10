@@ -26,7 +26,6 @@ from src.tennis_scene.analytics.ingest.match_reader import read_annotated_match
 from src.tennis_scene.analytics.match_build.build import PolicyChoice
 from src.tennis_scene.ball_events.annotation import read_event_annotation
 from src.tennis_scene.ball_positions import MatchBallPositions
-from src.tennis_scene.human_annotation.point_outcome_review import prepare_review
 from src.tennis_scene.human_annotation.project import (
     Clip,
     ClipScore,
@@ -89,6 +88,7 @@ from src.tennis_scene.player_identity.linking_config import (
     CLIP_CACHED,
     PlayerIdentityLinkingConfig,
 )
+from src.tennis_scene.point_outcome_review import prepare_review
 from src.tennis_scene.point_outcomes import (
     read_match_point_outcomes,
     review_input_sha256,
