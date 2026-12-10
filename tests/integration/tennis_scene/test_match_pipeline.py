@@ -366,6 +366,7 @@ class _FixtureTrackedScene:
                 "pipeline_contract": "declared_components_v1",
                 "dataset_clip_id": source.clip_id,
                 "player_reconstruction_method": RECIPE,
+                "players_per_side": self.pins["players_per_side"],
                 "reused_ball": self.pins["ball"],
                 "reused_alignment": self.pins["alignment"],
                 "external_ball": self.pins["external_ball"],

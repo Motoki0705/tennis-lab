@@ -147,13 +147,14 @@ def project_player_evidence(
     teams = document["teams_by_player"]
     if set(teams) - set(identity["registry_ids"]) or set(teams.values()) - {"A", "B"}:
         raise ValueError("Player observations contain an unregistered pair member")
+    players_per_side = 1 if observed.setup.discipline == "singles" else 2
     slots = {}
     for team, pair in pair_ends.items():
         players = sorted(gid for gid, label in teams.items() if label == team)
-        if len(players) == 2:
+        if len(players) == players_per_side:
             slots.update({gid: (pair, slot) for slot, gid in enumerate(players)})
         elif players:
-            raise ValueError("The opening roster must provide both partners or neither")
+            raise ValueError("The opening roster size disagrees with the match discipline")
 
     if [row["clip_id"] for row in document["points"]] != [
         clip.clip_id for clip in observed.clips
