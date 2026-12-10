@@ -3,7 +3,15 @@ import test from "node:test";
 import path from "node:path";
 import { getGraph } from "../src/lib/nodes";
 import { renderMarkdown } from "../src/lib/content";
-import { EMPTY_FILTERS, filterNodes, formatValue, metricsCsv } from "../src/lib/explorer";
+import {
+  EMPTY_FILTERS,
+  filterNodes,
+  filterPapers,
+  formatValue,
+  metricsCsv,
+  paperTierCounts,
+} from "../src/lib/explorer";
+import type { Paper } from "../src/lib/types";
 
 test("real library loads task nodes, stable ids, papers and linked summary", async () => {
   const graph = await getGraph();
@@ -14,6 +22,8 @@ test("real library loads task nodes, stable ids, papers and linked summary", asy
   // The summary changes with research decisions; only its node links are a contract.
   assert.match(graph.summaryHtml, /href="\/\?node=run-[a-z0-9-]+"/);
   const paper = graph.papers.find((p) => p.id === "paper-2024-gvhmr")!;
+  assert.equal(paper.tier, "unverified");
+  assert.equal(paper.file, "Papers/unverified/paper-2024-gvhmr/paper.md");
   assert.equal(paper.source, "https://arxiv.org/abs/2409.06662v1");
   assert.deepEqual(paper.externalIds, { arxiv: "2409.06662" });
   assert.match(paper.summary, /Gravity-View/);
@@ -52,6 +62,69 @@ test("filters combine task, query and paper without mixing task sequences", asyn
   assert.equal(
     filterNodes(graph.nodes, { ...EMPTY_FILTERS, task: "missing" }).length,
     0,
+  );
+});
+
+test("filterPapers and paperTierCounts separate human-approved and unverified papers", () => {
+  const sample: Paper[] = [
+    {
+      id: "paper-2026-human-one",
+      tier: "human",
+      file: "Papers/human/paper-2026-human-one/paper.md",
+      title: "Human Approved Tennis Study",
+      year: 2026,
+      authors: ["Alice"],
+      tasks: ["event_vlm"],
+      source: "https://example.org/human-one",
+      summary: "Approved summary",
+      reason: "Human reason",
+      externalIds: {},
+      bodyHtml: "",
+    },
+    {
+      id: "paper-2024-legacy-one",
+      tier: "unverified",
+      file: "Papers/unverified/paper-2024-legacy-one/paper.md",
+      title: "Legacy Tennis Study",
+      year: 2024,
+      authors: ["Bob"],
+      tasks: ["event_vlm", "tennis_scene"],
+      source: "https://example.org/legacy-one",
+      summary: "Legacy summary",
+      reason: "Legacy reason",
+      externalIds: {},
+      bodyHtml: "",
+    },
+    {
+      id: "paper-2023-other-task",
+      tier: "unverified",
+      file: "Papers/unverified/paper-2023-other-task/paper.md",
+      title: "Ball Tracking Study",
+      year: 2023,
+      authors: ["Carol"],
+      tasks: ["ball_detection"],
+      source: "https://example.org/other-task",
+      summary: "Other summary",
+      reason: "Other reason",
+      externalIds: {},
+      bodyHtml: "",
+    },
+  ];
+  assert.deepEqual(
+    paperTierCounts(sample, { task: "event_vlm", query: "" }),
+    { total: 2, counts: { human: 1, unverified: 1 } },
+  );
+  assert.deepEqual(
+    filterPapers(sample, { task: "event_vlm", query: "", paperTier: "human" }).map((p) => p.id),
+    ["paper-2026-human-one"],
+  );
+  assert.deepEqual(
+    filterPapers(sample, { task: "", query: "tennis", paperTier: "unverified" }).map((p) => p.id),
+    ["paper-2024-legacy-one"],
+  );
+  assert.deepEqual(
+    filterPapers(sample, { task: "ball_detection", query: "", paperTier: "human" }),
+    [],
   );
 });
 

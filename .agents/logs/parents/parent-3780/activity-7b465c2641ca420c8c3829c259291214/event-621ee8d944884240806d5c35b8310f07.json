@@ -1,0 +1,70 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "5c37e73137e90c5fb3c4b3ce131aca019405066d3dc6794ec9eb798d01bc3c23",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/3780"
+        }
+      ],
+      "evaluation": "adopt",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "e0df13726831412fba243f29a35a5288",
+          "instruction": "Execute parent.merge-continue",
+          "operation": "resume",
+          "summary": "parent.merge-continue",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/3780, https://github.com/Motoki0705/tennis-lab/pull/3989"
+        }
+      ],
+      "reason": "PR #3989 B1 (withdraw) — 指摘された追加部品（ball_detection、ball_points、scene_assembly の追加世代）は、このPRの上に積んだ #4126 のコミット 21e2b5a8b で公開側から無くなった。同コミットで clip_000〜clip_002 を元動画から生成し、親が scene/components を数え直した。clip_002 は既存 match_001 と同じ17種類・30世代・360ファイル（1,714.01 MiB、既存 1,713.96 MiB）。clip_000 と clip_001 も17種類・30世代・360ファイルで、既存側にだけ旧来のカメラ別追跡・カメラ間対応とその旧世代が残る（既存23種類・49世代・545ファイル）。既存 match_001 自体が2種類の構成（旧世代あり55本、なし14本）を持つため全クリップで文字どおり同一にはできず、入口は旧対応の成否に依存しない側の構成を出力する。生成物は既存より大きくならない。独立評価ラベル2種類は人が作る開発用ラベルで入口の出力ではなく、配列shapeの差は検出数に応じるデータ依存の差。このPR単体のHEADでは差が残るため、#4126 がマージされるまで親 #3780 は閉じない。記録は #3781 の親の検証コメントと記録PR #4127。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "2ce441b92c59499fa109c46cf6607a28",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.merge-continue; artifact=operation judgement; content_sha256=4a8caeda862e64a19ac0dede034269602b2e8442dd8d5c7fd632c7df9374743d; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "621ee8d944884240806d5c35b8310f07",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "7b465c2641ca420c8c3829c259291214",
+      "delegation": null,
+      "issue": null,
+      "parent": 3780,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-10T02:19:39.825163+00:00"
+      },
+      "recorded_at": "2026-12-10T02:19:39.825184+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

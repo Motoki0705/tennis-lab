@@ -1,0 +1,73 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "3a22dfdb2b5eb3ae7b15fb9fa7cd04016efd6376d92c2eb968feec2d141a1314",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/4033"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "fbdedbd60abf42e6a137bdb84b635853",
+          "instruction": "Execute parent.delegate",
+          "operation": "continue_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/4033"
+        }
+      ],
+      "reason": "# 続行の指示（#4033）\n\n確認ありがとうございます。対象を `clip_000`、`clip_001`、`clip_002` の3クリップに変えて、1回実行してください。子 #3786 で合意した「実データでの確認は2〜3クリップ」の範囲内で、親が計画の変更を証拠用Issueに記録しました。\n\n前回の指示の「実行すること」「期待する結果と記録」「制限」は、クリップの指定以外そのまま有効です。次の点だけ追加します。\n\n- `clip_002` は約25秒（約1,500フレーム）で、これまで新しいAI注釈段で試した最長（561フレーム）の約2.7倍です。段の期限は既定値（4時間）より短くしないでください。\n- 長いクリップでのCodexの所要・利用量・試行回数と、既存の注釈との比較（ボール、イベント、終了原因、サーブ試行、勝者）を、これまでと同じ形で記録に加えてください。\n- Codexが `clip_002` で2回失敗した場合は、再実行せず、失敗の理由と残った作業ディレクトリの状態を添えて返してください。\n\n所要の見込みは、再構成が約3時間、Codexが1〜1.5時間です。共有キューに登録し、待ちの状態で返してください。\n\n公開repoです。選手名・ペア名、ホームディレクトリの絶対パスを、Issue・PR・コメント・ログの引用に書かないでください。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "90ddb47a3b19454a9e8b219be02a7b05",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=1deb74c56beea2c43ff5e8bb6499ba9e86dd29f5ce8dab98ed51b834c214961b; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "66f2c4bfff494bffa68a8d99e3dde4ac",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "5cdd54a0612b4ea28420addbf474b010",
+      "delegation": {
+        "key": "d-4b1133feeed04868bfe1c480109e9c23",
+        "turn": 10
+      },
+      "issue": 4033,
+      "parent": 3780,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-09T17:52:41.613718+00:00"
+      },
+      "recorded_at": "2026-12-09T17:52:41.613737+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

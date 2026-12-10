@@ -1,0 +1,5 @@
+実DBで見つかった Alembic の出力形式と、規約テストで指摘された CLI の境界を修正し、`35cddd8fa9bf5553a8c5334d4e45b24e8fc2e807` にコミットしました。入口は `python -m src.tennis_scene.analytics match-build run` です。修正後の待機・再開テストと pre-commit は合格しました。失敗した2ジョブの専用DBも削除を確認しました。 [#4033 の検証記録](https://github.com/Motoki0705/tennis-lab/issues/4033#issuecomment-7536140839)
+
+修正版で `match_001` の全表・全セル比較、合成試合の実DB検証、対象テストと規約テストを再起動しました。動画入口への接続は #3989 のマージ後です。
+
+PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"local","job_ids":["20261209T004138Z_aabf9e63a4c0_issue-4033-match001-parity-v2","20261209T004138Z_b9d5528b36d6_issue-4033-managed-synthetic-v2","20261209T004138Z_209ea64c3881_issue-4033-unit-and-conventions-v2"]},"pr":null,"head":"35cddd8fa9bf5553a8c5334d4e45b24e8fc2e807","verification":[{"status":"passed","summary":"修正後の公開CLIでレビュー待機・再開の回帰テスト1件、対象コミットのpre-commitとシェル構文検査が合格"},{"status":"passed","summary":"初回の実DBジョブ2件の専用コンテナとボリュームの削除を照合"},{"status":"not_run","summary":"修正コミットで実DBの全表・全セル比較、合成試合、対象pytestと規約テストを再実行中"}]}

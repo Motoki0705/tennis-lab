@@ -1,0 +1,73 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "3a22dfdb2b5eb3ae7b15fb9fa7cd04016efd6376d92c2eb968feec2d141a1314",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/4033"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "d797048584b24d228b82a10fa3b547b8",
+          "instruction": "Execute parent.delegate",
+          "operation": "continue_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/4033"
+        }
+      ],
+      "reason": "# 追加の指示（#4033）: 実データでの1コマンド通し実行\n\n報告を確認しました。「残る確認」に書かれた2点（1回の起動で元動画から統計まで進めた実データの記録が無い、既定のモードが終了原因レビューの待ちまで到達していない）を、1回の実行で埋めます。計画は親が証拠用Issueに記録済みです。\n\n## 実行すること\n\n現在のHEAD（`42a9d4ebb`、または以後の修正を含むHEAD）で、READMEに書いた1コマンドを、現在の `match_001` の元動画と人の入力（同期・区間・スコア）に対して実行する。\n\n- クリップ: 先頭から連続する `clip_000` と `clip_001`。実行前に、人のスコアの連鎖がこの2クリップで切れないこと（起点が `clip_000` にあること）を入力から確かめる。切れる場合は実行せず、連鎖が成り立つ最小の連続区間を添えて親へ返す。\n- モード: 既定（人のレビューを使う）。集計の方針は `--strict`。\n- 出力: 再構成、統計とも、これまでと別の新しい出力先。現在の `match_001` と、#3786 の生成済み出力は書き換えない。\n- データベース: 専用の使い捨てPostgreSQL。ただし、人の入力待ちで止まった後に同じコマンドで再開できる指定にする（待ちの間に必要なものを消さない）。\n\n## 期待する結果と記録\n\n1. 1回の起動で、切り出し→再構成→AI注釈→目録→分析の取り込み・打者・幾何・選手IDまで進み、人の終了原因レビューの待ちで終了値3で止まる。止まった理由と再開手順の表示を記録する。\n2. 段ごとの所要、Codexのクリップ別の試行回数・所要・利用量、目録のSHA-256、チェックサム検証の結果を記録する。Codexのログから、既存の注釈を読んでいないこと、作業ディレクトリの外へ書いていないことを確かめる。\n3. 止まった後、人がそのまま操作できる手順を書く。この出力に対して終了原因レビューを開くコマンド、レビューの保存先、再開のコマンド（最初と同じコマンド）。\n4. 人のレビューを捏造しない。レビューは人間が行います。止まった状態の出力と作業場所を保持したまま、`needs_parent` で親へ返す。\n5. 同じ生成済みの試合に対して、明示したAIモード（`--mode annotated_sequence`、別の統計出力先）も実行し、セルの内訳を前回と同じ形でまとめる。\n6. 記録専用PR #4127 に追記する。\n\n## 制限\n\n- 再構成とCodexの実行は1回だけ。Codexが2回失敗したクリップがあれば、再実行せずにそのまま返す。\n- GPUを使う実行は共有キューに登録し、待ちの状態で返す。待ちのジョブ番号は、登録時に返った番号をそのまま書く。\n- 所要の見込みは、再構成が約1時間、Codexが約40分。\n\n公開repoです。選手名・ペア名（`match.json` の `sides` の値を含む）、ホームディレクトリの絶対パスを、Issue・PR・コメント・ログの引用に書かないでください。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "26de6de0b0114ba5a1efa73d50575f9f",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=255965fb0a86c2c4ff82aa139a888029848aec25d3db6c32d8a2b78e55b98719; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "fe781084211e4d06b031fd52a0523c9c",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "85bebcdde88a4d6ca0bb302f222767d5",
+      "delegation": {
+        "key": "d-4b1133feeed04868bfe1c480109e9c23",
+        "turn": 9
+      },
+      "issue": 4033,
+      "parent": 3780,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-09T17:43:06.320666+00:00"
+      },
+      "recorded_at": "2026-12-09T17:43:06.320684+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

@@ -1,0 +1,7 @@
+連続する3クリップを元動画から1回で処理し、目録を公開しました。取り込み、打者22件、幾何、選手ID、終了原因3件の保存まで完了し、既定の `reviewed_sequence` は人の終了原因レビュー待ちを表示して終了値3で停止しました。全1,144ファイルのチェックサムは一致しました。
+
+Codexは3クリップとも初回で完了し、最長の `clip_002` は4,445秒でした。公開構成は既存試合と同じ17種類・30世代・360ファイルです。別出力先の `annotated_sequence` は3,132セルを生成しました。内訳は `complete` 95、`partial` 228、`unavailable` 2,809です。両モードの専用DBは片付けを確認しました。 [実装PR #4126](https://github.com/Motoki0705/tennis-lab/pull/4126) · [記録PR #4127](https://github.com/Motoki0705/tennis-lab/pull/4127)
+
+**次は人のレビュー待ちです。** `outputs/issue-4033/continuous-3clips-direct-21e2b5a8b6/point-outcome-review/index.html` を開き、保存したレビューJSONを同じ実行先の `reconstruction/match_001/human_annotation/point_outcome_review.json` に置きます。保存後、同じ実装版・引数・出力先で再開します。記録PRの採番は #4101 の取り込み後に調整します。 [保存先と再開コマンド](https://github.com/Motoki0705/tennis-lab/blob/851b9e9f1b4135f82e5152c5768a8e0890a1d38f/knowledge/runs/run-i4033-continuous-match/direct-run.md)
+
+PARENT_RESULT {"schema_version":2,"state":"needs_parent","wait":null,"pr":4126,"head":"21e2b5a8b601af27a146942a4248ad8b45ab8dbd","verification":[{"status":"passed","summary":"実データ3クリップを1回で公開し、終了原因3件を保存して予定どおり終了値3で人のレビュー待ちに到達。全1144ファイルのチェックサムが一致"},{"status":"passed","summary":"Codex全3クリップが1試行で完了。既存注釈と比較し、明示したAIモードで3132セルを生成。両方の専用DBの片付けを確認"},{"status":"passed","summary":"PR #4127の851b9e9f1b4135f82e5152c5768a8e0890a1d38fに実行証拠を反映。知識検証932ノードと再現手順の参照770件にエラーなし"},{"status":"not_run","summary":"人が終了原因レビューを保存した後の実データでのreviewed_sequence再開と統計生成"}]}

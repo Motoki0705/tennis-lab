@@ -1,0 +1,5 @@
+RTX 5060 Ti 上で `m2-base` の時間制限付き配信を確認しました。排他枠 `all` で `127.0.0.1:30108` の `[local path]` が HTTP 200 を返し、600秒の制限で停止しました。停止処理を含む所要は601.72秒で、GPU 使用量は待受時の12,826 MiBから開始前と同じ19 MiBに戻りました。[PR #4081 の検証記録](https://github.com/Motoki0705/tennis-lab/pull/4081#issuecomment-7557573423)
+
+親の指定どおり E: の重みを使い、`m2-base` の golden 10件と、`m2-base`・`m2-a1-e03` の非思考 val 各64件を排他 queue に登録しました。結果受領後に入力 token、厳格採点の一致率、初回の生成応答までの所要を照合します。
+
+PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"queue","job_ids":["0-8203167457520855337_2026-12-09T16-09-02-479144662Z_2056089_i4067-bf16-m2-base-golden.job","0-8203167457086336941_2026-12-09T16-09-02-913663058Z_2056129_i4067-bf16-m2-base-parity64.job","0-8203167456647335143_2026-12-09T16-09-03-352664856Z_2056170_i4067-bf16-m2-a1-e03-parity64.job"]},"pr":4081,"head":"2d70cae3bddc4b45d249bfcccc1a60cb707f678b","verification":[{"status":"passed","summary":"排他queueでm2-base BF16のループバック待受、600秒の時間切れ停止、GPU使用量19 MiBへの復帰を確認"},{"status":"passed","summary":"非思考val各64件の参照rawのSHA-256と、サンプルID・データセット・重み・生成条件を事前照合"},{"status":"not_run","summary":"実配信のgolden 10件とval各64件の一致率、初回生成応答までの所要は登録した3ジョブの結果待ち"}]}

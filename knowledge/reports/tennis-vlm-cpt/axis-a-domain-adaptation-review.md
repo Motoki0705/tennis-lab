@@ -13,7 +13,7 @@
 
 ### Don't Stop Pretraining
 
-**Don’t Stop Pretraining: Adapt Language Models to Domains and Tasks**（Gururangan et al., 2020、ACL本会議・査読済み）。 [論文とDOI](https://aclanthology.org/2020.acl-main.740/)、[文献ノード](../../Papers/paper-2020-dont-stop-pretraining/paper.md)
+**Don’t Stop Pretraining: Adapt Language Models to Domains and Tasks**（Gururangan et al., 2020、ACL本会議・査読済み）。 [論文とDOI](https://aclanthology.org/2020.acl-main.740/)、[文献ノード](../../Papers/unverified/paper-2020-dont-stop-pretraining/paper.md)
 
 - **方法と実験条件**　RoBERTaのmasked LMを生物医学・計算機科学・ニュース・レビューの4領域でDAPTし、各タスクの未ラベル訓練文書で追加適応するTAPTと、類似文書を選ぶTAPTも比較した。DAPTの原資料は領域別に2.11B〜8.10B tokens、約12.5K step。8件の分類タスクで評価した。
 - **効果と限界**　SciERCのmacro-F1は標準77.3、DAPT 80.8、TAPT 79.3、DAPT+TAPT 81.3（表5）。別タスクの文書でTAPTしたときは悪化例がある（表6）。英語の小型masked LMでの分類比較で、生成型2B〜27B VLM、少量の日英テニス文書、動画での保持効果は未確認。
@@ -21,7 +21,7 @@
 
 ### LLM continual learning survey
 
-**Continual Learning for Large Language Models: A Survey**（Wu et al., 2024、arXiv v2、査読版は未確認）。 [論文](https://arxiv.org/abs/2402.01364v2)、[文献ノード](../../Papers/paper-2024-llm-continual-learning-survey/paper.md)
+**Continual Learning for Large Language Models: A Survey**（Wu et al., 2024、arXiv v2、査読版は未確認）。 [論文](https://arxiv.org/abs/2402.01364v2)、[文献ノード](../../Papers/unverified/paper-2024-llm-continual-learning-survey/paper.md)
 
 - **方法と実験条件**　研究をCPT・継続指示チューニング・継続アラインメントの三段階に整理。図2・§7.2で、指示学習済みモデルからCPTへ戻る場合を含む段階間の忘却と評価を扱う。§4ではGururanganらのTAPTに触れる。共通条件での新規実験は未報告。
 - **効果と限界**　新規知識・過去知識・指示追従・アラインメントの低下をそれぞれ測る枠組みを示す。新しい数値効果は未報告。画像・動画の保持、CPTの学習率やtoken数の推奨値は本件で別途検証が必要。
@@ -29,7 +29,7 @@
 
 ### MLLM continual learning survey
 
-**When Continue Learning Meets Multimodal Large Language Model: A Survey**（Huo & Tang, 2025、arXiv v1、査読版は未確認）。 [論文](https://arxiv.org/abs/2503.01887v1)、[文献ノード](../../Papers/paper-2025-mllm-continual-learning-survey/paper.md)
+**When Continue Learning Meets Multimodal Large Language Model: A Survey**（Huo & Tang, 2025、arXiv v1、査読版は未確認）。 [論文](https://arxiv.org/abs/2503.01887v1)、[文献ノード](../../Papers/unverified/paper-2025-mllm-continual-learning-survey/paper.md)
 
 - **方法と実験条件**　クラス・ドメイン・タスク等の継続学習と、replay、正則化、パラメータ効率のよい更新を整理。§9.1はCoINの画像指示学習とViLCo-Benchの動画区間検索を取り上げる。共通条件での新規実験は未報告。 [CoIN](#coin)、[ViLCo](#vilco)
 - **効果と限界**　新タスク獲得後の旧タスク精度、出力形式、視覚と言語を組み合わせる課題の変化を比較する枠組みを示す。比較表は各研究の設定に依存し、同じVLMへの自然文CPTでの介入効果や、動画の保持に必要なreplay比は未確認。

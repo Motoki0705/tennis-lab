@@ -1,0 +1,7 @@
+非思考 val は `m2-base`・`m2-a1-e03` ともに **60/64一致（93.75%）** で、95%の受入基準に届きませんでした。両モデルで64件すべて生成でき、既存の `evaluation compare` でも同じ結果を確認しました。追加の GPU 試行は親の判断待ちです。 [不一致8件の一覧](https://github.com/Motoki0705/tennis-lab/issues/4067#issuecomment-7560241732)
+
+配信形式の比較では、MVP 4モデルと LoRA 2形式を合わせた90入力すべてで L1・L2 が一致しました。Run A の LoRA は2形式とも統合 BF16 と厳格判定が8/10一致しました。起動・切替時間、VRAM、E: の容量も記録しました。 [3形式の比較表と計測ログ](https://github.com/Motoki0705/tennis-lab/pull/4081#issuecomment-7560240946)
+
+main の登録簿を取り込んだローカル版 `cc0a1a88664227cdf8105a31ec5936b96335f581` は、関連テスト165件と pre-commit に合格しました。独立ジョブで E: の重みを再照合し、規約テスト通過後に PR #4081 へ push します。
+
+PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"local","job_ids":["20261209T174041Z_f135d9199c11_i4067-main-registry-prepush-publish"]},"pr":4081,"head":"f3854a647cdbdb39040327ffe2b38d734de8d752","verification":[{"status":"passed","summary":"実配信の4モデルとLoRA 2形式でgolden計90入力のL1・L2一致を確認し、3形式の比較をPRと子Issueに記録"},{"status":"failed","summary":"非思考val各64件は両モデルとも60/64一致（93.75%）で95%基準未達。既存evaluation compareで再現"},{"status":"passed","summary":"main取り込み後のローカルHEAD cc0a1a88664227cdf8105a31ec5936b96335f581で関連165件とpre-commitに合格"},{"status":"not_run","summary":"mainの登録簿による実重み再照合とpush前規約テストは独立ジョブの結果待ち"}]}
