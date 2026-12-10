@@ -21,8 +21,10 @@ from ..registry import DatasetEntry, Registry
 from ..registry.datasets import asset_path
 from ..registry.weights import select_weights
 from .app import LiveModel, create_app
+from .picker import SamplePicker
 from .replay import M4_NODE, M5_NODE, Replay
 from .samples import (
+    A1_DATASET,
     A1Release,
     DatasetUnavailableError,
     DbQaMedia,
@@ -185,4 +187,9 @@ def load_app(config: GatewayConfig) -> Any:
         journal_path=config.journal,
         preview_root=config.previews,
         url=f"http://{HOST}:{config.port}",
+        picker=(
+            SamplePicker(registry, config.data_root)
+            if isinstance(samples.datasets.get(A1_DATASET), A1Release)
+            else None
+        ),
     )

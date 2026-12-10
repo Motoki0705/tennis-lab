@@ -16,9 +16,15 @@ from typing import Any
 import httpx
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import (
+    FileResponse,
+    HTMLResponse,
+    JSONResponse,
+    StreamingResponse,
+)
 from starlette.concurrency import run_in_threadpool
 
+from src.tasks.event_vlm.camera_layout import describe_camera_layout
 from src.tasks.event_vlm.contact_tool import (
     ARGUMENTS,
     ContactToolError,
@@ -37,9 +43,11 @@ from src.tasks.event_vlm.schema import ContactLabel
 
 from ..engine.launch import EngineLease
 from ..engine.profile import ModelProfile, WeightPin
+from ..ui_plugins.comparison import PICKER_COMMAND
 from . import engine
 from .conditions import ChatRequest, resolve
 from .media import store_previews
+from .picker import SamplePicker
 from .replay import Replay
 from .samples import DatasetUnavailableError, DbQaRelease, Samples
 
@@ -161,6 +169,38 @@ def _error(message: str, code: str, status: int) -> JSONResponse:
     )
 
 
+def _picker_response(
+    envelope: dict[str, Any], stream: bool, url: str
+) -> JSONResponse | StreamingResponse:
+    metadata = {**envelope, "tennis_lab_picker": url}
+    message = {
+        "role": "assistant",
+        "content": "選択画面でイベントを選ぶと、このチャットで比較できます。",
+    }
+    if stream:
+
+        async def events() -> AsyncIterator[str]:
+            yield _sse(
+                {
+                    **metadata,
+                    "object": "chat.completion.chunk",
+                    "choices": [
+                        {"index": 0, "delta": message, "finish_reason": "stop"}
+                    ],
+                }
+            )
+            yield "data: [DONE]\n\n"
+
+        return StreamingResponse(events(), media_type="text/event-stream")
+    return JSONResponse(
+        {
+            **metadata,
+            "object": "chat.completion",
+            "choices": [{"index": 0, "message": message, "finish_reason": "stop"}],
+        }
+    )
+
+
 def _display(metadata: dict[str, Any]) -> str:
     def label(value: Any) -> str:
         if isinstance(value, dict):
@@ -179,7 +219,10 @@ def _display(metadata: dict[str, Any]) -> str:
     videos = " · ".join(
         f"[映像 {i}]({url})" for i, url in enumerate(metadata["videos"], 1)
     )
+    camera_order = describe_camera_layout(metadata["camera_ids"], metadata["layout"])
     return (
+        f"\n\n**カメラ順**　{camera_order}\n\n"
+        "カメラ番号は表示用です。モデルには番号を入れる前の映像が渡ります。\n"
         f"\n\n| モデルの回答 | 教師ラベル | 厳格採点 |\n| --- | --- | --- |\n"
         f"| {cell(metadata.get('submitted') or metadata['prediction'])} | {cell(metadata['reference'])} | {result} |\n\n"
         f"{videos}\n\n"
@@ -197,6 +240,7 @@ def create_app(
     journal_path: Path,
     preview_root: Path,
     url: str,
+    picker: SamplePicker | None = None,
     client_factory: Callable[[EngineLease], httpx.AsyncClient] = engine.client_for,
 ) -> FastAPI:
     if models.keys() & replays.keys():
@@ -233,6 +277,15 @@ def create_app(
             return _error("Unknown preview", "not_found", 404)
         return FileResponse(path, media_type="video/mp4")
 
+    @app.get(PICKER_COMMAND, response_model=None)  # type: ignore[untyped-decorator]
+    def sample_picker() -> HTMLResponse | JSONResponse:
+        if picker is None:
+            return _error("No A1 sample picker is registered", "not_found", 404)
+        try:
+            return HTMLResponse(picker.page)
+        except (OSError, ValueError) as exc:
+            return _error(str(exc), "dataset_unavailable", 503)
+
     @app.exception_handler(RequestValidationError)  # type: ignore[untyped-decorator]
     def invalid_request(_request: Request, exc: RequestValidationError) -> JSONResponse:
         body = exc.body if isinstance(exc.body, dict) else {}
@@ -266,6 +319,12 @@ def create_app(
             journal.write({**log, **fields, "seconds": time.perf_counter() - started})
 
         try:
+            if request.messages[-1].command().strip() == PICKER_COMMAND:
+                if picker is None or (model not in models and model not in replays):
+                    return _error("Unknown model or A1 sample picker", "not_found", 404)
+                return _picker_response(
+                    envelope, request.stream, f"{url}{PICKER_COMMAND}"
+                )
             ref = request.sample()
             log.update(ref.model_dump(mode="json"))
             overrides = request.overrides()
@@ -328,7 +387,11 @@ def create_app(
                 async with client_factory(lease) as client:
                     prompt_ids = await engine.preflight(client, lease, body, condition)
             names = await run_in_threadpool(
-                store_previews, preview_root, prepared.videos
+                store_previews,
+                preview_root,
+                prepared.videos,
+                prepared.camera_ids,
+                prepared.layout,
             )
             metadata: dict[str, Any] = {
                 "model_id": model,
@@ -348,7 +411,8 @@ def create_app(
                 "question_sha256": prepared.question_sha256,
                 "origin": prepared.origin,
                 "layout": prepared.layout,
-                "views": prepared.view_count,
+                "views": len(prepared.camera_ids),
+                "camera_ids": list(prepared.camera_ids),
                 "videos": [f"{url}/media/{name}" for name in names],
             }
             if lease is not None:

@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import hashlib
 import re
+from collections.abc import Sequence
 from typing import Any
 
 A1_DATASET = "event-vlm-sft-v1"
 DB_QA_UNAVAILABLE = "DB-QA（未対応）"
 EVALUATION = "評価既定"
+PICKER_COMMAND = "/samples"
 REPLAY_IDS = ("m4-replay", "m5-replay")
 OPTIONS: dict[str, tuple[str, dict[str, bool | str]]] = {
     "思考": ("enable_thinking", {"あり": True, "なし": False}),
@@ -20,13 +22,27 @@ OPTIONS: dict[str, tuple[str, dict[str, bool | str]]] = {
 }
 
 
+def includes_replay(models: Sequence[str]) -> bool:
+    return any(model in REPLAY_IDS for model in models)
+
+
+def _request(model_id: str, command: str) -> dict[str, Any]:
+    return {
+        "model": model_id,
+        "messages": [{"role": "user", "content": command}],
+        "stream": True,
+    }
+
+
 def sample_request(
-    model_id: str, command: str
+    model_id: str, command: str, *, selected_models: Sequence[str] = ()
 ) -> tuple[dict[str, Any], tuple[str, ...]]:
     """Return the gateway request and conditions unsupported by a replay."""
     parts = command.split()
+    if parts == [PICKER_COMMAND]:
+        return _request(model_id, PICKER_COMMAND), ()
     if not parts or parts[0] != "/sample":
-        raise ValueError("/event-vlm のフォームから A1 のサンプルを選んでください。")
+        raise ValueError("/samples または /event-vlm で A1 サンプルを選んでください。")
     sample, conditions = [], []
     for part in parts[1:]:
         if "=" in part:
@@ -63,16 +79,13 @@ def sample_request(
         overrides[key] = values[value]
         explicit.append(f"{label}={value}")
 
-    request: dict[str, Any] = {
-        "model": model_id,
-        "messages": [
-            {"role": "user", "content": f"/sample {dataset} {split} {sample_id}"}
-        ],
-        "stream": True,
-    }
+    request = _request(model_id, f"/sample {dataset} {split} {sample_id}")
+    if split == "train" and includes_replay((*selected_models, model_id)):
+        raise ValueError(
+            "M4・M5 のリプレイは A1 の val のみ選べます。"
+            "train を比較するにはリプレイを外してください。"
+        )
     if model_id in REPLAY_IDS:
-        if split != "val":
-            raise ValueError("M4・M5 のリプレイは A1 の val のみ選べます。")
         return request, tuple(explicit)
     if overrides:
         request["tennis_lab"] = overrides
