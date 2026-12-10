@@ -1,0 +1,5 @@
+修正版 `e1db7be7` を PR #4284 に push しました。規約テスト272件が通過し、検証範囲と所要255.16秒を PR に記録しました。 [PR #4284](https://github.com/Motoki0705/tennis-lab/pull/4284)
+
+同じ版の GPU 実機で、添付動画の区間・イベント位置と、モデルに渡った14フレームの時刻・ハッシュが一致しました。残りは固定8件と、1モデル・混合4列での自由会話の再確認です。Vercel チェック2件はデプロイ上限で失敗しています。 [実機の動画画面](https://github.com/Motoki0705/tennis-lab/blob/e1db7be725cb8ecdb6e4b3697335cd6be76411c6/outputs/event_vlm/serving/issue-4276/gpu-e1db-final/video-input-times.png)
+
+PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"queue","job_ids":["0-8203075739677380846_2026-12-10T17-37-40-322619153Z_1793187_i4276-openwebui-empty-answer.job"]},"pr":4284,"head":"e1db7be725cb8ecdb6e4b3697335cd6be76411c6","verification":[{"status":"passed","summary":"e1db7be7でEvent VLM 485件、pre-commit、push前規約テスト272件が通過"},{"status":"passed","summary":"e1db7be7のGPU実機で添付動画のブラウザ操作、イベント位置と14フレームの実入力ハッシュを照合"},{"status":"not_run","summary":"修正版のgolden-a1と1モデル・混合4列の自由会話はキュージョブの完了待ち"}]}

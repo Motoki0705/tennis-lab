@@ -1,0 +1,10 @@
+#4276 の実装と受入検証が完了しました。検証した HEAD は `e1db7be725cb8ecdb6e4b3697335cd6be76411c6` です。 [PR #4284](https://github.com/Motoki0705/tennis-lab/pull/4284)
+
+- GPU 実機で評価、Qwen の思考あり・なし、RL Run A、自由入力の適用値を確認しました。評価既定の固定8件は #4228 の入力と条件名に一致しました。 [照合結果](https://github.com/Motoki0705/tennis-lab/blob/e1db7be725cb8ecdb6e4b3697335cd6be76411c6/outputs/event_vlm/serving/issue-4276/gpu-e1db-final/golden-a1.json)
+- 動画のフレーム送りと区間指定を確認しました。元動画のイベント時刻0.583333秒は入力内の0.250000秒、14枚中3枚目に一致しました。画面には映像分の概算と入力全体の token 数を表示します。 [実機画面](https://github.com/Motoki0705/tennis-lab/blob/e1db7be725cb8ecdb6e4b3697335cd6be76411c6/outputs/event_vlm/serving/issue-4276/gpu-e1db-final/video-input-times.png)
+- 1モデルと混合4列で、比較後に同じチャットで2往復し、映像ハッシュとモデルごとの履歴を照合しました。思考だけで終了したターンは空の最終回答として引き継ぎます。M4・M5 は「自由会話は未対応」と表示されました。 [混合4列の画面](https://github.com/Motoki0705/tennis-lab/blob/e1db7be725cb8ecdb6e4b3697335cd6be76411c6/outputs/event_vlm/serving/issue-4276/gpu-e1db-final/mixed-follow-up-2.png)
+- 新規・更新済み環境で `[local path]` と `[local path]` が候補に出て、送信すると各画面が開くことを確認しました。 [更新後の候補](https://github.com/Motoki0705/tennis-lab/blob/e1db7be725cb8ecdb6e4b3697335cd6be76411c6/outputs/event_vlm/serving/issue-4276/warm-fixed-head/slash-candidates-upgraded.png)
+
+Event VLM のテスト485件、pre-commit、push 前の規約テスト272件が通過しました。固定キャッシュを要する既存25件は skip し、Vercel チェック2件はデプロイ上限で失敗しています。マージ後の試用環境では、反映後に親からの続行指示を受けてスラッシュ候補と自由会話を再確認します。
+
+PARENT_RESULT {"schema_version":2,"state":"done","wait":null,"pr":4284,"head":"e1db7be725cb8ecdb6e4b3697335cd6be76411c6","verification":[{"status":"passed","summary":"GPU実機で全プリセットと自由入力の適用値を確認し、golden-a1全8件が#4228の入力と条件名に一致"},{"status":"passed","summary":"動画のフレーム送り、14フレームの時刻とハッシュ、イベント位置、token概算の表示を実機で照合"},{"status":"passed","summary":"1モデルと混合4列で各2往復。モデル別の履歴、思考だけで終了したターンの空の回答、映像ハッシュ、M4・M5の未対応表示、8192 token上限での生成前拒否を確認"},{"status":"passed","summary":"新規と更新済みOpen WebUIでスラッシュ候補と画面遷移を確認。再インストールの冪等性を検証"},{"status":"passed","summary":"Event VLM 485件、pre-commit、push前規約テスト272件が通過。GPU証拠24ファイルを照合"},{"status":"not_run","summary":"固定Hubキャッシュを要する既存25件は環境条件でskip"},{"status":"failed","summary":"外部のVercelデプロイチェック2件はデプロイ上限で失敗"}]}
