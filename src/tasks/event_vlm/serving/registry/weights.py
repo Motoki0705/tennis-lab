@@ -35,6 +35,32 @@ class VerifiedWeights:
     artifacts: tuple[VerifiedArtifact, ...]
 
 
+@dataclass(frozen=True)
+class WeightSelection:
+    hub: ModelEntry
+    base: ModelEntry
+    adapter: Pin | None
+
+
+def select_weights(
+    registry: Registry, model_id: str, format: WeightFormat
+) -> WeightSelection:
+    if format not in ("bf16", "lora", "lora-training-base"):
+        raise ValueError(f"Unknown serving weight format: {format!r}")
+    model = registry.resolve_model(model_id)
+    hub = registry.base_model(model_id)
+    if format == "bf16":
+        return WeightSelection(hub, model, None)
+    source = model.source
+    if not isinstance(source, AdapterSource):
+        return WeightSelection(hub, hub, None)
+    if format == "lora-training-base":
+        return WeightSelection(
+            hub, registry.resolve_model(source.base_model_id), source.adapter
+        )
+    return WeightSelection(hub, hub, model.joined_adapter or source.adapter)
+
+
 def require_digest(path: Path, actual: str, expected: str) -> None:
     if actual != expected:
         raise ValueError(f"SHA-256 mismatch at {path}: {actual} != {expected}")
@@ -101,31 +127,20 @@ def verify_weights(
 ) -> VerifiedWeights:
     from src.tasks.event_vlm.evaluation.model_files import model_identity_sha256
 
-    if format not in ("bf16", "lora", "lora-training-base"):
-        raise ValueError(f"Unknown serving weight format: {format!r}")
-    model = registry.resolve_model(model_id)
-    hub = registry.base_model(model_id)
-    snapshot = _verify_merged(root, hub, None)
+    selection = select_weights(registry, model_id, format)
+    snapshot = _verify_merged(root, selection.hub, None)
     artifacts = [snapshot]
     serving_model = snapshot
     adapter = None
     digest = snapshot.sha256
-    if isinstance(model.source, AdapterSource):
-        if format == "bf16":
-            serving_model = _verify_merged(root, model, snapshot)
-            artifacts.append(serving_model)
-            digest = serving_model.sha256
-        else:
-            pin = model.joined_adapter or model.source.adapter
-            if format == "lora-training-base":
-                training_base = registry.resolve_model(model.source.base_model_id)
-                if isinstance(training_base.source, AdapterSource):
-                    serving_model = _verify_merged(root, training_base, snapshot)
-                    artifacts.append(serving_model)
-                pin = model.source.adapter
-            adapter = verify_adapter(root, pin)
-            artifacts.append(adapter)
-            digest = model_identity_sha256(serving_model.files, adapter.files)
+    if selection.base != selection.hub:
+        serving_model = _verify_merged(root, selection.base, snapshot)
+        artifacts.append(serving_model)
+        digest = serving_model.sha256
+    if selection.adapter is not None:
+        adapter = verify_adapter(root, selection.adapter)
+        artifacts.append(adapter)
+        digest = model_identity_sha256(serving_model.files, adapter.files)
     return VerifiedWeights(
         model_id,
         format,
