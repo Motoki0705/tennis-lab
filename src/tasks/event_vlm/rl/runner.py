@@ -6,11 +6,13 @@ import json
 import math
 import os
 import random
+import re
 from collections.abc import Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from importlib.metadata import version
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from time import monotonic
 from typing import Any
 
@@ -20,6 +22,7 @@ from torch import Tensor, nn
 from torch.optim import AdamW
 from torch.optim.lr_scheduler import LambdaLR
 
+from src.tasks.ball_refiner_3d.post_training.dataset import sha256_file
 from src.tasks.event_vlm.evaluation.model_files import model_snapshot
 from src.tasks.event_vlm.sft.training.checkpoint import (
     ADAPTER_CONFIG,
@@ -33,7 +36,7 @@ from src.tasks.event_vlm.sft.training.config import training_model_spec
 from src.tasks.event_vlm.sft.training.loop import epoch_order
 from src.tasks.event_vlm.sft.training.model import linear_kernel_bindings
 from src.utils.artifact_store.rclone import RcloneArtifactStore
-from src.utils.inference_benchmark_inputs import read_pinned_json
+from src.utils.inference_benchmark_inputs import read_pinned_bytes, read_pinned_json
 from src.utils.io import write_json_atomic
 
 from .config import GrpoConfig
@@ -42,6 +45,7 @@ from .dataset import (
     THINK_SUFFIX_TEXT,
     MixedRlDataset,
     PromptItem,
+    load_mixed_prompt_sources,
 )
 from .grpo import (
     GroupRollout,
@@ -56,6 +60,19 @@ from .grpo import (
     summarize_zero_var_metrics,
 )
 from .model import load_rl_model
+from .provenance import (
+    ROLLOUTS_MANIFEST,
+    ROUND_PLAN_SCHEMA,
+    path_identity,
+    policy_provenance,
+    prepared_camera_seed,
+    read_round_plan,
+    require_matches,
+    round_lock,
+    round_prompts,
+)
+
+_ROUND_STATE_SCHEMA = "event_vlm.grpo_round_state.v1"
 
 
 @dataclass
@@ -276,7 +293,9 @@ def _make_artifact_store(
 ) -> RcloneArtifactStore | None:
     if not drive_output:
         return None
-    remote, root = drive_output.split(":", maxsplit=1)
+    remote, separator, root = drive_output.partition(":")
+    if not separator:
+        raise ValueError("Expected rclone remote:path for Drive output")
     return RcloneArtifactStore(
         output_root,
         remote=remote,
@@ -301,6 +320,115 @@ def _publish_checkpoint(
             store.publish_file(path)
 
 
+def _read_round_state(run_dir: Path) -> dict[str, Any]:
+    path = run_dir / "round_state.json"
+    if not path.is_file():
+        return {}
+    state = json.loads(path.read_bytes())
+    if (
+        not isinstance(state, dict)
+        or state.get("schema_version") != _ROUND_STATE_SCHEMA
+    ):
+        raise ValueError(f"Invalid GRPO round state at {path}")
+    return state
+
+
+def _round_resume(run_dir: Path, state: dict[str, Any]) -> tuple[int, Path | None]:
+    if not state:
+        return 0, None
+    next_index = state["next_round_index"]
+    if type(next_index) is not int or next_index < 1:
+        raise ValueError("Invalid next_round_index in GRPO round state")
+    checkpoint = Path(state["latest_checkpoint"]).resolve()
+    if checkpoint.parent != run_dir / "checkpoints":
+        raise ValueError(
+            f"GRPO checkpoint is outside the run's checkpoints: {checkpoint}"
+        )
+    require_matches(
+        state,
+        {"completed_rounds": next_index, "latest_adapter": str(checkpoint / "adapter")},
+        context="GRPO round state",
+    )
+    return next_index, checkpoint
+
+
+def _sync_saved_grpo_round(
+    run_dir: Path,
+    state: dict[str, Any],
+    *,
+    store: RcloneArtifactStore,
+    round_index: int | None,
+) -> dict[str, Any]:
+    next_index, checkpoint = _round_resume(run_dir, state)
+    if checkpoint is None:
+        raise ValueError(f"No completed GRPO round in {run_dir}")
+    if round_index is not None and round_index != next_index - 1:
+        raise ValueError(f"Expected latest completed round_index {next_index - 1}")
+
+    run_path = run_dir / "run.json"
+    run = json.loads(run_path.read_bytes())
+    require_matches(
+        run, {"schema_version": "event_vlm.grpo_chunked_run.v1"}, context="GRPO run"
+    )
+    checkpoint_sha = sha256_file(checkpoint / "checkpoint.json")
+    if "latest_checkpoint_sha256" in state:
+        require_matches(
+            state,
+            {"latest_checkpoint_sha256": checkpoint_sha},
+            context="GRPO round state",
+        )
+    progress = read_checkpoint(checkpoint, run["identity"])
+    require_matches(progress, {"step": state["latest_step"]}, context="GRPO checkpoint")
+
+    _publish_checkpoint(
+        checkpoint,
+        store=store,
+        extra_files=(
+            run_path,
+            run_dir / "updates.jsonl",
+            run_dir / "rollout_samples.jsonl",
+        ),
+    )
+    synced = {
+        **state,
+        "latest_checkpoint_sha256": checkpoint_sha,
+        "drive_synced": True,
+        "drive_remote_dir": store.remote_uri,
+    }
+    state_path = run_dir / "round_state.json"
+    # Publish the remote resume pointer last and record success locally after it lands.
+    with TemporaryDirectory(dir=run_dir) as temporary:
+        staged = Path(temporary) / state_path.name
+        write_json_atomic(staged, synced)
+        state_store = RcloneArtifactStore(
+            staged.parent,
+            remote=store.remote,
+            remote_root=store.remote_root,
+            config_path=store.config_path,
+            timeout_seconds=store.timeout_seconds,
+        )
+        state_store.publish_file(staged)
+    write_json_atomic(state_path, synced)
+    return synced
+
+
+def sync_grpo_drive(
+    *, run_dir: Path, remote_dir: str, round_index: int | None = None
+) -> dict[str, Any]:
+    """Verify and resend the latest completed GRPO round without running training."""
+    run_dir = run_dir.resolve(strict=True)
+    with round_lock(run_dir / ".round.lock"):
+        state = _read_round_state(run_dir)
+        if not state:
+            raise ValueError(f"No completed GRPO round in {run_dir}")
+        store = _make_artifact_store(run_dir, remote_dir)
+        if store is None:
+            raise ValueError("sync-drive requires a remote directory")
+        return _sync_saved_grpo_round(
+            run_dir, state, store=store, round_index=round_index
+        )
+
+
 def train_grpo(
     *,
     cfg: GrpoConfig,
@@ -323,6 +451,11 @@ def train_grpo(
     reference_kernels: bool,
     sample_log_every: int,
 ) -> None:
+    if cfg.ppo_epochs != 1:
+        raise ValueError(
+            "train requires ppo_epochs=1; use plan-round → rollout-vllm → train-round "
+            "for multiple PPO epochs"
+        )
     started = monotonic()
     spec = training_model_spec(cfg.model)
     if not 1 <= segment_seconds <= 39600:
@@ -629,6 +762,12 @@ class RoundPlan:
     total_steps: int
     round_seed: int
 
+    def fields(self) -> dict[str, Any]:
+        fields = asdict(self)
+        fields["indices"] = list(fields.pop("prompt_indices"))
+        fields["round_number"] = self.round_index + 1
+        return fields
+
 
 def build_round_schedule(
     dataset_len: int,
@@ -695,80 +834,96 @@ def plan_grpo_round(
     cfg: GrpoConfig,
     prepared_root: Path,
     prepared_sha256: str,
+    a1_data_root: Path,
+    a1_manifest_sha256: str,
+    db_qa_jsonl: Path,
+    db_qa_bundle_sha256: str,
+    cache: Path,
+    base_checkpoint: Path | None,
     output: Path,
     smoke_examples: int | None,
+    camera_seed: int | None = None,
     max_rounds: int | None = None,
     max_epochs: int | None = None,
 ) -> dict[str, Any]:
     """Determine the next chunked GRPO round and write its deterministic plan JSON."""
-    manifest = read_pinned_json(
+    manifest: dict[str, Any] = read_pinned_json(
         prepared_root / "tool_call" / "manifest.json", prepared_sha256
     )
-    dataset_len = len(manifest["metadata"])
-    schedule = build_round_schedule(dataset_len, cfg=cfg, smoke_examples=smoke_examples)
+    if not re.fullmatch(r"[0-9a-f]{64}", db_qa_bundle_sha256):
+        raise ValueError("Expected a lowercase SHA-256 for the DB QA bundle manifest")
+    schedule = build_round_schedule(
+        len(manifest["metadata"]), cfg=cfg, smoke_examples=smoke_examples
+    )
+    output = output.resolve()
+    with round_lock(output / ".round.lock"):
+        state = _read_round_state(output)
+        next_round_idx, resume = _round_resume(output, state)
+        adapter_dir = resume / "adapter" if resume is not None else None
 
-    output.mkdir(parents=True, exist_ok=True)
-    state_path = output / "round_state.json"
-    if state_path.is_file():
-        state = json.loads(state_path.read_text(encoding="utf-8"))
-        next_round_idx = int(state["next_round_index"])
-        latest_checkpoint: str | None = state.get("latest_checkpoint")
-        latest_adapter: str | None = state.get("latest_adapter")
-    else:
-        next_round_idx = 0
-        latest_checkpoint = None
-        latest_adapter = None
+        stop_reason: str | None = None
+        if next_round_idx >= len(schedule):
+            stop_reason = "completed"
+        elif max_rounds is not None and next_round_idx >= max_rounds:
+            stop_reason = "max_rounds"
+        elif max_epochs is not None and schedule[next_round_idx].epoch > max_epochs:
+            stop_reason = "max_epochs"
 
-    stop_reason: str | None = None
-    if next_round_idx >= len(schedule):
-        stop_reason = "completed"
-    elif max_rounds is not None and next_round_idx >= max_rounds:
-        stop_reason = "max_rounds"
-    elif max_epochs is not None and schedule[next_round_idx].epoch > max_epochs:
-        stop_reason = "max_epochs"
+        if stop_reason is not None:
+            payload: dict[str, Any] = {
+                "schema_version": ROUND_PLAN_SCHEMA,
+                "done": True,
+                "stop_reason": stop_reason,
+                "completed_rounds": next_round_idx,
+                "total_rounds": len(schedule),
+                "latest_checkpoint": path_identity(resume),
+                "latest_adapter": path_identity(adapter_dir),
+            }
+            write_json_atomic(output / "current_round.json", payload)
+            return payload
 
-    if stop_reason is not None:
-        payload: dict[str, Any] = {
-            "schema_version": "event_vlm.grpo_round_plan.v1",
-            "done": True,
-            "stop_reason": stop_reason,
-            "completed_rounds": next_round_idx,
-            "total_rounds": len(schedule),
-            "latest_checkpoint": latest_checkpoint,
-            "latest_adapter": latest_adapter,
+        plan = schedule[next_round_idx]
+        round_dir = output / "rounds" / f"round-{plan.round_index + 1:04d}"
+        sources = load_mixed_prompt_sources(
+            manifest=manifest,
+            a1_data_root=a1_data_root,
+            a1_manifest_sha256=a1_manifest_sha256,
+            db_qa_jsonl=db_qa_jsonl,
+        )
+        if camera_seed is None:
+            camera_seed = prepared_camera_seed(manifest)
+        prompts = round_prompts(
+            manifest, sources, plan.prompt_indices, camera_seed=camera_seed
+        )
+        _, _, policy = policy_provenance(
+            model=cfg.model,
+            cache=cache,
+            base_checkpoint=base_checkpoint,
+            adapter_dir=adapter_dir,
+        )
+        payload = {
+            "schema_version": ROUND_PLAN_SCHEMA,
+            "done": False,
+            "stop_reason": None,
+            **plan.fields(),
+            "smoke_examples": smoke_examples,
+            "resume_checkpoint": path_identity(resume),
+            "round_dir": str(round_dir),
+            "plan_file": str(round_dir / "plan.json"),
+            "rollouts_file": str(round_dir / "rollouts.jsonl"),
+            "rollouts_manifest_file": str(round_dir / ROLLOUTS_MANIFEST),
+            "config": asdict(cfg),
+            "prepared_sha256": prepared_sha256,
+            "a1_manifest_sha256": a1_manifest_sha256,
+            "db_qa_jsonl_sha256": manifest["db_qa_jsonl_sha256"],
+            "db_qa_bundle_sha256": db_qa_bundle_sha256,
+            "camera_seed": camera_seed,
+            "prompts": [prompt.provenance() for prompt in prompts],
+            **policy,
         }
+        write_json_atomic(round_dir / "plan.json", payload)
         write_json_atomic(output / "current_round.json", payload)
         return payload
-
-    plan = schedule[next_round_idx]
-    round_dir = output / "rounds" / f"round-{plan.round_index + 1:04d}"
-    round_dir.mkdir(parents=True, exist_ok=True)
-    payload = {
-        "schema_version": "event_vlm.grpo_round_plan.v1",
-        "done": False,
-        "stop_reason": None,
-        "round_index": plan.round_index,
-        "round_number": plan.round_index + 1,
-        "epoch": plan.epoch,
-        "epoch_round_index": plan.epoch_round_index,
-        "is_epoch_end": plan.is_epoch_end,
-        "is_last_round": plan.is_last_round,
-        "step_start": plan.step_start,
-        "steps_in_round": plan.steps_in_round,
-        "total_rounds": plan.total_rounds,
-        "total_steps": plan.total_steps,
-        "round_seed": plan.round_seed,
-        "smoke_examples": smoke_examples,
-        "indices": list(plan.prompt_indices),
-        "resume_checkpoint": latest_checkpoint,
-        "adapter_dir": latest_adapter,
-        "round_dir": str(round_dir),
-        "plan_file": str(round_dir / "plan.json"),
-        "rollouts_file": str(round_dir / "rollouts.jsonl"),
-    }
-    write_json_atomic(round_dir / "plan.json", payload)
-    write_json_atomic(output / "current_round.json", payload)
-    return payload
 
 
 def _gen_prefetched_items(
@@ -799,6 +954,41 @@ def _gen_prefetched_items(
         yield idx, fut.result()
 
 
+def _read_verified_rollouts(
+    rollouts_file: Path,
+    *,
+    plan_sha256: str,
+    provenance: dict[str, Any],
+    expected_prompts: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    path = rollouts_file.with_name(ROLLOUTS_MANIFEST)
+    manifest = json.loads(path.read_bytes())
+    require_matches(
+        manifest,
+        {"schema_version": 1, "plan_sha256": plan_sha256, **provenance},
+        context="Rollout manifest",
+    )
+    raw = read_pinned_bytes(rollouts_file, manifest["rollouts_jsonl_sha256"])
+    rows = [json.loads(line) for line in raw.splitlines() if line.strip()]
+    if len(rows) != len(expected_prompts):
+        raise ValueError(
+            f"Rollout count mismatch in {rollouts_file}: got {len(rows)}, "
+            f"expected {len(expected_prompts)}"
+        )
+    attested_prompts = []
+    for row, expected in zip(rows, expected_prompts, strict=True):
+        context = f"Rollout for {expected['example_id']}"
+        require_matches(row, expected, context=context)
+        prompt_sha = row.get("prompt_sha256")
+        if not isinstance(prompt_sha, str) or not re.fullmatch(
+            r"[0-9a-f]{64}", prompt_sha
+        ):
+            raise ValueError(f"{context} is missing a valid prompt_sha256")
+        attested_prompts.append({**expected, "prompt_sha256": prompt_sha})
+    require_matches(manifest, {"prompts": attested_prompts}, context="Rollout manifest")
+    return rows
+
+
 def train_grpo_round(
     *,
     cfg: GrpoConfig,
@@ -822,86 +1012,166 @@ def train_grpo_round(
 ) -> dict[str, Any]:
     """Run optimized precompute + multi-PPO-epoch GRPO update for one vLLM rollout round."""
     started = monotonic()
+    output = output.resolve()
+    rollouts_file = rollouts_file.resolve()
+    with round_lock(output / ".round.lock"):
+        plan, plan_sha = read_round_plan(plan_file)
+        state = _read_round_state(output)
+        round_index, resume = _round_resume(output, state)
+        adapter_dir = resume / "adapter" if resume is not None else None
+        round_dir = output / "rounds" / f"round-{round_index + 1:04d}"
+        require_matches(
+            plan,
+            {
+                "config": asdict(cfg),
+                "round_index": round_index,
+                "round_number": round_index + 1,
+                "round_dir": str(round_dir),
+                "rollouts_file": str(round_dir / "rollouts.jsonl"),
+                "rollouts_manifest_file": str(round_dir / ROLLOUTS_MANIFEST),
+                "base_checkpoint": path_identity(base_checkpoint),
+                "resume_checkpoint": path_identity(resume),
+                "adapter_dir": path_identity(adapter_dir),
+            },
+            context="Round plan",
+        )
+        if rollouts_file != round_dir / "rollouts.jsonl":
+            raise ValueError("Rollouts must be at the path specified by the round plan")
+
+        prepared_manifest: dict[str, Any] = read_pinned_json(
+            prepared_root / "tool_call" / "manifest.json", prepared_sha256
+        )
+        schedule = build_round_schedule(
+            len(prepared_manifest["metadata"]),
+            cfg=cfg,
+            smoke_examples=plan["smoke_examples"],
+        )
+        if round_index >= len(schedule):
+            raise ValueError("The GRPO round schedule is complete")
+        require_matches(plan, schedule[round_index].fields(), context="Round plan")
+        sources = load_mixed_prompt_sources(
+            manifest=prepared_manifest,
+            a1_data_root=a1_data_root,
+            a1_manifest_sha256=a1_manifest_sha256,
+            db_qa_jsonl=db_qa_jsonl,
+        )
+        camera_seed = prepared_camera_seed(prepared_manifest)
+        prompts = round_prompts(
+            prepared_manifest, sources, plan["indices"], camera_seed=camera_seed
+        )
+        expected_prompts = [prompt.provenance() for prompt in prompts]
+        _, _, policy = policy_provenance(
+            model=cfg.model,
+            cache=cache,
+            base_checkpoint=base_checkpoint,
+            adapter_dir=adapter_dir,
+        )
+        provenance = {
+            **policy,
+            "prepared_sha256": prepared_sha256,
+            "a1_manifest_sha256": a1_manifest_sha256,
+            "db_qa_jsonl_sha256": prepared_manifest["db_qa_jsonl_sha256"],
+            "db_qa_bundle_sha256": plan["db_qa_bundle_sha256"],
+            "camera_seed": camera_seed,
+            "round_seed": plan["round_seed"],
+            "round_index": round_index,
+        }
+        require_matches(
+            plan, {**provenance, "prompts": expected_prompts}, context="Round plan"
+        )
+        raw_rows = _read_verified_rollouts(
+            rollouts_file,
+            plan_sha256=plan_sha,
+            provenance=provenance,
+            expected_prompts=expected_prompts,
+        )
+
+        if torch.cuda.device_count() != 1 or not torch.cuda.is_bf16_supported():
+            raise RuntimeError(
+                "GRPO training requires one visible BF16-capable CUDA device"
+            )
+
+        from transformers import AutoTokenizer
+
+        snapshot = model_snapshot(cache, cfg.model)
+        tokenizer = AutoTokenizer.from_pretrained(snapshot, local_files_only=True)
+        dataset = MixedRlDataset(
+            prepared_root=prepared_root,
+            prepared_sha256=prepared_sha256,
+            a1_data_root=a1_data_root,
+            a1_manifest_sha256=a1_manifest_sha256,
+            db_qa_jsonl=db_qa_jsonl,
+            model=cfg.model,
+            max_length=cfg.max_length,
+            max_prompt_tokens=cfg.max_prompt_tokens,
+            enable_thinking=cfg.enable_thinking,
+            non_think_suffix=tuple(
+                tokenizer.encode(NON_THINK_SUFFIX_TEXT, add_special_tokens=False)
+            ),
+            think_suffix=tuple(
+                tokenizer.encode(THINK_SUFFIX_TEXT, add_special_tokens=False)
+            ),
+            sources=sources,
+        )
+
+        return _train_verified_round(
+            cfg=cfg,
+            dataset=dataset,
+            plan=plan,
+            raw_rows=raw_rows,
+            cache=cache,
+            base_checkpoint=base_checkpoint,
+            resume=resume,
+            output=output,
+            commit=commit,
+            store=_make_artifact_store(output, drive_output),
+            checkpointing=checkpointing,
+            attention=attention,
+            reference_kernels=reference_kernels,
+            sample_log_every=sample_log_every,
+            drive_sync_every_rounds=drive_sync_every_rounds,
+            started=started,
+        )
+
+
+def _train_verified_round(
+    *,
+    cfg: GrpoConfig,
+    dataset: MixedRlDataset,
+    plan: dict[str, Any],
+    raw_rows: list[dict[str, Any]],
+    cache: Path,
+    base_checkpoint: Path | None,
+    resume: Path | None,
+    output: Path,
+    commit: str,
+    store: RcloneArtifactStore | None,
+    checkpointing: str,
+    attention: str,
+    reference_kernels: bool,
+    sample_log_every: int,
+    drive_sync_every_rounds: int,
+    started: float,
+) -> dict[str, Any]:
     spec = training_model_spec(cfg.model)
-    if torch.cuda.device_count() != 1 or not torch.cuda.is_bf16_supported():
-        raise RuntimeError(
-            "GRPO training requires one visible BF16-capable CUDA device"
+    round_index = plan["round_index"]
+    round_number = plan["round_number"]
+    epoch_num = plan["epoch"]
+    indices = plan["indices"]
+    step_start = plan["step_start"]
+    total_rounds = plan["total_rounds"]
+    total_steps = plan["total_steps"]
+    round_seed = plan["round_seed"]
+    is_epoch_end = plan["is_epoch_end"]
+    is_last_round = plan["is_last_round"]
+
+    # 1. Score the verified vLLM rollouts on CPU before loading any vision tensors.
+    scored_by_idx: dict[int, ScoredRollout] = {
+        idx: score_rollout_candidates(
+            idx, dataset.targets[idx], row["completions"], cfg=cfg
         )
-
-    plan = json.loads(plan_file.read_text(encoding="utf-8"))
-    if plan.get("done"):
-        raise ValueError(f"Round plan {plan_file} is already marked done")
-    round_index = int(plan["round_index"])
-    round_number = int(plan["round_number"])
-    epoch_num = int(plan["epoch"])
-    indices: list[int] = [int(v) for v in plan["indices"]]
-    step_start = int(plan["step_start"])
-    total_rounds = int(plan["total_rounds"])
-    total_steps = int(plan["total_steps"])
-    round_seed = int(plan["round_seed"])
-    smoke_examples: int | None = plan.get("smoke_examples")
-    is_epoch_end = bool(plan["is_epoch_end"])
-    is_last_round = bool(plan["is_last_round"])
-    resume = (
-        Path(plan["resume_checkpoint"])
-        if plan.get("resume_checkpoint") is not None
-        else None
-    )
-
-    from transformers import AutoTokenizer
-
-    snapshot = model_snapshot(cache, cfg.model)
-    tokenizer = AutoTokenizer.from_pretrained(snapshot, local_files_only=True)
-    non_think_suffix = tuple(
-        int(v)
-        for v in tokenizer.encode(NON_THINK_SUFFIX_TEXT, add_special_tokens=False)
-    )
-    think_suffix = tuple(
-        int(v) for v in tokenizer.encode(THINK_SUFFIX_TEXT, add_special_tokens=False)
-    )
-
-    dataset = MixedRlDataset(
-        prepared_root=prepared_root,
-        prepared_sha256=prepared_sha256,
-        a1_data_root=a1_data_root,
-        a1_manifest_sha256=a1_manifest_sha256,
-        db_qa_jsonl=db_qa_jsonl,
-        model=cfg.model,
-        max_length=cfg.max_length,
-        max_prompt_tokens=cfg.max_prompt_tokens,
-        enable_thinking=cfg.enable_thinking,
-        non_think_suffix=non_think_suffix,
-        think_suffix=think_suffix,
-    )
-
-    # 1. Parse and score all vLLM rollouts on CPU before loading any vision tensors.
-    raw_rows = [
-        json.loads(line)
-        for line in rollouts_file.read_text(encoding="utf-8").splitlines()
-        if line.strip()
-    ]
-    if len(raw_rows) != len(indices):
-        raise ValueError(
-            f"Rollout count mismatch in {rollouts_file}: got {len(raw_rows)}, "
-            f"expected {len(indices)}"
-        )
-
-    scored_by_idx: dict[int, ScoredRollout] = {}
-    for expected_idx, row in zip(indices, raw_rows, strict=True):
-        row_idx = int(row["index"])
-        if row_idx != expected_idx:
-            raise ValueError(
-                f"Rollout order mismatch: expected index {expected_idx}, got {row_idx}"
-            )
-        target = dataset.targets[expected_idx]
-        if row["example_id"] != target.example_id:
-            raise ValueError(
-                f"Rollout example_id mismatch at {expected_idx}: "
-                f"{row['example_id']} != {target.example_id}"
-            )
-        scored_by_idx[expected_idx] = score_rollout_candidates(
-            expected_idx, target, row["completions"], cfg=cfg
-        )
+        for idx, row in zip(indices, raw_rows, strict=True)
+    }
 
     active_indices = [idx for idx in indices if not scored_by_idx[idx].skipped_zero_var]
     zvar_count = len(indices) - len(active_indices)
@@ -946,13 +1216,13 @@ def train_grpo_round(
         "revision": spec.revision,
         "init_kind": init_meta["init_kind"],
         "base_checkpoint_sha256": init_meta["base_checkpoint_sha256"],
-        "prepared_sha256": prepared_sha256,
-        "a1_manifest_sha256": a1_manifest_sha256,
+        "prepared_sha256": plan["prepared_sha256"],
+        "a1_manifest_sha256": plan["a1_manifest_sha256"],
         "db_qa_jsonl_sha256": dataset.prepared.manifest["db_qa_jsonl_sha256"],
         "config": asdict(cfg),
         "attention": attention,
         "checkpointing": checkpointing,
-        "smoke_examples": smoke_examples,
+        "smoke_examples": plan["smoke_examples"],
         "targets": targets,
     }
 
@@ -967,8 +1237,6 @@ def train_grpo_round(
             f"checkpoint step={progress.step} != plan step_start={step_start}"
         )
 
-    output.mkdir(parents=True, exist_ok=True)
-    store = _make_artifact_store(output, drive_output)
     checkpoints_dir = output / "checkpoints"
     checkpoints_dir.mkdir(parents=True, exist_ok=True)
     updates_path = output / "updates.jsonl"
@@ -1163,16 +1431,10 @@ def train_grpo_round(
     ckpt_dir = checkpoints_dir / ckpt_name
     save_checkpoint(ckpt_dir, model, optimizer, scheduler, identity, asdict(progress))
 
-    prev_epoch_done = 0
     state_path = output / "round_state.json"
-    if state_path.is_file():
-        prev_epoch_done = int(
-            json.loads(state_path.read_text(encoding="utf-8")).get(
-                "latest_epoch_completed", 0
-            )
-        )
+    prev_epoch_done = _read_round_state(output).get("latest_epoch_completed", 0)
     round_state = {
-        "schema_version": "event_vlm.grpo_round_state.v1",
+        "schema_version": _ROUND_STATE_SCHEMA,
         "completed_rounds": round_number,
         "next_round_index": round_index + 1,
         "total_rounds": total_rounds,
@@ -1181,7 +1443,9 @@ def train_grpo_round(
         "latest_epoch_completed": epoch_num if is_epoch_end else prev_epoch_done,
         "schedule_completed": is_last_round,
         "latest_checkpoint": str(ckpt_dir),
+        "latest_checkpoint_sha256": sha256_file(ckpt_dir / "checkpoint.json"),
         "latest_adapter": str(ckpt_dir / "adapter"),
+        "drive_synced": False,
         "round_seconds": round(monotonic() - started, 2),
         "precompute_seconds": round(precompute_seconds, 2),
     }
@@ -1193,12 +1457,11 @@ def train_grpo_round(
         or (drive_sync_every_rounds > 0 and round_number % drive_sync_every_rounds == 0)
     )
     if store is not None:
-        extra = (updates_path, samples_path, output / "run.json", state_path)
         if should_publish_ckpt:
-            _publish_checkpoint(ckpt_dir, store=store, extra_files=extra)
-        else:
-            for path in extra:
-                if path.is_file():
-                    store.publish_file(path)
-
+            return _sync_saved_grpo_round(
+                output, round_state, store=store, round_index=round_index
+            )
+        for path in (updates_path, samples_path, output / "run.json"):
+            if path.is_file():
+                store.publish_file(path)
     return round_state

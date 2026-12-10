@@ -10,15 +10,16 @@ from typing import Literal
 from pydantic import ValidationError
 
 from src.tasks.event_vlm.contact_tool import (
-    THINK_END,
     ContactToolError,
     parse_contact_tool,
+)
+from src.tasks.event_vlm.contact_tool import (
+    split_thinking_completion as split_thinking_completion,
 )
 from src.tasks.event_vlm.db_qa.schema import AnswerSpec
 from src.tasks.event_vlm.db_qa.scoring import score_answer
 from src.tasks.event_vlm.schema import ContactLabel
 
-THINK_OPEN = "<think>"
 MIN_REASONING_CHARS = 16
 EMPTY_THINK_DISCOUNT = 0.05
 
@@ -61,22 +62,6 @@ class RewardBreakdown:
     exact_correct: bool
     truncated: bool
     reasoning_chars: int
-
-
-def split_thinking_completion(
-    completion_text: str,
-    *,
-    enable_thinking: bool,
-) -> tuple[bool, str, str]:
-    """Split a completion generated after `<think>\\n` into (think_ok, reasoning, answer)."""
-    if not enable_thinking:
-        return True, "", completion_text.strip()
-    if THINK_OPEN in completion_text:
-        return False, "", ""
-    if completion_text.count(THINK_END) != 1:
-        return False, "", ""
-    reasoning, answer = completion_text.split(THINK_END, 1)
-    return True, reasoning.strip(), answer.strip()
 
 
 def _apply_thinking_discount(

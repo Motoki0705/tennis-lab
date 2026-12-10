@@ -15,10 +15,10 @@ from typing import Any
 
 from src.tasks.ball_refiner_3d.post_training.dataset import sha256_file
 from src.tasks.event_vlm.contact_tool import (
-    THINK_END,
     ContactToolError,
     contact_template_options,
     parse_contact_tool,
+    split_thinking_completion,
 )
 from src.tasks.event_vlm.sft.adapters import ModelAdapter, video_payloads
 from src.tasks.event_vlm.sft.chat import Example, prepare_chat
@@ -47,12 +47,13 @@ def compute_pass_at_k(n: int, c: int, k: int) -> float:
 
 def _parse_sample(raw_text: str, *, enable_thinking: bool = False) -> Prediction:
     cleaned = raw_text.replace("<|im_end|>", "").replace("<|endoftext|>", "")
-    if enable_thinking:
-        if "<think>" in cleaned or cleaned.count(THINK_END) != 1:
-            return Prediction("parse_error")
-        cleaned = cleaned.split(THINK_END, 1)[1].strip()
+    think_ok, _, answer = split_thinking_completion(
+        cleaned, enable_thinking=enable_thinking
+    )
+    if not think_ok:
+        return Prediction("parse_error")
     try:
-        return parse_prediction(parse_contact_tool(cleaned))
+        return parse_prediction(parse_contact_tool(answer))
     except ContactToolError:
         return Prediction("parse_error")
 
@@ -130,7 +131,9 @@ def score_pass_at_k_rows(
         gt_kind = row.get("gt_kind")
         gt_subtype = row.get("gt_subtype")
         samples: Sequence[str] = row["samples"]
-        parsed = [_parse_sample(text, enable_thinking=enable_thinking) for text in samples]
+        parsed = [
+            _parse_sample(text, enable_thinking=enable_thinking) for text in samples
+        ]
         parse_errors = sum(p.status == "parse_error" for p in parsed)
         valid = [
             (p.label.status, p.label.kind, p.label.subtype)
@@ -194,9 +197,8 @@ def score_pass_at_k_rows(
         }
         if enable_thinking:
             entry["think_closed"] = sum(
-                1
+                split_thinking_completion(text, enable_thinking=True)[0]
                 for text in samples
-                if "<think>" not in text and text.count(THINK_END) == 1
             )
         scored.append(entry)
 

@@ -11,8 +11,10 @@ import torch
 from torch import Tensor
 from torch.utils.data import Dataset
 
-from src.tasks.event_vlm.db_qa.schema import DbQaRecord
+from src.tasks.event_vlm.db_qa.schema import QA_RECORD_ADAPTER, QaRecord
 from src.tasks.event_vlm.schema import ContactLabel, require_training_split
+from src.tasks.event_vlm.sft.chat import Example
+from src.tasks.event_vlm.sft.release import Release
 from src.tasks.event_vlm.sft.training.bundle import load_train_release, training_rows
 from src.tasks.event_vlm.sft.training.config import training_model_spec
 from src.tasks.event_vlm.sft.training.mixed import MixedPreparedInputs
@@ -80,15 +82,21 @@ def convert_non_thinking_prompt_to_thinking(
     return new_ids, new_mask, new_mm
 
 
-def load_mixed_reward_targets(
+@dataclass(frozen=True)
+class MixedPromptSources:
+    release: Release
+    a1_by_id: dict[str, Example]
+    db_qa_by_id: dict[str, QaRecord]
+
+
+def load_mixed_prompt_sources(
     *,
-    prepared: MixedPreparedInputs,
+    manifest: dict[str, Any],
     a1_data_root: Path,
     a1_manifest_sha256: str,
     db_qa_jsonl: Path,
-) -> list[RewardTarget]:
-    """Load and 1:1-verify train-only reward targets matching the mixed prepared manifest."""
-    manifest = prepared.manifest
+) -> MixedPromptSources:
+    """Read the train sources pinned by the mixed prepared manifest."""
     expected_a1_sha = manifest.get("a1_train_manifest_sha256")
     if expected_a1_sha != a1_manifest_sha256:
         raise ValueError(
@@ -102,15 +110,15 @@ def load_mixed_reward_targets(
 
     release = load_train_release(a1_data_root, a1_manifest_sha256)
     a1_rows = training_rows(release)
-    a1_by_id: dict[str, ContactLabel] = {}
+    a1_by_id: dict[str, Example] = {}
     for row in a1_rows:
         require_training_split(row.candidate.split)
         cid = row.candidate.candidate_id
         if cid in a1_by_id:
             raise ValueError(f"Duplicate A1 candidate_id in train release: {cid}")
-        a1_by_id[cid] = row.label
+        a1_by_id[cid] = row
 
-    db_qa_by_id: dict[str, DbQaRecord] = {}
+    db_qa_by_id: dict[str, QaRecord] = {}
     for line_idx, line in enumerate(db_qa_bytes.decode("utf-8").splitlines()):
         stripped = line.strip()
         if not stripped:
@@ -121,11 +129,31 @@ def load_mixed_reward_targets(
             if isinstance(row_obj, dict) and "record" in row_obj
             else row_obj
         )
-        rec = DbQaRecord.model_validate(payload)
+        rec: QaRecord = QA_RECORD_ADAPTER.validate_python(payload)
         require_training_split(rec.split)
         eid = f"dbqa:{line_idx:05d}:{rec.variant_id}"
         db_qa_by_id[eid] = rec
 
+    return MixedPromptSources(release, a1_by_id, db_qa_by_id)
+
+
+def load_mixed_reward_targets(
+    *,
+    prepared: MixedPreparedInputs,
+    a1_data_root: Path,
+    a1_manifest_sha256: str,
+    db_qa_jsonl: Path,
+    sources: MixedPromptSources | None = None,
+) -> list[RewardTarget]:
+    """Match train-only reward targets to the ordered mixed prepared entries."""
+    manifest = prepared.manifest
+    if sources is None:
+        sources = load_mixed_prompt_sources(
+            manifest=manifest,
+            a1_data_root=a1_data_root,
+            a1_manifest_sha256=a1_manifest_sha256,
+            db_qa_jsonl=db_qa_jsonl,
+        )
     metadata_list: list[dict[str, Any]] = manifest["metadata"]
     if len(metadata_list) != len(prepared):
         raise ValueError("Mixed prepared metadata count does not match example count")
@@ -143,22 +171,22 @@ def load_mixed_reward_targets(
         qtype = str(meta["question_type"])
 
         if source_kind in ("web_a1", "meiji_a1_multicam"):
-            if eid not in a1_by_id:
+            if eid not in sources.a1_by_id:
                 raise KeyError(f"Prepared A1 example not found in train release: {eid}")
             targets.append(
                 RewardTarget(
                     example_id=eid,
                     source_kind=source_kind,
                     question_type=qtype,
-                    contact_label=a1_by_id[eid],
+                    contact_label=sources.a1_by_id[eid].label,
                 )
             )
         elif source_kind == "db_qa":
-            if eid not in db_qa_by_id:
+            if eid not in sources.db_qa_by_id:
                 raise KeyError(
                     f"Prepared DB QA example not found in train_balanced: {eid}"
                 )
-            rec = db_qa_by_id[eid]
+            rec = sources.db_qa_by_id[eid]
             if rec.answer.answer_type == "contact_a1":
                 label = ContactLabel.model_validate(rec.answer.value)
                 targets.append(
@@ -201,6 +229,7 @@ class MixedRlDataset(Dataset[PromptItem]):
         enable_thinking: bool,
         non_think_suffix: tuple[int, ...],
         think_suffix: tuple[int, ...],
+        sources: MixedPromptSources | None = None,
     ) -> None:
         training_model_spec(model)
         self.prepared = MixedPreparedInputs(
@@ -215,6 +244,7 @@ class MixedRlDataset(Dataset[PromptItem]):
             a1_data_root=a1_data_root,
             a1_manifest_sha256=a1_manifest_sha256,
             db_qa_jsonl=db_qa_jsonl,
+            sources=sources,
         )
         self.max_prompt_tokens = max_prompt_tokens
         self.enable_thinking = enable_thinking

@@ -21,7 +21,7 @@ from src.utils.paths import PROJECT_ROOT
 from .config import GrpoConfig
 from .model import merge_rl_adapter
 from .rollout_vllm import generate_round_rollouts_vllm
-from .runner import plan_grpo_round, train_grpo, train_grpo_round
+from .runner import plan_grpo_round, sync_grpo_drive, train_grpo, train_grpo_round
 
 # The configuration catalog reads these declarations directly from source.
 PATH_BOUNDARY = NonHydraPathBoundary(
@@ -140,7 +140,15 @@ PATH_BOUNDARY = NonHydraPathBoundary(
             PathRole.OUTPUT,
             PathDirection.OUTPUT,
             PathKind.DIRECTORY,
-            required=True,
+            required=False,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "run_dir",
+            PathRole.OUTPUT,
+            PathDirection.OUTPUT,
+            PathKind.DIRECTORY,
+            required=False,
             allow_role_root=True,
         ),
     ),
@@ -214,6 +222,13 @@ def _build_parser() -> argparse.ArgumentParser:
     plan_p.add_argument("--config", type=_project_path, required=True)
     plan_p.add_argument("--prepared-inputs", type=_project_path, required=True)
     plan_p.add_argument("--prepared-sha256", type=str, required=True)
+    plan_p.add_argument("--inputs", type=_project_path, required=True)
+    plan_p.add_argument("--manifest-sha256", type=str, required=True)
+    plan_p.add_argument("--db-qa-jsonl", type=_project_path, required=True)
+    plan_p.add_argument("--db-qa-bundle-sha256", type=str, required=True)
+    plan_p.add_argument("--cache", type=_project_path, required=True)
+    plan_p.add_argument("--base-checkpoint", type=_project_path, default=None)
+    plan_p.add_argument("--camera-seed", type=int, default=None)
     plan_p.add_argument("--output", type=_project_path, required=True)
     plan_p.add_argument("--smoke-examples", type=int, default=None)
     plan_p.add_argument("--max-rounds", type=int, default=None)
@@ -231,12 +246,14 @@ def _build_parser() -> argparse.ArgumentParser:
     rollout_p.add_argument("--db-qa-jsonl", type=_project_path, required=True)
     rollout_p.add_argument("--db-qa-bundle", type=_project_path, required=True)
     rollout_p.add_argument("--db-qa-bundle-sha256", type=str, required=True)
+    rollout_p.add_argument("--allow-repacked-v2-bundle", action="store_true")
     rollout_p.add_argument("--cache", type=_project_path, required=True)
     rollout_p.add_argument("--base-checkpoint", type=_project_path, default=None)
     rollout_p.add_argument("--adapter", type=_project_path, default=None)
-    rollout_p.add_argument("--plan-file", type=_project_path, required=True)
+    rollout_p.add_argument("--plan-file", "--plan", type=_project_path, required=True)
     rollout_p.add_argument("--output", type=_project_path, required=True)
-    rollout_p.add_argument("--camera-seed", type=int, default=3696)
+    rollout_p.add_argument("--camera-seed", type=int, default=None)
+    rollout_p.add_argument("--round-index", type=int, default=None)
     rollout_p.add_argument("--batch-size", type=int, default=32)
     rollout_p.add_argument("--max-num-batched-tokens", type=int, default=32768)
 
@@ -271,6 +288,17 @@ def _build_parser() -> argparse.ArgumentParser:
     round_p.add_argument("--sample-log-every", type=int, default=8)
     round_p.add_argument("--drive-sync-every-rounds", type=int, default=2)
 
+    sync_p = sub.add_parser(
+        "sync-drive", help="Verify and resend the latest completed round checkpoint."
+    )
+    sync_p.add_argument("--run-dir", type=_project_path, required=True)
+    sync_p.add_argument(
+        "--remote-dir", type=str, required=True, help="rclone remote:path"
+    )
+    sync_p.add_argument(
+        "--round-index", type=int, help="Expected latest completed round (zero-based)"
+    )
+
     return parser
 
 
@@ -280,7 +308,7 @@ def main(argv: list[str] | None = None) -> None:
     values = {
         name: value for name, value in vars(args).items() if isinstance(value, Path)
     }
-    output = values.get("output")
+    output = values.get("output", values.get("run_dir"))
     input_root = values.get("inputs")
     cache_root = values.get("cache")
     try:
@@ -345,14 +373,34 @@ def main(argv: list[str] | None = None) -> None:
         )
         return
 
+    if args.command == "sync-drive":
+        state = sync_grpo_drive(
+            run_dir=paths.declared("run_dir").path,
+            remote_dir=args.remote_dir,
+            round_index=args.round_index,
+        )
+        print(json.dumps(state, ensure_ascii=False))
+        return
+
     if args.command == "plan-round":
         cfg = GrpoConfig.load(paths.declared("config").path)
         plan = plan_grpo_round(
             cfg=cfg,
             prepared_root=paths.declared("prepared_inputs").path,
             prepared_sha256=args.prepared_sha256,
+            a1_data_root=paths.declared("inputs").path,
+            a1_manifest_sha256=args.manifest_sha256,
+            db_qa_jsonl=paths.declared("db_qa_jsonl").path,
+            db_qa_bundle_sha256=args.db_qa_bundle_sha256,
+            cache=paths.declared("cache").path,
+            base_checkpoint=(
+                paths.declared("base_checkpoint").path
+                if "base_checkpoint" in paths
+                else None
+            ),
             output=paths.declared("output").path,
             smoke_examples=args.smoke_examples,
+            camera_seed=args.camera_seed,
             max_rounds=args.max_rounds,
             max_epochs=args.max_epochs,
         )
@@ -361,14 +409,6 @@ def main(argv: list[str] | None = None) -> None:
 
     if args.command == "rollout-vllm":
         cfg = GrpoConfig.load(paths.declared("config").path)
-        plan = json.loads(paths.declared("plan_file").path.read_text(encoding="utf-8"))
-        if plan.get("done"):
-            raise ValueError("Cannot run rollout-vllm on a completed round plan")
-        adapter_dir = (
-            paths.declared("adapter").path
-            if "adapter" in paths
-            else (Path(plan["adapter_dir"]) if plan.get("adapter_dir") else None)
-        )
         stats = generate_round_rollouts_vllm(
             cfg=cfg,
             prepared_root=paths.declared("prepared_inputs").path,
@@ -384,11 +424,12 @@ def main(argv: list[str] | None = None) -> None:
                 if "base_checkpoint" in paths
                 else None
             ),
-            adapter_dir=adapter_dir,
-            indices=[int(v) for v in plan["indices"]],
-            round_seed=int(plan["round_seed"]),
+            adapter_dir=paths.declared("adapter").path if "adapter" in paths else None,
+            plan_file=paths.declared("plan_file").path,
             output_dir=paths.declared("output").path,
             camera_seed=args.camera_seed,
+            round_index=args.round_index,
+            allow_repacked_v2_bundle=args.allow_repacked_v2_bundle,
             batch_size=args.batch_size,
             max_num_batched_tokens=args.max_num_batched_tokens,
         )

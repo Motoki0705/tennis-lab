@@ -9,12 +9,12 @@ from typing import Any
 
 from src.tasks.event_vlm.contact_tool import (
     ARGUMENTS,
-    THINK_END,
     TOOL_NAME,
     TOOL_OPEN,
     ContactToolError,
     contact_template_options,
     parse_contact_tool,
+    split_thinking_completion,
     unique_json_keys,
 )
 from src.tasks.event_vlm.evaluation.model_files import model_snapshot, model_source
@@ -49,18 +49,13 @@ def build_vllm_qa_messages(
 
 
 def strip_thinking_prefix(raw_text: str, *, enable_thinking: bool) -> str:
-    """Strip `<think>...</think>` prefix when evaluating thinking-mode checkpoints."""
+    """Return the answer after a valid thinking completion, or an empty prediction."""
     cleaned = raw_text.replace("<|im_end|>", "").replace("<|endoftext|>", "")
-    if not enable_thinking:
-        return cleaned.strip()
-    if THINK_END not in cleaned:
-        return ""
-    return cleaned.split(THINK_END, 1)[1].strip()
+    _, _, answer = split_thinking_completion(cleaned, enable_thinking=enable_thinking)
+    return answer
 
 
-def extract_contact_tool_answer(
-    raw_text: str, *, enable_thinking: bool = False
-) -> str:
+def extract_contact_tool_answer(raw_text: str, *, enable_thinking: bool = False) -> str:
     """Extract arguments only from a single, named submit_contact tool call."""
     body = strip_thinking_prefix(raw_text, enable_thinking=enable_thinking)
     if not body:
@@ -160,7 +155,9 @@ def evaluate_db_qa_vllm(
     )
 
     adapter = ModelAdapter.load(model, cache, contact_tool=True)
-    tool_options = contact_template_options(enable_thinking=enable_thinking, model=model)
+    tool_options = contact_template_options(
+        enable_thinking=enable_thinking, model=model
+    )
     contact_tools = tool_options.pop("tools")
     chat_template = adapter.inputs.processor.chat_template
 

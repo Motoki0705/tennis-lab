@@ -551,6 +551,14 @@ def main(argv: list[str] | None = None) -> None:
             parser.error("--enable-thinking requires vLLM for candidate-specific seeds")
         if args.seed is not None and not args.enable_thinking:
             parser.error("--seed requires --enable-thinking")
+    if (
+        args.command == "pass-at-k"
+        and args.engine == "transformers"
+        and args.enable_thinking
+    ):
+        raise ValueError(
+            "--enable-thinking is not supported with --engine transformers; use --engine vllm"
+        )
     values = {
         name: value for name, value in vars(args).items() if isinstance(value, Path)
     }
