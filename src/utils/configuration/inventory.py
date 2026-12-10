@@ -402,6 +402,10 @@ _NON_HYDRA_BOUNDARY_BINDINGS: Mapping[str, tuple[str, str]] = {
         "tennis_scene.point_outcome_review",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
     ),
+    "src.tennis_scene.visualization.annotation_comparison.__main__": (
+        "tennis_scene.annotation_comparison",
+        "src.utils.configuration.paths.NonHydraPathBoundary.validate",
+    ),
     "src.tennis_scene.scripts.tensorrt": (
         "tennis_scene.tensorrt",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
@@ -754,6 +758,11 @@ _RUNTIME_BOUNDARIES: tuple[RuntimeBoundary, ...] = (
     _non_hydra_boundary(
         "src.tennis_scene.human_annotation.point_outcome_review.__main__", "main",
         domain="tennis_scene", executable_module=True,
+    ),
+    _non_hydra_boundary(
+        "src.tennis_scene.visualization.annotation_comparison.__main__", "main",
+        domain="tennis_scene", executable_module=True,
+        optional_policy="clip and camera selections can be omitted to compare all registered clips and cameras",
     ),
     _non_hydra_boundary(
         "src.tennis_scene.scripts.tensorrt", "main", domain="tennis_scene", executable_module=True,
