@@ -6,7 +6,7 @@ import pytest
 
 from src.tasks.event_vlm.serving.ui_plugins.chat_history import (
     check_comparison_start,
-    history_comment,
+    history_reference,
 )
 from src.tasks.event_vlm.serving.ui_plugins.video_chat import conversation_request
 from src.tasks.event_vlm.serving.video_chat import SAMPLE_CHAT_FOOTER
@@ -59,12 +59,12 @@ def _branch() -> dict[str, Any]:
         "left": _reply(
             "sample",
             "m2-base",
-            "Score table" + history_comment(_initial("Other answer", False)),
+            "Score table" + history_reference(_initial("Other answer", False)),
         ),
         "right": _reply(
             "sample",
             "m2-a1-e03",
-            "Score table" + history_comment(_initial(_JSON, True)),
+            "Score table" + history_reference(_initial(_JSON, True)),
         ),
         "ask": _turn(
             "ask",

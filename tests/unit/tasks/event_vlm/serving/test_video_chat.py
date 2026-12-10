@@ -5,7 +5,7 @@ from typing import Any
 
 import pytest
 
-from src.tasks.event_vlm.serving.ui_plugins.chat_history import history_comment
+from src.tasks.event_vlm.serving.ui_plugins.chat_history import history_reference
 from src.tasks.event_vlm.serving.ui_plugins.open_webui_filter import Filter
 from src.tasks.event_vlm.serving.ui_plugins.video_chat import conversation_request
 from src.tasks.event_vlm.serving.video_chat import VIDEO_FOOTER
@@ -36,7 +36,7 @@ def _reply(key: str, parent: str, model: str, answer: str) -> dict[str, Any]:
                         "text": answer
                         + VIDEO_FOOTER
                         + "UI fields"
-                        + history_comment({"overrides": {"temperature": 0.5}}),
+                        + history_reference({"overrides": {"temperature": 0.5}}),
                     }
                 ],
             },

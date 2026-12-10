@@ -10,7 +10,7 @@ from typing import Any
 from src.tasks.event_vlm.serving.generation import PRESET_LABELS
 from src.tasks.event_vlm.serving.ui_plugins.chat_history import (
     check_comparison_start,
-    history_comment,
+    history_reference,
     read_history,
 )
 from src.tasks.event_vlm.serving.ui_plugins.comparison import (
@@ -231,7 +231,7 @@ class Filter:
         if route == "video_chat":
             delta["content"] += (
                 f"{VIDEO_FOOTER} · {summary}</summary>\n\n{condition}\n{weight}\n{provenance}\n\n</details>\n"
-                + history_comment({"overrides": metadata["request_generation"]})
+                + history_reference({"overrides": metadata["request_generation"]})
             )
             return event
         if route == "sample_chat":
@@ -249,7 +249,7 @@ class Filter:
             f"{weight}\n{provenance}\n\n</details>\n"
         )
         if history := metadata.pop("sample_history", None):
-            delta["content"] += history_comment(history)
+            delta["content"] += history_reference(history)
             if _first_live_model(__model__["id"], __metadata__):
                 await __event_emitter__(
                     {

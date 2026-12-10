@@ -8,7 +8,7 @@ from typing import Any
 
 from ..video_chat import VIDEO_FOOTER
 
-_HISTORY_MARKER = "\n\n<!-- event-vlm-history "
+_HISTORY_REFERENCE = "\n\n[event-vlm-history]: /event-vlm-history/"
 _REPLY_MISSING = "このモデルの前の回答がありません。回答済みのモデルを選ぶか、新しい会話を開いてください。"
 
 
@@ -113,21 +113,18 @@ def saved_answer(reply: dict[str, Any], footer: str) -> str:
     return answer
 
 
-def history_comment(state: dict[str, Any]) -> str:
-    # Standard base64 cannot put an HTML comment terminator inside the payload.
+def history_reference(state: dict[str, Any]) -> str:
+    # Open WebUI saves the Markdown text. The renderer consumes link definitions.
     payload = b64encode(json.dumps(state, ensure_ascii=False).encode()).decode()
-    return f"{_HISTORY_MARKER}{payload} -->"
+    return f"{_HISTORY_REFERENCE}{payload}\n"
 
 
 def saved_state(reply: dict[str, Any]) -> dict[str, Any] | None:
-    _, separator, rest = final_text(reply).rpartition(_HISTORY_MARKER)
+    _, separator, rest = final_text(reply).rpartition(_HISTORY_REFERENCE)
     if not separator:
         return None
     try:
-        prefix, end, _ = rest.partition(" -->")
-        if not end:
-            raise ValueError("Missing comment terminator")
-        fields = json.loads(b64decode(prefix, validate=True))
+        fields = json.loads(b64decode(rest.partition("\n")[0], validate=True))
         if isinstance(fields, dict):
             return fields
     except ValueError as exc:
