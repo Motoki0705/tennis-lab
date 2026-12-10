@@ -1,12 +1,13 @@
 """
 title: Event VLM Comparison
-version: 1.0.1
+version: 1.1.0
 """
 
 from collections.abc import Awaitable, Callable
 from typing import Any
 
 from src.tasks.event_vlm.serving.ui_plugins.comparison import (
+    PICKER_COMMAND,
     condition_text,
     preview_urls,
     sample_request,
@@ -57,6 +58,29 @@ class Filter:
         __event_emitter__: Callable[[dict[str, Any]], Awaitable[None]],
         __metadata__: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
+        if "tennis_lab_picker" in event:
+            gateway = __model__["info"]["meta"]["event_vlm_gateway"]
+            location = f"{gateway}{PICKER_COMMAND}"
+            if (
+                event.get("model") != __model__["id"]
+                or event["tennis_lab_picker"] != location
+            ):
+                return {
+                    "error": {
+                        "message": "gateway のサンプル選択画面の URL が無効です。"
+                    }
+                }
+            models = ((__metadata__ or {}).get("user_message") or {}).get("models")
+            if models and __model__["id"] in models and __model__["id"] != models[0]:
+                event["choices"][0]["delta"]["content"] = (
+                    "サンプル選択画面は先頭のモデル列にあります。"
+                )
+            else:
+                await __event_emitter__(
+                    {"type": "embeds", "data": {"embeds": [location]}}
+                )
+            return event
+
         if "tennis_lab" not in event:
             return event
 

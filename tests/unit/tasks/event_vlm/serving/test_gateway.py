@@ -26,6 +26,7 @@ from src.tasks.event_vlm.evaluation.scoring import (
     RawPrediction,
     SamplingSettings,
 )
+from src.tasks.event_vlm.evaluation.vllm_video import video_part
 from src.tasks.event_vlm.schema import ContactLabel
 from src.tasks.event_vlm.serving.engine.launch import EngineLease
 from src.tasks.event_vlm.serving.engine.profile import WeightPin
@@ -101,7 +102,7 @@ class FixtureSamples(Samples):
             "c" * 64,
             "web_annotation",
             "separate",
-            1,
+            ("cam0",),
         )
 
 
@@ -301,6 +302,7 @@ def test_live_payload_preserves_evaluation_tool_and_logs_an_override(
     assert metadata["correct"] is True
     assert metadata["condition"].startswith("custom-")
     assert metadata["trace"]["prompt_token_ids"] == IDS
+    assert metadata["camera_ids"] == ["cam0"]
     outgoing = gateway.upstream[-1]
     assert (
         outgoing["tools"] == [CONTACT_TOOL] and outgoing["tool_choice"] == TOOL_CHOICE
@@ -315,9 +317,7 @@ def test_live_payload_preserves_evaluation_tool_and_logs_an_override(
         "strict",
         "parameters",
     ]
-    assert outgoing["messages"][0]["content"][0]["video_url"]["url"].startswith(
-        "data:video/x-numpy;base64,"
-    )
+    assert outgoing["messages"][0]["content"][0] == video_part(_video())
     media = gateway.client.get(urlsplit(metadata["videos"][0]).path)
     assert media.status_code == 200 and media.headers["content-type"] == "video/mp4"
     entry = gateway.logs()[-1]
@@ -557,6 +557,10 @@ def test_replay_uses_fixed_run_and_works_without_an_engine(gateway: Fixture) -> 
     result = gateway.request("m5-replay").json()
     assert result["choices"][0]["message"]["reasoning_content"] == "Visible bounce."
     assert result["tennis_lab"]["condition"] == "evaluation-replay/m5-run"
+    assert result["tennis_lab"]["camera_ids"] == ["cam0"]
+    content = result["choices"][0]["message"]["content"]
+    assert "**カメラ順**" in content and "(cam0)" in content
+    assert "カメラ番号は表示用です。" in content
     assert result["tennis_lab"]["correct"] is True
     assert (
         result["tennis_lab"]["weight_format"]

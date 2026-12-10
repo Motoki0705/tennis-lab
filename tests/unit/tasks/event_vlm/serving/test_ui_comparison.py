@@ -224,6 +224,46 @@ async def _ignore(_: dict[str, Any]) -> None:
 
 
 @pytest.mark.parametrize(
+    ("models", "location", "embedded"),
+    [
+        (["m2-a1-e03", "m5-replay"], GATEWAY + "/samples", True),
+        (["m5-replay", "m2-a1-e03"], GATEWAY + "/samples", False),
+        (["m2-a1-e03"], "http://127.0.0.1:9000/samples", False),
+    ],
+)
+def test_picker_embeds_only_the_registered_gateway_in_the_first_model_column(
+    models: list[str], location: str, embedded: bool
+) -> None:
+    received: list[dict[str, Any]] = []
+
+    async def emit(message: dict[str, Any]) -> None:
+        received.append(message)
+
+    command, overrides = sample_request("m2-a1-e03", " /samples ")
+    assert not overrides and command["messages"] == [
+        {"role": "user", "content": "/samples"}
+    ]
+    event = {
+        "model": "m2-a1-e03",
+        "choices": [{"delta": {"content": "サンプルを選ぶ"}, "finish_reason": "stop"}],
+        "tennis_lab_picker": location,
+    }
+    result = asyncio.run(
+        Filter().stream(event, _model(), emit, {"user_message": {"models": models}})
+    )
+    if embedded:
+        assert received == [
+            {"type": "embeds", "data": {"embeds": [GATEWAY + "/samples"]}}
+        ]
+    else:
+        assert not received
+    if location != GATEWAY + "/samples":
+        assert "URL が無効" in result["error"]["message"]
+    elif not embedded:
+        assert "先頭のモデル列" in result["choices"][0]["delta"]["content"]
+
+
+@pytest.mark.parametrize(
     ("question", "message"),
     [
         ("Classify the contact.", "上流kind未対応（このサンプルに上流検出結果なし）"),
