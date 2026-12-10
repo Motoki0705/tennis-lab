@@ -3,15 +3,23 @@
 from __future__ import annotations
 
 import json
+import re
+import socket
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
+from time import monotonic, sleep
 from types import SimpleNamespace
 from typing import Any
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
 
 import pytest
+import uvicorn
 
+from src.tennis_scene import point_outcome_review
 from src.tennis_scene.analytics.__main__ import main as analytics_main
 from src.tennis_scene.analytics.match_build import build
 from src.tennis_scene.analytics.match_build.build import (
@@ -22,6 +30,7 @@ from src.tennis_scene.analytics.match_build.database import DatabaseSpec
 from src.tennis_scene.match_layout import MatchLayout
 from src.tennis_scene.match_manifest import (
     generate_match_manifest,
+    read_match_inventory,
     verify_match_manifest,
 )
 from src.tennis_scene.point_outcomes import (
@@ -29,12 +38,25 @@ from src.tennis_scene.point_outcomes import (
     review_input_sha256,
 )
 from src.utils.io import write_json_atomic
+from tests.support.tennis_scene.analytics_identity import make_identity_fixture
 from tests.support.tennis_scene.analytics_ingest import make_ingest_fixture
 
 
 @pytest.fixture
 def match(tmp_path: Path) -> MatchLayout:
-    layout = make_ingest_fixture(tmp_path).layout
+    inputs = make_ingest_fixture(tmp_path)
+    point: dict[str, Any] = {
+        "created_by": "fixture", "protocol": "test", "terminal_cause": "unknown",
+        "undetermined_reason": "Occluded", "cause_detail": None, "winner_side": None,
+        "point_key": "point", "match_point_key": None, "winner_team": None,
+        "terminal_event_id": None, "terminal_frame": None, "terminal_time_s": None,
+        "deciding_contact_event_id": None, "deciding_contact_side": None,
+        "confidence": "low", "winner_consistency": "consistent", "rationale": "Fixture",
+        "evidence": {"cameras": ["cam0"], "frames": [1]}, "serve_attempts": [],
+    }
+    layout = MatchLayout(make_identity_fixture(
+        inputs, point_outcomes={row["clip_id"]: point for row in inputs.clips},
+    ))
     write_json_atomic(
         layout.point_outcome_review_json,
         {
@@ -95,7 +117,7 @@ def calls(match: MatchLayout, monkeypatch: pytest.MonkeyPatch) -> list[str]:
             receipt = {"match_context_id": 23, "ingest_run_id": 31}
         if command == "outcome-gt":
             reviewed = bool(
-                json.loads(match.point_outcome_review_json.read_bytes())["rounds"]
+                read_match_point_outcomes(match).review.rounds
             )
             receipt = {
                 "gt_sha256": "f" * 64,
@@ -127,42 +149,49 @@ def calls(match: MatchLayout, monkeypatch: pytest.MonkeyPatch) -> list[str]:
     return log
 
 
-def _save_review(layout: MatchLayout) -> None:
+def _review_payload(layout: MatchLayout, names: tuple[str, ...]) -> dict[str, Any]:
     outcome = read_match_point_outcomes(layout)
-    clip_id, draft = next(iter(outcome.drafts.items()))
-    write_json_atomic(
-        layout.point_outcome_review_json,
-        {
-            "schema_version": 1,
-            "match_id": layout.match_id,
-            "created_by": "human",
-            "rounds": [
-                {
-                    "date": "2026-12-09",
-                    "reviewer": {"kind": "human", "role": "human"},
-                    "points": [
-                        {
-                            "clip_name": layout.clip_name(clip_id),
-                            "input_sha256": review_input_sha256(
-                                draft, outcome.annotation_digests()[clip_id]
-                            ),
-                            "provenance": "human_reviewed",
-                            "changes": {},
-                            "reviewed": None,
-                            "note": None,
-                        }
-                    ],
-                }
-            ],
-        },
+    result: dict[str, Any] = outcome.review.model_dump(mode="json")
+    digests = outcome.annotation_digests()
+    points: list[dict[str, Any]] = []
+    for name in names:
+        clip_id = layout.clip_id(name)
+        points.append({
+            "clip_name": name,
+            "input_sha256": review_input_sha256(outcome.points[clip_id], digests[clip_id]),
+            "provenance": "human_reviewed",
+            "changes": {},
+            "reviewed": None,
+            "note": None,
+        })
+    result["rounds"].append({
+        "date": "2026-12-09",
+        "reviewer": {"kind": "human", "role": "human"},
+        "points": points,
+    })
+    return result
+
+
+def _save_review(layout: MatchLayout) -> None:
+    write_json_atomic(layout.point_outcome_review_json, _review_payload(layout, layout.clip_names()))
+
+
+def _post(url: str, payload: dict[str, Any]) -> dict[str, Any]:
+    request = Request(
+        url + "review", data=json.dumps(payload).encode(),
+        headers={"Content-Type": "application/json", "Origin": url.rstrip("/")},
     )
+    with urlopen(request, timeout=5) as response:
+        result: dict[str, Any] = json.load(response)
+        return result
 
 
-def test_reviewed_waits_resumes_and_verifies_completed_statistics(
+def test_reviewed_http_save_continues_and_pins_completed_statistics(
     match: MatchLayout,
     tmp_path: Path,
     calls: list[str],
     capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     output = tmp_path / "statistics"
     folder = output / "reviewed_sequence"
@@ -176,25 +205,120 @@ def test_reviewed_waits_resumes_and_verifies_completed_statistics(
         "--database",
         "cleanup",
         "--strict",
+        "--review-port",
+        "0",
     ]
-    assert analytics_main(argv) == 3
-    result = json.loads(capsys.readouterr().out)
-    assert result["status"] == "waiting_for_input"
-    assert "human_annotation/point_outcome_review.json" in result["resume"]
-    assert calls[-2:] == ["outcome-gt", "remove-database"]
-    assert not (folder / "statistics.json").exists()
-    state = json.loads((folder / "progress.json").read_bytes())
-    assert state["stages"]["outcome-gt"]["status"] == "complete"
-    assert state["stages"]["statistics"]["status"] == "not_run"
-    assert state["database"]["state"] == "removed"
+    # The synthetic ingest fixture has byte stubs for media. The video encoder
+    # has its own real FFmpeg fixture in the match pipeline integration test.
+    monkeypatch.setattr(
+        point_outcome_review, "_review_video",
+        lambda _clip, _layout, _start, _stop, dst: dst.write_bytes(b"review video"),
+    )
+    path = match.point_outcome_review_json
+    names = match.clip_names()
+    write_json_atomic(path, _review_payload(match, names[:1]))
+    generate_match_manifest(match.root)
+    work_review = tmp_path / "work-review.json"
+    work_review.hardlink_to(path)
+    before = path.read_bytes()
+    inventory = read_match_inventory(match.root)
+
+    def interrupt(server: uvicorn.Server, *, sockets: list[socket.socket]) -> None:
+        assert sockets[0].getsockname()[0] == "127.0.0.1"
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patch:
+        patch.setattr(uvicorn.Server, "run", interrupt)
+        assert analytics_main(argv) == 130
+    assert "http://localhost:" in capsys.readouterr().err
+    assert path.read_bytes() == before
+    assert path.samefile(work_review)
+    assert calls == ["audit"]
+    assert json.loads((folder / "progress.json").read_bytes())["stages"]["outcome-gt"]["status"] == "waiting_for_input"
+
+    run_server = uvicorn.Server.run
+    servers: list[uvicorn.Server] = []
+
+    def remember(server: uvicorn.Server, *, sockets: list[socket.socket]) -> None:
+        servers.append(server)
+        run_server(server, sockets)
+
+    monkeypatch.setattr(uvicorn.Server, "run", remember)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        command = pool.submit(analytics_main, argv)
+        try:
+            deadline = monotonic() + 5
+            stderr = ""
+            while (url_match := re.search(r"http://localhost:\d+/", stderr)) is None:
+                assert not command.done(), command.exception()
+                assert monotonic() < deadline, stderr
+                stderr += capsys.readouterr().err
+                sleep(0.01)
+            url = url_match[0]
+            with urlopen(url, timeout=5) as response:
+                page = response.read().decode()
+            data_match = re.search(
+                r'<script id="review-data" type="application/json">(.*?)</script>', page
+            )
+            assert data_match is not None
+            data = json.loads(data_match[1])
+            assert "レビューを保存" in page
+            assert [row["name"] for row in data["rows"]] == list(names[1:])
+            with urlopen(Request(url + f"{names[1]}.mp4", headers={"Range": "bytes=0-5"}), timeout=5) as response:
+                assert response.status == 206
+                assert response.read() == b"review"
+
+            payload = _review_payload(match, names[1:])
+            edits = payload["rounds"][-1]["points"]
+            for edit, row in zip(edits, data["rows"], strict=True):
+                assert edit["input_sha256"] == row["input_sha256"]
+            last = edits.pop()
+            with pytest.raises(HTTPError, match="400") as missing:
+                _post(url, payload)
+            with missing.value as response:
+                assert names[-1] in json.load(response)["detail"]
+            edits.append(last)
+            first = edits[0].copy()
+            edits[0]["input_sha256"] = "0" * 64
+            with pytest.raises(HTTPError, match="400") as stale:
+                _post(url, payload)
+            with stale.value as response:
+                assert "different input" in json.load(response)["detail"]
+            edits[0] = {
+                **first, "provenance": "human_corrected", "changes": {"terminal_cause": "invalid"},
+            }
+            with pytest.raises(HTTPError, match="400") as invalid:
+                _post(url, payload)
+            with invalid.value as response:
+                assert "Invalid terminal cause" in json.load(response)["detail"]
+            assert path.samefile(work_review)
+            assert path.read_bytes() == before
+            assert not command.done()
+            assert not (folder / "statistics.json").exists()
+            assert calls == ["audit"]
+            edits[0] = {
+                **first, "provenance": "human_corrected",
+                "changes": {"terminal_cause": "net_error", "undetermined_reason": None, "rationale": "Visible net error"},
+            }
+            assert "保存しました" in _post(url, payload)["message"]
+            assert command.result(timeout=5) == 0
+        finally:
+            for server in servers:
+                server.should_exit = True
+
+    assert not path.samefile(work_review)
+    assert work_review.read_bytes() == before
+    assert json.loads(path.read_bytes()) == payload
+    published = read_match_inventory(match.root)
+    assert published.manifest_sha256 == inventory.manifest_sha256
+    assert published.reconstruction_checksums_sha256 == inventory.reconstruction_checksums_sha256
+    published.verify_file(path)
     assert json.loads((folder / "upgrade.json").read_bytes())["stdout"] == ""
     assert (
         "No new upgrade operations"
         in json.loads((folder / "schema.json").read_bytes())["stdout"]
     )
 
-    _save_review(match)
-    assert analytics_main(argv) == 0
     result = json.loads(capsys.readouterr().out)
     assert result["status"] == "complete"
     assert calls.count("audit") == 1
@@ -218,11 +342,49 @@ def test_reviewed_waits_resumes_and_verifies_completed_statistics(
         == result
     )
     assert not calls
+    assert len(servers) == 1
     receipt.write_text("{}")
     with pytest.raises(ValueError, match="Completed analytics receipt has changed"):
         build_match_analytics(
             match.root, output, choice=strict, database_lifetime="cleanup"
         )
+
+
+def test_occupied_review_port_stops_without_saving(
+    match: MatchLayout, tmp_path: Path, calls: list[str], capsys: pytest.CaptureFixture[str],
+) -> None:
+    review = match.point_outcome_review_json
+    before = review.read_bytes()
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        port = listener.getsockname()[1]
+        argv = [
+            "match-build", "run", str(match.root), "--output", str(tmp_path / "statistics"),
+            "--database", "cleanup", "--strict", "--review-port", str(port),
+        ]
+        assert analytics_main(argv) == 1
+    error = capsys.readouterr().err
+    assert f"127.0.0.1:{port}" in error
+    assert "Choose --review-port" in error
+    assert review.read_bytes() == before
+    assert calls == ["audit"]
+
+
+@pytest.mark.parametrize(
+    ("choice", "stage"), [(None, "statistics"), (PolicyChoice("derive"), "fact-audit")],
+)
+def test_policy_input_waits_do_not_open_a_review(
+    match: MatchLayout, tmp_path: Path, calls: list[str],
+    choice: PolicyChoice | None, stage: str,
+) -> None:
+    result = build_match_analytics(
+        match.root, tmp_path / "statistics", choice=choice, database_lifetime="cleanup",
+        on_review_wait=lambda _: pytest.fail("Opened review before checking policy inputs"),
+    )
+    assert (result["status"], result["stage"]) == ("waiting_for_input", stage)
+    assert "--strict" in result["resume"]
+    assert calls == ["audit"]
 
 
 def test_annotation_only_requires_an_explicit_policy_and_does_not_use_reviewed_sources(
@@ -324,6 +486,7 @@ def test_analytics_refuses_mutated_match_files_before_resuming(
 ) -> None:
     output = tmp_path / "statistics"
     strict = PolicyChoice("strict")
+    _save_review(match)
     build_match_analytics(
         match.root, output, choice=strict, database_lifetime="cleanup"
     )

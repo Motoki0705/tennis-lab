@@ -182,6 +182,7 @@ def publish_match(
         if set(inventory.checksums) != {*paths, "manifest.json"} or any(
             not source_path.samefile(output.root / name)
             for name, source_path in paths.items()
+            if source_path != source.point_outcome_review_json
         ):
             raise ValueError("Existing publication does not belong to this match build")
     else:
