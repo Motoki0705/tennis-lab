@@ -385,7 +385,7 @@ def _rosters(window: FrozenWindow) -> list[CourtSpan]:
         players.valid[:, :, 0],
         window.identities,
         fps=window.scene.fps,
-        size=2,
+        size=len(players.positions) // 2,
     )
     return spans
 

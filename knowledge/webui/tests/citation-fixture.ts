@@ -21,7 +21,7 @@ export async function prepareCitationFixture() {
   await fs.rm(citationFixtureRoot, { recursive: true, force: true });
   await fs.mkdir(path.join(citationFixtureRoot, "nodes"), { recursive: true });
   await fs.mkdir(
-    path.join(citationFixtureRoot, "Papers", "paper-2024-fixture-d"),
+    path.join(citationFixtureRoot, "Papers", "human", "paper-2024-fixture-d"),
     { recursive: true },
   );
   await fs.writeFile(
@@ -37,6 +37,7 @@ export async function prepareCitationFixture() {
     path.join(
       citationFixtureRoot,
       "Papers",
+      "human",
       "paper-2024-fixture-d",
       "paper.md",
     ),

@@ -1,0 +1,75 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "4b61c2920ff360ded5a1c9e39969e55b75f621bff0a72a219210404ee1d01f9a",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/3786"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "48bfd6d15ccf4722841f5ce7900a1054",
+          "instruction": "Execute parent.delegate",
+          "operation": "continue_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/3786"
+        }
+      ],
+      "reason": "# 追加の指示: 通し検証の前に直すこと\n\n自動再開が止まった原因は、親が証跡Issueに付けた記録コメントでした（解消済み）。人間の判断は「スコアは人間の手で行う。他の人間が必要な部分もそのままにする」で、#3786 の確定仕様は変わりません。\n\n実データ3クリップの初回結果を親が確認しました。3クリップとも1回目で成功し、既存の注釈との一致も良好です（ボール座標の差の中央値 0.1〜0.6 画素、イベントの種類は全件一致、終了原因と勝者の側は3件とも一致、unknown は0フレーム）。既存の注釈へのアクセスも、親が3本のログを独立に確かめて0件でした。そのうえで、次を直してから先へ進めてください。\n\n## 1. 書き込みを作業ディレクトリだけにする（必須）\n\nCodexは3クリップとも、作業ファイル（取り出した画像、スクリプト、途中の軌道）を作業ディレクトリではなく `[local path]` 配下に書いていました。3クリップで計5.6 GBが実行後も残っています。\n\n- 人間の決定 D3（書き込みは作業ディレクトリ内に限定）に反する。\n- 成功時の片付けが効かず、69クリップで100 GB超が `[local path]` に残る計算になる。\n- 失敗時に「途中まで生成したもの」を残して再試行する設計（D8）も、成果物が作業ディレクトリの外にあると成り立たない。\n\n`workspace-write` は既定で `[local path]` と `TMPDIR` への書き込みを許します。起動コマンドに次の2つを足し、`TMPDIR` を作業ディレクトリ内（例: `tmp/`）に向けてください。確定仕様の「一時領域の個別の指定を外す」は親の誤りで、この2つは残します。\n\n```\n-c sandbox_workspace_write.exclude_slash_tmp=true\n-c sandbox_workspace_write.exclude_tmpdir_env_var=true\n```\n\n実データで、Codexの実行後に作業ディレクトリの外へ新しいファイルが書かれていないこと、成功時に作業ディレクトリごと消えることを確かめて報告してください。既存の `[local path]`、`[local path]`、`[local path]` は削除せず、そのままにしてください（削除は親が人間に確認します）。\n\n## 2. サーブ番号（必須）\n\n3クリップとも、サーブ試行の `serve_number` と `replay_index` が null でした。現在の `match_001` では、69クリップ中68クリップで最初の試行が 1 番・やり直し 0 です。null のままだと、1本目・2本目に依存する統計が保留になります。\n\n`SCHEMA.md` に、クリップの前提を1〜2文で足してください。趣旨は次のとおりです。\n\n- クリップは1ポイントを、その最初のサーブ試行から含むように切られている。\n- したがって、クリップ内の最初の試行は 1 番（やり直し 0）とする。映像から、それより前の試行が切れていると分かる場合だけ null にする。\n\n## 3. スキーマの説明の不足を補う\n\n`clip_001` で、Codexが `check` の実装（repo内の `ai_annotation*`）を検索し、`no_active_ball`、`terminal_frame`、`serve_number` の意味を調べていました。`SCHEMA.md` だけでは判断できなかった箇所です。ログでCodexが迷った点を確かめ、簡潔なまま補ってください。少なくとも「プレー中のボール」の範囲を明記します。\n\n- プレー中のボールは、このポイントのボール。サーバーのトスから、ポイントが終わってボールが死ぬまで（決め手となるバウンドや停止を含む）。\n- 最初のトスの前、フォルトから次のトスまで、ボールが死んだ後は `no_active_ball`。\n\n## 4. その後の進め方\n\n1. 上の修正と合成テスト。\n2. 3クリップの初回結果について、前回の指示どおり比較を報告する（修正前の結果として残す）。`no_active_ball` のフレームが、最初のトスの前とポイント終了後のどちらに何フレームあるかも添える。\n3. 元動画から目録までの通し検証を1回実行する。この通しが、修正後のプロンプト・スキーマ・書き込み制限での実データ検証を兼ねる。結果を同じ観点で比べ、サーブ番号が入ること、作業ディレクトリの外に書いていないことを確かめる。\n4. PR #3989 を更新し、本文を `Closes #3786` で始める。\n\n公開repoです。選手名・ペア名、ホームディレクトリの絶対パスを、Issue・PR・コメント・ログの引用に書かないでください。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "ba4b8b6ff5924df9848d2f07c950a1b1",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=f79a26e60598ba8b0d56d5c76ce8da721be4f380b89bf270f882bbf666f472a5; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "5f965e4d4de7437ea8f7ba2d4d0092d7",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "28a8f10124d648a5bb3f049b7d13272b",
+      "delegation": {
+        "key": "d-943e51bfa87c48708fbf932783811676",
+        "turn": 15
+      },
+      "issue": 3786,
+      "parent": 3780,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-09T13:14:28.724089+00:00"
+      },
+      "recorded_at": "2026-12-09T13:14:28.724105+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {
+      "posix": 6
+    },
+    "replacements": 6,
+    "version": 2
+  }
+}

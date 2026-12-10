@@ -201,6 +201,10 @@ def run(args: argparse.Namespace) -> None:
                 "reason": str(error),
                 "clip_id": layout.clip_id(error.clip_name),
                 "manifest_sha256": inventory.manifest_sha256,
+                "input_hashes": {
+                    "match_manifest_sha256": inventory.manifest_sha256,
+                    "match_sha256sums_sha256": inventory.checksums_sha256,
+                },
                 "resume": (
                     "Confirm the intervening points and the score and server order "
                     "in Human Annotation. Publish the corrected inputs to a new "

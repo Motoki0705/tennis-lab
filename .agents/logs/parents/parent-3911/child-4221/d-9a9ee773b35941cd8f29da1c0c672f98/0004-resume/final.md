@@ -1,0 +1,5 @@
+初回のGPU検証では登録簿4,197件の照合が通過しました。Open WebUI のSQLite初期化が210秒の起動待ちに収まらず、実推論と token 照合に進む前に停止しました。[初回ログ](https://github.com/Motoki0705/tennis-lab/blob/b7405badf42c79dc75130efb24b4edf02beed58d/outputs/event_vlm/serving/issue-4221/gpu-check-1/queue.log)
+
+再試行は同じコミットと全体の制限時間で共有GPUキューに登録しました。WebUI の準備を先に済ませてから vLLM を起動します。失敗の経緯と再試行IDを記録しました。[PR #4228](https://github.com/Motoki0705/tennis-lab/pull/4228)
+
+PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"queue","job_ids":["0-8203110570117692890_2026-12-10T07-57-09-882307109Z_2694237_i4221-openwebui-golden-retry.job"]},"pr":4228,"head":"b7405badf42c79dc75130efb24b4edf02beed58d","verification":[{"status":"passed","summary":"登録簿4,197件との照合、明治とWebテニスの実機リプレイ、選択と旧フォームの入力ハッシュ一致を確認"},{"status":"failed","summary":"初回GPUジョブはOpen WebUIの初期化が210秒の起動待ちを超過し、vLLM実推論の開始前に停止"},{"status":"not_run","summary":"vLLM実機比較と固定A1 8件のtoken照合は、起動順を修正した共有GPUキューの再試行待ち"}]}

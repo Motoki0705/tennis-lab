@@ -402,6 +402,10 @@ _NON_HYDRA_BOUNDARY_BINDINGS: Mapping[str, tuple[str, str]] = {
         "tennis_scene.point_outcome_review",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
     ),
+    "src.tennis_scene.visualization.annotation_comparison.__main__": (
+        "tennis_scene.annotation_comparison",
+        "src.utils.configuration.paths.NonHydraPathBoundary.validate",
+    ),
     "src.tennis_scene.scripts.tensorrt": (
         "tennis_scene.tensorrt",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
@@ -444,6 +448,14 @@ _NON_HYDRA_BOUNDARY_BINDINGS: Mapping[str, tuple[str, str]] = {
     ),
     "src.tasks.event_vlm.evaluation.__main__": (
         "event_vlm.evaluation",
+        "src.utils.configuration.paths.NonHydraPathBoundary.validate",
+    ),
+    "src.tasks.event_vlm.serving.engine.launch": (
+        "event_vlm.serving",
+        "src.utils.configuration.paths.NonHydraPathBoundary.validate",
+    ),
+    "src.tasks.event_vlm.serving.ui_plugins.__main__": (
+        "event_vlm.serving.ui_plugins",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
     ),
     "src.tasks.event_vlm.db_qa.__main__": (
@@ -748,6 +760,11 @@ _RUNTIME_BOUNDARIES: tuple[RuntimeBoundary, ...] = (
         domain="tennis_scene", executable_module=True,
     ),
     _non_hydra_boundary(
+        "src.tennis_scene.visualization.annotation_comparison.__main__", "main",
+        domain="tennis_scene", executable_module=True,
+        optional_policy="clip and camera selections can be omitted to compare all registered clips and cameras",
+    ),
+    _non_hydra_boundary(
         "src.tennis_scene.scripts.tensorrt", "main", domain="tennis_scene", executable_module=True,
         optional_policy="build requires the ONNX export manifest in the caller-selected output directory",
     ),
@@ -794,9 +811,34 @@ _RUNTIME_BOUNDARIES: tuple[RuntimeBoundary, ...] = (
         optional_policy="inference, rescoring, comparison and val transport select their own input and output paths",
     ),
     _non_hydra_boundary(
+        "src.tasks.event_vlm.serving.engine.launch", "main", domain="event_vlm",
+        optional_policy="queue, gateway and fidelity subcommands select their explicit input and output paths",
+    ),
+    _non_hydra_boundary(
+        "src.tasks.event_vlm.serving.ui_plugins.__main__",
+        "main", domain="event_vlm", executable_module=True,
+        optional_policy="the local UI origins have explicit defaults; sample listing requires a split",
+    ),
+    _non_hydra_boundary(
         "src.tasks.event_vlm.db_qa.__main__", "main", domain="event_vlm",
         executable_module=True,
         optional_policy="snapshot, generate and score select their own input and output paths",
+    ),
+    RuntimeBoundary(
+        domain="event_vlm",
+        module="src.tasks.event_vlm.serving.__main__",
+        callable_name="main",
+        kind=BoundaryKind.ARGPARSE,
+        executable_module=True,
+        validator_key="event_vlm.serving.weights",
+        validator_callable="src.utils.configuration.paths.NonHydraPathBoundary.validate",
+        configuration_authority="src.tasks.event_vlm.serving.__main__.main",
+        path_authority="src.tasks.event_vlm.serving.__main__.PATH_BOUNDARY",
+        validation_target="command paths before reading a checkpoint or producing artifacts",
+        required_policy="fingerprint, fetch, prepare and verify each require their own paths",
+        optional_policy="prepare takes the applicable explicit snapshot, adapter or recovered merge",
+        default_authority="the tracked MVP registry and BF16 verification format are CLI defaults",
+        precedence_authority="an explicit registry or verification format replaces its CLI default",
     ),
     _runtime_boundary("ball_refiner_3d", "src.tasks.ball_refiner_3d.scripts.train"),
     _runtime_boundary("ball_refiner_3d", "src.tasks.ball_refiner_3d.scripts.generate_dataset"),

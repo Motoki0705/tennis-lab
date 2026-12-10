@@ -320,8 +320,8 @@ def build_graph(
         raise ValueError("Choose an explicit terminal mode for whole-match DP")
     bounded_contacts = bounded_contacts_enabled(sequence_rules)
     setup = observed.setup
-    if setup.discipline != "doubles" or setup.rules.match_format != "game_match":
-        raise ValueError("Joint inference requires a doubles game match")
+    if setup.rules.match_format != "game_match":
+        raise ValueError("Joint inference requires a game match")
     if any(item.service != ServiceState() for item in setup.initial):
         raise ValueError("Joint inference starts at a point opening")
     if any(

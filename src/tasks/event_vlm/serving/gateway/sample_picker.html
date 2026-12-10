@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Event VLM サンプル選択</title>
+<style>
+  :root { color-scheme: light dark; font: 14px/1.5 system-ui, sans-serif; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 2px; }
+  main { border: 1px solid GrayText; border-radius: 12px; padding: 14px; }
+  h1 { font-size: 1.1rem; margin: 0 0 10px; }
+  .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(8rem, 100%), 1fr)); gap: 8px 12px; }
+  .clip { grid-column: 1 / -1; }
+  .event-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; }
+  .hide-labels { display: flex; align-items: center; gap: 4px; }
+  select { display: block; width: 100%; margin: 2px 0; padding: 4px; font: inherit; }
+  #event { font-variant-numeric: tabular-nums; }
+  #event option { padding: 2px 4px; }
+  details { margin: 10px 0; }
+  summary { cursor: pointer; }
+  #conditions { margin-top: 6px; }
+  button { padding: 6px 12px; font: inherit; font-weight: 600; }
+</style>
+<main>
+  <h1>サンプルを選ぶ</h1>
+  <p id="split-notice" hidden>リプレイを含む比較は val に対応しています。train を比較するには、比較対象からリプレイを外して選択画面を開き直してください。</p>
+  <div class="fields">
+    <label>split <select id="split"></select></label>
+    <label>種目 <select id="sport"></select></label>
+    <label class="clip">クリップ <select id="clip"></select></label>
+  </div>
+  <div class="event-heading">
+    <label for="event">イベント（クリップ先頭から）</label>
+    <label class="hide-labels"><input type="checkbox" id="hide-labels">教師ラベルを隠す</label>
+  </div>
+  <select id="event" size="6"></select>
+  <details>
+    <summary>比較条件</summary>
+    <div class="fields" id="conditions"></div>
+  </details>
+  <button type="button" id="compare" disabled>このイベントで比較</button>
+</main>
+<script id="catalog" type="application/json"><!-- catalog --></script>
+<script>
+  const catalog = JSON.parse(document.getElementById('catalog').textContent);
+  const split = document.getElementById('split');
+  const sport = document.getElementById('sport');
+  const clip = document.getElementById('clip');
+  const eventList = document.getElementById('event');
+  const hideLabels = document.getElementById('hide-labels');
+  const compare = document.getElementById('compare');
+  const sportLabels = {soft_tennis: 'ソフトテニス', tennis: 'テニス'};
+  const sources = {oracle_gt: '人手の時刻', upstream_pred: '上流検出の時刻', web_annotation: 'Web 注釈'};
+  const parentOrigin = document.referrer ? new URL(document.referrer).origin : null;
+  const embedded = window.parent !== window && parentOrigin;
+  const includesReplay = new URLSearchParams(window.location.search).get('replay') === '1';
+  const splits = Object.keys(catalog.splits).filter(id => !includesReplay || id === 'val');
+  document.getElementById('split-notice').hidden = !includesReplay;
+  const events = () => splits.includes(split.value)
+    ? catalog.splits[split.value]?.[sport.value]?.[clip.value] ?? []
+    : [];
+  const selected = () => events().find(event => event.sample_id === eventList.value);
+
+  function setOptions(control, options, placeholder) {
+    control.replaceChildren(new Option(placeholder, ''));
+    for (const [value, label] of options) control.add(new Option(label, value));
+    control.value = '';
+    control.disabled = options.length === 0;
+  }
+
+  function updateCompare() {
+    compare.disabled = !embedded || !selected();
+  }
+
+  function showEvents(previous = '') {
+    const options = events().map(event => {
+      const text = [`${event.seconds.toFixed(3)} 秒`, sources[event.source]];
+      if (!hideLabels.checked) {
+        const {kind, subtype, status} = event.label;
+        text.splice(1, 0, kind ? `${kind} / ${subtype}` : status);
+      }
+      return [event.sample_id, text.join('　·　')];
+    });
+    setOptions(eventList, options, 'イベントを選択');
+    if (previous) eventList.value = previous;
+    updateCompare();
+  }
+
+  function showClips() {
+    const clips = Object.keys(catalog.splits[split.value]?.[sport.value] ?? {});
+    setOptions(clip, clips.map(id => [id, id]), 'クリップを選択');
+    showEvents();
+  }
+
+  function showSports() {
+    const sports = Object.keys(catalog.splits[split.value] ?? {});
+    setOptions(sport, sports.map(id => [id, sportLabels[id]]), '種目を選択');
+    showClips();
+  }
+
+  const conditions = Object.entries(catalog.conditions).map(([name, values]) => {
+    const label = document.createElement('label');
+    const control = document.createElement('select');
+    for (const value of values) control.add(new Option(value));
+    label.append(name, control);
+    document.getElementById('conditions').append(label);
+    return {name, control};
+  });
+
+  split.addEventListener('change', showSports);
+  sport.addEventListener('change', showClips);
+  clip.addEventListener('change', () => showEvents());
+  hideLabels.addEventListener('change', () => showEvents(eventList.value));
+  eventList.addEventListener('change', updateCompare);
+  setOptions(split, splits.map(id => [id, id]), 'split を選択');
+  showSports();
+
+  if (embedded) {
+    new ResizeObserver(() => window.parent.postMessage({
+      type: 'iframe:height', height: Math.ceil(document.body.getBoundingClientRect().height),
+    }, parentOrigin)).observe(document.body);
+
+    compare.addEventListener('click', () => {
+      const event = selected();
+      if (!event) return;
+      const command = [`/sample ${catalog.dataset} ${split.value} ${event.sample_id}`];
+      for (const {name, control} of conditions) {
+        if (control.selectedIndex > 0) command.push(`${name}=${control.value}`);
+      }
+      window.parent.postMessage({type: 'input:prompt:submit', text: command.join('\n')}, parentOrigin);
+    });
+  }
+</script>
+</html>

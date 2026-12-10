@@ -1,0 +1,70 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "556cb793f89e7e44ca50f51e52111e6ad1b7d21b01f6b99894bcfc5839997bf5",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/4201"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "a737c02d0e4b4b32adec3cf047036cdf",
+          "instruction": "Execute parent.delegate",
+          "operation": "start_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/4201"
+        }
+      ],
+      "reason": "# 親からの追加の文脈（#4201）\n\n## 基準\n\n- 調査だけの委任。作業用の worktree は `origin/codex/parent-3780-issue-4033-primary`（PR #4126。試合の生成から統計までをつなぐ入口。main を取り込み済み）を基準に作ってある。コードは変えない。\n\n## 使える材料（読み取り専用）\n\n- 生成した試合と統計: `.claude/worktrees/parent-3780-issue-4033-primary/outputs/issue-4033/continuous-3clips-direct-21e2b5a8b6`。`reconstruction/match_001`（公開済みの試合、3クリップ）、`statistics/`（人のレビューあり、`reviewed_sequence`、3,240件、`reviewed-resume/` に再実行の証拠）、`statistics-annotated-reference/`（AI の推定だけの参照。3,132セル = complete 95 / partial 228 / unavailable 2,809）。ほかのワーカーが使っているので書き換えない。\n- 既存の試合: `data/tennis_multiview/matches/match_001`（69クリップ、全フレームにボール位置がある旧来の注釈）。既存の手順で作った統計は 3,412 セル。\n- 分析だけの経路: `python -m src.tennis_scene.analytics match-build run <試合> --output <出力先> --database cleanup [--mode annotated_sequence] --strict`。専用の PostgreSQL コンテナを作って片付ける。GPU は使わない。依存の入った `PYTHONPATH` は `../parent-3780-issue-4033-primary/outputs/issue-4033/pydeps` が使える。\n- 注釈の定義: `src/tennis_scene/match_pipeline/ai_annotation_schema.md`。\n- 既に分かっている数値: ボール3Dの元になった位置のフレーム数は、既存 356 / 561 / 1,516 に対して生成 263 / 541 / 972。`clip_002` の `no_active_ball` は 544 フレーム。\n\n## 進め方\n\n- まず (a) の一覧をコードから作り、次に (b) の突き合わせ、(c)、(d)、(e) の順に進める。\n- 対照を揃えるための新しい出力は、この worktree の `outputs/issue-4201/` に置く。\n- 並行して、ボールの観測源を Codex の注釈1つにする変更（#4181、PR #4193）が進んでいる。ニューラルネットのボール検出が試合パイプラインから無くなるので、アクティブでない区間には、どの段にもボールの観測が無い状態になる。調査はこの前提で行う。\n\n## 報告\n\n- Issue コメントに (a)〜(e) を書き、最終報告には要点と、人間が決める点を短くまとめる。\n- 人間は所要時間を気にしている。網羅より、判定に効く分岐と、3クリップで実際に差が出たセルを優先する。\n- 公開リポジトリなので、選手名・ペア名（`match.json` の `sides` の値を含む）・メールアドレス・ホームディレクトリの絶対パスを書かない。パスは repo からの相対で書く。確認していないことは未確認と書く。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "0b58e950b65241548f8b16a5e1994ea1",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=c553abfc58abd41787338f87e141f7a6d847732ab28398716185bdf69eb7868f; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "8dbb0c7ffe9848a499626afeeb7e2e55",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "696fe47e048a401d9fc25410e1b28098",
+      "delegation": null,
+      "issue": 4201,
+      "parent": 3780,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-10T03:35:59.892274+00:00"
+      },
+      "recorded_at": "2026-12-10T03:35:59.892292+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

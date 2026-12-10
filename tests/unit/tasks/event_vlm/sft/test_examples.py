@@ -22,6 +22,7 @@ from src.tasks.event_vlm.schema import (
     Window,
     WindowView,
 )
+from src.tasks.event_vlm.serving.registry import Registry
 from src.tasks.event_vlm.sft import INPUT_PINS, V4_VERSION, VERSION
 from src.tasks.event_vlm.sft.adapters import ChatTokens, EncodedChat, ModelAdapter
 from src.tasks.event_vlm.sft.chat import Example, make_example, prepare_chat
@@ -81,6 +82,73 @@ def _example(split: Split = "train", *, has_truth: bool = True) -> Example:
         ),
     )
     return make_example(candidate, window)
+
+
+def test_serving_adds_a_dataset_version_and_lists_only_its_pinned_split(
+    tmp_path: Path,
+) -> None:
+    release = tmp_path / "fixture-v2"
+    examples = release / "val/examples.jsonl"
+    examples.parent.mkdir(parents=True)
+    write_jsonl(examples, [_example("val").model_dump(mode="json")])
+    manifest = release / "manifest.json"
+
+    def publish() -> None:
+        write_json_atomic(
+            manifest,
+            {
+                "version": "fixture-v2",
+                "schema_version": SCHEMA,
+                "partitions": {
+                    "val": {
+                        "use": SPLIT_USES["val"],
+                        "examples": {
+                            "path": "val/examples.jsonl",
+                            "sha256": sha256_file(examples),
+                        },
+                    }
+                },
+            },
+        )
+
+    def register() -> Registry:
+        registry = Registry.model_validate(
+            {
+                "schema_version": 1,
+                "models": [],
+                "datasets": [
+                    {
+                        "dataset_id": "a1-fixture-v2",
+                        "kind": "a1",
+                        "version": "fixture-v2",
+                        "manifest": {
+                            "path": "fixture-v2/manifest.json",
+                            "sha256": sha256_file(manifest),
+                        },
+                        "splits": ["val"],
+                    }
+                ],
+            }
+        )
+        path = tmp_path / "registry.json"
+        registry.save(path)
+        return Registry.load(path)
+
+    publish()
+    registry = register()
+    (sample,) = registry.list_samples("a1-fixture-v2", "val", data_root=tmp_path)
+    assert sample.sample_id == "video/clip_val/upstream_pred/11-shot"
+    resolved = registry.resolve_sample(
+        "a1-fixture-v2", "val", sample.sample_id, data_root=tmp_path
+    ).record
+    assert isinstance(resolved, Example)
+    assert resolved.label.subtype == "bounce"
+    write_jsonl(examples, [_example("test").model_dump(mode="json")])
+    with pytest.raises(ValueError, match="SHA-256"):
+        registry.list_samples("a1-fixture-v2", "val", data_root=tmp_path)
+    publish()
+    with pytest.raises(ValueError, match="outside its declared val"):
+        register().list_samples("a1-fixture-v2", "val", data_root=tmp_path)
 
 
 def test_a1_keeps_the_reference_label_and_puts_only_optional_kind_in_prompt() -> None:

@@ -1,0 +1,5 @@
+指定の `clip_000` と `clip_001` は、人手スコアが試合開始の0–0から連続しています。ただし、現行の入口は共有コートの白線を照合するために最低3クリップを要求します。指定の2本を入力検査に渡し、`Shared court fitting requires at least 3 clips` で拒否されることを確認しました。GPUジョブは登録しておらず、再構成とCodex注釈の実行枠は残っています。
+
+条件を満たす最小の連続区間は **`clip_000`、`clip_001`、`clip_002`** です。3本でもスコアは **0–0 → 1–0 → 1–1 → 1–2** と連続します。再構成と注釈の対象が1本増えるため、この3本で1回実行する承認が必要です。 [#4127 の確認記録](https://github.com/Motoki0705/tennis-lab/pull/4127#issuecomment-7560581241)
+
+PARENT_RESULT {"schema_version":2,"state":"needs_parent","wait":null,"pr":4126,"head":"42a9d4ebb6d585837d5dd2634d38a3ea2cb24f56","verification":[{"status":"passed","summary":"clip_000の0–0を起点に、先頭2本と先頭3本の人手スコアおよびサーバー順が連続することを確認"},{"status":"failed","summary":"指定の2本は共有コート推定の3クリップ下限により入力検査で拒否"},{"status":"not_run","summary":"GPUジョブは登録しておらず、元動画からの通し実行と生成後のAI集計は実行していない"}]}

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import inspect
+import json
 import re
 from pathlib import Path
 from shutil import copyfile
@@ -16,6 +17,7 @@ from src.tasks.ball_refiner_3d.post_training.dataset import verify_file
 from src.tasks.event_vlm.evaluation.model_files import (
     MERGED_CHECKPOINT_METADATA,
     model_snapshot,
+    model_source,
 )
 from src.utils.inference_benchmark_inputs import read_pinned_json
 from src.utils.io import write_json_atomic
@@ -135,9 +137,16 @@ def attach_adapters(
 
 
 def merge_adapter(
-    model: str, cache: Path, checkpoint: Path, checkpoint_sha256: str, output: Path
+    model: str,
+    cache: Path | None,
+    checkpoint: Path,
+    checkpoint_sha256: str,
+    output: Path,
+    *,
+    snapshot: Path | None = None,
+    base_checkpoint: Path | None = None,
 ) -> None:
-    """Export verified LoRA weights as a full BF16 snapshot for vLLM evaluation."""
+    """Export a verified PEFT checkpoint into its original BF16 training base."""
     spec = training_model_spec(model)
     if output.exists():
         raise FileExistsError(output)
@@ -151,12 +160,24 @@ def merge_adapter(
     for name in (ADAPTER_CONFIG, ADAPTER_WEIGHTS):
         verify_file(checkpoint / name, info["files"][name])
 
+    if snapshot is None:
+        if cache is None:
+            raise ValueError("Supply the Hub cache or the verified snapshot path")
+        snapshot = model_snapshot(cache, model)
+    source = model_source(snapshot, base_checkpoint, model=model)
+    base_checkpoint_sha256 = None
+    if base_checkpoint is not None:
+        base_checkpoint_sha256 = json.loads(
+            (source / MERGED_CHECKPOINT_METADATA).read_bytes()
+        )["checkpoint_sha256"]
+    if identity.get("base_checkpoint_sha256") != base_checkpoint_sha256:
+        raise ValueError("Adapter training base differs from the selected checkpoint")
+
     from peft import PeftModel
     from transformers import AutoModelForImageTextToText
 
-    snapshot = model_snapshot(cache, model)
     base = AutoModelForImageTextToText.from_pretrained(
-        snapshot, dtype=torch.bfloat16, local_files_only=True, use_safetensors=True
+        source, dtype=torch.bfloat16, local_files_only=True, use_safetensors=True
     )
     adapter = PeftModel.from_pretrained(
         base, checkpoint / "adapter", is_trainable=False
@@ -181,15 +202,15 @@ def merge_adapter(
         ):
             if (snapshot / name).is_file():
                 copyfile(snapshot / name, stage / name)
-        write_json_atomic(
-            stage / MERGED_CHECKPOINT_METADATA,
-            {
-                "schema_version": 1,
-                "base_model": spec.repo_id,
-                "base_revision": spec.revision,
-                "checkpoint_sha256": checkpoint_sha256,
-            },
-        )
+        metadata = {
+            "schema_version": 1,
+            "base_model": spec.repo_id,
+            "base_revision": spec.revision,
+            "checkpoint_sha256": checkpoint_sha256,
+        }
+        if base_checkpoint_sha256 is not None:
+            metadata["base_checkpoint_sha256"] = base_checkpoint_sha256
+        write_json_atomic(stage / MERGED_CHECKPOINT_METADATA, metadata)
         stage.rename(output)
 
 

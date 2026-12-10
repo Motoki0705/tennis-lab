@@ -25,6 +25,7 @@ from src.tennis_scene.match_layout import MatchLayout, match_lock
 from src.tennis_scene.point_outcomes import (
     MatchPointOutcomes,
     PointOutcomeReview,
+    ReviewRound,
     read_match_point_outcomes,
 )
 from src.utils.checksum import FileIntegrityError
@@ -72,10 +73,8 @@ def _save_review(
     names: tuple[str, ...],
     body: bytes,
 ) -> None:
-    review = PointOutcomeReview.model_validate_json(body)
-    if not review.rounds or review.rounds[:-1] != outcome.review.rounds:
-        raise ValueError("Append one review round to the loaded review history")
-    points = review.rounds[-1].points
+    new_round = ReviewRound.model_validate_json(body)
+    points = new_round.points
     submitted = {entry.clip_name for entry in points}
     if missing := set(names) - submitted:
         raise ValueError(
@@ -87,10 +86,16 @@ def _save_review(
     with match_lock(layout):
         current = read_match_point_outcomes(layout, allow_missing_review=True)
         if (
-            current.review != outcome.review
+            current.review.canonical_bytes() != outcome.review.canonical_bytes()
             or current.annotation_digests() != outcome.annotation_digests()
         ):
             raise ValueError("The review inputs changed. Restart the review command")
+        review = PointOutcomeReview(
+            schema_version=current.review.schema_version,
+            match_id=current.review.match_id,
+            created_by=current.review.created_by,
+            rounds=[*current.review.rounds, new_round],
+        )
         composed = current.apply_review(review)
         for entry in points:
             clip_id = layout.clip_id(entry.clip_name)

@@ -1,0 +1,72 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "460d8785a17cbad973877cb39b8b537330fa2de9cd0a4b741e2bc2897bd0e70a",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/3911"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "d2fb69ce6df44e96a49f1e79bd5d1546",
+          "instruction": "Execute parent.review-request",
+          "operation": "review",
+          "summary": "parent.review-request",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/3911, https://github.com/Motoki0705/tennis-lab/pull/4228"
+        }
+      ],
+      "reason": "#4221 の受入条件5件について、PR本文・差分・証拠ファイル（E: worktree outputs の event_vlm/serving/issue-4221/gpu-check-2/）を担当親が照合した。\n- 選択画面: split → 種目 → クリップ → イベント（時刻順、時刻・教師ラベル・出所つき）。教師ラベルは隠せる。登録簿の A1 は train・val だけで test は出ない。catalog-report.json で4区分（train ソフト 47/903、train テニス 168/2,446、val ソフト 11/240、val テニス 38/608）が list_samples と全件一致。\n- 入力の一致: 明治 val video_000/clip_023/oracle_gt/e025 を選択画面と旧フォームで送り、M2 実推論と M4 リプレイの input_sha256（b46094c1…）・question_sha256・カメラ順・プレビューURLが一致（browser-report.json の hash_comparison）。未登録IDは not_found。\n- カメラ表示: 明治は cam0・cam3 の別動画、Web テニスは cam0。各列にカメラ順と「表示用」の注記（meiji-comparison.png、web-comparison.png）。3・4カメラは合成フレームの単体テストでタイル位置と元フレーム不変を確認。\n- モデル入力不変: 固定 A1 golden 8件で L1・L2 とも一致（golden-token-report.json）。ラベルはモデル用フレームのコピーにだけ描く。\n- 導入: README に導入済み環境の更新手順。install でフィルター 1.0.1 → 1.1.0、[local path] と [local path] が各1件。GPU job は training queue 経由（retry job done、12/10 17:01 JST 撮影）。\nVercel の2件は build-rate-limit で、この変更とは無関係。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "e13d8eb834e04067a314f9a4ed34454d",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.review-request; artifact=operation judgement; content_sha256=2aefd627a4da54e7eb8d0dd822e0dec280503facb011e05e9858da36d688a239; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "e3ffbdfd9d4c46d580797e130fd5b7df",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "978b77b758ad4e73be448baffa0bb8a9",
+      "delegation": null,
+      "issue": null,
+      "parent": 3911,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": "27986e7479bb4b7a8e20455d434d37c2"
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-10T08:08:36.638720+00:00"
+      },
+      "recorded_at": "2026-12-10T08:08:36.638737+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {
+      "posix": 2
+    },
+    "replacements": 2,
+    "version": 2
+  }
+}

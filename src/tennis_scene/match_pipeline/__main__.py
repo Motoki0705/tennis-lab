@@ -17,6 +17,10 @@ from omegaconf import DictConfig, OmegaConf
 
 from src.tasks.base.annotation.reproducibility import checkout_identity
 from src.tasks.base.annotation.worker_decision import load_worker_decision
+from src.tasks.base.annotation.workers.isolation import (
+    python_runtime_paths,
+    require_private_paths,
+)
 from src.tennis_scene.analytics.input_policy import SEQUENCE_MODES
 from src.tennis_scene.analytics.match_build.build import (
     PolicyChoice,
@@ -54,7 +58,12 @@ from src.utils.configuration.output_layout import register_output_resolvers
 from src.utils.io import write_json_atomic
 from src.utils.paths import PROJECT_ROOT
 
-from .ai_annotation import ANNOTATION_MODELS, annotate_match, materialize_events
+from .ai_annotation import (
+    ANNOTATION_MODELS,
+    DEFAULT_ANNOTATION_MODEL,
+    annotate_match,
+    materialize_events,
+)
 from .deadline import (
     WORKER_FD,
     announce_stage,
@@ -199,11 +208,9 @@ def _run(
         False,
     )
     code = checkout_identity(PROJECT_ROOT)
-    worker = load_worker_decision()
-    if args.annotation_model is not None:
-        worker = worker.model_copy(update={"agent_model": args.annotation_model})
-    if worker.agent_model not in ANNOTATION_MODELS:
-        raise ValueError(f"Unsupported match annotation model: {worker.agent_model}")
+    worker = load_worker_decision().model_copy(
+        update={"agent_model": args.annotation_model}
+    )
     binary = shutil.which(args.codex_binary)
     if binary is None:
         raise ValueError("Codex binary is unavailable")
@@ -223,6 +230,16 @@ def _run(
     )
     runtime = PipelineRuntimeConfig.from_config(
         cfg, bind_inputs=False, bind_ball_detection=False
+    )
+    require_private_paths(
+        (
+            PROJECT_ROOT,
+            source.root,
+            workspace,
+            runtime.roots.checkpoint_root,
+            runtime.roots.external_asset_root,
+        ),
+        additional_runtime=python_runtime_paths(),
     )
     implementation = document_digest(source_digests(PROJECT_ROOT / "src"))
     model_settings = match_model_identity(runtime)
@@ -251,6 +268,7 @@ def _run(
                 {
                     "models": model_settings,
                     "dino_extension_sha256": dual_sha256(extension_path),
+                    "players_per_side": args.players_per_side,
                 }
             ),
             "export": {
@@ -487,7 +505,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--annotation-model",
         choices=ANNOTATION_MODELS,
-        help="Codex model for match annotation (default: gpt-6.1-sol)",
+        default=DEFAULT_ANNOTATION_MODEL,
+        help=f"Codex model for match annotation (default: {DEFAULT_ANNOTATION_MODEL})",
     )
     parser.add_argument(
         "--statistics-output",
@@ -643,7 +662,8 @@ def _entrypoint() -> int:
     if sys.argv[1:2] == [GPU_WORKER_FLAG]:
         from .gpu_worker import run_worker
 
-        return run_worker(sys.argv[2:])
+        worker_status: int = run_worker(sys.argv[2:])
+        return worker_status
     fd = os.environ.get(WORKER_FD)
     if fd is not None:
         os.set_inheritable(int(fd), False)

@@ -86,9 +86,14 @@ def prepare_review(
             "input_sha256": review_input_sha256(point, outcome_annotation_sha256(annotation)),
             "contacts": contacts,
         })
+    rounds = outcome.review.rounds
     payload = json.dumps(
-        {"review": outcome.review.model_dump(mode="json"), "causes": get_args(TerminalCause),
-         "unreturned_details": UNRETURNED_DETAILS, "rows": rows},
+        {
+            "latest_review_date": rounds[-1].date.isoformat() if rounds else None,
+            "causes": get_args(TerminalCause),
+            "unreturned_details": UNRETURNED_DETAILS,
+            "rows": rows,
+        },
         ensure_ascii=False, allow_nan=False,
     ).replace("<", "\\u003c")
     template = _TEMPLATE.read_text(encoding="utf8")

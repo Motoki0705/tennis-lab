@@ -453,6 +453,19 @@ def materialize_view(
     return windows
 
 
+def iter_presentation_frames(
+    path: Path, timeline: Timeline, indices: tuple[int, ...]
+) -> Generator[VideoFrame, None, None]:
+    if not indices or tuple(sorted(set(indices))) != indices:
+        raise ValueError("Selected presentation frames must be sorted and unique")
+    wanted = set(indices)
+    for index, frame in enumerate(
+        decode_range(path, timeline, indices[0], indices[-1] + 1), start=indices[0]
+    ):
+        if index in wanted:
+            yield frame
+
+
 def iter_selected_frames(
     path: Path,
     view: WindowView,
@@ -462,15 +475,8 @@ def iter_selected_frames(
 ) -> Generator[VideoFrame, None, None]:
     """Decode the selected original-grid offsets from the saved window."""
     if isinstance(view.window_clock, PresentationClock):
-        if not indices or tuple(sorted(set(indices))) != indices:
-            raise ValueError("Selected presentation frames must be sorted and unique")
         timeline = _verified_timeline(path, view.window_clock, view.size, total_frames)
-        wanted_indices = set(indices)
-        for index, frame in enumerate(
-            decode_range(path, timeline, indices[0], indices[-1] + 1), start=indices[0]
-        ):
-            if index in wanted_indices:
-                yield frame
+        yield from iter_presentation_frames(path, timeline, indices)
         return
     with av.open(str(path)) as reader:
         stream = _video_stream(reader)

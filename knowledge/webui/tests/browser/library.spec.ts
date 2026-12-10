@@ -175,6 +175,46 @@ test("selected paper and experiment paper filter survive reload independently", 
   );
 });
 
+test("papers tab distinguishes human-approved and unverified papers with badges and tier filter", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto("/?view=papers");
+  const tierGroup = page.getByRole("group", { name: "区分" });
+  await expect(tierGroup).toBeVisible();
+  const cards = page.locator(".paper-card");
+  const totalCount = await cards.count();
+  expect(totalCount).toBeGreaterThan(0);
+  await expect(
+    cards.first().locator(".paper-tier-badge"),
+  ).toHaveText(/^(人間承認|未認証)$/);
+
+  await tierGroup.getByRole("button", { name: /^区分 未認証/ }).click();
+  await expect(page).toHaveURL((url) => url.searchParams.get("paperTier") === "unverified");
+  await expect(cards.first().locator(".paper-tier-badge")).toHaveText("未認証");
+  await cards.first().click();
+  await expect(page.locator(".paper-detail .paper-tier-badge")).toHaveText("未認証");
+  await expect(page.locator(".paper-detail .paper-detail-path")).toContainText("Papers/unverified/");
+
+  await page.reload();
+  await expect(page).toHaveURL((url) => url.searchParams.get("paperTier") === "unverified");
+  await expect(
+    tierGroup.getByRole("button", { name: /^区分 未認証/ }),
+  ).toHaveAttribute("aria-pressed", "true");
+
+  await tierGroup.getByRole("button", { name: /^区分 人間承認/ }).click();
+  await expect(page).toHaveURL((url) => url.searchParams.get("paperTier") === "human");
+  await expect(
+    page.getByRole("button", { name: /区分「人間承認」の条件を解除/ }),
+  ).toBeVisible();
+
+  await page.getByRole("button", { name: "条件をすべて解除", exact: true }).click();
+  await expect(page).toHaveURL((url) => !url.searchParams.has("paperTier"));
+  await expect(cards).toHaveCount(totalCount);
+  expect(errors).toEqual([]);
+});
+
 test("nested and boolean measurements render in list, details, comparison and graph", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));

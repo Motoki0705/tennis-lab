@@ -1,0 +1,70 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "c24d0d2f992be9f281dcbab20944fd4563d18a7654e5750cd034a483a1f98493",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/4069"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "f78e36ada9b948e486a9a7c270744335",
+          "instruction": "Execute parent.delegate",
+          "operation": "start_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/4069"
+        }
+      ],
+      "reason": "人間の決定（12/10）: Open WebUI向けにUI試用前に先行開始。DB QAはMVP外",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "5698b9c111554bff9fab32dce7816714",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=d3722411cb903301abb7423d9c6ec56b194ba47876bfb1b4d028286bfe2ae814; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "4114665882154820ac86d8c41dcbcf7b",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "cb5b0a557d3548a5aa9c4dd30720bc52",
+      "delegation": null,
+      "issue": 4069,
+      "parent": 3911,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-10T00:27:42.699071+00:00"
+      },
+      "recorded_at": "2026-12-10T00:27:42.699089+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

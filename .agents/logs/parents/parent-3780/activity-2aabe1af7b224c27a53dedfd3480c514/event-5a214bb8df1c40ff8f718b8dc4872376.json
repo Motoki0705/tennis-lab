@@ -1,0 +1,73 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "969de94abeee48ba1224f0b3e4efbdda114b772b492d8e22a5ae7c950ff2e3c4",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/4180"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "62e3e35db56a4007941ec613702ee053",
+          "instruction": "Execute parent.delegate",
+          "operation": "continue_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/4180"
+        }
+      ],
+      "reason": "# 親からの続行指示（#4180）\n\n人間がブラウザのレビュー画面で試行し、保存しました。結果は次のとおりで、受入の証拠として PR #4198 に記録してください。\n\n- 実行: このworktreeで `match-build run outputs/issue-4180/windows-review/match_001 --output outputs/issue-4180/windows-review/statistics --database cleanup --strict`（終了値0）。\n- 人間の保存: `match_001/human_annotation/point_outcome_review.json`（18:46:07 書き込み）。3クリップとも `human_reviewed`、変更なし。保存後にレビュー画面は閉じ、同じコマンドが続行した。\n- 保存から統計完了まで約5分。段の所要は ingest-audit 9.1秒、upgrade 5.3、schema 4.8、ingest 5.3、hitter 9.1、geometry 5.6、identity 4.9、outcome-gt 5.8、positioning 5.5、statistics 17.3秒。保存から最初の段（upgrade）開始までの約4分の内訳は親が未確認なので、必要ならあなたが確かめて記録する。\n- 統計は `status=complete`、3,240セル（complete 297 / partial 467 / unavailable 2,476）、推定の種類も `gt_sha256 30ba7534…` も既存のレビュー済み実行（#4033 の `continuous-3clips-direct-21e2b5a8b6`）と一致。専用DBは `removed`。\n\n## このターンでやること\n\n1. origin/main を #4198 のブランチに取り込み、競合を解消する。main には #4126 と #4127（knowledge の 000231–000232）が入っている。#4198 の knowledge ノードは、取り込み後の main の `.sequence` の次の番号に付け直す。未マージの #4193 が 000233–000235 を使っているので、それとも重ならない番号にする。\n2. 上の試行結果を PR 本文と knowledge の記録に反映する。選手名・ペア名・ホームディレクトリの絶対パスは書かない。\n3. 取り込み後の HEAD で関連テストと pre-commit を通し、ready にして報告する。範囲は広げない。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "27f7e397ffa64fd590f2f8b5870c34bd",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=425f211b255f373a82eaf958b25ac7254d97f87364c309e8789e81fc0248ef27; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "5a214bb8df1c40ff8f718b8dc4872376",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "2aabe1af7b224c27a53dedfd3480c514",
+      "delegation": {
+        "key": "d-8218b6f152a748e2b4744d408229e042",
+        "turn": 5
+      },
+      "issue": 4180,
+      "parent": 3780,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-10T09:51:54.875839+00:00"
+      },
+      "recorded_at": "2026-12-10T09:51:54.875860+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}
