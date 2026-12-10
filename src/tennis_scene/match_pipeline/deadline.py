@@ -17,7 +17,7 @@ from uuid import uuid4
 from src.utils.io import utc_now_iso, write_json_atomic
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
 WORKER_FD = "TENNIS_MATCH_WATCHDOG_FD"
 STAGE_TIMEOUT = "TENNIS_MATCH_STAGE_TIMEOUT_SECONDS"
@@ -70,7 +70,7 @@ def _stop(process: subprocess.Popen[bytes], sig: signal.Signals) -> None:
         process.wait(timeout=5)
 
 
-def _record_timeout(stage: str, workspace: Path | None, limit: float) -> None:
+def record_timeout(stage: str, workspace: Path | None, limit: float) -> str:
     reason = f"Match stage {stage} exceeded its {limit:g}-second deadline"
     print(reason, file=sys.stderr, flush=True)
     if workspace is not None:
@@ -85,15 +85,20 @@ def _record_timeout(stage: str, workspace: Path | None, limit: float) -> None:
                 "finished_at": utc_now_iso(),
             },
         )
+    return reason
 
 
-def supervise(command: Sequence[str], limit: float) -> int:
+def supervise(
+    command: Sequence[str], limit: float, *, environment: Mapping[str, str] | None = None
+) -> int:
     """Bound each announced stage and tear down this invocation's process group."""
+    env = dict(os.environ if environment is None else environment)
     read_fd, write_fd = os.pipe()
+    env[WORKER_FD] = str(write_fd)
     try:
         process = subprocess.Popen(
             command,
-            env={**os.environ, WORKER_FD: str(write_fd)},
+            env=env,
             pass_fds=(write_fd,),
             start_new_session=True,
         )
@@ -153,5 +158,5 @@ def supervise(command: Sequence[str], limit: float) -> int:
             signal.signal(sig, handler)
     assert current_limit is not None
     _stop(process, signal.SIGTERM)
-    _record_timeout(stage, workspace, current_limit)
+    record_timeout(stage, workspace, current_limit)
     return 124

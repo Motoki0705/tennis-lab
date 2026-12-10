@@ -26,7 +26,6 @@ from src.tennis_scene.analytics.metrics import REVIEWED_SEQUENCE
 from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
 from src.tennis_scene.human_annotation.export import ExportSettings
 from src.tennis_scene.match_layout import MatchLayout
-from src.tennis_scene.multiview_scene.configuration import MultiviewSceneConfig
 from src.tennis_scene.pipeline.imports.external_ball_geometry import (
     PinnedBallCourt,
     read_prepared_geometry,
@@ -35,6 +34,7 @@ from src.tennis_scene.pipeline.orchestration.clip_inputs import prepare_video_in
 from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.pipeline.provenance.source_identity import source_digests
 from src.tennis_scene.pipeline.provenance.video_artifact import store_lock
+from src.tennis_scene.pipeline.runtime.cpu_workers import _require_no_cuda
 from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef
 from src.tennis_scene.point_outcome_review.server import (
     DEFAULT_REVIEW_PORT,
@@ -66,10 +66,9 @@ from .geometry import (
     build_court,
     build_court_side,
     match_model_identity,
-    observe,
     prepare_geometry,
-    seed_courts,
 )
+from .gpu_queue import CALLER_CUDA_DEVICES, GPUStage, GPUStageTimeout, MatchGPUQueue
 from .inputs import (
     export_media,
     input_snapshot,
@@ -82,7 +81,6 @@ from .progress import MatchProgress
 from .publication import publish_match, resume_published_match
 from .reconstruction import (
     adopt_tracked_scenes,
-    build_tracked_scenes,
     candidates_and_tracks,
     link_identities,
     publish_events,
@@ -181,6 +179,7 @@ def _run(
     source: MatchLayout,
     destination: MatchLayout,
     external_assets: Path | None,
+    cuda_devices: str | None,
 ) -> dict:
     workspace = _workspace(source, destination)
     announce_stage("preflight", workspace)
@@ -210,6 +209,7 @@ def _run(
         raise ValueError(
             "Select the installed DINO CUDA binary with TENNIS_LAB_DINO_EXTENSION"
         )
+    extension_path = Path(extension)
     cfg = pipeline_config(
         output.root.parent,
         workspace,
@@ -244,7 +244,7 @@ def _run(
             "reconstruction": document_digest(
                 {
                     "models": model_settings,
-                    "dino_extension_sha256": dual_sha256(Path(extension)),
+                    "dino_extension_sha256": dual_sha256(extension_path),
                 }
             ),
             "export": {
@@ -301,18 +301,25 @@ def _run(
         )
         court_work = workspace / "court"
         court_work.mkdir(exist_ok=True)
-        state.run(
-            "court_seeds",
-            lambda: seed_courts(output, clips, runtime, court_work, implementation),
-        )
+        queue = MatchGPUQueue(workspace, extension_path, cuda_devices)
+        gpu_inputs = {
+            "match_id": output.match_id,
+            "clips": clips,
+            "config": OmegaConf.to_yaml(cfg, resolve=True),
+            "code": code,
+            "implementation": implementation,
+        }
+
+        def run_gpu(stage: GPUStage, **inputs: Any) -> None:
+            state.run(stage.value, lambda: queue.run(stage, {**gpu_inputs, **inputs}))
+
+        run_gpu(GPUStage.COURT_SEEDS)
         court_pins = state.run(
             "shared_court",
             lambda: build_court(output, clips, runtime, court_work, implementation),
         )
         court, runtime = bind_court(output, runtime, court_pins)
-        state.run(
-            "observations", lambda: observe(clips, runtime, court, implementation)
-        )
+        run_gpu(GPUStage.OBSERVATIONS, court_pins=court_pins)
         side_pins = state.run(
             "court_side",
             lambda: build_court_side(output, clips, runtime, court, implementation),
@@ -324,6 +331,7 @@ def _run(
             output.court_drift_store,
         )
         geometry = {}
+        geometry_refs = {}
         for clip in clips:
             name = clip.inputs.record.clip_name
             state.run(
@@ -346,9 +354,8 @@ def _run(
                     output.ball_positions_json(name),
                 ),
             )
-            geometry[name] = read_prepared_geometry(
-                clip, ArtifactRef(**saved["geometry"])
-            )
+            geometry_refs[name] = saved["geometry"]
+            geometry[name] = read_prepared_geometry(clip, ArtifactRef(**geometry_refs[name]))
 
         scores = {clip.clip_key: clip.score for clip in project.clips}
         for clip in clips:
@@ -370,20 +377,10 @@ def _run(
             )
 
         tracked = workspace / "tracked"
-        body = MultiviewSceneConfig.from_batch_yaml(
-            OmegaConf.to_yaml(cfg, resolve=True)
-        )
-        state.run(
-            "tracked_scenes",
-            lambda: build_tracked_scenes(
-                output,
-                clips,
-                body,
-                tracked,
-                geometry,
-                implementation,
-                args.players_per_side,
-            ),
+        run_gpu(
+            GPUStage.TRACKED_SCENES,
+            geometry=geometry_refs,
+            players_per_side=args.players_per_side,
         )
         state.run("adopt_scenes", lambda: adopt_tracked_scenes(output, clips, tracked))
         state.run(
@@ -524,8 +521,16 @@ def main(argv: list[str] | None = None) -> int:
             parser.error("Statistics options require --statistics-output")
     elif args.statistics_database is None:
         parser.error("--statistics-output requires --statistics-database")
+    if os.environ.get("TENNIS_RUN_ID") and os.environ.get("TENNIS_GPU_RESOURCE"):
+        parser.error("Start the match build directly. It queues its own GPU stages.")
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    visible = os.environ.get("CUDA_VISIBLE_DEVICES")
+    cuda_devices = (
+        os.environ.get(CALLER_CUDA_DEVICES) if WORKER_FD in os.environ else visible
+    )
+    os.environ["CUDA_VISIBLE_DEVICES"] = ""
     try:
+        _require_no_cuda()
         source_root = args.match_directory.expanduser().resolve(strict=True)
         output_root = args.output.expanduser().resolve()
         external = (
@@ -580,10 +585,6 @@ def main(argv: list[str] | None = None) -> int:
             if waiting is not None:
                 print(json.dumps(waiting, sort_keys=True), flush=True)
                 return 3
-        if not all(
-            os.environ.get(name) for name in ("TENNIS_RUN_ID", "TENNIS_GPU_RESOURCE")
-        ):
-            parser.error("Register this match build in the shared training queue")
         summary = _run(
             args,
             source=source,
@@ -591,7 +592,9 @@ def main(argv: list[str] | None = None) -> int:
             external_assets=None
             if external is None
             else paths.declared("external_assets").path,
+            cuda_devices=cuda_devices,
         )
+        _require_no_cuda()
         if summary.get("status") == "waiting_for_input":
             print(json.dumps(summary, sort_keys=True), flush=True)
             return 3
@@ -609,14 +612,23 @@ def main(argv: list[str] | None = None) -> int:
                 review_port=DEFAULT_REVIEW_PORT if args.review_port is None else args.review_port,
                 on_review_wait=_review_wait,
             )
+            _require_no_cuda()
             summary["analytics"] = result
             print(json.dumps(summary, sort_keys=True), flush=True)
             return 3 if result["status"] == "waiting_for_input" else 0
     except KeyboardInterrupt:
         return 130
+    except GPUStageTimeout as error:
+        LOG.error("%s", error)
+        return 124
     except Exception as error:
         LOG.error("%s: %s", type(error).__name__, error)
         return 1
+    finally:
+        if visible is None:
+            os.environ.pop("CUDA_VISIBLE_DEVICES", None)
+        else:
+            os.environ["CUDA_VISIBLE_DEVICES"] = visible
     print(json.dumps(summary, sort_keys=True), flush=True)
     return 0
 
@@ -630,8 +642,15 @@ def _entrypoint() -> int:
         limit = stage_timeout_seconds()
     except ValueError as error:
         raise SystemExit(str(error)) from None
+    environment = dict(os.environ)
+    environment.pop(CALLER_CUDA_DEVICES, None)
+    if "CUDA_VISIBLE_DEVICES" in environment:
+        environment[CALLER_CUDA_DEVICES] = environment["CUDA_VISIBLE_DEVICES"]
+    environment["CUDA_VISIBLE_DEVICES"] = ""
     status: int = supervise(
-        [sys.executable, "-m", "src.tennis_scene.match_pipeline", *sys.argv[1:]], limit
+        [sys.executable, "-m", "src.tennis_scene.match_pipeline", *sys.argv[1:]],
+        limit,
+        environment=environment,
     )
     return status
 

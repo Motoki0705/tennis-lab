@@ -5,15 +5,12 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING
 
+from src.tennis_scene.generate_dataset.manifest import DatasetClipRecord
 from src.tennis_scene.match_layout import MatchLayout
 from src.tennis_scene.pipeline.contracts import ClipSource
 from src.tennis_scene.pipeline.orchestration.source import build_clip_source
 from src.utils.checksum import dual_sha256
-
-if TYPE_CHECKING:
-    from src.tennis_scene.generate_dataset.manifest import DatasetClipRecord
 
 
 @dataclass(frozen=True)
@@ -55,7 +52,7 @@ class DatasetClipInputs:
     @property
     def scene_dir(self) -> Path:
         layout = MatchLayout(self.clip_dir.parent.parent)
-        root = layout.clip_scene_dir(self.record.clip_name)
+        root: Path = layout.clip_scene_dir(self.record.clip_name)
         layout.relative(root)
         return root
 
