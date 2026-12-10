@@ -221,12 +221,13 @@ lacks them, install the pinned versions with `uv pip install --target` and add t
 
 The command builds the ingest audit, annotated sequence, hitters, geometry, player identities
 and stored point outcomes. The default `reviewed_sequence` mode uses high-confidence sources
-`human_reviewed` and `human_corrected`. If there are no human labels, the command records an
-input wait after storing the outcomes. Save
-[`human_annotation/point_outcome_review.json`](../human_annotation/README.md#ポイント終了原因の確認)
-and rerun the same command. The builder validates the review and republishes `SHA256SUMS`
-only after checking that every other checksum matches. Review mode also waits if the human
-score chain breaks, including after selecting nonconsecutive clips. The ingest audit
+`human_reviewed` and `human_corrected`. When published clips still need review, the command
+prints the local URL and waits before starting the dedicated database. Save the pending clips
+in the browser to continue through statistics in the same invocation. The review instructions
+include the port and the restart behavior. [Point outcome review](../human_annotation/README.md#ポイント終了原因の確認)
+
+Review mode reports an input wait if the human score chain breaks, including after selecting
+nonconsecutive clips. The ingest audit
 identifies the clip. Confirm the intervening points and the score and server order in
 Human Annotation, then publish the corrected inputs and use a new statistics output.
 For explicitly annotation-only statistics, pass `--mode annotated_sequence`. With a strict

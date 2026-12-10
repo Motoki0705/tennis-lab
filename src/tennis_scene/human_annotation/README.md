@@ -67,16 +67,27 @@ tennis_multiview/matches/match_001/
 
 ## ポイント終了原因の確認
 
-試合内の AI 推定と順次適用した人のレビューを、クリップごとの同期映像で確認できます。
+試合パイプラインと分析専用の `match-build run` は、既定の `reviewed_sequence` で未レビューのクリップがあると、
+終了原因レビューを起動し、端末に URL を表示します。Windows 側のブラウザでも表示された
+`http://localhost:<port>/` を開きます。各クリップの同期映像と判定を照合し、「現在の判定を確認」または「訂正を追加」を
+選びます。「レビューを保存」で表示中の全件を送信し、保存が成功すると同じコマンドが統計まで進みます。
+
+サーバは追加するレビューを保存済みの履歴と現在の入力に照合します。確認漏れや異なる入力ハッシュは画面に理由を表示します。
+成功時は公開した試合の `human_annotation/point_outcome_review.json` を原子的に置き換え、照合後に
+`SHA256SUMS` のレビューのハッシュを更新します。構築時の作業コピーは元のファイルを保持します。
+待機を Ctrl+C で中断した場合は、同じコマンドで再開します。全件のレビューが揃っていれば、そのまま統計に進みます。
+
+サーバは `127.0.0.1` にバインドします。既定ポートは `8905` です。各入口の `--review-port PORT` で変更でき、
+`--review-port 0` を明示すると OS が空きポートを選びます。指定ポートが使用中なら理由を表示して終了します。
+
+公開済みの試合でレビューだけを追加・訂正する場合は、次のコマンドを使います。`--clip` は複数指定でき、
+省略すると全クリップを表示します。
 
 ```bash
 .venv/bin/python -m src.tennis_scene.human_annotation.point_outcome_review \
-  --match-directory data/tennis_multiview/matches/match_001 \
-  --output outputs/point-outcome-review --clip clip_008
+  --match-directory outputs/reconstruction/match_001 --clip clip_008
 ```
 
-出力の `index.html` をブラウザで開きます。`--clip` は複数指定でき、省略すると全クリップを生成します。
-「レビューJSONを保存」はその回を履歴末尾に追加したファイルを出力します。
 `human_annotation/point_outcome_review.json` はレビューの日付、役割、参照した入力のハッシュ、
 訂正内容を保持します。ハッシュは直前の判定、イベントの証拠、映像のハッシュを含む注釈を結び付けます。
 素材を作る前に映像を照合し、確定した終了原因は読み込み時に適用順に合成します。 [合成の契約](../point_outcomes.py)

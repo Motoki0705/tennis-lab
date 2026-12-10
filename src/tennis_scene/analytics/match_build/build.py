@@ -24,6 +24,10 @@ from src.tennis_scene.analytics.facts.policy import FactPolicy
 from src.tennis_scene.analytics.input_policy import SEQUENCE_MODES
 from src.tennis_scene.analytics.metrics import REVIEWED_SEQUENCE
 from src.tennis_scene.evaluation.match import read_match_splits
+from src.tennis_scene.human_annotation.point_outcome_review.server import (
+    DEFAULT_REVIEW_PORT,
+    serve_review,
+)
 from src.tennis_scene.match_manifest import (
     MatchInventory,
     match_files_stamp,
@@ -31,6 +35,7 @@ from src.tennis_scene.match_manifest import (
     register_point_review,
     verify_match_manifest,
 )
+from src.tennis_scene.point_outcomes import read_match_point_outcomes
 from src.utils.checksum import dual_sha256
 from src.utils.io import write_json_atomic
 from src.utils.paths import PROJECT_ROOT
@@ -374,21 +379,17 @@ def _load_policy(path: Path, mode: str) -> tuple[bytes, str]:
     return data, policy.sha256
 
 
-def _select_policy(
-    commands: _Commands,
-    scope: _Sequence,
+def _policy_inputs(
     inventory: MatchInventory,
     mode: str,
-    terminal_gt: str | None,
     choice: PolicyChoice | None,
-) -> tuple[Path | None, str | None]:
+) -> tuple[PolicyChoice, tuple[bytes, str] | None]:
     if choice is None:
         raise _InputWait(
             "statistics", "The fact-policy selection is required", _POLICY_HELP
         )
     if choice.selection == "strict":
-        return None, None
-    policy = commands.out / "fact-policy.json"
+        return choice, None
     if choice.path is not None:
         if not choice.path.is_file():
             raise _InputWait(
@@ -396,9 +397,7 @@ def _select_policy(
                 "The selected fact policy file is missing",
                 "Save the audited file and rerun",
             )
-        payload, digest = _load_policy(choice.path, mode)
-        _write_bytes(policy, payload)
-        return policy, digest
+        return choice, _load_policy(choice.path, mode)
     layout = inventory.layout
     inventory.verify_file(layout.evaluation_splits_json)
     splits, _ = read_match_splits(layout)
@@ -421,6 +420,25 @@ def _select_policy(
                 f"Independent reference is missing: {layout.relative(reference)}",
                 f"{_POLICY_HELP}. Use a new output for a different evaluated release",
             )
+    return choice, None
+
+
+def _select_policy(
+    commands: _Commands,
+    scope: _Sequence,
+    inventory: MatchInventory,
+    mode: str,
+    terminal_gt: str | None,
+    choice: PolicyChoice | None,
+) -> tuple[Path | None, str | None]:
+    choice, supplied = _policy_inputs(inventory, mode, choice)
+    if choice.selection == "strict":
+        return None, None
+    policy = commands.out / "fact-policy.json"
+    if supplied is not None:
+        payload, digest = supplied
+        _write_bytes(policy, payload)
+        return policy, digest
     if terminal_gt is None:
         raise ValueError("Fact policy derivation requires stored outcome references")
     audit = commands.run(
@@ -677,15 +695,15 @@ def _prepare_outcome_reference(
         raise _InputWait("outcome-gt", score_audit["reason"], score_audit["resume"])
     review = inventory.layout.relative(inventory.layout.point_outcome_review_json)
     if review not in inventory.checksums:
-        raise _InputWait("outcome-gt", f"{review} is missing", f"Save {review} and rerun")
+        raise _InputWait(
+            "outcome-gt", f"{review} is missing",
+            "Use the point outcome review command, then resume policy derivation",
+        )
     gt = commands.run("outcome-gt", "outcome-gt", "store", *scope.ingest_args)
     digest: str = gt["gt_sha256"]
     if mode == REVIEWED_SEQUENCE:
         if not any(gt["label_source_kinds"].get(source, 0) for source in _REVIEWED_SOURCES):
-            raise _InputWait(
-                "positioning", "No point outcome has a human review",
-                f"Save {review} with the point outcome review tool and rerun the same command",
-            )
+            raise ValueError("The stored point outcomes do not contain the saved human reviews")
         commands.run(
             "positioning", "positioning", "--match-directory", scope.match,
             *scope.match_args, *_reviewed_gt(digest),
@@ -700,6 +718,9 @@ def _run_managed(
     mode: str,
     choice: PolicyChoice | None,
     lifetime: str,
+    *,
+    review_port: int,
+    on_review_wait: Callable[[bool], None] | None,
 ) -> dict[str, Any]:
     match_id = inventory.layout.match_id
     if "result" in progress.document:
@@ -746,12 +767,31 @@ def _run_managed(
             "--report-score-chain-hold",
         )
     score_audit = json.loads((out / "ingest-audit.json").read_bytes())
-    spec = _spec(match_id, secrets.token_hex(16))
-    record: dict[str, Any] = {"instance": spec.instance, "state": "provisioning"}
-    progress.document["database"] = record
-    progress.save()
     keep = False
     try:
+        if mode == REVIEWED_SEQUENCE and score_audit.get("status") != "waiting_for_input":
+            outcome = read_match_point_outcomes(inventory.layout, allow_missing_review=True)
+            missing = outcome.unreviewed_clips()
+            if missing:
+                _policy_inputs(inventory, mode, choice)
+                progress.stage(
+                    "outcome-gt", "waiting_for_input",
+                    reason="Point outcome reviews are missing for: " + ", ".join(missing),
+                    resume="Open the printed URL and save the review in the browser",
+                )
+                serve_review(
+                    inventory.layout, outcome, missing, port=review_port, on_wait=on_review_wait,
+                )
+                inventory = _snapshot(
+                    read_match_inventory(inventory.layout.root, manifest_sha256=inventory.manifest_sha256),
+                    progress,
+                )
+                progress.stage("outcome-gt", "not_run")
+
+        spec = _spec(match_id, secrets.token_hex(16))
+        record: dict[str, Any] = {"instance": spec.instance, "state": "provisioning"}
+        progress.document["database"] = record
+        progress.save()
         database = start_database(spec, data=out / f"pgdata-{spec.instance}")
         record.update(database.receipt(), state="running")
         progress.save()
@@ -818,6 +858,8 @@ def build_match_analytics(
     mode: str = REVIEWED_SEQUENCE,
     choice: PolicyChoice | None = None,
     database_lifetime: Literal["cleanup", "keep"],
+    review_port: int = DEFAULT_REVIEW_PORT,
+    on_review_wait: Callable[[bool], None] | None = None,
 ) -> dict[str, Any]:
     """Run or resume the analytics half of a match build."""
     if mode not in SEQUENCE_MODES or database_lifetime not in ("cleanup", "keep"):
@@ -833,4 +875,7 @@ def build_match_analytics(
         inventory = read_match_inventory(match)
         progress = _Progress(out, inventory.layout.match_id, mode, database_lifetime)
         inventory = _snapshot(inventory, progress)
-        return _run_managed(inventory, out, progress, mode, choice, database_lifetime)
+        return _run_managed(
+            inventory, out, progress, mode, choice, database_lifetime,
+            review_port=review_port, on_review_wait=on_review_wait,
+        )

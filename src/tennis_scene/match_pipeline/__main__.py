@@ -25,6 +25,10 @@ from src.tennis_scene.analytics.match_build.build import (
 from src.tennis_scene.analytics.metrics import REVIEWED_SEQUENCE
 from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
 from src.tennis_scene.human_annotation.export import ExportSettings
+from src.tennis_scene.human_annotation.point_outcome_review.server import (
+    DEFAULT_REVIEW_PORT,
+    add_review_port_argument,
+)
 from src.tennis_scene.match_layout import MatchLayout
 from src.tennis_scene.multiview_scene.configuration import MultiviewSceneConfig
 from src.tennis_scene.pipeline.imports.external_ball_geometry import (
@@ -416,6 +420,13 @@ def _statistics_choice(
     return None if fact_policy is None else PolicyChoice("file", fact_policy)
 
 
+def _review_wait(waiting: bool) -> None:
+    if waiting:
+        announce_stage("point-outcome-review", timeout_factor=None)
+    else:
+        announce_stage("analytics")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("match_directory", type=Path)
@@ -456,6 +467,7 @@ def main(argv: list[str] | None = None) -> int:
         help="Statistics mode (default reviewed_sequence)",
     )
     parser.add_argument("--statistics-database", choices=("cleanup", "keep"))
+    add_review_port_argument(parser)
     policy = parser.add_mutually_exclusive_group()
     policy.add_argument(
         "--strict", action="store_true", help="Use the strict statistics reading"
@@ -470,7 +482,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.annotation_parallel < 1:
         parser.error("--annotation-parallel must be positive")
     if args.statistics_output is None:
-        if any(
+        if args.review_port is not None or any(
             (
                 args.statistics_mode,
                 args.statistics_database,
@@ -564,6 +576,8 @@ def main(argv: list[str] | None = None) -> int:
                     None if fact_policy is None else paths.declared("fact_policy").path,
                 ),
                 database_lifetime=args.statistics_database,
+                review_port=DEFAULT_REVIEW_PORT if args.review_port is None else args.review_port,
+                on_review_wait=_review_wait,
             )
             summary["analytics"] = result
             print(json.dumps(summary, sort_keys=True), flush=True)
