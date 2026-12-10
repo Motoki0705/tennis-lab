@@ -60,6 +60,14 @@ _PROTOCOL = "src/tennis_scene/README.md#試合を追加する"
 _SERVES = {"serve_overhead", "serve_underhand"}
 _COORDINATES = {"observed", "interpolated", "estimated"}
 ANNOTATION_MODELS = ("gpt-6.1-sol", "gpt-6.2-sol", "gpt-6.1-terra")
+# Install Landlock in a separate interpreter. The parent runs clip workers in threads.
+_ISOLATION_BOOTSTRAP = """\
+import runpy
+import sys
+
+source, *worker_args = sys.argv[1:]
+runpy.run_path(source)["exec_private_worker"](*worker_args)
+"""
 _END = Literal["near", "far"]
 _PRIVATE_EVIDENCE = re.compile(
     r"(?<![\w/])(?:/[^\s/]+/[^\s]+|[A-Za-z]:[\\/])|\b(?:match|clip|video)_\d+\b",
@@ -584,7 +592,15 @@ def _invoke(
             )
             env["CODEX_HOME"] = str(home)
             process = subprocess.Popen(
-                [sys.executable, "-I", isolation.__file__, str(work), *command],
+                [
+                    sys.executable,
+                    "-I",
+                    "-c",
+                    _ISOLATION_BOOTSTRAP,
+                    str(Path(isolation.__file__).resolve()),
+                    str(work),
+                    *command,
+                ],
                 cwd=work,
                 env=env,
                 text=True,

@@ -14,6 +14,7 @@ import shutil
 import sys
 from collections.abc import Iterable
 from pathlib import Path
+from typing import NoReturn
 
 RUNTIME_READ_ROOTS = (
     "/usr/bin",
@@ -150,9 +151,7 @@ def restrict_work(work: Path, executable: Path, read_paths: tuple[Path, ...]) ->
         os.close(ruleset)
 
 
-if __name__ == "__main__":
-    # A separate interpreter installs Landlock before exec, without a preexec_fn
-    # in the multithreaded parent. The caller starts this file with Python -I.
-    work, binary, *arguments = sys.argv[1:]
+def exec_private_worker(work: str, binary: str, *arguments: str) -> NoReturn:
+    """Install Landlock in the launcher before replacing it with the worker."""
     restrict_work(Path(work), Path(binary), python_runtime_paths())
     os.execv(binary, [binary, *arguments])
