@@ -14,11 +14,11 @@
 
 対応数は公開worker3ファイルのあるターンを分母にしたものです。イベントのみのターンを加えた和集合とは分けます。対応イベントの存在は、親判断の記録・受入・網羅性を保証しません。
 
-直近の観測（受入の判定とは別）: [行動 1201](README.md#record-a20d8ef92cd74f43afa0ad20334019a3) 公開 / 要求済み・実行未確認
+直近の観測（受入の判定とは別）: [行動 1246](README.md#record-a20d8ef92cd74f43afa0ad20334019a3) 公開 / 要求済み・実行未確認
 
 ## 全記録の詳細
 
 | 時刻・対象 | 結果 | 親の判断と理由 | 次の行動・実行状態 | 根拠 |
 | --- | --- | --- | --- | --- |
-| <a id="record-a20d8ef92cd74f43afa0ad20334019a3"></a>[行動 1201](README.md#record-a20d8ef92cd74f43afa0ad20334019a3)<br>2026-12-09T13:31:57.256286+00:00（記録時刻）<br>[親 &#35;3780](../README.md) / [担当 &#35;3786](../child-3786/README.md) / [ターン 15](../child-3786/d-943e51bfa87c48708fbf932783811676/turn-0015/README.md) | 結果記録なし | 記録不足・判断: parent decision not recorded for this operation | worker&#95;logs.publish: requested<br>公開 / 要求済み・実行未確認 | [記録本文](event-a20d8ef92cd74f43afa0ad20334019a3.json) |
+| <a id="record-a20d8ef92cd74f43afa0ad20334019a3"></a>[行動 1246](README.md#record-a20d8ef92cd74f43afa0ad20334019a3)<br>2026-12-09T13:31:57.256286+00:00（記録時刻）<br>[親 &#35;3780](../README.md) / [担当 &#35;3786](../child-3786/README.md) / [ターン 15](../child-3786/d-943e51bfa87c48708fbf932783811676/turn-0015/README.md) | 結果記録なし | 記録不足・判断: parent decision not recorded for this operation | worker&#95;logs.publish: requested<br>公開 / 要求済み・実行未確認 | [記録本文](event-a20d8ef92cd74f43afa0ad20334019a3.json) |
 
