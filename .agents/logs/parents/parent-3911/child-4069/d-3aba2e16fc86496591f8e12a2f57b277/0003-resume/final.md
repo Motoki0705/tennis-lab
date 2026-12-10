@@ -1,0 +1,5 @@
+#4081 がマージされた main に追従し、DB QA 資産を指定せずに A1 とリプレイを起動できるよう[導入手順](https://github.com/Motoki0705/tennis-lab/blob/7426801f0347fd9e8bc47fb5961612eca13d893b/src/tasks/event_vlm/serving/ui_plugins/README.md)を更新しました。新しい HEAD `7426801f0347fd9e8bc47fb5961612eca13d893b` で関連181件と pre-commit に合格しました。
+
+新規UIデータベースの準備は、起動110秒、登録8秒、リプレイのブラウザ確認まで130秒でした。この環境で M2 の4モデルと M4・M5 の6列比較をGPUキューに再投入しました。実機の証拠を照合し、新しい HEAD の push 前の規約テストを通してから ready PR を作成します。
+
+PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"queue","job_ids":["0-8203135029393558771_2026-12-10T01-09-30-606441228Z_3884805_i4069-openwebui-comparison-retry.job"]},"pr":null,"head":"7426801f0347fd9e8bc47fb5961612eca13d893b","verification":[{"status":"passed","summary":"main追従後の関連181件が10.11秒で合格。pre-commit通過。DB QA資産を省いた設定で6モデルの登録を確認"},{"status":"passed","summary":"新規UIデータベースでM4・M5の横並び、来歴の2クリック、再読込、DB QA未対応表示を確認。所要130秒"},{"status":"not_run","summary":"6モデルの実機比較をGPUキューに再投入。push前の規約テストは現HEADで実施予定"}]}
