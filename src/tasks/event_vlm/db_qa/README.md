@@ -61,4 +61,24 @@ OUT=outputs/event_vlm/db_qa
 
 `score` は `event_vlm.db_qa_record.v2` と `event_vlm.db_qa_record.v3` の JSONL の型付き回答を採点する。 [再現用コードと入力](../../../../knowledge/runs/run-i3718-meiji-v6-fact-hold-audit/README.md#現行-qa-の照合)
 
+## 混合 SFT と vLLM 評価の映像バンドル
+
+学習用の均衡サンプル JSONL は `--split train`、評価用の `val.jsonl` は `--split val` で個別にパックする。
+
+```bash
+.venv/bin/python -m src.tasks.event_vlm.db_qa pack-bundle \
+  --records "$records" --split "$split" --raw-video-dir "$raw_videos" --output "$bundle"
+```
+
+出力の `manifest_sha256` を記録し、同じレコード集合を後続コマンドに渡す。マニフェストは split、正規化したレコード集合の `records_sha256`、variant ごとの画角・レイアウト・フレーム契約を固定する。同一レコードの反復は 1 件として扱う。`v1` バンドルは元 JSONL と映像から再パックする。学習側の接続手順は [混合 SFT](../sft/README.md#混合-sft) を参照。
+
+```bash
+.venv/bin/python -m src.tasks.event_vlm.db_qa eval-vllm \
+  --model M2 --cache "$hf_cache" --checkpoint "$merged_checkpoint" \
+  --records "$val_jsonl" --bundle "$val_bundle" --bundle-sha256 "$val_bundle_manifest_sha256" \
+  --output "$db_qa_eval_output"
+```
+
+`--records` は `val` のみ受け付ける。統合重みには `merged_checkpoint.json` が必要。旧版を使用する場合は、確認済みの重みのファイル集合を `--expected-model-files-sha256` で固定する。 [統合重みの照合手順](../evaluation/README.md#passk)
+
 #2750 の比較に使う固定成果物に合わせ、両形式の保存記録では `v4_manifest_sha256` を維持する。例外の解除は #2750 の比較が完了し、固定成果物を作り直すときに行う。

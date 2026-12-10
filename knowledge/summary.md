@@ -130,4 +130,4 @@ runはpipelineのcheckpoint、固定split・metricのbenchmark、同一構造・
 | side | 現行のボール検出器での決定率と誤判定 |
 | 人物 | clip_000の全pipelineでの品質、ダブルスの実データ |
 | SLCS | v2 datasetの再生成、固定testと複数seed |
-| Event VLM | [M2のA0・A1比較](nodes/event_vlm/000043-group-i3585-m2-a0-a1-val848.md)でM2 A1 LoRA（`epoch-03`・非思考）がval 848件で大分類82.60%・詳細66.79%（macro-F1 36.94%、ラベル違反0）となり、M2/M4/M5の未学習A0（詳細4.04〜23.90%）を大きく上回った。希少クラス改善・データ拡張・test評価が未完 |
+| Event VLM | [M2混合SFT](nodes/event_vlm/000048-group-i3696-m2-mixed-sft-vs-baseline.md)のA1詳細精度67.03%、DB QA 62.53%は基準を上回り、`upstream_pred`の詳細精度は68.04%→63.92%。単一seed・630→948更新。`epoch-01`の詳細pass@16は86.15%。GRPO・test評価は未完 |

@@ -226,6 +226,24 @@ python -m src.tasks.event_vlm.evaluation compare --answer-formats \
   --output "$comparison"
 ```
 
+## Pass@k
+
+Use the A1 dataset and its manifest SHA-256 for the val-only `pass-at-k` command. With vLLM, point `--checkpoint` to the output of [merge-adapter](../sft/training/README.md#evaluate-epoch-checkpoints).
+
+```bash
+.venv/bin/python -m src.tasks.event_vlm.evaluation pass-at-k \
+  --model M2 --engine vllm --dataset "$dataset" --inputs "$inputs" --sha256 "$dataset_manifest_sha256" \
+  --cache "$hf_cache" --checkpoint "$merged_checkpoint" --n-samples 16 --output "$pass_at_k_output"
+```
+
+Both `pass-at-k --engine vllm` and [DB QA `eval-vllm`](../db_qa/README.md#混合-sft-と-vllm-評価の映像バンドル) verify the base model and revision recorded in `merged_checkpoint.json`. For a legacy merged checkpoint, pass `--expected-model-files-sha256` with the digest computed from the trusted copy. The digest covers the relative paths and SHA-256s of all non-hidden files in the checkpoint directory.
+
+```bash
+.venv/bin/python -c 'from pathlib import Path; from sys import argv; from src.tasks.event_vlm.evaluation.model_files import directory_files_sha256; print(directory_files_sha256(Path(argv[1])))' "$trusted_legacy_checkpoint"
+```
+
+For Transformers, use `--engine transformers --adapter-spec "epoch-03=$adapter_dir"` in place of the vLLM engine and checkpoint flags. The adapter configuration must identify the pinned base model and revision. To resume, use the same adapter name, pinned files, dataset and generation settings. The command verifies `run_request.json` beside each adapter's `samples.jsonl` before reusing rows.
+
 ## Val-only transport
 
 The bundle CLI stages `val/examples.jsonl`, its manifest projection, and

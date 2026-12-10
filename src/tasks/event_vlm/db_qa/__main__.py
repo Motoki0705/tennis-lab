@@ -23,6 +23,7 @@ from src.utils.configuration import (
 )
 from src.utils.paths import PROJECT_ROOT
 
+from .bundle import pack_db_qa_media_bundle
 from .generator import DEFAULT_CAMERAS, generate_db_qa_records, select_gt_release
 from .sampler import sample_balanced_rounds
 from .schema import QA_RECORD_ADAPTER, DbQaManifest, LedgerQaRecord, QaRecord
@@ -76,6 +77,33 @@ PATH_BOUNDARY = NonHydraPathBoundary(
             PathRole.ARTIFACT,
             PathDirection.INPUT,
             PathKind.FILE,
+            required=False,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "bundle",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            required=False,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "cache",
+            PathRole.CACHE,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            required=False,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "checkpoint",
+            PathRole.CHECKPOINT,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
             required=False,
             must_exist=True,
             allow_role_root=True,
@@ -325,6 +353,29 @@ def _write_dataset(
     return out
 
 
+def _cmd_pack_bundle(args: argparse.Namespace) -> int:
+    raw_lines = [
+        line
+        for line in Path(args.records).read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    records: list[QaRecord] = []
+    for line in raw_lines:
+        obj = json.loads(line)
+        rec = QA_RECORD_ADAPTER.validate_python(obj.get("record", obj))
+        records.append(rec)
+    manifest = pack_db_qa_media_bundle(
+        records,
+        Path(args.raw_video_dir),
+        Path(args.output),
+        allowed_splits=(args.split,),
+        jpeg_quality=args.jpeg_quality,
+        verify_media_sha256=not args.skip_media_sha256,
+    )
+    print(json.dumps({k: v for k, v in manifest.items() if k != "entries"}, indent=2))
+    return 0
+
+
 def _cmd_score(args: argparse.Namespace) -> int:
     records = _read_records(Path(args.records))
     preds: dict[str, str] = {}
@@ -340,6 +391,27 @@ def _cmd_score(args: argparse.Namespace) -> int:
             encoding="utf-8",
         )
     print(json.dumps(report, ensure_ascii=False, indent=2))
+    return 0
+
+
+def _cmd_eval_vllm(args: argparse.Namespace) -> int:
+    from .eval_vllm import evaluate_db_qa_vllm
+
+    summary = evaluate_db_qa_vllm(
+        model=args.model,
+        cache=Path(args.cache).resolve(),
+        checkpoint=Path(args.checkpoint).resolve() if args.checkpoint else None,
+        expected_model_files_sha256=args.expected_model_files_sha256,
+        val_jsonl=Path(args.records).resolve(),
+        bundle_dir=Path(args.bundle).resolve(),
+        bundle_sha256=args.bundle_sha256,
+        output_dir=Path(args.output).resolve(),
+        batch_size=args.batch_size,
+        max_length=args.max_length,
+        max_new_tokens=args.max_new_tokens,
+        max_num_batched_tokens=args.max_num_batched_tokens,
+    )
+    print(json.dumps(summary, ensure_ascii=False, indent=2))
     return 0
 
 
@@ -388,6 +460,33 @@ def build_parser() -> argparse.ArgumentParser:
     gen.add_argument("--max-per-question-type", type=int, default=80)
     gen.set_defaults(func=_cmd_generate)
 
+    pack = sub.add_parser(
+        "pack-bundle",
+        help="Pack synchronized, layout-composed DB QA video payloads for GPU training/eval.",
+    )
+    pack.add_argument(
+        "--records",
+        type=Path,
+        required=True,
+        help="JSONL of DbQaRecord/LedgerQaRecord (or sampled records).",
+    )
+    pack.add_argument(
+        "--raw-video-dir",
+        type=Path,
+        required=True,
+        help="Directory containing cam0..cam3 MP4s.",
+    )
+    pack.add_argument(
+        "--output",
+        type=Path,
+        required=True,
+        help="Output directory for packed media bundle.",
+    )
+    pack.add_argument("--split", choices=("train", "val"), default="train")
+    pack.add_argument("--jpeg-quality", type=int, default=92)
+    pack.add_argument("--skip-media-sha256", action="store_true")
+    pack.set_defaults(func=_cmd_pack_bundle)
+
     sc = sub.add_parser(
         "score", help="Score predictions JSONL against DbQaRecord JSONL."
     )
@@ -395,6 +494,34 @@ def build_parser() -> argparse.ArgumentParser:
     sc.add_argument("--predictions", type=Path, required=True)
     sc.add_argument("--output", type=Path)
     sc.set_defaults(func=_cmd_score)
+
+    ev = sub.add_parser(
+        "eval-vllm",
+        help="Run deterministic vLLM inference and score DB QA val records.",
+    )
+    ev.add_argument("--model", default="M2")
+    ev.add_argument("--cache", type=Path, required=True)
+    ev.add_argument("--checkpoint", type=Path, default=None)
+    ev.add_argument(
+        "--expected-model-files-sha256",
+        help="Pin the file set of a merged checkpoint without base model metadata.",
+    )
+    ev.add_argument(
+        "--records", type=Path, required=True, help="DB QA val JSONL (split=='val')."
+    )
+    ev.add_argument(
+        "--bundle",
+        type=Path,
+        required=True,
+        help="Packed DB QA val media bundle dir.",
+    )
+    ev.add_argument("--bundle-sha256", required=True)
+    ev.add_argument("--output", type=Path, required=True)
+    ev.add_argument("--batch-size", type=int, default=16)
+    ev.add_argument("--max-length", type=int, default=8192)
+    ev.add_argument("--max-new-tokens", type=int, default=256)
+    ev.add_argument("--max-num-batched-tokens", type=int, default=32768)
+    ev.set_defaults(func=_cmd_eval_vllm)
     return parser
 
 
@@ -412,8 +539,8 @@ def main(argv: list[str] | None = None) -> int:
         data_root=values.get("raw_video_dir", PROJECT_ROOT),
         artifact_root=PROJECT_ROOT,
         output_root=output.parent if output is not None else PROJECT_ROOT,
-        cache_root=PROJECT_ROOT,
-        checkpoint_root=PROJECT_ROOT,
+        cache_root=values.get("cache", PROJECT_ROOT),
+        checkpoint_root=values.get("checkpoint", PROJECT_ROOT),
         external_asset_root=PROJECT_ROOT,
     )
     try:

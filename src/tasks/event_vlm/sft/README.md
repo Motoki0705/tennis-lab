@@ -82,6 +82,24 @@ read -r event_vlm_sft_sha _ < <(sha256sum "$event_vlm_sft_data/manifest.json")
 
 `assemble` は `match.json` の登録IDを確認し、試合ディレクトリの `raw/` にあるカメラ動画のSHA-256を固定SFTの元録画と照合します。`verify` は元の候補・ラベル、Webの録画IDと既存split、V4の物理フレーム範囲、両ソースの元録画・クリップ・窓のhash、trainの採用教師との一致を検査します。同一映像の判定は保存来歴とSHA-256に基づきます。映像を加工した転載の検出には別の照合が必要です。
 
+## 混合 SFT
+
+展開済み A1 train 専用リリースと、そのマニフェスト SHA-256 を用意する。DB QA は均衡サンプル JSONL と、同じレコードで作った train バンドルを用意する。 [A1 の展開手順](training/README.md#train-inputs) [DB QA のパック手順](../db_qa/README.md#混合-sft-と-vllm-評価の映像バンドル)
+
+```bash
+.venv/bin/python -m src.tasks.event_vlm.sft prepare-mixed-train \
+  --model M2 --inputs "$train_inputs" --manifest-sha256 "$a1_train_manifest_sha256" \
+  --db-qa-jsonl "$qa_train_balanced" --db-qa-bundle "$qa_train_bundle" \
+  --db-qa-bundle-sha256 "$qa_train_bundle_manifest_sha256" --cache "$hf_cache" --output "$mixed"
+
+.venv/bin/python -m src.tasks.event_vlm.sft train --mixed \
+  --inputs "$train_inputs" --manifest-sha256 "$a1_train_manifest_sha256" \
+  --prepared-inputs "$mixed" --prepared-sha256 "$mixed_manifest_sha256" \
+  --cache "$hf_cache" --config "$training_config" --commit "$training_commit" --output "$training_output"
+```
+
+`mixed_manifest_sha256` は `prepare-mixed-train` が返す `tool_call/manifest.json` の SHA-256。学習には同じ A1 リリース、モデル、最大長を指定する。Web A1 を再利用する場合は `prepare-mixed-train` に `--prepared-inputs` と既存 A1 キャッシュの `tool_call/manifest.json` の `--prepared-sha256` を併せて渡す。再利用するキャッシュは A1 リリース、固定モデル・revision、processor 版、非思考のツール呼び出し形式、最大長が一致するものを使う。
+
 ## 実token計測
 
 [入力utilityの依存環境](../vlm_inputs/README.md#environment)を用意し、固定モデル資産のキャッシュを指す `TENNIS_VLM_HUB_CACHE` を設定します。Webの可変PTSの例、明治の上流kindあり・なしのA1、採用教師22件のA2を同じ短窓条件で計測します。2,048、4,096、8,192 tokenの上限超過と、代表例のpacking境界も記録します。
