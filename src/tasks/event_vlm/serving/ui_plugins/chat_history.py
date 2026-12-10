@@ -89,6 +89,16 @@ def final_text(reply: dict[str, Any]) -> str:
     return text or reply.get("content") or ""
 
 
+def _answer_before_footer(text: str, footer: str) -> str | None:
+    answer, separator, _ = text.rpartition(footer)
+    if separator:
+        return answer
+    # Open WebUI trims the leading newlines when the footer is the whole reply.
+    if text.lstrip("\n").startswith(footer.lstrip("\n")):
+        return ""
+    return None
+
+
 def check_comparison_start(history: dict[str, Any], current: str) -> None:
     _, prior = turns(history, current)
     for turn, reply in prior:
@@ -99,16 +109,17 @@ def check_comparison_start(history: dict[str, Any], current: str) -> None:
         ):
             if candidate.get("error"):
                 continue
-            answer = final_text(candidate)
-            if answer and (command[:1] == ["/sample"] or VIDEO_FOOTER in answer):
+            text = final_text(candidate)
+            has_video_reply = _answer_before_footer(text, VIDEO_FOOTER) is not None
+            if text and (command[:1] == ["/sample"] or has_video_reply):
                 raise ValueError(
                     "別のサンプルを比較するには新しい会話を開いてください。"
                 )
 
 
 def saved_answer(reply: dict[str, Any], footer: str) -> str:
-    answer, separator, _ = final_text(reply).rpartition(footer)
-    if not separator:
+    answer = _answer_before_footer(final_text(reply), footer)
+    if answer is None:
         raise ValueError(_REPLY_MISSING)
     return answer
 

@@ -97,6 +97,22 @@ def test_model_branch_for_two_free_questions_keeps_the_same_generation() -> None
     }
 
 
+def test_reasoning_only_reply_keeps_an_empty_final_answer() -> None:
+    history = _branch()
+    history["ask"]["content"] = "What color?"
+    history["later-right"] = _reply(
+        "ask", "m2-a1-e03", SAMPLE_CHAT_FOOTER.lstrip("\n") + "</summary>\nUI details"
+    )
+
+    request, _ = conversation_request(_MODEL, history, "last")
+    assert request["messages"] == [
+        {"role": "assistant", "content": _JSON},
+        {"role": "user", "content": "What color?"},
+        {"role": "assistant", "content": ""},
+        {"role": "user", "content": "Where did it land?"},
+    ]
+
+
 def test_saved_selection_cannot_change_after_the_first_successful_free_question() -> (
     None
 ):

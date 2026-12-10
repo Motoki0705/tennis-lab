@@ -5,7 +5,10 @@ from typing import Any
 
 import pytest
 
-from src.tasks.event_vlm.serving.ui_plugins.chat_history import history_reference
+from src.tasks.event_vlm.serving.ui_plugins.chat_history import (
+    check_comparison_start,
+    history_reference,
+)
 from src.tasks.event_vlm.serving.ui_plugins.open_webui_filter import Filter
 from src.tasks.event_vlm.serving.ui_plugins.video_chat import conversation_request
 from src.tasks.event_vlm.serving.video_chat import VIDEO_FOOTER
@@ -90,6 +93,24 @@ def test_follow_up_replays_the_full_matching_branch_without_display_text() -> No
             "tennis_lab_video": {"settings": settings},
             "temperature": 0.5,
         }
+
+
+def test_reasoning_only_reply_preserves_the_video_conversation() -> None:
+    history = _comparison()
+    reply = _reply("left", "first", "m2-base", "")
+    final = reply["output"][1]["content"][0]
+    final["text"] = final["text"].lstrip("\n")
+    history["left"] = reply
+    history["right"]["error"] = {"content": "The other column failed"}
+
+    request, upload = conversation_request(
+        {"model": "m2-base", "messages": []}, history, "next"
+    )
+    assert upload == UPLOAD["id"]
+    assert request["messages"][1] == {"role": "assistant", "content": ""}
+    assert request["temperature"] == 0.5
+    with pytest.raises(ValueError, match="別のサンプルを比較するには新しい会話"):
+        check_comparison_start(history, "next")
 
 
 @pytest.mark.parametrize("branch", ("next", "new_root"))
