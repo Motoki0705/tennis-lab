@@ -1,12 +1,19 @@
-"""Prepare and verify the camera geometry shared by annotation and ball import."""
+"""Prepare and verify the camera geometry used by the match reconstruction."""
 
 from __future__ import annotations
 
 import json
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar, Literal
 
+import numpy as np
+
+from src.tennis_scene.ball_positions import (
+    BallPositionObservations,
+    load_ball_positions,
+)
+from src.tennis_scene.generate_dataset.manifest import ClipManifest
 from src.tennis_scene.pipeline.components.court.camera_alignment import (
     CameraAlignmentOutput,
 )
@@ -17,6 +24,9 @@ from src.tennis_scene.pipeline.components.court.camera_geometry import (
 from src.tennis_scene.pipeline.components.court.court_calibration import (
     CourtCalibrationOutput,
 )
+from src.tennis_scene.pipeline.components.court.court_side import CourtSideInput
+from src.tennis_scene.pipeline.contracts import ClipSource
+from src.tennis_scene.pipeline.observation_types import GroupedObservations
 from src.tennis_scene.pipeline.orchestration.clip_inputs import PreparedDatasetClip
 from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.pipeline.storage.clip_store import (
@@ -25,6 +35,10 @@ from src.tennis_scene.pipeline.storage.clip_store import (
     ClipStore,
 )
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
+from src.tennis_scene.pipeline.storage.scene_index import (
+    assert_current_component_lineage,
+    has_scene_index_schema,
+)
 from src.tennis_scene.pipeline.storage.scene_source import scene_source_document
 from src.tennis_scene.pipeline.video_court.diagnostics import (
     DriftReference,
@@ -40,12 +54,111 @@ from src.tennis_scene.pipeline.video_court_side.artifact import (
     shared_calibration_digest,
 )
 from src.tennis_scene.pipeline.video_court_side.inputs import PinnedSideInputs
+from src.utils.checksum import dual_sha256
 from src.utils.io import json_value
 
 # The saved experiment reader still uses this label for historical artifacts.
 SAVED_GEOMETRY = "saved_camera_alignment"
 SHARED_GEOMETRY = "calibration_and_shared_ball_court_side"
 SHARED_ALIGNMENT_NODE = "external_ball_camera_geometry"
+
+
+def _calibration_reference(directory: Path, source_digest: str) -> ArtifactRef:
+    index = json.loads((directory / "scene.json").read_bytes())
+    if (
+        not has_scene_index_schema(index)
+        or document_digest(index["source"]) != source_digest
+        or index["source_sha256"] != source_digest
+    ):
+        raise ValueError("Court calibration disagrees with the annotated clip source")
+    raw = index["artifacts"]["court_calibration"]
+    ref = ArtifactRef(**raw)
+    if (ref.schema, ref.version) != ("local_court_calibration", 1):
+        raise ValueError(
+            "Expected local court calibration for annotated ball observations"
+        )
+    assert_current_component_lineage(index, directory, {"court_calibration": raw})
+    return ref
+
+
+@dataclass(frozen=True)
+class AnnotatedBallSideInputs:
+    directory: Path
+    source: ClipSource
+    source_digest: str
+    calibration: ArtifactRef
+    positions_path: Path
+    positions: BallPositionObservations
+    evidence: ClassVar[Literal["ball"]] = "ball"
+
+    @classmethod
+    def read(
+        cls, clip: PreparedDatasetClip, positions_path: Path
+    ) -> AnnotatedBallSideInputs:
+        inputs, source = clip.inputs, clip.media.source
+        directory = inputs.scene_dir
+        source_digest = document_digest(scene_source_document(directory, source))
+        calibration = _calibration_reference(directory, source_digest)
+        saved = load_ball_positions(
+            positions_path,
+            ClipManifest.load(inputs.clip_dir),
+            media_sha256=inputs.media_sha256,
+        )
+        if saved.observations.camera_ids != source.camera_ids or (
+            saved.document.metadata or {}
+        ).get("media_sha256") != dict(inputs.media_sha256):
+            raise ValueError(
+                f"{source.clip_id}: ball annotation disagrees with the clip media"
+            )
+        return cls(
+            directory,
+            source,
+            source_digest,
+            calibration,
+            positions_path,
+            saved.observations,
+        )
+
+    @property
+    def digest(self) -> str:
+        digest: str = document_digest(
+            {
+                "source_sha256": self.source_digest,
+                "calibration": json_value(self.calibration),
+                "ball_positions_sha256": self.positions.sha256,
+            }
+        )
+        return digest
+
+    def _load_calibration(self) -> CourtCalibrationOutput:
+        reader = ClipArtifactReader(
+            self.directory, self.source_digest, memory_entries=0
+        )
+        return reader.load(self.calibration, ArtifactCodec(CourtCalibrationOutput))
+
+    def assert_current(self) -> None:
+        if (
+            _calibration_reference(self.directory, self.source_digest)
+            != self.calibration
+            or dual_sha256(self.positions_path) != self.positions.sha256
+        ):
+            raise ValueError(f"Court side inputs changed: {self.source.clip_id}")
+        self._load_calibration()
+
+    def assemble(self) -> CourtSideInput:
+        calibration = self._load_calibration()
+        views = [view.source_index for view in calibration.calibration.views]
+        uv = self.positions.triangulation_uv[views]
+        visible = self.positions.usable[views]
+        # The annotation reader only marks rows with in-image coordinates usable.
+        balls = GroupedObservations(
+            np.array([0], np.int64),
+            uv[None, :, :, None, :],
+            visible[None, :, :, None].astype(np.float32),
+            visible[None, :, :, None],
+            np.where(visible[None], 0, -1).astype(np.int64),
+        )
+        return CourtSideInput(self.source, calibration, balls)
 
 
 @dataclass(frozen=True)
@@ -123,7 +236,11 @@ def _aligned(
 
 
 def prepare_ball_geometry(
-    clip: PreparedDatasetClip, pinned: PinnedBallCourt, code: str
+    clip: PreparedDatasetClip,
+    pinned: PinnedBallCourt,
+    code: str,
+    *,
+    positions_path: Path | None = None,
 ) -> ArtifactRef:
     source, root = clip.media.source, clip.inputs.scene_dir
     decision = pinned.side.decision
@@ -141,15 +258,23 @@ def prepare_ball_geometry(
             "Clip and camera order disagree with the pinned ball court side"
         )
     require_accepted_courts(pinned.court, (source.clip_id,), "warn")
-    pinned.side.require_clip(source.clip_id, "warn")
-    pin = PinnedSideInputs.from_store(root)
+    policy = "warn" if positions_path is None else "fail"
+    pinned.side.require_clip(source.clip_id, policy)
+    pin = (
+        PinnedSideInputs.from_store(root)
+        if positions_path is None
+        else AnnotatedBallSideInputs.read(clip, positions_path)
+    )
     if pin.source != source or pin.digest != decision.input_revisions[source.clip_id]:
         raise ValueError(
             "Saved calibration and ball observations differ from the pinned side inputs"
         )
-    pin.verify_arrays()
     store = ClipStore(root, json_value(source), memory_entries=0)
-    calibration_ref = ArtifactRef(**pin.references["court_calibration"])
+    calibration_ref = (
+        pin.calibration
+        if isinstance(pin, AnnotatedBallSideInputs)
+        else ArtifactRef(**pin.references["court_calibration"])
+    )
     calibration = store.load(calibration_ref, ArtifactCodec(CourtCalibrationOutput))
     if (
         calibration.calibration.camera_ids != source.camera_ids
@@ -170,15 +295,16 @@ def prepare_ball_geometry(
         "calibration_digest": decision.calibration_digest,
         "reference_camera": side.reference_camera,
         "view_half_turns": list(side.view_half_turns),
-        "shared_side_clip_verdict": pinned.side.clip_verdict(source.clip_id, "warn"),
+        "shared_side_clip_verdict": pinned.side.clip_verdict(source.clip_id, policy),
         "side_input_digest": pin.digest,
         "ball_observations_digest": pinned.side.clips[
             source.clip_id
         ].observations_digest,
     }
+    if isinstance(pin, AnnotatedBallSideInputs):
+        provenance["ball_positions_sha256"] = pin.positions.sha256
     clip.inputs.snapshot.assert_unchanged()
-    if store.active("court_calibration") != calibration_ref:
-        raise ValueError("Calibration changed during ball geometry preparation")
+    pin.assert_current()
     return store.publish(
         SHARED_ALIGNMENT_NODE,
         CameraAlignmentOutput(_aligned(calibration, provenance)),

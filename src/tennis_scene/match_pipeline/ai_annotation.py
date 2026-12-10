@@ -10,7 +10,7 @@ import signal
 import subprocess
 import sys
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import suppress
 from hashlib import sha256
@@ -57,6 +57,7 @@ from .progress import MatchProgress, StageFailure, StageResult
 _PROTOCOL = "src/tennis_scene/README.md#試合を追加する"
 _SERVES = {"serve_overhead", "serve_underhand"}
 _COORDINATES = {"observed", "interpolated", "estimated"}
+ANNOTATION_MODELS = ("gpt-6.1-sol", "gpt-6.2-sol", "gpt-6.1-tera")
 _END = Literal["near", "far"]
 _PRIVATE_EVIDENCE = re.compile(
     r"(?<![\w/])(?:/[^\s/]+/[^\s]+|[A-Za-z]:[\\/])|\b(?:match|clip|video)_\d+\b",
@@ -362,45 +363,25 @@ def _validate_events(annotation: Annotation, facts: ClipFacts) -> None:
             )
 
 
-def _convert(
+def _ball_positions(
     annotation: Annotation,
     clip: PreparedDatasetClip,
     facts: ClipFacts,
-    *,
-    model: str,
-    score: ClipScore | None,
-    geometry: PreparedBallGeometry,
-) -> tuple[MatchBallPositions, BallEventAnnotation]:
-    source = clip.media.source
-    point = annotation.point_outcome
-    near = geometry.camera_sides[annotation.reference_camera]
-    sides = {None: None, "near": near, "far": -near}
-    reference = next(
-        (
-            event
-            for event in annotation.events
-            if event.id == point.deciding_contact_event_id
-        ),
-        None,
-    )
-    winner_team = None if score is None else score.winner
-    consistent = (
-        winner_team is not None
-        and point.winner is not None
-        and score is not None
-        and ((score.server == winner_team) == (point.winner == "server"))
-    )
-    manifest = json.loads(clip.inputs.manifest_path.read_bytes())
-    ball = MatchBallPositions(
+    model: dict[str, str],
+) -> MatchBallPositions:
+    return MatchBallPositions(
         schema_version=1,
-        clip_id=source.clip_id,
-        created_by=model,
+        clip_id=clip.media.source.clip_id,
+        created_by=model["model"],
         coordinate_system="native_pixels_top_left",
         width=facts.width,
         height=facts.height,
         fps=facts.fps,
         num_frames=facts.num_frames,
-        metadata={"camera_geometry_sha256": geometry.reference.sha256},
+        metadata={
+            "annotation": model,
+            "media_sha256": dict(clip.inputs.media_sha256),
+        },
         cameras={
             camera: BallPositionCamera(
                 input_file=Path(facts.cameras[camera]).name,
@@ -427,13 +408,55 @@ def _convert(
             for camera, rows in annotation.ball.items()
         },
     )
+
+
+def materialize_events(
+    layout: MatchLayout,
+    clip: PreparedDatasetClip,
+    workspace: Path,
+    score: ClipScore | None,
+    geometry: PreparedBallGeometry,
+) -> StageResult:
+    name = clip.inputs.record.clip_name
+    source = clip.media.source
+    saved = json.loads((workspace / f"{name}.receipt.json").read_bytes())
+    positions = layout.ball_positions_json(name)
+    if (
+        geometry.alignment.camera_ids != source.camera_ids
+        or geometry.provenance["ball_positions_sha256"]
+        != saved["outputs"][positions.parent.name]
+    ):
+        raise ValueError(
+            "AI annotation receipt disagrees with the prepared camera geometry"
+        )
+    annotation = Annotation.model_validate_json(canonical_bytes(saved["annotation"]))
+    model = {key: saved["details"][key] for key in ("model", "effort")}
+    point = annotation.point_outcome
+    near = geometry.camera_sides[annotation.reference_camera]
+    sides = {None: None, "near": near, "far": -near}
+    reference = next(
+        (
+            event
+            for event in annotation.events
+            if event.id == point.deciding_contact_event_id
+        ),
+        None,
+    )
+    winner_team = None if score is None else score.winner
+    consistent = (
+        winner_team is not None
+        and point.winner is not None
+        and score is not None
+        and ((score.server == winner_team) == (point.winner == "server"))
+    )
+    manifest = json.loads(clip.inputs.manifest_path.read_bytes())
     events = BallEventAnnotation.model_validate(
         {
             "schema_version": 1,
             "clip_id": source.clip_id,
-            "created_by": model,
-            "fps": facts.fps,
-            "num_frames": facts.num_frames,
+            "created_by": model["model"],
+            "fps": source.fps,
+            "num_frames": source.num_frames,
             "media_sha256": clip.inputs.media_sha256,
             "player_hint_camera": annotation.reference_camera,
             "events": [
@@ -457,7 +480,8 @@ def _convert(
             "notes": annotation.notes,
             "point_outcome": {
                 **point.model_dump(exclude={"winner", "winner_end"}),
-                "created_by": model,
+                "created_by": model["model"],
+                "annotation": model,
                 "point_key": "point",
                 "protocol": _PROTOCOL,
                 "match_point_key": f"point@{manifest['global_start_sec']}-{manifest['global_end_sec']}",
@@ -469,7 +493,7 @@ def _convert(
                 "winner_consistency": "consistent" if consistent else "conflict",
                 "terminal_time_s": None
                 if point.terminal_frame is None
-                else point.terminal_frame / facts.fps,
+                else point.terminal_frame / source.fps,
                 "serve_observations": [
                     ServeObservation(
                         source_event_id=attempt.source_event_id,
@@ -482,7 +506,9 @@ def _convert(
             },
         }
     )
-    return ball, events
+    path = layout.ball_events_json(name)
+    write_json_atomic(path, events.model_dump(mode="json"))
+    return StageResult((path,), model)
 
 
 def _workspace_inputs(work: Path, facts: ClipFacts) -> dict[str, bytes]:
@@ -670,19 +696,13 @@ def annotate_clip(
     binary: str,
     worker: WorkerDecision,
     players_per_side: Literal[1, 2],
-    score: ClipScore | None,
-    geometry: PreparedBallGeometry,
     limit: float,
 ) -> StageResult:
     source = clip.media.source
-    if geometry.alignment.camera_ids != source.camera_ids:
-        raise ValueError(
-            "AI annotation cameras disagree with the prepared ball geometry"
-        )
     name = clip.inputs.record.clip_name
     work = workspace / name
     receipt = workspace / f"{name}.receipt.json"
-    outputs = (layout.ball_positions_json(name), layout.ball_events_json(name))
+    positions = layout.ball_positions_json(name)
     facts = ClipFacts(
         clip=name,
         fps=source.fps,
@@ -727,10 +747,6 @@ def annotate_clip(
             "manifest": clip.inputs.manifest_sha256,
             "command": recorded_command,
             "binary_sha256": dual_sha256(Path(binary)),
-            "camera_geometry_sha256": geometry.reference.sha256,
-            "score": None
-            if score is None
-            else {"server": score.server, "winner": score.winner},
         }
     )
     if work.is_symlink() or receipt.is_symlink():
@@ -738,7 +754,7 @@ def annotate_clip(
     if receipt.is_file():
         saved = json.loads(receipt.read_bytes())
         if saved["input_sha256"] != input_hash or saved["outputs"] != {
-            path.parent.name: dual_sha256(path) for path in outputs
+            positions.parent.name: dual_sha256(positions)
         }:
             raise ValueError(
                 f"{name}: annotation receipt inputs or published files changed"
@@ -746,7 +762,7 @@ def annotate_clip(
         if work.exists():
             shutil.rmtree(work)
         return StageResult(
-            (*outputs, receipt, *(workspace / log for log in saved["logs"])),
+            (positions, receipt, *(workspace / log for log in saved["logs"])),
             saved["details"],
         )
 
@@ -793,14 +809,7 @@ def annotate_clip(
                 work, inputs, clip, facts, command, prompt, log, stderr, detail, limit
             )
             if annotation is not None:
-                ball, events = _convert(
-                    annotation,
-                    clip,
-                    facts,
-                    model=worker.agent_model,
-                    score=score,
-                    geometry=geometry,
-                )
+                ball = _ball_positions(annotation, clip, facts, model)
         except (OSError, ValueError) as error:
             annotation = None
             detail["reason"] = str(error)
@@ -810,8 +819,7 @@ def annotate_clip(
             prompt = inputs["prompt.md"].decode() + _retry_note(detail)
             continue
 
-        for path, document in zip(outputs, (ball, events), strict=True):
-            write_json_atomic(path, document.model_dump(mode="json"))
+        write_json_atomic(positions, ball.model_dump(mode="json"))
         details = {
             **model,
             **_totals(attempts),
@@ -819,7 +827,7 @@ def annotate_clip(
                 camera: dict(Counter(row.state for row in rows))
                 for camera, rows in annotation.ball.items()
             },
-            "events": dict(Counter(event.subtype for event in events.events)),
+            "events": dict(Counter(event.subtype for event in annotation.events)),
             "winner": annotation.point_outcome.winner,
             "winner_end": annotation.point_outcome.winner_end,
         }
@@ -828,14 +836,14 @@ def annotate_clip(
             receipt,
             {
                 "input_sha256": input_hash,
-                "outputs": {path.parent.name: dual_sha256(path) for path in outputs},
+                "outputs": {positions.parent.name: dual_sha256(positions)},
                 "annotation": annotation.model_dump(mode="json"),
                 "details": details,
                 "logs": [path.name for path in kept_logs],
             },
         )
         shutil.rmtree(work)
-        return StageResult((*outputs, receipt, *kept_logs), details)
+        return StageResult((positions, receipt, *kept_logs), details)
 
     failure = attempts[-1]
     raise StageFailure(
@@ -856,8 +864,6 @@ def annotate_match(
     binary: str,
     worker: WorkerDecision,
     players_per_side: Literal[1, 2],
-    scores: dict[str, ClipScore | None],
-    geometry: Mapping[str, PreparedBallGeometry],
     parallel: int,
 ) -> None:
     if shutil.which("ffmpeg") is None:
@@ -887,8 +893,6 @@ def annotate_match(
                 binary=binary,
                 worker=worker,
                 players_per_side=players_per_side,
-                score=scores[name],
-                geometry=geometry[name],
                 limit=limit,
             ),
             timeout_factor=3,
