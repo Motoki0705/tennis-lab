@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import asyncio
-import json
+import re
 from base64 import b64encode
 from pathlib import Path
 from typing import Any
 
+from ..generation import SAMPLING_FIELDS
 from ..video_chat import (
     MAX_UPLOAD_BYTES,
     SECOND_VIDEO,
@@ -16,20 +17,23 @@ from ..video_chat import (
     VIDEO_DRAFT,
     VIDEO_FOOTER,
 )
+from .chat_history import (
+    final_text,
+    message_text,
+    model_reply,
+    question_settings,
+    read_history,
+    saved_answer,
+    saved_state,
+    turns,
+)
+from .sample_chat import sample_chat_request
 
 _ATTACH = "チャットの添付ボタンから動画を1本追加してください。"
-_GENERATE = (
-    "temperature",
-    "top_p",
-    "top_k",
-    "seed",
-    "max_tokens",
-    "max_completion_tokens",
-)
+_GENERATE = (*SAMPLING_FIELDS, "max_tokens", "max_completion_tokens")
 _UNSUPPORTED_GENERATION = {
     "truncate_prompt_tokens",
     "frequency_penalty",
-    "presence_penalty",
     "repetition_penalty",
     "min_p",
     "logit_bias",
@@ -61,77 +65,60 @@ def _attachment(message: dict[str, Any]) -> str | None:
     return str(file["id"])
 
 
-def _branch(history: dict[str, Any], current: str) -> list[dict[str, Any]]:
-    branch = []
-    seen = set()
-    key: str | None = current
-    while key is not None:
-        if key in seen or key not in history:
-            raise ValueError(
-                "Open WebUI の会話履歴を読み取れません。保存された会話を開き直してください。"
-            )
-        seen.add(key)
-        entry = history[key]
-        branch.append(entry)
-        key = entry.get("parentId")
-    return list(reversed(branch))
-
-
-def _text(message: dict[str, Any]) -> str:
-    content = message.get("content")
-    if not isinstance(content, str):
-        raise ValueError("動画の会話ではテキストで質問してください。")
-    return content
-
-
-def _saved_answer(reply: dict[str, Any]) -> str | None:
-    # Open WebUI 0.14 keeps final text and reasoning in separate output items.
-    text = "".join(
-        part["text"]
-        for item in reply.get("output") or []
-        if item.get("type") == "message"
-        for part in item.get("content") or []
-        if part.get("type") == "output_text"
-    )
-    content = text or reply.get("content") or ""
-    answer, separator, _ = content.rpartition(VIDEO_FOOTER)
-    return answer if separator else None
-
-
-def _question(text: str) -> tuple[str, dict[str, Any] | None]:
-    if not text.startswith(VIDEO_DRAFT):
-        return text, None
-    header, _, question = text.partition("\n")
-    try:
-        settings = json.loads(header.removeprefix(VIDEO_DRAFT))
-        if not isinstance(settings, dict):
-            raise ValueError("Invalid settings")
-    except ValueError as exc:
-        raise ValueError(
-            "入力設定を読み取れません。設定画面から入力欄に反映し直してください。"
-        ) from exc
-    return question.strip(), settings
-
-
-def video_request(
+def conversation_request(
     body: dict[str, Any], history: dict[str, Any], current: str
+) -> tuple[dict[str, Any], str | None]:
+    active, prior = turns(history, current)
+    for anchor in reversed(range(len(prior))):
+        command = message_text(prior[anchor][0]).split(maxsplit=1)
+        if command and command[0] == "/sample":
+            return sample_chat_request(
+                body["model"], history, prior, anchor, active
+            ), None
+    return _video_request(body, history, current, active, prior)
+
+
+def _first_generation(reply: dict[str, Any]) -> dict[str, Any]:
+    footer = final_text(reply)
+    state = saved_state(reply)
+    if state is not None:
+        overrides = state.get("overrides")
+        if isinstance(overrides, dict) and overrides.keys() <= set(_GENERATE):
+            limit = re.search(r"^- 生成 [^\n]+ · 出力上限 ([\d,]+)", footer, re.M)
+            if limit and not {"max_tokens", "max_completion_tokens"} & overrides.keys():
+                return {
+                    **overrides,
+                    "max_completion_tokens": int(limit[1].replace(",", "")),
+                }
+            return overrides
+        raise ValueError("保存された動画の生成条件を読み取れません。")
+    # The legacy greedy request omitted presence_penalty, which vLLM treated as 0.
+    limit = re.search(
+        r"^- 生成 temperature 0 · top-p 1 · top-k 0 · 最大 ([\d,]+) token$",
+        footer,
+        re.M,
+    )
+    if limit:
+        return {
+            "temperature": 0.0,
+            "top_p": 1.0,
+            "top_k": 0,
+            "presence_penalty": 0.0,
+            "max_completion_tokens": int(limit[1].replace(",", "")),
+        }
+    raise ValueError("前の生成条件を読み取れません。新しい会話で動画を開いてください。")
+
+
+def _video_request(
+    body: dict[str, Any],
+    history: dict[str, Any],
+    current: str,
+    active: dict[str, Any],
+    prior: list[tuple[dict[str, Any], dict[str, Any]]],
 ) -> tuple[dict[str, Any], str]:
     model = body["model"]
-    branch = _branch(history, current)
-    active = branch[-1]
-    questions = branch[:-1:2]
-    branch_replies = branch[1::2]
-    if (
-        active.get("role") != "user"
-        or len(branch) % 2 != 1
-        or any(
-            question.get("role") != "user" or reply.get("role") != "assistant"
-            for question, reply in zip(questions, branch_replies, strict=True)
-        )
-    ):
-        raise ValueError("保存された質問と回答を順番に開いてください。")
     current_attachment = _attachment(active)
-    current_text = _text(active)
+    current_text = message_text(active)
     if current_attachment and any(
         file.get("id") not in {None, current_attachment}
         and str(file.get("content_type", "")).startswith("video/")
@@ -144,8 +131,9 @@ def video_request(
     earlier: list[dict[str, str]] = []
     attachment = None
     settings = None
-    for turn, reply in zip(questions, branch_replies, strict=True):
-        text = _text(turn)
+    generation = None
+    for turn, reply in prior:
+        text = message_text(turn)
         if is_sample_command(text):
             raise ValueError("添付動画を使うには新しい会話を開いてください。")
         if text.strip() == VIDEO_COMMAND:
@@ -153,31 +141,18 @@ def video_request(
                 attachment = _attachment(turn) or attachment
             continue
 
-        if reply.get("model") == model:
-            answer = _saved_answer(reply)
-        else:
-            answer = next(
-                (
-                    candidate_answer
-                    for child in reversed(turn.get("childrenIds") or [])
-                    if (candidate := history.get(child, {})).get("model") == model
-                    and (candidate_answer := _saved_answer(candidate)) is not None
-                ),
-                None,
-            )
-        if answer is None:
-            if reply.get("model") == model and reply.get("error"):
-                continue
-            raise ValueError(
-                "このモデルの前の回答がありません。回答済みのモデルを選ぶか、新しい会話を開いてください。"
-            )
+        reply = model_reply(history, turn, reply, model)
+        if reply.get("error"):
+            continue
+        answer = saved_answer(reply, VIDEO_FOOTER)
         turn_attachment = _attachment(turn)
         if attachment and turn_attachment and attachment != turn_attachment:
             raise ValueError(SECOND_VIDEO)
         attachment = turn_attachment or attachment
-        question, first_settings = _question(text)
+        question, first_settings = question_settings(text, VIDEO_DRAFT)
         if not earlier:
             settings = first_settings or {}
+            generation = _first_generation(reply)
         earlier.extend(
             [
                 {"role": "user", "content": question},
@@ -195,7 +170,7 @@ def video_request(
             raise ValueError("動画の入力設定を変更するには新しい会話を開いてください。")
         return {"messages": [{"role": "user", "content": VIDEO_COMMAND}]}, attachment
 
-    question, new_settings = _question(current_text)
+    question, new_settings = question_settings(current_text, VIDEO_DRAFT)
     if settings is not None and new_settings is not None:
         raise ValueError(
             "同じ会話では最初の入力設定を使います。質問だけ入力してください。"
@@ -211,6 +186,14 @@ def video_request(
         raise ValueError(
             f"動画の会話では生成設定 {', '.join(unsupported)} は未対応です。設定を解除してください。"
         )
+    requested = {key: body[key] for key in _GENERATE if body.get(key) is not None}
+    if generation is not None:
+        saved = dict(generation)
+        if "max_tokens" in saved or "max_completion_tokens" in saved:
+            limit = saved.get("max_completion_tokens", saved.get("max_tokens"))
+            saved.update(max_tokens=limit, max_completion_tokens=limit)
+        if any(saved.get(key) != value for key, value in requested.items()):
+            raise ValueError("生成条件を変更するには新しい会話を開いてください。")
     system = [
         {"role": "system", "content": message["content"]}
         for message in body["messages"]
@@ -223,27 +206,22 @@ def video_request(
             "settings": settings if settings is not None else new_settings or {}
         },
     }
-    result.update({key: body[key] for key in _GENERATE if body.get(key) is not None})
+    result.update(requested if generation is None else generation)
     return result, attachment
 
 
-async def read_video_request(
+async def read_conversation_request(
     body: dict[str, Any], metadata: dict[str, Any], user_id: str | None
 ) -> dict[str, Any]:
-    chat_id, message_id = metadata.get("chat_id"), metadata.get("user_message_id")
-    if not (user_id and chat_id and message_id):
-        raise ValueError(
-            "動画の会話には Open WebUI の保存されるチャットを使ってください。"
-        )
-    from open_webui.models.chats import Chats  # type: ignore[import-not-found]
+    history, message_id = await read_history(metadata, user_id)
+    payload, file_id = conversation_request(body, history, message_id)
+    if file_id is None:
+        return {"model": body["model"], "stream": True, **payload}
+
     from open_webui.models.files import Files  # type: ignore[import-not-found]
     from open_webui.storage.provider import Storage  # type: ignore[import-not-found]
 
-    chat = await Chats.get_chat_metadata_by_id(chat_id)
-    if chat is None or chat.user_id != user_id:
-        raise ValueError("自分の保存された会話で動画を添付してください。")
-    history = await Chats.get_messages_map_by_chat_id(chat_id)
-    payload, file_id = video_request(body, history or {}, message_id)
+    assert user_id is not None
     file = await Files.get_file_by_id_and_user_id(file_id, user_id)
     if (
         file is None
@@ -264,5 +242,7 @@ async def read_video_request(
             raise ValueError(UPLOAD_SIZE_ERROR)
         return b64encode(data).decode("ascii")
 
-    payload.setdefault("tennis_lab_video", {})["data"] = await asyncio.to_thread(read)
+    upload = payload.setdefault("tennis_lab_video", {})
+    upload["data"] = await asyncio.to_thread(read)
+    upload["media_type"] = file.meta["content_type"]
     return {"model": body["model"], "stream": True, **payload}

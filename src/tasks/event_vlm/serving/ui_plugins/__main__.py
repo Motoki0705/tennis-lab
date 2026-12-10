@@ -210,28 +210,59 @@ def _install_filter(client: httpx.Client) -> None:
 
 def _install_prompts(client: httpx.Client) -> None:
     prompts = "/api/v1/prompts"
-    existing = {
-        row["command"]: row
-        for row in client.get(f"{prompts}/").raise_for_status().json()
-    }
+    existing: dict[str, Any] = {}
+    page = 1
+    while True:
+        result = (
+            client.get(f"{prompts}/list", params={"page": page})
+            .raise_for_status()
+            .json()
+        )
+        existing.update((row["command"], row) for row in result["items"])
+        if not result["items"] or len(existing) >= result["total"]:
+            break
+        page += 1
     picker = {
-        "command": "/event-vlm-picker",
+        "command": PICKER_COMMAND,
         "name": "Event VLM サンプル選択",
         "content": PICKER_COMMAND,
     }
     video = {
-        "command": "/event-vlm-video",
+        "command": VIDEO_COMMAND,
         "name": "Event VLM 動画の入力設定",
         "content": VIDEO_COMMAND,
     }
-    for form in (prompt_form(), picker, video):
+    for form, alias in (
+        (prompt_form(), None),
+        (picker, "/event-vlm-picker"),
+        (video, "/event-vlm-video"),
+    ):
         current = existing.get(form["command"])
+        legacy = existing.get(alias) if alias else None
+        if alias and current is not None and current["content"] != form["content"]:
+            raise ValueError(f"{form['command']} は別のプロンプトで使われています。")
+        if legacy is not None and legacy["content"] != form["content"]:
+            raise ValueError(
+                f"既存の {alias} の内容が Event VLM の登録と一致しません。"
+            )
+        if current is None and legacy is not None:
+            current, legacy = legacy, None
         if current is None:
-            client.post(f"{prompts}/create", json=form).raise_for_status()
+            current = (
+                client.post(f"{prompts}/create", json=form).raise_for_status().json()
+            )
         elif any(current[key] != value for key, value in form.items()):
-            client.post(
-                f"{prompts}/id/{current['id']}/update", json=form
-            ).raise_for_status()
+            current = (
+                client.post(f"{prompts}/id/{current['id']}/update", json=form)
+                .raise_for_status()
+                .json()
+            )
+        if not current["is_active"]:
+            client.post(f"{prompts}/id/{current['id']}/toggle").raise_for_status()
+        if legacy is not None:
+            deleted = client.delete(f"{prompts}/id/{legacy['id']}/delete")
+            if deleted.raise_for_status().json() is not True:
+                raise ValueError(f"重複した {alias} を削除できませんでした。")
 
 
 def _model_form(
