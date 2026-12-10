@@ -1,0 +1,2750 @@
+{
+  "annotated_sequence": {
+    "cells": {
+      "complete": {
+        "bounds": 5,
+        "cells": 95,
+        "cells_by_exclusion": {
+          "excluded_by_annotation": 89,
+          "geometry_landing_outcome_dependent_missing": 5,
+          "intercepted_before_bounce": 12,
+          "net_stopped": 12,
+          "other_bin": 89,
+          "other_player": 2,
+          "other_shot_subject": 68,
+          "outcome_dependent_confirmation": 5,
+          "serve_attempt": 77
+        },
+        "cells_by_unknown_reason": {},
+        "scalar_values": 90
+      },
+      "partial": {
+        "bounds": 10,
+        "cells": 228,
+        "cells_by_exclusion": {
+          "excluded_by_annotation": 210,
+          "intercepted_before_bounce": 116,
+          "net_stopped": 116,
+          "other_bin": 156,
+          "other_shot_subject": 206,
+          "outcome_dependent_confirmation": 10,
+          "serve_attempt": 40
+        },
+        "cells_by_unknown_reason": {
+          "ace_status_unknown": 2,
+          "boundary_spanned": 12,
+          "contact_height_missing": 1,
+          "contact_not_certain": 116,
+          "double_fault_status_unknown": 2,
+          "outgoing_speed_missing": 1,
+          "shot_role_unknown": 45,
+          "trajectory_missing_3d": 64,
+          "trajectory_residual_too_large": 18,
+          "winner_unknown": 14
+        },
+        "scalar_values": 218
+      },
+      "unavailable": {
+        "bounds": 160,
+        "cells": 2809,
+        "cells_by_exclusion": {
+          "excluded_by_annotation": 2275,
+          "geometry_landing_outcome_dependent_missing": 30,
+          "intercepted_before_bounce": 448,
+          "net_stopped": 448,
+          "no_qualifying_shot": 1,
+          "not_a_played_opportunity": 20,
+          "other_bin": 2249,
+          "other_player": 114,
+          "other_point_role": 10,
+          "other_shot_role": 336,
+          "other_shot_subject": 964,
+          "outcome_dependent_confirmation": 140,
+          "outside_service_population": 30,
+          "point_won": 18,
+          "serve_attempt": 1473
+        },
+        "cells_by_unknown_reason": {
+          "ace_status_unknown": 4,
+          "boundary_spanned": 121,
+          "contact_height_bin_unassigned": 5,
+          "contact_height_boundary_spanned": 48,
+          "contact_not_certain": 856,
+          "contact_zone_boundary_spanned": 210,
+          "double_fault_status_unknown": 4,
+          "error_assessment_undetermined": 4,
+          "human_score_not_confirmed": 72,
+          "immediate_result_unknown": 32,
+          "landing_line_call_unknown": 128,
+          "legal_serve_unknown": 6,
+          "loss_player_unresolved": 36,
+          "multiple_unresolved_shots": 57,
+          "no_confirmed_scoring_anchor": 368,
+          "point_contact_bounds_unconfirmed": 159,
+          "rally_boundaries_or_contacts_unknown": 6,
+          "return_result_unknown": 3,
+          "sequence_service_attribution_unknown": 4,
+          "serve_number_or_result_unknown": 12,
+          "serve_number_unknown": 8,
+          "serve_result_unresolved": 72,
+          "shot_role_unknown": 202,
+          "trajectory_missing_3d": 319,
+          "trajectory_residual_too_large": 192,
+          "unreturned_shot_unknown": 6,
+          "winner_unknown": 58
+        },
+        "scalar_values": 0
+      }
+    },
+    "clip_count": 3,
+    "clips_by_split": {
+      "test": 3
+    },
+    "database": {
+      "container": "tennis-lab-analytics-match_001-169b95c8def2",
+      "container_absent": true,
+      "receipt_sha256": "c4ec9eaedb09bb3a763731cd663edce523eb5925ccbff343ec879f195929a503",
+      "state": "removed",
+      "volume": "tennis-lab-analytics-match_001-169b95c8def2-data",
+      "volume_absent": true
+    },
+    "estimate_kind_counts": {
+      "bounds": 175,
+      "reference": 308,
+      "unavailable": 2649
+    },
+    "fact_policy_selection": "strict",
+    "fact_policy_sha256": null,
+    "generation": "87a592fa440c7946149f8ae9b8b1077bea5529a4665ab2da6a93567f2665915d",
+    "ingest_audit_sha256": "d6172e90becc6f559ce68c93f8b7ddcc68b2e368cafb40e8c6dddb67dbd54c18",
+    "input_policy": {
+      "mode": "annotated_sequence",
+      "oracle_clip_boundaries": false,
+      "outcome_gt": null,
+      "sources": {
+        "events": [
+          "annotation"
+        ],
+        "hitter": [
+          "rule"
+        ],
+        "line_call": [
+          "geometry"
+        ],
+        "player_id": [
+          "auto_link"
+        ],
+        "point_winner": [
+          "match_sequence"
+        ],
+        "score": [
+          "match_sequence"
+        ],
+        "serve_attempt": [
+          "match_sequence"
+        ],
+        "terminal_cause": [
+          "match_sequence"
+        ]
+      }
+    },
+    "mode": "annotated_sequence",
+    "points": [
+      {
+        "outcome_gt_label_source_kind": null,
+        "point_id": 1,
+        "score_source": "match_sequence",
+        "score_status": "unknown",
+        "terminal_binding_reason": "terminal_contact_unresolved",
+        "terminal_cause": null,
+        "terminal_cause_source": null,
+        "terminal_cause_unknown_reason": "point_or_value_unobserved",
+        "winner_team": null
+      },
+      {
+        "outcome_gt_label_source_kind": null,
+        "point_id": 2,
+        "score_source": "match_sequence",
+        "score_status": "unknown",
+        "terminal_binding_reason": "terminal_contact_unresolved",
+        "terminal_cause": "unreturned",
+        "terminal_cause_source": "match_sequence",
+        "terminal_cause_unknown_reason": null,
+        "winner_team": "B"
+      },
+      {
+        "outcome_gt_label_source_kind": null,
+        "point_id": 3,
+        "score_source": "match_sequence",
+        "score_status": "unknown",
+        "terminal_binding_reason": "terminal_contact_unresolved",
+        "terminal_cause": null,
+        "terminal_cause_source": null,
+        "terminal_cause_unknown_reason": "point_or_value_unobserved",
+        "winner_team": null
+      }
+    ],
+    "progress_sha256": "b8c7c135d03ed6991db100d287758858fdd402d2012b48d01d6da96025f7b4e8",
+    "stages": {
+      "derive-policy": {
+        "status": "not_run"
+      },
+      "fact-audit": {
+        "status": "not_run"
+      },
+      "geometry": {
+        "seconds": 5.215,
+        "status": "complete"
+      },
+      "hitter": {
+        "seconds": 4.789,
+        "status": "complete"
+      },
+      "identity": {
+        "seconds": 4.989,
+        "status": "complete"
+      },
+      "ingest": {
+        "seconds": 4.723,
+        "status": "complete"
+      },
+      "ingest-audit": {
+        "seconds": 3.812,
+        "status": "complete"
+      },
+      "outcome-gt": {
+        "reason": "Annotation-only statistics use the observed sequence",
+        "status": "not_run"
+      },
+      "positioning": {
+        "status": "not_run"
+      },
+      "schema": {
+        "seconds": 4.3,
+        "status": "complete"
+      },
+      "statistics": {
+        "seconds": 14.767,
+        "status": "complete"
+      },
+      "upgrade": {
+        "seconds": 4.5,
+        "status": "complete"
+      }
+    },
+    "statistics_sha256": "1f7a30743666c81abeb915a16fec024c43144840019e390af0d2e16aeb4f0083"
+  },
+  "annotation_access_audit": {
+    "commands": 366,
+    "commands_with_other_absolute_or_parent_paths": 0,
+    "commands_with_protected_scratch_names_or_match_root": 0,
+    "logs": 3,
+    "malformed": 0,
+    "outside_mtime_changes_after_annotations": true,
+    "protected_references": 0,
+    "scratch": {
+      "completed_annotation_receipts": 3,
+      "original_tmp_files_changed": 0,
+      "outside_scratch_added": 0,
+      "outside_scratch_modified": 2,
+      "outside_scratch_removed": 0,
+      "remaining_completed_workdirs": []
+    },
+    "scratch_receipt_sha256": "22951c6b0bb8226a0e5dc0ec6911b9872ff3be4d48f12c58557292b9556cb7db",
+    "visible_commands_by_clip": {
+      "clip_000": 45,
+      "clip_001": 107,
+      "clip_002": 214
+    }
+  },
+  "annotation_and_structure": {
+    "clip_000": {
+      "annotation_comparison": {
+        "ball_positions": {
+          "cam0": {
+            "distance_over_10px": 4,
+            "distance_over_10px_pct": 1.520912547528517,
+            "generated_leading_no_active_ball": 64,
+            "generated_reported": 263,
+            "generated_states": {
+              "estimated": 19,
+              "interpolated": 14,
+              "no_active_ball": 93,
+              "observed": 230
+            },
+            "generated_trailing_no_active_ball": 29,
+            "generated_usable": 263,
+            "joint_usable": 263,
+            "median_difference_px": 0.5044799302251323,
+            "p95_difference_px": 3.045202269673635,
+            "reference_leading_no_active_ball": 0,
+            "reference_reported": 356,
+            "reference_states": {
+              "candidate_supported": 9,
+              "estimated": 57,
+              "interpolated": 20,
+              "observed": 270
+            },
+            "reference_trailing_no_active_ball": 0,
+            "reference_usable": 356
+          },
+          "cam1": {
+            "distance_over_10px": 2,
+            "distance_over_10px_pct": 0.7604562737642585,
+            "generated_leading_no_active_ball": 64,
+            "generated_reported": 263,
+            "generated_states": {
+              "estimated": 6,
+              "interpolated": 8,
+              "no_active_ball": 93,
+              "observed": 249
+            },
+            "generated_trailing_no_active_ball": 29,
+            "generated_usable": 263,
+            "joint_usable": 263,
+            "median_difference_px": 0.22135943621180093,
+            "p95_difference_px": 1.143169813109643,
+            "reference_leading_no_active_ball": 0,
+            "reference_reported": 356,
+            "reference_states": {
+              "candidate_supported": 6,
+              "estimated": 63,
+              "interpolated": 5,
+              "observed": 282
+            },
+            "reference_trailing_no_active_ball": 0,
+            "reference_usable": 356
+          },
+          "cam2": {
+            "distance_over_10px": 1,
+            "distance_over_10px_pct": 0.38022813688212925,
+            "generated_leading_no_active_ball": 64,
+            "generated_reported": 263,
+            "generated_states": {
+              "estimated": 32,
+              "interpolated": 15,
+              "no_active_ball": 93,
+              "observed": 216
+            },
+            "generated_trailing_no_active_ball": 29,
+            "generated_usable": 263,
+            "joint_usable": 263,
+            "median_difference_px": 0.35510561809130725,
+            "p95_difference_px": 2.8751537757150105,
+            "reference_leading_no_active_ball": 0,
+            "reference_reported": 356,
+            "reference_states": {
+              "candidate_supported": 14,
+              "interpolated": 33,
+              "observed": 309
+            },
+            "reference_trailing_no_active_ball": 0,
+            "reference_usable": 356
+          },
+          "cam3": {
+            "distance_over_10px": 0,
+            "distance_over_10px_pct": 0.0,
+            "generated_leading_no_active_ball": 64,
+            "generated_reported": 263,
+            "generated_states": {
+              "estimated": 16,
+              "interpolated": 3,
+              "no_active_ball": 93,
+              "observed": 244
+            },
+            "generated_trailing_no_active_ball": 29,
+            "generated_usable": 263,
+            "joint_usable": 263,
+            "median_difference_px": 0.3399999999999449,
+            "p95_difference_px": 2.714018048382635,
+            "reference_leading_no_active_ball": 0,
+            "reference_reported": 356,
+            "reference_states": {
+              "candidate_supported": 12,
+              "estimated": 64,
+              "interpolated": 3,
+              "observed": 277
+            },
+            "reference_trailing_no_active_ball": 0,
+            "reference_usable": 356
+          }
+        },
+        "events": {
+          "cause_detail_match": true,
+          "frame_tolerance": 15,
+          "generated_cause_detail": null,
+          "generated_events": 7,
+          "generated_outcome": "net_error",
+          "generated_serve": [
+            [
+              1,
+              0,
+              "in",
+              null
+            ]
+          ],
+          "generated_winner_side": 1,
+          "kind_matched": 7,
+          "kind_matches": [
+            {
+              "difference_frames": -1,
+              "generated_frame": 169,
+              "kind": "bounce",
+              "reference_frame": 170
+            },
+            {
+              "difference_frames": 0,
+              "generated_frame": 274,
+              "kind": "bounce",
+              "reference_frame": 274
+            },
+            {
+              "difference_frames": 0,
+              "generated_frame": 326,
+              "kind": "net",
+              "reference_frame": 326
+            },
+            {
+              "difference_frames": 0,
+              "generated_frame": 132,
+              "kind": "shot",
+              "reference_frame": 132
+            },
+            {
+              "difference_frames": 0,
+              "generated_frame": 198,
+              "kind": "shot",
+              "reference_frame": 198
+            },
+            {
+              "difference_frames": 0,
+              "generated_frame": 225,
+              "kind": "shot",
+              "reference_frame": 225
+            },
+            {
+              "difference_frames": 0,
+              "generated_frame": 299,
+              "kind": "shot",
+              "reference_frame": 299
+            }
+          ],
+          "matched": 6,
+          "matches": [
+            {
+              "difference_frames": -1,
+              "generated_frame": 169,
+              "reference_frame": 170,
+              "subtype": "bounce"
+            },
+            {
+              "difference_frames": 0,
+              "generated_frame": 274,
+              "reference_frame": 274,
+              "subtype": "bounce"
+            },
+            {
+              "difference_frames": 0,
+              "generated_frame": 198,
+              "reference_frame": 198,
+              "subtype": "groundstroke_forehand"
+            },
+            {
+              "difference_frames": 0,
+              "generated_frame": 299,
+              "reference_frame": 299,
+              "subtype": "groundstroke_forehand"
+            },
+            {
+              "difference_frames": 0,
+              "generated_frame": 326,
+              "reference_frame": 326,
+              "subtype": "net_fault"
+            },
+            {
+              "difference_frames": 0,
+              "generated_frame": 132,
+              "reference_frame": 132,
+              "subtype": "serve_overhead"
+            }
+          ],
+          "outcome_match": true,
+          "reference_cause_detail": null,
+          "reference_events": 7,
+          "reference_outcome": "net_error",
+          "reference_serve": [
+            [
+              1,
+              0,
+              "in",
+              null
+            ]
+          ],
+          "reference_winner_side": 1,
+          "service_match": true,
+          "winner_consistency": "consistent",
+          "winner_side_match": true
+        },
+        "reconstruction_counts": {
+          "generated": {
+            "ball_3d_valid": 263,
+            "player_kp_3d_vis": 24198,
+            "player_observed": 1424,
+            "player_smpl_valid": 1424,
+            "player_valid": 1424
+          },
+          "reference": {
+            "ball_3d_valid": 356,
+            "player_kp_3d_vis": 24198,
+            "player_observed": 1424,
+            "player_smpl_valid": 1415,
+            "player_valid": 1420
+          }
+        },
+        "winners": {
+          "generated": {
+            "winner_consistency": "consistent",
+            "winner_side": 1,
+            "winner_team": "A"
+          },
+          "reference": {
+            "winner_consistency": "consistent",
+            "winner_side": 1,
+            "winner_team": "A"
+          }
+        }
+      },
+      "codex": {
+        "attempts": 1,
+        "ball_states": {
+          "cam0": {
+            "estimated": 19,
+            "interpolated": 14,
+            "no_active_ball": 93,
+            "observed": 230
+          },
+          "cam1": {
+            "estimated": 6,
+            "interpolated": 8,
+            "no_active_ball": 93,
+            "observed": 249
+          },
+          "cam2": {
+            "estimated": 32,
+            "interpolated": 15,
+            "no_active_ball": 93,
+            "observed": 216
+          },
+          "cam3": {
+            "estimated": 16,
+            "interpolated": 3,
+            "no_active_ball": 93,
+            "observed": 244
+          }
+        },
+        "codex_log_sha256": {
+          "clip_000.attempt-1.log.jsonl": "033eaca1fee904bee1e02ef2bf9450c3bdc8b23e6b2030b3d1f483cbbe8c8324"
+        },
+        "effort": "max",
+        "model": "gpt-6.1-sol",
+        "outputs_sha256": {
+          "ball_events": "4bc9b297eb9db8363f26aa5746133abc3b592edbbdd6c7ad4662bfb338728e91",
+          "ball_positions": "0cc5eb1b7cdd9b537e650d2f7794f35e71e80a153462758beeb567b7102e50f6"
+        },
+        "receipt_sha256": "42ede60ba28a5298ee7bfb4480b163d5a9405d31c9967a93f7b3687fd3b548fc",
+        "seconds": 1653.277,
+        "stage_seconds": 1658.541,
+        "usage": {
+          "cache_write_input_tokens": 0,
+          "cached_input_tokens": 11227136,
+          "input_tokens": 11464102,
+          "output_tokens": 52316,
+          "reasoning_output_tokens": 34251
+        },
+        "winner": "server",
+        "winner_end": "far"
+      },
+      "cpu_geometry": {
+        "ball": {
+          "frames": 356,
+          "geometry": "calibration_and_shared_ball_court_side",
+          "valid_3d": 356
+        },
+        "bound_positions_sha256": "2f77283d4aa2a7660741b81799efb3d2a3c4cc0d19d73e882ae2136a2431c51d",
+        "camera_sides": {
+          "cam0": -1,
+          "cam1": -1,
+          "cam2": 1,
+          "cam3": 1
+        },
+        "court_drift": {
+          "cam0": "warning",
+          "cam1": "ok",
+          "cam2": "ok",
+          "cam3": "ok"
+        },
+        "court_reprojection_rmse_px": {
+          "cam0": 0.3932399598731741,
+          "cam1": 0.5989574647870785,
+          "cam2": 0.4584368278707157,
+          "cam3": 0.13977642333773352
+        },
+        "court_side_verdict": {
+          "reason": null,
+          "status": "ok"
+        },
+        "frames": 356,
+        "half_turns": [
+          false,
+          false,
+          true,
+          true
+        ],
+        "matrix_max_absolute_difference": {
+          "cam0": 0.0,
+          "cam1": 0.0,
+          "cam2": 0.0,
+          "cam3": 0.0
+        },
+        "media_sha256": {
+          "cam0": "33823be69af8a6940e85f10876781f616d8054d95e4ba3cea35f20700d37a759",
+          "cam1": "49f70bef419efe8e75ed3275458fd86aa0a5832d19df04c3941e298b9eae148e",
+          "cam2": "0fdd6844265b1c796e066bffbbde76af2d87ee667ec7687bbf64cacc97de32e0",
+          "cam3": "1f2150db8799a2b33e089e40a9537b68e344e436512436308fbf0e9b16697c18"
+        },
+        "original_positions_sha256": "571804e466c053de5b89b25c8bc10ce4661d3f3e3c8b9e0996a6028f37799223",
+        "prepared_seconds": 0.49260046100243926,
+        "seconds": 1.976195999988704,
+        "selected_court_frames": [
+          356,
+          356,
+          356,
+          356
+        ],
+        "selected_ids": [
+          0,
+          1,
+          3,
+          6
+        ],
+        "selected_reprojection_px": {
+          "max": 23.96057891845703,
+          "observations": 91616,
+          "p50": 1.592536449432373,
+          "p95": 7.11600923538208
+        },
+        "shared_court_camera_status": {
+          "cam0": "accepted",
+          "cam1": "accepted",
+          "cam2": "accepted",
+          "cam3": "accepted"
+        }
+      },
+      "structure": {
+        "direct_entry": {
+          "clip_bytes": 562240648,
+          "component_bytes": 427316543,
+          "component_files": 360,
+          "component_generations": 30,
+          "components": {
+            "ball_triangulation": {
+              "bytes": 32046,
+              "files": 8,
+              "generations": 1
+            },
+            "body_placement": {
+              "bytes": 118167727,
+              "files": 12,
+              "generations": 1
+            },
+            "body_view_selection": {
+              "bytes": 168148,
+              "files": 17,
+              "generations": 1
+            },
+            "court_calibration": {
+              "bytes": 335097,
+              "files": 20,
+              "generations": 1
+            },
+            "court_detection": {
+              "bytes": 92248,
+              "files": 16,
+              "generations": 4
+            },
+            "event_detection": {
+              "bytes": 120318145,
+              "files": 33,
+              "generations": 1
+            },
+            "external_ball_camera_geometry": {
+              "bytes": 15523,
+              "files": 13,
+              "generations": 1
+            },
+            "external_ball_positions": {
+              "bytes": 31670,
+              "files": 5,
+              "generations": 1
+            },
+            "gvhmr": {
+              "bytes": 241132,
+              "files": 21,
+              "generations": 1
+            },
+            "hmr2_features": {
+              "bytes": 2927620,
+              "files": 9,
+              "generations": 1
+            },
+            "multiview_pose": {
+              "bytes": 2073857,
+              "files": 21,
+              "generations": 1
+            },
+            "multiview_scene_inputs": {
+              "bytes": 3844019,
+              "files": 58,
+              "generations": 1
+            },
+            "multiview_tracking": {
+              "bytes": 1287061,
+              "files": 19,
+              "generations": 1
+            },
+            "person_appearance_features": {
+              "bytes": 54474250,
+              "files": 24,
+              "generations": 4
+            },
+            "person_detection": {
+              "bytes": 353044,
+              "files": 20,
+              "generations": 4
+            },
+            "person_pose_features": {
+              "bytes": 2276776,
+              "files": 16,
+              "generations": 4
+            },
+            "scene_assembly": {
+              "bytes": 120678180,
+              "files": 48,
+              "generations": 2
+            }
+          },
+          "types": 17
+        },
+        "prior_entry": {
+          "clip_bytes": 1390276761,
+          "component_bytes": 1255339973,
+          "component_files": 731,
+          "component_generations": 58,
+          "components": {
+            "ball_detection": {
+              "bytes": 329927992,
+              "files": 60,
+              "generations": 4
+            },
+            "ball_points": {
+              "bytes": 161548,
+              "files": 100,
+              "generations": 4
+            },
+            "ball_triangulation": {
+              "bytes": 33843,
+              "files": 8,
+              "generations": 1
+            },
+            "body_placement": {
+              "bytes": 236342349,
+              "files": 24,
+              "generations": 2
+            },
+            "body_view_selection": {
+              "bytes": 340319,
+              "files": 34,
+              "generations": 2
+            },
+            "camera_alignment": {
+              "bytes": 22157,
+              "files": 13,
+              "generations": 1
+            },
+            "court_calibration": {
+              "bytes": 336997,
+              "files": 20,
+              "generations": 1
+            },
+            "court_detection": {
+              "bytes": 94154,
+              "files": 16,
+              "generations": 4
+            },
+            "court_side": {
+              "bytes": 6661,
+              "files": 1,
+              "generations": 1
+            },
+            "event_detection": {
+              "bytes": 120319210,
+              "files": 33,
+              "generations": 1
+            },
+            "external_ball_positions": {
+              "bytes": 33519,
+              "files": 5,
+              "generations": 1
+            },
+            "gvhmr": {
+              "bytes": 482062,
+              "files": 42,
+              "generations": 2
+            },
+            "hmr2_features": {
+              "bytes": 5839106,
+              "files": 18,
+              "generations": 2
+            },
+            "multiview_pose": {
+              "bytes": 2073857,
+              "files": 21,
+              "generations": 1
+            },
+            "multiview_scene_inputs": {
+              "bytes": 3844543,
+              "files": 58,
+              "generations": 1
+            },
+            "multiview_tracking": {
+              "bytes": 1285606,
+              "files": 19,
+              "generations": 1
+            },
+            "person_appearance_features": {
+              "bytes": 54474250,
+              "files": 24,
+              "generations": 4
+            },
+            "person_detection": {
+              "bytes": 353044,
+              "files": 20,
+              "generations": 4
+            },
+            "person_pose_features": {
+              "bytes": 2276776,
+              "files": 16,
+              "generations": 4
+            },
+            "person_tracking": {
+              "bytes": 99410226,
+              "files": 44,
+              "generations": 4
+            },
+            "player_association": {
+              "bytes": 93950,
+              "files": 3,
+              "generations": 1
+            },
+            "player_selection": {
+              "bytes": 34405021,
+              "files": 44,
+              "generations": 4
+            },
+            "player_triangulation": {
+              "bytes": 831880,
+              "files": 6,
+              "generations": 1
+            },
+            "pose_estimation": {
+              "bytes": 1405460,
+              "files": 24,
+              "generations": 4
+            },
+            "scene_assembly": {
+              "bytes": 360945443,
+              "files": 78,
+              "generations": 3
+            }
+          },
+          "types": 25
+        },
+        "reference_match": {
+          "clip_bytes": 928139659,
+          "component_bytes": 793279241,
+          "component_files": 545,
+          "component_generations": 49,
+          "components": {
+            "ball_triangulation": {
+              "bytes": 33145,
+              "files": 8,
+              "generations": 1
+            },
+            "body_placement": {
+              "bytes": 236329089,
+              "files": 24,
+              "generations": 2
+            },
+            "body_view_selection": {
+              "bytes": 339437,
+              "files": 34,
+              "generations": 2
+            },
+            "camera_alignment": {
+              "bytes": 19018,
+              "files": 13,
+              "generations": 1
+            },
+            "court_calibration": {
+              "bytes": 346949,
+              "files": 20,
+              "generations": 1
+            },
+            "court_detection": {
+              "bytes": 104672,
+              "files": 16,
+              "generations": 4
+            },
+            "court_side": {
+              "bytes": 7008,
+              "files": 1,
+              "generations": 1
+            },
+            "event_detection": {
+              "bytes": 120328032,
+              "files": 33,
+              "generations": 1
+            },
+            "external_ball_positions": {
+              "bytes": 32857,
+              "files": 5,
+              "generations": 1
+            },
+            "gvhmr": {
+              "bytes": 485835,
+              "files": 42,
+              "generations": 2
+            },
+            "hmr2_features": {
+              "bytes": 5841787,
+              "files": 18,
+              "generations": 2
+            },
+            "multiview_pose": {
+              "bytes": 2058543,
+              "files": 21,
+              "generations": 1
+            },
+            "multiview_scene_inputs": {
+              "bytes": 3863876,
+              "files": 58,
+              "generations": 1
+            },
+            "multiview_tracking": {
+              "bytes": 1283464,
+              "files": 19,
+              "generations": 1
+            },
+            "person_appearance_features": {
+              "bytes": 54379210,
+              "files": 24,
+              "generations": 4
+            },
+            "person_detection": {
+              "bytes": 363472,
+              "files": 20,
+              "generations": 4
+            },
+            "person_pose_features": {
+              "bytes": 2277820,
+              "files": 16,
+              "generations": 4
+            },
+            "person_tracking": {
+              "bytes": 91775672,
+              "files": 44,
+              "generations": 4
+            },
+            "player_association": {
+              "bytes": 90841,
+              "files": 3,
+              "generations": 1
+            },
+            "player_selection": {
+              "bytes": 30594259,
+              "files": 44,
+              "generations": 4
+            },
+            "player_triangulation": {
+              "bytes": 832329,
+              "files": 6,
+              "generations": 1
+            },
+            "pose_estimation": {
+              "bytes": 1251664,
+              "files": 24,
+              "generations": 4
+            },
+            "scene_assembly": {
+              "bytes": 240640262,
+              "files": 52,
+              "generations": 2
+            }
+          },
+          "types": 23
+        }
+      }
+    },
+    "clip_001": {
+      "annotation_comparison": {
+        "ball_positions": {
+          "cam0": {
+            "distance_over_10px": 56,
+            "distance_over_10px_pct": 10.35120147874307,
+            "generated_leading_no_active_ball": 20,
+            "generated_reported": 541,
+            "generated_states": {
+              "estimated": 51,
+              "interpolated": 28,
+              "no_active_ball": 20,
+              "observed": 462
+            },
+            "generated_trailing_no_active_ball": 0,
+            "generated_usable": 541,
+            "joint_usable": 541,
+            "median_difference_px": 0.26076809620812164,
+            "p95_difference_px": 35.975776572577274,
+            "reference_leading_no_active_ball": 0,
+            "reference_reported": 561,
+            "reference_states": {
+              "candidate_supported": 11,
+              "estimated": 2,
+              "interpolated": 21,
+              "observed": 527
+            },
+            "reference_trailing_no_active_ball": 0,
+            "reference_usable": 561
+          },
+          "cam1": {
+            "distance_over_10px": 100,
+            "distance_over_10px_pct": 18.484288354898336,
+            "generated_leading_no_active_ball": 20,
+            "generated_reported": 541,
+            "generated_states": {
+              "estimated": 97,
+              "interpolated": 49,
+              "no_active_ball": 20,
+              "observed": 395
+            },
+            "generated_trailing_no_active_ball": 0,
+            "generated_usable": 541,
+            "joint_usable": 541,
+            "median_difference_px": 0.31064449134018246,
+            "p95_difference_px": 34.63052122044945,
+            "reference_leading_no_active_ball": 0,
+            "reference_reported": 561,
+            "reference_states": {
+              "candidate_supported": 20,
+              "estimated": 18,
+              "interpolated": 17,
+              "observed": 506
+            },
+            "reference_trailing_no_active_ball": 0,
+            "reference_usable": 561
+          },
+          "cam2": {
+            "distance_over_10px": 67,
+            "distance_over_10px_pct": 12.384473197781885,
+            "generated_leading_no_active_ball": 20,
+            "generated_reported": 541,
+            "generated_states": {
+              "estimated": 60,
+              "interpolated": 36,
+              "no_active_ball": 20,
+              "observed": 445
+            },
+            "generated_trailing_no_active_ball": 0,
+            "generated_usable": 541,
+            "joint_usable": 541,
+            "median_difference_px": 0.34928498393148694,
+            "p95_difference_px": 35.143086091008044,
+            "reference_leading_no_active_ball": 0,
+            "reference_reported": 561,
+            "reference_states": {
+              "candidate_supported": 2,
+              "interpolated": 16,
+              "observed": 543
+            },
+            "reference_trailing_no_active_ball": 0,
+            "reference_usable": 561
+          },
+          "cam3": {
+            "distance_over_10px": 78,
+            "distance_over_10px_pct": 14.942528735632186,
+            "generated_leading_no_active_ball": 20,
+            "generated_reported": 522,
+            "generated_states": {
+              "estimated": 85,
+              "interpolated": 30,
+              "no_active_ball": 20,
+              "observed": 407,
+              "out_of_frame": 19
+            },
+            "generated_trailing_no_active_ball": 0,
+            "generated_usable": 522,
+            "joint_usable": 522,
+            "median_difference_px": 0.28904798177430663,
+            "p95_difference_px": 28.36962995437501,
+            "reference_leading_no_active_ball": 0,
+            "reference_reported": 561,
+            "reference_states": {
+              "candidate_supported": 20,
+              "estimated": 29,
+              "interpolated": 26,
+              "observed": 486
+            },
+            "reference_trailing_no_active_ball": 0,
+            "reference_usable": 543
+          }
+        },
+        "events": {
+          "cause_detail_match": true,
+          "frame_tolerance": 15,
+          "generated_cause_detail": "rally_untouched",
+          "generated_events": 11,
+          "generated_outcome": "unreturned",
+          "generated_serve": [
+            [
+              1,
+              0,
+              "in",
+              null
+            ]
+          ],
+          "generated_winner_side": -1,
+          "kind_matched": 11,
+          "kind_matches": [
+            {
+              "difference_frames": -2,
+              "generated_frame": 132,
+              "kind": "bounce",
+              "reference_frame": 134
+            },
+            {
+              "difference_frames": 2,
+              "generated_frame": 231,
+              "kind": "bounce",
+              "reference_frame": 229
+            },
+            {
+              "difference_frames": 0,
+              "generated_frame": 329,
+              "kind": "bounce",
+              "reference_frame": 329
+            },
+            {
+              "difference_frames": 1,
+              "generated_frame": 419,
+              "kind": "bounce",
+              "reference_frame": 418
+            },
+            {
+              "difference_frames": 0,
+              "generated_frame": 526,
+              "kind": "bounce",
+              "reference_frame": 526
+            },
+            {
+              "difference_frames": 1,
+              "generated_frame": 92,
+              "kind": "shot",
+              "reference_frame": 91
+            },
+            {
+              "difference_frames": 0,
+              "generated_frame": 164,
+              "kind": "shot",
+              "reference_frame": 164
+            },
+            {
+              "difference_frames": 3,
+              "generated_frame": 265,
+              "kind": "shot",
+              "reference_frame": 262
+            },
+            {
+              "difference_frames": 0,
+              "generated_frame": 362,
+              "kind": "shot",
+              "reference_frame": 362
+            },
+            {
+              "difference_frames": 1,
+              "generated_frame": 445,
+              "kind": "shot",
+              "reference_frame": 444
+            },
+            {
+              "difference_frames": 0,
+              "generated_frame": 495,
+              "kind": "shot",
+              "reference_frame": 495
+            }
+          ],
+          "matched": 10,
+          "matches": [
+            {
+              "difference_frames": -2,
+              "generated_frame": 132,
+              "reference_frame": 134,
+              "subtype": "bounce"
+            },
+            {
+              "difference_frames": 2,
+              "generated_frame": 231,
+              "reference_frame": 229,
+              "subtype": "bounce"
+            },
+            {
+              "difference_frames": 0,
+              "generated_frame": 329,
+              "reference_frame": 329,
+              "subtype": "bounce"
+            },
+            {
+              "difference_frames": 1,
+              "generated_frame": 419,
+              "reference_frame": 418,
+              "subtype": "bounce"
+            },
+            {
+              "difference_frames": 0,
+              "generated_frame": 526,
+              "reference_frame": 526,
+              "subtype": "bounce"
+            },
+            {
+              "difference_frames": 0,
+              "generated_frame": 164,
+              "reference_frame": 164,
+              "subtype": "groundstroke_forehand"
+            },
+            {
+              "difference_frames": 3,
+              "generated_frame": 265,
+              "reference_frame": 262,
+              "subtype": "groundstroke_forehand"
+            },
+            {
+              "difference_frames": 0,
+              "generated_frame": 362,
+              "reference_frame": 362,
+              "subtype": "groundstroke_forehand"
+            },
+            {
+              "difference_frames": 1,
+              "generated_frame": 445,
+              "reference_frame": 444,
+              "subtype": "groundstroke_forehand"
+            },
+            {
+              "difference_frames": 1,
+              "generated_frame": 92,
+              "reference_frame": 91,
+              "subtype": "serve_overhead"
+            }
+          ],
+          "outcome_match": true,
+          "reference_cause_detail": "rally_untouched",
+          "reference_events": 11,
+          "reference_outcome": "unreturned",
+          "reference_serve": [
+            [
+              1,
+              0,
+              "in",
+              null
+            ]
+          ],
+          "reference_winner_side": -1,
+          "service_match": true,
+          "winner_consistency": "consistent",
+          "winner_side_match": true
+        },
+        "reconstruction_counts": {
+          "generated": {
+            "ball_3d_valid": 541,
+            "player_kp_3d_vis": 38081,
+            "player_observed": 2244,
+            "player_smpl_valid": 2244,
+            "player_valid": 2244
+          },
+          "reference": {
+            "ball_3d_valid": 561,
+            "player_kp_3d_vis": 38076,
+            "player_observed": 2244,
+            "player_smpl_valid": 2240,
+            "player_valid": 2240
+          }
+        },
+        "winners": {
+          "generated": {
+            "winner_consistency": "consistent",
+            "winner_side": -1,
+            "winner_team": "B"
+          },
+          "reference": {
+            "winner_consistency": "consistent",
+            "winner_side": -1,
+            "winner_team": "B"
+          }
+        }
+      },
+      "codex": {
+        "attempts": 1,
+        "ball_states": {
+          "cam0": {
+            "estimated": 51,
+            "interpolated": 28,
+            "no_active_ball": 20,
+            "observed": 462
+          },
+          "cam1": {
+            "estimated": 97,
+            "interpolated": 49,
+            "no_active_ball": 20,
+            "observed": 395
+          },
+          "cam2": {
+            "estimated": 60,
+            "interpolated": 36,
+            "no_active_ball": 20,
+            "observed": 445
+          },
+          "cam3": {
+            "estimated": 85,
+            "interpolated": 30,
+            "no_active_ball": 20,
+            "observed": 407,
+            "out_of_frame": 19
+          }
+        },
+        "codex_log_sha256": {
+          "clip_001.attempt-1.log.jsonl": "7304df8db3d86a526832a2662ff5bae15e96e288b16313033d3fcdcf6bdd7daa"
+        },
+        "effort": "max",
+        "model": "gpt-6.1-sol",
+        "outputs_sha256": {
+          "ball_events": "96b17ce97bf2f896cd823b2650cd3332fcf1a97c9ef4e46e8a4ada0b5cfa0603",
+          "ball_positions": "729d3c569d3705d7e5771c9a7a12aa4704dde8c9d77d62d3919fae4c42fd09d5"
+        },
+        "receipt_sha256": "c809156b93ca24e5f33334e08ba62f36e56f5712c4c9fe94c27febd6c4a92f09",
+        "seconds": 2399.308,
+        "stage_seconds": 2404.955,
+        "usage": {
+          "cache_write_input_tokens": 0,
+          "cached_input_tokens": 15560576,
+          "input_tokens": 15939684,
+          "output_tokens": 70478,
+          "reasoning_output_tokens": 45884
+        },
+        "winner": "receiver",
+        "winner_end": "near"
+      },
+      "cpu_geometry": {
+        "ball": {
+          "frames": 561,
+          "geometry": "calibration_and_shared_ball_court_side",
+          "valid_3d": 561
+        },
+        "bound_positions_sha256": "aac4c9316e8a1277d5d002a582de324c6ff2788c314b1c326ee05cf2fcc6b6fb",
+        "camera_sides": {
+          "cam0": -1,
+          "cam1": -1,
+          "cam2": 1,
+          "cam3": 1
+        },
+        "court_drift": {
+          "cam0": "ok",
+          "cam1": "warning",
+          "cam2": "ok",
+          "cam3": "warning"
+        },
+        "court_reprojection_rmse_px": {
+          "cam0": 0.3932399598731741,
+          "cam1": 0.5989574647870785,
+          "cam2": 0.4584368278707157,
+          "cam3": 0.13977642333773352
+        },
+        "court_side_verdict": {
+          "reason": null,
+          "status": "ok"
+        },
+        "frames": 561,
+        "half_turns": [
+          false,
+          false,
+          true,
+          true
+        ],
+        "matrix_max_absolute_difference": {
+          "cam0": 0.0,
+          "cam1": 0.0,
+          "cam2": 0.0,
+          "cam3": 0.0
+        },
+        "media_sha256": {
+          "cam0": "200921df6f780821098d514eea70a2f12d7da9ffcd650cc68441cced6b8ec29b",
+          "cam1": "2d0f829f4311d0f586d0e7f35adc821eadabbd8f908c4062a544b8a6b061beb2",
+          "cam2": "4349b4daa2e89bf2f53de95d1642bfb2c593c09323b513402602cb7b443af5e4",
+          "cam3": "c36459423e3ab66bb8d8170221943a94a65b929bb191410922485362c22a307c"
+        },
+        "original_positions_sha256": "87fc964dea339d2f1cf5c36f9cc0994c78cc6df063aba1b823ea12a1f5420585",
+        "prepared_seconds": 0.47929927699442487,
+        "seconds": 1.9907834780024132,
+        "selected_court_frames": [
+          561,
+          561,
+          516,
+          543
+        ],
+        "selected_ids": [
+          0,
+          1,
+          3,
+          7
+        ],
+        "selected_reprojection_px": {
+          "max": 23.991586685180664,
+          "observations": 150619,
+          "p50": 1.8131405115127563,
+          "p95": 8.040865898132324
+        },
+        "shared_court_camera_status": {
+          "cam0": "accepted",
+          "cam1": "accepted",
+          "cam2": "accepted",
+          "cam3": "accepted"
+        }
+      },
+      "structure": {
+        "direct_entry": {
+          "clip_bytes": 880937995,
+          "component_bytes": 666754539,
+          "component_files": 360,
+          "component_generations": 30,
+          "components": {
+            "ball_triangulation": {
+              "bytes": 46396,
+              "files": 8,
+              "generations": 1
+            },
+            "body_placement": {
+              "bytes": 186201386,
+              "files": 12,
+              "generations": 1
+            },
+            "body_view_selection": {
+              "bytes": 260436,
+              "files": 17,
+              "generations": 1
+            },
+            "court_calibration": {
+              "bytes": 469197,
+              "files": 20,
+              "generations": 1
+            },
+            "court_detection": {
+              "bytes": 87768,
+              "files": 16,
+              "generations": 4
+            },
+            "event_detection": {
+              "bytes": 189529195,
+              "files": 33,
+              "generations": 1
+            },
+            "external_ball_camera_geometry": {
+              "bytes": 15523,
+              "files": 13,
+              "generations": 1
+            },
+            "external_ball_positions": {
+              "bytes": 47250,
+              "files": 5,
+              "generations": 1
+            },
+            "gvhmr": {
+              "bytes": 374620,
+              "files": 21,
+              "generations": 1
+            },
+            "hmr2_features": {
+              "bytes": 4618468,
+              "files": 9,
+              "generations": 1
+            },
+            "multiview_pose": {
+              "bytes": 2945107,
+              "files": 21,
+              "generations": 1
+            },
+            "multiview_scene_inputs": {
+              "bytes": 5976049,
+              "files": 58,
+              "generations": 1
+            },
+            "multiview_tracking": {
+              "bytes": 1543169,
+              "files": 19,
+              "generations": 1
+            },
+            "person_appearance_features": {
+              "bytes": 80736756,
+              "files": 24,
+              "generations": 4
+            },
+            "person_detection": {
+              "bytes": 502796,
+              "files": 20,
+              "generations": 4
+            },
+            "person_pose_features": {
+              "bytes": 3367504,
+              "files": 16,
+              "generations": 4
+            },
+            "scene_assembly": {
+              "bytes": 190032919,
+              "files": 48,
+              "generations": 2
+            }
+          },
+          "types": 17
+        },
+        "prior_entry": {
+          "clip_bytes": 2167422199,
+          "component_bytes": 1953238001,
+          "component_files": 731,
+          "component_generations": 58,
+          "components": {
+            "ball_detection": {
+              "bytes": 519897392,
+              "files": 60,
+              "generations": 4
+            },
+            "ball_points": {
+              "bytes": 232068,
+              "files": 100,
+              "generations": 4
+            },
+            "ball_triangulation": {
+              "bytes": 48193,
+              "files": 8,
+              "generations": 1
+            },
+            "body_placement": {
+              "bytes": 372409805,
+              "files": 24,
+              "generations": 2
+            },
+            "body_view_selection": {
+              "bytes": 524895,
+              "files": 34,
+              "generations": 2
+            },
+            "camera_alignment": {
+              "bytes": 22157,
+              "files": 13,
+              "generations": 1
+            },
+            "court_calibration": {
+              "bytes": 464230,
+              "files": 20,
+              "generations": 1
+            },
+            "court_detection": {
+              "bytes": 82807,
+              "files": 16,
+              "generations": 4
+            },
+            "court_side": {
+              "bytes": 6661,
+              "files": 1,
+              "generations": 1
+            },
+            "event_detection": {
+              "bytes": 189523174,
+              "files": 33,
+              "generations": 1
+            },
+            "external_ball_positions": {
+              "bytes": 49099,
+              "files": 5,
+              "generations": 1
+            },
+            "gvhmr": {
+              "bytes": 749038,
+              "files": 42,
+              "generations": 2
+            },
+            "hmr2_features": {
+              "bytes": 9220802,
+              "files": 18,
+              "generations": 2
+            },
+            "multiview_pose": {
+              "bytes": 2947859,
+              "files": 21,
+              "generations": 1
+            },
+            "multiview_scene_inputs": {
+              "bytes": 5969706,
+              "files": 58,
+              "generations": 1
+            },
+            "multiview_tracking": {
+              "bytes": 1552665,
+              "files": 19,
+              "generations": 1
+            },
+            "person_appearance_features": {
+              "bytes": 80736756,
+              "files": 24,
+              "generations": 4
+            },
+            "person_detection": {
+              "bytes": 502796,
+              "files": 20,
+              "generations": 4
+            },
+            "person_pose_features": {
+              "bytes": 3367504,
+              "files": 16,
+              "generations": 4
+            },
+            "person_tracking": {
+              "bytes": 138564095,
+              "files": 44,
+              "generations": 4
+            },
+            "player_association": {
+              "bytes": 126935,
+              "files": 3,
+              "generations": 1
+            },
+            "player_selection": {
+              "bytes": 54178432,
+              "files": 44,
+              "generations": 4
+            },
+            "player_triangulation": {
+              "bytes": 1305840,
+              "files": 6,
+              "generations": 1
+            },
+            "pose_estimation": {
+              "bytes": 2206190,
+              "files": 24,
+              "generations": 4
+            },
+            "scene_assembly": {
+              "bytes": 568548902,
+              "files": 78,
+              "generations": 3
+            }
+          },
+          "types": 25
+        },
+        "reference_match": {
+          "clip_bytes": 1436670937,
+          "component_bytes": 1221925866,
+          "component_files": 545,
+          "component_generations": 49,
+          "components": {
+            "ball_triangulation": {
+              "bytes": 47495,
+              "files": 8,
+              "generations": 1
+            },
+            "body_placement": {
+              "bytes": 372396392,
+              "files": 24,
+              "generations": 2
+            },
+            "body_view_selection": {
+              "bytes": 524013,
+              "files": 34,
+              "generations": 2
+            },
+            "camera_alignment": {
+              "bytes": 19003,
+              "files": 13,
+              "generations": 1
+            },
+            "court_calibration": {
+              "bytes": 490440,
+              "files": 20,
+              "generations": 1
+            },
+            "court_detection": {
+              "bytes": 109583,
+              "files": 16,
+              "generations": 4
+            },
+            "court_side": {
+              "bytes": 6966,
+              "files": 1,
+              "generations": 1
+            },
+            "event_detection": {
+              "bytes": 189547768,
+              "files": 33,
+              "generations": 1
+            },
+            "external_ball_positions": {
+              "bytes": 48437,
+              "files": 5,
+              "generations": 1
+            },
+            "gvhmr": {
+              "bytes": 752811,
+              "files": 42,
+              "generations": 2
+            },
+            "hmr2_features": {
+              "bytes": 9223483,
+              "files": 18,
+              "generations": 2
+            },
+            "multiview_pose": {
+              "bytes": 2948359,
+              "files": 21,
+              "generations": 1
+            },
+            "multiview_scene_inputs": {
+              "bytes": 6005282,
+              "files": 58,
+              "generations": 1
+            },
+            "multiview_tracking": {
+              "bytes": 1550433,
+              "files": 19,
+              "generations": 1
+            },
+            "person_appearance_features": {
+              "bytes": 80590426,
+              "files": 24,
+              "generations": 4
+            },
+            "person_detection": {
+              "bytes": 512944,
+              "files": 20,
+              "generations": 4
+            },
+            "person_pose_features": {
+              "bytes": 3366428,
+              "files": 16,
+              "generations": 4
+            },
+            "person_tracking": {
+              "bytes": 132550816,
+              "files": 44,
+              "generations": 4
+            },
+            "player_association": {
+              "bytes": 98841,
+              "files": 3,
+              "generations": 1
+            },
+            "player_selection": {
+              "bytes": 39154977,
+              "files": 44,
+              "generations": 4
+            },
+            "player_triangulation": {
+              "bytes": 1306289,
+              "files": 6,
+              "generations": 1
+            },
+            "pose_estimation": {
+              "bytes": 1598189,
+              "files": 24,
+              "generations": 4
+            },
+            "scene_assembly": {
+              "bytes": 379076491,
+              "files": 52,
+              "generations": 2
+            }
+          },
+          "types": 23
+        }
+      }
+    },
+    "clip_002": {
+      "annotation_comparison": {
+        "ball_positions": {
+          "cam0": {
+            "distance_over_10px": 65,
+            "distance_over_10px_pct": 6.68724279835391,
+            "generated_leading_no_active_ball": 18,
+            "generated_reported": 972,
+            "generated_states": {
+              "estimated": 68,
+              "interpolated": 83,
+              "no_active_ball": 544,
+              "observed": 821
+            },
+            "generated_trailing_no_active_ball": 50,
+            "generated_usable": 972,
+            "joint_usable": 972,
+            "median_difference_px": 0.3908323140537351,
+            "p95_difference_px": 13.066090150932677,
+            "reference_leading_no_active_ball": 0,
+            "reference_reported": 1516,
+            "reference_states": {
+              "candidate_supported": 132,
+              "estimated": 461,
+              "interpolated": 9,
+              "observed": 914
+            },
+            "reference_trailing_no_active_ball": 0,
+            "reference_usable": 1504
+          },
+          "cam1": {
+            "distance_over_10px": 156,
+            "distance_over_10px_pct": 16.049382716049383,
+            "generated_leading_no_active_ball": 18,
+            "generated_reported": 972,
+            "generated_states": {
+              "estimated": 114,
+              "interpolated": 167,
+              "no_active_ball": 544,
+              "observed": 691
+            },
+            "generated_trailing_no_active_ball": 50,
+            "generated_usable": 972,
+            "joint_usable": 972,
+            "median_difference_px": 0.3284810367025929,
+            "p95_difference_px": 23.885368306649735,
+            "reference_leading_no_active_ball": 0,
+            "reference_reported": 1516,
+            "reference_states": {
+              "candidate_supported": 99,
+              "estimated": 624,
+              "interpolated": 13,
+              "observed": 780
+            },
+            "reference_trailing_no_active_ball": 0,
+            "reference_usable": 1512
+          },
+          "cam2": {
+            "distance_over_10px": 87,
+            "distance_over_10px_pct": 8.950617283950617,
+            "generated_leading_no_active_ball": 18,
+            "generated_reported": 972,
+            "generated_states": {
+              "estimated": 40,
+              "interpolated": 67,
+              "no_active_ball": 544,
+              "observed": 865
+            },
+            "generated_trailing_no_active_ball": 50,
+            "generated_usable": 972,
+            "joint_usable": 972,
+            "median_difference_px": 0.34992855684536317,
+            "p95_difference_px": 16.616866857264164,
+            "reference_leading_no_active_ball": 0,
+            "reference_reported": 1516,
+            "reference_states": {
+              "candidate_supported": 196,
+              "estimated": 553,
+              "interpolated": 15,
+              "observed": 752
+            },
+            "reference_trailing_no_active_ball": 0,
+            "reference_usable": 1516
+          },
+          "cam3": {
+            "distance_over_10px": 283,
+            "distance_over_10px_pct": 30.267379679144383,
+            "generated_leading_no_active_ball": 18,
+            "generated_reported": 939,
+            "generated_states": {
+              "estimated": 118,
+              "interpolated": 119,
+              "no_active_ball": 544,
+              "observed": 702,
+              "out_of_frame": 33
+            },
+            "generated_trailing_no_active_ball": 50,
+            "generated_usable": 939,
+            "joint_usable": 935,
+            "median_difference_px": 2.541357904743079,
+            "p95_difference_px": 44.95618615323399,
+            "reference_leading_no_active_ball": 0,
+            "reference_reported": 1516,
+            "reference_states": {
+              "candidate_supported": 66,
+              "estimated": 910,
+              "interpolated": 14,
+              "observed": 526
+            },
+            "reference_trailing_no_active_ball": 0,
+            "reference_usable": 1321
+          }
+        },
+        "events": {
+          "cause_detail_match": true,
+          "frame_tolerance": 15,
+          "generated_cause_detail": null,
+          "generated_events": 20,
+          "generated_outcome": "out_long",
+          "generated_serve": [
+            [
+              1,
+              0,
+              "fault",
+              "long"
+            ],
+            [
+              2,
+              0,
+              "in",
+              null
+            ]
+          ],
+          "generated_winner_side": -1,
+          "kind_matched": 20,
+          "kind_matches": [
+            {
+              "difference_frames": 0,
+              "generated_frame": 124,
+              "kind": "bounce",
+              "reference_frame": 124
+            },
+            {
+              "difference_frames": -2,
+              "generated_frame": 716,
+              "kind": "bounce",
+              "reference_frame": 718
+            },
+            {
+              "difference_frames": 1,
+              "generated_frame": 795,
+              "kind": "bounce",
+              "reference_frame": 794
+            },
+            {
+              "difference_frames": 0,
+              "generated_frame": 936,
+              "kind": "bounce",
+              "reference_frame": 936
+            },
+            {
+              "difference_frames": 2,
+              "generated_frame": 1041,
+              "kind": "bounce",
+              "reference_frame": 1039
+            },
+            {
+              "difference_frames": 0,
+              "generated_frame": 1168,
+              "kind": "bounce",
+              "reference_frame": 1168
+            },
+            {
+              "difference_frames": 0,
+              "generated_frame": 1290,
+              "kind": "bounce",
+              "reference_frame": 1290
+            },
+            {
+              "difference_frames": 0,
+              "generated_frame": 1465,
+              "kind": "bounce",
+              "reference_frame": 1465
+            },
+            {
+              "difference_frames": -1,
+              "generated_frame": 77,
+              "kind": "shot",
+              "reference_frame": 78
+            },
+            {
+              "difference_frames": -1,
+              "generated_frame": 658,
+              "kind": "shot",
+              "reference_frame": 659
+            },
+            {
+              "difference_frames": 1,
+              "generated_frame": 746,
+              "kind": "shot",
+              "reference_frame": 745
+            },
+            {
+              "difference_frames": 1,
+              "generated_frame": 821,
+              "kind": "shot",
+              "reference_frame": 820
+            },
+            {
+              "difference_frames": 1,
+              "generated_frame": 876,
+              "kind": "shot",
+              "reference_frame": 875
+            },
+            {
+              "difference_frames": 0,
+              "generated_frame": 967,
+              "kind": "shot",
+              "reference_frame": 967
+            },
+            {
+              "difference_frames": 7,
+              "generated_frame": 1021,
+              "kind": "shot",
+              "reference_frame": 1014
+            },
+            {
+              "difference_frames": 0,
+              "generated_frame": 1053,
+              "kind": "shot",
+              "reference_frame": 1053
+            },
+            {
+              "difference_frames": -1,
+              "generated_frame": 1143,
+              "kind": "shot",
+              "reference_frame": 1144
+            },
+            {
+              "difference_frames": 0,
+              "generated_frame": 1191,
+              "kind": "shot",
+              "reference_frame": 1191
+            },
+            {
+              "difference_frames": -1,
+              "generated_frame": 1269,
+              "kind": "shot",
+              "reference_frame": 1270
+            },
+            {
+              "difference_frames": 0,
+              "generated_frame": 1323,
+              "kind": "shot",
+              "reference_frame": 1323
+            }
+          ],
+          "matched": 15,
+          "matches": [
+            {
+              "difference_frames": 0,
+              "generated_frame": 124,
+              "reference_frame": 124,
+              "subtype": "bounce"
+            },
+            {
+              "difference_frames": -2,
+              "generated_frame": 716,
+              "reference_frame": 718,
+              "subtype": "bounce"
+            },
+            {
+              "difference_frames": 1,
+              "generated_frame": 795,
+              "reference_frame": 794,
+              "subtype": "bounce"
+            },
+            {
+              "difference_frames": 0,
+              "generated_frame": 936,
+              "reference_frame": 936,
+              "subtype": "bounce"
+            },
+            {
+              "difference_frames": 2,
+              "generated_frame": 1041,
+              "reference_frame": 1039,
+              "subtype": "bounce"
+            },
+            {
+              "difference_frames": 0,
+              "generated_frame": 1168,
+              "reference_frame": 1168,
+              "subtype": "bounce"
+            },
+            {
+              "difference_frames": 0,
+              "generated_frame": 1290,
+              "reference_frame": 1290,
+              "subtype": "bounce"
+            },
+            {
+              "difference_frames": 0,
+              "generated_frame": 1465,
+              "reference_frame": 1465,
+              "subtype": "bounce"
+            },
+            {
+              "difference_frames": 0,
+              "generated_frame": 1053,
+              "reference_frame": 1053,
+              "subtype": "groundstroke_backhand"
+            },
+            {
+              "difference_frames": 0,
+              "generated_frame": 967,
+              "reference_frame": 967,
+              "subtype": "groundstroke_forehand"
+            },
+            {
+              "difference_frames": 0,
+              "generated_frame": 1323,
+              "reference_frame": 1323,
+              "subtype": "groundstroke_forehand"
+            },
+            {
+              "difference_frames": -1,
+              "generated_frame": 77,
+              "reference_frame": 78,
+              "subtype": "serve_overhead"
+            },
+            {
+              "difference_frames": -1,
+              "generated_frame": 658,
+              "reference_frame": 659,
+              "subtype": "serve_overhead"
+            },
+            {
+              "difference_frames": -1,
+              "generated_frame": 1143,
+              "reference_frame": 1144,
+              "subtype": "smash"
+            },
+            {
+              "difference_frames": -1,
+              "generated_frame": 1269,
+              "reference_frame": 1270,
+              "subtype": "smash"
+            }
+          ],
+          "outcome_match": true,
+          "reference_cause_detail": null,
+          "reference_events": 20,
+          "reference_outcome": "out_long",
+          "reference_serve": [
+            [
+              1,
+              0,
+              "unknown",
+              null
+            ],
+            [
+              null,
+              null,
+              "in",
+              null
+            ]
+          ],
+          "reference_winner_side": -1,
+          "service_match": false,
+          "winner_consistency": "consistent",
+          "winner_side_match": true
+        },
+        "reconstruction_counts": {
+          "generated": {
+            "ball_3d_valid": 972,
+            "player_kp_3d_vis": 102872,
+            "player_observed": 6064,
+            "player_smpl_valid": 6064,
+            "player_valid": 6064
+          },
+          "reference": {
+            "ball_3d_valid": 1516,
+            "player_kp_3d_vis": 102888,
+            "player_observed": 6064,
+            "player_smpl_valid": 6048,
+            "player_valid": 6059
+          }
+        },
+        "winners": {
+          "generated": {
+            "winner_consistency": "consistent",
+            "winner_side": -1,
+            "winner_team": "B"
+          },
+          "reference": {
+            "winner_consistency": "consistent",
+            "winner_side": -1,
+            "winner_team": "B"
+          }
+        }
+      },
+      "codex": {
+        "attempts": 1,
+        "ball_states": {
+          "cam0": {
+            "estimated": 68,
+            "interpolated": 83,
+            "no_active_ball": 544,
+            "observed": 821
+          },
+          "cam1": {
+            "estimated": 114,
+            "interpolated": 167,
+            "no_active_ball": 544,
+            "observed": 691
+          },
+          "cam2": {
+            "estimated": 40,
+            "interpolated": 67,
+            "no_active_ball": 544,
+            "observed": 865
+          },
+          "cam3": {
+            "estimated": 118,
+            "interpolated": 119,
+            "no_active_ball": 544,
+            "observed": 702,
+            "out_of_frame": 33
+          }
+        },
+        "codex_log_sha256": {
+          "clip_002.attempt-1.log.jsonl": "f4e28b99afd6aa64656b676e1066073cc31cc61595f8e4460b4379bc02b8ccec"
+        },
+        "effort": "max",
+        "model": "gpt-6.1-sol",
+        "outputs_sha256": {
+          "ball_events": "c5e3eab98b24fa4b0378b4d3f52f93eb80ca1776770bb11b2dd0f36adf61c947",
+          "ball_positions": "f9d437438311b9db387a7e7b187bd039f02ca536f648daf19e3c7767928037e5"
+        },
+        "receipt_sha256": "e70e051d017e16c7ac26f524fd777014dd6c7b06049b4d54a49e6b74dc43853a",
+        "seconds": 4445.191,
+        "stage_seconds": 4452.766,
+        "usage": {
+          "cache_write_input_tokens": 0,
+          "cached_input_tokens": 28100352,
+          "input_tokens": 28762736,
+          "output_tokens": 132940,
+          "reasoning_output_tokens": 78857
+        },
+        "winner": "receiver",
+        "winner_end": "near"
+      },
+      "cpu_geometry": {
+        "ball": {
+          "frames": 1516,
+          "geometry": "calibration_and_shared_ball_court_side",
+          "valid_3d": 1516
+        },
+        "bound_positions_sha256": "ae043977dba01a3ce5dffe03beaf80283b42a71ce97133c07b1e3611607d8b7b",
+        "camera_sides": {
+          "cam0": -1,
+          "cam1": -1,
+          "cam2": 1,
+          "cam3": 1
+        },
+        "court_drift": {
+          "cam0": "ok",
+          "cam1": "ok",
+          "cam2": "warning",
+          "cam3": "warning"
+        },
+        "court_reprojection_rmse_px": {
+          "cam0": 0.3932399598731741,
+          "cam1": 0.5989574647870785,
+          "cam2": 0.4584368278707157,
+          "cam3": 0.13977642333773352
+        },
+        "court_side_verdict": {
+          "reason": null,
+          "status": "ok"
+        },
+        "frames": 1516,
+        "half_turns": [
+          false,
+          false,
+          true,
+          true
+        ],
+        "matrix_max_absolute_difference": null,
+        "media_sha256": {
+          "cam0": "467f44f38104b4134b9c1425f0022515c9f2b2fa3b8309116ebd1bee35585113",
+          "cam1": "bcb1df13e99605297a427e77db5e59bd53744b87146d31156e17b7a727787fc7",
+          "cam2": "f4a216010f607157ea14d3ab62f617460452c175c5ffcc697a79f63a19114a5d",
+          "cam3": "2de4983837d196d0aa8bc2d92f86b9f4642db36fa020d7eada34a318691ca274"
+        },
+        "original_positions_sha256": "2c934ea49361d94b7a93dd143744c24c333a9af041b27e5d9da0188fd94a45e2",
+        "prepared_seconds": 0.7522190449963091,
+        "seconds": 2.446203526997124,
+        "selected_court_frames": [
+          1516,
+          1516,
+          1516,
+          1439
+        ],
+        "selected_ids": [
+          0,
+          1,
+          2,
+          6
+        ],
+        "selected_reprojection_px": {
+          "max": 23.99885368347168,
+          "observations": 402490,
+          "p50": 1.736438512802124,
+          "p95": 8.5897798538208
+        },
+        "shared_court_camera_status": {
+          "cam0": "accepted",
+          "cam1": "accepted",
+          "cam2": "accepted",
+          "cam3": "accepted"
+        }
+      },
+      "structure": {
+        "direct_entry": {
+          "clip_bytes": 2371303511,
+          "component_bytes": 1797274534,
+          "component_files": 360,
+          "component_generations": 30,
+          "components": {
+            "ball_triangulation": {
+              "bytes": 113253,
+              "files": 8,
+              "generations": 1
+            },
+            "body_placement": {
+              "bytes": 503159020,
+              "files": 12,
+              "generations": 1
+            },
+            "body_view_selection": {
+              "bytes": 688724,
+              "files": 17,
+              "generations": 1
+            },
+            "court_calibration": {
+              "bytes": 1117150,
+              "files": 20,
+              "generations": 1
+            },
+            "court_detection": {
+              "bytes": 90141,
+              "files": 16,
+              "generations": 4
+            },
+            "event_detection": {
+              "bytes": 511989356,
+              "files": 33,
+              "generations": 1
+            },
+            "external_ball_camera_geometry": {
+              "bytes": 15523,
+              "files": 13,
+              "generations": 1
+            },
+            "external_ball_positions": {
+              "bytes": 119834,
+              "files": 5,
+              "generations": 1
+            },
+            "gvhmr": {
+              "bytes": 994108,
+              "files": 21,
+              "generations": 1
+            },
+            "hmr2_features": {
+              "bytes": 12465316,
+              "files": 9,
+              "generations": 1
+            },
+            "multiview_pose": {
+              "bytes": 7392821,
+              "files": 21,
+              "generations": 1
+            },
+            "multiview_scene_inputs": {
+              "bytes": 15931456,
+              "files": 58,
+              "generations": 1
+            },
+            "multiview_tracking": {
+              "bytes": 4254571,
+              "files": 19,
+              "generations": 1
+            },
+            "person_appearance_features": {
+              "bytes": 215520688,
+              "files": 24,
+              "generations": 4
+            },
+            "person_detection": {
+              "bytes": 1268335,
+              "files": 20,
+              "generations": 4
+            },
+            "person_pose_features": {
+              "bytes": 8962858,
+              "files": 16,
+              "generations": 4
+            },
+            "scene_assembly": {
+              "bytes": 513191380,
+              "files": 48,
+              "generations": 2
+            }
+          },
+          "types": 17
+        },
+        "reference_match": {
+          "clip_bytes": 2371707564,
+          "component_bytes": 1797215361,
+          "component_files": 360,
+          "component_generations": 30,
+          "components": {
+            "ball_triangulation": {
+              "bytes": 113907,
+              "files": 8,
+              "generations": 1
+            },
+            "body_placement": {
+              "bytes": 503138856,
+              "files": 12,
+              "generations": 1
+            },
+            "body_view_selection": {
+              "bytes": 688167,
+              "files": 17,
+              "generations": 1
+            },
+            "court_calibration": {
+              "bytes": 1133756,
+              "files": 20,
+              "generations": 1
+            },
+            "court_detection": {
+              "bytes": 107319,
+              "files": 16,
+              "generations": 4
+            },
+            "event_detection": {
+              "bytes": 511991572,
+              "files": 33,
+              "generations": 1
+            },
+            "external_ball_camera_geometry": {
+              "bytes": 16742,
+              "files": 13,
+              "generations": 1
+            },
+            "external_ball_positions": {
+              "bytes": 120524,
+              "files": 5,
+              "generations": 1
+            },
+            "gvhmr": {
+              "bytes": 995947,
+              "files": 21,
+              "generations": 1
+            },
+            "hmr2_features": {
+              "bytes": 12466645,
+              "files": 9,
+              "generations": 1
+            },
+            "multiview_pose": {
+              "bytes": 7413254,
+              "files": 21,
+              "generations": 1
+            },
+            "multiview_scene_inputs": {
+              "bytes": 15956766,
+              "files": 58,
+              "generations": 1
+            },
+            "multiview_tracking": {
+              "bytes": 4356060,
+              "files": 19,
+              "generations": 1
+            },
+            "person_appearance_features": {
+              "bytes": 215276907,
+              "files": 24,
+              "generations": 4
+            },
+            "person_detection": {
+              "bytes": 1277951,
+              "files": 20,
+              "generations": 4
+            },
+            "person_pose_features": {
+              "bytes": 8957754,
+              "files": 16,
+              "generations": 4
+            },
+            "scene_assembly": {
+              "bytes": 513203234,
+              "files": 48,
+              "generations": 2
+            }
+          },
+          "types": 17
+        }
+      }
+    }
+  },
+  "implementation_head": "21e2b5a8b601af27a146942a4248ad8b45ab8dbd",
+  "local_followup": {
+    "comparison_sha256": "4f3b89444e08128e3986acac3511fce2ba6d97cf24b5338803b33595d33fcf04",
+    "cpu_geometry_replay_seconds": 11.95470312400721,
+    "cpu_geometry_replay_sha256": "1c7ba11fd77178037ccbba5abd3a17ee81155516d20197086ac1838375eeea3e",
+    "duration_seconds": 422.756,
+    "exit_code": 0,
+    "job_id": "20261209T233011Z_268c049e7e32_issue-4033-direct-match-evidence",
+    "review_input_rounds": 0,
+    "review_input_sha256": "69ecd7ff29cb08f9d2563ab2452a44838e01ec464438e1c2d6d0f6582de8bfe2",
+    "review_page_sha256": "38fb217e5837bc8deabd7c92c86e593e3d356ebaa92d19cc792e9cd7a09991fe",
+    "seconds": {
+      "annotated_statistics": 63,
+      "compare_annotations": 38,
+      "prepare_review": 75,
+      "verify_match_manifest": 247
+    }
+  },
+  "queue": {
+    "duration_seconds": 10267.922,
+    "estimate_seconds": 16200,
+    "exit_code": 3,
+    "expected": "human_point_outcome_review_wait",
+    "finished_at_ns": 1796858759787024847,
+    "job_id": "0-8203151508482223212_2026-12-09T20-34-51-517776787Z_3425077_i4033-continuous-direct.job",
+    "log_sha256": "a8f89eb32828cbb68b6905b0c345d7ece5c344155bf42dc0b58216ceac34e1f4",
+    "pipeline_stdout_sha256": "7e4a5f45e4aa90020de55964a7d33963655ed1f1e29f45859ffec486657f30c6",
+    "stage_timeout_seconds": 14400,
+    "started_at_ns": 1796848491865289926,
+    "state": "failed"
+  },
+  "reconstruction": {
+    "check": {
+      "clips": 3,
+      "files": 1144,
+      "manifest_sha256": "40b7c5c525150afdcd4a97f2c9cc321839c306b0d91065d66975ce113f6c21b9",
+      "match_id": "match_001"
+    },
+    "checksums_sha256": "19429cfa157f6cce4c543bb40cdd2c9af606a7dbf85ca123f13854248c0223df",
+    "physical_inventory": {
+      "locks": 0,
+      "physical_files": 1145,
+      "unreferenced_files": 0
+    },
+    "progress_sha256": "b770fb095e6ec78c284e5ceeb76f4c8ca71a993c9e3ab3c5d1d8f9580fe85022",
+    "reconstruction_checksums_sha256": "8762c1b609ce2e54b371319017f3bc7484983115a4961089c2640eb9f5ed7dd2",
+    "stages": {
+      "adopt_scenes": {
+        "seconds": 43.524,
+        "status": "complete"
+      },
+      "ai_annotation/clip_000": {
+        "seconds": 1658.541,
+        "status": "complete"
+      },
+      "ai_annotation/clip_001": {
+        "seconds": 2404.955,
+        "status": "complete"
+      },
+      "ai_annotation/clip_002": {
+        "seconds": 4452.766,
+        "status": "complete"
+      },
+      "ball_3d/clip_000": {
+        "seconds": 0.883,
+        "status": "complete"
+      },
+      "ball_3d/clip_001": {
+        "seconds": 1.164,
+        "status": "complete"
+      },
+      "ball_3d/clip_002": {
+        "seconds": 1.494,
+        "status": "complete"
+      },
+      "court_seeds": {
+        "seconds": 233.78,
+        "status": "complete"
+      },
+      "court_side": {
+        "seconds": 0.626,
+        "status": "complete"
+      },
+      "manifest": {
+        "seconds": 261.83,
+        "status": "complete"
+      },
+      "match_inputs": {
+        "seconds": 631.231,
+        "status": "complete"
+      },
+      "media/clip_000": {
+        "seconds": 66.777,
+        "status": "complete"
+      },
+      "media/clip_001": {
+        "seconds": 96.828,
+        "status": "complete"
+      },
+      "media/clip_002": {
+        "seconds": 259.259,
+        "status": "complete"
+      },
+      "observations": {
+        "seconds": 3196.629,
+        "status": "complete"
+      },
+      "player_identity": {
+        "seconds": 57.272,
+        "status": "complete"
+      },
+      "prepare_geometry/clip_000": {
+        "seconds": 0.408,
+        "status": "complete"
+      },
+      "prepare_geometry/clip_001": {
+        "seconds": 0.374,
+        "status": "complete"
+      },
+      "prepare_geometry/clip_002": {
+        "seconds": 0.675,
+        "status": "complete"
+      },
+      "scene_events": {
+        "seconds": 42.939,
+        "status": "complete"
+      },
+      "shared_court": {
+        "seconds": 153.374,
+        "status": "complete"
+      },
+      "tracked_scenes": {
+        "seconds": 310.302,
+        "status": "complete"
+      },
+      "tracking/clip_000": {
+        "seconds": 9.617,
+        "status": "complete"
+      },
+      "tracking/clip_001": {
+        "seconds": 14.022,
+        "status": "complete"
+      },
+      "tracking/clip_002": {
+        "seconds": 34.2,
+        "status": "complete"
+      }
+    }
+  },
+  "relative_run_directory": "outputs/issue-4033/continuous-3clips-direct-21e2b5a8b6",
+  "reviewed_sequence": {
+    "database": {
+      "container": "tennis-lab-analytics-match_001-72d724fd28ed",
+      "container_absent": true,
+      "receipt_sha256": "f0c640340f4e1ce9a98e83c60034a7490b35cff557cf37befee1afede75c9adf",
+      "state": "removed",
+      "volume": "tennis-lab-analytics-match_001-72d724fd28ed-data",
+      "volume_absent": true
+    },
+    "hitter": {
+      "resolved_count": 22,
+      "total_shots": 22
+    },
+    "ingest_audit_sha256": "d6172e90becc6f559ce68c93f8b7ddcc68b2e368cafb40e8c6dddb67dbd54c18",
+    "outcome_gt": {
+      "confirmed_score_points": 3,
+      "label_source_kinds": {
+        "ai_draft": 3
+      },
+      "points": 3,
+      "serve_attempts": 4
+    },
+    "outcome_gt_sha256": "5f91b93a5bcb95be66615805d0feeadb72bb1135995c0fd7a3d00aeca9082bde",
+    "progress_sha256": "22529f1216670f863b599f1efb764c93e138745a2d08a81f8b1e9d05bc962fa7",
+    "reviewed_statistics_exists": false,
+    "score_chain": {
+      "by_score_status": {
+        "confirmed": 3
+      },
+      "confirmed_segments": 1,
+      "match_complete": false,
+      "reached_match_end": false,
+      "starts_at_match_open": true,
+      "status": "continuous",
+      "unresolved_clip_ids": [],
+      "verified_links": 2
+    },
+    "stages": {
+      "derive-policy": {
+        "status": "not_run"
+      },
+      "fact-audit": {
+        "status": "not_run"
+      },
+      "geometry": {
+        "seconds": 5.256,
+        "status": "complete"
+      },
+      "hitter": {
+        "seconds": 5.015,
+        "status": "complete"
+      },
+      "identity": {
+        "seconds": 4.957,
+        "status": "complete"
+      },
+      "ingest": {
+        "seconds": 4.967,
+        "status": "complete"
+      },
+      "ingest-audit": {
+        "seconds": 5.489,
+        "status": "complete"
+      },
+      "outcome-gt": {
+        "seconds": 5.807,
+        "status": "complete"
+      },
+      "positioning": {
+        "reason": "No point outcome has a human review",
+        "resume": "Save human_annotation/point_outcome_review.json with the point outcome review tool and rerun the same command",
+        "status": "waiting_for_input"
+      },
+      "schema": {
+        "seconds": 4.311,
+        "status": "complete"
+      },
+      "statistics": {
+        "status": "not_run"
+      },
+      "upgrade": {
+        "seconds": 4.541,
+        "status": "complete"
+      }
+    },
+    "wait": {
+      "mode": "reviewed_sequence",
+      "reason": "No point outcome has a human review",
+      "resume": "Save human_annotation/point_outcome_review.json with the point outcome review tool and rerun the same command",
+      "stage": "positioning",
+      "status": "waiting_for_input"
+    }
+  },
+  "schema_version": 1,
+  "source": {
+    "checksums_sha256": "e73d4ce5b4ce3f08ea5de0cd0d951f2641c2ce80f343527f0f98ffcff95cd390",
+    "files_rechecked": 7,
+    "manifest_sha256": "d2814e8bcf0b7918a311b9922df2e884783fad0b1f136127a6615d3ebe948e2d"
+  }
+}

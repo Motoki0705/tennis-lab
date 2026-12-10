@@ -1,0 +1,97 @@
+{
+  "annotated_by_status": {
+    "complete": {
+      "cells": 183,
+      "uncertainty_cells_by_reason": {},
+      "with_bounds": 20,
+      "with_value": 163,
+      "with_zero_or_missing_denominator": 0
+    },
+    "partial": {
+      "cells": 138,
+      "uncertainty_cells_by_reason": {
+        "ace_status_unknown": 2,
+        "boundary_spanned": 12,
+        "double_fault_status_unknown": 2,
+        "point_truncated": 100,
+        "server_player_unknown": 2,
+        "shot_role_unknown": 18,
+        "winner_unknown": 14
+      },
+      "with_bounds": 0,
+      "with_value": 138,
+      "with_zero_or_missing_denominator": 0
+    },
+    "unavailable": {
+      "cells": 2771,
+      "uncertainty_cells_by_reason": {
+        "ace_status_unknown": 2,
+        "boundary_spanned": 125,
+        "contact_height_boundary_spanned": 83,
+        "double_fault_status_unknown": 2,
+        "error_assessment_undetermined": 4,
+        "human_score_not_confirmed": 72,
+        "immediate_result_unknown": 27,
+        "landing_line_call_unknown": 112,
+        "legal_serve_unknown": 6,
+        "loss_player_unresolved": 36,
+        "multiple_unresolved_shots": 20,
+        "no_confirmed_scoring_anchor": 422,
+        "point_contact_bounds_unconfirmed": 162,
+        "point_truncated": 455,
+        "rally_boundaries_or_contacts_unknown": 6,
+        "sequence_service_attribution_unknown": 20,
+        "serve_number_or_result_unknown": 9,
+        "serve_number_unknown": 6,
+        "serve_result_unresolved": 72,
+        "server_player_unknown": 14,
+        "shot_role_unknown": 64,
+        "unreturned_shot_unknown": 6,
+        "winner_unknown": 58
+      },
+      "with_bounds": 160,
+      "with_value": 0,
+      "with_zero_or_missing_denominator": 2771
+    }
+  },
+  "annotated_policy": {
+    "mode": "annotated_sequence",
+    "oracle_clip_boundaries": false,
+    "outcome_gt": null,
+    "sources": {
+      "events": [
+        "annotation"
+      ],
+      "hitter": [
+        "rule"
+      ],
+      "line_call": [
+        "geometry"
+      ],
+      "player_id": [
+        "auto_link"
+      ],
+      "point_winner": [
+        "match_sequence"
+      ],
+      "score": [
+        "match_sequence"
+      ],
+      "serve_attempt": [
+        "match_sequence"
+      ],
+      "terminal_cause": [
+        "match_sequence"
+      ]
+    }
+  },
+  "reviewed_comparison": {
+    "cells_per_report": [
+      3412,
+      3412
+    ],
+    "differing_or_missing_cells": 0,
+    "matching_cells": 3412,
+    "reports_equal_after_removing_policy_selection": true
+  }
+}
