@@ -1,0 +1,5 @@
+規約テストで検出したパス境界の登録漏れを `1b07fc9f82c86356169afb9714755a3404236aa5` で修正しました。CLI の宣言と監査台帳の一致、合成テスト4件、pre-commit を確認しました。 [#4182 の進捗記録](https://github.com/Motoki0705/tennis-lab/issues/4182#issuecomment-7573706976)
+
+push 前の規約テストは独立ジョブで再実行中です。成功後に ready PR を作成します。4種類の実データによる12本の生成は、#4181 の入力受領後です。
+
+PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"local","job_ids":["20261210T031432Z_0e6e8ccff52a_issue-4182-prepush-boundary"]},"pr":null,"head":"1b07fc9f82c86356169afb9714755a3404236aa5","verification":[{"status":"passed","summary":"CLIのパス境界宣言と監査台帳の一致を確認し、合成テスト4件とpre-commitが通過"},{"status":"passed","summary":"旧来とgpt-6.1-solの3クリップ×4台の比較表で既報を再現し、cam3の試験動画の全フレーム・形式・容量を確認"},{"status":"not_run","summary":"監査台帳の修正後の規約テストは独立ジョブで再実行中"},{"status":"not_run","summary":"4種類での動画12本の生成とArtifact内再生確認は#4181の入力待ち"}]}
