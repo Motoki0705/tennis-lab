@@ -25,7 +25,7 @@ GVHMRの身体復元を組み合わせてSceneResultを作ります。根拠不�
    固定済みモデルと DINO の CUDA 拡張は[導入案内](../../docs/installation/README.ja.md#dino-cuda-extension)に従います。
    別の場所に導入したモデル実装は `--external-assets` で指定できます。
    Codex の注釈モデルは `--annotation-model` で選びます。
-   `gpt-6.1-sol` が既定で、`gpt-6.2-sol` と `gpt-6.1-tera` も指定できます。
+   `gpt-6.1-sol` が既定で、`gpt-6.2-sol` と `gpt-6.1-terra` も指定できます。
    effort は `worker-decision.toml` の `max` を使います。
    モデルを変える場合は別の出力先を指定します。
    同一の試合ルートに元映像もコピーするため、出力先に元映像と全段の成果物を置ける容量が必要です。
@@ -54,6 +54,8 @@ GVHMRの身体復元を組み合わせてSceneResultを作ります。根拠不�
 身体を復元して選手、ボール3D、詳細イベントをひとつのシーンにまとめ、選手ID、試合目録、指定された統計を順に作ります。
 
 出力先の隣の `.match_NNN-build/progress.json` に段の状態、失敗理由、所要、Codex のモデルと利用量を記録します。
+`ai_annotation/<clip>` が `complete` になると、その段の `files` から保存済みのボール位置と注釈受領記録を参照できます。
+受領記録の `annotation.events` は映像上のイベントを保持し、勝者などのコート側を変換したイベントファイルは `annotation_events/<clip>` で作ります。
 注釈が失敗した場合は途中の出力を引き継いで1回再試行します。2回とも失敗したクリップがあれば、全クリップの注釈を試みた後に理由を表示して停止します。
 途中の出力と実行ログは `.match_NNN-build/ai_annotation/` で確認できます。
 中断した場合は同じコマンドを再実行します。完成済みの段は入力と成果物のチェックサムが一致した場合に再利用します。

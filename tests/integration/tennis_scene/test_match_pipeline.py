@@ -1041,7 +1041,10 @@ def test_match_observation_plan_has_no_ball_detector(tmp_path, monkeypatch):
     geometry_stage.observe((clip,), runtime, None, "fixture-code")
 
 
-def test_unknown_annotation_model_is_rejected_before_opening_inputs(tmp_path, capsys):
+@pytest.mark.parametrize("model", ["unknown-model", "gpt-6.1-tera"])
+def test_unknown_annotation_model_is_rejected_before_opening_inputs(
+    tmp_path, capsys, model
+):
     with pytest.raises(SystemExit) as rejected:
         command.main(
             [
@@ -1051,7 +1054,7 @@ def test_unknown_annotation_model_is_rejected_before_opening_inputs(tmp_path, ca
                 "--players-per-side",
                 "1",
                 "--annotation-model",
-                "unknown-model",
+                model,
             ]
         )
     assert rejected.value.code == 2

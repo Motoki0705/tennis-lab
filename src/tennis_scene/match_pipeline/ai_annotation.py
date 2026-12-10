@@ -57,7 +57,7 @@ from .progress import MatchProgress, StageFailure, StageResult
 _PROTOCOL = "src/tennis_scene/README.md#試合を追加する"
 _SERVES = {"serve_overhead", "serve_underhand"}
 _COORDINATES = {"observed", "interpolated", "estimated"}
-ANNOTATION_MODELS = ("gpt-6.1-sol", "gpt-6.2-sol", "gpt-6.1-tera")
+ANNOTATION_MODELS = ("gpt-6.1-sol", "gpt-6.2-sol", "gpt-6.1-terra")
 _END = Literal["near", "far"]
 _PRIVATE_EVIDENCE = re.compile(
     r"(?<![\w/])(?:/[^\s/]+/[^\s]+|[A-Za-z]:[\\/])|\b(?:match|clip|video)_\d+\b",
