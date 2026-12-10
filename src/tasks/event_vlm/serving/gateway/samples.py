@@ -108,10 +108,25 @@ class A1Release:
 
 
 @dataclass(frozen=True)
+class DbQaMedia:
+    source: Literal["fixed-jpeg", "raw-mp4"]
+    decode: Callable[[QaRecord], tuple[VideoFrames, ...]]
+    bundle_sha256: str | None = None
+
+
+class DatasetUnavailableError(ValueError):
+    pass
+
+
+@dataclass(frozen=True)
 class DbQaRelease:
     records_for: Callable[[Split], dict[str, QaRecord]]
-    decode: Callable[[QaRecord], tuple[VideoFrames, ...]]
-    val_sha256: str
+    media_for: Callable[[Split], DbQaMedia]
+    load_val_sha256: Callable[[], str]
+
+    @cached_property
+    def val_sha256(self) -> str:
+        return self.load_val_sha256()
 
     @cached_property
     def val(self) -> dict[str, QaRecord]:
@@ -122,7 +137,16 @@ class DbQaRelease:
         return self.records_for("train")
 
     def records(self, split: Split) -> dict[str, QaRecord]:
-        return self.val if split == "val" else self.train
+        self.media_for(split)
+        try:
+            return self.val if split == "val" else self.train
+        except FileNotFoundError as exc:
+            raise DatasetUnavailableError(
+                f"DB QA data for {split} is unavailable: {exc}"
+            ) from exc
+
+    def decode(self, record: QaRecord) -> tuple[VideoFrames, ...]:
+        return self.media_for(record.split).decode(record)
 
 
 def _question_hash(messages: list[dict[str, Any]]) -> str:

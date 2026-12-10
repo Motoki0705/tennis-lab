@@ -128,6 +128,12 @@ meiji-ia へ接続できなければ、そのモデルの配置を止めて親 I
 3. 対応する knowledge ノードがあれば ID を指定し、来歴カードで同じ重みを参照することを確認する。
    GRPO Run B は完成した世代を選び、`base_model_id: m2-base` を指定する。
    `WEIGHT_STAGE` に照合済みの `event-vlm-m2-base-v1` を用意し、手順1・2で新しい版を登録する。
+   MVP 固定プロファイルに含まれないモデルを配信する場合は、そのモデルの登録に
+   `serving_profile` を追加する。たとえば非思考の greedy 条件で配信する場合は
+   `{"a1_condition":"run-b-greedy","formats":["bf16","lora"]}` を指定する。
+   思考やサンプリングを使う版は `enable_thinking`・`temperature`・`top_p`・`top_k`・
+   `max_new_tokens` に実際の既定値を設定する。gateway はプロファイル付きのモデルを
+   一覧に出す。起動プランの `models` に ID を加えると、そのエンジンで選べる。
 4. データセットには版付き ID、`kind`、`version`、`data/` からの
    manifest パスと SHA-256、提供する split を追加する。
    A1 は SFT release の partition を、DB QA は v2/v3 manifest の

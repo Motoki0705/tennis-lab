@@ -79,12 +79,23 @@ class KnowledgeLinks(RegistryRecord):
         return self
 
 
+class ModelProfile(RegistryRecord):
+    a1_condition: Annotated[str, StringConstraints(min_length=1)]
+    formats: tuple[WeightFormat, ...] = Field(min_length=1)
+    enable_thinking: bool = False
+    temperature: float = Field(default=0.0, ge=0, le=2)
+    top_p: float = Field(default=1.0, gt=0, le=1)
+    top_k: int = Field(default=0, ge=0)
+    max_new_tokens: int = Field(default=1024, gt=0)
+
+
 class ModelEntry(RegistryRecord):
     model_id: Identifier
     merged: MergedWeights
     source: Annotated[HubSource | AdapterSource, Field(discriminator="kind")]
     joined_adapter: Pin | None = None
     knowledge: KnowledgeLinks | None = None
+    serving_profile: ModelProfile | None = None
 
 
 class DatasetEntry(RegistryRecord):

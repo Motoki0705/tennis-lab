@@ -18,6 +18,8 @@ from pathlib import Path
 from urllib.error import URLError
 from urllib.request import ProxyHandler, Request, build_opener
 
+from pydantic import TypeAdapter
+
 from src.tasks.event_vlm.evaluation.tool_generation import structured_output_config
 from src.tasks.event_vlm.schema import Nonempty, Record, Sha256
 from src.utils.configuration import (
@@ -33,7 +35,8 @@ from src.utils.configuration import (
 from src.utils.io import write_json_atomic
 from src.utils.paths import PROJECT_ROOT
 
-from .profile import HOST, PROFILES, LaunchSpec, Port, VerifiedLaunch, prepare_launch
+from .admission import queue_root, require_admission
+from .profile import HOST, PROFILES, LaunchSpec, Port, VerifiedLaunch
 
 QUEUE = ".agents/skills/training-queue/scripts/training_queue.sh"
 DEFAULT_RUNTIME = Path.home() / ".local/share/tennis-lab/vllm-0.34.0/bin/python"
@@ -122,6 +125,9 @@ class EngineLease(Record):
     startup_seconds: float
     bytes_on_disk: int
     process_started_monotonic: float | None = None
+    base_files: dict[str, Sha256] = {}
+    snapshot_files: dict[str, Sha256] = {}
+    adapter_files: dict[str, dict[str, Sha256]] = {}
 
     @property
     def url(self) -> str:
@@ -132,9 +138,9 @@ def server_command(plan: VerifiedLaunch, python: Path, port: int) -> list[str]:
     cfg = PROFILES.runtime
     command = [
         str(python),
-        "-m",
-        "src.tasks.event_vlm.serving.engine",
-        "_vllm",
+        "-c",
+        "from src.tasks.event_vlm.serving.engine.runtime import initialize_vllm; "
+        "from vllm.entrypoints.cli.main import main; initialize_vllm(); main()",
         "serve",
         str(plan.model_path),
         "--host",
@@ -212,10 +218,12 @@ def _ready(
         if (status := process.poll()) is not None:
             raise RuntimeError(f"vLLM exited during startup ({status})")
         try:
-            with client.open(request, timeout=1) as response:
+            with client.open(
+                request, timeout=min(1.0, _remaining(deadline))
+            ) as response:
                 models = {row["id"] for row in json.load(response)["data"]}
         except (URLError, TimeoutError):
-            time.sleep(0.25)
+            time.sleep(min(0.25, max(0.0, deadline - time.monotonic())))
             continue
         if models != expected:
             raise RuntimeError(
@@ -225,7 +233,7 @@ def _ready(
     raise TimeoutError("vLLM failed to become ready within the job time limit")
 
 
-def _gpu_observation() -> dict[str, object]:
+def _gpu_observation(timeout: float = 5) -> dict[str, object]:
     try:
         sample = subprocess.run(
             [
@@ -236,7 +244,7 @@ def _gpu_observation() -> dict[str, object]:
             capture_output=True,
             text=True,
             check=True,
-            timeout=5,
+            timeout=timeout,
         )
     except (OSError, subprocess.SubprocessError) as error:
         return {"nvidia_smi_error": str(error)}
@@ -247,20 +255,80 @@ def _file_hash(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def _remaining(deadline: float) -> float:
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise TimeoutError("The engine job time limit expired")
+    return remaining
+
+
+_VERIFIED_LAUNCH = TypeAdapter(VerifiedLaunch)
+_VERIFY_SCRIPT = """
+import sys
+from pydantic import TypeAdapter
+from src.tasks.event_vlm.serving.engine.profile import LaunchSpec, VerifiedLaunch, prepare_launch
+
+spec = LaunchSpec.model_validate_json(sys.stdin.buffer.read())
+sys.stdout.buffer.write(TypeAdapter(VerifiedLaunch).dump_json(prepare_launch(spec)))
+"""
+
+
+def _verify_before_deadline(spec: LaunchSpec, deadline: float) -> VerifiedLaunch:
+    _remaining(deadline)
+    with subprocess.Popen(
+        [sys.executable, "-c", _VERIFY_SCRIPT],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+    ) as verifier:
+        try:
+            output, _ = verifier.communicate(
+                spec.model_dump_json().encode(), timeout=_remaining(deadline)
+            )
+        except (subprocess.TimeoutExpired, TimeoutError) as exc:
+            raise TimeoutError(
+                "Weight verification exceeded the engine job time limit"
+            ) from exc
+        finally:
+            if verifier.poll() is None:
+                verifier.kill()
+        if verifier.returncode != 0:
+            raise RuntimeError(f"Weight verification failed ({verifier.returncode})")
+    result: VerifiedLaunch = _VERIFIED_LAUNCH.validate_json(output)
+    return result
+
+
 def run_engine(args: argparse.Namespace) -> None:
-    queue_job = os.environ.get("TENNIS_RUN_ID")
-    if not queue_job or not os.environ.get("TENNIS_REPRO_DIR"):
-        raise RuntimeError("Use the training queue enqueue command to start vLLM")
     started = time.monotonic()
     deadline = started + args.duration
+    queue_job = require_admission(queue_root())
     spec = LaunchSpec.model_validate_json(args.plan.read_bytes())
     args.lease.parent.mkdir(parents=True, exist_ok=True)
     with args.lease.with_suffix(".lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        plan = prepare_launch(spec)
+        try:
+            plan = _verify_before_deadline(spec, deadline)
+        except TimeoutError:
+            _event(
+                "engine_stopped",
+                job=queue_job,
+                reason="weight_verification_time_limit",
+                elapsed_seconds=time.monotonic() - started,
+            )
+            raise
         template = plan.tokenizer_path / PROFILES.runtime.chat_template
         template_sha = _file_hash(template)
         profile_sha = _file_hash(Path(__file__).with_name("profiles.json"))
+        profiles = PROFILES.model_dump(mode="json")
+        if plan.registered_profiles:
+            profiles["models"].update(
+                {
+                    name: profile.model_dump(mode="json")
+                    for name, profile in plan.registered_profiles.items()
+                }
+            )
+            profile_sha = hashlib.sha256(
+                json.dumps(profiles, sort_keys=True).encode()
+            ).hexdigest()
         weights = plan.weights
         adapters = plan.adapter_sha256
         _event(
@@ -274,12 +342,11 @@ def run_engine(args: argparse.Namespace) -> None:
             chat_template_sha256=template_sha,
             format=plan.weight_format,
             profile_sha256=profile_sha,
-            profiles=PROFILES.model_dump(mode="json"),
+            profiles=profiles,
             duration_seconds=args.duration,
-            **_gpu_observation(),
+            **_gpu_observation(min(5.0, _remaining(deadline))),
         )
-        if time.monotonic() >= deadline:
-            raise TimeoutError("Weight verification consumed the engine job time limit")
+        _remaining(deadline)
         key = secrets.token_urlsafe(32)
         env = dict(
             os.environ,
@@ -310,6 +377,9 @@ def run_engine(args: argparse.Namespace) -> None:
                 startup_seconds=time.monotonic() - started,
                 bytes_on_disk=plan.bytes_on_disk,
                 process_started_monotonic=process_started_monotonic,
+                base_files=plan.base_files,
+                snapshot_files=plan.snapshot_files,
+                adapter_files=plan.adapter_files,
             )
             write_json_atomic(args.lease, lease.model_dump(mode="json"))
             published = True
@@ -319,7 +389,7 @@ def run_engine(args: argparse.Namespace) -> None:
                 startup_seconds=lease.startup_seconds,
                 pid=process.pid,
                 uri=lease.url,
-                **_gpu_observation(),
+                **_gpu_observation(min(5.0, _remaining(deadline))),
             )
             if args.measure is not None:
                 command = [
@@ -445,9 +515,6 @@ def main(argv: list[str] | None = None) -> None:
         run_engine(args)
         return
     LaunchSpec.model_validate_json(args.plan.read_bytes())
-    git_dir = subprocess.check_output(
-        ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], text=True
-    ).strip()
     command = [
         sys.executable,
         "-m",
@@ -484,8 +551,6 @@ def main(argv: list[str] | None = None) -> None:
             add += ["--" + option.replace("_", "-"), str(value)]
     subprocess.run(
         add,
-        env=dict(
-            os.environ, TRAINING_QUEUE_DIR=str(Path(git_dir).parent / ".training_queue")
-        ),
+        env=dict(os.environ, TRAINING_QUEUE_DIR=str(queue_root())),
         check=True,
     )

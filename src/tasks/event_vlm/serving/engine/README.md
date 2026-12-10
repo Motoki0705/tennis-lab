@@ -36,8 +36,9 @@ SHA-256 を `verify_weights` で照合してからエンジンが起動する。
 統合重みを使うときは `"weight_format": "bf16"` と `"models": ["m2-base"]` のように
 1モデルを明示する。
 `lora-training-base` は `m2-grpo-runA-e01` とその起点の統合混合SFTモデルを配信する。
-モデルごとの許可形式と起動時の最大長、動画、parser、LoRA の設定は
-[profiles.json](profiles.json) にある。
+MVP のモデルごとの許可形式と起動時の最大長、動画、parser、LoRA の設定は
+[profiles.json](profiles.json) にある。追加モデルのプロファイルは
+[モデルの登録手順](../README.md#モデルcheckpointデータセット版を追加する)を参照。
 
 ```bash
 .venv/bin/python -m src.tasks.event_vlm.serving.engine enqueue \
@@ -45,10 +46,14 @@ SHA-256 を `verify_weights` で照合してからエンジンが起動する。
   --duration 600 --port 8001
 ```
 
-GPU の排他枠 `all` を共有 queue に予約する。制限時間には重みの照合と起動を含む。
-`engine_ready` の時点で `127.0.0.1:8001` が開き、制限時間で vLLM に TERM が送られる。
+GPU の排他枠 `all` を共有 queue に予約する。起動処理は稼働中の排他 job の
+プロセスグループを確認する。制限時間には重みの照合と起動を含み、期限に達した時点の
+照合プロセスを停止する。`engine_ready` の時点で `127.0.0.1:8001` が開き、制限時間で
+稼働中の vLLM に TERM が送られる。
 queue は同じプロセスグループの終了を確認して枠を解放する。開始・停止と SHA-256 は
 queue ログに記録される。`engine-ready.json` は gateway が同じ vLLM を識別するために使う。
+LoRA の照合には起動時に検証したファイルごとの SHA-256 が必要なので、更新後は起動中の
+LoRA エンジンを再起動して新しい `engine-ready.json` を発行する。
 gateway は vLLM 0.34.0 の `--enable-scale-out` で使える
 `/v1/chat/completions/render` で、生成前に展開済みの入力 token 数を確認する。
 
@@ -61,7 +66,6 @@ gateway は vLLM 0.34.0 の `--enable-scale-out` で使える
   "checkpoint_root": "/path/to/ckpt",
   "data_root": "/path/to/data",
   "a1_inputs": "/path/to/data/event_vlm",
-  "db_qa_raw_videos": "/path/to/match/raw",
   "knowledge_root": "knowledge",
   "replay_root": "/path/to/replays",
   "lease": "/path/to/run/engine-ready.json",
@@ -71,12 +75,15 @@ gateway は vLLM 0.34.0 の `--enable-scale-out` で使える
 }
 ```
 
-`a1_inputs` は SFT リリースが参照する明治の短窓の親ディレクトリ。DB QA の固定 JPEG
-bundle がある場合は、`db_qa_bundles` に `train` または `val` ごとの `root` と manifest
-の `sha256` を指定する。配信は [DB QA の bundle ローダー](../../db_qa/) を呼び出す。
-bundle の版を指定しない split では、`db_qa_raw_videos` のカメラ動画を使う。
-#3696 の保存済み評価と画素まで比較する場合はその run の bundle を指定する。
-この設定には [#4021 の bundle ローダー](https://github.com/Motoki0705/tennis-lab/pull/4021) が必要。
+`a1_inputs` は SFT リリースが参照する明治の短窓の親ディレクトリ。上の設定で A1 と
+リプレイを起動できる。DB QA は要求された split の素材を解決し、素材やローダーが
+未設定の場合はその要求に `dataset_unavailable` を返す。
+
+固定 JPEG は `db_qa_bundles` に `train` または `val` ごとの `root` と manifest の
+`sha256` を指定する。[#4021 の bundle ローダー](https://github.com/Motoki0705/tennis-lab/pull/4021)
+が必要。カメラ動画を直接使う場合は、bundle を指定しない split に対して
+`db_qa_raw_videos` を設定する。この経路の応答とログは `input_media: raw-mp4` と
+条件名の `/db-qa-raw-mp4` で識別できる。指定した bundle が使えない場合は要求にエラーを返す。
 
 `replay_root/m4/raw.jsonl` は #3506 の非思考 val 全件、`replay_root/m5/raw.jsonl` は
 #3478 の思考 val 全件。Drive の場所は各 knowledge ノードに記載されている。ロード時に
@@ -129,6 +136,8 @@ curl -s http://127.0.0.1:8000/v1/chat/completions \
 `golden` は [固定10件](../golden.json) の既定条件を、オンライン経路の実際の prompt ID と
 `LLM.chat` のオフライン renderer で比較する。出力には候補ごとの入力長、不一致の token
 位置、教師と生成出力、重みの SHA-256、VRAM、ローカルファイルの論理バイト数が入る。
+10件の照合には固定した DB QA val の JPEG bundle が必要。DB QA を省く構成では
+`"suite": "golden-a1"` で同じ固定セットの A1 8件を照合する。
 `startup_seconds` は重み照合の開始から待受確認まで、`process_to_first_response_seconds`
 は vLLM プロセスの起動から各モデルの最初の生成応答まで、`first_request_seconds` は
 その要求の送信から応答までの秒数を表す。共通ベースの LoRA は同じプロセスでモデルを

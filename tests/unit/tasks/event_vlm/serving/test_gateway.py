@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
@@ -28,16 +29,22 @@ from src.tasks.event_vlm.evaluation.scoring import (
 from src.tasks.event_vlm.schema import ContactLabel
 from src.tasks.event_vlm.serving.engine.launch import EngineLease
 from src.tasks.event_vlm.serving.engine.profile import WeightPin
+from src.tasks.event_vlm.serving.gateway import config as serving_config
 from src.tasks.event_vlm.serving.gateway import engine
 from src.tasks.event_vlm.serving.gateway.app import LiveModel, create_app
 from src.tasks.event_vlm.serving.gateway.conditions import resolve
 from src.tasks.event_vlm.serving.gateway.media import encode_preview
 from src.tasks.event_vlm.serving.gateway.replay import Replay, pinned_rows
 from src.tasks.event_vlm.serving.gateway.samples import (
+    A1_DATASET,
+    DB_QA_DATASET,
+    A1Release,
     PreparedSample,
     SampleRef,
     Samples,
 )
+from src.tasks.event_vlm.serving.registry import Registry
+from src.tasks.event_vlm.serving.registry.schema import ModelProfile
 from src.tasks.event_vlm.sft.chat import WEB_SETTINGS
 from src.tasks.event_vlm.vlm_inputs import VideoFrames
 
@@ -143,6 +150,7 @@ class Fixture:
     lease: Path
     journal: Path
     upstream: list[dict[str, Any]]
+    client_factory: Callable[[EngineLease], httpx.AsyncClient]
 
     def request(
         self, model: str = "m2-base", command: str = "/sample val row-1", **fields: Any
@@ -249,12 +257,18 @@ def gateway(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Fixture:
         )
 
     journal = tmp_path / "requests.jsonl"
+
+    def client_factory(_: EngineLease) -> httpx.AsyncClient:
+        return httpx.AsyncClient(
+            base_url="http://127.0.0.1:8001", transport=httpx.MockTransport(vllm)
+        )
+
     app = create_app(
         FixtureSamples({}),
         {
             "m2-base": LiveModel(
                 "Base model evidence",
-                {"bf16": WeightPin(WEIGHT), "lora": WeightPin(WEIGHT)},
+                {"bf16": (WeightPin(WEIGHT),), "lora": (WeightPin(WEIGHT),)},
             )
         },
         {"m5-replay": Replay("m5-run", "M5 saved evaluation", {"row-1": _raw()})},
@@ -262,11 +276,9 @@ def gateway(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Fixture:
         journal_path=journal,
         preview_root=tmp_path / "mp4",
         url="http://127.0.0.1:8000",
-        client_factory=lambda _: httpx.AsyncClient(
-            base_url="http://127.0.0.1:8001", transport=httpx.MockTransport(vllm)
-        ),
+        client_factory=client_factory,
     )
-    return Fixture(TestClient(app), path, journal, upstream)
+    return Fixture(TestClient(app), path, journal, upstream, client_factory)
 
 
 @pytest.mark.parametrize("weight_format", ("bf16", "lora"))
@@ -344,6 +356,172 @@ def test_rejects_the_wrong_weight_even_if_the_engine_serves_the_same_model(
     assert response.status_code == 503
     assert "SHA-256 mismatch" in response.json()["error"]["message"]
     assert not gateway.upstream
+
+
+@pytest.fixture
+def standard_config(
+    tmp_path: Path, gateway: Fixture, monkeypatch: pytest.MonkeyPatch
+) -> serving_config.GatewayConfig:
+    registry = Registry.load()
+    registry_path = tmp_path / "mvp.json"
+    registry.save(registry_path)
+    a1_manifest = tmp_path / registry.resolve_dataset(A1_DATASET).manifest.path
+    a1_manifest.parent.mkdir(parents=True)
+    a1_manifest.touch()
+    monkeypatch.setattr(A1Release, "records", lambda *_: {"row-1": SimpleNamespace()})
+    monkeypatch.setattr(Samples, "prepare", FixtureSamples.prepare)
+    monkeypatch.setattr(
+        serving_config,
+        "model_provenance",
+        lambda *_, **__: SimpleNamespace(description="evidence"),
+    )
+    monkeypatch.setattr(
+        Replay,
+        "load",
+        lambda *_, **__: Replay("pinned-run", "replay", {"row-1": _raw()}),
+    )
+    monkeypatch.setattr(
+        serving_config,
+        "create_app",
+        lambda *args, **kwargs: create_app(
+            *args, **kwargs, client_factory=gateway.client_factory
+        ),
+    )
+    # The model's registered pin is authoritative for this app configuration.
+    lease = EngineLease.model_validate_json(gateway.lease.read_bytes())
+    pin = registry.resolve_model("m2-base").merged.sha256
+    gateway.lease.write_text(
+        lease.model_copy(
+            update={"base_sha256": pin, "weights": {"m2-base": pin}}
+        ).model_dump_json()
+    )
+    return serving_config.GatewayConfig(
+        schema_version=1,
+        registry=registry_path,
+        data_root=tmp_path,
+        a1_inputs=tmp_path,
+        checkpoint_root=tmp_path,
+        replay_root=tmp_path,
+        lease=gateway.lease,
+        journal=gateway.journal,
+        previews=tmp_path / "mp4",
+    )
+
+
+@pytest.mark.parametrize("db_qa", ["omitted", "manifest-only", "missing-loader"])
+def test_db_qa_unavailability_preserves_a1_and_replay(
+    db_qa: str,
+    gateway: Fixture,
+    standard_config: serving_config.GatewayConfig,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    config = standard_config
+    if db_qa == "manifest-only":
+        registry = Registry.load(config.registry)
+        manifest = (
+            config.data_root / registry.resolve_dataset(DB_QA_DATASET).manifest.path
+        )
+        manifest.parent.mkdir(parents=True, exist_ok=True)
+        manifest.touch()
+    if db_qa == "missing-loader":
+        config = config.model_copy(
+            update={
+                "db_qa_bundles": {
+                    "val": serving_config.QaBundle(root=config.data_root, sha256=WEIGHT)
+                }
+            }
+        )
+
+        def unavailable(name: str) -> Any:
+            raise ModuleNotFoundError(name=name)
+
+        monkeypatch.setattr(serving_config, "import_module", unavailable)
+
+    gateway.client = TestClient(serving_config.load_app(config))
+    assert gateway.request().status_code == 200
+    assert gateway.request("m4-replay").status_code == 200
+    assert gateway.request("m5-replay").status_code == 200
+    calls = len(gateway.upstream)
+    qa = gateway.request(command=f"/sample {DB_QA_DATASET} val row-1")
+    assert qa.status_code == 503
+    assert qa.json()["error"]["code"] == "dataset_unavailable"
+    if db_qa == "missing-loader":
+        assert "#4021" in qa.json()["error"]["message"]
+    assert len(gateway.upstream) == calls
+
+
+def test_db_qa_raw_mp4_is_labelled_in_response_and_journal(
+    standard_config: serving_config.GatewayConfig,
+    gateway: Fixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    config = standard_config.model_copy(
+        update={"db_qa_raw_videos": standard_config.data_root}
+    )
+    monkeypatch.setattr(
+        serving_config,
+        "_qa_records",
+        lambda *_: {
+            "row-1": SimpleNamespace(answer=SimpleNamespace(answer_type="contact_a1"))
+        },
+    )
+    gateway.client = TestClient(serving_config.load_app(config))
+    result = gateway.request(command=f"/sample {DB_QA_DATASET} val row-1")
+    assert result.status_code == 200, result.text
+    for metadata in (result.json()["tennis_lab"], gateway.logs()[-1]):
+        assert metadata["input_media"] == "raw-mp4"
+        assert metadata["condition"].endswith("/db-qa-raw-mp4")
+
+
+def test_registration_can_add_a_serving_profile_without_breaking_existing_models(
+    standard_config: serving_config.GatewayConfig, gateway: Fixture
+) -> None:
+    registry = Registry.load(standard_config.registry)
+    draft = registry.resolve_model("m2-a1-e03").model_copy(
+        update={"model_id": "m2-run-b"}
+    )
+    registry.model_copy(update={"models": (*registry.models, draft)}).save(
+        standard_config.registry
+    )
+    client = TestClient(serving_config.load_app(standard_config))
+    assert {model["id"] for model in client.get("/v1/models").json()["data"]} == {
+        *(model.model_id for model in registry.models),
+        "m4-replay",
+        "m5-replay",
+    }
+    run_b = draft.model_copy(
+        update={
+            "serving_profile": ModelProfile(
+                a1_condition="run-b-approved",
+                formats=("lora",),
+                enable_thinking=True,
+                temperature=0.5,
+            )
+        },
+    )
+    registry.model_copy(update={"models": (*registry.models, run_b)}).save(
+        standard_config.registry
+    )
+    gateway.client = TestClient(serving_config.load_app(standard_config))
+    assert gateway.request().status_code == 200
+    assert "m2-run-b" in {
+        model["id"] for model in gateway.client.get("/v1/models").json()["data"]
+    }
+    live = serving_config._live_models(
+        standard_config, Registry.load(standard_config.registry)
+    )
+    name, settings = resolve(
+        "m2-run-b",
+        qa=False,
+        is_contact=True,
+        overrides={},
+        profile=live["m2-run-b"].profile,
+    )
+    assert (name, settings.enable_thinking, settings.temperature) == (
+        "run-b-approved",
+        True,
+        0.5,
+    )
 
 
 def test_stream_relays_reasoning_and_appends_scoring(gateway: Fixture) -> None:

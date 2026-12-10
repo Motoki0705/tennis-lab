@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from functools import partial
+from functools import cache, partial
 from importlib import import_module
 from pathlib import Path
 from typing import Any, Literal
@@ -16,13 +15,21 @@ from src.tasks.event_vlm.schema import Record, Sha256
 from src.tasks.event_vlm.vlm_inputs import VideoFrames
 from src.utils.inference_benchmark_inputs import read_pinned_json
 
-from ..engine.profile import HOST, PROFILES, Port, WeightPin
+from ..engine.profile import HOST, Port, WeightPin, model_profile, weight_pin
 from ..provenance import model_provenance
-from ..registry import Registry
+from ..registry import DatasetEntry, Registry
 from ..registry.datasets import asset_path
+from ..registry.weights import select_weights
 from .app import LiveModel, create_app
 from .replay import M4_NODE, M5_NODE, Replay
-from .samples import A1Release, DbQaRelease, Samples, Split
+from .samples import (
+    A1Release,
+    DatasetUnavailableError,
+    DbQaMedia,
+    DbQaRelease,
+    Samples,
+    Split,
+)
 
 
 class QaBundle(Record):
@@ -52,44 +59,43 @@ class GatewayConfig(Record):
         return config
 
 
-def _qa_decoder(config: GatewayConfig) -> Callable[[QaRecord], tuple[VideoFrames, ...]]:
-    bundles = {
-        split: (
-            entry.root,
-            read_pinned_json(entry.root / "manifest.json", entry.sha256),
-        )
-        for split, entry in config.db_qa_bundles.items()
-    }
-    if not bundles and config.db_qa_raw_videos is None:
-        raise ValueError(
-            "A registered DB QA release needs camera videos or a verified bundle"
-        )
-
-    bundle_loader = None
-    if bundles:
+def _qa_media(config: GatewayConfig, split: Split) -> DbQaMedia:
+    if (bundle := config.db_qa_bundles.get(split)) is not None:
         try:
             module = import_module("src.tasks.event_vlm.db_qa.bundle")
         except ModuleNotFoundError as exc:
             if exc.name != "src.tasks.event_vlm.db_qa.bundle":
                 raise
-            raise RuntimeError(
-                "DB QA bundle configuration requires the loader from #4021"
+            raise DatasetUnavailableError(
+                "DB QA fixed JPEG requires the bundle loader from #4021"
             ) from exc
-        bundle_loader = module.load_bundled_video_payloads
+        try:
+            manifest = read_pinned_json(bundle.root / "manifest.json", bundle.sha256)
+        except (FileNotFoundError, ValueError) as exc:
+            raise DatasetUnavailableError(
+                f"DB QA bundle for {split} is unavailable: {exc}"
+            ) from exc
 
-    def decode(record: QaRecord) -> tuple[VideoFrames, ...]:
-        if bundle_loader is not None and record.split in bundles:
-            root, manifest = bundles[record.split]
-            result: tuple[VideoFrames, ...] = bundle_loader(record, root, manifest)
+        def decode(record: QaRecord) -> tuple[VideoFrames, ...]:
+            result: tuple[VideoFrames, ...] = module.load_bundled_video_payloads(
+                record, bundle.root, manifest
+            )
             return result
-        if config.db_qa_raw_videos is None:
-            raise ValueError(f"No DB QA media for {record.split}")
-        videos: tuple[VideoFrames, ...] = decode_raw_video_payloads(
-            record, config.db_qa_raw_videos
-        )
-        return videos
 
-    return decode
+        return DbQaMedia("fixed-jpeg", decode, bundle.sha256)
+    if config.db_qa_raw_videos is not None:
+        return DbQaMedia(
+            "raw-mp4",
+            partial(decode_raw_video_payloads, raw_video_dir=config.db_qa_raw_videos),
+        )
+    raise DatasetUnavailableError(f"No DB QA media configured for {split}")
+
+
+def _qa_val_sha256(entry: DatasetEntry, data_root: Path) -> str:
+    path = asset_path(data_root, entry.manifest.path)
+    manifest = read_pinned_json(path, entry.manifest.sha256)
+    digest: str = manifest["files_sha256"]["val.jsonl"]
+    return digest
 
 
 def _qa_records(
@@ -106,56 +112,59 @@ def _qa_records(
 
 def build_samples(config: GatewayConfig, registry: Registry) -> Samples:
     datasets: dict[str, A1Release | DbQaRelease] = {}
+    media_for = cache(partial(_qa_media, config))
     for entry in registry.datasets:
-        path = asset_path(config.data_root, entry.manifest.path)
         if entry.kind == "a1":
+            path = asset_path(config.data_root, entry.manifest.path)
             dataset: A1Release | DbQaRelease = A1Release(
                 path.parent, config.a1_inputs, entry.manifest.sha256, entry.splits
             )
         else:
-            manifest = read_pinned_json(path, entry.manifest.sha256)
             dataset = DbQaRelease(
                 partial(_qa_records, registry, entry.dataset_id, config.data_root),
-                _qa_decoder(config),
-                manifest["files_sha256"]["val.jsonl"],
+                media_for,
+                partial(_qa_val_sha256, entry, config.data_root),
             )
         datasets[entry.dataset_id] = dataset
     return Samples(datasets)
 
 
 def _live_models(config: GatewayConfig, registry: Registry) -> dict[str, LiveModel]:
-    selected = config.live_models
-    ids = (
-        [entry.model_id for entry in registry.models] if selected is None else selected
-    )
+    profiles = {
+        entry.model_id: profile
+        for entry in registry.models
+        if (profile := model_profile(entry)) is not None
+    }
+    training_bases = {
+        select_weights(registry, model_id, "lora-training-base").base.model_id
+        for model_id, profile in profiles.items()
+        if "lora-training-base" in profile.formats
+    }
+    ids = tuple(profiles) if config.live_models is None else config.live_models
     models = {}
     for model_id in ids:
-        entry = registry.resolve_model(model_id)
-        hub = registry.base_model(model_id)
+        if model_id not in profiles:
+            raise ValueError(f"No serving profile for {model_id}")
+        profile = profiles[model_id]
         description = model_provenance(
             registry,
             model_id,
             knowledge_root=config.knowledge_root,
             checkpoint_root=config.checkpoint_root,
         ).description
-        profile = PROFILES.models[model_id]
-        weights = {}
-        if entry.merged.sha256 is not None:
-            weights["bf16"] = WeightPin(entry.merged.sha256)
-        if "lora" in profile.formats and hub.merged.sha256 is not None:
-            adapter = (
-                None
-                if entry.source.kind == "hub"
-                else (entry.joined_adapter or entry.source.adapter).sha256
+        weights: dict[str, tuple[WeightPin, ...]] = {
+            format: (pin,)
+            for format in profile.formats
+            if (pin := weight_pin(registry, model_id, format)) is not None
+        }
+        if model_id in training_bases and (
+            base := weight_pin(registry, model_id, "bf16")
+        ):
+            weights["lora-training-base"] = (
+                *weights.get("lora-training-base", ()),
+                base,
             )
-            weights["lora"] = WeightPin(hub.merged.sha256, adapter)
-        if entry.source.kind == "adapter" and "lora-training-base" in profile.formats:
-            base = registry.resolve_model(entry.source.base_model_id)
-            if base.merged.sha256 is not None:
-                weights["lora-training-base"] = WeightPin(
-                    base.merged.sha256, entry.source.adapter.sha256
-                )
-        models[model_id] = LiveModel(description, weights)
+        models[model_id] = LiveModel(description, weights, profile)
     return models
 
 

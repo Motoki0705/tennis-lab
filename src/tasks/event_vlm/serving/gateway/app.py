@@ -36,18 +36,19 @@ from src.tasks.event_vlm.evaluation.scoring import (
 from src.tasks.event_vlm.schema import ContactLabel
 
 from ..engine.launch import EngineLease
-from ..engine.profile import WeightPin
+from ..engine.profile import ModelProfile, WeightPin
 from . import engine
 from .conditions import ChatRequest, resolve
 from .media import store_previews
 from .replay import Replay
-from .samples import Samples
+from .samples import DatasetUnavailableError, DbQaRelease, Samples
 
 
 @dataclass(frozen=True)
 class LiveModel:
     summary: str
-    weights: Mapping[str, WeightPin]
+    weights: Mapping[str, tuple[WeightPin, ...]]
+    profile: ModelProfile | None = None
 
 
 @dataclass(frozen=True)
@@ -272,6 +273,7 @@ def create_app(
             saved = None
             lease = None
             condition = None
+            db_qa_media = None
             if replay is not None:
                 if overrides:
                     raise ValueError("A saved evaluation run has fixed conditions")
@@ -283,15 +285,21 @@ def create_app(
                 route = "replay"
             else:
                 live = models[model]
+                dataset, row = await run_in_threadpool(samples.get, ref)
                 lease = engine.lease_for(lease_path, model, live.weights)
-                _, row = await run_in_threadpool(samples.get, ref)
                 answer = getattr(row, "answer", None)
                 condition_name, condition = resolve(
                     model,
                     qa=answer is not None,
                     is_contact=answer is None or answer.answer_type == "contact_a1",
                     overrides=overrides,
+                    profile=live.profile,
                 )
+                if isinstance(dataset, DbQaRelease):
+                    db_qa_media = dataset.media_for(ref.split)
+                    if db_qa_media.source == "raw-mp4":
+                        condition_name += "/db-qa-raw-mp4"
+                    log["input_media"] = db_qa_media.source
                 label = condition.answer_format
                 show_upstream_kind = condition.show_upstream_kind
                 weight_sha = lease.weights[model]
@@ -349,6 +357,8 @@ def create_app(
                     adapter_sha256=lease.adapter_sha256.get(model),
                     engine_job=lease.queue_job,
                 )
+            if db_qa_media is not None:
+                metadata["input_media"] = db_qa_media.source
             log["settings"] = metadata["settings"]
         except KeyError as exc:
             record(error="not_found")
@@ -358,6 +368,9 @@ def create_app(
         except engine.TokenLimitError as exc:
             record(error=str(exc))
             return _error(str(exc), "context_length_exceeded", 400)
+        except DatasetUnavailableError as exc:
+            record(error=str(exc))
+            return _error(str(exc), "dataset_unavailable", 503)
         except (engine.EngineResponseError, httpx.HTTPError) as exc:
             record(error=str(exc))
             return _error(str(exc), "engine_unavailable", 503)

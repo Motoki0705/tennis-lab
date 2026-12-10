@@ -1,8 +1,19 @@
 from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
 
 from src.tasks.event_vlm.serving.engine.launch import server_command
 from src.tasks.event_vlm.serving.engine.profile import LaunchSpec, VerifiedLaunch
 from src.tasks.event_vlm.serving.fidelity import GoldenSet, token_difference
+from src.tasks.event_vlm.serving.gateway.samples import (
+    A1_DATASET,
+    DB_QA_DATASET,
+    A1Release,
+    DbQaMedia,
+    DbQaRelease,
+    Samples,
+)
 
 
 def test_differing_and_missing_tokens_keep_their_absolute_positions() -> None:
@@ -35,6 +46,47 @@ def test_golden_set_pins_three_origins_and_both_db_qa_layouts() -> None:
         ("horizontal_3", 3),
         ("grid_2x2", 4),
     }
+
+
+@pytest.mark.parametrize("mode", ("omitted", "raw-mp4", "other-bundle", "fixed-jpeg"))
+def test_a1_golden_can_run_with_db_qa_off_but_full_suite_requires_fixed_bundle(
+    mode: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from src.tasks.event_vlm.serving.fidelity import GOLDEN_SET
+
+    golden = GoldenSet.model_validate_json(GOLDEN_SET.read_bytes())
+    release = SimpleNamespace(
+        manifest={
+            "partitions": {
+                "val": {"examples": {"sha256": golden.a1_val_examples_sha256}}
+            }
+        }
+    )
+    monkeypatch.setattr(A1Release, "release", release)
+    a1 = A1Release(tmp_path, tmp_path, "a" * 64)
+    media = (
+        DbQaMedia("raw-mp4", lambda _: ())
+        if mode == "raw-mp4"
+        else DbQaMedia(
+            "fixed-jpeg",
+            lambda _: (),
+            golden.db_qa_val_bundle_sha256 if mode == "fixed-jpeg" else "c" * 64,
+        )
+    )
+    datasets: dict[str, A1Release | DbQaRelease] = {A1_DATASET: a1}
+    if mode != "omitted":
+        datasets[DB_QA_DATASET] = DbQaRelease(
+            lambda _: {}, lambda _: media, lambda: golden.db_qa_val_sha256
+        )
+    samples = Samples(datasets)
+    a1_samples = golden.verify(samples, a1_only=True)
+    assert len(a1_samples) == 8
+    assert {entry.dataset for entry in a1_samples} == {A1_DATASET}
+    if mode == "fixed-jpeg":
+        assert len(golden.verify(samples)) == 10
+    else:
+        with pytest.raises(ValueError, match="golden-a1"):
+            golden.verify(samples)
 
 
 def test_engine_binds_loopback_and_loads_rank_32_adapter() -> None:

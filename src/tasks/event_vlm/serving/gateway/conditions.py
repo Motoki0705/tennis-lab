@@ -16,7 +16,7 @@ from src.tasks.event_vlm.evaluation.inference import candidate_seed
 from src.tasks.event_vlm.evaluation.scoring import AnswerFormat
 from src.tasks.event_vlm.schema import Nonempty, Record
 
-from ..engine.profile import PROFILES
+from ..engine.profile import PROFILES, ModelProfile
 from .samples import A1_DATASET, SampleRef
 
 Temperature = Annotated[float, Field(ge=0, le=2)]
@@ -154,9 +154,14 @@ class Condition(Record):
 
 
 def resolve(
-    model_id: str, *, qa: bool, is_contact: bool, overrides: dict[str, Any]
+    model_id: str,
+    *,
+    qa: bool,
+    is_contact: bool,
+    overrides: dict[str, Any],
+    profile: ModelProfile | None = None,
 ) -> tuple[str, Condition]:
-    profile = PROFILES.models[model_id]
+    profile = profile or PROFILES.models[model_id]
     # The DB QA evaluator offers the same tool definition for contact questions
     # and uses free text for enum, integer and duration answers.
     max_tokens = 256 if qa and not profile.enable_thinking else profile.max_new_tokens

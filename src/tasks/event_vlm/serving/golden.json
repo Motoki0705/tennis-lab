@@ -2,6 +2,7 @@
   "schema_version": 1,
   "a1_val_examples_sha256": "5804d4006e4655a1b1a6bc8bcefc1644329ee30dbef9cac0de1e0f14222b886b",
   "db_qa_val_sha256": "65cfd621c4f3edc68f4cf8343a2fc2e108cc7ef612982be5092cb24f29c41543",
+  "db_qa_val_bundle_sha256": "37ded341706cb01cc00e0696ac8c30099d9f7a6a88e3460661f7fc202c1bea5c",
   "samples": [
     {
       "dataset": "event-vlm-sft-v1",

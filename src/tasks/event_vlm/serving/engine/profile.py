@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -10,7 +10,9 @@ from pydantic import Field
 
 from src.tasks.event_vlm.schema import Nonempty, Record
 
-from ..registry import Registry, WeightFormat
+from ..registry import ModelEntry, Registry, WeightFormat
+from ..registry.schema import ModelProfile
+from ..registry.weights import select_weights
 
 HOST = "127.0.0.1"
 Port = Annotated[int, Field(ge=1, le=65535)]
@@ -31,16 +33,6 @@ class Runtime(Record):
     max_lora_rank: int
 
 
-class ModelProfile(Record):
-    a1_condition: Nonempty
-    formats: tuple[WeightFormat, ...]
-    enable_thinking: bool = False
-    temperature: float = 0.0
-    top_p: float = 1.0
-    top_k: int = 0
-    max_new_tokens: int = 1024
-
-
 class Profiles(Record):
     schema_version: Literal[1]
     runtime: Runtime
@@ -50,6 +42,13 @@ class Profiles(Record):
 PROFILES = Profiles.model_validate_json(
     Path(__file__).with_name("profiles.json").read_bytes()
 )
+
+
+def model_profile(entry: ModelEntry) -> ModelProfile | None:
+    profile: ModelProfile | None = PROFILES.models.get(
+        entry.model_id, entry.serving_profile
+    )
+    return profile
 
 
 class LaunchSpec(Record):
@@ -66,6 +65,22 @@ class LaunchSpec(Record):
 class WeightPin:
     base_sha256: str
     adapter_sha256: str | None = None
+    snapshot_sha256: str | None = None
+
+
+def weight_pin(
+    registry: Registry, model_id: str, format: WeightFormat
+) -> WeightPin | None:
+    selection = select_weights(registry, model_id, format)
+    base = selection.base.merged.sha256
+    snapshot = selection.hub.merged.sha256
+    if base is None or snapshot is None:
+        return None
+    return WeightPin(
+        base,
+        selection.adapter.sha256 if selection.adapter else None,
+        snapshot if selection.base != selection.hub and selection.adapter else None,
+    )
 
 
 @dataclass(frozen=True)
@@ -79,29 +94,27 @@ class VerifiedLaunch:
     base_sha256: str
     adapter_sha256: dict[str, str]
     bytes_on_disk: int
+    base_files: dict[str, str] = field(default_factory=dict)
+    snapshot_files: dict[str, str] = field(default_factory=dict)
+    adapter_files: dict[str, dict[str, str]] = field(default_factory=dict)
+    registered_profiles: dict[str, ModelProfile] = field(default_factory=dict)
 
 
 def prepare_launch(spec: LaunchSpec) -> VerifiedLaunch:
     registry = Registry.load(spec.registry)
+    registered_profiles = {}
     for name in spec.models:
-        if (
-            name not in PROFILES.models
-            or spec.weight_format not in PROFILES.models[name].formats
-        ):
+        profile = model_profile(registry.resolve_model(name))
+        if profile is None or spec.weight_format not in profile.formats:
             raise ValueError(f"No {spec.weight_format} serving profile for {name}")
+        if name not in PROFILES.models:
+            registered_profiles[name] = profile
     if len(set(spec.models)) != len(spec.models) or (
         spec.weight_format == "bf16" and len(spec.models) != 1
     ):
         raise ValueError("BF16 serves a single model and model IDs must be unique")
     model_id = spec.models[0]
-    entry = registry.resolve_model(model_id)
-    hub = registry.base_model(model_id)
-    if spec.weight_format == "bf16":
-        base = entry
-    elif spec.weight_format == "lora-training-base" and entry.source.kind == "adapter":
-        base = registry.resolve_model(entry.source.base_model_id)
-    else:
-        base = hub
+    base = select_weights(registry, model_id, spec.weight_format).base
     names = dict.fromkeys((base.model_id, *spec.models))
     checked = {
         name: registry.verify_weights(
@@ -138,4 +151,12 @@ def prepare_launch(spec: LaunchSpec) -> VerifiedLaunch:
             if item.adapter_path is not None
         },
         sum(path.stat().st_size for path in files),
+        base_files.artifacts[-1].files,
+        base_files.artifacts[0].files,
+        {
+            name: item.artifacts[-1].files
+            for name, item in checked.items()
+            if item.adapter_path is not None
+        },
+        registered_profiles,
     )

@@ -24,9 +24,11 @@ from src.tasks.event_vlm.evaluation.inference import (
     _finish_completion,
     _stop_index,
 )
+from src.tasks.event_vlm.evaluation.model_files import model_identity_sha256
 
 from ..engine.launch import EngineLease
 from ..engine.profile import WeightPin
+from ..registry.weights import adapter_identity_sha256
 from .conditions import Condition
 
 
@@ -38,22 +40,48 @@ class TokenLimitError(ValueError):
     pass
 
 
-def lease_for(path: Path, model: str, weights: Mapping[str, WeightPin]) -> EngineLease:
+def _matches_weights(lease: EngineLease, model: str, expected: WeightPin) -> bool:
+    if (
+        lease.base_sha256 != expected.base_sha256
+        or lease.adapter_sha256.get(model) != expected.adapter_sha256
+    ):
+        return False
+    claimed: str = lease.weights[model]
+    if expected.adapter_sha256 is None:
+        return claimed == expected.base_sha256
+    adapter = lease.adapter_files.get(model)
+    if not lease.base_files or not adapter:
+        return False
+    base_digest: str
+    if expected.snapshot_sha256 is None:
+        base_digest = model_identity_sha256(lease.base_files)
+    else:
+        if model_identity_sha256(lease.snapshot_files) != expected.snapshot_sha256:
+            return False
+        base_digest = model_identity_sha256(lease.snapshot_files, lease.base_files)
+    checked_adapter: str = adapter_identity_sha256(adapter)
+    checked_model: str = model_identity_sha256(lease.base_files, adapter)
+    return (
+        base_digest == expected.base_sha256
+        and checked_adapter == expected.adapter_sha256
+        and checked_model == claimed
+    )
+
+
+def lease_for(
+    path: Path, model: str, weights: Mapping[str, tuple[WeightPin, ...]]
+) -> EngineLease:
     try:
         lease: EngineLease = EngineLease.model_validate_json(path.read_bytes())
     except FileNotFoundError as exc:
         raise EngineResponseError("No training-queue engine is ready") from exc
+    except ValueError as exc:
+        raise EngineResponseError("Invalid training-queue engine lease") from exc
     if time.time() >= lease.expires_at or model not in lease.weights:
         raise EngineResponseError(f"No ready engine for {model}")
-    expected = weights.get(lease.weight_format)
-    if (
-        expected is None
-        or lease.base_sha256 != expected.base_sha256
-        or lease.adapter_sha256.get(model) != expected.adapter_sha256
-        or (
-            expected.adapter_sha256 is None
-            and lease.weights[model] != expected.base_sha256
-        )
+    if not any(
+        _matches_weights(lease, model, expected)
+        for expected in weights.get(lease.weight_format, ())
     ):
         raise EngineResponseError(f"Weight SHA-256 mismatch for {model}")
     return lease

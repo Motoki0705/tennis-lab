@@ -67,26 +67,36 @@ class GoldenSet(Record):
     schema_version: Literal[1]
     a1_val_examples_sha256: Sha256
     db_qa_val_sha256: Sha256
+    db_qa_val_bundle_sha256: Sha256
     samples: tuple[GoldenSample, ...] = Field(min_length=10, max_length=10)
 
-    def verify(self, samples: Samples) -> None:
-        a1, qa = samples.datasets[A1_DATASET], samples.datasets[DB_QA_DATASET]
-        if not isinstance(a1, A1Release) or not isinstance(qa, DbQaRelease):
-            raise ValueError(
-                "The golden set requires the registered A1 and DB QA releases"
-            )
+    def verify(
+        self, samples: Samples, *, a1_only: bool = False
+    ) -> tuple[GoldenSample, ...]:
+        a1 = samples.datasets.get(A1_DATASET)
+        if not isinstance(a1, A1Release):
+            raise ValueError("The golden set requires the registered A1 release")
         if (
-            a1.release.manifest["partitions"]["val"]["examples"]["sha256"],
-            qa.val_sha256,
-        ) != (
-            self.a1_val_examples_sha256,
-            self.db_qa_val_sha256,
+            a1.release.manifest["partitions"]["val"]["examples"]["sha256"]
+            != self.a1_val_examples_sha256
         ):
-            raise ValueError("Golden set dataset pins do not match")
+            raise ValueError("Golden set A1 dataset pin does not match")
         if len({item.ref() for item in self.samples}) != 10 or any(
             item.split != "val" for item in self.samples
         ):
             raise ValueError("The golden set must contain ten distinct val samples")
+        if a1_only:
+            return tuple(item for item in self.samples if item.dataset == A1_DATASET)
+        qa = samples.datasets.get(DB_QA_DATASET)
+        if not isinstance(qa, DbQaRelease):
+            raise ValueError("Use golden-a1 without the registered DB QA release")
+        if qa.media_for("val").bundle_sha256 != self.db_qa_val_bundle_sha256:
+            raise ValueError(
+                "The full golden set requires the pinned DB QA fixed JPEG bundle; use golden-a1 for A1 only"
+            )
+        if qa.val_sha256 != self.db_qa_val_sha256:
+            raise ValueError("Golden set DB QA dataset pin does not match")
+        return self.samples
 
 
 class Measurement(Record):
@@ -94,7 +104,7 @@ class Measurement(Record):
     gateway: Path
     output: Path
     models: tuple[str, ...] = Field(min_length=1)
-    suite: Literal["golden", "parity64"]
+    suite: Literal["golden", "golden-a1", "parity64"]
     vllm_python: Path = DEFAULT_RUNTIME
     references: Path | None = None
 
@@ -325,7 +335,7 @@ async def _golden(
     lease: EngineLease,
 ) -> bool:
     golden = GoldenSet.model_validate_json(GOLDEN_SET.read_bytes())
-    golden.verify(samples)
+    entries = golden.verify(samples, a1_only=config.suite == "golden-a1")
     tokenizer = load_tokenizer(lease.tokenizer, lease.template_sha256)
     renderer = subprocess.Popen(
         [
@@ -351,7 +361,7 @@ async def _golden(
                     if config.references is not None and model_id in REFERENCES
                     else {}
                 )
-                for entry in golden.samples:
+                for entry in entries:
                     ref = entry.ref()
                     response = await _request(client, lease, model_id, ref)
                     if not rows:
@@ -460,6 +470,7 @@ async def _golden(
                     config.output / f"{model_id}-golden.json",
                     {
                         "model_id": model_id,
+                        "suite": config.suite,
                         "format": lease.weight_format,
                         "queue_job": lease.queue_job,
                         "profile_sha256": lease.profile_sha256,
