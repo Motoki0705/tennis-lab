@@ -115,7 +115,8 @@ def _verified_timeline(
     return timeline
 
 
-def _pts_index(frame: VideoFrame, clock: FrameClock, size: Size) -> int:
+def decoded_frame_index(frame: VideoFrame, clock: FrameClock, size: Size) -> int:
+    """Return the physical index of a decoded frame on the declared PTS grid."""
     if (
         frame.pts is None
         or frame.time_base is None
@@ -170,7 +171,7 @@ def _encode_cut_points(
             stream.codec_context.sample_aspect_ratio = source_stream.sample_aspect_ratio
         count = 0
         for index, frame in enumerate(reader.decode(source_stream)):
-            if _pts_index(frame, source_clock, view.size) != index:
+            if decoded_frame_index(frame, source_clock, view.size) != index:
                 raise ValueError(
                     f"Source frame/PTS discontinuity in {source} at {index}"
                 )
@@ -485,7 +486,7 @@ def iter_selected_frames(
         previous: int | None = None
         for decoded in reader.decode(stream):
             frame = cast(VideoFrame, decoded)
-            index = _pts_index(frame, clock, view.size)
+            index = decoded_frame_index(frame, clock, view.size)
             if not 0 <= index < total_frames or (
                 previous is not None and index != previous + 1
             ):

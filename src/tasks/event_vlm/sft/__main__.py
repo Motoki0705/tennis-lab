@@ -435,9 +435,13 @@ def main(argv: list[str] | None = None) -> None:
     elif args.command == "prepare-mixed-train":
         from .training.mixed import prepare_mixed_inputs
 
+        if ("prepared_inputs" in paths) != (args.prepared_sha256 is not None):
+            parser.error(
+                "--prepared-inputs and --prepared-sha256 must be specified together"
+            )
         reuse_web = (
             (paths.declared("prepared_inputs").path, args.prepared_sha256)
-            if "prepared_inputs" in paths and args.prepared_sha256
+            if "prepared_inputs" in paths
             else None
         )
         receipt = prepare_mixed_inputs(

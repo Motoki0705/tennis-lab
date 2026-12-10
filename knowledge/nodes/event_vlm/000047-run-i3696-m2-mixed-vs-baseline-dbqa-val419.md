@@ -35,6 +35,9 @@ config:
   cpu_slots: 1
 metrics:
   rows: 419
+  strict_rescore:
+    baseline_epoch_03: {exact_match: true, bad_tool: 0, invalid_label: 109}
+    mixed_epoch_03: {exact_match: true, bad_tool: 0, invalid_label: 0}
   unique_points: 11
   baseline_epoch_03_accuracy: 0.322196
   baseline_epoch_03_mae: 1.293667
@@ -53,7 +56,9 @@ artifacts:
   drive_outputs:
   - outputs/event_vlm/eval/m2-mixed-3696/20261207T102804Z-3696-eval/db_qa_val
   sha256:
+    baseline-epoch-03/predictions.jsonl: c79f90cd61fc77fbf375ca5966b939522305a899cac9885eefa9547b4664fadd
     baseline-epoch-03/summary.json: 972b58b6d72a800ddf2784406b41a5d6ededf51955909dd7ae43af59d32d1421
+    mixed-epoch-03/predictions.jsonl: 9f8f82fb0da0d272b20d0c0b90f503cf014666dfe34f81e138f680e30e0ca
     mixed-epoch-03/summary.json: d4d5f1e7afdd6d5599097d9a3d6dd1a6cdb7a4bd79db70554594b031ffc69ae1
 parents:
 - run-i3585-m2-a1-lora-train
@@ -75,6 +80,10 @@ repro:
 ## 要約
 
 分析 DB 由来マルチビュー QA（`db_qa.v2`、`split == 'val'` 419 問・11 ユニークポイント・12 質問タイプ・`test` 分割除外）に対し、Baseline A1 SFT `epoch-03`（[#3585](000041-run-i3585-m2-a1-lora-train.md)、LSF 4232・312 GPU 秒）と Mixed SFT `epoch-03`（[#3696](000044-run-i3696-m2-mixed-lora-train.md)、LSF 4174・XML ツールコール抽出対応で再採点済み）を同一の vLLM 決定論的推論条件（非思考、`temperature=0.0`、`max_length=8192`、`max_new_tokens=256`）で比較した。
+
+起票時の 426 問から、依存 #3668 / PR #3695 のレビュー修正後に確定した `db_qa.v2` の `val.jsonl` 419 問に受入対象を更新した。固定版の SHA-256 は `65cfd621c4f3edc68f4cf8343a2fc2e108cc7ef612982be5092cb24f29c41543`。 [#3696 の受入対象の合意記録](https://github.com/Motoki0705/tennis-lab/issues/3696#issuecomment-7592447332)
+
+親 #2750 が両モデルの `predictions.jsonl` を、ツール名 `submit_contact` と `ContactLabel` の厳格検査付きで再採点した。`bad_tool` は両モデルで 0、`invalid_label` は基準で 109、混合で 0 だった。両モデルで `overall`、`by_question_type`、`by_provenance_tier` が保存済み `summary.json` と完全一致した。
 
 ## 全体・由来階層別結果（DB QA val 419 問）
 

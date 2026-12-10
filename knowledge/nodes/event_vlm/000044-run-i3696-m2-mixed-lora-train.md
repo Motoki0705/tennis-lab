@@ -46,6 +46,27 @@ config:
   cpu_slots: 1
 metrics:
   examples_processed: 15141
+  min_input_tokens: 610
+  max_input_tokens: 5602
+  overflow_8192_count: 0
+  prepared_layout_counts:
+    separate: 3333
+    horizontal_3: 886
+    grid_2x2: 828
+  prepared_camera_counts:
+    1cam: 2446
+    2cam: 887
+    3cam: 886
+    4cam: 828
+  prepared_source_counts:
+    web_a1: 2446
+    meiji_a1_multicam: 903
+    db_qa: 1698
+  prepared_token_counts:
+    total: {min: 610, max: 5602, sum: 14943003}
+    video: {min: 504, max: 5376, sum: 12590894}
+    text: {min: 85, max: 596, sum: 2162410}
+    output: {min: 2, max: 53, sum: 189699}
   total_input_tokens: 44829009
   total_visual_tokens: 37772682
   total_supervised_tokens: 569097
@@ -90,6 +111,17 @@ repro:
 ## 要約
 
 meiji-ia の A100 80 GB を排他確保し、既存の A1 接触分類データ（`event-vlm-sft-v1` train 3,349 件）に、分析 DB から決定論的に生成した 2〜4 カメラ同期マルチビュー QA（`db_qa.v2` `train_balanced` 1,698 件、元 train 1,574 件・12 質問タイプ・`test` 分割は生成段階で完全除外）を混合した計 5,047 件/epoch × 3 epoch（計 948 更新）で M2（`Qwen/Qwen3.5-4B`）を LoRA 学習した（LSF 4170）。
+
+## 保存済み混合キャッシュの実トークン数
+
+親 #2750 が `tool_call/manifest.json`（SHA-256 `ec7bc09fc75d7ee96f03f268b5e561e8e111ca40895f5093214e23c25c72a20b`）の全 5,047 件を集計した。内訳は `web_a1` 2,446 件、`meiji_a1_multicam` 903 件、`db_qa` 1,698 件。レイアウトは `separate` 3,333 件（1cam 2,446 件、2cam 887 件）、`horizontal_3` 886 件（3cam）、`grid_2x2` 828 件（4cam）。`tokens.total` が 8,192 を超える例は 0 件だった。
+
+| 保存フィールド | 最小 | 最大 | 1 epoch 合計 |
+| --- | ---: | ---: | ---: |
+| `tokens.total` | 610 | 5,602 | 14,943,003 |
+| `tokens.video` | 504 | 5,376 | 12,590,894 |
+| `tokens.text` | 85 | 596 | 2,162,410 |
+| `tokens.output` | 2 | 53 | 189,699 |
 
 ## 学習条件と観測結果
 

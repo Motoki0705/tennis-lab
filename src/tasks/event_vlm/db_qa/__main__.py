@@ -401,6 +401,7 @@ def _cmd_eval_vllm(args: argparse.Namespace) -> int:
         model=args.model,
         cache=Path(args.cache).resolve(),
         checkpoint=Path(args.checkpoint).resolve() if args.checkpoint else None,
+        expected_model_files_sha256=args.expected_model_files_sha256,
         val_jsonl=Path(args.records).resolve(),
         bundle_dir=Path(args.bundle).resolve(),
         bundle_sha256=args.bundle_sha256,
@@ -495,11 +496,16 @@ def build_parser() -> argparse.ArgumentParser:
     sc.set_defaults(func=_cmd_score)
 
     ev = sub.add_parser(
-        "eval-vllm", help="Run deterministic vLLM inference and score DB QA val records."
+        "eval-vllm",
+        help="Run deterministic vLLM inference and score DB QA val records.",
     )
     ev.add_argument("--model", default="M2")
     ev.add_argument("--cache", type=Path, required=True)
     ev.add_argument("--checkpoint", type=Path, default=None)
+    ev.add_argument(
+        "--expected-model-files-sha256",
+        help="Pin the file set of a merged checkpoint without base model metadata.",
+    )
     ev.add_argument(
         "--records", type=Path, required=True, help="DB QA val JSONL (split=='val')."
     )

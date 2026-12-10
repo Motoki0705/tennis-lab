@@ -52,15 +52,35 @@ def _cache_schema(model: str, content: str) -> str:
     return f"{model.lower()}_a1.{content}.v1"
 
 
+def processor_versions() -> dict[str, str]:
+    return {
+        name: version(name)
+        for name in ("transformers", "huggingface-hub", "tokenizers", "numpy", "av")
+    }
+
+
+def validate_optional_identity(
+    manifest: dict[str, Any], model: str, train_sha256: str
+) -> None:
+    """Check redundant identity fields when a prepared manifest declares them."""
+    if "model" in manifest and manifest["model"] not in (
+        model,
+        training_model_spec(model).repo_id,
+    ):
+        raise ValueError("Prepared manifest model mismatch")
+    if "enable_thinking" in manifest and manifest["enable_thinking"] is not False:
+        raise ValueError("Prepared manifest enable_thinking mismatch")
+    for key in ("dataset_sha256", "a1_train_manifest_sha256"):
+        if key in manifest and manifest[key] != train_sha256:
+            raise ValueError(f"Prepared manifest {key} mismatch")
+
+
 def _identity(train_sha256: str, model: str) -> dict[str, Any]:
     return {
         "train_manifest_sha256": train_sha256,
         "model_revision": training_model_spec(model).revision,
         "variant": "a1",
-        "processor_versions": {
-            name: version(name)
-            for name in ("transformers", "huggingface-hub", "tokenizers", "numpy", "av")
-        },
+        "processor_versions": processor_versions(),
     }
 
 
@@ -74,10 +94,13 @@ def _manifest(
 ) -> dict[str, Any]:
     manifest: dict[str, Any] = read_pinned_json(root / "manifest.json", sha256)
     identity = {**_identity(train_sha256, model), **requirements}
-    if any(manifest.get(key) != value for key, value in identity.items()):
+    mismatches = [key for key, value in identity.items() if manifest.get(key) != value]
+    if mismatches:
         raise ValueError(
-            f"Prepared inputs do not match the train release and {model} processor"
+            f"Prepared inputs do not match the train release and {model} processor: "
+            + ", ".join(mismatches)
         )
+    validate_optional_identity(manifest, model, train_sha256)
     if [entry["candidate_id"] for entry in manifest["examples"]] != candidate_ids:
         raise ValueError("Prepared input order differs from the train release")
     return manifest

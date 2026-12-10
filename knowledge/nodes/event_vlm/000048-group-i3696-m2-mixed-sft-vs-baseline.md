@@ -24,7 +24,7 @@ summary_impact: updated
 
 小型 VLM の M2（`Qwen/Qwen3.5-4B`、視覚凍結・言語部 248 射影 LoRA）において、既存の A1 接触分類データ（3,349 件）に分析 DB 由来 2〜4 カメラ同期マルチビュー QA（`db_qa.v2` `train_balanced` 1,698 件・12 質問タイプ、`test` 分割除外）を混合した Mixed SFT（#3696、5,047 件/epoch × 3 epoch）を、A1 のみ SFT Baseline（#3585、3,349 件/epoch × 3 epoch）と 3 軸（A1 greedy val 848、A1 pass@16 全 6 checkpoint、DB QA val 419）で比較した。
 
-1. **主評価（A1 greedy val 848）は全 4 全体指標で Mixed が上回り、負の転移なし**: `mixed epoch-03` は `baseline epoch-03` に対し、大分類精度 **82.60% → 83.58%**（+0.98 pt）、大分類 macro-F1 **67.14% → 72.07%**（+4.93 pt）、詳細分類精度 **66.79% → 67.03%**（+0.25 pt）、詳細分類 macro-F1 **36.94% → 39.47%**（+2.52 pt）へ改善した（形式エラー・ラベル違反 0）。特に `web_annotation` (608 件) は詳細精度 67.93% → **68.75%**、`oracle_gt` (111 件) は詳細 macro-F1 28.31% → **32.79%** へ向上した。
+1. A1 greedy val 848 件では、`mixed epoch-03` が `baseline epoch-03` に対して大分類精度 **82.60% → 83.58%**、大分類 macro-F1 **67.14% → 72.07%**、詳細分類精度 **66.79% → 67.03%**、詳細分類 macro-F1 **36.94% → 39.47%** に改善した。`web_annotation` の詳細精度は 67.93% → 68.75%、`oracle_gt` の詳細 macro-F1 は 28.31% → 32.79% に上昇し、`upstream_pred` の詳細精度は **68.04% → 63.92%** に低下した。更新数は 630 → 948 に増えており、結果は単一 seed の比較に限られる。
 2. **pass@16（val 848・全 6 checkpoint）で単発精度と探索上限の分離を観測**: 単発試行精度（Exact/Subtype pass@1）と多数決精度は `mixed epoch-03` が全 6 checkpoint 中最良（Subtype pass@1 **67.02%** vs Baseline `epoch-03` 64.54%、**+2.48 pt**）。一方、16 試行の到達上限（pass@16）は両系統とも早期 epoch でピークを打ち、`mixed epoch-01` が全 6 checkpoint 中最高の **Subtype pass@16 86.15%・Kind pass@16 95.34%**（平均ユニーク出力 2.356）を記録した。
 3. **副次評価（DB QA val 419）は大幅改善**: `mixed epoch-03` は全体精度 **32.22% → 62.53%**（+30.31 pt）、数値 MAE **1.2937 → 0.2425** へ改善し、Baseline で生じていた多数クラス崩壊および `contact_classification` のスキーマずれを解消した。
 

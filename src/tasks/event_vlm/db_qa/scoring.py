@@ -11,6 +11,8 @@ from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
+from src.tasks.event_vlm.evaluation.scoring import parse_prediction
+
 from .schema import AnswerSpec, DbQaRecord, QaRecord
 
 _INT_RE = re.compile(r"[-+]?\d+")
@@ -94,18 +96,13 @@ def score_answer(
         return False, True, None, None
 
     if spec.answer_type == "contact_a1":
-        try:
-            obj = json.loads(raw)
-        except (json.JSONDecodeError, ValueError):
-            return False, True, None, None
-        if not isinstance(obj, dict):
-            return False, True, None, None
-        keys = ("status", "kind", "subtype")
-        if any(k not in obj for k in keys):
-            return False, True, None, obj
+        prediction = parse_prediction(raw)
+        if prediction.label is None:
+            return False, prediction.status == "parse_error", None, None
+        obj = prediction.label.model_dump(mode="json")
         expected = spec.value
-        correct = all(obj.get(k) == expected.get(k) for k in keys)
-        return correct, False, None, {k: obj.get(k) for k in keys}
+        correct = all(value == expected.get(key) for key, value in obj.items())
+        return correct, False, None, obj
 
     if spec.answer_type == "enum":
         norm = _normalize_text(raw)

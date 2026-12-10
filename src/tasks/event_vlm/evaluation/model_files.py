@@ -43,9 +43,13 @@ def model_source(
     checkpoint: Path | None,
     *,
     model: str | None = None,
-    require_metadata: bool = True,
+    expected_model_files_sha256: str | None = None,
 ) -> Path:
     if checkpoint is None:
+        if expected_model_files_sha256 is not None:
+            raise ValueError(
+                "--expected-model-files-sha256 requires a merged checkpoint"
+            )
         return snapshot
     if (checkpoint / "adapter_config.json").is_file():
         raise ValueError(
@@ -57,31 +61,39 @@ def model_source(
         )
     checkpoint_config = json.loads((checkpoint / "config.json").read_bytes())
     snapshot_config = json.loads((snapshot / "config.json").read_bytes())
-    if checkpoint_config.get("model_type") != snapshot_config.get(
-        "model_type"
-    ) or checkpoint_config != snapshot_config:
+    if (
+        checkpoint_config.get("model_type") != snapshot_config.get("model_type")
+        or checkpoint_config != snapshot_config
+    ):
         raise ValueError("Checkpoint architecture differs from the selected model")
     if not any(path.is_file() for path in checkpoint.glob("*.safetensors")):
         raise ValueError(
             "A merged checkpoint must contain at least one *.safetensors weight file"
         )
     metadata_path = checkpoint / MERGED_CHECKPOINT_METADATA
-    if not metadata_path.is_file():
-        if require_metadata:
+    if metadata_path.exists():
+        metadata = json.loads(metadata_path.read_bytes())
+        expected_repo, expected_revision = _expected_base_identity(snapshot, model)
+        if metadata.get("schema_version") != 1 or (
+            metadata.get("base_model"),
+            metadata.get("base_revision"),
+        ) != (expected_repo, expected_revision):
             raise ValueError(
-                f"Merged checkpoint is missing base model metadata ({MERGED_CHECKPOINT_METADATA})"
+                "Checkpoint base model or revision differs from the selected model"
             )
-        return checkpoint
-    metadata = json.loads(metadata_path.read_bytes())
-    expected_repo, expected_revision = _expected_base_identity(snapshot, model)
-    if (
-        metadata.get("schema_version") != 1
-        or (metadata.get("base_model"), metadata.get("base_revision"))
-        != (expected_repo, expected_revision)
-    ):
+    elif expected_model_files_sha256 is None:
         raise ValueError(
-            "Checkpoint base model or revision differs from the selected model"
+            f"Merged checkpoint is missing base model metadata ({MERGED_CHECKPOINT_METADATA}). "
+            "Legacy weights require --expected-model-files-sha256"
         )
+    if expected_model_files_sha256 is not None:
+        if not re.fullmatch(r"[0-9a-f]{64}", expected_model_files_sha256):
+            raise ValueError("Expected a lowercase SHA-256 for the merged model files")
+        actual = directory_files_sha256(checkpoint)
+        if actual != expected_model_files_sha256:
+            raise ValueError(
+                f"Merged checkpoint model files SHA-256 mismatch: {actual}"
+            )
     return checkpoint
 
 
@@ -115,6 +127,13 @@ def _file_digests(directory: Path, hub_blobs: Path | None = None) -> dict[str, s
             digest = sha256_file(target)
         digests[path.relative_to(directory).as_posix()] = digest
     return digests
+
+
+def directory_files_sha256(directory: Path) -> str:
+    """Hash the sorted relative-path to file-byte SHA-256 mapping for a weight directory."""
+    return hashlib.sha256(
+        json.dumps(_file_digests(directory), sort_keys=True).encode()
+    ).hexdigest()
 
 
 def model_files_sha256(cache: Path, model: str, checkpoint: Path | None) -> str:

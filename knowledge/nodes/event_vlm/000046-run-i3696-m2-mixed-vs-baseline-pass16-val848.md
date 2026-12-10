@@ -39,6 +39,12 @@ config:
   cpu_slots: 1
 metrics:
   rows: 848
+  strict_rescore:
+    checkpoints: 6
+    samples_per_checkpoint: 13568
+    samples_total: 81408
+    parse_err: 0
+    invalid_labels: 0
   resolved_reference_rows: 816
   lsf_gpu_seconds: 19204
   baseline_epoch_01_exact_pass1: 0.426445
@@ -121,8 +127,12 @@ repro:
 
 ## 観測と解釈
 
+親 #2750 は全 6 checkpoint の保存済みサンプルを `parse_contact_tool` と `ContactLabel.model_validate` で照合した。1 checkpoint あたり 13,568 サンプル、合計 81,408 サンプルで、各 checkpoint の `parse_err=0`、`invalid_labels=0` を確認した。全サンプルが厳格検査を通るため、検査の追加による正答数の変化はない。
+
 1. **単一試行精度（pass@1）と多数決は `mixed epoch-03` が最良**: `mixed epoch-03` は `baseline epoch-03` に対し、Exact pass@1 で **+2.28 pt**（63.94% → 66.22%）、Subtype pass@1 で **+2.48 pt**（64.54% → 67.02%）、Kind pass@1 で **+1.86 pt**（81.56% → 83.42%）と明確に上回った。`web_annotation` (608 件) でも Subtype pass@1 が 65.42% → 68.65%（+3.23 pt）と大きく改善した。
 2. **探索上限（pass@16）は早期 epoch でピークを打ち、後半で収縮する**: Mixed は `epoch-01`（316 更新）時点で **Subtype pass@16 86.15%・Kind pass@16 95.34%**（全 6 checkpoint 中最高、平均ユニーク出力 2.356）に達し、Baseline も `epoch-02`（420 更新）で **Exact pass@16 83.02%・Subtype pass@16 85.05%**（平均ユニーク出力 1.855）でピークとなった。両系統とも `epoch-03` では平均ユニーク出力数が 1.42〜1.54 に低下し、Subtype pass@16 は約 79% へ後退した。
 3. **仮説（RL 初期方策への示唆）**: 3 epoch の SFT で出力分布がシャープになり単発精度（pass@1 / greedy）は最大化する一方、探索の多様性（pass@16）は 300〜420 更新付近で最も高い。したがって、単体推論には `mixed epoch-03`、後段 GRPO/RLVR の初期 checkpoint には `mixed epoch-01`（あるいは `baseline epoch-02`）を比較対象に含める価値が高い。
 
 本ノード単体では `summary_impact: none` とし、総合判断は [group-i3696-m2-mixed-sft-vs-baseline](000048-group-i3696-m2-mixed-sft-vs-baseline.md) にまとめる。
+
+副次評価の DB QA は、#3668 / PR #3695 で確定した `db_qa.v2` の `val.jsonl` 419 問を #3696 の受入対象とする。 [受入対象の合意記録](https://github.com/Motoki0705/tennis-lab/issues/3696#issuecomment-7592447332)

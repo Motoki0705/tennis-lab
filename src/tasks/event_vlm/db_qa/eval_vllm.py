@@ -3,15 +3,18 @@
 from __future__ import annotations
 
 import json
-import re
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
 from src.tasks.event_vlm.contact_tool import (
+    ARGUMENTS,
+    TOOL_NAME,
+    TOOL_OPEN,
     ContactToolError,
     contact_template_options,
     parse_contact_tool,
+    unique_json_keys,
 )
 from src.tasks.event_vlm.evaluation.model_files import model_snapshot, model_source
 from src.tasks.event_vlm.evaluation.vllm_video import (
@@ -20,15 +23,13 @@ from src.tasks.event_vlm.evaluation.vllm_video import (
     video_part,
 )
 from src.tasks.event_vlm.sft.adapters import ModelAdapter
-from src.tasks.event_vlm.sft.training.prepared import read_pinned_json
 from src.tasks.event_vlm.vlm_inputs import EVALUATION_MODEL_SPECS, VideoFrames
+from src.utils.inference_benchmark_inputs import read_pinned_json
 from src.utils.io import write_json_atomic
 
-from .bundle import load_bundled_video_payloads
+from .bundle import load_bundled_video_payloads, validate_bundle_records
 from .schema import QA_RECORD_ADAPTER, DbQaRecord, QaRecord
 from .scoring import score_predictions
-
-_TOOL_CALL_RE = re.compile(r"<tool_call>\s*(\{.*?\})\s*</tool_call>", re.DOTALL)
 
 
 def build_vllm_qa_messages(
@@ -47,31 +48,31 @@ def build_vllm_qa_messages(
 
 
 def extract_contact_tool_answer(raw_text: str) -> str:
-    """Extract JSON arguments from a submit_contact tool call (XML or JSON)."""
+    """Extract arguments only from a single, named submit_contact tool call."""
     try:
-        parsed = json.loads(parse_contact_tool(raw_text))
-        if isinstance(parsed, dict):
-            return json.dumps(
-                {
-                    "status": parsed.get("status"),
-                    "kind": parsed.get("kind"),
-                    "subtype": parsed.get("subtype"),
-                },
-                ensure_ascii=False,
-                separators=(",", ":"),
-            )
-    except (ContactToolError, json.JSONDecodeError, ValueError):
+        return parse_contact_tool(raw_text)
+    except ContactToolError:
         pass
-    match = _TOOL_CALL_RE.search(raw_text)
-    if match is None:
-        return raw_text.strip()
+    text = raw_text.strip()
+    close = "</tool_call>"
+    if not text.startswith(TOOL_OPEN) or not text.endswith(close):
+        return ""
     try:
-        payload = json.loads(match.group(1))
-    except (json.JSONDecodeError, ValueError):
-        return raw_text.strip()
-    if isinstance(payload, dict) and isinstance(payload.get("arguments"), dict):
-        return json.dumps(payload["arguments"], ensure_ascii=False, separators=(",", ":"))
-    return raw_text.strip()
+        payload = json.loads(
+            text[len(TOOL_OPEN) : -len(close)], object_pairs_hook=unique_json_keys
+        )
+    except (ValueError, RecursionError):
+        return ""
+    if not isinstance(payload, dict) or payload.keys() != {"name", "arguments"}:
+        return ""
+    arguments = payload["arguments"]
+    if (
+        payload["name"] != TOOL_NAME
+        or not isinstance(arguments, dict)
+        or arguments.keys() != set(ARGUMENTS)
+    ):
+        return ""
+    return json.dumps(arguments, ensure_ascii=False, separators=(",", ":"))
 
 
 def load_val_records(jsonl_path: Path) -> list[QaRecord]:
@@ -93,17 +94,17 @@ def load_val_records(jsonl_path: Path) -> list[QaRecord]:
 
 
 def resolve_eval_model_source(
-    snapshot: Path, checkpoint: Path | None, *, model: str
+    snapshot: Path,
+    checkpoint: Path | None,
+    *,
+    model: str,
+    expected_model_files_sha256: str | None = None,
 ) -> Path:
-    """Resolve a verified HF merged checkpoint for DB QA vLLM evaluation.
-
-    Accepts merged checkpoints produced before ``merged_checkpoint.json`` was
-    written, while still verifying ``config.json`` equality, presence of
-    ``*.safetensors`` weights, absence of unmerged PEFT adapters, and metadata
-    validity whenever ``merged_checkpoint.json`` is present.
-    """
-    return Path(
-        model_source(snapshot, checkpoint, model=model, require_metadata=False)
+    return model_source(
+        snapshot,
+        checkpoint,
+        model=model,
+        expected_model_files_sha256=expected_model_files_sha256,
     )
 
 
@@ -116,21 +117,29 @@ def evaluate_db_qa_vllm(
     bundle_dir: Path,
     bundle_sha256: str,
     output_dir: Path,
+    expected_model_files_sha256: str | None = None,
     batch_size: int = 16,
     max_length: int = 8192,
     max_new_tokens: int = 256,
     max_num_batched_tokens: int = 32768,
 ) -> dict[str, Any]:
     """Run deterministic vLLM inference on DB QA val records and score all 12 types."""
+    records = load_val_records(val_jsonl)
+    bundle_manifest = read_pinned_json(bundle_dir / "manifest.json", bundle_sha256)
+    validate_bundle_records(records, bundle_manifest)
+    snapshot = model_snapshot(cache, model)
+    source = resolve_eval_model_source(
+        snapshot,
+        checkpoint,
+        model=model,
+        expected_model_files_sha256=expected_model_files_sha256,
+    )
+
     from vllm import LLM, SamplingParams  # type: ignore[import-not-found]
     from vllm.multimodal.video import (  # type: ignore[import-not-found]
         VIDEO_LOADER_REGISTRY,
     )
 
-    records = load_val_records(val_jsonl)
-    bundle_manifest = read_pinned_json(bundle_dir / "manifest.json", bundle_sha256)
-    snapshot = model_snapshot(cache, model)
-    source = resolve_eval_model_source(snapshot, checkpoint, model=model)
     adapter = ModelAdapter.load(model, cache, contact_tool=True)
     tool_options = contact_template_options(enable_thinking=False, model=model)
     contact_tools = tool_options.pop("tools")
@@ -182,7 +191,11 @@ def evaluate_db_qa_vllm(
             outputs = llm.chat(batch_messages, **chat_kwargs)
             for rec, out in zip(chunk, outputs, strict=True):
                 raw_text = out.outputs[0].text if out.outputs else ""
-                pred = extract_contact_tool_answer(raw_text) if use_tool else raw_text.strip()
+                pred = (
+                    extract_contact_tool_answer(raw_text)
+                    if use_tool
+                    else raw_text.strip()
+                )
                 predictions[rec.question_id] = pred
                 raw_outputs.append(
                     {
@@ -203,8 +216,12 @@ def evaluate_db_qa_vllm(
 
     summary: dict[str, Any] = dict(score_predictions(records, predictions))
     summary["model"] = model
+    summary["base_revision"] = EVALUATION_MODEL_SPECS[model].revision
     summary["checkpoint"] = str(checkpoint) if checkpoint is not None else "base"
+    if expected_model_files_sha256 is not None:
+        summary["model_files_sha256"] = expected_model_files_sha256
     summary["val_jsonl"] = str(val_jsonl)
+    summary["records_sha256"] = bundle_manifest["records_sha256"]
     summary["bundle_sha256"] = bundle_sha256
 
     output_dir.mkdir(parents=True, exist_ok=True)

@@ -42,6 +42,10 @@ config:
     tool_parser: qwen3_coder
 metrics:
   rows: 848
+  strict_rescore:
+    epoch-01: {exact_match: true, parse_error: 0, invalid_label: 0}
+    epoch-02: {exact_match: true, parse_error: 0, invalid_label: 0}
+    epoch-03: {exact_match: true, parse_error: 0, invalid_label: 0}
   resolved_reference_rows: 816
   selected_checkpoint: epoch-03
   kind_accuracy: 0.8357843137254902
@@ -125,9 +129,12 @@ repro:
 | **`epoch-03`** | **83.58%** | **72.07%** | **67.03%** | **39.47%** | **68.75%** | **60.36%** | **63.92%** | **0** | **0** | **23** |
 
 - 全 3 epoch とも `finish_reason=stop` が 848/848 件、形式エラー・ラベル違反は 0 件だった。
+- 親 #2750 は `epoch-01`、`epoch-02`、`epoch-03` の保存済み `raw.jsonl` をそれぞれ `src.tasks.event_vlm.evaluation.scoring.score(read_raw(...))` で厳格に再採点した。保存済み `metrics.json` と各 epoch で完全一致した（`exact_match=True`、`parse_error=0`、`invalid_label=0`）。
 - 最良の `epoch-03` は基準 [#3585](000042-run-i3585-m2-a1-nonthinking-tool-val848.md) `epoch-03`（大分類精度 82.60%・macro-F1 67.14%、詳細分類精度 66.79%・macro-F1 36.94%）を **全 4 全体指標で上回った**（大分類精度 +0.98 pt、大分類 macro-F1 +4.93 pt、詳細分類精度 +0.25 pt、詳細分類 macro-F1 +2.52 pt）。
 - クラス別の詳細 F1（`epoch-03`）は `serve_overhead` 89.39%、`bounce` 81.64%、`groundstroke_forehand` 60.33%、`net_fault` 57.14%、`groundstroke_backhand` 44.88%、`smash` 28.57%、`volley_forehand` 25.00%、`volley_backhand` 7.69%、`net_in` / `service_let`（各 support 2）は 0.00% であり、特に `net_fault` とボレー・スマッシュ帯の底上げが大分類・詳細 macro-F1 改善に寄与した。一方 `upstream_pred` の詳細精度は基準（68.04%）より低い（63.92%）が、詳細 macro-F1 は基準（28.84%）から 41.15% へ大きく上昇した。
 
 ## 比較と位置づけ
 
 単一 seed の val 評価であり、test 分割は未使用。基準との詳細な統合比較と pass@16・DB QA との整合は [group-i3696-m2-mixed-sft-vs-baseline](000048-group-i3696-m2-mixed-sft-vs-baseline.md) にまとめる（本ノード単体では `summary_impact: none`）。
+
+副次評価の DB QA は、#3668 / PR #3695 で確定した `db_qa.v2` の `val.jsonl` 419 問を #3696 の受入対象とする。 [受入対象の合意記録](https://github.com/Motoki0705/tennis-lab/issues/3696#issuecomment-7592447332)
