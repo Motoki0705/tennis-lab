@@ -1,0 +1,72 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "dcd830a579fb12442d708b51f912e472afae12456ea507a41d8938498c8ad39e",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/3911"
+        }
+      ],
+      "evaluation": "request_changes",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "4f3763a0a6b644db8131a7debbe10e63",
+          "instruction": "Execute parent.merge-continue",
+          "operation": "resume",
+          "summary": "parent.merge-continue",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/3911, https://github.com/Motoki0705/tennis-lab/pull/4284"
+        }
+      ],
+      "reason": "PR #4284 B1 (confirm_fix) — 回答欄に終了状態に応じた通知が出て、表示文は次のターンの履歴から外れる。GPU で出力上限 8 token（行 4・5）と 4,096 token（行 3）の打ち切りが「出力上限（4,096 token）に達しました。最終回答が生成されませんでした。」として表示・記録された。\nPR #4284 B2 (request_fix) — 出力上限の設定項目と、8,192 token を超える予約の生成前拒否は GPU で確認できた（video-budget-rejection passed）。サンプルの自由会話も、思考ありの既定（4,096）で 881 token の回答に届いた。残る不足は、自分の動画の経路で、思考ありの既定で回答に届くことの実機の証拠。gpu-review-a462 の video-default は合成のコート動画で、M2 未学習が「テニスかバドミントンか」と 15,953 文字考え続け、4,096 token で打ち切られた。これはモデルの振る舞いで、合成動画は人間の利用（実写のテニス動画）を代表しない。実写のテニス動画で確認し直すこと。例えば、登録済みの Web A1 か明治の元動画から数秒を切り出した H.264 MP4 を使う。M2 の4モデルのうち少なくとも M2 未学習と A1 SFT について、思考ありの既定で最終回答に届くかを記録する。届かない例が多ければ、既定の出力上限を見直す。例えば上限 8,192 から入力を引いた残りを既定にする方法がある。その場合は待ち時間の目安も記録すること。それでも考え続けて上限に達するターンは、B1 の通知が出ればよく、テストで最終回答を必須にしない。テストの判定を変える場合は、その理由を PR に書くこと。\nPR #4284 B3 (confirm_fix) — 動画の設定画面に「適用する思考（プリセット）あり/なし」と推奨値の説明「思考 あり · temperature 1 …」が出る。[local path] の後の設定には「各列の比較時の思考の有無を引き継ぎます」と、空欄時の出力予約の決まりが出る。\nPR #4284 B4 (confirm_fix) — 映像の開始 0.5 秒・音声 0 秒の H.264 MP4 で、画面の 1.000000 秒・フレーム 5/16 と、計画で選ばれるイベントのフレーム（index 4、入力内 0.375 秒）が一致した。\nPR #4284 B5 (confirm_fix) — 旧動画チャットでは、保存済みの出力上限と presence_penalty 0 を復元するようにした。変更していない設定を「生成条件の変更」と誤判定しない。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "7ecb3291d33246a6a9b0d0ea71232610",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.merge-continue; artifact=operation judgement; content_sha256=4d7128c422c8ca47b1a62bffb37dffae194c66bcd98b3497a46f570bb6276a27; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "1892a5da94ac4e2590c826d5d24bdf15",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "f23dbc4992f044adb4e71d8f3ba311e6",
+      "delegation": null,
+      "issue": null,
+      "parent": 3911,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-10T18:53:04.378679+00:00"
+      },
+      "recorded_at": "2026-12-10T18:53:04.378699+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {
+      "posix": 1
+    },
+    "replacements": 1,
+    "version": 2
+  }
+}
