@@ -2,7 +2,7 @@
 id: run-i4181-match-ball-sol62
 type: run
 task: tennis_scene
-sequence: 233
+sequence: 237
 recorded_at: '2026-12-10'
 title: GPT-6.2 Solのボール注釈で試合を再構成する3クリップ検証
 issue: 4181
@@ -62,4 +62,4 @@ repro:
 
 `gpt-6.2-sol` の `max` で、連続する3クリップを元動画から1回で処理した。公開目録と終了原因の保存が完了し、入口は終了値3でレビュー待ちに入った。Codex は各クリップで初回の試行に成功した。ボール3Dの有効フレーム数はクリップ順に 263, 540, 972。公開したボール位置の SHA-256 はコート向きと3Dシーンの来歴の両方に一致した。 [段・イベント・来歴の実測値](../../runs/run-i4181-match-ball-sol62/evidence.json)
 
-この記録は試合入口の所要と出力の比較に使う。次の注釈モデルの採否は比較映像を人が確認して決める。 [比較と再現手順](000235-group-i4181-match-ball-annotation.md)
+初回の所要と出力は、読み取り境界の不備を調べる診断記録として残す。モデル比較には再実行の注釈を使う。 [Solの隔離版](000240-run-i4181-match-ball-sol62-isolated.md)

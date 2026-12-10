@@ -871,6 +871,10 @@
     "d38c8d3bc2e541b26cdc3517943e9e64953108bb",
     "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
   ],
+  "comparison_input": {
+    "eligible": false,
+    "reason": "The initial annotation worker could read existing host artifacts."
+  },
   "court_side": {
     "match_001/clip_000": {
       "reference_camera": "cam0",
