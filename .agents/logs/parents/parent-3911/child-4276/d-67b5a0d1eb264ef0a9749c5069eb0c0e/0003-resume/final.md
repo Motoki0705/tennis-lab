@@ -1,0 +1,5 @@
+初回の GPU 検証は、vLLM が重みを読み込んだ後、起動待ちの上限240秒に達して終了しました。実推論は0件です。 [起動ログ](https://github.com/Motoki0705/tennis-lab/blob/74c1c68b54b42fcd58696ae6864361222d9bb7a9/outputs/event_vlm/serving/issue-4276/gpu-74c1/engine.log)
+
+同じ HEAD `74c1c68b` と GPU 利用上限で再試行を開始しました。起動待ちを420秒に延ばし、Open WebUI の起動と並行させました。キュー上の終了見込みは **12月11日 02:36 JST 頃**です。初回の結果と再試行の条件を PR に追記しました。 [PR #4284](https://github.com/Motoki0705/tennis-lab/pull/4284)
+
+PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"queue","job_ids":["0-8203076553078594850_2026-12-10T17-24-06-921405149Z_1725424_i4276-openwebui-acceptance-retry.job"]},"pr":4284,"head":"74c1c68b54b42fcd58696ae6864361222d9bb7a9","verification":[{"status":"passed","summary":"Event VLM 483件、pre-commit、push前規約テスト272件が通過。新規・更新済みOpen WebUIの画面と代替応答での履歴照合を確認済み"},{"status":"failed","summary":"初回GPU検証はvLLM起動待ち240秒で終了。実推論0件"},{"status":"not_run","summary":"同じHEADでGPU検証を再試行中。各生成条件、動画とサンプルの追質問、golden-a1 8件の結果待ち"}]}
