@@ -1,0 +1,79 @@
+{
+  "record": {
+    "data": {
+      "action_id": "9c09cb642a1e41828ce32fcebf0827f9",
+      "auxiliary": {
+        "effective_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "elapsed_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "selected_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "usage": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "wait_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        }
+      },
+      "changes": {
+        "code": "unconfirmed",
+        "conditions": "unconfirmed",
+        "instruction": "unconfirmed",
+        "requirements": "unconfirmed",
+        "verified_scope": "unconfirmed"
+      },
+      "evidence": [
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=parent.create-child; artifact=command response; content_sha256=8e6170203249f99dc83819238804349bfc762732095e072328265c397a78aca3; private evidence"
+        }
+      ],
+      "final_report": {
+        "reason": "not a final-report observation",
+        "status": "unavailable"
+      },
+      "observer": "machine",
+      "previous_result_id": null,
+      "repeat": null,
+      "status": "success",
+      "summary": "parent.create-child: success; {\n  \"child\": 4221,\n  \"progress\": {\n    \"4066\": \"completed\",\n    \"4067\": \"completed\",\n    \"4068\": \"completed\",\n    \"4069\": \"completed\",\n    \"4221\": \"continue\"\n  }\n}",
+      "verifies": []
+    },
+    "id": "248662da6a6741a787c518458769a6d0",
+    "kind": "result",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "69503c89b1ac47a3b4fe81ebd58aee20",
+      "delegation": null,
+      "issue": null,
+      "parent": 3911,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-10T04:51:28.168802+00:00"
+      },
+      "recorded_at": "2026-12-10T04:51:28.168821+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}
