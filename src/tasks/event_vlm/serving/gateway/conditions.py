@@ -18,6 +18,7 @@ from src.tasks.event_vlm.schema import Nonempty, Record
 
 from ..engine.profile import PROFILES, ModelProfile
 from .samples import A1_DATASET, SampleRef
+from .video_input import Upload
 
 Temperature = Annotated[float, Field(ge=0, le=2)]
 TopP = Annotated[float, Field(gt=0, le=1)]
@@ -66,6 +67,7 @@ class ChatRequest(Record):
     n: Literal[1] = 1
     tennis_lab: Options = Field(default_factory=Options)
     tennis_lab_trace: bool = False
+    tennis_lab_video: Upload | None = None
     max_completion_tokens: OutputTokens | None = None
     max_tokens: OutputTokens | None = None
     temperature: Temperature | None = None
@@ -190,3 +192,22 @@ def resolve(
             "db-qa-constrained-greedy" if is_contact else "db-qa-evaluation-greedy"
         ), condition
     return profile.a1_condition, condition
+
+
+def resolve_video(
+    request: ChatRequest, *, training: bool, profile: ModelProfile | None = None
+) -> tuple[str, Condition]:
+    upload = request.tennis_lab_video
+    assert upload is not None and upload.settings is not None
+    overrides = request.overrides()
+    if overrides.keys() & {"answer_format", "show_upstream_kind", "enable_thinking"}:
+        raise ValueError("プロンプトの種別と思考は動画の入力設定で指定してください。")
+    if upload.settings.enable_thinking is not None:
+        overrides["enable_thinking"] = upload.settings.enable_thinking
+    return resolve(
+        request.model,
+        qa=False,
+        is_contact=training,
+        overrides={"temperature": 0.0, "top_p": 1.0, "top_k": 0, **overrides},
+        profile=profile,
+    )

@@ -15,6 +15,7 @@ from tempfile import TemporaryDirectory
 from typing import Annotated, Literal
 
 import av
+from av.video.frame import VideoFrame
 from PIL import Image, ImageDraw, ImageFont
 from pydantic import Field
 
@@ -82,23 +83,23 @@ def presentation_span(
     )
 
 
-def _sample_presentation(
+def sample_presentation_frames(
     clock: PresentationClock,
     target: int,
-    start: int,
-    stop: int,
-    settings: InputSettings,
+    before_s: float | Fraction,
+    after_s: float | Fraction,
+    fps: Ratio,
 ) -> tuple[int, ...]:
+    """Select native PTS nearest a grid anchored at the target frame."""
     anchor = clock.pts(target)
-    rate = Fraction(*settings.sample_fps)
+    rate = Fraction(*fps)
     base = Fraction(*clock.time_base)
     step = 1 / (base * rate)
-    first = max(
-        Fraction(clock.first_pts - anchor), -Fraction(str(settings.before_s)) / base
-    )
-    last = min(
-        Fraction(clock.frame_pts[-1] - anchor), Fraction(str(settings.after_s)) / base
-    )
+    before, after = Fraction(str(before_s)) / base, Fraction(str(after_s)) / base
+    start = bisect_left(clock.frame_pts, anchor - before)
+    stop = bisect_right(clock.frame_pts, anchor + after)
+    first = max(Fraction(clock.first_pts - anchor), -before)
+    last = min(Fraction(clock.frame_pts[-1] - anchor), after)
     selected = set()
     for index in range(math.ceil(first / step), math.floor(last / step) + 1):
         wanted = anchor + index * step
@@ -193,7 +194,9 @@ def derive_input(window: Window, settings: InputSettings) -> InputPlan:
             window,
             settings,
             views,
-            _sample_presentation(clock, target, start, stop, settings),
+            sample_presentation_frames(
+                clock, target, settings.before_s, settings.after_s, settings.sample_fps
+            ),
         )
     start, stop = bounded_span(
         target,
@@ -322,6 +325,11 @@ class ModelFrame:
     images: tuple[Image.Image, ...]
 
 
+def model_image(frame: VideoFrame, size: Size | None) -> Image.Image:
+    image = frame.to_image()
+    return image.resize(size, Image.Resampling.BILINEAR) if size is not None else image
+
+
 def iter_model_frames(
     plan: InputPlan, dataset: Path
 ) -> Generator[ModelFrame, None, None]:
@@ -343,12 +351,7 @@ def iter_model_frames(
         for source_frame, frames in zip(
             plan.source_frames, zip(*decoders, strict=True), strict=True
         ):
-            pictures = tuple(frame.to_image() for frame in frames)
-            if plan.settings.size is not None:
-                pictures = tuple(
-                    image.resize(plan.settings.size, Image.Resampling.BILINEAR)
-                    for image in pictures
-                )
+            pictures = tuple(model_image(frame, plan.settings.size) for frame in frames)
             yield ModelFrame(source_frame, plan.relative_time(source_frame), pictures)
         for path, version in assets:
             if file_version(path) != version:

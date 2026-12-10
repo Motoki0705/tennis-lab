@@ -148,12 +148,12 @@ def _live_models(config: GatewayConfig, registry: Registry) -> dict[str, LiveMod
         if model_id not in profiles:
             raise ValueError(f"No serving profile for {model_id}")
         profile = profiles[model_id]
-        description = model_provenance(
+        card = model_provenance(
             registry,
             model_id,
             knowledge_root=config.knowledge_root,
             checkpoint_root=config.checkpoint_root,
-        ).description
+        )
         weights: dict[str, tuple[WeightPin, ...]] = {
             format: (pin,)
             for format in profile.formats
@@ -166,7 +166,24 @@ def _live_models(config: GatewayConfig, registry: Registry) -> dict[str, LiveMod
                 *weights.get("lora-training-base", ()),
                 base,
             )
-        models[model_id] = LiveModel(description, weights, profile)
+        models[model_id] = LiveModel(
+            card.description,
+            weights,
+            profile,
+            {
+                "base": card.base,
+                "method": card.method,
+                "data": card.data,
+                "checkpoint": {
+                    key: value
+                    for key, value in card.checkpoint.items()
+                    if key not in {"files", "config", "progress"}
+                },
+                "training": card.training.node_id if card.training else None,
+                "validation": [node.node_id for node in card.validation],
+                "knowledge_status": card.knowledge_status,
+            },
+        )
     return models
 
 

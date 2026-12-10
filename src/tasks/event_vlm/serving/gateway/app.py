@@ -1,4 +1,4 @@
-"""OpenAI-compatible local chat over fixed dataset samples and saved predictions."""
+"""OpenAI-compatible local chat for dataset comparisons and uploaded videos."""
 
 from __future__ import annotations
 
@@ -39,17 +39,25 @@ from src.tasks.event_vlm.evaluation.scoring import (
     _parse_row,
     parse_prediction,
 )
-from src.tasks.event_vlm.schema import ContactLabel
+from src.tasks.event_vlm.evaluation.vllm_video import video_part
+from src.tasks.event_vlm.schema import ContactLabel, Sha256
 
 from ..engine.launch import EngineLease
-from ..engine.profile import ModelProfile, WeightPin
+from ..engine.profile import PROFILES, ModelProfile, WeightPin
 from ..ui_plugins.comparison import PICKER_COMMAND
+from ..video_chat import (
+    VIDEO_COMMAND,
+    VIDEO_MODELS,
+    VIDEO_SETTINGS_PATH,
+    VIDEO_UNSUPPORTED,
+)
 from . import engine
-from .conditions import ChatRequest, resolve
+from .conditions import ChatRequest, resolve, resolve_video
 from .media import store_previews
 from .picker import SamplePicker
 from .replay import Replay
 from .samples import DatasetUnavailableError, DbQaRelease, Samples
+from .video_input import CAMERAS, VideoSettings, VideoUploads
 
 
 @dataclass(frozen=True)
@@ -57,6 +65,7 @@ class LiveModel:
     summary: str
     weights: Mapping[str, tuple[WeightPin, ...]]
     profile: ModelProfile | None = None
+    provenance: Mapping[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -169,14 +178,11 @@ def _error(message: str, code: str, status: int) -> JSONResponse:
     )
 
 
-def _picker_response(
-    envelope: dict[str, Any], stream: bool, url: str
+def _embed_response(
+    envelope: dict[str, Any], stream: bool, event: str, url: str, notice: str
 ) -> JSONResponse | StreamingResponse:
-    metadata = {**envelope, "tennis_lab_picker": url}
-    message = {
-        "role": "assistant",
-        "content": "選択画面でイベントを選ぶと、このチャットで比較できます。",
-    }
+    metadata = {**envelope, event: url}
+    message = {"role": "assistant", "content": notice}
     if stream:
 
         async def events() -> AsyncIterator[str]:
@@ -231,6 +237,38 @@ def _display(metadata: dict[str, Any]) -> str:
     )
 
 
+def _video_messages(request: ChatRequest) -> tuple[list[dict[str, Any]], int]:
+    messages: list[dict[str, Any]] = []
+    start = 0
+    for index, message in enumerate(request.messages):
+        if message.role == "system" and index == 0:
+            start = 1
+        elif message.role != ("assistant" if (index - start) % 2 else "user"):
+            raise ValueError("動画の会話履歴は質問と回答を順番に含めてください。")
+        if not isinstance(message.content, str) or (
+            message.role != "assistant" and not message.content.strip()
+        ):
+            raise ValueError("動画の会話にはテキストの質問と回答を入力してください。")
+        messages.append(
+            {
+                "role": message.role,
+                "content": [{"type": "text", "text": message.content}],
+            }
+        )
+    if messages[-1]["role"] != "user":
+        raise ValueError("会話の末尾に質問を入力してください。")
+    return messages, start
+
+
+def _video_answer(completion: Completion) -> str:
+    answer = _answer(completion)
+    try:
+        parsed: str = parse_contact_tool(answer)
+        return parsed
+    except ContactToolError:
+        return answer
+
+
 def create_app(
     samples: Samples,
     models: Mapping[str, LiveModel],
@@ -248,6 +286,7 @@ def create_app(
     preview_root.mkdir(parents=True, exist_ok=True)
     journal_path.parent.mkdir(parents=True, exist_ok=True)
     journal = Journal(journal_path, Lock())
+    uploads = VideoUploads()
     app = FastAPI(
         title="Tennis Lab Event VLM", docs_url=None, redoc_url=None, openapi_url=None
     )
@@ -286,6 +325,25 @@ def create_app(
         except (OSError, ValueError) as exc:
             return _error(str(exc), "dataset_unavailable", 503)
 
+    @app.get(VIDEO_SETTINGS_PATH + "/{digest}", response_model=None)  # type: ignore[untyped-decorator]
+    def video_settings(digest: Sha256) -> HTMLResponse:
+        try:
+            return HTMLResponse(uploads.page(digest))
+        except ValueError as exc:
+            return HTMLResponse(str(exc), status_code=404)
+
+    @app.post(VIDEO_SETTINGS_PATH + "/{digest}/draft", response_model=None)  # type: ignore[untyped-decorator]
+    async def video_draft(digest: Sha256, request: Request) -> JSONResponse:
+        headers = {"Access-Control-Allow-Origin": "null"}
+        try:
+            settings = VideoSettings.model_validate_json(await request.body())
+            result = await run_in_threadpool(uploads.draft, digest, settings)
+        except ValueError as exc:
+            return JSONResponse(
+                {"error": {"message": str(exc)}}, status_code=400, headers=headers
+            )
+        return JSONResponse(result, headers=headers)
+
     @app.exception_handler(RequestValidationError)  # type: ignore[untyped-decorator]
     def invalid_request(_request: Request, exc: RequestValidationError) -> JSONResponse:
         body = exc.body if isinstance(exc.body, dict) else {}
@@ -318,51 +376,128 @@ def create_app(
         def record(**fields: Any) -> None:
             journal.write({**log, **fields, "seconds": time.perf_counter() - started})
 
+        is_video = request.tennis_lab_video is not None
         try:
-            if request.messages[-1].command().strip() == PICKER_COMMAND:
-                if picker is None or (model not in models and model not in replays):
-                    return _error("Unknown model or A1 sample picker", "not_found", 404)
-                return _picker_response(
-                    envelope, request.stream, f"{url}{PICKER_COMMAND}"
-                )
-            ref = request.sample()
-            log.update(ref.model_dump(mode="json"))
-            overrides = request.overrides()
-            replay = replays.get(model)
             saved = None
             lease = None
             condition = None
             db_qa_media = None
-            if replay is not None:
-                if overrides:
-                    raise ValueError("A saved evaluation run has fixed conditions")
-                saved = replay.get(ref)
-                label = saved.generation.answer_format
-                show_upstream_kind = saved.show_upstream_kind
-                condition_name = f"evaluation-replay/{replay.run_id}"
-                weight_sha = saved.model_files_sha256
-                route = "replay"
-            else:
+            prepared = None
+            body: dict[str, Any] = {}
+            prompt_ids: list[int] = []
+            details: dict[str, Any]
+            if (upload := request.tennis_lab_video) is not None:
+                if model not in VIDEO_MODELS:
+                    raise ValueError(VIDEO_UNSUPPORTED)
                 live = models[model]
-                dataset, row = await run_in_threadpool(samples.get, ref)
-                lease = engine.lease_for(lease_path, model, live.weights)
-                answer = getattr(row, "answer", None)
-                condition_name, condition = resolve(
-                    model,
-                    qa=answer is not None,
-                    is_contact=answer is None or answer.answer_type == "contact_a1",
-                    overrides=overrides,
-                    profile=live.profile,
+                log["route"] = "video_chat"
+                if upload.settings is None:
+                    if request.messages[-1].command().strip() != VIDEO_COMMAND:
+                        raise ValueError(
+                            "動画の入力設定がありません。/video で設定してください。"
+                        )
+                    digest = await run_in_threadpool(uploads.register, upload)
+                    return _embed_response(
+                        envelope,
+                        request.stream,
+                        "tennis_lab_video_settings",
+                        f"{url}{VIDEO_SETTINGS_PATH}/{digest}",
+                        "動画の入力設定を選んで、質問を入力欄に反映できます。",
+                    )
+                messages, first_user = _video_messages(request)
+                digest, video_plan, videos = await run_in_threadpool(
+                    uploads.prepare, upload
                 )
-                if isinstance(dataset, DbQaRelease):
-                    db_qa_media = dataset.media_for(ref.split)
-                    if db_qa_media.source == "raw-mp4":
-                        condition_name += "/db-qa-raw-mp4"
-                    log["input_media"] = db_qa_media.source
+                training = (
+                    first_user == len(messages) - 1
+                    and video_plan.draft == messages[first_user]["content"][0]["text"]
+                )
+                condition_name, condition = resolve_video(
+                    request, training=training, profile=live.profile
+                )
+                lease = engine.lease_for(lease_path, model, live.weights)
+                video = await run_in_threadpool(video_part, videos[0])
+                messages[first_user]["content"].insert(0, video)
+                body = condition.request_body(model, digest, messages)
                 label = condition.answer_format
-                show_upstream_kind = condition.show_upstream_kind
                 weight_sha = lease.weights[model]
-                route = "sample"
+                route = "video_chat"
+                camera_ids, layout = CAMERAS, "separate"
+                details = {
+                    "video_sha256": digest,
+                    "input_settings": video_plan.info(),
+                    "prompt_type": "training" if training else "free",
+                    "provenance": dict(
+                        live.provenance or {"description": live.summary}
+                    ),
+                }
+                log.update(details)
+            elif request.messages[-1].command().strip() == PICKER_COMMAND:
+                if picker is None or (model not in models and model not in replays):
+                    return _error("Unknown model or A1 sample picker", "not_found", 404)
+                return _embed_response(
+                    envelope,
+                    request.stream,
+                    "tennis_lab_picker",
+                    f"{url}{PICKER_COMMAND}",
+                    "選択画面でイベントを選ぶと、このチャットで比較できます。",
+                )
+            else:
+                ref = request.sample()
+                log.update(ref.model_dump(mode="json"))
+                overrides = request.overrides()
+                replay = replays.get(model)
+                if replay is not None:
+                    if overrides:
+                        raise ValueError("A saved evaluation run has fixed conditions")
+                    saved = replay.get(ref)
+                    label = saved.generation.answer_format
+                    show_upstream_kind = saved.show_upstream_kind
+                    condition_name = f"evaluation-replay/{replay.run_id}"
+                    weight_sha = saved.model_files_sha256
+                    route = "replay"
+                else:
+                    live = models[model]
+                    dataset, row = await run_in_threadpool(samples.get, ref)
+                    lease = engine.lease_for(lease_path, model, live.weights)
+                    answer = getattr(row, "answer", None)
+                    condition_name, condition = resolve(
+                        model,
+                        qa=answer is not None,
+                        is_contact=answer is None or answer.answer_type == "contact_a1",
+                        overrides=overrides,
+                        profile=live.profile,
+                    )
+                    if isinstance(dataset, DbQaRelease):
+                        db_qa_media = dataset.media_for(ref.split)
+                        if db_qa_media.source == "raw-mp4":
+                            condition_name += "/db-qa-raw-mp4"
+                        log["input_media"] = db_qa_media.source
+                    label = condition.answer_format
+                    show_upstream_kind = condition.show_upstream_kind
+                    weight_sha = lease.weights[model]
+                    route = "sample"
+                prepared = await run_in_threadpool(
+                    samples.prepare,
+                    ref,
+                    answer_format=label,
+                    show_upstream_kind=show_upstream_kind,
+                    replay=saved,
+                )
+                if condition is not None:
+                    messages = await run_in_threadpool(prepared.video_messages)
+                    body = condition.request_body(model, ref.sample_id, messages)
+                videos, camera_ids, layout = (
+                    prepared.videos,
+                    prepared.camera_ids,
+                    prepared.layout,
+                )
+                details = {
+                    **ref.model_dump(mode="json"),
+                    "input_sha256": prepared.input_sha256,
+                    "question_sha256": prepared.question_sha256,
+                    "origin": prepared.origin,
+                }
             if weight_sha is None:
                 raise ValueError("The run did not record a weight SHA-256")
             weight_format = lease.weight_format if lease is not None else "replay"
@@ -372,47 +507,31 @@ def create_app(
                 weight_sha256=weight_sha,
                 weight_format=weight_format,
             )
-            prepared = await run_in_threadpool(
-                samples.prepare,
-                ref,
-                answer_format=label,
-                show_upstream_kind=show_upstream_kind,
-                replay=saved,
+            settings = (
+                condition.model_dump(mode="json")
+                if condition is not None
+                else saved.generation.model_dump(mode="json")
+                if saved
+                else {}
             )
-            body: dict[str, Any] = {}
-            prompt_ids: list[int] = []
+            log["settings"] = settings
             if condition is not None and lease is not None:
-                messages = await run_in_threadpool(prepared.video_messages)
-                body = condition.request_body(model, ref.sample_id, messages)
                 async with client_factory(lease) as client:
                     prompt_ids = await engine.preflight(client, lease, body, condition)
             names = await run_in_threadpool(
-                store_previews,
-                preview_root,
-                prepared.videos,
-                prepared.camera_ids,
-                prepared.layout,
+                store_previews, preview_root, videos, camera_ids, layout
             )
             metadata: dict[str, Any] = {
                 "model_id": model,
-                **ref.model_dump(mode="json"),
+                **details,
                 "route": route,
                 "weight_sha256": weight_sha,
                 "weight_format": weight_format,
                 "condition": condition_name,
-                "settings": (
-                    condition.model_dump(mode="json")
-                    if condition is not None
-                    else saved.generation.model_dump(mode="json")
-                    if saved
-                    else {}
-                ),
-                "input_sha256": prepared.input_sha256,
-                "question_sha256": prepared.question_sha256,
-                "origin": prepared.origin,
-                "layout": prepared.layout,
-                "views": len(prepared.camera_ids),
-                "camera_ids": list(prepared.camera_ids),
+                "settings": settings,
+                "layout": layout,
+                "views": len(camera_ids),
+                "camera_ids": list(camera_ids),
                 "videos": [f"{url}/media/{name}" for name in names],
             }
             if lease is not None:
@@ -423,15 +542,20 @@ def create_app(
                 )
             if db_qa_media is not None:
                 metadata["input_media"] = db_qa_media.source
-            log["settings"] = metadata["settings"]
         except KeyError as exc:
             record(error="not_found")
             return _error(
                 f"Unknown model, dataset, or sample ({exc})", "not_found", 404
             )
         except engine.TokenLimitError as exc:
-            record(error=str(exc))
-            return _error(str(exc), "context_length_exceeded", 400)
+            detail = str(exc)
+            if is_video:
+                detail = (
+                    f"{PROFILES.runtime.max_model_len:,} token の上限を超えました。{detail} "
+                    "質問を短くするか出力上限を下げてください。動画の設定を小さくするには新しい会話を開いてください。"
+                )
+            record(error=detail)
+            return _error(detail, "context_length_exceeded", 400)
         except DatasetUnavailableError as exc:
             record(error=str(exc))
             return _error(str(exc), "dataset_unavailable", 503)
@@ -443,6 +567,22 @@ def create_app(
             return _error(str(exc), "invalid_request", 400)
 
         def finish(completion: Completion, usage: dict[str, Any]) -> str:
+            if is_video:
+                assert lease is not None
+                metadata["prompt_tokens"] = len(prompt_ids)
+                record(
+                    output={**metadata, "raw": asdict(completion)},
+                    usage=usage,
+                    messages=_trace_messages(body["messages"]),
+                    prompt_token_ids_sha256=hashlib.sha256(
+                        json.dumps(prompt_ids).encode()
+                    ).hexdigest(),
+                    tools=body.get("tools"),
+                    chat_template_kwargs=body["chat_template_kwargs"],
+                    template_sha256=lease.template_sha256,
+                )
+                return _video_answer(completion) if label == "tool_call" else ""
+            assert prepared is not None
             prediction, value, reference, correct = _evaluate(
                 completion, prepared.reference, label
             )
