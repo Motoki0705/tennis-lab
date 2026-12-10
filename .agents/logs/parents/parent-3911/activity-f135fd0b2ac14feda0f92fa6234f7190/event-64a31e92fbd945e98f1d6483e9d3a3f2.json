@@ -1,0 +1,70 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "dcd830a579fb12442d708b51f912e472afae12456ea507a41d8938498c8ad39e",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/3911"
+        }
+      ],
+      "evaluation": "adopt",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "4accad72adc34f9fa27d9e48bc66fcb5",
+          "instruction": "Execute parent.merge-continue",
+          "operation": "resume",
+          "summary": "parent.merge-continue",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/3911, https://github.com/Motoki0705/tennis-lab/pull/4284"
+        }
+      ],
+      "reason": "PR #4284 B2 (confirm_fix) — 修正は a462d818 に入っている（出力上限の設定、思考ありの既定 4,096 token、出力予約を含む 8,192 token の事前拒否）。親が求めた実写の証拠は、同じ HEAD の GPU 実行（gpu-review-real-tennis-gateway-a462）で揃った。Web A1 の e010・e008 の実写を3秒の H.264 MP4 にして添付した。M2 未学習と A1 SFT の4件すべてが既定のまま finish_reason=stop で最終回答に届いた（810〜2,920 token、21〜66秒）。既定の 4,096 は維持でよい。合成動画で考え続けて上限に達する場合は、B1 の通知が出る。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "d473548189cc41c48afc1571b6875221",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.merge-continue; artifact=operation judgement; content_sha256=9b74d5693a825173085f646e3789e854f48f067d0ca2beb93c3fe5fd1fc6ad4a; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "64a31e92fbd945e98f1d6483e9d3a3f2",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "f135fd0b2ac14feda0f92fa6234f7190",
+      "delegation": null,
+      "issue": null,
+      "parent": 3911,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-10T19:21:13.130834+00:00"
+      },
+      "recorded_at": "2026-12-10T19:21:13.130855+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}
