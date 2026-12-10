@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import asdict
+from multiprocessing import get_context
 from pathlib import Path
 from typing import Any
 
@@ -76,7 +77,9 @@ def build_video_drift(base: VideoCourtArtifact, sources: tuple[ClipSource, ...],
     if workers == 1:
         frames = list(map(_measure, jobs))
     else:
-        with ProcessPoolExecutor(max_workers=workers) as pool:
+        # OpenCV keeps native threads after the common-court fit. Forking
+        # that process can deadlock at the worker's first OpenCV call.
+        with ProcessPoolExecutor(max_workers=workers, mp_context=get_context('spawn')) as pool:
             frames = list(pool.map(_measure, jobs))
     if any(dual_sha256(path) != digest for path, digest in inputs.items()):
         raise ValueError('Drift source inputs changed during measurement')

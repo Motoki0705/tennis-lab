@@ -3,20 +3,19 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from fractions import Fraction
 from typing import Annotated, Literal, Protocol, Self, TypeVar, cast
 
-from pydantic import ConfigDict, Field
+from pydantic import Field
 
+from src.tasks.ball_detection.video_identity import BallTarget as BallTarget
+from src.tasks.ball_detection.video_identity import TargetSemantics as TargetSemantics
+from src.tasks.ball_detection.video_identity import VideoDocument as _VideoDocument
+from src.tasks.ball_detection.video_identity import VideoIdentity as VideoIdentity
 from src.tasks.base.annotation.contracts import (
-    Digest,
-    Document,
     FrameRange,
-    Identifier,
     after_validator,
 )
 
-TargetSemantics = Literal["active_ball"]
 BallState = Literal[
     "in_frame", "out_of_frame", "no_active_ball", "unknown", "unprocessed"
 ]
@@ -31,50 +30,6 @@ class _Validator(Protocol):
 
 
 _after = cast(_Validator, after_validator)
-
-
-class _VideoDocument(Document):
-    # Editing code can use model_copy(), which deliberately bypasses validation.
-    # Revalidate nested instances as well as JSON at this public contract boundary.
-    model_config = ConfigDict(revalidate_instances="always")
-
-
-class VideoIdentity(_VideoDocument):
-    """Original bytes and native decoding metadata, independent of a live path."""
-
-    recording_id: str = Field(min_length=1)
-    camera_id: Identifier
-    file_name: str = Field(min_length=1)
-    media_sha256: Digest
-    size_bytes: int = Field(gt=0)
-    width: int = Field(gt=0)
-    height: int = Field(gt=0)
-    frame_count: int = Field(gt=0)
-    time_base: str
-    nominal_fps: str
-    rotation: Literal[0] = 0
-
-    @_after
-    def timing(self) -> Self:
-        try:
-            time_base = Fraction(self.time_base)
-            fps = Fraction(self.nominal_fps)
-        except (ValueError, ZeroDivisionError) as error:
-            raise ValueError(
-                "time_base and nominal_fps must be positive rationals"
-            ) from error
-        if time_base <= 0 or fps <= 0:
-            raise ValueError("time_base and nominal_fps must be positive rationals")
-        if not self.recording_id.strip() or not self.file_name.strip():
-            raise ValueError("recording_id and file_name must not be blank")
-        return self
-
-
-class BallTarget(_VideoDocument):
-    # Required even on JSON input: never infer active-ball semantics from v2.
-    target_semantics: TargetSemantics
-    label: Literal["tennis_ball"] = "tennis_ball"
-    track_id: Identifier
 
 
 class FrameIdentity(_VideoDocument):

@@ -414,8 +414,8 @@ _NON_HYDRA_BOUNDARY_BINDINGS: Mapping[str, tuple[str, str]] = {
         "tennis_scene.setup_installation",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
     ),
-    "src.tennis_scene.scripts.import_external_ball": (
-        "tennis_scene.external_ball_import",
+    "src.tennis_scene.match_pipeline.__main__": (
+        "tennis_scene.match_pipeline",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
     ),
     "src.tasks.ball_refiner_3d.scripts.evaluate": (
@@ -770,9 +770,9 @@ _RUNTIME_BOUNDARIES: tuple[RuntimeBoundary, ...] = (
         optional_policy="scene asset directory and CUDA toolkit are explicit input roots when supplied; bootstrap creates the checkout-scoped log directory",
     ),
     _non_hydra_boundary(
-        "src.tennis_scene.scripts.import_external_ball", "main",
+        "src.tennis_scene.match_pipeline.__main__", "main",
         domain="tennis_scene", executable_module=True,
-        optional_policy="publish requires positions, side store, court store and report; drift store follows the pinned side decision",
+        optional_policy="the source match is read-only and the output match is separate; the external model assets root may be supplied explicitly",
     ),
     _non_hydra_boundary("src.tasks.ball_refiner_3d.scripts.evaluate", "main", domain="ball_refiner_3d", executable_module=True),
     _non_hydra_boundary("src.tasks.ball_refiner_3d.scripts.predict", "main", domain="ball_refiner_3d", executable_module=True),

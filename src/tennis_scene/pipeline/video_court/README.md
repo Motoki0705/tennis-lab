@@ -80,7 +80,7 @@ Pass its artifact to `standard_definition(..., video_court=artifact)` for each
 `ClipExecution` in one `ExecutionPlan`. The orchestrator prepares and binds it for
 single-clip and existing dataset entry points. `run_video_batch` acquires the
 artifact before building its multi-clip plan and binds it to every selected clip.
-The [batch CLI guide](../../README.md#登録済みvideoの一括再構成) documents its configuration.
+The [batch CLI guide](../../README.md#登録済みクリップでのモデル一括評価) documents its configuration.
 
 An unavailable common H remains a failure. A coherent shift above 3px is a
 warning; reliable measured displacement above mean 10px or maximum 25px fails

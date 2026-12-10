@@ -124,22 +124,4 @@ sceneの `metadata.external_ball.status_codes` はcamera × frameの入力ステ
 `status_labels` の添字で表します。採用座標は `ball_vis`、3D欠測理由は
 `ball_rejection_code`（1はview不足、7は幾何solver不成立）で確認できます。
 
-```bash
-.venv/bin/python -m src.tennis_scene.scripts.import_external_ball publish \
-  --match-directory "$MATCH_DIRECTORY" \
-  --side-store "$SIDE_STORE" --side-digest "$SIDE_DIGEST" \
-  --court-store "$COURT_STORE" --drift-store "$DRIFT_STORE" \
-  --report "$REPORT" --clip clip_000 --clip clip_020
-
-.venv/bin/python -m src.tennis_scene.scripts.import_external_ball restore \
-  --match-directory "$MATCH_DIRECTORY" --clip clip_000 --clip clip_020
-```
-
-`--clip` を省略すると動画全件を処理します。参照の切替前に成果物を検証し、
-`updates/external_ball/<scene_assembly ID>.json` に入力の版と切替前後の参照を保存します。
-矛盾したclipは切り替えず、reportへ理由を残して終了コードを1にします。
-切替中は `.scene-pointer-update.json` に復旧用の記録を示し、scene indexとSLCSの読込は復旧手順付きのエラーを返します。
-中断後は同じソースの版で `publish` を再実行するか、上記の `restore` を実行します。
-`restore` は元の参照をバイト単位で戻し、
-元のannotationが無かったclipからは追加したmarkerを除去します。旧版・新版の不変成果物を保持します。
-[Meijiでの実行記録とコマンド](../../../../knowledge/runs/run-meiji-external-ball-20261124/README.md)
+[試合の生成コマンド](../../README.md#試合を追加する) が球の取り込みと採用参照の切り替えを実行します。

@@ -37,6 +37,7 @@ from src.tennis_scene.pipeline.storage.scene_index import (
     read_component_descriptor,
 )
 from src.tennis_scene.pipeline.storage.scene_source import (
+    match_for_scene,
     read_scene_source,
     scene_source_document,
 )
@@ -196,9 +197,13 @@ def track_store(
     *,
     expected_artifact_id: str | None = None,
     observations: Path | None = None,
+    in_match: bool = False,
 ) -> ArtifactRef:
     origin, destination = candidates.resolve(), output.resolve()
-    if origin.is_relative_to(destination) or destination.is_relative_to(origin):
+    if in_match:
+        if origin != destination or observations != destination or match_for_scene(destination) is None:
+            raise ValueError("Embedded tracking requires the match's candidates and observations")
+    elif origin.is_relative_to(destination) or destination.is_relative_to(origin):
         raise ValueError("Tracking requires a separate output clip store")
     source, ref, frame_poses = read_candidate_store(
         origin, expected_artifact_id=expected_artifact_id
@@ -208,7 +213,7 @@ def track_store(
         if config.fragment_integration is None:
             raise ValueError("An observations store requires overlap reassignment")
         root = observations.resolve()
-        if root.is_relative_to(destination) or destination.is_relative_to(root):
+        if not in_match and (root.is_relative_to(destination) or destination.is_relative_to(root)):
             raise ValueError(
                 "Tracking output and original observations must be separate"
             )
@@ -227,7 +232,7 @@ def track_store(
         config=config,
         views=views,
     )
-    return publish_tracks(destination, source, ref, config, tracks, integration)
+    return publish_tracks(destination, source, ref, config, tracks, integration, in_match=in_match)
 
 
 def publish_tracks(
@@ -237,10 +242,14 @@ def publish_tracks(
     config: TrackingConfig,
     tracks: PoseTracks,
     integration: FragmentIntegration | None,
+    *,
+    in_match: bool = False,
 ) -> ArtifactRef:
     """Publish solved tracks against the same revision read by the experiment."""
     store = ClipStore(output, json_value(source))
-    if store.references().keys() - {NODE}:
+    if in_match and store.active(frame_schema.NODE) != ref:
+        raise ValueError("Tracking refers to superseded candidates")
+    if not in_match and store.references().keys() - {NODE}:
         raise ValueError(
             "Tracking output store already contains another recipe's artifacts"
         )
@@ -281,6 +290,6 @@ def publish_tracks(
         schema=SCHEMA,
         version=VERSION,
         identity=identity,
-        dependencies={},
+        dependencies={frame_schema.NODE: ref} if in_match else {},
         provenance=provenance,
     )

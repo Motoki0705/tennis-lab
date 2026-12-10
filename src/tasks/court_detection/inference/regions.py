@@ -7,7 +7,7 @@ Raster evidence remains in the cropped prediction's own coordinate system.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypedDict
 
 import cv2
 import numpy as np
@@ -30,6 +30,8 @@ from src.tasks.court_detection.model_io.contracts import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from src.tasks.court_detection.inference.predictor import CourtPredictor
 
 Region = tuple[int, int, int, int]
@@ -226,6 +228,17 @@ class CourtRegionSelection:
     candidates: tuple[dict[str, object], ...]
 
 
+class LegacyRegionDiagnostic(TypedDict):
+    region_xyxy: list[int]
+    status: str
+    accepted: bool
+    inliers: int
+    inlier_score: float
+    area_ratio: float
+    convex: bool
+    inside_content: bool
+
+
 class CourtRegionUnavailable(ValueError):
     """Executed region search found no supported geometry; model errors differ."""
 
@@ -306,15 +319,15 @@ def select_court_region(
     return CourtRegionSelection(chosen[1], tuple(candidates))
 
 
-def _select_legacy_region(
+def iter_legacy_court_regions(
     predictor: CourtPredictor, image: NDArray[np.uint8], config: CourtRegionSearchConfig,
-) -> CourtRegionSelection:
-    """Original all-visible/inlier gate and confidence ranking, including float32 projection."""
+) -> Iterator[tuple[CourtRegionPrediction, LegacyRegionDiagnostic]]:
+    """Expose each model fit and its standalone gate for shared-court initialization."""
+    if config.acceptance_method != "legacy":
+        raise ValueError("Court candidate collection requires the legacy model gate")
     left, top, right, bottom = image_content_region(image)
     height, width = image.shape[:2]
     threshold = config.inlier_distance_ratio * np.hypot(width, height)
-    candidates: list[dict[str, object]] = []
-    accepted: list[tuple[int, float, Region]] = []
     for region in region_proposals(image):
         prediction = predict_court_region(predictor, image, region, quality_config=config)
         points, visible = prediction.downstream_keypoints()
@@ -337,13 +350,22 @@ def _select_legacy_region(
             status == "ok" and bool(visible.all()) and inside_content and convex
             and area >= config.min_area_ratio and count >= config.min_inliers
         )
-        candidates.append({
+        yield prediction, {
             "region_xyxy": list(region), "status": status, "accepted": qualifies,
             "inliers": count, "inlier_score": score, "area_ratio": area,
             "convex": convex, "inside_content": inside_content,
-        })
-        if qualifies:
-            accepted.append((count, score, region))
+        }
+
+
+def _select_legacy_region(
+    predictor: CourtPredictor, image: NDArray[np.uint8], config: CourtRegionSearchConfig,
+) -> CourtRegionSelection:
+    candidates: list[dict[str, object]] = []
+    accepted: list[tuple[int, float, Region]] = []
+    for prediction, diagnostic in iter_legacy_court_regions(predictor, image, config):
+        candidates.append(dict(diagnostic))
+        if diagnostic["accepted"]:
+            accepted.append((diagnostic["inliers"], diagnostic["inlier_score"], prediction.region))
     if not accepted:
         raise CourtRegionUnavailable(tuple(candidates))
     chosen = max(accepted, key=lambda item: (item[0], item[1]))

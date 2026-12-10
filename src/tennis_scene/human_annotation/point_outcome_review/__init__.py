@@ -1,4 +1,4 @@
-"""Make a local point review page and synchronized four-camera review videos."""
+"""Make a local point review page and synchronized multi-camera review videos."""
 
 from __future__ import annotations
 
@@ -31,14 +31,15 @@ def _review_video(clip: ClipManifest, layout: MatchLayout, start: int, stop: int
         f"scale=480:270,setsar=1[v{i}]"
         for i in range(len(camera_ids))
     ]
-    slots = ["0_0", "480_0", "0_270", "480_270"]
+    columns = 2 if len(camera_ids) <= 4 else 3
+    slots = [f"{i % columns * 480}_{i // columns * 270}" for i in range(len(camera_ids))]
     views = "".join(f"[v{i}]" for i in range(len(camera_ids)))
     if len(camera_ids) == 1:
         graph = filters[0].replace("[v0]", "[review]")
     else:
         graph = ";".join([
             *filters,
-            views + f"xstack=inputs={len(camera_ids)}:layout=" + "|".join(slots[:len(camera_ids)]) + "[review]",
+            views + f"xstack=inputs={len(camera_ids)}:layout=" + "|".join(slots) + "[review]",
         ])
     args = ["ffmpeg", "-nostdin", "-v", "error", "-filter_complex_threads", "1"]
     for camera in camera_ids:
@@ -66,8 +67,6 @@ def build_review(layout: MatchLayout, output: Path, names: tuple[str, ...] = ())
         stage.mkdir()
         for name in selected:
             clip = ClipManifest.load(layout.clip_dir(name))
-            if len(clip.camera_ids) > 4:
-                raise ValueError("A review video can show up to four cameras")
             point = outcome.points[clip.clip_id]
             annotation = outcome.annotations[clip.clip_id]
             if (annotation.fps, annotation.num_frames, set(annotation.media_sha256)) != (
