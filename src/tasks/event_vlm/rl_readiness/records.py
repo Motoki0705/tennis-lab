@@ -25,7 +25,7 @@ Split = Literal["train", "val"]
 QuestionKey = tuple[Task, str]
 SampleKey = tuple[Task, Split, str, int]
 GROUP_SIZE = 8
-GENERATION_PROFILE_V1 = "event_vlm.rl_readiness.rollout.v1"
+GENERATION_PROFILE_V1 = "event_vlm.rl_readiness.generation.v1"
 DEFAULT_N_SAMPLES = 64
 
 
@@ -87,17 +87,19 @@ class CompletionRecord(CompletionOutput):
 class RunRequest(Record):
     """Run identity, with room for engine and input provenance from the generator."""
 
-    model_config = ConfigDict(extra="allow")
+    model_config = ConfigDict(extra="allow", serialize_by_alias=True)
 
     schema_version: Literal["event_vlm.rl_readiness.run_request.v1"] = (
         "event_vlm.rl_readiness.run_request.v1"
     )
-    generation_profile: Nonempty
+    generation_profile: Nonempty = Field(alias="generation_profile_version")
     manifest_sha256: Sha256
     model_files_sha256: Sha256
     seed: NonNegativeInt
     split: Split
-    n_samples: Annotated[int, Field(gt=0, multiple_of=GROUP_SIZE)]
+    n_samples: Annotated[
+        int, Field(gt=0, multiple_of=GROUP_SIZE, alias="samples_per_question")
+    ]
     question_ids_sha256: Sha256 | None = Field(
         default=None, exclude_if=lambda value: value is None
     )

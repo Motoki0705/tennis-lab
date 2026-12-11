@@ -133,22 +133,41 @@ PATH_BOUNDARY = NonHydraPathBoundary(
             must_exist=True,
             allow_role_root=True,
         ),
-        *(
-            BoundaryPathField(
-                name,
-                PathRole.ARTIFACT,
-                PathDirection.INPUT,
-                kind,
-                required=False,
-                must_exist=True,
-                allow_role_root=True,
-            )
-            for name, kind in (
-                ("generation_dir", PathKind.DIRECTORY),
-                ("entropy_manifest", PathKind.FILE),
-                ("db_qa_jsonl", PathKind.FILE),
-                ("db_qa_bundle", PathKind.DIRECTORY),
-            )
+        BoundaryPathField(
+            "generation_dir",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            required=False,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "entropy_manifest",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.FILE,
+            required=False,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "db_qa_jsonl",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.FILE,
+            required=False,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "db_qa_bundle",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            required=False,
+            must_exist=True,
+            allow_role_root=True,
         ),
         BoundaryPathField(
             "output",
