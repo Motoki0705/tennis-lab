@@ -104,49 +104,48 @@ $PY "$SKILL/kg_new.py" --type group --task "$TASK" --id "$GROUP_ID" --title "$GR
 
 ## Related paper
 
-Register only papers the human has selected as needed. Set `PAPER_ID`,
-`PAPER_TITLE`, `AUTHOR`, `SOURCE_URL`, `PAPER_SUMMARY` (research contribution),
-and `PAPER_REASON` (research question or adoption reason) from that evidence.
-Additional authors/tasks are separate arguments. The command writes a complete
-`Papers/human/<id>/paper.md`; use its body for additional reading notes and limitations.
-Pre-existing papers registered without explicit human approval live under
-`Papers/unverified/<id>/paper.md` and are never written by `kg_papers.py`.
+Register the paper the user requests with an AI-written summary. Pass a DOI,
+arXiv ID or primary paper URL as the positional input. The CLI fills missing
+bibliography. Use `--adopt "$TASK=$PAPER_REASON"` once per task when recording
+research adoption.
+
+```bash
+$PY "$SKILL/kg_reading.py" add-paper "$PAPER_LOCATOR" --summary "$PAPER_SUMMARY"
+```
+
+For bibliography you have already checked, set the fields explicitly:
 
 <!-- example:paper -->
 ```bash
-$PY "$SKILL/kg_papers.py" --id "$PAPER_ID" --title "$PAPER_TITLE" --authors "$AUTHOR" --tasks "$TASK" --source "$SOURCE_URL" --summary "$PAPER_SUMMARY" --reason "$PAPER_REASON"
+$PY "$SKILL/kg_reading.py" add-paper --id "$PAPER_ID" --title "$PAPER_TITLE" --year "$PAPER_YEAR" --authors "$AUTHOR" --source "$SOURCE_URL" --external-id "$PAPER_EXTERNAL_ID" --summary "$PAPER_SUMMARY" --adopt "$TASK=$PAPER_REASON"
 ```
 
-Add known IDs with repeated `--external-id doi=10.1234/example` or
-`--external-id arxiv=2409.06662v1`; they are normalized before saving. No PDF or
-attachment is registered. Source URLs retain the read version. Identity rules
-and field definitions are in the [Papers and citation storage contract](../../../../knowledge/docs/papers-and-citations.md).
+The command returns JSON with the resulting ID, path relative to the knowledge
+root and action (`created`, `updated` or `unchanged`). Errors return exit status
+2 and JSON with the reason. The ID locates the entry for `record-reading`,
+`record-adoption`, `add-note` and `add-relation`. Use each subcommand's
+`--help` for parameters and read the
+[storage contract](../../../../knowledge/docs/papers-and-citations.md#読書ライブラリの保存形式)
+for field values.
 
-To adopt a paper explicitly selected from a search:
+To adopt a paper explicitly selected from a saved search:
 
 ```bash
-$PY "$SKILL/kg_papers.py" --id "$PAPER_ID" --tasks "$TASK" --from-search "$SEARCH_ID" --citation-id "$CITATION_ID"
+$PY "$SKILL/kg_reading.py" add-paper --from-search "$SEARCH_ID" --citation-id "$CITATION_ID" --adopt "$TASK=$PAPER_REASON"
 ```
 
-This takes bibliography, primary URL, summary and external IDs from the selected
-citation document and writes the discovery search, citing paper/reference,
-roles, evidence and decision into the adoption reason. Supply `--summary` or
-`--authors` when unread documents lack them; `--reason` adds the human's research
-question. Unknown metadata is never invented. Searches alone do not create
-Papers. The exploration CLI reuses `kg_citations.py` (`CitationPaper`,
-`Reference`, `CitationSearch`, `Generation`, `IssuePointer`, `parse_document`,
-`serialize_document`, `write_document`, `load_citations`, `validate_library`);
-`papers_join` computes existing Papers links through external IDs.
+The selected citation supplies bibliography and its available summary. The
+adoption reason includes each discovery path. A bare `--adopt "$TASK"` records
+the path as the reason. Supply `--summary` when the citation lacks a summary.
 
-Add the paper ID to relevant nodes' `papers`; backlinks are derived. A
-retrospective citation does not imply that a historical run reproduced the
-paper. Keep temporary full-text downloads outside the versioned library.
+Use the returned paper ID in relevant nodes' `papers` to preserve experiment
+backlinks. Keep temporary full-text downloads outside the library.
 
 ## Citation exploration
 
 Run the independent exploration CLI with one or more roles and a maximum depth.
 It reuses the [citation storage contract](../../../../knowledge/docs/papers-and-citations.md#引用探索文書の仕様)
-and never registers Papers automatically. Depth 0 records only the root; depth 1
+and saves the results in `citation_map/`. Depth 0 records only the root; depth 1
 reads the root's bibliography; depth 2 also reads its selected-role targets.
 
 ```bash

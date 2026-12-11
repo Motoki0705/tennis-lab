@@ -137,7 +137,7 @@ def test_selected_role_depth_and_all_edges(campaign: Any, depth: int, read_title
     assert result.fetch_failed == int(depth == 2)
     assert not campaign.api.validate_library(library)
     assert {p.suffix for p in campaign.directory.rglob("*") if p.is_file()} == {".md"}
-    assert not (campaign.directory.parent / "Papers").exists()
+    assert not (campaign.directory.parent / "reading_library").exists()
 
 
 def test_convergence_cycles_aliases_and_rerun_do_not_recount_or_reread(campaign: Any) -> None:

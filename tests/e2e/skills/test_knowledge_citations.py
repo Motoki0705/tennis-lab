@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import importlib
+import json
 import os
 import shutil
 import subprocess
@@ -41,29 +42,30 @@ def test_explicit_search_adoption_records_path_and_joins_by_external_id(tmp_path
     ids = seed(tmp_path)
     before = {p.relative_to(tmp_path): p.read_bytes() for p in (tmp_path / "citation_map").rglob("*.md")}
     command(tmp_path, "kg_validate.py")
-    assert not (tmp_path / "Papers").exists()  # Discovery/validation alone never adopts.
-    command(tmp_path, "kg_papers.py", "--id", "paper-2024-selected-b", "--tasks", "plcs", "--from-search", "search-fixture-comparison-depth2", "--citation-id", ids["B"])
-    note = tmp_path / "Papers/human/paper-2024-selected-b/paper.md"
+    assert not (tmp_path / "reading_library").exists()  # Discovery/validation alone never adopts.
+    command(tmp_path, "kg_reading.py", "add-paper", "--id", "paper-2024-selected-b", "--adopt", "plcs", "--from-search", "search-fixture-comparison-depth2", "--citation-id", ids["B"])
+    note = tmp_path / "reading_library/papers/paper-2024-selected-b.md"
     data = metadata(note)
     assert data["title"] == "Fixture B"
     assert data["source"] == "https://example.org/fixture-b"
-    assert data["summary"].startswith("Fictional B")
+    assert data["summaries"][0].startswith("Fictional B")
     assert data["external_ids"] == {"doi": "10.5555/fixture-b", "arxiv": "2401.00002", "openalex": "W1000002"}
     for token in ("search-fixture-comparison-depth2", "Fixture A", ids["A"], "ref-1", "comparison", "foundation", "Section 3, paragraph 1", "ref-6"):
-        assert token in data["reason"]
-    assert {p.name for p in note.parent.iterdir()} == {"paper.md"}
-    assert {p.name for p in (tmp_path / "Papers").iterdir()} == {"human"}
-    assert {p.name for p in (tmp_path / "Papers/human").iterdir()} == {"paper-2024-selected-b"}
+        assert token in data["adoptions"]["plcs"][0]["reason"]
+    assert {p.name for p in note.parent.iterdir()} == {note.name}
+    assert data["registrations"] == [{"source": "citation_search", "citation_id": ids["B"], "search_id": "search-fixture-comparison-depth2"}]
     monkeypatch.syspath_prepend(str(SCRIPTS))
     monkeypatch.setenv("KNOWLEDGE_DIR", str(tmp_path))
     citations = importlib.import_module("kg_citations")
-    papers = importlib.import_module("kg_papers")
-    assert citations.papers_join(citations.load_citations(), papers.load_papers()) == {ids["B"]: "paper-2024-selected-b"}
+    papers = importlib.import_module("kg_reading_library")
+    assert citations.papers_join(citations.load_citations(), list(papers.load_reading_library().papers.values())) == {ids["B"]: "paper-2024-selected-b"}
     command(tmp_path, "kg_validate.py")
     assert before == {p.relative_to(tmp_path): p.read_bytes() for p in (tmp_path / "citation_map").rglob("*.md")}
-    duplicate = command(tmp_path, "kg_papers.py", "--id", "paper-2024-alias-b", "--tasks", "plcs", "--title", "Alias B", "--authors", "Author", "--source", "https://example.org/alias-b", "--summary", "Alias", "--reason", "Research question", "--external-id", "arxiv=2401.00002v4", check=False)
-    assert duplicate.returncode == 2 and "duplicate literature" in duplicate.stderr
-    assert not (tmp_path / "Papers/human/paper-2024-alias-b").exists()
+    duplicate = command(tmp_path, "kg_reading.py", "add-paper", "2401.00002v4", "--id", "paper-2024-alias-b",
+                        "--adopt", "plcs=Research question", "--summary", "Additional summary")
+    assert json.loads(duplicate.stdout)["id"] == data["id"]
+    assert metadata(note)["adoptions"]["plcs"][1]["reason"] == "Research question"
+    assert list(note.parent.iterdir()) == [note]
 
 
 def test_adoption_rejects_unreached_and_unknown_evidence_before_writing(tmp_path: Path) -> None:
@@ -74,20 +76,20 @@ def test_adoption_rejects_unreached_and_unknown_evidence_before_writing(tmp_path
     search.update(id="search-unexpanded-root", max_depth=0, generations=[{"depth": 0, "paper_ids": [ids["A"]], "expanded_ids": []}], issues=[])
     (tmp_path / "citation_map/searches/search-unexpanded-root.md").write_text("---\n" + yaml.safe_dump(search) + "---\n")
     for search_id, citation in (("search-unexpanded-root", ids["C"]), ("search-fixture-comparison-depth2", "cite-0000000000000000")):
-        result = command(tmp_path, "kg_papers.py", "--id", "paper-2024-unreached", "--tasks", "plcs", "--from-search", search_id, "--citation-id", citation, check=False)
-        assert result.returncode == 2 and "not recorded by" in result.stderr
+        result = command(tmp_path, "kg_reading.py", "add-paper", "--id", "paper-2024-unreached", "--adopt", "plcs", "--from-search", search_id, "--citation-id", citation, check=False)
+        assert result.returncode == 2 and "not recorded by" in result.stdout
     # An unread leaf has known bibliography but no invented research summary.
-    result = command(tmp_path, "kg_papers.py", "--id", "paper-2024-unread", "--tasks", "plcs", "--from-search", "search-fixture-comparison-depth2", "--citation-id", ids["D"], check=False)
-    assert result.returncode == 2 and "nonempty summary" in result.stderr
-    assert not (tmp_path / "Papers").exists()
+    result = command(tmp_path, "kg_reading.py", "add-paper", "--id", "paper-2024-unread", "--adopt", "plcs", "--from-search", "search-fixture-comparison-depth2", "--citation-id", ids["D"], check=False)
+    assert result.returncode == 2 and "AI-written summary" in result.stdout
+    assert not (tmp_path / "reading_library").exists()
 
 
 def test_comparison_search_adopts_an_unexpanded_foundation_with_all_decisions(tmp_path: Path) -> None:
     ids = seed(tmp_path)
-    command(tmp_path, "kg_papers.py", "--id", "paper-2024-selected-c", "--tasks", "plcs", "--from-search", "search-fixture-comparison-depth2", "--citation-id", ids["C"])
-    data = metadata(tmp_path / "Papers/human/paper-2024-selected-c/paper.md")
+    command(tmp_path, "kg_reading.py", "add-paper", "--id", "paper-2024-selected-c", "--adopt", "plcs", "--from-search", "search-fixture-comparison-depth2", "--citation-id", ids["C"])
+    data = metadata(tmp_path / "reading_library/papers/paper-2024-selected-c.md")
     assert data["title"] == "Fixture C" and data["external_ids"] == {"doi": "10.5555/fixture-c"}
-    paths = data["reason"].splitlines()[1:]
+    paths = data["adoptions"]["plcs"][0]["reason"].splitlines()[1:]
     assert len(paths) == 2
     assert f"Fixture A ({ids['A']}) / ref-2" in paths[0]
     assert "役割 foundation" in paths[0] and "判定状態 classified" in paths[0]
@@ -100,8 +102,8 @@ def test_comparison_search_adopts_an_unexpanded_foundation_with_all_decisions(tm
 @pytest.mark.parametrize(("search_suffix", "sources"), [("comparison-depth2", ["A", "B"]), ("mixed-depth2", ["A", "B", "C"])])
 def test_adoption_records_every_citing_paper_within_the_search(tmp_path: Path, search_suffix: str, sources: list[str]) -> None:
     ids = seed(tmp_path)
-    command(tmp_path, "kg_papers.py", "--id", "paper-2024-selected-d", "--tasks", "plcs", "--from-search", f"search-fixture-{search_suffix}", "--citation-id", ids["D"], "--summary", "Human-provided summary of the unread fixture D.")
-    paths = metadata(tmp_path / "Papers/human/paper-2024-selected-d/paper.md")["reason"].splitlines()[1:]
+    command(tmp_path, "kg_reading.py", "add-paper", "--id", "paper-2024-selected-d", "--adopt", "plcs", "--from-search", f"search-fixture-{search_suffix}", "--citation-id", ids["D"], "--summary", "AI-written summary of the unread fixture D.")
+    paths = metadata(tmp_path / "reading_library/papers/paper-2024-selected-d.md")["adoptions"]["plcs"][0]["reason"].splitlines()[1:]
     assert len(paths) == len(sources)
     for source, line in zip(sources, paths, strict=True):
         assert f"Fixture {source} ({ids[source]})" in line
@@ -116,16 +118,18 @@ def test_adoption_records_every_citing_paper_within_the_search(tmp_path: Path, s
 
 def test_conflicting_external_ids_fail_registration_and_the_knowledge_gate(tmp_path: Path) -> None:
     ids = seed(tmp_path)
-    args = ("--id", "paper-2024-conflicting-b", "--tasks", "plcs", "--title", "Fixture B", "--authors", "Fixture Author", "--source", "https://example.org/conflicting-b", "--summary", "Conflicting record", "--reason", "Research question", "--external-id", "doi=10.5555/conflicting-b", "--external-id", "arxiv=2401.00002")
-    result = command(tmp_path, "kg_papers.py", *args, check=False)
-    assert result.returncode == 2 and "conflicting external IDs" in result.stderr
-    assert not (tmp_path / "Papers").exists()
+    args = ("--id", "paper-2024-conflicting-b", "--adopt", "plcs=Research question", "--title", "Fixture B", "--year", "2024", "--authors", "Fixture Author", "--source", "https://example.org/conflicting-b", "--summary", "Conflicting record", "--external-id", "doi=10.5555/conflicting-b", "--external-id", "arxiv=2401.00002")
+    result = command(tmp_path, "kg_reading.py", "add-paper", *args, check=False)
+    assert result.returncode == 2 and "conflicting external IDs" in result.stdout
+    assert not (tmp_path / "reading_library").exists()
     # Preexisting hand-edited Papers metadata must be rejected by the same rule.
     data = metadata(tmp_path / f"citation_map/papers/{ids['B']}.md")
-    note = tmp_path / "Papers/human/paper-2024-conflicting-b/paper.md"
+    note = tmp_path / "reading_library/papers/paper-2024-conflicting-b.md"
     note.parent.mkdir(parents=True)
-    registered = {key: data[key] for key in ("title", "year", "authors", "source", "summary", "external_ids")}
-    registered.update(id="paper-2024-conflicting-b", type="paper", tasks=["plcs"], reason="Research question")
+    registered = {key: data[key] for key in ("title", "year", "authors", "source", "external_ids")}
+    registered.update(id="paper-2024-conflicting-b", type="paper", schema_version=1, author="ai",
+                      summaries=[data["summary"]], registrations=[{"source": "ai_registration"}],
+                      reading=[{"status": "unverified", "author": "ai"}])
     registered["external_ids"]["doi"] = "10.5555/conflicting-b"
     note.write_text("---\n" + yaml.safe_dump(registered) + "---\n")
     result = command(tmp_path, "kg_validate.py", check=False)
@@ -152,11 +156,33 @@ def test_knowledge_gate_validates_citation_documents_and_storage_paths(tmp_path:
     assert result.returncode == 1 and "only regular Markdown" in result.stdout
 
 
-@pytest.mark.parametrize("missing", ["source", "summary", "reason"])
-def test_manual_registration_requires_primary_url_summary_and_reason(tmp_path: Path, missing: str) -> None:
+def test_manual_registration_requires_ai_summary(tmp_path: Path) -> None:
     seed(tmp_path)
-    options = {"title": "Human-selected paper", "source": "https://example.org/manual", "summary": "A research contribution", "reason": "A research question"}
-    args = [value for key, value in options.items() if key != missing for value in (f"--{key}", value)]
-    result = command(tmp_path, "kg_papers.py", "--id", "paper-2024-manual", "--authors", "Author", "--tasks", "plcs", *args, check=False)
-    assert result.returncode == 2 and "primary source URL, nonempty summary and reason required" in result.stderr
-    assert not (tmp_path / "Papers").exists()
+    result = command(tmp_path, "kg_reading.py", "add-paper", "2401.00001", "--title", "Fixture Paper",
+                     "--year", "2024", "--authors", "Fixture Author", check=False)
+    assert result.returncode == 2 and "AI-written summary" in result.stdout
+    assert not (tmp_path / "reading_library").exists()
+
+
+def test_arxiv_issued_doi_citation_joins_registration(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    seed(tmp_path)
+    monkeypatch.syspath_prepend(str(SCRIPTS))
+    monkeypatch.setenv("KNOWLEDGE_DIR", str(tmp_path))
+    citations = importlib.import_module("kg_citations")
+    identifiers = importlib.import_module("kg_identifiers")
+    cards = importlib.import_module("kg_reading_library")
+    doi = "10.48550/arxiv.2401.42501"
+    identity_key = f"doi:{doi}"
+    citation_id = identifiers.citation_id(identity_key)
+    citations.write_document(citations.CitationPaper(
+        id=citation_id, identity_key=identity_key, external_ids={"doi": doi},
+        title="Fixture for DOI-only reference", source=f"https://doi.org/{doi}",
+        authors=[], year=None, summary="", text_status="not_requested", text_reason="", references=[],
+    ))
+    result = command(tmp_path, "kg_reading.py", "add-paper", doi, "--title", "Fixture for DOI-only reference",
+                     "--year", "2024", "--authors", "Fixture Author", "--summary", "Research summary")
+    card_id = json.loads(result.stdout)["id"]
+    library = citations.load_citations()
+    assert library.papers[citation_id].external_ids == {"doi": doi}
+    assert citations.papers_join(library, list(cards.load_reading_library().papers.values())) == {citation_id: card_id}
+    command(tmp_path, "kg_validate.py")

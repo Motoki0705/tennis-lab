@@ -20,6 +20,7 @@ from kg_identifiers import (
     external_id_index,
     identity_keys,
     normalize_external_ids,
+    reading_join_ids,
     resolve_identity,
 )
 from kg_lib import Node, UniqueLoader, dump_frontmatter, nodes_dir
@@ -449,11 +450,13 @@ def _validate_search(search: CitationSearch, papers: dict[str, CitationPaper]) -
 
 def papers_join(library: CitationLibrary, registered: list[Node]) -> dict[str, str]:
     """Compute citation ID -> Papers ID; persist neither direction of this join."""
-    index = external_id_index((p.id, p.meta.get("external_ids", {})) for p in registered)
+    index = external_id_index((p.id, reading_join_ids(p.meta.get("external_ids", {}))) for p in registered)
+    if not index:
+        return {}
     joins: dict[str, str] = {}
     reverse: dict[str, str] = {}
     for paper in library.papers.values():
-        match = resolve_identity(paper.external_ids, index)
+        match = resolve_identity(reading_join_ids(paper.external_ids), index)
         if match is not None:
             if match in reverse:
                 raise ValueError(f"duplicate literature through Papers {match}: {reverse[match]} and {paper.id}")

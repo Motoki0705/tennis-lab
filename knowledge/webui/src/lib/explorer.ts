@@ -1,4 +1,4 @@
-import type { KnowledgeNode, Paper, PaperTier } from "./types";
+import type { KnowledgeNode, Paper, ReadingStatus } from "./types";
 
 export interface Filters {
   task: string;
@@ -8,7 +8,7 @@ export interface Filters {
   tag: string;
   issue: string;
   paper: string;
-  paperTier: string;
+  readingStatus: string;
   order: string;
 }
 export const EMPTY_FILTERS: Filters = {
@@ -19,7 +19,7 @@ export const EMPTY_FILTERS: Filters = {
   tag: "",
   issue: "",
   paper: "",
-  paperTier: "",
+  readingStatus: "",
   order: "newest",
 };
 /** Conditions that narrow the node set; `order` only sorts it. */
@@ -34,10 +34,10 @@ export const FILTER_KEYS = [
 ] as const;
 export type FilterKey = (typeof FILTER_KEYS)[number];
 /** Conditions that narrow the Papers list. */
-export const PAPER_FILTER_KEYS = ["task", "query", "paperTier"] as const;
+export const PAPER_FILTER_KEYS = ["task", "query", "readingStatus"] as const;
 export type PaperFilterKey = (typeof PAPER_FILTER_KEYS)[number];
 export type AnyFilterKey = FilterKey | PaperFilterKey;
-export const PAPER_TIER_ORDER: readonly PaperTier[] = ["human", "unverified"];
+export const READING_STATUS_ORDER: readonly ReadingStatus[] = ["read", "unverified"];
 /** Exact-match conditions whose candidate values come from node metadata. */
 export type FacetKey = "status" | "provider" | "tag" | "issue" | "paper";
 
@@ -176,28 +176,28 @@ export function metricsCsv(nodes: KnowledgeNode[]): string {
 
 export function filterPapers(
   papers: Paper[],
-  filters: Pick<Filters, "task" | "query" | "paperTier">,
+  filters: Pick<Filters, "task" | "query" | "readingStatus">,
 ): Paper[] {
   const query = filters.query.toLowerCase();
   return papers.filter(
     (p) =>
-      (!filters.task || p.tasks.includes(filters.task)) &&
-      (!filters.paperTier || p.tier === filters.paperTier) &&
+      (!filters.task || Object.hasOwn(p.adoptions, filters.task)) &&
+      (!filters.readingStatus || p.readingStatus === filters.readingStatus) &&
       `${p.title} ${p.authors.join(" ")} ${p.id}`.toLowerCase().includes(query),
   );
 }
 
-export function paperTierCounts(
+export function readingStatusCounts(
   papers: Paper[],
   filters: Pick<Filters, "task" | "query">,
-): { total: number; counts: Record<PaperTier, number> } {
+): { total: number; counts: Record<ReadingStatus, number> } {
   const base = filterPapers(papers, {
     task: filters.task,
     query: filters.query,
-    paperTier: "",
+    readingStatus: "",
   });
-  const counts: Record<PaperTier, number> = { human: 0, unverified: 0 };
-  for (const paper of base) counts[paper.tier] += 1;
+  const counts: Record<ReadingStatus, number> = { read: 0, unverified: 0 };
+  for (const paper of base) counts[paper.readingStatus] += 1;
   return { total: base.length, counts };
 }
 

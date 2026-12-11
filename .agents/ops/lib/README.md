@@ -30,7 +30,7 @@ Linux（`/proc`、flock、child subreaper）を前提に、Claude/Codexの1タ�
 PRのHEAD、現在のマージ先、GitHubのテスト用マージコミット（`refs/pull/<number>/merge`）の完全SHAを渡す。
 全履歴の取得済みリポジトリで、両親を照合し、分岐点からHEADまでとマージ先からテスト用マージコミットまでの
 全差分を調べる。renameの両端と削除を含む。`Scope.records_only` と `Scope.reason` を返し、範囲外の変更や
-比較を確定できない場合は理由を返す。対象は `knowledge/nodes/`、`runs/`、`Papers/`、
+比較を確定できない場合は理由を返す。対象は `knowledge/nodes/`、`runs/`、`reading_library/`、
 `citation_map/`、`reports/`、`research/` の通常ファイルと `knowledge/summary.md`。`.sequence` とrun同梱の再現スクリプトも含む。
 
 現在の記録専用PRは [マージ進行](../review/README.md#実行と保存) がローカルで検証する。CIを自動実行していた時期の

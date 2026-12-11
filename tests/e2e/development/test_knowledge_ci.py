@@ -6,6 +6,7 @@ import importlib
 import json
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -141,8 +142,8 @@ def test_workflows_only_route_record_prs_to_the_light_checks(
             "knowledge/nodes/fixture/000001-run-example.md",
             "knowledge/runs/run-example/repro.sh",
             "knowledge/runs/run-example/repro.py",
-            "knowledge/Papers/human/paper-example/paper.md",
-            "knowledge/Papers/unverified/paper-legacy/paper.md",
+            "knowledge/reading_library/papers/paper-2024-example.md",
+            "knowledge/reading_library/notes/note-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.md",
             "knowledge/citation_map/papers/cite-example.md",
             "knowledge/summary.md",
         ):
@@ -471,3 +472,38 @@ def test_light_checks_validate_the_merged_tree_and_record_the_outcomes(
             )
             is None
         )
+
+
+def test_records_validator_resolves_tracked_paths_in_the_pinned_sparse_checkout(
+    repo: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.syspath_prepend(str(OPS))
+    records = importlib.import_module("review.knowledge_records")
+    scripts = ".agents/skills/knowledge-control/scripts"
+    shutil.copytree(ROOT / scripts, repo / scripts, ignore=shutil.ignore_patterns("__pycache__"))
+    _write(repo, "knowledge/nodes/.gitkeep", "")
+    _write(repo, "knowledge/registry/tasks.yaml", "schema_version: 1\ntasks:\n  example: {status: active, module: src}\n")
+    _write(repo, "knowledge/registry/deployments.yaml", "schema_version: 1\nconfigs: []\ndeployments: []\n")
+    _write(repo, "knowledge/registry/relations.yaml", (ROOT / "knowledge/registry/relations.yaml").read_text())
+    _write(repo, "knowledge/summary.md", "# Summary\n\nRepository reference validation fixture.\n")
+    _commit(repo, "Add validators and knowledge skeleton")
+    _git(repo, "switch", "-qc", "topic")
+    _write(repo, "knowledge/reports/nested/report.md", "Reference [source](../../../src/example.py).\n")
+    env = {**os.environ, "KNOWLEDGE_DIR": str(repo / "knowledge")}
+    reader = [sys.executable, str(ROOT / scripts / "kg_reading.py")]
+    subprocess.run([*reader, "add-paper", "10.5555/fixture", "--id", "paper-2024-fixture",
+                    "--title", "Fixture", "--year", "2024", "--authors", "Author", "--summary", "A demonstration."],
+                   cwd=repo, env=env, check=True, capture_output=True)
+    subprocess.run([*reader, "add-relation", "--from", "paper:paper-2024-fixture", "--to",
+                    f"code:{SOURCE}", "--author", "ai", "--kind", "uses", "--evidence", "Example implementation."],
+                   cwd=repo, env=env, check=True, capture_output=True)
+    head = _commit(repo, "Record the report and code relation")
+    base, merge = _merge(repo, head)
+    assert records.validate_local(repo, records.Comparison(head, base, merge)) == []
+
+    _git(repo, "rm", SOURCE)
+    without_source = _commit(repo, "Remove the linked source")
+    errors = records.validate_local(repo, records.Comparison(head, base, without_source))
+    assert len(errors) == 1
+    assert f"broken link ../../../{SOURCE}" in errors[0]
+    assert f"existing repository-relative path: {SOURCE}" in errors[0]

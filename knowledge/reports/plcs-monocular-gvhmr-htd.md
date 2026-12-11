@@ -3,7 +3,7 @@
 - 対象Issue: 親 [#2475](https://github.com/Motoki0705/tennis-lab/issues/2475) / 子 [#2520](https://github.com/Motoki0705/tennis-lab/issues/2520)
 - 統括グループノード: [group-i2520-monocular-gvhmr-htd](../nodes/plcs/000132-group-i2520-monocular-gvhmr-htd.md)
 - 横断評価ノード: [run-i2520-cross-eval-and-htd-stage-b](../nodes/plcs/000131-run-i2520-cross-eval-and-htd-stage-b.md)
-- 関連論文: [GVHMR (2024)](../Papers/unverified/paper-2024-gvhmr/paper.md) / [HTD-Refine (2026)](../Papers/unverified/paper-2026-htd-refine/paper.md)
+- 関連論文: [GVHMR (2024)](../reading_library/papers/paper-2024-gvhmr.md) / [HTD-Refine (2026)](../reading_library/papers/paper-2026-htd-refine.md)
 - 記録日: 2026-11-25
 
 ## 1. 実験概要と統制条件

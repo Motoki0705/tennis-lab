@@ -29,7 +29,7 @@ from typing import Any
 
 import yaml
 from kg_lib import Node, load_nodes, nodes_dir, repo_root
-from kg_papers import load_papers
+from kg_reading_library import load_reading_library
 from kg_registry import load_tasks, registry_dir
 from kg_schema import iso_date
 
@@ -226,7 +226,7 @@ def main() -> int:
         parser.error(f"{nodes_dir()}: missing nodes directory")
     try:
         nodes = load_nodes()
-        load_papers()  # Fail loudly on a malformed library instead of answering from part of it.
+        load_reading_library()  # Surface malformed library storage before answering.
     except ValueError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1

@@ -9,7 +9,7 @@ that justify it, so a changed checkpoint cannot leave the library stale.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -49,15 +49,15 @@ def project_root() -> Path:
     return nodes_dir().parent.parent
 
 
-def _repo_file(value: Any) -> Path | None:
+def _repo_file(value: Any, *, exists: Callable[[Path], bool] = Path.exists) -> Path | None:
     """Resolve a project-relative path without leaving the project."""
     if not nonempty_text(value) or PurePosixPath(value).is_absolute() or ".." in PurePosixPath(value).parts:
         return None
     path = project_root() / value
-    return path if path.exists() else None
+    return path if exists(path.resolve()) else None
 
 
-def load_tasks() -> tuple[dict[str, dict[str, Any]], list[str]]:
+def load_tasks(*, exists: Callable[[Path], bool] = Path.exists) -> tuple[dict[str, dict[str, Any]], list[str]]:
     tasks = _load("tasks.yaml", {"schema_version", "tasks"})["tasks"]
     if not isinstance(tasks, dict) or not tasks:
         raise ValueError("registry/tasks.yaml: tasks must be a nonempty mapping")
@@ -72,7 +72,7 @@ def load_tasks() -> tuple[dict[str, dict[str, Any]], list[str]]:
         status, module = entry.get("status"), entry.get("module")
         if status not in TASK_STATUSES:
             errors.append(f"{loc}: status must be one of {sorted(TASK_STATUSES)}")
-        if module is not None and _repo_file(module) is None:
+        if module is not None and _repo_file(module, exists=exists) is None:
             errors.append(f"{loc}: module must be an existing repository-relative path")
         if (module is None or status == "retired") and not nonempty_text(entry.get("note")):
             errors.append(f"{loc}: a retired task or a task without module needs a note")
@@ -155,7 +155,7 @@ def validate_deployments(known_nodes: set[str], known_papers: set[str], tasks: d
             evidence = []
         errors.extend(f"{loc}: evidence node '{e}' does not exist" for e in evidence if e not in known_nodes)
         papers = entry.get("papers", [])
-        if not isinstance(papers, list) or any(p not in known_papers for p in papers) or len(set(papers)) != len(papers):
+        if not isinstance(papers, list) or any(not isinstance(p, str) or p not in known_papers for p in papers) or len(set(papers)) != len(papers):
             errors.append(f"{loc}: papers must be a list of unique registered paper IDs")
         if source is not None:
             document = _repo_file(source)
@@ -174,17 +174,17 @@ def validate_deployments(known_nodes: set[str], known_papers: set[str], tasks: d
     return errors
 
 
-def validate_registry(nodes: list[Node], papers: list[Node]) -> list[str]:
+def validate_registry(nodes: list[Node], papers: list[Node], *, exists: Callable[[Path], bool] = Path.exists) -> list[str]:
     """Check registries and every node/paper reference to them."""
-    tasks, errors = load_tasks()
+    tasks, errors = load_tasks(exists=exists)
     for directory in sorted(p for p in nodes_dir().iterdir() if p.is_dir()):
         if directory.name not in tasks:
             errors.append(f"nodes/{directory.name}: task is not registered in registry/tasks.yaml")
     for paper in papers:
-        values = paper.meta.get("tasks")
-        for task in values if isinstance(values, list) else []:
-            if isinstance(task, str) and task not in tasks:
-                errors.append(f"{paper.path.parent.name}: paper task '{task}' is not registered in registry/tasks.yaml")
+        adoptions = paper.meta.get("adoptions")
+        for task in adoptions if isinstance(adoptions, dict) else []:
+            if task not in tasks:
+                errors.append(f"{paper.id}: paper task '{task}' is not registered in registry/tasks.yaml")
     relations, relation_errors = load_relations()
     errors.extend(relation_errors)
     allowed = ", ".join(sorted(relations))

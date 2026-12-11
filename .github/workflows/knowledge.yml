@@ -57,9 +57,9 @@ jobs:
       - name: Test storage boundaries, pinned exceptions, deletion integrity and registration
         if: steps.scope.outputs.records_only != 'true'
         run: .venv/bin/python -m pytest --confcutdir=tests/e2e/skills -o addopts='' tests/e2e/skills/test_knowledge*.py
-      - name: Test citation document schema and identity contracts
+      - name: Test reading metadata, citation schema and identity contracts
         if: steps.scope.outputs.records_only != 'true'
-        run: .venv/bin/python -m pytest --confcutdir=tests/unit/skills -o addopts='' tests/unit/skills/test_knowledge_citation_schema.py tests/unit/skills/test_citation_literature.py tests/unit/skills/test_citation_openalex.py
+        run: .venv/bin/python -m pytest --confcutdir=tests/unit/skills -o addopts='' tests/unit/skills/test_knowledge_reading_metadata.py tests/unit/skills/test_knowledge_citation_schema.py tests/unit/skills/test_citation_literature.py tests/unit/skills/test_citation_openalex.py
       - name: Test citation traversal and read-only fake agy
         if: steps.scope.outputs.records_only != 'true'
         run: .venv/bin/python -m pytest --confcutdir=tests/integration/skills -o addopts='' tests/integration/skills/test_citation_explore.py

@@ -7,7 +7,7 @@ const nextConfig = {
     outputFileTracingIncludes: {
       "/*": [
         "../nodes/**/*.md",
-        "../Papers/**/*",
+        "../reading_library/**/*.md",
         "../citation_map/**/*.md",
         "../summary.md",
         "../runs/**/curves.png",

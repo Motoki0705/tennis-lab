@@ -683,3 +683,28 @@ test("absent storage is empty; known document failures are explicit and unsafe s
     /regular citation_map directory/,
   );
 });
+
+test("a citation with only an arXiv-issued DOI opens its registered reading card", async (t) => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "citations-arxiv-doi-"));
+  t.after(() => fs.rm(directory, { recursive: true, force: true }));
+  const doi = "10.48550/arxiv.2401.42501";
+  const identity = "doi:" + doi;
+  const id = "cite-" + createHash("sha256").update(identity).digest("hex").slice(0, 16);
+  const citation = {
+    ...byTitle("D"),
+    id,
+    identity_key: identity,
+    external_ids: { doi },
+    references: [],
+  };
+  await fs.mkdir(path.join(directory, "papers"));
+  await fs.writeFile(path.join(directory, "papers", id + ".md"), document(citation));
+  const registered = [{
+    id: "paper-2024-arxiv-fixture",
+    externalIds: { arxiv: "2401.42501", doi: "10.5555/publisher" },
+  }];
+  const loaded = await loadCitations(directory, registered);
+  assert.deepEqual(loaded.documentErrors, []);
+  assert.deepEqual(loaded.registeredIds, { [id]: registered[0].id });
+  assert.deepEqual(loaded.papers[0].external_ids, { doi });
+});

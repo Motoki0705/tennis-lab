@@ -9,7 +9,7 @@ import {
   metricsCsv,
   type Filters,
 } from "@/lib/explorer";
-import { paperTierLabel } from "@/lib/filter-labels";
+import { readingStatusLabel } from "@/lib/filter-labels";
 import { DetailPanel } from "./DetailPanel";
 import { GraphView } from "./GraphView";
 import { CitationExplorer, CitationSearchList } from "./CitationExplorer";
@@ -107,7 +107,7 @@ export function ResearchExplorer({ graph }: { graph: KnowledgeGraph }) {
       Array.from(
         new Set([
           ...graph.nodes.map((n) => n.task),
-          ...graph.papers.flatMap((p) => p.tasks),
+          ...graph.papers.flatMap((p) => Object.keys(p.adoptions)),
         ]),
       ).sort(),
     [graph],
@@ -396,8 +396,8 @@ export function ResearchExplorer({ graph }: { graph: KnowledgeGraph }) {
                   >
                     <div className="paper-card-head">
                       <span className="eyebrow">PAPER / {p.year}</span>
-                      <span className={`paper-tier-badge ${p.tier}`}>
-                        {paperTierLabel(p.tier)}
+                      <span className={`reading-status-badge ${p.readingStatus}`}>
+                        {readingStatusLabel(p.readingStatus)}
                       </span>
                     </div>
                     <h3>{p.title}</h3>
@@ -421,28 +421,33 @@ export function ResearchExplorer({ graph }: { graph: KnowledgeGraph }) {
               {paper && (
                 <article className="paper-detail">
                   <div className="paper-detail-meta">
-                    <span className={`paper-tier-badge ${paper.tier}`}>
-                      {paperTierLabel(paper.tier)}
+                    <span className={`reading-status-badge ${paper.readingStatus}`}>
+                      {readingStatusLabel(paper.readingStatus)}
                     </span>
                     <span className="paper-detail-path">{paper.file}</span>
                   </div>
                   <h2>{paper.title}</h2>
                   <p>{paper.authors.join(", ")}</p>
-                  {paper.tier === "unverified" && (
-                    <p className="paper-tier-note">
-                      人間の明示的な採録承認を経ずに登録された既存論文（
-                      <code>Papers/unverified/</code>）です。
-                    </p>
-                  )}
                   <div className="paper-actions">
                     <a href={paper.source} target="_blank" rel="noreferrer">
                       一次資料を開く ↗
                     </a>
                   </div>
                   <h3>研究の要点</h3>
-                  <p>{paper.summary}</p>
-                  <h3>採録理由</h3>
-                  <p style={{ whiteSpace: "pre-wrap" }}>{paper.reason}</p>
+                  {paper.summaries.map((summary) => <p key={summary}>{summary}</p>)}
+                  {Object.keys(paper.adoptions).length > 0 && (
+                    <section>
+                      <h3>採録理由</h3>
+                      {Object.entries(paper.adoptions).map(([task, reasons]) => (
+                        <div key={task}>
+                          <h4>{task}</h4>
+                          {reasons.map((reason, index) => (
+                            <p key={index} style={{ whiteSpace: "pre-wrap" }}>{reason}</p>
+                          ))}
+                        </div>
+                      ))}
+                    </section>
+                  )}
                   <div
                     className="prose"
                     dangerouslySetInnerHTML={{ __html: paper.bodyHtml }}

@@ -175,42 +175,42 @@ test("selected paper and experiment paper filter survive reload independently", 
   );
 });
 
-test("papers tab distinguishes human-approved and unverified papers with badges and tier filter", async ({
+test("Papers tab preserves reading status filters through reload and clear", async ({
   page,
 }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto("/?view=papers");
-  const tierGroup = page.getByRole("group", { name: "区分" });
-  await expect(tierGroup).toBeVisible();
+  const readingGroup = page.getByRole("group", { name: "読書状態" });
+  await expect(readingGroup).toBeVisible();
   const cards = page.locator(".paper-card");
   const totalCount = await cards.count();
   expect(totalCount).toBeGreaterThan(0);
   await expect(
-    cards.first().locator(".paper-tier-badge"),
-  ).toHaveText(/^(人間承認|未認証)$/);
+    cards.first().locator(".reading-status-badge"),
+  ).toHaveText(/^(読了|未確認)$/);
 
-  await tierGroup.getByRole("button", { name: /^区分 未認証/ }).click();
-  await expect(page).toHaveURL((url) => url.searchParams.get("paperTier") === "unverified");
-  await expect(cards.first().locator(".paper-tier-badge")).toHaveText("未認証");
+  await readingGroup.getByRole("button", { name: /^読書状態 未確認/ }).click();
+  await expect(page).toHaveURL((url) => url.searchParams.get("readingStatus") === "unverified");
+  await expect(cards.first().locator(".reading-status-badge")).toHaveText("未確認");
   await cards.first().click();
-  await expect(page.locator(".paper-detail .paper-tier-badge")).toHaveText("未認証");
-  await expect(page.locator(".paper-detail .paper-detail-path")).toContainText("Papers/unverified/");
+  await expect(page.locator(".paper-detail .reading-status-badge")).toHaveText("未確認");
+  await expect(page.locator(".paper-detail .paper-detail-path")).toContainText("reading_library/papers/");
 
   await page.reload();
-  await expect(page).toHaveURL((url) => url.searchParams.get("paperTier") === "unverified");
+  await expect(page).toHaveURL((url) => url.searchParams.get("readingStatus") === "unverified");
   await expect(
-    tierGroup.getByRole("button", { name: /^区分 未認証/ }),
+    readingGroup.getByRole("button", { name: /^読書状態 未確認/ }),
   ).toHaveAttribute("aria-pressed", "true");
 
-  await tierGroup.getByRole("button", { name: /^区分 人間承認/ }).click();
-  await expect(page).toHaveURL((url) => url.searchParams.get("paperTier") === "human");
+  await readingGroup.getByRole("button", { name: /^読書状態 読了/ }).click();
+  await expect(page).toHaveURL((url) => url.searchParams.get("readingStatus") === "read");
   await expect(
-    page.getByRole("button", { name: /区分「人間承認」の条件を解除/ }),
+    page.getByRole("button", { name: /読書状態「読了」の条件を解除/ }),
   ).toBeVisible();
 
   await page.getByRole("button", { name: "条件をすべて解除", exact: true }).click();
-  await expect(page).toHaveURL((url) => !url.searchParams.has("paperTier"));
+  await expect(page).toHaveURL((url) => !url.searchParams.has("readingStatus"));
   await expect(cards).toHaveCount(totalCount);
   expect(errors).toEqual([]);
 });

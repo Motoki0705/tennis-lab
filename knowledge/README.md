@@ -9,7 +9,7 @@
 |---|---|
 | タスクの現状・採用中の構成・次の実験 | [研究サマリー](summary.md) |
 | 実験一覧・知識グラフ・論文と保存済み引用探索 | [Web UI の起動と操作](webui/README.md) |
-| 人間が採録した論文の書誌・要約・採録理由 | [Papers](Papers/README.md) |
+| 論文の書誌・要約・読書記録・採録理由 | [読書ライブラリ](reading_library/papers/) |
 | 複数の実験をまとめた結果 | [レポート一覧](reports/)。実 RGB SLCS の教師・学習結果・採否は [結果レポート](reports/slcs-real-rgb.md) |
 | 以前の判断の経緯 | [凍結した summary](history/summary-2026-11-05.md) |
 
@@ -22,7 +22,7 @@ CLI で実験を探すときは、`kg_query.py` の `find` で候補を絞り、
 |---|---|
 | queue、Colab、過去ログ、手動実験の記録と修正 | [実験の記録・修正](../.agents/skills/knowledge-control/SKILL.md#record-or-correct-evidence) |
 | 研究ごとの作業記録（`research/<slug>/`） | [research-sessionの研究記録](../.agents/skills/research-session/references/records.md) |
-| 採録する論文の登録 | [論文の登録](../.agents/skills/knowledge-control/references/record.md#related-paper) |
+| 論文の登録・採録 | [論文の登録](../.agents/skills/knowledge-control/references/record.md#related-paper) |
 | 引用探索の実行・再開 | [引用探索の手順](../.agents/skills/knowledge-control/references/record.md#citation-exploration) |
 | 現在の判断や標準 pipeline の checkpoint の更新 | [変更の完了手順](../.agents/skills/knowledge-control/SKILL.md#complete-a-knowledge-change) |
 | run 成果物の保管・承認済みの削除 | [保存基準と削除記録](docs/artifacts-and-maintenance.md) |
@@ -56,10 +56,10 @@ CLI で実験を探すときは、`kg_query.py` の `find` で候補を絞り、
 - <a name="summaryと履歴"></a>[summary と履歴](docs/format.md#summaryと履歴)
   に、現在の判断の記録範囲と更新時の契約を示す。
 
-### [Papers と引用探索](docs/papers-and-citations.md)
+### [読書ライブラリと引用探索](docs/papers-and-citations.md)
 
-- <a name="papersの仕様"></a>[Papers の仕様](docs/papers-and-citations.md#papersの仕様)
-  で、採録された論文文書の命名・書誌・採録理由の形式を確認する。
+- [読書ライブラリの保存形式](docs/papers-and-citations.md#読書ライブラリの保存形式)
+  で、論文カード・メモ・関係の保存形式を確認する。
 - <a name="引用探索文書の仕様"></a>[引用探索文書の仕様](docs/papers-and-citations.md#引用探索文書の仕様)
   に、探索で保存する論文文書と探索文書の構成を示す。
 - <a name="入力値の境界条件"></a>[入力値の境界条件](docs/papers-and-citations.md#入力値の境界条件)

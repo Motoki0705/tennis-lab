@@ -262,7 +262,7 @@ def search_arxiv(
 
 
 def download_arxiv_pdf(arxiv_id: str, out: Path, fetch: Fetch) -> Path:
-    """Save an arXiv PDF (e.g. for knowledge-control's kg_papers.py --pdf).
+    """Download an arXiv PDF to a local reading directory.
 
     An explicit version (``<ID>vN``) is kept in the request URL so the saved PDF
     is exactly that revision; an unversioned ID gets arXiv's latest version.
