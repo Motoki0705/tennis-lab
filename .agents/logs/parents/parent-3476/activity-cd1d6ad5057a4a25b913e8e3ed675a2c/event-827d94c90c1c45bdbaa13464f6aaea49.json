@@ -1,0 +1,70 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "6e78d6d1a799b28af1daca04179e57c7055ab25fc8cbe8969aabbf60a535fec9",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/3476"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "b43cc773c3444ac395c5f6f642ce31d5",
+          "instruction": "Execute parent.delegate",
+          "operation": "start_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/3476"
+        }
+      ],
+      "reason": "人間が今すぐの既定切替を選んだ。未分割のまま、切替・重み配置・入口の整合・文書・1本の動作確認を一つの成果として委任する",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "50d9b119fa3d408fa726e75c18d98bdb",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=572d9c651c913eea37a6ba47433c3463169eabbc1c66187d364252d5752b93b5; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "827d94c90c1c45bdbaa13464f6aaea49",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "cd1d6ad5057a4a25b913e8e3ed675a2c",
+      "delegation": null,
+      "issue": 3476,
+      "parent": 3476,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-11T07:02:19.228272+00:00"
+      },
+      "recorded_at": "2026-12-11T07:02:19.228288+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}
