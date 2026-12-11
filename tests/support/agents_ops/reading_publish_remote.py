@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import shlex
+import socket
 import subprocess
 import sys
 from pathlib import Path
@@ -14,6 +15,7 @@ from urllib.parse import parse_qs, urlsplit
 REPO = "test-owner/reading-library"
 BARE = Path(os.environ["READING_TEST_REMOTE"])
 STATE = BARE / "fake-github.json"
+LOCK_REF = "refs/heads/reading-library/lock"
 
 
 def git(*args: str) -> str:
@@ -29,6 +31,34 @@ def reply(value: Any, *, status: int | None = None) -> Never:
     raise SystemExit(1 if status and status >= 400 else 0)
 
 
+def synchronize(event: str) -> None:
+    port = int(os.environ["READING_TEST_MERGE_PORT"])
+    with socket.create_connection(("127.0.0.1", port), timeout=15) as channel:
+        channel.sendall((event + "\n").encode())
+        assert channel.recv(1) == b"1"
+
+
+def first_observation() -> bool:
+    path = Path(os.environ["READING_TEST_OBSERVATION"])
+    try:
+        path.touch(exist_ok=False)
+    except FileExistsError:
+        return False
+    return True
+
+
+def git_proxy(argv: list[str]) -> None:
+    command = [os.environ["READING_TEST_REAL_GIT"], *argv]
+    if argv == ["ls-remote", "--refs", "origin", LOCK_REF]:
+        result = subprocess.run(command, capture_output=True, check=False)
+        if result.returncode == 0 and result.stdout and first_observation():
+            synchronize("second-saw-lock")
+        sys.stdout.buffer.write(result.stdout)
+        sys.stderr.buffer.write(result.stderr)
+        raise SystemExit(result.returncode)
+    os.execv(command[0], command)
+
+
 def github(argv: list[str]) -> None:
     method = argv[argv.index("--method") + 1]
     raw = argv[argv.index("--method") + 2]
@@ -37,6 +67,10 @@ def github(argv: list[str]) -> None:
     assert url.path == prefix or url.path.startswith(prefix + "/")
     suffix = url.path.removeprefix(prefix).strip("/")
     control = os.environ.get("READING_TEST_CONTROL", "")
+    if method == "PUT" and control == "hold-first":
+        synchronize("first-ready-to-merge")
+    if method == "PUT" and control == "observe-second" and first_observation():
+        synchronize("second-ready-to-merge")
     state = json.loads(STATE.read_text()) if STATE.exists() else {"prs": {}, "put": []}
     pulls = state["prs"]
     main = git("rev-parse", "refs/heads/main")
@@ -114,10 +148,10 @@ def github(argv: list[str]) -> None:
     save()
     if control == "reject-merge":
         reply({"message": "simulated merge refusal"}, status=405)
-    assert git("rev-parse", f"{head}^") == main, "publisher sent a stale base"
+    merged_tree = git("merge-tree", "--write-tree", main, head)
     merge = git(
         "commit-tree",
-        f"{head}^{{tree}}",
+        merged_tree,
         "-p",
         main,
         "-p",
@@ -137,14 +171,12 @@ def main() -> None:
     if sys.argv[1] == "api":
         github(sys.argv[2:])
         return
+    if sys.argv[1] == "git-proxy":
+        git_proxy(sys.argv[2:])
+        return
     command, repository = shlex.split(sys.argv[-1])
     assert repository == REPO + ".git"
     assert command in {"git-upload-pack", "git-receive-pack"}
-    if (
-        command == "git-receive-pack"
-        and os.environ.get("READING_TEST_CONTROL") == "reject-push"
-    ):
-        raise SystemExit("simulated push refusal")
     os.execvp(command, [command, str(BARE)])
 
 

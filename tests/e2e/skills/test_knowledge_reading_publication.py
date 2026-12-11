@@ -6,6 +6,7 @@ import json
 import os
 import shlex
 import shutil
+import socket
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -22,6 +23,8 @@ FAKE_REMOTE = ROOT / "tests/support/agents_ops/reading_publish_remote.py"
 LIBRARY = "knowledge/reading_library"
 PAPER = "paper-2024-fixture"
 DOI = "10.5555/fixture"
+SAS_URL = "https://reader.example.test/private/reference.pdf?sp=r&sr=b&sv=2024-11-04&sig=fixture%2Bvalue%3D"
+LOCK_BRANCH = "reading-library/lock"
 
 
 @dataclass
@@ -141,6 +144,19 @@ def repository(tmp_path: Path) -> Repository:
         check=True,
         timeout=15,
     )
+    receive_hook = bare / "hooks/pre-receive"
+    receive_hook.write_text(
+        "#!/bin/sh\n"
+        'if [ "$READING_TEST_CONTROL" = reject-push ]; then\n'
+        "  while read -r old new ref; do\n"
+        '    case "$ref" in\n'
+        "      refs/heads/reading-library/lock) ;;\n"
+        "      refs/heads/reading-library/*) exit 1 ;;\n"
+        "    esac\n"
+        "  done\n"
+        "fi\n"
+    )
+    receive_hook.chmod(0o700)
     repo.git("remote", "add", "origin", "git@github.com:test-owner/reading-library.git")
 
     (main / ".gitignore").write_text(".claude/worktrees/\n__pycache__/\n")
@@ -364,6 +380,12 @@ def test_batch_merges_card_reading_note_and_two_relations_in_one_pr(
             None,
             "email_address",
         ),
+        (
+            list(note(SAS_URL.replace("&sig=", "&amp;s%69g="))),
+            "privacy",
+            None,
+            "credential",
+        ),
     ],
 )
 def test_batch_failure_leaves_all_changes_local(
@@ -475,6 +497,7 @@ def test_knowledge_validator_prevents_push(repository: Repository) -> None:
         ("下書きは /home/reader/draft.md に置いた。", "absolute_path"),
         ("Contact reading&#64;example.test.", "email_address"),
         ("Copied token ghp_" + ("T" * 31), "credential"),
+        (f"[補足資料]({SAS_URL})", "credential"),
     ],
 )
 def test_private_content_never_leaves_worktree(
@@ -532,6 +555,90 @@ def test_overlapping_registrations_both_update_the_same_paper(
     assert repo.pr_log()["put"][1]["base"] == ordered[0]["merge_commit"]
 
 
+def test_independent_clones_revalidate_before_merging_same_doi(
+    repository: Repository,
+    tmp_path: Path,
+) -> None:
+    repo = repository
+    clone = tmp_path / "second-clone"
+    repo.git("clone", "-q", str(repo.bare), str(clone))
+    second = Repository(clone, repo.bare, dict(repo.env))
+    second.git(
+        "remote", "set-url", "origin", "git@github.com:test-owner/reading-library.git"
+    )
+    proxy_bin = tmp_path / "proxy-bin"
+    proxy_bin.mkdir()
+    proxy = proxy_bin / "git"
+    real_git = shutil.which("git")
+    assert real_git
+    command = shlex.join([sys.executable, str(FAKE_REMOTE), "git-proxy"])
+    proxy.write_text(
+        "#!/bin/sh\n"
+        f'if [ "$#" = 4 ] && [ "$1" = ls-remote ] && [ "$4" = refs/heads/{LOCK_BRANCH} ]; then\n'
+        f'  exec {command} "$@"\n'
+        "fi\n"
+        f'exec {shlex.quote(real_git)} "$@"\n'
+    )
+    proxy.chmod(0o700)
+    second.env.update(
+        PATH=str(proxy_bin) + os.pathsep + repo.env["PATH"],
+        READING_TEST_REAL_GIT=real_git,
+        READING_TEST_OBSERVATION=str(tmp_path / "second-seen"),
+    )
+    args = (
+        "add-paper",
+        "10.5555/concurrent",
+        "--title",
+        "Concurrent card",
+        "--year",
+        "2024",
+        "--authors",
+        "Fixture Author",
+    )
+    with socket.create_server(("127.0.0.1", 0)) as barrier:
+        barrier.settimeout(12)
+        port = str(barrier.getsockname()[1])
+        repo.env["READING_TEST_MERGE_PORT"] = second.env["READING_TEST_MERGE_PORT"] = (
+            port
+        )
+        with repo.start(
+            *args,
+            "--id",
+            "paper-2024-first",
+            "--summary",
+            "First registration",
+            control="hold-first",
+        ) as first:
+            first_channel, _ = barrier.accept()
+            with first_channel, first_channel.makefile("rb") as events:
+                assert events.readline().strip() == b"first-ready-to-merge"
+                with second.start(
+                    *args,
+                    "--id",
+                    "paper-2024-second",
+                    "--summary",
+                    "Second registration",
+                    control="observe-second",
+                ) as later:
+                    second_channel, _ = barrier.accept()
+                    with second_channel, second_channel.makefile("rb") as later_events:
+                        observed = later_events.readline().strip()
+                        first_channel.sendall(b"1")
+                        initial = result(first)
+                        second_channel.sendall(b"1")
+                    subsequent = result(later)
+    assert observed == b"second-saw-lock"
+    assert initial["merge_status"] == subsequent["merge_status"] == "merged"
+    assert initial["record_ids"] == subsequent["record_ids"] == ["paper-2024-first"]
+    assert repo.pr_log()["put"][1]["base"] == initial["merge_commit"]
+    assert LOCK_BRANCH not in repo.refs()
+    assert f"{LIBRARY}/papers/paper-2024-second.md" not in repo.git(
+        "ls-tree", "-r", "--name-only", "main", bare=True
+    )
+    card = repo.git("show", f"main:{LIBRARY}/papers/paper-2024-first.md", bare=True)
+    assert "First registration" in card and "Second registration" in card
+
+
 @pytest.mark.parametrize(
     ("control", "stage", "pr"),
     [
@@ -556,6 +663,9 @@ def test_retry_keeps_one_note_and_at_most_one_pr(
     assert blocked["retry"] == ["--retry", blocked["request_id"]]
     if control != "lose-merge":
         assert repo.notes() == []
+        assert LOCK_BRANCH not in repo.refs()
+    else:
+        assert blocked["publication_lock_pending"] and LOCK_BRANCH in repo.refs()
 
     published = repo.call(*blocked["retry"])
 
@@ -563,6 +673,7 @@ def test_retry_keeps_one_note_and_at_most_one_pr(
     assert published["record_ids"] == blocked["record_ids"]
     assert repo.notes() == [f"{LIBRARY}/notes/{published['record_ids'][0]}.md"]
     assert list(repo.pr_log()["prs"]) == ["1"]
+    assert LOCK_BRANCH not in repo.refs()
     assert len(repo.pr_log()["put"]) == (2 if control == "reject-merge" else 1)
     assert repo.call(*blocked["retry"]) == published
 

@@ -16,7 +16,9 @@ from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from io import StringIO
 from pathlib import Path
+from time import monotonic, sleep
 from typing import Any
+from urllib.parse import parse_qsl, urlsplit
 from uuid import UUID, uuid4, uuid5
 
 # The entry point can run from the main checkout without writing bytecode to it.
@@ -35,12 +37,14 @@ from worker_logs.publication import (  # noqa: E402
     GitHubHTTPError,
     read_pr_at_head,
 )
-from worker_logs.safety import Guard, decoded  # noqa: E402
+from worker_logs.safety import URL, Guard, decoded  # noqa: E402
 
 SCRIPT_DIR = Path(".agents/skills/knowledge-control/scripts")
 LIBRARY = "knowledge/reading_library/"
 MAX_CHANGED_FILES = 20
 MAIN_REF = "refs/reading-library-publication/main"
+LOCK_REF = "refs/heads/reading-library/lock"
+LOCK_WAIT_SECONDS = 120
 PRIVATE_DIR = "reading-library-publication"
 DISABLED = "reading-library-publication.disabled"
 TITLE = "読書ライブラリの記録を登録"
@@ -54,6 +58,7 @@ REQUEST_ID = re.compile(r"[0-9a-f]{32}")
 COMMIT_SHA = re.compile(r"[0-9a-f]{40}")
 SECRET_NAME = re.compile(r"TOKEN|PASSWORD|SECRET|API_?KEY", re.IGNORECASE)
 EMAIL = re.compile(r"[\w.!#$%&'*+=?^\x60{|}~-]+@[\w-]+(?:\.[\w-]+)+")
+SIGNED_URL_KEYS = {"sig", "signature", "x-amz-signature", "x-goog-signature"}
 EXTRA_CREDENTIAL = re.compile(
     r"-----BEGIN [A-Z ]*PRIVATE KEY-----"
     r"|\b(?:AKIA|ASIA)[A-Z0-9]{16}\b"
@@ -119,6 +124,16 @@ def public_check(path: str, data: bytes) -> None:
             guard.check(view)
             require(not EMAIL.search(view), "email_address")
             require(not EXTRA_CREDENTIAL.search(view), "credential")
+            for text in (value, view):
+                for match in URL.finditer(text):
+                    query = urlsplit(match[0]).query
+                    require(
+                        not any(
+                            key.casefold() in SIGNED_URL_KEYS and signature
+                            for key, signature in parse_qsl(query)
+                        ),
+                        "credential",
+                    )
 
     check(path)
     check(text)
@@ -413,6 +428,23 @@ class Publisher:
             contents[path] = target.read_bytes()
         return contents
 
+    def commit(
+        self, tree: str, parent: str, message: str, *, cwd: Path | None = None
+    ) -> str:
+        # Use a fixed identity so local Git metadata cannot disclose an address.
+        result = self.run(
+            ["git", "commit-tree", tree, "-p", parent, "-m", message],
+            cwd=cwd,
+            env={
+                **self.env,
+                "GIT_AUTHOR_NAME": "Reading Library",
+                "GIT_AUTHOR_EMAIL": "reading-library@users.noreply.github.com",
+                "GIT_COMMITTER_NAME": "Reading Library",
+                "GIT_COMMITTER_EMAIL": "reading-library@users.noreply.github.com",
+            },
+        )
+        return sha(result.decode().strip())
+
     def prepare(self, base: str) -> Candidate:
         self.stage = "worktree"
         name = f"reading-library-{self.request_id}-{uuid4().hex[:12]}"
@@ -455,24 +487,8 @@ class Publisher:
                 ),
                 "staged_content_changed",
             )
-            # Only the scoped, validated index is committed. Author metadata is
-            # fixed so local Git identity cannot disclose a personal address.
             index_tree = self.git("write-tree", cwd=tree).decode().strip()
-            head = sha(
-                self.run(
-                    ["git", "commit-tree", index_tree, "-p", base, "-m", TITLE],
-                    cwd=tree,
-                    env={
-                        **self.env,
-                        "GIT_AUTHOR_NAME": "Reading Library",
-                        "GIT_AUTHOR_EMAIL": "reading-library@users.noreply.github.com",
-                        "GIT_COMMITTER_NAME": "Reading Library",
-                        "GIT_COMMITTER_EMAIL": "reading-library@users.noreply.github.com",
-                    },
-                )
-                .decode()
-                .strip()
-            )
+            head = self.commit(index_tree, base, TITLE, cwd=tree)
             self.git("update-ref", "HEAD", head, base, cwd=tree)
         candidate = Candidate(base, head, paths, changes, name)
         self.state["candidate"] = asdict(candidate)
@@ -518,15 +534,77 @@ class Publisher:
             )
             self.validate(tree, base)
 
-    def remote_head(self, candidate: Candidate | None) -> str:
-        self.stage = "push"
-        raw = self.git("ls-remote", "--refs", "origin", self.ref)
+    def remote_ref(self, ref: str) -> str:
+        raw = self.git("ls-remote", "--refs", "origin", ref)
         if not raw:
             return ""
-        head, ref = raw.decode().split()
-        require(ref == self.ref, "remote_head_changed")
+        head, observed_ref = raw.decode().split()
+        require(observed_ref == ref, "remote_head_changed")
+        return sha(head)
+
+    def push_ref(self, ref: str, expected: str, head: str) -> None:
+        self.git(
+            "push",
+            "--no-follow-tags",
+            "--recurse-submodules=no",
+            f"--force-with-lease={ref}:{expected}",
+            "origin",
+            f"{head}:{ref}",
+        )
+
+    def acquire_repository_lock(self, base: str) -> None:
+        self.stage = "publication_lock"
+        self.enabled()
+        require(self.repository() == self.gh.repo, "origin_mismatch")
+        lock_sha = self.state.get("lock_sha")
+        if lock_sha is None:
+            # The lock commit contains only an already-public main tree. Its
+            # unique SHA distinguishes an acquired lock from an up-to-date push.
+            tree = self.git("rev-parse", f"{base}^{{tree}}").decode().strip()
+            lock_sha = self.commit(tree, base, f"Reading library lock {uuid4().hex}")
+            self.state["lock_sha"] = lock_sha
+            self.save()
+        lock_sha = sha(lock_sha)
+        deadline = monotonic() + LOCK_WAIT_SECONDS
+        while True:
+            self.enabled()
+            observed = self.remote_ref(LOCK_REF)
+            if not observed:
+                try:
+                    self.push_ref(LOCK_REF, "", lock_sha)
+                except PublishError:
+                    observed = self.remote_ref(LOCK_REF)
+                    if not observed:
+                        raise
+                else:
+                    return
+            if observed == lock_sha:
+                return
+            if monotonic() >= deadline:
+                raise PublishError("publication_lock_busy")
+            sleep(1)
+
+    def release_repository_lock(self) -> None:
+        lock_sha = self.state.get("lock_sha")
+        if lock_sha is None or self.merge_pending():
+            return
+        self.stage = "publication_lock"
+        require(self.repository() == self.gh.repo, "origin_mismatch")
+        if sha(lock_sha) == self.remote_ref(LOCK_REF):
+            self.push_ref(LOCK_REF, lock_sha, "")
+        del self.state["lock_sha"]
+        self.save()
+
+    def merge_pending(self) -> bool:
+        return bool(
+            self.state.get("merge_attempted") and not self.state.get("merge_commit")
+        )
+
+    def remote_head(self, candidate: Candidate | None) -> str:
+        self.stage = "push"
+        head = self.remote_ref(self.ref)
         known = {self.state.get("pushed_head"), candidate.head if candidate else None}
-        require(sha(head) in known, "remote_head_changed")
+        require(not head or head in known, "remote_head_changed")
         return head
 
     @property
@@ -588,14 +666,7 @@ class Publisher:
         self.enabled()
         require(self.repository() == self.gh.repo, "origin_mismatch")
         if remote != candidate.head:
-            self.git(
-                "push",
-                "--no-follow-tags",
-                "--recurse-submodules=no",
-                f"--force-with-lease={self.ref}:{remote}",
-                "origin",
-                f"{candidate.head}:{self.ref}",
-            )
+            self.push_ref(self.ref, remote, candidate.head)
         self.state["pushed_head"] = candidate.head
         self.save()
         self.stage = "pr"
@@ -612,7 +683,11 @@ class Publisher:
     def send_merge(self, number: int, candidate: Candidate) -> str:
         self.stage = "merge"
         self.check_open_pr(self.gh.get(number), candidate)
+        require(
+            self.remote_ref(LOCK_REF) == self.state["lock_sha"], "publication_lock_lost"
+        )
         self.enabled()
+        pending = self.merge_pending()
         self.state["merge_attempted"] = True
         self.save()
         try:
@@ -622,7 +697,7 @@ class Publisher:
                 {"merge_method": "merge", "sha": candidate.head},
             )
         except GitHubHTTPError as exc:
-            if 400 <= exc.status < 500:
+            if 400 <= exc.status < 500 and not pending:
                 self.state["merge_attempted"] = False
                 self.save()
                 raise PublishError("merge_rejected", exc.detail or "") from None
@@ -699,66 +774,81 @@ class Publisher:
                 if "candidate" in self.state
                 else None
             )
-            if self.state.get("completed"):
-                return
-            for _ in range(3):
-                self.stage = "fetch"
-                main = self.main_tip()
-                pr = self.existing_pr(candidate)
-                if pr is not None and pr.get("merged") is True:
-                    if candidate is None:
-                        raise PublishError("missing_candidate")
-                    commit = sha(pr.get("merge_commit_sha"))
-                    self.state["merge_commit"] = commit
-                    self.save()
-                    self.verify_candidate(candidate)
-                    self.verify_merge(candidate, commit, main)
-                    self.finish(candidate, "merged", commit)
-                    return
-                require(pr is None or pr.get("state") == "open", "pr_not_open")
-                self.stage = "stopped"
-                self.enabled()
-                remote = self.remote_head(candidate)
-                if remote:
-                    self.state["pushed_head"] = remote
-                    self.save()
-                reused = (
-                    candidate is not None
-                    and candidate.base == main
-                    and self.checkout(candidate.checkout).is_dir()
-                )
-                if candidate is None or not reused:
-                    candidate = self.prepare(main)
-                self.verify_candidate(candidate, revalidate=reused)
-                if not candidate.changes:
-                    self.finish(candidate, "unchanged")
-                    return
-                number = self.put_pr(candidate, remote)
-                self.stage = "pr"
-                self.check_open_pr(
-                    read_pr_at_head(self.gh.get, number, {candidate.head}), candidate
-                )
-                files = self.gh.files(number)
-                observed = {
-                    file["filename"]: file["status"]
-                    for file in files
-                    if "previous_filename" not in file
-                }
-                require(
-                    len(observed) == len(files) and observed == candidate.changes,
-                    "pr_diff_mismatch",
-                )
-                self.stage = "fetch"
-                if self.main_tip() != main:
-                    continue
-                commit = self.send_merge(number, candidate)
+            try:
+                if not self.state.get("completed"):
+                    self.apply_request(candidate)
+            except BaseException:
+                stage = self.stage
+                with suppress(ValueError, OSError, subprocess.SubprocessError):
+                    self.release_repository_lock()
+                self.stage = stage
+                raise
+            self.release_repository_lock()
+
+    def apply_request(self, candidate: Candidate | None) -> None:
+        for _ in range(3):
+            self.stage = "fetch"
+            main = self.main_tip()
+            pr = self.existing_pr(candidate)
+            if pr is not None and pr.get("merged") is True:
+                if candidate is None:
+                    raise PublishError("missing_candidate")
+                commit = sha(pr.get("merge_commit_sha"))
                 self.state["merge_commit"] = commit
                 self.save()
-                self.stage = "verify_merge"
-                self.verify_merge(candidate, commit, self.main_tip())
+                self.verify_candidate(candidate)
+                self.verify_merge(candidate, commit, main)
                 self.finish(candidate, "merged", commit)
                 return
-            raise PublishError("main_advanced")
+            require(pr is None or pr.get("state") == "open", "pr_not_open")
+            self.stage = "stopped"
+            self.enabled()
+            remote = self.remote_head(candidate)
+            if remote:
+                self.state["pushed_head"] = remote
+                self.save()
+            reused = (
+                candidate is not None
+                and candidate.base == main
+                and self.checkout(candidate.checkout).is_dir()
+            )
+            if candidate is None or not reused:
+                require(not self.merge_pending(), "merge_outcome_pending")
+                candidate = self.prepare(main)
+            self.verify_candidate(candidate, revalidate=reused)
+            if not candidate.changes:
+                self.finish(candidate, "unchanged")
+                return
+            self.acquire_repository_lock(main)
+            self.stage = "fetch"
+            if self.main_tip() != main:
+                continue
+            number = self.put_pr(candidate, remote)
+            self.stage = "pr"
+            self.check_open_pr(
+                read_pr_at_head(self.gh.get, number, {candidate.head}), candidate
+            )
+            files = self.gh.files(number)
+            observed = {
+                file["filename"]: file["status"]
+                for file in files
+                if "previous_filename" not in file
+            }
+            require(
+                len(observed) == len(files) and observed == candidate.changes,
+                "pr_diff_mismatch",
+            )
+            self.stage = "fetch"
+            if self.main_tip() != main:
+                continue
+            commit = self.send_merge(number, candidate)
+            self.state["merge_commit"] = commit
+            self.save()
+            self.stage = "verify_merge"
+            self.verify_merge(candidate, commit, self.main_tip())
+            self.finish(candidate, "merged", commit)
+            return
+        raise PublishError("main_advanced")
 
     def result(self, error: str | None = None) -> dict[str, Any]:
         candidate = self.state.get("candidate")
@@ -798,6 +888,7 @@ class Publisher:
             "request_file": str(self.journal) if saved else None,
             "retry": ["--retry", self.request_id] if saved and error else None,
             "cleanup_pending": self.state.get("cleanup_pending", False),
+            "publication_lock_pending": "lock_sha" in self.state,
         }
 
 
