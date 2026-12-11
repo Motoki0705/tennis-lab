@@ -1,0 +1,70 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "0d887ab5b30d77e2a42a2e9d6f9ddd980075da367a5f6f1f93ddc5ee4e2bd63b",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/4327"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "a14ea6e823834cb6a49d260bfa591588",
+          "instruction": "Execute parent.review-request",
+          "operation": "review",
+          "summary": "parent.review-request",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/4327, https://github.com/Motoki0705/tennis-lab/pull/4363"
+        }
+      ],
+      "reason": "#4336 の受入条件3件に証拠が揃った（親が HEAD 6d610b38 で対象 pytest 13件を再実行して合格、main との merge-tree は衝突なし、LSF 4295 で直接計算との差 3.3e-6 nats を報告で確認）",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "3663b2c20b3046bcb6e0b7a22b13f129",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.review-request; artifact=operation judgement; content_sha256=5055476208e042a61d289164ac4526879142c51ac0ed279a99442694c90f5f57; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "beb89a269aad4623b42a33c3d361779f",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "2c9a06c655aa44d883b4f65526bf6a7c",
+      "delegation": null,
+      "issue": null,
+      "parent": 4327,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": "ea5dd324d9bd4d42b320044f82c47190"
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-11T10:06:09.671728+00:00"
+      },
+      "recorded_at": "2026-12-11T10:06:09.671741+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}
