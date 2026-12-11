@@ -20,7 +20,6 @@ from src.tasks.event_vlm.db_qa.bundle import (
 )
 from src.tasks.event_vlm.db_qa.legacy_bundle import read_v1_jpegs
 from src.tasks.event_vlm.db_qa.schema import AnswerSpec
-from src.tasks.event_vlm.evaluation import __main__ as evaluation_cli
 from src.tasks.event_vlm.evaluation.inference import candidate_seed
 from src.tasks.event_vlm.evaluation.model_files import (
     MERGED_CHECKPOINT_METADATA,
@@ -614,15 +613,15 @@ def test_entropy_accepts_the_pin_used_to_generate_with_legacy_weights(
         *checkpoint_args,
     ]
     with pytest.raises(ValueError, match="missing base model metadata"):
-        evaluation_cli.main(args)
+        cli.main(args)
     with pytest.raises(ReachedModel):
-        evaluation_cli.main([*args, *pin_args])
+        cli.main([*args, *pin_args])
     weights.write_bytes(b"different merged weights")
     with pytest.raises(
         ValueError, match="Merged checkpoint model files SHA-256 mismatch"
     ):
-        evaluation_cli.main([*args, *pin_args])
+        cli.main([*args, *pin_args])
     with pytest.raises(ValueError, match="^Model files SHA-256 mismatch"):
-        evaluation_cli.main(
+        cli.main(
             [*args, "--expected-model-files-sha256", directory_files_sha256(merged)]
         )

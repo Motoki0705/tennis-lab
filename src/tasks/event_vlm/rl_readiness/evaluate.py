@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
 from src.tasks.ball_refiner_3d.post_training.dataset import sha256_file
+from src.tasks.event_vlm.rl.provenance import round_lock
+from src.utils.io import write_json_atomic, write_jsonl
 
 from .aggregation import DEFAULT_BOOTSTRAP, Bootstrap, summarize, summarize_question
 from .grading import CompletionGrade, grade_completion
@@ -42,9 +44,7 @@ class EvaluationResult:
     scored: list[ScoredSample]
 
 
-def _read_entropy(
-    entropy_dir: Path, completions_sha256: str
-) -> tuple[EntropyRunRequest, dict[SampleKey, TokenEntropyRecord]]:
+def _entropy_request(entropy_dir: Path, completions_sha256: str) -> EntropyRunRequest:
     request = EntropyRunRequest.model_validate_json(
         (entropy_dir / "entropy_request.json").read_bytes()
     )
@@ -54,12 +54,34 @@ def _read_entropy(
         raise ValueError(
             f"Unsupported token entropy version: {request.entropy_version}"
         )
+    return request
+
+
+def _read_entropy(
+    entropy_dir: Path, completions_sha256: str
+) -> tuple[EntropyRunRequest, dict[SampleKey, TokenEntropyRecord], str]:
+    request = _entropy_request(entropy_dir, completions_sha256)
+    path = entropy_dir / "entropy.jsonl"
+    digest = _completed_digest(
+        path, entropy_dir / "entropy_metrics.json", "entropy_sha256"
+    )
     entropy: dict[SampleKey, TokenEntropyRecord] = {}
-    for row in iter_jsonl(entropy_dir / "entropy.jsonl", TokenEntropyRecord):
+    for row in iter_jsonl(path, TokenEntropyRecord):
         if row.key in entropy:
             raise ValueError(f"Duplicate token entropy: {row.key}")
         entropy[row.key] = row
-    return request, entropy
+    return request, entropy, digest
+
+
+def _completed_digest(path: Path, stats_path: Path, digest_key: str) -> str:
+    digest: str = sha256_file(path)
+    if stats_path.is_file():
+        stats = json.loads(stats_path.read_bytes())
+        if stats.get("status") != "completed" or stats.get(digest_key) != digest:
+            raise ValueError(
+                f"{stats_path.name} and {path.name} differ from a completed run"
+            )
+    return digest
 
 
 def evaluate_run(
@@ -92,21 +114,13 @@ def evaluate_run(
 
     path = run_dir / "completions.jsonl"
     source_stat = path.stat()
-    completions_sha256 = sha256_file(path)
-    stats_path = run_dir / "run_stats.json"
-    if stats_path.is_file():
-        stats = json.loads(stats_path.read_bytes())
-        if (
-            stats.get("status") != "completed"
-            or stats.get("completions_sha256") != completions_sha256
-        ):
-            raise ValueError(
-                "Generation status and completions.jsonl differ from a completed run"
-            )
-    entropy_request, entropy = (
+    completions_sha256 = _completed_digest(
+        path, run_dir / "run_stats.json", "completions_sha256"
+    )
+    entropy_request, entropy, entropy_sha256 = (
         _read_entropy(entropy_dir, completions_sha256)
         if entropy_dir is not None
-        else (None, {})
+        else (None, {}, None)
     )
     prompt_signatures: dict[QuestionKey, tuple[str, int]] = {}
     scored: dict[QuestionKey, dict[int, ScoredSample]] = {
@@ -182,4 +196,73 @@ def evaluate_run(
     summary["entropy_request"] = (
         entropy_request.model_dump(mode="json") if entropy_request is not None else None
     )
+    summary["entropy_sha256"] = entropy_sha256
     return EvaluationResult(summary, scored_samples)
+
+
+def save_score(
+    *,
+    generation_dir: Path,
+    manifest_path: Path,
+    dataset: Path,
+    db_qa_jsonl: Path,
+    entropy_dir: Path | None,
+    output: Path,
+    resume: bool,
+) -> None:
+    """Publish the scored rows first and commit them with their atomic summary."""
+    scored_path = output / "scored_completions.jsonl"
+    summary_path = output / "summary.json"
+    with round_lock(output.parent / f".{output.name}.lock"):
+        if output.exists() and not resume:
+            raise FileExistsError(output)
+        if summary_path.exists():
+            summary = json.loads(summary_path.read_bytes())
+            request = RunRequest.model_validate_json(
+                (generation_dir / "run_request.json").read_bytes()
+            )
+            load_scoring_questions(
+                request,
+                manifest_path=manifest_path,
+                a1_dataset=dataset,
+                db_qa_jsonl=db_qa_jsonl,
+            )
+            completions_digest = _completed_digest(
+                generation_dir / "completions.jsonl",
+                generation_dir / "run_stats.json",
+                "completions_sha256",
+            )
+            entropy_request = entropy_digest = None
+            if entropy_dir is not None:
+                entropy_request = _entropy_request(
+                    entropy_dir, completions_digest
+                ).model_dump(mode="json")
+                entropy_digest = _completed_digest(
+                    entropy_dir / "entropy.jsonl",
+                    entropy_dir / "entropy_metrics.json",
+                    "entropy_sha256",
+                )
+            if (
+                summary["run_request"] != request.model_dump(mode="json")
+                or summary["completions_sha256"] != completions_digest
+                or summary["entropy_request"] != entropy_request
+                or summary.get("entropy_sha256") != entropy_digest
+                or summary["scored_completions_sha256"] != sha256_file(scored_path)
+            ):
+                raise ValueError(
+                    "Saved score differs from the completed inputs or output"
+                )
+            return
+
+        result = evaluate_run(
+            generation_dir,
+            manifest_path=manifest_path,
+            a1_dataset=dataset,
+            db_qa_jsonl=db_qa_jsonl,
+            entropy_dir=entropy_dir,
+        )
+        temporary = scored_path.with_suffix(".tmp")
+        write_jsonl(temporary, (asdict(row) for row in result.scored))
+        temporary.replace(scored_path)
+        result.summary["scored_completions_sha256"] = sha256_file(scored_path)
+        write_json_atomic(summary_path, result.summary)

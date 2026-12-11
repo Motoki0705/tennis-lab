@@ -164,7 +164,7 @@ def _open_backend(
     VIDEO_LOADER_REGISTRY.register(VIDEO_LOADER)(PresampledVideoLoader)
     started = monotonic()
     with GpuMemory() as memory:
-        llm = LLM(**llm_kwargs)
+        llm = LLM(disable_log_stats=False, **llm_kwargs)
         yield VllmBackend(
             inputs,
             llm,

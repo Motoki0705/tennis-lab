@@ -185,6 +185,14 @@ def test_resume_reuses_saved_rows_and_repairs_a_torn_line(tmp_path: Path) -> Non
     assert [attempt["scored_completions"] for attempt in metrics["attempts"]] == [2, 1]
     assert run(True) == metrics
     assert len(score_calls) == 3
+    path = output / "entropy.jsonl"
+    with path.open("ab") as binary:
+        binary.write(b'{"question_id"')
+    with pytest.raises(
+        ValueError, match="Completed entropy contains an unfinished line"
+    ):
+        run(True)
+    assert path.read_bytes().endswith(b'{"question_id"')
 
 
 def test_saved_completions_require_unique_sample_indices(tmp_path: Path) -> None:

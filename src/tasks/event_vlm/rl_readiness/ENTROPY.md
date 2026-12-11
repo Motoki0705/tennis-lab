@@ -5,7 +5,7 @@ M2 の未学習 snapshot または生成に使ったマージ済み HF checkpoin
 DB QA は生成時に固定した val JSONL と v1 映像 bundle の SHA-256 を照合して読み込みます。bundle 内の映像ごとにペイロードの SHA-256、フレーム、配置を照合し、旧 NPY 配列から JPEG バイト列を復元します。
 
 ```bash
-.venv/bin/python -m src.tasks.event_vlm.evaluation token-entropy \
+.venv/bin/python -m src.tasks.event_vlm.rl_readiness token-entropy \
   --generation-dir "$generated" --manifest "$val_manifest" \
   --dataset "$a1_dataset" --inputs "$a1_inputs" \
   --db-qa-jsonl "$db_qa_val_jsonl" --db-qa-bundle "$db_qa_val_bundle" \
@@ -20,4 +20,4 @@ DB QA は生成時に固定した val JSONL と v1 映像 bundle の SHA-256 を
 
 `entropy.jsonl` は completion ごとに `total`、`reasoning`、`answer` の `sum_nats`、`mean_nats`、`token_count` を保存します。最初の `</think>` までを思考部に含め、後続を最終回答部に数えます。`</think>` に達していない列は全体が思考部になります。生成が返した EOS・stop token はその時点の区間に含め、生成が返さなかった終端は補いません。空区間の和は `0`、平均は `null` です。
 
-`entropy_request.json` は元の `completions.jsonl` の SHA-256 と計算版を記録します。`entropy_runtime.json` と `entropy_metrics.json` は実行条件、試行ごとの所要時間、処理 token 数、GPU メモリの PyTorch ピークを記録します。小規模な smoke では `--verify-direct` で同じ hidden state に対する chunk なしの直接 softmax と照合できます。chunk サイズは `--position-chunk-size` と `--vocab-chunk-size` で指定できます。
+`entropy_request.json` は元の `completions.jsonl` の SHA-256 と計算版を記録します。`entropy_runtime.json` と `entropy_metrics.json` は実行条件、試行ごとの所要時間、処理 token 数、GPU メモリの PyTorch ピークを記録します。`--verify-direct` は固定 smoke の4問でサンプル番号0の hidden state を chunk なしの直接 softmax と照合します。chunk サイズは `--position-chunk-size` と `--vocab-chunk-size` で指定できます。
