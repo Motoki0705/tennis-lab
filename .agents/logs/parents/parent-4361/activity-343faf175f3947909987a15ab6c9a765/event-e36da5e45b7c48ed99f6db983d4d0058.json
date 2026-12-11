@@ -1,0 +1,70 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "3a535adffe0ef5a953dda52a9b13ac57e4c2f05e5b48f1e0d8284548026b25cb",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/4386"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "9ead4c82f16048c394ea8ffcab7996f9",
+          "instruction": "Execute parent.delegate",
+          "operation": "start_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/4386"
+        }
+      ],
+      "reason": "#4385 の検索CLIと固定の質問セットがマージされたため",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "62f5c84e4d6f4935aefb8e889efd7658",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=322418fb8ce6e3a9ffcd0ebd226c6e47bf8e0103cf2406d383ce5c6539fcda33; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "e36da5e45b7c48ed99f6db983d4d0058",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "343faf175f3947909987a15ab6c9a765",
+      "delegation": null,
+      "issue": 4386,
+      "parent": 4361,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-11T18:36:44.788872+00:00"
+      },
+      "recorded_at": "2026-12-11T18:36:44.788888+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}
