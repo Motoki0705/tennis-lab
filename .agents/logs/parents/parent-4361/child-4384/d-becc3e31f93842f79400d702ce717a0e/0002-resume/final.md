@@ -1,0 +1,5 @@
+77本の登録をコミットしました。新規75本、既存カードへの追記2本で、採録94行のタスクと理由が入力と一致し、読書状態は全77本が「未確認」です。対象コミットで `kg_validate.py` と `kg_repro_paths.py` は指摘0件、規約テストは64件合格しました。 [#4384 の検証結果](https://github.com/Motoki0705/tennis-lab/issues/4384#issuecomment-7627924702)
+
+残る9入力項目が指す4論文の登録には、親の判断が必要です。推奨は、4論文を各1カードにまとめ、**入力86項目・採録103行・登録81本**を受入条件とすることです。判断後に4カードを登録し、全件を照合してPRを作成します。 [同一論文の照合根拠](https://github.com/Motoki0705/tennis-lab/issues/4384#issuecomment-7627777824)
+
+PARENT_RESULT {"schema_version":2,"state":"needs_parent","wait":null,"pr":null,"head":"80a6772e29582e18d01066712043379369ffa037","verification":[{"status":"passed","summary":"77本（新規75、既存追記2）の採録94行と読書状態 unverified を入力と照合。"},{"status":"passed","summary":"対象HEADで kg_validate.py --check-summary --base-ref origin/main と kg_repro_paths.py が終了値0。規約テスト64件合格。"},{"status":"not_run","summary":"残り4論文の登録、全86項目・103採録行の最終照合、PR作成は受入件数の判断後に進める。"}]}
