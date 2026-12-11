@@ -1,0 +1,70 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "0d887ab5b30d77e2a42a2e9d6f9ddd980075da367a5f6f1f93ddc5ee4e2bd63b",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/4327"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "7b315fb59ce04876a4f2d53c5f5bc14d",
+          "instruction": "Execute parent.review-request",
+          "operation": "review",
+          "summary": "parent.review-request",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/4327, https://github.com/Motoki0705/tennis-lab/pull/4359"
+        }
+      ],
+      "reason": "#4335 の受入条件4件に証拠が揃った（親が HEAD f64293aa で対象 pytest 72件を再実行して合格、#4345 を含み main と衝突なし、LSF 4294 で4問×N=8 の実機 smoke 完走を報告で確認）",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "f253653d35ae45c0bc6580444f0f9894",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.review-request; artifact=operation judgement; content_sha256=63215525505f8e1c75fc7b5e522ad7cc7cf23f30536c031062a8ee306c501812; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "2d9f76ac58794a98ac03658801008fae",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "49d745f58fc14996b79e98dd7ca91d40",
+      "delegation": null,
+      "issue": null,
+      "parent": 4327,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": "423f2010d5f5403bb9dd5fa8f81b4680"
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-11T10:17:16.939678+00:00"
+      },
+      "recorded_at": "2026-12-11T10:17:16.939692+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}
