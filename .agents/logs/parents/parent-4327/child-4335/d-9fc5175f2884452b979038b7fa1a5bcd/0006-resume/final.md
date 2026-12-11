@@ -1,0 +1,5 @@
+[PR #4359](https://github.com/Motoki0705/tennis-lab/pull/4359) を ready で作成しました。meiji-ia の排他ジョブ `4294` は4問 × N=8で完走し、32件の token ID、4問の prompt digest、Drive 保存を照合しました。生成は37.84秒、VRAM ピークは74,371 MiBで、先行試行を含む LSF 実行時間は6分42秒です。
+
+#4334 が先に main に入ったため、ブランチ上の競合を解消して共通スキーマに接続しました。更新版 `f64293aa9c30d7d70fb014e61b4ee1b33c682be4` は回帰テスト151件と pre-commit に合格しています。規約テスト通過後に同じ PR を更新し、保存済みの32件を更新版で再開・読込できることを CPU で確認します。
+
+PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"local","job_ids":["20261211T100702Z_4fa95d0818df_issue4335-merge-verify-and-replay"]},"pr":4359,"head":"9efeae9da6ddb8e78b28c70b53aa3c7a47bee4a2","verification":[{"status":"passed","summary":"現PR HEADのmeiji-ia排他ジョブ4294で32件を生成し、全token ID・4問のprompt digest・Drive保存を照合"},{"status":"passed","summary":"取り込み後のローカルHEAD f64293aa9c30d7d70fb014e61b4ee1b33c682be4で回帰テスト151件とpre-commitに合格"},{"status":"not_run","summary":"独立ジョブで取り込み後HEADの規約テストを実行中。合格後に同じPRへpushし、実機成果物を共通スキーマでCPU再開・照合する"}]}
