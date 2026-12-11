@@ -1,0 +1,70 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "66e9b55dcc290a6371e835b9671912a578420158b677c7635cd0c77cd927e619",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/4384"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "a7e4cb81f80145159baf1360ad2d4b0a",
+          "instruction": "Execute parent.delegate",
+          "operation": "start_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/4384"
+        }
+      ],
+      "reason": "#4382 のマージで登録CLIが使えるようになったため",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "9d4897ad85554164b7c5c2f5fbdcbcff",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=2ec3c0769a256208a48a0c90831ee1b1cd2671a73723a1b9379115ed2ce17ae7; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "dc80fee3421d437e963d48d7951c8c4f",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "c1a22e79caf64d46832c2ed0a461c5ca",
+      "delegation": null,
+      "issue": 4384,
+      "parent": 4361,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-11T16:36:21.561957+00:00"
+      },
+      "recorded_at": "2026-12-11T16:36:21.561973+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}
