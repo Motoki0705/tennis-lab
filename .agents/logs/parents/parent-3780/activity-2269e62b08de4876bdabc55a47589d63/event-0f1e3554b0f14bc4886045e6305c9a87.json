@@ -1,0 +1,73 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "e662f2e0a3bdbd0362ff5dcfe370c835a1948ac1cf885e0256eb89651fbe004e",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/4207"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "a299bce968f44ce4b0fc2468797c9b9a",
+          "instruction": "Execute parent.delegate",
+          "operation": "continue_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/4207"
+        }
+      ],
+      "reason": "人がレビューを保存した（2026-12-11 12:36:14 JST、3クリップとも human_reviewed で訂正なし）。保存後にサーバーが終了し、同じプロセスが分析DBと統計まで進んで、ジョブ `i4207-final-match-resume` は終了値0で終わった（12:41:17、保存から約5分）。親の照合では、`statistics/reviewed_sequence/outcome-gt.json` はハッシュ以外 #4180 のレビュー済みの結果と一致した。`statistics.json` では、各ポイントのサーブ側・勝者・終了原因が一致した。ショット単位の値は、ボールの入力が検出器から Codex 注釈に替わったため変わっている（complete のセル 297→463、unavailable 2476→2375）。\n\n次を順に進めてほしい。\n\n1. 保存後の後半（サーバー終了→構築の続行→分析DB→統計）を自分でも出力から確かめる。統計の各段が完了していること、ジョブログに失敗がないことを含める。\n2. PR #4218 の本文を、最終の通し確認の結果で更新する。各段の所要時間、WSL 再起動後の再開（28段を再利用・再計算0件・画面まで9分50秒）、注釈ログの監査、保存後の完走、前回のレビュー済みの結果との比較を含める。選手名・ペア名・ホームの絶対パスは書かない。\n3. PR を下書きから外して ready にし、結果を needs_parent で報告する。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "0a9cbb531080475c807f5a63702f022a",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=07a472008eec86c78afc566531d1ab453f47de9545f1ed71b10e31a316e7b394; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "0f1e3554b0f14bc4886045e6305c9a87",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "2269e62b08de4876bdabc55a47589d63",
+      "delegation": {
+        "key": "d-157e30d95a314a7d85ac72c18c6ef034",
+        "turn": 10
+      },
+      "issue": 4207,
+      "parent": 3780,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-11T03:42:36.527034+00:00"
+      },
+      "recorded_at": "2026-12-11T03:42:36.527052+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}
