@@ -1,0 +1,1214 @@
+{
+  "schema_version": "event_vlm.rl_readiness.reanalysis_4018.v1",
+  "val": {
+    "a1_val_thinking_pass16/runA_ep01": {
+      "legacy_pass_values_matched": 60,
+      "legacy_sampling": {
+        "max_new_tokens": 1024,
+        "n": 16,
+        "seed": 0,
+        "temperature": 0.7,
+        "top_k": 20,
+        "top_p": 0.8
+      },
+      "legacy_summary_sha256": "5e218343da7beef42d37c3bcda945279609e1142960f19754f55e2545a56c679",
+      "manifest_sha256": "e391727d1d10eab3e1bc6831b690a83ea9298c1bbeb589bf728b7ea30adf53db",
+      "report": {
+        "bootstrap": {
+          "replicates": 2000,
+          "seed": 0
+        },
+        "by_source": {
+          "oracle_gt": {
+            "clusters": 11,
+            "completions": 1776,
+            "counts": {
+              "binary_zero_var_groups": 137,
+              "invalid_label": 3,
+              "parse_error": 6,
+              "think_unclosed": 27,
+              "truncated": 0
+            },
+            "diagnostics": {
+              "binary_zero_variance_rate": {"ci95": [0.5294032147742818, 0.7045492678462477], "clusters": 11, "questions": 111, "value": 0.6171171171171171},
+              "mean_generated_tokens": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+              "syntax_failure_rate": {"ci95": [0.013391773578363384, 0.0247401975235849], "clusters": 11, "questions": 111, "value": 0.018581081081081082},
+              "think_closed_rate": {"ci95": [0.980641592920354, 0.9890353703201302], "clusters": 11, "questions": 111, "value": 0.9847972972972973},
+              "truncation_rate": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+              "zero_variance_rate": {"ci95": null, "clusters": 0, "questions": 0, "value": null}
+            },
+            "fixed_groups": 222,
+            "questions": 111,
+            "reward_groups": null,
+            "score_support": {
+              "a1_exact": {
+                "completions": 1776,
+                "questions": 111,
+                "valid_answers": 1740
+              },
+              "a1_kind": {
+                "completions": 1776,
+                "questions": 111,
+                "valid_answers": 1740
+              },
+              "a1_subtype": {
+                "completions": 1776,
+                "questions": 111,
+                "valid_answers": 1740
+              }
+            },
+            "scores": {
+              "a1_exact": {
+                "answer_entropy_nats": {"ci95": [0.45873094572030304, 0.6358562973699188], "clusters": 11, "questions": 111, "value": 0.5341379498746925},
+                "answer_entropy_valid_nats": {"ci95": [0.40386122243434835, 0.5813953831452773], "clusters": 11, "questions": 111, "value": 0.4804846340485365},
+                "cover@0.05": {"ci95": [0.6612834882449425, 0.818209200438116], "clusters": 11, "questions": 111, "value": 0.7387387387387387},
+                "cover@0.10": {"ci95": [0.5909090909090909, 0.7555691056910568], "clusters": 11, "questions": 111, "value": 0.6666666666666666},
+                "cover@0.25": {"ci95": [0.5564500970167353, 0.691358024691358], "clusters": 11, "questions": 111, "value": 0.6126126126126126},
+                "cover@0.50": {"ci95": [0.4846153846153846, 0.621060296371998], "clusters": 11, "questions": 111, "value": 0.5405405405405406},
+                "cover@0.75": {"ci95": [0.3802683187733999, 0.5479660875375876], "clusters": 11, "questions": 111, "value": 0.45045045045045046},
+                "cover@0.90": {"ci95": [0.2784755090809026, 0.4090909090909091], "clusters": 11, "questions": 111, "value": 0.3333333333333333},
+                "pass@1": {"ci95": [0.4736419675050567, 0.5850149456521738], "clusters": 11, "questions": 111, "value": 0.518581081081081},
+                "pass@16": {"ci95": [0.6612834882449425, 0.818209200438116], "clusters": 11, "questions": 111, "value": 0.7387387387387387},
+                "pass@2": {"ci95": [0.543921170074651, 0.6691339766815309], "clusters": 11, "questions": 111, "value": 0.5960210210210211},
+                "pass@4": {"ci95": [0.5885376097300066, 0.7265834909138481], "clusters": 11, "questions": 111, "value": 0.6492723492723491},
+                "pass@64": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+                "pass@8": {"ci95": [0.6265249562429441, 0.7699730533040192], "clusters": 11, "questions": 111, "value": 0.6931182931182932},
+                "valid_answer_rate": {"ci95": [0.9735981017904509, 0.9857960513750955], "clusters": 11, "questions": 111, "value": 0.9797297297297297}
+              },
+              "a1_kind": {
+                "answer_entropy_nats": {"ci95": [0.2199024607844256, 0.35187976340285576], "clusters": 11, "questions": 111, "value": 0.2814816625625111},
+                "answer_entropy_valid_nats": {"ci95": [0.16665681183911957, 0.2837378394923168], "clusters": 11, "questions": 111, "value": 0.22068417998319662},
+                "cover@0.05": {"ci95": [0.8309804983748645, 0.9259356725146198], "clusters": 11, "questions": 111, "value": 0.8738738738738738},
+                "cover@0.10": {"ci95": [0.7409582775546631, 0.8775819418676559], "clusters": 11, "questions": 111, "value": 0.8018018018018018},
+                "cover@0.25": {"ci95": [0.6875, 0.8131904761904761], "clusters": 11, "questions": 111, "value": 0.7477477477477478},
+                "cover@0.50": {"ci95": [0.6339285714285714, 0.7666666666666667], "clusters": 11, "questions": 111, "value": 0.6936936936936937},
+                "cover@0.75": {"ci95": [0.5378787878787878, 0.6939086610253856], "clusters": 11, "questions": 111, "value": 0.6126126126126126},
+                "cover@0.90": {"ci95": [0.4636308203991131, 0.5824202496532593], "clusters": 11, "questions": 111, "value": 0.5135135135135135},
+                "pass@1": {"ci95": [0.6238373124493106, 0.7317801339285714], "clusters": 11, "questions": 111, "value": 0.6734234234234234},
+                "pass@16": {"ci95": [0.8309804983748645, 0.9259356725146198], "clusters": 11, "questions": 111, "value": 0.8738738738738738},
+                "pass@2": {"ci95": [0.6869841391268869, 0.8028330377147124], "clusters": 11, "questions": 111, "value": 0.7393393393393393},
+                "pass@4": {"ci95": [0.7391953031212486, 0.8474813945079656], "clusters": 11, "questions": 111, "value": 0.7866052866052865},
+                "pass@64": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+                "pass@8": {"ci95": [0.7854539097266371, 0.8855743243996831], "clusters": 11, "questions": 111, "value": 0.8283164283164284},
+                "valid_answer_rate": {"ci95": [0.9735981017904509, 0.9857960513750955], "clusters": 11, "questions": 111, "value": 0.9797297297297297}
+              },
+              "a1_subtype": {
+                "answer_entropy_nats": {"ci95": [0.45873094572030304, 0.6358562973699188], "clusters": 11, "questions": 111, "value": 0.5341379498746925},
+                "answer_entropy_valid_nats": {"ci95": [0.40386122243434835, 0.5813953831452773], "clusters": 11, "questions": 111, "value": 0.4804846340485365},
+                "cover@0.05": {"ci95": [0.6612834882449425, 0.818209200438116], "clusters": 11, "questions": 111, "value": 0.7387387387387387},
+                "cover@0.10": {"ci95": [0.5909090909090909, 0.7555691056910568], "clusters": 11, "questions": 111, "value": 0.6666666666666666},
+                "cover@0.25": {"ci95": [0.5564500970167353, 0.691358024691358], "clusters": 11, "questions": 111, "value": 0.6126126126126126},
+                "cover@0.50": {"ci95": [0.4846153846153846, 0.621060296371998], "clusters": 11, "questions": 111, "value": 0.5405405405405406},
+                "cover@0.75": {"ci95": [0.3802683187733999, 0.5479660875375876], "clusters": 11, "questions": 111, "value": 0.45045045045045046},
+                "cover@0.90": {"ci95": [0.2784755090809026, 0.4090909090909091], "clusters": 11, "questions": 111, "value": 0.3333333333333333},
+                "pass@1": {"ci95": [0.4736419675050567, 0.5850149456521738], "clusters": 11, "questions": 111, "value": 0.518581081081081},
+                "pass@16": {"ci95": [0.6612834882449425, 0.818209200438116], "clusters": 11, "questions": 111, "value": 0.7387387387387387},
+                "pass@2": {"ci95": [0.543921170074651, 0.6691339766815309], "clusters": 11, "questions": 111, "value": 0.5960210210210211},
+                "pass@4": {"ci95": [0.5885376097300066, 0.7265834909138481], "clusters": 11, "questions": 111, "value": 0.6492723492723491},
+                "pass@64": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+                "pass@8": {"ci95": [0.6265249562429441, 0.7699730533040192], "clusters": 11, "questions": 111, "value": 0.6931182931182932},
+                "valid_answer_rate": {"ci95": [0.9735981017904509, 0.9857960513750955], "clusters": 11, "questions": 111, "value": 0.9797297297297297}
+              }
+            }
+          },
+          "upstream_pred": {
+            "clusters": 11,
+            "completions": 2064,
+            "counts": {
+              "binary_zero_var_groups": 167,
+              "invalid_label": 6,
+              "parse_error": 9,
+              "think_unclosed": 30,
+              "truncated": 0
+            },
+            "diagnostics": {
+              "binary_zero_variance_rate": {"ci95": [0.5604012381393196, 0.7209438894958637], "clusters": 11, "questions": 129, "value": 0.6472868217054264},
+              "mean_generated_tokens": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+              "syntax_failure_rate": {"ci95": [0.013635676319648094, 0.024879410264527925], "clusters": 11, "questions": 129, "value": 0.0188953488372093},
+              "think_closed_rate": {"ci95": [0.9811823353954927, 0.9891061278420423], "clusters": 11, "questions": 129, "value": 0.9854651162790697},
+              "truncation_rate": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+              "zero_variance_rate": {"ci95": null, "clusters": 0, "questions": 0, "value": null}
+            },
+            "fixed_groups": 258,
+            "questions": 129,
+            "reward_groups": null,
+            "score_support": {
+              "a1_exact": {
+                "completions": 2064,
+                "questions": 129,
+                "valid_answers": 2019
+              },
+              "a1_kind": {
+                "completions": 1552,
+                "questions": 97,
+                "valid_answers": 1522
+              },
+              "a1_subtype": {
+                "completions": 1552,
+                "questions": 97,
+                "valid_answers": 1522
+              }
+            },
+            "scores": {
+              "a1_exact": {
+                "answer_entropy_nats": {"ci95": [0.4340945163922239, 0.5836006715728883], "clusters": 11, "questions": 129, "value": 0.5050326081342225},
+                "answer_entropy_valid_nats": {"ci95": [0.3829904026807402, 0.5049770544891289], "clusters": 11, "questions": 129, "value": 0.44254685041274494},
+                "cover@0.05": {"ci95": [0.5475952380952381, 0.7443793306796402], "clusters": 11, "questions": 129, "value": 0.6356589147286822},
+                "cover@0.10": {"ci95": [0.5038744896147701, 0.6603816859961917], "clusters": 11, "questions": 129, "value": 0.5736434108527132},
+                "cover@0.25": {"ci95": [0.45311444256756755, 0.6290392102335929], "clusters": 11, "questions": 129, "value": 0.5271317829457365},
+                "cover@0.50": {"ci95": [0.3912899510509646, 0.5544554455445545], "clusters": 11, "questions": 129, "value": 0.46511627906976744},
+                "cover@0.75": {"ci95": [0.3220054389071591, 0.47063671622495123], "clusters": 11, "questions": 129, "value": 0.3875968992248062},
+                "cover@0.90": {"ci95": [0.19809864896342885, 0.4000917431192656], "clusters": 11, "questions": 129, "value": 0.2868217054263566},
+                "pass@1": {"ci95": [0.3780196114369502, 0.5235593829923273], "clusters": 11, "questions": 129, "value": 0.44137596899224807},
+                "pass@16": {"ci95": [0.5475952380952381, 0.7443793306796402], "clusters": 11, "questions": 129, "value": 0.6356589147286822},
+                "pass@2": {"ci95": [0.43658921177166515, 0.5943614378558384], "clusters": 11, "questions": 129, "value": 0.5054909560723514},
+                "pass@4": {"ci95": [0.47807522055409374, 0.6464437629978638], "clusters": 11, "questions": 129, "value": 0.5508092682511287},
+                "pass@64": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+                "pass@8": {"ci95": [0.5155899478800805, 0.6932658485305545], "clusters": 11, "questions": 129, "value": 0.5932087722785396},
+                "valid_answer_rate": {"ci95": [0.9709917932336869, 0.9842859100877193], "clusters": 11, "questions": 129, "value": 0.9781976744186046}
+              },
+              "a1_kind": {
+                "answer_entropy_nats": {"ci95": [0.25281225037280064, 0.3556796385399877], "clusters": 11, "questions": 97, "value": 0.29768023919667647},
+                "answer_entropy_valid_nats": {"ci95": [0.20171382562815127, 0.27375836753446514], "clusters": 11, "questions": 97, "value": 0.2341433252767872},
+                "cover@0.05": {"ci95": [0.890617439516129, 0.9905786725067385], "clusters": 11, "questions": 97, "value": 0.9381443298969072},
+                "cover@0.10": {"ci95": [0.8409040627514079, 0.945211706102117], "clusters": 11, "questions": 97, "value": 0.8865979381443299},
+                "cover@0.25": {"ci95": [0.7348401045856798, 0.894752141982864], "clusters": 11, "questions": 97, "value": 0.8041237113402062},
+                "cover@0.50": {"ci95": [0.6666666666666666, 0.7692567567567566], "clusters": 11, "questions": 97, "value": 0.711340206185567},
+                "cover@0.75": {"ci95": [0.5714285714285714, 0.6704545454545454], "clusters": 11, "questions": 97, "value": 0.6185567010309279},
+                "cover@0.90": {"ci95": [0.4579360050689054, 0.6260941232680364], "clusters": 11, "questions": 97, "value": 0.5360824742268041},
+                "pass@1": {"ci95": [0.6507708233437226, 0.7564016720290251], "clusters": 11, "questions": 97, "value": 0.6978092783505154},
+                "pass@16": {"ci95": [0.890617439516129, 0.9905786725067385], "clusters": 11, "questions": 97, "value": 0.9381443298969072},
+                "pass@2": {"ci95": [0.7287262426900585, 0.8347617746836498], "clusters": 11, "questions": 97, "value": 0.7756872852233678},
+                "pass@4": {"ci95": [0.7879088827838827, 0.897502617915267], "clusters": 11, "questions": 97, "value": 0.8357426079075563},
+                "pass@64": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+                "pass@8": {"ci95": [0.8454042494704238, 0.9527630777144667], "clusters": 11, "questions": 97, "value": 0.8922115685002283},
+                "valid_answer_rate": {"ci95": [0.9723209212662337, 0.987793940991427], "clusters": 11, "questions": 97, "value": 0.9806701030927835}
+              },
+              "a1_subtype": {
+                "answer_entropy_nats": {"ci95": [0.405558008731908, 0.5865573734507965], "clusters": 11, "questions": 97, "value": 0.48512955934380136},
+                "answer_entropy_valid_nats": {"ci95": [0.3626374096994238, 0.5121772870121822], "clusters": 11, "questions": 97, "value": 0.4288249021630212},
+                "cover@0.05": {"ci95": [0.7777548209366392, 0.9340695488721804], "clusters": 11, "questions": 97, "value": 0.845360824742268},
+                "cover@0.10": {"ci95": [0.7058823529411765, 0.8433734939759037], "clusters": 11, "questions": 97, "value": 0.7628865979381443},
+                "cover@0.25": {"ci95": [0.6306148648648648, 0.8], "clusters": 11, "questions": 97, "value": 0.7010309278350515},
+                "cover@0.50": {"ci95": [0.566253170577045, 0.6911810094408133], "clusters": 11, "questions": 97, "value": 0.6185567010309279},
+                "cover@0.75": {"ci95": [0.4634146341463415, 0.5851215805471124], "clusters": 11, "questions": 97, "value": 0.5154639175257731},
+                "cover@0.90": {"ci95": [0.27498774509803925, 0.5054945054945055], "clusters": 11, "questions": 97, "value": 0.38144329896907214},
+                "pass@1": {"ci95": [0.5403208720612356, 0.6554286595394736], "clusters": 11, "questions": 97, "value": 0.5869845360824743},
+                "pass@16": {"ci95": [0.7777548209366392, 0.9340695488721804], "clusters": 11, "questions": 97, "value": 0.845360824742268},
+                "pass@2": {"ci95": [0.6223957201086956, 0.7458972571353757], "clusters": 11, "questions": 97, "value": 0.6722508591065292},
+                "pass@4": {"ci95": [0.6755775016087517, 0.8131061385271909], "clusters": 11, "questions": 97, "value": 0.7325195423133568},
+                "pass@64": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+                "pass@8": {"ci95": [0.7256721890480964, 0.8748677312201409], "clusters": 11, "questions": 97, "value": 0.7889065115869239},
+                "valid_answer_rate": {"ci95": [0.9723209212662337, 0.987793940991427], "clusters": 11, "questions": 97, "value": 0.9806701030927835}
+              }
+            }
+          },
+          "web_annotation": {
+            "clusters": 38,
+            "completions": 9728,
+            "counts": {
+              "binary_zero_var_groups": 861,
+              "invalid_label": 4,
+              "parse_error": 21,
+              "think_unclosed": 100,
+              "truncated": 0
+            },
+            "diagnostics": {
+              "binary_zero_variance_rate": {"ci95": [0.67466553514377, 0.7422191357663892], "clusters": 38, "questions": 608, "value": 0.7080592105263158},
+              "mean_generated_tokens": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+              "syntax_failure_rate": {"ci95": [0.009947791899565257, 0.015191811199691613], "clusters": 38, "questions": 608, "value": 0.012438322368421052},
+              "think_closed_rate": {"ci95": [0.9873088947391969, 0.9919095088770453], "clusters": 38, "questions": 608, "value": 0.9897203947368421},
+              "truncation_rate": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+              "zero_variance_rate": {"ci95": null, "clusters": 0, "questions": 0, "value": null}
+            },
+            "fixed_groups": 1216,
+            "questions": 608,
+            "reward_groups": null,
+            "score_support": {
+              "a1_exact": {
+                "completions": 9728,
+                "questions": 608,
+                "valid_answers": 9603
+              },
+              "a1_kind": {
+                "completions": 9728,
+                "questions": 608,
+                "valid_answers": 9603
+              },
+              "a1_subtype": {
+                "completions": 9728,
+                "questions": 608,
+                "valid_answers": 9603
+              }
+            },
+            "scores": {
+              "a1_exact": {
+                "answer_entropy_nats": {"ci95": [0.2945088861533702, 0.3775915372884884], "clusters": 38, "questions": 608, "value": 0.33462694987484115},
+                "answer_entropy_valid_nats": {"ci95": [0.26163248470321865, 0.33721409119424056], "clusters": 38, "questions": 608, "value": 0.29869217852528424},
+                "cover@0.05": {"ci95": [0.7232464088033738, 0.794872813990461], "clusters": 38, "questions": 608, "value": 0.7582236842105263},
+                "cover@0.10": {"ci95": [0.6655736354552084, 0.7274171426527557], "clusters": 38, "questions": 608, "value": 0.6957236842105263},
+                "cover@0.25": {"ci95": [0.5962835214873258, 0.6708672154617036], "clusters": 38, "questions": 608, "value": 0.6332236842105263},
+                "cover@0.50": {"ci95": [0.5530160253334613, 0.6302931596091205], "clusters": 38, "questions": 608, "value": 0.5904605263157895},
+                "cover@0.75": {"ci95": [0.4882876538510341, 0.5658943510630132], "clusters": 38, "questions": 608, "value": 0.5279605263157895},
+                "cover@0.90": {"ci95": [0.4019441191752034, 0.475973069105691], "clusters": 38, "questions": 608, "value": 0.43914473684210525},
+                "pass@1": {"ci95": [0.5391975246305419, 0.6067710453990228], "clusters": 38, "questions": 608, "value": 0.5724712171052632},
+                "pass@16": {"ci95": [0.7232464088033738, 0.794872813990461], "clusters": 38, "questions": 608, "value": 0.7582236842105263},
+                "pass@2": {"ci95": [0.5945045133170521, 0.662256887908576], "clusters": 38, "questions": 608, "value": 0.6278097587719298},
+                "pass@4": {"ci95": [0.6397328266178267, 0.7037138695994559], "clusters": 38, "questions": 608, "value": 0.6718623481781375},
+                "pass@64": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+                "pass@8": {"ci95": [0.6837409045738917, 0.7460626204168523], "clusters": 38, "questions": 608, "value": 0.7145792438555596},
+                "valid_answer_rate": {"ci95": [0.984375, 0.9897153199950033], "clusters": 38, "questions": 608, "value": 0.9871504934210527}
+              },
+              "a1_kind": {
+                "answer_entropy_nats": {"ci95": [0.1531243517954734, 0.1968198748421635], "clusters": 38, "questions": 608, "value": 0.17378704495411193},
+                "answer_entropy_valid_nats": {"ci95": [0.11669890102685197, 0.15117131612871948], "clusters": 38, "questions": 608, "value": 0.13321561746749588},
+                "cover@0.05": {"ci95": [0.8841059602649006, 0.9234723540579022], "clusters": 38, "questions": 608, "value": 0.9046052631578947},
+                "cover@0.10": {"ci95": [0.849745512493274, 0.8959754003065052], "clusters": 38, "questions": 608, "value": 0.8733552631578947},
+                "cover@0.25": {"ci95": [0.8074289132882884, 0.8633371710526315], "clusters": 38, "questions": 608, "value": 0.8355263157894737},
+                "cover@0.50": {"ci95": [0.7686684279456262, 0.8299693841065523], "clusters": 38, "questions": 608, "value": 0.7993421052631579},
+                "cover@0.75": {"ci95": [0.7138141514227643, 0.7852239310461382], "clusters": 38, "questions": 608, "value": 0.75},
+                "cover@0.90": {"ci95": [0.6180546171171172, 0.6935516547289172], "clusters": 38, "questions": 608, "value": 0.65625},
+                "pass@1": {"ci95": [0.7471564604377104, 0.8033928908925158], "clusters": 38, "questions": 608, "value": 0.775390625},
+                "pass@16": {"ci95": [0.8841059602649006, 0.9234723540579022], "clusters": 38, "questions": 608, "value": 0.9046052631578947},
+                "pass@2": {"ci95": [0.7982844845232374, 0.8490378023027076], "clusters": 38, "questions": 608, "value": 0.8237390350877194},
+                "pass@4": {"ci95": [0.8320142066827104, 0.8776883072568542], "clusters": 38, "questions": 608, "value": 0.8554104612492771},
+                "pass@64": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+                "pass@8": {"ci95": [0.8609361743769833, 0.901448642259563], "clusters": 38, "questions": 608, "value": 0.8817119831922461},
+                "valid_answer_rate": {"ci95": [0.984375, 0.9897153199950033], "clusters": 38, "questions": 608, "value": 0.9871504934210527}
+              },
+              "a1_subtype": {
+                "answer_entropy_nats": {"ci95": [0.2945088861533702, 0.3775915372884884], "clusters": 38, "questions": 608, "value": 0.33462694987484115},
+                "answer_entropy_valid_nats": {"ci95": [0.26163248470321865, 0.33721409119424056], "clusters": 38, "questions": 608, "value": 0.29869217852528424},
+                "cover@0.05": {"ci95": [0.7232464088033738, 0.794872813990461], "clusters": 38, "questions": 608, "value": 0.7582236842105263},
+                "cover@0.10": {"ci95": [0.6655736354552084, 0.7274171426527557], "clusters": 38, "questions": 608, "value": 0.6957236842105263},
+                "cover@0.25": {"ci95": [0.5962835214873258, 0.6708672154617036], "clusters": 38, "questions": 608, "value": 0.6332236842105263},
+                "cover@0.50": {"ci95": [0.5530160253334613, 0.6302931596091205], "clusters": 38, "questions": 608, "value": 0.5904605263157895},
+                "cover@0.75": {"ci95": [0.4882876538510341, 0.5658943510630132], "clusters": 38, "questions": 608, "value": 0.5279605263157895},
+                "cover@0.90": {"ci95": [0.4019441191752034, 0.475973069105691], "clusters": 38, "questions": 608, "value": 0.43914473684210525},
+                "pass@1": {"ci95": [0.5391975246305419, 0.6067710453990228], "clusters": 38, "questions": 608, "value": 0.5724712171052632},
+                "pass@16": {"ci95": [0.7232464088033738, 0.794872813990461], "clusters": 38, "questions": 608, "value": 0.7582236842105263},
+                "pass@2": {"ci95": [0.5945045133170521, 0.662256887908576], "clusters": 38, "questions": 608, "value": 0.6278097587719298},
+                "pass@4": {"ci95": [0.6397328266178267, 0.7037138695994559], "clusters": 38, "questions": 608, "value": 0.6718623481781375},
+                "pass@64": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+                "pass@8": {"ci95": [0.6837409045738917, 0.7460626204168523], "clusters": 38, "questions": 608, "value": 0.7145792438555596},
+                "valid_answer_rate": {"ci95": [0.984375, 0.9897153199950033], "clusters": 38, "questions": 608, "value": 0.9871504934210527}
+              }
+            }
+          }
+        },
+        "cover_resolution": 0.0625,
+        "cover_thresholds": [0.05, 0.1, 0.25, 0.5, 0.75, 0.9],
+        "group_size": 8,
+        "n_samples": 16,
+        "overall": {
+          "clusters": 49,
+          "completions": 13568,
+          "counts": {
+            "binary_zero_var_groups": 1165,
+            "invalid_label": 13,
+            "parse_error": 36,
+            "think_unclosed": 157,
+            "truncated": 0
+          },
+          "diagnostics": {
+            "binary_zero_variance_rate": {"ci95": [0.6519874423963133, 0.7214140336715866], "clusters": 49, "questions": 848, "value": 0.6869103773584906},
+            "mean_generated_tokens": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+            "syntax_failure_rate": {"ci95": [0.011695243791919092, 0.016983212233873862], "clusters": 49, "questions": 848, "value": 0.014224646226415094},
+            "think_closed_rate": {"ci95": [0.9862130633893208, 0.9904731050878633], "clusters": 49, "questions": 848, "value": 0.9884286556603774},
+            "truncation_rate": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+            "zero_variance_rate": {"ci95": null, "clusters": 0, "questions": 0, "value": null}
+          },
+          "fixed_groups": 1696,
+          "questions": 848,
+          "reward_groups": null,
+          "score_support": {
+            "a1_exact": {
+              "completions": 13568,
+              "questions": 848,
+              "valid_answers": 13362
+            },
+            "a1_kind": {
+              "completions": 13056,
+              "questions": 816,
+              "valid_answers": 12865
+            },
+            "a1_subtype": {
+              "completions": 13056,
+              "questions": 816,
+              "valid_answers": 12865
+            }
+          },
+          "scores": {
+            "a1_exact": {
+              "answer_entropy_nats": {"ci95": [0.34221629226042277, 0.4321799994064758], "clusters": 49, "questions": 848, "value": 0.3866647457656946},
+              "answer_entropy_valid_nats": {"ci95": [0.30523140145312266, 0.38584609909176903], "clusters": 49, "questions": 848, "value": 0.3443716776250053},
+              "cover@0.05": {"ci95": [0.7023752942241535, 0.7714375819134993], "clusters": 49, "questions": 848, "value": 0.7370283018867925},
+              "cover@0.10": {"ci95": [0.6423483345145287, 0.7029843178870415], "clusters": 49, "questions": 848, "value": 0.6733490566037735},
+              "cover@0.25": {"ci95": [0.579975987987915, 0.6480652915747008], "clusters": 49, "questions": 848, "value": 0.6143867924528302},
+              "cover@0.50": {"ci95": [0.5296046062634908, 0.6000059665871121], "clusters": 49, "questions": 848, "value": 0.5648584905660378},
+              "cover@0.75": {"ci95": [0.4592547598749645, 0.5356707044519936], "clusters": 49, "questions": 848, "value": 0.4964622641509434},
+              "cover@0.90": {"ci95": [0.3619827262787145, 0.44084904561112204], "clusters": 49, "questions": 848, "value": 0.40212264150943394},
+              "pass@1": {"ci95": [0.5131426398498651, 0.5779488563197517], "clusters": 49, "questions": 848, "value": 0.5454746462264151},
+              "pass@16": {"ci95": [0.7023752942241535, 0.7714375819134993], "clusters": 49, "questions": 848, "value": 0.7370283018867925},
+              "pass@2": {"ci95": [0.5734460313300722, 0.636804516845707], "clusters": 49, "questions": 848, "value": 0.6050412735849056},
+              "pass@4": {"ci95": [0.6196624106787447, 0.6804677619263408], "clusters": 49, "questions": 848, "value": 0.6504904882852995},
+              "pass@64": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+              "pass@8": {"ci95": [0.6614290499764348, 0.7242765190802617], "clusters": 49, "questions": 848, "value": 0.6933068896512291},
+              "valid_answer_rate": {"ci95": [0.9819118445359087, 0.98743839275339], "clusters": 49, "questions": 848, "value": 0.9848172169811321}
+            },
+            "a1_kind": {
+              "answer_entropy_nats": {"ci95": [0.17780318810222265, 0.2295162655464581], "clusters": 49, "questions": 816, "value": 0.2031641802434025},
+              "answer_entropy_valid_nats": {"ci95": [0.1368906432798724, 0.17826905872956586], "clusters": 49, "questions": 816, "value": 0.15711144846840772},
+              "cover@0.05": {"ci95": [0.8858552232160927, 0.9223343446601941], "clusters": 49, "questions": 816, "value": 0.9044117647058824},
+              "cover@0.10": {"ci95": [0.8413238414823505, 0.8877816573477387], "clusters": 49, "questions": 816, "value": 0.8651960784313726},
+              "cover@0.25": {"ci95": [0.789594011737643, 0.8479693315858453], "clusters": 49, "questions": 816, "value": 0.8198529411764706},
+              "cover@0.50": {"ci95": [0.7440629319009926, 0.8036983127638605], "clusters": 49, "questions": 816, "value": 0.7745098039215687},
+              "cover@0.75": {"ci95": [0.6785245346718987, 0.7516116362668087], "clusters": 49, "questions": 816, "value": 0.7156862745098039},
+              "cover@0.90": {"ci95": [0.5826713275609232, 0.6621959339750783], "clusters": 49, "questions": 816, "value": 0.6225490196078431},
+              "pass@1": {"ci95": [0.7226912600197247, 0.7808666915628443], "clusters": 49, "questions": 816, "value": 0.7522977941176471},
+              "pass@16": {"ci95": [0.8858552232160927, 0.9223343446601941], "clusters": 49, "questions": 816, "value": 0.9044117647058824},
+              "pass@2": {"ci95": [0.7802073257088716, 0.8317209647877255], "clusters": 49, "questions": 816, "value": 0.8065461601307189},
+              "pass@4": {"ci95": [0.8202903581971394, 0.8662334476519828], "clusters": 49, "questions": 816, "value": 0.8437129659556132},
+              "pass@64": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+              "pass@8": {"ci95": [0.8547987905626219, 0.8953443274882852], "clusters": 49, "questions": 816, "value": 0.8756967297408472},
+              "valid_answer_rate": {"ci95": [0.9825484538327526, 0.9879006597440853], "clusters": 49, "questions": 816, "value": 0.9853707107843137}
+            },
+            "a1_subtype": {
+              "answer_entropy_nats": {"ci95": [0.3369604948398631, 0.4230617938031564], "clusters": 49, "questions": 816, "value": 0.379656942667087},
+              "answer_entropy_valid_nats": {"ci95": [0.3010284625719248, 0.378719667346283], "clusters": 49, "questions": 816, "value": 0.3388905078830557},
+              "cover@0.05": {"ci95": [0.7340712854364354, 0.7995285736022955], "clusters": 49, "questions": 816, "value": 0.7659313725490197},
+              "cover@0.10": {"ci95": [0.6711054852320675, 0.7268134835304467], "clusters": 49, "questions": 816, "value": 0.6997549019607843},
+              "cover@0.25": {"ci95": [0.6049471351928574, 0.6690858416945373], "clusters": 49, "questions": 816, "value": 0.6384803921568627},
+              "cover@0.50": {"ci95": [0.5548964126140483, 0.6176903857370304], "clusters": 49, "questions": 816, "value": 0.5870098039215687},
+              "cover@0.75": {"ci95": [0.48248210071955333, 0.5501435578470216], "clusters": 49, "questions": 816, "value": 0.5159313725490197},
+              "cover@0.90": {"ci95": [0.3800468923425991, 0.45431169264502597], "clusters": 49, "questions": 816, "value": 0.4178921568627451},
+              "pass@1": {"ci95": [0.5389170663912154, 0.5939726401153682], "clusters": 49, "questions": 816, "value": 0.5668658088235294},
+              "pass@16": {"ci95": [0.7340712854364354, 0.7995285736022955], "clusters": 49, "questions": 816, "value": 0.7659313725490197},
+              "pass@2": {"ci95": [0.5996366306168496, 0.655472783311937], "clusters": 49, "questions": 816, "value": 0.6287683823529411},
+              "pass@4": {"ci95": [0.646984513576299, 0.7027655059957867], "clusters": 49, "questions": 816, "value": 0.6759999191984485},
+              "pass@64": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+              "pass@8": {"ci95": [0.6908050837599192, 0.7488211027309113], "clusters": 49, "questions": 816, "value": 0.7204953951277479},
+              "valid_answer_rate": {"ci95": [0.9825484538327526, 0.9879006597440853], "clusters": 49, "questions": 816, "value": 0.9853707107843137}
+            }
+          }
+        },
+        "pass_ks": [1, 2, 4, 8, 16, 64],
+        "schema_version": "event_vlm.rl_readiness.v1",
+        "split": "val",
+        "versions": {
+          "a1_scorer": "event_vlm.a1_strict_scorer.v1",
+          "db_qa_scorer": "event_vlm.db_qa_scorer.v1",
+          "reward": "event_vlm.hierarchical_reward.v1"
+        },
+        "zero_var_eps": 1e-06
+      },
+      "samples_sha256": "5a872dc4dcd659df19bf9de8bb2ec5eb4ccd54cd48a6e62a97bdc6ef21b2166c"
+    },
+    "a1_val_thinking_pass8/runA_ep01": {
+      "legacy_pass_values_matched": 48,
+      "legacy_sampling": {
+        "max_new_tokens": 1024,
+        "n": 8,
+        "seed": 0,
+        "temperature": 0.7,
+        "top_k": 20,
+        "top_p": 0.8
+      },
+      "legacy_summary_sha256": "d56aeee5e75c7d481bbd32d25c886b17210b0b239f0f0ea3ff44c8767c11372b",
+      "manifest_sha256": "e391727d1d10eab3e1bc6831b690a83ea9298c1bbeb589bf728b7ea30adf53db",
+      "report": {
+        "bootstrap": {
+          "replicates": 2000,
+          "seed": 0
+        },
+        "by_source": {
+          "oracle_gt": {
+            "clusters": 11,
+            "completions": 888,
+            "counts": {
+              "binary_zero_var_groups": 59,
+              "invalid_label": 1,
+              "parse_error": 5,
+              "think_unclosed": 12,
+              "truncated": 0
+            },
+            "diagnostics": {
+              "binary_zero_variance_rate": {"ci95": [0.4406160731289278, 0.6202560947022971], "clusters": 11, "questions": 111, "value": 0.5315315315315315},
+              "mean_generated_tokens": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+              "syntax_failure_rate": {"ci95": [0.011791759156492786, 0.026923076923076925], "clusters": 11, "questions": 111, "value": 0.019144144144144143},
+              "think_closed_rate": {"ci95": [0.9822727878464819, 0.990979381443299], "clusters": 11, "questions": 111, "value": 0.9864864864864865},
+              "truncation_rate": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+              "zero_variance_rate": {"ci95": null, "clusters": 0, "questions": 0, "value": null}
+            },
+            "fixed_groups": 111,
+            "questions": 111,
+            "reward_groups": null,
+            "score_support": {
+              "a1_exact": {
+                "completions": 888,
+                "questions": 111,
+                "valid_answers": 870
+              },
+              "a1_kind": {
+                "completions": 888,
+                "questions": 111,
+                "valid_answers": 870
+              },
+              "a1_subtype": {
+                "completions": 888,
+                "questions": 111,
+                "valid_answers": 870
+              }
+            },
+            "scores": {
+              "a1_exact": {
+                "answer_entropy_nats": {"ci95": [0.39345950817524306, 0.5290371130443985], "clusters": 11, "questions": 111, "value": 0.4638814110393062},
+                "answer_entropy_valid_nats": {"ci95": [0.348720866408898, 0.48018091904000165], "clusters": 11, "questions": 111, "value": 0.41524396183242085},
+                "cover@0.05": {"ci95": [0.6842020373514431, 0.8523073725055431], "clusters": 11, "questions": 111, "value": 0.7567567567567568},
+                "cover@0.10": {"ci95": [0.6842020373514431, 0.8523073725055431], "clusters": 11, "questions": 111, "value": 0.7567567567567568},
+                "cover@0.25": {"ci95": [0.5714285714285714, 0.7358490566037735], "clusters": 11, "questions": 111, "value": 0.6396396396396397},
+                "cover@0.50": {"ci95": [0.5086170368205727, 0.6568697478991596], "clusters": 11, "questions": 111, "value": 0.5675675675675675},
+                "cover@0.75": {"ci95": [0.391664156626506, 0.5568181818181818], "clusters": 11, "questions": 111, "value": 0.4594594594594595},
+                "cover@0.90": {"ci95": [0.22962659380692169, 0.3780487804878049], "clusters": 11, "questions": 111, "value": 0.2882882882882883},
+                "pass@1": {"ci95": [0.4707975525976814, 0.6067516051364366], "clusters": 11, "questions": 111, "value": 0.5236486486486487},
+                "pass@16": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+                "pass@2": {"ci95": [0.561216986794718, 0.7005838672678374], "clusters": 11, "questions": 111, "value": 0.6151866151866151},
+                "pass@4": {"ci95": [0.6242865526492287, 0.7765635888501742], "clusters": 11, "questions": 111, "value": 0.687001287001287},
+                "pass@64": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+                "pass@8": {"ci95": [0.6842020373514431, 0.8523073725055431], "clusters": 11, "questions": 111, "value": 0.7567567567567568},
+                "valid_answer_rate": {"ci95": [0.9721221292197011, 0.9879032258064516], "clusters": 11, "questions": 111, "value": 0.9797297297297297}
+              },
+              "a1_kind": {
+                "answer_entropy_nats": {"ci95": [0.22519856261230406, 0.33963089566006327], "clusters": 11, "questions": 111, "value": 0.28155116645659456},
+                "answer_entropy_valid_nats": {"ci95": [0.18493080043103158, 0.2718839918027238], "clusters": 11, "questions": 111, "value": 0.22933247043208313},
+                "cover@0.05": {"ci95": [0.8174565018315019, 0.9545624151967435], "clusters": 11, "questions": 111, "value": 0.8918918918918919},
+                "cover@0.10": {"ci95": [0.8174565018315019, 0.9545624151967435], "clusters": 11, "questions": 111, "value": 0.8918918918918919},
+                "cover@0.25": {"ci95": [0.7211538461538461, 0.8598130841121495], "clusters": 11, "questions": 111, "value": 0.7837837837837838},
+                "cover@0.50": {"ci95": [0.6203703703703703, 0.7714466546112115], "clusters": 11, "questions": 111, "value": 0.6846846846846847},
+                "cover@0.75": {"ci95": [0.5564500970167353, 0.6923076923076923], "clusters": 11, "questions": 111, "value": 0.6126126126126126},
+                "cover@0.90": {"ci95": [0.36607142857142855, 0.5437334510150041], "clusters": 11, "questions": 111, "value": 0.45045045045045046},
+                "pass@1": {"ci95": [0.6223562422328086, 0.7395886479591837], "clusters": 11, "questions": 111, "value": 0.6711711711711712},
+                "pass@16": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+                "pass@2": {"ci95": [0.7015758145363408, 0.8176547910830998], "clusters": 11, "questions": 111, "value": 0.7538610038610039},
+                "pass@4": {"ci95": [0.7633758503401361, 0.8858517006802722], "clusters": 11, "questions": 111, "value": 0.8238095238095238},
+                "pass@64": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+                "pass@8": {"ci95": [0.8174565018315019, 0.9545624151967435], "clusters": 11, "questions": 111, "value": 0.8918918918918919},
+                "valid_answer_rate": {"ci95": [0.9721221292197011, 0.9879032258064516], "clusters": 11, "questions": 111, "value": 0.9797297297297297}
+              },
+              "a1_subtype": {
+                "answer_entropy_nats": {"ci95": [0.39345950817524306, 0.5290371130443985], "clusters": 11, "questions": 111, "value": 0.4638814110393062},
+                "answer_entropy_valid_nats": {"ci95": [0.348720866408898, 0.48018091904000165], "clusters": 11, "questions": 111, "value": 0.41524396183242085},
+                "cover@0.05": {"ci95": [0.6842020373514431, 0.8523073725055431], "clusters": 11, "questions": 111, "value": 0.7567567567567568},
+                "cover@0.10": {"ci95": [0.6842020373514431, 0.8523073725055431], "clusters": 11, "questions": 111, "value": 0.7567567567567568},
+                "cover@0.25": {"ci95": [0.5714285714285714, 0.7358490566037735], "clusters": 11, "questions": 111, "value": 0.6396396396396397},
+                "cover@0.50": {"ci95": [0.5086170368205727, 0.6568697478991596], "clusters": 11, "questions": 111, "value": 0.5675675675675675},
+                "cover@0.75": {"ci95": [0.391664156626506, 0.5568181818181818], "clusters": 11, "questions": 111, "value": 0.4594594594594595},
+                "cover@0.90": {"ci95": [0.22962659380692169, 0.3780487804878049], "clusters": 11, "questions": 111, "value": 0.2882882882882883},
+                "pass@1": {"ci95": [0.4707975525976814, 0.6067516051364366], "clusters": 11, "questions": 111, "value": 0.5236486486486487},
+                "pass@16": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+                "pass@2": {"ci95": [0.561216986794718, 0.7005838672678374], "clusters": 11, "questions": 111, "value": 0.6151866151866151},
+                "pass@4": {"ci95": [0.6242865526492287, 0.7765635888501742], "clusters": 11, "questions": 111, "value": 0.687001287001287},
+                "pass@64": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+                "pass@8": {"ci95": [0.6842020373514431, 0.8523073725055431], "clusters": 11, "questions": 111, "value": 0.7567567567567568},
+                "valid_answer_rate": {"ci95": [0.9721221292197011, 0.9879032258064516], "clusters": 11, "questions": 111, "value": 0.9797297297297297}
+              }
+            }
+          },
+          "upstream_pred": {
+            "clusters": 11,
+            "completions": 1032,
+            "counts": {
+              "binary_zero_var_groups": 83,
+              "invalid_label": 0,
+              "parse_error": 7,
+              "think_unclosed": 17,
+              "truncated": 0
+            },
+            "diagnostics": {
+              "binary_zero_variance_rate": {"ci95": [0.5326668596476718, 0.7402646971349262], "clusters": 11, "questions": 129, "value": 0.6434108527131783},
+              "mean_generated_tokens": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+              "syntax_failure_rate": {"ci95": [0.01477105614973262, 0.03125562050359709], "clusters": 11, "questions": 129, "value": 0.023255813953488372},
+              "think_closed_rate": {"ci95": [0.9751770114132733, 0.9910003267973856], "clusters": 11, "questions": 129, "value": 0.9835271317829457},
+              "truncation_rate": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+              "zero_variance_rate": {"ci95": null, "clusters": 0, "questions": 0, "value": null}
+            },
+            "fixed_groups": 129,
+            "questions": 129,
+            "reward_groups": null,
+            "score_support": {
+              "a1_exact": {
+                "completions": 1032,
+                "questions": 129,
+                "valid_answers": 1008
+              },
+              "a1_kind": {
+                "completions": 776,
+                "questions": 97,
+                "valid_answers": 760
+              },
+              "a1_subtype": {
+                "completions": 776,
+                "questions": 97,
+                "valid_answers": 760
+              }
+            },
+            "scores": {
+              "a1_exact": {
+                "answer_entropy_nats": {"ci95": [0.39167029356117616, 0.5188254044049804], "clusters": 11, "questions": 129, "value": 0.45465467585561103},
+                "answer_entropy_valid_nats": {"ci95": [0.35128845652487384, 0.45822874673112257], "clusters": 11, "questions": 129, "value": 0.4041999381577007},
+                "cover@0.05": {"ci95": [0.5213652482269504, 0.68595851563766], "clusters": 11, "questions": 129, "value": 0.5968992248062015},
+                "cover@0.10": {"ci95": [0.5213652482269504, 0.68595851563766], "clusters": 11, "questions": 129, "value": 0.5968992248062015},
+                "cover@0.25": {"ci95": [0.4444444444444444, 0.6033221503968578], "clusters": 11, "questions": 129, "value": 0.5116279069767442},
+                "cover@0.50": {"ci95": [0.3959659118342909, 0.5445566654879774], "clusters": 11, "questions": 129, "value": 0.4573643410852713},
+                "cover@0.75": {"ci95": [0.3059642076242989, 0.49107142857142855], "clusters": 11, "questions": 129, "value": 0.3875968992248062},
+                "cover@0.90": {"ci95": [0.16379310344827586, 0.3433080499143625], "clusters": 11, "questions": 129, "value": 0.24031007751937986},
+                "pass@1": {"ci95": [0.3658249845218664, 0.5108747248211337], "clusters": 11, "questions": 129, "value": 0.4273255813953488},
+                "pass@16": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+                "pass@2": {"ci95": [0.4299258200112918, 0.5802833407847675], "clusters": 11, "questions": 129, "value": 0.4947397563676634},
+                "pass@4": {"ci95": [0.4808422035480859, 0.6334139269025366], "clusters": 11, "questions": 129, "value": 0.5464008859357697},
+                "pass@64": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+                "pass@8": {"ci95": [0.5213652482269504, 0.68595851563766], "clusters": 11, "questions": 129, "value": 0.5968992248062015},
+                "valid_answer_rate": {"ci95": [0.9687443794964029, 0.9852289438502674], "clusters": 11, "questions": 129, "value": 0.9767441860465116}
+              },
+              "a1_kind": {
+                "answer_entropy_nats": {"ci95": [0.22017892359477859, 0.30058323773268103], "clusters": 11, "questions": 97, "value": 0.2573269352461221},
+                "answer_entropy_valid_nats": {"ci95": [0.17525671771519852, 0.24266304299184716], "clusters": 11, "questions": 97, "value": 0.20662543648391957},
+                "cover@0.05": {"ci95": [0.8559322033898306, 0.9487179487179487], "clusters": 11, "questions": 97, "value": 0.8969072164948454},
+                "cover@0.10": {"ci95": [0.8559322033898306, 0.9487179487179487], "clusters": 11, "questions": 97, "value": 0.8969072164948454},
+                "cover@0.25": {"ci95": [0.7295081967213115, 0.8533414634146341], "clusters": 11, "questions": 97, "value": 0.7835051546391752},
+                "cover@0.50": {"ci95": [0.6637148028962189, 0.7831375502008031], "clusters": 11, "questions": 97, "value": 0.711340206185567},
+                "cover@0.75": {"ci95": [0.5783132530120482, 0.6933333333333334], "clusters": 11, "questions": 97, "value": 0.6288659793814433},
+                "cover@0.90": {"ci95": [0.39283963585434173, 0.5200102040816326], "clusters": 11, "questions": 97, "value": 0.4536082474226804},
+                "pass@1": {"ci95": [0.6476166344916345, 0.7373233695652174], "clusters": 11, "questions": 97, "value": 0.6842783505154639},
+                "pass@16": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+                "pass@2": {"ci95": [0.7251368725868725, 0.8198793919741808], "clusters": 11, "questions": 97, "value": 0.7639911634756995},
+                "pass@4": {"ci95": [0.7906020258980786, 0.8819658698156683], "clusters": 11, "questions": 97, "value": 0.8285714285714286},
+                "pass@64": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+                "pass@8": {"ci95": [0.8559322033898306, 0.9487179487179487], "clusters": 11, "questions": 97, "value": 0.8969072164948454},
+                "valid_answer_rate": {"ci95": [0.9716480201499531, 0.9873417721518988], "clusters": 11, "questions": 97, "value": 0.979381443298969}
+              },
+              "a1_subtype": {
+                "answer_entropy_nats": {"ci95": [0.36542209056593955, 0.5166975253706898], "clusters": 11, "questions": 97, "value": 0.43767542412265764},
+                "answer_entropy_valid_nats": {"ci95": [0.32928683098475064, 0.4570675521946203], "clusters": 11, "questions": 97, "value": 0.39007188524271325},
+                "cover@0.05": {"ci95": [0.7264150943396226, 0.8863743567753001], "clusters": 11, "questions": 97, "value": 0.7938144329896907},
+                "cover@0.10": {"ci95": [0.7264150943396226, 0.8863743567753001], "clusters": 11, "questions": 97, "value": 0.7938144329896907},
+                "cover@0.25": {"ci95": [0.6229472246189244, 0.7714285714285715], "clusters": 11, "questions": 97, "value": 0.6804123711340206},
+                "cover@0.50": {"ci95": [0.5640977443609022, 0.684931506849315], "clusters": 11, "questions": 97, "value": 0.6082474226804123},
+                "cover@0.75": {"ci95": [0.441661036036036, 0.6086956521739131], "clusters": 11, "questions": 97, "value": 0.5154639175257731},
+                "cover@0.90": {"ci95": [0.22339950607902734, 0.4363920454545453], "clusters": 11, "questions": 97, "value": 0.31958762886597936},
+                "pass@1": {"ci95": [0.519563675609004, 0.6426173001866621], "clusters": 11, "questions": 97, "value": 0.5682989690721649},
+                "pass@16": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+                "pass@2": {"ci95": [0.6107126913265306, 0.7341309523809523], "clusters": 11, "questions": 97, "value": 0.6579528718703977},
+                "pass@4": {"ci95": [0.6699568965517241, 0.8071632007233273], "clusters": 11, "questions": 97, "value": 0.7266568483063329},
+                "pass@64": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+                "pass@8": {"ci95": [0.7264150943396226, 0.8863743567753001], "clusters": 11, "questions": 97, "value": 0.7938144329896907},
+                "valid_answer_rate": {"ci95": [0.9716480201499531, 0.9873417721518988], "clusters": 11, "questions": 97, "value": 0.979381443298969}
+              }
+            }
+          },
+          "web_annotation": {
+            "clusters": 38,
+            "completions": 4864,
+            "counts": {
+              "binary_zero_var_groups": 432,
+              "invalid_label": 3,
+              "parse_error": 7,
+              "think_unclosed": 60,
+              "truncated": 0
+            },
+            "diagnostics": {
+              "binary_zero_variance_rate": {"ci95": [0.672256663401557, 0.7462449772135327], "clusters": 38, "questions": 608, "value": 0.7105263157894737},
+              "mean_generated_tokens": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+              "syntax_failure_rate": {"ci95": [0.011187864983448878, 0.01655986261211074], "clusters": 38, "questions": 608, "value": 0.013774671052631578},
+              "think_closed_rate": {"ci95": [0.9847557151888409, 0.9902758176277979], "clusters": 38, "questions": 608, "value": 0.9876644736842105},
+              "truncation_rate": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+              "zero_variance_rate": {"ci95": null, "clusters": 0, "questions": 0, "value": null}
+            },
+            "fixed_groups": 608,
+            "questions": 608,
+            "reward_groups": null,
+            "score_support": {
+              "a1_exact": {
+                "completions": 4864,
+                "questions": 608,
+                "valid_answers": 4794
+              },
+              "a1_kind": {
+                "completions": 4864,
+                "questions": 608,
+                "valid_answers": 4794
+              },
+              "a1_subtype": {
+                "completions": 4864,
+                "questions": 608,
+                "valid_answers": 4794
+              }
+            },
+            "scores": {
+              "a1_exact": {
+                "answer_entropy_nats": {"ci95": [0.2723994857325806, 0.3454610037952977], "clusters": 38, "questions": 608, "value": 0.30689035669467024},
+                "answer_entropy_valid_nats": {"ci95": [0.24213625263650457, 0.3079655043577028], "clusters": 38, "questions": 608, "value": 0.27344561989101845},
+                "cover@0.05": {"ci95": [0.680325941723624, 0.748745316407155], "clusters": 38, "questions": 608, "value": 0.7138157894736842},
+                "cover@0.10": {"ci95": [0.680325941723624, 0.748745316407155], "clusters": 38, "questions": 608, "value": 0.7138157894736842},
+                "cover@0.25": {"ci95": [0.6197626404606232, 0.6838748879928315], "clusters": 38, "questions": 608, "value": 0.6513157894736842},
+                "cover@0.50": {"ci95": [0.5533263665594855, 0.6285359755187341], "clusters": 38, "questions": 608, "value": 0.5904605263157895},
+                "cover@0.75": {"ci95": [0.48759915278873706, 0.5618556701030928], "clusters": 38, "questions": 608, "value": 0.524671052631579},
+                "cover@0.90": {"ci95": [0.3820578551973901, 0.4640111951588502], "clusters": 38, "questions": 608, "value": 0.4243421052631579},
+                "pass@1": {"ci95": [0.5396390016864155, 0.6048717400569714], "clusters": 38, "questions": 608, "value": 0.5721628289473685},
+                "pass@16": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+                "pass@2": {"ci95": [0.5956462254917951, 0.6600555458872523], "clusters": 38, "questions": 608, "value": 0.6278782894736841},
+                "pass@4": {"ci95": [0.6408826598821348, 0.7047637030643072], "clusters": 38, "questions": 608, "value": 0.6728853383458647},
+                "pass@64": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+                "pass@8": {"ci95": [0.680325941723624, 0.748745316407155], "clusters": 38, "questions": 608, "value": 0.7138157894736842},
+                "valid_answer_rate": {"ci95": [0.9826610206063221, 0.9883914861766089], "clusters": 38, "questions": 608, "value": 0.985608552631579}
+              },
+              "a1_kind": {
+                "answer_entropy_nats": {"ci95": [0.13684968874683417, 0.17674661452163684], "clusters": 38, "questions": 608, "value": 0.1556662541026594},
+                "answer_entropy_valid_nats": {"ci95": [0.1017763630724383, 0.13508165993102145], "clusters": 38, "questions": 608, "value": 0.11737869801269427},
+                "cover@0.05": {"ci95": [0.8522795081377923, 0.8971830254825391], "clusters": 38, "questions": 608, "value": 0.875},
+                "cover@0.10": {"ci95": [0.8522795081377923, 0.8971830254825391], "clusters": 38, "questions": 608, "value": 0.875},
+                "cover@0.25": {"ci95": [0.8221850126454777, 0.8711362742366381], "clusters": 38, "questions": 608, "value": 0.8470394736842105},
+                "cover@0.50": {"ci95": [0.7708625153516779, 0.8358507227696926], "clusters": 38, "questions": 608, "value": 0.8042763157894737},
+                "cover@0.75": {"ci95": [0.7112894674525075, 0.7750840487844017], "clusters": 38, "questions": 608, "value": 0.7450657894736842},
+                "cover@0.90": {"ci95": [0.5815086882210512, 0.6608767517067912], "clusters": 38, "questions": 608, "value": 0.6233552631578947},
+                "pass@1": {"ci95": [0.7478917163168488, 0.8038038465135259], "clusters": 38, "questions": 608, "value": 0.7763157894736842},
+                "pass@16": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+                "pass@2": {"ci95": [0.7982137703566274, 0.8501249073321878], "clusters": 38, "questions": 608, "value": 0.8244830827067668},
+                "pass@4": {"ci95": [0.8304343282304434, 0.8775630576046513], "clusters": 38, "questions": 608, "value": 0.8545112781954888},
+                "pass@64": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+                "pass@8": {"ci95": [0.8522795081377923, 0.8971830254825391], "clusters": 38, "questions": 608, "value": 0.875},
+                "valid_answer_rate": {"ci95": [0.9826610206063221, 0.9883914861766089], "clusters": 38, "questions": 608, "value": 0.985608552631579}
+              },
+              "a1_subtype": {
+                "answer_entropy_nats": {"ci95": [0.2723994857325806, 0.3454610037952977], "clusters": 38, "questions": 608, "value": 0.30689035669467024},
+                "answer_entropy_valid_nats": {"ci95": [0.24213625263650457, 0.3079655043577028], "clusters": 38, "questions": 608, "value": 0.27344561989101845},
+                "cover@0.05": {"ci95": [0.680325941723624, 0.748745316407155], "clusters": 38, "questions": 608, "value": 0.7138157894736842},
+                "cover@0.10": {"ci95": [0.680325941723624, 0.748745316407155], "clusters": 38, "questions": 608, "value": 0.7138157894736842},
+                "cover@0.25": {"ci95": [0.6197626404606232, 0.6838748879928315], "clusters": 38, "questions": 608, "value": 0.6513157894736842},
+                "cover@0.50": {"ci95": [0.5533263665594855, 0.6285359755187341], "clusters": 38, "questions": 608, "value": 0.5904605263157895},
+                "cover@0.75": {"ci95": [0.48759915278873706, 0.5618556701030928], "clusters": 38, "questions": 608, "value": 0.524671052631579},
+                "cover@0.90": {"ci95": [0.3820578551973901, 0.4640111951588502], "clusters": 38, "questions": 608, "value": 0.4243421052631579},
+                "pass@1": {"ci95": [0.5396390016864155, 0.6048717400569714], "clusters": 38, "questions": 608, "value": 0.5721628289473685},
+                "pass@16": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+                "pass@2": {"ci95": [0.5956462254917951, 0.6600555458872523], "clusters": 38, "questions": 608, "value": 0.6278782894736841},
+                "pass@4": {"ci95": [0.6408826598821348, 0.7047637030643072], "clusters": 38, "questions": 608, "value": 0.6728853383458647},
+                "pass@64": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+                "pass@8": {"ci95": [0.680325941723624, 0.748745316407155], "clusters": 38, "questions": 608, "value": 0.7138157894736842},
+                "valid_answer_rate": {"ci95": [0.9826610206063221, 0.9883914861766089], "clusters": 38, "questions": 608, "value": 0.985608552631579}
+              }
+            }
+          }
+        },
+        "cover_resolution": 0.125,
+        "cover_thresholds": [0.05, 0.1, 0.25, 0.5, 0.75, 0.9],
+        "group_size": 8,
+        "n_samples": 8,
+        "overall": {
+          "clusters": 49,
+          "completions": 6784,
+          "counts": {
+            "binary_zero_var_groups": 574,
+            "invalid_label": 4,
+            "parse_error": 19,
+            "think_unclosed": 89,
+            "truncated": 0
+          },
+          "diagnostics": {
+            "binary_zero_variance_rate": {"ci95": [0.6356289532748419, 0.7169335959803586], "clusters": 49, "questions": 848, "value": 0.6768867924528302},
+            "mean_generated_tokens": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+            "syntax_failure_rate": {"ci95": [0.013083102386798584, 0.018793869376891762], "clusters": 49, "questions": 848, "value": 0.015919811320754717},
+            "think_closed_rate": {"ci95": [0.9843954663409362, 0.989278570185293], "clusters": 49, "questions": 848, "value": 0.9868808962264151},
+            "truncation_rate": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+            "zero_variance_rate": {"ci95": null, "clusters": 0, "questions": 0, "value": null}
+          },
+          "fixed_groups": 848,
+          "questions": 848,
+          "reward_groups": null,
+          "score_support": {
+            "a1_exact": {
+              "completions": 6784,
+              "questions": 848,
+              "valid_answers": 6672
+            },
+            "a1_kind": {
+              "completions": 6528,
+              "questions": 816,
+              "valid_answers": 6424
+            },
+            "a1_subtype": {
+              "completions": 6528,
+              "questions": 816,
+              "valid_answers": 6424
+            }
+          },
+          "scores": {
+            "a1_exact": {
+              "answer_entropy_nats": {"ci95": [0.31168863995058194, 0.3869300342166854], "clusters": 49, "questions": 848, "value": 0.3499181918409155},
+              "answer_entropy_valid_nats": {"ci95": [0.2773213311039353, 0.3453397630062086], "clusters": 49, "questions": 848, "value": 0.3118971800465581},
+              "cover@0.05": {"ci95": [0.6687757458928137, 0.7350625449007542], "clusters": 49, "questions": 848, "value": 0.7016509433962265},
+              "cover@0.10": {"ci95": [0.6687757458928137, 0.7350625449007542], "clusters": 49, "questions": 848, "value": 0.7016509433962265},
+              "cover@0.25": {"ci95": [0.5952081479477742, 0.662402976110847], "clusters": 49, "questions": 848, "value": 0.6285377358490566},
+              "cover@0.50": {"ci95": [0.5324960517716538, 0.6019190472864427], "clusters": 49, "questions": 848, "value": 0.5672169811320755},
+              "cover@0.75": {"ci95": [0.4573010340420588, 0.5340943410616229], "clusters": 49, "questions": 848, "value": 0.49528301886792453},
+              "cover@0.90": {"ci95": [0.33480100840799826, 0.4234712452942342], "clusters": 49, "questions": 848, "value": 0.3785377358490566},
+              "pass@1": {"ci95": [0.5096547830898297, 0.5779418669365582], "clusters": 49, "questions": 848, "value": 0.5437794811320755},
+              "pass@16": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+              "pass@2": {"ci95": [0.5746664924536539, 0.6381132390763485], "clusters": 49, "questions": 848, "value": 0.6059636118598382},
+              "pass@4": {"ci95": [0.6238098398530678, 0.6881341629157165], "clusters": 49, "questions": 848, "value": 0.6554919137466306},
+              "pass@64": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+              "pass@8": {"ci95": [0.6687757458928137, 0.7350625449007542], "clusters": 49, "questions": 848, "value": 0.7016509433962265},
+              "valid_answer_rate": {"ci95": [0.9806921906104072, 0.9864101910594801], "clusters": 49, "questions": 848, "value": 0.9834905660377359}
+            },
+            "a1_kind": {
+              "answer_entropy_nats": {"ci95": [0.16080176420846481, 0.2100383676496221], "clusters": 49, "questions": 816, "value": 0.1848749689828098},
+              "answer_entropy_valid_nats": {"ci95": [0.12286572819270108, 0.16425144173504028], "clusters": 49, "questions": 816, "value": 0.14321669111350435},
+              "cover@0.05": {"ci95": [0.8584512327631594, 0.9004000202892135], "clusters": 49, "questions": 816, "value": 0.8799019607843137},
+              "cover@0.10": {"ci95": [0.8584512327631594, 0.9004000202892135], "clusters": 49, "questions": 816, "value": 0.8799019607843137},
+              "cover@0.25": {"ci95": [0.8036083939945405, 0.8560211970582843], "clusters": 49, "questions": 816, "value": 0.8308823529411765},
+              "cover@0.50": {"ci95": [0.7415184655854513, 0.811084577948746], "clusters": 49, "questions": 816, "value": 0.7769607843137255},
+              "cover@0.75": {"ci95": [0.6783686643978813, 0.7481614829506396], "clusters": 49, "questions": 816, "value": 0.7132352941176471},
+              "cover@0.90": {"ci95": [0.5363365861462166, 0.6229318587409137], "clusters": 49, "questions": 816, "value": 0.5796568627450981},
+              "pass@1": {"ci95": [0.7210521344292722, 0.7805774367834033], "clusters": 49, "questions": 816, "value": 0.7510723039215687},
+              "pass@16": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+              "pass@2": {"ci95": [0.7816406988142479, 0.8335124678100082], "clusters": 49, "questions": 816, "value": 0.8076855742296919},
+              "pass@4": {"ci95": [0.8243449464608018, 0.869330470384952], "clusters": 49, "questions": 816, "value": 0.8472514005602243},
+              "pass@64": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+              "pass@8": {"ci95": [0.8584512327631594, 0.9004000202892135], "clusters": 49, "questions": 816, "value": 0.8799019607843137},
+              "valid_answer_rate": {"ci95": [0.9813583065308172, 0.9868742759587831], "clusters": 49, "questions": 816, "value": 0.9840686274509803}
+            },
+            "a1_subtype": {
+              "answer_entropy_nats": {"ci95": [0.3065793545967455, 0.3808213489811432], "clusters": 49, "questions": 816, "value": 0.3437925118083582},
+              "answer_entropy_valid_nats": {"ci95": [0.27222551041761583, 0.3398485323651654], "clusters": 49, "questions": 816, "value": 0.3065980263795111},
+              "cover@0.05": {"ci95": [0.6967077194302926, 0.7607507132217425], "clusters": 49, "questions": 816, "value": 0.7291666666666666},
+              "cover@0.10": {"ci95": [0.6967077194302926, 0.7607507132217425], "clusters": 49, "questions": 816, "value": 0.7291666666666666},
+              "cover@0.25": {"ci95": [0.6231343283582089, 0.6831815847224167], "clusters": 49, "questions": 816, "value": 0.6531862745098039},
+              "cover@0.50": {"ci95": [0.5572322350511593, 0.6206966073414906], "clusters": 49, "questions": 816, "value": 0.5894607843137255},
+              "cover@0.75": {"ci95": [0.4799976359338061, 0.5496277915632755], "clusters": 49, "questions": 816, "value": 0.5147058823529411},
+              "cover@0.90": {"ci95": [0.3517570644209785, 0.43372380364567864], "clusters": 49, "questions": 816, "value": 0.39338235294117646},
+              "pass@1": {"ci95": [0.5364016631860635, 0.5937929919222518], "clusters": 49, "questions": 816, "value": 0.5651041666666666},
+              "pass@16": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+              "pass@2": {"ci95": [0.6012739198940446, 0.657784959132907], "clusters": 49, "questions": 816, "value": 0.6297268907563024},
+              "pass@4": {"ci95": [0.6521829829687462, 0.7100909235176353], "clusters": 49, "questions": 816, "value": 0.6811974789915966},
+              "pass@64": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+              "pass@8": {"ci95": [0.6967077194302926, 0.7607507132217425], "clusters": 49, "questions": 816, "value": 0.7291666666666666},
+              "valid_answer_rate": {"ci95": [0.9813583065308172, 0.9868742759587831], "clusters": 49, "questions": 816, "value": 0.9840686274509803}
+            }
+          }
+        },
+        "pass_ks": [1, 2, 4, 8, 16, 64],
+        "schema_version": "event_vlm.rl_readiness.v1",
+        "split": "val",
+        "versions": {
+          "a1_scorer": "event_vlm.a1_strict_scorer.v1",
+          "db_qa_scorer": "event_vlm.db_qa_scorer.v1",
+          "reward": "event_vlm.hierarchical_reward.v1"
+        },
+        "zero_var_eps": 1e-06
+      },
+      "samples_sha256": "c5c2a5c55058ee44663c535ee0fc13c040be9a8b39e01e70a45232cad9f5ca0c"
+    },
+    "a1_val_thinking_pass8/runB_ep01": {
+      "legacy_pass_values_matched": 48,
+      "legacy_sampling": {
+        "max_new_tokens": 1024,
+        "n": 8,
+        "seed": 0,
+        "temperature": 0.7,
+        "top_k": 20,
+        "top_p": 0.8
+      },
+      "legacy_summary_sha256": "892e05f7dbc7153f5c6ebc4dd89fcbe123f16f0c6dac75c9bd1fcd1c6614eee6",
+      "manifest_sha256": "e391727d1d10eab3e1bc6831b690a83ea9298c1bbeb589bf728b7ea30adf53db",
+      "report": {
+        "bootstrap": {
+          "replicates": 2000,
+          "seed": 0
+        },
+        "by_source": {
+          "oracle_gt": {
+            "clusters": 11,
+            "completions": 888,
+            "counts": {
+              "binary_zero_var_groups": 105,
+              "invalid_label": 2,
+              "parse_error": 2,
+              "think_unclosed": 1,
+              "truncated": 0
+            },
+            "diagnostics": {
+              "binary_zero_variance_rate": {"ci95": [0.91025, 0.9794555493430249], "clusters": 11, "questions": 111, "value": 0.9459459459459459},
+              "mean_generated_tokens": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+              "syntax_failure_rate": {"ci95": [0.0, 0.007576397420147417], "clusters": 11, "questions": 111, "value": 0.0033783783783783786},
+              "think_closed_rate": {"ci95": [0.99609375, 1.0], "clusters": 11, "questions": 111, "value": 0.9988738738738738},
+              "truncation_rate": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+              "zero_variance_rate": {"ci95": null, "clusters": 0, "questions": 0, "value": null}
+            },
+            "fixed_groups": 111,
+            "questions": 111,
+            "reward_groups": null,
+            "score_support": {
+              "a1_exact": {
+                "completions": 888,
+                "questions": 111,
+                "valid_answers": 883
+              },
+              "a1_kind": {
+                "completions": 888,
+                "questions": 111,
+                "valid_answers": 883
+              },
+              "a1_subtype": {
+                "completions": 888,
+                "questions": 111,
+                "valid_answers": 883
+              }
+            },
+            "scores": {
+              "a1_exact": {
+                "answer_entropy_nats": {"ci95": [0.0794954527396823, 0.14930149315522226], "clusters": 11, "questions": 111, "value": 0.11676471075397421},
+                "answer_entropy_valid_nats": {"ci95": [0.062490626220596264, 0.1332019610232599], "clusters": 11, "questions": 111, "value": 0.1004668088827217},
+                "cover@0.05": {"ci95": [0.22879497472494797, 0.3879801810619036], "clusters": 11, "questions": 111, "value": 0.3063063063063063},
+                "cover@0.10": {"ci95": [0.22879497472494797, 0.3879801810619036], "clusters": 11, "questions": 111, "value": 0.3063063063063063},
+                "cover@0.25": {"ci95": [0.2268041237113402, 0.3703783524904214], "clusters": 11, "questions": 111, "value": 0.2972972972972973},
+                "cover@0.50": {"ci95": [0.2268041237113402, 0.3703783524904214], "clusters": 11, "questions": 111, "value": 0.2972972972972973},
+                "cover@0.75": {"ci95": [0.2058754810335349, 0.35653726708074523], "clusters": 11, "questions": 111, "value": 0.27927927927927926},
+                "cover@0.90": {"ci95": [0.17543859649122806, 0.3431525735294117], "clusters": 11, "questions": 111, "value": 0.25225225225225223},
+                "pass@1": {"ci95": [0.214115299255441, 0.36099437260536393], "clusters": 11, "questions": 111, "value": 0.28603603603603606},
+                "pass@16": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+                "pass@2": {"ci95": [0.22409102169407424, 0.37054613095238087], "clusters": 11, "questions": 111, "value": 0.2956885456885457},
+                "pass@4": {"ci95": [0.22805441822377726, 0.37865074936224485], "clusters": 11, "questions": 111, "value": 0.3015444015444016},
+                "pass@64": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+                "pass@8": {"ci95": [0.22879497472494797, 0.3879801810619036], "clusters": 11, "questions": 111, "value": 0.3063063063063063},
+                "valid_answer_rate": {"ci95": [0.9906012511116501, 0.9984567901234568], "clusters": 11, "questions": 111, "value": 0.9943693693693694}
+              },
+              "a1_kind": {
+                "answer_entropy_nats": {"ci95": [0.004651483472301689, 0.028329345074178794], "clusters": 11, "questions": 111, "value": 0.01697162888542508},
+                "answer_entropy_valid_nats": {"ci95": [0.0, 0.0], "clusters": 11, "questions": 111, "value": 0.0},
+                "cover@0.05": {"ci95": [0.5119047619047619, 0.564108910891089], "clusters": 11, "questions": 111, "value": 0.5405405405405406},
+                "cover@0.10": {"ci95": [0.5119047619047619, 0.564108910891089], "clusters": 11, "questions": 111, "value": 0.5405405405405406},
+                "cover@0.25": {"ci95": [0.5119047619047619, 0.564108910891089], "clusters": 11, "questions": 111, "value": 0.5405405405405406},
+                "cover@0.50": {"ci95": [0.5119047619047619, 0.564108910891089], "clusters": 11, "questions": 111, "value": 0.5405405405405406},
+                "cover@0.75": {"ci95": [0.5119047619047619, 0.564108910891089], "clusters": 11, "questions": 111, "value": 0.5405405405405406},
+                "cover@0.90": {"ci95": [0.4747344579818807, 0.5602893345981841], "clusters": 11, "questions": 111, "value": 0.5225225225225225},
+                "pass@1": {"ci95": [0.5076174143437863, 0.5631317506750674], "clusters": 11, "questions": 111, "value": 0.5382882882882883},
+                "pass@16": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+                "pass@2": {"ci95": [0.5119047619047619, 0.564108910891089], "clusters": 11, "questions": 111, "value": 0.5405405405405406},
+                "pass@4": {"ci95": [0.5119047619047619, 0.564108910891089], "clusters": 11, "questions": 111, "value": 0.5405405405405406},
+                "pass@64": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+                "pass@8": {"ci95": [0.5119047619047619, 0.564108910891089], "clusters": 11, "questions": 111, "value": 0.5405405405405406},
+                "valid_answer_rate": {"ci95": [0.9906012511116501, 0.9984567901234568], "clusters": 11, "questions": 111, "value": 0.9943693693693694}
+              },
+              "a1_subtype": {
+                "answer_entropy_nats": {"ci95": [0.0794954527396823, 0.14930149315522226], "clusters": 11, "questions": 111, "value": 0.11676471075397421},
+                "answer_entropy_valid_nats": {"ci95": [0.062490626220596264, 0.1332019610232599], "clusters": 11, "questions": 111, "value": 0.1004668088827217},
+                "cover@0.05": {"ci95": [0.22879497472494797, 0.3879801810619036], "clusters": 11, "questions": 111, "value": 0.3063063063063063},
+                "cover@0.10": {"ci95": [0.22879497472494797, 0.3879801810619036], "clusters": 11, "questions": 111, "value": 0.3063063063063063},
+                "cover@0.25": {"ci95": [0.2268041237113402, 0.3703783524904214], "clusters": 11, "questions": 111, "value": 0.2972972972972973},
+                "cover@0.50": {"ci95": [0.2268041237113402, 0.3703783524904214], "clusters": 11, "questions": 111, "value": 0.2972972972972973},
+                "cover@0.75": {"ci95": [0.2058754810335349, 0.35653726708074523], "clusters": 11, "questions": 111, "value": 0.27927927927927926},
+                "cover@0.90": {"ci95": [0.17543859649122806, 0.3431525735294117], "clusters": 11, "questions": 111, "value": 0.25225225225225223},
+                "pass@1": {"ci95": [0.214115299255441, 0.36099437260536393], "clusters": 11, "questions": 111, "value": 0.28603603603603606},
+                "pass@16": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+                "pass@2": {"ci95": [0.22409102169407424, 0.37054613095238087], "clusters": 11, "questions": 111, "value": 0.2956885456885457},
+                "pass@4": {"ci95": [0.22805441822377726, 0.37865074936224485], "clusters": 11, "questions": 111, "value": 0.3015444015444016},
+                "pass@64": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+                "pass@8": {"ci95": [0.22879497472494797, 0.3879801810619036], "clusters": 11, "questions": 111, "value": 0.3063063063063063},
+                "valid_answer_rate": {"ci95": [0.9906012511116501, 0.9984567901234568], "clusters": 11, "questions": 111, "value": 0.9943693693693694}
+              }
+            }
+          },
+          "upstream_pred": {
+            "clusters": 11,
+            "completions": 1032,
+            "counts": {
+              "binary_zero_var_groups": 119,
+              "invalid_label": 0,
+              "parse_error": 1,
+              "think_unclosed": 6,
+              "truncated": 0
+            },
+            "diagnostics": {
+              "binary_zero_variance_rate": {"ci95": [0.8920814699591678, 0.9553571428571429], "clusters": 11, "questions": 129, "value": 0.9224806201550387},
+              "mean_generated_tokens": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+              "syntax_failure_rate": {"ci95": [0.0029061414060411656, 0.01018565759637188], "clusters": 11, "questions": 129, "value": 0.006782945736434108},
+              "think_closed_rate": {"ci95": [0.9910070143884891, 0.9974226804123711], "clusters": 11, "questions": 129, "value": 0.9941860465116279},
+              "truncation_rate": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+              "zero_variance_rate": {"ci95": null, "clusters": 0, "questions": 0, "value": null}
+            },
+            "fixed_groups": 129,
+            "questions": 129,
+            "reward_groups": null,
+            "score_support": {
+              "a1_exact": {
+                "completions": 1032,
+                "questions": 129,
+                "valid_answers": 1025
+              },
+              "a1_kind": {
+                "completions": 776,
+                "questions": 97,
+                "valid_answers": 771
+              },
+              "a1_subtype": {
+                "completions": 776,
+                "questions": 97,
+                "valid_answers": 771
+              }
+            },
+            "scores": {
+              "a1_exact": {
+                "answer_entropy_nats": {"ci95": [0.12885961184831254, 0.16814844173163376], "clusters": 11, "questions": 129, "value": 0.15067270785042},
+                "answer_entropy_valid_nats": {"ci95": [0.10970888846661102, 0.15370478711240673], "clusters": 11, "questions": 129, "value": 0.13300781242437135},
+                "cover@0.05": {"ci95": [0.21739130434782608, 0.3257617845117845], "clusters": 11, "questions": 129, "value": 0.2713178294573643},
+                "cover@0.10": {"ci95": [0.21739130434782608, 0.3257617845117845], "clusters": 11, "questions": 129, "value": 0.2713178294573643},
+                "cover@0.25": {"ci95": [0.19564808761033017, 0.31918908069048557], "clusters": 11, "questions": 129, "value": 0.2558139534883721},
+                "cover@0.50": {"ci95": [0.18643483343074227, 0.3139662863829164], "clusters": 11, "questions": 129, "value": 0.24806201550387597},
+                "cover@0.75": {"ci95": [0.17541771094402672, 0.3088235294117647], "clusters": 11, "questions": 129, "value": 0.24031007751937986},
+                "cover@0.90": {"ci95": [0.14022617697107206, 0.2521779764323445], "clusters": 11, "questions": 129, "value": 0.1937984496124031},
+                "pass@1": {"ci95": [0.18375496031746033, 0.3026331914344685], "clusters": 11, "questions": 129, "value": 0.24127906976744187},
+                "pass@16": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+                "pass@2": {"ci95": [0.1945744969524923, 0.315327380952381], "clusters": 11, "questions": 129, "value": 0.25359911406423036},
+                "pass@4": {"ci95": [0.204294193826894, 0.320121607782898], "clusters": 11, "questions": 129, "value": 0.26179401993355483},
+                "pass@64": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+                "pass@8": {"ci95": [0.21739130434782608, 0.3257617845117845], "clusters": 11, "questions": 129, "value": 0.2713178294573643},
+                "valid_answer_rate": {"ci95": [0.9898143424036281, 0.9970938585939588], "clusters": 11, "questions": 129, "value": 0.9932170542635659}
+              },
+              "a1_kind": {
+                "answer_entropy_nats": {"ci95": [0.0, 0.03425183284149425], "clusters": 11, "questions": 97, "value": 0.01942114233280602},
+                "answer_entropy_valid_nats": {"ci95": [0.0, 0.0], "clusters": 11, "questions": 97, "value": 0.0},
+                "cover@0.05": {"ci95": [0.5063291139240507, 0.5480769230769231], "clusters": 11, "questions": 97, "value": 0.5257731958762887},
+                "cover@0.10": {"ci95": [0.5063291139240507, 0.5480769230769231], "clusters": 11, "questions": 97, "value": 0.5257731958762887},
+                "cover@0.25": {"ci95": [0.5063291139240507, 0.5480769230769231], "clusters": 11, "questions": 97, "value": 0.5257731958762887},
+                "cover@0.50": {"ci95": [0.5063291139240507, 0.5480769230769231], "clusters": 11, "questions": 97, "value": 0.5257731958762887},
+                "cover@0.75": {"ci95": [0.5063291139240507, 0.5480769230769231], "clusters": 11, "questions": 97, "value": 0.5257731958762887},
+                "cover@0.90": {"ci95": [0.45263157894736844, 0.5377358490566038], "clusters": 11, "questions": 97, "value": 0.4948453608247423},
+                "pass@1": {"ci95": [0.5031626035318019, 0.5454545454545454], "clusters": 11, "questions": 97, "value": 0.5219072164948454},
+                "pass@16": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+                "pass@2": {"ci95": [0.5063291139240507, 0.5480769230769231], "clusters": 11, "questions": 97, "value": 0.5257731958762887},
+                "pass@4": {"ci95": [0.5063291139240507, 0.5480769230769231], "clusters": 11, "questions": 97, "value": 0.5257731958762887},
+                "pass@64": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+                "pass@8": {"ci95": [0.5063291139240507, 0.5480769230769231], "clusters": 11, "questions": 97, "value": 0.5257731958762887},
+                "valid_answer_rate": {"ci95": [0.9886363636363636, 1.0], "clusters": 11, "questions": 97, "value": 0.9935567010309279}
+              },
+              "a1_subtype": {
+                "answer_entropy_nats": {"ci95": [0.09677404923486878, 0.15883354896140076], "clusters": 11, "questions": 97, "value": 0.1327727852310562},
+                "answer_entropy_valid_nats": {"ci95": [0.08660749280280679, 0.139660318001416], "clusters": 11, "questions": 97, "value": 0.11564021574321066},
+                "cover@0.05": {"ci95": [0.30630170987313843, 0.4117647058823529], "clusters": 11, "questions": 97, "value": 0.36082474226804123},
+                "cover@0.10": {"ci95": [0.30630170987313843, 0.4117647058823529], "clusters": 11, "questions": 97, "value": 0.36082474226804123},
+                "cover@0.25": {"ci95": [0.27082720588235293, 0.40196331109763495], "clusters": 11, "questions": 97, "value": 0.3402061855670103},
+                "cover@0.50": {"ci95": [0.2597402597402597, 0.39705882352941174], "clusters": 11, "questions": 97, "value": 0.32989690721649484},
+                "cover@0.75": {"ci95": [0.2436947856065503, 0.38984665052461653], "clusters": 11, "questions": 97, "value": 0.31958762886597936},
+                "cover@0.90": {"ci95": [0.1891816816816817, 0.3333333333333333], "clusters": 11, "questions": 97, "value": 0.25773195876288657},
+                "pass@1": {"ci95": [0.25328076625386997, 0.3859129392048081], "clusters": 11, "questions": 97, "value": 0.32087628865979384},
+                "pass@16": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+                "pass@2": {"ci95": [0.27127976190476194, 0.3984883594716206], "clusters": 11, "questions": 97, "value": 0.33726067746686306},
+                "pass@4": {"ci95": [0.2857107142857143, 0.405238510269538], "clusters": 11, "questions": 97, "value": 0.34815905743740794},
+                "pass@64": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+                "pass@8": {"ci95": [0.30630170987313843, 0.4117647058823529], "clusters": 11, "questions": 97, "value": 0.36082474226804123},
+                "valid_answer_rate": {"ci95": [0.9886363636363636, 1.0], "clusters": 11, "questions": 97, "value": 0.9935567010309279}
+              }
+            }
+          },
+          "web_annotation": {
+            "clusters": 38,
+            "completions": 4864,
+            "counts": {
+              "binary_zero_var_groups": 553,
+              "invalid_label": 1,
+              "parse_error": 16,
+              "think_unclosed": 30,
+              "truncated": 0
+            },
+            "diagnostics": {
+              "binary_zero_variance_rate": {"ci95": [0.885, 0.9329987256858455], "clusters": 38, "questions": 608, "value": 0.9095394736842105},
+              "mean_generated_tokens": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+              "syntax_failure_rate": {"ci95": [0.005859287021396396, 0.013612111264900991], "clusters": 38, "questions": 608, "value": 0.009457236842105263},
+              "think_closed_rate": {"ci95": [0.9905238774885553, 0.9967846863575299], "clusters": 38, "questions": 608, "value": 0.9938322368421053},
+              "truncation_rate": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+              "zero_variance_rate": {"ci95": null, "clusters": 0, "questions": 0, "value": null}
+            },
+            "fixed_groups": 608,
+            "questions": 608,
+            "reward_groups": null,
+            "score_support": {
+              "a1_exact": {
+                "completions": 4864,
+                "questions": 608,
+                "valid_answers": 4817
+              },
+              "a1_kind": {
+                "completions": 4864,
+                "questions": 608,
+                "valid_answers": 4817
+              },
+              "a1_subtype": {
+                "completions": 4864,
+                "questions": 608,
+                "valid_answers": 4817
+              }
+            },
+            "scores": {
+              "a1_exact": {
+                "answer_entropy_nats": {"ci95": [0.16604517437232497, 0.278456013524072], "clusters": 38, "questions": 608, "value": 0.2195140766516302},
+                "answer_entropy_valid_nats": {"ci95": [0.14559269195255822, 0.2486738994938424], "clusters": 38, "questions": 608, "value": 0.19439863449434502},
+                "cover@0.05": {"ci95": [0.22748618883115398, 0.28925829592650076], "clusters": 38, "questions": 608, "value": 0.2565789473684211},
+                "cover@0.10": {"ci95": [0.22748618883115398, 0.28925829592650076], "clusters": 38, "questions": 608, "value": 0.2565789473684211},
+                "cover@0.25": {"ci95": [0.21677215189873417, 0.2771319420229032], "clusters": 38, "questions": 608, "value": 0.2450657894736842},
+                "cover@0.50": {"ci95": [0.2, 0.2636242008502747], "clusters": 38, "questions": 608, "value": 0.23026315789473684},
+                "cover@0.75": {"ci95": [0.18861650393938253, 0.2524119657852839], "clusters": 38, "questions": 608, "value": 0.21875},
+                "cover@0.90": {"ci95": [0.13658482862361665, 0.19807392522226278], "clusters": 38, "questions": 608, "value": 0.16611842105263158},
+                "pass@1": {"ci95": [0.19400144210759065, 0.25327907920567805], "clusters": 38, "questions": 608, "value": 0.22203947368421054},
+                "pass@16": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+                "pass@2": {"ci95": [0.21017519367873078, 0.2711138729787703], "clusters": 38, "questions": 608, "value": 0.23889802631578944},
+                "pass@4": {"ci95": [0.22016888434828052, 0.28149804136837103], "clusters": 38, "questions": 608, "value": 0.24875469924812033},
+                "pass@64": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+                "pass@8": {"ci95": [0.22748618883115398, 0.28925829592650076], "clusters": 38, "questions": 608, "value": 0.2565789473684211},
+                "valid_answer_rate": {"ci95": [0.9861344366457839, 0.994048790776153], "clusters": 38, "questions": 608, "value": 0.9903371710526315}
+              },
+              "a1_kind": {
+                "answer_entropy_nats": {"ci95": [0.017627069889482323, 0.04139576185221925], "clusters": 38, "questions": 608, "value": 0.02878137174079668},
+                "answer_entropy_valid_nats": {"ci95": [0.0, 0.0], "clusters": 38, "questions": 608, "value": 0.0},
+                "cover@0.05": {"ci95": [0.5136042215929434, 0.544673901705464], "clusters": 38, "questions": 608, "value": 0.5279605263157895},
+                "cover@0.10": {"ci95": [0.5136042215929434, 0.544673901705464], "clusters": 38, "questions": 608, "value": 0.5279605263157895},
+                "cover@0.25": {"ci95": [0.5136042215929434, 0.544673901705464], "clusters": 38, "questions": 608, "value": 0.5279605263157895},
+                "cover@0.50": {"ci95": [0.5136042215929434, 0.544673901705464], "clusters": 38, "questions": 608, "value": 0.5279605263157895},
+                "cover@0.75": {"ci95": [0.5136042215929434, 0.544673901705464], "clusters": 38, "questions": 608, "value": 0.5279605263157895},
+                "cover@0.90": {"ci95": [0.47104704449678736, 0.5145184855467113], "clusters": 38, "questions": 608, "value": 0.4917763157894737},
+                "pass@1": {"ci95": [0.5087094182642197, 0.5401218001727065], "clusters": 38, "questions": 608, "value": 0.5230263157894737},
+                "pass@16": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+                "pass@2": {"ci95": [0.5135135135135135, 0.5446289440047155], "clusters": 38, "questions": 608, "value": 0.527843045112782},
+                "pass@4": {"ci95": [0.5136042215929434, 0.544673901705464], "clusters": 38, "questions": 608, "value": 0.5279605263157895},
+                "pass@64": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+                "pass@8": {"ci95": [0.5136042215929434, 0.544673901705464], "clusters": 38, "questions": 608, "value": 0.5279605263157895},
+                "valid_answer_rate": {"ci95": [0.9861344366457839, 0.994048790776153], "clusters": 38, "questions": 608, "value": 0.9903371710526315}
+              },
+              "a1_subtype": {
+                "answer_entropy_nats": {"ci95": [0.16604517437232497, 0.278456013524072], "clusters": 38, "questions": 608, "value": 0.2195140766516302},
+                "answer_entropy_valid_nats": {"ci95": [0.14559269195255822, 0.2486738994938424], "clusters": 38, "questions": 608, "value": 0.19439863449434502},
+                "cover@0.05": {"ci95": [0.22748618883115398, 0.28925829592650076], "clusters": 38, "questions": 608, "value": 0.2565789473684211},
+                "cover@0.10": {"ci95": [0.22748618883115398, 0.28925829592650076], "clusters": 38, "questions": 608, "value": 0.2565789473684211},
+                "cover@0.25": {"ci95": [0.21677215189873417, 0.2771319420229032], "clusters": 38, "questions": 608, "value": 0.2450657894736842},
+                "cover@0.50": {"ci95": [0.2, 0.2636242008502747], "clusters": 38, "questions": 608, "value": 0.23026315789473684},
+                "cover@0.75": {"ci95": [0.18861650393938253, 0.2524119657852839], "clusters": 38, "questions": 608, "value": 0.21875},
+                "cover@0.90": {"ci95": [0.13658482862361665, 0.19807392522226278], "clusters": 38, "questions": 608, "value": 0.16611842105263158},
+                "pass@1": {"ci95": [0.19400144210759065, 0.25327907920567805], "clusters": 38, "questions": 608, "value": 0.22203947368421054},
+                "pass@16": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+                "pass@2": {"ci95": [0.21017519367873078, 0.2711138729787703], "clusters": 38, "questions": 608, "value": 0.23889802631578944},
+                "pass@4": {"ci95": [0.22016888434828052, 0.28149804136837103], "clusters": 38, "questions": 608, "value": 0.24875469924812033},
+                "pass@64": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+                "pass@8": {"ci95": [0.22748618883115398, 0.28925829592650076], "clusters": 38, "questions": 608, "value": 0.2565789473684211},
+                "valid_answer_rate": {"ci95": [0.9861344366457839, 0.994048790776153], "clusters": 38, "questions": 608, "value": 0.9903371710526315}
+              }
+            }
+          }
+        },
+        "cover_resolution": 0.125,
+        "cover_thresholds": [0.05, 0.1, 0.25, 0.5, 0.75, 0.9],
+        "group_size": 8,
+        "n_samples": 8,
+        "overall": {
+          "clusters": 49,
+          "completions": 6784,
+          "counts": {
+            "binary_zero_var_groups": 777,
+            "invalid_label": 3,
+            "parse_error": 19,
+            "think_unclosed": 37,
+            "truncated": 0
+          },
+          "diagnostics": {
+            "binary_zero_variance_rate": {"ci95": [0.8962148962148963, 0.936047037618874], "clusters": 49, "questions": 848, "value": 0.9162735849056604},
+            "mean_generated_tokens": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+            "syntax_failure_rate": {"ci95": [0.005548480959479226, 0.011286016388015229], "clusters": 49, "questions": 848, "value": 0.008254716981132075},
+            "think_closed_rate": {"ci95": [0.9920511221945137, 0.9967379040880884], "clusters": 49, "questions": 848, "value": 0.9945459905660378},
+            "truncation_rate": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+            "zero_variance_rate": {"ci95": null, "clusters": 0, "questions": 0, "value": null}
+          },
+          "fixed_groups": 848,
+          "questions": 848,
+          "reward_groups": null,
+          "score_support": {
+            "a1_exact": {
+              "completions": 6784,
+              "questions": 848,
+              "valid_answers": 6725
+            },
+            "a1_kind": {
+              "completions": 6528,
+              "questions": 816,
+              "valid_answers": 6471
+            },
+            "a1_subtype": {
+              "completions": 6528,
+              "questions": 816,
+              "valid_answers": 6471
+            }
+          },
+          "scores": {
+            "a1_exact": {
+              "answer_entropy_nats": {"ci95": [0.1548762975387563, 0.24141972737148878], "clusters": 49, "questions": 848, "value": 0.19559224152191806},
+              "answer_entropy_valid_nats": {"ci95": [0.13524001629786664, 0.21567393623003023], "clusters": 49, "questions": 848, "value": 0.1727643789637828},
+              "cover@0.05": {"ci95": [0.2371339796172011, 0.29462305089136803], "clusters": 49, "questions": 848, "value": 0.2653301886792453},
+              "cover@0.10": {"ci95": [0.2371339796172011, 0.29462305089136803], "clusters": 49, "questions": 848, "value": 0.2653301886792453},
+              "cover@0.25": {"ci95": [0.22548634924821948, 0.28266990440004897], "clusters": 49, "questions": 848, "value": 0.2535377358490566},
+              "cover@0.50": {"ci95": [0.21236078454172647, 0.27184732417712526], "clusters": 49, "questions": 848, "value": 0.2417452830188679},
+              "cover@0.75": {"ci95": [0.2, 0.2615052594067192], "clusters": 49, "questions": 848, "value": 0.22995283018867924},
+              "cover@0.90": {"ci95": [0.15150878533231474, 0.21461506327130944], "clusters": 49, "questions": 848, "value": 0.18160377358490565},
+              "pass@1": {"ci95": [0.20525405050737502, 0.2636508833006185], "clusters": 49, "questions": 848, "value": 0.2333431603773585},
+              "pass@16": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+              "pass@2": {"ci95": [0.22052047857081822, 0.27822533513182474], "clusters": 49, "questions": 848, "value": 0.24856805929919137},
+              "pass@4": {"ci95": [0.22960272460914405, 0.2866360871429074], "clusters": 49, "questions": 848, "value": 0.25764824797843666},
+              "pass@64": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+              "pass@8": {"ci95": [0.2371339796172011, 0.29462305089136803], "clusters": 49, "questions": 848, "value": 0.2653301886792453},
+              "valid_answer_rate": {"ci95": [0.9883226446006592, 0.9941265984428643], "clusters": 49, "questions": 848, "value": 0.9913030660377359}
+            },
+            "a1_kind": {
+              "answer_entropy_nats": {"ci95": [0.017494098627969506, 0.03565846113347165], "clusters": 49, "questions": 816, "value": 0.026062225037951907},
+              "answer_entropy_valid_nats": {"ci95": [0.0, 0.0], "clusters": 49, "questions": 816, "value": 0.0},
+              "cover@0.05": {"ci95": [0.517152885811197, 0.5419364794902429], "clusters": 49, "questions": 816, "value": 0.5294117647058824},
+              "cover@0.10": {"ci95": [0.517152885811197, 0.5419364794902429], "clusters": 49, "questions": 816, "value": 0.5294117647058824},
+              "cover@0.25": {"ci95": [0.517152885811197, 0.5419364794902429], "clusters": 49, "questions": 816, "value": 0.5294117647058824},
+              "cover@0.50": {"ci95": [0.517152885811197, 0.5419364794902429], "clusters": 49, "questions": 816, "value": 0.5294117647058824},
+              "cover@0.75": {"ci95": [0.517152885811197, 0.5419364794902429], "clusters": 49, "questions": 816, "value": 0.5294117647058824},
+              "cover@0.90": {"ci95": [0.4787345889023896, 0.5147297284384734], "clusters": 49, "questions": 816, "value": 0.4963235294117647},
+              "pass@1": {"ci95": [0.5128684785976453, 0.5373533825969263], "clusters": 49, "questions": 816, "value": 0.5249693627450981},
+              "pass@16": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+              "pass@2": {"ci95": [0.5170729161593667, 0.54181113021773], "clusters": 49, "questions": 816, "value": 0.5293242296918768},
+              "pass@4": {"ci95": [0.517152885811197, 0.5419364794902429], "clusters": 49, "questions": 816, "value": 0.5294117647058824},
+              "pass@64": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+              "pass@8": {"ci95": [0.517152885811197, 0.5419364794902429], "clusters": 49, "questions": 816, "value": 0.5294117647058824},
+              "valid_answer_rate": {"ci95": [0.9881149873713584, 0.9941832259968232], "clusters": 49, "questions": 816, "value": 0.9912683823529411}
+            },
+            "a1_subtype": {
+              "answer_entropy_nats": {"ci95": [0.1518510178136425, 0.242299774718489], "clusters": 49, "questions": 816, "value": 0.19522598243295927},
+              "answer_entropy_valid_nats": {"ci95": [0.13310580999357702, 0.21586088089453478], "clusters": 49, "questions": 816, "value": 0.17225892951670996},
+              "cover@0.05": {"ci95": [0.2458153364296188, 0.30788359270040305], "clusters": 49, "questions": 816, "value": 0.2757352941176471},
+              "cover@0.10": {"ci95": [0.2458153364296188, 0.30788359270040305], "clusters": 49, "questions": 816, "value": 0.2757352941176471},
+              "cover@0.25": {"ci95": [0.23376430805256426, 0.2944915644171779], "clusters": 49, "questions": 816, "value": 0.26348039215686275},
+              "cover@0.50": {"ci95": [0.2201301359249416, 0.28445088059636425], "clusters": 49, "questions": 816, "value": 0.2512254901960784},
+              "cover@0.75": {"ci95": [0.20723781581790235, 0.2736011607680612], "clusters": 49, "questions": 816, "value": 0.23897058823529413},
+              "cover@0.90": {"ci95": [0.15621144700614623, 0.2250646464265154], "clusters": 49, "questions": 816, "value": 0.18872549019607843},
+              "pass@1": {"ci95": [0.21280991074794878, 0.27524975343388414], "clusters": 49, "questions": 816, "value": 0.2424938725490196},
+              "pass@16": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+              "pass@2": {"ci95": [0.22817691587258052, 0.29019930689607715], "clusters": 49, "questions": 816, "value": 0.2583158263305322},
+              "pass@4": {"ci95": [0.23777550679792722, 0.29938578837332036], "clusters": 49, "questions": 816, "value": 0.2677521008403361},
+              "pass@64": {"ci95": null, "clusters": 0, "questions": 0, "value": null},
+              "pass@8": {"ci95": [0.2458153364296188, 0.30788359270040305], "clusters": 49, "questions": 816, "value": 0.2757352941176471},
+              "valid_answer_rate": {"ci95": [0.9881149873713584, 0.9941832259968232], "clusters": 49, "questions": 816, "value": 0.9912683823529411}
+            }
+          }
+        },
+        "pass_ks": [1, 2, 4, 8, 16, 64],
+        "schema_version": "event_vlm.rl_readiness.v1",
+        "split": "val",
+        "versions": {
+          "a1_scorer": "event_vlm.a1_strict_scorer.v1",
+          "db_qa_scorer": "event_vlm.db_qa_scorer.v1",
+          "reward": "event_vlm.hierarchical_reward.v1"
+        },
+        "zero_var_eps": 1e-06
+      },
+      "samples_sha256": "1840d9f2d9dfd4d0a8e87625381f7a2b418efcdd741f898aa56950d3cf3b4c22"
+    }
+  }
+}

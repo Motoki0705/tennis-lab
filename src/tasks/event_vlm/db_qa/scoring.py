@@ -15,6 +15,8 @@ from src.tasks.event_vlm.evaluation.scoring import parse_prediction
 
 from .schema import AnswerSpec, DbQaRecord, QaRecord
 
+DB_QA_SCORER_VERSION = "event_vlm.db_qa_scorer.v1"
+
 _INT_RE = re.compile(r"[-+]?\d+")
 _DECIMAL_RE = re.compile(r"[-+]?\d+(?:\.\d+)?")
 _MAX_SCORABLE_ABS_INT = 10**18

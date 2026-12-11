@@ -20,6 +20,7 @@ from src.tasks.event_vlm.db_qa.schema import AnswerSpec
 from src.tasks.event_vlm.db_qa.scoring import score_answer
 from src.tasks.event_vlm.schema import ContactLabel
 
+REWARD_VERSION = "event_vlm.hierarchical_reward.v1"
 MIN_REASONING_CHARS = 16
 EMPTY_THINK_DISCOUNT = 0.05
 
