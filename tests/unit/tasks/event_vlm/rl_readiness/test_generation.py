@@ -63,10 +63,6 @@ class FakeVllm:
                 )
             )
         )
-        self.worker = SimpleNamespace(available_kv_cache_memory_bytes=800)
-
-    def collective_rpc(self, function: Any, **kwargs: Any) -> list[int]:
-        return [int(function(self.worker))]
 
 
 class FakeMemory:
@@ -380,7 +376,12 @@ def test_resume_keeps_request_seeds_and_writes_every_sample_once(
     assert stats["prompt_tokens"] == 9 and stats["truncated"] == 96
     assert len(stats["attempts"]) == 2
     assert stats["attempts"][-1]["peak_vram_mib"] == 1024
-    assert stats["attempts"][-1]["kv_cache"]["profiled_bytes_per_worker"] == [800]
+    assert stats["attempts"][-1]["kv_cache"] == {
+        "num_gpu_blocks": 80,
+        "kv_cache_size_tokens": 1280,
+        "block_size": 16,
+        "gpu_memory_utilization": 0.92,
+    }
     calls = len(fake_vllm.calls)
     cli.main(args)
     assert len(fake_vllm.calls) == calls

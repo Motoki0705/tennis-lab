@@ -56,8 +56,8 @@ python -m src.tasks.event_vlm.rl_readiness generate \
   `<|im_end|>` と `<|endoftext|>` を除く。`truncated` は
   `finish_reason == "length"` で判定する。
 - `run_stats.json` は生成 token 数、質問単位の prompt token 数、打ち切り件数、
-  試行ごとの生成・初期化・経過時間、nvidia-smi の VRAM ピーク、vLLM が計測した
-  KV cache 予算と容量を保存する。全行の保存後に completion ファイルの SHA-256 と
+  試行ごとの生成・初期化・経過時間、nvidia-smi の VRAM ピーク、vLLM の初期化時に
+  確定した KV cache の token 容量とブロック数を保存する。全行の保存後に completion ファイルの SHA-256 と
   `completed` を記録する。
 
 同じ引数と出力先で再開できる。質問ごとに flush し、保存済みの質問とサンプル番号を

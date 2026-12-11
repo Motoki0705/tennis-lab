@@ -52,16 +52,21 @@ from .profile import (
 )
 
 
-def _kv_cache_bytes(worker: Any) -> int:
-    return int(worker.available_kv_cache_memory_bytes)
-
-
 def _cache_budget(llm: Any) -> dict[str, Any]:
+    # vLLM's engine startup handshake publishes the profiled cache capacity.
     cache = llm.llm_engine.vllm_config.cache_config
+    blocks = cache.num_gpu_blocks
+    tokens = cache.kv_cache_size_tokens
+    if (
+        not isinstance(blocks, int)
+        or blocks < 1
+        or not isinstance(tokens, int)
+        or tokens < 1
+    ):
+        raise ValueError("vLLM did not report a positive GPU KV cache capacity")
     return {
-        "profiled_bytes_per_worker": llm.collective_rpc(_kv_cache_bytes, timeout=30),
-        "num_gpu_blocks": cache.num_gpu_blocks,
-        "kv_cache_size_tokens": cache.kv_cache_size_tokens,
+        "num_gpu_blocks": blocks,
+        "kv_cache_size_tokens": tokens,
         "block_size": cache.block_size,
         "gpu_memory_utilization": cache.resolved_gpu_memory_utilization,
     }
@@ -264,7 +269,7 @@ def generate(
             if key not in {"model", "tokenizer"}
         },
     }
-    return save_generation_run(
+    stats: dict[str, Any] = save_generation_run(
         output=output,
         questions=inputs.questions,
         request=request,
@@ -272,3 +277,4 @@ def generate(
         seed=seed,
         backend=lambda: _open_backend(inputs, llm_kwargs, template),
     )
+    return stats
