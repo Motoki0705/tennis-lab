@@ -37,13 +37,14 @@ from .profile import (
     A1_CAMERA_SEED,
     A1_MAX_CAMERAS,
     A1_MIN_CAMERAS,
+    DEFAULT_QUESTION_BATCH_SIZE,
     DEFAULT_SEED,
     ENABLE_THINKING,
     MAX_LENGTH,
     MAX_NUM_BATCHED_TOKENS,
     MAX_NUM_SEQS,
+    MAX_QUESTION_BATCH_SIZE,
     MODEL,
-    QUESTION_BATCH_SIZE,
     SAMPLING,
 )
 from .records import (
@@ -221,7 +222,7 @@ def generate(
     subset: Subset,
     split: str = "val",
     seed: int = DEFAULT_SEED,
-    question_batch_size: int = QUESTION_BATCH_SIZE,
+    question_batch_size: int = DEFAULT_QUESTION_BATCH_SIZE,
     checkpoint: Path | None = None,
     expected_model_files_sha256: str | None = None,
 ) -> dict[str, Any]:
@@ -229,10 +230,10 @@ def generate(
         raise ValueError("The base seed must be a non-negative integer")
     if (
         type(question_batch_size) is not int
-        or not 1 <= question_batch_size <= QUESTION_BATCH_SIZE
+        or not 1 <= question_batch_size <= MAX_QUESTION_BATCH_SIZE
     ):
         raise ValueError(
-            f"Question batch size must be between 1 and {QUESTION_BATCH_SIZE}"
+            f"Question batch size must be between 1 and {MAX_QUESTION_BATCH_SIZE}"
         )
     if subset == "smoke" and checkpoint is not None:
         raise ValueError("The v1 smoke uses the untrained M2 snapshot")

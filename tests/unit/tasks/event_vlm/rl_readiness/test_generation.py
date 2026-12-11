@@ -441,7 +441,7 @@ def test_batched_generation_preserves_mixed_templates_seeds_and_output_order(
     cli.main(_args(tmp_path, "serial", "pilot"))
     serial_calls = fake_vllm.calls[:]
     fake_vllm.calls.clear()
-    cli.main(_args(tmp_path, "batched", "pilot")[:-2])
+    cli.main(_args(tmp_path, "batched", "pilot", batch_size=4))
     assert fake_vllm.dispatched_batch_sizes == [3]
     assert fake_vllm.calls == serial_calls
     assert "tools" in fake_vllm.calls[1][1] and "tools" not in fake_vllm.calls[2][1]

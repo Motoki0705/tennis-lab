@@ -39,10 +39,11 @@ python -m src.tasks.event_vlm.rl_readiness generate \
 タスク名をキーとし、ID をソートした配列を値とする compact JSON の SHA-256。
 使用できる split は `val`。
 
-既定では4問ずつ vLLM に投入し、各問に適用する chat template と seed は元の
-リクエストと同じものを使う。N=64 では最大256サンプルを同時に処理する。
+既定では2問ずつ vLLM に投入し、各問に適用する chat template と seed は元の
+リクエストと同じものを使う。N=64 では最大128サンプルを同時に処理する。
 `--question-batch-size 1` で1問ずつ処理できる。vLLM のスケジューリングが変わると、
 同じ seed でも生成列が変わり得る。処理順が変わっても、保存順は質問とサンプル番号の順に揃える。
+既定値の選定根拠は [#4370 の2問投入 pilot](../../../../knowledge/nodes/event_vlm/000055-run-i4370-m2-readiness-pilot-batch2.md) に記録した。
 
 ## 保存と再開
 

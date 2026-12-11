@@ -20,7 +20,7 @@ from src.utils.io import write_json_atomic
 from src.utils.paths import PROJECT_ROOT
 
 from .manifest import MANIFEST_PATH
-from .profile import DEFAULT_SEED, QUESTION_BATCH_SIZE
+from .profile import DEFAULT_QUESTION_BATCH_SIZE, DEFAULT_SEED, MAX_QUESTION_BATCH_SIZE
 
 PATH_BOUNDARY = NonHydraPathBoundary(
     name="event_vlm.rl_readiness",
@@ -175,8 +175,8 @@ def _generation_options(
     parser.add_argument(
         "--question-batch-size",
         type=int,
-        choices=range(1, QUESTION_BATCH_SIZE + 1),
-        default=QUESTION_BATCH_SIZE,
+        choices=range(1, MAX_QUESTION_BATCH_SIZE + 1),
+        default=DEFAULT_QUESTION_BATCH_SIZE,
         help="questions scheduled together by vLLM",
     )
 

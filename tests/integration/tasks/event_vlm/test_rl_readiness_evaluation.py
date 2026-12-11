@@ -397,6 +397,7 @@ def test_pipeline_restarts_after_entropy_failure_and_joins_real_scores(
         calls.append(stage)
         if stage == "generate":
             assert command[0] == str(generator)
+            assert command[command.index("--question-batch-size") + 1] == "2"
             target = output / "generation"
             target.mkdir(exist_ok=True)
             for name in ("run_request.json", "completions.jsonl"):
