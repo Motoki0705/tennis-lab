@@ -68,7 +68,7 @@ class ValInputs:
                 chat, self.release.media_root(row, for_training=False)
             )
         return row, decode_bundle_entry(
-            row, self.bundle_dir, self.bundle_entries[row.variant_id]
+            row, self.bundle_dir, self.bundle_entries[row.variant_id], legacy_v1=True
         )
 
 
