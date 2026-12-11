@@ -20,7 +20,7 @@ from src.utils.io import write_json_atomic
 from src.utils.paths import PROJECT_ROOT
 
 from .manifest import MANIFEST_PATH
-from .profile import DEFAULT_SEED
+from .profile import DEFAULT_SEED, QUESTION_BATCH_SIZE
 
 PATH_BOUNDARY = NonHydraPathBoundary(
     name="event_vlm.rl_readiness",
@@ -172,6 +172,13 @@ def _generation_options(
         "--subset", choices=("full", "pilot", "smoke"), default=default_subset
     )
     parser.add_argument("--seed", type=int, default=DEFAULT_SEED)
+    parser.add_argument(
+        "--question-batch-size",
+        type=int,
+        choices=range(1, QUESTION_BATCH_SIZE + 1),
+        default=QUESTION_BATCH_SIZE,
+        help="questions scheduled together by vLLM",
+    )
 
 
 def _entropy_options(parser: argparse.ArgumentParser) -> None:

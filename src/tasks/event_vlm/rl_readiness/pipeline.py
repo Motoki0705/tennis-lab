@@ -29,6 +29,7 @@ def run_pipeline(
     split: str,
     subset: str,
     seed: int,
+    question_batch_size: int,
     position_chunk_size: int,
     vocab_chunk_size: int,
     verify_direct: bool,
@@ -72,6 +73,8 @@ def run_pipeline(
                 subset,
                 "--seed",
                 str(seed),
+                "--question-batch-size",
+                str(question_batch_size),
             ],
         ),
         (

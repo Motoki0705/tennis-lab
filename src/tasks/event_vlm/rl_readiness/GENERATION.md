@@ -39,10 +39,16 @@ python -m src.tasks.event_vlm.rl_readiness generate \
 タスク名をキーとし、ID をソートした配列を値とする compact JSON の SHA-256。
 使用できる split は `val`。
 
+既定では4問ずつ vLLM に投入し、各問に適用する chat template と seed は元の
+リクエストと同じものを使う。N=64 では最大256サンプルを同時に処理する。
+`--question-batch-size 1` で1問ずつ処理できる。vLLM のスケジューリングが変わると、
+同じ seed でも生成列が変わり得る。処理順が変わっても、保存順は質問とサンプル番号の順に揃える。
+
 ## 保存と再開
 
 - `run_request.json` は生成条件の版、manifest と選択した質問 ID の digest、
   model files digest、基準 seed、サンプル数、使用したライブラリの版を固定する。
+  `question_batch_size` は同時投入する問数を表し、省略時は1問ずつの記録を示す。
 - `completions.jsonl` は1行1 completion。A1 の `question_id` は候補 ID、
   DB QA は設問の `question_id`。各タスク内を ID 順に処理し、サンプル番号
   `0..N-1` を `group_index = sample_index // 8` でグループに分ける。
@@ -56,6 +62,8 @@ python -m src.tasks.event_vlm.rl_readiness generate \
   確定した KV cache の token 容量とブロック数を保存する。全行の保存後に completion ファイルの SHA-256 と
   `completed` を記録する。
 
-同じ引数と出力先で再開できる。質問ごとに flush し、保存済みの質問とサンプル番号を
-照合する。未完の末尾行は書き直し、最後の質問が途中なら同じ seed で再生成して
-保存済み行との一致を確認する。重複、途中の欠測、入力の変更はエラーにする。
+同じ引数と出力先で再開できる。複数問を同時投入する場合は、投入単位の全行を
+flush・fsync してから `run_stats.json` で確定する。中断時に確定記録より後ろにある
+行は、同じ投入単位の再生成で置き換える。1問ずつ処理する場合は、最後の質問が途中なら
+同じ seed で再生成して保存済み行との一致を確認する。旧 run は `--question-batch-size 1`
+で再開する。確定済み行の重複、欠測、入力の変更はエラーにする。
