@@ -63,10 +63,15 @@ def _meiji_cell_size_for_layout(layout: VideoLayout) -> tuple[int, int]:
 
 
 def prepare_mixed_a1_chat(
-    row: Example, *, camera_seed: int, min_cameras: int, max_cameras: int
+    row: Example,
+    *,
+    camera_seed: int,
+    min_cameras: int,
+    max_cameras: int,
+    for_training: bool = True,
 ) -> Chat:
     if row.sport == "tennis":
-        return prepare_chat(row, "a1", for_training=True)
+        return prepare_chat(row, "a1", for_training=for_training)
     cameras, layout = sample_cameras(
         _MEIJI_CAMERAS,
         key=row.candidate.candidate_id,
@@ -81,7 +86,9 @@ def prepare_mixed_a1_chat(
         camera_ids=cameras,
         size=_meiji_cell_size_for_layout(layout),
     )
-    return prepare_chat(row, "a1", for_training=True, settings=settings, layout=layout)
+    return prepare_chat(
+        row, "a1", for_training=for_training, settings=settings, layout=layout
+    )
 
 
 def _copy_or_link_tensor(
