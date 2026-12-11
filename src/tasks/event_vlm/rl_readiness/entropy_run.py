@@ -16,13 +16,11 @@ from torch import Tensor
 
 from src.tasks.event_vlm.contact_tool import THINK_END
 from src.tasks.event_vlm.evaluation.model_files import (
-    model_files_sha256,
     model_snapshot,
-    model_source,
+    resolve_model_identity,
 )
 from src.tasks.event_vlm.rl.provenance import round_lock
 from src.tasks.event_vlm.sft.adapters import ModelAdapter
-from src.utils.inference_benchmark_inputs import read_pinned_json
 from src.utils.io import write_json_atomic
 
 from .entropy import (
@@ -31,7 +29,8 @@ from .entropy import (
     summarize_completion,
     verify_prompt_tokens,
 )
-from .entropy_inputs import A1Prompts, DbQaPrompts
+from .entropy_inputs import encode_prompt
+from .manifest import load_val_inputs
 from .records import (
     GENERATION_PROFILE_V1,
     CompletionRecord,
@@ -39,7 +38,6 @@ from .records import (
     QuestionKey,
     RunRequest,
     TokenEntropyRecord,
-    question_ids_sha256,
 )
 
 ENTROPY_VERSION = "event_vlm.rl_readiness.m2_vocab_entropy.v1"
@@ -309,6 +307,7 @@ def evaluate_saved_entropy(
     db_qa_bundle: Path,
     cache: Path,
     checkpoint: Path | None,
+    expected_model_files_sha256: str | None = None,
     output: Path,
     position_chunk_size: int,
     vocab_chunk_size: int,
@@ -324,34 +323,52 @@ def evaluate_saved_entropy(
         or generation.generation_profile != GENERATION_PROFILE_V1
     ):
         raise ValueError("Expected the M2 RL readiness v1 generation profile on val")
-    manifest = read_pinned_json(manifest_path, generation.manifest_sha256)
-    groups, digest = read_completions(
-        generation_dir / "completions.jsonl", n_samples=generation.n_samples
-    )
     extras = generation.model_extra or {}
     if extras.get("enable_thinking", True) is not True:
         raise ValueError("The v1 generation profile requires thinking mode")
+    subset = extras.get("subset")
     if (
-        generation.question_ids_sha256 is not None
-        and question_ids_sha256(groups) != generation.question_ids_sha256
+        subset not in ("full", "pilot", "smoke")
+        or generation.question_ids_sha256 is None
     ):
-        raise ValueError("Completion question IDs differ from the generation request")
-    model_digest = model_files_sha256(cache, "M2", checkpoint)
+        raise ValueError(
+            "Entropy requires the generation subset and question IDs digest"
+        )
+    groups, digest = read_completions(
+        generation_dir / "completions.jsonl", n_samples=generation.n_samples
+    )
+    val = load_val_inputs(
+        dataset=dataset,
+        inputs_root=inputs_root,
+        db_qa_jsonl=db_qa_jsonl,
+        db_qa_bundle=db_qa_bundle,
+        subset=subset,
+        manifest_path=manifest_path,
+        expected_manifest_sha256=generation.manifest_sha256,
+    )
+    questions = {
+        (question.task, question.question_id): question for question in val.questions
+    }
+    if (
+        generation.question_ids_sha256 != val.question_ids_sha256
+        or groups.keys() != questions.keys()
+    ):
+        raise ValueError(
+            "Completion question IDs differ from the fixed generation subset"
+        )
+    source, model_digest = resolve_model_identity(
+        model_snapshot(cache, "M2"),
+        checkpoint,
+        model="M2",
+        expected_model_files_sha256=expected_model_files_sha256,
+    )
     if model_digest != generation.model_files_sha256:
         raise ValueError(f"Model files SHA-256 mismatch: {model_digest}")
-    source = model_source(model_snapshot(cache, "M2"), checkpoint, model="M2")
     adapter = ModelAdapter.load("M2", cache, contact_tool=True)
-    a1 = A1Prompts.load(dataset, inputs_root, manifest["a1_manifest_sha256"])
-    qa = DbQaPrompts.load(
-        db_qa_jsonl,
-        db_qa_bundle,
-        records_sha256=manifest["db_qa_jsonl_sha256"],
-        bundle_sha256=manifest["db_qa_bundle_sha256"],
-    )
 
     def encode(row: CompletionRecord) -> dict[str, Tensor]:
-        inputs = a1 if row.task == "a1" else qa
-        return dict(inputs.encode(adapter, row.question_id))
+        content, videos = val.prompt(questions[row.task, row.question_id])
+        return dict(encode_prompt(adapter, content, videos))
 
     backend = M2EntropyBackend(
         source,

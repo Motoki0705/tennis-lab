@@ -1,1 +1,1 @@
-"""CPU evaluation of saved Event VLM generations for RL readiness."""
+"""Generation, scoring, and token entropy for Event VLM RL readiness."""

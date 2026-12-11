@@ -21,7 +21,7 @@ from src.tasks.event_vlm.evaluation.model_files import model_snapshot, model_sou
 from src.tasks.event_vlm.evaluation.vllm_video import (
     VIDEO_LOADER,
     PresampledVideoLoader,
-    video_part,
+    user_video_messages,
 )
 from src.tasks.event_vlm.sft.adapters import ModelAdapter
 from src.tasks.event_vlm.vlm_inputs import EVALUATION_MODEL_SPECS, VideoFrames
@@ -37,15 +37,7 @@ def build_vllm_qa_messages(
     record: QaRecord, videos: Sequence[VideoFrames]
 ) -> list[dict[str, Any]]:
     """Build vLLM OpenAI-format chat messages matching DB QA SFT training."""
-    return [
-        {
-            "role": "user",
-            "content": [
-                *(video_part(v) for v in videos),
-                {"type": "text", "text": record.question},
-            ],
-        }
-    ]
+    return user_video_messages(record.question, videos)
 
 
 def strip_thinking_prefix(raw_text: str, *, enable_thinking: bool) -> str:

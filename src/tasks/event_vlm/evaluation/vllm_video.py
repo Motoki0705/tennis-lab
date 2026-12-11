@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from base64 import b64encode
+from collections.abc import Sequence
 from io import BytesIO
 from typing import Any
 
@@ -22,6 +23,20 @@ def video_part(video: VideoFrames) -> dict[str, Any]:
         "type": "video_url",
         "video_url": {"url": f"data:video/x-numpy;base64,{payload}"},
     }
+
+
+def user_video_messages(
+    question: str, videos: Sequence[VideoFrames]
+) -> list[dict[str, Any]]:
+    return [
+        {
+            "role": "user",
+            "content": [
+                *(video_part(video) for video in videos),
+                {"type": "text", "text": question},
+            ],
+        }
+    ]
 
 
 class PresampledVideoLoader:

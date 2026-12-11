@@ -1,0 +1,5 @@
+LSF 4293 で A1・DB QA 各8 completion、計16,384トークンを生成しました。両問の prompt SHA-256 は HF で再構成した値と一致し、生成記録は Drive とサーバーで照合済みです。
+
+entropy は CUDA 初期化前のピーク統計リセットで停止しました。修正版 `6d610b383f4e022a2c1c8d5e6ab4c59a0de7ae5c` は pytest 93件と pre-commit に合格しました。規約テストの通過後、保存済み completion から entropy 計算だけを上限7分で再開する独立ジョブに渡しました。
+
+PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"local","job_ids":["20261211T094921Z_9b7f5319ea74_entropy-4336-prepush-and-resume"]},"pr":null,"head":"6d610b383f4e022a2c1c8d5e6ab4c59a0de7ae5c","verification":[{"status":"passed","summary":"LSF 4293で16 completionを生成。A1・DB QAのprompt SHA-256が両方一致し、生成記録のDrive照合に合格"},{"status":"failed","summary":"LSF 4293のentropy計算はCUDA初期化前のピークメモリ統計リセットで停止"},{"status":"passed","summary":"修正版でpytest 93件とpre-commitに合格"},{"status":"not_run","summary":"修正版のprepush、push、保存済みcompletionを使う排他GPU smokeの結果待ち"}]}

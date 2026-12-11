@@ -12,7 +12,9 @@ DB QA は生成時に固定した val JSONL と v1 映像 bundle の SHA-256 を
   --cache "$hf_cache" --output "$entropy_output"
 ```
 
-マージ済み重みで生成した run は `--checkpoint "$merged_checkpoint"` を追加します。中断時は同じ引数に `--resume` を追加します。確定済みの行を照合し、書き込み途中の末尾行があれば修復して、残った completion を処理します。
+`--generation-dir` には `generate` で保存した run を渡します。記録された subset と質問集合の SHA-256 を固定 val manifest に照合します。採点時は、その生成 run と entropy の出力を [`score --entropy-dir`](README.md) に渡します。
+
+マージ済み重みで生成した run は `--checkpoint "$merged_checkpoint"` を追加します。`merged_checkpoint.json` のない旧重みでは、生成時と同じ `--expected-model-files-sha256 "$checkpoint_pin"` も渡します。中断時は同じ引数に `--resume` を追加します。確定済みの行を照合し、書き込み途中の末尾行があれば修復して、残った completion を処理します。
 
 同一質問の映像エンコードと prompt prefill を共有し、各 completion の token ID 列を HF で teacher forcing します。生成トークンを予測する位置だけを `lm_head` に渡し、位置軸と語彙軸を分割して全語彙の `−Σ p ln p` を fp32 で求めます。temperature や top-p などの sampling 変換は適用せず、入力 prompt、入力映像、padding の位置を集計から外します。
 

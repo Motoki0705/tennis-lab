@@ -1,0 +1,70 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "6646d4ba3eea167caa097ec473ff95d9ccda0237f7454f938852f35f7f7a223f",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/4336"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "3d9afd1c62014821911e3973284283d9",
+          "instruction": "Execute parent.delegate",
+          "operation": "start_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/4336"
+        }
+      ],
+      "reason": "人間の合意（2026-12-11）：GPU なしの再解析と Sol への委任による実装を並列で行う",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "8582c113fc404474988d80ab843a5514",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=1f6ccb0ab0fff58160309870e0be29aa90aae5917bea5f0fc32c8c02d6ae05e5; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "e5b39ee1b0eb42eba81f35f4f41c5eaa",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "70107880ff7a4a5d995d85c88d82ba1d",
+      "delegation": null,
+      "issue": 4336,
+      "parent": 4327,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-11T08:33:55.099505+00:00"
+      },
+      "recorded_at": "2026-12-11T08:33:55.099523+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

@@ -499,6 +499,10 @@ def main(argv: list[str] | None = None) -> None:
     entropy.add_argument("--cache", type=_project_path, required=True)
     entropy.add_argument("--checkpoint", type=_project_path)
     entropy.add_argument(
+        "--expected-model-files-sha256",
+        help="Pin the file set of a merged checkpoint without base model metadata",
+    )
+    entropy.add_argument(
         "--output", dest="output_dir", type=_project_path, required=True
     )
     entropy.add_argument("--position-chunk-size", type=int, default=32)
@@ -567,40 +571,6 @@ def main(argv: list[str] | None = None) -> None:
     )
     unpack.add_argument("--archive-sha256", required=True)
     unpack.add_argument("--manifest-sha256", required=True)
-    pak = commands.add_parser("pass-at-k")
-    pak.add_argument("--dataset", type=_project_path, required=True)
-    pak.add_argument("--inputs", type=_project_path, required=True)
-    pak.add_argument("--sha256", required=True)
-    pak.add_argument("--cache", type=_project_path, required=True)
-    pak.add_argument("--model", choices=sorted(EVALUATION_MODEL_SPECS), default="M2")
-    pak.add_argument("--engine", choices=("vllm", "transformers"), default="vllm")
-    pak.add_argument("--checkpoint", type=_project_path, default=None)
-    pak.add_argument(
-        "--expected-model-files-sha256",
-        help="Pin the file set of a vLLM merged checkpoint without base model metadata.",
-    )
-    pak.add_argument(
-        "--adapter-spec",
-        action="append",
-        default=[],
-        help="name=path pair for transformers LoRA pass@k (repeatable)",
-    )
-    pak.add_argument("--limit", type=int, default=None)
-    pak.add_argument("--n-samples", type=int, default=16)
-    pak.add_argument("--temperature", type=float, default=0.7)
-    pak.add_argument("--top-p", type=float, default=0.8)
-    pak.add_argument("--top-k", type=int, default=20)
-    pak.add_argument("--seed", type=int, default=0)
-    pak.add_argument("--batch-size", type=int, default=16)
-    pak.add_argument("--max-length", type=int, default=8192)
-    pak.add_argument("--max-new-tokens", type=int, default=128)
-    pak.add_argument("--max-num-batched-tokens", type=int, default=32768)
-    pak.add_argument(
-        "--enable-thinking",
-        action="store_true",
-        help="enable thinking mode (<think>...</think>) during vLLM evaluation",
-    )
-    pak.add_argument("--output", dest="output_dir", type=_project_path, required=True)
     args = parser.parse_args(argv)
     if args.command == "run":
         if args.enable_thinking and args.model not in THINKING_MODELS:
@@ -611,14 +581,6 @@ def main(argv: list[str] | None = None) -> None:
             parser.error("--enable-thinking requires vLLM for candidate-specific seeds")
         if args.seed is not None and not args.enable_thinking:
             parser.error("--seed requires --enable-thinking")
-    if (
-        args.command == "pass-at-k"
-        and args.engine == "transformers"
-        and args.enable_thinking
-    ):
-        raise ValueError(
-            "--enable-thinking is not supported with --engine transformers; use --engine vllm"
-        )
     values = {
         name: value for name, value in vars(args).items() if isinstance(value, Path)
     }
@@ -652,6 +614,7 @@ def main(argv: list[str] | None = None) -> None:
             db_qa_bundle=args.db_qa_bundle,
             cache=args.cache,
             checkpoint=args.checkpoint,
+            expected_model_files_sha256=args.expected_model_files_sha256,
             output=args.output_dir,
             position_chunk_size=args.position_chunk_size,
             vocab_chunk_size=args.vocab_chunk_size,
@@ -678,71 +641,6 @@ def main(argv: list[str] | None = None) -> None:
                 pack_val(args.inputs, args.release_sha256, args.output), sort_keys=True
             )
         )
-    elif args.command == "pass-at-k":
-        from .pass_at_k import (
-            evaluate_pass_at_k_transformers,
-            evaluate_pass_at_k_vllm,
-        )
-
-        if args.engine == "transformers":
-            if (
-                args.checkpoint is not None
-                or args.expected_model_files_sha256 is not None
-            ):
-                parser.error(
-                    "--checkpoint and --expected-model-files-sha256 require --engine vllm"
-                )
-            specs: list[tuple[str, Path]] = []
-            for raw_spec in args.adapter_spec:
-                if "=" not in raw_spec:
-                    parser.error(f"--adapter-spec must be name=path, got {raw_spec!r}")
-                name, path_str = raw_spec.split("=", 1)
-                specs.append((name, _project_path(path_str)))
-            if not specs:
-                parser.error(
-                    "--engine transformers requires at least one --adapter-spec"
-                )
-            summary = evaluate_pass_at_k_transformers(
-                dataset=args.dataset,
-                inputs_root=args.inputs,
-                dataset_sha256=args.sha256,
-                cache=args.cache,
-                model_id=args.model,
-                adapter_specs=specs,
-                output_dir=args.output_dir,
-                n_samples=args.n_samples,
-                temperature=args.temperature,
-                top_p=args.top_p,
-                top_k=args.top_k,
-                seed=args.seed,
-                max_length=args.max_length,
-                max_new_tokens=args.max_new_tokens,
-                limit=args.limit,
-            )
-        else:
-            if args.adapter_spec:
-                parser.error("--adapter-spec requires --engine transformers")
-            summary = evaluate_pass_at_k_vllm(
-                dataset=args.dataset,
-                inputs_root=args.inputs,
-                dataset_sha256=args.sha256,
-                cache=args.cache,
-                model=args.model,
-                checkpoint=args.checkpoint,
-                expected_model_files_sha256=args.expected_model_files_sha256,
-                output_dir=args.output_dir,
-                n_samples=args.n_samples,
-                temperature=args.temperature,
-                top_p=args.top_p,
-                top_k=args.top_k,
-                seed=args.seed,
-                batch_size=args.batch_size,
-                max_length=args.max_length,
-                max_new_tokens=args.max_new_tokens,
-                max_num_batched_tokens=args.max_num_batched_tokens,
-                enable_thinking=args.enable_thinking,
-            )
-        print(json.dumps(summary, ensure_ascii=False, indent=2))
     else:
         unpack_val(
             args.archive, args.output_dir, args.archive_sha256, args.manifest_sha256
