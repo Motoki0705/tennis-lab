@@ -1,0 +1,89 @@
+{
+  "record": {
+    "data": {
+      "action_id": "e190a5a1b2f54fa4b9efb2e079d7d0be",
+      "auxiliary": {
+        "effective_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "elapsed_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "selected_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "usage": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "wait_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        }
+      },
+      "changes": {
+        "code": "unconfirmed",
+        "conditions": "unconfirmed",
+        "instruction": "unconfirmed",
+        "requirements": "unconfirmed",
+        "verified_scope": "unconfirmed"
+      },
+      "evidence": [
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=parent.verify-result; artifact=saved parent verification; content_sha256=bb44984042a1fea5cc1a0ae1c4a911d6da4d6e3da03b5f81f3e4cf123ca116fc; private evidence"
+        },
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=parent.verify-result; artifact=registry task verification; content_sha256=bb44984042a1fea5cc1a0ae1c4a911d6da4d6e3da03b5f81f3e4cf123ca116fc; private evidence"
+        },
+        {
+          "content_sha256": null,
+          "kind": "public",
+          "revision": "49fca1d8c3eb5a8bf16e19acff4becd5593467ef",
+          "url": "https://github.com/Motoki0705/tennis-lab/pull/4195"
+        }
+      ],
+      "final_report": {
+        "reason": "not a final-report observation",
+        "status": "unavailable"
+      },
+      "observer": "parent_verification",
+      "previous_result_id": null,
+      "repeat": null,
+      "status": "success",
+      "summary": "parent.verify-result: PRs=[4195]; PR #4195 の成果（ボール・イベント注釈の比較動画と比較表）を親が照合した。比較動画は人に提示し、人の判断（Terra 不採用、既定 gpt-6.2-sol）の材料になった（#3781 の 2026-12-11 の記録）。",
+      "verifies": []
+    },
+    "id": "e027e3bd83ba4cfbaef50cb8f5cfc9aa",
+    "kind": "result",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "fed19e9c01ee46f3bb79bb849b177d6c",
+      "delegation": null,
+      "issue": 4182,
+      "parent": 3780,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-11T04:55:09.666839+00:00"
+      },
+      "recorded_at": "2026-12-11T04:55:09.666857+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

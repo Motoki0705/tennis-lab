@@ -1,0 +1,89 @@
+{
+  "record": {
+    "data": {
+      "action_id": "97559ea9813a4590a973e29021bbb498",
+      "auxiliary": {
+        "effective_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "elapsed_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "selected_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "usage": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "wait_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        }
+      },
+      "changes": {
+        "code": "unconfirmed",
+        "conditions": "unconfirmed",
+        "instruction": "unconfirmed",
+        "requirements": "unconfirmed",
+        "verified_scope": "unconfirmed"
+      },
+      "evidence": [
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=parent.verify-result; artifact=saved parent verification; content_sha256=10349769da521fa34fb9a5b4e0cc481d5091d5419e6f16da401ccec0a05996a5; private evidence"
+        },
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=parent.verify-result; artifact=registry task verification; content_sha256=10349769da521fa34fb9a5b4e0cc481d5091d5419e6f16da401ccec0a05996a5; private evidence"
+        },
+        {
+          "content_sha256": null,
+          "kind": "public",
+          "revision": "d6975ae6139cfcaf20fa17e3c31cc992424571d6",
+          "url": "https://github.com/Motoki0705/tennis-lab/pull/4126"
+        }
+      ],
+      "final_report": {
+        "reason": "not a final-report observation",
+        "status": "unavailable"
+      },
+      "observer": "parent_verification",
+      "previous_result_id": null,
+      "repeat": null,
+      "status": "success",
+      "summary": "parent.verify-result: PRs=[4126]; PR #4126 の成果（試合の生成から分析DB・統計までを1つの入口でつなぐ）を、受領済みの検証記録に加えて親が照合した。最終の通し確認で、同じ入口が保存後に分析DBと統計（3,200値、状態 complete）まで進んだ。",
+      "verifies": []
+    },
+    "id": "74312edf6fa24a799c8118fec7f9122d",
+    "kind": "result",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "9805447e29e14c6496f71f3845eb1e76",
+      "delegation": null,
+      "issue": 4033,
+      "parent": 3780,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-11T04:50:38.948248+00:00"
+      },
+      "recorded_at": "2026-12-11T04:50:38.948262+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}
