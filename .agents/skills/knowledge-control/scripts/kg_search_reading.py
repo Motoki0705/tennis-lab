@@ -16,6 +16,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, cast
 
 from kg_lib import Node, nodes_dir, parse_node
+from kg_query import issues as node_issues
 from kg_reading import JsonArgumentParser
 from kg_reading_library import (
     READING_STATES,
@@ -26,6 +27,7 @@ from kg_reading_library import (
     reading_root,
     validate_reading_library,
 )
+from kg_registry import load_deployments, registry_dir
 from kg_schema import ID_RE, TASK_RE, iso_date
 
 JAPANESE_RUN = re.compile(r"([ぁ-ゖァ-ヺー々〆〇\u3400-\u4dbf\u4e00-\u9fff]+)")
@@ -92,22 +94,58 @@ def _attached_papers(library: ReadingLibrary, endpoint: Endpoint) -> list[str]:
 
 def _linked_nodes(library: ReadingLibrary, targets: list[Endpoint]) -> dict[str, Node]:
     wanted = {target for kind, target in targets if kind == "node"}
+    scan_issues = any(kind == "issue" for kind, _ in targets)
     for relation in library.relations.values():
         target = relation.meta.get("to")
         if isinstance(target, dict) and target.get("type") == "node" and isinstance(target.get("id"), str):
             wanted.add(target["id"])
-    if not wanted:
+    if not wanted and not scan_issues:
         return {}
-    # Knowledge node filenames bind their IDs. Only parse the nodes we need.
+    # Only an issue lookup needs to read nodes whose IDs were not specified.
     nodes: dict[str, Node] = {}
     for path in sorted(nodes_dir().rglob("*.md")):
         node_id = path.stem.partition("-")[2]
-        if node_id in wanted:
+        if node_id in wanted or scan_issues:
             node = parse_node(path)
             if node.id != node_id or node_id in nodes:
                 raise ValueError(f"{path}: mismatched or duplicate knowledge node ID {node_id}")
             nodes[node_id] = node
     return nodes
+
+
+def _code_matches(path: str, target: str) -> bool:
+    return path == target or path.startswith(target + "/")
+
+
+def _paper_references(record: dict[str, Any], location: str) -> set[str]:
+    references = record.get("papers", [])
+    if not isinstance(references, list) or any(not isinstance(ref, str) for ref in references):
+        raise ValueError(f"{location}: papers must be a list of paper IDs")
+    return set(references)
+
+
+def _backlinks(targets: list[Endpoint], nodes: dict[str, Node]) -> dict[Endpoint, set[str]]:
+    backlinks: dict[Endpoint, set[str]] = {endpoint: set() for endpoint in targets}
+    for (kind, target), papers in backlinks.items():
+        if kind == "node" and target in nodes:
+            node = nodes[target]
+            papers.update(_paper_references(node.meta, str(node.path)))
+        elif kind == "issue":
+            for node in nodes.values():
+                if int(target) in node_issues(node):
+                    papers.update(_paper_references(node.meta, str(node.path)))
+    code_targets = {target: papers for (kind, target), papers in backlinks.items() if kind == "code"}
+    registry = registry_dir()
+    if code_targets and (registry.exists() or registry.is_symlink()):
+        _, deployments = load_deployments()
+        for entry in deployments:
+            config = entry.get("config")
+            if not isinstance(config, str) or not config:
+                raise ValueError("registry/deployments.yaml: deployment needs a config path")
+            for target, papers in code_targets.items():
+                if _code_matches(config, target):
+                    papers.update(_paper_references(entry, f"registry/deployments.yaml: {config}"))
+    return backlinks
 
 
 def _paper_records(library: ReadingLibrary) -> dict[str, PaperRecords]:
@@ -216,16 +254,10 @@ def _indexed_fields(
     }
 
 
-def _matches_related(record: PaperRecords, endpoint: Endpoint, nodes: dict[str, Node]) -> bool:
+def _matches_related(record: PaperRecords, endpoint: Endpoint, backlinks: set[str]) -> bool:
     kind, target = endpoint
-    if kind == "node" and target in nodes:
-        references = nodes[target].meta.get("papers", [])
-        if not isinstance(references, list):
-            raise ValueError(f"{nodes[target].path}: papers must be a list of paper IDs")
-        if record.paper.id in references:
-            return True
-    return any(
-        other == endpoint or (kind == other[0] == "code" and other[1].startswith(target + "/"))
+    return record.paper.id in backlinks or any(
+        other == endpoint or (kind == other[0] == "code" and _code_matches(other[1], target))
         for other, _ in record.relations
     )
 
@@ -235,7 +267,7 @@ def _in_range(value: str, after: str | None, before: str | None) -> bool:
 
 
 def _matches_filters(
-    record: PaperRecords, args: argparse.Namespace, nodes: dict[str, Node], registered: str | None,
+    record: PaperRecords, args: argparse.Namespace, backlinks: dict[Endpoint, set[str]], registered: str | None,
 ) -> bool:
     if args.reading_status and record.paper.meta["reading"][-1]["status"] != args.reading_status:
         return False
@@ -251,7 +283,7 @@ def _matches_filters(
         return False
     if args.task and args.task not in record.adoptions:
         return False
-    return all(_matches_related(record, endpoint, nodes) for endpoint in args.related)
+    return all(_matches_related(record, endpoint, papers) for endpoint, papers in backlinks.items())
 
 
 def _search(args: argparse.Namespace) -> dict[str, Any]:
@@ -260,6 +292,7 @@ def _search(args: argparse.Namespace) -> dict[str, Any]:
     errors = validate_reading_library(library, list(nodes.values()))
     if errors:
         raise ValueError("\n".join(errors))
+    backlinks = _backlinks(args.related, nodes)
     records = _paper_records(library)
     with_dates = bool(args.registered_from or args.registered_to)
     dates = _registration_dates() if with_dates else {}
@@ -276,7 +309,7 @@ def _search(args: argparse.Namespace) -> dict[str, Any]:
     results: list[dict[str, Any]] = []
     for paper_id, record in records.items():
         registered = dates.get(paper_id)
-        if not _matches_filters(record, args, nodes, registered):
+        if not _matches_filters(record, args, backlinks, registered):
             continue
         weights: dict[Term, float] = {}
         matched_fields = []

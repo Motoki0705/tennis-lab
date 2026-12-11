@@ -49,6 +49,19 @@ def test_migrated_papers_rank_in_top_five(
     assert case["paper_id"] in [paper["id"] for paper in result["results"]]
 
 
+@pytest.mark.parametrize(("target", "expected"), [
+    ("issue:2520", {"paper-2024-gvhmr", "paper-2026-htd-refine"}),
+    ("code:src/tennis_scene/configs/pipeline.yaml", {"paper-2024-gvhmr"}),
+    ("code:src/tennis_scene/configs", {"paper-2024-gvhmr"}),
+])
+def test_related_finds_existing_references(
+    target: str, expected: set[str], search: Search, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("KNOWLEDGE_DIR", str(ROOT / "knowledge"))
+    result = search("--related", target, "--limit", "0")
+    assert expected <= {paper["id"] for paper in result["results"]}
+
+
 def _record(path: Path, meta: dict[str, Any], body: str = "") -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(f"---\n{yaml.safe_dump(meta)}---\n\n{body}\n", encoding="utf-8")

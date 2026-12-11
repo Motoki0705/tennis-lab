@@ -134,6 +134,14 @@ def test_cli_resolves_same_year_slug_collisions_within_length_budget(
     assert register("10.5555/second", "B") == second
 
 
+@pytest.mark.parametrize("value", ["motion--transfer", "a" * 31])
+def test_cli_rejects_invalid_preferred_slugs(
+    cli: Any, capsys: pytest.CaptureFixture[str], value: str,
+) -> None:
+    assert cli.main(["add-paper", "10.5555/slug", "--preferred-slug", value]) == 2
+    assert "expected a slug" in json.loads(capsys.readouterr().out)["error"]
+
+
 def test_cli_rejects_a_landing_page_without_a_paper_id(
     cli: Any, tmp_path: Path, capsys: pytest.CaptureFixture[str],
 ) -> None:

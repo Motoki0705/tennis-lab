@@ -257,8 +257,8 @@ def test_batch_merges_card_reading_note_and_two_relations_in_one_pr(
                 [
                     "add-paper",
                     "10.5555/batch",
-                    "--id",
-                    "paper-2024-latent-mix",
+                    "--preferred-slug",
+                    "latent-mix",
                     "--title",
                     "A Controlled Comparison of Latent Feature Mixtures across Batch Sizes",
                     "--year",
@@ -709,6 +709,52 @@ def test_pending_pr_replays_on_new_main(repository: Repository) -> None:
     assert repo.pr_log()["put"][-1]["base"] == intervening["merge_commit"]
     text = repo.git("show", f"main:{LIBRARY}/papers/{PAPER}.md", bare=True)
     assert "New main summary" in text and text.count("Pending summary") == 1
+
+
+def test_replayed_batch_allocates_colliding_preferred_slug_and_relinks_records(
+    repository: Repository,
+) -> None:
+    repo = repository
+    slug = "motion-transfer"
+    first_id = f"paper-2024-{slug}"
+    later_id = f"{first_id}-2"
+    later_doi = "10.5555/motion-other"
+    later = [
+        ["add-paper", later_doi, "--preferred-slug", slug, "--title", "Second Motion Paper",
+         "--year", "2024", "--authors", "Fixture Author", "--summary", "Second registration"],
+        ["record-reading", {"id_from": 1}, "--status", "read", "--author", "user"],
+        ["add-note", "--paper", {"id_from": 1}, "--author", "user", "--edited-by-ai",
+         "--body", "Second paper's reading note"],
+        ["add-relation", "--from", {"endpoint_from": 1}, "--to", f"paper:{PAPER}",
+         "--kind", "related", "--author", "ai", "--evidence", "Comparison mentioned in conversation"],
+    ]
+    pending = repo.call("--batch", "-", input_text=json.dumps(later), control="reject-push", expected=2)
+    assert pending["stage"] == "push" and pending["record_ids"][0] == first_id
+    first = repo.call(
+        "add-paper", "10.5555/motion-first", "--preferred-slug", slug, "--title", "First Motion Paper",
+        "--year", "2024", "--authors", "Fixture Author", "--summary", "First registration",
+    )
+    assert first["merge_status"] == "merged" and first["record_ids"] == [first_id]
+
+    published = repo.call(*pending["retry"])
+
+    assert published["merge_status"] == "merged" and published["pr"] == 2
+    actual, saved_note, saved_relation = published["record_ids"]
+    assert actual == later_id and [saved_note, saved_relation] == pending["record_ids"][1:]
+    assert repo.git("rev-parse", "main", bare=True) == published["merge_commit"]
+
+    def fields(path: str) -> dict[str, Any]:
+        source = repo.git("show", f"main:{LIBRARY}/{path}", bare=True)
+        return dict(yaml.safe_load(source.split("---", 2)[1]))
+
+    earlier = fields(f"papers/{first_id}.md")
+    assert earlier["external_ids"]["doi"] == "10.5555/motion-first"
+    assert earlier["reading"][-1]["status"] == "unverified"
+    card = fields(f"papers/{later_id}.md")
+    assert card["external_ids"]["doi"] == later_doi
+    assert card["reading"][-1] == {"status": "read", "author": "user"}
+    assert fields(f"notes/{saved_note}.md")["papers"] == [later_id]
+    assert fields(f"relations/{saved_relation}.md")["from"] == {"type": "paper", "id": later_id}
 
 
 def test_retry_revalidates_after_main_changes(repository: Repository) -> None:

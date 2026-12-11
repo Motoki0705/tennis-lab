@@ -7,7 +7,8 @@ SEARCH=.agents/skills/knowledge-control/scripts/kg_search_reading.py
 .venv/bin/python "$SEARCH" --limit 5 -- '人の動きを重力方向を揃えた世界座標で復元する'
 .venv/bin/python "$SEARCH" --read-from 2026-11-01 --read-to 2026-11-30 --author user
 .venv/bin/python "$SEARCH" --registered-from 2026-12-12 --reading-status unverified --task event_vlm
-.venv/bin/python "$SEARCH" --related code:src/tasks/event_vlm --related issue:3914
+.venv/bin/python "$SEARCH" --related issue:2520
+.venv/bin/python "$SEARCH" --related code:src/tennis_scene/configs/pipeline.yaml
 ```
 
 ## 絞り込みと結果
@@ -19,7 +20,7 @@ SEARCH=.agents/skills/knowledge-control/scripts/kg_search_reading.py
 | `--registered-from` / `--registered-to` | カードのパスが checkout の `HEAD` の first-parent 履歴に最初に加わったコミットの日付（記録された時差での暦日、Git `%cs`）。読書ライブラリへの移行分は移行日、未コミットのカードは日付不明。片側だけも指定できる。履歴を取得できない環境や shallow clone ではエラーになる |
 | `--author user\|ai` | メモ・確定した関係・採録理由・読了記録の書き手。論文カードの AI 要約や初期の未確認記録だけでは一致しない。検索語との照合では、その書き手のメモ・関係・採録理由と共通の書誌・要約を使う |
 | `--task TASK` | そのタスクへの採録理由がある |
-| `--related TYPE:TARGET` | 確定した関係の `code:PATH`、`node:ID`、`issue:NUMBER`、`pr:NUMBER`、`paper:ID`、`note:ID`。論文や紐付くメモの両端からたどる。コードはパスの完全一致またはディレクトリ配下。`node` は対象ノードの `papers` からも逆引きする。採録理由に出てくる番号は検索語でも探せる |
+| `--related TYPE:TARGET` | 確定した関係の `code:PATH`、`node:ID`、`issue:NUMBER`、`pr:NUMBER`、`paper:ID`、`note:ID`。論文や紐付くメモの両端からたどる。`node` は対象ノード、`issue` は該当の `issue` を持つノードの `papers` からも逆引きする。`code` は `registry/deployments.yaml` で対象の `config` に記された `papers` からも逆引きする。コードはパスの完全一致またはディレクトリ配下。採録理由に出てくる番号は検索語でも探せる |
 | `--limit N` | 既定は 20 件。`0` は全件。`total` はこの上限を適用する前の一致件数 |
 
 フィルタ同士と複数の `--related` はすべて満たす論文を返す。検索語を省略したときは、最新の既知の読書日が新しい順、読書日不明は最後、同日は論文 ID 順。検索語つきのときは、書誌の完全一致、関連度の降順、論文 ID 順で並ぶ。
