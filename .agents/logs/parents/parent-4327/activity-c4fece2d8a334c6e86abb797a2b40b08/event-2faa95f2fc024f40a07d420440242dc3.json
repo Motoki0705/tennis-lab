@@ -1,0 +1,70 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "ed654edbff857b91a61a2e51f31ab32bee8c8ce9e47a094483b022fed4836348",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/4370"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "0f3df3e112744c7d970a9d8fe828111a",
+          "instruction": "Execute parent.delegate",
+          "operation": "start_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/4370"
+        }
+      ],
+      "reason": "合意 §5 の手順2〜4（pilot → 評価実装の最適化 → 全 val の所要時間見積り）。先行の子 #4334・#4335・#4336 はマージ済み",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "ea5d9980c1884b7aaffac66625ff19b0",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=af6cc533acf4eac358cc876d84ba18d67380880db69a8b880027d9e10b5c5125; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "2faa95f2fc024f40a07d420440242dc3",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "c4fece2d8a334c6e86abb797a2b40b08",
+      "delegation": null,
+      "issue": 4370,
+      "parent": 4327,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-11T10:38:41.063196+00:00"
+      },
+      "recorded_at": "2026-12-11T10:38:41.063211+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}
