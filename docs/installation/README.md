@@ -216,7 +216,7 @@ PY
 If `quota_exceeded: True` appears, keep that diagnostic and stop repeating the same download.
 Retry the official source after its temporary restriction clears, or use an identical copy you already
 obtained under the upstream terms. Set `GVHMR_WEIGHTS` to that copy's root, preserving the
-`vitpose/` and `hmr2/` paths from the table, then follow [verification and placement](#verify-gvhmr-weights).
+`vitpose/` and `hmr2/` paths from the commands above, then follow [verification and placement](#verify-gvhmr-weights).
 For example: `export GVHMR_WEIGHTS=/absolute/path/to/user-acquired/ckpt`.
 
 An optional, **user-selected** source is [camenduru/GVHMR](https://huggingface.co/camenduru/GVHMR/tree/main).
@@ -236,9 +236,9 @@ If you choose this source, download only these two files to the staging root, th
 .venv/bin/python - <<'PY'
 import os
 from huggingface_hub import hf_hub_download
-from src.tennis_scene.installation_assets import INSTALLATION_ASSETS
+from src.tennis_scene.installation_assets import INSTALLATION_ASSETS, LEGACY_PEOPLE_ASSETS
 
-for asset in INSTALLATION_ASSETS:
+for asset in (*INSTALLATION_ASSETS, *LEGACY_PEOPLE_ASSETS):
     if asset.name in {"vitpose", "hmr2"}:
         hf_hub_download("camenduru/GVHMR", asset.filename, revision="main",
                         local_dir=os.environ["GVHMR_WEIGHTS"])
@@ -249,7 +249,7 @@ PY
 
 ### Verify and place acquired ViTPose-H and HMR2 files
 
-Put both files under the table's relative paths in the staging directory. Include the remaining required assets there or in `ckpt/`. Run [scene setup](#clone-and-sync) with that staging directory. It checks both sizes and SHA-256 digests and preserves existing matching files. Require [preflight](#preflight) to pass.
+Put HMR2 and the other assets in the table under the staging directory or `ckpt/`. [Scene setup](#clone-and-sync) verifies the sizes and SHA-256 digests and preserves existing matching files. For an explicit ViTPose-H run, place its weights at `ckpt/vitpose/vitpose-h-multi-coco.pth` and run [preflight](#preflight) with `people_models.pose=vitpose-h` to verify them.
 
 <a id="preflight"></a>
 
@@ -266,8 +266,9 @@ Unsafe asset paths (including symlinks escaping a declared root) appear as `inva
 their targets are not opened or hashed. The normal pipeline still rejects these paths. Full runtime validation is
 marked unavailable until they are repaired. If the configuration structure or roots prevent a safe inventory,
 JSON reports `pipeline_configuration` and explains that limitation instead of claiming the assets were checked.
-The check covers every asset from `enabled_model_assets()`, the DINO and DINOv3 sources, standalone DINOv3 weights,
+The check covers every asset from `enabled_model_assets()`, DINOv3 source and standalone weights,
 SMPL-H and the regressor for visualization, and input videos (plus the manifest and LICENSE for the published sample).
+Selecting DINO also checks the DINO source and extension.
 It does not download files, substitute models, run inference or use the GPU. Source checks verify that required files exist.
 This is a check for installing the published standard path listed above, rather than a general command for evaluating other model weights.
 Resolve every failure before starting the pipeline.

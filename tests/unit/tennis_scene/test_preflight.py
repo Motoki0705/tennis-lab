@@ -152,8 +152,9 @@ def test_standard_inventory_covers_recipe_source_sample_and_visualization(tmp_pa
     pins = {asset.name: asset for asset in INSTALLATION_ASSETS}
     for name in ("rfdetr-l", "rtmpose-x", "hmr2"):
         requirement = next(item for item in requirements if item.name == name)
+        assert requirement.sha256 == pins[name].sha256
         assert requirement.size_bytes == pins[name].size_bytes
-        assert requirement.size_bytes is not None
+    assert pins["hmr2"].size_bytes is not None
 
 
 @pytest.mark.parametrize("profile", ["standard", "no_body", "no_people", "annotation"])

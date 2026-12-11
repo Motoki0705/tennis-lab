@@ -203,7 +203,7 @@ PY
 
 `quota_exceeded: True` が出たら診断を保存し、同じダウンロードの繰り返しを止めてください。
 公式配布の一時制限が解除された後に再試行するか、上流の条件に従って取得済みの同一ファイルを使います。
-取得済みファイルのrootを `GVHMR_WEIGHTS` に設定し、表の `vitpose/` と `hmr2/` の相対パスを保って
+取得済みファイルのrootを `GVHMR_WEIGHTS` に設定し、上記コマンドの `vitpose/` と `hmr2/` の相対パスを保って
 [検証と配置](#verify-gvhmr-weights)へ進んでください。
 例: `export GVHMR_WEIGHTS=/absolute/path/to/user-acquired/ckpt`。
 
@@ -222,9 +222,9 @@ PY
 .venv/bin/python - <<'PY'
 import os
 from huggingface_hub import hf_hub_download
-from src.tennis_scene.installation_assets import INSTALLATION_ASSETS
+from src.tennis_scene.installation_assets import INSTALLATION_ASSETS, LEGACY_PEOPLE_ASSETS
 
-for asset in INSTALLATION_ASSETS:
+for asset in (*INSTALLATION_ASSETS, *LEGACY_PEOPLE_ASSETS):
     if asset.name in {"vitpose", "hmr2"}:
         hf_hub_download("camenduru/GVHMR", asset.filename, revision="main",
                         local_dir=os.environ["GVHMR_WEIGHTS"])
@@ -235,7 +235,7 @@ PY
 
 ### 取得済みViTPose-HとHMR2の検証と配置
 
-2ファイルは表と同じ相対パスで作業ディレクトリに置き、残りの資産もそこか`ckpt/`に揃えます。その作業ディレクトリを指定して[sceneセットアップ](#clone-and-sync)を行います。サイズとSHA-256を確認し、同一の既存ファイルを再利用します。[preflight](#preflight)の成功を確認します。
+HMR2と表のほかの資産を作業ディレクトリか`ckpt/`に揃えます。[sceneセットアップ](#clone-and-sync)がサイズとSHA-256を照合し、同一の既存ファイルを再利用します。ViTPose-Hを使う場合は `ckpt/vitpose/vitpose-h-multi-coco.pth` へ置き、`people_models.pose=vitpose-h` を指定した [preflight](#preflight) で重みを検証します。
 
 <a id="preflight"></a>
 
@@ -252,8 +252,9 @@ JSONへ出力し、1件でもあれば終了値1になります。入手した�
 参照先を開いたりhashを計算したりしません。通常のpipelineも引き続き拒否します。
 修復までは完全なruntime検証ができないことを示します。設定構造やrootが不正で安全に一覧を作れない場合は、
 資産を検査済みとはせず、JSONの`pipeline_configuration`にその制約を報告します。
-`enabled_model_assets()`の全資産に加え、DINOとDINOv3 source、DINOv3単体重み、可視化のSMPL-H・regressor、
+`enabled_model_assets()`の全資産に加え、DINOv3 sourceと単体重み、可視化のSMPL-H・regressor、
 入力動画（公開サンプルならmanifest・LICENSEも）を検査します。ダウンロード・モデルの代替・推論・GPU使用は行いません。
+DINO を選ぶ場合は、その source と CUDA 拡張も検査します。
 ソースは必要ファイルの存在を検査します。
 別モデルの重みを評価する汎用コマンドではなく、上表の公開標準経路を導入するための検査です。
 すべての不具合を解消してからpipelineを開始してください。

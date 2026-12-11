@@ -204,7 +204,7 @@ PY
 
 如果出现 `quota_exceeded: True`，请保留诊断信息并停止重复下载。
 可以等待官方临时限制解除后重试，或使用之前按照上游条款获取的相同文件。
-将 `GVHMR_WEIGHTS` 设置为已获取文件的根目录，保留表中的 `vitpose/` 和 `hmr2/` 相对路径，
+将 `GVHMR_WEIGHTS` 设置为已获取文件的根目录，保留上述命令中的 `vitpose/` 和 `hmr2/` 相对路径，
 然后进行[验证与放置](#verify-gvhmr-weights)。
 例如：`export GVHMR_WEIGHTS=/absolute/path/to/user-acquired/ckpt`。
 
@@ -223,9 +223,9 @@ PY
 .venv/bin/python - <<'PY'
 import os
 from huggingface_hub import hf_hub_download
-from src.tennis_scene.installation_assets import INSTALLATION_ASSETS
+from src.tennis_scene.installation_assets import INSTALLATION_ASSETS, LEGACY_PEOPLE_ASSETS
 
-for asset in INSTALLATION_ASSETS:
+for asset in (*INSTALLATION_ASSETS, *LEGACY_PEOPLE_ASSETS):
     if asset.name in {"vitpose", "hmr2"}:
         hf_hub_download("camenduru/GVHMR", asset.filename, revision="main",
                         local_dir=os.environ["GVHMR_WEIGHTS"])
@@ -236,7 +236,7 @@ PY
 
 ### 验证并放置已获取的 ViTPose-H 和 HMR2 文件
 
-按表中的相对路径将两个文件放入暂存目录，并把其余资产放在同一处或 `ckpt/`。使用该目录启动[场景配置](#clone-and-sync)。配置会校验大小和 SHA-256，并复用相同的现有文件。请确认[预检](#preflight)通过。
+将 HMR2 和表中的其他资产放在暂存目录或 `ckpt/`。[场景配置](#clone-and-sync)会校验大小和 SHA-256，并复用相同的现有文件。选择 ViTPose-H 时，将权重放到 `ckpt/vitpose/vitpose-h-multi-coco.pth`，并在[预检](#preflight)中指定 `people_models.pose=vitpose-h` 以验证权重。
 
 <a id="preflight"></a>
 
@@ -253,8 +253,9 @@ CUDA_VISIBLE_DEVICES='' .venv/bin/python -B -m src.tennis_scene.scripts.prefligh
 不会打开其目标或计算哈希。正常处理流程仍然拒绝这些路径，并注明在修复前无法完成运行时验证。
 如果配置结构或根目录不允许安全地列出资产，JSON 会通过 `pipeline_configuration` 说明限制，
 不会将未检查的资产标记为已验证。
-检查范围包括 `enabled_model_assets()` 中的全部资产、DINO 和 DINOv3 源代码、独立的 DINOv3 权重、
+检查范围包括 `enabled_model_assets()` 中的全部资产、DINOv3 源代码和独立权重、
 可视化所需的 SMPL-H 和回归器，以及输入视频（公开示例还包括清单文件和 LICENSE）。
+选择 DINO 时也会检查 DINO 源代码及其扩展。
 预检不会下载文件、替换模型、执行推理或使用 GPU。源代码检查仅验证必需文件是否存在。
 这项检查用于安装上表所列的公开标准流程，并非评估其他模型权重的通用命令。
 请在解决所有问题后再启动处理流程。
