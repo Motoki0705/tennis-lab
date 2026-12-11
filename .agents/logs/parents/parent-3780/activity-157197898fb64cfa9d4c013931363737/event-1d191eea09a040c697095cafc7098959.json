@@ -1,0 +1,73 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "e662f2e0a3bdbd0362ff5dcfe370c835a1948ac1cf885e0256eb89651fbe004e",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/4207"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "4703f0bf88df4d3384269f50995676cc",
+          "instruction": "Execute parent.delegate",
+          "operation": "continue_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/4207"
+        }
+      ],
+      "reason": "WSL が 2026-12-11 06:44 ごろ再起動し、最終の通し確認（出力先 `issue-4207/final-fb2f2a94f`、ジョブ `i4207-final-match`）がレビュー待ちの途中で止まった。レビューは保存されていない（`human_annotation/point_outcome_review.json` は空のテンプレートのまま）。`progress.json` では全段が complete。共有の training queue の worker は親が起動し直した。\n\n次を順に進めてほしい。\n\n1. 前回と同じコマンド（同じ head `fb2f2a94f`、同じ出力先・統計出力先・引数）を、ワーカーの終了後も動き続けるように起動し直す。新しい出力先は作らない。完成済みの段がチェックサムの照合で再利用されることを確かめる（再計算された段があれば、その段と理由を報告する）。\n2. レビュー画面が立ち上がったところで、URL（ポート）と、再起動から画面までの所要時間（照合にかかった時間を含む）を needs_parent で報告する。終了原因のレビューは人が行うので、代わりに保存しないこと。途中で失敗した場合は、その段と理由をそのまま報告する。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "991bfd9574db4ab1b2672b4e6ba6e23c",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=96418cfc5dc9507f2c2f939bbe117941a09d92b80350da622b2b86bcf28329e0; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "1d191eea09a040c697095cafc7098959",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "157197898fb64cfa9d4c013931363737",
+      "delegation": {
+        "key": "d-157e30d95a314a7d85ac72c18c6ef034",
+        "turn": 8
+      },
+      "issue": 4207,
+      "parent": 3780,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-11T03:19:36.419873+00:00"
+      },
+      "recorded_at": "2026-12-11T03:19:36.419892+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}
