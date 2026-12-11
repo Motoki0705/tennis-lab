@@ -21,7 +21,7 @@ from src.tasks.event_vlm.camera_layout import compose_multiview_frame, video_ite
 from src.tasks.event_vlm.media import decoded_frame_index, video_clock
 from src.tasks.event_vlm.sources import within
 from src.tasks.event_vlm.vlm_inputs import VideoFrames
-from src.utils.inference_benchmark_inputs import read_pinned_bytes
+from src.utils.inference_benchmark_inputs import read_pinned_bytes, read_pinned_json
 from src.utils.io import write_json_atomic
 
 from .legacy_bundle import read_v1_jpegs
@@ -119,6 +119,38 @@ def validate_bundle_records(
         raise ValueError(
             "DB QA bundle records_sha256 mismatch for the requested record set"
         )
+
+
+def load_pinned_val_bundle_entries(
+    bundle: Path, expected_sha256: str, records: Sequence[QaRecord]
+) -> dict[str, dict[str, Any]]:
+    """Validate the v1 readiness bundle against the separately pinned val records."""
+    manifest = read_pinned_json(bundle / "manifest.json", expected_sha256)
+    entries: dict[str, dict[str, Any]] = manifest["entries"]
+    if (
+        manifest["schema_version"] != "event_vlm.db_qa_media_bundle.v1"
+        or manifest["allowed_splits"] != ["val"]
+        or manifest["unique_variants"] != len(records)
+        or len(entries) != len(records)
+        or entries.keys() != {record.variant_id for record in records}
+    ):
+        raise ValueError("Fixed DB QA val bundle differs from the pinned record set")
+    for record in records:
+        entry = entries[record.variant_id]
+        window = record.window
+        if (
+            record.split != "val"
+            or entry["split"] != record.split
+            or entry["layout"] != window.layout
+            or entry["num_videos"]
+            != video_item_count(len(window.camera_ids), window.layout)
+            or entry["num_frames"] != len(window.sample_frames)
+            or entry["composed_size"] != list(window.composed_size)
+        ):
+            raise ValueError(
+                f"Fixed DB QA bundle video metadata differs: {record.variant_id}"
+            )
+    return entries
 
 
 def _encode_jpeg_bytes(rgb: np.ndarray[Any, Any], quality: int) -> bytes:
@@ -416,6 +448,8 @@ def decode_bundle_entry(
     legacy_v1: bool = False,
 ) -> tuple[VideoFrames, ...]:
     """Decode a manifest-verified entry, checking the payload and video metadata."""
+    if legacy_v1 and record.split != "val":
+        raise ValueError("The v1 decoder requires a pinned val record")
     raw = read_pinned_bytes(within(bundle_dir, entry["path"]), entry["sha256"])
     if len(raw) != entry["bytes"]:
         raise ValueError(f"DB QA bundle file size mismatch for {record.variant_id}")

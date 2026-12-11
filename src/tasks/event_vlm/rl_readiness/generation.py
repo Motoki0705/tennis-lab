@@ -12,10 +12,8 @@ from time import monotonic
 from typing import Any
 
 from src.tasks.event_vlm.evaluation.model_files import (
-    model_file_digests,
-    model_identity_sha256,
     model_snapshot,
-    model_source,
+    resolve_model_identity,
 )
 from src.tasks.event_vlm.evaluation.runner import GpuMemory
 from src.tasks.event_vlm.evaluation.vllm_video import (
@@ -207,17 +205,11 @@ def generate(
     )
     n = GROUP_SIZE if subset == "smoke" else DEFAULT_N_SAMPLES
     snapshot = model_snapshot(cache, MODEL)
-    source = model_source(
+    source, model_sha = resolve_model_identity(
         snapshot,
         checkpoint,
         model=MODEL,
         expected_model_files_sha256=expected_model_files_sha256,
-    )
-    model_sha = model_identity_sha256(
-        model_file_digests(
-            snapshot, hub_blobs=(snapshot.parents[1] / "blobs").resolve()
-        ),
-        model_file_digests(source) if checkpoint is not None else None,
     )
 
     processor = ModelAdapter.load(MODEL, cache, contact_tool=True).inputs.processor

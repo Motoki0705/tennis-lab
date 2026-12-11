@@ -5,13 +5,14 @@ from __future__ import annotations
 import hashlib
 import json
 from collections import Counter
-from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
-from src.tasks.event_vlm.camera_layout import video_item_count
-from src.tasks.event_vlm.db_qa.bundle import decode_bundle_entry
+from src.tasks.event_vlm.db_qa.bundle import (
+    decode_bundle_entry,
+    load_pinned_val_bundle_entries,
+)
 from src.tasks.event_vlm.db_qa.eval_vllm import load_val_records
 from src.tasks.event_vlm.db_qa.schema import QaRecord
 from src.tasks.event_vlm.sft.adapters import video_payloads
@@ -19,7 +20,7 @@ from src.tasks.event_vlm.sft.chat import Chat, Example
 from src.tasks.event_vlm.sft.release import Release
 from src.tasks.event_vlm.sft.training.mixed import prepare_mixed_a1_chat
 from src.tasks.event_vlm.vlm_inputs import VideoFrames
-from src.utils.inference_benchmark_inputs import read_pinned_json
+from src.utils.inference_benchmark_inputs import read_pinned_bytes
 
 from .profile import A1_CAMERA_SEED, A1_MAX_CAMERAS, A1_MIN_CAMERAS
 from .records import Task, question_ids_sha256
@@ -79,38 +80,6 @@ class ValInputs:
         )
 
 
-def _val_bundle_entries(
-    bundle: Path, expected_sha256: str, records: Sequence[QaRecord]
-) -> dict[str, dict[str, Any]]:
-    # The published val bundle predates the v2 record contract. Both the QA
-    # records and manifest are pinned by val_manifest.json.
-    manifest = read_pinned_json(bundle / "manifest.json", expected_sha256)
-    entries: dict[str, dict[str, Any]] = manifest["entries"]
-    if (
-        manifest["schema_version"] != "event_vlm.db_qa_media_bundle.v1"
-        or manifest["allowed_splits"] != ["val"]
-        or manifest["unique_variants"] != len(records)
-        or len(entries) != len(records)
-        or entries.keys() != {record.variant_id for record in records}
-    ):
-        raise ValueError("Fixed DB QA val bundle differs from the pinned record set")
-    for record in records:
-        entry = entries[record.variant_id]
-        window = record.window
-        if (
-            entry["split"] != record.split
-            or entry["layout"] != window.layout
-            or entry["num_videos"]
-            != video_item_count(len(window.camera_ids), window.layout)
-            or entry["num_frames"] != len(window.sample_frames)
-            or entry["composed_size"] != list(window.composed_size)
-        ):
-            raise ValueError(
-                f"Fixed DB QA bundle video metadata differs: {record.variant_id}"
-            )
-    return entries
-
-
 def _select_question_ids(
     manifest: dict[str, Any],
     a1_by_id: dict[str, Example],
@@ -163,13 +132,19 @@ def load_val_inputs(
     db_qa_bundle: Path,
     subset: Subset,
     split: str = "val",
+    manifest_path: Path = MANIFEST_PATH,
+    expected_manifest_sha256: str | None = None,
 ) -> ValInputs:
     if split != "val":
         raise ValueError("RL readiness generation only accepts split='val'")
     if subset not in ("full", "pilot", "smoke"):
         raise ValueError(f"Unknown fixed val subset: {subset}")
 
-    raw = MANIFEST_PATH.read_bytes()
+    raw = (
+        manifest_path.read_bytes()
+        if expected_manifest_sha256 is None
+        else read_pinned_bytes(manifest_path, expected_manifest_sha256)
+    )
     manifest = json.loads(raw)
     if manifest["schema_version"] != MANIFEST_VERSION or manifest["split"] != split:
         raise ValueError("Unsupported RL readiness val manifest")
@@ -182,7 +157,7 @@ def load_val_inputs(
     if len(a1_by_id) != len(a1) or len(qa_by_id) != len(qa):
         raise ValueError("Duplicate question IDs in fixed val inputs")
     ids = _select_question_ids(manifest, a1_by_id, qa_by_id, subset)
-    bundle_entries = _val_bundle_entries(
+    bundle_entries = load_pinned_val_bundle_entries(
         db_qa_bundle, manifest["db_qa_bundle_sha256"], qa
     )
     questions = (

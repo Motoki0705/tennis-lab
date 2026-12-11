@@ -15,10 +15,12 @@ import pytest
 from src.tasks.event_vlm.contact_tool import CONTACT_TOOL
 from src.tasks.event_vlm.db_qa.bundle import (
     decode_bundle_entry,
+    load_pinned_val_bundle_entries,
     pack_db_qa_media_bundle,
 )
 from src.tasks.event_vlm.db_qa.legacy_bundle import read_v1_jpegs
 from src.tasks.event_vlm.db_qa.schema import AnswerSpec
+from src.tasks.event_vlm.evaluation import __main__ as evaluation_cli
 from src.tasks.event_vlm.evaluation.inference import candidate_seed
 from src.tasks.event_vlm.evaluation.model_files import (
     MERGED_CHECKPOINT_METADATA,
@@ -30,7 +32,7 @@ from src.tasks.event_vlm.rl.dataset import MixedPromptSources
 from src.tasks.event_vlm.rl.provenance import RoundPrompt
 from src.tasks.event_vlm.rl.rollout_generation import RolloutSampling
 from src.tasks.event_vlm.rl_readiness import __main__ as cli
-from src.tasks.event_vlm.rl_readiness import generation, manifest, profile
+from src.tasks.event_vlm.rl_readiness import entropy_run, generation, manifest, profile
 from src.tasks.event_vlm.rl_readiness.manifest import Question, ValInputs
 from src.tasks.event_vlm.rl_readiness.records import (
     GROUP_SIZE,
@@ -502,7 +504,7 @@ def test_pinned_val_v1_bundle_uses_the_shared_payload_decoder(tmp_path: Path) ->
     path = bundle / "manifest.json"
     write_json_atomic(path, v1_manifest)
     pin = hashlib.sha256(path.read_bytes()).hexdigest()
-    entries = manifest._val_bundle_entries(bundle, pin, [record])
+    entries = load_pinned_val_bundle_entries(bundle, pin, [record])
     (video,) = decode_bundle_entry(
         record, bundle, entries[record.variant_id], legacy_v1=True
     )
@@ -513,9 +515,9 @@ def test_pinned_val_v1_bundle_uses_the_shared_payload_decoder(tmp_path: Path) ->
     entries[record.variant_id]["num_frames"] = 4
     write_json_atomic(path, {**v1_manifest, "entries": entries})
     with pytest.raises(ValueError, match="SHA-256"):
-        manifest._val_bundle_entries(bundle, pin, [record])
+        load_pinned_val_bundle_entries(bundle, pin, [record])
     with pytest.raises(ValueError, match="bundle video metadata differs"):
-        manifest._val_bundle_entries(
+        load_pinned_val_bundle_entries(
             bundle, hashlib.sha256(path.read_bytes()).hexdigest(), [record]
         )
 
@@ -557,3 +559,70 @@ def test_generation_checks_merged_checkpoint_metadata_and_pin(
     with pytest.raises(ValueError, match="base model or revision differs"):
         cli.main(args)
     assert len(fake_vllm.calls) == len(inputs.questions)
+
+
+def test_entropy_accepts_the_pin_used_to_generate_with_legacy_weights(
+    tmp_path: Path,
+    inputs: ValInputs,
+    fake_vllm: SimpleNamespace,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    snapshot = _model_snapshot(tmp_path / "hf")
+    merged = tmp_path / "merged"
+    merged.mkdir()
+    (merged / "config.json").write_bytes((snapshot / "config.json").read_bytes())
+    weights = merged / "model.safetensors"
+    weights.write_bytes(b"the original merged weights")
+    checkpoint_args = ["--checkpoint", str(merged)]
+    pin_args = ["--expected-model-files-sha256", directory_files_sha256(merged)]
+    cli.main([*_args(tmp_path, subset="pilot"), *checkpoint_args, *pin_args])
+
+    def load_fixed_inputs(**kwargs: Any) -> ValInputs:
+        assert kwargs["subset"] == "pilot"
+        assert kwargs["expected_manifest_sha256"] == inputs.manifest_sha256
+        return inputs
+
+    class ReachedModel(Exception):
+        pass
+
+    def check_model_source(source: Path, *_args: Any, **_kwargs: Any) -> None:
+        assert source == merged
+        raise ReachedModel
+
+    monkeypatch.setattr(entropy_run, "load_val_inputs", load_fixed_inputs)
+    monkeypatch.setattr(entropy_run, "M2EntropyBackend", check_model_source)
+    manifest_path = tmp_path / "manifest.json"
+    manifest_path.touch()
+    args = [
+        "token-entropy",
+        "--generation-dir",
+        str(tmp_path / "run"),
+        "--manifest",
+        str(manifest_path),
+        "--dataset",
+        str(inputs.release.root),
+        "--inputs",
+        str(tmp_path),
+        "--db-qa-jsonl",
+        str(tmp_path / "val.jsonl"),
+        "--db-qa-bundle",
+        str(inputs.bundle_dir),
+        "--cache",
+        str(tmp_path / "hf"),
+        "--output",
+        str(tmp_path / "entropy"),
+        *checkpoint_args,
+    ]
+    with pytest.raises(ValueError, match="missing base model metadata"):
+        evaluation_cli.main(args)
+    with pytest.raises(ReachedModel):
+        evaluation_cli.main([*args, *pin_args])
+    weights.write_bytes(b"different merged weights")
+    with pytest.raises(
+        ValueError, match="Merged checkpoint model files SHA-256 mismatch"
+    ):
+        evaluation_cli.main([*args, *pin_args])
+    with pytest.raises(ValueError, match="^Model files SHA-256 mismatch"):
+        evaluation_cli.main(
+            [*args, "--expected-model-files-sha256", directory_files_sha256(merged)]
+        )

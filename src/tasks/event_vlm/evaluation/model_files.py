@@ -180,12 +180,31 @@ def model_identity_sha256(
     return hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()
 
 
-def model_files_sha256(cache: Path, model: str, checkpoint: Path | None) -> str:
-    snapshot = model_snapshot(cache, model)
-    source = model_source(snapshot, checkpoint, model=model)
+def resolve_model_identity(
+    snapshot: Path,
+    checkpoint: Path | None,
+    *,
+    model: str,
+    expected_model_files_sha256: str | None = None,
+) -> tuple[Path, str]:
+    """Validate the weight source and report the combined snapshot/checkpoint identity."""
+    source = model_source(
+        snapshot,
+        checkpoint,
+        model=model,
+        expected_model_files_sha256=expected_model_files_sha256,
+    )
     # M5 hashes the bytes of all shards, including the CPU-offloaded Engram.
     hub_blobs = None if model == "M5" else (snapshot.parents[1] / "blobs").resolve()
-    return model_identity_sha256(
+    digest = model_identity_sha256(
         model_file_digests(snapshot, hub_blobs=hub_blobs),
-        model_file_digests(source) if source != snapshot else None,
+        model_file_digests(source) if checkpoint is not None else None,
     )
+    return source, digest
+
+
+def model_files_sha256(cache: Path, model: str, checkpoint: Path | None) -> str:
+    _, digest = resolve_model_identity(
+        model_snapshot(cache, model), checkpoint, model=model
+    )
+    return digest
