@@ -127,7 +127,7 @@ def fake_vllm(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         request_id = str(len(state.calls))
         output.request_id = request_id
         llm.pending.append(output)
-        return [request_id]
+        return [f"{request_id}-a4b9c12f"]
 
     def wait_for_completion(llm: FakeVllm, *, use_tqdm: bool) -> list[SimpleNamespace]:
         assert not use_tqdm

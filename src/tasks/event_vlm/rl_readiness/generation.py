@@ -150,9 +150,11 @@ class VllmBackend:
         for question, seed in questions:
             request = self._chat_request(question, n=n, seed=seed)
             started = monotonic()
-            (request_id,) = self.llm.enqueue_chat(**request)
+            (internal_id,) = self.llm.enqueue_chat(**request)
             self.generation_seconds += monotonic() - started
-            request_ids.append(request_id)
+            # vLLM 0.34 adds a uniqueness suffix to the offline request ID.
+            # RequestOutput uses the original numeric ID.
+            request_ids.append(internal_id.partition("-")[0])
         started = monotonic()
         outputs = self.llm.wait_for_completion(use_tqdm=False)
         self.generation_seconds += monotonic() - started
@@ -162,7 +164,10 @@ class VllmBackend:
             or len(outputs) != len(by_id)
             or by_id.keys() != set(request_ids)
         ):
-            raise ValueError("Missing, duplicate or unexpected vLLM request outputs")
+            raise ValueError(
+                f"Expected vLLM request IDs {request_ids}, got "
+                f"{[output.request_id for output in outputs]}"
+            )
         return [
             _records(question, by_id[request_id], n=n)
             for (question, _), request_id in zip(questions, request_ids, strict=True)
