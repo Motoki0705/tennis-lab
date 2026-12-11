@@ -1,6 +1,8 @@
 import { expect, test } from "@playwright/test";
+import matter from "gray-matter";
 import { promises as fs } from "node:fs";
-import { prepareReadingFixture, rawNotePath, readingIds, readingTitles, saveRawNote } from "../reading-fixture";
+import path from "node:path";
+import { prepareReadingFixture, rawNotePath, readingFixtureRoot, readingIds, readingTitles, saveRawNote } from "../reading-fixture";
 
 test("Papers offers one-click access to unverified papers when the default list is empty", async ({ page }) => {
   try {
@@ -85,7 +87,9 @@ test("Papers reads notes in UTC order with three writers and reports a CLI rejec
   }
 });
 
-test("Papers follows both directions of paper relations and opens node detail", async ({ page }) => {
+test("Papers follows both directions of paper relations and opens node detail outside the experiment scope", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator(".experiment-row h3")).toHaveText([readingTitles.visibleNode]);
   await page.goto(`/?paper=${readingIds.newest}`);
   const detail = page.locator(".paper-detail");
   const relations = page.getByRole("region", { name: "関係", exact: true });
@@ -110,6 +114,37 @@ test("Papers follows both directions of paper relations and opens node detail", 
   await expect(page).toHaveURL((url) => url.searchParams.get("paper") === readingIds.newest);
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
+});
+
+test("Papers uses the search-time reading status and date for an open card", async ({ page }) => {
+  const file = path.join(readingFixtureRoot, "reading_library", "papers", `${readingIds.unverified}.md`);
+  const original = await fs.readFile(file, "utf8");
+  const readDate = "2026-12-11";
+  await page.goto(`/?view=papers&readingStatus=unverified&paper=${readingIds.unverified}`);
+  const card = page.locator(`.paper-card[data-paper-id="${readingIds.unverified}"]`);
+  const detail = page.locator(".paper-detail");
+  await expect(card.locator(".reading-status-badge")).toHaveText("未確認");
+  await expect(detail.locator(".reading-status-badge")).toHaveText("未確認");
+
+  try {
+    const { content, data } = matter(original);
+    await fs.writeFile(file, matter.stringify(content, {
+      ...data,
+      reading: [...data.reading, { status: "read", author: "user", date: readDate }],
+    }));
+    await page.getByText("読書日・関係で探す", { exact: true }).click();
+    await page.getByLabel("読んだ日（開始）", { exact: true }).fill(readDate);
+    await page.getByLabel("読んだ日（終了）", { exact: true }).fill(readDate);
+    await page.getByRole("button", { name: "条件で検索", exact: true }).click();
+    await page.getByRole("group", { name: "読書状態" }).getByRole("button", { name: /^読書状態 読了/ }).click();
+    await expect(page.locator(".paper-card h3")).toHaveText([readingTitles.unverified]);
+    for (const record of [card, detail]) {
+      await expect(record.locator(".reading-status-badge")).toHaveText("読了");
+      await expect(record.locator("time")).toHaveText(readDate);
+    }
+  } finally {
+    await fs.writeFile(file, original);
+  }
 });
 
 test("Papers can find a prior reading date and reverse-search a code or node relation", async ({ page }) => {

@@ -48,6 +48,7 @@ export interface KnowledgeEdge {
 
 export interface KnowledgeGraph {
   nodes: KnowledgeNode[];
+  linkedNodes: KnowledgeNode[];
   edges: KnowledgeEdge[];
   papers: Paper[];
   summaryHtml: string;
@@ -97,3 +98,5 @@ export interface Paper {
   notes: PaperNote[];
   relations: PaperRelation[];
 }
+
+export type PaperSearchMatch = Pick<Paper, "id" | "readingStatus" | "readDate">;

@@ -62,6 +62,14 @@ def test_related_finds_existing_references(
     assert expected <= {paper["id"] for paper in result["results"]}
 
 
+def test_search_finds_the_registered_bibliographic_author(search: Search, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("KNOWLEDGE_DIR", str(ROOT / "knowledge"))
+    result = search("--limit", "1", "--", "Huaijin Pi")["results"][0]
+    assert result["id"] == "paper-2024-gvhmr"
+    assert result["exact_match"]
+    assert "authors" in result["matched_fields"]
+
+
 def _record(path: Path, meta: dict[str, Any], body: str = "") -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(f"---\n{yaml.safe_dump(meta)}---\n\n{body}\n", encoding="utf-8")

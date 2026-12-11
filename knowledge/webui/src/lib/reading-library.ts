@@ -80,7 +80,7 @@ async function readRecords<T>(
       const id = path.basename(file, ".md");
       if (data.id !== id || data.type !== type || data.schema_version !== 1)
         throw new Error(`invalid ${type} identity or schema_version`);
-      return parse(id, data, content.trim(), file);
+      return await parse(id, data, content.trim(), file);
     } catch (error) {
       invalid(file, error instanceof Error ? error.message : String(error));
     }
@@ -127,7 +127,7 @@ function readPaperMetadata(id: string, data: Metadata) {
   } satisfies Omit<Paper, "file" | "bodyHtml" | "notes" | "relations">;
 }
 
-export async function readPapers(targets: Map<string, string>, nodeIds: ReadonlySet<string>) {
+export async function readPapers(targets: Map<string, string>, hasNode: (id: string) => Promise<boolean>) {
   const collections = await entriesIfPresent(READING_DIR);
   for (const entry of collections) {
     if (!entry.isDirectory() || !["papers", "notes", "relations"].includes(entry.name))
@@ -168,13 +168,13 @@ export async function readPapers(targets: Map<string, string>, nodeIds: Readonly
     for (const paperId of paperIds) papers.get(paperId)!.notes.push(note);
   }
 
-  function endpoint(value: unknown, source: boolean): ReadingEndpoint {
+  async function endpoint(value: unknown, source: boolean): Promise<ReadingEndpoint> {
     if (isMap(value)) {
       const { type, id } = value;
       if (typeof id === "string" && type === "paper" && papers.has(id)) return { type, id };
       if (typeof id === "string" && type === "note" && notePapers.has(id)) return { type, id };
       if (!source) {
-        if (typeof id === "string" && type === "node" && nodeIds.has(id)) return { type, id };
+        if (typeof id === "string" && type === "node" && await hasNode(id)) return { type, id };
         if ((type === "issue" || type === "pr") && typeof id === "number" && Number.isSafeInteger(id) && id > 0)
           return { type, id: String(id) };
         if (type === "code" && isText(id) && id !== "." && !id.includes("\\") &&
@@ -185,13 +185,13 @@ export async function readPapers(targets: Map<string, string>, nodeIds: Readonly
     throw new Error(`invalid or unknown relation endpoint ${JSON.stringify(value)}`);
   }
 
-  const relations = await readRecords("relation", (id, data) => {
+  const relations = await readRecords("relation", async (id, data) => {
     const { kind, author, status, evidence } = data;
     if (typeof kind !== "string" || !/^[a-z][a-z0-9_]*$/.test(kind) ||
         !isAuthor(author) || (status !== "confirmed" && status !== "proposed") || !isText(evidence))
       throw new Error("invalid relation kind, author, status or evidence");
-    const from = endpoint(data.from, true);
-    const to = endpoint(data.to, false);
+    const from = await endpoint(data.from, true);
+    const to = await endpoint(data.to, false);
     return { record: { id, kind, author, status, evidence } satisfies Omit<PaperRelation, "endpoint" | "direction">, from, to };
   });
 

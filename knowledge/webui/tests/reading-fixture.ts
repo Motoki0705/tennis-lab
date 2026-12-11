@@ -13,6 +13,7 @@ export const readingIds = {
   editedNote: `note-${"a".repeat(32)}`,
   aiNote: `note-${"1".repeat(32)}`,
   node: "run-reading-library-fixture",
+  visibleNode: "run-reading-scope-fixture",
 };
 export const readingTitles = {
   newest: "固定カメラでのボール追跡",
@@ -20,6 +21,7 @@ export const readingTitles = {
   unknownDate: "追跡精度の計測設計",
   unverified: "移動カメラでの追跡比較",
   node: "固定カメラの追跡精度を計測",
+  visibleNode: "表示範囲内のボール検出実験",
 };
 
 function saveDocument(file: string, data: Record<string, unknown>, body = "") {
@@ -49,7 +51,9 @@ export async function prepareReadingFixture({ allUnverified = false } = {}) {
   await Promise.all(["papers", "notes", "relations"].map((collection) =>
     fs.mkdir(path.join(readingFixtureRoot, "reading_library", collection), { recursive: true }),
   ));
-  await fs.mkdir(path.join(readingFixtureRoot, "nodes", "ball_detection"), { recursive: true });
+  await Promise.all(["ball_detection", "plcs"].map((task) =>
+    fs.mkdir(path.join(readingFixtureRoot, "nodes", task), { recursive: true }),
+  ));
   await fs.writeFile(path.join(readingFixtureRoot, "summary.md"), "# Papers UI fixture\n");
   const read = (date?: string) => ({ status: "read", author: "user", ...(date ? { date } : {}) });
   const unverified = { status: "unverified", author: "ai" };
@@ -100,15 +104,23 @@ export async function prepareReadingFixture({ allUnverified = false } = {}) {
       recorded_at: "2026-12-03T12:10:00Z",
       papers: [readingIds.newest],
     }, "打球の速さごとに誤差を比べ、ネット付近の遮蔽は別に確認したい。"),
-    saveDocument(`nodes/ball_detection/000001-${readingIds.node}.md`, {
+    saveDocument(`nodes/plcs/000001-${readingIds.node}.md`, {
       id: readingIds.node,
       type: "run",
-      task: "ball_detection",
+      task: "plcs",
       sequence: 1,
       title: readingTitles.node,
       recorded_at: "2026-12-04",
       papers: [readingIds.older],
     }, "固定カメラからの検出結果。"),
+    saveDocument(`nodes/ball_detection/000001-${readingIds.visibleNode}.md`, {
+      id: readingIds.visibleNode,
+      type: "run",
+      task: "ball_detection",
+      sequence: 1,
+      title: readingTitles.visibleNode,
+      recorded_at: "2026-12-04",
+    }),
   ]);
 
   function paperTarget(id: string) { return { type: "paper", id }; }

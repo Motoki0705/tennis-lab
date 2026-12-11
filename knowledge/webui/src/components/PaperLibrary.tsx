@@ -1,12 +1,12 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { papersByReadingDate } from "@/lib/explorer";
+import { findNode, papersByReadingDate } from "@/lib/explorer";
 import { NOTE_WRITER_LABELS, readingStatusLabel, taskLabel } from "@/lib/filter-labels";
-import type { KnowledgeGraph, KnowledgeNode, NoteWriter, Paper, ReadingEndpoint } from "@/lib/types";
+import type { KnowledgeGraph, KnowledgeNode, NoteWriter, Paper, PaperSearchMatch, ReadingEndpoint } from "@/lib/types";
 import { CitationSearchList } from "./CitationExplorer";
 
-type SearchResponse = { ok: true; ids: string[] } | { ok: false; error: string };
+type SearchResponse = { ok: true; matches: PaperSearchMatch[] } | { ok: false; error: string };
 
 export function usePaperSearch(papers: Paper[], params: string, attempt: number) {
   const [response, setResponse] = useState<{
@@ -43,10 +43,10 @@ export function usePaperSearch(papers: Paper[], params: string, attempt: number)
     return { matches: [], pending: true, error: null };
   if (!response.result.ok) return { matches: [], pending: false, error: response.result.error };
   const matches: Paper[] = [];
-  for (const id of response.result.ids) {
-    const paper = papersById.get(id);
+  for (const match of response.result.matches) {
+    const paper = papersById.get(match.id);
     if (!paper) return { matches: [], pending: false, error: "ライブラリが更新されました。ページを再読み込みしてください。" };
-    matches.push(paper);
+    matches.push({ ...paper, ...match });
   }
   return { matches, pending: false, error: null };
 }
@@ -91,7 +91,7 @@ function RelationTarget({
     return <button className="related-link" onClick={() => onPaper(id)}>{graph.papers.find((p) => p.id === id)?.title ?? id} →</button>;
   }
   if (type === "node") {
-    return <button className="related-link" onClick={() => onNode(id)}>{graph.nodes.find((n) => n.id === id)?.title ?? id} →</button>;
+    return <button className="related-link" onClick={() => onNode(id)}>{findNode(graph, id)?.title ?? id} →</button>;
   }
   if (type === "code") return <code>{id}</code>;
   if (type === "note") {
@@ -116,7 +116,7 @@ function RelationTarget({
 export function PaperLibrary({
   graph,
   papers,
-  paperId,
+  paper,
   searching,
   pending,
   failed,
@@ -127,7 +127,7 @@ export function PaperLibrary({
 }: {
   graph: KnowledgeGraph;
   papers: Paper[];
-  paperId: string;
+  paper?: Paper;
   searching: boolean;
   pending: boolean;
   failed: boolean;
@@ -136,7 +136,7 @@ export function PaperLibrary({
   onNode: (id: string) => void;
   onCitationSearch: (id: string) => void;
 }) {
-  const paper = graph.papers.find((p) => p.id === paperId);
+  const paperId = paper?.id ?? "";
   const heading = useRef<HTMLHeadingElement>(null);
   const moveFocus = useRef(false);
   const referencesByPaper = useMemo(() => {

@@ -5,6 +5,7 @@ import {
   EMPTY_FILTERS,
   filterNodes,
   filterPapers,
+  findNode,
   formatValue,
   metricsCsv,
   PAPER_FILTER_KEYS,
@@ -120,13 +121,14 @@ export function ResearchExplorer({ graph }: { graph: KnowledgeGraph }) {
     () => filterNodes(graph.nodes, filters),
     [graph, filters],
   );
-  const node = graph.nodes.find((n) => n.id === selected) ?? null;
+  const node = selected ? findNode(graph, selected) ?? null : null;
   const compared = graph.nodes.filter((n) => compare.includes(n.id));
   const metricKeys = Array.from(
     new Set(compared.flatMap((n) => Object.keys(n.metrics ?? {}))),
   ).sort();
   const searchParams = view === "papers" ? paperSearchParams(filters) : "";
   const search = usePaperSearch(graph.papers, searchParams, searchAttempt);
+  const paper = search.matches.find((p) => p.id === paperId) ?? graph.papers.find((p) => p.id === paperId);
   const readingStatus = filters.readingStatus || (searchParams ? "all" : "read");
   const paperMatches = filterPapers(search.matches, filters);
   const papers = readingStatus === "all"
@@ -400,7 +402,7 @@ export function ResearchExplorer({ graph }: { graph: KnowledgeGraph }) {
             <PaperLibrary
               graph={graph}
               papers={papers}
-              paperId={paperId}
+              paper={paper}
               searching={Boolean(filters.paperQuery.trim())}
               pending={search.pending}
               failed={search.error !== null}

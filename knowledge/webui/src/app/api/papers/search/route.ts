@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import path from "node:path";
 import { promisify } from "node:util";
 import { KNOWLEDGE_DIR } from "@/lib/content";
+import type { PaperSearchMatch } from "@/lib/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -54,9 +55,17 @@ export async function GET(request: Request) {
 
   try {
     const result = JSON.parse(stdout);
-    if (result.ok === true && Array.isArray(result.results) &&
-        result.results.every((paper: { id?: unknown } | null) => typeof paper?.id === "string")) {
-      return Response.json({ ok: true, ids: result.results.map(({ id }: { id: string }) => id) });
+    if (result?.ok === true && Array.isArray(result.results)) {
+      const matches: PaperSearchMatch[] = [];
+      for (const paper of result.results) {
+        const { id, reading_status: readingStatus, read_date: readDate } = paper ?? {};
+        if (typeof id !== "string" || (readingStatus !== "read" && readingStatus !== "unverified") ||
+            (readDate !== null && typeof readDate !== "string")) {
+          return failure("検索 CLI の応答形式が不正です。", 502);
+        }
+        matches.push({ id, readingStatus, readDate });
+      }
+      return Response.json({ ok: true, matches });
     }
   } catch {
     return failure("検索 CLI の応答を読み取れません。", 502);

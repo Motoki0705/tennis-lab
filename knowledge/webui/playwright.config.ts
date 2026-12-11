@@ -1,4 +1,5 @@
 import { defineConfig } from "@playwright/test";
+import path from "node:path";
 import { citationFixtureRoot } from "./tests/citation-fixture";
 import { readingFixtureRoot } from "./tests/reading-fixture";
 export default defineConfig({
@@ -50,6 +51,7 @@ export default defineConfig({
         "npx tsx tests/reading-fixture.ts && npm run dev -- --hostname 127.0.0.1 --port 3139",
       env: {
         KNOWLEDGE_DIR: readingFixtureRoot,
+        KNOWLEDGE_NODES_DIR: path.join(readingFixtureRoot, "nodes", "ball_detection"),
         KNOWLEDGE_NEXT_DIST: ".next-e2e-reading",
       },
       url: "http://127.0.0.1:3139",

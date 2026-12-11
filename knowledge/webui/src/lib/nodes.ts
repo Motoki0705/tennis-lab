@@ -129,38 +129,66 @@ function isoDay(value: unknown): string {
     : String(value ?? "");
 }
 
+async function nodeIdentity(file: string) {
+  const { data } = matter(await fs.readFile(file, "utf8"));
+  if (
+    !/^(run|group)-[a-z0-9-]+$/.test(data.id) ||
+    !/^[a-z][a-z0-9_]*$/.test(data.task) ||
+    !Number.isInteger(data.sequence) ||
+    data.sequence < 1 ||
+    data.sequence > 999999 ||
+    path.basename(file) !==
+      `${String(data.sequence).padStart(6, "0")}-${data.id}.md` ||
+    path.basename(path.dirname(file)) !== data.task
+  ) {
+    throw new Error(`Invalid node identity: ${file}. Run kg_validate.py.`);
+  }
+  return { id: String(data.id), sequenceKey: `${data.task}/${data.sequence}` };
+}
+
 export async function getGraph(): Promise<KnowledgeGraph> {
-  const entries = await markdownFiles(NODES_DIR);
+  const directory = path.resolve(NODES_DIR);
+  const entries = await markdownFiles(directory);
   const targets = new Map<string, string>();
   const identities = new Set<string>();
   const sequences = new Set<string>();
   for (const file of entries) {
-    const { data } = matter(await fs.readFile(file, "utf8"));
-    const seqKey = `${data.task}/${data.sequence}`;
-    if (
-      !/^(run|group)-[a-z0-9-]+$/.test(data.id) ||
-      !/^[a-z][a-z0-9_]*$/.test(data.task) ||
-      !Number.isInteger(data.sequence) ||
-      data.sequence < 1 ||
-      data.sequence > 999999 ||
-      path.basename(file) !==
-        `${String(data.sequence).padStart(6, "0")}-${data.id}.md` ||
-      path.basename(path.dirname(file)) !== data.task ||
-      identities.has(data.id) ||
-      sequences.has(seqKey)
-    ) {
+    const { id, sequenceKey } = await nodeIdentity(file);
+    if (identities.has(id) || sequences.has(sequenceKey)) {
       throw new Error(
         `Invalid node identity or duplicate sequence: ${file}. Run kg_validate.py.`,
       );
     }
-    identities.add(data.id);
-    sequences.add(seqKey);
-    targets.set(path.resolve(file), `/?node=${encodeURIComponent(data.id)}`);
+    identities.add(id);
+    sequences.add(sequenceKey);
+    targets.set(file, `/?node=${encodeURIComponent(id)}`);
   }
-  const papers = await readPapers(targets, identities);
-  const nodes = await Promise.all(
-    entries.map((file) => parseFile(file, targets)),
-  );
+
+  const canonicalDirectory = path.join(KNOWLEDGE_DIR, "nodes");
+  const linkedFiles = new Map<string, string>();
+  let canonicalFiles: Promise<string[]> | undefined;
+  async function hasNode(id: string): Promise<boolean> {
+    if (identities.has(id) || linkedFiles.has(id)) return true;
+    if (directory === canonicalDirectory) return false;
+    canonicalFiles ??= markdownFiles(canonicalDirectory).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return [];
+      throw error;
+    });
+    const candidates = (await canonicalFiles).filter((file) => path.basename(file).slice(7) === `${id}.md`);
+    if (candidates.length > 1) throw new Error(`Duplicate knowledge node ID: ${id}`);
+    const [file] = candidates;
+    if (!file) return false;
+    await nodeIdentity(file);
+    linkedFiles.set(id, file);
+    targets.set(file, `/?node=${encodeURIComponent(id)}`);
+    return true;
+  }
+
+  const papers = await readPapers(targets, hasNode);
+  const [nodes, linkedNodes] = await Promise.all([
+    Promise.all(entries.map((file) => parseFile(file, targets))),
+    Promise.all(Array.from(linkedFiles.values(), (file) => parseFile(file, targets))),
+  ]);
   nodes.sort((a, b) => a.task.localeCompare(b.task) || a.sequence - b.sequence);
   const summaryFile = path.join(KNOWLEDGE_DIR, "summary.md");
   const summaryHtml = renderMarkdown(
@@ -170,6 +198,7 @@ export async function getGraph(): Promise<KnowledgeGraph> {
   );
   return {
     nodes,
+    linkedNodes,
     edges: buildEdges(nodes),
     papers,
     summaryHtml,

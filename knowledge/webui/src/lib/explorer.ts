@@ -1,4 +1,8 @@
-import type { KnowledgeNode, Paper, ReadingStatus } from "./types";
+import type { KnowledgeGraph, KnowledgeNode, Paper, ReadingStatus } from "./types";
+
+export function findNode(graph: KnowledgeGraph, id: string): KnowledgeNode | undefined {
+  return graph.nodes.find((node) => node.id === id) ?? graph.linkedNodes.find((node) => node.id === id);
+}
 
 export interface Filters {
   task: string;

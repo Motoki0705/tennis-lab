@@ -39,7 +39,7 @@ TERM_WEIGHTS = {
     "ja-content-2": 0.65, "ja-content-3": 1.0, "equivalent": 3.0,
 }
 FIELD_WEIGHTS = {
-    "title": 2.0, "summary": 1.5, "note": 1.5, "relation": 1.0, "adoption": 0.8, "identifier": 1.5,
+    "title": 2.0, "authors": 1.0, "summary": 1.5, "note": 1.5, "relation": 1.0, "adoption": 0.8, "identifier": 1.5,
 }
 # Vocabulary entries apply to text on both sides. No entry identifies a paper.
 EQUIVALENT_TERMS = (
@@ -243,6 +243,7 @@ def _indexed_fields(
             relation_text.extend((kind, target, label, relation.meta["kind"], relation.meta["evidence"]))
     return {
         "title": _terms(paper.title),
+        "authors": _terms("\n".join(paper.meta["authors"])),
         "summary": _terms("\n".join([*paper.meta["summaries"], paper.body])),
         "note": _terms("\n".join(note.body for note in record.notes if author is None or note.meta["author"] == author)),
         "relation": _terms("\n".join(relation_text)),
@@ -323,7 +324,7 @@ def _search(args: argparse.Namespace) -> dict[str, Any]:
         score = math.fsum(weight * TERM_WEIGHTS[term[0]] * idf[term] for term, weight in weights.items())
         paper = record.paper
         exact = bool(query) and any(query == _normalize(value).translate(KANA_FOLD) for value in (
-            paper.title, paper.id, paper.meta["source"], *paper.meta["external_ids"].values(),
+            paper.title, *paper.meta["authors"], paper.id, paper.meta["source"], *paper.meta["external_ids"].values(),
         ))
         result = {
             "id": paper_id, "title": paper.title, "year": paper.meta["year"], "source": paper.meta["source"],

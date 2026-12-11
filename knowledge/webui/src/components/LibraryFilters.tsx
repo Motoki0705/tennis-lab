@@ -402,7 +402,7 @@ function PaperSearchForm({
             ref={searchRef}
             className="search-input"
             aria-label="検索"
-            placeholder="論文の内容・題名・メモで検索…"
+            placeholder="論文の内容・題名・著者名・メモで検索…"
             value={draft.paperQuery}
             onChange={(e) => setDraft({ ...draft, paperQuery: e.target.value })}
           />
