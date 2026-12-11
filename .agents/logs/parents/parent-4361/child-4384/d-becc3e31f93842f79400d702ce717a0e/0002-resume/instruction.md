@@ -1,0 +1,20 @@
+## parent CLI が確認した待機結果
+
+委任時に宣言された分岐・再試行上限・停止条件を優先する。上限を超える再試行や宣言外の判断が必要なら、該当する操作を止め、`needs_parent` で理由と必要な判断を返す。
+
+全ローカルコマンドが終了した。各jobの exit_code・log・log_excerpt を確認する。失敗・取消時の再試行は、委任時に許可された条件の範囲で行う。後続の条件を満たしたら commit・push・PR報告、または後続jobの登録へ進む。
+
+{
+  "kind": "local",
+  "jobs": [
+    {
+      "job_id": "20261211T165013Z_967e298ae0c4_issue-4384-import-3914",
+      "name": "issue-4384-import-3914",
+      "state": "done",
+      "exit_code": 0,
+      "duration_seconds": 167.565,
+      "log": "[local path]",
+      "log_excerpt": "{\"key\": 76, \"indices\": [76], \"seconds\": 2.074, \"ok\": true, \"action\": \"created\", \"id\": \"paper-2026-quagmires-in-sft-rl-post-training-when-high-sft-scores\", \"path\": \"reading_library/papers/paper-2026-quagmires-in-sft-rl-post-training-when-high-sft-scores.md\"}\n{\"key\": 77, \"indices\": [77], \"seconds\": 2.088, \"ok\": true, \"action\": \"created\", \"id\": \"paper-2025-beyond-pass-k-breadth-depth-metrics-for-reasoning-boundaries\", \"path\": \"reading_library/papers/paper-2025-beyond-pass-k-breadth-depth-metrics-for-reasoning-boundaries.md\"}\n{\"key\": 78, \"indices\": [78], \"seconds\": 2.09, \"ok\": true, \"action\": \"created\", \"id\": \"paper-2025-the-invisible-leash-why-rlvr-may-or-may-not-escape\", \"path\": \"reading_library/papers/paper-2025-the-invisible-leash-why-rlvr-may-or-may-not-escape.md\"}\n{\"key\": 79, \"indices\": [79], \"seconds\": 2.091, \"ok\": true, \"action\": \"created\", \"id\": \"paper-2014-microsoft-coco-common-objects-in-context\", \"path\": \"reading_library/papers/paper-2014-microsoft-coco-common-objects-in-context.md\"}\n{\"key\": 80, \"indices\": [80], \"seconds\": 2.094, \"ok\": true, \"action\": \"created\", \"id\": \"paper-2023-dino-detr-with-improved-denoising-anchor-boxes-for-end-to\", \"path\": \"reading_library/papers/paper-2023-dino-detr-with-improved-denoising-anchor-boxes-for-end-to.md\"}\n{\"key\": 81, \"indices\": [81], \"seconds\": 2.087, \"ok\": true, \"action\": \"created\", \"id\": \"paper-2026-rf-detr-neural-architecture-search-for-real-time-detection-transformers\", \"path\": \"reading_library/papers/paper-2026-rf-detr-neural-architecture-search-for-real-time-detection-transformers.md\"}\n{\"key\": 82, \"indices\": [82], \"seconds\": 2.077, \"ok\": true, \"action\": \"created\", \"id\": \"paper-2018-simple-baselines-for-human-pose-estimation-and-tracking\", \"path\": \"reading_library/papers/paper-2018-simple-baselines-for-human-pose-estimation-and-tracking.md\"}\n{\"key\": 83, \"indices\": [83], \"seconds\": 2.126, \"ok\": true, \"action\": \"created\", \"id\": \"paper-2022-vitpose-simple-vision-transformer-baselines-for-human-pose-estimation\", \"path\": \"reading_library/papers/paper-2022-vitpose-simple-vision-transformer-baselines-for-human-pose-estimation.md\"}\n{\"key\": 84, \"indices\": [84], \"seconds\": 2.094, \"ok\": true, \"action\": \"created\", \"id\": \"paper-2020-distribution-aware-coordinate-representation-for-human-pose-estimation\", \"path\": \"reading_library/papers/paper-2020-distribution-aware-coordinate-representation-for-human-pose-estimation.md\"}\n{\"key\": 85, \"indices\": [85], \"seconds\": 2.109, \"ok\": true, \"action\": \"created\", \"id\": \"paper-2022-rtmdet-an-empirical-study-of-designing-real-time-object-detectors\", \"path\": \"reading_library/papers/paper-2022-rtmdet-an-empirical-study-of-designing-real-time-object-detectors.md\"}\n{\"key\": 86, \"indices\": [86], \"seconds\": 2.102, \"ok\": true, \"action\": \"created\", \"id\": \"paper-2023-rtmpose-real-time-multi-person-pose-estimation-based-on-mmpose\", \"path\": \"reading_library/papers/paper-2023-rtmpose-real-time-multi-person-pose-estimation-based-on-mmpose.md\"}\n771f2215000ffdf8191338c55a80bd\", \"input_sha256\": \"c30db5189f3b55ba407404e560b0dca3546ce6bda82c7e28c7bb8ab2dcd96be7\", \"input_items\": 86, \"input_adoptions\": 103, \"matched_items\": 77, \"matched_adoptions\": 94, \"new_cards\": 75, \"existing_cards_updated\": 2, \"unregistered_items\": 9, \"reading\": {\"unverified\": 77}, \"tasks\": {\"ball_detection\": 32, \"court_detection\": 25, \"event_vlm\": 27, \"tennis_scene\": 10}}"
+    }
+  ]
+}
