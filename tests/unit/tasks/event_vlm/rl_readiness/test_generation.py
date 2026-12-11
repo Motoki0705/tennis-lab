@@ -31,8 +31,13 @@ from src.tasks.event_vlm.rl.provenance import RoundPrompt
 from src.tasks.event_vlm.rl.rollout_generation import RolloutSampling
 from src.tasks.event_vlm.rl_readiness import __main__ as cli
 from src.tasks.event_vlm.rl_readiness import generation, manifest, profile
-from src.tasks.event_vlm.rl_readiness.generation_run import GeneratedCompletion
 from src.tasks.event_vlm.rl_readiness.manifest import Question, ValInputs
+from src.tasks.event_vlm.rl_readiness.records import (
+    GROUP_SIZE,
+    CompletionRecord,
+    RunRequest,
+    question_ids_sha256,
+)
 from src.tasks.event_vlm.sft import VERSION
 from src.tasks.event_vlm.sft.chat import prepare_chat
 from src.tasks.event_vlm.sft.release import Release
@@ -207,7 +212,7 @@ def test_v1_profile_matches_m2_grpo_config() -> None:
         profile.MODEL,
         profile.ENABLE_THINKING,
         profile.MAX_LENGTH,
-        profile.GROUP_SIZE,
+        GROUP_SIZE,
     )
     assert RolloutSampling.from_config(config) == profile.SAMPLING
     assert profile.SAMPLING.kwargs(n=8, seed=11) == {
@@ -364,7 +369,9 @@ def test_resume_keeps_request_seeds_and_writes_every_sample_once(
     assert [kwargs["sampling_params"]["seed"] for _, kwargs in fake_vllm.calls] == [
         candidate_seed(0, question.question_id) for question in inputs.questions
     ] * 2
-    rows = [GeneratedCompletion.model_validate_json(line) for line in baseline_lines]
+    request = RunRequest.model_validate_json((output / "run_request.json").read_bytes())
+    assert request.n_samples == 64
+    rows = [CompletionRecord.model_validate_json(line) for line in baseline_lines]
     assert [(r.question_id, r.sample_index, r.group_index) for r in rows] == [
         (question.question_id, sample, sample // 8)
         for question in inputs.questions
@@ -453,7 +460,9 @@ def test_pilot_id_lists_are_fixed_and_balance_the_db_qa_types() -> None:
     assert document["pilot"]["question_ids_sha256"] == (
         "28ff995d5c7d28951ff79121b3f00c2e706e1d2cdff90d5b55554e47bf4fc6b4"
     )
-    assert document["pilot"]["question_ids_sha256"] == manifest.json_digest(ids)
+    assert document["pilot"]["question_ids_sha256"] == question_ids_sha256(
+        (task, qid) for task, keys in ids.items() for qid in keys
+    )
 
 
 def test_pinned_val_v1_bundle_uses_the_shared_payload_decoder(tmp_path: Path) -> None:

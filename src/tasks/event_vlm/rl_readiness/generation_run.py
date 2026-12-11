@@ -8,50 +8,22 @@ from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Annotated, Any, Literal, Protocol, Self
-
-from pydantic import Field, model_validator
+from typing import Any, Protocol
 
 from src.tasks.ball_refiner_3d.post_training.dataset import sha256_file
 from src.tasks.event_vlm.evaluation.inference import candidate_seed
 from src.tasks.event_vlm.rl.provenance import round_lock
-from src.tasks.event_vlm.schema import Nonempty, Record, Sha256
 from src.utils.io import write_json_atomic
 
-from .manifest import Question, Task, json_digest
-from .profile import GROUP_SIZE, SAMPLING
-
-Nonnegative = Annotated[int, Field(ge=0)]
-
-
-class GeneratedCompletion(Record):
-    question_id: Nonempty
-    task: Task
-    split: Literal["val"]
-    sample_index: Nonnegative
-    group_index: Nonnegative
-    text: str
-    token_ids: list[Nonnegative]
-    finish_reason: Literal["stop", "length"]
-    truncated: bool
-    prompt_token_ids_sha256: Sha256
-    prompt_token_count: Annotated[int, Field(gt=0)]
-
-    @model_validator(mode="after")  # type: ignore[untyped-decorator]
-    def check_group_and_termination(self) -> Self:
-        if self.group_index != self.sample_index // GROUP_SIZE:
-            raise ValueError("group_index disagrees with sample_index")
-        if self.truncated != (self.finish_reason == "length"):
-            raise ValueError("truncated disagrees with finish_reason")
-        if len(self.token_ids) > SAMPLING.max_tokens:
-            raise ValueError("Completion exceeds the generation budget")
-        return self
+from .manifest import Question, json_digest
+from .profile import SAMPLING
+from .records import CompletionRecord, RunRequest
 
 
 class Backend(Protocol):
     def generate(
         self, question: Question, *, n: int, seed: int
-    ) -> list[GeneratedCompletion]: ...
+    ) -> list[CompletionRecord]: ...
 
     def measurements(self) -> dict[str, Any]: ...
 
@@ -63,7 +35,7 @@ class Progress:
     prompt_tokens: int = 0
     truncated: int = 0
 
-    def add(self, record: GeneratedCompletion) -> None:
+    def add(self, record: CompletionRecord) -> None:
         self.completions += 1
         self.completion_tokens += len(record.token_ids)
         self.truncated += int(record.truncated)
@@ -72,24 +44,22 @@ class Progress:
 
 
 def _require_position(
-    record: GeneratedCompletion, question: Question, sample_index: int
+    record: CompletionRecord, question: Question, sample_index: int
 ) -> None:
-    if (record.task, record.question_id, record.sample_index) != (
-        question.task,
-        question.question_id,
-        sample_index,
-    ):
+    if record.key != (question.task, "val", question.question_id, sample_index):
         raise ValueError(
             f"Duplicate, missing or out-of-order completion: expected "
-            f"{question.task}/{question.question_id} sample {sample_index}, got "
-            f"{record.task}/{record.question_id} sample {record.sample_index}"
+            f"{question.task}/val/{question.question_id} sample {sample_index}, got "
+            f"{record.task}/{record.split}/{record.question_id} sample {record.sample_index}"
         )
+    if len(record.token_ids) > SAMPLING.max_tokens:
+        raise ValueError("Completion exceeds the generation budget")
 
 
 @dataclass
 class SavedProgress:
     counts: Progress = field(default_factory=Progress)
-    partial_question: list[GeneratedCompletion] = field(default_factory=list)
+    partial_question: list[CompletionRecord] = field(default_factory=list)
     committed_bytes: int = 0
     torn_line: bool = False
 
@@ -106,7 +76,7 @@ def _read_progress(path: Path, questions: Sequence[Question], n: int) -> SavedPr
             question_index, sample_index = divmod(saved.counts.completions, n)
             if question_index == len(questions):
                 raise ValueError("Unexpected extra completion in the saved run")
-            record = GeneratedCompletion.model_validate_json(line)
+            record = CompletionRecord.model_validate_json(line)
             _require_position(record, questions[question_index], sample_index)
             if saved.partial_question:
                 first = saved.partial_question[0]
@@ -129,11 +99,11 @@ def save_generation_run(
     *,
     output: Path,
     questions: Sequence[Question],
-    request: dict[str, Any],
-    n: int,
-    seed: int,
+    request: RunRequest,
     backend: Callable[[], AbstractContextManager[Backend]],
 ) -> dict[str, Any]:
+    n = request.n_samples
+    request_payload = request.model_dump(mode="json", by_alias=True)
     request_path = output / "run_request.json"
     completions_path = output / "completions.jsonl"
     stats_path = output / "run_stats.json"
@@ -142,14 +112,14 @@ def save_generation_run(
     with round_lock(output / ".generation.lock"):
         if request_path.exists():
             previous_request = json.loads(request_path.read_bytes())
-            if json_digest(previous_request) != json_digest(request):
+            if json_digest(previous_request) != json_digest(request_payload):
                 raise ValueError(
                     "Saved run_request.json differs from the requested run"
                 )
         elif completions_path.exists() or stats_path.exists():
             raise ValueError("Existing generation files require run_request.json")
         else:
-            write_json_atomic(request_path, request)
+            write_json_atomic(request_path, request_payload)
 
         previous = json.loads(stats_path.read_bytes()) if stats_path.exists() else {}
         saved = _read_progress(completions_path, questions, n)
@@ -176,7 +146,9 @@ def save_generation_run(
                 with backend() as engine:
                     start = counts.completions // n
                     for question in questions[start:]:
-                        question_seed = candidate_seed(seed, question.question_id)
+                        question_seed = candidate_seed(
+                            request.seed, question.question_id
+                        )
                         records = engine.generate(question, n=n, seed=question_seed)
                         if len(records) != n:
                             raise ValueError(

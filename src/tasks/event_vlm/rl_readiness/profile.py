@@ -2,11 +2,8 @@
 
 from src.tasks.event_vlm.rl.rollout_generation import RolloutSampling
 
-GENERATION_PROFILE_VERSION = "event_vlm.rl_readiness.generation.v1"
 MODEL = "M2"
 ENABLE_THINKING = True
-GROUP_SIZE = 8
-SAMPLES_PER_QUESTION = 64
 DEFAULT_SEED = 0
 MAX_LENGTH = 8192
 MAX_NUM_SEQS = 256

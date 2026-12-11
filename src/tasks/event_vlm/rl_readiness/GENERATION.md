@@ -6,13 +6,9 @@
 
 ## 生成条件 v1
 
-[M2 GRPO の設定](../rl/m2-thinking-grpo.json) と
-[rollout のリクエスト構築](../rl/rollout_generation.py) に従う。思考あり、
-temperature 0.7、top-p 0.8、top-k 20、repetition penalty 1.0、
-presence/frequency penalty 0、最大生成 1,024 token、最大文脈 8,192 token。
-EOS は固定したモデル資産に従う。A1 と `contact_a1` 型の DB QA には
-`submit_contact` をテンプレートで提示する。他の DB QA はモデル標準テンプレートを
-使う。全問で制約なしの sampling を行う。
+[評価仕様 v1](README.md#生成条件と対象) の生成条件で、共通の
+[rollout リクエスト構築](../rl/rollout_generation.py) を使う。frequency penalty は
+0で、EOS は固定したモデル資産に従う。
 
 A1 の映像は混合 SFT と同じカメラ選択（seed 3696、明治は2〜4視点）と
 フレーム契約を使う。DB QA は公開済みの固定 val バンドル（v1）を対象に、

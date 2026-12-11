@@ -6,6 +6,7 @@ import json
 from collections import Counter, defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass
+from io import StringIO
 from pathlib import Path
 from shutil import copyfile
 from tempfile import TemporaryDirectory
@@ -39,7 +40,7 @@ from src.tasks.event_vlm.sources import (
 from src.tasks.event_vlm.teacher.report import verify_release as verify_teacher_release
 from src.tasks.event_vlm.web_events import SPLIT_USES
 from src.tennis_scene.match_layout import MatchLayout
-from src.utils.inference_benchmark_inputs import read_pinned_json
+from src.utils.inference_benchmark_inputs import read_pinned_bytes, read_pinned_json
 from src.utils.io import read_jsonl, write_json_atomic, write_jsonl
 
 from . import INPUT_PINS, TEACHER_VERSION, V4_VERSION, VERSION, WEB_VERSION
@@ -67,8 +68,8 @@ def _rows(
 ) -> list[T]:
     asset = Asset.model_validate(ref)
     path = within(root, asset.path)
-    verify_file(path, asset.sha256)
-    with path.open(encoding="utf-8") as handle:
+    content = read_pinned_bytes(path, asset.sha256).decode("utf-8")
+    with StringIO(content, newline=None) as handle:
         return [
             record.model_validate_json(line)
             for line in handle

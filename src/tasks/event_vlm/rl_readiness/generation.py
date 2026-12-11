@@ -33,7 +33,7 @@ from src.tasks.event_vlm.rl.rollout_generation import (
 from src.tasks.event_vlm.sft.adapters import ModelAdapter
 from src.tasks.event_vlm.vlm_inputs import EVALUATION_MODEL_SPECS
 
-from .generation_run import GeneratedCompletion, save_generation_run
+from .generation_run import save_generation_run
 from .manifest import Question, Subset, ValInputs, json_digest, load_val_inputs
 from .profile import (
     A1_CAMERA_SEED,
@@ -41,14 +41,19 @@ from .profile import (
     A1_MIN_CAMERAS,
     DEFAULT_SEED,
     ENABLE_THINKING,
-    GENERATION_PROFILE_VERSION,
-    GROUP_SIZE,
     MAX_LENGTH,
     MAX_NUM_BATCHED_TOKENS,
     MAX_NUM_SEQS,
     MODEL,
-    SAMPLES_PER_QUESTION,
     SAMPLING,
+)
+from .records import (
+    DEFAULT_N_SAMPLES,
+    GENERATION_PROFILE_V1,
+    GROUP_SIZE,
+    CompletionRecord,
+    RunRequest,
+    token_ids_sha256,
 )
 
 
@@ -74,7 +79,7 @@ def _cache_budget(llm: Any) -> dict[str, Any]:
 
 def _records(
     question: Question, request_output: Any, *, n: int
-) -> list[GeneratedCompletion]:
+) -> list[CompletionRecord]:
     if not request_output.finished or not request_output.prompt_token_ids:
         raise ValueError(
             f"Missing final output or prompt tokens for {question.question_id}"
@@ -85,9 +90,9 @@ def _records(
             f"Missing or duplicate vLLM sample indices for {question.question_id}"
         )
     ids = [int(token) for token in request_output.prompt_token_ids]
-    prompt_sha = json_digest(ids)
+    prompt_sha = token_ids_sha256(ids)
     return [
-        GeneratedCompletion.model_validate(
+        CompletionRecord.model_validate(
             {
                 "question_id": question.question_id,
                 "task": question.task,
@@ -117,7 +122,7 @@ class VllmBackend:
 
     def generate(
         self, question: Question, *, n: int, seed: int
-    ) -> list[GeneratedCompletion]:
+    ) -> list[CompletionRecord]:
         content, videos = self.inputs.prompt(question)
         messages = rollout_messages(content, videos)
         options = rollout_template_options(
@@ -200,7 +205,7 @@ def generate(
         subset=subset,
         split=split,
     )
-    n = GROUP_SIZE if subset == "smoke" else SAMPLES_PER_QUESTION
+    n = GROUP_SIZE if subset == "smoke" else DEFAULT_N_SAMPLES
     snapshot = model_snapshot(cache, MODEL)
     source = model_source(
         snapshot,
@@ -237,7 +242,7 @@ def generate(
     del sampling["seed"]
     request = {
         "schema_version": "event_vlm.rl_readiness.run_request.v1",
-        "generation_profile_version": GENERATION_PROFILE_VERSION,
+        "generation_profile_version": GENERATION_PROFILE_V1,
         "split": split,
         "subset": subset,
         "manifest_sha256": inputs.manifest_sha256,
@@ -272,9 +277,7 @@ def generate(
     stats: dict[str, Any] = save_generation_run(
         output=output,
         questions=inputs.questions,
-        request=request,
-        n=n,
-        seed=seed,
+        request=RunRequest.model_validate(request),
         backend=lambda: _open_backend(inputs, llm_kwargs, template),
     )
     return stats

@@ -22,10 +22,10 @@ from src.tasks.event_vlm.vlm_inputs import VideoFrames
 from src.utils.inference_benchmark_inputs import read_pinned_json
 
 from .profile import A1_CAMERA_SEED, A1_MAX_CAMERAS, A1_MIN_CAMERAS
+from .records import Task, question_ids_sha256
 
 MANIFEST_PATH = Path(__file__).with_name("val_manifest.json")
 MANIFEST_VERSION = "event_vlm.rl_readiness.val.v1"
-Task = Literal["a1", "db_qa"]
 Subset = Literal["full", "pilot", "smoke"]
 
 
@@ -34,6 +34,13 @@ def json_digest(value: Any) -> str:
         value, ensure_ascii=False, sort_keys=True, separators=(",", ":")
     ).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()
+
+
+def _roster_digest(ids: dict[Task, list[str]]) -> str:
+    digest: str = question_ids_sha256(
+        (task, qid) for task, keys in ids.items() for qid in keys
+    )
+    return digest
 
 
 @dataclass(frozen=True)
@@ -123,7 +130,7 @@ def _select_question_ids(
                 or not set(ids[task]) <= set(all_ids[task])
                 for task in all_ids
             )
-            or json_digest(ids) != manifest[name]["question_ids_sha256"]
+            or _roster_digest(ids) != manifest[name]["question_ids_sha256"]
         ):
             raise ValueError(f"Invalid fixed {name} question IDs or SHA-256")
 
@@ -185,7 +192,7 @@ def load_val_inputs(
     return ValInputs(
         questions,
         hashlib.sha256(raw).hexdigest(),
-        json_digest(ids),
+        _roster_digest(ids),
         release,
         db_qa_bundle,
         bundle_entries,

@@ -397,10 +397,8 @@ def test_eval_vllm_helpers_and_split_guard(tmp_path: Path) -> None:
 
 
 def test_pass_at_k_estimator_and_scoring() -> None:
-    from src.tasks.event_vlm.evaluation.pass_at_k import (
-        compute_pass_at_k,
-        score_pass_at_k_rows,
-    )
+    from src.tasks.event_vlm.evaluation.pass_at_k import score_pass_at_k_rows
+    from src.utils.sampling_metrics import compute_pass_at_k
 
     assert compute_pass_at_k(16, 0, 16) == 0.0
     assert compute_pass_at_k(16, 1, 16) == 1.0

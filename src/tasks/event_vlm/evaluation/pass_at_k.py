@@ -2,29 +2,14 @@
 
 from __future__ import annotations
 
-import math
 from collections import Counter, defaultdict
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from src.tasks.event_vlm.contact_tool import (
-    ContactToolError,
-    parse_contact_tool,
-    split_thinking_completion,
-)
+from src.tasks.event_vlm.contact_tool import split_thinking_completion
+from src.utils.sampling_metrics import compute_pass_at_k
 
-from .scoring import Prediction, parse_prediction
-
-
-def compute_pass_at_k(n: int, c: int, k: int) -> float:
-    """Unbiased estimator for pass@k given n samples with c correct."""
-    if n <= 0 or k <= 0 or k > n:
-        raise ValueError(f"Invalid pass@k parameters: n={n}, c={c}, k={k}")
-    if c <= 0:
-        return 0.0
-    if n - c < k:
-        return 1.0
-    return 1.0 - (math.comb(n - c, k) / math.comb(n, k))
+from .scoring import Prediction, parse_contact_answer
 
 
 def _parse_sample(raw_text: str, *, enable_thinking: bool = False) -> Prediction:
@@ -34,10 +19,7 @@ def _parse_sample(raw_text: str, *, enable_thinking: bool = False) -> Prediction
     )
     if not think_ok:
         return Prediction("parse_error")
-    try:
-        return parse_prediction(parse_contact_tool(answer))
-    except ContactToolError:
-        return Prediction("parse_error")
+    return parse_contact_answer(answer)
 
 
 def _aggregate_group(

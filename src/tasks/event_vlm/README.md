@@ -1,5 +1,7 @@
 # 詳細イベント分類の入力契約
 
+生成済み completion の RL 前評価は [RL readiness 評価仕様](rl_readiness/README.md) を参照する。
+
 試合のクリップ映像と `ai_annotation/ball_events/` の注釈から、候補ごとに 1920×1080・60000/1001 fps の最大窓を作る。採用済み620件を `oracle_gt`、coverage-r2 の固定ピークを `upstream_pred` として同じ契約で保存する。教師生成・学習・評価は `derive_input` で選んだ元フレームと視点を使う。
 
 | 成果物 | 内容 |

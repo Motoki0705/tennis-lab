@@ -1,1 +1,1 @@
-"""Fixed validation inputs and generation for Event VLM RL readiness."""
+"""Generate and evaluate fixed Event VLM samples for RL readiness."""
