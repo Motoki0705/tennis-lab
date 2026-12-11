@@ -18,7 +18,7 @@ author: ai
 summaries:
 - 要素ごとの共有変換と和による集合表現を導き、入力の順序を変えても出力が変わらないモデルを設計した。統計量の推定や点群分類で検証した。
 registrations:
-- source: user_request
+- source: legacy_migration
 reading:
 - status: unverified
   author: ai

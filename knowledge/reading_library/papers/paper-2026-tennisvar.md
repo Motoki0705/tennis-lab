@@ -20,7 +20,7 @@ summaries:
 - F³Set を基に出典打球を明示した戦術 QA の TRACE を構築し、接触を中心に映像とボール軌道から抽出したイベントを VLM の回答根拠に用いた。
 registrations:
 - source: legacy_migration
-- source: user_request
+- source: legacy_migration
 reading:
 - status: unverified
   author: ai

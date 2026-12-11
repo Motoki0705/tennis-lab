@@ -15,7 +15,7 @@ author: ai
 summaries:
 - チャネルをグループに分け、サンプルごとに各グループの平均と分散で正規化する Group Normalization を提案した。小さいバッチを使う画像認識・検出・動画タスクで評価した。
 registrations:
-- source: user_request
+- source: legacy_migration
 reading:
 - status: unverified
   author: ai

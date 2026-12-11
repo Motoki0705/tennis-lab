@@ -38,7 +38,7 @@ author: ai
 summaries:
 - 大規模な自己教師あり視覚モデル DINOv3 を報告した。長期の訓練中に密な特徴の品質を保つ Gram anchoring を導入し、複数の下流タスクで特徴の転移性能を評価した。
 registrations:
-- source: user_request
+- source: legacy_migration
 reading:
 - status: unverified
   author: ai

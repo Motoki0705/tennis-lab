@@ -20,7 +20,7 @@ author: ai
 summaries:
 - 自己注意・交差注意を中心に構成するエンコーダとデコーダである Transformer を提案した。機械翻訳で精度と訓練の並列性を評価した。
 registrations:
-- source: user_request
+- source: legacy_migration
 reading:
 - status: unverified
   author: ai

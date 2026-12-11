@@ -17,7 +17,7 @@ summaries:
 - 本研究では、多様なスポーツ種目に汎用的に適用可能なスポーツボール検出・追跡手法であるWASB（Widely Applicable Strong Baseline）を提案している。HRNetベースの高解像度特徴抽出、ハードサンプルマイニング（HLSM）と実数値正解マップを用いた位置認識型学習、および時間的一貫性を考慮した推論手法を組み合わせることで精度を向上させている。既存の3データセット（一部再アノテーション）と新たに導入した2データセットを含む計5種目のデータセットで比較実験を行い、再実装した6つの既存SOTA手法すべてを大幅に上回る性能を示した。
 registrations:
 - source: legacy_migration
-- source: user_request
+- source: legacy_migration
 reading:
 - status: unverified
   author: ai
