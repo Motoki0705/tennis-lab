@@ -1,1 +1,1 @@
-"""CPU evaluation of saved Event VLM generations for RL readiness."""
+"""Generate and evaluate fixed Event VLM samples for RL readiness."""

@@ -6,11 +6,12 @@ import hashlib
 import io
 import json
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from math import isclose
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, cast
+from zipfile import ZipFile
 
 import av
 import numpy as np
@@ -23,6 +24,7 @@ from src.tasks.event_vlm.vlm_inputs import VideoFrames
 from src.utils.inference_benchmark_inputs import read_pinned_bytes
 from src.utils.io import write_json_atomic
 
+from .legacy_bundle import read_v1_jpegs
 from .schema import QaRecord, VideoWindowSpec
 from .sft_bridge import sha256_file_stream
 
@@ -339,28 +341,9 @@ def pack_db_qa_media_bundle(
     return manifest
 
 
-def _load_video(
-    jpegs: np.ndarray[Any, Any],
-    offsets: np.ndarray[Any, Any],
-    window: VideoWindowSpec,
-) -> VideoFrames:
+def _decode_frames(jpegs: Iterable[bytes], window: VideoWindowSpec) -> VideoFrames:
     indices = _frame_indices(window)
-    if (
-        jpegs.dtype != np.uint8
-        or jpegs.ndim != 1
-        or offsets.dtype != np.int64
-        or offsets.shape != (len(indices) + 1,)
-        or offsets[0] != 0
-        or offsets[-1] != len(jpegs)
-        or np.any(offsets[1:] <= offsets[:-1])
-    ):
-        raise ValueError("Invalid bundle JPEG bytes or offsets")
-    frames = np.stack(
-        [
-            _decode_jpeg_bytes(jpegs[start:stop].tobytes())
-            for start, stop in zip(offsets[:-1], offsets[1:], strict=True)
-        ]
-    )
+    frames = np.stack([_decode_jpeg_bytes(jpeg) for jpeg in jpegs])
     if frames.shape != (
         len(indices),
         window.composed_size[1],
@@ -371,6 +354,49 @@ def _load_video(
     return VideoFrames(frames, fps=window.fps, frame_indices=indices)
 
 
+def _load_video(
+    jpegs: np.ndarray[Any, Any],
+    offsets: np.ndarray[Any, Any],
+    window: VideoWindowSpec,
+) -> VideoFrames:
+    if (
+        jpegs.dtype != np.uint8
+        or jpegs.ndim != 1
+        or offsets.dtype != np.int64
+        or offsets.shape != (len(window.sample_frames) + 1,)
+        or offsets[0] != 0
+        or offsets[-1] != len(jpegs)
+        or np.any(offsets[1:] <= offsets[:-1])
+    ):
+        raise ValueError("Invalid bundle JPEG bytes or offsets")
+    return _decode_frames(
+        (
+            jpegs[start:stop].tobytes()
+            for start, stop in zip(offsets[:-1], offsets[1:], strict=True)
+        ),
+        window,
+    )
+
+
+def _load_v1_videos(
+    raw: bytes, window: VideoWindowSpec, num_videos: int
+) -> tuple[VideoFrames, ...]:
+    decoded = []
+    videos = [f"video_{index}.npy" for index in range(num_videos)]
+    with ZipFile(io.BytesIO(raw)) as archive:
+        names = ["fps.npy", "frame_indices.npy", "num_videos.npy", *videos]
+        if sorted(archive.namelist()) != sorted(names):
+            raise ValueError("DB QA v1 bundle members differ from the frame contract")
+        for name in videos:
+            with archive.open(name) as stream:
+                decoded.append(
+                    _decode_frames(
+                        read_v1_jpegs(stream, len(window.sample_frames)), window
+                    )
+                )
+    return tuple(decoded)
+
+
 def load_bundled_video_payloads(
     record: QaRecord,
     bundle_dir: Path,
@@ -379,6 +405,17 @@ def load_bundled_video_payloads(
     """Verify this record and payload, then decode the bundle without pickle."""
     entries = _bundle_entries(manifest)
     entry = _checked_entry(record, manifest, entries, record_sha256(record))
+    return decode_bundle_entry(record, bundle_dir, entry)
+
+
+def decode_bundle_entry(
+    record: QaRecord,
+    bundle_dir: Path,
+    entry: dict[str, Any],
+    *,
+    legacy_v1: bool = False,
+) -> tuple[VideoFrames, ...]:
+    """Decode a manifest-verified entry, checking the payload and video metadata."""
     raw = read_pinned_bytes(within(bundle_dir, entry["path"]), entry["sha256"])
     if len(raw) != entry["bytes"]:
         raise ValueError(f"DB QA bundle file size mismatch for {record.variant_id}")
@@ -393,6 +430,8 @@ def load_bundled_video_payloads(
             raise ValueError(
                 f"DB QA bundle video metadata differs from the record: {record.variant_id}"
             )
+        if legacy_v1:
+            return _load_v1_videos(raw, win, expected_videos)
         return tuple(
             _load_video(data[f"video_{i}"], data[f"video_{i}_offsets"], win)
             for i in range(expected_videos)

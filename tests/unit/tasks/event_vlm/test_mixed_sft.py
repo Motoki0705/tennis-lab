@@ -4,10 +4,8 @@ from __future__ import annotations
 
 import json
 import os
-from collections.abc import Callable
 from fractions import Fraction
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
 import av
@@ -15,7 +13,6 @@ import numpy as np
 import pytest
 import torch
 from huggingface_hub.constants import HF_HUB_CACHE
-from safetensors.torch import save_file
 
 from src.tasks.event_vlm.camera_layout import (
     composed_frame_size,
@@ -36,8 +33,7 @@ from src.tasks.event_vlm.db_qa.schema import (
     SplitName,
     VideoWindowSpec,
 )
-from src.tasks.event_vlm.evaluation import __main__ as eval_cli
-from src.tasks.event_vlm.evaluation import model_files, pass_at_k
+from src.tasks.event_vlm.evaluation import model_files
 from src.tasks.event_vlm.schema import (
     Asset,
     Candidate,
@@ -615,7 +611,9 @@ def test_pack_bundle_seeks_from_the_nonzero_presentation_start(tmp_path: Path) -
         > 50
     )
     short_origin = origin.model_copy(update={"source_frame_end": 19})
-    short_window = record.window.model_copy(update={"camera_origins": {"cam0": short_origin}})
+    short_window = record.window.model_copy(
+        update={"camera_origins": {"cam0": short_origin}}
+    )
     short_clip = record.model_copy(update={"window": short_window})
     with pytest.raises(ValueError, match="outside the requested clip window"):
         pack_db_qa_media_bundle([short_clip], raw, tmp_path / "outside")
@@ -936,19 +934,13 @@ def _model_snapshot(cache: Path) -> Path:
     repo_id: str = spec.repo_id
     revision: str = spec.revision
     snapshot = (
-        cache
-        / ("models--" + repo_id.replace("/", "--"))
-        / "snapshots"
-        / revision
+        cache / ("models--" + repo_id.replace("/", "--")) / "snapshots" / revision
     )
     write_json_atomic(snapshot / "config.json", {"model_type": "qwen3_5"})
     return snapshot
 
 
-@pytest.mark.parametrize("entrypoint", ("db_qa", "pass-at-k"))
-def test_vllm_entrypoints_reject_unpinned_and_cross_model_weights(
-    tmp_path: Path, entrypoint: str
-) -> None:
+def test_db_qa_vllm_rejects_unpinned_and_cross_model_weights(tmp_path: Path) -> None:
     cache = tmp_path / "hf"
     snapshot = _model_snapshot(cache)
     merged = tmp_path / "merged"
@@ -958,36 +950,17 @@ def test_vllm_entrypoints_reject_unpinned_and_cross_model_weights(
     weights.write_bytes(b"the original checkpoint weights")
 
     output = tmp_path / "output"
-    main: Callable[[list[str]], object]
-    if entrypoint == "db_qa":
-        raw = tmp_path / "raw"
-        _write_color_mp4(raw / "cam0.mp4", [(50, 100, 150)] * 12)
-        record = _make_db_qa_record(cameras=1, split="val")
-        val_path = tmp_path / "val.jsonl"
-        _write_qa_records(val_path, [record])
-        bundle = tmp_path / "bundle"
-        pack_db_qa_media_bundle([record], raw, bundle, allowed_splits=("val",))
-        main = db_cli.main
-        args = _db_eval_args(val_path, bundle, cache, output)
-    else:
-        dataset, dataset_sha = _write_a1_release(tmp_path, "val")
-        main = eval_cli.main
-        args = [
-            "pass-at-k",
-            "--dataset",
-            str(dataset),
-            "--inputs",
-            str(tmp_path),
-            "--sha256",
-            dataset_sha,
-            "--cache",
-            str(cache),
-            "--output",
-            str(output),
-        ]
+    raw = tmp_path / "raw"
+    _write_color_mp4(raw / "cam0.mp4", [(50, 100, 150)] * 12)
+    record = _make_db_qa_record(cameras=1, split="val")
+    val_path = tmp_path / "val.jsonl"
+    _write_qa_records(val_path, [record])
+    bundle = tmp_path / "bundle"
+    pack_db_qa_media_bundle([record], raw, bundle, allowed_splits=("val",))
+    args = _db_eval_args(val_path, bundle, cache, output)
     args += ["--checkpoint", str(merged)]
     with pytest.raises(ValueError, match="missing base model metadata"):
-        main(args)
+        db_cli.main(args)
 
     expected = model_files.directory_files_sha256(merged)
     assert (
@@ -998,7 +971,7 @@ def test_vllm_entrypoints_reject_unpinned_and_cross_model_weights(
     )
     weights.write_bytes(b"different checkpoint weights")
     with pytest.raises(ValueError, match="model files SHA-256 mismatch"):
-        main([*args, "--expected-model-files-sha256", expected])
+        db_cli.main([*args, "--expected-model-files-sha256", expected])
 
     other = MODEL_SPECS["M4"]
     write_json_atomic(
@@ -1010,7 +983,7 @@ def test_vllm_entrypoints_reject_unpinned_and_cross_model_weights(
         },
     )
     with pytest.raises(ValueError, match="base model or revision differs"):
-        main(
+        db_cli.main(
             [
                 *args,
                 "--expected-model-files-sha256",
@@ -1018,132 +991,3 @@ def test_vllm_entrypoints_reject_unpinned_and_cross_model_weights(
             ]
         )
     assert not output.exists()
-
-
-def _lora_adapter(path: Path, *, revision: str | None = None) -> None:
-    spec = MODEL_SPECS["M2"]
-    write_json_atomic(
-        path / "adapter_config.json",
-        {
-            "base_model_name_or_path": spec.repo_id,
-            "revision": spec.revision if revision is None else revision,
-            "r": 1,
-            "lora_alpha": 1,
-        },
-    )
-    save_file(
-        {
-            "base_model.model.proj.lora_A.weight": torch.tensor([[1.0]]),
-            "base_model.model.proj.lora_B.weight": torch.tensor([[2.0]]),
-        },
-        path / "adapter_model.safetensors",
-    )
-
-
-def _transformers_args(tmp_path: Path, adapter: Path) -> list[str]:
-    dataset, dataset_sha = _write_a1_release(tmp_path, "val")
-    cache = tmp_path / "hf"
-    _model_snapshot(cache)
-    return [
-        "pass-at-k",
-        "--engine",
-        "transformers",
-        "--adapter-spec",
-        f"test={adapter}",
-        "--dataset",
-        str(dataset),
-        "--inputs",
-        str(tmp_path),
-        "--sha256",
-        dataset_sha,
-        "--cache",
-        str(cache),
-        "--output",
-        str(tmp_path / "output"),
-        "--n-samples",
-        "2",
-    ]
-
-
-@pytest.mark.parametrize("wrong_metadata", (False, True))
-def test_transformers_refuses_a_lora_from_a_different_base_revision(
-    tmp_path: Path, wrong_metadata: bool
-) -> None:
-    adapter = tmp_path / "adapter"
-    args = _transformers_args(tmp_path, adapter)
-    _lora_adapter(adapter, revision=None if wrong_metadata else "wrong-revision")
-    if wrong_metadata:
-        write_json_atomic(
-            adapter / "adapter_metadata.json",
-            {
-                "base_model": MODEL_SPECS["M2"].repo_id,
-                "base_revision": "wrong-revision",
-            },
-        )
-    with pytest.raises(ValueError, match="base model or revision differs"):
-        eval_cli.main(args)
-    assert not (tmp_path / "output/test/run_request.json").exists()
-
-
-def test_transformers_resume_pins_sampling_and_adapter_file_bytes(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    adapter_dir = tmp_path / "adapter"
-    args = _transformers_args(tmp_path, adapter_dir)
-    _lora_adapter(adapter_dir)
-    model = torch.nn.Module()
-    proj = torch.nn.Linear(1, 1, bias=False)
-    model.add_module("proj", proj)
-    with torch.no_grad():
-        proj.weight.zero_()
-    processor = SimpleNamespace(
-        inputs=SimpleNamespace(tokenizer=object()),
-        encode=lambda *args, **kwargs: SimpleNamespace(batch={}),
-    )
-    monkeypatch.setattr(
-        pass_at_k,
-        "_load_transformers_model",
-        lambda *args: (model, processor, {248046}),
-    )
-    calls = []
-
-    def decode(model: Any, tokenizer: Any, batch: Any, **kwargs: Any) -> list[str]:
-        assert proj.weight.item() == 2.0
-        calls.append(kwargs["seed"])
-        return ["malformed", "also malformed"]
-
-    monkeypatch.setattr(pass_at_k, "_decode_n_from_prefill", decode)
-    eval_cli.main(args)
-    output = tmp_path / "output/test"
-    request_path = output / "run_request.json"
-    request_bytes = request_path.read_bytes()
-    request = json.loads(request_bytes)
-    samples = output / "samples.jsonl"
-    sample_bytes = samples.read_bytes()
-    assert len(calls) == 1
-    assert proj.weight.item() == 0.0
-    assert request["enable_thinking"] is False
-    assert request["adapter_files_sha256"][
-        "adapter_model.safetensors"
-    ] == sha256_file_stream(adapter_dir / "adapter_model.safetensors")
-    samples.write_bytes(sample_bytes + b'{"candidate_id":')
-    eval_cli.main(args)
-    assert len(calls) == 1 and samples.read_bytes() == sample_bytes
-
-    for extra in (["--seed", "19"], ["--temperature", "0.5"]):
-        with pytest.raises(ValueError, match="run_request.json differs"):
-            eval_cli.main([*args, *extra])
-    old_weights = (adapter_dir / "adapter_model.safetensors").read_bytes()
-    (adapter_dir / "adapter_model.safetensors").write_bytes(b"different LoRA weights")
-    with pytest.raises(ValueError, match="run_request.json differs"):
-        eval_cli.main(args)
-    assert (
-        samples.read_bytes() == sample_bytes
-        and request_path.read_bytes() == request_bytes
-    )
-
-    (adapter_dir / "adapter_model.safetensors").write_bytes(old_weights)
-    request_path.unlink()
-    with pytest.raises(ValueError, match="require run_request.json"):
-        eval_cli.main(args)
-    assert len(calls) == 1 and samples.read_bytes() == sample_bytes

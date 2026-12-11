@@ -454,6 +454,10 @@ _NON_HYDRA_BOUNDARY_BINDINGS: Mapping[str, tuple[str, str]] = {
         "event_vlm.evaluation",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
     ),
+    "src.tasks.event_vlm.rl_readiness.__main__": (
+        "event_vlm.rl_readiness",
+        "src.utils.configuration.paths.NonHydraPathBoundary.validate",
+    ),
     "src.tasks.event_vlm.serving.engine.launch": (
         "event_vlm.serving",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
@@ -819,6 +823,11 @@ _RUNTIME_BOUNDARIES: tuple[RuntimeBoundary, ...] = (
         "src.tasks.event_vlm.evaluation.__main__", "main", domain="event_vlm",
         executable_module=True,
         optional_policy="inference, rescoring, comparison and val transport select their own input and output paths",
+    ),
+    _non_hydra_boundary(
+        "src.tasks.event_vlm.rl_readiness.__main__", "main", domain="event_vlm",
+        executable_module=True,
+        optional_policy="omit the merged checkpoint to generate with the pinned M2 snapshot",
     ),
     _non_hydra_boundary(
         "src.tasks.event_vlm.serving.engine.launch", "main", domain="event_vlm",

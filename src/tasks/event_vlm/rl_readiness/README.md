@@ -4,6 +4,8 @@
 
 ## 生成条件と対象
 
+生成コマンドと保存・再開の手順は [固定 val の生成](GENERATION.md) を参照。
+
 `event_vlm.rl_readiness.generation.v1` は #4018 Run A/B の [`m2-thinking-grpo.json`](../rl/m2-thinking-grpo.json) と [`rollout_vllm.py`](../rl/rollout_vllm.py) に対応する。`enable_thinking=True`、temperature `0.7`、top_p `0.8`、top_k `20`、repetition_penalty `1.0`、presence_penalty `0`、最大生成 `1024` token、コンテキスト上限 `8192` token を使う。文法制約をかけず、A1 と DB QA の `contact_a1` には `submit_contact` を提示する。映像入力の構成と chat template は RL rollout の経路に合わせる。run 単位で engine、モデルとモデルファイル digest、入力 manifest、基準 seed とプロファイル版を記録する。各問の seed は基準 seed と問 ID から決定的に導出する。
 
 標準は N=64、G=8。サンプル番号 `8g` から `8g+7` までが group `g` になり、問ごとに8群を得る。同じ回答が出たサンプルも生成順の位置を保つ。比較ではモデルごとに同じ manifest、N、生成条件、seed を使う。
