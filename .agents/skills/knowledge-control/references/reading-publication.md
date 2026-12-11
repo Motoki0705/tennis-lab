@@ -11,12 +11,42 @@
   add-paper "$PAPER_LOCATOR" --summary "$PAPER_SUMMARY"
 ```
 
+## 1回の依頼に複数の操作がある場合
+
+`--batch FILE` に登録操作の配列をJSONで渡す。`--batch -` は標準入力から同じ
+JSONを読む。各操作はサブコマンドで始まる引数の配列。前の操作が返したIDを渡す
+引数には `{"id_from": 1}`、関係の `--from` や `--to` に渡す
+`paper:<id>`・`note:<id>` には `{"endpoint_from": 1}` を使う。
+番号は操作の順序で、先頭を1とする。文字列の引数はそのまま登録CLIに渡す。
+
+```bash
+.venv/bin/python .agents/skills/knowledge-control/scripts/kg_publish_reading.py \
+  --batch "$READING_REQUEST_JSON"
+```
+
+`READING_REQUEST_JSON` の例では、新規または既存の論文カードに読書記録を追記し、
+そこにメモと関係を追加する。
+
+```json
+[
+  ["add-paper", "<確認済みの論文URLまたは書誌ID>", "--summary", "<AIが書いた要約>"],
+  ["record-reading", {"id_from": 1}, "--status", "read", "--author", "user"],
+  ["add-note", "--paper", {"id_from": 1}, "--author", "user", "--edited-by-ai", "--body", "<読書メモ>"],
+  ["add-relation", "--from", {"endpoint_from": 3}, "--to", {"endpoint_from": 1},
+   "--kind", "related", "--author", "user", "--evidence", "<関係の根拠>"]
+]
+```
+
+専用worktreeで順に全操作を実行し、変更全体を1コミット・1本のPRとして反映する。
+途中で失敗した場合は、そのworktreeに変更を残して公開前に停止する。
+
 ## 限定マージ例外
 
 この入口は `origin` の最新の `main` からメインcheckout配下の
 `.claude/worktrees/` に専用のブランチとworktreeを作る。登録CLIが返した
-1件の `knowledge/reading_library/{papers,notes,relations}/<id>.md` の
-追加または更新だけを許可する。作業差分、ステージした全差分、コミットの全差分を
+`knowledge/reading_library/{papers,notes,relations}/<id>.md` の
+追加または更新を、1リクエストにつき異なる20ファイルまで許可する。
+作業差分、ステージした全差分、コミットの全差分を
 確認し、削除、rename、symlink、実行可能ファイル、範囲外のパスを拒否する。
 `kg_validate.py --check-summary --base-ref <main SHA>` で結果を検証する。
 
@@ -44,10 +74,12 @@
 ## 結果と再送
 
 標準出力はJSON。終了値0の `merge_status` は `merged` または `unchanged`。
-`pr` はPR番号、`merge_commit` は確認したマージcommit、`record_ids` は記録のID。
+`pr` はPR番号、`merge_commit` は確認したマージcommit、`record_ids` は操作順の記録ID。
+同じ記録を複数回操作した場合は最初の1件を返す。
 新しい差分がなければ `unchanged` を返す。
 
-失敗時は終了値2と `stage`、`error`、残っている `worktree`、非公開の
+失敗時は終了値2と `stage`、`error`、操作中なら1から数えた `operation`、
+残っている `worktree`、非公開の
 `request_file`、再送用引数 `retry` を返す。コマンドの診断がある場合は、
 同じディレクトリの `failure.json` で確認できる。`merge_status: unconfirmed` の
 再送は、マージを送る前に既存PRの結果を確認する。
@@ -57,7 +89,7 @@
   --retry "$REQUEST_ID"
 ```
 
-再送では保存した入力、メモ・関係のID、作成済みのPRを再利用する。呼び出し側が
+再送では保存した操作列、メモ・関係のID、作成済みのPRを再利用する。呼び出し側が
 コマンドの開始前に再送先を確保する場合は、初回に `--request-id <32桁の小文字16進数>`
 を渡す。内容を直して登録し直す場合は、公開前に停止したことを結果で確認してから
 新しいリクエストとして呼ぶ。

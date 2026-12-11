@@ -44,6 +44,7 @@ class Repository:
             cwd=cwd or self.main,
             env={**self.env, "READING_TEST_CONTROL": control},
             text=True,
+            stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
         )
@@ -54,9 +55,10 @@ class Repository:
         control: str = "",
         expected: int = 0,
         cwd: Path | None = None,
+        input_text: str | None = None,
     ) -> dict[str, Any]:
         with self.start(*args, control=control, cwd=cwd) as process:
-            return result(process, expected)
+            return result(process, expected, input_text=input_text)
 
     def seed_change(self, path: str) -> None:
         self.git("add", "--", path)
@@ -78,9 +80,11 @@ class Repository:
         ).splitlines()
 
 
-def result(process: subprocess.Popen[str], expected: int = 0) -> dict[str, Any]:
+def result(
+    process: subprocess.Popen[str], expected: int = 0, *, input_text: str | None = None
+) -> dict[str, Any]:
     try:
-        out, err = process.communicate(timeout=25)
+        out, err = process.communicate(input_text, timeout=25)
     except subprocess.TimeoutExpired:
         process.kill()
         process.communicate()
@@ -221,6 +225,218 @@ def test_main_worktree_is_untouched_and_note_is_merged(repository: Repository) -
         "reading-library@users.noreply.github.com reading-library@users.noreply.github.com"
     )
     assert published["worktree"] is None and not published["cleanup_pending"]
+
+
+def test_batch_merges_card_reading_note_and_two_relations_in_one_pr(
+    repository: Repository,
+    tmp_path: Path,
+) -> None:
+    repo = repository
+    base = repo.git("rev-parse", "main", bare=True)
+    request = tmp_path / "reading-request.json"
+    request.write_text(
+        json.dumps(
+            [
+                [
+                    "add-paper",
+                    "10.5555/batch",
+                    "--title",
+                    "Batch Paper",
+                    "--year",
+                    "2024",
+                    "--authors",
+                    "Fixture author",
+                    "--summary",
+                    "Batch paper summary",
+                ],
+                [
+                    "record-reading",
+                    {"id_from": 1},
+                    "--status",
+                    "read",
+                    "--author",
+                    "user",
+                ],
+                [
+                    "add-note",
+                    "--paper",
+                    {"id_from": 1},
+                    "--author",
+                    "user",
+                    "--edited-by-ai",
+                    "--body",
+                    "読書のメモ",
+                ],
+                [
+                    "add-relation",
+                    "--from",
+                    {"endpoint_from": 3},
+                    "--to",
+                    {"endpoint_from": 1},
+                    "--kind",
+                    "related",
+                    "--author",
+                    "user",
+                    "--evidence",
+                    "本文を読みながら書いたメモ",
+                ],
+                [
+                    "add-relation",
+                    "--from",
+                    {"endpoint_from": 1},
+                    "--to",
+                    "issue:42",
+                    "--kind",
+                    "related",
+                    "--author",
+                    "user",
+                    "--evidence",
+                    "関連する検討事項",
+                ],
+            ]
+        )
+    )
+
+    published = repo.call("--batch", str(request))
+
+    assert published["pr"] == 1 and published["merge_status"] == "merged"
+    paper, saved_note, note_relation, issue_relation = published["record_ids"]
+    assert paper == "paper-2024-batch-paper"
+    assert note_relation != issue_relation
+    expected_paths = {
+        f"papers/{paper}.md",
+        f"notes/{saved_note}.md",
+        f"relations/{note_relation}.md",
+        f"relations/{issue_relation}.md",
+    }
+    assert set(
+        repo.git("diff", "--name-status", base, "main", bare=True).splitlines()
+    ) == {f"A\t{LIBRARY}/{path}" for path in expected_paths}
+    records = {
+        path: yaml.safe_load(
+            repo.git("show", f"main:{LIBRARY}/{path}", bare=True).split("---", 2)[1]
+        )
+        for path in expected_paths
+    }
+    assert records[f"papers/{paper}.md"]["reading"][-1] == {
+        "author": "user",
+        "status": "read",
+    }
+    assert records[f"notes/{saved_note}.md"]["papers"] == [paper]
+    assert records[f"relations/{note_relation}.md"]["from"] == {
+        "type": "note",
+        "id": saved_note,
+    }
+    assert records[f"relations/{note_relation}.md"]["to"] == {
+        "type": "paper",
+        "id": paper,
+    }
+    assert records[f"relations/{issue_relation}.md"]["from"] == {
+        "type": "paper",
+        "id": paper,
+    }
+    assert records[f"relations/{issue_relation}.md"]["to"] == {
+        "type": "issue",
+        "id": 42,
+    }
+    assert list(repo.pr_log()["prs"]) == ["1"] and len(repo.pr_log()["put"]) == 1
+
+
+@pytest.mark.parametrize(
+    ("second", "stage", "operation", "error"),
+    [
+        (
+            [
+                "record-reading",
+                "paper-2024-missing",
+                "--status",
+                "read",
+                "--author",
+                "user",
+            ],
+            "register",
+            2,
+            "register_failed",
+        ),
+        (
+            list(note("Contact reader&#64;example.test")),
+            "privacy",
+            None,
+            "email_address",
+        ),
+    ],
+)
+def test_batch_failure_leaves_all_changes_local(
+    repository: Repository,
+    second: list[str],
+    stage: str,
+    operation: int | None,
+    error: str,
+) -> None:
+    repo = repository
+    base = repo.git("rev-parse", "main", bare=True)
+
+    blocked = repo.call(
+        "--batch",
+        "-",
+        input_text=json.dumps([list(note()), second]),
+        expected=2,
+    )
+
+    assert (blocked["stage"], blocked["operation"], blocked["error"]) == (
+        stage,
+        operation,
+        error,
+    )
+    assert list((Path(blocked["worktree"]) / f"{LIBRARY}/notes").glob("*.md"))
+    assert repo.git("rev-parse", "main", bare=True) == base
+    assert repo.refs() == ["main"] and repo.pr_log()["prs"] == {}
+
+
+def test_batch_retry_keeps_generated_ids_when_regenerating(
+    repository: Repository,
+) -> None:
+    repo = repository
+    blocked = repo.call(
+        "--batch",
+        "-",
+        input_text=json.dumps([list(note()), list(note("別の観察"))]),
+        control="reject-merge",
+        expected=2,
+    )
+    assert blocked["stage"] == "merge" and blocked["pr"] == 1
+    assert len(set(blocked["record_ids"])) == 2
+    worktree = Path(blocked["worktree"])
+    paths = [f"{LIBRARY}/notes/{record_id}.md" for record_id in blocked["record_ids"]]
+    originals = {path: (worktree / path).read_text().strip() for path in paths}
+    repo.git("worktree", "remove", str(worktree))
+
+    published = repo.call(*blocked["retry"])
+
+    assert published["pr"] == 1 and published["merge_status"] == "merged"
+    assert published["record_ids"] == blocked["record_ids"]
+    assert set(repo.notes()) == set(paths)
+    assert {
+        path: repo.git("show", f"main:{path}", bare=True) for path in paths
+    } == originals
+    assert list(repo.pr_log()["prs"]) == ["1"] and len(repo.pr_log()["put"]) == 2
+
+
+def test_batch_cannot_publish_more_than_twenty_changed_files(
+    repository: Repository,
+) -> None:
+    operations = [list(note(f"Observation {number}")) for number in range(21)]
+
+    blocked = repository.call(
+        "--batch", "-", input_text=json.dumps(operations), expected=2
+    )
+
+    assert (blocked["stage"], blocked["operation"], blocked["error"]) == (
+        "scope",
+        21,
+        "too_many_changed_files",
+    )
+    assert repository.refs() == ["main"] and repository.pr_log()["prs"] == {}
 
 
 def test_local_scope_gate_rejects_registration_with_extra_file(

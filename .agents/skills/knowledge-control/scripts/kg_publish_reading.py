@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""Register one reading-library record and publish it through a scoped PR."""
+"""Publish one request's reading-library changes through a scoped PR."""
 
 from __future__ import annotations
 
@@ -11,12 +11,13 @@ import re
 import subprocess
 import sys
 import unicodedata
-from contextlib import suppress
+from contextlib import redirect_stdout, suppress
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
+from io import StringIO
 from pathlib import Path
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4, uuid5
 
 # The entry point can run from the main checkout without writing bytecode to it.
 sys.dont_write_bytecode = True
@@ -38,6 +39,7 @@ from worker_logs.safety import Guard, decoded  # noqa: E402
 
 SCRIPT_DIR = Path(".agents/skills/knowledge-control/scripts")
 LIBRARY = "knowledge/reading_library/"
+MAX_CHANGED_FILES = 20
 MAIN_REF = "refs/reading-library-publication/main"
 PRIVATE_DIR = "reading-library-publication"
 DISABLED = "reading-library-publication.disabled"
@@ -60,6 +62,7 @@ EXTRA_CREDENTIAL = re.compile(
     r"|\b(?:access_token|client_secret|x-amz-signature|signature)\s*=",
     re.IGNORECASE,
 )
+Operation = list[str | dict[str, int]]
 
 
 class PublishError(ValueError):
@@ -122,18 +125,64 @@ def public_check(path: str, data: bytes) -> None:
     check(record.meta)
 
 
-def freeze_args(args: list[str], request_id: str) -> list[str]:
-    """Keep the registration CLI's generated note/relation identity on replay."""
+def parse_operations(value: Any) -> list[Operation]:
+    if not isinstance(value, list) or not value:
+        raise PublishError("invalid_operations")
+    operations = []
+    for position, args in enumerate(value, start=1):
+        if not isinstance(args, list) or not args or not isinstance(args[0], str):
+            raise PublishError("invalid_operation")
+        operation: Operation = [args[0]]
+        for arg in args[1:]:
+            if isinstance(arg, str):
+                operation.append(arg)
+                continue
+            if not isinstance(arg, dict) or len(arg) != 1:
+                raise PublishError("invalid_operation_argument")
+            reference, source = next(iter(arg.items()))
+            if (
+                reference not in {"id_from", "endpoint_from"}
+                or type(source) is not int
+                or not 1 <= source < position
+            ):
+                raise PublishError("invalid_operation_reference")
+            operation.append({reference: source})
+        operations.append(operation)
+    return operations
+
+
+def resolve_arguments(operation: Operation, recorded: list[str]) -> list[str]:
+    args = []
+    for arg in operation:
+        if isinstance(arg, str):
+            args.append(arg)
+            continue
+        reference, source = next(iter(arg.items()))
+        path = Path(recorded[source - 1])
+        if reference == "endpoint_from":
+            kind = path.parent.name.removesuffix("s")
+            require(kind in {"paper", "note"}, "invalid_endpoint_reference")
+            args.append(f"{kind}:{path.stem}")
+        else:
+            args.append(path.stem)
+    return args
+
+
+def freeze_args(args: list[str], identity: str, recorded_at: str) -> list[str]:
+    """Keep generated note/relation identities and timestamps on replay."""
     try:
-        parsed = reading_parser().parse_args(args)
+        with redirect_stdout(StringIO()):
+            parsed = reading_parser().parse_args(args)
     except ValueError as exc:
         raise PublishError("invalid_registration_arguments", str(exc)) from None
+    except SystemExit:
+        raise PublishError("invalid_registration_arguments") from None
     defaults = []
     if parsed.command in {"add-note", "add-relation"} and parsed.id is None:
         kind = parsed.command.removeprefix("add-")
-        defaults.append(f"--id={kind}-{request_id}")
+        defaults.append(f"--id={kind}-{identity}")
     if parsed.command == "add-note" and parsed.recorded_at is None:
-        defaults.append(datetime.now(UTC).strftime("--recorded-at=%Y-%m-%dT%H:%M:%SZ"))
+        defaults.append(f"--recorded-at={recorded_at}")
     return [args[0], *defaults, *args[1:]]
 
 
@@ -141,8 +190,8 @@ def freeze_args(args: list[str], request_id: str) -> list[str]:
 class Candidate:
     base: str
     head: str
-    path: str
-    status: str
+    paths: list[str]
+    changes: dict[str, str]
     checkout: str
 
 
@@ -159,6 +208,7 @@ class Publisher:
             PYTHONDONTWRITEBYTECODE="1",
         )
         self.stage = "repository"
+        self.operation: int | None = None
         self.state: dict[str, Any] = {}
         self.common: Path | None = None
         self.journal: Path | None = None
@@ -265,24 +315,31 @@ class Publisher:
             "status",
             "--porcelain=v1",
             "-z",
+            "--no-renames",
             "--untracked-files=all",
             "--ignore-submodules=none",
             cwd=tree,
         )
 
     @staticmethod
-    def change_status(raw: bytes, path: str) -> str:
-        parts = raw.split(b"\0")
-        require(parts[1:] == [path.encode(), b""], "unsafe_diff")
-        old_mode, new_mode, _before, _after, status = parts[0].split()
-        change = {b"A": "added", b"M": "modified"}.get(status)
-        if (
-            change is None
-            or new_mode != b"100644"
-            or old_mode != (b":000000" if change == "added" else b":100644")
-        ):
-            raise PublishError("unsafe_file_type")
-        return change
+    def checked_changes(raw: bytes) -> dict[str, str]:
+        *entries, tail = raw.split(b"\0")
+        require(tail == b"" and len(entries) % 2 == 0, "unsafe_diff")
+        require(len(entries) // 2 <= MAX_CHANGED_FILES, "too_many_changed_files")
+        changes: dict[str, str] = {}
+        for header, filename in zip(entries[::2], entries[1::2], strict=True):
+            path = record_path(filename.decode())
+            old_mode, new_mode, _before, _after, status = header.split()
+            change = {b"A": "added", b"M": "modified"}.get(status)
+            if (
+                change is None
+                or new_mode != b"100644"
+                or old_mode != (b":000000" if change == "added" else b":100644")
+            ):
+                raise PublishError("unsafe_file_type")
+            require(path not in changes, "unsafe_diff")
+            changes[path] = change
+        return changes
 
     def validate(self, tree: Path, base: str) -> None:
         self.stage = "validate"
@@ -296,6 +353,65 @@ class Publisher:
             ],
             cwd=tree,
         )
+
+    def register(self, tree: Path) -> tuple[list[str], dict[str, str]]:
+        paths: list[str] = []
+        changes: dict[str, str] = {}
+        self.stage = "register"
+        operations = parse_operations(self.state["operations"])
+        for position, operation in enumerate(operations, start=1):
+            self.stage = "register"
+            self.operation = position
+            identity = (
+                self.request_id
+                if position == 1
+                else uuid5(UUID(self.request_id), str(position)).hex
+            )
+            args = freeze_args(
+                resolve_arguments(operation, paths), identity, self.state["recorded_at"]
+            )
+            result = journal.decode(
+                self.run(
+                    [sys.executable, str(SCRIPT_DIR / "kg_reading.py"), *args],
+                    cwd=tree,
+                )
+            )
+            self.stage = "scope"
+            path = record_path("knowledge/" + result["path"])
+            require(
+                result.get("ok") is True and result.get("id") == Path(path).stem,
+                "registration_mismatch",
+            )
+            paths.append(path)
+            action = result.get("action")
+            if action == "unchanged":
+                continue
+            change = {"created": "added", "updated": "modified"}.get(action)
+            if change is None:
+                raise PublishError("registration_mismatch")
+            # A later reading event can update a card added by an earlier operation.
+            changes.setdefault(path, change)
+            require(len(changes) <= MAX_CHANGED_FILES, "too_many_changed_files")
+        self.operation = None
+        prefixes = {"added": b"?? ", "modified": b" M "}
+        expected = {
+            prefixes[change] + path.encode() for path, change in changes.items()
+        }
+        *dirty, tail = self.dirty(tree).split(b"\0")
+        require(
+            tail == b"" and len(dirty) == len(expected) and set(dirty) == expected,
+            "unsafe_diff",
+        )
+        return paths, changes
+
+    @staticmethod
+    def worktree_contents(tree: Path, paths: list[str]) -> dict[str, bytes]:
+        contents = {}
+        for path in dict.fromkeys(paths):
+            target = tree / path
+            require(target.is_file() and target.resolve() == target, "unsafe_file_type")
+            contents[path] = target.read_bytes()
+        return contents
 
     def prepare(self, base: str) -> Candidate:
         self.stage = "worktree"
@@ -317,47 +433,27 @@ class Publisher:
             base,
         )
         tree.chmod(0o700)
-        self.stage = "register"
-        result = journal.decode(
-            self.run(
-                [
-                    sys.executable,
-                    str(SCRIPT_DIR / "kg_reading.py"),
-                    *self.state["arguments"],
-                ],
-                cwd=tree,
-            )
-        )
-
-        self.stage = "scope"
-        path = record_path("knowledge/" + result["path"])
-        action = result.get("action")
-        require(
-            result.get("ok") is True and result.get("id") == Path(path).stem,
-            "registration_mismatch",
-        )
-        expected_status = {"created": b"?? ", "updated": b" M ", "unchanged": b""}.get(
-            action
-        )
-        require(expected_status is not None, "registration_mismatch")
-        require(
-            self.dirty(tree)
-            == (expected_status + path.encode() + b"\0" if expected_status else b""),
-            "unsafe_diff",
-        )
-        target = tree / path
-        require(target.is_file() and target.resolve() == target, "unsafe_file_type")
-        data = target.read_bytes()
+        paths, changes = self.register(tree)
+        contents = self.worktree_contents(tree, paths)
         self.validate(tree, base)
         self.stage = "privacy"
-        public_check(path, data)
-        head, status = base, "unchanged"
-        if action != "unchanged":
+        for path, data in contents.items():
+            public_check(path, data)
+        head = base
+        if changes:
             self.stage = "commit"
-            self.git("add", "--", path, cwd=tree)
-            status = self.change_status(self.changes("--cached", base, cwd=tree), path)
+            self.git("add", "--", *changes, cwd=tree)
             require(
-                self.git("show", f":{path}", cwd=tree) == data, "staged_content_changed"
+                self.checked_changes(self.changes("--cached", base, cwd=tree))
+                == changes,
+                "unsafe_diff",
+            )
+            require(
+                all(
+                    self.git("show", f":{path}", cwd=tree) == contents[path]
+                    for path in changes
+                ),
+                "staged_content_changed",
             )
             # Only the scoped, validated index is committed. Author metadata is
             # fixed so local Git identity cannot disclose a personal address.
@@ -378,7 +474,7 @@ class Publisher:
                 .strip()
             )
             self.git("update-ref", "HEAD", head, base, cwd=tree)
-        candidate = Candidate(base, head, path, status, name)
+        candidate = Candidate(base, head, paths, changes, name)
         self.state["candidate"] = asdict(candidate)
         self.save()
         return candidate
@@ -387,15 +483,16 @@ class Publisher:
         self, candidate: Candidate, *, revalidate: bool = False
     ) -> None:
         self.stage = "scope"
-        path = record_path(candidate.path)
+        paths = [record_path(path) for path in candidate.paths]
+        require(bool(paths) and set(candidate.changes) <= set(paths), "unsafe_diff")
         base, head = sha(candidate.base), sha(candidate.head)
-        if candidate.status == "unchanged":
+        if not candidate.changes:
             require(base == head, "unexpected_commit_parent")
         else:
             parents = self.git("rev-list", "-1", "--parents", head).decode().split()
             require(parents == [head, base], "unexpected_commit_parent")
             require(
-                self.change_status(self.changes(base, head), path) == candidate.status,
+                self.checked_changes(self.changes(base, head)) == candidate.changes,
                 "unsafe_diff",
             )
             identity = self.git("show", "-s", "--format=%an <%ae>%n%cn <%ce>%n%B", head)
@@ -403,16 +500,20 @@ class Publisher:
                 identity.decode().strip().splitlines() == [PUBLISHER, PUBLISHER, TITLE],
                 "commit_identity_changed",
             )
-        data = self.git("show", f"{head}:{path}")
         self.stage = "privacy"
-        public_check(path, data)
+        contents = {
+            path: self.git("show", f"{head}:{path}") for path in dict.fromkeys(paths)
+        }
+        for path, data in contents.items():
+            public_check(path, data)
         if revalidate:
+            self.stage = "scope"
             tree = self.checkout(candidate.checkout)
             require(
                 (tree / ".git").is_file()
                 and self.git("rev-parse", "HEAD", cwd=tree).decode().strip() == head
                 and not self.dirty(tree)
-                and (tree / path).read_bytes() == data,
+                and self.worktree_contents(tree, paths) == contents,
                 "worktree_changed",
             )
             self.validate(tree, base)
@@ -569,7 +670,7 @@ class Publisher:
             self.state["cleanup_pending"] = True
             self.save()
 
-    def publish(self, arguments: list[str], *, retry: bool) -> None:
+    def publish(self, operations: list[Operation], *, retry: bool) -> None:
         assert self.journal is not None
         with journal.locked(self.journal.parent.parent / "publish.json"):
             self.stage = "request"
@@ -585,7 +686,8 @@ class Publisher:
                     "version": 1,
                     "repo": self.repository(),
                     "marker": uuid4().hex,
-                    "arguments": freeze_args(arguments, self.request_id),
+                    "operations": operations,
+                    "recorded_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
                 }
                 self.save()
             repo = self.repository()
@@ -628,7 +730,7 @@ class Publisher:
                 if candidate is None or not reused:
                     candidate = self.prepare(main)
                 self.verify_candidate(candidate, revalidate=reused)
-                if candidate.status == "unchanged":
+                if not candidate.changes:
                     self.finish(candidate, "unchanged")
                     return
                 number = self.put_pr(candidate, remote)
@@ -637,11 +739,13 @@ class Publisher:
                     read_pr_at_head(self.gh.get, number, {candidate.head}), candidate
                 )
                 files = self.gh.files(number)
+                observed = {
+                    file["filename"]: file["status"]
+                    for file in files
+                    if "previous_filename" not in file
+                }
                 require(
-                    len(files) == 1
-                    and files[0]["filename"] == candidate.path
-                    and files[0]["status"] == candidate.status
-                    and "previous_filename" not in files[0],
+                    len(observed) == len(files) and observed == candidate.changes,
                     "pr_diff_mismatch",
                 )
                 self.stage = "fetch"
@@ -658,7 +762,16 @@ class Publisher:
 
     def result(self, error: str | None = None) -> dict[str, Any]:
         candidate = self.state.get("candidate")
-        path = candidate.get("path") if isinstance(candidate, dict) else None
+        paths = candidate.get("paths") if isinstance(candidate, dict) else None
+        record_ids = (
+            list(
+                dict.fromkeys(
+                    Path(path).stem for path in paths if isinstance(path, str)
+                )
+            )
+            if isinstance(paths, list)
+            else []
+        )
         worktree = self.state.get("worktree")
         saved = self.journal is not None and self.journal.is_file()
         merge_status = self.state.get("completed", "not_sent")
@@ -669,11 +782,12 @@ class Publisher:
         return {
             "ok": error is None,
             "stage": self.stage if error else "complete",
+            "operation": self.operation if error else None,
             "error": error,
             "pr": self.state.get("pr"),
             "merge_status": merge_status,
             "merge_commit": self.state.get("merge_commit"),
-            "record_ids": [Path(path).stem] if isinstance(path, str) else [],
+            "record_ids": record_ids,
             "request_id": self.request_id,
             "branch": self.branch,
             "worktree": str(self.worktrees / worktree)
@@ -698,6 +812,11 @@ def main() -> int:
         help="reserve an ID before starting (32 lowercase hex characters)",
     )
     parser.add_argument(
+        "--batch",
+        metavar="FILE",
+        help="read a JSON array of argument lists (use - for stdin)",
+    )
+    parser.add_argument(
         "registration",
         nargs=argparse.REMAINDER,
         help="kg_reading.py subcommand and arguments",
@@ -710,10 +829,29 @@ def main() -> int:
         )
         require(bool(REQUEST_ID.fullmatch(request_id)), "invalid_request_id")
         require(
-            bool(args.registration) != bool(args.retry),
-            "registration_or_retry_required",
+            sum(
+                (
+                    bool(args.registration),
+                    args.batch is not None,
+                    args.retry is not None,
+                )
+            )
+            == 1,
+            "registration_batch_or_retry_required",
         )
-    except ValueError as exc:
+        operations: list[Operation] = []
+        if args.batch is not None:
+            raw = (
+                sys.stdin.read()
+                if args.batch == "-"
+                else Path(args.batch).read_text(encoding="utf-8")
+            )
+            operations = parse_operations(
+                json.loads(raw, object_pairs_hook=journal.unique)
+            )
+        elif args.registration:
+            operations = parse_operations([args.registration])
+    except (OSError, ValueError) as exc:
         print(
             json.dumps(
                 {"ok": False, "stage": "arguments", "error": str(exc)},
@@ -725,7 +863,7 @@ def main() -> int:
     publisher = Publisher(request_id)
     try:
         publisher.setup()
-        publisher.publish(args.registration, retry=args.retry is not None)
+        publisher.publish(operations, retry=args.retry is not None)
     except KeyboardInterrupt:
         print(json.dumps(publisher.result("interrupted"), ensure_ascii=False))
         return 130
