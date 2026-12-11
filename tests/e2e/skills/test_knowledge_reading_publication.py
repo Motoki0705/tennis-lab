@@ -250,14 +250,17 @@ def test_batch_merges_card_reading_note_and_two_relations_in_one_pr(
     repo = repository
     base = repo.git("rev-parse", "main", bare=True)
     request = tmp_path / "reading-request.json"
+    note_body = "小さいバッチでは、学習が速くなったように見えた。"
     request.write_text(
         json.dumps(
             [
                 [
                     "add-paper",
                     "10.5555/batch",
+                    "--id",
+                    "paper-2024-latent-mix",
                     "--title",
-                    "Batch Paper",
+                    "A Controlled Comparison of Latent Feature Mixtures across Batch Sizes",
                     "--year",
                     "2024",
                     "--authors",
@@ -272,6 +275,10 @@ def test_batch_merges_card_reading_note_and_two_relations_in_one_pr(
                     "read",
                     "--author",
                     "user",
+                    "--date",
+                    "2026-12-04",
+                    "--method",
+                    "full",
                 ],
                 [
                     "add-note",
@@ -281,20 +288,20 @@ def test_batch_merges_card_reading_note_and_two_relations_in_one_pr(
                     "user",
                     "--edited-by-ai",
                     "--body",
-                    "読書のメモ",
+                    note_body,
                 ],
                 [
                     "add-relation",
                     "--from",
                     {"endpoint_from": 3},
                     "--to",
-                    {"endpoint_from": 1},
+                    f"paper:{PAPER}",
                     "--kind",
                     "related",
                     "--author",
-                    "user",
+                    "ai",
                     "--evidence",
-                    "本文を読みながら書いたメモ",
+                    "会話で、以前の論文の手法をこの実験の比較対象にしたと確認した。",
                 ],
                 [
                     "add-relation",
@@ -305,7 +312,7 @@ def test_batch_merges_card_reading_note_and_two_relations_in_one_pr(
                     "--kind",
                     "related",
                     "--author",
-                    "user",
+                    "ai",
                     "--evidence",
                     "関連する検討事項",
                 ],
@@ -317,7 +324,7 @@ def test_batch_merges_card_reading_note_and_two_relations_in_one_pr(
 
     assert published["pr"] == 1 and published["merge_status"] == "merged"
     paper, saved_note, note_relation, issue_relation = published["record_ids"]
-    assert paper == "paper-2024-batch-paper"
+    assert paper == "paper-2024-latent-mix"
     assert note_relation != issue_relation
     expected_paths = {
         f"papers/{paper}.md",
@@ -337,15 +344,19 @@ def test_batch_merges_card_reading_note_and_two_relations_in_one_pr(
     assert records[f"papers/{paper}.md"]["reading"][-1] == {
         "author": "user",
         "status": "read",
+        "date": "2026-12-04",
+        "method": "full",
     }
-    assert records[f"notes/{saved_note}.md"]["papers"] == [paper]
+    saved = records[f"notes/{saved_note}.md"]
+    assert (saved["papers"], saved["author"], saved["edited_by_ai"]) == ([paper], "user", True)
+    assert repo.git("show", f"main:{LIBRARY}/notes/{saved_note}.md", bare=True).split("---", 2)[2].strip() == note_body
     assert records[f"relations/{note_relation}.md"]["from"] == {
         "type": "note",
         "id": saved_note,
     }
     assert records[f"relations/{note_relation}.md"]["to"] == {
         "type": "paper",
-        "id": paper,
+        "id": PAPER,
     }
     assert records[f"relations/{issue_relation}.md"]["from"] == {
         "type": "paper",
@@ -355,6 +366,8 @@ def test_batch_merges_card_reading_note_and_two_relations_in_one_pr(
         "type": "issue",
         "id": 42,
     }
+    assert all(records[f"relations/{identity}.md"]["author"] == "ai" for identity in (note_relation, issue_relation))
+    assert repo.git("rev-parse", "main", bare=True) == published["merge_commit"]
     assert list(repo.pr_log()["prs"]) == ["1"] and len(repo.pr_log()["put"]) == 1
 
 

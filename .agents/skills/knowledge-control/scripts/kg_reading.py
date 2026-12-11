@@ -126,16 +126,38 @@ def _source_ids(url: str | None) -> dict[str, str]:
     return {} if "url" in ids else ids
 
 
+PAPER_SLUG_LENGTH = 30
+TITLE_FILLER = {
+    "a", "an", "and", "as", "at", "by", "empirical", "evaluation", "for", "from", "in",
+    "method", "of", "on", "or", "study", "the", "to", "toward", "towards", "using", "with",
+}
+
+
 def _paper_id(title: str, year: int, ids: dict[str, str], papers: dict[str, Node]) -> str:
-    slug = unicodedata.normalize("NFKD", title).encode("ascii", "ignore").decode().lower()
-    slug = "-".join(re.findall(r"[a-z0-9]+", slug)[:10])[:100].rstrip("-")
+    ascii_title = unicodedata.normalize("NFKD", title).encode("ascii", "ignore").decode().lower()
+    words = re.findall(r"[a-z0-9]+", ascii_title)
+    heading, colon, _ = ascii_title.partition(":")
+    name_words = re.findall(r"[a-z0-9]+", heading)
+    name = "-".join(name_words)
+    if colon and 1 <= len(name_words) <= 4 and len(name) <= PAPER_SLUG_LENGTH:
+        slug = name
+    else:
+        keywords = [word for word in words if word not in TITLE_FILLER] or words
+        selected: list[str] = []
+        for word in keywords:
+            if len("-".join([*selected, word])) <= PAPER_SLUG_LENGTH:
+                selected.append(word)
+            if len(selected) == 4:
+                break
+        slug = "-".join(selected) or (keywords[0][:PAPER_SLUG_LENGTH] if keywords else "")
     if not slug:
         slug = citation_id(initial_identity_key(ids)).removeprefix("cite-")
-    prefix = f"paper-{year}-{slug}"
-    identity = prefix
+    prefix = f"paper-{year}-"
+    identity = prefix + slug
     serial = 2
     while identity in papers:
-        identity = f"{prefix}-{serial}"
+        suffix = f"-{serial}"
+        identity = prefix + slug[:PAPER_SLUG_LENGTH - len(suffix)].rstrip("-") + suffix
         serial += 1
     return identity
 

@@ -6,11 +6,13 @@
 
 `knowledge/reading_library/` に論文、メモ、関係を1件1ファイルで置く。tennis-lab のタスクを持たない論文も登録できる。Git で公開されるため、メモ本文も公開を前提に書く。論文本文は一次資料URLで閲覧する。
 
-各ファイルは YAML frontmatter を先頭に持つ通常の Markdown。ファイル名は `<id>.md`。各文書は `id`、`type`（下記）、整数の `schema_version: 1` を持つ。種類ごとの必要・任意フィールドを検査し、YAML の重複キー・alias、添付、symlink を拒否する。登録は [knowledge-control の入力例](../../.agents/skills/knowledge-control/references/record.md#related-paper) を参照。
+各ファイルは YAML frontmatter を先頭に持つ通常の Markdown。ファイル名は `<id>.md`。各文書は `id`、`type`（下記）、整数の `schema_version: 1` を持つ。種類ごとの必要・任意フィールドを検査し、YAML の重複キー・alias、添付、symlink を拒否する。書き込みは [会話からの登録](../../.agents/skills/reading-library/SKILL.md#論文やメモを登録する) と [研究での採録](../../.agents/skills/knowledge-control/references/record.md#related-paper) を参照。
 
 ### 論文カード
 
 `papers/paper-YYYY-slug.md` に `type: paper` として保存する。ID の年は1000〜9999で、slugは小文字英数字をハイフンでつなぐ。ノードと `registry/deployments.yaml` の `papers` はこのIDを参照する。
+
+新規カードの自動 ID は、題名のコロン前に短い名前があればそれを使い、そうでなければ題名の語から slug を作る。slug は最大30文字で、同じ年の衝突を区別する連番もこの長さに含める。
 
 | キー | 内容 |
 |---|---|

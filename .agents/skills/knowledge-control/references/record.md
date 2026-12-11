@@ -104,10 +104,11 @@ $PY "$SKILL/kg_new.py" --type group --task "$TASK" --id "$GROUP_ID" --title "$GR
 
 ## Related paper
 
-Register the paper the user requests with an AI-written summary. Pass a DOI,
-arXiv ID or primary paper URL as the positional input. The CLI fills missing
-bibliography. Use `--adopt "$TASK=$PAPER_REASON"` once per task when recording
-research adoption.
+For a user's reading record or note, use the [conversation registration procedure](../../reading-library/SKILL.md#論文やメモを登録する).
+For a research adoption, [search the library first](../SKILL.md#look-up-literature), then use
+the registration CLI as part of the research change. Pass a DOI, arXiv ID or primary paper URL
+and an AI-written summary for a new card. The CLI fills missing bibliography.
+Use `--adopt "$TASK=$PAPER_REASON"` once per task to record why the paper was adopted.
 
 ```bash
 $PY "$SKILL/kg_reading.py" add-paper "$PAPER_LOCATOR" --summary "$PAPER_SUMMARY"
@@ -143,6 +144,7 @@ backlinks. Keep temporary full-text downloads outside the library.
 
 ## Citation exploration
 
+Check the [reading library](../SKILL.md#look-up-literature) for the starting paper and known references before external retrieval.
 Run the independent exploration CLI with one or more roles and a maximum depth.
 It reuses the [citation storage contract](../../../../knowledge/docs/papers-and-citations.md#引用探索文書の仕様)
 and saves the results in `citation_map/`. Depth 0 records only the root; depth 1

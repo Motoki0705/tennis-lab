@@ -9,7 +9,7 @@
 |---|---|
 | タスクの現状・採用中の構成・次の実験 | [研究サマリー](summary.md) |
 | 実験一覧・知識グラフ・論文と保存済み引用探索 | [Web UI の起動と操作](webui/README.md) |
-| 論文の書誌・要約・読書記録・採録理由 | [読書ライブラリ](reading_library/papers/) |
+| 論文の書誌・要約・読書記録・採録理由 | [読書ライブラリ](reading_library/papers/)・[検索 CLI](docs/reading-search.md) |
 | 複数の実験をまとめた結果 | [レポート一覧](reports/)。実 RGB SLCS の教師・学習結果・採否は [結果レポート](reports/slcs-real-rgb.md) |
 | 以前の判断の経緯 | [凍結した summary](history/summary-2026-11-05.md) |
 
@@ -22,7 +22,7 @@ CLI で実験を探すときは、`kg_query.py` の `find` で候補を絞り、
 |---|---|
 | queue、Colab、過去ログ、手動実験の記録と修正 | [実験の記録・修正](../.agents/skills/knowledge-control/SKILL.md#record-or-correct-evidence) |
 | 研究ごとの作業記録（`research/<slug>/`） | [research-sessionの研究記録](../.agents/skills/research-session/references/records.md) |
-| 論文の登録・採録 | [論文の登録](../.agents/skills/knowledge-control/references/record.md#related-paper) |
+| 論文の登録・採録 | [会話からの登録](../.agents/skills/reading-library/SKILL.md#論文やメモを登録する)・[研究での採録](../.agents/skills/knowledge-control/references/record.md#related-paper) |
 | 引用探索の実行・再開 | [引用探索の手順](../.agents/skills/knowledge-control/references/record.md#citation-exploration) |
 | 現在の判断や標準 pipeline の checkpoint の更新 | [変更の完了手順](../.agents/skills/knowledge-control/SKILL.md#complete-a-knowledge-change) |
 | run 成果物の保管・承認済みの削除 | [保存基準と削除記録](docs/artifacts-and-maintenance.md) |

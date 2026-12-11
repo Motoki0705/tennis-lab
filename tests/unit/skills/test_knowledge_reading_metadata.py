@@ -100,6 +100,40 @@ def test_cli_resolves_a_second_locator_and_keeps_the_same_card(
     assert data["summaries"] == ["First summary", "Second summary"]
 
 
+@pytest.mark.parametrize(("title", "expected"), [
+    ("An Empirical Evaluation of Multiview Pose Transfer with Uncalibrated Cameras", "multiview-pose-transfer"),
+    ("DeepPoseX: Studying Several Ways to Transfer Poses between Uncalibrated Views", "deepposex"),
+])
+def test_cli_creates_short_ids_for_long_titles(
+    cli: Any, capsys: pytest.CaptureFixture[str], title: str, expected: str,
+) -> None:
+    assert cli.main([
+        "add-paper", "10.5555/slug", "--title", title, "--year", "2024", "--authors", "Fixture Author",
+        "--summary", "A paper with a long title.",
+    ], fetch=lambda *_: pytest.fail("verified bibliography should not require a network lookup")) == 0
+    identity = json.loads(capsys.readouterr().out)["id"]
+    assert identity == f"paper-2024-{expected}"
+    assert len(identity.removeprefix("paper-2024-")) <= 30
+
+
+def test_cli_resolves_same_year_slug_collisions_within_length_budget(
+    cli: Any, capsys: pytest.CaptureFixture[str],
+) -> None:
+    def register(doi: str, subtitle: str) -> str:
+        assert cli.main([
+            "add-paper", doi, "--title", "Differentiable Motion Tracking: " + subtitle,
+            "--year", "2024", "--authors", "Fixture Author", "--summary", "A paper about tracking.",
+        ], fetch=lambda *_: pytest.fail("verified bibliography should not require a network lookup")) == 0
+        return str(json.loads(capsys.readouterr().out)["id"])
+
+    assert register("10.5555/first", "A") == "paper-2024-differentiable-motion-tracking"
+    second = register("10.5555/second", "B")
+    third = register("10.5555/third", "C")
+    assert second == "paper-2024-differentiable-motion-tracki-2"
+    assert third == "paper-2024-differentiable-motion-tracki-3"
+    assert register("10.5555/second", "B") == second
+
+
 def test_cli_rejects_a_landing_page_without_a_paper_id(
     cli: Any, tmp_path: Path, capsys: pytest.CaptureFixture[str],
 ) -> None:
