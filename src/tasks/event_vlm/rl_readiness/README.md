@@ -56,7 +56,7 @@ pilot は事前固定した A1 64問、DB QA 48問（各問種4問）の部分�
 参照の `Question` JSONL は生成時の固定入力から [`Question.from_a1` / `Question.from_db_qa`](grading.py) で作る。`source` とクラスタ ID は A1 が候補の出典とクリップ、DB QA が `db_qa` と `match_point_key` を使う。Python の公開入口は [`evaluate_run`](evaluate.py) で、同じ参照問と照合済み manifest digest を渡す。
 
 ```bash
-.venv/bin/python -m src.tasks.event_vlm.rl_readiness.score_cli \
+.venv/bin/python -m scripts.analysis.event_vlm_rl_readiness score \
   --run-dir "$GENERATION" --questions "$QUESTIONS_JSONL" \
   --manifest-sha256 "$MANIFEST_SHA256" --output-dir "$SCORED"
 ```

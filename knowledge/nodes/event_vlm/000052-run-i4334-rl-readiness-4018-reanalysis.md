@@ -116,4 +116,4 @@ repo ルートで実行する。入力は meiji-ia の保存済みデータを�
 bash knowledge/runs/run-i4334-rl-readiness-4018-reanalysis/repro.sh outputs/rl-readiness-4334-repro
 ```
 
-取得済みの `source` ディレクトリは `python -m src.tasks.event_vlm.rl_readiness.reanalyze_4018 --source-root ... --output ...` から再利用できる。保存側の run・rollout・plan・updates・val samples・summary の SHA-256 は [学習入力 JSON](../../runs/run-i4334-rl-readiness-4018-reanalysis/train-inputs.json) と val 指標 JSON に記録した。
+取得済みの `source` ディレクトリは `.venv/bin/python -m scripts.analysis.event_vlm_rl_readiness reanalyze-4018 --source-root ... --output ...` から再利用できる。保存側の run・rollout・plan・updates・val samples・summary の SHA-256 は [学習入力 JSON](../../runs/run-i4334-rl-readiness-4018-reanalysis/train-inputs.json) と val 指標 JSON に記録した。

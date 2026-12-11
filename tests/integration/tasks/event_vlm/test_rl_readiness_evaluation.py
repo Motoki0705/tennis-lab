@@ -5,6 +5,7 @@ from typing import Any
 
 import pytest
 
+from scripts.analysis.event_vlm_rl_readiness import main
 from src.tasks.event_vlm.db_qa.schema import AnswerSpec
 from src.tasks.event_vlm.rl_readiness.aggregation import (
     Bootstrap,
@@ -163,6 +164,44 @@ def _entropy_artifact(root: Path, rows: list[dict[str, Any]]) -> Path:
         encoding="utf-8",
     )
     return entropy
+
+
+def test_score_command_writes_joined_metrics_and_scored_completions(
+    tmp_path: Path,
+) -> None:
+    questions, rows = _run_data(tmp_path)
+    entropy = _entropy_artifact(tmp_path, rows)
+    roster = write_jsonl(
+        tmp_path / "questions.jsonl", [q.model_dump(mode="json") for q in questions]
+    )
+    output = tmp_path / "scored"
+    main(
+        [
+            "score",
+            "--run-dir",
+            str(tmp_path),
+            "--questions",
+            str(roster),
+            "--manifest-sha256",
+            SHA,
+            "--entropy-dir",
+            str(entropy),
+            "--output-dir",
+            str(output),
+        ]
+    )
+    summary = json.loads((output / "summary.json").read_bytes())
+    scored_bytes = (output / "scored_completions.jsonl").read_bytes()
+    assert len(scored_bytes.splitlines()) == 24
+    assert (
+        summary["scored_completions_sha256"] == hashlib.sha256(scored_bytes).hexdigest()
+    )
+    assert (
+        summary["scoring_questions_sha256"]
+        == hashlib.sha256(roster.read_bytes()).hexdigest()
+    )
+    assert summary["entropy_request"]["entropy_version"] == "synthetic.v1"
+    assert summary["overall"]["scores"]["a1_subtype"]["pass@1"]["value"] == 0.5
 
 
 def test_saved_run_preserves_grading_denominators_and_joins_entropy(

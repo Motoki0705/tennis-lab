@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import json
 import random
 from collections import Counter, defaultdict
@@ -17,7 +16,6 @@ from src.tasks.event_vlm.rl.config import GrpoConfig
 from src.tasks.event_vlm.rl.dataset import load_mixed_prompt_sources
 from src.tasks.event_vlm.sft.release import Release
 from src.utils.inference_benchmark_inputs import read_pinned_json
-from src.utils.io import write_json_atomic
 
 from .aggregation import Bootstrap, QuestionMetrics, summarize, summarize_question
 from .grading import Question, grade_completion, grade_text
@@ -290,17 +288,8 @@ def _val_report(
     }
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--source-root",
-        required=True,
-        type=Path,
-        help="Local copy of the relevant files under eval-3585",
-    )
-    parser.add_argument("--output", required=True, type=Path)
-    args = parser.parse_args()
-    root = args.source_root
+def reanalyze_4018(root: Path) -> dict[str, Any]:
+    """Score the preserved artifacts and verify them against the original logs."""
     start = perf_counter()
     release = Release.load(
         root / "data/val/event-vlm-sft-v1", root / "data/val", VAL_MANIFEST_SHA256
@@ -309,14 +298,9 @@ def main() -> None:
         row.candidate.candidate_id: Question.from_a1(row)
         for row in release.evaluation("val")
     }
-    report = {
+    return {
         "schema_version": "event_vlm.rl_readiness.reanalysis_4018.v1",
         "train": {name: _train_report(root, name) for name in TRAIN_RUNS},
         "val": {name: _val_report(root, name, questions) for name in VAL_RUNS},
         "elapsed_cpu_wall_seconds": perf_counter() - start,
     }
-    write_json_atomic(args.output, report)
-
-
-if __name__ == "__main__":
-    main()
