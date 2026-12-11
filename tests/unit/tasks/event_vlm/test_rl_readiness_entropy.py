@@ -1,22 +1,35 @@
 from collections.abc import Sequence
+from hashlib import sha256
 from pathlib import Path
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 import torch
 from torch import Tensor
 
+from src.tasks.event_vlm.db_qa.bundle import (
+    load_bundled_video_payloads,
+    pack_db_qa_media_bundle,
+)
 from src.tasks.event_vlm.rl_readiness.entropy import (
     completion_hidden_states,
     summarize_completion,
     verify_prompt_tokens,
 )
+from src.tasks.event_vlm.rl_readiness.entropy_inputs import DbQaPrompts
 from src.tasks.event_vlm.rl_readiness.entropy_run import read_completions, save_entropy
 from src.tasks.event_vlm.rl_readiness.records import (
     CompletionRecord,
     EntropyRunRequest,
     TokenEntropyRecord,
     iter_jsonl,
+)
+from src.utils.io import write_json_atomic
+from tests.unit.tasks.event_vlm.test_mixed_sft import (
+    _make_db_qa_record,
+    _write_color_mp4,
+    _write_qa_records,
 )
 
 
@@ -152,7 +165,7 @@ def test_resume_reuses_saved_rows_and_repairs_a_torn_line(tmp_path: Path) -> Non
         return [_entropy_record(row) for row in pending], None
 
     def run(resume: bool, source_digest: str = digest) -> dict:
-        return save_entropy(
+        result: dict = save_entropy(
             output=output,
             groups=groups,
             request=EntropyRunRequest(
@@ -163,6 +176,7 @@ def test_resume_reuses_saved_rows_and_repairs_a_torn_line(tmp_path: Path) -> Non
             measurements=dict,
             resume=resume,
         )
+        return result
 
     with pytest.raises(RuntimeError, match="interrupted"):
         run(False)
@@ -191,3 +205,44 @@ def test_saved_completions_require_unique_sample_indices(tmp_path: Path) -> None
     path.write_text((_completion("q1", 0).model_dump_json() + "\n") * 2)
     with pytest.raises(ValueError, match="Missing or duplicate completions"):
         read_completions(path, n_samples=2)
+
+
+def test_entropy_uses_the_pinned_v1_val_bundle(tmp_path: Path) -> None:
+    row = _make_db_qa_record(split="val", cameras=1)
+    val = tmp_path / "val.jsonl"
+    _write_qa_records(val, [row])
+    records_digest = sha256(val.read_bytes()).hexdigest()
+    raw = tmp_path / "raw"
+    _write_color_mp4(raw / "cam0.mp4", [(50, 100, 150)] * 12)
+    bundle = tmp_path / "bundle"
+    packed = pack_db_qa_media_bundle([row], raw, bundle, allowed_splits=("val",))
+    (expected,) = load_bundled_video_payloads(row, bundle, packed)
+    entry = packed["entries"][row.variant_id]
+    del entry["record_sha256"], entry["frame_contract_sha256"]
+    manifest = {
+        "schema_version": "event_vlm.db_qa_media_bundle.v1",
+        "allowed_splits": ["val"],
+        "unique_variants": 1,
+        "entries": {row.variant_id: entry},
+    }
+    path = bundle / "manifest.json"
+    write_json_atomic(path, manifest)
+    digest = sha256(path.read_bytes()).hexdigest()
+
+    def load(bundle_digest: str) -> DbQaPrompts:
+        return DbQaPrompts.load(
+            val, bundle, records_sha256=records_digest, bundle_sha256=bundle_digest
+        )
+
+    prompts = load(digest)
+    (video,) = prompts.videos(prompts.rows[row.question_id])
+    np.testing.assert_array_equal(video.frames, expected.frames)
+    assert video.indices == (0, 3, 6)
+    assert video.fps == 10
+
+    entry["num_frames"] += 1
+    write_json_atomic(path, manifest)
+    with pytest.raises(ValueError, match="SHA-256 mismatch"):
+        load(digest)
+    with pytest.raises(ValueError, match="bundle video metadata differs"):
+        load(sha256(path.read_bytes()).hexdigest())
