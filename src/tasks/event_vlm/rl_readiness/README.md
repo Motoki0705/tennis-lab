@@ -53,17 +53,66 @@ pilot は事前固定した A1 64問、DB QA 48問（各問種4問）の部分�
 
 子Cの `entropy.jsonl` は `(task, split, question_id, sample_index)` と `total`、`reasoning`、`answer` の `sum_nats`、`mean_nats`、`token_count` を持つ。`entropy_request.json` の `completions_sha256` と `entropy_version` を検証する。`event_vlm.rl_readiness.m2_vocab_entropy.v1` では、返却された stop token を含む全生成位置を集計し、思考部と回答部の件数の和を全体と照合する。token 数0の区間は平均への寄与なし。token entropy は全問の `diagnostics` と採点モードごとの `scores` に表示し、各モードの質問・クラスタで区間を算出する。sidecar が省略された run の token entropy は未測定。
 
-## 保存済み run の採点
+## 実行と再開
+
+生成、[token entropy](ENTROPY.md)、採点を1回で実行する。
+
+```bash
+.venv/bin/python -m src.tasks.event_vlm.rl_readiness run \
+  --subset pilot --dataset "$A1_RELEASE" --inputs "$VAL_INPUTS" \
+  --db-qa-jsonl "$DB_QA_VAL_JSONL" --db-qa-bundle "$DB_QA_VAL_BUNDLE" \
+  --cache "$HF_CACHE" --output "$EVALUATION"
+```
+
+`generation/`、`entropy/`、`scored/` に順に成果物を保存する。別々のプロセスで実行するので、
+entropy の開始前に vLLM が GPU メモリを解放する。vLLM が別環境なら `--generation-python`
+にその仮想環境の Python を指定する。各工程のプロセス経過時間と終了値は
+`pipeline_metrics.json` に保存する。`--checkpoint` と旧重み用の
+`--expected-model-files-sha256` は生成・entropy の両方に適用する。
+
+中断後は同じ引数と出力先で `run` を再実行する。確定済みの生成・entropy の行と採点結果を
+照合し、欠けた部分を処理する。Drive を指定した場合は各工程の完了後に同期する。
+
+### meiji-ia
+
+[LSF の投入手順](../../../../.agents/skills/tennis-meiji-ia/references/jobs.md#投入)に従い、
+環境のビルド入力に合う完全 commit SHA を指定する。投入直前に `nvidia-smi` と
+`bjobs -u all -q gpu` で空きを確認する。workload は #4335・#4336 が照合した
+`/hpc_share/$USER/eval-3585` の val 資産と環境を参照する。
+
+```bash
+scripts=.agents/skills/tennis-meiji-ia/scripts/remote
+workload=src/tasks/event_vlm/rl_readiness/meiji_ia.sh
+bash "$scripts/submit.sh" --session "$session" --issue "$issue" --provider codex \
+  --commit "$commit" --cpus 1 --mem 64G --gpu-wait 0s --wall-minutes "$minutes" \
+  --outputs outputs/event_vlm/rl-readiness/"$experiment" \
+  -- bash "$scripts/run_with_outputs.sh" bash "$workload" --subset pilot
+```
+
+混合 SFT は workload に
+`--checkpoint "/hpc_share/$USER/eval-3585/preparation/mixed-3696/merged/$epoch"` を渡す。
+`ready.json` の `model_files_sha256` はベースとマージ済み重みを合わせた評価時の照合値で、
+生成後の `generation/run_request.json` と比較できる。事前にディレクトリ単体を固定するときは、
+[統合重みの照合手順](../evaluation/README.md#merged-checkpoints) で算出した値を
+`--expected-model-files-sha256` に渡す。
+中断したジョブの終端を確認し、[復旧手順](../../../../.agents/skills/tennis-meiji-ia/references/recovery.md)
+に従って同じ commit・引数で `submit.sh` に `--resume-of "$previous_run_id"` を付ける。
+workload は `bash "$workload" --restore "$previous_results" --subset pilot` の形で実行する。
+`previous_results` に旧 run の `result-files/` を指定すると、工程途中の保存済み行も
+再利用できる。サーバーの出力が失われた場合は、照合済みの工程が入った Drive の
+rclone URI を指定する。
+
+### 保存済み run の採点
 
 [`evaluate_run`](evaluate.py) と CLI は生成時の manifest ファイル、A1 release、DB QA val JSONL を受け取る。生成 run の `manifest_sha256` から val manifest、A1 release manifest と val 例、DB QA val JSONL まで SHA-256 を照合し、生成時の subset から参照問を組み立てる。`source` とクラスタ ID は A1 が候補の出典とクリップ、DB QA が `db_qa` と `match_point_key` を使う。
 
 ```bash
-.venv/bin/python -m scripts.analysis.event_vlm_rl_readiness score \
+.venv/bin/python -m src.tasks.event_vlm.rl_readiness score \
   --run-dir "$GENERATION" --manifest "$VAL_MANIFEST" \
   --a1-dataset "$A1_RELEASE" --db-qa-jsonl "$DB_QA_VAL_JSONL" \
   --output-dir "$SCORED"
 ```
 
-entropy を結合する場合は `--entropy-dir` を渡す。版・入力 digest・各指標を `summary.json` に、問とサンプル番号に対応する正誤・正規化カテゴリ・失敗・報酬内訳を `scored_completions.jsonl` に保存する。
+entropy を結合する場合は `--entropy-dir` を渡す。版・入力 digest・各指標を `summary.json` に、問とサンプル番号に対応する正誤・正規化カテゴリ・失敗・報酬内訳を `scored_completions.jsonl` に保存する。同じ入力で再開するには `--resume` を渡す。
 
 Greedy accuracy は決定的に1生成した正答率。#3696 や #4018 の旧 pass@16 / pass@8 は N と生成条件を記録して探索的比較に使う。#4018 のテキストのみの保存サンプルでは終了理由・打ち切り・生成 token 数・階層報酬による zero-var を評価できないため `null` とする。学習 rollout の N=8 は各ラウンドの訓練方策と入力順で観測した値であり、held-out val の尺度と併記する際には分割と方策を記す。有限ラベルでは大きな k で正答到達が飽和し得る。pass@64 とエントロピーは正答の安定性および報酬信号と併せて読む。

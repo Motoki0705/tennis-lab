@@ -5,6 +5,7 @@ import io
 import json
 import random
 import sys
+from dataclasses import replace
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from typing import Any, Self
@@ -20,7 +21,6 @@ from src.tasks.event_vlm.db_qa.bundle import (
 )
 from src.tasks.event_vlm.db_qa.legacy_bundle import read_v1_jpegs
 from src.tasks.event_vlm.db_qa.schema import AnswerSpec
-from src.tasks.event_vlm.evaluation import __main__ as evaluation_cli
 from src.tasks.event_vlm.evaluation.inference import candidate_seed
 from src.tasks.event_vlm.evaluation.model_files import (
     MERGED_CHECKPOINT_METADATA,
@@ -32,7 +32,13 @@ from src.tasks.event_vlm.rl.dataset import MixedPromptSources
 from src.tasks.event_vlm.rl.provenance import RoundPrompt
 from src.tasks.event_vlm.rl.rollout_generation import RolloutSampling
 from src.tasks.event_vlm.rl_readiness import __main__ as cli
-from src.tasks.event_vlm.rl_readiness import entropy_run, generation, manifest, profile
+from src.tasks.event_vlm.rl_readiness import (
+    entropy_run,
+    generation,
+    generation_run,
+    manifest,
+    profile,
+)
 from src.tasks.event_vlm.rl_readiness.manifest import Question, ValInputs
 from src.tasks.event_vlm.rl_readiness.records import (
     GROUP_SIZE,
@@ -60,6 +66,7 @@ class FakeVllm:
     def __init__(self, **opts: Any) -> None:
         assert opts["generation_config"] == "auto"
         assert opts["max_model_len"] == 8192
+        self.pending: list[SimpleNamespace] = []
         self.llm_engine = SimpleNamespace(
             vllm_config=SimpleNamespace(
                 cache_config=SimpleNamespace(
@@ -85,7 +92,7 @@ class FakeMemory:
 
 @pytest.fixture
 def fake_vllm(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
-    state = SimpleNamespace(calls=[], fail_index=None)
+    state = SimpleNamespace(calls=[], fail_index=None, dispatched_batch_sizes=[])
 
     def chat(
         llm: FakeVllm, messages: list[Any], **kwargs: Any
@@ -115,12 +122,30 @@ def fake_vllm(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
             for _ in messages
         ]
 
+    def enqueue_chat(llm: FakeVllm, messages: list[Any], **kwargs: Any) -> list[str]:
+        (output,) = chat(llm, messages, **kwargs)
+        request_id = str(len(state.calls))
+        output.request_id = request_id
+        llm.pending.append(output)
+        return [f"{request_id}-a4b9c12f"]
+
+    def wait_for_completion(llm: FakeVllm, *, use_tqdm: bool) -> list[SimpleNamespace]:
+        assert not use_tqdm
+        state.dispatched_batch_sizes.append(len(llm.pending))
+        out = list(reversed(llm.pending))
+        llm.pending.clear()
+        return out
+
     def module(name: str, **attrs: Any) -> None:
         fake = ModuleType(name)
         fake.__dict__.update(attrs)
         monkeypatch.setitem(sys.modules, name, fake)
 
     monkeypatch.setattr(FakeVllm, "chat", chat, raising=False)
+    monkeypatch.setattr(FakeVllm, "enqueue_chat", enqueue_chat, raising=False)
+    monkeypatch.setattr(
+        FakeVllm, "wait_for_completion", wait_for_completion, raising=False
+    )
     module("vllm", LLM=FakeVllm, SamplingParams=dict)
     module("vllm.lora.request", LoRARequest=object)
     module(
@@ -183,7 +208,13 @@ def inputs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ValInputs:
     return val
 
 
-def _args(tmp_path: Path, output: str = "run", subset: str = "smoke") -> list[str]:
+def _args(
+    tmp_path: Path,
+    output: str = "run",
+    subset: str = "smoke",
+    *,
+    batch_size: int = 1,
+) -> list[str]:
     return [
         "generate",
         "--dataset",
@@ -200,6 +231,8 @@ def _args(tmp_path: Path, output: str = "run", subset: str = "smoke") -> list[st
         str(tmp_path / output),
         "--subset",
         subset,
+        "--question-batch-size",
+        str(batch_size),
     ]
 
 
@@ -400,6 +433,71 @@ def test_resume_keeps_request_seeds_and_writes_every_sample_once(
     (snapshot / "weights.safetensors").write_bytes(b"changed weights")
     with pytest.raises(ValueError, match="run_request.json differs"):
         cli.main(args)
+
+
+def test_batched_generation_preserves_mixed_templates_seeds_and_output_order(
+    tmp_path: Path, inputs: ValInputs, fake_vllm: SimpleNamespace
+) -> None:
+    cli.main(_args(tmp_path, "serial", "pilot"))
+    serial_calls = fake_vllm.calls[:]
+    fake_vllm.calls.clear()
+    cli.main(_args(tmp_path, "batched", "pilot", batch_size=4))
+    assert fake_vllm.dispatched_batch_sizes == [3]
+    assert fake_vllm.calls == serial_calls
+    assert "tools" in fake_vllm.calls[1][1] and "tools" not in fake_vllm.calls[2][1]
+    assert (tmp_path / "batched/completions.jsonl").read_bytes() == (
+        tmp_path / "serial/completions.jsonl"
+    ).read_bytes()
+    request = json.loads((tmp_path / "batched/run_request.json").read_bytes())
+    assert request["question_batch_size"] == 4 and request["samples_per_question"] == 64
+
+
+def test_resume_discards_rows_written_before_batched_checkpoint(
+    tmp_path: Path,
+    inputs: ValInputs,
+    fake_vllm: SimpleNamespace,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    extra = replace(inputs.questions[-1], question_id="last-plain-qa")
+    roster = (*inputs.questions, extra)
+    monkeypatch.setattr(
+        generation, "load_val_inputs", lambda **_: replace(inputs, questions=roster)
+    )
+    cli.main(_args(tmp_path, "serial", "pilot"))
+    expected = (tmp_path / "serial/completions.jsonl").read_bytes()
+    fake_vllm.calls.clear()
+    interrupted = True
+
+    def save(path: Path, payload: dict[str, Any]) -> None:
+        if (
+            interrupted
+            and path.name == "run_stats.json"
+            and payload["completions"] == 256
+        ):
+            raise OSError("interrupted after writing rows")
+        write_json_atomic(path, payload)
+
+    monkeypatch.setattr(generation_run, "write_json_atomic", save)
+    args = _args(tmp_path, subset="pilot", batch_size=2)
+    with pytest.raises(OSError, match="interrupted after writing rows"):
+        cli.main(args)
+    raw = tmp_path / "run/completions.jsonl"
+    assert raw.read_bytes() == expected
+    assert (
+        json.loads((tmp_path / "run/run_stats.json").read_bytes())["completions"] == 128
+    )
+    committed = b"".join(expected.splitlines(keepends=True)[:128])
+    raw.write_bytes(committed + b"uncommitted row\n" + b'{"question_id":')
+
+    interrupted = False
+    cli.main(args)
+    assert raw.read_bytes() == expected
+    assert fake_vllm.dispatched_batch_sizes == [2, 2, 2]
+    assert [params["sampling_params"]["seed"] for _, params in fake_vllm.calls] == [
+        candidate_seed(0, question.question_id) for question in (*roster, *roster[2:])
+    ]
+    with pytest.raises(ValueError, match="run_request.json differs"):
+        cli.main([*args, "--question-batch-size", "1"])
 
 
 @pytest.mark.parametrize("damage", ["duplicate", "hole", "missing_tail"])
@@ -614,15 +712,15 @@ def test_entropy_accepts_the_pin_used_to_generate_with_legacy_weights(
         *checkpoint_args,
     ]
     with pytest.raises(ValueError, match="missing base model metadata"):
-        evaluation_cli.main(args)
+        cli.main(args)
     with pytest.raises(ReachedModel):
-        evaluation_cli.main([*args, *pin_args])
+        cli.main([*args, *pin_args])
     weights.write_bytes(b"different merged weights")
     with pytest.raises(
         ValueError, match="Merged checkpoint model files SHA-256 mismatch"
     ):
-        evaluation_cli.main([*args, *pin_args])
+        cli.main([*args, *pin_args])
     with pytest.raises(ValueError, match="^Model files SHA-256 mismatch"):
-        evaluation_cli.main(
+        cli.main(
             [*args, "--expected-model-files-sha256", directory_files_sha256(merged)]
         )

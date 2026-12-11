@@ -113,7 +113,7 @@ def completion_entropies(
     *,
     position_chunk_size: int,
     vocab_chunk_size: int,
-    verify_direct: bool,
+    verify_direct_index: int | None,
 ) -> Iterator[tuple[list[float], float | None]]:
     """Project the causal output positions and optionally check a dense reference."""
     if any(
@@ -122,7 +122,9 @@ def completion_entropies(
         for token in tokens
     ):
         raise ValueError("Completion token ID falls outside the model vocabulary")
-    for hidden in completion_hidden_states(model, prompt, completions):
+    for index, hidden in enumerate(
+        completion_hidden_states(model, prompt, completions)
+    ):
         entropy = full_vocab_entropy(
             hidden,
             model.lm_head,
@@ -130,7 +132,7 @@ def completion_entropies(
             vocab_chunk_size=vocab_chunk_size,
         )
         max_error = None
-        if verify_direct:
+        if index == verify_direct_index:
             probabilities = model.lm_head(hidden).float().softmax(dim=-1)
             direct = torch.special.entr(probabilities).sum(dim=-1)
             max_error = (

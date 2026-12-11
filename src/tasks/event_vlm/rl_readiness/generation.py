@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from importlib.metadata import version
@@ -37,11 +37,13 @@ from .profile import (
     A1_CAMERA_SEED,
     A1_MAX_CAMERAS,
     A1_MIN_CAMERAS,
+    DEFAULT_QUESTION_BATCH_SIZE,
     DEFAULT_SEED,
     ENABLE_THINKING,
     MAX_LENGTH,
     MAX_NUM_BATCHED_TOKENS,
     MAX_NUM_SEQS,
+    MAX_QUESTION_BATCH_SIZE,
     MODEL,
     SAMPLING,
 )
@@ -118,9 +120,7 @@ class VllmBackend:
     kv_cache: dict[str, Any]
     generation_seconds: float = 0.0
 
-    def generate(
-        self, question: Question, *, n: int, seed: int
-    ) -> list[CompletionRecord]:
+    def _chat_request(self, question: Question, *, n: int, seed: int) -> dict[str, Any]:
         content, videos = self.inputs.prompt(question)
         messages = rollout_messages(content, videos)
         options = rollout_template_options(
@@ -129,16 +129,50 @@ class VllmBackend:
             use_tool=uses_contact_tool(content),
             contact_template=self.contact_template,
         )
-        params = self.sampling_params(**SAMPLING.kwargs(n=n, seed=seed))
-        started = monotonic()
-        (output,) = self.llm.chat(
-            [messages],
-            sampling_params=params,
+        return {
+            "messages": [messages],
+            "sampling_params": self.sampling_params(**SAMPLING.kwargs(n=n, seed=seed)),
             **ROLLOUT_CHAT_KWARGS,
             **options,
-        )
+        }
+
+    def generate(
+        self, questions: Sequence[tuple[Question, int]], *, n: int
+    ) -> list[list[CompletionRecord]]:
+        if len(questions) == 1:
+            ((question, seed),) = questions
+            request = self._chat_request(question, n=n, seed=seed)
+            started = monotonic()
+            (output,) = self.llm.chat(**request)
+            self.generation_seconds += monotonic() - started
+            return [_records(question, output, n=n)]
+
+        request_ids = []
+        for question, seed in questions:
+            request = self._chat_request(question, n=n, seed=seed)
+            started = monotonic()
+            (internal_id,) = self.llm.enqueue_chat(**request)
+            self.generation_seconds += monotonic() - started
+            # vLLM 0.34 adds a uniqueness suffix to the offline request ID.
+            # RequestOutput uses the original numeric ID.
+            request_ids.append(internal_id.partition("-")[0])
+        started = monotonic()
+        outputs = self.llm.wait_for_completion(use_tqdm=False)
         self.generation_seconds += monotonic() - started
-        return _records(question, output, n=n)
+        by_id = {output.request_id: output for output in outputs}
+        if (
+            len(by_id) != len(questions)
+            or len(outputs) != len(by_id)
+            or by_id.keys() != set(request_ids)
+        ):
+            raise ValueError(
+                f"Expected vLLM request IDs {request_ids}, got "
+                f"{[output.request_id for output in outputs]}"
+            )
+        return [
+            _records(question, by_id[request_id], n=n)
+            for (question, _), request_id in zip(questions, request_ids, strict=True)
+        ]
 
     def measurements(self) -> dict[str, Any]:
         peak, unavailable = self.memory.observed_peak()
@@ -164,7 +198,7 @@ def _open_backend(
     VIDEO_LOADER_REGISTRY.register(VIDEO_LOADER)(PresampledVideoLoader)
     started = monotonic()
     with GpuMemory() as memory:
-        llm = LLM(**llm_kwargs)
+        llm = LLM(disable_log_stats=False, **llm_kwargs)
         yield VllmBackend(
             inputs,
             llm,
@@ -188,11 +222,19 @@ def generate(
     subset: Subset,
     split: str = "val",
     seed: int = DEFAULT_SEED,
+    question_batch_size: int = DEFAULT_QUESTION_BATCH_SIZE,
     checkpoint: Path | None = None,
     expected_model_files_sha256: str | None = None,
 ) -> dict[str, Any]:
     if type(seed) is not int or seed < 0:
         raise ValueError("The base seed must be a non-negative integer")
+    if (
+        type(question_batch_size) is not int
+        or not 1 <= question_batch_size <= MAX_QUESTION_BATCH_SIZE
+    ):
+        raise ValueError(
+            f"Question batch size must be between 1 and {MAX_QUESTION_BATCH_SIZE}"
+        )
     if subset == "smoke" and checkpoint is not None:
         raise ValueError("The v1 smoke uses the untrained M2 snapshot")
     inputs = load_val_inputs(
@@ -266,10 +308,13 @@ def generate(
             if key not in {"model", "tokenizer"}
         },
     }
+    if question_batch_size > 1:
+        request["question_batch_size"] = question_batch_size
     stats: dict[str, Any] = save_generation_run(
         output=output,
         questions=inputs.questions,
         request=RunRequest.model_validate(request),
+        question_batch_size=question_batch_size,
         backend=lambda: _open_backend(inputs, llm_kwargs, template),
     )
     return stats

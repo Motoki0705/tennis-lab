@@ -36,5 +36,5 @@ tar -cf - -- "${files[@]}" | gzip -1
 REMOTE
 tar -xzf "$archive" -C "$work_dir/source"
 CUDA_VISIBLE_DEVICES='' OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
-  .venv/bin/python -m scripts.analysis.event_vlm_rl_readiness reanalyze-4018 \
+  .venv/bin/python -m src.tasks.event_vlm.rl_readiness reanalyze-4018 \
   --source-root "$work_dir/source" --output "$work_dir/report.json"

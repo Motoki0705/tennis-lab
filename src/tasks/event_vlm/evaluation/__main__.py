@@ -134,42 +134,6 @@ PATH_BOUNDARY = NonHydraPathBoundary(
             allow_role_root=True,
         ),
         BoundaryPathField(
-            "generation_dir",
-            PathRole.ARTIFACT,
-            PathDirection.INPUT,
-            PathKind.DIRECTORY,
-            required=False,
-            must_exist=True,
-            allow_role_root=True,
-        ),
-        BoundaryPathField(
-            "entropy_manifest",
-            PathRole.ARTIFACT,
-            PathDirection.INPUT,
-            PathKind.FILE,
-            required=False,
-            must_exist=True,
-            allow_role_root=True,
-        ),
-        BoundaryPathField(
-            "db_qa_jsonl",
-            PathRole.ARTIFACT,
-            PathDirection.INPUT,
-            PathKind.FILE,
-            required=False,
-            must_exist=True,
-            allow_role_root=True,
-        ),
-        BoundaryPathField(
-            "db_qa_bundle",
-            PathRole.ARTIFACT,
-            PathDirection.INPUT,
-            PathKind.DIRECTORY,
-            required=False,
-            must_exist=True,
-            allow_role_root=True,
-        ),
-        BoundaryPathField(
             "output",
             PathRole.OUTPUT,
             PathDirection.OUTPUT,
@@ -485,34 +449,6 @@ def _run(args: argparse.Namespace) -> None:
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    entropy = commands.add_parser(
-        "token-entropy", help="measure M2 entropy on saved val completions"
-    )
-    entropy.add_argument("--generation-dir", type=_project_path, required=True)
-    entropy.add_argument(
-        "--manifest", dest="entropy_manifest", type=_project_path, required=True
-    )
-    entropy.add_argument("--dataset", type=_project_path, required=True)
-    entropy.add_argument("--inputs", type=_project_path, required=True)
-    entropy.add_argument("--db-qa-jsonl", type=_project_path, required=True)
-    entropy.add_argument("--db-qa-bundle", type=_project_path, required=True)
-    entropy.add_argument("--cache", type=_project_path, required=True)
-    entropy.add_argument("--checkpoint", type=_project_path)
-    entropy.add_argument(
-        "--expected-model-files-sha256",
-        help="Pin the file set of a merged checkpoint without base model metadata",
-    )
-    entropy.add_argument(
-        "--output", dest="output_dir", type=_project_path, required=True
-    )
-    entropy.add_argument("--position-chunk-size", type=int, default=32)
-    entropy.add_argument("--vocab-chunk-size", type=int, default=32768)
-    entropy.add_argument(
-        "--verify-direct",
-        action="store_true",
-        help="also project each completion without chunking",
-    )
-    entropy.add_argument("--resume", action="store_true")
     run = commands.add_parser("run")
     run.add_argument("--split", default="val", choices=("val",))
     run.add_argument("--dataset", type=_project_path, required=True)
@@ -602,27 +538,7 @@ def main(argv: list[str] | None = None) -> None:
         parser.error(str(exc))
     vars(args).update({name: paths.declared(name).path for name in paths})
 
-    if args.command == "token-entropy":
-        from ..rl_readiness.entropy_run import evaluate_saved_entropy
-
-        stats = evaluate_saved_entropy(
-            generation_dir=args.generation_dir,
-            manifest_path=args.entropy_manifest,
-            dataset=args.dataset,
-            inputs_root=args.inputs,
-            db_qa_jsonl=args.db_qa_jsonl,
-            db_qa_bundle=args.db_qa_bundle,
-            cache=args.cache,
-            checkpoint=args.checkpoint,
-            expected_model_files_sha256=args.expected_model_files_sha256,
-            output=args.output_dir,
-            position_chunk_size=args.position_chunk_size,
-            vocab_chunk_size=args.vocab_chunk_size,
-            verify_direct=args.verify_direct,
-            resume=args.resume,
-        )
-        print(json.dumps(stats, ensure_ascii=False))
-    elif args.command == "run":
+    if args.command == "run":
         _run(args)
     elif args.command == "rescore":
         if args.raw == args.output:

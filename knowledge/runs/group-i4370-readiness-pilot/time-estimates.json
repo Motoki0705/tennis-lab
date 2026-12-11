@@ -1,0 +1,781 @@
+{
+  "schema_version": 1,
+  "split": "val",
+  "pilot_questions": {
+    "a1": 64,
+    "db_qa": 48
+  },
+  "full_questions": {
+    "a1": 848,
+    "db_qa": 419
+  },
+  "samples_per_question": 64,
+  "manifest_sha256": "3afa4d5f679a308a9ccf939654a2a5ec553c057c22eb6854e04837a208401c36",
+  "pilot_question_ids_sha256": "28ff995d5c7d28951ff79121b3f00c2e706e1d2cdff90d5b55554e47bf4fc6b4",
+  "full_question_ids_sha256": "23d7e235dbc92a01a567e1788acbcde5d65a88ffe8792cc867613a00b41ed77a",
+  "time_unit": "seconds",
+  "workers": 1,
+  "gpu": "NVIDIA A100 80GB PCIe",
+  "sensitivity": {
+    "low": {
+      "output_length": "within-stratum p10",
+      "relative_throughput": 1.2,
+      "entropy_prepare": "fixed"
+    },
+    "point": {
+      "output_length": "within-stratum mean",
+      "relative_throughput": 1.0,
+      "entropy_prepare": "fixed"
+    },
+    "high": {
+      "output_length": "within-stratum p90",
+      "relative_throughput": 0.8,
+      "entropy_prepare": "query-scaled"
+    }
+  },
+  "models": {
+    "pilot-m2-batch2": {
+      "run": "run-i4370-m2-readiness-pilot-batch2",
+      "model_files_sha256": "8a380278d0e2dd4ed030869add6de07df161a4b77275a533b29ac488fc878f45",
+      "pilot_summary_sha256": "a6df39b1f071e41a285aac17ede9ee69155a1173fcea6040c6b06e68251ca3ec",
+      "pilot_phase_seconds": {
+        "generation": 1701.3533175420016,
+        "entropy": 1137.1918392609805,
+        "scoring": 10.409840640844777
+      },
+      "pilot_time_components": {
+        "generation_fixed": 71.31231754200155,
+        "generation_io": 76.1360000000002,
+        "generation_engine": 1553.905,
+        "entropy_model_load": 6.964776094071567,
+        "entropy_prepare": 12.600497868144885,
+        "entropy_active": 1117.626565298764
+      },
+      "pilot_generated_tokens": 7269633,
+      "pilot_truncated_completions": 6918,
+      "strata": [
+        {
+          "task": "a1",
+          "stratum": "oracle_gt",
+          "full_questions": 111,
+          "pilot_questions": 10,
+          "mean_tokens": 1023.73125,
+          "p10_tokens": 1023.73125,
+          "p90_tokens": 1024.0
+        },
+        {
+          "task": "a1",
+          "stratum": "upstream_pred",
+          "full_questions": 129,
+          "pilot_questions": 11,
+          "mean_tokens": 1022.3678977272727,
+          "p10_tokens": 1021.640625,
+          "p90_tokens": 1024.0
+        },
+        {
+          "task": "a1",
+          "stratum": "web_annotation",
+          "full_questions": 608,
+          "pilot_questions": 43,
+          "mean_tokens": 1007.8888081395348,
+          "p10_tokens": 986.825,
+          "p90_tokens": 1021.465625
+        },
+        {
+          "task": "db_qa",
+          "stratum": "bounce_within_fixed_window",
+          "full_questions": 27,
+          "pilot_questions": 4,
+          "mean_tokens": 1013.72265625,
+          "p10_tokens": 1005.0109375,
+          "p90_tokens": 1021.91875
+        },
+        {
+          "task": "db_qa",
+          "stratum": "contact_classification",
+          "full_questions": 109,
+          "pilot_questions": 4,
+          "mean_tokens": 976.203125,
+          "p10_tokens": 890.98125,
+          "p90_tokens": 1024.0
+        },
+        {
+          "task": "db_qa",
+          "stratum": "interval_shot_count",
+          "full_questions": 10,
+          "pilot_questions": 4,
+          "mean_tokens": 1024,
+          "p10_tokens": 1024.0,
+          "p90_tokens": 1024.0
+        },
+        {
+          "task": "db_qa",
+          "stratum": "landing_line_call",
+          "full_questions": 33,
+          "pilot_questions": 4,
+          "mean_tokens": 1016.9609375,
+          "p10_tokens": 1010.64375,
+          "p90_tokens": 1023.503125
+        },
+        {
+          "task": "db_qa",
+          "stratum": "net_split_time_comparison",
+          "full_questions": 39,
+          "pilot_questions": 4,
+          "mean_tokens": 1022.7578125,
+          "p10_tokens": 1020.521875,
+          "p90_tokens": 1024.0
+        },
+        {
+          "task": "db_qa",
+          "stratum": "net_zone_player_count",
+          "full_questions": 55,
+          "pilot_questions": 4,
+          "mean_tokens": 1024,
+          "p10_tokens": 1024.0,
+          "p90_tokens": 1024.0
+        },
+        {
+          "task": "db_qa",
+          "stratum": "point_terminal_cause",
+          "full_questions": 10,
+          "pilot_questions": 4,
+          "mean_tokens": 1022.8828125,
+          "p10_tokens": 1020.871875,
+          "p90_tokens": 1024.0
+        },
+        {
+          "task": "db_qa",
+          "stratum": "point_winner_side",
+          "full_questions": 11,
+          "pilot_questions": 4,
+          "mean_tokens": 1024,
+          "p10_tokens": 1024.0,
+          "p90_tokens": 1024.0
+        },
+        {
+          "task": "db_qa",
+          "stratum": "same_player_pair_comparison",
+          "full_questions": 32,
+          "pilot_questions": 4,
+          "mean_tokens": 1023.8828125,
+          "p10_tokens": 1023.671875,
+          "p90_tokens": 1024.0
+        },
+        {
+          "task": "db_qa",
+          "stratum": "serve_result",
+          "full_questions": 15,
+          "pilot_questions": 4,
+          "mean_tokens": 1012.48828125,
+          "p10_tokens": 1000.7140625,
+          "p90_tokens": 1022.659375
+        },
+        {
+          "task": "db_qa",
+          "stratum": "shot_course",
+          "full_questions": 38,
+          "pilot_questions": 4,
+          "mean_tokens": 1006.4609375,
+          "p10_tokens": 980.59375,
+          "p90_tokens": 1022.978125
+        },
+        {
+          "task": "db_qa",
+          "stratum": "shot_to_bounce_duration",
+          "full_questions": 40,
+          "pilot_questions": 4,
+          "mean_tokens": 1024,
+          "p10_tokens": 1024.0,
+          "p90_tokens": 1024.0
+        }
+      ],
+      "full_projection": {
+        "point": {
+          "tokens": 81967990.96596193,
+          "generation": 18453.495063780167,
+          "entropy": 12621.24739570456,
+          "scoring": 117.76132224955654,
+          "total": 31192.50378173428
+        },
+        "low": {
+          "tokens": 80437936.0,
+          "generation": 15260.801308094047,
+          "entropy": 10324.942694826264,
+          "scoring": 117.76132224955654,
+          "total": 25703.50532516987
+        },
+        "high": {
+          "tokens": 82927076.39999999,
+          "generation": 23089.977719055114,
+          "entropy": 16085.921680284486,
+          "scoring": 117.76132224955654,
+          "total": 39293.660721589156
+        }
+      }
+    },
+    "epoch-01": {
+      "run": "run-i4370-mixed-sft-epoch-01-readiness-pilot",
+      "model_files_sha256": "4aa7d1ace631b8c09560e5f4c3ee0efc4ceedb5710967c7de1ec71c7b47ee913",
+      "pilot_summary_sha256": "e80b75afb9c168f805975b2ea8dce6725fa85fb0fa9ee56115224e238f89d24e",
+      "pilot_phase_seconds": {
+        "generation": 1619.2680068009067,
+        "entropy": 1078.3813415309414,
+        "scoring": 11.428963721962646
+      },
+      "pilot_time_components": {
+        "generation_fixed": 94.57700680090684,
+        "generation_io": 74.19199999999978,
+        "generation_engine": 1450.499,
+        "entropy_model_load": 5.912829373963177,
+        "entropy_prepare": 29.46716515510343,
+        "entropy_active": 1043.0013470018748
+      },
+      "pilot_generated_tokens": 6508590,
+      "pilot_truncated_completions": 5286,
+      "strata": [
+        {
+          "task": "a1",
+          "stratum": "oracle_gt",
+          "full_questions": 111,
+          "pilot_questions": 10,
+          "mean_tokens": 922.8640625,
+          "p10_tokens": 644.475,
+          "p90_tokens": 1015.8375
+        },
+        {
+          "task": "a1",
+          "stratum": "upstream_pred",
+          "full_questions": 129,
+          "pilot_questions": 11,
+          "mean_tokens": 933.3181818181819,
+          "p10_tokens": 682.5,
+          "p90_tokens": 1020.421875
+        },
+        {
+          "task": "a1",
+          "stratum": "web_annotation",
+          "full_questions": 608,
+          "pilot_questions": 43,
+          "mean_tokens": 798.7180232558139,
+          "p10_tokens": 628.503125,
+          "p90_tokens": 940.5125
+        },
+        {
+          "task": "db_qa",
+          "stratum": "bounce_within_fixed_window",
+          "full_questions": 27,
+          "pilot_questions": 4,
+          "mean_tokens": 976.515625,
+          "p10_tokens": 954.25,
+          "p90_tokens": 995.83125
+        },
+        {
+          "task": "db_qa",
+          "stratum": "contact_classification",
+          "full_questions": 109,
+          "pilot_questions": 4,
+          "mean_tokens": 987.49609375,
+          "p10_tokens": 955.9828125,
+          "p90_tokens": 1016.6875
+        },
+        {
+          "task": "db_qa",
+          "stratum": "interval_shot_count",
+          "full_questions": 10,
+          "pilot_questions": 4,
+          "mean_tokens": 1019.98046875,
+          "p10_tokens": 1014.38125,
+          "p90_tokens": 1023.6578125
+        },
+        {
+          "task": "db_qa",
+          "stratum": "landing_line_call",
+          "full_questions": 33,
+          "pilot_questions": 4,
+          "mean_tokens": 966.96875,
+          "p10_tokens": 933.8640625,
+          "p90_tokens": 997.3546875
+        },
+        {
+          "task": "db_qa",
+          "stratum": "net_split_time_comparison",
+          "full_questions": 39,
+          "pilot_questions": 4,
+          "mean_tokens": 1017.8984375,
+          "p10_tokens": 1014.159375,
+          "p90_tokens": 1022.425
+        },
+        {
+          "task": "db_qa",
+          "stratum": "net_zone_player_count",
+          "full_questions": 55,
+          "pilot_questions": 4,
+          "mean_tokens": 1003.125,
+          "p10_tokens": 996.8734375,
+          "p90_tokens": 1009.8578125
+        },
+        {
+          "task": "db_qa",
+          "stratum": "point_terminal_cause",
+          "full_questions": 10,
+          "pilot_questions": 4,
+          "mean_tokens": 1007.47265625,
+          "p10_tokens": 992.60625,
+          "p90_tokens": 1017.6671875
+        },
+        {
+          "task": "db_qa",
+          "stratum": "point_winner_side",
+          "full_questions": 11,
+          "pilot_questions": 4,
+          "mean_tokens": 1014.3046875,
+          "p10_tokens": 1008.3859375,
+          "p90_tokens": 1021.5109375
+        },
+        {
+          "task": "db_qa",
+          "stratum": "same_player_pair_comparison",
+          "full_questions": 32,
+          "pilot_questions": 4,
+          "mean_tokens": 1011.12890625,
+          "p10_tokens": 1004.5578125,
+          "p90_tokens": 1017.259375
+        },
+        {
+          "task": "db_qa",
+          "stratum": "serve_result",
+          "full_questions": 15,
+          "pilot_questions": 4,
+          "mean_tokens": 924.73828125,
+          "p10_tokens": 898.559375,
+          "p90_tokens": 962.7640625
+        },
+        {
+          "task": "db_qa",
+          "stratum": "shot_course",
+          "full_questions": 38,
+          "pilot_questions": 4,
+          "mean_tokens": 1015.26171875,
+          "p10_tokens": 1011.2015625,
+          "p90_tokens": 1018.01875
+        },
+        {
+          "task": "db_qa",
+          "stratum": "shot_to_bounce_duration",
+          "full_questions": 40,
+          "pilot_questions": 4,
+          "mean_tokens": 1019.28515625,
+          "p10_tokens": 1011.1046875,
+          "p90_tokens": 1024.0
+        }
+      ],
+      "full_projection": {
+        "point": {
+          "tokens": 72079988.93002114,
+          "generation": 16997.560897971915,
+          "entropy": 11586.196000129707,
+          "scoring": 129.29015210470243,
+          "total": 28713.047050206325
+        },
+        "low": {
+          "tokens": 60961918.6,
+          "generation": 12255.476428546808,
+          "entropy": 8176.334642619597,
+          "scoring": 129.29015210470243,
+          "total": 20561.101223271107
+        },
+        "high": {
+          "tokens": 79395082.8,
+          "generation": 23051.277354975617,
+          "entropy": 16243.084601343757,
+          "scoring": 129.29015210470243,
+          "total": 39423.652108424074
+        }
+      }
+    },
+    "epoch-02": {
+      "run": "run-i4370-mixed-sft-epoch-02-readiness-pilot",
+      "model_files_sha256": "68c8cba2640b0b9563977b51d00c6351cca55a336f14b746f88d292492ab149b",
+      "pilot_summary_sha256": "0e5b658338dcd37903022a8dac0e9a5b6ac6ade58409c3849e275931a7c68865",
+      "pilot_phase_seconds": {
+        "generation": 1576.3434548920486,
+        "entropy": 1023.2680790999439,
+        "scoring": 10.779275852022693
+      },
+      "pilot_time_components": {
+        "generation_fixed": 127.44545489204872,
+        "generation_io": 73.15499999999997,
+        "generation_engine": 1375.743,
+        "entropy_model_load": 4.910802501952276,
+        "entropy_prepare": 28.567266857950017,
+        "entropy_active": 989.7900097400416
+      },
+      "pilot_generated_tokens": 6010870,
+      "pilot_truncated_completions": 4359,
+      "strata": [
+        {
+          "task": "a1",
+          "stratum": "oracle_gt",
+          "full_questions": 111,
+          "pilot_questions": 10,
+          "mean_tokens": 851.5484375,
+          "p10_tokens": 467.5015625,
+          "p90_tokens": 1019.859375
+        },
+        {
+          "task": "a1",
+          "stratum": "upstream_pred",
+          "full_questions": 129,
+          "pilot_questions": 11,
+          "mean_tokens": 856.7400568181819,
+          "p10_tokens": 566.296875,
+          "p90_tokens": 991.75
+        },
+        {
+          "task": "a1",
+          "stratum": "web_annotation",
+          "full_questions": 608,
+          "pilot_questions": 43,
+          "mean_tokens": 707.5683139534884,
+          "p10_tokens": 460.95,
+          "p90_tokens": 932.8125000000001
+        },
+        {
+          "task": "db_qa",
+          "stratum": "bounce_within_fixed_window",
+          "full_questions": 27,
+          "pilot_questions": 4,
+          "mean_tokens": 932.6953125,
+          "p10_tokens": 852.559375,
+          "p90_tokens": 1000.94375
+        },
+        {
+          "task": "db_qa",
+          "stratum": "contact_classification",
+          "full_questions": 109,
+          "pilot_questions": 4,
+          "mean_tokens": 898.6328125,
+          "p10_tokens": 763.1171875,
+          "p90_tokens": 1011.5546875
+        },
+        {
+          "task": "db_qa",
+          "stratum": "interval_shot_count",
+          "full_questions": 10,
+          "pilot_questions": 4,
+          "mean_tokens": 1018.546875,
+          "p10_tokens": 1008.73125,
+          "p90_tokens": 1024.0
+        },
+        {
+          "task": "db_qa",
+          "stratum": "landing_line_call",
+          "full_questions": 33,
+          "pilot_questions": 4,
+          "mean_tokens": 876.8046875,
+          "p10_tokens": 838.20625,
+          "p90_tokens": 915.490625
+        },
+        {
+          "task": "db_qa",
+          "stratum": "net_split_time_comparison",
+          "full_questions": 39,
+          "pilot_questions": 4,
+          "mean_tokens": 1004.3828125,
+          "p10_tokens": 995.525,
+          "p90_tokens": 1013.028125
+        },
+        {
+          "task": "db_qa",
+          "stratum": "net_zone_player_count",
+          "full_questions": 55,
+          "pilot_questions": 4,
+          "mean_tokens": 959.640625,
+          "p10_tokens": 860.9734375,
+          "p90_tokens": 1023.6390625
+        },
+        {
+          "task": "db_qa",
+          "stratum": "point_terminal_cause",
+          "full_questions": 10,
+          "pilot_questions": 4,
+          "mean_tokens": 965.2734375,
+          "p10_tokens": 947.725,
+          "p90_tokens": 990.390625
+        },
+        {
+          "task": "db_qa",
+          "stratum": "point_winner_side",
+          "full_questions": 11,
+          "pilot_questions": 4,
+          "mean_tokens": 963.44921875,
+          "p10_tokens": 920.61875,
+          "p90_tokens": 997.8328125
+        },
+        {
+          "task": "db_qa",
+          "stratum": "same_player_pair_comparison",
+          "full_questions": 32,
+          "pilot_questions": 4,
+          "mean_tokens": 998.3046875,
+          "p10_tokens": 986.0921875,
+          "p90_tokens": 1009.5734375
+        },
+        {
+          "task": "db_qa",
+          "stratum": "serve_result",
+          "full_questions": 15,
+          "pilot_questions": 4,
+          "mean_tokens": 748.90234375,
+          "p10_tokens": 667.20625,
+          "p90_tokens": 828.4640625
+        },
+        {
+          "task": "db_qa",
+          "stratum": "shot_course",
+          "full_questions": 38,
+          "pilot_questions": 4,
+          "mean_tokens": 1005.578125,
+          "p10_tokens": 999.8171875,
+          "p90_tokens": 1012.3640625
+        },
+        {
+          "task": "db_qa",
+          "stratum": "shot_to_bounce_duration",
+          "full_questions": 40,
+          "pilot_questions": 4,
+          "mean_tokens": 1016.484375,
+          "p10_tokens": 1009.0359375,
+          "p90_tokens": 1021.3828125
+        }
+      ],
+      "full_projection": {
+        "point": {
+          "tokens": 66031943.74164905,
+          "generation": 16068.12885774523,
+          "entropy": 10906.739051414195,
+          "scoring": 121.94055807600671,
+          "total": 27096.80846723543
+        },
+        "low": {
+          "tokens": 49590410.9,
+          "generation": 10413.384398684357,
+          "entropy": 6838.3850251089125,
+          "scoring": 121.94055807600671,
+          "total": 17373.709981869277
+        },
+        "high": {
+          "tokens": 78513474.80000003,
+          "generation": 23417.30956257715,
+          "entropy": 16488.769594870915,
+          "scoring": 121.94055807600671,
+          "total": 40028.019715524075
+        }
+      }
+    },
+    "epoch-03": {
+      "run": "run-i4370-mixed-sft-epoch-03-readiness-pilot",
+      "model_files_sha256": "e6c6b957b118e1bbc28baccb12fc4be150b3b896ac2b4917a38cd5f6026da2a7",
+      "pilot_summary_sha256": "261d39262ee45b740bce6ba56184fc80b298a28fe36da36811e747ceb66f2855",
+      "pilot_phase_seconds": {
+        "generation": 1502.4842512151226,
+        "entropy": 997.0297508910298,
+        "scoring": 10.440794820897281
+      },
+      "pilot_time_components": {
+        "generation_fixed": 83.74025121512263,
+        "generation_io": 74.66699999999992,
+        "generation_engine": 1344.077,
+        "entropy_model_load": 4.763803017092869,
+        "entropy_prepare": 27.45505284401588,
+        "entropy_active": 964.8108950299211
+      },
+      "pilot_generated_tokens": 5790485,
+      "pilot_truncated_completions": 4055,
+      "strata": [
+        {
+          "task": "a1",
+          "stratum": "oracle_gt",
+          "full_questions": 111,
+          "pilot_questions": 10,
+          "mean_tokens": 840.95,
+          "p10_tokens": 483.265625,
+          "p90_tokens": 1004.9859375
+        },
+        {
+          "task": "a1",
+          "stratum": "upstream_pred",
+          "full_questions": 129,
+          "pilot_questions": 11,
+          "mean_tokens": 815.4829545454545,
+          "p10_tokens": 557.671875,
+          "p90_tokens": 992.375
+        },
+        {
+          "task": "a1",
+          "stratum": "web_annotation",
+          "full_questions": 608,
+          "pilot_questions": 43,
+          "mean_tokens": 645.9305959302326,
+          "p10_tokens": 464.015625,
+          "p90_tokens": 910.990625
+        },
+        {
+          "task": "db_qa",
+          "stratum": "bounce_within_fixed_window",
+          "full_questions": 27,
+          "pilot_questions": 4,
+          "mean_tokens": 941.15625,
+          "p10_tokens": 871.246875,
+          "p90_tokens": 994.609375
+        },
+        {
+          "task": "db_qa",
+          "stratum": "contact_classification",
+          "full_questions": 109,
+          "pilot_questions": 4,
+          "mean_tokens": 905.1953125,
+          "p10_tokens": 814.24375,
+          "p90_tokens": 998.403125
+        },
+        {
+          "task": "db_qa",
+          "stratum": "interval_shot_count",
+          "full_questions": 10,
+          "pilot_questions": 4,
+          "mean_tokens": 1013.984375,
+          "p10_tokens": 999.7859375,
+          "p90_tokens": 1023.6765625
+        },
+        {
+          "task": "db_qa",
+          "stratum": "landing_line_call",
+          "full_questions": 33,
+          "pilot_questions": 4,
+          "mean_tokens": 918.39453125,
+          "p10_tokens": 878.06875,
+          "p90_tokens": 952.5109375
+        },
+        {
+          "task": "db_qa",
+          "stratum": "net_split_time_comparison",
+          "full_questions": 39,
+          "pilot_questions": 4,
+          "mean_tokens": 987.30859375,
+          "p10_tokens": 966.06875,
+          "p90_tokens": 1004.0640625
+        },
+        {
+          "task": "db_qa",
+          "stratum": "net_zone_player_count",
+          "full_questions": 55,
+          "pilot_questions": 4,
+          "mean_tokens": 918.96484375,
+          "p10_tokens": 815.9359375,
+          "p90_tokens": 998.771875
+        },
+        {
+          "task": "db_qa",
+          "stratum": "point_terminal_cause",
+          "full_questions": 10,
+          "pilot_questions": 4,
+          "mean_tokens": 956.2109375,
+          "p10_tokens": 910.4953125,
+          "p90_tokens": 994.9703125
+        },
+        {
+          "task": "db_qa",
+          "stratum": "point_winner_side",
+          "full_questions": 11,
+          "pilot_questions": 4,
+          "mean_tokens": 967.7109375,
+          "p10_tokens": 925.49375,
+          "p90_tokens": 1003.740625
+        },
+        {
+          "task": "db_qa",
+          "stratum": "same_player_pair_comparison",
+          "full_questions": 32,
+          "pilot_questions": 4,
+          "mean_tokens": 1000.4296875,
+          "p10_tokens": 979.6703125,
+          "p90_tokens": 1019.2890625
+        },
+        {
+          "task": "db_qa",
+          "stratum": "serve_result",
+          "full_questions": 15,
+          "pilot_questions": 4,
+          "mean_tokens": 721.92578125,
+          "p10_tokens": 630.88125,
+          "p90_tokens": 807.3796875
+        },
+        {
+          "task": "db_qa",
+          "stratum": "shot_course",
+          "full_questions": 38,
+          "pilot_questions": 4,
+          "mean_tokens": 996.01953125,
+          "p10_tokens": 981.3265625,
+          "p90_tokens": 1006.428125
+        },
+        {
+          "task": "db_qa",
+          "stratum": "shot_to_bounce_duration",
+          "full_questions": 40,
+          "pilot_questions": 4,
+          "mean_tokens": 1003.07421875,
+          "p10_tokens": 992.690625,
+          "p90_tokens": 1012.5984375
+        }
+      ],
+      "full_projection": {
+        "point": {
+          "tokens": 63095187.42156449,
+          "generation": 15573.952508444234,
+          "entropy": 10545.142082202296,
+          "scoring": 118.1114914114005,
+          "total": 26237.206082057928
+        },
+        "low": {
+          "tokens": 49830608.900000006,
+          "generation": 10567.237044723486,
+          "entropy": 6951.200940651208,
+          "scoring": 118.1114914114005,
+          "total": 17636.549476786095
+        },
+        "high": {
+          "tokens": 77399045.60000001,
+          "generation": 23385.570368109682,
+          "entropy": 16435.640061307284,
+          "scoring": 118.1114914114005,
+          "total": 39939.32192082837
+        }
+      }
+    }
+  },
+  "totals": {
+    "low": {
+      "tokens": 240820874.4,
+      "generation": 48496.8991800487,
+      "entropy": 32290.863303205984,
+      "scoring": 487.1035238416662,
+      "total": 81274.86600709635
+    },
+    "point": {
+      "tokens": 283175111.0591966,
+      "generation": 67093.13732794154,
+      "entropy": 45659.32452945075,
+      "scoring": 487.1035238416662,
+      "total": 113239.56538123396
+    },
+    "high": {
+      "tokens": 318234679.6,
+      "generation": 92944.13500471757,
+      "entropy": 65253.41593780644,
+      "scoring": 487.1035238416662,
+      "total": 158684.65446636567
+    }
+  }
+}

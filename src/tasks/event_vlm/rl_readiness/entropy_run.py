@@ -84,10 +84,14 @@ def _validate_record(entropy: TokenEntropyRecord, completion: CompletionRecord) 
         raise ValueError(f"Entropy record does not match completion {completion.key}")
 
 
-def _saved_count(handle: BinaryIO, expected: Sequence[CompletionRecord]) -> int:
+def _saved_count(
+    handle: BinaryIO, expected: Sequence[CompletionRecord], *, repair: bool
+) -> int:
     count = offset = 0
     for line in handle:
         if not line.endswith(b"\n"):
+            if not repair:
+                raise ValueError("Completed entropy contains an unfinished line")
             handle.truncate(offset)
             break
         if count == len(expected):
@@ -135,17 +139,19 @@ def save_entropy(
 
         expected = [row for rows in groups.values() for row in rows]
         previous = json.loads(stats_path.read_bytes()) if stats_path.exists() else {}
+        completed_run = previous.get("status") == "completed"
         with results.open("a+b") as handle:
             handle.seek(0)
-            saved = _saved_count(handle, expected)
+            saved = _saved_count(handle, expected, repair=not completed_run)
             if previous.get("completed_completions", 0) > saved:
                 raise ValueError(
                     "Missing entropy records previously committed to the run"
                 )
-            if previous.get("status") == "completed":
+            if completed_run:
                 handle.seek(0)
                 if (
-                    previous.get("entropy_sha256")
+                    saved != len(expected)
+                    or previous.get("entropy_sha256")
                     != hashlib.file_digest(handle, "sha256").hexdigest()
                 ):
                     raise ValueError("Entropy records differ from the completed run")
@@ -208,7 +214,7 @@ class M2EntropyBackend:
         *,
         position_chunk_size: int,
         vocab_chunk_size: int,
-        verify_direct: bool,
+        direct_questions: set[QuestionKey],
     ) -> None:
         think_end = adapter.inputs.tokenizer.encode(THINK_END, add_special_tokens=False)
         if len(think_end) != 1:
@@ -218,7 +224,8 @@ class M2EntropyBackend:
         self.source = source
         self.position_chunk_size = position_chunk_size
         self.vocab_chunk_size = vocab_chunk_size
-        self.verify_direct = verify_direct
+        self.direct_questions = direct_questions
+        self.direct_checks = 0
         self.device = torch.device("cuda:0")
         self.model: Any = None
         self.model_load_seconds: float | None = None
@@ -254,13 +261,17 @@ class M2EntropyBackend:
             self._load_model()
         tokens = [r.token_ids for r in rows]
         device_prompt = {name: value.to(self.device) for name, value in prompt.items()}
+        verify_direct = (
+            row.sample_index == 0
+            and (row.task, row.question_id) in self.direct_questions
+        )
         entropies = completion_entropies(
             self.model,
             device_prompt,
             tokens,
             position_chunk_size=self.position_chunk_size,
             vocab_chunk_size=self.vocab_chunk_size,
-            verify_direct=self.verify_direct,
+            verify_direct_index=0 if verify_direct else None,
         )
         results = []
         max_error = None
@@ -283,6 +294,7 @@ class M2EntropyBackend:
                 )
             )
             if error_value is not None:
+                self.direct_checks += 1
                 max_error = max(max_error or 0.0, error_value)
         return results, max_error
 
@@ -291,6 +303,7 @@ class M2EntropyBackend:
             return {}
         return {
             "model_load_seconds": self.model_load_seconds,
+            "direct_checks": self.direct_checks,
             "gpu": torch.cuda.get_device_name(self.device),
             "peak_cuda_allocated_bytes": torch.cuda.max_memory_allocated(self.device),
             "peak_cuda_reserved_bytes": torch.cuda.max_memory_reserved(self.device),
@@ -349,6 +362,10 @@ def evaluate_saved_entropy(
     questions = {
         (question.task, question.question_id): question for question in val.questions
     }
+    direct_questions: set[QuestionKey] = set()
+    if verify_direct:
+        smoke = json.loads(manifest_path.read_bytes())["smoke"]["question_ids"]
+        direct_questions = {key for key in questions if key[1] in smoke[key[0]]}
     if (
         generation.question_ids_sha256 != val.question_ids_sha256
         or groups.keys() != questions.keys()
@@ -376,7 +393,7 @@ def evaluate_saved_entropy(
         encode,
         position_chunk_size=position_chunk_size,
         vocab_chunk_size=vocab_chunk_size,
-        verify_direct=verify_direct,
+        direct_questions=direct_questions,
     )
     return save_entropy(
         output=output,

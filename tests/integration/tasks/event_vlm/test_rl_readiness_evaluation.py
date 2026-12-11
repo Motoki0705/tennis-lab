@@ -1,13 +1,17 @@
 import hashlib
 import json
+import shutil
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from scripts.analysis.event_vlm_rl_readiness import main
 from src.tasks.event_vlm.db_qa.schema import AnswerSpec, DbQaRecord
 from src.tasks.event_vlm.db_qa.scoring import score_answer
+from src.tasks.event_vlm.rl_readiness import __main__ as cli
+from src.tasks.event_vlm.rl_readiness.__main__ import main
 from src.tasks.event_vlm.rl_readiness.aggregation import (
     Bootstrap,
     summarize,
@@ -356,6 +360,112 @@ def test_score_command_writes_joined_metrics_and_scored_completions(
     )
     assert summary["entropy_request"]["entropy_version"] == ENTROPY_VERSION_V1
     assert summary["overall"]["scores"]["a1_subtype"]["pass@1"]["value"] == 0.5
+    original = (output / "summary.json").read_bytes()
+    main([*_score_args(tmp_path, output), "--entropy-dir", str(entropy), "--resume"])
+    assert (output / "summary.json").read_bytes() == original
+    path = output / "scored_completions.jsonl"
+    path.write_bytes(scored_bytes[:-1])
+    with pytest.raises(ValueError, match="Saved score differs"):
+        main(
+            [*_score_args(tmp_path, output), "--entropy-dir", str(entropy), "--resume"]
+        )
+    assert path.read_bytes() == scored_bytes[:-1]
+
+
+def test_pipeline_restarts_after_entropy_failure_and_joins_real_scores(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rows = _run_data(tmp_path)
+    source_entropy = _entropy_artifact(tmp_path, rows)
+    output = tmp_path / "pipeline"
+    generator = tmp_path / "venv-python"
+    generator.symlink_to(sys.executable)
+    monkeypatch.setattr(cli, "MANIFEST_PATH", tmp_path / "val-manifest.json")
+    calls: list[str] = []
+    interrupted = True
+
+    def spawn(
+        command: list[str], *, env: dict[str, str] | None = None, **_: Any
+    ) -> Any:
+        if command[0] == "rclone":
+            assert command[-2:] == [str(output), "gdrive:eval/pilot"]
+            calls.append("publish")
+            return subprocess.CompletedProcess(command, 0)
+        assert command[1:3] == ["-m", "src.tasks.event_vlm.rl_readiness"]
+        stage = command[3]
+        calls.append(stage)
+        if stage == "generate":
+            assert command[0] == str(generator)
+            assert command[command.index("--question-batch-size") + 1] == "2"
+            target = output / "generation"
+            target.mkdir(exist_ok=True)
+            for name in ("run_request.json", "completions.jsonl"):
+                if not (target / name).exists():
+                    shutil.copyfile(tmp_path / name, target / name)
+        elif stage == "token-entropy":
+            assert command[0] == sys.executable
+            assert "--resume" in command
+            assert command[command.index("--generation-dir") + 1] == str(
+                output / "generation"
+            )
+            if interrupted:
+                return subprocess.CompletedProcess(command, 17)
+            shutil.copytree(source_entropy, output / "entropy")
+        else:
+            assert stage == "score"
+            assert env is not None and env["CUDA_VISIBLE_DEVICES"] == ""
+            main(command[3:])
+        return subprocess.CompletedProcess(command, 0)
+
+    monkeypatch.setattr(subprocess, "run", spawn)
+    args = [
+        "run",
+        "--dataset",
+        str(tmp_path / "a1"),
+        "--inputs",
+        str(tmp_path),
+        "--db-qa-jsonl",
+        str(tmp_path / "db-qa.jsonl"),
+        "--db-qa-bundle",
+        str(tmp_path),
+        "--cache",
+        str(tmp_path),
+        "--generation-python",
+        str(generator),
+        "--output",
+        str(output),
+        "--drive-output",
+        "gdrive:eval/pilot",
+    ]
+    with pytest.raises(SystemExit) as error:
+        main(args)
+    assert error.value.code == 17
+    assert calls == ["generate", "publish", "token-entropy"]
+    records = output / "generation" / "completions.jsonl"
+    original = records.read_bytes()
+    original_mtime = records.stat().st_mtime_ns
+    assert not (output / "scored").exists()
+
+    interrupted = False
+    calls.clear()
+    main(args)
+    assert calls == [
+        "generate",
+        "publish",
+        "token-entropy",
+        "publish",
+        "score",
+        "publish",
+    ]
+    assert records.read_bytes() == original
+    assert records.stat().st_mtime_ns == original_mtime
+    summary = json.loads((output / "scored" / "summary.json").read_bytes())
+    assert summary["overall"]["scores"]["a1_subtype"]["pass@1"]["value"] == 0.5
+    assert summary["entropy_sha256"] == _digest(source_entropy / "entropy.jsonl")
+    attempts = json.loads((output / "pipeline_metrics.json").read_bytes())["attempts"]
+    assert attempts[0]["entropy"]["exit_code"] == 17
+    assert attempts[1]["scoring"]["exit_code"] == 0
 
 
 def _score_args(root: Path, output: Path) -> list[str]:

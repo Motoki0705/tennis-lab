@@ -744,13 +744,15 @@ def test_malformed_db_qa_thinking_completion_never_scores(completion: str) -> No
     assert score_answer(answer, prediction)[:2] == (False, True)
 
 
-def test_evaluation_cli_rejects_removed_pass_at_k(
+@pytest.mark.parametrize("command", ["pass-at-k", "token-entropy"])
+def test_evaluation_cli_rejects_removed_readiness_commands(
     capsys: pytest.CaptureFixture[str],
+    command: str,
 ) -> None:
     with pytest.raises(SystemExit) as error:
-        eval_cli.main(["pass-at-k"])
+        eval_cli.main([command])
     assert error.value.code == 2
-    assert "invalid choice: 'pass-at-k'" in capsys.readouterr().err
+    assert f"invalid choice: {command!r}" in capsys.readouterr().err
 
 
 def _write_mixed_a1_release(root: Path) -> str:

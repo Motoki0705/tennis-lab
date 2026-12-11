@@ -22,8 +22,8 @@ from .records import CompletionRecord, RunRequest
 
 class Backend(Protocol):
     def generate(
-        self, question: Question, *, n: int, seed: int
-    ) -> list[CompletionRecord]: ...
+        self, questions: Sequence[tuple[Question, int]], *, n: int
+    ) -> list[list[CompletionRecord]]: ...
 
     def measurements(self) -> dict[str, Any]: ...
 
@@ -61,17 +61,19 @@ class SavedProgress:
     counts: Progress = field(default_factory=Progress)
     partial_question: list[CompletionRecord] = field(default_factory=list)
     committed_bytes: int = 0
-    torn_line: bool = False
+    uncommitted_tail: bool = False
 
 
-def _read_progress(path: Path, questions: Sequence[Question], n: int) -> SavedProgress:
+def _read_progress(
+    path: Path, questions: Sequence[Question], n: int, *, committed: int | None
+) -> SavedProgress:
     saved = SavedProgress()
     if not path.exists():
         return saved
     with path.open("rb") as handle:
         for line in handle:
-            if not line.endswith(b"\n"):
-                saved.torn_line = True
+            if saved.counts.completions == committed or not line.endswith(b"\n"):
+                saved.uncommitted_tail = True
                 break
             question_index, sample_index = divmod(saved.counts.completions, n)
             if question_index == len(questions):
@@ -100,6 +102,7 @@ def save_generation_run(
     output: Path,
     questions: Sequence[Question],
     request: RunRequest,
+    question_batch_size: int,
     backend: Callable[[], AbstractContextManager[Backend]],
 ) -> dict[str, Any]:
     n = request.n_samples
@@ -122,14 +125,27 @@ def save_generation_run(
             write_json_atomic(request_path, request_payload)
 
         previous = json.loads(stats_path.read_bytes()) if stats_path.exists() else {}
-        saved = _read_progress(completions_path, questions, n)
+        completed = previous.get("status") == "completed"
+        checkpoint = previous.get("completions", 0)
+        committed = None
+        if question_batch_size > 1 and not completed:
+            if (
+                type(checkpoint) is not int
+                or not 0 <= checkpoint <= target
+                or (checkpoint != target and checkpoint % (question_batch_size * n))
+            ):
+                raise ValueError(
+                    "Saved generation checkpoint is outside batch boundaries"
+                )
+            committed = checkpoint
+        saved = _read_progress(completions_path, questions, n, committed=committed)
         counts = saved.counts
-        if counts.completions < previous.get("completions", 0):
+        if counts.completions < checkpoint:
             raise ValueError("Missing completions previously committed to the run")
-        if previous.get("status") == "completed":
+        if completed:
             if (
                 counts.completions != target
-                or saved.torn_line
+                or saved.uncommitted_tail
                 or sha256_file(completions_path) != previous["completions_sha256"]
             ):
                 raise ValueError("Saved completions differ from the completed run")
@@ -137,31 +153,38 @@ def save_generation_run(
 
         attempts = previous.get("attempts", [])
         with completions_path.open("ab") as handle:
-            if saved.torn_line:
-                # Only an unterminated byte fragment is uncommitted.
+            if saved.uncommitted_tail:
+                # A batch commits when its stats have been replaced after fsync.
                 handle.truncate(saved.committed_bytes)
                 handle.flush()
                 os.fsync(handle.fileno())
             if counts.completions < target:
                 with backend() as engine:
                     start = counts.completions // n
-                    for question in questions[start:]:
-                        question_seed = candidate_seed(
-                            request.seed, question.question_id
+                    for offset in range(start, len(questions), question_batch_size):
+                        batch = questions[offset : offset + question_batch_size]
+                        generated = engine.generate(
+                            [
+                                (q, candidate_seed(request.seed, q.question_id))
+                                for q in batch
+                            ],
+                            n=n,
                         )
-                        records = engine.generate(question, n=n, seed=question_seed)
-                        if len(records) != n:
-                            raise ValueError(
-                                f"Missing completions for {question.question_id}"
-                            )
-                        for index, record in enumerate(records):
-                            _require_position(record, question, index)
-                        prefix = saved.partial_question
-                        if records[: len(prefix)] != prefix:
-                            raise ValueError(
-                                f"Replayed completions differ for {question.question_id}"
-                            )
-                        new_records = records[len(prefix) :]
+                        new_records = []
+                        for question, records in zip(batch, generated, strict=True):
+                            if len(records) != n:
+                                raise ValueError(
+                                    f"Missing completions for {question.question_id}"
+                                )
+                            for index, record in enumerate(records):
+                                _require_position(record, question, index)
+                            prefix = saved.partial_question
+                            if records[: len(prefix)] != prefix:
+                                raise ValueError(
+                                    f"Replayed completions differ for {question.question_id}"
+                                )
+                            new_records.extend(records[len(prefix) :])
+                            saved.partial_question = []
                         handle.write(
                             "".join(
                                 record.model_dump_json() + "\n"
@@ -172,7 +195,6 @@ def save_generation_run(
                         os.fsync(handle.fileno())
                         for record in new_records:
                             counts.add(record)
-                        saved.partial_question = []
                         write_json_atomic(
                             stats_path,
                             {

@@ -827,7 +827,7 @@ _RUNTIME_BOUNDARIES: tuple[RuntimeBoundary, ...] = (
     _non_hydra_boundary(
         "src.tasks.event_vlm.rl_readiness.__main__", "main", domain="event_vlm",
         executable_module=True,
-        optional_policy="omit the merged checkpoint to generate with the pinned M2 snapshot",
+        optional_policy="inputs depend on the stage, and omitting a checkpoint selects the pinned M2 snapshot",
     ),
     _non_hydra_boundary(
         "src.tasks.event_vlm.serving.engine.launch", "main", domain="event_vlm",
