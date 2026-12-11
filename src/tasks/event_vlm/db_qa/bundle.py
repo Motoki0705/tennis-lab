@@ -6,11 +6,12 @@ import hashlib
 import io
 import json
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from math import isclose
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, cast
+from zipfile import ZipFile
 
 import av
 import numpy as np
@@ -23,6 +24,7 @@ from src.tasks.event_vlm.vlm_inputs import VideoFrames
 from src.utils.inference_benchmark_inputs import read_pinned_bytes, read_pinned_json
 from src.utils.io import write_json_atomic
 
+from .bundle_v1 import read_legacy_jpegs
 from .schema import QaRecord, VideoWindowSpec
 from .sft_bridge import sha256_file_stream
 
@@ -387,12 +389,20 @@ def _load_video(
         or np.any(offsets[1:] <= offsets[:-1])
     ):
         raise ValueError("Invalid bundle JPEG bytes or offsets")
-    frames = np.stack(
-        [
-            _decode_jpeg_bytes(jpegs[start:stop].tobytes())
+    return _decode_video(
+        (
+            jpegs[start:stop].tobytes()
             for start, stop in zip(offsets[:-1], offsets[1:], strict=True)
-        ]
+        ),
+        window,
+        indices,
     )
+
+
+def _decode_video(
+    jpegs: Iterable[bytes], window: VideoWindowSpec, indices: tuple[int, ...]
+) -> VideoFrames:
+    frames = np.stack([_decode_jpeg_bytes(jpeg) for jpeg in jpegs])
     if frames.shape != (
         len(indices),
         window.composed_size[1],
@@ -415,24 +425,39 @@ def load_bundled_video_payloads(
 
 
 def decode_bundle_entry(
-    record: QaRecord, bundle_dir: Path, entry: dict[str, Any]
+    record: QaRecord,
+    bundle_dir: Path,
+    entry: dict[str, Any],
+    *,
+    legacy_v1: bool = False,
 ) -> tuple[VideoFrames, ...]:
     """Decode a manifest-verified entry, checking the payload and video metadata."""
+    if legacy_v1 and record.split != "val":
+        raise ValueError("The v1 decoder requires a pinned val record")
     raw = read_pinned_bytes(within(bundle_dir, entry["path"]), entry["sha256"])
     if len(raw) != entry["bytes"]:
         raise ValueError(f"DB QA bundle file size mismatch for {record.variant_id}")
     win = record.window
     expected_videos = video_item_count(len(win.camera_ids), win.layout)
+    indices = _frame_indices(win)
     with np.load(io.BytesIO(raw), allow_pickle=False) as data:
         if (
             data["num_videos"].item() != expected_videos
             or data["fps"].item() != win.fps
-            or not np.array_equal(data["frame_indices"], _frame_indices(win))
+            or not np.array_equal(data["frame_indices"], indices)
         ):
             raise ValueError(
                 f"DB QA bundle video metadata differs from the record: {record.variant_id}"
             )
-        return tuple(
-            _load_video(data[f"video_{i}"], data[f"video_{i}_offsets"], win)
-            for i in range(expected_videos)
-        )
+        if not legacy_v1:
+            return tuple(
+                _load_video(data[f"video_{i}"], data[f"video_{i}_offsets"], win)
+                for i in range(expected_videos)
+            )
+    with ZipFile(io.BytesIO(raw)) as archive:
+        videos = []
+        for i in range(expected_videos):
+            with archive.open(f"video_{i}.npy") as stream:
+                jpegs = read_legacy_jpegs(stream, len(indices))
+            videos.append(_decode_video(jpegs, win, indices))
+    return tuple(videos)

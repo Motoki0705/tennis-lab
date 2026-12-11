@@ -2,7 +2,7 @@
 
 M2 の未学習 snapshot または生成に使ったマージ済み HF checkpoint で実行します。`--manifest` には生成時の val manifest を渡します。CLI は生成記録と manifest・モデルファイルの SHA-256 を照合し、映像を読み直して M2 の processor に渡します。A1 と `contact_a1` は `submit_contact` 付きテンプレートを使います。各 prompt の token 数または SHA-256 が生成時の記録と異なる場合は停止します。
 
-DB QA は生成時に固定した val JSONL と v1 映像 bundle の SHA-256 を照合して読み込みます。bundle 内の映像ごとにペイロードの SHA-256、フレーム、配置を照合します。
+DB QA は生成時に固定した val JSONL と v1 映像 bundle の SHA-256 を照合して読み込みます。bundle 内の映像ごとにペイロードの SHA-256、フレーム、配置を照合し、旧 NPY 配列から JPEG バイト列を復元します。
 
 ```bash
 .venv/bin/python -m src.tasks.event_vlm.evaluation token-entropy \

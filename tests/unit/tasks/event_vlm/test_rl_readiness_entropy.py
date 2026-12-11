@@ -1,5 +1,6 @@
 from collections.abc import Sequence
 from hashlib import sha256
+from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -12,6 +13,7 @@ from src.tasks.event_vlm.db_qa.bundle import (
     load_bundled_video_payloads,
     pack_db_qa_media_bundle,
 )
+from src.tasks.event_vlm.db_qa.bundle_v1 import read_legacy_jpegs
 from src.tasks.event_vlm.rl_readiness.entropy import (
     completion_hidden_states,
     summarize_completion,
@@ -219,6 +221,17 @@ def test_entropy_uses_the_pinned_v1_val_bundle(tmp_path: Path) -> None:
     (expected,) = load_bundled_video_payloads(row, bundle, packed)
     entry = packed["entries"][row.variant_id]
     del entry["record_sha256"], entry["frame_contract_sha256"]
+    payload = bundle / entry["path"]
+    with np.load(payload, allow_pickle=False) as data:
+        metadata = {key: data[key] for key in ("frame_indices", "fps", "num_videos")}
+        offsets, packed_jpegs = data["video_0_offsets"], data["video_0"]
+    jpegs = [
+        packed_jpegs[start:end].tobytes()
+        for start, end in zip(offsets[:-1], offsets[1:], strict=True)
+    ]
+    np.savez(payload, **metadata, video_0=np.array(jpegs, dtype=object))
+    entry["bytes"] = payload.stat().st_size
+    entry["sha256"] = sha256(payload.read_bytes()).hexdigest()
     manifest = {
         "schema_version": "event_vlm.db_qa_media_bundle.v1",
         "allowed_splits": ["val"],
@@ -246,3 +259,11 @@ def test_entropy_uses_the_pinned_v1_val_bundle(tmp_path: Path) -> None:
         load(digest)
     with pytest.raises(ValueError, match="bundle video metadata differs"):
         load(sha256(path.read_bytes()).hexdigest())
+
+
+def test_legacy_jpeg_array_rejects_unexpected_global() -> None:
+    buffer = BytesIO()
+    np.save(buffer, np.array([complex(1, 2)], dtype=object))
+    buffer.seek(0)
+    with pytest.raises(ValueError, match="Unsupported global in v1 JPEG array"):
+        read_legacy_jpegs(buffer, frame_count=1)
