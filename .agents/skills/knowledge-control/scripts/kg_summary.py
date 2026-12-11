@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import re
+from collections.abc import Callable
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
@@ -28,7 +29,7 @@ def library() -> Path:
     return nodes_dir().parent
 
 
-def broken_links(path: Path, text: str, *, within: Path | None = None) -> list[str]:
+def broken_links(path: Path, text: str, *, within: Path | None = None, exists: Callable[[Path], bool] = Path.exists) -> list[str]:
     """Relative links (outside code) whose target does not exist."""
     errors = []
     prose = CODE.sub("", FENCE.sub("", text))
@@ -39,12 +40,12 @@ def broken_links(path: Path, text: str, *, within: Path | None = None) -> list[s
         target = (path.parent / unquote(parts.path)).resolve()
         if within is not None and not target.is_relative_to(within.resolve()):
             continue
-        if not target.exists():
+        if not exists(target):
             errors.append(f"{path.relative_to(library())}: broken link {match.group(1)}")
     return errors
 
 
-def check_summary() -> list[str]:
+def check_summary(*, exists: Callable[[Path], bool] = Path.exists) -> list[str]:
     base = library()
     path = base / "summary.md"
     if not path.is_file():
@@ -65,9 +66,9 @@ def check_summary() -> list[str]:
     ]
     for document in maintained:
         if document.is_file():
-            errors.extend(broken_links(document, document.read_text(encoding="utf-8")))
+            errors.extend(broken_links(document, document.read_text(encoding="utf-8"), exists=exists))
     for archive in sorted((base / "history").glob("*.md")):
-        errors.extend(broken_links(archive, archive.read_text(encoding="utf-8"), within=base))
+        errors.extend(broken_links(archive, archive.read_text(encoding="utf-8"), within=base, exists=exists))
     return errors
 
 

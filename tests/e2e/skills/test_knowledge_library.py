@@ -464,3 +464,16 @@ def test_base_comparison_preserves_identity_and_deleted_allocations(tmp_path: Pa
     assert any('new sequence must exceed base allocation 2' in e for e in errors)
     with pytest.raises(ValueError, match='cannot read history base'):
         history.validate_history([], 'unknown-ref')
+
+
+@pytest.mark.parametrize("field", ["source", "external_ids"])
+def test_validator_rejects_access_parameters_without_echoing_them(tmp_path: Path, field: str) -> None:
+    create(tmp_path, "run-one")
+    card = register_paper(tmp_path)
+    data = meta(card)
+    url = "https://example.org/paper/v1?signature=fixture-session-secret"
+    data[field] = url if field == "source" else data["external_ids"] | {"url": url}
+    card.write_text("---\n" + yaml.safe_dump(data) + "---\n")
+    result = command(tmp_path, "kg_validate.py", check=False)
+    assert result.returncode == 1 and "query parameters" in result.stdout
+    assert "fixture-session-secret" not in result.stdout + result.stderr

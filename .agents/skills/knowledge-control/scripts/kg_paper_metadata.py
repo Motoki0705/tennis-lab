@@ -10,7 +10,12 @@ from urllib.parse import quote
 
 from kg_literature import Bibliography, Literature, PaperHTML, primary_url
 from kg_openalex import Fetch, OpenAlexClient
-from kg_reading_library import BIBLIOGRAPHIC_IDS, locator_ids, merge_ids
+from kg_reading_library import (
+    BIBLIOGRAPHIC_IDS,
+    locator_ids,
+    merge_ids,
+    public_paper_url,
+)
 
 CROSSREF_PAPERS = {"journal-article", "proceedings-article", "posted-content", "report", "dissertation"}
 OPENALEX_PAPERS = {"article", "conference-paper", "preprint", "review", "report", "dissertation"}
@@ -48,7 +53,7 @@ def _crossref(doi: str, fetch: Fetch) -> Bibliography:
 
 
 def _landing(url: str, expected: dict[str, str], fetch: Fetch) -> Bibliography:
-    raw = fetch(url, {"Accept": "text/html", "User-Agent": "tennis-lab-reading-library/1.0"}, 12)
+    raw = fetch(public_paper_url(url), {"Accept": "text/html", "User-Agent": "tennis-lab-reading-library/1.0"}, 12)
     metadata = PaperHTML(raw.decode("utf-8"), url).meta
     ids: dict[str, str] = {}
     for field, namespace in (("citation_doi", "doi"), ("citation_arxiv_id", "arxiv"), ("citation_openalex_id", "openalex")):
@@ -59,6 +64,12 @@ def _landing(url: str, expected: dict[str, str], fetch: Fetch) -> Bibliography:
     ids = merge_ids(expected, ids)
     if not BIBLIOGRAPHIC_IDS.intersection(ids):
         raise ValueError("paper URL has no bibliographic ID in its citation metadata")
+    if not expected:
+        # Publisher metadata describes books and articles alike. Verify the
+        # work through the authority for its identifier.
+        doi = ids.get("doi")
+        verified = lookup_metadata(primary_url({"doi": doi} if doi else ids), fetch)
+        return Bibliography(verified.title, merge_ids(ids, verified.external_ids), url, verified.year, verified.authors)
     titles = metadata.get("citation_title", [])
     authors = metadata.get("citation_author", [])
     date = next((values[0] for field in ("citation_publication_date", "citation_date", "citation_online_date")
@@ -66,15 +77,6 @@ def _landing(url: str, expected: dict[str, str], fetch: Fetch) -> Bibliography:
     year = re.match(r"([1-9][0-9]{3})(?:$|[-/])", date)
     if len(titles) == 1 and authors and year:
         return Bibliography(titles[0], ids, url, int(year[1]), list(dict.fromkeys(authors)))
-    if not expected:
-        doi = ids.get("doi")
-        if doi:
-            result = _crossref(doi, fetch)
-        elif arxiv := ids.get("arxiv"):
-            result = _landing(primary_url(ids), {"arxiv": arxiv}, fetch)
-        else:
-            result = _openalex(ids["openalex"], fetch)
-        return Bibliography(result.title, merge_ids(ids, result.external_ids), url, result.year, result.authors)
     raise ValueError("landing page lacks citation title, authors or publication year")
 
 

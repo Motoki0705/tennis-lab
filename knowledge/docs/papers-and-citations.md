@@ -21,9 +21,9 @@
 | `reading` | 1件以上の読書記録。各行は `status: unverified\|read` と `author: ai\|user` を持ち、末尾の行が現在の状態。読んだ日 `date`（`YYYY-MM-DD`）、読み方 `method`（`skim\|full`）は `read` で判明している場合に記入。経緯は `discovered_via` に記す |
 | `adoptions`（任意） | タスク名から `{author, reason}` の配列への辞書。理由は非空。1本に複数タスクとタスクごとの複数の採録理由を持てる。各タスクはタスク登録簿に存在すること |
 
-登録時に書誌情報を補完する。arXiv ID とその DOI は arXiv の書誌、DOI は Crossref、OpenAlex ID は OpenAlex、一般の論文URLはページの `citation_*` 書誌メタデータを使う。Crossref に未登録の DOI と、章として登録された会議論文の判別には OpenAlex を使う。書誌を確認済みならCLIに明示できる。arXivで参照する版を固定するには、版付きの一次資料URLを使う。
+登録時に書誌情報を補完する。arXiv ID とその DOI は arXiv の書誌、DOI は Crossref、OpenAlex ID は OpenAlex、一般の論文URLではページの `citation_*` から識別子を取り出し、同じ識別子の書誌提供元で資料種別を確認する。Crossref に未登録の DOI と、章として登録された会議論文の判別には OpenAlex を使う。資料が論文であることと書誌を確認済みなら、CLIに明示して登録できる。arXivで参照する版を固定するには、版付きの一次資料URLを使う。
 
-同一の外部IDで再登録すると既存カードに来歴・要約・採録理由を追記し、既存カードのIDと一次資料URLを保つ。識別子付きの一次資料URLと、arXiv が発行する DOI 内の arXiv ID もカードの照合に使う。外部ID・一次資料URLの重複や矛盾を検査する。
+同一の外部IDで再登録すると既存カードに来歴・要約・採録理由を追記し、既存カードのIDと一次資料URLを保つ。識別子付きの一次資料URLと、arXiv が発行する DOI 内の arXiv ID もカードの照合に使う。一次資料URLと保存済みURL別名のどちらからも再登録できる。外部ID・URLの重複や矛盾を検査する。
 
 ### メモ
 
@@ -50,6 +50,8 @@ hostはASCIIのDNS名（各labelは英数字で始まり終わる1〜63文字、
 portを付ける場合は1〜5桁の10進数、0〜65535。credentials、空白・制御文字・BOM、backslash、空host、空port、不正なIP/DNS表記を拒否する。数値・16進数で終わるhostを省略形IPv4へ補正しない。
 path/query/fragmentはUnicodeやURLエンコードも保持する。`source` は大文字小文字や明示portを含め入力をそのまま保持し、URL parserによる欠けたslashの補完などはしない。`https:example.org/paper` は拒否する。
 
+公開カードの一次資料URLとURL別名には、クエリやフラグメントを含まない公開用リンクを使う。OpenReview の `/forum?id=…` と `/pdf?id=…` は、論文を指定する `id` だけを許可する。
+
 受理/拒否と外部IDの入力正規化の共有例は [citation-boundaries.json](../../tests/fixtures/knowledge/citation-boundaries.json)。PythonとTypeScriptのunit testはこの1ファイルを読み、同じ期待値を照合する。
 
 ### 外部ID・同一視・結合
@@ -68,7 +70,7 @@ prefix・URL内の固定部分の大文字小文字はASCIIで照合し、Unicod
 
 複数IDは1文献の別名としてまとめ、別名を追加しても既存の `identity_key` / 文書IDを変えない。新規の `identity_key` は `doi` → `arxiv` → `openalex` → `url` の優先順で `namespace:value` を選び、文書IDは `cite-` + そのUTF-8文字列のSHA-256先頭16桁とする。外部IDは最低1つ必要。別名追加が既存の複数文書を結ぶ場合は暗黙に片方を選ばずエラーとする。1文書に別名を集約し、引用・探索の参照をそのIDへ置換してから再検証する。題名の類似や発表年だけで同一視しない。
 
-論文カードと探索文書の結合は `external_ids` の共通要素から導出する。両方の領域で外部IDの重複や矛盾を検査する。カードの引用探索由来の登録来歴と採録理由には、採録した時点の発見経路を記録する。
+論文カードと探索文書の結合は `external_ids` の共通要素から導出する。arXiv 発行 DOI は結合時に対応する arXiv ID として扱い、探索の保存値と文書IDを保持する。両方の領域で外部IDの重複や矛盾を検査する。カードの引用探索由来の登録来歴と採録理由には、採録した時点の発見経路を記録する。
 
 ### 論文文書 (`type: citation_paper`, `schema_version: 1`)
 

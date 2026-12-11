@@ -2,14 +2,16 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Set
+from collections.abc import Callable, Set
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
+from urllib.parse import urlsplit
 
 from kg_citations import CITATION_RE, SEARCH_RE
 from kg_identifiers import (
+    arxiv_doi,
     external_id_index,
     input_identifiers,
     normalize_external_ids,
@@ -80,17 +82,28 @@ def fields(value: Any, required: set[str], optional: Set[str] = frozenset()) -> 
         raise ValueError(f"missing fields {sorted(required - actual)}, unexpected fields {sorted(actual - required - optional)}")
 
 
-def arxiv_doi(doi: str) -> str | None:
-    if doi.startswith("10.48550/arxiv."):
-        identity: str = normalize_identifier("arxiv", doi.removeprefix("10.48550/arxiv."))
-        return identity
-    return None
+def public_paper_url(value: Any) -> str:
+    """Accept public paper links without persisting arbitrary access parameters."""
+    if not isinstance(value, str) or not http_url(value):
+        raise ValueError("paper URLs must be public absolute HTTP(S) links without credentials")
+    parts = urlsplit(value)
+    # OpenReview uses this fixed query parameter as its public paper identifier.
+    openreview_id = (
+        parts.netloc.lower() == "openreview.net"
+        and parts.path in {"/forum", "/pdf"}
+        and re.fullmatch(r"id=[a-zA-Z0-9_-]+", parts.query)
+    )
+    if "#" in value or ("?" in value and not openreview_id):
+        raise ValueError("paper URLs cannot contain query parameters or fragments; supply a public paper link or bibliographic ID")
+    return value
 
 
 def merge_ids(*groups: dict[str, str]) -> dict[str, str]:
     """Merge explicit aliases, refusing contradictions within a namespace."""
     result: dict[str, str] = {}
     for group in groups:
+        if "url" in group:
+            public_paper_url(group["url"])
         for namespace, value in normalize_external_ids(group).items():
             if namespace in result and result[namespace] != value:
                 raise ValueError(f"conflicting external IDs: {namespace}={result[namespace]} versus {value}")
@@ -102,6 +115,8 @@ def merge_ids(*groups: dict[str, str]) -> dict[str, str]:
 
 
 def locator_ids(locator: str) -> dict[str, str]:
+    if locator.strip().lower().startswith(("http://", "https://")):
+        public_paper_url(locator.strip())
     ids: dict[str, str] = input_identifiers(locator)
     if arxiv := arxiv_doi(ids.get("doi", "")):
         return {"arxiv": arxiv}
@@ -115,6 +130,13 @@ def paper_identity(ids: dict[str, str], source: str | None = None) -> dict[str, 
     if arxiv := arxiv_doi(merged.get("doi", "")):
         merged.setdefault("arxiv", arxiv)
     return merged
+
+
+def paper_urls(paper: Node) -> set[str]:
+    urls = {normalize_identifier("url", paper.meta["source"])}
+    if url := paper.meta["external_ids"].get("url"):
+        urls.add(url)
+    return urls
 
 
 def paper_index(papers: dict[str, Node]) -> dict[str, str]:
@@ -194,13 +216,14 @@ def _paper(record: Node) -> None:
         raise ValueError("paper year must match the id")
     if not nonempty_text(meta["title"]) or not _texts(meta["authors"]):
         raise ValueError("a nonempty title and unique authors are required")
-    if not http_url(meta["source"]):
-        raise ValueError("source must be a primary HTTP(S) URL")
+    public_paper_url(meta["source"])
     if meta["author"] != "ai" or not _texts(meta["summaries"]):
         raise ValueError("paper summaries and any Markdown body require author: ai and nonempty summaries")
     ids = meta["external_ids"]
     if not isinstance(ids, dict) or not BIBLIOGRAPHIC_IDS.intersection(ids):
         raise ValueError("external_ids requires at least one of doi, arxiv or openalex")
+    if "url" in ids:
+        public_paper_url(ids["url"])
     if normalize_external_ids(ids) != ids:
         raise ValueError("external_ids must use normalized values")
     if paper_identity(ids, meta["source"]) != paper_identity(ids):
@@ -232,7 +255,7 @@ def _note(record: Node, library: ReadingLibrary) -> None:
             raise ValueError(f"unknown paper {paper}")
 
 
-def _endpoint(endpoint: Any, library: ReadingLibrary, nodes: set[str], *, source: bool) -> None:
+def _endpoint(endpoint: Any, library: ReadingLibrary, nodes: set[str], *, source: bool, exists: Callable[[Path], bool]) -> None:
     fields(endpoint, {"type", "id"})
     kind, value = endpoint["type"], endpoint["id"]
     if kind in ("paper", "note"):
@@ -253,18 +276,18 @@ def _endpoint(endpoint: Any, library: ReadingLibrary, nodes: set[str], *, source
             raise ValueError("code target must be a repository-relative path")
         path = PurePosixPath(value)
         target = (root / path).resolve()
-        if path.is_absolute() or path.as_posix() != value or ".." in path.parts or target == root or not target.is_relative_to(root) or not target.exists():
+        if path.is_absolute() or path.as_posix() != value or ".." in path.parts or target == root or not target.is_relative_to(root) or not exists(target):
             raise ValueError(f"code target must be an existing repository-relative path: {value}")
     else:
         raise ValueError(f"unknown relation target type: {kind}")
 
 
-def _relation(record: Node, library: ReadingLibrary, nodes: set[str]) -> None:
+def _relation(record: Node, library: ReadingLibrary, nodes: set[str], exists: Callable[[Path], bool]) -> None:
     meta = record.meta
     fields(meta, COMMON_FIELDS | {"from", "to", "kind", "author", "status", "evidence"})
     _writer(meta["author"])
-    _endpoint(meta["from"], library, nodes, source=True)
-    _endpoint(meta["to"], library, nodes, source=False)
+    _endpoint(meta["from"], library, nodes, source=True, exists=exists)
+    _endpoint(meta["to"], library, nodes, source=False, exists=exists)
     if not isinstance(meta["kind"], str) or not TASK_RE.fullmatch(meta["kind"]):
         raise ValueError("relation kind must be lowercase snake_case")
     if meta["status"] not in ("confirmed", "proposed") or not nonempty_text(meta["evidence"]):
@@ -273,7 +296,9 @@ def _relation(record: Node, library: ReadingLibrary, nodes: set[str]) -> None:
         raise ValueError("relation evidence belongs in frontmatter")
 
 
-def validate_reading_library(library: ReadingLibrary, nodes: list[Node]) -> list[str]:
+def validate_reading_library(
+    library: ReadingLibrary, nodes: list[Node], *, exists: Callable[[Path], bool] = Path.exists,
+) -> list[str]:
     errors: list[str] = []
     node_ids = {node.id for node in nodes}
     sources: set[str] = set()
@@ -284,14 +309,14 @@ def validate_reading_library(library: ReadingLibrary, nodes: list[Node]) -> list
                 raise ValueError("expected schema_version: 1")
             if record.type == "paper":
                 _paper(record)
-                source = normalize_identifier("url", record.meta["source"])
-                if source in sources:
-                    raise ValueError(f"duplicate literature source {source}")
-                sources.add(source)
+                urls = paper_urls(record)
+                if urls & sources:
+                    raise ValueError("duplicate literature URL across paper cards")
+                sources.update(urls)
             elif record.type == "note":
                 _note(record, library)
             else:
-                _relation(record, library, node_ids)
+                _relation(record, library, node_ids, exists)
         except (ValueError, OSError) as exc:
             errors.append(f"{record.path}: {exc}")
     if not errors:

@@ -36,6 +36,8 @@ from kg_reading_library import (
     merge_ids,
     paper_identity,
     paper_index,
+    paper_urls,
+    public_paper_url,
     validate_reading_library,
 )
 from kg_registry import require_registered_task
@@ -120,9 +122,7 @@ def _external_ids(values: list[str]) -> dict[str, str]:
 def _source_ids(url: str | None) -> dict[str, str]:
     if url is None:
         return {}
-    if not http_url(url):
-        raise ValueError("source must be a primary HTTP(S) URL")
-    ids = locator_ids(url)
+    ids = locator_ids(public_paper_url(url))
     return {} if "url" in ids else ids
 
 
@@ -149,7 +149,9 @@ def _find_paper(
     index = paper_index(papers)
     by_id = resolve_identity(effective, index)
     normalized = {normalize_identifier("url", url) for url in urls if url is not None}
-    matches = {p.id for p in papers.values() if normalize_identifier("url", p.meta["source"]) in normalized}
+    if "url" in ids:
+        normalized.add(ids["url"])
+    matches = {p.id for p in papers.values() if paper_urls(p) & normalized}
     if by_id is not None:
         matches.add(by_id)
     if len(matches) > 1:

@@ -15,6 +15,7 @@ SCRIPTS = ROOT / ".agents/skills/knowledge-control/scripts"
 ARXIV_URL = "https://arxiv.org/abs/2401.00001"
 DOI_URL = "https://api.crossref.org/works/10.5555/fixture"
 LANDING_URL = "https://example.org/article/123"
+OPENREVIEW_URL = "https://openreview.net/forum?id=Paper_123"
 OPENALEX_URL = "https://api.openalex.org/works/W123"
 
 HTML = b"""
@@ -49,15 +50,21 @@ def cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
     ("arXiv:2401.00001v3", ARXIV_URL, ARXIV, {"arxiv": "2401.00001"}),
     ("10.5555/FIXTURE", DOI_URL, CROSSREF, {"doi": "10.5555/fixture"}),
     (LANDING_URL, LANDING_URL, LANDING, {"arxiv": "2401.00001", "doi": "10.5555/fixture"}),
+    (OPENREVIEW_URL, OPENREVIEW_URL, ARXIV, {"arxiv": "2401.00001"}),
     ("W123", OPENALEX_URL, OPENALEX, {"openalex": "W123"}),
 ])
 def test_cli_completes_bibliography(
     cli: Any, tmp_path: Path, capsys: pytest.CaptureFixture[str], locator: str,
     url: str, response: bytes, expected: dict[str, str],
 ) -> None:
+    responses = {url: response}
+    if locator == LANDING_URL:
+        responses[DOI_URL] = CROSSREF
+    elif locator == OPENREVIEW_URL:
+        responses[ARXIV_URL] = ARXIV
+
     def fetch(request: str, headers: dict[str, str], timeout: float) -> bytes:
-        assert request == url
-        return response
+        return responses.pop(request)
 
     assert cli.main(["add-paper", locator, "--summary", "AI research summary"], fetch=fetch) == 0
     result = json.loads(capsys.readouterr().out)
@@ -72,7 +79,7 @@ def test_cli_completes_bibliography(
 def test_cli_resolves_a_second_locator_and_keeps_the_same_card(
     cli: Any, tmp_path: Path, capsys: pytest.CaptureFixture[str],
 ) -> None:
-    responses = {ARXIV_URL: ARXIV, LANDING_URL: LANDING}
+    responses = {ARXIV_URL: ARXIV, LANDING_URL: LANDING, DOI_URL: CROSSREF}
 
     assert cli.main(["add-paper", "2401.00001", "--summary", "First summary"],
                     fetch=lambda url, headers, timeout: responses.pop(url)) == 0
@@ -120,3 +127,55 @@ def test_cli_checks_an_ambiguous_crossref_chapter(
     else:
         assert "does not describe a paper" in output["error"]
         assert not (tmp_path / "reading_library").exists()
+
+
+@pytest.mark.parametrize("argument", ["locator", "source", "url_alias"])
+def test_cli_rejects_credential_bearing_urls_without_fetching_or_echoing(
+    cli: Any, tmp_path: Path, capsys: pytest.CaptureFixture[str], argument: str,
+) -> None:
+    url = LANDING_URL + "?access_token=fixture-session-secret"
+    options = {
+        "locator": [url],
+        "source": ["10.5555/fixture", "--source", url],
+        "url_alias": ["10.5555/fixture", "--external-id", f"url={url}"],
+    }
+    args = ["add-paper", *options[argument], "--title", "Fixture Paper", "--year", "2024",
+            "--authors", "Fixture Author", "--summary", "AI research summary"]
+    assert cli.main(args, fetch=lambda *_: pytest.fail("credential URL reached the network")) == 2
+    captured = capsys.readouterr()
+    assert "query parameters" in json.loads(captured.out)["error"]
+    assert "fixture-session-secret" not in captured.out + captured.err
+    assert not (tmp_path / "reading_library").exists()
+
+
+def test_cli_resolves_saved_url_alias_before_lookup(
+    cli: Any, tmp_path: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    def no_lookup(*_: object) -> bytes:
+        raise AssertionError("a saved URL alias should not need bibliographic lookup")
+
+    args = ["add-paper", "10.5555/fixture", "--source", "https://example.org/article/primary",
+            "--external-id", f"url={LANDING_URL}", "--title", "Fixture Paper", "--year", "2024",
+            "--authors", "Fixture Author", "--summary", "First summary"]
+    assert cli.main(args, fetch=no_lookup) == 0
+    created = json.loads(capsys.readouterr().out)
+    assert cli.main(["add-paper", LANDING_URL, "--summary", "Second summary"], fetch=no_lookup) == 0
+    updated = json.loads(capsys.readouterr().out)
+    assert updated["id"] == created["id"] and updated["action"] == "updated"
+    data = yaml.safe_load((tmp_path / created["path"]).read_text().split("---", 2)[1])
+    assert data["source"] == "https://example.org/article/primary"
+    assert data["summaries"] == ["First summary", "Second summary"]
+
+
+def test_cli_rejects_a_book_with_complete_publisher_citation_tags(
+    cli: Any, tmp_path: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    responses = {
+        LANDING_URL: LANDING,
+        DOI_URL: b'{"message":{"type":"book"}}',
+    }
+    assert cli.main(["add-paper", LANDING_URL, "--summary", "AI summary"],
+                    fetch=lambda url, *_: responses.pop(url)) == 2
+    assert not responses
+    assert "does not describe a paper" in json.loads(capsys.readouterr().out)["error"]
+    assert not (tmp_path / "reading_library").exists()

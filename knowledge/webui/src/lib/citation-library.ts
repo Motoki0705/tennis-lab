@@ -5,6 +5,7 @@ import {
   externalIds,
   joinRegisteredPapers,
   parseCitationDocument,
+  readingJoinIds,
   validateCitationPaperReferences,
   validateCitationSearch,
 } from "./citation-documents";
@@ -197,10 +198,22 @@ export async function loadCitations(
         id: paper.id,
         file,
         area: "registered",
-        ids: externalIds(paper.externalIds, true),
+        ids: readingJoinIds(externalIds(paper.externalIds, true)),
       });
     } catch (error) {
       report([file], message(error));
+    }
+  }
+  const registeredArxiv = new Set(identities.flatMap((entry) =>
+    entry.area === "registered" && entry.ids.arxiv ? [entry.ids.arxiv] : [],
+  ));
+  for (const entry of identities) {
+    if (entry.area !== "citation") continue;
+    try {
+      const projected = readingJoinIds(entry.ids);
+      if (registeredArxiv.has(projected.arxiv)) entry.ids = projected;
+    } catch (error) {
+      if (registered.length) report([entry.file], message(error), entry.source ? [entry.source] : []);
     }
   }
   const validRegistered: Pick<Paper, "id" | "externalIds">[] = [];

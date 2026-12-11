@@ -62,6 +62,24 @@ def input_identifiers(value: str) -> dict[str, str]:
     return {"url": normalize_identifier("url", value)}
 
 
+def arxiv_doi(doi: str) -> str | None:
+    if doi.startswith("10.48550/arxiv."):
+        return normalize_identifier("arxiv", doi.removeprefix("10.48550/arxiv."))
+    return None
+
+
+def reading_join_ids(values: Mapping[str, str]) -> dict[str, str]:
+    """Join a registered paper and an arXiv-issued DOI by their arXiv ID."""
+    ids = normalize_external_ids(values)
+    if arxiv := arxiv_doi(ids.get("doi", "")):
+        if ids.get("arxiv", arxiv) != arxiv:
+            raise ValueError("conflicting external IDs: arXiv DOI and arXiv ID disagree")
+        ids["arxiv"] = arxiv
+        # The preprint DOI and a publisher DOI can identify the same paper.
+        del ids["doi"]
+    return ids
+
+
 def identity_keys(values: Mapping[str, str]) -> set[str]:
     return {f"{namespace}:{value}" for namespace, value in normalize_external_ids(values).items()}
 

@@ -162,3 +162,27 @@ def test_manual_registration_requires_ai_summary(tmp_path: Path) -> None:
                      "--year", "2024", "--authors", "Fixture Author", check=False)
     assert result.returncode == 2 and "AI-written summary" in result.stdout
     assert not (tmp_path / "reading_library").exists()
+
+
+def test_arxiv_issued_doi_citation_joins_registration(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    seed(tmp_path)
+    monkeypatch.syspath_prepend(str(SCRIPTS))
+    monkeypatch.setenv("KNOWLEDGE_DIR", str(tmp_path))
+    citations = importlib.import_module("kg_citations")
+    identifiers = importlib.import_module("kg_identifiers")
+    cards = importlib.import_module("kg_reading_library")
+    doi = "10.48550/arxiv.2401.42501"
+    identity_key = f"doi:{doi}"
+    citation_id = identifiers.citation_id(identity_key)
+    citations.write_document(citations.CitationPaper(
+        id=citation_id, identity_key=identity_key, external_ids={"doi": doi},
+        title="Fixture for DOI-only reference", source=f"https://doi.org/{doi}",
+        authors=[], year=None, summary="", text_status="not_requested", text_reason="", references=[],
+    ))
+    result = command(tmp_path, "kg_reading.py", "add-paper", doi, "--title", "Fixture for DOI-only reference",
+                     "--year", "2024", "--authors", "Fixture Author", "--summary", "Research summary")
+    card_id = json.loads(result.stdout)["id"]
+    library = citations.load_citations()
+    assert library.papers[citation_id].external_ids == {"doi": doi}
+    assert citations.papers_join(library, list(cards.load_reading_library().papers.values())) == {citation_id: card_id}
+    command(tmp_path, "kg_validate.py")
