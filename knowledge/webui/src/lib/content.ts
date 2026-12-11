@@ -3,8 +3,7 @@ import path from "node:path";
 import { marked } from "marked";
 import sanitizeHtml from "sanitize-html";
 
-export const KNOWLEDGE_DIR =
-  process.env.KNOWLEDGE_DIR ?? path.resolve(process.cwd(), "..");
+export const KNOWLEDGE_DIR = path.resolve(process.env.KNOWLEDGE_DIR ?? "..");
 export const NODES_DIR =
   process.env.KNOWLEDGE_NODES_DIR ?? path.join(KNOWLEDGE_DIR, "nodes");
 export const RUNS_DIR =

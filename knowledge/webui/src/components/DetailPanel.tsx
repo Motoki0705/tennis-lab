@@ -2,7 +2,7 @@
 
 import { useEffect } from "react";
 import type { KnowledgeGraph, KnowledgeNode } from "@/lib/types";
-import { formatValue } from "@/lib/explorer";
+import { findNode, formatValue } from "@/lib/explorer";
 import { providerColor } from "./nodeTypes";
 
 function KeyVals({ obj }: { obj?: Record<string, unknown> }) {
@@ -104,7 +104,7 @@ export function DetailPanel({
             className="related-link"
             onClick={() => onNavigate(r.id)}
           >
-            {r.label} · {graph.nodes.find((n) => n.id === r.id)?.title ?? r.id}{" "}
+            {r.label} · {findNode(graph, r.id)?.title ?? r.id}{" "}
             →
           </button>
         ))}

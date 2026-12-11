@@ -9,6 +9,7 @@ import {
   filterPapers,
   formatValue,
   metricsCsv,
+  papersByReadingDate,
   readingStatusCounts,
 } from "../src/lib/explorer";
 import type { Paper } from "../src/lib/types";
@@ -27,7 +28,7 @@ test("real library loads task nodes, stable ids, papers and linked summary", asy
   assert.equal(paper.source, "https://arxiv.org/abs/2409.06662v1");
   assert.deepEqual(paper.externalIds, { arxiv: "2409.06662" });
   assert.match(paper.summaries[0], /Gravity-View/);
-  assert.match(paper.adoptions.plcs[0], /PLCS/);
+  assert.match(paper.adoptions.plcs[0].reason, /PLCS/);
   assert.match(paper.bodyHtml, /固定split/);
   assert.ok(graph.nodes.filter((n) => n.papers.includes(paper.id)).length >= 3);
   const node = graph.nodes.find(
@@ -65,37 +66,44 @@ test("filters combine task, query and paper without mixing task sequences", asyn
   );
 });
 
-test("Papers filter by reading status and task, with taskless cards in the full library", () => {
+test("Papers date order and facets preserve undated cards and input rank", () => {
   const sample: Paper[] = [
     {
       id: "paper-2026-reader-one",
       readingStatus: "read",
+      readDate: "2026-11-18",
       file: "reading_library/papers/paper-2026-reader-one.md",
       title: "Read Tennis Study",
       year: 2026,
       authors: ["Alice"],
       source: "https://example.org/read-one",
       summaries: ["Reading summary"],
-      adoptions: { event_vlm: ["Comparison"] },
+      adoptions: { event_vlm: [{ author: "user", reason: "Comparison" }] },
       externalIds: {},
       bodyHtml: "",
+      notes: [{ id: "note-edited", writer: "user-edited", recordedAt: "2026-11-21T08:00:00Z", bodyHtml: "<p>Edited note</p>" }],
+      relations: [],
     },
     {
       id: "paper-2024-legacy-one",
-      readingStatus: "unverified",
+      readingStatus: "read",
+      readDate: "2026-12-09",
       file: "reading_library/papers/paper-2024-legacy-one.md",
       title: "Legacy Tennis Study",
       year: 2024,
       authors: ["Bob"],
       source: "https://example.org/legacy-one",
       summaries: ["Legacy summary"],
-      adoptions: { event_vlm: ["Event benchmark"], tennis_scene: ["Scene benchmark"] },
+      adoptions: { event_vlm: [{ author: "ai", reason: "Event benchmark" }] },
       externalIds: {},
       bodyHtml: "",
+      notes: [{ id: "note-ai", writer: "ai", recordedAt: "2026-12-11T08:00:00Z", bodyHtml: "<p>Summary note</p>" }],
+      relations: [],
     },
     {
       id: "paper-2023-other-task",
       readingStatus: "unverified",
+      readDate: null,
       file: "reading_library/papers/paper-2023-other-task.md",
       title: "Ball Tracking Study",
       year: 2023,
@@ -105,23 +113,27 @@ test("Papers filter by reading status and task, with taskless cards in the full 
       adoptions: {},
       externalIds: {},
       bodyHtml: "",
+      notes: [],
+      relations: [],
     },
   ];
   assert.deepEqual(
-    readingStatusCounts(sample, { task: "event_vlm", query: "" }),
-    { total: 2, counts: { read: 1, unverified: 1 } },
+    papersByReadingDate(sample).map((p) => p.id),
+    ["paper-2024-legacy-one", "paper-2026-reader-one", "paper-2023-other-task"],
+  );
+  const adopted = filterPapers(sample, { task: "event_vlm", paperWriter: "" });
+  assert.deepEqual(readingStatusCounts(adopted), { read: 2, unverified: 0 });
+  assert.deepEqual(
+    adopted.map((p) => p.id),
+    ["paper-2026-reader-one", "paper-2024-legacy-one"],
   );
   assert.deepEqual(
-    filterPapers(sample, { task: "event_vlm", query: "", readingStatus: "read" }).map((p) => p.id),
+    filterPapers(sample, { task: "event_vlm", paperWriter: "user-edited" }).map((p) => p.id),
     ["paper-2026-reader-one"],
   );
+  assert.equal(filterPapers(sample, { task: "", paperWriter: "" }).length, 3);
   assert.deepEqual(
-    filterPapers(sample, { task: "", query: "tennis", readingStatus: "unverified" }).map((p) => p.id),
-    ["paper-2024-legacy-one"],
-  );
-  assert.equal(filterPapers(sample, { task: "", query: "", readingStatus: "" }).length, 3);
-  assert.deepEqual(
-    filterPapers(sample, { task: "ball_detection", query: "", readingStatus: "read" }),
+    filterPapers(sample, { task: "", paperWriter: "user" }),
     [],
   );
 });

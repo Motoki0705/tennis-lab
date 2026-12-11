@@ -5,6 +5,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type FormEvent,
   type KeyboardEvent,
   type RefObject,
 } from "react";
@@ -24,6 +25,7 @@ import {
 import {
   compareIssueNumbers,
   FILTER_LABELS,
+  NOTE_WRITER_LABELS,
   orderStatuses,
   readingStatusLabel,
   statusLabel,
@@ -38,12 +40,6 @@ import {
 import type { KnowledgeNode, Paper } from "@/lib/types";
 import { TagPicker, type LinkedRoute, type TagMode } from "./TagPicker";
 
-/** Experiments use node facets; Papers are narrowed by task, query and state. */
-export type FilterScope = "experiments" | "papers";
-const SCOPE_KEYS: Record<FilterScope, readonly AnyFilterKey[]> = {
-  experiments: FILTER_KEYS,
-  papers: PAPER_FILTER_KEYS,
-};
 const DETAIL_KEYS: readonly FilterKey[] = ["provider", "issue", "paper", "tag"];
 
 function valueLabel(key: AnyFilterKey, value: string, papers: Paper[]): string {
@@ -54,11 +50,14 @@ function valueLabel(key: AnyFilterKey, value: string, papers: Paper[]): string {
       return statusLabel(value);
     case "readingStatus":
       return readingStatusLabel(value);
+    case "paperWriter":
+      return NOTE_WRITER_LABELS.get(value) ?? value;
     case "issue":
       return `#${value}`;
     case "paper":
       return papers.find((p) => p.id === value)?.title ?? value;
     case "query":
+    case "paperQuery":
       return `“${value}”`;
     default:
       return value;
@@ -81,6 +80,7 @@ function ActiveFilters({
   tagState,
   result,
   searchRef,
+  emptyLabel,
   onChange,
 }: {
   keys: AnyFilterKey[];
@@ -89,6 +89,7 @@ function ActiveFilters({
   tagState: ReturnType<typeof selectedTagState>;
   result: { count: number; total: number; unit: string };
   searchRef: RefObject<HTMLInputElement>;
+  emptyLabel: string;
   onChange: (next: Filters) => void;
 }) {
   const chipRefs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -119,7 +120,7 @@ function ActiveFilters({
       <span className="active-filters__label">適用中の条件</span>
       <ul className="active-filters__chips">
         {keys.length === 0 && (
-          <li className="active-filters__none">なし（すべてを表示）</li>
+          <li className="active-filters__none">{emptyLabel}</li>
         )}
         {keys.map((key, index) => {
           const label = FILTER_LABELS[key];
@@ -367,12 +368,133 @@ function FilterDetail({
   );
 }
 
+function PaperSearchForm({
+  filters,
+  searchRef,
+  onSubmit,
+}: {
+  filters: Filters;
+  searchRef: RefObject<HTMLInputElement>;
+  onSubmit: (next: Filters) => void;
+}) {
+  const { paperQuery, readFrom, readTo, paperRelated } = filters;
+  const [draft, setDraft] = useState({ paperQuery, readFrom, readTo, paperRelated });
+  useEffect(() => {
+    setDraft({ paperQuery, readFrom, readTo, paperRelated });
+  }, [paperQuery, readFrom, readTo, paperRelated]);
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    onSubmit({
+      ...filters,
+      ...draft,
+      paperQuery: draft.paperQuery.trim(),
+      paperRelated: draft.paperRelated.trim(),
+    });
+  }
+
+  return (
+    <form className="paper-search-form" aria-label="論文検索" onSubmit={submit}>
+      <div className="filter-primary">
+        <label className="filter-search">
+          <SearchIcon />
+          <input
+            ref={searchRef}
+            className="search-input"
+            aria-label="検索"
+            placeholder="論文の内容・題名・著者名・メモで検索…"
+            value={draft.paperQuery}
+            onChange={(e) => setDraft({ ...draft, paperQuery: e.target.value })}
+          />
+        </label>
+        <button className="detail-toggle" type="submit">検索</button>
+      </div>
+      <details>
+        <summary>読書日・関係で探す</summary>
+        <div className="paper-search-extra">
+          <label>
+            {FILTER_LABELS.readFrom}
+            <input type="date" value={draft.readFrom} onChange={(e) => setDraft({ ...draft, readFrom: e.target.value })} />
+          </label>
+          <label>
+            {FILTER_LABELS.readTo}
+            <input type="date" value={draft.readTo} onChange={(e) => setDraft({ ...draft, readTo: e.target.value })} />
+          </label>
+          <label>
+            {FILTER_LABELS.paperRelated}
+            <input
+              placeholder="code:パス、node:ID、issue:番号、pr:番号"
+              value={draft.paperRelated}
+              onChange={(e) => setDraft({ ...draft, paperRelated: e.target.value })}
+            />
+          </label>
+          <button className="detail-toggle" type="submit">条件で検索</button>
+        </div>
+      </details>
+    </form>
+  );
+}
+
+function PaperFilterControls({
+  matches,
+  papers,
+  filters,
+  readingStatus,
+  onChange,
+}: {
+  matches: readonly Paper[];
+  papers: Paper[];
+  filters: Filters;
+  readingStatus: string;
+  onChange: (next: Filters) => void;
+}) {
+  const counts = readingStatusCounts(matches);
+  const tasks = Array.from(new Set(papers.flatMap((p) => Object.keys(p.adoptions)))).sort();
+  if (filters.task && !tasks.includes(filters.task)) tasks.push(filters.task);
+  return (
+    <div className="filter-primary paper-filter-controls">
+      <div className="status-segment" role="group" aria-label={FILTER_LABELS.readingStatus}>
+        {(["all", ...READING_STATUS_ORDER] as const).map((state) => {
+          const count = state === "all" ? matches.length : counts[state];
+          const label = readingStatusLabel(state);
+          return (
+            <button
+              key={state}
+              type="button"
+              aria-pressed={readingStatus === state}
+              aria-label={state === "all" ? `すべての読書状態（${count}件）` : `読書状態 ${label}（${count}件）`}
+              onClick={() => onChange({ ...filters, readingStatus: state })}
+            >
+              {state !== "all" && <i aria-hidden className={`reading-status-dot ${state}`} />}
+              {label}<span>{count}</span>
+            </button>
+          );
+        })}
+      </div>
+      <label>
+        採録タスク
+        <select value={filters.task} onChange={(e) => onChange({ ...filters, task: e.target.value })}>
+          <option value="">すべて</option>
+          {tasks.map((task) => <option key={task} value={task}>{taskLabel(task)}</option>)}
+        </select>
+      </label>
+      <label>
+        {FILTER_LABELS.paperWriter}
+        <select value={filters.paperWriter} onChange={(e) => onChange({ ...filters, paperWriter: e.target.value })}>
+          <option value="">すべて</option>
+          {Array.from(NOTE_WRITER_LABELS, ([writer, label]) => <option key={writer} value={writer}>{label}</option>)}
+        </select>
+      </label>
+    </div>
+  );
+}
+
 export function LibraryFilters({
   nodes,
   papers,
   tasks,
   filters,
-  scope,
+  paperSearch,
   result,
   onChange,
 }: {
@@ -380,7 +502,13 @@ export function LibraryFilters({
   papers: Paper[];
   tasks: string[];
   filters: Filters;
-  scope: FilterScope;
+  paperSearch?: {
+    matches: readonly Paper[];
+    readingStatus: string;
+    pending: boolean;
+    error: string | null;
+    onSubmit: (next: Filters) => void;
+  };
   result: { count: number; total: number; unit: string };
   onChange: (next: Filters) => void;
 }) {
@@ -389,21 +517,14 @@ export function LibraryFilters({
   const [tagMode, setTagMode] = useState<TagMode>("group");
   const searchRef = useRef<HTMLInputElement>(null);
   const toggleRef = useRef<HTMLButtonElement>(null);
-  const experiments = scope === "experiments";
-  const keys = SCOPE_KEYS[scope].filter((key) => filters[key] !== "");
+  const experiments = !paperSearch;
+  const keys = (experiments ? FILTER_KEYS : PAPER_FILTER_KEYS).filter((key) => filters[key] !== "");
   const detailCount = keys.filter((key) =>
     (DETAIL_KEYS as readonly AnyFilterKey[]).includes(key),
   ).length;
   const tagState = experiments
     ? selectedTagState(nodes, filters.tag, result.count)
     : "none";
-  const readingSummary = useMemo(
-    () =>
-      experiments
-        ? { total: 0, counts: { read: 0, unverified: 0 } }
-        : readingStatusCounts(papers, filters),
-    [experiments, papers, filters],
-  );
   const statuses = useMemo(
     () => orderStatuses(nodes.flatMap((n) => (n.status ? [n.status] : []))),
     [nodes],
@@ -431,124 +552,94 @@ export function LibraryFilters({
 
   return (
     <section className="search-toolbar library-filters" aria-label="絞り込み">
-      <div className="filter-primary">
-        <label className="filter-search">
-          <SearchIcon />
-          <input
-            ref={searchRef}
-            className="search-input"
-            aria-label="検索"
-            placeholder={
-              experiments
-                ? "実験名・ID・考察・設定を検索…"
-                : "論文名・著者を検索…"
-            }
-            value={filters.query}
-            onChange={(e) => onChange({ ...filters, query: e.target.value })}
+      {paperSearch ? (
+        <>
+          <PaperSearchForm filters={filters} searchRef={searchRef} onSubmit={paperSearch.onSubmit} />
+          <PaperFilterControls
+            matches={paperSearch.matches}
+            papers={papers}
+            filters={filters}
+            readingStatus={paperSearch.readingStatus}
+            onChange={onChange}
           />
-        </label>
-        {!experiments && (
+        </>
+      ) : (
+        <div className="filter-primary">
+          <label className="filter-search">
+            <SearchIcon />
+            <input
+              ref={searchRef}
+              className="search-input"
+              aria-label="検索"
+              placeholder="実験名・ID・考察・設定を検索…"
+              value={filters.query}
+              onChange={(e) => onChange({ ...filters, query: e.target.value })}
+            />
+          </label>
           <div
             className="status-segment"
             role="group"
-            aria-label={FILTER_LABELS.readingStatus}
+            aria-label={FILTER_LABELS.status}
           >
             <button
               type="button"
-              aria-pressed={!filters.readingStatus}
-              aria-label={`すべての読書状態（${readingSummary.total}件）`}
-              onClick={() => onChange({ ...filters, readingStatus: "" })}
+              aria-pressed={!filters.status}
+              aria-label={`すべての状態（${statusBase}件）`}
+              onClick={() => onChange({ ...filters, status: "" })}
             >
-              すべて<span>{readingSummary.total}</span>
+              すべて<span>{statusBase}</span>
             </button>
-            {READING_STATUS_ORDER.map((state) => {
-              const count = readingSummary.counts[state];
-              const pressed = filters.readingStatus === state;
+            {statusOptions.map((status) => {
+              const count = statusCounts.get(status) ?? 0;
+              const pressed = filters.status === status;
               return (
                 <button
                   type="button"
-                  key={state}
-                  data-reading-status={state}
+                  key={status}
+                  data-status={status}
                   aria-pressed={pressed}
-                  aria-label={`読書状態 ${readingStatusLabel(state)}（${count}件）`}
-                  title={state}
-                  onClick={() => onChange({ ...filters, readingStatus: state })}
+                  aria-label={`状態 ${statusLabel(status)}（${count}件）`}
+                  title={status}
+                  disabled={!count && !pressed}
+                  onClick={() => onChange({ ...filters, status })}
                 >
-                  <i aria-hidden className={`reading-status-dot ${state}`} />
-                  {readingStatusLabel(state)}
+                  <i aria-hidden className={`status-dot ${status}`} />
+                  {statusLabel(status)}
                   <span>{count}</span>
                 </button>
               );
             })}
           </div>
-        )}
-        {experiments && (
-          <>
-            <div
-              className="status-segment"
-              role="group"
-              aria-label={FILTER_LABELS.status}
-            >
-              <button
-                type="button"
-                aria-pressed={!filters.status}
-                aria-label={`すべての状態（${statusBase}件）`}
-                onClick={() => onChange({ ...filters, status: "" })}
-              >
-                すべて<span>{statusBase}</span>
-              </button>
-              {statusOptions.map((status) => {
-                const count = statusCounts.get(status) ?? 0;
-                const pressed = filters.status === status;
-                return (
-                  <button
-                    type="button"
-                    key={status}
-                    data-status={status}
-                    aria-pressed={pressed}
-                    aria-label={`状態 ${statusLabel(status)}（${count}件）`}
-                    title={status}
-                    disabled={!count && !pressed}
-                    onClick={() => onChange({ ...filters, status })}
-                  >
-                    <i aria-hidden className={`status-dot ${status}`} />
-                    {statusLabel(status)}
-                    <span>{count}</span>
-                  </button>
-                );
-              })}
-            </div>
-            <select
-              className="order-select"
-              aria-label="並び順"
-              value={filters.order}
-              onChange={(e) => onChange({ ...filters, order: e.target.value })}
-            >
-              <option value="newest">新しい順</option>
-              <option value="oldest">古い順</option>
-            </select>
-            <button
-              ref={toggleRef}
-              type="button"
-              className="detail-toggle"
-              aria-expanded={open}
-              aria-controls={panelId}
-              onClick={() => setOpen((value) => !value)}
-            >
-              <svg viewBox="0 0 16 16" aria-hidden className="filter-icon">
-                <path d="M2 4h7M12 4h2M2 12h3M8 12h6" />
-                <circle cx="10.5" cy="4" r="1.6" />
-                <circle cx="6.5" cy="12" r="1.6" />
-              </svg>
-              詳細条件
-              {detailCount > 0 && (
-                <span className="detail-toggle__count">{detailCount}</span>
-              )}
-              <span className="detail-toggle__chevron" aria-hidden />
-            </button>
-          </>
-        )}
-      </div>
+          <select
+            className="order-select"
+            aria-label="並び順"
+            value={filters.order}
+            onChange={(e) => onChange({ ...filters, order: e.target.value })}
+          >
+            <option value="newest">新しい順</option>
+            <option value="oldest">古い順</option>
+          </select>
+          <button
+            ref={toggleRef}
+            type="button"
+            className="detail-toggle"
+            aria-expanded={open}
+            aria-controls={panelId}
+            onClick={() => setOpen((value) => !value)}
+          >
+            <svg viewBox="0 0 16 16" aria-hidden className="filter-icon">
+              <path d="M2 4h7M12 4h2M2 12h3M8 12h6" />
+              <circle cx="10.5" cy="4" r="1.6" />
+              <circle cx="6.5" cy="12" r="1.6" />
+            </svg>
+            詳細条件
+            {detailCount > 0 && (
+              <span className="detail-toggle__count">{detailCount}</span>
+            )}
+            <span className="detail-toggle__chevron" aria-hidden />
+          </button>
+        </div>
+      )}
       <ActiveFilters
         keys={keys}
         filters={filters}
@@ -556,8 +647,15 @@ export function LibraryFilters({
         tagState={tagState}
         result={result}
         searchRef={searchRef}
+        emptyLabel={experiments ? "なし（すべてを表示）" : "なし"}
         onChange={onChange}
       />
+      {paperSearch?.pending && <p className="paper-search-message" role="status">検索中…</p>}
+      {paperSearch?.error && (
+        <p className="paper-search-message paper-search-error" role="alert">
+          論文検索に失敗しました。{paperSearch.error}
+        </p>
+      )}
       {experiments && open && (
         <div
           id={panelId}

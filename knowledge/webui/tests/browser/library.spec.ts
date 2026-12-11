@@ -155,6 +155,7 @@ test("selected paper and experiment paper filter survive reload independently", 
   await page.goto(`/?view=timeline&paperFilter=${filterPaper}`);
   await expectFilteredExperiments();
   await page.getByRole("button", { name: "Papers", exact: true }).click();
+  await page.getByRole("button", { name: /^すべての読書状態/ }).click();
   await page
     .locator(".paper-card")
     .filter({
@@ -184,6 +185,10 @@ test("Papers tab preserves reading status filters through reload and clear", asy
   const readingGroup = page.getByRole("group", { name: "読書状態" });
   await expect(readingGroup).toBeVisible();
   const cards = page.locator(".paper-card");
+  await expect(readingGroup.getByRole("button", { name: /^読書状態 読了/ })).toHaveAttribute("aria-pressed", "true");
+  await expect(cards.locator(".reading-status-badge.unverified")).toHaveCount(0);
+  await readingGroup.getByRole("button", { name: /^すべての読書状態/ }).click();
+  await expect(cards.first()).toBeVisible();
   const totalCount = await cards.count();
   expect(totalCount).toBeGreaterThan(0);
   await expect(
@@ -211,6 +216,8 @@ test("Papers tab preserves reading status filters through reload and clear", asy
 
   await page.getByRole("button", { name: "条件をすべて解除", exact: true }).click();
   await expect(page).toHaveURL((url) => !url.searchParams.has("readingStatus"));
+  await expect(cards.locator(".reading-status-badge.unverified")).toHaveCount(0);
+  await readingGroup.getByRole("button", { name: /^すべての読書状態/ }).click();
   await expect(cards).toHaveCount(totalCount);
   expect(errors).toEqual([]);
 });
