@@ -89,8 +89,12 @@ bash "$scripts/submit.sh" --session "$session" --issue "$issue" --provider codex
   -- bash "$scripts/run_with_outputs.sh" bash "$workload" --subset pilot
 ```
 
-混合 SFT は workload に `--checkpoint "/hpc_share/$USER/eval-3585/preparation/mixed-3696/merged/$epoch"`
-と、`ready.json` に固定された `--expected-model-files-sha256 "$model_files_sha256"` を渡す。
+混合 SFT は workload に
+`--checkpoint "/hpc_share/$USER/eval-3585/preparation/mixed-3696/merged/$epoch"` を渡す。
+`ready.json` の `model_files_sha256` はベースとマージ済み重みを合わせた評価時の照合値で、
+生成後の `generation/run_request.json` と比較できる。事前にディレクトリ単体を固定するときは、
+[統合重みの照合手順](../evaluation/README.md#merged-checkpoints) で算出した値を
+`--expected-model-files-sha256` に渡す。
 中断したジョブの終端を確認し、[復旧手順](../../../../.agents/skills/tennis-meiji-ia/references/recovery.md)
 に従って同じ commit・引数で `submit.sh` に `--resume-of "$previous_run_id"` を付ける。
 workload は `bash "$workload" --restore "$previous_results" --subset pilot` の形で実行する。
