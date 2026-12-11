@@ -229,6 +229,7 @@ class M2EntropyBackend:
         from transformers import AutoModelForImageTextToText
 
         started = monotonic()
+        torch.cuda.init()
         torch.cuda.reset_peak_memory_stats(self.device)
         self.model = (
             AutoModelForImageTextToText.from_pretrained(
