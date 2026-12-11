@@ -1,4 +1,5 @@
 import type { AnyFilterKey } from "./explorer";
+import type { NoteWriter } from "./types";
 
 /** Display names for the conditions; URL keys and stored values stay raw. */
 export const FILTER_LABELS: Record<AnyFilterKey, string> = {
@@ -10,11 +11,23 @@ export const FILTER_LABELS: Record<AnyFilterKey, string> = {
   issue: "Issue",
   paper: "関連論文",
   readingStatus: "読書状態",
+  paperWriter: "メモの書き手",
+  paperQuery: "検索語",
+  readFrom: "読んだ日（開始）",
+  readTo: "読んだ日（終了）",
+  paperRelated: "関係",
 };
 
 const READING_STATUS_LABELS: ReadonlyMap<string, string> = new Map([
+  ["all", "すべて"],
   ["read", "読了"],
   ["unverified", "未確認"],
+]);
+
+export const NOTE_WRITER_LABELS: ReadonlyMap<string, string> = new Map<NoteWriter, string>([
+  ["user", "ユーザー"],
+  ["user-edited", "AI が整えたユーザーのメモ"],
+  ["ai", "AI の記述"],
 ]);
 
 /** Unknown paper states are shown verbatim instead of being mapped. */

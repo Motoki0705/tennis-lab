@@ -6,7 +6,7 @@
 
 ![研究ライブラリの実験一覧と詳細条件](assets/library.png)
 
-![Papersの一次資料リンク・要約・採録理由](assets/papers.png)
+![Papersの読書日順と絞り込み](assets/papers.png)
 
 ```bash
 cd knowledge/webui
@@ -22,7 +22,8 @@ npm run build && npm start      # production
 - グラフ: 前提から後続への有向線、グループの囲み、任意の関連線、zoom/minimap。初期表示と全体表示は全ノードを収める。
 - 詳細: 考察、実測metrics、config、曲線、再現bundleのパス、前提・後続・関連実験、論文参照。Escapeで閉じる。
 - 実験比較: 最大4件の条件・metricsを並置しCSV出力。異なる評価条件に自動の優劣を付けない。
-- Papers: 論文の書誌・要約・タスクごとの採録理由・一次資料URL・参照実験への逆引き。読書状態をカードと詳細に表示し、「すべて / 読了 / 未確認」で絞り込める。
+- Papers: 読了した論文を、最新の読書日が新しい順に表示する。日付不明は末尾に置く。「すべて / 読了 / 未確認」、採録タスク、メモの書き手で絞り込める。詳細ではメモを UTC の記録時刻順に表示し、書き手を区別する。関係から別の論文やノードを開け、コードのパスと Issue・PR を確認できる。
+- Papers の検索: 内容・題名・メモなどの語句に加え、「読書日・関係で探す」で日付範囲や `code:PATH` などを指定できる。検索時は全読書状態が既定。ローカルの Node.js サーバーが同じ checkout の `.venv/bin/python` で検索 CLI を実行し、CLI の順序で表示する。実行に失敗した場合は検索欄に理由を表示する。[検索仕様](../docs/reading-search.md)
 - 引用探索: Papersから保存済み探索の起点を選び、役割付きマップと役割別ランキングを閲覧。件数から引用元ごとの判断理由・根拠位置へ移り、外部IDで対応した登録済みPapersの詳細を開ける。完了/中断と停止理由、照会待ち・一意性未確認・未同定・役割判定不能・本文取得失敗を区別する。問題箇所と未完了の照会情報は役割の絞り込み中も表示し、未展開論文は集計に含めない。
   - 概観: 役割ごとの関係数（押すと絞り込み）、問題箇所の数と種別、照会未完了の論文数を地図の上に常に表示する。
   - 地図: 高さは画面高の60%（320〜600px）。拡大は「拡大表示」で全画面にし、Escで戻る。拡大中は背後のページをキーボード操作の対象から外す。起点へ・選択論文へ・全体表示・ズームの操作を持ち、描画が12ノードを超えるとミニマップ（幅700px以下は非表示）を出す。
@@ -30,7 +31,7 @@ npm run build && npm start      # production
   - 問題箇所: 引用元ごと/問題種別ごとにまとめ、10件を超えると折りたたんで10件ずつ表示する。各項目から引用原文・判断理由・根拠の位置・取得失敗理由を読める。
   - 詳細: 幅1200px以上は結果の横に固定表示、それ未満と拡大表示中はドロワー（700px以下は下からのシート）。結果欄から開くと見出しへフォーカスし、Escか閉じるで、最後に開いた結果欄の要素へフォーカスと表示位置を戻す。直リンク・再読込で開いた詳細はフォーカスも位置も動かさない。
 - 研究サマリー: `summary.md` を表示し、根拠ノードへ遷移。
-- URLにタスク・検索・フィルタ・表示・選択ノードを保持。`/?node=<id>`、`/?paper=<id>` で直接開ける。実験の論文絞り込みには別キー `paperFilter`、Papers の読書状態の絞り込みには `readingStatus`（`read` / `unverified`）を使う。
+- URLにタスク・検索・フィルタ・表示・選択ノードを保持。`/?node=<id>`、`/?paper=<id>` で直接開ける。実験の論文絞り込みは `paperFilter`、Papers の検索語は `paperQuery`、読書状態は `readingStatus`（`all` / `read` / `unverified`）を使う。
 - 引用探索のURLは `citationSearch`（探索ID）・`citationRole`（役割）・`citationPaper`（論文文書ID）・`citationView`（`map` / `ranking`）。例: `/?citationSearch=search-example&citationRole=comparison`。探索やPapers登録はCLIで行い、Web UIは読み取り専用。
 - モバイル対応、キーボード操作、MarkdownのHTMLサニタイズ。
 
@@ -59,17 +60,21 @@ npx playwright install chromium  # 初回のみ
 npm run test:e2e                 # 専用dev serverを起動
 ```
 
-e2eは既存ライブラリ（3137）と、共有固定例を複製した専用knowledge root（3138）を使う。
-架空の引用論文や登録済みPapersは `.citation-e2e/` にだけ作成する。固定例で開発確認する場合:
+e2e は実ライブラリ（3137）、引用探索の `.citation-e2e/`（3138）、読書ライブラリの `.reading-e2e/`（3139）を使う。
+固定例で開発確認する場合は、対象の knowledge root を手元に作成して指定する。
 
 ```bash
 npx tsx tests/citation-fixture.ts
 KNOWLEDGE_DIR="$PWD/.citation-e2e" npm run dev
+
+npx tsx tests/reading-fixture.ts
+KNOWLEDGE_DIR="$PWD/.reading-e2e" npm run dev
 ```
 
 ![固定例の引用マップ](assets/citation-map.png)
 
-- `src/lib/{content,nodes}.ts`: Markdown のノード・論文カード・summary 読込とリンク解決。
+- `src/lib/{content,nodes}.ts`: Markdown のノード・summary 読込とリンク解決。
+- `src/lib/reading-library.ts` / `src/components/PaperLibrary.tsx`: 論文カード・メモ・関係の読込と閲覧。
 - `src/lib/citation-documents.ts`: 引用frontmatter・文書間整合性の厳密な検証、外部IDによるPapers結合。
 - `src/lib/citation-library.ts`: 文書読込、外部ID衝突の全参加文書の特定、探索ごとの依存とエラーの判定。
 - `src/lib/citations.ts`: 探索範囲の引用関係と、異なる引用元数による集計。
@@ -80,7 +85,7 @@ KNOWLEDGE_DIR="$PWD/.citation-e2e" npm run dev
 - `src/components/{GraphView,DetailPanel}.tsx`: グラフとノード詳細。
 - `src/lib/citation-view.ts`: 地図に描く関係の選択、役割別の関係数、問題箇所のまとめ（表示だけを決め、集計は変えない）。
 - `src/components/{CitationExplorer,CitationMap,CitationDetail,CitationIssues,CitationEvidence}.tsx`: 概観・引用マップ・ランキング・論文詳細・根拠と問題箇所の表示。`inertOutside.ts` は拡大した地図の背後を操作対象から外す。
-- `src/app/api/curves/[id]/route.ts`: 曲線。
+- `src/app/api/curves/[id]/route.ts`: 曲線。`src/app/api/papers/search/route.ts`: 読書ライブラリ検索 CLI への接続。
 
 共有の状態・lookup・部分展開の正常/異常ケースは `tests/fixtures/knowledge/citation-boundaries.json` にあり、PythonとTSが同じ例を読む。unitとe2eは保存済みWASBの実データも検証し、探索・外部照会は実行しない。
 

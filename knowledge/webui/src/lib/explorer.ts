@@ -9,6 +9,11 @@ export interface Filters {
   issue: string;
   paper: string;
   readingStatus: string;
+  paperWriter: string;
+  paperQuery: string;
+  readFrom: string;
+  readTo: string;
+  paperRelated: string;
   order: string;
 }
 export const EMPTY_FILTERS: Filters = {
@@ -20,6 +25,11 @@ export const EMPTY_FILTERS: Filters = {
   issue: "",
   paper: "",
   readingStatus: "",
+  paperWriter: "",
+  paperQuery: "",
+  readFrom: "",
+  readTo: "",
+  paperRelated: "",
   order: "newest",
 };
 /** Conditions that narrow the node set; `order` only sorts it. */
@@ -34,7 +44,9 @@ export const FILTER_KEYS = [
 ] as const;
 export type FilterKey = (typeof FILTER_KEYS)[number];
 /** Conditions that narrow the Papers list. */
-export const PAPER_FILTER_KEYS = ["task", "query", "readingStatus"] as const;
+export const PAPER_FILTER_KEYS = [
+  "task", "paperQuery", "readingStatus", "paperWriter", "readFrom", "readTo", "paperRelated",
+] as const;
 export type PaperFilterKey = (typeof PAPER_FILTER_KEYS)[number];
 export type AnyFilterKey = FilterKey | PaperFilterKey;
 export const READING_STATUS_ORDER: readonly ReadingStatus[] = ["read", "unverified"];
@@ -175,30 +187,41 @@ export function metricsCsv(nodes: KnowledgeNode[]): string {
 }
 
 export function filterPapers(
-  papers: Paper[],
-  filters: Pick<Filters, "task" | "query" | "readingStatus">,
+  papers: readonly Paper[],
+  filters: Pick<Filters, "task" | "paperWriter">,
 ): Paper[] {
-  const query = filters.query.toLowerCase();
   return papers.filter(
     (p) =>
       (!filters.task || Object.hasOwn(p.adoptions, filters.task)) &&
-      (!filters.readingStatus || p.readingStatus === filters.readingStatus) &&
-      `${p.title} ${p.authors.join(" ")} ${p.id}`.toLowerCase().includes(query),
+      (!filters.paperWriter || p.notes.some((note) => note.writer === filters.paperWriter)),
   );
 }
 
-export function readingStatusCounts(
-  papers: Paper[],
-  filters: Pick<Filters, "task" | "query">,
-): { total: number; counts: Record<ReadingStatus, number> } {
-  const base = filterPapers(papers, {
-    task: filters.task,
-    query: filters.query,
-    readingStatus: "",
-  });
+export function readingStatusCounts(papers: readonly Paper[]): Record<ReadingStatus, number> {
   const counts: Record<ReadingStatus, number> = { read: 0, unverified: 0 };
-  for (const paper of base) counts[paper.readingStatus] += 1;
-  return { total: base.length, counts };
+  for (const paper of papers) counts[paper.readingStatus] += 1;
+  return counts;
+}
+
+export function papersByReadingDate(papers: readonly Paper[]): Paper[] {
+  return [...papers].sort((a, b) =>
+    (b.readDate ?? "").localeCompare(a.readDate ?? "") ||
+    (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+  );
+}
+
+export function paperSearchParams(filters: Filters): string {
+  const params = new URLSearchParams();
+  const values = {
+    q: filters.paperQuery.trim(),
+    readFrom: filters.readFrom,
+    readTo: filters.readTo,
+    related: filters.paperRelated.trim(),
+  };
+  for (const [key, value] of Object.entries(values)) {
+    if (value) params.set(key, value);
+  }
+  return params.toString();
 }
 
 /** Preserve structured measurements and booleans at every display/export boundary. */

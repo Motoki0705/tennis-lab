@@ -1,5 +1,6 @@
 import { defineConfig } from "@playwright/test";
 import { citationFixtureRoot } from "./tests/citation-fixture";
+import { readingFixtureRoot } from "./tests/reading-fixture";
 export default defineConfig({
   testDir: "./tests/browser",
   workers: 1,
@@ -11,8 +12,13 @@ export default defineConfig({
   },
   projects: [
     {
+      name: "reading",
+      testMatch: "papers.spec.ts",
+      use: { baseURL: "http://127.0.0.1:3139" },
+    },
+    {
       name: "library",
-      testMatch: ["library.spec.ts", "filters.spec.ts", "wasb.spec.ts"],
+      testMatch: ["library.spec.ts", "filters.spec.ts", "wasb.spec.ts", "paper-search.spec.ts"],
     },
     {
       name: "citations",
@@ -36,6 +42,17 @@ export default defineConfig({
         KNOWLEDGE_NEXT_DIST: ".next-e2e-citations",
       },
       url: "http://127.0.0.1:3138",
+      timeout: 120000,
+      reuseExistingServer: false,
+    },
+    {
+      command:
+        "npx tsx tests/reading-fixture.ts && npm run dev -- --hostname 127.0.0.1 --port 3139",
+      env: {
+        KNOWLEDGE_DIR: readingFixtureRoot,
+        KNOWLEDGE_NEXT_DIST: ".next-e2e-reading",
+      },
+      url: "http://127.0.0.1:3139",
       timeout: 120000,
       reuseExistingServer: false,
     },

@@ -7,12 +7,13 @@ import {
   filterPapers,
   formatValue,
   metricsCsv,
+  paperSearchParams,
   type Filters,
 } from "@/lib/explorer";
-import { readingStatusLabel } from "@/lib/filter-labels";
 import { DetailPanel } from "./DetailPanel";
 import { GraphView } from "./GraphView";
-import { CitationExplorer, CitationSearchList } from "./CitationExplorer";
+import { CitationExplorer } from "./CitationExplorer";
+import { PaperLibrary, usePaperSearch } from "./PaperLibrary";
 import { FilterRelaxations, LibraryFilters } from "./LibraryFilters";
 
 type View =
@@ -36,6 +37,7 @@ export function ResearchExplorer({ graph }: { graph: KnowledgeGraph }) {
   const [view, setView] = useState<View>("timeline");
   const [selected, setSelected] = useState<string | null>(null);
   const [paperId, setPaperId] = useState("");
+  const [searchAttempt, setSearchAttempt] = useState(0);
   const [citationSearch, setCitationSearch] = useState("");
   const [citationRole, setCitationRole] = useState("");
   const [citationPaper, setCitationPaper] = useState("");
@@ -121,11 +123,17 @@ export function ResearchExplorer({ graph }: { graph: KnowledgeGraph }) {
   const metricKeys = Array.from(
     new Set(compared.flatMap((n) => Object.keys(n.metrics ?? {}))),
   ).sort();
-  const paper = graph.papers.find((p) => p.id === paperId);
-  const papers = useMemo(
-    () => filterPapers(graph.papers, filters),
-    [graph.papers, filters],
-  );
+  const searchParams = view === "papers" ? paperSearchParams(filters) : "";
+  const search = usePaperSearch(graph.papers, searchParams, searchAttempt);
+  const readingStatus = filters.readingStatus || (searchParams ? "all" : "read");
+  const paperMatches = filterPapers(search.matches, filters);
+  const papers = readingStatus === "all"
+    ? paperMatches
+    : paperMatches.filter((paper) => paper.readingStatus === readingStatus);
+  function submitPaperSearch(next: Filters) {
+    applyFilters(next);
+    setSearchAttempt((attempt) => attempt + 1);
+  }
   function update(key: keyof Filters, value: string) {
     applyFilters({ ...filters, [key]: value });
   }
@@ -233,7 +241,13 @@ export function ResearchExplorer({ graph }: { graph: KnowledgeGraph }) {
             papers={graph.papers}
             tasks={tasks}
             filters={filters}
-            scope={view === "papers" ? "papers" : "experiments"}
+            paperSearch={view === "papers" ? {
+              matches: paperMatches,
+              readingStatus,
+              pending: search.pending,
+              error: search.error,
+              onSubmit: submitPaperSearch,
+            } : undefined}
             result={
               view === "papers"
                 ? { count: papers.length, total: graph.papers.length, unit: "論文" }
@@ -378,96 +392,17 @@ export function ResearchExplorer({ graph }: { graph: KnowledgeGraph }) {
             />
           )}
           {view === "papers" && (
-            <div className="paper-library">
-              <CitationSearchList
-                result={graph.citations}
-                onOpen={openCitationSearch}
-              />
-              <div className="section-caption">
-                <span>RELATED RESEARCH</span>
-                <span>{papers.length} papers</span>
-              </div>
-              <div className="paper-grid">
-                {papers.map((p) => (
-                  <button
-                    className={`paper-card ${paperId === p.id ? "selected" : ""}`}
-                    key={p.id}
-                    onClick={() => setPaperId(p.id)}
-                  >
-                    <div className="paper-card-head">
-                      <span className="eyebrow">PAPER / {p.year}</span>
-                      <span className={`reading-status-badge ${p.readingStatus}`}>
-                        {readingStatusLabel(p.readingStatus)}
-                      </span>
-                    </div>
-                    <h3>{p.title}</h3>
-                    <p>
-                      {p.authors.slice(0, 2).join(", ")}
-                      {p.authors.length > 2 ? " et al." : ""}
-                    </p>
-                    <span>
-                      {
-                        graph.nodes.filter((n) => n.papers.includes(p.id))
-                          .length
-                      }{" "}
-                      関連ノード ↗
-                    </span>
-                  </button>
-                ))}
-              </div>
-              {!papers.length && (
-                <div className="empty-state">該当する論文がありません。</div>
-              )}
-              {paper && (
-                <article className="paper-detail">
-                  <div className="paper-detail-meta">
-                    <span className={`reading-status-badge ${paper.readingStatus}`}>
-                      {readingStatusLabel(paper.readingStatus)}
-                    </span>
-                    <span className="paper-detail-path">{paper.file}</span>
-                  </div>
-                  <h2>{paper.title}</h2>
-                  <p>{paper.authors.join(", ")}</p>
-                  <div className="paper-actions">
-                    <a href={paper.source} target="_blank" rel="noreferrer">
-                      一次資料を開く ↗
-                    </a>
-                  </div>
-                  <h3>研究の要点</h3>
-                  {paper.summaries.map((summary) => <p key={summary}>{summary}</p>)}
-                  {Object.keys(paper.adoptions).length > 0 && (
-                    <section>
-                      <h3>採録理由</h3>
-                      {Object.entries(paper.adoptions).map(([task, reasons]) => (
-                        <div key={task}>
-                          <h4>{task}</h4>
-                          {reasons.map((reason, index) => (
-                            <p key={index} style={{ whiteSpace: "pre-wrap" }}>{reason}</p>
-                          ))}
-                        </div>
-                      ))}
-                    </section>
-                  )}
-                  <div
-                    className="prose"
-                    dangerouslySetInnerHTML={{ __html: paper.bodyHtml }}
-                  />
-                  <h3>この研究を参照する実験</h3>
-                  {graph.nodes
-                    .filter((n) => n.papers.includes(paper.id))
-                    .map((n) => (
-                      <button
-                        className="related-link"
-                        key={n.id}
-                        onClick={() => setSelected(n.id)}
-                      >
-                        {n.task} / {String(n.sequence).padStart(6, "0")} ·{" "}
-                        {n.title} →
-                      </button>
-                    ))}
-                </article>
-              )}
-            </div>
+            <PaperLibrary
+              graph={graph}
+              papers={papers}
+              paperId={paperId}
+              searching={Boolean(filters.paperQuery.trim())}
+              pending={search.pending}
+              failed={search.error !== null}
+              onPaper={openPaper}
+              onNode={setSelected}
+              onCitationSearch={openCitationSearch}
+            />
           )}
           {view === "citations" && (
             <CitationExplorer

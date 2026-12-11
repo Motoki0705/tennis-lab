@@ -2,7 +2,9 @@ node_modules/
 .next/
 .next-e2e/
 .next-e2e-citations/
+.next-e2e-reading/
 .citation-e2e/
+.reading-e2e/
 test-results/
 playwright-report/
 *.tsbuildinfo

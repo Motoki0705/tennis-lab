@@ -55,17 +55,45 @@ export interface KnowledgeGraph {
 }
 
 export type ReadingStatus = "read" | "unverified";
+export type ReadingAuthor = "user" | "ai";
+export type NoteWriter = ReadingAuthor | "user-edited";
+
+export interface PaperNote {
+  id: string;
+  writer: NoteWriter;
+  recordedAt: string;
+  bodyHtml: string;
+}
+
+export type ReadingEndpoint = {
+  type: "paper" | "note" | "node" | "code" | "issue" | "pr";
+  id: string;
+};
+
+export interface PaperRelation {
+  id: string;
+  kind: string;
+  author: ReadingAuthor;
+  status: "confirmed" | "proposed";
+  evidence: string;
+  endpoint: ReadingEndpoint;
+  direction: "incoming" | "outgoing";
+  viaNote?: string;
+}
 
 export interface Paper {
   id: string;
   readingStatus: ReadingStatus;
+  readDate: string | null;
   file: string;
   title: string;
   year: number;
   authors: string[];
   source: string;
   summaries: string[];
-  adoptions: Record<string, string[]>;
+  adoptions: Record<string, { author: ReadingAuthor; reason: string }[]>;
   externalIds: Record<string, string>;
   bodyHtml: string;
+  notes: PaperNote[];
+  relations: PaperRelation[];
 }

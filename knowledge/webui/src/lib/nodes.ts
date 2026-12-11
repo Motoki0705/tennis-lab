@@ -3,12 +3,11 @@ import path from "node:path";
 
 import matter from "gray-matter";
 import { readCitations } from "./citation-library";
-import { httpUrl } from "./citation-documents";
+import { readPapers } from "./reading-library";
 import {
   KNOWLEDGE_DIR,
   NODES_DIR,
   RUNS_DIR,
-  READING_DIR,
   markdownFiles,
   renderMarkdown,
 } from "./content";
@@ -18,77 +17,8 @@ import type {
   KnowledgeEdge,
   KnowledgeGraph,
   KnowledgeNode,
-  Paper,
   Relation,
 } from "./types";
-
-const PAPER_FILE = /^paper-[1-9][0-9]{3}-[a-z0-9]+(?:-[a-z0-9]+)*\.md$/;
-
-async function entriesIfPresent(directory: string) {
-  const stat = await fs.lstat(directory).catch((error: NodeJS.ErrnoException) => {
-    if (error.code === "ENOENT") return null;
-    throw error;
-  });
-  if (!stat) return [];
-  if (!stat.isDirectory())
-    throw new Error(`${directory}: expected a regular directory. Run kg_validate.py.`);
-  return fs.readdir(directory, { withFileTypes: true });
-}
-
-async function listPaperFiles(): Promise<string[]> {
-  const collections = await entriesIfPresent(READING_DIR);
-  for (const entry of collections) {
-    if (!entry.isDirectory() || !["papers", "notes", "relations"].includes(entry.name))
-      throw new Error(`${path.join(READING_DIR, entry.name)}: invalid reading library collection. Run kg_validate.py.`);
-  }
-  const directory = path.join(READING_DIR, "papers");
-  const entries = await entriesIfPresent(directory);
-  return entries.map((entry) => {
-    const file = path.join(directory, entry.name);
-    if (!entry.isFile() || PAPER_FILE.exec(entry.name)?.[0] !== entry.name)
-      throw new Error(`${file}: expected a regular Markdown paper card. Run kg_validate.py.`);
-    return file;
-  }).sort();
-}
-
-function isText(value: unknown): value is string {
-  return typeof value === "string" && Boolean(value.trim());
-}
-
-function textList(value: unknown): value is string[] {
-  return Array.isArray(value) && value.length > 0 && value.every(isText);
-}
-
-function readPaperMetadata(data: Record<string, unknown>, file: string) {
-  const { id, title, year, authors, summaries, reading, adoptions } = data;
-  const status: unknown = Array.isArray(reading) ? reading.at(-1)?.status : undefined;
-  if (
-    id !== path.basename(file, ".md") ||
-    data.type !== "paper" ||
-    data.schema_version !== 1 ||
-    !isText(title) ||
-    typeof year !== "number" || !Number.isInteger(year) || !String(id).startsWith(`paper-${year}-`) ||
-    !textList(authors) ||
-    !textList(summaries) ||
-    (status !== "read" && status !== "unverified")
-  ) throw new Error("invalid paper identity, bibliography, summaries or reading status");
-
-  const reasons: Paper["adoptions"] = {};
-  if (adoptions !== undefined) {
-    if (!adoptions || typeof adoptions !== "object" || Array.isArray(adoptions) || adoptions instanceof Date)
-      throw new Error("expected adoptions keyed by task");
-    for (const [task, entries] of Object.entries(adoptions)) {
-      const texts: unknown = Array.isArray(entries) && entries.map((entry) => entry?.reason);
-      if (!/^[a-z][a-z0-9_]*$/.test(task) || !textList(texts))
-        throw new Error(`invalid adoption for ${task}`);
-      reasons[task] = texts;
-    }
-  }
-  return {
-    id: String(id), title, year, authors, summaries, readingStatus: status,
-    source: httpUrl(data.source), adoptions: reasons,
-  } satisfies Omit<Paper, "file" | "externalIds" | "bodyHtml">;
-}
 
 async function hasCurves(id: string): Promise<boolean> {
   try {
@@ -227,22 +157,7 @@ export async function getGraph(): Promise<KnowledgeGraph> {
     sequences.add(seqKey);
     targets.set(path.resolve(file), `/?node=${encodeURIComponent(data.id)}`);
   }
-  const paperEntries = await Promise.all((await listPaperFiles()).map(async (file) => {
-    try {
-      const { data, content } = matter(await fs.readFile(file, "utf8"));
-      return { file, content, externalIds: data.external_ids, paper: readPaperMetadata(data, file) };
-    } catch (error) {
-      throw new Error(`${file}: ${error instanceof Error ? error.message : String(error)}. Run kg_validate.py.`);
-    }
-  }));
-  for (const { file, paper } of paperEntries)
-    targets.set(path.resolve(file), `/?paper=${encodeURIComponent(paper.id)}`);
-  const papers: Paper[] = paperEntries.map(({ file, content, externalIds, paper }) => ({
-    ...paper,
-    file: path.relative(KNOWLEDGE_DIR, file).split(path.sep).join("/"),
-    externalIds,
-    bodyHtml: renderMarkdown(content, file, targets),
-  }));
+  const papers = await readPapers(targets, identities);
   const nodes = await Promise.all(
     entries.map((file) => parseFile(file, targets)),
   );
