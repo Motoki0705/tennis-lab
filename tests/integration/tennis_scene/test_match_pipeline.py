@@ -52,10 +52,16 @@ from src.tennis_scene.match_manifest import (
     verify_match_manifest,
 )
 from src.tennis_scene.match_pipeline import __main__ as command
-from src.tennis_scene.match_pipeline import ai_annotation, publication, reconstruction
+from src.tennis_scene.match_pipeline import (
+    ai_annotation,
+    gpu_worker,
+    publication,
+    reconstruction,
+)
 from src.tennis_scene.match_pipeline import geometry as geometry_stage
 from src.tennis_scene.match_pipeline import inputs as input_stage
 from src.tennis_scene.match_pipeline.deadline import supervise
+from src.tennis_scene.match_pipeline.gpu_queue import GPUStage, MatchGPUQueue
 from src.tennis_scene.match_pipeline.progress import MatchProgress, StageResult
 from src.tennis_scene.multiview_pose.inputs import PinnedCourtSide, SavedPoseInputs
 from src.tennis_scene.multiview_scene.inputs import INPUT_NODE, RECIPE, FrozenInputs
@@ -319,7 +325,7 @@ def _camera_fixture(monkeypatch, calls):
             ("dino", "vitpose_h"),
         )
 
-    monkeypatch.setattr(command, "observe", observe)
+    monkeypatch.setattr(geometry_stage, "observe", observe)
     monkeypatch.setattr(command, "build_court_side", build_side)
     monkeypatch.setattr(side_build, "require_accepted_courts", lambda *_: None)
     monkeypatch.setattr(
@@ -503,10 +509,14 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
     }
     calls: list[str] = []
     state = {"interrupt": True, "interrupt_linking": True}
-    monkeypatch.setenv("TENNIS_RUN_ID", "fixture")
-    monkeypatch.setenv("TENNIS_GPU_RESOURCE", "all")
+    monkeypatch.delenv("TENNIS_RUN_ID", raising=False)
+    monkeypatch.delenv("TENNIS_GPU_RESOURCE", raising=False)
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "caller-selection")
     monkeypatch.setenv("TENNIS_LAB_DINO_EXTENSION", shutil.which("true") or "/bin/true")
     monkeypatch.setattr(command, "checkout_identity", lambda _: ("a" * 40, "b" * 64))
+    monkeypatch.setattr(
+        "src.tasks.base.annotation.reproducibility.checkout_identity", command.checkout_identity
+    )
     monkeypatch.setattr(command, "source_digests", lambda _: {"fixture": "c" * 64})
 
     def require_no_ball(*_, **__):
@@ -524,7 +534,8 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
     )
     monkeypatch.setattr(assets, "BallDetectionModule", require_no_ball)
     monkeypatch.setattr(command, "match_model_identity", model_identity)
-    monkeypatch.setattr(command, "bind_court", lambda match, cfg, _: (None, cfg))
+    for module in (command, geometry_stage):
+        monkeypatch.setattr(module, "bind_court", lambda match, cfg, _: (None, cfg))
     oriented = _camera_fixture(monkeypatch, calls)
     monkeypatch.setattr(reconstruction, "make_clip_execution", _without_body_inference)
 
@@ -550,12 +561,39 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
     )
     monkeypatch.setattr(geometry_stage.CourtKPModule, "asset_identities", lambda _: {})
 
+    active: list[GPUStage] = []
+    reserved = []
+
+    def queued(queue, stage, payload):
+        assert not active
+        assert os.environ["CUDA_VISIBLE_DEVICES"] == ""
+        assert queue.cuda_devices == "caller-selection"
+        reserved.append(stage.value)
+        active.append(stage)
+        try:
+            return gpu_worker.execute_stage(stage, queue.workspace, json_value(payload))
+        finally:
+            active.pop()
+
+    monkeypatch.setattr(MatchGPUQueue, "run", queued)
+
+    actual_seed = geometry_stage.seed_courts
+
     def seed(*args) -> StageResult:
+        assert active == [GPUStage.COURT_SEEDS]
         calls.append("seed_courts")
-        result: StageResult = geometry_stage.seed_courts(*args)
+        result: StageResult = actual_seed(*args)
         return result
 
-    monkeypatch.setattr(command, "seed_courts", seed)
+    monkeypatch.setattr(geometry_stage, "seed_courts", seed)
+
+    actual_observe = geometry_stage.observe
+
+    def observe(*args):
+        assert active == [GPUStage.OBSERVATIONS]
+        return actual_observe(*args)
+
+    monkeypatch.setattr(geometry_stage, "observe", observe)
 
     def prepare_court(config, resolver, **_options):
         request = json.loads(config.request.read_bytes())
@@ -573,6 +611,7 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
         )
 
     def build_court(*args) -> StageResult:
+        assert not active
         calls.append("build_court")
         result: StageResult = geometry_stage.build_court(*args)
         return result
@@ -605,26 +644,41 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
     monkeypatch.setattr(publication, "_court_files", lambda _: set())
 
     for stage in (
+        "prepare_inputs",
+        "export_media",
         "candidates_and_tracks",
         "prepare_geometry",
         "triangulate",
-        "build_tracked_scenes",
         "adopt_tracked_scenes",
         "publish_events",
     ):
         actual = getattr(command, stage)
 
         def counted(*args, name=stage, function=actual, **kwargs):
-            calls.append(name)
+            assert not active
+            assert os.environ["CUDA_VISIBLE_DEVICES"] == ""
+            if name not in ("prepare_inputs", "export_media"):
+                calls.append(name)
             return function(*args, **kwargs)
 
         monkeypatch.setattr(command, stage, counted)
+
+    actual_body = reconstruction.build_tracked_scenes
+
+    def body(*args):
+        assert active == [GPUStage.TRACKED_SCENES]
+        calls.append("build_tracked_scenes")
+        return actual_body(*args)
+
+    monkeypatch.setattr(reconstruction, "build_tracked_scenes", body)
 
     simultaneous = Barrier(3, timeout=4)
     attempts: dict[str, int] = dict.fromkeys(CLIPS, 0)
 
     def codex(argv, work, prompt, log, stderr, detail, limit, *, check_directory):
         name = work.name
+        assert not active
+        assert os.environ["CUDA_VISIBLE_DEVICES"] == ""
         assert not calls
         attempts[name] += 1
         scratch = work / "tmp" / "trajectory.json"
@@ -714,6 +768,7 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
     monkeypatch.setattr(ai_annotation, "_require_command_sandbox", lambda *_: None)
 
     def link(layout, clips, _runtime, _code) -> StageResult:
+        assert not active
         calls.append("link_identities")
         assert all(layout.ball_events_json(name).exists() for name in CLIPS)
         if state["interrupt_linking"]:
@@ -793,6 +848,7 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
     state["interrupt"] = False
     assert command.main(args) == 1
     camera = CAMERAS[0]
+    assert reserved == ["court_seeds", "observations", "tracked_scenes"]
     seed_path = workspace / "court" / f"{camera}.json"
     manifest = json.loads(seed_path.read_text())
     clip_ids = tuple(output.clip_id(name) for name in CLIPS)
@@ -963,6 +1019,8 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
     def downstream(
         match, path, *, mode, choice, database_lifetime, review_port, on_review_wait
     ):
+        assert not active
+        assert os.environ["CUDA_VISIBLE_DEVICES"] == ""
         assert (match, path, mode, choice, database_lifetime, review_port) == (
             output.root,
             statistics,
@@ -1045,6 +1103,7 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
     assert current.manifest_sha256 == original_inventory.manifest_sha256
     assert current.checksums_sha256 != original_inventory.checksums_sha256
     assert analytics_calls == [original_inventory.reconstruction_checksums_sha256] * 2
+    assert reserved == ["court_seeds", "observations", "tracked_scenes"]
 
     changed_count = analytics_args.copy()
     changed_count[changed_count.index("--players-per-side") + 1] = "2"
@@ -1159,6 +1218,44 @@ def test_statistics_wait_for_human_inputs_before_gpu_preflight(
     assert result["reason"] == "Human scores are missing for: clip_001, clip_002"
     assert json.loads(receipt.read_bytes()) == result
     assert not output.exists()
+
+
+def test_cpu_stage_fails_when_it_attempts_a_cuda_allocation(tmp_path: Path) -> None:
+    source = tmp_path / "input" / "match_001"
+    source.mkdir(parents=True)
+    output = tmp_path / "output" / "match_001"
+    code = """
+import os
+import sys
+from pathlib import Path
+from src.tennis_scene.match_pipeline import __main__ as command
+from src.tennis_scene.match_pipeline.progress import MatchProgress
+
+def run_cpu_stage(args, **kwargs):
+    assert os.environ['CUDA_VISIBLE_DEVICES'] == ''
+    import torch
+    root = Path(args.output).parent
+    state = MatchProgress(root / 'progress.json', root, {})
+    state.run('cpu_probe', lambda: torch.empty(1, device='cuda'))
+
+command._run = run_cpu_stage
+raise SystemExit(command.main(sys.argv[1:]))
+"""
+    environment = {**os.environ, "CUDA_VISIBLE_DEVICES": "0"}
+    environment.pop("TENNIS_RUN_ID", None)
+    environment.pop("TENNIS_GPU_RESOURCE", None)
+    completed = subprocess.run(
+        [sys.executable, "-c", code, str(source), "--output", str(output), "--players-per-side", "1"],
+        env=environment,
+        capture_output=True,
+        text=True,
+        timeout=15,
+        check=False,
+    )
+    assert completed.returncode == 1, completed.stderr
+    stage = json.loads((output.parent / "progress.json").read_bytes())["stages"]["cpu_probe"]
+    assert stage["status"] == "failed"
+    assert "CUDA" in stage["reason"]
 
 
 @pytest.mark.parametrize("edited", [False, True], ids=["identical", "edited"])

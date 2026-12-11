@@ -44,39 +44,12 @@ from src.tennis_scene.point_outcomes import (
 )
 from src.utils.checksum import dual_sha256
 from src.utils.io import write_json_atomic
-from tests.support.tennis_scene.analytics_identity import make_identity_fixture
-from tests.support.tennis_scene.analytics_ingest import make_ingest_fixture
+from tests.support.tennis_scene.analytics_identity import make_reviewable_match
 
 
 @pytest.fixture
 def match(tmp_path: Path) -> MatchLayout:
-    inputs = make_ingest_fixture(tmp_path)
-    point: dict[str, Any] = {
-        "created_by": "fixture", "protocol": "test", "terminal_cause": "unknown",
-        "undetermined_reason": "Occluded", "cause_detail": None, "winner_side": None,
-        "point_key": "point", "match_point_key": None, "winner_team": None,
-        "terminal_event_id": None, "terminal_frame": None, "terminal_time_s": None,
-        "deciding_contact_event_id": None, "deciding_contact_side": None,
-        "confidence": "low", "winner_consistency": "consistent", "rationale": "Fixture",
-        "evidence": {"cameras": ["cam0"], "frames": [1]}, "serve_attempts": [],
-    }
-    layout = MatchLayout(make_identity_fixture(
-        inputs, point_outcomes={row["clip_id"]: point for row in inputs.clips},
-    ))
-    write_json_atomic(
-        layout.point_outcome_review_json,
-        {
-            "schema_version": 1,
-            "match_id": layout.match_id,
-            "created_by": "human",
-            "rounds": [],
-        },
-    )
-    splits = json.loads(layout.evaluation_splits_json.read_bytes())
-    splits["splits"] = {"train": [], "val": [], "test": list(layout.clip_names())}
-    write_json_atomic(layout.evaluation_splits_json, splits)
-    generate_match_manifest(layout.root)
-    return layout
+    return make_reviewable_match(tmp_path)
 
 
 @pytest.fixture

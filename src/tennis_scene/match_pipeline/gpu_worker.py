@@ -1,0 +1,171 @@
+"""Private entry point for a single queue-owned GPU stage."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import sys
+from collections.abc import Callable, Sequence
+from hashlib import sha256
+from pathlib import Path
+from typing import Any
+
+from src.utils.io import write_json_atomic
+from src.utils.training_queue import NEW_NAME, regular
+
+from .deadline import record_timeout
+from .gpu_queue import (
+    BOOT_ID,
+    GPU_WORKER_ARGS,
+    GPUStage,
+    attempt_key,
+    execution_path,
+    job_state,
+    result_path,
+)
+from .progress import StageResult
+
+
+def _require_allocation(request: dict[str, Any]) -> str:
+    queue, attempt = Path(request["queue"]), request["attempt"]
+    job = os.environ.get("TENNIS_RUN_ID", "") + ".job"
+    if not NEW_NAME.fullmatch(job) or not re.fullmatch(r"[0-9a-f]{32}", attempt):
+        raise ValueError("GPU stage requires the shared training queue allocation")
+    registration = (
+        queue
+        / "control"
+        / "registrations"
+        / (sha256(attempt_key(attempt).encode()).hexdigest() + ".receipt")
+    )
+    state = job_state(queue, job)
+    if (
+        not regular(registration)
+        or registration.read_text().split()[1:] != [job]
+        or not regular(queue / "running" / job)
+        or os.environ.get("TENNIS_GPU_RESOURCE") != "all"
+        or (state.get("resource"), state.get("state"), state.get("pgid"))
+        != ("all", "running", str(os.getpgrp()))
+        or os.getsid(0) != os.getpgrp()
+    ):
+        raise ValueError("GPU stage requires the shared training queue allocation")
+    return job
+
+
+def execute_stage(
+    stage: GPUStage, workspace: Path, payload: dict[str, Any]
+) -> StageResult:
+    # This import and all model loads occur only after validating queue ownership.
+    from omegaconf import OmegaConf
+
+    from src.tasks.base.annotation.reproducibility import checkout_identity
+    from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
+    from src.tennis_scene.match_layout import MatchLayout
+    from src.tennis_scene.multiview_scene.configuration import MultiviewSceneConfig
+    from src.tennis_scene.pipeline.imports.external_ball_geometry import (
+        read_prepared_geometry,
+    )
+    from src.tennis_scene.pipeline.orchestration.clip_inputs import PreparedDatasetClip
+    from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef
+    from src.tennis_scene.pipeline.storage.codec import restore_type
+    from src.utils.paths import PROJECT_ROOT
+
+    from . import geometry, reconstruction
+
+    if list(checkout_identity(PROJECT_ROOT)) != payload["code"]:
+        raise ValueError(
+            "the match build checkout changed while the GPU stage was queued"
+        )
+    match = MatchLayout(workspace / "working" / payload["match_id"])
+    clips = restore_type(payload["clips"], tuple[PreparedDatasetClip, ...])
+    code = payload["implementation"]
+    if stage is GPUStage.TRACKED_SCENES:
+        body = MultiviewSceneConfig.from_batch_yaml(payload["config"])
+        prepared = {
+            clip.inputs.record.clip_name: read_prepared_geometry(
+                clip, ArtifactRef(**payload["geometry"][clip.inputs.record.clip_name])
+            )
+            for clip in clips
+        }
+        result: StageResult = reconstruction.build_tracked_scenes(
+            match,
+            clips,
+            body,
+            workspace / "tracked",
+            prepared,
+            code,
+            payload["players_per_side"],
+        )
+        return result
+    cfg = OmegaConf.create(payload["config"])
+    runtime = PipelineRuntimeConfig.from_config(
+        cfg, bind_inputs=False, bind_ball_detection=False
+    )
+    if stage is GPUStage.COURT_SEEDS:
+        result = geometry.seed_courts(match, clips, runtime, workspace / "court", code)
+    else:
+        court, runtime = geometry.bind_court(match, runtime, payload["court_pins"])
+        result = geometry.observe(clips, runtime, court, code)
+    return result
+
+
+def run_worker(
+    args: Sequence[str],
+    *,
+    python_args: Sequence[str] = GPU_WORKER_ARGS,
+    operation: Callable[[GPUStage, Path, dict[str, Any]], StageResult] = execute_stage,
+) -> int:
+    compute = len(args) == 3 and args[2] == "--compute"
+    if len(args) != 2 and not compute:
+        print("GPU stage worker requires a launch path and SHA-256", file=sys.stderr)
+        return 2
+    launch, digest = Path(args[0]), args[1]
+    try:
+        contents = launch.read_bytes()
+        if sha256(contents).hexdigest() != digest:
+            raise ValueError("GPU stage request changed since queue registration")
+        request = json.loads(contents)
+        stage = GPUStage(request["stage"])
+        job = _require_allocation(request)
+        if not compute:
+            write_json_atomic(
+                execution_path(launch, request),
+                {"job": job, "boot_id": BOOT_ID.read_text().strip()},
+            )
+    except (OSError, ValueError, KeyError) as error:
+        print(error, file=sys.stderr, flush=True)
+        return 2
+    workspace = launch.parents[2]
+    receipt = result_path(launch, request)
+    if compute:
+        try:
+            result = operation(stage, workspace, request["payload"])
+            write_json_atomic(
+                receipt, {"job": job, "status": "complete", **vars(result)}
+            )
+        except Exception as error:
+            reason = f"{type(error).__name__}: {error}"
+            write_json_atomic(
+                receipt, {"job": job, "status": "failed", "reason": reason}
+            )
+            print(f"{stage}: {reason}", file=sys.stderr, flush=True)
+            return 1
+        return 0
+
+    # The subprocess stays in the queue's process group, including on timeout.
+    # The queue proves teardown of that group before publishing completion.
+    limit = request["deadline_seconds"]
+    try:
+        code = subprocess.run(
+            [sys.executable, *python_args, str(launch), digest, "--compute"],
+            timeout=limit,
+            check=False,
+        ).returncode
+        return code if code >= 0 else 128 - code
+    except subprocess.TimeoutExpired:
+        reason = record_timeout(stage, workspace, limit)
+        write_json_atomic(
+            receipt, {"job": job, "status": "timed_out", "reason": reason}
+        )
+        return 124

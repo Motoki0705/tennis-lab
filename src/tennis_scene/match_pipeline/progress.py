@@ -11,7 +11,6 @@ from threading import Lock
 from time import monotonic
 from typing import Any
 
-from src.tennis_scene.pipeline.runtime.cpu_workers import finish_interrupt_cleanup
 from src.utils.checksum import dual_sha256
 from src.utils.io import utc_now_iso, write_json_atomic
 
@@ -72,6 +71,10 @@ class MatchProgress:
     def run(
         self, name: str, action: Callable[[], StageResult], *, timeout_factor: int = 1
     ) -> dict[str, Any]:
+        from src.tennis_scene.pipeline.runtime.cpu_workers import (
+            finish_interrupt_cleanup,
+        )
+
         announce_stage(name, self.path.parent, timeout_factor=timeout_factor)
         with self.lock:
             stages = self.document["stages"]
