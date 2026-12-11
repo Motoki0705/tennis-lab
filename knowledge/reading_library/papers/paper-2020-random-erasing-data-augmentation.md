@@ -10,7 +10,7 @@ authors:
 - Guoliang Kang
 - Shaozi Li
 - Yi Yang
-source: https://arxiv.org/abs/1708.04896
+source: https://ojs.aaai.org/index.php/AAAI/article/view/7000
 external_ids:
   doi: 10.1609/aaai.v34i07.7000
   arxiv: '1708.04896'

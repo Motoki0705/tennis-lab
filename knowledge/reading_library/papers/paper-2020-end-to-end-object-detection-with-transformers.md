@@ -11,7 +11,7 @@ authors:
 - Nicolas Usunier
 - Alexander Kirillov
 - Sergey Zagoruyko
-source: https://arxiv.org/abs/2005.12872
+source: https://link.springer.com/chapter/10.1007/978-3-030-58452-8_13
 external_ids:
   doi: 10.1007/978-3-030-58452-8_13
   arxiv: '2005.12872'

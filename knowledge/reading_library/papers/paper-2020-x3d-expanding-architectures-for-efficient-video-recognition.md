@@ -6,7 +6,7 @@ schema_version: 1
 year: 2020
 authors:
 - Christoph Feichtenhofer
-source: https://arxiv.org/abs/2004.04730
+source: https://openaccess.thecvf.com/content_CVPR_2020/html/Feichtenhofer_X3D_Expanding_Architectures_for_Efficient_Video_Recognition_CVPR_2020_paper.html
 external_ids:
   arxiv: '2004.04730'
 author: ai

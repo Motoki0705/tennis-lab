@@ -11,7 +11,7 @@ authors:
 - Bin Li
 - Xiaogang Wang
 - Jifeng Dai
-source: https://arxiv.org/abs/2010.04159
+source: https://openreview.net/forum?id=gZ9hCDWe6ke
 external_ids:
   arxiv: '2010.04159'
 author: ai

@@ -13,7 +13,7 @@ authors:
 - Shean Wang
 - Lu Wang
 - Weizhu Chen
-source: https://arxiv.org/abs/2106.09685
+source: https://openreview.net/forum?id=nZeVKeeFYf9
 external_ids:
   arxiv: '2106.09685'
 author: ai

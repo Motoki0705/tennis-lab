@@ -10,7 +10,7 @@ authors:
 - Li Du
 - Maxwell Forbes
 - Yejin Choi
-source: https://arxiv.org/abs/1904.09751
+source: https://openreview.net/forum?id=rygGQyrFvH
 external_ids:
   arxiv: '1904.09751'
 author: ai

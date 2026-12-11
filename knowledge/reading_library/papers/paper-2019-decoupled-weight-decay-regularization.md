@@ -7,7 +7,7 @@ year: 2019
 authors:
 - Ilya Loshchilov
 - Frank Hutter
-source: https://arxiv.org/abs/1711.05101
+source: https://openreview.net/forum?id=Bkg6RiCqY7
 external_ids:
   arxiv: '1711.05101'
 author: ai

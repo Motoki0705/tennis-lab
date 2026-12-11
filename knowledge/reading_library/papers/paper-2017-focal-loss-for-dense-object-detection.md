@@ -10,7 +10,7 @@ authors:
 - Ross Girshick
 - Kaiming He
 - Piotr Dollár
-source: https://arxiv.org/abs/1708.02002
+source: https://openaccess.thecvf.com/content_iccv_2017/html/Lin_Focal_Loss_for_ICCV_2017_paper.html
 external_ids:
   arxiv: '1708.02002'
 author: ai

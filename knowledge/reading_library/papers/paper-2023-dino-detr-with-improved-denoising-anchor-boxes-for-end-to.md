@@ -13,7 +13,7 @@ authors:
 - Jun Zhu
 - Lionel M. Ni
 - Heung-Yeung Shum
-source: https://arxiv.org/abs/2203.03605v4
+source: https://openreview.net/forum?id=3mRwyG5one
 external_ids:
   arxiv: '2203.03605'
 author: ai

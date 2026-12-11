@@ -10,7 +10,7 @@ authors:
 - Arjun Jain
 - Yann LeCun
 - Christoph Bregler
-source: https://arxiv.org/abs/1406.2984
+source: https://proceedings.neurips.cc/paper_files/paper/2014/hash/893643e2dcd4b25212defd18141d58c4-Abstract.html
 external_ids:
   arxiv: '1406.2984'
 author: ai

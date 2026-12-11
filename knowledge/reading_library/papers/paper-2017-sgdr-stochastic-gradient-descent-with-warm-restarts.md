@@ -7,7 +7,7 @@ year: 2017
 authors:
 - Ilya Loshchilov
 - Frank Hutter
-source: https://arxiv.org/abs/1608.03983
+source: https://openreview.net/forum?id=Skq89Scxx
 external_ids:
   arxiv: '1608.03983'
 author: ai

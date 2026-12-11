@@ -12,7 +12,7 @@ authors:
 - Zhuang Liu
 - In So Kweon
 - Saining Xie
-source: https://arxiv.org/abs/2301.00808
+source: https://openaccess.thecvf.com/content/CVPR2023/html/Woo_ConvNeXt_V2_Co-Designing_and_Scaling_ConvNets_With_Masked_Autoencoders_CVPR_2023_paper.html
 external_ids:
   arxiv: '2301.00808'
 author: ai

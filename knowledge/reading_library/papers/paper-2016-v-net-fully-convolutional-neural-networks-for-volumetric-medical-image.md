@@ -8,9 +8,10 @@ authors:
 - Fausto Milletari
 - Nassir Navab
 - Seyed-Ahmad Ahmadi
-source: https://arxiv.org/abs/1606.04797
+source: https://ieeexplore.ieee.org/document/7785132/
 external_ids:
   arxiv: '1606.04797'
+  doi: 10.1109/3dv.2016.79
 author: ai
 summaries:
 - 3次元 MRI 体積をまとめて処理する全畳み込みモデル V-Net を提案した。前景と背景の画素数の偏りに対し、Dice 係数に基づく損失で前立腺の領域分割を学習した。

@@ -7,7 +7,7 @@ year: 2026
 authors:
 - Marc Gutiérrez-Pérez
 - Antonio Agudo
-source: https://doi.org/10.1016/j.cviu.2026.104712
+source: https://www.sciencedirect.com/science/article/pii/S1077314226000792
 external_ids:
   doi: 10.1016/j.cviu.2026.104712
   arxiv: '2404.08401'

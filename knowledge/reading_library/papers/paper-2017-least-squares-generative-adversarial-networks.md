@@ -11,7 +11,7 @@ authors:
 - Raymond Y.K. Lau
 - Zhen Wang
 - Stephen Paul Smolley
-source: https://arxiv.org/abs/1611.04076
+source: https://openaccess.thecvf.com/content_iccv_2017/html/Mao_Least_Squares_Generative_ICCV_2017_paper.html
 external_ids:
   doi: 10.1109/iccv.2017.304
   arxiv: '1611.04076'

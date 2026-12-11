@@ -10,7 +10,7 @@ authors:
 - Hanbin Dai
 - Mao Ye
 - Ce Zhu
-source: https://arxiv.org/abs/1910.06278
+source: https://openaccess.thecvf.com/content_CVPR_2020/html/Zhang_Distribution-Aware_Coordinate_Representation_for_Human_Pose_Estimation_CVPR_2020_paper.html
 external_ids:
   doi: 10.1109/cvpr42600.2020.00712
   arxiv: '1910.06278'

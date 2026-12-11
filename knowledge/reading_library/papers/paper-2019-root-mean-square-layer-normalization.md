@@ -7,7 +7,7 @@ year: 2019
 authors:
 - Biao Zhang
 - Rico Sennrich
-source: https://arxiv.org/abs/1910.07467
+source: https://proceedings.neurips.cc/paper_files/paper/2019/hash/1e8a19426224ca89e83cef47f1e7f53b-Abstract.html
 external_ids:
   arxiv: '1910.07467'
 author: ai

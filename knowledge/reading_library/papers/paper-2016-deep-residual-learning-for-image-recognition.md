@@ -9,7 +9,7 @@ authors:
 - Xiangyu Zhang
 - Shaoqing Ren
 - Jian Sun
-source: https://arxiv.org/abs/1512.03385
+source: https://openaccess.thecvf.com/content_cvpr_2016/html/He_Deep_Residual_Learning_CVPR_2016_paper.html
 external_ids:
   doi: 10.1109/cvpr.2016.90
   arxiv: '1512.03385'

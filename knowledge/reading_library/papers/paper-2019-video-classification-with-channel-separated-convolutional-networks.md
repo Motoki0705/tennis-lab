@@ -9,7 +9,7 @@ authors:
 - Heng Wang
 - Lorenzo Torresani
 - Matt Feiszli
-source: https://arxiv.org/abs/1904.02811
+source: https://openaccess.thecvf.com/content_ICCV_2019/html/Tran_Video_Classification_With_Channel-Separated_Convolutional_Networks_ICCV_2019_paper.html
 external_ids:
   arxiv: '1904.02811'
 author: ai

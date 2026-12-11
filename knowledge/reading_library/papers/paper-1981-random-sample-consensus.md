@@ -7,7 +7,7 @@ year: 1981
 authors:
 - Martin A. Fischler
 - Robert C. Bolles
-source: https://doi.org/10.1145/358669.358692
+source: https://dl.acm.org/doi/10.1145/358669.358692
 external_ids:
   doi: 10.1145/358669.358692
 author: ai

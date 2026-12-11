@@ -11,7 +11,7 @@ authors:
 - Ahmed Murtadha
 - Bo Wen
 - Yunfeng Liu
-source: https://arxiv.org/abs/2104.09864
+source: https://www.sciencedirect.com/science/article/abs/pii/S0925231223011864
 external_ids:
   doi: 10.1016/j.neucom.2023.127063
   arxiv: '2104.09864'

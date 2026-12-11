@@ -11,7 +11,7 @@ authors:
 - Jamie Ray
 - Yann LeCun
 - Manohar Paluri
-source: https://arxiv.org/abs/1711.11248
+source: https://openaccess.thecvf.com/content_cvpr_2018/html/Tran_A_Closer_Look_CVPR_2018_paper.html
 external_ids:
   doi: 10.1109/cvpr.2018.00675
   arxiv: '1711.11248'

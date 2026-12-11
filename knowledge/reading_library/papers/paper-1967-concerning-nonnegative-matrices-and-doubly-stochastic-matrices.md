@@ -7,7 +7,7 @@ year: 1967
 authors:
 - Richard Sinkhorn
 - Paul Knopp
-source: https://msp.org/pjm/1967/21-2/pjm-v21-n2-p14-p.pdf
+source: https://msp.org/pjm/1967/21-2/p14.xhtml
 external_ids:
   doi: 10.2140/pjm.1967.21.343
 author: ai

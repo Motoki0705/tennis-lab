@@ -25,7 +25,7 @@ authors:
 - Jingyang Yuan
 - Lean Wang
 - Wenfeng Liang
-source: https://arxiv.org/abs/2512.24880
+source: https://proceedings.mlr.press/v306/xie26aa.html
 external_ids:
   arxiv: '2512.24880'
 author: ai

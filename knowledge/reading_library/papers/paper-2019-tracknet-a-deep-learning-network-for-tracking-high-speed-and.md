@@ -11,7 +11,7 @@ authors:
 - Ching-Hsuan Chen
 - Tsì-Uí İk
 - Wen-Chih Peng
-source: https://arxiv.org/abs/1907.03698
+source: https://ieeexplore.ieee.org/document/8909871/
 external_ids:
   doi: 10.1109/avss.2019.8909871
   arxiv: '1907.03698'

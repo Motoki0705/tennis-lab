@@ -17,7 +17,7 @@ authors:
 - Sylvain Gelly
 - Jakob Uszkoreit
 - Neil Houlsby
-source: https://arxiv.org/abs/2010.11929
+source: https://openreview.net/forum?id=YicbFdNTTy
 external_ids:
   arxiv: '2010.11929'
 author: ai

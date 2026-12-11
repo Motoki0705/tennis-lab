@@ -11,7 +11,7 @@ authors:
 - Christoph Feichtenhofer
 - Trevor Darrell
 - Saining Xie
-source: https://arxiv.org/abs/2201.03545
+source: https://openaccess.thecvf.com/content/CVPR2022/html/Liu_A_ConvNet_for_the_2020s_CVPR_2022_paper.html
 external_ids:
   arxiv: '2201.03545'
 author: ai

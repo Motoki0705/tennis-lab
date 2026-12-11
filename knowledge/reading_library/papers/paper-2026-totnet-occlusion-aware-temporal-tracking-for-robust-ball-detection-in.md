@@ -12,7 +12,7 @@ authors:
 - Mohamed Reda Bouadjenek
 - Richard Dazeley
 - Sunil Aryal
-source: https://rbouadjenek.github.io/assets/pdf/YCVIU_104657.pdf
+source: https://doi.org/10.1016/j.cviu.2026.104657
 external_ids:
   doi: 10.1016/j.cviu.2026.104657
 author: ai

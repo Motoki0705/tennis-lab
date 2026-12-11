@@ -12,7 +12,7 @@ authors:
 - Ahmed A. A. Osman
 - Dimitrios Tzionas
 - Michael J. Black
-source: https://arxiv.org/abs/1904.05866
+source: https://openaccess.thecvf.com/content_CVPR_2019/html/Pavlakos_Expressive_Body_Capture_3D_Hands_Face_and_Body_From_a_CVPR_2019_paper.html
 external_ids:
   arxiv: '1904.05866'
 author: ai

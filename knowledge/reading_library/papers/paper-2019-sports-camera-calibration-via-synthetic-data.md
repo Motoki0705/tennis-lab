@@ -7,7 +7,7 @@ year: 2019
 authors:
 - Jianhui Chen
 - James J. Little
-source: https://doi.org/10.1109/CVPRW.2019.00305
+source: https://openaccess.thecvf.com/content_CVPRW_2019/html/CVSports/Chen_Sports_Camera_Calibration_via_Synthetic_Data_CVPRW_2019_paper.html
 external_ids:
   doi: 10.1109/cvprw.2019.00305
 author: ai

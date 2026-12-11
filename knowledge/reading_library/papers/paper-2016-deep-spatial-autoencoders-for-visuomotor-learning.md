@@ -11,7 +11,7 @@ authors:
 - Trevor Darrell
 - Sergey Levine
 - Pieter Abbeel
-source: https://arxiv.org/abs/1509.06113
+source: https://ieeexplore.ieee.org/document/7487173/
 external_ids:
   doi: 10.1109/icra.2016.7487173
   arxiv: '1509.06113'

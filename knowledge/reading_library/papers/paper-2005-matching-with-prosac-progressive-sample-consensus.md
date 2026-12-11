@@ -7,7 +7,7 @@ year: 2005
 authors:
 - Ondřej Chum
 - Jiří Matas
-source: https://cmp.felk.cvut.cz/~chum/papers/chum-cvpr05b.pdf
+source: https://ieeexplore.ieee.org/document/1467271/
 external_ids:
   doi: 10.1109/cvpr.2005.221
 author: ai
