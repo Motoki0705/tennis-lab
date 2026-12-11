@@ -379,6 +379,13 @@ def load_bundled_video_payloads(
     """Verify this record and payload, then decode the bundle without pickle."""
     entries = _bundle_entries(manifest)
     entry = _checked_entry(record, manifest, entries, record_sha256(record))
+    return decode_bundle_entry(record, bundle_dir, entry)
+
+
+def decode_bundle_entry(
+    record: QaRecord, bundle_dir: Path, entry: dict[str, Any]
+) -> tuple[VideoFrames, ...]:
+    """Decode a manifest-verified entry, checking the payload and video metadata."""
     raw = read_pinned_bytes(within(bundle_dir, entry["path"]), entry["sha256"])
     if len(raw) != entry["bytes"]:
         raise ValueError(f"DB QA bundle file size mismatch for {record.variant_id}")

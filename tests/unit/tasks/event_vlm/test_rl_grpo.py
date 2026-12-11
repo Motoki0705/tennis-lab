@@ -58,7 +58,6 @@ from src.utils.io import read_jsonl, write_json_atomic, write_jsonl
 from tests.unit.tasks.event_vlm.test_mixed_sft import (
     _make_db_qa_record,
     _model_snapshot,
-    _transformers_args,
     _write_a1_release,
     _write_color_mp4,
     _write_qa_records,
@@ -745,15 +744,13 @@ def test_malformed_db_qa_thinking_completion_never_scores(completion: str) -> No
     assert score_answer(answer, prediction)[:2] == (False, True)
 
 
-def test_pass_at_k_cli_rejects_transformers_thinking(tmp_path: Path) -> None:
-    with pytest.raises(
-        ValueError,
-        match="--enable-thinking is not supported with --engine transformers",
-    ):
-        eval_cli.main(
-            [*_transformers_args(tmp_path, tmp_path / "adapter"), "--enable-thinking"]
-        )
-    assert not (tmp_path / "output").exists()
+def test_evaluation_cli_rejects_removed_pass_at_k(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit) as error:
+        eval_cli.main(["pass-at-k"])
+    assert error.value.code == 2
+    assert "invalid choice: 'pass-at-k'" in capsys.readouterr().err
 
 
 def _write_mixed_a1_release(root: Path) -> str:

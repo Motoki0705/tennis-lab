@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
 from dataclasses import asdict
 from hashlib import sha256
 from pathlib import Path
@@ -12,21 +11,17 @@ from time import monotonic
 from typing import Any
 
 from src.tasks.ball_refiner_3d.post_training.dataset import sha256_file
-from src.tasks.event_vlm.contact_tool import contact_template_options
 from src.tasks.event_vlm.db_qa.bundle import (
     load_bundled_video_payloads,
     validate_bundle_records,
 )
-from src.tasks.event_vlm.db_qa.eval_vllm import build_vllm_qa_messages
 from src.tasks.event_vlm.evaluation.model_files import model_snapshot
 from src.tasks.event_vlm.evaluation.vllm_video import (
     VIDEO_LOADER,
     PresampledVideoLoader,
-    video_part,
 )
 from src.tasks.event_vlm.sft.adapters import ModelAdapter, video_payloads
 from src.tasks.event_vlm.sft.chat import Chat
-from src.tasks.event_vlm.vlm_inputs import EVALUATION_MODEL_SPECS, VideoFrames
 from src.utils.inference_benchmark_inputs import read_pinned_json
 from src.utils.io import write_json_atomic
 
@@ -43,25 +38,20 @@ from .provenance import (
     round_lock,
     round_prompts,
 )
+from .rollout_generation import (
+    ROLLOUT_CHAT_KWARGS,
+    RolloutSampling,
+    rollout_completion,
+    rollout_llm_kwargs,
+    rollout_messages,
+    rollout_template_options,
+    uses_contact_tool,
+)
 
 # The published #3696 cache predates the bundle schema field in mixed manifests.
 _LEGACY_3696_PREPARED_SHA256 = (
     "ec7bc09fc75d7ee96f03f268b5e561e8e111ca40895f5093214e23c25c72a20b"
 )
-
-
-def _build_vllm_a1_messages(
-    chat: Chat, videos: Sequence[VideoFrames]
-) -> list[dict[str, Any]]:
-    return [
-        {
-            "role": "user",
-            "content": [
-                *(video_part(v) for v in videos),
-                {"type": "text", "text": chat.question},
-            ],
-        }
-    ]
 
 
 def _load_prompt_sources(
@@ -217,27 +207,17 @@ def generate_round_rollouts_vllm(
 
     snapshot = model_snapshot(cache, cfg.model)
     model_adapter = ModelAdapter.load(cfg.model, cache, contact_tool=True)
-    tool_options = contact_template_options(
-        enable_thinking=cfg.enable_thinking, model=cfg.model
-    )
-    contact_tools = tool_options.pop("tools")
     chat_template = model_adapter.inputs.processor.chat_template
 
     VIDEO_LOADER_REGISTRY.register(VIDEO_LOADER)(PresampledVideoLoader)
-    llm_kwargs: dict[str, Any] = {
-        "model": str(base_path),
-        "tokenizer": str(snapshot),
-        "trust_remote_code": EVALUATION_MODEL_SPECS[cfg.model].trust_remote_code,
-        "dtype": "bfloat16",
-        "max_model_len": cfg.max_length,
-        "max_num_seqs": max(batch_size * cfg.group_size, 256),
-        "max_num_batched_tokens": max_num_batched_tokens,
-        "limit_mm_per_prompt": {"image": 0, "video": 2},
-        "enable_prefix_caching": True,
-        "enable_chunked_prefill": True,
-        "mm_processor_cache_gb": 0,
-        "media_io_kwargs": {"video": {"video_backend": VIDEO_LOADER, "num_frames": -1}},
-    }
+    llm_kwargs = rollout_llm_kwargs(
+        cfg.model,
+        base_path,
+        snapshot,
+        max_length=cfg.max_length,
+        max_num_seqs=max(batch_size * cfg.group_size, 256),
+        max_num_batched_tokens=max_num_batched_tokens,
+    )
     if adapter_dir is not None:
         llm_kwargs["enable_lora"] = True
         llm_kwargs["max_lora_rank"] = max(16, cfg.rank)
@@ -252,24 +232,14 @@ def generate_round_rollouts_vllm(
     )
 
     sampling_params = SamplingParams(
-        n=cfg.group_size,
-        temperature=cfg.temperature,
-        top_p=cfg.top_p,
-        top_k=cfg.top_k,
-        repetition_penalty=cfg.repetition_penalty,
-        max_tokens=cfg.max_new_tokens,
-        seed=round_seed,
-        skip_special_tokens=False,
+        **RolloutSampling.from_config(cfg).kwargs(n=cfg.group_size, seed=round_seed)
     )
 
     # Split requested indices into tool-call group and plain DB QA group.
     tool_items: list[RoundPrompt] = []
     plain_items: list[RoundPrompt] = []
     for prompt in prompts:
-        if (
-            isinstance(prompt.content, Chat)
-            or prompt.content.answer.answer_type == "contact_a1"
-        ):
+        if uses_contact_tool(prompt.content):
             tool_items.append(prompt)
         else:
             plain_items.append(prompt)
@@ -279,8 +249,8 @@ def generate_round_rollouts_vllm(
         if isinstance(content, Chat):
             row = sources.a1_by_id[prompt.example_id]
             media_root = sources.release.media_root(row, for_training=True)
-            return _build_vllm_a1_messages(content, video_payloads(content, media_root))
-        return build_vllm_qa_messages(
+            return rollout_messages(content, video_payloads(content, media_root))
+        return rollout_messages(
             content,
             load_bundled_video_payloads(content, db_qa_bundle_dir, bundle_manifest),
         )
@@ -295,16 +265,15 @@ def generate_round_rollouts_vllm(
         for start in range(0, len(group_items), batch_size):
             chunk = group_items[start : start + batch_size]
             batch_msgs = [build_messages(prompt) for prompt in chunk]
-            template_options: dict[str, Any] = {
-                "chat_template_kwargs": {"enable_thinking": cfg.enable_thinking}
-            }
-            if use_tool:
-                template_options.update(
-                    tools=contact_tools, chat_template=chat_template
-                )
+            template_options = rollout_template_options(
+                model=cfg.model,
+                enable_thinking=cfg.enable_thinking,
+                use_tool=use_tool,
+                contact_template=chat_template,
+            )
             chat_kwargs: dict[str, Any] = {
                 "sampling_params": sampling_params,
-                "use_tqdm": False,
+                **ROLLOUT_CHAT_KWARGS,
                 **template_options,
             }
             if lora_req is not None:
@@ -327,23 +296,11 @@ def generate_round_rollouts_vllm(
             ):
                 completions = []
                 for cand in req_out.outputs:
-                    tok_ids = [int(t) for t in cand.token_ids]
-                    is_trunc = cand.finish_reason == "length"
-                    # Strip EOS control strings from decoded text for clean reward scoring.
-                    text = cand.text.replace("<|im_end|>", "").replace(
-                        "<|endoftext|>", ""
-                    )
-                    completions.append(
-                        {
-                            "token_ids": tok_ids,
-                            "text": text,
-                            "finish_reason": cand.finish_reason,
-                            "truncated": is_trunc,
-                        }
-                    )
+                    completion = rollout_completion(cand)
+                    completions.append(completion)
                     total_completions += 1
-                    total_completion_tokens += len(tok_ids)
-                    if is_trunc:
+                    total_completion_tokens += len(completion["token_ids"])
+                    if completion["truncated"]:
                         truncated_count += 1
                 results_by_idx[prompt.index] = {
                     **prompt.provenance(),

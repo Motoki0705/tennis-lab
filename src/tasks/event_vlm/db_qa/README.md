@@ -79,6 +79,6 @@ OUT=outputs/event_vlm/db_qa
   --output "$db_qa_eval_output"
 ```
 
-`--records` は `val` のみ受け付ける。統合重みには `merged_checkpoint.json` が必要。旧版を使用する場合は、確認済みの重みのファイル集合を `--expected-model-files-sha256` で固定する。 [統合重みの照合手順](../evaluation/README.md#passk)
+`--records` は `val` のみ受け付ける。統合重みには `merged_checkpoint.json` が必要。旧版を使用する場合は、確認済みの重みのファイル集合を `--expected-model-files-sha256` で固定する。 [統合重みの照合手順](../evaluation/README.md#merged-checkpoints)
 
 #2750 の比較に使う固定成果物に合わせ、両形式の保存記録では `v4_manifest_sha256` を維持する。例外の解除は #2750 の比較が完了し、固定成果物を作り直すときに行う。
