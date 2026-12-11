@@ -901,7 +901,7 @@ input[type="checkbox"] {
 .paper-card-head .eyebrow {
   margin: 0;
 }
-.paper-tier-badge {
+.reading-status-badge {
   display: inline-flex;
   align-items: center;
   padding: 2px 8px;
@@ -911,27 +911,27 @@ input[type="checkbox"] {
   letter-spacing: 0.4px;
   white-space: nowrap;
 }
-.paper-tier-badge.human {
+.reading-status-badge.read {
   background: #1c4438;
   color: #9ce8cc;
   border: 1px solid #357561;
 }
-.paper-tier-badge.unverified {
+.reading-status-badge.unverified {
   background: #3d301d;
   color: #f0c987;
   border: 1px solid #755b31;
 }
-.paper-tier-dot {
+.reading-status-dot {
   width: 7px;
   height: 7px;
   border-radius: 50%;
   display: inline-block;
   flex-shrink: 0;
 }
-.paper-tier-dot.human {
+.reading-status-dot.read {
   background: #67d6ae;
 }
-.paper-tier-dot.unverified {
+.reading-status-dot.unverified {
   background: #e5b363;
 }
 .paper-detail-meta {
@@ -945,15 +945,6 @@ input[type="checkbox"] {
   font-size: 11px;
   font-family: var(--font-mono, ui-monospace, SFMono-Regular, monospace);
   color: var(--muted);
-}
-.paper-tier-note {
-  margin: 8px 0 12px;
-  padding: 8px 12px;
-  border-radius: 6px;
-  background: #2c2418;
-  border: 1px solid #5e4b2a;
-  color: #e9cfa0 !important;
-  font-size: 12px;
 }
 .paper-card h3 {
   font-size: 20px;

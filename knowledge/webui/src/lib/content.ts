@@ -9,7 +9,7 @@ export const NODES_DIR =
   process.env.KNOWLEDGE_NODES_DIR ?? path.join(KNOWLEDGE_DIR, "nodes");
 export const RUNS_DIR =
   process.env.KNOWLEDGE_RUNS_DIR ?? path.join(KNOWLEDGE_DIR, "runs");
-export const PAPERS_DIR = path.join(KNOWLEDGE_DIR, "Papers");
+export const READING_DIR = path.join(KNOWLEDGE_DIR, "reading_library");
 
 export async function markdownFiles(dir: string): Promise<string[]> {
   const entries = await fs.readdir(dir, { withFileTypes: true });

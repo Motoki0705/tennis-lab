@@ -9,7 +9,7 @@ import {
   filterPapers,
   formatValue,
   metricsCsv,
-  paperTierCounts,
+  readingStatusCounts,
 } from "../src/lib/explorer";
 import type { Paper } from "../src/lib/types";
 
@@ -22,12 +22,12 @@ test("real library loads task nodes, stable ids, papers and linked summary", asy
   // The summary changes with research decisions; only its node links are a contract.
   assert.match(graph.summaryHtml, /href="\/\?node=run-[a-z0-9-]+"/);
   const paper = graph.papers.find((p) => p.id === "paper-2024-gvhmr")!;
-  assert.equal(paper.tier, "unverified");
-  assert.equal(paper.file, "Papers/unverified/paper-2024-gvhmr/paper.md");
+  assert.equal(paper.readingStatus, "unverified");
+  assert.equal(paper.file, "reading_library/papers/paper-2024-gvhmr.md");
   assert.equal(paper.source, "https://arxiv.org/abs/2409.06662v1");
   assert.deepEqual(paper.externalIds, { arxiv: "2409.06662" });
-  assert.match(paper.summary, /Gravity-View/);
-  assert.match(paper.reason, /PLCS/);
+  assert.match(paper.summaries[0], /Gravity-View/);
+  assert.match(paper.adoptions.plcs[0], /PLCS/);
   assert.match(paper.bodyHtml, /固定split/);
   assert.ok(graph.nodes.filter((n) => n.papers.includes(paper.id)).length >= 3);
   const node = graph.nodes.find(
@@ -65,65 +65,63 @@ test("filters combine task, query and paper without mixing task sequences", asyn
   );
 });
 
-test("filterPapers and paperTierCounts separate human-approved and unverified papers", () => {
+test("Papers filter by reading status and task, with taskless cards in the full library", () => {
   const sample: Paper[] = [
     {
-      id: "paper-2026-human-one",
-      tier: "human",
-      file: "Papers/human/paper-2026-human-one/paper.md",
-      title: "Human Approved Tennis Study",
+      id: "paper-2026-reader-one",
+      readingStatus: "read",
+      file: "reading_library/papers/paper-2026-reader-one.md",
+      title: "Read Tennis Study",
       year: 2026,
       authors: ["Alice"],
-      tasks: ["event_vlm"],
-      source: "https://example.org/human-one",
-      summary: "Approved summary",
-      reason: "Human reason",
+      source: "https://example.org/read-one",
+      summaries: ["Reading summary"],
+      adoptions: { event_vlm: ["Comparison"] },
       externalIds: {},
       bodyHtml: "",
     },
     {
       id: "paper-2024-legacy-one",
-      tier: "unverified",
-      file: "Papers/unverified/paper-2024-legacy-one/paper.md",
+      readingStatus: "unverified",
+      file: "reading_library/papers/paper-2024-legacy-one.md",
       title: "Legacy Tennis Study",
       year: 2024,
       authors: ["Bob"],
-      tasks: ["event_vlm", "tennis_scene"],
       source: "https://example.org/legacy-one",
-      summary: "Legacy summary",
-      reason: "Legacy reason",
+      summaries: ["Legacy summary"],
+      adoptions: { event_vlm: ["Event benchmark"], tennis_scene: ["Scene benchmark"] },
       externalIds: {},
       bodyHtml: "",
     },
     {
       id: "paper-2023-other-task",
-      tier: "unverified",
-      file: "Papers/unverified/paper-2023-other-task/paper.md",
+      readingStatus: "unverified",
+      file: "reading_library/papers/paper-2023-other-task.md",
       title: "Ball Tracking Study",
       year: 2023,
       authors: ["Carol"],
-      tasks: ["ball_detection"],
       source: "https://example.org/other-task",
-      summary: "Other summary",
-      reason: "Other reason",
+      summaries: ["Other summary"],
+      adoptions: {},
       externalIds: {},
       bodyHtml: "",
     },
   ];
   assert.deepEqual(
-    paperTierCounts(sample, { task: "event_vlm", query: "" }),
-    { total: 2, counts: { human: 1, unverified: 1 } },
+    readingStatusCounts(sample, { task: "event_vlm", query: "" }),
+    { total: 2, counts: { read: 1, unverified: 1 } },
   );
   assert.deepEqual(
-    filterPapers(sample, { task: "event_vlm", query: "", paperTier: "human" }).map((p) => p.id),
-    ["paper-2026-human-one"],
+    filterPapers(sample, { task: "event_vlm", query: "", readingStatus: "read" }).map((p) => p.id),
+    ["paper-2026-reader-one"],
   );
   assert.deepEqual(
-    filterPapers(sample, { task: "", query: "tennis", paperTier: "unverified" }).map((p) => p.id),
+    filterPapers(sample, { task: "", query: "tennis", readingStatus: "unverified" }).map((p) => p.id),
     ["paper-2024-legacy-one"],
   );
+  assert.equal(filterPapers(sample, { task: "", query: "", readingStatus: "" }).length, 3);
   assert.deepEqual(
-    filterPapers(sample, { task: "ball_detection", query: "", paperTier: "human" }),
+    filterPapers(sample, { task: "ball_detection", query: "", readingStatus: "read" }),
     [],
   );
 });

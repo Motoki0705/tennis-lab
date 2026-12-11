@@ -15,7 +15,7 @@
 ## 導入した構成
 
 1. **共通判定と軽量CI（#2383 / PR #2395, merge commit `785db4ac7`）**:
-   - `.agents/ops/lib/knowledge_ci.py` の `classify_pr` が全履歴から PR 差分とテスト用マージ差分の両方を検査し、記録専用範囲（`knowledge/nodes/`、`knowledge/runs/`、`knowledge/Papers/`、`knowledge/citation_map/`、`knowledge/reports/`、`knowledge/summary.md` の通常ファイル）のみに閉じる場合だけ軽量CIを選択する。
+   - `.agents/ops/lib/knowledge_ci.py` の `classify_pr` が全履歴から PR 差分とテスト用マージ差分の両方を検査し、記録専用範囲（`knowledge/nodes/`、`knowledge/runs/`、当時の論文記録領域、`knowledge/citation_map/`、`knowledge/reports/`、`knowledge/summary.md` の通常ファイル）のみに閉じる場合だけ軽量CIを選択する。
    - Web UI・検査器・スキーマ・レジストリ・保存規則・CI設定・実装混在・範囲外rename・比較不能時は理由付きで通常CIへ送る。`main` push では通常のCPUテストを維持する。
    - `verify_result` が Actions REST API の run 情報と artifact JSON の PR番号・HEAD・比較元・テスト用マージSHA・run ID・attempt・両検査成功を照合する。
 2. **正式レビュー除外と専用自動マージ（#2386 / PR #2407, merge commit `b5a6204b0`）**:

@@ -93,7 +93,7 @@ function refId(value: unknown): string {
   );
   return value;
 }
-function httpUrl(value: unknown): string {
+export function httpUrl(value: unknown): string {
   const source = text(value, "source");
   const parts = /^(https?):\/\/([^/?#]+)([^?#]*)(\?[^#]*)?(?:#.*)?$/i.exec(
     source,
@@ -506,6 +506,20 @@ function identityIndex(entries: Identity[]): Identity[] {
   }
   return index;
 }
+/** Identity used only when linking citations to reading-library cards. */
+export function readingJoinIds(ids: Record<string, string>): Record<string, string> {
+  const prefix = "10.48550/arxiv.";
+  if (!ids.doi?.startsWith(prefix)) return ids;
+  const arxiv = normalizeIdentifier("arxiv", ids.doi.slice(prefix.length));
+  requireValue(
+    ids.arxiv === undefined || ids.arxiv === arxiv,
+    "conflicting external IDs: arXiv DOI and arXiv ID disagree",
+  );
+  const aliases: Record<string, string> = { ...ids, arxiv };
+  delete aliases.doi;
+  return aliases;
+}
+
 export function joinRegisteredPapers(
   papers: CitationPaper[],
   registered: Pick<Paper, "id" | "externalIds">[],
@@ -516,13 +530,14 @@ export function joinRegisteredPapers(
   const index = identityIndex(
     registered.map((p) => ({
       id: p.id,
-      ids: externalIds(p.externalIds, true),
+      ids: readingJoinIds(externalIds(p.externalIds, true)),
     })),
   );
   const result: Record<string, string> = {};
+  if (!index.length) return result;
   const reverse = new Set<string>();
   for (const paper of papers) {
-    const match = resolveIdentity(paper.external_ids, index);
+    const match = resolveIdentity(readingJoinIds(paper.external_ids), index);
     if (!match) continue;
     requireValue(
       !reverse.has(match),

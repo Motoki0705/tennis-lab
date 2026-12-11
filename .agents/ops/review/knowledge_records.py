@@ -313,7 +313,7 @@ def validate_local(
                 (
                     "kg_validate",
                     scripts / "kg_validate.py",
-                    ["--check-summary", "--base-ref", comparison.base],
+                    ["--check-summary", "--base-ref", comparison.base, "--reference-tree", comparison.merge],
                 ),
                 ("kg_repro_paths", scripts / "kg_repro_paths.py", []),
             )

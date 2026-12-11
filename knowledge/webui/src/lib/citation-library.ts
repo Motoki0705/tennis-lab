@@ -5,6 +5,7 @@ import {
   externalIds,
   joinRegisteredPapers,
   parseCitationDocument,
+  readingJoinIds,
   validateCitationPaperReferences,
   validateCitationSearch,
 } from "./citation-documents";
@@ -66,7 +67,7 @@ function identityGroups(entries: Identity[]): Identity[][] {
 }
 
 export type RegisteredPaperRef = Pick<Paper, "id" | "externalIds"> &
-  Partial<Pick<Paper, "file" | "tier">>;
+  Partial<Pick<Paper, "file">>;
 
 /** Strict documents, with browsing isolated to each search's dependencies. */
 export async function loadCitations(
@@ -188,19 +189,31 @@ export async function loadCitations(
   for (const paper of registered) {
     if (/^paper-[a-z0-9]+(?:-[a-z0-9]+)*$/.exec(paper.id)?.[0] !== paper.id)
       throw new Error(
-        `cannot attribute invalid Papers document id: ${paper.id}`,
+        `cannot attribute invalid registered paper id: ${paper.id}`,
       );
     const file =
-      paper.file ?? `Papers/${paper.tier ?? "human"}/${paper.id}/paper.md`;
+      paper.file ?? `reading_library/papers/${paper.id}.md`;
     try {
       identities.push({
         id: paper.id,
         file,
         area: "registered",
-        ids: externalIds(paper.externalIds, true),
+        ids: readingJoinIds(externalIds(paper.externalIds, true)),
       });
     } catch (error) {
       report([file], message(error));
+    }
+  }
+  const registeredArxiv = new Set(identities.flatMap((entry) =>
+    entry.area === "registered" && entry.ids.arxiv ? [entry.ids.arxiv] : [],
+  ));
+  for (const entry of identities) {
+    if (entry.area !== "citation") continue;
+    try {
+      const projected = readingJoinIds(entry.ids);
+      if (registeredArxiv.has(projected.arxiv)) entry.ids = projected;
+    } catch (error) {
+      if (registered.length) report([entry.file], message(error), entry.source ? [entry.source] : []);
     }
   }
   const validRegistered: Pick<Paper, "id" | "externalIds">[] = [];

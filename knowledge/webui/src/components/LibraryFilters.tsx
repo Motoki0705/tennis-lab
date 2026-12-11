@@ -13,8 +13,8 @@ import {
   FILTER_KEYS,
   filterNodes,
   PAPER_FILTER_KEYS,
-  PAPER_TIER_ORDER,
-  paperTierCounts,
+  READING_STATUS_ORDER,
+  readingStatusCounts,
   relaxedCounts,
   type AnyFilterKey,
   type FacetKey,
@@ -25,7 +25,7 @@ import {
   compareIssueNumbers,
   FILTER_LABELS,
   orderStatuses,
-  paperTierLabel,
+  readingStatusLabel,
   statusLabel,
   taskLabel,
 } from "@/lib/filter-labels";
@@ -38,7 +38,7 @@ import {
 import type { KnowledgeNode, Paper } from "@/lib/types";
 import { TagPicker, type LinkedRoute, type TagMode } from "./TagPicker";
 
-/** Experiments use node facets; Papers are narrowed by task, query and tier. */
+/** Experiments use node facets; Papers are narrowed by task, query and state. */
 export type FilterScope = "experiments" | "papers";
 const SCOPE_KEYS: Record<FilterScope, readonly AnyFilterKey[]> = {
   experiments: FILTER_KEYS,
@@ -52,8 +52,8 @@ function valueLabel(key: AnyFilterKey, value: string, papers: Paper[]): string {
       return taskLabel(value);
     case "status":
       return statusLabel(value);
-    case "paperTier":
-      return paperTierLabel(value);
+    case "readingStatus":
+      return readingStatusLabel(value);
     case "issue":
       return `#${value}`;
     case "paper":
@@ -397,11 +397,11 @@ export function LibraryFilters({
   const tagState = experiments
     ? selectedTagState(nodes, filters.tag, result.count)
     : "none";
-  const tierSummary = useMemo(
+  const readingSummary = useMemo(
     () =>
       experiments
-        ? { total: 0, counts: { human: 0, unverified: 0 } }
-        : paperTierCounts(papers, filters),
+        ? { total: 0, counts: { read: 0, unverified: 0 } }
+        : readingStatusCounts(papers, filters),
     [experiments, papers, filters],
   );
   const statuses = useMemo(
@@ -451,31 +451,31 @@ export function LibraryFilters({
           <div
             className="status-segment"
             role="group"
-            aria-label={FILTER_LABELS.paperTier}
+            aria-label={FILTER_LABELS.readingStatus}
           >
             <button
               type="button"
-              aria-pressed={!filters.paperTier}
-              aria-label={`すべての区分（${tierSummary.total}件）`}
-              onClick={() => onChange({ ...filters, paperTier: "" })}
+              aria-pressed={!filters.readingStatus}
+              aria-label={`すべての読書状態（${readingSummary.total}件）`}
+              onClick={() => onChange({ ...filters, readingStatus: "" })}
             >
-              すべて<span>{tierSummary.total}</span>
+              すべて<span>{readingSummary.total}</span>
             </button>
-            {PAPER_TIER_ORDER.map((tier) => {
-              const count = tierSummary.counts[tier];
-              const pressed = filters.paperTier === tier;
+            {READING_STATUS_ORDER.map((state) => {
+              const count = readingSummary.counts[state];
+              const pressed = filters.readingStatus === state;
               return (
                 <button
                   type="button"
-                  key={tier}
-                  data-tier={tier}
+                  key={state}
+                  data-reading-status={state}
                   aria-pressed={pressed}
-                  aria-label={`区分 ${paperTierLabel(tier)}（${count}件）`}
-                  title={tier}
-                  onClick={() => onChange({ ...filters, paperTier: tier })}
+                  aria-label={`読書状態 ${readingStatusLabel(state)}（${count}件）`}
+                  title={state}
+                  onClick={() => onChange({ ...filters, readingStatus: state })}
                 >
-                  <i aria-hidden className={`paper-tier-dot ${tier}`} />
-                  {paperTierLabel(tier)}
+                  <i aria-hidden className={`reading-status-dot ${state}`} />
+                  {readingStatusLabel(state)}
                   <span>{count}</span>
                 </button>
               );

@@ -306,24 +306,27 @@ def test_colab_attach_adds_the_bundle_without_touching_findings(tmp_path: Path) 
     assert "already records different commit" in result.stderr
 
 
-def test_document_only_papers_reject_old_storage_and_require_metadata(tmp_path: Path) -> None:
+def test_document_only_papers_reject_attachments_and_unknown_tasks(tmp_path: Path) -> None:
     seed_registry(tmp_path, active("topic"))
-    common = ("--title", "Paper", "--authors", "Author", "--summary", "Contribution", "--reason", "Research question", "--tasks", "topic", "--source", "https://arxiv.org/abs/2401.00001v1")
-    run(tmp_path, "kg_papers.py", "--id", "paper-2024-meta", *common)
-    note = tmp_path / "Papers/human/paper-2024-meta/paper.md"
-    assert sorted(p.name for p in note.parent.iterdir()) == ["paper.md"]
+    common = ("--title", "Paper", "--year", "2024", "--authors", "Author", "--summary", "Contribution",
+              "--source", "https://arxiv.org/abs/2401.00001v1")
+    run(tmp_path, "kg_reading.py", "add-paper", "--id", "paper-2024-meta", *common, "--adopt", "topic=Research question")
+    note = tmp_path / "reading_library/papers/paper-2024-meta.md"
+    assert sorted(p.name for p in note.parent.iterdir()) == [note.name]
     assert {"pdf", "sha256", "license"}.isdisjoint(yaml.safe_load(note.read_text().split("---", 2)[1]))
     node(tmp_path, "run-cite", "topic", "--papers", "paper-2024-meta")
     run(tmp_path, "kg_validate.py")
     (note.parent / "paper.pdf").write_bytes(b"forbidden attachment")
-    assert "only regular paper.md" in run(tmp_path, "kg_validate.py", check=False).stdout
+    assert "only regular Markdown" in run(tmp_path, "kg_validate.py", check=False).stdout
     (note.parent / "paper.pdf").unlink()
     update(note, sha256="obsolete")
-    assert "sha256 is not allowed" in run(tmp_path, "kg_validate.py", check=False).stdout
-    result = run(tmp_path, "kg_papers.py", "--id", "paper-2024-other", *common, "--pdf", "input.pdf", check=False)
-    assert result.returncode == 2 and "unrecognized arguments" in result.stderr
-    unknown = run(tmp_path, "kg_papers.py", "--id", "paper-2024-other", *common[:-4], "--tasks", "nowhere", "--source", common[-1], check=False)
-    assert unknown.returncode == 2 and "not registered" in unknown.stderr
+    assert "unexpected fields ['sha256']" in run(tmp_path, "kg_validate.py", check=False).stdout
+    result = run(tmp_path, "kg_reading.py", "add-paper", "--id", "paper-2024-other", *common, "--pdf", "input.pdf", check=False)
+    assert result.returncode == 2 and "unrecognized arguments" in result.stdout
+    note.unlink()
+    unknown = run(tmp_path, "kg_reading.py", "add-paper", "--id", "paper-2024-other", *common,
+                  "--adopt", "nowhere=Research question", check=False)
+    assert unknown.returncode == 2 and "not registered" in unknown.stdout
 
 
 def test_query_cli_answers_from_the_whole_library(tmp_path: Path) -> None:

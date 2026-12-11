@@ -1,0 +1,70 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "14ba35eafeb34627f83986a94b895ed4e65686f01632e55559a473aa13adc100",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/4382"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "3d0087325c94435c955f0dfdad1fc15c",
+          "instruction": "Execute parent.delegate",
+          "operation": "start_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/4382"
+        }
+      ],
+      "reason": "段階1の土台。後続の子がすべてこの保存形式と登録CLIに依存する",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "9be4d2f6884646648033f1ef88617974",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=e192f50abd90369f358f4bc1b54775c212441a6c0fd2db7f34f771eaa6e0cff3; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "6941d17e5a8949b7b8d1bf24bdb0c3ac",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "59f6bea0996c46cba5420b65c72afff8",
+      "delegation": null,
+      "issue": 4382,
+      "parent": 4361,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-11T15:27:41.616886+00:00"
+      },
+      "recorded_at": "2026-12-11T15:27:41.616903+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

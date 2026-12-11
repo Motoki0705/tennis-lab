@@ -21,7 +21,7 @@ export async function prepareCitationFixture() {
   await fs.rm(citationFixtureRoot, { recursive: true, force: true });
   await fs.mkdir(path.join(citationFixtureRoot, "nodes"), { recursive: true });
   await fs.mkdir(
-    path.join(citationFixtureRoot, "Papers", "human", "paper-2024-fixture-d"),
+    path.join(citationFixtureRoot, "reading_library", "papers"),
     { recursive: true },
   );
   await fs.writeFile(
@@ -34,14 +34,15 @@ export async function prepareCitationFixture() {
     { recursive: true },
   );
   await fs.writeFile(
-    path.join(
-      citationFixtureRoot,
-      "Papers",
-      "human",
-      "paper-2024-fixture-d",
-      "paper.md",
-    ),
-    `---\n${stringify({ id: "paper-2024-fixture-d", type: "paper", title: "Registered Fixture D", year: 2024, authors: ["Fixture Author"], tasks: ["citation_fixture"], source: "https://example.org/fixture-d", summary: "A fictional registered paper for UI verification.", reason: "Human selected fixture for testing external-ID navigation.", external_ids: { doi: "10.5555/fixture-d" } })}---\nTest reading notes.\n`,
+    path.join(citationFixtureRoot, "reading_library", "papers", "paper-2024-fixture-d.md"),
+    `---\n${stringify({
+      id: "paper-2024-fixture-d", type: "paper", schema_version: 1,
+      title: "Registered Fixture D", year: 2024, authors: ["Fixture Author"],
+      source: "https://example.org/fixture-d", external_ids: { doi: "10.5555/fixture-d" },
+      author: "ai", summaries: ["A fictional registered paper for UI verification."],
+      registrations: [{ source: "user_request" }],
+      reading: [{ status: "read", author: "user" }],
+    })}---\nTest reading notes.\n`,
   );
 }
 if (process.argv[1] === fileURLToPath(import.meta.url))
