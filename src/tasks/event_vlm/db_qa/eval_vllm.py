@@ -25,7 +25,7 @@ from src.tasks.event_vlm.evaluation.vllm_video import (
 )
 from src.tasks.event_vlm.sft.adapters import ModelAdapter
 from src.tasks.event_vlm.vlm_inputs import EVALUATION_MODEL_SPECS, VideoFrames
-from src.utils.inference_benchmark_inputs import read_pinned_json
+from src.utils.inference_benchmark_inputs import read_pinned_bytes, read_pinned_json
 from src.utils.io import write_json_atomic
 
 from .bundle import load_bundled_video_payloads, validate_bundle_records
@@ -51,6 +51,7 @@ def build_vllm_qa_messages(
 def strip_thinking_prefix(raw_text: str, *, enable_thinking: bool) -> str:
     """Return the answer after a valid thinking completion, or an empty prediction."""
     cleaned = raw_text.replace("<|im_end|>", "").replace("<|endoftext|>", "")
+    answer: str
     _, _, answer = split_thinking_completion(cleaned, enable_thinking=enable_thinking)
     return answer
 
@@ -86,10 +87,17 @@ def extract_contact_tool_answer(raw_text: str, *, enable_thinking: bool = False)
     return json.dumps(arguments, ensure_ascii=False, separators=(",", ":"))
 
 
-def load_val_records(jsonl_path: Path) -> list[QaRecord]:
+def load_val_records(
+    jsonl_path: Path, *, expected_sha256: str | None = None
+) -> list[QaRecord]:
     """Load DB QA records and enforce split == 'val' (never test)."""
+    raw = (
+        jsonl_path.read_bytes()
+        if expected_sha256 is None
+        else read_pinned_bytes(jsonl_path, expected_sha256)
+    )
     records: list[QaRecord] = []
-    for line in jsonl_path.read_text(encoding="utf-8").splitlines():
+    for line in raw.decode("utf-8").splitlines():
         if not line.strip():
             continue
         obj = json.loads(line)

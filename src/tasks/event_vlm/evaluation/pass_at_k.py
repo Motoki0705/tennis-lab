@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import math
 from collections import Counter, defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -15,9 +14,7 @@ from typing import Any
 
 from src.tasks.ball_refiner_3d.post_training.dataset import sha256_file
 from src.tasks.event_vlm.contact_tool import (
-    ContactToolError,
     contact_template_options,
-    parse_contact_tool,
     split_thinking_completion,
 )
 from src.tasks.event_vlm.sft.adapters import ModelAdapter, video_payloads
@@ -26,23 +23,13 @@ from src.tasks.event_vlm.sft.release import Release
 from src.tasks.event_vlm.vlm_inputs import EVALUATION_MODEL_SPECS
 from src.utils.inference_benchmark_inputs import read_pinned_bytes
 from src.utils.io import write_json_atomic
+from src.utils.sampling_metrics import compute_pass_at_k
 
 from .model_files import model_files_sha256, model_snapshot, model_source
 from .runner import EvaluationInputs, validation_rows
-from .scoring import Prediction, parse_prediction
+from .scoring import Prediction, parse_contact_answer
 from .tool_generation import VllmContactTool, structured_output_config
 from .vllm_video import VIDEO_LOADER, PresampledVideoLoader, video_part
-
-
-def compute_pass_at_k(n: int, c: int, k: int) -> float:
-    """Unbiased estimator for pass@k given n samples with c correct."""
-    if n <= 0 or k <= 0 or k > n:
-        raise ValueError(f"Invalid pass@k parameters: n={n}, c={c}, k={k}")
-    if c <= 0:
-        return 0.0
-    if n - c < k:
-        return 1.0
-    return 1.0 - (math.comb(n - c, k) / math.comb(n, k))
 
 
 def _parse_sample(raw_text: str, *, enable_thinking: bool = False) -> Prediction:
@@ -52,10 +39,7 @@ def _parse_sample(raw_text: str, *, enable_thinking: bool = False) -> Prediction
     )
     if not think_ok:
         return Prediction("parse_error")
-    try:
-        return parse_prediction(parse_contact_tool(answer))
-    except ContactToolError:
-        return Prediction("parse_error")
+    return parse_contact_answer(answer)
 
 
 def _aggregate_group(

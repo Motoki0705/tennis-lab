@@ -44,6 +44,7 @@ Status = Literal[
 STATUSES: tuple[Status, ...] = get_args(Status)
 Seconds = Annotated[float, Field(ge=0)]
 DEFAULT_MAX_NEW_TOKENS = 1024
+A1_SCORER_VERSION = "event_vlm.a1_strict_scorer.v1"
 
 
 class SamplingSettings(Record):
@@ -169,6 +170,14 @@ def parse_prediction(text: str) -> Prediction:
     return Prediction(label.status, label)
 
 
+def parse_contact_answer(text: str) -> Prediction:
+    """Apply the strict evaluation parser to a final submit_contact answer."""
+    try:
+        return parse_prediction(parse_contact_tool(text))
+    except ContactToolError as error:
+        return Prediction("parse_error", parse_error_reason=error.reason)
+
+
 def _answer_text(row: RawPrediction) -> str | None:
     if not row.generation.enable_thinking:
         return row.text
@@ -212,10 +221,7 @@ def _parse_row(row: RawPrediction) -> Prediction:
     if row.generation.answer_format == "tool_call":
         if row.tool_parser_mismatch:
             return Prediction("parse_error", parse_error_reason="parser_mismatch")
-        try:
-            return parse_prediction(parse_contact_tool(answer))
-        except ContactToolError as error:
-            return Prediction("parse_error", parse_error_reason=error.reason)
+        return parse_contact_answer(answer)
     return parse_prediction(answer)
 
 
