@@ -1,0 +1,70 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "0d887ab5b30d77e2a42a2e9d6f9ddd980075da367a5f6f1f93ddc5ee4e2bd63b",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/4327"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "ff11f28339d74e8ba9593066fd89c91c",
+          "instruction": "Execute parent.review-request",
+          "operation": "review",
+          "summary": "parent.review-request",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/4327, https://github.com/Motoki0705/tennis-lab/pull/4345"
+        }
+      ],
+      "reason": "#4334 の受入条件4件に証拠が揃った（親が HEAD 458c3006 で対象 pytest 66件を再実行して合格、#4018 の学習ログ 1,264 ステップと旧 val 指標 156 項目の再現を報告で確認）",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "c3f4870a1b9e4cf2bd50b35aab7feb43",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.review-request; artifact=operation judgement; content_sha256=09f2fae0bf3ffae0c75869a1105c88feba2dbd41f2e233234f4e7f826ec8011a; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "eabb02579bf64baa9bf840004c2a1c3b",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "88f058eb592247f39db5075207ceb8e4",
+      "delegation": null,
+      "issue": null,
+      "parent": 4327,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": "ea61a561e3294e5ca58e046fdfb06a50"
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-11T09:22:17.339801+00:00"
+      },
+      "recorded_at": "2026-12-11T09:22:17.339818+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}
