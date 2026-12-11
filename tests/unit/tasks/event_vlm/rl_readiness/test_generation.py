@@ -31,6 +31,7 @@ from src.tasks.event_vlm.rl_readiness import __main__ as cli
 from src.tasks.event_vlm.rl_readiness import generation, manifest, profile
 from src.tasks.event_vlm.rl_readiness.generation_run import GeneratedCompletion
 from src.tasks.event_vlm.rl_readiness.manifest import Question, ValInputs
+from src.tasks.event_vlm.sft import VERSION
 from src.tasks.event_vlm.sft.chat import prepare_chat
 from src.tasks.event_vlm.sft.release import Release
 from src.tasks.event_vlm.vlm_inputs import EVALUATION_MODEL_SPECS, VideoFrames
@@ -172,6 +173,8 @@ def inputs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ValInputs:
         ),
     )
     _model_snapshot(tmp_path / "hf")
+    (tmp_path / "val.jsonl").touch()
+    val.bundle_dir.mkdir()
     return val
 
 
@@ -179,7 +182,7 @@ def _args(tmp_path: Path, output: str = "run", subset: str = "smoke") -> list[st
     return [
         "generate",
         "--dataset",
-        str(tmp_path / "dataset"),
+        str(tmp_path / VERSION),
         "--inputs",
         str(tmp_path),
         "--db-qa-jsonl",
@@ -422,6 +425,19 @@ def test_split_guard_runs_before_reading_any_inputs(tmp_path: Path, split: str) 
             subset="full",
             split=split,
         )
+
+
+def test_cli_rejects_missing_db_qa_file_before_creating_output(
+    tmp_path: Path, inputs: ValInputs, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit) as error:
+        cli.main([*_args(tmp_path), "--db-qa-jsonl", str(tmp_path / "missing.jsonl")])
+    assert error.value.code == 2
+    assert (
+        "path does not exist for event_vlm.rl_readiness.db_qa_jsonl"
+        in capsys.readouterr().err
+    )
+    assert not (tmp_path / "run").exists()
 
 
 def test_pilot_id_lists_are_fixed_and_balance_the_db_qa_types() -> None:
