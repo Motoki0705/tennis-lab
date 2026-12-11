@@ -1,0 +1,70 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "cf203697f6184a60016769e840cc7623650c014d8ecd51a6d6812b25fb4ef42e",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/4385"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "bf5a4d17954942d6b38bf8bef341d4d5",
+          "instruction": "Execute parent.delegate",
+          "operation": "start_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/4385"
+        }
+      ],
+      "reason": "#4382・#4383 がマージされ、保存形式と自動反映の入口が揃ったため",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "2577005ed530416aa78b988e0f48d506",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=d78af7897dac78e4241838f30b4d74c3f4b29e6dd18bc5ce600a0199bc14c3b0; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "556a22f742ca4f6dafcb5dc3cb0a92e9",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "d1d21970fa8246579cdf6551f12bdb36",
+      "delegation": null,
+      "issue": 4385,
+      "parent": 4361,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-11T17:55:26.348228+00:00"
+      },
+      "recorded_at": "2026-12-11T17:55:26.348242+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}
