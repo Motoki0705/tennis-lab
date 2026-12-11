@@ -348,7 +348,7 @@ references:
 - ref_id: ref-15
   citation: Lin, T.-Y., Goyal, P., Girshick, R., He, K., and Dollár, P. (2017). Focal
     loss for dense object detection. arXiv preprint arXiv:1708.02002.
-  target_id: cite-6303a6185aebf062
+  target_id: cite-3e5677b33a72d0c4
   identification_status: resolved
   roles:
   - related

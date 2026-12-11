@@ -13,6 +13,8 @@ authors:
 source: https://openaccess.thecvf.com/content_iccv_2017/html/Lin_Focal_Loss_for_ICCV_2017_paper.html
 external_ids:
   arxiv: '1708.02002'
+  doi: 10.1109/iccv.2017.324
+  openalex: W2963351448
 author: ai
 summaries:
 - 分類しやすい例の損失を減衰させ、難しい例に学習を集中させる Focal Loss を提案した。前景と背景の数が大きく偏る一段階物体検出で RetinaNet を評価した。
