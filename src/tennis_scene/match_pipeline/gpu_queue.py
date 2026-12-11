@@ -30,6 +30,7 @@ CALLER_CUDA_DEVICES = "TENNIS_MATCH_GPU_VISIBLE_DEVICES"
 POLL_SECONDS = 1.0
 HEARTBEAT_SECONDS = 60
 PUBLICATION_GRACE_SECONDS = 10
+BOOT_ID = Path("/proc/sys/kernel/random/boot_id")
 
 
 class GPUStage(StrEnum):
@@ -54,11 +55,49 @@ def queue_directory() -> Path:
 
 
 def job_state(queue: Path, job: str) -> dict[str, str]:
-    path = queue / "state" / f"{job.removesuffix('.job')}.state"
+    return _job_record(queue, job, "state")
+
+
+def _job_record(queue: Path, job: str, suffix: str) -> dict[str, str]:
+    path = queue / "state" / f"{job.removesuffix('.job')}.{suffix}"
     try:
-        return dict(line.split("=", 1) for line in path.read_text().splitlines())
+        return (
+            dict(line.split("=", 1) for line in path.read_text().splitlines())
+            if regular(path)
+            else {}
+        )
     except FileNotFoundError:
         return {}
+
+
+def _owner_alive(queue: Path, job: str) -> bool:
+    owner = _job_record(queue, job, "owner")
+    if not owner:
+        return False
+    pid, started = owner.get("pid", ""), owner.get("start_time", "")
+    if (
+        owner.get("job") != job
+        or not re.fullmatch(r"[1-9][0-9]*", pid)
+        or not re.fullmatch(r"[0-9]+", started)
+    ):
+        raise ValueError(f"invalid ownership record for GPU queue job {job}")
+    try:
+        fields = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
+    except (FileNotFoundError, ProcessLookupError):
+        return False
+    return fields[19] == started and fields[0] not in {"Z", "X"}
+
+
+def _workload_gone(state: dict[str, str]) -> bool:
+    pgid = state.get("pgid", "")
+    if re.fullmatch(r"[1-9][0-9]*", pgid):
+        try:
+            os.killpg(int(pgid), 0)
+        except ProcessLookupError:
+            return True
+        except PermissionError:
+            return False
+    return False
 
 
 def _worker_problem(queue: Path, *, queued: bool) -> str | None:
@@ -96,6 +135,20 @@ def attempt_key(attempt: str) -> str:
 
 def result_path(launch: Path, request: dict[str, Any]) -> Path:
     return launch.with_name(f"{request['attempt']}.result.json")
+
+
+def execution_path(launch: Path, request: dict[str, Any]) -> Path:
+    return launch.with_name(f"{request['attempt']}.execution.json")
+
+
+def _previous_boot(execution: Path, job: str) -> bool:
+    if not regular(execution):
+        return False
+    started = json.loads(execution.read_bytes())
+    if started["job"] != job:
+        raise ValueError(f"GPU execution record belongs to a different queue job: {job}")
+    recorded_boot: str = started["boot_id"]
+    return recorded_boot != BOOT_ID.read_text().strip()
 
 
 def _result(path: Path, job: str) -> dict[str, Any]:
@@ -142,25 +195,26 @@ class MatchGPUQueue:
             raise ValueError(
                 "the persisted GPU stage inputs or queue directory changed"
             )
-        if request is None or regular(launch.with_name(f"{request['attempt']}.failed")):
-            variables = {"TENNIS_LAB_DINO_EXTENSION": str(self.extension)}
-            if self.cuda_devices is not None:
-                variables["CUDA_VISIBLE_DEVICES"] = self.cuda_devices
-            request = {
-                "stage": stage.value,
-                "queue": str(queue),
-                "attempt": uuid4().hex,
-                "python": sys.executable,
-                "variables": variables,
-                "attribution": _attribution(),
-                "deadline_seconds": stage_timeout_seconds(),
-                "payload": payload,
-            }
-            write_json_atomic(launch, request)
-
         announce_stage(stage, self.workspace, timeout_factor=None)
-        job = self._enqueue(queue, launch, request)
-        outcome = self._wait(queue, stage, job)
+        for can_recover in (True, False):
+            if request is None or regular(
+                launch.with_name(f"{request['attempt']}.failed")
+            ):
+                request = self._new_request(stage, queue, payload)
+                write_json_atomic(launch, request)
+            job = self._enqueue(queue, launch, request)
+            outcome = self._wait(queue, stage, job, execution_path(launch, request))
+            if outcome != "abandoned" or not can_recover:
+                break
+            write_json_atomic(
+                launch.with_name(f"{request['attempt']}.failed"),
+                {"queue_job": job, "reason": "abandoned"},
+            )
+            print(
+                f"{stage}: GPU job {job} lost its owner and workload; registering a new attempt",
+                flush=True,
+            )
+        assert request is not None
         # Checksum verification and progress publication run after GPU teardown.
         announce_stage(stage, self.workspace)
         receipt = _result(result_path(launch, request), job)
@@ -177,9 +231,13 @@ class MatchGPUQueue:
 
         log = queue / "logs" / f"{job.removesuffix('.job')}.log"
         code = _exit_code(log)
-        reason = receipt.get("reason") or f"queue job {outcome}"
+        reason = (
+            "queue job lost its owner and workload"
+            if outcome == "abandoned"
+            else receipt.get("reason") or f"queue job {outcome}"
+        )
         suffix = f" (exit {code})" if code is not None else ""
-        # Only a reported terminal failure permits a new registration on rerun.
+        # Keep the queue's own history and record the failed attempt locally.
         write_json_atomic(launch.with_name(f"{request['attempt']}.failed"), details)
         failure = (
             GPUStageTimeout if receipt.get("status") == "timed_out" else StageFailure
@@ -187,6 +245,23 @@ class MatchGPUQueue:
         raise failure(
             f"{stage}: {reason}{suffix}; queue job {job}, log: {log}", details
         )
+
+    def _new_request(
+        self, stage: GPUStage, queue: Path, payload: dict[str, Any]
+    ) -> dict[str, Any]:
+        variables = {"TENNIS_LAB_DINO_EXTENSION": str(self.extension)}
+        if self.cuda_devices is not None:
+            variables["CUDA_VISIBLE_DEVICES"] = self.cuda_devices
+        return {
+            "stage": stage.value,
+            "queue": str(queue),
+            "attempt": uuid4().hex,
+            "python": sys.executable,
+            "variables": variables,
+            "attribution": _attribution(),
+            "deadline_seconds": stage_timeout_seconds(),
+            "payload": payload,
+        }
 
     def _enqueue(self, queue: Path, launch: Path, request: dict[str, Any]) -> str:
         command = shlex.join(
@@ -235,9 +310,10 @@ class MatchGPUQueue:
             raise ValueError("training queue did not return a valid job ID")
         return job
 
-    def _wait(self, queue: Path, stage: GPUStage, job: str) -> str:
+    def _wait(self, queue: Path, stage: GPUStage, job: str, execution: Path) -> str:
         previous, reported_at = "", 0.0
         missing_since: float | None = None
+        unowned_since: float | None = None
         while True:
             if completion := read_completion(queue, job):
                 return str(completion["state"])
@@ -250,6 +326,24 @@ class MatchGPUQueue:
             elif missing_since is None:
                 missing_since = now
             problem = _worker_problem(queue, queued=queued)
+            if running and _previous_boot(execution, job):
+                # An admitted job is never launched again from running/ by the queue.
+                completion = read_completion(queue, job)
+                return str(completion["state"]) if completion else "abandoned"
+            if running and not _owner_alive(queue, job):
+                if unowned_since is None:
+                    unowned_since = now
+                if now - unowned_since >= PUBLICATION_GRACE_SECONDS:
+                    if completion := read_completion(queue, job):
+                        return str(completion["state"])
+                    if _workload_gone(state):
+                        return "abandoned"
+                    problem = (
+                        "the GPU job has no verified owner and its workload "
+                        "has not been proven stopped"
+                    )
+            else:
+                unowned_since = None
             if (
                 missing_since is not None
                 and now - missing_since >= PUBLICATION_GRACE_SECONDS

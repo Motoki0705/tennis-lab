@@ -16,7 +16,15 @@ from src.utils.io import write_json_atomic
 from src.utils.training_queue import NEW_NAME, regular
 
 from .deadline import record_timeout
-from .gpu_queue import GPU_WORKER_ARGS, GPUStage, attempt_key, job_state, result_path
+from .gpu_queue import (
+    BOOT_ID,
+    GPU_WORKER_ARGS,
+    GPUStage,
+    attempt_key,
+    execution_path,
+    job_state,
+    result_path,
+)
 from .progress import StageResult
 
 
@@ -120,6 +128,11 @@ def run_worker(
         request = json.loads(contents)
         stage = GPUStage(request["stage"])
         job = _require_allocation(request)
+        if not compute:
+            write_json_atomic(
+                execution_path(launch, request),
+                {"job": job, "boot_id": BOOT_ID.read_text().strip()},
+            )
     except (OSError, ValueError, KeyError) as error:
         print(error, file=sys.stderr, flush=True)
         return 2
