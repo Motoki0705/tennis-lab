@@ -8,18 +8,16 @@ from pathlib import Path
 
 from src.tasks.ball_refiner_3d.post_training.dataset import sha256_file
 from src.tasks.event_vlm.rl_readiness.evaluate import evaluate_run
-from src.tasks.event_vlm.rl_readiness.grading import Question
 from src.tasks.event_vlm.rl_readiness.reanalyze_4018 import reanalyze_4018
-from src.tasks.event_vlm.rl_readiness.records import iter_jsonl
 from src.utils.io import write_json_atomic, write_jsonl
 
 
 def _score(args: argparse.Namespace) -> None:
-    questions = list(iter_jsonl(args.questions, Question))
     result = evaluate_run(
         args.run_dir,
-        questions,
-        manifest_sha256=args.manifest_sha256,
+        manifest_path=args.manifest,
+        a1_dataset=args.a1_dataset,
+        db_qa_jsonl=args.db_qa_jsonl,
         entropy_dir=args.entropy_dir,
     )
     args.output_dir.mkdir(parents=True, exist_ok=False)
@@ -28,7 +26,6 @@ def _score(args: argparse.Namespace) -> None:
         (asdict(row) for row in result.scored),
     )
     result.summary["scored_completions_sha256"] = sha256_file(scored)
-    result.summary["scoring_questions_sha256"] = sha256_file(args.questions)
     write_json_atomic(args.output_dir / "summary.json", result.summary)
 
 
@@ -38,16 +35,10 @@ def main(argv: list[str] | None = None) -> None:
     scoring = commands.add_parser("score", help="score a complete generation run")
     scoring.add_argument("--run-dir", type=Path, required=True)
     scoring.add_argument(
-        "--questions",
-        type=Path,
-        required=True,
-        help="Labeled Question JSONL from the selected generation manifest",
+        "--manifest", type=Path, required=True, help="Manifest used for generation"
     )
-    scoring.add_argument(
-        "--manifest-sha256",
-        required=True,
-        help="Digest of the verified generation manifest",
-    )
+    scoring.add_argument("--a1-dataset", type=Path, required=True)
+    scoring.add_argument("--db-qa-jsonl", type=Path, required=True)
     scoring.add_argument("--entropy-dir", type=Path)
     scoring.add_argument("--output-dir", type=Path, required=True)
 

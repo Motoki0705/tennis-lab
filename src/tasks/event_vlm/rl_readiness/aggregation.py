@@ -82,7 +82,7 @@ def _group_outcomes(
 
 
 def _rate(groups: Sequence[RewardGroup]) -> float:
-    return sum(group != "nonzero_variance" for group in groups) / len(groups)
+    return (len(groups) - groups.count("nonzero_variance")) / len(groups)
 
 
 def _answer_metrics(
@@ -183,15 +183,19 @@ def summarize_question(
     if token_entropy is not None:
         if len(token_entropy) != n:
             raise ValueError("Token entropy must cover every completion")
-        values.update(
-            token_entropy_nats=_observe([row.total.mean_nats for row in token_entropy]),
-            token_entropy_reasoning_nats=_observe(
+        entropy_values = {
+            "token_entropy_nats": _observe(
+                [row.total.mean_nats for row in token_entropy]
+            ),
+            "token_entropy_reasoning_nats": _observe(
                 [row.reasoning.mean_nats for row in token_entropy]
             ),
-            token_entropy_answer_nats=_observe(
+            "token_entropy_answer_nats": _observe(
                 [row.answer.mean_nats for row in token_entropy]
             ),
-        )
+        }
+        values.update(entropy_values)
+        scores = {name: {**score, **entropy_values} for name, score in scores.items()}
     return QuestionMetrics(
         question, n, pass_ks, zero_var_eps, scores, values, counts, reward_groups
     )

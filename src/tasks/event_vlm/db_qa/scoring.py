@@ -87,11 +87,13 @@ def _parse_finite_seconds(raw: str) -> float | None:
 
 
 def score_answer(
-    spec: AnswerSpec, prediction_text: str
+    spec: AnswerSpec, prediction_text: str, *, round_parsed_seconds: bool = True
 ) -> tuple[bool, bool, float | None, Any]:
     """Return (correct, parse_error, abs_error, parsed_value) for one prediction.
 
     Never raises on malformed or out-of-range model outputs; classifies them as parse_error.
+    Use unrounded parsed seconds for downstream binning. Correctness and reported error
+    use the same precision regardless of the output representation.
     """
     raw = prediction_text.strip()
     if not raw:
@@ -138,7 +140,8 @@ def score_answer(
             return False, True, None, None
         err = abs(sec_val - float(spec.value))
         tol = float(spec.tolerance or 0.125)
-        return err <= tol + 1e-9, False, round(err, 6), round(sec_val, 6)
+        parsed = round(sec_val, 6) if round_parsed_seconds else sec_val
+        return err <= tol + 1e-9, False, round(err, 6), parsed
 
     raise ValueError(f"Unsupported answer_type: {spec.answer_type}")
 

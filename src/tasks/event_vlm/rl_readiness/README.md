@@ -20,7 +20,7 @@ pilot は事前固定した A1 64問、DB QA 48問（各問種4問）の部分�
 
 `completions.jsonl` は1行1生成。`question_id`、`task`（`a1` または `db_qa`）、`split`、`sample_index`（0から N−1）、`group_index`、`text`、`token_ids`、`finish_reason`、`truncated`、`prompt_token_ids_sha256`、`prompt_token_count` を持つ。vLLM が返却した stop token ID は保存し、返らなかった token は補わない。生成長はこの配列の長さ。`text` は #4018 の rollout と同じく `<|im_end|>` と `<|endoftext|>` の制御文字列を除いたもの。`finish_reason` は `stop` または `length` で、`length` のときだけ `truncated=true`。prompt token 列の digest は UTF-8 で空白を入れずに直列化した JSON 整数配列の SHA-256。
 
-同じディレクトリの `run_request.json` に `generation_profile_version`、`manifest_sha256`、`model_files_sha256`、`seed`、`split`、`samples_per_question` を持つ。`question_ids_sha256` がある場合は、タスクごとに ID を昇順にした `{"a1":[...],"db_qa":[...]}` の正規 JSON の digest と照合する。[共通スキーマ](records.py)
+同じディレクトリの `run_request.json` に `generation_profile_version`、`manifest_sha256`、`model_files_sha256`、`seed`、`split`、`samples_per_question` を持つ。固定 val の生成器は `subset` と `question_ids_sha256` も記録する。採点時はタスクごとに ID を昇順にした `{"a1":[...],"db_qa":[...]}` の正規 JSON の digest を照合する。[共通スキーマ](records.py)
 
 評価は固定された1 run と manifest から得た参照付きの選択問を入力にする。選択問と completion を `(task, split, question_id)` で結び、サンプル位置の重複・範囲外・欠測、問内の prompt digest と長さの不一致を拒否する。`run_stats.json` を伴う場合は完了状態と completion ファイルの digest も照合する。同じ問で同じテキストが出ることは許容する。生成条件、N、split、pilot/full が異なる結果はそれぞれの run に保存する。読める completion が全て揃った後で指標を作る。
 
@@ -30,7 +30,7 @@ pilot は事前固定した A1 64問、DB QA 48問（各問種4問）の部分�
 - DB QA は [`score_answer`](../db_qa/scoring.py) の型付き採点を全419問に使う。`contact_a1` 問は `submit_contact` を検査して JSON に変換して渡す。
 - 全問題で [`score_completion`](../rl/rewards.py) の階層報酬と内訳を保存し、A1 は大分類と完全一致の評価側・報酬側の比較件数と不一致件数を出す。評価側は `length` でも末尾まで構文が成立している回答を採点する。打ち切り時の報酬は常に0で、回答カテゴリは `truncated` とする。
 - 失敗カテゴリは `truncated`、`think_unclosed`（`</think>` が一意の終端として成立しない）、`parse_error`（ツールや回答の構文・型違反）、`invalid_label`（`submit_contact` の値がラベルの契約に違反）の順に判定する。型付き DB QA の enum は許容値外も既存採点器の `parse_error` に従う。構文失敗率には思考境界の失敗と採点器の `parse_error` を数え、打ち切り率とは独立に出す。
-- 正規化カテゴリは A1 大分類が `kind`、詳細と完全一致が `(status, kind, subtype)`。大分類で `no_event` と `unresolved` が出た場合はその status を保持する。DB QA は `score_answer` が返す正規化した enum、整数、秒を 0.125 s 刻みへ最近接丸めした値（同距離では偶数刻み）、または contact の3要素。合法な `no_event`、`unresolved` も有効回答に含む。失敗は `['failure', <カテゴリ>]` で表す。
+- 正規化カテゴリは A1 大分類が `kind`、詳細と完全一致が `(status, kind, subtype)`。大分類で `no_event` と `unresolved` が出た場合はその status を保持する。DB QA は `score_answer` が返す正規化した enum、整数、未丸めの解析値から秒を 0.125 s 刻みへ最近接丸めした値（同距離では偶数刻み）、または contact の3要素。合法な `no_event`、`unresolved` も有効回答に含む。失敗は `['failure', <カテゴリ>]` で表す。
 
 ## 指標と不確実性
 
@@ -49,16 +49,17 @@ pilot は事前固定した A1 64問、DB QA 48問（各問種4問）の部分�
 
 95% percentile 区間は seed 0 のクラスタ bootstrap 2,000回。A1 はクリップ、DB QA は `match_point_key` をクラスタとし、各タスクのクラスタを復元抽出して、選ばれたクラスタ内の問をすべて再集計する。該当する問・クラスタの件数を指標ごとに表示し、寄与クラスタが2未満では区間を `null` とする。DB QA の区間は11ポイントに依存し、問が独立だとした区間より広くなり得る。
 
-子Cの `entropy.jsonl` は `(task, split, question_id, sample_index)` と `total`、`reasoning`、`answer` の `sum_nats`、`mean_nats`、`token_count` を持つ。`entropy_request.json` の `completions_sha256` と `entropy_version` を記録し、全サンプルと正確に結合する。生成器が返した token 数も照合し、token 数0の区間は平均への寄与なし。stop token の対象範囲は計測側の実装版に含める。sidecar が省略された run の token entropy は未測定。
+子Cの `entropy.jsonl` は `(task, split, question_id, sample_index)` と `total`、`reasoning`、`answer` の `sum_nats`、`mean_nats`、`token_count` を持つ。`entropy_request.json` の `completions_sha256` と `entropy_version` を検証する。`event_vlm.rl_readiness.m2_vocab_entropy.v1` では、返却された stop token を含む全生成位置を集計し、思考部と回答部の件数の和を全体と照合する。token 数0の区間は平均への寄与なし。token entropy は全問の `diagnostics` と採点モードごとの `scores` に表示し、各モードの質問・クラスタで区間を算出する。sidecar が省略された run の token entropy は未測定。
 
 ## 保存済み run の採点
 
-参照の `Question` JSONL は生成時の固定入力から [`Question.from_a1` / `Question.from_db_qa`](grading.py) で作る。`source` とクラスタ ID は A1 が候補の出典とクリップ、DB QA が `db_qa` と `match_point_key` を使う。Python の公開入口は [`evaluate_run`](evaluate.py) で、同じ参照問と照合済み manifest digest を渡す。
+[`evaluate_run`](evaluate.py) と CLI は生成時の manifest ファイル、A1 release、DB QA val JSONL を受け取る。生成 run の `manifest_sha256` から val manifest、A1 release manifest と val 例、DB QA val JSONL まで SHA-256 を照合し、生成時の subset から参照問を組み立てる。`source` とクラスタ ID は A1 が候補の出典とクリップ、DB QA が `db_qa` と `match_point_key` を使う。
 
 ```bash
 .venv/bin/python -m scripts.analysis.event_vlm_rl_readiness score \
-  --run-dir "$GENERATION" --questions "$QUESTIONS_JSONL" \
-  --manifest-sha256 "$MANIFEST_SHA256" --output-dir "$SCORED"
+  --run-dir "$GENERATION" --manifest "$VAL_MANIFEST" \
+  --a1-dataset "$A1_RELEASE" --db-qa-jsonl "$DB_QA_VAL_JSONL" \
+  --output-dir "$SCORED"
 ```
 
 entropy を結合する場合は `--entropy-dir` を渡す。版・入力 digest・各指標を `summary.json` に、問とサンプル番号に対応する正誤・正規化カテゴリ・失敗・報酬内訳を `scored_completions.jsonl` に保存する。

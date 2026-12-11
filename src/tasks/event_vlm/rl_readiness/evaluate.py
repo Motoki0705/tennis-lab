@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -11,7 +10,7 @@ from typing import Any
 from src.tasks.ball_refiner_3d.post_training.dataset import sha256_file
 
 from .aggregation import DEFAULT_BOOTSTRAP, Bootstrap, summarize, summarize_question
-from .grading import CompletionGrade, Question, grade_completion
+from .grading import CompletionGrade, grade_completion
 from .records import (
     GENERATION_PROFILE_V1,
     CompletionRecord,
@@ -21,8 +20,10 @@ from .records import (
     SampleKey,
     TokenEntropyRecord,
     iter_jsonl,
-    question_ids_sha256,
 )
+from .references import load_scoring_questions
+
+ENTROPY_VERSION_V1 = "event_vlm.rl_readiness.m2_vocab_entropy.v1"
 
 
 @dataclass(frozen=True)
@@ -49,6 +50,10 @@ def _read_entropy(
     )
     if request.completions_sha256 != completions_sha256:
         raise ValueError("Token entropy belongs to a different completions.jsonl")
+    if request.entropy_version != ENTROPY_VERSION_V1:
+        raise ValueError(
+            f"Unsupported token entropy version: {request.entropy_version}"
+        )
     entropy: dict[SampleKey, TokenEntropyRecord] = {}
     for row in iter_jsonl(entropy_dir / "entropy.jsonl", TokenEntropyRecord):
         if row.key in entropy:
@@ -59,9 +64,10 @@ def _read_entropy(
 
 def evaluate_run(
     run_dir: Path,
-    questions: Sequence[Question],
     *,
-    manifest_sha256: str,
+    manifest_path: Path,
+    a1_dataset: Path,
+    db_qa_jsonl: Path,
     entropy_dir: Path | None = None,
     bootstrap: Bootstrap = DEFAULT_BOOTSTRAP,
 ) -> EvaluationResult:
@@ -69,8 +75,6 @@ def evaluate_run(
     request_path = run_dir / "run_request.json"
     request_bytes = request_path.read_bytes()
     request = RunRequest.model_validate_json(request_bytes)
-    if request.manifest_sha256 != manifest_sha256:
-        raise ValueError("Questions must come from the generation manifest")
     if request.generation_profile != GENERATION_PROFILE_V1:
         raise ValueError(
             f"Unsupported generation profile: {request.generation_profile}"
@@ -78,16 +82,13 @@ def evaluate_run(
     extra = request.model_extra or {}
     if extra.get("enable_thinking", True) is not True:
         raise ValueError("The v1 generation profile requires thinking mode")
+    questions = load_scoring_questions(
+        request,
+        manifest_path=manifest_path,
+        a1_dataset=a1_dataset,
+        db_qa_jsonl=db_qa_jsonl,
+    )
     by_question = {question.key: question for question in questions}
-    if not questions or len(by_question) != len(questions):
-        raise ValueError("Expected a nonempty roster of distinct questions")
-    if any(question.split != request.split for question in questions):
-        raise ValueError("Question roster and run_request.json use different splits")
-    if (
-        request.question_ids_sha256 is not None
-        and request.question_ids_sha256 != question_ids_sha256(by_question)
-    ):
-        raise ValueError("Question roster differs from the generation selection")
 
     path = run_dir / "completions.jsonl"
     source_stat = path.stat()
@@ -125,7 +126,12 @@ def evaluate_run(
             raise ValueError(f"Prompt tokens changed within question: {key}")
         if entropy_request is not None:
             stat = entropy.pop(row.key, None)
-            if stat is None or stat.total.token_count > len(row.token_ids):
+            if (
+                stat is None
+                or stat.total.token_count != len(row.token_ids)
+                or stat.reasoning.token_count + stat.answer.token_count
+                != stat.total.token_count
+            ):
                 raise ValueError(
                     f"Missing token entropy or invalid token count: {row.key}"
                 )

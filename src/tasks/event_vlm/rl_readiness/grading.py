@@ -167,7 +167,9 @@ def _qa_grade(
         correct, _, _, _ = score_answer(spec, prediction.label.model_dump_json())
         return correct, _contact_category(prediction.label), None
 
-    correct, parse_error, _, parsed = score_answer(spec, answer)
+    correct, parse_error, _, parsed = score_answer(
+        spec, answer, round_parsed_seconds=False
+    )
     if parse_error:
         return False, None, "parse_error"
     if spec.answer_type == "seconds" and abs(parsed) < 2**50:

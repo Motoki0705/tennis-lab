@@ -6,13 +6,18 @@ from typing import Any
 import pytest
 
 from scripts.analysis.event_vlm_rl_readiness import main
-from src.tasks.event_vlm.db_qa.schema import AnswerSpec
+from src.tasks.event_vlm.db_qa.schema import AnswerSpec, DbQaRecord
+from src.tasks.event_vlm.db_qa.scoring import score_answer
 from src.tasks.event_vlm.rl_readiness.aggregation import (
     Bootstrap,
     summarize,
     summarize_question,
 )
-from src.tasks.event_vlm.rl_readiness.evaluate import evaluate_run
+from src.tasks.event_vlm.rl_readiness.evaluate import (
+    ENTROPY_VERSION_V1,
+    EvaluationResult,
+    evaluate_run,
+)
 from src.tasks.event_vlm.rl_readiness.grading import Question, grade_text
 from src.tasks.event_vlm.rl_readiness.reanalyze_4018 import verify_steps
 from src.tasks.event_vlm.rl_readiness.records import (
@@ -21,8 +26,21 @@ from src.tasks.event_vlm.rl_readiness.records import (
     question_ids_sha256,
     token_ids_sha256,
 )
-from src.tasks.event_vlm.schema import ContactLabel
-from src.utils.io import write_jsonl
+from src.tasks.event_vlm.schema import (
+    Asset,
+    Candidate,
+    ContactLabel,
+    FrameClock,
+    GroundTruth,
+    TargetView,
+    Window,
+    WindowView,
+)
+from src.tasks.event_vlm.sft import INPUT_PINS, VERSION
+from src.tasks.event_vlm.sft.chat import make_example
+from src.tasks.event_vlm.sft.release import SCHEMA
+from src.tasks.event_vlm.web_events import SPLIT_USES
+from src.utils.io import write_json_atomic, write_jsonl
 
 SHA = "a" * 64
 THOUGHT = "I inspected the whole point.</think>\n"
@@ -72,20 +90,174 @@ def _db(spec: AnswerSpec) -> Question:
     )
 
 
-def _run_data(root: Path) -> tuple[list[Question], list[dict[str, Any]]]:
+def _digest(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _write_a1(root: Path, *, subtype: str = "groundstroke_forehand") -> str:
+    asset = Asset(path="unused.mp4", sha256=SHA)
+    clock = FrameClock(time_base=(1, 20), first_pts=0, pts_step=1)
+    view = WindowView(
+        camera_id="cam0",
+        source=asset,
+        video=asset,
+        source_clock=clock,
+        window_clock=clock,
+        size=(80, 48),
+    )
+    rows = []
+    for index, qid in enumerate(("same", "unresolved"), start=1):
+        clip = f"clip-{index}"
+        truth = GroundTruth(
+            event_id=qid,
+            original_frame=0,
+            kind="shot",
+            subtype=subtype,
+            annotation_status="certain" if index == 1 else "uncertain",
+        )
+        candidate = Candidate(
+            clip_id=clip,
+            candidate_id=qid,
+            split="val",
+            source="oracle_gt",
+            original_frame=0,
+            original_fps=(20, 1),
+            ground_truth=truth,
+            camera_views=(TargetView(camera_id="cam0", pts=0, time_base=(1, 20)),),
+        )
+        window = Window(
+            candidate_id=qid,
+            clip_id=clip,
+            split="val",
+            original_fps=(20, 1),
+            clip_frames=2,
+            source_start=0,
+            source_stop=2,
+            target_frame=0,
+            camera_views=(view,),
+        )
+        rows.append(make_example(candidate, window).model_dump(mode="json"))
+    examples = write_jsonl(root / "val/examples.jsonl", rows)
+    manifest = root / "manifest.json"
+    write_json_atomic(
+        manifest,
+        {
+            "schema_version": SCHEMA,
+            "version": VERSION,
+            "inputs": INPUT_PINS,
+            "partitions": {
+                "val": {
+                    "use": SPLIT_USES["val"],
+                    "examples": {
+                        "path": "val/examples.jsonl",
+                        "sha256": _digest(examples),
+                    },
+                }
+            },
+        },
+    )
+    return _digest(manifest)
+
+
+def _write_db(root: Path, *, answer: int = 4) -> str:
+    row = DbQaRecord.model_validate(
+        {
+            "question_id": "same",
+            "variant_id": "variant",
+            "question_type": "interval_shot_count",
+            "split": "val",
+            "dataset_id": "db",
+            "video_id": "video",
+            "clip_id": "clip",
+            "match_point_key": "point-1",
+            "target_frames": [0],
+            "question": "How many shots?",
+            "answer": {"answer_type": "integer", "value": answer, "answer_bucket": "4"},
+            "window": {
+                "clip_id": "clip",
+                "start_frame": 0,
+                "stop_frame": 2,
+                "start_global_sec": 0,
+                "stop_global_sec": 0.1,
+                "extends_beyond_clip_end": False,
+                "fps": 20,
+                "sampling_mode": "uniform",
+                "sample_frames": [0],
+                "sample_relative_sec": [0],
+                "camera_ids": ["cam0", "cam1"],
+                "camera_origins": {
+                    cam: {
+                        "camera_id": cam,
+                        "offset_sec": 0,
+                        "source_fps": 20,
+                        "source_frame_start": 0,
+                        "source_frame_end": 2,
+                    }
+                    for cam in ("cam0", "cam1")
+                },
+                "camera_physical_frame_spans": {"cam0": [0, 2], "cam1": [0, 2]},
+                "layout": "separate",
+                "cell_size": [80, 48],
+                "composed_size": [80, 48],
+                "estimated_video_tokens": 2,
+            },
+            "snapshot_sha256": SHA,
+            "v4_manifest_sha256": SHA,
+            "provenance_tier": "tier1_direct",
+            "provenance_tags": ["fixture"],
+            "evidence": [
+                {
+                    "table": "points",
+                    "row_id": 1,
+                    "role": "answer",
+                    "provenance": "fixture",
+                }
+            ],
+        }
+    )
+    return _digest(write_jsonl(root / "db-qa.jsonl", [row.model_dump(mode="json")]))
+
+
+def _evaluate_fixture(root: Path, entropy_dir: Path | None = None) -> EvaluationResult:
+    return evaluate_run(
+        root,
+        manifest_path=root / "val-manifest.json",
+        a1_dataset=root / "a1",
+        db_qa_jsonl=root / "db-qa.jsonl",
+        entropy_dir=entropy_dir,
+    )
+
+
+def _run_data(root: Path) -> list[dict[str, Any]]:
     questions = [
         _a1("same", "clip-1"),
-        _a1("unresolved", "clip-1", status="unresolved"),
+        _a1("unresolved", "clip-2", status="unresolved"),
         _db(AnswerSpec(answer_type="integer", value=4, answer_bucket="4")),
     ]
+    manifest = root / "val-manifest.json"
+    write_json_atomic(
+        manifest,
+        {
+            "schema_version": "event_vlm.rl_readiness.val.v1",
+            "split": "val",
+            "a1_manifest_sha256": _write_a1(root / "a1"),
+            "db_qa_jsonl_sha256": _write_db(root),
+            "question_counts": {"a1": 2, "db_qa": 1},
+            "smoke": {
+                "question_ids": {"a1": ["same", "unresolved"], "db_qa": ["same"]},
+                "question_ids_sha256": question_ids_sha256(q.key for q in questions),
+            },
+        },
+    )
     (root / "run_request.json").write_text(
         json.dumps(
             {
                 "generation_profile_version": GENERATION_PROFILE_V1,
-                "manifest_sha256": SHA,
+                "manifest_sha256": _digest(manifest),
                 "model_files_sha256": SHA,
                 "seed": 0,
                 "split": "val",
+                "subset": "smoke",
                 "samples_per_question": 8,
                 "question_ids_sha256": question_ids_sha256(q.key for q in questions),
             }
@@ -126,7 +298,7 @@ def _run_data(root: Path) -> tuple[list[Question], list[dict[str, Any]]]:
                 ).model_dump(mode="json")
             )
     write_jsonl(root / "completions.jsonl", reversed(rows))
-    return questions, rows
+    return rows
 
 
 def _entropy_artifact(root: Path, rows: list[dict[str, Any]]) -> Path:
@@ -158,7 +330,7 @@ def _entropy_artifact(root: Path, rows: list[dict[str, Any]]) -> Path:
                 "completions_sha256": hashlib.sha256(
                     (root / "completions.jsonl").read_bytes()
                 ).hexdigest(),
-                "entropy_version": "synthetic.v1",
+                "entropy_version": ENTROPY_VERSION_V1,
             }
         ),
         encoding="utf-8",
@@ -169,47 +341,85 @@ def _entropy_artifact(root: Path, rows: list[dict[str, Any]]) -> Path:
 def test_score_command_writes_joined_metrics_and_scored_completions(
     tmp_path: Path,
 ) -> None:
-    questions, rows = _run_data(tmp_path)
+    rows = _run_data(tmp_path)
     entropy = _entropy_artifact(tmp_path, rows)
-    roster = write_jsonl(
-        tmp_path / "questions.jsonl", [q.model_dump(mode="json") for q in questions]
-    )
     output = tmp_path / "scored"
-    main(
-        [
-            "score",
-            "--run-dir",
-            str(tmp_path),
-            "--questions",
-            str(roster),
-            "--manifest-sha256",
-            SHA,
-            "--entropy-dir",
-            str(entropy),
-            "--output-dir",
-            str(output),
-        ]
-    )
+    main([*_score_args(tmp_path, output), "--entropy-dir", str(entropy)])
     summary = json.loads((output / "summary.json").read_bytes())
     scored_bytes = (output / "scored_completions.jsonl").read_bytes()
     assert len(scored_bytes.splitlines()) == 24
     assert (
         summary["scored_completions_sha256"] == hashlib.sha256(scored_bytes).hexdigest()
     )
-    assert (
-        summary["scoring_questions_sha256"]
-        == hashlib.sha256(roster.read_bytes()).hexdigest()
+    assert summary["run_request"]["manifest_sha256"] == _digest(
+        tmp_path / "val-manifest.json"
     )
-    assert summary["entropy_request"]["entropy_version"] == "synthetic.v1"
+    assert summary["entropy_request"]["entropy_version"] == ENTROPY_VERSION_V1
     assert summary["overall"]["scores"]["a1_subtype"]["pass@1"]["value"] == 0.5
+
+
+def _score_args(root: Path, output: Path) -> list[str]:
+    return [
+        "score",
+        "--run-dir",
+        str(root),
+        "--manifest",
+        str(root / "val-manifest.json"),
+        "--a1-dataset",
+        str(root / "a1"),
+        "--db-qa-jsonl",
+        str(root / "db-qa.jsonl"),
+        "--output-dir",
+        str(output),
+    ]
+
+
+@pytest.mark.parametrize("source", ["a1_release", "a1_examples", "db_qa"])
+def test_score_rejects_changed_references_with_the_same_ids(
+    tmp_path: Path, source: str
+) -> None:
+    _run_data(tmp_path)
+    if source == "db_qa":
+        _write_db(tmp_path, answer=5)
+    else:
+        a1 = tmp_path / "a1"
+        manifest = a1 / "manifest.json"
+        pinned = manifest.read_bytes()
+        _write_a1(a1, subtype="groundstroke_backhand")
+        if source == "a1_examples":
+            manifest.write_bytes(pinned)
+    output = tmp_path / "scored"
+    with pytest.raises(ValueError, match="SHA-256 mismatch"):
+        main(_score_args(tmp_path, output))
+    assert not output.exists()
+
+
+@pytest.mark.parametrize("count", [0, 2])
+def test_score_rejects_entropy_that_omits_generated_positions(
+    tmp_path: Path, count: int
+) -> None:
+    rows = _run_data(tmp_path)
+    entropy = _entropy_artifact(tmp_path, rows)
+    path = entropy / "entropy.jsonl"
+    stats = [json.loads(line) for line in path.read_bytes().splitlines()]
+    sample = stats[1]  # It has three generated tokens.
+    partial = {
+        "token_count": count,
+        "sum_nats": 2 * count,
+        "mean_nats": 2 if count else None,
+    }
+    sample.update(total=partial, answer=partial)
+    write_jsonl(path, stats)
+    with pytest.raises(ValueError, match="invalid token count"):
+        _evaluate_fixture(tmp_path, entropy)
 
 
 def test_saved_run_preserves_grading_denominators_and_joins_entropy(
     tmp_path: Path,
 ) -> None:
-    questions, rows = _run_data(tmp_path)
+    rows = _run_data(tmp_path)
     entropy = _entropy_artifact(tmp_path, rows)
-    result = evaluate_run(tmp_path, questions, manifest_sha256=SHA, entropy_dir=entropy)
+    result = _evaluate_fixture(tmp_path, entropy)
     overview = result.summary["overall"]
     scores = overview["scores"]
     assert len(result.scored) == overview["completions"] == 24
@@ -238,6 +448,20 @@ def test_saved_run_preserves_grading_denominators_and_joins_entropy(
     token = overview["diagnostics"]["token_entropy_nats"]
     assert token["value"] == pytest.approx((2.25 + 6 + 8) / 3)
     assert overview["diagnostics"]["token_entropy_reasoning_nats"]["value"] is None
+    for mode in ("a1_kind", "a1_subtype"):
+        assert scores[mode]["token_entropy_nats"] == {
+            "value": 2.25,
+            "questions": 1,
+            "clusters": 1,
+            "ci95": None,
+        }
+    assert scores["a1_exact"]["token_entropy_nats"] == {
+        "value": (2.25 + 6) / 2,
+        "questions": 2,
+        "clusters": 2,
+        "ci95": [2.25, 6.0],
+    }
+    assert scores["db_qa"]["token_entropy_answer_nats"]["value"] == 8.0
     assert result.summary["by_kind"]["shot"]["questions"] == 1
     assert result.summary["by_question_type"]["interval_shot_count"]["questions"] == 1
     assert result.scored[3].grade.category == ("failure", "truncated")
@@ -245,7 +469,7 @@ def test_saved_run_preserves_grading_denominators_and_joins_entropy(
     # A token entropy file for the same IDs from a different raw stream is stale.
     write_jsonl(tmp_path / "completions.jsonl", rows)
     with pytest.raises(ValueError, match="belongs to a different"):
-        evaluate_run(tmp_path, questions, manifest_sha256=SHA, entropy_dir=entropy)
+        _evaluate_fixture(tmp_path, entropy)
 
 
 @pytest.mark.parametrize(
@@ -256,15 +480,14 @@ def test_saved_run_preserves_grading_denominators_and_joins_entropy(
         ("different split", "Unexpected completion"),
         ("different prompt", "Prompt tokens changed"),
         ("different roster", "generation selection"),
-        ("different manifest", "generation manifest"),
+        ("different manifest", "SHA-256 mismatch"),
         ("stale generation stats", "differ from a completed run"),
     ],
 )
 def test_saved_run_rejects_incomplete_or_mixed_inputs(
     tmp_path: Path, fault: str, message: str
 ) -> None:
-    questions, rows = _run_data(tmp_path)
-    manifest_sha256 = SHA
+    rows = _run_data(tmp_path)
     if fault == "duplicate":
         rows.append(rows[0])
     elif fault == "missing question":
@@ -274,17 +497,20 @@ def test_saved_run_rejects_incomplete_or_mixed_inputs(
     elif fault == "different prompt":
         rows[0]["prompt_token_count"] = 77
     elif fault == "different roster":
-        questions.pop()
+        path = tmp_path / "run_request.json"
+        request = json.loads(path.read_bytes())
+        request["question_ids_sha256"] = SHA
+        write_json_atomic(path, request)
     elif fault == "stale generation stats":
         (tmp_path / "run_stats.json").write_text(
             json.dumps({"status": "completed", "completions_sha256": SHA}),
             encoding="utf-8",
         )
     else:
-        manifest_sha256 = "b" * 64
+        (tmp_path / "val-manifest.json").write_text("{}", encoding="utf-8")
     write_jsonl(tmp_path / "completions.jsonl", rows)
     with pytest.raises(ValueError, match=message):
-        evaluate_run(tmp_path, questions, manifest_sha256=manifest_sha256)
+        _evaluate_fixture(tmp_path)
 
 
 def test_db_qa_keeps_typed_answers_and_contact_tool_grading() -> None:
@@ -317,7 +543,18 @@ def test_db_qa_keeps_typed_answers_and_contact_tool_grading() -> None:
     )
     decimal = grade_text(seconds, f"{THOUGHT}1.0625 s", truncated=False)
     wrapped = grade_text(seconds, f'{THOUGHT}{{"answer":1.1875}}', truncated=False)
+    above = grade_text(seconds, f"{THOUGHT}1.0625001 s", truncated=False)
+    below = grade_text(seconds, f'{THOUGHT}{{"answer":1.0624999}}', truncated=False)
     assert decimal.category == 1.0 and decimal.exact_correct
+    assert above.category == 1.125 and above.exact_correct
+    assert below.category == 1.0 and below.exact_correct
+    assert seconds.db_qa_answer is not None
+    assert score_answer(seconds.db_qa_answer, "1.0625001 s") == (
+        True,
+        False,
+        0.0625,
+        1.0625,
+    )
     assert wrapped.category == 1.25 and not wrapped.exact_correct
     enum = _db(
         AnswerSpec(
