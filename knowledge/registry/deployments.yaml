@@ -38,6 +38,7 @@ deployments:
   since: '2026-12-11'
   evidence:
   - run-meiji-rfdetr-large-accuracy
+  - run-i3476-clip027-shared-court
   note: >-
     #3476の判断で people_models.detector の標準に採用。標準はPyTorch FP32、match_pipelineはCUDA autocast FP16。
     固定7本の速度と後段の選手ID・三角測量・3D品質は未確認。
@@ -49,6 +50,7 @@ deployments:
   since: '2026-12-11'
   evidence:
   - run-meiji-topdown-pose-comparison
+  - run-i3476-clip027-shared-court
   note: >-
     #3476の判断で people_models.pose の標準に採用。標準はPyTorch FP32、match_pipelineはCUDA autocast FP16。
     固定7本の速度と後段の選手ID・三角測量・3D品質は未確認。研究用途で使う（LICENSES.md）。
