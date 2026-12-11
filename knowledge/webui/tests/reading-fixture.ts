@@ -44,7 +44,7 @@ export function saveRawNote() {
 
 export const rawNotePath = path.join(readingFixtureRoot, "reading_library/notes", `${readingIds.rawNote}.md`);
 
-export async function prepareReadingFixture() {
+export async function prepareReadingFixture({ allUnverified = false } = {}) {
   await fs.rm(readingFixtureRoot, { recursive: true, force: true });
   await Promise.all(["papers", "notes", "relations"].map((collection) =>
     fs.mkdir(path.join(readingFixtureRoot, "reading_library", collection), { recursive: true }),
@@ -80,6 +80,7 @@ export async function prepareReadingFixture() {
   ];
   await Promise.all(cards.map(({ id, ...card }) => saveReadingDocument("paper", id, {
     ...card,
+    reading: allUnverified ? [unverified] : card.reading,
     authors: ["Fixture Author"],
     source: `https://example.org/${id}`,
     external_ids: { doi: `10.5555/${id}` },

@@ -1,6 +1,31 @@
 import { expect, test } from "@playwright/test";
 import { promises as fs } from "node:fs";
-import { rawNotePath, readingIds, readingTitles, saveRawNote } from "../reading-fixture";
+import { prepareReadingFixture, rawNotePath, readingIds, readingTitles, saveRawNote } from "../reading-fixture";
+
+test("Papers offers one-click access to unverified papers when the default list is empty", async ({ page }) => {
+  try {
+    await prepareReadingFixture({ allUnverified: true });
+    await page.goto("/?view=papers");
+    const list = page.getByRole("region", { name: "論文一覧" });
+    const showUnverified = list.getByRole("button", { name: "未確認の論文を表示" });
+    await expect(list.getByText("読了の論文はまだありません。未確認の論文が4件あります。")).toBeVisible();
+    await expect(list.locator(".paper-card")).toHaveCount(0);
+    await showUnverified.click();
+    await expect(list.locator(".paper-card .reading-status-badge")).toHaveText(Array(4).fill("未確認"));
+    await expect(page).toHaveURL((url) => url.searchParams.get("readingStatus") === "unverified");
+
+    const states = page.getByRole("group", { name: "読書状態" });
+    await states.getByRole("button", { name: /^読書状態 読了/ }).click();
+    await expect(list.getByText("該当する論文がありません。")).toBeVisible();
+    await expect(showUnverified).toHaveCount(0);
+
+    await page.goto("/?view=papers&task=ball_detection");
+    await expect(list.getByText("該当する論文がありません。")).toBeVisible();
+    await expect(showUnverified).toHaveCount(0);
+  } finally {
+    await prepareReadingFixture();
+  }
+});
 
 test("Papers lists reading dates newest first and narrows by state, adoption and note writer", async ({ page }, info) => {
   await page.goto("/?view=papers");

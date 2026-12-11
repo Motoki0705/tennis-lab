@@ -120,6 +120,7 @@ export function PaperLibrary({
   searching,
   pending,
   failed,
+  unverifiedSuggestion,
   onPaper,
   onNode,
   onCitationSearch,
@@ -130,6 +131,7 @@ export function PaperLibrary({
   searching: boolean;
   pending: boolean;
   failed: boolean;
+  unverifiedSuggestion?: { count: number; onShow: () => void };
   onPaper: (id: string) => void;
   onNode: (id: string) => void;
   onCitationSearch: (id: string) => void;
@@ -198,7 +200,18 @@ export function PaperLibrary({
                   </button>
                 ))}
               </div>
-              {!papers.length && <div className="empty-state">該当する論文がありません。</div>}
+              {!papers.length && (
+                <div className="empty-state">
+                  {unverifiedSuggestion ? (
+                    <>
+                      <p>読了の論文はまだありません。未確認の論文が{unverifiedSuggestion.count}件あります。</p>
+                      <button className="detail-toggle" type="button" onClick={unverifiedSuggestion.onShow}>
+                        未確認の論文を表示
+                      </button>
+                    </>
+                  ) : "該当する論文がありません。"}
+                </div>
+              )}
             </>
           )}
         </section>

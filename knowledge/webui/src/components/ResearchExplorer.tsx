@@ -7,7 +7,9 @@ import {
   filterPapers,
   formatValue,
   metricsCsv,
+  PAPER_FILTER_KEYS,
   paperSearchParams,
+  readingStatusCounts,
   type Filters,
 } from "@/lib/explorer";
 import { DetailPanel } from "./DetailPanel";
@@ -130,6 +132,9 @@ export function ResearchExplorer({ graph }: { graph: KnowledgeGraph }) {
   const papers = readingStatus === "all"
     ? paperMatches
     : paperMatches.filter((paper) => paper.readingStatus === readingStatus);
+  const unverifiedCount = !papers.length && PAPER_FILTER_KEYS.every((key) => !filters[key])
+    ? readingStatusCounts(paperMatches).unverified
+    : 0;
   function submitPaperSearch(next: Filters) {
     applyFilters(next);
     setSearchAttempt((attempt) => attempt + 1);
@@ -399,6 +404,10 @@ export function ResearchExplorer({ graph }: { graph: KnowledgeGraph }) {
               searching={Boolean(filters.paperQuery.trim())}
               pending={search.pending}
               failed={search.error !== null}
+              unverifiedSuggestion={unverifiedCount ? {
+                count: unverifiedCount,
+                onShow: () => update("readingStatus", "unverified"),
+              } : undefined}
               onPaper={openPaper}
               onNode={setSelected}
               onCitationSearch={openCitationSearch}
