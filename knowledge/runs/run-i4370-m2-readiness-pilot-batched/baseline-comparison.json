@@ -1,0 +1,1674 @@
+{
+  "equal": {
+    "total": 7168,
+    "equal_token_ids": 181,
+    "equal_text": 181,
+    "equal_finish_reason": 6801
+  },
+  "prompt_questions_matched": 112,
+  "mean_matching_prefix_for_different_samples": 184.28080721339632,
+  "phase_seconds": {
+    "baseline": {
+      "generation": 2174.5,
+      "entropy": 1272.66,
+      "scoring": 22.34
+    },
+    "optimized": {
+      "generation": 1540.6481465951074,
+      "entropy": 1126.3790215780027,
+      "scoring": 10.525398032041267
+    }
+  },
+  "metrics": {
+    "a1_exact.answer_entropy_nats": {
+      "baseline": {
+        "ci95": [
+          0.125760756743431,
+          0.21803417320346571
+        ],
+        "clusters": 34,
+        "questions": 64,
+        "value": 0.16975484374119823
+      },
+      "optimized": {
+        "ci95": [
+          0.12319516699752386,
+          0.2167962634933034
+        ],
+        "clusters": 34,
+        "questions": 64,
+        "value": 0.1685140178666971
+      },
+      "intervals_overlap": true
+    },
+    "a1_exact.answer_entropy_valid_nats": {
+      "baseline": {
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "clusters": 2,
+        "questions": 2,
+        "value": 0.0
+      },
+      "optimized": {
+        "ci95": null,
+        "clusters": 0,
+        "questions": 0,
+        "value": null
+      },
+      "intervals_overlap": null
+    },
+    "a1_exact.cover@0.05": {
+      "baseline": {
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "clusters": 34,
+        "questions": 64,
+        "value": 0.0
+      },
+      "optimized": {
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "clusters": 34,
+        "questions": 64,
+        "value": 0.0
+      },
+      "intervals_overlap": true
+    },
+    "a1_exact.cover@0.10": {
+      "baseline": {
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "clusters": 34,
+        "questions": 64,
+        "value": 0.0
+      },
+      "optimized": {
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "clusters": 34,
+        "questions": 64,
+        "value": 0.0
+      },
+      "intervals_overlap": true
+    },
+    "a1_exact.cover@0.25": {
+      "baseline": {
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "clusters": 34,
+        "questions": 64,
+        "value": 0.0
+      },
+      "optimized": {
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "clusters": 34,
+        "questions": 64,
+        "value": 0.0
+      },
+      "intervals_overlap": true
+    },
+    "a1_exact.cover@0.50": {
+      "baseline": {
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "clusters": 34,
+        "questions": 64,
+        "value": 0.0
+      },
+      "optimized": {
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "clusters": 34,
+        "questions": 64,
+        "value": 0.0
+      },
+      "intervals_overlap": true
+    },
+    "a1_exact.cover@0.75": {
+      "baseline": {
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "clusters": 34,
+        "questions": 64,
+        "value": 0.0
+      },
+      "optimized": {
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "clusters": 34,
+        "questions": 64,
+        "value": 0.0
+      },
+      "intervals_overlap": true
+    },
+    "a1_exact.cover@0.90": {
+      "baseline": {
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "clusters": 34,
+        "questions": 64,
+        "value": 0.0
+      },
+      "optimized": {
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "clusters": 34,
+        "questions": 64,
+        "value": 0.0
+      },
+      "intervals_overlap": true
+    },
+    "a1_exact.pass@1": {
+      "baseline": {
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "clusters": 34,
+        "questions": 64,
+        "value": 0.0
+      },
+      "optimized": {
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "clusters": 34,
+        "questions": 64,
+        "value": 0.0
+      },
+      "intervals_overlap": true
+    },
+    "a1_exact.pass@64": {
+      "baseline": {
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "clusters": 34,
+        "questions": 64,
+        "value": 0.0
+      },
+      "optimized": {
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "clusters": 34,
+        "questions": 64,
+        "value": 0.0
+      },
+      "intervals_overlap": true
+    },
+    "a1_exact.token_entropy_answer_nats": {
+      "baseline": {
+        "ci95": [
+          0.0255363874750318,
+          0.030833852583709836
+        ],
+        "clusters": 30,
+        "questions": 49,
+        "value": 0.028210641978585718
+      },
+      "optimized": {
+        "ci95": [
+          0.02298619905716484,
+          0.028276442624220566
+        ],
+        "clusters": 29,
+        "questions": 49,
+        "value": 0.025771363235648395
+      },
+      "intervals_overlap": true
+    },
+    "a1_exact.token_entropy_nats": {
+      "baseline": {
+        "ci95": [
+          0.36324576242790313,
+          0.4045315718754335
+        ],
+        "clusters": 34,
+        "questions": 64,
+        "value": 0.38412520779936987
+      },
+      "optimized": {
+        "ci95": [
+          0.3622884931511724,
+          0.40379773961353516
+        ],
+        "clusters": 34,
+        "questions": 64,
+        "value": 0.3832484426249759
+      },
+      "intervals_overlap": true
+    },
+    "a1_exact.token_entropy_reasoning_nats": {
+      "baseline": {
+        "ci95": [
+          0.36400716785224785,
+          0.40578009691334904
+        ],
+        "clusters": 34,
+        "questions": 64,
+        "value": 0.38508415703417875
+      },
+      "optimized": {
+        "ci95": [
+          0.36308364641698093,
+          0.4050729560041705
+        ],
+        "clusters": 34,
+        "questions": 64,
+        "value": 0.3841864330761116
+      },
+      "intervals_overlap": true
+    },
+    "a1_exact.valid_answer_rate": {
+      "baseline": {
+        "ci95": [
+          0.0,
+          0.0011841673951048927
+        ],
+        "clusters": 34,
+        "questions": 64,
+        "value": 0.00048828125
+      },
+      "optimized": {
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "clusters": 34,
+        "questions": 64,
+        "value": 0.0
+      },
+      "intervals_overlap": true
+    },
+    "a1_kind.answer_entropy_nats": {
+      "baseline": {
+        "ci95": [
+          0.12868404235824274,
+          0.21942694449528594
+        ],
+        "clusters": 34,
+        "questions": 62,
+        "value": 0.17298789033841847
+      },
+      "optimized": {
+        "ci95": [
+          0.12728690433846235,
+          0.21974070430442327
+        ],
+        "clusters": 34,
+        "questions": 62,
+        "value": 0.17265181139355815
+      },
+      "intervals_overlap": true
+    },
+    "a1_kind.answer_entropy_valid_nats": {
+      "baseline": {
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "clusters": 2,
+        "questions": 2,
+        "value": 0.0
+      },
+      "optimized": {
+        "ci95": null,
+        "clusters": 0,
+        "questions": 0,
+        "value": null
+      },
+      "intervals_overlap": null
+    },
+    "a1_kind.cover@0.05": {
+      "baseline": {
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "clusters": 34,
+        "questions": 62,
+        "value": 0.0
+      },
+      "optimized": {
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "clusters": 34,
+        "questions": 62,
+        "value": 0.0
+      },
+      "intervals_overlap": true
+    },
+    "a1_kind.cover@0.10": {
+      "baseline": {
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "clusters": 34,
+        "questions": 62,
+        "value": 0.0
+      },
+      "optimized": {
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "clusters": 34,
+        "questions": 62,
+        "value": 0.0
+      },
+      "intervals_overlap": true
+    },
+    "a1_kind.cover@0.25": {
+      "baseline": {
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "clusters": 34,
+        "questions": 62,
+        "value": 0.0
+      },
+      "optimized": {
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "clusters": 34,
+        "questions": 62,
+        "value": 0.0
+      },
+      "intervals_overlap": true
+    },
+    "a1_kind.cover@0.50": {
+      "baseline": {
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "clusters": 34,
+        "questions": 62,
+        "value": 0.0
+      },
+      "optimized": {
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "clusters": 34,
+        "questions": 62,
+        "value": 0.0
+      },
+      "intervals_overlap": true
+    },
+    "a1_kind.cover@0.75": {
+      "baseline": {
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "clusters": 34,
+        "questions": 62,
+        "value": 0.0
+      },
+      "optimized": {
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "clusters": 34,
+        "questions": 62,
+        "value": 0.0
+      },
+      "intervals_overlap": true
+    },
+    "a1_kind.cover@0.90": {
+      "baseline": {
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "clusters": 34,
+        "questions": 62,
+        "value": 0.0
+      },
+      "optimized": {
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "clusters": 34,
+        "questions": 62,
+        "value": 0.0
+      },
+      "intervals_overlap": true
+    },
+    "a1_kind.pass@1": {
+      "baseline": {
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "clusters": 34,
+        "questions": 62,
+        "value": 0.0
+      },
+      "optimized": {
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "clusters": 34,
+        "questions": 62,
+        "value": 0.0
+      },
+      "intervals_overlap": true
+    },
+    "a1_kind.pass@64": {
+      "baseline": {
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "clusters": 34,
+        "questions": 62,
+        "value": 0.0
+      },
+      "optimized": {
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "clusters": 34,
+        "questions": 62,
+        "value": 0.0
+      },
+      "intervals_overlap": true
+    },
+    "a1_kind.token_entropy_answer_nats": {
+      "baseline": {
+        "ci95": [
+          0.026218582493388935,
+          0.03118452186091635
+        ],
+        "clusters": 30,
+        "questions": 48,
+        "value": 0.02858286149677351
+      },
+      "optimized": {
+        "ci95": [
+          0.02330238941676156,
+          0.028429890441123463
+        ],
+        "clusters": 29,
+        "questions": 48,
+        "value": 0.026052832148021968
+      },
+      "intervals_overlap": true
+    },
+    "a1_kind.token_entropy_nats": {
+      "baseline": {
+        "ci95": [
+          0.36608782140353574,
+          0.40608676987784115
+        ],
+        "clusters": 34,
+        "questions": 62,
+        "value": 0.3866629290777058
+      },
+      "optimized": {
+        "ci95": [
+          0.3645465587859503,
+          0.4053983999423104
+        ],
+        "clusters": 34,
+        "questions": 62,
+        "value": 0.38552051412229543
+      },
+      "intervals_overlap": true
+    },
+    "a1_kind.token_entropy_reasoning_nats": {
+      "baseline": {
+        "ci95": [
+          0.36679340885480854,
+          0.40729238613005225
+        ],
+        "clusters": 34,
+        "questions": 62,
+        "value": 0.3876464521821634
+      },
+      "optimized": {
+        "ci95": [
+          0.36521956304369196,
+          0.40657822111106534
+        ],
+        "clusters": 34,
+        "questions": 62,
+        "value": 0.3864854836423566
+      },
+      "intervals_overlap": true
+    },
+    "a1_kind.valid_answer_rate": {
+      "baseline": {
+        "ci95": [
+          0.0,
+          0.001220703125
+        ],
+        "clusters": 34,
+        "questions": 62,
+        "value": 0.0005040322580645161
+      },
+      "optimized": {
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "clusters": 34,
+        "questions": 62,
+        "value": 0.0
+      },
+      "intervals_overlap": true
+    },
+    "a1_subtype.answer_entropy_nats": {
+      "baseline": {
+        "ci95": [
+          0.12868404235824274,
+          0.21942694449528594
+        ],
+        "clusters": 34,
+        "questions": 62,
+        "value": 0.17298789033841847
+      },
+      "optimized": {
+        "ci95": [
+          0.12728690433846235,
+          0.21974070430442327
+        ],
+        "clusters": 34,
+        "questions": 62,
+        "value": 0.17265181139355815
+      },
+      "intervals_overlap": true
+    },
+    "a1_subtype.answer_entropy_valid_nats": {
+      "baseline": {
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "clusters": 2,
+        "questions": 2,
+        "value": 0.0
+      },
+      "optimized": {
+        "ci95": null,
+        "clusters": 0,
+        "questions": 0,
+        "value": null
+      },
+      "intervals_overlap": null
+    },
+    "a1_subtype.cover@0.05": {
+      "baseline": {
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "clusters": 34,
+        "questions": 62,
+        "value": 0.0
+      },
+      "optimized": {
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "clusters": 34,
+        "questions": 62,
+        "value": 0.0
+      },
+      "intervals_overlap": true
+    },
+    "a1_subtype.cover@0.10": {
+      "baseline": {
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "clusters": 34,
+        "questions": 62,
+        "value": 0.0
+      },
+      "optimized": {
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "clusters": 34,
+        "questions": 62,
+        "value": 0.0
+      },
+      "intervals_overlap": true
+    },
+    "a1_subtype.cover@0.25": {
+      "baseline": {
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "clusters": 34,
+        "questions": 62,
+        "value": 0.0
+      },
+      "optimized": {
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "clusters": 34,
+        "questions": 62,
+        "value": 0.0
+      },
+      "intervals_overlap": true
+    },
+    "a1_subtype.cover@0.50": {
+      "baseline": {
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "clusters": 34,
+        "questions": 62,
+        "value": 0.0
+      },
+      "optimized": {
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "clusters": 34,
+        "questions": 62,
+        "value": 0.0
+      },
+      "intervals_overlap": true
+    },
+    "a1_subtype.cover@0.75": {
+      "baseline": {
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "clusters": 34,
+        "questions": 62,
+        "value": 0.0
+      },
+      "optimized": {
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "clusters": 34,
+        "questions": 62,
+        "value": 0.0
+      },
+      "intervals_overlap": true
+    },
+    "a1_subtype.cover@0.90": {
+      "baseline": {
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "clusters": 34,
+        "questions": 62,
+        "value": 0.0
+      },
+      "optimized": {
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "clusters": 34,
+        "questions": 62,
+        "value": 0.0
+      },
+      "intervals_overlap": true
+    },
+    "a1_subtype.pass@1": {
+      "baseline": {
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "clusters": 34,
+        "questions": 62,
+        "value": 0.0
+      },
+      "optimized": {
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "clusters": 34,
+        "questions": 62,
+        "value": 0.0
+      },
+      "intervals_overlap": true
+    },
+    "a1_subtype.pass@64": {
+      "baseline": {
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "clusters": 34,
+        "questions": 62,
+        "value": 0.0
+      },
+      "optimized": {
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "clusters": 34,
+        "questions": 62,
+        "value": 0.0
+      },
+      "intervals_overlap": true
+    },
+    "a1_subtype.token_entropy_answer_nats": {
+      "baseline": {
+        "ci95": [
+          0.026218582493388935,
+          0.03118452186091635
+        ],
+        "clusters": 30,
+        "questions": 48,
+        "value": 0.02858286149677351
+      },
+      "optimized": {
+        "ci95": [
+          0.02330238941676156,
+          0.028429890441123463
+        ],
+        "clusters": 29,
+        "questions": 48,
+        "value": 0.026052832148021968
+      },
+      "intervals_overlap": true
+    },
+    "a1_subtype.token_entropy_nats": {
+      "baseline": {
+        "ci95": [
+          0.36608782140353574,
+          0.40608676987784115
+        ],
+        "clusters": 34,
+        "questions": 62,
+        "value": 0.3866629290777058
+      },
+      "optimized": {
+        "ci95": [
+          0.3645465587859503,
+          0.4053983999423104
+        ],
+        "clusters": 34,
+        "questions": 62,
+        "value": 0.38552051412229543
+      },
+      "intervals_overlap": true
+    },
+    "a1_subtype.token_entropy_reasoning_nats": {
+      "baseline": {
+        "ci95": [
+          0.36679340885480854,
+          0.40729238613005225
+        ],
+        "clusters": 34,
+        "questions": 62,
+        "value": 0.3876464521821634
+      },
+      "optimized": {
+        "ci95": [
+          0.36521956304369196,
+          0.40657822111106534
+        ],
+        "clusters": 34,
+        "questions": 62,
+        "value": 0.3864854836423566
+      },
+      "intervals_overlap": true
+    },
+    "a1_subtype.valid_answer_rate": {
+      "baseline": {
+        "ci95": [
+          0.0,
+          0.001220703125
+        ],
+        "clusters": 34,
+        "questions": 62,
+        "value": 0.0005040322580645161
+      },
+      "optimized": {
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "clusters": 34,
+        "questions": 62,
+        "value": 0.0
+      },
+      "intervals_overlap": true
+    },
+    "db_qa.answer_entropy_nats": {
+      "baseline": {
+        "ci95": [
+          0.033671872910570146,
+          0.11862317163861669
+        ],
+        "clusters": 11,
+        "questions": 48,
+        "value": 0.07741338722183297
+      },
+      "optimized": {
+        "ci95": [
+          0.027482814789442936,
+          0.09442019072486386
+        ],
+        "clusters": 11,
+        "questions": 48,
+        "value": 0.06295102885524564
+      },
+      "intervals_overlap": true
+    },
+    "db_qa.answer_entropy_valid_nats": {
+      "baseline": {
+        "ci95": [
+          0.06301145340524385,
+          0.2530077382471627
+        ],
+        "clusters": 7,
+        "questions": 16,
+        "value": 0.14997366816694627
+      },
+      "optimized": {
+        "ci95": [
+          0.0,
+          0.3410749775499002
+        ],
+        "clusters": 5,
+        "questions": 11,
+        "value": 0.16636943385390418
+      },
+      "intervals_overlap": true
+    },
+    "db_qa.cover@0.05": {
+      "baseline": {
+        "ci95": [
+          0.0,
+          0.1509576901086334
+        ],
+        "clusters": 11,
+        "questions": 48,
+        "value": 0.0625
+      },
+      "optimized": {
+        "ci95": [
+          0.0,
+          0.08
+        ],
+        "clusters": 11,
+        "questions": 48,
+        "value": 0.041666666666666664
+      },
+      "intervals_overlap": true
+    },
+    "db_qa.cover@0.10": {
+      "baseline": {
+        "ci95": [
+          0.0,
+          0.058823529411764705
+        ],
+        "clusters": 11,
+        "questions": 48,
+        "value": 0.020833333333333332
+      },
+      "optimized": {
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "clusters": 11,
+        "questions": 48,
+        "value": 0.0
+      },
+      "intervals_overlap": true
+    },
+    "db_qa.cover@0.25": {
+      "baseline": {
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "clusters": 11,
+        "questions": 48,
+        "value": 0.0
+      },
+      "optimized": {
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "clusters": 11,
+        "questions": 48,
+        "value": 0.0
+      },
+      "intervals_overlap": true
+    },
+    "db_qa.cover@0.50": {
+      "baseline": {
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "clusters": 11,
+        "questions": 48,
+        "value": 0.0
+      },
+      "optimized": {
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "clusters": 11,
+        "questions": 48,
+        "value": 0.0
+      },
+      "intervals_overlap": true
+    },
+    "db_qa.cover@0.75": {
+      "baseline": {
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "clusters": 11,
+        "questions": 48,
+        "value": 0.0
+      },
+      "optimized": {
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "clusters": 11,
+        "questions": 48,
+        "value": 0.0
+      },
+      "intervals_overlap": true
+    },
+    "db_qa.cover@0.90": {
+      "baseline": {
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "clusters": 11,
+        "questions": 48,
+        "value": 0.0
+      },
+      "optimized": {
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "clusters": 11,
+        "questions": 48,
+        "value": 0.0
+      },
+      "intervals_overlap": true
+    },
+    "db_qa.pass@1": {
+      "baseline": {
+        "ci95": [
+          0.003987283909574468,
+          0.015925781249999996
+        ],
+        "clusters": 11,
+        "questions": 48,
+        "value": 0.009440104166666666
+      },
+      "optimized": {
+        "ci95": [
+          0.0021107826576576578,
+          0.00803643433179723
+        ],
+        "clusters": 11,
+        "questions": 48,
+        "value": 0.005533854166666667
+      },
+      "intervals_overlap": true
+    },
+    "db_qa.pass@64": {
+      "baseline": {
+        "ci95": [
+          0.1276595744680851,
+          0.3695853462157809
+        ],
+        "clusters": 11,
+        "questions": 48,
+        "value": 0.25
+      },
+      "optimized": {
+        "ci95": [
+          0.07142857142857142,
+          0.23881408176508756
+        ],
+        "clusters": 11,
+        "questions": 48,
+        "value": 0.16666666666666666
+      },
+      "intervals_overlap": true
+    },
+    "db_qa.token_entropy_answer_nats": {
+      "baseline": {
+        "ci95": [
+          0.012662743986899053,
+          0.051837216400568285
+        ],
+        "clusters": 7,
+        "questions": 18,
+        "value": 0.02879878701391843
+      },
+      "optimized": {
+        "ci95": [
+          0.01685320320839272,
+          0.04858455584532967
+        ],
+        "clusters": 6,
+        "questions": 14,
+        "value": 0.029749081346785698
+      },
+      "intervals_overlap": true
+    },
+    "db_qa.token_entropy_nats": {
+      "baseline": {
+        "ci95": [
+          0.3645676625616472,
+          0.393105430368664
+        ],
+        "clusters": 11,
+        "questions": 48,
+        "value": 0.3800732195417238
+      },
+      "optimized": {
+        "ci95": [
+          0.3650120140234891,
+          0.39567549247133693
+        ],
+        "clusters": 11,
+        "questions": 48,
+        "value": 0.381927229194782
+      },
+      "intervals_overlap": true
+    },
+    "db_qa.token_entropy_reasoning_nats": {
+      "baseline": {
+        "ci95": [
+          0.3647287798000278,
+          0.39446002634979227
+        ],
+        "clusters": 11,
+        "questions": 48,
+        "value": 0.380792641882089
+      },
+      "optimized": {
+        "ci95": [
+          0.36544398187531285,
+          0.39709218355742215
+        ],
+        "clusters": 11,
+        "questions": 48,
+        "value": 0.3827925638013769
+      },
+      "intervals_overlap": true
+    },
+    "db_qa.valid_answer_rate": {
+      "baseline": {
+        "ci95": [
+          0.006478330004205214,
+          0.01945754716981132
+        ],
+        "clusters": 11,
+        "questions": 48,
+        "value": 0.013020833333333334
+      },
+      "optimized": {
+        "ci95": [
+          0.0027573529411764708,
+          0.011316481589713608
+        ],
+        "clusters": 11,
+        "questions": 48,
+        "value": 0.007486979166666667
+      },
+      "intervals_overlap": true
+    },
+    "exact.answer_entropy_nats": {
+      "baseline": {
+        "ci95": [
+          0.09923610965101744,
+          0.16379034822524813
+        ],
+        "clusters": 45,
+        "questions": 112,
+        "value": 0.1301799338043274
+      },
+      "optimized": {
+        "ci95": [
+          0.0938871477482475,
+          0.1532502970269079
+        ],
+        "clusters": 45,
+        "questions": 112,
+        "value": 0.1232727368617893
+      },
+      "intervals_overlap": true
+    },
+    "exact.answer_entropy_valid_nats": {
+      "baseline": {
+        "ci95": [
+          0.04891596937603732,
+          0.22349799188463076
+        ],
+        "clusters": 9,
+        "questions": 18,
+        "value": 0.1333099272595078
+      },
+      "optimized": {
+        "ci95": [
+          0.0,
+          0.354966284055946
+        ],
+        "clusters": 5,
+        "questions": 11,
+        "value": 0.16636943385390418
+      },
+      "intervals_overlap": true
+    },
+    "exact.cover@0.05": {
+      "baseline": {
+        "ci95": [
+          0.0,
+          0.06618872549019601
+        ],
+        "clusters": 45,
+        "questions": 112,
+        "value": 0.026785714285714284
+      },
+      "optimized": {
+        "ci95": [
+          0.0,
+          0.037884199134199104
+        ],
+        "clusters": 45,
+        "questions": 112,
+        "value": 0.017857142857142856
+      },
+      "intervals_overlap": true
+    },
+    "exact.cover@0.10": {
+      "baseline": {
+        "ci95": [
+          0.0,
+          0.027522935779816515
+        ],
+        "clusters": 45,
+        "questions": 112,
+        "value": 0.008928571428571428
+      },
+      "optimized": {
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "clusters": 45,
+        "questions": 112,
+        "value": 0.0
+      },
+      "intervals_overlap": true
+    },
+    "exact.cover@0.25": {
+      "baseline": {
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "clusters": 45,
+        "questions": 112,
+        "value": 0.0
+      },
+      "optimized": {
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "clusters": 45,
+        "questions": 112,
+        "value": 0.0
+      },
+      "intervals_overlap": true
+    },
+    "exact.cover@0.50": {
+      "baseline": {
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "clusters": 45,
+        "questions": 112,
+        "value": 0.0
+      },
+      "optimized": {
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "clusters": 45,
+        "questions": 112,
+        "value": 0.0
+      },
+      "intervals_overlap": true
+    },
+    "exact.cover@0.75": {
+      "baseline": {
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "clusters": 45,
+        "questions": 112,
+        "value": 0.0
+      },
+      "optimized": {
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "clusters": 45,
+        "questions": 112,
+        "value": 0.0
+      },
+      "intervals_overlap": true
+    },
+    "exact.cover@0.90": {
+      "baseline": {
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "clusters": 45,
+        "questions": 112,
+        "value": 0.0
+      },
+      "optimized": {
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "clusters": 45,
+        "questions": 112,
+        "value": 0.0
+      },
+      "intervals_overlap": true
+    },
+    "exact.pass@1": {
+      "baseline": {
+        "ci95": [
+          0.0015209170139187215,
+          0.007167721764195387
+        ],
+        "clusters": 45,
+        "questions": 112,
+        "value": 0.004045758928571429
+      },
+      "optimized": {
+        "ci95": [
+          0.0007735148514851486,
+          0.00390701894685039
+        ],
+        "clusters": 45,
+        "questions": 112,
+        "value": 0.0023716517857142855
+      },
+      "intervals_overlap": true
+    },
+    "exact.pass@64": {
+      "baseline": {
+        "ci95": [
+          0.04950495049504951,
+          0.1640625
+        ],
+        "clusters": 45,
+        "questions": 112,
+        "value": 0.10714285714285714
+      },
+      "optimized": {
+        "ci95": [
+          0.022981974921630094,
+          0.11476135209632957
+        ],
+        "clusters": 45,
+        "questions": 112,
+        "value": 0.07142857142857142
+      },
+      "intervals_overlap": true
+    },
+    "exact.token_entropy_answer_nats": {
+      "baseline": {
+        "ci95": [
+          0.02354202416014758,
+          0.034270945527089994
+        ],
+        "clusters": 37,
+        "questions": 67,
+        "value": 0.0283686510925557
+      },
+      "optimized": {
+        "ci95": [
+          0.02292771773647966,
+          0.031330692733642716
+        ],
+        "clusters": 35,
+        "questions": 63,
+        "value": 0.026655300593678908
+      },
+      "intervals_overlap": true
+    },
+    "exact.token_entropy_nats": {
+      "baseline": {
+        "ci95": [
+          0.368677542061889,
+          0.395254301845544
+        ],
+        "clusters": 45,
+        "questions": 112,
+        "value": 0.382388641403236
+      },
+      "optimized": {
+        "ci95": [
+          0.3684339462148151,
+          0.39598814394141035
+        ],
+        "clusters": 45,
+        "questions": 112,
+        "value": 0.38268220829775
+      },
+      "intervals_overlap": true
+    },
+    "exact.token_entropy_reasoning_nats": {
+      "baseline": {
+        "ci95": [
+          0.36929108029387947,
+          0.3964063175466177
+        ],
+        "clusters": 45,
+        "questions": 112,
+        "value": 0.38324493625471173
+      },
+      "optimized": {
+        "ci95": [
+          0.3691140092130541,
+          0.39706161055655587
+        ],
+        "clusters": 45,
+        "questions": 112,
+        "value": 0.3835890605297968
+      },
+      "intervals_overlap": true
+    },
+    "exact.valid_answer_rate": {
+      "baseline": {
+        "ci95": [
+          0.002652681956445071,
+          0.009040089309517456
+        ],
+        "clusters": 45,
+        "questions": 112,
+        "value": 0.005859375
+      },
+      "optimized": {
+        "ci95": [
+          0.00099418332853855,
+          0.005299037694455524
+        ],
+        "clusters": 45,
+        "questions": 112,
+        "value": 0.003208705357142857
+      },
+      "intervals_overlap": true
+    },
+    "diagnostics.binary_zero_variance_rate": {
+      "baseline": {
+        "ci95": [
+          0.9507558381984988,
+          0.9879820478723405
+        ],
+        "clusters": 45,
+        "questions": 112,
+        "value": 0.9709821428571429
+      },
+      "optimized": {
+        "ci95": [
+          0.9687438484251969,
+          0.9938118811881188
+        ],
+        "clusters": 45,
+        "questions": 112,
+        "value": 0.9810267857142857
+      },
+      "intervals_overlap": true
+    },
+    "diagnostics.mean_generated_tokens": {
+      "baseline": {
+        "ci95": [
+          1010.0128199901395,
+          1017.0033371221824
+        ],
+        "clusters": 45,
+        "questions": 112,
+        "value": 1013.6861049107143
+      },
+      "optimized": {
+        "ci95": [
+          1010.9699640823623,
+          1017.6975775649895
+        ],
+        "clusters": 45,
+        "questions": 112,
+        "value": 1014.4192243303571
+      },
+      "intervals_overlap": true
+    },
+    "diagnostics.syntax_failure_rate": {
+      "baseline": {
+        "ci95": [
+          0.9896684861840581,
+          0.9970606766205466
+        ],
+        "clusters": 45,
+        "questions": 112,
+        "value": 0.9933035714285714
+      },
+      "optimized": {
+        "ci95": [
+          0.9935579508667503,
+          0.9982798523509174
+        ],
+        "clusters": 45,
+        "questions": 112,
+        "value": 0.9958147321428571
+      },
+      "intervals_overlap": true
+    },
+    "diagnostics.think_closed_rate": {
+      "baseline": {
+        "ci95": [
+          0.02876850064350064,
+          0.04849789368275377
+        ],
+        "clusters": 45,
+        "questions": 112,
+        "value": 0.0380859375
+      },
+      "optimized": {
+        "ci95": [
+          0.027082555970149254,
+          0.046570312499999954
+        ],
+        "clusters": 45,
+        "questions": 112,
+        "value": 0.03669084821428571
+      },
+      "intervals_overlap": true
+    },
+    "diagnostics.token_entropy_answer_nats": {
+      "baseline": {
+        "ci95": [
+          0.02354202416014758,
+          0.034270945527089994
+        ],
+        "clusters": 37,
+        "questions": 67,
+        "value": 0.0283686510925557
+      },
+      "optimized": {
+        "ci95": [
+          0.02292771773647966,
+          0.031330692733642716
+        ],
+        "clusters": 35,
+        "questions": 63,
+        "value": 0.026655300593678908
+      },
+      "intervals_overlap": true
+    },
+    "diagnostics.token_entropy_nats": {
+      "baseline": {
+        "ci95": [
+          0.368677542061889,
+          0.395254301845544
+        ],
+        "clusters": 45,
+        "questions": 112,
+        "value": 0.382388641403236
+      },
+      "optimized": {
+        "ci95": [
+          0.3684339462148151,
+          0.39598814394141035
+        ],
+        "clusters": 45,
+        "questions": 112,
+        "value": 0.38268220829775
+      },
+      "intervals_overlap": true
+    },
+    "diagnostics.token_entropy_reasoning_nats": {
+      "baseline": {
+        "ci95": [
+          0.36929108029387947,
+          0.3964063175466177
+        ],
+        "clusters": 45,
+        "questions": 112,
+        "value": 0.38324493625471173
+      },
+      "optimized": {
+        "ci95": [
+          0.3691140092130541,
+          0.39706161055655587
+        ],
+        "clusters": 45,
+        "questions": 112,
+        "value": 0.3835890605297968
+      },
+      "intervals_overlap": true
+    },
+    "diagnostics.truncation_rate": {
+      "baseline": {
+        "ci95": [
+          0.9541325339558574,
+          0.9731359649122807
+        ],
+        "clusters": 45,
+        "questions": 112,
+        "value": 0.9641462053571429
+      },
+      "optimized": {
+        "ci95": [
+          0.9554340041893116,
+          0.9738281249999999
+        ],
+        "clusters": 45,
+        "questions": 112,
+        "value": 0.96484375
+      },
+      "intervals_overlap": true
+    },
+    "diagnostics.zero_variance_rate": {
+      "baseline": {
+        "ci95": [
+          0.7217214020509194,
+          0.8340611766485178
+        ],
+        "clusters": 45,
+        "questions": 112,
+        "value": 0.7801339285714286
+      },
+      "optimized": {
+        "ci95": [
+          0.7262888657497094,
+          0.8339571836197166
+        ],
+        "clusters": 45,
+        "questions": 112,
+        "value": 0.78125
+      },
+      "intervals_overlap": true
+    }
+  }
+}
