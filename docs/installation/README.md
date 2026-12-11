@@ -95,8 +95,8 @@ or automatically switch to another release. The authoritative details on license
 | --- | --- | --- | --- |
 | court | `court_detection/multiscale_depth3/b863df1f01f0.ckpt` | [Source](https://huggingface.co/Motoki098/tennis-lab-models) | DINOv3 License |
 | ball | `ball_detection/i935-mixed-ft-s42-epoch09.ckpt` | [Source](https://huggingface.co/Motoki098/tennis-lab-models) | CC BY-NC 4.0 |
-| detector | `dino/checkpoint0029_4scale_swin.pth` | [Source](https://drive.google.com/drive/folders/1qD5m1NmK0kjE5hh-G17XUX751WsEG-h_) | DINO / Apache-2.0¹ |
-| vitpose | `vitpose/vitpose-h-multi-coco.pth` | [Source](https://drive.google.com/drive/folders/1eebJ13FUEXrKBawHpJroW0sNSxLjh9xD) | ViTPose / Apache-2.0¹ |
+| rfdetr-l | `rfdetr/rf-detr-large-2026.pth` | [Source](https://repo.roboflow.com/rfdetr/rf-detr-large-2026.pth) | Apache-2.0 |
+| rtmpose-x | `rtmpose/rtmpose-x_simcc-body7_pt-body7-halpe26_700e-384x288-7fb6e239_20230606.pth` | [Source](https://download.openmmlab.com/mmpose/v1/projects/rtmposev1/rtmpose-x_simcc-body7_pt-body7-halpe26_700e-384x288-7fb6e239_20230606.pth) | Research use (commercial use and redistribution terms unconfirmed) |
 | hmr2 | `hmr2/epoch=10-step=25000.ckpt` | [Source](https://drive.google.com/drive/folders/1eebJ13FUEXrKBawHpJroW0sNSxLjh9xD) | HMR2 / MIT¹; separate SMPL terms apply |
 | gvhmr | `gvhmr/gvhmr_siga24_release.ckpt` | [Source](https://drive.google.com/drive/folders/1eebJ13FUEXrKBawHpJroW0sNSxLjh9xD) | GVHMR non-commercial terms |
 | body_model | `body_models/smplx/SMPLX_NEUTRAL.npz` | [Source](https://smpl-x.is.tue.mpg.de/) | SMPL-X Model License / registration and acceptance |
@@ -141,10 +141,9 @@ The videos, manifest and LICENSE are placed as follows.
 
 Before running staging commands that use `.venv/bin/python`, set up a development profile or start scene setup to create the environment. Scene setup verifies the third-party files against the catalog and copies them from the directory passed to `--assets-from`. Files already placed in `ckpt/` must match the same pins.
 
-- **DINO**: Download `checkpoint0029_4scale_swin.pth` from the 4-scale Swin-L Drive link in the
-  [official model zoo](https://github.com/IDEA-Research/DINO/tree/d84a491d41898b3befd8294d1cf2614661fc0953#model-zoo).
-  The initial Swin weights used for training are not needed.
-- **ViTPose-H, HMR2 and GVHMR**: Download the three files in the table from the
+- **RF-DETR-L and RTMPose-X**: Download and verify the weights with the [submodules installer](../../src/submodules/README.md#rf-detr-l-と-rtmpose-x-の重みの取得).
+  The `scene` profile installs the `rfdetr` extra.
+- **HMR2 and GVHMR**: Download the two files in the table from the
   [official Drive](https://drive.google.com/drive/folders/1eebJ13FUEXrKBawHpJroW0sNSxLjh9xD) linked by the
   [official GVHMR INSTALL](https://github.com/zju3dv/GVHMR/blob/ee960bb6e2ea2d381aa97f08e9b71ef320b624b1/docs/INSTALL.md).
   The GVHMR conda environment, YOLO and DPVO are not needed.
@@ -291,7 +290,8 @@ In the clean installation verification on the RTX 5060 Ti, the time from pipelin
 This is a reference measurement for one clip of the published sample. It excludes queue waiting, process startup,
 asset acquisition, building and visualization.
 
-The run saves `outputs/tennis_scene/generate/clean_install/scene.npz` and `scene.metadata.json`.
+The run saves `scene.npz` and `scene.metadata.json` under
+`outputs/tennis_scene/generate/clean_install/people-models/rfdetr-l+rtmpose-x/`.
 For this rule-based run, check that the metadata has `scene_schema_version=3` and `status=ok`.
 Also use the canonical reader to check masks, reason codes and coordinate systems.
 
@@ -299,7 +299,7 @@ Also use the canonical reader to check masks, reason codes and coordinate system
 CUDA_VISIBLE_DEVICES='' .venv/bin/python - <<'PY'
 from pathlib import Path
 from src.tennis_scene.archive import load_scene_result
-scene = load_scene_result(Path('outputs/tennis_scene/generate/clean_install/scene.npz'))
+scene = load_scene_result(Path('outputs/tennis_scene/generate/clean_install/people-models/rfdetr-l+rtmpose-x/scene.npz'))
 assert scene.metadata['scene_schema_version'] == 3 and scene.metadata['status'] == 'ok'
 assert scene.num_frames == 1010
 print(scene.num_frames, scene.fps, scene.metadata['camera_ids'])
@@ -321,7 +321,7 @@ Check that `ffmpeg -version` succeeds, then render using SMPL-H and the regresso
 
 ```bash
 CUDA_VISIBLE_DEVICES='' MPLBACKEND=Agg .venv/bin/python -m src.tennis_scene.scripts.visualization \
-  input=tennis_scene/generate/clean_install/scene.npz \
+  input=tennis_scene/generate/clean_install/people-models/rfdetr-l+rtmpose-x/scene.npz \
   output=tennis_scene/visualize/clean_install/scene.mp4 \
   style.player_representation=smpl
 ```

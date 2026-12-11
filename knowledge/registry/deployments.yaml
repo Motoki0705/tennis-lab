@@ -23,32 +23,35 @@ deployments:
   source: LICENSES.md
   evidence:
   - run-i964-coco-fullframe-r5-20260929
-  note: COCO事前学習の重みをpersonクラスだけで使う。#937の選手検出FTは明示的なcheckpoint指定でだけ使う。
+  note: people_models.detector=dino を明示した場合に使う。COCO事前学習のpersonクラス用で、#937の選手検出FTはcheckpoint指定で選ぶ。
 - config: src/tennis_scene/configs/pipeline.yaml
   key: people_models.vitpose_checkpoint
   value: vitpose/vitpose-h-multi-coco.pth
   task: tennis_scene
   source: LICENSES.md
+  note: people_models.pose=vitpose-h を明示した場合に使う。
 - config: src/tennis_scene/configs/pipeline.yaml
   key: people_models.rfdetr_checkpoint
   value: rfdetr/rf-detr-large-2026.pth
   task: player_detection
   source: LICENSES.md
+  since: '2026-12-11'
   evidence:
   - run-meiji-rfdetr-large-accuracy
   note: >-
-    people_models.detector=rfdetr-l を明示指定したときのみ使う公開重み（既定は dino）。
-    #2492 / PR #2681 で設定へ追加された。
+    #3476の判断で people_models.detector の標準に採用。標準はPyTorch FP32、match_pipelineはCUDA autocast FP16。
+    固定7本の速度と後段の選手ID・三角測量・3D品質は未確認。
 - config: src/tennis_scene/configs/pipeline.yaml
   key: people_models.rtmpose_checkpoint
   value: rtmpose/rtmpose-x_simcc-body7_pt-body7-halpe26_700e-384x288-7fb6e239_20230606.pth
   task: tennis_scene
   source: LICENSES.md
+  since: '2026-12-11'
   evidence:
   - run-meiji-topdown-pose-comparison
   note: >-
-    people_models.pose=rtmpose-x を明示指定したときのみ使う公開重み（既定は vitpose-h）。
-    商用利用・再配布条件は一次資料で未確認（LICENSES.md）。#2492 / PR #2681 で設定へ追加された。
+    #3476の判断で people_models.pose の標準に採用。標準はPyTorch FP32、match_pipelineはCUDA autocast FP16。
+    固定7本の速度と後段の選手ID・三角測量・3D品質は未確認。研究用途で使う（LICENSES.md）。
 - config: src/tennis_scene/configs/pipeline.yaml
   key: people_models.hmr2_checkpoint
   value: hmr2/epoch=10-step=25000.ckpt

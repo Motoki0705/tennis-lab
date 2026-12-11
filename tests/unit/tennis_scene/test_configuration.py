@@ -287,6 +287,7 @@ def test_default_person_capacity_covers_doubles_with_buffer(tmp_path: Path) -> N
 def test_standard_selector_uses_doubles_width_for_both_player_counts(tmp_path: Path, players_per_side: int) -> None:
     runtime = PipelineRuntimeConfig.from_config(_pipeline_config(
         tmp_path, f"player_association.players_per_side={players_per_side}",
+        "people_models.pose=vitpose-h",
     ), bind_inputs=False)
     selector = standard_model_components(runtime, ("cam0",))["player_selection"]
     assert selector.config.core_half_width_m == 5.485

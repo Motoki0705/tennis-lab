@@ -306,19 +306,21 @@ ball_points＋camera → ball_triangulation
 GVHMRパラメータ＋3D関節 → body_placement → scene_assembly → event_detection
 ```
 
-既定の人物検出は **COCO DINO の全画面、score ≥ 0.30、入力800/1333**（#964の2026-09-30判断）。
-ROI gateを置かず、選手以外も2D候補として保存する。#937は
-`people_models.dino_checkpoint=player_detection/chat-player-v1-e8-best-pr937.pth`を明示した場合に使用できる。
-指定重みが無い・DINO形式でない場合は停止し、別の重みを選び直さない。
-`person_detections` v2のcheckpoint hash・全画面scopeがartifact identityと下流の依存参照を変える。
-旧ROI検出・pose・文脈を新しい経路の成果物として再利用できない。
+人物検出は全画面で行い、選手以外も2D候補として保存する。
+`person_detections` v2はcheckpointのSHA-256と全画面scopeを成果物のidentityに含める。
 
 ### 人物モデルの選択
 
-`people_models.detector` は `dino` / `rfdetr-l`、`people_models.pose` は
-`vitpose-h` / `rtmpose-x` を独立に選びます。既定は DINO Swin-L と ViTPose-H の PyTorch FP32 です。
-RF-DETR-L の PyTorch FP16 は CUDA autocast、RTMPose-X の PyTorch FP16 は FP16 の重みと入力を使います。
-導入手順は [submodules README](../../submodules/README.md#rf-detr-l-と-rtmpose-x-の重みの取得) を参照してください。
+標準の既定は `people_models.detector=rfdetr-l` と `people_models.pose=rtmpose-x` の PyTorch FP32 です。
+両モデルの PyTorch FP16 は CUDA autocast を使います。重みや指定したエンジンが無い場合は停止します。
+[重みの取得と環境の導入](../../submodules/README.md#rf-detr-l-と-rtmpose-x-の重みの取得)を参照してください。
+後段の選手ID・三角測量・3D配置の品質は固定7本での比較を予定しています。
+
+従来の組合せは `people_models.detector=dino` と `people_models.pose=vitpose-h` で選べます。
+DINO は COCO Swin-L の全画面、score ≥ 0.30、入力800/1333です。#937 の選手検出重みを使う場合は
+`people_models.dino_checkpoint=player_detection/chat-player-v1-e8-best-pr937.pth` も指定します。
+
+TensorRT を選ぶ際は、対象 GPU 用に検証済みのエンジンを設定します。
 
 ```yaml
 people_models:
@@ -493,7 +495,7 @@ HMR2特徴とGVHMRは既定でFP32を使い、DINO・ViTPoseとは別に推論�
 既定のバックエンドはPyTorch FP32です。TensorRTの任意依存はLinux x86-64とCUDA 13用です。
 
 ```bash
-uv sync --locked --extra tensorrt
+uv sync --locked --extra rfdetr --extra tensorrt
 ```
 
 各設定は `people_models.runtime` にあります。TensorRTを使うモデルに
@@ -512,7 +514,7 @@ uv sync --locked --extra tensorrt
 
 TensorRTを選んだモデルの `batch_size` は単一clipと横断バッチで共通です。
 横断バッチを有効にしたとき、RF-DETR-L と RTMPose-X には各モデルの `batch_size` が適用され、
-既定モデルの PyTorch 実行には `batching.sizes` が適用されます。
+DINO と ViTPose-H の PyTorch 実行には `batching.sizes` が適用されます。
 各バッチの端数を処理します。GVHMRは連続する同じ長さの人物系列をまとめ、人物ごとに復号します。
 5モデルを同時に使った評価時の `batch_size`、必要なprofile、メモリ実測は[全クリップ評価](../../../knowledge/runs/run-i2363-trt-player-video/README.md#バッチサイズの根拠)に記録しています。
 
@@ -720,6 +722,8 @@ confidence重み付きの頑健な2次LOESSを使い、窓幅はsource frame/FPS
 単独動画の入口（`store_root=None`）の基点は`cache.directory/<source digest>`。
 DINO＋ViTPose-H はこの基点に保存する。RF-DETR-L または RTMPose-X を選ぶ場合は、
 単独動画の基点の `people-models/<detector>+<pose>/` に `scene.json` とexportを保存する。
+選択子より前の保存設定は DINO＋ViTPose-H として読む。登録済みクリップでは `clips/<clip>/scene` が公開先で、
+選択した人物モデルは成果物と公開のidentityに記録する。
 storeの場所を動画パスの形から推測しない。`cache.directory`はrun IDを含まないARTIFACT pathで、`cache.source=load`で再開できる。
 
 ```text

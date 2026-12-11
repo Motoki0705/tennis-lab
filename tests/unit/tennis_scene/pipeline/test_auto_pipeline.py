@@ -49,15 +49,17 @@ def _camera(name: str, center: list[float]) -> PinholeCamera:
     return PinholeCamera(name, np.array([[900., 0., 640.], [0., 900., 360.], [0., 0., 1.]]), r, -r @ c)
 
 
-def runtime(tmp_path: Path, *, overrides: tuple[str, ...] = ()) -> PipelineRuntimeConfig:
+def runtime(tmp_path: Path, *, overrides: tuple[str, ...] = (), legacy_people: bool = True) -> PipelineRuntimeConfig:
     config_dir = Path(__file__).parents[4] / "src/tennis_scene/configs"
+    # This harness uses the legacy store shape and DINO/ViTPose test doubles.
+    people = ("people_models.detector=dino", "people_models.pose=vitpose-h") if legacy_people else ()
     with initialize_config_dir(version_base="1.3", config_dir=str(config_dir)):
         cfg = compose(config_name="pipeline", overrides=[
             "device=cpu", "gvhmr.enabled=false", f"paths.data_root={tmp_path}",
             f"paths.artifact_root={tmp_path}", f"paths.output_root={tmp_path}",
             f"paths.checkpoint_root={tmp_path / 'ckpt'}", f"paths.external_asset_root={tmp_path / 'third_party'}",
             "output_directory=run", "cache.directory=stages", "event_detection.method=rule",
-            *overrides,
+            *people, *overrides,
         ])
     return PipelineRuntimeConfig.from_config(cfg)
 

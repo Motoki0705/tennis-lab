@@ -159,8 +159,8 @@ def pipeline_config(
                 "ball_detection.enabled=false",
                 "ball_detection.checkpoint=null",
                 "ball_reconstruction.enabled=false",
-                "people_models.runtime.dino_detector.precision=fp16",
-                "people_models.runtime.vitpose.precision=fp16",
+                "people_models.runtime.rfdetr_l.precision=fp16",
+                "people_models.runtime.rtmpose_x.precision=fp16",
             ],
         )
     cfg.paths.data_root = str(parent)
@@ -217,12 +217,6 @@ def _run(
     binary = str(Path(binary).resolve())
     if shutil.which("ffmpeg") is None:
         raise ValueError("ffmpeg is required to prepare synchronized clip media")
-    extension = os.environ.get("TENNIS_LAB_DINO_EXTENSION")
-    if not extension or not Path(extension).is_file():
-        raise ValueError(
-            "Select the installed DINO CUDA binary with TENNIS_LAB_DINO_EXTENSION"
-        )
-    extension_path = Path(extension)
     cfg = pipeline_config(
         output.root.parent,
         workspace,
@@ -231,6 +225,14 @@ def _run(
     runtime = PipelineRuntimeConfig.from_config(
         cfg, bind_inputs=False, bind_ball_detection=False
     )
+    extension_path = None
+    if runtime.people.detector == "dino" and not runtime.people.detector_runtime.engines:
+        extension = os.environ.get("TENNIS_LAB_DINO_EXTENSION")
+        if not extension or not Path(extension).is_file():
+            raise ValueError(
+                "Select the installed DINO CUDA binary with TENNIS_LAB_DINO_EXTENSION"
+            )
+        extension_path = Path(extension)
     require_private_paths(
         (
             PROJECT_ROOT,
@@ -242,7 +244,12 @@ def _run(
         additional_runtime=python_runtime_paths(),
     )
     implementation = document_digest(source_digests(PROJECT_ROOT / "src"))
-    model_settings = match_model_identity(runtime)
+    reconstruction_identity = {
+        "models": match_model_identity(runtime),
+        "players_per_side": args.players_per_side,
+    }
+    if extension_path is not None:
+        reconstruction_identity["dino_extension_sha256"] = dual_sha256(extension_path)
 
     with store_lock(workspace, ".build.lock"):
         announce_stage("input_validation", workspace)
@@ -264,13 +271,7 @@ def _run(
             "inputs": fingerprints,
             "clips": [clip.clip_key for clip in project.clips],
             "code": list(code),
-            "reconstruction": document_digest(
-                {
-                    "models": model_settings,
-                    "dino_extension_sha256": dual_sha256(extension_path),
-                    "players_per_side": args.players_per_side,
-                }
-            ),
+            "reconstruction": document_digest(reconstruction_identity),
             "export": {
                 "fps": settings.fps,
                 "width": settings.width,

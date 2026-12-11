@@ -91,7 +91,8 @@ fi
 groups=(--no-default-groups --group dev)
 case "$profile" in
     dev-cpu) groups+=(--no-group gpu --group cpu) ;;
-    dev-gpu|scene) groups+=(--no-group cpu --group gpu) ;;
+    dev-gpu) groups+=(--no-group cpu --group gpu) ;;
+    scene) groups+=(--no-group cpu --group gpu --extra rfdetr) ;;
     '') die 'no saved profile. Pass --profile dev-cpu, --profile dev-gpu or --profile scene.' ;;
     *) die "unknown profile '$profile'; choose dev-cpu, dev-gpu or scene." ;;
 esac

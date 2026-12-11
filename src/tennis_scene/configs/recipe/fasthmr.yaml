@@ -1,2 +1,6 @@
 # @package _global_
 recipe: fasthmr
+# Retain the qualified upstream people models for this body recovery recipe.
+people_models:
+  detector: dino
+  pose: vitpose-h

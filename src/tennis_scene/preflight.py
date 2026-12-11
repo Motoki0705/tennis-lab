@@ -23,7 +23,10 @@ from src.tennis_scene.configuration.pipeline import (
     PipelineRuntimeConfig,
     pipeline_asset_configuration,
 )
-from src.tennis_scene.installation_assets import INSTALLATION_ASSETS
+from src.tennis_scene.installation_assets import (
+    INSTALLATION_ASSETS,
+    LEGACY_PEOPLE_ASSETS,
+)
 from src.tennis_scene.pipeline.recipes.assets import enabled_model_assets
 from src.tennis_scene.pipeline.recipes.registry import (
     ECPOSE_RECIPE,
@@ -71,7 +74,7 @@ def configured_requirements(cfg: DictConfig) -> tuple[AssetRequirement, ...]:
     is produced. The typed-runtime inventory is checked for parity in tests.
     """
     value, roots, resolver = pipeline_asset_configuration(cfg)
-    pins = {asset.name: asset for asset in INSTALLATION_ASSETS}
+    pins = {asset.name: asset for asset in (*INSTALLATION_ASSETS, *LEGACY_PEOPLE_ASSETS)}
     pins["association_encoder"] = pins["tracking_encoder"]
     requirements: list[AssetRequirement] = []
 
@@ -128,8 +131,7 @@ def configured_requirements(cfg: DictConfig) -> tuple[AssetRequirement, ...]:
                     continue
                 if runtime_name not in people_runtime or checkpoint_key not in models:
                     raise ValueError(f"{name} requires {checkpoint_key} and runtime.{runtime_name}")
-                add(name, PathRole.CHECKPOINT, cast(str, models[checkpoint_key]),
-                    digest=PEOPLE_MODEL_CHECKPOINTS[name].sha256)
+                checkpoint(name, models[checkpoint_key])
                 for index, engine in enumerate(cast(tuple[str, ...], people_runtime[runtime_name]["engines"])):
                     for filename in _ENGINE_FILES:
                         add(f"{name}_engine_{index}/{filename}", PathRole.ARTIFACT, engine, filename)
@@ -206,7 +208,7 @@ def standard_requirements(cfg: PipelineRuntimeConfig) -> tuple[AssetRequirement,
     backbone. Alternate model releases require their own qualification pins;
     this command never selects another checkpoint on a mismatch.
     """
-    pins = {asset.name: asset for asset in INSTALLATION_ASSETS}
+    pins = {asset.name: asset for asset in (*INSTALLATION_ASSETS, *LEGACY_PEOPLE_ASSETS)}
     pins["association_encoder"] = pins["tracking_encoder"]
     requirements = []
     for name, path in enabled_model_assets(cfg).items():
@@ -217,8 +219,6 @@ def standard_requirements(cfg: PipelineRuntimeConfig) -> tuple[AssetRequirement,
             requirements.append(AssetRequirement(name, path, release.sha256, size_bytes=release.size))
         elif name == "ball_event_refiner":
             requirements.append(AssetRequirement(name, path, cfg.require_event_detection().checkpoint_sha256))
-        elif name in PEOPLE_MODEL_CHECKPOINTS:
-            requirements.append(AssetRequirement(name, path, PEOPLE_MODEL_CHECKPOINTS[name].sha256))
         else:
             pin = pins[name]
             requirements.append(AssetRequirement(name, path, pin.sha256, size_bytes=pin.size_bytes))

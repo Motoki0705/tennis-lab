@@ -22,11 +22,13 @@ def test_documented_preflight_exits_zero_when_assets_are_ready(tmp_path: Path) -
 import runpy
 import sys
 from src.tennis_scene import preflight
+from src.submodules.models.rfdetr import person_detector
 
 def ready_assets(requirements, **options):
     return tuple(preflight.AssetCheck(item.name, str(item.path), "ok", "fixture ready") for item in requirements)
 
 preflight.check_assets = ready_assets
+person_detector.require_rf_detr_version = lambda: None
 runpy.run_module(sys.argv.pop(1), run_name="__main__", alter_sys=True)
 """
     result = subprocess.run(
@@ -53,13 +55,10 @@ def test_empty_installation_lists_every_asset_and_exits_nonzero(tmp_path: Path) 
     report = json.loads(result.stdout)
     assert report["status"] == "failed"
     assert report["inference_executed"] is False
-    extension = next(check for check in report["checks"] if check["name"] == "dino_extension")
-    assert extension["status"] == "error"
-    assert "TENNIS_LAB_DINO_EXTENSION" in extension["detail"]
-    assert str(tmp_path / "missing.so") in extension["detail"]
+    assert all(check["name"] != "dino_extension" for check in report["checks"])
     failures = {check["name"] for check in report["checks"] if check["status"] != "ok"}
-    assert {"court", "ball", "detector", "vitpose", "hmr2", "gvhmr", "aflink", "tracking_encoder",
-            "association_encoder", "body_model", "dinov3", "smpl_faces", "dino_models", "dinov3_hub",
+    assert {"court", "ball", "rfdetr-l", "rtmpose-x", "hmr2", "gvhmr", "aflink", "tracking_encoder",
+            "association_encoder", "body_model", "dinov3", "smpl_faces", "dinov3_hub",
             "smpl_hmr2_mean_params", "smpl_smplx_to_smpl", "smpl_smpl_coco17_regressor",
             "smpl_smplx_verts437", "smpl_smpl_neutral_joint_regressor", "video_cam0", "video_cam1", "video_cam2"} <= failures
 
@@ -78,6 +77,7 @@ def test_unsafe_paths_corruption_and_missing_assets_share_one_json_report(tmp_pa
     encoder.parent.mkdir(parents=True)
     encoder.symlink_to(outside)
     result = subprocess.run([sys.executable, "-m", "src.tennis_scene.scripts.preflight",
+        "people_models.detector=dino", "people_models.pose=vitpose-h",
         f"paths.data_root={tmp_path / 'data'}", f"paths.checkpoint_root={checkpoint}",
         f"paths.external_asset_root={tmp_path / 'third_party'}", f"paths.output_root={tmp_path / 'outputs'}"],
         cwd=PROJECT_ROOT, env={**os.environ, "CUDA_VISIBLE_DEVICES": "", "OMP_NUM_THREADS": "1", "PYTHONPATH": "",

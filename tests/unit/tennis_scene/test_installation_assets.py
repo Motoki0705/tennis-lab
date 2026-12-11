@@ -162,7 +162,7 @@ def test_license_footnotes_identify_the_same_assets_in_all_languages() -> None:
         assert ("¹" in asset.license_en) == ("¹" in asset.license_zh_cn)
         if "¹" in asset.license_en:
             marked_assets.append(asset.name)
-    assert marked_assets == ["detector", "vitpose", "hmr2", "tracking_encoder"]
+    assert marked_assets == ["hmr2", "tracking_encoder"]
 
 
 @pytest.mark.parametrize(

@@ -40,8 +40,9 @@ if not include_ball:
 project_fixture_player_boxes(pipeline.components)
 pipeline.publication_identity = lambda: {'fixture': 'cli'}
 def configured_pipeline(runtime):
-    assert runtime.people.runtime.dino_detector.precision == 'fp16'
-    assert runtime.people.runtime.vitpose.precision == 'fp16'
+    assert runtime.people.selection == ('rfdetr-l', 'rtmpose-x')
+    assert runtime.people.detector_runtime.precision == 'fp16'
+    assert runtime.people.pose_runtime.precision == 'fp16'
     assert runtime.court_side_evidence == 'player'
     assert runtime.event_detection.method == 'rule'
     assert runtime.enabled['ball_detection'] == runtime.enabled['ball_reconstruction'] == include_ball
@@ -63,7 +64,7 @@ def test_cli_runs_one_video_and_exits_nonzero_for_unresolved_failure(tmp_path: P
     result = subprocess.run([sys.executable, "-c", _HARNESS,
         f"paths.data_root={tmp_path}", f"paths.output_root={tmp_path / 'outputs'}",
         "match_directory=match_001", "progress_directory=progress",
-        f'pipeline_overrides=["device=cuda","people_models.runtime.dino_detector.precision=fp16","people_models.runtime.vitpose.precision=fp16","court_side.evidence=player","court_side.player.min_frames={min_frames}","ball_detection.enabled={enabled}","ball_reconstruction.enabled={enabled}","event_detection.method=rule"]'],
+        f'pipeline_overrides=["device=cuda","people_models.runtime.rfdetr_l.precision=fp16","people_models.runtime.rtmpose_x.precision=fp16","court_side.evidence=player","court_side.player.min_frames={min_frames}","ball_detection.enabled={enabled}","ball_reconstruction.enabled={enabled}","event_detection.method=rule"]'],
         cwd=PROJECT_ROOT, env={**os.environ, "CUDA_VISIBLE_DEVICES": "", "VIDEO_BATCH_TEST_ROOT": str(tmp_path),
                               "VIDEO_BATCH_TEST_FAIL": str(int(failed)), "OMP_NUM_THREADS": "1", "MKL_NUM_THREADS": "1",
                               "OPENBLAS_NUM_THREADS": "1"},

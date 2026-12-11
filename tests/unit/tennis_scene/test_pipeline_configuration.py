@@ -14,6 +14,7 @@ from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
 from src.tennis_scene.motion_alignment.temporal import TemporalPlacementConfig
 from src.tennis_scene.pipeline.frame_sampling import sampled_frame_indices
 from src.tennis_scene.pipeline.recipes.assets import body_placement_settings
+from src.tennis_scene.pipeline.recipes.registry import STANDARD_RECIPE, recipe_directory
 from src.tennis_scene.pipeline.runtime.errors import ReconstructionUnavailable
 from src.utils.configuration import ConfigurationError, UnknownConfigurationKeyError
 from src.utils.configuration.errors import PathContractError
@@ -52,10 +53,23 @@ def test_defaults_associate_players_and_decide_sides() -> None:
     assert runtime.court_side.reprojection_px > 0 and runtime.court_side.min_margin > 0
     assert "blcs_association" not in runtime.enabled
     assert len(runtime.camera_ids) == 3
-    assert runtime.people.runtime.dino_detector.precision == "fp32"
-    assert runtime.people.runtime.vitpose.precision == "fp32"
-    assert runtime.people.runtime.vitpose.flip_test is True
-    assert (runtime.people.detector, runtime.people.pose) == ("dino", "vitpose-h")
+    assert runtime.people.detector_runtime.precision == "fp32"
+    assert runtime.people.pose_runtime.precision == "fp32"
+    assert runtime.people.pose_runtime.flip_test is True
+    assert runtime.people.selection == ("rfdetr-l", "rtmpose-x")
+    assert recipe_directory(Path("scene"), STANDARD_RECIPE, people_models=runtime.people.selection) == (
+        Path("scene/people-models/rfdetr-l+rtmpose-x")
+    )
+
+
+@pytest.mark.parametrize("selectors", [
+    ["people_models.detector=dino", "people_models.pose=vitpose-h"],
+    ["~people_models.detector", "~people_models.pose"],
+])
+def test_legacy_people_settings_keep_the_same_store_path(selectors: list[str]) -> None:
+    people = _runtime(selectors, bind_inputs=False).people
+    assert people.selection == ("dino", "vitpose-h")
+    assert recipe_directory(Path("scene"), STANDARD_RECIPE, people_models=people.selection) == Path("scene")
 
 
 @pytest.mark.parametrize(("detector", "pose"), [
@@ -371,7 +385,7 @@ def test_pipeline_outputs_and_stage_cache_use_their_declared_roots(
         ]
     )
     relative = Path("tennis_scene/generate/integration/s42")
-    assert runtime.output_path == tmp_path / "runs" / relative / "clip.npz"
+    assert runtime.output_path == tmp_path / "runs" / relative / "people-models/rfdetr-l+rtmpose-x/clip.npz"
     # The component cache is shared across runs, so resume can find earlier artifacts.
     assert runtime.cache_directory == tmp_path / "stage-artifacts" / "tennis_scene/cache/pipeline"
 
@@ -411,13 +425,14 @@ def test_removed_detector_settings_are_rejected(prefix: str, override: str) -> N
         _runtime([prefix + override], bind_inputs=False)
 
 
-def test_default_coco_source_and_explicit_finetuned_comparison() -> None:
-    runtime = _runtime([])
+def test_explicit_dino_uses_coco_source_unless_the_checkpoint_is_overridden() -> None:
+    selector = "people_models.detector=dino"
+    runtime = _runtime([selector])
     assert runtime.people.detector == "dino"
     assert runtime.people.dino_checkpoint == (
         runtime.roots.checkpoint_root / "dino/checkpoint0029_4scale_swin.pth"
     )
-    legacy = _runtime(["people_models.dino_checkpoint=player_detection/chat-player-v1-e8-best-pr937.pth"])
+    legacy = _runtime([selector, "people_models.dino_checkpoint=player_detection/chat-player-v1-e8-best-pr937.pth"])
     assert legacy.people.dino_checkpoint == (
         legacy.roots.checkpoint_root / "player_detection/chat-player-v1-e8-best-pr937.pth"
     )

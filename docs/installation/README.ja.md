@@ -92,8 +92,8 @@ preflightが既知の重みとサンプルを固定したSHA-256で検査し、�
 | --- | --- | --- | --- |
 | court | `court_detection/multiscale_depth3/b863df1f01f0.ckpt` | [配布元](https://huggingface.co/Motoki098/tennis-lab-models) | DINOv3 License |
 | ball | `ball_detection/i935-mixed-ft-s42-epoch09.ckpt` | [配布元](https://huggingface.co/Motoki098/tennis-lab-models) | CC BY-NC 4.0 |
-| detector | `dino/checkpoint0029_4scale_swin.pth` | [配布元](https://drive.google.com/drive/folders/1qD5m1NmK0kjE5hh-G17XUX751WsEG-h_) | DINO / Apache-2.0¹ |
-| vitpose | `vitpose/vitpose-h-multi-coco.pth` | [配布元](https://drive.google.com/drive/folders/1eebJ13FUEXrKBawHpJroW0sNSxLjh9xD) | ViTPose / Apache-2.0¹ |
+| rfdetr-l | `rfdetr/rf-detr-large-2026.pth` | [配布元](https://repo.roboflow.com/rfdetr/rf-detr-large-2026.pth) | Apache-2.0 |
+| rtmpose-x | `rtmpose/rtmpose-x_simcc-body7_pt-body7-halpe26_700e-384x288-7fb6e239_20230606.pth` | [配布元](https://download.openmmlab.com/mmpose/v1/projects/rtmposev1/rtmpose-x_simcc-body7_pt-body7-halpe26_700e-384x288-7fb6e239_20230606.pth) | 研究用途（商用利用・再配布条件は未確認） |
 | hmr2 | `hmr2/epoch=10-step=25000.ckpt` | [配布元](https://drive.google.com/drive/folders/1eebJ13FUEXrKBawHpJroW0sNSxLjh9xD) | HMR2 / MIT¹; SMPL条件は別 |
 | gvhmr | `gvhmr/gvhmr_siga24_release.ckpt` | [配布元](https://drive.google.com/drive/folders/1eebJ13FUEXrKBawHpJroW0sNSxLjh9xD) | GVHMR非商用条件 |
 | body_model | `body_models/smplx/SMPLX_NEUTRAL.npz` | [配布元](https://smpl-x.is.tue.mpg.de/) | SMPL-X Model License / 登録・同意 |
@@ -137,10 +137,10 @@ sceneセットアップは[公開重み取得CLI](../../src/utils/README.md#publ
 
 `.venv/bin/python`を使う取得コマンドの前に、開発profileまたはsceneセットアップでvenvを用意します。sceneセットアップは第三者資産をcatalogと照合し、`--assets-from`に指定したディレクトリからコピーします。すでに`ckpt/`に置いたファイルも同じ照合を通る必要があります。
 
-- **DINO**: [公式model zoo](https://github.com/IDEA-Research/DINO/tree/d84a491d41898b3befd8294d1cf2614661fc0953#model-zoo)
-  の4-scale Swin-LのDriveから`checkpoint0029_4scale_swin.pth`を取得します。学習用Swin初期重みは不要です。
-- **ViTPose-H・HMR2・GVHMR**: [GVHMR公式INSTALL](https://github.com/zju3dv/GVHMR/blob/ee960bb6e2ea2d381aa97f08e9b71ef320b624b1/docs/INSTALL.md)
-  が案内する[公式Drive](https://drive.google.com/drive/folders/1eebJ13FUEXrKBawHpJroW0sNSxLjh9xD)から表の3ファイルを取得します。
+- **RF-DETR-L・RTMPose-X**は [submodulesの取得コマンド](../../src/submodules/README.md#rf-detr-l-と-rtmpose-x-の重みの取得)で取得・照合します。
+  `scene` profileは `rfdetr` extraを導入します。
+- **HMR2・GVHMR**は [GVHMR公式INSTALL](https://github.com/zju3dv/GVHMR/blob/ee960bb6e2ea2d381aa97f08e9b71ef320b624b1/docs/INSTALL.md)
+  が案内する[公式Drive](https://drive.google.com/drive/folders/1eebJ13FUEXrKBawHpJroW0sNSxLjh9xD)から表の2ファイルを取得します。
   GVHMR用のconda環境やYOLO・DPVOは不要です。
 - **CLIP-ReID**: [公式README](https://github.com/Syliz517/CLIP-ReID/blob/eb1898b72c882875f478bebfc6d41644eece0a5d/README.md#trained-models-and-test-logs)
   の**ViT-CLIP-ReID / Market / model**を選びます。ファイル名は`Market1501_clipreid_ViT-B-16_60.pth`です。
@@ -275,7 +275,7 @@ RTX 5060 Tiでのクリーン導入検証では、pipeline開始からscene保�
 （[実測記録](../../knowledge/nodes/tennis_scene/000030-run-clean-standard-install-20261021.md)）。
 公開サンプル1clipの参考値で、queue待ち・プロセス起動・資産取得・ビルド・可視化は含みません。
 
-`outputs/tennis_scene/generate/clean_install/scene.npz`と`scene.metadata.json`が保存され、
+`outputs/tennis_scene/generate/clean_install/people-models/rfdetr-l+rtmpose-x/` に `scene.npz` と `scene.metadata.json` が保存されます。
 rule方式の実行結果ではmetadataの`scene_schema_version=3`・`status=ok`であることを確認します。
 正規readerでのmask・理由コード・座標系の検査も必要です。
 
@@ -283,7 +283,7 @@ rule方式の実行結果ではmetadataの`scene_schema_version=3`・`status=ok`
 CUDA_VISIBLE_DEVICES='' .venv/bin/python - <<'PY'
 from pathlib import Path
 from src.tennis_scene.archive import load_scene_result
-scene = load_scene_result(Path('outputs/tennis_scene/generate/clean_install/scene.npz'))
+scene = load_scene_result(Path('outputs/tennis_scene/generate/clean_install/people-models/rfdetr-l+rtmpose-x/scene.npz'))
 assert scene.metadata['scene_schema_version'] == 3 and scene.metadata['status'] == 'ok'
 assert scene.num_frames == 1010
 print(scene.num_frames, scene.fps, scene.metadata['camera_ids'])
@@ -303,7 +303,7 @@ PY
 
 ```bash
 CUDA_VISIBLE_DEVICES='' MPLBACKEND=Agg .venv/bin/python -m src.tennis_scene.scripts.visualization \
-  input=tennis_scene/generate/clean_install/scene.npz \
+  input=tennis_scene/generate/clean_install/people-models/rfdetr-l+rtmpose-x/scene.npz \
   output=tennis_scene/visualize/clean_install/scene.mp4 \
   style.player_representation=smpl
 ```

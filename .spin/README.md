@@ -24,7 +24,7 @@ can resynchronize a CPU environment with the default GPU groups.
 |---|---|
 | `--profile dev-cpu` | Locked `dev` and `cpu` groups, with CPU PyTorch |
 | `--profile dev-gpu` | Locked `dev` and `gpu` groups, with CUDA PyTorch, a driver check and Torch device enumeration |
-| `--profile scene` | GPU development environment, pinned DINO and dinov3 submodules, CUDA extensions, verified assets and sample preflight |
+| `--profile scene` | GPU development environment with the `rfdetr` extra, pinned DINO and dinov3 submodules, CUDA extensions, verified assets and sample preflight |
 | `--no-hooks` | Skip installing the pre-commit hook |
 | `--allow-shared` | Permit setup through symlinked paths, including `.venv`, `ckpt`, `data`, `outputs` and the `.spin` directory. Setup reports the resolved destinations before writing |
 | `--assets-from DIR` | Scene only. Read user-acquired assets below `DIR`, using their paths relative to `ckpt/` |
