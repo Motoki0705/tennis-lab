@@ -110,7 +110,8 @@ def test_documented_workflow_passes_the_ci_gate(tmp_path: Path, route: str, stat
            'RUN_ID': f'run-{job_name.replace("_", "-")}', 'GROUP_ID': f'group-{route}',
            'TITLE': '隔離fixtureによる登録確認', 'GROUP_TITLE': '登録検証のまとめ',
            'PAPER_ID': 'paper-2024-fixture', 'PAPER_TITLE': 'Disposable Fixture', 'AUTHOR': 'Fixture Author',
-           'SOURCE_URL': 'https://example.org/fixture/v1', 'PAPER_SUMMARY': 'Fictional research contribution',
+           'SOURCE_URL': 'https://example.org/fixture/v1', 'PAPER_YEAR': '2024',
+           'PAPER_EXTERNAL_ID': 'doi=10.5555/workflow-fixture', 'PAPER_SUMMARY': 'Fictional research contribution',
            'PAPER_REASON': 'Does this fixture preserve experiment-to-paper references?'}
     commands = examples()
 
@@ -145,7 +146,7 @@ def test_documented_workflow_passes_the_ci_gate(tmp_path: Path, route: str, stat
                     '未測定値やTensorBoardは存在しない。次は実際の入力で比較する。\n')
     group = next((library / 'nodes').rglob('*-group-*.md'))
     group.write_text(group.read_text() + '\nメンバーの保存形式を確認。モデル精度の改善は主張しない。\n')
-    note = library / f'Papers/human/{env["PAPER_ID"]}/paper.md'
+    note = library / f'reading_library/papers/{env["PAPER_ID"]}.md'
     note.write_text(note.read_text() + '\n試験専用の自作fixture。外部研究の再現ではなく背景リンクの検証に使う。\n')
 
     # Added nodes must declare their summary impact before the review passes.

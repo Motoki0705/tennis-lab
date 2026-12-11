@@ -93,7 +93,7 @@ function refId(value: unknown): string {
   );
   return value;
 }
-function httpUrl(value: unknown): string {
+export function httpUrl(value: unknown): string {
   const source = text(value, "source");
   const parts = /^(https?):\/\/([^/?#]+)([^?#]*)(\?[^#]*)?(?:#.*)?$/i.exec(
     source,

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import importlib
+import json
 import os
 import re
 import shutil
@@ -74,16 +75,24 @@ def test_concurrent_registration_allocates_unique_numbers(tmp_path: Path) -> Non
     assert sorted(numbers) == list(range(1, 9))
 
 
+def register_paper(base: Path, *options: str) -> Path:
+    result = command(
+        base, "kg_reading.py", "add-paper", "DOI:10.5555/FIXTURE",
+        "--id", "paper-2024-fixture", "--title", "Paper", "--year", "2024",
+        "--authors", "Author", "--source", "https://example.org/paper/v1",
+        "--summary", "Research contribution", *options,
+    )
+    return base / str(json.loads(result.stdout)["path"])
+
+
 def test_document_only_paper_registration_and_experiment_references(tmp_path: Path) -> None:
-    seed_registry(tmp_path, "new_topic")
-    command(tmp_path, "kg_papers.py", "--id", "paper-2024-fixture", "--title", "Paper", "--authors", "Author", "--tasks", "new_topic", "--source", "https://example.org/paper/v1", "--summary", "Research contribution", "--reason", "Does this method address our research question?", "--external-id", "doi=10.5555/FIXTURE")
-    note = tmp_path / "Papers/human/paper-2024-fixture/paper.md"
+    note = register_paper(tmp_path)
     data = meta(note)
     assert data["source"] == "https://example.org/paper/v1"
-    assert data["summary"] == "Research contribution"
-    assert data["reason"] == "Does this method address our research question?"
+    assert data["summaries"] == ["Research contribution"]
     assert data["external_ids"] == {"doi": "10.5555/fixture"}
-    assert {p.name for p in note.parent.iterdir()} == {"paper.md"}
+    assert "adoptions" not in data
+    assert {p.name for p in note.parent.iterdir()} == {note.name}
     create(tmp_path, "run-one", "new_topic", "--papers", "paper-2024-fixture")
     command(tmp_path, "kg_validate.py")
     node = next((tmp_path / "nodes").rglob("*.md"))
@@ -91,48 +100,125 @@ def test_document_only_paper_registration_and_experiment_references(tmp_path: Pa
     assert "unknown paper" in command(tmp_path, "kg_validate.py", check=False).stdout
 
 
-def test_papers_tiers_isolate_human_and_unverified_and_reject_flat_layout(tmp_path: Path) -> None:
+def test_concurrent_paper_registration_preserves_both_summaries(tmp_path: Path) -> None:
+    summaries = ["First registration", "Second registration"]
+    processes = [subprocess.Popen(
+        [sys.executable, str(SCRIPTS / "kg_reading.py"), "add-paper", doi, "--title", "Paper",
+         "--year", "2024", "--authors", "Author", "--summary", summary],
+        cwd=ROOT, env={**os.environ, "KNOWLEDGE_DIR": str(tmp_path)},
+        text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    ) for doi, summary in zip(("DOI:10.5555/FIXTURE", "https://doi.org/10.5555/fixture"), summaries, strict=True)]
+    results = []
+    for process in processes:
+        stdout, stderr = process.communicate(timeout=30)
+        assert process.returncode == 0, (stdout, stderr)
+        results.append(json.loads(stdout))
+    assert {result["action"] for result in results} == {"created", "updated"}
+    assert results[0]["id"] == results[1]["id"]
+    assert sorted(meta(tmp_path / results[0]["path"])["summaries"]) == summaries
+    assert len(list((tmp_path / "reading_library/papers").glob("*.md"))) == 1
+
+
+def test_reading_library_preserves_writers_and_adoption_history(tmp_path: Path) -> None:
     create(tmp_path, "run-one")
-    command(tmp_path, "kg_papers.py", "--id", "paper-2024-human", "--title", "Human Paper", "--authors", "Author A", "--tasks", "new_topic", "--source", "https://example.org/human", "--summary", "Human contribution", "--reason", "Approved by human", "--external-id", "doi=10.5555/human")
-    unverified = tmp_path / "Papers/unverified/paper-2024-legacy/paper.md"
-    unverified.parent.mkdir(parents=True)
-    unverified.write_text(
-        "---\n"
-        "id: paper-2024-legacy\n"
-        "type: paper\n"
-        "title: Legacy Paper\n"
-        "year: 2024\n"
-        "authors: [Author B]\n"
-        "tasks: [new_topic]\n"
-        "source: https://example.org/legacy\n"
-        "summary: Legacy summary\n"
-        "reason: Pre-existing unverified registration\n"
-        "external_ids: {doi: 10.5555/legacy}\n"
-        "---\n"
+    seed_registry(tmp_path, "other_topic")
+    card = register_paper(tmp_path, "--adopt", "new_topic=Research question", "--adopt", "other_topic=Evaluation baseline")
+    card_id = "paper-2024-fixture"
+    note_id = "note-" + "a" * 32
+    for writer, note_id_arg, flags in (
+        ("user", note_id, ("--edited-by-ai",)),
+        ("ai", "note-" + "b" * 32, ()),
+    ):
+        result = command(
+            tmp_path, "kg_reading.py", "add-note", "--id", note_id_arg,
+            "--paper", card_id, "--author", writer, *flags, "--body", "A reading observation.",
+            "--recorded-at", "2026-12-12T09:00:00Z",
+        )
+        note = tmp_path / json.loads(result.stdout)["path"]
+        assert meta(note)["author"] == writer
+        assert meta(note)["edited_by_ai"] is (writer == "user")
+        assert meta(note)["papers"] == [card_id]
+        assert note.read_text().endswith("A reading observation.\n")
+    result = command(
+        tmp_path, "kg_reading.py", "add-relation", "--from", f"note:{note_id}",
+        "--to", "node:run-one", "--kind", "evaluates", "--author", "ai", "--evidence", "Comparison in Table 1.",
     )
-    (tmp_path / "Papers/human/README.md").write_text("# Human papers\n")
-    (tmp_path / "Papers/unverified/README.md").write_text("# Unverified papers\n")
+    relation = meta(tmp_path / json.loads(result.stdout)["path"])
+    assert relation["from"] == {"type": "note", "id": note_id}
+    assert relation["to"] == {"type": "node", "id": "run-one"}
+    assert relation["status"] == "confirmed"
+    assert relation["author"] == "ai"
+    command(tmp_path, "kg_reading.py", "record-reading", card_id, "--status", "read", "--author", "user",
+            "--date", "2026-12-11", "--method", "skim", "--discovered-via", "Reading group")
+    command(tmp_path, "kg_reading.py", "record-adoption", card_id, "--author", "user",
+            "--adopt", "new_topic=New reproduction evidence")
+    result = command(tmp_path, "kg_reading.py", "add-paper", "https://doi.org/10.5555/FIXTURE",
+                     "--summary", "Later synthesis", "--registration-source", "ai_registration")
+    assert json.loads(result.stdout)["id"] == card_id
+    data = meta(card)
+    assert data["author"] == "ai"
+    assert data["summaries"] == ["Research contribution", "Later synthesis"]
+    assert data["registrations"] == [{"source": "user_request"}, {"source": "ai_registration"}]
+    assert data["reading"] == [
+        {"status": "unverified", "author": "ai"},
+        {"status": "read", "author": "user", "date": "2026-12-11", "method": "skim", "discovered_via": "Reading group"},
+    ]
+    assert data["adoptions"] == {
+        "new_topic": [{"author": "ai", "reason": "Research question"}, {"author": "user", "reason": "New reproduction evidence"}],
+        "other_topic": [{"author": "ai", "reason": "Evaluation baseline"}],
+    }
     command(tmp_path, "kg_validate.py")
 
-    # Cross-tier duplicate external_id/source is rejected by kg_papers.py before writing.
-    dup = command(tmp_path, "kg_papers.py", "--id", "paper-2024-dup", "--title", "Dup", "--authors", "Author C", "--tasks", "new_topic", "--source", "https://example.org/other", "--summary", "Dup", "--reason", "Dup", "--external-id", "doi=10.5555/legacy", check=False)
-    assert dup.returncode == 2 and "duplicate literature" in dup.stderr
-    assert not (tmp_path / "Papers/human/paper-2024-dup").exists()
 
-    # Cross-tier duplicate paper ID is rejected by kg_validate.py.
-    dup_id = tmp_path / "Papers/human/paper-2024-legacy/paper.md"
-    dup_id.parent.mkdir(parents=True)
-    dup_id.write_text(unverified.read_text().replace("https://example.org/legacy", "https://example.org/legacy-2").replace("10.5555/legacy", "10.5555/legacy-2"))
-    dup_res = command(tmp_path, "kg_validate.py", check=False)
-    assert dup_res.returncode == 1 and "duplicate paper id" in dup_res.stdout
-    shutil.rmtree(dup_id.parent)
+@pytest.mark.parametrize(("changes", "error"), [
+    ({"external_ids": {"url": "https://example.org/paper/v1"}}, "at least one of doi, arxiv or openalex"),
+    ({"source": "https://doi.org/10.5555/conflict"}, "conflicting external IDs"),
+    ({"author": None}, "require author: ai"),
+])
+def test_reading_gate_rejects_invalid_paper_fields(tmp_path: Path, changes: dict[str, Any], error: str) -> None:
+    create(tmp_path, "run-one")
+    path = register_paper(tmp_path)
+    path.write_text("---\n" + yaml.safe_dump(meta(path) | changes) + "---\n")
+    result = command(tmp_path, "kg_validate.py", check=False)
+    assert result.returncode == 1 and error in result.stdout
+    assert "Traceback" not in result.stderr
 
-    # Legacy flat layout directly under Papers/ is rejected.
-    flat = tmp_path / "Papers/paper-2024-flat/paper.md"
-    flat.parent.mkdir(parents=True)
-    flat.write_text(unverified.read_text().replace("paper-2024-legacy", "paper-2024-flat"))
-    flat_res = command(tmp_path, "kg_validate.py", check=False)
-    assert flat_res.returncode == 1 and "expected Papers/human/ or Papers/unverified/ directory" in flat_res.stdout
+
+def test_reading_gate_rejects_duplicate_ids_and_cross_record_references(tmp_path: Path) -> None:
+    create(tmp_path, "run-one")
+    card = register_paper(tmp_path)
+    data = meta(card)
+    duplicate = card.with_name("paper-2024-duplicate.md")
+    duplicate.write_text("---\n" + yaml.safe_dump(data | {"id": duplicate.stem, "source": "https://example.org/other"}) + "---\n")
+    result = command(tmp_path, "kg_validate.py", check=False)
+    assert result.returncode == 1 and "duplicate literature" in result.stdout
+    duplicate.unlink()
+
+    result = command(tmp_path, "kg_reading.py", "add-note", "--paper", data["id"], "--author", "user",
+                     "--edited-by-ai", "--body", "A reading observation.")
+    note = tmp_path / json.loads(result.stdout)["path"]
+    data = meta(note)
+    result = command(tmp_path, "kg_reading.py", "add-relation", "--from", f"note:{data['id']}",
+                     "--to", "issue:42", "--kind", "motivates", "--author", "ai", "--evidence", "Issue description")
+    relation = tmp_path / json.loads(result.stdout)["path"]
+    relation_data = meta(relation)
+    relation.write_text("---\n" + yaml.safe_dump(relation_data | {"status": "proposed"}) + "---\n")
+    command(tmp_path, "kg_validate.py")
+
+    note.write_text("---\n" + yaml.safe_dump(data | {"papers": ["paper-2024-missing"]}) + "---\nA reading observation.\n")
+    result = command(tmp_path, "kg_validate.py", check=False)
+    assert result.returncode == 1 and "unknown paper paper-2024-missing" in result.stdout
+    data.pop("author")
+    note.write_text("---\n" + yaml.safe_dump(data) + "---\nA reading observation.\n")
+    result = command(tmp_path, "kg_validate.py", check=False)
+    assert result.returncode == 1 and "missing fields ['author']" in result.stdout
+    note.unlink()
+    result = command(tmp_path, "kg_validate.py", check=False)
+    assert result.returncode == 1 and f"unknown note {data['id']}" in result.stdout
+    relation_data.pop("author")
+    relation.write_text("---\n" + yaml.safe_dump(relation_data) + "---\n")
+    result = command(tmp_path, "kg_validate.py", check=False)
+    assert result.returncode == 1 and "missing fields ['author']" in result.stdout
 
 
 def test_invalid_schema_reports_errors_instead_of_crashing(tmp_path: Path) -> None:
@@ -329,19 +415,18 @@ def test_unfinished_scaffold_and_narrative_documents(tmp_path: Path) -> None:
     assert 'budget' in command(tmp_path, 'kg_validate.py', '--check-summary', check=False).stdout
 
 
-def test_missing_library_or_orphan_papers_are_not_silently_ignored(tmp_path: Path) -> None:
-    result = command(tmp_path, 'kg_validate.py', check=False)
-    assert result.returncode == 1 and 'missing nodes directory' in result.stdout
-    create(tmp_path, 'run-one')
-    orphan = tmp_path / 'Papers/human/paper-2024-orphan'
+def test_missing_library_or_unreadable_papers_are_not_silently_ignored(tmp_path: Path) -> None:
+    result = command(tmp_path, "kg_validate.py", check=False)
+    assert result.returncode == 1 and "missing nodes directory" in result.stdout
+    create(tmp_path, "run-one")
+    orphan = tmp_path / "reading_library/papers/paper-2024-orphan.md"
     orphan.mkdir(parents=True)
-    (orphan / 'paper.pdf').write_bytes(b'%PDF-fixture')
-    assert 'missing paper.md' in command(tmp_path, 'kg_validate.py', check=False).stdout
-    (orphan / 'paper.pdf').unlink()
-    (orphan / 'paper.md').write_text('---\nid: [bad\n---\nNote\n')
-    result = command(tmp_path, 'kg_validate.py', check=False)
-    assert result.returncode == 1 and 'invalid YAML' in result.stdout
-    assert 'Traceback' not in result.stderr
+    assert "only regular Markdown" in command(tmp_path, "kg_validate.py", check=False).stdout
+    orphan.rmdir()
+    orphan.write_text("---\nid: [bad\n---\nNote\n")
+    result = command(tmp_path, "kg_validate.py", check=False)
+    assert result.returncode == 1 and "invalid YAML" in result.stdout
+    assert "Traceback" not in result.stderr
 
 
 @pytest.mark.parametrize('quoted_base', [True, False])

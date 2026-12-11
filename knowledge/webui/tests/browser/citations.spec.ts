@@ -127,6 +127,8 @@ test("Papers opens a converging map, filters roles and links ranking counts to a
   );
   await expect(detail(page)).toContainText("引用元 2 論文");
   await detail(page).getByRole("button", { name: "Papersの詳細へ" }).click();
+  await expect(page.locator(".paper-detail .reading-status-badge")).toHaveText("読了");
+  await expect(page.locator(".paper-detail").getByRole("heading", { name: "採録理由" })).toHaveCount(0);
   await expect(page.locator(".paper-detail")).toContainText(
     "Registered Fixture D",
   );
@@ -229,10 +231,9 @@ test("missing or empty storage displays no searches; malformed and conflicting d
   }
   const paperPath = path.join(
     citationFixtureRoot,
-    "Papers",
-    "human",
-    "paper-2024-fixture-d",
-    "paper.md",
+    "reading_library",
+    "papers",
+    "paper-2024-fixture-d.md",
   );
   const raw = await fs.readFile(paperPath, "utf8");
   try {

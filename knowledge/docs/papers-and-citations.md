@@ -1,33 +1,37 @@
-# Papersと引用探索の保存形式
+# 読書ライブラリと引用探索の保存形式
 
-[Papers](../Papers/README.md)と引用探索が共有する入力・外部IDと、それぞれの文書の保存契約。閲覧の入口は [研究ライブラリ](../README.md)。
+読書ライブラリと引用探索が共有する外部IDと、各文書の保存仕様を示す。閲覧の入口は [研究ライブラリ](../README.md)。
 
-## Papersの仕様
+## 読書ライブラリの保存形式
 
-人間が研究に必要と判断した論文だけを、タスク横断で `Papers/human/` に採録する。探索しただけでは登録しない。
-`Papers/` 直下は `README.md` と次の2ディレクトリのみを許可し、人間が承認した論文と未認証の既存登録論文を完全分離する。
+`knowledge/reading_library/` に論文、メモ、関係を1件1ファイルで置く。tennis-lab のタスクを持たない論文も登録できる。Git で公開されるため、メモ本文も公開を前提に書く。論文本文は一次資料URLで閲覧する。
 
-- `Papers/human/<id>/paper.md`: 人間が採録を承認した論文。`kg_papers.py` の新規登録は常にここに作成する。
-- `Papers/unverified/<id>/paper.md`: 人間の明示的な採録承認を経ずに登録された既存論文の隔離領域。
+各ファイルは YAML frontmatter を先頭に持つ通常の Markdown。ファイル名は `<id>.md`。各文書は `id`、`type`（下記）、整数の `schema_version: 1` を持つ。種類ごとの必要・任意フィールドを検査し、YAML の重複キー・alias、添付、symlink を拒否する。登録は [knowledge-control の入力例](../../.agents/skills/knowledge-control/references/record.md#related-paper) を参照。
 
-`Papers/` 直下に論文ディレクトリを置く旧フラット配置は拒否する。各区分ディレクトリ内には `README.md` と論文ディレクトリのみを置き、論文ディレクトリIDは `paper-<発表年4桁>-<短いkebab-case名>`（年は1000〜9999）とする。ID・一次資料URL・外部IDの重複と矛盾は `human/`・`unverified/` を横断して検査する。既存IDは維持する。同一文献の版違いは一次資料URLを更新し、別の論文として登録しない。
-各論文ディレクトリには通常ファイル `paper.md` **だけ**を置く。symlink、PDFその他の添付、旧 `pdf` / `sha256` / `license` metadataは拒否する。本文は外部の一次資料URLで閲覧し、永続保存しない。
+### 論文カード
 
-`paper.md` の必須frontmatter:
+`papers/paper-YYYY-slug.md` に `type: paper` として保存する。ID の年は1000〜9999で、slugは小文字英数字をハイフンでつなぐ。ノードと `registry/deployments.yaml` の `papers` はこのIDを参照する。
 
 | キー | 内容 |
 |---|---|
-| `id` / `type` | ディレクトリID / `paper` |
-| `title` / `year` / `authors` | 正式題名 / 発表年 / 著者名の配列 |
-| `tasks` | 関係するタスクの配列（未実験のタスクも可） |
-| `source` | 参照した版の一次資料URL（arXivのabsページなど）。[入力値の境界条件](#入力値の境界条件)に従う |
-| `summary` | 研究内容の短い要約（非空文字列） |
-| `reason` | 採録理由。研究上の問い、または探索・引用元・役割・根拠を含む発見経路（非空文字列） |
-| `external_ids` | 正規化した外部IDの辞書。ID未確認の通常登録では空辞書も可 |
+| `title` / `year` / `authors` | 題名、IDと一致する整数年、非空・重複なしの著者名の配列 |
+| `source` / `external_ids` | 一次資料のHTTP(S) URL、正規化した外部IDの辞書。`doi`・`arxiv`・`openalex` のうち1つ以上は必須 |
+| `author` / `summaries` | 要約と任意のMarkdown本文の書き手 `ai`、非空の要約の配列 |
+| `registrations` | 1件以上の登録来歴。各行の `source` は `user_request`、`ai_registration`、`legacy_migration` または `citation_search`。探索由来の行は `search_id` と `citation_id` も持つ |
+| `reading` | 1件以上の読書記録。各行は `status: unverified\|read` と `author: ai\|user` を持ち、末尾の行が現在の状態。読んだ日 `date`（`YYYY-MM-DD`）、読み方 `method`（`skim\|full`）は `read` で判明している場合に記入。経緯は `discovered_via` に記す |
+| `adoptions`（任意） | タスク名から `{author, reason}` の配列への辞書。理由は非空。1本に複数タスクとタスクごとの複数の採録理由を持てる。各タスクはタスク登録簿に存在すること |
 
-本文には追加の読解、プロジェクトとの関係、検証仮説と適用限界を記せる。必須の要約・理由はfrontmatterを正本としてUIが表示し、本文へ複写しない。参照元実験はノードの `papers` から求める。
-`authors` / `tasks` は非空・重複なしの文字列配列。title・著者名は空白のみ不可。`tasks` は[タスク登録簿](format.md#レジストリ)のトピック。`source` はHTTP(S) URL、yearはIDの年と一致する整数。
-通常登録と探索からの採録の入口は `kg_papers.py`（[登録手順](../../.agents/skills/knowledge-control/references/record.md#related-paper)）。探索からの採録は人間の明示操作で、発見経路を `reason` に自動記入する。
+登録時に書誌情報を補完する。arXiv ID とその DOI は arXiv の書誌、DOI は Crossref、OpenAlex ID は OpenAlex、一般の論文URLはページの `citation_*` 書誌メタデータを使う。Crossref に未登録の DOI と、章として登録された会議論文の判別には OpenAlex を使う。書誌を確認済みならCLIに明示できる。arXivで参照する版を固定するには、版付きの一次資料URLを使う。
+
+同一の外部IDで再登録すると既存カードに来歴・要約・採録理由を追記し、既存カードのIDと一次資料URLを保つ。識別子付きの一次資料URLと、arXiv が発行する DOI 内の arXiv ID もカードの照合に使う。外部ID・一次資料URLの重複や矛盾を検査する。
+
+### メモ
+
+`notes/note-<32桁の小文字16進数>.md` に `type: note` として保存する。Markdown本文、`recorded_at`（秒までのUTC文字列。例 `'2026-12-12T09:00:00Z'`）、参照する1件以上の論文IDの一覧 `papers`、`author: user\|ai` と真偽値 `edited_by_ai` を持つ。ユーザーのメモはAIが整え、`author: user` と `edited_by_ai: true` を記す。AIが書いたメモは `author: ai` と `edited_by_ai: false` を記す。
+
+### 関係
+
+`relations/relation-<32桁の小文字16進数>.md` に `type: relation` として保存する。`from` と `to` はそれぞれ `{type, id}`。`from` は `paper`・`note` のどちらか。`to` には `paper`・`note` に加え、リポジトリ相対の既存パス `code`、既存のknowledgeノードID `node`、正の整数を持つ `issue`・`pr` を指定できる。種類は小文字snake_caseの `kind`、書き手は `author: user\|ai`、根拠は非空の `evidence` に記す。`status` は `confirmed` または `proposed`。段階1の登録CLIは `confirmed` を書く。
 
 ## 引用探索文書の仕様
 
@@ -41,7 +45,7 @@
 年は0001〜9999、日付は実在する暦日、時は00〜23、分・秒は00〜59、offsetの時は00〜23・分は00〜59とする。小数秒は秒の後の1〜6桁に限る。
 timezoneなし、空白による日付/時刻の区切り、基本形式・週日付、offsetの秒、うるう秒、範囲外の値は拒否する。入力文字列は補正・切り詰め・UTC変換せず保持する。
 
-Papersと引用論文の `source`、および `url` 外部IDは、入力そのものが `http://` または `https://` から始まる絶対URLとする（schemeの大文字も可）。
+論文カードと引用論文の `source`、および `url` 外部IDは、入力そのものが `http://` または `https://` から始まる絶対URLとする（schemeの大文字も可）。
 hostはASCIIのDNS名（各labelは英数字で始まり終わる1〜63文字、中間は英数字・ハイフン、全体253文字以内、末尾のdotは可）、標準の10進4区切りIPv4、またはbracket付きIPv6を使う。IDNはpunycode表記にする。
 portを付ける場合は1〜5桁の10進数、0〜65535。credentials、空白・制御文字・BOM、backslash、空host、空port、不正なIP/DNS表記を拒否する。数値・16進数で終わるhostを省略形IPv4へ補正しない。
 path/query/fragmentはUnicodeやURLエンコードも保持する。`source` は大文字小文字や明示portを含め入力をそのまま保持し、URL parserによる欠けたslashの補完などはしない。`https:example.org/paper` は拒否する。
@@ -58,13 +62,13 @@ prefix・URL内の固定部分の大文字小文字はASCIIで照合し、Unicod
 | `doi` | `10.<4〜9桁>/<suffix>` を小文字化。`doi:` / `https://doi.org/` / `https://dx.doi.org/` を除去しURLエンコードを復号 |
 | `arxiv` | `YYMM.NNNN[N]` または旧 `archive/NNNNNNN`。`arXiv:` / abs・pdf URL / `.pdf` / `vN` を除き小文字化。版は `source` に残す |
 | `openalex` | `W<数字>`。OpenAlex URL・大文字小文字の差を正規化 |
-| `url` | 他のIDが判らない場合の一次資料URL。上のURL条件を検証し、scheme/hostを小文字化、fragmentを除去、空pathを `/` にし空queryの `?` を省く。path/query・明示portは保持。HTTPとHTTPSを推測で同一視しない |
+| `url` | 一次資料URLの別名。上のURL条件を検証し、scheme/hostを小文字化、fragmentを除去、空pathを `/` にし空queryの `?` を省く。path/query・明示portは保持。HTTPとHTTPSを推測で同一視しない |
 
-同じnamespace/valueを1つでも共有する文献を同一視の候補にする。候補が1件でも、両側にある全namespaceの正規化した値を照合し、1つでも異なれば結合・別名の集約をエラーにする。例えばarXivが一致してもDOIが異なる場合は拒否し、誤ったIDを明示的に訂正してから再検証する。片側にしかないnamespaceは矛盾とせず、別名として追加できる。この規則はPapers↔探索の結合と、探索文書どうしの同一視に共通で、役割や題名で矛盾を推測修正しない。
+同じnamespace/valueを1つでも共有する文献を同一視の候補にする。候補が1件でも、両側にある全namespaceの正規化した値を照合し、1つでも異なれば結合・別名の集約をエラーにする。例えばarXivが一致してもDOIが異なる場合は拒否し、誤ったIDを明示的に訂正してから再検証する。片側にしかないnamespaceは矛盾とせず、別名として追加できる。この規則は論文カードと探索の結合と、探索文書どうしの同一視に共通で、役割や題名で矛盾を推測修正しない。
 
 複数IDは1文献の別名としてまとめ、別名を追加しても既存の `identity_key` / 文書IDを変えない。新規の `identity_key` は `doi` → `arxiv` → `openalex` → `url` の優先順で `namespace:value` を選び、文書IDは `cite-` + そのUTF-8文字列のSHA-256先頭16桁とする。外部IDは最低1つ必要。別名追加が既存の複数文書を結ぶ場合は暗黙に片方を選ばずエラーとする。1文書に別名を集約し、引用・探索の参照をそのIDへ置換してから再検証する。題名の類似や発表年だけで同一視しない。
 
-Papersとの対応も外部ID集合の共通要素から導出する。探索文書にPapersのIDを、Papersに引用文書IDや手書きの逆リンクを持たせない。各領域内の外部ID重複と、複数のPapersを1引用文献へ結ぶ曖昧な結合はエラー。外部IDなしのPapersは結合対象外。Papersの書誌・要約は採録時点の登録情報で、探索側の引用判断はPapersへ複写しない（採録理由の発見経路だけは登録時点の来歴として記録する）。
+論文カードと探索文書の結合は `external_ids` の共通要素から導出する。両方の領域で外部IDの重複や矛盾を検査する。カードの引用探索由来の登録来歴と採録理由には、採録した時点の発見経路を記録する。
 
 ### 論文文書 (`type: citation_paper`, `schema_version: 1`)
 
@@ -121,8 +125,8 @@ Papersとの対応も外部ID集合の共通要素から導出する。探索文
 
 `issues` はexpanded_ids内の `failed` 文献と、`unresolved` または `unclassifiable` / `pending` な行を漏れなく指す。状態・理由・根拠は論文文書から求め、探索側へ複写しない。これにより探索ごとの取得失敗・未同定・判定不能を読める。未展開の末端文献は取得失敗に数えない。保存済み文献を再利用し、同じ引用元の再読・再実行で辺の数を増やさない。論文文書を訂正した場合は、影響する探索文書の世代・issuesも同じ変更で更新する。
 
-Papersへの採録対象は起点と、その探索の各 `expanded_ids` が記録した **全ての `resolved` 引用先**。指定役割・判定状態・`generations.paper_ids` への収録は採録の条件にしない。比較探索でも、基盤として表示された未展開の引用先を人間が採録できる。発見経路には、探索内で展開した全ての引用元についてref_id・役割・判定状態・判断理由・根拠を記入する。判定不能や根拠の空欄もその状態を明示する。未展開論文のcached参考文献にしかない引用先や、探索範囲外の文献は拒否する。
+読書ライブラリへの採録対象は起点と、その探索の各 `expanded_ids` が記録した **全ての `resolved` 引用先**。指定役割・判定状態・`generations.paper_ids` への収録は採録の条件にしない。比較探索でも、基盤として表示された未展開の引用先を人間が採録できる。発見経路には、探索内で展開した全ての引用元についてref_id・役割・判定状態・判断理由・根拠を記入する。判定不能や根拠の空欄もその状態を明示する。未展開論文のcached参考文献にしかない引用先や、探索範囲外の文献は拒否する。
 
-固定例は `tests/fixtures/knowledge/citation_map/`。A→B→D（比較）、A→C（基盤）、B/C→Dの合流、A→Bの比較・基盤兼用、本文取得失敗E、未同定行と役割判定不能行、読解済みで同定待ちのPを含む。テスト用の架空文献で、本番のPapersや探索一覧には入れない。
+固定例は `tests/fixtures/knowledge/citation_map/`。A→B→D（比較）、A→C（基盤）、B/C→Dの合流、A→Bの比較・基盤兼用、本文取得失敗E、未同定行と役割判定不能行、読解済みで同定待ちのPを含む。テスト用の架空文献で、本番の読書ライブラリや探索一覧には入れない。
 
 探索の入口・再開・実行条件は [knowledge-controlの手順](../../.agents/skills/knowledge-control/references/record.md#citation-exploration) を参照する。

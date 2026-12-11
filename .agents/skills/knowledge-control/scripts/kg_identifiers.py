@@ -1,4 +1,4 @@
-"""External literature identities shared by Papers and citation exploration."""
+"""External literature identities shared by the reading library and citation exploration."""
 from __future__ import annotations
 
 import hashlib
@@ -46,6 +46,20 @@ def normalize_identifier(namespace: str, value: str) -> str:
 
 def normalize_external_ids(values: Mapping[str, str]) -> dict[str, str]:
     return {namespace: normalize_identifier(namespace, value) for namespace, value in values.items()}
+
+
+def input_identifiers(value: str) -> dict[str, str]:
+    """Accept external IDs and primary URLs, including arXiv HTML URLs."""
+    value = value.strip()
+    arxiv_url = re.sub(r"^(https?://(?:www\.)?arxiv\.org)/html/", r"\1/abs/", value, flags=re.I)
+    if urlsplit(arxiv_url).hostname in {"arxiv.org", "www.arxiv.org"}:
+        arxiv_url = arxiv_url.split("?", 1)[0].split("#", 1)[0]
+    for namespace, candidate in (("doi", value), ("arxiv", arxiv_url), ("openalex", re.sub(r"^openalex:", "", value, flags=re.I))):
+        try:
+            return {namespace: normalize_identifier(namespace, candidate)}
+        except ValueError:
+            continue
+    return {"url": normalize_identifier("url", value)}
 
 
 def identity_keys(values: Mapping[str, str]) -> set[str]:

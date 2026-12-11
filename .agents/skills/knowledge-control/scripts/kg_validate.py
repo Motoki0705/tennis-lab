@@ -21,7 +21,11 @@ from kg_changes import validate_added_nodes, validate_summary_review
 from kg_citations import load_citations, validate_library
 from kg_history import load_base, validate_identity
 from kg_lib import load_nodes, nodes_dir, validate
-from kg_papers import load_papers, validate_papers
+from kg_reading_library import (
+    load_reading_library,
+    validate_paper_references,
+    validate_reading_library,
+)
 from kg_registry import load_tasks, validate_registry
 from kg_storage import validate_counters
 from kg_summary import check_summary
@@ -42,8 +46,10 @@ def main() -> int:
         nodes = load_nodes(directory)
         res = validate(nodes)
         res.errors.extend(validate_counters(nodes))
-        papers = load_papers()
-        res.errors.extend(validate_papers(nodes, papers).errors)
+        reading_library = load_reading_library()
+        papers = list(reading_library.papers.values())
+        res.errors.extend(validate_reading_library(reading_library, nodes))
+        res.errors.extend(validate_paper_references(nodes, reading_library.papers))
         if not res.errors:
             res.errors.extend(validate_library(load_citations(), papers))
         res.errors.extend(validate_registry(nodes, papers))

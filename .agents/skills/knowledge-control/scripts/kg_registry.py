@@ -155,7 +155,7 @@ def validate_deployments(known_nodes: set[str], known_papers: set[str], tasks: d
             evidence = []
         errors.extend(f"{loc}: evidence node '{e}' does not exist" for e in evidence if e not in known_nodes)
         papers = entry.get("papers", [])
-        if not isinstance(papers, list) or any(p not in known_papers for p in papers) or len(set(papers)) != len(papers):
+        if not isinstance(papers, list) or any(not isinstance(p, str) or p not in known_papers for p in papers) or len(set(papers)) != len(papers):
             errors.append(f"{loc}: papers must be a list of unique registered paper IDs")
         if source is not None:
             document = _repo_file(source)
@@ -181,10 +181,10 @@ def validate_registry(nodes: list[Node], papers: list[Node]) -> list[str]:
         if directory.name not in tasks:
             errors.append(f"nodes/{directory.name}: task is not registered in registry/tasks.yaml")
     for paper in papers:
-        values = paper.meta.get("tasks")
-        for task in values if isinstance(values, list) else []:
-            if isinstance(task, str) and task not in tasks:
-                errors.append(f"{paper.path.parent.name}: paper task '{task}' is not registered in registry/tasks.yaml")
+        adoptions = paper.meta.get("adoptions")
+        for task in adoptions if isinstance(adoptions, dict) else []:
+            if task not in tasks:
+                errors.append(f"{paper.id}: paper task '{task}' is not registered in registry/tasks.yaml")
     relations, relation_errors = load_relations()
     errors.extend(relation_errors)
     allowed = ", ".join(sorted(relations))

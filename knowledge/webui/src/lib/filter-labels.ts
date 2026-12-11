@@ -9,17 +9,17 @@ export const FILTER_LABELS: Record<AnyFilterKey, string> = {
   tag: "タグ",
   issue: "Issue",
   paper: "関連論文",
-  paperTier: "区分",
+  readingStatus: "読書状態",
 };
 
-const PAPER_TIER_LABELS: ReadonlyMap<string, string> = new Map([
-  ["human", "人間承認"],
-  ["unverified", "未認証"],
+const READING_STATUS_LABELS: ReadonlyMap<string, string> = new Map([
+  ["read", "読了"],
+  ["unverified", "未確認"],
 ]);
 
-/** Unknown paper tiers are shown verbatim instead of being mapped. */
-export function paperTierLabel(tier: string): string {
-  return PAPER_TIER_LABELS.get(tier) ?? tier;
+/** Unknown paper states are shown verbatim instead of being mapped. */
+export function readingStatusLabel(state: string): string {
+  return READING_STATUS_LABELS.get(state) ?? state;
 }
 
 /**

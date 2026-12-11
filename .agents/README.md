@@ -28,7 +28,7 @@ Claude・Codexなど、このrepoで働くAIエージェントの運用ルール
 | [.agents/skills/](skills/) | 繰り返し使う作業手順（`SKILL.md` + scripts） | 一度きりの経緯 |
 | [parent-session skill](skills/parent-session/SKILL.md) | 担当から受入までに親が判断すること。必要時の参照に [掲示板](skills/parent-session/references/board.md) と [Herdrの担当表示](skills/parent-session/references/display.md) がある | 操作・入力の案内はCLIの応答とヘルプ。保存状態と配送の仕様は各ops README |
 | [.agents/ops/](#自動運用) | 自動運用（systemd --user timer、headless agent）と共通の決定的ツール | 対話作業の手順 |
-| [knowledge/](../knowledge/README.md) | 実験結果・考察・関連論文（1 run = 1ノード） | 運用ルール |
+| [knowledge/](../knowledge/README.md) | 実験結果・考察（1 run = 1ノード）、読書ライブラリの論文カード・メモ・関係 | 運用ルール |
 | 各ディレクトリの `README.md` | モジュールの仕様・使い方・設計判断 | 横断的な運用ルール |
 | GitHub issue / PR | 作業の目的・進捗・決定の経緯 | 恒久的な規則（決まったらここか AGENTS.md へ移す） |
 | 各ツールのローカルmemory（Claude auto-memory など） | ユーザー個人の環境、そのツールの使い方に閉じた好み | プロジェクトの知見、ユーザーの判断 |

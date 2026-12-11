@@ -141,8 +141,8 @@ def test_workflows_only_route_record_prs_to_the_light_checks(
             "knowledge/nodes/fixture/000001-run-example.md",
             "knowledge/runs/run-example/repro.sh",
             "knowledge/runs/run-example/repro.py",
-            "knowledge/Papers/human/paper-example/paper.md",
-            "knowledge/Papers/unverified/paper-legacy/paper.md",
+            "knowledge/reading_library/papers/paper-2024-example.md",
+            "knowledge/reading_library/notes/note-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.md",
             "knowledge/citation_map/papers/cite-example.md",
             "knowledge/summary.md",
         ):

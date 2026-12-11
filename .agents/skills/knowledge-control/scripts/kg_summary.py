@@ -58,11 +58,9 @@ def check_summary() -> list[str]:
     maintained = [
         path,
         base / "README.md",
-        base / "Papers/README.md",
-        base / "Papers/human/README.md",
-        base / "Papers/unverified/README.md",
         *sorted((base / "docs").rglob("*.md")),
-        *sorted((base / "reports").glob("*.md")),
+        *sorted((base / "reports").rglob("*.md")),
+        *sorted((base / "reading_library").rglob("*.md")),
         *sorted((base / "research").rglob("*.md")),
     ]
     for document in maintained:

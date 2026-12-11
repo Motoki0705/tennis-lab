@@ -7,7 +7,7 @@ description: Record experiment results (training queue, Colab, logs, manual runs
 
 Use the relevant route below. Consult the storage references for
 [nodes, names, registries and summary](../../../knowledge/docs/format.md),
-[Papers and citation documents](../../../knowledge/docs/papers-and-citations.md), and
+[Reading library and citation documents](../../../knowledge/docs/papers-and-citations.md), and
 [run artifacts, deletions and validation](../../../knowledge/docs/artifacts-and-maintenance.md).
 Run the commands from the active checkout root with these variables:
 
@@ -41,9 +41,8 @@ before its first node; retired topics take no new nodes.
 
 For queue runs, Colab jobs, meiji-ia runs, historical logs, manual runs/groups, and papers, use
 [record.md](references/record.md). It contains the commands and evidence guidance.
-Run/group documents are drafts: fill findings before validation. Papers require
-a primary source URL, summary and human adoption reason at registration and
-contain no attached full text. Citation exploration stays separate until explicit
+Run/group documents are drafts: fill findings before validation. Paper registration records a primary source, bibliographic IDs and an AI-written
+summary. Add an adoption reason when the paper supports a specific task. Citation exploration stays separate until explicit
 adoption; the shared contract/API and commands are linked from record.md.
 One run belongs to one task; link other nodes and papers by ID, with relation
 types from the [relation registry](../../../knowledge/registry/relations.yaml).

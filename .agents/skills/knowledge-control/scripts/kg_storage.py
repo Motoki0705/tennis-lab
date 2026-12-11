@@ -25,9 +25,9 @@ def check_identity(meta: dict[str, Any]) -> None:
 
 
 @contextmanager
-def registration_lock() -> Iterator[None]:
+def registration_lock(directory: Path | None = None) -> Iterator[None]:
     # Lock the directory inode: no stale lockfiles or unlink/recreate race.
-    base = nodes_dir()
+    base = directory if directory is not None else nodes_dir()
     base.mkdir(parents=True, exist_ok=True)
     fd = os.open(base, os.O_RDONLY)
     try:

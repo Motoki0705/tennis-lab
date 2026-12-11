@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urljoin, urlsplit
 
+from kg_identifiers import input_identifiers as input_identifiers
 from kg_identifiers import normalize_identifier
 from kg_openalex import LookupUnavailable, OpenAlexClient
 from kg_reference_match import authors, select_reference, words
@@ -54,20 +55,6 @@ class TextUnavailable(RuntimeError):
 
 class MetadataConflict(ValueError):
     """A provider assigned contradictory identifiers to one work."""
-
-
-def input_identifiers(value: str) -> dict[str, str]:
-    """Accept external IDs and primary URLs, including arXiv HTML URLs."""
-    value = value.strip()
-    arxiv_url = re.sub(r"^(https?://(?:www\.)?arxiv\.org)/html/", r"\1/abs/", value, flags=re.I)
-    if urlsplit(arxiv_url).hostname in {"arxiv.org", "www.arxiv.org"}:
-        arxiv_url = arxiv_url.split("?", 1)[0].split("#", 1)[0]
-    for namespace, candidate in (("doi", value), ("arxiv", arxiv_url), ("openalex", re.sub(r"^openalex:", "", value, flags=re.I))):
-        try:
-            return {namespace: normalize_identifier(namespace, candidate)}
-        except ValueError:
-            continue
-    return {"url": normalize_identifier("url", value)}
 
 
 def primary_url(ids: dict[str, str]) -> str:

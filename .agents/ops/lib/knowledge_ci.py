@@ -28,7 +28,7 @@ RESEARCH_DIRECTORY = "knowledge/research/"
 RECORD_DIRECTORIES = (
     "knowledge/nodes/",
     "knowledge/runs/",
-    "knowledge/Papers/",
+    "knowledge/reading_library/",
     "knowledge/citation_map/",
     "knowledge/reports/",
     RESEARCH_DIRECTORY,
