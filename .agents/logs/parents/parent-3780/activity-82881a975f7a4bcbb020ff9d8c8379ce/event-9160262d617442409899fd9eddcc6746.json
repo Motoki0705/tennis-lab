@@ -1,0 +1,89 @@
+{
+  "record": {
+    "data": {
+      "action_id": "55f7f5195c54408a85d0db4c9051e3b1",
+      "auxiliary": {
+        "effective_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "elapsed_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "selected_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "usage": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "wait_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        }
+      },
+      "changes": {
+        "code": "unconfirmed",
+        "conditions": "unconfirmed",
+        "instruction": "unconfirmed",
+        "requirements": "unconfirmed",
+        "verified_scope": "unconfirmed"
+      },
+      "evidence": [
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=parent.verify-result; artifact=saved parent verification; content_sha256=babecbccf2921e6bf70ff8c21631420422226aa8aa0c231e9e9833a6d4e3d3ab; private evidence"
+        },
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=parent.verify-result; artifact=registry task verification; content_sha256=babecbccf2921e6bf70ff8c21631420422226aa8aa0c231e9e9833a6d4e3d3ab; private evidence"
+        },
+        {
+          "content_sha256": null,
+          "kind": "public",
+          "revision": "df122ede1160bf9454b10b8ea126dde26b50c0c5",
+          "url": "https://github.com/Motoki0705/tennis-lab/pull/4218"
+        }
+      ],
+      "final_report": {
+        "reason": "not a final-report observation",
+        "status": "unavailable"
+      },
+      "observer": "parent_verification",
+      "previous_result_id": null,
+      "repeat": null,
+      "status": "success",
+      "summary": "parent.verify-result: PRs=[4218]; PR #4218 の成果（GPU の予約を GPU を使う3段に限定）を親が照合した。最終の通し確認では GPU の3段だけが共有キューで予約され、Codex 注釈・レビュー待ち・統計は予約の外で動いた。正式レビューの指摘2件（再起動からの再開、保存待ち中の別ジョブの進行）はワーカーが修正し、実キューでの検証が通ってマージされた（`705a12f72`）。WSL 再起動後の再開では28段を再利用し、再計算は0件だった。",
+      "verifies": []
+    },
+    "id": "9160262d617442409899fd9eddcc6746",
+    "kind": "result",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "82881a975f7a4bcbb020ff9d8c8379ce",
+      "delegation": null,
+      "issue": 4207,
+      "parent": 3780,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-11T04:57:46.515891+00:00"
+      },
+      "recorded_at": "2026-12-11T04:57:46.515906+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

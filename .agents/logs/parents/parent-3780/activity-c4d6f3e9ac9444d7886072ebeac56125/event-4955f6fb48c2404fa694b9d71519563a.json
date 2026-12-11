@@ -1,0 +1,89 @@
+{
+  "record": {
+    "data": {
+      "action_id": "24ae8e92c371481f9324621886782c3a",
+      "auxiliary": {
+        "effective_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "elapsed_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "selected_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "usage": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "wait_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        }
+      },
+      "changes": {
+        "code": "unconfirmed",
+        "conditions": "unconfirmed",
+        "instruction": "unconfirmed",
+        "requirements": "unconfirmed",
+        "verified_scope": "unconfirmed"
+      },
+      "evidence": [
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=parent.verify-result; artifact=saved parent verification; content_sha256=5f1a317fc1f0118598ae6d1b8a100870ad21d783df349a807bae35d2f94fbee4; private evidence"
+        },
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=parent.verify-result; artifact=registry task verification; content_sha256=5f1a317fc1f0118598ae6d1b8a100870ad21d783df349a807bae35d2f94fbee4; private evidence"
+        },
+        {
+          "content_sha256": null,
+          "kind": "public",
+          "revision": "2730804f487ee2f7573cdba2ba6d561ad34a36e9",
+          "url": "https://github.com/Motoki0705/tennis-lab/pull/3873"
+        }
+      ],
+      "final_report": {
+        "reason": "not a final-report observation",
+        "status": "unavailable"
+      },
+      "observer": "parent_verification",
+      "previous_result_id": null,
+      "repeat": null,
+      "status": "success",
+      "summary": "parent.verify-result: PRs=[3873]; PR #3873 の成果（試合内の単一 store と Web 取り込みの切替）を、受領済みの検証記録（マージ後の main で目録検証が終了値0、旧配置の対照と統計3,412セル・主要14表が一致）に加えて、親が現在の main で照合した。",
+      "verifies": []
+    },
+    "id": "4955f6fb48c2404fa694b9d71519563a",
+    "kind": "result",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "c4d6f3e9ac9444d7886072ebeac56125",
+      "delegation": null,
+      "issue": 3784,
+      "parent": 3780,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-11T04:42:13.023753+00:00"
+      },
+      "recorded_at": "2026-12-11T04:42:13.023767+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

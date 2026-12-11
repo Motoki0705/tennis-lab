@@ -1,0 +1,31 @@
+# parent.verify-result / 担当issue &#35;4182
+
+結果 → 親の判断と理由 → 実際の行動 → 次の結果を、参照で辿る表示です。
+
+反映範囲: このHEADの記録集合 5 件。記録時刻 2026-12-11T04:54:06.459726+00:00 〜 2026-12-11T04:55:26.698926+00:00。
+
+公開待ち: このHEADのmain反映と、まだGitに無い非公開記録は `decision-log-status` で照合してください。ここでは未公開件数や最新状態を推測しません。
+
+[上の階層](../README.md) · [親一覧](../../README.md)
+
+5 記録 / 判断 0 件。失敗・拒否の結果: 0 件。未判断の結果: 2 件。親の確認未記録: 2 件。判断済み未実行の計画: 0 件。記録不足の最終報告: 0 件（結果イベント単位）。最終報告の観測対象外: 2 件（結果イベント単位）。
+
+直近の観測（受入の判定とは別）: [結果 2145](README.md#record-52d2c236dfba49458db7b7b9652fe3a9) success / parent&#95;verification: parent.verify-result: success / 担当issue: 4182 / 進捗: 3782: completed / 3783: completed / 3784: completed / 3785: completed / 3786: completed / 3927: completed / 3944: completed / 3992: completed / 4033…（表示省略・記録本文を参照）<br>[行動 2146](README.md#record-39a4081cc92a4ff2935c0f97d791cc51) 検証 / 終了（成果受入とは別）
+
+## 全記録の詳細
+
+| 時刻・対象 | 結果 | 親の判断と理由 | 次の行動・実行状態 | 根拠 |
+| --- | --- | --- | --- | --- |
+| <a id="record-e4feff4a02a844eaa098d7ef6e706544"></a>[行動 2142](README.md#record-e4feff4a02a844eaa098d7ef6e706544)<br>2026-12-11T04:54:06.459726+00:00（記録時刻）<br>[親 &#35;3780](../README.md) / [担当 &#35;4182](../child-4182/README.md) | 結果記録なし | 記録不足・判断: parent decision not recorded for this operation | parent.verify-result: requested<br>検証 / 要求済み・実行未確認 | [記録本文](event-e4feff4a02a844eaa098d7ef6e706544.json)<br>次の記録: [行動 2143](README.md#record-e190a5a1b2f54fa4b9efb2e079d7d0be) |
+| <a id="record-e190a5a1b2f54fa4b9efb2e079d7d0be"></a>[行動 2143](README.md#record-e190a5a1b2f54fa4b9efb2e079d7d0be)<br>2026-12-11T04:54:13.086950+00:00（記録時刻）<br>[親 &#35;3780](../README.md) / [担当 &#35;4182](../child-4182/README.md) | [結果 2144](README.md#record-e027e3bd83ba4cfbaef50cb8f5cfc9aa)、[結果 2145](README.md#record-52d2c236dfba49458db7b7b9652fe3a9) | 記録不足・判断: parent decision not recorded for this operation | parent handler entered; no AI launch implied<br>検証 / 実行中 | [記録本文](event-e190a5a1b2f54fa4b9efb2e079d7d0be.json)<br>前の記録: [行動 2142](README.md#record-e4feff4a02a844eaa098d7ef6e706544)<br>次の記録: [結果 2144](README.md#record-e027e3bd83ba4cfbaef50cb8f5cfc9aa)、[結果 2145](README.md#record-52d2c236dfba49458db7b7b9652fe3a9)、[行動 2146](README.md#record-39a4081cc92a4ff2935c0f97d791cc51) |
+| <a id="record-e027e3bd83ba4cfbaef50cb8f5cfc9aa"></a>[結果 2144](README.md#record-e027e3bd83ba4cfbaef50cb8f5cfc9aa)<br>2026-12-11T04:55:09.666857+00:00（記録時刻）<br>[親 &#35;3780](../README.md) / [担当 &#35;4182](../child-4182/README.md) | parent.verify-result: PRs=4195<br>PR &#35;4195 の成果（ボール・イベント注釈の比較動画と比較表）を親が照合した。比較動画は人に提示し、人の判断（Terra 不採用、既定 gpt-6.2-sol）の材料になった（&#35;3781 の 2026-12-11 の記録）。<br>success / parent&#95;verification<br>親の確認未記録<br>最終報告の観測対象外（記録された理由による）<br>前回との差: コード: 未確認 / 実行条件: 未確認 / 指示: 未確認 / 要件: 未確認 / 確認済み範囲: 未確認 | 未判断 | 判断待ち | [記録本文](event-e027e3bd83ba4cfbaef50cb8f5cfc9aa.json)<br>根拠非公開・記録不足: capture&#95;source=parent.verify-result; artifact=saved parent verification; content&#95;sha256=bb44984042a1fea5cc1a0ae1c4a911d6da4d6e3da03b5f81f3e4cf123ca116fc; private evidence<br>根拠非公開・記録不足: capture&#95;source=parent.verify-result; artifact=registry task verification; content&#95;sha256=bb44984042a1fea5cc1a0ae1c4a911d6da4d6e3da03b5f81f3e4cf123ca116fc; private evidence<br>[根拠](https://github.com/Motoki0705/tennis-lab/pull/4195)（固定版）<br>前の記録: [行動 2143](README.md#record-e190a5a1b2f54fa4b9efb2e079d7d0be)<br>次の記録: [結果 2145](README.md#record-52d2c236dfba49458db7b7b9652fe3a9)、[行動 2146](README.md#record-39a4081cc92a4ff2935c0f97d791cc51) |
+| <a id="record-52d2c236dfba49458db7b7b9652fe3a9"></a>[結果 2145](README.md#record-52d2c236dfba49458db7b7b9652fe3a9)<br>2026-12-11T04:55:19.871448+00:00（記録時刻）<br>[親 &#35;3780](../README.md) / [担当 &#35;4182](../child-4182/README.md) | parent.verify-result: success<br>担当issue: 4182 / 進捗: 3782: completed / 3783: completed / 3784: completed / 3785: completed / 3786: completed / 3927: completed / 3944: completed / 3992: completed / 4033: completed / 4180: completed / 4181: completed / 4182: completed / 表示省略・記録本文を参照 / 対象PR: 4195<br>success / parent&#95;verification<br>親の確認未記録<br>最終報告の観測対象外（記録された理由による）<br>前回との差: コード: 未確認 / 実行条件: 未確認 / 指示: 未確認 / 要件: 未確認 / 確認済み範囲: 未確認 | 未判断 | 判断待ち | [記録本文](event-52d2c236dfba49458db7b7b9652fe3a9.json)<br>根拠非公開・記録不足: capture&#95;source=parent.verify-result; artifact=command response; content&#95;sha256=0371b158693b17e5b2e930e3a6820c897503ec34888850c08a382a9706c9246b; private evidence<br>前の記録: [行動 2143](README.md#record-e190a5a1b2f54fa4b9efb2e079d7d0be)、[結果 2144](README.md#record-e027e3bd83ba4cfbaef50cb8f5cfc9aa)<br>次の記録: [行動 2146](README.md#record-39a4081cc92a4ff2935c0f97d791cc51) |
+| <a id="record-39a4081cc92a4ff2935c0f97d791cc51"></a>[行動 2146](README.md#record-39a4081cc92a4ff2935c0f97d791cc51)<br>2026-12-11T04:55:26.698926+00:00（記録時刻）<br>[親 &#35;3780](../README.md) / [担当 &#35;4182](../child-4182/README.md) | [結果 2144](README.md#record-e027e3bd83ba4cfbaef50cb8f5cfc9aa)、[結果 2145](README.md#record-52d2c236dfba49458db7b7b9652fe3a9) | 記録不足・判断: parent decision not recorded for this operation | parent.verify-result: ended<br>検証 / 終了（成果受入とは別） | [記録本文](event-39a4081cc92a4ff2935c0f97d791cc51.json)<br>前の記録: [行動 2143](README.md#record-e190a5a1b2f54fa4b9efb2e079d7d0be)、[結果 2144](README.md#record-e027e3bd83ba4cfbaef50cb8f5cfc9aa)、[結果 2145](README.md#record-52d2c236dfba49458db7b7b9652fe3a9) |
+
+<details><summary>反映した記録と補助情報</summary>
+
+- [結果 2144](README.md#record-e027e3bd83ba4cfbaef50cb8f5cfc9aa)<br>時刻: 発生時刻: 未取得: source occurrence time unavailable / 受信時刻: 観測: 2026-12-11T04:55:09.666839+00:00 / 記録時刻: 2026-12-11T04:55:09.666857+00:00<br>補助情報（欠測と累積値を保持、加算なし）: 実効モデル: 未取得: not reported by this source / 実行秒数: 未取得: not reported by this source / 選択モデル: 未取得: not reported by this source / 使用量: 未取得: not reported by this source / 待機秒数: 未取得: not reported by this source
+- [結果 2145](README.md#record-52d2c236dfba49458db7b7b9652fe3a9)<br>時刻: 発生時刻: 未取得: source occurrence time unavailable / 受信時刻: 観測: 2026-12-11T04:55:19.871431+00:00 / 記録時刻: 2026-12-11T04:55:19.871448+00:00<br>補助情報（欠測と累積値を保持、加算なし）: 実効モデル: 未取得: not reported by this source / 実行秒数: 未取得: not reported by this source / 選択モデル: 未取得: not reported by this source / 使用量: 未取得: not reported by this source / 待機秒数: 未取得: not reported by this source
+
+</details>
+
