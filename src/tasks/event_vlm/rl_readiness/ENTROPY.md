@@ -3,11 +3,11 @@
 M2 の未学習 snapshot または生成に使ったマージ済み HF checkpoint で実行します。`--manifest` には生成時の val manifest を渡します。CLI は生成記録と manifest・モデルファイルの SHA-256 を照合し、映像を読み直して M2 の processor に渡します。A1 と `contact_a1` は `submit_contact` 付きテンプレートを使います。各 prompt の token 数または SHA-256 が生成時の記録と異なる場合は停止します。
 
 ```bash
-.venv/bin/python -m src.tasks.event_vlm.rl_readiness.entropy_run \
+.venv/bin/python -m src.tasks.event_vlm.evaluation token-entropy \
   --generation-dir "$generated" --manifest "$val_manifest" \
   --dataset "$a1_dataset" --inputs "$a1_inputs" \
   --db-qa-jsonl "$db_qa_val_jsonl" --db-qa-bundle "$db_qa_val_bundle" \
-  --cache "$hf_cache" --output-dir "$entropy_output"
+  --cache "$hf_cache" --output "$entropy_output"
 ```
 
 マージ済み重みで生成した run は `--checkpoint "$merged_checkpoint"` を追加します。中断時は同じ引数に `--resume` を追加します。確定済みの行を照合し、書き込み途中の末尾行があれば修復して、残った completion を処理します。

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import hashlib
 import json
 import os
@@ -299,42 +298,34 @@ class M2EntropyBackend:
         }
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    for name in (
-        "generation-dir",
-        "manifest",
-        "dataset",
-        "inputs",
-        "db-qa-jsonl",
-        "db-qa-bundle",
-        "cache",
-        "output-dir",
-    ):
-        parser.add_argument(f"--{name}", type=Path, required=True)
-    parser.add_argument("--checkpoint", type=Path)
-    parser.add_argument("--position-chunk-size", type=int, default=32)
-    parser.add_argument("--vocab-chunk-size", type=int, default=32768)
-    parser.add_argument(
-        "--verify-direct",
-        action="store_true",
-        help="Also project each completion without chunking",
-    )
-    parser.add_argument("--resume", action="store_true")
-    args = parser.parse_args()
-    if min(args.position_chunk_size, args.vocab_chunk_size) < 1:
-        parser.error("Chunk sizes must be positive")
-
-    source_bytes = (args.generation_dir / "run_request.json").read_bytes()
+def evaluate_saved_entropy(
+    *,
+    generation_dir: Path,
+    manifest_path: Path,
+    dataset: Path,
+    inputs_root: Path,
+    db_qa_jsonl: Path,
+    db_qa_bundle: Path,
+    cache: Path,
+    checkpoint: Path | None,
+    output: Path,
+    position_chunk_size: int,
+    vocab_chunk_size: int,
+    verify_direct: bool,
+    resume: bool,
+) -> dict[str, Any]:
+    if min(position_chunk_size, vocab_chunk_size) < 1:
+        raise ValueError("Chunk sizes must be positive")
+    source_bytes = (generation_dir / "run_request.json").read_bytes()
     generation = RunRequest.model_validate_json(source_bytes)
     if (
         generation.split != "val"
         or generation.generation_profile != GENERATION_PROFILE_V1
     ):
         raise ValueError("Expected the M2 RL readiness v1 generation profile on val")
-    manifest = read_pinned_json(args.manifest, generation.manifest_sha256)
+    manifest = read_pinned_json(manifest_path, generation.manifest_sha256)
     groups, digest = read_completions(
-        args.generation_dir / "completions.jsonl", n_samples=generation.n_samples
+        generation_dir / "completions.jsonl", n_samples=generation.n_samples
     )
     extras = generation.model_extra or {}
     if extras.get("enable_thinking", True) is not True:
@@ -344,43 +335,43 @@ def main() -> None:
         and question_ids_sha256(groups) != generation.question_ids_sha256
     ):
         raise ValueError("Completion question IDs differ from the generation request")
-    model_digest = model_files_sha256(args.cache, "M2", args.checkpoint)
+    model_digest = model_files_sha256(cache, "M2", checkpoint)
     if model_digest != generation.model_files_sha256:
         raise ValueError(f"Model files SHA-256 mismatch: {model_digest}")
-    source = model_source(model_snapshot(args.cache, "M2"), args.checkpoint, model="M2")
-    adapter = ModelAdapter.load("M2", args.cache, contact_tool=True)
-    a1 = A1Prompts.load(args.dataset, args.inputs, manifest["a1_manifest_sha256"])
+    source = model_source(model_snapshot(cache, "M2"), checkpoint, model="M2")
+    adapter = ModelAdapter.load("M2", cache, contact_tool=True)
+    a1 = A1Prompts.load(dataset, inputs_root, manifest["a1_manifest_sha256"])
     qa = DbQaPrompts.load(
-        args.db_qa_jsonl,
-        args.db_qa_bundle,
+        db_qa_jsonl,
+        db_qa_bundle,
         records_sha256=manifest["db_qa_jsonl_sha256"],
         bundle_sha256=manifest["db_qa_bundle_sha256"],
     )
 
     def encode(row: CompletionRecord) -> dict[str, Tensor]:
         inputs = a1 if row.task == "a1" else qa
-        return inputs.encode(adapter, row.question_id)
+        return dict(inputs.encode(adapter, row.question_id))
 
     backend = M2EntropyBackend(
         source,
         adapter,
         encode,
-        position_chunk_size=args.position_chunk_size,
-        vocab_chunk_size=args.vocab_chunk_size,
-        verify_direct=args.verify_direct,
+        position_chunk_size=position_chunk_size,
+        vocab_chunk_size=vocab_chunk_size,
+        verify_direct=verify_direct,
     )
-    stats = save_entropy(
-        output=args.output_dir,
+    return save_entropy(
+        output=output,
         groups=groups,
-        resume=args.resume,
+        resume=resume,
         request=EntropyRunRequest(
             completions_sha256=digest, entropy_version=ENTROPY_VERSION
         ),
         runtime_identity={
             "generation_request_sha256": hashlib.sha256(source_bytes).hexdigest(),
-            "position_chunk_size": args.position_chunk_size,
-            "vocab_chunk_size": args.vocab_chunk_size,
-            "verify_direct": args.verify_direct,
+            "position_chunk_size": position_chunk_size,
+            "vocab_chunk_size": vocab_chunk_size,
+            "verify_direct": verify_direct,
             "dtype": "bfloat16",
             "torch": version("torch"),
             "transformers": version("transformers"),
@@ -388,8 +379,3 @@ def main() -> None:
         score_prompt=backend.score_prompt,
         measurements=backend.measurements,
     )
-    print(json.dumps(stats, ensure_ascii=False))
-
-
-if __name__ == "__main__":
-    main()
