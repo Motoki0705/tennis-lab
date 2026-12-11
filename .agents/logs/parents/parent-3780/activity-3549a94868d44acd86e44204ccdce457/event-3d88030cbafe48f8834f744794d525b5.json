@@ -1,0 +1,70 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "751d7d48dd83a649b6c16e19bd3c10af2e516588a064cf0e1e3fc5226f45fb80",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/3780"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "e0f683fe17b04ae298aedb1b24663383",
+          "instruction": "Execute parent.delegate",
+          "operation": "start_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/3780"
+        }
+      ],
+      "reason": "全体の完了条件の受入証拠を main で集める",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "8c22ddc2ef4349738a09694317d41e37",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=e8692f5d804ed5da5543f8a00ab9213b7ff1b1908522161bdbda28aca72cad03; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "3d88030cbafe48f8834f744794d525b5",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "3549a94868d44acd86e44204ccdce457",
+      "delegation": null,
+      "issue": 3780,
+      "parent": 3780,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-11T04:19:48.547579+00:00"
+      },
+      "recorded_at": "2026-12-11T04:19:48.547597+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}
