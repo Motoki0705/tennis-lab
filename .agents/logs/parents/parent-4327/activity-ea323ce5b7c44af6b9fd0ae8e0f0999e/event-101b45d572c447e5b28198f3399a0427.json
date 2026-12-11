@@ -1,0 +1,70 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "000d741d9e0ba5d10e369e45bd5c2bd98079b0a1688dad16fdfc5b0a376eed1a",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/4327"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "9e5035a1f75c4e8a83181249009f7e7b",
+          "instruction": "Execute parent.review-request",
+          "operation": "review",
+          "summary": "parent.review-request",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/4327, https://github.com/Motoki0705/tennis-lab/pull/4407"
+        }
+      ],
+      "reason": "#4370 の受入条件5件に証拠が揃った（親が HEAD 589f0649 で対象 pytest 75件を再実行して合格。旧入口の削除を差分で確認。LSF 4298・4300・4302・4303 の pilot 計測と見積りを knowledge で確認）",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "0d88d0bf86344962a2d84bbae7a5de7d",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.review-request; artifact=operation judgement; content_sha256=3ddf3605ee31e513ec8a96a6b9820965d6aa750e94dbef41b70145394390cba0; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "101b45d572c447e5b28198f3399a0427",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "ea323ce5b7c44af6b9fd0ae8e0f0999e",
+      "delegation": null,
+      "issue": null,
+      "parent": 4327,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": "d570ef4bb18748f0b435ea68b96659a7"
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-11T17:37:58.445786+00:00"
+      },
+      "recorded_at": "2026-12-11T17:37:58.445801+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}
