@@ -1,0 +1,5 @@
+`clip_027` は、RF-DETR-L と RTMPose-X の CUDA autocast FP16、共有コートの構成で **445.96秒**で完走しました。48コンポーネントが完了し、標準 reader で4カメラ・235フレームの SceneResult v3 を `status=ok` で読めました。[成果物の照合記録](https://github.com/Motoki0705/tennis-lab/blob/3e7e5843aa4c6987bd2ac78e9419887875d6c077/outputs/i3476-clip027-shared-court/verification.json)
+
+初回の校正停止、再実行の条件、成果物の場所を [PR #4328](https://github.com/Motoki0705/tennis-lab/pull/4328) に記録しました。knowledge の記録と再現手順を収めたコミット `3e7e5843a` は、push 前の規約テストを実行中です。固定7本での速度と後段の品質は未確認です。
+
+PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"local","job_ids":["20261211T091912Z_d29b4efc91a9_i3476-gpu-evidence-prepush"]},"pr":4328,"head":"ed859de9cc546ec3f3ca1f40b70ba3c07f72e79f","verification":[{"status":"passed","summary":"clip_027のGPU再構成が445.96秒で完走。48コンポーネント、4カメラ・235フレームのSceneResult v3、status=okを確認。"},{"status":"passed","summary":"knowledge検査は0エラー。両実行の再現コマンドが保存済みの設定と一致し、再現スクリプトの参照切れは0件。"}]}
