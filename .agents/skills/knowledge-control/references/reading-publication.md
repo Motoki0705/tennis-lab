@@ -1,0 +1,76 @@
+# 読書ライブラリ登録の自動反映
+
+論文・メモの登録依頼を受けたセッションは、リポジトリ内の作業ディレクトリから
+`kg_publish_reading.py` を呼ぶ。引数は
+[登録CLI](record.md#related-paper) の `add-paper`、`add-note`、`add-relation`、
+`record-reading`、`record-adoption` と同じ。Git の `origin` と、同じ GitHub
+リポジトリへ PR を作成・マージできる `gh` の認証を使う。
+
+```bash
+.venv/bin/python .agents/skills/knowledge-control/scripts/kg_publish_reading.py \
+  add-paper "$PAPER_LOCATOR" --summary "$PAPER_SUMMARY"
+```
+
+## 限定マージ例外
+
+この入口は `origin` の最新の `main` からメインcheckout配下の
+`.claude/worktrees/` に専用のブランチとworktreeを作る。登録CLIが返した
+1件の `knowledge/reading_library/{papers,notes,relations}/<id>.md` の
+追加または更新だけを許可する。作業差分、ステージした全差分、コミットの全差分を
+確認し、削除、rename、symlink、実行可能ファイル、範囲外のパスを拒否する。
+`kg_validate.py --check-summary --base-ref <main SHA>` で結果を検証する。
+
+公開前に対象ファイルの全文と読み取った frontmatter に
+[workerログと共通の公開検査](../../../ops/worker_logs/README.md#公開検査)を適用する。
+標準の照合に加え、メールアドレス、秘密鍵、環境変数内の既知の秘密値、
+認証トークンのパターンを検査する。違反がある場合は push 前に停止する。
+コミットには読書ライブラリ用の固定名義を使う。
+
+専用ブランチ `reading-library/<request_id>` の push と PR 作成は、
+非公開のリクエスト記録で管理する。ローカルの記録に対応する PR 番号、作成時の
+マーカー、リポジトリ、base・head ref、HEAD、ready 状態および GitHub の変更一覧が
+一致した場合に限り、自動マージする。この例外は親Issueの担当や
+`AGENT_AUTO_MERGE` に依存せず、実装・運用を変更するPRには
+[通常のマージ条件](../../../ops/review/README.md)を適用する。
+
+同じ Git 共通ディレクトリを使うセッションの登録は直列化し、後続の登録は
+前の登録が反映された `main` を取得する。送信直前に取得した `main` が進んでいれば
+登録からやり直し、合計3回で止める。既存PRのブランチ更新には既知のHEADを
+指定したleaseを使う。マージは検証したHEADを指定し、応答後に実際のマージcommitの
+親・差分と、取得した `main` への反映を照合する。マージ要求はPRのHEADを指定でき、
+`main` のSHAは応答後の照合に使う。
+[GitHubの同期マージAPI](https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-request)
+
+## 結果と再送
+
+標準出力はJSON。終了値0の `merge_status` は `merged` または `unchanged`。
+`pr` はPR番号、`merge_commit` は確認したマージcommit、`record_ids` は記録のID。
+新しい差分がなければ `unchanged` を返す。
+
+失敗時は終了値2と `stage`、`error`、残っている `worktree`、非公開の
+`request_file`、再送用引数 `retry` を返す。コマンドの診断がある場合は、
+同じディレクトリの `failure.json` で確認できる。`merge_status: unconfirmed` の
+再送は、マージを送る前に既存PRの結果を確認する。
+
+```bash
+.venv/bin/python .agents/skills/knowledge-control/scripts/kg_publish_reading.py \
+  --retry "$REQUEST_ID"
+```
+
+再送では保存した入力、メモ・関係のID、作成済みのPRを再利用する。呼び出し側が
+コマンドの開始前に再送先を確保する場合は、初回に `--request-id <32桁の小文字16進数>`
+を渡す。内容を直して登録し直す場合は、公開前に停止したことを結果で確認してから
+新しいリクエストとして呼ぶ。
+
+## 停止と再開
+
+停止ファイルはGitの共通ディレクトリに置く。実行中の登録も push、PR作成、マージの
+送信前に検査する。送信済みのマージは再送時の結果照合で確認する。
+
+```bash
+reading_git_dir="$(git rev-parse --path-format=absolute --git-common-dir)"
+touch "$reading_git_dir/reading-library-publication.disabled"
+```
+
+再開は `rm "$reading_git_dir/reading-library-publication.disabled"` を実行し、
+止まったリクエストを `--retry` で続ける。
