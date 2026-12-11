@@ -1,0 +1,5 @@
+`clip_027` の初回実行は206.18秒で停止しました。RF-DETR-L は4カメラ計940フレームの検出を完了しました。cam0 のコート校正では、採用に必要な8点に対して最良候補が7点でした。
+
+同じ HEAD・同じ映像に対して、試合に登録済みの共有コートとドリフト診断を照合し、標準の `video_shared` 経路で再実行を登録しました。初回の結果と再実行条件は [PR #4328](https://github.com/Motoki0705/tennis-lab/pull/4328) に記録しました。再登録時点で共有キューのワーカーが停止しており、親側に起動を依頼しました。
+
+PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"queue","job_ids":["0-8203023202813553961_2026-12-11T08-13-17-186446038Z_361204_i3476-clip027-shared-court.job"]},"pr":4328,"head":"ed859de9cc546ec3f3ca1f40b70ba3c07f72e79f","verification":[{"status":"failed","summary":"clip_027初回は終了値1、wall 206.18秒。RF-DETR-Lは940フレーム完了。cam0のコート校正でinlierが基準の8点に対して7点。"},{"status":"passed","summary":"再実行用の4動画が初回とバイト一致。登録済み共有コートとドリフト診断の対応をCPUで検証。3カメラは正常、cam3はドリフト検査不能の警告。"},{"status":"not_run","summary":"共有コート経路でのGPU再実行はresource allで登録済み。ワーカーの起動待ち。"}]}
