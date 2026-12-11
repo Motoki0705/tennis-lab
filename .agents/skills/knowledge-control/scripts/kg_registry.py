@@ -116,14 +116,19 @@ def config_checkpoints(config: Path) -> dict[str, str]:
     return {key: value for key, value in walk(data, "") if CHECKPOINT_KEY.search(key.rsplit(".", 1)[-1]) and isinstance(value, str)}
 
 
-def validate_deployments(known_nodes: set[str], known_papers: set[str], tasks: dict[str, dict[str, Any]]) -> list[str]:
+def load_deployments() -> tuple[list[str], list[dict[str, Any]]]:
     data = _load("deployments.yaml", {"schema_version", "configs", "deployments"})
     configs, entries = data["configs"], data["deployments"]
-    errors: list[str] = []
     if not isinstance(configs, list) or any(not nonempty_text(c) for c in configs) or len(set(configs)) != len(configs):
         raise ValueError("registry/deployments.yaml: configs must be a list of unique repository-relative paths")
     if not isinstance(entries, list) or any(not isinstance(e, dict) for e in entries):
         raise ValueError("registry/deployments.yaml: deployments must be a list of mappings")
+    return configs, entries
+
+
+def validate_deployments(known_nodes: set[str], known_papers: set[str], tasks: dict[str, dict[str, Any]]) -> list[str]:
+    configs, entries = load_deployments()
+    errors: list[str] = []
     discovered: dict[tuple[str, str], str] = {}
     for config in configs:
         path = _repo_file(config)

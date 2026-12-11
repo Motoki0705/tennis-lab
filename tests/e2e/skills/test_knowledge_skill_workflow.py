@@ -35,10 +35,14 @@ def metadata(path: Path) -> dict[str, Any]:
 
 
 def test_skill_metadata_and_local_references_are_discoverable() -> None:
-    frontmatter = metadata(SKILL / 'SKILL.md')
-    assert frontmatter['name'] == SKILL.name
-    assert isinstance(frontmatter['description'], str) and frontmatter['description'].strip()
-    for path in (SKILL / 'SKILL.md', SKILL / 'references/record.md'):
+    reading_skill = SKILL.parent / 'reading-library'
+    for skill in (SKILL, reading_skill):
+        path = skill / 'SKILL.md'
+        frontmatter = metadata(path)
+        assert frontmatter['name'] == skill.name
+        assert isinstance(frontmatter['description'], str) and frontmatter['description'].strip()
+        assert (ROOT / '.claude/skills' / skill.name / 'SKILL.md').samefile(path)
+    for path in (SKILL / 'SKILL.md', SKILL / 'references/record.md', reading_skill / 'SKILL.md'):
         for link in re.findall(r'\[[^]]+\]\(([^)]+)\)', path.read_text()):
             if '://' not in link:
                 assert (path.parent / link.split('#')[0]).exists(), (path, link)

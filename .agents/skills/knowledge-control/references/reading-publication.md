@@ -29,11 +29,11 @@ JSONを読む。各操作はサブコマンドで始まる引数の配列。前�
 
 ```json
 [
-  ["add-paper", "<確認済みの論文URLまたは書誌ID>", "--summary", "<AIが書いた要約>"],
+  ["add-paper", "<確認済みの論文URLまたは書誌ID>", "--preferred-slug", "<短名>", "--summary", "<AIが書いた要約>"],
   ["record-reading", {"id_from": 1}, "--status", "read", "--author", "user"],
   ["add-note", "--paper", {"id_from": 1}, "--author", "user", "--edited-by-ai", "--body", "<読書メモ>"],
   ["add-relation", "--from", {"endpoint_from": 3}, "--to", {"endpoint_from": 1},
-   "--kind", "related", "--author", "user", "--evidence", "<関係の根拠>"]
+   "--kind", "related", "--author", "ai", "--evidence", "<関係の根拠>"]
 ]
 ```
 

@@ -37,6 +37,14 @@ hypothesis. Keep evaluation split, seed, and budget differences explicit.
 A new research topic needs one entry in the [task registry](../../../knowledge/registry/tasks.yaml)
 before its first node; retired topics take no new nodes.
 
+## Look up literature
+
+Before searching externally, query the [reading library](../reading-library/SKILL.md#以前の論文を探す)
+for the topic, task or related records. Read the matching cards and relevant notes and use their
+source and external IDs to identify papers already known. Look for the evidence still needed.
+Use the [conversation registration procedure](../reading-library/SKILL.md#論文やメモを登録する)
+when the user requests a reading record or a note.
+
 ## Record or correct evidence
 
 For queue runs, Colab jobs, meiji-ia runs, historical logs, manual runs/groups, and papers, use

@@ -1,0 +1,17 @@
+[
+  {"query": "pass@k の代わりに課題ごとの正解率の分布を見る指標", "paper_id": "paper-2025-beyond-pass-k"},
+  {"query": "バドミントンのシャトルを連続フレームのヒートマップで追跡する", "paper_id": "paper-2020-tracknetv2"},
+  {"query": "人の動きを重力方向を揃えた世界座標で復元する", "paper_id": "paper-2024-gvhmr"},
+  {"query": "元のモデルは固定して小さな二つの行列だけを学習するやり方", "paper_id": "paper-2022-lora"},
+  {"query": "バッチが小さくてもチャンネルをまとめて平均と分散を取る", "paper_id": "paper-2018-group-normalization"},
+  {"query": "ニューラルネットで姿勢の回転を表すのに四次元では連続にできず六つの数を使う", "paper_id": "paper-2019-rotation-6d"},
+  {"query": "検出で箱の代わりにひーとまっぷ上の中心と大きさを予測する", "paper_id": "paper-2019-centernet-objects-as-points"},
+  {"query": "正則化で重みを縮める処理を損失の勾配ステップから切り離す", "paper_id": "paper-2019-adamw"},
+  {"query": "サッカー中継の実況と映像のズレを人が直した評価データ", "paper_id": "paper-2024-matchtime"},
+  {"query": "アウトライアが多いとき少数をランダムに選んで仮説に合う観測を数える", "paper_id": "paper-1981-ransac"},
+  {"query": "強化学習で平均は上がっても前は解けた問題に正解できなくなる話", "paper_id": "paper-2025-invisible-leash"},
+  {"query": "小さな事前学習モデルで文書の種類ごとの混ぜる比率を決める", "paper_id": "paper-2023-doremi"},
+  {"query": "行列の行と列を交互に正規化して両方の和を一に揃える", "paper_id": "paper-1967-sinkhorn-knopp"},
+  {"query": "絡み合う二人の姿勢をそれぞれの見た目を合成して分離する", "paper_id": "paper-2024-avatarpose"},
+  {"query": "テニスで中継用カメラからコート脇の固定カメラに変えると打球の検出はどうなる", "paper_id": "paper-2026-tennis-camera-transfer"}
+]

@@ -250,14 +250,17 @@ def test_batch_merges_card_reading_note_and_two_relations_in_one_pr(
     repo = repository
     base = repo.git("rev-parse", "main", bare=True)
     request = tmp_path / "reading-request.json"
+    note_body = "小さいバッチでは、学習が速くなったように見えた。"
     request.write_text(
         json.dumps(
             [
                 [
                     "add-paper",
                     "10.5555/batch",
+                    "--preferred-slug",
+                    "latent-mix",
                     "--title",
-                    "Batch Paper",
+                    "A Controlled Comparison of Latent Feature Mixtures across Batch Sizes",
                     "--year",
                     "2024",
                     "--authors",
@@ -272,6 +275,10 @@ def test_batch_merges_card_reading_note_and_two_relations_in_one_pr(
                     "read",
                     "--author",
                     "user",
+                    "--date",
+                    "2026-12-04",
+                    "--method",
+                    "full",
                 ],
                 [
                     "add-note",
@@ -281,20 +288,20 @@ def test_batch_merges_card_reading_note_and_two_relations_in_one_pr(
                     "user",
                     "--edited-by-ai",
                     "--body",
-                    "読書のメモ",
+                    note_body,
                 ],
                 [
                     "add-relation",
                     "--from",
                     {"endpoint_from": 3},
                     "--to",
-                    {"endpoint_from": 1},
+                    f"paper:{PAPER}",
                     "--kind",
                     "related",
                     "--author",
-                    "user",
+                    "ai",
                     "--evidence",
-                    "本文を読みながら書いたメモ",
+                    "会話で、以前の論文の手法をこの実験の比較対象にしたと確認した。",
                 ],
                 [
                     "add-relation",
@@ -305,7 +312,7 @@ def test_batch_merges_card_reading_note_and_two_relations_in_one_pr(
                     "--kind",
                     "related",
                     "--author",
-                    "user",
+                    "ai",
                     "--evidence",
                     "関連する検討事項",
                 ],
@@ -317,7 +324,7 @@ def test_batch_merges_card_reading_note_and_two_relations_in_one_pr(
 
     assert published["pr"] == 1 and published["merge_status"] == "merged"
     paper, saved_note, note_relation, issue_relation = published["record_ids"]
-    assert paper == "paper-2024-batch-paper"
+    assert paper == "paper-2024-latent-mix"
     assert note_relation != issue_relation
     expected_paths = {
         f"papers/{paper}.md",
@@ -337,15 +344,19 @@ def test_batch_merges_card_reading_note_and_two_relations_in_one_pr(
     assert records[f"papers/{paper}.md"]["reading"][-1] == {
         "author": "user",
         "status": "read",
+        "date": "2026-12-04",
+        "method": "full",
     }
-    assert records[f"notes/{saved_note}.md"]["papers"] == [paper]
+    saved = records[f"notes/{saved_note}.md"]
+    assert (saved["papers"], saved["author"], saved["edited_by_ai"]) == ([paper], "user", True)
+    assert repo.git("show", f"main:{LIBRARY}/notes/{saved_note}.md", bare=True).split("---", 2)[2].strip() == note_body
     assert records[f"relations/{note_relation}.md"]["from"] == {
         "type": "note",
         "id": saved_note,
     }
     assert records[f"relations/{note_relation}.md"]["to"] == {
         "type": "paper",
-        "id": paper,
+        "id": PAPER,
     }
     assert records[f"relations/{issue_relation}.md"]["from"] == {
         "type": "paper",
@@ -355,6 +366,8 @@ def test_batch_merges_card_reading_note_and_two_relations_in_one_pr(
         "type": "issue",
         "id": 42,
     }
+    assert all(records[f"relations/{identity}.md"]["author"] == "ai" for identity in (note_relation, issue_relation))
+    assert repo.git("rev-parse", "main", bare=True) == published["merge_commit"]
     assert list(repo.pr_log()["prs"]) == ["1"] and len(repo.pr_log()["put"]) == 1
 
 
@@ -696,6 +709,52 @@ def test_pending_pr_replays_on_new_main(repository: Repository) -> None:
     assert repo.pr_log()["put"][-1]["base"] == intervening["merge_commit"]
     text = repo.git("show", f"main:{LIBRARY}/papers/{PAPER}.md", bare=True)
     assert "New main summary" in text and text.count("Pending summary") == 1
+
+
+def test_replayed_batch_allocates_colliding_preferred_slug_and_relinks_records(
+    repository: Repository,
+) -> None:
+    repo = repository
+    slug = "motion-transfer"
+    first_id = f"paper-2024-{slug}"
+    later_id = f"{first_id}-2"
+    later_doi = "10.5555/motion-other"
+    later = [
+        ["add-paper", later_doi, "--preferred-slug", slug, "--title", "Second Motion Paper",
+         "--year", "2024", "--authors", "Fixture Author", "--summary", "Second registration"],
+        ["record-reading", {"id_from": 1}, "--status", "read", "--author", "user"],
+        ["add-note", "--paper", {"id_from": 1}, "--author", "user", "--edited-by-ai",
+         "--body", "Second paper's reading note"],
+        ["add-relation", "--from", {"endpoint_from": 1}, "--to", f"paper:{PAPER}",
+         "--kind", "related", "--author", "ai", "--evidence", "Comparison mentioned in conversation"],
+    ]
+    pending = repo.call("--batch", "-", input_text=json.dumps(later), control="reject-push", expected=2)
+    assert pending["stage"] == "push" and pending["record_ids"][0] == first_id
+    first = repo.call(
+        "add-paper", "10.5555/motion-first", "--preferred-slug", slug, "--title", "First Motion Paper",
+        "--year", "2024", "--authors", "Fixture Author", "--summary", "First registration",
+    )
+    assert first["merge_status"] == "merged" and first["record_ids"] == [first_id]
+
+    published = repo.call(*pending["retry"])
+
+    assert published["merge_status"] == "merged" and published["pr"] == 2
+    actual, saved_note, saved_relation = published["record_ids"]
+    assert actual == later_id and [saved_note, saved_relation] == pending["record_ids"][1:]
+    assert repo.git("rev-parse", "main", bare=True) == published["merge_commit"]
+
+    def fields(path: str) -> dict[str, Any]:
+        source = repo.git("show", f"main:{LIBRARY}/{path}", bare=True)
+        return dict(yaml.safe_load(source.split("---", 2)[1]))
+
+    earlier = fields(f"papers/{first_id}.md")
+    assert earlier["external_ids"]["doi"] == "10.5555/motion-first"
+    assert earlier["reading"][-1]["status"] == "unverified"
+    card = fields(f"papers/{later_id}.md")
+    assert card["external_ids"]["doi"] == later_doi
+    assert card["reading"][-1] == {"status": "read", "author": "user"}
+    assert fields(f"notes/{saved_note}.md")["papers"] == [later_id]
+    assert fields(f"relations/{saved_relation}.md")["from"] == {"type": "paper", "id": later_id}
 
 
 def test_retry_revalidates_after_main_changes(repository: Repository) -> None:

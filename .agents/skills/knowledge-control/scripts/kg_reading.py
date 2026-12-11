@@ -44,10 +44,22 @@ from kg_registry import require_registered_task
 from kg_schema import http_url, nonempty_text
 from kg_storage import registration_lock
 
+PAPER_SLUG_LENGTH = 30
+TITLE_FILLER = {
+    "a", "an", "and", "as", "at", "by", "empirical", "evaluation", "for", "from", "in",
+    "method", "of", "on", "or", "study", "the", "to", "toward", "towards", "using", "with",
+}
+
 
 class JsonArgumentParser(argparse.ArgumentParser):
     def error(self, message: str) -> Never:
         raise ValueError(message)
+
+
+def _preferred_slug(value: str) -> str:
+    if len(value) > PAPER_SLUG_LENGTH or not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", value):
+        raise argparse.ArgumentTypeError("expected a slug of at most 30 lowercase letters, digits and hyphens")
+    return value
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -55,7 +67,9 @@ def _parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
     paper = sub.add_parser("add-paper", help="register by bibliographic ID, paper URL or citation search")
     paper.add_argument("locator", nargs="?", help="arXiv ID, DOI, OpenAlex ID or paper URL")
-    paper.add_argument("--id", help="paper-YYYY-slug; automatically assigned when omitted")
+    naming = paper.add_mutually_exclusive_group()
+    naming.add_argument("--id", help="require a specific paper-YYYY-slug for a new card")
+    naming.add_argument("--preferred-slug", type=_preferred_slug, help="short name for a new card; a suffix resolves collisions")
     paper.add_argument("--title")
     paper.add_argument("--year", type=int)
     paper.add_argument("--authors", nargs="+")
@@ -126,16 +140,33 @@ def _source_ids(url: str | None) -> dict[str, str]:
     return {} if "url" in ids else ids
 
 
-def _paper_id(title: str, year: int, ids: dict[str, str], papers: dict[str, Node]) -> str:
-    slug = unicodedata.normalize("NFKD", title).encode("ascii", "ignore").decode().lower()
-    slug = "-".join(re.findall(r"[a-z0-9]+", slug)[:10])[:100].rstrip("-")
-    if not slug:
-        slug = citation_id(initial_identity_key(ids)).removeprefix("cite-")
-    prefix = f"paper-{year}-{slug}"
-    identity = prefix
+def _paper_slug(title: str, ids: dict[str, str]) -> str:
+    ascii_title = unicodedata.normalize("NFKD", title).encode("ascii", "ignore").decode().lower()
+    words = re.findall(r"[a-z0-9]+", ascii_title)
+    heading, colon, _ = ascii_title.partition(":")
+    name_words = re.findall(r"[a-z0-9]+", heading)
+    name = "-".join(name_words)
+    if colon and 1 <= len(name_words) <= 4 and len(name) <= PAPER_SLUG_LENGTH:
+        slug = name
+    else:
+        keywords = [word for word in words if word not in TITLE_FILLER] or words
+        selected: list[str] = []
+        for word in keywords:
+            if len("-".join([*selected, word])) <= PAPER_SLUG_LENGTH:
+                selected.append(word)
+            if len(selected) == 4:
+                break
+        slug = "-".join(selected) or (keywords[0][:PAPER_SLUG_LENGTH] if keywords else "")
+    return slug or citation_id(initial_identity_key(ids)).removeprefix("cite-")
+
+
+def _paper_id(slug: str, year: int, papers: dict[str, Node]) -> str:
+    prefix = f"paper-{year}-"
+    identity = prefix + slug
     serial = 2
     while identity in papers:
-        identity = f"{prefix}-{serial}"
+        suffix = f"-{serial}"
+        identity = prefix + slug[:PAPER_SLUG_LENGTH - len(suffix)].rstrip("-") + suffix
         serial += 1
     return identity
 
@@ -241,7 +272,7 @@ def _add_paper(args: argparse.Namespace, library: ReadingLibrary, citations: Cit
             raise ValueError("new papers require a nonempty AI-written summary (--summary)")
         if not nonempty_text(title) or type(year) is not int or not 1000 <= year <= 9999 or not authors or not http_url(source):
             raise ValueError("paper metadata needs title, publication year, authors and a primary HTTP(S) URL")
-        identity = args.id or _paper_id(title, year, ids, library.papers)
+        identity = args.id or _paper_id(args.preferred_slug or _paper_slug(title, ids), year, library.papers)
         meta = {
             "id": identity, "type": "paper", "schema_version": 1, "title": title, "year": year,
             "authors": authors, "source": source, "external_ids": ids,
