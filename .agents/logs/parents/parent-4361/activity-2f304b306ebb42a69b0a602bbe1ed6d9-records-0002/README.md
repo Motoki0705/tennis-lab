@@ -1,16 +1,18 @@
-# parent.review-request・review.run / 親 &#35;4361 の直接活動 / https://github.com/Motoki0705/tennis-lab/issues/4361, https://github.com/Motoki0705/tennis-lab/pull/ / 全記録（2 / 2）
+# parent.review-request・review.run / 親 &#35;4361 の直接活動 / https://github.com/Motoki0705/tennis-lab/issues/4361, https://github.com/Motoki0705/tennis-lab/pull/ / 全記録（2 / 3）
 
 結果 → 親の判断と理由 → 実際の行動 → 次の結果を、参照で辿る表示です。
 
-反映範囲: このHEADの記録集合 11 件。記録時刻 2026-12-11T18:22:41.357629+00:00 〜 2026-12-11T18:25:55.964672+00:00。
+反映範囲: このHEADの記録集合 12 件。記録時刻 2026-12-11T18:22:41.357629+00:00 〜 2026-12-11T18:36:16.507646+00:00。
 
 公開待ち: このHEADのmain反映と、まだGitに無い非公開記録は `decision-log-status` で照合してください。ここでは未公開件数や最新状態を推測しません。
 
 [上の階層](../activity-2f304b306ebb42a69b0a602bbe1ed6d9/README.md) · [親一覧](../../README.md)
 
-11 記録 / 判断 0 件。失敗・拒否の結果: 2 件。未判断の結果: 4 件。親の確認未記録: 4 件。判断済み未実行の計画: 0 件。記録不足の最終報告: 0 件（結果イベント単位）。最終報告の観測対象外: 3 件（結果イベント単位）。
+12 記録 / 判断 0 件。失敗・拒否の結果: 2 件。未判断の結果: 4 件。親の確認未記録: 4 件。判断済み未実行の計画: 0 件。記録不足の最終報告: 0 件（結果イベント単位）。最終報告の観測対象外: 3 件（結果イベント単位）。
 
 [前のページ](../activity-2f304b306ebb42a69b0a602bbe1ed6d9-records-0001/README.md)
+
+[次のページ](../activity-2f304b306ebb42a69b0a602bbe1ed6d9-records-0003/README.md)
 
 | 時刻・対象 | 結果 | 親の判断と理由 | 次の行動・実行状態 | 根拠 |
 | --- | --- | --- | --- | --- |
@@ -25,6 +27,7 @@
 | <a id="record-0ee53e21c2e940d487424ecce79a2458"></a>[行動 273](README.md#record-0ee53e21c2e940d487424ecce79a2458)<br>2026-12-11T18:25:51.495246+00:00（記録時刻）<br>[親 &#35;4361](../README.md) / 親の直接活動 | [結果 274](README.md#record-5a5c2033219a4479bfbe4e6c936da3b9)、[結果 259](../activity-2f304b306ebb42a69b0a602bbe1ed6d9-records-0001/README.md#record-01bada2553dd443bb2b5003d6759e02d)、[結果 272](README.md#record-5ed329339a4f469fb68b115a890bea81) | 記録不足・判断: parent decision not recorded for this operation | runner.result: ended; completed<br>レビュー / 終了（成果受入とは別） | [記録本文](../activity-2f304b306ebb42a69b0a602bbe1ed6d9/event-0ee53e21c2e940d487424ecce79a2458.json)<br>前の記録: [行動 252](../activity-2f304b306ebb42a69b0a602bbe1ed6d9-records-0001/README.md#record-2e038da1b38744d29fa24a216b22465a)、[結果 259](../activity-2f304b306ebb42a69b0a602bbe1ed6d9-records-0001/README.md#record-01bada2553dd443bb2b5003d6759e02d)、[結果 272](README.md#record-5ed329339a4f469fb68b115a890bea81)<br>次の記録: [結果 274](README.md#record-5a5c2033219a4479bfbe4e6c936da3b9)、[行動 275](README.md#record-d34afb50eeb244f3a8ff201f09e3bbf3) |
 | <a id="record-5a5c2033219a4479bfbe4e6c936da3b9"></a>[結果 274](README.md#record-5a5c2033219a4479bfbe4e6c936da3b9)<br>2026-12-11T18:25:55.398299+00:00（記録時刻）<br>[親 &#35;4361](../README.md) / 親の直接活動 | Broad review recorded 2 blocker findings<br>success / machine<br>親の確認未記録<br>最終報告の観測対象外（記録された理由による）<br>前回との差: コード: 未確認 / 実行条件: 未確認 / 指示: 未確認 / 要件: 未確認 / 確認済み範囲: 未確認 | 未判断 | 判断待ち | [記録本文](../activity-2f304b306ebb42a69b0a602bbe1ed6d9/event-5a5c2033219a4479bfbe4e6c936da3b9.json)<br>根拠非公開・記録不足: capture&#95;source=review.run; artifact=command response; content&#95;sha256=b7d399f47a368be76c40252651d02394691df40bc47f300114dbd9becf2f4725; private evidence<br>前の記録: [行動 273](README.md#record-0ee53e21c2e940d487424ecce79a2458)、[結果 272](README.md#record-5ed329339a4f469fb68b115a890bea81)<br>次の記録: [行動 275](README.md#record-d34afb50eeb244f3a8ff201f09e3bbf3) |
 | <a id="record-d34afb50eeb244f3a8ff201f09e3bbf3"></a>[行動 275](README.md#record-d34afb50eeb244f3a8ff201f09e3bbf3)<br>2026-12-11T18:25:55.964672+00:00（記録時刻）<br>[親 &#35;4361](../README.md) / 親の直接活動 | [結果 259](../activity-2f304b306ebb42a69b0a602bbe1ed6d9-records-0001/README.md#record-01bada2553dd443bb2b5003d6759e02d)、[結果 272](README.md#record-5ed329339a4f469fb68b115a890bea81)、[結果 274](README.md#record-5a5c2033219a4479bfbe4e6c936da3b9) | 記録不足・判断: parent decision not recorded for this operation | review.run: ended<br>レビュー / 終了（成果受入とは別） | [記録本文](../activity-2f304b306ebb42a69b0a602bbe1ed6d9/event-d34afb50eeb244f3a8ff201f09e3bbf3.json)<br>前の記録: [行動 273](README.md#record-0ee53e21c2e940d487424ecce79a2458)、[結果 259](../activity-2f304b306ebb42a69b0a602bbe1ed6d9-records-0001/README.md#record-01bada2553dd443bb2b5003d6759e02d)、[結果 272](README.md#record-5ed329339a4f469fb68b115a890bea81)、[結果 274](README.md#record-5a5c2033219a4479bfbe4e6c936da3b9) |
+| <a id="record-8ebc6c9167134f93a4346a2a78df48fe"></a>[行動 285](README.md#record-8ebc6c9167134f93a4346a2a78df48fe)<br>2026-12-11T18:36:16.507646+00:00（記録時刻）<br>[親 &#35;4361](../README.md) / 親の直接活動 | 結果記録なし | 記録不足・判断: parent decision not recorded for this operation | merge.progression: requested<br>merge / 要求済み・実行未確認 | [記録本文](../activity-2f304b306ebb42a69b0a602bbe1ed6d9/event-8ebc6c9167134f93a4346a2a78df48fe.json)<br>次の記録: [行動 286](../activity-2f304b306ebb42a69b0a602bbe1ed6d9-records-0003/README.md#record-687ab6d2648b4cfebe683c12bc710109) |
 
 <details><summary>反映した記録と補助情報</summary>
 

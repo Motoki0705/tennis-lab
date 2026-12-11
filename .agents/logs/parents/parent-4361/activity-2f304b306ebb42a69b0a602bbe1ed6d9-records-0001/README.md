@@ -1,4 +1,4 @@
-# parent.review-request・review.run / 親 &#35;4361 の直接活動 / https://github.com/Motoki0705/tennis-lab/issues/4361, https://github.com/Motoki0705/tennis-lab/pull/ / 全記録（1 / 2）
+# parent.review-request・review.run / 親 &#35;4361 の直接活動 / https://github.com/Motoki0705/tennis-lab/issues/4361, https://github.com/Motoki0705/tennis-lab/pull/ / 全記録（1 / 3）
 
 結果 → 親の判断と理由 → 実際の行動 → 次の結果を、参照で辿る表示です。
 
