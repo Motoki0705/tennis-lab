@@ -7,37 +7,44 @@ pinned with the V4 definitions in each campaign. [Guide v1](tennis-v4-guide.v1.m
 The unified annotation CLI connects ball positions and per-frame review to a detector
 dataset and its training workflow. This task needs clip-level contact labels, a
 blind second timeline, and adjudication. The separate entry point reuses the
-preparation receipt reader, read-only ball frame store, video encoder, and shared
+preparation receipt reader, [Web dataset reader](../../ball_detection/data/datasets/README.md), video encoder, and shared
 Codex runner. [Annotation CLI](../../annotation/README.md)
 
 ## Inventory and pilot
 
 Use a read-only source root containing the processed ball annotations and preparation
-receipts. Provide the ball store used to freeze membership, source identity and
-splits. The inventory joins stored frames against the full prepared clip, including
-its context frames. It checks the original clip hash, 2D annotation hash, frame count,
-source dimensions, PTS and target mask. Every clip from the same YouTube ID must have
-the same split.
+receipts. Pass the Web dataset root to `--ball-store`. Use `--expected-digest` to
+require a particular dataset SHA-256. The inventory selects the processed annotations
+under `annotated/processed/ball` and looks up each `chat_annotation/<clip_id>`.
+It checks source and prepared video hashes, the original annotation SHA-256, native
+dimensions, frame count, fps, time base, clip and source frame numbers and PTS,
+and every target and context flag. Clips from the same YouTube video share a split.
 
-If the prepared MP4 has been removed, the campaign explicitly records
-`ball_store_jpeg` and uses the existing presentation-order JPEGs. These preserve all
-frames at the stored resolution and have no audio. The inventory carries both the
-original and displayed dimensions.
+`web_event_inventory.v2` pins the dataset digest, Web clip IDs, JPEG shard hashes and
+relative paths. Generate it in a fresh directory. Keep the inventory in a published
+campaign unchanged because its release and review evidence pin those exact bytes.
+A campaign checks its inventory on each run and refuses changes to its inputs.
+
+If the prepared MP4 is present, its SHA-256 must match before inventory creation.
+Evidence generation also checks the decoded timeline. If the MP4 has been removed,
+the campaign records `web_jpeg` and copies all original JPEG bytes in presentation
+order, verifying the shard SHA-256 as it goes. The inventory carries both native
+and displayed dimensions.
 
 ```bash
 source_root=/path/to/chat_annotation
-ball_store=/path/to/ball_detection/ball-mix-v2
-pilot=outputs/event_vlm/web-events-pilot-v1
+web=/path/to/data/ball_detection/web
+pilot=outputs/event_vlm/web-pilot
 
 .venv/bin/python -m src.tasks.event_vlm.web_events \
-  --source-root "$source_root" --ball-store "$ball_store" \
+  --source-root "$source_root" --ball-store "$web" \
   inventory --output "$pilot/inventory.json"
 
 tl parent-local-jobs start --name web-events-pilot -- \
   .venv/bin/python -m src.tasks.event_vlm.web_events \
-  --source-root "$source_root" --ball-store "$ball_store" \
+  --source-root "$source_root" --ball-store "$web" \
   run --inventory "$pilot/inventory.json" --output "$pilot" \
-  --version web-events-pilot-v1 --workers 4 --timeout-seconds 900 \
+  --version web-pilot --workers 4 --timeout-seconds 900 \
   --clip-id="$first_clip" --clip-id="$second_clip" --clip-id="$third_clip" \
   --clip-id="$fourth_clip"
 ```
@@ -76,7 +83,7 @@ Review the pilot videos and measurements with the parent before expanding the ru
 
 ## Publish a stopped campaign
 
-`finalize` takes a stopped, incomplete campaign and the same source and ball store.
+`finalize` takes a stopped, incomplete campaign and the same source and Web dataset.
 It requires the parent stop record and launch receipt, a quiescent campaign lock,
 and the original plan over the pinned inventory. Only labels saved before the stop
 can enter the partial dataset. The command verifies the image tree against each
@@ -87,9 +94,9 @@ hashed visual inputs. Reviewers are never launched by this command.
 
 ```bash
 .venv/bin/python -m src.tasks.event_vlm.web_events \
-  --source-root "$source_root" --ball-store "$ball_store" \
-  finalize --campaign outputs/event_vlm/web-events-v1 \
-  --dataset data/event_vlm/web-events-v1 --pilot "$pilot"
+  --source-root "$source_root" --ball-store "$web" \
+  finalize --campaign outputs/event_vlm/web-campaign \
+  --dataset data/event_vlm/web-campaign --pilot "$pilot"
 ```
 
 The partial manifest records the stop time, target and confirmed counts, and each
@@ -133,7 +140,7 @@ attempt's normalization receipt, which includes the raw response hash.
 
 ```bash
 .venv/bin/python -m src.tasks.event_vlm.web_events \
-  --source-root "$source_root" --ball-store "$ball_store" \
+  --source-root "$source_root" --ball-store "$web" \
   validate --labels "$pilot/clips/$first_clip/labels.json"
 ```
 

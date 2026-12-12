@@ -48,6 +48,7 @@ print(dataset.digest, sample.pts * sample.time_base, sample.balls)
 `sample.events` はイベント文書がないときに `None`、文書があり採録イベントがない frame では `()` です。
 除外イベントの `cameras_checked` も未記録の `None` と明示した空の `()` を区別します。
 `sample.image` は shard のパス・byte offset・長さを持ち、画像は要求時に読みます。
+`clip.shard_sha256` はハッシュ一覧に記録した JPEG シャードの SHA-256 です。読出し中に集計したハッシュとの照合に使えます。
 
 dataset digest は `files` 一覧を UTF-8 の空白なし JSON にした byte 列の SHA-256 です。
 `hashes.json` 自体は一覧の外に置きます。通常の open は digest、ファイル集合・長さ、clip と split の対応を照合します。

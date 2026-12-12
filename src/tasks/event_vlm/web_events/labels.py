@@ -231,7 +231,7 @@ def to_labels(
             "frames": len(timeline),
             "time_base": clip.manifest.time_base,
             "youtube_id": clip.youtube_id,
-            "split": clip.store_record.split,
+            "split": clip.split,
             "guide_version": GUIDE_VERSION,
             "source_v1_annotation_sha256": None,
             "source_ball_annotation_sha256": clip.ball_sha256,
@@ -274,7 +274,7 @@ def read_labels(value: Any, clip: InputClip) -> ClipLabels:
         or labels.fps != float(Fraction(clip.manifest.nominal_fps))
         or labels.time_base != clip.manifest.time_base
         or labels.youtube_id != clip.youtube_id
-        or labels.split != clip.store_record.split
+        or labels.split != clip.split
         or labels.source_ball_annotation_sha256 != clip.ball_sha256
     ):
         raise ValueError("published label identity differs from clip")

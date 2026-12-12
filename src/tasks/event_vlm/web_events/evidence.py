@@ -7,6 +7,7 @@ from bisect import bisect_left
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from fractions import Fraction
+from hashlib import sha256
 from math import hypot
 from pathlib import Path
 from typing import TypeAlias
@@ -20,7 +21,7 @@ from src.tasks.annotation.migration.legacy_format.contracts import (
     BallAnnotation,
     sha256_file,
 )
-from src.tasks.ball_detection.data.store import BallFrameStore
+from src.tasks.ball_detection.data.datasets.reader import BallDataset
 from src.tasks.base.annotation.jpeg_media import decode_jpeg
 from src.tasks.base.annotation.media import (
     Timeline,
@@ -53,15 +54,21 @@ def _write_jpeg(path: Path, pixels: Image) -> None:
 
 
 def _write_review_frames(
-    clip: InputClip, store: BallFrameStore, directory: Path
+    clip: InputClip, dataset: BallDataset, directory: Path
 ) -> tuple[int, int]:
-    if clip.media_kind == "ball_store_jpeg":
-        record = clip.store_record
-        for frame, row in enumerate(store.clip_rows(record)):
-            (directory / f"{frame:05d}.jpg").write_bytes(
-                store.read_jpeg(int(row)).tobytes()
-            )
-        return record.width, record.height
+    if clip.media_kind == "web_jpeg":
+        camera = dataset.read_clip(clip.web.clip_id)
+        if camera.metadata != clip.web or camera.split != clip.split:
+            raise ValueError(f"Web clip identity changed: {clip.clip_id}")
+        digest = sha256()
+        for sample in camera:
+            jpeg = sample.image.read_jpeg()
+            digest.update(jpeg)
+            (directory / f"{sample.frame_index:05d}.jpg").write_bytes(jpeg)
+        if digest.hexdigest() != clip.shard_sha256:
+            raise ValueError(f"Web JPEG shard hash changed: {clip.clip_id}")
+        width, height = clip.web.image_size
+        return width, height
 
     manifest = clip.manifest
     if sha256_file(clip.media_path) != manifest.sha256:
@@ -182,11 +189,11 @@ def _sheet(
 
 
 def prepare_evidence(
-    clip: InputClip, store: BallFrameStore, directory: Path
+    clip: InputClip, dataset: BallDataset, directory: Path
 ) -> Evidence:
     frames = directory / "frames"
     frames.mkdir()
-    width, height = _write_review_frames(clip, store, frames)
+    width, height = _write_review_frames(clip, dataset, frames)
     evidence = Evidence(directory, width, height)
     ball = read_ball(clip)
     times = timestamps(clip)
