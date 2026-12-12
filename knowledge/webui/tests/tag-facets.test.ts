@@ -51,7 +51,6 @@ function node(
     members: [],
     relations: [],
     tags: [],
-    bodyHtml: "",
     ...fields,
   };
 }

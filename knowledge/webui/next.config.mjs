@@ -10,6 +10,7 @@ const nextConfig = {
         "../reading_library/**/*.md",
         "../citation_map/**/*.md",
         "../summary.md",
+        "../registry/tasks.yaml",
         "../runs/**/curves.png",
         "../runs/**/*.png",
         "../runs/**/*.gif",

@@ -107,7 +107,7 @@ test("Papers follows both directions of paper relations and opens node detail ou
   await page.keyboard.press("Escape");
   await relations.getByRole("button", { name: readingTitles.older }).click();
   await expect(detail.getByRole("heading", { level: 2 })).toHaveText(readingTitles.older);
-  await expect(relations.getByText("関連元 · comparison")).toBeVisible();
+  await expect(relations.getByText("関連元 · 比較")).toBeVisible();
   await expect(detail.getByRole("region", { name: "メモ", exact: true })).toContainText("欠測の長さごとに");
   await relations.getByRole("button", { name: readingTitles.newest }).click();
   await expect(detail.getByRole("heading", { level: 2 })).toBeFocused();
@@ -167,4 +167,19 @@ test("Papers can find a prior reading date and reverse-search a code or node rel
   await related.fill("code:src/lib/nodes.ts");
   await submit.click();
   await expect(titles).toHaveText([readingTitles.newest]);
+});
+
+test("Papers opens on an overview of the library and its most recent notes", async ({ page }) => {
+  await page.goto("/?view=papers");
+  const stats = page.locator(".overview-stats");
+  await expect(stats.locator("dt")).toHaveText(["論文", "読了", "未確認", "メモ", "関係"]);
+  await expect(stats.locator("dd")).toHaveText(["4", "3", "1", "2", "5"]);
+  const recent = page.getByRole("region", { name: "最近のメモ" });
+  const notes = recent.getByRole("listitem");
+  await expect(notes.locator(".paper-writer")).toHaveText(["AI の記述", "AI が整えたユーザーのメモ"]);
+  // A note on two papers links both, in the order the note names them.
+  await expect(notes.first().getByRole("button")).toHaveText([readingTitles.newest, readingTitles.older]);
+  await notes.first().getByRole("button", { name: readingTitles.older }).click();
+  await expect(page).toHaveURL((url) => url.searchParams.get("paper") === readingIds.older);
+  await expect(page.locator(".paper-detail > h2")).toHaveText(readingTitles.older);
 });
