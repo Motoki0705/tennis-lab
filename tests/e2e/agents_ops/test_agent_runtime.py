@@ -1024,7 +1024,7 @@ def test_failed_turns_preserve_evidence_and_never_claim_task_success(
         assert not process_alive(int((h.root / "child.pid").read_text()))
 
 
-@pytest.mark.parametrize("profile", [None, "review"])
+@pytest.mark.parametrize("profile", [None, "review", "literature_search"])
 def test_web_search_completes_and_resumes_without_losing_raw_events(
     h: Harness, profile: str | None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1056,9 +1056,10 @@ def test_web_search_completes_and_resumes_without_losing_raw_events(
     assert resumed["runtime"]["effective"]["model"]["status"] == "observed"
     for name in ("initial", "continued"):
         argv = json.loads((h.root / name / "invocation.json").read_text())["argv"]
-        if profile == "review":
-            assert argv[argv.index('web_search="disabled"') - 1] == "-c"
-            assert h.result(name)["contract"]["settings"]["web_search"] == "disabled"
+        if profile is not None:
+            mode = {"review": "disabled", "literature_search": "live"}[profile]
+            assert argv[argv.index(f'web_search="{mode}"') - 1] == "-c"
+            assert h.result(name)["contract"]["settings"]["web_search"] == mode
         else:
             assert not any(arg.startswith("web_search=") for arg in argv)
 

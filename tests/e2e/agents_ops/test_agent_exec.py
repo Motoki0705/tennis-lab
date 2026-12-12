@@ -16,6 +16,7 @@ from tests.support.agents_ops.model_pins import (
     CODEX_REVIEW_MODEL,
     WORKER_DEFAULT_MODEL,
     codex_review_config,
+    pin,
 )
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -209,6 +210,43 @@ def test_corpus_profile_grants_only_staged_reads(tmp_path: Path) -> None:
     }
     assert "--sandbox" not in args
     assert "--strict-config" in args and "--ignore-user-config" in args
+
+
+def test_literature_search_profile_searches_live_in_read_only_sandbox(
+    tmp_path: Path,
+) -> None:
+    result = _codex_args(
+        tmp_path, "--profile", "literature_search", "--mode", "read-only"
+    )
+
+    assert result.returncode == 0, result.stderr
+    args = (tmp_path / "args.txt").read_text().splitlines()
+    assert args[args.index("--model") + 1] == pin("LITERATURE_SEARCH_CODEX_MODEL")
+    effort = pin("LITERATURE_SEARCH_CODEX_EFFORT")
+    assert f'model_reasoning_effort="{effort}"' in args
+    assert args[args.index("--sandbox") + 1] == "read-only"
+    assert "--dangerously-bypass-approvals-and-sandbox" not in args
+    # Exactly one search setting: the CLI's cached default must not survive.
+    assert [arg for arg in args if arg.startswith("web_search=")] == [
+        'web_search="live"'
+    ]
+    assert args[args.index('web_search="live"') - 1] == "-c"
+    assert args[args.index("multi_agent") - 1] == "--disable"
+
+
+@pytest.mark.parametrize(
+    ("agent", "mode"), [("codex", "write"), ("claude", "read-only")]
+)
+def test_literature_search_profile_refuses_other_launches(
+    tmp_path: Path, agent: str, mode: str
+) -> None:
+    result = _agent_args(
+        tmp_path, agent, "--profile", "literature_search", "--mode", mode
+    )
+
+    assert result.returncode == 2
+    assert "literature_search requires read-only Codex" in result.stderr
+    assert not (tmp_path / "args.txt").exists()
 
 
 def test_read_only_claude_uses_read_tools_and_added_directories(

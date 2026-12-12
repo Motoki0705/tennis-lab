@@ -418,11 +418,12 @@ timer・systemd操作やagent起動は含まない。
 
 - プロファイルなし: 完全な役割既定値 → タスクの `--model` / `--effort` の順。
   overrideがあっても不足・不正な既定設定を許容しない。
-- `--profile review` / `issue_judgement` / `corpus_curation` はプロファイルの固定値を使う。
+- `--profile review` / `issue_judgement` / `corpus_curation` / `literature_search` はプロファイルの固定値を使う。
   `--model` / `--effort` / `--role` との併用を拒否する。
   reviewだけは下記の専用選択入力を受け付ける。他profileの設定・引数・継続契約は変えない。
   `issue_judgement` はCodex着手判定に対応する。
   `corpus_curation` は固定したコーパス入力ディレクトリを読み取り専用で参照する新規Codexターンを起動する。 [コーパス整備](../../../src/tasks/event_vlm/domain_corpus/README.md#出典付き教材とn版m版)
+  `literature_search` は組込みWeb検索をliveにした読み取り専用Codexで、先行研究の候補探索に使う（[Web検索](#レビューと文献探索のweb検索)）。
 - configは隣の `agents.conf`。明示設定は `--config-file FILE`。内容はリテラルな
   `NAME=value` とコメントだけで、shellとして評価しない。環境変数の同名pinは読まない。
   CLI自身のmodel/effort/service tier設定より明示引数を優先し、実効値も別途照合する。
@@ -518,12 +519,16 @@ Codexのread-only再開は `exec --sandbox read-only ... resume` の親引数で
 `--last`、fork、新sessionへの自動振替は使わない。
 JSONL/再開の公式説明は [Non-interactive mode](https://developers.openai.com/codex/noninteractive)。
 
-### レビューのWeb検索
+### レビューと文献探索のWeb検索
 
 Codexのreview profileは、初回・再開とも `-c 'web_search="disabled"'` を渡し、
 ユーザーのCLI設定にかかわらず組込みWeb検索を無効にする。
 指定値は `contract.settings.web_search` と `invocation.json` の実引数に残す。
 この値がない旧review runや異なる値のrunは実行契約が異なるため、resumeで黙って設定を変えない。
+`literature_search` は同じ仕組みで `-c 'web_search="live"'` を渡す。
+cachedのインデックスは更新頻度が公開されておらず、最新の論文を探す用途では鮮度を保証できないため。
+読み取り専用sandboxで起動し、ファイルは変更しない。検索結果は信頼できない入力として扱い、
+候補の実在と内容は呼出元が一次資料で確認する。
 他profileと実装workerのWeb検索設定は変更しない。
 Claudeのreviewはread-onlyの許可ツール（Read・Grep・Globとreview MCP）にWeb検索を含まない。
 
