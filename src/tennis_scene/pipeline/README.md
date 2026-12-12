@@ -314,7 +314,7 @@ GVHMRパラメータ＋3D関節 → body_placement → scene_assembly → event_
 標準の既定は `people_models.detector=rfdetr-l` と `people_models.pose=rtmpose-x` です。
 両モデルは既定で TensorRT FP16 を使います。エンジンの準備と PyTorch の選択方法は [TensorRT FP16](#tensorrt-fp16) を参照してください。
 [重みの取得と環境の導入](../../submodules/README.md#rf-detr-l-と-rtmpose-x-の重みの取得)を参照してください。
-後段の選手ID・三角測量・3D配置の品質は未確認です。固定7本で比較します。
+後段の選手ID・三角測量・3D配置の品質と、E2E の速度は未確認です。
 
 従来の組合せは `people_models.detector=dino` と `people_models.pose=vitpose-h` で選べます。
 DINO は COCO Swin-L の全画面、score ≥ 0.30、入力800/1333です。#937 の選手検出重みを使う場合は
