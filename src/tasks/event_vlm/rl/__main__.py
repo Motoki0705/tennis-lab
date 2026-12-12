@@ -18,6 +18,7 @@ from src.utils.configuration import (
 )
 from src.utils.paths import PROJECT_ROOT
 
+from . import m2_5120_meiji
 from .config import GrpoConfig
 from .model import merge_rl_adapter
 from .rollout_vllm import generate_round_rollouts_vllm
@@ -149,6 +150,15 @@ PATH_BOUNDARY = NonHydraPathBoundary(
             PathDirection.OUTPUT,
             PathKind.DIRECTORY,
             required=False,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "assets",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            required=False,
+            must_exist=True,
             allow_role_root=True,
         ),
     ),
@@ -299,6 +309,21 @@ def _build_parser() -> argparse.ArgumentParser:
         "--round-index", type=int, help="Expected latest completed round (zero-based)"
     )
 
+    experiment = sub.add_parser(
+        "meiji-4451", help="Prepare, restore or verify the 5120-token GRPO run."
+    )
+    stages = experiment.add_subparsers(dest="stage", required=True)
+    preparation = stages.add_parser("prepare")
+    preparation.add_argument("--assets", type=_project_path, required=True)
+    preparation.add_argument("--output", type=_project_path, required=True)
+    restoration = stages.add_parser("restore")
+    restoration.add_argument("--remote-dir", required=True)
+    restoration.add_argument("--output", type=_project_path, required=True)
+    verification = stages.add_parser("verify")
+    verification.add_argument("--output", type=_project_path, required=True)
+    verification.add_argument("--mode", choices=("pilot", "train"), required=True)
+    verification.add_argument("--cache", type=_project_path, required=True)
+
     return parser
 
 
@@ -380,6 +405,17 @@ def main(argv: list[str] | None = None) -> None:
             round_index=args.round_index,
         )
         print(json.dumps(state, ensure_ascii=False))
+        return
+
+    if args.command == "meiji-4451":
+        destination = paths.declared("output").path
+        if args.stage == "prepare":
+            receipt = m2_5120_meiji.prepare(paths.declared("assets").path, destination)
+            print(json.dumps(receipt, ensure_ascii=False))
+        elif args.stage == "restore":
+            m2_5120_meiji.restore(args.remote_dir, destination)
+        else:
+            m2_5120_meiji.verify(destination, args.mode, paths.declared("cache").path)
         return
 
     if args.command == "plan-round":

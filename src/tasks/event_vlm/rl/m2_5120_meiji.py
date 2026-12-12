@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import json
 import os
 import re
@@ -39,7 +38,7 @@ BASE_DIRECTORY_SHA256 = (
 )
 
 
-def prepare(assets: Path, bundle: Path, output: Path) -> None:
+def prepare(assets: Path, bundle: Path) -> dict[str, Any]:
     prepared = assets / "inputs/m2-mixed-3696-prepared"
     db_qa = assets / "inputs/mixed-3696"
     manifest = read_pinned_json(prepared / "tool_call/manifest.json", PREPARED_SHA256)
@@ -67,20 +66,17 @@ def prepare(assets: Path, bundle: Path, output: Path) -> None:
         DB_QA_V1_SHA256,
         bundle,
     )
-    write_json_atomic(
-        output,
-        {
-            "schema_version": 1,
-            "train_counts": dict(counts),
-            "prepared_sha256": PREPARED_SHA256,
-            "a1_manifest_sha256": A1_SHA256,
-            "db_qa_jsonl_sha256": manifest["db_qa_jsonl_sha256"],
-            "db_qa_v1_bundle_sha256": DB_QA_V1_SHA256,
-            "db_qa_v2_bundle_sha256": receipt["manifest_sha256"],
-            "db_qa_unique_variants": receipt["unique_variants"],
-            "base_model_directory_sha256": BASE_DIRECTORY_SHA256,
-        },
-    )
+    return {
+        "schema_version": 1,
+        "train_counts": dict(counts),
+        "prepared_sha256": PREPARED_SHA256,
+        "a1_manifest_sha256": A1_SHA256,
+        "db_qa_jsonl_sha256": manifest["db_qa_jsonl_sha256"],
+        "db_qa_v1_bundle_sha256": DB_QA_V1_SHA256,
+        "db_qa_v2_bundle_sha256": receipt["manifest_sha256"],
+        "db_qa_unique_variants": receipt["unique_variants"],
+        "base_model_directory_sha256": BASE_DIRECTORY_SHA256,
+    }
 
 
 def _checkpoint_name(state: dict[str, Any]) -> str:
@@ -218,30 +214,3 @@ def verify(output: Path, mode: str, cache: Path) -> None:
             merged_parameters_loaded=sum(p.numel() for p in model.parameters()),
         )
     write_json_atomic(output / "load_verification.json", verification)
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    commands = parser.add_subparsers(dest="command", required=True)
-    preparation = commands.add_parser("prepare")
-    preparation.add_argument("assets", type=Path)
-    preparation.add_argument("bundle", type=Path)
-    preparation.add_argument("receipt", type=Path)
-    restoration = commands.add_parser("restore")
-    restoration.add_argument("remote")
-    restoration.add_argument("output", type=Path)
-    verification = commands.add_parser("verify")
-    verification.add_argument("output", type=Path)
-    verification.add_argument("mode", choices=("pilot", "train"))
-    verification.add_argument("cache", type=Path)
-    args = parser.parse_args()
-    if args.command == "prepare":
-        prepare(args.assets, args.bundle, args.receipt)
-    elif args.command == "restore":
-        restore(args.remote, args.output)
-    else:
-        verify(args.output, args.mode, args.cache)
-
-
-if __name__ == "__main__":
-    main()

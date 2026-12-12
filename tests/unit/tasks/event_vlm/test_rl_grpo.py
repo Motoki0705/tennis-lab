@@ -39,7 +39,6 @@ from src.tasks.event_vlm.rl.grpo import (
     score_rollout_candidates,
     summarize_zero_var_metrics,
 )
-from src.tasks.event_vlm.rl.m2_5120_meiji import restore
 from src.tasks.event_vlm.rl.model import resolve_base_model_path
 from src.tasks.event_vlm.rl.rewards import (
     RewardTarget,
@@ -1452,7 +1451,9 @@ def test_sync_drive_retries_verified_checkpoint_without_training(
     monkeypatch.setattr(RcloneArtifactStore, "fetch_file", fake_fetch)
     resumed = run.parent / "restored"
     resumed.mkdir()
-    restore(remote, resumed)
+    rl_cli.main(
+        ["meiji-4451", "restore", "--remote-dir", remote, "--output", str(resumed)]
+    )
     assert read_jsonl(resumed / ROUND_METRICS) == metrics
     new_plan = round_files.plan(resumed)
     assert new_plan["step_start"] == synced["latest_step"]

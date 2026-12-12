@@ -42,9 +42,11 @@ vllm_python() {
     PYTHONPATH="$source_tree" "$assets/vllm-venv/bin/python" -u "$@"
 }
 
-train_python -m src.tasks.event_vlm.rl.m2_5120_meiji prepare "$assets" "$bundle" "$pins"
+train_python -m src.tasks.event_vlm.rl meiji-4451 prepare \
+    --assets "$assets" --output "$bundle" > "$pins"
 if [[ -n "$previous" ]]; then
-    train_python -m src.tasks.event_vlm.rl.m2_5120_meiji restore "$previous" "$output"
+    train_python -m src.tasks.event_vlm.rl meiji-4451 restore \
+        --remote-dir "$previous" --output "$output"
 fi
 common=(
     --config "$config"
@@ -91,4 +93,5 @@ if [[ "$mode" == train ]]; then
             --run-dir "$output" --remote-dir "$TENNIS_MEIJI_IA_DRIVE_OUTPUTS"
     fi
 fi
-train_python -m src.tasks.event_vlm.rl.m2_5120_meiji verify "$output" "$mode" "$hf_cache"
+train_python -m src.tasks.event_vlm.rl meiji-4451 verify \
+    --output "$output" --mode "$mode" --cache "$hf_cache"
