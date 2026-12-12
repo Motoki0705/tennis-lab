@@ -73,6 +73,7 @@ from src.tennis_scene.analytics.shot_analysis import (
     shot_conditions,
 )
 from src.tennis_scene.analytics.shot_outcomes import (
+    GEOMETRY_OUTCOME_CONFLICT,
     practical_contact_sources,
     practical_landing,
     practical_shot_outcome,
@@ -1484,7 +1485,7 @@ def _shot_population_gt(
 
 
 def _shot_inputs(shot: Contact, metric_id: str, filters: Row) -> tuple[EstimatedInput, ...]:
-    inputs = shot.estimates
+    inputs: tuple[EstimatedInput, ...] = shot.estimates
     if shot.geometry_inputs:
         inputs = (*inputs, *(item for axis in filters.get("bins", {}) for item in shot.geometry_inputs.get(axis, ())))
         if metric_id.startswith("conditional.landing_"):
@@ -1542,9 +1543,11 @@ def _shot_sample(
             assert reading is not None
             sample = _ledger_shot_result(metric_id, shot, filters, sample, reading)
     sample = sample.with_estimates(*_shot_inputs(shot, metric_id, filters))
-    if sample.geometry_line_call is not None:
+    # A conflict uses both inputs even though neither result enters the denominator.
+    conflict = sample.reason == GEOMETRY_OUTCOME_CONFLICT
+    if sample.geometry_line_call is not None or conflict:
         sample = sample.with_estimates(*shot.geometry_inputs.get("line", ()))
-    if sample.route is not None and sample.route in shot.immediate_routes:
+    if conflict or (sample.route is not None and sample.route in shot.immediate_routes):
         sample = sample.with_estimates(*shot.immediate_estimates)
     if metric_id in SHOT_ANALYSIS_METRICS and "zone" in filters["bins"] and (
         sample.numerator_ids is not None or sample.reason == OUTCOME_DEPENDENT_CONFIRMATION

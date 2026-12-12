@@ -110,6 +110,32 @@ def test_boundary_decisions_change_only_dependent_cells_and_leave_saved_geometry
     assert _cell(strict, "conditional.landing_out_rate", landing_lane="right").unknown_by_reason == {"boundary_spanned": 1}
 
 
+def test_held_miss_keeps_the_estimated_call_and_reply_that_disagree() -> None:
+    fixture = MatchFixture()
+    point = fixture.point(fixture.clip(), score_source="projects_json")
+    shot = fixture.event(point, 10, "groundstroke_forehand", -1)
+    reply = fixture.event(point, 30, "volley_backhand", 1, status="probable")
+    fixture.attribute_to(shot, "A")
+    fixture.attribute_to(reply, "B")
+    fixture.geometry(
+        shot, landing_source_kind="observed", landing_missing_reason=None, landing_result="uncertain",
+        quality_json={"landing_region": "opponent_half", "line_call_nominal": "out_long"},
+    )
+    policy = InputPolicy.for_mode("gt", best_estimate=True)
+    _, cells = aggregate_statistics(
+        fixture.tables, input_policy=policy, generation="test", ledger=fixture.ledger(policy),
+    )
+    miss = _cell(cells, "shot.miss_rate", stroke="forehand")
+    assert miss.unknown_by_reason == {"geometry_conflicts_with_shot_outcome": 1}
+    assert miss.record.denominator == 0 and miss.record.value is None
+    inputs = miss.record.filters["confirmation_evidence"]["estimated_inputs"]
+    assert {(item["row_id"], item["reason"], item["rule"]) for item in inputs} == {
+        (1, "geometry_line_call_uncertain", "call_at_center"),
+        (reply["id"], "contact_not_certain", "count_annotated_shot"),
+    }
+    assert not _reasons(_cell(cells, "shot.mean_speed", stroke="forehand"))
+
+
 def test_landing_side_uses_the_signed_center_even_within_one_ball_radius() -> None:
     row = {
         "id": 73, "bins_json": {}, "landing_source_kind": "observed", "landing_result": "in",
