@@ -1,5 +1,8 @@
 # Ball Detection のデータセット体系
 
+Web・TrackNet・Meiji の独立 dataset の保存形式、読込、検証は
+[出自別ボールデータ](datasets/README.md)を参照してください。
+
 学習・評価・レビューの現行入力は、`data/ball_detection/<version>` の統一ball frame storeです。
 増分公開されたversionではcomponentを分け、`data/ball_detection/<version>/frames/`を開きます。
 snapshotの公開・導入・復旧は[増分公開API](../generate_dataset/frame_store/publishing/README.md)を参照してください。
