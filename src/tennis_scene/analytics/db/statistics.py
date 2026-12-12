@@ -239,6 +239,8 @@ def _fingerprint(
         {
             "version": version,
             "input_policy": policy.to_record(),
+            **({"sequence_estimation": "minimum_rejection_path.v1"}
+               if policy.mode == ANNOTATED_SEQUENCE and policy.best_estimate else {}),
             **({"fact_policy_sha256": fact_policy_sha256} if fact_policy_sha256 is not None else {}),
             "definitions": {} if positioning_input else {
                 key: definition.definition_version
@@ -393,6 +395,9 @@ def _point_result(point: PointFacts) -> Row:
     sequence = point.row["score_source"] == MATCH_SEQUENCE_SOURCE
     return {
         "point_id": point.id,
+        **({"estimated_inputs": estimate_records(
+            item for inputs in point.play_inputs.values() for item in inputs
+        )} if point.play_inputs else {}),
         "coverage_estimates": estimate_records(point.coverage_estimates),
         "score_status": point.row["score_status"],
         "score_source": point.row["score_source"],
@@ -457,6 +462,7 @@ def _contact_result(
         "ball_event_id": contact.id,
         "estimated_inputs": estimate_records((
             *contact.estimates, *contact.role_estimates, *contact.immediate_estimates, *contact.line_estimates,
+            *(item for view in contact.views for item in view.number_estimates),
         )),
         "point_id": contact.point_id,
         "shot_role": contact.role,

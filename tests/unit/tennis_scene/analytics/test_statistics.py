@@ -39,6 +39,7 @@ from src.tennis_scene.analytics.point_outcome.score_candidates import (
     ScoreTransition,
 )
 from src.tennis_scene.analytics.point_outcome.sequence.selection import (
+    first_minimum_path,
     most_likely_transitions,
 )
 from src.tennis_scene.analytics.shot_analysis import CONTACT_ZONE_VERSION
@@ -1481,6 +1482,15 @@ def test_saved_sequence_prediction_uses_a_connected_weighted_path() -> None:
     # The most plausible first edge alone would take us through a costlier repair.
     # The cheaper two-edge path that rejects an observation is outside DP support.
     assert [row["id"] for row in most_likely_transitions(list(reversed(rows)))] == [2, 4]
+
+    # Best-estimate statistics break ties on the minimum-rejection support
+    # in projection order, even when a different path has higher weight.
+    indices = {5: 0, 1: 1, 2: 2, 4: 3, 3: 4, 6: 5}
+    for ordering in (rows, list(reversed(rows))):
+        assert [row["id"] for row in first_minimum_path(ordering, indices)] == [1, 3]
+    # The smallest option at the opening now costs a rejection one layer later.
+    rows[2] = edge(3, 1, 1, 3, rejected=1)
+    assert [row["id"] for row in first_minimum_path(rows, indices)] == [2, 4]
 
 
 def test_split_statistics_keep_point_opportunities_and_require_complete_games() -> None:

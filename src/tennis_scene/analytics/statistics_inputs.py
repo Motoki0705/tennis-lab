@@ -17,6 +17,7 @@ from src.tennis_scene.analytics.facts.readings import (
     read_view,
 )
 from src.tennis_scene.analytics.facts.reviewed_teams import opening_team_reading
+from src.tennis_scene.analytics.facts.sequence_path import SelectedPoint
 from src.tennis_scene.analytics.facts.statistics_reading import StatisticsReading
 from src.tennis_scene.analytics.geometry import (
     SERVE_SUBTYPES,
@@ -84,6 +85,8 @@ from src.tennis_scene.analytics.statistics_outcomes import (
     bind_point,
     unassigned_shot,
 )
+from src.tennis_scene.analytics.statistics_path import StatisticsPath, point_on_path
+from src.tennis_scene.analytics.statistics_play import estimate_play
 from src.tennis_scene.analytics.statistics_serves import (
     gt_released_context_hold,
     serve_context_hold,
@@ -323,6 +326,11 @@ class CanonicalPoint:
     score_hold_reason: str | None = None
     sequence: Row | None = None
     sequence_candidates: tuple[int, ...] = ()
+    selected: SelectedPoint | None = None
+    path_inputs: dict[str, EstimatedInput] = field(default_factory=dict)
+
+    def path_estimates(self, *fields: str) -> tuple[EstimatedInput, ...]:
+        return tuple(self.path_inputs[name] for name in fields if name in self.path_inputs)
 
     @property
     def id(self) -> int | None:
@@ -430,6 +438,7 @@ class StatisticsInput:
     best_estimate: bool = False
     inactive_intervals: tuple[EstimatedInput, ...] = ()
     inactive_contacts: dict[tuple[int, str], EstimatedInput] = field(default_factory=dict)
+    sequence_path: StatisticsPath | None = None
 
 
 def _clip_key(clip: Row) -> tuple[float, float, str]:
@@ -700,6 +709,11 @@ def _canonical(
         for point in local
     ):
         legal = []
+    if not legal:
+        legal = [
+            attempt for point in local if point.estimated_legal_serve is not None
+            for attempt in point.attempts if attempt["id"] == point.estimated_legal_serve
+        ]
     if legal:
         legal.sort(
             key=lambda attempt: (
@@ -795,10 +809,15 @@ def statistics_input(
         for row in tables.get("court_net_profiles", ())
     }
     event_rows = tables["ball_events"]
+    path = None
+    path_inputs: dict[int, dict[str, EstimatedInput]] = {}
     outside: dict[int, EstimatedInput] = {}
     inactive_intervals: list[EstimatedInput] = []
     if best_estimate:
         assert input_policy is not None
+        if input_policy.mode == ANNOTATED_SEQUENCE:
+            path = StatisticsPath.select(tables)
+            event_rows = path.assign(event_rows)
         if "annotation" in input_policy.sources["events"] and any(
             "inactive_ball_intervals" not in clip["metadata_json"] for clip in clips.values()
         ):
@@ -905,6 +924,8 @@ def statistics_input(
             if reading is not None:
                 label_id = reviewed_by_clip[point["clip_id"]]["id"] if reviewed else None
                 point = reading.point(point, label_id)
+            if path is not None and (selected := path.by_point.get(point["id"])) is not None:
+                point, path_inputs[point["id"]] = point_on_path(point, selected, ordered, reader)
             bound = bind_point(
                 point,
                 clip,
@@ -937,6 +958,11 @@ def statistics_input(
                     or (len(in_clip) == 1 and not shot.event["adopted"])
                 ),
             )
+            if path is not None and point["id"] in path.by_point:
+                bound = estimate_play(bound, diagnostic_geometry)
+                support = path_inputs[point["id"]]
+                if support:
+                    bound = replace(bound, play_inputs={**bound.play_inputs, "path": tuple(support.values())})
             linked_ids.update(shot.id for shot in bound.shots)
             key = point["match_point_key"]
             identity = (
@@ -968,6 +994,12 @@ def statistics_input(
         )
         for key, local in groups.items()
     ]
+    if path is not None:
+        canonical = [
+            replace(point, selected=path.by_point[point.id], path_inputs=path_inputs[point.id])
+            if point.id is not None and point.id in path.by_point else point
+            for point in canonical
+        ]
     canonical.extend(placeholders)
     canonical.extend(
         CanonicalPoint(
@@ -991,6 +1023,7 @@ def statistics_input(
         for source_id in option["evidence"]["source_event_ids"]
     }
     orphans: dict[int, list[Contact]] = {}
+    selected_clips = {pick.option["clip_id"] for pick in path.by_point.values()} if path is not None else set()
     for event in event_rows:
         if event["kind"] == "shot" and event["id"] not in linked_ids:
             shot = unassigned_shot(event, reader.shot(event))
@@ -1012,7 +1045,10 @@ def statistics_input(
                 best_estimate=best_estimate,
             )
             contacts.append(contact)
-            orphans.setdefault(event["clip_id"], []).append(contact)
+            # Keep excluded annotations in the contact audit. They cannot form
+            # an additional point alongside the selected scoring path.
+            if event["clip_id"] not in selected_clips or contact.exclusion is None:
+                orphans.setdefault(event["clip_id"], []).append(contact)
     orphan_groups = tuple(
         CanonicalPoint((), None, clip_id, "point_assignment_unknown", tuple(shots))
         for clip_id, shots in sorted(orphans.items())
@@ -1039,6 +1075,7 @@ def statistics_input(
         tuple(inactive_intervals),
         {(event["clip_id"], event["source_event_id"]): outside[event["id"]]
          for event in tables["ball_events"] if event["id"] in outside},
+        path,
     )
 
 

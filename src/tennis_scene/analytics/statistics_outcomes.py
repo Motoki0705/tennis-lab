@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from src.tennis_scene.analytics.events import statistically_eligible
@@ -63,6 +63,7 @@ class ShotFacts:
     role_outcome_gt: GtRef | None = None
     role_estimates: tuple[EstimatedInput, ...] = ()
     immediate_estimates: tuple[EstimatedInput, ...] = ()
+    number_estimates: tuple[EstimatedInput, ...] = ()
 
     @property
     def id(self) -> int:
@@ -114,6 +115,8 @@ class PointFacts:
     coverage_estimates: tuple[EstimatedInput, ...] = ()
     rally_estimates: tuple[EstimatedInput, ...] = ()
     ace_estimates: tuple[EstimatedInput, ...] = ()
+    estimated_legal_serve: int | None = None
+    play_inputs: dict[str, tuple[EstimatedInput, ...]] = field(default_factory=dict)
 
     @property
     def id(self) -> int:

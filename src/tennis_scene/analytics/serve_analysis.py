@@ -186,9 +186,13 @@ def _sequence_score(point: CanonicalPoint, reading: StatisticsReading | None) ->
         ("score_before", FactKind.SCORE_BEFORE),
     ):
         value = point.sequence["facts"][name]["confirmed"]
+        if name in point.path_inputs:
+            estimates[name] = point.path_inputs[name]
+            values[name] = estimates[name].value
+            continue
         table, row_id = "match_sequence_points", point.sequence["id"]
         source_field = f"facts/{name}/confirmed"
-        if value is None and reading is not None:
+        if value is None and point.selected is None and reading is not None:
             record = reading.fact(kind, "points", point.id)
             if record is not None and record.prediction is not None:
                 source = record.prediction.source

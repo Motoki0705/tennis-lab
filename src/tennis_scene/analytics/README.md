@@ -290,8 +290,8 @@ the evidence rows stay intact.
 
 - Count adopted probable and uncertain in-point shots. Serve analysis admits probable
   serves. For point contact coverage, ignore annotation gaps and admit probable and
-  uncertain labeled contacts. Missing bounds, truncation and unknown event kinds
-  still require evidence.
+  uncertain labeled contacts. Truncation and unknown event kinds still require
+  evidence.
 - Ingest stores half-open `inactive_ball_intervals` from the published scene when
   every camera reports `no_active_ball`. Best estimates treat those frames as outside
   play with no contact, including in the serve options used for sequence rates.
@@ -304,9 +304,27 @@ the evidence rows stay intact.
   `match-build` in a fresh output directory. The older context remains intact.
 - Use an observed S4 call for a missing landing decision. An inconclusive S4 call
   keeps its geometry reason. Serve conditions use the match sequence's server,
-  winner and pre-point score when human scores are unavailable. The existing ledger
-  prediction selects among ambiguous sequence values. Forced and unforced error
-  metrics exclude points without a reviewed assessment.
+  winner and pre-point score when human scores are unavailable. Forced and
+  unforced error metrics exclude points without a reviewed assessment.
+
+For `annotated_sequence`, [path selection](statistics_path.py) uses a single
+complete path with the fewest rejected observations. At each step, ties on
+that support use the lowest option index, then the before state, after state
+and stop layer. The point, service, score and game populations use that same
+path. Adopted contacts can join a point through the option's source event IDs.
+Missing interval endpoints use the first and last in-point annotations.
+An excluded annotation outside the selected points stays in the contact audit.
+
+[Play estimates](statistics_play.py) use contact order for shot roles and
+continuations. A last shot needs a geometry call for its immediate result.
+Serve attempts use their order, skipping lets, and service-box geometry supplies
+missing results. When a legal attempt is unclear, the last serve can start the
+return and rally populations without supplying a service-box decision. An
+absent return contact implies an ace unless the point ended in a double fault.
+Rally counts include the terminal error contact and completed shots exclude it.
+Unresolved shot credit and player loss use the last annotated contact.
+The rate confirmation policies still govern which inferred outcomes contribute
+to bounds. Regenerate earlier best-estimate snapshots in a fresh output directory.
 
 To add a rule, check `input_policy.best_estimate` (or `data.best_estimate` after
 binding). Attach each substituted field to the [Sample](statistics.py) that uses it

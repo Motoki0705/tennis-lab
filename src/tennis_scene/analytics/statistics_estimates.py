@@ -37,10 +37,12 @@ def estimate_records(estimates: Iterable[EstimatedInput]) -> list[Row]:
 
 
 def contact_estimates(event: Row) -> tuple[EstimatedInput, ...]:
+    assignment = event.get("assignment_estimate")
+    inputs = (assignment,) if assignment is not None else ()
     status = event.get("estimated_from_status")
     if status is None:
-        return ()
-    return (EstimatedInput("ball_events", event["id"], "contact", "contact_not_certain",
+        return inputs
+    return (*inputs, EstimatedInput("ball_events", event["id"], "contact", "contact_not_certain",
                            "count_annotated_shot", {"kind": "shot", "status": status}),)
 
 

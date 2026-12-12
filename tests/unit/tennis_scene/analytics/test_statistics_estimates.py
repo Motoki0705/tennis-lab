@@ -200,7 +200,8 @@ def test_sequence_serve_candidates_do_not_reintroduce_an_inactive_first_serve() 
     }]
     fixture.tables["match_sequence_transitions"] = [{
         "id": 3, "option_id": 2, "clip_id": clip["id"], "facts": facts,
-        "stop_layer": 1, "after_state": 1,
+        "start_layer": 0, "before_state": 0, "stop_layer": 1, "after_state": 1,
+        "evidence": {"cost": {"shared": []}},
     }]
     policy = InputPolicy.for_mode("annotated_sequence", oracle=False, sequence_identity="match_default")
     data, best = aggregate_statistics(fixture.tables, generation="best", input_policy=replace(policy, best_estimate=True))
