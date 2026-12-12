@@ -387,6 +387,9 @@ def test_read_api_uses_saved_generation_and_resolves_ends(
         point_view = client.get(route, params={"view": "points"}).raise_for_status().json()
         assert point_view["points"] == detail["points"]
         assert point_view["metricDefinitions"] == point_view["metrics"] == []
+        for view in (detail, overview, court, point_view):
+            assert view["source"]["estimationMode"] == "strict"
+            assert view["bestEstimateAvailable"] is False
         assert client.get(route, params={"view": "unknown"}).status_code == 422
         assert client.get("/v0/matches").json() == [
             {
@@ -394,6 +397,7 @@ def test_read_api_uses_saved_generation_and_resolves_ends(
                 for key, value in detail.items()
                 if key
                 not in {
+                    "bestEstimateAvailable",
                     "metricDefinitions",
                     "metrics",
                     "insights",
