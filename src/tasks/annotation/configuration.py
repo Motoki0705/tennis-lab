@@ -229,7 +229,7 @@ def configure(layout: AnnotationLayout, data: Configuration) -> ArtifactRef:
                 policy = read_document(
                     layout, product.generation_policy, BallPublicationPolicy
                 )
-                if policy.image_storage != "jpeg" or policy.jpeg_quality != 90:
+                if policy.jpeg_quality != 90:
                     raise ValueError(
                         "JPEG preparation requires unchanged Q90 JPEG publication"
                     )

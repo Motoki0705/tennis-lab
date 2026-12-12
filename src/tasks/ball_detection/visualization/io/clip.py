@@ -1,6 +1,6 @@
 """Clip IO helpers for ball-detection visualization.
 
-Loads a clip from the versioned ball frame store into the preprocessed tensors
+Loads a clip from the selected ball dataset into the preprocessed tensors
 consumed by inference and the original RGB frames used for rendering.
 """
 
@@ -17,7 +17,7 @@ import torch
 from src.tasks.ball_detection.data.augmentation.spatial import (
     normalize_tensor_images_imagenet,
 )
-from src.tasks.ball_detection.data.store import BallFrameStore
+from src.tasks.ball_detection.data.datasets.reader import open_dataset
 
 
 @dataclass(frozen=True)
@@ -32,7 +32,7 @@ class ClipSequence:
 
 def load_clip_sequence(
     *,
-    store_dir: Path,
+    dataset_dir: Path,
     clip_id: str,
     sequence_length: int,
     image_size_hw: tuple[int, int],
@@ -46,7 +46,7 @@ def load_clip_sequence(
     """Load and preprocess a stored clip for visualization.
 
     Args:
-        store_dir: Absolute path of a ball frame store version.
+        dataset_dir: Absolute path of a source dataset.
         clip_id: Exact clip_id from its metadata.
         sequence_length: Model temporal window length (``model.num_frames``).
         image_size_hw: Target ``(height, width)`` for model images.
@@ -66,14 +66,15 @@ def load_clip_sequence(
         raise ValueError("render_width must be positive when set")
     if start_frame < 0:
         raise ValueError("start_frame must be nonnegative")
-    store = BallFrameStore(store_dir)
-    clip = store.clip_by_id(clip_id)
+    store = open_dataset(dataset_dir)
+    clip = store.metadata(clip_id)
     source_fps = float(Fraction(clip.fps))
     if not isfinite(source_fps) or source_fps <= 0:
         raise ValueError(f"Clip {clip_id} has invalid source fps: {clip.fps}")
     if max_frames is not None and max_frames <= 0:
         raise ValueError("max_frames must be positive")
-    rows = store.clip_rows(clip)
+    camera = store.read_clip(clip_id)
+    rows = range(len(camera))
     if start_frame >= len(rows):
         raise ValueError(f"start_frame {start_frame} is outside clip {clip_id} ({len(rows)} frames)")
     rows = rows[start_frame:]
@@ -88,7 +89,7 @@ def load_clip_sequence(
     frame_names: list[str] = []
 
     for row in rows:
-        frame_rgb = cv2.cvtColor(store.read_bgr(int(row)), cv2.COLOR_BGR2RGB)
+        frame_rgb = cv2.cvtColor(camera[row].image.read_bgr(), cv2.COLOR_BGR2RGB)
         resized_rgb = cv2.resize(
             frame_rgb,
             (image_width, image_height),
@@ -112,7 +113,7 @@ def load_clip_sequence(
         )
         model_frames.append(model_frame)
 
-        frame_names.append(store.frame_key(int(row)))
+        frame_names.append(f"{clip_id}:{row}")
 
     model_images = torch.stack(model_frames, dim=0)
     if normalize_imagenet:

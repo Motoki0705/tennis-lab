@@ -1,26 +1,25 @@
-"""Compile a sealed review into store labels, retaining the original evidence."""
+"""Resolve a sealed campaign review into native Web observations."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from fractions import Fraction
+from pathlib import Path
 
 import numpy as np
-from numpy.typing import NDArray
 
 from src.tasks.ball_detection.annotation.review.adapter import BallReviewAdapter
+from src.tasks.ball_detection.annotation.review.contracts import BallLabels
 from src.tasks.ball_detection.annotation.review.contracts import (
-    BallLabels,
-    BallTeacherMask,
+    BallObservation as Decision,
 )
-from src.tasks.ball_detection.annotation.video import VideoBallAnnotation
-from src.tasks.ball_detection.generate_dataset.frame_store.clip import (
-    BallInstance,
-    ClipLabels,
-    ClipSpec,
-    SourceFrame,
-    VideoFrames,
+from src.tasks.ball_detection.data.datasets.contracts import (
+    BallObservation,
+    WebClip,
+    WebFrame,
+    clip_paths,
 )
+from src.tasks.ball_detection.data.datasets.writer import DatasetWriter
 from src.tasks.base.annotation.artifacts import read_document, verify_reference
 from src.tasks.base.annotation.contracts import (
     AdoptionReceipt,
@@ -28,20 +27,99 @@ from src.tasks.base.annotation.contracts import (
     ClipManifest,
 )
 from src.tasks.base.annotation.editing import ReviewContext, Revision, RevisionStore
-from src.tasks.base.annotation.jpeg_media import JpegArchive
+from src.tasks.base.annotation.media import check_clip, decode_clip
 from src.tasks.base.annotation.paths import AnnotationLayout
 
 
 @dataclass(frozen=True)
 class PublicationClip:
-    """Compiled native clip from a sealed review or a completed original v3."""
-
-    evidence: ArtifactRef
+    manifest: ClipManifest
     source_id: str
-    spec: ClipSpec
-    heatmap: NDArray[np.uint8]
-    coordinate: NDArray[np.uint8]
-    annotation: VideoBallAnnotation | None = None
+    metadata: WebClip
+    rows: tuple[WebFrame, ...]
+    path: Path
+
+    def write(self, writer: DatasetWriter) -> None:
+        manifest = self.manifest
+        check_clip(self.path, manifest)
+        if manifest.jpeg is not None:
+            frames = manifest.jpeg.frames
+            digest = writer.link_clip(
+                self.metadata,
+                self.rows,
+                self.path,
+                np.asarray([frame.offset for frame in frames], dtype="<i8"),
+                np.asarray([frame.length for frame in frames], dtype="<i8"),
+            )
+            if digest != manifest.media.digest:
+                raise ValueError("Prepared JPEG archive changed during publication")
+        else:
+            decoded = decode_clip(self.path, manifest, 0, len(self.rows))
+            writer.encode_clip(
+                self.metadata,
+                (
+                    (row, frame.to_ndarray(format="bgr24"))
+                    for row, frame in zip(self.rows, decoded, strict=True)
+                ),
+            )
+
+
+def web_metadata(
+    manifest: ClipManifest,
+    annotation: ArtifactRef,
+    source_id: str,
+    recording: str,
+    title: str,
+    *,
+    camera: str | None = None,
+    source_frames: int | None = None,
+) -> WebClip:
+    name = f"{source_id if camera else recording}__{manifest.clip_id}"
+    clip_id = f"chat_annotation/{name}"
+    shard, index = clip_paths(clip_id)
+    return WebClip(
+        dataset="web",
+        clip_id=clip_id,
+        recording_id=recording,
+        camera_id=camera,
+        source_frame_count=source_frames,
+        source_id=source_id,
+        title=title,
+        annotation_status="completed",
+        annotation_issues=(),
+        frame_count=len(manifest.frames),
+        image_size=(manifest.width, manifest.height),
+        native_size=(manifest.width, manifest.height),
+        fps=str(Fraction(manifest.nominal_fps)),
+        time_base=str(Fraction(manifest.time_base)),
+        source_time_base=str(Fraction(manifest.time_base)),
+        shard=shard,
+        image_index=index,
+        annotation=f"annotations/{name}.jsonl",
+        annotation_sha256=annotation.digest,
+        media_sha256=manifest.media.digest,
+        source_media_sha256=manifest.source.media.digest,
+    )
+
+
+def _observation(item: Decision) -> BallObservation:
+    support = item.interpolation
+    return BallObservation(
+        track_id=item.track_id,
+        kind="observed"
+        if item.state == "visible"
+        else (
+            ("occlusion_estimated" if item.center is not None else "unresolved")
+            if item.state == "occluded"
+            else item.state
+        ),
+        xy_image=item.center,
+        xy_native=item.center,
+        occluded=item.state == "occluded",
+        reported_visibility=item.state,
+        confidence=None,
+        support_frames=None if support is None else (support.start, support.end),
+    )
 
 
 def load_adopted(
@@ -63,83 +141,34 @@ def load_adopted(
     manifest = read_document(layout, context.manifest, ClipManifest)
     adapter.validate_adoption(layout, context, manifest, receipt.revision, receipt)
     labels = read_document(layout, revision.payload, BallLabels)
-    mask = read_document(layout, receipt.teacher_mask, BallTeacherMask)
-    media_path = verify_reference(layout, manifest.media)
-    frames = []
-    for row in labels.frames:
-        balls = []
-        for observation in row.decision.observations:
-            kind = {
-                "visible": "observed",
-                "interpolated": "interpolated",
-                "occluded": "occlusion_estimated"
-                if observation.center is not None
-                else "unresolved",
-                "unresolved": "unresolved",
-                "out_of_frame": "out_of_frame",
-            }[observation.state]
-            balls.append(
-                BallInstance(
-                    observation.track_id,
-                    kind,
-                    observation.center,
-                    observation.state == "occluded",
-                )
-            )
-        # The store has one event column. Multiple event kinds remain in the
-        # immutable revision; never choose one arbitrarily or claim "none".
-        events = set(row.decision.boundaries).intersection({"hit", "bounce"})
-        event = next(iter(events)) if len(events) == 1 else "unlabeled"
-        frames.append(
-            SourceFrame(
-                pts=row.frame.clip_pts,
-                annotated=row.decision.reviewed,
-                is_target=row.target,
-                segment_break=bool(row.decision.boundaries),
-                event=event,
-                balls=tuple(balls),
-            )
+    rows = tuple(
+        WebFrame(
+            frame_index=row.frame.frame_index,
+            pts=row.frame.clip_pts,
+            source_frame_index=row.frame.source_frame_index,
+            source_pts=row.frame.source_pts,
+            is_target=row.target,
+            reviewed=row.decision.reviewed,
+            notes="\n".join(note.text for note in row.decision.notes),
+            break_before=bool(row.decision.boundaries),
+            boundaries=row.decision.boundaries,
+            presence=row.decision.presence,
+            balls=tuple(_observation(obs) for obs in row.decision.observations),
         )
-    packed = ClipLabels.from_frames(
-        frames, width=manifest.width, height=manifest.height
+        for row in labels.frames
     )
-    spec = ClipSpec(
-        clip_id=manifest.clip_id,
-        source="chat_annotation",
-        group_id=manifest.source.canonical_id,
-        camera_id=None,
-        width=manifest.width,
-        height=manifest.height,
-        time_base=Fraction(manifest.time_base),
-        fps=Fraction(manifest.nominal_fps),
-        has_events=any(f.event != "unlabeled" for f in frames),
-        annotation_path=layout.artifact_path(revision.payload),
-        annotation_sha256=revision.payload.digest,
-        media_sha256=manifest.media.digest,
-        media=JpegArchive(media_path, manifest.jpeg, manifest.width, manifest.height)
-        if manifest.jpeg is not None
-        else VideoFrames(
-            media_path,
-            tuple(f.clip_pts for f in manifest.frames),
-            Fraction(manifest.time_base),
-        ),
-        labels=packed,
-        provenance={
-            "adoption": reference.model_dump(mode="json"),
-            "manifest": context.manifest.model_dump(mode="json"),
-            "revision": receipt.revision.model_dump(mode="json"),
-            "labels": revision.payload.model_dump(mode="json"),
-            "teacher_mask": receipt.teacher_mask.model_dump(mode="json"),
-            "source_id": manifest.source.canonical_id,
-        },
+    source = manifest.source
+    metadata = web_metadata(
+        manifest,
+        revision.payload,
+        source.canonical_id,
+        source.video_id,
+        source.origin_url,
     )
     return PublicationClip(
-        reference,
-        manifest.source.canonical_id,
-        spec,
-        np.asarray(
-            [{"ignore": 0, "negative": 1, "positive": 2}[r.heatmap] for r in mask.rows],
-            np.uint8,
-        ),
-        np.asarray([int(r.coordinate_track is not None) for r in mask.rows], np.uint8),
+        manifest,
+        source.canonical_id,
+        metadata,
+        rows,
+        verify_reference(layout, manifest.media),
     )

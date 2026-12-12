@@ -8,7 +8,7 @@ from typing import Any
 
 import numpy as np
 
-from src.tasks.ball_detection.data.store import SHARDS_DIR, BallFrameStore, shard_name
+from src.tasks.ball_detection.data.datasets.reader import BallDataset
 from src.tasks.player_detection.annotation.pose.storage import digest
 
 
@@ -31,20 +31,17 @@ def file_stamp(path: Path) -> tuple[int, int, int, int]:
     return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns
 
 
-def validate_join(public: BallFrameStore, source: BallFrameStore, clip_id: str) -> None:
+def validate_join(public: BallDataset, source: BallDataset, clip_id: str) -> None:
     """Allow appended/reindexed stores, but never different pixels or time axes."""
-    current, original = public.clip_by_id(clip_id), source.clip_by_id(clip_id)
-    for key in ("width", "height", "frame_count", "time_base", "fps", "media_sha256"):
+    current, original = public.metadata(clip_id), source.metadata(clip_id)
+    for key in ("native_size", "image_size", "frame_count", "time_base", "fps", "media_sha256"):
         if getattr(current, key) != getattr(original, key):
             raise ValueError(f"Player/image clip identity differs: {key}")
-    a, b = public.clip_rows(current), source.clip_rows(original)
-    for key in ("frame_index", "pts", "offset", "length"):
-        if not np.array_equal(public.frames[key][a], source.frames[key][b]):
-            raise ValueError(f"Player/image frame correspondence differs: {key}")
-    paths = [
-        within(store.directory / SHARDS_DIR / shard_name(clip.index), store.directory)
-        for store, clip in ((public, current), (source, original))
-    ]
+    a, b = public.read_clip(clip_id),source.read_clip(clip_id)
+    for left,right in zip(a,b,strict=True):
+        if (left.frame_index,left.pts,left.image.offset,left.image.length)!=(right.frame_index,right.pts,right.image.offset,right.image.length):
+            raise ValueError("Player/image frame correspondence differs: frame/pts/range")
+    paths = [within(store.root/clip.shard,store.root) for store,clip in ((public,current),(source,original))]
     # Migrated shards are hard links. Independently copied stores need one SHA
     # comparison per cached clip, never image decoding on the playback path.
     if file_stamp(paths[0])[:2] != file_stamp(paths[1])[:2] and digest(
@@ -53,9 +50,9 @@ def validate_join(public: BallFrameStore, source: BallFrameStore, clip_id: str) 
         raise ValueError("Player poses belong to different JPEG images")
 
 
-def read_raw(root: Path, store: BallFrameStore, clip_id: str) -> dict[str, Any]:
+def read_raw(root: Path, store: BallDataset, clip_id: str) -> dict[str, Any]:
     record = read_object(within(root / "generation.json", root))
-    clip = store.clip_by_id(clip_id)
+    clip = store.metadata(clip_id)
     if (
         record.get("status") != "complete"
         or record.get("clip_id") != clip_id
@@ -69,7 +66,7 @@ def read_raw(root: Path, store: BallFrameStore, clip_id: str) -> dict[str, Any]:
         raise ValueError("Raw input checksum mismatch")
     source = read_object(input_path)
     shard = within(
-        store.directory / SHARDS_DIR / shard_name(clip.index), store.directory
+        store.root / clip.shard, store.root
     )
     if source.get("clip_id") != clip_id or source.get("shard_sha256") != digest(shard):
         raise ValueError("Raw tracking was generated from different JPEG images")
@@ -104,10 +101,10 @@ def read_raw(root: Path, store: BallFrameStore, clip_id: str) -> dict[str, Any]:
     for name in ("boxes", "keypoints"):
         if not np.isfinite(data[name]).all():
             raise ValueError(f"Nonfinite raw pose coordinates: {name}")
-    rows = store.clip_rows(clip)
+    rows = store.read_clip(clip_id).rows
     for name in ("frame_index", "pts"):
         if data[name].dtype.kind not in "iu" or not np.array_equal(
-            data[name], store.frames[name][rows]
+            data[name], [getattr(row,name) for row in rows]
         ):
             raise ValueError(f"Raw pose/frame time axes differ: {name}")
     detection_rows = data["detection_rows"]

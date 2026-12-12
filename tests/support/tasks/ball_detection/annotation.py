@@ -124,7 +124,7 @@ class Environment:
         *,
         publication_policy: Any = None,
         base_snapshot: ArtifactRef | None = None,
-        dataset_version: str = "fixture",
+        dataset_version: str | None = None,
         video_id: str = "fixture",
         campaign_id: str = "review",
         actor_attempt: str = "first",

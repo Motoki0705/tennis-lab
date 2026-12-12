@@ -6,7 +6,9 @@ import argparse
 import json
 from pathlib import Path
 
-from src.tasks.ball_detection.data.distribution import source_payloads
+from src.tasks.ball_detection.data.datasets.migration.distribution import (
+    source_payloads,
+)
 from src.tasks.ball_detection.data.windows.all_frame_preparation import (
     prepare_all_frame_training,
 )

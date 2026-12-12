@@ -16,7 +16,6 @@ from src.tasks.ball_detection.data.datasets.migration.legacy import (
 )
 from src.tasks.ball_detection.data.datasets.migration.match import (
     MatchInputs,
-    migrate_match,
 )
 from src.tasks.ball_detection.data.datasets.migration.verify import (
     compare_legacy,
@@ -25,6 +24,9 @@ from src.tasks.ball_detection.data.datasets.migration.verify import (
 from src.tasks.ball_detection.data.datasets.reader import BallDataset
 from src.tasks.ball_detection.data.datasets.writer import dataset_writer
 from src.tasks.ball_detection.data.store import BallFrameStore
+from src.tasks.ball_detection.generate_dataset.frame_store.sources.recording import (
+    write_match,
+)
 from src.utils.configuration import (
     BoundaryPathField,
     NonHydraPathBoundary,
@@ -160,7 +162,7 @@ def _migrate(args: argparse.Namespace) -> None:
         )
         media: list[dict[str, object]] = []
         if match is not None:
-            more, media = migrate_match(match, writer, workers=args.workers)
+            more, media = write_match(match, writer, workers=args.workers)
             records.extend(more)
         if legacy_identity(old) != identity:
             raise ValueError("Old store index or metadata changed during migration")

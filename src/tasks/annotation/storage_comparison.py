@@ -2,15 +2,23 @@
 
 from __future__ import annotations
 
+from bisect import bisect_right
 from collections.abc import Mapping
 from dataclasses import asdict
+from functools import lru_cache
+from itertools import accumulate
 from pathlib import Path
 
 import cv2
 import numpy as np
 from numpy.typing import NDArray
 
-from src.tasks.ball_detection.data.store import BallFrameStore
+from src.tasks.ball_detection.data.datasets.contracts import CLIP_MODEL
+from src.tasks.ball_detection.data.datasets.reader import (
+    CLIPS_FILE,
+    BallDataset,
+    CameraClip,
+)
 from src.tasks.base.annotation.storage.comparison.contracts import StoreSpec
 from src.tasks.base.annotation.storage.comparison.sources import StoreReader
 from src.tasks.player_detection.data.store import PlayerFrameStore
@@ -26,13 +34,70 @@ def _array(value: NDArray[np.generic]) -> dict[str, object]:
     }
 
 
+class BallFrames:
+    """Address camera clips by cumulative frame count without flattening their labels."""
+
+    def __init__(self, root: Path) -> None:
+        with (root / CLIPS_FILE).open("rb") as stream:
+            source = CLIP_MODEL.validate_json(stream.readline()).dataset
+        self.dataset = BallDataset(root, source)
+        self.starts: tuple[int, ...] = tuple(
+            accumulate((meta.frame_count for meta in self.dataset.clips), initial=0)
+        )
+        self.read = lru_cache(maxsize=2)(self.dataset.read_clip)
+
+    @property
+    def metadata(self) -> Mapping[str, object]:
+        return {
+            "dataset": self.dataset.dataset,
+            "digest": self.dataset.digest,
+            "clips": [meta.model_dump(mode="json") for meta in self.dataset.clips],
+            "splits": self.dataset.splits.model_dump(mode="json"),
+        }
+
+    @property
+    def shards(self) -> tuple[Path, ...]:
+        return tuple(self.dataset.root / meta.shard for meta in self.dataset.clips)
+
+    def __len__(self) -> int:
+        return self.starts[-1]
+
+    def _row(self, row: int) -> tuple[CameraClip, int]:
+        if not 0 <= row < len(self):
+            raise IndexError(row)
+        index = bisect_right(self.starts, row) - 1
+        return self.read(self.dataset.clips[index].clip_id), row - self.starts[index]
+
+    def key(self, row: int) -> str:
+        clip, index = self._row(row)
+        return f"{clip.metadata.clip_id}:{index}"
+
+    def labels(self, row: int) -> Mapping[str, object]:
+        clip, index = self._row(row)
+        return dict(
+            clip_id=clip.metadata.clip_id,
+            frame=clip.rows[index].model_dump(mode="json"),
+            info=clip.info.model_dump(mode="json") if clip.info else None,
+            events=clip.events.model_dump(mode="json") if clip.events else None,
+        )
+
+    def jpeg(self, row: int) -> bytes:
+        clip, index = self._row(row)
+        return clip[index].image.read_jpeg()
+
+    def rgb(self, row: int) -> NDArray[np.uint8]:
+        clip, index = self._row(row)
+        return clip[index].image.read_bgr()[:, :, ::-1].copy()
+
+
 class NativeFrames:
-    def __init__(self, store: BallFrameStore | PlayerFrameStore) -> None:
+    def __init__(self, store: PlayerFrameStore) -> None:
         self.store = store
 
     @property
     def metadata(self) -> Mapping[str, object]:
-        return self.store.metadata
+        metadata: Mapping[str, object] = self.store.metadata
+        return metadata
 
     @property
     def shards(self) -> tuple[Path, ...]:
@@ -57,16 +122,6 @@ class NativeFrames:
             "frame": {k: _array(v[row : row + 1]) for k, v in store.frames.items()},
             "instances": {k: _array(v[start:stop]) for k, v in store.instances.items()},
         }
-        if isinstance(store, BallFrameStore):
-            masks = store.teacher_masks
-            result["teacher_masks"] = (
-                None
-                if masks is None
-                else {
-                    "heatmap": _array(masks.heatmap[row : row + 1]),
-                    "coordinate": _array(masks.coordinate[row : row + 1]),
-                }
-            )
         return result
 
     def jpeg(self, row: int) -> bytes:
@@ -120,7 +175,7 @@ def open_store(spec: StoreSpec, root: Path) -> StoreReader:
     if spec.descriptor is not None:
         raise ValueError("native frame stores cannot silently ignore a descriptor")
     if spec.adapter == "ball_frames":
-        return NativeFrames(BallFrameStore(root))
+        return BallFrames(root)
     if spec.adapter == "player_frames":
         return NativeFrames(PlayerFrameStore(root))
     raise ValueError(f"unknown storage comparison adapter: {spec.adapter}")

@@ -49,6 +49,11 @@ print(dataset.digest, sample.pts * sample.time_base, sample.balls)
 除外イベントの `cameras_checked` も未記録の `None` と明示した空の `()` を区別します。
 `sample.image` は shard のパス・byte offset・長さを持ち、画像は要求時に読みます。
 
+Web への [campaign 公開](../../generate_dataset/frame_store/publishing/README.md) では、レビューの
+presence と全境界を保持します。登録動画は元の recording ID と camera ID を持ち、画像と座標は native、
+PTS と support は元動画の軸です。処理を完了した白紙入力は annotated が true、独立したレビュー申告は
+未記録のため reviewed が null になります。確認された対象球なし、画面外、最終 unknown を区別します。
+
 dataset digest は `files` 一覧を UTF-8 の空白なし JSON にした byte 列の SHA-256 です。
 `hashes.json` 自体は一覧の外に置きます。通常の open は digest、ファイル集合・長さ、clip と split の対応を照合します。
 clip を開くときに注釈と index の SHA-256、全 frame の被覆、座標・補間の根拠、Meiji の共有時刻軸を検査します。

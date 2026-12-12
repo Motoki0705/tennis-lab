@@ -75,7 +75,6 @@ class BallPositionCamera(Document):
 
 
 class MatchBallPositions(Document):
-    schema_version: Literal[1]
     clip_id: str
     created_by: _Text
     coordinate_system: Literal["native_pixels_top_left"]
@@ -141,14 +140,16 @@ class MatchBallPositions(Document):
                 "break_before": frame.break_before, "notes": frame.notes,
             })
         saved: VideoBallAnnotation = VideoBallAnnotation.model_validate_json(canonical_bytes({
-            "schema_version": "video_ball_annotation.v3",
+
             "coordinate_system": "native_pixels_top_left_endpoint",
             "source": None if stream.source is None else stream.source.model_dump(mode="json"),
             "target": None if stream.target is None else stream.target.model_dump(mode="json"),
             "frame_range": {"start": 0, "stop": self.num_frames},
             "frames": rows,
         }))
-        if saved.input_identity != expected or any(frame.state == "unprocessed" for frame in saved.frames):
+        from src.tasks.ball_detection.annotation.video import summarize_annotation
+
+        if saved.input_identity != expected or not summarize_annotation(saved).complete:
             raise ValueError(f"{camera_id}: match annotation disagrees with the pinned request")
         return saved
 
@@ -213,6 +214,9 @@ def load_ball_positions(
     ):
         raise ValueError("Ball positions disagree with the clip ID, camera set or frame grid")
     streams = [annotation.cameras[camera] for camera in ids]
+    declared = (annotation.metadata or {}).get("media_sha256")
+    if media_sha256 is not None and declared is not None and declared != dict(media_sha256):
+        raise ValueError("Ball positions disagree with the clip media SHA-256")
     if media_sha256 is not None and any(
         stream.source is not None and stream.source.media_sha256 != media_sha256.get(camera)
         for camera, stream in zip(ids, streams, strict=True)
@@ -245,7 +249,8 @@ def export_video_ball_positions(
         raise ValueError("Pinned inputs must cover exactly the saved revisions")
     cameras = {}
     recordings = set()
-    for camera_id, path in revisions.items():
+    for camera_id in clip.camera_ids:
+        path = revisions[camera_id]
         annotation = read_annotation(
             path, expected_input=None if expected_inputs is None else expected_inputs[camera_id],
             require_complete=True,
@@ -271,7 +276,7 @@ def export_video_ball_positions(
     if len(recordings) != 1:
         raise ValueError("Saved revisions must refer to one recording")
     document = MatchBallPositions(
-        schema_version=1, clip_id=clip.clip_id, created_by=created_by,
+        clip_id=clip.clip_id, created_by=created_by,
         coordinate_system="native_pixels_top_left", width=clip.width, height=clip.height,
         fps=clip.fps, num_frames=clip.num_frames, metadata=None, cameras=cameras,
     )

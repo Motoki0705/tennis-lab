@@ -1,0 +1,20 @@
+# 出自を選んでボールデータを生成する
+
+[設定](../configs/generate_dataset.yaml) は一度に一つの入力を受け付けます。
+下記の生成先は DATA root 配下の `ball_detection/{tracknet,meiji,web}` です。
+入力・出力 root は Hydra の `paths` で指定します。既存 dataset の閲覧には生成作業は不要です。
+
+```bash
+.venv/bin/python -m src.tasks.ball_detection.scripts.generate_dataset ball_source@source=tracknet
+.venv/bin/python -m src.tasks.ball_detection.scripts.generate_dataset ball_source@source=meiji source.root=tennis_multiview/matches/match_001
+.venv/bin/python -m src.tasks.ball_detection.scripts.generate_dataset ball_source@source=web source.input=video source.request=chat_annotation/campaigns/example/scene-workflow/publication-request.json
+```
+
+- TrackNet は `source.root` 直下の game ごとの JPEG と Label.csv を使います。
+  元 JPEG、配布ラベルとイベントを保ち、公称 fps と game の分割は [設定](../configs/ball_source/tracknet.yaml) から取得します。
+- Meiji は 4 camera の試合ディレクトリから元動画の hash、同期、位置とイベント、評価用 split を検査します。
+  既存の3台収録や旧書式からの変換は [移行手順](../data/datasets/README.md#旧-store-からの変換と照合) を使います。
+- Web は ARTIFACT root 相対で登録済みの公開要求を指定します。`source.input=review` は採用済みレビュー、
+  `source.input=video` は登録済み動画です。[公開と再開](frame_store/publishing/README.md) の規約が適用されます。
+
+Web 以外は未作成の出力先を要求します。配布用に一部を取り出す場合は [配布 API](../data/distribution/README.md) を使います。

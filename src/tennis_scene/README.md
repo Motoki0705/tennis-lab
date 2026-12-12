@@ -97,7 +97,7 @@ AI注釈は試行ごとにこの期限を適用します。ほかの段では期
 7. 元動画の時間軸でSceneResult、品質mask、診断を保存。
 
 単一クリップのモデル評価は Court・人物・球を自動で推定します。
-`ball_detection.method=gpt_annotation`では白紙注釈・自動継続・保存済みv3の再読込・固定幾何の
+`ball_detection.method=gpt_annotation`では白紙注釈・自動継続・保存済み観測の再読込・固定幾何の
 三角測量・任意dataset公開を一連で実行できます。[利用と復旧](pipeline/direct_annotation/README.ja.md)を参照してください。
 
 対応範囲は同期・同FPS・同解像度の3〜5 view、各camera選別後`person_observations.max_tracks_per_camera` group、

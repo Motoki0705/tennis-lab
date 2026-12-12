@@ -143,7 +143,10 @@ def _check_legacy_point(
         raise ValueError("Point outside the stored image")
     if point.xy_native is not None and not inside(point.xy_native, clip.native_size):
         raise ValueError("Point outside the native image")
-    if not matches_legacy_native(point.xy_image, point.xy_native, scale) and not (
+    if isinstance(clip, WebClip) and clip.source_id is not None:
+        if point.xy_image != point.xy_native:
+            raise ValueError("Published Web coordinates must be native")
+    elif not matches_legacy_native(point.xy_image, point.xy_native, scale) and not (
         isinstance(clip, WebClip)
         and matches_legacy_native(
             point.xy_image, point.xy_native, scale, previously_stored=True
@@ -151,6 +154,52 @@ def _check_legacy_point(
     ):
         raise ValueError("Stored point disagrees with the native point")
     _check_support_frames(point.support_frames, clip.frame_count)
+
+
+def _check_camera_observation(row: WebFrame, clip: WebClip) -> None:
+    """Direct observations and support use absolute original-video indices."""
+    index, count = row.source_frame_index, clip.source_frame_count
+    if (
+        index is None
+        or count is None
+        or index >= count
+        or row.pts != row.source_pts
+        or row.reviewed is not None
+        or not row.is_target
+        or row.boundaries is not None
+    ):
+        raise ValueError("Invalid Web camera timeline or processing state")
+    if row.presence == "no_active_ball" and not row.balls:
+        return
+    if len(row.balls) != 1:
+        raise ValueError("Expected one camera track or explicit absence")
+    point = row.balls[0]
+    if point.confidence is not None or point.reported_visibility is not None:
+        raise ValueError("Unexpected camera point evidence")
+    support = point.support_frames
+    _check_support_frames(support, count)
+    if point.xy_image != point.xy_native:
+        raise ValueError("Camera coordinates must be native")
+    if point.xy_native is None:
+        if support is not None or (row.presence, point.kind, point.occluded) not in {
+            ("unknown", "unresolved", None),
+            ("in_frame", "unresolved", True),
+            ("out_of_frame", "out_of_frame", None),
+        }:
+            raise ValueError("Camera position and absence disagree")
+        return
+    if (
+        row.presence != "in_frame"
+        or support is None
+        or not inside(point.xy_native, clip.native_size, pixel_centers=True)
+        or point.kind
+        not in {"observed", "interpolated", "estimated", "occlusion_estimated"}
+        or (point.kind == "observed" and (support or point.occluded is not False))
+        or (point.kind == "occlusion_estimated" and point.occluded is not True)
+    ):
+        raise ValueError("Invalid native camera point or provenance")
+    if point.kind == "interpolated":
+        _interpolation_endpoints(point, index)
 
 
 def _check_web(
@@ -163,6 +212,24 @@ def _check_web(
     tracks = {point.track_id for point in row.balls}
     if None in tracks or len(tracks) != len(row.balls):
         raise ValueError("Missing or duplicate Web track ID")
+    if clip.camera_id is not None:
+        _check_camera_observation(row, clip)
+        return
+    if row.reviewed is None:
+        raise ValueError("Missing Web review decision")
+    if clip.source_id is None:
+        if row.presence is not None or row.boundaries is not None:
+            raise ValueError("Unexpected review decision without a Web source")
+    elif (
+        row.presence not in ("absent", "present", "unknown")
+        or row.boundaries is None
+        or bool(row.boundaries) != row.break_before
+        or (not row.reviewed and (row.presence != "unknown" or row.boundaries))
+        or (row.presence == "unknown" and row.balls)
+        or (row.presence == "present")
+        != any(point.kind != "out_of_frame" for point in row.balls)
+    ):
+        raise ValueError("Web observations disagree with the review decision")
     for point in row.balls:
         _check_legacy_point(point, clip, scale)
         visibility = point.reported_visibility

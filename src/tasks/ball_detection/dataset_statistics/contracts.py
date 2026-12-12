@@ -7,8 +7,8 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
-from src.tasks.ball_detection.data.annotation_states import AnnotationStates
-from src.tasks.ball_detection.data.store import ClipRecord
+from src.tasks.ball_detection.data.datasets.contracts import ClipMetadata, Split
+from src.tasks.ball_detection.data.datasets.observations import AnnotationStates
 
 
 @dataclass(frozen=True)
@@ -35,7 +35,8 @@ class AnnotationDetails:
 
 @dataclass(frozen=True)
 class ClipInput:
-    clip: ClipRecord
+    clip: ClipMetadata
+    split: Split
     states: AnnotationStates
     durations: NDArray[np.float64]
     breaks: NDArray[np.bool_]

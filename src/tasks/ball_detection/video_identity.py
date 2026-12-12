@@ -1,4 +1,4 @@
-"""Native video and active-ball identity shared by the annotation formats."""
+"""Native video and ball track identity shared by the annotation formats."""
 
 from fractions import Fraction
 from typing import Literal, Self
@@ -6,8 +6,6 @@ from typing import Literal, Self
 from pydantic import ConfigDict, Field, model_validator
 
 from src.tasks.base.annotation.contracts import Digest, Document, Identifier
-
-TargetSemantics = Literal["active_ball"]
 
 
 class VideoDocument(Document):
@@ -47,6 +45,5 @@ class VideoIdentity(VideoDocument):
 
 
 class BallTarget(VideoDocument):
-    target_semantics: TargetSemantics
     label: Literal["tennis_ball"] = "tennis_ball"
     track_id: Identifier

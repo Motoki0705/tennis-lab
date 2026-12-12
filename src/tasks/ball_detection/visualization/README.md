@@ -14,7 +14,7 @@ ROOT="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"
   --port 8776
 ```
 
-[閲覧UIを開く](http://127.0.0.1:8776)。左でBall storeのversionとクリップを選びます。checkpoint・GPUは不要です。
+[閲覧UIを開く](http://127.0.0.1:8776)。左でWeb・TrackNet・Meiji のいずれかとクリップを選びます。checkpoint・GPUは不要です。
 
 1. 「体系・内訳を見る」で現物のsource・split・frame数とinstance数、入力と教師、派生poseの対応範囲を確認します。
 2. Source・Split・注釈状態でクリップを絞ります。注釈状態を選ぶと、該当状態の先頭frameを開きます。
@@ -65,13 +65,13 @@ clipを選ぶと、画像の下に「プレイ／除外候補」「教師窓の�
 ROOT="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"
 ./scripts/run_in_repo_venv.sh python -m src.tasks.ball_detection.scripts.review --mode dataset \
   --project-root "$ROOT" --data-root "$ROOT/data" \
-  --play-poses "$ROOT/data/ball_detection/ball-mix-v2-player-pose-v1" \
+  --play-poses "$ROOT/data/ball_detection/approved-poses" \
   --port 8776
 ```
 
-左の **Pose承認済み** datasetを選びます。pose manifestに紐づいた固定ball snapshotを使い、
-liveの`ball-mix-v2`とは別に表示します。`--play-poses`はdata root内、参照snapshotはproject root内に
-配置してください。通常のBall storeを選んだ場合は全clipの注釈だけから計算し、pose承認条件は適用しません。
+左の **Pose承認済み** datasetを選びます。pose manifestに紐づいた固定 Web datasetを使い、
+通常の Web dataset と別に表示します。`--play-poses`はdata root内、参照snapshotはproject root内に
+配置してください。通常の datasetを選んだ場合は全clipの注釈だけから計算し、pose承認条件は適用しません。
 
 ## 推論
 
@@ -102,7 +102,7 @@ ROOT="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"
 
 ## パスと注意点
 
-- `--data-root`は**`data`**です。実体は`data/ball_detection/<version>`です。
+- `--data-root`は**`data`**です。実体は`data/ball_detection/{web,tracknet,meiji}`です。
 - 推論窓の長さはモデル・クリップ長に制約されます。
 - 未レビュー・未確定・推定ラベルのフレームは採点対象外です。一致検出がない平均距離はN/Aで、誤差0ではありません。
 - 別の保存先を使う場合は各root引数を実際の絶対パスに置き換えます。
@@ -126,15 +126,15 @@ ROOT="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"
   'visualization.save=${run.output_dir}/ball_2d.gif'
 ```
 
-storeの途中の区間は `visualization.start_frame`（0始まり、既定0）と
+clip の途中の区間は `visualization.start_frame`（0始まり、既定0）と
 `visualization.max_frames`（その位置からの最大frame数）で指定します。たとえば
-`visualization.clip_id=meiji/video_000/clip_000/cam1 visualization.start_frame=200 visualization.max_frames=100`
+`visualization.dataset_dir=ball_detection/meiji visualization.clip_id=meiji/video_000/clip_000/cam1 visualization.start_frame=200 visualization.max_frames=100`
 はframe 200〜299です。負の開始位置・clip末尾以降・モデル窓より短い区間は拒否します。
 モデル入力・MDDの前処理はclip全体と同じ経路です。
 
 ### 元動画の速度とマーカー案の比較
 
-`visualization.fps=null` はstoreに記録された元動画のfpsを使う指定です（overlayのみ）。
+`visualization.fps=null` は dataset に記録された元動画のfpsを使う指定です（overlayのみ）。
 `visualization.overlay.frame_stride` は**推論後の描画だけ**を間引き、GIF・MP4のfpsは
 元動画のfps / strideになります。モデルは選択区間の全frameを、元の順序と時間文脈で推論します。
 たとえば59.94006fpsの1010frameをstride=2にすると、505frame・29.97003fpsで
@@ -143,7 +143,7 @@ storeの途中の区間は `visualization.start_frame`（0始まり、既定0）
 
 ```bash
 .venv/bin/python -m src.tasks.ball_detection.scripts.visualize \
-  visualization.layout=overlay visualization.clip_id=meiji/video_000/clip_000/cam2 \
+  visualization.layout=overlay visualization.dataset_dir=ball_detection/meiji visualization.clip_id=meiji/video_000/clip_000/cam2 \
   visualization.start_frame=0 visualization.max_frames=null visualization.fps=null \
   visualization.overlay.output_width=960 visualization.overlay.frame_stride=2 \
   'visualization.overlay.styles=[ring,trail]' \
@@ -168,7 +168,7 @@ worktreeでは実データの `paths.data_root` とcheckpointのrootを絶対パ
 checkpointは `visualization.checkpoint` の `role`（`artifact` / `checkpoint`）と `path` で
 保存先を明示します。既定の参照は従来どおりartifact root配下です。
 
-overlayではGIFの隣に `manifest.json` を保存します。入力のstore tables・clip payload・checkpointの
+overlayではGIFの隣に `manifest.json` を保存します。dataset digest・clip の注釈と画像・checkpointの
 SHA-256、コードのcommitと未コミット変更の有無、解決済みconfig、frame名・frame範囲（stopは含まない）、
 映像と予測の由来区分 `measured` を記録します。予測点は実データへの推論結果であり、GTではありません。
 `outputs.gif`・`outputs.mp4` に両ファイルのパスとSHA-256を記録します。
@@ -180,62 +180,29 @@ MP4のyuv420p形式には偶数の幅・高さが必要で、不正な寸法はw
 4パネルの装飾設定は `visualization.layout.<項目>` から `visualization.grid.<項目>` へ移しました。
 不明なlayout名は実行前に拒否します。
 
+## 学習画像のプレビュー
+
+拡張の比較と heatmap の表示は出自別に連続窓を列挙します。画像と注釈は同じ camera-clip から読みます。
+
+~~~bash
+.venv/bin/python -m src.tasks.ball_detection.scripts.preview --kind spatial preview.dataset_dir=ball_detection/web
+.venv/bin/python -m src.tasks.ball_detection.scripts.preview --kind heatmaps preview.dataset_dir=ball_detection/tracknet
+~~~
+
 ## モデル候補とCodex確定注釈の発表用比較
 
-`presentation/annotation_correction.py` は、旧 `campaign_ball_candidates.v1` の候補と
-`tennis_chat_ball_annotation.v1` の確定注釈を、同じframeに重ねて左右で比較します。
-モデル候補は探索の手がかりであり、右側はCodexが確認した注釈です。
-新しい推論は実行せず、CPUだけで既存成果物を読みます。
-旧形式の契約は [migration reader](../../annotation/migration/README.md) を使います。
+Web dataset 内の clip と保存した候補を元動画 SHA-256、frame 数、元解像度で照合します。
+候補 cache は campaign 内の cache/cands_ball に置き、ファイル名は clip ID の末尾に .json を付けます。
+次の例では CAMPAIGN_DIR にその campaign の絶対パスを指定します。
 
-採用素材は `csu_MWYHS8k__3b250a3c0ef22d47__f000002998-000003776` の
-frame `217:517`（0始まり・終了を含まない300frame、5.005秒）です。
-元MP4は削除済みのため、採用された `ball-mix-v2` の保存RGBを
-`frames.source=store` で明示選択します。configの既定値はこの素材・区間と1920×1080です。
-以下をworktree直下から実行すると再生成できます。入力rootは共有データの**絶対パス**で、
-別環境では3つのrootを既存データに合わせて変更してください。
-出力は現在のworktreeの `outputs/ball_detection/visualize/annotation_correction/<run-id>/presentation/`
-です（`paths.output_root` で変更可能）。入力への書き込みはありません。
+~~~bash
+.venv/bin/python -m src.tasks.ball_detection.scripts.visualize_annotation_correction paths.campaign_dir="$CAMPAIGN_DIR"
+.venv/bin/python -m src.tasks.ball_detection.scripts.visualize_annotation_correction paths.campaign_dir="$CAMPAIGN_DIR" mode=rank clip_id=null frames.range=null
+~~~
 
-```bash
-ANNOTATION_ROOT=/home/kamimura/projects/tennis-lab/outputs/chat_annotation
-CAMPAIGN_DIR="$ANNOTATION_ROOT/local_agent"
-DATA_ROOT=/home/kamimura/projects/tennis-lab/data
-
-.venv/bin/python -m src.tasks.ball_detection.scripts.visualize_annotation_correction \
-  mode=render frames.source=store frames.store_dir=ball_detection/ball-mix-v2 \
-  clip_id=csu_MWYHS8k__3b250a3c0ef22d47__f000002998-000003776 frames.range=217:517 \
-  resolution.width=1920 resolution.height=1080 \
-  paths.annotation_root="$ANNOTATION_ROOT" paths.campaign_dir="$CAMPAIGN_DIR" \
-  paths.data_root="$DATA_ROOT"
-```
-
-1920×1080では
-左右944×531px・間隔32px、その下に36pxの全clip分類帯と現在frameの白線を描きます。
-文字は描きません。異なる入力アスペクト比はパネル内に余白を入れて保ちます。
-読み込み時にschema・`proposals_only=true`・候補の降順・注釈の寸法と全frame対応を検証し、
-renderでは入力のSHA-256・PTS・表示時間をmanifestと照合します。
-元FPSの固定レートで全frameを再生し、可変frame間隔の動画は拒否します。
-
-`frames.store_dir` は明示したDATA rootからの相対パスです。storeの
-`chat_annotation/<clip_id>` を使い、`media_sha256` が候補・元clip manifestの動画hashと
-一致すること、全frame数・元解像度・FPS・各frameのPTSが一致することを検証します。
-候補と確定注釈の座標は元画像pxのまま判定し、保存RGBの縮小率を描画に反映します。
-manifestの `frame_input` に入力元、store・metadata・index・画像payloadのpath/hash、
-保存／元解像度、座標倍率、JPEG品質を記録します。元動画hashは元メディアの同一性を表し、
-保存JPEGの画素を表すhashとは区別します。
-
-元MP4がある素材では、同じrenderコマンドに `frames.source=video frames.store_dir=null` と
-clip・区間を明示して動画から復号できます。入力元の自動切り替えはありません。
-
-別素材を探す場合は採用値を解除して順位付けします。rankはJSONだけを検証し、
-RGBを読みません（`frames.source=video` はrender用store設定を解除するための指定です）。
-
-```bash
-.venv/bin/python -m src.tasks.ball_detection.scripts.visualize_annotation_correction \
-  mode=rank clip_id=null frames.range=null frames.source=video frames.store_dir=null \
-  paths.annotation_root="$ANNOTATION_ROOT" paths.campaign_dir="$CAMPAIGN_DIR"
-```
+既定では dataset_dir=ball_detection/web の JPEG を使います。元動画で描画する場合は
+frames.source=video と frames.video に DATA root 相対の MP4 を指定します。
+元動画の SHA-256、寸法、fps、time base と全 PTS の一致が必要です。
 
 `ranking.json` はcandidate cacheとprocessed注釈が揃う全clipのclass別frame数と入力hashを記録します。
 4種類の変更がすべてあるclipを先にし、変更frame比率の降順で並べます。

@@ -9,7 +9,7 @@ from typing import Any
 import numpy as np
 import pytest
 
-from src.tasks.ball_detection.data.store import BallFrameStore, shard_name
+from src.tasks.ball_detection.data.datasets.reader import BallDataset
 from src.tasks.ball_detection.visualization.inference.service import DetectionService
 from src.tasks.ball_detection.visualization.review.players import PlayerCatalog
 from src.tasks.player_detection.annotation.pose.storage import (
@@ -17,38 +17,35 @@ from src.tasks.player_detection.annotation.pose.storage import (
     write_json,
     write_npz,
 )
-from tests.support.tasks.ball_detection.store import ball, frame, write_store_clip
+from tests.support.tasks.ball_detection.web import ball, frame, write_web_clip
 
 
 @pytest.fixture
 def assets(tmp_path: Path) -> dict[str, Any]:
     data = tmp_path / "data"
     campaign = tmp_path / "outputs" / "campaign"
-    snapshot = campaign / "snapshot" / "ball-v2"
+    snapshot = campaign / "snapshot" / "web"
     labels = [replace(frame(i, ball()), segment_break=i == 4) for i in range(6)]
     for name in ("approved", "held", "waiting", "unbuilt", "skipped"):
-        write_store_clip(snapshot, name, labels)
-    metadata = json.loads((snapshot / "metadata.json").read_text())
-    metadata["version"] = "ball-v2"
-    write_json(snapshot / "metadata.json", metadata)
-    public = data / "ball_detection" / "ball-v2"
+        write_web_clip(snapshot, "chat_annotation/game__"+name, labels)
+    public = data / "ball_detection" / "web"
     shutil.copytree(snapshot, public)
-    write_store_clip(public, "new", labels)
-    store = BallFrameStore(snapshot)
-    poses = data / "ball_detection" / "ball-v2-player-pose-v1"
+    write_web_clip(public, "chat_annotation/game__new", labels)
+    store = BallDataset(snapshot,"web")
+    poses = data / "ball_detection" / "approved-poses"
     entries = []
-    for clip in store.clips:
+    for index,clip in enumerate(store.clips):
         entry: dict[str, Any] = {
-            "index": clip.index,
+            "index": index,
             "clip_id": clip.clip_id,
             "pose_status": "approved"
-            if clip.clip_id == "approved"
+            if clip.clip_id.endswith("__approved")
             else "skipped"
-            if clip.clip_id == "skipped"
+            if clip.clip_id.endswith("__skipped")
             else "pending",
         }
-        if clip.clip_id in {"approved", "held", "waiting"}:
-            root = campaign / "clips" / f"clip-{clip.index:05d}"
+        if clip.clip_id.split("__")[1] in {"approved", "held", "waiting"}:
+            root = campaign / "clips" / f"clip-{index:05d}"
             raw = dict(
                 track_ids=np.array([7, 19]),
                 frame_index=np.arange(6, dtype=np.int32),
@@ -65,7 +62,7 @@ def assets(tmp_path: Path) -> dict[str, Any]:
                 {
                     "clip_id": clip.clip_id,
                     "shard_sha256": digest(
-                        snapshot / "shards" / shard_name(clip.index)
+                        snapshot / clip.shard
                     ),
                 },
             )
@@ -82,9 +79,9 @@ def assets(tmp_path: Path) -> dict[str, Any]:
                     },
                 },
             )
-            if clip.clip_id == "held":
+            if clip.clip_id.endswith("__held"):
                 write_json(root / "review_status.json", {"status": "needs_review"})
-            if clip.clip_id == "approved":
+            if clip.clip_id.endswith("__approved"):
                 observed = raw["detection_rows"][:1].T >= 0
                 pose = dict(
                     frame_index=raw["frame_index"],
@@ -121,13 +118,7 @@ def assets(tmp_path: Path) -> dict[str, Any]:
         {
             "schema": "ball_detection_player_poses.v1",
             "coordinate_system": "stored_jpeg_pixels",
-            "ball_store": {
-                "directory": str(snapshot),
-                "hashes": {
-                    name: digest(snapshot / name)
-                    for name in ("metadata.json", "index.npz")
-                },
-            },
+            "ball_dataset":{"directory":str(snapshot),"digest":store.digest},
             "campaign": str(campaign),
             "clips": entries,
         },
@@ -135,11 +126,11 @@ def assets(tmp_path: Path) -> dict[str, Any]:
     catalog = PlayerCatalog(data, tmp_path)
     return dict(
         catalog=catalog,
-        public=BallFrameStore(public),
+        public=BallDataset(public,"web"),
         snapshot=snapshot,
         poses=poses,
         campaign=campaign,
-        identity="players/ball-v2-player-pose-v1",
+        identity="players/approved-poses",
         root=tmp_path,
     )
 
@@ -149,7 +140,7 @@ def preview(
 ) -> dict[str, Any]:
     catalog: PlayerCatalog = a["catalog"]
     result: dict[str, Any] = catalog.preview(
-        a["identity"], a["public"], clip, 0, 6, mode
+        a["identity"], a["public"], "chat_annotation/game__"+clip, 0, 6, mode
     )
     return result
 
@@ -207,17 +198,17 @@ def test_status_filter_and_raw_api_use_stable_clip_id(assets: dict[str, Any]) ->
     result = client.get(
         "/api/scenes",
         params={
-            "dataset": "store/ball-v2",
+            "dataset": "web",
             "player_dataset": assets["identity"],
             "player_status": "needs_review",
         },
     )
     assert result.status_code == 200
-    assert [i["id"] for i in result.json()["items"]] == ["store/ball-v2::held"]
+    assert [i["id"] for i in result.json()["items"]] == ["web::chat_annotation/game__held"]
     result = client.get(
         "/api/players",
         params={
-            "scene": "store/ball-v2::held",
+            "scene": "web::chat_annotation/game__held",
             "dataset": assets["identity"],
             "mode": "raw",
             "count": 6,
@@ -228,7 +219,7 @@ def test_status_filter_and_raw_api_use_stable_clip_id(assets: dict[str, Any]) ->
     assert (
         client.get(
             "/api/players",
-            params={"scene": "store/ball-v2::held", "dataset": "../../escape"},
+            params={"scene": "web::chat_annotation/game__held", "dataset": "../../escape"},
         ).status_code
         == 422
     )
@@ -254,7 +245,7 @@ def test_review_identity_is_checked_after_artifact_checksum(
     write_json(review_path, decision)
     manifest_path = assets["poses"] / "manifest.json"
     manifest = json.loads(manifest_path.read_text())
-    entry = next(c for c in manifest["clips"] if c["clip_id"] == "approved")
+    entry = next(c for c in manifest["clips"] if c["clip_id"] == "chat_annotation/game__approved")
     entry["review_sha256"] = digest(review_path)
     write_json(manifest_path, manifest)
     assets["catalog"] = PlayerCatalog(assets["root"] / "data", assets["root"])
@@ -267,12 +258,19 @@ def test_matching_clip_name_is_insufficient_for_join(
     assets: dict[str, Any], kind: str
 ) -> None:
     if kind == "image":
-        path = assets["public"].directory / "shards/clip-00000.bin"
+        path = assets["public"].root / assets["public"].clips[0].shard
         data = bytearray(path.read_bytes())
         data[30] ^= 1
         path.write_bytes(data)
     else:
-        assets["public"].frames["pts"][0] += 1
+        public = assets["public"]
+        path = public.root/public.clips[0].annotation
+        from tests.unit.tasks.ball_detection.data.datasets.test_dataset import (
+            _seal_fixture_change,
+        )
+        path.write_bytes(path.read_bytes().replace(b'"pts":0',b'"pts":-1'))
+        _seal_fixture_change(public.root,path)
+        assets["public"] = BallDataset(public.root,"web")
     with pytest.raises(ValueError, match="different JPEG|correspondence"):
         preview(assets)
 

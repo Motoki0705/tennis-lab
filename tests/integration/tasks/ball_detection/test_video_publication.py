@@ -1,235 +1,106 @@
-"""Publication preserves original v3 annotations, teachers and native images."""
+"""Real registration, publication, replay and corrections on synthetic VFR video."""
 
-from __future__ import annotations
-
-import json
-from fractions import Fraction
 from pathlib import Path
-from typing import Any, cast
-from unittest.mock import Mock
 
-import av
-import cv2
-import numpy as np
 import pytest
 
 from src.tasks.ball_detection.annotation.video import read_annotation, write_annotation
-from src.tasks.ball_detection.data.annotation_states import annotation_states
-from src.tasks.ball_detection.data.store import POINT_KIND_CODES, BallFrameStore
-from src.tasks.ball_detection.data.supervision import (
-    OBSERVED_ONLY,
-    resolve_frame_supervision,
-)
+from src.tasks.ball_detection.data.datasets.reader import BallDataset
 from src.tasks.ball_detection.generate_dataset.frame_store.publishing.contracts import (
     BallPublicationPolicy,
-    LegacySourceGroup,
     SourceSplit,
 )
 from src.tasks.ball_detection.generate_dataset.frame_store.publishing.publisher import (
     BallPublisher,
-)
-from src.tasks.ball_detection.generate_dataset.frame_store.publishing.snapshot import (
-    freeze_legacy_store,
-    load_snapshot,
+    published_web,
 )
 from src.tasks.base.annotation.artifacts import read_document, write_document
 from src.tasks.base.annotation.contracts import PublicationReceipt, content_digest
-from src.tasks.base.annotation.paths import AnnotationLayout
-from tests.support.annotation_storage import assert_expired_but_protected
-from tests.support.tasks.ball_detection.store import ball, frame, write_store_clip
-from tests.support.tasks.ball_detection.video_publication import (
-    incremental_case,
-    prepare,
-    scoped,
-)
-from tests.support.tasks.local_annotation import local_configuration
+from tests.support.tasks.ball_detection.video_publication import incremental_case
 
 
-def test_publication_preserves_base_bytes_rows_and_sealed_review_masks(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    # The legacy node with this name covers review seals; v3 intentionally uses
-    # completed original judgments without adding an independent QA/adoption gate.
-    layout = AnnotationLayout.testing(tmp_path / "annotation")
-    data = local_configuration(layout)
-    first, second = data.videos
-    _, initial = prepare(
-        layout,
-        data,
-        name="first",
-        version="initial-active",
-        videos=(scoped(first, 1, 3),),
+def test_append_preserves_images_and_support(tmp_path: Path) -> None:
+    env, request, root = incremental_case(tmp_path, include_related=True)
+    old = BallDataset(root, "web")
+    meta = old.clips[0]
+    paths = [root / name for name in (meta.shard, meta.image_index, meta.annotation)]
+    before = [(path.stat().st_ino, path.read_bytes()) for path in paths]
+    publisher = BallPublisher(env.layout)
+    ref = publisher.publish(request)
+    assert publisher.publish(request) == ref
+    receipt = read_document(env.layout, ref, PublicationReceipt)
+    store = published_web(env.layout, receipt.snapshot)
+    store.verify()
+    assert old.digest != store.digest and store.clips[0] == meta
+    assert [(path.stat().st_ino, path.read_bytes()) for path in paths] == before
+    assert len(store.split_clips("val")) == 3
+    first = store.read_clip(meta.clip_id)
+    assert (
+        first[0].recording_id == "recording-a"
+        and first[0].annotated
+        and first[0].reviewed is None
     )
-    base_receipt = read_document(
-        layout, BallPublisher(layout).publish(initial), PublicationReceipt
+    assert [row.pts for row in first] == [640, 1920]
+    assert first[1].balls[0].kind == "estimated"
+    assert first[1].balls[0].support_frames == (1, 3)
+    assert first[1].balls[0].xy_native == (22.5, 7.25)
+    camera = next(
+        store.read_clip(m.clip_id) for m in store.clips if m.camera_id == "cam2"
     )
-    base_snapshot, base = load_snapshot(layout, base_receipt.snapshot)
-    before = {
-        p: p.read_bytes()
-        for p in (
-            base.directory / "metadata.json",
-            base.directory / "index.npz",
-            base.image_path(base.clips[0]),
-        )
-    }
-    _, request = prepare(
-        layout,
-        data,
-        name="next",
-        version="rally-snapshot",
-        videos=(scoped(first, 3, 5), scoped(second, 0, 5)),
-        base=base_receipt.snapshot,
+    assert camera[1].balls[0].support_frames == (0, 2)
+    assert camera[3].balls[0].occluded and camera[4].absence_reason == "out_of_frame"
+    tail = next(
+        store.read_clip(m.clip_id) for m in store.clips[1:] if m.camera_id == "cam0"
     )
-    # Original input scope spans multiple cameras and a related clip of cam0.
-    submit, register = Mock(), Mock()
-    monkeypatch.setattr(
-        "src.tasks.base.annotation.execution.runner.StageRunner.submit", submit
+    assert (
+        tail[0].balls[0].kind == "unresolved"
+        and tail[1].absence_reason == "no_active_ball"
     )
-    monkeypatch.setattr(
-        "src.tasks.base.annotation.learning.service.Learning.register", register
-    )
-    with monkeypatch.context() as patch:
-        patch.setattr(
-            cv2,
-            "imencode",
-            Mock(side_effect=AssertionError("re-encoding prepared JPEGs")),
-        )
-        reference = BallPublisher(layout).publish(request)
-        assert BallPublisher(layout).publish(request) == reference
-    receipt = read_document(layout, reference, PublicationReceipt)
-    snapshot, store = load_snapshot(layout, receipt.snapshot)
-    assert receipt.adoptions == ()
-    assert set(receipt.annotations) == {
-        saved.annotation for saved in request.annotations
-    }
     assert len(receipt.added_clips) == 2 and len(receipt.reused_clips) == 1
-    assert snapshot.clips[0].semantic_digest == base_snapshot.clips[0].semantic_digest
-    assert store.metadata["version"] == "rally-snapshot"
-    assert store.metadata["schema_version"] == "ball_detection_frames.v4"
-    assert len(store.clips) == 3 and len(store) == 9
-    assert {c.camera_id for c in store.clips} == {"cam0", "cam2"}
-    assert {c.group_id for c in store.clips} == {content_digest("recording-a")}
-    assert {c.split for c in store.clips} == {"val"}
-    assert {c.source_id for c in snapshot.clips} == {content_digest("recording-a")}
-    for path, payload in before.items():
-        assert path.read_bytes() == payload
-    assert (
-        cast(list[Any], store.metadata["clips"])[0]
-        == cast(list[Any], base.metadata["clips"])[0]
-    )
-    for name, values in (*base.frames.items(), *base.instances.items()):
-        actual = store.frames[name] if name in base.frames else store.instances[name]
-        np.testing.assert_array_equal(actual[: len(values)], values)
-    assert store.teacher_masks is not None and base.teacher_masks is not None
-    np.testing.assert_array_equal(
-        store.teacher_masks.coordinate[:2], base.teacher_masks.coordinate
-    )
-    np.testing.assert_array_equal(
-        store.teacher_masks.heatmap[:2], base.teacher_masks.heatmap
-    )
-    assert (
-        store.image_path(store.clips[0]).stat().st_ino
-        == base.image_path(base.clips[0]).stat().st_ino
-    )
-    assert_expired_but_protected(
-        layout,
-        (
-            reference,
-            receipt.snapshot,
-            snapshot.index,
-            snapshot.metadata,
-            *(s.annotation for s in request.annotations),
-            *(s.context for s in request.annotations),
-        ),
-        "publication",
+    assert not any(
+        word in (root / "clips.jsonl").read_text()
+        for word in ("schema_version", "teacher_mask", "target_semantics")
     )
 
-    # Independent oracle: original native frames and hand-written expected
-    # coordinates/masks, including nonzero scope start and nonuniform PTS.
-    native = {}
-    for video in data.videos:
-        with av.open(video.path) as container:
-            frames = list(container.decode(video=0))
-        assert [f.pts * Fraction(f.time_base) for f in frames] == [
-            Fraction(t, 16000) for t in (0, 640, 1920, 2560, 4480)
-        ]
-        native[video.annotation.source.camera_id] = frames
-    expected = {
-        ("cam0", 1): ((9.0, 13.0), True, True, True, False, False),
-        ("cam0", 2): ((22.5, 7.25), True, True, False, True, False),
-        ("cam0", 3): (None, False, False, False, False, False),
-        ("cam0", 4): (None, False, True, False, False, True),
-        ("cam2", 0): ((61.5, 19.25), True, True, True, False, False),
-        ("cam2", 1): ((49.25, 16.5), True, True, False, True, False),
-        ("cam2", 2): ((31.75, 8.0), True, True, False, True, False),
-        ("cam2", 3): (None, False, False, False, False, False),
-        ("cam2", 4): (None, False, True, False, False, True),
-    }
-    assert store.target_semantics == "active_ball"
-    assert store.teacher_masks is not None
-    seen = set()
-    for clip in store.clips:
-        annotation = store.video_annotations[clip.clip_id]
-        camera = annotation.source.camera_id
-        for row, saved in zip(store.clip_rows(clip), annotation.frames, strict=True):
-            key = (camera, saved.frame_index)
-            seen.add(key)
-            xy, position, heatmap, observed, estimated, negative = expected[key]
-            assert bool(store.teacher_masks.coordinate[row]) == position
-            assert bool(store.teacher_masks.heatmap[row]) == heatmap
-            if xy is not None:
-                assert saved.position is not None
-                np.testing.assert_array_equal(store.instances_of(int(row)).xy[0], xy)
-                assert (saved.position.provenance.kind == "observed") == observed
-                assert (saved.position.provenance.kind != "observed") == estimated
-            else:
-                assert saved.position is None
-                assert (store.teacher_masks.heatmap[row] == 1) == negative
-            original = native[camera][saved.frame_index]
-            assert int(store.frames["pts"][row]) * Fraction(clip.time_base) == original.pts * Fraction(original.time_base)
-            ok, jpeg = cv2.imencode(
-                ".jpg",
-                original.to_ndarray(format="bgr24"),
-                [cv2.IMWRITE_JPEG_QUALITY, 90],
+
+def test_pinned_correction_updates_only_the_annotation(tmp_path: Path) -> None:
+    env, request, root = incremental_case(tmp_path)
+    publisher = BallPublisher(env.layout)
+    original = read_document(env.layout, publisher.publish(request), PublicationReceipt)
+    dataset = published_web(env.layout, original.snapshot)
+    meta = dataset.clips[-1]
+    inode = (root / meta.shard).stat().st_ino
+    (saved,) = request.annotations
+    annotation = read_annotation(env.layout.artifact_path(saved.annotation))
+    new = annotation.model_copy(
+        update={
+            "frames": (
+                annotation.frames[0].model_copy(update={"notes": "corrected"}),
+                *annotation.frames[1:],
             )
-            assert ok
-            decoded = cv2.imdecode(jpeg, cv2.IMREAD_COLOR)
-            assert decoded is not None
-            np.testing.assert_array_equal(store.read_bgr(int(row)), decoded)
-    assert seen == set(expected)
-    position = store.video_annotations[store.clips[0].clip_id].frames[1].position
-    assert position is not None
-    assert position.provenance.model_dump(mode="json") == {
-        "kind": "estimated", "support_frames": [1, 3],
-    }
-    estimated_clip = store.clips[0]
-    assert store.instances_of(store.row_of(estimated_clip, 1)).point_kind.tolist() == [
-        POINT_KIND_CODES["estimated"]
-    ]
-    for annotation in store.video_annotations.values():
-        assert all(
-            f.notes == "original camera context; no triangulation or smoothing"
-            for f in annotation.frames
-        )
-
-    # Observed-only supervision must reject the published teacher contract.
-    with pytest.raises(ValueError, match="target_semantics"):
-        resolve_frame_supervision(store, OBSERVED_ONLY)
-    with pytest.raises(ValueError, match="target_semantics"):
-        annotation_states(store, store.clips[0])
-    # The snapshot embeds the original annotations.
-    for saved in (*initial.annotations, *request.annotations):
-        layout.artifact_path(saved.annotation).unlink()
-    reopened = BallFrameStore(store.directory)
-    assert reopened.video_annotations == store.video_annotations
-    image_path = reopened.image_path(reopened.clips[0])
-    payload = image_path.read_bytes()
-    image_path.write_bytes(payload[:-1] + bytes([payload[-1] ^ 1]))
-    with pytest.raises(ValueError, match="hash changed|size changed"):
-        load_snapshot(layout, receipt.snapshot)
-    submit.assert_not_called()
-    register.assert_not_called()
+        }
+    )
+    changed = write_annotation(
+        env.layout, env.layout.path("annotations", "fixed.json"), new
+    )
+    request = request.model_copy(
+        update={"annotations": (saved.model_copy(update={"annotation": changed}),)}
+    )
+    with pytest.raises(ValueError, match="pinned"):
+        publisher.publish(request)
+    fixed = request.model_copy(
+        update={
+            "output": request.output.model_copy(
+                update={"base_snapshot": original.snapshot}
+            )
+        }
+    )
+    result = read_document(env.layout, publisher.publish(fixed), PublicationReceipt)
+    updated = published_web(env.layout, result.snapshot)
+    assert updated.digest != dataset.digest and len(updated.clips) == 2
+    assert updated.read_clip(meta.clip_id)[0].notes == "corrected"
+    assert (root / meta.shard).stat().st_ino == inode
+    updated.verify()
 
 
 @pytest.mark.parametrize(
@@ -239,11 +110,8 @@ def test_publication_preserves_base_bytes_rows_and_sealed_review_masks(
         "input",
         "partial",
         "disabled",
-        "policy",
-        "legacy_base",
         "holdout",
         "duplicate",
-        "correction",
     ],
 )
 def test_video_publication_refuses_incomplete_mismatched_and_repeated_teachers(
@@ -261,21 +129,9 @@ def test_video_publication_refuses_incomplete_mismatched_and_repeated_teachers(
         )
         request = request.model_copy(update={"plan": plan_ref})
         message = "explicitly select"
-    elif violation == "policy":
-        policy = BallPublicationPolicy(jpeg_quality=90, source_splits=())
-        ref = write_document(
-            layout, layout.path("campaigns", "legacy-policy.json"), policy
-        )
-        request = request.model_copy(
-            update={
-                "output": request.output.model_copy(update={"generation_policy": ref})
-            }
-        )
-        message = "target_semantics"
     elif violation == "holdout":
         policy = BallPublicationPolicy(
             jpeg_quality=90,
-            target_semantics="active_ball",
             source_splits=(
                 SourceSplit(source_id=content_digest("recording-a"), split="train"),
             ),
@@ -289,30 +145,8 @@ def test_video_publication_refuses_incomplete_mismatched_and_repeated_teachers(
             }
         )
         message = "cannot change an existing source split"
-    elif violation == "legacy_base":
-        root = write_store_clip(
-            tmp_path / "data/ball_detection/legacy",
-            "old/clip",
-            [frame(0, ball())],
-            split="val",
-        )
-        ref = freeze_legacy_store(
-            layout,
-            root,
-            (
-                LegacySourceGroup(
-                    source="tracknet",
-                    group_id="old",
-                    source_id=content_digest("recording-a"),
-                ),
-            ),
-        )
-        request = request.model_copy(
-            update={"output": request.output.model_copy(update={"base_snapshot": ref})}
-        )
-        message = "target_semantics"
     else:
-        if violation in {"duplicate", "correction"}:
+        if violation == "duplicate":
             published = read_document(
                 layout, BallPublisher(layout).publish(request), PublicationReceipt
             )
@@ -321,12 +155,11 @@ def test_video_publication_refuses_incomplete_mismatched_and_repeated_teachers(
                     "output": request.output.model_copy(
                         update={
                             "base_snapshot": published.snapshot,
-                            "dataset_version": "another",
                         }
                     )
                 }
             )
-            message = "duplicate or change"
+            message = "Duplicate clip"
         else:
             message = "unprocessed" if violation == "unprocessed" else "expected input"
         if violation != "duplicate":
@@ -373,43 +206,3 @@ def test_video_publication_refuses_incomplete_mismatched_and_repeated_teachers(
             )
     with pytest.raises(ValueError, match=message):
         BallPublisher(layout).publish(request)
-    target = (
-        layout.repository
-        / "data/ball_detection"
-        / request.output.dataset_version
-        / "frames"
-    )
-    if violation not in {"duplicate", "correction"}:
-        assert not target.exists()
-    assert all(
-        layout.artifact_path(s.annotation).is_file() for s in request.annotations
-    )
-
-
-@pytest.mark.parametrize("violation", ["mask", "timeline", "weights", "recording"])
-def test_store_rejects_contradictory_published_teacher_contract(
-    tmp_path: Path, violation: str
-) -> None:
-    env, request, base = incremental_case(tmp_path)
-    # The initial v4 base already contains both observed and estimated positions.
-    metadata_path = base / "metadata.json"
-    metadata = json.loads(metadata_path.read_text())
-    if violation == "mask":
-        with np.load(base / "index.npz", allow_pickle=False) as archive:
-            columns = dict(archive)
-        columns["teacher_coordinate"][1] = 0  # A usable estimate may not be dropped.
-        np.savez(base / "index.npz", **columns)
-    else:
-        if violation == "timeline":
-            raw = next(iter(metadata["video_annotations"].values()))
-            raw["frames"][1]["pts"] += 1
-        elif violation == "weights":
-            metadata["position_weights"]["estimated"] = 0.25
-        else:
-            metadata["clips"][0]["group_id"] = "another-recording"
-        metadata_path.write_text(json.dumps(metadata))
-    with pytest.raises(ValueError, match="active_ball"):
-        BallFrameStore(base)
-    assert request.output.base_snapshot is not None
-    with pytest.raises(ValueError, match="hash changed|size changed"):
-        load_snapshot(env.layout, request.output.base_snapshot)

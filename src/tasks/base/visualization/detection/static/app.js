@@ -209,7 +209,7 @@ function renderDatasets() {
 function renderPlayerDatasets() {
   const items = (state.catalog.player_datasets || []).filter(
     (d) =>
-      d.ball_version === state.dataset.replace(/^store\//, "") || !d.available,
+      d.ball_dataset === state.dataset || !d.available,
   );
   $("player-settings").hidden = state.catalog.task !== "ball_detection";
   if (!items.some((d) => d.id === state.playerDataset && d.available))
@@ -776,7 +776,7 @@ $("dataset-overview-open").onclick = () => {
   }
   renderDatasetOverview(
     state.catalog.datasets.find((d) => d.id === state.dataset),
-    (state.catalog.player_datasets || []).filter((d) => d.ball_version === state.dataset.replace(/^store\//, "") || !d.available),
+    (state.catalog.player_datasets || []).filter((d) => d.ball_dataset === state.dataset || !d.available),
   );
   $("dataset-overview").showModal();
 };

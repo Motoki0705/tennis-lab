@@ -3,7 +3,7 @@
 [English](README.md) · [简体中文](README.zh-CN.md)
 
 `run_pipeline` の既定は `ball_detection.method=model`。`gpt_annotation` を選ぶと、
-元動画の登録、予測を使わない注釈、時間切れからの自動継続、完成v3の正式再読込、
+元動画の登録、予測を使わない注釈、時間切れからの自動継続、完成観測の正式再読込、
 固定幾何による再構成、選択した場合だけactive-ball dataset公開までを接続する。
 この経路は追加学習を投入しない。人物・身体の機能はそれぞれの設定に従う。
 
@@ -20,8 +20,8 @@
   `VideoAnnotationInput`、`publish_dataset`を含む。
 - `policy`: ID・版・探索指示を持つ `AnnotationPolicy`。
 - `publication`: 公開時の `ProductPlan`、公開なしでは `null`。generation policyは
-  `target_semantics=active_ball`、元のQ90 JPEG、収録単位の明示splitまたは分割recipeを使う。
-  互換active-ball snapshotをbaseとして追加できる。
+  元のQ90 JPEG、収録単位の明示splitまたは分割recipeを使う。
+  出力の版名は省略し、Web dataset に clip を追加する。
 
 同じ収録の全camera・関連clipでrecording IDを共有する。scene用にはcameraごとに元動画1本を指定し、
 元frame 0からsceneの全frame数を覆う。元bytes・解像度・実復号PTS・time base・FPSを
@@ -92,7 +92,7 @@ scene metadataの`ok`/`partial`は従来の意味を保持する。cameraごと�
 身体成果物の現行版と保存HMR2特徴への依存も
 [通常の公開と同じ契約](../README.md#成果物)で検証する。完成注釈とscene exportを検証してpublisherを再開し、
 scene stageの構築・worker受付を行わない。publisher commit後、workflow receipt保存前の中断も
-同じsnapshotへ収束する。新しい公開要求で保存注釈を上書きしない。
+同じ公開記録へ収束する。新しい公開要求で保存注釈を上書きしない。
 
 公開再開は採用済みの `event_detection` 成果物と現在の正規化ソース識別を照合する。
 commit をまたいで入力・設定・ソース識別が一致すれば、イベントの計算時の commit を保持したまま再開できる。
@@ -135,7 +135,7 @@ workflowは件数を保存し、認識品質gateを自動追加しない。
 推定点の寄与と2view未満の欠測を確認する。integrationは公開なし/あり、workflow公開receipt直前の中断を確認する。
 この結果は実GPTの認識性能を示さない。
 
-後続#1714には旧注釈・元動画/frame/PTS identity・収録group/split・移行の出自が必要で、v3状態を捏造しない。
+後続#1714には旧注釈・元動画/frame/PTS identity・収録group/split・移行の出自が必要で、観測状態を捏造しない。
 後続#1715には3本の元動画・固定plan/policy/予算・clip000固定bundleと参照、親専用の
 `human_annotations/ground_truth_v1/ground_truth.json`が必要。探索方針比較後に本番policyを選び、
 3030件の判断、集計、生成した3D座標/mask/出自、snapshotと再読込、overlayを残す。

@@ -163,7 +163,7 @@ def test_derived_output_rejects_parent_escape(tmp_path: Path) -> None:
 
 def test_visualization_rejects_absolute_clip_path(tmp_path: Path) -> None:
     config = _compose(tmp_path, "visualize")
-    config.visualization.store_dir = "/tmp/clip"
+    config.visualization.dataset_dir = "/tmp/clip"
 
     with pytest.raises(ConfigurationError):
         validate_visualization(config)

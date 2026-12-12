@@ -47,7 +47,7 @@ def clip_row(frame_index: int, *, x: float = 10.0, y: float = 20.0) -> dict[str,
     }
 
 
-def write_tracknet_clip(
+def write_service_clip(
     tmp_path: Path,
     name: str,
     *,
@@ -57,7 +57,7 @@ def write_tracknet_clip(
     """Write one clip whose rows may cover only some of its frames."""
     indices = tuple(range(frames)) if labelled is None else labelled
     return write_clip(
-        tmp_path / "data" / "ball_detection" / "test-v1" / "tracknet" / "game1" / name,
+        tmp_path / "data" / "ball_detection" / "web" / "game1" / name,
         frames=frames,
         rows=[clip_row(index) for index in indices],
     )
@@ -68,7 +68,7 @@ def write_tracknet_clip(
 
 def test_catalog_rescan_adds_new_checkpoint_and_clip(tmp_path: Path) -> None:
     service = service_for(tmp_path)
-    write_tracknet_clip(tmp_path, "Clip1", frames=4)
+    write_service_clip(tmp_path, "Clip1", frames=4)
     assert service.catalog()["checkpoints"] == []
 
     # A newly copied checkpoint and a newly added clip appear without a restart.
@@ -79,20 +79,20 @@ def test_catalog_rescan_adds_new_checkpoint_and_clip(tmp_path: Path) -> None:
     tiny_checkpoint_from_config(
         tmp_path / "outputs" / "ball_detection" / "run-new.ckpt"
     )
-    write_tracknet_clip(tmp_path, "Clip2", frames=4)
+    write_service_clip(tmp_path, "Clip2", frames=4)
 
     catalog = service.catalog()
     assert [entry["id"] for entry in catalog["checkpoints"]] == ["run-new.ckpt"]
-    assert service.scenes("store/test-v1", limit=10)["total"] == 2
+    assert service.scenes("web", limit=10)["total"] == 2
 
 
 def test_unavailable_reason_survives_repeated_catalog_calls(tmp_path: Path) -> None:
     service = service_for(tmp_path)
-    write_tracknet_clip(tmp_path, "Clip1", frames=4)
-    (tmp_path / "data/ball_detection/test-v1/index.npz").unlink()
+    write_service_clip(tmp_path, "Clip1", frames=4)
+    (tmp_path / "data/ball_detection/web/splits.json").unlink()
     first = {entry["id"]: entry for entry in service.catalog()["datasets"]}
-    assert first["store/test-v1"]["available"] is False
-    assert "index.npz" in first["store/test-v1"]["reason"]
+    assert first["web"]["available"] is False
+    assert "splits.json" in first["web"]["reason"]
 
     # A second call must not lose the reason when it hits the cached discovery.
     cached = {
@@ -100,11 +100,11 @@ def test_unavailable_reason_survives_repeated_catalog_calls(tmp_path: Path) -> N
     }
     again = {entry.spec.id: entry for entry in service.dataset_catalog.entries()}
     second = {entry["id"]: entry for entry in service.catalog()["datasets"]}
-    for dataset_id in ("store/test-v1",):
+    for dataset_id in ("web",):
         assert cached[dataset_id].reason is not None
         assert again[dataset_id].reason == cached[dataset_id].reason
         assert second[dataset_id]["reason"] == first[dataset_id]["reason"]
-    assert any("store/test-v1" in text for text in service.catalog()["warnings"])
+    assert any("web" in text for text in service.catalog()["warnings"])
 
 
 def test_infer_rereads_replaced_checkpoint_metadata(
@@ -113,11 +113,11 @@ def test_infer_rereads_replaced_checkpoint_metadata(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     service = service_for(tmp_path)
-    write_tracknet_clip(tmp_path, "Clip1", frames=6)
+    write_service_clip(tmp_path, "Clip1", frames=6)
     path = make_tiny_checkpoint(
         tmp_path / "outputs" / "ball_detection" / "run.ckpt", num_frames=2
     )
-    scene = "store/test-v1::tracknet/game1/Clip1"
+    scene = "web::chat_annotation/game1__Clip1"
     service.catalog()
     service.validate("run.ckpt", scene, start=0, count=2, device="cpu")
     with pytest.raises(DetectionRequestError, match="between 2 and 2"):
@@ -154,7 +154,7 @@ def test_checkpoint_symlink_outside_root_is_rejected(
     link = outputs / "linked.ckpt"
     link.symlink_to(outside)
     service = service_for(tmp_path)
-    write_tracknet_clip(tmp_path, "Clip1", frames=4)
+    write_service_clip(tmp_path, "Clip1", frames=4)
 
     catalog = service.catalog()
     assert [entry["id"] for entry in catalog["checkpoints"]] == ["linked.ckpt"]
@@ -162,36 +162,36 @@ def test_checkpoint_symlink_outside_root_is_rejected(
     assert "error" in entry and "resolves outside" in entry["error"]
     assert any("linked.ckpt" in text for text in catalog["warnings"])
     with pytest.raises(DetectionRequestError, match="unusable"):
-        service.validate("linked.ckpt", "store/test-v1::tracknet/game1/Clip1", count=2, device="cpu")
+        service.validate("linked.ckpt", "web::chat_annotation/game1__Clip1", count=2, device="cpu")
 
 
 def test_store_directory_symlink_outside_data_root_is_rejected(tmp_path: Path) -> None:
-    write_tracknet_clip(tmp_path, "Clip1", frames=4)
+    write_service_clip(tmp_path, "Clip1", frames=4)
     root = tmp_path / "data" / "ball_detection"
     outside = tmp_path / "outside"
-    from tests.support.tasks.ball_detection.store import ball, frame, write_store_clip
-    write_store_clip(outside, "tracknet/gameX/Clip1", [frame(0, ball())])
-    (root / "escaped").symlink_to(outside, target_is_directory=True)
+    from tests.support.tasks.ball_detection.web import ball, frame, write_web_clip
+    write_web_clip(outside, "chat_annotation/gameX__Clip1", [frame(0, ball())])
+    (root / "meiji").symlink_to(outside, target_is_directory=True)
     catalog = BallDatasetCatalog(tmp_path / "data")
     entries = {entry.spec.id: entry for entry in catalog.entries()}
-    assert entries["store/test-v1"].available
-    assert not entries["store/escaped"].available
-    assert "resolves outside" in str(entries["store/escaped"].reason)
+    assert entries["web"].available
+    assert not entries["meiji"].available
+    assert "resolves outside" in str(entries["meiji"].reason)
 
 
 def test_shard_symlink_outside_root_disqualifies_store(tmp_path: Path) -> None:
-    directory = write_tracknet_clip(tmp_path, "Clip1", frames=3)
-    shard = directory / "shards" / "clip-00000.bin"
+    directory = write_service_clip(tmp_path, "Clip1", frames=3)
+    shard = directory / "shards" / "chat_annotation+game1__Clip1.bin"
     secret = tmp_path / "secret.bin"
     secret.write_bytes(shard.read_bytes())
     shard.unlink()
     shard.symlink_to(secret)
     catalog = BallDatasetCatalog(tmp_path / "data")
     entries = {entry.spec.id: entry for entry in catalog.entries()}
-    assert not entries["store/test-v1"].available
-    assert "resolves outside" in str(entries["store/test-v1"].reason)
+    assert not entries["web"].available
+    assert "not regular" in str(entries["web"].reason)
     with pytest.raises(BallDatasetCatalogError):
-        catalog.resolve("store/test-v1", "tracknet/game1/Clip1")
+        catalog.resolve("web", "chat_annotation/game1__Clip1")
 
 
 # ------------------------------------------------- 3) strict early validation

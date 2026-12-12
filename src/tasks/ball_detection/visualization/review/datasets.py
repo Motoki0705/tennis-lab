@@ -1,10 +1,4 @@
-"""Read-only catalog of versioned ball frame stores.
-
-Ball versions are discovered under data/ball_detection/<version>. Each scene
-is a full camera clip, including unreviewed and unresolved frames. Requests
-resolve only enumerated opaque IDs, never caller-supplied filesystem paths.
-"""
-
+"""Read-only catalog of source datasets. User requests select enumerated IDs."""
 from __future__ import annotations
 
 from collections.abc import Iterator
@@ -15,19 +9,10 @@ from typing import Any, Final, Literal, Protocol
 import numpy as np
 from numpy.typing import NDArray
 
-from src.tasks.ball_detection.data.store import (
-    METADATA_FILE,
-    SHARDS_DIR,
-    BallFrameStore,
-    shard_name,
-)
-from src.tasks.ball_detection.data.supervision import (
-    OBSERVED_ONLY,
-    FrameSupervision,
-    resolve_frame_supervision,
-)
+from src.tasks.ball_detection.data.datasets.contracts import DATASETS
+from src.tasks.ball_detection.data.datasets.reader import BallDataset, open_dataset
 from src.tasks.ball_detection.data.types import FrameLabel
-from src.tasks.ball_detection.data.windows.pose_manifest import load_pose_snapshot
+from src.tasks.ball_detection.dataset_statistics.poses import ApprovedPoses
 from src.tasks.ball_detection.visualization.io.store_frames import StoreSceneFrames
 from src.tasks.ball_detection.visualization.review.quality import BallReviewIndex
 from src.utils.checksum import FileIntegrityError
@@ -189,8 +174,7 @@ class BallDatasetCatalog:
         # explicit ``refresh()`` may drop it.
         self._reasons: dict[str, str] = {}
         self._warnings: dict[str, tuple[str, ...]] = {}
-        self._ball_stores: dict[str, BallFrameStore] = {}
-        self._supervision: dict[str, FrameSupervision] = {}
+        self._ball_stores: dict[str, BallDataset] = {}
         self._reviews: dict[str, BallReviewIndex] = {}
         self._overviews: dict[str, dict[str, Any]] = {}
         self._specs: tuple[BallDatasetSpec, ...] | None = None
@@ -209,7 +193,6 @@ class BallDatasetCatalog:
         self._reasons.clear()
         self._warnings.clear()
         self._ball_stores.clear()
-        self._supervision.clear()
         self._reviews.clear()
         self._overviews.clear()
         self._specs = None
@@ -217,17 +200,13 @@ class BallDatasetCatalog:
     # ----------------------------------------------------------- discovery
 
     def specs(self) -> tuple[BallDatasetSpec, ...]:
-        """Discover version directories; a malformed store stays visible with a reason."""
+        """Keep broken datasets visible with the reason opening failed."""
         if self._specs is None:
             root = self.data_root / "ball_detection"
-            versions = sorted(root.iterdir()) if root.is_dir() else []
             self._specs = tuple(
-                BallDatasetSpec(
-                    f"store/{version.name}", f"Ball store ({version.name})",
-                    f"ball_detection/{version.name}", "temporal",
-                )
-                for version in versions
-                if version.is_dir() and (version / METADATA_FILE).is_file()
+                BallDatasetSpec(name, {"web":"Web","tracknet":"TrackNet","meiji":"Meiji"}[name],
+                                f"ball_detection/{name}", "temporal")
+                for name in DATASETS if (root/name).is_dir()
             )
             if self.play_poses is not None:
                 self._specs = (BallDatasetSpec(
@@ -242,7 +221,7 @@ class BallDatasetCatalog:
         if spec.pose_approved:
             store = self._ball_stores.get(spec.id)
             if store is not None:
-                return Path(store.directory)
+                return store.root
             assert self.play_poses is not None
             return self.play_poses
         return (self.data_root / spec.relative).resolve()
@@ -312,40 +291,38 @@ class BallDatasetCatalog:
         try:
             if spec.pose_approved:
                 assert self.play_poses is not None and self.project_root is not None
-                _require_within(self.play_poses, self.data_root, what="pose dataset")
-                pose, store, _ = load_pose_snapshot(self.play_poses, allowed_store_root=self.project_root)
-                root = store.directory
-                approved = {e["clip_id"] for e in pose["clips"] if e["pose_status"] == "approved"}
+                _require_within(self.play_poses,self.data_root,what="pose dataset")
+                poses = ApprovedPoses.open(self.play_poses,self.project_root)
+                store = poses.dataset
+                approved = {key for key, entry in poses.entries.items() if entry["pose_status"] == "approved"}
                 if not approved:
                     raise ValueError("No approved pose clips exist")
             else:
                 root = self.data_root / spec.relative
-                _require_within(root, self.data_root, what="ball store")
-            for name in (METADATA_FILE, "index.npz"):
-                _require_within(root / name, root, what="store index")
-            if not spec.pose_approved:
-                store = BallFrameStore(root.resolve())
-            for clip in store.clips:
-                _require_within(root / SHARDS_DIR / shard_name(clip.index), root, what="shard")
+                _require_within(root,self.data_root,what="ball dataset")
+                store = open_dataset(root)
+            review = BallReviewIndex(store)
+            self._overviews[spec.id] = review.overview(approved)
+            self._reviews[spec.id] = review
         except (OSError, ValueError, KeyError, FileIntegrityError) as error:
             return (), str(error)
         self._ball_stores[spec.id] = store
         return tuple(
             SceneRef(
                 dataset_id=spec.id, local_id=clip.clip_id,
-                label=f"{clip.clip_id} [{clip.split}]", frames=clip.frame_count,
+                label=f"{clip.clip_id} [{store.split_of(clip.clip_id)}]", frames=clip.frame_count,
                 clip_id=clip.clip_id,
             )
             for clip in sorted(store.clips, key=lambda clip: _natural_key(clip.clip_id))
             if approved is None or clip.clip_id in approved
         ), None
 
-    def store_clip(self, dataset_id: str, local_id: str) -> tuple[BallFrameStore, str]:
+    def store_clip(self, dataset_id: str, local_id: str) -> tuple[BallDataset, str]:
         """Resolve annotation access through the same catalog as RGB/GT."""
         ref = self.scene_ref(dataset_id, local_id)
         return self._ball_stores[dataset_id], ref.clip_id
 
-    def store(self, dataset_id: str) -> BallFrameStore:
+    def store(self, dataset_id: str) -> BallDataset:
         """Return a discovered store, refusing unavailable datasets."""
         self.refs(dataset_id)
         if dataset_id not in self._ball_stores:
@@ -356,25 +333,14 @@ class BallDatasetCatalog:
         """Resolve one catalogued store clip to its frame accessor."""
         ref = self.scene_ref(dataset_id, local_id)
         store = self._ball_stores[dataset_id]
-        if dataset_id not in self._supervision:
-            self._supervision[dataset_id] = resolve_frame_supervision(store, OBSERVED_ONLY)
-        frames = StoreSceneFrames(store, ref.clip_id, supervision=self._supervision[dataset_id])
-        return frames
+        return StoreSceneFrames(store,self.review(dataset_id).read(ref.clip_id))
 
     def review(self, dataset_id: str) -> BallReviewIndex:
-        """Return annotation review masks using the canonical scoring policy."""
-        store = self.store(dataset_id)
-        if dataset_id not in self._supervision:
-            self._supervision[dataset_id] = resolve_frame_supervision(store, OBSERVED_ONLY)
-        if dataset_id not in self._reviews:
-            self._reviews[dataset_id] = BallReviewIndex(store, self._supervision[dataset_id])
+        self.store(dataset_id)
         return self._reviews[dataset_id]
 
-    def overview(self, dataset_id: str) -> dict[str, Any]:
-        """Return cached table-derived counts for one discovered dataset."""
-        if dataset_id not in self._overviews:
-            selected = {ref.clip_id for ref in self.refs(dataset_id)} if self.spec(dataset_id).pose_approved else None
-            self._overviews[dataset_id] = self.review(dataset_id).overview(selected)
+    def overview(self, dataset_id: str) -> dict[str,Any]:
+        self.store(dataset_id)
         return self._overviews[dataset_id]
 
     def iter_scene_refs(self) -> Iterator[SceneRef]:

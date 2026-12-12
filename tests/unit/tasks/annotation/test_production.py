@@ -85,7 +85,7 @@ def session(tmp_path: Path, request: pytest.FixtureRequest) -> ReviewSession:
     duplicate_stage = parameter.removeprefix("duplicate_") if parameter else None
 
     def transform(plan: CampaignPlan) -> CampaignPlan:
-        return plan.model_copy(
+        updated: CampaignPlan = plan.model_copy(
             update={
                 "preparation": preparation,
                 "resources": plan.resources.model_copy(
@@ -112,6 +112,8 @@ def session(tmp_path: Path, request: pytest.FixtureRequest) -> ReviewSession:
             }
         )
 
+        return updated
+
     options: dict[str, Any] = {}
     if duplicate_stage is not None:
         options["collect_source"] = lambda plan, candidate: (
@@ -122,7 +124,7 @@ def session(tmp_path: Path, request: pytest.FixtureRequest) -> ReviewSession:
         **options,
         plan_transform=transform,
         publication_policy=BallPublicationPolicy(
-            jpeg_quality=95,
+            jpeg_quality=90,
             source_splits=(
                 SourceSplit(
                     source_id=content_digest(["local", "fixture"]), split="train"
@@ -578,7 +580,7 @@ def test_production_requires_prediction_stage_completion_after_ledger_commit(
     assert not (
         env.layout.repository
         / "data/ball_detection"
-        / env.plan.tasks[0].products[0].dataset_version
+        / "web"
     ).exists()
     # An explicit new attempt recovers saved predictions without a model invocation.
     recovery = record_stage(restored, data, attempt=2)
@@ -870,8 +872,8 @@ def test_publication_uses_all_adoptions_and_resumes_without_reencoding(
     snapshot = (
         env.layout.repository
         / "data/ball_detection"
-        / env.plan.tasks[0].products[0].dataset_version
-        / "frames/snapshot.json"
+        / "web"
+        / "hashes.json"
     )
     assert snapshot.exists()
     inode = snapshot.stat().st_ino
@@ -940,11 +942,11 @@ def test_cycle_requires_verified_snapshot_before_recording_completion(
     workflow = env.layout.path("campaigns", env.plan.campaign_id, "workflow")
     snapshot.unlink()
     with pytest.raises(
-        ValueError, match=r"artifact missing or size changed: .*snapshot\.json"
+        ValueError, match=r"artifact missing or size changed: .*dataset\.json"
     ):
         restored.cycle()
     snapshot.write_bytes(b"X" + original[1:])
-    with pytest.raises(ValueError, match=r"artifact hash changed: .*snapshot\.json"):
+    with pytest.raises(ValueError, match=r"artifact hash changed: .*dataset\.json"):
         restored.cycle()
     assert restored.production.status()["state"] == "pending"
     assert not (workflow / "products.json").exists()

@@ -13,8 +13,8 @@ from unittest.mock import Mock, patch
 import pytest
 
 from src.tasks.annotation import scene_workflow
-from src.tasks.ball_detection.generate_dataset.frame_store.publishing.snapshot import (
-    load_snapshot,
+from src.tasks.ball_detection.generate_dataset.frame_store.publishing.publisher import (
+    published_web,
 )
 from src.tasks.base.annotation.artifacts import read_document
 from src.tasks.base.annotation.contracts import ArtifactRef, PublicationReceipt
@@ -109,7 +109,7 @@ def test_optional_publication_and_receipt_interruption_resume_only_publication(
         assert not (workflow.directory / "publication.json").exists()
         assert (
             fixture.layout.repository
-            / "data/ball_detection/tiny-active/frames/snapshot.json"
+            / "data/ball_detection/web/frames/snapshot.json"
         ).exists()
     else:
         orchestrator.run(**args)
@@ -178,8 +178,8 @@ def test_optional_publication_and_receipt_interruption_resume_only_publication(
     if publish:
         receipt = ArtifactRef.model_validate(status["dataset"]["receipt"])
         publication = read_document(fixture.layout, receipt, PublicationReceipt)
-        _, store = load_snapshot(fixture.layout, publication.snapshot)
-        assert len(store.clips) == 3 and len(store) == 12
+        dataset = published_web(fixture.layout, publication.snapshot)
+        assert len(dataset.clips) == 3 and sum(c.frame_count for c in dataset.clips) == 12
         assert json.loads(completion.read_text()) == saved
         completion.write_text(original_completion)
         orchestrator.run(**args)
@@ -188,7 +188,7 @@ def test_optional_publication_and_receipt_interruption_resume_only_publication(
         )
     else:
         assert not (
-            fixture.layout.repository / "data/ball_detection/tiny-active"
+            fixture.layout.repository / "data/ball_detection/web"
         ).exists()
     forbidden.assert_not_called()
     for ref, payload in before.items():

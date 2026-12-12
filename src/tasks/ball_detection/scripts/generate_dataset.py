@@ -1,23 +1,12 @@
-"""Build the unified ball frame store from TrackNet, Meiji and chat-annotation balls.
-
-Usage (from a worktree, point the roots at the main checkout)::
-
-    .venv/bin/python -m src.tasks.ball_detection.scripts.generate_dataset \
-        paths.output_root=/abs/tennis-lab/outputs paths.data_root=/abs/tennis-lab/data
-
-Every frame of every clip is stored. The dataset version directory must not
-exist; the build publishes it atomically.
-"""
-
-from __future__ import annotations
+"""Generate one source dataset or publish a registered Web campaign."""
 
 import json
 
 from omegaconf import DictConfig
 
-from src.tasks.ball_detection.generate_dataset.frame_store.builder import build_dataset
-from src.tasks.ball_detection.generate_dataset.frame_store.config import (
-    FrameStoreBuildConfig,
+from src.tasks.ball_detection.dataset_statistics.counts import summarize_dataset
+from src.tasks.ball_detection.generate_dataset.generation import (
+    Generation,
     validate_generate_boundary,
 )
 from src.utils.hydra import hydra_main, register_boundary_validator
@@ -33,10 +22,8 @@ register_boundary_validator(_BOUNDARY, validate_generate_boundary)
     validation_boundary=_BOUNDARY,
 )
 def main(cfg: DictConfig) -> None:
-    destination = build_dataset(FrameStoreBuildConfig.from_config(cfg))
-    metadata = json.loads((destination / "metadata.json").read_text(encoding="utf-8"))
-    print(json.dumps(metadata["counts"], indent=2))
-    print(f"Published {destination}")
+    dataset = Generation.from_config(cfg).build()
+    print(json.dumps(summarize_dataset(dataset), indent=2))
 
 
 if __name__ == "__main__":

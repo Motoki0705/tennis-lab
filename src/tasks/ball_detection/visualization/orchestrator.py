@@ -53,7 +53,7 @@ logger = logging.getLogger(__name__)
 class RuntimeConfig:
     """Resolved runtime settings for ball detection visualization."""
 
-    store_dir: Path
+    dataset_dir: Path
     clip_id: str
     checkpoint: Path
     checkpoint_role: PathRole
@@ -101,7 +101,7 @@ def build_runtime_config(cfg: DictConfig) -> RuntimeConfig:
     metrics_cfg = cfg.metrics
     paths = BallRuntimePaths.from_config(cfg)
 
-    store_dir = paths.data(str(vis.store_dir))
+    dataset_dir = paths.data(str(vis.dataset_dir))
     clip_id = str(vis.clip_id)
     checkpoint = paths.checkpoint_input(vis, "checkpoint", path="visualization")
     save_path = paths.artifact(str(vis.save))
@@ -148,7 +148,7 @@ def build_runtime_config(cfg: DictConfig) -> RuntimeConfig:
     gif_cfg = vis.gif
 
     return RuntimeConfig(
-        store_dir=store_dir,
+        dataset_dir=dataset_dir,
         clip_id=clip_id,
         checkpoint=checkpoint.path,
         checkpoint_role=checkpoint.role,
@@ -213,7 +213,7 @@ def build_runtime_config(cfg: DictConfig) -> RuntimeConfig:
 def run_visualization(cfg: RuntimeConfig) -> int:
     """Save a clip GIF, with a companion H.264 MP4 for overlays."""
     clip = load_clip_sequence(
-        store_dir=cfg.store_dir,
+        dataset_dir=cfg.dataset_dir,
         clip_id=cfg.clip_id,
         sequence_length=cfg.sequence_length,
         image_size_hw=cfg.image_size_hw,
@@ -267,7 +267,7 @@ def run_visualization(cfg: RuntimeConfig) -> int:
     if cfg.layout == "overlay":
         coords = [_coord_tensor_to_tuple(coord) for coord in predictions.coords_normalized]
         manifest = build_overlay_manifest(
-            store_dir=cfg.store_dir,
+            dataset_dir=cfg.dataset_dir,
             clip_id=cfg.clip_id,
             frame_names=clip.frame_names,
             start_frame=cfg.start_frame,

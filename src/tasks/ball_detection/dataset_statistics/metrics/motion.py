@@ -21,7 +21,7 @@ def compute(data: ClipInput, scope: NDArray[np.bool_], config: StatisticsConfig)
         indices = np.flatnonzero(accepted)
         delta = np.diff(uv, axis=0)
         velocity = delta / dt[:, None]
-        pixels = np.diff(s.xy / data.clip.scale, axis=0)
+        pixels = np.diff(s.xy, axis=0)
         prefix = f'motion/{name}'
         eligible = int((scope[1:] & scope[:-1]).sum())
         result.sample(prefix + '/step', np.linalg.norm(pixels[accepted], axis=1), 'source_px/frame_pair', eligible)

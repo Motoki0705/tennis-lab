@@ -89,7 +89,7 @@ def local_configuration(
                         nominal_fps=str(timeline.rate),
                     ),
                     target=BallTarget(
-                        target_semantics="active_ball", track_id="play-ball"
+                        track_id="play-ball"
                     ),
                     frame_range=FrameRange(start=start, stop=stop),
                     frames=tuple(

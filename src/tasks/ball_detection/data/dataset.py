@@ -13,7 +13,7 @@ import torch
 from numpy.typing import NDArray
 from torch.utils.data import Dataset
 
-from src.tasks.ball_detection.configuration import validate_data
+from src.tasks.ball_detection.configuration import validate_data, validate_display_data
 from src.tasks.ball_detection.data.augmentation.spatial import (
     BallDetectionAugmentation,
     make_sample_rng,
@@ -77,7 +77,7 @@ class BallDetectionDataset(Dataset[BallDetectionSample], ABC):
         self.config = config
         self.augmentation = augmentation
 
-        data_cfg = validate_data(config)
+        data_cfg = validate_display_data(config) if "preview" in config else validate_data(config)
         self.num_frames = int(config.model.num_frames)
         self.image_size = self._parse_size(data_cfg["image_size"], name="data.image_size")
         self.heatmap_size = self._parse_size(data_cfg["heatmap_size"], name="data.heatmap_size")

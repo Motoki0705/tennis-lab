@@ -24,18 +24,18 @@ from src.tasks.ball_detection.data.datasets.migration.legacy import (
     legacy_frames,
     legacy_identity,
 )
-from src.tasks.ball_detection.data.datasets.migration.match import (
-    CAMERAS,
-    NATIVE,
-    STORED,
-    MatchInputs,
-    camera_labels,
-)
+from src.tasks.ball_detection.data.datasets.migration.match import MatchInputs
 from src.tasks.ball_detection.data.datasets.reader import BallDataset, decode_bgr
 from src.tasks.ball_detection.data.store import (
     SCHEMA_VERSION,
     BallFrameStore,
     ClipRecord,
+)
+from src.tasks.ball_detection.generate_dataset.frame_store.sources.recording import (
+    CAMERAS,
+    NATIVE,
+    STORED,
+    camera_labels,
 )
 from src.tasks.base.annotation.contracts import content_digest
 

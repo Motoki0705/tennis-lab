@@ -1,6 +1,6 @@
 """Read-only ball-detection dataset catalog for the review UI.
 
-The package exposes versioned ball frame stores as opaque scenes with dense frame positions and multi-instance ``FrameLabel`` ground
+The package exposes Web, TrackNet and Meiji as opaque scenes with dense frame positions and multi-instance ``FrameLabel`` ground
 truth.  The HTTP layer lives in
 ``src.tasks.ball_detection.visualization.inference.service``, which both the
 review and inference apps import.

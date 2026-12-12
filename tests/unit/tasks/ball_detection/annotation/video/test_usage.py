@@ -2,8 +2,6 @@
 
 from dataclasses import asdict
 
-import pytest
-
 from src.tasks.ball_detection.annotation.video import (
     VideoBallAnnotation,
     is_active_ball_negative_candidate,
@@ -48,18 +46,12 @@ def test_masks_separate_completion_positions_origins_and_negatives(
         "position_unavailable": is_position_unavailable,
         "direct_observation": is_direct_observation,
         "estimated": is_estimated,
-        "active_ball_negative_candidate": lambda row: is_active_ball_negative_candidate(
-            row, target_semantics="active_ball"
-        ),
+        "active_ball_negative_candidate": is_active_ball_negative_candidate,
     }
     for name, predicate in predicates.items():
         assert [
             row.frame_index for row in annotation.frames if predicate(row)
         ] == expected_indices[name]
-    with pytest.raises(ValueError, match="explicit active_ball"):
-        is_active_ball_negative_candidate(
-            annotation.frames[7], target_semantics="all_balls"
-        )
 
 
 def test_summary_counts_unprocessed_separately_and_allows_final_unknown(

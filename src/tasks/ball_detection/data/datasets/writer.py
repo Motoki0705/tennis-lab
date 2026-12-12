@@ -38,6 +38,7 @@ from src.tasks.ball_detection.data.datasets.reader import (
     SPLITS_FILE,
     BallDataset,
     check_image_index,
+    decode_bgr,
 )
 from src.tasks.ball_detection.data.datasets.rows import check_frames
 from src.tasks.base.annotation.contracts import (
@@ -46,7 +47,7 @@ from src.tasks.base.annotation.contracts import (
     content_digest,
     relative_path,
 )
-from src.utils.atomic_rename import RENAME_NOREPLACE, renameat2
+from src.utils.atomic_rename import RENAME_EXCHANGE, RENAME_NOREPLACE, renameat2
 
 
 class DatasetWriter:
@@ -54,8 +55,49 @@ class DatasetWriter:
         self.stage = stage
         self.destination = destination
         self.dataset = dataset
+        self._base: BallDataset | None = None
         self._files: dict[str, FileEntry] = {}
         self._written_clips: dict[str, ClipMetadata] = {}
+
+    def reuse(
+        self, base: BallDataset, *, corrections: frozenset[str] = frozenset()
+    ) -> None:
+        """Keep all existing files except the annotations selected for correction."""
+        if (
+            self.dataset != "web"
+            or base.dataset != "web"
+            or self._files
+            or self._base is not None
+        ):
+            raise ValueError("Only a fresh Web stage can extend a Web dataset")
+        if base.root != self.destination.resolve():
+            raise ValueError("Web update must use the current destination")
+        self._base = base
+        for clip in base.clips:
+            self._written_clips[clip.clip_id] = clip
+            for name in (clip.shard, clip.image_index, clip.annotation):
+                if name == clip.annotation and clip.clip_id in corrections:
+                    continue
+                path = base.root / name
+                linked = self._path(name)
+                os.link(path, linked, follow_symlinks=False)
+                if not stat.S_ISREG(linked.lstat().st_mode):
+                    raise ValueError(f"{name}: invalid dataset file")
+                self._files[name] = (
+                    name,
+                    linked.stat().st_size,
+                    base.file_digest(name),
+                )
+
+    def correct(self, clip: ClipMetadata, rows: tuple[FrameRecord, ...]) -> None:
+        original = self._written_clips[clip.clip_id]
+        if (
+            original.model_copy(update={"annotation_sha256": clip.annotation_sha256})
+            != clip
+        ):
+            raise ValueError("A correction cannot change media or clip metadata")
+        self._annotations(clip, rows)
+        self._written_clips[clip.clip_id] = clip
 
     def _path(self, name: str) -> Path:
         relative: str = relative_path(name)
@@ -95,7 +137,10 @@ class DatasetWriter:
         else:
             self._write(
                 clip.annotation,
-                (row.model_dump_json().encode("utf-8") + b"\n" for row in rows),
+                (
+                    row.model_dump_json(exclude_unset=True).encode("utf-8") + b"\n"
+                    for row in rows
+                ),
             )
 
     def _index(
@@ -133,6 +178,55 @@ class DatasetWriter:
         self._index(clip, offsets, lengths)
         self._written_clips[clip.clip_id] = clip
         return shard_digest
+
+    def copy_clip(self, source: BallDataset, clip_id: str) -> None:
+        """Read a validated clip and copy its exact files, including shared sidecars once."""
+        clip = source.read_clip(clip_id).metadata
+        if source.dataset != self.dataset or clip_id in self._written_clips:
+            raise ValueError("Wrong or duplicate source clip")
+        names = [clip.shard, clip.image_index, clip.annotation]
+        if clip.dataset == "meiji":
+            names.append(clip.clip_info)
+            if clip.events is not None:
+                names.append(clip.events)
+        for name in names:
+            if name not in self._files:
+                with (source.root / name).open("rb") as stream:
+                    self._write(name, iter(lambda: stream.read(1024 * 1024), b""))
+            if self._files[name][2] != source.file_digest(name):
+                raise ValueError(f"{name}: SHA-256 differs from the source dataset")
+        self._written_clips[clip_id] = clip
+
+    def jpeg_clip(
+        self,
+        clip: ClipMetadata,
+        rows: tuple[FrameRecord, ...],
+        payloads: Iterable[bytes],
+    ) -> None:
+        """Preserve original JPEG bytes when generating a portable camera-clip."""
+        validate_clip_paths(clip)
+        offsets: list[int] = []
+        lengths: list[int] = []
+
+        def parts() -> Iterator[bytes]:
+            offset = 0
+            for payload in payloads:
+                decode_bgr(payload, clip.image_size)
+                offsets.append(offset)
+                lengths.append(len(payload))
+                offset += len(payload)
+                yield payload
+
+        self._write(clip.shard, parts())
+        if self._files[clip.shard][2] != clip.media_sha256:
+            raise ValueError("Original JPEG bytes changed during generation")
+        self._annotations(clip, rows)
+        self._index(
+            clip,
+            np.asarray(offsets, dtype=JPEG_INDEX_DTYPE),
+            np.asarray(lengths, dtype=JPEG_INDEX_DTYPE),
+        )
+        self._written_clips[clip.clip_id] = clip
 
     def encode_clip(
         self,
@@ -176,7 +270,7 @@ class DatasetWriter:
         )
         self._written_clips[clip.clip_id] = clip
 
-    def publish(self, records: Iterable[tuple[ClipMetadata, Split]]) -> str:
+    def finish(self, records: Iterable[tuple[ClipMetadata, Split]]) -> str:
         """Commit the completed camera-clips in caller-supplied presentation order."""
         records = tuple(records)
         by_id = {clip.clip_id: clip for clip, _ in records}
@@ -184,7 +278,10 @@ class DatasetWriter:
             raise ValueError("Published records differ from written clip metadata")
         self._write(
             CLIPS_FILE,
-            (clip.model_dump_json().encode("utf-8") + b"\n" for clip, _ in records),
+            (
+                clip.model_dump_json(exclude_unset=True).encode("utf-8") + b"\n"
+                for clip, _ in records
+            ),
         )
         splits: dict[Split, list[str]] = {name: [] for name in SPLITS}
         for clip, split in records:
@@ -194,15 +291,38 @@ class DatasetWriter:
         manifest = HashManifest(files=files, digest=content_digest(files))
         self.sidecar(MANIFEST, manifest)
         BallDataset(self.stage, self.dataset, expected_digest=manifest.digest)
-        renameat2(self.stage, self.destination, flags=RENAME_NOREPLACE)
         digest: str = manifest.digest
+        return digest
+
+    def commit(self, digest: str) -> None:
+        BallDataset(self.stage, self.dataset, expected_digest=digest)
+        if self._base is None:
+            renameat2(self.stage, self.destination, flags=RENAME_NOREPLACE)
+        else:
+            BallDataset(
+                self.destination, self.dataset, expected_digest=self._base.digest
+            )
+            renameat2(self.stage, self.destination, flags=RENAME_EXCHANGE)
+
+    def publish(self, records: Iterable[tuple[ClipMetadata, Split]]) -> str:
+        digest = self.finish(records)
+        self.commit(digest)
         return digest
 
 
 @contextmanager
-def dataset_writer(destination: Path, dataset: DatasetName) -> Iterator[DatasetWriter]:
+def dataset_writer(
+    destination: Path,
+    dataset: DatasetName,
+    *,
+    base: BallDataset | None = None,
+    corrections: frozenset[str] = frozenset(),
+) -> Iterator[DatasetWriter]:
     destination = destination.absolute()
-    if os.path.lexists(destination):
+    if base is None and os.path.lexists(destination):
         raise FileExistsError(destination)
     with TemporaryDirectory(prefix=f".{dataset}-", dir=destination.parent) as stage:
-        yield DatasetWriter(Path(stage), destination, dataset)
+        writer = DatasetWriter(Path(stage), destination, dataset)
+        if base is not None:
+            writer.reuse(base, corrections=corrections)
+        yield writer

@@ -9,7 +9,7 @@ from ..contracts import ClipInput, Measurements
 
 def normalized_xy(data: ClipInput) -> NDArray[np.float64]:
     # This is the same source endpoint normalization as the model's targets.
-    return data.states.xy / (data.clip.scale * np.array([data.clip.source_width - 1, data.clip.source_height - 1]))
+    return data.states.xy / (np.asarray(data.clip.native_size) - 1)
 
 
 def compute(data: ClipInput, scope: NDArray[np.bool_], config: StatisticsConfig) -> Measurements:

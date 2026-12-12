@@ -17,8 +17,12 @@ import torch
 from numpy.typing import NDArray
 
 from src.tasks.ball_detection.data.annotation_states import annotation_states
-from src.tasks.ball_detection.data.distribution import prepare_distribution
-from src.tasks.ball_detection.data.distribution.manifest import distribution_files
+from src.tasks.ball_detection.data.datasets.migration.distribution import (
+    prepare_distribution,
+)
+from src.tasks.ball_detection.data.datasets.migration.distribution.manifest import (
+    distribution_files,
+)
 from src.tasks.ball_detection.data.store import BallFrameStore
 from src.tasks.ball_detection.data.windows.all_frame_manifest import (
     ALL_FRAME_MANIFEST_SCHEMA,

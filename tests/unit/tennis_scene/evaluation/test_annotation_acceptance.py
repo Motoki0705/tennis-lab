@@ -72,6 +72,10 @@ def test_report_keeps_states_estimates_unknown_and_unprocessed_separate(
     report = summarize_video_annotations(
         annotations, expected_inputs=tuple(fixture.annotations.expected_inputs.values())
     )
+    with pytest.raises(ValueError, match="in order"):
+        summarize_video_annotations(
+            annotations[::-1], expected_inputs=tuple(fixture.annotations.expected_inputs.values())
+        )
     totals = report["totals"]
     assert (
         totals["total"],

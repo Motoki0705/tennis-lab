@@ -1,4 +1,4 @@
-"""Equal-weight geometry of usable v3 positions, with no temporal or outlier gate."""
+"""Equal-weight geometry of usable annotated positions, with no temporal or outlier gate."""
 
 from __future__ import annotations
 

@@ -35,9 +35,9 @@ def summarize_video_annotations(
         not expected
         or len(expected) != len(expected_inputs)
         or len(annotations) != len(expected)
-        or {a.source.camera_id for a in annotations} != set(expected)
+        or tuple(a.source.camera_id for a in annotations) != tuple(expected)
     ):
-        raise ValueError("Report requires exactly the pinned camera/input set")
+        raise ValueError("Report requires exactly the pinned camera/input set in order")
     cameras = {}
     totals: Counter[str] = Counter()
     for annotation in annotations:

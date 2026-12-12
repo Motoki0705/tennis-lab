@@ -13,9 +13,11 @@ from src.tasks.base.annotation.contracts import (
     Document,
     Identifier,
     PositiveInt,
+    content_digest,
 )
 
 DatasetName = Literal["web", "tracknet", "meiji"]
+DATASETS: tuple[DatasetName, ...] = ("web", "tracknet", "meiji")
 Split = Literal["train", "val", "test"]
 SPLITS: tuple[Split, ...] = ("train", "val", "test")
 Coordinate = Annotated[tuple[float, float], Field(strict=False)]
@@ -71,8 +73,11 @@ class Clip(Document):
 
 
 class WebClip(Clip):
+    recording_id: str = Field(pattern=r"\S")
     dataset: Literal["web"]
-    camera_id: None = None
+    camera_id: Identifier | None = None
+    source_id: Digest | None = None
+    source_frame_count: PositiveInt | None = None
     title: str
     annotation_status: Literal["completed", "partial"]
     annotation_issues: tuple[str, ...] = Field(strict=False)
@@ -133,9 +138,28 @@ def validate_clip_paths(clip: ClipMetadata) -> set[str]:
         if (
             len(parts) != 2
             or parts[0] != "chat_annotation"
-            or not parts[1].startswith(clip.recording_id + "__")
+            or not parts[1].startswith(
+                (
+                    content_digest(clip.recording_id)
+                    if clip.camera_id
+                    else clip.recording_id
+                )
+                + "__"
+            )
         ):
             raise ValueError(f"{clip.clip_id}: invalid Web identity")
+        if (clip.camera_id is None) != (clip.source_frame_count is None):
+            raise ValueError("Incomplete Web camera identity")
+        if clip.source_id is not None and (
+            clip.native_size != clip.image_size
+            or clip.source_media_sha256 is None
+            or clip.source_time_base is None
+        ):
+            raise ValueError("Publication requires native Web images and source timing")
+        if clip.camera_id is not None and clip.source_id != content_digest(
+            clip.recording_id
+        ):
+            raise ValueError("Missing Web camera source identity")
         expected = f"annotations/{parts[1]}.jsonl"
     elif isinstance(clip, TrackNetClip):
         if len(parts) != 3 or parts[:2] != ["tracknet", clip.recording_id]:
@@ -188,10 +212,20 @@ class WebFrame(Frame):
     source_frame_index: Index | None
     source_pts: int | None
     is_target: bool
-    reviewed: bool
+    reviewed: bool | None
     notes: str
     break_before: bool
     balls: tuple[BallObservation, ...] = Field(strict=False)
+    presence: (
+        Literal[
+            "present", "absent", "unknown", "in_frame", "out_of_frame", "no_active_ball"
+        ]
+        | None
+    ) = None
+    boundaries: (
+        tuple[Literal["cut", "hit", "bounce", "track_change", "unknown_break"], ...]
+        | None
+    ) = Field(default=None, strict=False)
 
 
 class TrackNetFrame(Frame):

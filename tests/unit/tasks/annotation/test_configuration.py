@@ -312,15 +312,13 @@ def test_jpeg_configuration_requires_one_explicit_frame_contract(
         layout, inputs / "inference.json",
         heatmap_annotation.inference(jpeg=variant != "video_decoder"),
     )
-    publication = write_document(
-        layout,
-        inputs / "publication.json",
-        BallPublicationPolicy(
-            jpeg_quality=80 if variant == "quality" else 90,
-            image_storage="video_q90" if variant == "video_output" else "jpeg",
-            source_splits=(),
-        ),
-    )
+    if variant in {"quality", "video_output"}:
+        with pytest.raises(ValueError):
+            BallPublicationPolicy.model_validate(dict(source_splits=(), **(
+                {"jpeg_quality": 80} if variant == "quality" else {"image_storage": "video_q90"}
+            )))
+        return
+    publication = write_document(layout, inputs / "publication.json", BallPublicationPolicy(source_splits=()))
     task = example.configuration.plan.tasks[0]
     plan = example.configuration.plan.model_copy(
         update={

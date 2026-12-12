@@ -34,7 +34,7 @@ def _reusable_shard_hashes(
     raw = json.loads(manifest.read_text())
     if raw.get("schema_version") != "ball_frame_store_distribution.v1":
         raise ValueError("RGB hash source must be this store's distribution manifest")
-    from src.tasks.ball_detection.data.distribution.manifest import (
+    from src.tasks.ball_detection.data.datasets.migration.distribution.manifest import (
         load_distribution,
         local_file,
     )

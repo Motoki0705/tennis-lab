@@ -18,6 +18,7 @@ from numpy.typing import NDArray
 
 from src.tasks.ball_detection.data.datasets.contracts import (
     CLIP_MODEL,
+    DATASETS,
     SPLITS,
     BallObservation,
     Camera,
@@ -168,7 +169,9 @@ class BallSample:
     reviewed: bool | None
     notes: str | None
     balls: tuple[BallObservation, ...]
-    absence_reason: Literal["not_visible", "out_of_frame"] | None
+    absence_reason: (
+        Literal["not_visible", "out_of_frame", "no_active_ball", "absent"] | None
+    )
     event: Event
     events: tuple[AdoptedEvent, ...] | None
     break_before: bool | None
@@ -235,15 +238,24 @@ class CameraClip:
         is_target = annotated = True
         reviewed: bool | None = None
         notes: str | None = None
-        absence: Literal["not_visible", "out_of_frame"] | None = None
+        absence: (
+            Literal["not_visible", "out_of_frame", "no_active_ball", "absent"] | None
+        ) = None
         event: Event = "unlabeled"
         segment_break: bool | None = False
 
         if isinstance(row, WebFrame):
             source_index, source_pts = row.source_frame_index, row.source_pts
             is_target, reviewed = row.is_target, row.reviewed
-            annotated, notes, segment_break = row.reviewed, row.notes, row.break_before
+            annotated = row.reviewed if row.reviewed is not None else True
+            notes, segment_break = row.notes, row.break_before
             balls = row.balls
+            if row.presence in ("no_active_ball", "absent"):
+                absence = row.presence
+            if row.boundaries is not None:
+                hits = set(row.boundaries).intersection({"hit", "bounce"})
+                if len(hits) == 1:
+                    event = "hit" if "hit" in hits else "bounce"
             if len(balls) == 1 and balls[0].kind == "out_of_frame":
                 absence = "out_of_frame"
         elif isinstance(row, TrackNetFrame):
@@ -315,6 +327,14 @@ class CameraClip:
         )
 
 
+def open_dataset(root: Path, *, expected_digest: str | None = None) -> BallDataset:
+    """Select the source from the declared dataset directory name."""
+    for source in DATASETS:
+        if root.name == source:
+            return BallDataset(root, source, expected_digest=expected_digest)
+    raise ValueError(f"Expected a Web, TrackNet or Meiji dataset directory, got {root}")
+
+
 class BallDataset:
     """Open one source and verify its inventory. Read camera-clips on demand."""
 
@@ -335,11 +355,11 @@ class BallDataset:
         ):
             raise ValueError(f"{root}: empty, duplicate or wrong-source clip metadata")
         self.clips: tuple[ClipMetadata, ...] = clips
-        self._by_id = by_id
+        self._by_id: dict[str, ClipMetadata] = by_id
         self.splits = Splits.model_validate(
             parse_json(self._inventory.read(SPLITS_FILE))
         )
-        self._membership = self.splits.by_clip()
+        self._membership: dict[str, Split] = self.splits.by_clip()
         if self._membership.keys() != by_id.keys():
             raise ValueError(f"{root}: split membership and clip IDs differ")
 
@@ -382,6 +402,21 @@ class BallDataset:
                 referenced.add(event_path)
         if referenced != self._inventory.entries.keys():
             raise ValueError(f"{root}: unreferenced or missing dataset files")
+
+    @property
+    def root(self) -> Path:
+        root: Path = self._inventory.root
+        return root
+
+    def metadata(self, clip_id: str) -> ClipMetadata:
+        return self._by_id[clip_id]
+
+    def split_of(self, clip_id: str) -> Split:
+        return self._membership[clip_id]
+
+    def file_digest(self, name: str) -> str:
+        digest: str = self._inventory.entries[name][1]
+        return digest
 
     @property
     def digest(self) -> str:

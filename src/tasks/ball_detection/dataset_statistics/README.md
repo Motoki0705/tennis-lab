@@ -6,17 +6,22 @@ CPUで注釈・pose・区間選択を調べる。モデルを実行せず、元�
 
 ## 構成と入力の固定
 
-- `inputs.py`: BallFrameStore・原注釈・PlayerPoseStoreの読込。原注釈はproject root内に限定し、snapshotのhashと一致した版だけ使う。poseのartifact/review hash・PTS・frame・配列shape・人物ID・観測maskを検証する。
-- `contracts.py`: 検証済みclip入力、単位・有効対象数付きサンプル、分子/分母付き割合。
-- `scopes.py`: 全clip、プレイ候補、採用窓被覆、その補集合。採用範囲は`scope_stride`で決め、比較する全strideの窓は別集計する。
-- `metrics/`: 以下の指標の計算。Web/ファイルI/Oに依存しない。
-- `summaries.py`: finiteな元サンプルから平均・中央値・P5・P95・min/max。分位点はNumPyのlinear方式。有効数0はnull。
-- `aggregation.py`: 元サンプルを結合した全体分布と、clipの件数・割合・平均/中央値/分位点/min/maxそれぞれのclip間分布を分ける。全体割合は分子・分母を合算し、clip割合平均で代用しない。
-- `pipeline.py`: clip、全体、source、split、source×splitの集約。進捗通知。元動画groupのsplit重複を記録する。
+[共通 reader](../data/datasets/README.md) が確認した Web・TrackNet・Meiji のサンプルを使う。
+概要は [counts.py](counts.py) の集計をレビュー画面と共有する。全 frame の処理状態、
+点種ごとの frame 数と instance 数、split の内訳を JPEG の復号なしで確認できる。
 
-結果は`ball_dataset_statistics.v1`。storeのmetadata/index、pose manifest、対象clip集合のhashと全実行設定を記録する。計算終了時にstore/pose manifestの変更を拒否する。通常storeにはposeを結び付けず、pose承認済みdatasetだけが固定snapshotと対応poseを読む。
+~~~python
+from pathlib import Path
+from src.tasks.ball_detection.data.datasets.reader import BallDataset
+from src.tasks.ball_detection.dataset_statistics.counts import summarize_dataset
 
-原本の`notes`・補間端点が取得できない場合は、source形式に項目なし、pathなし、fileなし、root外、hash不一致を区別する。parse/schema不正やpose破損は計算失敗。missingな原本を別版へ差し替えない。原文`issues`と`notes`を保持し、理由の自動分類は行わない。TrackNetの1/2 visibilityを統一storeのobservedから復元しない。
+data = BallDataset(Path("data/ball_detection/web"), "web")
+print(summarize_dataset(data))
+~~~
+
+詳細統計は [pipeline.py](pipeline.py) で設定、dataset digest、対象 clip 集合の hash、
+指定時の pose manifest の hash を固定する。注記と補間根拠は dataset から読み、
+TrackNet など未記録の項目は集計対象から外す。処理状態と独立レビューの有無を区別する。
 
 ## 範囲と連続性
 
@@ -34,7 +39,7 @@ frame時間は次のPTSまでの差。大きいPTS gapと末尾frameだけはnom
 
 - `annotations`: point_kindの球単位・frame単位の割合、reviewed/target/reference、座標あり、教師有効、遮蔽と位置の有無、複数球、原注釈取得率。notes率は原本を読め、frame単位notes欄を提供する形式だけが分母。Meijiのclip単位annotation_notesは別に保持する。
 - `gaps`: 座標欠損＝有限座標の球が0個、実測欠損＝observedラベルの球が0個。補間は座標欠損に入らず実測欠損に入る。生の連続列と境界で区切った列を両方持つ。件数・frame長・秒数と全半開区間を保持する。
-- `interpolation`: 補間ラベル連続列の長さ・時間。元JSONが得られるChat/Meijiは重複しない端点pairの距離・PTS差も計算する。scopeに一部だけ含まれる補間は連続列をscopeで切り、端点pairは元の支援範囲を保持する。
+- `interpolation`: 補間ラベル連続列の長さ・時間。区間内に両端の記録がある Web/Meijiは重複しない端点pairの距離・PTS差も計算する。scopeに一部だけ含まれる補間は連続列をscopeで切り、端点pairは元の支援範囲を保持する。
 
 ### 位置・動き
 
@@ -68,6 +73,6 @@ Ball reviewにtask専用router/assetsを登録する。Court/inferenceには統�
 - `POST /api/statistics/jobs`: catalog内dataset IDと全設定。CPU計算はサーバー内で同時1件。
 - `GET /api/statistics/jobs/{id}`: 進捗/完了/失敗。失敗時に古い結果を表示しない。
 - `GET /api/statistics/jobs/{id}/result`: 全体・群別集計と軽量clip一覧。
-- `GET /api/statistics/jobs/{id}/clip?scene=...`: 同じsnapshotのclip明細、原文、確認候補。
+- `GET /api/statistics/jobs/{id}/clip?scene=...`: 同じ datasetのclip明細、原文、確認候補。
 
 最新jobだけをメモリに保持する。新jobで以前の結果は失効し、APIは404を返す。元サンプルを使った正確な分位点計算のため、大きなdatasetほどCPU時間とメモリが増える。WebUIから集計JSONをダウンロードできる。ソース管理に生成レポートや画像を追加しない。

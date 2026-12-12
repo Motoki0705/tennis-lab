@@ -1,7 +1,7 @@
 defaults:
   - paths: default
   - model: conv_next_unet
-  - data: rgb_sequence
+  - data: display
   - _self_
 
 hydra:
@@ -12,6 +12,7 @@ hydra:
     chdir: false
 
 preview:
+  dataset_dir: ball_detection/web
   split: train
   sample_indices: [0]
   max_samples: 4
