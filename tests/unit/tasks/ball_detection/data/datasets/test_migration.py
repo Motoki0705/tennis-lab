@@ -63,6 +63,9 @@ def test_legacy_tracknet_reuses_inodes_and_preserves_all_frames(
     assert isinstance(compared, dict) and compared["frames"] == 12
     assert result["matched_original_annotations"] == {"tracknet_drive": 3}
     assert result["shared_inodes"] == 3 and result["differences"] == 0
+    # A complete scan must leave the legacy mmap cache empty. One retained
+    # descriptor per clip exhausted the host's limit during the 1,534-clip scan.
+    assert not old._shards
     path = reader.read_clip("tracknet/game1/Clip1")[0].image.path
     assert os.path.samestat(path.stat(), old.image_path(old.clips[0]).stat())
 

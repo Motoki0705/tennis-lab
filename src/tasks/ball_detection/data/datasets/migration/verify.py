@@ -32,7 +32,11 @@ from src.tasks.ball_detection.data.datasets.migration.match import (
     camera_labels,
 )
 from src.tasks.ball_detection.data.datasets.reader import BallDataset, decode_bgr
-from src.tasks.ball_detection.data.store import BallFrameStore, ClipRecord
+from src.tasks.ball_detection.data.store import (
+    SCHEMA_VERSION,
+    BallFrameStore,
+    ClipRecord,
+)
 from src.tasks.base.annotation.contracts import content_digest
 
 
@@ -69,69 +73,79 @@ def _compare_camera_clip(
     ):
         raise ValueError(f"{clip.clip_id}: old/new camera-clip metadata differs")
     original = old.image_path(clip)
-    if not os.path.samestat(original.stat(), new[0].image.path.stat()):
-        raise ValueError(f"{clip.clip_id}: expected a shared shard inode")
     counts: Counter[str] = Counter()
     shard_digest = hashlib.sha256()
-    for row, before, after in zip(
-        old.clip_rows(clip), legacy_frames(old, clip), new, strict=True
-    ):
-        fields = {
-            "frame_index": (before.frame_index, after.frame_index),
-            "pts": (before.pts, after.pts),
-            "annotated": (before.annotated, after.annotated),
-            "is_target": (before.is_target, after.is_target),
-            "break_before": (before.break_before, after.break_before),
-            "event": (before.event, after.event),
-            "points": (
-                before.points,
-                tuple(
-                    (p.track_id, p.kind, p.xy_image, p.occluded) for p in after.balls
+    # Keep a single legacy shard open per worker. The old store's random
+    # access cache retains one mmap descriptor for each clip it has read.
+    with original.open("rb") as old_images:
+        if not os.path.samestat(
+            os.fstat(old_images.fileno()), new[0].image.path.stat()
+        ):
+            raise ValueError(f"{clip.clip_id}: expected a shared shard inode")
+        for row, before, after in zip(
+            old.clip_rows(clip), legacy_frames(old, clip), new, strict=True
+        ):
+            offset = int(old.frames["offset"][row])
+            length = int(old.frames["length"][row])
+            fields = {
+                "frame_index": (before.frame_index, after.frame_index),
+                "pts": (before.pts, after.pts),
+                "annotated": (before.annotated, after.annotated),
+                "is_target": (before.is_target, after.is_target),
+                "break_before": (before.break_before, after.break_before),
+                "event": (before.event, after.event),
+                "points": (
+                    before.points,
+                    tuple(
+                        (p.track_id, p.kind, p.xy_image, p.occluded)
+                        for p in after.balls
+                    ),
                 ),
-            ),
-            "byte_range": (
-                (int(old.frames["offset"][row]), int(old.frames["length"][row])),
-                (after.image.offset, after.image.length),
-            ),
-        }
-        for name, (expected, actual) in fields.items():
-            if expected != actual:
+                "byte_range": (
+                    (offset, length),
+                    (after.image.offset, after.image.length),
+                ),
+            }
+            for name, (expected, actual) in fields.items():
+                if expected != actual:
+                    raise ValueError(
+                        f"{clip.clip_id} frame {before.frame_index}: {name} differs ({expected!r}, {actual!r})"
+                    )
+            jpeg = after.image.read_jpeg()
+            old_images.seek(offset)
+            old_jpeg = old_images.read(length)
+            if old_jpeg != jpeg:
                 raise ValueError(
-                    f"{clip.clip_id} frame {before.frame_index}: {name} differs ({expected!r}, {actual!r})"
+                    f"{clip.clip_id} frame {before.frame_index}: JPEG bytes differ"
                 )
-        jpeg = after.image.read_jpeg()
-        old_jpeg = old.read_jpeg(int(row))
-        if not np.array_equal(old_jpeg, np.frombuffer(jpeg, dtype=np.uint8)):
-            raise ValueError(
-                f"{clip.clip_id} frame {before.frame_index}: JPEG bytes differ"
+            if not np.array_equal(
+                decode_bgr(old_jpeg, after.image_size),
+                decode_bgr(jpeg, after.image_size),
+            ):
+                raise ValueError(
+                    f"{clip.clip_id} frame {before.frame_index}: BGR pixels differ"
+                )
+            shard_digest.update(jpeg)
+            counts["frames"] += 1
+            counts["native_points"] += sum(
+                ball.xy_native is not None for ball in after.balls
             )
-        if not np.array_equal(
-            decode_bgr(old_jpeg, after.image_size), decode_bgr(jpeg, after.image_size)
-        ):
-            raise ValueError(
-                f"{clip.clip_id} frame {before.frame_index}: BGR pixels differ"
+            counts["points_with_support"] += sum(
+                bool(ball.support_frames) for ball in after.balls
             )
-        shard_digest.update(jpeg)
-        counts["frames"] += 1
-        counts["native_points"] += sum(
-            ball.xy_native is not None for ball in after.balls
-        )
-        counts["points_with_support"] += sum(
-            bool(ball.support_frames) for ball in after.balls
-        )
-        counts["frames_with_source_pts"] += after.source_pts is not None
-        counts["frames_with_nonempty_notes"] += bool(after.notes)
-        if (
-            isinstance(head, WebClip)
-            and after.annotated
-            and after.is_target
-            and not after.balls
-        ):
-            counts[
-                "target_reviewed_empty_with_notes"
-                if after.notes and after.notes.strip()
-                else "target_reviewed_empty_without_notes"
-            ] += 1
+            counts["frames_with_source_pts"] += after.source_pts is not None
+            counts["frames_with_nonempty_notes"] += bool(after.notes)
+            if (
+                isinstance(head, WebClip)
+                and after.annotated
+                and after.is_target
+                and not after.balls
+            ):
+                counts[
+                    "target_reviewed_empty_with_notes"
+                    if after.notes and after.notes.strip()
+                    else "target_reviewed_empty_without_notes"
+                ] += 1
     if shard_digest.hexdigest() != evidence["old_shard_sha256"]:
         raise ValueError(
             f"{clip.clip_id}: readback shard SHA-256 differs from conversion"
@@ -146,6 +160,8 @@ def compare_legacy(
     *,
     workers: int,
 ) -> dict[str, object]:
+    if old.metadata["schema_version"] != SCHEMA_VERSION:
+        raise ValueError("Readback expects the legacy JPEG store with v1 frame tables")
     if (
         legacy_identity(old) != report["legacy_sha256"]
         or dataset.digest != report["dataset_digest"]

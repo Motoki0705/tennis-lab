@@ -61,7 +61,7 @@ shard の同じ長さの書き換えまで検出するには、全ファイル�
 ## 旧 store からの変換と照合
 
 一度限りの入口は `.venv/bin/python -m src.tasks.ball_detection.data.datasets.migration` です。
-`migrate --help` で出自ごとの原本と出力の引数を確認できます。
+`migrate --help` で出自ごとの原本と出力の引数を確認できます。CLI のパスは絶対パスで指定します。
 Web の Drive 回収分は配布コピーの `metadata.json` と対応する `annotations/`、
 TrackNet の Drive 回収分は `tennis.tar.zst` の `tennis/tracknet/` を指定します。
 書込み時に旧注釈 SHA-256 と照合し、旧 JPEG シャードに同じファイルシステム内でハードリンクを張ります。

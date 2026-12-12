@@ -25,6 +25,112 @@ from src.tasks.ball_detection.data.datasets.migration.verify import (
 from src.tasks.ball_detection.data.datasets.reader import BallDataset
 from src.tasks.ball_detection.data.datasets.writer import dataset_writer
 from src.tasks.ball_detection.data.store import BallFrameStore
+from src.utils.configuration import (
+    BoundaryPathField,
+    NonHydraPathBoundary,
+    PathContractError,
+    PathDirection,
+    PathKind,
+    PathResolver,
+    PathRole,
+    RuntimePathRoots,
+)
+
+_SOURCE_DIRECTORIES = (
+    "web_local",
+    "web_distribution",
+    "tracknet_archive",
+    "tracknet_drive",
+    "meiji_archive",
+    "match",
+)
+PATH_BOUNDARY = NonHydraPathBoundary(
+    name="ball_detection.migrate_dataset",
+    fields=(
+        BoundaryPathField(
+            "container",
+            PathRole.DATA,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "legacy",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "web_local",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            must_exist=True,
+            allow_role_root=True,
+            required=False,
+        ),
+        BoundaryPathField(
+            "web_distribution",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            must_exist=True,
+            allow_role_root=True,
+            required=False,
+        ),
+        BoundaryPathField(
+            "tracknet_archive",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            must_exist=True,
+            allow_role_root=True,
+            required=False,
+        ),
+        BoundaryPathField(
+            "tracknet_drive",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            must_exist=True,
+            allow_role_root=True,
+            required=False,
+        ),
+        BoundaryPathField(
+            "meiji_archive",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            must_exist=True,
+            allow_role_root=True,
+            required=False,
+        ),
+        BoundaryPathField(
+            "match",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            must_exist=True,
+            allow_role_root=True,
+            required=False,
+        ),
+        BoundaryPathField(
+            "receipt",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.FILE,
+            must_exist=True,
+            allow_role_root=True,
+            required=False,
+        ),
+        BoundaryPathField(
+            "report", PathRole.OUTPUT, PathDirection.OUTPUT, PathKind.FILE
+        ),
+    ),
+)
 
 
 def _report(path: Path, payload: dict[str, object]) -> None:
@@ -144,8 +250,40 @@ def main() -> None:
             parser.error(f"--{field.replace('_', '-')} is required for {args.dataset}")
     if args.workers < 1:
         parser.error("--workers must be positive")
-    if args.report.exists() or not args.report.parent.is_dir():
+    declarations = {
+        name: getattr(args, name)
+        for name in ("container", "legacy", "receipt", "report", *_SOURCE_DIRECTORIES)
+        if getattr(args, name, None) is not None
+    }
+    if not all(path.is_absolute() for path in declarations.values()):
+        parser.error("dataset and receipt paths must be absolute")
+    if (
+        args.report.exists()
+        or args.report.is_symlink()
+        or not args.report.parent.is_dir()
+    ):
         parser.error("--report must name a new file in an existing directory")
+    container = args.container.resolve()
+    try:
+        paths = PATH_BOUNDARY.validate(
+            declarations,
+            resolver=PathResolver(
+                RuntimePathRoots(
+                    project_root=container,
+                    data_root=container,
+                    checkpoint_root=container,
+                    artifact_root=container,
+                    output_root=args.report.parent.resolve(),
+                    cache_root=container,
+                    external_asset_root=container,
+                )
+            ),
+            independent_artifact_inputs=True,
+        )
+    except PathContractError as error:
+        parser.error(str(error))
+    for name in paths:
+        setattr(args, name, paths.declared(name).path)
     args.run(args)
 
 
