@@ -31,6 +31,10 @@ def test_shipped_configs_require_explicit_input_channels(
         MDDPretrainConfig.load(missing)
 
 
+@pytest.mark.parametrize(
+    ("filename", "config_type"),
+    [("mdd_dpt_heatmap.yaml", "dpt"), ("mdd_temporal_query.yaml", "query")],
+)
 def test_temporal_configs_keep_widths_and_require_explicit_saved_fields(tmp_path: Path, filename: str, config_type: str) -> None:
     from src.tasks.ball_detection.models.mdd import (
         MDDHeatmapConfig,
