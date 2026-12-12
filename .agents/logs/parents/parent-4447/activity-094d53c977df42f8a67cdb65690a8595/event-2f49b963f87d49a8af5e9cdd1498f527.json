@@ -1,0 +1,73 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "00fbb42ddbbaf0ab0eb89151249bee59957b655fc4d357b5ab9f1c219528c3e3",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/4452"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "37a80fb4d1e14c689109e8344210d91b",
+          "instruction": "Execute parent.delegate",
+          "operation": "continue_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/4452"
+        }
+      ],
+      "reason": "# 親 #4447 から：続行\n\n前回のターンは最終報告を書いて正常に終わりましたが、CLI の終了コードが 1 だったため runtime_failed として記録され、自動再開が働きません。作業内容に問題は見つかっていません。親が確認した現状は次のとおりです。\n\n- ローカルジョブ `20261212T115911Z_9523ff52ffc2_issue-4452-submit-evaluations` は、CPU slot の空き待ち（10 slot が予約済み）で、まだ実行されていません。\n- meiji-ia では、LSF 4306（#4451 の RL 試行）が RUN、4307（A1 Greedy）が PEND です。\n\nこの状態から続けてください。残り4ジョブの投入、GPU 評価の回収、Drive 保存、knowledge の記録を進めてください。待つ間は、前回と同じく待機の結果として返してかまいません。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "bac9bbce071b4583a7b30088f62cf4e6",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=54dd9e5ac9f10b2275641ca722f49f3e996b849dd41b322f0876c94044aa5b59; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "2f49b963f87d49a8af5e9cdd1498f527",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "094d53c977df42f8a67cdb65690a8595",
+      "delegation": {
+        "key": "d-2271c13422154f0da6c4b0c2a3bf07c1",
+        "turn": 5
+      },
+      "issue": 4452,
+      "parent": 4447,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-12T12:01:01.209084+00:00"
+      },
+      "recorded_at": "2026-12-12T12:01:01.209104+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}
