@@ -1,0 +1,175 @@
+/* Experiment comparison: one column per experiment, one row per condition or measurement. */
+.comparison {
+  padding: 16px var(--pad-x) 48px;
+}
+.comparison-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-right: 6px;
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  cursor: pointer;
+}
+.comparison-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0 0 14px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--info-soft);
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  line-height: 1.7;
+}
+.comparison-legend {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 4px;
+  margin-left: 10px;
+  color: var(--text-3);
+}
+.comparison-legend .diff-mark + .diff-mark,
+.comparison-legend .diff-mark--partial {
+  margin-left: 10px;
+}
+.comparison-note .icon {
+  margin-top: 3px;
+  color: var(--info);
+}
+.table-scroll {
+  overflow: auto;
+  max-height: calc(100% - 80px);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.comparison-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: var(--fs-xs);
+}
+.comparison-table th,
+.comparison-table td {
+  min-width: 180px;
+  padding: 9px 12px;
+  border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+.comparison-table td {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.comparison-table td[data-missing] {
+  color: var(--text-3);
+}
+.comparison-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--surface-2);
+  font-weight: 500;
+}
+.comparison-table tbody th {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  min-width: 200px;
+  max-width: 260px;
+  background: var(--surface);
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-weight: 450;
+  overflow-wrap: anywhere;
+}
+.comparison-table .comparison-corner {
+  left: 0;
+  z-index: 3;
+  color: var(--text-3);
+}
+.comparison-table tr[data-conflict] td:not([data-missing]) {
+  background: var(--warn-soft);
+}
+.comparison-table tr[data-conflict] th {
+  color: var(--text);
+}
+.diff-mark {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 7px;
+  border-radius: 50%;
+  background: var(--warn);
+  vertical-align: 0.15em;
+}
+.diff-mark--partial {
+  border: 1.5px solid var(--text-3);
+  background: transparent;
+}
+.comparison-group th {
+  background: var(--surface-3) !important;
+  color: var(--text) !important;
+  font-family: var(--font-sans) !important;
+  font-size: var(--fs-xs);
+  font-weight: 700 !important;
+}
+.comparison-head {
+  display: grid;
+  gap: 5px;
+}
+.comparison-head__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-3);
+  font-size: var(--fs-2xs);
+}
+.comparison-title {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--link);
+  font-size: var(--fs-sm);
+  font-weight: 650;
+  line-height: 1.5;
+  text-align: left;
+}
+.comparison-title:hover {
+  text-decoration: underline;
+}
+.comparison-head small {
+  color: var(--text-3);
+  font-size: var(--fs-2xs);
+}
+.comparison-head .text-button {
+  justify-self: start;
+  margin-left: -8px;
+}
+@media (max-width: 760px) {
+  .comparison {
+    padding: 14px var(--pad-x) 32px;
+  }
+  .table-scroll {
+    max-height: none;
+  }
+  .comparison-table th,
+  .comparison-table td {
+    min-width: 150px;
+  }
+  .comparison-table tbody th {
+    min-width: 130px;
+  }
+}

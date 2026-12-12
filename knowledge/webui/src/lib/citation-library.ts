@@ -36,6 +36,28 @@ type Identity = {
 const message = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
 
+/**
+ * Strict parse results by raw document text. Parsing is pure, so unchanged
+ * text reuses its result (or its error) across loads; each load receives its
+ * own copy because documents are later joined and sent to the browser. Texts
+ * no longer present after a load are forgotten.
+ */
+const parsedDocuments = new Map<string, { doc: CitationPaper | CitationSearch } | { error: string }>();
+function parseDocumentCached(raw: string, seen: Set<string>): CitationPaper | CitationSearch {
+  seen.add(raw);
+  let entry = parsedDocuments.get(raw);
+  if (!entry) {
+    try {
+      entry = { doc: parseCitationDocument(raw) };
+    } catch (error) {
+      entry = { error: message(error) };
+    }
+    parsedDocuments.set(raw, entry);
+  }
+  if ("error" in entry) throw new Error(entry.error);
+  return structuredClone(entry.doc);
+}
+
 /** Include every participant, including aliases joined indirectly via Papers. */
 function identityGroups(entries: Identity[]): Identity[][] {
   const parents = entries.map((_, i) => i);
@@ -104,6 +126,7 @@ export async function loadCitations(
   if (!stat) return library;
   if (!stat.isDirectory() || stat.isSymbolicLink())
     throw new Error(`${directory}: expected regular citation_map directory`);
+  const seen = new Set<string>();
   const folders = await fs.readdir(directory, { withFileTypes: true });
   for (const entry of folders.sort((a, b) => a.name.localeCompare(b.name))) {
     const folder = path.join(directory, entry.name);
@@ -139,16 +162,19 @@ export async function loadCitations(
           throw new Error(
             "only regular Markdown citation documents are allowed",
           );
-        source.doc = parseCitationDocument(
+        source.doc = parseDocumentCached(
           new TextDecoder("utf-8", { fatal: true }).decode(
             await fs.readFile(file),
           ),
+          seen,
         );
       } catch (error) {
         report([source.file], message(error), [source]);
       }
     }
   }
+  for (const raw of parsedDocuments.keys())
+    if (!seen.has(raw)) parsedDocuments.delete(raw);
   const byPath = new Map(sources.map((s) => [`${s.kind}/${s.id}`, s]));
   for (const source of sources) {
     if (!source.doc) continue;

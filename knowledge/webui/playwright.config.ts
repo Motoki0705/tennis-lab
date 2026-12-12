@@ -10,6 +10,8 @@ export default defineConfig({
     baseURL: "http://127.0.0.1:3137",
     browserName: "chromium",
     viewport: { width: 1440, height: 1000 },
+    // The screenshots in assets/ use the dark theme; tests that need the light one emulate it.
+    colorScheme: "dark",
   },
   projects: [
     {
@@ -19,7 +21,7 @@ export default defineConfig({
     },
     {
       name: "library",
-      testMatch: ["library.spec.ts", "filters.spec.ts", "wasb.spec.ts", "paper-search.spec.ts"],
+      testMatch: ["library.spec.ts", "navigation.spec.ts", "filters.spec.ts", "wasb.spec.ts", "paper-search.spec.ts"],
     },
     {
       name: "citations",

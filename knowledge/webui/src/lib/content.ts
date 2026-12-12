@@ -1,7 +1,9 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { marked } from "marked";
+import { Marked, marked } from "marked";
 import sanitizeHtml from "sanitize-html";
+import { markdownExcerpt } from "./text";
+import type { SummaryHeading } from "./types";
 
 export const KNOWLEDGE_DIR = path.resolve(process.env.KNOWLEDGE_DIR ?? "..");
 export const NODES_DIR =
@@ -30,13 +32,62 @@ export function renderMarkdown(
   file: string,
   targets: Map<string, string>,
 ): string {
-  return sanitizeHtml(marked.parse(content, { async: false }) as string, {
+  return sanitizeRendered(marked.parse(content, { async: false }) as string, file, targets, false);
+}
+
+/** IDs the summary renderer gives its headings; any other heading ID is dropped. */
+const SUMMARY_HEADING_ID = /^sec-\d+$/;
+
+/**
+ * The research summary with numbered IDs (`sec-1`, `sec-2`, ...) on its level-2
+ * and level-3 headings, and the matching contents list in document order.
+ */
+export function renderSummary(
+  content: string,
+  file: string,
+  targets: Map<string, string>,
+): { html: string; toc: SummaryHeading[] } {
+  const toc: SummaryHeading[] = [];
+  const renderer = new Marked({
+    renderer: {
+      heading(text: string, level: number, raw: string) {
+        if (level !== 2 && level !== 3) return false;
+        const id = `sec-${toc.length + 1}`;
+        toc.push({ id, level, text: markdownExcerpt(raw, 80) });
+        return `<h${level} id="${id}">${text}</h${level}>\n`;
+      },
+    },
+  });
+  const html = sanitizeRendered(renderer.parse(content, { async: false }) as string, file, targets, true);
+  return { html, toc };
+}
+
+function sanitizeRendered(
+  html: string,
+  file: string,
+  targets: Map<string, string>,
+  headingIds: boolean,
+): string {
+  return sanitizeHtml(html, {
     allowedTags: [...sanitizeHtml.defaults.allowedTags, "img"],
     allowedAttributes: {
       ...sanitizeHtml.defaults.allowedAttributes,
-      img: ["src", "alt", "title"],
+      a: ["href", "name", "target", "rel"],
+      img: ["src", "alt", "title", "loading", "decoding"],
+      ...(headingIds ? { h2: ["id"], h3: ["id"] } : {}),
     },
     transformTags: {
+      ...(headingIds
+        ? Object.fromEntries(
+            ["h2", "h3"].map((tag) => [
+              tag,
+              (tagName: string, attrs: sanitizeHtml.Attributes) => {
+                if (attrs.id !== undefined && !SUMMARY_HEADING_ID.test(attrs.id)) delete attrs.id;
+                return { tagName, attribs: attrs };
+              },
+            ]),
+          )
+        : {}),
       img: (_tag, attrs) => {
         const src = attrs.src ?? "";
         if (!/^(?:[a-z]+:|\/)/i.test(src)) {
@@ -53,6 +104,8 @@ export function renderMarkdown(
               attrs.src = `https://raw.githubusercontent.com/Motoki0705/tennis-lab/main/${repoPath}`;
           }
         }
+        attrs.loading = "lazy";
+        attrs.decoding = "async";
         return { tagName: "img", attribs: attrs };
       },
       a: (_tag, attrs) => {
@@ -69,6 +122,14 @@ export function renderMarkdown(
             if (!relative.startsWith(".."))
               attrs.href = `https://github.com/Motoki0705/tennis-lab/blob/main/${relative}${fragment ? `#${fragment}` : ""}`;
           }
+        }
+        // Absolute web links leave the library in a new tab; in-app links stay.
+        if (/^https?:\/\//i.test(attrs.href ?? "")) {
+          attrs.target = "_blank";
+          attrs.rel = "noreferrer";
+        } else {
+          delete attrs.target;
+          delete attrs.rel;
         }
         return { tagName: "a", attribs: attrs };
       },
