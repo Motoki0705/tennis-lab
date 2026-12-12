@@ -197,8 +197,8 @@ def test_snapshot_restoration_preserves_training_budget_rng_and_samples(store: F
     )
 
     prepared = prepare_fixture(tmp_path / "inputs")
-    options = dict(architecture="hybrid", phase="pretrain", manifest=prepared / "train_T32.json",
-                   evaluation_manifest=prepared / "evaluation_T32.json", model_config=small_model("hybrid"),
+    options = dict(architecture="dpt", phase="pretrain", manifest=prepared / "train_T32.json",
+                   evaluation_manifest=prepared / "evaluation_T32.json", model_config=small_model("dpt"),
                    budget=update_budget(), runtime=CoordinateRuntime(cpu_threads=1), device=torch.device("cpu"),
                    augmentation=None, distance_px=20.)
     baseline = tmp_path / "baseline"

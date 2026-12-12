@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import yaml
+
 from src.utils.hydra import hydra_main
 
 
@@ -51,11 +53,12 @@ def test_relative_config_path_survives_dispatch(tmp_path, monkeypatch, capsys) -
     assert "marker=from-configs" in capsys.readouterr().out
 
 
-def test_hybrid_training_stage_composes_through_the_train_router(monkeypatch, capsys) -> None:
+def test_convnext_heatmap_training_stage_composes_through_the_train_router(monkeypatch, capsys) -> None:
     from src.tasks.ball_detection.scripts import train
 
-    monkeypatch.setattr("sys.argv", ["train", "--stage", "hybrid", "--cfg", "job"])
+    monkeypatch.setattr("sys.argv", ["train", "--stage", "convnext_heatmap", "--cfg", "job"])
 
     train.main()
 
-    assert "windows_per_epoch" in capsys.readouterr().out
+    config = yaml.safe_load(capsys.readouterr().out)
+    assert config["model"]["name"] == "conv_next_unet"
