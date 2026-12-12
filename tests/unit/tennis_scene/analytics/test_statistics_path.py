@@ -2,9 +2,14 @@
 
 from dataclasses import replace
 
+import pytest
+
 from src.tennis_scene.analytics.input_policy import InputPolicy
+from src.tennis_scene.analytics.profiles import SOFT_TENNIS_STANDARD
 from src.tennis_scene.analytics.statistics import Cell, aggregate_statistics
 from src.tennis_scene.analytics.statistics_attribution import Row
+from src.tennis_scene.analytics.statistics_endings import estimate_endings
+from src.tennis_scene.analytics.statistics_inputs import statistics_input
 from tests.support.tennis_scene.analytics_statistics import MatchFixture
 
 
@@ -60,6 +65,7 @@ def _team(cells: list[Cell], metric: str, team: str = "A", **bins: str) -> Cell:
     [cell] = [
         item for item in cells if item.record.metric_id == metric and item.record.subject_type == "team"
         and item.record.subject_id == team and item.record.filters.get("bins", {}) == bins
+        and "landing_result" not in item.record.filters
     ]
     return cell
 
@@ -268,3 +274,151 @@ def test_first_contact_supplies_server_and_last_contact_resolves_competing_shot_
     ]
     assert loss.record.value == 1
     assert {"winner_unknown", "point_or_value_unobserved", "loss_player_unresolved"} <= _reasons(loss)
+
+
+def _loss(cells: list[Cell], cause: str) -> Cell:
+    [cell] = [
+        item for item in cells if item.record.metric_id == "point.terminal_cause_count"
+        and item.record.subject_type == "team" and item.record.subject_id == "B"
+        and item.record.filters["terminal_cause"] == cause
+    ]
+    return cell
+
+
+def test_ending_uses_strongest_hypothesis_on_selected_winners_end() -> None:
+    fixture = _open_serve()
+    fixture.tables["match_sequence_options"][1]["evidence"]["local_outcome"] = {
+        "decision": {"hypotheses": [
+            {"winner_side": 1, "terminal_cause": "out_long", "weight": 0.99},
+            {"winner_side": -1, "terminal_cause": "unknown", "weight": 0.95},
+            {"winner_side": -1, "terminal_cause": "unreturned", "weight": 0.2},
+            {"winner_side": -1, "terminal_cause": "out_wide", "weight": 0.7},
+        ]},
+    }
+    data, cells = aggregate_statistics(fixture.tables, input_policy=BEST, generation="best")
+    assert data.points[0].local[0].cause == "out_wide"
+    loss = _loss(cells, "out_wide")
+    assert loss.record.value == 1
+    [entry] = [
+        item for item in loss.record.filters["confirmation_evidence"]["estimated_inputs"]
+        if item["reason"] == "point_or_value_unobserved"
+    ]
+    assert (entry["rule"], entry["field"], entry["value"]) == (
+        "winner_consistent_local_hypothesis", "evidence/local_outcome/decision/hypotheses/3/terminal_cause", "out_wide",
+    )
+
+
+@pytest.mark.parametrize(("side", "line", "expected"), [
+    (-1, "out_wide", "unreturned"), (1, "out_both", "out_both"), (1, "in", "other"),
+])
+def test_last_contact_uses_selected_winner_before_the_line_call(side: int, line: str, expected: str) -> None:
+    fixture = _open_serve()
+    fixture.tables["match_sequence_options"][1]["evidence"]["local_outcome"] = {
+        "decision": {"hypotheses": [{"winner_side": 1, "terminal_cause": "net_error", "weight": 1.0}]},
+    }
+    [point] = fixture.tables["points"]
+    last = fixture.event(point, 30, "groundstroke_forehand", side)
+    fixture.geometry(last, landing_result=line, landing_source_kind="observed", landing_missing_reason=None,
+                     quality_json={"landing_region": "opponent_half"})
+    fixture.event(point, 32, "volley_forehand", -side, adopted=False, statistical_eligible=False)
+    data, cells = aggregate_statistics(fixture.tables, input_policy=BEST, generation="best")
+    assert data.local_points[1].cause == expected
+    assert data.local_points[1].terminal_shot_id == last["id"]
+    loss = _loss(cells, expected)
+    assert loss.record.value == 1
+    assert any(item["rule"] == "winner_and_last_contact" and item["row_id"] == last["id"]
+               for item in loss.record.filters["confirmation_evidence"]["estimated_inputs"])
+
+
+def test_no_contact_uses_whole_match_mode_for_same_winning_role() -> None:
+    fixture = _open_serve()
+    data, _ = aggregate_statistics(fixture.tables, input_policy=BEST, generation="best")
+    [bound] = data.points
+    assert bound.selected is not None
+    template = bound.local[0]
+    points = [
+        replace(template, row={**template.row, "id": key}, winner=winner, server=server,
+                shots=(), cause=cause, play_inputs={})
+        for key, (winner, server, cause) in enumerate((
+            ("B", "B", None), ("A", "B", "out_long"), ("B", "A", "out_long"),
+            ("A", "B", "out_long"), ("A", "A", "net_error"), ("B", "B", "out_wide"), ("A", "A", "out_wide"),
+        ), start=1)
+    ]
+    picks = {point.id: bound.selected for point in points}
+    assert estimate_endings(points[:1], picks, {})[1].cause is None
+    result = estimate_endings(points, picks, {})[1]
+    assert result.cause == "out_wide"
+    assert result.play_inputs["terminal_cause"][0].rule == "match_mode_by_server_win"
+
+
+@pytest.mark.parametrize(("reason", "failure", "net_rate"), [
+    ("net_stopped", "net_error", 1), ("self_court_bounce", "other", 0),
+])
+def test_unlanded_failures_count_in_shot_rates_only(reason: str, failure: str, net_rate: int) -> None:
+    fixture = _open_serve()
+    [point] = fixture.tables["points"]
+    last = fixture.event(point, 40, "groundstroke_forehand", 1)
+    fixture.attribute_to(last, "B")
+    fixture.geometry(last, landing_result="not_applicable", landing_missing_reason=reason,
+                     quality_json={"landing_region": "opponent_half"})
+    fixture.tables["shot_geometry_features"][0]["bins_json"] = {"landing_lane": "left"}
+    strict = replace(BEST, best_estimate=False)
+    before, _ = aggregate_statistics(fixture.tables, input_policy=strict, generation="strict")
+    assert before.local_points[1].cause is None
+    assert before.contacts[-1].immediate is None
+    data, cells = aggregate_statistics(fixture.tables, input_policy=BEST, generation="best")
+    assert data.contacts[-1].immediate == failure
+    assert data.local_points[1].cause == failure
+    assert data.points[0].rally_completed_ids == (1,)
+    for metric, expected in (("shot.miss_rate", 1), ("shot.net_error_rate", net_rate), ("shot.out_long_rate", 0)):
+        cell = _team(cells, metric, "B", stroke="forehand")
+        assert (cell.record.value, cell.record.denominator) == (expected, 1)
+        assert "immediate_result_unknown" in _reasons(cell)
+    assert _team(cells, "shot.terminal_error_rate", "B").record.value == 1
+    landing = _team(cells, "conditional.landing_geometry_out_rate", "B", landing_lane="left")
+    assert not landing.unknown_by_reason and landing.record.excluded_by_reason[reason] == 1
+
+
+@pytest.mark.parametrize(("x", "expected"), [(-1.35, "in"), (1.35, "fault")])
+def test_serve_uses_first_adopted_bounce_without_changing_geometry(x: float, expected: str) -> None:
+    fixture = _open_serve()
+    [point] = fixture.tables["points"]
+    [clip] = fixture.tables["clips"]
+    [serve] = fixture.tables["ball_events"]
+    serve["court_side"] = 1
+    [geometry] = fixture.tables["shot_geometry_features"]
+    for edge in fixture.tables["match_sequence_transitions"]:
+        edge["facts"]["score_before"] = {"games": [0, 0], "points": [3, 0]}
+    geometry.update(profile_id=8, contact_x_m=2.0, landing_source_kind=None, landing_result="not_applicable",
+                    landing_missing_reason="bounce_outside_point",
+                    quality_json={"landing_region": "service_box", "contact_x_side": -1,
+                                  "contact": {"position_source_kind": "observed"}})
+    fixture.tables["court_net_profiles"] = [{"id": 8, **SOFT_TENNIS_STANDARD.to_record()}]
+    fixture.event(point, 12, None, kind="bounce", in_point=False, point_id=None, adopted=False,
+                  statistical_eligible=False)
+    bounce = fixture.event(point, 20, "bounce", kind="bounce")
+    fixture.event(point, 25, "bounce", kind="bounce")
+    clip["metadata_json"]["adopted_bounce_positions"] = {
+        "e3": {"frame": 20, "xyz_m": [x, -4.2, 0.15], "source": "observed"},
+        "e4": {"frame": 25, "xyz_m": [-x, -4.1, 0.15], "source": "observed"},
+    }
+    data, cells = aggregate_statistics(fixture.tables, input_policy=BEST, generation="best")
+    [shot] = data.contacts
+    assert shot.immediate == expected
+    assert shot.evidence_ids == (bounce["id"],)
+    assert shot.immediate_estimates[0].rule == "first_adopted_bounce_geometry"
+    assert not _team(cells, "serve.first_in_rate").unknown_by_reason
+    if expected == "in":
+        course = _team(cells, "serve.course_share", serve_side="ad", point_outcome="won", serve_course="t")
+        assert course.record.value == 1
+        assert "bounce_outside_point" in _reasons(course)
+        assert course.record.filters["confirmation_evidence"]["winner_source"] == "match_sequence"
+    assert geometry["landing_result"] == "not_applicable"
+    assert fixture.tables["serve_attempts"][0]["result"] == "unknown"
+    positions = clip["metadata_json"].pop("adopted_bounce_positions")
+    with pytest.raises(ValueError, match="Reingest"):
+        statistics_input(fixture.tables, input_policy=BEST)
+    clip["metadata_json"]["adopted_bounce_positions"] = positions
+    bounce["kind"] = "shot"
+    rebound = statistics_input(fixture.tables, input_policy=BEST)
+    assert rebound.contacts[0].immediate is None

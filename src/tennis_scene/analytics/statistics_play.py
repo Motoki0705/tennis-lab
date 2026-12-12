@@ -2,8 +2,15 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import replace
 
+from src.tennis_scene.analytics.geometry import (
+    analysis_xyz,
+    diagonal_service_box,
+    landing_line_call,
+)
+from src.tennis_scene.analytics.profiles import CourtNetProfile
 from src.tennis_scene.analytics.statistics_attribution import Row
 from src.tennis_scene.analytics.statistics_confirmation import ConfirmationRoute
 from src.tennis_scene.analytics.statistics_estimates import (
@@ -12,13 +19,58 @@ from src.tennis_scene.analytics.statistics_estimates import (
 )
 from src.tennis_scene.analytics.statistics_line_calls import geometry_line_evidence
 from src.tennis_scene.analytics.statistics_outcomes import (
-    SHOT_ERRORS,
+    SHOT_FAILURES,
     PointFacts,
     ShotFacts,
 )
 
 
-def _serve(shot: ShotFacts, ordinal: int, geometry: dict[int, Row]) -> ShotFacts:
+def _adopted_bounce(
+    shot: ShotFacts, point: PointFacts, events: Sequence[Row], row: Row, profiles: dict[int, CourtNetProfile],
+) -> tuple[Row, Row, str] | None:
+    """Read the first live bounce after an excluded one, within this serve's flight."""
+    quality = row["quality_json"]
+    profile = profiles.get(row.get("profile_id"))
+    side = quality.get("contact_x_side")
+    if profile is None or side not in (-1, 1) or quality.get("landing_region") != "service_box":
+        return None
+    skipped = False
+    for event in events:
+        if event["frame"] <= shot.event["frame"]:
+            continue
+        if not event["adopted"]:
+            skipped |= event["kind"] == "bounce"
+            continue
+        if event["kind"] in ("shot", "unknown") or event["subtype"] in ("service_let", "net_fault"):
+            break
+        if event["kind"] != "bounce":
+            continue
+        if not skipped or event["point_id"] != point.id or not event["in_point"] or not event["statistical_eligible"]:
+            break
+        positions = point.clip["metadata_json"].get("adopted_bounce_positions")
+        if positions is None:
+            raise ValueError("Reingest the annotated sequence to read adopted bounce positions")
+        sample = positions.get(event["source_event_id"])
+        if sample is None:
+            break
+        if sample["frame"] != event["frame"]:
+            raise ValueError("Adopted bounce sample disagrees with its release frame")
+        x, y, z = sample["xyz_m"]
+        normalized = analysis_xyz((x, y, z), shot.event["court_side"])
+        if normalized is None:
+            break
+        _, result = landing_line_call(
+            normalized[0], normalized[1], *diagonal_service_box(profile, side),
+            profile.service_line_m, profile.ball_radius_m,
+        )
+        return event, sample, result
+    return None
+
+
+def _serve(
+    shot: ShotFacts, ordinal: int, geometry: dict[int, Row],
+    point: PointFacts, events: Sequence[Row], profiles: dict[int, CourtNetProfile],
+) -> ShotFacts:
     attempt = shot.attempt
     if (attempt is None or attempt["serve_number"] is None) and ordinal <= 2:
         number = EstimatedInput(
@@ -32,18 +84,37 @@ def _serve(shot: ShotFacts, ordinal: int, geometry: dict[int, Row]) -> ShotFacts
     if shot.immediate is not None:
         return shot
     call, _ = geometry_line_evidence([shot], geometry)
-    if call is None:
-        return shot
-    result = "in" if call.result == "in" else "fault"
+    evidence: tuple[int, ...] = ()
+    support: tuple[EstimatedInput, ...] = ()
+    rule = "service_box_geometry"
+    if call is not None:
+        line = call.result
+    else:
+        row = geometry.get(shot.id)
+        if row is None or row["landing_missing_reason"] != "bounce_outside_point":
+            return shot
+        alternative = _adopted_bounce(shot, point, events, row, profiles)
+        if alternative is None:
+            return shot
+        bounce, sample, line = alternative
+        evidence = (bounce["id"],)
+        x, y, _ = sample["xyz_m"]
+        shot = replace(shot, adopted_bounce_xy=(x, y))
+        support = (EstimatedInput(
+            "clips", point.clip["id"], f"adopted_bounce_positions/{bounce['source_event_id']}",
+            "bounce_outside_point", "first_adopted_bounce", sample,
+        ),)
+        rule = "first_adopted_bounce_geometry"
+    result = "in" if line == "in" else "fault"
     estimate = EstimatedInput(
         "serve_attempts" if attempt is not None else "ball_events",
         attempt["id"] if attempt is not None else shot.id, "result", "serve_result_unresolved",
-        "service_box_geometry", result,
+        rule, result,
     )
     return replace(
         shot, attempt={**attempt, "result": result} if attempt is not None else None, immediate=result,
         immediate_route=ConfirmationRoute.RULE_SERVE, immediate_source="geometry",
-        immediate_estimates=(estimate,),
+        immediate_estimates=(estimate, *support), evidence_event_ids=evidence,
     )
 
 
@@ -64,6 +135,15 @@ def _nonserve(
         route = ConfirmationRoute.CONTINUED_PLAY
         support = contact_estimates(following.event)
         evidence: tuple[int, ...] = (following.id,)
+    elif (row := geometry.get(shot.id)) is not None and row["landing_missing_reason"] in (
+        "net_stopped", "self_court_bounce",
+    ):
+        stopped = row["landing_missing_reason"] == "net_stopped"
+        result = "net_error" if stopped else "other"
+        rule = "net_stop_failure" if stopped else "own_court_bounce_failure"
+        route = ConfirmationRoute.ESTIMATED_SHOT_FAILURE
+        support = ()
+        evidence = ()
     else:
         call, _ = geometry_line_evidence([shot], geometry)
         if call is None:
@@ -75,14 +155,16 @@ def _nonserve(
         evidence = ()
     return replace(
         shot, immediate=result, immediate_route=route, evidence_event_ids=evidence,
-        immediate_source="geometry" if route == ConfirmationRoute.GEOMETRY_LINE_CALL else "derived_annotation_score",
+        immediate_source="derived_annotation_score" if route == ConfirmationRoute.CONTINUED_PLAY else "geometry",
         immediate_estimates=(*support, EstimatedInput(
             "ball_events", shot.id, "immediate_result", "immediate_result_unknown", rule, result,
         )),
     )
 
 
-def estimate_play(point: PointFacts, geometry: dict[int, Row]) -> PointFacts:
+def estimate_play(
+    point: PointFacts, events: Sequence[Row], geometry: dict[int, Row], profiles: dict[int, CourtNetProfile],
+) -> PointFacts:
     """Keep confirmed decisions and all excluded rows, including service lets."""
     active = [shot for shot in point.shots if shot.excluded is None and shot.context_hold is None]
     if not active:
@@ -91,7 +173,7 @@ def estimate_play(point: PointFacts, geometry: dict[int, Row]) -> PointFacts:
     serves: list[ShotFacts] = []
     for index, shot in enumerate(active):
         if shot.role == "serve":
-            shot = _serve(shot, len(serves) + 1, geometry)
+            shot = _serve(shot, len(serves) + 1, geometry, point, events, profiles)
             serves.append(shot)
         else:
             following = active[index + 1] if index + 1 < len(active) else None
@@ -169,7 +251,7 @@ def estimate_play(point: PointFacts, geometry: dict[int, Row]) -> PointFacts:
         ))
         point = replace(point, rally_contact_ids=ids)
     if point.rally_completed_ids is None:
-        completed = ids[:-1] if rally[-1].immediate in SHOT_ERRORS else ids
+        completed = ids[:-1] if rally[-1].immediate in SHOT_FAILURES else ids
         inputs["rally.completed_shot_count"] = (*support, *rally[-1].immediate_estimates, EstimatedInput(
             "points", point.id, "rally_completed_ids", "rally_boundaries_or_contacts_unknown",
             "count_annotated_contacts", list(completed),

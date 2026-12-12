@@ -45,6 +45,7 @@ from src.utils.tennis_scoring import Side, other_side
 
 OUT_CAUSES = ("out_long", "out_wide", "out_both")
 SHOT_ERRORS = ("net_error", *OUT_CAUSES)
+SHOT_FAILURES = (*SHOT_ERRORS, "other")
 
 
 @dataclass(frozen=True)
@@ -64,6 +65,7 @@ class ShotFacts:
     role_estimates: tuple[EstimatedInput, ...] = ()
     immediate_estimates: tuple[EstimatedInput, ...] = ()
     number_estimates: tuple[EstimatedInput, ...] = ()
+    adopted_bounce_xy: tuple[float, float] | None = None
 
     @property
     def id(self) -> int:

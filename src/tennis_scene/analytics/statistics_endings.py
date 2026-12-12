@@ -1,0 +1,127 @@
+"""Resolve missing causes without changing the winner on the selected sequence path."""
+
+from __future__ import annotations
+
+from collections import Counter, defaultdict
+from collections.abc import Iterable
+from dataclasses import replace
+from typing import cast
+
+from src.tennis_scene.analytics.facts.sequence_path import SelectedPoint
+from src.tennis_scene.analytics.metrics import (
+    MATCH_SEQUENCE_SOURCE,
+    TERMINAL_CAUSES_BY_SOURCE,
+    TerminalCause,
+)
+from src.tennis_scene.analytics.statistics_attribution import Row
+from src.tennis_scene.analytics.statistics_confirmation import ConfirmationRoute
+from src.tennis_scene.analytics.statistics_estimates import (
+    EstimatedInput,
+    contact_estimates,
+)
+from src.tennis_scene.analytics.statistics_line_calls import geometry_line_evidence
+from src.tennis_scene.analytics.statistics_outcomes import (
+    OUT_CAUSES,
+    PointFacts,
+    ShotFacts,
+)
+
+_REASON = "point_or_value_unobserved"
+
+
+def _bind_cause(
+    point: PointFacts, item: EstimatedInput, *, support: tuple[EstimatedInput, ...] = (),
+    last: ShotFacts | None = None,
+) -> PointFacts:
+    return replace(
+        point, cause=item.value, cause_source=MATCH_SEQUENCE_SOURCE,
+        cause_route=ConfirmationRoute.RULE_TERMINAL, cause_unknown_reason=None,
+        row={**point.row, "terminal_cause": item.value, "terminal_cause_source": MATCH_SEQUENCE_SOURCE},
+        terminal_event_ids=(last.id,) if last is not None else point.terminal_event_ids,
+        terminal_shot_id=last.id if last is not None else point.terminal_shot_id,
+        terminal_reason=None if last is not None else point.terminal_reason,
+        play_inputs={**point.play_inputs, "terminal_cause": (*support, item)},
+    )
+
+
+def _hypothesis(pick: SelectedPoint, winner_side: int | None) -> EstimatedInput | None:
+    if winner_side not in (-1, 1):
+        return None
+    outcome = pick.option["evidence"].get("local_outcome") or {}
+    hypotheses = (outcome.get("decision") or {}).get("hypotheses", ())
+    compatible = [
+        (index, row) for index, row in enumerate(hypotheses)
+        if row["winner_side"] == winner_side and row["terminal_cause"] in TERMINAL_CAUSES_BY_SOURCE[MATCH_SEQUENCE_SOURCE]
+    ]
+    if not compatible:
+        return None
+    index, best = max(compatible, key=lambda pair: pair[1]["weight"])
+    return EstimatedInput(
+        "match_sequence_options", pick.option["id"],
+        f"evidence/local_outcome/decision/hypotheses/{index}/terminal_cause",
+        _REASON, "winner_consistent_local_hypothesis", best["terminal_cause"],
+    )
+
+
+def _from_contact(
+    point: PointFacts, last: ShotFacts, winner_side: int | None, geometry: dict[int, Row],
+) -> PointFacts:
+    side = last.event["court_side"]
+    if side in (-1, 1) and winner_side in (-1, 1):
+        winning_shot = side == winner_side
+    elif last.attribution.team is not None and point.winner is not None:
+        winning_shot = last.attribution.team == point.winner
+    else:
+        return point
+    cause: TerminalCause = "unreturned"
+    if not winning_shot:
+        call, _ = geometry_line_evidence([last], geometry)
+        if call is not None and call.result in OUT_CAUSES:
+            cause = cast(TerminalCause, call.result)
+        elif geometry.get(last.id, {}).get("landing_missing_reason") == "net_stopped":
+            cause = "net_error"
+        else:
+            cause = "other"
+    estimate = EstimatedInput(
+        "ball_events", last.id, "terminal_cause", _REASON, "winner_and_last_contact", cause,
+    )
+    return _bind_cause(point, estimate, support=contact_estimates(last.event), last=last)
+
+
+def estimate_endings(
+    points: Iterable[PointFacts], selected: dict[int, SelectedPoint], geometry: dict[int, Row],
+) -> dict[int, PointFacts]:
+    """Use match frequencies only after resolving all points with local evidence."""
+    result: dict[int, PointFacts] = {}
+    counts: dict[bool, Counter[TerminalCause]] = defaultdict(Counter)
+    pending = []
+    for point in points:
+        result[point.id] = point
+        pick = selected.get(point.id)
+        if pick is None or point.winner is None:
+            continue
+        if point.cause is None:
+            winner_side = pick.transition["facts"].get("winner_side")
+            hypothesis = _hypothesis(pick, winner_side)
+            last = next((
+                shot for shot in reversed(point.shots) if shot.excluded is None and shot.context_hold is None
+            ), None)
+            if hypothesis is not None:
+                point = _bind_cause(point, hypothesis)
+            elif last is not None:
+                point = _from_contact(point, last, winner_side, geometry)
+            elif point.server is not None:
+                pending.append(point)
+            result[point.id] = point
+        if point.cause is not None and point.server is not None:
+            counts[point.server == point.winner][point.cause] += 1
+    for point in pending:
+        group = counts[point.server == point.winner]
+        if group:
+            # Counter preserves match order on ties. Never count an imputation
+            # as a new vote for subsequent empty points.
+            cause = group.most_common(1)[0][0]
+            result[point.id] = _bind_cause(point, EstimatedInput(
+                "points", point.id, "terminal_cause", _REASON, "match_mode_by_server_win", cause,
+            ))
+    return result

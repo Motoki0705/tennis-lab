@@ -295,23 +295,28 @@ def _reconciled_side(
 def _course(
     geometry: Row | None, end: CourtEnd | None, side: Fact[ServeSide],
     profile: CourtNetProfile | None, *, representative: bool = False,
+    adopted_bounce: tuple[float, float] | None = None,
 ) -> Fact[ServeCourse]:
     if side.value is None:
         return Fact(None, side.missing_reason)
     assert geometry is not None and end is not None
     if profile is None:
         return Fact(None, "court_profile_missing")
-    if geometry["landing_source_kind"] is None:
-        return Fact(None, geometry["landing_missing_reason"])
-    if not representative and geometry["landing_source_kind"] != "observed":
-        return Fact(None, "serve_landing_estimated")
-    x, y = geometry.get("first_bounce_x_m"), geometry.get("first_bounce_y_m")
-    if x is None or y is None:
-        return Fact(None, "serve_landing_coordinates_missing")
+    if adopted_bounce is not None:
+        x, y = adopted_bounce
+    else:
+        if geometry["landing_source_kind"] is None:
+            return Fact(None, geometry["landing_missing_reason"])
+        if not representative and geometry["landing_source_kind"] != "observed":
+            return Fact(None, "serve_landing_estimated")
+        x, y = geometry.get("first_bounce_x_m"), geometry.get("first_bounce_y_m")
+        if x is None or y is None:
+            return Fact(None, "serve_landing_coordinates_missing")
     across_box = end * x if side.value == "deuce" else -end * x
     third = profile.singles_width_m / 6
     edges = (third, 2 * third)
-    if geometry.get("definition_version") == DEFINITION_VERSION:
+    # A fit for an excluded bounce cannot qualify the adopted sample.
+    if adopted_bounce is None and geometry.get("definition_version") == DEFINITION_VERSION:
         fit = geometry["quality_json"].get("first_bounce_evidence", {}).get("fit") or {}
         error = fit.get("error_xyz_m")
         if not isinstance(error, list) or len(error) != 3 or not all(
@@ -326,7 +331,7 @@ def _course(
         if bisect_right(edges, across_box - dx) != bisect_right(edges, across_box + dx):
             return Fact(None, "serve_landing_course_boundary_spanned")
     else:
-        if not representative and not geometry["quality_json"].get("landing_window_fully_observed"):
+        if adopted_bounce is None and not representative and not geometry["quality_json"].get("landing_window_fully_observed"):
             return Fact(None, "serve_landing_window_incomplete")
         if end * y >= 0 or across_box < -profile.ball_radius_m:
             return Fact(None, "serve_landing_outside_diagonal_half")
@@ -463,7 +468,8 @@ def _serve(
         attempt, hold or (SERVE_GT_CONFLICT if "result" in conflicts else None), let_events,
     )
     side = _reconciled_side(expected, measured, hold)
-    course = _course(geometry, end, side, profile)
+    adopted_bounce = only_known(view.adopted_bounce_xy for view in certain)
+    course = _course(geometry, end, side, profile, adopted_bounce=adopted_bounce)
     landing = (
         practical_landing(shot, reading)
         if shot is not None and attempt is not None and not conflicts and result.value != "let"
@@ -475,7 +481,7 @@ def _serve(
         landing = None
     if landing is not None and result.value is not None and (result.value == "in") != (landing.result == "in"):
         landing = None
-    practical_course = (
+    practical_course = course if adopted_bounce is not None else (
         _course(geometry, end, side, profile, representative=True)
         if landing is not None else Fact[ServeCourse](None, "practical_serve_landing_unresolved")
     )

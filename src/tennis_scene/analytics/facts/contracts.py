@@ -9,7 +9,7 @@ from math import isfinite
 from typing import Any
 
 SCHEMA_VERSION = "analytics_facts.v1"
-_SHOT_OUTCOMES = ("legal", "net_error", "out_long", "out_wide", "out_both")
+_SHOT_OUTCOMES = ("legal", "net_error", "out_long", "out_wide", "out_both", "other")
 
 
 class FactKind(StrEnum):

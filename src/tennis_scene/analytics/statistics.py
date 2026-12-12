@@ -114,7 +114,11 @@ from src.tennis_scene.analytics.statistics_outcome_gt import (
     GtRef,
     attempt_gt_ref,
 )
-from src.tennis_scene.analytics.statistics_outcomes import OUT_CAUSES, SHOT_ERRORS
+from src.tennis_scene.analytics.statistics_outcomes import (
+    OUT_CAUSES,
+    SHOT_ERRORS,
+    SHOT_FAILURES,
+)
 from src.tennis_scene.analytics.statistics_score_candidates import (
     RateUnit,
     score_candidate_population,
@@ -515,7 +519,7 @@ def _cell(
         or (filters.get("mode") == REVIEWED_SEQUENCE and definition.metric_id in _REVIEWED_WINNER_METRICS)
     ):
         confirmation["winner_source"] = (
-            MATCH_SEQUENCE_SOURCE if any(
+            MATCH_SEQUENCE_SOURCE if (best_estimate and filters.get("mode") == ANNOTATED_SEQUENCE) or any(
                 item.reason == "human_score_not_confirmed" for sample in resolved for item in sample.estimates
             ) else "projects_json"
         )
@@ -1515,7 +1519,7 @@ def _shot_sample(
         requested = SHOT_MISS_RESULTS[metric_id]
         sample = _result(
             shot.id,
-            outcome.result in SHOT_ERRORS if requested is None else outcome.result == requested,
+            outcome.result in SHOT_FAILURES if requested is None else outcome.result == requested,
             practical_sources=outcome.sources,
         )
     elif metric_id in SHOT_MISS_RESULTS:
@@ -1612,7 +1616,7 @@ def _ledger_shot_result(
         return _unknown(shot.id, "landing_result_not_admitted")
     if metric_id in ("conditional.shot_error_rate", "shot.terminal_error_rate") and shot.role != "serve":
         if (outcome := practical_shot_outcome(shot, reading)) is not None:
-            return _result(shot.id, outcome.result in SHOT_ERRORS, practical_sources=outcome.sources)
+            return _result(shot.id, outcome.result in SHOT_FAILURES, practical_sources=outcome.sources)
         return _unknown(shot.id, "shot_outcome_not_admitted")
     return sample
 
@@ -1661,7 +1665,7 @@ def _shot_miss_sample(
                 requested = SHOT_MISS_RESULTS[metric_id]
                 geometry = tuple(metadata["evidence_geometry_ids"])
                 return _result(
-                    shot.id, result in SHOT_ERRORS if requested is None else result == requested,
+                    shot.id, result in SHOT_FAILURES if requested is None else result == requested,
                     route=route, shots=shot.evidence_ids,
                     geometry_line_call=GeometryLineCall(
                         "in" if result == "legal" else result, geometry,
@@ -1682,7 +1686,7 @@ def _shot_miss_sample(
     requested = SHOT_MISS_RESULTS[metric_id]
     return _result(
         shot.id,
-        outcome.result in SHOT_ERRORS if requested is None else outcome.result == requested,
+        outcome.result in SHOT_FAILURES if requested is None else outcome.result == requested,
         route=outcome.source, shots=shot.evidence_ids,
         geometry_line_call=outcome.geometry_line_call,
     )
@@ -1800,11 +1804,11 @@ def _shot_result(
         return _result(
             shot.id, geometry.result != "in", route=route, geometry_line_call=geometry,
         )
-    if immediate not in ("legal", *SHOT_ERRORS):
+    if immediate not in ("legal", *SHOT_FAILURES):
         return _geometry_unresolved(shot.id, shot.reference_line_hold or "immediate_result_unknown")
     return _result(
         shot.id,
-        immediate in SHOT_ERRORS,
+        immediate in SHOT_FAILURES,
         route=route,
         shots=shot.evidence_ids,
     )
@@ -2423,7 +2427,9 @@ def _trace_sequence(sample: Sample, point: CanonicalPoint, metric: str) -> Sampl
     evidence = point.sequence_point_ids
     if point.selected is not None:
         play = [metric]
-        if metric.startswith("serve.ace"):
+        if metric == "point.terminal_cause_count" and sample.reason != "point_won":
+            play.append("terminal_cause")
+        elif metric.startswith("serve.ace"):
             play.extend(("double_fault", "ace"))
         elif metric.startswith("serve.double_fault"):
             play.append("double_fault")

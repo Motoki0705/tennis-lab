@@ -316,15 +316,30 @@ Missing interval endpoints use the first and last in-point annotations.
 An excluded annotation outside the selected points stays in the contact audit.
 
 [Play estimates](statistics_play.py) use contact order for shot roles and
-continuations. A last shot needs a geometry call for its immediate result.
-Serve attempts use their order, skipping lets, and service-box geometry supplies
-missing results. When a legal attempt is unclear, the last serve can start the
-return and rally populations without supplying a service-box decision. An
-absent return contact implies an ace unless the point ended in a double fault.
+continuations. For a last shot, use the geometric line call when available.
+A net stop counts as `net_error` and an own-court bounce counts as `other`.
+Both count as failures in shot rates and have no applicable opponent landing.
 Rally counts include the terminal error contact and completed shots exclude it.
 Unresolved shot credit and player loss use the last annotated contact.
-The rate confirmation policies still govern which inferred outcomes contribute
-to bounds. Regenerate earlier best-estimate snapshots in a fresh output directory.
+
+Serve attempts use their order, skipping lets. Service-box geometry supplies
+missing results. If an excluded bounce interrupted the flight, the first
+adopted in-point bounce before the next shot supplies the position for the
+service-box call and the serve course. Sequence ingest records valid release-frame
+observations under `clips.metadata_json.adopted_bounce_positions` and pins their
+digest. Reingest older sequences to use this rule. The S4 rows stay intact.
+When a legal attempt is unclear, the last serve can start the return and
+rally populations without supplying a service-box decision. An absent return
+contact implies an ace unless the point ended in a double fault.
+
+For [missing terminal causes](statistics_endings.py), use the highest-weight
+local hypothesis that agrees with the selected winner. Otherwise credit an
+unreturned shot if the winning side hit last. A losing side's last shot uses
+its out direction, a net stop, or `other`. With no last contact, use the most
+frequent resolved cause from the same match grouped by whether the server won.
+Ties follow match order and an empty group leaves the cause unresolved.
+The rate confirmation policies govern which inferred outcomes contribute to
+bounds. Regenerate earlier best-estimate snapshots in a fresh output directory.
 
 To add a rule, check `input_policy.best_estimate` (or `data.best_estimate` after
 binding). Attach each substituted field to the [Sample](statistics.py) that uses it

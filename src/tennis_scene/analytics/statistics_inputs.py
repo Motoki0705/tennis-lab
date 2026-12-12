@@ -58,6 +58,7 @@ from src.tennis_scene.analytics.statistics_confirmation import (
     CONFIRMATION_POLICIES,
     ConfirmationRoute,
 )
+from src.tennis_scene.analytics.statistics_endings import estimate_endings
 from src.tennis_scene.analytics.statistics_estimates import (
     EstimatedInput,
     contact_estimates,
@@ -926,10 +927,11 @@ def statistics_input(
                 point = reading.point(point, label_id)
             if path is not None and (selected := path.by_point.get(point["id"])) is not None:
                 point, path_inputs[point["id"]] = point_on_path(point, selected, ordered, reader)
+            point_events = events_for_point(ordered, point, len(in_clip))
             bound = bind_point(
                 point,
                 clip,
-                events_for_point(ordered, point, len(in_clip)),
+                point_events,
                 attempts.get(point["id"], ()),
                 attempts_by_event,
                 reader,
@@ -959,7 +961,7 @@ def statistics_input(
                 ),
             )
             if path is not None and point["id"] in path.by_point:
-                bound = estimate_play(bound, diagnostic_geometry)
+                bound = estimate_play(bound, point_events, diagnostic_geometry, profiles)
                 support = path_inputs[point["id"]]
                 if support:
                     bound = replace(bound, play_inputs={**bound.play_inputs, "path": tuple(support.values())})
@@ -986,6 +988,11 @@ def statistics_input(
                     score_hold_reason=clip["metadata_json"].get(SCORE_EVIDENCE, {}).get("hold_reason"),
                 )
             )
+    if path is not None:
+        endings = estimate_endings(
+            (view for group in groups.values() for view in group), path.by_point, diagnostic_geometry,
+        )
+        groups = {key: [endings[view.id] for view in group] for key, group in groups.items()}
     canonical = [
         _canonical(
             local, key if isinstance(key, MatchPointId) else None,

@@ -1114,6 +1114,9 @@ def test_sequence_keeps_attempt_alternatives_and_audits_the_terminal_link(
         )
         [stored_clip] = stored["clips"]
         assert stored_clip["metadata_json"]["inactive_ball_intervals"] == [[20, 21], [40, 41]]
+        assert stored_clip["metadata_json"]["adopted_bounce_positions"] == {
+            "terminal": {"frame": 54, "xyz_m": [0.0, 11.0, 2.0], "source": "observed"},
+        }
         _scoped_identity(connection, team, stored_clip["id"])
         [stored_point] = stored["points"]
         assert stored_point["terminal_cause"] == "unknown"

@@ -23,12 +23,12 @@ from src.tennis_scene.analytics.statistics_line_calls import (
     GeometryLineCall,
     landing_region_matches,
 )
-from src.tennis_scene.analytics.statistics_outcomes import SHOT_ERRORS
+from src.tennis_scene.analytics.statistics_outcomes import SHOT_FAILURES
 
 if TYPE_CHECKING:
     from src.tennis_scene.analytics.statistics_inputs import Contact
 
-ShotOutcomeResult = Literal["legal", "net_error", "out_long", "out_wide", "out_both"]
+ShotOutcomeResult = Literal["legal", "net_error", "out_long", "out_wide", "out_both", "other"]
 ShotOutcomeKind = Literal["confirmed", "reference", "unavailable"]
 LandingResult = Literal["in", "out_long", "out_wide", "out_both"]
 
@@ -174,7 +174,7 @@ def shot_analysis_outcome(shot: Contact) -> ShotOutcome:
             ConfirmationRoute.GEOMETRY_LINE_CALL,
             geometry_line_call=geometry,
         )
-    if result not in ("legal", *SHOT_ERRORS):
+    if result not in ("legal", *SHOT_FAILURES):
         return ShotOutcome(
             None, "unavailable", None, hold or "immediate_result_unknown"
         )
