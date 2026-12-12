@@ -1,0 +1,73 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "c6a4e7e5515170d8aace3a34a70842fd243c992740ea6db6e095300f9110bf33",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/4570"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "087d997713984ed4805b45b5b2cf1e2b",
+          "instruction": "Execute parent.delegate",
+          "operation": "continue_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/4570"
+        }
+      ],
+      "reason": "続行してください。HEAD 5cea24975 のまま、登録済みの全体CI比較 job `20261212T232521Z_fd26bd2dfd1c_i4570-ci-4651-5cea24975` を待ってください（このターンでは push しないので、wait を報告してかまいません）。結果が出たら、PR 固有の失敗（収集エラー・PostgreSQL を含む）が0件かを確かめて最終報告してください。PR 固有の失敗が残っていた場合は、修正の前に内容を報告してください。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "391f33e3a02d434693f2bd83a0f904d4",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=c4a81790fd7d5179c5ed8e5b3f6cb387d04a48746ef265fd131fec0f6c2f9e76; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "7ecb0501c2fe4f24bc6b9f7e1ba3e0ac",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "a945123e079e41fcb3bb1b5c9071c8d9",
+      "delegation": {
+        "key": "d-c498d6390f174190bc5f58b9ee00c302",
+        "turn": 10
+      },
+      "issue": 4570,
+      "parent": 4437,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-12T23:26:00.863939+00:00"
+      },
+      "recorded_at": "2026-12-12T23:26:00.863959+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}
