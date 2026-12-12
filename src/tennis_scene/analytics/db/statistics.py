@@ -79,10 +79,8 @@ STATISTICS_VERSION = "analytics_statistics.v10"
 _GEOMETRY_AND_SERVE_EVIDENCE_VERSION = "analytics_statistics.v11"
 _ANNOTATED_SEQUENCE_VERSION = "analytics_statistics.v12"
 _REVIEWED_SEQUENCE_VERSION = "analytics_statistics.v14"
-# v20 adds evidence and an opt-in reading. Existing strict facts still use
-# exactly the v19 calculation, including the digest of any supplied fact policy.
-STRICT_STATISTICS_COMPATIBILITY_VERSION = "analytics_statistics.v19"
 _PREVIOUS_PRACTICAL_STATISTICS_VERSIONS = (
+    "analytics_statistics.v19",
     "analytics_statistics.v18",
     "analytics_statistics.v17",
     "analytics_statistics.v16",
@@ -274,16 +272,9 @@ def statistics_generation_matches(
     """Check whether the saved generation still describes these validated inputs."""
     if current_policy != saved_policy:
         return False
-    if generation == _fingerprint(tables, saved_policy, version=PRACTICAL_STATISTICS_VERSION,
-                                  fact_policy_sha256=fact_policy_sha256):
-        return True
-    if saved_policy.best_estimate:
-        return False
-    if generation == _fingerprint(tables, saved_policy, version=STRICT_STATISTICS_COMPATIBILITY_VERSION,
-                                  fact_policy_sha256=fact_policy_sha256):
-        return True
     if require_current_version or fact_policy_sha256 is not None:
-        return False
+        return generation == _fingerprint(tables, saved_policy, version=PRACTICAL_STATISTICS_VERSION,
+                                          fact_policy_sha256=fact_policy_sha256)
     versions: tuple[str, ...]
     if saved_policy.mode == REVIEWED_SEQUENCE:
         versions = (_REVIEWED_SEQUENCE_VERSION,)
@@ -293,7 +284,7 @@ def statistics_generation_matches(
         versions = (STATISTICS_VERSION, _GEOMETRY_AND_SERVE_EVIDENCE_VERSION)
     return any(
         generation == _fingerprint(tables, saved_policy, version=version)
-        for version in (*_PREVIOUS_PRACTICAL_STATISTICS_VERSIONS, *versions)
+        for version in (PRACTICAL_STATISTICS_VERSION, *_PREVIOUS_PRACTICAL_STATISTICS_VERSIONS, *versions)
     )
 
 

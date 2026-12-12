@@ -31,7 +31,7 @@ from sqlalchemy.sql.compiler import Compiled
 
 from src.tennis_scene.analytics.db.statistics import (
     INPUT_TABLES,
-    STRICT_STATISTICS_COMPATIBILITY_VERSION,
+    PRACTICAL_STATISTICS_VERSION,
 )
 from src.tennis_scene.analytics.export import (
     DOMAIN_TABLES,
@@ -77,7 +77,7 @@ def projection_version(c16_digests: Collection[str]) -> str:
         for key, definition in METRIC_DEFINITIONS.items()
     )
     return sha256("\n".join((
-        _FORMAT_VERSION, STRICT_STATISTICS_COMPATIBILITY_VERSION, *definitions, *sorted(c16_digests),
+        _FORMAT_VERSION, PRACTICAL_STATISTICS_VERSION, *definitions, *sorted(c16_digests),
     )).encode()).hexdigest()
 
 

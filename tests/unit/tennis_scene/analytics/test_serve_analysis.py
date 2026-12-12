@@ -419,7 +419,8 @@ def test_serve_gt_conflict_holds_only_the_disputed_facts(
 def test_best_estimate_uses_sequence_score_and_only_probable_extra_serves() -> None:
     fixture = MatchFixture()
     fixture.tables["match_sequence_points"] = []
-    for status in ("certain", "probable", "uncertain"):
+
+    def add_serve(status: str) -> None:
         point = fixture.point(
             fixture.clip(), score_status="auto", score_source=MATCH_SEQUENCE_SOURCE, winner="B",
             cause="net_error", cause_source=MATCH_SEQUENCE_SOURCE,
@@ -450,6 +451,22 @@ def test_best_estimate_uses_sequence_score_and_only_probable_extra_serves() -> N
             {"bins": bins, "input_policy": policy.to_record()}, reference=True,
         )
 
+    add_serve("certain")
+    assert generate(False, outcome="won").unknown_by_reason == {"human_score_not_confirmed": 1}
+    other = generate(True, team="B").record
+    assert other.excluded_by_reason == {"other_service_team": 1}
+    other_proof = other.filters["confirmation_evidence"]
+    assert other_proof["estimated_input_count"] == 1
+    assert other_proof["estimated_inputs"][0]["field"] == "facts/server_team/confirmed"
+    won = generate(True, outcome="won").record
+    assert won.excluded_by_reason == {"outside_serve_condition": 1}
+    proof = won.filters["confirmation_evidence"]
+    assert proof["estimated_input_count"] == 3
+    assert {item["field"] for item in proof["estimated_inputs"]} == {
+        "facts/winner_team/confirmed", "facts/server_team/confirmed", "facts/score_before/confirmed",
+    }
+    add_serve("probable")
+    add_serve("uncertain")
     assert generate(False).unknown_by_reason == {"human_score_not_confirmed": 1, "serve_contact_uncertain": 2}
     cell = generate(True)
     assert cell.unknown_by_reason == {"serve_contact_uncertain": 1}
@@ -458,16 +475,6 @@ def test_best_estimate_uses_sequence_score_and_only_probable_extra_serves() -> N
     assert evidence["winner_source"] == MATCH_SEQUENCE_SOURCE
     assert {item["rule"] for item in evidence["estimated_inputs"]} == {
         "use_match_sequence_score", "count_probable_serve",
-    }
-    other = generate(True, team="B").record
-    assert other.excluded_by_reason == {"other_service_team": 3}
-    assert {item["field"] for item in other.filters["confirmation_evidence"]["estimated_inputs"]} == {
-        "facts/server_team/confirmed",
-    }
-    won = generate(True, outcome="won").record
-    assert won.excluded_by_reason == {"outside_serve_condition": 3}
-    assert {item["field"] for item in won.filters["confirmation_evidence"]["estimated_inputs"]} >= {
-        "facts/winner_team/confirmed", "facts/server_team/confirmed", "facts/score_before/confirmed",
     }
     ad = generate(True, side="ad").record
     assert ad.excluded_by_reason == {"outside_serve_condition": 2}

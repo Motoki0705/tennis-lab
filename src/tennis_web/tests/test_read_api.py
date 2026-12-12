@@ -18,7 +18,6 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from src.tennis_scene.analytics.__main__ import main
-from src.tennis_scene.analytics.db import statistics as statistics_db
 from src.tennis_scene.analytics.db.geometry import save_court_net_profile
 from src.tennis_scene.analytics.db.models import (
     BallEvent,
@@ -1238,7 +1237,6 @@ def test_read_api_rejects_a_saved_generation_after_geometry_changes(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
     mode: str,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     fixture = make_ingest_fixture(tmp_path)
     owner, match_id = _ingest_match(postgres_db, fixture, capsys)
@@ -1252,23 +1250,8 @@ def test_read_api_rejects_a_saved_generation_after_geometry_changes(
         )
         return report
 
-    with monkeypatch.context() as legacy:
-        if mode == "gt":
-            legacy.setattr(statistics_db, "PRACTICAL_STATISTICS_VERSION", "analytics_statistics.v19")
-        generation = generate()
+    generation = generate()
     snapshot_id = generation["metric_snapshots"][0]["id"]
-    if mode == "gt":
-        # The existing v19 snapshots predate all three v20 evidence fields.
-        with postgres_db.begin() as db:
-            db.execute(text(
-                "UPDATE metric_snapshots SET filters = filters "
-                "#- '{confirmation_evidence,estimation_mode}' "
-                "#- '{confirmation_evidence,estimated_input_count}' "
-                "#- '{confirmation_evidence,estimated_inputs}' "
-                "WHERE match_context_id = :match_id"
-            ), {"match_id": match_id})
-            old = statistics_evidence(db, owner_team_id=owner, snapshot_id=snapshot_id)
-            assert "estimation_mode" not in old["metric_snapshot"]["filters"]["confirmation_evidence"]
     route = f"/v0/matches/m-{match_id}"
     with web_client(postgres_db) as (client, schema):
         approve_for_matches(client, postgres_db, schema, [match_id])

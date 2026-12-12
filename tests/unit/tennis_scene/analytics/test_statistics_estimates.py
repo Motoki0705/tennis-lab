@@ -122,8 +122,19 @@ def test_adjacent_estimate_supports_reply_role_and_previous_landing_only_when_us
     reply = fixture.event(first, 30, "volley_backhand", 1)
     fixture.attribute_to(opening, "A")
     fixture.attribute_to(reply, "B")
-    fixture.geometry(opening, bins_json={"landing_lane": "right"}, landing_source_kind="observed",
-                     landing_missing_reason=None, landing_result="uncertain")
+    _, strict = fixture.aggregate()
+    _, cells = aggregate_statistics(
+        fixture.tables, input_policy=InputPolicy.for_mode("gt", best_estimate=True), generation="best",
+    )
+    assert _cell(strict, "shot.count", "B").unknown_by_reason == {"shot_role_unknown": 1}
+    count = _cell(cells, "shot.count", "B").record
+    assert (count.value, count.estimate_kind) == (1, "reference")
+    evidence = count.filters["confirmation_evidence"]
+    assert evidence["estimated_input_count"] == 1
+    [support] = evidence["estimated_inputs"]
+    assert (support["reason"], support["row_id"]) == ("contact_not_certain", opening["id"])
+
+    fixture = MatchFixture()
     second = fixture.point(fixture.clip())
     preceding = fixture.event(second, 10, "volley_forehand", -1)
     following = fixture.event(second, 30, "volley_backhand", 1, status="uncertain")
@@ -131,15 +142,9 @@ def test_adjacent_estimate_supports_reply_role_and_previous_landing_only_when_us
     fixture.attribute_to(following, "B")
     fixture.geometry(preceding, bins_json={"landing_lane": "left"}, landing_source_kind="observed",
                      landing_missing_reason=None, landing_result="uncertain")
-    _, strict = fixture.aggregate()
     _, cells = aggregate_statistics(
         fixture.tables, input_policy=InputPolicy.for_mode("gt", best_estimate=True), generation="best",
     )
-    assert "shot_role_unknown" in _cell(strict, "shot.count", "B").unknown_by_reason
-    count = _cell(cells, "shot.count", "B").record
-    assert (count.value, count.estimate_kind) == (2, "reference")
-    inputs = count.filters["confirmation_evidence"]["estimated_inputs"]
-    assert [item["row_id"] for item in inputs] == [opening["id"], following["id"]]
     landing = _cell(cells, "conditional.landing_out_rate", "A", landing_lane="left").record
     assert landing.estimate_kind == "bounds"
     assert [item["row_id"] for item in landing.filters["confirmation_evidence"]["estimated_inputs"]] == [

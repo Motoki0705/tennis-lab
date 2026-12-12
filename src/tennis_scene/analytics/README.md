@@ -281,8 +281,9 @@ to distinct files. The default reading is strict. A train-derived fact policy an
 `input_policy.best_estimate=true` in the generation fingerprint and in every snapshot's
 filters. Use `snapshot_policy(filters).estimation_mode` to read the selection, including
 older strict snapshots. The JSON report also names `estimation_mode`. Both generations
-remain available to `metrics evidence`. The v19 strict snapshot IDs also remain
-readable when their original inputs, definitions and fact policy match.
+remain available to `metrics evidence`. For an older statistics version such as
+v19, regenerate strict statistics and use the new v20 IDs for evidence and the
+existing Web reader. Republish the Web summary after regeneration.
 
 The best-estimate rules apply when binding statistics. The published annotations and
 the evidence rows stay intact.
