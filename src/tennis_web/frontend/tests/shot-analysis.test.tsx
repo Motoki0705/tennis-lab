@@ -274,7 +274,7 @@ function shotCell(value: MetricValue, numerator: number, denominator: number, un
     unknownCount,
     unknownByReason: unknownCount > 0 ? { immediate_result_unknown: unknownCount } : {},
     excludedByReason: {},
-    winnerSource: null,
+    winnerSource: null, estimatedInputCount: 0,
     strictValue: value,
     practical: {
       version: "practical.v1", value: value.kind === "unavailable" ? null : value.value,
@@ -319,6 +319,10 @@ test("a scalar miss rate keeps counts, estimates and bounds inside the disclosur
   assert.match(details, /推定・自動判定を使った観測 2件/);
   assert.match(details, /10本未満/);
   assert.doesNotMatch(details, /^ open/);
+  assert.doesNotMatch(headline, />推定</);
+  const filled = { ...miss, evidence: { ...miss.evidence, estimatedInputCount: 1 } };
+  const marked = renderToStaticMarkup(<MissSummary cells={{ ...cells, miss: filled }} color="blue" />);
+  assert.match(marked.split("<details")[0], /aria-label="推定で補った入力 1件"/);
 
   const empty = shotCell(unavailable, 0, 0);
   const emptyHtml = renderToStaticMarkup(<MissSummary cells={{ ...cells, miss: empty, errors: errorsOf(empty) }} color="blue" />);

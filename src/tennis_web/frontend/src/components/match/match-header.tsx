@@ -1,13 +1,14 @@
 import { CalendarDays, MapPin, Trophy } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
-import type { MatchSummary } from "@/lib/contract/types";
+import type { MatchDetail } from "@/lib/contract/types";
 import { formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { DataStatusPopover } from "./data-status";
+import { EstimationSelector } from "./estimation-selector";
 import { SideChip } from "./side-chip";
 
-export function MatchHeader({ match }: { match: MatchSummary }) {
+export function MatchHeader({ match }: { match: MatchDetail }) {
   return (
     <section className="flex flex-col gap-4">
       <div className="overflow-hidden rounded-2xl border bg-card shadow-xs">
@@ -70,6 +71,7 @@ export function MatchHeader({ match }: { match: MatchSummary }) {
             –
           </span>
         </div>
+        <EstimationSelector mode={match.source.estimationMode} available={match.bestEstimateAvailable} />
       </div>
     </section>
   );

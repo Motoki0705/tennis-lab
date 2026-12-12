@@ -69,6 +69,7 @@ from src.tennis_scene.analytics.statistics_outcomes import SHOT_ERRORS
 from src.tennis_scene.human_annotation.project import count_to_dict
 from src.tennis_scene.match_manifest import read_match_inventory
 from src.tennis_web.backend.app import app
+from src.tennis_web.backend.schemas import EstimationMode
 from src.tennis_web.backend.snapshots import read_generation
 from src.utils.configuration import PathResolver, RuntimePathRoots
 from src.utils.paths import PROJECT_ROOT
@@ -108,7 +109,10 @@ def _compare(cell: dict[str, Any], raw: dict[str, Any]) -> None:
     for api, source in _EVIDENCE_FIELDS.items():
         if evidence[api] != raw[source]:
             raise ValueError(f"Snapshot {key} disagrees on {api}")
-    if evidence["winnerSource"] != raw["filters"].get("confirmation_evidence", {}).get("winner_source"):
+    confirmation = raw["filters"].get("confirmation_evidence", {})
+    if evidence["estimatedInputCount"] != confirmation.get("estimated_input_count", 0):
+        raise ValueError(f"Snapshot {key} disagrees on its estimated inputs")
+    if evidence["winnerSource"] != confirmation.get("winner_source"):
         raise ValueError(f"Snapshot {key} disagrees on its winner evidence")
     filters = raw["filters"].copy()
     for provenance in (
@@ -428,17 +432,21 @@ def _compare_practical_miss_rates(
 
 
 def _shot_page_expectations(
-    connection: Connection, report: Row,
+    connection: Connection, report: Row, estimation_mode: EstimationMode,
 ) -> tuple[str, dict[str, Row]]:
     match_id, owner = report["match_context_id"], report["owner_team_id"]
-    saved = read_generation(connection, {"id": match_id, "owner_team_id": owner})
+    saved = read_generation(connection, {"id": match_id, "owner_team_id": owner}, estimation_mode)
     policy = saved.policy
-    if saved.id != report["generation"] or policy.to_record() != report["input_policy"]:
+    if (
+        policy.estimation_mode != estimation_mode
+        or saved.id != report["generation"]
+        or policy.to_record() != report["input_policy"]
+    ):
         raise ValueError("Stored shot generation differs from the statistics receipt")
     tables, actual_policy = read_statistics_tables(
         connection, match_id, owner, policy.mode, dict(policy.sources), policy.outcome_gt,
         report["manifest_sha256"], geometry_line_call_reference=policy.geometry_line_call_reference,
-        comparison_estimator=saved.comparison_estimator,
+        best_estimate=policy.best_estimate, comparison_estimator=saved.comparison_estimator,
     )
     if actual_policy != policy:
         raise ValueError("Shot input policy differs from the stored generation")
@@ -484,19 +492,27 @@ def _shot_page_expectations(
 
 def _compare_shot_analysis(
     client: TestClient, route: str, report: Row, detail: Row,
-    zone_version: str, expected: dict[str, Row],
+    zone_version: str, expected: dict[str, Row], estimation_mode: EstimationMode,
 ) -> dict[str, Any]:
+    def read_page(params: dict[str, str | int]) -> Row:
+        page: Row = client.get(route, params={**params, "estimationMode": estimation_mode}).raise_for_status().json()
+        if (
+            page["generation"] != report["generation"]
+            or page["source"] != {"estimationMode": estimation_mode, "fallbackReason": None}
+        ):
+            raise ValueError("Shot page generation differs from the statistics receipt")
+        return page
+
     coverage = {to_camel(key): value for key, value in report["shot_analysis"].items()}
     point_ids = {
         shot["id"]: point["id"] for point in detail["points"] for shot in point["shots"]
     }
     shots = []
     for offset in range(0, max(len(expected), 1), 100):
-        page = client.get(route, params={"offset": offset}).raise_for_status().json()
+        page = read_page({"offset": offset})
         if (
             page["total"] != len(expected) or page["coverage"] != coverage
             or page["zoneVersion"] != zone_version
-            or page["generation"] != report["generation"]
         ):
             raise ValueError("Shot page coverage or provenance differs from the statistics receipt")
         shots.extend(page["shots"])
@@ -535,7 +551,7 @@ def _compare_shot_analysis(
             {"stroke": stroke}, {"zone": zone}, {"stroke": stroke, "zone": zone},
         ))
     for filters in filters_to_check:
-        page = client.get(route, params={**filters, "limit": 2}).raise_for_status().json()
+        page = read_page({**filters, "limit": 2})
         cohort = [
             shot for shot in shots
             if (population := shot.get("practicalPopulation")) is not None and all(
@@ -795,16 +811,25 @@ def main() -> None:
             "Set TENNIS_WEB_VERIFY_TOKEN to a fresh token for an account with access to the match"
         )
     report = json.loads(args.statistics.read_text(encoding="utf-8"))
+    # v19 receipts were strict-only and did not record the selection.
+    estimation_mode = EstimationMode(
+        report.get("estimation_mode", "strict")
+        if report.get("statistics_version") == "analytics_statistics.v19"
+        else report["estimation_mode"]
+    )
+    params = {"estimationMode": estimation_mode}
     positioning = json.loads(args.statistics.with_name("positioning.json").read_text(encoding="utf-8"))
     match_id = f"m-{report['match_context_id']}"
     with TestClient(app) as client:
         client.get("/healthz").raise_for_status()
         client.headers["Authorization"] = f"Bearer {token}"
         listed = client.get("/v0/matches").raise_for_status().json()
-        detail = client.get(f"/v0/matches/{match_id}").raise_for_status().json()
+        detail = client.get(f"/v0/matches/{match_id}", params=params).raise_for_status().json()
+        if detail["source"]["estimationMode"] != estimation_mode or detail["source"]["fallbackReason"] is not None:
+            raise ValueError("The requested statistics reading is unavailable")
         position_point_end_slots = _compare_position_point_ends(detail)
         with app.state.engine.connect() as connection:
-            zone_version, expected_shots = _shot_page_expectations(connection, report)
+            zone_version, expected_shots = _shot_page_expectations(connection, report, estimation_mode)
             stored_attempts = _stored_serve_attempts(
                 connection, owner_team_id=report["owner_team_id"], match_id=report["match_context_id"],
             )
@@ -813,18 +838,18 @@ def main() -> None:
                 input_sha256=positioning["input_sha256"],
             )
         shot_analysis = _compare_shot_analysis(
-            client, f"/v0/matches/{match_id}/shots", report, detail, zone_version, expected_shots,
+            client, f"/v0/matches/{match_id}/shots", report, detail, zone_version, expected_shots, estimation_mode,
         )
         position_analysis = compare_position_pages(
-            client, f"/v0/matches/{match_id}/positions", generation=detail["source"]["generation"],
+            client, f"/v0/matches/{match_id}/positions", generation=report["generation"], estimation_mode=estimation_mode,
             saved=saved_positions, receipt=positioning,
             names={player["id"]: player["displayName"] for player in detail["players"]},
         )
         position_analysis["matching_cells"] = sum(cell["metricId"] == POSITION_METRIC for cell in detail["metrics"])
-        serve_analysis = _compare_serve_analysis(
-            client.get(f"/v0/matches/{match_id}/serves").raise_for_status().json(),
-            report, detail, args.match_directory.resolve(), stored_attempts,
-        )
+        serves = client.get(f"/v0/matches/{match_id}/serves", params=params).raise_for_status().json()
+        if serves["source"] != {"estimationMode": estimation_mode, "fallbackReason": None}:
+            raise ValueError("Serve analysis reading differs from the statistics receipt")
+        serve_analysis = _compare_serve_analysis(serves, report, detail, args.match_directory.resolve(), stored_attempts)
     if sum(row["id"] == match_id for row in listed) != 1:
         raise ValueError("The match is missing or duplicated in the API list")
     if (
@@ -872,6 +897,7 @@ def main() -> None:
             {
                 **outcomes,
                 "match_id": match_id,
+                "estimation_mode": estimation_mode,
                 "generation": report["generation"],
                 "clips": report["clip_count"],
                 "metric_definitions": len(definitions),

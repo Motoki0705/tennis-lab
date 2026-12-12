@@ -119,6 +119,10 @@ class PointFacts:
     ace_estimates: tuple[EstimatedInput, ...] = ()
     estimated_legal_serve: int | None = None
     play_inputs: dict[str, tuple[EstimatedInput, ...]] = field(default_factory=dict)
+    pair_estimates: tuple[EstimatedInput, ...] = ()
+    team_estimates: tuple[EstimatedInput, ...] = ()
+    server_estimates: tuple[EstimatedInput, ...] = ()
+    receiver_estimates: tuple[EstimatedInput, ...] = ()
 
     @property
     def id(self) -> int:
@@ -335,6 +339,8 @@ def _sequence_shots(
                 and sum(event["kind"] == "bounce" for event in path) <= 1
             ):
                 support = inactive_support(clip, _bounds(path[0])[0], _bounds(path[-1])[1])
+                if previous.event["court_side"] not in (-1, 1) or event["court_side"] not in (-1, 1):
+                    support = (*support, *previous.attribution.team_estimates, *shot.attribution.team_estimates)
                 role_inputs = (*contact_estimates(previous.event), *support)
                 if previous.role != "serve":
                     shot = replace(shot, role="rally", role_estimates=role_inputs)
@@ -713,7 +719,7 @@ def bind_point(
     if roles is None:
         pair_teams, pair_ids = reader.point_pairs(
             point, [shot.event["frame"] for shot in shots if shot.excluded is None],
-            include_unlabelled=sequence_facts is not None,
+            include_unlabelled=sequence_facts is not None or best_estimate,
         )
     else:
         pair_teams, pair_ids = dict(roles.teams), roles.pair_ids
@@ -833,7 +839,10 @@ def bind_point(
             shots[index] = replace(
                 shot,
                 immediate="legal" if cause == "unreturned" else cause,
-                immediate_estimates=inactive_support(clip, _bounds(shot.event)[0], end),
+                immediate_estimates=(
+                    *inactive_support(clip, _bounds(shot.event)[0], end),
+                    *(shot.attribution.team_estimates if sequence_facts is None else ()),
+                ),
                 immediate_route=cause_route,
                 immediate_source=(outcome_gt.ref.source_kind if outcome_gt is not None
                                   and cause_source == OUTCOME_GT_CAUSE_SOURCE else cause_source),
@@ -949,11 +958,15 @@ def bind_point(
         {**point, "end_frame": end} if sequence_facts is not None else point,
         clip, events, best_estimate=best_estimate,
     )
-    ace_estimates: tuple[EstimatedInput, ...] = ()
+    ace_estimates = tuple(item for shot in shots if shot.id in return_evidence for item in shot.role_estimates)
     if ace_route == ConfirmationRoute.COVERED_SERVICE_POINT and legal_shot is not None:
-        ace_estimates = inactive_support(clip, _bounds(legal_shot.event)[0], point["end_frame"])
-    elif ace_route == ConfirmationRoute.RETURN_SEEN:
-        ace_estimates = tuple(item for shot in shots if shot.id in return_evidence for item in shot.role_estimates)
+        ace_estimates += inactive_support(clip, _bounds(legal_shot.event)[0], point["end_frame"])
+    server_estimates: tuple[EstimatedInput, ...] = ()
+    if roles is not None and roles.server is not None:
+        opening = next(event for event in events if event["id"] == roles.server_contact_id)
+        server_estimates = (
+            *roles.server.player_estimates, *roles.server.pair_estimates, *contact_estimates(opening),
+        )
     return PointFacts(
         row=point,
         clip=clip,
@@ -989,6 +1002,7 @@ def bind_point(
             if sequence_facts is not None else only_known(serving_players)
         ),
         server_player_hold=roles.server_hold if roles is not None else None,
+        server_estimates=server_estimates,
         server_contact_id=roles.server_contact_id if roles is not None else None,
         server_pair_assignment_ids=roles.server.pair_ids if roles is not None and roles.server is not None else (),
         receiver_player=(

@@ -14,8 +14,8 @@ export async function generateMetadata({ params }: PageProps<"/matches/[matchId]
   return { title: `${match.title} サーブ分析` };
 }
 
-export default function ServePage({ params }: PageProps<"/matches/[matchId]/serve">) {
-  return renderMatchAnalysis(params, "serves", getServeAnalysis, (match, analysis) => {
+export default function ServePage(route: PageProps<"/matches/[matchId]/serve">) {
+  return renderMatchAnalysis(route, "serves", getServeAnalysis, (match, analysis) => {
     const metrics = checkServeAnalysis(match, analysis);
     const serves = serveItemsByTeam(analysis.serves, match.points);
     return <ServeScreen matchId={match.id} sides={match.sides} players={match.players} serves={serves} metrics={metrics} />;

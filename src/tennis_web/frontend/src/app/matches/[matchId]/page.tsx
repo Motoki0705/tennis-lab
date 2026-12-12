@@ -16,8 +16,8 @@ export async function generateMetadata({ params }: PageProps<"/matches/[matchId]
   return { title: `${match.title} まとめ` };
 }
 
-export default function MatchSummaryPage({ params }: PageProps<"/matches/[matchId]">) {
-  return renderMatch(params, "overview", (match) => (
+export default function MatchSummaryPage(route: PageProps<"/matches/[matchId]">) {
+  return renderMatch(route, "overview", (match) => (
     <div className="flex flex-col gap-10">
       {match.isDemo && <DemoBanner />}
       <Insights matchId={match.id} sides={match.sides} insights={match.insights} />

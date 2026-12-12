@@ -6,6 +6,7 @@ import { renderMatchAnalysis } from "@/components/match/render-match";
 import { Skeleton } from "@/components/ui/skeleton";
 import { checkRowsAgainstCells, shotMetricTable, type ShotAnalysis } from "@/lib/contract/shot-analysis";
 import type { MatchDetail } from "@/lib/contract/types";
+import type { MatchRoute } from "@/lib/data/load-match";
 import { getShotAnalysis } from "@/lib/data/shots";
 import type { ShotScreenData } from "./shot-screen";
 
@@ -14,12 +15,12 @@ import type { ShotScreenData } from "./shot-screen";
  * checks that they agree. A generation without shot analysis says so instead
  * of drawing empty charts.
  */
-export function ShotScreenLoader({ params, screen, children }: {
-  params: Promise<{ matchId: string }>;
+export function ShotScreenLoader({ route, screen, children }: {
+  route: MatchRoute;
   screen: ComponentType<ShotScreenData>;
   children: ReactNode;
 }) {
-  return renderMatchAnalysis(params, "shots", getShotAnalysis, (match, analysis) => (
+  return renderMatchAnalysis(route, "shots", getShotAnalysis, (match, analysis) => (
     <div className="flex flex-col gap-6">
       {children}
       <ShotContent match={match} analysis={analysis} screen={screen} />

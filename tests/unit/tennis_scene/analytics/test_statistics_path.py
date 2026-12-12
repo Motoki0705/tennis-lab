@@ -6,6 +6,7 @@ import pytest
 
 from src.tennis_scene.analytics.input_policy import InputPolicy
 from src.tennis_scene.analytics.profiles import SOFT_TENNIS_STANDARD
+from src.tennis_scene.analytics.shot_outcomes import shot_analysis_outcome
 from src.tennis_scene.analytics.statistics import Cell, aggregate_statistics
 from src.tennis_scene.analytics.statistics_attribution import Row
 from src.tennis_scene.analytics.statistics_endings import estimate_endings
@@ -161,6 +162,7 @@ BEST = InputPolicy.for_mode("annotated_sequence", oracle=False, sequence_identit
 def test_serve_geometry_and_order_are_shared_by_points_and_sequence_rates() -> None:
     fixture = _open_serve()
     fixture.mappings(fixture.tables["clips"][0])
+    fixture.tables["match_sequence_points"][0]["facts"]["server_player"]["confirmed"] = None
     data, cells = aggregate_statistics(fixture.tables, input_policy=BEST, generation="best")
     [point] = data.points
     [attempt] = point.attempts
@@ -174,7 +176,7 @@ def test_serve_geometry_and_order_are_shared_by_points_and_sequence_rates() -> N
         and cell.record.subject_type == "player" and cell.record.subject_id == "A1"
     ]
     assert not player.unknown_by_reason
-    assert {"sequence_service_attribution_unknown", "serve_number_or_result_unknown",
+    assert {"sequence_service_attribution_unknown", "server_player_unknown", "serve_number_or_result_unknown",
             "serve_number_unknown", "serve_result_unresolved"} <= _reasons(player)
     assert player.record.filters["confirmation_evidence"]["excluded_units"]["1"]["score_candidate_outcomes"] == ["won"]
     assert fixture.tables["serve_attempts"][0]["result"] == "unknown"
@@ -368,6 +370,9 @@ def test_unlanded_failures_count_in_shot_rates_only(reason: str, failure: str, n
     assert before.contacts[-1].immediate is None
     data, cells = aggregate_statistics(fixture.tables, input_policy=BEST, generation="best")
     assert data.contacts[-1].immediate == failure
+    outcome = shot_analysis_outcome(data.contacts[-1])
+    assert outcome.result == ("net_error" if net_rate else None)
+    assert outcome.kind == "reference" and outcome.hold_reason is None
     assert data.local_points[1].cause == failure
     assert data.points[0].rally_completed_ids == (1,)
     for metric, expected in (("shot.miss_rate", 1), ("shot.net_error_rate", net_rate), ("shot.out_long_rate", 0)):

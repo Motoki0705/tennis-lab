@@ -1,8 +1,8 @@
 import { reasonLabel } from "@/lib/contract/statistics-copy";
-import { PRACTICAL_SOURCE_LABEL } from "@/components/metrics/metric-value";
+import { EstimateMark, MetricText, PRACTICAL_SOURCE_LABEL } from "@/components/metrics/metric-value";
 import type { ServeMetric, ServeMetricGroup } from "@/lib/contract/serve-analysis";
 import type { MetricUnit, PracticalSource } from "@/lib/contract/types";
-import { formatValue, metricText, SERVE_COURSE_LABEL, STROKE_LABEL } from "@/lib/format";
+import { formatValue, SERVE_COURSE_LABEL, STROKE_LABEL } from "@/lib/format";
 import type { ServeAnalysisItem } from "@/lib/viz3d/adapters";
 import { groupServes, serveCellKey, SERVE_GRID, SERVE_OUTCOME_LABEL, SERVE_SIDE_LABEL } from "@/lib/viz3d/serves";
 
@@ -24,7 +24,7 @@ function MetricDetails({ label, metric, unit, sources, matchId }: {
     <div className="border-t py-1.5">
       <dt className="text-muted-foreground">{label}</dt>
       <dd>
-        <span className="font-medium tabular-nums">{metricText(value, unit)}</span>
+        <span className="font-medium tabular-nums"><MetricText cell={metric} unit={unit} /></span>
         {value.kind === "reference" && "（参考）"}
         <span className="block break-words text-muted-foreground">
           {unit === "ratio" ? `${denominator}本中 ${numerator}本` : `集計に使用 ${denominator}本`}
@@ -58,6 +58,7 @@ function Speed({ metric }: { metric: ServeMetric }) {
       <p className="text-xs text-muted-foreground">平均球速</p>
       <p className="font-numeric text-xl font-semibold tabular-nums sm:text-2xl">
         {scalar === null ? "—" : <>{formatValue(scalar, "kmh")} <span className="text-xs font-normal text-muted-foreground">km/h</span></>}
+        <EstimateMark count={metric.evidence.estimatedInputCount} />
       </p>
     </div>
   );

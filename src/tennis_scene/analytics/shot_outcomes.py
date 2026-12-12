@@ -23,12 +23,12 @@ from src.tennis_scene.analytics.statistics_line_calls import (
     GeometryLineCall,
     landing_region_matches,
 )
-from src.tennis_scene.analytics.statistics_outcomes import SHOT_FAILURES
+from src.tennis_scene.analytics.statistics_outcomes import SHOT_ERRORS
 
 if TYPE_CHECKING:
     from src.tennis_scene.analytics.statistics_inputs import Contact
 
-ShotOutcomeResult = Literal["legal", "net_error", "out_long", "out_wide", "out_both", "other"]
+ShotOutcomeResult = Literal["legal", "net_error", "out_long", "out_wide", "out_both"]
 ShotOutcomeKind = Literal["confirmed", "reference", "unavailable"]
 LandingResult = Literal["in", "out_long", "out_wide", "out_both"]
 
@@ -174,7 +174,10 @@ def shot_analysis_outcome(shot: Contact) -> ShotOutcome:
             ConfirmationRoute.GEOMETRY_LINE_CALL,
             geometry_line_call=geometry,
         )
-    if result not in ("legal", *SHOT_FAILURES):
+    if result == "other" and route == ConfirmationRoute.ESTIMATED_SHOT_FAILURE:
+        # An own-court bounce is a failure without a net or out subtype.
+        return ShotOutcome(None, "reference", route)
+    if result not in ("legal", *SHOT_ERRORS):
         return ShotOutcome(
             None, "unavailable", None, hold or "immediate_result_unknown"
         )

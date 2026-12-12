@@ -1,5 +1,6 @@
 "use client";
 
+import { useMatchHref } from "@/components/match/match-link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
@@ -22,6 +23,7 @@ export function ServeScreen({ matchId, sides, players, serves, metrics }: {
   metrics: ServeMetricTable | null;
 }) {
   const router = useRouter();
+  const matchHref = useMatchHref();
   const [server, setServer] = useState<SideId>("A");
   const [playerId, setPlayerId] = useState<string | null>(null);
   const subject = playerId === null ? server : playerSubject(playerId);
@@ -59,7 +61,7 @@ export function ServeScreen({ matchId, sides, players, serves, metrics }: {
             title={`${label}のサーブの軌道`}
             serves={attempts}
             serverSide={server}
-            onOpenPoint={(pointId) => router.push(pointPath(matchId, pointId))}
+            onOpenPoint={(pointId) => router.push(matchHref(pointPath(matchId, pointId)))}
           />
         ) : <p className="text-sm text-muted-foreground">{label}のサーブの記録がありません。</p>}
         {attempts.length > 0 && (

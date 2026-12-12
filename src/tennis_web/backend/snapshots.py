@@ -35,6 +35,7 @@ from src.tennis_scene.analytics.statistics_confirmation import (
 )
 from src.tennis_web.backend.schemas import (
     ConfirmedValue,
+    EstimationMode,
     IntervalValue,
     MetricCell,
     MetricDefinition,
@@ -79,19 +80,27 @@ class SavedGeneration:
     comparison_estimator: str | None
     snapshots: list[Row]
     fact_policy: FactPolicy | None = None
+    best_estimate_available: bool = False
 
 
-def strict_snapshot() -> ColumnElement[bool]:
-    """The existing Web contract serves strict generations, including pre-v20 rows."""
+def _best_estimate() -> ColumnElement[bool]:
     table = MetricSnapshot.__table__
-    predicate: ColumnElement[bool] = (
-        table.c.archived.is_(False)
-        & table.c.filters["input_policy"]["best_estimate"].astext.is_distinct_from("true")
+    predicate: ColumnElement[bool] = table.c.filters["input_policy"]["best_estimate"].astext.is_not_distinct_from(
+        "true"
     )
     return predicate
 
 
-def read_generation(connection: Connection, match: Row) -> SavedGeneration:
+def strict_snapshot() -> ColumnElement[bool]:
+    """Publication and list revisions use strict snapshots, including pre-v20 rows."""
+    predicate: ColumnElement[bool] = MetricSnapshot.archived.is_(False) & ~_best_estimate()
+    return predicate
+
+
+def read_generation(
+    connection: Connection, match: Row, estimation_mode: EstimationMode = EstimationMode.STRICT,
+) -> SavedGeneration:
+    """Select the newest generation within the reading. Offline readers default to strict."""
     table = MetricSnapshot.__table__
     generation = table.c.filters["generation"].astext
     scope = (
@@ -100,12 +109,17 @@ def read_generation(connection: Connection, match: Row) -> SavedGeneration:
         table.c.archived.is_(False),
     )
     match_id = match["id"]
-    latest = connection.execute(
+    candidates = (
         select(table.c.filters, table.c.created_at)
-        .where(*scope, strict_snapshot())
+        .where(*scope)
         .order_by(table.c.id.desc())
         .limit(1)
-    ).one()
+    )
+    best = connection.execute(candidates.where(_best_estimate())).one_or_none()
+    latest = (
+        best if estimation_mode == EstimationMode.BEST_ESTIMATE and best is not None
+        else connection.execute(candidates.where(~_best_estimate())).one()
+    )
     generation_id = latest.filters.get("generation")
     if not isinstance(generation_id, str) or not re.fullmatch(
         r"[0-9a-f]{64}", generation_id
@@ -135,7 +149,29 @@ def read_generation(connection: Connection, match: Row) -> SavedGeneration:
     fact_policy = saved_fact_policy(fact_policy_digest, (
         row["filters"]["fact_policy"] for row in rows if "fact_policy" in row["filters"]
     ))
-    return SavedGeneration(generation_id, latest.created_at, policy, comparison, rows, fact_policy)
+    return SavedGeneration(
+        generation_id, latest.created_at, policy, comparison, rows, fact_policy,
+        best_estimate_available=best is not None,
+    )
+
+
+def _estimated_input_count(confirmation: Row, policy: InputPolicy) -> int:
+    # Only legacy strict cells predate the input provenance fields.
+    if not policy.best_estimate and confirmation.keys().isdisjoint(
+        {"estimation_mode", "estimated_input_count", "estimated_inputs"}
+    ):
+        return 0
+    count = confirmation.get("estimated_input_count")
+    estimates = confirmation.get("estimated_inputs")
+    if (
+        confirmation.get("estimation_mode") != policy.estimation_mode
+        or type(count) is not int
+        or not isinstance(estimates, list)
+        or count != len(estimates)
+        or (count and not policy.best_estimate)
+    ):
+        raise ValueError("Inconsistent saved estimated inputs for the statistics reading")
+    return count
 
 
 def metric_value(snapshot: Row, unknown_by_reason: dict[str, int]) -> StrictMetricValue:
@@ -304,6 +340,7 @@ def metric_cells(
                         "denominator": record.denominator,
                         "candidate_count": record.candidate_count,
                         "unknown_count": record.unknown_count,
+                        "estimated_input_count": _estimated_input_count(confirmation, generation.policy),
                         "unknown_by_reason": dict(unknown),
                         "excluded_by_reason": record.excluded_by_reason,
                         "winner_source": confirmation.get("winner_source"),

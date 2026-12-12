@@ -5,7 +5,7 @@ import { comparisonMetrics } from "../src/lib/contract/metric-comparison";
 import { POSITION_ZONE_METRIC } from "../src/lib/contract/position-analysis";
 import { SERVE_METRIC_UNITS } from "../src/lib/contract/serve-analysis";
 import type { MatchDetail, MetricCell, MetricDefinition, MetricValue, SideId } from "../src/lib/contract/types";
-import { computePointEndings, demoMatches, isResolved } from "../src/lib/demo/generate";
+import { computePointEndings, demoMatches, demoPositionPage, demoServeAnalysis, demoShotPage, isResolved } from "../src/lib/demo/generate";
 
 const matches = demoMatches();
 
@@ -19,6 +19,35 @@ test("demo data is synthetic and deterministic", () => {
   assert.ok(matches.length > 0);
   for (const m of matches) assert.equal(m.isDemo, true);
   assert.deepEqual(demoMatches(), matches);
+});
+
+test("a reading selects one generation across views and counts only filled inputs", () => {
+  const [best, old] = matches;
+  const [strict, oldStrict] = demoMatches("strict");
+  assert.equal(best.source.estimationMode, "best_estimate");
+  assert.equal(strict.source.estimationMode, "strict");
+  assert.notEqual(best.source.generation, strict.source.generation);
+  assert.equal(old.bestEstimateAvailable, false);
+  assert.equal(old.source.estimationMode, "strict");
+  const fallback = { estimationMode: "strict", fallbackReason: "best_estimate_unavailable" };
+  assert.deepEqual(old.source, { ...oldStrict.source, ...fallback });
+  assert.equal(oldStrict.source.fallbackReason, null);
+  assert.deepEqual(old.metrics, oldStrict.metrics);
+  assert.deepEqual(demoShotPage(old.id)?.source, fallback);
+  assert.deepEqual(demoServeAnalysis(old.id)?.source, fallback);
+  assert.deepEqual(demoPositionPage(old.id, 0, 1)?.source, fallback);
+  for (const match of [strict, best]) {
+    const { id, source: { estimationMode, generation } } = match;
+    assert.equal(demoShotPage(id, estimationMode)?.generation, generation);
+    assert.equal(demoServeAnalysis(id, estimationMode)?.generation, generation);
+    assert.equal(demoPositionPage(id, 0, 1, estimationMode)?.generation, generation);
+    const rate = match.metrics.find((m) => m.metricId === "points_won_rate" && m.side === "A");
+    assert.ok(rate?.evidence?.practical);
+    assert.equal(rate.evidence.estimatedInputCount, match === best ? 4 : 0);
+    assert.equal(rate.evidence.practical.estimatedCount, match === best ? 14 : 10);
+    assert.equal(rate.evidence.practical.value, match === best ? 19 / 46 : 19 / 42);
+  }
+  assert.ok(strict.metrics.every(({ evidence }) => !evidence || evidence.estimatedInputCount === 0));
 });
 
 test("the points-won display uses estimated winners and preserves the strict interval", () => {
@@ -124,7 +153,7 @@ test("the winner source is shown independently from the estimate kind", () => {
     snapshotId: "1", subjectType: "team", subjectId: "A", filters: {}, binVersion: null,
     status: "complete", estimateKind: "exact", numerator: 3, denominator: 5,
     candidateCount: 5, unknownCount: 0, unknownByReason: {}, excludedByReason: {}, winnerSource: "projects_json",
-    strictValue: a.value, practical: null,
+    estimatedInputCount: 0, strictValue: a.value, practical: null,
   } };
   const reference: MetricCell = { ...b, value: { kind: "reference", value: 0.4, numerator: 2, denominator: 5, unresolved: 1 } };
   const [row] = comparisonMetrics({ metricDefinitions: [comparisonDefinition], metrics: [exact, reference] });
@@ -153,7 +182,16 @@ test("point endings count inferred winners and preserve confirmed losses", () =>
       }
     }
     assert.ok(practical.length > confirmed.length);
-    assert.deepEqual(computePointEndings(m.points), m.pointEndings);
+    const baseline = demoMatches("strict").find((match) => match.id === m.id)!;
+    const filled = m.points.filter((point, i) => point.winner && !baseline.points[i].winner);
+    const expected = m.id === "demo-001" ? 4 : 0;
+    assert.deepEqual(filled.map((point) => point.winner?.side), Array(expected).fill("B"));
+    for (const row of m.pointEndings.causes) {
+      assert.deepEqual(row.estimatedInputCount, { A: expected, B: expected });
+    }
+    for (const row of baseline.pointEndings.causes) {
+      assert.deepEqual(row.estimatedInputCount, { A: 0, B: 0 });
+    }
   }
 });
 

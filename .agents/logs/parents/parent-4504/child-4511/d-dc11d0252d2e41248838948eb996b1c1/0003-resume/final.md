@@ -1,0 +1,5 @@
+親の追加判断を `4e12fe420` に反映しました。予備確認では、終了原因20件が局所仮説9件・最後の打点11件で解決し、対象サーブは採用バウンドからinと判定できました。最頻値はサーバーの勝敗別に集計する実装です。
+
+関連テスト45件とpre-commitは合格しました。現在、最新mainとの実データ比較、広域回帰、push前検証の4ジョブを実行中です。再開後に結果を照合し、PR作成へ進みます。
+
+PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"local","job_ids":["20261212T184953Z_274f1daa0fe7_4511-main-7f7448c","20261212T184954Z_fcc882c01fd8_4511-best-4e12fe4","20261212T184954Z_863522211f30_4511-tests-4e12fe4","20261212T184954Z_4e346c36df16_4511-prepush-4e12fe4"]},"pr":null,"head":"4e12fe42002cfb107edeb7734e01054a83cf737c","verification":[{"status":"passed","summary":"系列とサーブ分析の関連テスト45件合格、最終調整後の対象3件再合格。pre-commitのRuff・mypy合格"},{"status":"passed","summary":"保存入力と公開シーンの採用バウンドによる予備確認で終了原因20件解決、自陣バウンド6件・ネット停止2件を失敗に分類、対象サーブ1件をin判定"},{"status":"not_run","summary":"新規取込のmain strict全セル比較、最善推定20理由の内訳、広域回帰・push前検証は独立ジョブの結果待ち"}]}

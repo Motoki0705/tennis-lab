@@ -132,7 +132,21 @@ class MatchCoverage(ResponseModel):
     shots_with_landing: int
 
 
-class MatchSource(ResponseModel):
+class EstimationMode(StrEnum):
+    BEST_ESTIMATE = "best_estimate"
+    STRICT = "strict"
+
+
+class EstimationSource(ResponseModel):
+    estimation_mode: EstimationMode
+    fallback_reason: Literal["best_estimate_unavailable"] | None = Field(
+        default=None, description="Set only when the requested best estimate was absent and strict was served.",
+    )
+
+
+class MatchSource(EstimationSource):
+    # List summaries published before the mode was recorded were always strict.
+    estimation_mode: EstimationMode = EstimationMode.STRICT
     input_policy: Literal["auto", "hybrid", "gt", "annotated_sequence", "reviewed_sequence"]
     release: str
     manifest_sha256: str | None
@@ -244,7 +258,8 @@ class MetricEvidence(ResponseModel):
     unknown_count: int
     unknown_by_reason: dict[str, int]
     excluded_by_reason: dict[str, int]
-    winner_source: Literal["projects_json"] | None = None
+    estimated_input_count: int = Field(ge=0, strict=True)
+    winner_source: Literal["projects_json", "match_sequence"] | None = None
     strict_value: StrictMetricValue
     practical: PracticalMetricEvidence | None
 
@@ -268,6 +283,7 @@ class CourtPoint(ResponseModel):
 
 
 class PositionQuery(ResponseModel):
+    estimation_mode: EstimationMode = EstimationMode.BEST_ESTIMATE
     phase: PositionPhase | None = None
     outcome: PositionOutcome | None = None
     side: Side | None = None
@@ -357,6 +373,7 @@ class PositionCoverage(ResponseModel):
 
 
 class PositionPage(ResponseModel):
+    source: EstimationSource
     generation: str
     coordinate_system: Literal["court_pair_a_negative_y"] = COORDINATE_SYSTEM
     unavailable_reason: Literal["reviewed_sequence_required", "positioning_requires_extraction"] | None
@@ -468,6 +485,7 @@ class ShotAnalysisCoverage(ResponseModel):
 
 
 class ShotQuery(ResponseModel):
+    estimation_mode: EstimationMode = EstimationMode.BEST_ESTIMATE
     stroke: AnalysisStroke | None = None
     zone: ContactZone | None = None
     side: Side | None = None
@@ -477,6 +495,7 @@ class ShotQuery(ResponseModel):
 
 
 class ShotPage(ResponseModel):
+    source: EstimationSource
     generation: str
     zone_version: ContactZoneVersion
     shots: list[ShotAnalysisRow]
@@ -500,7 +519,7 @@ class ServeEvidence(ResponseModel):
     geometry_id: int | None
     geometry_version: str | None
     court_profile_id: int | None
-    score_source: Literal["projects_json"] | None
+    score_source: Literal["projects_json", "match_sequence"] | None
     score_before: PointScore | None
     projects_sha256: str | None
     score_label_ids: list[int]
@@ -574,6 +593,7 @@ class ServeAnalysisRow(ResponseModel):
 
 
 class ServeAnalysis(ResponseModel):
+    source: EstimationSource
     match_id: str
     generation: str
     serves: list[ServeAnalysisRow]
@@ -606,6 +626,7 @@ class PointMedia(ResponseModel):
 
 
 class PointPlayback(PointMedia):
+    source: EstimationSource
     url: str | None
     expires_at: AwareDatetime | None
 
@@ -628,6 +649,10 @@ class Point(ResponseModel):
     shots: list[Shot]
 
 
+class PointDetail(Point):
+    source: EstimationSource
+
+
 class Game(ResponseModel):
     index: int
     server: Side | None
@@ -644,6 +669,7 @@ class SidePracticalMetricEvidence(ResponseModel):
 class PointEnding(ResponseModel):
     cause: TerminalCause
     lost: LostCounts
+    estimated_input_count: SideCounts
     confirmed_lost: LostCounts
     practical: SidePracticalMetricEvidence
 
@@ -674,6 +700,7 @@ class Insight(ResponseModel):
 
 
 class MatchDetail(MatchSummary):
+    best_estimate_available: bool
     metric_definitions: list[MetricDefinition]
     metrics: list[MetricCell] = Field(
         description="Unique by (metricId, side, playerId, condition). The side comparison uses unconditioned cells."

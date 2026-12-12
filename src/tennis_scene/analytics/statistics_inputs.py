@@ -63,6 +63,7 @@ from src.tennis_scene.analytics.statistics_estimates import (
     EstimatedInput,
     contact_estimates,
 )
+from src.tennis_scene.analytics.statistics_identity import EstimatedAttributionReader
 from src.tennis_scene.analytics.statistics_line_calls import (
     GEOMETRY_FIRST_SERVE_CONFLICT,
     GeometryLineCall,
@@ -228,6 +229,12 @@ class Contact:
         )
         return player
 
+    def attribution_inputs(self, subject: str) -> tuple[EstimatedInput, ...]:
+        return tuple(
+            item for view in self.views if view.excluded is None
+            for item in view.attribution.estimates_for(subject)
+        )
+
     @property
     def analysis_exclusion(self) -> str | None:
         if self.role == "serve" or self.subtype in SERVE_SUBTYPES:
@@ -369,6 +376,13 @@ class CanonicalPoint:
         if len(players) > 1:
             return None, "server_player_conflict"
         return next(iter(players), None), None
+
+    def identity_inputs(self, field: str) -> tuple[EstimatedInput, ...]:
+        return tuple(item for view in self.local for item in getattr(view, field))
+
+    @property
+    def pair_team_inputs(self) -> tuple[EstimatedInput, ...]:
+        return (*self.identity_inputs("pair_estimates"), *self.identity_inputs("team_estimates"))
 
     @property
     def pairs(self) -> dict[str, Side | None]:
@@ -839,7 +853,10 @@ def statistics_input(
             for event in event_rows
         ]
     attribution_inputs = _practical_attributions(tables, event_rows, reading)
-    reader = AttributionReader(attribution_inputs, reading)
+    reader = (
+        EstimatedAttributionReader(attribution_inputs, event_rows, reading)
+        if best_estimate else AttributionReader(attribution_inputs, reading)
+    )
     events = group_rows(event_rows, "clip_id")
     outcome_gt = input_policy.outcome_gt if input_policy is not None else None
     if line_sources is None and input_policy is not None:
@@ -988,6 +1005,9 @@ def statistics_input(
                     score_hold_reason=clip["metadata_json"].get(SCORE_EVIDENCE, {}).get("hold_reason"),
                 )
             )
+    if isinstance(reader, EstimatedAttributionReader):
+        completed = reader.complete_points(view for group in groups.values() for view in group)
+        groups = {key: [completed[view.id] for view in group] for key, group in groups.items()}
     if path is not None:
         endings = estimate_endings(
             (view for group in groups.values() for view in group), path.by_point, diagnostic_geometry,

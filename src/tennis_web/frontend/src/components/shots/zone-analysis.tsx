@@ -1,6 +1,6 @@
 "use client";
 
-import { RatioTrack } from "@/components/metrics/metric-value";
+import { MetricText, RatioTrack } from "@/components/metrics/metric-value";
 import {
   ANALYSIS_STROKES,
   CONTACT_ZONES,
@@ -11,7 +11,7 @@ import {
   ZONE_RANGE,
 } from "@/lib/contract/shot-analysis";
 import type { AnalysisStroke, ContactZone } from "@/lib/contract/types";
-import { metricText, SIDE_COLOR, STROKE_LABEL } from "@/lib/format";
+import { SIDE_COLOR, STROKE_LABEL } from "@/lib/format";
 import { parseParam, RADIO_FOCUS, useRovingRadios } from "@/components/controls/segmented";
 import { cn } from "@/lib/utils";
 import { MeasureStrip, measureDomains } from "./measure-strip";
@@ -134,7 +134,7 @@ export function ZoneAnalysis(data: ShotScreenData) {
                   >
                     <span className="col-span-2 min-w-0 sm:col-span-1">{ZONE_LABEL[z]}</span>
                     <span>{miss.value.kind !== "unavailable" && <RatioTrack value={miss.value} color={color} />}</span>
-                    <span className="font-numeric min-w-14 text-right whitespace-nowrap tabular-nums">{metricText(miss.value, "ratio")}</span>
+                    <span className="font-numeric min-w-14 text-right whitespace-nowrap tabular-nums"><MetricText cell={miss} unit="ratio" /></span>
                   </button>
                 );
               })}
@@ -178,7 +178,7 @@ export function ZoneAnalysis(data: ShotScreenData) {
                   return (
                     <li key={stroke} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 py-1.5">
                       <span className="min-w-0 truncate">{STROKE_LABEL[stroke]}</span>
-                      <span className="font-numeric whitespace-nowrap tabular-nums">{metricText(miss.value, "ratio")}</span>
+                      <span className="font-numeric whitespace-nowrap tabular-nums"><MetricText cell={miss} unit="ratio" /></span>
                       <div className="col-span-2"><ShotRateDetails cell={miss} /></div>
                     </li>
                   );
