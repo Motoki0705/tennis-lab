@@ -16,7 +16,7 @@ from src.tasks.event_vlm.rl.provenance import round_lock
 from src.utils.io import write_json_atomic
 
 from .manifest import Question, json_digest
-from .profile import generation_sampling
+from .profile import get_generation_profile
 from .records import CompletionRecord, RunRequest
 
 
@@ -113,7 +113,7 @@ def save_generation_run(
     backend: Callable[[], AbstractContextManager[Backend]],
 ) -> dict[str, Any]:
     n = request.n_samples
-    max_tokens = generation_sampling(request.generation_profile).max_tokens
+    max_tokens = get_generation_profile(request.generation_profile).sampling.max_tokens
     request_payload = request.model_dump(mode="json", by_alias=True)
     request_path = output / "run_request.json"
     completions_path = output / "completions.jsonl"

@@ -41,12 +41,11 @@ from .profile import (
     DEFAULT_QUESTION_BATCH_SIZE,
     DEFAULT_SEED,
     ENABLE_THINKING,
-    MAX_LENGTH,
     MAX_NUM_BATCHED_TOKENS,
     MAX_NUM_SEQS,
     MAX_QUESTION_BATCH_SIZE,
     MODEL,
-    generation_sampling,
+    get_generation_profile,
 )
 from .records import (
     DEFAULT_N_SAMPLES,
@@ -235,7 +234,7 @@ def generate(
     checkpoint: Path | None = None,
     expected_model_files_sha256: str | None = None,
 ) -> dict[str, Any]:
-    profile = generation_sampling(generation_profile)
+    profile = get_generation_profile(generation_profile)
     if type(seed) is not int or seed < 0:
         raise ValueError("The base seed must be a non-negative integer")
     if (
@@ -278,11 +277,11 @@ def generate(
         MODEL,
         source,
         snapshot,
-        max_length=MAX_LENGTH,
+        max_length=profile.max_length,
         max_num_seqs=MAX_NUM_SEQS,
         max_num_batched_tokens=MAX_NUM_BATCHED_TOKENS,
     )
-    sampling = profile.kwargs(n=n, seed=seed)
+    sampling = profile.sampling.kwargs(n=n, seed=seed)
     del sampling["seed"]
     request = {
         "schema_version": "event_vlm.rl_readiness.run_request.v1",
@@ -325,6 +324,6 @@ def generate(
         questions=inputs.questions,
         request=RunRequest.model_validate(request),
         question_batch_size=question_batch_size,
-        backend=lambda: _open_backend(inputs, llm_kwargs, template, profile),
+        backend=lambda: _open_backend(inputs, llm_kwargs, template, profile.sampling),
     )
     return stats

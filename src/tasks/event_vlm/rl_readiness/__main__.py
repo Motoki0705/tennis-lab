@@ -23,8 +23,8 @@ from .manifest import MANIFEST_PATH
 from .profile import (
     DEFAULT_QUESTION_BATCH_SIZE,
     DEFAULT_SEED,
+    GENERATION_PROFILES,
     MAX_QUESTION_BATCH_SIZE,
-    SAMPLING_PROFILES,
 )
 from .records import GENERATION_PROFILE_V1
 
@@ -180,7 +180,7 @@ def _generation_options(
     parser.add_argument("--seed", type=int, default=DEFAULT_SEED)
     parser.add_argument(
         "--generation-profile",
-        choices=tuple(SAMPLING_PROFILES),
+        choices=tuple(GENERATION_PROFILES),
         default=GENERATION_PROFILE_V1,
     )
     parser.add_argument(
@@ -219,6 +219,14 @@ def main(argv: list[str] | None = None) -> None:
     _model_inputs(generation)
     _generation_options(generation, default_subset="full")
     generation.add_argument("--output", type=_project_path, required=True)
+
+    budget = commands.add_parser(
+        "check-prompt-budget", help="render the fixed val and pilot prompts on CPU"
+    )
+    _model_inputs(budget)
+    budget.add_argument(
+        "--output", dest="output_file", type=_project_path, required=True
+    )
 
     entropy = commands.add_parser(
         "token-entropy", help="measure entropy on saved val completions"
@@ -293,6 +301,16 @@ def main(argv: list[str] | None = None) -> None:
         from .generation import generate
 
         result = generate(**args)
+    elif command == "check-prompt-budget":
+        from .prompt_budget import check_prompt_budget
+
+        result = check_prompt_budget(**args)
+        print(json.dumps(result, indent=2, ensure_ascii=False))
+        if result["over_budget"]:
+            parser.exit(
+                2, "Prompt budget exceeded. See the saved prompt budget report.\n"
+            )
+        return
     elif command == "token-entropy":
         from .entropy_run import evaluate_saved_entropy
 

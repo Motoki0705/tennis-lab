@@ -67,7 +67,7 @@ _PROMPT_DIGEST = hashlib.sha256(b"[9,4,91]").hexdigest()
 class FakeVllm:
     def __init__(self, **opts: Any) -> None:
         assert opts["generation_config"] == "auto"
-        assert opts["max_model_len"] == 8192
+        self.max_model_len = opts["max_model_len"]
         self.pending: list[SimpleNamespace] = []
         self.llm_engine = SimpleNamespace(
             vllm_config=SimpleNamespace(
@@ -95,7 +95,7 @@ class FakeMemory:
 @pytest.fixture
 def fake_vllm(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     state = SimpleNamespace(
-        calls=[], fail_index=None, dispatched_batch_sizes=[], token_count=2
+        calls=[], fail_index=None, dispatched_batch_sizes=[], token_count=2, contexts=[]
     )
 
     def chat(
@@ -104,6 +104,7 @@ def fake_vllm(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         if len(state.calls) == state.fail_index:
             raise RuntimeError("interrupted")
         state.calls.append((messages, kwargs))
+        state.contexts.append(llm.max_model_len)
         params = kwargs["sampling_params"]
         n, seed = params["n"], params["seed"]
         return [
@@ -281,7 +282,7 @@ def test_v1_profile_matches_m2_grpo_config() -> None:
     }
 
 
-def test_v2_changes_only_output_cap_and_resumes_long_completions(
+def test_v2_matches_rl_token_limits_and_resumes_long_completions(
     tmp_path: Path, inputs: ValInputs, fake_vllm: SimpleNamespace
 ) -> None:
     cli.main(_args(tmp_path, "v1"))
@@ -291,6 +292,8 @@ def test_v2_changes_only_output_cap_and_resumes_long_completions(
     args = _args(tmp_path, "v2")
     v2_args = [*args, "--generation-profile", GENERATION_PROFILE_V2]
     cli.main(v2_args)
+    questions = len(inputs.questions)
+    assert fake_vllm.contexts == [8192] * questions + [11920] * questions
     for (messages_v1, request_v1), (messages_v2, request_v2) in zip(
         v1_calls, fake_vllm.calls, strict=True
     ):
@@ -306,6 +309,7 @@ def test_v2_changes_only_output_cap_and_resumes_long_completions(
         **v1,
         "generation_profile_version": GENERATION_PROFILE_V2,
         "sampling": {**v1["sampling"], "max_tokens": 5120},
+        "engine": {**v1["engine"], "max_model_len": 11920},
     }
     stats = json.loads((tmp_path / "v2/run_stats.json").read_bytes())
     assert stats["completion_tokens"] == 1025 * 8 * len(inputs.questions)

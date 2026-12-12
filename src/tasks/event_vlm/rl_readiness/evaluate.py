@@ -15,7 +15,7 @@ from src.utils.io import write_json_atomic, write_jsonl
 
 from .aggregation import DEFAULT_BOOTSTRAP, Bootstrap, summarize, summarize_question
 from .grading import CompletionGrade, grade_completion
-from .profile import MAX_LENGTH, generation_sampling, require_thinking_profile
+from .profile import get_generation_profile, require_thinking_profile
 from .records import (
     GENERATION_PROFILE_V2,
     CompletionRecord,
@@ -203,10 +203,10 @@ def evaluate_run(
     )
     summary["entropy_sha256"] = entropy_sha256
     if record_lengths:
-        max_tokens = generation_sampling(request.generation_profile).max_tokens
+        profile = get_generation_profile(request.generation_profile)
         context_limited: dict[str, int] = defaultdict(int)
         for (task, _), (_, prompt_tokens) in prompt_signatures.items():
-            if prompt_tokens + max_tokens > MAX_LENGTH:
+            if prompt_tokens + profile.sampling.max_tokens > profile.max_length:
                 context_limited["overall"] += 1
                 context_limited[task] += 1
         summary["generation_diagnostics"] = {

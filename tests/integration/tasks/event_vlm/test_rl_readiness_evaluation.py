@@ -267,6 +267,14 @@ def _run_data(
                 "subset": "smoke",
                 "samples_per_question": 8,
                 "question_ids_sha256": question_ids_sha256(q.key for q in questions),
+                **(
+                    {
+                        "sampling": {"max_tokens": 5120},
+                        "engine": {"max_model_len": 11920},
+                    }
+                    if generation_profile == GENERATION_PROFILE_V2
+                    else {}
+                ),
             }
         ),
         encoding="utf-8",

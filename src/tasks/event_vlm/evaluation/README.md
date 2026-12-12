@@ -239,9 +239,9 @@ on all 848 A1 candidates and 419 DB QA questions. A1 `evaluation rl-val` uses th
 inputs, decoding and scoring of the `pass-at-k` evaluator from #4018. DB QA
 runs `eval-vllm`. [#4018 evaluation record](https://github.com/Motoki0705/tennis-lab/issues/4018)
 Greedy uses one sample at T=0. Sampled decoding uses n=8, T=0.7, top_p=0.8, top_k=20,
-and seed 0. Both modes request 5,120 output tokens in an 8,192-token context.
-The summary records how many questions have fewer than 5,120 tokens of context
-remaining after the prompt.
+and seed 0. Both modes request 5,120 output tokens in the 11,920-token context
+used by the #4451 RL rollout. Before submitting, verify every expanded prompt
+fits in the remaining 6,800 tokens. [CPU prompt budget check](../rl_readiness/README.md#rl-前後の-5120-tok-評価)
 
 Set `checkpoint` to the merged RL checkpoint directory and obtain `checkpoint_sha256`
 using the [merged checkpoint procedure](#merged-checkpoints). Submit each task and

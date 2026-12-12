@@ -9,6 +9,7 @@ from src.tasks.ball_refiner_3d.post_training.dataset import sha256_file
 from src.tasks.event_vlm.contact_tool import contact_template_options
 from src.tasks.event_vlm.rl.rollout_generation import rollout_llm_kwargs
 from src.tasks.event_vlm.sft.adapters import ModelAdapter, video_payloads
+from src.tasks.event_vlm.sft.chat import Example
 from src.tasks.event_vlm.sft.release import Release
 from src.tasks.event_vlm.vlm_inputs import EVALUATION_MODEL_SPECS
 from src.utils.io import write_json_atomic, write_jsonl
@@ -18,6 +19,15 @@ from .pass_at_k import score_pass_at_k_rows
 from .runner import EvaluationInputs, prepare_eval_prompt, validation_rows
 from .sampled_generation import ValSampling, sampled_diagnostics, unpack_samples
 from .vllm_video import VIDEO_LOADER, PresampledVideoLoader, user_video_messages
+
+
+def a1_val_messages(
+    release: Release, row: Example, inputs: EvaluationInputs
+) -> list[dict[str, Any]]:
+    prompt = prepare_eval_prompt(release, row, inputs, "tool_call")
+    videos = video_payloads(prompt.chat, prompt.media_root)
+    messages: list[dict[str, Any]] = user_video_messages(prompt.chat.question, videos)
+    return messages
 
 
 def evaluate_pass_at_k_vllm(
@@ -81,11 +91,7 @@ def evaluate_pass_at_k_vllm(
     diagnostics = []
     for start in range(0, len(rows), batch_size):
         chunk = rows[start : start + batch_size]
-        messages = []
-        for row in chunk:
-            prompt = prepare_eval_prompt(release, row, inputs, "tool_call")
-            videos = video_payloads(prompt.chat, prompt.media_root)
-            messages.append(user_video_messages(prompt.chat.question, videos))
+        messages = [a1_val_messages(release, row, inputs) for row in chunk]
         outputs = llm.chat(
             messages,
             sampling_params=parameters,

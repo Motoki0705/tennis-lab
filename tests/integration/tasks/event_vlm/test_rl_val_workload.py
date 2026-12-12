@@ -66,7 +66,7 @@ def test_meiji_ia_command_pins_the_comparison(
     options.update(
         {
             "--batch-size": batch,
-            "--max-length": "8192",
+            "--max-length": "11920",
             "--max-new-tokens": "5120",
             "--max-num-batched-tokens": "32768",
             "--n-samples": n,

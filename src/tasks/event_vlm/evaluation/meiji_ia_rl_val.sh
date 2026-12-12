@@ -32,7 +32,7 @@ export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 VLLM_USE_FLASHINFER_SAMPLER=0
 common=(
   --cache "$assets/cache/hf" --checkpoint "$checkpoint"
   --expected-model-files-sha256 "$checkpoint_sha"
-  --max-length 8192 --max-new-tokens 5120 --max-num-batched-tokens 32768
+  --max-length 11920 --max-new-tokens 5120 --max-num-batched-tokens 32768
   --output "$TENNIS_MEIJI_IA_OUTPUT_DIR/$task-$mode" "${sampling[@]}"
 )
 
