@@ -1,0 +1,70 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "881bef1a58c4fdc8bcee6bc420c22e637fd0f438c480f2db78bb42961f6e5d38",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/4445"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "f6531671b37945628d8ee991c57e7c8f",
+          "instruction": "Execute parent.delegate",
+          "operation": "start_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/4445"
+        }
+      ],
+      "reason": "#4439の設計に従いデータ層と実データの変換を進める。#4440とは独立に進められる。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "423c446e4df6458ebfb68faa11c17385",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=48a017014ea2005fd983e3d327150723238e7aeec31e33e43be4c67ef6f1690b; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "e5cf2435358e4c3ba28610487338aa28",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "d282b0c78207483a99cc084b7c375f57",
+      "delegation": null,
+      "issue": 4445,
+      "parent": 4437,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-12T10:04:36.956972+00:00"
+      },
+      "recorded_at": "2026-12-12T10:04:36.956985+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}
