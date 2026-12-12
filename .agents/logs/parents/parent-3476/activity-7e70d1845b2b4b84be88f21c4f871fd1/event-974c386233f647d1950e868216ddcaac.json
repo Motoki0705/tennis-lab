@@ -1,0 +1,73 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "29fb239ac6423a42211a45c9f458a5e80417ef251442d8ab9adfa78f21a60bfd",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/3476"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "3d9fc16d8ff146be9860a0878107dfc9",
+          "instruction": "Execute parent.delegate",
+          "operation": "continue_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/3476"
+        }
+      ],
+      "reason": "2026-12-12 の人間の判断（合意 revision 2）で、人物モデル5つの TensorRT FP16 の既定化・ckpt のエンジン・導入時のエンジン作成を同じ PR #4328 に加える",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "07dee5cbdea5464ea75d513581dd711a",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=223964257f7039b88608bd44a26d9f0be30682a2c31837a49eade81f9fb975dd; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "974c386233f647d1950e868216ddcaac",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "7e70d1845b2b4b84be88f21c4f871fd1",
+      "delegation": {
+        "key": "d-6ad6bf216d72473faa786e0699f5173f",
+        "turn": 6
+      },
+      "issue": 3476,
+      "parent": 3476,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-12T10:19:46.868637+00:00"
+      },
+      "recorded_at": "2026-12-12T10:19:46.868652+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}
