@@ -17,7 +17,7 @@
 
 `meiji-ia` の LSF 排他 GPU ジョブ内で、同じ checkout と Hugging Face キャッシュを各工程から参照する。`TRAIN_PYTHON` には学習用 Python、`VLLM_PYTHON` には vLLM 環境の Python を指定する。各ラウンドの `plan.json` が重み・アダプタと順序付き視点 ID を固定し、学習前に `rollouts_manifest.json` と `rollouts.jsonl` を照合する。
 
-旧 #3696 の `m2-mixed-3696-prepared` を使う場合は、キャッシュが固定している元の `train_balanced` JSONL と映像から v2 バンドルを作る。その v2 マニフェストの SHA-256 を `plan-round` と `rollout-vllm` に渡し、`rollout-vllm` に `--allow-repacked-v2-bundle` を付ける。v2 バンドルで作成したキャッシュでは、作成時のバンドルと SHA-256 を使い、フラグを外す。 [バンドルの作成手順](../db_qa/README.md#混合-sft-と-vllm-評価の映像バンドル)
+旧 #3696 の `m2-mixed-3696-prepared` を使う場合は、キャッシュが固定している `train_balanced` JSONL と映像を v2 バンドルにする。その v2 マニフェストの SHA-256 を `plan-round` と `rollout-vllm` に渡し、`rollout-vllm` に `--allow-repacked-v2-bundle` を付ける。v2 バンドルで作成したキャッシュには作成時のバンドルと SHA-256 を渡す。 [バンドルの作成手順](../db_qa/README.md#混合-sft-と-vllm-評価の映像バンドル)
 
 ```bash
 set -euo pipefail
@@ -95,6 +95,29 @@ run_chunked "$RUN_B_DIR"
 ```
 
 再送は最新ラウンドのチェックポイントと進捗を検証し、転送が完了すると `drive_synced: true` を記録する。`--round-index` で再送対象の最新ラウンド番号を 0 始まりで照合できる。
+
+## #4451 — 混合 SFT epoch-03 起点の 5120 token
+
+[5120 token の設定](m2-thinking-grpo-5120.json) は #4018 の 1 epoch と同じ 20 ラウンド、632 step で停止する。学習率には 1,264 step のスケジュールを使う。参照と旧方策の系列を最大4本、更新時の系列を最大2本に分ける。各系列の有効トークンに対する損失を加算し、更新単位の全有効トークン数で勾配を割る。
+
+workload は epoch-03 の統合重み、混合 train のキャッシュ、A1 リリース、DB QA の v1 バンドルを照合する。v2 に移す際は v1 の JPEG バイト列を保持し、v2 マニフェストに元の `train_balanced` を結び付ける。準備結果を `inputs.json` に保存する。
+
+`meiji-ia` の Bash で [LSF の投入手順](../../../../.agents/skills/tennis-meiji-ia/references/jobs.md#投入) に従い、完全な commit SHA を指定する。
+
+```bash
+scripts=.agents/skills/tennis-meiji-ia/scripts/remote
+workload=src/tasks/event_vlm/rl/meiji_ia_4451.sh
+bash "$scripts/submit.sh" --session grpo-4451 --issue 4451 --provider codex \
+  --commit "$commit" --cpus 1 --mem 64G \
+  --outputs outputs/event_vlm/rl/m2-thinking-grpo-4451-pilot \
+  -- bash "$scripts/run_with_outputs.sh" bash "$workload" pilot
+```
+
+試行は 48 問ずつの2ラウンド。2ラウンドとも更新があり、有限な KL と保存した LoRA の読み込みを確認できたら、本学習は `--outputs outputs/event_vlm/rl/m2-thinking-grpo-4451` と末尾の `train` を指定して投入する。本学習は epoch-03 から開始し、各ラウンドの checkpoint を Drive へ同期する。中断時は元のジョブが終端であることを確認し、`submit.sh --resume-of "$previous_run_id"` と workload 引数 `train "$previous_drive_output_uri"` で再開する。
+
+`round_metrics.jsonl` は各ラウンドの生成を一度ずつ集計し、KL は全 PPO pass の更新対象トークンで平均する。zero-variance の内訳は全報酬1、全報酬0、同値の部分報酬。打ち切り判定を含む学習時の `think_closed_rate` と、打ち切り前に正しい思考終端が出た割合 `thinking_end_tag_rate` を記録する。生成時間は `rounds/round-*/rollout_stats.json`、GPU 全体のサンプルピークは LSF の運用記録 `gpu.csv` に残る。
+
+終了時の LoRA は `checkpoints/epoch-01/adapter/`、BF16 統合重みは `merged/epoch-01/` に保存する。`load_verification.json` に SHA-256 と重みの読み込み結果を記録する。LoRA は照合済みの混合 SFT epoch-03 をベースに PEFT で読み込む。統合重みは Hugging Face の `AutoModelForImageTextToText.from_pretrained` で読み込み、評価 CLI に渡す場合は統合ディレクトリ単体の digest を `--expected-model-files-sha256` に指定する。
 
 ## 小規模実行
 

@@ -280,6 +280,14 @@ def _pack_window(
         ):
             jpegs.append(_encode_jpeg_bytes(rgb, jpeg_quality))
 
+    return _write_packed_window(record, per_video_jpegs, stage)
+
+
+def _write_packed_window(
+    record: QaRecord, per_video_jpegs: Sequence[Sequence[bytes]], stage: Path
+) -> dict[str, Any]:
+    win = record.window
+    num_videos = len(per_video_jpegs)
     filename = hashlib.sha256(record.variant_id.encode()).hexdigest()[:24]
     path = stage / "media" / f"{filename}.npz"
     arrays = {
@@ -305,6 +313,31 @@ def _pack_window(
         "record_sha256": record_sha256(record),
         "frame_contract_sha256": _frame_contract_sha256(record),
     }
+
+
+def _write_bundle_manifest(
+    stage: Path,
+    entries: dict[str, dict[str, Any]],
+    *,
+    allowed_splits: set[str],
+    jpeg_quality: int,
+) -> dict[str, Any]:
+    manifest = {
+        "schema_version": _BUNDLE_SCHEMA,
+        "allowed_splits": sorted(allowed_splits),
+        "split": sorted({entry["split"] for entry in entries.values()}),
+        "records_sha256": _json_sha256(
+            {variant: entry["record_sha256"] for variant, entry in entries.items()}
+        ),
+        "unique_variants": len(entries),
+        "total_bytes": sum(entry["bytes"] for entry in entries.values()),
+        "jpeg_quality": jpeg_quality,
+        "entries": entries,
+    }
+    path = stage / "manifest.json"
+    write_json_atomic(path, manifest)
+    manifest["manifest_sha256"] = sha256_file_stream(path)
+    return manifest
 
 
 def pack_db_qa_media_bundle(
@@ -355,22 +388,64 @@ def pack_db_qa_media_bundle(
                 entries[record.variant_id] = _pack_window(
                     record, frames, stage, jpeg_quality
                 )
-        manifest = {
-            "schema_version": _BUNDLE_SCHEMA,
-            "allowed_splits": sorted(allowed_set),
-            "split": sorted(splits),
-            "records_sha256": _json_sha256(
-                {variant: entry["record_sha256"] for variant, entry in entries.items()}
-            ),
-            "unique_variants": len(entries),
-            "total_bytes": sum(entry["bytes"] for entry in entries.values()),
-            "jpeg_quality": jpeg_quality,
-            "entries": entries,
-        }
-        write_json_atomic(stage / "manifest.json", manifest)
-        manifest["manifest_sha256"] = sha256_file_stream(stage / "manifest.json")
+        manifest = _write_bundle_manifest(
+            stage, entries, allowed_splits=allowed_set, jpeg_quality=jpeg_quality
+        )
         stage.rename(output_dir)
     return manifest
+
+
+def repack_pinned_v1_train_bundle(
+    records: Sequence[QaRecord],
+    bundle_dir: Path,
+    bundle_sha256: str,
+    output_dir: Path,
+) -> dict[str, Any]:
+    """Bind the pinned train records to a v2 bundle with identical JPEG bytes."""
+    unique = _unique_records(records)
+    if any(record.split != "train" for record in unique.values()):
+        raise ValueError("A v1 train bundle requires train records")
+    manifest = read_pinned_json(bundle_dir / "manifest.json", bundle_sha256)
+    source_entries = manifest["entries"]
+    if (
+        manifest["schema_version"] != "event_vlm.db_qa_media_bundle.v1"
+        or manifest["allowed_splits"] != ["train"]
+        or manifest["unique_variants"] != len(unique)
+        or source_entries.keys() != unique.keys()
+    ):
+        raise ValueError("Pinned v1 train bundle differs from the train record set")
+    if output_dir.exists():
+        raise FileExistsError(output_dir)
+    output_dir.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=output_dir.parent) as temporary:
+        stage = Path(temporary) / "bundle"
+        (stage / "media").mkdir(parents=True)
+        entries = {}
+        for variant_id, record in sorted(unique.items()):
+            entry = source_entries[variant_id]
+            win = record.window
+            num_videos = video_item_count(len(win.camera_ids), win.layout)
+            if (
+                entry["split"] != "train"
+                or entry["layout"] != win.layout
+                or entry["num_videos"] != num_videos
+                or entry["num_frames"] != len(win.sample_frames)
+                or entry["composed_size"] != list(win.composed_size)
+            ):
+                raise ValueError(f"V1 train bundle metadata differs for {variant_id}")
+            raw = _read_bundle_payload(record, bundle_dir, entry)
+            with np.load(io.BytesIO(raw), allow_pickle=False) as data:
+                _check_bundle_arrays(data, record, num_videos)
+            jpegs = _read_bundle_v1_jpegs(raw, win, num_videos)
+            entries[variant_id] = _write_packed_window(record, jpegs, stage)
+        result = _write_bundle_manifest(
+            stage,
+            entries,
+            allowed_splits={"train"},
+            jpeg_quality=manifest["jpeg_quality"],
+        )
+        stage.rename(output_dir)
+    return result
 
 
 def _decode_frames(jpegs: Iterable[bytes], window: VideoWindowSpec) -> VideoFrames:
@@ -410,10 +485,10 @@ def _load_video(
     )
 
 
-def _load_v1_videos(
+def _read_bundle_v1_jpegs(
     raw: bytes, window: VideoWindowSpec, num_videos: int
-) -> tuple[VideoFrames, ...]:
-    decoded = []
+) -> list[tuple[bytes, ...]]:
+    jpegs = []
     videos = [f"video_{index}.npy" for index in range(num_videos)]
     with ZipFile(io.BytesIO(raw)) as archive:
         names = ["fps.npy", "frame_indices.npy", "num_videos.npy", *videos]
@@ -421,12 +496,8 @@ def _load_v1_videos(
             raise ValueError("DB QA v1 bundle members differ from the frame contract")
         for name in videos:
             with archive.open(name) as stream:
-                decoded.append(
-                    _decode_frames(
-                        read_v1_jpegs(stream, len(window.sample_frames)), window
-                    )
-                )
-    return tuple(decoded)
+                jpegs.append(read_v1_jpegs(stream, len(window.sample_frames)))
+    return jpegs
 
 
 def load_bundled_video_payloads(
@@ -450,23 +521,38 @@ def decode_bundle_entry(
     """Decode a manifest-verified entry, checking the payload and video metadata."""
     if legacy_v1 and record.split != "val":
         raise ValueError("The v1 decoder requires a pinned val record")
-    raw = read_pinned_bytes(within(bundle_dir, entry["path"]), entry["sha256"])
-    if len(raw) != entry["bytes"]:
-        raise ValueError(f"DB QA bundle file size mismatch for {record.variant_id}")
     win = record.window
     expected_videos = video_item_count(len(win.camera_ids), win.layout)
+    raw = _read_bundle_payload(record, bundle_dir, entry)
     with np.load(io.BytesIO(raw), allow_pickle=False) as data:
-        if (
-            data["num_videos"].item() != expected_videos
-            or data["fps"].item() != win.fps
-            or not np.array_equal(data["frame_indices"], _frame_indices(win))
-        ):
-            raise ValueError(
-                f"DB QA bundle video metadata differs from the record: {record.variant_id}"
+        _check_bundle_arrays(data, record, expected_videos)
+        if not legacy_v1:
+            return tuple(
+                _load_video(data[f"video_{i}"], data[f"video_{i}_offsets"], win)
+                for i in range(expected_videos)
             )
-        if legacy_v1:
-            return _load_v1_videos(raw, win, expected_videos)
-        return tuple(
-            _load_video(data[f"video_{i}"], data[f"video_{i}_offsets"], win)
-            for i in range(expected_videos)
+    return tuple(
+        _decode_frames(jpegs, win)
+        for jpegs in _read_bundle_v1_jpegs(raw, win, expected_videos)
+    )
+
+
+def _read_bundle_payload(
+    record: QaRecord, bundle_dir: Path, entry: dict[str, Any]
+) -> bytes:
+    raw: bytes = read_pinned_bytes(within(bundle_dir, entry["path"]), entry["sha256"])
+    if len(raw) != entry["bytes"]:
+        raise ValueError(f"DB QA bundle file size mismatch for {record.variant_id}")
+    return raw
+
+
+def _check_bundle_arrays(data: Any, record: QaRecord, expected_videos: int) -> None:
+    win = record.window
+    if (
+        data["num_videos"].item() != expected_videos
+        or data["fps"].item() != win.fps
+        or not np.array_equal(data["frame_indices"], _frame_indices(win))
+    ):
+        raise ValueError(
+            f"DB QA bundle video metadata differs from the record: {record.variant_id}"
         )

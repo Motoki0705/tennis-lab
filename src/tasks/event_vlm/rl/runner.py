@@ -71,6 +71,7 @@ from .provenance import (
     round_lock,
     round_prompts,
 )
+from .round_metrics import ROUND_METRICS, summarize_rollouts, write_round_metrics
 
 _ROUND_STATE_SCHEMA = "event_vlm.grpo_round_state.v1"
 
@@ -387,6 +388,7 @@ def _sync_saved_grpo_round(
             run_path,
             run_dir / "updates.jsonl",
             run_dir / "rollout_samples.jsonl",
+            run_dir / ROUND_METRICS,
         ),
     )
     synced = {
@@ -1175,20 +1177,14 @@ def _train_verified_round(
 
     active_indices = [idx for idx in indices if not scored_by_idx[idx].skipped_zero_var]
     zvar_count = len(indices) - len(active_indices)
-    round_rewards = [
-        c.breakdown.reward for idx in indices for c in scored_by_idx[idx].candidates
-    ]
-    round_exact = sum(
-        1
-        for idx in indices
-        for c in scored_by_idx[idx].candidates
-        if c.breakdown.exact_correct
+    rollout_metrics = summarize_rollouts(
+        scored_by_idx.values(), enable_thinking=cfg.enable_thinking
     )
     print(
         f"[round {round_number}/{total_rounds} ep={epoch_num}] scored {len(indices)} prompts: "
         f"active={len(active_indices)} zero_var={zvar_count} "
-        f"R={sum(round_rewards) / max(1, len(round_rewards)):.3f} "
-        f"exact={round_exact / max(1, len(round_rewards)):.3f}",
+        f"R={rollout_metrics['reward_mean']:.3f} "
+        f"exact={rollout_metrics['exact_acc']:.3f}",
         flush=True,
     )
 
@@ -1280,6 +1276,8 @@ def _train_verified_round(
             )
             del video_out, video_grid_thw
     precompute_seconds = monotonic() - t_precomp
+    round_peak_allocated = int(torch.cuda.max_memory_allocated(device))
+    round_peak_reserved = int(torch.cuda.max_memory_reserved(device))
     print(
         f"[round {round_number}/{total_rounds}] precomputed ref/old logprobs for "
         f"{len(active_indices)} active groups in {precompute_seconds:.1f}s "
@@ -1290,6 +1288,9 @@ def _train_verified_round(
     # 4. Run cfg.ppo_epochs inner epochs over mini-batches of cfg.prompts_per_step.
     trainable_params = [p for p in model.parameters() if p.requires_grad]
     step_num = progress.step
+    round_active_tokens = 0
+    round_kl_sum = 0.0
+    round_optimizer_steps = 0
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         for ppo_ep in range(1, cfg.ppo_epochs + 1):
@@ -1356,6 +1357,11 @@ def _train_verified_round(
                 step_elapsed = monotonic() - step_start_t
                 peak_alloc = int(torch.cuda.max_memory_allocated(device))
                 peak_resv = int(torch.cuda.max_memory_reserved(device))
+                round_peak_allocated = max(round_peak_allocated, peak_alloc)
+                round_peak_reserved = max(round_peak_reserved, peak_resv)
+                round_active_tokens += total_active_tokens
+                round_kl_sum += sum(m.kl_sum for m in step_metrics)
+                round_optimizer_steps += int(optimizer_stepped)
 
                 progress.step = step_num
                 if ppo_ep == 1:
@@ -1429,7 +1435,29 @@ def _train_verified_round(
         f"epoch-{epoch_num:02d}" if is_epoch_end else f"round-{round_number:04d}"
     )
     ckpt_dir = checkpoints_dir / ckpt_name
+    if not math.isfinite(round_kl_sum):
+        raise ValueError(f"Non-finite GRPO KL in round {round_number}")
     save_checkpoint(ckpt_dir, model, optimizer, scheduler, identity, asdict(progress))
+    round_seconds = round(monotonic() - started, 2)
+    write_round_metrics(
+        output / ROUND_METRICS,
+        {
+            "schema_version": 1,
+            "round_number": round_number,
+            "epoch": epoch_num,
+            **rollout_metrics,
+            "kl_mean": round_kl_sum / round_active_tokens
+            if round_active_tokens
+            else None,
+            "active_tokens": round_active_tokens,
+            "optimizer_steps": round_optimizer_steps,
+            "step_end": progress.step,
+            "train_seconds": round_seconds,
+            "precompute_seconds": round(precompute_seconds, 2),
+            "peak_allocated_bytes": round_peak_allocated,
+            "peak_reserved_bytes": round_peak_reserved,
+        },
+    )
 
     state_path = output / "round_state.json"
     prev_epoch_done = _read_round_state(output).get("latest_epoch_completed", 0)
@@ -1446,7 +1474,7 @@ def _train_verified_round(
         "latest_checkpoint_sha256": sha256_file(ckpt_dir / "checkpoint.json"),
         "latest_adapter": str(ckpt_dir / "adapter"),
         "drive_synced": False,
-        "round_seconds": round(monotonic() - started, 2),
+        "round_seconds": round_seconds,
         "precompute_seconds": round(precompute_seconds, 2),
     }
     write_json_atomic(state_path, round_state)
@@ -1461,7 +1489,12 @@ def _train_verified_round(
             return _sync_saved_grpo_round(
                 output, round_state, store=store, round_index=round_index
             )
-        for path in (updates_path, samples_path, output / "run.json"):
+        for path in (
+            updates_path,
+            samples_path,
+            output / "run.json",
+            output / ROUND_METRICS,
+        ):
             if path.is_file():
                 store.publish_file(path)
     return round_state
