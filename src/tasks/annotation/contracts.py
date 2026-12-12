@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from src.tasks.ball_detection.annotation.video import VideoAnnotationInput
 from src.tasks.base.annotation.collection.contracts import (
@@ -326,3 +326,16 @@ class RecoveryInput(Document):
 class RecoveryReceipt(Document):
     request: ArtifactRef
     worker_attempt: str | None = None
+
+    @model_validator(mode="before")  # type: ignore[untyped-decorator]
+    @classmethod
+    def accept_legacy_null_learning_request(cls, data: object) -> object:
+        # Older worker recovery receipts explicitly serialized the absent request.
+        if (
+            isinstance(data, dict)
+            and "learning_request" in data
+            and data["learning_request"] is None
+        ):
+            data = dict(data)
+            del data["learning_request"]
+        return data

@@ -853,6 +853,9 @@ def test_closed_review_rejects_later_preparation_change(session: ReviewSession) 
 def test_publication_uses_all_adoptions_and_resumes_without_reencoding(
     session: ReviewSession,
 ) -> None:
+    from src.tasks.annotation.contracts import CompletionEvidence
+    from src.tasks.annotation.reporting import report
+
     finish(session)
     env = session.env
     controller = controller_for(session)
@@ -885,6 +888,71 @@ def test_publication_uses_all_adoptions_and_resumes_without_reencoding(
     assert len(status["stages"]) == 4
     assert all(stage["state"] == "succeeded" for stage in status["stages"])
     assert controller.stages.children == {}
+
+    evidence = read_document(
+        env.layout,
+        ArtifactRef.model_validate(progress["completion"]),
+        CompletionEvidence,
+    )
+    operation = env.layout.artifact_path(evidence.publication_operation)
+    payload = operation.read_bytes()
+    operation.unlink()
+    runtime_ref = write_document(
+        env.layout,
+        env.layout.path("campaigns", "fixture-runtime.json"),
+        restored.runtime,
+    )
+    for details in (True, False):
+        with pytest.raises(ValueError, match="operation launch has no immutable operation"):
+            restored.status(details=details)
+    with pytest.raises(ValueError, match="operation launch has no immutable operation"):
+        report(restored, runtime_ref)
+    operation.write_bytes(payload)
+    assert restored.status()["state"] == "complete"
+
+
+def test_cycle_requires_verified_snapshot_before_recording_completion(
+    session: ReviewSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from src.tasks.annotation import operations
+    from src.tasks.annotation.contracts import OperationReceipt, PublishOperation
+    from src.tasks.base.annotation.contracts import PublicationReceipt
+
+    finish(session)
+    env = session.env
+    controller = controller_for(session)
+    record_input_stages(controller)
+    review = close_reviews(env.layout, env.plan, env.plan_ref)
+    assert review is not None
+    data = OperationInput(plan=env.plan_ref, operation=PublishOperation(review=review))
+    stage = record_stage(controller, data, exited=True)
+    monkeypatch.setenv("TENNIS_ANNOTATION_STAGE_OPERATION", stage.digest)
+    result = read_document(
+        env.layout, operations.execute(env.layout, stage), OperationReceipt
+    )
+    (publication_ref,) = result.results
+    publication = read_document(env.layout, publication_ref, PublicationReceipt)
+    snapshot = env.layout.artifact_path(publication.snapshot)
+    original = snapshot.read_bytes()
+
+    restored = Controller(env.layout, controller.runtime)
+    assert restored.production is not None
+    workflow = env.layout.path("campaigns", env.plan.campaign_id, "workflow")
+    snapshot.unlink()
+    with pytest.raises(
+        ValueError, match=r"artifact missing or size changed: .*snapshot\.json"
+    ):
+        restored.cycle()
+    snapshot.write_bytes(b"X" + original[1:])
+    with pytest.raises(ValueError, match=r"artifact hash changed: .*snapshot\.json"):
+        restored.cycle()
+    assert restored.production.status()["state"] == "pending"
+    assert not (workflow / "products.json").exists()
+    assert not (workflow / "completion.json").exists()
+
+    snapshot.write_bytes(original)
+    assert restored.cycle()["workflow"]["state"] == "complete"
+    assert restored.status()["annotation"]["complete"] is True
 
 
 def test_production_rejects_a_learning_plan(session: ReviewSession) -> None:

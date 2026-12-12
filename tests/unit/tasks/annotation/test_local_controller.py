@@ -16,7 +16,7 @@ from src.tasks.base.annotation.artifacts import (
     read_document,
     write_document,
 )
-from src.tasks.base.annotation.contracts import ArtifactRef
+from src.tasks.base.annotation.contracts import ArtifactRef, canonical_bytes
 from src.tasks.base.annotation.editing.contracts import Revision
 from tests.support.tasks.blank_agent import BlankSession
 
@@ -537,14 +537,12 @@ def test_quota_requires_recorded_resume_and_explicit_retry(
         session.receipt.registrations[0].request,
     )
     assert result["state"] == "quota"
-    resumed = recover(
-        controller,
-        RecoveryInput(
-            plan=controller.runtime.plan,
-            reason="service capacity restored",
-            operation=ResumeWorkers(),
-        ),
+    resume = RecoveryInput(
+        plan=controller.runtime.plan,
+        reason="service capacity restored",
+        operation=ResumeWorkers(),
     )
+    resumed = recover(controller, resume)
     assert (
         read_document(session.layout, resumed, RecoveryReceipt).worker_attempt is None
     )
@@ -569,6 +567,24 @@ def test_quota_requires_recorded_resume_and_explicit_retry(
         == "explicit-next-attempt"
     )
     assert recover(controller, retry) == reference
+    monkeypatch.setattr(
+        controller.pool.ledger,
+        "resume_campaign",
+        lambda *_: pytest.fail("replaying a receipt must not resume workers again"),
+    )
+    for request, receipt_ref in ((resume, resumed), (retry, reference)):
+        path = session.layout.artifact_path(receipt_ref)
+        saved = read_document(session.layout, receipt_ref, RecoveryReceipt)
+        legacy = {**saved.model_dump(mode="json"), "learning_request": None}
+        payload = canonical_bytes(legacy) + b"\n"
+        path.write_bytes(payload)
+        assert recover(controller, request) == annotation_reference(session.layout, path)
+        assert path.read_bytes() == payload
+
+        legacy["learning_request"] = saved.request.model_dump(mode="json")
+        path.write_bytes(canonical_bytes(legacy) + b"\n")
+        with pytest.raises(ValueError, match="learning_request"):
+            recover(controller, request)
     assert launched == [(session.request, True)]
 
 

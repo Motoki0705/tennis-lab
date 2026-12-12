@@ -5,7 +5,7 @@ from typing import Any
 import pytest
 import yaml
 
-from src.tasks.ball_detection.models.mdd import MDDPretrainConfig
+from src.tasks.ball_detection.models.mdd import MDDHybridConfig, MDDPretrainConfig
 from src.utils.paths import PROJECT_ROOT
 
 
@@ -29,6 +29,12 @@ def test_shipped_configs_require_explicit_input_channels(
     missing.write_text(yaml.safe_dump(dict(name="mdd_dpt_pretrain", **raw)))
     with pytest.raises(ValueError, match="every field"):
         MDDPretrainConfig.load(missing)
+
+
+def test_hybrid_config_rejects_yaml_for_five_channel_dpt() -> None:
+    path = PROJECT_ROOT / "src/tasks/ball_detection/configs/model/mdd_dpt_rgb_mdd.yaml"
+    with pytest.raises(ValueError, match="Hybrid YAML configuration is no longer supported"):
+        MDDHybridConfig.load(path)
 
 
 @pytest.mark.parametrize(

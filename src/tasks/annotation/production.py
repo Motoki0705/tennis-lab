@@ -26,6 +26,7 @@ from src.tasks.base.annotation.learning.contracts import (
     CampaignCompletion,
     TaskProducts,
 )
+from src.tasks.base.annotation.learning.validation import check_completion
 from src.tasks.base.annotation.paths import AnnotationLayout
 from src.tasks.base.annotation.plan import CampaignPlan, LocalAnnotationPlan
 from src.tasks.base.annotation.registry import Registry
@@ -483,6 +484,7 @@ class ProductionWorkflow:
                 ),
             ),
         )
+        check_completion(self.layout, completion)
         completion_ref = write_document(
             self.layout,
             self.layout.path(

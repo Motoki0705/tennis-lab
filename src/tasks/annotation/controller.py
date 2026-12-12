@@ -482,6 +482,12 @@ class Controller:
             state["operation"] = launch.input.model_dump()
             record(key, number, state, worker)
 
+        for launch_path in sorted(root.glob("*/launch.json")):
+            if not launch_path.with_name("operation.json").is_file():
+                raise ValueError(
+                    f"operation launch has no immutable operation: {launch_path}"
+                )
+
         for key, state in zip(keys, jobs, strict=True):
             state["superseded"] |= state["attempt"] < latest[key][0]
         return jobs, [state for _, state in latest.values() if not state["superseded"]]

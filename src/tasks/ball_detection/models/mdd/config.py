@@ -123,9 +123,16 @@ class MDDPretrainConfig:
 
 @dataclass(frozen=True)
 class MDDHybridConfig(MDDPretrainConfig):
-    """Stage three uses the explicit RGB+MDD contract and a fresh DPT decoder."""
+    """Five-channel RGB+MDD configuration stored in hybrid checkpoints."""
 
     input_channels: int
+
+    @classmethod
+    def load(cls, path: Path) -> MDDHybridConfig:
+        raise ValueError(
+            f"Hybrid YAML configuration is no longer supported for {path}. "
+            "Use a saved hybrid checkpoint."
+        )
 
     def __post_init__(self) -> None:
         super().__post_init__()
