@@ -1979,7 +1979,11 @@ class ParentSession:
                 if child in closing_issues(pr.get("body") or "", self.gh.repo)
             ]
             if not prs:
-                errors.append("no related PR; record a PR closing this child first")
+                errors.append(
+                    "no related PR; record a PR closing this child first, or, "
+                    "for an outcome without a PR, name the checked comment "
+                    "with verify-result --record-url"
+                )
             branch = tasks.get(str(child), {}).get("branch")
             if branch and any(
                 p["head"]["ref"] != branch for p in prs if p["state"] == "open"

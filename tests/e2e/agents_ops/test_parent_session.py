@@ -336,9 +336,12 @@ if pull:
     response(pr)
 comment_edit = re.fullmatch(r"repos/o/r/issues/comments/(\d+)", path)
 if comment_edit:
-    issue, comment = next((n, c) for n, rows in state["comments"].items() for c in rows if c["id"] == int(comment_edit[1]))
+    found = next(((n, c) for n, rows in state["comments"].items() for c in rows if c["id"] == int(comment_edit[1])), None)
+    if found is None:
+        response({"message": "Not Found"}, 404)
+    issue, comment = found
     if method == "GET":
-        response({**comment, "html_url": f"https://github.com/o/r/issues/{issue}#issuecomment-{comment['id']}"})
+        response({**comment, "html_url": f"https://github.com/o/r/issues/{issue}#issuecomment-{comment['id']}", "issue_url": f"https://api.github.com/repos/o/r/issues/{issue}"})
     assert method == "PATCH"
     comment["body"] = payload["body"]
     save()
