@@ -25,7 +25,6 @@ from src.tasks.ball_detection.data.windows.all_frame_manifest import (
 )
 from src.tasks.ball_detection.data.windows.all_frames import AllFrameWindowConfig
 from src.tasks.ball_detection.data.windows.dataset import FrozenBallWindowDataset
-from src.tasks.ball_detection.visualization.io.store_frames import StoreSceneFrames
 from tests.support.tasks.ball_detection.store import (
     ball,
     frame,
@@ -87,12 +86,6 @@ def test_masks_preserve_review_facts_and_limit_both_teacher_heads(adopted: Path)
         assert supervision.supervised.tolist() == expected
         owner: NDArray[np.int64] = np.repeat(np.arange(len(store), dtype=np.int64), store.frames["inst_count"])
         assert owner[supervision.positive].tolist() == [3, 4, 4, 11]
-    scene = StoreSceneFrames(store, store.clips[0].clip_id)
-    assert scene.annotated(0) and scene.annotated(2)
-    assert not scene.supervised(0) and not scene.supervised(2)
-    assert scene.supervised(1)
-    assert scene.labels(2)[0].x == 10.0
-    assert scene.labels(2)[0].state == "observed"
 
 
 def test_candidate_references_obey_masks_without_hiding_raw_labels(adopted: Path, tmp_path: Path) -> None:

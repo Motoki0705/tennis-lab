@@ -6,7 +6,7 @@ import cv2
 import numpy as np
 from numpy.typing import NDArray
 
-from src.tasks.ball_detection.data.datasets.observations import is_unknown, scored
+from src.tasks.ball_detection.data.datasets.observations import scored
 from src.tasks.ball_detection.data.datasets.reader import (
     BallDataset,
     BallSample,
@@ -71,4 +71,4 @@ class StoreSceneFrames:
         return self._sample(index).annotated
 
     def supervised(self, index: int) -> bool:
-        return scored(self._sample(index), unknown=is_unknown(self.clip, index))
+        return scored(self._sample(index))

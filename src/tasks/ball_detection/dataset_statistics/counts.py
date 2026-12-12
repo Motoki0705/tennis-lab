@@ -9,7 +9,6 @@ from typing import Any
 from src.tasks.ball_detection.data.datasets.contracts import SPLITS, ClipMetadata
 from src.tasks.ball_detection.data.datasets.observations import (
     POINT_KIND_NAMES,
-    is_unknown,
     scored,
 )
 from src.tasks.ball_detection.data.datasets.reader import BallDataset, CameraClip
@@ -21,7 +20,7 @@ def review_frame(clip: CameraClip, index: int) -> dict[str, Any]:
     state = "unreviewed"
     if frame.annotated:
         state = "reference"
-        if scored(frame, unknown=is_unknown(clip, index)):
+        if scored(frame):
             state = "scored_positive" if "observed" in kinds else "scored_negative"
     return {
         "supervision": state,

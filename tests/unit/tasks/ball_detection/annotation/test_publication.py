@@ -13,6 +13,8 @@ from src.tasks.ball_detection.annotation.review.contracts import (
     BallObservation,
     Note,
 )
+from src.tasks.ball_detection.data.datasets.observations import annotation_states
+from src.tasks.ball_detection.dataset_statistics.counts import review_frame
 from src.tasks.ball_detection.generate_dataset.frame_store.publishing.contracts import (
     BallPublicationPolicy,
     PublishRequest,
@@ -22,6 +24,7 @@ from src.tasks.ball_detection.generate_dataset.frame_store.publishing.publisher 
     BallPublisher,
     published_web,
 )
+from src.tasks.ball_detection.visualization.io.store_frames import StoreSceneFrames
 from src.tasks.base.annotation.artifacts import read_document
 from src.tasks.base.annotation.contracts import (
     ArtifactRef,
@@ -39,7 +42,17 @@ def seal(env: Environment, *, sealed: bool = True) -> ArtifactRef:
     env.apply(
         BallEdits(
             operations=(
-                env.replace(1, image, observations=(visible,), boundaries=("hit",)),
+                env.replace(
+                    1,
+                    image,
+                    observations=(visible,),
+                    boundaries=("hit",),
+                    notes=(
+                        Note(
+                            note_id="reviewed", text="visible after hit", blocking=False
+                        ),
+                    ),
+                ),
                 env.replace(2, image, presence="absent", boundaries=("hit", "bounce")),
                 env.replace(3, image, presence="unknown"),
                 env.replace(
@@ -142,6 +155,25 @@ def test_jpeg_only_review_and_publication_share_exact_image_bytes(
     assert clip[2].event == "unlabeled" and clip[2].absence_reason == "absent"
     assert clip[3].absence_reason is None and clip[3].reviewed
     assert clip[4].notes == "uncertain exact location"
+    scene = StoreSceneFrames(store, clip)
+    assert scene.annotated(3) and scene.annotated(4)
+    assert scene.supervised(1) and scene.supervised(2)
+    assert not scene.supervised(3) and not scene.supervised(4)
+    assert scene.labels(4)[0].state == "observed"
+    assert (scene.labels(4)[0].x, scene.labels(4)[0].y) == (16.0, 12.0)
+    assert [review_frame(clip, i)["supervision"] for i in (1, 2, 3, 4)] == [
+        "scored_positive",
+        "scored_negative",
+        "reference",
+        "reference",
+    ]
+    facts = annotation_states(clip)
+    assert (
+        facts.visible_observation[4] and facts.evidence[4] and not facts.supervision[4]
+    )
+    assert clip[4].review_notes == (
+        Note(note_id="blur", text="uncertain exact location", blocking=True),
+    )
     assert clip[5].balls[0].kind == "unresolved" and clip[5].balls[0].occluded
     assert [b.xy_native for b in clip[7].balls] == [(16.0, 12.0), (32.0, 12.0)]
     assert env.manifest.jpeg is not None

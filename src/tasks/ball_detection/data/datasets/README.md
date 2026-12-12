@@ -52,7 +52,9 @@ print(dataset.digest, sample.pts * sample.time_base, sample.balls)
 `sample.image` は shard のパス・byte offset・長さを持ち、画像は要求時に読みます。
 
 Web への [campaign 公開](../../generate_dataset/frame_store/publishing/README.md) では、レビューの
-presence と全境界を保持します。登録動画は元の recording ID と camera ID を持ち、画像と座標は native、
+presence と全境界を保持します。採用済みレビューでは `notes` に各注記の ID・本文・`blocking` の申告を保存します。
+`sample.review_notes` から個々の注記を、`sample.notes` から表示用の本文を読めます。
+レビュー画面では保留の注記がある点も表示し、採点からは除きます。登録動画は元の recording ID と camera ID を持ち、画像と座標は native、
 PTS と support は元動画の軸です。処理を完了した白紙入力は annotated が true、独立したレビュー申告は
 未記録のため reviewed が null になります。確認された対象球なし、画面外、最終 unknown を区別します。
 

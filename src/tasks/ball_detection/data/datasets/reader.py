@@ -29,10 +29,12 @@ from src.tasks.ball_detection.data.datasets.contracts import (
     MeijiClip,
     MeijiClipInfo,
     MeijiFrame,
+    ReviewNotes,
     Size,
     Split,
     TrackNetFrame,
     WebFrame,
+    WebPresence,
     validate_clip_paths,
 )
 from src.tasks.ball_detection.data.datasets.events import AdoptedEvent, ClipEvents
@@ -175,6 +177,14 @@ class BallSample:
     event: Event
     events: tuple[AdoptedEvent, ...] | None
     break_before: bool | None
+    presence: WebPresence | None
+    review_notes: ReviewNotes | None
+
+    @property
+    def has_blocking_note(self) -> bool:
+        return self.review_notes is not None and any(
+            note.blocking for note in self.review_notes
+        )
 
 
 class CameraClip:
@@ -238,6 +248,8 @@ class CameraClip:
         is_target = annotated = True
         reviewed: bool | None = None
         notes: str | None = None
+        review_notes: ReviewNotes | None = None
+        presence: WebPresence | None = None
         absence: (
             Literal["not_visible", "out_of_frame", "no_active_ball", "absent"] | None
         ) = None
@@ -248,7 +260,12 @@ class CameraClip:
             source_index, source_pts = row.source_frame_index, row.source_pts
             is_target, reviewed = row.is_target, row.reviewed
             annotated = row.reviewed if row.reviewed is not None else True
-            notes, segment_break = row.notes, row.break_before
+            presence, segment_break = row.presence, row.break_before
+            if isinstance(row.notes, str):
+                notes = row.notes
+            else:
+                review_notes = row.notes
+                notes = "\n".join(note.text for note in review_notes)
             balls = row.balls
             if row.presence in ("no_active_ball", "absent"):
                 absence = row.presence
@@ -324,6 +341,8 @@ class CameraClip:
             event,
             None if self.events is None else self._events_at.get(index, ()),
             segment_break,
+            presence,
+            review_notes,
         )
 
 

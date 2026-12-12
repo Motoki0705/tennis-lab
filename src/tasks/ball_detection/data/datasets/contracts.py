@@ -8,6 +8,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field, TypeAdapter
 
+from src.tasks.ball_detection.annotation.review.contracts import Note
 from src.tasks.ball_detection.video_identity import Occlusion
 from src.tasks.base.annotation.contracts import (
     Digest,
@@ -209,20 +210,21 @@ class Frame(Document):
     pts: int
 
 
+WebPresence = Literal[
+    "present", "absent", "unknown", "in_frame", "out_of_frame", "no_active_ball"
+]
+ReviewNotes = Annotated[tuple[Note, ...], Field(strict=False, max_length=32)]
+
+
 class WebFrame(Frame):
     source_frame_index: Index | None
     source_pts: int | None
     is_target: bool
     reviewed: bool | None
-    notes: str
+    notes: str | ReviewNotes
     break_before: bool
     balls: tuple[BallObservation, ...] = Field(strict=False)
-    presence: (
-        Literal[
-            "present", "absent", "unknown", "in_frame", "out_of_frame", "no_active_ball"
-        ]
-        | None
-    ) = None
+    presence: WebPresence | None = None
     boundaries: (
         tuple[Literal["cut", "hit", "bounce", "track_change", "unknown_break"], ...]
         | None

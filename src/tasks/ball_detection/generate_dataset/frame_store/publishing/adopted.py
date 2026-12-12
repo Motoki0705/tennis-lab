@@ -149,7 +149,7 @@ def load_adopted(
             source_pts=row.frame.source_pts,
             is_target=row.target,
             reviewed=row.decision.reviewed,
-            notes="\n".join(note.text for note in row.decision.notes),
+            notes=row.decision.notes,
             break_before=bool(row.decision.boundaries),
             boundaries=row.decision.boundaries,
             presence=row.decision.presence,

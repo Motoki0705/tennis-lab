@@ -210,6 +210,14 @@ def _check_web(
         (row.source_frame_index is None) != (row.source_pts is None)
     ):
         raise ValueError("Incomplete Web source timing")
+    campaign_review = clip.source_id is not None and clip.camera_id is None
+    if isinstance(row.notes, str):
+        if campaign_review:
+            raise ValueError("A campaign review requires structured notes")
+    elif not campaign_review or len({note.note_id for note in row.notes}) != len(
+        row.notes
+    ):
+        raise ValueError("Unexpected or duplicate campaign review notes")
     tracks = {point.track_id for point in row.balls}
     if None in tracks or len(tracks) != len(row.balls):
         raise ValueError("Missing or duplicate Web track ID")

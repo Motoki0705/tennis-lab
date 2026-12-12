@@ -14,7 +14,7 @@ from src.tasks.ball_detection.data.dataset import (
     WindowFrame,
     WindowFrames,
 )
-from src.tasks.ball_detection.data.datasets.observations import is_unknown, scored
+from src.tasks.ball_detection.data.datasets.observations import scored
 from src.tasks.ball_detection.data.datasets.reader import BallDataset, open_dataset
 
 
@@ -56,7 +56,7 @@ class PreviewDataset(BallDetectionDataset):
         frames = []
         for i in range(start, start + self.num_frames):
             row = clip[i]
-            valid = scored(row, unknown=is_unknown(clip, i))
+            valid = scored(row)
             points = tuple(
                 point.xy_image
                 for point in row.balls
