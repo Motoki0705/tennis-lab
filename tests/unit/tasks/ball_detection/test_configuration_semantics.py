@@ -1,4 +1,4 @@
-"""Strict configuration for store-only ball detection."""
+"""Strict configuration for ball detection datasets."""
 
 from __future__ import annotations
 
@@ -34,21 +34,23 @@ def _compose(
 
 
 @pytest.mark.parametrize("config_name", ["train", "train_meiji_mixed"])
-def test_training_defaults_to_v2_store(tmp_path: Path, config_name: str) -> None:
+def test_training_defaults_to_three_datasets(tmp_path: Path, config_name: str) -> None:
     config = _compose(tmp_path, config_name)
     validate_training(config)
-    assert config.data.source == "store"
-    assert config.data.data_dir == "ball_detection/ball-mix-v2"
-    assert list(config.data.sources) == ["tracknet", "meiji", "chat_annotation"]
+    assert config.data.teacher == "observed_only"
+    assert [spec.name for spec in config.data.datasets] == ["tracknet", "meiji", "web"]
+    assert list(config.data.datasets[1].recording_kinds) == ["3cam"]
+    assert config.data.datasets[2].clip_limit == 1034
 
 
-@pytest.mark.parametrize("source", ["web", "staged", "tracknet", "youtube", "mixed_tracknet"])
+@pytest.mark.parametrize("source", ["store", "staged", "mixed_tracknet"])
 def test_removed_sources_are_rejected_before_opening_data(tmp_path: Path, source: str) -> None:
     config = _compose(tmp_path, "train")
-    config.data.source = source
-    with pytest.raises(ConfigurationError, match="expected 'store'"):
+    with open_dict(config):
+        config.data.source = source
+    with pytest.raises(ConfigurationError, match="data.source"):
         validate_training(config)
-    with pytest.raises(ConfigurationError, match="expected 'store'"):
+    with pytest.raises(ConfigurationError, match="data.source"):
         build_ball_detection_datamodule(config)
 
 

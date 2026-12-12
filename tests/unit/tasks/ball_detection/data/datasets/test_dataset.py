@@ -904,3 +904,25 @@ def test_compare_rejects_report_inside_dataset(
         )
     assert not report.exists()
     BallDataset(web_root, "web")
+
+
+def test_4cam_selection_uses_sync_split_and_excludes_offscreen_reports(
+    meiji_4cam_root: Path,
+) -> None:
+    from src.tasks.ball_detection.data.selection import (
+        DatasetSpec,
+        Selection,
+        TrainingInputs,
+    )
+    from src.tasks.ball_detection.data.teacher import teacher
+
+    spec = DatasetSpec(name="meiji", root=meiji_4cam_root.name, recording_kinds=["4cam"],
+                       recording_ids=["match_007"])
+    inputs = TrainingInputs(Selection(datasets=[spec], teacher="observed_only", source_weights=None),
+                            meiji_4cam_root.parent.joinpath)
+    assert [c.split for c in inputs.clips.values()] == ["test"]*4
+    for key, selected in inputs.clips.items():
+        assert selected.endpoints
+        sample = inputs.read_clip(key)[0]
+        result = teacher(sample, entry="temporal", policy=inputs.selection.teacher, endpoints=selected.endpoints)
+        assert result.heatmap == "masked" and result.heatmap_weight == result.position_weight == 0

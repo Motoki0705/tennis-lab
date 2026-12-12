@@ -264,7 +264,7 @@ def read_resume(
         raise ValueError(
             "Resume recipe changed (including T, budget, data, initialization or runtime)"
         )
-    for key in ("source_sha256", "torch_version"):
+    for key in ("base_commit", "source_sha256", "torch_version"):
         if saved["code"][key] != code[key]:
             raise ValueError("Resume code or torch version changed")
     update = saved["updates_completed"]

@@ -1,5 +1,4 @@
-# #934: weights-only adaptation of deployed ft-e13 on the three-source store.
-# Meiji split and annotation provenance are owned by the store metadata.
+# Weights-only adaptation on the selected datasets with equal train quotas.
 defaults:
   - train
   - override model: conv_next_unet
@@ -14,10 +13,6 @@ data:
   train_sampling:
     windows_per_epoch: 7680
     seed: ${run.seed}
-    source_weights:
-      tracknet: 1.0
-      meiji: 1.0
-      chat_annotation: 1.0
 
 # Legacy thresholded F1 still uses stored pixels. Checkpoint monitoring uses
 # the separate fixed native-grid candidate metric in training.validation_candidates.

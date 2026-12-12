@@ -137,7 +137,7 @@ def main() -> None:
         )
     manifest = json.loads(args.manifest.read_text())
     if (
-        manifest["ball_store"] != training["data"]["snapshot"]
+        manifest["inputs"] != training["data"]["snapshot"]
         or {r["clip"]["clip_id"]: r["rgb_shard_sha256"] for r in manifest["clips"]}
         != training["data"]["rgb_shards_sha256"]
         or any(

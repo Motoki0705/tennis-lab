@@ -535,6 +535,7 @@ def main(cfg: DictConfig) -> int:  # pragma: no cover - CLI entry point
         "device": str(device),
         "peak_threshold": float(cfg.metrics.peak_threshold),
         "ball_distance_threshold": float(cfg.metrics.ball_distance_threshold),
+        "data": datamodule.experiment,
         "splits": split_results,
     }
     result_path = output_dir / evaluation.output_json_name

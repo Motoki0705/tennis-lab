@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import random
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping, Sequence
 from fractions import Fraction
 from typing import Any
 
@@ -26,7 +26,8 @@ class PackSampler(Sampler[int]):
     """Counter-based replacement draws; loader prefetch never changes committed position."""
 
     def __init__(
-        self, candidates: int, *, seed: int, position: int, count: int
+        self, candidates: int, *, seed: int, position: int, count: int,
+        sources: Sequence[str] | None = None, weights: Mapping[str, float] | None = None,
     ) -> None:
         self.candidates, self.seed, self.position, self.count = (
             candidates,
@@ -35,9 +36,24 @@ class PackSampler(Sampler[int]):
             count,
         )
 
+        self.groups: dict[str, list[int]] = {}
+        self.weights: list[float] = []
+        if weights is not None:
+            if sources is None or len(sources) != candidates or set(sources) != set(weights):
+                raise ValueError("Weighted datasets must each have training packs")
+            self.groups = {name: [] for name in sorted(weights)}
+            for index, source in enumerate(sources):
+                self.groups[source].append(index)
+            self.weights = [weights[name] for name in self.groups]
+
     def __iter__(self) -> Iterator[int]:
         for position in range(self.position, self.position + self.count):
-            yield pack_index(self.seed, position, self.candidates)
+            if not self.groups:
+                yield pack_index(self.seed, position, self.candidates)
+            else:
+                rng = random.Random(f"dataset-pack:{self.seed}:{position}")
+                group = rng.choices(list(self.groups), weights=self.weights, k=1)[0]
+                yield rng.choice(self.groups[group])
 
     def __len__(self) -> int:
         return self.count
@@ -77,6 +93,8 @@ def augment_pack(
         batch,
         uv=pack["uv"].reshape(children, frames, 2).cpu(),
         position_valid=kept,
+        position_weight=kept.float(),
+        heatmap_weight=(kinds != 0).float(),
         heatmap_valid=kinds != 0,  # Dense heatmap supervision; query uses position_valid.
         label_kind=kinds,
         augmentation_eligibility={

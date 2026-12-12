@@ -15,16 +15,15 @@ from typing import Any, Final, Literal, Protocol
 import numpy as np
 from numpy.typing import NDArray
 
+from src.tasks.ball_detection.data.annotation_states import (
+    ReviewMask,
+    resolve_frame_supervision,
+)
 from src.tasks.ball_detection.data.store import (
     METADATA_FILE,
     SHARDS_DIR,
     BallFrameStore,
     shard_name,
-)
-from src.tasks.ball_detection.data.supervision import (
-    OBSERVED_ONLY,
-    FrameSupervision,
-    resolve_frame_supervision,
 )
 from src.tasks.ball_detection.data.types import FrameLabel
 from src.tasks.ball_detection.data.windows.pose_manifest import load_pose_snapshot
@@ -190,7 +189,7 @@ class BallDatasetCatalog:
         self._reasons: dict[str, str] = {}
         self._warnings: dict[str, tuple[str, ...]] = {}
         self._ball_stores: dict[str, BallFrameStore] = {}
-        self._supervision: dict[str, FrameSupervision] = {}
+        self._supervision: dict[str, ReviewMask] = {}
         self._reviews: dict[str, BallReviewIndex] = {}
         self._overviews: dict[str, dict[str, Any]] = {}
         self._specs: tuple[BallDatasetSpec, ...] | None = None
@@ -357,7 +356,7 @@ class BallDatasetCatalog:
         ref = self.scene_ref(dataset_id, local_id)
         store = self._ball_stores[dataset_id]
         if dataset_id not in self._supervision:
-            self._supervision[dataset_id] = resolve_frame_supervision(store, OBSERVED_ONLY)
+            self._supervision[dataset_id] = resolve_frame_supervision(store)
         frames = StoreSceneFrames(store, ref.clip_id, supervision=self._supervision[dataset_id])
         return frames
 
@@ -365,7 +364,7 @@ class BallDatasetCatalog:
         """Return annotation review masks using the canonical scoring policy."""
         store = self.store(dataset_id)
         if dataset_id not in self._supervision:
-            self._supervision[dataset_id] = resolve_frame_supervision(store, OBSERVED_ONLY)
+            self._supervision[dataset_id] = resolve_frame_supervision(store)
         if dataset_id not in self._reviews:
             self._reviews[dataset_id] = BallReviewIndex(store, self._supervision[dataset_id])
         return self._reviews[dataset_id]

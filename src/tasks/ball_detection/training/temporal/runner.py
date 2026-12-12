@@ -127,7 +127,7 @@ def _data_recipe(
             raise ValueError(
                 "Train and evaluation manifests disagree on the common frame/teacher/pack sets"
             )
-    if train.manifest["ball_store"] != validation.manifest["ball_store"]:
+    if train.manifest["inputs"] != validation.manifest["inputs"]:
         raise ValueError(
             "Train and validation must reference the same immutable snapshot"
         )
@@ -137,9 +137,9 @@ def _data_recipe(
         for r in validation.manifest["clips"]
     }:
         raise ValueError("Train and validation RGB shard identities differ")
-    splits = {clip.clip_id: clip.split for clip in train.store.clips}
+    splits = {clip.metadata.clip_id: clip.split for clip in train.inputs.clips.values()}
     return dict(
-        snapshot=train.manifest["ball_store"],
+        snapshot=train.manifest["inputs"],
         rgb_shards_sha256=rgb,
         summaries=summaries,
         splits=splits,
@@ -234,13 +234,8 @@ def train_temporal_model(
     if dataset.window_length != model_config.frames:
         raise ValueError("Training manifest T differs from model T")
     data = _data_recipe(dataset, validation)
-    if not validation.manifest["summaries"]["val"]["counts"]["observed"] or not (
-        validation.manifest["summaries"]["val"]["counts"]["reviewed_empty"]
-        + validation.manifest["summaries"]["val"]["counts"]["out_of_frame"]
-    ):
-        raise ValueError(
-            "Validation needs both observed and confirmed-negative frames before training"
-        )
+    if not validation.manifest["summaries"]["val"]["counts"]["observed"]:
+        raise ValueError("Validation needs observed frames before training")
     random.seed(budget.seed)
     np.random.seed(budget.seed)
     torch.manual_seed(budget.seed)
@@ -287,7 +282,9 @@ def train_temporal_model(
         initialization=parent,
         initialization_rule="torch_manual_seed; direct_complete_architecture; no_pretrained_modules",
         input_contract=model.mdd.input_contract(),
-        sampler="shared-pack-v1_counter_seeded_uniform_replacement",
+        windows=dataset.manifest["config"],
+        sampler="shared-pack-v1_counter_seeded_uniform_replacement" if dataset.inputs.selection.source_weights is None
+                else "counter_seeded_dataset_then_uniform_pack",
     )
     code = source_identity()
     saved = (
@@ -365,6 +362,8 @@ def train_temporal_model(
     per_update = budget.input_frames // 128
     sampler = PackSampler(
         len(packs),
+        sources=dataset.pack_sources,
+        weights=dataset.inputs.selection.source_weights,
         seed=budget.seed,
         position=position,
         count=(target - completed) * per_update,

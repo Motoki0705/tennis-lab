@@ -1,20 +1,24 @@
 """Whole-frame coverage and selected-window provenance through real JPEG storage."""
 
-from dataclasses import replace
 
 import numpy as np
 import pytest
 import torch
 
-from src.tasks.ball_detection.data.store import BallFrameStore
-from src.tasks.ball_detection.evaluation.holdout_inference import predict_store_clip
+from src.tasks.ball_detection.evaluation.holdout_inference import predict_clip
 from src.tasks.ball_detection.evaluation.holdout_metrics import clip_references
 from src.tasks.ball_detection.model_io.contracts import (
     BallCandidateConfig,
     BallCandidates,
     BallPrediction,
 )
-from tests.support.tasks.ball_detection.store import ball, frame, write_store_clip
+from tests.support.tasks.ball_detection.training_data import (
+    inputs,
+    meiji,
+    point,
+    web,
+    web_frame,
+)
 
 
 class WindowPredictor:
@@ -38,16 +42,14 @@ class WindowPredictor:
 
 
 def make_clip(tmp_path, n):
-    write_store_clip(tmp_path, "meiji/video_001/clip_000/cam0", [frame(i, ball()) for i in range(n)], source="meiji", split="test")
-    store = BallFrameStore(tmp_path)
-    clip = replace(store.clips[0], camera_id="cam0", source_width=128, source_height=96)
-    return store, clip
+    meiji(tmp_path, ["test"], n, scale=2)
+    return inputs(tmp_path, "meiji"), "meiji/video_001/clip_000/cam0"
 
 
 @pytest.mark.parametrize("n", [1, 2, 4, 8, 11])
 def test_tail_and_short_clip_cover_unique_source_frames(tmp_path, n):
     store, clip = make_clip(tmp_path, n)
-    result = predict_store_clip(store, clip, WindowPredictor(), image_size=(24, 32), stride=3,
+    result = predict_clip(store, clip, WindowPredictor(), image_size=(24, 32), stride=3,
                                 batch_size=2, candidates=BallCandidateConfig())
     assert len(result.uv) == n
     assert (result.window_start >= 0).all()
@@ -64,8 +66,8 @@ def test_tail_and_short_clip_cover_unique_source_frames(tmp_path, n):
 def test_overlap_max_score_keeps_all_candidate_evidence_from_same_window(tmp_path):
     store, clip = make_clip(tmp_path, 11)
     common = dict(image_size=(24, 32), stride=3, batch_size=3, candidates=BallCandidateConfig())
-    tied = predict_store_clip(store, clip, WindowPredictor(), **common)
-    ranked = predict_store_clip(store, clip, WindowPredictor(ties=False), **common)
+    tied = predict_clip(store, clip, WindowPredictor(), **common)
+    ranked = predict_clip(store, clip, WindowPredictor(ties=False), **common)
     assert tied.window_start[3] == 3
     assert ranked.window_start[3] == 0
     assert ranked.time_index[3] == 3
@@ -76,9 +78,8 @@ def test_overlap_max_score_keeps_all_candidate_evidence_from_same_window(tmp_pat
 def test_holes_and_multiple_ground_truth_instances_are_rejected(tmp_path):
     store, clip = make_clip(tmp_path, 8)
     with pytest.raises(ValueError, match="Stride"):
-        predict_store_clip(store, clip, WindowPredictor(), image_size=(24, 32), stride=5,
+        predict_clip(store, clip, WindowPredictor(), image_size=(24, 32), stride=5,
                            batch_size=2, candidates=BallCandidateConfig())
-    write_store_clip(tmp_path, clip.clip_id, [frame(0, ball(), ball(track="b002"))], source="meiji", split="test")
-    store = BallFrameStore(tmp_path)
+    web(tmp_path, [("test","pair",[web_frame(0,point(),point(track="b2"))])])
     with pytest.raises(ValueError, match="multiple references"):
-        clip_references(store, replace(store.clips[0], camera_id="cam0"))
+        clip_references(inputs(tmp_path, "web"), "chat_annotation/test__pair")

@@ -8,12 +8,11 @@ import cv2
 import numpy as np
 from numpy.typing import NDArray
 
-from src.tasks.ball_detection.data.store import POINT_KIND_NAMES, BallFrameStore
-from src.tasks.ball_detection.data.supervision import (
-    OBSERVED_ONLY,
-    FrameSupervision,
+from src.tasks.ball_detection.data.annotation_states import (
+    ReviewMask,
     resolve_frame_supervision,
 )
+from src.tasks.ball_detection.data.store import POINT_KIND_NAMES, BallFrameStore
 from src.tasks.ball_detection.data.types import FrameLabel
 
 
@@ -32,7 +31,7 @@ class StoreSceneFrames:
         store: BallFrameStore,
         clip_id: str,
         *,
-        supervision: FrameSupervision | None = None,
+        supervision: ReviewMask | None = None,
     ) -> None:
         self.store = store
         self.clip = store.clip_by_id(clip_id)
@@ -99,5 +98,5 @@ class StoreSceneFrames:
 
     def supervised(self, index: int) -> bool:
         if self._supervision is None:
-            self._supervision = resolve_frame_supervision(self.store, OBSERVED_ONLY)
+            self._supervision = resolve_frame_supervision(self.store)
         return bool(self._supervision.supervised[self._row(index)])

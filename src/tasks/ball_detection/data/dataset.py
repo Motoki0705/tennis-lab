@@ -55,7 +55,7 @@ class WindowFrames:
     source: str
     namespace: str
     camera: str
-    source_scale: float
+    source_scale: tuple[float, float]
     window_start: int
 
 
@@ -191,7 +191,8 @@ class BallDetectionDataset(Dataset[BallDetectionSample], ABC):
                 "observed": torch.tensor([frame.observed_xy is not None for frame in window.frames], dtype=torch.bool),
                 "frame_id": torch.tensor([frame.frame_id for frame in window.frames], dtype=torch.int64),
                 "window_start": torch.tensor(window.window_start, dtype=torch.int64),
-                "source_scale": torch.tensor(window.source_scale, dtype=torch.float32),
+                "source_scale": torch.tensor(window.source_scale[0], dtype=torch.float32),
+                "source_scale_y": torch.tensor(window.source_scale[1], dtype=torch.float32),
                 "namespace": window.namespace,
                 "camera": window.camera,
             },

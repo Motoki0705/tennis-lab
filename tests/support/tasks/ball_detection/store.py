@@ -9,8 +9,6 @@ from typing import Any
 
 import cv2
 import numpy as np
-from hydra import compose, initialize_config_dir
-from omegaconf import DictConfig
 
 from src.tasks.ball_detection.data.store import (
     SCHEMA_VERSION,
@@ -131,22 +129,3 @@ def write_store_clip(
 
 
 CONFIG = Path(__file__).resolve().parents[4] / "src/tasks/ball_detection/configs"
-
-
-def store_config(tmp_path: Path, *, frames: int = 2) -> DictConfig:
-    with initialize_config_dir(config_dir=str(CONFIG), version_base="1.3"):
-        cfg = compose(config_name="train", overrides=["model=conv_next_unet"])
-    cfg.paths.data_root = str(tmp_path)
-    cfg.data.data_dir = "ball_detection/test-v1"
-    cfg.data.sources = ["tracknet", "meiji"]
-    cfg.data.train_sampling.source_weights = {"tracknet": 1.0, "meiji": 1.0}
-    cfg.data.train_sampling.windows_per_epoch = 9
-    cfg.data.batch_size = 2
-    cfg.data.num_workers = 0
-    cfg.data.pin_memory = False
-    cfg.data.image_size = [48, 64]
-    cfg.data.heatmap_size = [24, 32]
-    cfg.model.num_frames = frames
-    for entry in cfg.data.augmentation.values():
-        entry.enabled = False
-    return cfg

@@ -27,6 +27,7 @@ def batch(*, frames: int = 1, start: int = 0) -> dict[str, Any]:
             "frame_id": torch.arange(start, start + frames)[None],
             "window_start": torch.tensor([start]),
             "source_scale": torch.tensor([0.5]),
+            "source_scale_y": torch.tensor([0.5]),
             "namespace": ["store"],
             "camera": ["cam0"],
         },

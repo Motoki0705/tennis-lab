@@ -66,7 +66,7 @@ def collect_predictions(model: MDDDPTDetector, dataset: FrozenBallWindowDataset,
             score = score.cpu()
             errors = ((uv - batch["uv"]) * (batch["source_size"][:, None] - 1)).norm(dim=-1)
             clip_id = batch["clip_id"][0]
-            clip = dataset.store.clip_by_id(clip_id)
+            clip = dataset.inputs.clips[clip_id]
             for offset in torch.nonzero(batch["owner_mask"][0], as_tuple=False).flatten().tolist():
                 frame = int(batch["frame_indices"][0, offset])
                 key = clip_id, frame, 1, batch["native_fps"][0]
@@ -74,13 +74,10 @@ def collect_predictions(model: MDDDPTDetector, dataset: FrozenBallWindowDataset,
                     raise ValueError("Evaluation owner frames must be unique and in manifest order")
                 previous = key
                 kind = LABEL_KINDS[int(batch["label_kind"][0, offset])]
-                row = dataset.store.row_of(clip, frame)
-                natural = None
-                if kind == "observed":
-                    natural = bool(dataset.store.instances["occluded"][dataset.store.frames["inst_start"][row]])
+                natural = dataset.targets[clip_id].occlusion[frame] if kind == "observed" else None
                 records.append(dict(
                     clip_id=clip_id, frame_index=frame, frame_step=1, native_fps=key[-1], kind=kind,
-                    source=clip.source, source_group=f"{clip.source}/{clip.group_id}", natural_occlusion=natural,
+                    source=clip.source, source_group=f"{clip.source}/{clip.metadata.recording_id}", natural_occlusion=natural,
                     pred_uv=uv[0, offset].tolist(), score=float(score[0, offset]),
                     error_px=float(errors[0, offset]) if kind == "observed" else None,
                     pts=int(batch["pts"][0, offset]), time_base=batch["time_base"][0],
@@ -113,7 +110,11 @@ def evaluate_temporal_heatmap(
     if any(expected[key] != value for key, value in identities.items()) or len(records) != expected["counts"]["frames"]:
         raise ValueError("Actual scored/owner/teacher frame set differs from the frozen manifest")
     if calibration_report is None:
-        calibration = calibrate(records, split=split)
+        if not any(r["kind"] in ("reviewed_empty", "out_of_frame") for r in records) and expected["counts"]["observed"]:
+            calibration = dict(mode="unavailable", split=split, method=CALIBRATION_METHOD,
+                               reason="no_confirmed_negatives", negatives=0)
+        else:
+            calibration = calibrate(records, split=split)
         calibration.update(artifact_sha256=artifact_sha256, manifest_sha256=dual_sha256(manifest),
                            scored_frame_sha256=identities["scored_frame_sha256"],
                            teacher_identity_sha256=identities["teacher_identity_sha256"])
@@ -122,6 +123,8 @@ def evaluate_temporal_heatmap(
         validation_summary = dataset.manifest["summaries"]["val"]
         if (calibration_report.get("schema") != EVALUATION_SCHEMA or calibration_report.get("split") != "val"
                 or calibration["split"] != "val" or calibration["method"] != CALIBRATION_METHOD
+                or (calibration["mode"] == "unavailable") != (
+                    validation_summary["counts"]["reviewed_empty"] + validation_summary["counts"]["out_of_frame"] == 0)
                 or calibration["artifact_sha256"] != artifact_sha256
                 or calibration["scored_frame_sha256"] != validation_summary["scored_frame_sha256"]
                 or calibration["teacher_identity_sha256"] != validation_summary["teacher_identity_sha256"]
@@ -129,7 +132,7 @@ def evaluate_temporal_heatmap(
                 or calibration_report["runtime"]["precision"] != runtime.precision):
             raise ValueError("Validation calibration does not match this artifact, target set or decoding runtime")
     report = dict(schema=EVALUATION_SCHEMA, split=split, artifact_sha256=artifact_sha256,
-                  manifest_sha256=dual_sha256(manifest), snapshot=dataset.manifest["ball_store"],
+                  manifest_sha256=dual_sha256(manifest), snapshot=dataset.manifest["inputs"],
                   rgb_shards_sha256={r["clip"]["clip_id"]: r["rgb_shard_sha256"] for r in dataset.manifest["clips"]},
                   model_config=asdict(model.config), model_kind=heatmap_model_kind(model.config),
                   runtime=asdict(runtime), image_decode=jpeg_decoder_contract(runtime.jpeg_decoder),

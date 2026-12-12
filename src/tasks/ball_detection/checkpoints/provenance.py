@@ -10,6 +10,10 @@ import torch
 from src.utils.paths import PROJECT_ROOT
 
 
+def git_commit() -> str:
+    return subprocess.check_output(["git", "-C", str(PROJECT_ROOT), "rev-parse", "HEAD"], text=True).strip()
+
+
 def source_identity() -> dict[str, Any]:
     root = PROJECT_ROOT
     task = root / "src/tasks/ball_detection"
@@ -24,7 +28,7 @@ def source_identity() -> dict[str, Any]:
         "src/utils/models/dpt.py", "src/utils/models/blocks.py", "src/utils/models/state.py", "src/utils/models/components/ffn_layers.py",
         "src/utils/models/components/mhc.py",
         "src/utils/data/heatmaps.py", "src/tasks/base/training/losses.py"))
-    commit = subprocess.check_output(["git", "-C", str(root), "rev-parse", "HEAD"], text=True).strip()
+    commit = git_commit()
     return dict(directory=str(root), base_commit=commit, torch_version=str(torch.__version__),
                 source_sha256={str(path.relative_to(root)): hashlib.sha256(path.read_bytes()).hexdigest()
                                for path in sorted(paths)})

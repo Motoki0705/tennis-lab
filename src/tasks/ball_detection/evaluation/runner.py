@@ -11,7 +11,9 @@ from typing import Any
 
 from omegaconf import OmegaConf
 
-from src.tasks.ball_detection.data.store import INDEX_FILE, METADATA_FILE
+from src.tasks.ball_detection.checkpoints.provenance import git_commit
+from src.tasks.ball_detection.configuration import as_mapping
+from src.tasks.ball_detection.data.selection import Selection, TrainingInputs
 from src.tasks.ball_detection.evaluation.configuration import load_data_config
 from src.tasks.ball_detection.evaluation.contracts import (
     DatasetSpec,
@@ -184,19 +186,13 @@ class EvaluationPipeline:
             resolver=self.manifest.resolver,
         )
         resolved_config = OmegaConf.to_container(data_config, resolve=True)
-        source = str(data_config.source)
-        data_dir = self.manifest.resolver.resolve(
-            PathRole.DATA, str(data_config.data_dir)
-        )
-        # The split assignment lives in these files, so they fingerprint the split.
-        if source == "store":
-            split_artifacts = [data_dir / METADATA_FILE, data_dir / INDEX_FILE]
-        else:
-            raise ValueError(f"No split fingerprint for data.source={source!r}.")
+        selection = Selection.from_data(as_mapping(resolved_config, path="data"))
+        inputs = TrainingInputs(selection, lambda root: self.manifest.resolver.resolve(PathRole.DATA, root))
         fingerprint = {
             "spec": asdict(dataset),
             "resolved_config": resolved_config,
-            "split_artifacts": [_file_identity(path) for path in split_artifacts],
+            "identity": inputs.identity,
+            "git_commit": git_commit(),
         }
         self._dataset_fingerprints[key] = fingerprint
         return fingerprint
@@ -218,13 +214,6 @@ def _load_reusable_result(
     if result.get("fingerprint") != fingerprint:
         return None
     return result
-
-
-def _file_identity(path: Path) -> dict[str, str | None]:
-    return {
-        "path": str(path),
-        "sha256": sha256_file(path) if path.is_file() else None,
-    }
 
 
 def _manifest_payload(manifest: EvaluationManifest) -> dict[str, Any]:

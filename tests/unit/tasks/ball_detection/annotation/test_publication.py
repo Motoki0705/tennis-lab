@@ -19,11 +19,10 @@ from src.tasks.ball_detection.annotation.review.contracts import (
     BallObservation,
     Note,
 )
-from src.tasks.ball_detection.data.store import BallFrameStore, shard_name
-from src.tasks.ball_detection.data.supervision import (
-    OBSERVED_ONLY,
+from src.tasks.ball_detection.data.annotation_states import (
     resolve_frame_supervision,
 )
+from src.tasks.ball_detection.data.store import BallFrameStore, shard_name
 from src.tasks.ball_detection.data.teacher_masks import LEGACY
 from src.tasks.ball_detection.generate_dataset.frame_store.publishing import (
     publisher as publishing,
@@ -367,7 +366,7 @@ def test_published_snapshot_exposes_review_overview(
     env, request, _ = setup
     _, _, store = result(env, BallPublisher(env.layout).publish(request))
     overview = BallReviewIndex(
-        store, resolve_frame_supervision(store, OBSERVED_ONLY)
+        store, resolve_frame_supervision(store)
     ).overview()
     assert {source["id"] for source in overview["sources"]} == {
         "tracknet", "chat_annotation"

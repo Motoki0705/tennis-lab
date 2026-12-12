@@ -14,12 +14,11 @@ import numpy as np
 import pytest
 
 from src.tasks.ball_detection.annotation.video import read_annotation, write_annotation
-from src.tasks.ball_detection.data.annotation_states import annotation_states
-from src.tasks.ball_detection.data.store import POINT_KIND_CODES, BallFrameStore
-from src.tasks.ball_detection.data.supervision import (
-    OBSERVED_ONLY,
+from src.tasks.ball_detection.data.annotation_states import (
+    annotation_states,
     resolve_frame_supervision,
 )
+from src.tasks.ball_detection.data.store import POINT_KIND_CODES, BallFrameStore
 from src.tasks.ball_detection.generate_dataset.frame_store.publishing.contracts import (
     BallPublicationPolicy,
     LegacySourceGroup,
@@ -215,7 +214,7 @@ def test_publication_preserves_base_bytes_rows_and_sealed_review_masks(
 
     # Observed-only supervision must reject the published teacher contract.
     with pytest.raises(ValueError, match="target_semantics"):
-        resolve_frame_supervision(store, OBSERVED_ONLY)
+        resolve_frame_supervision(store)
     with pytest.raises(ValueError, match="target_semantics"):
         annotation_states(store, store.clips[0])
     # The snapshot embeds the original annotations.

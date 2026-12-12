@@ -28,9 +28,8 @@ from src.tasks.ball_detection.data.augmentation.spatial import (
     BallDetectionAugmentation,
     denormalize_tensor_images_imagenet,
 )
+from src.tasks.ball_detection.data.sequences import SequenceDataset
 from src.tasks.ball_detection.data.store import split_names
-from src.tasks.ball_detection.data.store_datamodule import BallStoreDataModule
-from src.tasks.ball_detection.data.store_dataset import BallStoreDataset
 from src.tasks.ball_detection.data.types import BallDetectionSample
 from src.tasks.base.visualization.preview import resolve_sample_indices
 from src.utils.hydra import hydra_main
@@ -50,8 +49,6 @@ def main(cfg: DictConfig) -> int:  # pragma: no cover - CLI entry point
 
     (split_name,) = split_names([str(cfg.preview.split)])
     datamodule = build_ball_detection_datamodule(cfg)
-    if not isinstance(datamodule, BallStoreDataModule):
-        raise TypeError("Augmentation previews require data.source=store.")
     base_dataset = datamodule.create_dataset(split_name, augmentation=None)
     augmented_cfg = _build_augmented_config(cfg)
     augmentation_container = OmegaConf.to_container(
@@ -344,8 +341,7 @@ def _put_label(
     )
 
 
-def _frame_names(dataset: BallStoreDataset, sample_index: int) -> list[str]:
+def _frame_names(dataset: SequenceDataset, sample_index: int) -> list[str]:
     """``<clip_id>:<frame>`` of every frame of one window."""
     window = dataset.windows[sample_index]
-    clip = dataset.store.clips[window.clip]
-    return [f"{clip.clip_id}:{window.start + offset}" for offset in range(dataset.num_frames)]
+    return [f"{window.clip_id}:{window.start + offset}" for offset in range(dataset.num_frames)]

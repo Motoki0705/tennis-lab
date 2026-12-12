@@ -97,3 +97,21 @@ def annotation_states(store: BallFrameStore, clip: ClipRecord) -> AnnotationStat
                             counts, kinds, located, occluded, occluded_located, occluded_unlocated, xy, track, times,
                             store.frames['segment_break'][rows].copy(), store.frames['event'][rows].copy(),
                             None if store.teacher_masks is None else store.teacher_masks.coordinate[rows].copy())
+
+
+@dataclass(frozen=True)
+class ReviewMask:
+    """Observed-only mask for the store review UI until it is migrated."""
+
+    supervised: NDArray[np.bool_]
+
+
+def resolve_frame_supervision(store: BallFrameStore) -> ReviewMask:
+    store.require_target_semantics("legacy_ball")
+    owner: NDArray[np.int64] = np.repeat(np.arange(len(store)), store.frames["inst_count"])
+    excluded = ~np.isin(store.instances["point_kind"], [POINT_KIND_CODES["observed"], POINT_KIND_CODES["out_of_frame"]])
+    reviewed = store.frames["annotated"].copy()
+    reviewed[owner[excluded]] = False
+    if store.teacher_masks is not None:
+        reviewed = store.teacher_masks.restrict_heatmaps(reviewed)
+    return ReviewMask(reviewed)

@@ -1,0 +1,7 @@
+datasets:
+  - {name: tracknet, root: ball_detection/tracknet}
+  - {name: meiji, root: ball_detection/meiji, recording_kinds: [3cam]}
+  - {name: web, root: ball_detection/web}
+teacher: observed_only
+# Uniform draw from the pooled train packs. A mapping sets per-dataset odds.
+source_weights: null

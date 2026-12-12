@@ -29,7 +29,7 @@ def location_metrics(
     records: list[dict[str, Any]], *, distance_px: float
 ) -> dict[str, Any]:
     errors = [r["error_px"] for r in records if r["kind"] == "observed"]
-    counts = {kind: sum(r["kind"] == kind for r in records) for kind in LABEL_KINDS}
+    counts = {kind: sum(r["kind"] == kind for r in records) for kind in LABEL_KINDS if kind != "estimated_positive"}
     return dict(
         support=dict(
             frames=len(records), scored_frames=len(records) - counts["masked"], **counts

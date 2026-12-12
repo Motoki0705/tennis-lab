@@ -20,10 +20,15 @@ import torch
 from omegaconf import OmegaConf
 
 from src.tasks.ball_detection.checkpoints.heatmap import load_ball_checkpoint
-from src.tasks.ball_detection.data.store import BallFrameStore, ClipRecord
+from src.tasks.ball_detection.data.datasets.contracts import ClipMetadata
+from src.tasks.ball_detection.data.selection import (
+    DatasetSpec,
+    Selection,
+    TrainingInputs,
+)
 from src.tasks.ball_detection.evaluation.holdout_inference import (
     FramePredictions,
-    predict_store_clip,
+    predict_clip,
 )
 from src.tasks.ball_detection.evaluation.holdout_metrics import (
     HoldoutReferences,
@@ -49,11 +54,11 @@ def sha256(path: Path) -> str:
 
 
 def pose_reference(
-    reference: HoldoutReferences, clip: ClipRecord, poses: Path, *, threshold: float,
+    reference: HoldoutReferences, clip: ClipMetadata, poses: Path, *, threshold: float,
 ) -> tuple[HoldoutReferences, dict[str, Any]]:
     """Use only the explicitly indexed pose; absence is a recorded unknown stratum."""
     parts = clip.clip_id.split("/")
-    if len(parts) != 4 or parts[0] != "meiji" or parts[1] != clip.group_id or parts[3] != clip.camera_id:
+    if len(parts) != 4 or parts[0] != "meiji" or parts[1] != clip.recording_id or parts[3] != clip.camera_id:
         raise ValueError(f"Unexpected Meiji store identity: {clip.clip_id}")
     root = poses / parts[1] / parts[2]
     index = root / "scene.json"
@@ -69,7 +74,7 @@ def pose_reference(
     if source["clip_id"] != "/".join(parts[1:3]) or len(videos) != 1:
         raise ValueError(f"Pose clip/camera identity mismatch: {clip.clip_id}")
     video = videos[0]
-    expected = (clip.media_sha256, clip.source_width, clip.source_height, clip.frame_count)
+    expected = (clip.media_sha256, clip.native_size[0], clip.native_size[1], clip.frame_count)
     actual = (video["sha256"], video["width"], video["height"], video["num_frames"])
     if actual != expected or not np.isclose(video["fps"], float(Fraction(clip.fps)), rtol=1e-6):
         raise ValueError(f"Pose media/size/timeline mismatch: {clip.clip_id}")
@@ -87,7 +92,7 @@ def pose_reference(
         descriptor["payload"], (root / artifact["path"]).parent, descriptor["arrays"],
     )
     if (pose.camera_ids != (clip.camera_id,) or pose.num_frames != clip.frame_count
-            or pose.size != (clip.source_width, clip.source_height)
+            or pose.size != (clip.native_size[0], clip.native_size[1])
             or pose.uv_px.shape[-2] != 17
             or not np.isclose(pose.fps, float(Fraction(clip.fps)), rtol=1e-6)):
         raise ValueError(f"Pose observation axes mismatch: {clip.clip_id}")
@@ -100,13 +105,14 @@ def pose_reference(
     return replace(reference, wrist_distance=distance), record
 
 
-def preflight(args: argparse.Namespace) -> tuple[BallFrameStore, tuple[ClipRecord, ...], HoldoutReferences, dict[str, Any]]:
-    store = BallFrameStore(args.store.resolve())
-    clips = store.split_clips("test", ["meiji"])
-    if not clips or {c.group_id for c in clips} != {args.video}:
-        raise ValueError("The entire Meiji test split must match the declared holdout video")
-    if any(c.source == "meiji" and c.group_id == args.video and c.split != "test" for c in store.clips):
-        raise ValueError("Holdout video also appears in train/validation")
+def preflight(args: argparse.Namespace) -> tuple[TrainingInputs, tuple[ClipMetadata, ...], HoldoutReferences, dict[str, Any]]:
+    root = args.meiji.resolve()
+    selection = Selection(datasets=[DatasetSpec(name="meiji", root=root.name, recording_kinds=["3cam"])],
+                          teacher="observed_only", source_weights=None)
+    inputs = TrainingInputs(selection, root.parent.joinpath)
+    clips = tuple(c.metadata for c in inputs.clips.values() if c.split == "test")
+    if not clips or {c.recording_id for c in clips} != {args.video}:
+        raise ValueError("The entire Meiji 3cam test split must match the declared holdout video")
     if sum(c.frame_count for c in clips) != args.expected_frames or len(clips) != args.expected_clips:
         raise ValueError("Meiji holdout coverage differs from the declared frame/clip counts")
     if not args.poses.is_dir():
@@ -114,7 +120,7 @@ def preflight(args: argparse.Namespace) -> tuple[BallFrameStore, tuple[ClipRecor
     records, pose_records = [], []
     for clip in clips:
         reference, pose_record = pose_reference(
-            clip_references(store, clip), clip, args.poses.resolve(), threshold=args.wrist_confidence,
+            clip_references(inputs, clip.clip_id), clip, args.poses.resolve(), threshold=args.wrist_confidence,
         )
         records.append(reference)
         pose_records.append(pose_record)
@@ -141,14 +147,13 @@ def preflight(args: argparse.Namespace) -> tuple[BallFrameStore, tuple[ClipRecor
             or min(args.distance_px, args.near_wrist_px, args.batch_size) <= 0):
         raise ValueError("Invalid evaluation thresholds/batch size")
     protocol = {
-        "schema": "ball_meiji_holdout_v1", "store": str(store.directory),
-        "store_sha256": {name: sha256(store.directory / name) for name in ("metadata.json", "index.npz")},
-        "clips": [asdict(c) for c in clips], "frames": len(combined.row),
+        "schema": "ball_meiji_holdout_v1", "inputs": inputs.snapshot(),
+        "clips": [c.model_dump(mode="json") for c in clips], "frames": len(combined.row),
         "checkpoints": checkpoints, "poses": pose_records,
         "decode": {"stride": args.stride, "batch_size": args.batch_size,
                    "tail_policy": "backfill", "overlap": "max_score_later_tie", "subpixel_refine": True,
                    "candidates": asdict(BallCandidateConfig()), "trajectory_gate": False,
-                   "coordinate_conversion": "normalized * (stored_WH - 1) / store_scale",
+                   "coordinate_conversion": "normalized * (stored_WH - 1) / width_ratio",
                    "resize": "stored JPEG -> INTER_LINEAR -> checkpoint image_size"},
         "metrics": {"score_threshold": args.score_threshold, "distance_px": args.distance_px,
                     "near_wrist_px": args.near_wrist_px},
@@ -156,7 +161,7 @@ def preflight(args: argparse.Namespace) -> tuple[BallFrameStore, tuple[ClipRecor
         "runtime": {"torch": torch.__version__, "numpy": np.__version__, "opencv": cv2.__version__,
                     "device": args.device, "precision": "float32", "tf32": False},
     }
-    return store, clips, combined, protocol
+    return inputs, clips, combined, protocol
 
 
 def summarize(report: Path) -> None:
@@ -210,7 +215,7 @@ def summarize(report: Path) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--phase", choices=("preflight", "infer", "summarize"), default="infer")
-    parser.add_argument("--store", type=Path)
+    parser.add_argument("--meiji", type=Path)
     parser.add_argument("--poses", type=Path, help="Existing #933 stores root (video/clip/scene.json)")
     parser.add_argument("--baseline", type=Path)
     parser.add_argument("--treatment", type=Path)
@@ -230,12 +235,12 @@ def main() -> None:
     if args.phase == "summarize":
         summarize(report)
         return
-    if any(getattr(args, name) is None for name in ("store", "poses", "baseline", "treatment")):
-        parser.error("preflight/infer require --store, --poses, --baseline and --treatment")
+    if any(getattr(args, name) is None for name in ("meiji", "poses", "baseline", "treatment")):
+        parser.error("preflight/infer require --meiji, --poses, --baseline and --treatment")
     if (report / "protocol.json").exists():
         raise FileExistsError("Use a new report directory; completed/partial evidence is immutable")
     report.mkdir(parents=True, exist_ok=True)
-    store, clips, reference, protocol = preflight(args)
+    inputs, clips, reference, protocol = preflight(args)
     np.savez_compressed(report / "references.npz", **asdict(reference))
     protocol["references_sha256"] = sha256(report / "references.npz")
     write_json_atomic(report / "protocol.json", protocol)
@@ -257,8 +262,8 @@ def main() -> None:
         )
         predictions = []
         for i, clip in enumerate(clips):
-            predictions.append(predict_store_clip(
-                store, clip, predictor, image_size=tuple(entry["contract"]["image_size"]),
+            predictions.append(predict_clip(
+                inputs, clip.clip_id, predictor, image_size=tuple(entry["contract"]["image_size"]),
                 stride=args.stride, batch_size=args.batch_size, candidates=BallCandidateConfig(),
             ))
             print(f"{name} {i + 1}/{len(clips)} {clip.clip_id} frames={clip.frame_count}", flush=True)

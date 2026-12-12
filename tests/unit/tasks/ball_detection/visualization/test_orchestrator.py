@@ -145,7 +145,7 @@ def test_real_cpu_prediction_saves_gif(
     )
     make_tiny_checkpoint(tmp_path / "ckpt/ball_detection/tiny.ckpt")
     config = _visualization_config(tmp_path, device="cpu")
-    config.data.data_dir = "ball_detection/test"
+    config.visualization.store_dir = "ball_detection/test"
     config.data.image_size = [64, 128]
     config.data.augmentation.normalize_imagenet.enabled = False
     config.model.num_frames = 2
@@ -208,7 +208,7 @@ def test_both_overlay_styles_share_full_inference_before_stride(
     )
     make_tiny_checkpoint(tmp_path / "ckpt/ball_detection/tiny.ckpt")
     config = _visualization_config(tmp_path, device="cpu")
-    config.data.data_dir = "ball_detection/test"
+    config.visualization.store_dir = "ball_detection/test"
     config.data.image_size = [64, 128]
     config.data.augmentation.normalize_imagenet.enabled = False
     config.model.num_frames = 2

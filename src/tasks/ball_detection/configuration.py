@@ -189,23 +189,6 @@ def _validate_relative_child(value: object, *, path: str) -> str:
     return relative
 
 
-def _validate_string_sequence(
-    value: object, *, path: str, allow_empty: bool = False
-) -> tuple[str, ...]:
-    result = cast(
-        tuple[str, ...],
-        typed_sequence(value, path=path, item_type=str),
-    )
-    if (not result and not allow_empty) or any(
-        not item.strip() or item != item.strip() for item in result
-    ):
-        qualifier = "a sequence" if allow_empty else "a non-empty sequence"
-        raise SemanticConfigurationError(
-            f"{path} must be {qualifier} of non-empty trimmed strings."
-        )
-    return result
-
-
 @dataclass(frozen=True, slots=True)
 class BallRuntimePaths:
     """All shared root roles and the derived-path resolver."""
@@ -521,65 +504,25 @@ def validate_augmentation(value: object) -> ConfigMapping:
     return augmentation
 
 
-STORE_DATA_KEYS = frozenset(
-    {"data_dir", "sources", "train_sampling", "train_stride", "eval_stride", "supervision"}
-)
-_STORE_SOURCES = frozenset({"tracknet", "meiji", "chat_annotation"})
+def _validate_selection(data: ConfigMapping, paths: BallRuntimePaths | None) -> None:
+    from src.tasks.ball_detection.data.selection import Selection
 
-
-def _validate_store_fields(
-    data: ConfigMapping,
-    *,
-    path: str,
-    paths: BallRuntimePaths | None,
-) -> None:
-    """Validate the ball frame store and source sampling settings."""
-    typed(data, "data_dir", str, path=path)
-    sources = _validate_string_sequence(data["sources"], path=f"{path}.sources")
-    if not sources:
-        raise SemanticConfigurationError(f"{path}.sources must not be empty.")
-    unknown = sorted(set(sources) - _STORE_SOURCES)
-    if unknown or len(set(sources)) != len(sources):
-        raise SemanticConfigurationError(
-            f"{path}.sources must be distinct names from {sorted(_STORE_SOURCES)}; got {list(sources)}."
-        )
-    _positive(cast(int, typed(data, "train_stride", int, path=path)), path=f"{path}.train_stride")
-    eval_stride = typed(data, "eval_stride", (int, type(None)), path=path)
-    if eval_stride is not None:
-        _positive(cast(int, eval_stride), path=f"{path}.eval_stride")
-    supervision = exact_mapping(
-        data["supervision"], path=f"{path}.supervision", required={"positive", "absent", "ignore"}
-    )
-    for role in ("positive", "absent", "ignore"):
-        _validate_string_sequence(supervision[role], path=f"{path}.supervision.{role}")
-    from src.tasks.ball_detection.data.supervision import FrameSupervisionPolicy
-
+    _positive(cast(int, typed(data, "train_stride", int, path="data")), path="data.train_stride")
+    stride = typed(data, "eval_stride", (int, type(None)), path="data")
+    if stride is not None:
+        _positive(cast(int, stride), path="data.eval_stride")
+    if data["train_sampling"] is not None:
+        path = "data.train_sampling"
+        sampling = exact_mapping(data["train_sampling"], path=path, required={"windows_per_epoch", "seed", "source_weights"})
+        _positive(cast(int, typed(sampling, "windows_per_epoch", int, path=path)), path=f"{path}.windows_per_epoch")
+        _positive(cast(int, typed(sampling, "seed", int, path=path)), path=f"{path}.seed", allow_zero=True)
     try:
-        FrameSupervisionPolicy.from_mapping(cast(Mapping[str, Sequence[str]], supervision))
+        selection = Selection.from_data(data)
     except ValueError as error:
-        raise SemanticConfigurationError(f"{path}.supervision: {error}") from error
-    sampling = data["train_sampling"]
-    if sampling is not None:
-        sampling_path = f"{path}.train_sampling"
-        sampling = exact_mapping(
-            sampling, path=sampling_path, required={"windows_per_epoch", "seed", "source_weights"}
-        )
-        _positive(
-            cast(int, typed(sampling, "windows_per_epoch", int, path=sampling_path)),
-            path=f"{sampling_path}.windows_per_epoch",
-        )
-        typed(sampling, "seed", int, path=sampling_path)
-        weights = as_mapping(sampling["source_weights"], path=f"{sampling_path}.source_weights")
-        if set(weights) != set(sources):
-            raise SemanticConfigurationError(
-                f"{sampling_path}.source_weights must name exactly {path}.sources "
-                f"({sorted(sources)}); got {sorted(weights)}."
-            )
-        for name in weights:
-            weight = _required_number(weights, name, path=f"{sampling_path}.source_weights")
-            _positive(weight, path=f"{sampling_path}.source_weights.{name}")
+        raise SemanticConfigurationError(f"data: {error}") from error
     if paths is not None:
-        paths.data(cast(str, data["data_dir"]))
+        for spec in selection.datasets:
+            paths.data(spec.root)
 
 
 def validate_data(
@@ -590,9 +533,8 @@ def validate_data(
     data = as_mapping(
         typed(root, "data", (dict, DictConfig), path="configuration"), path="data"
     )
-    source = typed(data, "source", str, path="data")
-    common = {
-        "source",
+    required = {
+        "datasets", "teacher", "train_sampling", "train_stride", "eval_stride",
         "batch_size",
         "num_workers",
         "pin_memory",
@@ -602,11 +544,6 @@ def validate_data(
         "max_instances",
         "augmentation",
     }
-    if source != "store":
-        raise SemanticConfigurationError(
-            f"data.source: unsupported value {source!r}; expected 'store'."
-        )
-    required = common | STORE_DATA_KEYS
     data = exact_mapping(data, path="data", required=required)
     if "augmentation" in data:
         validate_augmentation(data["augmentation"])
@@ -624,12 +561,11 @@ def validate_data(
     _positive(
         _required_number(data, "sigma_ratio", path="data"), path="data.sigma_ratio"
     )
-    typed(data, "data_dir", str, path="data")
     _positive(
         cast(int, typed(data, "batch_size", int, path="data")),
         path="data.batch_size",
     )
-    _validate_store_fields(data, path="data", paths=paths)
+    _validate_selection(data, paths)
     return data
 
 
@@ -664,7 +600,7 @@ def validate_epoch_candidate_policy(config: DictConfig) -> None:
 
 
 def validate_training(config: DictConfig) -> None:
-    """Validate a complete ball store training composition."""
+    """Validate a complete ball detection training composition."""
     root = exact_mapping(
         config,
         path="configuration",
