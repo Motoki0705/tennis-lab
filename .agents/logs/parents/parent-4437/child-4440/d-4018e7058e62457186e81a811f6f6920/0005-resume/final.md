@@ -1,0 +1,5 @@
+[PR #4475](https://github.com/Motoki0705/tennis-lab/pull/4475) に、旧 `hybrid` 参照によるCI失敗2件と、修正版 `58c997e92` の検証結果を記録しました。関連40件とpre-commitは合格済みです。push前規約テストは実行中で、削除前後のローカル比較は資源枠待ちです。
+
+残りの失敗を照合するため、現行の `main` をPRと同じ10 shard・各2 workerで実行しています。再開後は規約テストの合格を確認して修正版をpushし、両CIの結果をPRに記録します。 [PRのCI](https://github.com/Motoki0705/tennis-lab/actions/runs/48972270673) · [mainの比較CI](https://github.com/Motoki0705/tennis-lab/actions/runs/48975704692)
+
+PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"local","job_ids":["20261212T124116Z_17072a9cf3f7_issue-4440-prepush-ci-fixes","20261212T124116Z_f7c0a338d96e_issue-4440-compare-ci-baseline","20261212T124429Z_9376c88500e8_issue-4440-main-ci-48975704692"]},"pr":4475,"head":"6ddfc537023825fce6dec85a85d7726957b23db4","verification":[{"status":"failed","summary":"PRの手動CI 48972270673で、この変更に起因する旧hybrid参照2件と、比較中の失敗を検出"},{"status":"passed","summary":"ローカル修正版58c997e925b91398e526d395ece7ab298c07b0a2で関連40件、ruff、mypyが合格"}]}
