@@ -9,7 +9,6 @@ from torch import Tensor
 
 from src.tasks.ball_detection.model_io.mdd_coordinates import validate_rgb_timestamps
 from src.tasks.ball_detection.model_io.mdd_heatmap import (
-    HeatmapModel,
     build_mdd_heatmap_detector,
     heatmap_model_payload,
     restore_heatmap_model,
@@ -17,8 +16,8 @@ from src.tasks.ball_detection.model_io.mdd_heatmap import (
 from src.tasks.ball_detection.models.mdd import (
     DeepMDDMHCQueryDetector,
     DeepMDDQueryDetector,
+    MDDDPTDetector,
     MDDHeatmapConfig,
-    MDDHeatmapHybridConfig,
     MDDMHCQueryConfig,
     MDDTemporalQueryConfig,
 )
@@ -31,7 +30,7 @@ from src.tasks.ball_detection.models.mdd.multiscale_query import (
 from src.tasks.ball_detection.preprocessing.rgb_mdd import input_transform_from_contract
 
 TemporalConfig: TypeAlias = MDDHeatmapConfig | MDDTemporalQueryConfig
-TemporalModel: TypeAlias = HeatmapModel | DeepMDDQueryDetector
+TemporalModel: TypeAlias = MDDDPTDetector | DeepMDDQueryDetector
 QUERY_SCHEMA = "mdd_temporal_coordinates.v1"
 MHC_QUERY_SCHEMA = "mdd_mhc_coordinates.v1"
 MULTISCALE_QUERY_SCHEMA = "mdd_multiscale_coordinates.v1"
@@ -52,10 +51,7 @@ def build_temporal_model(
 
 def temporal_forward(model: TemporalModel, rgb: Tensor, timestamps: Tensor) -> Tensor:
     validate_rgb_timestamps(model.config, rgb, timestamps)
-    if (
-        isinstance(model, DeepMDDQueryDetector)
-        or type(model.config) is MDDHeatmapHybridConfig
-    ):
+    if isinstance(model, DeepMDDQueryDetector):
         return model(rgb, timestamps)
     return model(rgb)
 

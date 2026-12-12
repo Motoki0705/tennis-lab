@@ -6,7 +6,7 @@
 preview campaignでは取得→プレー窓選別→clip準備→ball/player予測を実行する。
 保存済み予測の定性確認には、以下の `prediction_preview` を使う。
 production campaignでは、現在 **ball / framesのみ**、レビュー→全clipの採用確認→
-累積snapshot公開→追加学習・固定評価・モデル採用まで接続している。
+累積snapshotの公開とreceiptの照合を行う。
 player bbox/poseを含むproduction planは明示的に拒否する。CLIのレビューは保存済みの予測receiptを
 初期値にする。sceneが指定した動画の白紙入力は、以下の[サービスAPI](#ローカル動画の白紙入力登録)で登録する。
 実装の経緯と未完了の受入条件は[親Issue](https://github.com/Motoki0705/tennis-lab/issues/1088)に残っている。
@@ -17,11 +17,9 @@ flowchart LR
     Review --> Close["CampaignReview\n要求動画数と全clipの採用を照合"]
     Close --> Publish["publish_ball工程\nBallPublisher"]
     Publish --> Completion["CampaignCompletion\n公開receiptと範囲を照合"]
-    Completion --> Learning["Learning.register / tick\nBallLearningAdapter"]
-    Learning --> Model["固定評価・採用判定\nModelRegistryの版を照合して更新"]
 ```
 
-`reviews.py` がcampaign全体の採用範囲を、`production.py` が公開と学習の接続を所有する。
+`reviews.py` がcampaign全体の採用範囲を、`production.py` が公開と完了証拠を管理する。
 base内部には具体taskの分岐を置かない。SQLiteのworkflow進捗は表示用cacheであり、
 再開時は不変の要求・実行・公開receiptを照合する。
 
@@ -273,14 +271,12 @@ pathは固定annotation root内の実ファイルを指定する。相対path・
 
 player推論の `infer_player` はpreviewでもGPU工程と正のGPU時間予約を必須とする。
 productionには `review`（Codex）と `publish_ball`（CPU/I/O）のplan枠・runtime costが必要。
-学習を設定したplanには `train_ball` / `evaluate_ball` のGPU枠・timeoutを含む予約が必要。
 両worker poolは共通台帳と同じ資源scopeを使い、screen/reviewそれぞれの予約量で受付する。
 GPU工程はmain repositoryの共有queueに投入する。queue workerの起動は
 [training-queue skill](../../../.agents/skills/training-queue/SKILL.md)に従う。
 
-学習の初期モデルは、根拠artifactを持つ `BootstrapModelOperation(task, evidence)` を
-`submit` して明示的に登録する。モデルを自動選択・初期登録しない。planに固定した
-レビュー方針、公開split、学習recipe、validation、採用条件の仕様は各taskのREADMEを参照する。
+モデルの初期登録には、根拠artifactを持つ `BootstrapModelOperation(task, evidence)` を
+`submit` する。レビュー方針と公開splitはplanに固定する。
 
 保存方式の検証も同じ資源scopeで実行する。`inspect_storage` で既存store全体の参照を固定し、
 `compare_storage` で形式・shard共有・RGB cacheを比較する。操作入力・測定定義は
@@ -292,7 +288,7 @@ GPU工程はmain repositoryの共有queueに投入する。queue workerの起動
 同じ固定予測を条件別にレビューするball専用の起動・再開経路は
 [benchmark runner](benchmark/README.md)を参照する。
 
-## 画像確認・公開・学習
+## 画像確認・公開
 
 preview campaignの初期モデル確認は `PredictionPreviewOperation` を通常の
 `submit --operation PATH` で登録する。operation JSONの `plan` はruntimeと同じ参照、
@@ -336,7 +332,7 @@ workerにソース動画の全量decodeや共有cacheへの書込みを任せな
 保存済み予測をreview requestへ変換する際は推論しない。
 要求した動画数が準備済みで、`state=prepared` のsourceの準備receiptにある全clipとレビュー対象が一致し、全workerが採用まで
 完了した場合だけ公開する。保留・失敗・対象外workerを成功や公開対象外へ読み替えない。
-公開と学習へ進む直前には、取得・準備・推論の各操作の最新attemptの成功終了とoperation receiptを検証し、
+公開の直前には、取得・準備・推論の各操作の最新attemptの成功終了とoperation receiptを検証し、
 その成果物が対象source/clipの台帳参照と一致することを要求する。予測の保存と台帳更新だけでは
 進めず、失敗・中断・未回収は明示的な新attemptによる復旧まで停止する。
 内容重複で除外されたsourceの取得も、台帳の取得参照・source・除外理由と照合済みの
@@ -346,10 +342,7 @@ hashとsourceの対応を検証するが、公開動画数やレビュー対象c
 
 公開結果のtask/product/base snapshot・採用版・追加clip集合を照合してから
 `workflow/products.json` を作り、`workflow/completion.json` でレビューと公開操作に結ぶ。
-学習recipe未設定なら公開結果を保持した `blocked`。採用条件未設定、学習失敗、採用版競合も
-理由を表示して停止する。`complete` は追加教師なし、または学習後の採用/不採用の確定を表す。
-不採用は `workflow.learning.state = rejected` として採用と区別する。
-公開clipがheatmap負例のみ、またはMDDの有効窓を持たない場合はcoverageと公開receiptを保持し、`learning.status = no_additional_teachers`で完了する。
+公開receiptの照合と完了証拠の保存が済むと、campaignは `complete` になる。
 
 ## 再開と報告
 
@@ -363,17 +356,15 @@ hashとsourceの対応を検証するが、公開動画数やレビュー対象c
 明示的に再試行を許可したレビューは続ける。
 待機列上限で受付を拒否され、launchだけが保存された工程は、枠が空いた後の再送で
 同じattemptの資源要求を登録する。CPU起動・GPU queue登録前の未受付を実行失敗と扱わない。
-`status --details` はworkerの現在attempt、全工程の履歴、公開完了参照、学習結果を返す。
-`status` / `run` の要約も `annotation` と `workflow.learning` を分けて表示する。
+`status --details` はworkerの現在attempt、全工程の履歴、公開完了参照を返す。
 `annotation.products` はplanのtask/productごとに、公開receipt・snapshot・追加/再利用clip数、
 pending / blocked / failed / not_applicableの理由を保持する。未公開の件数はnullであり、0件の
 公開と区別する。previewや完了receipt未保存の状態を注釈完了とは表示しない。
-学習の `not_configured` / `no_additional_teachers` と、実行中・失敗・採用/不採用を区別する。
 要約の失敗一覧は10件までだが、`failure_count` は全件数を返す。
 
 `report` は詳細statusを再照合し、runtime参照とともに
 `campaigns/<campaign>/reports/workflow/<content-hash>.json` へ不変保存してArtifactRefを返す。
-同じ状態の再報告は同じ参照になり、注釈・学習jobを新たに投入しない。
+同じ状態の再報告は同じ参照になり、注釈jobを新たに投入しない。
 応答単位のusage・入力画像・編集差分は各workerの
 [telemetry](../base/annotation/telemetry/README.md)で確認する。
 最新attemptに置き換わった古い失敗は `superseded: true` と表示し、現在の失敗と分ける。
@@ -422,22 +413,20 @@ nullにし、keyごとの欠測attempt数を返す。外挿は同じcampaignの�
 起動する。増分がない、上限に達した、その他の失敗は `hold` と理由を返す。原因を確かめて判断する。
 `--dry-run` は記録せずに判定だけを返す。recoveryは同じ判定を再計算し、呼び出し側の集計を根拠にしない。
 
-worker/学習の再試行は、`RecoveryInput(plan, reason, operation)` を固定root内に保存し、
+workerの再試行は、`RecoveryInput(plan, reason, operation)` を固定root内に保存し、
 `recover --runtime PATH --sha256 HASH --operation PATH` で実行する。
 
 | operation | 指定内容 |
 |---|---|
 | `retry_worker` | 既存WorkRequest参照、再試行元の `after_attempt`。保留・失敗だけが対象 |
 | `continue_review` | 既存WorkRequest参照、`after_attempt`、`max_attempts`。最新attemptが検証済みframeを増やした `deferred` / `timed_out` のレビューだけを `ready` に戻す。processは起動しない |
-| `retry_learning` | 登録済みintent参照、`train` / `evaluate`、必要なら同intentのresume checkpoint |
 | `resume_workers` | quota等で止まった当該campaignのworker受付を再開。資源stopは解除しない |
 | `cancel_pending_stage` | 未起動stageの `launch` 参照。理由を残して予約を取消す。稼働中stageは対象外 |
 | `reopen_incomplete_screening` | `request`・`after_attempt`・`selection` を固定。未応答/失敗の画像要求が残る、準備前の誤確定selectionだけを保留へ戻す |
 | `observe_host_space` | 認可記録と結んだ `ObservedHostSpacePolicy` の参照。間接host mountの予約控除を実空き監視へ変更し、下限到達時は実行中の所有処理も停止する |
 
 再試行理由と結果を不変保存し、同じ要求の再送は結果を返す。worker開始後、結果保存前に親が
-落ちた場合は、変わったattemptを再起動せず現在状態の確認を要求する。学習再試行は次のtickで
-queueへ投入する。資源stopは原因解消後の `resume-budget --reason TEXT` で解除する。
+落ちた場合は、変わったattemptを再起動せず現在状態の確認を要求する。資源stopは原因解消後の `resume-budget --reason TEXT` で解除する。
 scopeや累計を初期化して上限を回避しない。
 
 ### 不具合修正後に同じcampaignを続ける

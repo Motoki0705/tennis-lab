@@ -1,60 +1,47 @@
-"""Stage-two weights into a newly initialized hybrid; no stage-one DPT is read."""
+"""Restore the heatmap and presence checkpoints used by annotation inference."""
 
 from __future__ import annotations
 
-from dataclasses import asdict
-from pathlib import Path
+import math
 from typing import Any
 
-import torch
-
-from src.tasks.ball_detection.checkpoints.coordinates import query_checkpoint_config
-from src.tasks.ball_detection.checkpoints.provenance import parent_provenance
 from src.tasks.ball_detection.models.mdd import DeepMDDHybridDetector, MDDHybridConfig
-from src.utils.checksum import dual_sha256
+from src.tasks.ball_detection.preprocessing.rgb_mdd import input_transform_from_contract
+from src.tasks.ball_detection.training.runtime.images import jpeg_decoder_contract
 
-QUERY_TRANSFER_MODULES = ("encoder", "projection", "spatial_position", "ball_query", "blocks")
-HYBRID_NEW_MODULES = ("decoder", "heatmap_head", "presence_head")
+HYBRID_CHECKPOINT_SCHEMA = "mdd_hybrid_training.v1"
+HYBRID_MODEL_KIND = "mdd_hybrid"
 
 
-def initialize_hybrid_from_query(path: Path, config: MDDHybridConfig) -> tuple[DeepMDDHybridDetector, dict[str, Any]]:
-    """Return a fresh stage-three model and an explicit weights-only provenance receipt.
+def _validate_loss(loss: dict[str, Any]) -> None:
+    if set(loss) != {"heatmap_weight", "presence_weight", "sigma_ratio", "focal_gamma"}:
+        raise ValueError("Declare both hybrid loss weights, sigma_ratio and focal_gamma")
+    for key, value in loss.items():
+        if type(value) not in (int, float) or not math.isfinite(value) or value < 0 or (key != "focal_gamma" and value == 0):
+            raise ValueError(f"Invalid hybrid loss parameter: {key}")
 
-    Only the supplied query checkpoint is opened. Its parent checkpoint path is
-    provenance, never a source of weights. Optimizer/freeze state is not carried
-    over; stage three owns its schedule.
-    """
-    saved = torch.load(path, map_location="cpu", weights_only=True)
-    previous, preprocessing = query_checkpoint_config(saved)
-    # The DPT width and activation checkpointing do not change transferred weights.
-    for key, value in asdict(previous).items():
-        if key not in {"decoder_channels", "activation_checkpointing"} and value != getattr(config, key):
-            raise ValueError(f"Query transfer configuration mismatch: {key}")
+
+def _validate_threshold(value: Any) -> None:
+    if type(value) not in (int, float) or not math.isfinite(value) or not 0 < value < 1:
+        raise ValueError("presence_threshold must be explicitly set in (0,1)")
+
+
+def restore_hybrid_model(saved: dict[str, Any]) -> tuple[DeepMDDHybridDetector, dict[str, Any]]:
+    """Restore without opening training data, previous runs or ancestor weights."""
+    if (saved.get("schema") != HYBRID_CHECKPOINT_SCHEMA or saved.get("stage") != "hybrid"
+            or saved.get("model_kind") != HYBRID_MODEL_KIND):
+        raise ValueError("Expected an explicit mdd_hybrid_training.v1 checkpoint")
+    recipe = saved["recipe"]
+    if recipe["model"] != saved["model_config"]:
+        raise ValueError("Hybrid model configuration differs from its recipe")
+    config = MDDHybridConfig(**saved["model_config"])
+    preprocessing = input_transform_from_contract(recipe["input_contract"], input_channels=config.input_channels)
+    _validate_threshold(recipe["presence_threshold"])
+    _validate_loss(recipe["loss"])
+    if recipe["parent"]["input_contract"] != preprocessing.input_contract() or recipe["parent"]["image_decode"] != recipe["image_decode"]:
+        raise ValueError("Hybrid preprocessing differs from its initialization receipt")
+    if recipe["image_decode"] != jpeg_decoder_contract(recipe["runtime"]["jpeg_decoder"]):
+        raise ValueError("Hybrid JPEG decoder/version differs from its saved contract")
     model = DeepMDDHybridDetector(config, mdd_a=preprocessing.a, mdd_b=preprocessing.b)
-    if model.mdd.input_contract() != preprocessing.input_contract():
-        raise ValueError("Query transfer input contract mismatch")
-    target = model.state_dict()
-    transferred = [key for key in target if key.split(".")[0] in QUERY_TRANSFER_MODULES]
-    initialized = [key for key in target if key.split(".")[0] in HYBRID_NEW_MODULES]
-    discarded = {"head.0.weight", "head.0.bias", "head.1.weight", "head.1.bias"}
-    weights = saved["state_dict"]
-    if set(weights) != set(transferred) | discarded:
-        raise ValueError("Query checkpoint state must contain exactly the encoder, query decoder and coordinate head")
-    if set(target) != set(transferred) | set(initialized):
-        raise ValueError("Hybrid parameters lack an explicit transfer/initialization policy")
-    for key in transferred:
-        if not isinstance(weights[key], torch.Tensor) or weights[key].shape != target[key].shape:
-            raise ValueError(f"Query transfer weight shape mismatch: {key}")
-    # Keep the freshly initialized tensors for every new module; strict=True also
-    # enforces that future architecture changes declare their transfer policy.
-    model.load_state_dict({key: weights[key] if key in transferred else value for key, value in target.items()}, strict=True)
-    receipt = dict(
-        checkpoint=str(path), sha256=dual_sha256(path), source_stage="query_posttraining",
-        global_step=saved["global_step"], input_contract=model.mdd.input_contract(),
-        image_decode=saved["recipe"]["image_decode"], source_model_config=asdict(previous),
-        target_model_config=asdict(config), transferred_modules=list(QUERY_TRANSFER_MODULES),
-        initialized_modules=list(HYBRID_NEW_MODULES), discarded_modules=["head"],
-        transferred_parameters=transferred, initialized_parameters=initialized,
-        ancestry=parent_provenance(saved),
-    )
-    return model, receipt
+    model.load_state_dict(saved["state_dict"], strict=True)
+    return model, recipe

@@ -1,6 +1,5 @@
 from .config import (
     MDDHeatmapConfig,
-    MDDHeatmapHybridConfig,
     MDDHybridConfig,
     MDDMHCQueryConfig,
     MDDPoseConfig,
@@ -13,10 +12,10 @@ from .detectors import (
     MDDPoseDetector,
     MDDQueryDetector,
 )
-from .hybrid import DeepMDDHeatmapHybridDetector, DeepMDDHybridDetector, MDDHybridOutput
+from .hybrid import DeepMDDHybridDetector, MDDHybridOutput
 from .mhc_query import DeepMDDMHCQueryDetector
 
 __all__ = ["MDDPoseConfig", "MDDPretrainConfig", "MDDPoseDetector", "MDDQueryDetector", "MDDDPTDetector", "DeepMDDQueryDetector",
            "MDDHybridConfig", "MDDHybridOutput", "DeepMDDHybridDetector",
-           "MDDHeatmapConfig", "MDDHeatmapHybridConfig", "DeepMDDHeatmapHybridDetector", "MDDTemporalQueryConfig",
+           "MDDHeatmapConfig", "MDDTemporalQueryConfig",
            "MDDMHCQueryConfig", "DeepMDDMHCQueryDetector"]

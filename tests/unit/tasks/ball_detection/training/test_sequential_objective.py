@@ -7,7 +7,6 @@ from src.tasks.ball_detection.data.augmentation.video import (
     AugmentationConfig,
     VideoAugmenter,
 )
-from src.tasks.ball_detection.evaluation.coordinates import CoordinateMetrics
 from src.tasks.ball_detection.training.temporal.packs import supervised_loss_sum
 
 
@@ -64,23 +63,3 @@ def test_edge_only_pack_retains_known_gt_and_audits_ineligible_occlusion() -> No
     assert audit["occlusion_requested"].tolist() == [True]
     assert audit["occlusion_eligible"].tolist() == [False]
     assert audit["occlusion_applied"].tolist() == [False]
-
-
-def test_coordinate_owner_uses_actual_temporal_window_center() -> None:
-    batch = dict(
-        clip_id=["clip", "clip"],
-        frame_step=[1, 1],
-        start=[0, 32],
-        common_evaluation=[True, True],
-        source=["tracknet", "tracknet"],
-        frame_indices=torch.stack((torch.arange(64), torch.arange(32, 96))),
-        position_valid=torch.zeros((2, 64), dtype=torch.bool),
-    )
-    batch["position_valid"][0, 32] = batch["position_valid"][1, 0] = True
-    errors = torch.zeros((2, 64))
-    errors[0, 32] = 1.0
-    errors[1, 0] = 9.0
-    metrics = CoordinateMetrics((1,))
-    metrics.add(batch, errors)
-    assert metrics.frames[(1, "clip", 32)][0][1] == 0
-    assert metrics.frames[(1, "clip", 32)][1] == 1.0

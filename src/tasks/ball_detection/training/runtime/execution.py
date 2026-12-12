@@ -10,7 +10,6 @@ from typing import Any
 
 import cv2
 import torch
-from torch import Tensor
 from torch.utils.data import DataLoader, Sampler
 
 from src.tasks.ball_detection.data.windows.dataset import (
@@ -19,17 +18,13 @@ from src.tasks.ball_detection.data.windows.dataset import (
 )
 from src.tasks.ball_detection.model_io.predict import (
     CoordinateModel,
-    predict_coordinates,
 )
-from src.tasks.ball_detection.training.coordinates.objective import coordinate_loss
 from src.tasks.ball_detection.training.runtime.compilation import (
     COMPILE_MODES,
     compile_coordinate_model,
-    coordinate_compile_scope,
 )
 from src.tasks.ball_detection.training.runtime.images import (
     JPEG_DECODERS,
-    prediction_batch,
 )
 
 
@@ -108,17 +103,3 @@ class CoordinateRuntime:
                           generator=torch.Generator().manual_seed(seed),
                           prefetch_factor=self.prefetch_factor if self.num_workers else None,
                           persistent_workers=self.num_workers > 0)
-
-
-def coordinate_train_step(model: CoordinateModel, optimizer: torch.optim.Optimizer,
-                          batch: dict[str, Any], device: torch.device,
-                          runtime: CoordinateRuntime) -> tuple[Tensor, Tensor, Tensor]:
-    optimizer.zero_grad(set_to_none=True)
-    with coordinate_compile_scope(model):
-        with torch.autocast(device.type, dtype=torch.bfloat16, enabled=runtime.precision == "bf16"):
-            prediction = predict_coordinates(model, prediction_batch(batch, device), device)
-            loss = coordinate_loss(prediction, batch["uv"].to(device), batch["position_valid"].to(device))
-        loss.backward()
-    grad = torch.nn.utils.clip_grad_norm_(model.parameters(), 1., error_if_nonfinite=True)
-    optimizer.step()
-    return loss.detach(), grad.detach(), prediction.detach()

@@ -3,20 +3,13 @@ from typing import Any
 import pytest
 import torch
 
-from src.tasks.ball_detection.training.dpt_pretrain.objective import (
-    heatmap_objective as dpt_objective,
-)
 from src.tasks.ball_detection.training.heatmap_objective import heatmap_objective
-from src.tasks.ball_detection.training.hybrid.objective import (
-    heatmap_objective as hybrid_heatmap_objective,
-)
 from src.tasks.base.training.losses import FocalBCEWithLogitsLoss
 from src.utils.data.heatmaps import generate_gaussian_heatmaps
 
 
 @pytest.mark.parametrize("dtype", [torch.float32, torch.bfloat16])
 def test_shared_objective_matches_original_dpt_arithmetic_exactly(dtype: torch.dtype) -> None:
-    assert dpt_objective is hybrid_heatmap_objective is heatmap_objective
     torch.manual_seed(42)
     logits = torch.randn(2, 32, 9, 13, dtype=dtype, requires_grad=True)
     positive = torch.rand(2, 32) > .6

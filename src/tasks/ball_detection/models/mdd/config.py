@@ -123,9 +123,16 @@ class MDDPretrainConfig:
 
 @dataclass(frozen=True)
 class MDDHybridConfig(MDDPretrainConfig):
-    """Stage three uses the explicit RGB+MDD contract and a fresh DPT decoder."""
+    """Five-channel RGB+MDD configuration stored in hybrid checkpoints."""
 
     input_channels: int
+
+    @classmethod
+    def load(cls, path: Path) -> MDDHybridConfig:
+        raise ValueError(
+            f"Hybrid YAML configuration is no longer supported for {path}. "
+            "Use a saved hybrid checkpoint."
+        )
 
     def __post_init__(self) -> None:
         super().__post_init__()
@@ -133,17 +140,6 @@ class MDDHybridConfig(MDDPretrainConfig):
             raise ValueError("Hybrid detection requires the five-channel RGB+MDD contract")
         if self.decoder_channels < 2:
             raise ValueError("Hybrid DPT decoder_channels must be at least two")
-
-    @classmethod
-    def load(cls, path: Path) -> MDDHybridConfig:
-        raw = yaml.safe_load(path.read_text())
-        if not isinstance(raw, dict) or raw.pop("name", None) != "mdd_hybrid":
-            raise ValueError("Expected mdd_hybrid model config")
-        if set(raw) != set(cls.__dataclass_fields__):
-            raise ValueError("Hybrid configuration must declare every field exactly")
-        for name in ("stem_channels", "mixed_channels", "residual_blocks"):
-            raw[name] = tuple(raw[name])
-        return cls(**raw)
 
 
 @dataclass(frozen=True, slots=True)
@@ -174,15 +170,6 @@ class MDDHeatmapConfig(MDDPretrainConfig):
     @classmethod
     def load(cls, path: Path) -> MDDHeatmapConfig:
         return cls(**_temporal_config_fields(path, "mdd_dpt_heatmap", cls))
-
-
-@dataclass(frozen=True)
-class MDDHeatmapHybridConfig(MDDHeatmapConfig):
-    """Query-conditioned heatmaps without a presence head, loss or gate."""
-
-    @classmethod
-    def load(cls, path: Path) -> MDDHeatmapHybridConfig:
-        return cls(**_temporal_config_fields(path, "mdd_heatmap_hybrid", cls))
 
 
 @dataclass(frozen=True, slots=True)

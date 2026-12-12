@@ -10,7 +10,6 @@ from torch import Tensor
 from src.tasks.ball_detection.model_io.mdd_heatmap import (
     DPT_HEATMAP_KIND,
     HEATMAP_MODEL_SCHEMA,
-    HYBRID_HEATMAP_KIND,
     MDDHeatmapAdapter,
     build_mdd_heatmap_detector,
     heatmap_model_payload,
@@ -21,23 +20,27 @@ from src.tasks.ball_detection.model_io.mdd_hybrid import BallHybridPrediction
 from src.tasks.ball_detection.model_io.mdd_query import MDDQueryInput
 from src.tasks.ball_detection.model_io.predict import predict_dpt_heatmaps
 from src.tasks.ball_detection.models.mdd import (
-    DeepMDDHeatmapHybridDetector,
     DeepMDDHybridDetector,
     MDDDPTDetector,
     MDDHeatmapConfig,
-    MDDHeatmapHybridConfig,
     MDDHybridConfig,
+    MDDPretrainConfig,
 )
 from src.tasks.ball_detection.preprocessing.rgb_mdd import RGBToRGBMDD
 from src.tasks.ball_detection.training.heatmap_objective import heatmap_objective
-from tests.integration.tasks.ball_detection.test_rgb_mdd_contract import (
-    config as legacy_config,
-)
 
 
-def config(kind: str, *, frames: int, frame_chunk_size: int | None, **kwargs: Any) -> MDDHeatmapConfig:
-    cls = MDDHeatmapHybridConfig if kind == "hybrid" else MDDHeatmapConfig
-    return cls(**dict(asdict(legacy_config()), frames=frames, frame_chunk_size=frame_chunk_size, **kwargs))
+def legacy_config() -> MDDPretrainConfig:
+    return MDDPretrainConfig(
+        stem_channels=(4, 4, 8, 8), mixed_channels=(8, 16), residual_blocks=(0,) * 6,
+        decoder_channels=8, dim=16, heads=2, layers=1, ffn_dim=64, dropout=0.,
+        rope_base=10000., activation_checkpointing=False, encoder_variant="convnext_v2",
+        temporal_mixing="factorized", input_channels=5,
+    )
+
+
+def config(*, frames: int, frame_chunk_size: int | None, **kwargs: Any) -> MDDHeatmapConfig:
+    return MDDHeatmapConfig(**dict(asdict(legacy_config()), frames=frames, frame_chunk_size=frame_chunk_size, **kwargs))
 
 
 def inputs(frames: int, batch: int = 1, height: int = 17, width: int = 25) -> MDDQueryInput:
@@ -46,14 +49,13 @@ def inputs(frames: int, batch: int = 1, height: int = 17, width: int = 25) -> MD
     return MDDQueryInput(torch.randint(256, (batch, frames, 3, height, width), dtype=torch.uint8), times)
 
 
-@pytest.mark.parametrize("kind", ["dpt", "hybrid"])
-def test_same_all_weights_load_strictly_and_forward_at_each_temporal_length(kind: str) -> None:
+def test_same_all_weights_load_strictly_and_forward_at_each_temporal_length() -> None:
     torch.set_num_threads(1)
-    pair = build_mdd_heatmap_detector(config(kind, frames=32, frame_chunk_size=None))
+    pair = build_mdd_heatmap_detector(config(frames=32, frame_chunk_size=None))
     state = pair.model.state_dict()
     assert not any("presence" in name for name in state)
     for frames in (1, 3, 32, 64, 128, 256):
-        target = build_mdd_heatmap_detector(config(kind, frames=frames, frame_chunk_size=None))
+        target = build_mdd_heatmap_detector(config(frames=frames, frame_chunk_size=None))
         result = target.model.load_state_dict(state, strict=True)
         assert not result.missing_keys and not result.unexpected_keys
         source = inputs(frames)
@@ -67,17 +69,15 @@ def test_same_all_weights_load_strictly_and_forward_at_each_temporal_length(kind
         assert not isinstance(prediction, BallHybridPrediction)
         assert not hasattr(target.model, "presence_head") and not hasattr(prediction, "present")
         assert target.model.mdd.input_contract()["frames"] == frames
-        if kind == "dpt":
-            torch.testing.assert_close(predict_dpt_heatmaps(target.model, source.rgb), logits, rtol=0, atol=0)
+        torch.testing.assert_close(predict_dpt_heatmaps(target.model, source.rgb), logits, rtol=0, atol=0)
 
 
-@pytest.mark.parametrize("kind", ["dpt", "hybrid"])
 @pytest.mark.parametrize("mixing", ["dense3d", "factorized"])
 @pytest.mark.parametrize("chunk_size,checkpointing", [(None, True), (3, False), (3, True)])
-def test_memory_controls_preserve_full_model_outputs_and_heatmap_gradients(kind: str, mixing: str, chunk_size: int | None, checkpointing: bool) -> None:
+def test_memory_controls_preserve_full_model_outputs_and_heatmap_gradients(mixing: str, chunk_size: int | None, checkpointing: bool) -> None:
     torch.set_num_threads(1)
     torch.manual_seed(42)
-    cfg = config(kind, frames=9, frame_chunk_size=None, temporal_mixing=mixing, dropout=.2)
+    cfg = config(frames=9, frame_chunk_size=None, temporal_mixing=mixing, dropout=.2)
     full = build_mdd_heatmap_detector(cfg)
     optimized = build_mdd_heatmap_detector(replace(cfg, frame_chunk_size=chunk_size, activation_checkpointing=checkpointing))
     optimized.model.load_state_dict(full.model.state_dict(), strict=True)
@@ -108,18 +108,14 @@ def test_memory_controls_preserve_full_model_outputs_and_heatmap_gradients(kind:
             torch.testing.assert_close(first.grad, second.grad, rtol=3e-4, atol=2e-6, msg=name)
     for parameter in (optimized.model.encoder.temporal[0].conv.weight, optimized.model.encoder.stages[0][0][0].weight):
         assert parameter.grad is not None and parameter.grad.abs().sum() > 0
-    if isinstance(optimized.model, DeepMDDHeatmapHybridDetector):
-        assert optimized.model.ball_query.grad.abs().sum() > 0
-        assert optimized.model.blocks[0].temporal.qkv.weight.grad.abs().sum() > 0
 
 
-@pytest.mark.parametrize("kind", ["dpt", "hybrid"])
-def test_model_artifact_roundtrip_keeps_explicit_length_contract_and_all_weights(tmp_path: Path, kind: str) -> None:
+def test_model_artifact_roundtrip_keeps_explicit_length_contract_and_all_weights(tmp_path: Path) -> None:
     torch.set_num_threads(1)
-    pair = build_mdd_heatmap_detector(config(kind, frames=64, frame_chunk_size=11))
+    pair = build_mdd_heatmap_detector(config(frames=64, frame_chunk_size=11))
     saved = heatmap_model_payload(pair.model)
     assert saved["schema"] == HEATMAP_MODEL_SCHEMA
-    assert saved["model_kind"] == (HYBRID_HEATMAP_KIND if kind == "hybrid" else DPT_HEATMAP_KIND)
+    assert saved["model_kind"] == DPT_HEATMAP_KIND
     assert saved["model_config"]["frames"] == saved["input_contract"]["frames"] == 64
     path = tmp_path / "heatmap.pt"
     torch.save(saved, path)
@@ -136,7 +132,7 @@ def test_model_artifact_roundtrip_keeps_explicit_length_contract_and_all_weights
 
 @pytest.mark.parametrize("damage", ["missing_frames", "missing_chunk_size", "changed_frames", "changed_contract", "old_schema", "old_kind", "wrong_architecture", "extra_presence", "missing_weight"])
 def test_artifacts_never_guess_length_or_reinterpret_presence_models(damage: str) -> None:
-    saved = deepcopy(heatmap_model_payload(build_mdd_heatmap_detector(config("hybrid", frames=64, frame_chunk_size=None)).model))
+    saved = deepcopy(heatmap_model_payload(build_mdd_heatmap_detector(config(frames=64, frame_chunk_size=None)).model))
     if damage == "missing_frames":
         saved["model_config"].pop("frames")
     elif damage == "missing_chunk_size":
@@ -150,11 +146,11 @@ def test_artifacts_never_guess_length_or_reinterpret_presence_models(damage: str
     elif damage == "old_kind":
         saved["model_kind"] = "mdd_hybrid"
     elif damage == "wrong_architecture":
-        saved["model_kind"] = DPT_HEATMAP_KIND
+        saved["model_kind"] = "mdd_stage_dpt_heatmap"
     elif damage == "extra_presence":
         saved["state_dict"]["presence_head.1.weight"] = torch.zeros(1, 16)
     else:
-        saved["state_dict"].pop("ball_query")
+        saved["state_dict"].pop("head.2.weight")
     with pytest.raises((ValueError, RuntimeError)):
         restore_heatmap_model(saved)
 
@@ -169,16 +165,15 @@ def test_legacy_presence_hybrid_state_and_configuration_stay_separate() -> None:
         heatmap_model_payload(legacy)
     with pytest.raises(ValueError, match="explicit"):
         MDDHeatmapAdapter(cast(Any, cfg))
-    pair = build_mdd_heatmap_detector(config("hybrid", frames=32, frame_chunk_size=None))
+    pair = build_mdd_heatmap_detector(config(frames=32, frame_chunk_size=None))
     with pytest.raises(RuntimeError, match="presence_head"):
         pair.model.load_state_dict(legacy.state_dict(), strict=True)
 
 
-@pytest.mark.parametrize("kind", ["dpt", "hybrid"])
 @pytest.mark.parametrize("checkpointing", [False, True])
-def test_typed_heatmap_call_compiles_with_memory_controls(kind: str, checkpointing: bool) -> None:
+def test_typed_heatmap_call_compiles_with_memory_controls(checkpointing: bool) -> None:
     torch.set_num_threads(1)
-    pair = build_mdd_heatmap_detector(config(kind, frames=7, frame_chunk_size=3, activation_checkpointing=checkpointing))
+    pair = build_mdd_heatmap_detector(config(frames=7, frame_chunk_size=3, activation_checkpointing=checkpointing))
     source = inputs(7)
     call = pair.adapter.build_call(source)
     expected = pair.model(*call.args)
@@ -190,14 +185,14 @@ def test_typed_heatmap_call_compiles_with_memory_controls(kind: str, checkpointi
 
 
 def test_io_rejects_wrong_rgb_length_timestamps_model_pair_and_output() -> None:
-    pair = build_mdd_heatmap_detector(config("hybrid", frames=64, frame_chunk_size=None))
+    pair = build_mdd_heatmap_detector(config(frames=64, frame_chunk_size=None))
     source = inputs(64)
     with pytest.raises(ValueError, match="64 frames"):
         pair.adapter.build_call(inputs(32))
     with pytest.raises(ValueError, match="increase"):
         pair.adapter.build_call(MDDQueryInput(source.rgb, torch.zeros_like(source.timestamps)))
     with pytest.raises(ValueError, match="mismatch"):
-        pair.adapter.validate_model_pair(MDDDPTDetector(config("dpt", frames=64, frame_chunk_size=None)))
+        pair.adapter.validate_model_pair(MDDDPTDetector(config(frames=32, frame_chunk_size=None)))
     for out in (torch.zeros(1, 32, 5, 7), torch.zeros(1, 64, 5, 7, dtype=torch.long), torch.full((1, 64, 5, 7), float("nan"))):
         with pytest.raises(ValueError, match="64"):
             pair.adapter.decode_output(out)

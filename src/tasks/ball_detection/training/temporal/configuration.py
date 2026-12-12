@@ -12,7 +12,6 @@ import yaml
 from src.tasks.ball_detection.model_io.mdd_temporal import TemporalConfig
 from src.tasks.ball_detection.models.mdd import (
     MDDHeatmapConfig,
-    MDDHeatmapHybridConfig,
     MDDMHCQueryConfig,
     MDDTemporalQueryConfig,
 )
@@ -27,7 +26,6 @@ def load_model_config(path: Path, architecture: str) -> TemporalConfig:
     choices: dict[tuple[str, str], type[TemporalConfig]] = {
         ("dpt", "mdd_dpt_heatmap"): MDDHeatmapConfig,
         ("dpt", "mdd_stage_dpt_heatmap"): MDDStageHeatmapConfig,
-        ("hybrid", "mdd_heatmap_hybrid"): MDDHeatmapHybridConfig,
         ("query", "mdd_temporal_query"): MDDTemporalQueryConfig,
         ("query", "mdd_mhc_query"): MDDMHCQueryConfig,
         ("query", "mdd_multiscale_query"): MDDMultiScaleQueryConfig,

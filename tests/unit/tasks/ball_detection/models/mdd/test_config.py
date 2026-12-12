@@ -31,34 +31,23 @@ def test_shipped_configs_require_explicit_input_channels(
         MDDPretrainConfig.load(missing)
 
 
-def test_hybrid_requires_explicit_input_channels(tmp_path: Path) -> None:
-    path = PROJECT_ROOT / "src/tasks/ball_detection/configs/model/mdd_hybrid.yaml"
-    config = MDDHybridConfig.load(path)
-    assert config.input_channels == 5
-    raw = asdict(config)
-    assert config.frames == 32 and config.frame_chunk_size is None
-    assert "frames" not in raw and "frame_chunk_size" not in raw
-    raw.pop("input_channels")
-    with pytest.raises(TypeError, match="input_channels"):
-        MDDHybridConfig(**raw)
-    missing = tmp_path / "missing.yaml"
-    missing.write_text(yaml.safe_dump(dict(name="mdd_hybrid", **raw)))
-    with pytest.raises(ValueError, match="every field"):
-        MDDHybridConfig.load(missing)
+def test_hybrid_config_rejects_yaml_for_five_channel_dpt() -> None:
+    path = PROJECT_ROOT / "src/tasks/ball_detection/configs/model/mdd_dpt_rgb_mdd.yaml"
+    with pytest.raises(ValueError, match="Hybrid YAML configuration is no longer supported"):
+        MDDHybridConfig.load(path)
 
 
-@pytest.mark.parametrize("filename,config_type", [
-    ("mdd_dpt_heatmap.yaml", "dpt"), ("mdd_heatmap_hybrid.yaml", "hybrid"),
-    ("mdd_temporal_query.yaml", "query"),
-])
+@pytest.mark.parametrize(
+    ("filename", "config_type"),
+    [("mdd_dpt_heatmap.yaml", "dpt"), ("mdd_temporal_query.yaml", "query")],
+)
 def test_temporal_configs_keep_widths_and_require_explicit_saved_fields(tmp_path: Path, filename: str, config_type: str) -> None:
     from src.tasks.ball_detection.models.mdd import (
         MDDHeatmapConfig,
-        MDDHeatmapHybridConfig,
         MDDTemporalQueryConfig,
     )
 
-    cls = {"dpt": MDDHeatmapConfig, "hybrid": MDDHeatmapHybridConfig, "query": MDDTemporalQueryConfig}[config_type]
+    cls = {"dpt": MDDHeatmapConfig, "query": MDDTemporalQueryConfig}[config_type]
     root = PROJECT_ROOT / "src/tasks/ball_detection/configs/model"
     config = cls.load(root / filename)
     legacy = MDDPretrainConfig.load(root / "mdd_dpt_rgb_mdd.yaml")

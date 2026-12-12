@@ -11,6 +11,7 @@ import pytest
 from numpy.typing import NDArray
 
 from src.tasks.ball_detection.data.annotation_states import annotation_states
+from src.tasks.ball_detection.data.clip_identity import clip_semantic_digest
 from src.tasks.ball_detection.data.store import BallFrameStore
 from src.tasks.ball_detection.data.store_dataset import BallStoreDataset, StoreWindow
 from src.tasks.ball_detection.data.supervision import (
@@ -19,13 +20,11 @@ from src.tasks.ball_detection.data.supervision import (
     resolve_frame_supervision,
 )
 from src.tasks.ball_detection.data.teacher_masks import EXPLICIT_MASK_SCHEMA, LEGACY
-from src.tasks.ball_detection.data.windows.dataset import FrozenBallWindowDataset
-from src.tasks.ball_detection.data.windows.intervals import PlayIntervalConfig
-from src.tasks.ball_detection.data.windows.manifest import (
-    build_coordinate_manifest,
-    clip_semantic_digest,
+from src.tasks.ball_detection.data.windows.all_frame_manifest import (
+    build_all_frame_manifests,
 )
-from src.tasks.ball_detection.data.windows.temporal import TemporalSamplingConfig
+from src.tasks.ball_detection.data.windows.all_frames import AllFrameWindowConfig
+from src.tasks.ball_detection.data.windows.dataset import FrozenBallWindowDataset
 from src.tasks.ball_detection.visualization.io.store_frames import StoreSceneFrames
 from tests.support.tasks.ball_detection.store import (
     ball,
@@ -217,10 +216,11 @@ def test_frozen_windows_apply_masks_to_coordinate_and_heatmap_training(tmp_path:
     heatmap[3:6], coordinate[3:6] = [0, 0, 1], [0, 0, 0]
     upgrade(root, heatmap, coordinate)
     store = BallFrameStore(root)
-    manifest = build_coordinate_manifest(store, PlayIntervalConfig(), TemporalSamplingConfig((1,)), input_kind="mdd_only")
+    config = AllFrameWindowConfig(32, max_window_length=64, pack_length=64)
+    manifest = build_all_frame_manifests(store, [config])[32]["train"]
     path = tmp_path / "manifest.json"
     path.write_text(json.dumps(manifest))
-    dataset = FrozenBallWindowDataset(path, split="train", requires_pose=False)
+    dataset = FrozenBallWindowDataset(path, split="train")
     sample = dataset[0]
     assert sample["frame_indices"].tolist() == list(range(32))
     assert sample["position_valid"][2:7].tolist() == [True, False, False, False, True]

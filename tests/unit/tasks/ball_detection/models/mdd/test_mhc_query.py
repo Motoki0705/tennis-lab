@@ -8,7 +8,6 @@ from torch import Tensor, nn
 
 from src.tasks.ball_detection.models.mdd import DeepMDDMHCQueryDetector
 from src.tasks.ball_detection.models.mdd.mhc_query import MHCQueryBlock
-from src.tasks.ball_detection.training.coordinates.objective import coordinate_loss
 from tests.support.tasks.ball_detection.temporal import small_mhc_model
 
 
@@ -36,7 +35,7 @@ def test_distinct_query_initialization_mean_readout_and_all_branch_gradients() -
         assert output.shape == (1, 5, 2) and output.dtype == torch.float32
         assert bool(((output > 0) & (output < 1)).all())
         torch.testing.assert_close(captures["readout"], captures["streams"].mean(dim=-2), rtol=0, atol=0)
-        coordinate_loss(output, torch.rand_like(output), torch.ones(1, 5, dtype=torch.bool)).backward()
+        torch.nn.functional.smooth_l1_loss(output, torch.rand_like(output)).backward()
     finally:
         for handle in handles:
             handle.remove()
