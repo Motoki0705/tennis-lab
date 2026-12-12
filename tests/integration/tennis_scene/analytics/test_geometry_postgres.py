@@ -576,10 +576,18 @@ def test_reextraction_adds_timing_comparison_to_legacy_rows_in_place(
 
         before = reextract()
         assert "timing_comparison" not in before[0]["quality_json"]["contact"]
+        support = before[0]["quality_json"]["estimation_support"]
+        assert [sample[0] for sample in support["contact"]["neighbors"]] == [19, 21]
+        connection.execute(
+            update(shots).where(shots.c.id == before[0]["id"]).values(
+                quality_json={k: v for k, v in before[0]["quality_json"].items() if k != "estimation_support"}
+            )
+        )
 
         timing = EventTimingComparison(8.0, 0.125, 4.2)
         after = reextract()
         assert [row["id"] for row in before] == [row["id"] for row in after]
+        assert after[0]["quality_json"]["estimation_support"] == support
         assert after[0]["quality_json"]["contact"]["timing_comparison"] == {
             "precision_per_s": 8.0, "time_sigma_s": 0.125, "normalized_velocity_change": 4.2,
         }

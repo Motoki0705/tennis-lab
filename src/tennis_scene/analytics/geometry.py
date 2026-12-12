@@ -718,7 +718,7 @@ def _landing_event(
     return None, "point_truncated"
 
 
-def _height_bin(z: float) -> str | None:
+def height_bin(z: float) -> str | None:
     if z < 0:
         return None
     lo = HEIGHT_BIN_WIDTH_M * floor(z / HEIGHT_BIN_WIDTH_M)
@@ -982,6 +982,80 @@ def _shot_trajectory(
     }, None
 
 
+def _event_support(
+    track: BallTrajectory, events: Sequence[GeometryEvent], index: int,
+    reason: str | None, profile: CourtNetProfile,
+) -> dict[str, Any]:
+    """Keep the original samples needed when the fitted trajectory is absent."""
+    event = events[index]
+    first = events[index - 1].frame + 1 if index else 0
+    stop = events[index + 1].frame if index + 1 < len(events) else len(track.valid)
+    # A terminal bounce still has a rebound. Like the two-flight fit, use
+    # its post-impact samples up to the next event.
+    if event.kind == "shot" and event.point_end_frame is not None:
+        stop = min(stop, event.point_end_frame + 1)
+    before = np.flatnonzero(track.valid[first:event.frame]) + first
+    after = np.flatnonzero(track.valid[event.frame + 1:stop]) + event.frame + 1
+    support: dict[str, Any] = {"frame": event.frame, "fps": track.fps}
+    if track.valid[event.frame]:
+        support["anchor"] = list(track.xyz(event.frame))
+    if before.size and after.size:
+        support["neighbors"] = [[int(f), *track.xyz(int(f))] for f in (before[-1], after[0])]
+    if reason == "trajectory_coverage_gap":
+        # Only lift the annotation coverage cut. Keep the 3D mask and the
+        # adjacent-event limits of the paired flight fit.
+        refit = _fit_event(track, events, index, np.ones_like(track.valid), profile)
+        if refit.estimate is not None and refit.estimate.frames[-1] < stop:
+            support["refit"] = {
+                "frame": refit.estimate.fractional_frame,
+                "xyz": list(refit.estimate.position_xyz_m),
+                "frames": list(refit.estimate.frames),
+            }
+    return support
+
+
+def _estimation_support(
+    track: BallTrajectory, events: Sequence[GeometryEvent], index: int,
+    profile: CourtNetProfile, contact_fit: EventFit, landing: Landing, bounce_index: int | None,
+) -> dict[str, Any]:
+    """Save sparse, pinned evidence without changing the S4 decision or its trajectory."""
+    support: dict[str, Any] = {}
+    if contact_fit.estimate is None or contact_fit.estimate.position_xyz_m[2] < 0:
+        support["contact"] = _event_support(track, events, index, contact_fit.missing_reason, profile)
+    reason = landing.missing_reason
+    shot = events[index]
+    stop = len(track.valid) if shot.point_end_frame is None else shot.point_end_frame + 1
+    if index + 1 < len(events):
+        stop = min(stop, events[index + 1].frame)
+    if reason == "tracking_gap":
+        # Coverage may hide a volley or net stop, with no bounce to interpolate.
+        # Keep the actual validity mask so an unobserved tail cannot turn into
+        # a truncated point merely because the annotation cut was removed.
+        bounce_index, reason = _landing_event(track, events, index, np.ones_like(track.valid))
+        if reason and reason != "tracking_gap":
+            support["after_gap"] = reason
+        # A pair of endpoints describes a linear interpolant for the entire
+        # missing run. Do not bridge across a second contact or a point end.
+        gaps = [
+            [[f, *track.xyz(f)] for f in (lo - 1, hi + 1)]
+            for lo, hi in _runs(~track.valid, shot.frame, stop - 1)
+            if lo > shot.frame and hi + 1 < stop
+        ]
+        if gaps:
+            support["flight_gaps"] = gaps
+    if bounce_index is not None and landing.missing_reason in (
+        "tracking_gap", "ambiguous_event_order", "trajectory_time_unresolved",
+        "trajectory_ground_contact_unresolved", "trajectory_coverage_gap",
+    ):
+        support["bounce"] = _event_support(track, events, bounce_index, reason, profile)
+    if reason == "point_truncated":
+        frames = np.flatnonzero(track.valid[shot.frame + 1:stop]) + shot.frame + 1
+        if len(frames) >= 2:
+            support["tail"] = [[int(f), *track.xyz(int(f))] for f in frames[-2:]]
+            support["fps"] = track.fps
+    return support
+
+
 def _shot(
     track: BallTrajectory,
     events: Sequence[GeometryEvent],
@@ -1016,7 +1090,7 @@ def _shot(
         zone = contact_zone(y, dy)
         contact_center = contact.fit.fractional_frame
         height_range = [z - dz, z + dz]
-        height_bins = {_height_bin(value) for value in height_range}
+        height_bins = {height_bin(value) for value in height_range}
         if contact_xyz is not None:
             contact_x_side = _x_side(contact_xyz[0], dx, profile.ball_radius_m)
         if incoming_applicable:
@@ -1093,10 +1167,12 @@ def _shot(
         track, coverage, shot, contact, arcs, after.arc_index, landing,
     )
     quality.update(trajectory=trajectory, trajectory_missing_reason=trajectory_missing)
+    if support := _estimation_support(track, events, index, profile, contact_fit, landing, bounce_index):
+        quality["estimation_support"] = support
 
     bins: dict[str, str] = {}
     if contact is not None and height_ambiguous is False:
-        height_id = _height_bin(contact.xyz[2])
+        height_id = height_bin(contact.xyz[2])
         if height_id is not None:
             bins["contact_height"] = height_id
     if landing.depth_bin is not None:

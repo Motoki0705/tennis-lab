@@ -802,7 +802,7 @@ def _first_serve_reference(
         sample = _result(point.id, point.winner == side)
     return _trace_geometry_numbering(replace(
         sample, route=route, number_basis=basis, attempts=(attempt["id"],), geometry_line_call=call,
-    ), numbered)
+    ).with_estimates(*shot.geometry_inputs.get("line", ())), numbered)
 
 
 def _numbered_point(
@@ -1142,6 +1142,8 @@ def _serve_analysis_sample(
                            "count_probable_serve", {"kind": "shot", "subtype": view.event["subtype"]})
             for view in serve.shot.views if view.event.get("estimated_from_status") == "probable"
         )
+        if serve.contact_side is not None:
+            inputs.extend(serve.shot.geometry_inputs.get("contact_x_side", ()))
     if serve.side.value is not None:
         if "score_before" in score.estimates:
             inputs.append(score.estimates["score_before"])
@@ -1170,6 +1172,10 @@ def _serve_condition(
             return _unknown(attempt_id, player_hold)
     practical_course = practical and metric_id == SERVE_COURSE_SHARE
     course = serve.practical_course if practical_course else serve.course
+    if metric_id == SERVE_COURSE_SHARE and serve.shot is not None:
+        landing = serve.shot.geometry_inputs.get("landing", ())
+        if any(item.reason == "net_stopped" for item in landing):
+            return _excluded(attempt_id, "net_stopped").with_estimates(*landing)
     result_hold = course.missing_reason if practical_course else serve.result.missing_reason
     if hold := result_hold or serve.side.missing_reason or serve.point_outcome.missing_reason or player_hold:
         return _unknown(attempt_id, hold)
@@ -1186,19 +1192,21 @@ def _serve_condition(
             assert serve.speed_kmh.missing_reason is not None
             return _unknown(attempt_id, serve.speed_kmh.missing_reason)
         sources = (*serve.practical_result_sources, *serve.practical_speed_sources) if practical else ()
-        return _result(attempt_id, True, measurement=serve.speed_kmh.value, practical_sources=sources, **evidence)
+        return _result(attempt_id, True, measurement=serve.speed_kmh.value, practical_sources=sources,
+                       **evidence).with_estimates(*shot.geometry_inputs.get("outgoing_speed_mps", ()))
     axis = "serve_type" if metric_id == SERVE_TYPE_SHARE else "serve_course"
     fact = serve.serve_type if metric_id == SERVE_TYPE_SHARE else course
+    landing_inputs = shot.geometry_inputs.get("landing", ()) if metric_id == SERVE_COURSE_SHARE else ()
     if fact.value is None:
         assert fact.missing_reason is not None
-        return _unknown(attempt_id, fact.missing_reason)
+        return _unknown(attempt_id, fact.missing_reason).with_estimates(*landing_inputs)
     return _result(
         attempt_id, fact.value == bins[axis], **evidence,
         practical_sources=(
             (*serve.practical_result_sources, *serve.practical_course_sources) if practical_course
             else serve.practical_result_sources if practical else ()
         ),
-    )
+    ).with_estimates(*fact.estimates, *landing_inputs)
 
 
 def _return_sample(subject: Subject, point: CanonicalPoint) -> Sample:
@@ -1398,11 +1406,16 @@ def _shot_population(
                 "let_after_bounce",
                 "service_let",
             ):
-                return _excluded(shot.id, reason)
+                exclusion_sample = _excluded(shot.id, reason)
+                if actor is not None and actor != subject.id:
+                    return exclusion_sample
+                return exclusion_sample.with_estimates(*shot.geometry_inputs.get("landing", ()))
             if actor is not None and actor != subject.id:
                 return _excluded(shot.id, "other_shot_subject")
             return _unknown(shot.id, reason or "landing_missing")
-        if source != "observed" and not (reading is not None and source == "estimated"):
+        if source != "observed" and not (
+            source == "estimated" and (reading is not None or "landing" in shot.geometry_inputs)
+        ):
             return _excluded(shot.id, "estimated_landing")
     bins = filters.get("bins", {})
     actual = (
@@ -1420,8 +1433,12 @@ def _shot_population(
             actual["zone"] = zone
     if "shot_role" in bins and role is not None and role != bins["shot_role"]:
         return _excluded(shot.id, "other_bin").with_estimates(*shot.estimates, *shot.role_estimates)
-    if any(axis in actual and actual[axis] != key for axis, key in bins.items()):
-        return _excluded(shot.id, "other_bin")
+    for axis, key in bins.items():
+        if axis in actual and actual[axis] != key:
+            sample = _excluded(shot.id, "other_bin")
+            if actor is None or actor == subject.id:
+                sample = sample.with_estimates(*shot.geometry_inputs.get(axis, ()))
+            return sample
     if actor is not None and actor != subject.id:
         return _excluded(shot.id, "other_shot_subject")
     if reading is not None and not any(
@@ -1467,11 +1484,16 @@ def _shot_population_gt(
 
 
 def _shot_inputs(shot: Contact, metric_id: str, filters: Row) -> tuple[EstimatedInput, ...]:
+    inputs = shot.estimates
+    if shot.geometry_inputs:
+        inputs = (*inputs, *(item for axis in filters.get("bins", {}) for item in shot.geometry_inputs.get(axis, ())))
+        if metric_id.startswith("conditional.landing_"):
+            inputs = (*inputs, *shot.geometry_inputs.get("landing", ()))
     if _uses_role(metric_id, filters) and not (
         metric_id in SHOT_ANALYSIS_METRICS and shot.stroke is not None and "shot_role" not in filters.get("bins", {})
     ):
-        return (*shot.estimates, *shot.role_estimates)
-    return shot.estimates
+        return (*inputs, *shot.role_estimates)
+    return inputs
 
 
 def _shot_sample(
@@ -1520,6 +1542,8 @@ def _shot_sample(
             assert reading is not None
             sample = _ledger_shot_result(metric_id, shot, filters, sample, reading)
     sample = sample.with_estimates(*_shot_inputs(shot, metric_id, filters))
+    if sample.geometry_line_call is not None:
+        sample = sample.with_estimates(*shot.geometry_inputs.get("line", ()))
     if sample.route is not None and sample.route in shot.immediate_routes:
         sample = sample.with_estimates(*shot.immediate_estimates)
     if metric_id in SHOT_ANALYSIS_METRICS and "zone" in filters["bins"] and (
@@ -1625,7 +1649,7 @@ def _shot_measurement(
     return _result(
         shot.id, True, measurement=value * 3.6 if speed else value,
         estimated_measurement=source != "observed", geometry_ids=(row["id"],),
-    )
+    ).with_estimates(*shot.geometry_inputs.get(column, ()))
 
 
 def _shot_miss_sample(
@@ -1655,7 +1679,7 @@ def _shot_miss_sample(
                 )
             return _unknown(shot.id, record.hold_reason or "immediate_result_unknown")
     outcome = shot_analysis_outcome(shot)
-    if reading is not None:
+    if reading is not None and not (outcome.geometry_line_call and shot.geometry_inputs.get("line")):
         return _geometry_unresolved(shot.id, outcome.hold_reason or "immediate_result_unknown")
     if outcome.result is None:
         assert outcome.hold_reason is not None
@@ -1683,7 +1707,7 @@ def _geometry_call_sample(shot: Contact, filters: dict[str, Any]) -> Sample:
     requested = filters.get("landing_result")
     return _result(
         shot.id, call in OUT_CAUSES if requested is None else call == requested
-    )
+    ).with_estimates(*shot.geometry_inputs.get("geometry_line", ()))
 
 
 def _shot_result(
@@ -1806,6 +1830,7 @@ def _shot_point_sample(
         else:
             holds.append(hold)
     if not eligible:
+        excluded_inputs = tuple(item for hold in holds if hold.excluded for item in hold.estimates)
         reasons = sorted(
             {sample.reason for sample in holds if sample.reason and not sample.excluded}
         )
@@ -1816,13 +1841,13 @@ def _shot_point_sample(
             ).with_estimates(*(
                 item for shot, hold in zip(point.shots, holds, strict=True)
                 if not hold.excluded for item in _shot_inputs(shot, metric_id, filters)
-            ))
+            ), *excluded_inputs)
         if conditional and (reason := point.contact_coverage_reason) is not None:
-            return _unknown(point.id, reason)
+            return _unknown(point.id, reason).with_estimates(*excluded_inputs)
         excluded = sorted({sample.reason for sample in holds if sample.reason})
         reason = excluded[0] if len(excluded) == 1 else "no_qualifying_shot"
         excluded_sample = _outside_condition(point, reason) if conditional else _excluded(point.id, reason)
-        return excluded_sample.with_estimates(*(item for hold in holds for item in hold.estimates))
+        return excluded_sample.with_estimates(*excluded_inputs)
     assert point.id is not None
     estimated = tuple(item for shot in eligible for item in _shot_inputs(shot, metric_id, filters))
     refs = tuple(

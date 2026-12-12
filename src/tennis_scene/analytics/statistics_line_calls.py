@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Set
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -37,7 +37,7 @@ def landing_region_matches(view: ShotFacts, row: Row) -> bool:
 
 
 def geometry_line_evidence(
-    views: Iterable[ShotFacts], geometry: Mapping[int, Row]
+    views: Iterable[ShotFacts], geometry: Mapping[int, Row], *, recovered: Set[int] = frozenset(),
 ) -> tuple[GeometryLineCall | None, str | None]:
     calls: dict[str, set[int]] = {}
     holds = set()
@@ -46,7 +46,7 @@ def geometry_line_evidence(
         if view.excluded is not None or view.context_hold is not None or view.event["status"] != "certain":
             continue
         row = geometry.get(view.id)
-        if row is None or row["landing_source_kind"] != "observed":
+        if row is None or (row["landing_source_kind"] != "observed" and row["id"] not in recovered):
             continue
         observed = True
         if not landing_region_matches(view, row):

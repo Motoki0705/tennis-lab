@@ -61,6 +61,10 @@ from src.tennis_scene.analytics.statistics_estimates import (
     EstimatedInput,
     contact_estimates,
 )
+from src.tennis_scene.analytics.statistics_geometry import (
+    GeometryInputs,
+    estimate_geometry,
+)
 from src.tennis_scene.analytics.statistics_line_calls import (
     GEOMETRY_FIRST_SERVE_CONFLICT,
     GeometryLineCall,
@@ -122,15 +126,19 @@ class Contact:
     immediate_estimates: tuple[EstimatedInput, ...] = ()
     estimated_line: GeometryLineCall | None = None
     estimated_line_hold: str | None = None
+    geometry_inputs: GeometryInputs = field(default_factory=dict)
 
     @property
     def line_estimates(self) -> tuple[EstimatedInput, ...]:
         call = self.estimated_line
         if call is None:
             return ()
+        estimated = {item.row_id for item in self.geometry_inputs.get("line", ())}
         return tuple(
-            EstimatedInput("shot_geometry_features", row_id, "landing_result",
-                           "landing_line_call_unknown", "use_observed_geometry", call.result)
+            EstimatedInput(
+                "shot_geometry_features", row_id, "landing_result", "landing_line_call_unknown",
+                "use_estimated_geometry" if row_id in estimated else "use_observed_geometry", call.result,
+            )
             for row_id in call.shot_geometry_ids
         )
 
@@ -499,9 +507,20 @@ def _contact(
         for shot in group
         if shot.id in geometry and shot.excluded is None
     ]
+    by_row: dict[int, GeometryInputs] = {}
+    recovered: set[int] = set()
+    if best_estimate:
+        geometry = {}
+        for i, original in enumerate(measured):
+            row, inputs = estimate_geometry(original, profiles.get(original.get("profile_id")))
+            measured[i] = row
+            geometry[row["ball_event_id"]] = row
+            by_row[row["id"]] = inputs
+            if row["landing_source_kind"] == "estimated" and "landing" in inputs:
+                recovered.add(row["id"])
     # Prefer an observed landing in an overlapping clip. Conflicting views of an
     # assigned bin are held rather than using either clip's bin silently.
-    measured.sort(key=lambda row: row["landing_source_kind"] != "observed")
+    measured.sort(key=lambda row: (row["landing_source_kind"] != "observed", row["id"] not in recovered))
     axes = {axis for row in measured for axis in row["bins_json"]}
     bins = {}
     reasons = {}
@@ -511,6 +530,7 @@ def _contact(
             for row in measured
             if not axis.startswith("landing_")
             or row["landing_source_kind"] == "observed"
+            or row["id"] in recovered
         ]
         value = only_known(candidates)
         if value is not None:
@@ -539,7 +559,7 @@ def _contact(
     geometry_allowed = line_sources is None or "geometry" in line_sources
     nonserve = all(shot.role != "serve" for shot in group)
     line_reference, line_hold = (
-        geometry_line_evidence(group, geometry)
+        geometry_line_evidence(group, geometry, recovered=recovered)
         if geometry_reference or geometry_allowed
         else (None, None)
     )
@@ -547,6 +567,21 @@ def _contact(
         line_hold = "overlapping_reviewed_line_call_conflict"
     representative = measured[0] if measured else None
     estimate_line = best_estimate and landing_call is None
+    geometry_inputs: GeometryInputs = {}
+    if best_estimate and representative is not None:
+        geometry_inputs = by_row[representative["id"]].copy()
+        # Each bin and the zone can come from a different overlapping view.
+        # Measurements and the direct S4 call use only the representative.
+        for axis in (*bins, "zone"):
+            sources = tuple(item for fields in by_row.values() for item in fields.get(axis, ()))
+            if sources:
+                geometry_inputs[axis] = sources
+        if "line" in geometry_inputs:
+            geometry_inputs["geometry_line"] = geometry_inputs.pop("line")
+        if line_reference is not None:
+            geometry_inputs["line"] = tuple(
+                item for key in line_reference.shot_geometry_ids for item in by_row[key].get("line", ())
+            )
     return Contact(
         tuple(group),
         point_id,
@@ -563,6 +598,7 @@ def _contact(
         reference_line_hold=line_hold if geometry_reference else None,
         estimated_line=line_reference if estimate_line and line_hold is None else None,
         estimated_line_hold=line_hold if estimate_line else None,
+        geometry_inputs=geometry_inputs,
         zone=merged_contact_zone(measured),
         shot_analysis_line_call=line_reference if nonserve and geometry_allowed else None,
         shot_analysis_line_hold=line_hold if nonserve and geometry_allowed else None,
@@ -960,11 +996,14 @@ def statistics_input(
                     score_hold_reason=clip["metadata_json"].get(SCORE_EVIDENCE, {}).get("hold_reason"),
                 )
             )
+    # The separate practical estimate reads bins and measurements from its
+    # admitted ledger facts, including the original reason for a missing zone.
+    estimate_shots = best_estimate and not (reading is not None and reading.practical)
     canonical = [
         _canonical(
             local, key if isinstance(key, MatchPointId) else None,
             clips, geometry, line_sources, geometry_reference, profiles, sequence_by_point.get(local[0].id),
-            best_estimate=best_estimate,
+            best_estimate=estimate_shots,
         )
         for key, local in groups.items()
     ]
@@ -1009,7 +1048,7 @@ def statistics_input(
                 line_sources,
                 geometry_reference,
                 profiles,
-                best_estimate=best_estimate,
+                best_estimate=estimate_shots,
             )
             contacts.append(contact)
             orphans.setdefault(event["clip_id"], []).append(contact)

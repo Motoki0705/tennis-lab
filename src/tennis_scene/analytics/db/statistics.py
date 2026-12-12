@@ -238,6 +238,7 @@ def _fingerprint(
     fingerprint: str = json_export_sha256(
         {
             "version": version,
+            **({"geometry_estimation_version": 1} if policy.best_estimate else {}),
             "input_policy": policy.to_record(),
             **({"fact_policy_sha256": fact_policy_sha256} if fact_policy_sha256 is not None else {}),
             "definitions": {} if positioning_input else {
@@ -457,6 +458,7 @@ def _contact_result(
         "ball_event_id": contact.id,
         "estimated_inputs": estimate_records((
             *contact.estimates, *contact.role_estimates, *contact.immediate_estimates, *contact.line_estimates,
+            *(item for fields in contact.geometry_inputs.values() for item in fields),
         )),
         "point_id": contact.point_id,
         "shot_role": contact.role,
