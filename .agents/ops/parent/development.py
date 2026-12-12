@@ -718,6 +718,7 @@ def verify_completion(session: ParentSession) -> list[int]:
     from lib.ops_review.merge_gate_impl import knowledge_states, withdrawn_prs
 
     merged: set[int] = set()
+    recorded: set[int] = set()  # Completed without a PR; verified by records.
     pulls = session.gh.pulls()
     work_targets.require_separate_self_prs(parent, pulls, session.gh.repo)
     for n, item in items.items():
@@ -753,6 +754,12 @@ def verify_completion(session: ParentSession) -> list[int]:
             for p in pulls
             if n in closing_issues(p.get("body") or "", session.gh.repo)
         ]
+        if verification.get("records"):
+            from .result_records import confirm
+
+            confirm(session, n, related)
+            recorded.add(n)
+            continue
         repair_pr = (latest_turn or {}).get("repair", {}).get("pr")
         recorded_prs = set(verification["prs"])
         referenced_prs = (
@@ -812,7 +819,7 @@ def verify_completion(session: ParentSession) -> list[int]:
                 "merged PR differs from its automatic post-merge confirmation"
             )
         merged.add(pr["number"])
-    if not merged:
+    if not merged and not recorded:
         raise ValueError(
             "no completed implementation targets; cancellation is not success"
         )
