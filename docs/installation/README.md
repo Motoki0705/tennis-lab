@@ -44,7 +44,7 @@ git clone https://github.com/Motoki0705/tennis-lab.git
 cd tennis-lab
 ```
 
-Choose one profile from the repository root. `dev-cpu` installs CPU PyTorch and the development tools. `dev-gpu` installs CUDA PyTorch and checks the driver. `scene` also initializes the pinned DINO and dinov3 submodules, builds the CUDA extensions, prepares the assets and runs preflight.
+Choose one profile from the repository root. `dev-cpu` installs CPU PyTorch and the development tools. `dev-gpu` installs CUDA PyTorch and checks the driver. `scene` also installs TensorRT, initializes the pinned submodules, builds the CUDA extensions, prepares the assets and engines, and runs preflight.
 
 ```bash
 bash .spin/bootstrap.sh --profile dev-cpu
@@ -57,6 +57,10 @@ bash .spin/bootstrap.sh --profile dev-gpu
 ```bash
 bash .spin/bootstrap.sh --profile scene --assets-from /absolute/path/to/user-acquired/ckpt
 ```
+
+After placing the weights, the scene bootstrap builds and checks five TensorRT FP16 engines on the selected GPU. Allow several additional gigabytes under `ckpt/tensorrt/` for these locally generated files.
+Reruns verify and reuse existing engines. See the [scene TensorRT configuration](../../src/tennis_scene/pipeline/README.md#tensorrt-fp16) to rebuild after a GPU or TensorRT change or to select PyTorch explicitly.
+On the shared GPU, submit scene bootstrap through the [training queue](../../.agents/skills/training-queue/SKILL.md).
 
 For `scene`, follow the [third-party acquisition steps](#third-party-acquisition). Place staged files under their `ckpt/`-relative paths below the directory passed to `--assets-from`. The [command reference](../../.spin/README.md) covers updates, diagnostics, NHT and operational units.
 
@@ -338,7 +342,7 @@ for comparison with each component's inputs.
 
 ## Rehearse a clean install
 
-[scripts/prepare_clean_install.py](../../scripts/prepare_clean_install.py) calls the same scene bootstrap in an independent clone with its own venv and caches. It records the steps, logs, verified copy receipts, preflight and disk usage in `preparation.json`.
+[scripts/prepare_clean_install.py](../../scripts/prepare_clean_install.py) calls the same scene bootstrap in an independent clone with its own venv and caches. It records the steps, engine preparation log, verified copy receipts, preflight and disk usage in `preparation.json`.
 
 ```bash
 python3 scripts/prepare_clean_install.py \
@@ -350,8 +354,8 @@ python3 scripts/prepare_clean_install.py \
 
 To test an unpublished branch, specify `--repository /absolute/path/to/worktree` and its commit.
 The script uses `git clone --no-local`, so even git objects are not shared with the source checkout.
-An existing workspace is rejected. When CPU preparation succeeds, the status becomes `ready_for_gpu`
-and the script **stops before inference**. The parent submits the generated `run_pipeline.sh` to the training queue
+An existing workspace is rejected. When engine preparation and preflight succeed, the status becomes `ready_for_gpu`
+and the script **stops before scene reconstruction**. The parent submits the generated `run_pipeline.sh` to the training queue
 and runs `visualize.sh` after it finishes. Add GPU elapsed time, peak VRAM, scene checks and video review
 results to the subsequent execution record.
 

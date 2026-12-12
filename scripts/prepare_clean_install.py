@@ -89,6 +89,7 @@ def prepare(args: argparse.Namespace) -> None:
         (setup_logs,) = (repo / "outputs/spin-setup").glob("run.*")
         report["setup_logs"] = str(setup_logs)
         report["preflight_log"] = str(setup_logs / "preflight.log")
+        report["tensorrt_engines_log"] = str(setup_logs / "tensorrt-engines.log")
         report["local_asset_copies"] = json.loads((setup_logs / "local-assets.json").read_text(encoding="utf-8"))
         python = str(repo / ".venv/bin/python")
         run("python-environment", [python, "-c",
@@ -103,7 +104,7 @@ def prepare(args: argparse.Namespace) -> None:
                       disk_apparent_bytes=int(subprocess.check_output(["du", "-sb", str(workspace)], text=True).split()[0]),
                       disk_allocated_bytes=int(subprocess.check_output(["du", "-sB1", str(workspace)], text=True).split()[0]))
         save()
-        print(f"Ready for the parent to enqueue (GPU inference has not run):\nbash {shlex.quote(str(workspace / 'run_pipeline.sh'))}")
+        print(f"Ready for the parent to enqueue (scene reconstruction has not run):\nbash {shlex.quote(str(workspace / 'run_pipeline.sh'))}")
     except BaseException as error:
         report.update(status="failed", error=f"{type(error).__name__}: {error}")
         save()

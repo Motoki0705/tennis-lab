@@ -55,7 +55,7 @@ def runtime(tmp_path: Path, *, overrides: tuple[str, ...] = (), legacy_people: b
     people = ("people_models.detector=dino", "people_models.pose=vitpose-h") if legacy_people else ()
     with initialize_config_dir(version_base="1.3", config_dir=str(config_dir)):
         cfg = compose(config_name="pipeline", overrides=[
-            "device=cpu", "gvhmr.enabled=false", f"paths.data_root={tmp_path}",
+            "device=cpu", "people_runtime=pytorch", "gvhmr.enabled=false", f"paths.data_root={tmp_path}",
             f"paths.artifact_root={tmp_path}", f"paths.output_root={tmp_path}",
             f"paths.checkpoint_root={tmp_path / 'ckpt'}", f"paths.external_asset_root={tmp_path / 'third_party'}",
             "output_directory=run", "cache.directory=stages", "event_detection.method=rule",

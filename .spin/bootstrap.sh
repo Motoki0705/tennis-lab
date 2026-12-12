@@ -60,7 +60,7 @@ venv=$(realpath -m -- .venv)
 lock="$venv.tennis-lab-setup.lock"
 marker="$venv/.tennis-lab-profile"
 paths=(.venv ckpt data outputs .spin "$lock"
-       outputs/spin-setup outputs/dino_extension data/samples
+       outputs/spin-setup outputs/dino_extension data/samples ckpt/tensorrt
        third_party third_party/DINO third_party/dinov3)
 if $install_hooks; then
     git_common=$(git rev-parse --git-common-dir) || die 'cannot locate Git hooks. Run setup from a Git checkout.'
@@ -92,7 +92,7 @@ groups=(--no-default-groups --group dev)
 case "$profile" in
     dev-cpu) groups+=(--no-group gpu --group cpu) ;;
     dev-gpu) groups+=(--no-group cpu --group gpu) ;;
-    scene) groups+=(--no-group cpu --group gpu --extra rfdetr) ;;
+    scene) groups+=(--no-group cpu --group gpu --extra rfdetr --extra tensorrt) ;;
     '') die 'no saved profile. Pass --profile dev-cpu, --profile dev-gpu or --profile scene.' ;;
     *) die "unknown profile '$profile'; choose dev-cpu, dev-gpu or scene." ;;
 esac

@@ -89,8 +89,8 @@ single_image_batches = detector.predict_batch(requests, batch_size=1)
 だけ保持します。実GPUで確認したbatch値・数値差・速度・VRAMは
 [受入記録](../../knowledge/nodes/tennis_scene/000042-run-dino-batch-api-20261116.md)を参照してください。
 
-ViTPose-H・DINO・CLIP-ReID・HMR2・GVHMRのTensorRT FP16推論、ONNX export、
-エンジンの作成と配置は[シーンのTensorRT設定](../tennis_scene/pipeline/README.md#tensorrt-fp16)を参照してください。
+標準シーンの RF-DETR-L・RTMPose-X・CLIP-ReID・HMR2・GVHMR は TensorRT FP16 を使います。
+エンジンの作成と配置、PyTorch の明示選択、DINO・ViTPose-H の個別設定は[シーンのTensorRT設定](../tennis_scene/pipeline/README.md#tensorrt-fp16)を参照してください。
 
 `RFDetrPersonDetector` は同じ request と result を使います。PyTorch と ONNX export に
 `uv sync --locked --extra rfdetr` が必要です。TRT16 は明示したバッチのエンジンを使います。

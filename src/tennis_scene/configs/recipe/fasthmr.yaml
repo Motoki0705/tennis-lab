@@ -1,4 +1,7 @@
 # @package _global_
+defaults:
+  - _self_
+  - override /people_runtime: pytorch
 recipe: fasthmr
 # Retain the qualified upstream people models for this body recovery recipe.
 people_models:

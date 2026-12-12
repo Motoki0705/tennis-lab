@@ -159,8 +159,6 @@ def pipeline_config(
                 "ball_detection.enabled=false",
                 "ball_detection.checkpoint=null",
                 "ball_reconstruction.enabled=false",
-                "people_models.runtime.rfdetr_l.precision=fp16",
-                "people_models.runtime.rtmpose_x.precision=fp16",
             ],
         )
     cfg.paths.data_root = str(parent)

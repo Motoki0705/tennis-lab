@@ -148,7 +148,13 @@ def test_standard_inventory_covers_recipe_source_sample_and_visualization(tmp_pa
     assert {"rfdetr-l", "rtmpose-x", "dinov3_hub", "dinov3_backbones",
             "sample_clip.json", "sample_LICENSE", "video_cam0", "video_cam1", "video_cam2"} <= names
     assert {"dino_models", "dino_util", "dino_ops", "detector", "vitpose"}.isdisjoint(names)
-    assert all(item.sha256 is not None for item in requirements if item.path.is_relative_to(tmp_path / "ckpt"))
+    assert all(item.engine_file or item.sha256 is not None for item in requirements
+               if item.path.is_relative_to(tmp_path / "ckpt"))
+    assert {item.name for item in requirements if item.engine_file and item.path.name == "engine.plan"} == {
+        f"{name}_engine_0/engine.plan" for name in ("rfdetr-l", "rtmpose-x", "hmr2", "clip_reid", "gvhmr")
+    }
+    missing = check_assets([item for item in requirements if item.engine_file], check_dino_extension=False)
+    assert all(check.status == "missing" and "tensorrt prepare" in check.detail for check in missing)
     pins = {asset.name: asset for asset in INSTALLATION_ASSETS}
     for name in ("rfdetr-l", "rtmpose-x", "hmr2"):
         requirement = next(item for item in requirements if item.name == name)

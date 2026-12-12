@@ -53,8 +53,20 @@ def test_defaults_associate_players_and_decide_sides() -> None:
     assert runtime.court_side.reprojection_px > 0 and runtime.court_side.min_margin > 0
     assert "blcs_association" not in runtime.enabled
     assert len(runtime.camera_ids) == 3
-    assert runtime.people.detector_runtime.precision == "fp32"
-    assert runtime.people.pose_runtime.precision == "fp32"
+    people = runtime.people
+    for config, relative, batch in (
+        (people.detector_runtime, "tensorrt/rfdetr-l/704x704/b1", 1),
+        (people.pose_runtime, "tensorrt/rtmpose-x/384x288/b1-8", 8),
+    ):
+        assert config.precision == "fp16" and config.batch_size == batch
+        assert config.engines == (runtime.roots.checkpoint_root / relative,)
+    for body, relative, batch in (
+        (people.runtime.hmr2, "tensorrt/hmr2/256x256/b1-16", 16),
+        (people.runtime.clip_reid, "tensorrt/clip/256x128/b1-16", 16),
+        (people.runtime.gvhmr, "tensorrt/gvhmr/l2-177-1055/b1-4", 4),
+    ):
+        assert body.backend.precision == "fp16" and body.batch_size == batch
+        assert body.backend.engines == (runtime.roots.checkpoint_root / relative,)
     assert runtime.people.pose_runtime.flip_test is True
     assert runtime.people.selection == ("rfdetr-l", "rtmpose-x")
     assert recipe_directory(Path("scene"), STANDARD_RECIPE, people_models=runtime.people.selection) == (
@@ -69,6 +81,8 @@ def test_defaults_associate_players_and_decide_sides() -> None:
 def test_legacy_people_settings_keep_the_same_store_path(selectors: list[str]) -> None:
     people = _runtime(selectors, bind_inputs=False).people
     assert people.selection == ("dino", "vitpose-h")
+    assert people.detector_runtime.precision == people.pose_runtime.precision == "fp32"
+    assert not people.detector_runtime.engines and not people.pose_runtime.engines
     assert recipe_directory(Path("scene"), STANDARD_RECIPE, people_models=people.selection) == Path("scene")
 
 
@@ -77,6 +91,7 @@ def test_legacy_people_settings_keep_the_same_store_path(selectors: list[str]) -
 ])
 def test_people_model_selections_bind_their_own_backends(detector: str, pose: str) -> None:
     cfg = _runtime([
+        "people_runtime=pytorch",
         f"people_models.detector={detector}", f"people_models.pose={pose}",
         "people_models.runtime.rfdetr_l.confidence=0.27", "people_models.runtime.rfdetr_l.precision=fp16",
         "people_models.runtime.rtmpose_x.backend=tensorrt", "people_models.runtime.rtmpose_x.precision=fp16",
@@ -88,13 +103,23 @@ def test_people_model_selections_bind_their_own_backends(detector: str, pose: st
     assert cfg.people.detector_runtime.engines == ()
     assert cfg.people.pose_runtime.precision == ("fp16" if pose == "rtmpose-x" else "fp32")
     assert cfg.people.uses_tensorrt is (pose == "rtmpose-x")
+    assert cfg.people.runtime.uses_tensorrt
+
+
+def test_pytorch_runtime_selects_all_five_models_on_cpu() -> None:
+    cfg = _runtime(["device=cpu", "people_runtime=pytorch"], bind_inputs=False)
+    assert cfg.people.selection == ("rfdetr-l", "rtmpose-x")
+    assert not cfg.people.uses_tensorrt and not cfg.people.runtime.uses_tensorrt
+    assert cfg.people.detector_runtime.precision == cfg.people.pose_runtime.precision == "fp32"
+    assert {item.backend.precision for item in (cfg.people.runtime.hmr2, cfg.people.runtime.clip_reid,
+                                                cfg.people.runtime.gvhmr)} == {"fp32"}
 
 
 @pytest.mark.parametrize(("overrides", "error"), [
     (["people_models.detector=ecpose"], "people_models.detector must be"),
     (["people_models.pose=rtmpose"], "people_models.pose must be"),
     (["people_models.pose=rtmpose-x", "people_models.runtime.rtmpose_x.backend=tensorrt",
-      "people_models.runtime.rtmpose_x.precision=fp16"], "explicit engine directories"),
+      "people_models.runtime.rtmpose_x.engines=[]"], "explicit engine directories"),
     (["people_models.detector=rfdetr-l", "people_models.runtime.rfdetr_l.backend=tensorrt",
       "people_models.runtime.rfdetr_l.precision=fp16", "people_models.runtime.rfdetr_l.batch_size=2",
       "people_models.runtime.rfdetr_l.engines=[tensorrt/rf-b2]"], "one engine for each batch"),
@@ -117,8 +142,8 @@ def test_person_precision_accepts_explicit_cuda_autocast(precision: str) -> None
         (["people_models.runtime.dino_detector.precision=half"], "dino_detector.precision"),
         (["people_models.runtime.vitpose.precision=32"], "vitpose.precision"),
         (["~people_models.runtime.vitpose.precision"], "vitpose.precision"),
-        (["device=cpu", "people_models.runtime.dino_detector.precision=bf16"], "DINO requires a CUDA device"),
-        (["device=cpu", "people_models.runtime.vitpose.precision=fp16"], "ViTPose requires CUDA"),
+        (["device=cpu", "people_runtime=pytorch", "people_models.runtime.dino_detector.precision=bf16"], "DINO requires a CUDA device"),
+        (["device=cpu", "people_runtime=pytorch", "people_models.runtime.vitpose.precision=fp16"], "ViTPose requires CUDA"),
     ],
 )
 def test_person_precision_rejects_invalid_configuration(overrides: list[str], error: str) -> None:

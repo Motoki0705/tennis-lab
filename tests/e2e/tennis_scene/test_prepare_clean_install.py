@@ -40,6 +40,7 @@ mkdir -p .venv/bin outputs/spin-setup/run.fake
 printf '#!/bin/sh\\nprintf "%s\\\\n" "$PWD/.venv"\\n' > .venv/bin/python
 chmod +x .venv/bin/python
 printf '{{"status":"ok"}}\\n' > outputs/spin-setup/run.fake/preflight.log
+printf 'Verified engine bundles\\n' > outputs/spin-setup/run.fake/tensorrt-engines.log
 printf '[]\\n' > outputs/spin-setup/run.fake/local-assets.json
 printf '# fixture environment\\n' > .spin/scene.env
 """,
@@ -114,6 +115,7 @@ printf '# fixture environment\\n' > .spin/scene.env
     assert result.returncode == 0, (result.stdout, result.stderr)
     assert report["status"] == "ready_for_gpu"
     assert json.loads(Path(report["preflight_log"]).read_text()) == {"status": "ok"}
+    assert Path(report["tensorrt_engines_log"]).is_file()
     repo = workspace / "repo"
     pipeline = shlex.split(report["pipeline_command"])
     assert pipeline[:5] == [

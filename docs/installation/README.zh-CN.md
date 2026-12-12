@@ -42,7 +42,7 @@ git clone https://github.com/Motoki0705/tennis-lab.git
 cd tennis-lab
 ```
 
-在仓库根目录选择一种配置。`dev-cpu` 安装 CPU 版 PyTorch 和开发工具。`dev-gpu` 安装 CUDA 版 PyTorch 并检查驱动。`scene` 还会初始化固定版本的 DINO 和 dinov3 子模块、构建 CUDA 扩展、准备资产并运行预检。
+在仓库根目录选择一种配置。`dev-cpu` 安装 CPU 版 PyTorch 和开发工具。`dev-gpu` 安装 CUDA 版 PyTorch 并检查驱动。`scene` 还会安装 TensorRT，初始化固定版本的子模块，构建 CUDA 扩展，准备资产和引擎并运行预检。
 
 ```bash
 bash .spin/bootstrap.sh --profile dev-cpu
@@ -55,6 +55,10 @@ bash .spin/bootstrap.sh --profile dev-gpu
 ```bash
 bash .spin/bootstrap.sh --profile scene --assets-from /absolute/path/to/user-acquired/ckpt
 ```
+
+权重就位后，场景引导会在选定的 GPU 上构建并检查五个人物模型的 TensorRT FP16 引擎。这些文件在本地生成，`ckpt/tensorrt/` 需要额外数 GB 空间。
+重新运行时会校验并复用已有引擎。更换 GPU 或 TensorRT 版本后的重建流程，以及如何显式选用 PyTorch，见[场景 TensorRT 配置](../../src/tennis_scene/pipeline/README.md#tensorrt-fp16)。
+使用共享 GPU 时，请通过[训练队列](../../.agents/skills/training-queue/SKILL.md)运行场景引导。
 
 配置 `scene` 时，按照[第三方资产获取步骤](#third-party-acquisition)，在传给 `--assets-from` 的目录中按相对于 `ckpt/` 的路径放置文件。[命令参考](../../.spin/README.md)介绍了更新、诊断、NHT 和运维单元。
 
@@ -320,7 +324,7 @@ CUDA_VISIBLE_DEVICES='' MPLBACKEND=Agg .venv/bin/python -m src.tennis_scene.scri
 
 ## 复现全新安装
 
-[scripts/prepare_clean_install.py](../../scripts/prepare_clean_install.py) 在独立克隆、虚拟环境和缓存中运行同一个场景引导命令，并在 `preparation.json` 中记录步骤、日志、经校验的复制清单、预检结果和磁盘用量。
+[scripts/prepare_clean_install.py](../../scripts/prepare_clean_install.py) 在独立克隆、虚拟环境和缓存中运行同一个场景引导命令，并在 `preparation.json` 中记录步骤、引擎准备日志、经校验的复制清单、预检结果和磁盘用量。
 
 ```bash
 python3 scripts/prepare_clean_install.py \
@@ -332,7 +336,7 @@ python3 scripts/prepare_clean_install.py \
 
 测试尚未发布的分支时，请指定 `--repository /absolute/path/to/worktree` 及其提交。
 脚本使用 `git clone --no-local`，因此连 Git 对象也不会与源检出目录共用。
-如果工作目录已存在，脚本会拒绝使用。准备成功后，状态变为 `ready_for_gpu`，脚本会**在运行推理前停止**。
+如果工作目录已存在，脚本会拒绝使用。引擎准备和预检成功后，状态变为 `ready_for_gpu`，脚本会**在场景重建前停止**。
 父会话将生成的 `run_pipeline.sh` 提交到训练队列，完成后再运行 `visualize.sh`。
 请将 GPU 耗时、显存峰值、场景检查和视频审查结果补充到后续执行记录中。
 

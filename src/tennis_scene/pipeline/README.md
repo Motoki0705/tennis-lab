@@ -311,8 +311,8 @@ GVHMRパラメータ＋3D関節 → body_placement → scene_assembly → event_
 
 ### 人物モデルの選択
 
-標準の既定は `people_models.detector=rfdetr-l` と `people_models.pose=rtmpose-x` の PyTorch FP32 です。
-両モデルの PyTorch FP16 は CUDA autocast を使います。重みや指定したエンジンが無い場合は停止します。
+標準の既定は `people_models.detector=rfdetr-l` と `people_models.pose=rtmpose-x` です。
+両モデルは既定で TensorRT FP16 を使います。エンジンの準備と PyTorch の選択方法は [TensorRT FP16](#tensorrt-fp16) を参照してください。
 [重みの取得と環境の導入](../../submodules/README.md#rf-detr-l-と-rtmpose-x-の重みの取得)を参照してください。
 後段の選手ID・三角測量・3D配置の品質は未確認です。固定7本で比較します。
 
@@ -320,7 +320,6 @@ GVHMRパラメータ＋3D関節 → body_placement → scene_assembly → event_
 DINO は COCO Swin-L の全画面、score ≥ 0.30、入力800/1333です。#937 の選手検出重みを使う場合は
 `people_models.dino_checkpoint=player_detection/chat-player-v1-e8-best-pr937.pth` も指定します。
 
-TensorRT を選ぶ際は、対象 GPU 用に検証済みのエンジンを設定します。
 
 ```yaml
 people_models:
@@ -491,16 +490,12 @@ HMR2特徴とGVHMRは既定でFP32を使い、DINO・ViTPoseとは別に推論�
 
 ## TensorRT FP16
 
-人物検出、2D pose、CLIP-ReID ViT-B/16、HMR2、GVHMR SIGA24 の TensorRT FP16 を個別に選択できます。
-既定のバックエンドはPyTorch FP32です。TensorRTの任意依存はLinux x86-64とCUDA 13用です。
+標準の RF-DETR-L、RTMPose-X、HMR2、CLIP-ReID ViT-B/16、GVHMR SIGA24 は TensorRT FP16 で実行します。
+[scene の導入](../../../docs/installation/README.ja.md#clone-and-sync)で Linux x86-64・CUDA 13 用の TensorRT をインストールし、実行先のGPUでエンジンを作成します。
 
-```bash
-uv sync --locked --extra rfdetr --extra tensorrt
-```
-
-各設定は `people_models.runtime` にあります。TensorRTを使うモデルに
-`backend=tensorrt`、`precision=fp16`、`engines`、`batch_size` を指定します。
-`engines` は `paths.artifact_root`（既定 `outputs`）相対のディレクトリ一覧です。
+各モデルの `backend`、`precision`、`engines`、`batch_size` は `people_models.runtime` にあります。
+`engines` は `paths.checkpoint_root`（既定 `ckpt`）相対のディレクトリ一覧です。
+標準のバッチ数は RF-DETR-L 1、RTMPose-X 8、HMR2 16、CLIP-ReID 16、GVHMR 4 です。
 
 | 設定キー | `batch_size` の単位 | エンジンの入力 |
 |---|---|---|
@@ -516,7 +511,21 @@ TensorRTを選んだモデルの `batch_size` は単一clipと横断バッチで
 横断バッチを有効にしたとき、RF-DETR-L と RTMPose-X には各モデルの `batch_size` が適用され、
 DINO と ViTPose-H の PyTorch 実行には `batching.sizes` が適用されます。
 各バッチの端数を処理します。GVHMRは連続する同じ長さの人物系列をまとめ、人物ごとに復号します。
-5モデルを同時に使った評価時の `batch_size`、必要なprofile、メモリ実測は[全クリップ評価](../../../knowledge/runs/run-i2363-trt-player-video/README.md#バッチサイズの根拠)に記録しています。
+旧モデルを使った5モデル構成の `batch_size`、profile、メモリ実測は[全クリップ評価](../../../knowledge/runs/run-i2363-trt-player-video/README.md#バッチサイズの根拠)に記録しています。
+
+### PyTorch の明示選択
+
+`people_runtime=pytorch` を指定すると5モデルをまとめて PyTorch FP32 に切り替えます。
+CPU では `device=cpu` を加え、CUDA でエンジンがない場合は既定の `device=cuda` を使います。
+`run_video_batch`、データ生成などの入口からは `pipeline_overrides=[people_runtime=pytorch]` として渡せます。
+
+```bash
+.venv/bin/python -m src.tennis_scene.scripts.run_pipeline \
+  people_runtime=pytorch device=cpu event_detection.method=rule
+```
+
+PyTorch で RF-DETR-L を使う環境には `rfdetr` extra が必要です。
+Colab の L4 や meiji-ia の A100 では、実行先でエンジンを作るか、この PyTorch 設定を選びます。
 
 ### DINO GridSampleの単体精度
 
@@ -530,13 +539,24 @@ DINOのTensorRT FP16は明示設定で選択でき、既定はPyTorch FP32です
 
 ### エンジンの作成と配置
 
-保存規約は `outputs/tensorrt/<model>/<shape>/<build-tag>/` です。
-`<model>` は `vitpose`、`dino`、`rfdetr-l`、`rtmpose-x`、`clip`、`hmr2`、`gvhmr` のいずれかです。
-`<shape>` は前処理後のH×W、GVHMRでは系列長のmin・opt・maxを表します。
-ビルドごとに新しいタグを使います。
+標準の保存規約は `ckpt/tensorrt/<model>/<shape>/<profile>/` です。
+GPU 名と TensorRT の版は各 `engine.json` に記録されます。エンジンファイルの配布は行いません。
+重みの配置後、標準のエンジンをまとめて作成・検査できます。
 
 ```bash
-bundle=outputs/tensorrt/vitpose/256x192/example-b2
+.venv/bin/python -m src.tennis_scene.scripts.tensorrt prepare
+```
+
+既存のエンジンは照合して再利用します。照合に失敗したら、エラーが示したディレクトリを退避してから上のコマンドで作り直してください。
+ローカルのエンジン作成は[共有training queue](../../../.agents/skills/training-queue/SKILL.md)で実行します。
+
+`export` と `build` は個別の実験や設定変更に使えます。
+`<model>` は `vitpose`、`dino`、`rfdetr-l`、`rtmpose-x`、`clip`、`hmr2`、`gvhmr` のいずれかです。
+`<shape>` は前処理後のH×W、GVHMRでは系列長のmin・opt・maxを表します。
+個別のビルドは新しいディレクトリで行います。
+
+```bash
+bundle=ckpt/tensorrt/vitpose/256x192/example-b2
 .venv/bin/python -m src.tennis_scene.scripts.tensorrt export vitpose "$bundle"
 .venv/bin/python -m src.tennis_scene.scripts.tensorrt build "$bundle" --opt-batch 2 --max-batch 2
 ```
@@ -547,19 +567,18 @@ bundle=outputs/tensorrt/vitpose/256x192/example-b2
 端数も同じ方式で実行できるよう 1 から上限までのエンジンを登録します。
 
 ```bash
-rf=outputs/tensorrt/rfdetr-l/704x704/b1
-rtm=outputs/tensorrt/rtmpose-x/384x288/b1-16
+rf=ckpt/tensorrt/rfdetr-l/704x704/example-b1
+rtm=ckpt/tensorrt/rtmpose-x/384x288/example-b1-8
 .venv/bin/python -m src.tennis_scene.scripts.tensorrt export rfdetr-l "$rf"
 .venv/bin/python -m src.tennis_scene.scripts.tensorrt build "$rf" --opt-batch 1 --max-batch 1 --workspace-mib 2048
 .venv/bin/python -m src.tennis_scene.scripts.tensorrt export rtmpose-x "$rtm"
-.venv/bin/python -m src.tennis_scene.scripts.tensorrt build "$rtm" --opt-batch 8 --max-batch 16 --workspace-mib 1536
+.venv/bin/python -m src.tennis_scene.scripts.tensorrt build "$rtm" --opt-batch 8 --max-batch 8 --workspace-mib 1536
 ```
 
 RF-DETR-L の plan は FP32 bindings の型付き FP16、RTMPose-X の plan は FP16 bindings の型付き FP16 です。
 エンジンは実行する GPU に合わせて作成します。
 
 保存先はworktreeルートからの相対パス、または絶対パスで指定します。
-ローカルの変換・ビルドは[共有training queue](../../../.agents/skills/training-queue/SKILL.md)で実行します。
 exportはcheckpointやViTPose headの設定を `pipeline.yaml` から読みます。
 個別設定は `--override KEY=VALUE` で渡し、DINOにはresize後の `--image-size HEIGHT WIDTH` を指定します。
 GVHMRのbuildには `--frames MIN OPT MAX` が必要です。長さのprofileに加えて
@@ -571,9 +590,9 @@ attention maskを `scores + Where(mask, -32768, 0)` に書き換えます。
 作成先を `people_models.runtime.gvhmr.engines` に指定します。
 
 ```bash
-bundle=outputs/tensorrt/gvhmr/l2-177-1055/example-b4
+bundle=ckpt/tensorrt/gvhmr/l2-177-1055/example-b4
 .venv/bin/python -m src.tennis_scene.scripts.tensorrt export gvhmr "$bundle"
-.venv/bin/python -m src.tennis_scene.scripts.tensorrt build "$bundle" --frames 2 177 1055 --opt-batch 2 --max-batch 4
+.venv/bin/python -m src.tennis_scene.scripts.tensorrt build "$bundle" --frames 2 177 1055 --opt-batch 4 --max-batch 4
 ```
 
 planを検証する場合は上のexportに `--keep-mask-reference` を追加し、

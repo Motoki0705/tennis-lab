@@ -3,6 +3,7 @@
 defaults:
 - paths: default
 - _self_
+- people_runtime: null
 - recipe: standard
 video_paths:
 - samples/cam0.mp4
@@ -155,15 +156,15 @@ people_models:
     rfdetr_l:
       confidence: 0.30
       batch_size: 1
-      precision: fp32
-      backend: pytorch
-      engines: []
+      precision: fp16
+      backend: tensorrt
+      engines: [tensorrt/rfdetr-l/704x704/b1]
     rtmpose_x:
       flip_test: true
       batch_size: 8
-      precision: fp32
-      backend: pytorch
-      engines: []
+      precision: fp16
+      backend: tensorrt
+      engines: [tensorrt/rtmpose-x/384x288/b1-8]
     vitpose:
       flip_test: true
       batch_size: 16
@@ -185,19 +186,19 @@ people_models:
         num_conv_kernels: []
     hmr2:
       batch_size: 16
-      precision: fp32
-      backend: pytorch
-      engines: []
+      precision: fp16
+      backend: tensorrt
+      engines: [tensorrt/hmr2/256x256/b1-16]
     clip_reid:
-      batch_size: 64
-      precision: fp32
-      backend: pytorch
-      engines: []
+      batch_size: 16
+      precision: fp16
+      backend: tensorrt
+      engines: [tensorrt/clip/256x128/b1-16]
     gvhmr:
-      batch_size: 1
-      precision: fp32
-      backend: pytorch
-      engines: []
+      batch_size: 4
+      precision: fp16
+      backend: tensorrt
+      engines: [tensorrt/gvhmr/l2-177-1055/b1-4]
     static_cam: true
 person_tracking:
   # The adopted run-10 pose/CLIP profile; comparison methods use benchmark entrypoints.

@@ -30,7 +30,7 @@ Linux x86-64またはWSL2で、Git、Bash、[uv](https://docs.astral.sh/uv/getti
   必要容量はcacheや実行回数で変わるため、それらと追加の出力を見込んで空きを確保してください。
   測定範囲は[導入検証記録](../../knowledge/nodes/tennis_scene/000030-run-clean-standard-install-20261021.md)を参照してください。
 
-資産検査・拡張のimport/dispatch検査・可視化はCPUで行います。標準pipelineの実行にはNVIDIA GPUを使います。
+資産のファイル検査・拡張のimport/dispatch検査・可視化はCPUで行います。TensorRTエンジンの作成と照合、標準pipelineの実行にはNVIDIA GPUを使います。
 
 <a id="clone-and-sync"></a>
 
@@ -41,7 +41,7 @@ git clone https://github.com/Motoki0705/tennis-lab.git
 cd tennis-lab
 ```
 
-repo rootから用途を1つ選びます。`dev-cpu`はCPU版PyTorchと開発ツールを導入します。`dev-gpu`はCUDA版PyTorchを導入し、ドライバを確認します。`scene`は固定版DINO・dinov3 submoduleとCUDA拡張を用意し、資産の配置とpreflightを行います。
+repo rootから用途を1つ選びます。`dev-cpu`はCPU版PyTorchと開発ツールを導入します。`dev-gpu`はCUDA版PyTorchを導入し、ドライバを確認します。`scene`はTensorRTを導入し、固定版submoduleとCUDA拡張、重み、ローカルのエンジンを準備してpreflightを行います。
 
 ```bash
 bash .spin/bootstrap.sh --profile dev-cpu
@@ -56,6 +56,11 @@ bash .spin/bootstrap.sh --profile scene --assets-from /absolute/path/to/user-acq
 ```
 
 `scene`では[第三者資産の取得手順](#third-party-acquisition)に従い、`ckpt/`からの相対パスと同じ配置で`--assets-from`に指定するディレクトリへファイルを置きます。[コマンド仕様](../../.spin/README.md)に更新・診断、NHT、運用unitの案内があります。
+
+重みの配置後、`scene` が起動時に選んだGPUで5モデルの TensorRT FP16 エンジンを作成・検査します。
+`ckpt/tensorrt/` に保存されるエンジンは数GBの追加領域を使用し、利用者の環境で生成します。
+再実行時は照合済みエンジンを再利用します。GPUやTensorRTの版を変えた場合の作り直しと、CPUなどでのPyTorch指定は[シーンのTensorRT設定](../../src/tennis_scene/pipeline/README.md#tensorrt-fp16)を参照してください。
+共有GPUを使う場合は、エンジンの作成を含む `scene` の導入も[training queue](../../.agents/skills/training-queue/SKILL.md)から実行します。
 
 構築後は`.venv/bin/python -m spin …`を使います。groupを指定しない`uv run`は既定のGPU groupで同期するため、CPU環境がGPU版PyTorchへ切り替わる場合があります。
 
@@ -319,7 +324,7 @@ componentごとの入力との照合は[review UI](../../src/tennis_scene/visual
 
 ## クリーン導入の再検証
 
-[scripts/prepare_clean_install.py](../../scripts/prepare_clean_install.py)は、独立したclone・venv・cacheで同じscene bootstrapを実行します。手順、ログ、検証済みのコピー記録、preflight結果、使用容量を`preparation.json`へ記録します。
+[scripts/prepare_clean_install.py](../../scripts/prepare_clean_install.py)は、独立したclone・venv・cacheで同じscene bootstrapを実行します。手順、エンジン準備のログ、検証済みのコピー記録、preflight結果、使用容量を`preparation.json`へ記録します。
 
 ```bash
 python3 scripts/prepare_clean_install.py \
@@ -331,7 +336,7 @@ python3 scripts/prepare_clean_install.py \
 
 未公開branchを試す場合は`--repository /absolute/path/to/worktree`とそのcommitを指定できます。
 `git clone --no-local`を使い、git objectも元checkoutと共有しません。既存workspaceは拒否します。
-準備が成功すると`ready_for_gpu`になり、**推論の実行前で停止**します。
+エンジンの作成・検査とpreflightが成功すると`ready_for_gpu`になり、**シーン再構成の前で停止**します。
 生成された`run_pipeline.sh`を親がtraining queueへ投入し、完了後に`visualize.sh`を実行します。
 GPUの所要時間・ピークVRAM・scene検査・動画確認は、その後の実行記録へ追記してください。
 

@@ -75,7 +75,7 @@ def _backend_config(
     engines = tuple(
         require_absolute_path(path, name=f"{model} engine")
         if resolver is None
-        else resolver.resolve(PathRole.ARTIFACT, path)
+        else resolver.resolve(PathRole.CHECKPOINT, path)
         for path in roots
     )
     if len(set(engines)) != len(engines):
@@ -445,6 +445,8 @@ class SubmoduleRuntimeConfig:
         return bool(
             self.dino_detector.engines or self.vitpose.engines or self.hmr2.backend.engines
             or self.clip_reid.backend.engines or self.gvhmr.backend.engines
+            or (self.rfdetr_l and self.rfdetr_l.engines)
+            or (self.rtmpose_x and self.rtmpose_x.engines)
         )
 
     @classmethod
