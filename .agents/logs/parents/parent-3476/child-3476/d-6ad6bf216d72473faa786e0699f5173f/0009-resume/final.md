@@ -1,0 +1,5 @@
+独立 clone に lockfile どおり195パッケージを導入し、PyTorch 2.15.0+cu132 と TensorRT 10.14.1.48.post1 の import を確認しました。`scene` 導入と5モデルのエンジン作成を共有GPUキューで再開しました。[PR #4328](https://github.com/Motoki0705/tennis-lab/pull/4328)
+
+回帰テストは181件が合格しました。失敗した共有コート CLI の2件は、現行の `match_id` を使うようテストを修正し、再実行で両方合格しました。作業版 `622cdb142` は pre-commit を通過しています。push 前規約テストは SQLAlchemy 不足で停止しました。作業用の依存環境で import は確認済みで、規約テストの再実行が残っています。
+
+PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"queue","job_ids":["0-8202917013109882813_2026-12-12T13-43-06-890117186Z_3735711_i3476-tensorrt-scene-bootstrap.job"]},"pr":4328,"head":"3e7e5843aa4c6987bd2ac78e9419887875d6c077","verification":[{"status":"passed","summary":"独立環境にlockfileの195パッケージを導入し固定版TensorRTをimport"},{"status":"passed","summary":"回帰テスト181件に合格。共有コートCLIの2件は622cdb142で修正し再実行に合格"},{"status":"failed","summary":"push前規約テストはSQLAlchemy不足で収集中に停止。固定版のimportを確認し、規約テスト再実行が残る"}]}

@@ -92,6 +92,8 @@ def require_supported(plan: CampaignPlan) -> None:
     if plan.phase != "production" or len(plan.tasks) != 1:
         raise ValueError("production workflow currently requires one ball task")
     task = plan.tasks[0]
+    if task.learning is not None:
+        raise ValueError("production ball annotation ends at publication")
     if task.task != "ball" or [
         (p.product, p.dataset_task, p.component) for p in task.products
     ] != [("frames", "ball_detection", "frames")]:

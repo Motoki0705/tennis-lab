@@ -221,6 +221,27 @@ def test_review_resume_preserves_choice_and_rejects_policy_change_before_launch(
     assert len((h.root / "invocations.jsonl").read_text().splitlines()) == 2
 
 
+def test_repository_review_defaults_and_saved_sol_session(tmp_path: Path) -> None:
+    h = Harness(tmp_path)
+    profile = ("--profile", "review")
+    fresh = h.run("fresh", extra=profile)
+    assert fresh.returncode == 0, fresh.stderr
+    assert h.args()[h.args().index("--model") + 1] == "gpt-6.3-astra"
+    assert 'model_reasoning_effort="max"' in h.args()
+
+    old = codex_review_config(h.root / "sol.conf")
+    initial = h.run(extra=(*profile, "--config-file", str(old)))
+    assert initial.returncode == 0, initial.stderr
+    continued = h.run(
+        "continued",
+        action="resume",
+        extra=(*profile, "--resume-from", str(h.root / "initial")),
+    )
+    assert continued.returncode == 0, continued.stderr
+    assert h.args()[h.args().index("--model") + 1] == CODEX_REVIEW_MODEL
+    assert 'model_reasoning_effort="xhigh"' in h.args()
+
+
 @pytest.mark.parametrize(
     "mode,model",
     [("select", OLD_SOL), ("select", OLD_ASTRA), ("fixed", OLD_ASTRA)],
@@ -445,12 +466,11 @@ def test_reviewer_must_match_the_frozen_selection_before_launch(
 
 
 def test_saved_codex_review_cannot_resume_under_the_claude_reviewer(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
 ) -> None:
     h = Harness(tmp_path)
     profile = ("--profile", "review")
-    codex = codex_review_config(h.root / "codex.conf")
-    initial = h.run(extra=(*profile, "--config-file", str(codex)))
+    initial = h.run(extra=profile)
     assert initial.returncode == 0, initial.stderr
     opus = switched_review_config(h.root / "opus.conf", "claude")
     proc = h.run(

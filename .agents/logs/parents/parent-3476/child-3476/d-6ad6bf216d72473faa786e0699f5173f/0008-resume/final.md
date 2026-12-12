@@ -1,0 +1,5 @@
+依存取得の再試行では OpenCV・PyTorch・主要な CUDA 依存を取得できました。TensorRT ライブラリのビルド中に終了コード143で停止したため、同じ固定版のキャッシュを使うオフラインの照合・インストールを開始しました。エンジン作成は未実行です。経過は [PR #4328](https://github.com/Motoki0705/tennis-lab/pull/4328) に記録しました。
+
+回帰テストはメモリ見積もりで起動しなかったため、pytest の並列数を4から2に下げて再登録しました。作業版 `acbcc3f5c` の push 前規約テストも独立ジョブで開始しました。
+
+PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"local","job_ids":["20261212T133605Z_88e46b948c15_i3476-tensorrt-cached-dependencies","20261212T133605Z_7f4ce3c450bb_i3476-tensorrt-regressions-n2","20261212T133605Z_e66746520fa8_i3476-tensorrt-implementation-prepush"]},"pr":4328,"head":"3e7e5843aa4c6987bd2ac78e9419887875d6c077","verification":[{"status":"failed","summary":"前回の依存取得はOpenCV・PyTorch等の取得後、TensorRTライブラリのビルド中に終了コード143で停止"},{"status":"not_run","summary":"前回の回帰テストは資源判定で起動せず、pytestの並列数を2に下げて再登録"},{"status":"not_run","summary":"5モデルのエンジン作成とclip_027のTensorRT再構成は依存準備後に実行"}]}

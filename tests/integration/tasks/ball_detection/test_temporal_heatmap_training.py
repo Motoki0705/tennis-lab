@@ -37,10 +37,10 @@ def prepared(tmp_path: Path) -> Path:
     return Path(prepare_fixture(tmp_path, native_fps="30000/1001"))
 
 
-def train(prepared: Path, output: Path, architecture: str, *, frames: int = 32, **kwargs: Any) -> dict[str, Any]:
-    options = dict(architecture=architecture, phase="pretrain" if frames == 32 else "finetune",
+def train(prepared: Path, output: Path, *, frames: int = 32, **kwargs: Any) -> dict[str, Any]:
+    options = dict(architecture="dpt", phase="pretrain" if frames == 32 else "finetune",
                    manifest=prepared / f"train_T{frames}.json", evaluation_manifest=prepared / f"evaluation_T{frames}.json",
-                   model_config=small_model(architecture, frames=frames), output=output,
+                   model_config=small_model("dpt", frames=frames), output=output,
                    budget=update_budget(), runtime=CoordinateRuntime(cpu_threads=1), device=torch.device("cpu"),
                    augmentation=None, distance_px=20.)
     options.update(kwargs)
@@ -68,12 +68,12 @@ def test_persistence_failure_stops_at_the_completed_checkpoint(prepared: Path, t
             raise ConnectionError("Injected Drive connection failure")
 
     with pytest.raises(ConnectionError, match="Injected Drive"):
-        train(prepared, output, "hybrid", persist=persist)
+        train(prepared, output, persist=persist)
     assert stages == ["initialized", "checkpoint"]
     assert [r["update"] for r in logs(output)] == [1]
     assert not (output / "COMPLETED.json").exists()
     assert not (output / "STOPPED.json").exists()
-    train(prepared, output, "hybrid", resume=output / "checkpoint-update-00000001.pt")
+    train(prepared, output, resume=output / "checkpoint-update-00000001.pt")
     assert [r["update"] for r in logs(output)] == [1, 2, 3]
 
 
@@ -96,17 +96,16 @@ def assert_state_equal(first: Any, second: Any) -> None:
         assert first == second
 
 
-@pytest.mark.parametrize("architecture", ["dpt", "hybrid"])
-def test_pretrain32_full_state_finetune64_and_fixed_test_evaluation(prepared: Path, tmp_path: Path, architecture: str) -> None:
+def test_pretrain32_full_state_finetune64_and_fixed_test_evaluation(prepared: Path, tmp_path: Path) -> None:
     pre, post = tmp_path / "pre", tmp_path / "post"
-    assert train(prepared, pre, architecture)["complete"]
+    assert train(prepared, pre)["complete"]
     parent = pre / "weights-update-00000003.pt"
     model, receipt = initialize_finetuning(parent, expected_sha256=dual_sha256(parent), parent_update=3,
-                                         config=small_model(architecture, frames=64))
+                                         config=small_model("dpt", frames=64))
     original = restore_heatmap_model(torch.load(parent, weights_only=True))
     assert_state_equal(original.state_dict(), model.state_dict())
     assert receipt["saved_frames"] == 32 and receipt["target_frames"] == 64
-    assert train(prepared, post, architecture, frames=64, initial_artifact=parent,
+    assert train(prepared, post, frames=64, initial_artifact=parent,
                  initial_artifact_sha256=dual_sha256(parent), parent_update=3)["complete"]
     saved = checkpoint(post)
     assert saved["updates_completed"] == 3 and saved["sample_position"] == 6
@@ -150,7 +149,7 @@ def test_pretrain32_full_state_finetune64_and_fixed_test_evaluation(prepared: Pa
         evaluate_temporal_heatmap(model, prepared / "evaluation_T64.json", split="test", runtime=CoordinateRuntime(),
             device=torch.device("cpu"), artifact_sha256="different-checkpoint", distance_px=20., calibration_report=val)
     with pytest.raises(ValueError, match="Resume recipe changed"):
-        train(prepared, post, architecture, frames=128, resume=post / "checkpoint-update-00000003.pt")
+        train(prepared, post, frames=128, resume=post / "checkpoint-update-00000003.pt")
     store = BallFrameStore(Path(val["snapshot"]["directory"]))
     shard = store.image_path(store.clip_by_id("tracknet/val/dense"))
     payload = bytearray(shard.read_bytes())
@@ -162,12 +161,13 @@ def test_pretrain32_full_state_finetune64_and_fixed_test_evaluation(prepared: Pa
             clip_id="tracknet/val/dense", start=0, stop=8, output=tmp_path / "changed-rgb.mp4")
 
 
-def test_both_architectures_share_pack_draws_augmentation_and_input_budget(prepared: Path, tmp_path: Path) -> None:
+def test_microbatching_preserves_pack_draws_augmentation_and_input_budget(prepared: Path, tmp_path: Path) -> None:
     augmentation = AugmentationConfig.load(Path("src/tasks/ball_detection/configs/augmentation/mdd_posttraining.yaml").resolve())
     augmentation = replace(augmentation, camera_probability=1., occlusion_probability=0.)
-    outputs = [tmp_path / "dpt", tmp_path / "hybrid"]
-    for architecture, output in zip(("dpt", "hybrid"), outputs, strict=True):
-        train(prepared, output, architecture, budget=update_budget(input_frames=256), augmentation=augmentation)
+    outputs = [tmp_path / "microbatch-1", tmp_path / "microbatch-2"]
+    for microbatch, output in enumerate(outputs, 1):
+        budget = update_budget(input_frames=256, microbatch_windows=microbatch)
+        train(prepared, output, budget=budget, augmentation=augmentation)
     keys = ("update", "pack_ids", "pack_indices", "sample_position", "input_frames", "cumulative_input_frames",
             "valid_teachers", "teachers_by_kind", "original_teachers_by_kind", "augmentation_sha256", "learning_rate")
     for first, second in zip(logs(outputs[0]), logs(outputs[1]), strict=True):
@@ -176,17 +176,17 @@ def test_both_architectures_share_pack_draws_augmentation_and_input_budget(prepa
         assert first["valid_teachers"] == sum(first["teachers_by_kind"][k] for k in ("observed", "reviewed_empty", "out_of_frame"))
 
 
-@pytest.mark.parametrize("architecture", ["dpt", "hybrid"])
-def test_resume_matches_uninterrupted_weights_optimizer_schedule_rng_and_pack_position(prepared: Path, tmp_path: Path, architecture: str) -> None:
+@pytest.mark.parametrize("workers", [0, 1])
+def test_resume_matches_uninterrupted_weights_optimizer_schedule_rng_and_pack_position(prepared: Path, tmp_path: Path, workers: int) -> None:
     uninterrupted, interrupted = tmp_path / "continuous", tmp_path / "resumed"
-    runtime = CoordinateRuntime(cpu_threads=1, num_workers=int(architecture == "hybrid"), prefetch_factor=2)
-    train(prepared, uninterrupted, architecture, runtime=runtime)
-    stopped = train(prepared, interrupted, architecture, runtime=runtime, stop_after_update=1)
+    runtime = CoordinateRuntime(cpu_threads=1, num_workers=workers, prefetch_factor=2)
+    train(prepared, uninterrupted, runtime=runtime)
+    stopped = train(prepared, interrupted, runtime=runtime, stop_after_update=1)
     assert stopped["updates_completed"] == 1 and not stopped["complete"]
     # Simulate an interruption after logging an update but before checkpoint publication.
     with (interrupted / "train.jsonl").open("ab") as stream:
         stream.write(b'{"update":2,"uncommitted":true}\ntruncated')
-    train(prepared, interrupted, architecture, runtime=runtime, resume=interrupted / "checkpoint-update-00000001.pt")
+    train(prepared, interrupted, runtime=runtime, resume=interrupted / "checkpoint-update-00000001.pt")
     first, second = checkpoint(uninterrupted), checkpoint(interrupted)
     for key in ("model_artifact", "optimizer", "schedule", "rng", "updates_completed", "sample_position"):
         assert_state_equal(first[key], second[key])
@@ -195,18 +195,18 @@ def test_resume_matches_uninterrupted_weights_optimizer_schedule_rng_and_pack_po
             assert a[key] == b[key], key
     assert (interrupted / "COMPLETED.json").is_file()
     with pytest.raises(ValueError, match="latest committed checkpoint"):
-        train(prepared, interrupted, architecture, runtime=runtime, resume=interrupted / "checkpoint-update-00000001.pt")
+        train(prepared, interrupted, runtime=runtime, resume=interrupted / "checkpoint-update-00000001.pt")
     content = (interrupted / "train.jsonl").read_bytes()
     (interrupted / "train.jsonl").write_bytes(b"X" + content[1:])
     with pytest.raises(ValueError, match="Committed train log changed"):
-        train(prepared, interrupted, architecture, runtime=runtime, resume=interrupted / "checkpoint-update-00000003.pt")
+        train(prepared, interrupted, runtime=runtime, resume=interrupted / "checkpoint-update-00000003.pt")
 
 
 def test_pretraining_cannot_change_t_and_finetuning_needs_explicit_parent(prepared: Path, tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="T=32"):
-        train(prepared, tmp_path / "bad", "dpt", frames=64, phase="pretrain")
+        train(prepared, tmp_path / "bad", frames=64, phase="pretrain")
     with pytest.raises(ValueError, match="initial temporal model artifact"):
-        train(prepared, tmp_path / "bad", "dpt", frames=64)
+        train(prepared, tmp_path / "bad", frames=64)
     assert not (tmp_path / "bad").exists()
 
 
@@ -216,7 +216,7 @@ def test_train_and_validation_must_pin_the_same_rgb_contents(prepared: Path, tmp
     changed = tmp_path / "changed-evaluation.json"
     changed.write_text(json.dumps(raw))
     with pytest.raises(ValueError, match="RGB shard identities differ"):
-        train(prepared, tmp_path / "bad-rgb", "dpt", evaluation_manifest=changed)
+        train(prepared, tmp_path / "bad-rgb", evaluation_manifest=changed)
     assert not (tmp_path / "bad-rgb").exists()
 
 
@@ -228,7 +228,7 @@ def test_update_observer_waits_outside_timing_without_changing_scientific_state(
     from src.tasks.ball_detection.training.temporal import runner
 
     reference, observed, interrupted = (tmp_path / name for name in ('reference', 'observed', 'interrupted'))
-    train(prepared, reference, 'hybrid')
+    train(prepared, reference)
     original_counter = runner.time.perf_counter
     clock = SimpleNamespace(wait_seconds=0.)
     monkeypatch.setattr(runner, 'time', SimpleNamespace(perf_counter=lambda: original_counter() + clock.wait_seconds))
@@ -249,7 +249,7 @@ def test_update_observer_waits_outside_timing_without_changing_scientific_state(
             return dict(process_tree_rss_bytes=123456, ram_wait_seconds=3600.)
 
     observer = Observer(observed)
-    train(prepared, observed, 'hybrid', update_observer=observer)
+    train(prepared, observed, update_observer=observer)
     assert observer.updates == [1, 2, 3]
     first, second = checkpoint(reference), checkpoint(observed)
     for key in ('optimizer', 'optimizer_parameter_names', 'rng', 'schedule', 'sample_position', 'updates_completed'):
@@ -260,7 +260,7 @@ def test_update_observer_waits_outside_timing_without_changing_scientific_state(
     assert all(row['resources']['process_tree_rss_bytes'] == 123456 and 0 < row['seconds'] < 100
                for row in logs(observed))
     with pytest.raises(MemoryError, match='Admission test interruption'):
-        train(prepared, interrupted, 'hybrid', update_observer=Observer(interrupted, fail_at=2))
+        train(prepared, interrupted, update_observer=Observer(interrupted, fail_at=2))
     assert [row['update'] for row in logs(interrupted)] == [1]
     assert checkpoint(interrupted)['updates_completed'] == 1
     assert not (interrupted / 'COMPLETED.json').exists()

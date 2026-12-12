@@ -13,7 +13,6 @@ from src.tasks.ball_detection.models.mdd import (
     MDDQueryDetector,
 )
 from src.tasks.ball_detection.models.mdd.attention import QueryFusionBlock
-from src.tasks.ball_detection.training.coordinates.objective import coordinate_loss
 from src.utils.paths import PROJECT_ROOT
 
 
@@ -32,7 +31,7 @@ def test_query_only_trains_without_pose_or_patch_update_parameters(method: str) 
     valid = torch.ones(1, 32, dtype=torch.bool)
     valid[:, 5:10] = False
     target[~valid] = float("nan")
-    loss = coordinate_loss(prediction, target, valid)
+    loss = torch.nn.functional.smooth_l1_loss(prediction[valid], target[valid])
     loss.backward()
     assert prediction.shape == (1, 32, 2)
     assert torch.isfinite(prediction).all() and torch.isfinite(loss)

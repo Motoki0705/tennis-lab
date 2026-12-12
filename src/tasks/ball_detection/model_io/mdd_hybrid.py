@@ -110,7 +110,7 @@ def build_mdd_hybrid_detector(config: MDDHybridConfig, *, presence_threshold: fl
 
 def load_mdd_hybrid_detector(path: Path) -> BoundModelIO[MDDQueryInput, MDDHybridOutput, BallHybridPrediction]:
     """Load an adopted checkpoint without ancestor files; use its explicit threshold."""
-    from src.tasks.ball_detection.checkpoints.hybrid_training import (
+    from src.tasks.ball_detection.checkpoints.hybrid import (
         restore_hybrid_model,
     )
 

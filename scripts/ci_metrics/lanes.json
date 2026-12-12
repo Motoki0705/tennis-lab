@@ -105,29 +105,13 @@
     {
       "id": "ball-learning",
       "files": [
-        "tests/e2e/ball_detection/test_mdd_training_cli.py",
-        "tests/integration/tasks/ball_detection/test_annotation_cohorts.py",
-        "tests/integration/tasks/ball_detection/test_annotation_learning.py",
-        "tests/integration/tasks/ball_detection/test_coordinate_training.py",
         "tests/integration/tasks/ball_detection/test_dataset_statistics.py",
-        "tests/integration/tasks/ball_detection/test_full_model_training.py",
         "tests/integration/tasks/ball_detection/test_holdout_benchmark.py",
-        "tests/integration/tasks/ball_detection/test_hybrid_training.py",
-        "tests/integration/tasks/ball_detection/test_mdd_posttraining.py",
-        "tests/integration/tasks/ball_detection/test_mdd_pretraining.py",
         "tests/integration/tasks/ball_detection/test_play_review.py"
       ],
       "paths": [
-        "tests/e2e/ball_detection/test_mdd_training_cli.py",
-        "tests/integration/tasks/ball_detection/test_annotation_cohorts.py",
-        "tests/integration/tasks/ball_detection/test_annotation_learning.py",
-        "tests/integration/tasks/ball_detection/test_coordinate_training.py",
         "tests/integration/tasks/ball_detection/test_dataset_statistics.py",
-        "tests/integration/tasks/ball_detection/test_full_model_training.py",
         "tests/integration/tasks/ball_detection/test_holdout_benchmark.py",
-        "tests/integration/tasks/ball_detection/test_hybrid_training.py",
-        "tests/integration/tasks/ball_detection/test_mdd_posttraining.py",
-        "tests/integration/tasks/ball_detection/test_mdd_pretraining.py",
         "tests/integration/tasks/ball_detection/test_play_review.py",
         "tests/conftest.py",
         "tests/README.md",
@@ -156,7 +140,7 @@
         "src/tasks/court_side/**",
         "tests/benchmarks/ball_detection/detection_holdout.py"
       ],
-      "reason": "Ball annotation cohorts, cumulative learning/publication, CPU training and exact MDD resume, holdout and review scenarios have domain-specific dependencies; lightweight numerical/window/heatmap contracts stay always-run (#1544).",
+      "reason": "Ball dataset statistics, holdout and review scenarios have domain-specific dependencies; lightweight numerical/window/heatmap contracts stay always-run (#1544).",
       "owner": "Motoki0705"
     },
     {
@@ -375,34 +359,6 @@
         "tests/support/tennis_scene/**"
       ],
       "reason": "Scene generation exit propagation, asset preflight and clean-install shell/path refusal use pipeline/asset/configuration authorities (#1544).",
-      "owner": "Motoki0705"
-    },
-    {
-      "id": "ball-learning-visualization",
-      "files": [
-        "tests/e2e/ball_detection/test_learning_stages_cli.py"
-      ],
-      "paths": [
-        "tests/e2e/ball_detection/test_learning_stages_cli.py",
-        "tests/conftest.py",
-        "tests/README.md",
-        "src/__init__.py",
-        "src/tasks/__init__.py",
-        "src/config.yaml",
-        "src/utils/**",
-        "src/tasks/base/**",
-        "src/submodules/**",
-        "third_party/**",
-        "src/tasks/ball_detection/**",
-        "src/tasks/annotation/**",
-        "src/tasks/player_detection/**",
-        "src/tasks/person_tracking/**",
-        "src/tasks/blcs/**",
-        "src/tennis_scene/**",
-        "tests/e2e/ball_detection/**",
-        "tests/support/tasks/ball_detection/**"
-      ],
-      "reason": "Learning-stage CLI exports video/GIF/still manifests; numerical detector and checkpoint contracts remain always-run (#1544).",
       "owner": "Motoki0705"
     },
     {

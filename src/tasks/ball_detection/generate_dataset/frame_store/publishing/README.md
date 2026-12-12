@@ -69,8 +69,7 @@ receipt_ref = BallPublisher(layout).publish(request)
 
 既存のintent・staging・rename・receipt・registryの復旧手順をそのまま通す。
 共通`PublicationReceipt.annotations`へ保存v3 revisionを記録し、旧レビュー向け`adoptions`は空にする。
-snapshotは元v3全体を内包するため学習時にlive注釈を必要とせず、来歴参照は公開保護へ登録する。
-専用学習readerと出力maskは[data README](../../../data/README.md#active_ballの学習reader)を参照。
+snapshotは元v3全体を内包し、来歴参照は公開保護へ登録する。
 
 ## 保存済みv2の移行公開
 

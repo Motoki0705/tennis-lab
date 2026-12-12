@@ -87,6 +87,7 @@ def verification(
                 observer="parent_verification" if parent_verified else "machine",
                 verifies=targets,
                 summary=f"{op.row['entrypoint']}: PRs={proof['prs']}; "
+                + (f"records={len(proof['records'])}; " if proof.get("records") else "")
                 + proof["evidence"].splitlines()[0],
                 evidence=[
                     source(
@@ -102,6 +103,15 @@ def verification(
                             "content_sha256": None,
                         }
                         for pr, head in (heads or {}).items()
+                    ],
+                    *[
+                        {
+                            "kind": "public",
+                            "url": r["url"],
+                            "revision": None,
+                            "content_sha256": r["body_sha256"],
+                        }
+                        for r in proof.get("records", [])
                     ],
                 ],
             )

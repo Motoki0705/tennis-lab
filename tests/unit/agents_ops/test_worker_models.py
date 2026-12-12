@@ -39,12 +39,13 @@ def test_implementation_choices_follow_runner_config_without_parser_defaults(
     repo_choices = settings.implementation_models(ops / "lib/agents.conf")
     assert settings.implementation_models() == ("configured-sol", *repo_choices[1:])
     assert settings.implementation_model(None) == "configured-sol"
-    assert settings.implementation_model(None, previous=OLD_SOL) == OLD_SOL
+    for saved in (OLD_SOL, "gpt-6.2-sol"):
+        assert settings.implementation_model(None, previous=saved) == saved
+        with pytest.raises(ValueError, match="continuation-only"):
+            settings.implementation_model(saved)
     for model in (OLD_ASTRA, WORKER_ALTERNATE_MODEL):
-        with pytest.raises(ValueError, match="configured Sol"):
+        with pytest.raises(ValueError, match="implementation model is not configured"):
             settings.implementation_model(None, previous=model)
-    with pytest.raises(ValueError, match="continuation-only"):
-        settings.implementation_model(OLD_SOL)
 
     cli = importlib.import_module("parent.cli_impl")
     root = cli.parser()
@@ -89,7 +90,7 @@ def test_implementation_choices_follow_runner_config_without_parser_defaults(
         config, "codex", "review", None, None, "read-only", review_selection=choice
     )["selected"] == {
         "model": REVIEW_FIXED_MODEL,
-        "effort": "xhigh",
+        "effort": "max",
         "service_tier": "default",
     }
 
@@ -126,7 +127,7 @@ def test_selectable_models_are_explicit_new_worker_choices_only(
     assert settings.implementation_model(None, previous="chosen-b") == "chosen-b"
     with pytest.raises(ValueError, match="cannot change"):
         settings.implementation_model("chosen-a", previous=WORKER_DEFAULT_MODEL)
-    with pytest.raises(ValueError, match="configured Sol"):
+    with pytest.raises(ValueError, match="implementation model is not configured"):
         settings.implementation_model("unlisted-model")
     assert settings.resolve(config, "codex", None, "chosen-a", None, "write")[
         "selected"

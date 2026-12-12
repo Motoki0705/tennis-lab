@@ -5,7 +5,6 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from src.tasks.ball_detection.training.annotation.adapter import BallLearningAdapter
 from src.tasks.base.annotation.artifacts import (
     annotation_reference,
     artifact_lock,
@@ -15,10 +14,6 @@ from src.tasks.base.annotation.artifacts import (
 )
 from src.tasks.base.annotation.contracts import ArtifactRef
 from src.tasks.base.annotation.execution.contracts import StageLaunch
-from src.tasks.base.annotation.learning.contracts import (
-    CampaignCompletion,
-    LearningIntent,
-)
 from src.tasks.base.annotation.paths import AnnotationLayout
 from src.tasks.base.annotation.plan import LocalAnnotationPlan, references
 from src.tasks.base.annotation.workers.contracts import Launch, WorkRequest
@@ -35,7 +30,6 @@ from .contracts import (
     RecoveryReceipt,
     ReopenScreening,
     ResumeWorkers,
-    RetryLearning,
     RetryWorker,
 )
 
@@ -472,26 +466,6 @@ def recover(
                 raise ValueError("review cannot be continued: " + detail)
             production.pool.authorize_retry(
                 request, after_attempt=operation.after_attempt, reason=data.reason
-            )
-        elif isinstance(operation, RetryLearning):
-            if isinstance(controller, LocalAnnotationController):
-                raise ValueError("local annotation has no learning stage")
-            production = controller.production
-            if production is None:
-                raise ValueError("learning recovery requires a production workflow")
-            intent = read_document(layout, operation.intent, LearningIntent)
-            completion = read_document(layout, intent.completion, CampaignCompletion)
-            if completion.plan != data.plan or intent.task != "ball":
-                raise ValueError("learning recovery belongs to another campaign/task")
-            stage_request = production.learning.retry(
-                operation.intent,
-                BallLearningAdapter(),
-                operation.stage,
-                reason=data.reason,
-                resume_checkpoint=operation.resume_checkpoint,
-            )
-            result = RecoveryReceipt(
-                request=request_ref, learning_request=stage_request
             )
         reference: ArtifactRef = write_document(
             layout, directory / "result.json", result

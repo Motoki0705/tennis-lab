@@ -343,8 +343,7 @@ def validate_model(
     name = typed(model, "name", str, path="model")
     if name != "conv_next_unet":
         raise SemanticConfigurationError(
-            f"model.name: unsupported heatmap model {name!r}; use conv_next_unet. "
-            "MDD+pose coordinate models use the typed mdd_pose entrypoint."
+            f"model.name: unsupported heatmap model {name!r}; use conv_next_unet."
         )
     model = exact_mapping(model, path="model", required=_COMMON_MODEL | {
         "dims", "depth", "drop_path_prob", "mdd_a", "mdd_b",

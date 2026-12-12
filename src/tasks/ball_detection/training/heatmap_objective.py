@@ -1,4 +1,4 @@
-"""Gaussian targets and spatial-mean focal BCE shared by DPT and hybrid."""
+"""Gaussian targets and spatial-mean focal BCE for temporal heatmaps."""
 
 from __future__ import annotations
 

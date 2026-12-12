@@ -92,7 +92,7 @@ def main() -> None:
         description="Shared-pack temporal heatmap or direct-coordinate sequential training"
     )
     parser.add_argument(
-        "--architecture", choices=("dpt", "hybrid", "query"), required=True
+        "--architecture", choices=("dpt", "query"), required=True
     )
     parser.add_argument("--phase", choices=("pretrain", "finetune"), required=True)
     for name in ("manifest", "evaluation-manifest", "model-config", "output"):
