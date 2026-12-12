@@ -24,6 +24,8 @@ registrations:
 reading:
 - status: unverified
   author: ai
+- status: read
+  author: user
 adoptions:
   event_vlm:
   - author: ai
