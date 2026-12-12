@@ -8,6 +8,7 @@ from dataclasses import dataclass
 
 from src.tennis_scene.analytics.input_policy import match_scoring_rules
 from src.tennis_scene.analytics.statistics_attribution import Row, only_known
+from src.tennis_scene.analytics.statistics_estimates import EstimatedInput
 from src.tennis_scene.analytics.statistics_inputs import CanonicalPoint
 from src.tennis_scene.human_annotation.project import count_from_dict
 from src.utils.tennis_rules import ScoringRules
@@ -31,6 +32,17 @@ def single_server_player(players: Iterable[str | None]) -> str | None:
     """Every applicable point or transition must identify the same server."""
     candidates = set(players)
     return next(iter(candidates)) if len(candidates) == 1 else None
+
+
+def opening_server(point: CanonicalPoint) -> tuple[str | None, tuple[EstimatedInput, ...]]:
+    player, _ = point.server_identity
+    if player is None or point.id is None:
+        return None, ()
+    return player, (
+        *point.identity_inputs("server_estimates"),
+        EstimatedInput("points", point.id, "game_server_player", GAME_SERVER_PLAYER_UNRESOLVED,
+                       "first_point_server", player),
+    )
 
 
 @dataclass(frozen=True)

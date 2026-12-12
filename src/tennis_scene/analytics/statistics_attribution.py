@@ -5,10 +5,13 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
-from typing import Any, Protocol, TypeVar
+from typing import TYPE_CHECKING, Any, Protocol, TypeVar
 
 from src.tennis_scene.analytics.identity.pairs import active_pair_assignments
 from src.utils.tennis_scoring import Side, other_side
+
+if TYPE_CHECKING:
+    from src.tennis_scene.analytics.statistics_estimates import EstimatedInput
 
 Row = dict[str, Any]
 Tables = Mapping[str, list[Row]]
@@ -47,6 +50,16 @@ class Attribution:
     player_missing_reason: str | None = None
     pair_missing_reason: str | None = None
     team_missing_reason: str | None = None
+    player_estimates: tuple[EstimatedInput, ...] = ()
+    pair_estimates: tuple[EstimatedInput, ...] = ()
+    team_estimates: tuple[EstimatedInput, ...] = ()
+
+    def estimates_for(self, subject: str) -> tuple[EstimatedInput, ...]:
+        if subject == "player":
+            return self.player_estimates
+        if subject == "pair":
+            return self.pair_estimates
+        return self.team_estimates
 
 
 @dataclass(frozen=True)
@@ -128,7 +141,7 @@ class AttributionReader:
                 f"Statistics require one {column}, found {sorted(versions)}"
             )
 
-    def shot(self, event: Row, teams: Mapping[str, Side] | None = None) -> Attribution:
+    def _attribution(self, event: Row) -> Attribution:
         row = self.attributions.get(event["id"])
         if row is None:
             return Attribution(
@@ -136,7 +149,7 @@ class AttributionReader:
                 pair_missing_reason=_MISSING_ATTRIBUTION,
                 team_missing_reason=_MISSING_ATTRIBUTION,
             )
-        attribution = Attribution(
+        return Attribution(
             team=row["scoring_team"],
             pair=row["pair_key"],
             player=row["global_player_id"],
@@ -153,6 +166,9 @@ class AttributionReader:
             pair_missing_reason=row["pair_missing_reason"],
             team_missing_reason=row["scoring_team_missing_reason"],
         )
+
+    def shot(self, event: Row, teams: Mapping[str, Side] | None = None) -> Attribution:
+        attribution = self._attribution(event)
         if teams is None:
             return attribution
         team = teams.get(attribution.pair) if attribution.pair is not None else None
