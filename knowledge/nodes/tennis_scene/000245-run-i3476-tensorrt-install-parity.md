@@ -54,7 +54,7 @@ tags: []
 
 照合は `clip_027` の4カメラからフレーム0、60、120、180、234を選び、同じ入力でPyTorch FP32とTensorRT FP16を比べた。RF-DETR-Lは20画像で138枠すべてが対応し、欠落・追加は各0だった。枠の座標差P95は0.401 px、スコア差P95は0.00310。IoU P05は0.96425で共通基準の0.98に届かず、照合コマンドが終了コード1を返した。先行試験のIoU P05は0.96201だった。 [検出の先行試験](../player_detection/000009-run-meiji-rfdetr-large-accuracy.md)
 
-親は #3476 の受入照合で、RF-DETR-L の共通基準未達を記録した上で既定への採用を進めると判断した。先行試験では疑似GTの選手枠に対する Recall@0.50 の差が、PyTorch FP32・FP16 と TensorRT FP16 の間で0.012ポイント以内だった。人間はその結果を含む比較をもとに TensorRT FP16 を選んだ。今回も全138枠が対応し、座標差とスコア差が小さかった。後段への影響は固定7本で比較する。 [採用時の合意](https://github.com/Motoki0705/tennis-lab/issues/4324#issuecomment-7649817306) · [先行試験の採点結果](../player_detection/000009-run-meiji-rfdetr-large-accuracy.md)
+親は #3476 の受入照合で、RF-DETR-L の共通基準未達を記録した上で既定への採用を進めると判断した。先行試験では疑似GTの選手枠に対する Recall@0.50 の差が、PyTorch FP32・FP16 と TensorRT FP16 の間で0.012ポイント以内だった。人間はその結果を含む比較をもとに TensorRT FP16 を選んだ。今回も全138枠が対応し、座標差とスコア差が小さかった。後段への影響は未確認。 [採用時の合意](https://github.com/Motoki0705/tennis-lab/issues/4324#issuecomment-7649817306) · [先行試験の採点結果](../player_detection/000009-run-meiji-rfdetr-large-accuracy.md)
 
 RTMPose-Xは同じPyTorch検出枠から得た80 cropの1,360関節で基準内だった。座標差P95は0.290 px、最大1.389 px、confidence差P95は0.00448。人物モデルの下流への影響と固定7本の速度は未確認。 [出力照合の指標と基準](../../runs/run-i3476-tensorrt-install-parity/parity-metrics.json)
 

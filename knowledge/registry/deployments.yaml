@@ -72,6 +72,7 @@ deployments:
   source: LICENSES.md
   evidence:
   - run-i3476-installed-engine-parity
+  - run-i3476-r2-gvhmr-profile
   papers:
   - paper-2024-gvhmr
   note: 標準のTensorRT FP16は導入先で作成したエンジンを使う。

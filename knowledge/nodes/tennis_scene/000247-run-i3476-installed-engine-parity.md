@@ -78,4 +78,4 @@ i2363 と今回の `model.onnx` を末尾までバイト比較した。3モデ�
 bash knowledge/runs/run-i3476-installed-engine-parity/repro.sh "$scene_dir" "$new_metrics_json" "$scene_python"
 ```
 
-固定7本の速度と後段品質の確認は残作業。
+標準GVHMRのプロファイルは、後続の修正で2,048サンプルまで拡張した。E2Eの速度と後段の品質は未確認。 [標準GVHMRの境界と出力の照合](000248-run-i3476-r2-gvhmr-profile.md)

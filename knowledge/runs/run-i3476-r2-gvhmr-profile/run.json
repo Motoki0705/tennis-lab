@@ -1,0 +1,16 @@
+{
+  "run_id": "0-8202906857258989820_2026-12-12T16-32-22-741010179Z_2097695_i3476-r2-gvhmr-profile",
+  "name": "i3476-r2-gvhmr-profile",
+  "command": "test \"$(git rev-parse HEAD)\" = 0cf2e2397e0b0576e587f6ddeab9256882abed69 && sha256sum --check /mnt/wsl/tennis-data/home/kamimura/projects/tennis-lab/.worktree-outputs/parent-3476-issue-3476-primary/i3476-r2-gvhmr-profile/SHA256SUMS && timeout --kill-after=20s 1200s bash /mnt/wsl/tennis-data/home/kamimura/projects/tennis-lab/.worktree-outputs/parent-3476-issue-3476-primary/i3476-r2-gvhmr-profile/repro.sh /mnt/wsl/tennis-data/home/kamimura/projects/tennis-lab/.worktree-outputs/parent-3476-issue-3476-primary/i3476-clip027-tensorrt/data/tennis_multiview/matches/match_001/clips/clip_027/scene /mnt/wsl/tennis-data/home/kamimura/projects/tennis-lab/.worktree-outputs/parent-3476-issue-3476-primary/i3476-r2-gvhmr-profile/metrics.json /mnt/wsl/tennis-data/home/kamimura/projects/tennis-lab/.worktree-outputs/parent-3476-issue-3476-primary/i3476-tensorrt-install/repo/.venv/bin/python",
+  "provider": "codex",
+  "session": "01a263e9-f697-7f50-bd8e-639c283f4a29",
+  "issue": "3476",
+  "resource": "all",
+  "logical_gpu_slot": "all",
+  "commit": "0cf2e2397e0b0576e587f6ddeab9256882abed69",
+  "branch": "codex/parent-3476-issue-3476-primary",
+  "remote": "git@github.com:Motoki0705/tennis-lab.git",
+  "cwd": "/home/kamimura/projects/tennis-lab/.claude/worktrees/parent-3476-issue-3476-primary",
+  "repo_root": "/home/kamimura/projects/tennis-lab/.claude/worktrees/parent-3476-issue-3476-primary",
+  "captured_at": "2026-12-13T01:32:23+09:00"
+}
