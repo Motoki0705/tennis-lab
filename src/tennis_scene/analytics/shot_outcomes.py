@@ -31,6 +31,7 @@ if TYPE_CHECKING:
 ShotOutcomeResult = Literal["legal", "net_error", "out_long", "out_wide", "out_both"]
 ShotOutcomeKind = Literal["confirmed", "reference", "unavailable"]
 LandingResult = Literal["in", "out_long", "out_wide", "out_both"]
+GEOMETRY_OUTCOME_CONFLICT = "geometry_conflicts_with_shot_outcome"
 
 
 @dataclass(frozen=True)
@@ -58,8 +59,10 @@ class PracticalLanding:
 
 def practical_landing(shot: Contact, reading: StatisticsReading | None) -> PracticalLanding | None:
     """Read the ledger's call for the bounce that belongs to this contact."""
-    row = shot.geometry
+    row = shot.landing_geometry
     if reading is None or row is None or not shot.geometry_line_call_allowed or shot.eligibility_reason:
+        return None
+    if row.get("landing_missing_reason") == "no_active_ball":
         return None
     admitted = reading.admission(FactKind.LANDING_RESULT, "shot_geometry_features", row["id"])
     if admitted is None:
@@ -165,9 +168,7 @@ def shot_analysis_outcome(shot: Contact) -> ShotOutcome:
     if geometry is not None and hold is None and route not in policy.independent:
         candidate = "legal" if geometry.result == "in" else geometry.result
         if result is not None and candidate != result:
-            return ShotOutcome(
-                None, "unavailable", None, "geometry_conflicts_with_shot_outcome"
-            )
+            return ShotOutcome(None, "unavailable", None, GEOMETRY_OUTCOME_CONFLICT)
         return ShotOutcome(
             cast(ShotOutcomeResult, candidate),
             "reference",

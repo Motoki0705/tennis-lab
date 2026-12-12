@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 
 from src.tennis_scene.analytics.geometry import (
     analysis_xyz,
@@ -11,18 +11,95 @@ from src.tennis_scene.analytics.geometry import (
     landing_line_call,
 )
 from src.tennis_scene.analytics.profiles import CourtNetProfile
+from src.tennis_scene.analytics.shot_outcomes import GEOMETRY_OUTCOME_CONFLICT
 from src.tennis_scene.analytics.statistics_attribution import Row
 from src.tennis_scene.analytics.statistics_confirmation import ConfirmationRoute
 from src.tennis_scene.analytics.statistics_estimates import (
     EstimatedInput,
     contact_estimates,
+    inactive_support,
 )
-from src.tennis_scene.analytics.statistics_line_calls import geometry_line_evidence
+from src.tennis_scene.analytics.statistics_geometry import (
+    GeometryInputs,
+    estimate_geometry,
+)
+from src.tennis_scene.analytics.statistics_line_calls import (
+    GeometryLineCall,
+    geometry_line_evidence,
+)
 from src.tennis_scene.analytics.statistics_outcomes import (
+    OUT_CAUSES,
     SHOT_FAILURES,
     PointFacts,
     ShotFacts,
+    opposite_sides,
 )
+
+
+@dataclass
+class PlayGeometry:
+    """Use the same active landings for point decisions and individual contacts."""
+
+    rows: dict[int, Row] = field(default_factory=dict)
+    inputs: dict[int, GeometryInputs] = field(default_factory=dict)
+    recovered: set[int] = field(default_factory=set)
+
+    @classmethod
+    def bind(
+        cls, events: Sequence[Row], clips: dict[int, Row], geometry: dict[int, Row],
+        profiles: dict[int, CourtNetProfile],
+    ) -> PlayGeometry:
+        result = cls()
+        for event in events:
+            key = event["id"]
+            if key not in geometry:
+                continue
+            original = geometry[key]
+            row, inputs = estimate_geometry(
+                original, profiles.get(original.get("profile_id")), outside_play=clips[event["clip_id"]]["outside_play"],
+            )
+            result.rows[key], result.inputs[key] = row, inputs
+            if row["landing_source_kind"] == "estimated" and "landing" in inputs:
+                result.recovered.add(row["id"])
+        return result
+
+    def line(self, shot: ShotFacts) -> GeometryLineCall | None:
+        return geometry_line_evidence([shot], self.rows, recovered=self.recovered)[0]
+
+    def support(self, shot: ShotFacts, field_name: str) -> tuple[EstimatedInput, ...]:
+        evidence: tuple[EstimatedInput, ...] = self.inputs.get(shot.id, {}).get(field_name, ())
+        return evidence
+
+    def prefer_reply(self, group: list[ShotFacts]) -> list[ShotFacts]:
+        """An opposing reply resolves a disputed result but cannot locate the landing."""
+        active = [view for view in group if view.excluded is None and view.context_hold is None]
+        replies = {
+            view.id for view in active if view.opponent_reply
+            and view.immediate_route == ConfirmationRoute.CONTINUED_PLAY and view.immediate == "legal"
+        }
+        if not replies or any(view.immediate not in (None, "legal") for view in active):
+            return group
+        call, _ = geometry_line_evidence(active, self.rows, recovered=self.recovered)
+        if call is None or call.result not in OUT_CAUSES:
+            return group
+        support = tuple(
+            item for view in active
+            if view.id in self.rows and self.rows[view.id]["id"] in call.shot_geometry_ids
+            for item in self.support(view, "line")
+        )
+        result = []
+        for view in group:
+            if view.id in replies:
+                estimate = EstimatedInput(
+                    "ball_events", view.id, "landing_call", GEOMETRY_OUTCOME_CONFLICT,
+                    "prefer_opponent_reply", "in",
+                )
+                view = replace(
+                    view, immediate_route=ConfirmationRoute.ESTIMATED_REPLY,
+                    immediate_estimates=(*view.immediate_estimates, *support, estimate),
+                )
+            result.append(view)
+        return result
 
 
 def _adopted_bounce(
@@ -68,7 +145,7 @@ def _adopted_bounce(
 
 
 def _serve(
-    shot: ShotFacts, ordinal: int, geometry: dict[int, Row],
+    shot: ShotFacts, ordinal: int, geometry: PlayGeometry,
     point: PointFacts, events: Sequence[Row], profiles: dict[int, CourtNetProfile],
 ) -> ShotFacts:
     attempt = shot.attempt
@@ -83,14 +160,14 @@ def _serve(
         shot = replace(shot, attempt=attempt, number_estimates=(number,))
     if shot.immediate is not None:
         return shot
-    call, _ = geometry_line_evidence([shot], geometry)
+    call = geometry.line(shot)
     evidence: tuple[int, ...] = ()
-    support: tuple[EstimatedInput, ...] = ()
+    support = geometry.support(shot, "line")
     rule = "service_box_geometry"
     if call is not None:
         line = call.result
     else:
-        row = geometry.get(shot.id)
+        row = geometry.rows.get(shot.id)
         if row is None or row["landing_missing_reason"] != "bounce_outside_point":
             return shot
         alternative = _adopted_bounce(shot, point, events, row, profiles)
@@ -100,10 +177,14 @@ def _serve(
         evidence = (bounce["id"],)
         x, y, _ = sample["xyz_m"]
         shot = replace(shot, adopted_bounce_xy=(x, y))
-        support = (EstimatedInput(
-            "clips", point.clip["id"], f"adopted_bounce_positions/{bounce['source_event_id']}",
-            "bounce_outside_point", "first_adopted_bounce", sample,
-        ),)
+        support = (
+            *geometry.support(shot, "landing"), *geometry.support(shot, "contact_x_side"),
+            *inactive_support(point.clip, shot.event["frame"], bounce["frame"]),
+            EstimatedInput(
+                "clips", point.clip["id"], f"adopted_bounce_positions/{bounce['source_event_id']}",
+                "bounce_outside_point", "first_adopted_bounce", sample,
+            ),
+        )
         rule = "first_adopted_bounce_geometry"
     result = "in" if line == "in" else "fault"
     estimate = EstimatedInput(
@@ -119,7 +200,7 @@ def _serve(
 
 
 def _nonserve(
-    shot: ShotFacts, previous: ShotFacts | None, following: ShotFacts | None, geometry: dict[int, Row],
+    shot: ShotFacts, previous: ShotFacts | None, following: ShotFacts | None, geometry: PlayGeometry,
 ) -> ShotFacts:
     if shot.role is None:
         role = "return" if previous is not None and previous.role == "serve" else "rally"
@@ -134,24 +215,25 @@ def _nonserve(
         rule = "next_annotated_contact"
         route = ConfirmationRoute.CONTINUED_PLAY
         support = contact_estimates(following.event)
+        shot = replace(shot, opponent_reply=opposite_sides(shot, following))
         evidence: tuple[int, ...] = (following.id,)
-    elif (row := geometry.get(shot.id)) is not None and row["landing_missing_reason"] in (
+    elif (row := geometry.rows.get(shot.id)) is not None and row["landing_missing_reason"] in (
         "net_stopped", "self_court_bounce",
     ):
         stopped = row["landing_missing_reason"] == "net_stopped"
         result = "net_error" if stopped else "other"
         rule = "net_stop_failure" if stopped else "own_court_bounce_failure"
         route = ConfirmationRoute.ESTIMATED_SHOT_FAILURE
-        support = ()
+        support = geometry.support(shot, "landing")
         evidence = ()
     else:
-        call, _ = geometry_line_evidence([shot], geometry)
+        call = geometry.line(shot)
         if call is None:
             return shot
         result = "legal" if call.result == "in" else call.result
         rule = "opponent_half_geometry"
         route = ConfirmationRoute.GEOMETRY_LINE_CALL
-        support = ()
+        support = geometry.support(shot, "line")
         evidence = ()
     return replace(
         shot, immediate=result, immediate_route=route, evidence_event_ids=evidence,
@@ -163,7 +245,7 @@ def _nonserve(
 
 
 def estimate_play(
-    point: PointFacts, events: Sequence[Row], geometry: dict[int, Row], profiles: dict[int, CourtNetProfile],
+    point: PointFacts, events: Sequence[Row], geometry: PlayGeometry, profiles: dict[int, CourtNetProfile],
 ) -> PointFacts:
     """Keep confirmed decisions and all excluded rows, including service lets."""
     active = [shot for shot in point.shots if shot.excluded is None and shot.context_hold is None]

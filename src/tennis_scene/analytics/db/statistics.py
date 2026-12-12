@@ -240,11 +240,22 @@ def _fingerprint(
         for identity in payload["player_identity_maps"]:
             if "evidence_json" in identity:
                 identity["evidence_json"] = strict_identity_evidence(identity["evidence_json"])
+        # Re-ingest and geometry backfill can add samples used only by the best reading.
+        # Positioning also uses this strict projection of the input rows.
+        for clip in payload["clips"]:
+            metadata = clip.get("metadata_json")
+            if metadata is not None and "adopted_bounce_positions" in metadata:
+                clip["metadata_json"] = {k: v for k, v in metadata.items() if k != "adopted_bounce_positions"}
+        for shot in payload["shot_geometry_features"]:
+            quality = shot.get("quality_json")
+            if quality is not None and "estimation_support" in quality:
+                shot["quality_json"] = {k: v for k, v in quality.items() if k != "estimation_support"}
     if "shot_attributions" in tables:
         payload["shot_attributions"] = tables["shot_attributions"]
     fingerprint: str = json_export_sha256(
         {
             "version": version,
+            **({"geometry_estimation_version": 3} if policy.best_estimate else {}),
             **({"identity_estimates": "first_serve.v2"} if policy.best_estimate else {}),
             "input_policy": policy.to_record(),
             **({"sequence_estimation": "minimum_rejection_path.v1"}
@@ -474,6 +485,7 @@ def _contact_result(
         "estimated_inputs": estimate_records((
             *contact.estimates, *contact.role_estimates, *contact.immediate_estimates, *contact.line_estimates,
             *(item for view in contact.views for item in view.number_estimates),
+            *(item for fields in contact.geometry_inputs.values() for item in fields),
             *contact.attribution_inputs("player"), *contact.attribution_inputs("pair"), *contact.attribution_inputs("team"),
         )),
         "point_id": contact.point_id,
@@ -511,8 +523,8 @@ def _contact_result(
         "geometry_line_call_allowed": contact.geometry_line_call_allowed,
         "outcome_gt_label_ids": [ref.label_id for ref in contact.outcome_gt],
         "landing_missing_reason": (
-            contact.geometry["landing_missing_reason"]
-            if contact.geometry
+            contact.landing_geometry["landing_missing_reason"]
+            if contact.landing_geometry
             else "geometry_missing"
         ),
         "views": [
@@ -1018,14 +1030,14 @@ def generate_statistics(
         ),
         "landing_missing_by_reason": dict(
             Counter(
-                contact.geometry["landing_missing_reason"]
-                if contact.geometry
+                contact.landing_geometry["landing_missing_reason"]
+                if contact.landing_geometry
                 else "geometry_missing"
                 for contact in data.contacts
                 if contact.exclusion is None
                 and (
-                    contact.geometry is None
-                    or contact.geometry["landing_missing_reason"] is not None
+                    contact.landing_geometry is None
+                    or contact.landing_geometry["landing_missing_reason"] is not None
                 )
             )
         ),

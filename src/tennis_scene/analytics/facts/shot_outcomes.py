@@ -61,10 +61,10 @@ def project_shot_outcomes(
                         record for record in point_terminals.get(view.event["point_id"], ())
                         if record.value == terminal_value
                     )
-        if route == ConfirmationRoute.CONTINUED_PLAY:
+        if route in (ConfirmationRoute.CONTINUED_PLAY, ConfirmationRoute.ESTIMATED_REPLY):
             kind = SourceKind.CONTINUED_PLAY
         elif outcome.geometry_line_call is not None:
-            kind = SourceKind.GEOMETRY_OBSERVED
+            kind = SourceKind.GEOMETRY_ESTIMATED if shot.geometry_inputs.get("line") else SourceKind.GEOMETRY_OBSERVED
         elif route == ConfirmationRoute.GT_TERMINAL:
             kind = SourceKind.OUTCOME_GT
         elif route == ConfirmationRoute.REVIEWED_TERMINAL:

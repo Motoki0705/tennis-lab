@@ -120,6 +120,25 @@ def _bounce_positions(clip: AnnotatedClip, track: BallTrajectory) -> Row:
     }
 
 
+def _backfill_bounces(
+    connection: Connection, owner: int, match_id: int, positions: dict[str, Row],
+) -> None:
+    """Add estimate-only observations to the same verified release on re-ingest."""
+    clips = _TABLES["clips"]
+    query = select(clips.c.id, clips.c.clip_id, clips.c.metadata_json).where(
+        clips.c.owner_team_id == owner, clips.c.match_context_id == match_id,
+    ).with_for_update()
+    for row_id, clip_id, metadata in connection.execute(query):
+        samples = positions[clip_id]
+        if "adopted_bounce_positions" in metadata:
+            if metadata["adopted_bounce_positions"] != samples:
+                raise ValueError("Adopted bounce positions differ from the pinned release")
+            continue
+        connection.execute(update(clips).where(clips.c.id == row_id).values(
+            metadata_json={**metadata, "adopted_bounce_positions": samples},
+        ))
+
+
 def _store_clip(
     connection: Connection,
     owner: int,
@@ -390,7 +409,6 @@ def persist_annotated_sequence(
     }
     pins = {
         **observed.pins,
-        "adopted_bounce_positions_sha256": digest_json(bounce_positions),
         "inactive_ball_intervals_sha256": digest_json({
             clip.clip_id: clip.provenance["inactive_ball_intervals"] for clip in release.clips
         }),
@@ -584,6 +602,7 @@ def persist_annotated_sequence(
                 raise ValueError(
                     "Stored annotated sequence differs from the fixed projection"
                 )
+            _backfill_bounces(connection, owner_team_id, match_id, bounce_positions)
     return {
         "ingest_run_id": ingest_id,
         "match_context_id": match_id,

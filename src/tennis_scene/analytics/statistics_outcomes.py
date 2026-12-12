@@ -66,6 +66,7 @@ class ShotFacts:
     immediate_estimates: tuple[EstimatedInput, ...] = ()
     number_estimates: tuple[EstimatedInput, ...] = ()
     adopted_bounce_xy: tuple[float, float] | None = None
+    opponent_reply: bool = False
 
     @property
     def id(self) -> int:
@@ -238,7 +239,7 @@ def _point_contact_coverage(
     return None, tuple(estimates)
 
 
-def _opposite(first: ShotFacts, second: ShotFacts) -> bool:
+def opposite_sides(first: ShotFacts, second: ShotFacts) -> bool:
     left, right = first.event["court_side"], second.event["court_side"]
     if left in (-1, 1) and right in (-1, 1):
         return bool(left != right)
@@ -331,7 +332,7 @@ def _sequence_shots(
                 previous.excluded is None
                 and previous.context_hold is None
                 and shot.context_hold is None
-                and _opposite(previous, shot)
+                and opposite_sides(previous, shot)
                 and _certain_sequence(clip, path)
                 and not any(
                     event["subtype"] in ("service_let", "net_fault") for event in path
@@ -348,6 +349,7 @@ def _sequence_shots(
                         previous,
                         immediate="legal",
                         immediate_route=ConfirmationRoute.CONTINUED_PLAY,
+                        opponent_reply=True,
                         immediate_source="derived_annotation_score",
                         immediate_estimates=(*contact_estimates(event), *support),
                         evidence_event_ids=tuple(event["id"] for event in path[1:]),

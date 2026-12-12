@@ -11,6 +11,7 @@ from src.tennis_scene.analytics.statistics import Cell, aggregate_statistics
 from src.tennis_scene.analytics.statistics_attribution import Row
 from src.tennis_scene.analytics.statistics_endings import estimate_endings
 from src.tennis_scene.analytics.statistics_inputs import statistics_input
+from src.tennis_scene.analytics.statistics_play import PlayGeometry
 from tests.support.tennis_scene.analytics_statistics import MatchFixture
 
 
@@ -200,6 +201,70 @@ def test_serve_geometry_and_order_are_shared_by_points_and_sequence_rates() -> N
     assert fixture.tables["serve_attempts"][0]["result"] == "unknown"
 
 
+def test_sequence_shares_estimated_landing_evidence_with_service_and_terminal_metrics() -> None:
+    fixture = _open_serve()
+    [point] = fixture.tables["points"]
+    [serve] = fixture.tables["shot_geometry_features"]
+    serve.update(landing_result="uncertain",
+                 quality_json={"landing_region": "service_box", "line_call_nominal": "in"})
+    last = fixture.event(point, 40, "groundstroke_forehand", 1)
+    fixture.attribute_to(last, "B")
+    fixture.geometry(last, landing_source_kind="observed", landing_result="uncertain", landing_missing_reason=None,
+                     quality_json={"landing_region": "opponent_half", "line_call_nominal": "out_wide"})
+    data, cells = aggregate_statistics(fixture.tables, input_policy=BEST, generation="best")
+    assert [shot.immediate for shot in data.contacts] == ["in", "out_wide"]
+    assert data.local_points[1].cause == "out_wide"
+    service = _team(cells, "serve.first_in_rate")
+    assert not service.unknown_by_reason
+    assert {"geometry_line_call_uncertain", "serve_result_unresolved"} <= _reasons(service)
+    assert {"geometry_line_call_uncertain", "point_or_value_unobserved"} <= _reasons(_loss(cells, "out_wide"))
+    assert _team(cells, "shot.miss_rate", "B", stroke="forehand").record.value == 1
+    assert serve["landing_result"] == "uncertain"
+
+
+def test_inactive_bounce_cannot_supply_a_sequence_service_result() -> None:
+    fixture = _open_serve()
+    [clip] = fixture.tables["clips"]
+    clip["metadata_json"]["inactive_ball_intervals"] = [[31, 33]]
+    [point] = fixture.tables["points"]
+    fixture.event(point, 31, "bounce", kind="bounce")
+    [row] = fixture.tables["shot_geometry_features"]
+    row["first_bounce_frame"] = 31
+    data, cells = aggregate_statistics(fixture.tables, input_policy=BEST, generation="best")
+    [shot] = data.contacts
+    assert shot.immediate is None and data.points[0].attempts[0]["result"] == "unknown"
+    assert shot.geometry is not None and shot.geometry["landing_missing_reason"] == "no_active_ball"
+    assert _team(cells, "serve.first_in_rate").unknown_by_reason == {"serve_number_or_result_unknown": 1}
+    assert row["landing_result"] == "in"
+
+
+def test_opponent_reply_counts_as_in_for_sequence_error_rates_only_in_best_mode() -> None:
+    fixture = _open_serve()
+    [point] = fixture.tables["points"]
+    shot = fixture.event(point, 30, "groundstroke_forehand", 1)
+    reply = fixture.event(point, 52, "volley_backhand", -1)
+    fixture.attribute_to(shot, "B")
+    fixture.attribute_to(reply, "A")
+    fixture.geometry(shot, landing_result="out_long", landing_source_kind="observed", landing_missing_reason=None,
+                     quality_json={"landing_region": "opponent_half"})
+    _, strict = aggregate_statistics(fixture.tables, input_policy=replace(BEST, best_estimate=False), generation="strict")
+    reason = "geometry_conflicts_with_shot_outcome"
+    assert _team(strict, "shot.miss_rate", "B", stroke="forehand").unknown_by_reason == {reason: 1}
+    data, cells = aggregate_statistics(fixture.tables, input_policy=BEST, generation="best")
+    received = data.contacts[1]
+    assert received.landing_call == "in" and received.evidence_ids == (reply["id"],)
+    assert shot_analysis_outcome(received).result == "legal"
+    [conditional] = [
+        c for c in cells if c.record.metric_id == "conditional.shot_error_rate"
+        and c.record.subject_type == "team" and c.record.subject_id == "B"
+        and c.record.filters["shot_role"] == "return" and c.record.filters["bins"] == {"contact_height": "1.0-1.5m"}
+    ]
+    for cell in (conditional, _team(cells, "shot.terminal_error_rate", "B"),
+                 _team(cells, "shot.miss_rate", "B", stroke="forehand")):
+        assert (cell.record.numerator, cell.record.denominator, cell.record.value) == (0, 1, 0.0)
+        assert reason in _reasons(cell) and not cell.unknown_by_reason
+
+
 def test_second_geometric_fault_does_not_create_an_ace_or_return_opportunity() -> None:
     fixture = _open_serve()
     [point] = fixture.tables["points"]
@@ -365,8 +430,8 @@ def test_no_contact_uses_whole_match_mode_for_same_winning_role() -> None:
         ), start=1)
     ]
     picks = {point.id: bound.selected for point in points}
-    assert estimate_endings(points[:1], picks, {})[1].cause is None
-    result = estimate_endings(points, picks, {})[1]
+    assert estimate_endings(points[:1], picks, PlayGeometry())[1].cause is None
+    result = estimate_endings(points, picks, PlayGeometry())[1]
     assert result.cause == "out_wide"
     assert result.play_inputs["terminal_cause"][0].rule == "match_mode_by_server_win"
 
@@ -420,7 +485,7 @@ def test_serve_uses_first_adopted_bounce_without_changing_geometry(x: float, exp
     fixture.event(point, 12, None, kind="bounce", in_point=False, point_id=None, adopted=False,
                   statistical_eligible=False)
     bounce = fixture.event(point, 20, "bounce", kind="bounce")
-    fixture.event(point, 25, "bounce", kind="bounce")
+    next_bounce = fixture.event(point, 25, "bounce", kind="bounce")
     clip["metadata_json"]["adopted_bounce_positions"] = {
         "e3": {"frame": 20, "xyz_m": [x, -4.2, 0.15], "source": "observed"},
         "e4": {"frame": 25, "xyz_m": [-x, -4.1, 0.15], "source": "observed"},
@@ -445,3 +510,9 @@ def test_serve_uses_first_adopted_bounce_without_changing_geometry(x: float, exp
     bounce["kind"] = "shot"
     rebound = statistics_input(fixture.tables, input_policy=BEST)
     assert rebound.contacts[0].immediate is None
+    bounce["kind"] = "bounce"
+    clip["metadata_json"]["inactive_ball_intervals"] = [[20, 21]]
+    [active] = statistics_input(fixture.tables, input_policy=BEST).contacts
+    assert active.evidence_ids == (next_bounce["id"],)
+    assert active.immediate == ("fault" if expected == "in" else "in")
+    assert "no_active_ball" in {item.reason for item in active.immediate_estimates}

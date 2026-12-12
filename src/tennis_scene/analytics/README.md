@@ -302,10 +302,31 @@ the evidence rows stay intact.
   `inactive_ball_intervals_sha256`. Rerun ingest on the same release and use the
   returned match context for the evidence stages and statistics, or run
   `match-build` in a fresh output directory. The older context remains intact.
-- Use an observed S4 call for a missing landing decision. An inconclusive S4 call
-  keeps its geometry reason. Serve conditions use the match sequence's server,
-  winner and pre-point score when human scores are unavailable. Forced and
-  unforced error metrics exclude points without a reviewed assessment.
+- Use the available S4 call for a missing landing decision. Serve conditions use the match sequence's server,
+  winner and pre-point score when human scores are unavailable. Forced and unforced error
+  metrics exclude points without a reviewed assessment.
+- Resolve contact zones, height bins, landing lanes, depths and sides at the
+  centre of the position interval. X equal to zero belongs to the positive side
+  in hitter coordinates. Judge the ball disk at the centre position using the
+  same court and service box. Use the centre for serve thirds and project an
+  outside landing to the nearest point in the diagonal half for course only.
+  A net stop excludes the shot from landing metrics, including serve course.
+- Use the best rejected paired fit for a residual hold. Use the annotated frame
+  for unresolved timing and the annotated bounce at ball radius for unresolved
+  ground contact. At a coverage cut, fit across the cut with the original 3D
+  validity mask, then interpolate if that fit fails. Interpolate missing heights
+  and unassigned height bins between the bracketing observations. Estimate a
+  missing speed from their 3D displacement divided by elapsed time.
+- Follow annotation order when timing windows overlap. Interpolate only missing
+  3D positions. Keep the measured bounce centre when a gap occurred earlier in
+  flight. Record a position interpolation separately from the chosen annotation
+  time or order. A bounce in an inactive interval remains outside play.
+  A coverage cut can hide a net stop or
+  a return before the bounce. Recheck the annotated flight end before assigning
+  a landing. For a truncated flight, extrapolate from the last two observations
+  of the final flight arc, after any net touch. Use constant horizontal velocity
+  and gravity of 9.81 m/s² until the ball centre reaches the radius. Keep the
+  hold if the samples lack point attribution or no future ground crossing exists.
 - For a held hitter, use the highest scored S2 candidate, including a root-only
   observation. Resolve the global ID from the nearest identified interval of the
   same track in the clip. Use the closest stable roster containing that player
@@ -331,6 +352,16 @@ the evidence rows stay intact.
   game with no consistent serving player uses the server of its opening point.
   Missing observations leave their holds in place.
 
+S4 stores the extra samples and fit candidates for these rules in
+`quality_json.estimation_support` on affected rows. Rerun geometry on the same
+pinned input to add missing evidence to existing rows, then regenerate best estimates.
+Adding this field alone preserves strict snapshot IDs and the positioning input hash.
+The [geometry reader](statistics_geometry.py) applies substitutions to private
+copies for the best-estimate cells. An interpolated or extrapolated landing
+retains its estimated source. Overlapping views keep the original contact measurements
+even if another view supplies the landing. A conflict retains the estimates used
+by the competing views. The saved S4 decisions and strict criteria stay intact.
+
 For `annotated_sequence`, [path selection](statistics_path.py) uses a single
 complete path with the fewest rejected observations. At each step, ties on
 that support use the lowest option index, then the before state, after state
@@ -341,6 +372,10 @@ An excluded annotation outside the selected points stays in the contact audit.
 
 [Play estimates](statistics_play.py) use contact order for shot roles and
 continuations. For a last shot, use the geometric line call when available.
+A subsequent contact by the opposing side takes precedence over a conflicting
+geometric out call. Count that shot as in for error rates, and exclude it
+from metrics conditioned on landing lane, depth or course. The estimated
+decision and the original geometry evidence remain available for inspection.
 A net stop counts as `net_error` and an own-court bounce counts as `other`.
 Both count as failures in shot rates and have no applicable opponent landing.
 Rally counts include the terminal error contact and completed shots exclude it.
@@ -349,9 +384,11 @@ Unresolved shot credit and player loss use the last annotated contact.
 Serve attempts use their order, skipping lets. Service-box geometry supplies
 missing results. If an excluded bounce interrupted the flight, the first
 adopted in-point bounce before the next shot supplies the position for the
-service-box call and the serve course. Sequence ingest records valid release-frame
-observations under `clips.metadata_json.adopted_bounce_positions` and pins their
-digest. Reingest older sequences to use this rule. The S4 rows stay intact.
+service-box call and the serve course. Bounces in inactive intervals are skipped.
+Sequence ingest records valid release-frame observations under
+`clips.metadata_json.adopted_bounce_positions`. Rerunning ingest on the same
+pinned release adds these samples to older clips. Only the best-estimate
+fingerprint includes them. The S4 rows stay intact.
 When a legal attempt is unclear, the last serve can start the return and
 rally populations without supplying a service-box decision. An absent return
 contact implies an ace unless the point ended in a double fault.

@@ -13,18 +13,17 @@ from src.tennis_scene.analytics.metrics import (
     TERMINAL_CAUSES_BY_SOURCE,
     TerminalCause,
 )
-from src.tennis_scene.analytics.statistics_attribution import Row
 from src.tennis_scene.analytics.statistics_confirmation import ConfirmationRoute
 from src.tennis_scene.analytics.statistics_estimates import (
     EstimatedInput,
     contact_estimates,
 )
-from src.tennis_scene.analytics.statistics_line_calls import geometry_line_evidence
 from src.tennis_scene.analytics.statistics_outcomes import (
     OUT_CAUSES,
     PointFacts,
     ShotFacts,
 )
+from src.tennis_scene.analytics.statistics_play import PlayGeometry
 
 _REASON = "point_or_value_unobserved"
 
@@ -64,32 +63,35 @@ def _hypothesis(pick: SelectedPoint, winner_side: int | None) -> EstimatedInput 
 
 
 def _from_contact(
-    point: PointFacts, last: ShotFacts, winner_side: int | None, geometry: dict[int, Row],
+    point: PointFacts, last: ShotFacts, winner_side: int | None, geometry: PlayGeometry,
 ) -> PointFacts:
     side = last.event["court_side"]
+    support = contact_estimates(last.event)
     if side in (-1, 1) and winner_side in (-1, 1):
         winning_shot = side == winner_side
     elif last.attribution.team is not None and point.winner is not None:
         winning_shot = last.attribution.team == point.winner
+        support = (*support, *last.attribution.team_estimates)
     else:
         return point
     cause: TerminalCause = "unreturned"
     if not winning_shot:
-        call, _ = geometry_line_evidence([last], geometry)
+        call = geometry.line(last)
+        support = (*support, *geometry.support(last, "landing"), *geometry.support(last, "line"))
         if call is not None and call.result in OUT_CAUSES:
             cause = cast(TerminalCause, call.result)
-        elif geometry.get(last.id, {}).get("landing_missing_reason") == "net_stopped":
+        elif geometry.rows.get(last.id, {}).get("landing_missing_reason") == "net_stopped":
             cause = "net_error"
         else:
             cause = "other"
     estimate = EstimatedInput(
         "ball_events", last.id, "terminal_cause", _REASON, "winner_and_last_contact", cause,
     )
-    return _bind_cause(point, estimate, support=contact_estimates(last.event), last=last)
+    return _bind_cause(point, estimate, support=support, last=last)
 
 
 def estimate_endings(
-    points: Iterable[PointFacts], selected: dict[int, SelectedPoint], geometry: dict[int, Row],
+    points: Iterable[PointFacts], selected: dict[int, SelectedPoint], geometry: PlayGeometry,
 ) -> dict[int, PointFacts]:
     """Use match frequencies only after resolving all points with local evidence."""
     result: dict[int, PointFacts] = {}

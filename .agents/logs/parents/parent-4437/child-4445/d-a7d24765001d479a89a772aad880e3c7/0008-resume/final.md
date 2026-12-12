@@ -1,0 +1,5 @@
+[PR #4537](https://github.com/Motoki0705/tennis-lab/pull/4537) の統合コミット `0dff0cc42f6763d4cd9c31a016cfef4e9c7d8079` で、データ層テスト155件が27.49秒で合格しました。
+
+E: の3 dataset の全件検証と、同時に手動起動した全体 CI の比較を独立 job に引き渡しました。統合コミットは一時 ref で固定し、比較先の main `00f77c889` との差分が運用記録235ファイルであることを確認しました。再開後に digest と失敗集合を照合し、PR の記録を更新します。 [統合コミットの CI](https://github.com/Motoki0705/tennis-lab/actions/runs/49016408513)・[main の CI](https://github.com/Motoki0705/tennis-lab/actions/runs/49016408505)
+
+PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"local","job_ids":["20261212T193012Z_cb5836de3066_i4445-postmerge-dataset-verify","20261212T193012Z_14c0387ef164_i4445-postmerge-hosted-ci"]},"pr":4537,"head":"6b64ffcfbe84b061c0537bcea18cd956947ec177","verification":[{"status":"passed","summary":"統合コミット0dff0cc42f6763d4cd9c31a016cfef4e9c7d8079でデータ層pytest155件が27.49秒で合格"}]}

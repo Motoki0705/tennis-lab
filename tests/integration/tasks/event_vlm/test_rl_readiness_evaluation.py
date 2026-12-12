@@ -26,6 +26,7 @@ from src.tasks.event_vlm.rl_readiness.grading import Question, grade_text
 from src.tasks.event_vlm.rl_readiness.reanalyze_4018 import verify_steps
 from src.tasks.event_vlm.rl_readiness.records import (
     GENERATION_PROFILE_V1,
+    GENERATION_PROFILE_V2,
     CompletionRecord,
     question_ids_sha256,
     token_ids_sha256,
@@ -232,7 +233,9 @@ def _evaluate_fixture(root: Path, entropy_dir: Path | None = None) -> Evaluation
     )
 
 
-def _run_data(root: Path) -> list[dict[str, Any]]:
+def _run_data(
+    root: Path, generation_profile: str = GENERATION_PROFILE_V1
+) -> list[dict[str, Any]]:
     questions = [
         _a1("same", "clip-1"),
         _a1("unresolved", "clip-2", status="unresolved"),
@@ -256,7 +259,7 @@ def _run_data(root: Path) -> list[dict[str, Any]]:
     (root / "run_request.json").write_text(
         json.dumps(
             {
-                "generation_profile_version": GENERATION_PROFILE_V1,
+                "generation_profile_version": generation_profile,
                 "manifest_sha256": _digest(manifest),
                 "model_files_sha256": SHA,
                 "seed": 0,
@@ -264,6 +267,14 @@ def _run_data(root: Path) -> list[dict[str, Any]]:
                 "subset": "smoke",
                 "samples_per_question": 8,
                 "question_ids_sha256": question_ids_sha256(q.key for q in questions),
+                **(
+                    {
+                        "sampling": {"max_tokens": 5120},
+                        "engine": {"max_model_len": 11920},
+                    }
+                    if generation_profile == GENERATION_PROFILE_V2
+                    else {}
+                ),
             }
         ),
         encoding="utf-8",
@@ -372,11 +383,15 @@ def test_score_command_writes_joined_metrics_and_scored_completions(
     assert path.read_bytes() == scored_bytes[:-1]
 
 
+@pytest.mark.parametrize(
+    "generation_profile", [GENERATION_PROFILE_V1, GENERATION_PROFILE_V2]
+)
 def test_pipeline_restarts_after_entropy_failure_and_joins_real_scores(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    generation_profile: str,
 ) -> None:
-    rows = _run_data(tmp_path)
+    rows = _run_data(tmp_path, generation_profile)
     source_entropy = _entropy_artifact(tmp_path, rows)
     output = tmp_path / "pipeline"
     generator = tmp_path / "venv-python"
@@ -398,6 +413,9 @@ def test_pipeline_restarts_after_entropy_failure_and_joins_real_scores(
         if stage == "generate":
             assert command[0] == str(generator)
             assert command[command.index("--question-batch-size") + 1] == "2"
+            assert (
+                command[command.index("--generation-profile") + 1] == generation_profile
+            )
             target = output / "generation"
             target.mkdir(exist_ok=True)
             for name in ("run_request.json", "completions.jsonl"):
@@ -438,6 +456,8 @@ def test_pipeline_restarts_after_entropy_failure_and_joins_real_scores(
         "--drive-output",
         "gdrive:eval/pilot",
     ]
+    if generation_profile == GENERATION_PROFILE_V2:
+        args.extend(["--generation-profile", GENERATION_PROFILE_V2])
     with pytest.raises(SystemExit) as error:
         main(args)
     assert error.value.code == 17
@@ -461,6 +481,14 @@ def test_pipeline_restarts_after_entropy_failure_and_joins_real_scores(
     assert records.read_bytes() == original
     assert records.stat().st_mtime_ns == original_mtime
     summary = json.loads((output / "scored" / "summary.json").read_bytes())
+    assert summary["run_request"]["generation_profile_version"] == generation_profile
+    if generation_profile == GENERATION_PROFILE_V2:
+        diagnostics = summary["generation_diagnostics"]
+        assert diagnostics["overall"]["output_tokens"]["counts"] == {"1": 3, "3": 21}
+        assert diagnostics["overall"]["truncation_rate"] == pytest.approx(1 / 24)
+        assert diagnostics["db_qa"]["truncated_completions"] == 0
+    else:
+        assert "generation_diagnostics" not in summary
     assert summary["overall"]["scores"]["a1_subtype"]["pass@1"]["value"] == 0.5
     assert summary["entropy_sha256"] == _digest(source_entropy / "entropy.jsonl")
     attempts = json.loads((output / "pipeline_metrics.json").read_bytes())["attempts"]
