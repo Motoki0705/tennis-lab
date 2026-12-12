@@ -51,7 +51,7 @@ def switched_review_config(path: Path, agent: str) -> Path:
 
 
 def codex_review_config(path: Path, *, review_mode: str = "fixed") -> Path:
-    """Repository pins with the Codex reviewer in policy version 2."""
+    """Sol 6.2 review policy before the switch to Astra 6.3."""
     return _write(
         path,
         {

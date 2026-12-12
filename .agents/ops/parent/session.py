@@ -1609,6 +1609,7 @@ class ParentSession:
             raise ValueError("reserve the primary integration worker before a helper")
         predecessor = None
         if handoff_from_astra is not None:
+            from lib.agent_settings import RETIRED_ASTRA_MODELS
             from lib.ops_review.progression_workers import source as creator_source
 
             from .review_handoff import runner_ended
@@ -1623,12 +1624,11 @@ class ParentSession:
                 )
             runner_ended(self, child)
             predecessor = creator_source(self, child, allow_failed=True)
-            if not predecessor["contract"]["settings"]["selected"]["model"].endswith(
-                "-astra"
-            ):
-                raise ValueError("only a retired Astra worker can hand off to Sol")
+            previous_model = predecessor["contract"]["settings"]["selected"]["model"]
+            if previous_model not in RETIRED_ASTRA_MODELS:
+                raise ValueError("only a retired Astra worker can hand off")
             continue_existing = True
-            restart = nonempty(restart, "Astra to Sol handoff evidence")
+            restart = nonempty(restart, "retired Astra handoff evidence")
             if any(pr["branch"] != branch for pr in reconciled["prs"]):
                 raise ValueError("handoff requires the same closing PR branch")
         if helper and deps is not None:
