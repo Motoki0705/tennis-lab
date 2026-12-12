@@ -106,16 +106,33 @@ def test_corrected_tracking_preserves_all_rows_boxes_scores_and_never_detects(
     # The original namespace used the same input, model weights and tracking profile.
     layout = fixture.env.layout
     legacy_id = content_digest(
-        [fixture.input.model_dump(mode="json"), fixture.models.model_dump(mode="json"), receipt.profile]
+        [
+            fixture.input.model_dump(mode="json"),
+            fixture.models.model_dump(mode="json"),
+            receipt.profile,
+        ]
     )
-    legacy_path = layout.path("annotations", "player-pose", inputs.manifest.clip_id, legacy_id, "tracking.json")
-    write_json(legacy_path, receipt.model_dump(mode="json", exclude={"clip_reid_normalization"}))
+    legacy_path = layout.path(
+        "annotations",
+        "player-pose",
+        inputs.manifest.clip_id,
+        legacy_id,
+        "tracking.json",
+    )
+    write_json(
+        legacy_path,
+        receipt.model_dump(mode="json", exclude={"clip_reid_normalization"}),
+    )
     legacy_ref = annotation_reference(layout, legacy_path)
     current_path = verify_reference(layout, fixture.tracking)
     assert current_path != legacy_path
     current_path.rename(current_path.with_name("original-tracking.json"))
     rebuilt = track_corrected(
-        layout, fixture.input, models=fixture.models, extractor=fixture.extractor, aflink=Linker(),
+        layout,
+        fixture.input,
+        models=fixture.models,
+        extractor=fixture.extractor,
+        aflink=Linker(),
     )
     assert rebuilt.path == fixture.tracking.path and rebuilt != legacy_ref
     _, current, rebuilt_raw = load_tracking(layout, rebuilt)
@@ -197,7 +214,7 @@ def test_final_id_decisions_publish_negative_positive_and_ignored_reader_frames(
     assert store.clips[0].track_ids == ("player_1", "player_2")
     inputs, _, _ = load_final(env.layout, fixture.final)
     for row in range(5):
-        np.testing.assert_array_equal(store.read_jpeg(row), inputs.store.read_jpeg(row))
+        assert store.read_jpeg(row).tobytes() == inputs.clip[int(row)].image.read_jpeg()
     assert (store.directory / "shards/clip-00000.bin").samefile(
         env.layout.artifact_path(inputs.shard)
     )
@@ -214,7 +231,10 @@ def test_id_unknown_and_ungenerated_pose_are_not_publishable(fixture):
     with pytest.raises(ValueError, match="ungenerated"):
         PosePublisher(env.layout).publish(
             PosePublicationRequest(
-                plan=env.plan_ref, ball_snapshot=fixture.ball_snapshot, results=()
+                plan=env.plan_ref,
+                web_dataset=fixture.web_dataset,
+                image_clip_ids=fixture.image_ids,
+                results=(),
             )
         )
 
@@ -249,15 +269,22 @@ def test_pose_only_calls_approved_real_boxes_reuses_and_reads_receipt(fixture):
     assert validate_result(env.layout, reused)[0].status == "reused"
     receipt = PosePublisher(env.layout).publish(
         PosePublicationRequest(
-            plan=env.plan_ref, ball_snapshot=fixture.ball_snapshot, results=(result,)
+            plan=env.plan_ref,
+            web_dataset=fixture.web_dataset,
+            image_clip_ids=fixture.image_ids,
+            results=(result,),
         )
     )
     reader = PublishedPoseStore(env.layout, receipt)
+    assert (
+        reader.receipt.snapshot.path == "player_detection/one/player_pose/snapshot.json"
+    )
+    assert reader.clips[env.manifest.clip_id].image_clip_id == fixture.image_ids[0]
     loaded = reader.read_clip(env.manifest.clip_id)
     assert loaded is not None
     np.testing.assert_array_equal(loaded["keypoints"], arrays["keypoints"])
     assert not (
-        env.layout.repository / "data/ball_detection/one/player_pose/shards"
+        env.layout.repository / "data/player_detection/one/player_pose/shards"
     ).exists()
 
 
@@ -284,7 +311,10 @@ def test_pose_not_applicable_does_not_block_bbox_teachers(tmp_path):
     assert read_document(env.layout, bbox, PublicationReceipt).added_clips
     pose = PosePublisher(env.layout).publish(
         PosePublicationRequest(
-            plan=env.plan_ref, ball_snapshot=fixture.ball_snapshot, results=(result,)
+            plan=env.plan_ref,
+            web_dataset=fixture.web_dataset,
+            image_clip_ids=fixture.image_ids,
+            results=(result,),
         )
     )
     assert PublishedPoseStore(env.layout, pose).read_clip(env.manifest.clip_id) is None
@@ -553,7 +583,10 @@ def test_pose_publication_resumes_without_inference_and_rechecks_receipt(
         model_factory=lambda: Pose([]),
     )
     request = PosePublicationRequest(
-        plan=env.plan_ref, ball_snapshot=fixture.ball_snapshot, results=(result,)
+        plan=env.plan_ref,
+        web_dataset=fixture.web_dataset,
+        image_clip_ids=fixture.image_ids,
+        results=(result,),
     )
     with monkeypatch.context() as m:
         if stage == "rename":

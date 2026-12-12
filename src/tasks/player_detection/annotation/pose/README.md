@@ -1,11 +1,32 @@
 # 修正bboxからの追跡・ID・pose公開
 
-注釈用検出の再実行はしない。`corrected.py` が採用bbox revisionと対応するball snapshotを照合し、
+注釈用検出の再実行はしない。`corrected.py` が採用bbox revisionと対応するWebの保存画像を照合し、
 修正・手動追加した実観測をCLIP-ReID → poseなしStrongSORT++/AFLinkへ渡す。
 実観測のbbox・観測ID・frame/source PTS・bbox hash・score由来を保存する。
 手動bboxのscoreはmissingのままとし、model scoreを捏造しない。
 [person_tracking](../../../person_tracking/README.md)の生成profileは変更しない。
 trackerが確定trackへ出さなかった実観測も、独立したレビュー行として残す。
+
+## 保存済みのposeとレビュー
+
+レビュー用の保存先は `data/player_detection/poses-{web,tracknet,meiji}/`。
+[画像dataset](../../../ball_detection/data/datasets/README.md)と同じdata rootに置く。
+各ディレクトリは承認したclipだけの集合でもよい。再推論と生成campaignの復元は不要。
+`PlayerPoseStore.open(directory, data_root)` は `manifest.json` の `ball_dataset.name` から
+`data/ball_detection/<name>` を開き、記録したdataset digestを照合する。
+`read_clip(clip_id)` は採用後の配列、`observations(clip_id)` はraw・レビュー・採用結果と画像の参照を返す。
+
+| 保存物 | 内容 |
+|---|---|
+| `manifest.json` | 出自、dataset digest、clip ID、寸法、fps・time base、元動画・元注釈・JPEGのSHA-256、frame番号・PTS・区間とJPEGのbyte範囲などのdigest、各成果物のSHA-256 |
+| `clips/*.npz`、`reviews/*.json` | 採用後のframe×選手配列、raw ID区間の判定とレビュー画像名 |
+| `raw/<key>/` | 生成記録、入力の画像識別、人物×frameの `tracks.npz`、`evidence/` にレビュー済みの画像一覧 |
+
+`<key>` は画像datasetと同じくclip IDの `/` を `+` に置換した値。
+`raw_kind=boxes` はrawの人物枠と追跡情報だけがあり、`keypoints` はrawの関節点もある。
+採用後の関節点はどちらも `clips/` にある。未観測は `detection_rows=-1` で、人物枠を補完しない。
+[person trackingの閲覧方法](../../../person_tracking/review/README.md)と
+[ball reviewの人物表示](../../../ball_detection/visualization/review/players/README.md)を参照。
 
 ## 固定入力とAPI
 
@@ -16,9 +37,9 @@ player/pose `generation_policy` に固定する。存在率の分母はレビュ
 分子は画面内に球の観測があるframe。閾値以下は理由付き対象外とする。
 未レビューball frameがあるclipは生成対象として保持し、その理由を記録する。
 
-1. `pin_input(layout, BboxInput(id_review, ball_snapshot))` でbbox採用revisionとball snapshotを固定する。
+1. `pin_input(layout, BboxInput(id_review=..., web_dataset=...))` でbbox採用revisionとWebの `hashes.json` のdata参照を固定する。
    `id_review` はbbox workerの `WorkOutcome.receipt`（`IdReviewBinding`）。版・観測ID・画像証拠を再検証する。
-   canonical clip/source・media・geometry・native frame/PTSを照合し、JPEG shardを参照する。
+   `chat_annotation/<video_id>__<canonical clip ID>` を開き、元動画・media・寸法・native frame/PTS・対象区間を照合する。修正bboxには原寸のJPEGを使う。
 2. `track_corrected(..., models=TrackingModels(clip_reid, aflink), extractor=..., aflink=...)`。
    poseなし `FeatureExtractor` を注入する。入力・重み・profile・CLIP-ReID正規化の版ごとに追跡receiptを保存する。
    campaignを再開するときは生成時の版を照合する。旧版で生成したcampaignから追跡をやり直す場合は、
@@ -34,9 +55,9 @@ player/pose `generation_policy` に固定する。存在率の分母はレビュ
    承認実観測だけにViTPoseを呼ぶ。非選手・重複・推定/補間・欠測には呼ばない。
    clip/media/native frame/PTS/JPEG bytes/bbox revision/最終labels/IDレビュー全体/選択/重みを照合する。
    同一identityのapproved結果のみ再利用できる。chunkの完了receiptがない部分だけを再実行する。
-6. `PosePublisher(layout).publish(PosePublicationRequest(plan, ball_snapshot, results))`。
-   planの `ball_detection/<version>/player_pose` へ不変snapshotを原子的に公開する。
-   既存pose snapshotはplanのbaseから保持し、追加結果だけを渡す。ball snapshotの全clipが必要。
+6. `PosePublisher(layout).publish(PosePublicationRequest(plan=..., web_dataset=..., image_clip_ids=..., results=...))`。
+   planの `player_detection/<version>/player_pose` へ不変snapshotを原子的に公開する。
+   既存pose snapshotはplanのbaseから保持し、追加結果だけを渡す。要求したWebのclip IDを既存分と追加分が重複なく被覆する必要がある。
    `PublicationReceipt` を `PublishedPoseStore(layout, receipt_ref)` に渡して読む。
 
 GPUモデルの構築・使用は必ず共有training queueのallジョブで行う。APIのモデル注入は
@@ -44,7 +65,10 @@ CPU合成テストにも使うため、実モデルのadmissionは呼出し元�
 低位のcampaign実行入口もtask配下へ移設した。`generate-clip` は `corrected_inputs` に
 clip ID→`BboxInput` refがない場合、モデルをロードする前に停止する。
 CLI入口は `.venv/bin/python -m src.tasks.player_detection.annotation.pose`。
-既存datasetの読込み・明示的移行に必要なmanifest検証は `dataset.py` / `expansion.py` にある。
+`init --campaign <絶対パス> --config <JSONの絶対パス>` の設定で `source`（web・tracknet・meiji）、
+`image_root`（その画像datasetの絶対パス）、`dataset`（新しいpose出力の絶対パス）を指定する。
+`reuse_dataset` を指定すると、同じ出自で画像と時刻・注釈の一致する採用済みclipを再利用できる。
+`--index` は固定済みの作業計画内の項目を選ぶ。画像はその項目のclip IDで取得する。
 #1088の公開・学習連携では、上記の固定plan・共通publication receiptを使用する。
 
 ## 状態と保存物

@@ -1,4 +1,4 @@
-"""Explicit readers for a fixed BallPose campaign and current v5 component stores."""
+"""Explicit readers for reviewed poses and current v5 component stores."""
 
 from __future__ import annotations
 
@@ -14,10 +14,9 @@ import av
 import numpy as np
 from numpy.typing import NDArray
 
-from src.tasks.ball_detection.data.store import SHARDS_DIR, BallFrameStore, shard_name
+from src.tasks.ball_detection.data.datasets.reader import CameraClip
 from src.tasks.player_association.evaluation.labels import ClipLabels
 from src.tasks.player_detection.annotation.pose.dataset import PlayerPoseStore
-from src.tasks.player_detection.annotation.pose.reviews import validate_and_remap
 from src.tennis_scene.pipeline.storage.codec import unpack_value
 from src.tennis_scene.pipeline.storage.scene_index import (
     assert_current_component_lineage,
@@ -26,6 +25,7 @@ from src.tennis_scene.pipeline.storage.scene_index import (
 )
 from src.utils.checksum import dual_sha256
 from src.utils.configuration import PathResolver, PathRole
+from src.utils.data.verification import FileVersion, file_version
 
 from .model import ReviewSequence
 
@@ -87,17 +87,19 @@ class CheckedFile:
 
 
 class StoredJpegFrames:
-    def __init__(
-        self, store: BallFrameStore, index: int, checked: tuple[CheckedFile, ...]
-    ) -> None:
-        self.store, self.clip, self.checked = store, store.clips[index], checked
+    def __init__(self, clip: CameraClip, versions: dict[Path, FileVersion]) -> None:
+        self.clip, self.versions = clip, versions
+
+    def unchanged(self) -> None:
+        if any(
+            file_version(path) != version for path, version in self.versions.items()
+        ):
+            raise ValueError("Pose review source changed while the viewer was open")
 
     def read(self, frame: int) -> NDArray[np.uint8]:
-        for item in self.checked:
-            item.unchanged()
-        image = self.store.read_bgr(self.store.row_of(self.clip, frame))
-        for item in self.checked:
-            item.unchanged()
+        self.unchanged()
+        image: NDArray[np.uint8] = self.clip[frame].image.read_bgr()
+        self.unchanged()
         return image
 
 
@@ -172,218 +174,108 @@ class VideoFrames:
         )
 
 
-class BallPoseCampaign:
-    def __init__(self, campaign: Path, dataset: Path, resolver: PathResolver) -> None:
-        self.directory = campaign
-        identity = read_json(campaign / "identity.json")
-        self.config_file = CheckedFile.open(
-            campaign / "config.json", identity["config_sha256"]
+class PoseSource:
+    """Review a source-specific pose publication without the generation campaign."""
+
+    def __init__(self, directory: Path, resolver: PathResolver) -> None:
+        directory = resolver.validate(PathRole.DATA, directory)
+        self.manifest_file = CheckedFile.open(
+            contained_file(directory, "manifest.json")
         )
-        self.plan_file = CheckedFile.open(
-            campaign / "plan.json", identity["plan_sha256"]
-        )
-        self.config, self.plan = (
-            read_json(self.config_file.path),
-            read_json(self.plan_file.path),
-        )
-        if self.plan["schema"] != "ball_store_player_pose_plan.v1":
-            raise ValueError("Unsupported BallPose campaign plan schema")
-        store_path = resolver.validate(PathRole.ARTIFACT, Path(self.config["store"]))
-        self.store_files = tuple(
-            CheckedFile.open(store_path / name, expected)
-            for name, expected in self.config["store_hashes"].items()
-        )
-        self.store = BallFrameStore(store_path)
-        self.manifest_file = CheckedFile.open(dataset / "manifest.json")
-        manifest = read_json(self.manifest_file.path)
-        manifest_store = resolver.validate(
-            PathRole.ARTIFACT, Path(manifest["ball_store"]["directory"])
-        )
-        if manifest_store != store_path:
-            raise ValueError("Pose dataset is bound to a different RGB snapshot")
-        self.pose_store = PlayerPoseStore(dataset)
-        if (
-            Path(self.pose_store.manifest["campaign"]).resolve() != campaign
-            or self.pose_store.ball_store.directory.resolve() != store_path
-        ):
-            raise ValueError(
-                "Pose dataset is bound to a different campaign or RGB snapshot"
-            )
-        if len(self.plan["clips"]) != len(self.store.clips):
-            raise ValueError("Campaign plan and snapshot clip axes differ")
+        self.reader = PlayerPoseStore.open(directory, resolver.roots.data_root)
+        self.manifest_file.unchanged()
         self.records: dict[str, dict[str, Any]] = {}
-        for index, (planned, clip) in enumerate(
-            zip(self.plan["clips"], self.store.clips, strict=True)
-        ):
-            if (
-                planned["index"],
-                planned["clip_id"],
-                planned["frame_count"],
-                planned["width"],
-                planned["height"],
-            ) != (index, clip.clip_id, clip.frame_count, clip.width, clip.height):
-                raise ValueError("Campaign plan and RGB snapshot identity differ")
-            path = campaign / "clips" / f"clip-{index:05d}"
-            completed = (path / "generation.json").is_file()
-            if completed and not (path / "tracks.npz").is_file():
-                raise ValueError(
-                    f"Completed generation is missing raw tracking: {clip.clip_id}"
-                )
-            status = self.pose_store.clips[clip.clip_id]["pose_status"]
-            missing_reason = (
-                "球presence条件でskip / raw未生成"
-                if status == "skipped"
-                else "raw tracking未生成 / 停止中"
+        for clip_id, entry in self.reader.clips.items():
+            key = "pose:" + clip_id.replace("/", "+")
+            status = entry["pose_status"]
+            available = "raw_kind" in entry
+            if status == "approved" and not available:
+                raise ValueError("Approved pose lacks raw tracking")
+            self.records[key] = dict(
+                key=key,
+                clip_id=clip_id,
+                camera_id=entry["camera_id"] or "single_view",
+                source=entry["source"],
+                split=entry["split"],
+                family="Player pose",
+                available=available,
+                frame_count=entry["frame_count"],
+                status=status,
+                reason=None if available else "raw未生成 / " + status,
             )
-            key = f"ball:{index}"
-            self.records[key] = {
-                "key": key,
-                "clip_id": clip.clip_id,
-                "camera_id": clip.camera_id or "single_view",
-                "source": clip.source,
-                "split": clip.split,
-                "family": "BallPose raw / ID区間",
-                "available": completed,
-                "frame_count": clip.frame_count,
-                "status": status,
-                "reason": None if completed else missing_reason,
-                "index": index,
-            }
 
     def catalog(self) -> dict[str, Any]:
         self.manifest_file.unchanged()
-        statuses = Counter(
-            entry["pose_status"] for entry in self.pose_store.manifest["clips"]
-        )
         return {
-            "name": "BallPose 固定snapshot",
+            "name": self.reader.directory.name,
             "clips": len(self.records),
-            "available": sum(record["available"] for record in self.records.values()),
-            "status_counts": dict(statuses),
-            "description": "公開Ball storeとは別版。rawは選手選別前の全人物。approvedは匿名選手ID区間の採用で、bbox/pose精度の保証ではありません。",
+            "available": sum(r["available"] for r in self.records.values()),
+            "status_counts": dict(Counter(r["status"] for r in self.records.values())),
+            "description": "選別前は全人物の実観測です。採用結果にはレビューで選んだ選手の姿勢を表示します。",
             "records": list(self.records.values()),
         }
 
     def load(self, key: str) -> ReviewSequence:
         record = self.records[key]
         if not record["available"]:
-            raise ValueError(str(record["reason"]))
-        self.config_file.unchanged()
-        self.plan_file.unchanged()
+            raise ValueError(record["reason"])
         self.manifest_file.unchanged()
-        index = int(record["index"])
-        clip = self.store.clips[index]
-        root = self.directory / "clips" / f"clip-{index:05d}"
-        generation_file = CheckedFile.open(root / "generation.json")
-        generation = read_json(generation_file.path)
-        if (
-            generation["status"] != "complete"
-            or generation["clip_id"] != clip.clip_id
-            or generation["frame_count"] != clip.frame_count
-        ):
-            raise ValueError("Raw generation identity differs from the RGB clip")
-        checked = tuple(
-            CheckedFile.open(contained_file(root, name), expected)
-            for name, expected in generation["files"].items()
-        )
-        raw_file = next(item for item in checked if item.path.name == "tracks.npz")
-        raw_input = read_json(root / "input.json")
-        if raw_input["clip_id"] != clip.clip_id:
-            raise ValueError("Raw tracking input belongs to a different clip")
-        shard = CheckedFile.open(
-            self.store.directory / SHARDS_DIR / shard_name(index),
-            raw_input["shard_sha256"],
-        )
-        with np.load(raw_file.path, allow_pickle=False) as archive:
-            arrays = {name: archive[name] for name in archive.files}
-        rows = self.store.clip_rows(clip)
-        if not np.array_equal(
-            arrays["frame_index"], self.store.frames["frame_index"][rows]
-        ) or not np.array_equal(arrays["pts"], self.store.frames["pts"][rows]):
-            raise ValueError(
-                "Raw tracking frame/PTS axes differ from the fixed RGB snapshot"
-            )
+        clip_id = record["clip_id"]
+        entry = self.reader.clips[clip_id]
+        clip = self.reader.dataset.read_clip(clip_id)
+        paths = (*self.reader.paths(entry), clip[0].image.path)
+        frames = StoredJpegFrames(clip, {path: file_version(path) for path in paths})
+        result = self.reader.observations(clip_id, camera=clip)
+        self.manifest_file.unchanged()
+        frames.unchanged()
+        generation = result.generation
+        arrays = result.raw
         observed = arrays["detection_rows"] >= 0
-        entry = self.pose_store.clips[clip.clip_id]
-        intervals: tuple[dict[str, Any], ...] = ()
+        intervals = (
+            tuple(result.review["segments"]) if result.review is not None else ()
+        )
         selected = None
-        review_record = None
-        if entry["pose_status"] == "approved":
-            if entry["raw_tracks_sha256"] != raw_file.sha256:
-                raise ValueError(
-                    "Approved ID intervals belong to a different raw tracking archive"
-                )
-            adopted = self.pose_store.read_clip(clip.clip_id)
-            assert adopted is not None
-            review_file = CheckedFile.open(
-                contained_file(self.pose_store.directory, entry["review_file"]),
-                entry["review_sha256"],
-            )
-            review = read_json(review_file.path)
-            expected_sheets = [
-                f"frames-{start:06d}-{min(start + 20, clip.frame_count):06d}.jpg"
-                for start in range(0, clip.frame_count, 20)
-            ]
-            remapped = validate_and_remap(
-                arrays,
-                review,
-                clip_id=clip.clip_id,
-                raw_hash=raw_file.sha256,
-                required_sheets=expected_sheets,
-            )
-            if review["status"] != "approved" or any(
-                not np.array_equal(remapped[name], adopted[name]) for name in adopted
-            ):
-                raise ValueError(
-                    "Approved pose artifact differs from its saved raw ID interval assignments"
-                )
-            intervals = tuple(review["segments"])
+        if result.adopted is not None:
             selected = np.zeros_like(observed)
             lookup = {int(track): row for row, track in enumerate(arrays["track_ids"])}
             for interval in intervals:
                 if interval["role"] == "player":
-                    row, start, stop = (
-                        lookup[interval["raw_track_id"]],
-                        interval["start_frame"],
-                        interval["stop_frame"],
-                    )
-                    selected[row, start:stop] = observed[row, start:stop]
-            review_record = review_file.record()
-            checked += (review_file,)
+                    row = lookup[interval["raw_track_id"]]
+                    span = slice(interval["start_frame"], interval["stop_frame"])
+                    selected[row, span] = observed[row, span]
         metadata = {
             "family": record["family"],
-            "source": clip.source,
-            "split": clip.split,
+            "source": record["source"],
+            "split": record["split"],
             "tracking_profile": generation["tracking_profile"],
             "status": entry["pose_status"],
+            "raw_kind": entry["raw_kind"],
             "selection_kind": "gpt_interval" if selected is not None else "unavailable",
-            "selection_note": "GPTによる匿名選手ID区間。bbox/pose全体の精度保証ではありません。"
+            "selection_note": "採用した選手の実観測と関節点を表示します。"
             if selected is not None
-            else "ID区間は未採用。未レビューを非選手に変換しません。",
-            "synthetic_note": "このraw archiveには補間boxは保存されていません。rawに存在しないboxは補間箱として描きません。",
-            "label_note": "各観測のID/役割区間。未検出人物の被覆やbbox/pose精度の独立GTではありません。",
+            else "ID区間は未採用です。",
+            "synthetic_note": "rawの関節点は記録されていません。人物枠と追跡IDのみ表示します。"
+            if entry["raw_kind"] == "boxes"
+            else "rawには人物枠と関節点が記録されています。",
+            "label_note": "承認は匿名選手ID区間の採用を表し、bbox・poseの精度は保証しません。",
             "reference": None,
             "saved_link_candidates": generation["link_candidates"],
             "provenance": {
-                "raw": raw_file.record(),
-                "generation": generation_file.record(),
-                "rgb_shard": shard.record(),
-                "plan": self.plan_file.record(),
                 "manifest": self.manifest_file.record(),
-                "review": review_record,
-                "snapshot": str(self.store.directory),
+                "ball_dataset": self.reader.manifest["ball_dataset"],
+                "clip": entry,
             },
-            "schema": "BallPose raw tracks.npz",
+            "schema": "Player pose",
         }
         return ReviewSequence(
             key,
-            clip.clip_id,
+            clip_id,
             str(record["camera_id"]),
-            clip.width,
-            clip.height,
+            clip.metadata.image_size[0],
+            clip.metadata.image_size[1],
             arrays["frame_index"],
             arrays["pts"],
-            clip.time_base,
+            str(clip.time_base),
             arrays["track_ids"],
             arrays["boxes"],
             observed,
@@ -396,17 +288,9 @@ class BallPoseCampaign:
             intervals,
             None,
             metadata,
-            StoredJpegFrames(
-                self.store,
-                index,
-                (
-                    *self.store_files,
-                    self.manifest_file,
-                    generation_file,
-                    shard,
-                    *checked,
-                ),
-            ),
+            frames,
+            raw_keypoints=arrays.get("keypoints"),
+            adopted=result.adopted,
         )
 
 

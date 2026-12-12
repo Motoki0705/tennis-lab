@@ -8,13 +8,15 @@ from typing import Any
 import numpy as np
 
 from .dataset import update_entry, validate_pose_arrays
+from .images import verify_clip
+from .observations import save_approved
 from .reviews import load_selection
 from .selection import load_campaign
-from .storage import clip_root, digest, read_json, verify_record, write_json, write_npz
+from .storage import clip_root, digest, read_json, verify_record, write_json
 
 
 def publish(campaign: Path, index: int) -> dict[str, Any]:
-    config, _, store = load_campaign(campaign)
+    config, plan, store = load_campaign(campaign)
     root = clip_root(campaign, index)
     selected = load_selection(campaign, index)
     receipt = verify_record(root / "pose.json")
@@ -36,20 +38,24 @@ def publish(campaign: Path, index: int) -> dict[str, Any]:
         or points[~selected["observed"]].any()
     ):
         raise ValueError("Invalid generated poses/missing mask")
-    validate_pose_arrays(arrays, store, store.clips[index])
+    entry = plan["clips"][index]
+    clip = store.read_clip(entry["clip_id"])
+    verify_clip(clip, entry)
+    validate_pose_arrays(arrays, clip)
     dataset = Path(config["dataset"])
     manifest = read_json(dataset / "manifest.json")
-    if manifest["ball_store"]["hashes"] != config["store_hashes"]:
-        raise ValueError("Pose dataset belongs to another ball store")
-    review = read_json(root / "decision.json")
-    name = f"clip-{index:05d}-{digest(root / 'pose.json')[:16]}"
-    target = dataset / "clips" / f"{name}.npz"
-    decision = dataset / "reviews" / f"{name}.json"
-    write_npz(target, **arrays)
-    write_json(decision, review)
+    if (
+        manifest["ball_dataset"] != config["ball_dataset"]
+        or manifest["clips"][index]["clip_id"] != entry["clip_id"]
+    ):
+        raise ValueError("Pose dataset belongs to different images")
+    saved = save_approved(
+        dataset, clip, root, "boxes", root / "poses.npz", root / "decision.json"
+    )
+    target = dataset / saved["file"]
+    decision = dataset / saved["review_file"]
     provenance = {
         "generation_mode": config["generation_mode"],
-        "campaign": str(campaign),
         "campaign_identity": read_json(campaign / "identity.json"),
         "pose_receipt_sha256": digest(root / "pose.json"),
         "review_receipt_sha256": digest(root / "review.json"),
@@ -60,12 +66,7 @@ def publish(campaign: Path, index: int) -> dict[str, Any]:
     update_entry(
         dataset,
         index,
-        pose_status="approved",
-        file=str(target.relative_to(dataset)),
-        sha256=digest(target),
-        review_file=str(decision.relative_to(dataset)),
-        review_sha256=digest(decision),
-        raw_tracks_sha256=review["raw_tracks_sha256"],
+        **saved,
         players=len(arrays["player_ids"]),
         provenance=provenance,
     )

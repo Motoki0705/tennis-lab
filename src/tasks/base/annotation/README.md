@@ -247,8 +247,8 @@ worktreeのカレントディレクトリで別rootを作らない。
 │   │   └── reports/                       # usage索引・応答別詳細
 │   ├── cache/                             # 容量/期限/参照管理付き派生画像等
 │   └── migration/{plans,staging,archive}/  # 登録済み移行と退避
-├── data/ball_detection/<version>/         # ball snapshotと対応するpose
-├── data/player_detection/<version>/       # bbox教師snapshot
+├── data/ball_detection/<version>/         # ballの画像と注釈
+├── data/player_detection/<version>/       # bbox教師とposeの保存先
 ├── outputs/<task>/train/<experiment>/<run-id>/
 └── .training_queue/                       # worktree共通のGPU実行queue
 ```

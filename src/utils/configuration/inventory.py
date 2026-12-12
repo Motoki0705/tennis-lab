@@ -970,6 +970,7 @@ _RUNTIME_BOUNDARIES: tuple[RuntimeBoundary, ...] = (
         "main",
         domain="person_tracking",
         executable_module=True,
+        optional_policy="supply pose datasets or component stores, with optional component reference labels",
     ),
     _non_hydra_boundary(
         "src.tasks.player_association.scripts.review_dataset",

@@ -6,6 +6,7 @@ from typing import Any
 
 import numpy as np
 
+from .images import check_timeline
 from .selection import load_campaign
 from .storage import (
     clip_root,
@@ -284,11 +285,5 @@ def load_selection(campaign: Path, index: int) -> dict[str, Any]:
         not np.array_equal(arrays[k], expected[k]) for k in expected
     ):
         raise ValueError("Selection differs from the approved raw detection rows")
-    clip = store.clips[index]
-    rows = store.clip_rows(clip)
-    if any(
-        not np.array_equal(arrays[k], store.frames[k][rows])
-        for k in ("frame_index", "pts")
-    ):
-        raise ValueError("Selected observation frame/PTS differs from ball store")
+    check_timeline(arrays, store.read_clip(plan["clips"][index]["clip_id"]))
     return arrays

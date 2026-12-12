@@ -8,15 +8,8 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from src.tasks.ball_detection.generate_dataset.frame_store.clip import SourceFrame
-from src.tasks.ball_detection.generate_dataset.frame_store.publishing.contracts import (
-    LegacyClipRange,
-    LegacySourceGroup,
-)
-from src.tasks.ball_detection.generate_dataset.frame_store.publishing.snapshot import (
-    freeze_legacy_store,
-)
 from src.tasks.base.annotation.artifacts import (
+    data_reference,
     read_document,
     write_asset,
     write_document,
@@ -48,8 +41,8 @@ from src.tasks.player_detection.annotation.review.id_review import freeze_for_id
 from src.tasks.player_detection.generate_dataset.publishing.publisher import (
     PlayerPublicationPolicy,
 )
-from tests.support.tasks.ball_detection.store import ball, write_store_clip
 from tests.support.tasks.player_detection.annotation import Environment
+from tests.support.tasks.player_detection.pose_images import web_images
 
 
 class Encoder:
@@ -90,7 +83,7 @@ class PublicationFixture:
             )
             pose = ProductPlan(
                 product="pose",
-                dataset_task="ball_detection",
+                dataset_task="player_detection",
                 dataset_version=version,
                 component="player_pose",
                 base_snapshot=None,
@@ -246,53 +239,12 @@ class PublicationFixture:
             env.store, env.context_ref, env.head(), self.adoption
         )
         directory = env.layout.repository / "data/ball_detection" / (version + "-ball")
-        frames = [
-            SourceFrame(
-                f.clip_pts,
-                True,
-                1 <= f.frame_index < 4,
-                False,
-                "unlabeled",
-                (ball(xy=(10.0, 10.0)),),
-            )
-            for f in env.manifest.frames
-        ]
-        write_store_clip(
-            directory,
-            env.manifest.clip_id,
-            frames,
-            source="chat_annotation",
-            size=(64, 32),
-        )
-        metadata_path = directory / "metadata.json"
-        metadata = json.loads(metadata_path.read_text())
-        metadata["clips"][0].update(
-            time_base=env.manifest.time_base,
-            media_sha256=env.manifest.media.digest,
-            annotation_sha256="a" * 64,
-            group_id=env.manifest.source.canonical_id,
-        )
-        metadata_path.write_text(json.dumps(metadata))
-        self.ball_snapshot = freeze_legacy_store(
-            env.layout,
-            directory,
-            (
-                LegacySourceGroup(
-                    source="chat_annotation",
-                    group_id=env.manifest.source.canonical_id,
-                    source_id=env.manifest.source.canonical_id,
-                ),
-            ),
-            clip_ranges=(
-                LegacyClipRange(
-                    store_clip_id=env.manifest.clip_id,
-                    source_range=env.manifest.source_range,
-                ),
-            ),
-        )
+        images = web_images(directory, manifest=env.manifest)
+        self.image_ids = (images.clips[0].clip_id,)
+        self.web_dataset = data_reference(env.layout, directory / "hashes.json")
         self.input = pin_input(
             env.layout,
-            BboxInput(id_review=self.binding, ball_snapshot=self.ball_snapshot),
+            BboxInput(id_review=self.binding, web_dataset=self.web_dataset),
         )
         self.extractor = FeatureExtractor(None, UnpromptedEncoder(Encoder(), 2))
         self.models = TrackingModels(clip_reid=env.blob, aflink=env.blob)

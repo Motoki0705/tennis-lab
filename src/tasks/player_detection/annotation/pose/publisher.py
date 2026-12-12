@@ -5,11 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Literal
 
-import numpy as np
-
-from src.tasks.ball_detection.generate_dataset.frame_store.publishing.snapshot import (
-    load_snapshot,
-)
+from src.tasks.ball_detection.data.datasets.reader import BallDataset
 from src.tasks.base.annotation.artifacts import (
     read_document,
     verify_reference,
@@ -27,69 +23,69 @@ from src.tasks.base.annotation.storage.catalog import StorageCatalog
 from src.tasks.base.annotation.storage.references import protection
 
 from .approved import validate_result
-from .corrected import load_final
+from .corrected import load_final, open_web
+from .images import check_timeline, clip_identity, verify_clip
 
 
 class PosePublicationRequest(Document):
     schema_version: Literal["player.pose-publication.v1"] = "player.pose-publication.v1"
     plan: ArtifactRef
-    ball_snapshot: ArtifactRef
+    web_dataset: ArtifactRef
+    image_clip_ids: tuple[str, ...]
     results: tuple[ArtifactRef, ...]
 
 
 class PublishedPose(Document):
     clip_id: str
-    store_clip_id: str
+    image_clip_id: str
     result: ArtifactRef
 
 
 class PoseSnapshot(Document):
     schema_version: Literal["player.pose-snapshot.v1"] = "player.pose-snapshot.v1"
     request: ArtifactRef
-    ball_snapshot: ArtifactRef
+    web_dataset: ArtifactRef
     clips: tuple[PublishedPose, ...]
 
 
+def _members(images: BallDataset, request: PosePublicationRequest) -> dict[str, str]:
+    # The full Web source can also contain clips outside this publication plan.
+    ids = request.image_clip_ids
+    members = {key.rsplit("__", 1)[-1]: key for key in ids}
+    if (
+        not ids
+        or len(members) != len(ids)
+        or set(ids) - {c.clip_id for c in images.clips}
+    ):
+        raise ValueError("Unknown or duplicate Web clip in pose request")
+    return members
+
+
 def validate_pose_snapshot(layout: AnnotationLayout, snapshot: PoseSnapshot) -> None:
-    ball, store = load_snapshot(layout, snapshot.ball_snapshot)
-    if len(snapshot.clips) != len(ball.clips) or len(
-        {c.clip_id for c in snapshot.clips}
-    ) != len(snapshot.clips):
+    images = open_web(layout, snapshot.web_dataset)
+    request = read_document(layout, snapshot.request, PosePublicationRequest)
+    if request.web_dataset != snapshot.web_dataset:
+        raise ValueError("Pose request and published Web input differ")
+    members = _members(images, request)
+    if (
+        len(snapshot.clips) != len(members)
+        or {c.clip_id: c.image_clip_id for c in snapshot.clips} != members
+    ):
         raise ValueError(
-            "Pose snapshot must account for every ball snapshot clip exactly once"
+            "Pose snapshot must account for every requested Web clip exactly once"
         )
-    for published, identity in zip(snapshot.clips, ball.clips, strict=True):
-        expected_id = identity.canonical_clip_id or identity.clip_id
+    for published in snapshot.clips:
         result, arrays = validate_result(layout, published.result)
-        if (
-            published.clip_id,
-            published.store_clip_id,
-            result.identity.clip_id,
-            result.identity.image,
-        ) != (expected_id, identity.store_clip_id, expected_id, identity.shard.digest):
-            raise ValueError("Pose publication changed clip or image identity")
-        clip = store.clip_by_id(identity.store_clip_id)
         inputs, _, _ = load_final(layout, result.final_review)
-        if (clip.media_sha256, clip.width, clip.height, clip.time_base, clip.fps) != (
-            inputs.clip.media_sha256,
-            inputs.clip.width,
-            inputs.clip.height,
-            inputs.clip.time_base,
-            inputs.clip.fps,
+        clip = images.read_clip(published.image_clip_id)
+        if (
+            published.clip_id != result.identity.clip_id
+            or result.identity.image != clip.shard_sha256
         ):
-            raise ValueError("Pose publication changed media/geometry identity")
-        rows, previous = store.clip_rows(clip), inputs.store.clip_rows(inputs.clip)
-        for name in ("frame_index", "pts", "is_target", "annotated"):
-            if not np.array_equal(
-                store.frames[name][rows], inputs.store.frames[name][previous]
-            ):
-                raise ValueError(
-                    "Pose publication changed native frames/PTS/annotation"
-                )
-        if arrays is not None and not np.array_equal(
-            arrays["pts"], store.frames["pts"][rows]
-        ):
-            raise ValueError("Published pose PTS differs from reader images")
+            raise ValueError("Pose publication changed clip, image or frame identity")
+        verify_clip(clip, clip_identity(inputs.clip))
+        if arrays is not None:
+            check_timeline(arrays, clip)
 
 
 class PosePublisher:
@@ -112,12 +108,12 @@ class PosePublisher:
             or plan.annotation_root != str(layout.root)
             or product is None
             or (product.dataset_task, product.component)
-            != ("ball_detection", "player_pose")
+            != ("player_detection", "player_pose")
         ):
             raise ValueError(
-                "Pose publication requires the planned ball_detection/player_pose product"
+                "Pose publication requires the planned player_detection/player_pose product"
             )
-        ball, _ = load_snapshot(layout, request.ball_snapshot)
+        members = _members(open_web(layout, request.web_dataset), request)
         results: dict[str, ArtifactRef] = {}
         base = (
             read_document(layout, product.base_snapshot, PoseSnapshot)
@@ -145,8 +141,7 @@ class PosePublisher:
             added.append(result.identity.clip_id)
             adoptions.append(inputs.binding.bbox_review)
             documents.extend((result, final, inputs.input))
-        expected_ids = {c.canonical_clip_id or c.clip_id for c in ball.clips}
-        if set(results) != expected_ids:
+        if results.keys() != members.keys():
             raise ValueError("Pending/unreviewed/ungenerated poses cannot be published")
         intent = write_document(
             layout,
@@ -157,18 +152,18 @@ class PosePublisher:
         )
         expected = PoseSnapshot(
             request=intent,
-            ball_snapshot=request.ball_snapshot,
+            web_dataset=request.web_dataset,
             clips=tuple(
                 PublishedPose(
-                    clip_id=c.canonical_clip_id or c.clip_id,
-                    store_clip_id=c.store_clip_id,
-                    result=results[c.canonical_clip_id or c.clip_id],
+                    clip_id=key,
+                    image_clip_id=image_id,
+                    result=results[key],
                 )
-                for c in ball.clips
+                for key, image_id in members.items()
             ),
         )
         validate_pose_snapshot(layout, expected)
-        relative = f"ball_detection/{product.dataset_version}/player_pose"
+        relative = f"player_detection/{product.dataset_version}/player_pose"
 
         def build(_staging: Path, _destination: Path) -> PoseSnapshot:
             return expected
@@ -208,7 +203,6 @@ class PosePublisher:
                 documents=(
                     receipt,
                     snapshot,
-                    ball,
                     *documents,
                     *((base,) if base else ()),
                 ),
@@ -230,7 +224,7 @@ class PublishedPoseStore:
         request = read_document(layout, self.snapshot.request, PosePublicationRequest)
         if (
             self.receipt.request_id != request.sha256
-            or request.ball_snapshot != self.snapshot.ball_snapshot
+            or request.web_dataset != self.snapshot.web_dataset
         ):
             raise ValueError("Pose publication receipt and snapshot differ")
         validate_pose_snapshot(layout, self.snapshot)
@@ -241,9 +235,9 @@ class PublishedPoseStore:
             plan.phase != "production"
             or plan.annotation_root != str(layout.root)
             or (product.dataset_task, product.component)
-            != ("ball_detection", "player_pose")
+            != ("player_detection", "player_pose")
             or self.receipt.snapshot.path
-            != f"ball_detection/{product.dataset_version}/player_pose/snapshot.json"
+            != f"player_detection/{product.dataset_version}/player_pose/snapshot.json"
         ):
             raise ValueError(
                 "Pose publication receipt differs from its planned location"

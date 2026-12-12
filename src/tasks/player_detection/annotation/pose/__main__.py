@@ -41,7 +41,7 @@ PATH_BOUNDARY = NonHydraPathBoundary(
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(
-        description="Court-free ball-store player pose campaign"
+        description="Player pose campaign on Web, TrackNet or Meiji images"
     )
     parser.add_argument(
         "command",

@@ -40,18 +40,11 @@ PATH_BOUNDARY = NonHydraPathBoundary(
             allow_role_root=True,
         ),
         BoundaryPathField(
-            "campaign",
-            PathRole.ARTIFACT,
-            PathDirection.INPUT,
-            PathKind.DIRECTORY,
-            must_exist=True,
-            required=False,
-        ),
-        BoundaryPathField(
-            "pose_dataset",
+            "pose_datasets",
             PathRole.DATA,
             PathDirection.INPUT,
             PathKind.DIRECTORY,
+            many=True,
             must_exist=True,
             required=False,
         ),
@@ -81,8 +74,12 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-root", type=Path, required=True)
     parser.add_argument("--artifact-root", type=Path, required=True)
-    parser.add_argument("--campaign", type=Path)
-    parser.add_argument("--pose-dataset", type=Path)
+    parser.add_argument(
+        "--pose-dataset",
+        type=Path,
+        action="append",
+        help="Source-specific pose directory under data/player_detection",
+    )
     parser.add_argument("--store", type=Path, action="append")
     parser.add_argument(
         "--reference",
@@ -109,10 +106,8 @@ def main() -> None:
         "data_root": args.data_root,
         "artifact_root": args.artifact_root,
     }
-    if args.campaign is not None:
-        arguments["campaign"] = args.campaign
     if args.pose_dataset is not None:
-        arguments["pose_dataset"] = args.pose_dataset
+        arguments["pose_datasets"] = args.pose_dataset
     if args.store is not None:
         arguments["stores"] = args.store
     if args.reference is not None:
@@ -121,10 +116,9 @@ def main() -> None:
     paths = PATH_BOUNDARY.validate(arguments, resolver=resolver)
     service = TrackingReviewService(
         resolver=resolver,
-        campaign=None if "campaign" not in paths else paths.declared("campaign").path,
-        pose_dataset=None
-        if "pose_dataset" not in paths
-        else paths.declared("pose_dataset").path,
+        pose_datasets=tuple(item.path for item in paths.declared_many("pose_datasets"))
+        if "pose_datasets" in paths
+        else (),
         stores=()
         if "stores" not in paths
         else tuple(item.path for item in paths.declared_many("stores")),

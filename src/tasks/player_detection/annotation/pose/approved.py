@@ -27,7 +27,7 @@ from src.tasks.person_tracking.features import PoseModel
 from .corrected import load_final, review_selection
 from .dataset import validate_pose_arrays
 from .selected_pose import infer_selected_frame
-from .selection import presence_counts
+from .selection import presence as clip_presence
 from .storage import write_npz
 
 
@@ -116,9 +116,7 @@ def validate_result(
         raise ValueError(
             "Pose identity changed: media/frame/PTS/image/bbox/review/weights"
         )
-    presence = presence_counts(inputs.store, policy.presence_threshold)[
-        inputs.clip.index
-    ]
+    presence = clip_presence(inputs.clip, policy.presence_threshold)
     excluded = not presence["selected"] or not selection["observed"].any()
     if result.status == "not_applicable":
         expected = (
@@ -152,7 +150,7 @@ def validate_result(
         raise ValueError("Pose artifact differs from its exact reviewed observations")
     if arrays["keypoints"].dtype != np.float32:
         raise ValueError("Pose output must retain float32 native keypoints")
-    validate_pose_arrays(arrays, inputs.store, inputs.clip)
+    validate_pose_arrays(arrays, inputs.clip)
     return result, arrays
 
 
@@ -184,9 +182,7 @@ def generate_pose(
             ref = annotation_reference(layout, directory / "receipt.json")
             validate_result(layout, ref)
             return ref
-        presence = presence_counts(inputs.store, policy.presence_threshold)[
-            inputs.clip.index
-        ]
+        presence = clip_presence(inputs.clip, policy.presence_threshold)
         reason = (
             presence["reason"]
             if not presence["selected"]
@@ -212,8 +208,8 @@ def generate_pose(
         elif reason is None:
             output = np.zeros((*selection["observed"].shape, 17, 3), np.float32)
             model: PoseModel | None = None
-            for start in range(0, inputs.clip.frame_count, policy.chunk_frames):
-                stop = min(inputs.clip.frame_count, start + policy.chunk_frames)
+            for start in range(0, len(inputs.clip), policy.chunk_frames):
+                stop = min(len(inputs.clip), start + policy.chunk_frames)
                 receipt_path = directory / f"chunk-{start}-{stop}.json"
                 if receipt_path.exists():
                     chunk = read_document(
@@ -247,7 +243,7 @@ def generate_pose(
                         model = model_factory()
                     output[frame] = infer_selected_frame(
                         frame,
-                        inputs.store.read_bgr(inputs.store.row_of(inputs.clip, frame)),
+                        inputs.clip[frame].image.read_bgr(),
                         selection,
                         model,
                     )

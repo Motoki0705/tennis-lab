@@ -5,7 +5,7 @@ import pytest
 import torch
 
 from src.submodules.models import Pose2DFrameSequenceRequest, Pose2DResult
-from src.tasks.ball_detection.data.store import SHARDS_DIR, BallFrameStore, shard_name
+from src.tasks.ball_detection.data.datasets.reader import BallDataset
 from src.tasks.player_detection.annotation.pose import generation, selected_pose
 from src.tasks.player_detection.annotation.pose.reviews import accept_review
 from src.tasks.player_detection.annotation.pose.selection import initialize
@@ -26,14 +26,15 @@ from tests.unit.tasks.player_detection.annotation.pose.test_campaign import (
 )
 
 
-def campaign_fixture(store: BallFrameStore, tmp_path: Path) -> Path:
+def campaign_fixture(store: BallDataset, tmp_path: Path) -> Path:
     campaign = tmp_path / "campaign"
     asset = tmp_path / "weight"
     asset.write_bytes(b"fixture")
     initialize(
         campaign,
         {
-            "store": str(store.directory),
+            "image_root": str(tmp_path / "data/ball_detection/web"),
+            "source": "web",
             "dataset": str(tmp_path / "poses"),
             "project_root": str(tmp_path),
             "presence_threshold": 0.4,
@@ -63,7 +64,7 @@ def queue_fixture(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_tracking_requires_corrected_input_before_loading_models(
-    store: BallFrameStore,
+    store: BallDataset,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -108,21 +109,24 @@ def test_full_tracking_generation_does_not_load_vitpose(
     config = {
         "project_root": str(fixture.env.layout.repository),
         "corrected_inputs": {
-            inputs.manifest.clip_id: fixture.input.model_dump(mode="json")
+            inputs.clip.metadata.clip_id: fixture.input.model_dump(mode="json")
         },
         "assets": {name: str(weight) for name in ("clip_reid", "aflink")},
         "asset_hashes": {name: digest(weight) for name in ("clip_reid", "aflink")},
         "cuda_memory_fraction": 0.5,
         "generation_mode": "review_then_pose.v1",
     }
-    monkeypatch.setattr(
-        generation,
-        "load_campaign",
-        lambda _: (
-            config,
-            {"clips": [{"clip_id": inputs.manifest.clip_id, "selected": True}]},
-            inputs.store,
-        ),
+    initialize(
+        campaign,
+        {
+            **config,
+            "source": "web",
+            "image_root": str(
+                fixture.env.layout.artifact_path(fixture.web_dataset).parent
+            ),
+            "dataset": str(tmp_path / "poses"),
+            "presence_threshold": 0.4,
+        },
     )
     monkeypatch.setattr(AnnotationLayout, "production", lambda _: fixture.env.layout)
     queue_fixture(monkeypatch)
@@ -160,13 +164,16 @@ def test_full_tracking_generation_does_not_load_vitpose(
     legacy.pop("clip_reid_normalization")
     for stale in (legacy, {**record, "clip_reid_normalization": "older-version"}):
         write_json(root / "generation.json", stale)
-        with pytest.raises(ValueError, match="start a new campaign with the pinned corrected bbox input"):
+        with pytest.raises(
+            ValueError,
+            match="start a new campaign with the pinned corrected bbox input",
+        ):
             generation.generate_clip(campaign, 0)
         assert read_json(root / "generation.json") == stale
 
 
 def test_pose_resume_reuses_only_completed_chunks_and_keeps_review_hash(
-    store: BallFrameStore,
+    store: BallDataset,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -181,7 +188,10 @@ def test_pose_resume_reuses_only_completed_chunks_and_keeps_review_hash(
     )
     write_json(
         root / "input.json",
-        {"shard_sha256": digest(store.directory / SHARDS_DIR / shard_name(0))},
+        {
+            "clip_id": store.clips[0].clip_id,
+            "shard_sha256": store.read_clip(store.clips[0].clip_id).shard_sha256,
+        },
     )
     review = decision([segment(3, 0, 2, "player_1"), segment(8, 2, 4, "player_1")])
     review.update(

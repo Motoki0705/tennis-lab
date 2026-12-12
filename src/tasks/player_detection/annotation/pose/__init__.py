@@ -1,1 +1,1 @@
-"""Ball-store player poses with court-free tracking and agent-reviewed identities."""
+"""Player poses and reviewed track identities for source-specific image datasets."""
