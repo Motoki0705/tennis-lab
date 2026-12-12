@@ -18,6 +18,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from src.tennis_scene.analytics.__main__ import main
+from src.tennis_scene.analytics.db import statistics as statistics_db
 from src.tennis_scene.analytics.db.geometry import save_court_net_profile
 from src.tennis_scene.analytics.db.models import (
     BallEvent,
@@ -793,7 +794,10 @@ def _assert_saved_metrics(detail: dict[str, Any], report: dict[str, Any]) -> Non
             snapshot["lower_bound"],
             snapshot["upper_bound"],
         )
-        practical = snapshot["filters"]["confirmation_evidence"]["practical_estimate"]
+        confirmation = snapshot["filters"]["confirmation_evidence"]
+        assert evidence["estimatedInputCount"] == len(confirmation["estimated_inputs"])
+        assert "estimated_inputs" not in evidence["filters"]
+        practical = confirmation["practical_estimate"]
         assert cell["value"].get("value") == practical["value"]
         assert evidence["practical"]["estimatedCount"] == practical["estimated_count"]
 
@@ -1231,6 +1235,38 @@ def test_logout_revokes_only_that_session_and_expiry_blocks_live_tokens(
         )
 
 
+def test_strict_only_v19_match_still_checks_its_original_fingerprint(
+    postgres_db: Engine, tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fixture = make_ingest_fixture(tmp_path)
+    owner, match_id = _ingest_match(postgres_db, fixture, capsys)
+    with monkeypatch.context() as legacy:
+        legacy.setattr(statistics_db, "PRACTICAL_STATISTICS_VERSION", "analytics_statistics.v19")
+        report = generate_statistics(
+            postgres_db, match_context_id=match_id, owner_team_id=owner, manifest_sha256=fixture.manifest_sha256,
+        )
+    # Recreate the shape stored before either reading wrote input provenance.
+    with postgres_db.begin() as connection:
+        connection.execute(text("""
+            UPDATE metric_snapshots SET filters = filters
+              #- '{confirmation_evidence,estimated_inputs}'
+              #- '{confirmation_evidence,estimated_input_count}'
+              #- '{confirmation_evidence,estimation_mode}'
+            WHERE match_context_id = :match
+        """), {"match": match_id})
+    route = f"/v0/matches/m-{match_id}"
+    with web_client(postgres_db) as (client, schema):
+        approve_for_matches(client, postgres_db, schema, [match_id])
+        detail = client.get(route, params={"view": "overview"}).raise_for_status().json()
+        assert detail["source"]["generation"] == report["generation"]
+        assert detail["source"]["estimationMode"] == "strict"
+        assert detail["bestEstimateAvailable"] is False
+        assert detail["metrics"] and all(cell["evidence"]["estimatedInputCount"] == 0 for cell in detail["metrics"])
+        with postgres_db.begin() as connection:
+            connection.execute(update(BallEvent).where(BallEvent.source_event_id == "e095").values(status="probable"))
+        assert client.get(route).status_code == 409
+
+
 @pytest.mark.parametrize("mode", ("gt", "hybrid"))
 def test_read_api_rejects_a_saved_generation_after_geometry_changes(
     postgres_db: Engine,
@@ -1241,6 +1277,9 @@ def test_read_api_rejects_a_saved_generation_after_geometry_changes(
     fixture = make_ingest_fixture(tmp_path)
     owner, match_id = _ingest_match(postgres_db, fixture, capsys)
     shots = _persist_observations(postgres_db, owner, fixture.manifest_sha256)
+    # Only the best-estimate reading admits this probable contact.
+    with postgres_db.begin() as connection:
+        connection.execute(update(BallEvent).where(BallEvent.id == shots["e095"]).values(status="probable"))
 
     def generate(*, best: bool = False) -> dict[str, Any]:
         report: dict[str, Any] = generate_statistics(
@@ -1258,10 +1297,34 @@ def test_read_api_rejects_a_saved_generation_after_geometry_changes(
         current = client.get(route).raise_for_status().json()
         assert current["metricsStatus"] == "current"
         assert current["source"]["generation"] == generation["generation"]
+        assert current["source"]["estimationMode"] == "strict"
+        assert current["bestEstimateAvailable"] is False
+        assert client.get(route, params={"estimationMode": "other"}).status_code == 422
         best = generate(best=True)
         assert best["generation"] != generation["generation"]
         assert best["metric_snapshots"][0]["id"] > generation["metric_snapshots"][-1]["id"]
-        assert client.get(route).raise_for_status().json()["source"] == current["source"]
+        selected = client.get(route).raise_for_status().json()
+        assert selected["source"]["generation"] == best["generation"]
+        assert selected["source"]["estimationMode"] == "best_estimate"
+        assert selected["bestEstimateAvailable"] is True
+        _assert_saved_metrics(selected, best)
+        strict = client.get(route, params={"estimationMode": "strict"}).raise_for_status().json()
+        assert strict == {**current, "bestEstimateAvailable": True}
+        assert all(cell["evidence"]["estimatedInputCount"] == 0 for cell in strict["metrics"])
+        for params, detail in (({}, selected), ({"estimationMode": "strict"}, strict)):
+            [backhand] = [
+                cell for cell in detail["metrics"]
+                if (cell["metricId"], cell["side"], cell["condition"]) == ("shot.miss_rate", "A", "stroke=backhand")
+            ]
+            if detail is selected:
+                assert backhand["value"]["value"] == 1.0
+                assert backhand["evidence"]["estimatedInputCount"] == 1
+            else:
+                assert backhand["value"]["kind"] == "unavailable"
+            for page in ("shots", "serves", "positions"):
+                response = client.get(f"{route}/{page}", params=params).raise_for_status().json()
+                assert response["generation"] == detail["source"]["generation"]
+            assert client.get(f"{route}/summary", params=params).json()["source"] == detail["source"]
         [published] = client.get("/v0/matches").raise_for_status().json()
         assert published["metricsStatus"] == "current"
         assert published["source"]["generation"] == generation["generation"]
@@ -1289,6 +1352,7 @@ def test_read_api_rejects_a_saved_generation_after_geometry_changes(
         assert client.get(route, params={"view": "positions"}).status_code == 409
         assert client.get(f"{route}/shots", params={"limit": 500}).status_code == 409
         assert client.get(f"{route}/serves").status_code == 409
+        assert client.get(route, params={"estimationMode": "strict"}).status_code == 409
 
 
 def test_read_api_rejects_stale_auto_generation(

@@ -345,6 +345,11 @@ export interface components {
             /** Y */
             y: number;
         };
+        /**
+         * EstimationMode
+         * @enum {string}
+         */
+        EstimationMode: "best_estimate" | "strict";
         /** Game */
         Game: {
             gamesAfter: components["schemas"]["SideCounts"] | null;
@@ -481,6 +486,8 @@ export interface components {
         };
         /** MatchDetail */
         MatchDetail: {
+            /** Bestestimateavailable */
+            bestEstimateAvailable: boolean;
             coverage: components["schemas"]["MatchCoverage"];
             format: components["schemas"]["MatchFormat"];
             /** Games */
@@ -590,6 +597,8 @@ export interface components {
         MatchSource: {
             /** Definitionversion */
             definitionVersion: string | null;
+            /** @default strict */
+            estimationMode: components["schemas"]["EstimationMode"];
             /**
              * Generatedat
              * Format: date-time
@@ -715,6 +724,8 @@ export interface components {
              * @enum {string}
              */
             estimateKind: "exact" | "reference" | "bounds" | "unavailable";
+            /** Estimatedinputcount */
+            estimatedInputCount: number;
             /** Excludedbyreason */
             excludedByReason: {
                 [key: string]: number;
@@ -749,7 +760,7 @@ export interface components {
             /** Unknowncount */
             unknownCount: number;
             /** Winnersource */
-            winnerSource: "projects_json" | null;
+            winnerSource: ("projects_json" | "match_sequence") | null;
         };
         /** PlayerPosition */
         PlayerPosition: {
@@ -851,6 +862,7 @@ export interface components {
              */
             cause: "winner" | "unreturned" | "net_error" | "out_long" | "out_wide" | "out_both" | "double_fault" | "other" | "unknown";
             confirmedLost: components["schemas"]["LostCounts"];
+            estimatedInputCount: components["schemas"]["SideCounts"];
             lost: components["schemas"]["LostCounts"];
             practical: components["schemas"]["SidePracticalMetricEvidence"];
         };
@@ -1262,7 +1274,7 @@ export interface components {
             /** Scoreside */
             scoreSide: ("deuce" | "ad") | null;
             /** Scoresource */
-            scoreSource: "projects_json" | null;
+            scoreSource: ("projects_json" | "match_sequence") | null;
             /** Sequencepointids */
             sequencePointIds: number[];
             /** Serveattemptids */
@@ -1910,6 +1922,7 @@ export interface operations {
     get_match_v0_matches__id__get: {
         parameters: {
             query?: {
+                estimationMode?: components["schemas"]["EstimationMode"];
                 /** @description Select the data needed by one screen. The default returns the complete match. */
                 view?: components["schemas"]["MatchDetailView"];
             };
@@ -1997,7 +2010,9 @@ export interface operations {
     };
     get_point_v0_matches__id__points__point_id__get: {
         parameters: {
-            query?: never;
+            query?: {
+                estimationMode?: components["schemas"]["EstimationMode"];
+            };
             header?: never;
             path: {
                 id: string;
@@ -2083,7 +2098,9 @@ export interface operations {
     };
     get_media_v0_matches__id__points__point_id__media_get: {
         parameters: {
-            query?: never;
+            query?: {
+                estimationMode?: components["schemas"]["EstimationMode"];
+            };
             header?: never;
             path: {
                 id: string;
@@ -2170,6 +2187,7 @@ export interface operations {
     get_positions_v0_matches__id__positions_get: {
         parameters: {
             query?: {
+                estimationMode?: components["schemas"]["EstimationMode"];
                 phase?: ("serve_contact" | "shot_contact" | "point_end") | null;
                 outcome?: ("won" | "lost") | null;
                 side?: ("A" | "B") | null;
@@ -2262,7 +2280,9 @@ export interface operations {
     };
     get_serves_v0_matches__id__serves_get: {
         parameters: {
-            query?: never;
+            query?: {
+                estimationMode?: components["schemas"]["EstimationMode"];
+            };
             header?: never;
             path: {
                 id: string;
@@ -2348,6 +2368,7 @@ export interface operations {
     get_shots_v0_matches__id__shots_get: {
         parameters: {
             query?: {
+                estimationMode?: components["schemas"]["EstimationMode"];
                 stroke?: ("forehand" | "backhand" | "volley_forehand" | "volley_backhand" | "smash") | null;
                 zone?: ("net_front" | "service_line" | "midcourt" | "baseline" | "behind_baseline") | null;
                 side?: ("A" | "B") | null;
@@ -2439,7 +2460,9 @@ export interface operations {
     };
     get_match_summary_v0_matches__id__summary_get: {
         parameters: {
-            query?: never;
+            query?: {
+                estimationMode?: components["schemas"]["EstimationMode"];
+            };
             header?: never;
             path: {
                 id: string;

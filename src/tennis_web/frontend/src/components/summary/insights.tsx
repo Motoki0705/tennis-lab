@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { MatchLink } from "@/components/match/match-link";
 import { useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { ArrowRight, Dumbbell, Sparkles, Target } from "lucide-react";
@@ -97,10 +97,10 @@ export function Insights({
                 <h3 className="font-semibold leading-snug">{insight.title}</h3>
                 <p className="text-sm leading-relaxed text-muted-foreground">{insight.body}</p>
                 {href && (
-                  <Link href={href} className="mt-auto inline-flex w-fit items-center gap-1 text-sm font-medium text-primary hover:underline">
+                  <MatchLink href={href} className="mt-auto inline-flex w-fit items-center gap-1 text-sm font-medium text-primary hover:underline">
                     {insight.evidence.link?.view === "court" ? "コートで確かめる" : "該当ポイントを見る"}
                     <ArrowRight className="size-3.5" aria-hidden />
-                  </Link>
+                  </MatchLink>
                 )}
               </motion.li>
             );

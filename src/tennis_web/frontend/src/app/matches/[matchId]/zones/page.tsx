@@ -11,9 +11,9 @@ export async function generateMetadata({ params }: PageProps<"/matches/[matchId]
   return { title: `${match.title} エリア別` };
 }
 
-export default function ZonesPage({ params }: PageProps<"/matches/[matchId]/zones">) {
+export default function ZonesPage(route: PageProps<"/matches/[matchId]/zones">) {
   return (
-    <ShotScreenLoader params={params} screen={ZoneAnalysis}>
+    <ShotScreenLoader route={route} screen={ZoneAnalysis}>
       <div>
         <h2 className="text-lg font-semibold">打った場所で比べる</h2>
         <p className="text-sm text-muted-foreground">

@@ -404,6 +404,43 @@ def test_reviewed_sequence_serves_the_same_point_as_analytics(
         assert connection.execute(source_ids).scalar_one() == saved
 
 
+def test_annotated_sequence_uses_estimated_score_even_when_strict_is_newer(
+    postgres_db: Engine, tmp_path: Path,
+) -> None:
+    assert main(["db", "upgrade"]) == 0
+    observed = _observations(tmp_path)
+    match, opening = first_server_as_a(observed.match, sequence_rules="bounded_single_point")
+    projection = project_sequence(
+        match, PlayerEvidence({}, {}, {}), terminal_mode="unconstrained", sequence_rules="bounded_single_point",
+    )
+    with postgres_db.begin() as connection:
+        owner = _access_rows(connection)["teams"]
+    receipt = persist_annotated_sequence(
+        postgres_db, owner, replace(observed, match=match), projection,
+        identity_condition="match_default", source_head="f" * 40, opening=opening,
+    )
+    match_id = receipt["match_context_id"]
+    with postgres_db.begin() as connection:
+        [clip] = export_records(connection, owner_team_id=owner, match_context_id=match_id)["clips"]
+        _scoped_identity(connection, owner, clip["id"])
+    source = dict(
+        owner_team_id=owner, match_context_id=match_id, manifest_sha256=observed.release.manifest_sha256,
+        identity_manifest_sha256=observed.release.manifest_sha256, mode=ANNOTATED_SEQUENCE,
+    )
+    best = generate_statistics(postgres_db, **source, best_estimate=True)
+    strict = generate_statistics(postgres_db, **source)
+    route = f"/v0/matches/m-{match_id}/serves"
+    with web_client(postgres_db) as (client, schema):
+        approve_for_matches(client, postgres_db, schema, [match_id])
+        analysis = client.get(route).raise_for_status().json()
+        assert analysis["generation"] == best["generation"]
+        assert {row["evidence"]["scoreSource"] for row in analysis["serves"]} == {"match_sequence"}
+        assert any(cell["evidence"]["estimatedInputCount"] for cell in analysis["metrics"])
+        unfilled = client.get(route, params={"estimationMode": "strict"}).raise_for_status().json()
+        assert unfilled["generation"] == strict["generation"]
+        assert all(row["evidence"]["scoreSource"] is None for row in unfilled["serves"])
+
+
 def test_read_api_selects_c16_by_each_matches_digest(
     postgres_db: Engine, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

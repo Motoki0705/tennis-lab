@@ -33,6 +33,7 @@ from src.tennis_web.backend.media import MEDIA_PATH, MediaFiles, stored_point_id
 from src.tennis_web.backend.schemas import (
     CONTRACT_VERSION,
     ApiError,
+    EstimationMode,
     Health,
     MatchDetail,
     MatchDetailView,
@@ -61,6 +62,7 @@ _LOGGER = logging.getLogger(__name__)
 _MATCH_ID = re.compile(r"m-([1-9][0-9]{0,18})")
 _NOT_FOUND = "Resource not found"
 _DB_UNAVAILABLE = "Tennis Web database unavailable"
+EstimationQuery = Annotated[EstimationMode, Query(alias="estimationMode")]
 
 
 class GoogleSession(GoogleIdentity):
@@ -343,12 +345,14 @@ def create_app(
 
     def get_match(
         id: str, account_id: ApprovedAccount, connection: Database,
+        estimation_mode: EstimationQuery = EstimationMode.BEST_ESTIMATE,
         view: Annotated[MatchDetailView, Query(description="Select the data needed by one screen. The default returns the complete match.")] = MatchDetailView.FULL,
     ) -> MatchDetail:
         """Read a match, its on-court observations and its saved metric cells."""
         detail = matches.get_match(
             connection, account_id, _match_id(id), api.state.match_reads,
             media_files=api.state.media_files,
+            estimation_mode=estimation_mode,
             view=view,
         )
         if detail is None:
@@ -356,23 +360,25 @@ def create_app(
         return detail
 
     def get_match_summary(
-        id: str, account_id: ApprovedAccount, connection: Database
+        id: str, account_id: ApprovedAccount, connection: Database,
+        estimation_mode: EstimationQuery = EstimationMode.BEST_ESTIMATE,
     ) -> MatchSummary:
         """Read the current summary of one authorized match."""
         summary = matches.get_match_summary(
-            connection, account_id, _match_id(id), api.state.match_reads
+            connection, account_id, _match_id(id), api.state.match_reads, estimation_mode,
         )
         if summary is None:
             raise HTTPException(404, _NOT_FOUND)
         return summary
 
     def get_point(
-        id: str, point_id: str, account_id: ApprovedAccount, connection: Database
+        id: str, point_id: str, account_id: ApprovedAccount, connection: Database,
+        estimation_mode: EstimationQuery = EstimationMode.BEST_ESTIMATE,
     ) -> Point:
         """Read one point within an authorized match."""
         point = matches.get_point(
             connection, account_id, _match_id(id), point_id, api.state.match_reads,
-            media_files=api.state.media_files,
+            estimation_mode=estimation_mode, media_files=api.state.media_files,
         )
         if point is None:
             raise HTTPException(404, _NOT_FOUND)
@@ -380,10 +386,11 @@ def create_app(
 
     def get_serves(
         id: str, account_id: ApprovedAccount, connection: Database,
+        estimation_mode: EstimationQuery = EstimationMode.BEST_ESTIMATE,
     ) -> ServeAnalysis:
         """Read serves and saved side-by-winner metrics in an authorized match."""
         analysis = matches.get_serves(
-            connection, account_id, _match_id(id), api.state.match_reads,
+            connection, account_id, _match_id(id), api.state.match_reads, estimation_mode,
         )
         if analysis is None:
             raise HTTPException(404, _NOT_FOUND)
@@ -419,13 +426,14 @@ def create_app(
         account_id: ApprovedAccount,
         signed: SignedAccount,
         connection: Database,
+        estimation_mode: EstimationQuery = EstimationMode.BEST_ESTIMATE,
     ) -> PointPlayback:
         """Issue a playback URL for an authorized point with recorded media consent."""
         match_id = _match_id(id)
         media_files: MediaFiles | None = api.state.media_files
         point = matches.get_point(
             connection, account_id, match_id, point_id, api.state.match_reads,
-            require_media=True, media_files=media_files,
+            estimation_mode=estimation_mode, require_media=True, media_files=media_files,
         )
         if point is None:
             raise HTTPException(404, _NOT_FOUND)

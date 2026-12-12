@@ -21,6 +21,7 @@ from src.tennis_scene.analytics.db.models import (
 )
 from src.tennis_scene.analytics.db.models import Point as StoredPoint
 from src.tennis_scene.analytics.db.statistics import (
+    _fingerprint,
     read_statistics_tables,
     statistics_generation_matches,
 )
@@ -74,6 +75,7 @@ from src.tennis_web.backend.player_names import (
 )
 from src.tennis_web.backend.positioning import position_page
 from src.tennis_web.backend.schemas import (
+    EstimationMode,
     Game,
     LostCounts,
     MatchCoverage,
@@ -203,16 +205,16 @@ class MatchReads:
     def __init__(self, c16_documents: C16Documents) -> None:
         self._c16_documents = c16_documents
         self._entries: OrderedDict[
-            tuple[_Snapshot, int, int], Future[_MatchInputs]
+            tuple[_Snapshot, int, int, EstimationMode], Future[_MatchInputs]
         ] = OrderedDict()
         self._lock = Lock()
 
     def read(
-        self, connection: Connection, match: Row
+        self, connection: Connection, match: Row, estimation_mode: EstimationMode = EstimationMode.BEST_ESTIMATE,
     ) -> _MatchInputs:
         # Fresh authorization happens before this call. A different MVCC snapshot
         # can see input edits even when the latest saved generation ID is unchanged.
-        key = (_visibility_snapshot(connection), match["owner_team_id"], match["id"])
+        key = (_visibility_snapshot(connection), match["owner_team_id"], match["id"], estimation_mode)
         with self._lock:
             entry = self._entries.get(key)
             if entry is None:
@@ -226,7 +228,7 @@ class MatchReads:
         if not leader:
             return entry.result()
         try:
-            inputs = _read_match_inputs(connection, match, self._c16_documents)
+            inputs = _read_match_inputs(connection, match, self._c16_documents, estimation_mode)
         except BaseException as error:
             entry.set_exception(error)
             with self._lock:
@@ -313,7 +315,7 @@ def publish_match_list(
     summaries = []
     for row in matches:
         match = dict(row)
-        inputs = _read_match_inputs(connection, match, c16_documents)
+        inputs = _read_match_inputs(connection, match, c16_documents, EstimationMode.STRICT)
         summary = summary_with_display_names(inputs.projection.summary, {})
         gt = inputs.generation.policy.outcome_gt
         gt_sha256 = gt.gt_sha256 if gt is not None else None
@@ -358,13 +360,14 @@ def get_match(
     match_id: int,
     reads: MatchReads,
     *,
+    estimation_mode: EstimationMode,
     media_files: MediaFiles | None = None,
     view: MatchDetailView = MatchDetailView.FULL,
 ) -> MatchDetail | None:
     match = _visible_published_match(connection, account_id, match_id)
     if match is None:
         return None
-    inputs = reads.read(connection, match)
+    inputs = reads.read(connection, match, estimation_mode)
     inputs.require_current()
     data = inputs.projection
     include_media = view in _MEDIA_VIEWS and has_media_consent(connection, account_id, match_id)
@@ -376,6 +379,7 @@ def get_match(
     metric_ids = {cell.metric_id for cell in metrics}
     return MatchDetail(
         **data.summary.model_dump(),
+        best_estimate_available=inputs.generation.best_estimate_available,
         metric_definitions=inputs.definitions if view == MatchDetailView.FULL else [
             definition for definition in inputs.definitions if definition.id in metric_ids
         ],
@@ -388,12 +392,12 @@ def get_match(
 
 
 def get_match_summary(
-    connection: Connection, account_id: UUID, match_id: int, reads: MatchReads
+    connection: Connection, account_id: UUID, match_id: int, reads: MatchReads, estimation_mode: EstimationMode,
 ) -> MatchSummary | None:
     match = _visible_published_match(connection, account_id, match_id)
     if match is None:
         return None
-    inputs = reads.read(connection, match)
+    inputs = reads.read(connection, match, estimation_mode)
     inputs.require_current()
     return inputs.projection.summary
 
@@ -405,6 +409,7 @@ def get_point(
     point_id: str,
     reads: MatchReads,
     *,
+    estimation_mode: EstimationMode,
     require_media: bool = False,
     media_files: MediaFiles | None = None,
 ) -> Point | None:
@@ -415,7 +420,7 @@ def get_point(
     if require_media and not include_media:
         return None
 
-    inputs = reads.read(connection, match)
+    inputs = reads.read(connection, match, estimation_mode)
     for index, point in inputs.visible_points:
         if _point_id(point) == point_id:
             inputs.require_current()
@@ -451,7 +456,7 @@ def get_positions(
     match = _visible_published_match(connection, account_id, match_id)
     if match is None:
         return None
-    inputs = reads.read(connection, match)
+    inputs = reads.read(connection, match, query.estimation_mode)
     inputs.require_current()
     page: PositionPage = position_page(
         inputs.tables, inputs.actual_policy.mode, query,
@@ -465,11 +470,12 @@ def get_serves(
     account_id: UUID,
     match_id: int,
     reads: MatchReads,
+    estimation_mode: EstimationMode,
 ) -> ServeAnalysis | None:
     match = _visible_published_match(connection, account_id, match_id)
     if match is None:
         return None
-    inputs = reads.read(connection, match)
+    inputs = reads.read(connection, match, estimation_mode)
     inputs.require_current()
     return inputs.serve_analysis
 
@@ -489,7 +495,7 @@ def get_shots(
     match = _visible_published_match(connection, account_id, match_id)
     if match is None:
         return None
-    inputs = reads.read(connection, match)
+    inputs = reads.read(connection, match, query.estimation_mode)
     inputs.require_current()
     selected = list(inputs.shot_candidates)
     if any(value is not None for value in (query.stroke, query.zone, query.side, query.player_id)):
@@ -544,14 +550,22 @@ class _MatchInputs:
     @cached_property
     def metrics_current(self) -> bool:
         generation = self.generation
-        practical = all(
-            "practical_estimate" in row["filters"].get("confirmation_evidence", {})
-            for row in generation.snapshots
-        )
-        return practical and statistics_generation_matches(
+        confirmations = [row["filters"].get("confirmation_evidence", {}) for row in generation.snapshots]
+        if not all("practical_estimate" in item for item in confirmations):
+            return False
+        digest = generation.fact_policy.sha256 if generation.fact_policy is not None else None
+        # v19 was the last strict-only Web format. Match that exact version,
+        # including the pinned fact policy, without accepting every historical format.
+        if not generation.policy.best_estimate and all("estimation_mode" not in item for item in confirmations):
+            expected: str = _fingerprint(
+                self.tables, self.actual_policy, version="analytics_statistics.v19", fact_policy_sha256=digest,
+            )
+            return self.actual_policy == generation.policy and generation.id == expected
+        current: bool = statistics_generation_matches(
             self.tables, self.actual_policy, generation.policy, generation.id, require_current_version=True,
-            fact_policy_sha256=generation.fact_policy.sha256 if generation.fact_policy is not None else None,
+            fact_policy_sha256=digest,
         )
+        return current
 
     def require_current(self) -> None:
         if not self.metrics_current:
@@ -673,9 +687,9 @@ class _MatchInputs:
 
 
 def _read_match_inputs(
-    connection: Connection, match: Row, c16_documents: C16Documents
+    connection: Connection, match: Row, c16_documents: C16Documents, estimation_mode: EstimationMode,
 ) -> _MatchInputs:
-    generation = read_generation(connection, match)
+    generation = read_generation(connection, match, estimation_mode)
     policy = generation.policy
     tables, actual_policy = read_statistics_tables(
         connection,
@@ -685,6 +699,7 @@ def _read_match_inputs(
         dict(policy.sources),
         policy.outcome_gt,
         geometry_line_call_reference=policy.geometry_line_call_reference,
+        best_estimate=policy.best_estimate,
         comparison_estimator=generation.comparison_estimator,
     )
     names = read_display_names(connection, match["owner_team_id"], tables["player_identity_maps"])
@@ -744,6 +759,7 @@ def _project_match(inputs: _MatchInputs) -> _MatchProjection:
         source=MatchSource.model_validate(
             {
                 "input_policy": generation.policy.mode,
+                "estimation_mode": generation.policy.estimation_mode,
                 "release": ingest["dataset_id"],
                 "manifest_sha256": ingest["match_manifest_sha256"],
                 "generation": generation.id,
@@ -961,6 +977,7 @@ def _point_endings(points: list[_PointProjection], metrics: list[MetricCell]) ->
         row.confirmed_loss for row in points if row.confirmed_loss is not None
     )
     estimates: dict[str, dict[Side, PracticalMetricEvidence]] = defaultdict(dict)
+    estimated_inputs: dict[str, dict[Side, int]] = defaultdict(dict)
     for cell in metrics:
         if cell.metric_id != "point.terminal_cause_count" or cell.side is None:
             continue
@@ -971,6 +988,7 @@ def _point_endings(points: list[_PointProjection], metrics: list[MetricCell]) ->
         if not isinstance(cause, str) or cause not in TERMINAL_CAUSES_BY_SOURCE["manual_confirmed"]:
             raise ValueError("Unexpected saved loss cause")
         estimates[cause][cell.side] = evidence.practical
+        estimated_inputs[cause][cell.side] = evidence.estimated_input_count
 
     causes = []
     for cause in TERMINAL_CAUSES_BY_SOURCE["manual_confirmed"]:
@@ -979,6 +997,7 @@ def _point_endings(points: list[_PointProjection], metrics: list[MetricCell]) ->
             raise ValueError(f"Missing saved loss counts for {cause}")
         causes.append(PointEnding(
             cause=cause,
+            estimated_input_count=SideCounts.model_validate(estimated_inputs[cause]),
             lost=LostCounts(
                 A=practical["A"].numerator if practical["A"].value is not None else None,
                 B=practical["B"].numerator if practical["B"].value is not None else None,

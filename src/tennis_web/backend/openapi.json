@@ -144,6 +144,14 @@
         "title": "CourtPoint",
         "type": "object"
       },
+      "EstimationMode": {
+        "enum": [
+          "best_estimate",
+          "strict"
+        ],
+        "title": "EstimationMode",
+        "type": "string"
+      },
       "Game": {
         "additionalProperties": false,
         "properties": {
@@ -539,6 +547,10 @@
       "MatchDetail": {
         "additionalProperties": false,
         "properties": {
+          "bestEstimateAvailable": {
+            "title": "Bestestimateavailable",
+            "type": "boolean"
+          },
           "coverage": {
             "$ref": "#/components/schemas/MatchCoverage"
           },
@@ -690,6 +702,7 @@
           "source",
           "metricsStatus",
           "isDemo",
+          "bestEstimateAvailable",
           "metricDefinitions",
           "metrics",
           "insights",
@@ -891,6 +904,10 @@
             ],
             "title": "Definitionversion"
           },
+          "estimationMode": {
+            "$ref": "#/components/schemas/EstimationMode",
+            "default": "strict"
+          },
           "generatedAt": {
             "format": "date-time",
             "title": "Generatedat",
@@ -935,6 +952,7 @@
           }
         },
         "required": [
+          "estimationMode",
           "inputPolicy",
           "release",
           "manifestSha256",
@@ -1262,6 +1280,11 @@
             "title": "Estimatekind",
             "type": "string"
           },
+          "estimatedInputCount": {
+            "minimum": 0.0,
+            "title": "Estimatedinputcount",
+            "type": "integer"
+          },
           "excludedByReason": {
             "additionalProperties": {
               "type": "integer"
@@ -1357,7 +1380,10 @@
           "winnerSource": {
             "anyOf": [
               {
-                "const": "projects_json",
+                "enum": [
+                  "projects_json",
+                  "match_sequence"
+                ],
                 "type": "string"
               },
               {
@@ -1381,6 +1407,7 @@
           "unknownCount",
           "unknownByReason",
           "excludedByReason",
+          "estimatedInputCount",
           "winnerSource",
           "strictValue",
           "practical"
@@ -1852,6 +1879,9 @@
           "confirmedLost": {
             "$ref": "#/components/schemas/LostCounts"
           },
+          "estimatedInputCount": {
+            "$ref": "#/components/schemas/SideCounts"
+          },
           "lost": {
             "$ref": "#/components/schemas/LostCounts"
           },
@@ -1862,6 +1892,7 @@
         "required": [
           "cause",
           "lost",
+          "estimatedInputCount",
           "confirmedLost",
           "practical"
         ],
@@ -3658,7 +3689,10 @@
           "scoreSource": {
             "anyOf": [
               {
-                "const": "projects_json",
+                "enum": [
+                  "projects_json",
+                  "match_sequence"
+                ],
                 "type": "string"
               },
               {
@@ -5238,6 +5272,15 @@
             }
           },
           {
+            "in": "query",
+            "name": "estimationMode",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/EstimationMode",
+              "default": "best_estimate"
+            }
+          },
+          {
             "description": "Select the data needed by one screen. The default returns the complete match.",
             "in": "query",
             "name": "view",
@@ -5361,6 +5404,15 @@
               "title": "Point Id",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "estimationMode",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/EstimationMode",
+              "default": "best_estimate"
+            }
           }
         ],
         "responses": {
@@ -5475,6 +5527,15 @@
               "title": "Point Id",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "estimationMode",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/EstimationMode",
+              "default": "best_estimate"
+            }
           }
         ],
         "responses": {
@@ -5579,6 +5640,15 @@
             "schema": {
               "title": "Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "estimationMode",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/EstimationMode",
+              "default": "best_estimate"
             }
           },
           {
@@ -5801,6 +5871,15 @@
               "title": "Id",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "estimationMode",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/EstimationMode",
+              "default": "best_estimate"
+            }
           }
         ],
         "responses": {
@@ -5905,6 +5984,15 @@
             "schema": {
               "title": "Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "estimationMode",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/EstimationMode",
+              "default": "best_estimate"
             }
           },
           {
@@ -6115,6 +6203,15 @@
             "schema": {
               "title": "Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "estimationMode",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/EstimationMode",
+              "default": "best_estimate"
             }
           }
         ],

@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { MatchLink } from "@/components/match/match-link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
@@ -229,12 +229,12 @@ export function CourtExplorer({
                     <X className="size-4" />
                   </button>
                 </div>
-                <Link
+                <MatchLink
                   href={`/matches/${matchId}/points?point=${selectedShot.pointId}`}
                   className="inline-flex min-h-11 items-center text-sm font-medium text-primary hover:underline"
                 >
                   このポイントを見る →
-                </Link>
+                </MatchLink>
               </motion.div>
             )}
           </AnimatePresence>

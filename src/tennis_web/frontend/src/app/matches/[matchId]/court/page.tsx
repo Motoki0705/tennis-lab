@@ -13,8 +13,8 @@ export async function generateMetadata({ params }: PageProps<"/matches/[matchId]
   return { title: `${match.title} コート分析` };
 }
 
-export default function CourtPage({ params }: PageProps<"/matches/[matchId]/court">) {
-  return renderMatch(params, "court", (match) => {
+export default function CourtPage(route: PageProps<"/matches/[matchId]/court">) {
+  return renderMatch(route, "court", (match) => {
     const shots: ExplorerShot[] = match.points.flatMap((p) =>
       p.shots.map((s) => ({ ...s, pointId: p.id, pointIndex: p.index })),
     );
