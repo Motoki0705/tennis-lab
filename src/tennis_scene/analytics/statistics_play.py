@@ -36,6 +36,13 @@ from src.tennis_scene.analytics.statistics_outcomes import (
 )
 
 
+def _reply_call(shot: ShotFacts) -> EstimatedInput:
+    return EstimatedInput(
+        "ball_events", shot.id, "landing_call", GEOMETRY_OUTCOME_CONFLICT,
+        "prefer_opponent_reply", "in",
+    )
+
+
 @dataclass
 class PlayGeometry:
     """Use the same active landings for point decisions and individual contacts."""
@@ -90,13 +97,9 @@ class PlayGeometry:
         result = []
         for view in group:
             if view.id in replies:
-                estimate = EstimatedInput(
-                    "ball_events", view.id, "landing_call", GEOMETRY_OUTCOME_CONFLICT,
-                    "prefer_opponent_reply", "in",
-                )
                 view = replace(
                     view, immediate_route=ConfirmationRoute.ESTIMATED_REPLY,
-                    immediate_estimates=(*view.immediate_estimates, *support, estimate),
+                    immediate_estimates=(*view.immediate_estimates, *support, _reply_call(view)),
                 )
             result.append(view)
         return result
@@ -145,7 +148,7 @@ def _adopted_bounce(
 
 
 def _serve(
-    shot: ShotFacts, ordinal: int, geometry: PlayGeometry,
+    shot: ShotFacts, following: ShotFacts | None, ordinal: int, geometry: PlayGeometry,
     point: PointFacts, events: Sequence[Row], profiles: dict[int, CourtNetProfile],
 ) -> ShotFacts:
     attempt = shot.attempt
@@ -187,6 +190,24 @@ def _serve(
         )
         rule = "first_adopted_bounce_geometry"
     result = "in" if line == "in" else "fault"
+    route = ConfirmationRoute.RULE_SERVE
+    if (
+        line in OUT_CAUSES and following is not None and following.role != "serve"
+        and opposite_sides(shot, following)
+    ):
+        # Decide before deriving first-in rates and double faults. The original
+        # call still explains why the landing cannot be used for course.
+        result = "in"
+        route = ConfirmationRoute.ESTIMATED_REPLY
+        reply = _reply_call(shot)
+        rule = reply.rule
+        evidence = (*evidence, following.id)
+        support = (
+            *support, *contact_estimates(following.event),
+            *inactive_support(point.clip, shot.event["frame"], following.event["frame"]), reply,
+        )
+        if shot.event["court_side"] not in (-1, 1) or following.event["court_side"] not in (-1, 1):
+            support = (*support, *shot.attribution.team_estimates, *following.attribution.team_estimates)
     estimate = EstimatedInput(
         "serve_attempts" if attempt is not None else "ball_events",
         attempt["id"] if attempt is not None else shot.id, "result", "serve_result_unresolved",
@@ -194,7 +215,8 @@ def _serve(
     )
     return replace(
         shot, attempt={**attempt, "result": result} if attempt is not None else None, immediate=result,
-        immediate_route=ConfirmationRoute.RULE_SERVE, immediate_source="geometry",
+        immediate_route=route,
+        immediate_source="derived_annotation_score" if route == ConfirmationRoute.ESTIMATED_REPLY else "geometry",
         immediate_estimates=(estimate, *support), evidence_event_ids=evidence,
     )
 
@@ -254,11 +276,11 @@ def estimate_play(
     shots: list[ShotFacts] = []
     serves: list[ShotFacts] = []
     for index, shot in enumerate(active):
+        following = active[index + 1] if index + 1 < len(active) else None
         if shot.role == "serve":
-            shot = _serve(shot, len(serves) + 1, geometry, point, events, profiles)
+            shot = _serve(shot, following, len(serves) + 1, geometry, point, events, profiles)
             serves.append(shot)
         else:
-            following = active[index + 1] if index + 1 < len(active) else None
             shot = _nonserve(shot, shots[-1] if shots else None, following, geometry)
         shots.append(shot)
     by_id = {shot.id: shot for shot in shots}

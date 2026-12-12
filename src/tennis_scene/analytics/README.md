@@ -382,7 +382,11 @@ Rally counts include the terminal error contact and completed shots exclude it.
 Unresolved shot credit and player loss use the last annotated contact.
 
 Serve attempts use their order, skipping lets. Service-box geometry supplies
-missing results. If an excluded bounce interrupted the flight, the first
+missing results. When the opponent returns a serve that geometry calls out,
+use the return to resolve the serve as in before evaluating double faults
+and service rates. Exclude its disputed landing from serve course. The existing
+numbering requirements for conditional error rates still apply.
+If an excluded bounce interrupted the flight, the first
 adopted in-point bounce before the next shot supplies the position for the
 service-box call and the serve course. Bounces in inactive intervals are skipped.
 Sequence ingest records valid release-frame observations under

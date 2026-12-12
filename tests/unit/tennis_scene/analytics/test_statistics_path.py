@@ -265,6 +265,56 @@ def test_opponent_reply_counts_as_in_for_sequence_error_rates_only_in_best_mode(
         assert reason in _reasons(cell) and not cell.unknown_by_reason
 
 
+@pytest.mark.parametrize("number_source", ["match_sequence", "point_rule"])
+def test_returned_first_serve_overrules_geometric_fault_and_excludes_its_course(number_source: str) -> None:
+    fixture = _open_serve()
+    [point] = fixture.tables["points"]
+    fixture.tables["serve_attempts"][0].update(serve_number=1, source_kind=number_source)
+    [serve] = fixture.tables["shot_geometry_features"]
+    serve.update(
+        landing_result="uncertain", quality_json={"landing_region": "service_box", "line_call_nominal": "out_long"},
+        bins_json={"contact_height": "1.0-1.5m", "landing_depth": "out-long"},
+    )
+    reply = fixture.event(point, 35, "groundstroke_backhand", 1)
+    fixture.attribute_to(reply, "B")
+    fixture.geometry(reply, landing_result="out_wide", landing_source_kind="observed",
+                     quality_json={"landing_region": "opponent_half"}, landing_missing_reason=None)
+    reason = "geometry_conflicts_with_shot_outcome"
+    data, cells = aggregate_statistics(fixture.tables, input_policy=BEST, generation="best")
+    first = data.contacts[0]
+    assert first.landing_call == first.immediate == data.points[0].attempts[0]["result"] == "in"
+    assert first.evidence_ids == (reply["id"],)
+    assert data.local_points[1].double_fault is False
+    double_faults = _team(cells, "serve.double_fault_count")
+    assert (double_faults.record.value, double_faults.record.denominator) == (0, 1)
+    assert not _team(cells, "serve.double_fault_rate").unknown_by_reason
+    assert {reason, "double_fault_status_unknown", "geometry_line_call_uncertain"} <= _reasons(double_faults)
+    first_in = _team(cells, "serve.first_in_rate")
+    proof = first_in.record.filters["confirmation_evidence"]
+    assert proof["excluded_units"]["1"]["score_candidate_outcomes"] == ["won"]
+    assert {reason, "serve_result_unresolved"} <= _reasons(first_in)
+    [errors] = [
+        c for c in cells if c.record.metric_id == "conditional.shot_error_rate"
+        and c.record.subject_type == "team" and c.record.subject_id == "A"
+        and c.record.filters["shot_role"] == "serve" and c.record.filters["bins"] == {"contact_height": "1.0-1.5m"}
+    ]
+    if number_source == "point_rule":
+        assert (errors.record.value, errors.record.denominator) == (0, 1)
+        assert reason in _reasons(errors)
+    else:
+        # A reply settles the service result but cannot certify the numbering.
+        assert errors.record.excluded_by_reason["serve_number_depends_on_own_result"] == 1
+    for cell in (
+        _team(cells, "serve.course_share", serve_side="deuce", point_outcome="won", serve_course="t"),
+        _team(cells, "conditional.landing_geometry_out_rate", landing_depth="out-long"),
+    ):
+        assert cell.record.denominator == 0 and cell.record.excluded_by_reason[reason] == 1
+        assert not cell.unknown_by_reason
+        assert any(item["rule"] == "exclude_disputed_landing" for item in
+                   cell.record.filters["confirmation_evidence"]["estimated_inputs"])
+    assert serve["landing_result"] == "uncertain" and fixture.tables["serve_attempts"][0]["result"] == "unknown"
+
+
 def test_second_geometric_fault_does_not_create_an_ace_or_return_opportunity() -> None:
     fixture = _open_serve()
     [point] = fixture.tables["points"]

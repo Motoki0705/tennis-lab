@@ -29,6 +29,7 @@ from src.tennis_scene.analytics.serve_conditions import (
     ServeType,
 )
 from src.tennis_scene.analytics.shot_outcomes import (
+    GEOMETRY_OUTCOME_CONFLICT,
     ShotOutcomeKind,
     practical_landing,
 )
@@ -37,6 +38,7 @@ from src.tennis_scene.analytics.statistics_confirmation import (
     CONFIRMATION_POLICIES,
     NUMBER_DEPENDS_ON_RESULT,
     OUTCOME_DEPENDENT_CONFIRMATION,
+    ConfirmationRoute,
 )
 from src.tennis_scene.analytics.statistics_estimates import EstimatedInput
 from src.tennis_scene.analytics.statistics_geometry import geometry_input
@@ -170,6 +172,8 @@ class Serve:
         manual = attempt["source_kind"] == "manual_confirmed"
         if result == "let":
             return ServeOutcome(result, "confirmed" if manual else "reference", attempt["source_kind"])
+        if self.shot is not None and self.shot.landing_route == ConfirmationRoute.ESTIMATED_REPLY:
+            return ServeOutcome(result, "reference", ConfirmationRoute.ESTIMATED_REPLY.value)
         route = serve_outcome_route(attempt)
         dependent = route in CONFIRMATION_POLICIES["serve.first_in_rate"].outcome_dependent
         return ServeOutcome(
@@ -491,9 +495,13 @@ def _serve(
         view.adopted_bounce_xy for view in certain
         if landing_row is not None and view.id == landing_row["ball_event_id"]
     )
-    course = _course(
-        landing_row, landing_end, side, profile, best_estimate=best_estimate,
-        recovered="landing" in inputs, adopted_bounce=adopted_bounce,
+    disputed = shot is not None and shot.landing_route == ConfirmationRoute.ESTIMATED_REPLY
+    course = (
+        Fact[ServeCourse](None, GEOMETRY_OUTCOME_CONFLICT) if disputed
+        else _course(
+            landing_row, landing_end, side, profile, best_estimate=best_estimate,
+            recovered="landing" in inputs, adopted_bounce=adopted_bounce,
+        )
     )
     landing = (
         practical_landing(shot, reading)
@@ -506,7 +514,7 @@ def _serve(
         landing = None
     if landing is not None and result.value is not None and (result.value == "in") != (landing.result == "in"):
         landing = None
-    practical_course = course if adopted_bounce is not None else (
+    practical_course = course if disputed or adopted_bounce is not None else (
         _course(landing_row, landing_end, side, profile, representative=True)
         if landing is not None else Fact[ServeCourse](None, "practical_serve_landing_unresolved")
     )

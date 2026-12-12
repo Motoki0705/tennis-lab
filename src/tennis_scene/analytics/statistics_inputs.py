@@ -604,10 +604,11 @@ def _contact(
     )
     if len(set(confirmed)) > 1:
         line_hold = "overlapping_reviewed_line_call_conflict"
-    if play_geometry is not None and nonserve and geometry_allowed and not identity_conflict and not confirmed:
+    if play_geometry is not None and geometry_allowed and not identity_conflict and not confirmed:
         # Practical bins still use admitted facts. Both readings must make the
         # same decision about whether this landing can enter those bins.
-        group = play_geometry.prefer_reply(group)
+        if nonserve:
+            group = play_geometry.prefer_reply(group)
         if any(shot.immediate_route == ConfirmationRoute.ESTIMATED_REPLY for shot in group):
             landing_call, landing_route = "in", ConfirmationRoute.ESTIMATED_REPLY
     estimate_line = best_estimate and landing_call is None

@@ -1222,6 +1222,14 @@ def _serve_analysis_sample(
     return _serve_condition(metric_id, subject, serve, bins, practical=practical).with_estimates(*inputs)
 
 
+def _exclude_disputed_landing(event_id: int | None, shot: Contact) -> Sample:
+    return _excluded(event_id, GEOMETRY_OUTCOME_CONFLICT).with_estimates(
+        *shot.immediate_estimates,
+        EstimatedInput("ball_events", shot.id, "landing_applicable", GEOMETRY_OUTCOME_CONFLICT,
+                       "exclude_disputed_landing", False),
+    )
+
+
 def _serve_condition(
     metric_id: str, subject: Subject, serve: Serve, bins: dict[str, str],
     *, practical: bool,
@@ -1238,6 +1246,8 @@ def _serve_condition(
     practical_course = practical and metric_id == SERVE_COURSE_SHARE
     course = serve.practical_course if practical_course else serve.course
     if metric_id == SERVE_COURSE_SHARE and serve.shot is not None:
+        if serve.shot.landing_route == ConfirmationRoute.ESTIMATED_REPLY:
+            return _exclude_disputed_landing(attempt_id, serve.shot)
         landing = serve.shot.geometry_inputs.get("landing", ())
         for item in landing:
             if item.reason in ("net_stopped", "no_active_ball"):
@@ -1479,11 +1489,7 @@ def _shot_population(
         if shot.landing_route == ConfirmationRoute.ESTIMATED_REPLY:
             if actor is not None and actor != subject.id:
                 return _excluded(shot.id, "other_shot_subject").with_estimates(*shot.attribution_inputs(subject.kind))
-            return _excluded(shot.id, GEOMETRY_OUTCOME_CONFLICT).with_estimates(
-                *shot.immediate_estimates, *shot.attribution_inputs(subject.kind),
-                EstimatedInput("ball_events", shot.id, "landing_applicable", GEOMETRY_OUTCOME_CONFLICT,
-                               "exclude_disputed_landing", False),
-            )
+            return _exclude_disputed_landing(shot.id, shot).with_estimates(*shot.attribution_inputs(subject.kind))
         source = landing["landing_source_kind"]
         if source is None:
             reason = landing["landing_missing_reason"]
@@ -1862,7 +1868,9 @@ def _shot_result(
         if not decisions and any(view.number_estimates for view in shot.views):
             if immediate in ("in", "fault"):
                 return _result(
-                    shot.id, immediate == "fault", route=ConfirmationRoute.RULE_SERVE,
+                    shot.id, immediate == "fault",
+                    route=ConfirmationRoute.ESTIMATED_REPLY
+                    if shot.landing_route == ConfirmationRoute.ESTIMATED_REPLY else ConfirmationRoute.RULE_SERVE,
                     number_basis="clip_serve_order",
                 )
             return replace(_unknown(shot.id, "serve_result_unresolved"), number_basis="clip_serve_order")
@@ -1889,7 +1897,10 @@ def _shot_result(
                 tuple(serve_outcome_route(attempt) for attempt, _ in numbered)
                 if immediate in ("in", "fault") else ()
             )
-            route = policy.choose((*routes, geometry_route if len(shot.attempts) == 1 else None))
+            if shot.landing_route == ConfirmationRoute.ESTIMATED_REPLY:
+                route = shot.landing_route
+            else:
+                route = policy.choose((*routes, geometry_route if len(shot.attempts) == 1 else None))
             if geometry is not None and route == ConfirmationRoute.GEOMETRY_LINE_CALL:
                 return _trace_geometry_numbering(_result(
                     shot.id, geometry.result != "in", route=route, number_basis=basis,
