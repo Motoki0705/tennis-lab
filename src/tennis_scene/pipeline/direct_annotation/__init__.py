@@ -26,9 +26,10 @@ from src.utils.checksum import dual_sha256
 from src.utils.io import json_value, write_json_atomic
 
 if TYPE_CHECKING:
-    from src.submodules.configuration import InferencePrecision, SubmoduleRuntimeConfig
+    from src.submodules.configuration import InferencePrecision
     from src.tasks.annotation.scene_workflow import SceneAnnotationWorkflow
     from src.tasks.base.annotation.paths import AnnotationLayout
+    from src.tennis_scene.pipeline.runtime.model_assets import PeopleModelConfig
 
 
 @dataclass(frozen=True)
@@ -79,10 +80,10 @@ class DirectAnnotationConfig:
         )
 
 
-def _person_precision(runtime: SubmoduleRuntimeConfig) -> dict[str, InferencePrecision]:
+def _person_precision(people: PeopleModelConfig) -> dict[str, InferencePrecision]:
     return {
-        "dino_detector": runtime.dino_detector.precision,
-        "vitpose": runtime.vitpose.precision,
+        "dino_detector" if people.detector == "dino" else "rfdetr_l": people.detector_runtime.precision,
+        "vitpose" if people.pose == "vitpose-h" else "rtmpose_x": people.pose_runtime.precision,
     }
 
 
@@ -92,7 +93,7 @@ def scene_receipt(
     request_digest: str,
     archive: Path,
     *,
-    people_runtime: SubmoduleRuntimeConfig,
+    people: PeopleModelConfig,
     model_identity: str | None = None,
     event_settings: Mapping[str, Any] | None = None,
 ) -> dict[str, object]:
@@ -103,7 +104,7 @@ def scene_receipt(
         "request_sha256": request_digest,
         "bundle_sha256": config.bundle_sha256,
         "court_detection": config.court_detection,
-        "person_precision": _person_precision(people_runtime),
+        "person_precision": _person_precision(people),
         **({"model_identity": model_identity} if model_identity is not None else {}),
         "scene_artifact": json_value(store.references()[node]),
         **({EVENT_DETECTION: event_settings} if event_settings is not None else {}),
@@ -120,7 +121,7 @@ def saved_scene(
     config: DirectAnnotationConfig,
     request_digest: str,
     *,
-    people_runtime: SubmoduleRuntimeConfig,
+    people: PeopleModelConfig,
     model_identity: str | None = None,
     event_settings: Mapping[str, Any] | None = None,
     code_identity: str | None = None,
@@ -140,7 +141,7 @@ def saved_scene(
     ):
         raise ValueError("Saved scene completion differs from the selected workflow")
     saved_precision = receipt.get("person_precision")
-    requested_precision = _person_precision(people_runtime)
+    requested_precision = _person_precision(people)
     if saved_precision != requested_precision:
         raise ValueError(
             "Saved scene person precision differs from the selected workflow "

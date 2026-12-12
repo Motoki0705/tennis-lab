@@ -13,7 +13,10 @@ from omegaconf import DictConfig
 from src.submodules.models.fasthmr.assets import CHECKPOINT_SHA256
 from src.tennis_scene import preflight
 from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
-from src.tennis_scene.installation_assets import INSTALLATION_ASSETS
+from src.tennis_scene.installation_assets import (
+    INSTALLATION_ASSETS,
+    LEGACY_PEOPLE_ASSETS,
+)
 from src.tennis_scene.pipeline.recipes.assets import enabled_model_assets
 from src.tennis_scene.preflight import (
     AssetRequirement,
@@ -90,16 +93,19 @@ def test_shared_checkpoint_is_hashed_once(tmp_path: Path, monkeypatch: pytest.Mo
 @pytest.mark.parametrize("name", ["vitpose", "hmr2"])
 @pytest.mark.parametrize("fault", ["same_size", "truncated", "quota_html", "lfs_pointer"])
 def test_acquired_gvhmr_weights_keep_byte_pins_in_preflight(
-    installation_config: DictConfig, monkeypatch: pytest.MonkeyPatch, name: str, fault: str,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, fault: str,
 ) -> None:
+    config = _installation_config(tmp_path, "people_models.pose=vitpose-h")
     valid = b"known acquired checkpoint bytes"
     digest = hashlib.sha256(valid).hexdigest()
     # Keep this CPU regression small; real release pins are checked separately
     # with acquired files, rather than manufacturing multi-GB test weights.
-    monkeypatch.setattr(preflight, "INSTALLATION_ASSETS", tuple(
+    catalog = "LEGACY_PEOPLE_ASSETS" if name == "vitpose" else "INSTALLATION_ASSETS"
+    assets = LEGACY_PEOPLE_ASSETS if name == "vitpose" else INSTALLATION_ASSETS
+    monkeypatch.setattr(preflight, catalog, tuple(
         replace(asset, sha256=digest, size_bytes=len(valid)) if asset.name == name else asset
-        for asset in INSTALLATION_ASSETS))
-    requirement = next(item for item in preflight.configured_requirements(installation_config) if item.name == name)
+        for asset in assets))
+    requirement = next(item for item in preflight.configured_requirements(config) if item.name == name)
     requirement.path.parent.mkdir(parents=True)
     requirement.path.write_bytes(valid)
     assert requirement.sha256 == digest
@@ -139,14 +145,16 @@ def test_standard_inventory_covers_recipe_source_sample_and_visualization(tmp_pa
     assert set(enabled_model_assets(runtime).values()) <= paths
     assert {tmp_path / "ckpt" / asset.filename for asset in INSTALLATION_ASSETS} <= paths
     names = {item.name for item in requirements}
-    assert {"dino_models", "dino_util", "dino_ops", "dinov3_hub", "dinov3_backbones",
+    assert {"rfdetr-l", "rtmpose-x", "dinov3_hub", "dinov3_backbones",
             "sample_clip.json", "sample_LICENSE", "video_cam0", "video_cam1", "video_cam2"} <= names
+    assert {"dino_models", "dino_util", "dino_ops", "detector", "vitpose"}.isdisjoint(names)
     assert all(item.sha256 is not None for item in requirements if item.path.is_relative_to(tmp_path / "ckpt"))
     pins = {asset.name: asset for asset in INSTALLATION_ASSETS}
-    for name in ("vitpose", "hmr2"):
+    for name in ("rfdetr-l", "rtmpose-x", "hmr2"):
         requirement = next(item for item in requirements if item.name == name)
+        assert requirement.sha256 == pins[name].sha256
         assert requirement.size_bytes == pins[name].size_bytes
-        assert requirement.size_bytes is not None
+    assert pins["hmr2"].size_bytes is not None
 
 
 @pytest.mark.parametrize("profile", ["standard", "no_body", "no_people", "annotation"])
@@ -247,8 +255,9 @@ def test_unreadable_association_recipe_does_not_hide_independent_assets(
 
 @pytest.mark.parametrize("asset", ["court", "vitpose", "tracking_encoder", "body_model", "dino_models", "video_cam0"])
 def test_rejected_asset_is_not_inspected_and_other_failures_remain(
-    installation_config: DictConfig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, asset: str,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, asset: str,
 ) -> None:
+    installation_config = _installation_config(tmp_path, "people_models.detector=dino", "people_models.pose=vitpose-h")
     entry = next(item.path for item in preflight.configured_requirements(installation_config) if item.name == asset)
     outside = tmp_path / "outside.bin"
     outside.write_bytes(b"must not be read")

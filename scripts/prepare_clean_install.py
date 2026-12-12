@@ -31,7 +31,7 @@ def gpu_commands(repo: Path) -> tuple[str, str]:
                 f"cache.directory=tennis_scene/cache/clean_install {shlex.join(SAMPLE_PIPELINE_OVERRIDES)}")
     visualization = (f"{prefix}CUDA_VISIBLE_DEVICES='' MPLBACKEND=Agg {python} "
                      "-m src.tennis_scene.scripts.visualization "
-                     "input=tennis_scene/generate/clean_install/scene.npz "
+                     "input=tennis_scene/generate/clean_install/people-models/rfdetr-l+rtmpose-x/scene.npz "
                      "output=tennis_scene/visualize/clean_install/scene.mp4 "
                      "style.player_representation=smpl")
     return pipeline, visualization

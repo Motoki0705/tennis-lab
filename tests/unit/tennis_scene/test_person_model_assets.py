@@ -52,7 +52,10 @@ def test_pipeline_and_visualization_share_body_model_and_smpl_regressor(tmp_path
 
 @pytest.mark.parametrize("missing_name", SMPL_ASSET_SOURCES)
 def test_standard_pipeline_reports_acquisition_before_model_loading(tmp_path: Path, missing_name: str) -> None:
-    cfg = PipelineRuntimeConfig.from_config(_pipeline_config(tmp_path, "device=cpu"), bind_inputs=False)
+    cfg = PipelineRuntimeConfig.from_config(
+        _pipeline_config(tmp_path, "device=cpu", "people_models.detector=dino", "people_models.pose=vitpose-h"),
+        bind_inputs=False,
+    )
     missing = getattr(cfg.people.smpl_assets, missing_name)
     for path in enabled_model_assets(cfg).values():
         assert path.is_relative_to(tmp_path)

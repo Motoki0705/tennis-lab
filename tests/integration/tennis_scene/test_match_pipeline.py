@@ -512,7 +512,7 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
     monkeypatch.delenv("TENNIS_RUN_ID", raising=False)
     monkeypatch.delenv("TENNIS_GPU_RESOURCE", raising=False)
     monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "caller-selection")
-    monkeypatch.setenv("TENNIS_LAB_DINO_EXTENSION", shutil.which("true") or "/bin/true")
+    monkeypatch.delenv("TENNIS_LAB_DINO_EXTENSION", raising=False)
     monkeypatch.setattr(command, "checkout_identity", lambda _: ("a" * 40, "b" * 64))
     monkeypatch.setattr(
         "src.tasks.base.annotation.reproducibility.checkout_identity", command.checkout_identity
@@ -523,6 +523,8 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
         pytest.fail("The match tried to construct or bind its neural ball detector")
 
     def model_identity(runtime):
+        assert runtime.people.selection == ("rfdetr-l", "rtmpose-x")
+        assert runtime.people.detector_runtime.precision == runtime.people.pose_runtime.precision == "fp16"
         assert "ball" not in assets.enabled_model_assets(runtime)
         assert "ball_detection" not in assets.standard_model_components(
             runtime, CAMERAS
@@ -1135,6 +1137,8 @@ def test_match_observation_plan_has_no_ball_detector(tmp_path, monkeypatch):
     checkpoints = assets.enabled_model_assets(runtime)
     assert "ball" not in checkpoints
     materialize_assets(checkpoints.values(), tmp_path, court=runtime.court_kp)
+    monkeypatch.setattr("src.tennis_scene.pipeline.runtime.model_resources.require_people_checkpoint", lambda *_: None)
+    monkeypatch.setattr("src.submodules.models.rfdetr.person_detector.require_rf_detr_version", lambda: None)
     source = observed_inputs(cameras(), [[person()[None]]] * 3).source
     clip = SimpleNamespace(
         inputs=SimpleNamespace(scene_dir=tmp_path / "scene"),

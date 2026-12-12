@@ -1,9 +1,9 @@
 # Declared component pipeline (see src/tennis_scene/pipeline/README.md).
-# Person source/selection follow the 2026-09-30 decision in #964; full pipeline qualification is pending.
+# Person tracking/selection follow #964. The standard detector and pose follow #3476.
 defaults:
 - paths: default
-- recipe: standard
 - _self_
+- recipe: standard
 video_paths:
 - samples/cam0.mp4
 - samples/cam1.mp4
@@ -121,8 +121,8 @@ court_kp:
     boundary_margin_cells: 1.0
     duplicate_distance_cells: 1.0
 people_models:
-  detector: dino  # dino | rfdetr-l
-  pose: vitpose-h  # vitpose-h | rtmpose-x
+  detector: rfdetr-l  # rfdetr-l | dino
+  pose: rtmpose-x  # rtmpose-x | vitpose-h
   # Explicit trial only; comparison pending. Keep the higher score at IoU >= .8.
   merge_duplicate_person_boxes: false
   # COCO full-frame source (#964). #937 is available through an explicit checkpoint override.

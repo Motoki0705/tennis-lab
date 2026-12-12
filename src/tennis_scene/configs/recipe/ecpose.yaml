@@ -3,3 +3,7 @@ defaults:
   - /body_placement@player_reconstruction.placement: gvhmr
   - _self_
 recipe: ecpose
+# Keep the legacy selectors for the recipe that supplies its own observations.
+people_models:
+  detector: dino
+  pose: vitpose-h

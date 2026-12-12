@@ -38,7 +38,7 @@ runtimeは具体的なcomponent・recipe・UI・CLIから独立し、pipelineの
 | `runtime/runner.py` | 依存が揃ったnodeの実行・公開、clipの最終化。`ComponentRunner`は単一clipの入口 |
 | `runtime/batching.py` | componentが宣言した推論単位の互換分割、有限queue、作業量の上限と書き戻し |
 | `runtime/inference_runtime.py` | 内容ベースの共有キー、モデルの遅延読込・借用・最終需要後の解放、計測hook |
-| `runtime/model_resources.py` | 複数componentが使うViTPose・外観encoderの共通モデル宣言 |
+| `runtime/model_resources.py` | 複数componentが使う人物モデル・外観encoderの共通モデル宣言 |
 | [`provenance/`](provenance/) | ソースのダイジェスト、成果物・外観media・固定動画観測のidentity |
 | `orchestration/clip_inputs.py` | datasetのclip選択・manifest/media解決、sourceの同期・frame数検証、実行前後の入力照合 |
 | `orchestration/dataset_publication.py` | dataset完成markerの再利用判定、scene契約検証、`annotation.json`の原子的公開と失敗marker |
@@ -233,7 +233,7 @@ metadata読込中の変更も拒否する。新しいconfig（`dataclasses.repla
 全推論nodeの成果物settingsと完成markerは、標準のcomponent構築と同じ`ModelSpec`から有効な
 device・dtype・architecture・推論設定・資産を列挙する。標準poseはtrackingのevidenceとその依存identityを使う。
 Court成果物の来歴は各nodeの束縛から記録する。
-人物検出は外部DINOのPython sourceと、指定されている場合はDINO native extensionの内容も含める。
+DINO を選んだ場合は外部Python sourceと、指定されている場合はDINO native extensionの内容も含める。
 未指定のextensionは実ローダーが明示的に停止し、宣言後のextension選択変更も初期化前に拒否する。
 外観encoderのfactoryには宣言・SHA照合に使ったcheckpoint pathをそのまま渡す。
 外観DINOv3も外部Python実装の内容をキーに含める。実hub loaderはimport済み`dinov3` namespaceの
@@ -266,9 +266,9 @@ cache hitのnodeも需要を消費するが借用しない。明示的な`load` 
 例外の構造とstack位置は診断用に保持する。成果物の`store.publish`・active参照更新・成功statusは
 nodeの解放・hook完了後に行う。解放失敗では旧active参照を保持し、新しいexecutorでも失敗出力をcache hitしない。
 
-共有対象はCourt、DINO、Ball、ViTPose、CLIP（追跡・選別の画像推論経路・人物対応）、HMR2、GVHMR、
+共有対象はCourt、選択した人物検出と2D姿勢、Ball、CLIP（追跡・選別の画像推論経路・人物対応）、HMR2、GVHMR、
 身体配置のSMPL-X/変換行列/関節・root regressor。tracker・AFLink・時系列入力は共有モデルへ混ぜない。
-人物特徴はViTPoseとCLIPの別nodeで推論し、追跡と標準選別・pose出力は保存特徴だけをCPUで読む。
+人物特徴は2D姿勢とCLIPの別nodeで推論し、追跡と標準選別・pose出力は保存特徴をCPUで読む。
 HMR2画像特徴とGVHMRも別nodeで処理し、HMR2の最終需要の後に解放してからGVHMRの時系列推論へ進める。
 依存に従ってモデルの段階をまとめ、全モデルを常時GPUへ載せない。
 途中targetsで`run()`を分けるとcontextごとに解放し、次の実行で必要なモデルは新しいpassとして読み込む。
@@ -306,19 +306,21 @@ ball_points＋camera → ball_triangulation
 GVHMRパラメータ＋3D関節 → body_placement → scene_assembly → event_detection
 ```
 
-既定の人物検出は **COCO DINO の全画面、score ≥ 0.30、入力800/1333**（#964の2026-09-30判断）。
-ROI gateを置かず、選手以外も2D候補として保存する。#937は
-`people_models.dino_checkpoint=player_detection/chat-player-v1-e8-best-pr937.pth`を明示した場合に使用できる。
-指定重みが無い・DINO形式でない場合は停止し、別の重みを選び直さない。
-`person_detections` v2のcheckpoint hash・全画面scopeがartifact identityと下流の依存参照を変える。
-旧ROI検出・pose・文脈を新しい経路の成果物として再利用できない。
+人物検出は全画面で行い、選手以外も2D候補として保存する。
+`person_detections` v2はcheckpointのSHA-256と全画面scopeを成果物のidentityに含める。
 
 ### 人物モデルの選択
 
-`people_models.detector` は `dino` / `rfdetr-l`、`people_models.pose` は
-`vitpose-h` / `rtmpose-x` を独立に選びます。既定は DINO Swin-L と ViTPose-H の PyTorch FP32 です。
-RF-DETR-L の PyTorch FP16 は CUDA autocast、RTMPose-X の PyTorch FP16 は FP16 の重みと入力を使います。
-導入手順は [submodules README](../../submodules/README.md#rf-detr-l-と-rtmpose-x-の重みの取得) を参照してください。
+標準の既定は `people_models.detector=rfdetr-l` と `people_models.pose=rtmpose-x` の PyTorch FP32 です。
+両モデルの PyTorch FP16 は CUDA autocast を使います。重みや指定したエンジンが無い場合は停止します。
+[重みの取得と環境の導入](../../submodules/README.md#rf-detr-l-と-rtmpose-x-の重みの取得)を参照してください。
+後段の選手ID・三角測量・3D配置の品質は未確認です。固定7本で比較します。
+
+従来の組合せは `people_models.detector=dino` と `people_models.pose=vitpose-h` で選べます。
+DINO は COCO Swin-L の全画面、score ≥ 0.30、入力800/1333です。#937 の選手検出重みを使う場合は
+`people_models.dino_checkpoint=player_detection/chat-player-v1-e8-best-pr937.pth` も指定します。
+
+TensorRT を選ぶ際は、対象 GPU 用に検証済みのエンジンを設定します。
 
 ```yaml
 people_models:
@@ -375,9 +377,9 @@ RTMPose-X 0.00983–1.08398、ViTPose-H 0.00422–1.04492 でした。
 | `player_selection/<camera>` / `selected_player_tracks` | 3 | 保存した追跡特徴の選別とgroup軸への対応付け |
 | `pose_estimation/<camera>` / `person_poses` | 2 | 選別groupの実観測poseを再利用。標準経路で再推論しない |
 
-appearanceの入力は検出だけで、標準CLIPへpose promptは渡さない。外観だけのtargetはViTPoseを要求しない。
+appearanceの入力は検出で、外観だけのtargetは2D姿勢より前の出力を使う。
 `after_components`で、選択された全camera/clipの人物検出→pose→CLIPを順に処理する。
-ViTPoseとCLIPはruntimeの別passで借り、それぞれ最終需要後に解放する。部分cacheからの再開でも順序を保つ。
+2D姿勢とCLIPはruntimeの別passで借り、それぞれ最終需要後に解放する。部分cacheからの再開でも順序を保つ。
 両特徴の`cache_identity()`は各moduleが使う前処理だけを含み、override時と完成markerにも反映する。
 load/importの採用時は、宣言したModelSpec（重みの内容・精度・設定）と前処理を保存metadataへ照合する。
 CPU追跡も同じ照合をAFLink/StrongSORTの開始前に行い、不一致や不明な入力は拒否する。
@@ -493,7 +495,7 @@ HMR2特徴とGVHMRは既定でFP32を使い、DINO・ViTPoseとは別に推論�
 既定のバックエンドはPyTorch FP32です。TensorRTの任意依存はLinux x86-64とCUDA 13用です。
 
 ```bash
-uv sync --locked --extra tensorrt
+uv sync --locked --extra rfdetr --extra tensorrt
 ```
 
 各設定は `people_models.runtime` にあります。TensorRTを使うモデルに
@@ -512,7 +514,7 @@ uv sync --locked --extra tensorrt
 
 TensorRTを選んだモデルの `batch_size` は単一clipと横断バッチで共通です。
 横断バッチを有効にしたとき、RF-DETR-L と RTMPose-X には各モデルの `batch_size` が適用され、
-既定モデルの PyTorch 実行には `batching.sizes` が適用されます。
+DINO と ViTPose-H の PyTorch 実行には `batching.sizes` が適用されます。
 各バッチの端数を処理します。GVHMRは連続する同じ長さの人物系列をまとめ、人物ごとに復号します。
 5モデルを同時に使った評価時の `batch_size`、必要なprofile、メモリ実測は[全クリップ評価](../../../knowledge/runs/run-i2363-trt-player-video/README.md#バッチサイズの根拠)に記録しています。
 
@@ -720,6 +722,8 @@ confidence重み付きの頑健な2次LOESSを使い、窓幅はsource frame/FPS
 単独動画の入口（`store_root=None`）の基点は`cache.directory/<source digest>`。
 DINO＋ViTPose-H はこの基点に保存する。RF-DETR-L または RTMPose-X を選ぶ場合は、
 単独動画の基点の `people-models/<detector>+<pose>/` に `scene.json` とexportを保存する。
+選択子より前の保存設定は DINO＋ViTPose-H として読む。登録済みクリップでは `clips/<clip>/scene` が公開先で、
+選択した人物モデルは成果物と公開のidentityに記録する。
 storeの場所を動画パスの形から推測しない。`cache.directory`はrun IDを含まないARTIFACT pathで、`cache.source=load`で再開できる。
 
 ```text

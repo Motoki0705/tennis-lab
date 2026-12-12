@@ -22,7 +22,7 @@ GVHMRの身体復元を組み合わせてSceneResultを作ります。根拠不�
 
    映像は3〜5視点です。元映像の FPS または解像度が混在する場合は
    `--export-fps` または `--export-width` と `--export-height` を指定します。
-   固定済みモデルと DINO の CUDA 拡張は[導入案内](../../docs/installation/README.ja.md#dino-cuda-extension)に従います。
+   使用するモデルと重みは[導入案内](../../docs/installation/README.ja.md#required-assets)に従って用意します。
    別の場所に導入したモデル実装は `--external-assets` で指定できます。
    Codex の注釈モデルは `--annotation-model` で選びます。
    `gpt-6.2-sol` が既定です。比較基準には `--annotation-model gpt-6.1-sol` を指定できます。
@@ -110,7 +110,7 @@ reference未指定時は校正可能camera IDの辞書順先頭を選びます�
 既定の配布名は配置規約であり、重みを自動取得・自動選定する処理はありません。
 有効な機能が参照するcheckpointが欠けていれば、実行前のdefinition構築時に停止します。
 
-DINO binaryの選択は[導入案内](../../docs/installation/README.ja.md#dino-cuda-extension)に従います。
+DINO を選ぶ場合の CUDA 拡張は[導入案内](../../docs/installation/README.ja.md#dino-cuda-extension)を参照してください。
 
 ```bash
 # GPU実行は、このコマンドを共有training queueへ登録する。
@@ -209,8 +209,9 @@ ball証拠の成果物は流用しません。全clipのplayer観測が未準備
 各clipの選別後に判定します。
 設定とpinの契約は[共有court_sideのREADME](pipeline/video_court_side/README.ja.md)を参照してください。
 
-meiji_4camでは、同じoverridesへ`people_models.runtime.dino_detector.precision=fp16`と
-`people_models.runtime.vitpose.precision=fp16`も明示します。両方の既定値は`fp32`です。
+試合再構成の入口 `match_pipeline` は、既定の RF-DETR-L と RTMPose-X を PyTorch の CUDA autocast で実行します。
+`run_video_batch` で同じ精度を使う場合は、`people_models.runtime.rfdetr_l.precision=fp16` と
+`people_models.runtime.rtmpose_x.precision=fp16` を `pipeline_overrides` に指定します。
 精度を変更すると対応するcomponentと下流のcacheが更新されます。
 
 `clip_ids=[match_001/clip_000,match_001/clip_001]`で明示subsetを指定できます。
