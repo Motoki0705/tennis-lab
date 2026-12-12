@@ -10,6 +10,7 @@ from src.tennis_scene.analytics.statistics_attribution import Row
 from src.tennis_scene.analytics.statistics_inputs import statistics_input
 from src.tennis_scene.analytics.statistics_sequence import SequenceRatePopulation
 from src.utils.tennis_rules import ScoringRules
+from src.utils.tennis_scoring import Side
 from tests.support.tennis_scene.analytics_statistics import MatchFixture
 
 BEST = InputPolicy.for_mode("gt", best_estimate=True)
@@ -89,6 +90,7 @@ def test_first_serve_uses_source_time_and_keeps_the_pair_after_switching_ends() 
     credit = _cell(cells, "shot.unreturned_point_count", "pair-B")
     assert credit.record.value == 1
     assert _proof(credit)["unreturned_attribution_unknown"]["value"] == "pair-B"
+    assert _proof(credit)["unreturned_attribution_unknown"]["rule"] == "highest_hitter_score"
     assert fixture.aggregate()[1] == before
 
 
@@ -220,3 +222,167 @@ def test_sequence_keeps_score_alternatives_while_filling_only_missing_roles() ->
     edges[1]["facts"]["server_player"] = "B2"
     [(_, service)] = population.service_units("serve.point_win_rate", "player", "B1")
     assert service.outcomes == {"won", "outside"}
+
+
+@pytest.mark.parametrize("opening_end", [1, 0])
+def test_unprojected_opening_serve_is_not_replaced_by_a_later_server(opening_end: int) -> None:
+    fixture = MatchFixture()
+    clip = fixture.clip()
+    _roster(fixture, clip)
+    point = fixture.point(clip, start_frame=40)
+    fixture.event(point, 2, "serve_overhead", -1, point_id=None, in_point=False,
+                  provenance_json={"annotation_in_point": False})
+    first = fixture.event(point, 20, "serve_underhand", opening_end, point_id=None, in_point=False,
+                          provenance_json={"annotation_in_point": True})
+    later = fixture.event(point, 45, "serve_overhead", -1)
+    fixture.attribution(later, global_player_id="A1", pair_key="pair-A",
+                        scoring_team_missing_reason="no_confirmed_scoring_anchor")
+    data = statistics_input(fixture.tables, input_policy=BEST)
+    [delivery] = data.points[0].shots
+    if opening_end:
+        assert delivery.team == "B"
+        [source] = delivery.attribution_inputs("team")
+        assert source.row_id == first["id"] and source.value["pair-B"] == "A"
+    else:
+        assert delivery.team is None and not delivery.attribution_inputs("team")
+
+
+@pytest.mark.parametrize("missing", ["position", "identity"])
+def test_receiver_requires_an_identified_opponent_in_the_diagonal_half(missing: str) -> None:
+    fixture = MatchFixture()
+    clip = fixture.clip()
+    _roster(fixture, clip)
+    rows = fixture.tables["player_identity_maps"]
+    for row, xy in zip(rows, ((-3, -11), (4, -5), (-2, 8), (1, 10)), strict=True):
+        row["evidence_json"]["serve_root_xy_m"] = {"9": xy}
+    if missing == "position":
+        rows[-1]["evidence_json"]["serve_root_xy_m"] = {}
+    else:
+        rows[-1].update(global_player_id=None, resolution_status="unresolved")
+    point = fixture.point(clip, cause="unreturned")
+    serve = fixture.event(point, 9, "serve_overhead", -1)
+    fixture.attribution(serve, global_player_id="A1", pair_key="pair-A")
+    fixture.attempt(point, serve, 1, "in")
+    data, cells = aggregate_statistics(fixture.tables, generation="fixture", input_policy=BEST)
+    assert data.local_points[1].receiver_player is None
+    held = _cell(cells, "return.in_play_rate", "B1")
+    assert held.unknown_by_reason == {"designated_receiver_unknown": 1}
+    assert "designated_receiver_unknown" not in _proof(held)
+
+
+def test_confirmed_server_controls_receiver_despite_a_conflicting_second_hitter() -> None:
+    fixture = MatchFixture()
+    clip = fixture.clip()
+    _roster(fixture, clip)
+    for row, xy in zip(fixture.tables["player_identity_maps"],
+                       ((-3, -11), (4, -5), (-2, 8), (1, 10)), strict=True):
+        row["evidence_json"]["serve_root_xy_m"] = {"19": xy}
+    point = fixture.point(clip, score_source="match_sequence", score_status="auto")
+    for number, frame, player, result in ((1, 9, "A1", "fault"), (2, 19, "B2", "in")):
+        serve = fixture.event(point, frame, "serve_overhead", -1)
+        fixture.attribution(serve, pair_key=f"pair-{player[0]}", global_player_id=player)
+        fixture.attempt(point, serve, number, result)
+    fixture.tables["match_sequence_points"] = [{
+        "id": 1, "point_id": 1, "clip_id": 1, "facts": {
+            "server_player": {"confirmed": "A1"}, "receiver_player": {"confirmed": None},
+            "server_side": {"confirmed": -1}, "winner_side": {"confirmed": None},
+            "terminal_cause": {"confirmed": None, "hold_reason": "point_or_value_unobserved"},
+        },
+    }]
+    resolved = statistics_input(fixture.tables, input_policy=BEST).local_points[1]
+    assert (resolved.server_player, resolved.receiver_player) == ("A1", "B2")
+    serve["court_side"] = 1
+    conflict = statistics_input(fixture.tables, input_policy=BEST).local_points[1]
+    assert conflict.server_player == "A1" and conflict.receiver_player is None
+    assert not conflict.receiver_estimates
+
+
+def test_auto_doubles_uses_the_linked_attempt_without_a_serve_subtype() -> None:
+    fixture = MatchFixture()
+    clip = fixture.clip()
+    _roster(fixture, clip)
+    for row, xy in zip(fixture.tables["player_identity_maps"],
+                       ((-3, -11), (4, -5), (-2, 8), (1, 10)), strict=True):
+        row["evidence_json"]["serve_root_xy_m"] = {"9": xy}
+    point = fixture.point(clip, outcome_prediction_id=1, score_status="auto", score_source="auto_score")
+    serve = fixture.event(point, 9, None, -1, adopted=None, status="probable", event_source="rule")
+    fixture.attribution(serve, pair_key="pair-A", global_player_id="A1")
+    fixture.attempt(point, serve, 1, "in")["source_kind"] = "point_rule"
+    policy = InputPolicy.for_mode("auto", event_source="rule", best_estimate=True)
+    data = statistics_input(fixture.tables, input_policy=policy)
+    assert data.contacts[0].team == "A"
+    assert data.local_points[1].receiver_player == "B2"
+    assert data.local_points[1].receiver_estimates[-1].rule == "diagonal_to_server"
+
+
+def test_inferred_opponent_supports_rally_and_non_ace() -> None:
+    fixture = MatchFixture()
+    clip = fixture.clip()
+    _roster(fixture, clip)
+    point = fixture.point(clip)
+    serve = fixture.event(point, 8, "serve_overhead", -1)
+    fixture.attribute_to(serve, "A")
+    fixture.attempt(point, serve, 1, "in")
+    _held_hitter(fixture, fixture.event(point, 23, "volley_backhand", 0))
+    _, cells = aggregate_statistics(fixture.tables, generation="fixture", input_policy=BEST)
+    rally = _cell(cells, "rally.contact_count", "1")
+    ace = _cell(cells, "serve.ace_count", "A")
+    assert (rally.record.value, ace.record.value, ace.record.denominator) == (2, 0, 1)
+    for cell in (rally, ace):
+        assert cell.record.estimate_kind == "reference"
+        assert _proof(cell)["hitter_unresolved"]["value"] == 21
+
+
+def _short_roster_return(cause: str, winner: Side) -> MatchFixture:
+    fixture = MatchFixture()
+    clip = fixture.clip()
+    fixture.mappings(clip)
+    for pair in fixture.tables["team_pair_assignments"]:
+        pair["end_frame"] = 20
+    point = fixture.point(clip, cause=cause, winner=winner)
+    serve = fixture.event(point, 8, "serve_overhead", -1)
+    fixture.attribute_to(serve, "A")
+    fixture.attempt(point, serve, 1, "in")
+    reply = fixture.event(point, 23, "volley_backhand", 1)
+    fixture.attribution(reply, global_player_id="B1", player_identity_map_id=3,
+                        pair_missing_reason="court_roster_not_stable", scoring_team_missing_reason="court_pair_unresolved")
+    fixture.geometry(reply)
+    return fixture
+
+
+def test_terminal_error_uses_the_borrowed_pair_even_with_a_known_player() -> None:
+    fixture = _short_roster_return("out_long", "A")
+    _, cells = aggregate_statistics(fixture.tables, generation="fixture", input_policy=BEST)
+    error = _cell(cells, "shot.terminal_error_rate", "B1")
+    assert (error.record.numerator, error.record.denominator, error.record.estimate_kind) == (1, 1, "reference")
+    assert _proof(error)["court_roster_not_stable"]["rule"] == "nearest_stable_roster"
+    assert not _proof(_cell(cells, "shot.count", "B1"))
+
+
+def test_held_winner_keeps_the_pair_support_for_conditional_exclusion() -> None:
+    fixture = _short_roster_return("unknown", "A")
+    point = fixture.tables["points"][0]
+    point.update(score_source="match_sequence", score_status="auto", winner_team=None)
+    for pair in fixture.tables["team_pair_assignments"]:
+        pair["end_frame"] = 119
+    fixture.tables["match_sequence_points"] = [{
+        "id": 1, "point_id": 1, "clip_id": 1, "facts": {
+            field: {"confirmed": None, "hold_reason": "multiple_candidates", "candidates": ["A", "B"]}
+            for field in ("server_player", "receiver_player", "server_side", "winner_side", "terminal_cause",
+                          "winner_team", "winner_pair", "server_team", "score_before")
+        },
+    }]
+    _, cells = aggregate_statistics(fixture.tables, generation="fixture", input_policy=BEST)
+    rate = _cell(cells, "conditional.point_win_rate", "B1", contact_height="1.0-1.5m")
+    assert rate.record.excluded_by_reason == {"outcome_dependent_confirmation": 1}
+    assert _proof(rate)["court_pair_unresolved"]["value"] == "pair-B"
+
+
+def test_unreturned_credit_names_the_actual_pair_rule_when_hitter_was_known() -> None:
+    fixture = _short_roster_return("unreturned", "B")
+    _, cells = aggregate_statistics(fixture.tables, generation="fixture", input_policy=BEST)
+    credit = _cell(cells, "shot.unreturned_point_count", "pair-B")
+    assert credit.record.value == 1
+    evidence = _proof(credit)
+    assert evidence["unreturned_attribution_unknown"]["rule"] == "nearest_player_pair"
+    assert "hitter_unresolved" not in evidence

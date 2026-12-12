@@ -205,6 +205,9 @@ class SequenceRatePopulation:
                 if facts.get(field) is None and evidence:
                     player = (only_known(view.receiver_player for view in point.local)
                               if returning else point.server_identity[0])
+                    if returning and facts.get("server_player") not in (None, point.server_identity[0]):
+                        result.append(edge)
+                        continue
                     if player is not None:
                         inputs.extend(evidence)
                         facts = {**facts, field: player}

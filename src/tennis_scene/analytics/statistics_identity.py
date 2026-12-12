@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import replace
 
 from src.tennis_scene.analytics.events import statistically_eligible
@@ -49,10 +49,18 @@ class EstimatedAttributionReader(AttributionReader):
         self.clips = {row["id"]: row for row in tables["clips"]}
         self.shots: dict[int, Attribution] = {}
         serves = []
+        linked_serves = {row["ball_event_id"] for row in tables["serve_attempts"]}
         for event in events:
             if event["kind"] != "shot" or not statistically_eligible(event) or event["adopted"] is False:
                 continue
-            if event["in_point"] and event["subtype"] in SERVE_SUBTYPES:
+            # Projection can hold an entire point while its opening serve is
+            # already observed. An explicitly out-of-play annotation stays out.
+            provenance = event["provenance_json"]
+            in_play = provenance.get("annotation_in_point", event["in_point"])
+            if (
+                in_play and provenance.get("outside_point_reason") != "projects_not_point"
+                and (event["subtype"] in SERVE_SUBTYPES or event["id"] in linked_serves)
+            ):
                 serves.append(event)
             row = self.attributions.get(event["id"])
             if row is None:
@@ -176,18 +184,24 @@ class EstimatedAttributionReader(AttributionReader):
 
     def _attribution(self, event: Row) -> Attribution:
         actor = self.shots.get(event["id"])
-        if actor is None:
-            return super()._attribution(event)
+        return actor if actor is not None else super()._attribution(event)
+
+    def shot(self, event: Row, teams: Mapping[str, Side] | None = None) -> Attribution:
+        actor = super().shot(event, teams)
+        if teams is not None:
+            # The reviewed opening already defines the team. Its only
+            # possible estimated dependency here is the physical pair.
+            return replace(actor, team_estimates=actor.pair_estimates)
         if actor.team is None and actor.pair is not None and actor.pair in self.teams:
             return replace(actor, team=self.teams[actor.pair], team_missing_reason=None,
                            team_estimates=(*actor.pair_estimates, *self.anchor))
         return actor
 
-    def _diagonal(self, event: Row, server: str | None) -> str | None:
+    def _diagonal(self, event: Row, server: str | None, *, conflicting_hitter: bool) -> str | None:
         positions = {
             row["global_player_id"]: xy
             for row in self.identities.get(event["clip_id"], ())
-            if row["global_player_id"] is not None
+            if row["resolution_status"] == "resolved" and row["global_player_id"] is not None
             and (xy := row.get("evidence_json", {}).get("serve_root_xy_m", {}).get(str(event["frame"])))
         }
         if server is None or server not in positions:
@@ -195,10 +209,12 @@ class EstimatedAttributionReader(AttributionReader):
         x, y = positions[server]
         if not x or not y:
             return None
+        if conflicting_hitter and (event["court_side"] not in (-1, 1) or event["court_side"] * y <= 0):
+            return None
         # Rank the opposite end toward the opposite lateral sideline, in
         # world coordinates. This is invariant to a 180-degree court change.
         candidates = sorted(
-            (x * rx, player) for player, (rx, ry) in positions.items() if y * ry < 0
+            (x * rx, player) for player, (rx, ry) in positions.items() if y * ry < 0 and x * rx < 0
         )
         if not candidates or (len(candidates) > 1 and candidates[0][0] == candidates[1][0]):
             return None
@@ -207,7 +223,8 @@ class EstimatedAttributionReader(AttributionReader):
     def _roles(self, point: PointFacts) -> PointFacts:
         serves = [
             shot for shot in point.shots
-            if shot.role == "serve" and shot.excluded is None and shot.attribution.player is not None
+            if shot.role == "serve" and shot.excluded is None
+            and (shot.attribution.player is not None or point.server_player is not None)
         ]
         if not serves:
             return point
@@ -226,12 +243,16 @@ class EstimatedAttributionReader(AttributionReader):
                 EstimatedInput("points", point.id, "server_player", "server_player_unknown",
                                "serve_contact_hitter", actor.player),
             ))
-        if point.receiver_player is None:
-            receiver = self._diagonal(event, actor.player)
+        if point.receiver_player is None and point.server_player_hold is None:
+            receiver = self._diagonal(
+                event, point.server_player,
+                conflicting_hitter=actor.player is not None and actor.player != point.server_player,
+            )
             if receiver is not None:
                 point = replace(point, receiver_player=receiver, receiver_estimates=(
-                    *support, EstimatedInput("points", point.id, "receiver_player", "designated_receiver_unknown",
-                                             "diagonal_to_server", receiver),
+                    *point.server_estimates, *contact_estimates(event),
+                    EstimatedInput("points", point.id, "receiver_player", "designated_receiver_unknown",
+                                   "diagonal_to_server", receiver),
                 ))
         return point
 
@@ -255,7 +276,7 @@ class EstimatedAttributionReader(AttributionReader):
             if any(team is None and key in self.teams for key, team in point.pairs.items()):
                 teams = {key: team or self.teams.get(key) for key, team in point.pairs.items()}
                 point = replace(point, pairs=teams, team_estimates=(
-                    *point.pair_estimates, *self.anchor,
+                    *self.anchor,
                     EstimatedInput("points", point.id, "scoring_teams", "scoring_team_unknown", _FIRST_SERVE, teams),
                 ))
             result[point.id] = point

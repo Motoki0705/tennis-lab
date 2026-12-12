@@ -13,6 +13,10 @@ from sqlalchemy import Engine, insert, select, update
 
 from src.tennis_scene.analytics.__main__ import main
 from src.tennis_scene.analytics.db.models import Base
+from src.tennis_scene.analytics.db.statistics import (
+    positioning_input_sha256,
+    read_statistics_tables,
+)
 from src.tennis_scene.analytics.hitter import DEFAULT_THRESHOLDS
 from src.tennis_scene.analytics.statistics_attribution import AttributionReader
 from tests.support.tennis_scene.analytics_identity import make_identity_fixture
@@ -540,7 +544,26 @@ def test_rebuilt_auto_link_uses_public_analytics_pipeline(
         "--identity-manifest-sha256",
         pin,
     ]
+    # Reproduce an ingest from before serve coordinates were persisted. Its
+    # strict snapshot must remain readable by the original ID after backfill.
+    maps = Base.metadata.tables["player_identity_maps"]
+    with postgres_db.begin() as conn:
+        conn.execute(update(maps).values(evidence_json=maps.c.evidence_json.op("-")("serve_root_xy_m")))
+
+    def position_pin() -> str:
+        with postgres_db.connect() as conn:
+            sources = {key: tuple(values) for key, values in json.loads(policy_path.read_bytes()).items()}
+            rows, policy = read_statistics_tables(conn, run["match_context_id"], int(owner), "hybrid", sources, None)
+        return positioning_input_sha256(rows, policy)
+
+    previous_pin = position_pin()
     result = json.loads(_call(capsys, generate))
+    _call(capsys, ["identity", *pinned])
+    refreshed = json.loads(_call(capsys, ["export", *scope]))
+    for relation in ("player_identity_maps", "team_pair_assignments"):
+        assert [r["id"] for r in refreshed[relation]] == [r["id"] for r in export[relation]]
+    assert any(r["evidence_json"]["serve_root_xy_m"] for r in refreshed["player_identity_maps"])
+    assert position_pin() == previous_pin
     assert result["mode"] == "hybrid"
     assert result["input_policy"]["sources"]["player_id"] == ["auto_link"]
     assert "geometry" not in result["input_policy"]["sources"]["line_call"]

@@ -1372,6 +1372,27 @@ def test_player_score_rates_require_the_game_server_and_attribute_each_break_poi
     )
 
 
+def test_borrowed_point_roster_supports_game_membership_with_known_teams() -> None:
+    fixture = MatchFixture()
+    _score_ledger(fixture, ScoreCount(), ["A"] * 4)
+    for clip in fixture.tables["clips"]:
+        if clip["id"] != 2:
+            fixture.mappings(clip)
+    _, before = fixture.aggregate()
+    metric = "game.service_win_rate"
+    assert _cell(before, metric, "pair-A", kind="pair").unknown_by_reason == {"game_subject_unknown": 1}
+    _, cells = aggregate_statistics(
+        fixture.tables, generation="fixture", input_policy=InputPolicy.for_mode("gt", best_estimate=True),
+    )
+    server = _metric(cells, metric, "pair-A", kind="pair")
+    other = _metric(cells, metric, "pair-B", kind="pair")
+    assert (server.value, server.estimate_kind) == (1, "reference")
+    assert other.excluded_by_reason == {"other_game_role": 1}
+    for record in (server, other):
+        [evidence] = record.filters["confirmation_evidence"]["estimated_inputs"]
+        assert (evidence["reason"], evidence["row_id"]) == ("pair_participation_unknown", 2)
+
+
 def test_final_game_is_a_match_point_population_without_a_regular_game() -> None:
     fixture = MatchFixture()
     _score_ledger(fixture, ScoreCount(games=(1, 1)), ["B"] * 7)
@@ -1539,6 +1560,17 @@ def test_split_statistics_keep_point_opportunities_and_require_complete_games() 
     assert _cell(whole, "game.service_win_rate", "pair-B", kind="pair").unknown_by_reason == (
         held.unknown_by_reason
     )
+    policy = InputPolicy.for_mode("auto", event_source="rule", best_estimate=True)
+    estimated = aggregate_cells(
+        fixture.tables, statistics_input(fixture.tables, input_policy=policy),
+        scope={"generation": "fixture", "input_policy": policy.to_record()}, reference=True,
+        clip_subset=frozenset({4, 5, 6, 7, 8}),
+    )
+    for subject in ("pair-A", "pair-B"):
+        game = _cell(estimated, "game.service_win_rate", subject, kind="pair")
+        assert not game.unknown_by_reason
+        [evidence] = game.record.filters["confirmation_evidence"]["estimated_inputs"]
+        assert (evidence["reason"], evidence["row_id"]) == ("pair_participation_unknown", 6)
 
 
 def test_annotated_sequence_statistics_reject_a_clip_subset() -> None:

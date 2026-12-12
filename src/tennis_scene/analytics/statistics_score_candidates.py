@@ -105,12 +105,18 @@ class CandidateRatePopulation:
             else [item.point.pairs.get(subject_id) for item in self.points]
         )
         if metric_id.startswith("game."):
+            by_id = {item.point.id: item.point for item in self.points}
             for index, point in enumerate(self.points):
                 if any(point.games):
-                    yield self._game_unit(
+                    unit = self._game_unit(
                         metric_id, index, sides,
                         player=subject_id if subject_type == "player" else None,
                     )
+                    if subject_type == "pair":
+                        unit = replace(unit, estimates=tuple(
+                            estimate for key in unit.point_ids for estimate in by_id[key].pair_team_inputs
+                        ))
+                    yield unit
             if self.game_tail_reason is not None:
                 yield RateUnit(None, hold_reason=self.game_tail_reason)
         else:
@@ -131,7 +137,7 @@ class CandidateRatePopulation:
                         )
                     )
                     yield RateUnit(event_id, outcomes, estimates=(
-                        item.point.identity_inputs("team_estimates") if subject_type == "pair" else ()
+                        item.point.pair_team_inputs if subject_type == "pair" else ()
                     ))
 
     @staticmethod

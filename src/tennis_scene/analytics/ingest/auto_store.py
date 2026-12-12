@@ -59,7 +59,7 @@ from src.tennis_scene.analytics.profiles import CourtNetProfile, resolve_profile
 from src.tennis_scene.player_identity.sidecars import PlayerIdentitySidecars
 
 _TABLES = Base.metadata.tables
-_AUTO_INGEST_VERSION = "analytics.auto_ingest.v4"
+_AUTO_INGEST_VERSION = "analytics.auto_ingest.v5"
 
 
 def _infer_clip_points(

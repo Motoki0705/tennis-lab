@@ -27,7 +27,10 @@ from src.tennis_scene.analytics.facts.statistics_reading import StatisticsReadin
 from src.tennis_scene.analytics.geometry import readable_geometry
 from src.tennis_scene.analytics.geometry_inputs import geometry_provenance
 from src.tennis_scene.analytics.identity.attribution import derive_shot_attributions
-from src.tennis_scene.analytics.identity.pairs import ASSIGNMENT_VERSIONS
+from src.tennis_scene.analytics.identity.pairs import (
+    ASSIGNMENT_VERSIONS,
+    strict_identity_evidence,
+)
 from src.tennis_scene.analytics.ingest.input_files import sha256_value
 from src.tennis_scene.analytics.input_policy import (
     SEQUENCE_MODES,
@@ -233,12 +236,16 @@ def _fingerprint(
         ]
         for table in _input_tables(tables, include_positioning=not positioning_input)
     }
+    if not policy.best_estimate:
+        for identity in payload["player_identity_maps"]:
+            if "evidence_json" in identity:
+                identity["evidence_json"] = strict_identity_evidence(identity["evidence_json"])
     if "shot_attributions" in tables:
         payload["shot_attributions"] = tables["shot_attributions"]
     fingerprint: str = json_export_sha256(
         {
             "version": version,
-            **({"identity_estimates": "first_serve.v1"} if policy.best_estimate else {}),
+            **({"identity_estimates": "first_serve.v2"} if policy.best_estimate else {}),
             "input_policy": policy.to_record(),
             **({"fact_policy_sha256": fact_policy_sha256} if fact_policy_sha256 is not None else {}),
             "definitions": {} if positioning_input else {

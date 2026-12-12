@@ -1321,7 +1321,7 @@ def _game_sample(
     else:
         if subject.kind == "pair":
             estimates = tuple(
-                item for key in game.point_ids for item in points[key].identity_inputs("team_estimates")
+                item for key in game.point_ids for item in points[key].pair_team_inputs
             )
         sides = [_point_team(points[point_id], subject) for point_id in game.point_ids]
         side = only_known(sides)
@@ -1358,7 +1358,8 @@ def _rally_sample(metric_id: str, point: CanonicalPoint) -> Sample:
     coverage = min((view.rally_estimates for view in point.local if view.rally_contact_ids is not None),
                    key=len, default=())
     sample = Sample(point.id, values).with_estimates(*coverage, *(
-        item for shot in point.shots if shot.id in (point.rally_contact_ids or ()) for item in shot.estimates
+        item for shot in point.shots if shot.id in (point.rally_contact_ids or ())
+        for item in (*shot.estimates, *shot.role_estimates)
     ))
     return _with_legal_serve_gt(sample, refs, (view.rally_start_gt for view in point.local))
 
@@ -1896,10 +1897,15 @@ def _shot_point_sample(
         if actor is None or credit.eligibility_reason is not None:
             return _unknown(point.id, "unreturned_attribution_unknown").with_estimates(*estimated)
         estimated += credit.attribution_inputs(subject.kind)
-        if credit.attribution_inputs("player") or (subject.kind == "pair" and credit.attribution_inputs("pair")):
+        player_inputs = credit.attribution_inputs("player")
+        pair_inputs = credit.attribution_inputs("pair") if subject.kind == "pair" else ()
+        if player_inputs or pair_inputs:
+            # A held player can require both a hitter and a track lookup.
+            # With an observed player, only the borrowed pair supplied credit.
+            source = player_inputs[0] if player_inputs else pair_inputs[-1]
             estimated += (EstimatedInput(
                 "ball_events", credit.id, f"unreturned/{subject.kind}", "unreturned_attribution_unknown",
-                "highest_hitter_score", actor,
+                source.rule, actor,
             ),)
         refs = (*refs, *_shot_population_gt(credit, metric_id, filters))
         if point.terminal_from_gt:
@@ -1923,21 +1929,14 @@ def _shot_point_sample(
         return _shot_owner(shot, subject)[1]
 
     sides = {side(shot) for shot in eligible} - {None}
-    if point.winner is None:
-        if point.sequence is not None and len(sides) == 1:
-            return Sample(
-                point.id, shots=tuple(shot.id for shot in eligible), estimates=estimated,
-                route=ConfirmationRoute.RULE_WINNER,
-                excluded=True, reason=OUTCOME_DEPENDENT_CONFIRMATION,
-            )
-        return _unknown(point.id, "winner_unknown").with_estimates(*estimated)
     if len(sides) != 1:
-        return _unknown(point.id, "shot_scoring_team_unknown").with_estimates(*estimated)
+        reason = "winner_unknown" if point.winner is None else "shot_scoring_team_unknown"
+        return _unknown(point.id, reason).with_estimates(*estimated)
     credited = next(iter(sides))
     for shot in eligible:
         team_inputs = shot.attribution_inputs("team")
         if point.sequence is not None and subject.kind != "team":
-            team_inputs = (*shot.attribution_inputs("pair"), *point.identity_inputs("team_estimates"))
+            team_inputs = (*shot.attribution_inputs("pair"), *point.pair_team_inputs)
         if team_inputs and side(shot) == credited:
             estimated += team_inputs
             if any(item.reason == "no_confirmed_scoring_anchor" for item in team_inputs):
@@ -1945,6 +1944,14 @@ def _shot_point_sample(
                     "ball_events", shot.id, "shot_scoring_team", "shot_scoring_team_unknown",
                     "first_serving_pair_is_a", credited,
                 ),)
+    if point.winner is None:
+        if point.sequence is not None:
+            return Sample(
+                point.id, shots=tuple(shot.id for shot in eligible), estimates=estimated,
+                route=ConfirmationRoute.RULE_WINNER,
+                excluded=True, reason=OUTCOME_DEPENDENT_CONFIRMATION,
+            )
+        return _unknown(point.id, "winner_unknown").with_estimates(*estimated)
     sources = tuple(
         sorted({
             source for shot in eligible if side(shot) == credited

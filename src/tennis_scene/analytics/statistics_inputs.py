@@ -372,6 +372,10 @@ class CanonicalPoint:
         return tuple(item for view in self.local for item in getattr(view, field))
 
     @property
+    def pair_team_inputs(self) -> tuple[EstimatedInput, ...]:
+        return (*self.identity_inputs("pair_estimates"), *self.identity_inputs("team_estimates"))
+
+    @property
     def pairs(self) -> dict[str, Side | None]:
         return {
             pair: only_known(point.pairs.get(pair) for point in self.local)

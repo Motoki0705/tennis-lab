@@ -34,6 +34,11 @@ Members = tuple[str, ...]
 Partition = tuple[Members, Members]
 
 
+def strict_identity_evidence(evidence: dict[str, Any]) -> dict[str, Any]:
+    """Serve positions are supplemental observations, independent of the identity decision."""
+    return {key: value for key, value in evidence.items() if key != "serve_root_xy_m"}
+
+
 def active_pair_assignments(rows: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
     """Use the complete v2 assignment for each clip that has been upgraded."""
     upgraded = {row["clip_id"] for row in rows if row["assignment_version"] == ASSIGNMENT_VERSION}
