@@ -13,6 +13,7 @@ from src.tennis_scene.analytics.point_outcome.score_candidates import (
     ScoreTransition,
 )
 from src.tennis_scene.analytics.statistics_attribution import only_known
+from src.tennis_scene.analytics.statistics_estimates import EstimatedInput
 from src.tennis_scene.analytics.statistics_inputs import CanonicalPoint
 from src.tennis_scene.analytics.statistics_scoring import (
     GAME_SERVER_PLAYER_UNRESOLVED,
@@ -38,6 +39,7 @@ class RateUnit:
     outcomes: frozenset[ScoreRateOutcome] = frozenset()
     hold_reason: str | None = None
     point_ids: tuple[int, ...] = ()
+    estimates: tuple[EstimatedInput, ...] = ()
 
 
 def player_score_unit(

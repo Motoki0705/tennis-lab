@@ -120,6 +120,11 @@ class InputPolicy:
     outcome_gt: OutcomeGtPolicy | None = None
     score_anchor_policy: AnchorPolicy | None = None
     geometry_line_call_reference: bool = False
+    best_estimate: bool = False
+
+    @property
+    def estimation_mode(self) -> str:
+        return "best_estimate" if self.best_estimate else "strict"
 
     def __post_init__(self) -> None:
         if self.mode not in MODES or type(self.oracle_clip_boundaries) is not bool:
@@ -176,8 +181,10 @@ class InputPolicy:
             raise ValueError("Annotated sequences require observed boundaries and one pinned identity source")
         if type(self.geometry_line_call_reference) is not bool:
             raise ValueError("geometry_line_call_reference must be a boolean")
-        if self.geometry_line_call_reference:
-            if self.mode != "gt":
+        if type(self.best_estimate) is not bool:
+            raise ValueError("best_estimate must be a boolean")
+        if self.geometry_line_call_reference or self.best_estimate:
+            if self.geometry_line_call_reference and self.mode != "gt":
                 raise ValueError("Geometry line-call references require GT mode")
             if "geometry" not in sources["line_call"]:
                 raise ValueError("Geometry line-call references require geometry in line_call sources")
@@ -210,6 +217,7 @@ class InputPolicy:
         score_anchor_policy: AnchorPolicy | None = None,
         geometry_line_call_reference: bool = False,
         sequence_identity: str | None = None,
+        best_estimate: bool = False,
     ) -> InputPolicy:
         if sources is None:
             if mode == "hybrid":
@@ -235,7 +243,7 @@ class InputPolicy:
                 sources = {**_AUTO, "events": (event_source,)}
         if mode == "auto" and score_anchor_policy is None and AUTO_SCORE_SOURCE in sources.get("score", ()):
             score_anchor_policy = AUTO_ANCHOR_POLICY
-        return cls(mode, sources, oracle, outcome_gt, score_anchor_policy, geometry_line_call_reference)
+        return cls(mode, sources, oracle, outcome_gt, score_anchor_policy, geometry_line_call_reference, best_estimate)
 
     def require(self, fact: str, source: object) -> None:
         if source not in self.sources[fact]:
@@ -254,6 +262,8 @@ class InputPolicy:
             record["score_anchor_policy"] = self.score_anchor_policy
         if self.geometry_line_call_reference:
             record["geometry_line_call_reference"] = True
+        if self.best_estimate:
+            record["best_estimate"] = True
         return record
 
     @classmethod
@@ -263,6 +273,7 @@ class InputPolicy:
             OutcomeGtPolicy.from_json(record["outcome_gt"]),
             record.get("score_anchor_policy"),
             record.get("geometry_line_call_reference", False),
+            record.get("best_estimate", False),
         )
 
 

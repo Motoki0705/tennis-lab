@@ -87,7 +87,7 @@ INSERT INTO teams (organization_id, slug, name)
 SELECT teams.id FROM teams JOIN organizations ON teams.organization_id = organizations.id
     WHERE organizations.slug = 'tennis-web-dev' AND teams.slug = :'match_id';
 """
-_POLICY_HELP = "Choose --derive-fact-policy, --strict, or --fact-policy FILE"
+_POLICY_HELP = "Choose --derive-fact-policy, --strict, --best-estimate, or --fact-policy FILE"
 
 
 class _InputWait(Exception):
@@ -364,11 +364,11 @@ def _reviewed_gt(digest: str) -> tuple[str, ...]:
 
 @dataclass(frozen=True)
 class PolicyChoice:
-    selection: Literal["derive", "strict", "file"]
+    selection: Literal["derive", "strict", "best_estimate", "file"]
     path: Path | None = None
 
     def __post_init__(self) -> None:
-        if self.selection not in ("derive", "strict", "file") or (
+        if self.selection not in ("derive", "strict", "best_estimate", "file") or (
             (self.selection == "file") != (self.path is not None)
         ):
             raise ValueError("A policy file is required only for the file selection")
@@ -391,7 +391,7 @@ def _policy_inputs(
         raise _InputWait(
             "statistics", "The fact-policy selection is required", _POLICY_HELP
         )
-    if choice.selection == "strict":
+    if choice.selection in ("strict", "best_estimate"):
         return choice, None
     if choice.path is not None:
         if not choice.path.is_file():
@@ -435,7 +435,7 @@ def _select_policy(
     choice: PolicyChoice | None,
 ) -> tuple[Path | None, str | None]:
     choice, supplied = _policy_inputs(inventory, mode, choice)
-    if choice.selection == "strict":
+    if choice.selection in ("strict", "best_estimate"):
         return None, None
     policy = commands.out / "fact-policy.json"
     if supplied is not None:
@@ -499,9 +499,12 @@ def _statistics(
     digest: str | None,
     clip_count: int,
 ) -> dict[str, Any]:
+    estimation = "best_estimate" if choice.selection == "best_estimate" else "strict"
+
     def validate(report: dict[str, Any]) -> None:
         if (
             report["mode"] != mode
+            or report["estimation_mode"] != estimation
             or report["fact_policy_sha256"] != digest
             or report["clip_count"] != clip_count
             or (
@@ -519,7 +522,9 @@ def _statistics(
         if terminal_gt is None:
             raise ValueError("Reviewed statistics require stored outcome references")
         gt = _reviewed_gt(terminal_gt)
-    policy_args = ("--fact-policy", _local(policy)) if policy is not None else ()
+    policy_args: tuple[str, ...] = ("--fact-policy", _local(policy)) if policy is not None else ()
+    if choice.selection == "best_estimate":
+        policy_args = ("--best-estimate",)
     report = commands.run(
         "statistics",
         "metrics",
@@ -540,6 +545,7 @@ def _statistics(
         "mode": mode,
         "clip_count": clip_count,
         "statistics_version": report["statistics_version"],
+        "estimation_mode": estimation,
         "snapshot_count": len(report["metric_snapshots"]),
         "fact_policy_selection": choice.selection,
         "fact_policy_sha256": digest,
@@ -905,7 +911,8 @@ def build_match_analytics(
         raise ValueError("Choose a supported statistics mode and database lifetime")
     output = output.resolve()
     match = match.resolve(strict=True)
-    out = output / mode
+    folder = f"{mode}_best_estimate" if choice and choice.selection == "best_estimate" else mode
+    out = output / folder
     _verify_output_location(match, out)
     if out.is_symlink():
         raise ValueError("The statistics mode directory must be a physical directory")

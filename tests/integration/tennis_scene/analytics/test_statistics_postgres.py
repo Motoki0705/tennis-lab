@@ -402,6 +402,18 @@ def test_geometry_reference_generation_persists_and_reads_s4_row_ids(
         str(ids["match_context_id"]), "--manifest-sha256", inputs.manifest_sha256,
     )
     baseline = _cli(capsys, *args)
+    best = json.loads(_cli(capsys, *args, "--best-estimate"))
+    strict = json.loads(baseline)
+    assert (strict["estimation_mode"], best["estimation_mode"]) == ("strict", "best_estimate")
+    assert best["generation"] != strict["generation"]
+    assert {cell["id"] for cell in best["metric_snapshots"]}.isdisjoint(
+        cell["id"] for cell in strict["metric_snapshots"]
+    )
+    estimated = _find(best, "conditional.landing_out_rate", ("team", "B"), bins={"landing_lane": "center"})
+    assert estimated["filters"]["input_policy"]["best_estimate"] is True
+    traced = json.loads(_cli(capsys, "metrics", "evidence", "--owner-team", str(owner), "--id", str(estimated["id"])))
+    assert traced["metric_snapshot"]["filters"] == estimated["filters"]
+    assert estimated["filters"]["confirmation_evidence"]["estimated_input_count"] == 2
     reference = json.loads(_cli(capsys, *args, "--geometry-line-call-reference"))
     assert reference["generation"] != json.loads(baseline)["generation"]
     assert reference["input_policy"]["geometry_line_call_reference"] is True

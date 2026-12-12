@@ -5,6 +5,9 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+import numpy as np
+
+from src.tennis_scene.analytics.events import coverage_intervals
 from src.tennis_scene.analytics.ingest.annotation import (
     AnnotatedClip,
     AnnotatedMatch,
@@ -37,6 +40,26 @@ def _indexed_file(
     if known["sha256"] != record["sha256"]:
         raise ValueError(f"Scene file checksum disagrees with SHA256SUMS: {known['path']}")
     return known
+
+
+def inactive_ball_intervals(
+    metadata: dict[str, Any], cameras: int, frames: int,
+) -> tuple[tuple[int, int], ...]:
+    """Half-open frame ranges explicitly marked inactive in every camera."""
+    external = metadata.get("external_ball")
+    if external is None or "status_codes" not in external:
+        return ()
+    labels = external["status_labels"]
+    codes = np.asarray(external["status_codes"])
+    if (
+        codes.shape != (cameras, frames) or not np.issubdtype(codes.dtype, np.integer)
+        or ((codes < 0) | (codes >= len(labels))).any()
+    ):
+        raise ValueError("Invalid per-camera ball status codes")
+    if "no_active_ball" not in labels:
+        return ()
+    intervals: tuple[tuple[int, int], ...] = coverage_intervals((codes == labels.index("no_active_ball")).all(axis=0))
+    return intervals
 
 
 def _read_clip(
@@ -119,6 +142,8 @@ def _read_clip(
         "unlabelable_intervals": evidence["unlabelable"],
         "player_hint_reference": evidence["player_hint_reference"],
     }
+    inactive = inactive_ball_intervals(adopted, len(clip.camera_ids), clip.num_frames)
+    sources["inactive_ball_intervals"] = [list(interval) for interval in inactive]
     return AnnotatedClip(
         clip, split, raw["global_start_sec"], raw["global_end_sec"], events, coverage, sources
     ), scene_version

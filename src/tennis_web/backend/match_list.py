@@ -47,6 +47,7 @@ from src.tennis_scene.analytics.metrics import (
 from src.tennis_scene.analytics.player_observations.court_ends import load_c16_documents
 from src.tennis_scene.analytics.positioning_contract import POSITION_TABLE
 from src.tennis_scene.analytics.statistics_attribution import Row
+from src.tennis_web.backend.snapshots import strict_snapshot
 
 _FORMAT_VERSION = "tennis-web.match-list.v1"
 _C16_ENV = "TENNIS_WEB_C16_DIR"
@@ -93,7 +94,7 @@ def _input_scopes(
     tables = DOMAIN_TABLES
     snapshots = tables["metric_snapshots"]
     selected = [(tables[name], scopes[name]) for name in INPUT_TABLES]
-    selected.append((snapshots, scopes[snapshots.name] & snapshots.c.archived.is_(False)))
+    selected.append((snapshots, scopes[snapshots.name] & strict_snapshot()))
     if mode in (ANNOTATED_SEQUENCE, REVIEWED_SEQUENCE):
         selected.extend((tables[name], scopes[name]) for name in MATCH_SEQUENCE_TABLES)
     if mode == REVIEWED_SEQUENCE:

@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
 
-from sqlalchemy import Connection, select
+from sqlalchemy import ColumnElement, Connection, select
 
 from src.tennis_scene.analytics.db.models import MetricSnapshot
 from src.tennis_scene.analytics.db.statistics import saved_fact_policy
@@ -81,6 +81,16 @@ class SavedGeneration:
     fact_policy: FactPolicy | None = None
 
 
+def strict_snapshot() -> ColumnElement[bool]:
+    """The existing Web contract serves strict generations, including pre-v20 rows."""
+    table = MetricSnapshot.__table__
+    predicate: ColumnElement[bool] = (
+        table.c.archived.is_(False)
+        & table.c.filters["input_policy"]["best_estimate"].astext.is_distinct_from("true")
+    )
+    return predicate
+
+
 def read_generation(connection: Connection, match: Row) -> SavedGeneration:
     table = MetricSnapshot.__table__
     generation = table.c.filters["generation"].astext
@@ -92,7 +102,7 @@ def read_generation(connection: Connection, match: Row) -> SavedGeneration:
     match_id = match["id"]
     latest = connection.execute(
         select(table.c.filters, table.c.created_at)
-        .where(*scope)
+        .where(*scope, strict_snapshot())
         .order_by(table.c.id.desc())
         .limit(1)
     ).one()

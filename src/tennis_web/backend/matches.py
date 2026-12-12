@@ -111,6 +111,7 @@ from src.tennis_web.backend.snapshots import (
     metric_cells,
     metric_definitions,
     read_generation,
+    strict_snapshot,
 )
 from src.utils.tennis_rules import ScoringRules
 from src.utils.tennis_scoring import (
@@ -240,7 +241,7 @@ def _matches_with_metrics() -> Select[tuple[MatchContext]]:
     has_snapshots = exists().where(
         MetricSnapshot.match_context_id == MatchContext.id,
         MetricSnapshot.owner_team_id == MatchContext.owner_team_id,
-        MetricSnapshot.archived.is_(False),
+        strict_snapshot(),
     )
     return select(MatchContext).where(
         MatchContext.sport_type == "soft_tennis",
