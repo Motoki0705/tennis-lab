@@ -137,7 +137,14 @@ class EstimationMode(StrEnum):
     STRICT = "strict"
 
 
-class MatchSource(ResponseModel):
+class EstimationSource(ResponseModel):
+    estimation_mode: EstimationMode
+    fallback_reason: Literal["best_estimate_unavailable"] | None = Field(
+        default=None, description="Set only when the requested best estimate was absent and strict was served.",
+    )
+
+
+class MatchSource(EstimationSource):
     # List summaries published before the mode was recorded were always strict.
     estimation_mode: EstimationMode = EstimationMode.STRICT
     input_policy: Literal["auto", "hybrid", "gt", "annotated_sequence", "reviewed_sequence"]
@@ -366,6 +373,7 @@ class PositionCoverage(ResponseModel):
 
 
 class PositionPage(ResponseModel):
+    source: EstimationSource
     generation: str
     coordinate_system: Literal["court_pair_a_negative_y"] = COORDINATE_SYSTEM
     unavailable_reason: Literal["reviewed_sequence_required", "positioning_requires_extraction"] | None
@@ -487,6 +495,7 @@ class ShotQuery(ResponseModel):
 
 
 class ShotPage(ResponseModel):
+    source: EstimationSource
     generation: str
     zone_version: ContactZoneVersion
     shots: list[ShotAnalysisRow]
@@ -584,6 +593,7 @@ class ServeAnalysisRow(ResponseModel):
 
 
 class ServeAnalysis(ResponseModel):
+    source: EstimationSource
     match_id: str
     generation: str
     serves: list[ServeAnalysisRow]
@@ -616,6 +626,7 @@ class PointMedia(ResponseModel):
 
 
 class PointPlayback(PointMedia):
+    source: EstimationSource
     url: str | None
     expires_at: AwareDatetime | None
 
@@ -636,6 +647,10 @@ class Point(ResponseModel):
     duration_sec: float | None
     media: PointMedia
     shots: list[Shot]
+
+
+class PointDetail(Point):
+    source: EstimationSource
 
 
 class Game(ResponseModel):

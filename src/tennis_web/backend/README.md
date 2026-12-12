@@ -27,7 +27,11 @@
 
 試合を公開するには未アーカイブの strict 集計が必要です。一覧の概要と入力の照合には引き続き strict を使うため、[同じ試合に最善推定を追加](../../tennis_scene/analytics/README.md#best-estimates-and-hold-counts)しても一覧の再公開は不要です。
 
-試合詳細とその配下の GET は `estimationMode=best_estimate` が既定です。`estimationMode=strict` で strict を選べます。試合と所有チームが一致する未アーカイブの集計から、指定モード内で最大の snapshot ID が属する世代を読みます。最善推定が存在しない試合では `source.estimationMode` が `strict`、試合詳細の `bestEstimateAvailable` が `false` になります。明示的に strict を選んだ場合も、最善推定が存在すれば `bestEstimateAvailable` は `true` です。ショット・サーブ・位置の取得とページングにも同じ指定を使い、応答の `generation` を詳細の `source.generation` と照合します。
+試合詳細とその配下の GET は `estimationMode=best_estimate` が既定です。`estimationMode=strict` で strict を選べます。試合と所有チームが一致する未アーカイブの集計から、指定モード内で最大の snapshot ID が属する世代を読みます。
+
+試合詳細、概要、ショット、サーブ、位置、ポイント詳細、映像 URL の各応答は、実際に使った集計を `source.estimationMode` で返します。最善推定を要求した試合に strict しかない場合は、`source.estimationMode` が `strict`、`source.fallbackReason` が `best_estimate_unavailable` になります。明示的に strict を選んだ場合など、要求どおりの集計を返すときは `source.fallbackReason` が `null` です。
+
+試合詳細の `bestEstimateAvailable` は選択にかかわらず最善推定の有無を示します。ショット・サーブ・位置の取得とページングにも同じ指定を使い、応答の `generation` を詳細の `source.generation` と照合します。
 
 ポイントとショットは同じトランザクションで、選択した世代の input policy に従い analytics の scoped export から取得します。入力の指紋が変わった世代は `409 metrics_stale`、保存データの不整合は `500` を返します。別モードの集計でこれらのエラーを隠しません。推定入力の記録がない旧形式の strict は、実用集計があり v19 の指紋が一致する場合に読めます。
 

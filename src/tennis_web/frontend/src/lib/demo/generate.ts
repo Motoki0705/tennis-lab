@@ -10,6 +10,7 @@ import { metricPresentation } from "@/lib/contract/statistics-copy";
 import { depthZone } from "@/lib/court/geometry";
 import type {
   EstimationMode,
+  EstimationSource,
   Game,
   Insight,
   MatchDetail,
@@ -344,7 +345,12 @@ interface DemoGeneration {
   serves: ServeAnalysis;
 }
 
-function buildMatch(spec: DemoSpec, estimationMode: EstimationMode): DemoGeneration {
+function buildMatch(spec: DemoSpec, requested: EstimationMode): DemoGeneration {
+  const estimationMode = spec.bestEstimateAvailable ? requested : "strict";
+  const source: EstimationSource = {
+    estimationMode,
+    fallbackReason: requested === estimationMode ? null : "best_estimate_unavailable",
+  };
   const filledWinners = new Set<string>();
   const rng = createRng(spec.seed);
   const points: Point[] = [];
@@ -414,9 +420,9 @@ function buildMatch(spec: DemoSpec, estimationMode: EstimationMode): DemoGenerat
   const allShots = points.flatMap((p) => p.shots);
   const generation = `${spec.id}-demo-${estimationMode}`;
   const playerIds = spec.sides.flatMap(({ players }) => players.map(({ id }) => id));
-  const shotAnalysis = buildDemoShotAnalysis(spec.seed, generation, points, playerIds);
-  const positionAnalysis = buildDemoPositionAnalysis(spec.seed, generation, points, spec.sides);
-  const serveAnalysis = buildDemoServeAnalysis(spec.id, generation, points, playerIds);
+  const shotAnalysis = buildDemoShotAnalysis(spec.seed, generation, points, playerIds, source);
+  const positionAnalysis = buildDemoPositionAnalysis(spec.seed, generation, points, spec.sides, source);
+  const serveAnalysis = buildDemoServeAnalysis(spec.id, generation, points, playerIds, source);
   const detail: MatchDetail = {
     bestEstimateAvailable: spec.bestEstimateAvailable,
     id: spec.id,
@@ -446,7 +452,7 @@ function buildMatch(spec: DemoSpec, estimationMode: EstimationMode): DemoGenerat
     },
     source: {
       inputPolicy: "auto",
-      estimationMode,
+      ...source,
       release: "demo-synthetic",
       manifestSha256: null,
       generation,
@@ -682,7 +688,8 @@ export function computePointEndings(points: Point[], filledWinners: ReadonlySet<
       measurementSum: null,
     };
   }
-  const filledLosses = (side: SideId) => losses.filter((p) => p.winner?.side !== side && filledWinners.has(p.id)).length;
+  // A filled winner includes one side in the loss population and excludes the other.
+  const filledCount = points.filter((p) => filledWinners.has(p.id)).length;
   const confirmedCount = (side: SideId, cause: TerminalCause) => confirmed.length > 0
     ? confirmed.filter((p) => p.terminalCause === cause && p.winner.side !== side).length
     : null;
@@ -690,7 +697,7 @@ export function computePointEndings(points: Point[], filledWinners: ReadonlySet<
     causes: LOSS_CAUSES.map((cause) => {
       const practical = { A: estimate("A", cause), B: estimate("B", cause) };
       return {
-        estimatedInputCount: { A: filledLosses("A"), B: filledLosses("B") },
+        estimatedInputCount: { A: filledCount, B: filledCount },
         cause, practical, lost: { A: practical.A.value, B: practical.B.value },
         confirmedLost: { A: confirmedCount("A", cause), B: confirmedCount("B", cause) },
       };
@@ -787,11 +794,10 @@ function buildInsights(match: MatchDetail): Insight[] {
 const generations = new Map<string, DemoGeneration>();
 
 function demoGeneration(spec: DemoSpec, requested: EstimationMode): DemoGeneration {
-  const mode = spec.bestEstimateAvailable ? requested : "strict";
-  const key = `${spec.id}:${mode}`;
+  const key = `${spec.id}:${requested}`;
   const saved = generations.get(key);
   if (saved) return saved;
-  const result = buildMatch(spec, mode);
+  const result = buildMatch(spec, requested);
   generations.set(key, result);
   return result;
 }

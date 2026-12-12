@@ -32,6 +32,7 @@ const API_ROW: PlayerPosition = {
 
 const PAGED_ROWS = Array.from({ length: 501 }, (_, i) => ({ ...API_ROW, id: String(i + 1) }));
 const PAGE: PositionPage = {
+  source: { estimationMode: "strict", fallbackReason: null },
   generation: GEN, coordinateSystem: "court_pair_a_negative_y", unavailableReason: null,
   positions: PAGED_ROWS.slice(0, 500), total: 501, offset: 0, limit: 500,
   coverage: { rows: 501, withPosition: 501, withOutcome: 501, missingByReason: {}, unassignedByReason: {}, outcomeMissingByReason: {}, zoneMissingByReason: {} },

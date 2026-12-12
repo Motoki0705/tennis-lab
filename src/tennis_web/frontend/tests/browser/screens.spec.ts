@@ -430,9 +430,15 @@ test("the loss chart includes inferred winners and discloses confirmed counts", 
   await expect(table).toBeVisible();
   await expect(breakdown.getByText(/勝敗の推定/).first()).toBeVisible();
   const confirmed = (await table.getByRole("cell").allTextContents()).map(Number).reduce((sum, count) => sum + count, 0);
-  await expect(labels.filter({ hasText: / 推定$/ }).first()).toBeVisible();
+  // Zero-width bars have no labels. B's five visible bars use the four winners for exclusion.
+  const groups = breakdown.locator(".recharts-label-list");
+  await expect(groups.nth(0).locator("text").filter({ hasText: / 推定$/ })).toHaveCount(6);
+  await expect(groups.nth(1).locator("text").filter({ hasText: / 推定$/ })).toHaveCount(5);
   const practical = (await labels.allTextContents()).map((label) => Number(label.replace(/ 推定$/, ""))).reduce((sum, count) => sum + count, 0);
   expect(practical).toBeGreaterThan(confirmed);
+  await page.getByRole("radio", { name: "strict" }).click();
+  await expect(labels.first()).toBeVisible();
+  await expect(labels.filter({ hasText: / 推定$/ })).toHaveCount(0);
 });
 
 test("an insight links to its evidence on the court map", async ({ page }) => {

@@ -10,7 +10,7 @@ from pathlib import Path
 from urllib.parse import urlencode, urlsplit
 from uuid import UUID
 
-from src.tennis_web.backend.schemas import PointMedia, PointPlayback
+from src.tennis_web.backend.schemas import EstimationSource, PointMedia, PointPlayback
 from src.tennis_web.backend.tokens import sign_token, verify_token
 
 MEDIA_PATH = "/media/v0/matches/{id}/points/{point_id}/video"
@@ -85,6 +85,7 @@ class MediaFiles:
         account_id: UUID,
         session_id: UUID,
         media: PointMedia,
+        source: EstimationSource,
     ) -> PointPlayback:
         signed, expires = sign_token(
             {
@@ -99,6 +100,7 @@ class MediaFiles:
         path = MEDIA_PATH.format(id=f"m-{match_id}", point_id=point_id)
         query = urlencode({"token": signed})
         return PointPlayback(
+            source=source,
             video_available=True,
             clip_id=media.clip_id,
             url=f"{self.origin}{path}?{query}",

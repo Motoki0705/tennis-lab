@@ -76,6 +76,7 @@ from src.tennis_web.backend.player_names import (
 from src.tennis_web.backend.positioning import position_page
 from src.tennis_web.backend.schemas import (
     EstimationMode,
+    EstimationSource,
     Game,
     LostCounts,
     MatchCoverage,
@@ -88,6 +89,7 @@ from src.tennis_web.backend.schemas import (
     MetricCell,
     MetricDefinition,
     Point,
+    PointDetail,
     PointEnding,
     PointEndings,
     PointMedia,
@@ -412,7 +414,7 @@ def get_point(
     estimation_mode: EstimationMode,
     require_media: bool = False,
     media_files: MediaFiles | None = None,
-) -> Point | None:
+) -> PointDetail | None:
     match = _visible_published_match(connection, account_id, match_id)
     if match is None:
         return None
@@ -424,10 +426,11 @@ def get_point(
     for index, point in inputs.visible_points:
         if _point_id(point) == point_id:
             inputs.require_current()
-            return _project_point(
+            projected = _project_point(
                 point, index, inputs.shots, inputs.gt_version,
                 _point_media(point, match_id, inputs.shots, include_media, media_files),
             ).point
+            return PointDetail(**projected.model_dump(), source=inputs.source)
     return None
 
 
@@ -460,7 +463,7 @@ def get_positions(
     inputs.require_current()
     page: PositionPage = position_page(
         inputs.tables, inputs.actual_policy.mode, query,
-        generation=inputs.generation.id, names=inputs.display_names,
+        generation=inputs.generation.id, source=inputs.source, names=inputs.display_names,
     )
     return page
 
@@ -516,6 +519,7 @@ def get_shots(
         )
     }
     return ShotPage(
+        source=inputs.source,
         generation=inputs.generation.id,
         zone_version=contact_zone_version(geometry_bin_version(inputs.tables["shot_geometry_features"])),
         shots=[
@@ -539,6 +543,7 @@ class _MatchInputs:
     actual_policy: InputPolicy
     c16_documents: C16Documents
     display_names: dict[str, str]
+    source: EstimationSource
 
     @cached_property
     def gt_version(self) -> int | None:
@@ -560,7 +565,8 @@ class _MatchInputs:
             expected: str = _fingerprint(
                 self.tables, self.actual_policy, version="analytics_statistics.v19", fact_policy_sha256=digest,
             )
-            return self.actual_policy == generation.policy and generation.id == expected
+            legacy_current: bool = self.actual_policy == generation.policy and generation.id == expected
+            return legacy_current
         current: bool = statistics_generation_matches(
             self.tables, self.actual_policy, generation.policy, generation.id, require_current_version=True,
             fact_policy_sha256=digest,
@@ -661,6 +667,7 @@ class _MatchInputs:
         rows = [(serve, practical.pop(_serve_key(serve), None), True) for serve in strict]
         rows.extend((serve, serve, False) for serve in practical.values())
         return ServeAnalysis(
+            source=self.source,
             match_id=f"m-{self.match['id']}",
             generation=self.generation.id,
             serves=[
@@ -703,7 +710,13 @@ def _read_match_inputs(
         comparison_estimator=generation.comparison_estimator,
     )
     names = read_display_names(connection, match["owner_team_id"], tables["player_identity_maps"])
-    return _MatchInputs(match, generation, tables, actual_policy, c16_documents, names)
+    source = EstimationSource(
+        estimation_mode=EstimationMode(policy.estimation_mode),
+        fallback_reason="best_estimate_unavailable"
+        if estimation_mode == EstimationMode.BEST_ESTIMATE and not generation.best_estimate_available
+        else None,
+    )
+    return _MatchInputs(match, generation, tables, actual_policy, c16_documents, names, source)
 
 
 @dataclass(frozen=True)
@@ -759,7 +772,7 @@ def _project_match(inputs: _MatchInputs) -> _MatchProjection:
         source=MatchSource.model_validate(
             {
                 "input_policy": generation.policy.mode,
-                "estimation_mode": generation.policy.estimation_mode,
+                **inputs.source.model_dump(),
                 "release": ingest["dataset_id"],
                 "manifest_sha256": ingest["match_manifest_sha256"],
                 "generation": generation.id,

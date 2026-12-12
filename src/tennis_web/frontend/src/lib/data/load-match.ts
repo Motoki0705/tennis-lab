@@ -21,7 +21,8 @@ export async function loadMatch(
   const match = await getMatch(matchId, view, mode);
   if (!match) notFound();
   const expected = match.bestEstimateAvailable ? mode : "strict";
-  if (match.source.estimationMode !== expected) throw new BackendFailure("failed");
+  const reason = mode === expected ? null : "best_estimate_unavailable";
+  if (match.source.estimationMode !== expected || match.source.fallbackReason !== reason) throw new BackendFailure("failed");
   return match;
 }
 

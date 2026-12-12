@@ -11,6 +11,7 @@ from src.tennis_scene.analytics.db.models import Clip, PlayerPositionSample
 from src.tennis_scene.analytics.positioning import position_coverage
 from src.tennis_scene.analytics.positioning_contract import COORDINATE_SYSTEM
 from src.tennis_scene.analytics.statistics_attribution import Row
+from src.tennis_web.backend.schemas import EstimationMode
 
 _POSITION_FIELDS = (
     "phase", "frame", "slot", "local_track_id", "player_id", "side", "winner_side",
@@ -71,7 +72,7 @@ def _require_position_page(page: Row, expected: Row, rows: list[Row], names: Map
 
 def compare_position_pages(
     client: TestClient, route: str, *, generation: str, saved: list[Row], receipt: Row,
-    names: Mapping[str, str],
+    names: Mapping[str, str], estimation_mode: EstimationMode,
 ) -> Row:
     by_phase = Counter(row["phase"] for row in saved)
     coverage = position_coverage(saved)
@@ -83,6 +84,7 @@ def compare_position_pages(
     limit = 500
     expected = {
         "generation": generation,
+        "source": {"estimationMode": estimation_mode, "fallbackReason": None},
         "coordinateSystem": COORDINATE_SYSTEM,
         "unavailableReason": None,
         "total": len(saved),
@@ -90,6 +92,7 @@ def compare_position_pages(
         "coverage": {to_camel(key): value for key, value in coverage.items()},
     }
     for offset in (*range(0, len(saved), limit), len(saved)):
-        page = client.get(route, params={"offset": offset, "limit": limit}).raise_for_status().json()
+        params = {"offset": offset, "limit": limit, "estimationMode": estimation_mode}
+        page = client.get(route, params=params).raise_for_status().json()
         _require_position_page(page, {**expected, "offset": offset}, saved[offset : offset + limit], names)
     return {**coverage, "by_phase": dict(by_phase), "input_sha256": receipt["input_sha256"]}

@@ -29,7 +29,13 @@ test("a reading selects one generation across views and counts only filled input
   assert.notEqual(best.source.generation, strict.source.generation);
   assert.equal(old.bestEstimateAvailable, false);
   assert.equal(old.source.estimationMode, "strict");
-  assert.deepEqual(old, oldStrict);
+  const fallback = { estimationMode: "strict", fallbackReason: "best_estimate_unavailable" };
+  assert.deepEqual(old.source, { ...oldStrict.source, ...fallback });
+  assert.equal(oldStrict.source.fallbackReason, null);
+  assert.deepEqual(old.metrics, oldStrict.metrics);
+  assert.deepEqual(demoShotPage(old.id)?.source, fallback);
+  assert.deepEqual(demoServeAnalysis(old.id)?.source, fallback);
+  assert.deepEqual(demoPositionPage(old.id, 0, 1)?.source, fallback);
   for (const match of [strict, best]) {
     const { id, source: { estimationMode, generation } } = match;
     assert.equal(demoShotPage(id, estimationMode)?.generation, generation);
@@ -177,8 +183,15 @@ test("point endings count inferred winners and preserve confirmed losses", () =>
     }
     assert.ok(practical.length > confirmed.length);
     const baseline = demoMatches("strict").find((match) => match.id === m.id)!;
-    const filled = new Set(m.points.filter((point, i) => point.winner && !baseline.points[i].winner).map((p) => p.id));
-    assert.deepEqual(computePointEndings(m.points, filled), m.pointEndings);
+    const filled = m.points.filter((point, i) => point.winner && !baseline.points[i].winner);
+    const expected = m.id === "demo-001" ? 4 : 0;
+    assert.deepEqual(filled.map((point) => point.winner?.side), Array(expected).fill("B"));
+    for (const row of m.pointEndings.causes) {
+      assert.deepEqual(row.estimatedInputCount, { A: expected, B: expected });
+    }
+    for (const row of baseline.pointEndings.causes) {
+      assert.deepEqual(row.estimatedInputCount, { A: 0, B: 0 });
+    }
   }
 });
 

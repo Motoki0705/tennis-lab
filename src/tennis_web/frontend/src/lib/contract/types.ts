@@ -71,9 +71,10 @@ export interface MatchCoverage {
   shotsWithLanding: number;
 }
 
-export interface MatchSource {
+export type EstimationSource = components["schemas"]["EstimationSource"];
+
+export interface MatchSource extends EstimationSource {
   inputPolicy: InputPolicy;
-  estimationMode: EstimationMode;
   release: string;
   manifestSha256: string | null;
   generation: string | null;
@@ -406,6 +407,7 @@ export interface ServeAnalysisRow {
 }
 
 export interface ServeAnalysis {
+  source: EstimationSource;
   matchId: string;
   generation: string;
   /** `/serves` returns the whole match in one response. */
@@ -439,6 +441,7 @@ export interface ShotQuery {
 }
 
 export interface ShotPage {
+  source: EstimationSource;
   generation: string;
   zoneVersion: "contact_zone.v1" | "contact_zone.v2";
   shots: ShotAnalysisRow[];

@@ -38,7 +38,7 @@ from src.tennis_web.backend.schemas import (
     MatchDetail,
     MatchDetailView,
     MatchSummary,
-    Point,
+    PointDetail,
     PointPlayback,
     PositionPage,
     PositionQuery,
@@ -374,7 +374,7 @@ def create_app(
     def get_point(
         id: str, point_id: str, account_id: ApprovedAccount, connection: Database,
         estimation_mode: EstimationQuery = EstimationMode.BEST_ESTIMATE,
-    ) -> Point:
+    ) -> PointDetail:
         """Read one point within an authorized match."""
         point = matches.get_point(
             connection, account_id, _match_id(id), point_id, api.state.match_reads,
@@ -439,10 +439,11 @@ def create_app(
             raise HTTPException(404, _NOT_FOUND)
         if media_files is not None and point.media.video_available:
             playback: PointPlayback = media_files.playback(
-                match_id, point_id, account_id, signed[1], point.media
+                match_id, point_id, account_id, signed[1], point.media, point.source,
             )
             return playback
         return PointPlayback(
+            source=point.source,
             video_available=False, clip_id=point.media.clip_id, url=None, expires_at=None
         )
 

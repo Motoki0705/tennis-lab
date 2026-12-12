@@ -350,6 +350,15 @@ export interface components {
          * @enum {string}
          */
         EstimationMode: "best_estimate" | "strict";
+        /** EstimationSource */
+        EstimationSource: {
+            estimationMode: components["schemas"]["EstimationMode"];
+            /**
+             * Fallbackreason
+             * @description Set only when the requested best estimate was absent and strict was served.
+             */
+            fallbackReason: "best_estimate_unavailable" | null;
+        };
         /** Game */
         Game: {
             gamesAfter: components["schemas"]["SideCounts"] | null;
@@ -599,6 +608,11 @@ export interface components {
             definitionVersion: string | null;
             /** @default strict */
             estimationMode: components["schemas"]["EstimationMode"];
+            /**
+             * Fallbackreason
+             * @description Set only when the requested best estimate was absent and strict was served.
+             */
+            fallbackReason: "best_estimate_unavailable" | null;
             /**
              * Generatedat
              * Format: date-time
@@ -854,6 +868,37 @@ export interface components {
             /** Winnerholdreason */
             winnerHoldReason: string | null;
         };
+        /** PointDetail */
+        PointDetail: {
+            /** Durationsec */
+            durationSec: number | null;
+            /** Gameindex */
+            gameIndex: number | null;
+            /** Id */
+            id: string;
+            /** Index */
+            index: number;
+            media: components["schemas"]["PointMedia"];
+            /** Rallylength */
+            rallyLength: number | null;
+            scoreAfter: components["schemas"]["PointScore"] | null;
+            scoreBefore: components["schemas"]["PointScore"] | null;
+            server: components["schemas"]["PointServer"] | null;
+            /** Shots */
+            shots: components["schemas"]["Shot"][];
+            source: components["schemas"]["EstimationSource"];
+            /**
+             * Terminalcause
+             * @enum {string}
+             */
+            terminalCause: "winner" | "unreturned" | "net_error" | "out_long" | "out_wide" | "out_both" | "double_fault" | "other" | "unknown";
+            terminalCauseEvidence: components["schemas"]["TerminalCauseEvidence"] | null;
+            /** Terminalcauseholdreason */
+            terminalCauseHoldReason: string | null;
+            winner: components["schemas"]["PointWinner"] | null;
+            /** Winnerholdreason */
+            winnerHoldReason: string | null;
+        };
         /** PointEnding */
         PointEnding: {
             /**
@@ -886,6 +931,7 @@ export interface components {
             clipId: string | null;
             /** Expiresat */
             expiresAt: string | null;
+            source: components["schemas"]["EstimationSource"];
             /** Url */
             url: string | null;
             /** Videoavailable */
@@ -1014,6 +1060,7 @@ export interface components {
             offset: number;
             /** Positions */
             positions: components["schemas"]["PlayerPosition"][];
+            source: components["schemas"]["EstimationSource"];
             /** Total */
             total: number;
             /** Unavailablereason */
@@ -1153,6 +1200,7 @@ export interface components {
             metrics: components["schemas"]["MetricCell"][];
             /** Serves */
             serves: components["schemas"]["ServeAnalysisRow"][];
+            source: components["schemas"]["EstimationSource"];
         };
         /** ServeAnalysisOutcome */
         ServeAnalysisOutcome: {
@@ -1442,6 +1490,7 @@ export interface components {
             offset: number;
             /** Shots */
             shots: components["schemas"]["ShotAnalysisRow"][];
+            source: components["schemas"]["EstimationSource"];
             /** Total */
             total: number;
             /**
@@ -2028,7 +2077,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Point"];
+                    "application/json": components["schemas"]["PointDetail"];
                 };
             };
             /** @description Unauthorized */

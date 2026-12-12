@@ -20,8 +20,8 @@ export async function GET(request: Request, ctx: RouteContext<"/api/matches/[mat
     });
     const { status } = result.response;
     if (status === 401 || status === 403 || status === 404) return new Response(null, { status, headers });
-    const { videoAvailable, url, expiresAt } = readBackend(result);
-    return Response.json({ videoAvailable, url, expiresAt }, { headers });
+    const { videoAvailable, url, expiresAt, source } = readBackend(result);
+    return Response.json({ videoAvailable, url, expiresAt, source }, { headers });
   } catch (error) {
     if (!(error instanceof BackendFailure)) throw error;
     const status = error.issue === "stale" ? 409 : error.issue === "unavailable" ? 503 : 502;
