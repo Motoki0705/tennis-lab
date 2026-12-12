@@ -6,6 +6,7 @@ import contextlib
 import dataclasses
 import json
 import math
+import shutil
 import sys
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
@@ -38,12 +39,14 @@ from src.tasks.event_vlm.rl.grpo import (
     score_rollout_candidates,
     summarize_zero_var_metrics,
 )
+from src.tasks.event_vlm.rl.m2_5120_meiji import restore
 from src.tasks.event_vlm.rl.model import resolve_base_model_path
 from src.tasks.event_vlm.rl.rewards import (
     RewardTarget,
     score_completion,
     split_thinking_completion,
 )
+from src.tasks.event_vlm.rl.round_metrics import ROUND_METRICS, summarize_rollouts
 from src.tasks.event_vlm.rl.runner import build_round_schedule
 from src.tasks.event_vlm.schema import ContactLabel, FrameClock
 from src.tasks.event_vlm.sft import V4_VERSION
@@ -96,6 +99,23 @@ def test_load_m2_thinking_grpo_config_and_validation() -> None:
         )
     with pytest.raises(ValueError, match="group_size"):
         dataclasses.replace(cfg, group_size=1)
+
+
+def test_5120_config_keeps_the_4018_training_schedule() -> None:
+    baseline = GrpoConfig.load(_CONFIG_PATH)
+    cfg = GrpoConfig.load(_CONFIG_PATH.with_name("m2-thinking-grpo-5120.json"))
+    assert cfg == dataclasses.replace(
+        baseline,
+        max_new_tokens=5120,
+        max_length=11920,
+        ref_mini_batch_size=4,
+        log_mini_batch_size=2,
+    )
+    assert cfg.max_prompt_tokens == 6800
+    schedule = build_round_schedule(5047, cfg=cfg, smoke_examples=None)
+    assert schedule == build_round_schedule(5047, cfg=baseline, smoke_examples=None)
+    assert schedule[19].is_epoch_end and schedule[20].step_start == 632
+    assert schedule[19].total_steps == 1264
 
 
 def test_split_thinking_completion_rules() -> None:
@@ -658,6 +678,42 @@ def test_precomputed_logprobs_and_zero_adv_skip_match_direct_path() -> None:
     assert m_dir.active_tokens == 6
     assert torch.allclose(grad_pre, grad_dir, atol=1e-5)
 
+    # A memory-only split leaves both log-probabilities and the raw summed
+    # gradient equal within floating-point tolerance.
+    split_cfg = dataclasses.replace(cfg, ref_mini_batch_size=1, log_mini_batch_size=1)
+    split_ref, split_old = precompute_group_ref_and_old_logprobs(
+        model,
+        rollout,
+        video_out,
+        item.video_grid_thw,
+        cfg=split_cfg,
+        pad_token_id=0,
+        device=torch.device("cpu"),
+    )
+    for cand in (0, 3):
+        for original, split in (
+            (logp_ref[cand], split_ref[cand]),
+            (logp_old[cand], split_old[cand]),
+        ):
+            assert original is not None and split is not None
+            torch.testing.assert_close(split, original)
+    model.zero_grad()
+    split_metrics = accumulate_group_gradients(
+        model,
+        rollout,
+        video_out,
+        item.video_grid_thw,
+        cfg=split_cfg,
+        pad_token_id=0,
+        device=torch.device("cpu"),
+        precomputed_logp_ref=split_ref,
+        precomputed_logp_old=split_old,
+    )
+    assert split_metrics.active_tokens == m_pre.active_tokens
+    torch.testing.assert_close(
+        model.model.lora.weight.grad, grad_pre, atol=1e-5, rtol=1e-5
+    )
+
     # Zero-variance summary must report 0 active tokens and exact rollout stats
     zvar_scored = score_rollout_candidates(7, target, [raw[3]] * 4, cfg=cfg)
     assert zvar_scored.skipped_zero_var is True
@@ -665,6 +721,63 @@ def test_precomputed_logprobs_and_zero_adv_skip_match_direct_path() -> None:
     assert zm.skipped_zero_var_groups == 1
     assert zm.active_tokens == 0
     assert zm.exact_correct_count == 4
+
+
+def test_round_rollout_metrics_count_completions_and_group_outcomes_once() -> None:
+    cfg = dataclasses.replace(
+        GrpoConfig.load(_CONFIG_PATH),
+        group_size=2,
+        ref_mini_batch_size=2,
+        log_mini_batch_size=2,
+    )
+    target = RewardTarget(
+        example_id="round",
+        source_kind="web_a1",
+        question_type="contact_classification",
+        contact_label=ContactLabel(status="resolved", kind="shot", subtype="smash"),
+    )
+    reason = "Player hits an overhead smash cleanly across the net.</think>"
+    correct = reason + _tool_xml("resolved", "shot", "smash")
+    partial = reason + _tool_xml("resolved", "shot", "volley_center")
+    completions = [
+        [(correct, 4, False), (correct, 8, False)],
+        [(reason, 12, True), ("unfinished", 20, True)],
+        [(partial, 7, False), (partial, 9, False)],
+        [(correct, 3, False), ("unfinished", 10, False)],
+    ]
+    groups = [
+        score_rollout_candidates(
+            index,
+            target,
+            [
+                {"text": answer, "token_ids": [1] * length, "truncated": truncated}
+                for answer, length, truncated in group
+            ],
+            cfg=cfg,
+        )
+        for index, group in enumerate(completions)
+    ]
+    metrics = summarize_rollouts(groups, enable_thinking=True)
+    assert metrics["completions"] == 8
+    assert metrics["reward_mean"] == 0.5
+    assert metrics["zero_variance_rate"] == 0.75
+    assert metrics["zero_variance"] == {
+        "all_correct": 1,
+        "all_incorrect": 1,
+        "constant_partial": 1,
+    }
+    assert metrics["truncated_rate"] == 2 / 8
+    assert metrics["think_closed_rate"] == 5 / 8
+    assert metrics["thinking_end_tag_rate"] == 6 / 8
+    assert metrics["avg_completion_tokens"] == 73 / 8
+    assert metrics["completion_tokens"] == {
+        "min": 3,
+        "p50": 8,
+        "p90": 20,
+        "p95": 20,
+        "p99": 20,
+        "max": 20,
+    }
 
 
 def test_build_round_schedule_deterministic_and_exact() -> None:
@@ -818,7 +931,7 @@ class _CpuMixedAdapter:
         }
 
     inputs = SimpleNamespace(
-        context_length=8192,
+        context_length=32768,
         spec=MODEL_SPECS["M2"],
         tokenizer=SimpleNamespace(pad_token_id=0, encode=lambda *args, **kwargs: [1]),
         processor=SimpleNamespace(chat_template="fixture chat template"),
@@ -1142,6 +1255,13 @@ def test_rollout_cli_requires_v2_records_and_explicit_legacy_repack(
 def test_chunked_round_cli_binds_policy_plan_and_ordered_cameras(
     round_files: _RoundFiles,
 ) -> None:
+    config = GrpoConfig.load(round_files.config)
+    write_json_atomic(
+        round_files.config,
+        dataclasses.asdict(
+            dataclasses.replace(config, max_length=11920, max_new_tokens=5120)
+        ),
+    )
     run_a, run_b = (round_files.root / name for name in ("run-a", "run-b"))
     plan_a = round_files.plan(run_a, base=round_files.base)
     plan_b = round_files.plan(run_b)
@@ -1235,6 +1355,11 @@ def test_chunked_round_cli_binds_policy_plan_and_ordered_cameras(
     state = json.loads((run_a / "round_state.json").read_bytes())
     assert state["schedule_completed"] is True
     assert state["latest_step"] == 4
+    metrics = read_jsonl(run_a / ROUND_METRICS)
+    assert [
+        (row["round_number"], row["step_end"], row["completions"]) for row in metrics
+    ] == [(1, 2, 6), (2, 4, 6)]
+    assert [row["kl_mean"] for row in metrics] == [None, None]
 
 
 def test_plan_round_checks_explicit_camera_ids_in_prepared_metadata(
@@ -1306,6 +1431,7 @@ def test_sync_drive_retries_verified_checkpoint_without_training(
     fail = False
     rl_cli.main(args)
     assert uploaded[0] == f"{remote}/checkpoints/epoch-01/{ADAPTER_WEIGHTS}"
+    assert uploaded[-2] == f"{remote}/{ROUND_METRICS}"
     assert uploaded[-1] == f"{remote}/round_state.json"
     synced = json.loads(state_path.read_bytes())
     assert synced["drive_synced"] is True
@@ -1313,3 +1439,24 @@ def test_sync_drive_retries_verified_checkpoint_without_training(
     assert synced["latest_checkpoint"] == str(checkpoint)
     assert synced["next_round_index"] == 1
     assert read_jsonl(run / "updates.jsonl") == steps
+
+    # The new attempt sees the verified checkpoint and only the records through
+    # the Drive pointer, even if a later attempt had started publishing metrics.
+    metrics = read_jsonl(run / ROUND_METRICS)
+    write_jsonl(run / ROUND_METRICS, [*metrics, {"round_number": 2}])
+
+    def fake_fetch(self: RcloneArtifactStore, path: Path) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(run / path.relative_to(self.local_root), path)
+
+    monkeypatch.setattr(RcloneArtifactStore, "fetch_file", fake_fetch)
+    resumed = run.parent / "restored"
+    resumed.mkdir()
+    restore(remote, resumed)
+    assert read_jsonl(resumed / ROUND_METRICS) == metrics
+    new_plan = round_files.plan(resumed)
+    assert new_plan["step_start"] == synced["latest_step"]
+    assert new_plan["adapter_dir"] == str(resumed / "checkpoints/epoch-01/adapter")
+    round_files.rollout(new_plan)
+    round_files.train(resumed, new_plan)
+    assert [row["step_end"] for row in read_jsonl(resumed / ROUND_METRICS)] == [2, 4]
