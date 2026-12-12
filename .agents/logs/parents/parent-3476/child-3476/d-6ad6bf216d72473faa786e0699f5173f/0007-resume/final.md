@@ -1,0 +1,5 @@
+初回の独立 clone での導入は、`uv sync` が OpenCV のダウンロードでタイムアウトし、エンジン作成前に停止しました。同じ clone・lockfile・キャッシュを使う依存取得の再試行と、関連する回帰テストを独立ジョブで開始しました。経過は [PR #4328](https://github.com/Motoki0705/tennis-lab/pull/4328) に記録しました。
+
+共有SMPL資産のテストに必須のシーン入力を指定し、ローカル版 `acbcc3f5c` で7件が合格しました。`clip_027` の4カメラ入力は前回とSHA-256が一致し、空の出力先とキャッシュを用意しました。依存取得が通れば、同じ独立 clone で `scene` の導入を共有GPUキューから再開します。
+
+PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"local","job_ids":["20261212T104940Z_246aac2a6a0a_i3476-tensorrt-locked-dependencies","20261212T104941Z_5e5b8bb64ed1_i3476-tensorrt-regressions"]},"pr":4328,"head":"3e7e5843aa4c6987bd2ac78e9419887875d6c077","verification":[{"status":"failed","summary":"初回のscene導入はuv syncのダウンロードがタイムアウトし、エンジン作成前に停止"},{"status":"passed","summary":"ローカル版acbcc3f5cの資産設定テスト7件とpre-commitに合格"},{"status":"passed","summary":"clip_027の4カメラ入力のSHA-256が前回と一致し、再構成の出力先とキャッシュが空であることを確認"}]}
