@@ -1,0 +1,5 @@
+#4569 の実装を `8769baba11f6bc463417a7dde32742d6edf7ddbf` にコミットしました。pre-commitは通過し、[担当Issueに進捗を記録](https://github.com/Motoki0705/tennis-lab/issues/4569#issuecomment-7658808952)しました。
+
+現在、規約テストと関連回帰テストの2件を独立jobで実行中です。再開後に結果を確認し、training queueでの全件同値検査・短い学習、PR作成、CI比較を進めます。実データは変更していません。
+
+PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"local","job_ids":["20261212T195807Z_12359959a166_i4569-prepush-8769baba1","20261212T195807Z_778a6dc1ba57_i4569-ball-tests-8769baba1"]},"pr":null,"head":"8769baba11f6bc463417a7dde32742d6edf7ddbf","verification":[{"status":"passed","summary":"コミット時のpre-commitでruff・mypyに合格"},{"status":"passed","summary":"開発中の個別テストで両学習経路のCPU更新・評価、digest変更時の再開拒否、Meiji単独評価、4cam除外判定を確認。末尾補完の変異検査も新旧とも検出し復元後に合格"},{"status":"passed","summary":"削除した学習用旧モジュールへの参照はsrc・tests・scriptsで0件"},{"status":"not_run","summary":"実データ全件同値検査、training queueでの短い学習、PRとmainの全体CI比較は再開後に実施"}]}
