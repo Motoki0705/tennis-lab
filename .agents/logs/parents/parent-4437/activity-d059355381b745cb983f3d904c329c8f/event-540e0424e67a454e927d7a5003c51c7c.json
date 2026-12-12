@@ -1,0 +1,73 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "3fff4dc6610cd2ae418892a6bbece6e2292fe60cb93bfce89352e8ede4703bae",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/4440"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "37f2ade0b58e4f8a8b1a61c4b995905d",
+          "instruction": "Execute parent.delegate",
+          "operation": "continue_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/4440"
+        }
+      ],
+      "reason": "モデル容量の一時エラーでランナーが失敗扱いにしたため、同じセッションで続ける。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "5f8cf993f3ff45f0a0f802438e4e1dce",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=8697b7d21fb3918e82f2f53d5c0edfa6b00a3a1ef5eb703d6fef63f0fa277b30; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "540e0424e67a454e927d7a5003c51c7c",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "d059355381b745cb983f3d904c329c8f",
+      "delegation": {
+        "key": "d-4018e7058e62457186e81a811f6f6920",
+        "turn": 5
+      },
+      "issue": 4440,
+      "parent": 4437,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-12T12:42:33.103797+00:00"
+      },
+      "recorded_at": "2026-12-12T12:42:33.103813+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}
