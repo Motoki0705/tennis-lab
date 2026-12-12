@@ -1,0 +1,70 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "fe9a2410068155e969f878a67a32aa9bc43f6caaaef91adb3a1f1f95bbcc0e24",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/4504"
+        }
+      ],
+      "evaluation": "request_changes",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "44c1ff049f9e427992cefd5af924c85a",
+          "instruction": "Execute parent.merge-continue",
+          "operation": "resume",
+          "summary": "parent.merge-continue",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/4504, https://github.com/Motoki0705/tennis-lab/pull/4533"
+        }
+      ],
+      "reason": "PR #4533 B1 (withdraw) — 統計の版を上げると、Web と根拠照会は現行の版だけを照合する。これは既存の契約である。v18→v19（c1ac1070b）でも require_current_version=True で同じ挙動だった。今回は出力の確認証拠に estimation_mode と推定入力が加わったので、版を上げるのは妥当。既存のスナップショットは作り直して更新する。本番への反映は #4504 の範囲外で、反映するときに作り直す。\nPR #4533 B2 (request_fix) — 既存の Web の閲覧経路が、最善推定を保存しただけで止まる。これは #4512 の切り替え機能とは別の後退である。Web の既存の経路が strict の世代を明示して選ぶように直し、最善推定の世代があっても strict を表示し続けることをテストで示す。黙って最善推定に切り替えない。最善推定の表示と切り替えは #4512 で扱う。\nPR #4533 B3 (request_fix) — 受入条件 3「各セルに推定で埋めた入力の数が残る」と、親の合意「推定値に印を付ける」に関わる。推定した打点によって別の打点の役割や直前の結果が決まる場合は、その推定入力を依存するセルにも引き継ぐ。指摘の再現条件でテストする。\nPR #4533 B4 (request_fix) — 受入条件 3 と README の契約（母集団の判定に使った推定も残す）に反している。推定した得点で母集団から除外した場合も、その推定入力をセルに残す。指摘の再現条件でテストする。\nPR #4533 B5 (request_fix) — 受入条件 3 に関わる。非アクティブ区間でカバレッジの保留を解消したら、その区間の推定入力（coverage_estimates）を、依存するセルに残す。セルを確かめるテストにする。\nPR #4533 B6 (request_fix) — repo の静かなフォールバックの禁止に反する。区間の情報が収録されていないことと、区間がないことを区別する。旧版で取り込んだ行を最善推定で読むときは、明示的に止めるか、取込定義を更新して取り直させる。テストで示す。\nPR #4533 B7 (request_fix) — 同じ出力の中で、打点の有無が食い違う。プレー外として除いた打点を、系列候補（annotated_sequence のサーブ率と区間推定）でも同じく除く。指摘の再現条件でテストする。\nPR #4533 B8 (request_fix) — fact policy と最善推定は併用しないという契約が、Python の経路で破られる。入力を結合する共通の場所で排他を検査し、既存の reading を再利用する経路の拒否テストを足す。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "30ac0e1e4f214c5093681153051a96a0",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.merge-continue; artifact=operation judgement; content_sha256=759cfd477efd8624d74c8faf1c613dcce274f094457551c6c94a1f33113a4ded; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "6d9e13ea602b42f8a6cef0a67dd95677",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "a5ae48b34ab9461bbcaa7755afd25647",
+      "delegation": null,
+      "issue": null,
+      "parent": 4504,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-12T16:20:57.734365+00:00"
+      },
+      "recorded_at": "2026-12-12T16:20:57.734383+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}
