@@ -21,6 +21,7 @@ export type SideId = "A" | "B";
 
 /** Where a value came from. */
 export type InputPolicy = "auto" | "hybrid" | "gt" | "annotated_sequence" | "reviewed_sequence";
+export type EstimationMode = components["schemas"]["EstimationMode"];
 
 export type PlayerRole = "front" | "back";
 
@@ -70,7 +71,9 @@ export interface MatchCoverage {
   shotsWithLanding: number;
 }
 
-export interface MatchSource {
+export type EstimationSource = components["schemas"]["EstimationSource"];
+
+export interface MatchSource extends EstimationSource {
   inputPolicy: InputPolicy;
   release: string;
   manifestSha256: string | null;
@@ -195,7 +198,9 @@ export interface MetricEvidence {
   unknownCount: number;
   unknownByReason: Record<string, number>;
   excludedByReason: Record<string, number>;
-  winnerSource: "projects_json" | null;
+  /** Distinct inputs filled in this reading, independent of practical.estimatedCount. */
+  estimatedInputCount: number;
+  winnerSource: components["schemas"]["MetricEvidence"]["winnerSource"];
   strictValue: StrictMetricValue;
   practical: PracticalMetricEvidence | null;
 }
@@ -341,7 +346,7 @@ export interface ServeEvidence {
   geometryId: number | null;
   geometryVersion: string | null;
   courtProfileId: number | null;
-  scoreSource: "projects_json" | null;
+  scoreSource: components["schemas"]["ServeEvidence"]["scoreSource"];
   scoreBefore: PointScore | null;
   projectsSha256: string | null;
   scoreLabelIds: number[];
@@ -402,6 +407,7 @@ export interface ServeAnalysisRow {
 }
 
 export interface ServeAnalysis {
+  source: EstimationSource;
   matchId: string;
   generation: string;
   /** `/serves` returns the whole match in one response. */
@@ -435,6 +441,7 @@ export interface ShotQuery {
 }
 
 export interface ShotPage {
+  source: EstimationSource;
   generation: string;
   zoneVersion: "contact_zone.v1" | "contact_zone.v2";
   shots: ShotAnalysisRow[];
@@ -499,6 +506,7 @@ export interface PointEndings {
   causes: {
     cause: TerminalCause;
     lost: Record<SideId, number | null>;
+    estimatedInputCount: Record<SideId, number>;
     confirmedLost: Record<SideId, number | null>;
     practical: Record<SideId, PracticalMetricEvidence>;
   }[];
@@ -524,6 +532,7 @@ export interface Insight {
 }
 
 export interface MatchDetail extends MatchSummary {
+  bestEstimateAvailable: boolean;
   metricDefinitions: MetricDefinition[];
   /** Unique by (metricId, side, playerId, condition). */
   metrics: MetricCell[];

@@ -202,7 +202,7 @@ export interface PositionZoneGroup {
   candidateCount: number;
   denominator: number;
   unknownByReason: Record<string, number>;
-  shares: Record<PositionZone, MetricValue>;
+  shares: Record<PositionZone, { value: MetricValue; estimatedInputCount: number }>;
 }
 
 export interface PositionZoneSubject {
@@ -247,7 +247,7 @@ export function positionZoneTable(
         || !validZoneValue(cell, numerator, denominator, missing)) {
         throw new Error(`Position zone cell ${subject}/${condition} does not match the rows or contract.`);
       }
-      return [zone, cell.value];
+      return [zone, { value: cell.value, estimatedInputCount: evidence.estimatedInputCount }];
     })) as PositionZoneGroup["shares"];
     return { candidateCount, denominator, unknownByReason, shares };
   }

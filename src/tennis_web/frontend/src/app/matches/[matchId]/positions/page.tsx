@@ -18,8 +18,8 @@ export async function generateMetadata({ params }: PageProps<"/matches/[matchId]
   return { title: `${match.title} ポジショニング` };
 }
 
-export default function PositionsPage({ params }: PageProps<"/matches/[matchId]/positions">) {
-  return renderMatchAnalysis(params, "positions", getPositionAnalysis, (match, analysis) => (
+export default function PositionsPage(route: PageProps<"/matches/[matchId]/positions">) {
+  return renderMatchAnalysis(route, "positions", getPositionAnalysis, (match, analysis) => (
     <div className="flex flex-col gap-4">
       <div>
         <h2 className="text-lg font-semibold">ポジショニング分析</h2>

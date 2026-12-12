@@ -9,6 +9,8 @@
 import { metricPresentation } from "@/lib/contract/statistics-copy";
 import { depthZone } from "@/lib/court/geometry";
 import type {
+  EstimationMode,
+  EstimationSource,
   Game,
   Insight,
   MatchDetail,
@@ -56,6 +58,7 @@ const METRIC_DEFINITIONS: Omit<MetricDefinition, "definitionVersion" | "scope" |
 ];
 
 interface DemoSpec {
+  bestEstimateAvailable: boolean;
   id: string;
   seed: number;
   title: string;
@@ -71,6 +74,7 @@ const PAIR_METRICS = new Set(["points_won_rate", "avg_rally_length", "volley_win
 const DEMO_SPECS: DemoSpec[] = [
   {
     id: "demo-001",
+    bestEstimateAvailable: true,
     seed: 20261128,
     title: "秋季リーグ 第3戦",
     playedOn: "2026-11-28",
@@ -83,6 +87,7 @@ const DEMO_SPECS: DemoSpec[] = [
   },
   {
     id: "demo-002",
+    bestEstimateAvailable: false,
     seed: 20261115,
     title: "練習試合",
     playedOn: "2026-11-15",
@@ -95,6 +100,7 @@ const DEMO_SPECS: DemoSpec[] = [
   },
   {
     id: "demo-003",
+    bestEstimateAvailable: false,
     seed: 20261101,
     title: "新人戦 2回戦",
     playedOn: "2026-11-01",
@@ -332,7 +338,20 @@ function gameWinner(points: Record<SideId, number>, finalGame: boolean): SideId 
   return null;
 }
 
-function buildMatch(spec: DemoSpec): MatchDetail {
+interface DemoGeneration {
+  match: MatchDetail;
+  shots: ShotPage;
+  positions: Omit<PositionPage, "offset" | "limit">;
+  serves: ServeAnalysis;
+}
+
+function buildMatch(spec: DemoSpec, requested: EstimationMode): DemoGeneration {
+  const estimationMode = spec.bestEstimateAvailable ? requested : "strict";
+  const source: EstimationSource = {
+    estimationMode,
+    fallbackReason: requested === estimationMode ? null : "best_estimate_unavailable",
+  };
+  const filledWinners = new Set<string>();
   const rng = createRng(spec.seed);
   const points: Point[] = [];
   const gameRows: Game[] = [];
@@ -364,7 +383,12 @@ function buildMatch(spec: DemoSpec): MatchDetail {
         n % 2 === 0,
       );
       const r = rng.next();
-      const winnerStatus = r < 0.62 ? "confirmed" : r < 0.82 ? "estimated" : null;
+      // Some inferred winners are available in both readings. A separate
+      // group models missing winner inputs filled only in the best estimate.
+      const needsEstimate = spec.bestEstimateAvailable && r >= 0.72 && r < 0.82;
+      const missing = r >= 0.82 || (needsEstimate && estimationMode === "strict");
+      if (needsEstimate && !missing) filledWinners.add(pointId);
+      const winnerStatus = missing ? null : r < 0.62 ? "confirmed" : "estimated";
       points.push({
         id: pointId,
         index: points.length + 1,
@@ -394,15 +418,13 @@ function buildMatch(spec: DemoSpec): MatchDetail {
 
   const winner: SideId = games.A > games.B ? "A" : "B";
   const allShots = points.flatMap((p) => p.shots);
-  const generation = `${spec.id}-demo`;
+  const generation = `${spec.id}-demo-${estimationMode}`;
   const playerIds = spec.sides.flatMap(({ players }) => players.map(({ id }) => id));
-  const shotAnalysis = buildDemoShotAnalysis(spec.seed, generation, points, playerIds);
-  const positionAnalysis = buildDemoPositionAnalysis(spec.seed, generation, points, spec.sides);
-  const serveAnalysis = buildDemoServeAnalysis(spec.id, generation, points, playerIds);
-  shotPages.set(spec.id, shotAnalysis.page);
-  positionData.set(spec.id, positionAnalysis.data);
-  serveAnalyses.set(spec.id, serveAnalysis);
+  const shotAnalysis = buildDemoShotAnalysis(spec.seed, generation, points, playerIds, source);
+  const positionAnalysis = buildDemoPositionAnalysis(spec.seed, generation, points, spec.sides, source);
+  const serveAnalysis = buildDemoServeAnalysis(spec.id, generation, points, playerIds, source);
   const detail: MatchDetail = {
+    bestEstimateAvailable: spec.bestEstimateAvailable,
     id: spec.id,
     title: spec.title,
     playedOn: spec.playedOn,
@@ -430,6 +452,7 @@ function buildMatch(spec: DemoSpec): MatchDetail {
     },
     source: {
       inputPolicy: "auto",
+      ...source,
       release: "demo-synthetic",
       manifestSha256: null,
       generation,
@@ -454,10 +477,10 @@ function buildMatch(spec: DemoSpec): MatchDetail {
     pointEndings: { causes: [], excludedPoints: 0 },
     points,
   };
-  detail.metrics = [...computeMetrics(detail), ...shotAnalysis.cells, ...serveAnalysis.metrics, ...positionAnalysis.cells];
-  detail.pointEndings = computePointEndings(detail.points);
+  detail.metrics = [...computeMetrics(detail, filledWinners), ...shotAnalysis.cells, ...serveAnalysis.metrics, ...positionAnalysis.cells];
+  detail.pointEndings = computePointEndings(detail.points, filledWinners);
   detail.insights = buildInsights(detail);
-  return detail;
+  return { match: detail, shots: shotAnalysis.page, positions: positionAnalysis.data, serves: serveAnalysis };
 }
 
 // --- Metrics (the backend's job; the frontend only displays them) -----------
@@ -472,7 +495,7 @@ export function isResolved(p: Point): p is Point & { winner: { side: SideId; sta
   return p.winner?.status === "confirmed";
 }
 
-function computeMetrics(match: MatchDetail): MetricCell[] {
+function computeMetrics(match: MatchDetail, filledWinners: ReadonlySet<string>): MetricCell[] {
   const cells: MetricCell[] = [];
   for (const { side: s, playerId } of match.sides.flatMap(({ id, players }) => [
     { side: id, playerId: null }, ...players.map((player) => ({ side: id, playerId: player.id })),
@@ -499,7 +522,7 @@ function computeMetrics(match: MatchDetail): MetricCell[] {
           ? { kind: "confirmed", value: numerator / denominator, numerator, denominator }
           : { kind: "reference", value: numerator / denominator, numerator, denominator, unresolved: unknownCount };
       push(metricId, value, {
-        snapshotId: `${match.id}:${metricId}:${playerId === null ? s : `player:${playerId}`}`,
+        snapshotId: `${match.source.generation}:${metricId}:${playerId === null ? s : `player:${playerId}`}`,
         subjectType: playerId === null ? "team" : "player",
         subjectId: playerId ?? s,
         filters: {},
@@ -512,6 +535,7 @@ function computeMetrics(match: MatchDetail): MetricCell[] {
         unknownCount: 0,
         unknownByReason: {},
         excludedByReason: unconfirmed ? { outcome_dependent_confirmation: unconfirmed } : {},
+        estimatedInputCount: points.filter((p) => filledWinners.has(p.id)).length,
         winnerSource: null,
         strictValue: unconfirmed === 0 ? value : {
           kind: "interval", low: strictWins / points.length, high: (strictWins + unconfirmed) / points.length,
@@ -649,7 +673,7 @@ function computeMetrics(match: MatchDetail): MetricCell[] {
 
 const LOSS_CAUSES: TerminalCause[] = ["net_error", "out_long", "out_wide", "out_both", "double_fault", "unreturned", "winner", "other"];
 
-export function computePointEndings(points: Point[]): PointEndings {
+export function computePointEndings(points: Point[], filledWinners: ReadonlySet<string> = new Set()): PointEndings {
   const losses = points.filter((p) => p.winner && p.terminalCause !== "unknown");
   const confirmed = losses.filter(isResolved);
   function estimate(side: SideId, cause: TerminalCause): PracticalMetricEvidence {
@@ -664,6 +688,8 @@ export function computePointEndings(points: Point[]): PointEndings {
       measurementSum: null,
     };
   }
+  // A filled winner includes one side in the loss population and excludes the other.
+  const filledCount = points.filter((p) => filledWinners.has(p.id)).length;
   const confirmedCount = (side: SideId, cause: TerminalCause) => confirmed.length > 0
     ? confirmed.filter((p) => p.terminalCause === cause && p.winner.side !== side).length
     : null;
@@ -671,6 +697,7 @@ export function computePointEndings(points: Point[]): PointEndings {
     causes: LOSS_CAUSES.map((cause) => {
       const practical = { A: estimate("A", cause), B: estimate("B", cause) };
       return {
+        estimatedInputCount: { A: filledCount, B: filledCount },
         cause, practical, lost: { A: practical.A.value, B: practical.B.value },
         confirmedLost: { A: confirmedCount("A", cause), B: confirmedCount("B", cause) },
       };
@@ -764,30 +791,36 @@ function buildInsights(match: MatchDetail): Insight[] {
   return insights;
 }
 
-let cache: MatchDetail[] | null = null;
-const shotPages = new Map<string, ShotPage>();
-const positionData = new Map<string, Omit<PositionPage, "offset" | "limit">>();
-const serveAnalyses = new Map<string, ServeAnalysis>();
+const generations = new Map<string, DemoGeneration>();
 
-export function demoMatches(): MatchDetail[] {
-  cache ??= DEMO_SPECS.map(buildMatch);
-  return cache;
+function demoGeneration(spec: DemoSpec, requested: EstimationMode): DemoGeneration {
+  const key = `${spec.id}:${requested}`;
+  const saved = generations.get(key);
+  if (saved) return saved;
+  const result = buildMatch(spec, requested);
+  generations.set(key, result);
+  return result;
+}
+
+function findGeneration(matchId: string, mode: EstimationMode) {
+  const spec = DEMO_SPECS.find(({ id }) => id === matchId);
+  return spec && demoGeneration(spec, mode);
+}
+
+export function demoMatches(mode: EstimationMode = "best_estimate"): MatchDetail[] {
+  return DEMO_SPECS.map((spec) => demoGeneration(spec, mode).match);
 }
 
 /** The demo match's `/shots` response in one page, or null for an unknown match. */
-export function demoShotPage(matchId: string): ShotPage | null {
-  demoMatches();
-  return shotPages.get(matchId) ?? null;
+export function demoShotPage(matchId: string, mode: EstimationMode = "best_estimate"): ShotPage | null {
+  return findGeneration(matchId, mode)?.shots ?? null;
 }
 
-export function demoPositionPage(matchId: string, offset: number, limit: number): PositionPage | null {
-  demoMatches();
-  const data = positionData.get(matchId);
+export function demoPositionPage(matchId: string, offset: number, limit: number, mode: EstimationMode = "best_estimate"): PositionPage | null {
+  const data = findGeneration(matchId, mode)?.positions;
   return data ? { ...data, offset, limit, positions: data.positions.slice(offset, offset + limit) } : null;
 }
 
-export function demoServeAnalysis(matchId: string): ServeAnalysis | null {
-  demoMatches();
-  return serveAnalyses.get(matchId) ?? null;
+export function demoServeAnalysis(matchId: string, mode: EstimationMode = "best_estimate"): ServeAnalysis | null {
+  return findGeneration(matchId, mode)?.serves ?? null;
 }
-

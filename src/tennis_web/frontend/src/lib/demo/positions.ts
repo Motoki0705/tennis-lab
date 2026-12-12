@@ -158,11 +158,11 @@ function positionCells(positions: PlayerPosition[], generation: string, playerId
   })));
 }
 
-export function buildDemoPositionAnalysis(seed: number, generation: string, points: readonly Point[], sides: readonly MatchSide[]) {
+export function buildDemoPositionAnalysis(seed: number, generation: string, points: readonly Point[], sides: readonly MatchSide[], source: PositionPage["source"]) {
   const rng = createRng(seed + 3611);
   const positions = points.flatMap((point) => [...point.shots, null].flatMap((shot) => momentRows(rng, point, sides, shot)));
   const data: Omit<PositionPage, "offset" | "limit"> = {
-    generation,
+    generation, source,
     coordinateSystem: POSITION_COORDINATES,
     unavailableReason: positions.length === 0 ? "positioning_requires_extraction" : null,
     positions,

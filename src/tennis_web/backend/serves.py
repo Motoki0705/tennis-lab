@@ -89,7 +89,7 @@ def serve_row(
             geometry_id=geometry["id"] if geometry else None,
             geometry_version=geometry["definition_version"] if geometry else None,
             court_profile_id=geometry["profile_id"] if geometry else None,
-            score_source="projects_json" if score.hold is None else None,
+            score_source="match_sequence" if score.estimates else "projects_json" if score.hold is None else None,
             score_before=PointScore(
                 games=SideCounts(A=before.games[0], B=before.games[1]),
                 points=SideCounts(A=before.points[0], B=before.points[1]),

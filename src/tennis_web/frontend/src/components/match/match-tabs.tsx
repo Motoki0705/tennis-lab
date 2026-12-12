@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { MatchLink } from "@/components/match/match-link";
 import { usePathname } from "next/navigation";
 import { motion } from "motion/react";
 import { useEffect, useRef } from "react";
@@ -37,7 +37,7 @@ export function AnalysisTabsNav({ tabs, matchId, pathname }: { tabs: readonly An
                   transition={{ type: "spring", bounce: 0.15, duration: 0.4 }}
                 />
               )}
-              <Link
+              <MatchLink
                 href={href}
                 prefetch="shell"
                 aria-current={selected ? "page" : undefined}
@@ -47,7 +47,7 @@ export function AnalysisTabsNav({ tabs, matchId, pathname }: { tabs: readonly An
                 )}
               >
                 {tab.label}
-              </Link>
+              </MatchLink>
             </li>
           );
         })}
