@@ -1,4 +1,4 @@
-# Ball 注釈と学習循環
+# Ball 注釈と公開
 
 共通の[注釈基盤](../../base/annotation/README.md)に、ball固有の予測・レビュー・
 教師公開を接続する。新規clipへの座標・hybrid推論は以下、差分編集・画像確認・教師採用の仕様は
@@ -47,7 +47,7 @@ CPU forwardを含む。採用候補の実モデルと実テニス映像の定性
 
 ## Hybridの予測案
 
-3段目の `mdd_hybrid_training.v1` は `HybridCheckpointSpec` と
+保存済みの存在head付きcheckpoint は `HybridCheckpointSpec` と
 `HybridInferenceConfig` で明示的に選ぶ。model specはarchitecture・5ch入力契約・
 学習manifest digest、推論設定は `presence_threshold` と `subpixel` を必須とする。
 存在閾値は採用checkpointのrecipeと一致させる。全重みをstrict復元し、親checkpointや

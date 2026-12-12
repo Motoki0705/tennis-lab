@@ -169,10 +169,8 @@ _BOUNDARY_VALIDATOR_KEYS: Mapping[str, str] = {
     "src.tasks.ball_detection.visualization.preview.spatial": "ball.preview",
     "src.tasks.ball_detection.visualization.preview.heatmaps": "ball.preview",
     "src.tasks.ball_detection.training.convnext_heatmap.cli": "ball.train",
-    "src.tasks.ball_detection.training.hybrid.runner": "ball.hybrid",
     "src.tasks.ball_detection.scripts.visualize": "ball.visualize",
     "src.tasks.ball_detection.scripts.visualize_annotation_correction": "ball.annotation_correction",
-    "src.tasks.ball_detection.scripts.visualize_learning_stages": "ball.learning_stages",
     "src.tasks.court_detection.scripts.preview_augmentation": "court_detection.preview_augmentation",
     "src.tasks.court_detection.scripts.train": "court_detection.train",
     "src.tasks.court_detection.scripts.visualize": "court_detection.visualize",
@@ -229,10 +227,8 @@ _BOUNDARY_VALIDATOR_CALLABLES: Mapping[str, str] = {
     "src.tasks.ball_detection.visualization.preview.spatial": "src.tasks.ball_detection.configuration.validate_preview",
     "src.tasks.ball_detection.visualization.preview.heatmaps": "src.tasks.ball_detection.configuration.validate_preview",
     "src.tasks.ball_detection.training.convnext_heatmap.cli": "src.tasks.ball_detection.configuration.validate_training",
-    "src.tasks.ball_detection.training.hybrid.runner": "src.tasks.ball_detection.training.hybrid.configuration.validate_training_boundary",
     "src.tasks.ball_detection.scripts.visualize": "src.tasks.ball_detection.configuration.validate_visualization",
     "src.tasks.ball_detection.scripts.visualize_annotation_correction": "src.tasks.ball_detection.scripts.visualize_annotation_correction._validate_boundary",
-    "src.tasks.ball_detection.scripts.visualize_learning_stages": "src.tasks.ball_detection.visualization.presentation.configuration.validate_learning_stages_boundary",
     "src.tasks.court_detection.scripts.preview_augmentation": "src.tasks.court_detection.scripts.preview_augmentation._validate_boundary",
     "src.tasks.court_detection.scripts.train": "src.tasks.court_detection.training.runner.validate_train_boundary",
     "src.tasks.court_detection.scripts.visualize": "src.tasks.court_detection.scripts.visualize._validate_boundary",
@@ -354,25 +350,14 @@ _NON_HYDRA_BOUNDARY_BINDINGS: Mapping[str, tuple[str, str]] = {
     ),
     "src.tasks.ball_detection.visualization.review.cli": ("ball_detection.review_dataset", "src.utils.configuration.paths.NonHydraPathBoundary.validate"),
     "src.tasks.ball_detection.visualization.inference.cli": ("ball_detection.inference_ui", "src.utils.configuration.paths.NonHydraPathBoundary.validate"),
-    "src.tasks.ball_detection.training.dpt_pretrain.runner": ("ball_detection.pretrain_mdd_dpt", "src.utils.configuration.paths.NonHydraPathBoundary.validate"),
-    "src.tasks.ball_detection.evaluation.hybrid_cli": ("ball_detection.evaluate_hybrid", "src.utils.configuration.paths.NonHydraPathBoundary.validate"),
     "src.tasks.ball_detection.training.temporal.cli": ("ball_detection.train_temporal_model", "src.utils.configuration.paths.NonHydraPathBoundary.validate"),
     "src.tasks.ball_detection.evaluation.temporal_cli": ("ball_detection.evaluate_temporal", "src.utils.configuration.paths.NonHydraPathBoundary.validate"),
     "src.tasks.ball_detection.scripts.visualize_temporal_heatmaps": ("ball_detection.visualize_temporal_heatmaps", "src.utils.configuration.paths.NonHydraPathBoundary.validate"),
-    "src.tasks.ball_detection.training.coordinates.finetune": ("ball_detection.posttrain_mdd_query", "src.utils.configuration.paths.NonHydraPathBoundary.validate"),
-    "src.tasks.ball_detection.training.coordinates.full_model": ("ball_detection.full_model_mdd_query", "src.utils.configuration.paths.NonHydraPathBoundary.validate"),
-    "src.tasks.ball_detection.training.annotation.__main__": ("ball_detection.annotation_learning", "src.utils.configuration.paths.NonHydraPathBoundary.validate"),
     "src.tasks.player_detection.training.annotation.__main__": ("player_detection.annotation_learning", "src.utils.configuration.paths.NonHydraPathBoundary.validate"),
     "src.tasks.player_detection.scripts.preview_predictions": ("player_detection.preview_predictions", "src.utils.configuration.paths.NonHydraPathBoundary.validate"),
     "src.tasks.ball_detection.visualization.preview.video": ("ball_detection.preview_posttraining_augmentation", "src.utils.configuration.paths.NonHydraPathBoundary.validate"),
-    "src.tasks.ball_detection.evaluation.coordinate_cli": (
-        "ball_detection.evaluate_mdd_coordinates", "src.utils.configuration.paths.NonHydraPathBoundary.validate",
-    ),
     "src.tasks.ball_detection.scripts.prepare_data": (
-        "ball_detection.prepare_mdd_training", "src.utils.configuration.paths.NonHydraPathBoundary.validate",
-    ),
-    "src.tasks.ball_detection.training.coordinates.scratch": (
-        "ball_detection.train_mdd_pose", "src.utils.configuration.paths.NonHydraPathBoundary.validate",
+        "ball_detection.prepare_all_frame_training", "src.utils.configuration.paths.NonHydraPathBoundary.validate",
     ),
     "src.tasks.ball_refiner_3d.scripts.review_dataset": (
         "ball_refiner_3d.review_dataset",
@@ -1167,10 +1152,8 @@ _RUNTIME_BOUNDARIES: tuple[RuntimeBoundary, ...] = (
         "ball_detection", "src.tasks.ball_detection.visualization.preview.heatmaps", executable_module=False
     ),
     _runtime_boundary("ball_detection", "src.tasks.ball_detection.training.convnext_heatmap.cli", executable_module=False),
-    _runtime_boundary("ball_detection", "src.tasks.ball_detection.training.hybrid.runner", executable_module=False),
     _runtime_boundary("ball_detection", "src.tasks.ball_detection.scripts.visualize"),
     _runtime_boundary("ball_detection", "src.tasks.ball_detection.scripts.visualize_annotation_correction"),
-    _runtime_boundary("ball_detection", "src.tasks.ball_detection.scripts.visualize_learning_stages"),
     _runtime_boundary("blcs", "src.tasks.blcs.generate_dataset.api_server.__main__"),
     _runtime_boundary("blcs", "src.tasks.blcs.scripts.generate_dataset"),
     _runtime_boundary("blcs", "src.tasks.blcs.scripts.generate_dataset_samples"),
@@ -1261,9 +1244,7 @@ _RUNTIME_BOUNDARIES += tuple(
 
 _RUNTIME_BOUNDARIES += tuple(
     _non_hydra_boundary(module, "main", domain="ball_detection", executable_module=False)
-    for module in ("src.tasks.ball_detection.training.coordinates.scratch",
-                   "src.tasks.ball_detection.evaluation.coordinate_cli",
-                   "src.tasks.ball_detection.visualization.review.cli",
+    for module in ("src.tasks.ball_detection.visualization.review.cli",
                    "src.tasks.ball_detection.visualization.inference.cli")
 )
 _RUNTIME_BOUNDARIES += (_non_hydra_boundary("src.tasks.ball_detection.scripts.prepare_data", "main", domain="ball_detection", executable_module=True),)
@@ -1271,14 +1252,9 @@ _RUNTIME_BOUNDARIES += (_non_hydra_boundary("src.tasks.ball_detection.scripts.pr
 
 
 _RUNTIME_BOUNDARIES += (
-    _non_hydra_boundary("src.tasks.ball_detection.training.dpt_pretrain.runner", "main", domain="ball_detection", kind=BoundaryKind.ARGPARSE, executable_module=False),
-    _non_hydra_boundary("src.tasks.ball_detection.evaluation.hybrid_cli", "main", domain="ball_detection", kind=BoundaryKind.ARGPARSE, executable_module=False),
     _non_hydra_boundary("src.tasks.ball_detection.training.temporal.cli", "main", domain="ball_detection", kind=BoundaryKind.ARGPARSE, executable_module=False),
     _non_hydra_boundary("src.tasks.ball_detection.evaluation.temporal_cli", "main", domain="ball_detection", kind=BoundaryKind.ARGPARSE, executable_module=False),
     _non_hydra_boundary("src.tasks.ball_detection.scripts.visualize_temporal_heatmaps", "main", domain="ball_detection", executable_module=True),
-    _non_hydra_boundary("src.tasks.ball_detection.training.coordinates.finetune", "main", domain="ball_detection", kind=BoundaryKind.ARGPARSE, executable_module=False),
-    _non_hydra_boundary("src.tasks.ball_detection.training.coordinates.full_model", "main", domain="ball_detection", kind=BoundaryKind.ARGPARSE, executable_module=False),
-    _non_hydra_boundary("src.tasks.ball_detection.training.annotation.__main__", "main", domain="ball_detection", kind=BoundaryKind.ARGPARSE, executable_module=True),
     _non_hydra_boundary("src.tasks.player_detection.training.annotation.__main__", "main", domain="player_detection", kind=BoundaryKind.ARGPARSE, executable_module=True),
     _non_hydra_boundary("src.tasks.player_detection.scripts.preview_predictions", "main", domain="player_detection", kind=BoundaryKind.ARGPARSE, executable_module=True),
     _non_hydra_boundary("src.tasks.ball_detection.visualization.preview.video", "main", domain="ball_detection", kind=BoundaryKind.ARGPARSE, executable_module=False),
@@ -1302,21 +1278,11 @@ def _cli_dispatch(module: str, selector: str, entries: dict[str, str], *, execut
 _RUNTIME_BOUNDARIES += (
     _cli_dispatch("src.tasks.ball_detection.scripts.train", "stage", {
         "convnext_heatmap": "src.tasks.ball_detection.training.convnext_heatmap.cli",
-        "dpt_pretrain": "src.tasks.ball_detection.training.dpt_pretrain.runner",
-        "coordinates": "src.tasks.ball_detection.training.coordinates",
-        "hybrid": "src.tasks.ball_detection.training.hybrid.runner",
         "temporal": "src.tasks.ball_detection.training.temporal.cli",
     }, executable=True),
-    _cli_dispatch("src.tasks.ball_detection.training.coordinates.__init__", "initialize", {
-        "scratch": "src.tasks.ball_detection.training.coordinates.scratch",
-        "encoder": "src.tasks.ball_detection.training.coordinates.finetune",
-        "full_model": "src.tasks.ball_detection.training.coordinates.full_model",
-    }, executable=False),
     _cli_dispatch("src.tasks.ball_detection.scripts.evaluate", "mode", {
         "heatmap": "src.tasks.ball_detection.evaluation.heatmap_cli",
         "manifest": "src.tasks.ball_detection.evaluation.manifest_cli",
-        "coordinates": "src.tasks.ball_detection.evaluation.coordinate_cli",
-        "hybrid": "src.tasks.ball_detection.evaluation.hybrid_cli",
         "temporal": "src.tasks.ball_detection.evaluation.temporal_cli",
     }, executable=True),
     _cli_dispatch("src.tasks.ball_detection.scripts.review", "mode", {

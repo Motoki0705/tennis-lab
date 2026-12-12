@@ -29,10 +29,10 @@ def main() -> None:
     if args.output.exists():
         raise ValueError("Choose a fresh output")
     torch.set_num_threads(2)
-    dataset = FrozenBallWindowDataset(args.manifest, split="train", requires_pose=False, jpeg_decoder="nvjpeg")
-    selected: dict[tuple[str, int], int] = {}
-    for i, (record, window) in enumerate(dataset.windows):
-        selected.setdefault((dataset.records[record]["clip"]["source"], window.frame_step), i)
+    dataset = FrozenBallWindowDataset(args.manifest, split="train", jpeg_decoder="nvjpeg")
+    selected: dict[str, int] = {}
+    for i, (record, _) in enumerate(dataset.windows):
+        selected.setdefault(dataset.records[record]["clip"]["source"], i)
     indices = [selected[key] for key in sorted(selected)]
     batches = [collate_window_samples([dataset[i] for i in indices[start:start+2]])
                for start in range(0, len(indices), 2)]
@@ -73,7 +73,7 @@ def main() -> None:
     iterator.close()
     assert not any(t.name.startswith("coordinate-jpeg") for t in threading.enumerate())
     result = dict(status="ok", windows=len(indices), batch_sizes=[len(b["clip_id"]) for b in batches],
-                  sources=sorted({source for source, _ in selected}), frame_steps=[1, 2, 4],
+                  sources=sorted(selected), frame_steps=[1],
                   rgb_bit_identical=True, teachers_and_order_unchanged=True,
                   reader_error_propagated=True, early_exit_joined=True,
                   delayed_producer=args.delay_producer)

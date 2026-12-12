@@ -383,8 +383,6 @@ class Controller:
     def _stage_states(
         self, *, details: bool = True
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-        from src.tasks.base.annotation.learning.contracts import StageInput
-
         jobs: list[dict[str, Any]] = []
         keys: list[tuple[str, str]] = []
         latest: dict[tuple[str, str], tuple[int, dict[str, Any]]] = {}
@@ -484,25 +482,6 @@ class Controller:
             state["operation"] = launch.input.model_dump()
             record(key, number, state, worker)
 
-        for path in sorted(root.glob("*/launch.json")):
-            if (path.parent / "operation.json").exists():
-                continue
-            cached = None if details else self._stage_inputs.get(path)
-            if cached is None:
-                ref = annotation_reference(self.layout, path)
-                launch = read_document(self.layout, ref, StageLaunch)
-                if launch.input is None or launch.resource.plan != self.runtime.plan:
-                    raise ValueError("campaign job has no matching input/plan")
-                if not launch.resource.request_id.startswith("learning-"):
-                    raise ValueError("operation launch has no immutable operation")
-                request = read_document(self.layout, launch.input, StageInput)
-                if launch.resource.request_id != "learning-" + request.sha256:
-                    raise ValueError("learning attempt identity differs from its input")
-                key, number = (request.intent.digest, request.stage), request.attempt
-                self._stage_inputs[path] = (ref, launch, key, number, None)
-            else:
-                ref, launch, key, number, _worker = cached
-            record(key, number, stage_status(ref))
         for key, state in zip(keys, jobs, strict=True):
             state["superseded"] |= state["attempt"] < latest[key][0]
         return jobs, [state for _, state in latest.values() if not state["superseded"]]
@@ -696,7 +675,7 @@ class Controller:
                 "blocked"
                 if failures or production["state"] == "blocked"
                 else "running"
-                if live or production["state"] in {"publishing", "learning"}
+                if live or production["state"] == "publishing"
                 else "complete"
                 if production["state"] == "complete"
                 else "pending"

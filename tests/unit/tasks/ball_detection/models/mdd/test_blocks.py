@@ -1,15 +1,9 @@
-from dataclasses import asdict, replace
-from pathlib import Path
+from dataclasses import replace
 
 import pytest
 import torch
 
-from src.tasks.ball_detection.checkpoints.pretraining import (
-    pretraining_config,
-    transfer_encoder,
-)
 from src.tasks.ball_detection.models.mdd import (
-    DeepMDDQueryDetector,
     MDDDPTDetector,
 )
 from src.tasks.ball_detection.models.mdd.blocks import (
@@ -52,25 +46,3 @@ def test_efficient_encoders_preserve_pyramid_gradients_and_time_receptive_field(
     assert logits.shape == (1, 32, 8, 12)
     logits.square().mean().backward()
     assert torch.isfinite(torch.nn.utils.clip_grad_norm_(model.parameters(), 1., error_if_nonfinite=True))
-
-
-def test_historical_baseline_checkpoint_is_explicitly_mapped_and_cross_arch_transfer_rejected(tmp_path: Path) -> None:
-    cfg = small_config()
-    model = MDDDPTDetector(cfg)
-    old = asdict(cfg)
-    old.pop("encoder_variant")
-    old.pop("temporal_mixing")
-    saved = dict(schema="mdd_dpt_pretraining.v1", stage="heatmap_pretraining", model_config=old,
-        state_dict=model.state_dict(), recipe=dict(input_contract=model.mdd.input_contract(), image_decode={}), global_step=12)
-    restored = pretraining_config(saved)
-    assert restored.encoder_variant == "residual" and restored.temporal_mixing == "dense3d"
-    path = tmp_path / "v1.pt"
-    torch.save(saved, path)
-    same = DeepMDDQueryDetector(cfg)
-    transfer_encoder(path, same)
-    wrong = DeepMDDQueryDetector(replace(cfg, encoder_variant="convnext_v2"))
-    with pytest.raises(ValueError, match="encoder_variant"):
-        transfer_encoder(path, wrong)
-    saved["model_config"]["encoder_variant"] = "fasternet"
-    with pytest.raises(ValueError, match="historical"):
-        pretraining_config(saved)

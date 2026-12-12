@@ -1,6 +1,5 @@
 """Snapshot/annotation freeze, pack loading, JPEG alignment and once-only scoring."""
 
-import copy
 import json
 import os
 import shutil
@@ -38,9 +37,6 @@ from src.tasks.ball_detection.data.windows.dataset import (
     collate_pack_samples,
     collate_window_samples,
 )
-from src.tasks.ball_detection.data.windows.intervals import PlayIntervalConfig
-from src.tasks.ball_detection.data.windows.manifest import build_coordinate_manifest
-from src.tasks.ball_detection.data.windows.temporal import TemporalSamplingConfig
 from src.utils.checksum import dual_sha256
 from src.utils.data.verification import file_version
 from tests.support.tasks.ball_detection.store import ball, frame, write_store_clip
@@ -293,13 +289,11 @@ def test_relocated_distribution_preserves_all_frame_manifests_and_dataset(
                 before = FrozenBallWindowDataset(
                     manifest_path(reference, length, mode),
                     split=split,
-                    requires_pose=False,
-                )
+                        )
                 after = FrozenBallWindowDataset(
                     manifest_path(result, length, mode),
                     split=split,
-                    requires_pose=False,
-                )
+                        )
                 indices = [
                     i
                     for i, (r, _) in enumerate(before.windows)
@@ -464,7 +458,7 @@ def test_all_lengths_score_the_identical_known_frame_set_exactly_once(
     scored, summaries = [], []
     for length in (32, 64, 128):
         path = manifest_path(plan, length, "evaluation")
-        dataset = FrozenBallWindowDataset(path, split="train", requires_pose=False)
+        dataset = FrozenBallWindowDataset(path, split="train")
         ownership: Counter = Counter()
         selected: Counter = Counter()
         for sample in dataset:
@@ -576,9 +570,9 @@ def test_packed_jpeg_retains_every_frame_and_collates_dynamic_t(
     _, plan = prepared
     path = manifest_path(plan, length, "evaluation")
     encoded = FrozenBallWindowDataset(
-        path, split="val", requires_pose=False, jpeg_decoder="nvjpeg"
+        path, split="val", jpeg_decoder="nvjpeg"
     )
-    decoded = FrozenBallWindowDataset(path, split="val", requires_pose=False)
+    decoded = FrozenBallWindowDataset(path, split="val")
     samples = []
     for i in (0, 1):
         sample, reference = encoded[i], decoded[i]
@@ -610,7 +604,7 @@ def test_chat_notes_are_checked_then_frozen_without_reopening_original(
     _, plan = prepared
     (tmp_path / "chat.json").unlink()
     dataset = FrozenBallWindowDataset(
-        manifest_path(plan, 128, "evaluation"), split="train", requires_pose=False
+        manifest_path(plan, 128, "evaluation"), split="train"
     )
     sample = next(s for s in dataset if s["clip_id"] == "chat_annotation/example")
     assert not sample["heatmap_valid"][10] and not sample["heatmap_valid"][80]
@@ -619,39 +613,7 @@ def test_chat_notes_are_checked_then_frozen_without_reopening_original(
         build_all_frame_manifests(dataset.store, [AllFrameWindowConfig(32)])
 
 
-def test_legacy_reader_and_schema_mixing_are_explicit(
-    prepared: tuple[Path, dict], tmp_path: Path
-) -> None:
-    _, plan = prepared
-    new_path = manifest_path(plan, 32, "train")
-    new = FrozenBallWindowDataset(new_path, split="train", requires_pose=False)
-    old = build_coordinate_manifest(
-        new.store,
-        PlayIntervalConfig(),
-        TemporalSamplingConfig((1,)),
-        input_kind="mdd_only",
-    )
-    old_path = tmp_path / "legacy.json"
-    old_path.write_text(json.dumps(old))
-    legacy = FrozenBallWindowDataset(old_path, split="train", requires_pose=False)
-    assert legacy[0]["rgb"].shape[0] == 32
-    with pytest.raises(ValueError, match="schemas"):
-        collate_window_samples([new[0], legacy[0]])
-    for raw, schema in (
-        (new.manifest, old["schema"]),
-        (old, ALL_FRAME_MANIFEST_SCHEMA),
-    ):
-        changed = copy.deepcopy(raw)
-        changed["schema"] = schema
-        path = tmp_path / "mixed.json"
-        path.write_text(json.dumps(changed))
-        with pytest.raises(ValueError, match="schema|semantics"):
-            FrozenBallWindowDataset(path, split="train", requires_pose=False)
-
-
-@pytest.mark.parametrize(
-    "change", ["owner", "hash", "interval", "kind", "incomplete", "pack"]
-)
+@pytest.mark.parametrize("change", ["owner", "hash", "interval", "kind", "incomplete", "pack"])
 def test_corrupt_or_unpublished_all_frame_manifests_fail_before_images(
     prepared: tuple[Path, dict], tmp_path: Path, change: str
 ) -> None:
@@ -673,7 +635,7 @@ def test_corrupt_or_unpublished_all_frame_manifests_fail_before_images(
     path = tmp_path / "changed.json"
     path.write_text(json.dumps(raw))
     with pytest.raises(ValueError):
-        FrozenBallWindowDataset(path, split="train", requires_pose=False)
+        FrozenBallWindowDataset(path, split="train")
 
 
 def test_source_mutation_leaves_preparation_incomplete(
@@ -721,13 +683,13 @@ def test_all_frame_prepare_cli_and_incompatible_options(
     assert completed.returncode == 0, completed.stdout + completed.stderr
     assert (tmp_path / "cli/experiments.json").is_file()
     rejected = subprocess.run(
-        command + ["--frame-steps", "1"],
+        command + ["--unexpected-option"],
         env=env,
         capture_output=True,
         text=True,
         timeout=60,
     )
-    assert rejected.returncode != 0 and "incompatible" in rejected.stderr
+    assert rejected.returncode != 0 and "unrecognized arguments" in rejected.stderr
 
 
 def test_chat_without_empty_labels_does_not_require_unused_original(

@@ -34,7 +34,7 @@ class HybridPredictor:
     ) -> None:
         import torch
 
-        from src.tasks.ball_detection.checkpoints.hybrid_training import (
+        from src.tasks.ball_detection.checkpoints.hybrid import (
             restore_hybrid_model,
         )
         from src.tasks.ball_detection.model_io.mdd_hybrid import MDDHybridAdapter

@@ -28,7 +28,7 @@ from src.tasks.ball_detection.generate_dataset.frame_store.publishing.videos imp
 from src.tasks.base.annotation.artifacts import read_document, write_document
 from src.tasks.base.annotation.contracts import PublicationReceipt, content_digest
 from src.tasks.base.annotation.plan import CollectionCounts
-from tests.support.tasks.ball_detection.annotation_learning import publish
+from tests.support.tasks.ball_detection.publication import publish
 from tests.support.tasks.ball_detection.video_publication import incremental_case
 
 

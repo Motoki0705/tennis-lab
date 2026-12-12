@@ -12,7 +12,6 @@ from src.tasks.ball_detection.data.windows.all_frame_preparation import (
 from src.tasks.ball_detection.data.windows.all_frames import AllFrameWindowConfig
 from src.tasks.ball_detection.models.mdd import (
     MDDHeatmapConfig,
-    MDDHeatmapHybridConfig,
     MDDMHCQueryConfig,
     MDDTemporalQueryConfig,
 )
@@ -59,7 +58,6 @@ def small_model(
 ) -> MDDHeatmapConfig | MDDTemporalQueryConfig:
     cls = dict(
         dpt=MDDHeatmapConfig,
-        hybrid=MDDHeatmapHybridConfig,
         query=MDDTemporalQueryConfig,
     )[architecture]
     return cast(
@@ -136,7 +134,6 @@ def model_yaml(architecture: str, frames: int = 32) -> dict[str, Any]:
     return dict(
         name=dict(
             dpt="mdd_dpt_heatmap",
-            hybrid="mdd_heatmap_hybrid",
             query="mdd_temporal_query",
         )[architecture],
         **asdict(small_model(architecture, frames=frames)),

@@ -15,6 +15,8 @@ import socket
 import subprocess
 from collections.abc import Callable
 
+from .processes import open_pidfd
+
 
 def wait_for_child(
     child: subprocess.Popen[bytes],
@@ -27,7 +29,7 @@ def wait_for_child(
         socket.socket(fileno=os.dup(control_fd)) as control,
         selectors.DefaultSelector() as events,
     ):
-        child_fd = os.pidfd_open(child.pid)
+        child_fd = open_pidfd(child.pid)
         try:
             events.register(control, selectors.EVENT_READ, "clock")
             events.register(child_fd, selectors.EVENT_READ, "child")

@@ -34,8 +34,10 @@ from src.tasks.base.annotation.contracts import (
 )
 from src.tasks.base.annotation.execution.contracts import (
     QueueConfiguration,
+    StageExit,
     StageLaunch,
 )
+from src.tasks.base.annotation.execution.runner import stage_directory
 from src.tasks.base.annotation.learning import Learning
 from src.tasks.base.annotation.learning.contracts import (
     CampaignCompletion,
@@ -83,7 +85,6 @@ from src.tasks.player_detection.training.annotation.contracts import (
 )
 from src.tasks.player_detection.training.annotation.runner import AnnotationPlayerRunner
 from src.tasks.player_detection.training.annotation.stages import execute
-from tests.support.tasks.ball_detection.learning_pipeline import CPUExecutor
 from tests.support.tasks.player_detection.chat_root import (
     SyntheticRoot,
     player,
@@ -100,6 +101,73 @@ def save(layout: AnnotationLayout, value: Document) -> ArtifactRef:
     )
     return result
 
+
+class PlayerExecutor:
+    def __init__(self, layout: AnnotationLayout) -> None:
+        self.layout = layout
+        self.submitted: list[ArtifactRef] = []
+
+    def submit(self, launch: StageLaunch) -> dict[str, Any]:
+        ref = write_document(
+            self.layout, stage_directory(self.layout, launch) / "launch.json", launch
+        )
+        if ref not in self.submitted:
+            self.submitted.append(ref)
+        write_asset(
+            self.layout,
+            stage_directory(self.layout, launch) / "queue.accepted",
+            ref.canonical_bytes(),
+        )
+        return dict(state="queued")
+
+    def status(self, ref: ArtifactRef) -> dict[str, Any]:
+        launch = read_document(self.layout, ref, StageLaunch)
+        path = stage_directory(self.layout, launch) / "exit.json"
+        if path.exists():
+            exit_ref = annotation_reference(self.layout, path)
+            receipt = read_document(self.layout, exit_ref, StageExit)
+            return dict(
+                state=receipt.status, exit=exit_ref.model_dump(), reason=receipt.reason
+            )
+        return dict(
+            state="queued" if (path.parent / "queue.accepted").exists() else "pending"
+        )
+
+    def record_exit(self, ref: ArtifactRef, *, failed: bool = False) -> ArtifactRef:
+        launch = read_document(self.layout, ref, StageLaunch)
+        directory = stage_directory(self.layout, launch)
+        out = write_asset(
+            self.layout, directory / "stdout.log", b"synthetic queue, real CPU stage"
+        )
+        err = write_asset(self.layout, directory / "stderr.log", b"")
+        return write_document(
+            self.layout,
+            directory / "exit.json",
+            StageExit(
+                launch=ref,
+                status="failed" if failed else "succeeded",
+                exit_code=1 if failed else 0,
+                started_at="2026-01-01T00:00:00Z",
+                ended_at="2026-01-01T00:00:01Z",
+                elapsed_seconds=1.0,
+                stdout=out,
+                stderr=err,
+                reason="synthetic interruption" if failed else None,
+            ),
+        )
+
+
+    def finish(self, reference: ArtifactRef) -> ArtifactRef:
+        launch = read_document(self.layout, reference, StageLaunch)
+        assert launch.input is not None
+        with patch.dict(
+            os.environ, {"TENNIS_ANNOTATION_STAGE_OPERATION": launch.input.digest}
+        ):
+            result: ArtifactRef = execute(
+                self.layout, launch.input, Path(launch.command[-1])
+            )
+        self.record_exit(reference)
+        return result
 
 class TinyDino(torch.nn.Module):
     def __init__(self) -> None:
@@ -263,20 +331,6 @@ def tiny_evaluation(config: EvaluateConfig) -> dict[str, dict[str, float]]:
         )
     )
     return summaries
-
-
-class PlayerExecutor(CPUExecutor):
-    def finish(self, reference: ArtifactRef) -> ArtifactRef:
-        launch = read_document(self.layout, reference, StageLaunch)
-        assert launch.input is not None
-        with patch.dict(
-            os.environ, {"TENNIS_ANNOTATION_STAGE_OPERATION": launch.input.digest}
-        ):
-            result: ArtifactRef = execute(
-                self.layout, launch.input, Path(launch.command[-1])
-            )
-        self.record_exit(reference)
-        return result
 
 
 class Environment:

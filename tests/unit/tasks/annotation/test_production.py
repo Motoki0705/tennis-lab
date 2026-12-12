@@ -81,34 +81,12 @@ def session(tmp_path: Path, request: pytest.FixtureRequest) -> ReviewSession:
         ),
     )
 
-    configured_learning = getattr(request, "param", False)
-    duplicate_stage = (
-        configured_learning.removeprefix("duplicate_")
-        if isinstance(configured_learning, str)
-        and configured_learning.startswith("duplicate_")
-        else None
-    )
-    if duplicate_stage is not None:
-        configured_learning = False
+    parameter = getattr(request, "param", "")
+    duplicate_stage = parameter.removeprefix("duplicate_") if parameter else None
 
     def transform(plan: CampaignPlan) -> CampaignPlan:
-        from src.tasks.base.annotation.plan import LearningPlan
-
-        task = plan.tasks[0]
-        if configured_learning is True:
-            # The orchestration test replaces the learning boundary, not model execution.
-            task = task.model_copy(
-                update={
-                    "learning": LearningPlan(
-                        recipe=preparation,
-                        validation=preparation,
-                        selection_policy=preparation,
-                    )
-                }
-            )
         return plan.model_copy(
             update={
-                "tasks": (task,),
                 "preparation": preparation,
                 "resources": plan.resources.model_copy(
                     update={
@@ -127,11 +105,6 @@ def session(tmp_path: Path, request: pytest.FixtureRequest) -> ReviewSession:
                                 ("acquire", "io"),
                                 ("prepare", "cpu"),
                                 ("infer_ball", "gpu"),
-                                *(
-                                    (name, "gpu")
-                                    for name in ("train_ball", "evaluate_ball")
-                                    if configured_learning
-                                ),
                             )
                         ),
                     }
@@ -139,112 +112,14 @@ def session(tmp_path: Path, request: pytest.FixtureRequest) -> ReviewSession:
             }
         )
 
-    learning_options: dict[str, Any] = {}
-    if configured_learning in {"absent", "short"}:
-        from src.tasks.ball_detection.data.windows.learning.holdout import (
-            freeze_holdout,
-        )
-        from src.tasks.ball_detection.generate_dataset.frame_store.publishing.contracts import (
-            LegacySourceGroup,
-        )
-        from src.tasks.ball_detection.generate_dataset.frame_store.publishing.snapshot import (
-            freeze_legacy_store,
-        )
-        from src.tasks.ball_detection.training.annotation.contracts import (
-            BallLearningRecipe,
-            LearningRuntime,
-        )
-        from src.tasks.base.annotation.artifacts import write_asset
-        from src.tasks.base.annotation.learning.contracts import FixedEvaluation
-        from src.tasks.base.annotation.plan import LearningPlan
-        from src.utils.paths import PROJECT_ROOT
-        from tests.support.tasks.ball_detection.annotation_learning import (
-            holdout,
-            policy,
-        )
-        from tests.support.tasks.ball_detection.store import (
-            ball,
-            frame,
-            write_store_clip,
-        )
-
-        base = tmp_path / "data/ball_detection/base"
-        for split in ("train", "val", "test"):
-            write_store_clip(
-                base,
-                f"{split}/clip",
-                [frame(i, ball()) for i in range(32)],
-                split=split,
-            )
-        base_ref = freeze_legacy_store(
-            layout,
-            base,
-            tuple(
-                LegacySourceGroup(
-                    source="tracknet", group_id=split, source_id=content_digest(split)
-                )
-                for split in ("train", "val", "test")
-            ),
-        )
-        augmentation = write_asset(
-            layout,
-            layout.path("models", "augmentation.yaml"),
-            (
-                PROJECT_ROOT
-                / "src/tasks/ball_detection/configs/augmentation/mdd_posttraining.yaml"
-            ).read_bytes(),
-        )
-        recipe = BallLearningRecipe(
-            windows=policy(),
-            augmentation=augmentation,
-            runtime=LearningRuntime(
-                device="cpu",
-                precision="fp32",
-                num_workers=0,
-                pin_memory=False,
-                prefetch_factor=1,
-                cpu_threads=1,
-                compile_mode="off",
-                jpeg_decoder="opencv",
-                image_prefetch=False,
-            ),
-            epochs=2,
-            freeze_epochs=1,
-            windows_per_epoch=1,
-            batch_size=1,
-            seed=42,
-            learning_rate=0.001,
-            encoder_lr_ratio=0.1,
-            warmup_updates=0,
-            log_every=1,
-            preview_clips=0,
-            stress_evaluation=False,
-        )
-        fixed = FixedEvaluation(
-            task="ball",
-            validation=freeze_holdout(layout, holdout(layout, base_ref)),
-            test=None,
-        )
-        learning_options = dict(
-            frame_count=34 if configured_learning == "absent" else 32,
-            base_snapshot=base_ref,
-            learning=LearningPlan(
-                recipe=write_document(
-                    layout, layout.path("models", "recipe.json"), recipe
-                ),
-                validation=write_document(
-                    layout, layout.path("models", "fixed.json"), fixed
-                ),
-                selection_policy=None,
-            ),
-        )
+    options: dict[str, Any] = {}
     if duplicate_stage is not None:
-        learning_options["collect_source"] = lambda plan, candidate: (
+        options["collect_source"] = lambda plan, candidate: (
             collect_replacement(layout, plan, candidate, duplicate_stage)
         )
     result = ReviewSession(
         layout.root,
-        **learning_options,
+        **options,
         plan_transform=transform,
         publication_policy=BallPublicationPolicy(
             jpeg_quality=95,
@@ -547,8 +422,7 @@ def test_production_publishes_replacement_after_duplicate_exclusion(
     while progress["state"] == "publishing" and time.monotonic() < deadline:
         time.sleep(0.1)
         progress = controller.cycle()["workflow"]
-    assert progress["state"] == "blocked", progress
-    assert progress["learning"]["status"] == "not_configured"
+    assert progress["state"] == "complete", progress
     review_ref = close_reviews(env.layout, env.plan, env.plan_ref)
     assert review_ref is not None
     review = read_document(env.layout, review_ref, CampaignReview)
@@ -693,11 +567,6 @@ def test_production_requires_prediction_stage_completion_after_ledger_commit(
         restored.production,
         "operation",
         publication,
-    )
-    monkeypatch.setattr(
-        restored.production.learning,
-        "register",
-        lambda *a: pytest.fail("learning must wait for stage recovery"),
     )
     progress = restored.production.cycle()
     assert progress["state"] == "blocked", progress
@@ -994,8 +863,7 @@ def test_publication_uses_all_adoptions_and_resumes_without_reencoding(
     while progress["state"] == "publishing" and time.monotonic() < deadline:
         time.sleep(0.1)
         progress = controller.cycle()["workflow"]
-    assert progress["state"] == "blocked", progress
-    assert progress["learning"]["status"] == "not_configured"
+    assert progress["state"] == "complete", progress
     snapshot = (
         env.layout.repository
         / "data/ball_detection"
@@ -1009,168 +877,27 @@ def test_publication_uses_all_adoptions_and_resumes_without_reencoding(
     assert restored.cycle()["workflow"] == progress
     assert snapshot.stat().st_ino == inode
     status = restored.status()
-    assert status["state"] == "blocked"
+    assert status["state"] == "complete"
     assert status["annotation"]["complete"] is True
     product = status["annotation"]["products"][0]
     assert (product["task"], product["product"], product["status"]) == ("ball", "frames", "published")
     assert product["publication"] is not None and product["added_clips"] == 1
-    assert status["workflow"]["learning"]["status"] == "not_configured"
     assert len(status["stages"]) == 4
     assert all(stage["state"] == "succeeded" for stage in status["stages"])
     assert controller.stages.children == {}
 
 
-@pytest.mark.parametrize("session", [True], indirect=True)
-def test_orchestration_passes_verified_completion_and_frozen_learning_runtime(
-    session: ReviewSession, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from src.tasks.ball_detection.training.annotation.adapter import BallLearningAdapter
-    from src.tasks.base.annotation.learning.contracts import (
-        CampaignCompletion,
-        LearningOutcome,
-        LearningRegistration,
+def test_production_rejects_a_learning_plan(session: ReviewSession) -> None:
+    from src.tasks.annotation.reviews import require_supported
+    from src.tasks.base.annotation.plan import LearningPlan
+
+    plan = session.env.plan
+    learning = LearningPlan(
+        recipe=plan.preparation, validation=plan.preparation, selection_policy=None,
     )
-
-    finish(session)
-    env = session.env
-    controller = controller_for(session)
-    production = controller.production
-    record_input_stages(controller)
-    assert production is not None
-    calls = []
-    outcome = "training_pending"
-
-    def register(completion_ref: Any, adapter: Any) -> LearningRegistration:
-        completion = read_document(env.layout, completion_ref, CampaignCompletion)
-        assert completion.plan == env.plan_ref and completion.complete
-        assert completion.tasks[0].products[0].publication is not None
-        assert isinstance(adapter, BallLearningAdapter)
-        return LearningRegistration(
-            task="ball",
-            status="ready",
-            intent=env.blob,
-            reason="fixture learning boundary",
-        )
-
-    def tick(intent: Any, adapter: Any, runtime: Any) -> LearningOutcome:
-        assert intent == env.blob and isinstance(adapter, BallLearningAdapter)
-        assert runtime.scope == controller.runtime.scope
-        assert runtime.queue == controller.runtime.queue
-        assert runtime.train.gpu_seconds == runtime.evaluate.gpu_seconds == 30.0
-        calls.append(intent)
-        return LearningOutcome(
-            intent=intent,
-            state=outcome,
-            stage="train",
-            reason="fixture learning result",
-        )
-
-    monkeypatch.setattr(production.learning, "register", register)
-    monkeypatch.setattr(production.learning, "tick", tick)
-    deadline = time.monotonic() + 40
-    progress = controller.cycle()["workflow"]
-    while progress["state"] == "publishing" and time.monotonic() < deadline:
-        time.sleep(0.1)
-        progress = controller.cycle()["workflow"]
-    assert progress["state"] == "learning", progress
-    assert controller.status()["state"] == "running"
-    outcome = "adopted"
-    assert controller.cycle()["workflow"]["state"] == "complete"
-    assert controller.status()["state"] == "complete"
-    assert controller.cycle()["workflow"]["state"] == "complete"
-    assert calls == [env.blob] * 3
-    assert (
-        len(controller.status()["stages"]) == 4
-    )  # No training or GPU process is submitted.
-
-
-@pytest.mark.parametrize("session", ["absent", "short"], indirect=True)
-def test_production_keeps_publication_and_completes_without_coordinate_teachers(
-    session: ReviewSession,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from src.tasks.ball_detection.annotation.review.contracts import (
-        BallEdits,
-        ConfirmAbsence,
-    )
-    from src.tasks.ball_detection.data.windows.learning.contracts import TrainingWindows
-    from src.tasks.base.annotation.artifacts import annotation_reference
-    from src.tasks.base.annotation.contracts import FrameRange
-    from src.tasks.base.annotation.learning.contracts import LearningRegistration
-    from src.tasks.base.annotation.workers.review.contracts import EditRequest
-
-    env = session.env
-    absent = len(env.manifest.frames) == 34
-    images = []
-    for start in range(1, len(env.manifest.frames) - 1, 8):
-        stop = min(start + 8, len(env.manifest.frames) - 1)
-        image = session.image(*range(start, stop))
-        images.append(image)
-        if absent:
-            changes = write_document(
-                env.layout,
-                session.directory / "work" / f"absent-{start}.json",
-                BallEdits(
-                    images=(image,),
-                    operations=(
-                        ConfirmAbsence(
-                            scope=FrameRange(start=start, stop=stop),
-                            out_of_frame_tracks=(),
-                            evidence=(image.sha256,),
-                        ),
-                    ),
-                ),
-            )
-            session.call(
-                "review_edit",
-                EditRequest(
-                    expected_revision=env.head(),
-                    changes=changes,
-                    reason="confirmed absent",
-                ),
-            )
-        else:
-            session.confirm(image, start, stop)
-    session.finish(session.evidence(shown=tuple(images)))
-    controller = controller_for(session)
-    record_input_stages(controller)
-    assert controller.production is not None
-    initial = controller.production.learning.models.bootstrap(
-        env.plan.tasks[0].model, env.blob
-    )
-    monkeypatch.setattr(
-        controller.production.learning,
-        "tick",
-        lambda *a, **kw: pytest.fail("no learning stage may start"),
-    )
-    deadline = time.monotonic() + 40
-    progress = controller.cycle()["workflow"]
-    while progress["state"] == "publishing" and time.monotonic() < deadline:
-        time.sleep(0.1)
-        progress = controller.cycle()["workflow"]
-    assert progress["state"] == "complete", progress
-    assert progress["learning"]["status"] == "no_additional_teachers"
-    assert progress["completion"] is not None
-    root = env.layout.path("campaigns", env.plan.campaign_id, "learning", "ball")
-    skipped = read_document(
-        env.layout,
-        annotation_reference(env.layout, root / "skipped.json"),
-        LearningRegistration,
-    )
-    assert skipped.status == "no_additional_teachers" and skipped.intent is None
-    (coverage_path,) = (root / "inputs").glob("*/coverage.json")
-    coverage = read_document(
-        env.layout, annotation_reference(env.layout, coverage_path), TrainingWindows
-    )
-    assert coverage.status == "no_additional_coordinate_teachers"
-    assert coverage.old_train_clips == 1 and coverage.added_eligible_windows == 0
-    assert not (root / "intent.json").exists()
-    restored = Controller(env.layout, controller.runtime)
-    assert restored.cycle()["workflow"] == progress
-    assert restored.status()["state"] == "complete"
-    assert len(restored.status()["stages"]) == 4
-    assert restored.production is not None
-    assert restored.production.learning.models.current("ball") == initial
+    task = plan.tasks[0].model_copy(update={"learning": learning})
+    with pytest.raises(ValueError, match="ends at publication"):
+        require_supported(plan.model_copy(update={"tasks": (task,)}))
 
 
 def test_worker_recovery_pins_failed_attempt_and_replays_receipt(
@@ -1492,93 +1219,6 @@ def test_bootstrap_is_explicit_and_pins_planned_model(
     monkeypatch.setenv("TENNIS_ANNOTATION_STAGE_OPERATION", wrong_ref.digest)
     with pytest.raises(ValueError, match="absent from the frozen plan"):
         execute(env.layout, wrong_ref)
-
-
-def test_learning_recovery_checks_campaign_and_records_checkpoint(
-    session: ReviewSession, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from src.tasks.annotation.contracts import (
-        RecoveryInput,
-        RecoveryReceipt,
-        RetryLearning,
-    )
-    from src.tasks.annotation.recovery import recover
-    from src.tasks.base.annotation.contracts import ProductOutcome
-    from src.tasks.base.annotation.learning.contracts import (
-        CampaignCompletion,
-        DatasetPartition,
-        LearningIntent,
-        ModelState,
-        TaskProducts,
-    )
-
-    env = session.env
-    controller = controller_for(session)
-    assert controller.production is not None
-    completion = CampaignCompletion(
-        plan=env.plan_ref,
-        tasks=(
-            TaskProducts(
-                task="ball",
-                products=(
-                    ProductOutcome(
-                        product="frames",
-                        status="not_applicable",
-                        publication=None,
-                        reason="fixture",
-                    ),
-                ),
-            ),
-        ),
-    )
-    completion_ref = env.save(completion)
-    intent = LearningIntent(
-        completion=completion_ref,
-        task="ball",
-        publication=env.blob,
-        train=DatasetPartition(
-            manifest=env.blob,
-            split="train",
-            sources=(env.manifest.source.canonical_id,),
-            clips=(env.manifest.clip_id,),
-        ),
-        parent=ModelState(generation=1, model=env.plan.tasks[0].model),
-        recipe=env.blob,
-        fixed_evaluation=env.blob,
-        selection_policy=None,
-    )
-    intent_ref = env.save(intent)
-    called = []
-
-    def retry(
-        ref: Any, adapter: Any, stage: Any, *, reason: str, resume_checkpoint: Any
-    ) -> Any:
-        called.append((ref, adapter.task, stage, reason, resume_checkpoint))
-        return env.blob
-
-    monkeypatch.setattr(controller.production.learning, "retry", retry)
-    recovery = RecoveryInput(
-        plan=env.plan_ref,
-        reason="resume the same failed intent",
-        operation=RetryLearning(
-            intent=intent_ref, stage="train", resume_checkpoint=env.blob
-        ),
-    )
-    receipt_ref = recover(controller, recovery)
-    assert (
-        read_document(env.layout, receipt_ref, RecoveryReceipt).learning_request
-        == env.blob
-    )
-    assert recover(controller, recovery) == receipt_ref
-    assert called == [(intent_ref, "ball", "train", recovery.reason, env.blob)]
-    wrong_completion = env.save(completion.model_copy(update={"plan": env.blob}))
-    wrong_intent = env.save(intent.model_copy(update={"completion": wrong_completion}))
-    wrong = recovery.model_copy(
-        update={"operation": RetryLearning(intent=wrong_intent, stage="train")}
-    )
-    with pytest.raises(ValueError, match="another campaign/task"):
-        recover(controller, wrong)
-    assert len(called) == 1
 
 
 def test_cli_resumes_only_the_named_worker_campaign(session: ReviewSession) -> None:
