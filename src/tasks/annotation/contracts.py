@@ -288,13 +288,6 @@ class ContinueReview(Document):
     max_attempts: int = Field(ge=2)
 
 
-class RetryLearning(Document):
-    action: Literal["retry_learning"] = "retry_learning"
-    intent: ArtifactRef
-    stage: Literal["train", "evaluate"]
-    resume_checkpoint: ArtifactRef | None = None
-
-
 class ResumeWorkers(Document):
     action: Literal["resume_workers"] = "resume_workers"
 
@@ -322,7 +315,6 @@ class RecoveryInput(Document):
     operation: Annotated[
         RetryWorker
         | ContinueReview
-        | RetryLearning
         | ResumeWorkers
         | CancelPendingStage
         | ReopenScreening
@@ -334,4 +326,3 @@ class RecoveryInput(Document):
 class RecoveryReceipt(Document):
     request: ArtifactRef
     worker_attempt: str | None = None
-    learning_request: ArtifactRef | None = None

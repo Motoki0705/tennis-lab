@@ -13,6 +13,7 @@ from typing import Any
 import numpy as np
 
 from src.tasks.ball_detection.data.annotation_states import annotation_states
+from src.tasks.ball_detection.data.clip_identity import clip_semantic_digest
 from src.tasks.ball_detection.data.store import BallFrameStore
 from src.tasks.ball_detection.data.windows.all_frames import (
     EDGE_BINS,
@@ -27,7 +28,6 @@ from src.tasks.ball_detection.data.windows.all_frames import (
     training_packs,
     verified_label_kinds,
 )
-from src.tasks.ball_detection.data.windows.manifest import clip_semantic_digest
 from src.utils.checksum import dual_sha256
 
 ALL_FRAME_MANIFEST_SCHEMA = "ball_all_frame_windows.v2"
@@ -111,7 +111,8 @@ def build_all_frame_manifests(
     if any({k: v for k, v in asdict(c).items() if k != "window_length"} != selection for c in configs):
         raise ValueError("All T must share common-interval and pack parameters")
     identity = {name: dual_sha256(store.directory / name) for name in ("metadata.json", "index.npz")}
-    records, skipped = [], []
+    records: list[dict[str, Any]] = []
+    skipped: list[dict[str, str]] = []
     group_splits: dict[tuple[str, str], str] = {}
     clips = sorted(store.clips, key=lambda c: c.clip_id)
     for i, clip in enumerate(clips):

@@ -48,7 +48,7 @@ def main() -> None:
     for key in names:
         setattr(args, key, paths.declared(key).path)
     torch.set_num_threads(2)
-    data = FrozenBallWindowDataset(args.manifest, split="train", requires_pose=False, jpeg_decoder="opencv")
+    data = FrozenBallWindowDataset(args.manifest, split="train", jpeg_decoder="opencv")
     batch = collate_window_samples([data[args.window_index]])
     config = AugmentationConfig.load(args.augmentation_config)
     if args.targeted_demo:

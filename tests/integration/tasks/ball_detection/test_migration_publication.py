@@ -1,4 +1,4 @@
-"""Real conversion/native image preparation -> existing publication and learning IO."""
+"""Real conversion, native image preparation and publication."""
 
 from __future__ import annotations
 
@@ -17,7 +17,6 @@ from src.tasks.ball_detection.annotation.video.migration import (
     MigrationEvidence,
     convert_v2_annotation,
 )
-from src.tasks.ball_detection.data.windows.active_ball import ActiveBallWindowDataset
 from src.tasks.ball_detection.generate_dataset.frame_store.publishing import (
     publisher as publication,
 )
@@ -144,7 +143,7 @@ def test_migrated_snapshot_replays_after_receipt_interruption(migrated, monkeypa
     assert {c.group_id for c in store.clips} == {content_digest("recording-a")}
     assert {c.split for c in store.clips} == {"val"}
     assert len(store.video_annotations) == 2
-    assert len(ActiveBallWindowDataset(store, split="val", window_length=1, stride=1)) == 10
+    assert sum(clip.frame_count for clip in store.split_clips("val")) == 10
     for clip in store.clips:
         annotation = store.video_annotations[clip.clip_id]
         assert [f.pts for f in annotation.frames] == [0, 640, 1920, 2560, 4480]

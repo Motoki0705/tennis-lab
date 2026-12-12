@@ -66,11 +66,10 @@ def evaluate_temporal_coordinates(
         raise ValueError("Direct coordinates have no presence threshold or calibration")
     started = time.perf_counter()
     dataset = FrozenBallWindowDataset(
-        manifest, split=split, requires_pose=False, jpeg_decoder=runtime.jpeg_decoder
+        manifest, split=split, jpeg_decoder=runtime.jpeg_decoder
     )
     if (
-        not dataset.all_frames
-        or dataset.manifest["mode"] != "evaluation"
+        dataset.manifest["mode"] != "evaluation"
         or dataset.window_length != model.config.frames
     ):
         raise ValueError("Coordinates require the frozen owner manifest at the saved T")

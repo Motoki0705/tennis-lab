@@ -1,4 +1,4 @@
-"""Compose verified review, publication and learning receipts for a frozen campaign."""
+"""Compose verified review and publication receipts for a frozen campaign."""
 
 from __future__ import annotations
 
@@ -11,7 +11,6 @@ from src.tasks.ball_detection.annotation.review.worker import BallReviewWorker
 from src.tasks.ball_detection.annotation.video.agent.contracts import (
     AnnotationPolicy,
 )
-from src.tasks.ball_detection.training.annotation.adapter import BallLearningAdapter
 from src.tasks.base.annotation.artifacts import (
     annotation_reference,
     read_document,
@@ -23,11 +22,8 @@ from src.tasks.base.annotation.contracts import (
     ProductOutcome,
     PublicationReceipt,
 )
-from src.tasks.base.annotation.learning import Learning
 from src.tasks.base.annotation.learning.contracts import (
     CampaignCompletion,
-    LearningRuntime,
-    StageCost,
     TaskProducts,
 )
 from src.tasks.base.annotation.paths import AnnotationLayout
@@ -315,17 +311,6 @@ class ProductionWorkflow:
         self.publication_failures = publication_failures
         cost = runtime.cost("review")
         runtime.cost("publish_ball")
-        self.learning_runtime = (
-            LearningRuntime(
-                code_revision=runtime.code_revision,
-                scope=runtime.scope,
-                queue=runtime.queue,
-                train=self._cost("train_ball"),
-                evaluate=self._cost("evaluate_ball"),
-            )
-            if plan.tasks[0].learning is not None
-            else None
-        )
         self.pool = WorkerPool(
             layout,
             plan,
@@ -346,17 +331,6 @@ class ProductionWorkflow:
                 campaign TEXT PRIMARY KEY, plan_digest TEXT NOT NULL, progress TEXT NOT NULL
             );
         """,
-        )
-        self.learning = Learning(layout)
-
-    def _cost(self, stage: str) -> StageCost:
-        cost = self.runtime.cost(stage)
-        return StageCost(
-            stage=stage,
-            pss_bytes=cost.pss_bytes,
-            storage_bytes=cost.storage_bytes,
-            gpu_seconds=cost.gpu_seconds,
-            timeout_seconds=cost.timeout_seconds,
         )
 
     def status(self) -> dict[str, Any]:
@@ -441,9 +415,9 @@ class ProductionWorkflow:
             return {
                 "state": "reviewing" if waiting else "blocked",
                 "reviews": rows,
-                "reason": "waiting for input stage completion before publication or learning"
+                "reason": "waiting for input stage completion before publication"
                 if waiting
-                else "input stages lack verified completion; explicit recovery is required before publication or learning",
+                else "input stages lack verified completion; explicit recovery is required before publication",
                 "failures": input_failures,
             }
         review_ref = close_reviews(self.layout, self.plan, self.runtime.plan)
@@ -527,29 +501,8 @@ class ProductionWorkflow:
                 completion=completion_ref,
             ),
         )
-        adapter = BallLearningAdapter()
-        registration = self.learning.register(completion_ref, adapter)
-        if registration.intent is None:
-            return {
-                "state": "complete"
-                if registration.status == "no_additional_teachers"
-                else "blocked",
-                "completion": evidence.model_dump(mode="json"),
-                "learning": registration.model_dump(mode="json"),
-                "reason": registration.reason,
-            }
-        if self.learning_runtime is None:
-            raise ValueError("registered learning intent requires its frozen runtime")
-        outcome = self.learning.tick(
-            registration.intent, adapter, self.learning_runtime
-        )
         return {
-            "state": "complete"
-            if outcome.state in {"adopted", "rejected"}
-            else "blocked"
-            if outcome.state in {"failed", "not_configured", "reevaluation_required"}
-            else "learning",
+            "state": "complete",
             "completion": evidence.model_dump(mode="json"),
-            "learning": outcome.model_dump(mode="json"),
-            "reason": outcome.reason,
+            "reason": "publication receipt verified",
         }

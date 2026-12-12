@@ -1,13 +1,11 @@
-from dataclasses import asdict, replace
+from dataclasses import asdict
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 import pytest
 import torch
-import yaml
 from torch import Tensor, nn
 
-from src.tasks.ball_detection.checkpoints.hybrid import initialize_hybrid_from_query
 from src.tasks.ball_detection.model_io.contracts import BallPrediction
 from src.tasks.ball_detection.model_io.mdd_hybrid import (
     MDDHybridAdapter,
@@ -18,14 +16,11 @@ from src.tasks.ball_detection.model_io.predict import predict_coordinates
 from src.tasks.ball_detection.models.mdd import (
     DeepMDDHybridDetector,
     DeepMDDQueryDetector,
-    MDDDPTDetector,
     MDDHybridConfig,
     MDDHybridOutput,
     MDDPretrainConfig,
 )
-from src.tasks.ball_detection.training.dpt_pretrain.objective import heatmap_objective
 from src.utils.data.heatmaps import generate_gaussian_heatmaps
-from src.utils.paths import PROJECT_ROOT
 
 
 def config() -> MDDHybridConfig:
@@ -73,48 +68,6 @@ def test_query_broadcast_and_all_four_encoder_levels_reach_dpt() -> None:
     assert output.heatmap_logits.shape == (1, 32, 17, 33)
     assert output.presence_logits.shape == (1, 32)
     assert not hasattr(model, "head")  # No coordinate-regression head survives.
-
-
-def test_query_changes_heatmaps_and_heatmap_loss_reaches_query_and_encoder() -> None:
-    torch.set_num_threads(2)
-    model = DeepMDDHybridDetector(config()).eval()
-    source = inputs(33, 65)
-    first = model(source.rgb, source.timestamps)
-    with torch.no_grad():
-        model.ball_query.add_(torch.linspace(-2, 2, model.config.dim))
-    second = model(source.rgb, source.timestamps)
-    assert not torch.allclose(first.heatmap_logits, second.heatmap_logits)
-    assert not torch.allclose(first.presence_logits, second.presence_logits)
-    second.heatmap_logits.square().mean().backward()
-    for parameter in (model.ball_query, model.projection.weight,
-                      model.blocks[0].temporal.qkv.weight, model.encoder.stages[0][0][0].weight):
-        assert parameter.grad is not None and torch.isfinite(parameter.grad).all() and parameter.grad.abs().sum() > 0
-    model.zero_grad(set_to_none=True)
-    model(source.rgb, source.timestamps).presence_logits.sum().backward()
-    assert model.presence_head[1].weight.grad.abs().sum() > 0
-    assert model.ball_query.grad.abs().sum() > 0
-
-
-def test_absent_heatmap_and_presence_can_be_supervised_independently() -> None:
-    torch.set_num_threads(2)
-    model = DeepMDDHybridDetector(config())
-    source = inputs(33, 49)
-    out = model(source.rgb, source.timestamps)
-    out.heatmap_logits.retain_grad()
-    out.presence_logits.retain_grad()
-    known = torch.ones(1, 32, dtype=torch.bool)
-    known[:, 5] = False  # Unknown is not absence.
-    batch = dict(uv=torch.full((1, 32, 2), float("nan")), position_valid=torch.zeros_like(known), heatmap_valid=known)
-    loss, _ = heatmap_objective(out.heatmap_logits, batch)
-    loss.backward(retain_graph=True)
-    assert out.heatmap_logits.grad[:, 5].abs().sum() == 0
-    assert (out.heatmap_logits.grad[:, known[0]] > 0).all()
-    assert out.presence_logits.grad is None  # No training-time gate on the dense logits.
-    presence_loss = torch.nn.functional.binary_cross_entropy_with_logits(out.presence_logits[known], torch.zeros_like(out.presence_logits[known]))
-    presence_loss.backward()
-    gradient = cast(Tensor, out.presence_logits.grad)
-    assert gradient[:, 5].abs().sum() == 0
-    assert (gradient[known] > 0).all()
 
 
 @pytest.mark.parametrize("subpixel", [True, False])
@@ -174,69 +127,6 @@ def query_checkpoint(path: Path, *, cfg: MDDPretrainConfig, parent: Path) -> Dee
     return model
 
 
-def test_transfer_only_reads_stage_two_and_leaves_all_new_parameters_initialized(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    cfg = config()
-    dpt = MDDDPTDetector(MDDPretrainConfig(**asdict(cfg)))
-    with torch.no_grad():
-        for p in dpt.parameters():
-            p.fill_(99.)
-    stage_one = tmp_path / "stage-one.pt"
-    torch.save(dpt.state_dict(), stage_one)
-    path = tmp_path / "stage-two.pt"
-    source = query_checkpoint(path, cfg=MDDPretrainConfig(**asdict(cfg)), parent=stage_one)
-    torch.manual_seed(52)
-    fresh = DeepMDDHybridDetector(cfg)
-    load = torch.load
-    opened = []
-
-    def tracked_load(filename: Any, **kwargs: Any) -> Any:
-        opened.append(filename)
-        assert filename == path
-        return load(filename, **kwargs)
-
-    monkeypatch.setattr(torch, "load", tracked_load)
-    torch.manual_seed(52)
-    target, receipt = initialize_hybrid_from_query(path, cfg)
-    assert opened == [path]
-    assert receipt["transferred_modules"] == ["encoder", "projection", "spatial_position", "ball_query", "blocks"]
-    assert receipt["initialized_modules"] == ["decoder", "heatmap_head", "presence_head"]
-    assert receipt["discarded_modules"] == ["head"] and receipt["global_step"] == 321
-    for name in receipt["transferred_parameters"]:
-        torch.testing.assert_close(target.state_dict()[name], source.state_dict()[name], rtol=0, atol=0)
-    for name in receipt["initialized_parameters"]:
-        torch.testing.assert_close(target.state_dict()[name], fresh.state_dict()[name], rtol=0, atol=0)
-    assert set(receipt["transferred_parameters"]) | set(receipt["initialized_parameters"]) == set(target.state_dict())
-    assert all(p.requires_grad for p in target.parameters())
-
-
-@pytest.mark.parametrize("violation", ["two_channels", "historical_two_channels", "missing_channels", "contract", "heads", "missing_weight", "extra_dpt", "shape", "stage_one"])
-def test_transfer_rejects_incompatible_sources(tmp_path: Path, violation: str) -> None:
-    cfg = MDDPretrainConfig(**asdict(config()))
-    if violation in {"two_channels", "historical_two_channels"}:
-        cfg = replace(cfg, input_channels=2)
-    if violation == "heads":
-        cfg = replace(cfg, heads=4)
-    path = tmp_path / "query.pt"
-    query_checkpoint(path, cfg=cfg, parent=tmp_path / "unused-parent.pt")
-    saved = torch.load(path, weights_only=True)
-    if violation in {"historical_two_channels", "missing_channels"}:
-        saved["model_config"].pop("input_channels")
-        saved["recipe"]["model"].pop("input_channels")
-    elif violation == "contract":
-        saved["recipe"]["input_contract"]["rgb_normalization"] = "imagenet"
-    elif violation == "missing_weight":
-        del saved["state_dict"]["projection.weight"]
-    elif violation == "extra_dpt":
-        saved["state_dict"]["decoder.projections.0.0.weight"] = torch.ones(1)
-    elif violation == "shape":
-        saved["state_dict"]["projection.weight"] = torch.ones(1)
-    elif violation == "stage_one":
-        saved.update(schema="mdd_dpt_pretraining.v2", stage="heatmap_pretraining")
-    torch.save(saved, path)
-    with pytest.raises(ValueError, match="contract|mismatch|checkpoint|exactly"):
-        initialize_hybrid_from_query(path, config())
-
-
 @pytest.mark.parametrize("threshold", [0., 1., float("nan"), float("inf"), True])
 def test_presence_threshold_must_be_explicit_and_valid(threshold: float) -> None:
     with pytest.raises(ValueError, match="presence_threshold"):
@@ -257,21 +147,3 @@ def test_rejects_invalid_hybrid_logits(violation: str) -> None:
         heatmap = heatmap.long()
     with pytest.raises(ValueError, match="Hybrid"):
         MDDHybridAdapter(config(), presence_threshold=.5).decode_output(MDDHybridOutput(heatmap, presence))
-
-
-def test_hybrid_config_is_explicit_and_separate_from_pretraining(tmp_path: Path) -> None:
-    shipped = PROJECT_ROOT / "src/tasks/ball_detection/configs/model/mdd_hybrid.yaml"
-    cfg = MDDHybridConfig.load(shipped)
-    assert cfg.input_channels == 5 and cfg.frames == 32
-    with pytest.raises(ValueError):
-        replace(cfg, input_channels=2)
-    with pytest.raises(ValueError):
-        replace(cfg, decoder_channels=1)
-    with pytest.raises(ValueError, match="explicit"):
-        DeepMDDHybridDetector(cast(Any, MDDPretrainConfig(**asdict(cfg))))
-    raw = dict(name="mdd_hybrid", **asdict(cfg))
-    del raw["input_channels"]
-    path = tmp_path / "missing.yaml"
-    path.write_text(yaml.safe_dump(raw))
-    with pytest.raises(ValueError, match="every field"):
-        MDDHybridConfig.load(path)

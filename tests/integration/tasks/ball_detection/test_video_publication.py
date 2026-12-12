@@ -1,4 +1,4 @@
-"""Original v3 -> immutable native images/teachers -> active-ball learning windows."""
+"""Publication preserves original v3 annotations, teachers and native images."""
 
 from __future__ import annotations
 
@@ -12,7 +12,6 @@ import av
 import cv2
 import numpy as np
 import pytest
-from torch.utils.data import DataLoader, Subset
 
 from src.tasks.ball_detection.annotation.video import read_annotation, write_annotation
 from src.tasks.ball_detection.data.annotation_states import annotation_states
@@ -20,10 +19,6 @@ from src.tasks.ball_detection.data.store import POINT_KIND_CODES, BallFrameStore
 from src.tasks.ball_detection.data.supervision import (
     OBSERVED_ONLY,
     resolve_frame_supervision,
-)
-from src.tasks.ball_detection.data.windows.active_ball import (
-    ActiveBallWindowDataset,
-    collate_active_ball_windows,
 )
 from src.tasks.ball_detection.generate_dataset.frame_store.publishing.contracts import (
     BallPublicationPolicy,
@@ -171,34 +166,28 @@ def test_publication_preserves_base_bytes_rows_and_sealed_review_masks(
         ("cam2", 3): (None, False, False, False, False, False),
         ("cam2", 4): (None, False, True, False, False, True),
     }
-    dataset = ActiveBallWindowDataset(store, split="val", window_length=2, stride=2)
-    assert len(dataset) == 5  # Two cam0 clips and three windows covering all of cam2.
+    assert store.target_semantics == "active_ball"
+    assert store.teacher_masks is not None
     seen = set()
-    for sample in dataset:
-        assert sample["target_semantics"] == "active_ball"
-        camera = sample["camera_id"]
-        for i, frame_index in enumerate(sample["frame_indices"].tolist()):
-            seen.add((camera, frame_index))
-            xy, position, heatmap, observed, estimated, negative = expected[
-                camera, frame_index
-            ]
-            assert bool(sample["position_valid"][i]) == position
-            assert bool(sample["heatmap_valid"][i]) == heatmap
-            assert bool(sample["direct_observation"][i]) == observed
-            assert bool(sample["estimated"][i]) == estimated
-            assert bool(sample["active_ball_negative"][i]) == negative
-            assert sample["position_weight"][i].item() == float(position)
-            assert sample["heatmap_weight"][i].item() == float(heatmap)
+    for clip in store.clips:
+        annotation = store.video_annotations[clip.clip_id]
+        camera = annotation.source.camera_id
+        for row, saved in zip(store.clip_rows(clip), annotation.frames, strict=True):
+            key = (camera, saved.frame_index)
+            seen.add(key)
+            xy, position, heatmap, observed, estimated, negative = expected[key]
+            assert bool(store.teacher_masks.coordinate[row]) == position
+            assert bool(store.teacher_masks.heatmap[row]) == heatmap
             if xy is not None:
-                np.testing.assert_array_equal(sample["xy"][i].numpy(), xy)
-                width, height = sample["source_size"].tolist()
-                np.testing.assert_allclose(
-                    sample["uv"][i].numpy(), np.asarray(xy) / (width - 1, height - 1)
-                )
-            original = native[camera][frame_index]
-            assert sample["pts"][i].item() * Fraction(
-                sample["time_base"]
-            ) == original.pts * Fraction(original.time_base)
+                assert saved.position is not None
+                np.testing.assert_array_equal(store.instances_of(int(row)).xy[0], xy)
+                assert (saved.position.provenance.kind == "observed") == observed
+                assert (saved.position.provenance.kind != "observed") == estimated
+            else:
+                assert saved.position is None
+                assert (store.teacher_masks.heatmap[row] == 1) == negative
+            original = native[camera][saved.frame_index]
+            assert int(store.frames["pts"][row]) * Fraction(clip.time_base) == original.pts * Fraction(original.time_base)
             ok, jpeg = cv2.imencode(
                 ".jpg",
                 original.to_ndarray(format="bgr24"),
@@ -207,31 +196,12 @@ def test_publication_preserves_base_bytes_rows_and_sealed_review_masks(
             assert ok
             decoded = cv2.imdecode(jpeg, cv2.IMREAD_COLOR)
             assert decoded is not None
-            expected_rgb = decoded[..., ::-1].transpose(2, 0, 1)
-            np.testing.assert_array_equal(sample["rgb"][i].numpy(), expected_rgb)
+            np.testing.assert_array_equal(store.read_bgr(int(row)), decoded)
     assert seen == set(expected)
-    # Real DataLoader batching must retain estimated teachers and null provenance.
-    batch = next(
-        iter(
-            DataLoader(
-                Subset(dataset, [0, 1]),
-                batch_size=2,
-                collate_fn=collate_active_ball_windows,
-            )
-        )
-    )
-    assert batch["position_valid"].tolist() == [[True, True], [False, False]]
-    assert batch["heatmap_valid"].tolist() == [[True, True], [False, True]]
-    assert batch["position_weight"].tolist() == [[1.0, 1.0], [0.0, 0.0]]
-    assert batch["position_provenance"][1] == (None, None)
-    with pytest.raises(ValueError, match="native shape"):
-        collate_active_ball_windows([dataset[0], dataset[-1]])
-    with pytest.raises(ValueError, match="target_semantics"):
-        collate_active_ball_windows([dict(dataset[0], target_semantics="all_balls")])
-    first_sample = dataset[0]
-    assert first_sample["position_provenance"][1] == {
-        "kind": "estimated",
-        "support_frames": [1, 3],
+    position = store.video_annotations[store.clips[0].clip_id].frames[1].position
+    assert position is not None
+    assert position.provenance.model_dump(mode="json") == {
+        "kind": "estimated", "support_frames": [1, 3],
     }
     estimated_clip = store.clips[0]
     assert store.instances_of(store.row_of(estimated_clip, 1)).point_kind.tolist() == [
@@ -243,26 +213,21 @@ def test_publication_preserves_base_bytes_rows_and_sealed_review_masks(
             for f in annotation.frames
         )
 
-    # Incompatible readers must fail explicitly, including the old window gate.
+    # Observed-only supervision must reject the published teacher contract.
     with pytest.raises(ValueError, match="target_semantics"):
         resolve_frame_supervision(store, OBSERVED_ONLY)
     with pytest.raises(ValueError, match="target_semantics"):
         annotation_states(store, store.clips[0])
-    with pytest.raises(ValueError, match="target_semantics"):
-        ActiveBallWindowDataset(
-            store, split="val", window_length=2, target_semantics="all_balls"
-        )
-    # The published learning reader does not depend on live annotation files.
+    # The snapshot embeds the original annotations.
     for saved in (*initial.annotations, *request.annotations):
         layout.artifact_path(saved.annotation).unlink()
     reopened = BallFrameStore(store.directory)
-    standalone = ActiveBallWindowDataset(reopened, split="val", window_length=2)
-    assert standalone[0]["estimated"].tolist() == [False, True]
+    assert reopened.video_annotations == store.video_annotations
     image_path = reopened.image_path(reopened.clips[0])
     payload = image_path.read_bytes()
     image_path.write_bytes(payload[:-1] + bytes([payload[-1] ^ 1]))
-    with pytest.raises(ValueError, match="changed during dataset use"):
-        standalone[0]
+    with pytest.raises(ValueError, match="hash changed|size changed"):
+        load_snapshot(layout, receipt.snapshot)
     submit.assert_not_called()
     register.assert_not_called()
 
@@ -422,7 +387,7 @@ def test_video_publication_refuses_incomplete_mismatched_and_repeated_teachers(
 
 
 @pytest.mark.parametrize("violation", ["mask", "timeline", "weights", "recording"])
-def test_active_ball_reader_rejects_contradictory_snapshot_contract(
+def test_store_rejects_contradictory_published_teacher_contract(
     tmp_path: Path, violation: str
 ) -> None:
     env, request, base = incremental_case(tmp_path)

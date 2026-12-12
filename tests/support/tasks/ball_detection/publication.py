@@ -1,9 +1,8 @@
-"""Synthetic published teachers and fixed holdouts for learning tests."""
+"""Synthetic annotation and publication fixtures."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Literal
 
@@ -11,17 +10,6 @@ from src.tasks.ball_detection.annotation.review.contracts import (
     BallEdits,
     BallObservation,
 )
-from src.tasks.ball_detection.data.store import BallFrameStore
-from src.tasks.ball_detection.data.windows.intervals import PlayIntervalConfig
-from src.tasks.ball_detection.data.windows.learning.contracts import (
-    HoldoutWindows,
-    WindowPolicy,
-)
-from src.tasks.ball_detection.data.windows.manifest import (
-    build_coordinate_manifest,
-    clip_semantic_digest,
-)
-from src.tasks.ball_detection.data.windows.temporal import TemporalSamplingConfig
 from src.tasks.ball_detection.generate_dataset.frame_store.publishing.contracts import (
     BallPublicationPolicy,
     LegacySourceGroup,
@@ -34,12 +22,8 @@ from src.tasks.ball_detection.generate_dataset.frame_store.publishing.publisher 
 from src.tasks.ball_detection.generate_dataset.frame_store.publishing.snapshot import (
     freeze_legacy_store,
 )
-from src.tasks.base.annotation.artifacts import (
-    write_asset,
-)
 from src.tasks.base.annotation.contracts import (
     ArtifactRef,
-    canonical_bytes,
     content_digest,
 )
 from src.tasks.base.annotation.paths import AnnotationLayout
@@ -76,25 +60,10 @@ def publish(tmp_path: Path, *, absent: bool = False, frame_count: int = 34, setu
                 env.replace(i, image, presence="absent" if absent else "present", observations=() if absent else (visible,))
                 for i in page_indices)))
         adopted = env.adapter.prepare_adoption(env.layout, env.context, env.manifest, env.head(),
-            (env.telemetry(tuple(images)),), reason="synthetic learning-input test")
+            (env.telemetry(tuple(images)),), reason="synthetic publication test")
         env.store.seal(env.head(), adopted, env.adapter)
         adoptions.append(adopted)
         environments.append(env)
     env = environments[0]
     publication = BallPublisher(layout).publish(PublishRequest(plan=env.plan_ref, product="frames", adoptions=tuple(sorted(adoptions, key=lambda ref: ref.digest))))
     return env, publication, base
-
-
-def policy() -> WindowPolicy:
-    return WindowPolicy(**asdict(PlayIntervalConfig()), frame_steps=(1,))
-
-
-def holdout(layout: AnnotationLayout, snapshot: ArtifactRef, *, split: str = "validation") -> HoldoutWindows:
-    store = BallFrameStore(layout.repository / "data/ball_detection/base")
-    val = store.clip_by_id("val/clip")
-    raw = build_coordinate_manifest(store, PlayIntervalConfig(), TemporalSamplingConfig((1,)), input_kind="mdd_only",
-        common_reference=dict(clip_ids=[val.clip_id], clip_semantic_sha256={val.clip_id: clip_semantic_digest(store, val)}))
-    manifest = write_asset(layout, layout.path("models", f"fixed-{split}-windows.json"), canonical_bytes(raw) + b"\n")
-    return HoldoutWindows(snapshot=snapshot, manifest=manifest, split=split)
-
-

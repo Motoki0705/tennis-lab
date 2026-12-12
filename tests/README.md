@@ -31,10 +31,9 @@ MDD専用loopはepoch/pack更新境界を使う。GAN切替前後、freeze解除
 独立したaugmentation engine/worker内部の乱数状態、任意のepoch途中、GPU数値一致はこの契約の保証範囲に含めない。
 head欠落、同shapeの設定/閾値変更、optimizer・乱数・データ位置の復元漏れは故障注入で検出する。
 
-Ballの専用loop adapterは`integration/tasks/ball_detection/lifecycle_contracts.py`に置く。
-固定長MDDのCLI代表例は`e2e/ball_detection/test_mdd_training_cli.py`で入口ごとに実行する。
-旧2chの復元と次更新、段階間の転送・固定validation・stress・累積snapshotの契約は
-`integration/tasks/ball_detection/test_{mdd_pretraining,mdd_posttraining,full_model_training,hybrid_training}.py`に置く。
+Ballの長系列loop adapterは `integration/tasks/ball_detection/lifecycle_contracts.py` に置く。
+DPTとqueryの逐次更新、encoder転送、評価集合の一致は
+`test_sequential_temporal_training.py` と `test_temporal_heatmap_training.py` で確認する。
 削除・移動するときは[削除・統合・配置変更](#削除統合配置変更)の対応表と実測を残す。
 
 ## テスト作成方針

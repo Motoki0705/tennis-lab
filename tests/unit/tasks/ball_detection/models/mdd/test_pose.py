@@ -9,7 +9,6 @@ from src.tasks.ball_detection.models.mdd.token_encoder import (
     MDDTokenEncoder,
     SpatialReduction,
 )
-from src.tasks.ball_detection.training.coordinates.objective import coordinate_loss
 
 
 @pytest.mark.parametrize("method,pool,readout", list(product(
@@ -31,7 +30,7 @@ def test_every_ablation_has_finite_masked_gradients(method: str, pool: str, read
     supervision = torch.ones(1, 32, dtype=torch.bool)
     supervision[:, 8:16] = False
     target[:, 8:16] = float("nan")
-    loss = coordinate_loss(prediction, target, supervision)
+    loss = torch.nn.functional.smooth_l1_loss(prediction[supervision], target[supervision])
     loss.backward()
     assert prediction.shape == (1, 32, 2)
     assert torch.isfinite(loss)

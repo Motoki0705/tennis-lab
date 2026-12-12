@@ -248,8 +248,6 @@ def configure(layout: AnnotationLayout, data: Configuration) -> ArtifactRef:
 
         require_supported(plan)
         required.update(("review", "publish_ball"))
-        if plan.tasks[0].learning is not None:
-            required.update(("train_ball", "evaluate_ball"))
     scope = _scope(layout, plan, data.budget)
     validate_runtime(layout, data.runtime, plan, scope.roots)
     declared = {stage.stage: stage for stage in plan.resources.stages}
@@ -261,8 +259,6 @@ def configure(layout: AnnotationLayout, data: Configuration) -> ArtifactRef:
             )
         if stage == "infer_player" and declared[stage].kind != "gpu":
             raise ValueError("infer_player requires an explicit shared GPU reservation")
-        if stage in {"train_ball", "evaluate_ball"} and declared[stage].kind != "gpu":
-            raise ValueError("learning stages require explicit shared GPU reservations")
     for cost in data.runtime.costs:
         if (
             cost.pss_bytes > scope.limits.total_pss_bytes

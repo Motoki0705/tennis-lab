@@ -20,12 +20,11 @@ from src.tasks.ball_detection.evaluation.temporal_heatmap_metrics import (
     metrics_report,
 )
 from src.tasks.ball_detection.model_io.mdd_heatmap import (
-    HeatmapModel,
     MDDHeatmapAdapter,
     heatmap_model_kind,
 )
 from src.tasks.ball_detection.model_io.mdd_query import MDDQueryInput
-from src.tasks.ball_detection.models.mdd import MDDHeatmapConfig
+from src.tasks.ball_detection.models.mdd import MDDDPTDetector, MDDHeatmapConfig
 from src.tasks.ball_detection.training.runtime.compilation import (
     coordinate_compile_scope,
 )
@@ -41,9 +40,9 @@ from src.utils.data.heatmaps import heatmaps_to_argmax, refine_peaks_log_parabol
 EVALUATION_SCHEMA = "ball_temporal_heatmap_evaluation.v1"
 
 
-def collect_predictions(model: HeatmapModel, dataset: FrozenBallWindowDataset, *, runtime: CoordinateRuntime,
+def collect_predictions(model: MDDDPTDetector, dataset: FrozenBallWindowDataset, *, runtime: CoordinateRuntime,
                         device: torch.device) -> list[dict[str, Any]]:
-    if (not dataset.all_frames or dataset.manifest["mode"] != "evaluation"
+    if (dataset.manifest["mode"] != "evaluation"
             or dataset.window_length != model.config.frames):
         raise ValueError("Evaluation requires an owner manifest at the saved model T")
     if not isinstance(model.config, MDDHeatmapConfig):
@@ -98,7 +97,7 @@ def collect_predictions(model: HeatmapModel, dataset: FrozenBallWindowDataset, *
 
 
 def evaluate_temporal_heatmap(
-    model: HeatmapModel, manifest: Path, *, split: str, runtime: CoordinateRuntime, device: torch.device,
+    model: MDDDPTDetector, manifest: Path, *, split: str, runtime: CoordinateRuntime, device: torch.device,
     artifact_sha256: str, distance_px: float, calibration_report: dict[str, Any] | None = None,
     output: Path | None = None,
 ) -> dict[str, Any]:
@@ -107,7 +106,7 @@ def evaluate_temporal_heatmap(
     if split not in {"val", "test"} or split == "test" and calibration_report is None:
         raise ValueError("Use validation for calibration; test requires its saved validation report")
     started = time.perf_counter()
-    dataset = FrozenBallWindowDataset(manifest, split=split, requires_pose=False, jpeg_decoder=runtime.jpeg_decoder)
+    dataset = FrozenBallWindowDataset(manifest, split=split, jpeg_decoder=runtime.jpeg_decoder)
     records = collect_predictions(model, dataset, runtime=runtime, device=device)
     identities = temporal_metrics.prediction_identities(records)
     expected = dataset.manifest["summaries"][split]
