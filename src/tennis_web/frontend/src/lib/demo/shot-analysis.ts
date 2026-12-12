@@ -257,7 +257,7 @@ export interface DemoShotAnalysis {
  * unknown or as centre volleys in `points`, as the real classifier does, so the
  * point list and the analysis agree on every shot.
  */
-export function buildDemoShotAnalysis(seed: number, generation: string, points: Point[], playerIds: readonly string[]): DemoShotAnalysis {
+export function buildDemoShotAnalysis(seed: number, generation: string, points: Point[], playerIds: readonly string[], source: ShotPage["source"]): DemoShotAnalysis {
   const rng = createRng(seed ^ 0x5a17_c0de);
   // Streams of their own, so the shots drawn before uncertain contacts and unresolved ends existed stay the same.
   const contactRng = createRng(seed ^ 0x0c0f_fee5);
@@ -338,7 +338,7 @@ export function buildDemoShotAnalysis(seed: number, generation: string, points: 
   }
   return {
     page: {
-      generation,
+      generation, source,
       zoneVersion: CONTACT_ZONE_VERSION,
       shots: rows,
       total: rows.length,

@@ -13,8 +13,8 @@ export async function generateMetadata({ params }: PageProps<"/matches/[matchId]
   return { title: `${match.title} ポイントと映像` };
 }
 
-export default function PointsPage({ params }: PageProps<"/matches/[matchId]/points">) {
-  return renderMatch(params, "points", (match) => (
+export default function PointsPage(route: PageProps<"/matches/[matchId]/points">) {
+  return renderMatch(route, "points", (match) => (
     <div className="flex flex-col gap-6">
       <div>
         <h2 className="text-lg font-semibold">ポイントを1つずつ見る</h2>

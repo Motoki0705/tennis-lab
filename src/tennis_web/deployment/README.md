@@ -152,6 +152,8 @@ docker exec -i "$TENNIS_WEB_DB_CONTAINER" psql -X -v ON_ERROR_STOP=1 \
 
 ## 試合の全セルの照合
 
+同じ DB に strict と最善推定がある場合は、照合する集計の `statistics.json` があるディレクトリを `OUT` に指定します。`verify_match` は帳票の `estimation_mode` を使って DB の世代を選び、入力を読み直し、試合詳細と各分析の全ページを取得します。別モードへの切り替えや世代の不一致を検出すると照合を停止します。`estimation_mode` を持たない v19 の帳票は strict として扱います。
+
 ローカル API の環境変数、`TENNIS_WEB_C16_DIR`、構築時の `OUT` と `MATCH_DIRECTORY` を指定します。対象試合を閲覧できる承認済みアカウントの `ACCOUNT_ID` と、同アカウントの有効な `SESSION_ID` を使います。管理ロールで `tennis_web.sessions` と `tennis_web.accounts` を `google_sub` で結合して、`sessions.id` を確認できます。点をクリップ ID で照合するため、対象試合のメディア同意が記録されたアカウントを使います。
 
 FastAPI のテストクライアントで、種類別・エリア別を含む全指標セル、点ごとの勝者・スコア・終了原因と根拠、失点内訳を `metrics generate` の出力と比較します。ショット API のページングと条件を照合し、返せた軌道と欠測理由を数えます。勝者と終了原因は固定入力から得た sequence 評価の参照とも照合します。位置の検証は集計結果と同じディレクトリの `positioning.json` を読み、`/positions` の全ページの世代、行、欠測理由を保存済みデータと比較します。

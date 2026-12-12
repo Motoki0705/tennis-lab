@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { MatchLink } from "@/components/match/match-link";
 
 import { SideChip } from "@/components/match/side-chip";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -15,7 +15,7 @@ function PointDot({ matchId, point }: { matchId: string; point: Point }) {
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <Link
+        <MatchLink
           href={`/matches/${matchId}/points?point=${point.id}`}
           prefetch={false}
           aria-label={`ポイント${point.index}: ${label}`}
@@ -35,7 +35,7 @@ function PointDot({ matchId, point }: { matchId: string; point: Point }) {
                 : undefined
             }
           />
-        </Link>
+        </MatchLink>
       </TooltipTrigger>
       <TooltipContent>
         <p className="font-medium">ポイント {point.index}</p>

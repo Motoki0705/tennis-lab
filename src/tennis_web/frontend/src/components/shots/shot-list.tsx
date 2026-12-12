@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { MatchLink } from "@/components/match/match-link";
 import { useState } from "react";
 import { Film } from "lucide-react";
 
@@ -84,14 +84,14 @@ export function ShotList({
                 </span>
               </button>
               {href ? (
-                <Link
+                <MatchLink
                   href={href}
                   className="flex items-center gap-1 border-l px-3 text-xs font-medium text-primary hover:bg-muted/60"
                   aria-label={`ポイント${point}の映像を見る`}
                 >
                   <Film className="size-3.5" aria-hidden />
                   <span className="hidden sm:inline">映像</span>
-                </Link>
+                </MatchLink>
               ) : (
                 <span className="flex items-center border-l px-3 text-[11px] text-muted-foreground" title="保存済みのポイントに結び付いていません">
                   —

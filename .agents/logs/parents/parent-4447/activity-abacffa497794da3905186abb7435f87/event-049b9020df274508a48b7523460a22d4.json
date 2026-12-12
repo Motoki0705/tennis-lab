@@ -1,0 +1,70 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "72ac81a82bfbcdc49b798e5bb2107ac2135ed3d408368530203e7056f724b55e",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/4447"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "8622467e2db2422b9fb9833ff59d1d4b",
+          "instruction": "Execute parent.merge-continue",
+          "operation": "resume",
+          "summary": "parent.merge-continue",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/4447"
+        }
+      ],
+      "reason": "2回目（03:04）も同じ原因で停止した。レビュー作業コピーの `git worktree add` が負荷の高い時間帯（load average 約7〜8）に `GIT_TIMEOUT=60` 秒を超え、作成途中の `pr-4465` が残った。親が残骸を `git worktree unlock` と `remove -f -f` で除去済み。\n負荷が下がるのを待った（04:25 時点で load average 1.7／2.9／5.1）。PR #4465 の HEAD a9041bbe6ff8885a6345ea8070438cab863221ff は変わっていない。同じ round のレビューを再試行する。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "6f0b459ddd4b496b9e92ffc3b64fae6e",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.merge-continue; artifact=operation judgement; content_sha256=9c45eb6dd22fa724d653035b0b96261141f5d563c29f9dfd766cb36ea0385917; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "049b9020df274508a48b7523460a22d4",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "abacffa497794da3905186abb7435f87",
+      "delegation": null,
+      "issue": null,
+      "parent": 4447,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-12T19:26:03.201190+00:00"
+      },
+      "recorded_at": "2026-12-12T19:26:03.201208+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

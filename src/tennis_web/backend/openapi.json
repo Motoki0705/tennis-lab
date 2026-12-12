@@ -144,6 +144,41 @@
         "title": "CourtPoint",
         "type": "object"
       },
+      "EstimationMode": {
+        "enum": [
+          "best_estimate",
+          "strict"
+        ],
+        "title": "EstimationMode",
+        "type": "string"
+      },
+      "EstimationSource": {
+        "additionalProperties": false,
+        "properties": {
+          "estimationMode": {
+            "$ref": "#/components/schemas/EstimationMode"
+          },
+          "fallbackReason": {
+            "anyOf": [
+              {
+                "const": "best_estimate_unavailable",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set only when the requested best estimate was absent and strict was served.",
+            "title": "Fallbackreason"
+          }
+        },
+        "required": [
+          "estimationMode",
+          "fallbackReason"
+        ],
+        "title": "EstimationSource",
+        "type": "object"
+      },
       "Game": {
         "additionalProperties": false,
         "properties": {
@@ -539,6 +574,10 @@
       "MatchDetail": {
         "additionalProperties": false,
         "properties": {
+          "bestEstimateAvailable": {
+            "title": "Bestestimateavailable",
+            "type": "boolean"
+          },
           "coverage": {
             "$ref": "#/components/schemas/MatchCoverage"
           },
@@ -690,6 +729,7 @@
           "source",
           "metricsStatus",
           "isDemo",
+          "bestEstimateAvailable",
           "metricDefinitions",
           "metrics",
           "insights",
@@ -891,6 +931,23 @@
             ],
             "title": "Definitionversion"
           },
+          "estimationMode": {
+            "$ref": "#/components/schemas/EstimationMode",
+            "default": "strict"
+          },
+          "fallbackReason": {
+            "anyOf": [
+              {
+                "const": "best_estimate_unavailable",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set only when the requested best estimate was absent and strict was served.",
+            "title": "Fallbackreason"
+          },
           "generatedAt": {
             "format": "date-time",
             "title": "Generatedat",
@@ -935,6 +992,8 @@
           }
         },
         "required": [
+          "estimationMode",
+          "fallbackReason",
           "inputPolicy",
           "release",
           "manifestSha256",
@@ -1262,6 +1321,11 @@
             "title": "Estimatekind",
             "type": "string"
           },
+          "estimatedInputCount": {
+            "minimum": 0.0,
+            "title": "Estimatedinputcount",
+            "type": "integer"
+          },
           "excludedByReason": {
             "additionalProperties": {
               "type": "integer"
@@ -1357,7 +1421,10 @@
           "winnerSource": {
             "anyOf": [
               {
-                "const": "projects_json",
+                "enum": [
+                  "projects_json",
+                  "match_sequence"
+                ],
                 "type": "string"
               },
               {
@@ -1381,6 +1448,7 @@
           "unknownCount",
           "unknownByReason",
           "excludedByReason",
+          "estimatedInputCount",
           "winnerSource",
           "strictValue",
           "practical"
@@ -1831,6 +1899,172 @@
         "title": "Point",
         "type": "object"
       },
+      "PointDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "durationSec": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Durationsec"
+          },
+          "gameIndex": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gameindex"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "index": {
+            "title": "Index",
+            "type": "integer"
+          },
+          "media": {
+            "$ref": "#/components/schemas/PointMedia"
+          },
+          "rallyLength": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rallylength"
+          },
+          "scoreAfter": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PointScore"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "scoreBefore": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PointScore"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "server": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PointServer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "shots": {
+            "items": {
+              "$ref": "#/components/schemas/Shot"
+            },
+            "title": "Shots",
+            "type": "array"
+          },
+          "source": {
+            "$ref": "#/components/schemas/EstimationSource"
+          },
+          "terminalCause": {
+            "enum": [
+              "winner",
+              "unreturned",
+              "net_error",
+              "out_long",
+              "out_wide",
+              "out_both",
+              "double_fault",
+              "other",
+              "unknown"
+            ],
+            "title": "Terminalcause",
+            "type": "string"
+          },
+          "terminalCauseEvidence": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TerminalCauseEvidence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "terminalCauseHoldReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Terminalcauseholdreason"
+          },
+          "winner": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PointWinner"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "winnerHoldReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Winnerholdreason"
+          }
+        },
+        "required": [
+          "id",
+          "index",
+          "gameIndex",
+          "scoreBefore",
+          "scoreAfter",
+          "server",
+          "winner",
+          "winnerHoldReason",
+          "terminalCause",
+          "terminalCauseEvidence",
+          "terminalCauseHoldReason",
+          "rallyLength",
+          "durationSec",
+          "media",
+          "shots",
+          "source"
+        ],
+        "title": "PointDetail",
+        "type": "object"
+      },
       "PointEnding": {
         "additionalProperties": false,
         "properties": {
@@ -1852,6 +2086,9 @@
           "confirmedLost": {
             "$ref": "#/components/schemas/LostCounts"
           },
+          "estimatedInputCount": {
+            "$ref": "#/components/schemas/SideCounts"
+          },
           "lost": {
             "$ref": "#/components/schemas/LostCounts"
           },
@@ -1862,6 +2099,7 @@
         "required": [
           "cause",
           "lost",
+          "estimatedInputCount",
           "confirmedLost",
           "practical"
         ],
@@ -1942,6 +2180,9 @@
             ],
             "title": "Expiresat"
           },
+          "source": {
+            "$ref": "#/components/schemas/EstimationSource"
+          },
           "url": {
             "anyOf": [
               {
@@ -1961,6 +2202,7 @@
         "required": [
           "videoAvailable",
           "clipId",
+          "source",
           "url",
           "expiresAt"
         ],
@@ -2343,6 +2585,9 @@
             "title": "Positions",
             "type": "array"
           },
+          "source": {
+            "$ref": "#/components/schemas/EstimationSource"
+          },
           "total": {
             "title": "Total",
             "type": "integer"
@@ -2364,6 +2609,7 @@
           }
         },
         "required": [
+          "source",
           "generation",
           "coordinateSystem",
           "unavailableReason",
@@ -2952,9 +3198,13 @@
             },
             "title": "Serves",
             "type": "array"
+          },
+          "source": {
+            "$ref": "#/components/schemas/EstimationSource"
           }
         },
         "required": [
+          "source",
           "matchId",
           "generation",
           "serves",
@@ -3658,7 +3908,10 @@
           "scoreSource": {
             "anyOf": [
               {
-                "const": "projects_json",
+                "enum": [
+                  "projects_json",
+                  "match_sequence"
+                ],
                 "type": "string"
               },
               {
@@ -4470,6 +4723,9 @@
             "title": "Shots",
             "type": "array"
           },
+          "source": {
+            "$ref": "#/components/schemas/EstimationSource"
+          },
           "total": {
             "title": "Total",
             "type": "integer"
@@ -4484,6 +4740,7 @@
           }
         },
         "required": [
+          "source",
           "generation",
           "zoneVersion",
           "shots",
@@ -5238,6 +5495,15 @@
             }
           },
           {
+            "in": "query",
+            "name": "estimationMode",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/EstimationMode",
+              "default": "best_estimate"
+            }
+          },
+          {
             "description": "Select the data needed by one screen. The default returns the complete match.",
             "in": "query",
             "name": "view",
@@ -5361,6 +5627,15 @@
               "title": "Point Id",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "estimationMode",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/EstimationMode",
+              "default": "best_estimate"
+            }
           }
         ],
         "responses": {
@@ -5368,7 +5643,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Point"
+                  "$ref": "#/components/schemas/PointDetail"
                 }
               }
             },
@@ -5475,6 +5750,15 @@
               "title": "Point Id",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "estimationMode",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/EstimationMode",
+              "default": "best_estimate"
+            }
           }
         ],
         "responses": {
@@ -5579,6 +5863,15 @@
             "schema": {
               "title": "Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "estimationMode",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/EstimationMode",
+              "default": "best_estimate"
             }
           },
           {
@@ -5801,6 +6094,15 @@
               "title": "Id",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "estimationMode",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/EstimationMode",
+              "default": "best_estimate"
+            }
           }
         ],
         "responses": {
@@ -5905,6 +6207,15 @@
             "schema": {
               "title": "Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "estimationMode",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/EstimationMode",
+              "default": "best_estimate"
             }
           },
           {
@@ -6115,6 +6426,15 @@
             "schema": {
               "title": "Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "estimationMode",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/EstimationMode",
+              "default": "best_estimate"
             }
           }
         ],

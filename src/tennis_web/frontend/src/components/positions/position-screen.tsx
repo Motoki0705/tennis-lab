@@ -1,11 +1,13 @@
 "use client";
 
+import { useMatchHref } from "@/components/match/match-link";
 import { reasonLabel } from "@/lib/contract/statistics-copy";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { Segmented } from "@/components/controls/segmented";
 import { SideChip } from "@/components/match/side-chip";
+import { EstimateMark } from "@/components/metrics/metric-value";
 import { PositionView } from "@/components/viz3d/position-view";
 import { playerSubject, subjectPlayer, type MetricSubject } from "@/lib/contract/metric-subject";
 import type { PositionZoneGroup, PositionZoneSubject } from "@/lib/contract/position-analysis";
@@ -32,6 +34,7 @@ export function PositionScreen({ matchId, views, zoneTable, sideLabels, players 
   const [phase, setPhase] = useState<PositionPhase>("serve_contact");
   const [subject, setSubject] = useState<"all" | MetricSubject>("all");
   const router = useRouter();
+  const matchHref = useMatchHref();
   const { samples, missing, outcomeMissing } = views[subject][phase];
   const options = [
     { id: "all", label: "両ペア" },
@@ -63,7 +66,7 @@ export function PositionScreen({ matchId, views, zoneTable, sideLabels, players 
           groups={GROUPS}
           missing={missing}
           sideLabels={sideLabels}
-          onOpenPoint={(pointId) => router.push(`${matchPath(matchId, "points")}?point=${encodeURIComponent(pointId)}`)}
+          onOpenPoint={(pointId) => router.push(matchHref(`${matchPath(matchId, "points")}?point=${encodeURIComponent(pointId)}`))}
         />
         {outcomeMissing.length > 0 && (
           <details className="text-xs text-muted-foreground">
@@ -107,8 +110,8 @@ function ZoneShares({ group, label }: { group: PositionZoneSubject; label: strin
           {POSITION_ZONES.map((zone) => (
             <tr key={zone} className="border-t">
               <th scope="row" className="py-2.5 pr-2 text-xs font-medium sm:text-sm">{POSITION_ZONE_LABEL[zone]}</th>
-              <td className="px-2 py-2.5 text-right font-semibold tabular-nums"><ZoneValue value={won.shares[zone]} /></td>
-              <td className="py-2.5 text-right font-semibold tabular-nums"><ZoneValue value={lost.shares[zone]} /></td>
+              <td className="px-2 py-2.5 text-right font-semibold tabular-nums"><ZoneValue {...won.shares[zone]} /></td>
+              <td className="py-2.5 text-right font-semibold tabular-nums"><ZoneValue {...lost.shares[zone]} /></td>
             </tr>
           ))}
         </tbody>
@@ -122,11 +125,15 @@ function ZoneShares({ group, label }: { group: PositionZoneSubject; label: strin
   );
 }
 
-function ZoneValue({ value }: { value: MetricValue }) {
-  if (value.kind === "unavailable") {
-    return <span className="font-normal text-muted-foreground"><span aria-hidden>—</span><span className="sr-only">算出できません</span></span>;
-  }
-  return metricText(value, "ratio");
+function ZoneValue({ value, estimatedInputCount }: { value: MetricValue; estimatedInputCount: number }) {
+  return (
+    <>
+      {value.kind === "unavailable"
+        ? <span className="font-normal text-muted-foreground"><span aria-hidden>—</span><span className="sr-only">算出できません</span></span>
+        : metricText(value, "ratio")}
+      <EstimateMark count={estimatedInputCount} />
+    </>
+  );
 }
 
 function ZonePopulation({ label, group }: { label: string; group: PositionZoneGroup }) {

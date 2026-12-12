@@ -43,6 +43,7 @@ from src.tennis_scene.analytics.identity.pairs import (
     resolve_teams,
     sidecar_identity_spans,
     stable_court_spans,
+    strict_identity_evidence,
 )
 from src.tennis_scene.analytics.identity.serve_merge import ServeView, merge_serve_views
 from src.tennis_scene.analytics.identity.serves import (
@@ -80,6 +81,7 @@ class _Clip:
     events: dict[int, list[RowMapping]]
     points: list[RowMapping]
     outside_events: tuple[RowMapping, ...] = ()
+    linked_serve_frames: frozenset[int] = frozenset()
 
 
 def _native_identity_source(
@@ -541,6 +543,14 @@ def _write_attempts(
 
 def _mapping_rows(clip: _Clip) -> Records:
     row = clip.row
+    # The hitter candidates retain depth but not lateral position. Keep the
+    # measured roots at serve frames so a reader can identify the diagonal.
+    serves = {
+        event["frame"] for events in clip.events.values() for event in events
+        if event["subtype"] in SERVE_SUBTYPES
+    } | clip.linked_serve_frames
+    valid = clip.scene.player_valid
+    assert valid is not None
     return [
         {
             "clip_id": row["id"],
@@ -555,7 +565,14 @@ def _mapping_rows(clip: _Clip) -> Records:
             if item.global_id is not None
             else "unresolved",
             "source_sha256": clip.source["links_sha256"],
-            "evidence_json": {**clip.source, **item.evidence},
+            "evidence_json": {
+                **clip.source, **item.evidence,
+                "serve_root_xy_m": {
+                    str(frame): clip.scene.player_position[item.local_index, frame, :2].tolist()
+                    for frame in sorted(serves)
+                    if item.start <= frame < item.end and valid[item.local_index, frame]
+                },
+            },
         }
         for item in clip.identities
     ]
@@ -624,6 +641,25 @@ def _pair_rows(
     return records
 
 
+def _refresh_serve_positions(connection: Connection, old_maps: list[RowMapping], desired: Records) -> bool:
+    """Keep map and pair IDs when reprocessing changes only the supplemental coordinates."""
+    if len(old_maps) != len(desired):
+        return False
+    changed = []
+    for old, new in zip(old_maps, desired, strict=True):
+        if any(old[key] != value for key, value in new.items() if key != "evidence_json"):
+            return False
+        before, after = old["evidence_json"], new["evidence_json"]
+        if strict_identity_evidence(before) != strict_identity_evidence(after):
+            return False
+        if before != after:
+            changed.append((old["id"], after))
+    maps = _TABLES["player_identity_maps"]
+    for key, evidence in changed:
+        connection.execute(update(maps).where(maps.c.id == key).values(evidence_json=evidence, updated_at=func.now()))
+    return True
+
+
 def _write_clip(
     connection: Connection,
     clip: _Clip,
@@ -633,7 +669,7 @@ def _write_clip(
 ) -> Records:
     maps, pairs = _TABLES["player_identity_maps"], _TABLES["team_pair_assignments"]
     desired_maps = _mapping_rows(clip)
-    if _same_rows(old_maps, desired_maps):
+    if _refresh_serve_positions(connection, old_maps, desired_maps):
         identity_ids = [row["id"] for row in old_maps]
     else:
         _delete_rows(connection, pairs, old_pairs)
@@ -728,6 +764,15 @@ def store_auto_linked_clips(
     team_a_court_side: int | None,
 ) -> None:
     """Save production auto_link spans with the same S3 pair and attribution layout."""
+    # Rule contacts can have no subtype. The stored attempt is the serve link.
+    events, attempts = _TABLES["ball_events"], _TABLES["serve_attempts"]
+    frames: dict[int, set[int]] = defaultdict(set)
+    for cid, frame in connection.execute(
+        select(events.c.clip_id, events.c.frame)
+        .join(attempts, attempts.c.ball_event_id == events.c.id)
+        .where(events.c.clip_id.in_([row["id"] for row, _ in scenes]))
+    ):
+        frames[cid].add(frame)
     loaded = []
     for row, scene in scenes:
         clip_id = row["clip_id"]
@@ -747,7 +792,7 @@ def store_auto_linked_clips(
         }
         spans = stable_court_spans(scene, identities, bridge_short_gaps=True)
         loaded.append(
-            _Clip(row, scene, source, identities, spans, {}, [])
+            _Clip(row, scene, source, identities, spans, {}, [], linked_serve_frames=frozenset(frames[row["id"]]))
         )
 
     partitions = {

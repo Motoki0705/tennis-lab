@@ -292,11 +292,60 @@ for (const opener of OPENERS) {
   });
 }
 
+test("the statistics selector switches saved readings and explains a strict-only match", async ({ page, isMobile }, info) => {
+  const errors = collectErrors(page);
+  const picker = page.getByRole("radiogroup", { name: "統計の集計方法" });
+  const best = picker.getByRole("radio", { name: "最善推定" });
+  const strict = picker.getByRole("radio", { name: "strict" });
+  const board = page.getByRole("region", { name: "数字で比べる" });
+  const rate = board.locator("summary").filter({ has: page.getByText("得点率", { exact: true }) });
+  const marks = page.getByRole("img", { name: /^推定で補った入力/ });
+  async function capture(name: string) {
+    await page.evaluate(() => document.fonts.ready);
+    const header = page.locator("main section").first();
+    const top = (await header.boundingBox())!;
+    const last = (await rate.boundingBox())!;
+    await page.screenshot({
+      path: info.outputPath(`${info.project.name}-${name}.png`), animations: "disabled", fullPage: true, scale: "css",
+      clip: { x: top.x, y: top.y, width: top.width, height: last.y + last.height - top.y },
+    });
+  }
+
+  await page.goto("/matches/demo-001");
+  await expect(best).toBeChecked();
+  await expect(rate).toContainText("41%");
+  await expect(rate.getByRole("img", { name: "推定で補った入力 4件" })).toHaveCount(2);
+  await capture("best-estimate");
+  await strict.click();
+  await expect(strict).toBeChecked();
+  await expect(rate).toContainText("45%");
+  await expect(marks).toHaveCount(0);
+  await capture("strict");
+  await tab(page, "ショット別").click();
+  await expect(page).toHaveURL(/\/strokes\?estimationMode=strict$/);
+  await expect(page.getByRole("heading", { name: "ショットの種類で比べる" })).toBeVisible();
+  await expect(strict).toBeChecked();
+  await expect(marks).toHaveCount(0);
+  await tab(page, "まとめ").click();
+  await expect(rate).toContainText("45%");
+  await best.click();
+  await expect(best).toBeChecked();
+  await expect(rate).toContainText("41%");
+
+  await chooseMatch(page, isMobile, "練習試合");
+  await expect(page.getByText(/最善推定の集計がないため/)).toContainText("strict");
+  await expect(picker).toHaveCount(0);
+  await expect(rate).toBeVisible();
+  await expect(marks).toHaveCount(0);
+  await capture("strict-only");
+  expect(errors).toEqual([]);
+});
+
 test("the summary displays one number and keeps its original interval behind a disclosure", async ({ page, isMobile }, info) => {
   await page.goto("/matches/demo-001");
   const board = page.locator("section[aria-labelledby=metrics-heading]");
-  const interval = board.getByText(/^厳格な集計の範囲/).first();
-  const details = interval.locator("xpath=ancestor::details");
+  const details = board.locator("details").filter({ has: page.getByText("得点率", { exact: true }) });
+  const interval = details.getByText(/^厳格な集計の範囲/).first();
   await expect(interval).toBeHidden();
   const row = details.locator("summary");
   await expect(row.getByText(/^\d+%$/)).toHaveCount(2);
@@ -381,8 +430,15 @@ test("the loss chart includes inferred winners and discloses confirmed counts", 
   await expect(table).toBeVisible();
   await expect(breakdown.getByText(/勝敗の推定/).first()).toBeVisible();
   const confirmed = (await table.getByRole("cell").allTextContents()).map(Number).reduce((sum, count) => sum + count, 0);
-  const practical = (await labels.allTextContents()).map(Number).reduce((sum, count) => sum + count, 0);
+  // Zero-width bars have no labels. B's five visible bars use the four winners for exclusion.
+  const groups = breakdown.locator(".recharts-label-list");
+  await expect(groups.nth(0).locator("text").filter({ hasText: / 推定$/ })).toHaveCount(6);
+  await expect(groups.nth(1).locator("text").filter({ hasText: / 推定$/ })).toHaveCount(5);
+  const practical = (await labels.allTextContents()).map((label) => Number(label.replace(/ 推定$/, ""))).reduce((sum, count) => sum + count, 0);
   expect(practical).toBeGreaterThan(confirmed);
+  await page.getByRole("radio", { name: "strict" }).click();
+  await expect(labels.first()).toBeVisible();
+  await expect(labels.filter({ hasText: / 推定$/ })).toHaveCount(0);
 });
 
 test("an insight links to its evidence on the court map", async ({ page }) => {

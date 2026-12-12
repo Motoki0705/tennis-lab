@@ -324,6 +324,30 @@ the evidence rows stay intact.
   a landing. For a truncated flight, extrapolate from the last two observations
   using constant horizontal velocity and gravity of 9.81 m/s² until the ball
   centre reaches the radius. Retain a hold when the required samples are absent.
+- For a held hitter, use the highest scored S2 candidate, including a root-only
+  observation. Resolve the global ID from the nearest identified interval of the
+  same track in the clip. Use the closest stable roster containing that player
+  for a missing or short interval. A point without a complete pair assignment
+  borrows the nearest complete point's pair keys. Ties favor the earlier observation.
+- Without a confirmed scoring anchor, the pair serving first in match time is
+  team A and the opposing pair is B. An adopted in-play serve remains the
+  opening even if its sequence point is held. If its pair cannot be identified,
+  later serves cannot establish this anchor. The assignment follows the pair through
+  end changes and can disagree with the order in `match.json`. This mapping
+  supplies team credit for shots and points. Unreturned shots use the hitter
+  of the credited contact.
+- A missing server uses the hitter at the serve. For a missing receiver, require
+  an identified opponent across both the net and the center line from the server.
+  Prefer the confirmed server over a conflicting hitter when the observed
+  serve end supports that server. The identity writer saves valid court-plane root positions at
+  serve frames in `player_identity_maps.evidence_json.serve_root_xy_m`.
+  Rerun `identity` on earlier annotated ingests to add these observations.
+  Adding positions alone preserves the map and pair IDs, strict generations
+  and positioning fingerprints. For Auto, rerun `ingest --mode auto` with the
+  original inputs and settings and use the new v5 ingest context. It samples
+  positions using the shot linked to each inferred serve attempt. A regular
+  game with no consistent serving player uses the server of its opening point.
+  Missing observations leave their holds in place.
 
 S4 stores the extra samples and fit candidates for these rules in
 `quality_json.estimation_support` on affected rows. Rerun geometry on the same

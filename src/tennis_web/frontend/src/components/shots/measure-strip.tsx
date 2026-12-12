@@ -1,7 +1,6 @@
 import { meanPopulation, type ShotCell, type ShotCellSet } from "@/lib/contract/shot-analysis";
-import { MetricDetails } from "@/components/metrics/metric-value";
+import { MetricDetails, MetricText } from "@/components/metrics/metric-value";
 import type { MetricValue, ShotAnalysisRow } from "@/lib/contract/types";
-import { metricText } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 /** Shared axis of a measure, so every strip on a screen uses the same scale. */
@@ -100,7 +99,7 @@ export function MeasureStrip({
         <span className="text-xs text-muted-foreground">{label}</span>
         <span className="flex items-center gap-1.5">
           <span className={cn("font-numeric text-sm font-semibold", value.kind === "unavailable" && "font-normal text-muted-foreground")}>
-            {metricText(value, unit)}
+            <MetricText cell={cell} unit={unit} />
           </span>
         </span>
       </div>

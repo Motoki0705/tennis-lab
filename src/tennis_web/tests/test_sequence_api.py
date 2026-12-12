@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from dataclasses import replace
 from hashlib import sha256
 from pathlib import Path
@@ -10,6 +11,7 @@ import numpy as np
 import pytest
 from sqlalchemy import Engine, select, update
 
+from scripts.tennis_web import verify_match
 from src.tennis_scene.analytics.__main__ import main
 from src.tennis_scene.analytics.db import outcome_gt, sequence_outcomes
 from src.tennis_scene.analytics.db.models import (
@@ -22,7 +24,7 @@ from src.tennis_scene.analytics.db.statistics import (
     generate_statistics,
     statistics_evidence,
 )
-from src.tennis_scene.analytics.export import export_records
+from src.tennis_scene.analytics.export import export_records, json_export_bytes
 from src.tennis_scene.analytics.hitter import DEFAULT_THRESHOLDS
 from src.tennis_scene.analytics.identity.benchmark import (
     IdentityBenchmark,
@@ -41,6 +43,11 @@ from src.tennis_scene.analytics.ingest.sequence_store import (
 )
 from src.tennis_scene.analytics.metrics import ANNOTATED_SEQUENCE, REVIEWED_SEQUENCE
 from src.tennis_scene.analytics.player_observations.candidates import SCHEMA
+from src.tennis_scene.analytics.point_outcome.sequence.evaluation import (
+    ReferencePoint,
+    References,
+)
+from src.tennis_scene.analytics.point_outcome.sequence.match import MatchObservations
 from src.tennis_scene.analytics.point_outcome.sequence.observations import (
     annotation_events,
 )
@@ -52,9 +59,18 @@ from src.tennis_scene.analytics.point_outcome.sequence.projection import (
     ESTIMATOR,
     project_sequence,
 )
+from src.tennis_scene.analytics.statistics_attribution import Row
 from src.tennis_scene.analytics.statistics_outcome_gt import OutcomeGtPolicy
 from src.tennis_web.backend.admin.__main__ import main as web_admin
-from src.tennis_web.tests.api_support import approve_for_matches, web_client
+from src.tennis_web.backend.app import create_app
+from src.tennis_web.tests.api_support import (
+    SECRET,
+    approve_for_matches,
+    sign_in,
+    token,
+    web_client,
+)
+from src.utils.tennis_scoring import ScoreCount
 from tests.integration.tennis_scene.analytics.conftest import postgres_db as postgres_db
 from tests.integration.tennis_scene.analytics.test_postgres import _access_rows, _insert
 from tests.integration.tennis_scene.analytics.test_sequence_postgres import (
@@ -62,6 +78,7 @@ from tests.integration.tennis_scene.analytics.test_sequence_postgres import (
     _scoped_identity,
 )
 from tests.support.tennis_scene.analytics_ingest import (
+    IngestFixture,
     digest,
     make_ingest_fixture,
     read_fixture_annotation,
@@ -91,13 +108,10 @@ def _scene_archive(path: Path, frames: int, fps: float) -> FileRef:
     return FileRef(path, digest(path))
 
 
-@pytest.mark.parametrize("case", ["linked_point", "two_openings_one_hold", "server_conflict"])
-def test_reviewed_sequence_serves_the_same_point_as_analytics(
+def _prepare_reviewed_sequence(
     postgres_db: Engine, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str], case: str,
-) -> None:
-    ambiguous = case == "two_openings_one_hold"
-    server_conflict = case == "server_conflict"
+    *, ambiguous: bool = False, server_conflict: bool = False,
+) -> tuple[Row, MatchObservations, IngestFixture, str]:
     assert main(["db", "upgrade"]) == 0
     observed = _observations(tmp_path, clip_name="clip_009")
     manifest = tmp_path / "manifest.json"
@@ -232,7 +246,78 @@ def test_reviewed_sequence_serves_the_same_point_as_analytics(
         )
     assert stored["confirmed_score_points"] == (0 if ambiguous else 1)
     assert generate_statistics(postgres_db, mode=ANNOTATED_SEQUENCE, **source_args)["generation"] == before["generation"]
-    policy = OutcomeGtPolicy(stored["gt_sha256"], ("human_reviewed",), "high")
+    return source_args, observed, fixture, stored["gt_sha256"]
+
+
+def test_verify_match_selects_each_receipt_with_both_readings_saved(
+    postgres_db: Engine, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    source, observed, fixture, gt_sha = _prepare_reviewed_sequence(postgres_db, tmp_path, monkeypatch)
+    match_id = source["match_context_id"]
+    policy = OutcomeGtPolicy(gt_sha, ("human_reviewed", "human_corrected"), "high")
+    positions = store_positioning(
+        postgres_db, tmp_path, match_context_id=match_id, owner_team_id=source["owner_team_id"],
+        manifest_sha256=source["manifest_sha256"], outcome_gt=policy,
+    )
+    write_json(tmp_path / "positioning.json", positions)
+    receipts = [
+        generate_statistics(postgres_db, mode=REVIEWED_SEQUENCE, outcome_gt=policy, best_estimate=best, **source)
+        for best in (False, True)
+    ]
+    assert receipts[0]["generation"] != receipts[1]["generation"]
+
+    # Replace only the external match files with this fixture's pinned observations and labels.
+    [clip] = observed.release.clips
+    reference = References(
+        (ReferencePoint(
+            clip.clip_id, clip.split, after=ScoreCount(points=(0, 1)), winner="B", server="A",
+            terminal_cause="other", provenance="human_reviewed", confidence="high",
+        ),),
+        {"terminal_gt_sha256": gt_sha, "terminal_cause_review_conflicts": []},
+    )
+    scene = {"exports": {"scene": {"files": {"scene": clip.provenance["scene_npz"]}}}}
+    inventory = SimpleNamespace(clips=[clip.clip_id], scene_index=lambda _: (None, scene))
+    monkeypatch.setattr(verify_match, "read_match_inventory", lambda *args, **kwargs: inventory)
+    monkeypatch.setattr(verify_match, "read_match_observations", lambda *args, **kwargs: observed)
+    monkeypatch.setattr(verify_match, "read_match_references", lambda *args, **kwargs: reference)
+    path = tmp_path / "statistics.json"
+    monkeypatch.setattr(sys, "argv", ["verify_match", str(path), "--match-directory", str(fixture.match_directory)])
+    with web_client(postgres_db) as (client, schema):
+        account = approve_for_matches(client, postgres_db, schema, [match_id])
+        assert web_admin(
+            ["media-consent", account, str(match_id), "grant", "--by", "test-operator"],
+            url=postgres_db.url, schema=schema,
+        ) == 0
+        monkeypatch.setattr(verify_match, "app", create_app(
+            postgres_db.url, request_url=postgres_db.url, token_secret=SECRET, web_schema=schema,
+        ))
+        sid = sign_in(client, "reader")
+        for mode, receipt in zip(("strict", "best_estimate"), receipts, strict=True):
+            path.write_bytes(json_export_bytes(receipt))
+            monkeypatch.setenv("TENNIS_WEB_VERIFY_TOKEN", token(account, sid=sid))
+            capsys.readouterr()
+            verify_match.main()
+            result = json.loads(capsys.readouterr().out)
+            assert result["estimation_mode"] == mode
+            assert result["generation"] == receipt["generation"]
+            assert result["matching_cells"] == len(receipt["metric_snapshots"]) > 0
+            assert result["position_analysis"]["rows"] == 8
+
+
+@pytest.mark.parametrize("case", ["linked_point", "two_openings_one_hold", "server_conflict"])
+def test_reviewed_sequence_serves_the_same_point_as_analytics(
+    postgres_db: Engine, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str], case: str,
+) -> None:
+    ambiguous = case == "two_openings_one_hold"
+    server_conflict = case == "server_conflict"
+    source_args, observed, fixture, gt_sha = _prepare_reviewed_sequence(
+        postgres_db, tmp_path, monkeypatch, ambiguous=ambiguous, server_conflict=server_conflict,
+    )
+    owner, match_id = source_args["owner_team_id"], source_args["match_context_id"]
+    benchmark_pin = source_args["manifest_sha256"]
+    [clip] = observed.release.clips
+    policy = OutcomeGtPolicy(gt_sha, ("human_reviewed",), "high")
     report = generate_statistics(postgres_db, mode=REVIEWED_SEQUENCE, outcome_gt=policy, **source_args)
     [reviewed] = report["point_outcomes"]
     match_url = f"/v0/matches/m-{match_id}"
@@ -279,7 +364,8 @@ def test_reviewed_sequence_serves_the_same_point_as_analytics(
         [hidden] = client.get(match_url).raise_for_status().json()["points"]
         point_url = f"{match_url}/points/{hidden['id']}"
         assert hidden["media"]["clipId"] is None
-        assert client.get(point_url).raise_for_status().json() == hidden
+        fallback = {"estimationMode": "strict", "fallbackReason": "best_estimate_unavailable"}
+        assert client.get(point_url).raise_for_status().json() == {**hidden, "source": fallback}
         assert client.get(f"{point_url}/media").status_code == 404
         assert web_admin(
             ["media-consent", account_id, str(match_id), "grant", "--by", "test-operator"],
@@ -310,7 +396,7 @@ def test_reviewed_sequence_serves_the_same_point_as_analytics(
         serves = client.get(f"{match_url}/serves").raise_for_status().json()["serves"]
         [point] = detail["points"]
         assert point["media"]["clipId"] == clip.clip_id
-        assert client.get(point_url).raise_for_status().json() == point
+        assert client.get(point_url).raise_for_status().json() == {**point, "source": fallback}
     assert detail["source"]["generation"] == report["generation"]
     [point] = detail["points"]
     if ambiguous:
@@ -402,6 +488,43 @@ def test_reviewed_sequence_serves_the_same_point_as_analytics(
     assert "require analytics revision 0013_positioning" in capsys.readouterr().err
     with postgres_db.connect() as connection:
         assert connection.execute(source_ids).scalar_one() == saved
+
+
+def test_annotated_sequence_uses_estimated_score_even_when_strict_is_newer(
+    postgres_db: Engine, tmp_path: Path,
+) -> None:
+    assert main(["db", "upgrade"]) == 0
+    observed = _observations(tmp_path)
+    match, opening = first_server_as_a(observed.match, sequence_rules="bounded_single_point")
+    projection = project_sequence(
+        match, PlayerEvidence({}, {}, {}), terminal_mode="unconstrained", sequence_rules="bounded_single_point",
+    )
+    with postgres_db.begin() as connection:
+        owner = _access_rows(connection)["teams"]
+    receipt = persist_annotated_sequence(
+        postgres_db, owner, replace(observed, match=match), projection,
+        identity_condition="match_default", source_head="f" * 40, opening=opening,
+    )
+    match_id = receipt["match_context_id"]
+    with postgres_db.begin() as connection:
+        [clip] = export_records(connection, owner_team_id=owner, match_context_id=match_id)["clips"]
+        _scoped_identity(connection, owner, clip["id"])
+    source = dict(
+        owner_team_id=owner, match_context_id=match_id, manifest_sha256=observed.release.manifest_sha256,
+        identity_manifest_sha256=observed.release.manifest_sha256, mode=ANNOTATED_SEQUENCE,
+    )
+    best = generate_statistics(postgres_db, **source, best_estimate=True)
+    strict = generate_statistics(postgres_db, **source)
+    route = f"/v0/matches/m-{match_id}/serves"
+    with web_client(postgres_db) as (client, schema):
+        approve_for_matches(client, postgres_db, schema, [match_id])
+        analysis = client.get(route).raise_for_status().json()
+        assert analysis["generation"] == best["generation"]
+        assert {row["evidence"]["scoreSource"] for row in analysis["serves"]} == {"match_sequence"}
+        assert any(cell["evidence"]["estimatedInputCount"] for cell in analysis["metrics"])
+        unfilled = client.get(route, params={"estimationMode": "strict"}).raise_for_status().json()
+        assert unfilled["generation"] == strict["generation"]
+        assert all(row["evidence"]["scoreSource"] is None for row in unfilled["serves"])
 
 
 def test_read_api_selects_c16_by_each_matches_digest(

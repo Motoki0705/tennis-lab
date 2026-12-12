@@ -1,5 +1,6 @@
 "use client";
 
+import { useMatchHref } from "@/components/match/match-link";
 import { Film } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
@@ -19,6 +20,7 @@ const messages: Record<Status, string> = {
 };
 
 export function PointVideo({ matchId, pointId, available }: { matchId: string; pointId: string; available: boolean }) {
+  const matchHref = useMatchHref();
   const [status, setStatus] = useState<Status>("idle");
   const [url, setUrl] = useState<string | null>(null);
   const request = useRef<AbortController | null>(null);
@@ -31,7 +33,7 @@ export function PointVideo({ matchId, pointId, available }: { matchId: string; p
     request.current = controller;
     setStatus("loading");
     try {
-      const response = await fetch(`/api/matches/${encodeURIComponent(matchId)}/points/${encodeURIComponent(pointId)}/media`, {
+      const response = await fetch(matchHref(`/api/matches/${encodeURIComponent(matchId)}/points/${encodeURIComponent(pointId)}/media`), {
         cache: "no-store", redirect: "error", signal: controller.signal,
       });
       if (controller.signal.aborted) return;

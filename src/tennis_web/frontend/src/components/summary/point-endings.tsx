@@ -2,7 +2,7 @@
 
 import { Bar, BarChart, CartesianGrid, LabelList, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
-import { PRACTICAL_SOURCE_LABEL } from "@/components/metrics/metric-value";
+import { EstimateMark, PRACTICAL_SOURCE_LABEL } from "@/components/metrics/metric-value";
 import type { MatchSide, PointEndings as PointEndingsData, PracticalSource, TerminalCause } from "@/lib/contract/types";
 import { CAUSE_LABEL } from "@/lib/format";
 
@@ -15,8 +15,11 @@ const LOSS_LABEL: Partial<Record<TerminalCause, string>> = {
 export function PointEndings({ sides, endings }: { sides: [MatchSide, MatchSide]; endings: PointEndingsData }) {
   const data = endings.causes.map((c) => ({
     cause: LOSS_LABEL[c.cause] ?? CAUSE_LABEL[c.cause],
+    estimatedInputCount: c.estimatedInputCount,
     A: c.lost.A,
     B: c.lost.B,
+    labelA: c.lost.A === null ? null : `${c.lost.A}${c.estimatedInputCount.A > 0 ? " 推定" : ""}`,
+    labelB: c.lost.B === null ? null : `${c.lost.B}${c.estimatedInputCount.B > 0 ? " 推定" : ""}`,
   }));
   return (
     <section className="flex flex-col gap-4" aria-labelledby="endings-heading">
@@ -59,14 +62,18 @@ export function PointEndings({ sides, endings }: { sides: [MatchSide, MatchSide]
       <div className="rounded-2xl border bg-card p-4 sm:p-5">
         <div className="h-80 w-full">
           <ResponsiveContainer>
-            <BarChart data={data} layout="vertical" margin={{ left: 8, right: 28, top: 4, bottom: 4 }} barGap={2} barCategoryGap="22%">
+            <BarChart data={data} layout="vertical" margin={{ left: 8, right: 48, top: 4, bottom: 4 }} barGap={2} barCategoryGap="22%">
               <CartesianGrid horizontal={false} stroke="var(--border)" />
               <XAxis type="number" allowDecimals={false} tickLine={false} axisLine={false} tick={{ fontSize: 11, fill: "var(--muted-foreground)" }} />
               <YAxis type="category" dataKey="cause" width={128} tickLine={false} axisLine={false} tick={{ fontSize: 12, fill: "var(--foreground)" }} />
               <Tooltip
                 cursor={{ fill: "var(--muted)", opacity: 0.6 }}
                 contentStyle={{ borderRadius: 10, border: "1px solid var(--border)", fontSize: 12 }}
-                formatter={(v, name) => [`${v}ポイント`, sides.find((s) => s.id === name)?.label ?? String(name)]}
+                formatter={(v, name, item) => {
+                  const side = sides.find((s) => s.id === name);
+                  const count: number = side ? item.payload.estimatedInputCount[side.id] : 0;
+                  return [<>{v}ポイント<EstimateMark count={count} /></>, side?.label ?? String(name)];
+                }}
               />
               <Legend
                 verticalAlign="top"
@@ -77,7 +84,7 @@ export function PointEndings({ sides, endings }: { sides: [MatchSide, MatchSide]
               />
               {(["A", "B"] as const).map((id) => (
                 <Bar key={id} dataKey={id} fill={id === "A" ? "var(--side-a)" : "var(--side-b)"} radius={[0, 4, 4, 0]} maxBarSize={14}>
-                  <LabelList dataKey={id} position="right" style={{ fontSize: 11, fill: "var(--muted-foreground)" }} />
+                  <LabelList dataKey={`label${id}`} position="right" style={{ fontSize: 11, fill: "var(--muted-foreground)" }} />
                 </Bar>
               ))}
             </BarChart>

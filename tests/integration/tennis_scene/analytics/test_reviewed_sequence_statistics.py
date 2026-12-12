@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 from src.tennis_scene.analytics.hitter import DEFAULT_THRESHOLDS
@@ -87,6 +89,9 @@ def test_reviewed_winners_reach_s3_pairs_players_and_conditioned_rates() -> None
             ball_event_id=serve["id"],
             rule_version=DEFAULT_THRESHOLDS.rule_version,
             resolution_status="resolved" if hitter is not None else "unresolved",
+            candidates_json=[] if hitter is not None else [
+                {"score": 0.92, "local_player_index": 22, "local_player_id": 22},
+            ],
             local_player_id=player_key,
             local_player_index=player_key,
             evidence_json=source,
@@ -163,3 +168,24 @@ def test_reviewed_winners_reach_s3_pairs_players_and_conditioned_rates() -> None
     assert records["serve.point_win_rate", "B2"].unknown_count == 1
     proof = records["serve.point_win_rate", "A2"].source_ids
     assert proof["denominator_support_ball_event_ids"] == [3, 4, 5]
+
+    best, estimated = aggregate_statistics(
+        fixture.tables, input_policy=replace(policy, best_estimate=True), generation="best",
+    )
+    assert best.local_points[8].server_player == "B2"
+    assert best.contacts[0].team == "A" and best.contacts[0].attribution_inputs("team") == ()
+    assert best.contacts[7].team == "B"
+    for cell in estimated:
+        record = cell.record
+        if record.metric_id not in ("serve.point_win_rate", "shot.count"):
+            continue
+        inputs = record.filters["confirmation_evidence"]["estimated_inputs"]
+        assert all(item["reason"] != "no_confirmed_scoring_anchor" for item in inputs)
+        if record.metric_id == "serve.point_win_rate" and record.subject_type == "player":
+            assert [(item["row_id"], item["value"]) for item in inputs if item["reason"] == "hitter_unresolved"] == [
+                (8, 22),
+            ]
+            if record.subject_id == "B2":
+                assert record.denominator == 2
+            else:
+                assert record.excluded_by_reason["other_player"] >= 1
