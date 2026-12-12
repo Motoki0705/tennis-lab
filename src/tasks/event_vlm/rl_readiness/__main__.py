@@ -20,7 +20,13 @@ from src.utils.io import write_json_atomic
 from src.utils.paths import PROJECT_ROOT
 
 from .manifest import MANIFEST_PATH
-from .profile import DEFAULT_QUESTION_BATCH_SIZE, DEFAULT_SEED, MAX_QUESTION_BATCH_SIZE
+from .profile import (
+    DEFAULT_QUESTION_BATCH_SIZE,
+    DEFAULT_SEED,
+    MAX_QUESTION_BATCH_SIZE,
+    SAMPLING_PROFILES,
+)
+from .records import GENERATION_PROFILE_V1
 
 PATH_BOUNDARY = NonHydraPathBoundary(
     name="event_vlm.rl_readiness",
@@ -172,6 +178,11 @@ def _generation_options(
         "--subset", choices=("full", "pilot", "smoke"), default=default_subset
     )
     parser.add_argument("--seed", type=int, default=DEFAULT_SEED)
+    parser.add_argument(
+        "--generation-profile",
+        choices=tuple(SAMPLING_PROFILES),
+        default=GENERATION_PROFILE_V1,
+    )
     parser.add_argument(
         "--question-batch-size",
         type=int,

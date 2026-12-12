@@ -12,6 +12,8 @@ from typing import Any
 from src.tasks.event_vlm.rl.provenance import round_lock
 from src.utils.io import load_json_if_exists, write_json_atomic
 
+from .records import GENERATION_PROFILE_V1
+
 MODULE = "src.tasks.event_vlm.rl_readiness"
 
 
@@ -35,6 +37,7 @@ def run_pipeline(
     verify_direct: bool,
     generation_python: Path | None,
     drive_output: str | None,
+    generation_profile: str = GENERATION_PROFILE_V1,
 ) -> dict[str, Any]:
     common = [
         "--dataset",
@@ -75,6 +78,8 @@ def run_pipeline(
                 str(seed),
                 "--question-batch-size",
                 str(question_batch_size),
+                "--generation-profile",
+                generation_profile,
             ],
         ),
         (

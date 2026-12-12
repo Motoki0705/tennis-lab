@@ -45,6 +45,7 @@ from .runner import (
     read_completed_predictions,
     validation_rows,
 )
+from .sampled_generation import ValSampling
 from .scoring import AnswerFormat, Engine, GenerationSettings, compare, read_raw, score
 from .tool_generation import THINKING_TOOL_PREFIXES
 from .val_bundle import pack_val, unpack_val
@@ -484,6 +485,27 @@ def main(argv: list[str] | None = None) -> None:
     run.add_argument("--seed", type=int)
     run.add_argument("--limit", type=int)
     run.add_argument("--output", dest="output_dir", type=_project_path, required=True)
+    sampled = commands.add_parser(
+        "rl-val", help="Run the M2 thinking A1 val comparison"
+    )
+    sampled.add_argument("--dataset", type=_project_path, required=True)
+    sampled.add_argument("--inputs", type=_project_path, required=True)
+    sampled.add_argument("--sha256", required=True)
+    sampled.add_argument("--cache", type=_project_path, required=True)
+    sampled.add_argument("--checkpoint", type=_project_path)
+    sampled.add_argument("--expected-model-files-sha256")
+    sampled.add_argument("--n-samples", type=int, required=True)
+    sampled.add_argument("--temperature", type=float, required=True)
+    sampled.add_argument("--top-p", type=float, default=0.8)
+    sampled.add_argument("--top-k", type=int, default=20)
+    sampled.add_argument("--seed", type=int, default=0)
+    sampled.add_argument("--batch-size", type=int, required=True)
+    sampled.add_argument("--max-length", type=int, required=True)
+    sampled.add_argument("--max-new-tokens", type=int, required=True)
+    sampled.add_argument("--max-num-batched-tokens", type=int, default=32768)
+    sampled.add_argument(
+        "--output", dest="output_dir", type=_project_path, required=True
+    )
     rescore = commands.add_parser("rescore")
     rescore.add_argument("--raw", type=_project_path, required=True)
     rescore.add_argument("--output", type=_project_path, required=True)
@@ -540,6 +562,29 @@ def main(argv: list[str] | None = None) -> None:
 
     if args.command == "run":
         _run(args)
+    elif args.command == "rl-val":
+        from .pass_at_k_vllm import evaluate_pass_at_k_vllm
+
+        evaluate_pass_at_k_vllm(
+            dataset=args.dataset,
+            inputs_root=args.inputs,
+            dataset_sha256=args.sha256,
+            cache=args.cache,
+            checkpoint=args.checkpoint,
+            expected_model_files_sha256=args.expected_model_files_sha256,
+            output_dir=args.output_dir,
+            sampling=ValSampling(
+                n=args.n_samples,
+                temperature=args.temperature,
+                top_p=args.top_p,
+                top_k=args.top_k,
+                seed=args.seed,
+            ),
+            batch_size=args.batch_size,
+            max_length=args.max_length,
+            max_new_tokens=args.max_new_tokens,
+            max_num_batched_tokens=args.max_num_batched_tokens,
+        )
     elif args.command == "rescore":
         if args.raw == args.output:
             parser.error("The rescore output must differ from the raw input")

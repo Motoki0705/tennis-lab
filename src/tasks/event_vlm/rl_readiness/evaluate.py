@@ -3,18 +3,21 @@
 from __future__ import annotations
 
 import json
+from collections import defaultdict
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
 from src.tasks.ball_refiner_3d.post_training.dataset import sha256_file
+from src.tasks.event_vlm.evaluation.generation_diagnostics import generation_diagnostics
 from src.tasks.event_vlm.rl.provenance import round_lock
 from src.utils.io import write_json_atomic, write_jsonl
 
 from .aggregation import DEFAULT_BOOTSTRAP, Bootstrap, summarize, summarize_question
 from .grading import CompletionGrade, grade_completion
+from .profile import MAX_LENGTH, generation_sampling, require_thinking_profile
 from .records import (
-    GENERATION_PROFILE_V1,
+    GENERATION_PROFILE_V2,
     CompletionRecord,
     EntropyRunRequest,
     QuestionKey,
@@ -45,7 +48,7 @@ class EvaluationResult:
 
 
 def _entropy_request(entropy_dir: Path, completions_sha256: str) -> EntropyRunRequest:
-    request = EntropyRunRequest.model_validate_json(
+    request: EntropyRunRequest = EntropyRunRequest.model_validate_json(
         (entropy_dir / "entropy_request.json").read_bytes()
     )
     if request.completions_sha256 != completions_sha256:
@@ -97,13 +100,7 @@ def evaluate_run(
     request_path = run_dir / "run_request.json"
     request_bytes = request_path.read_bytes()
     request = RunRequest.model_validate_json(request_bytes)
-    if request.generation_profile != GENERATION_PROFILE_V1:
-        raise ValueError(
-            f"Unsupported generation profile: {request.generation_profile}"
-        )
-    extra = request.model_extra or {}
-    if extra.get("enable_thinking", True) is not True:
-        raise ValueError("The v1 generation profile requires thinking mode")
+    require_thinking_profile(request)
     questions = load_scoring_questions(
         request,
         manifest_path=manifest_path,
@@ -129,6 +126,9 @@ def evaluate_run(
     entropy_by_question: dict[QuestionKey, dict[int, TokenEntropyRecord]] = {
         key: {} for key in by_question
     }
+    record_lengths = request.generation_profile == GENERATION_PROFILE_V2
+    lengths: dict[str, list[int]] = defaultdict(list)
+    truncated: dict[str, int] = defaultdict(int)
     for row in iter_jsonl(path, CompletionRecord):
         key = row.task, row.question_id
         if row.split != request.split or key not in by_question:
@@ -158,6 +158,11 @@ def evaluate_run(
             row.group_index,
             grade_completion(by_question[key], row),
         )
+        if record_lengths:
+            lengths["overall"].append(len(row.token_ids))
+            lengths[row.task].append(len(row.token_ids))
+            truncated["overall"] += row.truncated
+            truncated[row.task] += row.truncated
     if entropy:
         raise ValueError(
             f"Token entropy includes an unknown completion: {next(iter(entropy))}"
@@ -197,6 +202,21 @@ def evaluate_run(
         entropy_request.model_dump(mode="json") if entropy_request is not None else None
     )
     summary["entropy_sha256"] = entropy_sha256
+    if record_lengths:
+        max_tokens = generation_sampling(request.generation_profile).max_tokens
+        context_limited: dict[str, int] = defaultdict(int)
+        for (task, _), (_, prompt_tokens) in prompt_signatures.items():
+            if prompt_tokens + max_tokens > MAX_LENGTH:
+                context_limited["overall"] += 1
+                context_limited[task] += 1
+        summary["generation_diagnostics"] = {
+            group: generation_diagnostics(
+                count,
+                truncated=truncated[group],
+                context_limited_questions=context_limited[group],
+            )
+            for group, count in lengths.items()
+        }
     return EvaluationResult(summary, scored_samples)
 
 

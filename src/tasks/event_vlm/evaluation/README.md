@@ -232,6 +232,52 @@ To sample multiple completions under the GRPO rollout conditions, use
 [`rl_readiness generate`](../rl_readiness/GENERATION.md). The generator writes
 token IDs and termination metadata for the fixed A1 and DB QA validation sets.
 
+## RL val comparison at 5120 tokens
+
+The meiji-ia workload uses the pinned M2 thinking template and `presence_penalty=0`
+on all 848 A1 candidates and 419 DB QA questions. A1 `evaluation rl-val` uses the
+inputs, decoding and scoring of the `pass-at-k` evaluator from #4018. DB QA
+runs `eval-vllm`. [#4018 evaluation record](https://github.com/Motoki0705/tennis-lab/issues/4018)
+Greedy uses one sample at T=0. Sampled decoding uses n=8, T=0.7, top_p=0.8, top_k=20,
+and seed 0. Both modes request 5,120 output tokens in an 8,192-token context.
+The summary records how many questions have fewer than 5,120 tokens of context
+remaining after the prompt.
+
+Set `checkpoint` to the merged RL checkpoint directory and obtain `checkpoint_sha256`
+using the [merged checkpoint procedure](#merged-checkpoints). Submit each task and
+mode on meiji-ia using the same evaluator commit and the same input pins.
+Check GPU availability and the queue before submitting.
+[LSF submission procedure](../../../../.agents/skills/tennis-meiji-ia/references/jobs.md#投入)
+
+```bash
+scripts=.agents/skills/tennis-meiji-ia/scripts/remote
+workload=src/tasks/event_vlm/evaluation/meiji_ia_rl_val.sh
+for task in a1 db-qa; do
+  for mode in greedy sampled; do
+    bash "$scripts/submit.sh" --session "$session" --issue "$issue" --provider codex \
+      --commit "$commit" --cpus 1 --mem 64G \
+      --outputs "outputs/event_vlm/eval/$experiment/$task-$mode" \
+      -- bash "$scripts/run_with_outputs.sh" bash "$workload" \
+        "$task" "$mode" "$checkpoint" "$checkpoint_sha256"
+  done
+done
+```
+
+The workload verifies the A1 release manifest and the DB QA val JSONL and v1 video
+bundle against the [fixed input pins](../rl_readiness/val_manifest.json).
+Compare the A1 summaries' `dataset_sha256`, `inputs`, `sampling`, `batch_size` and
+`engine`. For DB QA, compare `val_jsonl_sha256`, `bundle_sha256`,
+`enable_thinking`, `sampling` and batch and context limits. Confirm the counts
+above and the checkpoint identities in the summaries.
+
+A1 reports kind and subtype on resolved references and exact match on all
+references. DB QA uses the existing typed scorer. For sampled runs, both paths
+report pass@1, majority vote and pass@8. Voting uses valid parsed answers and
+breaks ties by the first sample in generation order. Each `summary.json` includes
+`generation_diagnostics` with the truncation rate and a token-count distribution.
+The raw samples retain finish reasons and returned token counts. Reproduce the
+pilot from the same weights with the [RL readiness commands](../rl_readiness/README.md#rl-前後の-5120-tok-評価).
+
 ## Merged checkpoints
 
 RL readiness generation and [DB QA `eval-vllm`](../db_qa/README.md#混合-sft-と-vllm-評価の映像バンドル)
