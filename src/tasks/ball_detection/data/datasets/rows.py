@@ -26,6 +26,7 @@ from src.tasks.ball_detection.data.datasets.contracts import (
     resize_by_endpoints,
 )
 from src.tasks.ball_detection.data.datasets.integrity import parse_json
+from src.tasks.ball_detection.video_identity import occlusion_flag
 
 _WEB_STATES = {
     "visible": "observed",
@@ -331,6 +332,8 @@ def _check_meiji(
             or point.confidence is not None
             or row.break_before is None
             or row.annotation_pts != row.pts
+            or row.time_seconds is None
+            or row.reported_occlusion is not None
         ):
             raise ValueError(
                 "Meiji 3cam point disagrees with its original state or timing"
@@ -395,7 +398,13 @@ def _check_meiji(
         )
     ):
         raise ValueError("Invalid Meiji 4cam reported visibility")
-    if abs(row.time_seconds - elapsed) > 1e-6:
+    if row.reported_occlusion is not None and point.occluded != occlusion_flag(
+        row.reported_occlusion
+    ):
+        raise ValueError("Meiji 4cam occlusion disagrees with its annotation")
+    if row.annotation_pts is not None and row.annotation_pts != row.pts:
+        raise ValueError("Meiji 4cam annotation PTS differs from decoded PTS")
+    if row.time_seconds is not None and abs(row.time_seconds - elapsed) > 1e-6:
         raise ValueError("Meiji 4cam declared time and decoded elapsed time differ")
     if (
         point.xy_native is None

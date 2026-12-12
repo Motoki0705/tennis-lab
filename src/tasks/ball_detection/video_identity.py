@@ -7,6 +7,13 @@ from pydantic import ConfigDict, Field, model_validator
 
 from src.tasks.base.annotation.contracts import Digest, Document, Identifier
 
+Occlusion = Literal["not_occluded", "occluded", "unknown", "not_applicable"]
+
+
+def occlusion_flag(value: Occlusion) -> bool | None:
+    """Only the two explicit reports determine whether a ball was occluded."""
+    return {"occluded": True, "not_occluded": False}.get(value)
+
 
 class VideoDocument(Document):
     # Editing code can use model_copy(), which deliberately bypasses validation.

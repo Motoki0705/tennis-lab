@@ -13,6 +13,7 @@
 - TrackNet は `source.root` 直下の game ごとの JPEG と Label.csv を使います。
   元 JPEG、配布ラベルとイベントを保ち、公称 fps と game の分割は [設定](../configs/ball_source/tracknet.yaml) から取得します。
 - Meiji は 4 camera の試合ディレクトリから元動画の hash、同期、位置とイベント、評価用 split を検査します。
+  各 frame に点が記録された収録が対象です。注釈の時刻は記録がある場合だけ復号した時刻と照合します。
   既存の3台収録や旧書式からの変換は [移行手順](../data/datasets/README.md#旧-store-からの変換と照合) を使います。
 - Web は ARTIFACT root 相対で登録済みの公開要求を指定します。`source.input=review` は採用済みレビュー、
   `source.input=video` は登録済み動画です。[公開と再開](frame_store/publishing/README.md) の規約が適用されます。

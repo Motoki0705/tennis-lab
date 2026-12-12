@@ -9,6 +9,7 @@ from src.tasks.ball_detection.annotation.video import (
     read_annotation,
 )
 from src.tasks.ball_detection.data.datasets.contracts import BallObservation, WebFrame
+from src.tasks.ball_detection.video_identity import occlusion_flag
 from src.tasks.base.annotation.artifacts import read_document, verify_reference
 from src.tasks.base.annotation.collection.local import LocalInputLedger
 from src.tasks.base.annotation.contracts import (
@@ -105,9 +106,7 @@ def compile_video_annotation(
                     ),
                     xy_native=xy,
                     xy_image=xy,
-                    occluded={"not_occluded": False, "occluded": True}.get(
-                        row.occlusion
-                    ),
+                    occluded=occlusion_flag(row.occlusion),
                     reported_visibility=None,
                     confidence=None,
                     support_frames=point.provenance.support_frames if point else None,

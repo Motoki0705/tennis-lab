@@ -8,6 +8,7 @@ from typing import Annotated, Literal, Protocol, Self, TypeVar, cast
 from pydantic import Field
 
 from src.tasks.ball_detection.video_identity import BallTarget as BallTarget
+from src.tasks.ball_detection.video_identity import Occlusion as Occlusion
 from src.tasks.ball_detection.video_identity import VideoDocument as _VideoDocument
 from src.tasks.ball_detection.video_identity import VideoIdentity as VideoIdentity
 from src.tasks.base.annotation.contracts import (
@@ -18,7 +19,6 @@ from src.tasks.base.annotation.contracts import (
 BallState = Literal[
     "in_frame", "out_of_frame", "no_active_ball", "unknown", "unprocessed"
 ]
-Occlusion = Literal["not_occluded", "occluded", "unknown", "not_applicable"]
 PointKind = Literal["observed", "interpolated", "estimated", "occlusion_estimated"]
 FrameIndex = Annotated[int, Field(ge=0)]
 _M = TypeVar("_M")

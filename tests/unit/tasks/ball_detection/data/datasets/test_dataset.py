@@ -30,6 +30,7 @@ from src.tasks.ball_detection.data.datasets.events import ClipEvents
 from src.tasks.ball_detection.data.datasets.migration.__main__ import _compare
 from src.tasks.ball_detection.data.datasets.reader import BallDataset, decode_bgr
 from src.tasks.ball_detection.data.datasets.writer import dataset_writer
+from tests.support.tasks.ball_detection.meiji import match_events
 
 _DIGEST = "a" * 64
 _SIZE = (13, 7)
@@ -338,76 +339,7 @@ def meiji_4cam_root(tmp_path: Path) -> Path:
             ],
         }
     )
-    events = ClipEvents.model_validate(
-        {
-            "clip_id": clip,
-            "created_by": "reviewer",
-            "fps": 30.0,
-            "num_frames": 2,
-            "media_sha256": cameras,
-            "player_hint_camera": "cam0",
-            "notes": "",
-            "unlabelable": [],
-            "events": [
-                {
-                    "id": "e1",
-                    "frame": 0,
-                    "kind": "bounce",
-                    "subtype": "bounce",
-                    "frame_uncertainty": 0,
-                    "status": "certain",
-                    "cameras": camera_ids,
-                    "evidence": "Bounce at 0.",
-                    "source_event_id": "e1",
-                    "review_source": "visual",
-                    "old_kind": "bounce",
-                    "old_subtype": None,
-                    "old_in_point": True,
-                }
-            ],
-            "excluded_events": [
-                {
-                    "id": "e2",
-                    "frame": 0,
-                    "reason": "Other court.",
-                    "source_event_id": "e2",
-                    "old_kind": "shot",
-                    "old_subtype": None,
-                },
-                {
-                    "id": "e3",
-                    "frame": 1,
-                    "reason": "No cameras confirmed.",
-                    "source_event_id": "e3",
-                    "old_kind": "shot",
-                    "old_subtype": None,
-                    "cameras_checked": [],
-                },
-            ],
-            "point_outcome": {
-                "created_by": "reviewer",
-                "terminal_cause": "unknown",
-                "serve_attempts": [],
-                "serve_observations": [],
-                "protocol": "review",
-                "point_key": "p1",
-                "match_point_key": "p1",
-                "cause_detail": None,
-                "undetermined_reason": "Insufficient evidence",
-                "deciding_contact_event_id": None,
-                "deciding_contact_side": None,
-                "winner_side": 1,
-                "winner_team": "A",
-                "terminal_event_id": None,
-                "terminal_frame": None,
-                "terminal_time_s": None,
-                "confidence": "low",
-                "rationale": "",
-                "evidence": {"cameras": [], "frames": []},
-                "winner_consistency": "consistent",
-            },
-        }
-    )
+    events = ClipEvents.model_validate(match_events(clip, 30.0, cameras))
     row = MeijiFrame(
         frame_index=0,
         pts=1001,

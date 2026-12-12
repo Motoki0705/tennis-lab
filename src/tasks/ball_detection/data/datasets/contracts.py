@@ -8,6 +8,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field, TypeAdapter
 
+from src.tasks.ball_detection.video_identity import Occlusion
 from src.tasks.base.annotation.contracts import (
     Digest,
     Document,
@@ -259,7 +260,8 @@ class OcclusionEstimation(Document):
 class MeijiFrame(Frame):
     point: BallObservation
     annotation_pts: int | None
-    time_seconds: Seconds
+    time_seconds: Seconds | None
+    reported_occlusion: Occlusion | None = None
     notes: str | None
     break_before: bool | None
     segment_id: Index | None

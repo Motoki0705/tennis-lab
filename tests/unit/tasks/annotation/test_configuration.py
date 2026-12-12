@@ -646,7 +646,7 @@ def test_player_inference_requires_gpu_reservation_before_freezing_configuration
     task = data["plan"]["tasks"][0]
     task["task"] = task["model"]["task"] = "player"
     task["products"][0].update(
-        product="bbox", dataset_task="player_detection", component="bbox"
+        product="bbox", dataset_task="player_detection", dataset_version="fixture", component="bbox"
     )
     inference = write_document(
         example.layout,

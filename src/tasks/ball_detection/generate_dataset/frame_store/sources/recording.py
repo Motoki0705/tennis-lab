@@ -32,6 +32,7 @@ from src.tasks.ball_detection.data.datasets.events import ClipEvents
 from src.tasks.ball_detection.data.datasets.integrity import file_hash, parse_json
 from src.tasks.ball_detection.data.datasets.reader import Splits
 from src.tasks.ball_detection.data.datasets.writer import DatasetWriter
+from src.tasks.ball_detection.video_identity import Occlusion, occlusion_flag
 from src.tasks.base.annotation.contracts import content_digest, relative_path
 from src.tennis_scene.ball_positions import MatchBallPositions
 from src.utils.data.verification import file_version
@@ -220,6 +221,11 @@ class MatchInputs:
             raise ValueError(
                 f"{item['clip_id']}: event or point annotation axis differs from the clip"
             )
+        declared = (positions.get("metadata") or {}).get("media_sha256")
+        if declared is not None and declared != events.media_sha256:
+            raise ValueError(
+                f"{info.clip_id}: ball position media SHA-256 differs from the recording"
+            )
         return MatchClip(
             info, self.splits[name], events, positions, self.hashes[points_path], media
         )
@@ -254,7 +260,14 @@ def camera_labels(clip: MatchClip, camera: str) -> list[dict[str, Any]]:
 
 
 def _point_row(label: dict[str, Any], index: int, pts: int) -> MeijiFrame:
+    if label["xy"] is None:
+        raise ValueError(f"Meiji 4cam requires a coordinate at frame {index}")
     xy: Coordinate = tuple(label["xy"])
+    occlusion: Occlusion | bool | None = label["occlusion"]
+    reported = {}
+    if isinstance(occlusion, str):
+        reported["reported_occlusion"] = occlusion
+        occlusion = occlusion_flag(occlusion)
     if label["frame"] != index:
         raise ValueError(f"Original point annotation omits or duplicates frame {index}")
     result: MeijiFrame = MeijiFrame.model_validate(
@@ -263,6 +276,7 @@ def _point_row(label: dict[str, Any], index: int, pts: int) -> MeijiFrame:
             "pts": pts,
             "annotation_pts": label["pts"],
             "time_seconds": label["time_seconds"],
+            **reported,
             "notes": label["notes"],
             "break_before": label["break_before"],
             "segment_id": None,
@@ -276,7 +290,7 @@ def _point_row(label: dict[str, Any], index: int, pts: int) -> MeijiFrame:
                 "kind": label["state"],
                 "xy_image": resize_by_endpoints(xy, NATIVE, STORED),
                 "xy_native": xy,
-                "occluded": label["occlusion"],
+                "occluded": occlusion,
                 "reported_visibility": label["reported_visibility"],
                 "support_frames": label["support_frames"],
                 "confidence": label["confidence"],
@@ -368,10 +382,6 @@ def _encode_camera(
                         f"{path} frame {index}: annotation PTS differs from the video"
                     )
                 row = _point_row(label, index, pts)
-                if abs(row.time_seconds - float((pts - points[0]) * time_base)) > 1e-6:
-                    raise ValueError(
-                        f"{path} frame {index}: declared time and decoded elapsed time differ"
-                    )
                 kinds[row.point.kind] += 1
                 if row.point.xy_native is not None and not inside(
                     row.point.xy_native, NATIVE, pixel_centers=True

@@ -15,7 +15,7 @@ import numpy as np
 from numpy.typing import NDArray
 from pydantic import Field, StringConstraints
 
-from src.tasks.ball_detection.video_identity import BallTarget, VideoIdentity
+from src.tasks.ball_detection.video_identity import BallTarget, Occlusion, VideoIdentity
 from src.tasks.base.annotation.contracts import Document, canonical_bytes
 from src.tennis_scene.generate_dataset.manifest import ClipManifest
 from src.tennis_scene.match_layout import (
@@ -53,7 +53,7 @@ class BallPositionFrame(Document):
     support_frames: tuple[_Frame, ...] | None
     time_seconds: float | None
     pts: int | None
-    occlusion: Literal["not_occluded", "occluded", "unknown", "not_applicable"] | None
+    occlusion: Occlusion | None
     break_before: bool | None
     notes: str | None
 

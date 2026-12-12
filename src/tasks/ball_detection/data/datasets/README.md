@@ -26,6 +26,8 @@ Meiji 4cam は CPU で MP4 を復号し、OpenCV の `INTER_AREA` で 1280×720 
 `xy_native` は元の座標です。`xy_image` は x に `(1280-1)/(1920-1)`、y に `(720-1)/(1080-1)`
 を掛けた位置です。範囲外の有限座標にも同じ変換を適用します。`reported_visibility` は元注釈の申告値です。
 `pts` と `time_base` は MP4 の実時刻、`annotation_pts` と `annotation_time_seconds` は元注釈の値です。
+4cam の元注釈が PTS や秒を記録していなければ、その欄は `None` のままです。
+遮蔽の申告は `clip.rows` の `reported_occlusion` に残し、明示した遮蔽あり・なしだけを `occluded` の真偽値にします。
 
 ## 読込と検証
 
