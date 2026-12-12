@@ -45,12 +45,15 @@ print(dataset.digest, sample.pts * sample.time_base, sample.balls)
 は Meiji の同期情報・イベント文書です。`is_target` は注釈対象区間、`annotated` は旧読込と照合できる処理状態、
 `reviewed` は frame のレビュー申告です。空配列は球の記録がない frame、`None` は未記録の値、
 空文字は記録された空の注記です。位置未解決の球は `kind="unresolved"` として残ります。
+`sample.events` はイベント文書がないときに `None`、文書があり採録イベントがない frame では `()` です。
+除外イベントの `cameras_checked` も未記録の `None` と明示した空の `()` を区別します。
 `sample.image` は shard のパス・byte offset・長さを持ち、画像は要求時に読みます。
 
 dataset digest は `files` 一覧を UTF-8 の空白なし JSON にした byte 列の SHA-256 です。
 `hashes.json` 自体は一覧の外に置きます。通常の open は digest、ファイル集合・長さ、clip と split の対応を照合します。
-clip を開くときに注釈と index の SHA-256、全 frame の被覆、座標や列の契約を検査します。
-shard の同じ長さの書き換えまで検出するには、全ファイルを再計算するコマンドを使います。
+clip を開くときに注釈と index の SHA-256、全 frame の被覆、座標・補間の根拠、Meiji の共有時刻軸を検査します。
+画像を読むときは byte range が JPEG 1枚を含むことを検査します。
+全ファイルの SHA-256 と全 JPEG の境界は、次のコマンドで検証できます。
 
 ```bash
 .venv/bin/python -m src.tasks.ball_detection.data.datasets /path/to/web --dataset web

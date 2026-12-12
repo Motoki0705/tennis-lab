@@ -55,6 +55,7 @@ class DatasetWriter:
         self.destination = destination
         self.dataset = dataset
         self._files: dict[str, FileEntry] = {}
+        self._written_clips: dict[str, ClipMetadata] = {}
 
     def _path(self, name: str) -> Path:
         relative: str = relative_path(name)
@@ -125,10 +126,12 @@ class DatasetWriter:
         os.link(shard, destination, follow_symlinks=False)
         if not os.path.samestat(status, destination.stat()):
             raise ValueError(f"{shard}: source shard identity changed before linking")
-        _, size, digest = file_hash(destination)
+        check_image_index(offsets, lengths, clip.frame_count, status.st_size)
+        _, size, digest = file_hash(destination, jpeg_lengths=map(int, lengths))
         shard_digest: str = digest
         self._files[clip.shard] = (clip.shard, size, digest)
         self._index(clip, offsets, lengths)
+        self._written_clips[clip.clip_id] = clip
         return shard_digest
 
     def encode_clip(
@@ -171,10 +174,14 @@ class DatasetWriter:
             np.asarray(offsets, dtype=JPEG_INDEX_DTYPE),
             np.asarray(lengths, dtype=JPEG_INDEX_DTYPE),
         )
+        self._written_clips[clip.clip_id] = clip
 
     def publish(self, records: Iterable[tuple[ClipMetadata, Split]]) -> str:
         """Commit the completed camera-clips in caller-supplied presentation order."""
         records = tuple(records)
+        by_id = {clip.clip_id: clip for clip, _ in records}
+        if len(by_id) != len(records) or by_id != self._written_clips:
+            raise ValueError("Published records differ from written clip metadata")
         self._write(
             CLIPS_FILE,
             (clip.model_dump_json().encode("utf-8") + b"\n" for clip, _ in records),

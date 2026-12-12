@@ -63,7 +63,7 @@ class AdoptedEvent(EventEvidence):
 
 class ExcludedEvent(EventEvidence):
     reason: str
-    cameras_checked: CameraIds = ()
+    cameras_checked: CameraIds | None = None
 
 
 class UnlabelableInterval(Document):
@@ -151,7 +151,10 @@ class ClipEvents(Document):
             raise ValueError("Point evidence outside clip frames")
         cameras = {camera for event in self.events for camera in event.cameras}
         cameras.update(
-            camera for event in self.excluded_events for camera in event.cameras_checked
+            camera
+            for event in self.excluded_events
+            if event.cameras_checked is not None
+            for camera in event.cameras_checked
         )
         cameras.update(point.evidence.cameras)
         if self.player_hint_camera is not None:

@@ -193,7 +193,10 @@ def _migrate(args: argparse.Namespace) -> None:
 
 
 def _compare(args: argparse.Namespace) -> None:
-    dataset = BallDataset(args.container / args.dataset, args.dataset)
+    root = (args.container / args.dataset).resolve()
+    if args.report.resolve().is_relative_to(root):
+        raise ValueError("--report must be outside the input dataset")
+    dataset = BallDataset(root, args.dataset)
     receipt = json.loads(args.receipt.read_text(encoding="utf-8"))
     old = BallFrameStore(args.legacy.resolve())
     report = {

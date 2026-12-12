@@ -39,6 +39,9 @@ from src.tasks.ball_detection.data.datasets.contracts import (
     clip_paths,
 )
 from src.tasks.ball_detection.data.datasets.integrity import file_hash, parse_json
+from src.tasks.ball_detection.data.datasets.rows import (
+    matches_legacy_native as _matches_native,
+)
 from src.tasks.ball_detection.data.datasets.writer import DatasetWriter
 from src.tasks.ball_detection.data.store import (
     EVENT_NAMES,
@@ -124,24 +127,6 @@ def clip_base(clip: ClipRecord) -> dict[str, Any]:
         "annotation_sha256": clip.annotation_sha256,
         "media_sha256": clip.media_sha256,
     }
-
-
-def _matches_native(
-    stored: Coordinate | None,
-    native: Coordinate | None,
-    scale: float,
-    *,
-    previously_stored: bool = False,
-) -> bool:
-    if native is None or stored is None:
-        return native is None and stored is None
-    # The 720p derivation rescaled the previous store's float32 pixels in
-    # float64. Clips carried through unchanged were scaled from native pixels.
-    before = np.asarray(
-        native, dtype=np.float32 if previously_stored else np.float64
-    ).astype(np.float64)
-    expected = (before * scale).astype(np.float32)
-    return bool(stored[0] == expected[0] and stored[1] == expected[1])
 
 
 def _resize_receipt(store: BallFrameStore, clip: ClipRecord) -> dict[str, Any] | None:

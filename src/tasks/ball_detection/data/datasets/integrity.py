@@ -6,12 +6,14 @@ import hashlib
 import json
 import os
 import stat
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Annotated, Any
 
 from pydantic import Field
 
 from src.tasks.ball_detection.data.datasets.contracts import Index
+from src.tasks.ball_detection.data.datasets.jpeg import check_jpeg
 from src.tasks.base.annotation.contracts import (
     Digest,
     Document,
@@ -37,10 +39,25 @@ def parse_json(data: bytes) -> Any:
     return json.loads(data.decode("utf-8"), object_pairs_hook=_unique_object)
 
 
-def file_hash(path: Path) -> FileEntry:
+def file_hash(path: Path, *, jpeg_lengths: Iterable[int] | None = None) -> FileEntry:
     with path.open("rb") as stream:
         version = stat_version(os.fstat(stream.fileno()))
-        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        if jpeg_lengths is None:
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        else:
+            hasher = hashlib.sha256()
+            for index, length in enumerate(jpeg_lengths):
+                payload = stream.read(length)
+                try:
+                    if len(payload) != length:
+                        raise ValueError("Short JPEG byte range")
+                    check_jpeg(payload)
+                except ValueError as error:
+                    raise ValueError(f"{path} frame {index}: {error}") from error
+                hasher.update(payload)
+            if stream.tell() != version[2]:
+                raise ValueError(f"{path}: JPEG ranges do not cover the shard")
+            digest = hasher.hexdigest()
         if version != stat_version(
             os.fstat(stream.fileno())
         ) or version != file_version(path):
@@ -129,9 +146,11 @@ class Inventory:
             )
         return data
 
-    def verify_file(self, name: str) -> None:
+    def verify_file(
+        self, name: str, *, jpeg_lengths: Iterable[int] | None = None
+    ) -> None:
         path = self.path(name)
-        _, size, digest = file_hash(path)
+        _, size, digest = file_hash(path, jpeg_lengths=jpeg_lengths)
         if (size, digest) != self.entries[name] or file_version(path) != self.versions[
             name
         ]:

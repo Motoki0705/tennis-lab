@@ -36,6 +36,7 @@ from src.tasks.ball_detection.data.datasets.contracts import (
 )
 from src.tasks.ball_detection.data.datasets.events import AdoptedEvent, ClipEvents
 from src.tasks.ball_detection.data.datasets.integrity import Inventory, parse_json
+from src.tasks.ball_detection.data.datasets.jpeg import check_jpeg
 from src.tasks.ball_detection.data.datasets.rows import (
     check_frames,
     json_lines,
@@ -87,14 +88,26 @@ def check_image_index(
         )
 
 
-def decode_bgr(jpeg: bytes | NDArray[np.uint8], size: Size) -> NDArray[np.uint8]:
+def _load_image_index(
+    clip: ClipMetadata, inventory: Inventory
+) -> tuple[NDArray[np.int64], NDArray[np.int64]]:
+    with np.load(
+        io.BytesIO(inventory.read(clip.image_index)), allow_pickle=False
+    ) as index:
+        if sorted(index.files) != ["length", "offset"]:
+            raise ValueError(
+                f"{clip.image_index}: expected exactly offset and length arrays"
+            )
+        offset, length = index["offset"], index["length"]
+    check_image_index(
+        offset, length, clip.frame_count, inventory.versions[clip.shard][2]
+    )
+    return offset, length
+
+
+def decode_bgr(jpeg: bytes, size: Size) -> NDArray[np.uint8]:
+    check_jpeg(jpeg)
     payload = np.frombuffer(jpeg, dtype=np.uint8)
-    if (
-        len(payload) < 4
-        or bytes(payload[:2]) != b"\xff\xd8"
-        or bytes(payload[-2:]) != b"\xff\xd9"
-    ):
-        raise ValueError("Expected one complete JPEG in byte range")
     image = cv2.imdecode(payload, cv2.IMREAD_COLOR)
     if image is None or image.shape != (size[1], size[0], 3):
         raise ValueError(f"JPEG does not decode to {size[0]}x{size[1]}")
@@ -109,7 +122,7 @@ class ImageRef:
     size: Size
     _version: FileVersion
 
-    def read_jpeg(self) -> bytes:
+    def _read_range(self) -> bytes:
         with self.path.open("rb") as stream:
             if stat_version(os.fstat(stream.fileno())) != self._version:
                 raise ValueError(f"{self.path}: shard changed since dataset open")
@@ -122,8 +135,13 @@ class ImageRef:
                 raise ValueError(f"{self.path}: shard changed during reading")
         return jpeg
 
+    def read_jpeg(self) -> bytes:
+        jpeg = self._read_range()
+        check_jpeg(jpeg)
+        return jpeg
+
     def read_bgr(self) -> NDArray[np.uint8]:
-        return decode_bgr(self.read_jpeg(), self.size)
+        return decode_bgr(self._read_range(), self.size)
 
 
 @dataclass(frozen=True, slots=True)
@@ -152,7 +170,7 @@ class BallSample:
     balls: tuple[BallObservation, ...]
     absence_reason: Literal["not_visible", "out_of_frame"] | None
     event: Event
-    events: tuple[AdoptedEvent, ...]
+    events: tuple[AdoptedEvent, ...] | None
     break_before: bool | None
 
 
@@ -194,17 +212,7 @@ class CameraClip:
         }
         self._shard = inventory.path(metadata.shard)
         self._version = inventory.versions[metadata.shard]
-        with np.load(
-            io.BytesIO(inventory.read(metadata.image_index)), allow_pickle=False
-        ) as index:
-            if sorted(index.files) != ["length", "offset"]:
-                raise ValueError(
-                    f"{metadata.image_index}: expected exactly offset and length arrays"
-                )
-            self._offset, self._length = index["offset"], index["length"]
-        check_image_index(
-            self._offset, self._length, metadata.frame_count, self._version[2]
-        )
+        self._offset, self._length = _load_image_index(metadata, inventory)
         self.rows = read_frames(metadata, inventory.read(metadata.annotation))
         check_frames(metadata, self.rows)
 
@@ -302,7 +310,7 @@ class CameraClip:
             balls,
             absence,
             event,
-            self._events_at.get(index, ()),
+            None if self.events is None else self._events_at.get(index, ()),
             segment_break,
         )
 
@@ -354,6 +362,8 @@ class BallDataset:
 
         self._info: dict[str, MeijiClipInfo] = {}
         self._events: dict[str, ClipEvents] = {}
+        self._cameras_by_clip = dict(cameras_by_clip)
+        self._checked_axes: set[str] = set()
         for path, cameras in cameras_by_clip.items():
             info = MeijiClipInfo.model_validate(parse_json(self._inventory.read(path)))
             event_path = cameras[0].events
@@ -395,14 +405,44 @@ class BallDataset:
         if isinstance(clip, MeijiClip):
             info = self._info[clip.clip_info]
             events = self._events[clip.events] if clip.events is not None else None
-        return CameraClip(
+        camera = CameraClip(
             clip, self._membership[clip_id], self._inventory, info, events
         )
+        if isinstance(clip, MeijiClip) and clip.clip_info not in self._checked_axes:
+            self._check_meiji_axes(clip, camera.rows)
+            self._checked_axes.add(clip.clip_info)
+        return camera
+
+    def _check_meiji_axes(self, clip: MeijiClip, rows: tuple[FrameRecord, ...]) -> None:
+        for other in self._cameras_by_clip[clip.clip_info]:
+            if other.clip_id == clip.clip_id:
+                continue
+            other_rows = read_frames(other, self._inventory.read(other.annotation))
+            check_frames(other, other_rows)
+            rate = Fraction(clip.time_base) / Fraction(other.time_base)
+            for row, other_row in zip(rows, other_rows, strict=True):
+                if (row.pts - rows[0].pts) * rate.numerator != (
+                    other_row.pts - other_rows[0].pts
+                ) * rate.denominator:
+                    raise ValueError(
+                        f"{clip.clip_id} and {other.clip_id} frame {row.frame_index}: "
+                        "Meiji camera presentation axes differ"
+                    )
 
     def verify(self, *, workers: int = 1) -> None:
         """Rehash every file, including shard bytes, and validate every clip."""
+        by_shard = {clip.shard: clip for clip in self.clips}
+
+        def verify_file(name: str) -> None:
+            clip = by_shard.get(name)
+            if clip is None:
+                self._inventory.verify_file(name)
+            else:
+                _, lengths = _load_image_index(clip, self._inventory)
+                self._inventory.verify_file(name, jpeg_lengths=map(int, lengths))
+
         with ThreadPoolExecutor(max_workers=workers) as pool:
-            for _ in pool.map(self._inventory.verify_file, self._inventory.entries):
+            for _ in pool.map(verify_file, self._inventory.entries):
                 pass
         for clip in self.clips:
             self.read_clip(clip.clip_id)
@@ -424,6 +464,7 @@ def _check_shared_clip(
             clip.clip_id != f"meiji/{info.clip_id}/{clip.camera_id}"
             or clip.frame_count != info.frame_count
             or clip.native_size != info.native_size
+            or float(Fraction(clip.fps)) != info.fps
             or (clip.recording_kind, clip.events)
             != (clips[0].recording_kind, clips[0].events)
         ):
