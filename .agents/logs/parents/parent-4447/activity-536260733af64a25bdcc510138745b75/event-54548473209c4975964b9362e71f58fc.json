@@ -1,0 +1,73 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "00fbb42ddbbaf0ab0eb89151249bee59957b655fc4d357b5ab9f1c219528c3e3",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/4452"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "fed52e973bb44e25881ac25270d1c325",
+          "instruction": "Execute parent.delegate",
+          "operation": "continue_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/4452"
+        }
+      ],
+      "reason": "# 親 #4447 の判断：評価のコンテキスト上限\n\n8,192 tok の維持も 12,288 tok も採らず、RL 学習（#4451）の rollout と同じ **11,920 tok**（`max_prompt_tokens` 6,800 + 5,120）にする。\n\n理由：\n- 親の合意では、RL 前後を「RL と同じ条件」で評価する。#4451 の学習設定 `src/tasks/event_vlm/rl/m2-thinking-grpo-5120.json`（ブランチ `codex/parent-4447-issue-4451-primary`、未マージ）は `max_new_tokens=5120`・`max_length=11920`。評価もこの組と一致させる。\n- あなたの照合では、pilot で最も長い prompt は約5,595 tok（8,192 − 2,597）。11,920 tok でも、pilot 全112問で 5,120 tok の出力枠が確保できる。\n\n条件：\n- v2 の生成条件と全件 val 評価の両方で、コンテキスト上限を 11,920 tok にする。v1（8,192 / 1,024）は変えない。\n- GPU に投入する前に、全件 val 1,267問と pilot 112問のすべてで「prompt token 数 + 5,120 ≤ 11,920」を照合し、結果を記録する。満たさない問が1問でもあれば、黙って打ち切ったり除外したりせず、問 ID と token 数を添えて親に返す。\n- 生成条件 v2 と #4451 の学習設定の値の一致は、テストで固定する。#4451 のマージ前で設定ファイルを参照できない場合は、値を定数で固定する。どちらか後からマージする側が、両者の一致を確かめるテストを入れること（親が後からマージする PR に指示する）。\n\nこの判断のあと、全件 val と固定 pilot の LSF 評価、Drive 保存、knowledge の記録まで続けてよい。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "aabfeb11b96c4763bca337dea862950a",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=d8e64b694151ccf4e9a2176c26e48b253d4d2d5fa7be08dc7b70079053324e0f; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "54548473209c4975964b9362e71f58fc",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "536260733af64a25bdcc510138745b75",
+      "delegation": {
+        "key": "d-2271c13422154f0da6c4b0c2a3bf07c1",
+        "turn": 3
+      },
+      "issue": 4452,
+      "parent": 4447,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-12T11:01:28.674260+00:00"
+      },
+      "recorded_at": "2026-12-12T11:01:28.674289+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}
