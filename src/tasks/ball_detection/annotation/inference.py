@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import tempfile
 from contextlib import closing
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from src.tasks.base.annotation.artifacts import (
     annotation_reference,
+    read_document,
+    sync_directory,
     verify_reference,
     write_document,
 )
@@ -27,6 +30,28 @@ from .windows import window_owners
 
 if TYPE_CHECKING:
     from src.tasks.ball_detection.inference import BallDetectionPredictor
+
+
+def _publish_predictions(
+    layout: AnnotationLayout, directory: Path, document: BallPredictions
+) -> ArtifactRef:
+    """Publish the exact output and its original hash before the common receipt."""
+    directory.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="building-", dir=directory.parent) as temp:
+        staging = Path(temp)
+        staged = write_document(layout, staging / "heatmap.json", document)
+        reference = ArtifactRef(
+            role="annotation",
+            path=(directory / "heatmap.json").relative_to(layout.root).as_posix(),
+            digest=staged.digest,
+            size_bytes=staged.size_bytes,
+        )
+        write_document(layout, staging / "heatmap.ref.json", reference)
+        # write_document syncs each file and its containing directory. Predictions.run
+        # holds the per-clip lock across this rename and receipt registration.
+        staging.rename(directory)
+        sync_directory(directory.parent)
+    return reference
 
 
 def load_predictor(
@@ -80,9 +105,20 @@ class BallPredictionAdapter:
         manifest: ClipManifest,
         directory: Path,
     ) -> ArtifactRef:
-        path = directory / "heatmap.json"
-        if path.exists():
-            reference = annotation_reference(layout, path)
+        if directory.exists():
+            marker = directory / "heatmap.ref.json"
+            if not marker.is_file():
+                raise ValueError("missing original heatmap digest for recovery")
+            reference = read_document(
+                layout, annotation_reference(layout, marker), ArtifactRef
+            )
+            if (
+                reference.role != "annotation"
+                or layout.artifact_path(reference) != directory / "heatmap.json"
+            ):
+                raise ValueError(
+                    "heatmap reference differs from the prediction request"
+                )
             self.validate(layout, context, manifest, reference)
             return reference
         spec, config = read_settings(
@@ -101,6 +137,8 @@ class BallPredictionAdapter:
             self._predictor = load_predictor(layout, context, spec, config)
             self._identity = identity
 
+        import torch
+
         from src.utils.geometry.keypoints import denormalize_grid_keypoints
         from src.utils.video import (
             BgrToTensorTransform,
@@ -118,7 +156,11 @@ class BallPredictionAdapter:
             else decode_clip(video, manifest, 0, count)
         )
         rows: list[BallProposal] = []
-        with closing(frames) as decoded:
+        # The frozen FP32 contract covers the logits and sigmoid before thresholding.
+        with (
+            torch.autocast(device_type=config.device, enabled=False),
+            closing(frames) as decoded,
+        ):
             packets = (
                 FramePacket(
                     index,
@@ -168,7 +210,7 @@ class BallPredictionAdapter:
         if len(rows) != count:
             raise ValueError("ball inference did not cover every real clip frame")
         document = BallPredictions(context_digest=context.sha256, rows=tuple(rows))
-        return write_document(layout, path, document)
+        return _publish_predictions(layout, directory, document)
 
     def validate(
         self,

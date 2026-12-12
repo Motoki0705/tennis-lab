@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -15,7 +16,11 @@ from src.tasks.ball_detection.annotation.inference import BallPredictionAdapter
 from src.tasks.ball_detection.annotation.validation import validate_predictions
 from src.tasks.ball_detection.annotation.windows import window_owners
 from src.tasks.base.annotation.artifacts import read_document, write_document
-from src.tasks.base.annotation.contracts import AdoptionReceipt, ArtifactRef
+from src.tasks.base.annotation.contracts import (
+    AdoptionReceipt,
+    ArtifactRef,
+    canonical_bytes,
+)
 from src.tasks.base.annotation.media import decode_clip, decode_range
 from src.tasks.base.annotation.predictions import PredictionReceipt, Predictions
 from tests.support.tasks.annotation_predictions import Fixture, example
@@ -172,10 +177,33 @@ def test_saved_evidence_is_validated_even_on_absent_frames(
     assert SpyPredictor.loads == 1 and len(SpyPredictor.calls) == 4
 
 
-@pytest.mark.parametrize("after_write", [False, True])
-def test_prediction_receipt_gap_reuses_heatmap(
-    fixture: Fixture, monkeypatch: pytest.MonkeyPatch, after_write: bool
+def test_heatmap_publication_requires_both_files(
+    fixture: Fixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from src.tasks.ball_detection.annotation import inference as adapter
+
+    original = adapter.write_document
+
+    def interrupted(layout, path, document):
+        if path.name == "heatmap.ref.json":
+            assert path.with_name("heatmap.json").is_file()
+            raise OSError("reference write failed")
+        return original(layout, path, document)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(adapter, "write_document", interrupted)
+        with pytest.raises(OSError, match="reference write failed"):
+            fixture.service.run(fixture.reference, BallPredictionAdapter())
+    assert not list(fixture.layout.path("predictions").rglob("*.json"))
+    assert fixture.service.completed(BallPredictionAdapter()) == ()
+    result = fixture.service.run(fixture.reference, BallPredictionAdapter())
+    assert fixture.service.completed(BallPredictionAdapter()) == (result,)
+    assert len(SpyPredictor.calls) == 8
+
+
+def _interrupt_receipt(
+    fixture: Fixture, monkeypatch: pytest.MonkeyPatch, *, after_write: bool
+) -> Path:
     from src.tasks.base.annotation import predictions
 
     original = predictions.write_document
@@ -189,9 +217,60 @@ def test_prediction_receipt_gap_reuses_heatmap(
         patch.setattr(predictions, "write_document", interrupted)
         with pytest.raises(OSError, match="receipt gap"):
             fixture.service.run(fixture.reference, BallPredictionAdapter())
-    calls = len(SpyPredictor.calls)
-    fixture.service.run(fixture.reference, BallPredictionAdapter())
-    assert len(SpyPredictor.calls) == calls and SpyPredictor.loads == 1
+    path: Path
+    (path,) = fixture.layout.root.rglob("heatmap.json")
+    return path
+
+
+@pytest.mark.parametrize("after_write", [False, True])
+def test_prediction_receipt_gap_reuses_heatmap(
+    fixture: Fixture, monkeypatch: pytest.MonkeyPatch, after_write: bool
+) -> None:
+    path = _interrupt_receipt(fixture, monkeypatch, after_write=after_write)
+    saved = path.read_bytes()
+    receipt_ref = fixture.service.run(fixture.reference, BallPredictionAdapter())
+    receipt = fixture.service.require_completed(receipt_ref, BallPredictionAdapter())
+    assert (
+        fixture.layout.artifact_path(receipt.prediction.artifact).read_bytes() == saved
+    )
+    assert len(SpyPredictor.calls) == 4 and SpyPredictor.loads == 1
+
+
+@pytest.mark.parametrize("change", ["score", "x", "missing_reference", "redirect"])
+def test_receipt_gap_rejects_changed_heatmap_before_registration(
+    fixture: Fixture, monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    path = _interrupt_receipt(fixture, monkeypatch, after_write=False)
+    marker = path.with_name("heatmap.ref.json")
+    target = path if change in {"score", "x"} else marker
+    saved = target.read_bytes()
+    payload = json.loads(saved)
+    if change == "missing_reference":
+        marker.unlink()
+    else:
+        if change == "score":
+            assert payload["rows"][1]["score"] == 0.125
+            payload["rows"][1]["score"] = 0.375  # Still absent.
+        elif change == "x":
+            assert payload["rows"][0]["x"] == 0.0
+            payload["rows"][0]["x"] = 1.0  # Still in bounds.
+        else:
+            copy = path.with_name("another.json")
+            copy.write_bytes(path.read_bytes())
+            payload["path"] = copy.relative_to(fixture.layout.root).as_posix()
+        changed = canonical_bytes(payload) + b"\n"
+        assert len(changed) == len(saved)
+        target.write_bytes(changed)
+    with pytest.raises(ValueError, match="hash|digest|heatmap reference"):
+        fixture.service.run(fixture.reference, BallPredictionAdapter())
+    assert not path.with_name("receipt.json").exists()
+    assert fixture.service.completed(BallPredictionAdapter()) == ()
+    if change != "missing_reference":
+        assert target.read_bytes() == changed
+    target.write_bytes(saved)
+    result = fixture.service.run(fixture.reference, BallPredictionAdapter())
+    assert fixture.service.completed(BallPredictionAdapter()) == (result,)
+    assert len(SpyPredictor.calls) == 4 and SpyPredictor.loads == 1
 
 
 @pytest.mark.parametrize("after_commit", [False, True])

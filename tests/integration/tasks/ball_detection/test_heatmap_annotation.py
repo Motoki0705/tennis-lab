@@ -86,7 +86,12 @@ def test_default_task_pins_the_deployed_scene_checkpoint(tmp_path: Path) -> None
     assert changed.inference_weights.digest != model.inference_weights.digest
 
 
-def tiny_checkpoint(layout: AnnotationLayout, spec: ConvNeXtCheckpointSpec) -> ModelRef:
+def tiny_checkpoint(
+    layout: AnnotationLayout,
+    spec: ConvNeXtCheckpointSpec,
+    *,
+    constant_logit: float | None = None,
+) -> ModelRef:
     model = yaml.safe_load(
         (
             PROJECT_ROOT / "src/tasks/ball_detection/configs/model/conv_next_unet.yaml"
@@ -107,6 +112,10 @@ def tiny_checkpoint(layout: AnnotationLayout, spec: ConvNeXtCheckpointSpec) -> M
     with torch.random.fork_rng(devices=[]):
         torch.manual_seed(14)
         pair = build_ball_detection_pair(OmegaConf.create(config))
+    if constant_logit is not None:
+        with torch.no_grad():
+            pair.model.final_conv.weight.zero_()
+            pair.model.final_conv.bias.fill_(constant_logit)
     directory = layout.path("models", "fixture")
     configuration = write_document(layout, directory / "spec.json", spec)
     path = directory / "model.ckpt"
@@ -127,6 +136,29 @@ def tiny_checkpoint(layout: AnnotationLayout, spec: ConvNeXtCheckpointSpec) -> M
         training_weights=weights,
         inference_weights=weights,
     )
+
+
+def test_fp32_proposals_ignore_outer_bfloat16_autocast(tmp_path: Path) -> None:
+    layout = AnnotationLayout.testing(tmp_path / "a")
+    model = tiny_checkpoint(layout, checkpoint_spec(), constant_logit=-0.001)
+    with torch.autocast("cpu", dtype=torch.bfloat16):
+        env = Environment(
+            layout.root,
+            model=model,
+            prediction_adapter=BallPredictionAdapter(),
+            frame_count=8,
+        )
+        assert torch.is_autocast_enabled("cpu")
+    service = Predictions(layout, env.plan)
+    assert (
+        service.run(env.manifest_ref, BallPredictionAdapter()) == env.context.prediction
+    )
+    receipt = service.require_completed(env.context.prediction, BallPredictionAdapter())
+    doc = read_predictions(layout, receipt.prediction.artifact)
+    # sigmoid(-0.001) rounds to the 0.5 inclusion threshold in bfloat16.
+    assert [row.score for row in doc.rows] == pytest.approx([0.49975000] * 8, abs=1e-7)
+    assert all(row.presence == "absent" for row in doc.rows)
+    assert preview_drawings(layout, receipt, (0, 7)) == ((), ())
 
 
 def test_tiny_convnext_jpeg_to_native_proposals_resume_and_review(

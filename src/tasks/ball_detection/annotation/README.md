@@ -30,14 +30,20 @@ model, inference = pin_scene_defaults(
 新規clipを処理する。複数clipの推論では同じadapterを渡し、モデルを共有する。
 保存媒体を順次復号し、sceneと同じ `BgrToTensorTransform` でリサイズとRGBへの変換、
 0〜1へのスケーリングを行う。`BallDetectionPredictor.predict` が保存済み正規化とMDD変換、
-モデル実行、peak抽出と任意のsubpixel補正を担当する。
+モデル実行、peak抽出と任意のsubpixel補正を担当する。注釈では指定deviceのautocastを
+一時的に無効にし、呼び出し元が混合精度を使っていてもFP32でスコアを計算する。
 
 窓長未満のclipは拒否し、最終窓は実フレームの末尾に合わせる。重複したframeには
 最も中心が近い窓、同距離なら先に始まる窓の予測を割り当てる。
 
 ## 予測案の保存と再開
 
-`predictions/ball/<clip-id>/<request-digest>/` に `heatmap.json` と共通の `receipt.json` を保存する。
+予測本体 `heatmap.json` と、生成時のパス・SHA-256・バイト数を記録した `heatmap.ref.json` を
+一時ディレクトリに保存する。両方の書き込み後にディレクトリを
+`predictions/ball/<clip-id>/<request-digest>/` へ一括で移動し、共通の `receipt.json` を保存する。
+receipt保存前に中断した場合は `heatmap.ref.json` と予測本体を照合する。参照の欠損や不一致は
+再推論・上書き・台帳登録をせずエラーにする。
+
 `BallPredictions` の各行は、元動画とclipのframe番号・PTS、採用窓の開始位置と次の値を持つ。
 
 | 項目 | 意味 |
