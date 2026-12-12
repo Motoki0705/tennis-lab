@@ -542,7 +542,7 @@ class ParentEnv:
             "--review-model",
             model,
             "--review-effort",
-            "xhigh",
+            "max",
             "--model-reason-file",
             str(path),
         )
