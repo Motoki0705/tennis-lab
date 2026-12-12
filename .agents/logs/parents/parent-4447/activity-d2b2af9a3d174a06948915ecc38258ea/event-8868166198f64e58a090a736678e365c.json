@@ -1,0 +1,70 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "ab042ea94b75cf7936c5b4925d7563d719f311195b24fe42eb3faa56a173f557",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/4451"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "f3d4d1e6b36d4c9bbbc07e3bd2f0af92",
+          "instruction": "Execute parent.delegate",
+          "operation": "start_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/4451"
+        }
+      ],
+      "reason": "親 #4447 の合意（2026-12-12）に基づく。学習と RL 前評価は独立しており並行できる",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "f835f9ec2efd4f859b03cca1d4dc6f21",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=3c82ba9963025ba567133f35e0eada83ae33add92995a3672869381650a6523f; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "8868166198f64e58a090a736678e365c",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "d2b2af9a3d174a06948915ecc38258ea",
+      "delegation": null,
+      "issue": 4451,
+      "parent": 4447,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-12T10:23:52.844515+00:00"
+      },
+      "recorded_at": "2026-12-12T10:23:52.844531+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}
