@@ -1,0 +1,70 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "65ce37d521eec89dcb3fd2d4b49dcbd10fa470d58cb815bb2377faaef2f88fe7",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/4504"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "7920e07ef16e4f7cbdca0e9c2824a34d",
+          "instruction": "Execute parent.review-request",
+          "operation": "review",
+          "summary": "parent.review-request",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/4504, https://github.com/Motoki0705/tennis-lab/pull/4591"
+        }
+      ],
+      "reason": "#4512 の受入条件を、PR 本文の証拠と差分で親が照合した。根拠は次のとおり。\n- 既定で最善推定を表示する。\n- strict に切り替えられる。\n- estimated_input_count が 1 以上のセルに印を付ける。\n- 最善推定がない試合では、strict を表示している理由を明示する。\n- 画面の確認には合成試合を使い、架空の ID だけが写っている。\n- Web 137 件、フロント 184 件、Playwright 44 件、規約テスト 275 件が合格した。\n- 本番への反映は範囲外のまま。\n正式レビューに渡す。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "5abe92c450fc492eab88b24c9a070313",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.review-request; artifact=operation judgement; content_sha256=778ccbea94f3a5adb994bcacad74d73fb0e05b3cd4d2f1183505aa0287ea52f3; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "02d1e3b18316440cabe5c2efff0d5029",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "32c1b81403494e7c8a8068bc1de22def",
+      "delegation": null,
+      "issue": null,
+      "parent": 4504,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": "5f0fead8476d422192aab048a61627e1"
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-12T18:18:46.783671+00:00"
+      },
+      "recorded_at": "2026-12-12T18:18:46.783686+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}
