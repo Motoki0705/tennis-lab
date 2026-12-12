@@ -436,13 +436,13 @@ def test_best_estimate_uses_sequence_score_and_only_probable_extra_serves() -> N
         _, geometry = _example(speed=20.0 if status == "probable" else 30.0)
         fixture.geometry(event, **{**geometry, "id": event["id"], "ball_event_id": event["id"]})
 
-    def generate(best: bool) -> Cell:
+    def generate(best: bool, team: str = "A", outcome: str = "lost", side: str = "deuce") -> Cell:
         policy = InputPolicy.for_mode(
             "annotated_sequence", oracle=False, sequence_identity="match_default", best_estimate=best,
         )
         data = statistics_input(fixture.tables, input_policy=policy)
-        subject = Subject("team", "A")
-        bins = {"serve_side": "deuce", "point_outcome": "lost"}
+        subject = Subject("team", team)
+        bins = {"serve_side": side, "point_outcome": outcome}
         return _cell(
             METRIC_DEFINITIONS["serve.mean_speed"], subject,
             (_serve_analysis_sample("serve.mean_speed", subject, serve, bins)
@@ -459,6 +459,20 @@ def test_best_estimate_uses_sequence_score_and_only_probable_extra_serves() -> N
     assert {item["rule"] for item in evidence["estimated_inputs"]} == {
         "use_match_sequence_score", "count_probable_serve",
     }
+    other = generate(True, team="B").record
+    assert other.excluded_by_reason == {"other_service_team": 3}
+    assert {item["field"] for item in other.filters["confirmation_evidence"]["estimated_inputs"]} == {
+        "facts/server_team/confirmed",
+    }
+    won = generate(True, outcome="won").record
+    assert won.excluded_by_reason == {"outside_serve_condition": 3}
+    assert {item["field"] for item in won.filters["confirmation_evidence"]["estimated_inputs"]} >= {
+        "facts/winner_team/confirmed", "facts/server_team/confirmed", "facts/score_before/confirmed",
+    }
+    ad = generate(True, side="ad").record
+    assert ad.excluded_by_reason == {"outside_serve_condition": 2}
+    assert any(item["field"] == "facts/score_before/confirmed"
+               for item in ad.filters["confirmation_evidence"]["estimated_inputs"])
 
 
 def test_serve_metrics_keep_attempts_and_feature_coverage_separate() -> None:

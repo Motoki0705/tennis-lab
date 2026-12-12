@@ -36,6 +36,31 @@ def estimate_records(estimates: Iterable[EstimatedInput]) -> list[Row]:
     return [asdict(unique[key]) for key in sorted(unique)]
 
 
+def contact_estimates(event: Row) -> tuple[EstimatedInput, ...]:
+    status = event.get("estimated_from_status")
+    if status is None:
+        return ()
+    return (EstimatedInput("ball_events", event["id"], "contact", "contact_not_certain",
+                           "count_annotated_shot", {"kind": "shot", "status": status}),)
+
+
+def inactive_support(clip: Row, start: int, end: int) -> tuple[EstimatedInput, ...]:
+    """Trace only gaps or omitted events in the inclusive span used by this decision."""
+    if not clip.get("outside_play"):
+        return ()
+    inputs: list[EstimatedInput] = []
+    gaps = clip["metadata_json"].get("unlabelable_intervals")
+    for item in clip["outside_play"]:
+        lo, stop = item.value
+        left, right = max(lo, start), min(stop - 1, end)
+        if left <= right and (
+            any(left <= frame <= right for frame in clip["omitted_contact_frames"])
+            or (isinstance(gaps, list) and any(gap["start"] <= right and left <= gap["end"] for gap in gaps))
+        ):
+            inputs.append(item)
+    return tuple(inputs)
+
+
 def compare_holds(strict: Row, best: Row) -> Row:
     """Count cells, including each reason at most once per cell."""
     for key in ("mode", "manifest_sha256", "clip_count", "identity_manifest_sha256", "outcome_gt_policy",

@@ -57,7 +57,10 @@ from src.tennis_scene.analytics.statistics_confirmation import (
     CONFIRMATION_POLICIES,
     ConfirmationRoute,
 )
-from src.tennis_scene.analytics.statistics_estimates import EstimatedInput
+from src.tennis_scene.analytics.statistics_estimates import (
+    EstimatedInput,
+    contact_estimates,
+)
 from src.tennis_scene.analytics.statistics_line_calls import (
     GEOMETRY_FIRST_SERVE_CONFLICT,
     GeometryLineCall,
@@ -115,6 +118,8 @@ class Contact:
     nominal_landing_bins: dict[str, str] = field(default_factory=dict)
     first_serve_has_second_opportunity: bool = False
     estimates: tuple[EstimatedInput, ...] = ()
+    role_estimates: tuple[EstimatedInput, ...] = ()
+    immediate_estimates: tuple[EstimatedInput, ...] = ()
     estimated_line: GeometryLineCall | None = None
     estimated_line_hold: str | None = None
 
@@ -424,6 +429,7 @@ class StatisticsInput:
     reading: StatisticsReading | None = None
     best_estimate: bool = False
     inactive_intervals: tuple[EstimatedInput, ...] = ()
+    inactive_contacts: dict[tuple[int, str], EstimatedInput] = field(default_factory=dict)
 
 
 def _clip_key(clip: Row) -> tuple[float, float, str]:
@@ -561,11 +567,9 @@ def _contact(
         shot_analysis_line_call=line_reference if nonserve and geometry_allowed else None,
         shot_analysis_line_hold=line_hold if nonserve and geometry_allowed else None,
         nominal_landing_bins=nominal_landing_bins(representative, profiles),
-        estimates=tuple(
-            EstimatedInput("ball_events", shot.id, "contact", "contact_not_certain",
-                           "count_annotated_shot", {"kind": "shot", "status": shot.event["estimated_from_status"]})
-            for shot in group if "estimated_from_status" in shot.event and shot.excluded is None
-        ),
+        estimates=tuple(item for shot in group if shot.excluded is None for item in contact_estimates(shot.event)),
+        role_estimates=tuple(item for shot in group if shot.excluded is None for item in shot.role_estimates),
+        immediate_estimates=tuple(item for shot in group if shot.excluded is None for item in shot.immediate_estimates),
     )
 
 def _point_reason(local: Sequence[PointFacts], key: MatchPointId | None) -> str | None:
@@ -746,18 +750,16 @@ def _gt_for_fact(
 
 def _estimate_annotations(
     clips: dict[int, Row], events: list[Row],
-) -> tuple[list[Row], set[int], tuple[EstimatedInput, ...]]:
-    inactive = {clip_id: clip.get("outside_play", ()) for clip_id, clip in clips.items()}
-    intervals = tuple(
-        EstimatedInput("clips", clip_id, f"inactive_ball_intervals/{index}",
-                       "no_active_ball", "outside_play_no_contact", [start, stop])
-        for clip_id, ranges in inactive.items() for index, (start, stop) in enumerate(ranges)
-    )
-    outside = set()
+) -> tuple[list[Row], dict[int, EstimatedInput]]:
+    outside: dict[int, EstimatedInput] = {}
     selected = []
     for event in events:
-        if any(start <= event["frame"] < stop for start, stop in inactive[event["clip_id"]]):
-            outside.add(event["id"])
+        clip = clips[event["clip_id"]]
+        interval = next((item for item in clip["outside_play"]
+                         if item.value[0] <= event["frame"] < item.value[1]), None)
+        if interval is not None:
+            outside[event["id"]] = interval
+            clip["omitted_contact_frames"].append(event["frame"])
             continue
         if (
             event["kind"] == "shot" and event["adopted"] is True
@@ -766,7 +768,7 @@ def _estimate_annotations(
         ):
             event = {**event, "estimated_from_status": event["status"], "status": "certain"}
         selected.append(event)
-    return selected, outside, intervals
+    return selected, outside
 
 
 def statistics_input(
@@ -782,6 +784,8 @@ def statistics_input(
             raise ValueError("Supply a fact ledger or an existing statistics reading")
         reading = StatisticsReading(read_view(ledger, ReadingMode.STRICT), ledger.records)
     best_estimate = input_policy is not None and input_policy.best_estimate
+    if best_estimate and reading is not None and reading.policy is not None:
+        raise ValueError("Choose best estimates or a fact policy")
     clips = {row["id"]: row for row in tables["clips"]}
     geometry = shot_geometry_by_event(tables)
     if reading is not None:
@@ -791,14 +795,24 @@ def statistics_input(
         for row in tables.get("court_net_profiles", ())
     }
     event_rows = tables["ball_events"]
-    outside: set[int] = set()
-    inactive_intervals: tuple[EstimatedInput, ...] = ()
+    outside: dict[int, EstimatedInput] = {}
+    inactive_intervals: list[EstimatedInput] = []
     if best_estimate:
-        clips = {
-            key: {**clip, "outside_play": clip["metadata_json"].get("inactive_ball_intervals", ())}
-            for key, clip in clips.items()
-        }
-        event_rows, outside, inactive_intervals = _estimate_annotations(clips, event_rows)
+        assert input_policy is not None
+        if "annotation" in input_policy.sources["events"] and any(
+            "inactive_ball_intervals" not in clip["metadata_json"] for clip in clips.values()
+        ):
+            raise ValueError("Best estimates require recorded inactive_ball_intervals. Reingest the pinned match.")
+        for key, clip in clips.items():
+            ranges = clip["metadata_json"].get("inactive_ball_intervals", ())
+            intervals = tuple(
+                EstimatedInput("clips", key, f"inactive_ball_intervals/{index}",
+                               "no_active_ball", "outside_play_no_contact", [start, stop])
+                for index, (start, stop) in enumerate(ranges)
+            )
+            clips[key] = {**clip, "outside_play": intervals, "omitted_contact_frames": []}
+            inactive_intervals.extend(intervals)
+        event_rows, outside = _estimate_annotations(clips, event_rows)
     if reading is not None:
         event_rows = [
             event if "estimated_from_status" in event else reading.contact(event)
@@ -1022,7 +1036,9 @@ def statistics_input(
         tuple(gt_diagnostics),
         reading,
         best_estimate,
-        inactive_intervals,
+        tuple(inactive_intervals),
+        {(event["clip_id"], event["source_event_id"]): outside[event["id"]]
+         for event in tables["ball_events"] if event["id"] in outside},
     )
 
 

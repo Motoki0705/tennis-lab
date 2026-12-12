@@ -281,7 +281,8 @@ to distinct files. The default reading is strict. A train-derived fact policy an
 `input_policy.best_estimate=true` in the generation fingerprint and in every snapshot's
 filters. Use `snapshot_policy(filters).estimation_mode` to read the selection, including
 older strict snapshots. The JSON report also names `estimation_mode`. Both generations
-remain available to `metrics evidence`.
+remain available to `metrics evidence`. The v19 strict snapshot IDs also remain
+readable when their original inputs, definitions and fact policy match.
 
 The best-estimate rules apply when binding statistics. The published annotations and
 the evidence rows stay intact.
@@ -292,9 +293,14 @@ the evidence rows stay intact.
   still require evidence.
 - Ingest stores half-open `inactive_ball_intervals` from the published scene when
   every camera reports `no_active_ball`. Best estimates treat those frames as outside
-  play with no contact. Unknown positions, missing 3D samples and single-camera
-  disagreement cannot establish inactivity. Reingest older releases to capture these
-  intervals if the original ingest predates their storage.
+  play with no contact, including in the serve options used for sequence rates.
+  Unknown positions, missing 3D samples and single-camera disagreement cannot
+  establish inactivity. An empty list means no intervals were found. If this
+  field is absent, best estimates require a new ingest. GT and Hybrid use
+  ingest definition `7`. Sequence ingestion pins the per-clip intervals in
+  `inactive_ball_intervals_sha256`. Rerun ingest on the same release and use the
+  returned match context for the evidence stages and statistics, or run
+  `match-build` in a fresh output directory. The older context remains intact.
 - Use an observed S4 call for a missing landing decision. An inconclusive S4 call
   keeps its geometry reason. Serve conditions use the match sequence's server,
   winner and pre-point score when human scores are unavailable. The existing ledger
@@ -316,7 +322,10 @@ sample = sample.with_estimates(EstimatedInput(
 ```
 
 Keep the hold when a rule cannot supply a value. Carry the input through dependent
-samples, including decisions about population membership. The cell builder stores
+samples, including decisions about population membership. For instance, a
+probable shot can establish the next shot's role or the previous shot's result.
+A sequence score can rule a serve out of a conditional population. Both kinds
+of dependency must retain the fields used in that decision. The cell builder stores
 `estimated_inputs` and `estimated_input_count` in `filters.confirmation_evidence`.
 It counts each `(table, row_id, field)` once and rejects conflicting records and
 estimated inputs on strict cells. Strict cells have count zero. The existing

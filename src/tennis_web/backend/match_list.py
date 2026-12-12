@@ -31,7 +31,7 @@ from sqlalchemy.sql.compiler import Compiled
 
 from src.tennis_scene.analytics.db.statistics import (
     INPUT_TABLES,
-    PRACTICAL_STATISTICS_VERSION,
+    STRICT_STATISTICS_COMPATIBILITY_VERSION,
 )
 from src.tennis_scene.analytics.export import (
     DOMAIN_TABLES,
@@ -47,6 +47,7 @@ from src.tennis_scene.analytics.metrics import (
 from src.tennis_scene.analytics.player_observations.court_ends import load_c16_documents
 from src.tennis_scene.analytics.positioning_contract import POSITION_TABLE
 from src.tennis_scene.analytics.statistics_attribution import Row
+from src.tennis_web.backend.snapshots import strict_snapshot
 
 _FORMAT_VERSION = "tennis-web.match-list.v1"
 _C16_ENV = "TENNIS_WEB_C16_DIR"
@@ -76,7 +77,7 @@ def projection_version(c16_digests: Collection[str]) -> str:
         for key, definition in METRIC_DEFINITIONS.items()
     )
     return sha256("\n".join((
-        _FORMAT_VERSION, PRACTICAL_STATISTICS_VERSION, *definitions, *sorted(c16_digests),
+        _FORMAT_VERSION, STRICT_STATISTICS_COMPATIBILITY_VERSION, *definitions, *sorted(c16_digests),
     )).encode()).hexdigest()
 
 
@@ -93,7 +94,7 @@ def _input_scopes(
     tables = DOMAIN_TABLES
     snapshots = tables["metric_snapshots"]
     selected = [(tables[name], scopes[name]) for name in INPUT_TABLES]
-    selected.append((snapshots, scopes[snapshots.name] & snapshots.c.archived.is_(False)))
+    selected.append((snapshots, scopes[snapshots.name] & strict_snapshot()))
     if mode in (ANNOTATED_SEQUENCE, REVIEWED_SEQUENCE):
         selected.extend((tables[name], scopes[name]) for name in MATCH_SEQUENCE_TABLES)
     if mode == REVIEWED_SEQUENCE:

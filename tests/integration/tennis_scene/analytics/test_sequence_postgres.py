@@ -4,6 +4,7 @@ from dataclasses import replace
 from functools import partial
 from pathlib import Path
 from runpy import run_path
+from typing import Any
 
 import numpy as np
 import pytest
@@ -144,6 +145,7 @@ def _observations(tmp_path: Path, *, clip_name: str = "replay") -> MatchObservat
             "event_detection": {"sha256": "b" * 64},
             "scene_npz": {"sha256": "c" * 64},
             "unlabelable_intervals": [],
+            "inactive_ball_intervals": [],
         },
     )
     track = BallTrajectory(
@@ -1031,6 +1033,7 @@ def test_sequence_keeps_attempt_alternatives_and_audits_the_terminal_link(
     command.upgrade(Config(str(PROJECT_ROOT / "alembic.ini")), "head")
     observed = _observations(tmp_path)
     [clip] = observed.release.clips
+    clip.provenance["inactive_ball_intervals"] = [[20, 21], [40, 41]]
     terminal = AnnotatedEvent(
         "terminal", 54, "bounce", "bounce", "certain", 1, 0, True, True, None, {}
     )
@@ -1083,19 +1086,34 @@ def test_sequence_keeps_attempt_alternatives_and_audits_the_terminal_link(
     assert point["facts"]["terminal_event_id"]["confirmed"] == "terminal"
     with postgres_db.begin() as connection:
         team = _access_rows(connection)["teams"]
-    result = persist_annotated_sequence(
-        postgres_db,
-        team,
-        observed,
-        projected,
-        identity_condition="match_default",
-        source_head="f" * 40,
+    persist = partial(
+        persist_annotated_sequence, postgres_db, team, observed, projected,
+        identity_condition="match_default", source_head="f" * 40,
     )
+
+    def legacy_digest(value: Any) -> str:
+        if isinstance(value, dict) and "pins" in value:
+            value["pins"].pop("inactive_ball_intervals_sha256", None)
+        return str(digest_json(value))
+
+    metadata = sequence_store.annotation_clip_metadata
+
+    def legacy_metadata(source: AnnotatedClip) -> dict[str, Any]:
+        return {k: v for k, v in metadata(source).items() if k != "inactive_ball_intervals"}
+
+    with monkeypatch.context() as legacy:
+        legacy.setattr(sequence_store, "digest_json", legacy_digest)
+        legacy.setattr(sequence_store, "annotation_clip_metadata", legacy_metadata)
+        old = persist()
+    result = persist()
+    assert result["match_context_id"] != old["match_context_id"]
+    assert persist() == result
     with postgres_db.begin() as connection:
         stored = export_records(
             connection, owner_team_id=team, match_context_id=result["match_context_id"]
         )
         [stored_clip] = stored["clips"]
+        assert stored_clip["metadata_json"]["inactive_ball_intervals"] == [[20, 21], [40, 41]]
         _scoped_identity(connection, team, stored_clip["id"])
         [stored_point] = stored["points"]
         assert stored_point["terminal_cause"] == "unknown"
@@ -1143,6 +1161,20 @@ def test_sequence_keeps_attempt_alternatives_and_audits_the_terminal_link(
         assert (
             units[str(stored_point["id"])]["score_candidate_outcomes"] == alternatives
         )
+
+    best = generate_statistics(
+        postgres_db, match_context_id=result["match_context_id"], owner_team_id=team,
+        manifest_sha256=MATCH_MANIFEST, identity_manifest_sha256=MATCH_MANIFEST,
+        mode=ANNOTATED_SEQUENCE, best_estimate=True,
+    )
+    assert not best["shot_results"]
+    [first_in] = [
+        row for row in best["metric_snapshots"]
+        if (row["metric_id"], row["subject_type"], row["subject_id"]) == ("serve.first_in_rate", "team", "A")
+    ]
+    assert first_in["excluded_by_reason"] == {"outside_service_population": 1}
+    assert first_in["estimate_kind"] == "unavailable"
+    assert first_in["filters"]["confirmation_evidence"]["estimated_input_count"] == 2
 
     audit = run_path(
         str(

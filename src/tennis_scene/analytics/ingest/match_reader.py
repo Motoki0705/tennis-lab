@@ -142,8 +142,8 @@ def _read_clip(
         "unlabelable_intervals": evidence["unlabelable"],
         "player_hint_reference": evidence["player_hint_reference"],
     }
-    if inactive := inactive_ball_intervals(adopted, len(clip.camera_ids), clip.num_frames):
-        sources["inactive_ball_intervals"] = [list(interval) for interval in inactive]
+    inactive = inactive_ball_intervals(adopted, len(clip.camera_ids), clip.num_frames)
+    sources["inactive_ball_intervals"] = [list(interval) for interval in inactive]
     return AnnotatedClip(
         clip, split, raw["global_start_sec"], raw["global_end_sec"], events, coverage, sources
     ), scene_version

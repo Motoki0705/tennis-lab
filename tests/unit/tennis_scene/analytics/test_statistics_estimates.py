@@ -13,6 +13,7 @@ from src.tennis_scene.analytics.statistics_estimates import (
     compare_holds,
     estimate_records,
 )
+from src.tennis_scene.analytics.statistics_inputs import statistics_input
 from tests.support.tennis_scene.analytics_statistics import MatchFixture
 
 
@@ -112,6 +113,126 @@ def test_inactive_requires_all_views_and_excludes_only_those_contacts_in_best_es
     assert strict.contacts[0].immediate is None
     assert best.inactive_intervals[0].rule == "outside_play_no_contact"
     assert not strict.inactive_intervals
+
+
+def test_adjacent_estimate_supports_reply_role_and_previous_landing_only_when_used() -> None:
+    fixture = MatchFixture()
+    first = fixture.point(fixture.clip())
+    opening = fixture.event(first, 10, "volley_forehand", -1, status="probable")
+    reply = fixture.event(first, 30, "volley_backhand", 1)
+    fixture.attribute_to(opening, "A")
+    fixture.attribute_to(reply, "B")
+    fixture.geometry(opening, bins_json={"landing_lane": "right"}, landing_source_kind="observed",
+                     landing_missing_reason=None, landing_result="uncertain")
+    second = fixture.point(fixture.clip())
+    preceding = fixture.event(second, 10, "volley_forehand", -1)
+    following = fixture.event(second, 30, "volley_backhand", 1, status="uncertain")
+    fixture.attribute_to(preceding, "A")
+    fixture.attribute_to(following, "B")
+    fixture.geometry(preceding, bins_json={"landing_lane": "left"}, landing_source_kind="observed",
+                     landing_missing_reason=None, landing_result="uncertain")
+    _, strict = fixture.aggregate()
+    _, cells = aggregate_statistics(
+        fixture.tables, input_policy=InputPolicy.for_mode("gt", best_estimate=True), generation="best",
+    )
+    assert "shot_role_unknown" in _cell(strict, "shot.count", "B").unknown_by_reason
+    count = _cell(cells, "shot.count", "B").record
+    assert (count.value, count.estimate_kind) == (2, "reference")
+    inputs = count.filters["confirmation_evidence"]["estimated_inputs"]
+    assert [item["row_id"] for item in inputs] == [opening["id"], following["id"]]
+    landing = _cell(cells, "conditional.landing_out_rate", "A", landing_lane="left").record
+    assert landing.estimate_kind == "bounds"
+    assert [item["row_id"] for item in landing.filters["confirmation_evidence"]["estimated_inputs"]] == [
+        following["id"]
+    ]
+
+
+def test_inactive_gap_is_traced_once_in_rally_and_does_not_mark_unrelated_intervals() -> None:
+    fixture = MatchFixture()
+    clip = fixture.clip(gaps=((14, 16),))
+    clip["metadata_json"]["inactive_ball_intervals"] = [[0, 4], [14, 17], [111, 120]]
+    point = fixture.point(clip)
+    serve = fixture.event(point, 8, "serve_overhead", -1)
+    fixture.attempt(point, serve, 1, "in")
+    fixture.event(point, 30, "volley_backhand", 1)
+    _, strict = fixture.aggregate()
+    data, best = aggregate_statistics(
+        fixture.tables, input_policy=InputPolicy.for_mode("gt", best_estimate=True), generation="best",
+    )
+    before, after = (next(c for c in group if c.record.metric_id == "rally.contact_count") for group in (strict, best))
+    assert before.unknown_by_reason == {"rally_boundaries_or_contacts_unknown": 1}
+    assert (after.record.value, after.record.estimate_kind) == (2, "reference")
+    proof = after.record.filters["confirmation_evidence"]
+    assert proof["estimated_input_count"] == 1
+    assert proof["estimated_inputs"] == estimate_records([data.inactive_intervals[1]])
+    assert data.local_points[point["id"]].coverage_estimates == (data.inactive_intervals[1],)
+    ace = _cell(best, "serve.ace_count", "A").record
+    assert ace.filters["confirmation_evidence"]["estimated_inputs"] == proof["estimated_inputs"]
+
+
+def test_sequence_serve_candidates_do_not_reintroduce_an_inactive_first_serve() -> None:
+    fixture = MatchFixture()
+    clip = fixture.clip()
+    clip["metadata_json"]["inactive_ball_intervals"] = [[7, 10]]
+    point = fixture.point(clip, score_source="match_sequence", score_status="auto")
+    shot = fixture.event(point, 8, "serve_overhead", -1)
+    fixture.attempt(point, shot, 1, "in")["source_kind"] = "match_sequence"
+    facts = {
+        "server_team": "A", "winner_team": "A", "score_before": {"games": [0, 0], "points": [0, 0]},
+        "game_boundary": False, "server_side": -1, "winner_side": -1, "server_player": None,
+        "receiver_player": None, "terminal_cause": None,
+    }
+    fixture.tables["match_sequence_points"] = [{
+        "id": 1, "point_id": point["id"], "clip_id": clip["id"], "projection_key": "event/e1",
+        "evidence": {"option_indices": [0]},
+        "facts": {key: {"confirmed": value, "hold_reason": None} for key, value in facts.items()},
+    }]
+    fixture.tables["match_sequence_options"] = [{
+        "id": 2, "clip_id": clip["id"], "status": "supported", "option_index": 0,
+        "evidence": {"point": True, "source_event_ids": ["e1"], "serves": [{
+            "attempt": {"source_event_id": "e1", "serve_number": 1, "result": "in"},
+        }]},
+    }]
+    fixture.tables["match_sequence_transitions"] = [{
+        "id": 3, "option_id": 2, "clip_id": clip["id"], "facts": facts,
+        "stop_layer": 1, "after_state": 1,
+    }]
+    policy = InputPolicy.for_mode("annotated_sequence", oracle=False, sequence_identity="match_default")
+    data, best = aggregate_statistics(fixture.tables, generation="best", input_policy=replace(policy, best_estimate=True))
+    _, strict = aggregate_statistics(fixture.tables, generation="strict", input_policy=policy)
+    assert not data.contacts and not data.points[0].attempts
+    assert _cell(strict, "serve.first_in_rate", "A").record.estimate_kind == "bounds"
+    for metric in ("serve.first_in_rate", "serve.first_point_win_rate", "serve.point_win_rate"):
+        cell = _cell(best, metric, "A").record
+        assert (cell.estimate_kind, cell.lower_bound, cell.upper_bound) == ("unavailable", None, None)
+        assert cell.excluded_by_reason == {"outside_service_population": 1}
+        proof = cell.filters["confirmation_evidence"]
+        assert proof["estimated_inputs"] == estimate_records(data.inactive_intervals)
+        assert "excluded_units" not in proof
+
+    # A live second serve must not bring the excluded first serve back into an interval.
+    second = fixture.event(point, 19, "serve_overhead", -1)
+    fixture.attempt(point, second, 2, "in")["source_kind"] = "match_sequence"
+    evidence = fixture.tables["match_sequence_options"][0]["evidence"]
+    evidence["serves"][0]["attempt"]["result"] = "fault"
+    evidence["serves"].append({"attempt": {"source_event_id": "e2", "serve_number": 2, "result": "in"}})
+    evidence["source_event_ids"].append("e2")
+    _, mixed = aggregate_statistics(fixture.tables, generation="mixed", input_policy=replace(policy, best_estimate=True))
+    assert _cell(mixed, "serve.first_in_rate", "A").record.excluded_by_reason == {"outside_service_population": 1}
+    assert _cell(mixed, "serve.second_point_win_rate", "A").record.estimate_kind == "bounds"
+
+
+def test_existing_policy_reading_cannot_supply_best_estimates() -> None:
+    fixture = MatchFixture()
+    fixture.point(fixture.clip(), score_source="projects_json")
+    policy = InputPolicy.for_mode("gt")
+    practical = fixture.practical(policy)
+    best = replace(policy, best_estimate=True)
+    with pytest.raises(ValueError, match="fact policy"):
+        statistics_input(fixture.tables, input_policy=best, reading=practical.reading)
+    with pytest.raises(ValueError, match="fact policy"):
+        aggregate_statistics(fixture.tables, generation="invalid", input_policy=best,
+                             practical=replace(practical, best_estimate=True))
 
 
 def test_each_input_counts_once_and_conflicting_values_fail() -> None:

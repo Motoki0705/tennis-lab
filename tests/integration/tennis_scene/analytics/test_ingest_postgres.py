@@ -14,6 +14,8 @@ from sqlalchemy import Engine, func, insert, select
 
 from src.tennis_scene.analytics.__main__ import main
 from src.tennis_scene.analytics.db.models import Base
+from src.tennis_scene.analytics.db.statistics import generate_statistics
+from src.tennis_scene.analytics.ingest import audit, store
 from src.tennis_scene.analytics.ingest.audit import prepare_ingest
 from src.tennis_scene.analytics.ingest.match_reader import read_annotated_match
 from src.tennis_scene.analytics.ingest.score_adapter import read_scores
@@ -285,6 +287,38 @@ def test_cli_ingest_query_export_and_replay_in_postgres(
     assert json.loads(_cli(capsys, with_manual)) == new_run
     assert _cli(capsys, ["export", *new_scope]) == new_snapshot
     assert _cli(capsys, ["export", *scope]) == snapshot
+
+
+def test_reingest_records_activity_without_reusing_an_unmarked_graph(
+    postgres_db: Engine, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert main(["db", "upgrade"]) == 0
+    owner = _create_owner(postgres_db)
+    inputs = make_ingest_fixture(tmp_path)
+    release = read_annotated_match(inputs.root, manifest_sha256=inputs.manifest_sha256)
+    assert all(clip.provenance["inactive_ball_intervals"] == [] for clip in release.clips)
+    release.clips[0].provenance["inactive_ball_intervals"] = [[2, 5]]
+    batch = prepare_ingest(read_scores(release, inputs.match_directory, inputs.resolver()), None, {})
+    with monkeypatch.context() as legacy:
+        legacy.setattr(audit, "INGEST_DEFINITION_VERSION", "6")
+        legacy.setattr(store, "INGEST_DEFINITION_VERSION", "6")
+        for clip in release.clips:
+            legacy.delitem(clip.provenance, "inactive_ball_intervals")
+        old = persist_ingest(postgres_db, owner, batch)
+    with pytest.raises(ValueError, match="Reingest"):
+        generate_statistics(
+            postgres_db, match_context_id=old["match_context_id"], owner_team_id=owner,
+            manifest_sha256=inputs.manifest_sha256, best_estimate=True,
+        )
+    new = persist_ingest(postgres_db, owner, batch)
+    assert new["match_context_id"] != old["match_context_id"]
+    assert persist_ingest(postgres_db, owner, batch) == new
+    clips = Base.metadata.tables["clips"]
+    with postgres_db.connect() as connection:
+        rows = connection.scalars(select(clips.c.metadata_json).where(
+            clips.c.match_context_id == new["match_context_id"]
+        ).order_by(clips.c.id))
+        assert [row["inactive_ball_intervals"] for row in rows] == [[[2, 5]], [], []]
 
 
 def test_concurrent_identical_ingests_share_one_graph(

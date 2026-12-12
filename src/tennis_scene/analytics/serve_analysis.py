@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from bisect import bisect_right
 from collections.abc import Iterable, Iterator
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from math import isfinite
 from typing import Generic, Literal, TypeVar, cast
 
@@ -79,7 +79,7 @@ class ServeScore:
     source_sha256: str | None = None
     label_ids: tuple[int, ...] = ()
     hold: str | None = None
-    estimates: tuple[EstimatedInput, ...] = ()
+    estimates: dict[str, EstimatedInput] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -180,14 +180,14 @@ def _sequence_score(point: CanonicalPoint, reading: StatisticsReading | None) ->
     """Use the sequence's own score only for the serve conditions that request it."""
     assert point.sequence is not None and point.id is not None
     values: Row = {}
-    estimates = []
-    for field, kind in (
+    estimates = {}
+    for name, kind in (
         ("server_team", FactKind.POINT_SERVER_TEAM), ("winner_team", FactKind.POINT_WINNER),
         ("score_before", FactKind.SCORE_BEFORE),
     ):
-        value = point.sequence["facts"][field]["confirmed"]
+        value = point.sequence["facts"][name]["confirmed"]
         table, row_id = "match_sequence_points", point.sequence["id"]
-        source_field = f"facts/{field}/confirmed"
+        source_field = f"facts/{name}/confirmed"
         if value is None and reading is not None:
             record = reading.fact(kind, "points", point.id)
             if record is not None and record.prediction is not None:
@@ -195,15 +195,15 @@ def _sequence_score(point: CanonicalPoint, reading: StatisticsReading | None) ->
                 table, row_id, source_field = source.table, source.row_id, source.field
                 value = record.prediction.value
         if value is not None:
-            estimates.append(EstimatedInput(
+            estimates[name] = EstimatedInput(
                 table, row_id, source_field, "human_score_not_confirmed", "use_match_sequence_score", value,
-            ))
-        values[field] = value
+            )
+        values[name] = value
     before = values["score_before"]
     return ServeScore(
         values["server_team"], values["winner_team"],
         count_from_dict(before) if before is not None else None,
-        estimates=tuple(estimates),
+        estimates=estimates,
         hold=None if estimates else "human_score_not_confirmed",
     )
 
