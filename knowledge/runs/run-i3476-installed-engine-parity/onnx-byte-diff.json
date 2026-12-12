@@ -1,0 +1,54 @@
+{
+  "comparison": "entire model.onnx files",
+  "offset_origin": 0,
+  "models": [
+    {
+      "model": "hmr2/256x256",
+      "previous_sha256": "21402a762c5b1f1715452ed36c50dbe8e627eeba5ecff34f261de8ce7ed0a6b9",
+      "current_sha256": "f2e83bbeee458ab7ef3da6bd8837fa599eb406767b7e1bf3504dd2d08e1e46a2",
+      "bytes_compared": 1341277530,
+      "different_bytes": 1,
+      "first_differences_zero_indexed": [
+        [
+          16,
+          51,
+          53
+        ]
+      ],
+      "previous_header": "080912077079746f7263681a06322e31332e303abd8ac9ff",
+      "current_header": "080912077079746f7263681a06322e31352e303abd8ac9ff"
+    },
+    {
+      "model": "clip/256x128",
+      "previous_sha256": "ac738689d8f55fa66e900a257e5fd02e759aac156864a54d7d82591874136aca",
+      "current_sha256": "c7f9d591e111cdac67e48aa4f53136c161d462e1183285050f2c6bd916dcf80f",
+      "bytes_compared": 172700534,
+      "different_bytes": 1,
+      "first_differences_zero_indexed": [
+        [
+          16,
+          51,
+          53
+        ]
+      ],
+      "previous_header": "080912077079746f7263681a06322e31332e303adae6ac52",
+      "current_header": "080912077079746f7263681a06322e31352e303adae6ac52"
+    },
+    {
+      "model": "gvhmr/l2-177-1055",
+      "previous_sha256": "2f2bac501e49c3fbe4ea7e59a3507ad69a7fb37690d25b67f56b480c4480fd3d",
+      "current_sha256": "92de4a794f31428579349ecfe4c00cd8cb16952e4f40372d8f944e26a6eb90a6",
+      "bytes_compared": 82893019,
+      "different_bytes": 1,
+      "first_differences_zero_indexed": [
+        [
+          16,
+          51,
+          53
+        ]
+      ],
+      "previous_header": "080912077079746f7263681a06322e31332e303abfb1c327",
+      "current_header": "080912077079746f7263681a06322e31352e303abfb1c327"
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "run_id": "0-8202912103280849264_2026-12-12T15-04-56-719150735Z_1299433_i3476-installed-engine-parity",
+  "name": "i3476-installed-engine-parity",
+  "command": "sha256sum --check /mnt/wsl/tennis-data/home/kamimura/projects/tennis-lab/.worktree-outputs/parent-3476-issue-3476-primary/i3476-tensorrt-remaining-parity/SHA256SUMS && timeout --kill-after=20s 600s bash /mnt/wsl/tennis-data/home/kamimura/projects/tennis-lab/.worktree-outputs/parent-3476-issue-3476-primary/i3476-tensorrt-remaining-parity/repro.sh /mnt/wsl/tennis-data/home/kamimura/projects/tennis-lab/.worktree-outputs/parent-3476-issue-3476-primary/i3476-clip027-tensorrt/data/tennis_multiview/matches/match_001/clips/clip_027/scene /mnt/wsl/tennis-data/home/kamimura/projects/tennis-lab/.worktree-outputs/parent-3476-issue-3476-primary/i3476-tensorrt-remaining-parity/metrics.json /mnt/wsl/tennis-data/home/kamimura/projects/tennis-lab/.worktree-outputs/parent-3476-issue-3476-primary/i3476-tensorrt-install/repo/.venv/bin/python",
+  "provider": "codex",
+  "session": "01a263e9-f697-7f50-bd8e-639c283f4a29",
+  "issue": "3476",
+  "resource": "all",
+  "logical_gpu_slot": "all",
+  "commit": "28aa4568a41f8b5f3d9f950902a829cfdc41c33a",
+  "branch": "codex/parent-3476-issue-3476-primary",
+  "remote": "git@github.com:Motoki0705/tennis-lab.git",
+  "cwd": "/home/kamimura/projects/tennis-lab/.claude/worktrees/parent-3476-issue-3476-primary",
+  "repo_root": "/home/kamimura/projects/tennis-lab/.claude/worktrees/parent-3476-issue-3476-primary",
+  "captured_at": "2026-12-13T00:04:58+09:00"
+}

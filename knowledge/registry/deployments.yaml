@@ -42,7 +42,8 @@ deployments:
   - run-i3476-clip027-default-tensorrt
   note: >-
     #3476の判断で people_models.detector の標準に採用。既定のTensorRT FP16は導入先で作成したエンジンを使う。
-    PyTorch FP32との出力照合ではIoU P05が0.96425で共通基準0.98に未達。固定7本の速度と後段の選手ID・三角測量・3D品質は未確認。
+    PyTorch FP32との出力照合ではIoU P05が0.96425で共通基準0.98に未達。親は先行試験と全枠対応を根拠に採用を継続した。
+    固定7本の速度と後段の選手ID・三角測量・3D品質は未確認。
 - config: src/tennis_scene/configs/pipeline.yaml
   key: people_models.rtmpose_checkpoint
   value: rtmpose/rtmpose-x_simcc-body7_pt-body7-halpe26_700e-384x288-7fb6e239_20230606.pth
@@ -61,12 +62,16 @@ deployments:
   value: hmr2/epoch=10-step=25000.ckpt
   task: tennis_scene
   source: LICENSES.md
+  evidence:
+  - run-i3476-installed-engine-parity
   note: 標準のTensorRT FP16は導入先で作成したエンジンを使う。
 - config: src/tennis_scene/configs/pipeline.yaml
   key: people_models.gvhmr_checkpoint
   value: gvhmr/gvhmr_siga24_release.ckpt
   task: tennis_scene
   source: LICENSES.md
+  evidence:
+  - run-i3476-installed-engine-parity
   papers:
   - paper-2024-gvhmr
   note: 標準のTensorRT FP16は導入先で作成したエンジンを使う。
