@@ -1,0 +1,5 @@
+v2 と全件 val を #4451 の rollout と同じ **コンテキスト 11,920 tok・出力上限 5,120 tok** に揃えました。v1 の 8,192 / 1,024 tok もテストで確認し、関連52件と pre-commit が通過しました。作業コミットは `6138841b0954b2be9387035153ed1c15ce28776d` です。 [PR #4465 の進捗](https://github.com/Motoki0705/tennis-lab/pull/4465#issuecomment-7650548426)
+
+LSF CPU ジョブ **4305** で、全件 val 1,267問と固定 pilot 112問の展開済みプロンプトを照合中です。GPU は全問が6,800 tok以内と確認でき次第投入します。超過があれば問 ID と token 数を返します。push 前の規約テストも独立ジョブで実行中です。
+
+PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"local","job_ids":["20261212T111227Z_98206d15f1e4_issue-4452-context-prepush","20261212T111322Z_7f4dfcb72692_issue-4452-prompt-budget-wait"]},"pr":4465,"head":"183577dba00975bd28c9ba510939a5f8883eb218","verification":[{"status":"passed","summary":"作業コミット6138841b0954b2be9387035153ed1c15ce28776dで関連52件とpre-commitに合格。v2と全件valを11920/5120 tokに固定"},{"status":"passed","summary":"CPU LSF 4304でA1・DB QA各1問の展開済みtoken列が#4370のGPU実行とSHA-256まで一致"},{"status":"not_run","summary":"GPU評価はCPU LSF 4305によるval 1,267問とpilot 112問のプロンプト長照合待ち"}]}
