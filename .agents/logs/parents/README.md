@@ -3,4 +3,4 @@
 
 結果・判断・件数は各親のページを参照してください。
 
-[全89件の一覧（3ページ）](parent-index-directories-0001/README.md)
+[全90件の一覧（3ページ）](parent-index-directories-0001/README.md)
