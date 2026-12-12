@@ -42,7 +42,7 @@ def test_people_weights_and_body_models_follow_checkpoint_root(tmp_path: Path) -
 
 def test_pipeline_and_visualization_share_body_model_and_smpl_regressor(tmp_path: Path) -> None:
     pipeline = PipelineRuntimeConfig.from_config(_pipeline_config(tmp_path), bind_inputs=False)
-    with _composed('visualization', [f'paths.project_root={tmp_path}']) as value:
+    with _composed('visualization', [f'paths.project_root={tmp_path}', 'input=scene.npz']) as value:
         visualization = parse_visualization_config(value)
     expected = tmp_path / 'ckpt/body_models/smplh/neutral/model.npz'
     assert pipeline.people.body_models_dir / 'smplh/neutral/model.npz' == visualization.smpl_faces_path == expected
