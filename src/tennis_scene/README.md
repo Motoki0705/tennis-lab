@@ -210,8 +210,7 @@ ball証拠の成果物は流用しません。全clipのplayer観測が未準備
 設定とpinの契約は[共有court_sideのREADME](pipeline/video_court_side/README.ja.md)を参照してください。
 
 試合再構成の入口 `match_pipeline` は、標準設定の5人物モデルを TensorRT FP16 で実行します。
-`run_video_batch` で同じ精度を使う場合は、`people_models.runtime.rfdetr_l.precision=fp16` と
-`people_models.runtime.rtmpose_x.precision=fp16` を `pipeline_overrides` に指定します。
+`run_video_batch` も同じ既定を使います。
 精度を変更すると対応するcomponentと下流のcacheが更新されます。
 
 `clip_ids=[match_001/clip_000,match_001/clip_001]`で明示subsetを指定できます。

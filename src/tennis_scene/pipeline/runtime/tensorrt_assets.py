@@ -29,9 +29,10 @@ def engine_rebuild_hint(root: Path) -> str:
 def read_engine_export(root: Path) -> ExportManifest:
     """Read bindings used to select explicit fixed-shape engines."""
     try:
-        return ExportManifest.model_validate_json((root / EXPORT_MANIFEST).read_bytes())
+        manifest: ExportManifest = ExportManifest.model_validate_json((root / EXPORT_MANIFEST).read_bytes())
     except FileNotFoundError as error:
         raise FileNotFoundError(f"{error}. {engine_rebuild_hint(root)}") from error
+    return manifest
 
 
 @dataclass(frozen=True)
@@ -44,7 +45,8 @@ class TensorRTModel:
     batch_multiplier: int = 1
     fixed_batch: bool = False
 
-    def bind(self, root: Path, *, device: str, batch_size: int, require_environment: bool = True) -> EngineBundle:
+    def bind(self, root: Path, *, device: str, batch_size: int, require_environment: bool = False) -> EngineBundle:
+        """Bind on-disk artifacts without requiring a CUDA context for identity construction."""
         def digest(path: Path) -> str:
             return str(file_identity(path)["sha256"])
 

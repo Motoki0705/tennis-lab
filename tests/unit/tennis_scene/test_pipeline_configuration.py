@@ -2,10 +2,12 @@
 
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, cast
 
 import numpy as np
 import pytest
+import yaml
 from hydra import compose, initialize_config_dir
 from hydra.errors import ConfigCompositionException
 
@@ -63,7 +65,7 @@ def test_defaults_associate_players_and_decide_sides() -> None:
     for body, relative, batch in (
         (people.runtime.hmr2, "tensorrt/hmr2/256x256/b1-16", 16),
         (people.runtime.clip_reid, "tensorrt/clip/256x128/b1-16", 16),
-        (people.runtime.gvhmr, "tensorrt/gvhmr/l2-177-1055/b1-4", 4),
+        (people.runtime.gvhmr, "tensorrt/gvhmr/l2-177-2048/b1-4", 4),
     ):
         assert body.backend.precision == "fp16" and body.batch_size == batch
         assert body.backend.engines == (runtime.roots.checkpoint_root / relative,)
@@ -450,6 +452,14 @@ def test_removed_detector_settings_are_rejected(prefix: str, override: str) -> N
         _runtime([prefix + override], bind_inputs=False)
 
 
+def test_custom_dino_checkpoint_requires_the_dino_detector() -> None:
+    with pytest.raises(ConfigurationError, match="people_models.detector=dino"):
+        _runtime(
+            ["people_models.dino_checkpoint=player_detection/chat-player-v1-e8-best-pr937.pth"],
+            bind_inputs=False,
+        )
+
+
 def test_explicit_dino_uses_coco_source_unless_the_checkpoint_is_overridden() -> None:
     selector = "people_models.detector=dino"
     runtime = _runtime([selector])
@@ -480,3 +490,78 @@ def test_ball_detection_is_used_without_refiner_assets() -> None:
 def test_retired_refiner_config_is_rejected() -> None:
     with pytest.raises(ValueError, match="ball_refiner"):
         _runtime(["+ball_refiner.path=old"])
+
+
+@pytest.mark.parametrize("suffix", ["", ".ja", ".zh-CN"])
+def test_documented_cpu_ball_only_options_compose(suffix: str) -> None:
+    root = Path(__file__).parents[3] / "src/tennis_scene/pipeline/direct_annotation"
+    options = next(
+        line.split("`")[1].split()
+        for line in (root / f"README{suffix}.md").read_text().splitlines()
+        if line.startswith("`device=cpu ")
+    )
+    runtime = _runtime(options, bind_inputs=False)
+    assert runtime.device == "cpu"
+    assert not runtime.people.runtime.uses_tensorrt
+    assert not any(runtime.enabled[name] for name in ("person_observations", "player_reconstruction", "gvhmr"))
+
+
+def test_documented_default_people_engine_examples_match_the_pipeline() -> None:
+    docs = Path(__file__).parents[3] / "src/tennis_scene/pipeline/README.md"
+    example = next(
+        yaml.safe_load(block.split("```", 1)[0])
+        for block in docs.read_text().split("```yaml")[1:]
+        if block.startswith("\npeople_models:\n  detector: rfdetr-l")
+    )
+    runtime = _runtime([], bind_inputs=False)
+    for name, model in (("rfdetr_l", runtime.people.detector_runtime), ("rtmpose_x", runtime.people.pose_runtime)):
+        settings = example["people_models"]["runtime"][name]
+        assert settings["batch_size"] == model.batch_size and settings["precision"] == model.precision
+        assert settings["engines"] == [p.relative_to(runtime.roots.checkpoint_root).as_posix() for p in model.engines]
+
+
+def test_cpu_pipeline_preflight_composes_its_frozen_pytorch_recipe(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from tests.benchmarks import pipeline_preflight
+
+    manifest = SimpleNamespace(
+        media_path=lambda camera: tmp_path / "data" / f"{camera}.mp4",
+        camera_ids=("cam0", "cam1", "cam2"),
+    )
+    monkeypatch.setattr(pipeline_preflight.ClipManifest, "load", lambda _: manifest)
+    config = pipeline_preflight.compose_config(tmp_path, tmp_path / "report", tmp_path / "clip", "cpu")
+    runtime = PipelineRuntimeConfig.from_config(config, bind_inputs=True)
+    pipeline_preflight.check_full_recipe(runtime)
+    assert runtime.people.selection == ("dino", "vitpose-h")
+    assert not runtime.people.runtime.uses_tensorrt
+
+
+def test_cpu_ball_qualification_cli_binds_a_ball_only_recipe(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import sys
+
+    from tests.benchmarks.ball_detection import detection_evidence
+
+    report = tmp_path / "report"
+    monkeypatch.setattr(sys, "argv", [
+        "detection_evidence", "--repo", str(tmp_path), "--report", str(report),
+        "--clip", str(tmp_path / "clip"), "--device", "cpu",
+    ])
+    manifest = SimpleNamespace(camera_ids=(), clip_id="test/clip")
+    seen = []
+
+    def qualify(runtime, _source, _report, **_kwargs):
+        assert not runtime.people.runtime.uses_tensorrt
+        assert not runtime.enabled["person_observations"]
+        assert not runtime.enabled["gvhmr"]
+        assert runtime.ball_detection is not None
+        seen.append(runtime.device)
+        return {"status": "fixture"}
+
+    monkeypatch.setattr(detection_evidence.ClipManifest, "load", lambda _: manifest)
+    monkeypatch.setattr(detection_evidence, "build_clip_source", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(detection_evidence, "qualify", qualify)
+    detection_evidence.main()
+    assert seen == ["cpu"]

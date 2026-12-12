@@ -53,6 +53,7 @@ def _backend_config(
     model: str,
     device: str,
     resolver: PathResolver | None,
+    engine_role: PathRole,
 ) -> BackendConfig:
     backend = value["backend"]
     precision = cast(InferencePrecision, value["precision"])
@@ -75,7 +76,7 @@ def _backend_config(
     engines = tuple(
         require_absolute_path(path, name=f"{model} engine")
         if resolver is None
-        else resolver.resolve(PathRole.CHECKPOINT, path)
+        else resolver.resolve(engine_role, path)
         for path in roots
     )
     if len(set(engines)) != len(engines):
@@ -297,6 +298,7 @@ SUBMODULE_RUNTIME_SCHEMA = StrictConfigSchema(
     name="submodules.runtime",
     fields={
         "device": ConfigField.of(str),
+        "engine_path_root": ConfigField.of(str, required=False),
         "tracking": ConfigField.mapping(_TRACKING_RUNTIME_SCHEMA),
         "dino_detector": ConfigField.mapping(_DINO_RUNTIME_SCHEMA),
         "vitpose": ConfigField.mapping(_VITPOSE_RUNTIME_SCHEMA),
@@ -375,17 +377,27 @@ Hmr2RuntimeConfig = BatchedRuntimeConfig
 
 _BODY_RUNTIME_SCHEMA = StrictConfigSchema(
     name="submodules.runtime.body",
-    fields={key: SUBMODULE_RUNTIME_SCHEMA.fields[key] for key in ("device", "hmr2", "gvhmr", "static_cam")},
+    fields={key: SUBMODULE_RUNTIME_SCHEMA.fields[key] for key in ("device", "engine_path_root", "hmr2", "gvhmr", "static_cam")},
 )
 
 
+def _engine_role(value: Mapping[str, object]) -> PathRole:
+    # Saved configurations before the checkpoint-root convention have no marker.
+    root = value.get("engine_path_root", PathRole.ARTIFACT)
+    if root == PathRole.ARTIFACT:
+        return PathRole.ARTIFACT
+    if root == PathRole.CHECKPOINT:
+        return PathRole.CHECKPOINT
+    raise SemanticConfigurationError("runtime.engine_path_root must be artifact or checkpoint")
+
+
 def _batched_runtime(
-    value: Mapping[str, object], *, model: str, device: str, resolver: PathResolver | None,
+    value: Mapping[str, object], *, model: str, device: str, resolver: PathResolver | None, engine_role: PathRole,
 ) -> BatchedRuntimeConfig:
     options = _nested_mapping(value[model], name=f"runtime.{model}")
     return BatchedRuntimeConfig(
         batch_size=cast(int, options["batch_size"]),
-        backend=_backend_config(options, model=model, device=device, resolver=resolver),
+        backend=_backend_config(options, model=model, device=device, resolver=resolver, engine_role=engine_role),
     )
 
 
@@ -417,11 +429,12 @@ class BodyRuntimeConfig:
         validated = _BODY_RUNTIME_SCHEMA.validate(value)
         device = cast(str, validated["device"])
         _device_type(device)
+        engine_role = _engine_role(validated)
         return cls(
             device=device,
-            hmr2=_batched_runtime(validated, model="hmr2", device=device, resolver=resolver),
+            hmr2=_batched_runtime(validated, model="hmr2", device=device, resolver=resolver, engine_role=engine_role),
             static_cam=cast(bool, validated["static_cam"]),
-            gvhmr=_batched_runtime(validated, model="gvhmr", device=device, resolver=resolver),
+            gvhmr=_batched_runtime(validated, model="gvhmr", device=device, resolver=resolver, engine_role=engine_role),
         )
 
 
@@ -461,18 +474,19 @@ class SubmoduleRuntimeConfig:
         vitpose_head = _nested_mapping(vitpose["head"], name="runtime.vitpose.head")
         device = cast(str, validated["device"])
         device_type = _device_type(device)
+        engine_role = _engine_role(validated)
         if device_type not in {"auto", "cuda"}:
             if dino["precision"] != "fp32":
                 raise SemanticConfigurationError("Mixed precision DINO requires a CUDA device.")
             if vitpose["precision"] != "fp32" and (device_type, vitpose["precision"]) != ("cpu", "bf16"):
                 raise SemanticConfigurationError("Mixed precision ViTPose requires CUDA or bf16 on CPU.")
-        dino_backend = _backend_config(dino, model="dino_detector", device=device, resolver=resolver)
-        pose_backend = _backend_config(vitpose, model="vitpose", device=device, resolver=resolver)
+        dino_backend = _backend_config(dino, model="dino_detector", device=device, resolver=resolver, engine_role=engine_role)
+        pose_backend = _backend_config(vitpose, model="vitpose", device=device, resolver=resolver, engine_role=engine_role)
         rfdetr = None
         rtmpose = None
         if "rfdetr_l" in validated:
             rf = _nested_mapping(validated["rfdetr_l"], name="runtime.rfdetr_l")
-            backend = _backend_config(rf, model="rfdetr_l", device=device, resolver=resolver)
+            backend = _backend_config(rf, model="rfdetr_l", device=device, resolver=resolver, engine_role=engine_role)
             confidence, batch_size = cast(float, rf["confidence"]), cast(int, rf["batch_size"])
             if not 0 < confidence < 1:
                 raise SemanticConfigurationError("RF-DETR-L confidence must be in (0, 1)")
@@ -483,7 +497,7 @@ class SubmoduleRuntimeConfig:
             rfdetr = RFDetrRuntimeConfig(confidence, batch_size, backend.precision, backend.engines)
         if "rtmpose_x" in validated:
             rtm = _nested_mapping(validated["rtmpose_x"], name="runtime.rtmpose_x")
-            backend = _backend_config(rtm, model="rtmpose_x", device=device, resolver=resolver)
+            backend = _backend_config(rtm, model="rtmpose_x", device=device, resolver=resolver, engine_role=engine_role)
             if backend.precision == "fp16" and device_type not in {"auto", "cuda"}:
                 raise SemanticConfigurationError("RTMPose-X FP16 requires CUDA")
             rtmpose = RTMPoseRuntimeConfig(cast(bool, rtm["flip_test"]), cast(int, rtm["batch_size"]),
@@ -524,10 +538,10 @@ class SubmoduleRuntimeConfig:
                     ),
                 ),
             ),
-            hmr2=_batched_runtime(validated, model="hmr2", device=device, resolver=resolver),
+            hmr2=_batched_runtime(validated, model="hmr2", device=device, resolver=resolver, engine_role=engine_role),
             static_cam=cast(bool, validated["static_cam"]),
-            clip_reid=_batched_runtime(validated, model="clip_reid", device=device, resolver=resolver),
-            gvhmr=_batched_runtime(validated, model="gvhmr", device=device, resolver=resolver),
+            clip_reid=_batched_runtime(validated, model="clip_reid", device=device, resolver=resolver, engine_role=engine_role),
+            gvhmr=_batched_runtime(validated, model="gvhmr", device=device, resolver=resolver, engine_role=engine_role),
             rfdetr_l=rfdetr,
             rtmpose_x=rtmpose,
         )

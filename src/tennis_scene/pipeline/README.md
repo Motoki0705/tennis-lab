@@ -337,7 +337,7 @@ people_models:
       backend: tensorrt
       precision: fp16
       batch_size: 8
-      engines: [tensorrt/rtmpose-x/384x288/b1-16]
+      engines: [tensorrt/rtmpose-x/384x288/b1-8]
 ```
 
 RF-DETR-L は全画面を 704×704 に変換し、全 query/class の上位300組から COCO person
@@ -484,7 +484,7 @@ HMR2・GVHMR・body geometry資産は各段階の最終需要まで共有し、�
 保存特徴のあるclipと未計算のclipが混在する再開でも、HMR2の解放をGVHMRの読込より先に行う。
 この順序制約はclipをまたぐartifact依存には含めず、部分targetでは選択していないclipを実行しない。
 両推論nodeのModelSpecは共通のcomponent生成表から成果物settingsと完成markerへ束縛する。
-HMR2特徴とGVHMRは既定でFP32を使い、DINO・ViTPoseとは別に推論バックエンドを指定する。
+HMR2特徴とGVHMRのdenoiserは既定でTensorRT FP16を使う。
 身体配置はFP32を使う。
 上流の精度変更は依存artifactのidentityを通じて身体段のcacheへ反映する。
 
@@ -494,8 +494,10 @@ HMR2特徴とGVHMRは既定でFP32を使い、DINO・ViTPoseとは別に推論�
 [scene の導入](../../../docs/installation/README.ja.md#clone-and-sync)で Linux x86-64・CUDA 13 用の TensorRT をインストールし、実行先のGPUでエンジンを作成します。
 
 各モデルの `backend`、`precision`、`engines`、`batch_size` は `people_models.runtime` にあります。
-`engines` は `paths.checkpoint_root`（既定 `ckpt`）相対のディレクトリ一覧です。
+`engine_path_root: checkpoint` は、`engines` の相対パスを `paths.checkpoint_root`（既定 `ckpt`）から解決します。
+この項目を持たない従来の保存設定は `paths.artifact_root` から解決します。
 標準のバッチ数は RF-DETR-L 1、RTMPose-X 8、HMR2 16、CLIP-ReID 16、GVHMR 4 です。
+標準の GVHMR エンジンは2〜2,048サンプルの系列を扱います。
 
 | 設定キー | `batch_size` の単位 | エンジンの入力 |
 |---|---|---|

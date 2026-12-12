@@ -1128,10 +1128,10 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
 
 
 def test_match_observation_plan_has_no_ball_detector(tmp_path, monkeypatch):
-    import torch
-
     from src.tennis_scene.pipeline.runtime.model_resources import (
         clip_tensorrt,
+        gvhmr_tensorrt,
+        hmr2_tensorrt,
         rfdetr_tensorrt,
         rtmpose_tensorrt,
     )
@@ -1141,7 +1141,6 @@ def test_match_observation_plan_has_no_ball_detector(tmp_path, monkeypatch):
     cfg = command.pipeline_config(tmp_path, tmp_path)
     cfg.paths.checkpoint_root = str(tmp_path / "ckpt")
     cfg.paths.external_asset_root = str(tmp_path / "third_party")
-    cfg.gvhmr.enabled = False
     runtime = pipeline_configuration.PipelineRuntimeConfig.from_config(
         cfg, bind_inputs=False, bind_ball_detection=False
     )
@@ -1150,14 +1149,26 @@ def test_match_observation_plan_has_no_ball_detector(tmp_path, monkeypatch):
     materialize_assets(checkpoints.values(), tmp_path, court=runtime.court_kp)
     monkeypatch.setattr("src.tennis_scene.pipeline.runtime.model_resources.require_people_checkpoint", lambda *_: None)
     environment = EngineEnvironment(tensorrt_version="10.14.1", device_name="test GPU", compute_capability=(12, 0))
-    monkeypatch.setattr("src.tennis_scene.pipeline.runtime.tensorrt_assets.resolve_device", torch.device)
-    monkeypatch.setattr("src.tennis_scene.pipeline.runtime.tensorrt_assets.tensorrt_module", object)
-    monkeypatch.setattr("src.tennis_scene.pipeline.runtime.tensorrt_assets.engine_environment", lambda *_: environment)
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "")
     people = runtime.people
     _make_bundle(rfdetr_tensorrt(people, 1), people.detector_runtime.engines[0], environment)
     _make_bundle(rtmpose_tensorrt(people), people.pose_runtime.engines[0], environment, max_batch=8)
     _make_bundle(clip_tensorrt(runtime.tracking_encoder_weights),
                  people.runtime.clip_reid.backend.engines[0], environment, max_batch=16)
+    _make_bundle(hmr2_tensorrt(people), people.runtime.hmr2.backend.engines[0], environment, max_batch=16)
+    _make_bundle(gvhmr_tensorrt(people), people.runtime.gvhmr.backend.engines[0], environment)
+
+    identity = command.match_model_identity(runtime)
+    assert "ball" not in identity["checkpoints"]
+    for stage, alias in (
+        ("person_detection", "detector"), ("person_pose_features", "pose"),
+        ("person_appearance_features", "encoder"), ("hmr2_features", "features"), ("gvhmr", "mesh"),
+    ):
+        model = identity["models"][stage][alias]
+        assert model["dtype"] == "float16"
+        assert model["settings"]["engines"][0]["environment"]["device_name"] == "test GPU"
+        assert model["assets"]["engine_0/engine.plan"]["sha256"] == hashlib.sha256(b"test plan").hexdigest()
+
     source = observed_inputs(cameras(), [[person()[None]]] * 3).source
     clip = SimpleNamespace(
         inputs=SimpleNamespace(scene_dir=tmp_path / "scene"),

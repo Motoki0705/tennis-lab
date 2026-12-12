@@ -81,7 +81,7 @@ class GVHMRModule(InferenceComponent[GVHMRInput, GVHMROutput]):
     def __init__(self, config: BodyModelConfig | PeopleModelConfig, *, enabled: bool = True) -> None:
         self.config, self.enabled = config, enabled
 
-    def model_specs(self, *, require_environment: bool = True) -> dict[str, ModelSpec[Any]]:
+    def model_specs(self) -> dict[str, ModelSpec[Any]]:
         config = self.config
         if not self.enabled:
             return {}
@@ -94,8 +94,7 @@ class GVHMRModule(InferenceComponent[GVHMRInput, GVHMROutput]):
         kwargs = {}
         if runtime.backend.engines:
             engine = gvhmr_tensorrt(config).bind(
-                runtime.backend.engines[0], device=config.runtime.device, batch_size=runtime.batch_size,
-                require_environment=require_environment)
+                runtime.backend.engines[0], device=config.runtime.device, batch_size=runtime.batch_size)
             engine_assets, identity = tensorrt_identity((engine,), batch_size=runtime.batch_size)
             assets.update(engine_assets)
             settings.update(identity)

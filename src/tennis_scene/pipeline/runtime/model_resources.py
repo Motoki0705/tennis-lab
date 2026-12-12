@@ -41,7 +41,15 @@ from src.utils.models.tensorrt_artifacts import EngineBundle, TensorSpec
 
 def require_people_checkpoint(model: str, path: Path) -> None:
     pin = PEOPLE_MODEL_CHECKPOINTS[model]
-    if file_identity(path)["sha256"] != pin.sha256:
+    try:
+        digest = file_identity(path)["sha256"]
+    except FileNotFoundError as error:
+        raise FileNotFoundError(
+            f"{model} checkpoint is missing: {path}. Obtain it from {pin.source_url} "
+            "using src/submodules/README.md, then run "
+            "`.venv/bin/python -m src.tennis_scene.scripts.tensorrt prepare` for the default TensorRT engines."
+        ) from error
+    if digest != pin.sha256:
         raise ValueError(f"{model} checkpoint SHA-256 mismatch for {path}; expected {pin.sha256} from {pin.source_url}")
 
 

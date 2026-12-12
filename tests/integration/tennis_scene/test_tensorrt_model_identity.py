@@ -34,6 +34,7 @@ from src.utils.models.tensorrt_artifacts import (
     ExportManifest,
     InputProfile,
 )
+from src.utils.models.tensorrt_runtime import TensorRTRunner
 from tests.unit.tennis_scene.pipeline.test_auto_pipeline import (
     materialize_assets,
     runtime,
@@ -227,6 +228,12 @@ def test_incompatible_engine_identifies_bundle_and_preparation_command(
     monkeypatch.setattr("src.tennis_scene.pipeline.runtime.tensorrt_assets.tensorrt_module", object)
     monkeypatch.setattr("src.tennis_scene.pipeline.runtime.tensorrt_assets.engine_environment",
                         lambda *_: environment.model_copy(update=difference))
-    with pytest.raises(ValueError, match="environment mismatch.*tensorrt prepare") as error:
-        spec.bind(bundle, device="cuda", batch_size=1)
+    declared = spec.bind(bundle, device="cuda", batch_size=1)
+    monkeypatch.setattr("src.utils.models.tensorrt_runtime.tensorrt_module", object)
+    monkeypatch.setattr("src.utils.models.tensorrt_runtime.engine_environment",
+                        lambda *_: environment.model_copy(update=difference))
+    with pytest.raises(ValueError, match="environment mismatch.*rebuild") as error:
+        TensorRTRunner(declared, torch.device("cuda"))
     assert str(bundle) in str(error.value)
+    with pytest.raises(ValueError, match="environment mismatch.*tensorrt prepare"):
+        spec.bind(bundle, device="cuda", batch_size=1, require_environment=True)

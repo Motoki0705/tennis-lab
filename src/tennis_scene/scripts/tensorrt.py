@@ -242,7 +242,10 @@ def _prepare_bundle(
     device: torch.device, batch: int, workspace_mib: int, frames: Sequence[int] | None,
 ) -> None:
     def check(directory: Path) -> None:
-        bundle = spec.bind(directory, device=str(device), batch_size=batch)
+        bundle = spec.bind(directory, device=str(device), batch_size=batch, require_environment=True)
+        if frames is not None:
+            for name, expected in _profile(bundle.export, opt_batch=batch, max_batch=batch, frames=frames).items():
+                bundle.engine.profiles[name].require(expected.maximum, tensor=name)
         TensorRTRunner(bundle, device)
 
     root.parent.mkdir(parents=True, exist_ok=True)
@@ -288,7 +291,7 @@ def _prepare_defaults(cfg: PipelineRuntimeConfig, device: torch.device) -> None:
         ("rtmpose-x", pose.engines, pose.batch_size, 1536, None),
         ("hmr2", runtime.hmr2.backend.engines, runtime.hmr2.batch_size, 1536, None),
         ("clip", runtime.clip_reid.backend.engines, runtime.clip_reid.batch_size, 1536, None),
-        ("gvhmr", runtime.gvhmr.backend.engines, runtime.gvhmr.batch_size, 1536, (2, 177, 1055)),
+        ("gvhmr", runtime.gvhmr.backend.engines, runtime.gvhmr.batch_size, 1536, (2, 177, cfg.sampling_max_frames)),
     ):
         root, = engines
         _prepare_bundle(

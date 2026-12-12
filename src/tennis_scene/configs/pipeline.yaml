@@ -143,6 +143,7 @@ people_models:
     smpl_neutral_joint_regressor: body_models/gvhmr/smpl_neutral_J_regressor.pt
   runtime:
     device: ${device}
+    engine_path_root: checkpoint
     tracking:
       bbox_enlarge: 1.2
     dino_detector:
@@ -198,7 +199,7 @@ people_models:
       batch_size: 4
       precision: fp16
       backend: tensorrt
-      engines: [tensorrt/gvhmr/l2-177-1055/b1-4]
+      engines: [tensorrt/gvhmr/l2-177-2048/b1-4]
     static_cam: true
 person_tracking:
   # The adopted run-10 pose/CLIP profile; comparison methods use benchmark entrypoints.

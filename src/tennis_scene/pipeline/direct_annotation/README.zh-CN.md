@@ -69,7 +69,7 @@ benchmark condition核对；缺失、损坏或冲突会显式停止。controller
 其他bundle默认使用 `stored_artifact`。court检测、校准、方向和相机布局成为load-only外部输入；
 [import契约](../imports/README.zh-CN.md)验证身份对应和来源。这些输入和ball均不需要checkpoint。
 GPU功能仍遵循repo的training queue规则。CPU球单独运行使用
-`device=cpu person_observations.enabled=false player_reconstruction.enabled=false gvhmr.enabled=false`。
+`device=cpu people_runtime=pytorch person_observations.enabled=false player_reconstruction.enabled=false gvhmr.enabled=false`。
 
 ## 收据与恢复
 

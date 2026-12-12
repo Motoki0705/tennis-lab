@@ -9,7 +9,7 @@ bboxの予測・修正、追跡/IDレビュー、pose公開、検出器の追加
 chat-annotation の処理済み player ラベルから、テニスプレーヤー（主コート上の選手）の検出器を作ります。
 公式 DINO 4-scale Swin-L の COCO person logit（class id 1）を「tennis player」として fine-tune し、
 `DinoPersonDetector` がそのまま読める DINO 形式の checkpoint を export します。
-pipeline 側は `people_models.dino_checkpoint` を差し替えるだけで使えます。
+pipeline 側は `people_models.detector=dino` を選び、`people_models.dino_checkpoint` を差し替えて使います。
 
 新規clipへの予測案とレビューの接続は [annotation](annotation/README.md) を参照してください。
 修正bboxからの[追跡・ID・pose](annotation/pose/README.md)と、
@@ -130,6 +130,7 @@ tracking ID は検出器の出力には含まれません。
 `ckpt/player_detection/chat-player-v1-e8-best-epoch03.ckpt`、推論用に export した
 DINO 形式は `ckpt/player_detection/chat-player-v1-e8-best-pr937.pth` です。
 推論には後者を使います。pipeline では
+`people_models.detector=dino` と
 `people_models.dino_checkpoint=player_detection/chat-player-v1-e8-best-pr937.pth`
 を指定できます。
 
