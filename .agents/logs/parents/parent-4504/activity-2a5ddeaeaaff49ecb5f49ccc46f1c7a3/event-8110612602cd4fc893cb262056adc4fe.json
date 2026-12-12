@@ -1,0 +1,70 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "c8bd8eb3db55026c62a2c2cd9993d9918a600fa2c6af5b076d3f1b06bfdf656f",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/4504"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "e35ca743085a41bc899ec05133e7864c",
+          "instruction": "Execute parent.review-request",
+          "operation": "review",
+          "summary": "parent.review-request",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/4504, https://github.com/Motoki0705/tennis-lab/pull/4533"
+        }
+      ],
+      "reason": "#4506 の受入条件 5 件を、PR 本文の証拠と差分で親が照合した。根拠は次のとおり。\n- strict は main（0d505f150）と、69 クリップ・3,304 セルの全項目で差分 0 件。\n- 最善推定では対象 7 理由が 0 件。\n- 両モードが同じ DB に共存し、estimation_mode で判別できる。\n- 推定入力の記録と、セルごとの件数がある。\n- compare-holds がある。\n実装として揃ったので、正式レビューに渡す。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "299dfe45ffcf417ea15dd1617febede1",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.review-request; artifact=operation judgement; content_sha256=fd8935399a70989a14653c0f9b509f375896f93c141d1aa2d96f02259c568181; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "8110612602cd4fc893cb262056adc4fe",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "2a5ddeaeaaff49ecb5f49ccc46f1c7a3",
+      "delegation": null,
+      "issue": null,
+      "parent": 4504,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": "b547997be5b04c118a2023085f130d00"
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-12T15:49:48.991865+00:00"
+      },
+      "recorded_at": "2026-12-12T15:49:48.991886+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}
