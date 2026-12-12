@@ -152,7 +152,7 @@ export function renderDatasetOverview(dataset, playerDatasets = []) {
       sourceLabels[source.id] || source.id, number(source.clips), number(source.counts.frames),
       ...["train", "val", "test"].map((split) => number(source.splits[split].frames)),
     ])),
-    element("p", "splitはクリップ単位のランダム分割ではなく、TrackNetのgame・Meijiのvideo・Chat annotationの元動画単位です。train=学習、val=選定、test=保留評価。", "muted"),
+    element("p", "splitはクリップ単位のランダム分割ではなく、TrackNetのgame・Meiji 3camの収録・4camの同期clip・Webの元動画単位です。train=学習、val=選定、test=保留評価。", "muted"),
     table(["split", "clips", "frames", "source groups"], Object.entries(overview.splits).map(([split, counts]) => [split, number(counts.clips), number(counts.frames), number(counts.groups)])),
     element("h2", "教師として使えるフレーム"),
     table(["状態", "frames"], ["scored_positive", "scored_negative", "reference", "unreviewed"].map((key) => [reviewLabels[key], number(overview.counts[key])])),
@@ -164,8 +164,8 @@ export function renderDatasetOverview(dataset, playerDatasets = []) {
   for (const player of playerDatasets) {
     content.append(element("p", `${player.label} · ${player.available ? `現物あり / 対応 ${number(player.clips)} clips / 採用 ${number(player.reviewed_clips)} / raw ${number(player.raw_clips)}` : `利用不可: ${player.error}`}`));
     if (player.available) {
-      content.append(element("p", "入力は Web dataset の RGB、内容はモデル推定の2D pose・人物枠・クリップ内ID。ボールの教師とは別のレビュー用補助データです。対応範囲外の追加クリップにはposeを表示しません。", "muted"));
-      content.append(element("p", `固定した元データ: ${player.ball_dataset_path}`, "overview-path"));
+      content.append(element("p", "入力は同じ出自の RGB、内容はモデル推定の2D pose・人物枠・クリップ内ID。ボールの教師とは別のレビュー用補助データです。対応範囲外の追加クリップにはposeを表示しません。", "muted"));
+      content.append(element("p", `画像の出自 ${player.ball_dataset}`, "overview-path"));
     }
   }
   content.append(element("p", `保存先: ${dataset.path}`, "overview-path"));

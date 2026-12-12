@@ -77,20 +77,21 @@ def _source(clip: WebClip) -> str:
 
 def _membership(clip: ClipMetadata) -> str:
     if isinstance(clip, WebClip) and clip.source_id is not None:
-        return clip.clip_id.rsplit("__", 1)[1]
+        return str(clip.clip_id.rsplit("__", 1)[1])
     digest: str = content_digest(clip.clip_id)
     return digest
 
 
 def _existing(
     base: BallDataset | None, inputs: Inputs
-) -> tuple[dict[str, Split], frozenset[str]]:
+) -> tuple[dict[str, Split], frozenset[str], frozenset[str]]:
     sources: dict[str, Split] = {}
     intervals: dict[tuple[str, str | None], list[tuple[int, int]]] = {}
     additions = {item.metadata.clip_id: item for item in inputs.clips}
     if len(additions) != len(inputs.clips):
         raise ValueError("Duplicate clip in publication")
     corrections: set[str] = set()
+    unchanged: set[str] = set()
     if base is not None:
         for meta in base.clips:
             assert isinstance(meta, WebClip)
@@ -99,14 +100,19 @@ def _existing(
                 raise ValueError("Existing Web source crosses splits")
             if meta.clip_id in additions:
                 item = additions[meta.clip_id]
-                if (
-                    inputs.product.base_snapshot is None
-                    or meta.annotation_sha256 == item.metadata.annotation_sha256
-                ):
+                if inputs.product.base_snapshot is None:
                     raise ValueError(
                         "Duplicate clip or correction without a pinned base"
                     )
-                corrections.add(meta.clip_id)
+                if meta.annotation_sha256 != item.metadata.annotation_sha256:
+                    corrections.add(meta.clip_id)
+                elif (
+                    meta == item.metadata
+                    and base.read_clip(meta.clip_id).rows == item.rows
+                ):
+                    unchanged.add(meta.clip_id)
+                else:
+                    raise ValueError("Clip identity differs from its pinned base")
             elif (
                 meta.source_media_sha256
                 and meta.source_time_base
@@ -121,6 +127,10 @@ def _existing(
                 intervals.setdefault(
                     (meta.source_media_sha256, meta.camera_id), []
                 ).append((first, first + len(camera)))
+    # A local correction must still cover every registered camera, including
+    # those whose saved observations did not change.
+    if unchanged and not corrections:
+        raise ValueError("Duplicate clip without an annotation correction")
     for entry in inputs.clips:
         key = (entry.manifest.source.media.digest, entry.metadata.camera_id)
         scope = entry.manifest.source_range
@@ -137,7 +147,7 @@ def _existing(
         if inputs.expected_videos is not None
         else len(added - sources.keys()),
     )
-    return splits, frozenset(corrections)
+    return splits, frozenset(corrections), frozenset(unchanged)
 
 
 class BallPublisher:
@@ -222,7 +232,7 @@ class BallPublisher:
             )
             if base is None or base.digest != expected.digest:
                 raise ValueError("The Web dataset changed since the pinned publication")
-        splits, corrections = _existing(base, inputs)
+        splits, corrections, unchanged = _existing(base, inputs)
         records: dict[str, tuple[ClipMetadata, Split]] = {}
         if base is not None:
             records.update(
@@ -252,6 +262,8 @@ class BallPublisher:
         with dataset_writer(root, "web", base=base, corrections=corrections) as writer:
             for item in inputs.clips:
                 clip = item.metadata
+                if clip.clip_id in unchanged:
+                    continue
                 if clip.clip_id in corrections:
                     writer.correct(clip, item.rows)
                 else:
@@ -315,7 +327,11 @@ class BallPublisher:
                 base_snapshot=inputs.product.base_snapshot,
                 snapshot=annotation_reference(self.layout, path),
                 adoptions=request.adoptions,
-                added_clips=tuple(item.manifest.clip_id for item in inputs.clips),
+                added_clips=tuple(
+                    item.manifest.clip_id
+                    for item in inputs.clips
+                    if item.manifest.clip_id not in result.reused_ids
+                ),
                 reused_clips=result.reused_ids,
                 annotations=tuple(item.annotation for item in request.annotations)
                 if not isinstance(request, PublishRequest)

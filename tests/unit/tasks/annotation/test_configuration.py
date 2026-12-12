@@ -22,6 +22,9 @@ from src.tasks.annotation.configuration import (
 )
 from src.tasks.annotation.contracts import Runtime, RuntimeSettings, StageCost
 from src.tasks.annotation.controller import Controller
+from src.tasks.ball_detection.generate_dataset.frame_store.publishing.contracts import (
+    BallPublicationPolicy,
+)
 from src.tasks.base.annotation.artifacts import (
     annotation_reference,
     read_document,
@@ -129,10 +132,11 @@ def example(tmp_path: Path) -> Example:
                     ProductPlan(
                         product="frames",
                         dataset_task="ball_detection",
-                        dataset_version="fixture",
                         component="frames",
                         base_snapshot=None,
-                        generation_policy=blob,
+                        generation_policy=write_document(
+                            layout, root / "publication.json", BallPublicationPolicy(source_splits=())
+                        ),
                     ),
                 ),
             ),
@@ -171,6 +175,16 @@ def example(tmp_path: Path) -> Example:
         runtime=settings,
     )
     return Example(layout, configuration, blob)
+
+
+def test_ball_product_rejects_version_and_preserves_other_products(example: Example) -> None:
+    product = example.configuration.plan.tasks[0].products[0]
+    values = product.model_dump()
+    assert "dataset_version" not in values
+    with pytest.raises(ValueError, match="does not accept a dataset version"):
+        ProductPlan.model_validate({**values, "dataset_version": "old"})
+    with pytest.raises(ValueError, match="version is required"):
+        ProductPlan.model_validate({**values, "dataset_task": "player_detection"})
 
 
 @pytest.mark.parametrize("input_kind", ["prediction", "blank"])
@@ -289,10 +303,6 @@ def test_ball_plan_rejects_incompatible_settings_before_registration(
 def test_jpeg_configuration_requires_one_explicit_frame_contract(
     example: Example, variant: str
 ) -> None:
-    from src.tasks.ball_detection.generate_dataset.frame_store.publishing.contracts import (
-        BallPublicationPolicy,
-    )
-
     layout = example.layout
     inputs = layout.path("campaigns", "jpeg-inputs")
     preparation = write_document(

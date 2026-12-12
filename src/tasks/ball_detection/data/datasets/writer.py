@@ -1,4 +1,4 @@
-"""Stage complete datasets and publish them without replacing an existing root."""
+"""Stage source datasets and atomically publish new roots or pinned Web updates."""
 
 from __future__ import annotations
 
@@ -83,11 +83,12 @@ class DatasetWriter:
                 os.link(path, linked, follow_symlinks=False)
                 if not stat.S_ISREG(linked.lstat().st_mode):
                     raise ValueError(f"{name}: invalid dataset file")
-                self._files[name] = (
-                    name,
-                    linked.stat().st_size,
-                    base.file_digest(name),
-                )
+                _, size, digest = file_hash(linked)
+                if digest != base.file_digest(name):
+                    raise ValueError(
+                        f"{name}: reused file SHA-256 differs from the Web dataset"
+                    )
+                self._files[name] = (name, size, digest)
 
     def correct(self, clip: ClipMetadata, rows: tuple[FrameRecord, ...]) -> None:
         original = self._written_clips[clip.clip_id]

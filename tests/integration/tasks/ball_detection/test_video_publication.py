@@ -63,14 +63,27 @@ def test_append_preserves_images_and_support(tmp_path: Path) -> None:
     )
 
 
-def test_pinned_correction_updates_only_the_annotation(tmp_path: Path) -> None:
-    env, request, root = incremental_case(tmp_path)
+@pytest.mark.parametrize("include_related", [False, True])
+def test_pinned_correction_updates_only_the_annotation(
+    tmp_path: Path, include_related: bool
+) -> None:
+    env, request, root = incremental_case(tmp_path, include_related=include_related)
     publisher = BallPublisher(env.layout)
     original = read_document(env.layout, publisher.publish(request), PublicationReceipt)
     dataset = published_web(env.layout, original.snapshot)
-    meta = dataset.clips[-1]
-    inode = (root / meta.shard).stat().st_ino
-    (saved,) = request.annotations
+    saved, *others = request.annotations
+    meta = next(
+        clip
+        for clip in dataset.clips
+        if clip.annotation_sha256 == saved.annotation.digest
+    )
+    unchanged = [
+        root / name
+        for clip in dataset.clips
+        for name in (clip.shard, clip.image_index, clip.annotation)
+        if name != meta.annotation
+    ]
+    inodes = [path.stat().st_ino for path in unchanged]
     annotation = read_annotation(env.layout.artifact_path(saved.annotation))
     new = annotation.model_copy(
         update={
@@ -84,7 +97,9 @@ def test_pinned_correction_updates_only_the_annotation(tmp_path: Path) -> None:
         env.layout, env.layout.path("annotations", "fixed.json"), new
     )
     request = request.model_copy(
-        update={"annotations": (saved.model_copy(update={"annotation": changed}),)}
+        update={
+            "annotations": (saved.model_copy(update={"annotation": changed}), *others)
+        }
     )
     with pytest.raises(ValueError, match="pinned"):
         publisher.publish(request)
@@ -97,10 +112,31 @@ def test_pinned_correction_updates_only_the_annotation(tmp_path: Path) -> None:
     )
     result = read_document(env.layout, publisher.publish(fixed), PublicationReceipt)
     updated = published_web(env.layout, result.snapshot)
-    assert updated.digest != dataset.digest and len(updated.clips) == 2
+    assert updated.digest != dataset.digest and len(updated.clips) == len(dataset.clips)
+    assert len(result.added_clips) == 1
+    assert len(result.reused_clips) == len(dataset.clips) - 1
     assert updated.read_clip(meta.clip_id)[0].notes == "corrected"
-    assert (root / meta.shard).stat().st_ino == inode
+    assert [path.stat().st_ino for path in unchanged] == inodes
     updated.verify()
+
+
+def test_append_rejects_same_size_damage_before_replacing_the_inventory(
+    tmp_path: Path,
+) -> None:
+    env, request, root = incremental_case(tmp_path)
+    original = BallDataset(root, "web")
+    control_files = [
+        root / name for name in ("hashes.json", "clips.jsonl", "splits.json")
+    ]
+    before = [path.read_bytes() for path in control_files]
+    shard = root / original.clips[0].shard
+    data = bytearray(shard.read_bytes())
+    data[len(data) // 2] ^= 1
+    shard.unlink()
+    shard.write_bytes(data)
+    with pytest.raises(ValueError, match="reused file SHA-256"):
+        BallPublisher(env.layout).publish(request)
+    assert [path.read_bytes() for path in control_files] == before
 
 
 @pytest.mark.parametrize(

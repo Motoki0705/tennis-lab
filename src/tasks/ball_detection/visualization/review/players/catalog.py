@@ -7,8 +7,8 @@ from pathlib import Path
 from threading import RLock
 from typing import Any
 
-from src.tasks.ball_detection.data.datasets.reader import BallDataset
-from src.tasks.ball_detection.dataset_statistics.poses import ApprovedPoses
+from src.tasks.ball_detection.data.store import SHARDS_DIR, BallFrameStore, shard_name
+from src.tasks.player_detection.annotation.pose.dataset import PlayerPoseStore
 
 from .readers import (
     file_stamp,
@@ -35,10 +35,20 @@ class PlayerSource:
         self.path = within(directory / "manifest.json", self.directory)
         self.stamp = file_stamp(self.path)
         self.manifest = read_object(self.path)
-        self.store_path = within(Path(self.manifest["ball_dataset"]["directory"]), data_root, output_root)
-        self.store_stamps = {name:file_stamp(within(self.store_path/name,self.store_path))
-                             for name in ("hashes.json","clips.jsonl","splits.json")}
-        self.reader = ApprovedPoses(self.directory,BallDataset(self.store_path,"web"))
+        if (
+            self.manifest.get("schema") != "ball_detection_player_poses.v1"
+            or self.manifest.get("coordinate_system") != "stored_jpeg_pixels"
+        ):
+            raise ValueError("Unsupported player pose schema/coordinate system")
+        binding = self.manifest["ball_store"]
+        if set(binding["hashes"]) != {"metadata.json", "index.npz"}:
+            raise ValueError("Pose store must pin metadata.json and index.npz")
+        self.store_path = within(Path(binding["directory"]), data_root, output_root)
+        self.store_stamps = {
+            name: file_stamp(within(self.store_path / name, self.store_path))
+            for name in binding["hashes"]
+        }
+        self.version = str(read_object(self.store_path / "metadata.json")["version"])
         self.campaign = within(Path(self.manifest["campaign"]), output_root)
         progress_path = within(self.campaign / "generation_status.json", self.campaign)
         progress = read_object(progress_path) if progress_path.is_file() else {}
@@ -79,6 +89,7 @@ class PlayerSource:
                 "raw_available": available,
                 "reason": entry.get("reason", ""),
             }
+        self.reader: PlayerPoseStore | None = None
         self.lock = RLock()
         self.cache: OrderedDict[tuple[Any, ...], dict[str, Any]] = OrderedDict()
         self.cache_bytes = 0
@@ -112,15 +123,20 @@ class PlayerSource:
                 "Player dataset changed; refresh the catalog before continuing"
             )
 
-    def arrays(self, public: BallDataset, clip_id: str, mode: str) -> dict[str, Any]:
+    def arrays(self, public: BallFrameStore, clip_id: str, mode: str) -> dict[str, Any]:
         with self.lock:
             self._unchanged()
+            if self.reader is None:
+                self.reader = PlayerPoseStore(self.directory)
             entry = self.entries[clip_id]
-            original = self.reader.dataset
+            original = self.reader.ball_store
             shard_stamps = tuple(
                 file_stamp(
                     within(
-                        store.root/store.metadata(clip_id).shard, store.root,
+                        store.directory
+                        / SHARDS_DIR
+                        / shard_name(store.clip_by_id(clip_id).index),
+                        store.directory,
                     )
                 )
                 for store in (public, original)
@@ -182,7 +198,9 @@ class PlayerCatalog:
             try:
                 within(path, self.data_root)
                 manifest = read_object(path)
-                if "ball_dataset" not in manifest:
+                if not str(manifest.get("schema", "")).startswith(
+                    "ball_detection_player_poses."
+                ):
                     continue
                 source = PlayerSource(
                     path.parent, data_root=self.data_root, output_root=self.output_root
@@ -192,13 +210,13 @@ class PlayerCatalog:
                     {
                         "id": identity,
                         "label": path.parent.name,
-                        "ball_dataset": "web",
+                        "ball_version": source.version,
                         "available": True,
                         "clips": len(source.entries),
                         "reviewed_clips": sum(status["reviewed_available"] for status in source.statuses.values()),
                         "raw_clips": sum(status["raw_available"] for status in source.statuses.values()),
                         "status_counts": dict(Counter(status["status"] for status in source.statuses.values())),
-                        "ball_dataset_path": str(source.store_path),
+                        "ball_store_path": str(source.store_path),
                     }
                 )
             except (OSError, ValueError, KeyError, TypeError) as error:
@@ -222,7 +240,7 @@ class PlayerCatalog:
     def preview(
         self,
         identity: str,
-        public: BallDataset,
+        public: BallFrameStore,
         clip_id: str,
         start: int,
         count: int,
@@ -230,7 +248,7 @@ class PlayerCatalog:
     ) -> dict[str, Any]:
         if mode not in {"reviewed", "raw"}:
             raise ValueError("Player mode must be reviewed or raw")
-        clip = public.metadata(clip_id)
+        clip = public.clip_by_id(clip_id)
         if not 1 <= count <= 64 or start < 0 or start + count > clip.frame_count:
             raise ValueError("Player preview range is outside the clip")
         source = self.source(identity)
@@ -240,7 +258,7 @@ class PlayerCatalog:
             "reviewed_available" if mode == "reviewed" else "raw_available"
         ]
         data = source.arrays(public, clip_id, mode) if available else None
-        breaks = [sample.break_before for sample in public.read_clip(clip_id)]
+        breaks = public.frames["segment_break"][public.clip_rows(clip)]
         return {
             "dataset": identity,
             "clip_id": clip_id,

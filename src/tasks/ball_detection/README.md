@@ -102,7 +102,7 @@ ball_detection固有のsourceと互換契約だけを記す。
 | id | 実体 | mode | 備考 |
 |---|---|---|---|
 | `web / tracknet / meiji` | `data/ball_detection/{web,tracknet,meiji}` | temporal | 1 camera-clip = 1 scene |
-| `pose-approved/<name>` | `--play-poses`で指定したpose dataset の参照先 Web dataset | temporal | pose承認済みclipだけ。起動方法は[利用ガイド](visualization/README.md#プレイ区間の候補) |
+| `pose-approved/<name>` | `--play-poses`で指定したpose dataset の参照先 dataset | temporal | pose承認済みclipだけ。起動方法は[利用ガイド](visualization/README.md#プレイ区間の候補) |
 
 scene IDは `"<dataset>::<scene>"` で、HTTP層はこれをcatalogの列挙結果として
 解決する。任意pathを受け取るAPIは提供しない。
@@ -141,8 +141,8 @@ scene IDは `"<dataset>::<scene>"` で、HTTP層はこれをcatalogの列挙結�
 - 読み取りはconfigured root内に限定する。root外へ解決される `*.ckpt`
   symlinkは `error` 付きで拒否し、root外を指す dataset や shard
   symlinkは dataset を unavailable にして理由に残す。
-- pose reviewは明示指定したdata root内のpose manifestを読み、その参照先をproject root内の
-  Web dataset に限定する。digest と clip、時刻・画像の対応を検証する。
+- pose reviewは明示指定したdata root内のpose manifestを読み、出自名と digest で同じ data root 内の
+  Web・TrackNet・Meiji のいずれかに固定する。clip と frame 番号、時刻の対応を検証する。
 
 ### checkpoint互換
 

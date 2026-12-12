@@ -47,3 +47,57 @@ def test_preview_window_identity_and_masks(tmp_path: Path, name: str) -> None:
     assert preview[0]["coords"][0, 0].tolist() == [25.0, 11.0]
     assert preview[0]["supervised"].tolist() == [True, False]
     assert preview[2]["supervised"].tolist() == [False, True]
+
+
+def test_video_preview_binds_rgb_positions_and_timestamps_to_the_selected_window(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json
+    import sys
+
+    import torch
+
+    from src.tasks.ball_detection.data.datasets.reader import BallDataset
+    from src.tasks.ball_detection.visualization.preview import video
+
+    root = tmp_path / "data/ball_detection/web"
+    key = "chat_annotation/match__camera"
+    rows = [frame(i, ball(xy=(float(i), 18.0))) for i in range(33)]
+    rows[2] = frame(2, ball("occlusion_estimated"))
+    write_web_clip(root, key, rows)
+    output = tmp_path / "trace"
+    config = (
+        PROJECT_ROOT
+        / "src/tasks/ball_detection/configs/augmentation/mdd_posttraining.yaml"
+    )
+    args = [
+        "preview",
+        "--dataset",
+        str(root),
+        "--augmentation-config",
+        str(config),
+        "--output",
+        str(output),
+        "--clip-id",
+        key,
+        "--start",
+        "1",
+    ]
+    monkeypatch.setattr(sys, "argv", args)
+    previous = torch.get_num_threads()
+    try:
+        video.main()
+        trace = json.loads((output / "trace.json").read_bytes())
+        assert trace["dataset_digest"] == BallDataset(root, "web").digest
+        assert trace["clip_id"] == key and trace["start"] == 1
+        assert trace["original_uv"][0][0] == pytest.approx([1 / 63, 18 / 47])
+        assert trace["original_position_valid"][0][:3] == [True, False, True]
+        assert trace["timestamps"][0] == pytest.approx([i / 30 for i in range(1, 33)])
+        assert (output / "augmentation.gif").is_file() and (
+            output / "augmentation.png"
+        ).is_file()
+        args[-1] = "2"
+        with pytest.raises(ValueError, match="32-frame"):
+            video.main()
+    finally:
+        torch.set_num_threads(previous)

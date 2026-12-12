@@ -101,7 +101,10 @@ class ProductPlan(Document):
 
     @_after
     def destination(self) -> Self:
-        if self.dataset_version is None and (self.dataset_task, self.component) != ("ball_detection", "frames"):
+        if (self.dataset_task, self.component) == ("ball_detection", "frames"):
+            if self.dataset_version is not None:
+                raise ValueError("Web publication does not accept a dataset version")
+        elif self.dataset_version is None:
             raise ValueError("A version is required for this product")
         return self
 

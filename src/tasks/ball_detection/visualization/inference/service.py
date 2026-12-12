@@ -131,7 +131,6 @@ class DetectionService:
         )
         self.dataset_catalog = BallDatasetCatalog(
             self.data_root, play_poses=Path(play_poses).resolve() if play_poses is not None else None,
-            project_root=self.project_root,
         )
         self.player_catalog = PlayerCatalog(self.data_root, self.project_root)
         self._checkpoint_cache: dict[str, BallCheckpointInfo] | None = None

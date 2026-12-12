@@ -34,7 +34,7 @@ def dataset(tmp_path: Path):
 def test_statistics_http_lifecycle_scope_assets_and_origin(dataset):
     project, _ = dataset
     backend = DetectionService(project)
-    statistics = StatisticsService(project, project / 'data', None)
+    statistics = StatisticsService(project / 'data', None)
     app = create_detection_app(backend, task='ball_detection', mode='review', service_config={},
                                review_router=statistics_router(statistics), statistics_ui='/statistics-static/panel.mjs')
     try:
@@ -105,19 +105,19 @@ def test_pose_integrity_and_frame_alignment(dataset):
     raw_tracks_sha256 = 'fixture-raw-tracks'
     review.write_text(json.dumps(dict(status='approved', clip_id=store.clips[0].clip_id,
                                      raw_tracks_sha256=raw_tracks_sha256)))
-    manifest = dict(schema='ball_detection_player_poses.v1', coordinate_system='stored_jpeg_pixels',
-                    ball_dataset=dict(directory=str(root),digest=store.digest),
+    manifest = dict(schema='player_detection.poses', coordinate_system='stored_jpeg_pixels',
+                    ball_dataset=dict(name='web',digest=store.digest),
                     clips=[dict(clip_id=store.clips[0].clip_id, pose_status='approved', file=artifact.name,
                                 sha256=dual_sha256(artifact), raw_tracks_sha256=raw_tracks_sha256,
                                 review_file=review.name, review_sha256=dual_sha256(review))])
     (poses / 'manifest.json').write_text(json.dumps(manifest))
-    report = compute_dataset_statistics(store, [store.clips[0].clip_id], StatisticsConfig.shipped(), project_root=project, pose_directory=poses)
+    report = compute_dataset_statistics(store, [store.clips[0].clip_id], StatisticsConfig.shipped(), data_root=project / 'data', pose_directory=poses)
     assert report['pose_available_clips'] == 1
     assert report['groups']['all']['clip']['pooled']['distributions']['pose/left_wrist/speed']['max'] == 0
     with artifact.open('ab') as out:
         out.write(b'changed')
     with pytest.raises(ValueError, match='checksum'):
-        compute_dataset_statistics(store, [store.clips[0].clip_id], StatisticsConfig.shipped(), project_root=project, pose_directory=poses)
+        compute_dataset_statistics(store, [store.clips[0].clip_id], StatisticsConfig.shipped(), data_root=project / 'data', pose_directory=poses)
 
 
 def test_changed_dataset_during_computation_is_rejected(dataset):
@@ -127,4 +127,4 @@ def test_changed_dataset_during_computation_is_rejected(dataset):
         with (root / 'clips.jsonl').open('a') as out:
             out.write(' ')
     with pytest.raises(ValueError, match='changed during'):
-        compute_dataset_statistics(store, [store.clips[0].clip_id], StatisticsConfig.shipped(), project_root=project, progress=changed)
+        compute_dataset_statistics(store, [store.clips[0].clip_id], StatisticsConfig.shipped(), data_root=project / 'data', progress=changed)

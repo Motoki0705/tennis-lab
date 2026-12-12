@@ -243,10 +243,10 @@ def export_video_ball_positions(
     from src.tasks.ball_detection.annotation.video import read_annotation
 
     clip = ClipManifest.load(layout.clip_dir(name))
-    if revisions.keys() != set(clip.camera_ids):
-        raise ValueError("Saved revisions must cover exactly the registered cameras")
-    if expected_inputs is not None and expected_inputs.keys() != revisions.keys():
-        raise ValueError("Pinned inputs must cover exactly the saved revisions")
+    if tuple(revisions) != clip.camera_ids:
+        raise ValueError("Saved revisions must cover exactly the registered cameras in order")
+    if expected_inputs is not None and tuple(expected_inputs) != clip.camera_ids:
+        raise ValueError("Pinned inputs must cover exactly the saved revisions in camera order")
     cameras = {}
     recordings = set()
     for camera_id in clip.camera_ids:

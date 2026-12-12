@@ -77,7 +77,7 @@ def compute_dataset_statistics(
     clip_ids: Sequence[str],
     config: StatisticsConfig,
     *,
-    project_root: Path,
+    data_root: Path,
     pose_directory: Path | None = None,
     progress: Callable[[int, int], None] | None = None,
 ) -> dict[str, Any]:
@@ -86,12 +86,16 @@ def compute_dataset_statistics(
         raise ValueError("Select a nonempty, unique list of catalogued clips")
     store = BallDataset(store.root, store.dataset, expected_digest=store.digest)
     if pose_directory is not None and not pose_directory.resolve().is_relative_to(
-        project_root.resolve()
+        data_root.resolve()
     ):
-        raise ValueError("Pose dataset outside project root")
-    pose_identity = (
-        dual_sha256(pose_directory / "manifest.json") if pose_directory else None
-    )
+        raise ValueError("Pose dataset outside data root")
+    if pose_directory is not None:
+        manifest = pose_directory / "manifest.json"
+        if not manifest.resolve().is_relative_to(pose_directory.resolve()):
+            raise ValueError("Pose manifest outside pose directory")
+        pose_identity = dual_sha256(manifest)
+    else:
+        pose_identity = None
     pose_reader = ApprovedPoses(pose_directory, store) if pose_directory else None
     reports: dict[str, Any] = {}
     raw: dict[str, dict[str, Measurements]] = {}

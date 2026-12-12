@@ -25,7 +25,7 @@ ROOT="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"
 
 ## Player pose・tracking
 
-右の「Player pose / Tracking」で、`data/ball_detection`配下のposeデータセットを選びます。
+右の「Player pose / Tracking」で、`data/player_detection/poses-*` のうち同じ出自のデータを選びます。
 対応するデータセットがあれば自動で選択され、採用済みの選手だけを標準表示します。
 「生成結果」へ切り替えると、未採用・保留を含む全人物のraw trackingを確認できます。
 切り替えても現在のフレーム位置は維持します。
@@ -65,13 +65,12 @@ clipを選ぶと、画像の下に「プレイ／除外候補」「教師窓の�
 ROOT="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"
 ./scripts/run_in_repo_venv.sh python -m src.tasks.ball_detection.scripts.review --mode dataset \
   --project-root "$ROOT" --data-root "$ROOT/data" \
-  --play-poses "$ROOT/data/ball_detection/approved-poses" \
+  --play-poses "$ROOT/data/player_detection/poses-web" \
   --port 8776
 ```
 
-左の **Pose承認済み** datasetを選びます。pose manifestに紐づいた固定 Web datasetを使い、
-通常の Web dataset と別に表示します。`--play-poses`はdata root内、参照snapshotはproject root内に
-配置してください。通常の datasetを選んだ場合は全clipの注釈だけから計算し、pose承認条件は適用しません。
+左の **Pose承認済み** datasetを選びます。pose manifest の出自名と digest に一致する dataset から、
+承認された clip を抽出します。pose と画像は同じ data root に置きます。通常の datasetを選んだ場合は全clipの注釈だけから計算し、pose承認条件は適用しません。
 
 ## 推論
 

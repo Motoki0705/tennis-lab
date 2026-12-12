@@ -104,26 +104,24 @@ def test_one_frame_coordinate_gap_is_preserved_even_when_evidence_is_continuous(
 
 @pytest.fixture
 def pose_source(tmp_path: Path) -> tuple[DetectionService, Path, Path]:
-    snapshot = tmp_path / "outputs/input_snapshot/ball"
+    snapshot = tmp_path / "data/ball_detection/web"
     for name in ("approved", "skipped"):
         write_web_clip(snapshot, "chat_annotation/video__"+name, [frame(i, ball()) for i in range(40)])
-    # The live version is larger/different and must not replace the snapshot.
-    write_web_clip(tmp_path / "data/ball_detection/web", "chat_annotation/video__approved", [frame(i) for i in range(80)])
-    poses = tmp_path / "data/ball_detection/poses"
-    poses.mkdir()
+    poses = tmp_path / "data/player_detection/poses-web"
+    poses.mkdir(parents=True)
     manifest = poses / "manifest.json"
     manifest.write_text(json.dumps(dict(
-        schema="ball_detection_player_poses.v1", coordinate_system="stored_jpeg_pixels",
-        ball_dataset=dict(directory=str(snapshot),digest=BallDataset(snapshot,"web").digest),
+        schema="player_detection.poses", coordinate_system="stored_jpeg_pixels",
+        ball_dataset=dict(name="web",digest=BallDataset(snapshot,"web").digest),
         clips=[dict(clip_id="chat_annotation/video__approved", pose_status="approved"),
                dict(clip_id="chat_annotation/video__skipped", pose_status="skipped")],
     )))
     return DetectionService(tmp_path, play_poses=poses), manifest, snapshot
 
 
-def test_pose_subset_uses_verified_snapshot_and_refreshes_approvals(pose_source) -> None:
+def test_pose_subset_uses_pinned_source_and_refreshes_approvals(pose_source) -> None:
     service, manifest, _ = pose_source
-    dataset = "pose-approved/poses"
+    dataset = "pose-approved/poses-web"
     assert service.scenes(dataset)["total"] == 1
     proposal = service.play_intervals(f"{dataset}::chat_annotation/video__approved")
     assert proposal["frames"] == 40 and proposal["pose_approved"]
@@ -135,7 +133,7 @@ def test_pose_subset_uses_verified_snapshot_and_refreshes_approvals(pose_source)
     assert overview["selection"]["parent_clips"] == 2
     assert service.scenes(dataset, source="web", review_state="observed")["total"] == 1
     assert service.review(f"{dataset}::chat_annotation/video__approved")["positions"]["observed"] == list(range(40))
-    assert service.play_intervals("web::chat_annotation/video__approved")["frames"] == 80
+    assert service.play_intervals("web::chat_annotation/video__approved")["frames"] == 40
     with pytest.raises(ValueError, match="Unknown scene"):
         service.play_intervals(f"{dataset}::chat_annotation/video__skipped")
     data = json.loads(manifest.read_text())
@@ -147,13 +145,13 @@ def test_pose_subset_uses_verified_snapshot_and_refreshes_approvals(pose_source)
 
 
 @pytest.mark.parametrize("corruption", ["hash", "escape", "duplicate", "missing_hash", "missing_index", "shard_escape"])
-def test_invalid_pose_snapshot_is_unavailable_without_live_fallback(pose_source, tmp_path, corruption) -> None:
+def test_invalid_pose_source_is_unavailable(pose_source, tmp_path, corruption) -> None:
     service, manifest, snapshot = pose_source
     data = json.loads(manifest.read_text())
     if corruption == "hash":
         data["ball_dataset"]["digest"] = "wrong"
     elif corruption == "escape":
-        data["ball_dataset"]["directory"] = str(tmp_path.parent / "untrusted")
+        data["ball_dataset"]["name"] = "../untrusted"
     elif corruption == "duplicate":
         data["clips"].append(data["clips"][0])
     elif corruption == "missing_hash":
@@ -169,9 +167,9 @@ def test_invalid_pose_snapshot_is_unavailable_without_live_fallback(pose_source,
     manifest.write_text(json.dumps(data))
     for _ in range(2):
         catalog = service.catalog()
-        entry = next(d for d in catalog["datasets"] if d["id"] == "pose-approved/poses")
+        entry = next(d for d in catalog["datasets"] if d["id"] == "pose-approved/poses-web")
         assert not entry["available"] and entry["reason"]
         with pytest.raises(ValueError):
-            service.scenes("pose-approved/poses")
+            service.scenes("pose-approved/poses-web")
         with pytest.raises(ValueError, match="Unknown scene"):
-            service.play_intervals("pose-approved/poses::chat_annotation/video__approved")
+            service.play_intervals("pose-approved/poses-web::chat_annotation/video__approved")

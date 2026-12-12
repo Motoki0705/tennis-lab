@@ -81,7 +81,7 @@ class BallAnnotationImporter:
         return read_annotation(self.annotations[camera], expected_input=expected, require_complete=True)
 
     def validate_source(self, source: ClipSource) -> None:
-        if set(self.annotations) != set(source.camera_ids) or tuple(self.expected_inputs) != source.camera_ids:
+        if tuple(self.annotations) != source.camera_ids or tuple(self.expected_inputs) != source.camera_ids:
             raise ValueError("Annotation paths and pinned inputs must match every source camera in order")
         if len({i.source.recording_id for i in self.expected_inputs.values()}) != 1:
             raise ValueError("Annotation cameras must belong to one pinned recording")

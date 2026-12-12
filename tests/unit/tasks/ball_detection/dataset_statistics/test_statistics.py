@@ -155,7 +155,7 @@ def test_pose_translation_is_distinct_from_a_single_joint_teleport(tmp_path):
 
 def test_dataset_report_identity_json_and_source_split_groups(tmp_path):
     store, _ = fixture_clip(tmp_path)
-    report = compute_dataset_statistics(store, ['chat_annotation/unit__clip'], StatisticsConfig.shipped(), project_root=tmp_path)
+    report = compute_dataset_statistics(store, ['chat_annotation/unit__clip'], StatisticsConfig.shipped(), data_root=tmp_path)
     assert set(report['groups']) == {'all', 'source/web', 'split/train', 'source_split/web/train'}
     assert report['groups']['all']['clip']['pooled']['counts']['frames'] == 80
     assert report['groups']['all']['selected']['pooled']['counts']['frames'] == 80

@@ -1,11 +1,11 @@
-"""Pinned snapshots, explicit source splits and publication requests."""
+"""Web publication receipts, source splits and publication requests."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
 from typing import Literal, Protocol, Self, TypeVar
 
-from pydantic import Field, SerializerFunctionWrapHandler
+from pydantic import Field
 
 from src.tasks.base.annotation.contracts import (
     ArtifactRef,
@@ -14,7 +14,6 @@ from src.tasks.base.annotation.contracts import (
     FrameRange,
     Identifier,
     after_validator,
-    manifest_serializer,
 )
 from src.tasks.base.annotation.plan import ProductPlan
 
@@ -26,14 +25,7 @@ class _Validator(Protocol):
     def __call__(self, function: Callable[[_M], _M]) -> Callable[[_M], _M]: ...
 
 
-class _Serializer(Protocol):
-    def __call__(
-        self, function: Callable[[_M, SerializerFunctionWrapHandler], dict[str, object]]
-    ) -> Callable[[_M, SerializerFunctionWrapHandler], dict[str, object]]: ...
-
-
 _after: _Validator = after_validator
-_serialize: _Serializer = manifest_serializer
 
 
 class SourceSplit(Document):
@@ -80,49 +72,6 @@ class LegacyClipRange(Document):
 
     store_clip_id: str = Field(min_length=1)
     source_range: FrameRange
-
-
-class SnapshotClip(Document):
-    clip_id: Digest
-    canonical_clip_id: Digest | None
-    store_clip_id: str = Field(min_length=1)
-    source_id: Digest
-    split: Split
-    semantic_digest: Digest
-    shard: ArtifactRef
-
-
-class BallSnapshot(Document):
-    schema_version: Literal["ball.snapshot.v1"] = "ball.snapshot.v1"
-    index: ArtifactRef
-    metadata: ArtifactRef
-    clips: tuple[SnapshotClip, ...] = Field(min_length=1)
-    # None is an explicitly imported v1 baseline, never an adopted snapshot.
-    request: ArtifactRef | None
-    legacy_groups: tuple[LegacySourceGroup, ...]
-
-    @_after
-    def identities(self) -> Self:
-        if (
-            self.index.role != "data"
-            or self.metadata.role != "data"
-            or any(c.shard.role != "data" for c in self.clips)
-        ):
-            raise ValueError(
-                "snapshot index, metadata and shards must be data artifacts"
-            )
-        if len({c.clip_id for c in self.clips}) != len(self.clips) or len(
-            {c.store_clip_id for c in self.clips}
-        ) != len(self.clips):
-            raise ValueError("snapshot clip identities must be unique")
-        canonical_ids = [c.canonical_clip_id for c in self.clips if c.canonical_clip_id]
-        if len(set(canonical_ids)) != len(canonical_ids):
-            raise ValueError("snapshot canonical clip identities must be unique")
-        if bool(self.legacy_groups) != (self.request is None):
-            raise ValueError(
-                "snapshot must declare either a legacy import or a publication request"
-            )
-        return self
 
 
 class WebPublication(Document):
