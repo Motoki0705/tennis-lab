@@ -8,7 +8,6 @@ from tests.integration.tasks.ball_detection.lifecycle_contracts import (
 from tests.integration.tasks.ball_detection.model_contracts import (
     CONFIG_DIR,
     FAMILIES,
-    STANDALONE_MODELS,
     TEMPORAL_ARCHITECTURES,
 )
 from tests.support.model_contracts.exercise import exercise_family
@@ -29,7 +28,7 @@ pytestmark = pytest.mark.integration
 
 def test_selector_coverage():
     trainable = {"conv_next_unet": "conv_next_unet", **{name: name for name in TEMPORAL_ARCHITECTURES}}
-    assert_selector_coverage(configured_selectors(CONFIG_DIR), {**trainable, **STANDALONE_MODELS})
+    assert_selector_coverage(configured_selectors(CONFIG_DIR), trainable)
     assert set(FAMILIES) == set(trainable)
 
 

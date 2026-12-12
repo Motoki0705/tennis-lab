@@ -13,7 +13,7 @@ from src.tasks.base.annotation.paths import AnnotationLayout
 from src.tasks.base.annotation.plan import load_plan, references
 from src.tasks.base.annotation.predictions import PredictionReceipt
 
-from ..contracts import PredictionDocument
+from ..contracts import BallPredictions
 from ..validation import validate_predictions
 from .contracts import (
     BallFrame,
@@ -26,7 +26,7 @@ from .contracts import (
 
 def inputs(
     layout: AnnotationLayout, context: ReviewContext, manifest: ClipManifest
-) -> tuple[ArtifactRef, BallReviewPolicy, PredictionDocument]:
+) -> tuple[ArtifactRef, BallReviewPolicy, BallPredictions]:
     plan = load_plan(verify_reference(layout, context.plan))
     task = next((t for t in plan.tasks if t.task == "ball"), None)
     if (
@@ -154,7 +154,7 @@ def validate_labels(
     manifest: ClipManifest,
     policy_ref: ArtifactRef,
     policy: BallReviewPolicy,
-    predictions: PredictionDocument,
+    predictions: BallPredictions,
 ) -> None:
     if (labels.clip_id, labels.prediction, labels.policy, len(labels.frames)) != (
         manifest.clip_id,

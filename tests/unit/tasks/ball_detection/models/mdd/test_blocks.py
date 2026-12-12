@@ -1,6 +1,3 @@
-from dataclasses import replace
-
-import pytest
 import torch
 
 from src.tasks.ball_detection.models.mdd import (
@@ -23,13 +20,12 @@ def test_grn_blank_bf16_input_has_finite_gradients_without_promoting_activations
     assert torch.isfinite(layer.gamma.grad).all()
 
 
-@pytest.mark.parametrize("variant", ["convnext_v2", "fasternet"])
-def test_efficient_encoders_preserve_pyramid_gradients_and_time_receptive_field(variant: str) -> None:
+def test_convnext_preserves_pyramid_gradients_and_time_receptive_field() -> None:
     torch.set_num_threads(2)
     torch.manual_seed(7)
-    cfg = replace(small_config(), encoder_variant=variant, temporal_mixing="factorized")
+    cfg = small_config()
     encoder = DeepMDDEncoder(cfg)
-    x = torch.randn(1, 2, 12, 32, 48)
+    x = torch.randn(1, 5, 12, 32, 48)
     changed = x.clone()
     changed[:, :, 6] += 3 * torch.randn_like(x[:, :, 6])
     a, b = encoder(x), encoder(changed)

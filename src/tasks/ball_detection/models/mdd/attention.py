@@ -4,7 +4,7 @@ import torch
 from torch import Tensor, nn
 from torch.nn import functional as F
 
-from src.tasks.ball_detection.models.mdd.config import MDDPoseConfig
+from src.tasks.ball_detection.models.mdd.config import MDDTemporalQueryConfig
 
 
 class TimeAttention(nn.Module):
@@ -30,39 +30,17 @@ class TimeAttention(nn.Module):
         output: Tensor = self.output(value.transpose(1, 2).reshape(b, length, dim))
         return output
 
-class FusionBlock(nn.Module):
-    def __init__(self, config: MDDPoseConfig) -> None:
-        super().__init__()
-        d = config.dim
-        self.temporal = TimeAttention(d, config.heads, config.rope_base, config.dropout)
-        self.to_image = nn.MultiheadAttention(d, config.heads, dropout=config.dropout, batch_first=True)
-        self.to_pose = nn.MultiheadAttention(d, config.heads, dropout=config.dropout, batch_first=True)
-        self.norms = nn.ModuleList(nn.LayerNorm(d) for _ in range(4))
-        self.ffn = nn.Sequential(nn.Linear(d, 4 * d), nn.GELU(), nn.Dropout(config.dropout), nn.Linear(4 * d, d))
-
-    def forward(self, tokens: Tensor, patches: Tensor, times: Tensor) -> tuple[Tensor, Tensor]:
-        b, t, count, dim = tokens.shape
-        q = self.norms[1](tokens).reshape(b * t, count, dim)
-        image = self.norms[2](patches).reshape(b * t, -1, dim)
-        image_delta, _ = self.to_image(image, q, q, need_weights=False)
-        patches = patches + image_delta.reshape_as(patches)
-        delta, _ = self.to_pose(q, patches.reshape(b * t, -1, dim), patches.reshape(b * t, -1, dim), need_weights=False)
-        tokens = tokens + delta.reshape_as(tokens)
-        tokens = tokens + self.temporal(self.norms[0](tokens).reshape(b, t * count, dim),
-                                        times.repeat_interleave(count, dim=1)).reshape(b, t, count, dim)
-        return tokens + self.ffn(self.norms[3](tokens)), patches
 
 class QueryFusionBlock(nn.Module):
     """Read image evidence, mix queries over real time, then apply a token FFN."""
 
-    def __init__(self, config: MDDPoseConfig, *, ffn: nn.Module | None = None) -> None:
+    def __init__(self, config: MDDTemporalQueryConfig, *, ffn: nn.Module) -> None:
         super().__init__()
         dim = config.dim
         self.cross = nn.MultiheadAttention(dim, config.heads, dropout=config.dropout, batch_first=True)
         self.temporal = TimeAttention(dim, config.heads, config.rope_base, config.dropout)
         self.norms = nn.ModuleList(nn.LayerNorm(dim) for _ in range(4))
-        self.ffn = ffn if ffn is not None else nn.Sequential(
-            nn.Linear(dim, 4 * dim), nn.GELU(), nn.Dropout(config.dropout), nn.Linear(4 * dim, dim))
+        self.ffn = ffn
 
     def forward(self, queries: Tensor, patches: Tensor, times: Tensor) -> Tensor:
         b, t, dim = queries.shape

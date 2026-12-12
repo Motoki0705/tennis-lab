@@ -3,16 +3,16 @@
 from __future__ import annotations
 
 from dataclasses import asdict
-from typing import Any, TypeAlias, cast
+from typing import Any, TypeAlias
 
 from torch import Tensor
 
-from src.tasks.ball_detection.model_io.mdd_coordinates import validate_rgb_timestamps
 from src.tasks.ball_detection.model_io.mdd_heatmap import (
     build_mdd_heatmap_detector,
     heatmap_model_payload,
     restore_heatmap_model,
 )
+from src.tasks.ball_detection.model_io.temporal_inputs import validate_rgb_timestamps
 from src.tasks.ball_detection.models.mdd import (
     DeepMDDMHCQueryDetector,
     DeepMDDQueryDetector,
@@ -40,13 +40,16 @@ QUERY_CONFIG_TYPES = (MDDTemporalQueryConfig, MDDMHCQueryConfig, MDDMultiScaleQu
 def build_temporal_model(
     config: TemporalConfig, *, mdd_a: float = 0.2, mdd_b: float = 0.15
 ) -> TemporalModel:
+    if isinstance(config, MDDHeatmapConfig):
+        model: MDDDPTDetector = build_mdd_heatmap_detector(config, mdd_a=mdd_a, mdd_b=mdd_b).model
+        return model
     if type(config) is MDDMultiScaleQueryConfig:
         return DeepMDDMultiScaleQueryDetector(config, mdd_a=mdd_a, mdd_b=mdd_b)
     if type(config) is MDDMHCQueryConfig:
         return DeepMDDMHCQueryDetector(config, mdd_a=mdd_a, mdd_b=mdd_b)
     if type(config) is MDDTemporalQueryConfig:
         return DeepMDDQueryDetector(config, mdd_a=mdd_a, mdd_b=mdd_b)
-    return build_mdd_heatmap_detector(cast(MDDHeatmapConfig, config), mdd_a=mdd_a, mdd_b=mdd_b).model
+    raise ValueError("Unsupported temporal query configuration")
 
 
 def temporal_forward(model: TemporalModel, rgb: Tensor, timestamps: Tensor) -> Tensor:

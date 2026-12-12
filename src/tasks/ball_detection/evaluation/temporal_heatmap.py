@@ -23,7 +23,7 @@ from src.tasks.ball_detection.model_io.mdd_heatmap import (
     MDDHeatmapAdapter,
     heatmap_model_kind,
 )
-from src.tasks.ball_detection.model_io.mdd_query import MDDQueryInput
+from src.tasks.ball_detection.model_io.temporal_inputs import TemporalInput
 from src.tasks.ball_detection.models.mdd import MDDDPTDetector, MDDHeatmapConfig
 from src.tasks.ball_detection.training.runtime.compilation import (
     coordinate_compile_scope,
@@ -55,7 +55,7 @@ def collect_predictions(model: MDDDPTDetector, dataset: FrozenBallWindowDataset,
     with torch.inference_mode(), coordinate_compile_scope(model):
         for batch in coordinate_batches(loader, device, prefetch=runtime.image_prefetch):
             rgb = image_input(batch, device)
-            call = adapter.build_call(MDDQueryInput(rgb, batch["timestamps"].to(device)))
+            call = adapter.build_call(TemporalInput(rgb, batch["timestamps"].to(device)))
             with torch.autocast(device.type, dtype=torch.bfloat16, enabled=runtime.precision == "bf16"):
                 logits = model(*call.args)
             if not bool(torch.isfinite(logits).all()):

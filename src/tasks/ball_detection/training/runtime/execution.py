@@ -16,12 +16,8 @@ from src.tasks.ball_detection.data.windows.dataset import (
     FrozenBallWindowDataset,
     collate_window_samples,
 )
-from src.tasks.ball_detection.model_io.predict import (
-    CoordinateModel,
-)
 from src.tasks.ball_detection.training.runtime.compilation import (
     COMPILE_MODES,
-    compile_coordinate_model,
 )
 from src.tasks.ball_detection.training.runtime.images import (
     JPEG_DECODERS,
@@ -75,9 +71,6 @@ class CoordinateRuntime:
         torch.backends.cudnn.benchmark = False
         torch.backends.cuda.matmul.allow_tf32 = False
         torch.backends.cudnn.allow_tf32 = True
-
-    def configure_model(self, model: CoordinateModel) -> None:
-        compile_coordinate_model(model, mode=self.compile_mode, recompile_limit=self.compile_recompile_limit)
 
     def loader(self, dataset: FrozenBallWindowDataset, *, batch_size: int,
                sampler: Sampler[int] | Iterable[int] | None = None, seed: int = 0) -> DataLoader[Any]:

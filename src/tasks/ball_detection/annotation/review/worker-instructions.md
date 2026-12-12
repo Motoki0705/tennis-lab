@@ -1,9 +1,8 @@
 You review one tennis clip for ball teachers. Use the fixed policy and native geometry
-below. Predictions remain unreviewed proposals. Coordinate-only MDD supplies neither
-presence nor confidence. Hybrid predictions include presence/absence, raw presence_logit,
-its sigmoid presence_score, and an ungated heatmap_peak. Scores are uncalibrated. Predicted absence
-has null coordinates and no overlay point. It is not a reviewed empty frame. Inspect
-actual images before confirming any frame. Unseen, ambiguous,
+below. Each ConvNeXt proposal stores the native peak coordinates and the uncalibrated
+heatmap score. Predicted absence means the score fell below the frozen threshold.
+The peak is retained for inspection and has no overlay point for that frame.
+Keep every prediction unreviewed until you inspect actual images. Unseen, ambiguous,
 occluded, interpolated, and observed positions have different teacher semantics.
 
 Write only in your attempt's `work/`. Request parent-owned services using the fixed

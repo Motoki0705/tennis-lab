@@ -33,14 +33,6 @@ from tests.support.model_contracts.registry import ModelFamily
 from tests.support.tasks.ball_detection.temporal import prepare_fixture
 
 CONFIG_DIR = Path("src/tasks/ball_detection/configs")
-STANDALONE_MODELS = {
-    "mdd_pose": "mdd_pose",
-    "mdd_query": "mdd_pose",
-    "mdd_dpt_pretrain": "mdd_dpt_pretrain",
-    "mdd_dpt_convnext_v2": "mdd_dpt_pretrain",
-    "mdd_dpt_fasternet": "mdd_dpt_pretrain",
-    "mdd_dpt_rgb_mdd": "mdd_dpt_pretrain",
-}
 TEMPORAL_ARCHITECTURES = {
     "mdd_dpt_heatmap": "dpt",
     "mdd_temporal_query": "query",
