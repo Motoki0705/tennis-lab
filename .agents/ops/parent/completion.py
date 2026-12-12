@@ -187,6 +187,7 @@ def acceptance_template(session: ParentSession, *, details: bool = False) -> dic
 
     from .development import verify_completion
     from .notifications import publication_status
+    from .result_records import verified_records
 
     required = requirements(session)
     parent, targets = session.work_items()
@@ -247,6 +248,9 @@ def acceptance_template(session: ParentSession, *, details: bool = False) -> dic
             ],
             "merged_prs": sorted(merged, key=lambda pr: pr["number"]),
             "verified_prs": verified_prs,
+            "verified_records": {
+                str(n): urls for n, urls in sorted(verified_records(session).items())
+            },
             "pending_workers": children_pending(session.row),
             "notifications": publication_status(history),
             "evidence": evidence if details else evidence[-5:],
@@ -522,12 +526,19 @@ def completion_notice(
         f"- #{n}: {item.state} ({item.state_reason or 'state_reason 未設定'})"
         for n, item in sorted(targets.items())
     )
+    from .result_records import verified_records
+
     urls = [f"https://github.com/{session.gh.repo}/pull/{n}" for n in prs]
+    records = {n: r for n, r in verified_records(session).items() if n in targets}
+    record_lines = "".join(
+        f"\n- #{n}: {', '.join(r)}" for n, r in sorted(records.items())
+    )
     note = session.note(
         f"全体受入の機械確認 / #{parent.number}\n\n"
         f"受入条件の版 {required['basis_ref']}\n\n"
-        f"マージ済み・マージ後確認済みPR {', '.join(urls)}\n\n"
-        f"対象Issueの状態\n{facts}\n\n未終了ワーカー 0件"
+        f"マージ済み・マージ後確認済みPR {', '.join(urls) or 'なし'}\n\n"
+        + (f"PRなしで照合済みの成果記録{record_lines}\n\n" if records else "")
+        + f"対象Issueの状態\n{facts}\n\n未終了ワーカー 0件"
     )
     criteria = {item["id"]: item["criterion"] for item in required["criteria"]}
     return {
@@ -542,7 +553,7 @@ def completion_notice(
                 f"{criteria[item['id']]} — {item['evidence']}"
                 for item in finish["acceptance"]
             ],
-            "artifacts": urls,
+            "artifacts": urls + [u for r in records.values() for u in r],
             "remaining": [],
         },
     }
