@@ -1,0 +1,7 @@
+#4445 の出自別 reader・writer、変換 CLI、全 frame 照合 CLI を `fa2b89f9ce496b38f6dba02df6f226ba05dcae08` にコミットしました。同じ HEAD で追加テスト 19 件と pre-commit の ruff・mypy が通過しました。
+
+Drive の Web 元注釈は 500/500 件、Meiji 3cam の元注釈は 171/171 件で旧 store の SHA-256 と一致しました。Meiji 4cam は元注釈 184,912 行の対応と、MP4 276 本のストリーム寸法・frame 数・fps を確認しました。MP4 の全復号と 720p JPEG の生成は job 結果待ちです。
+
+初回の push 前検証は共有環境の依存不足で収集時に停止しました。`uv.lock` の固定版を worktree 専用ディレクトリに追加し、規約テストと全 pytest を再投入しました。次のターンで結果を受け取り、TrackNet の変換、E: の容量計測・登録、PR の作成を続行します。
+
+PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"local","job_ids":["20261212T104317Z_43ef8a8dd371_i4445-prepush","20261212T104317Z_7703348fb554_i4445-full-pytest","20261212T101057Z_3d1110b474b3_i4445-tracknet-originals","20261212T103042Z_4419e8e35420_i4445-meiji-migrate-compare","20261212T104019Z_2bf543097177_i4445-web-migrate-compare"]},"pr":null,"head":"fa2b89f9ce496b38f6dba02df6f226ba05dcae08","verification":[{"status":"passed","summary":"対象HEADの追加テスト19件に26.17秒で合格し、pre-commitのruff・mypyも通過"},{"status":"passed","summary":"DriveのWeb元注釈500件とMeiji 3cam元注釈171件が旧storeのSHA-256と全件一致"},{"status":"passed","summary":"Meiji 4camの注釈184,912行の対応とMP4 276本のストリーム寸法・frame数・fpsを確認"},{"status":"failed","summary":"初回prepushは共有環境にSQLAlchemyがなく収集時に終了値2。固定版の依存を追加して独立jobで再実行中"}]}
