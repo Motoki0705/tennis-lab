@@ -38,10 +38,11 @@ deployments:
   since: '2026-12-11'
   evidence:
   - run-meiji-rfdetr-large-accuracy
-  - run-i3476-clip027-shared-court
+  - run-i3476-tensorrt-install-parity
+  - run-i3476-clip027-default-tensorrt
   note: >-
     #3476の判断で people_models.detector の標準に採用。既定のTensorRT FP16は導入先で作成したエンジンを使う。
-    固定7本の速度と後段の選手ID・三角測量・3D品質は未確認。
+    PyTorch FP32との出力照合ではIoU P05が0.96425で共通基準0.98に未達。固定7本の速度と後段の選手ID・三角測量・3D品質は未確認。
 - config: src/tennis_scene/configs/pipeline.yaml
   key: people_models.rtmpose_checkpoint
   value: rtmpose/rtmpose-x_simcc-body7_pt-body7-halpe26_700e-384x288-7fb6e239_20230606.pth
@@ -50,7 +51,8 @@ deployments:
   since: '2026-12-11'
   evidence:
   - run-meiji-topdown-pose-comparison
-  - run-i3476-clip027-shared-court
+  - run-i3476-tensorrt-install-parity
+  - run-i3476-clip027-default-tensorrt
   note: >-
     #3476の判断で people_models.pose の標準に採用。既定のTensorRT FP16は導入先で作成したエンジンを使う。
     固定7本の速度と後段の選手ID・三角測量・3D品質は未確認。研究用途で使う（LICENSES.md）。
