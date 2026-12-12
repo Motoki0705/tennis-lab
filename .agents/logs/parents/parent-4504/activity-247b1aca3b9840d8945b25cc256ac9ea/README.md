@@ -2,13 +2,13 @@
 
 結果 → 親の判断と理由 → 実際の行動 → 次の結果を、参照で辿る表示です。
 
-反映範囲: このHEADの記録集合 6 件。記録時刻 2026-12-12T21:13:47.595503+00:00 〜 2026-12-12T21:14:38.713664+00:00。
+反映範囲: このHEADの記録集合 9 件。記録時刻 2026-12-12T21:13:47.595503+00:00 〜 2026-12-12T21:15:43.436981+00:00。
 
 公開待ち: このHEADのmain反映と、まだGitに無い非公開記録は `decision-log-status` で照合してください。ここでは未公開件数や最新状態を推測しません。
 
 [上の階層](../README.md) · [親一覧](../../README.md)
 
-6 記録 / 判断 1 件。失敗・拒否の結果: 0 件。未判断の結果: 2 件。親の確認未記録: 2 件。判断済み未実行の計画: 0 件。記録不足の最終報告: 0 件（結果イベント単位）。最終報告の観測対象外: 2 件（結果イベント単位）。
+9 記録 / 判断 1 件。失敗・拒否の結果: 0 件。未判断の結果: 3 件。親の確認未記録: 3 件。判断済み未実行の計画: 0 件。記録不足の最終報告: 0 件（結果イベント単位）。最終報告の観測対象外: 3 件（結果イベント単位）。
 
 ## 最近の親判断
 
@@ -18,7 +18,7 @@
 | --- | --- | --- | --- | --- |
 | [判断 414](README.md#record-954e8202083446f6b93c5dce7824769b)<br>2026-12-12T21:13:47.595503+00:00（記録時刻）<br>[親 &#35;4504](../README.md) / 親の直接活動 | 入力: 初回要求・合意（根拠参照） | continue: &#35;4511 の受入条件 3 件を、PR 本文の証拠・差分と、親による出力の照合で確認した。根拠は次のとおり。<br>- 統合後の HEAD 11968764e（main 30c0203fd に追従済み）で、match&#95;001 の 69 クリップを annotated&#95;sequence で実行した。最善推定で保留理由を持つセルは 0 件。表の 20 理由と geometry&#95;conflicts&#95;with&#95;shot&#95;outcome がすべて 0。<br>- 推定の記録は 2,905 セル。全セルで、入力の理由・規則・値が揃い、キーが一意であることを確認した。<br>- strict は main 30c0203fd と全 3,304 セルで差分 0 件。<br>- 親が出力を独立に照合した。strict で保留だった 2,777 セルのうち、1,877 は値または範囲が出て、900 は分母 0 になった。新たに保留が付いたセルは 0。<br>正式レビューに渡す。分母 0 や範囲だけのセルが残る件（結果に依存する確認の除外）は、この子の範囲外として親が人に確認する。 | parent.review-request（レビュー / 要求済み・実行未確認） [行動 415](README.md#record-ec9c24a7691a4af7959869794200aaac)<br>実行の結果: [結果 416](README.md#record-1ff30e20735943f784df4dd05e7c5ca9) success / machine: parent.review-request: PRs=4629 / PR &#35;4629 / HEAD 11968764ee6109870b7763f6ba19886b056e8fff、[結果 417](README.md#record-0b391fc0350343d58401d18ed0d416b1) unknown / machine: parent.review-request: unknown | [記録本文](event-954e8202083446f6b93c5dce7824769b.json)<br>[根拠](https://github.com/Motoki0705/tennis-lab/issues/4504)（内容識別あり・全文復元は未保証）<br>根拠非公開・記録不足: capture&#95;source=parent.review-request; artifact=operation judgement; content&#95;sha256=6e9d65b87eba7f01578d0414869a28ed3ac420fa99bbfbc0ccde5bb830effb84; private evidence<br>次の記録: [行動 415](README.md#record-ec9c24a7691a4af7959869794200aaac) |
 
-直近の観測（受入の判定とは別）: [結果 417](README.md#record-0b391fc0350343d58401d18ed0d416b1) unknown / machine: parent.review-request: unknown<br>[行動 419](README.md#record-e7710a6a6fd64075b22cbd71d55a9ac2) レビュー / 実行中
+直近の観測（受入の判定とは別）: [結果 425](README.md#record-28394bf2923449f8b3765836b0f856b4) partial / machine: Automatic progression: parent&#95;wait / review&#95;failed: &#91;Errno 21&#93; Is a directory: &#x27;&#91;local path&#93;&#x27;<br>[行動 424](README.md#record-1c3463247d6f443fbebcc325eaac5709) merge / 実行中
 
 ## 全記録の詳細
 
@@ -30,11 +30,15 @@
 | <a id="record-0b391fc0350343d58401d18ed0d416b1"></a>[結果 417](README.md#record-0b391fc0350343d58401d18ed0d416b1)<br>2026-12-12T21:14:25.021572+00:00（記録時刻）<br>[親 &#35;4504](../README.md) / 親の直接活動 | parent.review-request: unknown<br>unknown / machine<br>親の確認未記録<br>最終報告の観測対象外（記録された理由による）<br>前回との差: コード: 未確認 / 実行条件: 未確認 / 指示: 未確認 / 要件: 未確認 / 確認済み範囲: 未確認 | 未判断 | 判断待ち | [記録本文](event-0b391fc0350343d58401d18ed0d416b1.json)<br>根拠非公開・記録不足: capture&#95;source=parent.review-request; artifact=command response; content&#95;sha256=a76da854a3dd2f990a872640324dcd22d3a3d22624bc88790c64c69367bd4889; private evidence<br>前の記録: [行動 415](README.md#record-ec9c24a7691a4af7959869794200aaac)、[結果 416](README.md#record-1ff30e20735943f784df4dd05e7c5ca9) |
 | <a id="record-804991ac87df4b8e839eb2bcc69e3e9e"></a>[行動 418](README.md#record-804991ac87df4b8e839eb2bcc69e3e9e)<br>2026-12-12T21:14:37.319725+00:00（記録時刻）<br>[親 &#35;4504](../README.md) / 親の直接活動 | 結果記録なし | 記録不足・判断: parent decision not recorded for this operation | review.run: requested<br>レビュー / 要求済み・実行未確認 | [記録本文](event-804991ac87df4b8e839eb2bcc69e3e9e.json)<br>次の記録: [行動 419](README.md#record-e7710a6a6fd64075b22cbd71d55a9ac2) |
 | <a id="record-e7710a6a6fd64075b22cbd71d55a9ac2"></a>[行動 419](README.md#record-e7710a6a6fd64075b22cbd71d55a9ac2)<br>2026-12-12T21:14:38.713664+00:00（記録時刻）<br>[親 &#35;4504](../README.md) / 親の直接活動 | 結果記録なし | 記録不足・判断: parent decision not recorded for this operation | One broad formal review<br>レビュー / 実行中 | [記録本文](event-e7710a6a6fd64075b22cbd71d55a9ac2.json)<br>前の記録: [行動 418](README.md#record-804991ac87df4b8e839eb2bcc69e3e9e) |
+| <a id="record-a735b1bba6e34fc39c233fd85b1330a6"></a>[行動 423](README.md#record-a735b1bba6e34fc39c233fd85b1330a6)<br>2026-12-12T21:15:40.468924+00:00（記録時刻）<br>[親 &#35;4504](../README.md) / 親の直接活動 | 結果記録なし | 記録不足・判断: parent decision not recorded for this operation | merge.progression: requested<br>merge / 要求済み・実行未確認 | [記録本文](event-a735b1bba6e34fc39c233fd85b1330a6.json)<br>次の記録: [行動 424](README.md#record-1c3463247d6f443fbebcc325eaac5709) |
+| <a id="record-1c3463247d6f443fbebcc325eaac5709"></a>[行動 424](README.md#record-1c3463247d6f443fbebcc325eaac5709)<br>2026-12-12T21:15:41.924418+00:00（記録時刻）<br>[親 &#35;4504](../README.md) / 親の直接活動 | [結果 425](README.md#record-28394bf2923449f8b3765836b0f856b4) | 記録不足・判断: parent decision not recorded for this operation | CLI automatic review, repair and merge<br>merge / 実行中 | [記録本文](event-1c3463247d6f443fbebcc325eaac5709.json)<br>前の記録: [行動 423](README.md#record-a735b1bba6e34fc39c233fd85b1330a6)<br>次の記録: [結果 425](README.md#record-28394bf2923449f8b3765836b0f856b4) |
+| <a id="record-28394bf2923449f8b3765836b0f856b4"></a>[結果 425](README.md#record-28394bf2923449f8b3765836b0f856b4)<br>2026-12-12T21:15:43.436981+00:00（記録時刻）<br>[親 &#35;4504](../README.md) / 親の直接活動 | Automatic progression: parent&#95;wait<br>review&#95;failed: &#91;Errno 21&#93; Is a directory: &#x27;&#91;local path&#93;&#x27;<br>partial / machine<br>親の確認未記録<br>最終報告の観測対象外（記録された理由による）<br>前回との差: コード: 未確認 / 実行条件: 未確認 / 指示: 未確認 / 要件: 未確認 / 確認済み範囲: 未確認 | 未判断 | 判断待ち | [記録本文](event-28394bf2923449f8b3765836b0f856b4.json)<br>根拠非公開・記録不足: capture&#95;source=merge.progression; artifact=progression state; content&#95;sha256=16a775a53fdc0a9a47c589cb814f77e58d59d315e9122f142a8c7a71f9055ee0; private evidence<br>前の記録: [行動 424](README.md#record-1c3463247d6f443fbebcc325eaac5709) |
 
 <details><summary>反映した記録と補助情報</summary>
 
 - [結果 416](README.md#record-1ff30e20735943f784df4dd05e7c5ca9)<br>時刻: 発生時刻: 未取得: source occurrence time unavailable / 受信時刻: 観測: 2026-12-12T21:14:22.983324+00:00 / 記録時刻: 2026-12-12T21:14:22.983346+00:00<br>補助情報（欠測と累積値を保持、加算なし）: 実効モデル: 未取得: not reported by this source / 実行秒数: 未取得: not reported by this source / 選択モデル: 未取得: not reported by this source / 使用量: 未取得: not reported by this source / 待機秒数: 未取得: not reported by this source
 - [結果 417](README.md#record-0b391fc0350343d58401d18ed0d416b1)<br>時刻: 発生時刻: 未取得: source occurrence time unavailable / 受信時刻: 観測: 2026-12-12T21:14:25.021552+00:00 / 記録時刻: 2026-12-12T21:14:25.021572+00:00<br>補助情報（欠測と累積値を保持、加算なし）: 実効モデル: 未取得: not reported by this source / 実行秒数: 未取得: not reported by this source / 選択モデル: 未取得: not reported by this source / 使用量: 未取得: not reported by this source / 待機秒数: 未取得: not reported by this source
+- [結果 425](README.md#record-28394bf2923449f8b3765836b0f856b4)<br>時刻: 発生時刻: 未取得: source occurrence time unavailable / 受信時刻: 観測: 2026-12-12T21:15:43.436962+00:00 / 記録時刻: 2026-12-12T21:15:43.436981+00:00<br>補助情報（欠測と累積値を保持、加算なし）: 実効モデル: 未取得: not reported by this source / 実行秒数: 未取得: not reported by this source / 選択モデル: 未取得: not reported by this source / 使用量: 未取得: not reported by this source / 待機秒数: 未取得: not reported by this source
 
 </details>
 
