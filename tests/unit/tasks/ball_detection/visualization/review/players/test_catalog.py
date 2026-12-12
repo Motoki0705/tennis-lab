@@ -193,45 +193,83 @@ def test_absence_is_explicit_not_an_empty_approved_result(
     assert all(not item["people"] for item in result["items"])
 
 
-def test_status_filter_and_raw_api_use_stable_clip_id(assets: dict[str, Any]) -> None:
+def test_status_filter_and_raw_api_use_stable_clip_id(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from unittest.mock import Mock
+
     from fastapi.testclient import TestClient
 
+    from src.tasks.ball_detection.data.datasets.reader import BallDataset
     from src.tasks.base.visualization.detection.web import create_detection_app
+    from tests.support.tasks.ball_detection import web
 
-    service = DetectionService(assets["root"])
-    client = TestClient(
-        create_detection_app(
-            service, task="ball_detection", mode="review", service_config={}
+    root = tmp_path / "data/ball_detection/web"
+    held = "chat_annotation/video__held"
+    statuses = {
+        "chat_annotation/video__approved": {"status": "approved"},
+        held: {"status": "needs_review"},
+    }
+    for clip_id in statuses:
+        web.write_web_clip(root, clip_id, [web.frame(i, web.ball()) for i in range(6)])
+
+    service = DetectionService(tmp_path)
+    # Keep real scene and player dataset lookup. Supply the pose results at
+    # the catalog boundary until the source-specific pose reader lands.
+    identity = "players/poses-web"
+    source = Mock(spec_set=["status"])
+    source.status.side_effect = statuses.__getitem__
+    catalog = service.player_catalog
+    monkeypatch.setitem(catalog.sources, identity, source)
+
+    def overlay(
+        name: str, public: BallDataset, clip_id: str, start: int, count: int, mode: str
+    ) -> dict[str, Any]:
+        catalog.source(name)
+        assert isinstance(public, BallDataset) and public.root == root
+        assert clip_id == held and len(public.read_clip(clip_id)) == 6
+        person = {"raw": "raw_7", "reviewed": "player_1"}[mode]
+        return {
+            "clip_id": clip_id,
+            "items": [
+                {"index": i, "people": [{"id": person}]}
+                for i in range(start, start + count)
+            ],
+        }
+
+    monkeypatch.setattr(catalog, "preview", overlay)
+    app = create_detection_app(
+        service, task="ball_detection", mode="review", service_config={}
+    )
+    with TestClient(app) as client:
+        result = client.get(
+            "/api/scenes",
+            params={
+                "dataset": "web",
+                "player_dataset": identity,
+                "player_status": "needs_review",
+            },
         )
-    )
-    result = client.get(
-        "/api/scenes",
-        params={
-            "dataset": "store/ball-v2",
-            "player_dataset": assets["identity"],
-            "player_status": "needs_review",
-        },
-    )
-    assert result.status_code == 200
-    assert [i["id"] for i in result.json()["items"]] == ["store/ball-v2::held"]
-    result = client.get(
-        "/api/players",
-        params={
-            "scene": "store/ball-v2::held",
-            "dataset": assets["identity"],
+        assert result.status_code == 200
+        scenes = result.json()["items"]
+        assert [item["id"] for item in scenes] == [f"web::{held}"]
+        params = {
+            "scene": scenes[0]["id"],
+            "dataset": identity,
             "mode": "raw",
             "count": 6,
-        },
-    )
-    assert result.status_code == 200
-    assert result.json()["items"][0]["people"][0]["id"] == "raw_7"
-    assert (
-        client.get(
-            "/api/players",
-            params={"scene": "store/ball-v2::held", "dataset": "../../escape"},
-        ).status_code
-        == 422
-    )
+        }
+        result = client.get("/api/players", params=params)
+        assert result.status_code == 200
+        payload = result.json()
+        assert payload["clip_id"] == held
+        assert [item["index"] for item in payload["items"]] == list(range(6))
+        assert payload["items"][0]["people"][0]["id"] == "raw_7"
+        for invalid in ({"dataset": "../../escape"}, {"scene": "web::missing"}):
+            assert (
+                client.get("/api/players", params={**params, **invalid}).status_code
+                == 422
+            )
 
 
 def test_replaced_artifact_is_not_served_from_cache(assets: dict[str, Any]) -> None:
