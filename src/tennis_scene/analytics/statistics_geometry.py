@@ -24,7 +24,7 @@ _FRAME_RULES = {
     "trajectory_time_unresolved": "use_annotated_frame",
     "trajectory_ground_contact_unresolved": "use_annotated_ground_contact",
     "trajectory_coverage_gap": "interpolate_3d",
-    "tracking_gap": "interpolate_3d",
+    "tracking_gap": "use_observed_bounce",
     "ambiguous_event_order": "use_annotated_order",
 }
 
@@ -49,9 +49,10 @@ def _interpolate(support: Row) -> XYZ | None:
 def _event_position(
     row: Row, field: str, reason: str, evidence: Row, support: Row,
     *, radius: float | None = None,
-) -> EstimatedInput | None:
+) -> tuple[EstimatedInput, ...]:
     """Choose position and time together. Coordinates are in the source court frame."""
     fit = evidence.get("fit")
+    extra: tuple[EstimatedInput, ...] = ()
     if reason == "trajectory_residual_too_large" and fit:
         rule, time_s, xyz = "use_best_fit", fit["time_s"], fit["position_xyz_m"]
     elif reason == "trajectory_coverage_gap" and (refit := support.get("refit")):
@@ -61,27 +62,32 @@ def _event_position(
         xyz = None if rule == "interpolate_3d" else support.get("anchor")
         if xyz is None:
             xyz = _interpolate(support)
-        if xyz is None:
-            return None
+            if xyz is None:
+                return ()
+            if reason == "tracking_gap":
+                rule = "interpolate_3d"
+            elif rule != "interpolate_3d":
+                extra = (geometry_input(row, f"{field}/position_xyz_m", reason, "interpolate_3d", list(xyz)),)
         time_s = support["frame"] / support["fps"]
     else:
-        return None
+        return ()
     value = {"time_s": time_s, "xyz_m": [xyz[0], xyz[1], radius if radius is not None else xyz[2]]}
-    return geometry_input(row, field, reason, rule, value)
+    return (geometry_input(row, field, reason, rule, value), *extra)
 
 
 def _contact(row: Row, support: Row, inputs: GeometryInputs) -> None:
     quality = row["quality_json"]
     evidence = quality.get("contact", {})
     reason = evidence.get("fit_missing_reason")
-    if reason and (position := _event_position(row, "contact", reason, evidence, support)):
+    if reason and (estimates := _event_position(row, "contact", reason, evidence, support)):
+        position = estimates[0]
         xyz = position.value["xyz_m"]
         row.update(contact_time_s=position.value["time_s"], contact_x_m=xyz[0], contact_y_m=xyz[1],
                    contact_z_m=xyz[2])
         normalized = analysis_xyz(xyz, quality["hitter_court_side"])
         if normalized is not None:
             quality["contact_analysis_xyz_m"] = list(normalized)
-        inputs["contact"] = (position,)
+        inputs["contact"] = estimates
 
     zone = quality.get("contact_zone")
     y = row.get("contact_y_m")
@@ -142,8 +148,12 @@ def _extrapolate(row: Row, support: Row, radius: float) -> EstimatedInput | None
     vx, vy, vz = ((right[i] - left[i]) / duration for i in (1, 2, 3))
     gravity = 9.81
     vz -= gravity * duration / 2
-    height = max(0.0, right[3] - radius)
-    dt = (vz + sqrt(vz**2 + 2 * gravity * height)) / gravity
+    discriminant = vz**2 + 2 * gravity * (right[3] - radius)
+    if discriminant < 0:
+        return None
+    dt = (vz + sqrt(discriminant)) / gravity
+    if dt < 0:
+        return None
     return geometry_input(row, "first_bounce", "point_truncated", "extrapolate_last_flight", {
         "time_s": right[0] / support["fps"] + dt,
         "xyz_m": [right[1] + vx * dt, right[2] + vy * dt, radius],
@@ -171,18 +181,22 @@ def _recover_landing(row: Row, profile: CourtNetProfile, support: Row, inputs: G
     radius = profile.ball_radius_m
     if reason == "point_truncated":
         position = _extrapolate(row, support, radius)
+        if position is None:
+            return
+        estimates: tuple[EstimatedInput, ...] = (position,)
     else:
-        position = _event_position(
+        estimates = _event_position(
             row, "first_bounce", reason, quality.get("first_bounce_evidence", {}),
             support.get("bounce", {}), radius=radius,
         )
-    if position is None:
-        return
+        if not estimates:
+            return
+        position = estimates[0]
     x, y, z = position.value["xyz_m"]
     normalized = analysis_xyz((x, y, z), quality["hitter_court_side"])
     if normalized is None:
         return
-    inputs["landing"] = (*gap, position)
+    inputs["landing"] = (*gap, *estimates)
     if normalized[1] <= 0:
         row["landing_missing_reason"] = "self_court_bounce"
         return
@@ -247,12 +261,46 @@ def _landing(row: Row, profile: CourtNetProfile, inputs: GeometryInputs) -> None
     row.update(landing_result=call, line_margin_m=margin)
 
 
-def estimate_geometry(original: Row, profile: CourtNetProfile | None) -> tuple[Row, GeometryInputs]:
+def _inactive_landing(
+    row: Row, support: Row, outside_play: tuple[EstimatedInput, ...],
+) -> EstimatedInput | None:
+    """Check the original annotation frame even if the fit had no usable position."""
+    frame = row.get("first_bounce_frame")
+    if frame is None:
+        frame = row["quality_json"].get("first_bounce_evidence", {}).get("original_frame")
+    if frame is None:
+        frame = support.get("bounce", {}).get("frame")
+    if frame is None and row.get("first_bounce_time_s") is not None and "fps" in support:
+        frame = row["first_bounce_time_s"] * support["fps"]
+    if frame is None:
+        return None
+    return next((item for item in outside_play if item.value[0] <= frame < item.value[1]), None)
+
+
+def _exclude_landing(row: Row, inputs: GeometryInputs, interval: EstimatedInput) -> None:
+    row.update(landing_source_kind=None, landing_missing_reason="no_active_ball", landing_result="not_applicable",
+               first_bounce_frame=None, first_bounce_time_s=None, first_bounce_x_m=None, first_bounce_y_m=None,
+               first_bounce_z_m=None, landing_depth_m=None, landing_lane=None, landing_course=None, line_margin_m=None)
+    row["quality_json"].pop("landing_analysis_xyz_m", None)
+    row["bins_json"] = {axis: value for axis, value in row["bins_json"].items() if not axis.startswith("landing_")}
+    inputs["landing"] = (interval,)
+
+
+def estimate_geometry(
+    original: Row, profile: CourtNetProfile | None, *, outside_play: tuple[EstimatedInput, ...] = (),
+    practical: bool = False,
+) -> tuple[Row, GeometryInputs]:
     """Bind a private copy and index substituted inputs by the fields that depend on them."""
     row = {**original, "quality_json": original["quality_json"].copy(), "bins_json": original["bins_json"].copy()}
     inputs: GeometryInputs = {}
     support = row["quality_json"].get("estimation_support", {})
-    _contact(row, support.get("contact", {}), inputs)
+    if not practical:
+        _contact(row, support.get("contact", {}), inputs)
+    if outside_play and (interval := _inactive_landing(row, support, outside_play)):
+        _exclude_landing(row, inputs, interval)
+        return row, inputs
+    if practical:
+        return row, inputs
     # A stored nominal S4 call already includes the match-specific court
     # dimensions, service region and ball radius used for that observation.
     nominal = row["quality_json"].get("line_call_nominal")
@@ -265,6 +313,9 @@ def estimate_geometry(original: Row, profile: CourtNetProfile | None) -> tuple[R
     if profile is not None:
         if row["landing_source_kind"] is None:
             _recover_landing(row, profile, support, inputs)
+            if outside_play and (interval := _inactive_landing(row, support, outside_play)):
+                _exclude_landing(row, inputs, interval)
+                return row, inputs
         if row["landing_source_kind"] == "observed" or (
             row["landing_source_kind"] == "estimated" and "landing" in inputs
         ):

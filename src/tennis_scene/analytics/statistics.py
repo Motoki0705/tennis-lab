@@ -110,7 +110,11 @@ from src.tennis_scene.analytics.statistics_inputs import (
     practical_input,
     statistics_input,
 )
-from src.tennis_scene.analytics.statistics_line_calls import GeometryLineCall
+from src.tennis_scene.analytics.statistics_line_calls import (
+    GEOMETRY_FIRST_SERVE_CONFLICT,
+    OVERLAPPING_LINE_CONFLICT,
+    GeometryLineCall,
+)
 from src.tennis_scene.analytics.statistics_outcome_gt import (
     GtRef,
     attempt_gt_ref,
@@ -786,7 +790,9 @@ def _first_serve_reference(
     if call is None:
         if existing is not None or shot.reference_line_hold is None:
             return None
-        sample = _geometry_unresolved(point.id, shot.reference_line_hold)
+        sample = _geometry_unresolved(point.id, shot.reference_line_hold).with_estimates(
+            *shot.geometry_inputs.get("line", ()),
+        )
         return _trace_geometry_numbering(replace(
             sample, number_basis=basis,
             attempts=(attempt["id"], *(row["id"] for row in shot.reference_second_serves)),
@@ -1212,8 +1218,9 @@ def _serve_condition(
     course = serve.practical_course if practical_course else serve.course
     if metric_id == SERVE_COURSE_SHARE and serve.shot is not None:
         landing = serve.shot.geometry_inputs.get("landing", ())
-        if any(item.reason == "net_stopped" for item in landing):
-            return _excluded(attempt_id, "net_stopped").with_estimates(*landing)
+        for item in landing:
+            if item.reason in ("net_stopped", "no_active_ball"):
+                return _excluded(attempt_id, item.reason).with_estimates(*landing)
     result_hold = course.missing_reason if practical_course else serve.result.missing_reason
     if hold := result_hold or serve.side.missing_reason or serve.point_outcome.missing_reason or player_hold:
         return _unknown(attempt_id, hold)
@@ -1392,9 +1399,10 @@ def _missing_bin(shot: Contact, axis: str) -> str:
     reasons: dict[str, str] = shot.bin_reasons
     if axis in reasons:
         return reasons[axis]
-    if shot.geometry is None:
+    row = shot.landing_geometry if axis.startswith("landing_") else shot.geometry
+    if row is None:
         return "geometry_missing"
-    quality = shot.geometry["quality_json"]
+    quality = row["quality_json"]
     if axis == "contact_height":
         if quality.get("contact_height_bin_ambiguous"):
             return "contact_height_boundary_spanned"
@@ -1445,12 +1453,14 @@ def _shot_population(
     if required_role in SHOT_ROLES and role is not None and role != required_role:
         return _excluded(shot.id, "other_shot_role").with_estimates(*shot.estimates, *shot.role_estimates)
     actor, _ = _shot_owner(shot, subject)
-    if metric_id.startswith("conditional.landing_") and shot.geometry is not None:
-        source = shot.geometry["landing_source_kind"]
+    landing = shot.landing_geometry
+    if metric_id.startswith("conditional.landing_") and landing is not None:
+        source = landing["landing_source_kind"]
         if source is None:
-            reason = shot.geometry["landing_missing_reason"]
+            reason = landing["landing_missing_reason"]
             if reason in (
                 "net_stopped",
+                "no_active_ball",
                 "intercepted_before_bounce",
                 "self_court_bounce",
                 "bounce_outside_point",
@@ -1598,7 +1608,9 @@ def _shot_sample(
     sample = sample.with_estimates(*_shot_inputs(shot, metric_id, filters), *attribution)
     # A conflict uses both inputs even though neither result enters the denominator.
     conflict = sample.reason == GEOMETRY_OUTCOME_CONFLICT
-    if sample.geometry_line_call is not None or conflict:
+    if sample.geometry_line_call is not None or conflict or sample.reason in (
+        OVERLAPPING_LINE_CONFLICT, GEOMETRY_FIRST_SERVE_CONFLICT,
+    ):
         sample = sample.with_estimates(*shot.geometry_inputs.get("line", ()))
     if conflict or (sample.route is not None and sample.route in shot.immediate_routes):
         sample = sample.with_estimates(*shot.immediate_estimates)
@@ -1753,9 +1765,10 @@ def _geometry_call_sample(shot: Contact, filters: dict[str, Any]) -> Sample:
     if not shot.geometry_line_call_allowed:
         return _unknown(shot.id, "geometry_line_call_source_not_selected")
     """S4's line call as a candidate. It is never a confirmed line call."""
-    if shot.geometry is None:
+    landing = shot.landing_geometry
+    if landing is None:
         return _unknown(shot.id, "geometry_missing")
-    call = shot.geometry["landing_result"]
+    call = landing["landing_result"]
     if call == "uncertain":
         return _unknown(shot.id, "geometry_line_call_uncertain")
     if call not in ("in", *OUT_CAUSES):
@@ -2034,8 +2047,8 @@ def _filters(
             actual = _shot_bins(shot)
             if metric_id.startswith("conditional.landing_"):
                 actual = shot.nominal_landing_bins | actual
-                if shot.geometry is not None:
-                    for axis, key in shot.geometry["bins_json"].items():
+                if shot.landing_geometry is not None:
+                    for axis, key in shot.landing_geometry["bins_json"].items():
                         if axis in _LANDING_AXES:
                             bins[axis].add(key)
             for axis, key in actual.items():

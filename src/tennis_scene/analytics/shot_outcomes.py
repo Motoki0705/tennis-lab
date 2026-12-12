@@ -59,8 +59,10 @@ class PracticalLanding:
 
 def practical_landing(shot: Contact, reading: StatisticsReading | None) -> PracticalLanding | None:
     """Read the ledger's call for the bounce that belongs to this contact."""
-    row = shot.geometry
+    row = shot.landing_geometry
     if reading is None or row is None or not shot.geometry_line_call_allowed or shot.eligibility_reason:
+        return None
+    if row.get("landing_missing_reason") == "no_active_ball":
         return None
     admitted = reading.admission(FactKind.LANDING_RESULT, "shot_geometry_features", row["id"])
     if admitted is None:

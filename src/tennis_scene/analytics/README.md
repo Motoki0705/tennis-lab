@@ -318,12 +318,16 @@ the evidence rows stay intact.
   validity mask, then interpolate if that fit fails. Interpolate missing heights
   and unassigned height bins between the bracketing observations. Estimate a
   missing speed from their 3D displacement divided by elapsed time.
-- Follow annotation order when timing windows overlap. Interpolate between
-  valid 3D samples across tracking gaps. A coverage cut can hide a net stop or
+- Follow annotation order when timing windows overlap. Interpolate only missing
+  3D positions. Keep the measured bounce centre when a gap occurred earlier in
+  flight. Record a position interpolation separately from the chosen annotation
+  time or order. A bounce in an inactive interval remains outside play.
+  A coverage cut can hide a net stop or
   a return before the bounce. Recheck the annotated flight end before assigning
   a landing. For a truncated flight, extrapolate from the last two observations
-  using constant horizontal velocity and gravity of 9.81 m/s² until the ball
-  centre reaches the radius. Retain a hold when the required samples are absent.
+  of the final flight arc, after any net touch. Use constant horizontal velocity
+  and gravity of 9.81 m/s² until the ball centre reaches the radius. Keep the
+  hold if the samples lack point attribution or no future ground crossing exists.
 - For a held hitter, use the highest scored S2 candidate, including a root-only
   observation. Resolve the global ID from the nearest identified interval of the
   same track in the clip. Use the closest stable roster containing that player
@@ -351,10 +355,13 @@ the evidence rows stay intact.
 
 S4 stores the extra samples and fit candidates for these rules in
 `quality_json.estimation_support` on affected rows. Rerun geometry on the same
-pinned input to add missing evidence to existing rows, then regenerate statistics.
+pinned input to add missing evidence to existing rows, then regenerate best estimates.
+Adding this field alone preserves strict snapshot IDs and the positioning input hash.
 The [geometry reader](statistics_geometry.py) applies substitutions to private
 copies for the best-estimate cells. An interpolated or extrapolated landing
-retains its estimated source. The saved S4 decisions and strict criteria stay intact.
+retains its estimated source. Overlapping views keep the original contact measurements
+even if another view supplies the landing. A conflict retains the estimates used
+by the competing views. The saved S4 decisions and strict criteria stay intact.
 
 To add a rule, check `input_policy.best_estimate` (or `data.best_estimate` after
 binding). Attach each substituted field to the [Sample](statistics.py) that uses it

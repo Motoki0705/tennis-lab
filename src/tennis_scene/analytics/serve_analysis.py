@@ -297,7 +297,9 @@ def _course(
 ) -> Fact[ServeCourse]:
     if side.value is None:
         return Fact(None, side.missing_reason)
-    assert geometry is not None and end is not None
+    assert geometry is not None
+    if end is None:
+        return Fact(None, "server_end_unresolved")
     if profile is None:
         return Fact(None, "court_profile_missing")
     if geometry["landing_source_kind"] is None:
@@ -450,7 +452,9 @@ def _serve(
         for view in certain if view.event["court_side"] in (-1, 1)
     }
     end = ends.get(geometry["ball_event_id"]) if geometry is not None else None
-    profile_id = geometry.get("profile_id") if geometry is not None else None
+    landing_row = shot.landing_geometry if shot is not None else None
+    landing_end = ends.get(landing_row["ball_event_id"]) if landing_row is not None else None
+    profile_id = landing_row.get("profile_id") if landing_row is not None else None
     profile = profiles.get(profile_id) if profile_id is not None else None
     expected = _score_side(score, rules)
     inputs = shot.geometry_inputs if shot else {}
@@ -475,7 +479,7 @@ def _serve(
         attempt, hold or (SERVE_GT_CONFLICT if "result" in conflicts else None), let_events,
     )
     side = _reconciled_side(expected, measured, hold)
-    course = _course(geometry, end, side, profile, best_estimate=best_estimate, recovered="landing" in inputs)
+    course = _course(landing_row, landing_end, side, profile, best_estimate=best_estimate, recovered="landing" in inputs)
     landing = (
         practical_landing(shot, reading)
         if shot is not None and attempt is not None and not conflicts and result.value != "let"
@@ -488,7 +492,7 @@ def _serve(
     if landing is not None and result.value is not None and (result.value == "in") != (landing.result == "in"):
         landing = None
     practical_course = (
-        _course(geometry, end, side, profile, representative=True)
+        _course(landing_row, landing_end, side, profile, representative=True)
         if landing is not None else Fact[ServeCourse](None, "practical_serve_landing_unresolved")
     )
     course_sources = landing.sources if landing is not None and practical_course.value is not None else ()

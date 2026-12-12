@@ -1016,7 +1016,8 @@ def _event_support(
 
 def _estimation_support(
     track: BallTrajectory, events: Sequence[GeometryEvent], index: int,
-    profile: CourtNetProfile, contact_fit: EventFit, landing: Landing, bounce_index: int | None,
+    arcs: Sequence[FlightArc], profile: CourtNetProfile, contact_fit: EventFit,
+    landing: Landing, bounce_index: int | None,
 ) -> dict[str, Any]:
     """Save sparse, pinned evidence without changing the S4 decision or its trajectory."""
     support: dict[str, Any] = {}
@@ -1049,7 +1050,20 @@ def _estimation_support(
     ):
         support["bounce"] = _event_support(track, events, bounce_index, reason, profile)
     if reason == "point_truncated":
-        frames = np.flatnonzero(track.valid[shot.frame + 1:stop]) + shot.frame + 1
+        # Recover the same flight boundaries as S4, lifting only the annotation
+        # cut if it was what hid the end. A net touch starts a new velocity.
+        if landing.missing_reason == "tracking_gap":
+            arcs = _arcs(track, events, np.ones_like(track.valid))
+        tail = arcs[index + 1]
+        for arc in islice(arcs, index + 2, None):
+            if arc.shot_event != shot:
+                break
+            tail = arc
+        start = tail.start_frame + 1
+        stop = tail.shot_end_frame + 1
+        if tail.end_event is not None:
+            stop = min(stop, tail.end_frame)
+        frames = np.flatnonzero(track.valid[start:stop]) + start
         if len(frames) >= 2:
             support["tail"] = [[int(f), *track.xyz(int(f))] for f in frames[-2:]]
             support["fps"] = track.fps
@@ -1167,7 +1181,7 @@ def _shot(
         track, coverage, shot, contact, arcs, after.arc_index, landing,
     )
     quality.update(trajectory=trajectory, trajectory_missing_reason=trajectory_missing)
-    if support := _estimation_support(track, events, index, profile, contact_fit, landing, bounce_index):
+    if support := _estimation_support(track, events, index, arcs, profile, contact_fit, landing, bounce_index):
         quality["estimation_support"] = support
 
     bins: dict[str, str] = {}

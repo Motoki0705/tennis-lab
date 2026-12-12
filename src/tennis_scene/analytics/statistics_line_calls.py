@@ -21,6 +21,7 @@ if TYPE_CHECKING:
 
 
 GEOMETRY_FIRST_SERVE_CONFLICT = "geometry_first_serve_conflicts_with_confirmed_second"
+OVERLAPPING_LINE_CONFLICT = "overlapping_geometry_line_call_conflict"
 
 
 @dataclass(frozen=True)
@@ -39,6 +40,14 @@ def landing_region_matches(view: ShotFacts, row: Row) -> bool:
 def geometry_line_evidence(
     views: Iterable[ShotFacts], geometry: Mapping[int, Row], *, recovered: Set[int] = frozenset(),
 ) -> tuple[GeometryLineCall | None, str | None]:
+    call, hold, _ = geometry_line_decision(views, geometry, recovered=recovered)
+    return call, hold
+
+
+def geometry_line_decision(
+    views: Iterable[ShotFacts], geometry: Mapping[int, Row], *, recovered: Set[int],
+) -> tuple[GeometryLineCall | None, str | None, tuple[int, ...]]:
+    """Keep the contributing rows even when their calls cannot be reconciled."""
     calls: dict[str, set[int]] = {}
     holds = set()
     observed = False
@@ -57,14 +66,15 @@ def geometry_line_evidence(
             holds.add("geometry_line_call_uncertain")
         elif call in ("in", *OUT_CAUSES):
             calls.setdefault(call, set()).add(row["id"])
+    ids = tuple(sorted(key for rows in calls.values() for key in rows))
     if len(calls) > 1:
-        return None, "overlapping_geometry_line_call_conflict"
+        return None, OVERLAPPING_LINE_CONFLICT, ids
     if calls:
-        result, ids = next(iter(calls.items()))
-        return GeometryLineCall(result, tuple(sorted(ids))), None
+        return GeometryLineCall(next(iter(calls)), ids), None, ids
     if not observed:
-        return None, GEOMETRY_LANDING_MISSING
-    return None, next(iter(holds)) if len(holds) == 1 else "geometry_line_call_unavailable"
+        return None, GEOMETRY_LANDING_MISSING, ()
+    reason = next(iter(holds)) if len(holds) == 1 else "geometry_line_call_unavailable"
+    return None, reason, ()
 
 
 def annotated_landing_call(shot: ShotFacts) -> tuple[str, ConfirmationRoute] | None:

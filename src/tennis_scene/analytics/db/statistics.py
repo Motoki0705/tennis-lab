@@ -240,12 +240,18 @@ def _fingerprint(
         for identity in payload["player_identity_maps"]:
             if "evidence_json" in identity:
                 identity["evidence_json"] = strict_identity_evidence(identity["evidence_json"])
+        # A geometry backfill adds samples used only by the best reading.
+        # Positioning also uses this strict projection of the input rows.
+        for shot in payload["shot_geometry_features"]:
+            quality = shot.get("quality_json")
+            if quality is not None and "estimation_support" in quality:
+                shot["quality_json"] = {k: v for k, v in quality.items() if k != "estimation_support"}
     if "shot_attributions" in tables:
         payload["shot_attributions"] = tables["shot_attributions"]
     fingerprint: str = json_export_sha256(
         {
             "version": version,
-            **({"geometry_estimation_version": 1} if policy.best_estimate else {}),
+            **({"geometry_estimation_version": 2} if policy.best_estimate else {}),
             **({"identity_estimates": "first_serve.v2"} if policy.best_estimate else {}),
             "input_policy": policy.to_record(),
             **({"fact_policy_sha256": fact_policy_sha256} if fact_policy_sha256 is not None else {}),
@@ -507,8 +513,8 @@ def _contact_result(
         "geometry_line_call_allowed": contact.geometry_line_call_allowed,
         "outcome_gt_label_ids": [ref.label_id for ref in contact.outcome_gt],
         "landing_missing_reason": (
-            contact.geometry["landing_missing_reason"]
-            if contact.geometry
+            contact.landing_geometry["landing_missing_reason"]
+            if contact.landing_geometry
             else "geometry_missing"
         ),
         "views": [
@@ -1014,14 +1020,14 @@ def generate_statistics(
         ),
         "landing_missing_by_reason": dict(
             Counter(
-                contact.geometry["landing_missing_reason"]
-                if contact.geometry
+                contact.landing_geometry["landing_missing_reason"]
+                if contact.landing_geometry
                 else "geometry_missing"
                 for contact in data.contacts
                 if contact.exclusion is None
                 and (
-                    contact.geometry is None
-                    or contact.geometry["landing_missing_reason"] is not None
+                    contact.landing_geometry is None
+                    or contact.landing_geometry["landing_missing_reason"] is not None
                 )
             )
         ),

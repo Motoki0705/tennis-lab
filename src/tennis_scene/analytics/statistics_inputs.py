@@ -70,7 +70,7 @@ from src.tennis_scene.analytics.statistics_line_calls import (
     GEOMETRY_FIRST_SERVE_CONFLICT,
     GeometryLineCall,
     annotated_landing_call,
-    geometry_line_evidence,
+    geometry_line_decision,
 )
 from src.tennis_scene.analytics.statistics_outcome_gt import (
     GT_LABEL_MISSING,
@@ -128,6 +128,12 @@ class Contact:
     estimated_line: GeometryLineCall | None = None
     estimated_line_hold: str | None = None
     geometry_inputs: GeometryInputs = field(default_factory=dict)
+    alternate_landing: Row | None = None
+
+    @property
+    def landing_geometry(self) -> Row | None:
+        """Landing recovery must not change the view used for contact measurements."""
+        return self.alternate_landing if self.alternate_landing is not None else self.geometry
 
     @property
     def line_estimates(self) -> tuple[EstimatedInput, ...]:
@@ -516,25 +522,29 @@ def _contact(
             shot.id,
         )
     )
-    measured = [
-        geometry[shot.id]
-        for shot in group
-        if shot.id in geometry and shot.excluded is None
-    ]
+    # Preserve the strict order for measurements even when a different view
+    # supplies an estimated landing.
+    observed = [shot for shot in group if shot.id in geometry and shot.excluded is None]
+    observed.sort(key=lambda shot: geometry[shot.id]["landing_source_kind"] != "observed")
+    measured = []
     by_row: dict[int, GeometryInputs] = {}
     recovered: set[int] = set()
-    if best_estimate:
-        geometry = {}
-        for i, original in enumerate(measured):
-            row, inputs = estimate_geometry(original, profiles.get(original.get("profile_id")))
-            measured[i] = row
-            geometry[row["ball_event_id"]] = row
+    for shot in observed:
+        row = geometry[shot.id]
+        outside = clips[shot.event["clip_id"]].get("outside_play", ())
+        if best_estimate or outside:
+            row, inputs = estimate_geometry(
+                row, profiles.get(row.get("profile_id")), outside_play=outside, practical=not best_estimate,
+            )
             by_row[row["id"]] = inputs
             if row["landing_source_kind"] == "estimated" and "landing" in inputs:
                 recovered.add(row["id"])
-    # Prefer an observed landing in an overlapping clip. Conflicting views of an
-    # assigned bin are held rather than using either clip's bin silently.
-    measured.sort(key=lambda row: (row["landing_source_kind"] != "observed", row["id"] not in recovered))
+        measured.append(row)
+    geometry = {row["ball_event_id"]: row for row in measured}
+    representative = measured[0] if measured else None
+    landing = min(measured, key=lambda row: (
+        row["landing_source_kind"] != "observed", row["id"] not in recovered,
+    ), default=None)
     axes = {axis for row in measured for axis in row["bins_json"]}
     bins = {}
     reasons = {}
@@ -572,30 +582,33 @@ def _contact(
     )
     geometry_allowed = line_sources is None or "geometry" in line_sources
     nonserve = all(shot.role != "serve" for shot in group)
-    line_reference, line_hold = (
-        geometry_line_evidence(group, geometry, recovered=recovered)
+    line_reference, line_hold, line_ids = (
+        geometry_line_decision(group, geometry, recovered=recovered)
         if geometry_reference or geometry_allowed
-        else (None, None)
+        else (None, None, ())
     )
     if len(set(confirmed)) > 1:
         line_hold = "overlapping_reviewed_line_call_conflict"
-    representative = measured[0] if measured else None
     estimate_line = best_estimate and landing_call is None
     geometry_inputs: GeometryInputs = {}
-    if best_estimate and representative is not None:
-        geometry_inputs = by_row[representative["id"]].copy()
-        # Each bin and the zone can come from a different overlapping view.
-        # Measurements and the direct S4 call use only the representative.
-        for axis in (*bins, "zone"):
+    if by_row and representative is not None and landing is not None:
+        contact_inputs = by_row.get(representative["id"], {})
+        for field_name in ("contact", "contact_x_side", "outgoing_speed_mps", "contact_height_m"):
+            if field_name in contact_inputs:
+                geometry_inputs[field_name] = contact_inputs[field_name]
+        # Conflicting bins still depend on the competing estimates.
+        for axis in (*axes, "zone"):
             sources = tuple(item for fields in by_row.values() for item in fields.get(axis, ()))
             if sources:
                 geometry_inputs[axis] = sources
-        if "line" in geometry_inputs:
-            geometry_inputs["geometry_line"] = geometry_inputs.pop("line")
-        if line_reference is not None:
-            geometry_inputs["line"] = tuple(
-                item for key in line_reference.shot_geometry_ids for item in by_row[key].get("line", ())
-            )
+        landing_inputs = by_row.get(landing["id"], {})
+        if "landing" in landing_inputs:
+            geometry_inputs["landing"] = landing_inputs["landing"]
+        if "line" in landing_inputs:
+            geometry_inputs["geometry_line"] = landing_inputs["line"]
+        line_sources_used = tuple(item for key in line_ids for item in by_row.get(key, {}).get("line", ()))
+        if line_sources_used:
+            geometry_inputs["line"] = line_sources_used
     return Contact(
         tuple(group),
         point_id,
@@ -613,10 +626,11 @@ def _contact(
         estimated_line=line_reference if estimate_line and line_hold is None else None,
         estimated_line_hold=line_hold if estimate_line else None,
         geometry_inputs=geometry_inputs,
+        alternate_landing=landing if landing is not representative else None,
         zone=merged_contact_zone(measured),
         shot_analysis_line_call=line_reference if nonserve and geometry_allowed else None,
         shot_analysis_line_hold=line_hold if nonserve and geometry_allowed else None,
-        nominal_landing_bins=nominal_landing_bins(representative, profiles),
+        nominal_landing_bins=nominal_landing_bins(landing, profiles),
         estimates=tuple(item for shot in group if shot.excluded is None for item in contact_estimates(shot.event)),
         role_estimates=tuple(item for shot in group if shot.excluded is None for item in shot.role_estimates),
         immediate_estimates=tuple(item for shot in group if shot.excluded is None for item in shot.immediate_estimates),

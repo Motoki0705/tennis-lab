@@ -619,3 +619,17 @@ def test_serve_cells_exclude_a_known_other_player_before_holding_the_result() ->
         own = _serve_analysis_sample("serve.course_share", Subject("player", "p2"), serve, bins, practical=practical)
         fact = serve.practical_course if practical else serve.result
         assert not own.excluded and own.reason == fact.missing_reason
+
+
+def test_recovered_serve_course_keeps_speed_from_original_contact_view() -> None:
+    fixture, _ = _overlapping_serve((1, 1), ("in", "in"))
+    _, second = fixture.tables["shot_geometry_features"]
+    second.update(landing_missing_reason="point_truncated", outgoing_speed_mps=22.0)
+    second["quality_json"].update(
+        match_format="doubles", landing_region="service_box", hitter_court_side=-1,
+        estimation_support={"tail": [[29, -2, 1.8, 0.5], [30, -2, 2.0, 0.4]], "fps": 30},
+    )
+    data = statistics_input(fixture.tables, input_policy=InputPolicy.for_mode("gt", best_estimate=True))
+    [serve] = observe_serves(fixture.tables, data)
+    assert serve.course.value == "body"
+    assert serve.speed_kmh.value == 90.0
