@@ -5,13 +5,14 @@ from __future__ import annotations
 import json
 import math
 import re
-from collections import defaultdict
-from collections.abc import Mapping, Sequence
+from collections import Counter, defaultdict
+from collections.abc import Hashable, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from src.tasks.event_vlm.evaluation.scoring import parse_prediction
+from src.utils.sampling_metrics import compute_pass_at_k
 
 from .schema import AnswerSpec, DbQaRecord, QaRecord
 
@@ -212,5 +213,59 @@ def score_predictions(
                 bucket: _summarize(group) for bucket, group in sorted(buckets.items())
             }
             for qtype, buckets in sorted(by_qtype_bucket.items())
+        },
+    }
+
+
+def score_sampled_predictions(
+    records: Sequence[QaRecord],
+    predictions: Mapping[str, Sequence[str]],
+    *,
+    n: int,
+) -> dict[str, Any]:
+    """Estimate pass@k and vote among valid, typed answers in generation order."""
+    by_type: dict[str, list[tuple[int, bool]]] = defaultdict(list)
+    overall = []
+    for record in records:
+        samples = predictions[record.question_id]
+        if len(samples) != n:
+            raise ValueError(f"Expected {n} samples for {record.question_id}")
+        correct_count = 0
+        votes: Counter[Hashable] = Counter()
+        correct_by_answer: dict[Hashable, bool] = {}
+        for sample in samples:
+            correct, parse_error, _, parsed = score_answer(
+                record.answer, sample, round_parsed_seconds=False
+            )
+            correct_count += correct
+            if parse_error or parsed is None:
+                continue
+            key = tuple(sorted(parsed.items())) if isinstance(parsed, dict) else parsed
+            votes[key] += 1
+            correct_by_answer[key] = correct
+        majority_correct = bool(votes and correct_by_answer[votes.most_common(1)[0][0]])
+        result = (correct_count, majority_correct)
+        overall.append(result)
+        by_type[record.question_type].append(result)
+
+    def summarize(group: Sequence[tuple[int, bool]]) -> dict[str, Any]:
+        return {
+            "count": len(group),
+            "n_samples": n,
+            "pass@1": round(
+                sum(compute_pass_at_k(n, c, 1) for c, _ in group) / len(group), 6
+            ),
+            f"pass@{n}": round(
+                sum(compute_pass_at_k(n, c, n) for c, _ in group) / len(group), 6
+            ),
+            "majority_vote": round(
+                sum(majority for _, majority in group) / len(group), 6
+            ),
+        }
+
+    return {
+        "overall": summarize(overall),
+        "by_question_type": {
+            kind: summarize(group) for kind, group in sorted(by_type.items())
         },
     }

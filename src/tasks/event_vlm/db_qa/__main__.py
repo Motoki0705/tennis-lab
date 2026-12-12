@@ -185,7 +185,9 @@ def _cmd_generate(args: argparse.Namespace) -> int:
         ANNOTATED_SEQUENCE: False,
         REVIEWED_SEQUENCE: True,
     }.get(statistics_mode or "")
-    ledger = project_facts(tables, scope, reviewed=reviewed, reviewed_gt_sha256=selected_gt_sha)
+    ledger = project_facts(
+        tables, scope, reviewed=reviewed, reviewed_gt_sha256=selected_gt_sha
+    )
     reading = read_view(ledger, ReadingMode.TEACHER, policy)
     cameras = tuple(args.cameras.split(","))
     media_sha256_by_camera: dict[str, str] | None = None
@@ -395,6 +397,8 @@ def _cmd_score(args: argparse.Namespace) -> int:
 
 
 def _cmd_eval_vllm(args: argparse.Namespace) -> int:
+    from src.tasks.event_vlm.evaluation.sampled_generation import ValSampling
+
     from .eval_vllm import evaluate_db_qa_vllm
 
     summary = evaluate_db_qa_vllm(
@@ -403,14 +407,23 @@ def _cmd_eval_vllm(args: argparse.Namespace) -> int:
         checkpoint=Path(args.checkpoint).resolve() if args.checkpoint else None,
         expected_model_files_sha256=args.expected_model_files_sha256,
         val_jsonl=Path(args.records).resolve(),
+        records_sha256=args.records_sha256,
         bundle_dir=Path(args.bundle).resolve(),
         bundle_sha256=args.bundle_sha256,
+        legacy_val_bundle=args.legacy_val_bundle,
         output_dir=Path(args.output).resolve(),
         batch_size=args.batch_size,
         max_length=args.max_length,
         max_new_tokens=args.max_new_tokens,
         max_num_batched_tokens=args.max_num_batched_tokens,
         enable_thinking=args.enable_thinking,
+        sampling=ValSampling(
+            n=args.n_samples,
+            temperature=args.temperature,
+            top_p=args.top_p,
+            top_k=args.top_k,
+            seed=args.seed,
+        ),
     )
     print(json.dumps(summary, ensure_ascii=False, indent=2))
     return 0
@@ -498,7 +511,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     ev = sub.add_parser(
         "eval-vllm",
-        help="Run deterministic vLLM inference and score DB QA val records.",
+        help="Run vLLM inference and score DB QA val records.",
     )
     ev.add_argument("--model", default="M2")
     ev.add_argument("--cache", type=Path, required=True)
@@ -517,12 +530,23 @@ def build_parser() -> argparse.ArgumentParser:
         help="Packed DB QA val media bundle dir.",
     )
     ev.add_argument("--bundle-sha256", required=True)
+    ev.add_argument("--records-sha256", help="Pin the bytes of the DB QA val JSONL.")
+    ev.add_argument(
+        "--legacy-val-bundle",
+        action="store_true",
+        help="Read the fixed v1 val bundle with a required --records-sha256.",
+    )
     ev.add_argument("--output", type=Path, required=True)
     ev.add_argument("--batch-size", type=int, default=16)
     ev.add_argument("--max-length", type=int, default=8192)
     ev.add_argument("--max-new-tokens", type=int, default=256)
     ev.add_argument("--max-num-batched-tokens", type=int, default=32768)
     ev.add_argument("--enable-thinking", action="store_true")
+    ev.add_argument("--n-samples", type=int, default=1)
+    ev.add_argument("--temperature", type=float, default=0.0)
+    ev.add_argument("--top-p", type=float, default=0.8)
+    ev.add_argument("--top-k", type=int, default=20)
+    ev.add_argument("--seed", type=int, default=0)
     ev.set_defaults(func=_cmd_eval_vllm)
     return parser
 
