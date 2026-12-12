@@ -541,6 +541,14 @@ def _write_attempts(
 
 def _mapping_rows(clip: _Clip) -> Records:
     row = clip.row
+    # The hitter candidates retain depth but not lateral position. Keep the
+    # measured roots at serve frames so a reader can identify the diagonal.
+    serves = {
+        event["frame"] for events in clip.events.values() for event in events
+        if event["subtype"] in SERVE_SUBTYPES
+    }
+    valid = clip.scene.player_valid
+    assert valid is not None
     return [
         {
             "clip_id": row["id"],
@@ -555,7 +563,14 @@ def _mapping_rows(clip: _Clip) -> Records:
             if item.global_id is not None
             else "unresolved",
             "source_sha256": clip.source["links_sha256"],
-            "evidence_json": {**clip.source, **item.evidence},
+            "evidence_json": {
+                **clip.source, **item.evidence,
+                "serve_root_xy_m": {
+                    str(frame): clip.scene.player_position[item.local_index, frame, :2].tolist()
+                    for frame in sorted(serves)
+                    if item.start <= frame < item.end and valid[item.local_index, frame]
+                },
+            },
         }
         for item in clip.identities
     ]

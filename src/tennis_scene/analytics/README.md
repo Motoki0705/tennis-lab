@@ -307,6 +307,23 @@ the evidence rows stay intact.
   winner and pre-point score when human scores are unavailable. The existing ledger
   prediction selects among ambiguous sequence values. Forced and unforced error
   metrics exclude points without a reviewed assessment.
+- For a held hitter, use the highest scored S2 candidate, including a root-only
+  observation. Resolve the global ID from the nearest identified interval of the
+  same track in the clip. Use the closest stable roster containing that player
+  for a missing or short interval. A point without a complete pair assignment
+  borrows the nearest complete point's pair keys. Ties favor the earlier observation.
+- Without a confirmed scoring anchor, the pair serving first in match time is
+  team A and the opposing pair is B. The assignment follows the pair through
+  end changes and can disagree with the order in `match.json`. This mapping
+  supplies team credit for shots and points. Unreturned shots use the hitter
+  of the credited contact.
+- A missing server uses the hitter at the serve. For a missing receiver, use
+  the player on the opposite end farthest toward the diagonal sideline at
+  that serve. The identity writer saves valid court-plane root positions at
+  serve frames in `player_identity_maps.evidence_json.serve_root_xy_m`.
+  Rerun `identity` on an earlier ingest to add these observations. A regular
+  game with no consistent serving player uses the server of its opening point.
+  Missing observations leave their holds in place.
 
 To add a rule, check `input_policy.best_estimate` (or `data.best_estimate` after
 binding). Attach each substituted field to the [Sample](statistics.py) that uses it

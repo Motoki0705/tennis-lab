@@ -238,6 +238,7 @@ def _fingerprint(
     fingerprint: str = json_export_sha256(
         {
             "version": version,
+            **({"identity_estimates": "first_serve.v1"} if policy.best_estimate else {}),
             "input_policy": policy.to_record(),
             **({"fact_policy_sha256": fact_policy_sha256} if fact_policy_sha256 is not None else {}),
             "definitions": {} if positioning_input else {
@@ -393,6 +394,9 @@ def _point_result(point: PointFacts) -> Row:
     sequence = point.row["score_source"] == MATCH_SEQUENCE_SOURCE
     return {
         "point_id": point.id,
+        **({"identity_estimates": estimate_records((
+            *point.pair_estimates, *point.team_estimates, *point.server_estimates, *point.receiver_estimates,
+        ))} if point.pair_estimates or point.team_estimates or point.server_estimates or point.receiver_estimates else {}),
         "coverage_estimates": estimate_records(point.coverage_estimates),
         "score_status": point.row["score_status"],
         "score_source": point.row["score_source"],
@@ -457,6 +461,7 @@ def _contact_result(
         "ball_event_id": contact.id,
         "estimated_inputs": estimate_records((
             *contact.estimates, *contact.role_estimates, *contact.immediate_estimates, *contact.line_estimates,
+            *contact.attribution_inputs("player"), *contact.attribution_inputs("pair"), *contact.attribution_inputs("team"),
         )),
         "point_id": contact.point_id,
         "shot_role": contact.role,

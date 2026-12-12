@@ -114,6 +114,10 @@ class PointFacts:
     coverage_estimates: tuple[EstimatedInput, ...] = ()
     rally_estimates: tuple[EstimatedInput, ...] = ()
     ace_estimates: tuple[EstimatedInput, ...] = ()
+    pair_estimates: tuple[EstimatedInput, ...] = ()
+    team_estimates: tuple[EstimatedInput, ...] = ()
+    server_estimates: tuple[EstimatedInput, ...] = ()
+    receiver_estimates: tuple[EstimatedInput, ...] = ()
 
     @property
     def id(self) -> int:
@@ -330,6 +334,8 @@ def _sequence_shots(
                 and sum(event["kind"] == "bounce" for event in path) <= 1
             ):
                 support = inactive_support(clip, _bounds(path[0])[0], _bounds(path[-1])[1])
+                if previous.event["court_side"] not in (-1, 1) or event["court_side"] not in (-1, 1):
+                    support = (*support, *previous.attribution.team_estimates, *shot.attribution.team_estimates)
                 role_inputs = (*contact_estimates(previous.event), *support)
                 if previous.role != "serve":
                     shot = replace(shot, role="rally", role_estimates=role_inputs)
@@ -708,7 +714,7 @@ def bind_point(
     if roles is None:
         pair_teams, pair_ids = reader.point_pairs(
             point, [shot.event["frame"] for shot in shots if shot.excluded is None],
-            include_unlabelled=sequence_facts is not None,
+            include_unlabelled=sequence_facts is not None or best_estimate,
         )
     else:
         pair_teams, pair_ids = dict(roles.teams), roles.pair_ids

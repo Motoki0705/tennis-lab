@@ -1360,6 +1360,17 @@ def test_player_score_rates_require_the_game_server_and_attribute_each_break_poi
     assert _metric(cells, "score.break_point_saved_rate", "b1", kind="player").source_ids["denominator_point_ids"] == [15]
     assert _metric(cells, "score.break_point_saved_rate", "B").numerator == 1
 
+    estimated = aggregate_cells(
+        fixture.tables, replace(data, best_estimate=True),
+        scope={"generation": "fixture", "input_policy": {"best_estimate": True}}, reference=False,
+    )
+    second = _metric(estimated, "game.service_win_rate", "b1", kind="player")
+    assert (second.denominator, second.numerator) == (1, 0)
+    [opening] = second.filters["confirmation_evidence"]["estimated_inputs"]
+    assert (opening["reason"], opening["row_id"], opening["value"]) == (
+        "game_server_player_unresolved", 11, "b1",
+    )
+
 
 def test_final_game_is_a_match_point_population_without_a_regular_game() -> None:
     fixture = MatchFixture()
@@ -1600,6 +1611,19 @@ def test_sequence_split_game_rates_keep_whole_supported_games_and_attribution_ho
     )
     [(_, disputed)] = ambiguous.units("game.service_win_rate", "player", "b1")
     assert disputed.hold_reason == "game_server_player_unresolved"
+    with_servers = tuple(
+        replace(point, local=(replace(point.local[0], server_player="b1" if i == 4 else "b2"),))
+        for i, point in enumerate(projected)
+    )
+    estimated = SequenceRatePopulation(
+        {**fixture.tables, "match_sequence_transitions": [*transitions, conflicting]},
+        with_servers, ScoringRules.soft_tennis(3), best_estimate=True, clip_subset=split.clip_subset,
+    )
+    [(_, game)] = estimated.units("game.service_win_rate", "player", "b1")
+    assert game.outcomes == {"won"}
+    assert [(item.row_id, item.rule, item.value) for item in game.estimates] == [(5, "first_point_server", "b1")]
+    [(_, excluded)] = estimated.units("game.service_win_rate", "player", "b2")
+    assert excluded.outcomes == {"outside"} and excluded.estimates == game.estimates
     assert [
         point.clip_id for point, _ in split.units("score.game_point_conversion_rate", "team", "B")
     ] == [4, 5, 6, 7, 8]

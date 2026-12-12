@@ -125,6 +125,8 @@ def _verify_export(exported: dict[str, list[dict[str, Any]]]) -> None:
     assert before["local_player_id"] == 15 and before["local_player_index"] == 0
     maps = {row["id"]: row for row in exported["player_identity_maps"]}
     evidence = maps[before["player_identity_map_id"]]["evidence_json"]
+    assert evidence["serve_root_xy_m"][str(before["frame"])] == [0.0, -6.0]
+    assert str(gap["frame"]) not in evidence["serve_root_xy_m"]
     assert evidence["sidecar_row"] == {
         "clip_id": "match_001/clip_009",
         "local_player_index": 0,
