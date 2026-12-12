@@ -83,7 +83,7 @@ def test_feature_support_and_axis_order() -> None:
         assert grad.abs().sum(dim=(0, 1, 3, 4)).nonzero().flatten().tolist() == list(range(12 - radius, 13 + radius))
 
 
-@pytest.mark.parametrize("changes", [dict(temporal_mixing="dense3d"), dict(residual_blocks=(1, 1, 1, 1, 1, 1))])
+@pytest.mark.parametrize("changes", [dict(temporal_mixing="factorized"), dict(residual_blocks=(1, 1, 1, 1, 1, 1))])
 def test_incompatible_encoder_settings_fail(changes: dict) -> None:
     config = replace(small_model("dpt"), encoder_variant="x3d_csn", temporal_mixing="depthwise3d")
     with pytest.raises(ValueError):

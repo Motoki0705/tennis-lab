@@ -55,7 +55,7 @@ from src.tasks.base.annotation.workers.review.service import (
 )
 from src.utils.paths import PROJECT_ROOT
 
-from ..contracts import BallProposal, HybridProposal
+from ..contracts import BallProposal
 from ..preview import proposal_drawings
 from .adapter import BallReviewAdapter
 from .contracts import BallFrame, BallLabels
@@ -153,7 +153,7 @@ class BallRowPage(Document):
     revision: ArtifactRef
     scope: FrameRange
     rows: tuple[BallFrame, ...] = Field(min_length=1, max_length=8)
-    predictions: tuple[BallProposal | HybridProposal, ...] = Field(min_length=1, max_length=8)
+    predictions: tuple[BallProposal, ...] = Field(min_length=1, max_length=8)
     image_proof: tuple[ProofState, ...] = Field(min_length=1, max_length=8)
     image_proof_reasons: tuple[str | None, ...] = Field(min_length=1, max_length=8)
     images: tuple[RenderedImage, ...] = Field(max_length=256)

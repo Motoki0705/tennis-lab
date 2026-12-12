@@ -5,9 +5,8 @@ import torch
 
 from src.tasks.ball_detection.models.mdd import (
     MDDDPTDetector,
-    MDDPretrainConfig,
+    MDDHeatmapConfig,
 )
-from src.tasks.ball_detection.models.mdd.cnn_encoder import DeepMDDEncoder
 from src.tasks.ball_detection.training.heatmap_objective import (
     heatmap_objective,
 )
@@ -15,10 +14,10 @@ from src.utils.data.heatmaps import heatmaps_to_argmax, refine_peaks_log_parabol
 from src.utils.paths import PROJECT_ROOT
 
 
-def small_config() -> MDDPretrainConfig:
-    return MDDPretrainConfig(stem_channels=(4, 8, 8, 8), mixed_channels=(8, 16),
+def small_config() -> MDDHeatmapConfig:
+    return MDDHeatmapConfig(stem_channels=(4, 8, 8, 8), mixed_channels=(8, 16),
         residual_blocks=(0, 1, 1, 1, 1, 1), decoder_channels=8, dim=16, heads=2, layers=1, ffn_dim=64, dropout=0., rope_base=10000., activation_checkpointing=False,
-        encoder_variant="residual", temporal_mixing="dense3d", input_channels=2)
+        encoder_variant="convnext_v2", temporal_mixing="factorized", input_channels=5, frames=32, frame_chunk_size=None)
 
 
 def test_dpt_trains_all_spatial_stages_and_both_3d_layers() -> None:
@@ -37,21 +36,6 @@ def test_dpt_trains_all_spatial_stages_and_both_3d_layers() -> None:
     for layer in model.encoder.temporal:
         assert layer.conv.weight.grad.abs().sum() > 0
     assert all(torch.isfinite(p.grad).all() for p in model.parameters() if p.grad is not None)
-
-
-def test_encoder_temporal_receptive_field_does_not_leak_through_normalization() -> None:
-    torch.set_num_threads(2)
-    torch.manual_seed(19)
-    model = DeepMDDEncoder(small_config()).eval()
-    x = torch.randn(1, 2, 12, 32, 48)
-    y = x.clone()
-    y[:, :, 6] += torch.randn_like(y[:, :, 6]) * 4
-    with torch.no_grad():
-        a, b = model(x), model(y)
-    for i, radius in enumerate((0, 0, 1, 2)):
-        unchanged = [t for t in range(12) if abs(t - 6) > radius]
-        torch.testing.assert_close(a[i][:, unchanged], b[i][:, unchanged], rtol=0, atol=0)
-        assert not torch.allclose(a[i][:, 6], b[i][:, 6])
 
 
 def test_uniform_clip_does_not_explode_normalization_gradients() -> None:
@@ -80,12 +64,13 @@ def test_unknown_frames_have_zero_gradient_and_known_absence_is_supervised() -> 
 
 
 def test_shipped_config_has_requested_depth_and_swiglu_width() -> None:
-    path = PROJECT_ROOT / "src/tasks/ball_detection/configs/model/mdd_dpt_pretrain.yaml"
-    config = MDDPretrainConfig.load(path)
-    model = MDDDPTDetector(config)
+    path = PROJECT_ROOT / "src/tasks/ball_detection/configs/model/mdd_dpt_heatmap.yaml"
+    config = MDDHeatmapConfig.load(path)
+    with torch.device("meta"):
+        model = MDDDPTDetector(config)
     conv2 = [m for m in model.encoder.modules() if isinstance(m, torch.nn.Conv2d)]
     conv3 = [m for m in model.encoder.modules() if isinstance(m, torch.nn.Conv3d)]
-    assert len(conv2) == 22 and len(conv3) == 2
+    assert len(conv2) == 17 and len(conv3) == 2
     assert config.ffn_dim == 704 and config.dim == 256
     with pytest.raises(ValueError, match="SwiGLU"):
         replace(config, ffn_dim=1024)

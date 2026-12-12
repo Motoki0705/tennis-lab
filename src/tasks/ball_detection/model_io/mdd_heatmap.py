@@ -16,8 +16,10 @@ from src.tasks.ball_detection.model_io.contracts import (
     BallModelIOError,
     BallPrediction,
 )
-from src.tasks.ball_detection.model_io.mdd_coordinates import validate_rgb_timestamps
-from src.tasks.ball_detection.model_io.mdd_query import MDDQueryInput
+from src.tasks.ball_detection.model_io.temporal_inputs import (
+    TemporalInput,
+    validate_rgb_timestamps,
+)
 from src.tasks.ball_detection.models.mdd import (
     MDDDPTDetector,
     MDDHeatmapConfig,
@@ -58,7 +60,7 @@ class MDDHeatmapAdapter:
         if type(model) is not MDDDPTDetector or model.config != self.config:
             raise BallModelIOError("Heatmap-only model/adapter configuration mismatch")
 
-    def build_call(self, inputs: MDDQueryInput) -> ModelCall:
+    def build_call(self, inputs: TemporalInput) -> ModelCall:
         validate_rgb_timestamps(self.config, inputs.rgb, inputs.timestamps)
         return ModelCall(args=(inputs.rgb,))
 
@@ -79,7 +81,7 @@ class MDDHeatmapAdapter:
 
 def build_mdd_heatmap_detector(config: MDDHeatmapConfig, *, mdd_a: float = .2, mdd_b: float = .15,
                                subpixel: bool = True, candidate_config: BallCandidateConfig = DEFAULT_CANDIDATE_CONFIG,
-) -> BoundModelIO[MDDQueryInput, Tensor, BallPrediction]:
+) -> BoundModelIO[TemporalInput, Tensor, BallPrediction]:
     heatmap_model_kind(config)
     model = MDDDPTDetector(config, mdd_a=mdd_a, mdd_b=mdd_b)
     return bind_model_io(model, MDDHeatmapAdapter(config, subpixel=subpixel, candidate_config=candidate_config))
@@ -95,7 +97,7 @@ def heatmap_model_payload(model: MDDDPTDetector) -> dict[str, Any]:
 
 
 def restore_heatmap_model(saved: dict[str, Any]) -> MDDDPTDetector:
-    """Restore the saved T exactly; never infer length or drop a presence head."""
+    """Restore the explicitly saved T and all weights strictly."""
     if saved.get("schema") != HEATMAP_MODEL_SCHEMA:
         raise BallModelIOError("Expected an explicit mdd_heatmap_model.v1 artifact")
     kind = saved.get("model_kind")
@@ -119,7 +121,7 @@ def restore_heatmap_model(saved: dict[str, Any]) -> MDDDPTDetector:
     return model
 
 
-def load_mdd_heatmap_detector(path: Path) -> BoundModelIO[MDDQueryInput, Tensor, BallPrediction]:
+def load_mdd_heatmap_detector(path: Path) -> BoundModelIO[TemporalInput, Tensor, BallPrediction]:
     model = restore_heatmap_model(torch.load(path, map_location="cpu", weights_only=True))
     if not isinstance(model.config, MDDHeatmapConfig):
         raise BallModelIOError("Expected temporal heatmap config")

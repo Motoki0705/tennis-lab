@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import math
-from typing import Any
 
 import torch
 from torch import Tensor, nn
@@ -40,21 +39,6 @@ class RGBToMDD(nn.Module):
             raise ValueError("MDD coefficients must be fixed numeric configuration")
         self.a, self.b = a, b
         self.gain, self.offset = mdd_coefficients(a, b)
-
-    def input_contract(self) -> dict[str, Any]:
-        return dict(schema="rgb_uint8_native_mdd.v1", layout="B,T,3,H,W", color_order="RGB",
-                    dtype="uint8", value_range=[0, 255], computation_dtype="float32",
-                    normalization="divide_255", luminance="0.114*B + 0.587*G + 0.299*R",
-                    first_mdd_frame="zero", mdd_a=self.a, mdd_b=self.b)
-
-    @classmethod
-    def from_contract(cls, contract: dict[str, Any]) -> RGBToMDD:
-        if contract.get("schema") != "rgb_uint8_native_mdd.v1":
-            raise ValueError("Expected an explicit native RGB/MDD input contract")
-        model = cls(a=contract["mdd_a"], b=contract["mdd_b"])
-        if contract != model.input_contract():
-            raise ValueError("Unsupported RGB order, dtype, normalization or MDD contract")
-        return model
 
     def forward(self, rgb: Tensor) -> Tensor:
         # Metadata guards are traceable; uint8 itself guarantees finite [0,255].

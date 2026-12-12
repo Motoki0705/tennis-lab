@@ -13,7 +13,6 @@ import numpy as np
 
 from src.tasks.ball_detection.annotation.contracts import (
     InferenceConfig,
-    MDDInferenceConfig,
 )
 from src.tasks.base.annotation.artifacts import (
     annotation_reference,
@@ -35,6 +34,7 @@ from src.tasks.base.annotation.paths import AnnotationLayout
 from src.tasks.base.annotation.plan import CampaignPlan
 from src.tasks.base.annotation.predictions import Predictions
 from src.tasks.player_detection.annotation.contracts import DinoInferenceConfig
+from tests.support.tasks.ball_detection import heatmap_annotation
 
 
 @dataclass
@@ -61,12 +61,7 @@ def example(
         layout,
         inputs / "inference.json",
         (
-            inference_config or MDDInferenceConfig(
-                stride=16,
-                device="cpu",
-                precision="float32",
-                decode="opencv_jpeg_rgb24_native" if jpeg else "pyav_rgb24_native",
-            )
+            inference_config or heatmap_annotation.inference(jpeg=jpeg)
             if task == "ball"
             else DinoInferenceConfig(
                 confidence_threshold=0.3, short_side=32, max_long_side=64
@@ -74,6 +69,10 @@ def example(
         ),
     )
     ref = placeholder.model_dump()
+    model_configuration = (
+        write_document(layout, inputs / "spec.json", heatmap_annotation.checkpoint_spec())
+        if task == "ball" else placeholder
+    )
     plan = CampaignPlan.model_validate_json(
         json.dumps(
             {
@@ -114,7 +113,7 @@ def example(
                             "version": "v1",
                             "training_weights": ref,
                             "inference_weights": ref,
-                            "configuration": ref,
+                            "configuration": model_configuration.model_dump(),
                         },
                         "inference": inference.model_dump(),
                         "review": None,
@@ -148,7 +147,7 @@ def example(
         frames=(
             (
                 av.VideoFrame.from_ndarray(
-                    np.full((32, 64, 3), index, np.uint8), format="rgb24"
+                    np.full((32, 64, 3), (index, 3 * index % 256, 127) if task == "ball" else index, np.uint8), format="rgb24"
                 ),
                 pts[index],
                 durations[index],

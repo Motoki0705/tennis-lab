@@ -4,19 +4,13 @@
 
 | 部品 | 役割 |
 |---|---|
-| `token_encoder.py` | Conv2d / Average / Pixel Unshuffle / Haarの1/16圧縮と、局所2D/3D処理による1/64 token化 |
-| `cnn_encoder.py`、`blocks.py` | 深い残差/ConvNeXt V2系/FasterNet系CNN。4解像度の特徴を返し、dense3d/factorizedの時間処理を選択 |
+| `cnn_encoder.py`、`blocks.py` | ConvNeXt V2の空間処理とfactorizedの時間処理で4解像度の特徴を返す |
 | `x3d_csn.py` | pointwise expand2→depthwise 3D→project残差block、frame-local GroupNormと空間downsample |
-| `pose.py` | DeepSets / Attention Pooling / Hierarchical Transformer / Skeleton GNNによるframeごとのpose token |
-| `attention.py` | 同時刻のCross-Attentionと実時間RoPEのSelf-Attention。pose融合とquery-onlyの違いは明示する |
-| `detectors.py` | MDDPoseDetector、MDDQueryDetector、MDDDPTDetector、DeepMDDQueryDetector |
+| `attention.py` | 同時刻のCross-Attentionと実時間RoPEのSelf-Attention |
+| `detectors.py` | 長系列のDPTと単一queryを構築する `MDDDPTDetector` と `DeepMDDQueryDetector` |
 | `mhc_query.py` | 4つの画像query、1ストリームの時間処理、mHCによる残差書き戻しと平均座標readout |
-| `hybrid.py` | 注釈の事前推論用に、時間queryを最下層へ結合する存在head付きモデルを復元 |
+| `multiscale_query.py` | 層ごとにMSDAまたはCross-Attentionで画像特徴を読む |
 | `execution.py` | frame分割とactivation checkpointing。学習parameterや時間長依存のstateを持たない |
-| `variants.py` | 有効なpose32条件＋poseなしquery-only4条件を列挙 |
-
-圧縮比較用encoderと深いCNNは異なる構造として維持する。深いCNN候補を圧縮方式と無条件に直積しない。
-同じquery attentionを共有し、比較軸が増えても専用の学習CLIを増やさない。
 
 5chモデルはRGB uint8 `(B,T,3,H,W)` を受け取り、FP32の
 `R,G,B,MDD_positive,MDD_negative` をCNNへ渡す。係数と入力の検証は
@@ -56,7 +50,7 @@ queryはblock入力のquery・共有patch・PTSを保持し、attention・FFNの
 前処理のFP32 5ch入力・4段のCNN特徴・全Tのqueryはメモリに保持する。720pの実行上限は別途実測する。
 
 入力検証・推論は `model_io/mdd_heatmap.py` の `build_mdd_heatmap_detector(config)` を使う。
-`MDDQueryInput(rgb, timestamps)` を受け取り、学習にはadapterの
+`TemporalInput(rgb, timestamps)` を受け取り、学習にはadapterの
 `build_call`から得た引数で生logitsを使う。DPTはtimestampsを検証し、forwardにはRGBだけを渡す。
 推論は `BallPrediction` のnative sigmoid heatmap・座標・候補を返す。弱い出力も存在判定で除外しない。
 教師は [共通heatmap objective](../../training/README.md#共通heatmap-objective) が担当する。
@@ -71,8 +65,6 @@ optimizer・学習予算・resume状態の保存は学習側の責任である�
 Conv3dのkernel、空間座標投影、query、RoPEの周波数bufferはTに依存しない。
 系列長を変えるfine-tuningは、保存モデルを元のTで検証してから、明示した新しいTのモデルへ
 全stateをstrict転送する。artifactのTを書き換えて読込やresumeに見せない。
-
-新artifactへ暗黙に変換せず、存在head付きstateをheatmap専用モデルへ読むとstrict loadで拒否する。
 
 ## 可変長の直接座標モデル
 

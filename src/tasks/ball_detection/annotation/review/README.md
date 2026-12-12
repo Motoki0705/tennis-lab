@@ -5,10 +5,10 @@
 注釈対象区間を保持する。初期状態にはモデル座標を教師としてコピーせず、全行を未確認・存在不明にする。
 元予測は不変の別 artifact のまま、画像の描画や一括確認に使う。
 
-hybridの不在予測も、初期ラベルは `reviewed=false, presence=unknown` のままにする。
+スコアが閾値未満でも、初期ラベルは `reviewed=false, presence=unknown` のままにする。
 handoffの `prediction=absent_unreviewed` と `review_rows.predictions` は元予測であり、
-同じ行の確認済みlabelとは別に表示する。存在logit・heatmap peakの意味は
-[予測契約](../README.md#hybridの予測案)を参照する。
+同じ行の確認済みlabelとは別に表示する。スコアと座標の意味は
+[予測契約](../README.md#予測案の保存と再開)を参照する。
 不在予測は画像に点を描かず、workerは全画面と前後の文脈を確認する。球が見えれば
 `replace` で追加し、判断できなければunknownや未解決の状態を保存する。
 点がないことやモデルの低scoreだけで `confirm_absence` を実行しない。
@@ -58,7 +58,7 @@ heatmap負例だけのclipがMDDの追加座標教師になるわけではない
   `confirm_absence`、誤った不在予測の修正には `replace` を使う。
 - `confirm_absence`: 未確認の範囲を対象なし、または指定trackの画面外として確認する。
   各frameの全画面画像が必要で、局所cropから不在としない。
-  hybridの不在予測にも同じ画像・worker証拠を要求するため、`ball.review-policy.v1` の
+  モデルの不在予測にも同じ画像・worker証拠を要求するため、`ball.review-policy.v1` の
   方針・確認率・倍率・採用条件は変わらない。方針を変える場合は定性確認とユーザー判断を別途行う。
 - `interpolate`: 同一trackの可視端点と実PTS比を使う。端点・内部の全frameの確認、方針の時間上限を
   要求し、イベント/ID境界・blocking noteを端点も含めて跨がない。内部の実観測・確定不在を

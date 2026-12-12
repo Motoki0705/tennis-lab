@@ -280,7 +280,7 @@ def benchmark(
 
 
 def conv_linear_macs(module: nn.Module, function: Callable[[], Any]) -> dict[str, Any]:
-    """Same Conv2d/Conv3d/Linear contract as architecture.py; attention is explicit."""
+    """Count Conv2d, Conv3d and Linear MACs. Attention is accounted for separately."""
     rows: dict[str, int] = {}
     handles = []
 

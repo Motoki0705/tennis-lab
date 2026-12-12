@@ -38,7 +38,7 @@ CLIの実装範囲と使い方は [src/tasks/annotation](../../annotation/README
 | ChatGPT用kit・MCP受領とローカルCodexが併存 | ローカルCodexの正式なワークフローへ統合 |
 | レビュー後に独立QAと追加の採用承認 | 方針に沿うレビュー・機械検証・採用から直接公開 |
 | manifestをまとめて登録し、campaign単位で重複を防止 | 共有台帳で新規素材を段階登録し、campaign横断で実行権を管理 |
-| 既存候補経路はheatmapモデルを前提 | MDD座標とplayer bboxをtask別adapterで予測案に変換 |
+| 既存候補経路はheatmapモデルを前提 | ballの座標・スコアとplayer bboxをtask別adapterで予測案に変換 |
 | playerのID選別が中心 | bboxの修正・追加・除去を追跡、最終教師、poseまで保持 |
 | 公開・追加学習の一部が個別運用に依存 | 不変snapshot・公開receipt・学習ジョブ・モデル採用を接続 |
 
@@ -78,7 +78,7 @@ task adapterを選んでbaseへ渡すcomposition rootは、baseの外側に置�
 | [`base/annotation/learning`](learning/README.md) | 学習/評価ジョブ、来歴、採用版の競合検出、モデル固定 | 初期重み読込、recipe、export、指標と合否判定 |
 | `base/annotation/resources`・`storage` | 工程枠、予算、参照保護、移行/GC | dataset内部の参照列挙・形式検証 |
 | `base/annotation/telemetry`・`reports` | 応答ID別usage、画像/操作の来歴、時系列索引 | 工程・編集操作の分類 |
-| `ball_detection/annotation` | MDD等の推論adapter、ball schema、レビュー・修正・採用 | 共通の実行・永続化はbaseを利用 |
+| `ball_detection/annotation` | ConvNeXtの推論adapter、ball schema、レビュー・修正・採用 | 共通の実行・永続化はbaseを利用 |
 | `ball_detection/generate_dataset/frame_store` | ball教師の増分snapshot公開 | 保存形式とreaderの正本を維持 |
 | `player_detection/annotation` | bbox予測・修正・採用、修正bboxからの追跡/ID/pose連携 | 追跡・poseの既存モデル実装を再利用 |
 | `player_detection/generate_dataset` | 最終bbox教師の増分公開、確認済み空target | bbox storeとpose成果物を別管理 |
@@ -151,7 +151,7 @@ ball、player bbox、player/poseは別々の公開receiptを持つ。poseが生�
 不足時には本数を捏造せず、除外・補充・不足理由を残す。
 旧実装の「必ず5本」はplanの件数へ置き換える。
 
-MDDは32枚の実フレームと単調増加する実時刻を要求する。
+ballの推論窓長は[採用checkpointの設定](../../ball_detection/annotation/README.md)で決まる。
 通常の15秒clipにpaddingは不要であり、推論前に実frame数を検証する。
 契約外の入力を黙ってpaddingしたり、架空の時刻を足したりしない。
 不足入力は明示的なエラー/準備の見直し対象とし、処理済みframeへ数えない。
@@ -169,7 +169,7 @@ MDDは32枚の実フレームと単調増加する実時刻を要求する。
 
 | 軸 | 記録する内容 | 禁止する短絡 |
 |---|---|---|
-| 予測 | 入力/モデル/設定hash、元の座標またはbbox、予測row ID | MDDにないconfidence/presenceの生成 |
+| 予測 | 入力/モデル/設定hash、元の座標またはbbox、予測row ID | 未確認のスコアを教師として採用 |
 | 画像提示 | frame/PTS、crop、倍率、描画種別、注釈版、bytes hash | 画像を提示しただけで確認済みにする |
 | 画像確認 | 実際に確認したframe範囲、根拠、未確認/保留 | 一括採用で未確認予測を確認済みにする |
 | ラベル由来 | 元予測、修正、追加観測、補間、除去の履歴 | 補間を実観測・画像確認と同一にする |
@@ -384,7 +384,7 @@ token・時間のほか、品質、GPU事前推論・追加学習コスト、探
 | [#1123](https://github.com/Motoki0705/tennis-lab/issues/1123) | 実プレー区間の画像選別をクリップ準備の標準経路へ移す | [#1122](https://github.com/Motoki0705/tennis-lab/issues/1122) |
 | [#1124](https://github.com/Motoki0705/tennis-lab/issues/1124) | GPU queueへの同一要求の登録を冪等にする | [#1120](https://github.com/Motoki0705/tennis-lab/issues/1120) |
 | [#1125](https://github.com/Motoki0705/tennis-lab/issues/1125) | task adapterでローカル注釈ワーカーを実行し独立QAを廃止する | [#1121](https://github.com/Motoki0705/tennis-lab/issues/1121), [#1122](https://github.com/Motoki0705/tennis-lab/issues/1122) |
-| [#1126](https://github.com/Motoki0705/tennis-lab/issues/1126) | MDD座標モデルで新規クリップのball予測案を生成する | [#1121](https://github.com/Motoki0705/tennis-lab/issues/1121), [#1122](https://github.com/Motoki0705/tennis-lab/issues/1122), [#1124](https://github.com/Motoki0705/tennis-lab/issues/1124), [#1123](https://github.com/Motoki0705/tennis-lab/issues/1123) |
+| [#1126](https://github.com/Motoki0705/tennis-lab/issues/1126) | 新規クリップのball予測案を生成する | [#1121](https://github.com/Motoki0705/tennis-lab/issues/1121), [#1122](https://github.com/Motoki0705/tennis-lab/issues/1122), [#1124](https://github.com/Motoki0705/tennis-lab/issues/1124), [#1123](https://github.com/Motoki0705/tennis-lab/issues/1123) |
 | [#1127](https://github.com/Motoki0705/tennis-lab/issues/1127) | player検出器で新規クリップのbbox予測案を生成する | [#1121](https://github.com/Motoki0705/tennis-lab/issues/1121), [#1122](https://github.com/Motoki0705/tennis-lab/issues/1122), [#1124](https://github.com/Motoki0705/tennis-lab/issues/1124), [#1123](https://github.com/Motoki0705/tennis-lab/issues/1123) |
 | [#1128](https://github.com/Motoki0705/tennis-lab/issues/1128) | 新規clipの予測を定性確認しレビュー方針・固定評価条件を決める | [#1126](https://github.com/Motoki0705/tennis-lab/issues/1126), [#1127](https://github.com/Motoki0705/tennis-lab/issues/1127) |
 | [#1129](https://github.com/Motoki0705/tennis-lab/issues/1129) | ball予測の差分編集・確認範囲・採用由来を保存する | [#1125](https://github.com/Motoki0705/tennis-lab/issues/1125), [#1126](https://github.com/Motoki0705/tennis-lab/issues/1126) |
@@ -443,7 +443,7 @@ bbox公開とpose公開は別receiptを持ち、pose対象外を理由にbbox教
 | 1. 独立QAの廃止 | [#1125](https://github.com/Motoki0705/tennis-lab/issues/1125), [#1141](https://github.com/Motoki0705/tennis-lab/issues/1141) |
 | 2. 共通/task責務への移設と旧経路廃止 | [#1121](https://github.com/Motoki0705/tennis-lab/issues/1121), [#1125](https://github.com/Motoki0705/tennis-lab/issues/1125), [#1141](https://github.com/Motoki0705/tennis-lab/issues/1141) |
 | 3. 新規clipの定性確認と方針記録 | [#1128](https://github.com/Motoki0705/tennis-lab/issues/1128) |
-| 4. MDDを含む新規clip推論とframe対応 | [#1126](https://github.com/Motoki0705/tennis-lab/issues/1126), [#1127](https://github.com/Motoki0705/tennis-lab/issues/1127) |
+| 4. ballとplayerの新規clip推論とframe対応 | [#1126](https://github.com/Motoki0705/tennis-lab/issues/1126), [#1127](https://github.com/Motoki0705/tennis-lab/issues/1127) |
 | 5. 10ch・100動画・最大500clipの一意な計画 | [#1121](https://github.com/Motoki0705/tennis-lab/issues/1121), [#1122](https://github.com/Motoki0705/tennis-lab/issues/1122), [#1123](https://github.com/Motoki0705/tennis-lab/issues/1123) |
 | 6. 既存clipの再推論・教師上書き防止 | [#1122](https://github.com/Motoki0705/tennis-lab/issues/1122), [#1126](https://github.com/Motoki0705/tennis-lab/issues/1126), [#1127](https://github.com/Motoki0705/tennis-lab/issues/1127), [#1135](https://github.com/Motoki0705/tennis-lab/issues/1135), [#1142](https://github.com/Motoki0705/tennis-lab/issues/1142) |
 | 7. ball/playerの修正・追加・除去を教師へ反映 | [#1129](https://github.com/Motoki0705/tennis-lab/issues/1129), [#1130](https://github.com/Motoki0705/tennis-lab/issues/1130), [#1134](https://github.com/Motoki0705/tennis-lab/issues/1134) |

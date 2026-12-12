@@ -3,7 +3,7 @@
 import pytest
 import torch
 
-from src.tasks.ball_detection.model_io.mdd_coordinates import validate_rgb_input
+from src.tasks.ball_detection.model_io.temporal_inputs import validate_rgb_input
 
 
 @pytest.mark.parametrize(

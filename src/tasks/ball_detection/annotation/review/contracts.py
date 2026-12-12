@@ -145,7 +145,7 @@ class BallLabels(Document):
     clip_id: Digest
     prediction: ArtifactRef
     policy: ArtifactRef
-    frames: tuple[BallFrame, ...] = Field(min_length=32)
+    frames: tuple[BallFrame, ...] = Field(min_length=1)
     images: tuple[RenderedImage, ...]
 
 

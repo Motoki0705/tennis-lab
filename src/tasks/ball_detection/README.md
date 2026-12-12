@@ -25,7 +25,7 @@ SHA検査・既存ファイルの扱い・再現手順は[重み取得CLI](../..
 | `configs/` | モデル・データ・augmentation・既存Hydraレシピの設定 |
 | [data/](data/README.md) | frame storeと注釈の正本、教師mask、RGB/GTの同期変換 |
 | [data/windows/](data/windows/README.md) | 長系列の全フレーム窓、共通pack、凍結manifestと教師検証 |
-| [models/mdd/](models/mdd/README.md) | 圧縮・pose・CNNの比較候補とモデル構成。学習・データ探索・queue制御を持たない |
+| [models/mdd/](models/mdd/README.md) | 長系列のCNN、DPT、単一query・mHC・multiscale queryの構成 |
 | `models/conv_next_unet.py` | sceneで使用する既存heatmapモデル |
 | `preprocessing/mdd.py` | モデルが使う固定FP32 MDDの唯一の実装 |
 | `model_io/` | 入出力の検証、モデル生成、座標/heatmapの別々の契約 |

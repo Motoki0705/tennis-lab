@@ -4,6 +4,7 @@
 責務分担と最終構成は[アーキテクチャ資料](../base/annotation/README.md)を正本とする。
 
 preview campaignでは取得→プレー窓選別→clip準備→ball/player予測を実行する。
+ballの新規planでは[標準pipelineのモデルと推論設定を固定する](../ball_detection/annotation/README.md#新規clipへの事前推論)。
 保存済み予測の定性確認には、以下の `prediction_preview` を使う。
 production campaignでは、現在 **ball / framesのみ**、レビュー→全clipの採用確認→
 累積snapshotの公開とreceiptの照合を行う。

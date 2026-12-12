@@ -7,7 +7,7 @@ from typing import NamedTuple
 import torch
 from torch import Tensor, nn
 
-from src.tasks.ball_detection.models.mdd.config import MDDPretrainConfig
+from src.tasks.ball_detection.models.mdd.config import MDDTemporalQueryConfig
 from src.tasks.ball_detection.models.mdd.execution import checkpoint_call
 from src.tasks.ball_detection.models.mdd.mhc_query import (
     DeepMDDMHCQueryDetector,
@@ -91,7 +91,7 @@ class DeformableMHCQueryBlock(nn.Module):
 class DeepMDDMultiScaleQueryDetector(DeepMDDMHCQueryDetector):
     config: MDDMultiScaleQueryConfig
 
-    def _build_query_modules(self, config: MDDPretrainConfig) -> None:
+    def _build_query_modules(self, config: MDDTemporalQueryConfig) -> None:
         if not isinstance(config, MDDMultiScaleQueryConfig):
             raise ValueError("Multi-scale query requires its explicit configuration")
         self.encoder.activation_checkpointing = config.activation_checkpointing and config.checkpoint_scope != "msda"
@@ -136,7 +136,7 @@ class DeepMDDMultiScaleQueryDetector(DeepMDDMHCQueryDetector):
         ratios = torch.ones((b*t, len(shapes), 2), dtype=torch.float32, device=flattened.device)
         return patches, PyramidMemory(flattened, shape_tensor, starts, mask, ratios)
 
-    def encode_queries(self, rgb: Tensor, timestamps: Tensor) -> tuple[tuple[Tensor, ...], Tensor]:
+    def encode_queries(self, rgb: Tensor, timestamps: Tensor) -> Tensor:
         features = self.encoder(self.mdd(rgb))
         patches, memory = self.prepare_memory(features, image_size=(rgb.shape[-2], rgb.shape[-1]))
         b, t = features[-1].shape[:2]
@@ -144,4 +144,4 @@ class DeepMDDMultiScaleQueryDetector(DeepMDDMHCQueryDetector):
         times = timestamps - timestamps[:, :1]
         for block in self.blocks:
             streams = block(streams, memory if isinstance(block, DeformableMHCQueryBlock) else patches, times)
-        return features, streams.mean(dim=-2)
+        return streams.mean(dim=-2)

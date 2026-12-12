@@ -6,7 +6,6 @@ GPUを使うコマンドはすべて元repo共通training queueの`resource=all`
 |---|---|
 | `jpeg_decode_probe.py` | 実JPEGのOpenCV/nvJPEG画素・MDD差分を計測 |
 | `jpeg_prefetch_check.py` | 同期/非同期復号の画素・順序・教師・例外/終了処理を確認 |
-| `architecture.py` | CNN候補のparameter/MAC数をmeta deviceで比較 |
 | `detection_holdout.py` | Meiji holdoutの固定checkpoint比較 |
 | `detection_evidence.py` | sceneへの検出証拠出力とload-only再開の契約確認 |
 
