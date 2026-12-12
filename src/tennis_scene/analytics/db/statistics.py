@@ -62,6 +62,7 @@ from src.tennis_scene.analytics.shot_outcomes import (
 from src.tennis_scene.analytics.statistics import Cell, aggregate_statistics
 from src.tennis_scene.analytics.statistics_attribution import Row, Tables, group_rows
 from src.tennis_scene.analytics.statistics_confirmation import CONFIRMATION_POLICIES
+from src.tennis_scene.analytics.statistics_estimates import estimate_records
 from src.tennis_scene.analytics.statistics_inputs import (
     Contact,
     StatisticsInput,
@@ -79,12 +80,13 @@ _GEOMETRY_AND_SERVE_EVIDENCE_VERSION = "analytics_statistics.v11"
 _ANNOTATED_SEQUENCE_VERSION = "analytics_statistics.v12"
 _REVIEWED_SEQUENCE_VERSION = "analytics_statistics.v14"
 _PREVIOUS_PRACTICAL_STATISTICS_VERSIONS = (
+    "analytics_statistics.v19",
     "analytics_statistics.v18",
     "analytics_statistics.v17",
     "analytics_statistics.v16",
     "analytics_statistics.v15",
 )
-PRACTICAL_STATISTICS_VERSION = "analytics_statistics.v19"
+PRACTICAL_STATISTICS_VERSION = "analytics_statistics.v20"
 INPUT_TABLES = (
     "ingest_runs",
     "match_contexts",
@@ -251,7 +253,8 @@ def _fingerprint(
 
 def positioning_input_sha256(tables: Tables, policy: InputPolicy) -> str:
     version = f"{POSITION_VERSION}/{ZONE_VERSION}"
-    return _fingerprint(tables, policy, version=version, positioning_input=True)
+    # Position observations precede the choice of statistical reading.
+    return _fingerprint(tables, replace(policy, best_estimate=False), version=version, positioning_input=True)
 
 
 def annotated_sequence_generation(tables: Tables, policy: InputPolicy) -> str:
@@ -390,6 +393,7 @@ def _point_result(point: PointFacts) -> Row:
     sequence = point.row["score_source"] == MATCH_SEQUENCE_SOURCE
     return {
         "point_id": point.id,
+        "coverage_estimates": estimate_records(point.coverage_estimates),
         "score_status": point.row["score_status"],
         "score_source": point.row["score_source"],
         "score_before": point.row["score_before_json"]
@@ -451,6 +455,7 @@ def _contact_result(
     practical = practical_shot_outcome(practical_contact, reading) if practical_contact is not None else None
     return {
         "ball_event_id": contact.id,
+        "estimated_inputs": estimate_records((*contact.estimates, *contact.line_estimates)),
         "point_id": contact.point_id,
         "shot_role": contact.role,
         "shot_role_missing_reason": "shot_role_unknown"
@@ -706,6 +711,7 @@ def read_statistics_tables(
     manifest_sha256: str | None = None,
     *,
     geometry_line_call_reference: bool = False,
+    best_estimate: bool = False,
     comparison_estimator: str | None = None,
 ) -> tuple[dict[str, list[Row]], InputPolicy]:
     """Read a validated generation scope under the selected input policy."""
@@ -730,6 +736,7 @@ def read_statistics_tables(
         sources=sources,
         outcome_gt=outcome_gt,
         geometry_line_call_reference=geometry_line_call_reference,
+        best_estimate=best_estimate,
         sequence_identity=summary.get("identity_condition"),
     )
     validate_inputs(tables, policy)
@@ -909,16 +916,20 @@ def generate_statistics(
     mode: str = "gt",
     input_sources: dict[str, tuple[str, ...]] | None = None,
     geometry_line_call_reference: bool = False,
+    best_estimate: bool = False,
     comparison_estimator: str | None = None,
     fact_policy_payload: bytes | None = None,
 ) -> Row:
     """Generate cells. ``outcome_gt=None`` uses no GT. There is no default policy."""
+    if best_estimate and fact_policy_payload is not None:
+        raise ValueError("Choose best estimates or a fact policy")
     pin = sha256_value(manifest_sha256, "manifest-sha256")
     with engine.connect() as connection:
         connection.execution_options(isolation_level="REPEATABLE READ")
         tables, policy = read_statistics_tables(
             connection, match_context_id, owner_team_id, mode, input_sources, outcome_gt, pin,
             geometry_line_call_reference=geometry_line_call_reference,
+            best_estimate=best_estimate,
             comparison_estimator=comparison_estimator,
         )
     ingest = tables["ingest_runs"][0]
@@ -958,12 +969,14 @@ def generate_statistics(
         **geometry_report,
         **({"point_outcomes": _reviewed_outcome_report(tables, data)} if policy.mode == REVIEWED_SEQUENCE else {}),
         "statistics_version": version,
+        "estimation_mode": policy.estimation_mode,
         "generation": generation,
         "input_policy": policy.to_record(),
         "fact_policy_sha256": digest,
         "outcome_gt_policy": policy.to_record()["outcome_gt"],
         "outcome_gt_diagnostics": data.outcome_gt_diagnostics,
         "mode": policy.mode,
+        "inactive_ball_intervals": [asdict(item) for item in data.inactive_intervals],
         "cell_status_counts": dict(Counter(cell["status"] for cell in snapshots)),
         "estimate_kind_counts": dict(Counter(cell["estimate_kind"] for cell in snapshots)),
         "owner_team_id": owner_team_id,
@@ -1329,6 +1342,7 @@ def statistics_evidence(
         connection, snapshot["match_context_id"], owner_team_id,
         policy.mode, dict(policy.sources), policy.outcome_gt,
         geometry_line_call_reference=policy.geometry_line_call_reference,
+        best_estimate=policy.best_estimate,
         comparison_estimator=snapshot["filters"].get("comparison_estimator"),
     )
     generation = snapshot["filters"].get("generation")

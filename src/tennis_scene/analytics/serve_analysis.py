@@ -17,6 +17,7 @@ from src.tennis_scene.analytics.facts.statistics_reading import (
 )
 from src.tennis_scene.analytics.geometry import DEFINITION_VERSION
 from src.tennis_scene.analytics.input_policy import match_scoring_rules
+from src.tennis_scene.analytics.metrics import MATCH_SEQUENCE_SOURCE
 from src.tennis_scene.analytics.profiles import CourtNetProfile
 from src.tennis_scene.analytics.sequence_outcomes import SEQUENCE_BINDING
 from src.tennis_scene.analytics.serve_conditions import (
@@ -37,6 +38,7 @@ from src.tennis_scene.analytics.statistics_confirmation import (
     NUMBER_DEPENDS_ON_RESULT,
     OUTCOME_DEPENDENT_CONFIRMATION,
 )
+from src.tennis_scene.analytics.statistics_estimates import EstimatedInput
 from src.tennis_scene.analytics.statistics_inputs import (
     CanonicalPoint,
     Contact,
@@ -77,6 +79,7 @@ class ServeScore:
     source_sha256: str | None = None
     label_ids: tuple[int, ...] = ()
     hold: str | None = None
+    estimates: tuple[EstimatedInput, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -173,7 +176,39 @@ class Serve:
         )
 
 
-def _score(point: CanonicalPoint | None, ingest: Row) -> ServeScore:
+def _sequence_score(point: CanonicalPoint, reading: StatisticsReading | None) -> ServeScore:
+    """Use the sequence's own score only for the serve conditions that request it."""
+    assert point.sequence is not None and point.id is not None
+    values: Row = {}
+    estimates = []
+    for field, kind in (
+        ("server_team", FactKind.POINT_SERVER_TEAM), ("winner_team", FactKind.POINT_WINNER),
+        ("score_before", FactKind.SCORE_BEFORE),
+    ):
+        value = point.sequence["facts"][field]["confirmed"]
+        table, row_id = "match_sequence_points", point.sequence["id"]
+        source_field = f"facts/{field}/confirmed"
+        if value is None and reading is not None:
+            record = reading.fact(kind, "points", point.id)
+            if record is not None and record.prediction is not None:
+                source = record.prediction.source
+                table, row_id, source_field = source.table, source.row_id, source.field
+                value = record.prediction.value
+        if value is not None:
+            estimates.append(EstimatedInput(
+                table, row_id, source_field, "human_score_not_confirmed", "use_match_sequence_score", value,
+            ))
+        values[field] = value
+    before = values["score_before"]
+    return ServeScore(
+        values["server_team"], values["winner_team"],
+        count_from_dict(before) if before is not None else None,
+        estimates=tuple(estimates),
+        hold=None if estimates else "human_score_not_confirmed",
+    )
+
+
+def _score(point: CanonicalPoint | None, ingest: Row, data: StatisticsInput) -> ServeScore:
     if point is None:
         return ServeScore(hold="point_assignment_unknown")
     if point.reason is not None:
@@ -183,6 +218,11 @@ def _score(point: CanonicalPoint | None, ingest: Row) -> ServeScore:
         if view.confirmed_outcome and view.row.get("score_source") == "projects_json"
     ]
     if not confirmed:
+        if (
+            data.best_estimate and point.sequence is not None and point.score_hold_reason is None
+            and all(view.row.get("score_source") == MATCH_SEQUENCE_SOURCE for view in point.local)
+        ):
+            return _sequence_score(point, data.reading)
         return ServeScore(hold=point.score_hold_reason or "human_score_not_confirmed")
     server: Side | None = only_known(row["server_team"] for row in confirmed)
     winner: Side | None = only_known(row["winner_team"] for row in confirmed)
@@ -373,7 +413,10 @@ def _serve(
         if statistically_eligible(view.event)
         and (view.excluded is None or view.excluded == "service_let")
     ) if shot else ()
-    certain = tuple(view for view in views if view.event["status"] == "certain")
+    certain = tuple(
+        view for view in views
+        if view.event["status"] == "certain" and view.event.get("estimated_from_status") != "uncertain"
+    )
     subtype = only_known(view.event["subtype"] for view in certain)
     shot_hold = (
         "overlapping_contact_conflict" if shot and shot.identity_conflict
@@ -492,11 +535,11 @@ def observe_serves(tables: Tables, data: StatisticsInput) -> Iterable[Serve]:
     }
     geometry_by_event = shot_geometry_by_event(tables)
     for point in data.points:
-        score = _score(point, ingest)
+        score = _score(point, ingest, data)
         for shot, attempts in _point_serves(point, geometry_by_event):
             yield _serve(point, shot, attempts, score, rules, profiles, geometry_by_event, data.reading)
     for group in data.orphan_shot_groups:
-        score = _score(None, ingest)
+        score = _score(None, ingest, data)
         for shot in group.shots:
             if _observed_serve(shot):
                 yield _serve(None, shot, (), score, rules, profiles, geometry_by_event, data.reading)
