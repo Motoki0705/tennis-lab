@@ -123,6 +123,11 @@ def test_path_uses_only_selected_in_point_annotations_and_traces_absence() -> No
     assert [(item["reason"], item["value"]) for item in inputs if item["field"] == "contact_bounds"] == [
         ("point_contact_bounds_unconfirmed", [10, 45]),
     ]
+    assert [(item["reason"], item["value"]) for item in inputs if item["field"] == "outside_point_shot_ids"] == [
+        ("point_assignment_unknown", [3]),
+    ]
+    assert all(item["field"] != "outside_point_shot_ids"
+               for item in cell.filters["confirmation_evidence"]["estimated_inputs"])
 
 
 def _open_serve() -> MatchFixture:
@@ -184,6 +189,26 @@ def test_second_geometric_fault_does_not_create_an_ace_or_return_opportunity() -
     assert _team(cells, "serve.ace_count").record.value == 0
     assert _team(cells, "return.in_play_rate", "B").record.excluded_by_reason == {"double_fault": 1}
     assert [c.record.value for c in cells if c.record.metric_id.startswith("rally.")] == [0, 0]
+
+
+def test_open_number_uses_clip_order_even_when_one_option_restarts_at_one() -> None:
+    fixture = _open_serve()
+    [point] = fixture.tables["points"]
+    second = fixture.event(point, 45, "serve_overhead", -1)
+    fixture.attempt(point, second, 2, "in").update(source_kind="match_sequence", serve_number=None)
+    fixture.tables["shot_geometry_features"][0]["landing_result"] = "uncertain"
+    for option in fixture.tables["match_sequence_options"]:
+        option["evidence"]["serves"].append({
+            "attempt": {"source_event_id": "e2", "serve_number": 1, "result": "in"},
+        })
+    data, cells = aggregate_statistics(fixture.tables, input_policy=BEST, generation="best")
+    assert [a["serve_number"] for a in data.points[0].attempts] == [1, 2]
+    first = _team(cells, "serve.first_point_win_rate").record
+    assert first.excluded_by_reason == {"outside_service_population": 1}
+    second_win = _team(cells, "serve.second_point_win_rate").record.filters["confirmation_evidence"]
+    assert second_win["excluded_units"]["1"]["score_candidate_outcomes"] == ["won"]
+    assert [(item["row_id"], item["value"]) for item in second_win["estimated_inputs"]
+            if item["field"] == "sequence_serve_number"] == [(1, 1), (2, 2)]
 
 
 def test_annotation_order_and_last_shot_do_not_fabricate_a_service_box_call() -> None:

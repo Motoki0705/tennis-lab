@@ -100,7 +100,10 @@ def _estimated_deliveries(
         attempt = delivery["attempt"].copy()
         shot = by_source.get(attempt["source_event_id"])
         if shot is not None:
-            if attempt["serve_number"] is None:
+            # An individual option may number a retry as a first serve even
+            # when the shared attempt had no consensus number. Keep the order
+            # used by the shot and point populations in that case.
+            if shot.number_estimates or attempt["serve_number"] is None:
                 number = (
                     shot.attempt["serve_number"] if shot.attempt is not None
                     else only_known(item.value for item in shot.number_estimates)

@@ -1024,12 +1024,15 @@ def statistics_input(
     }
     orphans: dict[int, list[Contact]] = {}
     selected_clips = {pick.option["clip_id"] for pick in path.by_point.values()} if path is not None else set()
+    outside_by_clip: dict[int, list[int]] = {}
     for event in event_rows:
         if event["kind"] == "shot" and event["id"] not in linked_ids:
             shot = unassigned_shot(event, reader.shot(event))
             if event["point_id"] is not None:
                 shot = replace(shot, excluded="outside_point_bounds")
-            elif (event["clip_id"], event["source_event_id"]) in sequence_candidates:
+            elif (event["clip_id"], event["source_event_id"]) in sequence_candidates and (
+                event["clip_id"] not in selected_clips or event["adopted"]
+            ):
                 shot = replace(shot, excluded=None, context_hold="point_correspondence_unresolved")
             contact = _contact(
                 [shot],
@@ -1049,6 +1052,19 @@ def statistics_input(
             # an additional point alongside the selected scoring path.
             if event["clip_id"] not in selected_clips or contact.exclusion is None:
                 orphans.setdefault(event["clip_id"], []).append(contact)
+            else:
+                outside_by_clip.setdefault(event["clip_id"], []).append(contact.id)
+    if outside_by_clip:
+        excluded = {
+            key: EstimatedInput("clips", key, "outside_point_shot_ids", "point_assignment_unknown",
+                                "exclude_outside_selected_points", sorted(ids))
+            for key, ids in outside_by_clip.items()
+        }
+        canonical = [
+            replace(point, path_inputs={**point.path_inputs, "outside_shots": excluded[point.clip_id]})
+            if point.selected is not None and point.clip_id in excluded else point
+            for point in canonical
+        ]
     orphan_groups = tuple(
         CanonicalPoint((), None, clip_id, "point_assignment_unknown", tuple(shots))
         for clip_id, shots in sorted(orphans.items())

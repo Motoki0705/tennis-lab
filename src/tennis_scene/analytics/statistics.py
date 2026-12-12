@@ -2439,6 +2439,8 @@ def _trace_sequence(sample: Sample, point: CanonicalPoint, metric: str) -> Sampl
             ))
     if point.path_inputs:
         fields: list[str] = []
+        if metric in ("conditional.point_win_rate", "conditional.landing_point_win_rate"):
+            fields.append("outside_shots")
         if metric.startswith(("game.", "score.")):
             fields.extend(("server_team", "score_before"))
         if metric.startswith(("serve.", "return.")):
