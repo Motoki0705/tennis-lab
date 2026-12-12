@@ -372,6 +372,11 @@ class SequenceRatePopulation:
                     if game_inputs:
                         unit = replace(unit, estimates=(*unit.estimates, *game_inputs))
                 yield point, unit
+            elif point.selected is not None and point.sequence["facts"]["game_boundary"]["confirmed"] is None:
+                # The selected point does not close a game. With an incomplete
+                # final game there is no later closing unit to carry this choice.
+                boundary = path_estimate(point.selected.transition, "game_boundary", "game_boundaries_unresolved")
+                yield point, RateUnit(point.id, frozenset({"outside"}), estimates=(boundary,))
 
     def _point_edges(self, projection: Row) -> list[Row]:
         return [

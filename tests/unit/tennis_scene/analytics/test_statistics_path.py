@@ -102,6 +102,24 @@ def test_best_path_binds_point_and_service_rates_without_changing_strict_consens
     assert aggregate_statistics(fixture.tables, input_policy=policy, generation="strict") == (before, strict)
 
 
+def test_selected_nonclosing_boundary_traces_the_exclusion_even_at_match_end() -> None:
+    fixture = _match()
+    [projection] = fixture.tables["match_sequence_points"]
+    projection["facts"]["game_boundary"].update(candidates=[True, False], hold_reason="multiple_candidates")
+    # Only the non-closing path accepts all observations.
+    fixture.tables["match_sequence_transitions"][1]["evidence"]["cost"]["rejected"] = 1
+    _, cells = aggregate_statistics(fixture.tables, input_policy=BEST, generation="best")
+    game = _team(cells, "game.service_win_rate")
+    assert game.record.denominator == 0 and not game.unknown_by_reason
+    assert game.record.excluded_by_reason == {"outside_played_games": 1}
+    inputs = game.record.filters["confirmation_evidence"]["estimated_inputs"]
+    assert [item for item in inputs if item["field"] == "facts/game_boundary"] == [{
+        "table": "match_sequence_transitions", "row_id": 1, "field": "facts/game_boundary",
+        "value": False, "reason": "game_boundaries_unresolved", "rule": "minimum_rejection_path",
+    }]
+    assert "game_boundaries_unresolved" not in _reasons(_team(cells, "serve.point_win_rate"))
+
+
 def test_path_uses_only_selected_in_point_annotations_and_traces_absence() -> None:
     fixture = _match()
     [point] = fixture.tables["points"]
