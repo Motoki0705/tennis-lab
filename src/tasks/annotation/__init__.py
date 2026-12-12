@@ -1,1 +1,1 @@
-"""Composition root for the local annotation and detector-learning workflow."""
+"""Composition root for the local annotation and dataset publication workflow."""

@@ -18,6 +18,7 @@ from src.tasks.ball_detection.data.active_ball import (
     ACTIVE_BALL_SCHEMA,
     POSITION_WEIGHTS,
 )
+from src.tasks.ball_detection.data.clip_identity import clip_semantic_digest
 from src.tasks.ball_detection.data.store import BallFrameStore, Split, shard_name
 from src.tasks.ball_detection.data.teacher_masks import EXPLICIT_MASK_SCHEMA, LEGACY
 from src.tasks.ball_detection.data.video_frames import (
@@ -25,7 +26,6 @@ from src.tasks.ball_detection.data.video_frames import (
     VideoFrameStorage,
     video_name,
 )
-from src.tasks.ball_detection.data.windows.manifest import clip_semantic_digest
 from src.tasks.ball_detection.generate_dataset.frame_store.builder import (
     EncodedClip,
     StoredSize,

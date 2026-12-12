@@ -125,6 +125,7 @@ class MatchFixture:
             split="train",
             metadata_json={
                 "human_annotation_score": {"status": status},
+                "inactive_ball_intervals": [],
                 "unlabelable_intervals": [{"start": lo, "end": hi} for lo, hi in gaps],
             },
         )

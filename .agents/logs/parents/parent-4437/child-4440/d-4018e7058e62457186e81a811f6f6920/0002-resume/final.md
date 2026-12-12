@@ -1,0 +1,5 @@
+#4440 の検証で見つかった不備を修正し、`6ddfc537023825fce6dec85a85d7726957b23db4` にコミットしました。設定テストを共有データの配置から独立させ、注釈E2Eのテスト時計は既存のpidfd関数を使うようにしました。修正箇所のテスト69件とruff・mypyが通過しました。
+
+前HEADでは規約テスト373件が通過し、3構成のHydra合成とCPU各1更新を確認しました。全体pytestは27,831件を収集し、53%で取消になりました。新HEADの規約・関連テストを回収後、pushしてready PRを作成し、手動CIで全体を検証します。 [#4440の進捗記録](https://github.com/Motoki0705/tennis-lab/issues/4440#issuecomment-7651041577)
+
+PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"local","job_ids":["20261212T114937Z_19ed7f30054c_issue-4440-prepush-final","20261212T114937Z_961c6415ecea_issue-4440-affected-final"]},"pr":null,"head":"6ddfc537023825fce6dec85a85d7726957b23db4","verification":[{"status":"passed","summary":"修正箇所の単体テスト69件とコミット時のruff・mypyが通過"},{"status":"passed","summary":"前HEAD 88b29f4d9で規約テスト373件、Hydra合成3構成、公開CLIのCPU各1更新を確認"},{"status":"failed","summary":"前HEADの全体pytestは27,831件中53%で取消、終了値143"}]}

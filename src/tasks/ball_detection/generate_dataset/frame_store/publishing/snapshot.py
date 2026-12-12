@@ -4,12 +4,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from src.tasks.ball_detection.data.clip_identity import clip_semantic_digest
 from src.tasks.ball_detection.data.store import (
     SCHEMA_VERSION,
     BallFrameStore,
     shard_name,
 )
-from src.tasks.ball_detection.data.windows.manifest import clip_semantic_digest
 from src.tasks.base.annotation.artifacts import (
     data_reference as _data_reference,
 )

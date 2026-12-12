@@ -16,7 +16,6 @@ from src.tasks.ball_detection.annotation.contracts import (
     BallPredictions,
     BallProposal,
     InferenceConfig,
-    MDDInferenceConfig,
 )
 from src.tasks.ball_detection.annotation.review.adapter import BallReviewAdapter
 from src.tasks.ball_detection.annotation.review.contracts import (
@@ -72,6 +71,7 @@ from src.tasks.base.annotation.workers.contracts import (
     PreparedWorker,
     WorkRequest,
 )
+from tests.support.tasks.ball_detection import heatmap_annotation
 
 
 class ProposalFixture:
@@ -90,17 +90,19 @@ class ProposalFixture:
                 source_frame_index=f.source_frame_index,
                 source_pts=f.source_pts,
                 clip_pts=f.clip_pts,
+                score=0.875,
+                presence="present",
                 x=16.0,
                 y=12.0,
                 window_start=owner,
             )
             for f, owner in zip(
-                manifest.frames, window_owners(len(manifest.frames), 16), strict=True
+                manifest.frames, window_owners(len(manifest.frames), 8, 4), strict=True
             )
         )
         reference: ArtifactRef = write_document(
             layout,
-            directory / "coordinates.json",
+            directory / "heatmap.json",
             BallPredictions(context_digest=context.sha256, rows=rows),
         )
         return reference
@@ -244,19 +246,14 @@ class Environment:
         )
         policy_ref = self.save(self.policy)
         inference = self.save(
-            inference_config or MDDInferenceConfig(
-                stride=16,
-                device="cpu",
-                precision="float32",
-                decode="opencv_jpeg_rgb24_native" if jpeg else "pyav_rgb24_native",
-            )
+            inference_config or heatmap_annotation.inference(jpeg=jpeg)
         )
         model = model or ModelRef(
             task="ball",
             version="fixture",
             training_weights=self.blob,
             inference_weights=self.blob,
-            configuration=self.blob,
+            configuration=self.save(heatmap_annotation.checkpoint_spec()),
         )
         ref = self.blob.model_dump()
         self.plan = CampaignPlan.model_validate_json(

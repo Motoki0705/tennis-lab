@@ -1,0 +1,73 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "f738af87ae80f5c9af9c23eff5c735b1271e6d2aa53a45068523d50c885cb54a",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/4445"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "df0e5c85b9774b47a3ad331d68fd77ff",
+          "instruction": "Execute parent.delegate",
+          "operation": "continue_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/4445"
+        }
+      ],
+      "reason": "前のターンは完了していたが、モデル混雑（Selected model is at capacity）の再接続で runner の終了値が1になり、runtime_failed として届いた。報告どおり、待機中のローカルjobの結果を受けて作業を続けること。\n\n親からの追加の事情:\n- PR #4475（#4440、残さない学習経路の削除）が main にマージされた（`d344ba867ece36e87c61b497dc2c10993032184e`）。`data/windows`、`training/annotation`、frame_store公開の一部などが削除・変更されている。PRを作る前に最新のmainを取り込み、衝突と削除済みモジュールへの参照を解消すること。\n- 全体pytestの比較: mainのCIには ball_detection 外の既存失敗が約215件ある（PR #4475 で比較した main run 48975704692。agents_ops 178件、tennis_scene 15件、person_tracking review 8件など）。ローカルの2,015件失敗・627件エラーは、共有DATA rootなどの環境差が混じっている可能性がある。最終判定はGitHub Actionsの全体CIとmainの比較（PR固有の失敗0件）で行ってよい。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "5322854110e7447994799c6048ce1278",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=c6049f6d059376ab8c47518b25a8312886125655abbd5417d4efab939a14495e; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "4ab459ed267b44bd953bcbe40efc41bf",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "9b0ce12afa2e43c4914cc51fadae80cc",
+      "delegation": {
+        "key": "d-a7d24765001d479a89a772aad880e3c7",
+        "turn": 3
+      },
+      "issue": 4445,
+      "parent": 4437,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-12T15:34:58.726749+00:00"
+      },
+      "recorded_at": "2026-12-12T15:34:58.726768+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

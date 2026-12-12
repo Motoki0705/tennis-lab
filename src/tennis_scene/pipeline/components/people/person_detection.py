@@ -42,10 +42,12 @@ from src.tennis_scene.pipeline.runtime.model_resources import (
     dino_tensorrt,
     rfdetr_model,
 )
-from src.tennis_scene.pipeline.runtime.tensorrt_assets import tensorrt_identity
+from src.tennis_scene.pipeline.runtime.tensorrt_assets import (
+    read_engine_export,
+    tensorrt_identity,
+)
 from src.utils.inference_recording import span
 from src.utils.io import json_value
-from src.utils.models.tensorrt_artifacts import EXPORT_MANIFEST, ExportManifest
 from src.utils.video import OpenCVVideoFrameReader
 
 
@@ -120,7 +122,7 @@ class PersonDetectionModule(InferenceComponent[PersonDetectionInput, PersonDetec
             bundles = []
             shapes: set[tuple[int, int]] = set()
             for root in runtime.engines:
-                export = ExportManifest.model_validate_json((root / EXPORT_MANIFEST).read_bytes())
+                export = read_engine_export(root)
                 _, _, height, width = export.inputs["pixels"].shape
                 if (height, width) in shapes:
                     raise ValueError(f"Duplicate DINO TensorRT input shape: {height}x{width}")

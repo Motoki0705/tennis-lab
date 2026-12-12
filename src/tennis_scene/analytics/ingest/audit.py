@@ -34,7 +34,7 @@ from src.tennis_scene.ball_event_labels import (
 )
 from src.tennis_scene.human_annotation.project import count_to_dict
 
-INGEST_DEFINITION_VERSION = "6"
+INGEST_DEFINITION_VERSION = "7"
 
 
 @dataclass(frozen=True)

@@ -14,11 +14,11 @@ from src.tasks.ball_detection.model_io.contracts import (
     BallModelIOError,
     BallPrediction,
 )
-from src.tasks.ball_detection.model_io.mdd_coordinates import validate_rgb_input
 from src.tasks.ball_detection.model_io.mdd_heatmap import (
     MDDHeatmapAdapter,
     restore_heatmap_model,
 )
+from src.tasks.ball_detection.model_io.temporal_inputs import validate_rgb_input
 from src.tasks.ball_detection.models.mdd import MDDDPTDetector, MDDHeatmapConfig
 from src.tasks.ball_detection.training.runtime.compilation import (
     compile_coordinate_model,
@@ -79,7 +79,7 @@ class X3DDPTPredictor:
             raise BallModelIOError("Checkpoint model configuration disagrees with scene input contract")
         model = restore_heatmap_model(saved)  # validates the full RGB/MDD contract and loads strictly
         if type(model) is not MDDDPTDetector:
-            raise BallModelIOError("X3D/CSN + DPT does not accept a query or hybrid artifact")
+            raise BallModelIOError("X3D/CSN + DPT requires a temporal DPT artifact")
         return cls(model, device=resolve_device(device), image_size=image_size,
                    precision=precision, subpixel_refine=subpixel_refine, compile_mode=compile_mode)
 

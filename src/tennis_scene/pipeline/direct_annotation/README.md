@@ -82,7 +82,7 @@ The given clip000 bundle omits court arrays and requires the explicit
 the [import contract](../imports/README.md) verifies input identities and provenance.
 No court or ball checkpoint is needed for these imported inputs. GPU features
 still follow the repository's training queue rules; for a CPU ball-only run select
-`device=cpu person_observations.enabled=false player_reconstruction.enabled=false gvhmr.enabled=false`.
+`device=cpu people_runtime=pytorch person_observations.enabled=false player_reconstruction.enabled=false gvhmr.enabled=false`.
 
 ## Receipts and recovery
 

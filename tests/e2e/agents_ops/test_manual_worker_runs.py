@@ -318,10 +318,10 @@ def test_launch_is_durable_private_and_preserves_registry(
     extra: tuple[str, ...] = ()
     reason = "未解決の幾何アルゴリズムを設計するため。"
     if model:
-        # Explicit Astra is refused before reserving the run.
+        # A retired Astra model is refused before reserving the run.
         registry = store(p).read_data()
         assert (
-            "configured Sol"
+            "implementation model is not configured"
             in run(p, "--model", WORKER_ALTERNATE_MODEL, ok=False).stderr
         )
         assert store(p).read_data() == registry
@@ -437,7 +437,7 @@ def test_run_paths_in_evidence_are_private_across_redelegation(
         run["delegation_id"] == current["delegation_id"]
         for run in current["worker_runs"]
     )
-    # A new delegation retains the Sol policy; its old run keeps its own.
+    # A new delegation uses the current policy; its old run keeps its own.
     run(
         p,
         "--model",
@@ -461,7 +461,7 @@ def test_manual_initial_worker_rejects_continuation_models(reserved: ParentEnv) 
     p = reserved
     for model, diagnostic in (
         (OLD_SOL, "continuation-only"),
-        (OLD_ASTRA, "configured Sol"),
+        (OLD_ASTRA, "implementation model is not configured"),
     ):
         result = run(p, "--model", model, ok=False)
         assert diagnostic in result.stderr
@@ -1500,7 +1500,27 @@ def test_named_helpers_share_issue_but_have_separate_runtime_and_commit(
     assert (another / "evidence.txt").read_text() == "verification"
 
 
-def test_retired_creator_handoff_reuses_branch_without_resuming_astra(
+def test_current_worker_cannot_use_retired_astra_handoff(reserved: ParentEnv) -> None:
+    p = reserved
+    run(p)
+    previous = task(p)
+    remote = p.state()
+    remote["prs"].append(p.pr(100, 10, branch=previous["branch"]))
+    p.save(remote)
+    result = manual(
+        p,
+        *delegation_args(Path(previous["worktree"])),
+        "--handoff-from-astra",
+        previous["delegation_id"],
+        "--restart-evidence-file",
+        p.note("現行モデルでの引き継ぎを試みる。"),
+        ok=False,
+    )
+    assert "only a retired Astra worker" in result.stderr
+    assert task(p)["delegation_id"] == previous["delegation_id"]
+
+
+def test_retired_creator_handoff_reuses_branch_without_resuming_old_astra(
     reserved: ParentEnv,
 ) -> None:
     p = reserved
@@ -1533,7 +1553,7 @@ def test_retired_creator_handoff_reuses_branch_without_resuming_astra(
         "--handoff-from-astra",
         previous["delegation_id"],
         "--restart-evidence-file",
-        p.note("同じPRの未処理majorをSolに引き継ぐ。"),
+        p.note("同じPRの未処理majorを新しい担当に引き継ぐ。"),
     )
     assert json.loads(result.stdout)["action"] == "launch"
     run(p)

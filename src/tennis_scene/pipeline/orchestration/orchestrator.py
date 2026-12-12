@@ -383,7 +383,7 @@ class TennisSceneOrchestrator:
                 write_json_atomic(store.root / "run.json", self.last_receipt)
                 if direct.resume == "publication":
                     scene, saved = saved_scene(store, direct, workflow.reference.digest,
-                        people_runtime=self.config.people.runtime, model_identity=direct_model_identity,
+                        people=self.config.people, model_identity=direct_model_identity,
                         event_settings=direct_event_settings, code_identity=self.code_identity)
                     archive = Path(str(saved["archive"]))
                     self.last_receipt["scene"] = saved
@@ -403,7 +403,7 @@ class TennisSceneOrchestrator:
                 scene, archive = runner.finalize_clip()
                 if direct is not None and workflow is not None:
                     self.last_receipt["scene"] = scene_receipt(store, direct, workflow.reference.digest, archive,
-                        people_runtime=self.config.people.runtime, model_identity=direct_model_identity,
+                        people=self.config.people, model_identity=direct_model_identity,
                         event_settings=direct_event_settings)
             self._scene_export = archive
             if workflow is not None:

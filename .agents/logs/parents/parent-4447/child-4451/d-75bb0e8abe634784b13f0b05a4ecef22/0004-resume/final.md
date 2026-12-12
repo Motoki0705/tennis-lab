@@ -1,0 +1,5 @@
+LSF **4306** の試行は2ラウンド・12更新を完走し、OOM・NaN・発散の兆候はありませんでした。GPU 使用量のピークは **75,533 MiB**。打ち切り率は **21.35% → 11.46%**、思考終端率は **78.91% → 88.54%** でした。生成・更新の実測から、1 epoch を約 **40.2時間**と見積もりました。ラウンド別の計測と Drive の記録先を追記しました。 [PR #4468](https://github.com/Motoki0705/tennis-lab/pull/4468)
+
+同じコミットで、混合 SFT epoch-03 から20ラウンド・632 step の本学習を開始する投入・監視ジョブを登録しました。LSF の受付、本学習の完走、最終重みの照合、knowledge 登録は結果待ちです。
+
+PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"local","job_ids":["20261212T121257Z_5801cda7b815_grpo-4451-lsf-train"]},"pr":4468,"head":"23ee4270e1adf7ea2aa2d06bc84be545b74bb84b","verification":[{"status":"passed","summary":"LSF 4306で2ラウンド・12更新を完走。全更新の損失・勾配・KLが有限で、試行LoRAの読み込みとDriveへの保存を確認"},{"status":"passed","summary":"GPUピーク、ラウンド時間、出力長分布、打ち切り率、思考終端率、1 epoch所要の概算40.2時間をPRに記録"},{"status":"not_run","summary":"本学習のLSF投入と完了監視を独立ジョブに登録。最終重みとknowledgeは実行結果待ち"}]}

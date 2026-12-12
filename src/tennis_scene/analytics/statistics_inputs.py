@@ -57,6 +57,10 @@ from src.tennis_scene.analytics.statistics_confirmation import (
     CONFIRMATION_POLICIES,
     ConfirmationRoute,
 )
+from src.tennis_scene.analytics.statistics_estimates import (
+    EstimatedInput,
+    contact_estimates,
+)
 from src.tennis_scene.analytics.statistics_line_calls import (
     GEOMETRY_FIRST_SERVE_CONFLICT,
     GeometryLineCall,
@@ -113,6 +117,22 @@ class Contact:
     shot_analysis_line_hold: str | None = None
     nominal_landing_bins: dict[str, str] = field(default_factory=dict)
     first_serve_has_second_opportunity: bool = False
+    estimates: tuple[EstimatedInput, ...] = ()
+    role_estimates: tuple[EstimatedInput, ...] = ()
+    immediate_estimates: tuple[EstimatedInput, ...] = ()
+    estimated_line: GeometryLineCall | None = None
+    estimated_line_hold: str | None = None
+
+    @property
+    def line_estimates(self) -> tuple[EstimatedInput, ...]:
+        call = self.estimated_line
+        if call is None:
+            return ()
+        return tuple(
+            EstimatedInput("shot_geometry_features", row_id, "landing_result",
+                           "landing_line_call_unknown", "use_observed_geometry", call.result)
+            for row_id in call.shot_geometry_ids
+        )
 
     @property
     def id(self) -> int:
@@ -407,6 +427,9 @@ class StatisticsInput:
     outcome_gt_policy: OutcomeGtPolicy | None = None
     outcome_gt_diagnostics: tuple[dict[str, Any], ...] = ()
     reading: StatisticsReading | None = None
+    best_estimate: bool = False
+    inactive_intervals: tuple[EstimatedInput, ...] = ()
+    inactive_contacts: dict[tuple[int, str], EstimatedInput] = field(default_factory=dict)
 
 
 def _clip_key(clip: Row) -> tuple[float, float, str]:
@@ -461,6 +484,7 @@ def _contact(
     line_sources: tuple[str, ...] | None,
     geometry_reference: bool,
     profiles: dict[int, CourtNetProfile],
+    best_estimate: bool = False,
 ) -> Contact:
     group.sort(
         key=lambda shot: (
@@ -522,6 +546,7 @@ def _contact(
     if len(set(confirmed)) > 1:
         line_hold = "overlapping_reviewed_line_call_conflict"
     representative = measured[0] if measured else None
+    estimate_line = best_estimate and landing_call is None
     return Contact(
         tuple(group),
         point_id,
@@ -536,10 +561,15 @@ def _contact(
         geometry_allowed,
         reference_line_call=line_reference if geometry_reference else None,
         reference_line_hold=line_hold if geometry_reference else None,
+        estimated_line=line_reference if estimate_line and line_hold is None else None,
+        estimated_line_hold=line_hold if estimate_line else None,
         zone=merged_contact_zone(measured),
         shot_analysis_line_call=line_reference if nonserve and geometry_allowed else None,
         shot_analysis_line_hold=line_hold if nonserve and geometry_allowed else None,
         nominal_landing_bins=nominal_landing_bins(representative, profiles),
+        estimates=tuple(item for shot in group if shot.excluded is None for item in contact_estimates(shot.event)),
+        role_estimates=tuple(item for shot in group if shot.excluded is None for item in shot.role_estimates),
+        immediate_estimates=tuple(item for shot in group if shot.excluded is None for item in shot.immediate_estimates),
     )
 
 def _point_reason(local: Sequence[PointFacts], key: MatchPointId | None) -> str | None:
@@ -601,6 +631,8 @@ def _with_second_opportunity(contact: Contact, seconds: tuple[Row, ...]) -> Cont
     ):
         return contact
     reference = contact.reference_line_call
+    if contact.estimated_line is not None and contact.estimated_line.result == "in":
+        contact = replace(contact, estimated_line=None, estimated_line_hold=GEOMETRY_FIRST_SERVE_CONFLICT)
     if reference is not None and reference.result == "in":
         return replace(
             contact, first_serve_has_second_opportunity=True,
@@ -618,6 +650,7 @@ def _canonical(
     geometry_reference: bool,
     profiles: dict[int, CourtNetProfile],
     sequence: Row | None = None,
+    best_estimate: bool = False,
 ) -> CanonicalPoint:
     local.sort(
         key=lambda point: (
@@ -631,7 +664,8 @@ def _canonical(
     contacts = tuple(
         sorted(
             (
-                _contact(group, clips, geometry, root.id, reason, line_sources, geometry_reference, profiles)
+                _contact(group, clips, geometry, root.id, reason, line_sources, geometry_reference, profiles,
+                         best_estimate=best_estimate)
                 for group in _physical_contacts(
                     (shot for point in local for shot in point.shots), clips
                 )
@@ -714,6 +748,29 @@ def _gt_for_fact(
     }
 
 
+def _estimate_annotations(
+    clips: dict[int, Row], events: list[Row],
+) -> tuple[list[Row], dict[int, EstimatedInput]]:
+    outside: dict[int, EstimatedInput] = {}
+    selected = []
+    for event in events:
+        clip = clips[event["clip_id"]]
+        interval = next((item for item in clip["outside_play"]
+                         if item.value[0] <= event["frame"] < item.value[1]), None)
+        if interval is not None:
+            outside[event["id"]] = interval
+            clip["omitted_contact_frames"].append(event["frame"])
+            continue
+        if (
+            event["kind"] == "shot" and event["adopted"] is True
+            and event["in_point"] and event["statistical_eligible"]
+            and event["status"] in ("probable", "uncertain")
+        ):
+            event = {**event, "estimated_from_status": event["status"], "status": "certain"}
+        selected.append(event)
+    return selected, outside
+
+
 def statistics_input(
     tables: Tables, *, input_policy: InputPolicy | None = None,
     confirmed_outcomes: frozenset[int] = frozenset(),
@@ -726,6 +783,9 @@ def statistics_input(
         if reading is not None:
             raise ValueError("Supply a fact ledger or an existing statistics reading")
         reading = StatisticsReading(read_view(ledger, ReadingMode.STRICT), ledger.records)
+    best_estimate = input_policy is not None and input_policy.best_estimate
+    if best_estimate and reading is not None and reading.policy is not None:
+        raise ValueError("Choose best estimates or a fact policy")
     clips = {row["id"]: row for row in tables["clips"]}
     geometry = shot_geometry_by_event(tables)
     if reading is not None:
@@ -735,8 +795,29 @@ def statistics_input(
         for row in tables.get("court_net_profiles", ())
     }
     event_rows = tables["ball_events"]
+    outside: dict[int, EstimatedInput] = {}
+    inactive_intervals: list[EstimatedInput] = []
+    if best_estimate:
+        assert input_policy is not None
+        if "annotation" in input_policy.sources["events"] and any(
+            "inactive_ball_intervals" not in clip["metadata_json"] for clip in clips.values()
+        ):
+            raise ValueError("Best estimates require recorded inactive_ball_intervals. Reingest the pinned match.")
+        for key, clip in clips.items():
+            ranges = clip["metadata_json"].get("inactive_ball_intervals", ())
+            intervals = tuple(
+                EstimatedInput("clips", key, f"inactive_ball_intervals/{index}",
+                               "no_active_ball", "outside_play_no_contact", [start, stop])
+                for index, (start, stop) in enumerate(ranges)
+            )
+            clips[key] = {**clip, "outside_play": intervals, "omitted_contact_frames": []}
+            inactive_intervals.extend(intervals)
+        event_rows, outside = _estimate_annotations(clips, event_rows)
     if reading is not None:
-        event_rows = [reading.contact(event) for event in event_rows]
+        event_rows = [
+            event if "estimated_from_status" in event else reading.contact(event)
+            for event in event_rows
+        ]
     attribution_inputs = _practical_attributions(tables, event_rows, reading)
     reader = AttributionReader(attribution_inputs, reading)
     events = group_rows(event_rows, "clip_id")
@@ -788,6 +869,13 @@ def statistics_input(
     if reading is not None:
         overlaid = [reading.serve(row) for row in overlaid]
     attempts, attempts_by_event = serve_views({**tables, "serve_attempts": overlaid})
+    if outside:
+        for point_id, rows in attempts.items():
+            attempts[point_id] = [
+                row for row in rows if row["ball_event_id"] not in outside
+                or any(other["ball_event_id"] not in outside
+                       for other in row["evidence_json"].get("overlapping_observations", ()))
+            ]
     sequence_rows = tables.get("match_sequence_points", [])
     sequence_by_point = {row["point_id"]: row for row in sequence_rows if row["point_id"] is not None}
     sequence_by_clip = group_rows(sequence_rows, "clip_id") if reviewed else {}
@@ -827,6 +915,7 @@ def statistics_input(
                 diagnostic_geometry,
                 terminal_gt.get(point["id"]),
                 confirmed_outcome=point["id"] in confirmed_outcomes,
+                best_estimate=best_estimate,
                 sequence=sequence_by_point.get(point["id"]),
                 reviewed_pairs=reviewed_pairs.get(point["id"]),
             )
@@ -875,6 +964,7 @@ def statistics_input(
         _canonical(
             local, key if isinstance(key, MatchPointId) else None,
             clips, geometry, line_sources, geometry_reference, profiles, sequence_by_point.get(local[0].id),
+            best_estimate=best_estimate,
         )
         for key, local in groups.items()
     ]
@@ -919,6 +1009,7 @@ def statistics_input(
                 line_sources,
                 geometry_reference,
                 profiles,
+                best_estimate=best_estimate,
             )
             contacts.append(contact)
             orphans.setdefault(event["clip_id"], []).append(contact)
@@ -944,6 +1035,10 @@ def statistics_input(
         outcome_gt,
         tuple(gt_diagnostics),
         reading,
+        best_estimate,
+        tuple(inactive_intervals),
+        {(event["clip_id"], event["source_event_id"]): outside[event["id"]]
+         for event in tables["ball_events"] if event["id"] in outside},
     )
 
 
@@ -952,6 +1047,8 @@ def practical_input(
     policy: FactPolicy | None,
 ) -> StatisticsInput:
     """Bind the practical view once for all the statistics and row projections."""
+    if policy is not None and input_policy is not None and input_policy.best_estimate:
+        raise ValueError("Choose best estimates or a fact policy")
     if (
         policy is not None and input_policy is not None
         and input_policy.mode in (ANNOTATED_SEQUENCE, REVIEWED_SEQUENCE)

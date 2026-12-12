@@ -413,8 +413,8 @@ timer・systemd操作やagent起動は含まない。
 ## モデルと設定の優先順位
 
 `--role parent` は `--agent claude`、`--role implementation` は `--agent codex` と同じ。
-両方の指定は拒否する。既定値の正本は [`agents.conf`](agents.conf)。
-親はOpus / xhigh、実装子はSol / max。[自動修正](../review/README.md#自動修正の入力と失敗)にはhighを使う。親effortは設定または `--effort` で変更できる。
+両方の指定は拒否する。親と実装子の既定値、正式レビューの固定値は [`agents.conf`](agents.conf) で指定する。
+[自動修正](../review/README.md#自動修正の入力と失敗)にはhighを使う。親effortは設定または `--effort` で変更できる。
 
 - プロファイルなし: 完全な役割既定値 → タスクの `--model` / `--effort` の順。
   overrideがあっても不足・不正な既定設定を許容しない。

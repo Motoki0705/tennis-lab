@@ -1,9 +1,9 @@
-# 注釈・データセット公開・継続学習のアーキテクチャ
+# 注釈・データセット公開のアーキテクチャ
 
 [親Issue #1088](https://github.com/Motoki0705/tennis-lab/issues/1088) の変更後設計。
 新規クリップにball/player検出器で予測案を作り、ローカルCodexによるレビュー・修正を経て
-採用データを公開する。公開が完了したキャンペーンごとに、前回の採用重みと累積教師から
-検出器を継続学習し、検証で選んだ候補を設定済みの評価条件で比較して次のキャンペーンへ渡す。
+採用データを公開する。ballの本番campaignは公開receiptの照合で完了する。
+player用の学習adapterは前回の採用重みと公開済みの累積教師から候補を学習し、評価と採用を扱う。
 
 この文書は責務・依存・永続化の設計契約であり、機能が実装済みであることを示さない。
 実装と実データ検証の状態は各サブIssueで管理する。
@@ -38,7 +38,7 @@ CLIの実装範囲と使い方は [src/tasks/annotation](../../annotation/README
 | ChatGPT用kit・MCP受領とローカルCodexが併存 | ローカルCodexの正式なワークフローへ統合 |
 | レビュー後に独立QAと追加の採用承認 | 方針に沿うレビュー・機械検証・採用から直接公開 |
 | manifestをまとめて登録し、campaign単位で重複を防止 | 共有台帳で新規素材を段階登録し、campaign横断で実行権を管理 |
-| 既存候補経路はheatmapモデルを前提 | MDD座標とplayer bboxをtask別adapterで予測案に変換 |
+| 既存候補経路はheatmapモデルを前提 | ballの座標・スコアとplayer bboxをtask別adapterで予測案に変換 |
 | playerのID選別が中心 | bboxの修正・追加・除去を追跡、最終教師、poseまで保持 |
 | 公開・追加学習の一部が個別運用に依存 | 不変snapshot・公開receipt・学習ジョブ・モデル採用を接続 |
 
@@ -57,7 +57,7 @@ flowchart TB
     Ball --> Contract["baseのProtocol・共通契約"]
     Player --> Contract
     Core --> Contract
-    Ball --> BallTask["既存ball推論・store・学習・評価"]
+    Ball --> BallTask["ball予測・注釈・store"]
     Player --> PlayerTask["既存player検出・store・学習・評価"]
     Player --> Tracking["人物追跡・pose推論"]
     Core --> Queue["共有training queue"]
@@ -78,7 +78,7 @@ task adapterを選んでbaseへ渡すcomposition rootは、baseの外側に置�
 | [`base/annotation/learning`](learning/README.md) | 学習/評価ジョブ、来歴、採用版の競合検出、モデル固定 | 初期重み読込、recipe、export、指標と合否判定 |
 | `base/annotation/resources`・`storage` | 工程枠、予算、参照保護、移行/GC | dataset内部の参照列挙・形式検証 |
 | `base/annotation/telemetry`・`reports` | 応答ID別usage、画像/操作の来歴、時系列索引 | 工程・編集操作の分類 |
-| `ball_detection/annotation` | MDD等の推論adapter、ball schema、レビュー・修正・採用 | 共通の実行・永続化はbaseを利用 |
+| `ball_detection/annotation` | ConvNeXtの推論adapter、ball schema、レビュー・修正・採用 | 共通の実行・永続化はbaseを利用 |
 | `ball_detection/generate_dataset/frame_store` | ball教師の増分snapshot公開 | 保存形式とreaderの正本を維持 |
 | `player_detection/annotation` | bbox予測・修正・採用、修正bboxからの追跡/ID/pose連携 | 追跡・poseの既存モデル実装を再利用 |
 | `player_detection/generate_dataset` | 最終bbox教師の増分公開、確認済み空target | bbox storeとpose成果物を別管理 |
@@ -115,7 +115,7 @@ flowchart TD
     BS --> Complete["全対象の公開状態を照合\n注釈キャンペーン完了"]
     BBox --> Complete
     PoseStore --> Complete
-    Complete --> Train["追加教師のあるtaskを累積学習\n前回採用重みから新run"]
+    Complete --> Train["player学習API\n前回採用重みから新run"]
     Train --> Val["validationでcandidateを選ぶ"]
     Val --> Eval["固定した比較用データで\n現行モデルとcandidateを評価"]
     Eval --> Select["task別に合否判定\n合格時のみ原子的採用"]
@@ -128,7 +128,7 @@ flowchart TD
 
 ball、player bbox、player/poseは別々の公開receiptを持つ。poseが生成対象外でも、
 条件を満たすbbox教師は公開できる。失敗・保留・未生成は「対象外」や「公開済み」と同一にしない。
-全対象工程が公開済みまたは規則に基づく理由付き対象外になってから自動学習を開始する。
+全対象工程が公開済みまたは規則に基づく理由付き対象外になると公開工程が完了する。
 
 ## 4. 素材選定とクリップ契約
 
@@ -151,7 +151,7 @@ ball、player bbox、player/poseは別々の公開receiptを持つ。poseが生�
 不足時には本数を捏造せず、除外・補充・不足理由を残す。
 旧実装の「必ず5本」はplanの件数へ置き換える。
 
-MDDは32枚の実フレームと単調増加する実時刻を要求する。
+ballの推論窓長は[採用checkpointの設定](../../ball_detection/annotation/README.md)で決まる。
 通常の15秒clipにpaddingは不要であり、推論前に実frame数を検証する。
 契約外の入力を黙ってpaddingしたり、架空の時刻を足したりしない。
 不足入力は明示的なエラー/準備の見直し対象とし、処理済みframeへ数えない。
@@ -169,7 +169,7 @@ MDDは32枚の実フレームと単調増加する実時刻を要求する。
 
 | 軸 | 記録する内容 | 禁止する短絡 |
 |---|---|---|
-| 予測 | 入力/モデル/設定hash、元の座標またはbbox、予測row ID | MDDにないconfidence/presenceの生成 |
+| 予測 | 入力/モデル/設定hash、元の座標またはbbox、予測row ID | 未確認のスコアを教師として採用 |
 | 画像提示 | frame/PTS、crop、倍率、描画種別、注釈版、bytes hash | 画像を提示しただけで確認済みにする |
 | 画像確認 | 実際に確認したframe範囲、根拠、未確認/保留 | 一括採用で未確認予測を確認済みにする |
 | ラベル由来 | 元予測、修正、追加観測、補間、除去の履歴 | 補間を実観測・画像確認と同一にする |
@@ -282,7 +282,7 @@ stateDiagram-v2
     selection_pending --> promoted: 条件合格・現行版一致
 ```
 
-ball/playerは独立したモデル系列・評価条件・採用版を持つ。
+以下はplayerの学習・モデル採用の契約。
 新runは前回採用済みの**全モデル重み**と、既存＋新規の累積教師を使用する。
 optimizer/scheduleは追加学習recipeで明示する。
 同じrunのresumeは同じsnapshot・recipe・初期モデルを要求し、dataset差し替えに使わない。
@@ -290,11 +290,9 @@ optimizer/scheduleは追加学習recipeで明示する。
 train/validation/testは元動画・clip identityで分離する。
 新規動画にも事前にsplitを割り当て、公開後に既存・新規の評価集合を固定できる。
 その生成recipeをplanに固定し、実際のmanifestは公開snapshotと結びつけてから学習intentに保存する。
-学習済み群を忘却防止に使う場合は、前モデルの学習manifestを根拠に抽出頻度を分ける。
-ballの[学習adapter](../../ball_detection/training/annotation/README.md)が群分け・評価集計を所有する。
 validationで一つのcandidateを選び、testは選ばれたcandidateと現行モデルの最終比較に使う。
 採用条件には指標、許容退行、支持数/評価完了条件を含め、testによるepochの選び直しはしない。
-MDDに存在しないconfidence/presenceを指標へ使わず、playerのpartial labelを完全教師と扱わない。
+playerの評価ではpartial labelを識別する。
 
 採用時は「現在のモデル版が、評価した比較元と同じか」をtransaction内で照合する。
 並行学習した古いcandidateが新しい採用版を上書きすることを防ぐ。
@@ -386,7 +384,7 @@ token・時間のほか、品質、GPU事前推論・追加学習コスト、探
 | [#1123](https://github.com/Motoki0705/tennis-lab/issues/1123) | 実プレー区間の画像選別をクリップ準備の標準経路へ移す | [#1122](https://github.com/Motoki0705/tennis-lab/issues/1122) |
 | [#1124](https://github.com/Motoki0705/tennis-lab/issues/1124) | GPU queueへの同一要求の登録を冪等にする | [#1120](https://github.com/Motoki0705/tennis-lab/issues/1120) |
 | [#1125](https://github.com/Motoki0705/tennis-lab/issues/1125) | task adapterでローカル注釈ワーカーを実行し独立QAを廃止する | [#1121](https://github.com/Motoki0705/tennis-lab/issues/1121), [#1122](https://github.com/Motoki0705/tennis-lab/issues/1122) |
-| [#1126](https://github.com/Motoki0705/tennis-lab/issues/1126) | MDD座標モデルで新規クリップのball予測案を生成する | [#1121](https://github.com/Motoki0705/tennis-lab/issues/1121), [#1122](https://github.com/Motoki0705/tennis-lab/issues/1122), [#1124](https://github.com/Motoki0705/tennis-lab/issues/1124), [#1123](https://github.com/Motoki0705/tennis-lab/issues/1123) |
+| [#1126](https://github.com/Motoki0705/tennis-lab/issues/1126) | 新規クリップのball予測案を生成する | [#1121](https://github.com/Motoki0705/tennis-lab/issues/1121), [#1122](https://github.com/Motoki0705/tennis-lab/issues/1122), [#1124](https://github.com/Motoki0705/tennis-lab/issues/1124), [#1123](https://github.com/Motoki0705/tennis-lab/issues/1123) |
 | [#1127](https://github.com/Motoki0705/tennis-lab/issues/1127) | player検出器で新規クリップのbbox予測案を生成する | [#1121](https://github.com/Motoki0705/tennis-lab/issues/1121), [#1122](https://github.com/Motoki0705/tennis-lab/issues/1122), [#1124](https://github.com/Motoki0705/tennis-lab/issues/1124), [#1123](https://github.com/Motoki0705/tennis-lab/issues/1123) |
 | [#1128](https://github.com/Motoki0705/tennis-lab/issues/1128) | 新規clipの予測を定性確認しレビュー方針・固定評価条件を決める | [#1126](https://github.com/Motoki0705/tennis-lab/issues/1126), [#1127](https://github.com/Motoki0705/tennis-lab/issues/1127) |
 | [#1129](https://github.com/Motoki0705/tennis-lab/issues/1129) | ball予測の差分編集・確認範囲・採用由来を保存する | [#1125](https://github.com/Motoki0705/tennis-lab/issues/1125), [#1126](https://github.com/Motoki0705/tennis-lab/issues/1126) |
@@ -396,12 +394,11 @@ token・時間のほか、品質、GPU事前推論・追加学習コスト、探
 | [#1133](https://github.com/Motoki0705/tennis-lab/issues/1133) | 修正bboxから追跡・IDレビュー・選択pose公開まで接続する | [#1130](https://github.com/Motoki0705/tennis-lab/issues/1130), [#1132](https://github.com/Motoki0705/tennis-lab/issues/1132), [#1124](https://github.com/Motoki0705/tennis-lab/issues/1124) |
 | [#1134](https://github.com/Motoki0705/tennis-lab/issues/1134) | 最終player bboxを空target込みの増分snapshotへ公開する | [#1130](https://github.com/Motoki0705/tennis-lab/issues/1130), [#1133](https://github.com/Motoki0705/tennis-lab/issues/1133) |
 | [#1135](https://github.com/Motoki0705/tennis-lab/issues/1135) | 公開receiptから学習・評価・モデル採用を再開可能にする | [#1121](https://github.com/Motoki0705/tennis-lab/issues/1121), [#1124](https://github.com/Motoki0705/tennis-lab/issues/1124), [#1132](https://github.com/Motoki0705/tennis-lab/issues/1132), [#1134](https://github.com/Motoki0705/tennis-lab/issues/1134) |
-| [#1136](https://github.com/Motoki0705/tennis-lab/issues/1136) | 採用MDD重みと累積snapshotからball追加学習・評価を行う | [#1135](https://github.com/Motoki0705/tennis-lab/issues/1135) |
 | [#1137](https://github.com/Motoki0705/tennis-lab/issues/1137) | 採用player重みと累積bbox snapshotから学習・export・評価を行う | [#1135](https://github.com/Motoki0705/tennis-lab/issues/1135) |
 | [#1138](https://github.com/Motoki0705/tennis-lab/issues/1138) | 10〜50ワーカーの共有資源予算と工程別バックプレッシャーを実装する | [#1125](https://github.com/Motoki0705/tennis-lab/issues/1125), [#1124](https://github.com/Motoki0705/tennis-lab/issues/1124), [#1131](https://github.com/Motoki0705/tennis-lab/issues/1131) |
 | [#1139](https://github.com/Motoki0705/tennis-lab/issues/1139) | 固定root内の保存量棚卸し・旧成果物移行・参照保護GCを実装する | [#1122](https://github.com/Motoki0705/tennis-lab/issues/1122), [#1132](https://github.com/Motoki0705/tennis-lab/issues/1132), [#1133](https://github.com/Motoki0705/tennis-lab/issues/1133), [#1134](https://github.com/Motoki0705/tennis-lab/issues/1134) |
 | [#1140](https://github.com/Motoki0705/tennis-lab/issues/1140) | 応答ID単位のusageと入力画像・操作・注釈差分を追跡する | [#1125](https://github.com/Motoki0705/tennis-lab/issues/1125), [#1131](https://github.com/Motoki0705/tennis-lab/issues/1131) |
-| [#1141](https://github.com/Motoki0705/tennis-lab/issues/1141) | 親用workflowと正式CLIを統合し旧ChatGPT運用入口を廃止する | [#1128](https://github.com/Motoki0705/tennis-lab/issues/1128), [#1136](https://github.com/Motoki0705/tennis-lab/issues/1136), [#1137](https://github.com/Motoki0705/tennis-lab/issues/1137), [#1138](https://github.com/Motoki0705/tennis-lab/issues/1138), [#1139](https://github.com/Motoki0705/tennis-lab/issues/1139), [#1140](https://github.com/Motoki0705/tennis-lab/issues/1140) |
+| [#1141](https://github.com/Motoki0705/tennis-lab/issues/1141) | 親用workflowと正式CLIを統合し旧ChatGPT運用入口を廃止する | [#1128](https://github.com/Motoki0705/tennis-lab/issues/1128), [#1137](https://github.com/Motoki0705/tennis-lab/issues/1137), [#1138](https://github.com/Motoki0705/tennis-lab/issues/1138), [#1139](https://github.com/Motoki0705/tennis-lab/issues/1139), [#1140](https://github.com/Motoki0705/tennis-lab/issues/1140) |
 | [#1142](https://github.com/Motoki0705/tennis-lab/issues/1142) | 実動画で2サイクルの公開・追加学習・次回モデル選択を検証する | [#1141](https://github.com/Motoki0705/tennis-lab/issues/1141) |
 | [#1143](https://github.com/Motoki0705/tennis-lab/issues/1143) | 10/25/50並列と注釈効率・保存量を同条件で比較する | [#1142](https://github.com/Motoki0705/tennis-lab/issues/1142) |
 
@@ -423,9 +420,8 @@ flowchart TD
     Review --> Pose
     Pose --> PlayerStore["#1134 bbox公開"]
     PlayerStore --> Lifecycle["#1135 学習・採用基盤"]
-    BallStore --> Lifecycle
     Queue --> Lifecycle
-    Lifecycle --> Train["#1136 / #1137 task追加学習"]
+    Lifecycle --> Train["#1137 player追加学習"]
     Tools --> Ops["#1138 資源 / #1140 計測"]
     PlayerStore --> Storage["#1139 保存・移行・GC"]
     Train --> Integrate["#1141 CLI・skill・旧入口廃止"]
@@ -447,13 +443,13 @@ bbox公開とpose公開は別receiptを持ち、pose対象外を理由にbbox教
 | 1. 独立QAの廃止 | [#1125](https://github.com/Motoki0705/tennis-lab/issues/1125), [#1141](https://github.com/Motoki0705/tennis-lab/issues/1141) |
 | 2. 共通/task責務への移設と旧経路廃止 | [#1121](https://github.com/Motoki0705/tennis-lab/issues/1121), [#1125](https://github.com/Motoki0705/tennis-lab/issues/1125), [#1141](https://github.com/Motoki0705/tennis-lab/issues/1141) |
 | 3. 新規clipの定性確認と方針記録 | [#1128](https://github.com/Motoki0705/tennis-lab/issues/1128) |
-| 4. MDDを含む新規clip推論とframe対応 | [#1126](https://github.com/Motoki0705/tennis-lab/issues/1126), [#1127](https://github.com/Motoki0705/tennis-lab/issues/1127) |
+| 4. ballとplayerの新規clip推論とframe対応 | [#1126](https://github.com/Motoki0705/tennis-lab/issues/1126), [#1127](https://github.com/Motoki0705/tennis-lab/issues/1127) |
 | 5. 10ch・100動画・最大500clipの一意な計画 | [#1121](https://github.com/Motoki0705/tennis-lab/issues/1121), [#1122](https://github.com/Motoki0705/tennis-lab/issues/1122), [#1123](https://github.com/Motoki0705/tennis-lab/issues/1123) |
 | 6. 既存clipの再推論・教師上書き防止 | [#1122](https://github.com/Motoki0705/tennis-lab/issues/1122), [#1126](https://github.com/Motoki0705/tennis-lab/issues/1126), [#1127](https://github.com/Motoki0705/tennis-lab/issues/1127), [#1135](https://github.com/Motoki0705/tennis-lab/issues/1135), [#1142](https://github.com/Motoki0705/tennis-lab/issues/1142) |
 | 7. ball/playerの修正・追加・除去を教師へ反映 | [#1129](https://github.com/Motoki0705/tennis-lab/issues/1129), [#1130](https://github.com/Motoki0705/tennis-lab/issues/1130), [#1134](https://github.com/Motoki0705/tennis-lab/issues/1134) |
 | 8. 正式CLI/skillだけで3種datasetを公開 | [#1141](https://github.com/Motoki0705/tennis-lab/issues/1141), [#1142](https://github.com/Motoki0705/tennis-lab/issues/1142) |
 | 9. 修正bbox・承認実観測だけのposeと再利用 | [#1133](https://github.com/Motoki0705/tennis-lab/issues/1133) |
-| 10. 累積追加学習・評価・次回モデル採用 | [#1135](https://github.com/Motoki0705/tennis-lab/issues/1135), [#1136](https://github.com/Motoki0705/tennis-lab/issues/1136), [#1137](https://github.com/Motoki0705/tennis-lab/issues/1137), [#1142](https://github.com/Motoki0705/tennis-lab/issues/1142) |
+| 10. 累積追加学習・評価・次回モデル採用 | [#1135](https://github.com/Motoki0705/tennis-lab/issues/1135), [#1137](https://github.com/Motoki0705/tennis-lab/issues/1137), [#1142](https://github.com/Motoki0705/tennis-lab/issues/1142) |
 | 11. 失敗/不合格/条件未設定/追加教師なしの区別 | [#1135](https://github.com/Motoki0705/tennis-lab/issues/1135), [#1142](https://github.com/Motoki0705/tennis-lab/issues/1142) |
 | 12. 中断・再試行・同時実行の二重処理防止 | [#1124](https://github.com/Motoki0705/tennis-lab/issues/1124), [#1125](https://github.com/Motoki0705/tennis-lab/issues/1125), [#1132](https://github.com/Motoki0705/tennis-lab/issues/1132), [#1133](https://github.com/Motoki0705/tennis-lab/issues/1133), [#1134](https://github.com/Motoki0705/tennis-lab/issues/1134), [#1135](https://github.com/Motoki0705/tennis-lab/issues/1135), [#1142](https://github.com/Motoki0705/tennis-lab/issues/1142) |
 | 13. 増分公開後の既存identity・mask・snapshot保持 | [#1132](https://github.com/Motoki0705/tennis-lab/issues/1132), [#1133](https://github.com/Motoki0705/tennis-lab/issues/1133), [#1134](https://github.com/Motoki0705/tennis-lab/issues/1134) |
@@ -484,7 +480,7 @@ CPU fixtureによる契約・障害注入・CLI E2E、実モデルでの少数cl
 | 採用証拠・教師mask・採用receipt・seal commit・並行seal | [test_review.py](../../../../tests/unit/tasks/ball_detection/annotation/test_review.py) |
 | shard/metadata・snapshot rename・公開receipt・台帳commit | [test_publication.py](../../../../tests/unit/tasks/ball_detection/annotation/test_publication.py) |
 | queue登録の応答喪失・stage完了receipt | [test_execution.py](../../../../tests/unit/tasks/base/annotation/test_execution.py) |
-| 学習checkpoint再開・評価comparison/metrics/receipt | [test_annotation_learning.py](../../../../tests/integration/tasks/ball_detection/test_annotation_learning.py) |
+| 学習checkpoint再開・評価comparison/metrics/receipt | [test_annotation_learning.py](../../../../tests/integration/tasks/player_detection/test_annotation_learning.py) |
 | 学習/evaluation要求・完了記録・モデルpointer/receipt | [test_learning.py](../../../../tests/unit/tasks/base/annotation/test_learning.py) |
 | 移行・GCの実プロセス強制終了と並行再開 | [storage](storage/README.md)、[migration](storage/migration/README.md) |
 

@@ -346,6 +346,34 @@ def test_restore_uses_pending_receipt_before_the_first_pointer_change(
     assert scene_pointers.read_pending_scene_update(old.root) is None
 
 
+@pytest.mark.parametrize("engine_path_root", [None, "checkpoint"])
+def test_saved_batch_resolves_engines_under_the_saved_root(
+    tmp_path: Path, engine_path_root: str | None,
+) -> None:
+    stored = OmegaConf.load(SAVED_BATCH)
+    stored.paths.project_root = str(tmp_path)
+    stored.paths.artifact_root = str(tmp_path / "outputs")
+    stored.paths.checkpoint_root = str(tmp_path / "ckpt")
+    stored.device = "cuda"
+    runtime = stored.people_models.runtime
+    runtime.device = "cuda"
+    settings = {
+        "hmr2": "tensorrt/hmr2/256x256/i2363-qualification-v1",
+        "gvhmr": "tensorrt/gvhmr/l2-177-1055/i2363-qualification-v1",
+    }
+    for model, bundle in settings.items():
+        runtime[model].backend = "tensorrt"
+        runtime[model].precision = "fp16"
+        runtime[model].engines = [bundle]
+    if engine_path_root is not None:
+        runtime.engine_path_root = engine_path_root
+    people = MultiviewSceneConfig.from_batch_yaml(OmegaConf.to_yaml(stored)).people
+    root = tmp_path / ("ckpt" if engine_path_root == "checkpoint" else "outputs")
+    assert people.runtime.hmr2.backend.engines == (root / settings["hmr2"],)
+    assert people.runtime.gvhmr.backend.engines == (root / settings["gvhmr"],)
+    assert people.hmr2_checkpoint.is_relative_to(tmp_path / "ckpt")
+
+
 def test_saved_batch_requires_the_recorded_solver_budget(tmp_path: Path) -> None:
     stored = OmegaConf.load(SAVED_BATCH)
     stored.paths.project_root = str(tmp_path)

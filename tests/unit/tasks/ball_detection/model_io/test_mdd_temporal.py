@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 import torch
@@ -18,7 +19,7 @@ from src.tasks.ball_detection.models.mdd import (
     DeepMDDMHCQueryDetector,
     DeepMDDQueryDetector,
 )
-from tests.support.tasks.ball_detection.temporal import small_mhc_model
+from tests.support.tasks.ball_detection.temporal import small_mhc_model, small_model
 
 
 def test_mhc_saved_model_roundtrip_and_strict_t32_t64_t128_state_transfer(tmp_path: Path) -> None:
@@ -73,3 +74,16 @@ def test_mhc_artifacts_never_silently_load_as_an_old_model(violation: str) -> No
 def test_mhc_configuration_cannot_instantiate_a_legacy_single_query_detector() -> None:
     with pytest.raises(ValueError, match="mHC"):
         DeepMDDQueryDetector(small_mhc_model())
+
+
+@pytest.mark.parametrize("architecture", ["dpt", "query"])
+def test_rejects_wrong_external_input_before_forward(architecture: str) -> None:
+    model = build_temporal_model(small_model(architecture, frames=64))
+    timestamps = torch.arange(64)[None].float()
+    rgb = torch.zeros(1, 64, 3, 8, 8, dtype=torch.uint8)
+    with patch.object(model, "forward") as forward:
+        with pytest.raises(ValueError, match="RGB"):
+            temporal_forward(model, rgb.float(), timestamps)
+        with pytest.raises(ValueError, match="increase"):
+            temporal_forward(model, rgb, timestamps.flip(1))
+        forward.assert_not_called()

@@ -22,7 +22,7 @@ def test_five_channels_use_sampled_rgb_and_exact_fp32_mdd(step: int) -> None:
     rgb = torch.randint(256, (2, 128, 3, 9, 13), dtype=torch.uint8)
     sampled = rgb[:, 1:1 + step * 32:step]
     with torch.autocast("cpu", dtype=torch.bfloat16):
-        actual = RGBToRGBMDD()(sampled)
+        actual = RGBToRGBMDD(frames=32)(sampled)
     assert actual.shape == (2, 5, 32, 9, 13) and actual.dtype == torch.float32
     torch.testing.assert_close(actual[:, :3], sampled.transpose(1, 2).float() / 255, rtol=0, atol=0)
     torch.testing.assert_close(actual[:, 3:], RGBToMDD()(sampled), rtol=0, atol=0)
@@ -41,7 +41,7 @@ def test_augmented_rgb_mdd_and_gt_share_the_sampled_window(profile: str) -> None
     batch = dict(uv=torch.full((1, 32, 2), .5), position_valid=torch.ones(1, 32, dtype=torch.bool),
                  timestamps=torch.arange(32)[None].float() * 4 / 30, start=[0], frame_step=[4], clip_id=["clip"])
     augmented, labels, audit = augmenter(rgb, batch, epoch=0, profile=profile)
-    actual = RGBToRGBMDD()(augmented)
+    actual = RGBToRGBMDD(frames=32)(augmented)
     torch.testing.assert_close(actual[:, :3], augmented.transpose(1, 2).float() / 255, rtol=0, atol=0)
     torch.testing.assert_close(actual[:, 3:], RGBToMDD()(augmented), rtol=0, atol=0)
     torch.testing.assert_close(labels["uv"], transform_uv(batch["uv"], audit["matrix"]))
@@ -51,17 +51,17 @@ def test_augmented_rgb_mdd_and_gt_share_the_sampled_window(profile: str) -> None
 
 
 @pytest.mark.parametrize("field,value", [
-    ("frames", 16), ("rgb_normalization", "imagenet"),
+    ("frames", 16), ("rgb_normalization", "imagenet"), ("color_order", "BGR"),
     ("encoder_channels", ["B", "G", "R", "MDD_positive", "MDD_negative"]),
     ("temporal_difference", "native_frames"), ("first_mdd_frame", "repeat"),
 ])
 def test_contract_rejects_changed_semantics(field: str, value: object) -> None:
-    contract = RGBToRGBMDD().input_contract()
-    assert input_transform_from_contract(contract, input_channels=5).input_contract() == contract
+    contract = RGBToRGBMDD(frames=32).input_contract()
+    assert input_transform_from_contract(contract, input_channels=5, frames=32).input_contract() == contract
     with pytest.raises(ValueError, match="input contract"):
-        input_transform_from_contract(dict(contract, **{field: value}), input_channels=5)
+        input_transform_from_contract(dict(contract, **{field: value}), input_channels=5, frames=32)
     with pytest.raises(ValueError, match="input contract"):
-        input_transform_from_contract(contract, input_channels=2)
+        input_transform_from_contract(contract, input_channels=2, frames=32)
 
 
 @pytest.mark.parametrize("frames", [1, 7, 32, 64, 128, 256])

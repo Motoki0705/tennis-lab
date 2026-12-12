@@ -35,7 +35,7 @@ DEPENDENCY_CHANGES = {
     "ball-learning": (
         "src/tasks/ball_detection/scripts/train.py",
         "src/tasks/ball_detection/configs/augmentation/mdd_posttraining.yaml",
-        "tests/integration/tasks/ball_detection/mdd_training_contracts.py",
+        "tests/integration/tasks/ball_detection/test_dataset_statistics.py",
         "src/tennis_scene/pipeline/storage/codec.py",
         "src/submodules/models/dino/architecture.py",
         "src/synthetic_data_generation/alignment/contracts.py",
@@ -88,10 +88,6 @@ DEPENDENCY_CHANGES = {
         "src/tennis_scene/scripts/generate_dataset.py",
         "scripts/prepare_clean_install.py",
         "src/submodules/models/dino/architecture.py",
-    ),
-    "ball-learning-visualization": (
-        "src/tasks/ball_detection/scripts/visualize_learning_stages.py",
-        "src/tasks/ball_detection/visualization/README.md",
     ),
     "blcs-generation": (
         "src/tasks/blcs/scripts/generate_dataset.py",

@@ -42,7 +42,7 @@ git clone https://github.com/Motoki0705/tennis-lab.git
 cd tennis-lab
 ```
 
-在仓库根目录选择一种配置。`dev-cpu` 安装 CPU 版 PyTorch 和开发工具。`dev-gpu` 安装 CUDA 版 PyTorch 并检查驱动。`scene` 还会初始化固定版本的 DINO 和 dinov3 子模块、构建 CUDA 扩展、准备资产并运行预检。
+在仓库根目录选择一种配置。`dev-cpu` 安装 CPU 版 PyTorch 和开发工具。`dev-gpu` 安装 CUDA 版 PyTorch 并检查驱动。`scene` 还会安装 TensorRT，初始化固定版本的子模块，构建 CUDA 扩展，准备资产和引擎并运行预检。
 
 ```bash
 bash .spin/bootstrap.sh --profile dev-cpu
@@ -55,6 +55,10 @@ bash .spin/bootstrap.sh --profile dev-gpu
 ```bash
 bash .spin/bootstrap.sh --profile scene --assets-from /absolute/path/to/user-acquired/ckpt
 ```
+
+权重就位后，场景引导会在选定的 GPU 上构建并检查五个人物模型的 TensorRT FP16 引擎。这些文件在本地生成，`ckpt/tensorrt/` 需要额外数 GB 空间。
+重新运行时会校验并复用已有引擎。更换 GPU 或 TensorRT 版本后的重建流程，以及如何显式选用 PyTorch，见[场景 TensorRT 配置](../../src/tennis_scene/pipeline/README.md#tensorrt-fp16)。
+使用共享 GPU 时，请通过[训练队列](../../.agents/skills/training-queue/SKILL.md)运行场景引导。
 
 配置 `scene` 时，按照[第三方资产获取步骤](#third-party-acquisition)，在传给 `--assets-from` 的目录中按相对于 `ckpt/` 的路径放置文件。[命令参考](../../.spin/README.md)介绍了更新、诊断、NHT 和运维单元。
 
@@ -93,8 +97,8 @@ bash .spin/bootstrap.sh --profile scene --assets-from /absolute/path/to/user-acq
 | --- | --- | --- | --- |
 | court | `court_detection/multiscale_depth3/b863df1f01f0.ckpt` | [下载来源](https://huggingface.co/Motoki098/tennis-lab-models) | DINOv3 License |
 | ball | `ball_detection/i935-mixed-ft-s42-epoch09.ckpt` | [下载来源](https://huggingface.co/Motoki098/tennis-lab-models) | CC BY-NC 4.0 |
-| detector | `dino/checkpoint0029_4scale_swin.pth` | [下载来源](https://drive.google.com/drive/folders/1qD5m1NmK0kjE5hh-G17XUX751WsEG-h_) | DINO / Apache-2.0¹ |
-| vitpose | `vitpose/vitpose-h-multi-coco.pth` | [下载来源](https://drive.google.com/drive/folders/1eebJ13FUEXrKBawHpJroW0sNSxLjh9xD) | ViTPose / Apache-2.0¹ |
+| rfdetr-l | `rfdetr/rf-detr-large-2026.pth` | [下载来源](https://repo.roboflow.com/rfdetr/rf-detr-large-2026.pth) | Apache-2.0 |
+| rtmpose-x | `rtmpose/rtmpose-x_simcc-body7_pt-body7-halpe26_700e-384x288-7fb6e239_20230606.pth` | [下载来源](https://download.openmmlab.com/mmpose/v1/projects/rtmposev1/rtmpose-x_simcc-body7_pt-body7-halpe26_700e-384x288-7fb6e239_20230606.pth) | 研究用途（商业使用和再分发条款尚未核实） |
 | hmr2 | `hmr2/epoch=10-step=25000.ckpt` | [下载来源](https://drive.google.com/drive/folders/1eebJ13FUEXrKBawHpJroW0sNSxLjh9xD) | HMR2 / MIT¹；SMPL 条款另行适用 |
 | gvhmr | `gvhmr/gvhmr_siga24_release.ckpt` | [下载来源](https://drive.google.com/drive/folders/1eebJ13FUEXrKBawHpJroW0sNSxLjh9xD) | GVHMR 非商业用途条款 |
 | body_model | `body_models/smplx/SMPLX_NEUTRAL.npz` | [下载来源](https://smpl-x.is.tue.mpg.de/) | SMPL-X Model License / 注册并同意条款 |
@@ -138,10 +142,10 @@ bash .spin/bootstrap.sh --profile scene --assets-from /absolute/path/to/user-acq
 
 在执行使用 `.venv/bin/python` 的获取命令前，先通过开发配置或启动场景配置创建虚拟环境。场景配置根据目录清单校验第三方文件，并从传给 `--assets-from` 的目录复制。已置于 `ckpt/` 的文件也必须通过同一校验。
 
-- **DINO**：从[官方模型库](https://github.com/IDEA-Research/DINO/tree/d84a491d41898b3befd8294d1cf2614661fc0953#model-zoo)
-  中 4-scale Swin-L 对应的 Drive 链接下载 `checkpoint0029_4scale_swin.pth`。不需要训练用的 Swin 初始权重。
-- **ViTPose-H、HMR2 和 GVHMR**：从 [GVHMR 官方安装说明](https://github.com/zju3dv/GVHMR/blob/ee960bb6e2ea2d381aa97f08e9b71ef320b624b1/docs/INSTALL.md)
-  提供的[官方 Drive](https://drive.google.com/drive/folders/1eebJ13FUEXrKBawHpJroW0sNSxLjh9xD) 下载表中的三个文件。
+- 使用 [submodules 安装命令](../../src/submodules/README.md#rf-detr-l-と-rtmpose-x-の重みの取得)下载并验证 **RF-DETR-L 和 RTMPose-X** 的权重。
+  `scene` 配置会安装 `rfdetr` extra。
+- 从 [GVHMR 官方安装说明](https://github.com/zju3dv/GVHMR/blob/ee960bb6e2ea2d381aa97f08e9b71ef320b624b1/docs/INSTALL.md)
+  提供的[官方 Drive](https://drive.google.com/drive/folders/1eebJ13FUEXrKBawHpJroW0sNSxLjh9xD) 下载表中的 **HMR2 和 GVHMR** 两个文件。
   不需要 GVHMR 的 conda 环境、YOLO 或 DPVO。
 - **CLIP-ReID**：在[官方 README](https://github.com/Syliz517/CLIP-ReID/blob/eb1898b72c882875f478bebfc6d41644eece0a5d/README.md#trained-models-and-test-logs)
   中选择 **ViT-CLIP-ReID / Market / model**。文件名为 `Market1501_clipreid_ViT-B-16_60.pth`。
@@ -204,7 +208,7 @@ PY
 
 如果出现 `quota_exceeded: True`，请保留诊断信息并停止重复下载。
 可以等待官方临时限制解除后重试，或使用之前按照上游条款获取的相同文件。
-将 `GVHMR_WEIGHTS` 设置为已获取文件的根目录，保留表中的 `vitpose/` 和 `hmr2/` 相对路径，
+将 `GVHMR_WEIGHTS` 设置为已获取文件的根目录，保留上述命令中的 `vitpose/` 和 `hmr2/` 相对路径，
 然后进行[验证与放置](#verify-gvhmr-weights)。
 例如：`export GVHMR_WEIGHTS=/absolute/path/to/user-acquired/ckpt`。
 
@@ -223,9 +227,9 @@ PY
 .venv/bin/python - <<'PY'
 import os
 from huggingface_hub import hf_hub_download
-from src.tennis_scene.installation_assets import INSTALLATION_ASSETS
+from src.tennis_scene.installation_assets import INSTALLATION_ASSETS, LEGACY_PEOPLE_ASSETS
 
-for asset in INSTALLATION_ASSETS:
+for asset in (*INSTALLATION_ASSETS, *LEGACY_PEOPLE_ASSETS):
     if asset.name in {"vitpose", "hmr2"}:
         hf_hub_download("camenduru/GVHMR", asset.filename, revision="main",
                         local_dir=os.environ["GVHMR_WEIGHTS"])
@@ -236,7 +240,7 @@ PY
 
 ### 验证并放置已获取的 ViTPose-H 和 HMR2 文件
 
-按表中的相对路径将两个文件放入暂存目录，并把其余资产放在同一处或 `ckpt/`。使用该目录启动[场景配置](#clone-and-sync)。配置会校验大小和 SHA-256，并复用相同的现有文件。请确认[预检](#preflight)通过。
+将 HMR2 和表中的其他资产放在暂存目录或 `ckpt/`。[场景配置](#clone-and-sync)会校验大小和 SHA-256，并复用相同的现有文件。选择 ViTPose-H 时，将权重放到 `ckpt/vitpose/vitpose-h-multi-coco.pth`，并在[预检](#preflight)中指定 `people_models.pose=vitpose-h` 以验证权重。
 
 <a id="preflight"></a>
 
@@ -253,8 +257,9 @@ CUDA_VISIBLE_DEVICES='' .venv/bin/python -B -m src.tennis_scene.scripts.prefligh
 不会打开其目标或计算哈希。正常处理流程仍然拒绝这些路径，并注明在修复前无法完成运行时验证。
 如果配置结构或根目录不允许安全地列出资产，JSON 会通过 `pipeline_configuration` 说明限制，
 不会将未检查的资产标记为已验证。
-检查范围包括 `enabled_model_assets()` 中的全部资产、DINO 和 DINOv3 源代码、独立的 DINOv3 权重、
+检查范围包括 `enabled_model_assets()` 中的全部资产、DINOv3 源代码和独立权重、
 可视化所需的 SMPL-H 和回归器，以及输入视频（公开示例还包括清单文件和 LICENSE）。
+选择 DINO 时也会检查 DINO 源代码及其扩展。
 预检不会下载文件、替换模型、执行推理或使用 GPU。源代码检查仅验证必需文件是否存在。
 这项检查用于安装上表所列的公开标准流程，并非评估其他模型权重的通用命令。
 请在解决所有问题后再启动处理流程。
@@ -276,7 +281,7 @@ OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 \
 （[测量记录](../../knowledge/nodes/tennis_scene/000030-run-clean-standard-install-20261021.md)）。
 这是公开示例中一个片段的参考值，不包含排队等待、进程启动、资产获取、构建和可视化时间。
 
-运行后会保存 `outputs/tennis_scene/generate/clean_install/scene.npz` 和 `scene.metadata.json`。
+运行后会将 `scene.npz` 和 `scene.metadata.json` 保存到 `outputs/tennis_scene/generate/clean_install/people-models/rfdetr-l+rtmpose-x/`。
 使用规则方式运行时，请检查元数据中的 `scene_schema_version=3` 和 `status=ok`。
 还需通过标准读取器检查掩码、原因代码和坐标系。
 
@@ -284,7 +289,7 @@ OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 \
 CUDA_VISIBLE_DEVICES='' .venv/bin/python - <<'PY'
 from pathlib import Path
 from src.tennis_scene.archive import load_scene_result
-scene = load_scene_result(Path('outputs/tennis_scene/generate/clean_install/scene.npz'))
+scene = load_scene_result(Path('outputs/tennis_scene/generate/clean_install/people-models/rfdetr-l+rtmpose-x/scene.npz'))
 assert scene.metadata['scene_schema_version'] == 3 and scene.metadata['status'] == 'ok'
 assert scene.num_frames == 1010
 print(scene.num_frames, scene.fps, scene.metadata['camera_ids'])
@@ -304,7 +309,7 @@ PY
 
 ```bash
 CUDA_VISIBLE_DEVICES='' MPLBACKEND=Agg .venv/bin/python -m src.tennis_scene.scripts.visualization \
-  input=tennis_scene/generate/clean_install/scene.npz \
+  input=tennis_scene/generate/clean_install/people-models/rfdetr-l+rtmpose-x/scene.npz \
   output=tennis_scene/visualize/clean_install/scene.mp4 \
   style.player_representation=smpl
 ```
@@ -319,7 +324,7 @@ CUDA_VISIBLE_DEVICES='' MPLBACKEND=Agg .venv/bin/python -m src.tennis_scene.scri
 
 ## 复现全新安装
 
-[scripts/prepare_clean_install.py](../../scripts/prepare_clean_install.py) 在独立克隆、虚拟环境和缓存中运行同一个场景引导命令，并在 `preparation.json` 中记录步骤、日志、经校验的复制清单、预检结果和磁盘用量。
+[scripts/prepare_clean_install.py](../../scripts/prepare_clean_install.py) 在独立克隆、虚拟环境和缓存中运行同一个场景引导命令，并在 `preparation.json` 中记录步骤、引擎准备日志、经校验的复制清单、预检结果和磁盘用量。
 
 ```bash
 python3 scripts/prepare_clean_install.py \
@@ -331,7 +336,7 @@ python3 scripts/prepare_clean_install.py \
 
 测试尚未发布的分支时，请指定 `--repository /absolute/path/to/worktree` 及其提交。
 脚本使用 `git clone --no-local`，因此连 Git 对象也不会与源检出目录共用。
-如果工作目录已存在，脚本会拒绝使用。准备成功后，状态变为 `ready_for_gpu`，脚本会**在运行推理前停止**。
+如果工作目录已存在，脚本会拒绝使用。引擎准备和预检成功后，状态变为 `ready_for_gpu`，脚本会**在场景重建前停止**。
 父会话将生成的 `run_pipeline.sh` 提交到训练队列，完成后再运行 `visualize.sh`。
 请将 GPU 耗时、显存峰值、场景检查和视频审查结果补充到后续执行记录中。
 

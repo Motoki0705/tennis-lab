@@ -84,6 +84,9 @@ class MultiviewSceneConfig:
         body_runtime = BodyRuntimeConfig.from_mapping(
             {
                 "device": required(f"{runtime_prefix}.device"),
+                "engine_path_root": OmegaConf.select(
+                    stored, f"{runtime_prefix}.engine_path_root", default=PathRole.ARTIFACT.value,
+                ),
                 "static_cam": required(f"{runtime_prefix}.static_cam"),
                 "hmr2": section(f"{runtime_prefix}.hmr2"),
                 "gvhmr": section(f"{runtime_prefix}.gvhmr"),

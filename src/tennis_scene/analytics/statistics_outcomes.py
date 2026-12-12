@@ -24,6 +24,11 @@ from src.tennis_scene.analytics.statistics_attribution import (
     only_known,
 )
 from src.tennis_scene.analytics.statistics_confirmation import ConfirmationRoute
+from src.tennis_scene.analytics.statistics_estimates import (
+    EstimatedInput,
+    contact_estimates,
+    inactive_support,
+)
 from src.tennis_scene.analytics.statistics_outcome_gt import (
     CAUSE_SOURCES_CONFLICT,
     OUTCOME_GT_CAUSE_SOURCE,
@@ -56,6 +61,8 @@ class ShotFacts:
     immediate_source: str | None = None
     outcome_gt: GtRef | None = None
     role_outcome_gt: GtRef | None = None
+    role_estimates: tuple[EstimatedInput, ...] = ()
+    immediate_estimates: tuple[EstimatedInput, ...] = ()
 
     @property
     def id(self) -> int:
@@ -104,6 +111,9 @@ class PointFacts:
     rally_completed_ids: tuple[int, ...] | None = None
     rally_start_gt: GtRef | None = None
     diagnostics: tuple[dict[str, Any], ...] = ()
+    coverage_estimates: tuple[EstimatedInput, ...] = ()
+    rally_estimates: tuple[EstimatedInput, ...] = ()
+    ace_estimates: tuple[EstimatedInput, ...] = ()
 
     @property
     def id(self) -> int:
@@ -123,11 +133,16 @@ def _certain(event: Row) -> bool:
 
 def _clear_coverage(clip: Row, start: int, end: int) -> bool:
     intervals = clip["metadata_json"].get("unlabelable_intervals")
+    inactive = clip.get("outside_play", ())
     return (
         isinstance(intervals, list)
         and 0 <= start <= end < clip["num_frames"]
         and not any(
             interval["start"] <= end and start <= interval["end"]
+            and not any(
+                item.value[0] <= max(start, interval["start"]) and min(end, interval["end"]) < item.value[1]
+                for item in inactive
+            )
             for interval in intervals
         )
     )
@@ -178,22 +193,40 @@ def annotated_return_orders(clip: Row, events: Sequence[Row]) -> dict[int, str]:
     return orders
 
 
-def _point_contact_coverage(point: Row, clip: Row, events: Sequence[Row]) -> str | None:
+def _point_contact_coverage(
+    point: Row, clip: Row, events: Sequence[Row], *, best_estimate: bool,
+) -> tuple[str | None, tuple[EstimatedInput, ...]]:
     if point["completeness"] in ("truncated_start", "truncated_end", "truncated_both"):
-        return "point_contact_coverage_truncated"
+        return "point_contact_coverage_truncated", ()
     start, end = point["start_frame"], point["end_frame"]
     if start is None or end is None:
-        return "point_contact_bounds_unconfirmed"
+        return "point_contact_bounds_unconfirmed", ()
+    estimates = list(inactive_support(clip, start, end))
     if not _clear_coverage(clip, start, end):
-        return "point_contact_coverage_gap"
-    if any(
-        statistically_eligible(event)
-        and event["in_point"]
-        and (event["kind"] == "unknown" or event["status"] != "certain")
-        for event in events
-    ):
-        return "point_contact_annotation_uncertain"
-    return None
+        gaps = clip["metadata_json"].get("unlabelable_intervals")
+        if not best_estimate or not isinstance(gaps, list) or not 0 <= start <= end < clip["num_frames"]:
+            return "point_contact_coverage_gap", ()
+        estimates.extend(
+            EstimatedInput("clips", clip["id"], f"unlabelable_intervals/{index}",
+                           "point_contact_coverage_gap", "ignore_annotation_gap", [span["start"], span["end"]])
+            for index, span in enumerate(gaps)
+            if span["start"] <= end and start <= span["end"]
+            and not _clear_coverage(clip, max(start, span["start"]), min(end, span["end"]))
+        )
+    for event in events:
+        if not statistically_eligible(event) or not event["in_point"]:
+            continue
+        status = event.get("estimated_from_status", event["status"])
+        if event["kind"] == "unknown":
+            return "point_contact_annotation_uncertain", ()
+        if status != "certain":
+            if not best_estimate or status not in ("probable", "uncertain") or event["adopted"] is not True:
+                return "point_contact_annotation_uncertain", ()
+            estimates.append(EstimatedInput(
+                "ball_events", event["id"], "point_contact_coverage",
+                "point_contact_annotation_uncertain", "count_annotated_contact", event["kind"],
+            ))
+    return None, tuple(estimates)
 
 
 def _opposite(first: ShotFacts, second: ShotFacts) -> bool:
@@ -296,18 +329,22 @@ def _sequence_shots(
                 )
                 and sum(event["kind"] == "bounce" for event in path) <= 1
             ):
+                support = inactive_support(clip, _bounds(path[0])[0], _bounds(path[-1])[1])
+                role_inputs = (*contact_estimates(previous.event), *support)
                 if previous.role != "serve":
-                    shot = replace(shot, role="rally")
+                    shot = replace(shot, role="rally", role_estimates=role_inputs)
                     shots[-1] = replace(
                         previous,
                         immediate="legal",
                         immediate_route=ConfirmationRoute.CONTINUED_PLAY,
                         immediate_source="derived_annotation_score",
+                        immediate_estimates=(*contact_estimates(event), *support),
                         evidence_event_ids=tuple(event["id"] for event in path[1:]),
                     )
                     links.append((previous.id, shot.id))
                 elif previous.immediate == "in":
-                    shot = replace(shot, role="return", role_outcome_gt=legal_serve_gt_ref(previous.attempt))
+                    shot = replace(shot, role="return", role_estimates=role_inputs,
+                                   role_outcome_gt=legal_serve_gt_ref(previous.attempt))
                     links.append((previous.id, shot.id))
         shots.append(shot)
         locations.append(position)
@@ -635,6 +672,7 @@ def bind_point(
     outcome_gt: PointOutcomeGt | None = None,
     *,
     confirmed_outcome: bool = False,
+    best_estimate: bool = False,
     sequence: Row | None = None,
     reviewed_pairs: Mapping[str, tuple[Side, int]] | None = None,
 ) -> PointFacts:
@@ -790,6 +828,7 @@ def bind_point(
             shots[index] = replace(
                 shot,
                 immediate="legal" if cause == "unreturned" else cause,
+                immediate_estimates=inactive_support(clip, _bounds(shot.event)[0], end),
                 immediate_route=cause_route,
                 immediate_source=(outcome_gt.ref.source_kind if outcome_gt is not None
                                   and cause_source == OUTCOME_GT_CAUSE_SOURCE else cause_source),
@@ -901,6 +940,15 @@ def bind_point(
         terminal_events.update(
             terminal_attempt["evidence_json"].get("evidence_ball_event_ids", ())
         )
+    coverage, coverage_estimates = _point_contact_coverage(
+        {**point, "end_frame": end} if sequence_facts is not None else point,
+        clip, events, best_estimate=best_estimate,
+    )
+    ace_estimates: tuple[EstimatedInput, ...] = ()
+    if ace_route == ConfirmationRoute.COVERED_SERVICE_POINT and legal_shot is not None:
+        ace_estimates = inactive_support(clip, _bounds(legal_shot.event)[0], point["end_frame"])
+    elif ace_route == ConfirmationRoute.RETURN_SEEN:
+        ace_estimates = tuple(item for shot in shots if shot.id in return_evidence for item in shot.role_estimates)
     return PointFacts(
         row=point,
         clip=clip,
@@ -909,10 +957,11 @@ def bind_point(
         pairs=pair_teams,
         pair_assignment_ids=pair_ids,
         confirmed_outcome=confirmed,
-        contact_coverage_reason=_point_contact_coverage(
-            {**point, "end_frame": end} if sequence_facts is not None else point,
-            clip, events,
-        ),
+        contact_coverage_reason=coverage,
+        coverage_estimates=coverage_estimates,
+        rally_estimates=inactive_support(clip, _bounds(legal_shot.event)[0], end)
+        if contacts and legal_shot is not None and end is not None else (),
+        ace_estimates=ace_estimates,
         winner=winner,
         server=server,
         cause=cause,

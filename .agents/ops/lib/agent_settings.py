@@ -14,6 +14,7 @@ DEFAULT_CONFIG = Path(__file__).with_name("agents.conf")
 MODEL_NAME = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._:/-]*")
 CONTINUATION_MODELS_PIN = "CODEX_CONTINUATION_MODELS"
 SELECTABLE_MODELS_PIN = "CODEX_SELECTABLE_MODELS"
+RETIRED_ASTRA_MODELS = frozenset({"gpt-6-astra", "gpt-6.2-astra"})
 RESEARCH_KNOWLEDGE_PROFILE = "research_knowledge"
 # The only MCP server a read-only Claude profile may connect, set by its host.
 CLAUDE_MCP_SERVERS = {"review": "review"}
@@ -53,7 +54,7 @@ def implementation_models(config: Path | None = None) -> tuple[str, ...]:
 
 def check_saved_implementation_model(model: str) -> None:
     """A retired model's terminal evidence can still be reconciled and handed off."""
-    if model not in {"gpt-6-astra", "gpt-6.2-astra"}:
+    if model not in RETIRED_ASTRA_MODELS:
         implementation_model(None, previous=model)
 
 
@@ -177,9 +178,7 @@ def resolve(
                 selected["model"] not in selectable
             ):
                 if selected["model"] not in continuations:
-                    raise ValueError(
-                        "implementation model must be the configured Sol model"
-                    )
+                    raise ValueError("implementation model is not configured")
                 if saved_model is None:
                     raise ValueError("implementation model is continuation-only")
                 continuation_pin = CONTINUATION_MODELS_PIN

@@ -1,0 +1,3 @@
+登録用ローカルジョブは CPU 枠を取得し、実行中です。A1 Greedy の排他 LSF **4307** を引き継ぎ、DB QA Greedy の **4308** を確認しました。A1・DB QA の n=8 評価と readiness pilot は、同じジョブで登録中です。 [PR #4465 の進捗](https://github.com/Motoki0705/tennis-lab/pull/4465#issuecomment-7651227532)
+
+PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"local","job_ids":["20261212T115911Z_9523ff52ffc2_issue-4452-submit-evaluations"]},"pr":4465,"head":"6138841b0954b2be9387035153ed1c15ce28776d","verification":[{"status":"passed","summary":"登録用ジョブがCPU枠を取得し、A1 Greedy 4307とDB QA Greedy 4308の排他LSF受付記録を確認"},{"status":"not_run","summary":"残り3件の登録、GPU評価結果の回収、Drive照合、knowledge登録は後続"}]}

@@ -2,10 +2,12 @@
 
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, cast
 
 import numpy as np
 import pytest
+import yaml
 from hydra import compose, initialize_config_dir
 from hydra.errors import ConfigCompositionException
 
@@ -14,6 +16,7 @@ from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
 from src.tennis_scene.motion_alignment.temporal import TemporalPlacementConfig
 from src.tennis_scene.pipeline.frame_sampling import sampled_frame_indices
 from src.tennis_scene.pipeline.recipes.assets import body_placement_settings
+from src.tennis_scene.pipeline.recipes.registry import STANDARD_RECIPE, recipe_directory
 from src.tennis_scene.pipeline.runtime.errors import ReconstructionUnavailable
 from src.utils.configuration import ConfigurationError, UnknownConfigurationKeyError
 from src.utils.configuration.errors import PathContractError
@@ -52,10 +55,37 @@ def test_defaults_associate_players_and_decide_sides() -> None:
     assert runtime.court_side.reprojection_px > 0 and runtime.court_side.min_margin > 0
     assert "blcs_association" not in runtime.enabled
     assert len(runtime.camera_ids) == 3
-    assert runtime.people.runtime.dino_detector.precision == "fp32"
-    assert runtime.people.runtime.vitpose.precision == "fp32"
-    assert runtime.people.runtime.vitpose.flip_test is True
-    assert (runtime.people.detector, runtime.people.pose) == ("dino", "vitpose-h")
+    people = runtime.people
+    for config, relative, batch in (
+        (people.detector_runtime, "tensorrt/rfdetr-l/704x704/b1", 1),
+        (people.pose_runtime, "tensorrt/rtmpose-x/384x288/b1-8", 8),
+    ):
+        assert config.precision == "fp16" and config.batch_size == batch
+        assert config.engines == (runtime.roots.checkpoint_root / relative,)
+    for body, relative, batch in (
+        (people.runtime.hmr2, "tensorrt/hmr2/256x256/b1-16", 16),
+        (people.runtime.clip_reid, "tensorrt/clip/256x128/b1-16", 16),
+        (people.runtime.gvhmr, "tensorrt/gvhmr/l2-177-2048/b1-4", 4),
+    ):
+        assert body.backend.precision == "fp16" and body.batch_size == batch
+        assert body.backend.engines == (runtime.roots.checkpoint_root / relative,)
+    assert runtime.people.pose_runtime.flip_test is True
+    assert runtime.people.selection == ("rfdetr-l", "rtmpose-x")
+    assert recipe_directory(Path("scene"), STANDARD_RECIPE, people_models=runtime.people.selection) == (
+        Path("scene/people-models/rfdetr-l+rtmpose-x")
+    )
+
+
+@pytest.mark.parametrize("selectors", [
+    ["people_models.detector=dino", "people_models.pose=vitpose-h"],
+    ["~people_models.detector", "~people_models.pose"],
+])
+def test_legacy_people_settings_keep_the_same_store_path(selectors: list[str]) -> None:
+    people = _runtime(selectors, bind_inputs=False).people
+    assert people.selection == ("dino", "vitpose-h")
+    assert people.detector_runtime.precision == people.pose_runtime.precision == "fp32"
+    assert not people.detector_runtime.engines and not people.pose_runtime.engines
+    assert recipe_directory(Path("scene"), STANDARD_RECIPE, people_models=people.selection) == Path("scene")
 
 
 @pytest.mark.parametrize(("detector", "pose"), [
@@ -63,6 +93,7 @@ def test_defaults_associate_players_and_decide_sides() -> None:
 ])
 def test_people_model_selections_bind_their_own_backends(detector: str, pose: str) -> None:
     cfg = _runtime([
+        "people_runtime=pytorch",
         f"people_models.detector={detector}", f"people_models.pose={pose}",
         "people_models.runtime.rfdetr_l.confidence=0.27", "people_models.runtime.rfdetr_l.precision=fp16",
         "people_models.runtime.rtmpose_x.backend=tensorrt", "people_models.runtime.rtmpose_x.precision=fp16",
@@ -74,13 +105,23 @@ def test_people_model_selections_bind_their_own_backends(detector: str, pose: st
     assert cfg.people.detector_runtime.engines == ()
     assert cfg.people.pose_runtime.precision == ("fp16" if pose == "rtmpose-x" else "fp32")
     assert cfg.people.uses_tensorrt is (pose == "rtmpose-x")
+    assert cfg.people.runtime.uses_tensorrt
+
+
+def test_pytorch_runtime_selects_all_five_models_on_cpu() -> None:
+    cfg = _runtime(["device=cpu", "people_runtime=pytorch"], bind_inputs=False)
+    assert cfg.people.selection == ("rfdetr-l", "rtmpose-x")
+    assert not cfg.people.uses_tensorrt and not cfg.people.runtime.uses_tensorrt
+    assert cfg.people.detector_runtime.precision == cfg.people.pose_runtime.precision == "fp32"
+    assert {item.backend.precision for item in (cfg.people.runtime.hmr2, cfg.people.runtime.clip_reid,
+                                                cfg.people.runtime.gvhmr)} == {"fp32"}
 
 
 @pytest.mark.parametrize(("overrides", "error"), [
     (["people_models.detector=ecpose"], "people_models.detector must be"),
     (["people_models.pose=rtmpose"], "people_models.pose must be"),
     (["people_models.pose=rtmpose-x", "people_models.runtime.rtmpose_x.backend=tensorrt",
-      "people_models.runtime.rtmpose_x.precision=fp16"], "explicit engine directories"),
+      "people_models.runtime.rtmpose_x.engines=[]"], "explicit engine directories"),
     (["people_models.detector=rfdetr-l", "people_models.runtime.rfdetr_l.backend=tensorrt",
       "people_models.runtime.rfdetr_l.precision=fp16", "people_models.runtime.rfdetr_l.batch_size=2",
       "people_models.runtime.rfdetr_l.engines=[tensorrt/rf-b2]"], "one engine for each batch"),
@@ -103,8 +144,8 @@ def test_person_precision_accepts_explicit_cuda_autocast(precision: str) -> None
         (["people_models.runtime.dino_detector.precision=half"], "dino_detector.precision"),
         (["people_models.runtime.vitpose.precision=32"], "vitpose.precision"),
         (["~people_models.runtime.vitpose.precision"], "vitpose.precision"),
-        (["device=cpu", "people_models.runtime.dino_detector.precision=bf16"], "DINO requires a CUDA device"),
-        (["device=cpu", "people_models.runtime.vitpose.precision=fp16"], "ViTPose requires CUDA"),
+        (["device=cpu", "people_runtime=pytorch", "people_models.runtime.dino_detector.precision=bf16"], "DINO requires a CUDA device"),
+        (["device=cpu", "people_runtime=pytorch", "people_models.runtime.vitpose.precision=fp16"], "ViTPose requires CUDA"),
     ],
 )
 def test_person_precision_rejects_invalid_configuration(overrides: list[str], error: str) -> None:
@@ -371,7 +412,7 @@ def test_pipeline_outputs_and_stage_cache_use_their_declared_roots(
         ]
     )
     relative = Path("tennis_scene/generate/integration/s42")
-    assert runtime.output_path == tmp_path / "runs" / relative / "clip.npz"
+    assert runtime.output_path == tmp_path / "runs" / relative / "people-models/rfdetr-l+rtmpose-x/clip.npz"
     # The component cache is shared across runs, so resume can find earlier artifacts.
     assert runtime.cache_directory == tmp_path / "stage-artifacts" / "tennis_scene/cache/pipeline"
 
@@ -411,13 +452,22 @@ def test_removed_detector_settings_are_rejected(prefix: str, override: str) -> N
         _runtime([prefix + override], bind_inputs=False)
 
 
-def test_default_coco_source_and_explicit_finetuned_comparison() -> None:
-    runtime = _runtime([])
+def test_custom_dino_checkpoint_requires_the_dino_detector() -> None:
+    with pytest.raises(ConfigurationError, match="people_models.detector=dino"):
+        _runtime(
+            ["people_models.dino_checkpoint=player_detection/chat-player-v1-e8-best-pr937.pth"],
+            bind_inputs=False,
+        )
+
+
+def test_explicit_dino_uses_coco_source_unless_the_checkpoint_is_overridden() -> None:
+    selector = "people_models.detector=dino"
+    runtime = _runtime([selector])
     assert runtime.people.detector == "dino"
     assert runtime.people.dino_checkpoint == (
         runtime.roots.checkpoint_root / "dino/checkpoint0029_4scale_swin.pth"
     )
-    legacy = _runtime(["people_models.dino_checkpoint=player_detection/chat-player-v1-e8-best-pr937.pth"])
+    legacy = _runtime([selector, "people_models.dino_checkpoint=player_detection/chat-player-v1-e8-best-pr937.pth"])
     assert legacy.people.dino_checkpoint == (
         legacy.roots.checkpoint_root / "player_detection/chat-player-v1-e8-best-pr937.pth"
     )
@@ -440,3 +490,78 @@ def test_ball_detection_is_used_without_refiner_assets() -> None:
 def test_retired_refiner_config_is_rejected() -> None:
     with pytest.raises(ValueError, match="ball_refiner"):
         _runtime(["+ball_refiner.path=old"])
+
+
+@pytest.mark.parametrize("suffix", ["", ".ja", ".zh-CN"])
+def test_documented_cpu_ball_only_options_compose(suffix: str) -> None:
+    root = Path(__file__).parents[3] / "src/tennis_scene/pipeline/direct_annotation"
+    options = next(
+        line.split("`")[1].split()
+        for line in (root / f"README{suffix}.md").read_text().splitlines()
+        if line.startswith("`device=cpu ")
+    )
+    runtime = _runtime(options, bind_inputs=False)
+    assert runtime.device == "cpu"
+    assert not runtime.people.runtime.uses_tensorrt
+    assert not any(runtime.enabled[name] for name in ("person_observations", "player_reconstruction", "gvhmr"))
+
+
+def test_documented_default_people_engine_examples_match_the_pipeline() -> None:
+    docs = Path(__file__).parents[3] / "src/tennis_scene/pipeline/README.md"
+    example = next(
+        yaml.safe_load(block.split("```", 1)[0])
+        for block in docs.read_text().split("```yaml")[1:]
+        if block.startswith("\npeople_models:\n  detector: rfdetr-l")
+    )
+    runtime = _runtime([], bind_inputs=False)
+    for name, model in (("rfdetr_l", runtime.people.detector_runtime), ("rtmpose_x", runtime.people.pose_runtime)):
+        settings = example["people_models"]["runtime"][name]
+        assert settings["batch_size"] == model.batch_size and settings["precision"] == model.precision
+        assert settings["engines"] == [p.relative_to(runtime.roots.checkpoint_root).as_posix() for p in model.engines]
+
+
+def test_cpu_pipeline_preflight_composes_its_frozen_pytorch_recipe(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from tests.benchmarks import pipeline_preflight
+
+    manifest = SimpleNamespace(
+        media_path=lambda camera: tmp_path / "data" / f"{camera}.mp4",
+        camera_ids=("cam0", "cam1", "cam2"),
+    )
+    monkeypatch.setattr(pipeline_preflight.ClipManifest, "load", lambda _: manifest)
+    config = pipeline_preflight.compose_config(tmp_path, tmp_path / "report", tmp_path / "clip", "cpu")
+    runtime = PipelineRuntimeConfig.from_config(config, bind_inputs=True)
+    pipeline_preflight.check_full_recipe(runtime)
+    assert runtime.people.selection == ("dino", "vitpose-h")
+    assert not runtime.people.runtime.uses_tensorrt
+
+
+def test_cpu_ball_qualification_cli_binds_a_ball_only_recipe(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import sys
+
+    from tests.benchmarks.ball_detection import detection_evidence
+
+    report = tmp_path / "report"
+    monkeypatch.setattr(sys, "argv", [
+        "detection_evidence", "--repo", str(tmp_path), "--report", str(report),
+        "--clip", str(tmp_path / "clip"), "--device", "cpu",
+    ])
+    manifest = SimpleNamespace(camera_ids=(), clip_id="test/clip")
+    seen = []
+
+    def qualify(runtime, _source, _report, **_kwargs):
+        assert not runtime.people.runtime.uses_tensorrt
+        assert not runtime.enabled["person_observations"]
+        assert not runtime.enabled["gvhmr"]
+        assert runtime.ball_detection is not None
+        seen.append(runtime.device)
+        return {"status": "fixture"}
+
+    monkeypatch.setattr(detection_evidence.ClipManifest, "load", lambda _: manifest)
+    monkeypatch.setattr(detection_evidence, "build_clip_source", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(detection_evidence, "qualify", qualify)
+    detection_evidence.main()
+    assert seen == ["cpu"]

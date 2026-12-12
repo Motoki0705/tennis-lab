@@ -172,7 +172,7 @@ def _exit_code(log: Path) -> str | None:
 @dataclass(frozen=True)
 class MatchGPUQueue:
     workspace: Path
-    extension: Path
+    extension: Path | None
     cuda_devices: str | None
 
     def run(self, stage: GPUStage, payload: dict[str, Any]) -> StageResult:
@@ -249,7 +249,9 @@ class MatchGPUQueue:
     def _new_request(
         self, stage: GPUStage, queue: Path, payload: dict[str, Any]
     ) -> dict[str, Any]:
-        variables = {"TENNIS_LAB_DINO_EXTENSION": str(self.extension)}
+        variables = {}
+        if self.extension is not None:
+            variables["TENNIS_LAB_DINO_EXTENSION"] = str(self.extension)
         if self.cuda_devices is not None:
             variables["CUDA_VISIBLE_DEVICES"] = self.cuda_devices
         return {

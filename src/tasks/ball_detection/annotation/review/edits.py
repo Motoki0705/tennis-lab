@@ -6,7 +6,7 @@ from src.tasks.base.annotation.contracts import ArtifactRef, ClipManifest
 from src.tasks.base.annotation.editing import ChangeResult, ChangeSummary
 from src.tasks.base.annotation.editing.contracts import DeltaItem
 
-from ..contracts import PredictionDocument
+from ..contracts import BallPredictions
 from .contracts import (
     BallEdits,
     BallFrame,
@@ -36,7 +36,7 @@ def apply_operations(
     edits: BallEdits,
     manifest: ClipManifest,
     policy: BallReviewPolicy,
-    predictions: PredictionDocument,
+    predictions: BallPredictions,
     saved: Catalog,
     actor: ArtifactRef,
 ) -> ChangeResult:

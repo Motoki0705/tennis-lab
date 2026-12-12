@@ -22,15 +22,20 @@ from src.utils.configuration import ConfigurationError, PathRole
 from src.utils.paths import PROJECT_ROOT
 
 
-def _compose(config_name: str, *, overrides: list[str] | None = None) -> DictConfig:
+def _compose(
+    tmp_path: Path, config_name: str, *, overrides: list[str] | None = None,
+) -> DictConfig:
     config_dir = PROJECT_ROOT / "src/tasks/ball_detection/configs"
     with initialize_config_dir(version_base="1.3", config_dir=str(config_dir)):
-        return compose(config_name=config_name, overrides=overrides or [])
+        return compose(
+            config_name=config_name,
+            overrides=[f"paths.project_root={tmp_path}", *(overrides or [])],
+        )
 
 
 @pytest.mark.parametrize("config_name", ["train", "train_meiji_mixed"])
-def test_training_defaults_to_v2_store(config_name: str) -> None:
-    config = _compose(config_name)
+def test_training_defaults_to_v2_store(tmp_path: Path, config_name: str) -> None:
+    config = _compose(tmp_path, config_name)
     validate_training(config)
     assert config.data.source == "store"
     assert config.data.data_dir == "ball_detection/ball-mix-v2"
@@ -38,8 +43,8 @@ def test_training_defaults_to_v2_store(config_name: str) -> None:
 
 
 @pytest.mark.parametrize("source", ["web", "staged", "tracknet", "youtube", "mixed_tracknet"])
-def test_removed_sources_are_rejected_before_opening_data(source: str) -> None:
-    config = _compose("train")
+def test_removed_sources_are_rejected_before_opening_data(tmp_path: Path, source: str) -> None:
+    config = _compose(tmp_path, "train")
     config.data.source = source
     with pytest.raises(ConfigurationError, match="expected 'store'"):
         validate_training(config)
@@ -48,8 +53,8 @@ def test_removed_sources_are_rejected_before_opening_data(source: str) -> None:
 
 
 @pytest.mark.parametrize("section, key", [("data", "t_max"), ("training", "staged")])
-def test_variable_length_training_settings_are_rejected(section: str, key: str) -> None:
-    config = _compose("train")
+def test_variable_length_training_settings_are_rejected(tmp_path: Path, section: str, key: str) -> None:
+    config = _compose(tmp_path, "train")
     with open_dict(config):
         config[section][key] = 8 if key == "t_max" else {}
     with pytest.raises(ConfigurationError):
@@ -59,8 +64,8 @@ def test_variable_length_training_settings_are_rejected(section: str, key: str) 
 @pytest.mark.parametrize(
     "mutation", ["unknown_model", "missing_model", "wrong_type", "run_typo"]
 )
-def test_training_rejects_invalid_exact_configuration(mutation: str) -> None:
-    config = _compose("train")
+def test_training_rejects_invalid_exact_configuration(tmp_path: Path, mutation: str) -> None:
+    config = _compose(tmp_path, "train")
     with open_dict(config):
         if mutation == "unknown_model":
             config.model["num_frmaes"] = 8
@@ -75,8 +80,8 @@ def test_training_rejects_invalid_exact_configuration(mutation: str) -> None:
         validate_training(config)
 
 
-def test_eval_rejects_missing_required_field() -> None:
-    config = _compose("eval")
+def test_eval_rejects_missing_required_field(tmp_path: Path) -> None:
+    config = _compose(tmp_path, "eval")
     with open_dict(config):
         del config.evaluation.max_batches_per_split
 
@@ -84,8 +89,8 @@ def test_eval_rejects_missing_required_field() -> None:
         validate_eval(config)
 
 
-def test_training_rejects_conflicting_checkpoint_inputs() -> None:
-    config = _compose("train")
+def test_training_rejects_conflicting_checkpoint_inputs(tmp_path: Path) -> None:
+    config = _compose(tmp_path, "train")
     config.run.resume = "resume.ckpt"
     config.run.init_weights = "init.ckpt"
 
@@ -107,12 +112,14 @@ def test_training_rejects_conflicting_checkpoint_inputs() -> None:
         ("training.validation_candidates.radius_source_px", 4.0),
     ],
 )
-def test_training_rejects_policy_that_loses_epoch_candidates(key: str, value: object) -> None:
+def test_training_rejects_policy_that_loses_epoch_candidates(
+    tmp_path: Path, key: str, value: object,
+) -> None:
     from src.tasks.ball_detection.training.convnext_heatmap.runner import (
         BallDetectionTrainingRunner,
     )
 
-    config = _compose("train")
+    config = _compose(tmp_path, "train")
     OmegaConf.update(config, key, value)
     with pytest.raises(ConfigurationError):
         validate_training(config)
@@ -120,8 +127,8 @@ def test_training_rejects_policy_that_loses_epoch_candidates(key: str, value: ob
         BallDetectionTrainingRunner().validate_runtime_config(config)
 
 
-def test_training_does_not_default_missing_candidate_settings() -> None:
-    config = _compose("train")
+def test_training_does_not_default_missing_candidate_settings(tmp_path: Path) -> None:
+    config = _compose(tmp_path, "train")
     with open_dict(config):
         del config.training.validation_candidates
     with pytest.raises(ConfigurationError, match="validation_candidates"):
@@ -134,11 +141,11 @@ def test_training_does_not_default_missing_candidate_settings() -> None:
      ("train_meiji_mixed", [])],
 )
 def test_all_training_profiles_keep_every_epoch_with_the_same_candidate_metric(
-    name: str, overrides: list[str],
+    tmp_path: Path, name: str, overrides: list[str],
 ) -> None:
     from src.tasks.ball_detection.configuration import validate_epoch_candidate_policy
 
-    config = _compose(name, overrides=overrides)
+    config = _compose(tmp_path, name, overrides=overrides)
     validate_epoch_candidate_policy(config)
     assert config.training.checkpoint.save_top_k == -1
     assert config.training.checkpoint.mode == "max"
@@ -147,15 +154,15 @@ def test_all_training_profiles_keep_every_epoch_with_the_same_candidate_metric(
     )
 
 
-def test_derived_output_rejects_parent_escape() -> None:
-    paths = BallRuntimePaths.from_config(_compose("train"))
+def test_derived_output_rejects_parent_escape(tmp_path: Path) -> None:
+    paths = BallRuntimePaths.from_config(_compose(tmp_path, "train"))
 
     with pytest.raises(ConfigurationError):
         paths.output("../escape")
 
 
-def test_visualization_rejects_absolute_clip_path() -> None:
-    config = _compose("visualize")
+def test_visualization_rejects_absolute_clip_path(tmp_path: Path) -> None:
+    config = _compose(tmp_path, "visualize")
     config.visualization.store_dir = "/tmp/clip"
 
     with pytest.raises(ConfigurationError):
@@ -166,13 +173,10 @@ def test_visualization_rejects_absolute_clip_path() -> None:
 def test_training_resolves_initial_weights_from_declared_root(
     tmp_path: Path, initialize_from_run: bool,
 ) -> None:
-    overrides = [
-        f"paths.project_root={tmp_path}",
-        f"paths.artifact_root={tmp_path / 'previous-runs'}",
-    ]
+    overrides = [f"paths.artifact_root={tmp_path / 'previous-runs'}"]
     if initialize_from_run:
         overrides.append("run.init_weights={role:artifact,path:ball_detection/train/previous/checkpoints/last.ckpt}")
-    config = _compose("train", overrides=overrides)
+    config = _compose(tmp_path, "train", overrides=overrides)
     validate_training(config)
     paths = BallRuntimePaths.from_config(config)
     run = BaseRunConfig.from_mapping(config.run, resolver=paths.resolver)
@@ -184,7 +188,7 @@ def test_training_resolves_initial_weights_from_declared_root(
 
 @pytest.mark.parametrize("name", ["eval", "visualize", "evaluate_manifest"])
 def test_historical_checkpoint_inputs_preserve_the_independent_backbone_root(tmp_path: Path, name: str) -> None:
-    config = _compose(name, overrides=[f"paths.project_root={tmp_path}", f"paths.artifact_root={tmp_path / 'previous-runs'}"])
+    config = _compose(tmp_path, name, overrides=[f"paths.artifact_root={tmp_path / 'previous-runs'}"])
     paths = BallRuntimePaths.from_config(config)
     assert paths.resolver.roots.checkpoint_root == tmp_path / "ckpt"
     if name == "evaluate_manifest":
@@ -201,15 +205,15 @@ def test_historical_checkpoint_inputs_preserve_the_independent_backbone_root(tmp
 
 
 @pytest.mark.parametrize("name", ["stunet", "dinov3_rope"])
-def test_retired_models_are_rejected(name: str) -> None:
-    config = _compose("train")
+def test_retired_models_are_rejected(tmp_path: Path, name: str) -> None:
+    config = _compose(tmp_path, "train")
     config.model.name = name
     with pytest.raises(ConfigurationError, match="unsupported heatmap model"):
         validate_training(config)
 
 
-def test_rgb_model_input_is_rejected() -> None:
-    config = _compose("train")
+def test_rgb_model_input_is_rejected(tmp_path: Path) -> None:
+    config = _compose(tmp_path, "train")
     config.model.input_mode = "rgb"
     with pytest.raises(ConfigurationError, match="RGB model inputs were removed"):
         validate_training(config)

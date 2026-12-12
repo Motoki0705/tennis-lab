@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import replace
 
 from src.tennis_scene.analytics.facts.contracts import FactKind
@@ -11,6 +11,7 @@ from src.tennis_scene.analytics.facts.outcomes import SEQUENCE_POINTS
 from src.tennis_scene.analytics.facts.statistics_reading import StatisticsReading
 from src.tennis_scene.analytics.metrics import ScoreRateOutcome
 from src.tennis_scene.analytics.statistics_attribution import Row, Tables, group_rows
+from src.tennis_scene.analytics.statistics_estimates import EstimatedInput
 from src.tennis_scene.analytics.statistics_inputs import CanonicalPoint
 from src.tennis_scene.analytics.statistics_score_candidates import (
     RateUnit,
@@ -116,6 +117,7 @@ class SequenceRatePopulation:
     def __init__(
         self, tables: Tables, points: tuple[CanonicalPoint, ...], rules: ScoringRules,
         *, clip_subset: frozenset[int] | None = None,
+        inactive_contacts: Mapping[tuple[int, str], EstimatedInput] | None = None,
     ):
         self.points = (
             points if clip_subset is None
@@ -125,6 +127,26 @@ class SequenceRatePopulation:
         self.rules = rules
         transitions = tables["match_sequence_transitions"]
         self.options = {row["id"]: row for row in tables["match_sequence_options"]}
+        # Sequence edges refer to the release event IDs, not database event IDs.
+        # Keep the persisted projection intact for strict reads and evidence checks.
+        self.omitted: dict[int, list[EstimatedInput]] = defaultdict(list)
+        self.removed_numbers: dict[int, set[int]] = {}
+        if inactive_contacts:
+            for key, option in self.options.items():
+                evidence = option["evidence"]
+                active = []
+                for delivery in evidence.get("serves", ()):
+                    source = delivery["attempt"]["source_event_id"]
+                    interval = inactive_contacts.get((option["clip_id"], source))
+                    if interval is None:
+                        active.append(delivery)
+                    else:
+                        self.omitted[key].append(interval)
+                if key in self.omitted:
+                    self.options[key] = {**option, "evidence": {**evidence, "serves": active}}
+                    self.removed_numbers[key] = {
+                        row["attempt"]["serve_number"] for row in evidence["serves"]
+                    } - {row["attempt"]["serve_number"] for row in active}
         self.by_choice = {
             option["option_index"]: rows
             for option_id, rows in group_rows(transitions, "option_id").items()
@@ -196,10 +218,13 @@ class SequenceRatePopulation:
                     for path in game_edges.values() for step in path
                 ):
                     continue
-                yield (
-                    point,
-                    self._unit(point, edges, metric, subject_type, subject_id, game, game_edges),
-                )
+                unit = self._unit(point, edges, metric, subject_type, subject_id, game, game_edges)
+                if game and self.omitted:
+                    unit = replace(unit, estimates=tuple(
+                        item for path in game_edges.values() for edge in path
+                        for item in self.omitted.get(edge["option_id"], ())
+                    ))
+                yield point, unit
 
     def _point_edges(self, projection: Row) -> list[Row]:
         return [
@@ -220,16 +245,13 @@ class SequenceRatePopulation:
             if point.id is None:
                 yield point, RateUnit(None, hold_reason=point.reason)
             else:
-                yield (
-                    point,
-                    self._service_unit(
-                        point,
-                        self._point_edges(point.sequence),
-                        metric,
-                        subject_type,
-                        subject,
-                    ),
-                )
+                edges = self._point_edges(point.sequence)
+                unit = self._service_unit(point, edges, metric, subject_type, subject)
+                if self.omitted:
+                    unit = replace(unit, estimates=tuple(
+                        item for edge in edges for item in self.omitted.get(edge["option_id"], ())
+                    ))
+                yield point, unit
 
     def _service_unit(
         self,
@@ -246,6 +268,17 @@ class SequenceRatePopulation:
         incomplete: set[ScoreRateOutcome] = set()
         role_observed = False
         for edge in edges:
+            option_id = edge["option_id"]
+            serves = self.options[option_id]["evidence"]["serves"]
+            if option_id in self.omitted and (
+                not serves
+                or (metric in ("serve.first_in_rate", "serve.first_point_win_rate")
+                    and 1 in self.removed_numbers[option_id])
+                or (metric == "serve.second_point_win_rate" and 2 in self.removed_numbers[option_id])
+            ):
+                outcomes.add("outside")
+                role_observed = True
+                continue
             facts = edge["facts"]
             member = _service_membership(
                 point, facts, subject_type, subject, returning=returning
@@ -260,11 +293,7 @@ class SequenceRatePopulation:
                 if (facts["winner_team"] == facts["server_team"]) != returning
                 else "lost"
             )
-            candidate = _service_outcomes(
-                metric,
-                outcome,
-                self.options[edge["option_id"]]["evidence"]["serves"],
-            )
+            candidate = _service_outcomes(metric, outcome, serves)
             if not candidate:
                 incomplete.update(("outside", outcome))
                 if metric == "serve.first_in_rate":

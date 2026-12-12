@@ -1,0 +1,72 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "cde1c5af557fb743bb62b0ba1e32546100f12c6917762f02cfdec1451d45a74f",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/4437"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "e13d02ec4a244cd78bfc2ccd87420b8f",
+          "instruction": "Execute parent.review-request",
+          "operation": "review",
+          "summary": "parent.review-request",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/4437, https://github.com/Motoki0705/tennis-lab/pull/4537"
+        }
+      ],
+      "reason": "#4445 の受入条件ごとに、ワーカー報告・PR本文・E: 上の実データを親が照合した。正式レビューに渡す。\n\n- 条件1（形式と禁止項目）: E: の `data/ball_detection/{web,tracknet,meiji}[local path]` に `clips.jsonl`・`splits.json`・`hashes.json`・`shards/`・出自別の注釈がある。親が3つの `clips.jsonl` のキーを列挙し、版名・schemaの版・`target_semantics`・教師mask・重みのキーがないことを確認した。Webの注釈にあるframeごとの `is_target` は、#4439 の設計どおり「注釈依頼の対象範囲」という事実で、教師の採点可否ではない。\n- 条件3（全frameの照合）: ワーカーは 1,800 clip・1,065,949 frame で差分0を報告した。親も旧store `ball-mix-v2-existing500-720p-20261018` と新しいWeb datasetを、無作為に選んだ10 clip（frame計約6,000）で独立に照合した。frame数・PTS・注釈範囲・画像のbyte位置・点の座標（`null` の位置も含む）・split が全件一致し、画像シャードのinode共有も確認した。\n- 条件4（元注釈）・条件5（4cam）・条件6（digest）・条件7（容量）: PR本文に件数・ハッシュ一致・登録の記録がある（Web 1,534/1,534、TrackNet 95/95、Meiji 3cam 171/171。4cam 184,912 frame、範囲外の座標4,144件・画面外の申告487件。6,432ファイルのSHA-256一致。追加の容量は27.05 GBで、うち26.59 GBが4camのJPEG）。\n- 条件8（テスト）: 追加19件・push前の規約テスト281件・ruff・mypyが合格。全体CIはPR run 48994302757 とmain run 48995989658 で失敗・エラー217件が一致し、PR固有の失敗は0件。親もJUnitを取得して独立に照合し、11シャードで失敗・エラーのnode IDと区分の集合が一致（JUnit上216件、片側だけ0件）することを確認した。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "5fca71745f054c4394bff2e99b6b670e",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.review-request; artifact=operation judgement; content_sha256=580bcc2018c93e60188eb27fe2b45c074d7362a3dff78591f9b77800406e2f89; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "6b1f67f550ff4296af3764b3c25a919e",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "78544040951d4abb8475b59ec4eab80a",
+      "delegation": null,
+      "issue": null,
+      "parent": 4437,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": "91461805de354a56ab43a29c9606f880"
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-12T17:19:08.006041+00:00"
+      },
+      "recorded_at": "2026-12-12T17:19:08.006063+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {
+      "posix": 1
+    },
+    "replacements": 1,
+    "version": 2
+  }
+}

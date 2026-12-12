@@ -9,8 +9,30 @@ from typing import Any
 
 from src.tennis_scene.pipeline.runtime.model_assets import file_identity
 from src.utils.device import resolve_device
-from src.utils.models.tensorrt_artifacts import EngineBundle, TensorSpec
+from src.utils.models.tensorrt_artifacts import (
+    EXPORT_MANIFEST,
+    EngineBundle,
+    ExportManifest,
+    TensorSpec,
+)
 from src.utils.models.tensorrt_runtime import engine_environment, tensorrt_module
+
+
+def engine_rebuild_hint(root: Path) -> str:
+    return (
+        f"Move any existing bundle at {root} aside and run "
+        "`.venv/bin/python -m src.tennis_scene.scripts.tensorrt prepare` to rebuild the scene defaults. "
+        "For a custom bundle, use the export and build commands in src/tennis_scene/pipeline/README.md."
+    )
+
+
+def read_engine_export(root: Path) -> ExportManifest:
+    """Read bindings used to select explicit fixed-shape engines."""
+    try:
+        manifest: ExportManifest = ExportManifest.model_validate_json((root / EXPORT_MANIFEST).read_bytes())
+    except FileNotFoundError as error:
+        raise FileNotFoundError(f"{error}. {engine_rebuild_hint(root)}") from error
+    return manifest
 
 
 @dataclass(frozen=True)
@@ -23,16 +45,21 @@ class TensorRTModel:
     batch_multiplier: int = 1
     fixed_batch: bool = False
 
-    def bind(self, root: Path, *, device: str, batch_size: int, require_environment: bool = True) -> EngineBundle:
+    def bind(self, root: Path, *, device: str, batch_size: int, require_environment: bool = False) -> EngineBundle:
+        """Bind on-disk artifacts without requiring a CUDA context for identity construction."""
         def digest(path: Path) -> str:
             return str(file_identity(path)["sha256"])
 
-        bundle = EngineBundle.read(root, digest=digest).for_model(
-            model=self.model,
-            settings=self.settings,
+        try:
+            bundle = EngineBundle.read(root, digest=digest)
+        except FileNotFoundError as error:
+            raise FileNotFoundError(f"{error}. {engine_rebuild_hint(root)}") from error
+        except ValueError as error:
+            raise ValueError(f"{error}. {engine_rebuild_hint(root)}") from error
+        bundle = bundle.for_model(
+            model=self.model, settings=self.settings,
             sources={name: digest(path) for name, path in self.assets.items()},
-            inputs=self.inputs,
-            outputs=self.outputs,
+            inputs=self.inputs, outputs=self.outputs,
         )
         for name, profile in bundle.engine.profiles.items():
             if not self.fixed_batch:
@@ -41,9 +68,11 @@ class TensorRTModel:
                 (self.batch_multiplier * batch_size, *profile.optimum[1:]), tensor=name
             )
         if require_environment:
-            bundle.require_environment(
-                engine_environment(resolve_device(device), tensorrt_module())
-            )
+            current = engine_environment(resolve_device(device), tensorrt_module())
+            try:
+                bundle.require_environment(current)
+            except ValueError as error:
+                raise ValueError(f"{error}. {engine_rebuild_hint(root)}") from error
         return bundle
 
 

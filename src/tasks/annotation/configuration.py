@@ -7,6 +7,9 @@ from typing import Annotated, Literal
 
 from pydantic import Field
 
+from src.tasks.ball_detection.annotation.contracts import (
+    read_settings as read_ball_settings,
+)
 from src.tasks.ball_detection.annotation.video.agent.contracts import (
     DEFAULT_POLICY,
     AnnotationPolicy,
@@ -210,22 +213,18 @@ def configure(layout: AnnotationLayout, data: Configuration) -> ArtifactRef:
     validate_inputs(layout, plan)
     read_document(layout, plan.selection, ScreeningPolicy)
     preparation = read_document(layout, plan.preparation, PreparationConfig)
-    if preparation.retained_media == "jpeg_q90":
-        from src.tasks.ball_detection.annotation.contracts import read_inference
-        from src.tasks.ball_detection.generate_dataset.frame_store.publishing.contracts import (
-            BallPublicationPolicy,
-        )
-
-        if any(task.task != "ball" for task in plan.tasks):
-            raise ValueError(
-                "JPEG-only annotation currently requires a ball-only campaign"
+    jpeg = preparation.retained_media == "jpeg_q90"
+    for task in plan.tasks:
+        if task.task != "ball":
+            if jpeg:
+                raise ValueError("JPEG-only annotation currently requires a ball-only campaign")
+            continue
+        read_ball_settings(layout, task.model, task.inference, jpeg=jpeg)
+        if jpeg:
+            from src.tasks.ball_detection.generate_dataset.frame_store.publishing.contracts import (
+                BallPublicationPolicy,
             )
-        for task in plan.tasks:
-            inference = read_inference(layout, task.inference)
-            if inference.decode != "opencv_jpeg_rgb24_native":
-                raise ValueError(
-                    "JPEG preparation requires the explicit JPEG inference decoder"
-                )
+
             for product in task.products:
                 policy = read_document(
                     layout, product.generation_policy, BallPublicationPolicy
@@ -248,8 +247,6 @@ def configure(layout: AnnotationLayout, data: Configuration) -> ArtifactRef:
 
         require_supported(plan)
         required.update(("review", "publish_ball"))
-        if plan.tasks[0].learning is not None:
-            required.update(("train_ball", "evaluate_ball"))
     scope = _scope(layout, plan, data.budget)
     validate_runtime(layout, data.runtime, plan, scope.roots)
     declared = {stage.stage: stage for stage in plan.resources.stages}
@@ -261,8 +258,6 @@ def configure(layout: AnnotationLayout, data: Configuration) -> ArtifactRef:
             )
         if stage == "infer_player" and declared[stage].kind != "gpu":
             raise ValueError("infer_player requires an explicit shared GPU reservation")
-        if stage in {"train_ball", "evaluate_ball"} and declared[stage].kind != "gpu":
-            raise ValueError("learning stages require explicit shared GPU reservations")
     for cost in data.runtime.costs:
         if (
             cost.pss_bytes > scope.limits.total_pss_bytes

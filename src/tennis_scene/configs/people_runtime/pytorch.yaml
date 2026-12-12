@@ -1,0 +1,23 @@
+# @package people_models.runtime
+rfdetr_l:
+  precision: fp32
+  backend: pytorch
+  engines: []
+rtmpose_x:
+  precision: fp32
+  backend: pytorch
+  engines: []
+hmr2:
+  precision: fp32
+  backend: pytorch
+  engines: []
+clip_reid:
+  batch_size: 64
+  precision: fp32
+  backend: pytorch
+  engines: []
+gvhmr:
+  batch_size: 1
+  precision: fp32
+  backend: pytorch
+  engines: []

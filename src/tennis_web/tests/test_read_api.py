@@ -1241,22 +1241,30 @@ def test_read_api_rejects_a_saved_generation_after_geometry_changes(
     fixture = make_ingest_fixture(tmp_path)
     owner, match_id = _ingest_match(postgres_db, fixture, capsys)
     shots = _persist_observations(postgres_db, owner, fixture.manifest_sha256)
-    generation = generate_statistics(
-        postgres_db,
-        match_context_id=match_id,
-        owner_team_id=owner,
-        manifest_sha256=fixture.manifest_sha256,
-        mode=mode,
-        input_sources=dict(InputPolicy.for_mode("gt").sources)
-        if mode == "hybrid"
-        else None,
-    )
+
+    def generate(*, best: bool = False) -> dict[str, Any]:
+        report: dict[str, Any] = generate_statistics(
+            postgres_db, match_context_id=match_id, owner_team_id=owner,
+            manifest_sha256=fixture.manifest_sha256, mode=mode, best_estimate=best,
+            input_sources=dict(InputPolicy.for_mode("gt").sources) if mode == "hybrid" else None,
+        )
+        return report
+
+    generation = generate()
     snapshot_id = generation["metric_snapshots"][0]["id"]
     route = f"/v0/matches/m-{match_id}"
     with web_client(postgres_db) as (client, schema):
         approve_for_matches(client, postgres_db, schema, [match_id])
         current = client.get(route).raise_for_status().json()
         assert current["metricsStatus"] == "current"
+        assert current["source"]["generation"] == generation["generation"]
+        best = generate(best=True)
+        assert best["generation"] != generation["generation"]
+        assert best["metric_snapshots"][0]["id"] > generation["metric_snapshots"][-1]["id"]
+        assert client.get(route).raise_for_status().json()["source"] == current["source"]
+        [published] = client.get("/v0/matches").raise_for_status().json()
+        assert published["metricsStatus"] == "current"
+        assert published["source"]["generation"] == generation["generation"]
         with client.app.state.engine.connect() as reader:
             match = dict(
                 reader.execute(select(MatchContext).where(MatchContext.id == match_id))

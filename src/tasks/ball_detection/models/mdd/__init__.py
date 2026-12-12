@@ -1,22 +1,12 @@
-from .config import (
-    MDDHeatmapConfig,
-    MDDHeatmapHybridConfig,
-    MDDHybridConfig,
-    MDDMHCQueryConfig,
-    MDDPoseConfig,
-    MDDPretrainConfig,
-    MDDTemporalQueryConfig,
-)
-from .detectors import (
-    DeepMDDQueryDetector,
-    MDDDPTDetector,
-    MDDPoseDetector,
-    MDDQueryDetector,
-)
-from .hybrid import DeepMDDHeatmapHybridDetector, DeepMDDHybridDetector, MDDHybridOutput
+from .config import MDDHeatmapConfig, MDDMHCQueryConfig, MDDTemporalQueryConfig
+from .detectors import DeepMDDQueryDetector, MDDDPTDetector
 from .mhc_query import DeepMDDMHCQueryDetector
 
-__all__ = ["MDDPoseConfig", "MDDPretrainConfig", "MDDPoseDetector", "MDDQueryDetector", "MDDDPTDetector", "DeepMDDQueryDetector",
-           "MDDHybridConfig", "MDDHybridOutput", "DeepMDDHybridDetector",
-           "MDDHeatmapConfig", "MDDHeatmapHybridConfig", "DeepMDDHeatmapHybridDetector", "MDDTemporalQueryConfig",
-           "MDDMHCQueryConfig", "DeepMDDMHCQueryDetector"]
+__all__ = [
+    "MDDDPTDetector",
+    "DeepMDDQueryDetector",
+    "DeepMDDMHCQueryDetector",
+    "MDDHeatmapConfig",
+    "MDDTemporalQueryConfig",
+    "MDDMHCQueryConfig",
+]

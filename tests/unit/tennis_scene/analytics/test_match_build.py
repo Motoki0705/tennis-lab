@@ -111,6 +111,7 @@ def calls(match: MatchLayout, monkeypatch: pytest.MonkeyPatch) -> list[str]:
             assert "--fact-policy" not in args
             receipt = {
                 "mode": mode,
+                "estimation_mode": "best_estimate" if "--best-estimate" in args else "strict",
                 "clip_count": 3,
                 "fact_policy_sha256": None,
                 "statistics_version": "fixture",
@@ -479,6 +480,13 @@ def test_annotation_only_requires_an_explicit_policy_and_does_not_use_reviewed_s
     assert report["mode"] == "annotated_sequence"
     assert report["outcome_gt_policy"] is None
     assert report["fact_policy_selection"] == "strict"
+    assert analytics_main([
+        "match-build", "run", str(match.root), "--mode", mode, "--output", str(output),
+        "--database", "cleanup", "--best-estimate",
+    ]) == 0
+    best = json.loads((output / "annotated_sequence_best_estimate" / "statistics.json").read_bytes())
+    assert best["estimation_mode"] == best["fact_policy_selection"] == "best_estimate"
+    assert json.loads((folder / "statistics.json").read_bytes()) == report
     assert not (output / "reviewed_sequence").exists()
     assert "positioning" not in calls
 

@@ -396,13 +396,17 @@ def prepare_scene(
         "published-sample",
         [python, "-m", "src.utils.sample_dataset", "--data-root", str(repo / "data")],
     )
+    log.run(
+        "tensorrt-engines",
+        [python, "-B", "-m", "src.tennis_scene.scripts.tensorrt", "prepare"],
+    )
     preflight = log.run(
         "preflight", _preflight_command(repo), environment=_extension_environment(build)
     )
     environment_file = repo / SCENE_ENV
     write_text_atomic(environment_file, _render_scene_env(build))
     print(
-        f"Scene preparation complete. Preflight status=ok (log {preflight}). GPU inference was not run.\n"
+        f"Scene preparation complete. Preflight status=ok (log {preflight}). Scene reconstruction was not run.\n"
         f"In a new shell: source {shlex.quote(str(environment_file))}",
         flush=True,
     )

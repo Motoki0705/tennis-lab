@@ -1,21 +1,18 @@
-from dataclasses import asdict, replace
+from dataclasses import replace
 
 import pytest
 import torch
 
-from src.tasks.ball_detection.models.mdd import MDDHeatmapConfig
 from src.tasks.ball_detection.models.mdd.cnn_encoder import DeepMDDEncoder
 from tests.unit.tasks.ball_detection.models.mdd.test_cnn import small_config
 
 
-@pytest.mark.parametrize("variant", ["residual", "convnext_v2", "fasternet"])
-@pytest.mark.parametrize("mixing", ["dense3d", "factorized"])
 @pytest.mark.parametrize("chunk_size", [1, 3, 8, 20])
 @pytest.mark.parametrize("checkpointing", [False, True])
-def test_chunk_halos_preserve_every_feature_and_input_parameter_gradients(variant: str, mixing: str, chunk_size: int, checkpointing: bool) -> None:
+def test_chunk_halos_preserve_every_feature_and_input_parameter_gradients(chunk_size: int, checkpointing: bool) -> None:
     torch.set_num_threads(1)
     torch.manual_seed(43)
-    config = MDDHeatmapConfig(**dict(asdict(small_config()), input_channels=5, encoder_variant=variant, temporal_mixing=mixing), frames=9, frame_chunk_size=None)
+    config = replace(small_config(), frames=9, frame_chunk_size=None)
     full = DeepMDDEncoder(config)
     chunked = DeepMDDEncoder(replace(config, frame_chunk_size=chunk_size, activation_checkpointing=checkpointing))
     chunked.load_state_dict(full.state_dict(), strict=True)
@@ -34,13 +31,12 @@ def test_chunk_halos_preserve_every_feature_and_input_parameter_gradients(varian
 
 def test_checkpointing_recomputes_spatial_stages_in_reverse_order() -> None:
     torch.set_num_threads(1)
-    # Exercise the legacy configuration, which has no frame splitting.
     encoder = DeepMDDEncoder(replace(small_config(), activation_checkpointing=True))
     recomputed: list[int] = []
     handles = [stage.register_forward_pre_hook(lambda _stage, _inputs, index=index: recomputed.append(index))
                for index, stage in enumerate(encoder.stages)]
     try:
-        features = encoder(torch.randn(1, 2, 9, 33, 49, requires_grad=True))
+        features = encoder(torch.randn(1, 5, 9, 33, 49, requires_grad=True))
         loss = sum(level.square().mean() for level in features)
         recomputed.clear()
         loss.backward()
@@ -51,13 +47,10 @@ def test_checkpointing_recomputes_spatial_stages_in_reverse_order() -> None:
     assert recomputed == list(reversed(range(len(encoder.stages))))
 
 
-@pytest.mark.parametrize("variant", ["residual", "convnext_v2", "fasternet"])
-@pytest.mark.parametrize("mixing", ["dense3d", "factorized"])
 @pytest.mark.parametrize("chunk_size", [None, 3])
-def test_encoder_checkpointing_reduces_forward_saved_tensor_bytes(variant: str, mixing: str, chunk_size: int | None) -> None:
+def test_encoder_checkpointing_reduces_forward_saved_tensor_bytes(chunk_size: int | None) -> None:
     torch.set_num_threads(1)
-    config = MDDHeatmapConfig(**dict(asdict(small_config()), input_channels=5,
-        encoder_variant=variant, temporal_mixing=mixing), frames=9, frame_chunk_size=chunk_size)
+    config = replace(small_config(), frames=9, frame_chunk_size=chunk_size)
     x = torch.randn(1, 5, 9, 33, 49, requires_grad=True)
     saved_bytes: list[int] = []
 

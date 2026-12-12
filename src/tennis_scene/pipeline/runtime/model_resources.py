@@ -31,21 +31,25 @@ from src.tennis_scene.pipeline.runtime.model_assets import (
 )
 from src.tennis_scene.pipeline.runtime.tensorrt_assets import (
     TensorRTModel,
+    read_engine_export,
     tensorrt_identity,
 )
 from src.utils.io import json_value
 from src.utils.models.loading.dinov3 import dinov3_source_assets
-from src.utils.models.tensorrt_artifacts import (
-    EXPORT_MANIFEST,
-    EngineBundle,
-    ExportManifest,
-    TensorSpec,
-)
+from src.utils.models.tensorrt_artifacts import EngineBundle, TensorSpec
 
 
 def require_people_checkpoint(model: str, path: Path) -> None:
     pin = PEOPLE_MODEL_CHECKPOINTS[model]
-    if file_identity(path)["sha256"] != pin.sha256:
+    try:
+        digest = file_identity(path)["sha256"]
+    except FileNotFoundError as error:
+        raise FileNotFoundError(
+            f"{model} checkpoint is missing: {path}. Obtain it from {pin.source_url} "
+            "using src/submodules/README.md, then run "
+            "`.venv/bin/python -m src.tennis_scene.scripts.tensorrt prepare` for the default TensorRT engines."
+        ) from error
+    if digest != pin.sha256:
         raise ValueError(f"{model} checkpoint SHA-256 mismatch for {path}; expected {pin.sha256} from {pin.source_url}")
 
 
@@ -80,7 +84,7 @@ def rfdetr_model(config: PeopleModelConfig) -> ModelSpec[RFDetrPersonDetector]:
     bundles: dict[int, EngineBundle] = {}
     if runtime.engines:
         for root in runtime.engines:
-            export = ExportManifest.model_validate_json((root / EXPORT_MANIFEST).read_bytes())
+            export = read_engine_export(root)
             if "input" not in export.inputs:
                 raise ValueError(f"RF-DETR-L TensorRT export requires the input binding: {root}")
             batch = export.inputs["input"].shape[0]

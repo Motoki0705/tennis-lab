@@ -68,7 +68,7 @@ def _bootstrap(repo: Path, *args: str, path: str | None = None) -> subprocess.Co
 @pytest.mark.parametrize(("profile", "groups"), [
     ("dev-cpu", "--no-group gpu --group cpu"),
     ("dev-gpu", "--no-group cpu --group gpu"),
-    ("scene", "--no-group cpu --group gpu"),
+    ("scene", "--no-group cpu --group gpu --extra rfdetr --extra tensorrt"),
 ])
 def test_bootstrap_syncs_once_then_uses_venv_and_saved_profile(
     bootstrap_checkout: Path, profile: str, groups: str,

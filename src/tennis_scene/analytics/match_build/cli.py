@@ -33,6 +33,7 @@ def add_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) 
     add_review_port_argument(run)
     policy = run.add_mutually_exclusive_group()
     policy.add_argument("--strict", action="store_true")
+    policy.add_argument("--best-estimate", action="store_true")
     policy.add_argument("--fact-policy", dest="build_fact_policy", type=Path)
     policy.add_argument("--derive-fact-policy", action="store_true")
     web = sub.add_parser(
@@ -59,6 +60,8 @@ def _policy(args: argparse.Namespace) -> PolicyChoice | None:
 
     if args.strict:
         return PolicyChoice("strict")
+    if args.best_estimate:
+        return PolicyChoice("best_estimate")
     if args.derive_fact_policy:
         return PolicyChoice("derive")
     return (

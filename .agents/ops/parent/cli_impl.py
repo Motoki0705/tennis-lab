@@ -327,7 +327,13 @@ def parser() -> argparse.ArgumentParser:
     result = commands.add_parser("verify-result")
     result.add_argument("--child", type=int, required=True, help=WORK_ITEM_HELP)
     result.add_argument("--evidence-file", required=True)
-    result.add_argument("--pr", type=int, help="検証証拠に対応するPRを指定する")
+    result_target = result.add_mutually_exclusive_group()
+    result_target.add_argument("--pr", type=int, help="検証証拠に対応するPRを指定する")
+    result_target.add_argument(
+        "--record-url",
+        action="append",
+        help="PRを持たない子の成果として親が照合したコメントURL。複数指定できる",
+    )
     policy = commands.add_parser("configure-delegation")
     policy.add_argument(
         "--max-parallel-children", required=True, help="all or a positive integer"
@@ -1598,6 +1604,15 @@ def _main(args: argparse.Namespace, scope: guidance.Scope, attempt: command_atte
                     args.dispatcher_state_dir,
                     number(args.child),
                     read_text(args.evidence_file),
+                )
+            elif command == "verify-result" and args.record_url:
+                from .result_records import record as record_without_pr
+
+                result = record_without_pr(
+                    session,
+                    number(args.child),
+                    read_text(args.evidence_file),
+                    args.record_url,
                 )
             elif command == "verify-result":
                 result = session.record_result(

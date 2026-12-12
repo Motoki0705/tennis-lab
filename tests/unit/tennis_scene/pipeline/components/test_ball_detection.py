@@ -259,7 +259,7 @@ def test_x3d_windows_keep_native_rgb_and_reset_mdd_per_window(tmp_path: Path, mo
 
         def predict(self, images: torch.Tensor, *, candidate_config: BallCandidateConfig) -> BallPrediction:
             assert images.dtype == torch.uint8
-            features = RGBToRGBMDD()(images)
+            features = RGBToRGBMDD(frames=self.configured_frames)(images)
             assert features[:, 3:, 0].count_nonzero() == 0
             assert (features[:, 3:, 1] > 0).all()
             torch.testing.assert_close(features[:, :3], images.float().transpose(1, 2) / 255)

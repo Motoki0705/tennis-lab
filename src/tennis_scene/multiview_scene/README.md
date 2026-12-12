@@ -39,7 +39,8 @@ args=(
 
 `prepare` はCPUで全クリップの入力とcropを確認します。GPUの `run` は共有training queueへ登録します。
 `--clip match_001/clip_000 --clip match_001/clip_020` で対象を絞れます。GPUのモデル設定は
-指定した当初のバッチ実行記録に従います。出力は `--output/<video_id>/<clip_name>/` のclip storeで、
+指定した当初のバッチ実行記録に従います。`engine_path_root` のある設定はその指定を使い、
+従来の保存設定は `paths.artifact_root` から相対エンジンパスを解決します。出力は `--output/<video_id>/<clip_name>/` のclip storeで、
 `exports/<scene_assembly ID>/scene.npz` にそのclipのSceneResultを保存します。
 
 完了表は `run` が保存します。既存のSceneResultから表を再集計するときは、同じ出力先を指定してCPUで実行します。

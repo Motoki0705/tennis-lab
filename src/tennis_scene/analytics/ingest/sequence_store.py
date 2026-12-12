@@ -371,6 +371,9 @@ def persist_annotated_sequence(
     )
     pins = {
         **observed.pins,
+        "inactive_ball_intervals_sha256": digest_json({
+            clip.clip_id: clip.provenance["inactive_ball_intervals"] for clip in release.clips
+        }),
         "c16": (
             observed.pins["c16"]
             if comparison is None
