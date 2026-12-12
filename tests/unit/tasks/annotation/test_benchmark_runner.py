@@ -20,11 +20,11 @@ from src.tasks.annotation.benchmark.operations import execute
 from src.tasks.annotation.benchmark.recovery import recover
 from src.tasks.annotation.benchmark.runner import BenchmarkRunner
 from src.tasks.annotation.contracts import (
+    CancelPendingStage,
     OperationInput,
     PublishOperation,
     RecoveryInput,
     ResumeWorkers,
-    RetryLearning,
     RuntimeSettings,
     StageCost,
 )
@@ -326,10 +326,8 @@ def test_stage_rejects_unowned_or_non_review_operation(
             runner,
             RecoveryInput(
                 plan=runner.spec.plan,
-                reason="invalid learning",
-                operation=RetryLearning(
-                    intent=setup.env.blob, stage="train", resume_checkpoint=None
-                ),
+                reason="benchmark does not own this stage",
+                operation=CancelPendingStage(launch=setup.env.blob),
             ),
         )
 

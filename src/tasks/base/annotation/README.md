@@ -2,8 +2,8 @@
 
 [親Issue #1088](https://github.com/Motoki0705/tennis-lab/issues/1088) の変更後設計。
 新規クリップにball/player検出器で予測案を作り、ローカルCodexによるレビュー・修正を経て
-採用データを公開する。公開が完了したキャンペーンごとに、前回の採用重みと累積教師から
-ballの本番campaignは公開receiptの照合で完了する。player用の学習adapterは公開済み教師から候補を学習し、評価と採用を扱う。
+採用データを公開する。ballの本番campaignは公開receiptの照合で完了する。
+player用の学習adapterは前回の採用重みと公開済みの累積教師から候補を学習し、評価と採用を扱う。
 
 この文書は責務・依存・永続化の設計契約であり、機能が実装済みであることを示さない。
 実装と実データ検証の状態は各サブIssueで管理する。
@@ -420,7 +420,6 @@ flowchart TD
     Review --> Pose
     Pose --> PlayerStore["#1134 bbox公開"]
     PlayerStore --> Lifecycle["#1135 学習・採用基盤"]
-    BallStore --> Lifecycle
     Queue --> Lifecycle
     Lifecycle --> Train["#1137 player追加学習"]
     Tools --> Ops["#1138 資源 / #1140 計測"]
