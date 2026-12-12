@@ -1,0 +1,70 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "9f471d1eb3e993ec665fc33e2436800a9314ac7589354f3e83fb6140d7941502",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/4439"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "640698002d944d19b2500f1ed0af8625",
+          "instruction": "Execute parent.delegate",
+          "operation": "start_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/4439"
+        }
+      ],
+      "reason": "後続の実装・変換・同値検査の前提になる設計を先に決める。コード変更を伴わない調査なので調査として委任する。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "d5ea924252824f66b5fcdda2cc04bfaf",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=7c70d248a8343999bf56f5e712bd1ec3f5319d31ef784becfdb0f68be60f3bbc; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "6c61d1b071424af8bd70a9bd9a691e1b",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "61415b4697654abe8ebb935d2d617c84",
+      "delegation": null,
+      "issue": 4439,
+      "parent": 4437,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-12T09:36:20.868027+00:00"
+      },
+      "recorded_at": "2026-12-12T09:36:20.868045+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}
