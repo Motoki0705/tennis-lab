@@ -89,8 +89,8 @@ single_image_batches = detector.predict_batch(requests, batch_size=1)
 だけ保持します。実GPUで確認したbatch値・数値差・速度・VRAMは
 [受入記録](../../knowledge/nodes/tennis_scene/000042-run-dino-batch-api-20261116.md)を参照してください。
 
-ViTPose-H・DINO・CLIP-ReID・HMR2・GVHMRのTensorRT FP16推論、ONNX export、
-エンジンの作成と配置は[シーンのTensorRT設定](../tennis_scene/pipeline/README.md#tensorrt-fp16)を参照してください。
+標準シーンの RF-DETR-L・RTMPose-X・CLIP-ReID・HMR2・GVHMR は TensorRT FP16 を使います。
+エンジンの作成と配置、PyTorch の明示選択、DINO・ViTPose-H の個別設定は[シーンのTensorRT設定](../tennis_scene/pipeline/README.md#tensorrt-fp16)を参照してください。
 
 `RFDetrPersonDetector` は同じ request と result を使います。PyTorch と ONNX export に
 `uv sync --locked --extra rfdetr` が必要です。TRT16 は明示したバッチのエンジンを使います。
@@ -109,9 +109,10 @@ ViTPose-H・DINO・CLIP-ReID・HMR2・GVHMRのTensorRT FP16推論、ONNX export�
 
 | 資産 | 場所 | 備考 |
 |---|---|---|
-| ViTPose / HMR2 / GVHMR 重み | `ckpt/{vitpose,hmr2,gvhmr}/` | モデル重みの実体。外部sourceの場所と分離 |
-| DINO 4-scale Swin-L | `ckpt/dino/checkpoint0029_4scale_swin.pth` | COCO person (class id 1) のみ使用 |
-| DINO source | `third_party/DINO/` | IDEA-Research/DINOをgit submoduleとして固定 |
+| RF-DETR-L / RTMPose-X 重み | `ckpt/{rfdetr,rtmpose}/` | 標準の人物検出・2D姿勢。取得手順は下記参照 |
+| HMR2 / GVHMR 重み | `ckpt/{hmr2,gvhmr}/` | モデル重みの実体。外部sourceの場所と分離 |
+| DINO 4-scale Swin-L / ViTPose-H 重み | `ckpt/dino/checkpoint0029_4scale_swin.pth` / `ckpt/vitpose/vitpose-h-multi-coco.pth` | 従来モデルを選ぶ場合に使用 |
+| DINO source | `third_party/DINO/` | DINOを選ぶ場合に使用。git submoduleで版を固定 |
 | SMPL-X 本体 (`SMPLX_NEUTRAL.npz`) | `ckpt/body_models/smplx/` | 要ライセンス登録: https://smpl-x.is.tue.mpg.de/ |
 | SMPL補助資産5点（regressor・変換・頂点index・平均パラメータ） | `ckpt/body_models/gvhmr/` | 利用者がGVHMR公式から取得。下記参照 |
 | SMPL-H（facesをレンダリングに使用） | `ckpt/body_models/smplh/{neutral,male,female}/model.npz` | SMPL と SMPL-H は同一トポロジー |
@@ -125,6 +126,7 @@ SMPL-X/SMPL-H本体、SMPL補助資産、外部重みはgitへ追加しません
 ### RF-DETR-L と RTMPose-X の重みの取得
 
 [LICENSES.ja.md](../../LICENSES.ja.md#separately-obtained-weights) に公式配布元と条件があります。
+RTMPose-X の重みは研究用途で使います。RF-DETR-L の PyTorch 実行には `uv sync --locked --extra rfdetr` で依存を導入します。
 次のコマンドは指定した重みを取得し、SHA-256 を照合してから `paths.checkpoint_root` 配下に配置します。
 
 ```bash

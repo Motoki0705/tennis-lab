@@ -34,6 +34,7 @@ from src.utils.models.tensorrt_artifacts import (
     ExportManifest,
     InputProfile,
 )
+from src.utils.models.tensorrt_runtime import TensorRTRunner
 from tests.unit.tennis_scene.pipeline.test_auto_pipeline import (
     materialize_assets,
     runtime,
@@ -45,7 +46,7 @@ def _hash(path: Path) -> str:
 
 
 def _make_bundle(
-    model: TensorRTModel, root: Path, environment: EngineEnvironment
+    model: TensorRTModel, root: Path, environment: EngineEnvironment, *, max_batch: int = 4,
 ) -> None:
     root.mkdir(parents=True)
     (root / ONNX_FILE).write_bytes(b"test export")
@@ -70,7 +71,7 @@ def _make_bundle(
                 else frames
                 for i, dim in enumerate(tensor.shape)
             )
-            for batch, frames in ((1, 2), (2, 145), (4, 177))
+            for batch, frames in ((1, 2), (2, 145), (max_batch, 177))
         )
         profiles[name] = InputProfile(
             minimum=shapes[0], optimum=shapes[1], maximum=shapes[2]
@@ -127,7 +128,7 @@ def test_all_tensorrt_model_declarations_reach_publication(
     config_overrides = list(overrides)
     for name, (_, _, model, batch) in models.items():
         relative = f"tensorrt/{name}"
-        _make_bundle(model, base.roots.artifact_root / relative, environment)
+        _make_bundle(model, base.roots.checkpoint_root / relative, environment)
         prefix = f"people_models.runtime.{name}"
         config_overrides.extend(
             [
@@ -154,7 +155,7 @@ def test_all_tensorrt_model_declarations_reach_publication(
         )
         assert fp32["models"][stage][alias]["dtype"] == "float32"
         assert "engine_0/engine.plan" not in fp32["models"][stage][alias]["assets"]
-    gvhmr_export = base.roots.artifact_root / "tensorrt/gvhmr" / EXPORT_MANIFEST
+    gvhmr_export = base.roots.checkpoint_root / "tensorrt/gvhmr" / EXPORT_MANIFEST
     export = ExportManifest.model_validate_json(gvhmr_export.read_bytes())
     assert export.settings["attention_mask"] == "additive-finite"
     too_large = runtime(tmp_path, overrides=(*config_overrides, "people_models.runtime.gvhmr.batch_size=5"))
@@ -186,11 +187,13 @@ def test_people_engine_profiles_and_plan_bytes_bind_publication(tmp_path: Path, 
     monkeypatch.setattr("src.tennis_scene.pipeline.runtime.tensorrt_assets.resolve_device", torch.device)
     monkeypatch.setattr("src.tennis_scene.pipeline.runtime.tensorrt_assets.tensorrt_module", object)
     monkeypatch.setattr("src.tennis_scene.pipeline.runtime.tensorrt_assets.engine_environment", lambda *_: environment)
-    with pytest.raises(FileNotFoundError, match=r"(engine|export)\.json"):
+    with pytest.raises(FileNotFoundError, match=r"engine\.json.*tensorrt prepare"):
+        TennisSceneOrchestrator(cfg).publication_identity()
+    _make_bundle(rtmpose_tensorrt(cfg.people), cfg.roots.checkpoint_root / "pose", environment)
+    with pytest.raises(FileNotFoundError, match=r"export\.json.*tensorrt prepare"):
         TennisSceneOrchestrator(cfg).publication_identity()
     for batch in (1, 2):
-        _make_bundle(rfdetr_tensorrt(cfg.people, batch), cfg.roots.artifact_root / f"rf/{batch}", environment)
-    _make_bundle(rtmpose_tensorrt(cfg.people), cfg.roots.artifact_root / "pose", environment)
+        _make_bundle(rfdetr_tensorrt(cfg.people, batch), cfg.roots.checkpoint_root / f"rf/{batch}", environment)
     identity = TennisSceneOrchestrator(cfg).publication_identity()
     assert identity["people_models"] == {"detector": "rfdetr-l", "pose": "rtmpose-x"}
     detection = identity["models"]["person_detection"]["detector"]
@@ -201,6 +204,36 @@ def test_people_engine_profiles_and_plan_bytes_bind_publication(tmp_path: Path, 
     assert pose["settings"]["engines"][0]["profiles"]["pixels"]["maximum"] == [4, 3, 384, 288]
     with pytest.raises(ValueError, match="outside profile"):
         TennisSceneOrchestrator(runtime(tmp_path, overrides=(*overrides, "people_models.runtime.rtmpose_x.batch_size=5"))).publication_identity()
-    (cfg.roots.artifact_root / "rf/2" / PLAN_FILE).write_bytes(b"wrong engine")
+    (cfg.roots.checkpoint_root / "rf/2" / PLAN_FILE).write_bytes(b"wrong engine")
     with pytest.raises(ValueError, match="SHA-256 mismatch"):
         TennisSceneOrchestrator(cfg).publication_identity()
+
+
+@pytest.mark.parametrize(
+    "difference", [
+        {"device_name": "another GPU", "compute_capability": (8, 0)},
+        {"tensorrt_version": "10.14.2"},
+    ],
+)
+def test_incompatible_engine_identifies_bundle_and_preparation_command(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, difference: dict[str, object],
+) -> None:
+    cfg = runtime(tmp_path, overrides=("device=cuda",))
+    spec = hmr2_tensorrt(cfg.people)
+    materialize_assets(spec.assets.values(), tmp_path)
+    bundle = cfg.roots.checkpoint_root / "hmr2/bundle"
+    environment = EngineEnvironment(tensorrt_version="10.14.1", device_name="test GPU", compute_capability=(12, 0))
+    _make_bundle(spec, bundle, environment)
+    monkeypatch.setattr("src.tennis_scene.pipeline.runtime.tensorrt_assets.resolve_device", torch.device)
+    monkeypatch.setattr("src.tennis_scene.pipeline.runtime.tensorrt_assets.tensorrt_module", object)
+    monkeypatch.setattr("src.tennis_scene.pipeline.runtime.tensorrt_assets.engine_environment",
+                        lambda *_: environment.model_copy(update=difference))
+    declared = spec.bind(bundle, device="cuda", batch_size=1)
+    monkeypatch.setattr("src.utils.models.tensorrt_runtime.tensorrt_module", object)
+    monkeypatch.setattr("src.utils.models.tensorrt_runtime.engine_environment",
+                        lambda *_: environment.model_copy(update=difference))
+    with pytest.raises(ValueError, match="environment mismatch.*rebuild") as error:
+        TensorRTRunner(declared, torch.device("cuda"))
+    assert str(bundle) in str(error.value)
+    with pytest.raises(ValueError, match="environment mismatch.*tensorrt prepare"):
+        spec.bind(bundle, device="cuda", batch_size=1, require_environment=True)

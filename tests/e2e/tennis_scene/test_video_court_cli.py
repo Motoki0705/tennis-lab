@@ -39,13 +39,14 @@ with patch.object(TennisSceneOrchestrator, 'from_runtime_config', side_effect=co
     runpy.run_module('src.tennis_scene.scripts.run_pipeline', run_name='__main__')
 '''
     root = Path(__file__).parents[3]
-    command = [sys.executable, '-c', harness, str(tmp_path), 'device=cpu', 'gvhmr.enabled=false', 'event_detection.method=rule',
+    command = [sys.executable, '-c', harness, str(tmp_path), 'device=cpu', 'people_runtime=pytorch', 'gvhmr.enabled=false', 'event_detection.method=rule',
+               'people_models.detector=dino', 'people_models.pose=vitpose-h',
                f'paths.data_root={tmp_path}', f'paths.artifact_root={tmp_path}', f'paths.output_root={tmp_path}',
                f'paths.checkpoint_root={tmp_path / "ckpt"}', f'paths.external_asset_root={tmp_path / "third_party"}',
                'video_paths=[cam0.mp4,cam1.mp4,cam2.mp4]', 'camera_ids=[cam0,cam1,cam2]', f'clip_id={CLIPS[0]}',
                'output_directory=cli-output', 'cache.directory=cli-cache', 'court_kp.mode=video_shared',
                'court_kp.video_shared.action=load', 'court_kp.video_shared.directory=shared',
-               'court_kp.video_shared.dataset_id=fixture', 'court_kp.video_shared.video_id=video_000',
+               'court_kp.video_shared.match_id=match_001',
                f'court_kp.video_shared.artifact_digest={digest}']
     completed = subprocess.run(command, cwd=root, env={**os.environ, 'CUDA_VISIBLE_DEVICES': '', 'HYDRA_FULL_ERROR': '1'},
                                capture_output=True, text=True, timeout=60, check=False)

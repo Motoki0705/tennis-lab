@@ -512,7 +512,7 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
     monkeypatch.delenv("TENNIS_RUN_ID", raising=False)
     monkeypatch.delenv("TENNIS_GPU_RESOURCE", raising=False)
     monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "caller-selection")
-    monkeypatch.setenv("TENNIS_LAB_DINO_EXTENSION", shutil.which("true") or "/bin/true")
+    monkeypatch.delenv("TENNIS_LAB_DINO_EXTENSION", raising=False)
     monkeypatch.setattr(command, "checkout_identity", lambda _: ("a" * 40, "b" * 64))
     monkeypatch.setattr(
         "src.tasks.base.annotation.reproducibility.checkout_identity", command.checkout_identity
@@ -523,10 +523,13 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
         pytest.fail("The match tried to construct or bind its neural ball detector")
 
     def model_identity(runtime):
+        assert runtime.people.selection == ("rfdetr-l", "rtmpose-x")
+        assert runtime.people.detector_runtime.precision == runtime.people.pose_runtime.precision == "fp16"
+        assert runtime.people.detector_runtime.engines and runtime.people.pose_runtime.engines
+        assert all(part.backend.precision == "fp16" and part.backend.engines for part in (
+            runtime.people.runtime.hmr2, runtime.people.runtime.clip_reid, runtime.people.runtime.gvhmr,
+        ))
         assert "ball" not in assets.enabled_model_assets(runtime)
-        assert "ball_detection" not in assets.standard_model_components(
-            runtime, CAMERAS
-        )
         return {"assets": "fixture"}
 
     monkeypatch.setattr(
@@ -1125,16 +1128,47 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
 
 
 def test_match_observation_plan_has_no_ball_detector(tmp_path, monkeypatch):
+    from src.tennis_scene.pipeline.runtime.model_resources import (
+        clip_tensorrt,
+        gvhmr_tensorrt,
+        hmr2_tensorrt,
+        rfdetr_tensorrt,
+        rtmpose_tensorrt,
+    )
+    from src.utils.models.tensorrt_artifacts import EngineEnvironment
+    from tests.integration.tennis_scene.test_tensorrt_model_identity import _make_bundle
+
     cfg = command.pipeline_config(tmp_path, tmp_path)
     cfg.paths.checkpoint_root = str(tmp_path / "ckpt")
     cfg.paths.external_asset_root = str(tmp_path / "third_party")
-    cfg.gvhmr.enabled = False
     runtime = pipeline_configuration.PipelineRuntimeConfig.from_config(
         cfg, bind_inputs=False, bind_ball_detection=False
     )
     checkpoints = assets.enabled_model_assets(runtime)
     assert "ball" not in checkpoints
     materialize_assets(checkpoints.values(), tmp_path, court=runtime.court_kp)
+    monkeypatch.setattr("src.tennis_scene.pipeline.runtime.model_resources.require_people_checkpoint", lambda *_: None)
+    environment = EngineEnvironment(tensorrt_version="10.14.1", device_name="test GPU", compute_capability=(12, 0))
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "")
+    people = runtime.people
+    _make_bundle(rfdetr_tensorrt(people, 1), people.detector_runtime.engines[0], environment)
+    _make_bundle(rtmpose_tensorrt(people), people.pose_runtime.engines[0], environment, max_batch=8)
+    _make_bundle(clip_tensorrt(runtime.tracking_encoder_weights),
+                 people.runtime.clip_reid.backend.engines[0], environment, max_batch=16)
+    _make_bundle(hmr2_tensorrt(people), people.runtime.hmr2.backend.engines[0], environment, max_batch=16)
+    _make_bundle(gvhmr_tensorrt(people), people.runtime.gvhmr.backend.engines[0], environment)
+
+    identity = command.match_model_identity(runtime)
+    assert "ball" not in identity["checkpoints"]
+    for stage, alias in (
+        ("person_detection", "detector"), ("person_pose_features", "pose"),
+        ("person_appearance_features", "encoder"), ("hmr2_features", "features"), ("gvhmr", "mesh"),
+    ):
+        model = identity["models"][stage][alias]
+        assert model["dtype"] == "float16"
+        assert model["settings"]["engines"][0]["environment"]["device_name"] == "test GPU"
+        assert model["assets"]["engine_0/engine.plan"]["sha256"] == hashlib.sha256(b"test plan").hexdigest()
+
     source = observed_inputs(cameras(), [[person()[None]]] * 3).source
     clip = SimpleNamespace(
         inputs=SimpleNamespace(scene_dir=tmp_path / "scene"),

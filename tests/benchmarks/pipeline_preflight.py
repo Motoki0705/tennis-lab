@@ -35,6 +35,7 @@ def compose_config(repo: Path, report: Path, clip: Path, device: str) -> DictCon
         f'paths.output_root={report}', f'paths.artifact_root={report}',
         f'paths.cache_root={report / "cache"}', 'output_directory=run', 'event_detection.method=rule',
         f'video_paths={media}', f'camera_ids={list(manifest.camera_ids)}', f'device={device}',
+        'people_runtime=pytorch', 'people_models.detector=dino', 'people_models.pose=vitpose-h',
         'people_models.runtime.vitpose.batch_size=4', 'people_models.runtime.hmr2.batch_size=4',
     ]
     with initialize_config_dir(version_base='1.3', config_dir=str(CODE / 'src/tennis_scene/configs')):
@@ -48,7 +49,7 @@ def check_full_recipe(runtime: PipelineRuntimeConfig) -> None:
     if runtime.cache_source != 'execute':
         raise ValueError('Full qualification must start fresh')
     detector = runtime.people.runtime.dino_detector
-    if detector.confidence != .3 \
+    if runtime.people.selection != ("dino", "vitpose-h") or detector.confidence != .3 \
             or (detector.short_side, detector.max_long_side) != (800, 1333) \
             or runtime.tracking.method != 'strongsort_pp_pose' or runtime.merge_duplicate_person_boxes \
             or runtime.max_tracks_per_camera != 6:

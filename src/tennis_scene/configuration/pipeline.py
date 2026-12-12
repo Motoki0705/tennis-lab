@@ -531,6 +531,13 @@ class PipelineRuntimeConfig:
         )
         models = _mapping(value["people_models"], name="people_models")
         detector, pose = people_model_names(models)
+        dino_checkpoint = resolver.resolve(PathRole.CHECKPOINT, cast(str, models["dino_checkpoint"]))
+        if detector != "dino" and dino_checkpoint != resolver.resolve(
+            PathRole.CHECKPOINT, "dino/checkpoint0029_4scale_swin.pth"
+        ):
+            raise SemanticConfigurationError(
+                "A custom people_models.dino_checkpoint requires people_models.detector=dino"
+            )
         output_path = resolver.validate(
             PathRole.OUTPUT, recipe_directory(output_directory, recipe, people_models=(detector, pose)) / f"{output_name}.npz",
         )
@@ -539,7 +546,7 @@ class PipelineRuntimeConfig:
         if runtime.device != device:
             raise SemanticConfigurationError("People model device must equal pipeline device")
         people = PeopleModelConfig(
-            dino_checkpoint=resolver.resolve(PathRole.CHECKPOINT, cast(str, models["dino_checkpoint"])),
+            dino_checkpoint=dino_checkpoint,
             dino_repository=resolver.resolve(PathRole.EXTERNAL_ASSET, cast(str, models["dino_repository"])),
             vitpose_checkpoint=resolver.resolve(PathRole.CHECKPOINT, cast(str, models["vitpose_checkpoint"])),
             hmr2_checkpoint=resolver.resolve(PathRole.CHECKPOINT, cast(str, models["hmr2_checkpoint"])),

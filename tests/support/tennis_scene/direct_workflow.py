@@ -194,6 +194,7 @@ def direct_fixture(root: Path, *, publish: bool = True, registered: bool = False
             config_name="pipeline",
             overrides=[
                 "device=cpu",
+                "people_runtime=pytorch",
                 "gvhmr.enabled=false",
                 "person_observations.enabled=false",
                 "player_reconstruction.enabled=false",
