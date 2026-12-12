@@ -253,6 +253,56 @@ def test_fitted_serve_landing_holds_both_course_readings_at_a_third_boundary() -
     practical = fixture.practical(InputPolicy.for_mode("gt"))
     [practical_serve] = observe_serves(fixture.tables, practical)
     assert serve.course == practical_serve.practical_course == Fact(None, "serve_landing_course_boundary_spanned")
+    best = statistics_input(fixture.tables, input_policy=InputPolicy.for_mode("gt", best_estimate=True))
+    [estimated] = observe_serves(fixture.tables, best)
+    assert estimated.course.value == "t"
+    [item] = estimated.course.estimates
+    assert (item.reason, item.rule, item.value) == ("serve_landing_course_boundary_spanned", "use_center_course", "t")
+
+
+@pytest.mark.parametrize(("x", "reason"), [(2.5, "serve_landing_outside_diagonal_half"), (None, "net_stopped")])
+def test_best_serve_course_projects_wrong_half_and_excludes_net_only_from_landing_metrics(
+    x: float | None, reason: str,
+) -> None:
+    fixture = MatchFixture()
+    fixture.tables["court_net_profiles"] = [{"id": 1, **SOFT_TENNIS_STANDARD.to_record()}]
+    point = fixture.point(
+        fixture.clip(), score_source="projects_json", winner="B",
+        score_before_json={"games": [0, 0], "points": [0, 0]},
+    )
+    event = fixture.event(point, 4, "serve_overhead", -1)
+    fixture.attempt(point, event, 1, "fault", fault="net_error" if x is None else "out_wide")
+    fixture.geometry(
+        event, profile_id=1, contact_x_m=1.4, outgoing_speed_mps=25.0,
+        first_bounce_x_m=x, first_bounce_y_m=5.1 if x is not None else None,
+        landing_source_kind="observed" if x is not None else None,
+        landing_missing_reason=None if x is not None else "net_stopped",
+        landing_result="out_wide" if x is not None else "not_applicable",
+        quality_json={
+            "contact": {"position_source_kind": "observed"}, "contact_x_side": 1,
+            "first_bounce_evidence": {"fit": {"error_xyz_m": [0.03, 0.04, 0.05]}},
+            "landing_region": "service_box",
+        },
+    )
+    conditions = {"serve_side": "deuce", "point_outcome": "lost"}
+    for best in (False, True):
+        data = statistics_input(fixture.tables, input_policy=InputPolicy.for_mode("gt", best_estimate=best))
+        [serve] = observe_serves(fixture.tables, data)
+        course = _serve_analysis_sample("serve.course_share", Subject("team", "A"), serve,
+                                        {**conditions, "serve_course": "t"})
+        speed = _serve_analysis_sample("serve.mean_speed", Subject("team", "A"), serve, conditions)
+        assert speed.measurement == 90.0 and not speed.estimates
+        if not best:
+            assert course.reason == reason and not course.excluded and not course.estimates
+        else:
+            [item] = course.estimates
+            assert item.reason == reason and item.row_id == 1
+            if x is None:
+                assert course.excluded and course.reason == "net_stopped"
+                assert (item.rule, item.value) == ("exclude_no_landing", False)
+            else:
+                assert course.numerator_ids == (1,)
+                assert (item.rule, item.value) == ("project_to_diagonal_half", "t")
 
 
 @pytest.mark.parametrize(
@@ -569,3 +619,17 @@ def test_serve_cells_exclude_a_known_other_player_before_holding_the_result() ->
         own = _serve_analysis_sample("serve.course_share", Subject("player", "p2"), serve, bins, practical=practical)
         fact = serve.practical_course if practical else serve.result
         assert not own.excluded and own.reason == fact.missing_reason
+
+
+def test_recovered_serve_course_keeps_speed_from_original_contact_view() -> None:
+    fixture, _ = _overlapping_serve((1, 1), ("in", "in"))
+    _, second = fixture.tables["shot_geometry_features"]
+    second.update(landing_missing_reason="point_truncated", outgoing_speed_mps=22.0)
+    second["quality_json"].update(
+        match_format="doubles", landing_region="service_box", hitter_court_side=-1,
+        estimation_support={"tail": [[29, -2, 1.8, 0.5], [30, -2, 2.0, 0.4]], "fps": 30},
+    )
+    data = statistics_input(fixture.tables, input_policy=InputPolicy.for_mode("gt", best_estimate=True))
+    [serve] = observe_serves(fixture.tables, data)
+    assert serve.course.value == "body"
+    assert serve.speed_kmh.value == 90.0

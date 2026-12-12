@@ -302,11 +302,32 @@ the evidence rows stay intact.
   `inactive_ball_intervals_sha256`. Rerun ingest on the same release and use the
   returned match context for the evidence stages and statistics, or run
   `match-build` in a fresh output directory. The older context remains intact.
-- Use an observed S4 call for a missing landing decision. An inconclusive S4 call
-  keeps its geometry reason. Serve conditions use the match sequence's server,
+- Use the available S4 call for a missing landing decision. Serve conditions use the match sequence's server,
   winner and pre-point score when human scores are unavailable. The existing ledger
   prediction selects among ambiguous sequence values. Forced and unforced error
   metrics exclude points without a reviewed assessment.
+- Resolve contact zones, height bins, landing lanes, depths and sides at the
+  centre of the position interval. X equal to zero belongs to the positive side
+  in hitter coordinates. Judge the ball disk at the centre position using the
+  same court and service box. Use the centre for serve thirds and project an
+  outside landing to the nearest point in the diagonal half for course only.
+  A net stop excludes the shot from landing metrics, including serve course.
+- Use the best rejected paired fit for a residual hold. Use the annotated frame
+  for unresolved timing and the annotated bounce at ball radius for unresolved
+  ground contact. At a coverage cut, fit across the cut with the original 3D
+  validity mask, then interpolate if that fit fails. Interpolate missing heights
+  and unassigned height bins between the bracketing observations. Estimate a
+  missing speed from their 3D displacement divided by elapsed time.
+- Follow annotation order when timing windows overlap. Interpolate only missing
+  3D positions. Keep the measured bounce centre when a gap occurred earlier in
+  flight. Record a position interpolation separately from the chosen annotation
+  time or order. A bounce in an inactive interval remains outside play.
+  A coverage cut can hide a net stop or
+  a return before the bounce. Recheck the annotated flight end before assigning
+  a landing. For a truncated flight, extrapolate from the last two observations
+  of the final flight arc, after any net touch. Use constant horizontal velocity
+  and gravity of 9.81 m/s² until the ball centre reaches the radius. Keep the
+  hold if the samples lack point attribution or no future ground crossing exists.
 - For a held hitter, use the highest scored S2 candidate, including a root-only
   observation. Resolve the global ID from the nearest identified interval of the
   same track in the clip. Use the closest stable roster containing that player
@@ -331,6 +352,16 @@ the evidence rows stay intact.
   positions using the shot linked to each inferred serve attempt. A regular
   game with no consistent serving player uses the server of its opening point.
   Missing observations leave their holds in place.
+
+S4 stores the extra samples and fit candidates for these rules in
+`quality_json.estimation_support` on affected rows. Rerun geometry on the same
+pinned input to add missing evidence to existing rows, then regenerate best estimates.
+Adding this field alone preserves strict snapshot IDs and the positioning input hash.
+The [geometry reader](statistics_geometry.py) applies substitutions to private
+copies for the best-estimate cells. An interpolated or extrapolated landing
+retains its estimated source. Overlapping views keep the original contact measurements
+even if another view supplies the landing. A conflict retains the estimates used
+by the competing views. The saved S4 decisions and strict criteria stay intact.
 
 To add a rule, check `input_policy.best_estimate` (or `data.best_estimate` after
 binding). Attach each substituted field to the [Sample](statistics.py) that uses it
