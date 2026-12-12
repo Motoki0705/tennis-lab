@@ -1,0 +1,73 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "f8f8e60ab9d219ed63946e67f99c0177f540d78994eb200d2ee671d8abfb539a",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/4511"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "7f60c5a1a8454b8c88fd6d6d400d5b15",
+          "instruction": "Execute parent.delegate",
+          "operation": "continue_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/4511"
+        }
+      ],
+      "reason": "親から #4511 / PR #4629 への続きの指示です。\n\n## 1. 最新の main への追従\n\n- #4508 の PR #4605 がマージされ、main は 30c0203fd になりました。PR #4629 は現在この main と競合しています。\n- PR #4629 を origin/main 30c0203fd に追従させ、競合を解いてください。両方の動作を残します。特に次の 3 点が両立するようにしてください。\n  - #4605 で入った変更: プレー外の区間で除いたバウンドを、幾何の補間で復活させない（#4605 の R2-B2）。\n  - #4605 で入った変更: 推定専用のフィールドを、strict と選手位置の指紋から除く（#4605 の R2-B1）。\n  - 前回の親判断 3: 最初のバウンドがポイント外として除かれたサーブは、最初に採用されたバウンドで判定する。\n\n## 2. 追加の対象: `geometry_conflicts_with_shot_outcome`\n\n#4605 で新しく出た保留理由です。#4605 の時点で main の最善推定は 950 セルが保留で、残りはこの理由を除いて全部この子の層の理由です。match_001 では 1 打球・30 セルです（#4605 の PR 本文の残課題）。幾何の行 28 はセンターでロングのアウトと判定していますが、注釈の系列では相手が次に打ってプレーが続いています。系列の層で決める内容なので、この PR で扱ってください。\n\n親判断は次のとおりです。\n\n- 最善推定では、相手の次の打点がある（プレーが続いた）ことを優先し、その打球を in として扱う。この扱いは、イン・アウトの結果とそれを使う率に適用する。\n- 着地位置に依存する値（ゾーンや深さなど）では、その打球を保留ではなく除外として数える。幾何の位置はアウトと食い違っているためです。\n- 保存済みの幾何の行は書き換えない。\n- 推定の記録（EstimatedInput）を残す。理由は `geometry_conflicts_with_shot_outcome` とし、規則名はワーカーが決めてよい。\n- strict の動作は変えない。\n\n## 3. 統合後の再集計\n\n追従後の HEAD で、match_001 の 69 クリップを annotated_sequence で両方のモードで実行し、次を PR に示してください。\n\n- strict: main 30c0203fd との全 3,304 セルの差分が 0 件であること。\n- 最善推定: 保留理由を持つセルの数と、理由ごとの内訳（`metrics compare-holds`）。\n- 残った理由のそれぞれについて: セル数、どの層で生じているか、規則で埋められなかった理由。\n\n## 4. 残った保留の扱い\n\n親 #4504 の完了条件は、保留理由を持つセルが 165 未満（全 3,304 セルの 5% 未満）であることです。\n\n- 試合系列・終了原因・サーブ・打球結果・集計など、この子の層に残った保留は、採用表と前回までの親判断と同じ考え方で埋められるなら、この PR で埋めてかまいません。推定の記録を必ず残してください。\n- 幾何・打者・Web など他の層の理由は直さず、件数と原因だけ報告してください。\n- 採用表と親判断から規則が一意に決まらない保留は、選ばずに選択肢と影響を添えて親に報告してください。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "6aaef58974774457aee60ef0f60555af",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=3f8e53c667ad393f646eab191b6eea0c9fa8e76b0571c285cd076b62048999cd; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "1c1fa702df1f470e98dbd6f848b516a7",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "6d4d0cd9a8f64075aff1e586f5080423",
+      "delegation": {
+        "key": "d-dc11d0252d2e41248838948eb996b1c1",
+        "turn": 8
+      },
+      "issue": 4511,
+      "parent": 4504,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-12T20:28:54.688793+00:00"
+      },
+      "recorded_at": "2026-12-12T20:28:54.688810+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}
