@@ -69,7 +69,7 @@ def validation_rows(release: Release, split: str, limit: int | None) -> list[Exa
     ]
 
 
-def _prompt(
+def prepare_eval_prompt(
     release: Release,
     row: Example,
     inputs: EvaluationInputs,
@@ -155,7 +155,7 @@ def evaluate(
     if before_generation is not None:
         before_generation()
     prompts = (
-        _prompt(release, row, inputs, generation.answer_format)
+        prepare_eval_prompt(release, row, inputs, generation.answer_format)
         for _, row in tuple(pending.values())
     )
     for result in backend.generate(prompts):

@@ -26,6 +26,7 @@ QuestionKey = tuple[Task, str]
 SampleKey = tuple[Task, Split, str, int]
 GROUP_SIZE = 8
 GENERATION_PROFILE_V1 = "event_vlm.rl_readiness.generation.v1"
+GENERATION_PROFILE_V2 = "event_vlm.rl_readiness.generation.v2"
 DEFAULT_N_SAMPLES = 64
 
 

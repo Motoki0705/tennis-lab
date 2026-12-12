@@ -22,6 +22,7 @@ from src.tasks.event_vlm.evaluation.vllm_video import (
 )
 from src.tasks.event_vlm.rl.rollout_generation import (
     ROLLOUT_CHAT_KWARGS,
+    RolloutSampling,
     rollout_completion,
     rollout_llm_kwargs,
     rollout_messages,
@@ -40,12 +41,11 @@ from .profile import (
     DEFAULT_QUESTION_BATCH_SIZE,
     DEFAULT_SEED,
     ENABLE_THINKING,
-    MAX_LENGTH,
     MAX_NUM_BATCHED_TOKENS,
     MAX_NUM_SEQS,
     MAX_QUESTION_BATCH_SIZE,
     MODEL,
-    SAMPLING,
+    get_generation_profile,
 )
 from .records import (
     DEFAULT_N_SAMPLES,
@@ -113,6 +113,7 @@ class VllmBackend:
     inputs: ValInputs
     llm: Any
     sampling_params: Any
+    sampling: RolloutSampling
     contact_template: str
     memory: GpuMemory
     started_at: float
@@ -131,7 +132,9 @@ class VllmBackend:
         )
         return {
             "messages": [messages],
-            "sampling_params": self.sampling_params(**SAMPLING.kwargs(n=n, seed=seed)),
+            "sampling_params": self.sampling_params(
+                **self.sampling.kwargs(n=n, seed=seed)
+            ),
             **ROLLOUT_CHAT_KWARGS,
             **options,
         }
@@ -188,7 +191,10 @@ class VllmBackend:
 
 @contextmanager
 def _open_backend(
-    inputs: ValInputs, llm_kwargs: dict[str, Any], contact_template: str
+    inputs: ValInputs,
+    llm_kwargs: dict[str, Any],
+    contact_template: str,
+    sampling: RolloutSampling,
 ) -> Iterator[VllmBackend]:
     from vllm import LLM, SamplingParams  # type: ignore[import-not-found]
     from vllm.multimodal.video import (  # type: ignore[import-not-found]
@@ -203,6 +209,7 @@ def _open_backend(
             inputs,
             llm,
             SamplingParams,
+            sampling,
             contact_template,
             memory,
             started,
@@ -223,9 +230,11 @@ def generate(
     split: str = "val",
     seed: int = DEFAULT_SEED,
     question_batch_size: int = DEFAULT_QUESTION_BATCH_SIZE,
+    generation_profile: str = GENERATION_PROFILE_V1,
     checkpoint: Path | None = None,
     expected_model_files_sha256: str | None = None,
 ) -> dict[str, Any]:
+    profile = get_generation_profile(generation_profile)
     if type(seed) is not int or seed < 0:
         raise ValueError("The base seed must be a non-negative integer")
     if (
@@ -236,7 +245,7 @@ def generate(
             f"Question batch size must be between 1 and {MAX_QUESTION_BATCH_SIZE}"
         )
     if subset == "smoke" and checkpoint is not None:
-        raise ValueError("The v1 smoke uses the untrained M2 snapshot")
+        raise ValueError("The fixed smoke uses the untrained M2 snapshot")
     inputs = load_val_inputs(
         dataset=dataset,
         inputs_root=inputs_root,
@@ -268,15 +277,15 @@ def generate(
         MODEL,
         source,
         snapshot,
-        max_length=MAX_LENGTH,
+        max_length=profile.max_length,
         max_num_seqs=MAX_NUM_SEQS,
         max_num_batched_tokens=MAX_NUM_BATCHED_TOKENS,
     )
-    sampling = SAMPLING.kwargs(n=n, seed=seed)
+    sampling = profile.sampling.kwargs(n=n, seed=seed)
     del sampling["seed"]
     request = {
         "schema_version": "event_vlm.rl_readiness.run_request.v1",
-        "generation_profile_version": GENERATION_PROFILE_V1,
+        "generation_profile_version": generation_profile,
         "split": split,
         "subset": subset,
         "manifest_sha256": inputs.manifest_sha256,
@@ -315,6 +324,6 @@ def generate(
         questions=inputs.questions,
         request=RunRequest.model_validate(request),
         question_batch_size=question_batch_size,
-        backend=lambda: _open_backend(inputs, llm_kwargs, template),
+        backend=lambda: _open_backend(inputs, llm_kwargs, template, profile.sampling),
     )
     return stats
