@@ -1,0 +1,5 @@
+プレビュー CLI の出力先を修正し、ローカル `51ab99807` にコミットしました。表示4入口で不具合を再現し、修正後は設定テスト6件、ruff・mypy、Node 17件が合格しました。失敗した heatmap CLI も同じ引数で正常に出力できました。
+
+修正版の再検証5 job を登録しました。このターンでは push していません。[学習側の不明・保留の扱い](https://github.com/Motoki0705/tennis-lab/issues/4570#issuecomment-7663176389)は引き続き親の判断待ちです。
+
+PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"local","job_ids":["20261213T042515Z_d20258f0f3ea_i4570-prepush-51ab99807","20261213T042515Z_273d04a94493_i4570-regression-51ab99807","20261213T042515Z_01b3ff48c9bd_i4570-preview-cli-51ab99807","20261213T042516Z_2a3c7cfcfbe2_i4570-counts-51ab99807","20261213T042516Z_63a2371e91eb_i4570-contracts-51ab99807"]},"pr":4651,"head":"5cea2497562a29c4a4e1f26c4ebc8c85e3a828e5","verification":[{"status":"passed","summary":"ローカル51ab998073c351e459ce83bba09c4c6b1a9ffc84で設定6件、ruff・mypy、Node 17件合格。heatmap CLIの出力とログ配置を確認"},{"status":"passed","summary":"修正前9510b336aで規約374件、CPU回帰1760件合格・5件skip。実データ3出自のdigestと件数が一致"},{"status":"failed","summary":"9510b336aのプレビューCLIで相対出力先の不一致を検出。修正後の独立jobで再検証中"},{"status":"not_run","summary":"全体CI比較は修正版の規約テスト成功とpush後に実施"}]}
