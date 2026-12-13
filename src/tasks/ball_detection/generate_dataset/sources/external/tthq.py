@@ -33,6 +33,7 @@ from src.tasks.ball_detection.data.datasets.external import (
     TTHQ_TYPED_EVENTS,
 )
 from src.tasks.base.annotation.contracts import Document, PositiveInt
+from src.tasks.base.annotation.media import Timeline
 
 from .common import Output, VideoLabels, probe_all, sha256
 
@@ -73,7 +74,7 @@ def _table(path: Path, header: tuple[str, ...]) -> tuple[int, list[dict[str, str
 
 
 def _video(
-    config: Tthq, root: Path, name: str, video: TthqVideo, path: Path, timeline: Any, split: Split
+    root: Path, name: str, video: TthqVideo, path: Path, timeline: Timeline, split: Split
 ) -> VideoLabels:
     keypoint_path = root / "annotations" / f"{name}_cut_keypoints.csv"
     event_path = root / "annotations" / f"{name}_cut_events.csv"
@@ -168,7 +169,7 @@ def tthq_videos(config: Tthq, root: Path) -> tuple[list[VideoLabels], ExternalSo
     paths = [root / "videos" / f"{name}_{config.videos[name].youtube_id}.mp4" for name in names]
     timelines = probe_all(paths, config.workers)
     videos = [
-        _video(config, root, name, config.videos[name], path, timelines[path], split_of[name])
+        _video(root, name, config.videos[name], path, timelines[path], split_of[name])
         for name, path in zip(names, paths, strict=True)
     ]
     source = ExternalSource(
