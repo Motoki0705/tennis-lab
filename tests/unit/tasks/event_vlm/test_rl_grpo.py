@@ -98,6 +98,12 @@ def test_load_m2_thinking_grpo_config_and_validation() -> None:
     assert cfg.kl_beta == pytest.approx(0.02)
     assert cfg.clip_low == pytest.approx(0.20)
     assert cfg.clip_high == pytest.approx(0.28)
+    assert cfg.reference_reset_kl_threshold is None
+    assert GrpoConfig.from_mapping(cfg.to_dict()) == cfg
+    assert (
+        GrpoConfig.from_mapping({**cfg.to_dict(), "reference_reset_kl_threshold": None})
+        == cfg
+    )
 
     with pytest.raises(ValueError, match="dropout=0.0"):
         dataclasses.replace(cfg, dropout=0.05)
