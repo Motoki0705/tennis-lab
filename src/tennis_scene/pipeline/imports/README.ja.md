@@ -2,7 +2,7 @@
 
 [English](README.md) · [简体中文](README.zh-CN.md)
 
-`BallAnnotationImporter`はtaskの保存v3注釈を読み、`FixedGeometryImporter`は
+`BallAnnotationImporter`はtaskの保存観測注釈を読み、`FixedGeometryImporter`は
 保存したコート検出・校正・向き・カメラ配置を固定外部入力として登録する。
 いずれも`bind_import` / `publish_import`で新しい不変scene成果物を公開する。
 GPT、モデル、校正、学習データ公開は実行せず、workflow/CLIのcompositionは呼出元が担う。
@@ -11,12 +11,12 @@ GPT、モデル、校正、学習データ公開は実行せず、workflow/CLI�
 
 | 入力 | scene成果物schema | 意味 |
 |---|---|---|
-| cameraごとの保存v3 | `ball_annotations` v1 | taskのreader・利用maskを使用 |
+| cameraごとの保存video | `ball_annotations` v1 | taskのreader・利用maskを使用 |
 | 注釈点の受渡し | `ball_annotation_points` v1 | 座標を維持し、位置利用可・直接観測・推定を分離 |
 | 注釈の三角測量 | `ball_annotation_trajectory` v1 | 新しい3D・寄与view・欠測理由・注釈の由来 |
 | 固定bundle | 既存の幾何出力schema | 旧依存を出自に残した外部入力 |
 
-[taskのv3契約・reader・usage API](../../../tasks/ball_detection/annotation/video/README.md)
+[taskの観測契約・reader・usage API](../../../tasks/ball_detection/annotation/video/README.md)
 を正本とし、sceneに状態表を複製しない。動画登録時に固定した`VideoAnnotationInput`を、
 注釈自身から取り直さずに渡す。元動画bytesのidentity、camera、画像サイズ、FPS、clipの全frame軸と
 実PTSを照合する。行は`[0, source.num_frames)`を覆い、元動画自体はそれより長くてもよい。
@@ -95,7 +95,7 @@ bind時に期待するimport identityも固定する。bundleや注釈revision�
   tests/integration/tennis_scene/test_ball_annotation_imports.py
 ```
 
-小さい非対称カメラと独立に投影した既知3Dにより、保存v3、推定の寄与、欠測、保存復元、
+小さい非対称カメラと独立に投影した既知3Dにより、保存観測、推定の寄与、欠測、保存復元、
 再実行なしの固定幾何、入力/配列改変の拒否、誤差を含むviewの等重みfitを確認する。
 実動画の認識精度・受入合格を示すものではない。
 

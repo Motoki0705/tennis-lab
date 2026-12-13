@@ -230,7 +230,7 @@ def test_v2_correspondence_preserves_known_information_without_inventing_states(
         summary.no_active_ball,
         summary.active_ball_negative_candidate,
     ) == (1, 2, 1, 0, 0, 0)
-    with pytest.raises(ValueError, match="video_ball_annotation.v3"):
+    with pytest.raises(ValueError, match="schema_version"):
         read_annotation(path)
     layout = AnnotationLayout.testing(tmp_path)
     with pytest.raises(ValueError, match="immutable document"):

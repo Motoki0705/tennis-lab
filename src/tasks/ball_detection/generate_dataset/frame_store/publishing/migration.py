@@ -61,12 +61,5 @@ def load_migrated_annotations(
             raise ValueError("migration image manifest mixes a different camera/input/frame/PTS")
         results.append(compile_video_annotation(
             layout, saved.annotation, expected, saved.manifest,
-            provenance=dict(
-                input=saved.expected_input.model_dump(mode="json"),
-                source_media=saved.source_media.model_dump(mode="json"),
-                manifest=saved.manifest.model_dump(mode="json"),
-                original_v2=saved.original.model_dump(mode="json"),
-                migration=saved.migration.model_dump(mode="json"),
-            ),
         ))
-    return tuple(sorted(results, key=lambda a: a.spec.clip_id))
+    return tuple(sorted(results, key=lambda a: a.metadata.clip_id))

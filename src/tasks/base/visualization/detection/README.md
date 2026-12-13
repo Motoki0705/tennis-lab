@@ -57,7 +57,7 @@ Ball reviewでは、タスク専用routerと静的ファイルを登録して[�
 中止し、キャッシュ外のImageBitmapを解放します。時刻基準で再生し、遅延時は待機して
 再開時の連続スキップや高速な追いつき再生を避けます。
 
-`player_playback_browser.cjs`はローカルのball-mix-v2 / player-pose-v1の代表3clipで、
+`player_playback_browser.cjs`はローカルの Web dataset と承認済み poseの代表3clipで、
 全重畳ONの25fps（24.5〜25.5fps）・欠落0・ラベル取得のバッチ化を計測します。
 2選手、4選手、raw多数人物、未採用状態、意図的な通信待ちと復帰も検査します。
 サーバー起動後、`DETECTION_URL=http://127.0.0.1:8776`を指定して実行します。

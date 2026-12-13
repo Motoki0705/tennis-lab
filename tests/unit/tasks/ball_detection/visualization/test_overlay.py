@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 import torch
 
-from src.tasks.ball_detection.data.store import BallFrameStore
+from src.tasks.ball_detection.data.datasets.reader import ImageRef
 from src.tasks.ball_detection.visualization.io.clip import (
     ClipSequence,
     load_clip_sequence,
@@ -23,7 +23,7 @@ from src.tasks.ball_detection.visualization.rendering.markers import (
     TrailStyle,
 )
 from src.utils.geometry.keypoints import denormalize_grid_keypoints
-from tests.support.tasks.ball_detection.store import frame, write_store_clip
+from tests.support.tasks.ball_detection.web import frame, write_web_clip
 
 DRAW = DrawStyle(
     gt_radius=6, pred_radius=6, thickness=2,
@@ -136,19 +136,19 @@ def test_render_stride_must_be_positive(stride: int) -> None:
 def test_render_resize_uses_stored_image_and_keeps_model_input_unchanged(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    clip_id = "tracknet/game1/Clip1"
-    store_dir = write_store_clip(
-        tmp_path / "store", clip_id, [frame(0), frame(1)], size=(640, 360),
+    clip_id = "chat_annotation/game1__Clip1"
+    dataset_dir = write_web_clip(
+        tmp_path / "web", clip_id, [frame(0), frame(1)], size=(640, 360),
     )
     # A sharp edge is lost in the 128px model input. Rendering must read the
     # stored image rather than enlarge the model input back to 320px.
     source: np.ndarray = np.zeros((360, 640, 3), dtype=np.uint8)
     source[:, 301:304] = 255
-    monkeypatch.setattr(BallFrameStore, "read_bgr", lambda _store, _row: source.copy())
+    monkeypatch.setattr(ImageRef, "read_bgr", lambda _ref: source.copy())
 
     def load(width: int | None) -> ClipSequence:
         return load_clip_sequence(
-            store_dir=store_dir, clip_id=clip_id, sequence_length=2,
+            dataset_dir=dataset_dir, clip_id=clip_id, sequence_length=2,
             image_size_hw=(64, 128), max_frames=2, normalize_imagenet=False,
             imagenet_mean=(0.485, 0.456, 0.406), imagenet_std=(0.229, 0.224, 0.225),
             render_width=width,
@@ -168,7 +168,7 @@ def test_render_resize_uses_stored_image_and_keeps_model_input_unchanged(
 def test_nonpositive_render_width_fails_before_opening_store(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="render_width"):
         load_clip_sequence(
-            store_dir=tmp_path / "missing", clip_id="missing", sequence_length=2,
+            dataset_dir=tmp_path / "missing", clip_id="missing", sequence_length=2,
             image_size_hw=(64, 128), max_frames=2, normalize_imagenet=False,
             imagenet_mean=(0.0, 0.0, 0.0), imagenet_std=(1.0, 1.0, 1.0), render_width=0,
         )
@@ -176,12 +176,12 @@ def test_nonpositive_render_width_fails_before_opening_store(tmp_path: Path) -> 
 
 @pytest.mark.parametrize("normalize", [False, True])
 def test_interval_preserves_frame_order_and_preprocessing(tmp_path: Path, normalize: bool) -> None:
-    clip_id = "tracknet/game1/Clip1"
-    store_dir = write_store_clip(tmp_path / "store", clip_id, [frame(i) for i in range(6)])
+    clip_id = "chat_annotation/game1__Clip1"
+    dataset_dir = write_web_clip(tmp_path / "web", clip_id, [frame(i) for i in range(6)])
 
     def load(start: int, count: int | None) -> ClipSequence:
         return load_clip_sequence(
-            store_dir=store_dir, clip_id=clip_id, sequence_length=2,
+            dataset_dir=dataset_dir, clip_id=clip_id, sequence_length=2,
             image_size_hw=(32, 64), max_frames=count, normalize_imagenet=normalize,
             imagenet_mean=(0.485, 0.456, 0.406), imagenet_std=(0.229, 0.224, 0.225),
             render_width=80, start_frame=start,
@@ -199,11 +199,11 @@ def test_interval_preserves_frame_order_and_preprocessing(tmp_path: Path, normal
 def test_unusable_intervals_are_rejected(
     tmp_path: Path, start: int, count: int, message: str,
 ) -> None:
-    clip_id = "tracknet/game1/Clip1"
-    store_dir = write_store_clip(tmp_path / "store", clip_id, [frame(i) for i in range(4)])
+    clip_id = "chat_annotation/game1__Clip1"
+    dataset_dir = write_web_clip(tmp_path / "web", clip_id, [frame(i) for i in range(4)])
     with pytest.raises(ValueError, match=message):
         load_clip_sequence(
-            store_dir=store_dir, clip_id=clip_id, sequence_length=2,
+            dataset_dir=dataset_dir, clip_id=clip_id, sequence_length=2,
             image_size_hw=(32, 64), max_frames=count, normalize_imagenet=False,
             imagenet_mean=(0.0, 0.0, 0.0), imagenet_std=(1.0, 1.0, 1.0), start_frame=start,
         )

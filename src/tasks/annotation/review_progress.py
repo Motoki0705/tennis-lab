@@ -154,7 +154,7 @@ class ContinuationDecision(Document):
 
 
 class CameraAnnotationStatus(Document):
-    """v3 decisions, including final unknowns; no prediction-review coverage gate."""
+    """annotation decisions, including final unknowns; no prediction-review coverage gate."""
 
     request: ArtifactRef
     camera_id: str
@@ -175,7 +175,7 @@ def camera_status(
     """Read the committed head and current attempt's immutable starting revision.
 
     Uncommitted payloads do not count. The task reader checks camera/frame/PTS,
-    syntax and states; final unknown is processed according to the shared v3 API.
+    syntax and states; final unknown is processed according to the shared annotation API.
     """
     from src.tasks.annotation.reviews import read_local_context
     from src.tasks.ball_detection.annotation.video.agent.contracts import AgentTask

@@ -220,7 +220,9 @@ class SceneAnnotationWorkflow:
             paths[annotation.source.camera_id] = verify_reference(
                 self.layout, completion.annotation
             )
-        return paths, expected
+        if paths.keys() != expected.keys():
+            raise ValueError("Saved annotations do not cover the registered cameras")
+        return {camera: paths[camera] for camera in expected}, expected
 
     def publish(self) -> ArtifactRef | None:
         completed = self.saved()

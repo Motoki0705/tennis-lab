@@ -3,7 +3,7 @@
 [English](README.md) · [日本語](README.ja.md)
 
 `BallVideoWorker` 接收已注册的BlankAnnotationContext，实现 `ball_video_annotation / 3 / review`。
-不使用预测receipt、overlay或confirm_predictions。状态及来源见 [v3规范](../README.md)。
+不使用预测receipt、overlay或confirm_predictions。状态及来源见 [观测规范](../README.md)。
 
 ## 工具与探索策略
 
@@ -14,7 +14,7 @@ worker/service条件由runtime固定；后续attempt不能替换这些条件。
 
 `camera-tools.v2` 要求handoff、rows和image带有 `read_id`。client每次调用自动生成一个，
 编辑后重新读取相同范围会返回当前revision及进度。使用原 `read_id` 和parameters重发相同请求时，
-返回原snapshot。编辑仍使用 `expected_revision` 的CAS契约。
+返回原发布记录。编辑仍使用 `expected_revision` 的CAS契约。
 
 父服务验证camera、原frame/PTS、crop及所有权后返回plain图像。frame参数始终使用**原视频frame编号**，
 包括非零起点。只能请求或引用提供区间内的同camera frame。receipt保留native crop、缩放比例及原PTS。
@@ -27,7 +27,7 @@ scope/资源预留和code revision采用runtime固定值。production仍需共�
 Operations在CPU render stage执行ReviewOperation。空白plan仅允许camera service；比较使用benchmark-stage。
 绕过仅依赖stdlib的input/tools.py也不能绕过父服务验证。
 
-每次video_edit验证完整v3与固定输入，写入不可变payload/command/revision，再以SQLite CAS更新head后回复。
+每次video_edit验证完整观测与固定输入，写入不可变payload/command/revision，再以SQLite CAS更新head后回复。
 相同重发复用同一revision；即使最终响应中断，也保留已commit进度、旧标注及图像/tool来源。
 
 ```python
@@ -45,7 +45,7 @@ video_handoff分页返回未处理frame，不包含最终unknown。后续attempt
 
 最终AgentDecision指定当前revision。机器验证worker/rollout identity、语法、输入/frame/PTS、状态及来源。
 推断frame不需要独立目视或人工QA。未处理数为0即可保留unknown并完成。WorkOutcome.adoption指向VideoCompletion，
-其中annotation为scene/dataset使用的确切v3 artifact。completion发布、seal及最终receipt中断均复用原完成记录；
+其中annotation为scene/dataset使用的确切video artifact。completion发布、seal及最终receipt中断均复用原完成记录；
 dataset发布是独立步骤。
 
 ## 探索策略比较

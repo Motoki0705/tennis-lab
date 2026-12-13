@@ -58,7 +58,7 @@ def products(
                 ProductPlan(
                     product=product,
                     dataset_task=task + "_detection",
-                    dataset_version="next",
+                    dataset_version=None if task == "ball" else "next",
                     component=product,
                     base_snapshot=None,
                     generation_policy=blob,

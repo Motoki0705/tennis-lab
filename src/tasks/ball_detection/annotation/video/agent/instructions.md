@@ -45,7 +45,7 @@ letters/digits/underscore/dot/hyphen, first character letter/digit/underscore/hy
   columns, tile_width, tile_height, reason}. At most 16 tiles, columns 1..4, tile
   dimensions 32..1024. Half-open crops must fit native bounds. The plain image page
   and its crop/scale/PTS metadata are returned. Use view_image on image_path.
-- video_edit: {camera_id, expected_revision, rows: [complete v3 frame rows], reason}.
+- video_edit: {camera_id, expected_revision, rows: [complete observation rows with their original frame indices and PTS], reason}.
   Up to 128 rows per atomic save. Use actual input PTS and honest provenance.
 
 Save useful edits frequently. Before the attempt deadline, write work/result.json

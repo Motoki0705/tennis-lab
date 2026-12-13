@@ -44,14 +44,8 @@ def is_estimated(frame: VideoBallFrame) -> bool:
     )
 
 
-def is_active_ball_negative_candidate(
-    frame: VideoBallFrame, *, target_semantics: str
-) -> bool:
-    """Candidate only for an active-ball teacher, never an all-ball negative."""
-    if target_semantics != "active_ball":
-        raise ValueError(
-            "negative candidates require explicit active_ball target_semantics"
-        )
+def is_active_ball_negative_candidate(frame: VideoBallFrame) -> bool:
+    """A possible use of explicit absence when selecting the ball in play."""
     return frame.state in {"out_of_frame", "no_active_ball"}
 
 
@@ -79,12 +73,7 @@ def usage_masks(annotation: VideoBallAnnotation) -> UsageMasks:
         position_unavailable=tuple(map(is_position_unavailable, rows)),
         direct_observation=tuple(map(is_direct_observation, rows)),
         estimated=tuple(map(is_estimated, rows)),
-        active_ball_negative_candidate=tuple(
-            is_active_ball_negative_candidate(
-                row, target_semantics=annotation.target.target_semantics
-            )
-            for row in rows
-        ),
+        active_ball_negative_candidate=tuple(map(is_active_ball_negative_candidate, rows)),
     )
 
 

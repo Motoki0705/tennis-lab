@@ -16,7 +16,6 @@ from src.tasks.ball_detection.data.annotation_states import (
 from src.tasks.ball_detection.data.clip_identity import clip_semantic_digest
 from src.tasks.ball_detection.data.store import BallFrameStore
 from src.tasks.ball_detection.data.teacher_masks import EXPLICIT_MASK_SCHEMA, LEGACY
-from src.tasks.ball_detection.visualization.io.store_frames import StoreSceneFrames
 from tests.support.tasks.ball_detection.store import (
     ball,
     frame,
@@ -67,12 +66,6 @@ def test_masks_preserve_review_facts_and_limit_both_teacher_heads(adopted: Path)
     assert states.kinds[4].sum() == 2
     expected = [False, True, False, True, True, False, False, False, False, True, False, True]
     assert resolve_frame_supervision(store).supervised.tolist() == expected
-    scene = StoreSceneFrames(store, store.clips[0].clip_id)
-    assert scene.annotated(0) and scene.annotated(2)
-    assert not scene.supervised(0) and not scene.supervised(2)
-    assert scene.supervised(1)
-    assert scene.labels(2)[0].x == 10.0
-    assert scene.labels(2)[0].state == "observed"
 
 
 def test_legacy_clips_keep_review_labels_and_semantic_identity(tmp_path: Path) -> None:

@@ -14,6 +14,9 @@ from src.tasks.ball_detection.annotation.video.agent.contracts import (
     DEFAULT_POLICY,
     AnnotationPolicy,
 )
+from src.tasks.ball_detection.generate_dataset.frame_store.publishing.contracts import (
+    BallPublicationPolicy,
+)
 from src.tasks.base.annotation.artifacts import (
     annotation_reference,
     artifact_lock,
@@ -220,19 +223,8 @@ def configure(layout: AnnotationLayout, data: Configuration) -> ArtifactRef:
                 raise ValueError("JPEG-only annotation currently requires a ball-only campaign")
             continue
         read_ball_settings(layout, task.model, task.inference, jpeg=jpeg)
-        if jpeg:
-            from src.tasks.ball_detection.generate_dataset.frame_store.publishing.contracts import (
-                BallPublicationPolicy,
-            )
-
-            for product in task.products:
-                policy = read_document(
-                    layout, product.generation_policy, BallPublicationPolicy
-                )
-                if policy.image_storage != "jpeg" or policy.jpeg_quality != 90:
-                    raise ValueError(
-                        "JPEG preparation requires unchanged Q90 JPEG publication"
-                    )
+        for product in task.products:
+            read_document(layout, product.generation_policy, BallPublicationPolicy)
     if any(task.task not in {"ball", "player"} for task in plan.tasks):
         raise ValueError("workflow has no adapter for a configured task")
     required = {

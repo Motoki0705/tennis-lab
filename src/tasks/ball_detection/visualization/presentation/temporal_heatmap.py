@@ -10,6 +10,7 @@ from typing import Any
 import cv2
 
 from src.tasks.ball_detection.checkpoints.temporal import save_json
+from src.tasks.ball_detection.configuration import require_external_outputs
 from src.tasks.ball_detection.data.selection import TrainingInputs
 from src.tasks.ball_detection.evaluation.temporal_heatmap import EVALUATION_SCHEMA
 from src.tasks.ball_detection.evaluation.temporal_heatmap_metrics import present
@@ -37,10 +38,12 @@ def render_temporal_heatmap_comparison(evaluations: list[Path], *, clip_id: str,
                 or report["image_decode"] != first["image_decode"] or report["runtime"]["precision"] != first["runtime"]["precision"]):
             raise ValueError("Compare evaluations on identical frames, teachers, snapshot, decoder and precision")
     inputs = TrainingInputs.reopen(first["snapshot"])
+    require_external_outputs(inputs.roots.values(), output, output.with_suffix(".json"))
     camera = inputs.read_clip(clip_id)
     clip = camera.metadata
     width_px, height_px = clip.image_size
-    if dual_sha256(camera[0].image.path) != first["rgb_shards_sha256"][clip_id]:
+    expected = inputs.datasets[clip.dataset].shard_digest(clip_id)
+    if expected != first["rgb_shards_sha256"][clip_id] or dual_sha256(camera[0].image.path) != expected:
         raise ValueError("Comparison RGB shard changed since evaluation")
     if camera.split != first["split"] or stop > clip.frame_count:
         raise ValueError("Comparison range leaves the evaluated split/clip")

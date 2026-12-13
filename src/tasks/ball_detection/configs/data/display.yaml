@@ -1,0 +1,8 @@
+defaults:
+  - augmentation: default
+  - _self_
+
+image_size: [288, 512]
+heatmap_size: [288, 512]
+sigma_ratio: 0.012
+max_instances: 16

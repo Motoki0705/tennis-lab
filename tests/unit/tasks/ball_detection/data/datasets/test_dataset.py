@@ -20,6 +20,7 @@ from src.tasks.ball_detection.data.datasets.contracts import (
     MeijiClip,
     MeijiClipInfo,
     MeijiFrame,
+    Split,
     TrackNetClip,
     TrackNetFrame,
     WebClip,
@@ -30,6 +31,7 @@ from src.tasks.ball_detection.data.datasets.events import ClipEvents
 from src.tasks.ball_detection.data.datasets.migration.__main__ import _compare
 from src.tasks.ball_detection.data.datasets.reader import BallDataset, decode_bgr
 from src.tasks.ball_detection.data.datasets.writer import dataset_writer
+from tests.support.tasks.ball_detection.meiji import match_events
 
 _DIGEST = "a" * 64
 _SIZE = (13, 7)
@@ -338,76 +340,7 @@ def meiji_4cam_root(tmp_path: Path) -> Path:
             ],
         }
     )
-    events = ClipEvents.model_validate(
-        {
-            "clip_id": clip,
-            "created_by": "reviewer",
-            "fps": 30.0,
-            "num_frames": 2,
-            "media_sha256": cameras,
-            "player_hint_camera": "cam0",
-            "notes": "",
-            "unlabelable": [],
-            "events": [
-                {
-                    "id": "e1",
-                    "frame": 0,
-                    "kind": "bounce",
-                    "subtype": "bounce",
-                    "frame_uncertainty": 0,
-                    "status": "certain",
-                    "cameras": camera_ids,
-                    "evidence": "Bounce at 0.",
-                    "source_event_id": "e1",
-                    "review_source": "visual",
-                    "old_kind": "bounce",
-                    "old_subtype": None,
-                    "old_in_point": True,
-                }
-            ],
-            "excluded_events": [
-                {
-                    "id": "e2",
-                    "frame": 0,
-                    "reason": "Other court.",
-                    "source_event_id": "e2",
-                    "old_kind": "shot",
-                    "old_subtype": None,
-                },
-                {
-                    "id": "e3",
-                    "frame": 1,
-                    "reason": "No cameras confirmed.",
-                    "source_event_id": "e3",
-                    "old_kind": "shot",
-                    "old_subtype": None,
-                    "cameras_checked": [],
-                },
-            ],
-            "point_outcome": {
-                "created_by": "reviewer",
-                "terminal_cause": "unknown",
-                "serve_attempts": [],
-                "serve_observations": [],
-                "protocol": "review",
-                "point_key": "p1",
-                "match_point_key": "p1",
-                "cause_detail": None,
-                "undetermined_reason": "Insufficient evidence",
-                "deciding_contact_event_id": None,
-                "deciding_contact_side": None,
-                "winner_side": 1,
-                "winner_team": "A",
-                "terminal_event_id": None,
-                "terminal_frame": None,
-                "terminal_time_s": None,
-                "confidence": "low",
-                "rationale": "",
-                "evidence": {"cameras": [], "frames": []},
-                "winner_consistency": "consistent",
-            },
-        }
-    )
+    events = ClipEvents.model_validate(match_events(clip, 30.0, cameras))
     row = MeijiFrame(
         frame_index=0,
         pts=1001,
@@ -567,7 +500,7 @@ def meiji_3cam_root(meiji_4cam_root: Path, tmp_path: Path) -> Path:
         }
     )
     root = tmp_path / "3cam"
-    records = []
+    records: list[tuple[MeijiClip, Split]] = []
     with dataset_writer(root, "meiji") as writer:
         for original in example.clips[:3]:
             assert isinstance(original, MeijiClip)
@@ -929,10 +862,14 @@ def test_4cam_selection_uses_sync_split_and_excludes_offscreen_reports(
 
 
 def test_4cam_endpoints_produce_positive_heatmaps_and_round_trip(meiji_4cam_root: Path) -> None:
+    from hydra import compose, initialize_config_dir
+
     from src.tasks.ball_detection.data.augmentation.spatial import (
         BallDetectionAugmentation,
     )
     from src.tasks.ball_detection.data.datamodule import BallDataModule
+    from src.tasks.ball_detection.visualization.preview.dataset import PreviewDataset
+    from src.utils.paths import PROJECT_ROOT
     from tests.support.tasks.ball_detection.training_data import training_config
 
     root = meiji_4cam_root
@@ -961,6 +898,21 @@ def test_4cam_endpoints_produce_positive_heatmaps_and_round_trip(meiji_4cam_root
     flipped = module.create_dataset("test", augmentation=flip)[0]
     np.testing.assert_allclose(flipped["coords"][:, 0], [(0., 6.), (0.125, 5.9375)])
     assert (flipped["heatmaps"][:, -1, 0] > 0.9).all()
+
+    with initialize_config_dir(
+        config_dir=str(PROJECT_ROOT / "src/tasks/ball_detection/configs"), version_base="1.3"
+    ):
+        preview = compose("preview_augmentation", overrides=[
+            f"paths.data_root={root.parent}", "preview.dataset_dir=meiji", "preview.split=test",
+            "model.num_frames=2", "data.image_size=[4,8]", "data.heatmap_size=[4,8]",
+            "data.sigma_ratio=0.2",
+        ])
+    displayed = PreviewDataset(preview, augmentation=flip)[0]
+    np.testing.assert_allclose(displayed["coords"][:, 0], [(0., 6.), (0.125, 5.9375)])
+    np.testing.assert_allclose(displayed["heatmaps"], flipped["heatmaps"])
+    reference = displayed["candidate_reference"]
+    np.testing.assert_allclose(reference["xy"], points)
+    assert reference["source_scale"].item() == reference["source_scale_y"].item() == 0.5
 
 
 def test_meiji_holdout_scores_estimates_only_in_diagnostics(meiji_3cam_root: Path) -> None:

@@ -971,6 +971,44 @@ def validate_overlay(value: object) -> ConfigMapping:
     return overlay
 
 
+def validate_display_data(config: object) -> ConfigMapping:
+    """Validate image and heatmap settings independently of training selection."""
+    root = as_mapping(config,path="configuration")
+    data = exact_mapping(root["data"], path="data", required={
+        "image_size","heatmap_size","max_instances","sigma_ratio","augmentation",
+    })
+    validate_augmentation(data["augmentation"])
+    for key in ("image_size","heatmap_size"):
+        for axis,value in enumerate(_required_sequence(data,key,path="data",item_type=int,length=2)):
+            _positive(cast(int,value),path=f"data.{key}[{axis}]")
+    _positive(_required_number(data,"sigma_ratio",path="data"),path="data.sigma_ratio")
+    _positive(cast(int,typed(data,"max_instances",int,path="data")),path="data.max_instances")
+    return data
+
+
+def _display_dataset(paths: BallRuntimePaths, value: str) -> Path:
+    dataset = paths.data(value)
+    if dataset.name not in {"web", "tracknet", "meiji"}:
+        raise SemanticConfigurationError("Expected a web, tracknet or meiji dataset directory")
+    return dataset
+
+
+class CheckDisplayOutput(Callback):
+    """Reject a display log inside the selected dataset before Hydra opens it."""
+
+    def __init__(self, dataset_dir: str) -> None:
+        self.dataset_dir = dataset_dir
+
+    def on_run_start(self, config: DictConfig, **kwargs: Any) -> None:
+        try:
+            roots = {f"{role.value}_root": config.paths[f"{role.value}_root"] for role in PathRole}
+            paths = BallRuntimePaths.from_config({"paths": roots})
+            log_dir = paths.hydra_output(config.hydra.run.dir)
+            require_external_outputs([paths.data(self.dataset_dir)], log_dir)
+        except PathContractError as error:
+            raise SystemExit(str(error)) from error
+
+
 def validate_visualization(config: DictConfig) -> None:
     """Validate visualization composition and all derived paths."""
     exact_mapping(
@@ -980,7 +1018,7 @@ def validate_visualization(config: DictConfig) -> None:
     )
     paths = BallRuntimePaths.from_config(config)
     validate_model(config, paths=paths)
-    validate_data(config, paths=paths)
+    validate_display_data(config)
     root = as_mapping(config, path="configuration")
     run = exact_mapping(
         root["run"],
@@ -1005,7 +1043,7 @@ def validate_visualization(config: DictConfig) -> None:
         root["visualization"],
         path="visualization",
         required={
-            "store_dir",
+            "dataset_dir",
             "clip_id",
             "checkpoint",
             "save",
@@ -1025,7 +1063,7 @@ def validate_visualization(config: DictConfig) -> None:
             "gif",
         },
     )
-    for key in ("store_dir", "clip_id", "save"):
+    for key in ("dataset_dir", "clip_id", "save"):
         typed(vis, key, str, path="visualization")
     fps = _optional_number(vis, "fps", path="visualization")
     if fps is None:
@@ -1061,10 +1099,11 @@ def validate_visualization(config: DictConfig) -> None:
         path="visualization.gif.loop",
         allow_zero=True,
     )
-    paths.output(cast(str, run["output_dir"]))
-    paths.data(cast(str, vis["store_dir"]))
+    dataset = _display_dataset(paths, cast(str, vis["dataset_dir"]))
+    require_external_outputs(
+        [dataset], paths.output(cast(str, run["output_dir"])), paths.artifact(cast(str, vis["save"]))
+    )
     paths.checkpoint_input(vis, "checkpoint", path="visualization")
-    paths.artifact(cast(str, vis["save"]))
 
 
 def validate_preview(config: DictConfig) -> None:
@@ -1074,10 +1113,11 @@ def validate_preview(config: DictConfig) -> None:
     )
     paths = BallRuntimePaths.from_config(config)
     validate_model(config, paths=paths)
-    validate_data(config, paths=paths)
+    validate_display_data(config)
     root = as_mapping(config, path="configuration")
     preview = as_mapping(root["preview"], path="preview")
-    common = {"split", "sample_indices", "max_samples", "output_dir", "draw", "layout"}
+    dataset = _display_dataset(paths, cast(str, typed(preview, "dataset_dir", str, path="preview")))
+    common = {"dataset_dir", "split", "sample_indices", "max_samples", "output_dir", "draw", "layout"}
     if "ratios" in preview:
         preview = exact_mapping(preview, path="preview", required=common | {"ratios"})
         ratios = _required_sequence(
@@ -1153,7 +1193,8 @@ def validate_preview(config: DictConfig) -> None:
         path="preview.layout.text_scale",
     )
     _validate_rgb(layout, "background_rgb", path="preview.layout")
-    paths.output(cast(str, typed(preview, "output_dir", str, path="preview")))
+    output = paths.output(cast(str, typed(preview, "output_dir", str, path="preview")))
+    require_external_outputs([dataset], output, output / "manifest.json")
 
 
 def validate_eval(config: DictConfig) -> None:

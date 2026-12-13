@@ -96,8 +96,7 @@ def serve(
             StatisticsService,
             statistics_router,
         )
-        statistics = StatisticsService(values["project_root"], values["data_root"],
-                                       values.get("play_poses"))
+        statistics = StatisticsService(values["data_root"], values.get("play_poses"))
         router, statistics_ui = statistics_router(statistics), "/statistics-static/panel.mjs"
     app = create_detection_app(
         service, task=task, mode=mode, service_config=config,

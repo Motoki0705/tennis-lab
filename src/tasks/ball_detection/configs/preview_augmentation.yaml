@@ -1,17 +1,22 @@
 defaults:
   - paths: default
   - model: conv_next_unet
-  - data: rgb_sequence
+  - data: display
   - _self_
 
 hydra:
+  callbacks:
+    check_ball_output:
+      _target_: src.tasks.ball_detection.configuration.CheckDisplayOutput
+      dataset_dir: ${preview.dataset_dir}
   run:
-    dir: ${tennis_lab_path:output,${paths.output_root},${preview.output_dir},hydra}
+    dir: ${tennis_lab_path:output,${tennis_output_root:${paths}},${preview.output_dir},hydra}
   output_subdir: null
   job:
     chdir: false
 
 preview:
+  dataset_dir: ball_detection/web
   split: train
   sample_indices: [0]
   max_samples: 4

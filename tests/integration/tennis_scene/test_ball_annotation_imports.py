@@ -27,7 +27,7 @@ from tests.support.tennis_scene.ball_imports import NoExecution, make_import_fix
 
 
 @pytest.mark.parametrize("omit_court_arrays", [False, True])
-def test_saved_v3_estimates_contribute_without_becoming_observations(tmp_path: Path, omit_court_arrays: bool) -> None:
+def test_saved_estimates_contribute_without_becoming_observations(tmp_path: Path, omit_court_arrays: bool) -> None:
     fixture = make_import_fixture(tmp_path, omit_court_arrays=omit_court_arrays)
     source, nodes = fixture.source, fixture.bound_nodes()
     original = {p: dual_sha256(p) for p in (tmp_path / "bundle").rglob("*") if p.is_file()}
@@ -80,7 +80,8 @@ def test_saved_v3_estimates_contribute_without_becoming_observations(tmp_path: P
         np.testing.assert_array_equal(points.confidence, points.position_usable.astype(np.float32))
         assert points.pts.tolist() == [f.pts for f in fixture.annotations.expected_inputs[c].frames]
         assert points.annotation_sha256 == dual_sha256(fixture.annotations.annotations[c])
-        assert points.annotation["target"]["target_semantics"] == "active_ball"
+        assert points.annotation["target"] == {"track_id": "active", "label": "tennis_ball"}
+        assert "schema_version" not in points.annotation and points.processed.all()
         # The old consumer cannot accept this schema and silently drop estimates.
         with pytest.raises(TypeError, match="observed masks"):
             gather_balls(source, {f"ball_{camera}": points for camera in source.camera_ids})

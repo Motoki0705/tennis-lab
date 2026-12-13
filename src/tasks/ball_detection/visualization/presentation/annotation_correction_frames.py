@@ -12,10 +12,8 @@ import cv2
 import numpy as np
 from numpy.typing import NDArray
 
-from src.tasks.annotation.migration.legacy_format.contracts import sha256_file
-from src.tasks.annotation.migration.legacy_format.media import check_clip, decode_range
-from src.tasks.ball_detection.data.store import BallFrameStore
-from src.tasks.base.annotation.media import Timeline
+from src.tasks.base.annotation.media import decode_range, probe_video
+from src.utils.checksum import dual_sha256
 
 from .annotation_correction_inputs import AnnotationComparison
 
@@ -24,7 +22,7 @@ RGBDecoder = Callable[[int, int], Generator[NDArray[np.uint8], None, None]]
 
 @dataclass(frozen=True)
 class FrameInput:
-    timeline: Timeline
+    rate: Fraction
     metadata: dict[str, Any]
     decode: RGBDecoder
 
@@ -32,20 +30,45 @@ class FrameInput:
 def open_frame_input(
     clip: AnnotationComparison,
     *,
-    source: Literal["video", "store"],
-    store_dir: Path | None,
+    source: Literal["dataset", "video"],
+    video: Path | None,
 ) -> FrameInput:
-    """Select one reader explicitly; never substitute a source after failure."""
-    manifest = clip.prepared.manifest
-    if source == "video":
-        if store_dir is not None:
-            raise ValueError("video input cannot specify store_dir")
-        timeline = check_clip(clip.video, manifest)
+    meta = clip.metadata
+    camera = clip.clip
+    rate = camera.fps
+    pts = tuple(row.pts for row in camera.rows)
+    if meta.media_sha256 != clip.cache.identity.video_sha256:
+        raise ValueError("Candidate media SHA-256 mismatch")
+    if any(
+        (b - a) * camera.time_base != 1 / rate
+        for a, b in zip(pts, pts[1:], strict=False)
+    ):
+        raise ValueError(
+            "Native-FPS presentation requires constant source frame durations"
+        )
+    if source == "video" and video is not None:
+        if not video.is_file():
+            raise FileNotFoundError(video)
+        digest = dual_sha256(video)
+        if digest != meta.media_sha256:
+            raise ValueError("Video SHA-256 mismatch")
+        timeline = probe_video(video)
+        if (
+            (timeline.width, timeline.height) != meta.native_size
+            or timeline.rate != rate
+            or timeline.time_base != camera.time_base
+            or timeline.pts != pts
+            or any(
+                duration * timeline.time_base != 1 / rate
+                for duration in timeline.durations
+            )
+        ):
+            raise ValueError("Video size, FPS or PTS/duration differs from Web")
 
         def video_frames(
             start: int, stop: int
         ) -> Generator[NDArray[np.uint8], None, None]:
-            decoder = decode_range(clip.video, timeline, start, stop)
+            decoder = decode_range(video, timeline, start, stop)
             try:
                 for frame in decoder:
                     yield frame.to_ndarray(format="rgb24")
@@ -53,93 +76,48 @@ def open_frame_input(
                 decoder.close()
 
         return FrameInput(
-            timeline,
-            {
-                "source": "video",
-                "path": str(clip.video),
-                "sha256": manifest.sha256,
-                "saved_resolution": [manifest.width, manifest.height],
-                "jpeg_quality": None,
-            },
+            rate,
+            dict(
+                source=source,
+                path=str(video),
+                sha256=digest,
+                saved_resolution=list(meta.native_size),
+            ),
             video_frames,
         )
-    if source != "store" or store_dir is None:
+    if source != "dataset" or video is not None:
         raise ValueError(
-            "frame source must be video or store; store requires store_dir"
+            "Select dataset alone or video with the explicit original path"
         )
-    store = BallFrameStore(store_dir)
-    stored_clip = store.clip_by_id(f"chat_annotation/{clip.annotation.clip_id}")
-    if not (
-        stored_clip.media_sha256 == clip.cache.identity.video_sha256 == manifest.sha256
-    ):
-        raise ValueError("store/candidates/clip_manifest media SHA-256 mismatch")
-    if stored_clip.frame_count != len(manifest.frames):
-        raise ValueError("store frame_count does not match clip_manifest frames")
-    if (stored_clip.source_width, stored_clip.source_height) != (
-        manifest.width,
-        manifest.height,
-    ):
-        raise ValueError("store source dimensions do not match clip_manifest")
-    if Fraction(stored_clip.fps) != Fraction(manifest.nominal_fps):
-        raise ValueError("store FPS does not match clip_manifest")
-    rows = store.clip_rows(stored_clip)
-    actual_pts = [
-        int(pts) * Fraction(stored_clip.time_base) for pts in store.frames["pts"][rows]
-    ]
-    expected_pts = [
-        frame.clip_pts * Fraction(manifest.time_base) for frame in manifest.frames
-    ]
-    if actual_pts != expected_pts:
-        raise ValueError("store presentation timestamps do not match clip_manifest")
-    quality = store.metadata["jpeg_quality"]
-    if type(quality) is not int or not 1 <= quality <= 100:
-        raise ValueError("store jpeg_quality must be an integer in [1, 100]")
-    timeline = Timeline(
-        manifest.width,
-        manifest.height,
-        Fraction(manifest.time_base),
-        Fraction(manifest.nominal_fps),
-        tuple(frame.clip_pts for frame in manifest.frames),
-        tuple(frame.duration_pts for frame in manifest.frames),
-    )
+    dataset = clip.dataset
+    path = dataset.root / meta.shard
+    sha = dual_sha256(path)
+    if sha != dataset.file_digest(meta.shard):
+        raise ValueError("Web JPEG shard SHA-256 mismatch")
 
-    def store_frames(start: int, stop: int) -> Generator[NDArray[np.uint8], None, None]:
-        if not 0 <= start < stop <= stored_clip.frame_count:
-            raise ValueError("invalid store frame interval")
+    def images(start: int, stop: int) -> Generator[NDArray[np.uint8], None, None]:
+        if not 0 <= start < stop <= len(camera):
+            raise ValueError("Invalid Web frame interval")
         for index in range(start, stop):
-            yield cv2.cvtColor(store.read_bgr(int(rows[index])), cv2.COLOR_BGR2RGB)
+            yield cv2.cvtColor(camera[index].image.read_bgr(), cv2.COLOR_BGR2RGB)
 
-    payload = store.image_path(stored_clip)
     return FrameInput(
-        timeline,
-        {
-            "source": "store",
-            "store_dir": str(store_dir),
-            "clip_id": stored_clip.clip_id,
-            "media_sha256": stored_clip.media_sha256,
-            "saved_resolution": [stored_clip.width, stored_clip.height],
-            "source_resolution": [stored_clip.source_width, stored_clip.source_height],
-            "coordinate_scale": [
-                stored_clip.width / stored_clip.source_width,
-                stored_clip.height / stored_clip.source_height,
+        rate,
+        dict(
+            source=source,
+            dataset_dir=str(dataset.root),
+            dataset_digest=dataset.digest,
+            media_sha256=meta.media_sha256,
+            saved_resolution=list(meta.image_size),
+            source_resolution=list(meta.native_size),
+            coordinate_scale=[
+                a / b for a, b in zip(meta.image_size, meta.native_size, strict=True)
             ],
-            "jpeg_quality": quality,
-            "storage": "video_q90"
-            if stored_clip.clip_id in store.video_frames
-            else "jpeg_shard",
-            "metadata": {
-                "path": str(store_dir / "metadata.json"),
-                "sha256": sha256_file(store_dir / "metadata.json"),
-            },
-            "index": {
-                "path": str(store_dir / "index.npz"),
-                "sha256": sha256_file(store_dir / "index.npz"),
-            },
-            "image_payload": {
-                "path": str(payload),
-                "sha256": sha256_file(payload),
-                "bytes": payload.stat().st_size,
-            },
-        },
-        store_frames,
+            index=dict(
+                path=str(dataset.root / meta.image_index),
+                sha256=dataset.file_digest(meta.image_index),
+            ),
+            image_payload=dict(path=str(path), sha256=sha, bytes=path.stat().st_size),
+        ),
+        images,
     )

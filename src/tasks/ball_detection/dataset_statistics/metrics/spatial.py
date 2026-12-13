@@ -9,14 +9,14 @@ from ..contracts import ClipInput, Measurements
 
 def normalized_xy(data: ClipInput) -> NDArray[np.float64]:
     # This is the same source endpoint normalization as the model's targets.
-    return data.states.xy / (data.clip.scale * np.array([data.clip.source_width - 1, data.clip.source_height - 1]))
+    return data.states.xy / (np.asarray(data.clip.native_size) - 1)
 
 
 def compute(data: ClipInput, scope: NDArray[np.bool_], config: StatisticsConfig) -> Measurements:
     result = Measurements()
     positions = normalized_xy(data)
     for name, eligible in [('observed', data.states.visible_observation),
-                           ('located_single', data.states.reviewed & (data.states.count == 1) & (data.states.located == 1))]:
+                           ('located_single', data.states.annotated & (data.states.count == 1) & (data.states.located == 1))]:
         values = positions[scope & eligible]
         prefix = f'spatial/{name}'
         result.sample(prefix + '/x', values[:, 0], 'image_width', int(scope.sum()))

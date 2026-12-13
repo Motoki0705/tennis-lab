@@ -1,1 +1,1 @@
-"""Immutable incremental ball frame stores and their provenance manifests."""
+"""Publish campaign observations and their images to the Web dataset."""

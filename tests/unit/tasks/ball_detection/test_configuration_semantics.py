@@ -13,6 +13,7 @@ from omegaconf.errors import InterpolationKeyError
 from src.tasks.ball_detection.configuration import (
     BallRuntimePaths,
     validate_eval,
+    validate_preview,
     validate_training,
     validate_visualization,
 )
@@ -166,7 +167,7 @@ def test_derived_output_rejects_parent_escape(tmp_path: Path) -> None:
 
 def test_visualization_rejects_absolute_clip_path(tmp_path: Path) -> None:
     config = _compose(tmp_path, "visualize")
-    config.visualization.store_dir = "/tmp/clip"
+    config.visualization.dataset_dir = "/tmp/clip"
 
     with pytest.raises(ConfigurationError):
         validate_visualization(config)
@@ -248,6 +249,60 @@ def test_convnext_rejects_output_in_second_dataset_before_writing(tmp_path: Path
     with pytest.raises(SystemExit, match="outside.*dataset"):
         callback.on_run_start(full)
     assert not (root / "report").exists() and not (root / "logs").exists()
+
+
+@pytest.mark.parametrize(
+    "entry", ["preview_heatmaps", "preview_augmentation", "visualize", "visualize_annotation_correction"]
+)
+def test_display_rejects_writes_to_the_selected_dataset(tmp_path: Path, entry: str) -> None:
+    from src.tasks.ball_detection.visualization.presentation.annotation_correction_config import (
+        build_runtime_config,
+    )
+
+    data = tmp_path / "inputs"
+    dataset = data / "ball_detection" / ("tracknet" if entry == "visualize" else "web")
+    dataset.mkdir(parents=True)
+    alias = tmp_path / "alias"
+    alias.symlink_to(dataset, target_is_directory=True)
+    section = "preview" if entry.startswith("preview") else "run"
+    overrides = [f"paths.data_root={data}", f"paths.output_root={alias}", f"{section}.output_dir=images"]
+    if entry == "visualize_annotation_correction":
+        overrides.append(f"paths.campaign_dir={tmp_path}")
+    cfg = _compose(tmp_path, entry, overrides=overrides)
+    with pytest.raises(ConfigurationError, match="outside.*dataset"):
+        if entry == "visualize":
+            validate_visualization(cfg)
+        elif entry == "visualize_annotation_correction":
+            build_runtime_config(cfg)
+        else:
+            validate_preview(cfg)
+
+    with initialize_config_dir(
+        config_dir=str(PROJECT_ROOT / "src/tasks/ball_detection/configs"), version_base="1.3"
+    ):
+        full = compose(config_name=entry, overrides=overrides, return_hydra_config=True)
+    callback = instantiate(full.hydra.callbacks.check_ball_output)
+    # Resolve the actual YAML expression before testing explicit Hydra overrides.
+    full.paths.project_root = str(tmp_path / "project")
+    full.paths.output_root = "outputs"
+    assert Path(full.hydra.run.dir) == tmp_path / "project/outputs/images/hydra"
+    callback.on_run_start(full)
+    full.paths.output_root = str(tmp_path / "reports")
+    assert Path(full.hydra.run.dir) == tmp_path / "reports/images/hydra"
+    callback.on_run_start(full)
+    full.paths.output_root = str(tmp_path)
+    full.hydra.run.dir = str(alias / "log")
+    with pytest.raises(SystemExit, match="outside.*dataset"):
+        callback.on_run_start(full)
+    assert not list(dataset.iterdir())
+
+    full.paths.output_root = str(tmp_path / "outputs")
+    full.hydra.run.dir = str(tmp_path / "outputs" / "images" / "hydra")
+    callback.on_run_start(full)
+    full.hydra.run.dir = str(tmp_path / "other" / "log")
+    with pytest.raises(SystemExit, match="output path is outside its root"):
+        callback.on_run_start(full)
+    assert not (tmp_path / "other").exists()
 
 
 def test_holdout_rejects_nested_report_before_creating_directory(

@@ -36,7 +36,7 @@ def test_match_ball_positions_use_half_open_image_bounds_before_float32(tmp_path
         ))
     ]
     payload = {
-        "schema_version": 1, "clip_id": clip.clip_id, "created_by": "unknown_external_ai",
+        "clip_id": clip.clip_id, "created_by": "unknown_external_ai",
         "width": 20, "height": 10, "fps": 30.0, "num_frames": 4, "metadata": None,
         "coordinate_system": "native_pixels_top_left",
         "cameras": {"cam0": {"input_file": "cam0.mp4", "source": None, "target": None, "metadata": None, "frames": rows}},
@@ -69,14 +69,14 @@ def test_saved_video_annotation_round_trip_keeps_usage_and_provenance(tmp_path: 
     ]
     revision = tmp_path / "cam0.json"
     write_json_atomic(revision, {
-        "schema_version": "video_ball_annotation.v3",
+
         "coordinate_system": "native_pixels_top_left_endpoint",
         "source": {
             "camera_id": "cam0", "recording_id": "match-fixture", "file_name": "cam0.mp4",
             "media_sha256": "9"*64, "size_bytes": 10, "width": 20, "height": 10,
             "frame_count": 5, "time_base": "1/110", "nominal_fps": "30/1",
         },
-        "target": {"target_semantics": "active_ball", "track_id": "ball"},
+        "target": {"track_id": "ball"},
         "frame_range": {"start": 0, "stop": 5}, "frames": frames,
     })
     path = export_video_ball_positions(layout, "clip_010", {"cam0": revision}, created_by="Codex fixture")
@@ -107,7 +107,7 @@ def test_match_ball_positions_reject_swapped_outside_camera_streams(tmp_path: Pa
         }],
     }
     document = {
-        "schema_version": 1, "clip_id": clip.clip_id, "created_by": "fixture",
+        "clip_id": clip.clip_id, "created_by": "fixture",
         "coordinate_system": "native_pixels_top_left", "width": clip.width, "height": clip.height,
         "fps": clip.fps, "num_frames": clip.num_frames, "metadata": None,
         "cameras": {

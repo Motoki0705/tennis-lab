@@ -28,8 +28,8 @@ class StatisticsRequest(BaseModel):
 
 
 class StatisticsService:
-    def __init__(self, project_root: Path, data_root: Path, play_poses: Path | None) -> None:
-        self.project_root, self.data_root, self.play_poses = project_root, data_root, play_poses
+    def __init__(self, data_root: Path, play_poses: Path | None) -> None:
+        self.data_root, self.play_poses = data_root, play_poses
         self._lock = threading.Lock()
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='ball-statistics')
         self._job: dict[str, Any] | None = None
@@ -37,7 +37,7 @@ class StatisticsService:
     def start(self, dataset: str, settings: StatisticsConfig) -> dict[str, Any]:
         # Validate configuration and catalog membership before scheduling work.
         settings.validate()
-        catalog = BallDatasetCatalog(self.data_root, play_poses=self.play_poses, project_root=self.project_root)
+        catalog = BallDatasetCatalog(self.data_root, play_poses=self.play_poses)
         refs = catalog.refs(dataset)
         if not refs:
             raise ValueError('No available clips in the selected dataset')
@@ -59,7 +59,7 @@ class StatisticsService:
             def progress(completed: int, total: int) -> None:
                 with self._lock:
                     job['completed'], job['total'] = completed, total
-            report = compute_dataset_statistics(store, clips, settings, project_root=self.project_root,
+            report = compute_dataset_statistics(store, clips, settings, data_root=self.data_root,
                                                 pose_directory=poses, progress=progress)
             with self._lock:
                 job['report'], job['state'] = report, 'complete'

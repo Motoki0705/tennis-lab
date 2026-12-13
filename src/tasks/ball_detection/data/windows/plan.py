@@ -15,9 +15,9 @@ from numpy.typing import NDArray
 
 from src.tasks.ball_detection.configuration import require_external_outputs
 from src.tasks.ball_detection.data.datasets.contracts import SPLITS
-from src.tasks.ball_detection.data.datasets.reader import ImageRef
-from src.tasks.ball_detection.data.selection import TrainingInputs
-from src.tasks.ball_detection.data.teacher import teacher
+from src.tasks.ball_detection.data.datasets.reader import CameraClip, ImageRef
+from src.tasks.ball_detection.data.selection import SelectedClip, TrainingInputs
+from src.tasks.ball_detection.data.teacher import Policy, teacher
 from src.tasks.ball_detection.data.windows.all_frames import (
     LABEL_KINDS,
     AllFrameWindowConfig,
@@ -43,8 +43,11 @@ class TemporalTargets:
 
 
 def temporal_targets(inputs: TrainingInputs, key: str) -> TemporalTargets:
-    selected = inputs.clips[key]
-    clip = inputs.read_clip(key)
+    return clip_targets(inputs.read_clip(key), inputs.clips[key], inputs.selection.teacher)
+
+
+def clip_targets(clip: CameraClip, selected: SelectedClip, policy: Policy) -> TemporalTargets:
+    """Compute the same stored-pixel targets for training and augmentation previews."""
     samples = list(clip)
     target = np.array([sample.is_target for sample in samples], dtype=np.bool_)
     pts = np.array([sample.pts for sample in samples], dtype=np.int64)
@@ -62,7 +65,7 @@ def temporal_targets(inputs: TrainingInputs, key: str) -> TemporalTargets:
         label = teacher(
             sample,
             entry="temporal",
-            policy=inputs.selection.teacher,
+            policy=policy,
             endpoints=selected.endpoints,
         )
         if label.position_valid:

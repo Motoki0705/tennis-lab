@@ -1,8 +1,8 @@
 // Annotation visibility and play-selection evidence intentionally have different masks.
 const KIND = {observed: "実測", interpolated: "補間", occlusion_estimated: "遮蔽位置推定",
-  unresolved: "位置未確定", out_of_frame: "画面外"};
+  estimated: "推定", candidate_supported: "候補支持", unresolved: "位置未確定", out_of_frame: "画面外"};
 const REASON = {reference_only: "参照用フレーム", unreviewed: "未レビュー",
-  no_ball: "球の注釈なし", multiple_balls: "複数球", out_of_frame: "画面外"};
+  unknown: "不明", no_ball: "球の注釈なし", multiple_balls: "複数球", out_of_frame: "画面外"};
 function mask(frames, ranges) {
   const result = new Uint8Array(frames);
   for (const [a, b] of ranges) result.fill(1, a, b);
@@ -167,9 +167,10 @@ export class PlayTimeline {
   }
   describe(frame) {
     const a = this.data.annotations[frame];
-    const kinds = [...new Set(a.kinds)].map(k => KIND[k]).join("・") || "球の注釈なし";
+    const kinds = [...new Set(a.kinds)].map(k => KIND[k] ?? k).join("・") || "球の注釈なし";
     const evidence = a.evidence ? "あり" : `なし：${a.exclusion_reasons.map(r => REASON[r]).join("・")}`;
-    return `位置注釈 ${a.located_count}個（${kinds}） / 選択用の証拠 ${evidence}`;
+    const review = a.reviewed == null ? "レビュー未記録" : a.reviewed ? "レビュー済み" : "未レビュー";
+    return `位置注釈 ${a.located_count}個（${kinds}） / ${review} / 選択用の証拠 ${evidence}`;
   }
   centerDetail() {
     this.detailStart = Math.max(0, Math.min(this.data.frames - this.detailCount,

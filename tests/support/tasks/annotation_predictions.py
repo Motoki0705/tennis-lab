@@ -122,7 +122,7 @@ def example(
                             {
                                 "product": task,
                                 "dataset_task": task + "_detection",
-                                "dataset_version": "v1",
+                                **({"dataset_version": "v1"} if task == "player" else {}),
                                 "component": "frames",
                                 "base_snapshot": None,
                                 "generation_policy": ref,

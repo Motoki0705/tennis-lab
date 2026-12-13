@@ -11,9 +11,13 @@ from typing import cast
 from omegaconf import DictConfig
 
 from src.tasks.ball_detection.data.store import SPLIT_CODES, Split
-from src.tasks.ball_detection.generate_dataset.frame_store.sources import (
+from src.tasks.ball_detection.generate_dataset.frame_store.sources.chat_annotation import (
     ChatAnnotationSourceConfig,
+)
+from src.tasks.ball_detection.generate_dataset.frame_store.sources.meiji import (
     MeijiSourceConfig,
+)
+from src.tasks.ball_detection.generate_dataset.frame_store.sources.tracknet import (
     TrackNetSourceConfig,
 )
 from src.tasks.base.configuration import (

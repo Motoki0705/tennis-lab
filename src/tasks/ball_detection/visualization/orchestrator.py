@@ -11,7 +11,11 @@ from typing import Any, Literal, cast
 import torch
 from omegaconf import DictConfig, OmegaConf
 
-from src.tasks.ball_detection.configuration import BallRuntimePaths, validate_overlay
+from src.tasks.ball_detection.configuration import (
+    BallRuntimePaths,
+    require_external_outputs,
+    validate_overlay,
+)
 from src.tasks.ball_detection.inference import BallDetectionPredictor
 from src.tasks.ball_detection.visualization.api.predict import (
     build_mdd_frames,
@@ -53,7 +57,7 @@ logger = logging.getLogger(__name__)
 class RuntimeConfig:
     """Resolved runtime settings for ball detection visualization."""
 
-    store_dir: Path
+    dataset_dir: Path
     clip_id: str
     checkpoint: Path
     checkpoint_role: PathRole
@@ -101,10 +105,11 @@ def build_runtime_config(cfg: DictConfig) -> RuntimeConfig:
     metrics_cfg = cfg.metrics
     paths = BallRuntimePaths.from_config(cfg)
 
-    store_dir = paths.data(str(vis.store_dir))
+    dataset_dir = paths.data(str(vis.dataset_dir))
     clip_id = str(vis.clip_id)
     checkpoint = paths.checkpoint_input(vis, "checkpoint", path="visualization")
     save_path = paths.artifact(str(vis.save))
+    require_external_outputs([dataset_dir], save_path)
 
     image_size_hw = _parse_hw(data_cfg.image_size, name="data.image_size")
     sequence_length = int(cfg.model.num_frames)
@@ -148,7 +153,7 @@ def build_runtime_config(cfg: DictConfig) -> RuntimeConfig:
     gif_cfg = vis.gif
 
     return RuntimeConfig(
-        store_dir=store_dir,
+        dataset_dir=dataset_dir,
         clip_id=clip_id,
         checkpoint=checkpoint.path,
         checkpoint_role=checkpoint.role,
@@ -213,7 +218,7 @@ def build_runtime_config(cfg: DictConfig) -> RuntimeConfig:
 def run_visualization(cfg: RuntimeConfig) -> int:
     """Save a clip GIF, with a companion H.264 MP4 for overlays."""
     clip = load_clip_sequence(
-        store_dir=cfg.store_dir,
+        dataset_dir=cfg.dataset_dir,
         clip_id=cfg.clip_id,
         sequence_length=cfg.sequence_length,
         image_size_hw=cfg.image_size_hw,
@@ -267,7 +272,7 @@ def run_visualization(cfg: RuntimeConfig) -> int:
     if cfg.layout == "overlay":
         coords = [_coord_tensor_to_tuple(coord) for coord in predictions.coords_normalized]
         manifest = build_overlay_manifest(
-            store_dir=cfg.store_dir,
+            dataset_dir=cfg.dataset_dir,
             clip_id=cfg.clip_id,
             frame_names=clip.frame_names,
             start_frame=cfg.start_frame,
@@ -284,6 +289,9 @@ def run_visualization(cfg: RuntimeConfig) -> int:
         manifest["rendered_frame_names"] = list(clip.frame_names[::cfg.overlay_frame_stride])
         for style in cfg.overlay_styles:
             save_path = cfg.save if len(cfg.overlay_styles) == 1 else cfg.save.parent / style / cfg.save.name
+            require_external_outputs(
+                [cfg.dataset_dir], save_path, save_path.with_suffix(".mp4"), save_path.parent / "manifest.json"
+            )
             rendered_frames = render_overlay_frames(
                 frames_rgb=frames_rgb,
                 pred_coords_normalized=coords,

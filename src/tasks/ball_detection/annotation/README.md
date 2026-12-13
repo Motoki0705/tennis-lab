@@ -1,8 +1,7 @@
 # Ball 注釈と公開
 
 共通の[注釈基盤](../../base/annotation/README.md)に、ball固有の予測・レビュー・教師公開を接続する。
-差分編集・画像確認・教師採用は [review](review/README.md)、元動画からのプレー球注釈
-`video_ball_annotation.v3` の形式・読み書き・状態別の利用判定は [video](video/README.md) を参照。
+差分編集・画像確認・教師採用は [review](review/README.md)、元動画からのボール注釈の形式・読み書き・状態別の利用判定は [video](video/README.md) を参照。
 
 ## 新規clipへの事前推論
 

@@ -4,7 +4,7 @@ The service is the single backend the shared detection app
 (``src.tasks.base.visualization.detection``) talks to.  It owns two things:
 
 * the dataset/scene/frame catalog built from the ball-detection sources
-  (versioned ball frame stores), and
+  (Web, TrackNet and Meiji), and
 * one bounded inference window per request, executed on CPU in-process or on
   CUDA through the shared GPU queue owned by the HTTP layer.
 
@@ -28,7 +28,7 @@ import numpy as np
 import torch
 from numpy.typing import NDArray
 
-from src.tasks.ball_detection.data.store import SOURCES, SPLIT_CODES
+from src.tasks.ball_detection.data.datasets.contracts import DATASETS, SPLITS
 from src.tasks.ball_detection.evaluation.detection import BallDetectionMetrics
 from src.tasks.ball_detection.visualization.inference.loader import (
     LoadedBallModel,
@@ -131,7 +131,6 @@ class DetectionService:
         )
         self.dataset_catalog = BallDatasetCatalog(
             self.data_root, play_poses=Path(play_poses).resolve() if play_poses is not None else None,
-            project_root=self.project_root,
         )
         self.player_catalog = PlayerCatalog(self.data_root, self.project_root)
         self._checkpoint_cache: dict[str, BallCheckpointInfo] | None = None
@@ -232,8 +231,8 @@ class DetectionService:
         if limit <= 0:
             raise DetectionRequestError("limit must be positive.")
         for name, value, allowed in (
-            ("source", source, SOURCES),
-            ("split", split, tuple(SPLIT_CODES)),
+            ("source", source, DATASETS),
+            ("split", split, SPLITS),
             ("review_state", review_state, REVIEW_FILTERS),
         ):
             if value and value not in allowed:
@@ -264,9 +263,9 @@ class DetectionService:
         review = self.dataset_catalog.review(dataset)
         refs = [
             ref for ref in refs
-            if (not source or store.clip_by_id(ref.clip_id).source == source)
-            and (not split or store.clip_by_id(ref.clip_id).split == split)
-            and (not review_state or review.summary(store.clip_by_id(ref.clip_id))["counts"][review_state] > 0)
+            if (not source or store.dataset == source)
+            and (not split or store.split_of(ref.clip_id) == split)
+            and (not review_state or review.summary(store.metadata(ref.clip_id))["counts"][review_state] > 0)
         ]
         player_source = self.player_catalog.source(player_dataset) if player_dataset else None
         if player_status:
@@ -280,7 +279,7 @@ class DetectionService:
             "items": [
                 {
                     **ref.to_dict(),
-                    "review": review.summary(store.clip_by_id(ref.clip_id)),
+                    "review": review.summary(store.metadata(ref.clip_id)),
                     **({"player_status": player_source.status(ref.clip_id)} if player_source else {}),
                 }
                 for ref in window
@@ -292,7 +291,7 @@ class DetectionService:
         """Return clip composition and jump targets from stored annotation rows."""
         resolved = self._resolve_scene(scene)
         store = self.dataset_catalog.store(resolved.ref.dataset_id)
-        clip = store.clip_by_id(resolved.ref.clip_id)
+        clip = store.metadata(resolved.ref.clip_id)
         review = self.dataset_catalog.review(resolved.ref.dataset_id)
         return {
             "scene": resolved.ref.id,
@@ -337,7 +336,7 @@ class DetectionService:
         warnings: list[str] = []
         width, height = resolved.frames.original_size(start)
         store = self.dataset_catalog.store(resolved.ref.dataset_id)
-        clip = store.clip_by_id(resolved.ref.clip_id)
+        clip = store.metadata(resolved.ref.clip_id)
         review = self.dataset_catalog.review(resolved.ref.dataset_id)
         items: list[dict[str, Any]] = []
         for index in range(start, start + count):
@@ -354,7 +353,7 @@ class DetectionService:
                     "an annotated negative."
                 )
             if resolved.frames.annotated(index) and not resolved.frames.supervised(index):
-                warnings.append(f"frame {index} is reviewed but excluded by the observed-only supervision policy.")
+                warnings.append(f"frame {index} is annotated but excluded by the observed-only supervision policy.")
             items.append(
                 {
                     "index": index,
@@ -509,7 +508,7 @@ class DetectionService:
         )
         for position in metrics["excluded_frames"]:
             reason = (
-                "has reviewed labels excluded by the observed-only supervision policy"
+                "has annotations excluded by the observed-only supervision policy"
                 if resolved.frames.annotated(position) else "has no annotation row"
             )
             warnings.append(f"frame {position} {reason}; it was excluded from the metrics.")

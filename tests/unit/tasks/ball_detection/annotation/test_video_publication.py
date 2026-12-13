@@ -1,171 +1,61 @@
-"""Mixed legacy JPEG and new video payloads preserve adopted teachers and RGB."""
+"""Recover the gap between staging, atomic exchange, receipt and registration."""
 
-from __future__ import annotations
-
-import json
 from pathlib import Path
 
-import cv2
-import numpy as np
 import pytest
 
-from src.tasks.ball_detection.annotation.review.contracts import (
-    BallEdits,
-    BallObservation,
-)
-from src.tasks.ball_detection.data.store import BallFrameStore
-from src.tasks.ball_detection.generate_dataset.frame_store.publishing.contracts import (
-    BallPublicationPolicy,
-    PublishRequest,
-    SourceSplit,
-)
-from src.tasks.ball_detection.generate_dataset.frame_store.publishing.publisher import (
-    BallPublisher,
-)
-from src.tasks.ball_detection.generate_dataset.frame_store.publishing.snapshot import (
-    load_snapshot,
-)
+from src.tasks.ball_detection.data.datasets.reader import BallDataset
+from src.tasks.ball_detection.generate_dataset.frame_store.publishing import publisher
 from src.tasks.base.annotation.artifacts import read_document
-from src.tasks.base.annotation.contracts import PublicationReceipt, content_digest
-from src.utils.checksum import dual_sha256
-from tests.support.tasks.ball_detection.annotation import Environment
-from tests.support.tasks.ball_detection.publication import publish
+from src.tasks.base.annotation.contracts import PublicationReceipt
+from tests.support.tasks.ball_detection.video_publication import incremental_case
 
 
-def test_video_publication_hardlinks_media_and_reads_identical_window_inputs(
-    tmp_path: Path,
+@pytest.mark.parametrize("phase", ["commit", "receipt", "protect"])
+def test_resume_web_publication(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, phase: str
 ) -> None:
-    env, publication, _ = publish(tmp_path, image_storage="video_q90")
-    receipt = read_document(env.layout, publication, PublicationReceipt)
-    snapshot, store = load_snapshot(env.layout, receipt.snapshot)
-    assert store.metadata["schema_version"] == "ball_detection_frames.v3"
-    assert len(store.video_frames) == 1
-    clip = store.clips[-1]
-    path = store.image_path(clip)
-    media = env.layout.artifact_path(env.manifest.media)
-    assert path.stat().st_ino == media.stat().st_ino
-    assert len(list((store.directory / "shards").iterdir())) == 3  # Only old JPEGs.
-    assert dual_sha256(path) == snapshot.clips[-1].shard.digest
-    indices = list(range(1, 33))
-    for position, payload in enumerate(store.read_video_window(clip, indices)):
-        image = cv2.imdecode(np.frombuffer(payload, np.uint8), cv2.IMREAD_COLOR)
-        np.testing.assert_array_equal(image, store.read_bgr(store.row_of(clip, indices[position])))
-    assert store.teacher_masks is not None
-    assert store.teacher_masks.coordinate[store.clip_rows(clip)[indices]].sum() == 32
-    assert (
-        store.image_path(store.clips[0]).stat().st_ino
-        == (tmp_path / "data/ball_detection/base/shards/clip-00000.bin").stat().st_ino
-    )
-    # Identity is checked again on every read, including changed video bytes.
-    with path.open("ab") as output:
-        output.write(b"changed")
-    with pytest.raises(ValueError, match="changed"):
-        store.read_video_window(clip, indices)
+    from src.tasks.ball_detection.data.datasets.writer import DatasetWriter
 
+    env, request, root = incremental_case(tmp_path)
+    service = publisher.BallPublisher(env.layout)
+    write = publisher.write_document
 
-def test_video_store_rejects_missing_contract_and_corrupt_frame_hash(
-    tmp_path: Path,
-) -> None:
-    env, publication, _ = publish(tmp_path, image_storage="video_q90")
-    receipt = read_document(env.layout, publication, PublicationReceipt)
-    _, store = load_snapshot(env.layout, receipt.snapshot)
-    clip = store.clips[-1]
-    path = store.directory / "metadata.json"
-    raw = json.loads(path.read_text())
-    raw["video_frames"][clip.clip_id]["frame_sha256"][1] = "0" * 64
-    path.write_text(json.dumps(raw))
-    altered = BallFrameStore(store.directory)
-    with pytest.raises(ValueError, match="JPEG differs"):
-        altered.read_jpeg(altered.row_of(clip, 1))
-    raw["video_frames"] = {}
-    path.write_text(json.dumps(raw))
-    with pytest.raises(ValueError, match="identify existing clips"):
-        BallFrameStore(store.directory)
+    def interrupt(*args, **kwargs):
+        if phase == "receipt" and args[1].name != "receipt.json":
+            return write(*args, **kwargs)
+        raise RuntimeError("interrupted")
 
-
-@pytest.mark.parametrize("storage", ["jpeg", "video_q90"])
-def test_next_publication_preserves_existing_video_payloads(
-    tmp_path: Path, storage: str
-) -> None:
-    first, publication, _ = publish(tmp_path, image_storage="video_q90")
-    previous = read_document(first.layout, publication, PublicationReceipt)
-    old_snapshot, old = load_snapshot(first.layout, previous.snapshot)
-    env = Environment(
-        first.layout.root,
-        video_id="second",
-        campaign_id="second",
-        dataset_version="second",
-        actor_attempt="second",
-        frame_count=34,
-        base_snapshot=previous.snapshot,
-        publication_policy=BallPublicationPolicy.model_validate_json(
-            json.dumps(
-                {
-                    "jpeg_quality": 90,
-                    "image_storage": storage,
-                    "source_splits": [
-                        SourceSplit(
-                            source_id=content_digest(["local", "second"]), split="train"
-                        ).model_dump()
-                    ],
-                }
+    with monkeypatch.context() as patch:
+        if phase == "receipt":
+            patch.setattr(publisher, "write_document", interrupt)
+        elif phase == "commit":
+            patch.setattr(DatasetWriter, "commit", interrupt)
+        else:
+            patch.setattr(service.catalog, "protect", interrupt)
+        with pytest.raises(RuntimeError, match="interrupted"):
+            service.publish(request)
+    assert len(BallDataset(root, "web").clips) == (1 if phase == "commit" else 2)
+    if phase != "commit":
+        published = BallDataset(root, "web")
+        shard = root / published.clips[-1].shard
+        jpeg = shard.read_bytes()
+        shard.unlink()  # Replace only the output, preserving the linked source.
+        shard.write_bytes(jpeg[:-1] + bytes([jpeg[-1] ^ 1]))
+        with pytest.raises(ValueError, match="SHA-256"):
+            service.publish(request)
+        with service.registry.transaction() as db:
+            assert (
+                db.execute(
+                    "SELECT 1 FROM web_publications WHERE request_id=?",
+                    (request.sha256,),
+                ).fetchone()
+                is None
             )
-        ),
-    )
-    images = []
-    for start in (1, 17):
-        indices = tuple(range(start, start + 16))
-        image = env.page(indices)
-        images.append(image)
-        visible = BallObservation(
-            track_id="ball", state="visible", center=(16.0, 12.0), origin="manual"
-        )
-        env.apply(
-            BallEdits(
-                images=(image,),
-                operations=tuple(
-                    env.replace(index, image, observations=(visible,))
-                    for index in indices
-                ),
-            )
-        )
-    adoption = env.adapter.prepare_adoption(
-        env.layout,
-        env.context,
-        env.manifest,
-        env.head(),
-        (env.telemetry(tuple(images)),),
-        reason="second publication retains video identity",
-    )
-    env.store.seal(env.head(), adoption, env.adapter)
-    result = BallPublisher(env.layout).publish(
-        PublishRequest(plan=env.plan_ref, product="frames", adoptions=(adoption,))
-    )
-    receipt = read_document(env.layout, result, PublicationReceipt)
-    snapshot, store = load_snapshot(env.layout, receipt.snapshot)
-    for before, after in zip(
-        old_snapshot.clips, snapshot.clips[: len(old.clips)], strict=True
-    ):
-        assert before.model_dump(exclude={"shard"}) == after.model_dump(
-            exclude={"shard"}
-        )
-        assert (before.shard.digest, before.shard.size_bytes) == (
-            after.shard.digest,
-            after.shard.size_bytes,
-        )
-    for clip in old.clips:
-        assert (
-            store.image_path(clip).stat().st_ino == old.image_path(clip).stat().st_ino
-        )
-        assert store.video_frames.get(clip.clip_id) == old.video_frames.get(
-            clip.clip_id
-        )
-    assert store.teacher_masks is not None and old.teacher_masks is not None
-    np.testing.assert_array_equal(
-        store.teacher_masks.coordinate[: len(old)], old.teacher_masks.coordinate
-    )
-    np.testing.assert_array_equal(
-        store.read_bgr(store.row_of(old.clips[-1], 3)),
-        old.read_bgr(old.row_of(old.clips[-1], 3)),
-    )
-    assert len(store.video_frames) == (2 if storage == "video_q90" else 1)
+        shard.write_bytes(jpeg)
+    ref = service.publish(request)
+    assert ref == service.publish(request)
+    receipt = read_document(env.layout, ref, PublicationReceipt)
+    store = publisher.published_web(env.layout, receipt.snapshot)
+    assert len(store.clips) == 2
+    store.verify()

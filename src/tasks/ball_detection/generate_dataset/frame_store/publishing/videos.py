@@ -1,25 +1,15 @@
-"""Compile original completed v3 judgments against independently pinned inputs."""
+"""Compile original completed judgments against independently pinned inputs."""
 
 from __future__ import annotations
-
-from fractions import Fraction
-from typing import Any
-
-import numpy as np
 
 from src.tasks.annotation.contracts import LocalVideoManifest
 from src.tasks.annotation.reviews import read_local_context
 from src.tasks.ball_detection.annotation.video import (
     VideoAnnotationInput,
     read_annotation,
-    usage_masks,
 )
-from src.tasks.ball_detection.generate_dataset.frame_store.clip import (
-    BallInstance,
-    ClipLabels,
-    ClipSpec,
-    SourceFrame,
-)
+from src.tasks.ball_detection.data.datasets.contracts import BallObservation, WebFrame
+from src.tasks.ball_detection.video_identity import occlusion_flag
 from src.tasks.base.annotation.artifacts import read_document, verify_reference
 from src.tasks.base.annotation.collection.local import LocalInputLedger
 from src.tasks.base.annotation.contracts import (
@@ -28,11 +18,10 @@ from src.tasks.base.annotation.contracts import (
     content_digest,
 )
 from src.tasks.base.annotation.editing.contracts import BlankAnnotationContext
-from src.tasks.base.annotation.jpeg_media import JpegArchive
 from src.tasks.base.annotation.paths import AnnotationLayout
 from src.tasks.base.annotation.plan import LocalAnnotationPlan
 
-from .adopted import PublicationClip
+from .adopted import PublicationClip, web_metadata
 from .contracts import VideoPublishRequest
 
 
@@ -59,26 +48,26 @@ def load_video_annotations(
         expected = read_local_context(layout, saved.context, request.plan)
         expected_inputs.append(expected)
         context = read_document(layout, saved.context, BlankAnnotationContext)
-        results.append(compile_video_annotation(
-            layout, saved.annotation, expected, context.manifest,
-            provenance=dict(
-                context=saved.context.model_dump(mode="json"),
-                input=context.task_input.model_dump(mode="json"),
-                source_media=context.source_media.model_dump(mode="json"),
-                manifest=context.manifest.model_dump(mode="json"),
-            ),
-        ))
+        results.append(
+            compile_video_annotation(
+                layout,
+                saved.annotation,
+                expected,
+                context.manifest,
+            )
+        )
     if len(expected_inputs) != len(inputs.videos) or {
         e.sha256 for e in expected_inputs
     } != {v.annotation.sha256 for v in inputs.videos}:
         raise ValueError("publication does not cover the frozen local input manifest")
-    return tuple(sorted(results, key=lambda a: a.spec.clip_id))
+    return tuple(sorted(results, key=lambda a: a.metadata.clip_id))
 
 
 def compile_video_annotation(
-    layout: AnnotationLayout, annotation_ref: ArtifactRef,
-    expected: VideoAnnotationInput, manifest_ref: ArtifactRef,
-    *, provenance: dict[str, Any],
+    layout: AnnotationLayout,
+    annotation_ref: ArtifactRef,
+    expected: VideoAnnotationInput,
+    manifest_ref: ArtifactRef,
 ) -> PublicationClip:
     """Compile a judgment after its caller verifies the independently pinned images."""
     annotation = read_annotation(
@@ -88,75 +77,62 @@ def compile_video_annotation(
     )
     manifest = read_document(layout, manifest_ref, ClipManifest)
     if manifest.jpeg is None:
-        raise ValueError("local v3 publication requires prepared native JPEGs")
-    masks = usage_masks(annotation)
+        raise ValueError("local publication requires prepared native JPEGs")
+    source = annotation.source
+    source_id = recording_source_id(source.recording_id)
+    metadata = web_metadata(
+        manifest,
+        annotation_ref,
+        source_id,
+        source.recording_id,
+        source.file_name,
+        camera=source.camera_id,
+        source_frames=source.frame_count,
+    )
     frames = []
-    for row in annotation.frames:
-        position = row.position
-        # Preserve general estimates as their own point kind. The exact
-        # state/occlusion/support/notes remain in the snapshot's v3 payload.
+    for index, row in enumerate(annotation.frames):
+        point = row.position
+        xy = None if point is None else (point.x, point.y)
         balls = (
             ()
             if row.state == "no_active_ball"
             else (
-                BallInstance(
-                    annotation.target.track_id,
-                    position.provenance.kind
-                    if position
-                    else "out_of_frame"
-                    if row.state == "out_of_frame"
-                    else "unresolved",
-                    (position.x, position.y) if position else None,
-                    row.occlusion == "occluded",
+                BallObservation(
+                    track_id=annotation.target.track_id,
+                    kind=point.provenance.kind
+                    if point
+                    else (
+                        "out_of_frame" if row.state == "out_of_frame" else "unresolved"
+                    ),
+                    xy_native=xy,
+                    xy_image=xy,
+                    occluded=occlusion_flag(row.occlusion),
+                    reported_visibility=None,
+                    confidence=None,
+                    support_frames=point.provenance.support_frames if point else None,
                 ),
             )
         )
+        if row.state == "unprocessed":
+            raise ValueError("Unprocessed camera observation")
         frames.append(
-            SourceFrame(
+            WebFrame(
+                frame_index=index,
                 pts=row.pts,
-                annotated=True,
+                source_frame_index=row.frame_index,
+                source_pts=row.pts,
+                presence=row.state,
+                reviewed=None,
                 is_target=True,
-                segment_break=row.break_before,
-                event="unlabeled",
+                notes=row.notes,
+                break_before=row.break_before,
                 balls=balls,
             )
         )
-    source = annotation.source
-    source_id = recording_source_id(source.recording_id)
-    spec = ClipSpec(
-        clip_id=manifest.clip_id,
-        source="chat_annotation",
-        group_id=source_id,
-        camera_id=source.camera_id,
-        width=source.width,
-        height=source.height,
-        time_base=Fraction(source.time_base),
-        fps=Fraction(source.nominal_fps),
-        has_events=False,
-        annotation_path=layout.artifact_path(annotation_ref),
-        annotation_sha256=annotation_ref.digest,
-        media_sha256=manifest.media.digest,
-        media=JpegArchive(
-            verify_reference(layout, manifest.media),
-            manifest.jpeg,
-            source.width,
-            source.height,
-        ),
-        labels=ClipLabels.from_frames(
-            frames, width=source.width, height=source.height
-        ),
-        provenance=dict(
-            target_semantics="active_ball",
-            recording_id=source.recording_id,
-            annotation_schema=annotation.schema_version,
-            annotation_revision=annotation_ref.model_dump(mode="json"),
-            **provenance,
-            source_id=source_id,
-        ),
-    )
-    positive = np.asarray(masks.position_usable, np.bool_)
-    negative = np.asarray(masks.active_ball_negative_candidate, np.bool_)
     return PublicationClip(
-        annotation_ref, source_id, spec,
-        (2 * positive + negative).astype(np.uint8), positive.astype(np.uint8), annotation,
+        manifest,
+        source_id,
+        metadata,
+        tuple(frames),
+        verify_reference(layout, manifest.media),
     )

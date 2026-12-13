@@ -181,15 +181,12 @@ def test_all_task_cli_output_contracts(
         overrides += ["data.dataset_root=smoke/clips"]
     if boundary.validator_key == "ball.annotation_correction":
         overrides += [
-            f"paths.annotation_root={tmp_path / 'annotation-input'}",
             f"paths.campaign_dir={tmp_path / 'campaign-input'}",
         ]
     cfg = _compose_boundary(boundary, overrides)
     role_paths = cast(dict[str, object], OmegaConf.to_container(cfg.paths, resolve=True))
     if boundary.validator_key == "ball.annotation_correction":
-        # Legacy annotation inputs are explicitly absolute paths, not members
-        # of the seven shared role roots. The CLI validates these two itself.
-        del role_paths["annotation_root"], role_paths["campaign_dir"]
+        del role_paths["campaign_dir"]
     roots = RuntimePathRoots.from_mapping(
         role_paths,
         repository_root=PROJECT_ROOT,

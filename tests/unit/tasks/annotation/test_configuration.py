@@ -22,6 +22,9 @@ from src.tasks.annotation.configuration import (
 )
 from src.tasks.annotation.contracts import Runtime, RuntimeSettings, StageCost
 from src.tasks.annotation.controller import Controller
+from src.tasks.ball_detection.generate_dataset.frame_store.publishing.contracts import (
+    BallPublicationPolicy,
+)
 from src.tasks.base.annotation.artifacts import (
     annotation_reference,
     read_document,
@@ -129,10 +132,11 @@ def example(tmp_path: Path) -> Example:
                     ProductPlan(
                         product="frames",
                         dataset_task="ball_detection",
-                        dataset_version="fixture",
                         component="frames",
                         base_snapshot=None,
-                        generation_policy=blob,
+                        generation_policy=write_document(
+                            layout, root / "publication.json", BallPublicationPolicy(source_splits=())
+                        ),
                     ),
                 ),
             ),
@@ -171,6 +175,16 @@ def example(tmp_path: Path) -> Example:
         runtime=settings,
     )
     return Example(layout, configuration, blob)
+
+
+def test_ball_product_rejects_version_and_preserves_other_products(example: Example) -> None:
+    product = example.configuration.plan.tasks[0].products[0]
+    values = product.model_dump()
+    assert "dataset_version" not in values
+    with pytest.raises(ValueError, match="does not accept a dataset version"):
+        ProductPlan.model_validate({**values, "dataset_version": "old"})
+    with pytest.raises(ValueError, match="version is required"):
+        ProductPlan.model_validate({**values, "dataset_task": "player_detection"})
 
 
 @pytest.mark.parametrize("input_kind", ["prediction", "blank"])
@@ -289,10 +303,6 @@ def test_ball_plan_rejects_incompatible_settings_before_registration(
 def test_jpeg_configuration_requires_one_explicit_frame_contract(
     example: Example, variant: str
 ) -> None:
-    from src.tasks.ball_detection.generate_dataset.frame_store.publishing.contracts import (
-        BallPublicationPolicy,
-    )
-
     layout = example.layout
     inputs = layout.path("campaigns", "jpeg-inputs")
     preparation = write_document(
@@ -312,15 +322,13 @@ def test_jpeg_configuration_requires_one_explicit_frame_contract(
         layout, inputs / "inference.json",
         heatmap_annotation.inference(jpeg=variant != "video_decoder"),
     )
-    publication = write_document(
-        layout,
-        inputs / "publication.json",
-        BallPublicationPolicy(
-            jpeg_quality=80 if variant == "quality" else 90,
-            image_storage="video_q90" if variant == "video_output" else "jpeg",
-            source_splits=(),
-        ),
-    )
+    if variant in {"quality", "video_output"}:
+        with pytest.raises(ValueError):
+            BallPublicationPolicy.model_validate(dict(source_splits=(), **(
+                {"jpeg_quality": 80} if variant == "quality" else {"image_storage": "video_q90"}
+            )))
+        return
+    publication = write_document(layout, inputs / "publication.json", BallPublicationPolicy(source_splits=()))
     task = example.configuration.plan.tasks[0]
     plan = example.configuration.plan.model_copy(
         update={
@@ -638,7 +646,7 @@ def test_player_inference_requires_gpu_reservation_before_freezing_configuration
     task = data["plan"]["tasks"][0]
     task["task"] = task["model"]["task"] = "player"
     task["products"][0].update(
-        product="bbox", dataset_task="player_detection", component="bbox"
+        product="bbox", dataset_task="player_detection", dataset_version="fixture", component="bbox"
     )
     inference = write_document(
         example.layout,

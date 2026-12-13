@@ -34,7 +34,7 @@ def pinned() -> VideoAnnotationInput:
         source=VideoIdentity(recording_id="original-match-7", camera_id="cam-east", file_name="native.mp4",
                              media_sha256="12" * 32, size_bytes=791, width=137, height=83,
                              frame_count=5, time_base="1/30000", nominal_fps="30000/1001"),
-        target=BallTarget(target_semantics="active_ball", track_id="1"),
+        target=BallTarget(track_id="1"),
         frame_range=FrameRange(start=0, stop=5),
         frames=tuple(FrameIdentity(frame_index=i, pts=p) for i, p in enumerate((301, 1802, 3305, 6308, 8309))),
     )

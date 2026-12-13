@@ -85,7 +85,7 @@ def session(tmp_path: Path, request: pytest.FixtureRequest) -> ReviewSession:
     duplicate_stage = parameter.removeprefix("duplicate_") if parameter else None
 
     def transform(plan: CampaignPlan) -> CampaignPlan:
-        return plan.model_copy(
+        updated: CampaignPlan = plan.model_copy(
             update={
                 "preparation": preparation,
                 "resources": plan.resources.model_copy(
@@ -112,6 +112,8 @@ def session(tmp_path: Path, request: pytest.FixtureRequest) -> ReviewSession:
             }
         )
 
+        return updated
+
     options: dict[str, Any] = {}
     if duplicate_stage is not None:
         options["collect_source"] = lambda plan, candidate: (
@@ -122,7 +124,7 @@ def session(tmp_path: Path, request: pytest.FixtureRequest) -> ReviewSession:
         **options,
         plan_transform=transform,
         publication_policy=BallPublicationPolicy(
-            jpeg_quality=95,
+            jpeg_quality=90,
             source_splits=(
                 SourceSplit(
                     source_id=content_digest(["local", "fixture"]), split="train"
@@ -578,7 +580,7 @@ def test_production_requires_prediction_stage_completion_after_ledger_commit(
     assert not (
         env.layout.repository
         / "data/ball_detection"
-        / env.plan.tasks[0].products[0].dataset_version
+        / "web"
     ).exists()
     # An explicit new attempt recovers saved predictions without a model invocation.
     recovery = record_stage(restored, data, attempt=2)
@@ -797,6 +799,80 @@ def test_prediction_query_and_review_request_preserve_canonical_context(
     )
 
 
+def test_review_generation_requires_the_registered_adoption_set(
+    session: ReviewSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from src.tasks.ball_detection.generate_dataset.frame_store.publishing.contracts import (
+        PublishRequest,
+    )
+    from src.tasks.ball_detection.generate_dataset.frame_store.publishing.publisher import (
+        web_root,
+    )
+    from src.tasks.ball_detection.generate_dataset.generation import Generation, Web
+
+    env = session.env
+    finish(session)
+    adopted = env.store.current(env.context_ref, env.adapter)[1]
+    request = PublishRequest(plan=env.plan_ref, product="frames", adoptions=(adopted,))
+    monkeypatch.setattr(AnnotationLayout, "production", lambda: env.layout)
+    root = web_root(env.layout)
+
+    def generate(payload: PublishRequest) -> Generation:
+        ref = env.save(payload)
+        return Generation(
+            Web(dataset="web", input="review", request=ref.path),
+            env.layout.artifact_path(ref),
+            root,
+        )
+
+    generation = generate(request)
+    # A single explicit split covers both clips of this video. Only the first
+    # has an adoption, so the production workflow cannot close the review.
+    manifest = env.manifest
+    offset = len(manifest.frames)
+    extra = env.save(
+        manifest.model_copy(
+            update={
+                "source_range": manifest.source_range.model_copy(
+                    update={
+                        "start": manifest.source_range.stop,
+                        "stop": manifest.source_range.stop + offset,
+                    }
+                ),
+                "frames": tuple(
+                    row.model_copy(
+                        update={
+                            "source_frame_index": row.source_frame_index + offset,
+                            "source_pts": row.source_pts + 900000,
+                        }
+                    )
+                    for row in manifest.frames
+                ),
+            }
+        )
+    )
+    with session.ledger.registry.transaction() as db:
+        original = db.execute("SELECT preparation FROM sources").fetchone()[0]
+        prepared = read_document(
+            env.layout, ArtifactRef.model_validate_json(original), PreparationReceipt
+        )
+        incomplete = env.save(
+            prepared.model_copy(update={"clips": (*prepared.clips, extra)})
+        )
+        db.execute("UPDATE sources SET preparation=?", (incomplete.model_dump_json(),))
+    with pytest.raises(ValueError, match="every prepared clip"):
+        close_reviews(env.layout, env.plan, env.plan_ref)
+    with pytest.raises(ValueError, match="registered campaign review closure"):
+        generation.build()
+    with session.ledger.registry.transaction() as db:
+        db.execute("UPDATE sources SET preparation=?", (original,))
+    assert close_reviews(env.layout, env.plan, env.plan_ref) is not None
+    with pytest.raises(ValueError, match="all registered adoptions"):
+        generate(request.model_copy(update={"adoptions": (env.blob,)})).build()
+    assert not root.exists()
+    assert len(generation.build().clips) == 1
+
+
 def test_deferred_review_cannot_close_or_publish(session: ReviewSession) -> None:
     finish(session, deferred=True)
     env = session.env
@@ -870,8 +946,8 @@ def test_publication_uses_all_adoptions_and_resumes_without_reencoding(
     snapshot = (
         env.layout.repository
         / "data/ball_detection"
-        / env.plan.tasks[0].products[0].dataset_version
-        / "frames/snapshot.json"
+        / "web"
+        / "hashes.json"
     )
     assert snapshot.exists()
     inode = snapshot.stat().st_ino
@@ -940,11 +1016,11 @@ def test_cycle_requires_verified_snapshot_before_recording_completion(
     workflow = env.layout.path("campaigns", env.plan.campaign_id, "workflow")
     snapshot.unlink()
     with pytest.raises(
-        ValueError, match=r"artifact missing or size changed: .*snapshot\.json"
+        ValueError, match=r"artifact missing or size changed: .*dataset\.json"
     ):
         restored.cycle()
     snapshot.write_bytes(b"X" + original[1:])
-    with pytest.raises(ValueError, match=r"artifact hash changed: .*snapshot\.json"):
+    with pytest.raises(ValueError, match=r"artifact hash changed: .*dataset\.json"):
         restored.cycle()
     assert restored.production.status()["state"] == "pending"
     assert not (workflow / "products.json").exists()
