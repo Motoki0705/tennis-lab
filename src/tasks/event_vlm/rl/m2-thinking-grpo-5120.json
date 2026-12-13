@@ -29,5 +29,6 @@
   "ref_mini_batch_size": 4,
   "log_mini_batch_size": 2,
   "checkpoint_every_steps": 50,
-  "checkpoint_every_seconds": 1200
+  "checkpoint_every_seconds": 1200,
+  "reference_reset_kl_threshold": 9
 }

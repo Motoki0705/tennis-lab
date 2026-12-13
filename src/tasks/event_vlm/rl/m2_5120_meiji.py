@@ -18,16 +18,19 @@ from src.tasks.event_vlm.evaluation.model_files import (
     model_source,
 )
 from src.tasks.event_vlm.sft.training.checkpoint import (
-    ADAPTER_CONFIG,
     ADAPTER_WEIGHTS,
-    STATE,
-    read_checkpoint,
+    CHECKPOINT_FILES,
 )
 from src.utils.artifact_store.rclone import RcloneArtifactStore
 from src.utils.inference_benchmark_inputs import read_pinned_json
 from src.utils.io import read_jsonl, write_json_atomic, write_jsonl
 
 from .dataset import load_mixed_prompt_sources
+from .reference import (
+    initial_reference,
+    read_round_checkpoint,
+    reference_checkpoint_files,
+)
 from .round_metrics import ROUND_METRICS
 
 PREPARED_SHA256 = "ec7bc09fc75d7ee96f03f268b5e561e8e111ca40895f5093214e23c25c72a20b"
@@ -95,9 +98,7 @@ def _verify_checkpoint(
         checkpoint / "checkpoint.json", state["latest_checkpoint_sha256"]
     )
     run = json.loads((output / "run.json").read_bytes())
-    progress = read_checkpoint(checkpoint, run["identity"])
-    if progress["step"] != state["latest_step"]:
-        raise ValueError("GRPO checkpoint step differs from the saved round state")
+    read_round_checkpoint(checkpoint, state, run["identity"])
     return info
 
 
@@ -106,6 +107,7 @@ def restore(remote: str, output: Path) -> None:
     if (output / "round_state.json").exists():
         raise FileExistsError(output / "round_state.json")
     remote_name, _, remote_root = remote.partition(":")
+    output.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=output) as temporary:
         stage = Path(temporary)
         store = RcloneArtifactStore(
@@ -124,7 +126,11 @@ def restore(remote: str, output: Path) -> None:
             raise ValueError("GRPO resume pointer must come from a verified Drive run")
         name = _checkpoint_name(state)
         checkpoint = stage / "checkpoints" / name
-        for filename in (ADAPTER_CONFIG, ADAPTER_WEIGHTS, STATE, "checkpoint.json"):
+        for filename in (
+            *CHECKPOINT_FILES,
+            *reference_checkpoint_files(state),
+            "checkpoint.json",
+        ):
             store.fetch_file(checkpoint / filename)
         for filename in ("run.json", ROUND_METRICS, "updates.jsonl"):
             store.fetch_file(stage / filename)
@@ -141,6 +147,9 @@ def restore(remote: str, output: Path) -> None:
             or rounds[-1]["step_end"] != state["latest_step"]
         ):
             raise ValueError("Incomplete GRPO round metrics for the resume pointer")
+        for row in rounds:
+            if "reference" not in row:
+                row.update(reference=initial_reference(), reference_reset=None)
         updates = [
             row
             for row in read_jsonl(stage / "updates.jsonl")

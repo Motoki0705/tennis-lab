@@ -21,7 +21,7 @@ from src.tasks.event_vlm.db_qa.bundle import pack_db_qa_media_bundle
 from src.tasks.event_vlm.db_qa.schema import AnswerSpec
 from src.tasks.event_vlm.evaluation import __main__ as eval_cli
 from src.tasks.event_vlm.rl import __main__ as rl_cli
-from src.tasks.event_vlm.rl import rollout_vllm, runner
+from src.tasks.event_vlm.rl import grpo, rollout_vllm, runner
 from src.tasks.event_vlm.rl.config import GrpoConfig
 from src.tasks.event_vlm.rl.dataset import (
     PromptItem,
@@ -40,19 +40,28 @@ from src.tasks.event_vlm.rl.grpo import (
     summarize_zero_var_metrics,
 )
 from src.tasks.event_vlm.rl.model import resolve_base_model_path
+from src.tasks.event_vlm.rl.reference import (
+    REFERENCE_DIR,
+    REFERENCE_NAME,
+    REFERENCE_STATE,
+    initial_reference,
+)
 from src.tasks.event_vlm.rl.rewards import (
     RewardTarget,
     score_completion,
     split_thinking_completion,
 )
+from src.tasks.event_vlm.rl.rollout_generation import RolloutSampling
 from src.tasks.event_vlm.rl.round_metrics import ROUND_METRICS, summarize_rollouts
 from src.tasks.event_vlm.rl.runner import build_round_schedule
+from src.tasks.event_vlm.rl_readiness.profile import get_generation_profile
+from src.tasks.event_vlm.rl_readiness.records import GENERATION_PROFILE_V2
 from src.tasks.event_vlm.schema import ContactLabel, FrameClock
 from src.tasks.event_vlm.sft import V4_VERSION
 from src.tasks.event_vlm.sft.adapters import ChatTokens, EncodedChat, ModelAdapter
 from src.tasks.event_vlm.sft.chat import Chat, Example, make_example
 from src.tasks.event_vlm.sft.training import bundle as a1_bundle
-from src.tasks.event_vlm.sft.training.checkpoint import ADAPTER_WEIGHTS
+from src.tasks.event_vlm.sft.training.checkpoint import ADAPTER_WEIGHTS, STATE
 from src.tasks.event_vlm.sft.training.mixed import prepare_mixed_inputs
 from src.tasks.event_vlm.vlm_inputs import MODEL_SPECS
 from src.utils.artifact_store.rclone import ArtifactStoreError, RcloneArtifactStore
@@ -109,12 +118,17 @@ def test_5120_config_keeps_the_4018_training_schedule() -> None:
         max_length=11920,
         ref_mini_batch_size=4,
         log_mini_batch_size=2,
+        reference_reset_kl_threshold=9,
     )
     assert cfg.max_prompt_tokens == 6800
     schedule = build_round_schedule(5047, cfg=cfg, smoke_examples=None)
     assert schedule == build_round_schedule(5047, cfg=baseline, smoke_examples=None)
     assert schedule[19].is_epoch_end and schedule[20].step_start == 632
     assert schedule[19].total_steps == 1264
+    readiness = get_generation_profile(GENERATION_PROFILE_V2)
+    assert readiness.max_length == cfg.max_length == 11920
+    assert readiness.sampling == RolloutSampling.from_config(cfg)
+    assert readiness.sampling.max_tokens == cfg.max_new_tokens == 5120
 
 
 def test_split_thinking_completion_rules() -> None:
@@ -720,6 +734,58 @@ def test_precomputed_logprobs_and_zero_adv_skip_match_direct_path() -> None:
     assert zm.skipped_zero_var_groups == 1
     assert zm.active_tokens == 0
     assert zm.exact_correct_count == 4
+
+    frozen = model.model.lora.weight.detach().clone()
+    with torch.no_grad():
+        model.model.lora.weight.add_(0.25)
+    current = model.model.lora.weight.detach().clone()
+
+    @contextlib.contextmanager
+    def use_frozen_weights() -> Any:
+        with torch.no_grad():
+            model.model.lora.weight.copy_(frozen)
+        try:
+            yield
+        finally:
+            with torch.no_grad():
+                model.model.lora.weight.copy_(current)
+
+    for reset_policy, scope in (
+        (False, use_frozen_weights),
+        (True, contextlib.nullcontext),
+    ):
+        reference, old = precompute_group_ref_and_old_logprobs(
+            model,
+            rollout,
+            video_out,
+            item.video_grid_thw,
+            cfg=cfg,
+            pad_token_id=0,
+            device=torch.device("cpu"),
+            policy_equals_ref=reset_policy,
+            reference_context=scope,
+        )
+        assert (
+            reference[0] is not None and old[0] is not None and logp_old[0] is not None
+        )
+        torch.testing.assert_close(model.model.lora.weight, current)
+        if reset_policy:
+            torch.testing.assert_close(
+                compute_k3_kl(old[0], reference[0]), torch.zeros(3)
+            )
+        else:
+            torch.testing.assert_close(reference[0], logp_old[0])
+            assert not torch.allclose(reference[0], old[0])
+
+
+@pytest.mark.parametrize("threshold", [0.0, float("nan"), float("inf")])
+def test_reference_reset_threshold_requires_a_positive_finite_value(
+    threshold: float,
+) -> None:
+    cfg = GrpoConfig.load(_CONFIG_PATH)
+    assert "reference_reset_kl_threshold" not in cfg.to_dict()
+    with pytest.raises(ValueError, match="reference_reset_kl_threshold"):
+        dataclasses.replace(cfg, reference_reset_kl_threshold=threshold)
 
 
 def test_round_rollout_metrics_count_completions_and_group_outcomes_once() -> None:
@@ -1454,10 +1520,247 @@ def test_sync_drive_retries_verified_checkpoint_without_training(
     rl_cli.main(
         ["meiji-4451", "restore", "--remote-dir", remote, "--output", str(resumed)]
     )
-    assert read_jsonl(resumed / ROUND_METRICS) == metrics
+    assert read_jsonl(resumed / ROUND_METRICS) == [
+        {**row, "reference": initial_reference(), "reference_reset": None}
+        for row in metrics
+    ]
     new_plan = round_files.plan(resumed)
     assert new_plan["step_start"] == synced["latest_step"]
     assert new_plan["adapter_dir"] == str(resumed / "checkpoints/epoch-01/adapter")
     round_files.rollout(new_plan)
     round_files.train(resumed, new_plan)
     assert [row["step_end"] for row in read_jsonl(resumed / ROUND_METRICS)] == [2, 4]
+
+
+def test_reference_reset_at_round_boundaries_and_after_drive_restore(
+    round_files: _RoundFiles, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    adapter_file = Path(ADAPTER_WEIGHTS).name
+    rollout_weights = []
+    reference_and_policy = []
+    optimizer_start = []
+    attempted_kl = iter((1.0, 2.0, 0.06, 0.001, 9.000000001, 0.002, 9.0, 0.3, 0.2))
+    base_llm = sys.modules["vllm"].LLM
+
+    class DistinctCompletions(base_llm):  # type: ignore[misc, valid-type]
+        def chat(self, messages: list[Any], **kwargs: Any) -> list[Any]:
+            if "lora_request" in kwargs:
+                adapter = Path(kwargs["lora_request"][2])
+                rollout_weights.append((adapter / adapter_file).read_bytes())
+            requests: list[Any] = super().chat(messages, **kwargs)
+            if "tools" not in kwargs:
+                for request in requests:
+                    request.outputs[-1] = SimpleNamespace(
+                        text="unfinished", token_ids=[3], finish_reason="length"
+                    )
+            return requests
+
+    class Policy(nn.Module):
+        def __init__(self, resume: Path | None) -> None:
+            super().__init__()
+            value = (
+                1.0 if resume is None else float((resume / ADAPTER_WEIGHTS).read_text())
+            )
+            self.weight = nn.Parameter(torch.tensor(value))
+            self.label = "default"
+            self.reference_weight: float | None = None
+
+        def save_pretrained(self, path: Path, **kwargs: Any) -> None:
+            write_json_atomic(path / "adapter_config.json", {"r": 1})
+            (path / adapter_file).write_text(str(self.weight.item()))
+
+        @contextlib.contextmanager
+        def disable_adapter(self) -> Any:
+            self.label = "base"
+            try:
+                yield
+            finally:
+                self.label = "default"
+
+        def load_adapter(
+            self, path: Path, adapter_name: str, is_trainable: bool
+        ) -> None:
+            assert adapter_name == REFERENCE_NAME and not is_trainable
+            self.reference_weight = float((path / adapter_file).read_text())
+
+        def set_adapter(self, adapter_name: str, inference_mode: bool = False) -> None:
+            assert inference_mode == (adapter_name == REFERENCE_NAME)
+            self.label = adapter_name
+
+        def delete_adapter(self, adapter_name: str) -> None:
+            assert adapter_name == REFERENCE_NAME and self.label == "default"
+            self.reference_weight = None
+
+        def active_weight(self) -> float:
+            if self.label == "base":
+                return 0.0
+            if self.label == REFERENCE_NAME:
+                assert self.reference_weight is not None
+                return self.reference_weight
+            return float(self.weight.item())
+
+    def precompute(
+        model: Policy, *args: Any, **kwargs: Any
+    ) -> tuple[list[None], list[None]]:
+        scope = kwargs["reference_context"]
+        with model.disable_adapter() if scope is None else scope():
+            reference_weight = model.active_weight()
+        reference_and_policy.append(
+            (reference_weight, model.active_weight(), kwargs["policy_equals_ref"])
+        )
+        return [None, None], [None, None]
+
+    original_restore = runner.restore_training_state
+
+    def inspect_restore(
+        resume: Path, optimizer: Any, scheduler: Any, **kwargs: Any
+    ) -> None:
+        original_restore(resume, optimizer, scheduler, **kwargs)
+        optimizer_start.append(
+            (
+                len(optimizer.state),
+                scheduler.last_epoch,
+                optimizer.param_groups[0]["lr"],
+            )
+        )
+
+    def update(model: Policy, rollout: GroupRollout, *args: Any, **kwargs: Any) -> Any:
+        model.weight.backward()
+        return grpo._summarize_candidates(
+            rollout.item.target,
+            rollout.candidates,
+            loss_sum=0.2,
+            kl_sum=next(attempted_kl) * 2,
+            clip_count=0,
+            active_tokens=2,
+            active_groups=1,
+            skipped_zero_var_groups=0,
+        )
+
+    monkeypatch.setattr(sys.modules["vllm"], "LLM", DistinctCompletions)
+    monkeypatch.setattr(
+        _CpuMixedAdapter.inputs.tokenizer, "encode", lambda *args, **kwargs: [2]
+    )
+    monkeypatch.setattr(
+        runner,
+        "load_rl_model",
+        lambda *, resume, **kwargs: (
+            Policy(resume),
+            ["cpu"],
+            {"init_kind": "untrained_base", "base_checkpoint_sha256": None},
+        ),
+    )
+    monkeypatch.setattr(runner, "encode_prompt_video_once", lambda *args: (None, None))
+    monkeypatch.setattr(runner, "precompute_group_ref_and_old_logprobs", precompute)
+    monkeypatch.setattr(runner, "accumulate_group_gradients", update)
+    monkeypatch.setattr(runner, "restore_training_state", inspect_restore)
+    config = dataclasses.replace(GrpoConfig.load(round_files.config), epochs=4)
+    write_json_atomic(round_files.config, config.to_dict())
+
+    run = round_files.root / "legacy"
+    plan = round_files.plan(run)
+    round_files.rollout(plan)
+    round_files.train(run, plan)
+
+    write_json_atomic(
+        round_files.config,
+        dataclasses.replace(config, reference_reset_kl_threshold=9).to_dict(),
+    )
+    latest_remote_source = run
+    remote = "drive:experiments/kl-reset"
+    rclone_config = round_files.root / "rclone.conf"
+    rclone_config.touch(mode=0o600)
+    monkeypatch.setenv("RCLONE_CONFIG", str(rclone_config))
+    published: list[str] = []
+
+    def fake_publish(self: RcloneArtifactStore, path: Path) -> None:
+        published.append(path.relative_to(self.local_root).as_posix())
+
+    def fake_fetch(self: RcloneArtifactStore, path: Path) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(latest_remote_source / path.relative_to(self.local_root), path)
+
+    monkeypatch.setattr(RcloneArtifactStore, "publish_file", fake_publish)
+    monkeypatch.setattr(RcloneArtifactStore, "fetch_file", fake_fetch)
+
+    plan = round_files.plan(run)
+    assert plan["reference_reset"]["reason"] == "legacy_resume"
+    round_files.rollout(plan)
+    with pytest.raises(ValueError, match="Initial KL after reference reset"):
+        round_files.train(run, plan)
+    first_state = json.loads((run / "round_state.json").read_bytes())
+    assert first_state["completed_rounds"] == 1
+    first = Path(first_state["latest_checkpoint"])
+    first_saved = torch.load(first / STATE, weights_only=True)
+    assert len(first_saved["optimizer"]["state"]) == 1
+
+    round_files.train(run, plan, "--drive-output", remote)
+    prefix_state = json.loads((run / "round_state.json").read_bytes())
+    prefix_checkpoint = Path(prefix_state["latest_checkpoint"])
+    saved = torch.load(prefix_checkpoint / STATE, weights_only=True)
+    assert [state["step"].item() for state in saved["optimizer"]["state"].values()] == [
+        2
+    ]
+    assert saved["scheduler"]["last_epoch"] == 4
+    assert prefix_state[REFERENCE_STATE]["pending_reset"] == {
+        "step": 4,
+        "round_number": 2,
+        "kl_mean": 9.000000001,
+    }
+    assert optimizer_start[:2] == [
+        (0, 2, first_saved["optimizer"]["param_groups"][0]["lr"]),
+        (0, 2, first_saved["optimizer"]["param_groups"][0]["lr"]),
+    ]
+    assert published[-1] == "round_state.json"
+    assert f"epoch-02/{REFERENCE_DIR}/{adapter_file}" in " ".join(published)
+
+    after_trigger = round_files.root / "after-trigger"
+    rl_cli.main(
+        [
+            "meiji-4451",
+            "restore",
+            "--remote-dir",
+            remote,
+            "--output",
+            str(after_trigger),
+        ]
+    )
+    plan = round_files.plan(after_trigger)
+    assert plan["reference_reset"]["trigger"]["step"] == 4
+    assert plan["step_start"] == 4
+    assert plan["reference"]["adapter_files_sha256"] == plan["adapter_files_sha256"]
+    round_files.rollout(plan)
+    round_files.train(after_trigger, plan, "--drive-output", remote)
+    latest_remote_source = after_trigger
+    state = json.loads((after_trigger / "round_state.json").read_bytes())
+    assert state[REFERENCE_STATE]["pending_reset"] is None
+    assert state[REFERENCE_STATE]["reference"]["source_round"] == 2
+    assert optimizer_start[-1] == (0, 4, saved["optimizer"]["param_groups"][0]["lr"])
+    ref_weights = (prefix_checkpoint / ADAPTER_WEIGHTS).read_bytes()
+
+    after_reset = round_files.root / "after-reset"
+    rl_cli.main(
+        ["meiji-4451", "restore", "--remote-dir", remote, "--output", str(after_reset)]
+    )
+    plan = round_files.plan(after_reset)
+    assert plan["reference_reset"] is None
+    assert plan["reference"]["adapter_files_sha256"] != plan["adapter_files_sha256"]
+    assert plan["step_start"] == 6
+    round_files.rollout(plan)
+    round_files.train(after_reset, plan)
+    assert optimizer_start[-1][:2] == (1, 6)
+    assert reference_and_policy[-1] == (
+        float(ref_weights),
+        float(rollout_weights[-1]),
+        False,
+    )
+    assert reference_and_policy[-2] == (float(ref_weights), float(ref_weights), True)
+    final_metrics = read_jsonl(after_reset / ROUND_METRICS)
+    assert [row["reference"]["source_round"] for row in final_metrics] == [0, 1, 2, 2]
+    assert [row.get("initial_reset_kl") for row in final_metrics] == [
+        None,
+        0.001,
+        0.002,
+        None,
+    ]
+    assert [row["step_end"] for row in final_metrics] == [2, 4, 6, 8]

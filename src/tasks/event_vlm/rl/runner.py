@@ -71,6 +71,15 @@ from .provenance import (
     round_lock,
     round_prompts,
 )
+from .reference import (
+    MAX_INITIAL_RESET_KL,
+    REFERENCE_STATE,
+    RoundReference,
+    read_round_checkpoint,
+    reference_checkpoint_files,
+    reference_precompute,
+    round_reference,
+)
 from .round_metrics import ROUND_METRICS, summarize_rollouts, write_round_metrics
 
 _ROUND_STATE_SCHEMA = "event_vlm.grpo_round_state.v1"
@@ -311,10 +320,17 @@ def _publish_checkpoint(
     *,
     store: RcloneArtifactStore | None,
     extra_files: tuple[Path, ...] = (),
+    attachment_names: tuple[str, ...] = (),
 ) -> None:
     if store is None:
         return
-    for name in (ADAPTER_WEIGHTS, ADAPTER_CONFIG, STATE, "checkpoint.json"):
+    for name in (
+        ADAPTER_WEIGHTS,
+        ADAPTER_CONFIG,
+        STATE,
+        *attachment_names,
+        "checkpoint.json",
+    ):
         store.publish_file(directory / name)
     for path in extra_files:
         if path.is_file():
@@ -371,19 +387,13 @@ def _sync_saved_grpo_round(
     require_matches(
         run, {"schema_version": "event_vlm.grpo_chunked_run.v1"}, context="GRPO run"
     )
+    read_round_checkpoint(checkpoint, state, run["identity"])
     checkpoint_sha = sha256_file(checkpoint / "checkpoint.json")
-    if "latest_checkpoint_sha256" in state:
-        require_matches(
-            state,
-            {"latest_checkpoint_sha256": checkpoint_sha},
-            context="GRPO round state",
-        )
-    progress = read_checkpoint(checkpoint, run["identity"])
-    require_matches(progress, {"step": state["latest_step"]}, context="GRPO checkpoint")
 
     _publish_checkpoint(
         checkpoint,
         store=store,
+        attachment_names=reference_checkpoint_files(state),
         extra_files=(
             run_path,
             run_dir / "updates.jsonl",
@@ -453,6 +463,8 @@ def train_grpo(
     reference_kernels: bool,
     sample_log_every: int,
 ) -> None:
+    if cfg.reference_reset_kl_threshold is not None:
+        raise ValueError("Reference resets require chunked GRPO")
     if cfg.ppo_epochs != 1:
         raise ValueError(
             "train requires ppo_epochs=1; use plan-round → rollout-vllm → train-round "
@@ -525,7 +537,7 @@ def train_grpo(
         "prepared_sha256": prepared_sha256,
         "a1_manifest_sha256": a1_manifest_sha256,
         "db_qa_jsonl_sha256": dataset.prepared.manifest["db_qa_jsonl_sha256"],
-        "config": asdict(cfg),
+        "config": cfg.to_dict(),
         "attention": attention,
         "checkpointing": checkpointing,
         "smoke_examples": smoke_examples,
@@ -903,6 +915,12 @@ def plan_grpo_round(
             base_checkpoint=base_checkpoint,
             adapter_dir=adapter_dir,
         )
+        reference = round_reference(
+            cfg=cfg,
+            state=state,
+            resume=resume,
+            adapter_sha256=policy["adapter_files_sha256"],
+        )
         payload = {
             "schema_version": ROUND_PLAN_SCHEMA,
             "done": False,
@@ -914,7 +932,7 @@ def plan_grpo_round(
             "plan_file": str(round_dir / "plan.json"),
             "rollouts_file": str(round_dir / "rollouts.jsonl"),
             "rollouts_manifest_file": str(round_dir / ROLLOUTS_MANIFEST),
-            "config": asdict(cfg),
+            "config": cfg.to_dict(),
             "prepared_sha256": prepared_sha256,
             "a1_manifest_sha256": a1_manifest_sha256,
             "db_qa_jsonl_sha256": manifest["db_qa_jsonl_sha256"],
@@ -922,6 +940,7 @@ def plan_grpo_round(
             "camera_seed": camera_seed,
             "prompts": [prompt.provenance() for prompt in prompts],
             **policy,
+            **(reference.plan_fields() if reference is not None else {}),
         }
         write_json_atomic(round_dir / "plan.json", payload)
         write_json_atomic(output / "current_round.json", payload)
@@ -1025,7 +1044,7 @@ def train_grpo_round(
         require_matches(
             plan,
             {
-                "config": asdict(cfg),
+                "config": cfg.to_dict(),
                 "round_index": round_index,
                 "round_number": round_index + 1,
                 "round_dir": str(round_dir),
@@ -1068,6 +1087,12 @@ def train_grpo_round(
             base_checkpoint=base_checkpoint,
             adapter_dir=adapter_dir,
         )
+        reference = round_reference(
+            cfg=cfg,
+            state=state,
+            resume=resume,
+            adapter_sha256=policy["adapter_files_sha256"],
+        )
         provenance = {
             **policy,
             "prepared_sha256": prepared_sha256,
@@ -1079,7 +1104,13 @@ def train_grpo_round(
             "round_index": round_index,
         }
         require_matches(
-            plan, {**provenance, "prompts": expected_prompts}, context="Round plan"
+            plan,
+            {
+                **provenance,
+                "prompts": expected_prompts,
+                **(reference.plan_fields() if reference is not None else {}),
+            },
+            context="Round plan",
         )
         raw_rows = _read_verified_rollouts(
             rollouts_file,
@@ -1124,6 +1155,8 @@ def train_grpo_round(
             cache=cache,
             base_checkpoint=base_checkpoint,
             resume=resume,
+            previous_state=state,
+            reference=reference,
             output=output,
             commit=commit,
             store=_make_artifact_store(output, drive_output),
@@ -1145,6 +1178,8 @@ def _train_verified_round(
     cache: Path,
     base_checkpoint: Path | None,
     resume: Path | None,
+    previous_state: dict[str, Any],
+    reference: RoundReference | None,
     output: Path,
     commit: str,
     store: RcloneArtifactStore | None,
@@ -1215,7 +1250,7 @@ def _train_verified_round(
         "prepared_sha256": plan["prepared_sha256"],
         "a1_manifest_sha256": plan["a1_manifest_sha256"],
         "db_qa_jsonl_sha256": dataset.prepared.manifest["db_qa_jsonl_sha256"],
-        "config": asdict(cfg),
+        "config": cfg.to_dict(),
         "attention": attention,
         "checkpointing": checkpointing,
         "smoke_examples": plan["smoke_examples"],
@@ -1223,10 +1258,27 @@ def _train_verified_round(
     }
 
     progress = GrpoProgress()
+    reset = reference.reset if reference is not None else None
+    legacy_resume = reset is not None and reset["reason"] == "legacy_resume"
     if resume is not None:
-        loaded = read_checkpoint(resume, identity)
+        resume_identity = identity
+        if legacy_resume:
+            legacy_config = dict(identity["config"])
+            del legacy_config["reference_reset_kl_threshold"]
+            resume_identity = {**identity, "config": legacy_config}
+        loaded = read_round_checkpoint(resume, previous_state, resume_identity)
+        loaded.pop(REFERENCE_STATE, None)
         progress = GrpoProgress(**loaded)
-        restore_training_state(resume, optimizer, scheduler)
+        restore_training_state(
+            resume, optimizer, scheduler, reset_optimizer=reset is not None
+        )
+    if reset is not None:
+        print(
+            f"[round {round_number}] reference reset: {json.dumps(reset)} "
+            f"source_round={round_number - 1} Adam state entries={len(optimizer.state)} "
+            f"scheduler_step={scheduler.last_epoch} lr={scheduler.get_last_lr()[0]:.9g}",
+            flush=True,
+        )
     if progress.step != step_start:
         raise ValueError(
             f"Resume step mismatch for round {round_number}: "
@@ -1238,7 +1290,8 @@ def _train_verified_round(
     updates_path = output / "updates.jsonl"
     samples_path = output / "rollout_samples.jsonl"
 
-    if not (output / "run.json").is_file():
+    run_path = output / "run.json"
+    if not run_path.is_file() or legacy_resume:
         run_meta = {
             "schema_version": "event_vlm.grpo_chunked_run.v1",
             "commit": commit,
@@ -1254,13 +1307,23 @@ def _train_verified_round(
             },
             "gpu": torch.cuda.get_device_name(0),
         }
-        write_json_atomic(output / "run.json", run_meta)
+        if legacy_resume:
+            previous_run = json.loads(run_path.read_bytes())
+            run_meta["legacy_prefix"] = {
+                "commit": previous_run["commit"],
+                "completed_rounds": previous_state["completed_rounds"],
+                "checkpoint_sha256": previous_state["latest_checkpoint_sha256"],
+            }
+        write_json_atomic(run_path, run_meta)
 
     # 3. Precompute (logp_ref, logp_old) once for all active prompts in this round.
     t_precomp = monotonic()
     precomputed: dict[int, tuple[list[Tensor | None], list[Tensor | None]]] = {}
-    policy_equals_ref = resume is None
-    with ThreadPoolExecutor(max_workers=2) as pool:
+    policy_equals_ref = resume is None or reset is not None
+    with (
+        reference_precompute(model, reference) as reference_context,
+        ThreadPoolExecutor(max_workers=2) as pool,
+    ):
         for idx, item in _gen_prefetched_items(dataset, active_indices, executor=pool):
             video_out, video_grid_thw = encode_prompt_video_once(model, item, device)
             rollout = bind_rollout_item(scored_by_idx[idx], item)
@@ -1273,6 +1336,7 @@ def _train_verified_round(
                 pad_token_id=dataset.pad_token_id,
                 device=device,
                 policy_equals_ref=policy_equals_ref,
+                reference_context=reference_context,
             )
             del video_out, video_grid_thw
     precompute_seconds = monotonic() - t_precomp
@@ -1291,6 +1355,9 @@ def _train_verified_round(
     round_active_tokens = 0
     round_kl_sum = 0.0
     round_optimizer_steps = 0
+    next_reset: dict[str, Any] | None = None
+    initial_reset_kl: float | None = None
+    reset_threshold = cfg.reference_reset_kl_threshold
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         for ppo_ep in range(1, cfg.ppo_epochs + 1):
@@ -1337,9 +1404,25 @@ def _train_verified_round(
                     del video_out, video_grid_thw
 
                 total_active_tokens = sum(m.active_tokens for m in step_metrics)
+                step_kl_sum = sum(m.kl_sum for m in step_metrics)
+                step_kl = step_kl_sum / max(1, total_active_tokens)
+                if not math.isfinite(step_kl):
+                    raise ValueError(f"Non-finite GRPO KL at step {step_num}")
                 grad_norm = 0.0
                 optimizer_stepped = False
                 if total_active_tokens > 0:
+                    if reset is not None and initial_reset_kl is None:
+                        initial_reset_kl = step_kl
+                        print(
+                            f"[round {round_number} step {step_num}] "
+                            f"KL after reference reset={step_kl:.9g}",
+                            flush=True,
+                        )
+                        if abs(step_kl) > MAX_INITIAL_RESET_KL:
+                            raise ValueError(
+                                f"Initial KL after reference reset at step {step_num} "
+                                f"was {step_kl:.9g}, expected at most {MAX_INITIAL_RESET_KL}"
+                            )
                     for param in trainable_params:
                         if param.grad is not None:
                             param.grad.div_(float(total_active_tokens))
@@ -1350,6 +1433,16 @@ def _train_verified_round(
                     )
                     optimizer.step()
                     optimizer_stepped = True
+                    if (
+                        reset_threshold is not None
+                        and next_reset is None
+                        and step_kl > reset_threshold
+                    ):
+                        next_reset = {
+                            "round_number": round_number,
+                            "step": step_num,
+                            "kl_mean": step_kl,
+                        }
 
                 current_lr = float(scheduler.get_last_lr()[0])
                 scheduler.step()
@@ -1360,7 +1453,7 @@ def _train_verified_round(
                 round_peak_allocated = max(round_peak_allocated, peak_alloc)
                 round_peak_reserved = max(round_peak_reserved, peak_resv)
                 round_active_tokens += total_active_tokens
-                round_kl_sum += sum(m.kl_sum for m in step_metrics)
+                round_kl_sum += step_kl_sum
                 round_optimizer_steps += int(optimizer_stepped)
 
                 progress.step = step_num
@@ -1393,6 +1486,9 @@ def _train_verified_round(
                 )
                 record["round_number"] = round_number
                 record["ppo_epoch"] = ppo_ep
+                if reference is not None:
+                    record["reference_source_round"] = reference.source["source_round"]
+                    record["kl_mean"] = step_kl
                 if ppo_ep == 1 and start == 0:
                     record["precompute_seconds"] = round(precompute_seconds, 2)
 
@@ -1437,7 +1533,28 @@ def _train_verified_round(
     ckpt_dir = checkpoints_dir / ckpt_name
     if not math.isfinite(round_kl_sum):
         raise ValueError(f"Non-finite GRPO KL in round {round_number}")
-    save_checkpoint(ckpt_dir, model, optimizer, scheduler, identity, asdict(progress))
+    if reset is not None and initial_reset_kl is None:
+        raise ValueError(
+            "Reference reset round had no active update to verify its initial KL"
+        )
+    reference_record = {}
+    if reference is not None:
+        reference_record[REFERENCE_STATE] = {
+            "reference": reference.source,
+            "pending_reset": next_reset,
+            "last_reset": reset
+            if reset is not None
+            else previous_state.get(REFERENCE_STATE, {}).get("last_reset"),
+        }
+    save_checkpoint(
+        ckpt_dir,
+        model,
+        optimizer,
+        scheduler,
+        identity,
+        {**asdict(progress), **reference_record},
+        extra_files=reference.attachments() if reference is not None else None,
+    )
     round_seconds = round(monotonic() - started, 2)
     write_round_metrics(
         output / ROUND_METRICS,
@@ -1456,11 +1573,20 @@ def _train_verified_round(
             "precompute_seconds": round(precompute_seconds, 2),
             "peak_allocated_bytes": round_peak_allocated,
             "peak_reserved_bytes": round_peak_reserved,
+            **(
+                {
+                    **reference.plan_fields(),
+                    "pending_reference_reset": next_reset,
+                    "initial_reset_kl": initial_reset_kl,
+                }
+                if reference is not None
+                else {}
+            ),
         },
     )
 
     state_path = output / "round_state.json"
-    prev_epoch_done = _read_round_state(output).get("latest_epoch_completed", 0)
+    prev_epoch_done = previous_state.get("latest_epoch_completed", 0)
     round_state = {
         "schema_version": _ROUND_STATE_SCHEMA,
         "completed_rounds": round_number,
@@ -1476,6 +1602,7 @@ def _train_verified_round(
         "drive_synced": False,
         "round_seconds": round_seconds,
         "precompute_seconds": round(precompute_seconds, 2),
+        **reference_record,
     }
     write_json_atomic(state_path, round_state)
 
