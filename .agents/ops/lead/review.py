@@ -235,20 +235,44 @@ def build_prompt(
     return "\n\n".join(sections) + "\n"
 
 
-def comment_body(review: dict[str, Any]) -> str:
-    from lib.ops_review.review_policy import neutralize_markers as safe
-
+def _comment_head(review: dict[str, Any]) -> list[str]:
     verdict = (
         "承認（blocker なし）"
         if review["verdict"] == "approved"
         else "要修正（blocker あり）"
     )
-    lines = [
+    return [
         f"<!-- lead-review:v1 round={review['round']} head={review['head_sha']} -->",
         f"## 正式レビュー ラウンド {review['round']}: {verdict}",
         "",
         f"対象: #{review['pr']} の `{review['head_sha']}`（Issue #{review['issue']}、reviewer: {review['agent']}）",
         "",
+    ]
+
+
+def reduced_comment(review: dict[str, Any]) -> str:
+    """The round's outcome with no reviewer text, for a body that cannot be public."""
+    ids = "、".join(blocker["id"] for blocker in review["blockers"])
+    return (
+        "\n".join(
+            [
+                *_comment_head(review),
+                f"blocker {len(review['blockers'])} 件{f'（{ids}）' if ids else ''}、"
+                f"minor {len(review['minors'])} 件。",
+                "",
+                "レビューの本文は公開前の検査を通らなかったため載せていない。"
+                "内容はリードの手元の記録にある。",
+            ]
+        )
+        + "\n"
+    )
+
+
+def comment_body(review: dict[str, Any]) -> str:
+    from lib.ops_review.review_policy import neutralize_markers as safe
+
+    lines = [
+        *_comment_head(review),
         "### 要約",
         "",
         safe(review["summary"]),
@@ -543,14 +567,18 @@ def _round(
         "selected": view["selected"],
     }
     if withheld is not None:
-        output.update(comment="withheld", comment_reason=withheld)
+        # The PR still gets the outcome: the verdict and counts, no reviewer text.
+        body = reduced_comment(review)
+        output["comment_reason"] = withheld
+    try:
+        review["comment_url"] = gh.comment_pr(args.pr, body)
+    except LeadError as exc:
+        output.update(comment="failed", comment_reason=exc.detail, exit_code=1)
     else:
-        try:
-            review["comment_url"] = gh.comment_pr(args.pr, body)
-        except LeadError as exc:
-            output.update(comment="failed", comment_reason=exc.detail, exit_code=1)
-        else:
-            output.update(comment="posted", comment_url=review["comment_url"])
+        output.update(
+            comment="posted" if withheld is None else "reduced",
+            comment_url=review["comment_url"],
+        )
     # The local record says whether the shared record (the PR comment) exists.
     review["comment"] = output["comment"]
     if "comment_reason" in output:
@@ -565,9 +593,10 @@ def _round(
             "blocker を直して push するか、不同意の理由を書いたファイルを用意し、"
             f"tl lead review --issue {args.issue} --pr {args.pr} --response-file <F> で再レビューする"
         )
-    if output.get("comment") == "withheld":
+    if output["comment"] == "reduced":
         output["next"] += (
-            "。PR コメントは公開検査に落ちたため未投稿（review.json は保存済み）"
+            "。PR には判定と件数だけを投稿した（本文は公開検査を通らなかった。"
+            "review.json にある）"
         )
     return output
 
