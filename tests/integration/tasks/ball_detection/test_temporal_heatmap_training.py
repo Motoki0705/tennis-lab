@@ -282,3 +282,31 @@ def test_meiji_only_run_keeps_position_metrics_without_inventing_negatives(tmp_p
     assert report["metrics"]["mean_error_px"] is not None
     assert report["metrics"]["negative_fpr"] is report["metrics"]["observed_fnr"] is None
     assert report["snapshot"]["digests"] == data.digests
+
+
+def test_temporal_outputs_must_stay_outside_all_input_roots(prepared: Path, tmp_path: Path) -> None:
+    from src.tasks.ball_detection.evaluation.temporal_coordinates import (
+        evaluate_temporal_coordinates,
+    )
+    from src.tasks.ball_detection.model_io.mdd_temporal import build_temporal_model
+    from src.tasks.ball_detection.models.mdd import DeepMDDQueryDetector
+
+    alias = tmp_path / "alias"
+    alias.symlink_to(tmp_path / "ball_detection/web", target_is_directory=True)
+    target = alias / "new"
+    for architecture in ("dpt", "query"):
+        model = build_temporal_model(small_model(architecture))
+        evaluation = prepared / "evaluation_T32.json"
+        kwargs: dict[str, Any] = dict(
+            split="val", runtime=CoordinateRuntime(cpu_threads=1), device=torch.device("cpu"),
+            artifact_sha256="a" * 64, distance_px=20., output=target / "validation.json",
+        )
+        with pytest.raises(ValueError, match="outside.*dataset"):
+            if isinstance(model, DeepMDDQueryDetector):
+                evaluate_temporal_coordinates(model, evaluation, **kwargs)
+            else:
+                evaluate_temporal_heatmap(model, evaluation, **kwargs)
+        assert not target.exists()
+    with pytest.raises(ValueError, match="outside.*dataset"):
+        train(prepared, target)
+    assert not target.exists()

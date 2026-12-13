@@ -33,6 +33,7 @@ from src.tasks.ball_detection.checkpoints.temporal import (
     save_json,
     save_torch,
 )
+from src.tasks.ball_detection.configuration import require_external_outputs
 from src.tasks.ball_detection.data.augmentation.video import (
     AugmentationConfig,
     VideoAugmenter,
@@ -234,6 +235,8 @@ def train_temporal_model(
     if dataset.window_length != model_config.frames:
         raise ValueError("Training manifest T differs from model T")
     data = _data_recipe(dataset, validation)
+    # _data_recipe requires identical roots for training and validation.
+    require_external_outputs(dataset.inputs.roots.values(), output)
     if not validation.manifest["summaries"]["val"]["counts"]["observed"]:
         raise ValueError("Validation needs observed frames before training")
     random.seed(budget.seed)

@@ -108,7 +108,8 @@ class SequenceDataset(BallDetectionDataset):
         return len(self.windows)
 
     def source_of(self, index: int) -> str:
-        return self.inputs.clips[self.windows[index].clip_id].source
+        source: str = self.inputs.clips[self.windows[index].clip_id].source
+        return source
 
     def read_window(self, index: int) -> WindowFrames:
         window = self.windows[index]
@@ -135,5 +136,6 @@ class SequenceDataset(BallDetectionDataset):
             namespace="store",
             camera=clip.metadata.camera_id or "",
             source_scale=clip.xy_scale,
+            endpoints=clip.endpoints,
             window_start=first,
         )

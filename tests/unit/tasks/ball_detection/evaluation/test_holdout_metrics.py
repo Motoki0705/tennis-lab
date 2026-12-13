@@ -113,8 +113,9 @@ def test_adopted_mask_excludes_untrusted_coordinates_from_errors_and_recall():
     # Counts and points still describe the review, including excluded references.
     assert result["point_kind/observed"]["frames"] == 3
     assert result["point_kind/observed"]["without_reference_frames"] == 1
-    assert result["point_kind/occlusion_estimated"]["reference_frames"] == 0
-    assert result["point_kind/occlusion_estimated"]["raw_argmax_p95_px"] is None
+    assert result["point_kind/occlusion_estimated"]["reference_frames"] == 1
+    assert result["point_kind/occlusion_estimated"]["raw_argmax_p95_px"] == 200
+    assert result["visibility/occluded"]["reference_frames"] == 1
     np.testing.assert_array_equal(ref.uv, references().uv)
 
 

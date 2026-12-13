@@ -295,3 +295,15 @@ def test_temporal_policy_changes_pack_eligibility_without_changing_validation(tm
     assert custom[0]["packs"] == [{"start":0,"interval_index":0}]
     assert custom[0]["codes"].tolist() == [4,2]*64
     assert custom[1]["codes"].tolist() == standard[1]["codes"].tolist() == [0,2]*64
+
+
+def test_interpolation_policy_does_not_adopt_occlusion_estimates(tmp_path: Path) -> None:
+    web(tmp_path, [("train", "support", [
+        web_frame(0, point()), web_frame(1, point("interpolated", support=(0, 2))),
+        web_frame(2, point()), web_frame(3, point("occlusion_estimated")),
+    ])])
+    cfg = training_config(tmp_path, frames=4, names=("web",))
+    cfg.data.teacher = "observed_and_interpolated"
+    sample = BallDataModule(cfg).create_dataset("train", augmentation=None)[0]
+    assert sample["supervised"].tolist() == [True, True, True, False]
+    assert sample["candidate_reference"]["observed"].tolist() == [True, False, True, False]

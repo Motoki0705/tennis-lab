@@ -20,6 +20,7 @@ import torch
 from omegaconf import OmegaConf
 
 from src.tasks.ball_detection.checkpoints.heatmap import load_ball_checkpoint
+from src.tasks.ball_detection.configuration import require_external_outputs
 from src.tasks.ball_detection.data.datasets.contracts import ClipMetadata
 from src.tasks.ball_detection.data.selection import (
     DatasetSpec,
@@ -237,10 +238,11 @@ def main() -> None:
         return
     if any(getattr(args, name) is None for name in ("meiji", "poses", "baseline", "treatment")):
         parser.error("preflight/infer require --meiji, --poses, --baseline and --treatment")
+    require_external_outputs((args.meiji, args.poses), report)
     if (report / "protocol.json").exists():
         raise FileExistsError("Use a new report directory; completed/partial evidence is immutable")
-    report.mkdir(parents=True, exist_ok=True)
     inputs, clips, reference, protocol = preflight(args)
+    report.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(report / "references.npz", **asdict(reference))
     protocol["references_sha256"] = sha256(report / "references.npz")
     write_json_atomic(report / "protocol.json", protocol)

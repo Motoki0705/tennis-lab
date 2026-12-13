@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import math
 import os
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from string import Formatter
 from typing import Any, Literal, cast
 
+from hydra.experimental.callback import Callback
 from omegaconf import DictConfig, OmegaConf
 
 from src.tasks.base.configuration import (
@@ -21,6 +22,7 @@ from src.tasks.base.configuration import (
 from src.utils.configuration import (
     ConfigurationTypeError,
     MissingConfigurationKeyError,
+    PathContractError,
     PathResolver,
     PathRole,
     RuntimePathRoots,
@@ -504,6 +506,36 @@ def validate_augmentation(value: object) -> ConfigMapping:
     return augmentation
 
 
+def require_external_outputs(roots: Iterable[Path | str], *outputs: Path) -> None:
+    """An additional file invalidates the dataset inventory on its next open."""
+    destinations = [output.resolve() for output in outputs]
+    for root in roots:
+        source = Path(root).resolve()
+        for destination in destinations:
+            if destination.is_relative_to(source):
+                raise PathContractError(
+                    f"Output {destination} must be outside the input dataset {source}"
+                )
+
+
+def check_convnext_outputs(config: DictConfig, *outputs: Path) -> None:
+    paths = BallRuntimePaths.from_config({"paths": config.paths})
+    require_external_outputs(
+        (paths.data(spec.root) for spec in config.data.datasets), *outputs
+    )
+
+
+class CheckHydraOutput(Callback):
+    """Check the log location before Hydra creates its directory and file."""
+
+    def on_run_start(self, config: DictConfig, **kwargs: Any) -> None:
+        try:
+            check_convnext_outputs(config, Path(config.hydra.run.dir))
+        except PathContractError as error:
+            # Hydra downgrades ordinary callback exceptions to warnings.
+            raise SystemExit(str(error)) from error
+
+
 def _validate_selection(data: ConfigMapping, paths: BallRuntimePaths | None) -> None:
     from src.tasks.ball_detection.data.selection import Selection
 
@@ -822,7 +854,8 @@ def validate_training(config: DictConfig) -> None:
         path="training.gan.soft_argmax_temperature",
     )
     # Task-owned maps are exact-closed before the shared projections parse them.
-    BaseRunConfig.from_mapping(run, resolver=paths.resolver)
+    output = BaseRunConfig.from_mapping(run, resolver=paths.resolver).output_dir
+    check_convnext_outputs(config, output, output / "config.yaml", output / "data.json", output / "logs")
     BaseTrainingConfig.from_validated_task_mapping(training)
     validate_epoch_candidate_policy(config)
 
@@ -1175,9 +1208,10 @@ def validate_eval(config: DictConfig) -> None:
     )
     for key in ("strict", "weights_only"):
         typed(run, key, bool, path="run")
-    paths.output(cast(str, run["output_dir"]))
+    output = paths.output(cast(str, run["output_dir"]))
+    evaluation = DetailedEvaluationConfig.from_config(config)
+    check_convnext_outputs(config, output, output / "config.yaml", output / evaluation.output_json_name)
     paths.checkpoint_input(run, "checkpoint_path", path="run")
-    DetailedEvaluationConfig.from_config(config)
 
 
 def _validate_eval_training_mapping(value: object) -> ConfigMapping:

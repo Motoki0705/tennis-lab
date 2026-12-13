@@ -22,7 +22,7 @@ from tests.support.tasks.ball_detection.training_data import tracknet
 
 @pytest.fixture(scope="module")
 def prepared(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    return prepare_fixture(tmp_path_factory.mktemp("temporal"))
+    return Path(prepare_fixture(tmp_path_factory.mktemp("temporal")))
 
 
 def test_all_lengths_score_the_identical_known_frame_set_exactly_once(
@@ -147,7 +147,29 @@ def test_prepare_cli_pins_inputs_without_copying_images(
         )
     ds = FrozenBallWindowDataset(output / "train_T32.json", split="train")
     assert len(ds) == 8
+    ds.verify_image_files(1)
     shard = ds.targets["tracknet/train/clip"].images[0].path
     shard.write_bytes(shard.read_bytes() + b"X")
-    with pytest.raises(ValueError, match="shard changed"):
+    with pytest.raises(ValueError, match="Verified file changed"):
         ds[0]
+
+
+def test_lazy_window_verifies_same_size_shard_before_first_decode(tmp_path: Path) -> None:
+    prepared = prepare_fixture(tmp_path)
+    path = prepared / "train_T32.json"
+    ds = FrozenBallWindowDataset(path, split="train")
+    refs = ds.targets[ds.records[0]["clip"]["clip_id"]].images
+    shard = refs[0].path
+    first, other = next((a, b) for a, b in zip(refs[:-1], refs[1:], strict=True) if a.length == b.length
+                        and a.read_jpeg() != b.read_jpeg())
+    # An intact, decodable frame of the same length replaces its neighbour before open.
+    with shard.open("r+b") as stream:
+        stream.seek(first.offset)
+        stream.write(other.read_jpeg())
+    for decoder in ("opencv", "nvjpeg"):
+        reopened = FrozenBallWindowDataset(path, split="train", jpeg_decoder=decoder)
+        assert reopened[-1]["clip_id"] != ds.records[0]["clip"]["clip_id"]
+        with pytest.raises(ValueError, match="checksum mismatch"):
+            reopened[0]
+        with pytest.raises(ValueError, match="checksum mismatch"):
+            reopened.verify_image_files(1)

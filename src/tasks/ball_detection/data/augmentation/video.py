@@ -17,6 +17,8 @@ import yaml
 from torch import Tensor
 from torch.nn import functional as F
 
+from src.tasks.ball_detection.data.windows.all_frames import LABEL_KINDS
+
 
 @dataclass(frozen=True)
 class AugmentationConfig:
@@ -109,7 +111,10 @@ class VideoAugmenter:
         camera = [r.random() < cfg.camera_probability for r in rngs]
         occlusion = [r.random() < cfg.occlusion_probability for r in rngs]
         requested = torch.tensor(occlusion, device=rgb.device)
-        eligible = batch["position_valid"][:, 1:-1].any(1).to(rgb.device)
+        # Estimated positions are valid loss targets, never occlusion anchors.
+        observed = batch["position_valid"] & (batch["label_kind"] == LABEL_KINDS.index("observed"))
+        interior = observed[:, 1:-1]
+        eligible = interior.any(1).to(rgb.device)
         occlusion = [draw and bool(eligible[i]) for i, draw in enumerate(occlusion)]
         uv = batch["uv"].to(rgb.device, dtype=torch.float32)
         valid = batch["position_valid"].to(rgb.device)
@@ -152,10 +157,8 @@ class VideoAugmenter:
                     images.append(output[i])
                     continue
                 length = r.randint(cfg.occlusion_min_frames, cfg.occlusion_max_frames)
-                observed = [j for j in torch.nonzero(batch["position_valid"][i].cpu(), as_tuple=False).flatten().tolist() if 0 < j < t - 1]
-                if not observed:
-                    raise ValueError("Occlusion augmentation requires observed temporal context")
-                anchor = r.choice(observed)
+                anchors = torch.nonzero(interior[i], as_tuple=False).flatten().tolist()
+                anchor = 1 + r.choice(anchors)
                 start = min(max(anchor - length // 2, 1), t - length - 1)
                 width = r.uniform(cfg.occlusion_min_size, cfg.occlusion_max_size)
                 height = r.uniform(cfg.occlusion_min_size, cfg.occlusion_max_size)

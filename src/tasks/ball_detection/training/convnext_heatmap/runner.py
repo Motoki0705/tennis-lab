@@ -10,7 +10,9 @@ import pytorch_lightning as pl
 import torch
 
 from src.tasks.ball_detection.configuration import (
+    check_convnext_outputs,
     validate_epoch_candidate_policy,
+    validate_training,
 )
 from src.tasks.ball_detection.data import (
     BallDataModule,
@@ -36,6 +38,10 @@ class BallDetectionTrainingRunner(BaseTrainingRunner):
         runtime = super().validate_runtime_config(config)
         validate_epoch_candidate_policy(config)
         return runtime
+
+    def prepare_config(self, config: Any) -> None:
+        # Programmatic runs must also reject output overlap before mkdir.
+        validate_training(config)
 
     def maybe_load_init_weights(
         self, config: TrainingRuntimeConfig, lightning_module: pl.LightningModule,
@@ -64,6 +70,7 @@ class BallDetectionTrainingRunner(BaseTrainingRunner):
     def save_config(self, config: Any, output_dir: Path) -> None:
         """Reject a mismatched checkpoint before replacing any prior run record."""
         runtime = self.validate_runtime_config(config)
+        check_convnext_outputs(config, output_dir, output_dir / "config.yaml", output_dir / "data.json")
         module = build_ball_detection_datamodule(config)
         if runtime.run.resume is not None:
             saved = torch.load(runtime.run.resume, map_location="cpu", weights_only=False)

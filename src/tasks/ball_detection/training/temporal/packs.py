@@ -78,6 +78,7 @@ def augment_pack(
     pack = dict(
         uv=batch["uv"].reshape(1, -1, 2),
         position_valid=batch["position_valid"].reshape(1, -1),
+        label_kind=batch["label_kind"].reshape(1, -1),
         timestamps=times,
         start=[batch["pack_start"][0]],
         clip_id=[batch["clip_id"][0]],

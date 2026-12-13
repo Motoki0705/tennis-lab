@@ -88,17 +88,20 @@ class FrozenBallWindowDataset(Dataset[dict[str, Any]]):
         if not self.windows:
             raise ValueError(f"No accepted windows in {split}")
 
+        self._image_verifier = SharedFileVerification({
+            self.targets[r["clip"]["clip_id"]].images[0].path: r["rgb_shard_sha256"] for r in self.records
+        })
+
     def __len__(self) -> int:
         return len(self.windows)
 
     def verify_image_files(self, workers: int, *, progress: Callable[[int, int], None] | None = None) -> None:
-        verifier = SharedFileVerification({
-            self.targets[r["clip"]["clip_id"]].images[0].path: r["rgb_shard_sha256"] for r in self.records
-        })
-        verifier.verify_all(max(1, workers), progress=progress)
+        self._image_verifier.verify_all(max(1, workers), progress=progress)
 
     def _read_images(self, data: TemporalTargets, start: int) -> dict[str, Any]:
         refs = data.images[start:start+self.window_length]
+        # A camera-clip owns one shard. Both decoders share the upfront/lazy cache.
+        self._image_verifier.verify(refs[0].path)
         width, height = refs[0].size
         shape = (len(refs), 3, height, width)
         if self.jpeg_decoder == "opencv":

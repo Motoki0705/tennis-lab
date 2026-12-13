@@ -11,6 +11,7 @@ from typing import Any
 import torch
 
 from src.tasks.ball_detection.checkpoints.temporal import json_bytes, save_json
+from src.tasks.ball_detection.configuration import require_external_outputs
 from src.tasks.ball_detection.data.windows.all_frames import LABEL_KINDS
 from src.tasks.ball_detection.data.windows.dataset import FrozenBallWindowDataset
 from src.tasks.ball_detection.evaluation import temporal_metrics
@@ -104,6 +105,8 @@ def evaluate_temporal_heatmap(
         raise ValueError("Use validation for calibration; test requires its saved validation report")
     started = time.perf_counter()
     dataset = FrozenBallWindowDataset(manifest, split=split, jpeg_decoder=runtime.jpeg_decoder)
+    if output is not None:
+        require_external_outputs(dataset.inputs.roots.values(), output, output.with_suffix(".frames.jsonl"))
     records = collect_predictions(model, dataset, runtime=runtime, device=device)
     identities = temporal_metrics.prediction_identities(records)
     expected = dataset.manifest["summaries"][split]

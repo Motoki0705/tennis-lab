@@ -16,6 +16,9 @@ evaluation:
     edge_threshold_ratio: 0.1
 
 hydra:
+  callbacks:
+    check_ball_output:
+      _target_: src.tasks.ball_detection.configuration.CheckHydraOutput
   run:
     dir: ${tennis_lab_path:output,${paths.output_root},${run.output_dir},hydra}
   output_subdir: null

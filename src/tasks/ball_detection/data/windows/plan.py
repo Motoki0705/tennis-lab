@@ -13,6 +13,7 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
+from src.tasks.ball_detection.configuration import require_external_outputs
 from src.tasks.ball_detection.data.datasets.contracts import SPLITS
 from src.tasks.ball_detection.data.datasets.reader import ImageRef
 from src.tasks.ball_detection.data.selection import TrainingInputs
@@ -228,10 +229,9 @@ def prepare_windows(
         for c in configs
     ):
         raise ValueError("All T must share common interval and pack parameters")
-    if not output.is_absolute() or any(
-        output.resolve().is_relative_to(root) for root in inputs.roots.values()
-    ):
+    if not output.is_absolute():
         raise ValueError("Use a new absolute output outside the input datasets")
+    require_external_outputs(inputs.roots.values(), output)
     output.mkdir(parents=True, exist_ok=False)
     incomplete = output / "PREPARATION_INCOMPLETE"
     incomplete.touch()

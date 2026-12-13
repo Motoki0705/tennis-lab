@@ -30,7 +30,8 @@ pack開始stride16、frame_step=1、gap factor=2.5。Tはpack長を割り切る2
 注釈と画像は読取専用で、画像のコピーやリンクは作らない。出力先は dataset 外の新規ディレクトリを指定する。
 準備中は `PREPARATION_INCOMPLETE` が残り、学習と評価は読込を拒否する。
 読込時には dataset digest を照合し、要求された split の注釈から教師・窓を再計算して計画と照合する。
-通常は shard 一覧とファイル長を照合し、`--input-verification upfront` を指定すると読込対象の画像 shard を再ハッシュする。
+`--input-verification lazy` は各画像 shard の初回読込前、`upfront` は読込開始前に対象 shard 全体の SHA-256 を照合する。
+照合結果は同じ dataset の worker 間で共有し、その後のファイル変更も検出する。新規実行や再開では改めて照合する。
 
 各manifestの`summaries[split]`には全共通区間の`common_intervals_sha256`、全frameの`target_identity_sha256`、
 frame key末尾に教師codeを加えた`teacher_identity_sha256`、既知教師だけの`scored_frame_sha256`、

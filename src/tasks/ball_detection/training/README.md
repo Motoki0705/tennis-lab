@@ -12,6 +12,10 @@ JPEG復号・GPU転送・precision・compileは `runtime/`、採点は `evaluati
 
 ## 実験記録
 
+学習・評価の保存先は、選択したどの dataset の中にも置かないでください。シンボリックリンクの解決後のパスで検査します。
+比較評価で `fail_fast=false` の場合、入力の識別に失敗したジョブを記録し、残りのジョブを続行します。
+出力先が入力と重なる場合は、レポートを書き込む前に比較全体を停止します。
+
 [選択と教師](../data/README.md#学習評価の選択)は両経路で共通です。ConvNeXt は `data.json` と checkpoint 内の
 `BallDataModule.experiment`、長系列は `run.json` と再開用 checkpoint に、各 dataset の SHA-256、
 順序を含む clip ID と split の digest、解決済みの教師・窓・抽選設定、seed、Git commit を記録します。
@@ -91,7 +95,7 @@ native画像のresize/paddingを行わない。異なる解像度の窓は同じ
 prefetch済みでも未更新の出現は進めず、checkpointの位置から再抽出する。
 `--augmentation video --augmentation-config <全項目を宣言したYAML>`は128frame packを結合して
 既存VideoAugmenterを1回適用し、その後T枚へ分割する。人工遮蔽にはobservedの内部frameが必要。
-位置教師が端だけのpackは教師を保持して遮蔽を適用せず、requested/eligible/appliedを監査記録する。cameraで画面外へ出たobservedはmaskとし、不在へ読み替えない。
+観測が端だけのpackや推定点しかないpackは教師を保持して遮蔽を適用せず、requested/eligible/appliedを監査記録する。cameraで画面外へ出たobservedはmaskとし、不在へ読み替えない。
 MDDは各子窓の変換後RGBからモデル内で再計算する。
 
 全maskの子窓もforward/backwardする。microbatchごとに有効frameの損失の**和**をbackwardし、

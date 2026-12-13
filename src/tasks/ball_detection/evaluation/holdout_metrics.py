@@ -118,11 +118,12 @@ def summarize_holdout(
             or not 0 <= score_threshold <= 1 or min(distance_px, near_wrist_px) <= 0):
         raise ValueError("Invalid holdout thresholds")
     located = reference.annotated & np.isfinite(reference.uv).all(axis=1)
-    observed = reference.annotated & (reference.point_kind == "observed")
+    is_observation = reference.point_kind == "observed"
     if reference.coordinate_mask is not None:
-        eligible = reference.coordinate_mask == 1
-        located &= eligible
-        observed &= eligible
+        # The primary mask can veto an observation. It never selects estimates,
+        # whose positions are retained only in point-kind and visibility strata.
+        located &= ~is_observation | (reference.coordinate_mask == 1)
+    observed = located & is_observation
     detected = prediction.score >= score_threshold
     errors = np.linalg.norm(prediction.uv - reference.uv, axis=1)
     candidate_errors = np.linalg.norm(prediction.candidate_uv - reference.uv[:, None], axis=-1)

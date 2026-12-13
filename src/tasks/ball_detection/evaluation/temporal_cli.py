@@ -8,6 +8,7 @@ from pathlib import Path
 
 import torch
 
+from src.tasks.ball_detection.configuration import require_external_outputs
 from src.tasks.ball_detection.evaluation.temporal_coordinates import (
     evaluate_temporal_coordinates,
 )
@@ -109,6 +110,8 @@ def main() -> None:
     )
     for name in declared:
         setattr(args, name, paths.declared(name).path)
+    manifest = json.loads(args.manifest.read_text())
+    require_external_outputs(manifest["inputs"]["roots"].values(), args.output, args.output.with_suffix(".frames.jsonl"))
     if args.output.exists() or args.output.with_suffix(".frames.jsonl").exists():
         parser.error("Evaluation output already exists")
     runtime = runtime_from_arguments(args)
@@ -135,7 +138,6 @@ def main() -> None:
         raise ValueError(
             "Evaluation must use the training artifact's saved JPEG decoder/version and precision"
         )
-    manifest = json.loads(args.manifest.read_text())
     if (
         manifest["inputs"] != training["data"]["snapshot"]
         or {r["clip"]["clip_id"]: r["rgb_shard_sha256"] for r in manifest["clips"]}

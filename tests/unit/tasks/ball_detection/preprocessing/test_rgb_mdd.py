@@ -39,6 +39,7 @@ def test_augmented_rgb_mdd_and_gt_share_the_sampled_window(profile: str) -> None
     augmenter = VideoAugmenter(replace(cfg, targeted_probability=1.), 42)
     rgb = torch.randint(256, (1, 128, 3, 32, 64), dtype=torch.uint8)[:, ::4]
     batch = dict(uv=torch.full((1, 32, 2), .5), position_valid=torch.ones(1, 32, dtype=torch.bool),
+                 label_kind=torch.ones(1, 32, dtype=torch.uint8),
                  timestamps=torch.arange(32)[None].float() * 4 / 30, start=[0], frame_step=[4], clip_id=["clip"])
     augmented, labels, audit = augmenter(rgb, batch, epoch=0, profile=profile)
     actual = RGBToRGBMDD(frames=32)(augmented)
