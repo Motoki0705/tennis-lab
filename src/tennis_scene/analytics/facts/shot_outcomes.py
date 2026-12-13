@@ -64,7 +64,7 @@ def project_shot_outcomes(
         if route == ConfirmationRoute.CONTINUED_PLAY:
             kind = SourceKind.CONTINUED_PLAY
         elif outcome.geometry_line_call is not None:
-            kind = SourceKind.GEOMETRY_OBSERVED
+            kind = SourceKind.GEOMETRY_ESTIMATED if shot.geometry_inputs.get("line") else SourceKind.GEOMETRY_OBSERVED
         elif route == ConfirmationRoute.GT_TERMINAL:
             kind = SourceKind.OUTCOME_GT
         elif route == ConfirmationRoute.REVIEWED_TERMINAL:

@@ -15,6 +15,7 @@ from src.utils.paths import PROJECT_ROOT
 
 def batch() -> dict:
     return dict(uv=torch.full((1, 32, 2), .5), position_valid=torch.ones(1, 32, dtype=torch.bool),
+                label_kind=torch.ones(1, 32, dtype=torch.uint8),
                 timestamps=torch.arange(32)[None].float() / 30, start=[0], frame_step=[1], clip_id=["clip"])
 
 
@@ -82,6 +83,7 @@ def test_long_window_augmentation_keeps_all_frame_alignment(length: int) -> None
     cfg = replace(AugmentationConfig.load(PROJECT_ROOT / "src/tasks/ball_detection/configs/augmentation/mdd_posttraining.yaml"),
                   camera_probability=1., occlusion_probability=1., targeted_probability=1.)
     labels = dict(uv=torch.full((1, length, 2), .5), position_valid=torch.ones(1, length, dtype=torch.bool),
+                  label_kind=torch.ones(1, length, dtype=torch.uint8),
                   timestamps=torch.arange(length)[None].float() / 30, start=[4], frame_step=[1], clip_id=["clip"])
     rgb = torch.full((1, length, 3, 16, 32), 255, dtype=torch.uint8)
     augmenter = VideoAugmenter(cfg, 42)

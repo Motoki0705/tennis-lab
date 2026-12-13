@@ -28,7 +28,7 @@ class BallReviewIndex:
         )
         if clip_ids is not None and len(clips) != len(clip_ids):
             raise ValueError("Overview contains clips outside the selected dataset")
-        result = summarize_dataset(self.store, clips, per_clip=self._counts)
+        result: dict[str, Any] = summarize_dataset(self.store, clips, per_clip=self._counts)
         result["sources"] = [
             dict(
                 id=self.store.dataset,
@@ -59,7 +59,9 @@ class BallReviewIndex:
         )
 
     def positions(self, clip: ClipMetadata) -> dict[str, list[int]]:
-        return review_positions(self.read(clip.clip_id))
+        positions: dict[str, list[int]] = review_positions(self.read(clip.clip_id))
+        return positions
 
     def frame(self, clip: ClipMetadata, index: int) -> dict[str, Any]:
-        return review_frame(self.read(clip.clip_id), index)
+        frame: dict[str, Any] = review_frame(self.read(clip.clip_id), index)
+        return frame

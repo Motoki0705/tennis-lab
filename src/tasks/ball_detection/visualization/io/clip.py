@@ -83,6 +83,7 @@ def load_clip_sequence(
     if len(rows) < sequence_length:
         raise ValueError(f"Clip {clip_id} has only {len(rows)} frames for window {sequence_length}")
 
+    store.verify_shard(clip_id)
     image_height, image_width = image_size_hw
     render_frames_rgb: list[torch.Tensor] = []
     model_frames: list[torch.Tensor] = []

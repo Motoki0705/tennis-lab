@@ -27,6 +27,7 @@ def scored(sample: BallSample) -> bool:
             p.kind == "out_of_frame"
             or (
                 p.kind == "observed"
+                and p.reported_visibility != "out_of_frame"
                 and p.xy_image is not None
                 and inside(p.xy_image, sample.image_size, pixel_centers=True)
             )
@@ -154,7 +155,7 @@ def annotation_states(clip: CameraClip) -> AnnotationStates:
                         xy[i] = point.xy_image
                     else:
                         xy[i] = point.xy_native
-                    bounds[i] = inside(
+                    bounds[i] = point.reported_visibility != "out_of_frame" and inside(
                         point.xy_image, sample.image_size, pixel_centers=True
                     )
     return AnnotationStates(

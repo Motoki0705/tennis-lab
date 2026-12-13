@@ -1,0 +1,7 @@
+修正を `257a5fbdae77bd6d299e1e46ed718a2d1791a829` にコミットしました。ruff・mypy と表示用 Node テスト17件が合格しました。
+
+前回の実データ集計は3出自とも指定 digest と #4445 の全件数に一致しました。最新 HEAD で集計・回帰・出力配置・規約テストの4件を独立 job に渡しました。
+
+#4571 担当の旧 pose テスト1件は新しい入口で失敗します。#4569 の時系列評価表示との接続も統合後の確認が残ります。[担当Issueに経過を記録しました](https://github.com/Motoki0705/tennis-lab/issues/4570#issuecomment-7659508742)。push・PR作成・全体CI比較は未実施です。
+
+PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"local","job_ids":["20261212T204322Z_10622f98543e_i4570-prepush-257a5fbda","20261212T204322Z_145c3304d72c_i4570-regression-257a5fbda","20261212T204322Z_3cae6b89e90c_i4570-layout-257a5fbda","20261212T204323Z_dcb4421f537d_i4570-counts-257a5fbda"]},"pr":null,"head":"257a5fbdae77bd6d299e1e46ed718a2d1791a829","verification":[{"status":"passed","summary":"353cd4b46でWeb・TrackNet・Meijiの指定digestと全clip・frame・点種件数が一致"},{"status":"passed","summary":"257a5fbdaのコミット時にruff・mypy合格、Nodeテスト17件合格"},{"status":"passed","summary":"修正過程の個別確認で公開・統計・レビュー・中断26件、動画プレビュー・統計24件、設定・camera順・レポート16件、direct annotation・座標取込み6件に合格"},{"status":"failed","summary":"親の分担指定により差分を戻した旧pose HTTPテスト1件がstore/ball-v2を要求し422。#4571で切替済み、mainへの統合後に再確認"},{"status":"not_run","summary":"最新HEADの独立job4件は結果待ち。push・PR作成・mainとの全体CI比較は未実施"}]}

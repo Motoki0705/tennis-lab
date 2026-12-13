@@ -365,7 +365,7 @@ _NON_HYDRA_BOUNDARY_BINDINGS: Mapping[str, tuple[str, str]] = {
     "src.tasks.player_detection.scripts.preview_predictions": ("player_detection.preview_predictions", "src.utils.configuration.paths.NonHydraPathBoundary.validate"),
     "src.tasks.ball_detection.visualization.preview.video": ("ball_detection.preview_posttraining_augmentation", "src.utils.configuration.paths.NonHydraPathBoundary.validate"),
     "src.tasks.ball_detection.scripts.prepare_data": (
-        "ball_detection.prepare_all_frame_training", "src.utils.configuration.paths.NonHydraPathBoundary.validate",
+        "ball_detection.prepare_windows", "src.utils.configuration.paths.NonHydraPathBoundary.validate",
     ),
     "src.tasks.ball_refiner_3d.scripts.review_dataset": (
         "ball_refiner_3d.review_dataset",

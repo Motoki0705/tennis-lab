@@ -11,6 +11,7 @@ import numpy as np
 import torch
 from PIL import Image, ImageDraw
 
+from src.tasks.ball_detection.configuration import require_external_outputs
 from src.tasks.ball_detection.configuration import research_path_resolver as resolver
 from src.tasks.ball_detection.data.augmentation.video import (
     AugmentationConfig,
@@ -18,6 +19,7 @@ from src.tasks.ball_detection.data.augmentation.video import (
 )
 from src.tasks.ball_detection.data.datasets.observations import annotation_states
 from src.tasks.ball_detection.data.datasets.reader import open_dataset
+from src.tasks.ball_detection.data.windows.all_frames import LABEL_KINDS
 from src.utils.configuration import (
     BoundaryPathField,
     NonHydraPathBoundary,
@@ -76,12 +78,18 @@ def main() -> None:
     )
     for key in names:
         setattr(args, key, paths.declared(key).path)
+    require_external_outputs(
+        [args.dataset],
+        args.output,
+        *(args.output / name for name in ("augmentation.gif", "augmentation.png", "trace.json")),
+    )
     torch.set_num_threads(2)
     dataset = open_dataset(args.dataset)
     clip = dataset.read_clip(args.clip_id)
     start = args.start
     if not 0 <= start <= len(clip) - 32:
         raise ValueError("Expected a complete 32-frame clip window")
+    dataset.verify_shard(args.clip_id)
     states = annotation_states(clip)
     window = slice(start, start + 32)
     valid = states.supervision[window]
@@ -98,6 +106,10 @@ def main() -> None:
         rgb=torch.from_numpy(rgb_frames).permute(0, 3, 1, 2)[None],
         uv=torch.from_numpy(xy)[None],
         position_valid=torch.from_numpy(valid)[None],
+        # This preview uses observed positions only. Keep unavailable rows masked.
+        label_kind=torch.from_numpy(
+            np.where(valid, LABEL_KINDS.index("observed"), LABEL_KINDS.index("masked")).astype(np.uint8)
+        )[None],
         timestamps=torch.from_numpy(states.times[window])[None],
     )
     config = AugmentationConfig.load(args.augmentation_config)

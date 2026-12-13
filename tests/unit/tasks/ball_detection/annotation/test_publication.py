@@ -127,6 +127,11 @@ def test_jpeg_only_review_and_publication_share_exact_image_bytes(
     import hashlib
     import os
 
+    from hydra import compose, initialize_config_dir
+
+    from src.tasks.ball_detection.visualization.preview.dataset import PreviewDataset
+    from src.utils.paths import PROJECT_ROOT
+
     policy = BallPublicationPolicy(
         jpeg_quality=90,
         source_splits=(
@@ -167,6 +172,19 @@ def test_jpeg_only_review_and_publication_share_exact_image_bytes(
         "reference",
         "reference",
     ]
+    with initialize_config_dir(
+        config_dir=str(PROJECT_ROOT / "src/tasks/ball_detection/configs"), version_base="1.3"
+    ):
+        config = compose(
+            "preview_heatmaps",
+            overrides=[
+                f"paths.data_root={store.root.parents[1]}", "model.num_frames=4",
+                "data.image_size=[32,64]", "data.heatmap_size=[32,64]",
+            ],
+        )
+    preview = PreviewDataset(config)[1]
+    assert preview["supervised"].tolist() == [True, True, False, False]
+    assert preview["candidate_reference"]["observed"].tolist() == [True, False, False, False]
     facts = annotation_states(clip)
     assert (
         facts.visible_observation[4] and facts.evidence[4] and not facts.supervision[4]

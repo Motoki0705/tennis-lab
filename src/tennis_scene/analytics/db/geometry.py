@@ -52,9 +52,11 @@ from src.tennis_scene.analytics.profiles import CourtNetProfile, resolve_profile
 _S4_DEFINITIONS = ("s4_geometry.v1", *READABLE_DEFINITION_VERSIONS)
 
 
-def _adds_timing_comparison(previous: dict[str, Any], current: dict[str, Any]) -> bool:
+def _adds_diagnostics(previous: dict[str, Any], current: dict[str, Any]) -> bool:
     """Allow a retry to add diagnostics while preserving the saved result and row ID."""
     comparable = current.copy()
+    if "estimation_support" not in previous:
+        comparable.pop("estimation_support", None)
     for field in ("contact", "first_bounce_evidence"):
         if (
             isinstance(current.get(field), dict)
@@ -87,7 +89,7 @@ def _write_once(
     if (
         table is ShotGeometryFeature.__table__
         and differences == ["quality_json"]
-        and _adds_timing_comparison(existing["quality_json"], values["quality_json"])
+        and _adds_diagnostics(existing["quality_json"], values["quality_json"])
     ):
         connection.execute(
             update(table).where(table.c.id == existing["id"]).values(quality_json=values["quality_json"])

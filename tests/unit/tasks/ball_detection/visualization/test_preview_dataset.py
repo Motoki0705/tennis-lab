@@ -24,7 +24,12 @@ def test_preview_window_identity_and_masks(tmp_path: Path, name: str) -> None:
         ],
     )
     write_web_clip(
-        directory, "chat_annotation/y__b", [frame(0, annotated=False), frame(1, ball())]
+        directory,
+        "chat_annotation/y__b",
+        [
+            frame(0, annotated=False),
+            frame(1, ball(), ball("out_of_frame", None, track="other")),
+        ],
     )
     with initialize_config_dir(
         config_dir=str(PROJECT_ROOT / "src/tasks/ball_detection/configs"),
@@ -46,7 +51,35 @@ def test_preview_window_identity_and_masks(tmp_path: Path, name: str) -> None:
     assert preview.window(2) == ("chat_annotation/y__b", 0)
     assert preview[0]["coords"][0, 0].tolist() == [25.0, 11.0]
     assert preview[0]["supervised"].tolist() == [True, False]
-    assert preview[2]["supervised"].tolist() == [False, True]
+    second = preview[2]
+    assert second["supervised"].tolist() == [False, True]
+    # The visible ball is a positive heatmap target beside an offscreen ball,
+    # but this multi-ball frame cannot supply a single-ball evaluation reference.
+    assert second["visibility"][1].sum() == 1
+    assert second["candidate_reference"]["observed"].tolist() == [False, False]
+
+
+def test_display_checks_the_whole_shard_before_reading_a_frame(tmp_path: Path) -> None:
+    from src.tasks.ball_detection.data.datasets.reader import BallDataset
+    from src.tasks.ball_detection.visualization.io.store_frames import StoreSceneFrames
+
+    key = "chat_annotation/match__camera"
+    root = write_web_clip(tmp_path / "web", key, [frame(0), frame(1)])
+    dataset = BallDataset(root, "web")
+    path = root / dataset.metadata(key).shard
+    frames = StoreSceneFrames(dataset, dataset.read_clip(key))
+    assert frames.read_jpeg(0).startswith(b"\xff\xd8")
+    # Corrupt only the second JPEG without changing the file length.
+    payload = bytearray(path.read_bytes())
+    payload[-3] ^= 1
+    path.write_bytes(payload)
+    with pytest.raises(ValueError, match="shard changed"):
+        frames.read_jpeg(0)
+    reopened = BallDataset(root, "web")
+    camera = reopened.read_clip(key)
+    assert camera[0].image.read_jpeg().startswith(b"\xff\xd8")
+    with pytest.raises(ValueError, match="SHA-256"):
+        StoreSceneFrames(reopened, camera).read_rgb(0)
 
 
 def test_video_preview_binds_rgb_positions_and_timestamps_to_the_selected_window(
@@ -92,6 +125,7 @@ def test_video_preview_binds_rgb_positions_and_timestamps_to_the_selected_window
         assert trace["clip_id"] == key and trace["start"] == 1
         assert trace["original_uv"][0][0] == pytest.approx([1 / 63, 18 / 47])
         assert trace["original_position_valid"][0][:3] == [True, False, True]
+        assert trace["occlusion_eligible"] == [True]
         assert trace["timestamps"][0] == pytest.approx([i / 30 for i in range(1, 33)])
         assert (output / "augmentation.gif").is_file() and (
             output / "augmentation.png"

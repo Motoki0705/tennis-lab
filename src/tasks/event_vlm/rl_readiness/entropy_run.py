@@ -31,8 +31,8 @@ from .entropy import (
 )
 from .entropy_inputs import encode_prompt
 from .manifest import load_val_inputs
+from .profile import require_thinking_profile
 from .records import (
-    GENERATION_PROFILE_V1,
     CompletionRecord,
     EntropyRunRequest,
     QuestionKey,
@@ -331,14 +331,10 @@ def evaluate_saved_entropy(
         raise ValueError("Chunk sizes must be positive")
     source_bytes = (generation_dir / "run_request.json").read_bytes()
     generation = RunRequest.model_validate_json(source_bytes)
-    if (
-        generation.split != "val"
-        or generation.generation_profile != GENERATION_PROFILE_V1
-    ):
-        raise ValueError("Expected the M2 RL readiness v1 generation profile on val")
+    if generation.split != "val":
+        raise ValueError("Entropy only accepts val generation")
+    require_thinking_profile(generation)
     extras = generation.model_extra or {}
-    if extras.get("enable_thinking", True) is not True:
-        raise ValueError("The v1 generation profile requires thinking mode")
     subset = extras.get("subset")
     if (
         subset not in ("full", "pilot", "smoke")

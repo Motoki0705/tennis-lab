@@ -16,6 +16,8 @@ from src.tasks.ball_detection.data.dataset import (
 )
 from src.tasks.ball_detection.data.datasets.observations import scored
 from src.tasks.ball_detection.data.datasets.reader import BallDataset, open_dataset
+from src.tasks.ball_detection.data.selection import SelectedClip
+from src.tasks.ball_detection.data.teacher import teacher
 
 
 class PreviewDataset(BallDetectionDataset):
@@ -28,14 +30,15 @@ class PreviewDataset(BallDetectionDataset):
         super().__init__(config=config, augmentation=augmentation)
         root = BallRuntimePaths.from_config(config).data(config.preview.dataset_dir)
         self.dataset: BallDataset = open_dataset(root)
+        # Each clip has its own evaluation namespace, so row IDs are local.
         self.clips = tuple(
-            clip
+            SelectedClip(clip, config.preview.split, first_row=0)
             for clip in self.dataset.split_clips(config.preview.split)
             if clip.frame_count >= self.num_frames
         )
         self.starts: tuple[int, ...] = tuple(
             accumulate(
-                (clip.frame_count - self.num_frames + 1 for clip in self.clips),
+                (clip.metadata.frame_count - self.num_frames + 1 for clip in self.clips),
                 initial=0,
             )
         )
@@ -43,41 +46,50 @@ class PreviewDataset(BallDetectionDataset):
     def __len__(self) -> int:
         return self.starts[-1]
 
-    def window(self, index: int) -> tuple[str, int]:
+    def _selection(self, index: int) -> tuple[SelectedClip, int]:
         if not 0 <= index < len(self):
             raise IndexError("Preview index outside the selected split")
         clip = bisect_right(self.starts, index) - 1
-        return self.clips[clip].clip_id, index - self.starts[clip]
+        return self.clips[clip], index - self.starts[clip]
+
+    def window(self, index: int) -> tuple[str, int]:
+        selected, start = self._selection(index)
+        return selected.metadata.clip_id, start
+
+    def endpoints(self, index: int) -> bool:
+        selected, _ = self._selection(index)
+        return bool(selected.endpoints)
 
     def read_window(self, index: int) -> WindowFrames:
-        key, start = self.window(index)
+        selected, start = self._selection(index)
+        key = selected.metadata.clip_id
         clip = self.dataset.read_clip(key)
+        self.dataset.verify_shard(key)
         meta = clip.metadata
         frames = []
         for i in range(start, start + self.num_frames):
             row = clip[i]
-            valid = scored(row)
-            points = tuple(
-                point.xy_image
-                for point in row.balls
-                if valid and point.kind == "observed" and point.xy_image is not None
+            target = teacher(
+                row, entry="convnext", policy="observed_only", endpoints=selected.endpoints
             )
+            valid = scored(row) and bool(target.heatmap_weight)
             frames.append(
                 WindowFrame(
                     image_bgr=row.image.read_bgr(),
-                    points=points,
+                    points=target.points if valid else (),
                     supervised=valid,
                     frame_id=i,
-                    observed_xy=points[0] if len(points) == 1 else None,
+                    observed_xy=target.observed_xy if valid else None,
                 )
             )
         return WindowFrames(
             frames=tuple(frames),
             original_size=meta.image_size,
             window_id=f"{key}:{start}",
-            source=meta.dataset,
+            source=selected.source,
             namespace=key,
             camera=meta.camera_id or "",
-            source_scale=meta.image_size[0] / meta.native_size[0],
+            source_scale=selected.xy_scale,
+            endpoints=selected.endpoints,
             window_start=start,
         )

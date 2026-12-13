@@ -8,6 +8,8 @@
 
 `event_vlm.rl_readiness.generation.v1` は #4018 Run A/B の [`m2-thinking-grpo.json`](../rl/m2-thinking-grpo.json) と [`rollout_vllm.py`](../rl/rollout_vllm.py) に対応する。`enable_thinking=True`、temperature `0.7`、top_p `0.8`、top_k `20`、repetition_penalty `1.0`、presence_penalty `0`、最大生成 `1024` token、コンテキスト上限 `8192` token を使う。文法制約をかけず、A1 と DB QA の `contact_a1` には `submit_contact` を提示する。映像入力の構成と chat template は RL rollout の経路に合わせる。run 単位で engine、モデルとモデルファイル digest、入力 manifest、基準 seed とプロファイル版を記録する。各問の seed は基準 seed と問 ID から決定的に導出する。
 
+`event_vlm.rl_readiness.generation.v2` は [#4451 の RL rollout](https://github.com/Motoki0705/tennis-lab/issues/4451) と同じ最大生成 `5120` token、コンテキスト上限 `11920` token を使う。v2 の採点要約では打ち切り率、出力長の分布、コンテキストで実効上限が下がった問数を `generation_diagnostics` に保存する。
+
 標準は N=64、G=8。サンプル番号 `8g` から `8g+7` までが group `g` になり、問ごとに8群を得る。同じ回答が出たサンプルも生成順の位置を保つ。比較ではモデルごとに同じ manifest、N、生成条件、seed を使う。
 
 | val 入力 | 固定件数・SHA-256 |
@@ -101,6 +103,38 @@ workload は `bash "$workload" --restore "$previous_results" --subset pilot` の
 `previous_results` に旧 run の `result-files/` を指定すると、工程途中の保存済み行も
 再利用できる。サーバーの出力が失われた場合は、照合済みの工程が入った Drive の
 rclone URI を指定する。
+
+### RL 前後の 5120 tok 評価
+
+GPU 投入前に、vLLM 0.34.0 の環境で固定 val 1,267問と pilot 112問のプロンプトを
+CPU で展開する。各問で `prompt_tokens + 5120 <= 11920` を照合し、全問の ID・
+トークン数・トークン列の SHA-256 を保存する。`over_budget` に該当する問の
+ID とトークン数が入り、1問以上あればコマンドが終了値2を返す。
+
+```bash
+CUDA_VISIBLE_DEVICES="" python -m src.tasks.event_vlm.rl_readiness check-prompt-budget \
+  --dataset "$A1_RELEASE" --inputs "$VAL_INPUTS" \
+  --db-qa-jsonl "$DB_QA_VAL_JSONL" --db-qa-bundle "$DB_QA_VAL_BUNDLE" \
+  --cache "$HF_CACHE" --checkpoint "$checkpoint" \
+  --expected-model-files-sha256 "$checkpoint_sha256" --output "$prompt_budget_json"
+```
+
+上の LSF 投入コマンドの workload 引数を次のように指定する。`checkpoint` は統合済み
+重みのディレクトリ、`checkpoint_sha256` は [統合重みの照合手順](../evaluation/README.md#merged-checkpoints)
+で確認したディレクトリの digest。
+
+```bash
+bash "$scripts/run_with_outputs.sh" bash "$workload" \
+  --subset pilot --seed 0 --question-batch-size 2 \
+  --generation-profile event_vlm.rl_readiness.generation.v2 \
+  --checkpoint "$checkpoint" --expected-model-files-sha256 "$checkpoint_sha256"
+```
+
+生成後に両 run の `generation/run_request.json` で `manifest_sha256`、
+`question_ids_sha256`、`generation_profile_version`、`sampling`、`engine`、
+`seed`、`samples_per_question`（64）、`question_batch_size`（2）を照合する。
+同じ入力の全件評価は [A1 と DB QA の val 比較](../evaluation/README.md#rl-val-comparison-at-5120-tokens)
+を参照する。
 
 ### 保存済み run の採点
 

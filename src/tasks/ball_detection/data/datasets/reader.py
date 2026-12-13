@@ -46,7 +46,7 @@ from src.tasks.ball_detection.data.datasets.rows import (
     read_frames,
 )
 from src.tasks.base.annotation.contracts import Document, relative_path
-from src.utils.data.verification import FileVersion, stat_version
+from src.utils.data.verification import FileVersion, file_version, stat_version
 
 CLIPS_FILE = "clips.jsonl"
 SPLITS_FILE = "splits.json"
@@ -362,6 +362,7 @@ class BallDataset:
     ) -> None:
         self.dataset = dataset
         self._inventory = Inventory(root, expected_digest)
+        self._verified_shards: set[str] = set()
         clips = tuple(
             CLIP_MODEL.validate_python(row)
             for row in json_lines(self._inventory.read(CLIPS_FILE))
@@ -441,6 +442,19 @@ class BallDataset:
     def digest(self) -> str:
         digest: str = self._inventory.manifest.digest
         return digest
+
+    def shard_digest(self, clip_id: str) -> str:
+        """Return the recorded SHA-256 without rereading image bytes."""
+        return self.file_digest(self._by_id[clip_id].shard)
+
+    def verify_shard(self, clip_id: str) -> None:
+        """Verify once per opened dataset before display, never during annotation scans."""
+        name = self._by_id[clip_id].shard
+        if name not in self._verified_shards:
+            self._inventory.verify_file(name)
+            self._verified_shards.add(name)
+        elif file_version(self._inventory.path(name)) != self._inventory.versions[name]:
+            raise ValueError(f"{name}: shard changed since verification")
 
     @property
     def file_count(self) -> int:

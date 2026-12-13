@@ -8,6 +8,10 @@ defaults:
   - _self_
 
 hydra:
+  callbacks:
+    check_ball_output:
+      _target_: src.tasks.ball_detection.configuration.CheckDisplayOutput
+      dataset_dir: ${visualization.dataset_dir}
   run:
     dir: ${tennis_lab_path:output,${paths.output_root},${run.output_dir},hydra}
   output_subdir: null

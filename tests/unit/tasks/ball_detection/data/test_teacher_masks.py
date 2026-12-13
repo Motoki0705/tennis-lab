@@ -8,34 +8,18 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from numpy.typing import NDArray
 
-from src.tasks.ball_detection.data.annotation_states import annotation_states
-from src.tasks.ball_detection.data.clip_identity import clip_semantic_digest
-from src.tasks.ball_detection.data.store import BallFrameStore
-from src.tasks.ball_detection.data.store_dataset import BallStoreDataset, StoreWindow
-from src.tasks.ball_detection.data.supervision import (
-    OBSERVED_ONLY,
-    FrameSupervisionPolicy,
+from src.tasks.ball_detection.data.annotation_states import (
+    annotation_states,
     resolve_frame_supervision,
 )
+from src.tasks.ball_detection.data.clip_identity import clip_semantic_digest
+from src.tasks.ball_detection.data.store import BallFrameStore
 from src.tasks.ball_detection.data.teacher_masks import EXPLICIT_MASK_SCHEMA, LEGACY
-from src.tasks.ball_detection.data.windows.all_frame_manifest import (
-    build_all_frame_manifests,
-)
-from src.tasks.ball_detection.data.windows.all_frames import AllFrameWindowConfig
-from src.tasks.ball_detection.data.windows.dataset import FrozenBallWindowDataset
 from tests.support.tasks.ball_detection.store import (
     ball,
     frame,
-    store_config,
     write_store_clip,
-)
-
-ESTIMATES = FrameSupervisionPolicy(
-    positive=frozenset({"observed", "interpolated", "occlusion_estimated"}),
-    absent=frozenset({"out_of_frame"}),
-    ignore=frozenset({"unresolved"}),
 )
 
 
@@ -81,42 +65,22 @@ def test_masks_preserve_review_facts_and_limit_both_teacher_heads(adopted: Path)
     assert states.supervision.tolist() == [False] * 3 + [True] + [False] * 8
     assert states.kinds[4].sum() == 2
     expected = [False, True, False, True, True, False, False, False, False, True, False, True]
-    for policy in (OBSERVED_ONLY, ESTIMATES):
-        supervision = resolve_frame_supervision(store, policy)
-        assert supervision.supervised.tolist() == expected
-        owner: NDArray[np.int64] = np.repeat(np.arange(len(store), dtype=np.int64), store.frames["inst_count"])
-        assert owner[supervision.positive].tolist() == [3, 4, 4, 11]
+    assert resolve_frame_supervision(store).supervised.tolist() == expected
 
 
-def test_candidate_references_obey_masks_without_hiding_raw_labels(adopted: Path, tmp_path: Path) -> None:
-    store = BallFrameStore(adopted)
-    dataset = BallStoreDataset(
-        store=store, supervision=resolve_frame_supervision(store, OBSERVED_ONLY),
-        windows=[StoreWindow(0, 2)], config=store_config(tmp_path),
-    )
-    window = dataset.read_window(0)
-    assert window.frames[0].observed_xy is None
-    assert not window.frames[0].supervised
-    assert window.frames[1].observed_xy == (10.0, 20.0)
-    assert window.frames[1].supervised
-    assert store.instances_of(2).xy.tolist() == [[10.0, 20.0]]
-
-
-@pytest.mark.parametrize("policy", [OBSERVED_ONLY, ESTIMATES])
-def test_legacy_clips_keep_policy_labels_and_semantic_identity(tmp_path: Path, policy: FrameSupervisionPolicy) -> None:
+def test_legacy_clips_keep_review_labels_and_semantic_identity(tmp_path: Path) -> None:
     root = write_store_clip(tmp_path / "store", "old/clip", [
         frame(0), frame(1, ball()), frame(2, ball("interpolated")),
         frame(3, ball("occlusion_estimated")), frame(4, ball("unresolved", None)),
         frame(5, ball(), annotated=False),
     ])
     before = BallFrameStore(root)
-    expected = resolve_frame_supervision(before, policy)
+    expected = resolve_frame_supervision(before)
     digest = clip_semantic_digest(before, before.clips[0])
     upgrade(root, [LEGACY] * 6, [LEGACY] * 6)
     after = BallFrameStore(root)
-    actual = resolve_frame_supervision(after, policy)
+    actual = resolve_frame_supervision(after)
     np.testing.assert_array_equal(actual.supervised, expected.supervised)
-    np.testing.assert_array_equal(actual.positive, expected.positive)
     for name, column in before.frames.items():
         np.testing.assert_array_equal(after.frames[name], column)
     for name, column in before.instances.items():
@@ -127,12 +91,11 @@ def test_legacy_clips_keep_policy_labels_and_semantic_identity(tmp_path: Path, p
 
 
 def test_mixed_store_declares_legacy_mode_per_clip(tmp_path: Path) -> None:
-    root = write_store_clip(tmp_path / "store", "old/clip", [frame(0, ball("interpolated"))])
-    write_store_clip(root, "new/clip", [frame(0, ball("interpolated"))])
+    root = write_store_clip(tmp_path / "store", "old/clip", [frame(0, ball())])
+    write_store_clip(root, "new/clip", [frame(0, ball())])
     upgrade(root, [LEGACY, 0], [LEGACY, 0])
-    supervision = resolve_frame_supervision(BallFrameStore(root), ESTIMATES)
+    supervision = resolve_frame_supervision(BallFrameStore(root))
     assert supervision.supervised.tolist() == [True, False]
-    assert supervision.positive.tolist() == [True, False]
 
 
 @pytest.mark.parametrize(("mutation", "error"), [
@@ -198,26 +161,3 @@ def test_changing_only_adopted_mask_changes_clip_identity(adopted: Path) -> None
     after = BallFrameStore(adopted)
     assert clip_semantic_digest(after, after.clips[0]) != digest
     np.testing.assert_array_equal(after.frames["annotated"], before.frames["annotated"])
-
-
-def test_frozen_windows_apply_masks_to_coordinate_and_heatmap_training(tmp_path: Path) -> None:
-    frames = [frame(i, ball(xy=(8.0, 9.0))) for i in range(64)]
-    frames[4] = frame(4)
-    frames[5] = frame(5)
-    root = write_store_clip(tmp_path / "store", "train/clip", frames, size=(32, 32))
-    heatmap, coordinate = [2] * 64, [1] * 64
-    heatmap[3:6], coordinate[3:6] = [0, 0, 1], [0, 0, 0]
-    upgrade(root, heatmap, coordinate)
-    store = BallFrameStore(root)
-    config = AllFrameWindowConfig(32, max_window_length=64, pack_length=64)
-    manifest = build_all_frame_manifests(store, [config])[32]["train"]
-    path = tmp_path / "manifest.json"
-    path.write_text(json.dumps(manifest))
-    dataset = FrozenBallWindowDataset(path, split="train")
-    sample = dataset[0]
-    assert sample["frame_indices"].tolist() == list(range(32))
-    assert sample["position_valid"][2:7].tolist() == [True, False, False, False, True]
-    assert sample["heatmap_valid"][2:7].tolist() == [True, False, False, True, True]
-    assert sample["uv"][3].tolist() == [0.0, 0.0]
-    assert sample["timestamps"][1] == pytest.approx(1 / 30)
-    assert sample["rgb"].shape == (32, 3, 32, 32)

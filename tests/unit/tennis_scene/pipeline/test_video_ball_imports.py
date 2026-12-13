@@ -41,8 +41,11 @@ from tests.support.tennis_scene.ball_imports import (
 @pytest.mark.parametrize("field", ["annotations", "expected_inputs"])
 def test_annotation_import_rejects_reversed_camera_order(tmp_path: Path, field: str) -> None:
     fixture = make_import_fixture(tmp_path)
-    mapping = getattr(fixture.annotations, field)
-    importer = replace(fixture.annotations, **{field: dict(reversed(mapping.items()))})
+    source = fixture.annotations
+    if field == "annotations":
+        importer = replace(source, annotations=dict(reversed(list(source.annotations.items()))))
+    else:
+        importer = replace(source, expected_inputs=dict(reversed(list(source.expected_inputs.items()))))
     with pytest.raises(ValueError, match="camera in order"):
         importer.validate_source(fixture.source)
 

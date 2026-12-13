@@ -10,6 +10,7 @@ from typing import Any, Literal, cast
 
 from omegaconf import DictConfig, OmegaConf
 
+from src.tasks.ball_detection.configuration import require_external_outputs
 from src.utils.configuration import (
     BoundaryPathField,
     ConfigField,
@@ -122,6 +123,7 @@ def build_runtime_config(config: DictConfig) -> AnnotationCorrectionConfig:
         independent_artifact_inputs=True,
     )
     dataset_dir = resolver.resolve(PathRole.DATA, values["dataset_dir"])
+    require_external_outputs([dataset_dir], run_dir, run_dir / "presentation")
     campaign_dir = inputs.declared("campaign_dir").path
     mode = values["mode"]
     if mode not in ("rank", "render"):

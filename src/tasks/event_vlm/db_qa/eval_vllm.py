@@ -7,6 +7,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
+from src.tasks.ball_refiner_3d.post_training.dataset import sha256_file
 from src.tasks.event_vlm.contact_tool import (
     ARGUMENTS,
     TOOL_NAME,
@@ -17,7 +18,16 @@ from src.tasks.event_vlm.contact_tool import (
     split_thinking_completion,
     unique_json_keys,
 )
-from src.tasks.event_vlm.evaluation.model_files import model_snapshot, model_source
+from src.tasks.event_vlm.evaluation.model_files import (
+    model_snapshot,
+    resolve_model_identity,
+)
+from src.tasks.event_vlm.evaluation.sampled_generation import (
+    GREEDY,
+    ValSampling,
+    sampled_diagnostics,
+    unpack_samples,
+)
 from src.tasks.event_vlm.evaluation.vllm_video import (
     VIDEO_LOADER,
     PresampledVideoLoader,
@@ -28,16 +38,22 @@ from src.tasks.event_vlm.vlm_inputs import EVALUATION_MODEL_SPECS, VideoFrames
 from src.utils.inference_benchmark_inputs import read_pinned_bytes, read_pinned_json
 from src.utils.io import write_json_atomic
 
-from .bundle import load_bundled_video_payloads, validate_bundle_records
+from .bundle import (
+    decode_bundle_entry,
+    load_bundled_video_payloads,
+    load_pinned_val_bundle_entries,
+    validate_bundle_records,
+)
 from .schema import QA_RECORD_ADAPTER, DbQaRecord, QaRecord
-from .scoring import score_predictions
+from .scoring import score_predictions, score_sampled_predictions
 
 
 def build_vllm_qa_messages(
     record: QaRecord, videos: Sequence[VideoFrames]
 ) -> list[dict[str, Any]]:
     """Build vLLM OpenAI-format chat messages matching DB QA SFT training."""
-    return user_video_messages(record.question, videos)
+    messages: list[dict[str, Any]] = user_video_messages(record.question, videos)
+    return messages
 
 
 def strip_thinking_prefix(raw_text: str, *, enable_thinking: bool) -> str:
@@ -104,23 +120,6 @@ def load_val_records(
     return records
 
 
-def resolve_eval_model_source(
-    snapshot: Path,
-    checkpoint: Path | None,
-    *,
-    model: str,
-    expected_model_files_sha256: str | None = None,
-) -> Path:
-    return Path(
-        model_source(
-            snapshot,
-            checkpoint,
-            model=model,
-            expected_model_files_sha256=expected_model_files_sha256,
-        )
-    )
-
-
 def evaluate_db_qa_vllm(
     *,
     model: str,
@@ -131,18 +130,45 @@ def evaluate_db_qa_vllm(
     bundle_sha256: str,
     output_dir: Path,
     expected_model_files_sha256: str | None = None,
+    records_sha256: str | None = None,
+    legacy_val_bundle: bool = False,
     batch_size: int = 16,
     max_length: int = 8192,
     max_new_tokens: int = 256,
     max_num_batched_tokens: int = 32768,
     enable_thinking: bool = False,
+    sampling: ValSampling = GREEDY,
 ) -> dict[str, Any]:
-    """Run deterministic vLLM inference on DB QA val records and score all 12 types."""
-    records = load_val_records(val_jsonl)
-    bundle_manifest = read_pinned_json(bundle_dir / "manifest.json", bundle_sha256)
-    validate_bundle_records(records, bundle_manifest)
+    """Run vLLM inference on DB QA val records and score all question types."""
+    if min(batch_size, max_new_tokens, max_num_batched_tokens, max_length) < 1:
+        raise ValueError("Require positive batch and token limits")
+    if legacy_val_bundle and records_sha256 is None:
+        raise ValueError("The legacy val bundle requires --records-sha256")
+    records = load_val_records(val_jsonl, expected_sha256=records_sha256)
+    if len({record.question_id for record in records}) != len(records):
+        raise ValueError("Duplicate DB QA val question IDs")
+    if legacy_val_bundle:
+        legacy_entries = load_pinned_val_bundle_entries(
+            bundle_dir, bundle_sha256, records
+        )
+        bundle_manifest = {}
+    else:
+        legacy_entries = None
+        bundle_manifest = read_pinned_json(bundle_dir / "manifest.json", bundle_sha256)
+        validate_bundle_records(records, bundle_manifest)
+
+    def load_videos(record: QaRecord) -> tuple[VideoFrames, ...]:
+        videos: tuple[VideoFrames, ...]
+        if legacy_entries is not None:
+            videos = decode_bundle_entry(
+                record, bundle_dir, legacy_entries[record.variant_id], legacy_v1=True
+            )
+        else:
+            videos = load_bundled_video_payloads(record, bundle_dir, bundle_manifest)
+        return videos
+
     snapshot = model_snapshot(cache, model)
-    source = resolve_eval_model_source(
+    source, model_digest = resolve_model_identity(
         snapshot,
         checkpoint,
         model=model,
@@ -168,7 +194,7 @@ def evaluate_db_qa_vllm(
         trust_remote_code=EVALUATION_MODEL_SPECS[model].trust_remote_code,
         dtype="bfloat16",
         max_model_len=max_length,
-        max_num_seqs=batch_size,
+        max_num_seqs=batch_size * sampling.n,
         max_num_batched_tokens=max_num_batched_tokens,
         limit_mm_per_prompt={"image": 0, "video": 2},
         enable_prefix_caching=True,
@@ -177,16 +203,17 @@ def evaluate_db_qa_vllm(
         media_io_kwargs={"video": {"video_backend": VIDEO_LOADER, "num_frames": -1}},
     )
     sampling_plain = SamplingParams(
-        temperature=0.0,
-        max_tokens=max_new_tokens,
-        skip_special_tokens=not enable_thinking,
+        **sampling.kwargs(
+            max_tokens=max_new_tokens, skip_special_tokens=not enable_thinking
+        )
     )
     sampling_tool = SamplingParams(
-        temperature=0.0, max_tokens=max_new_tokens, skip_special_tokens=False
+        **sampling.kwargs(max_tokens=max_new_tokens, skip_special_tokens=False)
     )
 
-    predictions: dict[str, str] = {}
+    predictions: dict[str, list[str]] = {}
     raw_outputs: list[dict[str, Any]] = []
+    diagnostics = []
 
     plain_records = [r for r in records if r.answer.answer_type != "contact_a1"]
     tool_records = [r for r in records if r.answer.answer_type == "contact_a1"]
@@ -195,10 +222,7 @@ def evaluate_db_qa_vllm(
         for start in range(0, len(group), batch_size):
             chunk = group[start : start + batch_size]
             batch_messages = [
-                build_vllm_qa_messages(
-                    rec, load_bundled_video_payloads(rec, bundle_dir, bundle_manifest)
-                )
-                for rec in chunk
+                build_vllm_qa_messages(rec, load_videos(rec)) for rec in chunk
             ]
             chat_kwargs: dict[str, Any] = {
                 "sampling_params": sampling_tool if use_tool else sampling_plain,
@@ -210,49 +234,86 @@ def evaluate_db_qa_vllm(
                 chat_kwargs["chat_template"] = chat_template
             outputs = llm.chat(batch_messages, **chat_kwargs)
             for rec, out in zip(chunk, outputs, strict=True):
-                raw_text = out.outputs[0].text if out.outputs else ""
-                pred = (
-                    extract_contact_tool_answer(
-                        raw_text, enable_thinking=enable_thinking
-                    )
-                    if use_tool
-                    else strip_thinking_prefix(
-                        raw_text, enable_thinking=enable_thinking
-                    )
+                prompt_tokens, samples = unpack_samples(
+                    out, n=sampling.n, question_id=rec.question_id
                 )
+                diagnostics.append((prompt_tokens, samples))
+                extract_answer = (
+                    extract_contact_tool_answer if use_tool else strip_thinking_prefix
+                )
+                pred = [
+                    extract_answer(sample["text"], enable_thinking=enable_thinking)
+                    for sample in samples
+                ]
                 predictions[rec.question_id] = pred
-                raw_outputs.append(
-                    {
-                        "question_id": rec.question_id,
-                        "question_type": rec.question_type,
-                        "provenance_tier": (
-                            rec.provenance_tier
-                            if isinstance(rec, DbQaRecord)
-                            else rec.adoption_basis.value
-                        ),
-                        "camera_count": len(rec.window.camera_ids),
-                        "layout": rec.window.layout,
-                        "expected": rec.answer.value,
-                        "raw_text": raw_text,
-                        "prediction": pred,
-                    }
+                row = {
+                    "question_id": rec.question_id,
+                    "question_type": rec.question_type,
+                    "provenance_tier": (
+                        rec.provenance_tier
+                        if isinstance(rec, DbQaRecord)
+                        else rec.adoption_basis.value
+                    ),
+                    "camera_count": len(rec.window.camera_ids),
+                    "layout": rec.window.layout,
+                    "expected": rec.answer.value,
+                    "prompt_tokens": prompt_tokens,
+                }
+                if sampling.n == 1:
+                    raw = samples[0]
+                    row.update(
+                        raw_text=raw["text"],
+                        prediction=pred[0],
+                        finish_reason=raw["finish_reason"],
+                        generated_tokens=raw["generated_tokens"],
+                    )
+                else:
+                    row["samples"] = [
+                        {**sample, "prediction": answer}
+                        for sample, answer in zip(samples, pred, strict=True)
+                    ]
+                raw_outputs.append(row)
+            if legacy_val_bundle:
+                print(
+                    f"DB QA val: {len(raw_outputs)}/{len(records)} questions",
+                    flush=True,
                 )
 
-    summary: dict[str, Any] = dict(score_predictions(records, predictions))
+    summary = (
+        score_predictions(
+            records, {qid: samples[0] for qid, samples in predictions.items()}
+        )
+        if sampling.n == 1
+        else score_sampled_predictions(records, predictions, n=sampling.n)
+    )
     summary["model"] = model
     summary["base_revision"] = EVALUATION_MODEL_SPECS[model].revision
     summary["checkpoint"] = str(checkpoint) if checkpoint is not None else "base"
     if expected_model_files_sha256 is not None:
         summary["model_files_sha256"] = expected_model_files_sha256
+    summary["model_identity_sha256"] = model_digest
     summary["val_jsonl"] = str(val_jsonl)
-    summary["records_sha256"] = bundle_manifest["records_sha256"]
+    if not legacy_val_bundle:
+        summary["records_sha256"] = bundle_manifest["records_sha256"]
+    if records_sha256 is not None:
+        summary["val_jsonl_sha256"] = records_sha256
     summary["bundle_sha256"] = bundle_sha256
     summary["enable_thinking"] = enable_thinking
+    summary["split"] = "val"
+    summary["sampling"] = sampling.record(max_tokens=max_new_tokens)
+    summary["batch_size"] = batch_size
+    summary["max_length"] = max_length
+    summary["max_num_batched_tokens"] = max_num_batched_tokens
+    summary["generation_diagnostics"] = sampled_diagnostics(
+        diagnostics, max_length=max_length, max_new_tokens=max_new_tokens
+    )
 
     output_dir.mkdir(parents=True, exist_ok=True)
-    (output_dir / "predictions.jsonl").write_text(
+    predictions_path = output_dir / "predictions.jsonl"
+    predictions_path.write_text(
         "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in raw_outputs),
         encoding="utf-8",
     )
+    summary["predictions_sha256"] = sha256_file(predictions_path)
     write_json_atomic(output_dir / "summary.json", summary)
     return summary

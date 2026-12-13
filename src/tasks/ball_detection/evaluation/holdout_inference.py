@@ -1,4 +1,4 @@
-"""Complete store-clip inference, retaining one prediction per source frame."""
+"""Complete camera-clip inference, retaining one prediction per source frame."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import numpy as np
 import torch
 from numpy.typing import NDArray
 
-from src.tasks.ball_detection.data.store import BallFrameStore, ClipRecord
+from src.tasks.ball_detection.data.selection import TrainingInputs
 from src.tasks.ball_detection.model_io.contracts import (
     BallCandidateConfig,
     BallPrediction,
@@ -70,9 +70,9 @@ class FramePredictions:
                 raise ValueError("Window provenance must contain nonnegative int64 values")
 
 
-def predict_store_clip(
-    store: BallFrameStore,
-    clip: ClipRecord,
+def predict_clip(
+    inputs: TrainingInputs,
+    clip_id: str,
     predictor: HoldoutPredictor,
     *,
     image_size: tuple[int, int],
@@ -89,12 +89,15 @@ def predict_store_clip(
     """
     if not 1 <= stride <= predictor.configured_frames:
         raise ValueError("Stride must be between 1 and the configured window length")
+    selected = inputs.clips[clip_id]
+    camera = inputs.read_clip(clip_id)
+    clip = camera.metadata
     transform = BgrToTensorTransform(image_size=image_size, normalize_imagenet=False)
     stream = (
         FramePacket(
             index=i,
-            frame=transform(store.read_bgr(store.row_of(clip, i))),
-            original_size=(clip.width, clip.height),
+            frame=transform(camera[i].image.read_bgr()),
+            original_size=clip.image_size,
         )
         for i in range(clip.frame_count)
     )
@@ -110,8 +113,8 @@ def predict_store_clip(
     valid: NDArray[np.bool_] = np.zeros((n, k), bool)
     starts: NDArray[np.int64] = np.full(n, -1, np.int64)
     times: NDArray[np.int64] = np.full(n, -1, np.int64)
-    # Decode in stored-image pixels first, then undo the store's resize.
-    scale = np.asarray((clip.width - 1, clip.height - 1), np.float32) / clip.scale
+    # Decode in stored-image pixels first, then undo the camera resize.
+    scale = (np.asarray(clip.image_size, np.float32) - 1) / np.asarray(selected.xy_scale, np.float32)
     for batch in iter_temporal_batches(windows, batch_size=batch_size):
         prediction = predictor.predict(batch.tensor, candidate_config=candidates)
         for b, window in enumerate(batch.windows):

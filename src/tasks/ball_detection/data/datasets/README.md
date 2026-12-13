@@ -62,6 +62,7 @@ dataset digest は `files` 一覧を UTF-8 の空白なし JSON にした byte �
 `hashes.json` 自体は一覧の外に置きます。通常の open は digest、ファイル集合・長さ、clip と split の対応を照合します。
 clip を開くときに注釈と index の SHA-256、全 frame の被覆、座標・補間の根拠、Meiji の共有時刻軸を検査します。
 画像を読むときは byte range が JPEG 1枚を含むことを検査します。
+`dataset.verify_shard(clip_id)` は指定した clip の画像 shard の SHA-256 を初回に照合し、以後はファイルの変更を検出します。
 全ファイルの SHA-256 と全 JPEG の境界は、次のコマンドで検証できます。
 
 ```bash

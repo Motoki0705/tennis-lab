@@ -11,7 +11,11 @@ from typing import Any, Literal, cast
 import torch
 from omegaconf import DictConfig, OmegaConf
 
-from src.tasks.ball_detection.configuration import BallRuntimePaths, validate_overlay
+from src.tasks.ball_detection.configuration import (
+    BallRuntimePaths,
+    require_external_outputs,
+    validate_overlay,
+)
 from src.tasks.ball_detection.inference import BallDetectionPredictor
 from src.tasks.ball_detection.visualization.api.predict import (
     build_mdd_frames,
@@ -105,6 +109,7 @@ def build_runtime_config(cfg: DictConfig) -> RuntimeConfig:
     clip_id = str(vis.clip_id)
     checkpoint = paths.checkpoint_input(vis, "checkpoint", path="visualization")
     save_path = paths.artifact(str(vis.save))
+    require_external_outputs([dataset_dir], save_path)
 
     image_size_hw = _parse_hw(data_cfg.image_size, name="data.image_size")
     sequence_length = int(cfg.model.num_frames)
@@ -284,6 +289,9 @@ def run_visualization(cfg: RuntimeConfig) -> int:
         manifest["rendered_frame_names"] = list(clip.frame_names[::cfg.overlay_frame_stride])
         for style in cfg.overlay_styles:
             save_path = cfg.save if len(cfg.overlay_styles) == 1 else cfg.save.parent / style / cfg.save.name
+            require_external_outputs(
+                [cfg.dataset_dir], save_path, save_path.with_suffix(".mp4"), save_path.parent / "manifest.json"
+            )
             rendered_frames = render_overlay_frames(
                 frames_rgb=frames_rgb,
                 pred_coords_normalized=coords,

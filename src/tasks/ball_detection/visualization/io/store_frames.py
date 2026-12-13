@@ -37,12 +37,14 @@ class StoreSceneFrames:
         return f"{self._sample(index).clip_id}:{index}"
 
     def original_size(self, index: int) -> tuple[int, int]:
-        return self._sample(index).image_size
+        width, height = self._sample(index).image_size
+        return width, height
 
     def _check_shard(self) -> None:
         shard = self.store.root / self.clip.metadata.shard
         if not shard.resolve().is_relative_to(self.store.root):
             raise ValueError(f"Shard {shard} resolves outside the dataset root")
+        self.store.verify_shard(self.clip.metadata.clip_id)
 
     def read_jpeg(self, index: int) -> bytes:
         self._check_shard()

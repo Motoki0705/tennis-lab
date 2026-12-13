@@ -1,15 +1,14 @@
 """Small complete-pack stores and explicit recipes for CPU/GPU diagnostics."""
 
-import json
 from dataclasses import asdict
-from fractions import Fraction
 from pathlib import Path
 from typing import Any, cast
 
-from src.tasks.ball_detection.data.windows.all_frame_preparation import (
-    prepare_all_frame_training,
-)
+from src.tasks.ball_detection.data.datasets.contracts import SPLITS
 from src.tasks.ball_detection.data.windows.all_frames import AllFrameWindowConfig
+from src.tasks.ball_detection.data.windows.plan import (
+    prepare_windows,
+)
 from src.tasks.ball_detection.models.mdd import (
     MDDHeatmapConfig,
     MDDMHCQueryConfig,
@@ -18,38 +17,24 @@ from src.tasks.ball_detection.models.mdd import (
 from src.tasks.ball_detection.training.temporal.configuration import (
     UpdateBudget,
 )
-from tests.support.tasks.ball_detection.store import ball, frame, write_store_clip
+from tests.support.tasks.ball_detection.training_data import (
+    inputs,
+    point,
+    web,
+    web_frame,
+)
 
 
 def prepare_fixture(directory: Path, *, native_fps: str = "30") -> Path:
-    root = directory / "store"
-    for split in ("train", "val", "test"):
-        frames = [
-            frame(i, ball(xy=(10.0, 12.0)))
-            if i < 40 or i >= 96
-            else frame(i)
-            if i < 72
-            else frame(i, ball("out_of_frame", None))
-            for i in range(144)
-        ]
-        write_store_clip(
-            root, f"tracknet/{split}/dense", frames, split=split, size=(24, 24)
-        )
-    # Three of the T=32 children have no teachers but must still be processed.
-    sparse = [
-        frame(i, ball(xy=(10.0, 12.0))) if i == 5 else frame(i, annotated=False)
-        for i in range(128)
+    dense = [
+        web_frame(i, point(xy=(10.,12.))) if i < 40 or i >= 96 else
+        web_frame(i) if i < 72 else web_frame(i, point("out_of_frame"))
+        for i in range(144)
     ]
-    write_store_clip(root, "tracknet/train/sparse", sparse, size=(24, 24))
-    metadata_path = root / "metadata.json"
-    metadata = json.loads(metadata_path.read_text())
-    for clip in metadata["clips"]:
-        clip.update(fps=native_fps, time_base=str(1 / Fraction(native_fps)))
-    metadata_path.write_text(json.dumps(metadata))
+    sparse = [web_frame(i, point(xy=(10.,12.))) if i == 5 else web_frame(i, reviewed=False) for i in range(128)]
+    web(directory, [*((split, "dense", dense) for split in SPLITS), ("train", "sparse", sparse)], size=(24,24), fps=native_fps)
     prepared = directory / "prepared"
-    prepare_all_frame_training(
-        root, prepared, configs=[AllFrameWindowConfig(t) for t in (32, 64, 128)]
-    )
+    prepare_windows(inputs(directory, "web"), prepared, configs=[AllFrameWindowConfig(t) for t in (32,64,128)])
     return prepared
 
 

@@ -26,16 +26,15 @@ def main() -> None:
     torch.set_num_threads(2)
     data = FrozenBallWindowDataset(args.manifest, split="train")
     chosen: dict[str, int] = {}
-    for i, (record, _) in enumerate(data.windows):
-        chosen.setdefault(data.records[record]["clip"]["source"], i)
+    for i, (idx, _) in enumerate(data.windows):
+        chosen.setdefault(data.records[idx]["clip"]["source"], i)
     result: dict[str, Any] = dict(status="running", rows=[], torch=str(torch.__version__))
     for source, i in sorted(chosen.items()):
         record_index, start = data.windows[i]
         record = data.records[record_index]
-        clip = data.store.clip_by_id(record["clip"]["clip_id"])
-        data._verify_clip(record, clip)
-        jpegs = [torch.from_numpy(np.frombuffer(data.store.read_jpeg(data.store.row_of(clip, int(f))), np.uint8).copy())
-                 for f in range(start, start + data.window_length)]
+        images = data.targets[record["clip"]["clip_id"]].images
+        jpegs = [torch.from_numpy(np.frombuffer(ref.read_jpeg(), np.uint8).copy())
+                 for ref in images[start:start + data.window_length]]
         reference = data[i]["rgb"]
         decoded = torch.stack(decode_jpeg(jpegs, mode=ImageReadMode.RGB, device="cuda"))
         delta = (decoded.cpu().to(torch.int16) - reference.to(torch.int16)).abs().float()
@@ -51,7 +50,7 @@ def main() -> None:
             decoded = torch.stack(decode_jpeg(jpegs, mode=ImageReadMode.RGB, device="cuda"))
         torch.cuda.synchronize()
         seconds = (time.perf_counter() - begin) / 10
-        row = dict(source=source, frame_step=1, clip_id=clip.clip_id,
+        row = dict(source=source, frame_step=1, clip_id=record["clip"]["clip_id"],
                    rgb_mean_abs=float(delta.mean()), rgb_max_abs=float(delta.max()),
                    rgb_equal_fraction=float((delta == 0).float().mean()),
                    rgb_gt2_fraction=float((delta > 2).float().mean()),

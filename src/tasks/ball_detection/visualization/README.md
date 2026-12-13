@@ -182,6 +182,12 @@ MP4のyuv420p形式には偶数の幅・高さが必要で、不正な寸法はw
 ## 学習画像のプレビュー
 
 拡張の比較と heatmap の表示は出自別に連続窓を列挙します。画像と注釈は同じ camera-clip から読みます。
+[学習時の座標変換と評価参照](../data/README.md#教師と評価参照)に合わせ、Meiji 4cam は各軸の両端の画素中心を対応させます。
+観測点と画面外の球が同じ frame にある場合、観測点を表示しても単一球の評価参照には使いません。
+動画プレビューで人工遮蔽の基準に使うのは、窓の両端を除いた採点可能な観測点です。
+
+表示に使う画像 shard の SHA-256 を初回読込前に照合します。画像・動画・集計結果と Hydra のログの
+出力先は入力 dataset の外に指定してください。入力先へのシンボリックリンクも拒否します。
 
 ~~~bash
 .venv/bin/python -m src.tasks.ball_detection.scripts.preview --kind spatial preview.dataset_dir=ball_detection/web

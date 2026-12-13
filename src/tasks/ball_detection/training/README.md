@@ -10,6 +10,18 @@
 ConvNeXtの設定と混合fine-tuningの実行例は[Ball Detection](../README.md#meiji混合ft)を参照する。
 JPEG復号・GPU転送・precision・compileは `runtime/`、採点は `evaluation/`、保存と復元は `checkpoints/` が担当する。
 
+## 実験記録
+
+学習・評価の保存先は、選択したどの dataset の中にも置かないでください。シンボリックリンクの解決後のパスで検査します。
+比較評価で `fail_fast=false` の場合、入力の識別に失敗したジョブを記録し、残りのジョブを続行します。
+出力先が入力と重なる場合は、レポートを書き込む前に比較全体を停止します。
+
+[選択と教師](../data/README.md#学習評価の選択)は両経路で共通です。ConvNeXt は `data.json` と checkpoint 内の
+`BallDataModule.experiment`、長系列は `run.json` と再開用 checkpoint に、各 dataset の SHA-256、
+順序を含む clip ID と split の digest、解決済みの教師・窓・抽選設定、seed、Git commit を記録します。
+これらが変わった状態での再開は拒否します。推論や重みだけを取り込む初期化では旧 checkpoint も利用できます。
+長系列の入力は [窓の準備](../data/windows/README.md#窓の準備) で作成します。
+
 ## 共通heatmap objective
 
 `training/heatmap_objective.py` の `heatmap_objective(logits, batch, sigma_ratio=.012, gamma=2.)`
@@ -71,18 +83,19 @@ encoderのhaloとmHC span・readoutの仕様は[MDDモデル](../models/mdd/READ
   --freeze-updates <CNN凍結更新数> --encoder-lr-ratio <解除後倍率> --optimizer-transfer fresh \
   --weight-decay <値> --gradient-clip <値> --evaluation-interval <更新数> --checkpoint-interval <更新数> \
   --seed <seed> --sigma-ratio <値> --gamma <値> --distance-px <元画像pixel> --augmentation none \
-  --device cuda --precision bf16 --jpeg-decoder nvjpeg --compile-mode off --input-verification upfront
+  --device cuda --precision bf16 --jpeg-decoder nvjpeg --compile-mode off --input-verification lazy
 ```
 
 `frames`とmemory controlsを含むmodel YAMLを別ファイルで確定して渡す。
 学習は単一deviceのT=32/64/128、CPUはFP32、CUDAはBF16を受け付け、DDPを拒否する。
 native画像のresize/paddingを行わない。異なる解像度の窓は同じmicrobatchへ混ぜず、pack内でまとめる。
 
-抽出はseed・pack出現位置に結び付いた一様復元抽出で、dropout等のモデルRNGと独立する。
+抽出はseed・pack出現位置に結び付いた復元抽出で、dropout等のモデルRNGと独立する。
+`source_weights: null` は全packから一様に選ぶ。重みを指定するとdatasetを重み付きで選び、その中のpackを一様に選ぶ。
 prefetch済みでも未更新の出現は進めず、checkpointの位置から再抽出する。
 `--augmentation video --augmentation-config <全項目を宣言したYAML>`は128frame packを結合して
 既存VideoAugmenterを1回適用し、その後T枚へ分割する。人工遮蔽にはobservedの内部frameが必要。
-位置教師が端だけのpackは教師を保持して遮蔽を適用せず、requested/eligible/appliedを監査記録する。cameraで画面外へ出たobservedはmaskとし、不在へ読み替えない。
+観測が端だけのpackや推定点しかないpackは教師を保持して遮蔽を適用せず、requested/eligible/appliedを監査記録する。cameraで画面外へ出たobservedはmaskとし、不在へ読み替えない。
 MDDは各子窓の変換後RGBからモデル内で再計算する。
 
 全maskの子窓もforward/backwardする。microbatchごとに有効frameの損失の**和**をbackwardし、
@@ -137,18 +150,19 @@ callbackは学習予算・モデル・入力identityを変更せず、実験用c
 .venv/bin/python -m src.tasks.ball_detection.scripts.evaluate --mode temporal \
   --artifact /absolute/run/weights-update-NNNNNNNN.pt --manifest /absolute/prepared/evaluation_T64.json \
   --split val --output /absolute/validation.json --distance-px <元画像pixel> \
-  --device cuda --precision bf16 --jpeg-decoder nvjpeg --compile-mode off --input-verification upfront
+  --device cuda --precision bf16 --jpeg-decoder nvjpeg --compile-mode off --input-verification lazy
 ```
 
 共通の評価境界IDは`ball_detection.evaluate_temporal`。frame identityと位置指標は
 `evaluation/temporal_metrics.py`を両方式で共用する。全observed GTを分母として、
 元画像pixelの平均/中央値/P95・所定距離内率、source/FPS/group/自然遮蔽/区間端距離別の
-支持数を出す。支持数0の率・位置誤差はnull。自然遮蔽はstoreのobservedフラグだけを使う。
+支持数を出す。支持数0の率・位置誤差はnull。自然遮蔽は観測点の遮蔽申告を使い、未記録はnullにする。
 queryのtestは`--split test`を指定し、`--calibration`は渡さない。
 queryは存在出力を持たず、FPR/FNR・存在閾値・較正結果・混同行列を出さない。
 
 heatmapのtestは`--split test --calibration /absolute/validation.json`を指定する。
-validationの正例・確認済み不在のいずれかが0なら較正不能として停止する。
+validationの正例が0なら停止する。Meiji単独など確認済み不在が0のときは、
+`calibration.mode=unavailable` と理由を保存し、位置評価だけを行う。FPR・FNRはnullとする。
 同scoreを分割しない変化点探索とall-present/all-absentの端点modeを保存し、同じartifact・
 validation教師集合・復号条件で較正した閾値だけをtestへ適用する。
 存在判定で位置誤差の分母を減らさず、observed FNRと不在kind別/合算FPRを追加する。

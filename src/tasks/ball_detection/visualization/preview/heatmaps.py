@@ -21,7 +21,10 @@ import torch
 from omegaconf import DictConfig
 
 from src.tasks.ball_detection import configuration as _configuration  # noqa: F401
-from src.tasks.ball_detection.configuration import BallRuntimePaths
+from src.tasks.ball_detection.configuration import (
+    BallRuntimePaths,
+    require_external_outputs,
+)
 from src.tasks.ball_detection.visualization.preview.dataset import PreviewDataset
 from src.tasks.base.visualization.preview import (
     compose_titled_row as _compose_row,
@@ -63,6 +66,9 @@ def main(cfg: DictConfig) -> int:  # pragma: no cover - CLI entry point
             sample["coords"][frame_index],
             original_w=original_w,
             original_h=original_h,
+            width=width,
+            height=height,
+            endpoints=dataset.endpoints(sample_index),
         )
         visibility = sample["visibility"][frame_index].detach().cpu().tolist()
         visible = any(float(value) > 0.5 for value in visibility)
@@ -107,6 +113,7 @@ def main(cfg: DictConfig) -> int:  # pragma: no cover - CLI entry point
         )
         file_stem = f"sample_{sample_index:05d}_frame_{frame_index:02d}"
         image_path = output_dir / f"{file_stem}.png"
+        require_external_outputs([dataset.dataset.root], image_path)
         cv2.imwrite(str(image_path), cv2.cvtColor(canvas, cv2.COLOR_RGB2BGR))
 
         clip_id, start = dataset.window(sample_index)
@@ -115,7 +122,7 @@ def main(cfg: DictConfig) -> int:  # pragma: no cover - CLI entry point
                 "sample_index": sample_index,
                 "frame_index": frame_index,
                 "clip_id": clip_id,
-                "dataset_digest":dataset.dataset.digest,
+                "dataset_digest": dataset.dataset.digest,
                 "clip_frame_index": start + frame_index,
                 "output_image": str(image_path),
                 "visible": visible,
@@ -144,11 +151,16 @@ def _frame_centers_xy(
     *,
     original_w: float,
     original_h: float,
+    width: int,
+    height: int,
+    endpoints: bool,
 ) -> list[tuple[float, float]]:
+    # Match the stored-to-model transform used to create the training heatmap.
+    offset = int(endpoints)
     return [
         (
-            float(coord[0].item() / max(original_w - 1.0, 1.0)),
-            float(coord[1].item() / max(original_h - 1.0, 1.0)),
+            float(coord[0].item() * (width - offset) / (original_w - offset) / (width - 1)) if width > 1 else 0.0,
+            float(coord[1].item() * (height - offset) / (original_h - offset) / (height - 1)) if height > 1 else 0.0,
         )
         for coord in coords
     ]
