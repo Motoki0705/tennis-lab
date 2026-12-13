@@ -50,6 +50,7 @@ class PlayGeometry:
     rows: dict[int, Row] = field(default_factory=dict)
     inputs: dict[int, GeometryInputs] = field(default_factory=dict)
     recovered: set[int] = field(default_factory=set)
+    excluded_bounces: set[int] = field(default_factory=set)
 
     @classmethod
     def bind(
@@ -66,6 +67,10 @@ class PlayGeometry:
                 original, profiles.get(original.get("profile_id")), outside_play=clips[event["clip_id"]]["outside_play"],
             )
             result.rows[key], result.inputs[key] = row, inputs
+            if original["landing_missing_reason"] == "bounce_outside_point" or (
+                original["quality_json"].get("estimation_support", {}).get("after_gap") == "bounce_outside_point"
+            ):
+                result.excluded_bounces.add(key)
             if row["landing_source_kind"] == "estimated" and "landing" in inputs:
                 result.recovered.add(row["id"])
         return result
@@ -114,18 +119,16 @@ def _adopted_bounce(
     side = quality.get("contact_x_side")
     if profile is None or side not in (-1, 1) or quality.get("landing_region") != "service_box":
         return None
-    skipped = False
     for event in events:
         if event["frame"] <= shot.event["frame"]:
             continue
         if not event["adopted"]:
-            skipped |= event["kind"] == "bounce"
             continue
         if event["kind"] in ("shot", "unknown") or event["subtype"] in ("service_let", "net_fault"):
             break
         if event["kind"] != "bounce":
             continue
-        if not skipped or event["point_id"] != point.id or not event["in_point"] or not event["statistical_eligible"]:
+        if event["point_id"] != point.id or not event["in_point"] or not event["statistical_eligible"]:
             break
         positions = point.clip["metadata_json"].get("adopted_bounce_positions")
         if positions is None:
@@ -171,7 +174,7 @@ def _serve(
         line = call.result
     else:
         row = geometry.rows.get(shot.id)
-        if row is None or row["landing_missing_reason"] != "bounce_outside_point":
+        if row is None or shot.id not in geometry.excluded_bounces:
             return shot
         alternative = _adopted_bounce(shot, point, events, row, profiles)
         if alternative is None:
@@ -237,7 +240,10 @@ def _nonserve(
         rule = "next_annotated_contact"
         route = ConfirmationRoute.CONTINUED_PLAY
         support = contact_estimates(following.event)
-        shot = replace(shot, opponent_reply=opposite_sides(shot, following))
+        opponent = opposite_sides(shot, following)
+        if opponent and (shot.event["court_side"] not in (-1, 1) or following.event["court_side"] not in (-1, 1)):
+            support = (*support, *shot.attribution.team_estimates, *following.attribution.team_estimates)
+        shot = replace(shot, opponent_reply=opponent)
         evidence: tuple[int, ...] = (following.id,)
     elif (row := geometry.rows.get(shot.id)) is not None and row["landing_missing_reason"] in (
         "net_stopped", "self_court_bounce",
@@ -337,28 +343,49 @@ def estimate_play(
             EstimatedInput("points", point.id, "ace", "ace_status_unknown", "no_return_contact", ace),
         )
         point = replace(point, ace=ace, ace_route=ConfirmationRoute.RULE_SERVE)
-    if point.return_in_play is None:
-        returned = len(rally) > 2
-        inputs["return"] = (
-            *support, *(item for shot in rally[1:3] for item in contact_estimates(shot.event)),
-            EstimatedInput("points", point.id, "return_in_play", "return_result_unknown",
-                           "contact_after_return", returned),
-        )
-        point = replace(
-            point, return_in_play=returned, return_route=ConfirmationRoute.RULE_SERVE,
-            return_evidence_ids=ids[:3],
-        )
     if point.rally_contact_ids is None:
         inputs["rally.contact_count"] = (*support, EstimatedInput(
             "points", point.id, "rally_contact_ids", "rally_boundaries_or_contacts_unknown",
             "count_annotated_contacts", list(ids),
         ))
         point = replace(point, rally_contact_ids=ids)
-    if point.rally_completed_ids is None:
-        completed = ids[:-1] if rally[-1].immediate in SHOT_FAILURES else ids
-        inputs["rally.completed_shot_count"] = (*support, *rally[-1].immediate_estimates, EstimatedInput(
+    return point
+
+
+def finish_rally(point: PointFacts) -> PointFacts:
+    """Use terminal evidence only after local outcome hypotheses have been resolved."""
+    ids = point.rally_contact_ids
+    if not ids or (point.rally_completed_ids is not None and point.return_in_play is not None):
+        return point
+    by_id = {shot.id: shot for shot in point.shots}
+    opening, last = by_id[ids[0]], by_id[ids[-1]]
+    inputs = dict(point.play_inputs)
+    support = (*contact_estimates(opening.event), *opening.immediate_estimates, *inputs.get("legal", ()))
+    terminal = last.immediate
+    evidence = last.immediate_estimates
+    if terminal is None:
+        # The identity of the last hitter alone cannot establish a successful shot.
+        cause_inputs = inputs.get("terminal_cause", ())
+        if any(item.rule == "winner_consistent_local_hypothesis" for item in cause_inputs):
+            terminal = "legal" if point.cause == "unreturned" else point.cause
+            evidence = cause_inputs
+    if point.return_in_play is None and (len(ids) != 2 or terminal in ("legal", *SHOT_FAILURES)):
+        returned = len(ids) > 2 or (len(ids) == 2 and terminal == "legal")
+        inputs["return"] = (
+            *support, *(item for key in ids[1:3] for item in contact_estimates(by_id[key].event)),
+            *(evidence if len(ids) == 2 else ()),
+            EstimatedInput("points", point.id, "return_in_play", "return_result_unknown",
+                           "terminal_return_result" if len(ids) == 2 else "contact_after_return", returned),
+        )
+        point = replace(
+            point, return_in_play=returned, return_route=ConfirmationRoute.RULE_SERVE,
+            return_evidence_ids=ids[:3],
+        )
+    if point.rally_completed_ids is None and terminal in ("in", "legal", *SHOT_FAILURES):
+        completed = ids[:-1] if terminal in SHOT_FAILURES else ids
+        inputs["rally.completed_shot_count"] = (*support, *evidence, EstimatedInput(
             "points", point.id, "rally_completed_ids", "rally_boundaries_or_contacts_unknown",
             "count_annotated_contacts", list(completed),
         ))
         point = replace(point, rally_completed_ids=completed)
-    return point
+    return replace(point, play_inputs=inputs)

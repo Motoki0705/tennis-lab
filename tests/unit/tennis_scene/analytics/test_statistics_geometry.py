@@ -127,7 +127,7 @@ def test_opponent_reply_resolves_miss_but_excludes_disputed_landing() -> None:
     data, cells = aggregate_statistics(
         fixture.tables, input_policy=policy, generation="test", ledger=fixture.ledger(policy),
     )
-    assert data.contacts[0].landing_call == "in"
+    assert data.contacts[0].landing_call is None and data.contacts[0].disputed_landing
     assert fixture.tables == before
     miss = _cell(cells, "shot.miss_rate", stroke="forehand")
     assert not miss.unknown_by_reason

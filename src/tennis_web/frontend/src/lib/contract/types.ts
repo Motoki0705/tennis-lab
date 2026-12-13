@@ -316,7 +316,7 @@ export interface ShotTrajectory {
 }
 
 export interface ShotAnalysisOutcome {
-  result: "legal" | "net_error" | "out_long" | "out_wide" | "out_both" | null;
+  result: "legal" | "net_error" | "out_long" | "out_wide" | "out_both" | "other" | null;
   kind: "confirmed" | "reference" | "unavailable";
   /** Analytics confirmation route. */
   source: string | null;

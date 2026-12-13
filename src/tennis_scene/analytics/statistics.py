@@ -1246,11 +1246,13 @@ def _serve_condition(
     practical_course = practical and metric_id == SERVE_COURSE_SHARE
     course = serve.practical_course if practical_course else serve.course
     if metric_id == SERVE_COURSE_SHARE and serve.shot is not None:
-        if serve.shot.landing_route == ConfirmationRoute.ESTIMATED_REPLY:
+        if serve.shot.disputed_landing:
             return _exclude_disputed_landing(attempt_id, serve.shot)
         landing = serve.shot.geometry_inputs.get("landing", ())
         for item in landing:
-            if item.reason in ("net_stopped", "no_active_ball"):
+            if item.reason == "net_stopped" or (
+                item.reason == "no_active_ball" and not any(v.adopted_bounce_xy is not None for v in serve.shot.views)
+            ):
                 return _excluded(attempt_id, item.reason).with_estimates(*landing)
     result_hold = course.missing_reason if practical_course else serve.result.missing_reason
     if hold := result_hold or serve.side.missing_reason or serve.point_outcome.missing_reason or player_hold:
@@ -1486,7 +1488,7 @@ def _shot_population(
     actor, _ = _shot_owner(shot, subject)
     landing = shot.landing_geometry
     if metric_id.startswith("conditional.landing_") and landing is not None:
-        if shot.landing_route == ConfirmationRoute.ESTIMATED_REPLY:
+        if shot.disputed_landing:
             if actor is not None and actor != subject.id:
                 return _excluded(shot.id, "other_shot_subject").with_estimates(*shot.attribution_inputs(subject.kind))
             return _exclude_disputed_landing(shot.id, shot).with_estimates(*shot.attribution_inputs(subject.kind))
@@ -1612,15 +1614,6 @@ def _shot_sample(
         )
     elif metric_id in SHOT_MEASUREMENT_UNITS:
         sample = _shot_measurement(shot, metric_id, reading=reading if practical else None)
-    elif (
-        metric_id in SHOT_MISS_RESULTS and shot.immediate == "other"
-        and ConfirmationRoute.ESTIMATED_SHOT_FAILURE in shot.immediate_routes
-    ):
-        # The untyped miss belongs in each denominator and only the overall numerator.
-        sample = _result(
-            shot.id, SHOT_MISS_RESULTS[metric_id] is None, route=ConfirmationRoute.ESTIMATED_SHOT_FAILURE,
-            shots=shot.evidence_ids,
-        )
     elif metric_id in SHOT_MISS_RESULTS and practical:
         outcome = practical_shot_outcome(shot, reading)
         if outcome is None:
@@ -1870,7 +1863,7 @@ def _shot_result(
                 return _result(
                     shot.id, immediate == "fault",
                     route=ConfirmationRoute.ESTIMATED_REPLY
-                    if shot.landing_route == ConfirmationRoute.ESTIMATED_REPLY else ConfirmationRoute.RULE_SERVE,
+                    if shot.disputed_landing else ConfirmationRoute.RULE_SERVE,
                     number_basis="clip_serve_order",
                 )
             return replace(_unknown(shot.id, "serve_result_unresolved"), number_basis="clip_serve_order")
@@ -1897,8 +1890,8 @@ def _shot_result(
                 tuple(serve_outcome_route(attempt) for attempt, _ in numbered)
                 if immediate in ("in", "fault") else ()
             )
-            if shot.landing_route == ConfirmationRoute.ESTIMATED_REPLY:
-                route = shot.landing_route
+            if shot.disputed_landing:
+                route = ConfirmationRoute.ESTIMATED_REPLY
             else:
                 route = policy.choose((*routes, geometry_route if len(shot.attempts) == 1 else None))
             if geometry is not None and route == ConfirmationRoute.GEOMETRY_LINE_CALL:
@@ -2619,6 +2612,10 @@ def _trace_sequence(sample: Sample, point: CanonicalPoint, metric: str) -> Sampl
             fields.append("terminal_cause")
         if metric.startswith("rally."):
             fields.extend(("bounds", "terminal_cause"))
+        if (metric.startswith(("serve.ace", "serve.double_fault")) or metric in (
+            "return.in_play_rate", "shot.unreturned_point_count",
+        )) and sample.reason not in ("other_point_role", "other_player"):
+            fields.append("terminal_cause")
         sample = sample.with_estimates(*point.path_estimates(*fields))
         server = point.path_inputs.get("server_team")
         if "server_team" in fields and server is not None and server.table == "ball_events":

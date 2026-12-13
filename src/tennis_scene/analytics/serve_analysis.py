@@ -172,7 +172,7 @@ class Serve:
         manual = attempt["source_kind"] == "manual_confirmed"
         if result == "let":
             return ServeOutcome(result, "confirmed" if manual else "reference", attempt["source_kind"])
-        if self.shot is not None and self.shot.landing_route == ConfirmationRoute.ESTIMATED_REPLY:
+        if self.shot is not None and self.shot.disputed_landing:
             return ServeOutcome(result, "reference", ConfirmationRoute.ESTIMATED_REPLY.value)
         route = serve_outcome_route(attempt)
         dependent = route in CONFIRMATION_POLICIES["serve.first_in_rate"].outcome_dependent
@@ -495,7 +495,7 @@ def _serve(
         view.adopted_bounce_xy for view in certain
         if landing_row is not None and view.id == landing_row["ball_event_id"]
     )
-    disputed = shot is not None and shot.landing_route == ConfirmationRoute.ESTIMATED_REPLY
+    disputed = shot is not None and shot.disputed_landing
     course = (
         Fact[ServeCourse](None, GEOMETRY_OUTCOME_CONFLICT) if disputed
         else _course(

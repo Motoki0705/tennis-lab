@@ -16,7 +16,10 @@ from src.tennis_scene.analytics.statistics_attribution import (
     group_rows,
     only_known,
 )
-from src.tennis_scene.analytics.statistics_estimates import EstimatedInput
+from src.tennis_scene.analytics.statistics_estimates import (
+    EstimatedInput,
+    contact_estimates,
+)
 from src.tennis_scene.analytics.statistics_inputs import CanonicalPoint
 from src.tennis_scene.analytics.statistics_path import StatisticsPath, path_estimate
 from src.tennis_scene.analytics.statistics_score_candidates import (
@@ -100,6 +103,7 @@ def _estimated_deliveries(
         attempt = delivery["attempt"].copy()
         shot = by_source.get(attempt["source_event_id"])
         if shot is not None:
+            estimates.extend(contact_estimates(shot.event))
             # An individual option may number a retry as a first serve even
             # when the shared attempt had no consensus number. Keep the order
             # used by the shot and point populations in that case.
@@ -115,7 +119,11 @@ def _estimated_deliveries(
                         "ball_events", shot.id, "sequence_serve_number", "serve_number_or_result_unknown",
                         "clip_serve_order", number,
                     ))
-            if attempt["result"] in (None, "unknown") and shot.immediate in ("in", "fault"):
+            if shot.immediate in ("in", "fault") and (
+                shot.immediate_estimates or (
+                    attempt["result"] in (None, "unknown") and not attempt.get("inactive_outcome")
+                )
+            ):
                 attempt["result"] = shot.immediate
                 estimates.extend(shot.immediate_estimates)
         result.append({**delivery, "attempt": attempt})
@@ -197,27 +205,41 @@ class SequenceRatePopulation:
         self.selected_points = {
             point.selected.transition["id"]: point for point in points if point.selected is not None
         }
+        if path is not None:
+            # The first contact can settle an open server differently from the
+            # selected score edge. All populations read the same private copy.
+            transitions = [
+                {**edge, "facts": {**edge["facts"], "server_team": server.value}}
+                if (point := self.selected_points.get(edge["id"])) is not None
+                and (server := point.path_inputs.get("server_team")) is not None else edge
+                for edge in transitions
+            ]
         self.options = {row["id"]: row for row in tables["match_sequence_options"]}
         # Sequence edges refer to the release event IDs, not database event IDs.
         # Keep the persisted projection intact for strict reads and evidence checks.
         self.omitted: dict[int, list[EstimatedInput]] = defaultdict(list)
-        self.removed_numbers: dict[int, set[int]] = {}
+        self.removed_numbers: dict[int, set[int]] = defaultdict(set)
+        self.omitted_outcomes: dict[int, list[EstimatedInput]] = defaultdict(list)
         if inactive_contacts:
             for key, option in self.options.items():
                 evidence = option["evidence"]
                 active = []
                 for delivery in evidence.get("serves", ()):
-                    source = delivery["attempt"]["source_event_id"]
-                    interval = inactive_contacts.get((option["clip_id"], source))
-                    if interval is None:
-                        active.append(delivery)
-                    else:
+                    attempt = delivery["attempt"]
+                    interval = inactive_contacts.get((option["clip_id"], attempt["source_event_id"]))
+                    if interval is not None:
                         self.omitted[key].append(interval)
-                if key in self.omitted:
+                        if attempt["serve_number"] is not None:
+                            self.removed_numbers[key].add(attempt["serve_number"])
+                        continue
+                    outcome = attempt.get("outcome_event_id")
+                    if outcome is not None and (interval := inactive_contacts.get((option["clip_id"], outcome))):
+                        self.omitted_outcomes[key].append(interval)
+                        # Only a fresh decision on active observations can replace this call.
+                        delivery = {**delivery, "attempt": {**attempt, "result": "unknown", "inactive_outcome": True}}
+                    active.append(delivery)
+                if key in self.omitted or key in self.omitted_outcomes:
                     self.options[key] = {**option, "evidence": {**evidence, "serves": active}}
-                    self.removed_numbers[key] = {
-                        row["attempt"]["serve_number"] for row in evidence["serves"]
-                    } - {row["attempt"]["serve_number"] for row in active}
         self.by_choice = {
             option["option_index"]: rows
             for option_id, rows in group_rows(transitions, "option_id").items()
@@ -428,12 +450,7 @@ class SequenceRatePopulation:
         for edge in edges:
             option_id = edge["option_id"]
             serves = self.options[option_id]["evidence"]["serves"]
-            if option_id in self.omitted and (
-                not serves
-                or (metric in ("serve.first_in_rate", "serve.first_point_win_rate")
-                    and 1 in self.removed_numbers[option_id])
-                or (metric == "serve.second_point_win_rate" and 2 in self.removed_numbers[option_id])
-            ):
+            if not serves and option_id in self.omitted:
                 outcomes.add("outside")
                 role_observed = True
                 continue
@@ -446,8 +463,15 @@ class SequenceRatePopulation:
             if member is False:
                 outcomes.add("outside")
                 continue
-            if point.selected is not None and metric not in ("serve.point_win_rate", "return.point_win_rate"):
-                serves = _estimated_deliveries(point, serves, estimates)
+            if metric not in ("serve.point_win_rate", "return.point_win_rate"):
+                estimates.extend(self.omitted_outcomes.get(option_id, ()))
+                if point.selected is not None:
+                    serves = _estimated_deliveries(point, serves, estimates)
+                if option_id in self.omitted:
+                    missing = self.removed_numbers[option_id] - {s["attempt"]["serve_number"] for s in serves}
+                    if (2 if metric == "serve.second_point_win_rate" else 1) in missing:
+                        outcomes.add("outside")
+                        continue
             outcome: ScoreRateOutcome = (
                 "won"
                 if (facts["winner_team"] == facts["server_team"]) != returning

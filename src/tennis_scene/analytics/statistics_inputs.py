@@ -92,7 +92,11 @@ from src.tennis_scene.analytics.statistics_outcomes import (
     unassigned_shot,
 )
 from src.tennis_scene.analytics.statistics_path import StatisticsPath, point_on_path
-from src.tennis_scene.analytics.statistics_play import PlayGeometry, estimate_play
+from src.tennis_scene.analytics.statistics_play import (
+    PlayGeometry,
+    estimate_play,
+    finish_rally,
+)
 from src.tennis_scene.analytics.statistics_serves import (
     gt_released_context_hold,
     serve_context_hold,
@@ -133,6 +137,11 @@ class Contact:
     estimated_line_hold: str | None = None
     geometry_inputs: GeometryInputs = field(default_factory=dict)
     alternate_landing: Row | None = None
+
+    @property
+    def disputed_landing(self) -> bool:
+        """A reply can settle the shot without establishing a landing location."""
+        return ConfirmationRoute.ESTIMATED_REPLY in self.immediate_routes
 
     @property
     def landing_geometry(self) -> Row | None:
@@ -604,14 +613,14 @@ def _contact(
     )
     if len(set(confirmed)) > 1:
         line_hold = "overlapping_reviewed_line_call_conflict"
-    if play_geometry is not None and geometry_allowed and not identity_conflict and not confirmed:
+    if play_geometry is not None and nonserve and geometry_allowed and not identity_conflict and not confirmed:
         # Practical bins still use admitted facts. Both readings must make the
         # same decision about whether this landing can enter those bins.
-        if nonserve:
-            group = play_geometry.prefer_reply(group)
-        if any(shot.immediate_route == ConfirmationRoute.ESTIMATED_REPLY for shot in group):
-            landing_call, landing_route = "in", ConfirmationRoute.ESTIMATED_REPLY
-    estimate_line = best_estimate and landing_call is None
+        group = play_geometry.prefer_reply(group)
+    disputed = any(shot.immediate_route == ConfirmationRoute.ESTIMATED_REPLY for shot in group)
+    if disputed:
+        landing_call, landing_route = None, None
+    estimate_line = best_estimate and landing_call is None and not disputed
     geometry_inputs: GeometryInputs = {}
     if by_row and representative is not None and landing is not None:
         contact_inputs = by_row.get(representative["id"], {})
@@ -852,6 +861,7 @@ def _estimate_annotations(
         if interval is not None:
             outside[event["id"]] = interval
             clip["omitted_contact_frames"].append(event["frame"])
+            clip["omitted_events"][event["source_event_id"]] = interval
             continue
         if (
             event["kind"] == "shot" and event["adopted"] is True
@@ -907,7 +917,7 @@ def statistics_input(
                                "no_active_ball", "outside_play_no_contact", [start, stop])
                 for index, (start, stop) in enumerate(ranges)
             )
-            clips[key] = {**clip, "outside_play": intervals, "omitted_contact_frames": []}
+            clips[key] = {**clip, "outside_play": intervals, "omitted_contact_frames": [], "omitted_events": {}}
             inactive_intervals.extend(intervals)
         event_rows, outside = _estimate_annotations(clips, event_rows)
     if reading is not None:
@@ -1080,7 +1090,7 @@ def statistics_input(
         endings = estimate_endings(
             (view for group in groups.values() for view in group), path.by_point, decisions,
         )
-        groups = {key: [endings[view.id] for view in group] for key, group in groups.items()}
+        groups = {key: [finish_rally(endings[view.id]) for view in group] for key, group in groups.items()}
     canonical = [
         _canonical(
             local, key if isinstance(key, MatchPointId) else None,

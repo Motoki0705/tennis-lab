@@ -376,9 +376,14 @@ A subsequent contact by the opposing side takes precedence over a conflicting
 geometric out call. Count that shot as in for error rates, and exclude it
 from metrics conditioned on landing lane, depth or course. The estimated
 decision and the original geometry evidence remain available for inspection.
+The reply supplies no confirmed landing call or position on the point diagram.
 A net stop counts as `net_error` and an own-court bounce counts as `other`.
 Both count as failures in shot rates and have no applicable opponent landing.
+The shot ledger and analysis rows retain the generic miss for the overall
+rate. Only the four named net and out subtypes have separate rates.
 Rally counts include the terminal error contact and completed shots exclude it.
+The return and completed-shot counts use the last shot's result or a supported
+terminal hypothesis. Without either, the affected counts stay unresolved.
 Unresolved shot credit and player loss use the last annotated contact.
 
 Serve attempts use their order, skipping lets. Service-box geometry supplies
@@ -397,8 +402,9 @@ When a legal attempt is unclear, the last serve can start the return and
 rally populations without supplying a service-box decision. An absent return
 contact implies an ace unless the point ended in a double fault.
 
-For [missing terminal causes](statistics_endings.py), use the highest-weight
-local hypothesis that agrees with the selected winner. Otherwise credit an
+For [missing terminal causes](statistics_endings.py), a second service fault
+establishes a double fault. Otherwise use the highest-weight local hypothesis
+that agrees with the selected winner and cites only active observations. Otherwise credit an
 unreturned shot if the winning side hit last. A losing side's last shot uses
 its out direction, a net stop, or `other`. With no last contact, use the most
 frequent resolved cause from the same match grouped by whether the server won.

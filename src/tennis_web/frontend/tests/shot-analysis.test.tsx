@@ -697,3 +697,28 @@ test("the demo match keeps the shot analysis out of the side comparison", () => 
   const detail: MatchDetail = match;
   assert.ok(detail.metrics.filter((c) => c.metricId.startsWith("shot.")).every((c) => c.condition !== null));
 });
+
+test("a home-court bounce counts as a miss without adding a net or out error", () => {
+  const base = page.shots.find((shot) => shot.hitter.side === "A" && shot.zone !== null);
+  assert.ok(base);
+  const row: ShotAnalysisRow = {
+    ...base,
+    outcome: { result: "other", kind: "reference", source: "estimated_shot_failure", holdReason: null },
+    practicalOutcome: { result: "other", sources: [] },
+  };
+  const joined = joinShotPages([{ ...page, shots: page.shots.map((shot) => shot === base ? row : shot) }]);
+  assert.equal(shotOutcomeGroup(joined.shots[page.shots.indexOf(base)].outcome), "miss");
+  assert.match(renderToStaticMarkup(<OutcomeResult shot={row} />), /その他/);
+
+  const empty = shotCell(unavailable, 0, 0);
+  const missing = shotCell(unavailable, 0, 0, 1);
+  const miss = shotCell({ kind: "confirmed", value: 1, numerator: 1, denominator: 1 }, 1, 1);
+  const zero = shotCell({ kind: "confirmed", value: 0, numerator: 0, denominator: 1 }, 0, 1);
+  const cells = Object.fromEntries(shotConditions().map((condition) => {
+    const key = shotConditionKey(condition);
+    return [key, rowsUnder([row], "A", condition).length > 0
+      ? { miss, errors: errorsOf(zero), height: missing, speed: missing }
+      : { miss: empty, errors: errorsOf(empty), height: empty, speed: empty }];
+  }));
+  checkRowsAgainstCells({ A: cells } as ShotMetricTable, [row]);
+});

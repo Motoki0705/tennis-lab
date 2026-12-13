@@ -166,8 +166,15 @@ def _compiled_fingerprints(
         ignored = {"updated_at"}
         if table.name not in ("match_contexts", "metric_snapshots"):
             ignored.add("created_at")
+        # Preserve the strict row shape and column order when estimate-only
+        # bounce positions are backfilled on a published match.
+        columns = [
+            column.op("-")(literal_column("'adopted_bounce_positions'::text")).label(column.name)
+            if table.name == "clips" and column.name == "metadata_json" else column
+            for column in table.c if column.name not in ignored
+        ]
         rows = (
-            select(*(column for column in table.c if column.name not in ignored))
+            select(*columns)
             .where(table.c.owner_team_id == owner, condition)
             .subquery()
         )
