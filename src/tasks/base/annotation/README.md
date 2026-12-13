@@ -151,12 +151,11 @@ ball、player bbox、player/poseは別々の公開receiptを持つ。poseが生�
 不足時には本数を捏造せず、除外・補充・不足理由を残す。
 旧実装の「必ず5本」はplanの件数へ置き換える。
 
-ballの推論窓長は[採用checkpointの設定](../../ball_detection/annotation/README.md)で決まる。
+ballの推論窓長は[採用checkpointの設定](../../ball_detection/annotation/README.md#新規clipへの事前推論)で決まる。
 通常の15秒clipにpaddingは不要であり、推論前に実frame数を検証する。
 契約外の入力を黙ってpaddingしたり、架空の時刻を足したりしない。
 不足入力は明示的なエラー/準備の見直し対象とし、処理済みframeへ数えない。
-長いclipでは32frameの窓を用い、末尾まで覆う。重複予測は既存評価の中心優先規約で選び、
-同点では開始位置の早い窓を使う。
+長いclipでの窓の配置と、重複したframeに使う予測の選び方も同じ節を正本とする。
 
 共有台帳はcanonical channel/video ID、元動画のframe/PTS区間、mediaと内容のhashを照合する。
 再エンコードでbytesが変わっても同じsource区間を別の新規clipとして扱わない。
@@ -364,7 +363,7 @@ token・時間のほか、品質、GPU事前推論・追加学習コスト、探
 | `qa`・`audit`・QA note・QA待ち・`phase2`再注釈 | 独立QA/既存clip再注釈の運用入口を廃止 |
 | ChatGPT kit・Project/REQUEST・handoff・MCP/Tunnel/Docker | remote運用入口と専用依存を廃止 |
 | ローカルpreview・編集・path resolver・採用履歴 | 必要な機能を新所有先へ移し、remoteと一緒に消さない |
-| 旧raw JSON/ZIP・QA成果物 | 既存成果物として保管。通常経路とは別の移行readerで検証 |
+| 旧raw JSON/ZIP・QA成果物 | 既存成果物として保管する。移行readerは撤去済み。準備済みclipと選手注釈の形式は[prepared](../../annotation/prepared/contracts.py)が持つ |
 
 新入口へ切り替える際に旧import・設定・テスト・文書も変更し、互換facadeを恒久運用しない。
 既存campaignや参照中datasetを無断で変更しない。

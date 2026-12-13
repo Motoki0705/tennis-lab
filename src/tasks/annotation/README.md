@@ -279,8 +279,8 @@ GPU工程はmain repositoryの共有queueに投入する。queue workerの起動
 モデルの初期登録には、根拠artifactを持つ `BootstrapModelOperation(task, evidence)` を
 `submit` する。レビュー方針と公開splitはplanに固定する。
 
-保存方式の検証も同じ資源scopeで実行する。`inspect_storage` で既存store全体の参照を固定し、
-`compare_storage` で形式・shard共有・RGB cacheを比較する。操作入力・測定定義は
+保存方式の検証も同じ資源scopeで実行する。`inspect_storage` で比較するdataset・store全体の参照を固定し、
+`compare_storage` で形式・shard共有・RGB cacheを比較する。adapterごとの入力・操作入力・測定定義は
 [保存比較](../base/annotation/storage/comparison/README.md)を参照する。
 
 10/25/50の並列条件は `benchmark-observe` / `benchmark-report` で既存workerの生存数と

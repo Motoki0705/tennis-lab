@@ -4,7 +4,7 @@
 
 `run_pipeline` の既定は `ball_detection.method=model`。`gpt_annotation` を選ぶと、
 元動画の登録、予測を使わない注釈、時間切れからの自動継続、完成観測の正式再読込、
-固定幾何による再構成、選択した場合だけactive-ball dataset公開までを接続する。
+固定幾何による再構成、選択した場合だけWeb datasetへの公開までを接続する。
 この経路は追加学習を投入しない。人物・身体の機能はそれぞれの設定に従う。
 
 ## requestの固定
@@ -135,8 +135,7 @@ workflowは件数を保存し、認識品質gateを自動追加しない。
 推定点の寄与と2view未満の欠測を確認する。integrationは公開なし/あり、workflow公開receipt直前の中断を確認する。
 この結果は実GPTの認識性能を示さない。
 
-後続#1714には旧注釈・元動画/frame/PTS identity・収録group/split・移行の出自が必要で、観測状態を捏造しない。
 後続#1715には3本の元動画・固定plan/policy/予算・clip000固定bundleと参照、親専用の
 `human_annotations/ground_truth_v1/ground_truth.json`が必要。探索方針比較後に本番policyを選び、
 3030件の判断、集計、生成した3D座標/mask/出自、snapshotと再読込、overlayを残す。
-実注釈・移行・認識受入・本学習は今回未実施。
+実注釈・認識受入・本学習は今回未実施。

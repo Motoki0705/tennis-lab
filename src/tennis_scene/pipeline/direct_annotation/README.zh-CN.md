@@ -4,7 +4,7 @@
 
 `run_pipeline` 默认使用 `ball_detection.method=model`。选择 `gpt_annotation` 后，
 工作流连接原始视频注册、无预测标注、超时后自动继续、正式重读已完成的观测标注、固定几何重建，
-以及可选的active-ball数据集发布。此路径不提交额外训练；人物和身体功能遵循各自的设置。
+以及可选的Web dataset发布。此路径不提交额外训练；人物和身体功能遵循各自的设置。
 
 ## 固定请求
 
@@ -130,7 +130,6 @@ publisher提交之后、workflow收据保存之前的中断也会回到原发布
 验证推定点贡献及少于两个可用view的缺测。integration验证不发布/发布及workflow发布收据前中断。
 这些结果不能证明实际GPT识别性能。
 
-后续#1714需要旧标注、原视频/frame/PTS identity、录制group/split和迁移来源，不能捏造观测状态。
 后续#1715需要三个原视频、固定plan/policy/预算、clip000固定bundle及引用，以及父进程专用的
 `human_annotations/ground_truth_v1/ground_truth.json`。比较探索策略后选择生产policy，保留全部3030项判断、
-汇总、新3D数组/mask/来源、snapshot与重读结果、overlay。本次未执行真实标注、迁移、识别验收或模型训练。
+汇总、新3D数组/mask/来源、snapshot与重读结果、overlay。本次未执行真实标注、识别验收或模型训练。
