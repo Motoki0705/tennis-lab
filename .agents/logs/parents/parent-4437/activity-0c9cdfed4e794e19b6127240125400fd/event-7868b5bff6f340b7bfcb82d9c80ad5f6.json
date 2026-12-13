@@ -1,0 +1,73 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "bb433657891c82ce55842ad3becb3281617246058c77d5540a327c55670acf29",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/4571"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "87aeb8d32b9148bea13a0b1964389a9b",
+          "instruction": "Execute parent.delegate",
+          "operation": "continue_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/4571"
+        }
+      ],
+      "reason": "PR #4651（#4570）が main に入りました（merge commit ec83ee1a474fa8f3b5d50d35aa17fdeecc33976d）。PR #4643 に最新の main を取り込んで、統合を仕上げてください。\n\n**分担の変更（[親の判断](https://github.com/Motoki0705/tennis-lab/issues/4571#issuecomment-7667441539)）**: 正式レビューの B5 に対応するため、#4643 の ba306188d にあった次の部分は #4651 に移り、すでに main に入っています。\n- `src/tasks/ball_detection/visualization/review/players/` の実装・README・テスト（人物枠のみの raw 描画を含む）\n- `CameraClip.shard_sha256`\n- `PlayerPoseStore` と、画像・raw・採用結果の読込検査。現行の pose 公開と person_tracking が使う1引数 API を残すため、`src/tasks/player_detection/annotation/pose/reader.py` に分けて置かれている\n- 統計の pose 読込の `PlayerPoseStore` への切替と、`ApprovedPoses` の削除（以前 #4643 に頼んでいた作業は完了済み）\n\n**#4643 で行うこと**\n1. main を取り込み、移った部分の重複をなくす。main 側の実装と #4643 の版が違う箇所は、main（正式レビュー済み）を基準にする。#4643 の版にしかない必要な修正があれば、理由を PR に書いて残す。\n2. pose の公開・person_tracking など、残る利用箇所を新しい reader（出自ごとの dataset に結ばれた manifest）へ切り替え、旧 store に結ばれた1引数の API と旧 pose 読込を削除する。pose を読む reader が1つになるようにする。\n3. #4643 の残りの範囲（pose の移行・書込み CLI、Web events、event_vlm、person_tracking）を最新の main の上で仕上げる。\n4. 検証: 関連テスト、pre-commit、push 前の規約テスト、登録済みの pose データ（Web 293・TrackNet 93・Meiji 3cam 115、計501 clip・224,362 frame）と Web events（1,034 clip・705,950 frame）の照合（読み取り専用）、全体 CI の比較（同時期の main と比べて PR 固有の失敗0件。収集エラー・PostgreSQL を含む）。main には person_tracking の setup エラー8件と event_vlm の収集エラーが既にあるので、比較で区別すること。\n5. push したターンでは wait を報告しない。CI を待つときは、push の後に一度報告を返し、次のターンで wait を報告する。\n\n完了したら、親が正式レビューを依頼します。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "39aa793b1a8b4e9aaad25c62ddf74849",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=042f991a62e47617c23f7bb3d035c54da691173bcff7ba397338aa2d43c0261d; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "7868b5bff6f340b7bfcb82d9c80ad5f6",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "0c9cdfed4e794e19b6127240125400fd",
+      "delegation": {
+        "key": "d-0c5de9c03b81477cbd35bc072b4bcad2",
+        "turn": 6
+      },
+      "issue": 4571,
+      "parent": 4437,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-13T06:58:32.634807+00:00"
+      },
+      "recorded_at": "2026-12-13T06:58:32.634825+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}
