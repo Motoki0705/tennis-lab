@@ -27,6 +27,7 @@ def batch(*, frames: int = 1, start: int = 0) -> dict[str, Any]:
             "frame_id": torch.arange(start, start + frames)[None],
             "window_start": torch.tensor([start]),
             "source_scale": torch.tensor([0.5]),
+            "source_scale_y": torch.tensor([0.5]),
             "namespace": ["store"],
             "camera": ["cam0"],
         },
@@ -162,3 +163,14 @@ def test_duplicate_identity_cannot_change_target_or_outcome() -> None:
     inputs["candidate_reference"]["xy"] += 1
     with pytest.raises(ValueError, match="identity changed"):
         metric.update(maps(), inputs)
+
+
+def test_vertical_candidate_distance_uses_the_vertical_source_scale() -> None:
+    metric = ValidationCandidateRecall(settings())
+    inputs = batch(frames=2)
+    reference = inputs["candidate_reference"]
+    reference["source_scale_y"].fill_(0.25)
+    # Weak peak at (50, 50). With the horizontal scale both would count as hits.
+    reference["xy"][0] = torch.tensor([[50., 55.], [50., 55.01]])
+    metric.update(maps(2), inputs)
+    assert metric.compute()[""]["recalled_at_k"] == 1

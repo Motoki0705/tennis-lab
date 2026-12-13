@@ -205,3 +205,34 @@ def test_comparison_cli_accepts_independent_reports_and_rejects_duplicate_inputs
     with pytest.raises(PathContractError, match="duplicate paths"):
         cli.main()
     assert not called and not output.parent.exists()
+
+
+def test_occlusion_requires_an_interior_observation_even_with_estimated_teachers(tmp_path: Path) -> None:
+    from src.tasks.ball_detection.data.selection import TrainingInputs
+    from src.tasks.ball_detection.data.windows.all_frames import AllFrameWindowConfig
+    from src.tasks.ball_detection.data.windows.plan import prepare_windows
+    from tests.support.tasks.ball_detection.training_data import inputs, tracknet
+
+    tracknet(tmp_path, ["train"], ["occlusion_estimated"] * 128)
+    selection = inputs(tmp_path, "tracknet").selection.model_copy(update={"teacher": "located"})
+    prepared = tmp_path / "windows"
+    prepare_windows(TrainingInputs(selection, tmp_path.joinpath), prepared, configs=[AllFrameWindowConfig(32)])
+    dataset = FrozenBallPackDataset(prepared / "train_T32.json", split="train")
+    batch = collate_pack_samples([dataset[0]])
+    assert (batch["label_kind"] == 4).all()
+    cfg = AugmentationConfig.load(Path("src/tasks/ball_detection/configs/augmentation/mdd_posttraining.yaml"))
+    augmenter = VideoAugmenter(replace(
+        cfg, camera_probability=0., occlusion_probability=1., targeted_probability=1.,
+        occlusion_min_frames=1, occlusion_max_frames=1, occlusion_min_size=.2, occlusion_max_size=.2,
+    ), 42)
+    original = batch["rgb"].clone()
+    rgb, labels, _ = augment_pack(batch, batch["rgb"], augmenter, position=103)
+    assert labels["augmentation_eligibility"] == {
+        "occlusion_requested": 1, "occlusion_eligible": 0, "occlusion_applied": 0,
+    }
+    assert labels["position_valid"].all() and labels["position_weight"].sum() == 128
+    assert torch.equal(original, rgb)
+    batch["label_kind"][2, 3] = 1
+    rgb, labels, _ = augment_pack(batch, batch["rgb"], augmenter, position=103)
+    assert labels["augmentation_eligibility"]["occlusion_applied"] == 1
+    assert (rgb != original).flatten(2).any(2).nonzero().tolist() == [[2, 3]]

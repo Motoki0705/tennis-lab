@@ -388,6 +388,11 @@ class BallDataset:
         digest: str = self._inventory.manifest.digest
         return digest
 
+    def shard_digest(self, clip_id: str) -> str:
+        """Return the recorded SHA-256 without rereading image bytes."""
+        digest: str = self._inventory.entries[self._by_id[clip_id].shard][1]
+        return digest
+
     @property
     def file_count(self) -> int:
         return len(self._inventory.entries)

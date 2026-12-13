@@ -1,0 +1,243 @@
+{
+  "git_commit": "c60a417fbce9f47a25467c7021d5fb122b34c767",
+  "recipe": {
+    "architecture": "dpt",
+    "augmentation": null,
+    "budget": {
+      "betas": [
+        0.9,
+        0.999
+      ],
+      "checkpoint_interval": 8,
+      "encoder_lr_ratio": 1.0,
+      "eps": 1e-08,
+      "evaluation_interval": 8,
+      "freeze_updates": 0,
+      "gamma": 2.0,
+      "gradient_clip": 1.0,
+      "initial_learning_rate": 1e-05,
+      "input_frames": 128,
+      "learning_rate": 0.0001,
+      "loss_normalization": "sum_valid_frame_losses/sum_valid_frames_per_update",
+      "microbatch_windows": 1,
+      "minimum_lr_ratio": 0.1,
+      "optimizer": "AdamW",
+      "optimizer_transfer": "fresh",
+      "schedule": "linear_warmup_cosine",
+      "schedule_offset": 0,
+      "schedule_updates": 8,
+      "seed": 42,
+      "sigma_ratio": 0.012,
+      "updates": 8,
+      "warmup_updates": 1,
+      "weight_decay": 0.01
+    },
+    "data": {
+      "rgb_shards_sha256": {
+        "chat_annotation/0VVX8hTKWB4__5c3d2ba4fddf9aa7__f000021699-000022009": "27488c6585378828a147594462e13c020b9272d51a814f06450a972be184f98c",
+        "chat_annotation/3mL3oF9bF_s__7714b0859f5cbaa1__f000000775-000001100": "b40188c9952a7b713684e4a772c5fc72f13e28f55914f3cca32ead5521ed1a2f",
+        "meiji/match_001/clip_057/cam0": "2f33c1cd50564a054c1795571655cc7673ee6f5d7d2a0c6c2c36fe3c2f92fd5c",
+        "meiji/match_001/clip_063/cam0": "16defdcd0e9d61bcf073c89e42f1663f224fcbd15c57b8e51c1bb2569d61fe6f",
+        "meiji/video_000/clip_010/cam2": "f8ff43bff615cdc2e21f9e0885bdb946027171af083e1edcffffccf1bcfd566b",
+        "meiji/video_002/clip_011/cam2": "556b78026b01e5952c7a0cd5621c19a447aa1a2cee45db3d9b1e8dee3fedb234",
+        "tracknet/game7/Clip1": "4fd2272855ea3a75ae9e28e7059b4913317c284bccd786942f20c59e7d77d065",
+        "tracknet/game9/Clip5": "5be30620c76b6c240f4cfa942b475b9b34877abcf33b41afa5441ee56d3322a5"
+      },
+      "snapshot": {
+        "clip_count": 8,
+        "clip_splits_sha256": "1a34ced855f2eeffa849902f9c24e5df0d6b2218ac9ca9f6ff221145f02fd9c0",
+        "digests": {
+          "meiji": "d05b23362a95ee9e5f8fc18bd8a9822200820d1d5a9edd3a1c817b5fb55b3332",
+          "tracknet": "ee2d0302ce35d0d844a3971976c0a2be8bed9f0edb50a02c19fea8d0da12d9d1",
+          "web": "ae40f4872de420b7e6c958183c5e5912b9beb5eb6b6232dead1bd5c388fd6a0a"
+        },
+        "roots": {
+          "ball_detection/meiji": "/mnt/wsl/tennis-data/home/kamimura/projects/tennis-lab/data/ball_detection/meiji",
+          "ball_detection/tracknet": "/mnt/wsl/tennis-data/home/kamimura/projects/tennis-lab/data/ball_detection/tracknet",
+          "ball_detection/web": "/mnt/wsl/tennis-data/home/kamimura/projects/tennis-lab/data/ball_detection/web"
+        },
+        "selection": {
+          "datasets": [
+            {
+              "clip_ids": [
+                "tracknet/game7/Clip1",
+                "tracknet/game9/Clip5"
+              ],
+              "clip_limit": null,
+              "name": "tracknet",
+              "recording_ids": null,
+              "recording_kinds": null,
+              "root": "ball_detection/tracknet"
+            },
+            {
+              "clip_ids": [
+                "meiji/video_002/clip_011/cam2",
+                "meiji/video_000/clip_010/cam2",
+                "meiji/match_001/clip_057/cam0",
+                "meiji/match_001/clip_063/cam0"
+              ],
+              "clip_limit": null,
+              "name": "meiji",
+              "recording_ids": null,
+              "recording_kinds": [
+                "3cam",
+                "4cam"
+              ],
+              "root": "ball_detection/meiji"
+            },
+            {
+              "clip_ids": [
+                "chat_annotation/0VVX8hTKWB4__5c3d2ba4fddf9aa7__f000021699-000022009",
+                "chat_annotation/3mL3oF9bF_s__7714b0859f5cbaa1__f000000775-000001100"
+              ],
+              "clip_limit": null,
+              "name": "web",
+              "recording_ids": null,
+              "recording_kinds": null,
+              "root": "ball_detection/web"
+            }
+          ],
+          "source_weights": {
+            "meiji": 1.0,
+            "tracknet": 1.0,
+            "web": 1.0
+          },
+          "teacher": "observed_only"
+        }
+      },
+      "split_sha256": "d1d9ef9b8d5ad2e4b3b6a9828645525b12bbedd8e789434ee089f4dbbb931825",
+      "splits": {
+        "chat_annotation/0VVX8hTKWB4__5c3d2ba4fddf9aa7__f000021699-000022009": "train",
+        "chat_annotation/3mL3oF9bF_s__7714b0859f5cbaa1__f000000775-000001100": "val",
+        "meiji/match_001/clip_057/cam0": "train",
+        "meiji/match_001/clip_063/cam0": "val",
+        "meiji/video_000/clip_010/cam2": "val",
+        "meiji/video_002/clip_011/cam2": "train",
+        "tracknet/game7/Clip1": "train",
+        "tracknet/game9/Clip5": "val"
+      },
+      "summaries": {
+        "test": {
+          "common_intervals_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "scored_frame_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "target_identity_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "teacher_identity_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "training_packs_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "train": {
+          "common_intervals_sha256": "623cb1768a1c9492f698a44c212908f87ea3c28604bf7737d1d21e5bc71f5c5b",
+          "scored_frame_sha256": "bc84a7c3ae71d4ae189a126e86e919418653081250059c573deb0a7848ae269b",
+          "target_identity_sha256": "06c3a93bbe70848d72f6453e93478c94568bed67e680545e8adc96d2fb31bbe0",
+          "teacher_identity_sha256": "d0c6f27297e6709377cf1b8f6d7ece6ae3722b628eb8fd73187b0b2f4d6e3f8d",
+          "training_packs_sha256": "2fa86c57dc98381e5027429abba92d2f2a2a1e510db9105bfc5569d2e4696d4f"
+        },
+        "val": {
+          "common_intervals_sha256": "5a8addf670587e39db9d57533a99e2d47834bb634bf1ed3b2430b6fa69fbdd1e",
+          "scored_frame_sha256": "484a2e828a301128ccc1892c1a15072aaaac9a99ebcafd503a7bae04dd1c4f9b",
+          "target_identity_sha256": "6296c36f87a5991840cd7091569a1fb0f002cae3dc74fb62286fc6ec4f935667",
+          "teacher_identity_sha256": "642947c208832a107ffb9cb87721c97a525ef4289ce7f0433c5428682f67c44b",
+          "training_packs_sha256": "4469a0e61a2dcb4f5f9eb76d6c84ce8b776af4c87b3944b6de360554fd90d031"
+        }
+      }
+    },
+    "device": "cuda",
+    "distance_threshold_source_px": 20.0,
+    "evaluation_manifest_sha256": "6eaae0b5d544b014d1d9297165a491cc8f434ca5b8687449da867221a28d4bad",
+    "image_decode": {
+      "color_order": "BGR_to_RGB",
+      "decoder": "opencv",
+      "device": "cpu",
+      "version": "5.0.0"
+    },
+    "initialization": null,
+    "initialization_rule": "torch_manual_seed; direct_complete_architecture; no_pretrained_modules",
+    "input_contract": {
+      "color_order": "RGB",
+      "computation_dtype": "float32",
+      "dtype": "uint8",
+      "encoder_channels": [
+        "R",
+        "G",
+        "B",
+        "MDD_positive",
+        "MDD_negative"
+      ],
+      "encoder_layout": "B,5,T,H,W",
+      "encoder_value_range": [
+        0,
+        1
+      ],
+      "first_mdd_frame": "zero",
+      "frames": 32,
+      "layout": "B,T,3,H,W",
+      "luminance": "0.114*B + 0.587*G + 0.299*R",
+      "mdd_a": 0.2,
+      "mdd_b": 0.15,
+      "normalization": "divide_255",
+      "rgb_normalization": "divide_255_only",
+      "schema": "rgb_uint8_native_rgb_mdd.v1",
+      "spatial_alignment": "same_augmented_rgb_as_gt",
+      "temporal_difference": "adjacent_sampled_frames",
+      "value_range": [
+        0,
+        255
+      ]
+    },
+    "manifest_sha256": "d9eda24434b840eda5850761f6bc4ac30b631440ccf0561e7fc357dc5564fc6a",
+    "model": {
+      "activation_checkpointing": true,
+      "decoder_channels": 128,
+      "dim": 256,
+      "dropout": 0.1,
+      "encoder_variant": "convnext_v2",
+      "ffn_dim": 704,
+      "frame_chunk_size": 4,
+      "frames": 32,
+      "heads": 8,
+      "input_channels": 5,
+      "layers": 4,
+      "mixed_channels": [
+        192,
+        256
+      ],
+      "residual_blocks": [
+        0,
+        1,
+        2,
+        2,
+        1,
+        1
+      ],
+      "rope_base": 10000.0,
+      "stem_channels": [
+        16,
+        32,
+        64,
+        128
+      ],
+      "temporal_mixing": "factorized"
+    },
+    "phase": "pretrain",
+    "runtime": {
+      "compile_mode": "off",
+      "compile_recompile_limit": 8,
+      "cpu_threads": 2,
+      "image_prefetch": false,
+      "input_verification": "lazy",
+      "jpeg_decoder": "opencv",
+      "num_workers": 0,
+      "pin_memory": false,
+      "precision": "bf16",
+      "prefetch_factor": 1
+    },
+    "sampler": "counter_seeded_dataset_then_uniform_pack",
+    "windows": {
+      "frame_step": 1,
+      "max_window_length": 128,
+      "pack_length": 128,
+      "pack_stride": 16,
+      "timestamp_gap_factor": 2.5,
+      "window_length": 32
+    }
+  }
+}

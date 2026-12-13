@@ -1,4 +1,4 @@
-"""Strict configuration for store-only ball detection."""
+"""Strict configuration for ball detection datasets."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 from hydra import compose, initialize_config_dir
+from hydra.utils import instantiate
 from omegaconf import DictConfig, OmegaConf, open_dict
 from omegaconf.errors import InterpolationKeyError
 
@@ -34,21 +35,23 @@ def _compose(
 
 
 @pytest.mark.parametrize("config_name", ["train", "train_meiji_mixed"])
-def test_training_defaults_to_v2_store(tmp_path: Path, config_name: str) -> None:
+def test_training_defaults_to_three_datasets(tmp_path: Path, config_name: str) -> None:
     config = _compose(tmp_path, config_name)
     validate_training(config)
-    assert config.data.source == "store"
-    assert config.data.data_dir == "ball_detection/ball-mix-v2"
-    assert list(config.data.sources) == ["tracknet", "meiji", "chat_annotation"]
+    assert config.data.teacher == "observed_only"
+    assert [spec.name for spec in config.data.datasets] == ["tracknet", "meiji", "web"]
+    assert list(config.data.datasets[1].recording_kinds) == ["3cam"]
+    assert config.data.datasets[2].clip_limit == 1034
 
 
-@pytest.mark.parametrize("source", ["web", "staged", "tracknet", "youtube", "mixed_tracknet"])
+@pytest.mark.parametrize("source", ["store", "staged", "mixed_tracknet"])
 def test_removed_sources_are_rejected_before_opening_data(tmp_path: Path, source: str) -> None:
     config = _compose(tmp_path, "train")
-    config.data.source = source
-    with pytest.raises(ConfigurationError, match="expected 'store'"):
+    with open_dict(config):
+        config.data.source = source
+    with pytest.raises(ConfigurationError, match="data.source"):
         validate_training(config)
-    with pytest.raises(ConfigurationError, match="expected 'store'"):
+    with pytest.raises(ConfigurationError, match="data.source"):
         build_ball_detection_datamodule(config)
 
 
@@ -217,3 +220,50 @@ def test_rgb_model_input_is_rejected(tmp_path: Path) -> None:
     config.model.input_mode = "rgb"
     with pytest.raises(ConfigurationError, match="RGB model inputs were removed"):
         validate_training(config)
+
+
+@pytest.mark.parametrize("entry", ["train", "eval"])
+def test_convnext_rejects_output_in_second_dataset_before_writing(tmp_path: Path, entry: str) -> None:
+    root = tmp_path / "input" / "ball_detection/meiji"
+    root.mkdir(parents=True)
+    output = tmp_path / "alias"
+    output.symlink_to(root, target_is_directory=True)
+    overrides = [
+        f"paths.data_root={root.parents[1]}", f"paths.output_root={output}", "run.output_dir=report",
+    ]
+    cfg = _compose(tmp_path, entry, overrides=overrides)
+    with pytest.raises(ConfigurationError, match="outside.*dataset"):
+        (validate_training if entry == "train" else validate_eval)(cfg)
+    # The ordinary task validator runs after Hydra opens the job log.
+    with initialize_config_dir(version_base="1.3", config_dir=str(PROJECT_ROOT / "src/tasks/ball_detection/configs")):
+        full = compose(config_name=entry, overrides=overrides, return_hydra_config=True)
+    callback = instantiate(full.hydra.callbacks.check_ball_output)
+    with pytest.raises(SystemExit, match="outside.*dataset"):
+        callback.on_run_start(full)
+    # An explicit Hydra override can point inside a dataset even with a safe run directory.
+    full.paths.output_root = str(tmp_path)
+    full.hydra.run.dir = str(tmp_path / "report/hydra")
+    callback.on_run_start(full)
+    full.hydra.run.dir = str(output / "logs")
+    with pytest.raises(SystemExit, match="outside.*dataset"):
+        callback.on_run_start(full)
+    assert not (root / "report").exists() and not (root / "logs").exists()
+
+
+def test_holdout_rejects_nested_report_before_creating_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import sys
+
+    from tests.benchmarks.ball_detection import detection_holdout
+
+    dataset = tmp_path / "meiji"
+    dataset.mkdir()
+    report = dataset / "results"
+    monkeypatch.setattr(sys, "argv", [
+        "detection_holdout", "--phase", "preflight", "--meiji", str(dataset), "--report", str(report),
+        "--poses", str(tmp_path), "--baseline", "baseline", "--treatment", "treatment",
+    ])
+    with pytest.raises(ValueError, match="outside.*dataset"):
+        detection_holdout.main()
+    assert not report.exists()

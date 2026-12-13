@@ -12,13 +12,13 @@ from typing import Any, Final
 import numpy as np
 from numpy.typing import NDArray
 
+from src.tasks.ball_detection.data.annotation_states import ReviewMask
 from src.tasks.ball_detection.data.store import (
     EVENT_NAMES,
     POINT_KIND_CODES,
     BallFrameStore,
     ClipRecord,
 )
-from src.tasks.ball_detection.data.supervision import FrameSupervision
 
 REVIEW_FILTERS: Final = (
     "scored_positive", "scored_negative", "reference", "unreviewed",
@@ -29,7 +29,7 @@ REVIEW_FILTERS: Final = (
 class BallReviewIndex:
     """Row-aligned review masks shared by the catalog and frame endpoints."""
 
-    def __init__(self, store: BallFrameStore, supervision: FrameSupervision) -> None:
+    def __init__(self, store: BallFrameStore, supervision: ReviewMask) -> None:
         self.store = store
         frame_of_instance: NDArray[np.int64] = np.repeat(
             np.arange(len(store), dtype=np.int64), store.frames["inst_count"]

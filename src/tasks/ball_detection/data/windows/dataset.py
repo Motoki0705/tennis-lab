@@ -8,37 +8,28 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
-import cv2
 import numpy as np
 import torch
 from numpy.typing import NDArray
 from torch.utils.data import Dataset, default_collate
 
-from src.tasks.ball_detection.data.annotation_states import (
-    AnnotationStates,
-    annotation_states,
-)
-from src.tasks.ball_detection.data.clip_identity import clip_semantic_digest
-from src.tasks.ball_detection.data.store import BallFrameStore, ClipRecord
-from src.tasks.ball_detection.data.windows.all_frame_manifest import (
-    ALL_FRAME_MANIFEST_SCHEMA,
-    validate_all_frame_manifest,
-)
+from src.tasks.ball_detection.data.selection import TrainingInputs
 from src.tasks.ball_detection.data.windows.all_frames import (
+    AllFrameWindowConfig,
     child_starts,
-    decode_label_runs,
+    evaluation_windows,
 )
-from src.utils.checksum import dual_sha256
-from src.utils.data.file_ranges import FileRangeReader
-from src.utils.data.verification import (
-    FileVersion,
-    SharedFileVerification,
-    file_version,
+from src.tasks.ball_detection.data.windows.plan import (
+    ALL_FRAME_MANIFEST_SCHEMA,
+    TemporalTargets,
+    build_records,
+    manifest_summaries,
 )
+from src.utils.data.verification import SharedFileVerification
 
 
 class FrozenBallWindowDataset(Dataset[dict[str, Any]]):
-    """Read and verify native RGB, timestamps and frozen teacher masks."""
+    """Verify regenerated membership and read native RGB, timestamps and targets."""
 
     def __init__(self, manifest: Path, *, split: str, jpeg_decoder: str = "opencv") -> None:
         if jpeg_decoder not in {"opencv", "nvjpeg"}:
@@ -46,21 +37,33 @@ class FrozenBallWindowDataset(Dataset[dict[str, Any]]):
         if split not in {"train", "val", "test"}:
             raise ValueError("Expected a declared train/val/test split")
         self.jpeg_decoder = jpeg_decoder
-        self._jpeg_reader = FileRangeReader()
         self.manifest = json.loads(manifest.read_text())
         if self.manifest.get("schema") != ALL_FRAME_MANIFEST_SCHEMA:
             raise ValueError("Expected an all-frame manifest")
         if (manifest.parent / "PREPARATION_INCOMPLETE").exists():
             raise ValueError("All-frame preparation is incomplete")
-        root = Path(self.manifest["ball_store"]["directory"])
-        for name, expected_digest in self.manifest["ball_store"]["hashes"].items():
-            if dual_sha256(root / name) != expected_digest:
-                raise ValueError("Ball snapshot changed")
-        self.store = BallFrameStore(root)
-        config = validate_all_frame_manifest(self.manifest, self.store)
+        if set(self.manifest) != {"schema", "mode", "config", "input_kind", "inputs", "clips", "summaries"} or (
+            self.manifest["mode"] not in {"train", "evaluation"} or self.manifest["input_kind"] != "mdd_only"
+        ):
+            raise ValueError("Invalid dataset window plan")
+        self.inputs = TrainingInputs.reopen(self.manifest["inputs"])
+        if self.manifest["config"].keys() != AllFrameWindowConfig.__dataclass_fields__.keys():
+            raise ValueError("Incomplete window settings")
+        config = AllFrameWindowConfig(**self.manifest["config"])
         self.window_length = config.window_length
-        self.records = [r for r in self.manifest["clips"] if r["clip"]["split"] == split]
+        self.targets: dict[str, TemporalTargets] = {}
+        self.records = build_records(self.inputs, config, split=split, targets=self.targets)
+        expected = [r for r in self.manifest["clips"] if r["clip"]["split"] == split]
+        if expected != [dict(clip=r["clip"], rgb_shard_sha256=r["rgb_shard_sha256"]) for r in self.records]:
+            raise ValueError("Dataset clip or RGB shard identities differ")
+        if self.manifest["mode"] == "evaluation":
+            for record in self.records:
+                record["windows"] = evaluation_windows(record["common_intervals"], self.window_length)
+        actual = manifest_summaries(self.records, config, self.manifest["mode"])
+        if self.manifest["summaries"][split] != actual[split]:
+            raise ValueError("Dataset intervals, teachers, packs or evaluation owners changed")
         self.pack_windows: list[tuple[int, ...]] = []
+        self.pack_sources: list[str] = []
         self.window_metadata: list[dict[str, Any]] = []
         self.windows: list[tuple[int, int]] = []
         for i, record in enumerate(self.records):
@@ -75,6 +78,7 @@ class FrozenBallWindowDataset(Dataset[dict[str, Any]]):
                             pack_id=f"{record['clip']['clip_id']}:{pack['start']}:{config.pack_length}",
                             pack_start=pack["start"], child_index=child_index, children_per_pack=len(starts),
                         ))
+                    self.pack_sources.append(self.inputs.clips[record["clip"]["clip_id"]].metadata.dataset)
                     self.pack_windows.append(tuple(range(first_index, len(self.windows))))
             else:
                 for window in record["windows"]:
@@ -83,102 +87,71 @@ class FrozenBallWindowDataset(Dataset[dict[str, Any]]):
                                                      pack_start=None, child_index=None, children_per_pack=None))
         if not self.windows:
             raise ValueError(f"No accepted windows in {split}")
-        self._shared_rgb_verification = SharedFileVerification({
-            self.store.image_path(self.store.clip_by_id(record["clip"]["clip_id"])): record["rgb_shard_sha256"]
-            for record in self.records
+
+        self._image_verifier = SharedFileVerification({
+            self.targets[r["clip"]["clip_id"]].images[0].path: r["rgb_shard_sha256"] for r in self.records
         })
-        for record in self.records:
-            video = self.store.video_frames.get(record["clip"]["clip_id"])
-            if video and video.media_sha256 != record["rgb_shard_sha256"]:
-                raise ValueError("Frozen video hash differs from its publication contract")
-        self._rgb_versions: dict[str, FileVersion] = {}
-        self._states: dict[str, AnnotationStates] = {}
-        self._label_kinds: dict[str, NDArray[np.uint8]] = {}
 
     def __len__(self) -> int:
         return len(self.windows)
 
     def verify_image_files(self, workers: int, *, progress: Callable[[int, int], None] | None = None) -> None:
-        self._shared_rgb_verification.verify_all(max(1, workers), progress=progress)
+        self._image_verifier.verify_all(max(1, workers), progress=progress)
 
-    def _verify_clip(self, record: dict[str, Any], clip: ClipRecord) -> AnnotationStates:
-        path = self.store.image_path(clip)
-        version = file_version(path)
-        if clip.clip_id not in self._rgb_versions:
-            version = self._shared_rgb_verification.verify(path)
-            if "semantic_sha256" in record and clip_semantic_digest(self.store, clip) != record["semantic_sha256"]:
-                raise ValueError("Frozen clip GT/geometry identity mismatch")
-            states = annotation_states(self.store, clip)
-            self._label_kinds[clip.clip_id] = decode_label_runs(record["label_runs"], clip.frame_count)
-            self._rgb_versions[clip.clip_id] = version
-            self._states[clip.clip_id] = states
-        elif self._rgb_versions[clip.clip_id] != version:
-            raise ValueError("RGB shard changed during dataset use")
-        return self._states[clip.clip_id]
-
-    def _read_images(self, clip: ClipRecord, indices: NDArray[np.int64]) -> dict[str, Any]:
-        images: dict[str, Any] = {}
-        payloads = self.store.read_video_window(clip, indices.tolist(), version=self._rgb_versions[clip.clip_id]) \
-            if clip.clip_id in self.store.video_frames else None
+    def _read_images(self, data: TemporalTargets, start: int) -> dict[str, Any]:
+        refs = data.images[start:start+self.window_length]
+        # A camera-clip owns one shard. Both decoders share the upfront/lazy cache.
+        self._image_verifier.verify(refs[0].path)
+        width, height = refs[0].size
+        shape = (len(refs), 3, height, width)
         if self.jpeg_decoder == "opencv":
-            rgb: NDArray[np.uint8] = np.empty((self.window_length, 3, clip.height, clip.width), np.uint8)
-            for position, frame in enumerate(indices):
-                image = self.store.read_bgr(self.store.row_of(clip, int(frame))) if payloads is None else cv2.imdecode(
-                    np.frombuffer(payloads[position], dtype=np.uint8), cv2.IMREAD_COLOR)
-                if image is None or image.shape != (clip.height, clip.width, 3):
-                    raise ValueError("JPEG failed to decode to its native dimensions")
-                rgb[position] = image[..., ::-1].transpose(2, 0, 1)
-            images["rgb"] = torch.from_numpy(rgb)
-        else:
-            rows = self.store.clip_start[clip.index] + indices
-            ranges = [(int(self.store.frames["offset"][row]), int(self.store.frames["length"][row])) for row in rows]
-            path = self.store.image_path(clip)
-            packed = self._jpeg_reader.read(path, ranges, self._rgb_versions[clip.clip_id]) if payloads is None else \
-                np.frombuffer(b"".join(payloads), dtype=np.uint8).copy()
-            images.update(jpeg=torch.from_numpy(packed),
-                          jpeg_lengths=tuple(length for _, length in ranges),
-                          image_shape=(self.window_length, 3, clip.height, clip.width))
-        return images
+            rgb = np.empty(shape, dtype=np.uint8)
+            for i, ref in enumerate(refs):
+                rgb[i] = ref.read_bgr()[..., ::-1].transpose(2, 0, 1)
+            return dict(rgb=torch.from_numpy(rgb))
+        packed = b"".join(ref.read_jpeg() for ref in refs)
+        return dict(jpeg=torch.from_numpy(np.frombuffer(packed, dtype=np.uint8).copy()),
+                    jpeg_lengths=tuple(ref.length for ref in refs), image_shape=shape)
 
     def __getitem__(self, index: int) -> dict[str, Any]:
         record_index, start = self.windows[index]
         record = self.records[record_index]
-        clip = self.store.clip_by_id(record["clip"]["clip_id"])
+        selected = self.inputs.clips[record["clip"]["clip_id"]]
+        clip = selected.metadata
+        data = self.targets[clip.clip_id]
         metadata = self.window_metadata[index]
         a, b = record["common_intervals"][metadata["interval_index"]]
         stop = start + self.window_length
         if not a <= start < stop <= b <= clip.frame_count:
             raise ValueError("Window leaves its declared common interval")
         indices: NDArray[np.int64] = np.arange(start, stop, dtype=np.int64)
-        states = self._verify_clip(record, clip)
-        codes = self._label_kinds[clip.clip_id][indices]
-        position_valid = codes == 1
+        codes = data.codes[indices]
+        position_valid = (codes == 1) | (codes == 4)
         heatmap_valid = codes != 0
-        images = self._read_images(clip, indices)
-        uv: NDArray[np.float32] = np.zeros((self.window_length, 2), np.float32)
-        denominator = clip.scale * np.asarray((clip.source_width - 1, clip.source_height - 1), np.float32)
-        uv[position_valid] = states.xy[indices[position_valid]] / denominator
+        images = self._read_images(data, start)
+        uv = data.uv[indices]
         if not np.isfinite(uv).all() or ((uv[position_valid] < 0) | (uv[position_valid] > 1)).any():
             raise ValueError("Observed coordinates exceed the source endpoint grid")
-        rows = self.store.clip_rows(clip)
-        pts = self.store.frames["pts"][rows[indices]]
+        pts = data.pts[indices]
         seconds = ((pts - pts[0]).astype(np.float64) * float(Fraction(clip.time_base))).astype(np.float32)
         if not np.isfinite(seconds).all() or (np.diff(seconds) <= 0).any():
             raise ValueError("Sampled timestamps must be finite and strictly increasing")
         sample = dict(**images, timestamps=torch.from_numpy(seconds), uv=torch.from_numpy(uv),
                       position_valid=torch.from_numpy(position_valid),
                       heatmap_valid=torch.from_numpy(heatmap_valid.copy()),
+                      position_weight=torch.from_numpy(position_valid.astype(np.float32)),
+                      heatmap_weight=torch.from_numpy(heatmap_valid.astype(np.float32)),
                       frame_indices=torch.from_numpy(indices),
                       frame_step=1, input_kind=self.manifest["input_kind"],
                       common_evaluation=False,
-                      clip_id=clip.clip_id, start=start, source=clip.source,
-                      source_size=torch.tensor((clip.source_width, clip.source_height)))
+                      clip_id=clip.clip_id, start=start, source=selected.source,
+                      source_size=torch.tensor(clip.native_size))
         distance = np.minimum(indices - a, b - 1 - indices)
         owner: NDArray[np.bool_] = np.zeros(self.window_length, dtype=np.bool_)
         if self.manifest["mode"] == "evaluation":
             left, right = metadata["owner_range"]
             owner = (indices >= left) & (indices < right)
-        native_pts = self.store.frames["pts"][rows]
+        native_pts = data.pts
         edge_seconds = np.minimum(pts - native_pts[a], native_pts[b - 1] - pts).astype(np.float64) * float(Fraction(clip.time_base))
         sample.update(
             manifest_schema=ALL_FRAME_MANIFEST_SCHEMA, manifest_mode=self.manifest["mode"],
@@ -223,7 +196,7 @@ def collate_window_samples(samples: list[dict[str, Any]]) -> dict[str, Any]:
         if any(s["rgb"].dtype != torch.uint8 or s["rgb"].ndim != 4 or s["rgb"].shape[:2] != (length, 3) for s in samples):
             raise ValueError("Coordinate samples require RGB uint8 T,3,H,W")
         result["rgb"] = default_collate([s["rgb"] for s in samples])
-    for key in ("timestamps", "uv", "position_valid", "source_size", "frame_indices", "heatmap_valid"):
+    for key in ("timestamps", "uv", "position_valid", "source_size", "frame_indices", "heatmap_valid", "position_weight", "heatmap_weight"):
         # PyTorch allocates the result directly in shared memory inside workers.
         # A plain stack would be copied again by multiprocessing's tensor sender.
         result[key] = default_collate([sample[key] for sample in samples])

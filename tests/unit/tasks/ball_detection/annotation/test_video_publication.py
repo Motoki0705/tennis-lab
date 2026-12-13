@@ -14,11 +14,6 @@ from src.tasks.ball_detection.annotation.review.contracts import (
     BallObservation,
 )
 from src.tasks.ball_detection.data.store import BallFrameStore
-from src.tasks.ball_detection.data.windows.all_frame_preparation import (
-    prepare_all_frame_training,
-)
-from src.tasks.ball_detection.data.windows.all_frames import AllFrameWindowConfig
-from src.tasks.ball_detection.data.windows.dataset import FrozenBallWindowDataset
 from src.tasks.ball_detection.generate_dataset.frame_store.publishing.contracts import (
     BallPublicationPolicy,
     PublishRequest,
@@ -51,36 +46,12 @@ def test_video_publication_hardlinks_media_and_reads_identical_window_inputs(
     assert path.stat().st_ino == media.stat().st_ino
     assert len(list((store.directory / "shards").iterdir())) == 3  # Only old JPEGs.
     assert dual_sha256(path) == snapshot.clips[-1].shard.digest
-    output = tmp_path / "prepared"
-    prepare_all_frame_training(
-        store.directory, output,
-        configs=[AllFrameWindowConfig(32, max_window_length=32, pack_length=32)],
-    )
-    manifest = output / "train_T32.json"
-    encoded = FrozenBallWindowDataset(manifest, split="train", jpeg_decoder="nvjpeg")
-    decoded = FrozenBallWindowDataset(manifest, split="train", jpeg_decoder="opencv")
-    index = next(
-        i
-        for i, (r, _) in enumerate(encoded.windows)
-        if encoded.records[r]["clip"]["clip_id"] == clip.clip_id
-    )
-    left, right = encoded[index], decoded[index]
-    packed = left["jpeg"].numpy().tobytes()
-    offset = 0
-    for position, size in enumerate(left["jpeg_lengths"]):
-        payload = packed[offset : offset + size]
-        offset += size
+    indices = list(range(1, 33))
+    for position, payload in enumerate(store.read_video_window(clip, indices)):
         image = cv2.imdecode(np.frombuffer(payload, np.uint8), cv2.IMREAD_COLOR)
-        assert image is not None
-        np.testing.assert_array_equal(
-            image[..., ::-1].transpose(2, 0, 1), right["rgb"][position].numpy()
-        )
-        np.testing.assert_array_equal(
-            image, store.read_bgr(store.row_of(clip, int(right["frame_indices"][position])))
-        )
-    for key in ("uv", "timestamps", "position_valid", "heatmap_valid", "frame_indices"):
-        np.testing.assert_array_equal(left[key].numpy(), right[key].numpy())
-    assert right["position_valid"].sum() == 32
+        np.testing.assert_array_equal(image, store.read_bgr(store.row_of(clip, indices[position])))
+    assert store.teacher_masks is not None
+    assert store.teacher_masks.coordinate[store.clip_rows(clip)[indices]].sum() == 32
     assert (
         store.image_path(store.clips[0]).stat().st_ino
         == (tmp_path / "data/ball_detection/base/shards/clip-00000.bin").stat().st_ino
@@ -89,7 +60,7 @@ def test_video_publication_hardlinks_media_and_reads_identical_window_inputs(
     with path.open("ab") as output:
         output.write(b"changed")
     with pytest.raises(ValueError, match="changed"):
-        encoded[index]
+        store.read_video_window(clip, indices)
 
 
 def test_video_store_rejects_missing_contract_and_corrupt_frame_hash(

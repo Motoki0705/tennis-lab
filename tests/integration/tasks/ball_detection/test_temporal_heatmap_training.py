@@ -12,7 +12,7 @@ import torch
 
 from src.tasks.ball_detection.checkpoints.temporal import initialize_finetuning
 from src.tasks.ball_detection.data.augmentation.video import AugmentationConfig
-from src.tasks.ball_detection.data.store import BallFrameStore
+from src.tasks.ball_detection.data.selection import TrainingInputs
 from src.tasks.ball_detection.evaluation.temporal_heatmap import (
     evaluate_temporal_heatmap,
 )
@@ -129,13 +129,13 @@ def test_pretrain32_full_state_finetune64_and_fixed_test_evaluation(prepared: Pa
     assert metrics["mean_error_px"] is not None and metrics["median_error_px"] is not None and metrics["p95_error_px"] is not None
     assert set(metrics["by_negative_kind"]) == {"reviewed_empty", "out_of_frame"}
     assert set(metrics["by_edge_distance"]) == {"0", "1-7", "8-15", "16-31", "32-63", "64+"}
-    assert metrics["by_source"]["tracknet"]["support"] == metrics["support"]
+    assert metrics["by_source"]["chat_annotation"]["support"] == metrics["support"]
     assert report["predictions"]["frames"] == 144
     assert "NaN" not in (post / "test.json").read_text()
     video = tmp_path / "comparison.mp4"
     rendered = render_temporal_heatmap_comparison(
         [pre / "validation-update-00000003.json", post / "validation-update-00000003.json"],
-        clip_id="tracknet/val/dense", start=0, stop=8, output=video, panel_width=160)
+        clip_id="chat_annotation/val__dense", start=0, stop=8, output=video, panel_width=160)
     assert rendered["frames"] == 8 and rendered["identities"] == val["identities"]
     capture = cv2.VideoCapture(str(video))
     assert capture.isOpened() and int(capture.get(cv2.CAP_PROP_FRAME_COUNT)) == 8
@@ -150,15 +150,14 @@ def test_pretrain32_full_state_finetune64_and_fixed_test_evaluation(prepared: Pa
             device=torch.device("cpu"), artifact_sha256="different-checkpoint", distance_px=20., calibration_report=val)
     with pytest.raises(ValueError, match="Resume recipe changed"):
         train(prepared, post, frames=128, resume=post / "checkpoint-update-00000003.pt")
-    store = BallFrameStore(Path(val["snapshot"]["directory"]))
-    shard = store.image_path(store.clip_by_id("tracknet/val/dense"))
+    shard = TrainingInputs.reopen(val["snapshot"]).read_clip("chat_annotation/val__dense")[0].image.path
     payload = bytearray(shard.read_bytes())
     payload[len(payload) // 2] ^= 1
     shard.write_bytes(payload)
     with pytest.raises(ValueError, match="RGB shard changed"):
         render_temporal_heatmap_comparison(
             [pre / "validation-update-00000003.json", post / "validation-update-00000003.json"],
-            clip_id="tracknet/val/dense", start=0, stop=8, output=tmp_path / "changed-rgb.mp4")
+            clip_id="chat_annotation/val__dense", start=0, stop=8, output=tmp_path / "changed-rgb.mp4")
 
 
 def test_microbatching_preserves_pack_draws_augmentation_and_input_budget(prepared: Path, tmp_path: Path) -> None:
@@ -264,3 +263,50 @@ def test_update_observer_waits_outside_timing_without_changing_scientific_state(
     assert [row['update'] for row in logs(interrupted)] == [1]
     assert checkpoint(interrupted)['updates_completed'] == 1
     assert not (interrupted / 'COMPLETED.json').exists()
+
+
+def test_meiji_only_run_keeps_position_metrics_without_inventing_negatives(tmp_path: Path) -> None:
+    from src.tasks.ball_detection.data.windows.all_frames import AllFrameWindowConfig
+    from src.tasks.ball_detection.data.windows.plan import prepare_windows
+    from tests.support.tasks.ball_detection.training_data import inputs, meiji
+
+    meiji(tmp_path, ["train", "val"], 128)
+    data = inputs(tmp_path, "meiji")
+    prepared = tmp_path / "prepared"
+    prepare_windows(data, prepared, configs=[AllFrameWindowConfig(32)])
+    output = tmp_path / "run"
+    train(prepared, output, budget=update_budget(updates=1, evaluation_interval=1, warmup_updates=0))
+    report = json.loads((output / "validation-update-00000001.json").read_text())
+    assert report["calibration"]["reason"] == "no_confirmed_negatives"
+    assert report["metrics"]["support"]["observed"] == 384
+    assert report["metrics"]["mean_error_px"] is not None
+    assert report["metrics"]["negative_fpr"] is report["metrics"]["observed_fnr"] is None
+    assert report["snapshot"]["digests"] == data.digests
+
+
+def test_temporal_outputs_must_stay_outside_all_input_roots(prepared: Path, tmp_path: Path) -> None:
+    from src.tasks.ball_detection.evaluation.temporal_coordinates import (
+        evaluate_temporal_coordinates,
+    )
+    from src.tasks.ball_detection.model_io.mdd_temporal import build_temporal_model
+    from src.tasks.ball_detection.models.mdd import DeepMDDQueryDetector
+
+    alias = tmp_path / "alias"
+    alias.symlink_to(tmp_path / "ball_detection/web", target_is_directory=True)
+    target = alias / "new"
+    for architecture in ("dpt", "query"):
+        model = build_temporal_model(small_model(architecture))
+        evaluation = prepared / "evaluation_T32.json"
+        kwargs: dict[str, Any] = dict(
+            split="val", runtime=CoordinateRuntime(cpu_threads=1), device=torch.device("cpu"),
+            artifact_sha256="a" * 64, distance_px=20., output=target / "validation.json",
+        )
+        with pytest.raises(ValueError, match="outside.*dataset"):
+            if isinstance(model, DeepMDDQueryDetector):
+                evaluate_temporal_coordinates(model, evaluation, **kwargs)
+            else:
+                evaluate_temporal_heatmap(model, evaluation, **kwargs)
+        assert not target.exists()
+    with pytest.raises(ValueError, match="outside.*dataset"):
+        train(prepared, target)
+    assert not target.exists()

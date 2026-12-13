@@ -3,17 +3,14 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, get_args
 
 import numpy as np
 from numpy.typing import NDArray
 
-from src.tasks.ball_detection.data.store import (
-    POINT_KIND_NAMES,
-    BallFrameStore,
-    ClipRecord,
-)
-from src.tasks.ball_detection.data.teacher_masks import LEGACY
+from src.tasks.ball_detection.data.datasets.contracts import PointKind
+from src.tasks.ball_detection.data.selection import TrainingInputs
+from src.tasks.ball_detection.data.teacher import teacher
 from src.tasks.ball_detection.evaluation.holdout_inference import FramePredictions
 
 
@@ -28,8 +25,6 @@ class HoldoutReferences:
     occluded: NDArray[np.bool_]
     uv: NDArray[np.float32]
     wrist_distance: NDArray[np.float32]
-    # None is the old reference-array contract. Store v2 always supplies masks;
-    # v1 clips are represented explicitly by the LEGACY sentinel on export.
     coordinate_mask: NDArray[np.uint8] | None = None
 
     def __post_init__(self) -> None:
@@ -39,43 +34,50 @@ class HoldoutReferences:
         if any(x.shape != (n,) for x in columns) or self.uv.shape != (n, 2):
             raise ValueError("Reference arrays must share one frame timeline")
         if len(np.unique(self.row)) != n:
-            raise ValueError("Each store frame must be evaluated exactly once")
-        located = np.isin(self.point_kind, ["observed", "interpolated", "occlusion_estimated"])
+            raise ValueError("Each camera frame must be evaluated exactly once")
+        located = np.isin(self.point_kind, ["observed", "interpolated", "occlusion_estimated", "estimated", "candidate_supported"])
         if not np.isfinite(self.uv[located]).all() or not np.isnan(self.uv[~located]).all():
             raise ValueError("Only located references may carry coordinates")
         if np.isinf(self.wrist_distance).any() or (self.wrist_distance < 0).any():
             raise ValueError("Wrist distances must be nonnegative or NaN (unknown)")
         if self.coordinate_mask is not None:
             mask = self.coordinate_mask
-            if mask.dtype != np.uint8 or mask.shape != (n,) or not np.isin(mask, [0, 1, LEGACY]).all():
+            if mask.dtype != np.uint8 or mask.shape != (n,) or not np.isin(mask, [0, 1]).all():
                 raise ValueError("Invalid holdout coordinate mask")
             if ((mask == 1) & (~self.annotated | (self.point_kind != "observed"))).any():
-                raise ValueError("Adopted holdout references require reviewed observed points")
+                raise ValueError("Scored holdout references require reviewed observed points")
 
 
-def clip_references(store: BallFrameStore, clip: ClipRecord) -> HoldoutReferences:
-    """Meiji single-ball references; reject multi-instance data, never choose a GT."""
-    rows = store.clip_rows(clip)
+def clip_references(inputs: TrainingInputs, clip_id: str) -> HoldoutReferences:
+    """Keep raw point kinds for diagnostics and score single observations only."""
+    selected = inputs.clips[clip_id]
+    camera = inputs.read_clip(clip_id)
+    clip = camera.metadata
+    rows: NDArray[np.int64] = np.arange(len(camera), dtype=np.int64)
     kinds: list[str] = []
-    uv: NDArray[np.float32] = np.full((clip.frame_count, 2), np.nan, np.float32)
-    occluded: NDArray[np.bool_] = np.zeros(clip.frame_count, bool)
-    for i, row in enumerate(rows):
-        instances = store.instances_of(int(row))
-        if len(instances.xy) > 1:
-            raise ValueError(f"Single-ball holdout has multiple references: {clip.clip_id}:{i}")
-        kind = "no_instance"
-        if len(instances.xy):
-            kind = POINT_KIND_NAMES[int(instances.point_kind[0])]
-            uv[i] = instances.xy[0] / clip.scale
-            occluded[i] = instances.occluded[0]
-        kinds.append(kind)
+    uv: NDArray[np.float32] = np.full((len(camera), 2), np.nan, np.float32)
+    scored: NDArray[np.uint8] = np.zeros(len(camera), np.uint8)
+    annotated: NDArray[np.bool_] = np.zeros(len(camera), bool)
+    occluded: NDArray[np.bool_] = np.zeros(len(camera), bool)
+    for i, sample in enumerate(camera):
+        if len(sample.balls) > 1:
+            raise ValueError(f"Single-ball holdout has multiple references: {clip_id}:{i}")
+        annotated[i] = sample.annotated
+        scored[i] = teacher(sample, entry="convnext", policy=inputs.selection.teacher,
+                            endpoints=selected.endpoints).observed_xy is not None
+        if sample.balls:
+            ball = sample.balls[0]
+            if ball.xy_image is not None:
+                uv[i] = np.asarray(ball.xy_image, np.float32) / np.asarray(selected.xy_scale, np.float32)
+            occluded[i] = bool(ball.occluded)
+            kinds.append(ball.kind)
+        else:
+            kinds.append("no_instance")
     if clip.camera_id is None:
         raise ValueError("Stratified holdout requires a camera ID")
     return HoldoutReferences(
-        rows, np.full(len(rows), clip.clip_id), np.full(len(rows), clip.camera_id),
-        np.arange(len(rows), dtype=np.int64), store.frames["annotated"][rows],
-        np.asarray(kinds), occluded, uv, np.full(len(rows), np.nan, np.float32),
-        np.full(len(rows), LEGACY, np.uint8) if store.teacher_masks is None else store.teacher_masks.coordinate[rows].copy(),
+        rows + selected.first_row, np.full(len(rows), clip_id), np.full(len(rows), clip.camera_id),
+        rows, annotated, np.asarray(kinds), occluded, uv, np.full(len(rows), np.nan, np.float32), scored,
     )
 
 
@@ -116,11 +118,12 @@ def summarize_holdout(
             or not 0 <= score_threshold <= 1 or min(distance_px, near_wrist_px) <= 0):
         raise ValueError("Invalid holdout thresholds")
     located = reference.annotated & np.isfinite(reference.uv).all(axis=1)
-    observed = reference.annotated & (reference.point_kind == "observed")
+    is_observation = reference.point_kind == "observed"
     if reference.coordinate_mask is not None:
-        eligible = (reference.coordinate_mask == LEGACY) | (reference.coordinate_mask == 1)
-        located &= eligible
-        observed &= eligible
+        # The primary mask can veto an observation. It never selects estimates,
+        # whose positions are retained only in point-kind and visibility strata.
+        located &= ~is_observation | (reference.coordinate_mask == 1)
+    observed = located & is_observation
     detected = prediction.score >= score_threshold
     errors = np.linalg.norm(prediction.uv - reference.uv, axis=1)
     candidate_errors = np.linalg.norm(prediction.candidate_uv - reference.uv[:, None], axis=-1)
@@ -134,7 +137,7 @@ def summarize_holdout(
         groups[f"camera/{camera}"] = observed & (reference.camera == camera)
         for wrist in ("near_wrist", "flight", "unknown"):
             groups[f"camera_wrist/{camera}/{wrist}"] = observed & (reference.camera == camera) & (wrist_kind == wrist)
-    for kind in (*POINT_KIND_NAMES.values(), "no_instance"):
+    for kind in (*get_args(PointKind), "no_instance"):
         groups[f"point_kind/{kind}"] = reference.annotated & (reference.point_kind == kind)
     groups["visibility/not_occluded"] = located & ~reference.occluded
     groups["visibility/occluded"] = located & reference.occluded

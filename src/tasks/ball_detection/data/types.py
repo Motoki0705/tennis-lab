@@ -25,7 +25,7 @@ class CandidateReference(TypedDict):
 
     xy is (T,2) in stored pixels, observed is (T,) and requires exactly one
     observed instance. frame_id is a row in the explicitly named namespace.
-    source_scale is stored pixels/source pixel, identical on both axes.
+    source_scale and source_scale_y are stored pixels per native pixel.
     Empty camera means the source has no camera identity.
     """
 
@@ -34,6 +34,7 @@ class CandidateReference(TypedDict):
     frame_id: Tensor
     window_start: Tensor
     source_scale: Tensor
+    source_scale_y: Tensor
     namespace: str
     camera: str
 

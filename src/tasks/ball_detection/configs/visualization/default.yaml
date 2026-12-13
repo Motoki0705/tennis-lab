@@ -1,4 +1,4 @@
-store_dir: ${data.data_dir}
+store_dir: ${tennis_dataset:ball_detection,ball-mix-v2}
 clip_id: tracknet/game1/Clip1
 checkpoint:
   role: artifact

@@ -1,0 +1,16 @@
+{
+  "run_id": "0-8202881824326709796_2026-12-12T23-29-35-673290203Z_1568838_i4569-dpt-c60a417fb-a1",
+  "name": "i4569-dpt-c60a417fb-a1",
+  "command": "set -euo pipefail; test \"$(git rev-parse HEAD)\" = c60a417fbce9f47a25467c7021d5fb122b34c767; test -z \"$(git status --porcelain)\"; export OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 OPENBLAS_NUM_THREADS=1 PYTHONDONTWRITEBYTECODE=1 HYDRA_FULL_ERROR=1 PYTORCH_ALLOC_CONF=expandable_segments:True; work=\"$(realpath outputs)/ball_detection/train/i4569-dpt-c60a417fb-a1\"; mkdir -p \"$work\"; printf \"%s\" '{\"datasets\":[{\"name\":\"tracknet\",\"root\":\"ball_detection/tracknet\",\"clip_ids\":[\"tracknet/game7/Clip1\",\"tracknet/game9/Clip5\"]},{\"name\":\"meiji\",\"root\":\"ball_detection/meiji\",\"recording_kinds\":[\"3cam\",\"4cam\"],\"clip_ids\":[\"meiji/video_002/clip_011/cam2\",\"meiji/video_000/clip_010/cam2\",\"meiji/match_001/clip_057/cam0\",\"meiji/match_001/clip_063/cam0\"]},{\"name\":\"web\",\"root\":\"ball_detection/web\",\"clip_ids\":[\"chat_annotation/0VVX8hTKWB4__5c3d2ba4fddf9aa7__f000021699-000022009\",\"chat_annotation/3mL3oF9bF_s__7714b0859f5cbaa1__f000000775-000001100\"]}],\"teacher\":\"observed_only\",\"source_weights\":{\"tracknet\":1.0,\"meiji\":1.0,\"web\":1.0}}' >\"$work/selection.json\"; sed -e \"s/^activation_checkpointing: false/activation_checkpointing: true/\" -e \"s/^frame_chunk_size: null/frame_chunk_size: 4/\" src/tasks/ball_detection/configs/model/mdd_dpt_heatmap.yaml > \"$work/model.cfg\"; .venv/bin/python -m src.tasks.ball_detection.scripts.prepare_data --data-root /mnt/wsl/tennis-data/home/kamimura/projects/tennis-lab/data --config \"$work/selection.json\" --output \"$work/windows\" --window-lengths 32; .venv/bin/python -m src.tasks.ball_detection.scripts.train --stage temporal --architecture dpt --phase pretrain --manifest \"$work/windows/train_T32.json\" --evaluation-manifest \"$work/windows/evaluation_T32.json\" --model-config \"$work/model.cfg\" --output \"$work/training\" --updates 8 --input-frames 128 --microbatch-windows 1 --learning-rate 0.0001 --warmup-updates 1 --minimum-lr-ratio 0.1 --weight-decay 0.01 --gradient-clip 1.0 --evaluation-interval 8 --checkpoint-interval 8 --seed 42 --sigma-ratio 0.012 --gamma 2.0 --schedule-updates 8 --schedule-offset 0 --initial-learning-rate 1e-05 --freeze-updates 0 --encoder-lr-ratio 1.0 --optimizer-transfer fresh --distance-px 20 --augmentation none --device cuda --precision bf16 --jpeg-decoder opencv --compile-mode off --input-verification lazy --num-workers 0 --cpu-threads 2",
+  "provider": "codex",
+  "session": "01a26bbb-42e9-70f1-ad84-aecf8cee365b",
+  "issue": "4569",
+  "resource": "all",
+  "logical_gpu_slot": "all",
+  "commit": "c60a417fbce9f47a25467c7021d5fb122b34c767",
+  "branch": "codex/parent-4437-issue-4569-primary",
+  "remote": "git@github.com:Motoki0705/tennis-lab.git",
+  "cwd": "/home/kamimura/projects/tennis-lab/.claude/worktrees/parent-4437-issue-4569-primary",
+  "repo_root": "/home/kamimura/projects/tennis-lab/.claude/worktrees/parent-4437-issue-4569-primary",
+  "captured_at": "2026-12-13T08:29:36+09:00"
+}

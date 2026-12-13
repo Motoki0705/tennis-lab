@@ -1,4 +1,4 @@
-"""CPU qualification of ft-e13's real mixed-store validation visualization."""
+"""CPU qualification of ft-e13's real mixed validation visualization."""
 
 import hashlib
 import json
@@ -10,7 +10,7 @@ from hydra import compose, initialize_config_dir
 from PIL import Image, ImageSequence
 from torch.utils.data import default_collate
 
-from src.tasks.ball_detection.data.store_datamodule import BallStoreDataModule
+from src.tasks.ball_detection.data.datamodule import BallDataModule
 from src.tasks.ball_detection.training.convnext_heatmap.module import (
     BallDetectionLightningModule,
 )
@@ -21,13 +21,13 @@ from src.tasks.ball_detection.training.convnext_heatmap.runner import (
 _PROJECT_ROOT = Path(__file__).resolve().parents[4]
 _ASSET_ROOT = Path("/home/kamimura/projects/tennis-lab")
 _CHECKPOINT = _ASSET_ROOT / "ckpt/ball_detection/run-i618-convnext-v2-ft-epoch13.ckpt"
-_STORE = _ASSET_ROOT / "data/ball_detection/ball-mix-v2"
+_DATASETS = [_ASSET_ROOT / f"data/ball_detection/{name}" for name in ("web","meiji","tracknet")]
 
 pytestmark = [
     pytest.mark.local_data,
     pytest.mark.skipif(
-        not _CHECKPOINT.is_file() or not _STORE.is_dir(),
-        reason="ft-e13 or the three-source store is unavailable",
+        not _CHECKPOINT.is_file() or not all(path.is_dir() for path in _DATASETS),
+        reason="ft-e13 or the three datasets is unavailable",
     ),
 ]
 
@@ -49,11 +49,11 @@ def test_ft_e13_renders_all_three_validation_sources_on_cpu(tmp_path: Path) -> N
     module = BallDetectionLightningModule(config).eval()
     runner.maybe_load_init_weights(runner.validate_runtime_config(config), module)
     assert module.device.type == "cpu"
-    data = BallStoreDataModule(config)
+    data = BallDataModule(config)
     data.setup("validate")
     assert data.val_dataset is not None
     samples = []
-    for source in config.data.sources:
+    for source in data.weights:
         index = next(
             i for i in range(len(data.val_dataset))
             if data.val_dataset.source_of(i) == source
@@ -86,9 +86,6 @@ def test_ft_e13_renders_all_three_validation_sources_on_cpu(tmp_path: Path) -> N
     report = {
         "device": "cpu", "samples": samples,
         "checkpoint_sha256": hashlib.sha256(_CHECKPOINT.read_bytes()).hexdigest(),
-        "store_sha256": {
-            name: hashlib.sha256((_STORE / name).read_bytes()).hexdigest()
-            for name in ("metadata.json", "index.npz")
-        },
+        "digests": data.inputs.digests,
     }
     (tmp_path / "qualification.json").write_text(json.dumps(report, indent=2) + "\n")

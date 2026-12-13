@@ -23,7 +23,7 @@ SHA検査・既存ファイルの扱い・再現手順は[重み取得CLI](../..
 | 場所 | 責任 |
 |---|---|
 | `configs/` | モデル・データ・augmentation・既存Hydraレシピの設定 |
-| [data/](data/README.md) | frame storeと注釈の正本、教師mask、RGB/GTの同期変換 |
+| [data/](data/README.md) | 出自別の読込と選択、教師判定、RGB/GTの同期変換 |
 | [data/windows/](data/windows/README.md) | 長系列の全フレーム窓、共通pack、凍結manifestと教師検証 |
 | [models/mdd/](models/mdd/README.md) | 長系列のCNN、DPT、単一query・mHC・multiscale queryの構成 |
 | `models/conv_next_unet.py` | sceneで使用する既存heatmapモデル |
@@ -166,7 +166,7 @@ checkpoint本体の保存configだけを根拠にする(ファイル名から推
 現行のdataset系列・sourceとsplit・入力と教師・派生poseの制限は
 [データセット体系](data/README.md)を参照してください。
 学習窓は `model.num_frames` に固定し、`eval_stride: null` はその長さごとの窓を意味する。
-`data.source=store` のみ受け付け、廃止したWeb・staged・旧sourceへのフォールバックは行わない。
+[学習・評価の選択](data/README.md#学習評価の選択)で使用するdatasetと教師を指定する。
 
 統一storeの新規生成は `scripts/generate_dataset.py` が担当する。TrackNetとchat annotationの入力位置とsplitは `configs/generate_dataset.yaml` に定義する。
 Meijiも取り込む場合は `sources.meiji` を追加し、`root` には試合ディレクトリ `match_NNN` または試合をまとめた親ディレクトリを指定する。`split` で試合IDを割り当てる。
@@ -176,14 +176,14 @@ Meijiも取り込む場合は `sources.meiji` を追加し、`root` には試合
 旧YouTube収集・疑似ラベル・SSL画像収集とWeb変換の入口は提供しない。
 
 ConvNeXt checkpointの推論は保存済みmodel/正規化契約のまま利用できる。
-学習再開には現在のstore設定を明示する。
+学習再開には[実験記録](training/README.md#実験記録)の一致が必要になる。
 
 ### Meiji混合FT
 
 `configs/train_meiji_mixed.yaml` はft-e13からのweights-only FTを定義する。
-モデル・入力前処理は既存設定を引き継ぎ、storeの3 sourceを等比率で混ぜる。
+モデル・入力前処理は既存設定を引き継ぎ、既定の3出自を等比率で混ぜる。
 epoch budget・seed・学習率・checkpoint選択条件は同configを正本とする。
-Meijiのsplitはstoreのmetadataに従い、教師方針は `data.supervision` に従う。
+Meijiのsplitはdatasetの `splits.json` に従う。
 
 元repoのdata/checkpoint/output rootを明示し、共有training queueから実行する:
 
@@ -204,7 +204,7 @@ validationの窓はcheckpoint選択用であり、全frameのholdout評価とは
 ConvNeXtの通常・GAN学習は共通の `ValidationCandidateRecall` を使う。
 設定の正本は `configs/training/_validation_candidates.yaml`。
 loss用に補間する前のnative sigmoid heatmapから、閾値なしK=8/NMS=5/patch=5/subpixelで復号し、
-距離≤20 source pxのrecallを記録する。保存画像の端点座標をstoreのwidth-ratio scaleで割って
+距離≤20 source pxのrecallを記録する。保存画像の端点座標を各軸の縮尺で割って
 元動画画素へ戻す。F1のconfidence閾値・NMS・保存画像の4 px条件はこの指標に使わない。
 
 教師はtrainingのsupervision設定と独立した、レビュー済みの単一observed球だけ。
@@ -216,7 +216,7 @@ datasetは未増強の教師・frame行ID・source scaleを必ずbatchへ渡し�
 同じframeを複数の窓・static反復・distributed samplerで読んでも、中心への距離が最小、
 同点なら早い開始位置・早い時刻の出力を1回だけ数える。DDPもframe recordを集めてから
 重複を除き、epoch全体のhit/observed件数を割る。batch平均・rank平均ではない。
-通常storeのvalidationはラベルによらない窓と実frameの末尾backfillで全frameを覆い、
+ConvNeXtのvalidationはラベルによらない窓と実frameの末尾backfillで全frameを覆い、
 短いclip・窓間の隙間は拒否する。混合FTのstrideは選定比較と同じ4。
 評価対象はloaderが供給した一意frame。
 これらの窓集合やvalidation精度設定が違うrunを、全frame/float32の選定比較と同一条件と扱わない。

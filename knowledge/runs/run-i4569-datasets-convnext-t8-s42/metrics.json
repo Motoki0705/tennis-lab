@@ -1,0 +1,37 @@
+{
+  "job": "0-8202881823864519543_2026-12-12T23-29-36-135480456Z_1568880_i4569-convnext-c60a417fb-a1.job",
+  "git_commit": "c60a417fbce9f47a25467c7021d5fb122b34c767",
+  "elapsed_seconds": 61.176119055,
+  "checkpoint_sha256": "1757177aa13a5fe178dd38c2eecb3a4925e40aba0e54272e73a367ded135739e",
+  "train_loss": [
+    0.18754877150058746,
+    0.014564704149961472,
+    0.004188999533653259,
+    0.002790089463815093,
+    0.002421360230073333,
+    0.0023319970350712538,
+    0.0023829506244510412,
+    0.002374413190409541
+  ],
+  "val": {
+    "loss": 0.0019235009094700217,
+    "precision": 0.0,
+    "recall": 0.0,
+    "f1": 0.0,
+    "candidate_frames": 1278.0,
+    "candidate_observed": 1030.0,
+    "candidate_recalled_at_k": 80.0,
+    "candidate_recall_at_8_20px": 0.0776699036359787
+  },
+  "clips": {
+    "tracknet/game7/Clip1": "train",
+    "tracknet/game9/Clip5": "val",
+    "meiji/video_000/clip_010/cam2": "val",
+    "meiji/video_002/clip_011/cam2": "train",
+    "meiji/match_001/clip_057/cam0": "train",
+    "meiji/match_001/clip_063/cam0": "val",
+    "chat_annotation/3mL3oF9bF_s__7714b0859f5cbaa1__f000000775-000001100": "val",
+    "chat_annotation/0VVX8hTKWB4__5c3d2ba4fddf9aa7__f000021699-000022009": "train"
+  },
+  "source_experiment_sha256": "dbda75a0610b00d39e334334ab541b97e166cde6d0132fb59152e19a49d850ff"
+}

@@ -904,3 +904,99 @@ def test_compare_rejects_report_inside_dataset(
         )
     assert not report.exists()
     BallDataset(web_root, "web")
+
+
+def test_4cam_selection_uses_sync_split_and_excludes_offscreen_reports(
+    meiji_4cam_root: Path,
+) -> None:
+    from src.tasks.ball_detection.data.selection import (
+        DatasetSpec,
+        Selection,
+        TrainingInputs,
+    )
+    from src.tasks.ball_detection.data.teacher import teacher
+
+    spec = DatasetSpec(name="meiji", root=meiji_4cam_root.name, recording_kinds=["4cam"],
+                       recording_ids=["match_007"])
+    inputs = TrainingInputs(Selection(datasets=[spec], teacher="observed_only", source_weights=None),
+                            meiji_4cam_root.parent.joinpath)
+    assert [c.split for c in inputs.clips.values()] == ["test"]*4
+    for key, selected in inputs.clips.items():
+        assert selected.endpoints
+        sample = inputs.read_clip(key)[0]
+        result = teacher(sample, entry="temporal", policy=inputs.selection.teacher, endpoints=selected.endpoints)
+        assert result.heatmap == "masked" and result.heatmap_weight == result.position_weight == 0
+
+
+def test_4cam_endpoints_produce_positive_heatmaps_and_round_trip(meiji_4cam_root: Path) -> None:
+    from src.tasks.ball_detection.data.augmentation.spatial import (
+        BallDetectionAugmentation,
+    )
+    from src.tasks.ball_detection.data.datamodule import BallDataModule
+    from tests.support.tasks.ball_detection.training_data import training_config
+
+    root = meiji_4cam_root
+    clip = BallDataset(root, "meiji").clips[0]
+    path = root / clip.annotation
+    rows = [json.loads(line) for line in path.read_bytes().splitlines()]
+    points = [(12.0, 6.0), (11.875, 5.9375)]
+    for row, (x, y) in zip(rows, points, strict=True):
+        row["point"].update(kind="observed", reported_visibility="visible",
+                            xy_image=[x, y], xy_native=[2 * x, 2 * y])
+    _rewrite_jsonl(root, path, rows)
+    cfg = training_config(root.parent, names=("meiji",))
+    cfg.data.datasets[0].root = root.name
+    cfg.data.image_size = [4, 8]
+    cfg.data.heatmap_size = [4, 8]
+    cfg.data.sigma_ratio = 0.2
+    module = BallDataModule(cfg)
+    sample = module.create_dataset("test", augmentation=None)[0]
+    assert sample["supervised"].all() and sample["visibility"][:, 0].all()
+    assert (sample["heatmaps"][:, -1, -1] > 0.9).all()
+    np.testing.assert_allclose(sample["coords"][:, 0], points)
+    np.testing.assert_allclose(sample["candidate_reference"]["xy"], points)
+    cfg.data.augmentation.horizontal_flip.enabled = True
+    cfg.data.augmentation.horizontal_flip.prob = 1.0
+    flip = BallDetectionAugmentation(cfg.data.augmentation)
+    flipped = module.create_dataset("test", augmentation=flip)[0]
+    np.testing.assert_allclose(flipped["coords"][:, 0], [(0., 6.), (0.125, 5.9375)])
+    assert (flipped["heatmaps"][:, -1, 0] > 0.9).all()
+
+
+def test_meiji_holdout_scores_estimates_only_in_diagnostics(meiji_3cam_root: Path) -> None:
+    from src.tasks.ball_detection.data.selection import (
+        DatasetSpec,
+        Selection,
+        TrainingInputs,
+    )
+    from src.tasks.ball_detection.evaluation.holdout_inference import FramePredictions
+    from src.tasks.ball_detection.evaluation.holdout_metrics import (
+        clip_references,
+        summarize_holdout,
+    )
+
+    root = meiji_3cam_root
+    clip = BallDataset(root, "meiji").clips[0]
+    path = root / clip.annotation
+    rows = [json.loads(line) for line in path.read_bytes().splitlines()]
+    rows[3]["point"] = dict(rows[0]["point"], kind="occlusion_estimated",
+                            reported_visibility="occluded", occluded=True)
+    rows[3]["normalized_xy"] = rows[0]["normalized_xy"]
+    _rewrite_jsonl(root, path, rows)
+    spec = DatasetSpec(name="meiji", root=root.name)
+    inputs = TrainingInputs(Selection(datasets=[spec], teacher="observed_only", source_weights=None),
+                            root.parent.joinpath)
+    refs = clip_references(inputs, clip.clip_id)
+    predictions = FramePredictions(
+        refs.uv.copy(), np.asarray([1, 0, 1, 0], np.float32),
+        refs.uv[:, None], np.ones((4, 1), np.float32), np.ones((4, 1), bool),
+        np.zeros(4, np.int64), np.arange(4, dtype=np.int64),
+    )
+    result = summarize_holdout(refs, predictions, score_threshold=0.5, distance_px=20, near_wrist_px=100)
+    assert result["overall_observed"]["reference_frames"] == 2
+    assert result["overall_observed"]["recall"] == 1
+    assert result["visibility/not_occluded"]["reference_frames"] == 3
+    assert result["visibility/unlocated_or_unreviewed"]["frames"] == 0
+    for name in ("point_kind/interpolated", "point_kind/occlusion_estimated", "visibility/occluded"):
+        assert result[name]["reference_frames"] == 1
+        assert result[name]["recall"] == 0
