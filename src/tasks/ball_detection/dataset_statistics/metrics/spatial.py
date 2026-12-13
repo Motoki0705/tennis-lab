@@ -16,7 +16,7 @@ def compute(data: ClipInput, scope: NDArray[np.bool_], config: StatisticsConfig)
     result = Measurements()
     positions = normalized_xy(data)
     for name, eligible in [('observed', data.states.visible_observation),
-                           ('located_single', data.states.reviewed & (data.states.count == 1) & (data.states.located == 1))]:
+                           ('located_single', data.states.annotated & (data.states.count == 1) & (data.states.located == 1))]:
         values = positions[scope & eligible]
         prefix = f'spatial/{name}'
         result.sample(prefix + '/x', values[:, 0], 'image_width', int(scope.sum()))

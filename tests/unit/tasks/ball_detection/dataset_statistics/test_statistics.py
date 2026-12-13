@@ -28,6 +28,9 @@ from src.tasks.ball_detection.dataset_statistics.pipeline import (
 from src.tasks.ball_detection.dataset_statistics.scopes import selections
 from src.tasks.ball_detection.dataset_statistics.summaries import summarize
 from tests.support.tasks.ball_detection.web import ball, frame, write_web_clip
+from tests.unit.tasks.ball_detection.data.datasets.test_dataset import (
+    meiji_4cam_root,  # noqa: F401
+)
 
 
 def fixture_clip(tmp_path, labels=None):
@@ -70,8 +73,25 @@ def test_annotation_states_preserve_visibility_reference_and_multiple_balls(tmp_
     assert np.isnan(s.xy[2]).all()
     report, _ = compute_clip_statistics(data, StatisticsConfig.shipped())
     counts = report['scopes']['clip']['counts']
+    assert counts["annotation/reviewed"] == 4
+    assert counts["annotation/unreviewed"] == 1
+    assert counts["annotation/review_unrecorded"] == 0
+    assert s.review_records()[4]["reviewed"] is False
     assert counts['frames'] == 5 and counts['instances'] == 4
     assert report['scopes']['clip']['rates']['instances/observed']['value'] == .75
+
+
+def test_unrecorded_meiji_review_preserves_processed_points(request):
+    store = BallDataset(request.getfixturevalue("meiji_4cam_root"), "meiji")
+    data = read_clip(store.read_clip(store.clips[0].clip_id))
+    report, _ = compute_clip_statistics(data, StatisticsConfig.shipped())
+    counts = report["scopes"]["clip"]["counts"]
+    assert counts["annotation/annotated"] == 2
+    assert counts["annotation/reviewed"] == counts["annotation/unreviewed"] == 0
+    assert counts["annotation/review_unrecorded"] == 2
+    assert all(row["annotated"] and row["reviewed"] is None
+               for row in data.states.review_records())
+    assert counts["annotation/evidence"] == 2
 
 
 def test_gap_scopes_and_annotation_boundaries_are_separate(tmp_path):

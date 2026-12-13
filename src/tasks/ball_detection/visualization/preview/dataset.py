@@ -14,7 +14,6 @@ from src.tasks.ball_detection.data.dataset import (
     WindowFrame,
     WindowFrames,
 )
-from src.tasks.ball_detection.data.datasets.observations import scored
 from src.tasks.ball_detection.data.datasets.reader import BallDataset, open_dataset
 from src.tasks.ball_detection.data.selection import SelectedClip
 from src.tasks.ball_detection.data.teacher import teacher
@@ -72,14 +71,13 @@ class PreviewDataset(BallDetectionDataset):
             target = teacher(
                 row, entry="convnext", policy="observed_only", endpoints=selected.endpoints
             )
-            valid = scored(row) and bool(target.heatmap_weight)
             frames.append(
                 WindowFrame(
                     image_bgr=row.image.read_bgr(),
-                    points=target.points if valid else (),
-                    supervised=valid,
+                    points=target.points,
+                    supervised=bool(target.heatmap_weight),
                     frame_id=i,
-                    observed_xy=target.observed_xy if valid else None,
+                    observed_xy=target.observed_xy,
                 )
             )
         return WindowFrames(

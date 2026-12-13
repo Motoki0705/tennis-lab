@@ -96,7 +96,6 @@ class Generation:
         destination = paths.validate(
             PathRole.DATA,
             paths.roots.data_root / "ball_detection" / source.dataset,
-            check_local_storage=False,
         )
         if path.is_relative_to(destination) or destination.is_relative_to(path):
             raise SemanticConfigurationError("Dataset and input must be separate")
@@ -122,13 +121,25 @@ class Generation:
                 raise ValueError(
                     "Web publication requires the registered campaign and its Web root"
                 )
-            model = PublishRequest if source.input == "review" else VideoPublishRequest
-            BallPublisher(layout).publish(
-                model.model_validate_json(self.path.read_bytes())
-            )
+            payload = self.path.read_bytes()
+            if source.input == "review":
+                from src.tasks.annotation.reviews import validate_closed
+                from src.tasks.base.annotation.artifacts import verify_reference
+                from src.tasks.base.annotation.plan import load_plan
+
+                review = PublishRequest.model_validate_json(payload)
+                plan = load_plan(verify_reference(layout, review.plan))
+                if review.adoptions != validate_closed(layout, plan, review.plan):
+                    raise ValueError(
+                        "Publication must include all registered adoptions"
+                    )
+                BallPublisher(layout).publish(review)
+            else:
+                BallPublisher(layout).publish(
+                    VideoPublishRequest.model_validate_json(payload)
+                )
             return BallDataset(self.destination, "web")
 
-        self.destination.parent.mkdir(parents=True, exist_ok=True)
         with dataset_writer(self.destination, source.dataset) as writer:
             if isinstance(source, TrackNet):
                 from .frame_store.sources.release import write_release

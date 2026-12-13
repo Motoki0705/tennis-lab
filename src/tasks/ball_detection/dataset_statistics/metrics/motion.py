@@ -16,7 +16,7 @@ def compute(data: ClipInput, scope: NDArray[np.bool_], config: StatisticsConfig)
     dt = np.diff(s.times)
     same_track = s.track[1:] == s.track[:-1]
     for name, valid in [('observed', s.visible_observation),
-                        ('located_single', s.reviewed & (s.count == 1) & (s.located == 1))]:
+                        ('located_single', s.annotated & (s.count == 1) & (s.located == 1))]:
         accepted = edges(data, scope, valid) & same_track
         indices = np.flatnonzero(accepted)
         delta = np.diff(uv, axis=0)

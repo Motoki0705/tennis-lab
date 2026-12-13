@@ -70,6 +70,7 @@ def write_web_clip(
     *,
     split: Split = "train",
     size: tuple[int, int] = (64, 48),
+    native_size: tuple[int, int] | None = None,
     issues: tuple[str, ...] = (),
 ) -> Path:
     name = clip_id.split("/", 1)[1]
@@ -81,7 +82,7 @@ def write_web_clip(
         title=name,
         frame_count=len(frames),
         image_size=size,
-        native_size=size,
+        native_size=native_size or size,
         fps="30",
         time_base="1/30",
         shard=shard,

@@ -40,13 +40,15 @@ from tests.support.tasks.ball_detection.annotation import Environment
 
 
 def seal(env: Environment, *, sealed: bool = True) -> ArtifactRef:
-    image = env.page(tuple(range(8)))
+    image = env.page((*range(8), 31))
     visible = BallObservation(
         track_id="ball", state="visible", center=(16.0, 12.0), origin="manual"
     )
     env.apply(
         BallEdits(
             operations=(
+                env.replace(0, image, observations=(visible,)),
+                env.replace(31, image, presence="absent"),
                 env.replace(
                     1,
                     image,
@@ -213,7 +215,15 @@ def test_jpeg_only_review_and_publication_share_exact_image_bytes(
                 "data.image_size=[32,64]", "data.heatmap_size=[32,64]",
             ],
         )
-    preview = PreviewDataset(config)[1]
+    windows = PreviewDataset(config)
+    assert not clip[0].is_target and not clip[31].is_target
+    assert clip[0].review_notes == clip[31].review_notes == ()
+    context = windows[0]
+    assert context["supervised"][0] and context["candidate_reference"]["observed"][0]
+    assert context["candidate_reference"]["xy"][0].tolist() == [16.0, 12.0]
+    negative = windows[len(windows) - 1]
+    assert negative["supervised"][-1] and not negative["visibility"][-1].any()
+    preview = windows[1]
     assert preview["supervised"].tolist() == [True, True, False, False]
     assert preview["candidate_reference"]["observed"].tolist() == [True, False, False, False]
     facts = annotation_states(clip)
@@ -284,3 +294,10 @@ def test_concurrent_publication_encodes_video_once(
     )
     store.verify()
     assert len(store.clips) == 1
+    # The original MP4 is intact. Only the separately encoded output changed.
+    shard = store.root / store.clips[0].shard
+    payload = bytearray(shard.read_bytes())
+    payload[len(payload) // 2] ^= 1
+    shard.write_bytes(payload)
+    with pytest.raises(ValueError, match="SHA-256"):
+        publisher.publish(request)

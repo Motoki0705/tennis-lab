@@ -594,4 +594,4 @@ def test_reviewed_unresolved_and_estimated_labels_are_displayed_but_not_scored(
     result = service.infer('ckpt/ball_detection/tiny.ckpt', scene, count=4, device='cpu')
     assert result['metrics']['scored_frames'] == [0, 3]
     assert result['metrics']['excluded_frames'] == [1, 2]
-    assert all('reviewed labels' in warning for warning in result['warnings'])
+    assert all('annotations excluded' in warning for warning in result['warnings'])

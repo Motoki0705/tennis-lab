@@ -25,7 +25,8 @@ prepared MP4 は元時刻と寸法を照合した後、Q90 JPEG を生成する�
 リンクした各ファイルの SHA-256 を照合する。追加分、`clips.jsonl`、`splits.json`、`hashes.json` を揃える。予定 digest を
 注釈領域に不変保存してから、初回は上書き禁止の rename、追記時は atomic exchange で公開する。
 中断時には同一要求を再送する。公開後に receipt の保存だけが中断した場合は、公開した
-clip と注釈を照合して receipt と保護記録を復元する。
+clip と注釈、対象 JPEG shard の SHA-256 を照合して receipt と保護記録を復元する。
+訂正を取り消して元の digest に戻った場合、完了済みの訂正要求の再適用は拒否する。
 
 `PublicationReceipt.snapshot` は `WebPublication` への参照で、公開時の digest と
 対象 clip を記録する。`published_web(layout, receipt.snapshot)` はその digest の現物を要求する。

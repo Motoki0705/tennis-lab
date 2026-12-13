@@ -42,7 +42,6 @@ def prepare_distribution(
                 raise ValueError("All cameras of a Meiji clip must travel together")
             continue
         records.append((meta, dataset.split_of(meta.clip_id)))
-    output.parent.mkdir(parents=True, exist_ok=True)
     with dataset_writer(output, dataset.dataset) as writer:
         for meta, _ in records:
             writer.copy_clip(dataset, meta.clip_id)

@@ -40,6 +40,12 @@ def test_append_preserves_images_and_support(tmp_path: Path) -> None:
         and first[0].annotated
         and first[0].reviewed is None
     )
+    from src.tasks.ball_detection.data.datasets.observations import annotation_states
+
+    facts = annotation_states(first)
+    assert facts.annotated.all() and not facts.review_recorded.any()
+    assert all(row["reviewed"] is None for row in facts.review_records())
+    assert facts.evidence[1]
     assert [row.pts for row in first] == [640, 1920]
     assert first[1].balls[0].kind == "estimated"
     assert first[1].balls[0].support_frames == (1, 3)
@@ -71,6 +77,7 @@ def test_pinned_correction_updates_only_the_annotation(
     publisher = BallPublisher(env.layout)
     original = read_document(env.layout, publisher.publish(request), PublicationReceipt)
     dataset = published_web(env.layout, original.snapshot)
+    initial = request
     saved, *others = request.annotations
     meta = next(
         clip
@@ -118,6 +125,21 @@ def test_pinned_correction_updates_only_the_annotation(
     assert updated.read_clip(meta.clip_id)[0].notes == "corrected"
     assert [path.stat().st_ino for path in unchanged] == inodes
     updated.verify()
+
+    undo = initial.model_copy(
+        update={
+            "output": initial.output.model_copy(
+                update={"base_snapshot": result.snapshot}
+            ),
+        }
+    )
+    publisher.publish(undo)
+    published_web(env.layout, original.snapshot).verify()
+    with pytest.raises(ValueError, match="cannot be reapplied"):
+        publisher.publish(fixed)
+    restored = published_web(env.layout, original.snapshot)
+    assert restored.read_clip(meta.clip_id)[0].notes == annotation.frames[0].notes
+    assert [path.stat().st_ino for path in unchanged] == inodes
 
 
 def test_append_rejects_same_size_damage_before_replacing_the_inventory(

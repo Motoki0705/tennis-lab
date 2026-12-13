@@ -382,14 +382,17 @@ def validate_closed(
     layout: AnnotationLayout,
     plan: CampaignPlan,
     plan_ref: ArtifactRef,
-    reference: ArtifactRef,
+    reference: ArtifactRef | None = None,
 ) -> tuple[ArtifactRef, ...]:
     expected_path = layout.path(
         "campaigns", plan.campaign_id, "workflow", "review.json"
     )
-    if reference != annotation_reference(layout, expected_path):
+    if not expected_path.is_file():
+        raise ValueError("Missing registered campaign review closure")
+    registered = annotation_reference(layout, expected_path)
+    if reference is not None and reference != registered:
         raise ValueError("publication requires the registered campaign review closure")
-    review = read_document(layout, reference, CampaignReview)
+    review = read_document(layout, registered, CampaignReview)
     expected = requests(layout, plan, plan_ref)
     if (
         review.plan != plan_ref

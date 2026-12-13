@@ -36,6 +36,23 @@ def test_resume_web_publication(
         with pytest.raises(RuntimeError, match="interrupted"):
             service.publish(request)
     assert len(BallDataset(root, "web").clips) == (1 if phase == "commit" else 2)
+    if phase != "commit":
+        published = BallDataset(root, "web")
+        shard = root / published.clips[-1].shard
+        jpeg = shard.read_bytes()
+        shard.unlink()  # Replace only the output, preserving the linked source.
+        shard.write_bytes(jpeg[:-1] + bytes([jpeg[-1] ^ 1]))
+        with pytest.raises(ValueError, match="SHA-256"):
+            service.publish(request)
+        with service.registry.transaction() as db:
+            assert (
+                db.execute(
+                    "SELECT 1 FROM web_publications WHERE request_id=?",
+                    (request.sha256,),
+                ).fetchone()
+                is None
+            )
+        shard.write_bytes(jpeg)
     ref = service.publish(request)
     assert ref == service.publish(request)
     receipt = read_document(env.layout, ref, PublicationReceipt)

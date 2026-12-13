@@ -74,7 +74,7 @@ class SceneFrames(Protocol):
         ...
 
     def annotated(self, index: int) -> bool:
-        """Return whether the frame was reviewed."""
+        """Return whether the frame was processed."""
         ...
 
     def supervised(self, index: int) -> bool:

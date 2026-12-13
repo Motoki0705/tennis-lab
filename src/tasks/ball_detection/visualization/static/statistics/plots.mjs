@@ -5,6 +5,8 @@ export const KINDS=[
   {key:'observed',label:'実測',color:PALETTE.blue},
   {key:'interpolated',label:'補間',color:'#59a7b2'},
   {key:'occlusion_estimated',label:'遮蔽推定',color:PALETTE.amber},
+  {key:'estimated',label:'推定',color:PALETTE.teal},
+  {key:'candidate_supported',label:'候補支持',color:'#b54972'},
   {key:'unresolved',label:'位置未確定',color:PALETTE.purple},
   {key:'out_of_frame',label:'画面外',color:'#98a4b3'},
 ];

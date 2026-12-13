@@ -48,6 +48,7 @@ from src.tasks.base.annotation.contracts import (
     relative_path,
 )
 from src.utils.atomic_rename import RENAME_EXCHANGE, RENAME_NOREPLACE, renameat2
+from src.utils.configuration.local_storage import require_hydrated_input
 
 
 class DatasetWriter:
@@ -320,8 +321,12 @@ def dataset_writer(
     corrections: frozenset[str] = frozenset(),
 ) -> Iterator[DatasetWriter]:
     destination = destination.absolute()
-    if base is None and os.path.lexists(destination):
-        raise FileExistsError(destination)
+    if base is None:
+        if os.path.lexists(destination):
+            raise FileExistsError(destination)
+        # A missing local tree may still be a registered, archived dataset.
+        require_hydrated_input(destination.resolve())
+    destination.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix=f".{dataset}-", dir=destination.parent) as stage:
         writer = DatasetWriter(Path(stage), destination, dataset)
         if base is not None:

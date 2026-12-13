@@ -21,7 +21,8 @@ print(summarize_dataset(data))
 
 詳細統計は [pipeline.py](pipeline.py) で設定、dataset digest、対象 clip 集合の hash、
 指定時の pose manifest の hash を固定する。注記と補間根拠は dataset から読み、
-TrackNet など未記録の項目は集計対象から外す。処理状態と独立レビューの有無を区別する。
+TrackNet など未記録の項目は集計対象から外す。処理済み（`annotated`）を独立レビューの申告と区別する。各範囲の全 frame を分母に、
+確認済み（`reviewed`）、明示的な未確認（`unreviewed`）、未記録（`review_unrecorded`）を別々に数える。
 
 ## 範囲と連続性
 

@@ -353,7 +353,7 @@ class DetectionService:
                     "an annotated negative."
                 )
             if resolved.frames.annotated(index) and not resolved.frames.supervised(index):
-                warnings.append(f"frame {index} is reviewed but excluded by the observed-only supervision policy.")
+                warnings.append(f"frame {index} is annotated but excluded by the observed-only supervision policy.")
             items.append(
                 {
                     "index": index,
@@ -508,7 +508,7 @@ class DetectionService:
         )
         for position in metrics["excluded_frames"]:
             reason = (
-                "has reviewed labels excluded by the observed-only supervision policy"
+                "has annotations excluded by the observed-only supervision policy"
                 if resolved.frames.annotated(position) else "has no annotation row"
             )
             warnings.append(f"frame {position} {reason}; it was excluded from the metrics.")

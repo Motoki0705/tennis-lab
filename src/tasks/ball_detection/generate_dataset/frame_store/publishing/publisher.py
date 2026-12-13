@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TypeAlias
 
 from src.tasks.ball_detection.data.datasets.contracts import (
     ClipMetadata,
@@ -42,7 +43,9 @@ from .contracts import (
 from .partition import publication_splits
 from .videos import load_video_annotations
 
-PublicationRequest = PublishRequest | VideoPublishRequest | MigrationPublishRequest
+PublicationRequest: TypeAlias = (
+    PublishRequest | VideoPublishRequest | MigrationPublishRequest
+)
 
 
 def web_root(layout: AnnotationLayout) -> Path:
@@ -245,7 +248,6 @@ class BallPublisher:
             if key not in corrections
         )
         root = web_root(self.layout)
-        root.parent.mkdir(parents=True, exist_ok=True)
         for item in inputs.clips:
             clip = item.metadata
             if clip.clip_id in corrections:
@@ -303,6 +305,15 @@ class BallPublisher:
             if result is None or result.previous_digest == (
                 base.digest if base else None
             ):
+                # An undo can restore the exact pre-publication digest. Only
+                # an unfinished exchange may be retried against that digest.
+                with self.registry.transaction() as db:
+                    completed = db.execute(
+                        "SELECT 1 FROM web_publications WHERE request_id=?",
+                        (request.sha256,),
+                    ).fetchone()
+                if completed or (directory / "receipt.json").exists():
+                    raise ValueError("Completed Web publication cannot be reapplied")
                 result = self._build(path, inputs, request.sha256, base)
                 base = BallDataset(root, "web", expected_digest=result.digest)
             if (
@@ -320,6 +331,7 @@ class BallPublisher:
                     raise ValueError(
                         "Published Web clip differs from the saved annotation"
                     )
+                base.verify_shard(item.metadata.clip_id)
             receipt = PublicationReceipt(
                 task="ball",
                 product=request.product,

@@ -799,6 +799,80 @@ def test_prediction_query_and_review_request_preserve_canonical_context(
     )
 
 
+def test_review_generation_requires_the_registered_adoption_set(
+    session: ReviewSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from src.tasks.ball_detection.generate_dataset.frame_store.publishing.contracts import (
+        PublishRequest,
+    )
+    from src.tasks.ball_detection.generate_dataset.frame_store.publishing.publisher import (
+        web_root,
+    )
+    from src.tasks.ball_detection.generate_dataset.generation import Generation, Web
+
+    env = session.env
+    finish(session)
+    adopted = env.store.current(env.context_ref, env.adapter)[1]
+    request = PublishRequest(plan=env.plan_ref, product="frames", adoptions=(adopted,))
+    monkeypatch.setattr(AnnotationLayout, "production", lambda: env.layout)
+    root = web_root(env.layout)
+
+    def generate(payload: PublishRequest) -> Generation:
+        ref = env.save(payload)
+        return Generation(
+            Web(dataset="web", input="review", request=ref.path),
+            env.layout.artifact_path(ref),
+            root,
+        )
+
+    generation = generate(request)
+    # A single explicit split covers both clips of this video. Only the first
+    # has an adoption, so the production workflow cannot close the review.
+    manifest = env.manifest
+    offset = len(manifest.frames)
+    extra = env.save(
+        manifest.model_copy(
+            update={
+                "source_range": manifest.source_range.model_copy(
+                    update={
+                        "start": manifest.source_range.stop,
+                        "stop": manifest.source_range.stop + offset,
+                    }
+                ),
+                "frames": tuple(
+                    row.model_copy(
+                        update={
+                            "source_frame_index": row.source_frame_index + offset,
+                            "source_pts": row.source_pts + 900000,
+                        }
+                    )
+                    for row in manifest.frames
+                ),
+            }
+        )
+    )
+    with session.ledger.registry.transaction() as db:
+        original = db.execute("SELECT preparation FROM sources").fetchone()[0]
+        prepared = read_document(
+            env.layout, ArtifactRef.model_validate_json(original), PreparationReceipt
+        )
+        incomplete = env.save(
+            prepared.model_copy(update={"clips": (*prepared.clips, extra)})
+        )
+        db.execute("UPDATE sources SET preparation=?", (incomplete.model_dump_json(),))
+    with pytest.raises(ValueError, match="every prepared clip"):
+        close_reviews(env.layout, env.plan, env.plan_ref)
+    with pytest.raises(ValueError, match="registered campaign review closure"):
+        generation.build()
+    with session.ledger.registry.transaction() as db:
+        db.execute("UPDATE sources SET preparation=?", (original,))
+    assert close_reviews(env.layout, env.plan, env.plan_ref) is not None
+    with pytest.raises(ValueError, match="all registered adoptions"):
+        generate(request.model_copy(update={"adoptions": (env.blob,)})).build()
+    assert not root.exists()
+    assert len(generation.build().clips) == 1
+
+
 def test_deferred_review_cannot_close_or_publish(session: ReviewSession) -> None:
     finish(session, deferred=True)
     env = session.env

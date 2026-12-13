@@ -78,7 +78,7 @@ export function renderFrameReview(item) {
   if (!review) return;
   const states = {
     scored_positive: ["採点対象 · 正例", "保存された観測点を教師として使います。"],
-    scored_negative: ["採点対象 · 負例", "レビュー済みの不在・画面外。画像内の正例はありません。"],
+    scored_negative: ["採点対象 · 負例", "記録された不在・画面外。画像内の正例はありません。"],
     reference: ["採点対象外 · 参考ラベル", "推定位置または位置不明を含むため、フレーム全体を教師から除外します。"],
     unreviewed: ["採点対象外 · 未レビュー", "ボールの不在は確認されていません。教師に使いません。"],
   };
@@ -95,7 +95,7 @@ export function renderFrameReview(item) {
     return row;
   }));
   if (!points.length)
-    $("frame-point-kinds").append(element("p", review.supervision === "unreviewed" ? "注釈なし" : "レビュー済み · instanceなし", "muted"));
+    $("frame-point-kinds").append(element("p", review.supervision === "unreviewed" ? "注釈なし" : "処理済み · instanceなし", "muted"));
   const eventLabels = { none: "イベントなし", hit: "打球", bounce: "バウンド", unlabeled: "イベント未提供" };
   $("frame-stored-meta").textContent =
     `frame ${item.index} · 保存時刻 ${review.time_seconds.toFixed(3)} 秒 · ${eventLabels[review.event] || review.event}${review.segment_break ? " · 区間境界" : ""}${review.context ? " · 文脈区間（採点可否とは別）" : ""}`;

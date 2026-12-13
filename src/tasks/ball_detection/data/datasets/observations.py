@@ -18,7 +18,7 @@ EVENTS: tuple[str, ...] = get_args(Event)
 
 def excluded_by_review(sample: BallSample) -> bool:
     """Neither an unknown decision nor a blocking note permits supervision."""
-    return sample.presence_unknown or sample.has_blocking_note
+    return bool(sample.presence_unknown or sample.has_blocking_note)
 
 
 def scored(sample: BallSample) -> bool:
@@ -42,6 +42,8 @@ def scored(sample: BallSample) -> bool:
 
 @dataclass(frozen=True)
 class AnnotationStates:
+    annotated: NDArray[np.bool_]
+    review_recorded: NDArray[np.bool_]
     reviewed: NDArray[np.bool_]
     target: NDArray[np.bool_]
     count: NDArray[np.int64]
@@ -62,7 +64,7 @@ class AnnotationStates:
     @property
     def visible_observation(self) -> NDArray[np.bool_]:
         return (
-            self.reviewed
+            self.annotated
             & (self.count == 1)
             & (self.kinds[:, POINT_KIND_CODES["observed"]] == 1)
         )
@@ -71,7 +73,7 @@ class AnnotationStates:
     def evidence(self) -> NDArray[np.bool_]:
         return (
             ~self.unknown
-            & self.reviewed
+            & self.annotated
             & self.target
             & (self.count == 1)
             & (self.kinds[:, POINT_KIND_CODES["out_of_frame"]] == 0)
@@ -95,7 +97,7 @@ class AnnotationStates:
             reasons = []
             if not self.target[i]:
                 reasons.append("reference_only")
-            if not self.reviewed[i]:
+            if not self.annotated[i]:
                 reasons.append("unreviewed")
             if self.unknown[i]:
                 reasons.append("unknown")
@@ -109,7 +111,8 @@ class AnnotationStates:
                 dict(
                     kinds=kinds,
                     located_count=int(self.located[i]),
-                    reviewed=bool(self.reviewed[i]),
+                    annotated=bool(self.annotated[i]),
+                    reviewed=bool(self.reviewed[i]) if self.review_recorded[i] else None,
                     is_target=bool(self.target[i]),
                     evidence=bool(evidence[i]),
                     exclusion_reasons=reasons,
@@ -128,6 +131,8 @@ def annotation_states(clip: CameraClip) -> AnnotationStates:
     xy: NDArray[np.float64] = np.full((n, 2), np.nan, np.float64)
     tracks: dict[str | None, int] = {}
     track: NDArray[np.int64] = np.full(n, -1, np.int64)
+    annotated: NDArray[np.bool_] = np.zeros(n, bool)
+    review_recorded: NDArray[np.bool_] = np.zeros(n, bool)
     reviewed: NDArray[np.bool_] = np.zeros(n, bool)
     target: NDArray[np.bool_] = np.zeros(n, bool)
     bounds: NDArray[np.bool_] = np.zeros(n, bool)
@@ -138,7 +143,9 @@ def annotation_states(clip: CameraClip) -> AnnotationStates:
     events: NDArray[np.uint8] = np.zeros(n, np.uint8)
     first = clip.rows[0].pts
     for i, sample in enumerate(clip):
-        reviewed[i], target[i] = sample.annotated, sample.is_target
+        annotated[i], target[i] = sample.annotated, sample.is_target
+        review_recorded[i] = sample.reviewed is not None
+        reviewed[i] = sample.reviewed is True
         times[i] = float((sample.pts - first) * sample.time_base)
         breaks[i] = bool(sample.break_before)
         events[i] = EVENTS.index(sample.event)
@@ -165,6 +172,8 @@ def annotation_states(clip: CameraClip) -> AnnotationStates:
                         point.xy_image, sample.image_size, pixel_centers=True
                     )
     return AnnotationStates(
+        annotated,
+        review_recorded,
         reviewed,
         target,
         kinds.sum(axis=1),

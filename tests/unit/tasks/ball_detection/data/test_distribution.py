@@ -14,6 +14,7 @@ from tests.unit.tasks.ball_detection.data.datasets.test_dataset import (  # noqa
     tracknet_root,
     web_root,
 )
+from tests.unit.utils.configuration.test_paths import migrated_storage  # noqa: F401
 
 
 @pytest.mark.parametrize(
@@ -65,3 +66,38 @@ def test_invalid_distribution_not_published(
     with pytest.raises(ValueError):
         prepare_distribution(dataset, output, clip_ids=ids)
     assert not output.exists()
+
+
+@pytest.mark.parametrize("operation", ["generate", "distribute"])
+def test_archived_dataset_blocks_generation_and_distribution(
+    request: pytest.FixtureRequest, operation: str,
+) -> None:
+    from src.tasks.ball_detection.generate_dataset.generation import (
+        Generation,
+        TrackNet,
+    )
+    from src.utils.configuration.errors import PathContractError
+    from tests.support.tasks.ball_detection.frame_sources import write_tracknet
+
+    _, repository, mount = request.getfixturevalue("migrated_storage")
+    destination = repository / "data/ball_detection/tracknet"
+    archived = mount / destination.relative_to("/")
+    archived.parent.mkdir(parents=True)
+    request.getfixturevalue("tracknet_root").rename(archived)
+    source = BallDataset(archived, "tracknet")
+    if operation == "generate":
+        raw = repository / "data/raw"
+        write_tracknet(raw, ("game1",))
+        release = TrackNet(
+            dataset="tracknet",
+            root="raw",
+            fps=30,
+            split={"train": ["game1"], "val": [], "test": []},
+        )
+        with pytest.raises(PathContractError, match="archived on E:"):
+            Generation(release, raw, destination).build()
+    else:
+        with pytest.raises(PathContractError, match="archived on E:"):
+            prepare_distribution(source, destination, clip_ids=[source.clips[0].clip_id])
+    assert not destination.exists()
+    source.verify()

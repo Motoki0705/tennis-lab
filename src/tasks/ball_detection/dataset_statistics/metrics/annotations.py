@@ -11,7 +11,8 @@ from ..contracts import ClipInput, Measurements
 def compute(data: ClipInput, scope: NDArray[np.bool_]) -> Measurements:
     s, n = data.states, int(scope.sum())
     result = Measurements(counts={'frames': n, 'instances': int(s.count[scope].sum())})
-    masks = dict(reviewed=s.reviewed, unreviewed=~s.reviewed, target=s.target, reference=~s.target,
+    masks = dict(annotated=s.annotated, reviewed=s.reviewed, unreviewed=s.review_recorded & ~s.reviewed,
+                 review_unrecorded=~s.review_recorded, target=s.target, reference=~s.target,
                  reviewed_empty=s.reviewed & ~s.unknown & (s.count == 0), unknown=s.unknown, multi_ball=s.count > 1,
                  located=s.located > 0, evidence=s.evidence, supervised=s.supervision,
                  occluded=s.occluded > 0, boundary=data.breaks,

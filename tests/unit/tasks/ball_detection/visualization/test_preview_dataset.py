@@ -31,6 +31,14 @@ def test_preview_window_identity_and_masks(tmp_path: Path, name: str) -> None:
             frame(1, ball(), ball("out_of_frame", None, track="other")),
         ],
     )
+    # The last native pixel maps beyond the final stored pixel centre.
+    edge = ball(xy=(63.5, 12.0)).model_copy(update={"xy_native": (127.0, 24.0)})
+    write_web_clip(
+        directory,
+        "chat_annotation/z__edge",
+        [frame(0, edge), frame(1)],
+        native_size=(128, 96),
+    )
     with initialize_config_dir(
         config_dir=str(PROJECT_ROOT / "src/tasks/ball_detection/configs"),
         version_base="1.3",
@@ -46,7 +54,12 @@ def test_preview_window_identity_and_masks(tmp_path: Path, name: str) -> None:
         )
     validate_preview(config)
     preview = PreviewDataset(config)
-    assert len(preview) == 3
+    assert len(preview) == 4
+    edge_sample = preview[3]
+    assert edge_sample["supervised"].tolist() == [True, True]
+    assert edge_sample["candidate_reference"]["observed"].tolist() == [True, False]
+    assert edge_sample["candidate_reference"]["xy"][0].tolist() == [63.5, 12.0]
+    assert edge_sample["coords"][0, 0].tolist() == [63.5, 12.0]
     assert preview.window(1) == ("chat_annotation/x__a", 1)
     assert preview.window(2) == ("chat_annotation/y__b", 0)
     assert preview[0]["coords"][0, 0].tolist() == [25.0, 11.0]
@@ -82,8 +95,9 @@ def test_display_checks_the_whole_shard_before_reading_a_frame(tmp_path: Path) -
         StoreSceneFrames(reopened, camera).read_rgb(0)
 
 
+@pytest.mark.parametrize("source", ["web", "tracknet"])
 def test_video_preview_binds_rgb_positions_and_timestamps_to_the_selected_window(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, source: str
 ) -> None:
     import json
     import sys
@@ -93,11 +107,39 @@ def test_video_preview_binds_rgb_positions_and_timestamps_to_the_selected_window
     from src.tasks.ball_detection.data.datasets.reader import BallDataset
     from src.tasks.ball_detection.visualization.preview import video
 
-    root = tmp_path / "data/ball_detection/web"
-    key = "chat_annotation/match__camera"
-    rows = [frame(i, ball(xy=(float(i), 18.0))) for i in range(33)]
-    rows[2] = frame(2, ball("occlusion_estimated"))
-    write_web_clip(root, key, rows)
+    root = tmp_path / "data/ball_detection" / source
+    if source == "web":
+        key = "chat_annotation/match__camera"
+        rows = [frame(i, ball(xy=(float(i), 18.0))) for i in range(33)]
+        rows[2] = frame(2, ball("occlusion_estimated"))
+        write_web_clip(root, key, rows)
+        expected = [1 / 63, 18 / 47]
+    else:
+        from src.tasks.ball_detection.generate_dataset.generation import (
+            Generation,
+            TrackNet,
+        )
+        from tests.support.tasks.ball_detection.frame_sources import write_tracknet
+
+        raw = tmp_path / "raw"
+        write_tracknet(raw, ("game1",))
+        folder = raw / "game1/Clip1"
+        lines = [(folder / "Label.csv").read_text().splitlines()[0]]
+        for j in range(33):
+            name = f"{j:04d}.jpg"
+            if j >= 4:
+                (folder / name).write_bytes((folder / "0000.jpg").read_bytes())
+            lines.append(f"{name},3,10,12,0" if j == 2 else f"{name},1,10,48,0")
+        (folder / "Label.csv").write_text("\n".join(lines) + "\n")
+        spec = TrackNet(
+            dataset="tracknet",
+            root="raw",
+            fps=30,
+            split={"train": ["game1"], "val": [], "test": []},
+        )
+        Generation(spec, raw, root).build()
+        key = "tracknet/game1/Clip1"
+        expected = [10 / 63, 1.0]
     output = tmp_path / "trace"
     config = (
         PROJECT_ROOT
@@ -121,9 +163,9 @@ def test_video_preview_binds_rgb_positions_and_timestamps_to_the_selected_window
     try:
         video.main()
         trace = json.loads((output / "trace.json").read_bytes())
-        assert trace["dataset_digest"] == BallDataset(root, "web").digest
+        assert trace["dataset_digest"] == BallDataset(root, source).digest
         assert trace["clip_id"] == key and trace["start"] == 1
-        assert trace["original_uv"][0][0] == pytest.approx([1 / 63, 18 / 47])
+        assert trace["original_uv"][0][0] == pytest.approx(expected)
         assert trace["original_position_valid"][0][:3] == [True, False, True]
         assert trace["occlusion_eligible"] == [True]
         assert trace["timestamps"][0] == pytest.approx([i / 30 for i in range(1, 33)])
