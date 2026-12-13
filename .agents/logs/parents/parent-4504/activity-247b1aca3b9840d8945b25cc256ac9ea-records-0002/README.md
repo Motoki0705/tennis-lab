@@ -1,4 +1,4 @@
-# parent.review-request・review.run / 親 &#35;4504 の直接活動 / https://github.com/Motoki0705/tennis-lab/issues/4504, https://github.com/Motoki0705/tennis-lab/pull/ / 全記録（2 / 2）
+# parent.review-request・review.run / 親 &#35;4504 の直接活動 / https://github.com/Motoki0705/tennis-lab/issues/4504, https://github.com/Motoki0705/tennis-lab/pull/ / 全記録（2 / 4）
 
 結果 → 親の判断と理由 → 実際の行動 → 次の結果を、参照で辿る表示です。
 
@@ -11,6 +11,8 @@
 12 記録 / 判断 0 件。失敗・拒否の結果: 3 件。未判断の結果: 4 件。親の確認未記録: 4 件。判断済み未実行の計画: 0 件。記録不足の最終報告: 0 件（結果イベント単位）。最終報告の観測対象外: 4 件（結果イベント単位）。
 
 [前のページ](../activity-247b1aca3b9840d8945b25cc256ac9ea-records-0001/README.md)
+
+[次のページ](../activity-247b1aca3b9840d8945b25cc256ac9ea-records-0003/README.md)
 
 | 時刻・対象 | 結果 | 親の判断と理由 | 次の行動・実行状態 | 根拠 |
 | --- | --- | --- | --- | --- |
