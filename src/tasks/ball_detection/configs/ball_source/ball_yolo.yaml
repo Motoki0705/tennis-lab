@@ -1,0 +1,70 @@
+# Ball-YOLO (tennis and table tennis). Corrections: generate_dataset/sources/external/ball_yolo.py
+dataset: ball_yolo
+root: racket_sports_external/ball_yolo/repo
+origin: GitHub Zoutianjian/Ball-Yolo-A-Sport-Ball-Dataset at c6992050 (unblurred original videos)
+subsets:
+  tennis: {sport: tennis, videos: tennis/Videos, labels: tennis/Labels, ignore: [README.MD]}
+  table_tennis_bmn: {sport: table_tennis, videos: tableTennis/Videos/BMN, labels: tableTennis/Labels/BMN, ignore: []}
+  table_tennis_blurball:
+    sport: table_tennis
+    videos: tableTennis/Videos/BlurBall
+    labels: tableTennis/Labels/Blurball
+    # The release's own notes and CSV labels beside the YOLO folders.
+    ignore: [README.md, 00_001New.csv, 01_001New.csv, 03_001New.csv, 08_001New.csv, 16_001New.csv, 21_001New.csv]
+  table_tennis_fmo: {sport: table_tennis, videos: tableTennis/Videos/FMO, labels: tableTennis/Labels/FMO, ignore: []}
+  table_tennis_default: {sport: table_tennis, videos: tableTennis/Videos/default, labels: tableTennis/Labels/default, ignore: []}
+excluded_folders:
+  tableTennis/openTT: relabelled OpenTTGames footage, neither fetched nor read
+label_aliases:
+  pingpont_side: pingpong_side
+# Measured per label against the released video, then checked by eye.
+excluded_videos:
+  Real_Tennis: labels are off by +1, +2, -2 or -3 frames, changing along the video
+  WangYiXuan_Valid: labels are off by -1 to +4 frames, changing along the video
+label_shifts:
+  Federer_Top_40_2: [[146, 271, 1]]
+  France_Review_Red_Court_1: [[164, 655, 1]]
+  ShunYi_Amaetur_4_0_3: [[160, 657, 1]]
+  Std_6_0_Confort_PullBall: [[316, 2066, 1]]
+dropped_labels:
+  # The released video ends at frame 3500 (140 s).
+  FanZhenDong_Ana2: [[3500, 3512]]
+  Federer_Top_40_2: [[142, 145], [272, 272]]
+  France_Review_Red_Court_1: [[656, 656]]
+  ShunYi_Amaetur_4_0_3: [[142, 145], [658, 658]]
+# Whole videos; parts of one edited video share a split.
+split:
+  train:
+    - Amateur_5_5_5_0
+    - America_Best_10_1
+    - America_Best_Move_1
+    - AriyaHim_MostStd_forHand_1
+    - AriyaHim_MostStd_forHand_2
+    - AriyaHim_MostStd_forHand_3
+    - AriyaHim_MostStd_forHand_4
+    - France_Review_Red_Court_1
+    - Serve_190_And_14-year-old-Girl
+    - Std_6_0_Confort_PullBall
+    - MergeBaiduTrainNew_1
+    - "00_001"
+    - "01_001"
+    - "03_001"
+    - "05_001"
+    - "08_001"
+    - "16_001"
+    - "21_001"
+    - pingpong_paint
+    - pingpong_side
+    - pingpong_top
+    - XinXiang_7-7
+    - XuXin_FE
+    - YiTeng_025_01_h264_15
+    - YiTeng_025_02_h264_15
+    - YiTeng_025_03_h264_15
+    - YiTeng_025_04_h264_15
+    - YiTeng_075_01_h264_15
+  val: [Federer_Top_40_1, Federer_Top_40_2, Federer_Top_40_3, MergeDetectBlue1_0]
+  test: [ShunYi_Amaetur_4_0_0, ShunYi_Amaetur_4_0_3, FanZhenDong_Ana2]
+segments: {context: 16, merge_gap: 48}
+max_height: 720
+workers: 8

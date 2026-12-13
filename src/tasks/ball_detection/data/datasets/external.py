@@ -1,0 +1,197 @@
+"""Balls of the external table tennis and tennis datasets, derived from recorded source fields.
+
+Each row keeps the source's own values (TTA visibility code, TTHQ ball flag and
+event names, Ball-YOLO boxes, LATTE-MV visibility); the observations below are
+the one mapping from those values. Coordinates are native pixels of the source
+video; stored pixels use the clip's single width factor (aspect kept exactly).
+
+- TTA: ``V1`` observed; ``V2`` observed and occluded; ``V3`` occlusion
+  estimated; ``V0`` is undocumented with inconsistent coordinates, so it is an
+  ``unresolved`` ball without a position.
+- TTHQ: flag ``2`` observed; ``1`` occlusion estimated; ``0`` and missing rows
+  carry no ball. Hits, bounces, net contacts, rally ends and broadcast
+  cut/slow-motion boundaries start a new segment.
+- Ball-YOLO: one ``observed`` ball at each box centre. Boxes have no identity:
+  only a single box gets the ``ball`` track.
+- LATTE-MV: visibility ``1`` is an ``observed`` ball (a pseudo label, see the
+  clip's ``label_origin``); ``0`` carries no ball.
+
+No source states a reviewed empty frame, so a frame without a ball is never a
+negative. Ball-YOLO and LATTE-MV do not state occlusion (``occluded=None``).
+"""
+
+from __future__ import annotations
+
+from src.tasks.ball_detection.data.datasets.contracts import (
+    BallObservation,
+    BallYoloClip,
+    BallYoloFrame,
+    Coordinate,
+    Event,
+    ExternalClip,
+    ExternalFrame,
+    ExternalFrameRecord,
+    LabelShift,
+    LatteMvClip,
+    LatteMvFrame,
+    PointKind,
+    TtaClip,
+    TtaFrame,
+    TthqClip,
+    TthqFrame,
+)
+from src.tasks.ball_detection.data.datasets.integrity import parse_json
+
+TRACK_ID = "ball"
+TTHQ_TYPED_EVENTS: dict[str, Event] = {"Hit": "hit", "Bounce": "bounce"}
+TTHQ_BREAK_EVENTS = frozenset(
+    {"Hit", "Bounce", "Netz", "Begin", "End", "Begin Cut", "End Cut", "Begin SloMo", "End SloMo"}
+)
+TTHQ_EVENTS = TTHQ_BREAK_EVENTS | {"Frontspin", "Backspin"}
+_ROWS: dict[type[ExternalClip], type[ExternalFrame]] = {
+    TtaClip: TtaFrame,
+    TthqClip: TthqFrame,
+    BallYoloClip: BallYoloFrame,
+    LatteMvClip: LatteMvFrame,
+}
+
+
+def _ball(
+    clip: ExternalClip,
+    kind: PointKind,
+    xy: Coordinate | None,
+    occluded: bool | None,
+    reported: int | None,
+    track_id: str | None = TRACK_ID,
+) -> BallObservation:
+    scale = clip.image_size[0] / clip.native_size[0]
+    return BallObservation(
+        track_id=track_id,
+        kind=kind,
+        xy_image=None if xy is None else (xy[0] * scale, xy[1] * scale),
+        xy_native=xy,
+        occluded=occluded,
+        reported_visibility=reported,
+        support_frames=None,
+        confidence=None,
+    )
+
+
+def external_balls(clip: ExternalClip, row: ExternalFrame) -> tuple[BallObservation, ...]:
+    if isinstance(row, TtaFrame):
+        if row.visibility is None:
+            return ()
+        if row.visibility == "V0":
+            return (_ball(clip, "unresolved", None, None, None),)
+        assert row.raw_x is not None and row.raw_y is not None
+        xy = (row.raw_x, row.raw_y)
+        if row.visibility == "V3":
+            return (_ball(clip, "occlusion_estimated", xy, True, None),)
+        return (_ball(clip, "observed", xy, row.visibility == "V2", None),)
+    if isinstance(row, TthqFrame):
+        if row.ball_flag in (None, 0):
+            return ()
+        assert row.raw_x is not None and row.raw_y is not None
+        xy = (row.raw_x, row.raw_y)
+        if row.ball_flag == 1:
+            return (_ball(clip, "occlusion_estimated", xy, True, 1),)
+        return (_ball(clip, "observed", xy, False, 2),)
+    if isinstance(row, BallYoloFrame):
+        width, height = clip.native_size
+        track = TRACK_ID if len(row.boxes) == 1 else None
+        return tuple(
+            _ball(clip, "observed", (box.cx * width, box.cy * height), None, None, track)
+            for box in row.boxes
+        )
+    if isinstance(row, LatteMvFrame):
+        if row.visibility == 0:
+            return ()
+        return (_ball(clip, "observed", (float(row.raw_x), float(row.raw_y)), None, 1),)
+    raise ValueError(f"{clip.clip_id}: unexpected row type {type(row).__name__}")
+
+
+def defines_target(clip: ExternalClip, row: ExternalFrame) -> bool:
+    """A frame with exactly one labelled ball; clips span the stretches of such frames."""
+    return len(external_balls(clip, row)) == 1
+
+
+def external_break(row: ExternalFrame) -> bool:
+    return isinstance(row, TthqFrame) and bool(set(row.source_events) & TTHQ_BREAK_EVENTS)
+
+
+def external_event(row: ExternalFrame) -> Event:
+    return row.event if isinstance(row, TthqFrame) else "unlabeled"
+
+
+def read_external_rows(clip: ExternalClip, data: bytes) -> tuple[ExternalFrameRecord, ...]:
+    model = _ROWS[type(clip)]
+    rows: tuple[ExternalFrameRecord, ...] = tuple(
+        model.model_validate(row)
+        for row in (parse_json(line) for line in data.splitlines())
+    )
+    return rows
+
+
+def check_external_row(clip: ExternalClip, row: ExternalFrame) -> None:
+    if not isinstance(row, _ROWS[type(clip)]):
+        raise ValueError("Annotation rows do not match the dataset source")
+    if isinstance(row, TtaFrame):
+        if (row.visibility is None) != (row.raw_x is None) or (row.raw_x is None) != (
+            row.raw_y is None
+        ):
+            raise ValueError("TTA visibility and coordinates disagree")
+    elif isinstance(row, TthqFrame):
+        located = row.ball_flag in (1, 2)
+        if (row.raw_x is None) != (not located) or (row.raw_y is None) != (not located):
+            raise ValueError("TTHQ ball flag and coordinates disagree")
+        names = set(row.source_events)
+        if len(names) != len(row.source_events) or not names <= TTHQ_EVENTS:
+            raise ValueError(f"Unknown or repeated TTHQ events {row.source_events}")
+        typed = {TTHQ_TYPED_EVENTS[name] for name in names & TTHQ_TYPED_EVENTS.keys()}
+        if len(typed) > 1:
+            raise ValueError("A TTHQ frame cannot be both a hit and a bounce")
+        if typed != ({row.event} & {"hit", "bounce"}) or (row.event == "none" and not located):
+            raise ValueError("TTHQ event disagrees with the source events")
+    elif isinstance(row, BallYoloFrame):
+        if (row.label_index is None) != (not row.boxes):
+            raise ValueError("Ball-YOLO label file and boxes disagree")
+    elif (
+        isinstance(row, LatteMvFrame)
+        and row.visibility == 0
+        and (row.raw_x, row.raw_y) != (0, 0)
+    ):
+        raise ValueError("Invisible LATTE-MV rows record (0, 0)")
+
+
+def corrected_frame(
+    label: int,
+    shifts: tuple[LabelShift, ...],
+    dropped: tuple[tuple[int, int], ...],
+) -> int | None:
+    """Decoded frame of the whole Ball-YOLO video that label ``label`` shows; ``None`` if dropped."""
+    if any(first <= label <= last for first, last in dropped):
+        return None
+    return label + sum(s.shift for s in shifts if s.first <= label <= s.last)
+
+
+def check_external_clip(clip: ExternalClip, rows: tuple[ExternalFrameRecord, ...]) -> None:
+    """One target block from the first to the last single-ball frame; corrections as recorded."""
+    targets = [row.frame_index for row in rows if row.is_target]
+    defining = [row.frame_index for row in rows if defines_target(clip, row)]
+    if (
+        not defining
+        or not targets
+        or targets != list(range(defining[0], defining[-1] + 1))
+    ):
+        raise ValueError(f"{clip.clip_id}: target frames must span its single-ball frames")
+    if isinstance(clip, BallYoloClip):
+        for row in rows:
+            assert isinstance(row, BallYoloFrame)
+            frame = clip.part_frame_offset + clip.source_frame_start + row.frame_index
+            if row.label_index is not None and frame != corrected_frame(
+                row.label_index, clip.label_shifts, clip.dropped_labels
+            ):
+                raise ValueError(
+                    f"{clip.clip_id} frame {row.frame_index}: label {row.label_index} "
+                    "does not belong to this frame after the recorded corrections"
+                )

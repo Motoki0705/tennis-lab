@@ -1,0 +1,184 @@
+"""TTHQ (Uplifting Table Tennis) cut annotations and YouTube videos -> the ``tthq`` dataset.
+
+Layout below ``root``: ``annotations/<NN>_cut_keypoints.csv`` and
+``<NN>_cut_events.csv`` from the authors' release, and
+``videos/<NN>_<youtube_id>.mp4`` downloaded in the format the authors list.
+The authors annotated their own ffmpeg cut (``-ss cut_start_s``, re-encoded),
+so annotation frame ``k`` is decoded frame ``i0 + k`` of the download, where
+``i0`` is the first frame at or after ``cut_start_s``. The keypoint file starts
+with ``#<frames of the cut>`` and has rows only for annotated frames; the event
+file starts with ``#<event rows>``.
+
+Each frame keeps the ball flag and centre of its keypoint row and the event
+names of its frame. ``event`` is ``hit``/``bounce`` for ``Hit``/``Bounce``; in
+a video with any typed event, the other frames with a ball are ``none``;
+everything else is ``unlabeled``. Blur endpoints and the 13 table keypoints
+stay in the original CSV.
+"""
+
+from __future__ import annotations
+
+import csv
+from collections import defaultdict
+from pathlib import Path
+from typing import Any, Literal
+
+from src.tasks.ball_detection.data.datasets.contracts import (
+    ExternalSource,
+    Split,
+    TthqFrame,
+)
+from src.tasks.ball_detection.data.datasets.external import (
+    TTHQ_EVENTS,
+    TTHQ_TYPED_EVENTS,
+)
+from src.tasks.base.annotation.contracts import Document, PositiveInt
+
+from .common import Output, VideoLabels, probe_all, sha256
+
+_BALL_COLUMNS = ("frame", "ball center_x", "ball center_y", "ball center_flag")
+_BLUR_COLUMNS = tuple(f"blur {end}_{axis}" for end in ("min", "max") for axis in ("x", "y", "flag"))
+_TABLE_COLUMNS = tuple(f"{point:02d}_{axis}" for point in range(1, 14) for axis in ("x", "y", "flag"))
+KEYPOINT_COLUMNS = _BALL_COLUMNS + _BLUR_COLUMNS + _TABLE_COLUMNS
+_FLAGS = {"0.0": 0, "1.0": 1, "2.0": 2}
+
+
+class TthqVideo(Document):
+    youtube_id: str
+    fps: PositiveInt
+    height: PositiveInt
+    cut_start_s: int
+
+
+class Tthq(Output):
+    dataset: Literal["tthq"]
+    root: str
+    origin: str
+    videos: dict[str, TthqVideo]
+    # Annotation files that deliberately yield no clips, with the reason.
+    excluded: dict[str, str]
+    split: dict[Split, list[str]]
+
+
+def _table(path: Path, header: tuple[str, ...]) -> tuple[int, list[dict[str, str]]]:
+    """The ``#<count>`` of the first line and the rows."""
+    with path.open(encoding="utf-8", newline="") as handle:
+        first = handle.readline().strip()
+        if not first.startswith("#") or not first[1:].isdigit():
+            raise ValueError(f"{path}: first line must be '#<count>', got {first!r}")
+        reader = csv.DictReader(handle, delimiter=";")
+        if tuple(reader.fieldnames or ()) != header:
+            raise ValueError(f"{path}: unexpected columns {reader.fieldnames}")
+        return int(first[1:]), list(reader)
+
+
+def _video(
+    config: Tthq, root: Path, name: str, video: TthqVideo, path: Path, timeline: Any, split: Split
+) -> VideoLabels:
+    keypoint_path = root / "annotations" / f"{name}_cut_keypoints.csv"
+    event_path = root / "annotations" / f"{name}_cut_events.csv"
+    # The authors state integer nominal rates; YouTube may serve e.g. 30000/1001.
+    if round(timeline.rate) != video.fps or timeline.height != video.height:
+        raise ValueError(
+            f"{path}: decoded {timeline.width}x{timeline.height} at {timeline.rate} fps, "
+            f"the authors annotated height {video.height} at {video.fps} fps"
+        )
+    cut_frames, rows = _table(keypoint_path, KEYPOINT_COLUMNS)
+    event_count, events = _table(event_path, ("frame", "event"))
+    if event_count != len(events):
+        raise ValueError(f"{event_path}: declares {event_count} events, has {len(events)} rows")
+    start = next(
+        (i for i in range(len(timeline.pts)) if timeline.boundary(i) >= video.cut_start_s), None
+    )
+    if start is None or start + cut_frames > len(timeline.pts):
+        raise ValueError(f"{path}: cannot hold the {cut_frames}-frame cut at {video.cut_start_s}s")
+    named: dict[int, set[str]] = defaultdict(set)
+    for row in events:
+        frame = int(row["frame"])
+        if row["event"] not in TTHQ_EVENTS or not 0 <= frame < cut_frames:
+            raise ValueError(f"{event_path}: unknown event {row['event']!r} or frame {frame} outside the cut")
+        named[frame].add(row["event"])
+    typed = any(names & TTHQ_TYPED_EVENTS.keys() for names in named.values())
+    flags: dict[int, dict[str, Any]] = {}
+    for row in rows:
+        frame = int(row["frame"])
+        flag = _FLAGS.get(row["ball center_flag"])
+        if frame in flags or not 0 <= frame < cut_frames or flag is None:
+            raise ValueError(f"{keypoint_path}: frame {frame} is repeated, outside the cut or has flag {row['ball center_flag']!r}")
+        located = flag != 0
+        flags[frame] = {
+            "ball_flag": flag,
+            "raw_x": float(row["ball center_x"]) if located else None,
+            "raw_y": float(row["ball center_y"]) if located else None,
+        }
+    balls = sorted(frame for frame, row in flags.items() if row["ball_flag"] != 0)
+    if not balls:
+        raise ValueError(f"{keypoint_path}: no annotated ball; list the video under excluded instead")
+    empty = {"ball_flag": None, "raw_x": None, "raw_y": None}
+    fields: dict[int, dict[str, Any]] = {}
+    for frame in sorted(flags.keys() | named.keys()):
+        names = named.get(frame, set())
+        base = flags.get(frame, empty)
+        kinds = {TTHQ_TYPED_EVENTS[name] for name in names & TTHQ_TYPED_EVENTS.keys()}
+        if len(kinds) > 1:
+            raise ValueError(f"{event_path}: frame {frame} is both a hit and a bounce")
+        located = base["ball_flag"] in (1, 2)
+        fields[start + frame] = {
+            **base,
+            "source_events": tuple(sorted(names)),
+            "event": kinds.pop() if kinds else "none" if located and typed else "unlabeled",
+        }
+    return VideoLabels(
+        path=path,
+        timeline=timeline,
+        clip_prefix=f"tthq/{name}",
+        split=split,
+        row_model=TthqFrame,
+        fields=fields,
+        empty={**empty, "source_events": (), "event": "unlabeled"},
+        single_ball=[start + frame for frame in balls],
+        header={
+            "dataset": "tthq",
+            "recording_id": name,
+            "sport": "table_tennis",
+            "source_video": path.relative_to(root).as_posix(),
+            "youtube_id": video.youtube_id,
+            "cut_start_seconds": video.cut_start_s,
+            "cut_first_frame": start,
+            "events_sha256": sha256(event_path),
+            "annotation_sha256": sha256(keypoint_path),
+            "media_sha256": sha256(path),
+        },
+    )
+
+
+def tthq_videos(config: Tthq, root: Path) -> tuple[list[VideoLabels], ExternalSource]:
+    """Every configured video; every annotation file must be configured or excluded."""
+    annotations = root / "annotations"
+    present = {p.name.removesuffix("_cut_keypoints.csv") for p in annotations.glob("*_cut_keypoints.csv")}
+    configured = set(config.videos)
+    unknown = present - configured - config.excluded.keys()
+    missing = (configured | config.excluded.keys()) - present
+    if configured & config.excluded.keys() or unknown or missing:
+        raise ValueError(f"TTHQ annotations: unconfigured {sorted(unknown)}, absent {sorted(missing)}, both used and excluded {sorted(configured & config.excluded.keys())}")
+    split_of = {name: split for split, names in config.split.items() for name in names}
+    if sorted(split_of) != sorted(configured) or sum(map(len, config.split.values())) != len(split_of):
+        raise ValueError("TTHQ split must assign every configured video once")
+    names = sorted(config.videos)
+    paths = [root / "videos" / f"{name}_{config.videos[name].youtube_id}.mp4" for name in names]
+    timelines = probe_all(paths, config.workers)
+    videos = [
+        _video(config, root, name, config.videos[name], path, timelines[path], split_of[name])
+        for name, path in zip(names, paths, strict=True)
+    ]
+    source = ExternalSource(
+        dataset="tthq",
+        origin=config.origin,
+        original_root=config.root,
+        label_origin="manual",
+        segment_context=config.segments.context,
+        segment_merge_gap=config.segments.merge_gap,
+        max_height=config.max_height,
+        excluded={f"annotations/{name}_cut_keypoints.csv": reason for name, reason in sorted(config.excluded.items())},
+    )
+    return videos, source

@@ -138,7 +138,8 @@ def _assert_reviewed_teachers(clip: CameraClip) -> None:
         rows = [replace(clip[i], split=split) for i in range(1, 5)]
         for entry, policy in product(entries, policies):
             labels = [
-                teacher(row, entry=entry, policy=policy, endpoints=False) for row in rows
+                teacher(row, entry=entry, policy=policy, endpoints=False, pseudo_labels=None)
+                for row in rows
             ]
             assert [label.heatmap for label in labels] == [
                 "positive", "negative", "masked", "masked"

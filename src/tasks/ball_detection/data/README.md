@@ -1,6 +1,6 @@
 # ボールデータの入口
 
-Web・TrackNet・Meiji の保存形式、座標系、読込、完全性検査は [datasets](datasets/README.md) を参照してください。
+Web・TrackNet・Meiji と外部ラケットスポーツ4件の保存形式、座標系、読込、完全性検査は [datasets](datasets/README.md) を参照してください。
 出自ごとに root を持ち、現物は dataset digest で識別します。
 
 - [Web への公開](../generate_dataset/publishing/README.md) は注釈 campaign の採用結果や登録済み動画の完成注釈を同じ dataset に反映します。
@@ -10,7 +10,9 @@ Web・TrackNet・Meiji の保存形式、座標系、読込、完全性検査は
 ## 学習・評価の選択
 
 両経路とも [選択設定](selection.py) で `datasets` を宣言順に開き、各 dataset の clip 順と split を維持します。
-`name` は `tracknet`、`meiji`、`web` から重複なく選び、`root` は data root からの相対パスにします。
+`name` は `tracknet`、`meiji`、`web`、`tta`、`tthq`、`ball_yolo`、`latte_mv` から重複なく選び、`root` は data root からの相対パスにします。
+LATTE-MV の位置は自動推定の擬似ラベルなので、`latte_mv` には `pseudo_labels` の指定が必須です。
+`positive` は観測点として教師に使い、`masked` は全 frame を対象外にします。指定は全 split に適用し、他の出自では指定を拒否します。
 Meiji の `recording_kinds` は `[3cam]`、`[4cam]`、`[3cam, 4cam]` から選べます。省略時は両方です。
 任意の `recording_ids`、`clip_ids` は収録 ID・完全な clip ID のリストです。指定した ID が揃わないときは停止します。
 `clip_limit` は選択後の先頭からの件数で、`clip_ids` と併用できません。
@@ -51,6 +53,8 @@ presence が未記録の行には「不明」の判定を適用しません。
 | Web の確認済み空行 | 注記付き・参考区間も負例 | 注釈対象内で注記を trim して空の場合のみ負例 |
 | TrackNet の不可視による空行 | 負例 | 負例 |
 | 明示した画面外 | peak を加えず、ほかに採用点がなければ負例 | 注釈対象内の単一球のみ負例 |
+| Meiji・外部4件で球の記録がない frame | 対象外（確認済みの空行がない） | 対象外 |
+| Ball-YOLO の複数 box | 対象外（どれが打球中の球か分からない） | 対象外 |
 
 ConvNeXt の train/test は教師のある窓だけを使います。val は教師の有無によらず実画像で末尾を補い、
 窓より短い clip や stride による隙間を拒否します。候補 recall の参照は単一 observed だけです。

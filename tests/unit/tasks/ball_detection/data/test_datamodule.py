@@ -53,11 +53,11 @@ def test_supervision_does_not_turn_unknown_or_estimated_balls_into_negatives(
     data = inputs(tmp_path, "web")
     samples = list(data.read_clip("chat_annotation/train__facts"))
     temporal = [
-        teacher(s, entry="temporal", policy="observed_only", endpoints=False)
+        teacher(s, entry="temporal", policy="observed_only", endpoints=False, pseudo_labels=None)
         for s in samples
     ]
     conv = [
-        teacher(s, entry="convnext", policy="observed_only", endpoints=False)
+        teacher(s, entry="convnext", policy="observed_only", endpoints=False, pseudo_labels=None)
         for s in samples
     ]
     assert [t.heatmap for t in temporal] == ["positive", "negative", "negative"] + [
@@ -199,13 +199,21 @@ def test_offscreen_observations_and_estimates_never_become_negatives(
         outside = replace(sample, balls=(point(xy=xy),))
         assert (
             teacher(
-                outside, entry="temporal", policy="observed_only", endpoints=True
+                outside,
+                entry="temporal",
+                policy="observed_only",
+                endpoints=True,
+                pseudo_labels=None,
             ).heatmap
             == "masked"
         )
         assert (
             teacher(
-                outside, entry="convnext", policy="located", endpoints=True
+                outside,
+                entry="convnext",
+                policy="located",
+                endpoints=True,
+                pseudo_labels=None,
             ).observed_xy
             is None
         )
@@ -218,6 +226,7 @@ def test_offscreen_observations_and_estimates_never_become_negatives(
             entry="convnext",
             policy="located",
             endpoints=True,
+            pseudo_labels=None,
         ).heatmap
         == "masked"
     )

@@ -18,7 +18,7 @@ from src.tasks.ball_detection.data.datasets.contracts import (
     Split,
 )
 from src.tasks.ball_detection.data.datasets.reader import BallDataset, CameraClip
-from src.tasks.ball_detection.data.teacher import Policy
+from src.tasks.ball_detection.data.teacher import Policy, PseudoLabels
 from src.tasks.base.annotation.contracts import (
     Document,
     PositiveInt,
@@ -34,9 +34,15 @@ class DatasetSpec(Document):
     recording_ids: list[str] | None = None
     clip_ids: list[str] | None = None
     clip_limit: PositiveInt | None = None
+    # Required for LATTE-MV, whose positions are pseudo labels; refused elsewhere.
+    pseudo_labels: PseudoLabels | None = None
 
     def model_post_init(self, __context: Any) -> None:
         relative_path(self.root)
+        if (self.name == "latte_mv") != (self.pseudo_labels is not None):
+            raise ValueError(
+                "latte_mv needs pseudo_labels (positive or masked); other datasets refuse it"
+            )
         if self.recording_kinds is not None and self.name != "meiji":
             raise ValueError("Only Meiji has recording_kinds")
         for values in (self.recording_kinds, self.recording_ids, self.clip_ids):
@@ -119,6 +125,7 @@ class SelectedClip:
     metadata: ClipMetadata
     split: Split
     first_row: int
+    pseudo_labels: PseudoLabels | None
 
     @property
     def endpoints(self) -> bool:
@@ -170,7 +177,7 @@ class TrainingInputs:
             splits = dataset.splits.by_clip()
             for clip in spec.select(dataset):
                 self.clips[clip.clip_id] = SelectedClip(
-                    clip, splits[clip.clip_id], first
+                    clip, splits[clip.clip_id], first, spec.pseudo_labels
                 )
                 first += clip.frame_count
         self.digests = {key: ds.digest for key, ds in self.datasets.items()}

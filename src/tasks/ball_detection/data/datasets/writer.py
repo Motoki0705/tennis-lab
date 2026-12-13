@@ -17,6 +17,8 @@ import numpy as np
 from numpy.typing import NDArray
 
 from src.tasks.ball_detection.data.datasets.contracts import (
+    EXTERNAL_DATASETS,
+    SOURCE_FILE,
     SPLITS,
     TRACKNET_COLUMNS,
     ClipMetadata,
@@ -191,6 +193,8 @@ class DatasetWriter:
             names.append(clip.clip_info)
             if clip.events is not None:
                 names.append(clip.events)
+        elif clip.dataset in EXTERNAL_DATASETS:
+            names.append(SOURCE_FILE)
         for name in names:
             if name not in self._files:
                 with (source.root / name).open("rb") as stream:

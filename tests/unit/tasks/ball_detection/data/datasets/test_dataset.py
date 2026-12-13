@@ -833,7 +833,8 @@ def test_4cam_selection_uses_sync_split_and_excludes_offscreen_reports(
     for key, selected in inputs.clips.items():
         assert selected.endpoints
         sample = inputs.read_clip(key)[0]
-        result = teacher(sample, entry="temporal", policy=inputs.selection.teacher, endpoints=selected.endpoints)
+        result = teacher(sample, entry="temporal", policy=inputs.selection.teacher, endpoints=selected.endpoints,
+                         pseudo_labels=selected.pseudo_labels)
         assert result.heatmap == "masked" and result.heatmap_weight == result.position_weight == 0
 
 

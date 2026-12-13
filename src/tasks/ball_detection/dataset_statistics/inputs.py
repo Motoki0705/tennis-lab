@@ -4,7 +4,11 @@ from __future__ import annotations
 
 import numpy as np
 
-from src.tasks.ball_detection.data.datasets.contracts import MeijiClip, WebClip
+from src.tasks.ball_detection.data.datasets.contracts import (
+    ExternalClip,
+    MeijiClip,
+    WebClip,
+)
 from src.tasks.ball_detection.data.datasets.observations import annotation_states
 from src.tasks.ball_detection.data.datasets.reader import CameraClip
 from src.tasks.ball_detection.data.windows.intervals import PlayIntervalConfig
@@ -19,6 +23,11 @@ def annotation_details(clip: CameraClip) -> AnnotationDetails:
         return AnnotationDetails(
             "unsupported_source",
             "TrackNet does not record notes or interpolation support",
+        )
+    if isinstance(meta, ExternalClip):
+        return AnnotationDetails(
+            "unsupported_source",
+            f"{meta.dataset} does not record notes or interpolation support",
         )
     issues = meta.annotation_issues if isinstance(meta, WebClip) else ()
     source_notes = meta.annotation_notes if isinstance(meta, MeijiClip) else ()

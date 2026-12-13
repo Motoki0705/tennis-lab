@@ -1,0 +1,228 @@
+"""Long released videos with sparse labels -> one stored camera-clip per labelled stretch.
+
+External releases label a few thousand frames of videos that run for tens of
+thousands. Frames with exactly one labelled ball no more than ``merge_gap``
+apart share one clip, padded by ``context`` frames on both sides
+(``is_target=False``); frames between the first and last such frame are
+targets even without a label. Frame ``i`` of a clip is decoded frame
+``source_frame_start + i`` of its video, in presentation order (``probe_video``);
+its ``pts`` are the video's own timestamps.
+
+Images: decoded RGB, downscaled with ``INTER_AREA`` to ``max_height`` when
+taller (the width must stay an integer), and stored as JPEG Q90.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator, Mapping, Sequence
+from concurrent.futures import Future, ProcessPoolExecutor, ThreadPoolExecutor
+from dataclasses import dataclass
+from fractions import Fraction
+from multiprocessing import get_context
+from pathlib import Path
+from typing import Any
+
+import cv2
+import numpy as np
+from numpy.typing import NDArray
+
+from src.tasks.ball_detection.data.datasets.contracts import (
+    CLIP_MODEL,
+    ExternalClip,
+    ExternalFrame,
+    FrameRecord,
+    Index,
+    Split,
+    clip_paths,
+)
+from src.tasks.ball_detection.data.datasets.integrity import file_hash
+from src.tasks.ball_detection.data.datasets.writer import DatasetWriter
+from src.tasks.base.annotation.contracts import Document, PositiveInt
+from src.tasks.base.annotation.media import Timeline, decode_range, probe_video
+
+
+class Segments(Document):
+    context: Index
+    merge_gap: PositiveInt
+
+    def model_post_init(self, __context: Any) -> None:
+        # Keeps the padded ranges of neighbouring clips disjoint.
+        if self.merge_gap < 2 * self.context:
+            raise ValueError("merge_gap must be at least twice the context")
+
+
+class Output(Document):
+    segments: Segments
+    max_height: PositiveInt
+    workers: PositiveInt
+
+
+@dataclass(frozen=True, slots=True)
+class Stretch:
+    start: int
+    stop: int
+    target_start: int
+    target_stop: int
+
+
+def stretches(frames: Sequence[int], frame_count: int, segments: Segments) -> list[Stretch]:
+    ordered = sorted(set(frames))
+    if not ordered:
+        raise ValueError("No single-ball frames to cut into clips")
+    if ordered[0] < 0 or ordered[-1] >= frame_count:
+        raise ValueError(
+            f"Labelled frames {ordered[0]}..{ordered[-1]} exceed the {frame_count} video frames"
+        )
+    runs: list[list[int]] = [[ordered[0]]]
+    for frame in ordered[1:]:
+        if frame - runs[-1][-1] <= segments.merge_gap:
+            runs[-1].append(frame)
+        else:
+            runs.append([frame])
+    return [
+        Stretch(
+            max(0, run[0] - segments.context),
+            min(frame_count, run[-1] + 1 + segments.context),
+            run[0],
+            run[-1] + 1,
+        )
+        for run in runs
+    ]
+
+
+def stored_size(width: int, height: int, max_height: int) -> tuple[int, int]:
+    if height <= max_height:
+        return width, height
+    scaled = Fraction(width * max_height, height)
+    if scaled.denominator != 1:
+        raise ValueError(f"{width}x{height} cannot be downscaled to height {max_height} exactly")
+    return int(scaled), max_height
+
+
+def rate(value: Fraction) -> str:
+    return str(value.numerator) if value.denominator == 1 else f"{value.numerator}/{value.denominator}"
+
+
+def sha256(path: Path) -> str:
+    digest: str = file_hash(path)[2]
+    return digest
+
+
+def probe_all(paths: Sequence[Path], workers: int) -> dict[Path, Timeline]:
+    """Fully decoded timelines, probed in parallel processes."""
+    if len(set(paths)) != len(paths):
+        raise ValueError("Each video must be probed once")
+    with ProcessPoolExecutor(
+        max_workers=min(workers, len(paths)), mp_context=get_context("spawn")
+    ) as pool:
+        return dict(zip(paths, pool.map(probe_video, paths), strict=True))
+
+
+@dataclass(frozen=True)
+class VideoLabels:
+    """What a release states about one video, by decoded frame index."""
+
+    path: Path
+    timeline: Timeline
+    clip_prefix: str
+    split: Split
+    row_model: type[ExternalFrame]
+    # Source fields of each stated frame and of the frames the source does not state.
+    fields: Mapping[int, Mapping[str, Any]]
+    empty: Mapping[str, Any]
+    # Frames with exactly one labelled ball.
+    single_ball: Sequence[int]
+    # Clip fields other than the stretch, size, timing and dataset paths.
+    header: Mapping[str, Any]
+
+
+def _clip_header(video: VideoLabels, stretch: Stretch, size: tuple[int, int]) -> ExternalClip:
+    timeline = video.timeline
+    clip_id = f"{video.clip_prefix}/{stretch.start:06d}-{stretch.stop:06d}"
+    shard, index = clip_paths(clip_id)
+    clip = CLIP_MODEL.validate_python(
+        {
+            **video.header,
+            "clip_id": clip_id,
+            "frame_count": stretch.stop - stretch.start,
+            "image_size": size,
+            "native_size": (timeline.width, timeline.height),
+            "fps": rate(timeline.rate),
+            "time_base": rate(timeline.time_base),
+            "shard": shard,
+            "image_index": index,
+            "annotation": f"annotations/{clip_id.split('/', 1)[1]}.jsonl",
+            "source_frame_start": stretch.start,
+        }
+    )
+    assert isinstance(clip, ExternalClip)
+    return clip
+
+
+def _rows(video: VideoLabels, stretch: Stretch) -> list[ExternalFrame]:
+    return [
+        video.row_model.model_validate(
+            {
+                **video.fields.get(frame, video.empty),
+                "frame_index": frame - stretch.start,
+                "pts": video.timeline.pts[frame],
+                "is_target": stretch.target_start <= frame < stretch.target_stop,
+            }
+        )
+        for frame in range(stretch.start, stretch.stop)
+    ]
+
+
+def _encode(
+    writer: DatasetWriter, video: VideoLabels, stretch: Stretch, max_height: int
+) -> ExternalClip:
+    timeline = video.timeline
+    size = stored_size(timeline.width, timeline.height, max_height)
+    clip = _clip_header(video, stretch, size)
+    rows = _rows(video, stretch)
+
+    def frames() -> Iterator[tuple[FrameRecord, NDArray[np.uint8]]]:
+        decoded = decode_range(video.path, timeline, stretch.start, stretch.stop)
+        for row, frame in zip(rows, decoded, strict=True):
+            image = np.asarray(frame.to_ndarray(format="bgr24"), dtype=np.uint8)
+            if image.shape != (timeline.height, timeline.width, 3):
+                raise ValueError(f"{video.path}: frame decodes to {image.shape}")
+            if size != (timeline.width, timeline.height):
+                image = np.asarray(cv2.resize(image, size, interpolation=cv2.INTER_AREA), np.uint8)
+            yield row, image
+
+    writer.encode_clip(clip, frames())
+    return clip
+
+
+def write_videos(
+    writer: DatasetWriter,
+    videos: Sequence[VideoLabels],
+    output: Output,
+    *,
+    label: str,
+) -> list[tuple[ExternalClip, Split]]:
+    """Encode every stretch of every video in parallel; records keep video and stretch order."""
+    cv2.setNumThreads(1)
+    jobs: list[tuple[VideoLabels, Stretch]] = [
+        (video, stretch)
+        for video in videos
+        for stretch in stretches(video.single_ball, len(video.timeline.pts), output.segments)
+    ]
+    records: list[tuple[ExternalClip, Split]] = []
+    with ThreadPoolExecutor(max_workers=output.workers) as pool:
+        futures: list[Future[ExternalClip]] = [
+            pool.submit(_encode, writer, video, stretch, output.max_height)
+            for video, stretch in jobs
+        ]
+        try:
+            for done, (future, (video, _)) in enumerate(zip(futures, jobs, strict=True), 1):
+                records.append((future.result(), video.split))
+                if done % 500 == 0 or done == len(jobs):
+                    print(f"{label}: encoded {done}/{len(jobs)} clips", flush=True)
+        except BaseException:
+            # Fail now instead of encoding the remaining clips of a doomed stage.
+            pool.shutdown(wait=True, cancel_futures=True)
+            raise
+    return records
+

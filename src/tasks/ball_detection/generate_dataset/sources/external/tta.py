@@ -1,0 +1,141 @@
+"""TTA_Tracking (TOTNet) ``train.json``/``test.json`` and match videos -> the ``tta`` dataset.
+
+Layout below ``root`` (the Hugging Face snapshot): ``train.json``, ``test.json``
+and ``videos/<video>``. Each JSON entry is ``{video, width, height, ball_pos:
+[{frame, ball_x, ball_y, visibility}]}``; ``frame`` is the 0-based index of
+sequential decoding (the release's ``frame_extraction.py``), i.e. the decoded
+presentation order. The visibility code and coordinates are kept as recorded;
+``datasets/external.py`` maps them to balls (``V0`` is unresolved).
+
+The split is the release's: ``test.json`` videos are test, ``train.json``
+videos are train except ``val_videos``. The release splits by game, so one
+match can have games in both train and test. ``test.json`` lists two videos
+twice with identical labels; the duplicates are merged, conflicting entries are
+an error.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any, Literal
+
+from src.tasks.ball_detection.data.datasets.contracts import (
+    ExternalSource,
+    Split,
+    TtaFrame,
+)
+
+from .common import Output, VideoLabels, probe_all, sha256
+
+_ENTRY_KEYS = {"video", "width", "height", "ball_pos"}
+_POINT_KEYS = {"frame", "ball_x", "ball_y", "visibility"}
+_VISIBILITY = {"V0", "V1", "V2", "V3"}
+
+
+class Tta(Output):
+    dataset: Literal["tta"]
+    root: str
+    origin: str
+    # train.json videos (file stems) held out for validation.
+    val_videos: list[str]
+    # Release videos that no JSON annotates.
+    unannotated_videos: list[str]
+
+
+def _entries(path: Path) -> dict[str, dict[str, Any]]:
+    entries: dict[str, dict[str, Any]] = {}
+    for entry in json.loads(path.read_text(encoding="utf-8")):
+        if not _ENTRY_KEYS <= set(entry) <= _ENTRY_KEYS | {"id"}:
+            raise ValueError(f"{path}: entry keys {sorted(entry)}")
+        stem = str(entry["video"]).removesuffix(".mp4")
+        labels = {key: entry[key] for key in _ENTRY_KEYS}
+        if stem in entries and entries[stem] != labels:
+            raise ValueError(f"{path}: {stem} is listed twice with different labels")
+        entries[stem] = labels
+    return entries
+
+
+def _fields(entry: dict[str, Any], path: Path, stem: str) -> dict[int, dict[str, Any]]:
+    fields: dict[int, dict[str, Any]] = {}
+    for point in entry["ball_pos"]:
+        if set(point) != _POINT_KEYS or point["visibility"] not in _VISIBILITY:
+            raise ValueError(f"{path}: {stem} has an unexpected point {point}")
+        frame = int(point["frame"])
+        if frame in fields:
+            raise ValueError(f"{path}: {stem} labels frame {frame} twice")
+        fields[frame] = {
+            "visibility": point["visibility"],
+            "raw_x": float(point["ball_x"]),
+            "raw_y": float(point["ball_y"]),
+        }
+    return fields
+
+
+def tta_videos(config: Tta, root: Path) -> tuple[list[VideoLabels], ExternalSource]:
+    train = _entries(root / "train.json")
+    test = _entries(root / "test.json")
+    if train.keys() & test.keys():
+        raise ValueError(f"TTA videos in both train and test: {sorted(train.keys() & test.keys())}")
+    if not set(config.val_videos) <= train.keys():
+        raise ValueError(f"TTA val_videos must be train.json videos: {sorted(set(config.val_videos) - train.keys())}")
+    splits: dict[str, Split] = {stem: "test" for stem in test}
+    splits.update({stem: "val" if stem in config.val_videos else "train" for stem in train})
+    entries = {**train, **test}
+    files = sorted((root / "videos").iterdir())
+    # The release mixes ``.mp4`` and ``.MP4``; anything else is unexpected.
+    if any(path.suffix.lower() != ".mp4" or not path.is_file() for path in files):
+        raise ValueError("TTA videos/ must contain only .mp4 files")
+    present = {path.stem: path for path in files}
+    unannotated = set(config.unannotated_videos)
+    if len(present) != len(files) or unannotated & entries.keys():
+        raise ValueError("TTA has two files with one stem or annotated videos listed as unannotated")
+    unknown = present.keys() - entries.keys() - unannotated
+    missing = (entries.keys() | unannotated) - present.keys()
+    if unknown or missing:
+        raise ValueError(f"TTA videos: unconfigured {sorted(unknown)}, absent {sorted(missing)}")
+    stems = sorted(entries)
+    timelines = probe_all([present[stem] for stem in stems], config.workers)
+    hashes = {name: sha256(root / name) for name in ("train.json", "test.json")}
+    videos: list[VideoLabels] = []
+    for stem in stems:
+        path = present[stem]
+        timeline = timelines[path]
+        entry = entries[stem]
+        release = "test.json" if splits[stem] == "test" else "train.json"
+        if (timeline.width, timeline.height) != (entry["width"], entry["height"]):
+            raise ValueError(f"{path}: decodes to {timeline.width}x{timeline.height}, labelled {entry['width']}x{entry['height']}")
+        fields = _fields(entry, root / release, stem)
+        videos.append(
+            VideoLabels(
+                path=path,
+                timeline=timeline,
+                clip_prefix=f"tta/{stem}",
+                split=splits[stem],
+                row_model=TtaFrame,
+                fields=fields,
+                empty={"visibility": None, "raw_x": None, "raw_y": None},
+                single_ball=sorted(fields),
+                header={
+                    "dataset": "tta",
+                    "recording_id": stem,
+                    "sport": "table_tennis",
+                    "source_video": path.relative_to(root).as_posix(),
+                    "release_file": release,
+                    "annotation_sha256": hashes[release],
+                    "media_sha256": sha256(path),
+                },
+            )
+        )
+    source = ExternalSource(
+        dataset="tta",
+        origin=config.origin,
+        original_root=config.root,
+        label_origin="manual",
+        segment_context=config.segments.context,
+        segment_merge_gap=config.segments.merge_gap,
+        max_height=config.max_height,
+        excluded={f"videos/{present[stem].name}": "no release JSON annotates it" for stem in sorted(unannotated)},
+    )
+    return videos, source
+

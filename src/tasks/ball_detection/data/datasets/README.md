@@ -1,6 +1,7 @@
-# Web・TrackNet・Meiji のボールデータ
+# 出自ごとのボールデータ
 
-`data/ball_detection/{web,tracknet,meiji}/` は、それぞれ独立して開ける dataset です。
+`data/ball_detection/<出自>/` は、それぞれ独立して開ける dataset です。出自は Web・TrackNet・Meiji と、
+外部公開データの TTA・TTHQ・Ball-YOLO（卓球・テニス）・LATTE-MV（卓球、擬似ラベル）です。
 clip、注釈、撮影時刻、split を事実として記録します。内容の識別子には SHA-256 の dataset digest を使います。
 Meiji は `recording_id` と `recording_kind`（`3cam` または `4cam`）で収録を選べます。
 設計の経緯は [#4439 の設計書](https://github.com/Motoki0705/tennis-lab/issues/4439#issuecomment-7649540300) を参照してください。
@@ -10,7 +11,7 @@ Meiji は `recording_id` と `recording_kind`（`3cam` または `4cam`）で収
 | パス | 内容 |
 |---|---|
 | `clips.jsonl` | camera-clip の安定 ID、収録・camera、保存／native 寸法 `[width,height]`、frame 数、正確な有理数の fps と time base、相対パス、元素材・元注釈の SHA-256 |
-| `splits.json` | `train`、`val`、`test` の clip ID 一覧。Web は YouTube 動画、TrackNet は game、Meiji 3cam は収録、4cam は同期 clip が分割単位 |
+| `splits.json` | `train`、`val`、`test` の clip ID 一覧。Web は YouTube 動画、TrackNet は game、Meiji 3cam は収録、4cam は同期 clip、外部4件は動画（LATTE-MV は試合）が分割単位 |
 | `shards/<key>.bin` | camera-clip 内の提示順に連結した JPEG |
 | `shards/<key>.npz` | little-endian int64 の `offset` と `length`。配列位置が 0 始まりの frame 番号。先頭 0、正の長さ、隙間なし、終端は shard のファイル長 |
 | `hashes.json` | 相対 POSIX パス順の `[path, byte_length, file_sha256]` とその一覧の digest |
@@ -19,6 +20,7 @@ Meiji は `recording_id` と `recording_kind`（`3cam` または `4cam`）で収
 |---|---|
 | Web | `annotations/<clip>.jsonl`。clip PTS、確認できた元動画の frame／PTS、注釈対象区間、レビュー、注記、境界、順序付きの球と元座標、遮蔽、補間の support |
 | TrackNet | `annotations/<game>/<clip>.csv`。配布 CSV のファイル名、visibility、座標、status と、保存画像に対応する点種、画像内座標、イベント。公称 fps を使い PTS は 0 始まりの連番。配布 CSV に記載された 0 と空欄は別の値 |
+| 外部4件 | `annotations/<clip>.jsonl`。配布物の値をそのまま保持する（TTA の visibility 符号と座標、TTHQ の球 flag・座標・イベント名、Ball-YOLO の補正後のラベル番号と全 box、LATTE-MV の visibility と座標）。`source.json` に配布元、原本の位置、手動注釈か擬似ラベルか、clip 化の規則、除外した配布ファイルと理由 |
 | Meiji | `recordings/<recording>/clips/<clip>/clip.json` に共有 frame 数、各 camera の元動画内の両端を含む frame 範囲、同期 offset と letterbox。各 `camN.jsonl` に点、遮蔽、申告 visibility／confidence、support、注記、元注釈の時刻。4cam の `events.json` は同期 clip 軸の採録イベント、除外、判定不能区間、ポイント判定を保持 |
 
 Web・TrackNet・Meiji 3cam の位置は保存画像の画素単位で、元素材の座標も別に保持します。
@@ -28,6 +30,21 @@ Meiji 4cam は CPU で MP4 を復号し、OpenCV の `INTER_AREA` で 1280×720 
 `pts` と `time_base` は MP4 の実時刻、`annotation_pts` と `annotation_time_seconds` は元注釈の値です。
 4cam の元注釈が PTS や秒を記録していなければ、その欄は `None` のままです。
 遮蔽の申告は `clip.rows` の `reported_occlusion` に残し、明示した遮蔽あり・なしだけを `occluded` の真偽値にします。
+
+外部4件の clip は、1球の記録がある frame どうしの間隔が `segment_merge_gap` 以下の区間です。前後に `segment_context`
+frame を加え、その部分は `is_target=false` です。frame `i` は元動画を提示順に復号した `source_frame_start + i`
+番目の frame で、`pts` と `time_base` は元動画の値です。画像は高さが `max_height` を超えるときだけ `INTER_AREA` で縮小し、
+JPEG Q90 で保存します。`xy_image` は元座標 `xy_native` に幅の比を掛けた位置です。clip には競技（`sport`）と
+元動画の相対パスを記録します。配布物の値から球への対応は [external.py](external.py) にまとめています。
+
+| 出自 | 球の記録 | 記録しない値 |
+|---|---|---|
+| TTA | `V1` 観測、`V2` 観測・遮蔽、`V3` 遮蔽推定、`V0` は位置なしの `unresolved` | |
+| TTHQ | flag 2 観測、1 遮蔽推定、0 は球なし。打球・バウンドは `event`、打球・バウンド・ネット・ラリー端・中継の切替は区間の区切り | 球の blur 端点と台の13点は原本の CSV に残す |
+| Ball-YOLO | box ごとに中心を観測点にする。複数 box の frame は全 box を `track_id=None` で残す | 遮蔽の申告なし（`occluded=None`） |
+| LATTE-MV | visibility 1 を観測点（擬似ラベル）にする | 遮蔽の申告なし。人・ラケット・台・3D 復元は原本に残す |
+
+外部4件には確認済みの空 frame がありません。球の記録がない frame は `annotated=false` です。
 
 ## 読込と検証
 
@@ -43,8 +60,8 @@ bgr = sample.image.read_bgr()  # uint8 (H, W, 3)
 print(dataset.digest, sample.pts * sample.time_base, sample.balls)
 ```
 
-3 出自とも `BallSample` を返します。`clip.rows` は元の出自に対応する型付き行、`clip.info` と `clip.events`
-は Meiji の同期情報・イベント文書です。`is_target` は注釈対象区間、`annotated` は注釈の処理状態、
+全出自とも `BallSample` を返します。`clip.rows` は元の出自に対応する型付き行、`clip.info` と `clip.events`
+は Meiji の同期情報・イベント文書、外部4件の `dataset.source` は `source.json` です。`is_target` は注釈対象区間、`annotated` は注釈の処理状態、
 `reviewed` は frame のレビュー申告です。空配列は球の記録がない frame、`None` は未記録の値、
 空文字は記録された空の注記です。位置未解決の球は `kind="unresolved"` として残ります。
 `sample.events` はイベント文書がないときに `None`、文書があり採録イベントがない frame では `()` です。

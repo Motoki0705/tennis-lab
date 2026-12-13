@@ -16,10 +16,25 @@ from src.tasks.base.annotation.contracts import (
     Identifier,
     PositiveInt,
     content_digest,
+    relative_path,
 )
 
-DatasetName = Literal["web", "tracknet", "meiji"]
-DATASETS: tuple[DatasetName, ...] = ("web", "tracknet", "meiji")
+DatasetName = Literal[
+    "web", "tracknet", "meiji", "tta", "tthq", "ball_yolo", "latte_mv"
+]
+ExternalName = Literal["tta", "tthq", "ball_yolo", "latte_mv"]
+EXTERNAL_DATASETS: tuple[ExternalName, ...] = ("tta", "tthq", "ball_yolo", "latte_mv")
+DATASETS: tuple[DatasetName, ...] = ("web", "tracknet", "meiji", *EXTERNAL_DATASETS)
+DATASET_LABELS: dict[DatasetName, str] = {
+    "web": "Web",
+    "tracknet": "TrackNet",
+    "meiji": "Meiji",
+    "tta": "TTA",
+    "tthq": "TTHQ",
+    "ball_yolo": "Ball-YOLO",
+    "latte_mv": "LATTE-MV",
+}
+Sport = Literal["table_tennis", "tennis"]
 Split = Literal["train", "val", "test"]
 SPLITS: tuple[Split, ...] = ("train", "val", "test")
 Coordinate = Annotated[tuple[float, float], Field(strict=False)]
@@ -107,7 +122,62 @@ class MeijiClip(Clip):
     track_scope: str | None
 
 
-ClipMetadata = WebClip | TrackNetClip | MeijiClip
+class LabelShift(Document):
+    """Labels ``first..last`` (inclusive) show the ball of decoded frame ``index + shift``."""
+
+    first: Index
+    last: Index
+    shift: int
+
+
+class ExternalClip(Clip):
+    """A stretch of one released video; frame ``i`` is decoded frame ``source_frame_start + i``."""
+
+    camera_id: None = None
+    sport: Sport
+    source_video: str
+    source_frame_start: Index
+
+
+class TtaClip(ExternalClip):
+    dataset: Literal["tta"]
+    sport: Literal["table_tennis"]
+    release_file: Literal["train.json", "test.json"]
+
+
+class TthqClip(ExternalClip):
+    dataset: Literal["tthq"]
+    sport: Literal["table_tennis"]
+    youtube_id: str = Field(pattern=r"^[A-Za-z0-9_-]{11}$")
+    cut_start_seconds: Index
+    # Decoded frame of the release video that the authors' cut frame 0 shows.
+    cut_first_frame: Index
+    events_sha256: Digest
+
+
+class BallYoloClip(ExternalClip):
+    dataset: Literal["ball_yolo"]
+    subset: Identifier
+    # A video split into parts continues one label numbering across them.
+    part: PositiveInt | None
+    part_frame_offset: Index
+    # The corrections of the whole video, recorded on each of its clips.
+    label_shifts: tuple[LabelShift, ...] = Field(strict=False)
+    dropped_labels: tuple[Annotated[tuple[Index, Index], Field(strict=False)], ...] = (
+        Field(strict=False)
+    )
+
+
+class LatteMvClip(ExternalClip):
+    dataset: Literal["latte_mv"]
+    sport: Literal["table_tennis"]
+    # The positions are the authors' automatic reconstruction, not human labels.
+    label_origin: Literal["pseudo"]
+    rally_id: Identifier
+
+
+ExternalClipMetadata = TtaClip | TthqClip | BallYoloClip | LatteMvClip
+ClipMetadata = WebClip | TrackNetClip | MeijiClip | ExternalClipMetadata
 CLIP_MODEL = TypeAdapter(Annotated[ClipMetadata, Field(discriminator="dataset")])
 
 
@@ -174,6 +244,18 @@ def validate_clip_paths(clip: ClipMetadata) -> set[str]:
                 f"{clip.clip_id}: invalid nominal timing or TrackNet dimensions"
             )
         expected = f"annotations/{parts[1]}/{parts[2]}.csv"
+    elif isinstance(clip, ExternalClip):
+        # ball_yolo/<subset>/<video>/..., otherwise <dataset>/<recording>/...
+        head = 2 if isinstance(clip, BallYoloClip) else 1
+        if (
+            len(parts) < head + 2
+            or parts[0] != clip.dataset
+            or parts[head] != clip.recording_id
+            or (isinstance(clip, BallYoloClip) and parts[1] != clip.subset)
+        ):
+            raise ValueError(f"{clip.clip_id}: invalid {clip.dataset} identity")
+        relative_path(clip.source_video)
+        expected = f"annotations/{'/'.join(parts[1:])}.jsonl"
     else:
         if (
             len(parts) != 4
@@ -308,4 +390,76 @@ class MeijiClipInfo(Document):
     cameras: tuple[Camera, ...] = Field(strict=False)
 
 
-FrameRecord = WebFrame | TrackNetFrame | MeijiFrame
+class ExternalFrame(Frame):
+    # Frames from the first to the last single-ball label of the clip.
+    is_target: bool
+
+
+TtaVisibility = Literal["V0", "V1", "V2", "V3"]
+
+
+class TtaFrame(ExternalFrame):
+    """``ball_pos`` entry of the release JSON; ``None`` where the frame has none."""
+
+    visibility: TtaVisibility | None
+    raw_x: float | None
+    raw_y: float | None
+
+
+class TthqFrame(ExternalFrame):
+    """Keypoint CSV ball columns and the event CSV names of this frame."""
+
+    # ``None``: no keypoint row. ``0``: a row whose ball is not annotated.
+    ball_flag: Literal[0, 1, 2] | None
+    raw_x: float | None
+    raw_y: float | None
+    source_events: tuple[str, ...] = Field(strict=False)
+    event: Event
+
+
+class YoloBox(Document):
+    class_id: Literal[0]
+    cx: Annotated[float, Field(ge=0, le=1)]
+    cy: Annotated[float, Field(ge=0, le=1)]
+    w: Annotated[float, Field(ge=0, le=1)]
+    h: Annotated[float, Field(ge=0, le=1)]
+
+
+class BallYoloFrame(ExternalFrame):
+    """Boxes of the label file whose number is ``label_index`` (after corrections)."""
+
+    label_index: Index | None
+    boxes: tuple[YoloBox, ...] = Field(strict=False)
+
+
+class LatteMvFrame(ExternalFrame):
+    """``<rally>_ball.csv`` row; invisible rows record ``(0, 0)``."""
+
+    visibility: Literal[0, 1]
+    raw_x: int
+    raw_y: int
+
+
+ExternalFrameRecord = TtaFrame | TthqFrame | BallYoloFrame | LatteMvFrame
+FrameRecord = WebFrame | TrackNetFrame | MeijiFrame | ExternalFrameRecord
+
+SOURCE_FILE = "source.json"
+
+
+class ExternalSource(Document):
+    """Release-level facts of an external dataset, kept beside its clips."""
+
+    dataset: ExternalName
+    origin: str = Field(min_length=1)
+    original_root: str
+    label_origin: Literal["manual", "pseudo"]
+    segment_context: Index
+    segment_merge_gap: PositiveInt
+    max_height: PositiveInt
+    # Release items that yield no clip, with the reason.
+    excluded: dict[str, str]
+
+    def model_post_init(self, __context: object) -> None:
+        relative_path(self.original_root)
+        if (self.label_origin == "pseudo") != (self.dataset == "latte_mv"):
+            raise ValueError("Only LATTE-MV positions are pseudo labels")
