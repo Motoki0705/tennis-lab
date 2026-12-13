@@ -120,3 +120,15 @@ def test_unreadable_listing_after_a_partial_failure_is_uncertain(registry: Any) 
 
     assert refused.value.reason == "assignment_uncertain"
     assert "write failed" in refused.value.detail
+
+
+def test_partial_failure_of_a_command_that_keeps_the_assignment_is_a_refusal(
+    registry: Any,
+) -> None:
+    registry.answers["summary"] = (2, {"reason": "display failed", "applied": EFFECTS})
+
+    with pytest.raises(registry.module.LeadError) as refused:
+        registry.module._registry("o/r", 5, "summary", "--text", "要約")
+
+    assert refused.value.reason == "assignment_refused"
+    assert refused.value.extra["registry"]["applied"] == EFFECTS

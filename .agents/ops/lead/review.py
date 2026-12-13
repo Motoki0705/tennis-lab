@@ -12,12 +12,9 @@ exclusive lock in the issue's records). A failed run leaves no
 from __future__ import annotations
 
 import argparse
-import fcntl
 import json
-import os
 import subprocess
-from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager
 from pathlib import Path
 from string import Template
 from typing import TYPE_CHECKING, Any
@@ -71,24 +68,19 @@ def _require_worktree(root: Path, head: str) -> None:
         )
 
 
-@contextmanager
-def _review_lock(records: Path) -> Iterator[None]:
+def _review_lock(records: Path) -> AbstractContextManager[None]:
     """Hold the issue's review lock for one round, or refuse at once."""
-    records.mkdir(parents=True, exist_ok=True, mode=0o700)
+    from .records import held
+
     path = records / LOCK_NAME
-    handle = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
-    try:
-        try:
-            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError as exc:
-            raise LeadError(
-                "review_in_progress",
-                f"another review of this issue holds {path}",
-                "実行中の tl lead review の終了を待ってから再実行する",
-            ) from exc
-        yield
-    finally:
-        os.close(handle)  # closing releases the lock
+    return held(
+        path,
+        LeadError(
+            "review_in_progress",
+            f"another review of this issue holds {path}",
+            "実行中の tl lead review の終了を待ってから再実行する",
+        ),
+    )
 
 
 def _runner_wait(timeout: float) -> float:
@@ -299,20 +291,26 @@ def comment_body(review: dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def public_problem(body: str, private: list[str]) -> str | None:
-    """The reason ``body`` must not be posted, or None (existing public checks)."""
+def public_comment(
+    body: str, *, roots: list[str], private: list[str], repo: str, commit: str
+) -> tuple[str | None, str | None]:
+    """The text that may be posted, or why none of it may (one of the two).
+
+    The existing publication guard makes paths under the checkout roots
+    repository-relative and masks other local paths and private values.
+    Credentials, session identifiers and unsafe URLs cannot be masked: they
+    withhold the whole text.
+    """
     from worker_logs.journal import PublicationError
     from worker_logs.safety import Guard
 
     if len(body) > COMMENT_LIMIT:
-        return f"comment exceeds {COMMENT_LIMIT} characters"
+        return None, f"comment exceeds {COMMENT_LIMIT} characters"
     try:
-        # Relative repository paths are expected in a review; private roots,
-        # credentials, session identifiers and unsafe URLs are not.
-        Guard(private).check(body, allow_local_paths=True)
+        clean = Guard(private, roots, repo=repo, commit=commit).sanitize(body)
     except PublicationError as exc:
-        return f"public check failed: {exc}"
-    return None
+        return None, f"public check failed: {exc}"
+    return clean.text, None
 
 
 def _runner_record(run_dir: Path) -> dict[str, Any] | None:
@@ -547,14 +545,13 @@ def _round(
     review_path = directory / "review.json"
     write_json(review_path, review)
 
-    body = comment_body(review)
-    private = [
-        str(root),
-        str(main_root(root)),
-        str(state_root()),
-        str(Path.home()),
-    ]
-    withheld = public_problem(body, private)
+    body, withheld = public_comment(
+        comment_body(review),
+        roots=[str(root), str(main_root(root))],
+        private=[str(state_root()), str(Path.home())],
+        repo=repo,
+        commit=head,
+    )
     output: dict[str, Any] = {
         "status": "reviewed",
         "verdict": review["verdict"],
@@ -566,7 +563,7 @@ def _round(
         "review_json": str(review_path),
         "selected": view["selected"],
     }
-    if withheld is not None:
+    if body is None:
         # The PR still gets the outcome: the verdict and counts, no reviewer text.
         body = reduced_comment(review)
         output["comment_reason"] = withheld
@@ -590,7 +587,7 @@ def _round(
         )
     else:
         output["next"] = (
-            "blocker を直して push するか、不同意の理由を書いたファイルを用意し、"
+            "blocker ごとに、直した内容か不同意の理由をファイルに書き（直した分は push する）、"
             f"tl lead review --issue {args.issue} --pr {args.pr} --response-file <F> で再レビューする"
         )
     if output["comment"] == "reduced":

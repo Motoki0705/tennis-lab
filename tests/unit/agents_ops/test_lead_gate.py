@@ -195,12 +195,36 @@ def test_comment_marks_round_and_head_and_neutralizes_reviewer_text(
     ):
         assert heading in body
     assert "**発生条件**: 条件" in body and "**失敗の現れ方**: 失敗" in body
-    assert review_module.public_problem(body, ["/private/worktree"]) is None
-    leaked = body + "\n/private/worktree/src/x.py を参照\n"
-    assert "public check failed" in review_module.public_problem(
-        leaked, ["/private/worktree"]
+
+
+def test_comment_text_is_made_public_or_withheld(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.syspath_prepend(str(OPS))
+    review_module = importlib.import_module("lead.review")
+
+    def public(body: str) -> tuple[str | None, str | None]:
+        result: tuple[str | None, str | None] = review_module.public_comment(
+            body,
+            roots=["/work/tree"],
+            private=["/secret/home"],
+            repo="o/r",
+            commit=HEAD,
+        )
+        return result
+
+    assert public("根拠: src/x.py:10\n") == ("根拠: src/x.py:10\n", None)
+    text, problem = public(
+        "/work/tree/src/x.py と /secret/home/.cache と /var/tmp/a.log\n"
     )
-    assert "exceeds" in review_module.public_problem("x" * 60001, [])
+    assert problem is None and text is not None
+    assert "./src/x.py" in text
+    assert "/work/tree" not in text and "/secret" not in text and "/var/tmp" not in text
+    # A credential cannot be masked: nothing of the text may be posted.
+    text, problem = public("password: hunter2\n")
+    assert text is None and problem is not None and "public check failed" in problem
+    text, problem = public("x" * 60001)
+    assert text is None and problem is not None and "exceeds" in problem
 
 
 @pytest.mark.parametrize(("round_number", "expected"), [(1, "B2"), (3, "R3-B2")])

@@ -7,12 +7,14 @@ the issue and its pull request are the shared record.
 
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import re
 import subprocess
 import tempfile
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -148,3 +150,18 @@ def repo_slug(cwd: Path) -> str:
             "repo_unknown", f"origin is not a GitHub-style owner/name remote: {url!r}"
         )
     return match["slug"]
+
+
+@contextmanager
+def held(path: Path, busy: LeadError) -> Iterator[None]:
+    """Hold the exclusive lock file ``path`` for the block, or raise ``busy`` at once."""
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    handle = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise busy from exc
+        yield
+    finally:
+        os.close(handle)  # closing releases the lock

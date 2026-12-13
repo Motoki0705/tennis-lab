@@ -254,7 +254,7 @@ def _next(facts: dict[str, Any]) -> str:
             return "現在の HEAD を tl lead review でレビューする"
         return (
             "現在の HEAD を tl lead review で再レビューする"
-            "（blocker に不同意なら --response-file に理由を書く）"
+            "（前回に blocker があれば、各 blocker への対応を --response-file に書く）"
         )
     if "no_needs_human" in failed:
         return "人間の判断を待つ（needs-human ラベル）"

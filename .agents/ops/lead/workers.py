@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import json
 import subprocess
+from contextlib import AbstractContextManager
 from pathlib import Path
 from typing import Any
 
@@ -119,10 +120,15 @@ def prepare_worktree(main: Path, tree: Path) -> None:
 
 
 def start_worker(args: argparse.Namespace) -> dict[str, Any]:
+    context = _context(args)
+    with _turn_lock(context, args):
+        return _start(args, context)
+
+
+def _start(args: argparse.Namespace, context: dict[str, Any]) -> dict[str, Any]:
     from . import records
     from .records import LeadError
 
-    context = _context(args)
     prompt = _prompt(args.prompt_file)
     place = (
         "read-only" if args.read_only else "in-place" if args.in_place else "isolated"
@@ -159,12 +165,18 @@ def start_worker(args: argparse.Namespace) -> dict[str, Any]:
 
 
 def send_worker(args: argparse.Namespace) -> dict[str, Any]:
+    context = _context(args)
+    with _turn_lock(context, args):
+        return _send(args, context)
+
+
+def _send(args: argparse.Namespace, context: dict[str, Any]) -> dict[str, Any]:
     from .records import LeadError
 
-    context = _context(args)
     prompt = _prompt(args.prompt_file)
     path = context["dir"] / "worker.json"
     worker = _load(path, args)
+    _require_same_branch(worker, args)
     if not _has_session(worker):
         raise LeadError(
             "no_session",
@@ -266,6 +278,39 @@ def list_workers(args: argparse.Namespace) -> dict[str, Any]:
 
 
 # --- worker records ------------------------------------------------------------
+
+
+def _turn_lock(
+    context: dict[str, Any], args: argparse.Namespace
+) -> AbstractContextManager[None]:
+    """One ``start``/``send`` of a worker at a time; a second one is refused."""
+    from .records import LeadError, held
+
+    return held(
+        Path(context["dir"]) / "turn.lock",
+        LeadError(
+            "worker_busy",
+            f"another start/send of worker {args.name!r} is running",
+            "実行中のターンの終了を待つ。止めるなら "
+            f"`tl lead worker stop --issue {args.issue} --name {args.name}`。",
+        ),
+    )
+
+
+def _require_same_branch(worker: dict[str, Any], args: argparse.Namespace) -> None:
+    """A worker in the lead's worktree continues only on the branch it began on."""
+    from .records import LeadError
+
+    if _place(worker) == "isolated":
+        return
+    current = _current_branch(Path(worker["worktree"]))
+    if current != worker["branch"]:
+        raise LeadError(
+            "worker_branch_changed",
+            f"worker {args.name!r} began on branch {worker['branch']}; "
+            f"the worktree is now on {current}",
+            f"{worker['branch']} に戻して再実行するか、別の --name で worker start する。",
+        )
 
 
 def _context(args: argparse.Namespace, *, named: bool = True) -> dict[str, Any]:

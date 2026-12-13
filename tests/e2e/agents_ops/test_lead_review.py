@@ -360,9 +360,31 @@ def test_failed_reviewer_leaves_no_review_record(lead: Lead, failure: str) -> No
     assert gate["ready"] is False and gate["review"] is None
 
 
-def test_private_path_in_review_posts_only_the_outcome(lead: Lead) -> None:
-    """Reviewer text that cannot be public never reaches the PR, the verdict does."""
-    lead.reviewer_returns({**APPROVE, "summary": f"{lead.repo}/feature.py を確認した"})
+def test_local_paths_in_review_are_made_public_before_posting(lead: Lead) -> None:
+    """Checkout paths become repository-relative, other local paths are masked."""
+    lead.reviewer_returns(
+        {
+            **APPROVE,
+            "summary": f"{lead.repo}/feature.py と /var/tmp/scratch.log を確認した",
+        }
+    )
+
+    result = lead.run("review", "--issue", "5", "--pr", "7")
+
+    assert result["comment"] == "posted"
+    (comment,) = lead.state()["comments"]
+    assert "./feature.py と [local path] を確認した" in comment["body"]
+    assert str(lead.repo) not in comment["body"]
+    saved = json.loads(Path(result["review_json"]).read_text(encoding="utf-8"))
+    # The local record keeps the reviewer's own text.
+    assert str(lead.repo) in saved["summary"]
+
+
+def test_secret_in_review_posts_only_the_outcome(lead: Lead) -> None:
+    """Text that cannot be made public never reaches the PR, the verdict does."""
+    lead.reviewer_returns(
+        {**APPROVE, "summary": "設定に password: hunter2 が残っている"}
+    )
 
     result = lead.run("review", "--issue", "5", "--pr", "7")
 
@@ -373,13 +395,11 @@ def test_private_path_in_review_posts_only_the_outcome(lead: Lead) -> None:
         f"<!-- lead-review:v1 round=1 head={result['head_sha']} -->"
     )
     assert "承認" in comment["body"] and "blocker 0 件" in comment["body"]
-    assert str(lead.repo) not in comment["body"]
-    assert "を確認した" not in comment["body"]
+    assert "hunter2" not in comment["body"]
     saved = json.loads(Path(result["review_json"]).read_text(encoding="utf-8"))
     assert saved["verdict"] == "approved" and saved["comment"] == "reduced"
     assert saved["comment_url"] == result["comment_url"]
-    # The full text stays in the local record.
-    assert str(lead.repo) in saved["summary"]
+    assert "hunter2" in saved["summary"]
 
 
 def test_claude_review_profile_runs_without_mcp_or_selection(

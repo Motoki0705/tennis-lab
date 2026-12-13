@@ -15,6 +15,8 @@ Contracts kept here:
   the created worktree.
 - An unreconciled previous turn makes ``send`` a refusal that says to ``stop``.
 - ``result`` / ``list`` read records and git only; they launch no agent.
+- One ``start``/``send`` of a worker runs at a time; a worker in the lead's
+  worktree does not continue after the lead switched branch.
 
 Layer: e2e through ``lead.cli.main`` in-process, so the one storage-tier step
 (``workers.prepare_worktree``) can be replaced; everything else is real (git,
@@ -27,6 +29,7 @@ per case, no sleeps, each case well under 5 s.
 from __future__ import annotations
 
 import contextlib
+import fcntl
 import importlib
 import io
 import json
@@ -325,3 +328,38 @@ def test_result_and_list_only_read_records(lead: Lead) -> None:
     assert stopped["status"] == "completed"
     assert stopped["stop"]["runner_alive"] is False
     assert len(lead.invocations()) == launched
+
+
+def test_second_turn_of_a_worker_is_refused_while_one_runs(lead: Lead) -> None:
+    """Two turns of one worker never run together (they share worker.json)."""
+    lock = lead.worker_dir("alpha") / "turn.lock"
+    lock.parent.mkdir(parents=True)
+    handle = os.open(lock, os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX)  # the turn that is still running
+
+        code, out = _start(lead)
+    finally:
+        os.close(handle)
+
+    assert (code, out["reason"]) == (2, "worker_busy")
+    assert lead.invocations() == []
+    assert not (lead.worker_dir("alpha") / "worker.json").exists()
+
+
+def test_in_place_worker_does_not_continue_on_another_branch(lead: Lead) -> None:
+    """The runner ties a session to its branch; say so before launching."""
+    code, _ = _start(lead, "--in-place")
+    assert code == 0
+    _git(lead.repo, "checkout", "-q", "-b", "other")
+    launched = len(lead.invocations())
+
+    code, out = lead.run(
+        "worker", "send", "--issue", "7", "--name", "alpha",
+        "--prompt-file", lead.prompt("more", "Continue.\n"),
+    )  # fmt: skip
+
+    assert (code, out["reason"]) == (2, "worker_branch_changed")
+    assert "main" in out["detail"] and "other" in out["detail"]
+    assert len(lead.invocations()) == launched
+    assert len(lead.worker("alpha")["turns"]) == 1

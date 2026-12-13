@@ -53,7 +53,12 @@ def _registry(repo: str, issue: int | None, *command: str) -> dict[str, Any]:
     if done.returncode != 0 and answer.get("parent_action_applied") is not True:
         detail = str(answer.get("reason") or answer.get("error") or answer)
         repair = answer.get("repair") if isinstance(answer.get("repair"), str) else None
-        if issue is not None and answer.get("applied") not in (None, "none"):
+        changes_assignment = command[0] in ("register", "handoff", "release")
+        if (
+            issue is not None
+            and changes_assignment
+            and answer.get("applied") not in (None, "none")
+        ):
             # The registry CLI failed after some of its effects were written. Ask
             # the registry what holds now instead of trusting the exit status.
             return _after_partial(repo, issue, command, answer, done.returncode, detail)

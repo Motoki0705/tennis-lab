@@ -10,6 +10,8 @@
 | 担当は適用されたが `applied_with_problems` が返った | 返ってきた項目（掲示板の名前、表示） | 担当はできている。`tl lead display sync` などで表示だけやり直す |
 | ワーカーが `failed` で返った | `turn_end_reason`、`final`、worktree の差分 | 途中までの差分が使えるなら自分で仕上げる。続けさせるなら `worker send` |
 | ワーカーが `usage_limit` で返った | Codex の利用枠 | Claude サブエージェントに切り替えるか、自分でやる。人間に知らせる |
+| ワーカーが `worker_busy` で拒否された | 同じ名前のワーカーの実行中のターン | 終わるのを待つ。止めるなら `worker stop`。同じワーカーのターンは同時に1つ |
+| ワーカーが `worker_branch_changed` で拒否された | 自分の worktree の今の branch | `--in-place`・`--read-only` のワーカーは始めた branch でだけ続く。branch を戻すか、別の名前で `worker start` |
 | ワーカーの `effective` が `selected` と違う | 指定した model・effort | 許可組（agents.conf）にある組を指定し直す。結果は使わない |
 | リードのセッションが落ちた・再開した | `tl lead status`、`tl lead worker list`、`tl lead board whoami` | 実行中だったワーカーは一緒に止まっている。`worker result` で最後の状態を見る。実行中のまま残っていれば `worker stop` してから `worker send` で続ける。同じ会話の再開なら担当はそのまま。新しい会話で引き取るなら、前のセッションが止まっていることを確かめて `tl lead handoff <N> --accept --recover --summary … --note-file …` |
 | レビューが失敗した（`review_failed`） | 返ってきた理由と run の場所 | 原因（HEAD のずれ、未コミットの変更や未追跡のファイル、枠切れ）を直して `tl lead review` をやり直す |
