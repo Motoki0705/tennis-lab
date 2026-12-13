@@ -82,7 +82,7 @@ def test_two_strategies_share_exact_inputs_but_not_progress_and_compare_usage_an
         context = read_document(layout, entry.context, BlankAnnotationContext)
         expected = read_document(layout, context.task_input, VideoAnnotationInput)
         annotation = VideoBallAnnotation(
-            schema_version="video_ball_annotation.v3",
+
             coordinate_system="native_pixels_top_left_endpoint",
             source=expected.source,
             target=expected.target,

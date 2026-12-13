@@ -1,4 +1,4 @@
-"""Normalized store batches must render and checkpoint at validation epoch end."""
+"""Normalized dataset batches must render and checkpoint at validation epoch end."""
 
 from pathlib import Path
 
@@ -10,7 +10,13 @@ from PIL import Image, ImageSequence
 from src.tasks.ball_detection.training.convnext_heatmap.runner import (
     BallDetectionTrainingRunner,
 )
-from tests.support.tasks.ball_detection.store import ball, frame, write_store_clip
+from tests.support.tasks.ball_detection.training_data import (
+    meiji,
+    point,
+    tracknet,
+    web,
+    web_frame,
+)
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[4]
 
@@ -21,13 +27,10 @@ def test_mixed_profile_renders_normalized_validation_and_saves_checkpoint(
     monkeypatch.delenv("TENNIS_REPRO_DIR", raising=False)
     monkeypatch.delenv("TENNIS_LAB_COLAB_PROGRESS_PATH", raising=False)
     monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
-    store = tmp_path / "data/ball_detection/fixture"
-    for source in ("tracknet", "meiji", "chat_annotation"):
-        for split in ("train", "val"):
-            write_store_clip(
-                store, f"{source}/{split}/clip", [frame(0, ball()), frame(1, ball())],
-                source=source, split=split,
-            )
+    root = tmp_path / "data"
+    tracknet(root, ["train","val"], ["observed"]*2)
+    meiji(root, ["train","val"], 2)
+    web(root, [(split, "clip", [web_frame(0,point()), web_frame(1,point())]) for split in ("train", "val")])
     with initialize_config_dir(
         config_dir=str(_PROJECT_ROOT / "src/tasks/ball_detection/configs"),
         version_base="1.3",
@@ -43,7 +46,7 @@ def test_mixed_profile_renders_normalized_validation_and_saves_checkpoint(
                 "run.output_dir=qualitative-smoke",
                 "run.init_weights=null",
                 "run.gpus=0",
-                "data.data_dir=ball_detection/fixture",
+                "data.datasets.2.clip_limit=null",
                 "data.image_size=[64,64]",
                 "data.heatmap_size=[16,16]",
                 "data.batch_size=3",
@@ -76,6 +79,9 @@ def test_mixed_profile_renders_normalized_validation_and_saves_checkpoint(
     checkpoints = log_dir / "checkpoints"
     assert len(list(checkpoints.glob("*.ckpt"))) == 2
     saved = torch.load(checkpoints / "last.ckpt", map_location="cpu", weights_only=False)
+    experiment = saved["BallDataModule"]["experiment"]
+    assert set(experiment["digests"]) == {"web", "tracknet", "meiji"}
+    assert experiment["seed"] == 42 and len(experiment["git_commit"]) == 40
     assert saved["global_step"] == 2
     assert saved["epoch"] == 0
     state = next(

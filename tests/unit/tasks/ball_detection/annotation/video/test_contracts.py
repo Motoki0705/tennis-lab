@@ -103,9 +103,9 @@ def test_invalid_state_position_and_provenance_are_rejected(
 @pytest.mark.parametrize(
     ("change", "message"),
     [
-        (lambda d: d.pop("schema_version"), "schema_version"),
-        (lambda d: d["target"].pop("target_semantics"), "target_semantics"),
-        (lambda d: d["target"].update(target_semantics="all_balls"), "active_ball"),
+        (lambda d: d.update(schema_version="retired"), "schema_version"),
+        (lambda d: d["target"].update(target_semantics="active_ball"), "target_semantics"),
+        (lambda d: d["target"].pop("track_id"), "track_id"),
         (
             lambda d: d.update(coordinate_system="x/width,y/height"),
             "native_pixels_top_left_endpoint",
@@ -136,7 +136,7 @@ def test_nested_unvalidated_edit_is_rejected(annotation: VideoBallAnnotation) ->
     invalid = annotation.frames[0].model_copy(update={"occlusion": "occluded"})
     with pytest.raises(ValueError, match="observed coordinates require not_occluded"):
         VideoBallAnnotation(
-            schema_version="video_ball_annotation.v3",
+
             coordinate_system="native_pixels_top_left_endpoint",
             source=annotation.source,
             target=annotation.target,

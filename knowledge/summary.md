@@ -129,4 +129,4 @@ runはpipelineのcheckpoint、固定split・metricのbenchmark、同一構造・
 | side | 現行のボール検出器での決定率と誤判定 |
 | 人物 | clip_000の全pipelineでの品質、ダブルスの実データ |
 | SLCS | v2 datasetの再生成、固定testと複数seed |
-| Event VLM | 混合SFT A1 67.03%/DB62.53%。#4018 GRPO思考Greedy A54.53%/B25.25%(A p@16 76.59%)。[RL pilot](nodes/event_vlm/000059-group-i4370-readiness-pilot.md) は4モデル全valを31.46hと推定。実施判断待ち。test未完 |
+| Event VLM | 混合SFT非思考 A1 67.03%/DB62.53%。#4018 GRPO思考Greedy A54.53%/B25.25%。[ep03思考5120 tok](nodes/event_vlm/000065-group-i4452-m2-ep03-rl-pre-5120.md) はA1 49.02%/DB29.12%、pilot打ち切り56.57→23.41%。RL後比較待ち。test未完 |

@@ -13,7 +13,7 @@ import torch
 from numpy.typing import NDArray
 from torch.utils.data import Dataset
 
-from src.tasks.ball_detection.configuration import validate_data
+from src.tasks.ball_detection.configuration import validate_data, validate_display_data
 from src.tasks.ball_detection.data.augmentation.spatial import (
     BallDetectionAugmentation,
     make_sample_rng,
@@ -55,7 +55,8 @@ class WindowFrames:
     source: str
     namespace: str
     camera: str
-    source_scale: float
+    source_scale: tuple[float, float]
+    endpoints: bool
     window_start: int
 
 
@@ -77,7 +78,7 @@ class BallDetectionDataset(Dataset[BallDetectionSample], ABC):
         self.config = config
         self.augmentation = augmentation
 
-        data_cfg = validate_data(config)
+        data_cfg = validate_display_data(config) if "preview" in config else validate_data(config)
         self.num_frames = int(config.model.num_frames)
         self.image_size = self._parse_size(data_cfg["image_size"], name="data.image_size")
         self.heatmap_size = self._parse_size(data_cfg["heatmap_size"], name="data.heatmap_size")
@@ -114,6 +115,13 @@ class BallDetectionDataset(Dataset[BallDetectionSample], ABC):
         image_h, image_w = self.image_size
         heatmap_h, heatmap_w = self.heatmap_size
         original_w, original_h = window.original_size
+        # 4cam maps first and last pixel centres. Keep legacy size ratios and
+        # multiplication order for the other recordings, including augmentation.
+        offset = int(window.endpoints)
+        src_w, src_h = original_w - offset, original_h - offset
+        dst_w, dst_h = image_w - offset, image_h - offset
+        if min(src_w, src_h, dst_w, dst_h) <= 0:
+            raise ValueError("Endpoint conversion requires at least two pixels per axis")
 
         frames_hwc: list[np.ndarray] = []
         coords_image: list[list[tuple[float, float]]] = []
@@ -131,7 +139,7 @@ class BallDetectionDataset(Dataset[BallDetectionSample], ABC):
                 )
             frames_hwc.append(self._to_model_rgb(frame.image_bgr))
             coords_image.append(
-                [(x * image_w / original_w, y * image_h / original_h) for x, y in frame.points]
+                [(x * dst_w / src_w, y * dst_h / src_h) for x, y in frame.points]
             )
             visibility.append([1.0] * len(frame.points))
 
@@ -151,6 +159,12 @@ class BallDetectionDataset(Dataset[BallDetectionSample], ABC):
             frames_hwc, coords_image, visibility, strict=True
         ):
             image_tensors.append(np.transpose(frame_hwc, (2, 0, 1)))
+            if window.endpoints and self.augmentation is not None:
+                # Affine transforms can move a centre just beyond the last pixel.
+                frame_visibility = [
+                    vis if 0 <= x <= dst_w and 0 <= y <= dst_h else 0.0
+                    for (x, y), vis in zip(frame_coords, frame_visibility, strict=True)
+                ]
             if frame_coords:
                 normalized_centers = [
                     self._to_normalized_xy(x_img=x, y_img=y, width=image_w, height=image_h)
@@ -167,7 +181,7 @@ class BallDetectionDataset(Dataset[BallDetectionSample], ABC):
                 heatmaps.append(np.zeros(self.heatmap_size, dtype=np.float32))
 
             original_points = [
-                (x * original_w / image_w, y * original_h / image_h) if vis > 0 else (0.0, 0.0)
+                (x * src_w / dst_w, y * src_h / dst_h) if vis > 0 else (0.0, 0.0)
                 for (x, y), vis in zip(frame_coords, frame_visibility, strict=True)
             ]
             padding = self.max_instances - len(original_points)
@@ -191,7 +205,8 @@ class BallDetectionDataset(Dataset[BallDetectionSample], ABC):
                 "observed": torch.tensor([frame.observed_xy is not None for frame in window.frames], dtype=torch.bool),
                 "frame_id": torch.tensor([frame.frame_id for frame in window.frames], dtype=torch.int64),
                 "window_start": torch.tensor(window.window_start, dtype=torch.int64),
-                "source_scale": torch.tensor(window.source_scale, dtype=torch.float32),
+                "source_scale": torch.tensor(window.source_scale[0], dtype=torch.float32),
+                "source_scale_y": torch.tensor(window.source_scale[1], dtype=torch.float32),
                 "namespace": window.namespace,
                 "camera": window.camera,
             },

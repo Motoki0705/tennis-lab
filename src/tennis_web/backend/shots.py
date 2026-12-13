@@ -16,6 +16,7 @@ from src.tennis_scene.analytics.player_observations.court_ends import (
 )
 from src.tennis_scene.analytics.shot_analysis import shot_trajectory_record
 from src.tennis_scene.analytics.shot_outcomes import (
+    GEOMETRY_OUTCOME_CONFLICT,
     practical_landing,
     practical_shot_outcome,
     practical_zone,
@@ -336,6 +337,8 @@ def _contact_position(
 def _landing_position(
     shot: Contact, sign: int, adopted: Contact | None = None, reading: StatisticsReading | None = None,
 ) -> tuple[LandingPosition | None, str | None]:
+    if shot.disputed_landing:
+        return None, GEOMETRY_OUTCOME_CONFLICT
     geometry = shot.geometry
     if geometry is None:
         return None, "shot_geometry_missing"

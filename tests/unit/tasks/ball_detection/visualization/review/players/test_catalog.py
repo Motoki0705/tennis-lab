@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -10,13 +9,7 @@ import pytest
 
 from src.tasks.ball_detection.data.datasets.reader import BallDataset
 from src.tasks.ball_detection.visualization.inference.service import DetectionService
-from src.tasks.ball_detection.visualization.review.datasets import SceneRef
 from src.tasks.ball_detection.visualization.review.players import PlayerCatalog
-from src.tasks.player_detection.annotation.pose.dataset import POSE_SCHEMA
-from src.tasks.player_detection.annotation.pose.images import (
-    clip_identity,
-    dataset_binding,
-)
 from src.tasks.player_detection.annotation.pose.observations import raw_directory
 from src.tasks.player_detection.annotation.pose.storage import (
     digest,
@@ -24,136 +17,16 @@ from src.tasks.player_detection.annotation.pose.storage import (
     write_npz,
 )
 from tests.support.tasks.player_detection.pose_images import web_images
+from tests.support.tasks.player_detection.pose_review import write_review_poses
 
 
 @pytest.fixture
 def assets(tmp_path: Path) -> dict[str, Any]:
     data = tmp_path / "data"
+    poses = write_review_poses(data)
     snapshot = data / "ball_detection/web"
-    keys = ("approved", "held", "waiting", "unbuilt", "skipped", "boxes")
-    images = web_images(snapshot, keys, count=6)
-    public = web_images(tmp_path / "appended", ("new", *keys), count=6)
-    poses = data / "player_detection/poses-web"
-    entries = []
-    for clip in images.clips:
-        camera = images.read_clip(clip.clip_id)
-        name = clip.clip_id.rsplit("__", 1)[1]
-        entry: dict[str, Any] = {
-            **clip_identity(camera),
-            "pose_status": {
-                "approved": "approved",
-                "held": "needs_review",
-                "waiting": "review_pending",
-                "skipped": "skipped",
-                "boxes": "approved",
-                "unbuilt": "tracking_pending",
-            }[name],
-        }
-        if name in {"approved", "held", "waiting", "boxes"}:
-            root = raw_directory(poses, clip.clip_id)
-            raw = dict(
-                track_ids=np.array([7, 19]),
-                frame_index=np.arange(6, dtype=np.int32),
-                pts=np.arange(6, dtype=np.int64),
-                boxes=np.tile([1.0, 2.0, 20.0, 30.0], (2, 6, 1)).astype(np.float32),
-                keypoints=np.full((2, 6, 17, 3), 1.7, dtype=np.float32),
-                detection_rows=np.tile(np.arange(6), (2, 1)),
-            )
-            raw["detection_rows"][0, 2] = -1
-            raw["detection_rows"][1] += 6
-            # Even a nonzero interpolated box/pose must not become an observation.
-            write_npz(
-                root / "tracks.npz",
-                **{k: v for k, v in raw.items() if k != "keypoints" or name != "boxes"},
-            )
-            write_json(
-                root / "input.json",
-                {
-                    "clip_id": clip.clip_id,
-                    "shard_sha256": camera.shard_sha256,
-                },
-            )
-            write_json(
-                root / "generation.json",
-                {
-                    "status": "complete",
-                    "clip_id": clip.clip_id,
-                    "frame_count": 6,
-                    "raw_tracks": 2,
-                    "files": {
-                        name: digest(root / name)
-                        for name in ("tracks.npz", "input.json")
-                    },
-                },
-            )
-            entry.update(
-                generation_sha256=digest(root / "generation.json"),
-                raw_tracks_sha256=digest(root / "tracks.npz"),
-                raw_kind="boxes" if name == "boxes" else "keypoints",
-            )
-            if name in {"approved", "boxes"}:
-                stem = "a" if name == "approved" else "b"
-                observed = raw["detection_rows"][:1].T >= 0
-                pose = dict(
-                    frame_index=raw["frame_index"],
-                    pts=raw["pts"],
-                    player_ids=np.array(["player_1"]),
-                    boxes_xyxy=raw["boxes"][:1].transpose(1, 0, 2).copy(),
-                    keypoints=raw["keypoints"][:1].transpose(1, 0, 2, 3).copy(),
-                    observed=observed,
-                    raw_track_ids=np.where(observed, 7, -1),
-                    detection_rows=raw["detection_rows"][:1].T,
-                )
-                pose["boxes_xyxy"][~observed] = 0
-                pose["keypoints"][~observed] = 0
-                write_npz(poses / "clips" / f"{stem}.npz", **pose)
-                raw_hash = digest(root / "tracks.npz")
-                write_json(
-                    poses / "reviews" / f"{stem}.json",
-                    {
-                        "status": "approved",
-                        "clip_id": clip.clip_id,
-                        "raw_tracks_sha256": raw_hash,
-                        "notes": "",
-                        "reviewed_sheets": ["frames-000000-000006.jpg"],
-                        "segments": [
-                            dict(
-                                raw_track_id=t,
-                                start_frame=0,
-                                stop_frame=6,
-                                role=role,
-                                player_id=player,
-                                evidence_frames=[0],
-                                reason="fixture",
-                            )
-                            for t, role, player in [
-                                (7, "player", "player_1"),
-                                (19, "non_player", None),
-                            ]
-                        ],
-                    },
-                )
-                sheet = root / "evidence/frames-000000-000006.jpg"
-                sheet.parent.mkdir()
-                sheet.write_bytes(b"fixture sheet")
-                entry.update(
-                    review_sheets={sheet.name: digest(sheet)},
-                    file=f"clips/{stem}.npz",
-                    sha256=digest(poses / f"clips/{stem}.npz"),
-                    review_file=f"reviews/{stem}.json",
-                    review_sha256=digest(poses / f"reviews/{stem}.json"),
-                    raw_tracks_sha256=raw_hash,
-                )
-        entries.append(entry)
-    write_json(
-        poses / "manifest.json",
-        {
-            "schema": POSE_SCHEMA,
-            "coordinate_system": "stored_jpeg_pixels",
-            "ball_dataset": dataset_binding(images),
-            "clips": entries,
-        },
-    )
+    keys = ("new", "approved", "held", "waiting", "unbuilt", "skipped", "boxes")
+    public = web_images(tmp_path / "appended", keys, count=6)
     catalog = PlayerCatalog(data, tmp_path)
     return dict(
         catalog=catalog,
@@ -235,25 +108,17 @@ def test_status_filter_and_raw_api_use_stable_clip_id(assets: dict[str, Any]) ->
     from src.tasks.base.visualization.detection.web import create_detection_app
 
     service = DetectionService(assets["root"])
-    # The ball review owns scene discovery. Exercise its HTTP filter/preview with
-    # the source reader that it supplies at the player boundary.
-    refs = [
-        SceneRef("web", meta.clip_id, meta.clip_id, 6, meta.clip_id)
-        for meta in assets["public"].clips
-    ]
-    assets["public"].clip_by_id = lambda key: assets["public"].read_clip(key).metadata
-    service.dataset_catalog = SimpleNamespace(
-        spec=lambda name: SimpleNamespace(id=name),
-        refs=lambda _: refs,
-        review=lambda _: SimpleNamespace(summary=lambda clip: {}),
-        store=lambda _: assets["public"],
-        scene_ref=lambda _, key: next(ref for ref in refs if ref.clip_id == key),
-    )
     client = TestClient(
         create_detection_app(
             service, task="ball_detection", mode="review", service_config={}
         )
     )
+    catalog = client.get("/api/catalog")
+    assert catalog.status_code == 200
+    assert [
+        (item["id"], item["ball_dataset"])
+        for item in catalog.json()["player_datasets"] if item["available"]
+    ] == [(assets["identity"], "web")]
     result = client.get(
         "/api/scenes",
         params={
@@ -266,17 +131,24 @@ def test_status_filter_and_raw_api_use_stable_clip_id(assets: dict[str, Any]) ->
     assert [i["id"] for i in result.json()["items"]] == [
         "web::chat_annotation/video__held"
     ]
-    result = client.get(
-        "/api/players",
-        params={
-            "scene": "web::chat_annotation/video__held",
-            "dataset": assets["identity"],
-            "mode": "raw",
-            "count": 6,
-        },
-    )
-    assert result.status_code == 200
-    assert result.json()["items"][0]["people"][0]["id"] == "raw_7"
+    for clip, mode, expected_id in (
+        ("held", "raw", "raw_7"),
+        ("approved", "reviewed", "player_1"),
+    ):
+        result = client.get(
+            "/api/players",
+            params={
+                "scene": f"web::chat_annotation/video__{clip}",
+                "dataset": assets["identity"],
+                "mode": mode,
+                "count": 6,
+            },
+        )
+        assert result.status_code == 200
+        items = result.json()["items"]
+        assert len(items) == 6
+        assert items[0]["people"][0]["id"] == expected_id
+        assert all(person["id"] != expected_id for person in items[2]["people"])
     assert (
         client.get(
             "/api/players",

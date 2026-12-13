@@ -22,16 +22,16 @@ import torch
 from omegaconf import DictConfig, OmegaConf
 
 from src.tasks.ball_detection import configuration as _configuration  # noqa: F401
-from src.tasks.ball_detection.configuration import BallRuntimePaths
-from src.tasks.ball_detection.data import build_ball_detection_datamodule
+from src.tasks.ball_detection.configuration import (
+    BallRuntimePaths,
+    require_external_outputs,
+)
 from src.tasks.ball_detection.data.augmentation.spatial import (
     BallDetectionAugmentation,
     denormalize_tensor_images_imagenet,
 )
-from src.tasks.ball_detection.data.store import split_names
-from src.tasks.ball_detection.data.store_datamodule import BallStoreDataModule
-from src.tasks.ball_detection.data.store_dataset import BallStoreDataset
 from src.tasks.ball_detection.data.types import BallDetectionSample
+from src.tasks.ball_detection.visualization.preview.dataset import PreviewDataset
 from src.tasks.base.visualization.preview import resolve_sample_indices
 from src.utils.hydra import hydra_main
 from src.utils.io import save_json
@@ -48,19 +48,15 @@ def main(cfg: DictConfig) -> int:  # pragma: no cover - CLI entry point
     output_dir = BallRuntimePaths.from_config(cfg).output(str(cfg.preview.output_dir))
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    (split_name,) = split_names([str(cfg.preview.split)])
-    datamodule = build_ball_detection_datamodule(cfg)
-    if not isinstance(datamodule, BallStoreDataModule):
-        raise TypeError("Augmentation previews require data.source=store.")
-    base_dataset = datamodule.create_dataset(split_name, augmentation=None)
+    base_dataset = PreviewDataset(cfg)
     augmented_cfg = _build_augmented_config(cfg)
     augmentation_container = OmegaConf.to_container(
         augmented_cfg.data.augmentation, resolve=True
     )
     if not isinstance(augmentation_container, dict):
         raise TypeError("data.augmentation must resolve to a mapping.")
-    augmented_dataset = datamodule.create_dataset(
-        split_name,
+    augmented_dataset = PreviewDataset(
+        cfg,
         augmentation=BallDetectionAugmentation(
             cast(dict[str, Any], augmentation_container)
         ),
@@ -80,11 +76,14 @@ def main(cfg: DictConfig) -> int:  # pragma: no cover - CLI entry point
             base_sample=base_sample,
             augmented_sample=augmented_sample,
             frame_names=frame_names,
+            endpoints=base_dataset.endpoints(sample_index),
             cfg=cfg,
         )
 
         file_stem = f"{sample_index:06d}_{base_sample['window_id']}".replace("/", "_").replace(":", "_start")
         image_path = output_dir / f"{file_stem}.png"
+        metadata_path = output_dir / f"{file_stem}.json"
+        require_external_outputs([base_dataset.dataset.root], image_path, metadata_path)
         cv2.imwrite(str(image_path), cv2.cvtColor(sheet, cv2.COLOR_RGB2BGR))
 
         metadata = {
@@ -92,9 +91,9 @@ def main(cfg: DictConfig) -> int:  # pragma: no cover - CLI entry point
             "window_id": base_sample["window_id"],
             "frame_names": frame_names,
             "output_image": str(image_path),
-            "split": split_name,
+            "split": cfg.preview.split,
+            "dataset_digest": base_dataset.dataset.digest,
         }
-        metadata_path = output_dir / f"{file_stem}.json"
         save_json(metadata, metadata_path)
         manifest.append(metadata)
 
@@ -138,6 +137,7 @@ def _render_contact_sheet(
     base_sample: BallDetectionSample,
     augmented_sample: BallDetectionSample,
     frame_names: list[str],
+    endpoints: bool,
     cfg: DictConfig,
 ) -> np.ndarray:
     """Render a two-row contact sheet for one sample window."""
@@ -156,6 +156,7 @@ def _render_contact_sheet(
         coords=base_coords,
         visibility=base_visibility,
         original_size=original_size,
+        endpoints=endpoints,
         radius=int(draw_cfg.radius),
         thickness=int(draw_cfg.thickness),
     )
@@ -164,6 +165,7 @@ def _render_contact_sheet(
         coords=augmented_coords,
         visibility=augmented_visibility,
         original_size=original_size,
+        endpoints=endpoints,
         radius=int(draw_cfg.radius),
         thickness=int(draw_cfg.thickness),
     )
@@ -243,11 +245,13 @@ def _annotate_frames(
     coords: np.ndarray,
     visibility: np.ndarray,
     original_size: tuple[int, int],
+    endpoints: bool,
     radius: int,
     thickness: int,
 ) -> list[np.ndarray]:
     """Overlay ball positions on frames using the sample metadata."""
     original_width, original_height = original_size
+    offset = int(endpoints)
     annotated: list[np.ndarray] = []
     for frame, frame_coords, frame_visibility in zip(
         frames,
@@ -260,8 +264,8 @@ def _annotate_frames(
         for coord, visible in zip(frame_coords, frame_visibility, strict=True):
             if float(visible) <= 0.0:
                 continue
-            x_pos = int(round(float(coord[0]) * frame_width / max(original_width, 1)))
-            y_pos = int(round(float(coord[1]) * frame_height / max(original_height, 1)))
+            x_pos = round(float(coord[0]) * (frame_width - offset) / (original_width - offset))
+            y_pos = round(float(coord[1]) * (frame_height - offset) / (original_height - offset))
             cv2.circle(
                 overlay,
                 center=(x_pos, y_pos),
@@ -344,8 +348,7 @@ def _put_label(
     )
 
 
-def _frame_names(dataset: BallStoreDataset, sample_index: int) -> list[str]:
+def _frame_names(dataset: PreviewDataset, sample_index: int) -> list[str]:
     """``<clip_id>:<frame>`` of every frame of one window."""
-    window = dataset.windows[sample_index]
-    clip = dataset.store.clips[window.clip]
-    return [f"{clip.clip_id}:{window.start + offset}" for offset in range(dataset.num_frames)]
+    key, start = dataset.window(sample_index)
+    return [f"{key}:{start + offset}" for offset in range(dataset.num_frames)]

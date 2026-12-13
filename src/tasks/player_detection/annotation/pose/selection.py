@@ -6,8 +6,8 @@ from typing import Any
 
 from src.tasks.ball_detection.data.datasets.reader import BallDataset, CameraClip
 
-from .dataset import POSE_SCHEMA
 from .images import clip_identity, dataset_binding
+from .reader import POSE_SCHEMA
 from .storage import digest, read_json, write_json
 
 

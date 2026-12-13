@@ -11,18 +11,17 @@ import torch
 from pytorch_lightning.callbacks import ModelCheckpoint
 from torch.utils.data import DataLoader
 
-from src.tasks.ball_detection.data.store_datamodule import BallStoreDataModule
+from src.tasks.ball_detection.data.datamodule import BallDataModule
 from src.tasks.ball_detection.training.convnext_heatmap.module import (
     BallDetectionLightningModule,
 )
 from src.tasks.ball_detection.training.convnext_heatmap.runner import (
     BallDetectionTrainingRunner,
 )
-from tests.support.tasks.ball_detection.store import (
-    ball,
-    frame,
-    store_config,
-    write_store_clip,
+from tests.support.tasks.ball_detection.training_data import (
+    meiji,
+    tracknet,
+    training_config,
 )
 
 
@@ -41,15 +40,13 @@ class NativeGrid(torch.nn.Module):
 def test_native_grid_metric_is_logged_each_epoch(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    config = store_config(tmp_path)
+    config = training_config(tmp_path, names=("tracknet","meiji"))
     config.model.dims = [2, 4, 8, 16]
     config.model.depth = 1
     config.data.heatmap_size = [2, 2]
-    for source in ("meiji", "tracknet"):
-        write_store_clip(tmp_path / "ball_detection/test-v1", f"{source}/val/clip",
-                         [frame(0, ball(xy=(16, 24))), frame(1, ball(xy=(16, 24)))],
-                         source=source, split="val")
-    data = BallStoreDataModule(config)
+    tracknet(tmp_path, ["val"], ["observed"]*2, xy=(16,24))
+    meiji(tmp_path, ["val"], 2, xy=(16.,24.))
+    data = BallDataModule(config)
     data.setup("validate")
     assert data.val_dataset is not None
     inputs = next(iter(DataLoader(data.val_dataset, batch_size=2)))
@@ -80,7 +77,7 @@ def test_epoch_checkpoints_survive_worsening_metric_and_callback_resume(
 ) -> None:
     monkeypatch.delenv("TENNIS_REPRO_DIR", raising=False)
     monkeypatch.delenv("TENNIS_LAB_COLAB_PROGRESS_PATH", raising=False)
-    config = store_config(tmp_path)
+    config = training_config(tmp_path)
     config.paths.output_root = str(tmp_path / "outputs")
     config.run.output_dir = "retention"
     config.training.qualitative_logging.enabled = False

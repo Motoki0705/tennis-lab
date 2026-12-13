@@ -1,0 +1,3 @@
+dataset: meiji
+root: tennis_multiview/matches/match_001
+workers: 4

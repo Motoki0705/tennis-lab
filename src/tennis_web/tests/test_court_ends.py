@@ -14,6 +14,7 @@ from src.tennis_scene.analytics.player_observations.court_ends import (
     read_c16_court_ends,
 )
 from src.tennis_scene.analytics.statistics_attribution import Attribution, Row, Tables
+from src.tennis_scene.analytics.statistics_confirmation import ConfirmationRoute
 from src.tennis_scene.analytics.statistics_inputs import Contact
 from src.tennis_scene.analytics.statistics_outcomes import ShotFacts
 from src.tennis_web.backend.app import create_app
@@ -200,6 +201,16 @@ def test_sequence_end_requires_agreement_between_persisted_facts() -> None:
         None,
         "conflicting_team_ends",
     )
+
+
+def test_opponent_reply_does_not_label_the_disputed_geometry_position() -> None:
+    view = ShotFacts(event={"id": 1}, attribution=Attribution(), role="return", immediate="legal",
+                     immediate_route=ConfirmationRoute.ESTIMATED_REPLY)
+    geometry = {"landing_source_kind": "observed", "landing_result": "out_long",
+                "first_bounce_x_m": 1.0, "first_bounce_y_m": 12.4}
+    shot = Contact(views=(view,), point_id=1, point_reason=None, geometry=geometry)
+    assert _landing_position(shot, -1) == (None, "geometry_conflicts_with_shot_outcome")
+    assert geometry["landing_result"] == "out_long"
 
 
 def test_measured_landing_with_no_adjudication_stays_unknown() -> None:

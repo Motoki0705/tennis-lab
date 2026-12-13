@@ -11,6 +11,7 @@ from typing import Any
 import torch
 
 from src.tasks.ball_detection.checkpoints.temporal import json_bytes, save_json
+from src.tasks.ball_detection.configuration import require_external_outputs
 from src.tasks.ball_detection.data.windows.all_frames import EDGE_BINS, LABEL_KINDS
 from src.tasks.ball_detection.data.windows.dataset import FrozenBallWindowDataset
 from src.tasks.ball_detection.evaluation.temporal_metrics import (
@@ -68,6 +69,8 @@ def evaluate_temporal_coordinates(
     dataset = FrozenBallWindowDataset(
         manifest, split=split, jpeg_decoder=runtime.jpeg_decoder
     )
+    if output is not None:
+        require_external_outputs(dataset.inputs.roots.values(), output, output.with_suffix(".frames.jsonl"))
     if (
         dataset.manifest["mode"] != "evaluation"
         or dataset.window_length != model.config.frames
@@ -96,22 +99,13 @@ def evaluate_temporal_coordinates(
                 dim=-1
             )
             clip_id = batch["clip_id"][0]
-            clip = dataset.store.clip_by_id(clip_id)
+            clip = dataset.inputs.clips[clip_id]
             for offset in (
                 torch.nonzero(batch["owner_mask"][0], as_tuple=False).flatten().tolist()
             ):
                 frame = int(batch["frame_indices"][0, offset])
                 kind = LABEL_KINDS[int(batch["label_kind"][0, offset])]
-                row = dataset.store.row_of(clip, frame)
-                natural = (
-                    bool(
-                        dataset.store.instances["occluded"][
-                            dataset.store.frames["inst_start"][row]
-                        ]
-                    )
-                    if kind == "observed"
-                    else None
-                )
+                natural = dataset.targets[clip_id].occlusion[frame] if kind == "observed" else None
                 records.append(
                     dict(
                         clip_id=clip_id,
@@ -120,7 +114,7 @@ def evaluate_temporal_coordinates(
                         native_fps=batch["native_fps"][0],
                         kind=kind,
                         source=clip.source,
-                        source_group=f"{clip.source}/{clip.group_id}",
+                        source_group=f"{clip.source}/{clip.metadata.recording_id}",
                         natural_occlusion=natural,
                         pred_uv=uv[0, offset].tolist(),
                         error_px=float(errors[0, offset])
@@ -176,7 +170,7 @@ def evaluate_temporal_coordinates(
         split=split,
         artifact_sha256=artifact_sha256,
         manifest_sha256=dual_sha256(manifest),
-        snapshot=dataset.manifest["ball_store"],
+        snapshot=dataset.manifest["inputs"],
         model_config=asdict(model.config),
         model_kind="mdd_multiscale_query" if type(model.config) is MDDMultiScaleQueryConfig else "mdd_mhc_query" if type(model.config) is MDDMHCQueryConfig else "mdd_temporal_query",
         runtime=asdict(runtime),

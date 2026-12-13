@@ -10,14 +10,14 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 import pytest
 import torch
 from omegaconf import DictConfig, OmegaConf
 
 from src.tasks.ball_detection.model_io.factory import build_ball_detection_pair
-from tests.support.tasks.ball_detection.store import ball, frame, write_store_clip
+from tests.support.tasks.ball_detection.web import ball, frame, write_web_clip
 
 # A tiny spatial size keeps the real convolution model fast on CPU.
 TINY_IMAGE_SIZE = (64, 128)
@@ -31,8 +31,8 @@ def write_clip(
     size: tuple[int, int] = (64, 48),
 ) -> Path:
     """Write a clip into a ball store; rows are synthetic fixture annotations."""
-    directory = clip_dir.parents[2]
-    clip_id = '/'.join(clip_dir.parts[-3:])
+    directory = clip_dir.parents[1]
+    clip_id = f"chat_annotation/{clip_dir.parent.name}__{clip_dir.name}"
     labels = []
     for index in range(frames):
         frame_rows = [row for row in rows if row['file name'] == f'{index:04d}.jpg']
@@ -46,7 +46,7 @@ def write_clip(
                 str(row.get('instance id') or 'b001'),
             ))
         labels.append(frame(index, *instances, annotated=bool(frame_rows)))
-    return cast(Path, write_store_clip(directory, clip_id, labels, size=size))
+    return write_web_clip(directory, clip_id, labels, size=size)
 
 
 @pytest.fixture

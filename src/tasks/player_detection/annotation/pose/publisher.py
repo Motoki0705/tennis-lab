@@ -211,75 +211,64 @@ class PosePublisher:
         return reference
 
 
-class PublishedPoseStore:
-    """Receipt-bound reader. It never treats a pending result as an empty pose."""
-
-    def __init__(self, layout: AnnotationLayout, receipt_ref: ArtifactRef) -> None:
-        self.layout = layout
-        self.receipt_ref = receipt_ref
-        self.receipt = read_document(layout, receipt_ref, PublicationReceipt)
-        if (self.receipt.task, self.receipt.product) != ("player", "pose"):
-            raise ValueError("Pose reader requires a player/pose publication receipt")
-        self.snapshot = read_document(layout, self.receipt.snapshot, PoseSnapshot)
-        request = read_document(layout, self.snapshot.request, PosePublicationRequest)
+def validate_pose_receipt(
+    layout: AnnotationLayout, receipt_ref: ArtifactRef
+) -> PoseSnapshot:
+    """Validate the annotation plan and its result references before using them."""
+    receipt = read_document(layout, receipt_ref, PublicationReceipt)
+    if (receipt.task, receipt.product) != ("player", "pose"):
+        raise ValueError("Pose publication requires a player/pose publication receipt")
+    snapshot: PoseSnapshot = read_document(layout, receipt.snapshot, PoseSnapshot)
+    request = read_document(layout, snapshot.request, PosePublicationRequest)
+    if (
+        receipt.request_id != request.sha256
+        or request.web_dataset != snapshot.web_dataset
+    ):
+        raise ValueError("Pose publication receipt and snapshot differ")
+    validate_pose_snapshot(layout, snapshot)
+    plan = load_plan(verify_reference(layout, request.plan))
+    task = next(t for t in plan.tasks if t.task == "player")
+    product = next(p for p in task.products if p.product == "pose")
+    if (
+        plan.phase != "production"
+        or plan.annotation_root != str(layout.root)
+        or (product.dataset_task, product.component)
+        != ("player_detection", "player_pose")
+        or receipt.snapshot.path
+        != f"player_detection/{product.dataset_version}/player_pose/snapshot.json"
+    ):
+        raise ValueError("Pose publication receipt differs from its planned location")
+    base = (
+        read_document(layout, product.base_snapshot, PoseSnapshot)
+        if product.base_snapshot
+        else None
+    )
+    if base is not None:
+        validate_pose_snapshot(layout, base)
+    results = {c.clip_id: c.result for c in base.clips} if base else {}
+    added, adoptions = [], []
+    for reference in request.results:
+        result, _ = validate_result(layout, reference)
+        inputs, _, _ = load_final(layout, result.final_review)
         if (
-            self.receipt.request_id != request.sha256
-            or request.web_dataset != self.snapshot.web_dataset
+            result.identity.clip_id in results
+            or inputs.context.plan != request.plan
+            or result.policy != product.generation_policy
         ):
-            raise ValueError("Pose publication receipt and snapshot differ")
-        validate_pose_snapshot(layout, self.snapshot)
-        plan = load_plan(verify_reference(layout, request.plan))
-        task = next(t for t in plan.tasks if t.task == "player")
-        product = next(p for p in task.products if p.product == "pose")
-        if (
-            plan.phase != "production"
-            or plan.annotation_root != str(layout.root)
-            or (product.dataset_task, product.component)
-            != ("player_detection", "player_pose")
-            or self.receipt.snapshot.path
-            != f"player_detection/{product.dataset_version}/player_pose/snapshot.json"
-        ):
-            raise ValueError(
-                "Pose publication receipt differs from its planned location"
-            )
-        base = (
-            read_document(layout, product.base_snapshot, PoseSnapshot)
-            if product.base_snapshot
-            else None
-        )
-        if base is not None:
-            validate_pose_snapshot(layout, base)
-        results = {c.clip_id: c.result for c in base.clips} if base else {}
-        added, adoptions = [], []
-        for reference in request.results:
-            result, _ = validate_result(layout, reference)
-            inputs, _, _ = load_final(layout, result.final_review)
-            if (
-                result.identity.clip_id in results
-                or inputs.context.plan != request.plan
-                or result.policy != product.generation_policy
-            ):
-                raise ValueError("Pose publication receipt has a different result/plan")
-            results[result.identity.clip_id] = reference
-            added.append(result.identity.clip_id)
-            adoptions.append(inputs.binding.bbox_review)
-        if (
-            self.receipt.base_snapshot,
-            self.receipt.added_clips,
-            self.receipt.reused_clips,
-            self.receipt.adoptions,
-        ) != (
-            product.base_snapshot,
-            tuple(added),
-            tuple(c.clip_id for c in base.clips) if base else (),
-            tuple(adoptions),
-        ) or results != {c.clip_id: c.result for c in self.snapshot.clips}:
-            raise ValueError("Pose publication receipt membership differs from reader")
-        self.clips = {c.clip_id: c for c in self.snapshot.clips}
-
-    def read_clip(self, clip_id: str) -> dict | None:
-        verify_reference(self.layout, self.receipt_ref)
-        verify_reference(self.layout, self.receipt.snapshot)
-        validate_pose_snapshot(self.layout, self.snapshot)
-        _, arrays = validate_result(self.layout, self.clips[clip_id].result)
-        return arrays
+            raise ValueError("Pose publication receipt has a different result/plan")
+        results[result.identity.clip_id] = reference
+        added.append(result.identity.clip_id)
+        adoptions.append(inputs.binding.bbox_review)
+    if (
+        receipt.base_snapshot,
+        receipt.added_clips,
+        receipt.reused_clips,
+        receipt.adoptions,
+    ) != (
+        product.base_snapshot,
+        tuple(added),
+        tuple(c.clip_id for c in base.clips) if base else (),
+        tuple(adoptions),
+    ) or results != {c.clip_id: c.result for c in snapshot.clips}:
+        raise ValueError("Pose publication receipt membership differs from snapshot")
+    return snapshot

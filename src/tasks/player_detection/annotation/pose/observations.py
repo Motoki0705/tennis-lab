@@ -2,11 +2,8 @@
 
 from __future__ import annotations
 
-import os
-import shutil
 from pathlib import Path
-from tempfile import TemporaryDirectory
-from typing import Any, Literal
+from typing import Any
 
 import numpy as np
 
@@ -15,7 +12,6 @@ from src.tasks.ball_detection.data.datasets.reader import CameraClip
 from .images import check_timeline
 from .storage import digest, read_json
 
-RawKind = Literal["boxes", "keypoints"]
 RAW_FILES = ("tracks.npz", "input.json", "generation.json")
 
 
@@ -34,39 +30,10 @@ def raw_directory(root: Path, clip_id: str) -> Path:
     return contained(root, "raw/" + clip_id.replace("/", "+"))
 
 
-def _copy_checked(origin: Path, target: Path) -> str:
-    """Commit complete files, retaining a byte-identical copy on resume."""
-    target.parent.mkdir(parents=True, exist_ok=True)
-    expected: str = digest(origin)
-    if not target.exists():
-        with TemporaryDirectory(dir=target.parent) as tmp:
-            stage = Path(tmp) / target.name
-            shutil.copyfile(origin, stage)
-            if digest(stage) != expected:
-                raise ValueError(f"Pose source changed during copy: {origin}")
-            os.link(stage, target)
-    elif digest(target) != expected:
-        raise ValueError(f"Published pose artifact changed: {target}")
-    return expected
-
-
 def review_sheets(frames: int) -> list[str]:
     return [
         f"frames-{i:06d}-{min(i + 20, frames):06d}.jpg" for i in range(0, frames, 20)
     ]
-
-
-def copy_raw(root: Path, source: Path, clip_id: str, kind: RawKind) -> dict[str, Any]:
-    destination = raw_directory(root, clip_id)
-    saved = {
-        name: _copy_checked(contained(source, name), contained(destination, name))
-        for name in RAW_FILES
-    }
-    return {
-        "raw_kind": kind,
-        "generation_sha256": saved["generation.json"],
-        "raw_tracks_sha256": saved["tracks.npz"],
-    }
 
 
 def read_raw(
@@ -122,45 +89,3 @@ def read_raw(
     if entry["raw_tracks_sha256"] != files["tracks.npz"]:
         raise ValueError("Review references a different raw tracking archive")
     return generation, data
-
-
-def save_approved(
-    directory: Path,
-    clip: CameraClip,
-    raw_root: Path,
-    kind: RawKind,
-    poses: Path,
-    review: Path,
-) -> dict[str, Any]:
-    """Keep each approval independent of the working campaign and prior publications."""
-    clip_id = clip.metadata.clip_id
-    key = clip_id.replace("/", "+")
-    raw = copy_raw(directory, raw_root, clip_id, kind)
-    files = {"file": f"clips/{key}.npz", "review_file": f"reviews/{key}.json"}
-    sheets = review_sheets(len(clip))
-    decision = read_json(review)
-    if (
-        decision["status"],
-        decision["clip_id"],
-        decision["raw_tracks_sha256"],
-        sorted(decision["reviewed_sheets"]),
-    ) != ("approved", clip_id, raw["raw_tracks_sha256"], sheets):
-        raise ValueError("Review identity or evidence differs from raw observations")
-    destination = raw_directory(directory, clip_id)
-    evidence = {
-        name: _copy_checked(
-            contained(raw_root, "evidence/" + name),
-            contained(destination, "evidence/" + name),
-        )
-        for name in sheets
-    }
-    return {
-        **raw,
-        **files,
-        "pose_status": "approved",
-        "sha256": _copy_checked(poses, contained(directory, files["file"])),
-        "review_sha256": _copy_checked(
-            review, contained(directory, files["review_file"])
-        ),
-        "review_sheets": evidence,
-    }

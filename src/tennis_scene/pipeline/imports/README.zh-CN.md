@@ -2,7 +2,7 @@
 
 [English](README.md) · [日本語](README.ja.md)
 
-`BallAnnotationImporter`读取任务保存的v3标注；`FixedGeometryImporter`将已保存的
+`BallAnnotationImporter`读取任务保存的观测标注；`FixedGeometryImporter`将已保存的
 球场检测、标定、朝向和相机配置注册为固定外部输入。两者通过`bind_import` /
 `publish_import`发布新的不可变场景产物，不启动GPT、模型、标定或训练数据发布。
 工作流与CLI的组合由调用方负责。
@@ -11,12 +11,12 @@
 
 | 输入 | 场景产物schema | 含义 |
 |---|---|---|
-| 每台相机保存的v3 | `ball_annotations` v1 | 使用任务的reader和使用mask |
+| 每台相机保存的video | `ball_annotations` v1 | 使用任务的reader和使用mask |
 | 标注点传递 | `ball_annotation_points` v1 | 保持坐标，独立保留位置可用、直接观测和估计mask |
 | 标注三角测量 | `ball_annotation_trajectory` v1 | 新3D、贡献view、缺失原因与标注来源 |
 | 固定bundle | 现有几何输出schema | 原依赖作为来源保存的外部输入 |
 
-[任务的v3契约、reader和usage API](../../../tasks/ball_detection/annotation/video/README.md)
+[任务的观测契约、reader和usage API](../../../tasks/ball_detection/annotation/video/README.md)
 是唯一依据，场景层不复制状态表。传入视频注册时固定的`VideoAnnotationInput`，
 不得从标注文档自身重新提取期望输入。导入会核对源视频bytes的identity、相机、图像大小、FPS、
 clip的完整frame轴和实际PTS。标注必须覆盖`[0, source.num_frames)`，源视频本身可以更长。
@@ -92,7 +92,7 @@ result = runner.output("ball_triangulation")
   tests/integration/tennis_scene/test_ball_annotation_imports.py
 ```
 
-用小型非对称相机与独立投影的已知3D验证保存v3、估计点贡献、缺失、保存恢复、无重新执行的
+用小型非对称相机与独立投影的已知3D验证保存观测、估计点贡献、缺失、保存恢复、无重新执行的
 固定几何、输入/数组篡改拒绝，以及含误差view的等权重拟合。它们不证明真实视频识别精度或验收通过。
 
 ## 导入每个片段的外部球坐标

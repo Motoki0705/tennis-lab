@@ -7,9 +7,9 @@ from typing import Any
 
 import numpy as np
 
-from .dataset import update_entry, validate_pose_arrays
+from .dataset import save_approved, update_entry, validate_pose_arrays
 from .images import verify_clip
-from .observations import save_approved
+from .reader import PlayerPoseStore
 from .reviews import load_selection
 from .selection import load_campaign
 from .storage import clip_root, digest, read_json, verify_record, write_json
@@ -43,14 +43,14 @@ def publish(campaign: Path, index: int) -> dict[str, Any]:
     verify_clip(clip, entry)
     validate_pose_arrays(arrays, clip)
     dataset = Path(config["dataset"])
-    manifest = read_json(dataset / "manifest.json")
-    if (
-        manifest["ball_dataset"] != config["ball_dataset"]
-        or manifest["clips"][index]["clip_id"] != entry["clip_id"]
-    ):
-        raise ValueError("Pose dataset belongs to different images")
     saved = save_approved(
-        dataset, clip, root, "boxes", root / "poses.npz", root / "decision.json"
+        PlayerPoseStore(dataset, store),
+        index,
+        clip,
+        root,
+        "boxes",
+        root / "poses.npz",
+        root / "decision.json",
     )
     target = dataset / saved["file"]
     decision = dataset / saved["review_file"]
@@ -67,7 +67,6 @@ def publish(campaign: Path, index: int) -> dict[str, Any]:
         dataset,
         index,
         **saved,
-        players=len(arrays["player_ids"]),
         provenance=provenance,
     )
     result = {

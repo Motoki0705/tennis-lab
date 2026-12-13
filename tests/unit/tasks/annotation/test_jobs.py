@@ -117,7 +117,6 @@ def operations(
                     ProductPlan(
                         product="frames",
                         dataset_task="ball_detection",
-                        dataset_version="fixture",
                         component="frames",
                         base_snapshot=None,
                         generation_policy=manifest,

@@ -362,7 +362,6 @@ def setup(
                             {
                                 "product": "ball",
                                 "dataset_task": "ball_detection",
-                                "dataset_version": "fixture",
                                 "component": "frames",
                                 "base_snapshot": None,
                                 "generation_policy": reference,

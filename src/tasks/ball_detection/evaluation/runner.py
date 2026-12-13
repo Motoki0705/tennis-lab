@@ -9,9 +9,9 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
-from omegaconf import OmegaConf
-
-from src.tasks.ball_detection.data.store import INDEX_FILE, METADATA_FILE
+from src.tasks.ball_detection.checkpoints.provenance import git_commit
+from src.tasks.ball_detection.configuration import as_mapping, require_external_outputs
+from src.tasks.ball_detection.data.selection import Selection, TrainingInputs
 from src.tasks.ball_detection.evaluation.configuration import load_data_config
 from src.tasks.ball_detection.evaluation.contracts import (
     DatasetSpec,
@@ -39,19 +39,56 @@ class EvaluationPipeline:
         evaluator: JobEvaluator,
     ) -> None:
         self.manifest = manifest
-        self.output_dir = ensure_dir(manifest.output_dir)
-        self.results_dir = ensure_dir(self.output_dir / "results")
+        self.output_dir = manifest.output_dir
+        self.results_dir = self.output_dir / "results"
         self.resume = manifest.resume
         self.fail_fast = manifest.fail_fast
         self.evaluator = evaluator
         self._checkpoint_hashes: dict[Path, str] = {}
         self._dataset_fingerprints: dict[tuple[str, str], dict[str, Any]] = {}
+        self._configs: dict[str, tuple[dict[str, Any], Selection] | Exception] = {}
+
+    def _dataset_config(self, dataset: DatasetSpec) -> tuple[dict[str, Any], Selection]:
+        config = load_data_config(
+            dataset.config, overrides=dataset.overrides, resolver=self.manifest.resolver,
+        )
+        resolved = dict(as_mapping(config, path="data"))
+        return resolved, Selection.from_data(resolved)
+
+    def _prepare_outputs(self) -> None:
+        # Resolve declared destinations before even manifest.json is written.
+        # Reading inventories and handling invalid inputs belong to individual jobs.
+        roots: set[Path] = set()
+        results: list[Path] = []
+        for model in self.manifest.models:
+            if not model.enabled:
+                continue
+            for key in model.datasets:
+                dataset = self.manifest.datasets[key]
+                results.extend(self.results_dir / f"{model.id}--{key}--{split}.json" for split in dataset.splits)
+                if key in self._configs:
+                    continue
+                try:
+                    config, selection = self._dataset_config(dataset)
+                    for spec in selection.datasets:
+                        roots.add(self.manifest.resolver.resolve(PathRole.DATA, spec.root))
+                    self._configs[key] = config, selection
+                except Exception as error:
+                    self._configs[key] = error
+        reports = ("manifest.json", "summary.json", "comparison.csv", "comparison.md")
+        require_external_outputs(
+            roots, self.output_dir, self.results_dir, *(self.output_dir / name for name in reports), *results,
+        )
+        ensure_dir(self.results_dir)
 
     def run(self) -> dict[str, int]:
         """Run unfinished jobs, reuse successful ones, and refresh reports."""
+        self._configs.clear()
+        self._dataset_fingerprints.clear()
+        self._checkpoint_hashes.clear()
+        self._prepare_outputs()
         save_json(_manifest_payload(self.manifest), self.output_dir / "manifest.json")
         results: list[dict[str, Any]] = []
-        executed = 0
         reused = 0
         failed = 0
 
@@ -63,26 +100,10 @@ class EvaluationPipeline:
                 for split in dataset.splits:
                     job_id = f"{model.id}--{dataset.id}--{split}"
                     result_path = self.results_dir / f"{job_id}.json"
-                    fingerprint = self._job_fingerprint(
-                        model=model,
-                        dataset=dataset,
-                        split=split,
-                    )
-                    previous = _load_reusable_result(
-                        result_path,
-                        fingerprint=fingerprint,
-                        resume=self.resume,
-                    )
-                    if previous is not None:
-                        results.append(previous)
-                        reused += 1
-                        continue
-
-                    executed += 1
                     base_result = {
                         "schema": "ball_detection_evaluation_result_v1",
                         "job_id": job_id,
-                        "fingerprint": fingerprint,
+                        "fingerprint": None,
                         "category": model.category,
                         "model_id": model.id,
                         "model_name": model.expected_model_name,
@@ -90,6 +111,15 @@ class EvaluationPipeline:
                         "split": split,
                     }
                     try:
+                        fingerprint = self._job_fingerprint(model=model, dataset=dataset, split=split)
+                        base_result["fingerprint"] = fingerprint
+                        previous = _load_reusable_result(
+                            result_path, fingerprint=fingerprint, resume=self.resume,
+                        )
+                        if previous is not None:
+                            results.append(previous)
+                            reused += 1
+                            continue
                         payload = self.evaluator.evaluate(
                             model=model,
                             dataset=dataset,
@@ -128,7 +158,7 @@ class EvaluationPipeline:
         write_comparison_reports(results, output_dir=self.output_dir)
         return {
             "jobs": len(results),
-            "executed": executed,
+            "executed": len(results) - reused,
             "reused": reused,
             "failed": failed,
         }
@@ -178,25 +208,16 @@ class EvaluationPipeline:
         if key in self._dataset_fingerprints:
             return self._dataset_fingerprints[key]
 
-        data_config = load_data_config(
-            dataset.config,
-            overrides=dataset.overrides,
-            resolver=self.manifest.resolver,
-        )
-        resolved_config = OmegaConf.to_container(data_config, resolve=True)
-        source = str(data_config.source)
-        data_dir = self.manifest.resolver.resolve(
-            PathRole.DATA, str(data_config.data_dir)
-        )
-        # The split assignment lives in these files, so they fingerprint the split.
-        if source == "store":
-            split_artifacts = [data_dir / METADATA_FILE, data_dir / INDEX_FILE]
-        else:
-            raise ValueError(f"No split fingerprint for data.source={source!r}.")
+        config = self._configs.get(dataset.id)
+        if isinstance(config, Exception):
+            raise config
+        resolved_config, selection = config if config is not None else self._dataset_config(dataset)
+        inputs = TrainingInputs(selection, lambda root: self.manifest.resolver.resolve(PathRole.DATA, root))
         fingerprint = {
             "spec": asdict(dataset),
             "resolved_config": resolved_config,
-            "split_artifacts": [_file_identity(path) for path in split_artifacts],
+            "identity": inputs.identity,
+            "git_commit": git_commit(),
         }
         self._dataset_fingerprints[key] = fingerprint
         return fingerprint
@@ -218,13 +239,6 @@ def _load_reusable_result(
     if result.get("fingerprint") != fingerprint:
         return None
     return result
-
-
-def _file_identity(path: Path) -> dict[str, str | None]:
-    return {
-        "path": str(path),
-        "sha256": sha256_file(path) if path.is_file() else None,
-    }
 
 
 def _manifest_payload(manifest: EvaluationManifest) -> dict[str, Any]:

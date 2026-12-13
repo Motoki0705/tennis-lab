@@ -1,4 +1,4 @@
-"""Shared ``video_ball_annotation.v3`` schema, persistence and usage decisions."""
+"""Shared native ball observations, persistence and usage decisions."""
 
 from .contracts import (
     BallTarget,

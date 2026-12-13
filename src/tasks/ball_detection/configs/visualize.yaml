@@ -1,15 +1,19 @@
 defaults:
   - paths: default
   - model: conv_next_unet
-  - data: rgb_sequence
+  - data: display
   - metrics: default
   - visualization: default
   - run: visualize
   - _self_
 
 hydra:
+  callbacks:
+    check_ball_output:
+      _target_: src.tasks.ball_detection.configuration.CheckDisplayOutput
+      dataset_dir: ${visualization.dataset_dir}
   run:
-    dir: ${tennis_lab_path:output,${paths.output_root},${run.output_dir},hydra}
+    dir: ${tennis_lab_path:output,${tennis_output_root:${paths}},${run.output_dir},hydra}
   output_subdir: null
   job:
     chdir: false

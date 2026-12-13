@@ -14,7 +14,7 @@ def compute(data: ClipInput, scope: NDArray[np.bool_]) -> Measurements:
     result.sample('interpolation/run_frames', [b - a for a, b in intervals], 'frames')
     result.sample('interpolation/run_seconds', [data.durations[a:b].sum() for a, b in intervals], 'seconds')
     pairs = sorted({pair for frame, pair in data.details.endpoints.items() if scope[frame]})
-    distances = [np.linalg.norm((data.states.xy[b] - data.states.xy[a]) / data.clip.scale) for a, b in pairs]
+    distances = [np.linalg.norm(data.states.xy[b] - data.states.xy[a]) for a, b in pairs]
     result.sample('interpolation/endpoint_distance', distances, 'source_px')
     result.sample('interpolation/endpoint_seconds', [data.states.times[b] - data.states.times[a] for a, b in pairs], 'seconds')
     result.counts['interpolation/endpoint_pairs'] = len(pairs)

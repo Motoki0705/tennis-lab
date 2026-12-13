@@ -1,0 +1,72 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "a8150859bf5bb30d9b8de3d13f72d4b4ae09261d5c787cc90b18d70a34108ebe",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/4437"
+        }
+      ],
+      "evaluation": "request_changes",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "fa6a64b20baf4d998fd7b5b18e6c0c34",
+          "instruction": "Execute parent.merge-continue",
+          "operation": "resume",
+          "summary": "parent.merge-continue",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/4437, https://github.com/Motoki0705/tennis-lab/pull/4651"
+        }
+      ],
+      "reason": "PR #4651 B5 (request_fix) — 指摘は妥当として修正を求める。#4651 単独のマージで、Dataset Review の選手 overlay と [local path] が AttributeError で止まり、親が許可した暫定テストがそれを隠している。CI が通るのに機能が壊れた main は作らない。親の分担指示（players は #4571 の担当）をこの範囲で変更し、#4643（ba306188d）から次を #4651 に移すこと: (1) src/tasks/ball_detection/visualization/review/players/ の実装・README・test_catalog.py、(2) src/tasks/player_detection/annotation/pose/dataset.py の PlayerPoseStore と、その読込に必要な最小限、(3) CameraClip.shard_sha256。あわせて dataset_statistics の pose 読込を PlayerPoseStore に切り替え、ApprovedPoses を削除して reader を1つにすること。pose の移行・書込み CLI、event_vlm、person_tracking は #4643 に残す。検証: 実装同士をつないだ実 HTTP（pose 側をテスト内で差し替えない）で、カタログの ball_dataset、状態フィルタ、raw_7、採用済み player_1、不正参照 422 を確認する。登録済みの新 pose データ（data/player_detection/poses-{web,tracknet,meiji}、読み取り専用）で、出自別の件数（Web 293、TrackNet 93、Meiji 3cam 115）が読めることも確かめる。PR 本文に、#4643 から移した範囲と元の commit を記録すること。全体 CI の比較は修正後の HEAD で取り直す。push したターンでは wait を報告しない。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "07e627c939aa421aa1663116d8a11c58",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.merge-continue; artifact=operation judgement; content_sha256=fd9c29ee12e33bad57d9ad74305b53ff6bb406baf967065ee77279a33a9caaaf; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "04ab4157f41a409cbfc1e7187c4071ae",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "f56817ae98eb4470956520c76c7bc735",
+      "delegation": null,
+      "issue": null,
+      "parent": 4437,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-13T06:26:59.951952+00:00"
+      },
+      "recorded_at": "2026-12-13T06:26:59.951973+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {
+      "posix": 1
+    },
+    "replacements": 1,
+    "version": 2
+  }
+}

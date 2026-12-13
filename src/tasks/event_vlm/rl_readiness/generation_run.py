@@ -16,7 +16,7 @@ from src.tasks.event_vlm.rl.provenance import round_lock
 from src.utils.io import write_json_atomic
 
 from .manifest import Question, json_digest
-from .profile import SAMPLING
+from .profile import get_generation_profile
 from .records import CompletionRecord, RunRequest
 
 
@@ -44,7 +44,7 @@ class Progress:
 
 
 def _require_position(
-    record: CompletionRecord, question: Question, sample_index: int
+    record: CompletionRecord, question: Question, sample_index: int, max_tokens: int
 ) -> None:
     if record.key != (question.task, "val", question.question_id, sample_index):
         raise ValueError(
@@ -52,7 +52,7 @@ def _require_position(
             f"{question.task}/val/{question.question_id} sample {sample_index}, got "
             f"{record.task}/{record.split}/{record.question_id} sample {record.sample_index}"
         )
-    if len(record.token_ids) > SAMPLING.max_tokens:
+    if len(record.token_ids) > max_tokens:
         raise ValueError("Completion exceeds the generation budget")
 
 
@@ -65,7 +65,12 @@ class SavedProgress:
 
 
 def _read_progress(
-    path: Path, questions: Sequence[Question], n: int, *, committed: int | None
+    path: Path,
+    questions: Sequence[Question],
+    n: int,
+    *,
+    max_tokens: int,
+    committed: int | None,
 ) -> SavedProgress:
     saved = SavedProgress()
     if not path.exists():
@@ -79,7 +84,9 @@ def _read_progress(
             if question_index == len(questions):
                 raise ValueError("Unexpected extra completion in the saved run")
             record = CompletionRecord.model_validate_json(line)
-            _require_position(record, questions[question_index], sample_index)
+            _require_position(
+                record, questions[question_index], sample_index, max_tokens
+            )
             if saved.partial_question:
                 first = saved.partial_question[0]
                 if (record.prompt_token_ids_sha256, record.prompt_token_count) != (
@@ -106,6 +113,7 @@ def save_generation_run(
     backend: Callable[[], AbstractContextManager[Backend]],
 ) -> dict[str, Any]:
     n = request.n_samples
+    max_tokens = get_generation_profile(request.generation_profile).sampling.max_tokens
     request_payload = request.model_dump(mode="json", by_alias=True)
     request_path = output / "run_request.json"
     completions_path = output / "completions.jsonl"
@@ -138,7 +146,9 @@ def save_generation_run(
                     "Saved generation checkpoint is outside batch boundaries"
                 )
             committed = checkpoint
-        saved = _read_progress(completions_path, questions, n, committed=committed)
+        saved = _read_progress(
+            completions_path, questions, n, max_tokens=max_tokens, committed=committed
+        )
         counts = saved.counts
         if counts.completions < checkpoint:
             raise ValueError("Missing completions previously committed to the run")
@@ -177,7 +187,7 @@ def save_generation_run(
                                     f"Missing completions for {question.question_id}"
                                 )
                             for index, record in enumerate(records):
-                                _require_position(record, question, index)
+                                _require_position(record, question, index, max_tokens)
                             prefix = saved.partial_question
                             if records[: len(prefix)] != prefix:
                                 raise ValueError(

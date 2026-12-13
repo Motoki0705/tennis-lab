@@ -16,7 +16,7 @@ from numpy.typing import NDArray
 
 from src.tasks.ball_detection.data.datasets.reader import CameraClip
 from src.tasks.player_association.evaluation.labels import ClipLabels
-from src.tasks.player_detection.annotation.pose.dataset import PlayerPoseStore
+from src.tasks.player_detection.annotation.pose.reader import PlayerPoseStore
 from src.tennis_scene.pipeline.storage.codec import unpack_value
 from src.tennis_scene.pipeline.storage.scene_index import (
     assert_current_component_lineage,

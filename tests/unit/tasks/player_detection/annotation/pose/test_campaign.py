@@ -10,11 +10,11 @@ from src.tasks.player_association.appearance.encoders import (
     CLIP_REID_NORMALIZATION_VERSION,
 )
 from src.tasks.player_detection.annotation.pose import runner
-from src.tasks.player_detection.annotation.pose.dataset import PlayerPoseStore
 from src.tasks.player_detection.annotation.pose.generation import (
     _cached_chunk,
     _save_chunk,
 )
+from src.tasks.player_detection.annotation.pose.reader import PlayerPoseStore
 from src.tasks.player_detection.annotation.pose.reviews import (
     accept_review,
     validate_and_remap,

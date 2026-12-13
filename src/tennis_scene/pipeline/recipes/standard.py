@@ -255,7 +255,7 @@ def standard_definition(cfg: PipelineRuntimeConfig, source: ClipSource, *, code_
             component = overrides[name]
             resolved = component_override_identity(cfg, component)
         elif cfg.direct_annotation is not None and stage in {"court_detection", "ball_detection"}:
-            resolved = {"input": "fixed_geometry" if stage == "court_detection" else "saved_video_ball_annotation_v3"}
+            resolved = {"input": "fixed_geometry" if stage == "court_detection" else "saved_video_ball_annotation"}
         else:
             resolved = settings()
             if isinstance(component, InferenceComponent):

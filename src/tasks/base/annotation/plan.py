@@ -94,10 +94,19 @@ class LearningPlan(Document):
 class ProductPlan(Document):
     product: Identifier
     dataset_task: Identifier
-    dataset_version: Identifier
+    dataset_version: Identifier | None = Field(default=None, exclude_if=lambda value: value is None)
     component: Identifier
     base_snapshot: ArtifactRef | None
     generation_policy: ArtifactRef
+
+    @_after
+    def destination(self) -> Self:
+        if (self.dataset_task, self.component) == ("ball_detection", "frames"):
+            if self.dataset_version is not None:
+                raise ValueError("Web publication does not accept a dataset version")
+        elif self.dataset_version is None:
+            raise ValueError("A version is required for this product")
+        return self
 
 
 class TaskPlan(Document):

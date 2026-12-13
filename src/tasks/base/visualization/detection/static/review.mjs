@@ -1,5 +1,7 @@
 // Optional ball-store review presentation. Court datasets keep their own schema.
 export const pointKinds = {
+  estimated: { label: "推定", color: "#e59156" },
+  candidate_supported: { label: "候補支持", color: "#69c8f0" },
   observed: { label: "観測", color: "#25db97" },
   interpolated: { label: "補間", color: "#ffc857" },
   occlusion_estimated: { label: "遮蔽推定", color: "#d594ff" },
@@ -7,6 +9,7 @@ export const pointKinds = {
   out_of_frame: { label: "画面外（座標なし）", color: "#84998d" },
 };
 export const reviewLabels = {
+  estimated: "推定", candidate_supported: "候補支持",
   reference: "教師対象外（推定・位置不明）",
   unresolved: "位置不明",
   interpolated: "補間",
@@ -20,7 +23,7 @@ export const reviewLabels = {
   segment_break: "区間の境界",
 };
 export const sourceLabels = {
-  tracknet: "TrackNet", meiji: "Meiji", chat_annotation: "Chat annotation",
+  tracknet: "TrackNet", meiji: "Meiji", web: "Web",
 };
 const $ = (id) => document.getElementById(id);
 const number = (value) => Number(value).toLocaleString("ja-JP");
@@ -75,7 +78,7 @@ export function renderFrameReview(item) {
   if (!review) return;
   const states = {
     scored_positive: ["採点対象 · 正例", "保存された観測点を教師として使います。"],
-    scored_negative: ["採点対象 · 負例", "レビュー済みの不在・画面外。画像内の正例はありません。"],
+    scored_negative: ["採点対象 · 負例", "記録された不在・画面外。画像内の正例はありません。"],
     reference: ["採点対象外 · 参考ラベル", "推定位置または位置不明を含むため、フレーム全体を教師から除外します。"],
     unreviewed: ["採点対象外 · 未レビュー", "ボールの不在は確認されていません。教師に使いません。"],
   };
@@ -92,7 +95,7 @@ export function renderFrameReview(item) {
     return row;
   }));
   if (!points.length)
-    $("frame-point-kinds").append(element("p", review.supervision === "unreviewed" ? "注釈なし" : "レビュー済み · instanceなし", "muted"));
+    $("frame-point-kinds").append(element("p", review.supervision === "unreviewed" ? "注釈なし" : "処理済み · instanceなし", "muted"));
   const eventLabels = { none: "イベントなし", hit: "打球", bounce: "バウンド", unlabeled: "イベント未提供" };
   $("frame-stored-meta").textContent =
     `frame ${item.index} · 保存時刻 ${review.time_seconds.toFixed(3)} 秒 · ${eventLabels[review.event] || review.event}${review.segment_break ? " · 区間境界" : ""}${review.context ? " · 文脈区間（採点可否とは別）" : ""}`;
@@ -137,11 +140,11 @@ export function renderDatasetOverview(dataset, playerDatasets = []) {
   content.replaceChildren();
   if (!overview) return;
   if (overview.selection?.kind === "pose_approved") {
-    content.append(element("p", `固定snapshot ${number(overview.selection.parent_clips)} clipsからpose承認済みの${number(overview.clips)} clipsを選択しています。以下の件数はこのsubsetだけの集計です。`, "muted"));
+    content.append(element("p", `Web dataset  ${number(overview.selection.parent_clips)} clipsからpose承認済みの${number(overview.clips)} clipsを選択しています。以下の件数はこのsubsetだけの集計です。`, "muted"));
   }
   content.append(
-    element("p", `${overview.version} · ${number(overview.clips)} clips · ${number(overview.counts.frames)} frames`, "overview-total"),
-    element("p", `コード対応: ${overview.schema} / 現物: 読み込み確認済み`, "muted"),
+    element("p", `${overview.dataset} · ${number(overview.clips)} clips · ${number(overview.counts.frames)} frames`, "overview-total"),
+    element("p", `SHA-256 ${overview.digest}`, "muted"),
     element("p", "入力は1カメラの連続RGB（JPEG）。クリップの全フレームを保存し、ボール座標は保存画像の画素です。"),
     element("p", "教師は観測・補間・遮蔽推定・位置不明・画面外を区別する2Dボール注釈。学習・評価の既定方針はobserved-onlyです。用途はデータ品質の確認、検出器の学習、validation・test評価です。"),
     element("h2", "Source と split の内訳"),
@@ -149,7 +152,7 @@ export function renderDatasetOverview(dataset, playerDatasets = []) {
       sourceLabels[source.id] || source.id, number(source.clips), number(source.counts.frames),
       ...["train", "val", "test"].map((split) => number(source.splits[split].frames)),
     ])),
-    element("p", "splitはクリップ単位のランダム分割ではなく、TrackNetのgame・Meijiのvideo・Chat annotationの元動画単位です。train=学習、val=選定、test=保留評価。", "muted"),
+    element("p", "splitはクリップ単位のランダム分割ではなく、TrackNetのgame・Meiji 3camの収録・4camの同期clip・Webの元動画単位です。train=学習、val=選定、test=保留評価。", "muted"),
     table(["split", "clips", "frames", "source groups"], Object.entries(overview.splits).map(([split, counts]) => [split, number(counts.clips), number(counts.frames), number(counts.groups)])),
     element("h2", "教師として使えるフレーム"),
     table(["状態", "frames"], ["scored_positive", "scored_negative", "reference", "unreviewed"].map((key) => [reviewLabels[key], number(overview.counts[key])])),
@@ -157,14 +160,12 @@ export function renderDatasetOverview(dataset, playerDatasets = []) {
     table(["point kind", "instances", "意味"], Object.entries(overview.point_counts).map(([key, count]) => [key, number(count), pointKinds[key]?.label || key])),
     element("h2", "派生playerデータ"),
   );
-  for (const entry of overview.append_history || [])
-    content.append(element("p", `同versionへの追加: ${number(entry.base_clips)} → ${number(entry.base_clips + entry.added_clips)} clips（${entry.at}）。元のclip IDとsplitを維持しています。`, "muted"));
   if (!playerDatasets.length) content.append(element("p", "対応するplayerデータは現物なし。ボール注釈の閲覧は利用できます。"));
   for (const player of playerDatasets) {
     content.append(element("p", `${player.label} · ${player.available ? `現物あり / 対応 ${number(player.clips)} clips / 採用 ${number(player.reviewed_clips)} / raw ${number(player.raw_clips)}` : `利用不可: ${player.error}`}`));
     if (player.available) {
-      content.append(element("p", "入力はball storeのRGB、内容はモデル推定の2D pose・人物枠・クリップ内ID。ボールの教師とは別のレビュー用補助データです。対応範囲外の追加クリップにはposeを表示しません。", "muted"));
-      content.append(element("p", `固定した元データ: ${player.ball_store_path}`, "overview-path"));
+      content.append(element("p", "入力は同じ出自の RGB、内容はモデル推定の2D pose・人物枠・クリップ内ID。ボールの教師とは別のレビュー用補助データです。対応範囲外の追加クリップにはposeを表示しません。", "muted"));
+      content.append(element("p", `画像の出自 ${player.ball_dataset}`, "overview-path"));
     }
   }
   content.append(element("p", `保存先: ${dataset.path}`, "overview-path"));

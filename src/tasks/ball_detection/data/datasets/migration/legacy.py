@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import csv
 import hashlib
-import io
 from collections.abc import Iterator
 from contextlib import ExitStack
 from dataclasses import dataclass
@@ -28,7 +26,6 @@ from src.tasks.ball_detection.data.datasets.contracts import (
     Event,
     FrameRecord,
     MeijiClip,
-    MeijiClipInfo,
     MeijiFrame,
     PointKind,
     Split,
@@ -52,8 +49,12 @@ from src.tasks.ball_detection.data.store import (
 from src.tasks.ball_detection.generate_dataset.frame_store.sources.meiji import (
     EXPECTED_VISIBILITY,
 )
-from src.tasks.ball_detection.generate_dataset.frame_store.sources.tracknet import (
-    COLUMNS,
+from src.tasks.ball_detection.generate_dataset.frame_store.sources.recording import (
+    meiji_clip_info,
+    require_original,
+)
+from src.tasks.ball_detection.generate_dataset.frame_store.sources.release import (
+    tracknet_labels,
 )
 from src.tasks.base.annotation.contracts import relative_path
 
@@ -102,13 +103,6 @@ def legacy_frames(store: BallFrameStore, clip: ClipRecord) -> Iterator[LegacyFra
                 )
             ),
         )
-
-
-def require_original(data: bytes, digest: str, label: str) -> bytes:
-    actual = hashlib.sha256(data).hexdigest()
-    if actual != digest:
-        raise ValueError(f"{label}: original SHA-256 {actual} differs from {digest}")
-    return data
 
 
 def clip_base(clip: ClipRecord) -> dict[str, Any]:
@@ -325,30 +319,6 @@ class WebOriginals:
         return metadata, tuple(rows), origin
 
 
-def _tracknet_labels(data: bytes) -> tuple[dict[str, int | str | None], ...]:
-    reader = csv.DictReader(io.StringIO(data.decode("utf-8"), newline=""), strict=True)
-    if tuple(reader.fieldnames or ()) != COLUMNS:
-        raise ValueError("Unexpected original TrackNet CSV columns")
-    rows = []
-    for line in reader:
-        if set(line) != set(COLUMNS) or any(value is None for value in line.values()):
-            raise ValueError("Malformed original TrackNet CSV row")
-        rows.append(
-            {
-                "filename": line[COLUMNS[0]],
-                **{
-                    k: int(line[label]) if line[label] else None
-                    for k, label in zip(
-                        ("visibility", "raw_x", "raw_y", "raw_status"),
-                        COLUMNS[1:],
-                        strict=True,
-                    )
-                },
-            }
-        )
-    return tuple(rows)
-
-
 class TrackNetOriginals:
     def __init__(self, local: Path, drive: Path, stack: ExitStack) -> None:
         self.local = local
@@ -376,7 +346,7 @@ class TrackNetOriginals:
             copies["tracknet_zip"] = self.archive.read(member)
         for origin, data in copies.items():
             require_original(data, clip.annotation_sha256, f"{clip.clip_id} ({origin})")
-        raw = _tracknet_labels(next(iter(copies.values()))) if copies else ()
+        raw = tracknet_labels(next(iter(copies.values()))) if copies else ()
         if copies and len(raw) != clip.frame_count:
             raise ValueError(
                 f"{clip.clip_id}: original CSV coverage disagrees with old clip"
@@ -426,48 +396,6 @@ class TrackNetOriginals:
             pts_source="nominal_fps",
         )
         return metadata, tuple(rows), sorted(copies)
-
-
-def meiji_clip_info(
-    data: bytes,
-    *,
-    sync_source: str,
-    sync_sha256: str | None,
-    events_sha256: str | None,
-    split_sha256: str | None,
-) -> MeijiClipInfo:
-    original = parse_json(data)
-    cameras = []
-    if original["camera_ids"] != [
-        camera["camera_id"] for camera in original["cameras"]
-    ]:
-        raise ValueError(f"{original['clip_id']}: original camera lists disagree")
-    for camera in original["cameras"]:
-        entry = {key: value for key, value in camera.items() if key != "video"}
-        source = Path(entry["source_path"])
-        if source.is_absolute():
-            entry["source_path"] = source.as_posix().rsplit("/data/", 1)[-1]
-        relative_path(entry["source_path"])
-        cameras.append(entry)
-    result: MeijiClipInfo = MeijiClipInfo.model_validate(
-        {
-            "clip_id": original["clip_id"],
-            "frame_count": original["num_frames"],
-            "native_size": (original["width"], original["height"]),
-            "fps": original["fps"],
-            "global_start_sec": original["global_start_sec"],
-            "global_end_sec": original["global_end_sec"],
-            "sync_source": sync_source,
-            "sync_sha256": sync_sha256,
-            "clip_sha256": hashlib.sha256(data).hexdigest(),
-            "events_sha256": events_sha256,
-            "split_sha256": split_sha256,
-            "exported_at": original["exported_at"],
-            "cameras": cameras,
-        }
-    )
-
-    return result
 
 
 def _meiji_3cam(

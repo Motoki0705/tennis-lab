@@ -151,8 +151,8 @@ def _exercise_direct_scene(tmp_path: Path) -> None:
         AnnotationPolicy,
         AnnotationRun,
     )
-    from src.tasks.ball_detection.generate_dataset.frame_store.publishing.snapshot import (
-        load_snapshot,
+    from src.tasks.ball_detection.generate_dataset.frame_store.publishing.publisher import (
+    published_web,
     )
     from src.tasks.base.annotation.artifacts import annotation_reference, read_document
     from src.tasks.base.annotation.contracts import ArtifactRef, PublicationReceipt
@@ -243,12 +243,11 @@ def _exercise_direct_scene(tmp_path: Path) -> None:
         assert ball.estimated[1, 0] and ball.used_views[1, 0] and not ball.observed[1, 0]
         assert ball.missing_reasons[-1] == "insufficient_views"
         publication = read_document(layout, ArtifactRef.model_validate(receipt["dataset"]["receipt"]), PublicationReceipt)
-        _, store = load_snapshot(layout, publication.snapshot)
-        assert {c.split for c in store.clips} == {"val"} and len({c.group_id for c in store.clips}) == 1
+        store = published_web(layout, publication.snapshot)
+        assert {store.split_of(c.clip_id) for c in store.clips} == {"val"} and len({c.recording_id for c in store.clips}) == 1
         assert any(
-            frame.position is not None and frame.position.provenance.kind != "observed"
-            for annotation in store.video_annotations.values()
-            for frame in annotation.frames
+            point.xy_native is not None and point.kind != "observed"
+            for clip in store.clips for frame in store.read_clip(clip.clip_id) for point in frame.balls
         )
         completed = read_document(layout, annotation_reference(layout, Path(receipt["annotation"]["receipt"])), CompletedSceneAnnotations)
         measurements = read_document(layout, completed.measurements, BlankRunMeasurements)

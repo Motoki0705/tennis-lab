@@ -1,8 +1,11 @@
-"""Validate all file identities before exposing a published store to a consumer."""
+"""Legacy import for conversion of archived player pose inputs."""
 
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Literal, Self
+
+from pydantic import Field
 
 from src.tasks.ball_detection.data.clip_identity import clip_semantic_digest
 from src.tasks.ball_detection.data.store import (
@@ -18,12 +21,60 @@ from src.tasks.base.annotation.artifacts import (
     verify_reference,
     write_document,
 )
-from src.tasks.base.annotation.contracts import ArtifactRef, content_digest
+from src.tasks.base.annotation.contracts import (
+    ArtifactRef,
+    Digest,
+    Document,
+    content_digest,
+)
 from src.tasks.base.annotation.paths import AnnotationLayout
 from src.tasks.base.annotation.storage.catalog import StorageCatalog
 from src.tasks.base.annotation.storage.references import protection
 
-from .contracts import BallSnapshot, LegacyClipRange, LegacySourceGroup, SnapshotClip
+from .contracts import LegacyClipRange, LegacySourceGroup, Split, _after
+
+
+class SnapshotClip(Document):
+    clip_id: Digest
+    canonical_clip_id: Digest | None
+    store_clip_id: str = Field(min_length=1)
+    source_id: Digest
+    split: Split
+    semantic_digest: Digest
+    shard: ArtifactRef
+
+
+class BallSnapshot(Document):
+    schema_version: Literal["ball.snapshot.v1"] = "ball.snapshot.v1"
+    index: ArtifactRef
+    metadata: ArtifactRef
+    clips: tuple[SnapshotClip, ...] = Field(min_length=1)
+    # None is an explicitly imported v1 baseline, never an adopted snapshot.
+    request: ArtifactRef | None
+    legacy_groups: tuple[LegacySourceGroup, ...]
+
+    @_after
+    def identities(self) -> Self:
+        if (
+            self.index.role != "data"
+            or self.metadata.role != "data"
+            or any(c.shard.role != "data" for c in self.clips)
+        ):
+            raise ValueError(
+                "snapshot index, metadata and shards must be data artifacts"
+            )
+        if len({c.clip_id for c in self.clips}) != len(self.clips) or len(
+            {c.store_clip_id for c in self.clips}
+        ) != len(self.clips):
+            raise ValueError("snapshot clip identities must be unique")
+        canonical_ids = [c.canonical_clip_id for c in self.clips if c.canonical_clip_id]
+        if len(set(canonical_ids)) != len(canonical_ids):
+            raise ValueError("snapshot canonical clip identities must be unique")
+        if bool(self.legacy_groups) != (self.request is None):
+            raise ValueError(
+                "snapshot must declare either a legacy import or a publication request"
+            )
+        return self
 
 
 def validate_snapshot(
@@ -73,14 +124,27 @@ def validate_snapshot(
         if layout.artifact_path(identity.shard) != expected:
             raise ValueError("snapshot clip refers to the wrong RGB shard")
         video = store.video_frames.get(clip.clip_id)
-        if video and (identity.shard.digest, identity.shard.size_bytes) != (video.media_sha256, video.media_bytes):
+        if video and (identity.shard.digest, identity.shard.size_bytes) != (
+            video.media_sha256,
+            video.media_bytes,
+        ):
             raise ValueError("snapshot video hash differs from its storage contract")
         if splits.setdefault(identity.source_id, identity.split) != identity.split:
             raise ValueError("snapshot splits one source across partitions")
-        if store.target_semantics == "active_ball" and identity.source_id != clip.group_id:
-            raise ValueError("snapshot source differs from its original recording group")
-        if store.target_semantics == "active_ball" and identity.shard.digest != clip.media_sha256:
-            raise ValueError("snapshot images differ from the registered native JPEG archive")
+        if (
+            store.target_semantics == "active_ball"
+            and identity.source_id != clip.group_id
+        ):
+            raise ValueError(
+                "snapshot source differs from its original recording group"
+            )
+        if (
+            store.target_semantics == "active_ball"
+            and identity.shard.digest != clip.media_sha256
+        ):
+            raise ValueError(
+                "snapshot images differ from the registered native JPEG archive"
+            )
     return store
 
 

@@ -52,7 +52,7 @@ def annotation_data() -> dict[str, Any]:
             }
         )
     return {
-        "schema_version": "video_ball_annotation.v3",
+
         "source": {
             "recording_id": "match/recording-red",
             "camera_id": "cam7-east",
@@ -67,7 +67,7 @@ def annotation_data() -> dict[str, Any]:
             "rotation": 0,
         },
         "target": {
-            "target_semantics": "active_ball",
+
             "label": "tennis_ball",
             "track_id": "rally-red",
         },

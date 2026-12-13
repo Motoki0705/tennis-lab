@@ -25,7 +25,7 @@ datasets:
     config: rgb_sequence
     splits: [val, test]
     overrides:
-      sources: [tracknet]
+      datasets: [{name: tracknet, root: ball_detection/tracknet}]
       train_sampling: null
       batch_size: 4
       num_workers: 4

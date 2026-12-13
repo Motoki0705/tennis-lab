@@ -7,7 +7,6 @@ import math
 import subprocess
 from collections.abc import Sequence
 from dataclasses import dataclass
-from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
@@ -15,7 +14,8 @@ import cv2
 import numpy as np
 from numpy.typing import NDArray
 
-from src.tasks.annotation.migration.legacy_format.contracts import BallFrameAnnotation
+from src.tasks.ball_detection.data.datasets.contracts import WebFrame
+from src.tasks.ball_detection.data.datasets.reader import BallDataset
 from src.tasks.base.visualization.presentation import style
 from src.tasks.base.visualization.presentation.export import render_presentation
 from src.utils.paths import PROJECT_ROOT
@@ -29,7 +29,6 @@ from .annotation_correction_inputs import (
     Correction,
     class_counts,
     load_comparison,
-    prepared_clips,
     rank_clips,
 )
 from .annotation_correction_inputs import classify_frame as classify_frame
@@ -100,7 +99,7 @@ def playback_frames(
 def draw_comparison_frame(
     image: NDArray[np.uint8],
     candidates: Sequence[Candidate],
-    annotation: BallFrameAnnotation,
+    annotation: WebFrame,
     corrections: Sequence[Correction],
     *,
     source_frame: int,
@@ -177,9 +176,9 @@ def draw_comparison_frame(
                     )
             progress = min(1.0, max(0.0, event_seconds / 0.3))
             for ball in annotation.balls:
-                if ball.center_px is None or progress == 0:
+                if ball.xy_native is None or progress == 0:
                     continue
-                target = point(ball.center_px)
+                target = point(ball.xy_native)
                 end = (
                     round(origin[0] + (target[0] - origin[0]) * progress),
                     round(origin[1] + (target[1] - origin[1]) * progress),
@@ -195,12 +194,12 @@ def draw_comparison_frame(
                         tipLength=0.15,
                     )
         for ball in annotation.balls:
-            if ball.center_px is None:
+            if ball.xy_native is None:
                 continue
-            center = point(ball.center_px)
-            if ball.status == "visible":
+            center = point(ball.xy_native)
+            if ball.kind == "observed":
                 cv2.circle(right, center, radius, green, -1, cv2.LINE_AA)
-            elif ball.status == "occluded":
+            elif ball.kind == "occlusion_estimated":
                 for angle in range(0, 360, 45):
                     cv2.ellipse(
                         right,
@@ -213,7 +212,7 @@ def draw_comparison_frame(
                         thickness,
                         cv2.LINE_AA,
                     )
-            elif ball.status == "interpolated":
+            elif ball.kind in ("interpolated", "estimated"):
                 cv2.circle(right, center, radius, green, thickness, cv2.LINE_AA)
     if kind in _COLORS and 0 <= event_seconds < 0.4:
         for target_panel in (left, right):
@@ -260,17 +259,9 @@ def render_comparison(
     frame_input = open_frame_input(
         clip,
         source=config.frame_source,
-        store_dir=config.store_dir,
+        video=config.video,
     )
-    timeline = frame_input.timeline
-    if Fraction(clip.prepared.manifest.nominal_fps) != timeline.rate or any(
-        duration * timeline.time_base != 1 / timeline.rate
-        for duration in timeline.durations
-    ):
-        raise ValueError(
-            "native-FPS presentation requires constant source frame durations"
-        )
-    fps = float(timeline.rate)
+    fps = float(frame_input.rate)
     layout = comparison_layout(config.width, config.height)
     decoder = frame_input.decode(start, stop)
     image: NDArray[np.uint8] | None = None
@@ -292,12 +283,12 @@ def render_comparison(
         return draw_comparison_frame(
             image,
             clip.cache.frames[str(source)].candidates,
-            clip.annotation.frames[source],
+            clip.frames[source],
             clip.corrections,
             source_frame=source,
             event_seconds=(index - event_start) / fps,
             layout=layout,
-            source_size=(clip.prepared.manifest.width, clip.prepared.manifest.height),
+            source_size=clip.metadata.native_size,
         )
 
     stills = {"first": 0, "last": len(sources) - 1}
@@ -307,7 +298,7 @@ def render_comparison(
             stills.setdefault(kind.value, index)
     manifest = {
         **manifest,
-        "clip_id": clip.annotation.clip_id,
+        "clip_id": clip.metadata.clip_id,
         "inputs": clip.input_manifest(),
         "frame_input": frame_input.metadata,
         "frames": {"start": start, "stop": stop},
@@ -322,7 +313,7 @@ def render_comparison(
         },
         "playback": {
             "fps": fps,
-            "native_fps": str(timeline.rate),
+            "native_fps": str(frame_input.rate),
             "source_frame_count": stop - start,
             "output_frame_count": len(sources),
             "hold_on_change_frames": config.hold_on_change_frames,
@@ -364,10 +355,9 @@ def run_visualization(config: AnnotationCorrectionConfig) -> int:
         "annotation_semantics": "Codex reviewed annotations; proposals are search hints, not automatic corrections",
         "campaign_dir": str(config.campaign_dir),
     }
+    dataset = BallDataset(config.dataset_dir, "web")
     if config.mode == "rank":
-        rows = rank_clips(
-            config.annotation_root, config.campaign_dir, radius_px=config.radius_px
-        )
+        rows = rank_clips(dataset, config.campaign_dir, radius_px=config.radius_px)
         output_dir = config.run_dir / "presentation"
         output_dir.mkdir(parents=True, exist_ok=False)
         ranking = {
@@ -387,15 +377,8 @@ def run_visualization(config: AnnotationCorrectionConfig) -> int:
     else:
         if config.clip_id is None:
             raise ValueError("render requires clip_id")
-        index = prepared_clips(config.annotation_root)
-        if config.clip_id not in index:
-            raise ValueError(f"no prepared manifest for {config.clip_id}")
         clip = load_comparison(
-            config.annotation_root,
-            config.campaign_dir,
-            config.clip_id,
-            radius_px=config.radius_px,
-            prepared=index[config.clip_id],
+            dataset, config.campaign_dir, config.clip_id, radius_px=config.radius_px
         )
         output_dir = render_comparison(clip, config, manifest=manifest)
         print(f"Rendered annotation comparison: {output_dir}")

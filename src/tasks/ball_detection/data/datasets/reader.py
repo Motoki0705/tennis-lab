@@ -18,6 +18,7 @@ from numpy.typing import NDArray
 
 from src.tasks.ball_detection.data.datasets.contracts import (
     CLIP_MODEL,
+    DATASETS,
     SPLITS,
     BallObservation,
     Camera,
@@ -28,10 +29,12 @@ from src.tasks.ball_detection.data.datasets.contracts import (
     MeijiClip,
     MeijiClipInfo,
     MeijiFrame,
+    ReviewNotes,
     Size,
     Split,
     TrackNetFrame,
     WebFrame,
+    WebPresence,
     validate_clip_paths,
 )
 from src.tasks.ball_detection.data.datasets.events import AdoptedEvent, ClipEvents
@@ -43,7 +46,7 @@ from src.tasks.ball_detection.data.datasets.rows import (
     read_frames,
 )
 from src.tasks.base.annotation.contracts import Document, relative_path
-from src.utils.data.verification import FileVersion, stat_version
+from src.utils.data.verification import FileVersion, file_version, stat_version
 
 CLIPS_FILE = "clips.jsonl"
 SPLITS_FILE = "splits.json"
@@ -168,10 +171,25 @@ class BallSample:
     reviewed: bool | None
     notes: str | None
     balls: tuple[BallObservation, ...]
-    absence_reason: Literal["not_visible", "out_of_frame"] | None
+    absence_reason: (
+        Literal["not_visible", "out_of_frame", "no_active_ball", "absent"] | None
+    )
     event: Event
     events: tuple[AdoptedEvent, ...] | None
     break_before: bool | None
+    presence: WebPresence | None
+    review_notes: ReviewNotes | None
+
+    @property
+    def presence_unknown(self) -> bool:
+        """An explicit unknown decision is distinct from unrecorded presence."""
+        return self.presence == "unknown"
+
+    @property
+    def has_blocking_note(self) -> bool:
+        return self.review_notes is not None and any(
+            note.blocking for note in self.review_notes
+        )
 
 
 class CameraClip:
@@ -236,15 +254,31 @@ class CameraClip:
         is_target = annotated = True
         reviewed: bool | None = None
         notes: str | None = None
-        absence: Literal["not_visible", "out_of_frame"] | None = None
+        review_notes: ReviewNotes | None = None
+        presence: WebPresence | None = None
+        absence: (
+            Literal["not_visible", "out_of_frame", "no_active_ball", "absent"] | None
+        ) = None
         event: Event = "unlabeled"
         segment_break: bool | None = False
 
         if isinstance(row, WebFrame):
             source_index, source_pts = row.source_frame_index, row.source_pts
             is_target, reviewed = row.is_target, row.reviewed
-            annotated, notes, segment_break = row.reviewed, row.notes, row.break_before
+            annotated = row.reviewed if row.reviewed is not None else True
+            presence, segment_break = row.presence, row.break_before
+            if isinstance(row.notes, str):
+                notes = row.notes
+            else:
+                review_notes = row.notes
+                notes = "\n".join(note.text for note in review_notes)
             balls = row.balls
+            if row.presence in ("no_active_ball", "absent"):
+                absence = row.presence
+            if row.boundaries is not None:
+                hits = set(row.boundaries).intersection({"hit", "bounce"})
+                if len(hits) == 1:
+                    event = "hit" if "hit" in hits else "bounce"
             if len(balls) == 1 and balls[0].kind == "out_of_frame":
                 absence = "out_of_frame"
         elif isinstance(row, TrackNetFrame):
@@ -313,7 +347,17 @@ class CameraClip:
             event,
             None if self.events is None else self._events_at.get(index, ()),
             segment_break,
+            presence,
+            review_notes,
         )
+
+
+def open_dataset(root: Path, *, expected_digest: str | None = None) -> BallDataset:
+    """Select the source from the declared dataset directory name."""
+    for source in DATASETS:
+        if root.name == source:
+            return BallDataset(root, source, expected_digest=expected_digest)
+    raise ValueError(f"Expected a Web, TrackNet or Meiji dataset directory, got {root}")
 
 
 class BallDataset:
@@ -324,6 +368,7 @@ class BallDataset:
     ) -> None:
         self.dataset = dataset
         self._inventory = Inventory(root, expected_digest)
+        self._verified_shards: set[str] = set()
         clips = tuple(
             CLIP_MODEL.validate_python(row)
             for row in json_lines(self._inventory.read(CLIPS_FILE))
@@ -336,11 +381,11 @@ class BallDataset:
         ):
             raise ValueError(f"{root}: empty, duplicate or wrong-source clip metadata")
         self.clips: tuple[ClipMetadata, ...] = clips
-        self._by_id = by_id
+        self._by_id: dict[str, ClipMetadata] = by_id
         self.splits = Splits.model_validate(
             parse_json(self._inventory.read(SPLITS_FILE))
         )
-        self._membership = self.splits.by_clip()
+        self._membership: dict[str, Split] = self.splits.by_clip()
         if self._membership.keys() != by_id.keys():
             raise ValueError(f"{root}: split membership and clip IDs differ")
 
@@ -385,9 +430,37 @@ class BallDataset:
             raise ValueError(f"{root}: unreferenced or missing dataset files")
 
     @property
+    def root(self) -> Path:
+        root: Path = self._inventory.root
+        return root
+
+    def metadata(self, clip_id: str) -> ClipMetadata:
+        return self._by_id[clip_id]
+
+    def split_of(self, clip_id: str) -> Split:
+        return self._membership[clip_id]
+
+    def file_digest(self, name: str) -> str:
+        digest: str = self._inventory.entries[name][1]
+        return digest
+
+    @property
     def digest(self) -> str:
         digest: str = self._inventory.manifest.digest
         return digest
+
+    def shard_digest(self, clip_id: str) -> str:
+        """Return the recorded SHA-256 without rereading image bytes."""
+        return self.file_digest(self._by_id[clip_id].shard)
+
+    def verify_shard(self, clip_id: str) -> None:
+        """Verify once per opened dataset before display, never during annotation scans."""
+        name = self._by_id[clip_id].shard
+        if name not in self._verified_shards:
+            self._inventory.verify_file(name)
+            self._verified_shards.add(name)
+        elif file_version(self._inventory.path(name)) != self._inventory.versions[name]:
+            raise ValueError(f"{name}: shard changed since verification")
 
     @property
     def file_count(self) -> int:

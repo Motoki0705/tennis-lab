@@ -1,0 +1,3 @@
+登録済みの CI 比較 job は実行中です。HEAD は `5cea24975` のままで、push は行っていません。完了後に収集エラー・PostgreSQL を含む PR 固有の失敗件数を確認します。
+
+PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"local","job_ids":["20261212T232521Z_fd26bd2dfd1c_i4570-ci-4651-5cea24975"]},"pr":4651,"head":"5cea2497562a29c4a4e1f26c4ebc8c85e3a828e5","verification":[{"status":"passed","summary":"ローカルとpush済みHEADが5cea2497562a29c4a4e1f26c4ebc8c85e3a828e5で一致"},{"status":"not_run","summary":"登録済み全体CI比較jobは実行中。結果受取後に個別テスト・収集エラー・PostgreSQLのPR固有失敗を確認する"}]}

@@ -1,4 +1,4 @@
-"""Saved v3 -> scene artifacts. Worker execution and dataset publication are upstream."""
+"""Saved observations -> scene artifacts. Worker execution and dataset publication are upstream."""
 
 from __future__ import annotations
 
@@ -72,7 +72,7 @@ class BallAnnotationImporter:
 
     @property
     def importer(self) -> str:
-        return "match_ball_positions" if self.match_positions is not None else "video_ball_annotation_v3"
+        return "match_ball_positions" if self.match_positions is not None else "video_ball_annotation"
 
     def saved_annotation(self, camera: str) -> VideoBallAnnotation:
         expected = self.expected_inputs[camera]
@@ -81,10 +81,12 @@ class BallAnnotationImporter:
         return read_annotation(self.annotations[camera], expected_input=expected, require_complete=True)
 
     def validate_source(self, source: ClipSource) -> None:
-        if set(self.annotations) != set(source.camera_ids) or set(self.expected_inputs) != set(source.camera_ids):
-            raise ValueError("Annotation paths and pinned inputs must match every source camera")
+        if tuple(self.annotations) != source.camera_ids or tuple(self.expected_inputs) != source.camera_ids:
+            raise ValueError("Annotation paths and pinned inputs must match every source camera in order")
         if len({i.source.recording_id for i in self.expected_inputs.values()}) != 1:
             raise ValueError("Annotation cameras must belong to one pinned recording")
+        if self.match_positions is not None and self.match_positions.observations.camera_ids != source.camera_ids:
+            raise ValueError("Match annotation camera order differs from the scene")
         for video in source.videos:
             expected = self.expected_inputs[video.camera_id]
             identity = expected.source
@@ -96,7 +98,7 @@ class BallAnnotationImporter:
                 raise ValueError("Pinned annotation input differs from the scene source/camera/timeline")
 
     def bind_nodes(self, nodes: Sequence[ComponentNode]) -> tuple[ComponentNode, ...]:
-        """Choose v3 schemas and the explicit equal-weight policy in a declared graph.
+        """Choose annotation ports and the explicit equal-weight policy in a declared graph.
 
         Call FixedGeometryImporter.bind_nodes first. The old side/alignment
         algorithms consume real detector measurements and must not be retargeted
@@ -107,7 +109,7 @@ class BallAnnotationImporter:
         self.validate_source(source)
         for name in ("court_side", "camera_alignment"):
             if name not in by_name or by_name[name].bindings or by_name[name].source != "load":
-                raise ValueError("v3 annotations require explicitly bound fixed geometry inputs")
+                raise ValueError("Saved annotations require explicitly bound fixed geometry inputs")
         replacements: dict[str, ComponentNode] = {}
         for camera in source.camera_ids:
             name = f"ball_detection/{camera}"
@@ -116,7 +118,7 @@ class BallAnnotationImporter:
                 raise ValueError(f"{name} must be load-only for saved annotation import")
             detector = ImportedBallAnnotationModule()
             replacements[name] = replace(node, component=detector, io=detector.io,
-                settings={"input": self.importer if self.match_positions is not None else "saved_video_ball_annotation_v3"},
+                settings={"input": self.importer if self.match_positions is not None else "saved_video_ball_annotation"},
                 required_import_identity={"importer": self.importer, "importer_version": 1,
                     "annotation_sha256": dual_sha256(self.annotations[camera]),
                     "expected_input": self.expected_inputs[camera].model_dump(mode="json"),
@@ -166,12 +168,12 @@ class BallAnnotationImporter:
                 str(path), digest, saved.model_dump(mode="json"))
             bound = bind_import(nodes, f"ball_detection/{camera}", store)
             if bound.node.io != ImportedBallAnnotationModule.io or bound.node.context.source != source:
-                raise ValueError("BallAnnotationImporter requires the v3 node contract")
+                raise ValueError("BallAnnotationImporter requires the annotation node contract")
             prepared.append((bound, value, summarize_annotation(saved)))
         return {bound.node.name: publish_import(bound, store, value, importer=self.importer, version=1,
             identity={"annotation_sha256": value.annotation_sha256, "expected_input": json_value(self.expected_inputs[value.camera_id].model_dump(mode="json")),
                       "policy": ANNOTATION_GEOMETRY_POLICY},
             provenance={"annotation_path": value.annotation_path, "annotation_sha256": value.annotation_sha256,
-                        "annotation_schema": value.annotation["schema_version"], "counts": json_value(summary),
+                        "counts": json_value(summary),
                         "model_inference": False, "policy": ANNOTATION_GEOMETRY_POLICY})
             for bound, value, summary in prepared}

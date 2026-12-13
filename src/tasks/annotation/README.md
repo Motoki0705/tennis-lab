@@ -7,7 +7,7 @@ preview campaignでは取得→プレー窓選別→clip準備→ball/player予�
 ballの新規planでは[標準pipelineのモデルと推論設定を固定する](../ball_detection/annotation/README.md#新規clipへの事前推論)。
 保存済み予測の定性確認には、以下の `prediction_preview` を使う。
 production campaignでは、現在 **ball / framesのみ**、レビュー→全clipの採用確認→
-累積snapshotの公開とreceiptの照合を行う。
+[Web dataset への公開](../ball_detection/generate_dataset/frame_store/publishing/README.md)とreceiptの照合を行う。
 player bbox/poseを含むproduction planは明示的に拒否する。CLIのレビューは保存済みの予測receiptを
 初期値にする。sceneが指定した動画の白紙入力は、以下の[サービスAPI](#ローカル動画の白紙入力登録)で登録する。
 実装の経緯と未完了の受入条件は[親Issue](https://github.com/Motoki0705/tennis-lab/issues/1088)に残っている。
@@ -86,7 +86,7 @@ for entry in receipt.registrations:
     camera_input = read_local_context(layout, entry.context, receipt.plan)
 ```
 
-`LocalVideoInput.annotation`は[v3のVideoAnnotationInput](../ball_detection/annotation/video/README.md)
+`LocalVideoInput.annotation`は[VideoAnnotationInput](../ball_detection/annotation/video/README.md)
 そのものを使う。元収録groupは`source.recording_id`、cameraは`source.camera_id`で指定し、
 同一収録の全camera・関連clipでrecording_idを共有する。対象区間は元動画のframe indexによる
 半開区間、各行のPTSは元動画の整数tickを指定する。登録時に元bytes・全動画metadata・
@@ -101,7 +101,7 @@ task入力の`frame_index`は元動画番号、画像manifestの`frame_index`は
 `source_frame_index`で対応付ける。
 画像path・clip/worker identityはcamera別になり、数frameの短clipにも間引き・paddingを行わない。
 `BlankAnnotationContext`はtask入力・画像manifest・元動画を参照し、`ReviewContext`の
-必須predictionとは別型である。baseはボール状態を解釈せず、v3入力の照合はtask境界で行う。
+必須predictionとは別型である。baseはボール状態を解釈せず、登録入力の照合はtask境界で行う。
 
 保存されるplanは`LocalAnnotationPlan`、runtimeは`LocalAnnotationRuntime`。
 共通の`ExecutionPlan`にはselection/preparation/model/inferenceを持たせず、
@@ -128,7 +128,7 @@ workerの実効的な画像隔離・編集・途中保存・完成は [白紙wor
 ## 白紙注釈の自動継続
 
 `LocalAnnotationController(layout, saved_runtime)` は上記APIで登録した全cameraを実行し、
-保存したv3注釈の完成までを管理する。`LocalAnnotationRuntime` と登録完了receiptを照合し、
+保存した注釈の完成までを管理する。`LocalAnnotationRuntime` と登録完了receiptを照合し、
 cameraの欠落や異なるruntimeでの起動を拒否する。通常の予測レビューにはこのpolicyを適用しない。
 
 ```python
@@ -145,7 +145,7 @@ for camera in progress["reviews"]:
         completion = read_document(
             layout, ArtifactRef.model_validate(camera["completion"]), VideoCompletion
         )
-        # completion.annotation がscene/datasetへ渡す保存済みv3注釈
+        # completion.annotation がscene/datasetへ渡す保存済み注釈
 ```
 
 各cameraの新規・継続attemptは **5400秒**。本番登録とcontrollerは異なるreview timeoutを
@@ -455,7 +455,7 @@ controllerと所有jobを停止・終了確認し、修正版をテストしてc
 `stage` はsupervisor専用で、固定した入力digestとの対応を要求する。
 旧 `src.tennis_scene.chat_annotation` の運用CLI・local_agent・独立QA・kit/REQUEST・
 remote MCP/Tunnel/Docker・旧web UIは撤去済み。互換CLIは提供しない。
-旧形式の読取と保存台帳への登録は [migration](migration/README.md)、既存ball storeからの
+旧形式の読取と保存台帳への登録は [migration](migration/README.md)、既存 Web datasetからの
 選手IDレビュー・pose生成は [player pose](../player_detection/annotation/pose/README.md) が所有する。
 後者は修正bboxを受け取る新production接続ではない。player bboxの累積publisher、修正bboxから
 tracking/IDレビューへの接続、pose公開receiptとplayer追加学習のcompositionが揃うまで、

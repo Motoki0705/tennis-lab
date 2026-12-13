@@ -23,7 +23,7 @@ SHA検査・既存ファイルの扱い・再現手順は[重み取得CLI](../..
 | 場所 | 責任 |
 |---|---|
 | `configs/` | モデル・データ・augmentation・既存Hydraレシピの設定 |
-| [data/](data/README.md) | frame storeと注釈の正本、教師mask、RGB/GTの同期変換 |
+| [data/](data/README.md) | 出自別の観測事実の読込と選択、教師判定、RGB/GTの同期変換 |
 | [data/windows/](data/windows/README.md) | 長系列の全フレーム窓、共通pack、凍結manifestと教師検証 |
 | [models/mdd/](models/mdd/README.md) | 長系列のCNN、DPT、単一query・mHC・multiscale queryの構成 |
 | `models/conv_next_unet.py` | sceneで使用する既存heatmapモデル |
@@ -36,7 +36,7 @@ SHA検査・既存ファイルの扱い・再現手順は[重み取得CLI](../..
 | [annotation/](annotation/README.md) | 新規clipの事前推論・注釈レビュー・累積教師公開 |
 | [visualization/](visualization/README.md) | WebUI・描画・GIF・教師/拡張preview |
 | [dataset_statistics/](dataset_statistics/README.md) | 注釈構成・欠損・位置・速度・窓・pose品質のCPU統計 |
-| `generate_dataset/` | 原本から統一frame storeを生成 |
+| `generate_dataset/` | [出自別の生成・公開](generate_dataset/README.md) |
 | `scripts/` | 下表の操作入口。学習loop・queue制御を実装しない |
 
 ## 公開コマンド
@@ -45,7 +45,7 @@ SHA検査・既存ファイルの扱い・再現手順は[重み取得CLI](../..
 
 | module末尾（`src.tasks.ball_detection.scripts.`） | 選択と用途 |
 |---|---|
-| `generate_dataset` | 設定からframe storeを生成 |
+| `generate_dataset` | TrackNet・Meiji の生成、Web への公開 |
 | `prepare_data` | 長系列の共通packと評価窓を準備 |
 | `train` | `--stage convnext_heatmap\|temporal`。temporalはarchitectureとphaseも明示 |
 | `evaluate` | `--mode heatmap\|manifest\|temporal`。保存checkpointで採点。manifestはConvNeXtの複数checkpoint比較 |
@@ -101,8 +101,8 @@ ball_detection固有のsourceと互換契約だけを記す。
 
 | id | 実体 | mode | 備考 |
 |---|---|---|---|
-| `store/<version>` | `data/ball_detection/<version>` | temporal | TrackNet・Meiji・chat_annotation。1 camera-clip = 1 scene |
-| `pose-approved/<name>` | `--play-poses`で指定したpose datasetのball snapshot | temporal | pose承認済みclipだけ。起動方法は[利用ガイド](visualization/README.md#プレイ区間の候補) |
+| `web / tracknet / meiji` | `data/ball_detection/{web,tracknet,meiji}` | temporal | 1 camera-clip = 1 scene |
+| `pose-approved/<name>` | `--play-poses`で指定したpose dataset の参照先 dataset | temporal | pose承認済みclipだけ。起動方法は[利用ガイド](visualization/README.md#プレイ区間の候補) |
 
 scene IDは `"<dataset>::<scene>"` で、HTTP層はこれをcatalogの列挙結果として
 解決する。任意pathを受け取るAPIは提供しない。
@@ -139,11 +139,10 @@ scene IDは `"<dataset>::<scene>"` で、HTTP層はこれをcatalogの列挙結�
   checkpointを推論しない。catalogが一度拒否したcheckpointは再読込で復活させず、
   復旧は `catalog()` の再走査で行う。
 - 読み取りはconfigured root内に限定する。root外へ解決される `*.ckpt`
-  symlinkは `error` 付きで拒否し、root外を指すstoreやshard
-  symlinkはstoreを unavailable にして理由に残す。
-- pose reviewは明示指定したdata root内のpose manifestを読み、その参照先をproject root内の
-  snapshotに限定する。metadata/indexのhash、clip集合の一致とshardのstore内配置を検証し、
-  live storeへ置き換えない。破損時は理由付きでdatasetを無効にする。
+  symlinkは `error` 付きで拒否し、root外を指す dataset や shard
+  symlinkは dataset を unavailable にして理由に残す。
+- pose reviewは明示指定したdata root内のpose manifestを読み、出自名と digest で同じ data root 内の
+  Web・TrackNet・Meiji のいずれかに固定する。clip と frame 番号、時刻の対応を検証する。
 
 ### checkpoint互換
 
@@ -158,7 +157,7 @@ checkpoint本体の保存configだけを根拠にする(ファイル名から推
   warningに残し、**値が不正**(範囲外・`nan`/`inf`・型違い)なら
   checkpointを unusable にする(黙って別のしきい値へ置き換えない)。
 - dataset互換性は学習時の `data.source` ではなくアーキテクチャ制約で決める。
-  storeのclipは最小窓以上の場合だけ互換とする。`scenes(checkpoint=)` はdataset単位の互換性に
+  dataset の clipは最小窓以上の場合だけ互換とする。`scenes(checkpoint=)` はdataset単位の互換性に
   加えて**sceneごとのframe数**で絞り、短すぎるclipを実行候補に出さない。
 
 ## 学習データ
@@ -166,24 +165,18 @@ checkpoint本体の保存configだけを根拠にする(ファイル名から推
 現行のdataset系列・sourceとsplit・入力と教師・派生poseの制限は
 [データセット体系](data/README.md)を参照してください。
 学習窓は `model.num_frames` に固定し、`eval_stride: null` はその長さごとの窓を意味する。
-`data.source=store` のみ受け付け、廃止したWeb・staged・旧sourceへのフォールバックは行わない。
-
-統一storeの新規生成は `scripts/generate_dataset.py` が担当する。TrackNetとchat annotationの入力位置とsplitは `configs/generate_dataset.yaml` に定義する。
-Meijiも取り込む場合は `sources.meiji` を追加し、`root` には試合ディレクトリ `match_NNN` または試合をまとめた親ディレクトリを指定する。`split` で試合IDを割り当てる。
-生成済みstoreの利用には原本不要だが、新規生成には選択したsourceの原本が必要。
-入力やsplitを変更して生成するときは `dataset.version` に新しいversionを指定する。
-生成先には全frameのJPEG shard、注釈index、metadata、READMEを保存する。
-旧YouTube収集・疑似ラベル・SSL画像収集とWeb変換の入口は提供しない。
+[学習・評価の選択](data/README.md#学習評価の選択)で使用するdatasetと教師を指定する。
+生成と公開は [出自別の生成手順](generate_dataset/README.md) を参照してください。
 
 ConvNeXt checkpointの推論は保存済みmodel/正規化契約のまま利用できる。
-学習再開には現在のstore設定を明示する。
+学習再開には[実験記録](training/README.md#実験記録)の一致が必要になる。
 
 ### Meiji混合FT
 
 `configs/train_meiji_mixed.yaml` はft-e13からのweights-only FTを定義する。
-モデル・入力前処理は既存設定を引き継ぎ、storeの3 sourceを等比率で混ぜる。
+モデル・入力前処理は既存設定を引き継ぎ、既定の3出自を等比率で混ぜる。
 epoch budget・seed・学習率・checkpoint選択条件は同configを正本とする。
-Meijiのsplitはstoreのmetadataに従い、教師方針は `data.supervision` に従う。
+Meijiのsplitはdatasetの `splits.json` に従う。
 
 元repoのdata/checkpoint/output rootを明示し、共有training queueから実行する:
 
@@ -204,7 +197,7 @@ validationの窓はcheckpoint選択用であり、全frameのholdout評価とは
 ConvNeXtの通常・GAN学習は共通の `ValidationCandidateRecall` を使う。
 設定の正本は `configs/training/_validation_candidates.yaml`。
 loss用に補間する前のnative sigmoid heatmapから、閾値なしK=8/NMS=5/patch=5/subpixelで復号し、
-距離≤20 source pxのrecallを記録する。保存画像の端点座標をstoreのwidth-ratio scaleで割って
+距離≤20 source pxのrecallを記録する。保存画像の端点座標を各軸の縮尺で割って
 元動画画素へ戻す。F1のconfidence閾値・NMS・保存画像の4 px条件はこの指標に使わない。
 
 教師はtrainingのsupervision設定と独立した、レビュー済みの単一observed球だけ。
@@ -216,7 +209,7 @@ datasetは未増強の教師・frame行ID・source scaleを必ずbatchへ渡し�
 同じframeを複数の窓・static反復・distributed samplerで読んでも、中心への距離が最小、
 同点なら早い開始位置・早い時刻の出力を1回だけ数える。DDPもframe recordを集めてから
 重複を除き、epoch全体のhit/observed件数を割る。batch平均・rank平均ではない。
-通常storeのvalidationはラベルによらない窓と実frameの末尾backfillで全frameを覆い、
+ConvNeXtのvalidationはラベルによらない窓と実frameの末尾backfillで全frameを覆い、
 短いclip・窓間の隙間は拒否する。混合FTのstrideは選定比較と同じ4。
 評価対象はloaderが供給した一意frame。
 これらの窓集合やvalidation精度設定が違うrunを、全frame/float32の選定比較と同一条件と扱わない。

@@ -7,7 +7,6 @@ from typing import Any
 import numpy as np
 
 from .images import check_timeline
-from .selection import load_campaign
 from .storage import (
     clip_root,
     digest,
@@ -189,6 +188,7 @@ def accept_review(
 ) -> dict[str, Any]:
     """Freeze selected real observations; approval does not imply generated poses."""
     from .dataset import update_entry
+    from .selection import load_campaign
 
     config, plan, _ = load_campaign(campaign)
     if not plan["clips"][index]["selected"]:
@@ -261,6 +261,8 @@ def accept_review(
 
 def load_selection(campaign: Path, index: int) -> dict[str, Any]:
     """Revalidate review-to-observation identity before pose or publication."""
+    from .selection import load_campaign
+
     _, plan, store = load_campaign(campaign)
     if not plan["clips"][index]["selected"]:
         raise ValueError("Skipped clips cannot have selected poses")

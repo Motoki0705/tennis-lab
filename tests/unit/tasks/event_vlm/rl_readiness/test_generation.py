@@ -41,6 +41,8 @@ from src.tasks.event_vlm.rl_readiness import (
 )
 from src.tasks.event_vlm.rl_readiness.manifest import Question, ValInputs
 from src.tasks.event_vlm.rl_readiness.records import (
+    GENERATION_PROFILE_V1,
+    GENERATION_PROFILE_V2,
     GROUP_SIZE,
     CompletionRecord,
     RunRequest,
@@ -65,7 +67,7 @@ _PROMPT_DIGEST = hashlib.sha256(b"[9,4,91]").hexdigest()
 class FakeVllm:
     def __init__(self, **opts: Any) -> None:
         assert opts["generation_config"] == "auto"
-        assert opts["max_model_len"] == 8192
+        self.max_model_len = opts["max_model_len"]
         self.pending: list[SimpleNamespace] = []
         self.llm_engine = SimpleNamespace(
             vllm_config=SimpleNamespace(
@@ -92,7 +94,9 @@ class FakeMemory:
 
 @pytest.fixture
 def fake_vllm(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
-    state = SimpleNamespace(calls=[], fail_index=None, dispatched_batch_sizes=[])
+    state = SimpleNamespace(
+        calls=[], fail_index=None, dispatched_batch_sizes=[], token_count=2, contexts=[]
+    )
 
     def chat(
         llm: FakeVllm, messages: list[Any], **kwargs: Any
@@ -100,6 +104,7 @@ def fake_vllm(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         if len(state.calls) == state.fail_index:
             raise RuntimeError("interrupted")
         state.calls.append((messages, kwargs))
+        state.contexts.append(llm.max_model_len)
         params = kwargs["sampling_params"]
         n, seed = params["n"], params["seed"]
         return [
@@ -112,6 +117,7 @@ def fake_vllm(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
                         text=f"sample {index}<|im_end|><|endoftext|>",
                         token_ids=(
                             random.Random(seed + index).randrange(2**31),
+                            *((8,) * (state.token_count - 2)),
                             248046,
                         ),
                         finish_reason="stop" if index % 2 == 0 else "length",
@@ -274,6 +280,44 @@ def test_v1_profile_matches_m2_grpo_config() -> None:
         "logit_bias": None,
         "bad_words": None,
     }
+
+
+def test_v2_matches_rl_token_limits_and_resumes_long_completions(
+    tmp_path: Path, inputs: ValInputs, fake_vllm: SimpleNamespace
+) -> None:
+    cli.main(_args(tmp_path, "v1"))
+    v1_calls = fake_vllm.calls[:]
+    fake_vllm.calls.clear()
+    fake_vllm.token_count = 1025
+    args = _args(tmp_path, "v2")
+    v2_args = [*args, "--generation-profile", GENERATION_PROFILE_V2]
+    cli.main(v2_args)
+    questions = len(inputs.questions)
+    assert fake_vllm.contexts == [8192] * questions + [11920] * questions
+    for (messages_v1, request_v1), (messages_v2, request_v2) in zip(
+        v1_calls, fake_vllm.calls, strict=True
+    ):
+        assert messages_v1 == messages_v2
+        assert request_v2 == {
+            **request_v1,
+            "sampling_params": {**request_v1["sampling_params"], "max_tokens": 5120},
+        }
+    v1 = json.loads((tmp_path / "v1/run_request.json").read_bytes())
+    v2 = json.loads((tmp_path / "v2/run_request.json").read_bytes())
+    assert v1["generation_profile_version"] == GENERATION_PROFILE_V1
+    assert v2 == {
+        **v1,
+        "generation_profile_version": GENERATION_PROFILE_V2,
+        "sampling": {**v1["sampling"], "max_tokens": 5120},
+        "engine": {**v1["engine"], "max_model_len": 11920},
+    }
+    stats = json.loads((tmp_path / "v2/run_stats.json").read_bytes())
+    assert stats["completion_tokens"] == 1025 * 8 * len(inputs.questions)
+    calls = len(fake_vllm.calls)
+    cli.main(v2_args)
+    with pytest.raises(ValueError, match="run_request.json differs"):
+        cli.main(args)
+    assert len(fake_vllm.calls) == calls
 
 
 def test_same_vllm_requests_and_completion_payload_as_rollout(
@@ -659,11 +703,15 @@ def test_generation_checks_merged_checkpoint_metadata_and_pin(
     assert len(fake_vllm.calls) == len(inputs.questions)
 
 
+@pytest.mark.parametrize(
+    "generation_profile", [GENERATION_PROFILE_V1, GENERATION_PROFILE_V2]
+)
 def test_entropy_accepts_the_pin_used_to_generate_with_legacy_weights(
     tmp_path: Path,
     inputs: ValInputs,
     fake_vllm: SimpleNamespace,
     monkeypatch: pytest.MonkeyPatch,
+    generation_profile: str,
 ) -> None:
     snapshot = _model_snapshot(tmp_path / "hf")
     merged = tmp_path / "merged"
@@ -673,7 +721,15 @@ def test_entropy_accepts_the_pin_used_to_generate_with_legacy_weights(
     weights.write_bytes(b"the original merged weights")
     checkpoint_args = ["--checkpoint", str(merged)]
     pin_args = ["--expected-model-files-sha256", directory_files_sha256(merged)]
-    cli.main([*_args(tmp_path, subset="pilot"), *checkpoint_args, *pin_args])
+    cli.main(
+        [
+            *_args(tmp_path, subset="pilot"),
+            "--generation-profile",
+            generation_profile,
+            *checkpoint_args,
+            *pin_args,
+        ]
+    )
 
     def load_fixed_inputs(**kwargs: Any) -> ValInputs:
         assert kwargs["subset"] == "pilot"

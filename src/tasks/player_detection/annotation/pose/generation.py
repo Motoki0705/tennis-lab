@@ -9,8 +9,7 @@ from typing import Any
 
 import numpy as np
 
-from .dataset import update_entry
-from .observations import copy_raw
+from .dataset import copy_raw, update_entry
 from .selection import load_campaign
 from .storage import (
     clip_root,

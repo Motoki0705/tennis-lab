@@ -5,10 +5,8 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
-from typing import Any, cast
 from unittest.mock import Mock
 
-import numpy as np
 import pytest
 
 from src.tasks.ball_detection.annotation.video import FrameIdentity, write_annotation
@@ -28,9 +26,7 @@ from src.tasks.ball_detection.generate_dataset.frame_store.publishing.contracts 
 )
 from src.tasks.ball_detection.generate_dataset.frame_store.publishing.publisher import (
     BallPublisher,
-)
-from src.tasks.ball_detection.generate_dataset.frame_store.publishing.snapshot import (
-    load_snapshot,
+    published_web,
 )
 from src.tasks.base.annotation.artifacts import (
     read_document,
@@ -93,11 +89,10 @@ def migrated(tmp_path: Path) -> tuple[AnnotationLayout, MigrationPublishRequest]
             manifest=images, source_media=source_media,
         ))
     policy = write_document(layout, layout.path("migration_archive", "policy.json"), BallPublicationPolicy(
-        jpeg_quality=90, target_semantics="active_ball", source_splits=(SourceSplit(source_id=content_digest("recording-a"), split="val"),),
+        jpeg_quality=90, source_splits=(SourceSplit(source_id=content_digest("recording-a"), split="val"),),
     ))
     request = MigrationPublishRequest(
-        output=ProductPlan(product="frames", dataset_task="ball_detection", dataset_version="migrated-native",
-                           component="frames", base_snapshot=None, generation_policy=policy),
+        output=ProductPlan(product="frames", dataset_task="ball_detection", component="frames", base_snapshot=None, generation_policy=policy),
         annotations=tuple(sorted(entries, key=lambda x: x.expected_input.digest)),
     )
     return layout, request
@@ -135,24 +130,16 @@ def test_migrated_snapshot_replays_after_receipt_interruption(migrated, monkeypa
             reference = BallPublisher(layout).publish(request)
         assert BallPublisher(layout).publish(request) == reference
     receipt = read_document(layout, reference, PublicationReceipt)
-    snapshot, store = load_snapshot(layout, receipt.snapshot)
-    assert len(snapshot.clips) == 2 and len(store) == 10
-    assert store.teacher_masks is not None
-    metadata_clips = cast(list[dict[str, Any]], store.metadata["clips"])
+    store = published_web(layout, receipt.snapshot)
+    assert len(store.clips) == 2 and sum(c.frame_count for c in store.split_clips("val")) == 10
     assert len(receipt.annotations) == 2 and receipt.adoptions == ()
-    assert {c.group_id for c in store.clips} == {content_digest("recording-a")}
-    assert {c.split for c in store.clips} == {"val"}
-    assert len(store.video_annotations) == 2
-    assert sum(clip.frame_count for clip in store.split_clips("val")) == 10
-    for clip in store.clips:
-        annotation = store.video_annotations[clip.clip_id]
-        assert [f.pts for f in annotation.frames] == [0, 640, 1920, 2560, 4480]
-        rows = store.clip_rows(clip)
-        np.testing.assert_array_equal(store.teacher_masks.coordinate[rows], [1, 1, 1, 0, 1])
-        np.testing.assert_array_equal(store.teacher_masks.heatmap[rows], [2, 2, 2, 0, 2])
-        assert annotation.frames[1].occlusion == "unknown"
-        assert annotation.frames[3].state == "unknown"
-        assert metadata_clips[clip.index]["provenance"]["original_v2"] in [e.original.model_dump(mode="json") for e in request.annotations]
+    assert {c.recording_id for c in store.clips} == {"recording-a"}
+    for meta in store.clips:
+        clip = store.read_clip(meta.clip_id)
+        assert [f.pts for f in clip] == [0, 640, 1920, 2560, 4480]
+        assert [f.balls[0].xy_image is not None for f in clip] == [True, True, True, False, True]
+        assert clip[1].balls[0].occluded is None
+        assert clip[3].balls[0].kind == "unresolved"
     assert all(verify_reference(layout, ref).read_bytes() == data for ref, data in original_bytes.items())
     # The immutable manifest reference alone does not retain its nested archive.
     # Same-request replay needs prepared bytes after snapshot hardlinks exist.
@@ -185,10 +172,10 @@ def test_migration_rejects_incompatible_images_conversion_or_split(migrated, fai
         base_request = request.model_copy(update={"annotations": (first,)})
         receipt = read_document(layout, BallPublisher(layout).publish(base_request), PublicationReceipt)
         policy = write_document(layout, layout.path("migration_archive", "train-policy.json"), BallPublicationPolicy(
-            jpeg_quality=90, target_semantics="active_ball", source_splits=(SourceSplit(source_id=content_digest("recording-a"), split="train"),),
+            jpeg_quality=90, source_splits=(SourceSplit(source_id=content_digest("recording-a"), split="train"),),
         ))
         bad = request.model_copy(update=dict(annotations=(second,), output=request.output.model_copy(update=dict(
-            base_snapshot=receipt.snapshot, dataset_version="bad-holdout", generation_policy=policy,
+            base_snapshot=receipt.snapshot, generation_policy=policy,
         ))))
         match = "split"
     with pytest.raises(ValueError, match=match):

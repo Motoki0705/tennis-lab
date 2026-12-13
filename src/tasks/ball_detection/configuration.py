@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import math
 import os
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from string import Formatter
 from typing import Any, Literal, cast
 
+from hydra.experimental.callback import Callback
 from omegaconf import DictConfig, OmegaConf
 
 from src.tasks.base.configuration import (
@@ -21,6 +22,7 @@ from src.tasks.base.configuration import (
 from src.utils.configuration import (
     ConfigurationTypeError,
     MissingConfigurationKeyError,
+    PathContractError,
     PathResolver,
     PathRole,
     RuntimePathRoots,
@@ -189,23 +191,6 @@ def _validate_relative_child(value: object, *, path: str) -> str:
     return relative
 
 
-def _validate_string_sequence(
-    value: object, *, path: str, allow_empty: bool = False
-) -> tuple[str, ...]:
-    result = cast(
-        tuple[str, ...],
-        typed_sequence(value, path=path, item_type=str),
-    )
-    if (not result and not allow_empty) or any(
-        not item.strip() or item != item.strip() for item in result
-    ):
-        qualifier = "a sequence" if allow_empty else "a non-empty sequence"
-        raise SemanticConfigurationError(
-            f"{path} must be {qualifier} of non-empty trimmed strings."
-        )
-    return result
-
-
 @dataclass(frozen=True, slots=True)
 class BallRuntimePaths:
     """All shared root roles and the derived-path resolver."""
@@ -241,6 +226,11 @@ class BallRuntimePaths:
 
     def output(self, relative: str) -> Path:
         resolved: Path = self.resolver.resolve(PathRole.OUTPUT, relative)
+        return resolved
+
+    def hydra_output(self, absolute: str) -> Path:
+        """Hydra supplies a resolved directory, including explicit run overrides."""
+        resolved: Path = self.resolver.validate(PathRole.OUTPUT, Path(absolute))
         return resolved
 
     def artifact(self, relative: str) -> Path:
@@ -521,65 +511,56 @@ def validate_augmentation(value: object) -> ConfigMapping:
     return augmentation
 
 
-STORE_DATA_KEYS = frozenset(
-    {"data_dir", "sources", "train_sampling", "train_stride", "eval_stride", "supervision"}
-)
-_STORE_SOURCES = frozenset({"tracknet", "meiji", "chat_annotation"})
+def require_external_outputs(roots: Iterable[Path | str], *outputs: Path) -> None:
+    """An additional file invalidates the dataset inventory on its next open."""
+    destinations = [output.resolve() for output in outputs]
+    for root in roots:
+        source = Path(root).resolve()
+        for destination in destinations:
+            if destination.is_relative_to(source):
+                raise PathContractError(
+                    f"Output {destination} must be outside the input dataset {source}"
+                )
 
 
-def _validate_store_fields(
-    data: ConfigMapping,
-    *,
-    path: str,
-    paths: BallRuntimePaths | None,
-) -> None:
-    """Validate the ball frame store and source sampling settings."""
-    typed(data, "data_dir", str, path=path)
-    sources = _validate_string_sequence(data["sources"], path=f"{path}.sources")
-    if not sources:
-        raise SemanticConfigurationError(f"{path}.sources must not be empty.")
-    unknown = sorted(set(sources) - _STORE_SOURCES)
-    if unknown or len(set(sources)) != len(sources):
-        raise SemanticConfigurationError(
-            f"{path}.sources must be distinct names from {sorted(_STORE_SOURCES)}; got {list(sources)}."
-        )
-    _positive(cast(int, typed(data, "train_stride", int, path=path)), path=f"{path}.train_stride")
-    eval_stride = typed(data, "eval_stride", (int, type(None)), path=path)
-    if eval_stride is not None:
-        _positive(cast(int, eval_stride), path=f"{path}.eval_stride")
-    supervision = exact_mapping(
-        data["supervision"], path=f"{path}.supervision", required={"positive", "absent", "ignore"}
+def check_convnext_outputs(config: DictConfig, *outputs: Path) -> None:
+    paths = BallRuntimePaths.from_config({"paths": config.paths})
+    require_external_outputs(
+        (paths.data(spec.root) for spec in config.data.datasets), *outputs
     )
-    for role in ("positive", "absent", "ignore"):
-        _validate_string_sequence(supervision[role], path=f"{path}.supervision.{role}")
-    from src.tasks.ball_detection.data.supervision import FrameSupervisionPolicy
 
+
+class CheckHydraOutput(Callback):
+    """Check the log location before Hydra creates its directory and file."""
+
+    def on_run_start(self, config: DictConfig, **kwargs: Any) -> None:
+        try:
+            paths = BallRuntimePaths.from_config({"paths": config.paths})
+            check_convnext_outputs(config, paths.hydra_output(config.hydra.run.dir))
+        except PathContractError as error:
+            # Hydra downgrades ordinary callback exceptions to warnings.
+            raise SystemExit(str(error)) from error
+
+
+def _validate_selection(data: ConfigMapping, paths: BallRuntimePaths | None) -> None:
+    from src.tasks.ball_detection.data.selection import Selection
+
+    _positive(cast(int, typed(data, "train_stride", int, path="data")), path="data.train_stride")
+    stride = typed(data, "eval_stride", (int, type(None)), path="data")
+    if stride is not None:
+        _positive(cast(int, stride), path="data.eval_stride")
+    if data["train_sampling"] is not None:
+        path = "data.train_sampling"
+        sampling = exact_mapping(data["train_sampling"], path=path, required={"windows_per_epoch", "seed", "source_weights"})
+        _positive(cast(int, typed(sampling, "windows_per_epoch", int, path=path)), path=f"{path}.windows_per_epoch")
+        _positive(cast(int, typed(sampling, "seed", int, path=path)), path=f"{path}.seed", allow_zero=True)
     try:
-        FrameSupervisionPolicy.from_mapping(cast(Mapping[str, Sequence[str]], supervision))
+        selection = Selection.from_data(data)
     except ValueError as error:
-        raise SemanticConfigurationError(f"{path}.supervision: {error}") from error
-    sampling = data["train_sampling"]
-    if sampling is not None:
-        sampling_path = f"{path}.train_sampling"
-        sampling = exact_mapping(
-            sampling, path=sampling_path, required={"windows_per_epoch", "seed", "source_weights"}
-        )
-        _positive(
-            cast(int, typed(sampling, "windows_per_epoch", int, path=sampling_path)),
-            path=f"{sampling_path}.windows_per_epoch",
-        )
-        typed(sampling, "seed", int, path=sampling_path)
-        weights = as_mapping(sampling["source_weights"], path=f"{sampling_path}.source_weights")
-        if set(weights) != set(sources):
-            raise SemanticConfigurationError(
-                f"{sampling_path}.source_weights must name exactly {path}.sources "
-                f"({sorted(sources)}); got {sorted(weights)}."
-            )
-        for name in weights:
-            weight = _required_number(weights, name, path=f"{sampling_path}.source_weights")
-            _positive(weight, path=f"{sampling_path}.source_weights.{name}")
+        raise SemanticConfigurationError(f"data: {error}") from error
     if paths is not None:
-        paths.data(cast(str, data["data_dir"]))
+        for spec in selection.datasets:
+            paths.data(spec.root)
 
 
 def validate_data(
@@ -590,9 +571,8 @@ def validate_data(
     data = as_mapping(
         typed(root, "data", (dict, DictConfig), path="configuration"), path="data"
     )
-    source = typed(data, "source", str, path="data")
-    common = {
-        "source",
+    required = {
+        "datasets", "teacher", "train_sampling", "train_stride", "eval_stride",
         "batch_size",
         "num_workers",
         "pin_memory",
@@ -602,11 +582,6 @@ def validate_data(
         "max_instances",
         "augmentation",
     }
-    if source != "store":
-        raise SemanticConfigurationError(
-            f"data.source: unsupported value {source!r}; expected 'store'."
-        )
-    required = common | STORE_DATA_KEYS
     data = exact_mapping(data, path="data", required=required)
     if "augmentation" in data:
         validate_augmentation(data["augmentation"])
@@ -624,12 +599,11 @@ def validate_data(
     _positive(
         _required_number(data, "sigma_ratio", path="data"), path="data.sigma_ratio"
     )
-    typed(data, "data_dir", str, path="data")
     _positive(
         cast(int, typed(data, "batch_size", int, path="data")),
         path="data.batch_size",
     )
-    _validate_store_fields(data, path="data", paths=paths)
+    _validate_selection(data, paths)
     return data
 
 
@@ -664,7 +638,7 @@ def validate_epoch_candidate_policy(config: DictConfig) -> None:
 
 
 def validate_training(config: DictConfig) -> None:
-    """Validate a complete ball store training composition."""
+    """Validate a complete ball detection training composition."""
     root = exact_mapping(
         config,
         path="configuration",
@@ -886,7 +860,8 @@ def validate_training(config: DictConfig) -> None:
         path="training.gan.soft_argmax_temperature",
     )
     # Task-owned maps are exact-closed before the shared projections parse them.
-    BaseRunConfig.from_mapping(run, resolver=paths.resolver)
+    output = BaseRunConfig.from_mapping(run, resolver=paths.resolver).output_dir
+    check_convnext_outputs(config, output, output / "config.yaml", output / "data.json", output / "logs")
     BaseTrainingConfig.from_validated_task_mapping(training)
     validate_epoch_candidate_policy(config)
 
@@ -996,6 +971,44 @@ def validate_overlay(value: object) -> ConfigMapping:
     return overlay
 
 
+def validate_display_data(config: object) -> ConfigMapping:
+    """Validate image and heatmap settings independently of training selection."""
+    root = as_mapping(config,path="configuration")
+    data = exact_mapping(root["data"], path="data", required={
+        "image_size","heatmap_size","max_instances","sigma_ratio","augmentation",
+    })
+    validate_augmentation(data["augmentation"])
+    for key in ("image_size","heatmap_size"):
+        for axis,value in enumerate(_required_sequence(data,key,path="data",item_type=int,length=2)):
+            _positive(cast(int,value),path=f"data.{key}[{axis}]")
+    _positive(_required_number(data,"sigma_ratio",path="data"),path="data.sigma_ratio")
+    _positive(cast(int,typed(data,"max_instances",int,path="data")),path="data.max_instances")
+    return data
+
+
+def _display_dataset(paths: BallRuntimePaths, value: str) -> Path:
+    dataset = paths.data(value)
+    if dataset.name not in {"web", "tracknet", "meiji"}:
+        raise SemanticConfigurationError("Expected a web, tracknet or meiji dataset directory")
+    return dataset
+
+
+class CheckDisplayOutput(Callback):
+    """Reject a display log inside the selected dataset before Hydra opens it."""
+
+    def __init__(self, dataset_dir: str) -> None:
+        self.dataset_dir = dataset_dir
+
+    def on_run_start(self, config: DictConfig, **kwargs: Any) -> None:
+        try:
+            roots = {f"{role.value}_root": config.paths[f"{role.value}_root"] for role in PathRole}
+            paths = BallRuntimePaths.from_config({"paths": roots})
+            log_dir = paths.hydra_output(config.hydra.run.dir)
+            require_external_outputs([paths.data(self.dataset_dir)], log_dir)
+        except PathContractError as error:
+            raise SystemExit(str(error)) from error
+
+
 def validate_visualization(config: DictConfig) -> None:
     """Validate visualization composition and all derived paths."""
     exact_mapping(
@@ -1005,7 +1018,7 @@ def validate_visualization(config: DictConfig) -> None:
     )
     paths = BallRuntimePaths.from_config(config)
     validate_model(config, paths=paths)
-    validate_data(config, paths=paths)
+    validate_display_data(config)
     root = as_mapping(config, path="configuration")
     run = exact_mapping(
         root["run"],
@@ -1030,7 +1043,7 @@ def validate_visualization(config: DictConfig) -> None:
         root["visualization"],
         path="visualization",
         required={
-            "store_dir",
+            "dataset_dir",
             "clip_id",
             "checkpoint",
             "save",
@@ -1050,7 +1063,7 @@ def validate_visualization(config: DictConfig) -> None:
             "gif",
         },
     )
-    for key in ("store_dir", "clip_id", "save"):
+    for key in ("dataset_dir", "clip_id", "save"):
         typed(vis, key, str, path="visualization")
     fps = _optional_number(vis, "fps", path="visualization")
     if fps is None:
@@ -1086,10 +1099,11 @@ def validate_visualization(config: DictConfig) -> None:
         path="visualization.gif.loop",
         allow_zero=True,
     )
-    paths.output(cast(str, run["output_dir"]))
-    paths.data(cast(str, vis["store_dir"]))
+    dataset = _display_dataset(paths, cast(str, vis["dataset_dir"]))
+    require_external_outputs(
+        [dataset], paths.output(cast(str, run["output_dir"])), paths.artifact(cast(str, vis["save"]))
+    )
     paths.checkpoint_input(vis, "checkpoint", path="visualization")
-    paths.artifact(cast(str, vis["save"]))
 
 
 def validate_preview(config: DictConfig) -> None:
@@ -1099,10 +1113,11 @@ def validate_preview(config: DictConfig) -> None:
     )
     paths = BallRuntimePaths.from_config(config)
     validate_model(config, paths=paths)
-    validate_data(config, paths=paths)
+    validate_display_data(config)
     root = as_mapping(config, path="configuration")
     preview = as_mapping(root["preview"], path="preview")
-    common = {"split", "sample_indices", "max_samples", "output_dir", "draw", "layout"}
+    dataset = _display_dataset(paths, cast(str, typed(preview, "dataset_dir", str, path="preview")))
+    common = {"dataset_dir", "split", "sample_indices", "max_samples", "output_dir", "draw", "layout"}
     if "ratios" in preview:
         preview = exact_mapping(preview, path="preview", required=common | {"ratios"})
         ratios = _required_sequence(
@@ -1178,7 +1193,8 @@ def validate_preview(config: DictConfig) -> None:
         path="preview.layout.text_scale",
     )
     _validate_rgb(layout, "background_rgb", path="preview.layout")
-    paths.output(cast(str, typed(preview, "output_dir", str, path="preview")))
+    output = paths.output(cast(str, typed(preview, "output_dir", str, path="preview")))
+    require_external_outputs([dataset], output, output / "manifest.json")
 
 
 def validate_eval(config: DictConfig) -> None:
@@ -1239,9 +1255,10 @@ def validate_eval(config: DictConfig) -> None:
     )
     for key in ("strict", "weights_only"):
         typed(run, key, bool, path="run")
-    paths.output(cast(str, run["output_dir"]))
+    output = paths.output(cast(str, run["output_dir"]))
+    evaluation = DetailedEvaluationConfig.from_config(config)
+    check_convnext_outputs(config, output, output / "config.yaml", output / evaluation.output_json_name)
     paths.checkpoint_input(run, "checkpoint_path", path="run")
-    DetailedEvaluationConfig.from_config(config)
 
 
 def _validate_eval_training_mapping(value: object) -> ConfigMapping:

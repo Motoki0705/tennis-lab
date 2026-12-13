@@ -11,8 +11,6 @@ from src.tasks.ball_detection.data.windows.all_frames import (
     AllFrameWindowConfig,
     child_starts,
     common_intervals,
-    decode_label_runs,
-    encode_label_runs,
     evaluation_windows,
     owner_starts,
     training_packs,
@@ -120,20 +118,6 @@ def test_position_free_packs_are_excluded_only_from_training_candidates() -> Non
                 )
                 == 128
             )
-
-
-def test_label_run_encoding_is_complete_and_rejects_ambiguous_runs() -> None:
-    codes = np.array([0, 0, 1, 2, 2, 3, 0], np.uint8)
-    runs = encode_label_runs(codes)
-    np.testing.assert_array_equal(decode_label_runs(runs, len(codes)), codes)
-    for invalid in (
-        runs[:-1],
-        [[0, 2, 0], [3, 7, 1]],
-        [[0, 7, 4]],
-        [[0, 2, 0], [2, 7, 0]],
-    ):
-        with pytest.raises(ValueError, match="runs"):
-            decode_label_runs(invalid, len(codes))
 
 
 @pytest.mark.parametrize(

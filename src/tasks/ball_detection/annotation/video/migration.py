@@ -187,7 +187,7 @@ def convert_v2_annotation(
     if legacy.summary.get("frame_count") != len(frames):
         raise ValueError("v2 summary frame count contradicts its rows")
     annotation = VideoBallAnnotation(
-        schema_version="video_ball_annotation.v3", source=identity, target=expected.target,
+        source=identity, target=expected.target,
         frame_range=expected.frame_range, coordinate_system="native_pixels_top_left_endpoint",
         frames=tuple(frames),
     )

@@ -27,7 +27,7 @@ from src.tasks.player_detection.annotation.pose.corrected import (
 from src.tasks.player_detection.annotation.pose.publisher import (
     PosePublicationRequest,
     PosePublisher,
-    PublishedPoseStore,
+    validate_pose_receipt,
 )
 from src.tasks.player_detection.annotation.review.id_review import IdReviewBinding
 from src.tasks.player_detection.configuration import (
@@ -275,12 +275,17 @@ def test_pose_only_calls_approved_real_boxes_reuses_and_reads_receipt(fixture):
             results=(result,),
         )
     )
-    reader = PublishedPoseStore(env.layout, receipt)
+    snapshot = validate_pose_receipt(env.layout, receipt)
     assert (
-        reader.receipt.snapshot.path == "player_detection/one/player_pose/snapshot.json"
+        read_document(env.layout, receipt, PublicationReceipt).snapshot.path
+        == "player_detection/one/player_pose/snapshot.json"
     )
-    assert reader.clips[env.manifest.clip_id].image_clip_id == fixture.image_ids[0]
-    loaded = reader.read_clip(env.manifest.clip_id)
+    (published,) = snapshot.clips
+    assert (published.clip_id, published.image_clip_id) == (
+        env.manifest.clip_id,
+        fixture.image_ids[0],
+    )
+    _, loaded = validate_result(env.layout, published.result)
     assert loaded is not None
     np.testing.assert_array_equal(loaded["keypoints"], arrays["keypoints"])
     assert not (
@@ -317,7 +322,9 @@ def test_pose_not_applicable_does_not_block_bbox_teachers(tmp_path):
             results=(result,),
         )
     )
-    assert PublishedPoseStore(env.layout, pose).read_clip(env.manifest.clip_id) is None
+    (published,) = validate_pose_receipt(env.layout, pose).clips
+    assert published.clip_id == env.manifest.clip_id
+    assert validate_result(env.layout, published.result)[1] is None
 
 
 def test_pose_chunk_resume_after_receipt_failure_does_not_repeat_inference(
@@ -609,12 +616,12 @@ def test_pose_publication_resumes_without_inference_and_rechecks_receipt(
         with pytest.raises(RuntimeError, match="publication interrupted"):
             PosePublisher(env.layout).publish(request)
     ref = PosePublisher(env.layout).publish(request)
-    assert (
-        PublishedPoseStore(env.layout, ref).read_clip(env.manifest.clip_id) is not None
-    )
+    (published,) = validate_pose_receipt(env.layout, ref).clips
+    assert published.result == result
+    assert validate_result(env.layout, published.result)[1] is not None
     receipt = read_document(env.layout, ref, PublicationReceipt)
     with pytest.raises(ValueError, match="receipt"):
-        PublishedPoseStore(
+        validate_pose_receipt(
             env.layout, env.save(receipt.model_copy(update={"added_clips": ()}))
         )
 

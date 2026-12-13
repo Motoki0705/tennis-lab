@@ -50,9 +50,13 @@ from src.tasks.ball_detection.generate_dataset.frame_store.config import (
     FrameStoreBuildConfig,
     SourceSplit,
 )
-from src.tasks.ball_detection.generate_dataset.frame_store.sources import (
+from src.tasks.ball_detection.generate_dataset.frame_store.sources.chat_annotation import (
     collect_chat_annotation,
+)
+from src.tasks.ball_detection.generate_dataset.frame_store.sources.meiji import (
     collect_meiji,
+)
+from src.tasks.ball_detection.generate_dataset.frame_store.sources.tracknet import (
     collect_tracknet,
 )
 from src.utils.data.splits import make_group_split_map

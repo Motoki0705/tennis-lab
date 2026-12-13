@@ -179,7 +179,7 @@ def make_import_fixture(tmp_path: Path, *, omit_court_arrays: bool = False, sour
         pinned = VideoAnnotationInput(source=VideoIdentity(recording_id="synthetic-recording", camera_id=video.camera_id,
             file_name=video.path.name, media_sha256=video.sha256, size_bytes=100 + i,
             width=video.width, height=video.height, frame_count=4, time_base="1/1000", nominal_fps="10"),
-            target=BallTarget(target_semantics="active_ball", track_id="active"), frame_range=FrameRange(start=0, stop=4),
+            target=BallTarget(track_id="active"), frame_range=FrameRange(start=0, stop=4),
             frames=tuple(FrameIdentity(frame_index=t, pts=100 * i + p) for t, p in enumerate((13, 114, 215, 317))))
         camera = view.camera
         depth = camera.center[2] - truth[:, 2]
@@ -197,7 +197,7 @@ def make_import_fixture(tmp_path: Path, *, omit_court_arrays: bool = False, sour
                     if has_position else None,
                 "notes": "same-camera context" if "estimated" in kind else ""})
         annotation = VideoBallAnnotation.model_validate_json(json.dumps({
-            **pinned.model_dump(mode="json"), "schema_version": "video_ball_annotation.v3",
+            **pinned.model_dump(mode="json"),
             "coordinate_system": "native_pixels_top_left_endpoint", "frames": rows}))
         path = layout.path("annotations", video.camera_id, "revision.json")
         write_annotation(layout, path, annotation, expected_input=pinned, require_complete=True)

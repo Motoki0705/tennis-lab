@@ -26,6 +26,7 @@ from src.tasks.ball_detection.data.datasets.contracts import (
     resize_by_endpoints,
 )
 from src.tasks.ball_detection.data.datasets.integrity import parse_json
+from src.tasks.ball_detection.video_identity import occlusion_flag
 
 _WEB_STATES = {
     "visible": "observed",
@@ -143,7 +144,10 @@ def _check_legacy_point(
         raise ValueError("Point outside the stored image")
     if point.xy_native is not None and not inside(point.xy_native, clip.native_size):
         raise ValueError("Point outside the native image")
-    if not matches_legacy_native(point.xy_image, point.xy_native, scale) and not (
+    if isinstance(clip, WebClip) and clip.source_id is not None:
+        if point.xy_image != point.xy_native:
+            raise ValueError("Published Web coordinates must be native")
+    elif not matches_legacy_native(point.xy_image, point.xy_native, scale) and not (
         isinstance(clip, WebClip)
         and matches_legacy_native(
             point.xy_image, point.xy_native, scale, previously_stored=True
@@ -153,6 +157,52 @@ def _check_legacy_point(
     _check_support_frames(point.support_frames, clip.frame_count)
 
 
+def _check_camera_observation(row: WebFrame, clip: WebClip) -> None:
+    """Direct observations and support use absolute original-video indices."""
+    index, count = row.source_frame_index, clip.source_frame_count
+    if (
+        index is None
+        or count is None
+        or index >= count
+        or row.pts != row.source_pts
+        or row.reviewed is not None
+        or not row.is_target
+        or row.boundaries is not None
+    ):
+        raise ValueError("Invalid Web camera timeline or processing state")
+    if row.presence == "no_active_ball" and not row.balls:
+        return
+    if len(row.balls) != 1:
+        raise ValueError("Expected one camera track or explicit absence")
+    point = row.balls[0]
+    if point.confidence is not None or point.reported_visibility is not None:
+        raise ValueError("Unexpected camera point evidence")
+    support = point.support_frames
+    _check_support_frames(support, count)
+    if point.xy_image != point.xy_native:
+        raise ValueError("Camera coordinates must be native")
+    if point.xy_native is None:
+        if support is not None or (row.presence, point.kind, point.occluded) not in {
+            ("unknown", "unresolved", None),
+            ("in_frame", "unresolved", True),
+            ("out_of_frame", "out_of_frame", None),
+        }:
+            raise ValueError("Camera position and absence disagree")
+        return
+    if (
+        row.presence != "in_frame"
+        or support is None
+        or not inside(point.xy_native, clip.native_size, pixel_centers=True)
+        or point.kind
+        not in {"observed", "interpolated", "estimated", "occlusion_estimated"}
+        or (point.kind == "observed" and (support or point.occluded is not False))
+        or (point.kind == "occlusion_estimated" and point.occluded is not True)
+    ):
+        raise ValueError("Invalid native camera point or provenance")
+    if point.kind == "interpolated":
+        _interpolation_endpoints(point, index)
+
+
 def _check_web(
     row: WebFrame, clip: WebClip, rows: tuple[FrameRecord, ...], scale: float
 ) -> None:
@@ -160,9 +210,35 @@ def _check_web(
         (row.source_frame_index is None) != (row.source_pts is None)
     ):
         raise ValueError("Incomplete Web source timing")
+    campaign_review = clip.source_id is not None and clip.camera_id is None
+    if isinstance(row.notes, str):
+        if campaign_review:
+            raise ValueError("A campaign review requires structured notes")
+    elif not campaign_review or len({note.note_id for note in row.notes}) != len(
+        row.notes
+    ):
+        raise ValueError("Unexpected or duplicate campaign review notes")
     tracks = {point.track_id for point in row.balls}
     if None in tracks or len(tracks) != len(row.balls):
         raise ValueError("Missing or duplicate Web track ID")
+    if clip.camera_id is not None:
+        _check_camera_observation(row, clip)
+        return
+    if row.reviewed is None:
+        raise ValueError("Missing Web review decision")
+    if clip.source_id is None:
+        if row.presence is not None or row.boundaries is not None:
+            raise ValueError("Unexpected review decision without a Web source")
+    elif (
+        row.presence not in ("absent", "present", "unknown")
+        or row.boundaries is None
+        or bool(row.boundaries) != row.break_before
+        or (not row.reviewed and (row.presence != "unknown" or row.boundaries))
+        or (row.presence == "unknown" and row.balls)
+        or (row.presence == "present")
+        != any(point.kind != "out_of_frame" for point in row.balls)
+    ):
+        raise ValueError("Web observations disagree with the review decision")
     for point in row.balls:
         _check_legacy_point(point, clip, scale)
         visibility = point.reported_visibility
@@ -264,6 +340,8 @@ def _check_meiji(
             or point.confidence is not None
             or row.break_before is None
             or row.annotation_pts != row.pts
+            or row.time_seconds is None
+            or row.reported_occlusion is not None
         ):
             raise ValueError(
                 "Meiji 3cam point disagrees with its original state or timing"
@@ -328,7 +406,13 @@ def _check_meiji(
         )
     ):
         raise ValueError("Invalid Meiji 4cam reported visibility")
-    if abs(row.time_seconds - elapsed) > 1e-6:
+    if row.reported_occlusion is not None and point.occluded != occlusion_flag(
+        row.reported_occlusion
+    ):
+        raise ValueError("Meiji 4cam occlusion disagrees with its annotation")
+    if row.annotation_pts is not None and row.annotation_pts != row.pts:
+        raise ValueError("Meiji 4cam annotation PTS differs from decoded PTS")
+    if row.time_seconds is not None and abs(row.time_seconds - elapsed) > 1e-6:
         raise ValueError("Meiji 4cam declared time and decoded elapsed time differ")
     if (
         point.xy_native is None

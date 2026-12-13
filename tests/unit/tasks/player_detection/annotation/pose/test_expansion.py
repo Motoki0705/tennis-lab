@@ -5,14 +5,14 @@ import pytest
 
 from src.tasks.ball_detection.data.datasets.reader import BallDataset
 from src.tasks.player_detection.annotation.pose.dataset import (
-    PlayerPoseStore,
+    save_approved,
     update_entry,
 )
 from src.tasks.player_detection.annotation.pose.expansion import (
     plan_expansion,
     reuse_approved,
 )
-from src.tasks.player_detection.annotation.pose.observations import save_approved
+from src.tasks.player_detection.annotation.pose.reader import PlayerPoseStore
 from src.tasks.player_detection.annotation.pose.reviews import validate_and_remap
 from src.tasks.player_detection.annotation.pose.selection import (
     initialize,
@@ -93,7 +93,8 @@ def prior_fixture(store: BallDataset, tmp_path: Path) -> Path:
         source,
         0,
         **save_approved(
-            source,
+            PlayerPoseStore(source, store),
+            0,
             store.read_clip(store.clips[0].clip_id),
             root,
             "keypoints",
@@ -133,6 +134,17 @@ def test_expansion_compares_identity_and_republishes_verified_legacy_bytes(
         "generate": 2,
         "skip": 0,
     }
+    # The destination may have changed independently of the pinned source.
+    manifest_path = dataset / "manifest.json"
+    manifest = read_json(manifest_path)
+    fingerprint = manifest["clips"][2]["frames_sha256"]
+    manifest["clips"][2]["frames_sha256"] = "0" * 64
+    write_json(manifest_path, manifest)
+    with pytest.raises(ValueError, match="frames_sha256"):
+        reuse_approved(campaign)
+    assert read_json(manifest_path)["clips"][2]["pose_status"] == "reuse_pending"
+    manifest["clips"][2]["frames_sha256"] = fingerprint
+    write_json(manifest_path, manifest)
     reuse_approved(campaign)
     reuse_approved(campaign)
     result = PlayerPoseStore(dataset, expanded)

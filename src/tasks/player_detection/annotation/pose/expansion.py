@@ -7,8 +7,9 @@ from typing import Any
 
 from src.tasks.ball_detection.data.datasets.reader import BallDataset
 
-from .dataset import POSE_SCHEMA, PlayerPoseStore, update_entry
-from .observations import contained, raw_directory, save_approved
+from .dataset import save_approved, update_entry
+from .observations import contained, raw_directory
+from .reader import POSE_SCHEMA, PlayerPoseStore
 from .storage import clip_root, digest, read_json, verify_record, write_json
 
 
@@ -72,6 +73,7 @@ def reuse_approved(campaign: Path) -> None:
         raise ValueError("Frozen pose manifest changed")
     prior = {c["clip_id"]: c for c in read_json(path)["clips"]}
     dataset = Path(config["dataset"])
+    target = PlayerPoseStore(dataset, images)
     for entry in plan["clips"]:
         if entry["action"] != "reuse":
             continue
@@ -79,14 +81,14 @@ def reuse_approved(campaign: Path) -> None:
         receipt = clip_root(campaign, index) / "publication.json"
         if receipt.exists():
             verify_record(receipt)
-            PlayerPoseStore(dataset, images).read_clip(key)
+            target.read_clip(key)
             continue
         old = prior[key]
         camera = images.read_clip(key)
-        result = PlayerPoseStore.read_approval(source, old, camera)
-        assert result.adopted is not None
+        PlayerPoseStore.read_approval(source, old, camera)
         saved = save_approved(
-            dataset,
+            target,
+            index,
             camera,
             raw_directory(source, key),
             old["raw_kind"],
@@ -97,7 +99,6 @@ def reuse_approved(campaign: Path) -> None:
             dataset,
             index,
             **saved,
-            players=len(result.adopted["player_ids"]),
             provenance={"manifest_sha256": config["reuse_manifest_sha256"]},
         )
         write_json(

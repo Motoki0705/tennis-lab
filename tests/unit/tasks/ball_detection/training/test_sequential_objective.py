@@ -53,6 +53,7 @@ def test_edge_only_pack_retains_known_gt_and_audits_ineligible_occlusion() -> No
     batch = dict(
         uv=torch.full((1, 128, 2), 0.5),
         position_valid=valid,
+        label_kind=valid.to(torch.uint8),
         timestamps=torch.arange(128)[None].float() / 30,
         clip_id=["edge"],
         start=[0],

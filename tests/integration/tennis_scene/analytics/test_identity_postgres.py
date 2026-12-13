@@ -13,6 +13,7 @@ from sqlalchemy import Engine, insert, select, update
 
 from src.tennis_scene.analytics.__main__ import main
 from src.tennis_scene.analytics.db.models import Base
+from src.tennis_scene.analytics.db.positioning import read_position_rows
 from src.tennis_scene.analytics.db.statistics import (
     positioning_input_sha256,
     read_statistics_tables,
@@ -544,11 +545,15 @@ def test_rebuilt_auto_link_uses_public_analytics_pipeline(
         "--identity-manifest-sha256",
         pin,
     ]
-    # Reproduce an ingest from before serve coordinates were persisted. Its
-    # strict snapshot must remain readable by the original ID after backfill.
+    # Backfilling geometry support and serve coordinates must preserve
+    # previously stored positions and the original strict snapshot ID.
     maps = Base.metadata.tables["player_identity_maps"]
+    shots = Base.metadata.tables["shot_geometry_features"]
+    positions = Base.metadata.tables["player_position_samples"]
+    assert "estimation_support" in feature["quality_json"]
     with postgres_db.begin() as conn:
         conn.execute(update(maps).values(evidence_json=maps.c.evidence_json.op("-")("serve_root_xy_m")))
+        conn.execute(update(shots).values(quality_json=shots.c.quality_json.op("-")("estimation_support")))
 
     def position_pin() -> str:
         with postgres_db.connect() as conn:
@@ -558,11 +563,28 @@ def test_rebuilt_auto_link_uses_public_analytics_pipeline(
 
     previous_pin = position_pin()
     result = json.loads(_call(capsys, generate))
+    with postgres_db.begin() as conn:
+        saved_id = conn.scalar(insert(positions).values(
+            owner_team_id=int(owner), match_context_id=run["match_context_id"], clip_id=clip["id"],
+            input_sha256=previous_pin, phase="shot_contact", event_id=shot["ball_event_id"],
+            frame=shot["frame"], slot=0, player_id="p1", side="A", winner_side="A", outcome="won",
+            x=1.0, y=-4.5, zone="net_to_service_line", evidence_json={}, quality_json={},
+        ).returning(positions.c.id))
+    assert _call(capsys, ["geometry", *pinned]) == geometry
+    current_pin = position_pin()
+    with postgres_db.connect() as conn:
+        [saved] = read_position_rows(conn, {"owner_team_id": int(owner), "id": run["match_context_id"]}, current_pin)
+    assert saved["id"] == saved_id and saved["y"] == -4.5
+    replay = json.loads(_call(capsys, generate))
+    assert replay["generation"] == result["generation"]
+    assert replay["metric_snapshots"] == result["metric_snapshots"]
     _call(capsys, ["identity", *pinned])
     refreshed = json.loads(_call(capsys, ["export", *scope]))
     for relation in ("player_identity_maps", "team_pair_assignments"):
         assert [r["id"] for r in refreshed[relation]] == [r["id"] for r in export[relation]]
     assert any(r["evidence_json"]["serve_root_xy_m"] for r in refreshed["player_identity_maps"])
+    restored = next(r for r in refreshed["shot_geometry_features"] if r["id"] == feature["id"])
+    assert restored == {**feature, "updated_at": restored["updated_at"]}
     assert position_pin() == previous_pin
     assert result["mode"] == "hybrid"
     assert result["input_policy"]["sources"]["player_id"] == ["auto_link"]

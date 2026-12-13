@@ -1,4 +1,4 @@
-"""CPU store -> model -> masked loss/evaluation, including old checkpoint config."""
+"""CPU dataset -> model -> masked loss/evaluation, including old checkpoint config."""
 
 from pathlib import Path
 
@@ -6,7 +6,7 @@ import torch
 from omegaconf import OmegaConf
 
 from src.tasks.ball_detection.configuration import BallRuntimePaths
-from src.tasks.ball_detection.data.store_datamodule import BallStoreDataModule
+from src.tasks.ball_detection.data.datamodule import BallDataModule
 from src.tasks.ball_detection.evaluation.configuration import build_evaluation_config
 from src.tasks.ball_detection.evaluation.contracts import (
     DatasetSpec,
@@ -24,31 +24,23 @@ from src.tasks.ball_detection.model_io.evaluation import CheckpointBallHeatmapPr
 from src.tasks.ball_detection.training.convnext_heatmap.module import (
     BallDetectionLightningModule,
 )
-from tests.support.tasks.ball_detection.store import (
-    ball,
-    frame,
-    store_config,
-    write_store_clip,
+from tests.support.tasks.ball_detection.training_data import (
+    tracknet,
+    training_config,
 )
 
 
-def test_cpu_gradient_and_manifest_evaluation_use_store_mask(tmp_path: Path) -> None:
-    cfg = store_config(tmp_path)
+def test_cpu_gradient_and_manifest_evaluation_use_teacher_mask(tmp_path: Path) -> None:
+    cfg = training_config(tmp_path)
     cfg.paths.project_root = str(Path(__file__).resolve().parents[4])
-    cfg.data.sources = ["tracknet"]
     cfg.data.train_sampling = None
     cfg.data.image_size = [64, 64]
     cfg.model.dims = [4, 8, 16, 32]
     cfg.model.depth = 1
     cfg.model.input_mode = "mdd"
     cfg.model.in_channels = 2
-    write_store_clip(
-        tmp_path / "ball_detection/test-v1",
-        "tracknet/val/clip",
-        [frame(0, ball()), frame(1, ball("unresolved", None))],
-        split="val",
-    )
-    module = BallStoreDataModule(cfg)
+    tracknet(tmp_path, ["val"], ["observed", "occlusion_estimated"])
+    module = BallDataModule(cfg)
     module.setup("validate")
     batch = next(iter(module.val_dataloader()))
     detector = BallDetectionLightningModule(cfg)
@@ -68,8 +60,7 @@ def test_cpu_gradient_and_manifest_evaluation_use_store_mask(tmp_path: Path) -> 
         "rgb_sequence",
         ("val",),
         {
-            "data_dir": "ball_detection/test-v1",
-            "sources": ["tracknet"],
+            "datasets": [{"name":"tracknet", "root":"ball_detection/tracknet"}],
             "train_sampling": None,
             "image_size": [64, 64],
             "heatmap_size": [24, 32],
@@ -106,7 +97,7 @@ def test_cpu_gradient_and_manifest_evaluation_use_store_mask(tmp_path: Path) -> 
         metrics_spec=spec,
         resolver=resolver,
     )
-    evaluation_data = BallStoreDataModule(evaluation_cfg)
+    evaluation_data = BallDataModule(evaluation_cfg)
     evaluation_data.setup("validate")
     manifest = EvaluationManifest(
         "ball_detection_evaluation_manifest_v1",
@@ -142,10 +133,9 @@ def test_cpu_gradient_and_manifest_evaluation_use_store_mask(tmp_path: Path) -> 
     assert payload["metrics"]["aggregate"]["frames"] == 1
     assert payload["metrics"]["aggregate"]["unsupervised_excluded_frames"] == 1
     assert payload["metrics"]["by_source"]["tracknet"]["frames"] == 1
-    assert payload["dataset_provenance"]["schema"] == "ball_detection_frames.v1"
-    assert len(payload["dataset_provenance"]["index_sha256"]) == 64
+    assert payload["dataset_provenance"]["digests"] == module.inputs.digests
     # Check resumable evaluation can fingerprint the new data config without checkpoint context.
     fingerprint = EvaluationPipeline(
         manifest, evaluator=DefaultJobEvaluator(device=torch.device("cpu"))
     )._dataset_fingerprint(dataset, "val")
-    assert len(fingerprint["split_artifacts"]) == 2
+    assert fingerprint["identity"] == module.inputs.identity

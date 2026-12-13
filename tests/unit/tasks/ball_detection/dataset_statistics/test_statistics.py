@@ -4,8 +4,8 @@ import numpy as np
 import pytest
 from numpy.typing import NDArray
 
-from src.tasks.ball_detection.data.annotation_states import annotation_states
-from src.tasks.ball_detection.data.store import BallFrameStore
+from src.tasks.ball_detection.data.datasets.observations import annotation_states
+from src.tasks.ball_detection.data.datasets.reader import BallDataset
 from src.tasks.ball_detection.dataset_statistics.aggregation import aggregate
 from src.tasks.ball_detection.dataset_statistics.configuration import StatisticsConfig
 from src.tasks.ball_detection.dataset_statistics.contracts import (
@@ -27,15 +27,18 @@ from src.tasks.ball_detection.dataset_statistics.pipeline import (
 )
 from src.tasks.ball_detection.dataset_statistics.scopes import selections
 from src.tasks.ball_detection.dataset_statistics.summaries import summarize
-from tests.support.tasks.ball_detection.store import ball, frame, write_store_clip
+from tests.support.tasks.ball_detection.web import ball, frame, write_web_clip
+from tests.unit.tasks.ball_detection.data.datasets.test_dataset import (
+    meiji_4cam_root,  # noqa: F401
+)
 
 
 def fixture_clip(tmp_path, labels=None):
     if labels is None:
         labels = [frame(i, ball(xy=(float(i + 10), 20.))) for i in range(80)]
-    root = write_store_clip(tmp_path / 'ball', 'clip', labels, size=(200, 160))
-    store = BallFrameStore(root)
-    return store, read_clip(store, store.clips[0], {}, tmp_path, None)
+    root = write_web_clip(tmp_path / 'web', 'chat_annotation/unit__clip', labels, size=(200, 160))
+    store = BallDataset(root,"web")
+    return store, read_clip(store.read_clip(store.clips[0].clip_id))
 
 
 def test_exact_quantiles_and_empty_semantics():
@@ -63,15 +66,32 @@ def test_annotation_states_preserve_visibility_reference_and_multiple_balls(tmp_
     labels = [replace(frame(0, ball()), is_target=False), frame(1, ball('unresolved', None)),
               frame(2, ball(), ball(track='b002')), frame(3), frame(4, annotated=False)]
     store, data = fixture_clip(tmp_path, labels)
-    s = annotation_states(store, store.clips[0])
+    s = annotation_states(store.read_clip(store.clips[0].clip_id))
     assert s.located.tolist() == [1, 0, 2, 0, 0]
     assert s.evidence.tolist() == [False, True, False, False, False]
     assert not s.supervision.any()
     assert np.isnan(s.xy[2]).all()
     report, _ = compute_clip_statistics(data, StatisticsConfig.shipped())
     counts = report['scopes']['clip']['counts']
+    assert counts["annotation/reviewed"] == 4
+    assert counts["annotation/unreviewed"] == 1
+    assert counts["annotation/review_unrecorded"] == 0
+    assert s.review_records()[4]["reviewed"] is False
     assert counts['frames'] == 5 and counts['instances'] == 4
     assert report['scopes']['clip']['rates']['instances/observed']['value'] == .75
+
+
+def test_unrecorded_meiji_review_preserves_processed_points(request):
+    store = BallDataset(request.getfixturevalue("meiji_4cam_root"), "meiji")
+    data = read_clip(store.read_clip(store.clips[0].clip_id))
+    report, _ = compute_clip_statistics(data, StatisticsConfig.shipped())
+    counts = report["scopes"]["clip"]["counts"]
+    assert counts["annotation/annotated"] == 2
+    assert counts["annotation/reviewed"] == counts["annotation/unreviewed"] == 0
+    assert counts["annotation/review_unrecorded"] == 2
+    assert all(row["annotated"] and row["reviewed"] is None
+               for row in data.states.review_records())
+    assert counts["annotation/evidence"] == 2
 
 
 def test_gap_scopes_and_annotation_boundaries_are_separate(tmp_path):
@@ -100,12 +120,12 @@ def test_motion_uses_pts_and_excludes_breaks_missing_and_separate_scope_runs(tmp
 
 
 def test_interpolation_runs_and_endpoint_support_are_not_fabricated(tmp_path):
-    labels = [frame(i, ball('interpolated' if 20 < i < 25 else 'observed')) for i in range(80)]
+    labels = [frame(i, ball('interpolated',support=(20,25)) if 20<i<25 else ball()) for i in range(80)]
     _, data = fixture_clip(tmp_path, labels)
     m = interpolation.compute(data, np.ones(80, bool))
     assert m.samples['interpolation/run_frames'].values.tolist() == [4]
-    assert m.counts['interpolation/endpoint_pairs'] == 0
-    assert m.views['interpolation/availability'] == 'unsupported_source'
+    assert m.counts['interpolation/endpoint_pairs'] == 1
+    assert m.views['interpolation/availability'] == 'available'
 
 
 def test_multiple_strides_cover_unique_frames_and_count_repeated_exposures(tmp_path):
@@ -155,12 +175,12 @@ def test_pose_translation_is_distinct_from_a_single_joint_teleport(tmp_path):
 
 def test_dataset_report_identity_json_and_source_split_groups(tmp_path):
     store, _ = fixture_clip(tmp_path)
-    report = compute_dataset_statistics(store, ['clip'], StatisticsConfig.shipped(), project_root=tmp_path)
-    assert set(report['groups']) == {'all', 'source/tracknet', 'split/train', 'source_split/tracknet/train'}
+    report = compute_dataset_statistics(store, ['chat_annotation/unit__clip'], StatisticsConfig.shipped(), data_root=tmp_path)
+    assert set(report['groups']) == {'all', 'source/web', 'split/train', 'source_split/web/train'}
     assert report['groups']['all']['clip']['pooled']['counts']['frames'] == 80
     assert report['groups']['all']['selected']['pooled']['counts']['frames'] == 80
-    assert report['raw_annotation_availability'] == {'unsupported_source': 1}
-    assert len(report['identity']['hashes']['index.npz']) == 64
+    assert report['raw_annotation_availability'] == {'available': 1}
+    assert len(report['identity']['digest']) == 64
 
 
 @pytest.mark.parametrize('field,value', [('strides',[0]), ('strides',[1,1]), ('scope_stride',2), ('grid_x',0), ('pose_jump_primary',float('nan'))])
@@ -192,8 +212,7 @@ def test_occlusion_location_is_matched_per_ball_not_across_instances(tmp_path):
     from src.tasks.ball_detection.dataset_statistics.metrics import (
         annotations as metrics,
     )
-    from src.tasks.ball_detection.generate_dataset.frame_store.clip import BallInstance
-    _, data = fixture_clip(tmp_path, [frame(0, BallInstance('hidden', 'unresolved', None, True), ball())])
+    _, data = fixture_clip(tmp_path, [frame(0, ball('unresolved', None, 'hidden',occluded=True), ball())])
     result = metrics.compute(data, np.ones(1, bool))
     assert result.rates['annotation/occluded_located'] == (0, 1)
     assert result.rates['annotation/occluded_unlocated'] == (1, 1)

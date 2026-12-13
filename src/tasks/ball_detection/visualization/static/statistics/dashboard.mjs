@@ -3,7 +3,7 @@ import {node, number} from './charts.mjs';
 import {PALETTE, selectControl, svgNode} from './plot_base.mjs';
 import {composition, ranges, spatialMap, strideComparison, clipScatter, KINDS} from './plots.mjs';
 const SCOPES={clip:'clip全体',play:'プレイ候補',selected:'採用範囲',excluded:'非採用範囲'};
-const SOURCES={tracknet:'TrackNet',meiji:'Meiji',chat_annotation:'Chat'};
+const SOURCES={tracknet:'TrackNet',meiji:'Meiji',web:'Web'};
 const JOINTS={nose:'鼻',left_eye:'左目',right_eye:'右目',left_ear:'左耳',right_ear:'右耳',left_shoulder:'左肩',right_shoulder:'右肩',left_elbow:'左肘',right_elbow:'右肘',left_wrist:'左手首',right_wrist:'右手首',left_hip:'左腰',right_hip:'右腰',left_knee:'左膝',right_knee:'右膝',left_ankle:'左足首',right_ankle:'右足首'};
 export function groupLabel(key){const parts=key.split('/');if(key==='all')return '全source';if(parts[0]==='split')return `${parts[1]} split`;return [SOURCES[parts[1]]??parts[1],parts[2]].filter(Boolean).join(' / ');}
 export function sourceGroups(report,key) {

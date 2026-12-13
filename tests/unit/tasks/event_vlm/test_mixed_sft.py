@@ -444,6 +444,44 @@ def test_pass_at_k_estimator_and_scoring() -> None:
     assert overall["invalid_labels"] == 2
 
 
+def test_db_qa_sampled_metrics_vote_by_valid_typed_answer() -> None:
+    from src.tasks.event_vlm.db_qa.scoring import score_sampled_predictions
+
+    contact = _make_db_qa_record(split="val")
+    integer = contact.model_copy(
+        update={
+            "question_id": "integer",
+            "question_type": "player_count_in_region",
+            "answer": AnswerSpec(answer_type="integer", value=2, answer_bucket="2"),
+        }
+    )
+    report = score_sampled_predictions(
+        [contact, integer],
+        {
+            contact.question_id: [json.dumps(contact.answer.value)] + ["bad"] * 7,
+            integer.question_id: [
+                '{"answer":2}',
+                "3",
+                "2",
+                '{"answer":3}',
+                "3",
+                "02",
+                "",
+                "wrong",
+            ],
+        },
+        n=8,
+    )
+    assert report["overall"] == {
+        "count": 2,
+        "n_samples": 8,
+        "pass@1": 0.25,
+        "majority_vote": 1.0,
+        "pass@8": 1.0,
+    }
+    assert report["by_question_type"][integer.question_type]["pass@1"] == 0.375
+
+
 def _write_qa_records(path: Path, records: list[DbQaRecord]) -> None:
     write_jsonl(path, [record.model_dump(mode="json") for record in records])
 

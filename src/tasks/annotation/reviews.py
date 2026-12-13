@@ -153,7 +153,7 @@ def _validate_local_context(
 ) -> VideoAnnotationInput:
     plan = read_document(layout, context.plan, LocalAnnotationPlan)
     inputs = read_document(layout, plan.input_manifest, LocalVideoManifest)
-    expected = read_document(layout, context.task_input, VideoAnnotationInput)
+    expected: VideoAnnotationInput = read_document(layout, context.task_input, VideoAnnotationInput)
     video = next((v for v in inputs.videos if v.annotation == expected), None)
     if plan.task != context.task or context.task != "ball" or video is None:
         raise ValueError("blank task input is not in the frozen plan input manifest")
@@ -213,7 +213,7 @@ def local_video_request(
     task_input: ArtifactRef,
     source_media: ArtifactRef,
 ) -> LocalInputRegistration:
-    """Bind one camera's real images and v3 input without a prediction receipt."""
+    """Bind one camera's real images and annotation input without a prediction receipt."""
     if read_document(layout, plan_ref, LocalAnnotationPlan) != plan:
         raise ValueError("local request plan differs from its immutable reference")
     context = BlankAnnotationContext(
@@ -382,14 +382,17 @@ def validate_closed(
     layout: AnnotationLayout,
     plan: CampaignPlan,
     plan_ref: ArtifactRef,
-    reference: ArtifactRef,
+    reference: ArtifactRef | None = None,
 ) -> tuple[ArtifactRef, ...]:
     expected_path = layout.path(
         "campaigns", plan.campaign_id, "workflow", "review.json"
     )
-    if reference != annotation_reference(layout, expected_path):
+    if not expected_path.is_file():
+        raise ValueError("Missing registered campaign review closure")
+    registered = annotation_reference(layout, expected_path)
+    if reference is not None and reference != registered:
         raise ValueError("publication requires the registered campaign review closure")
-    review = read_document(layout, reference, CampaignReview)
+    review = read_document(layout, registered, CampaignReview)
     expected = requests(layout, plan, plan_ref)
     if (
         review.plan != plan_ref

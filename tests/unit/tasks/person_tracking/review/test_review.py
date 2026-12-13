@@ -29,12 +29,12 @@ from src.tasks.player_association.evaluation.labels import (
     ClipLabels,
     LabelledPerson,
 )
-from src.tasks.player_detection.annotation.pose.dataset import POSE_SCHEMA
 from src.tasks.player_detection.annotation.pose.images import (
     clip_identity,
     dataset_binding,
 )
 from src.tasks.player_detection.annotation.pose.observations import raw_directory
+from src.tasks.player_detection.annotation.pose.reader import POSE_SCHEMA
 from src.tasks.player_detection.annotation.pose.reviews import validate_and_remap
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec

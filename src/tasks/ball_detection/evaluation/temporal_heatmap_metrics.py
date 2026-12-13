@@ -78,6 +78,11 @@ def frame_metrics(
     records: list[dict[str, Any]], calibration: dict[str, Any], *, distance_px: float
 ) -> dict[str, Any]:
     counts = {kind: sum(r["kind"] == kind for r in records) for kind in LABEL_KINDS}
+    if calibration["mode"] == "unavailable":
+        return dict(**temporal_metrics.location_metrics(records, distance_px=distance_px),
+                    false_negative=None, observed_fnr=None, false_positive=None, negative_fpr=None,
+                    by_negative_kind={kind: dict(support=counts[kind], false_positive=None, fpr=None)
+                                      for kind in ("reviewed_empty", "out_of_frame")})
     fp = {
         kind: sum(
             present(r["score"], calibration) for r in records if r["kind"] == kind

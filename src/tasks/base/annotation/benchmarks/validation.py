@@ -120,7 +120,7 @@ def _controls(plan: CampaignPlan) -> dict[str, Any]:
             del stage["parallel"]
     for task in value["tasks"]:
         for product in task["products"]:
-            del product["dataset_version"]
+            product.pop("dataset_version", None)
     return value
 
 

@@ -12,7 +12,7 @@ trackerが確定trackへ出さなかった実観測も、独立したレビュ�
 レビュー用の保存先は `data/player_detection/poses-{web,tracknet,meiji}/`。
 [画像dataset](../../../ball_detection/data/datasets/README.md)と同じdata rootに置く。
 各ディレクトリは承認したclipだけの集合でもよい。再推論と生成campaignの復元は不要。
-`PlayerPoseStore.open(directory, data_root)` は `manifest.json` の `ball_dataset.name` から
+[reader.py](reader.py) の `PlayerPoseStore.open(directory, data_root)` は `manifest.json` の `ball_dataset.name` から
 `data/ball_detection/<name>` を開き、記録したdataset digestを照合する。
 `read_clip(clip_id)` は採用後の配列、`observations(clip_id)` はraw・レビュー・採用結果と画像の参照を返す。
 
@@ -58,7 +58,8 @@ player/pose `generation_policy` に固定する。存在率の分母はレビュ
 6. `PosePublisher(layout).publish(PosePublicationRequest(plan=..., web_dataset=..., image_clip_ids=..., results=...))`。
    planの `player_detection/<version>/player_pose` へ不変snapshotを原子的に公開する。
    既存pose snapshotはplanのbaseから保持し、追加結果だけを渡す。要求したWebのclip IDを既存分と追加分が重複なく被覆する必要がある。
-   `PublicationReceipt` を `PublishedPoseStore(layout, receipt_ref)` に渡して読む。
+   `validate_pose_receipt(layout, receipt_ref)` で公開済みの `PoseSnapshot` と参照先を検証する。
+   各clipの `result` は `validate_result(layout, result)` で検証し、採用した配列を取得できる。
 
 GPUモデルの構築・使用は必ず共有training queueのallジョブで行う。APIのモデル注入は
 CPU合成テストにも使うため、実モデルのadmissionは呼出し元が担当する。
@@ -68,6 +69,7 @@ CLI入口は `.venv/bin/python -m src.tasks.player_detection.annotation.pose`。
 `init --campaign <絶対パス> --config <JSONの絶対パス>` の設定で `source`（web・tracknet・meiji）、
 `image_root`（その画像datasetの絶対パス）、`dataset`（新しいpose出力の絶対パス）を指定する。
 `reuse_dataset` を指定すると、同じ出自で画像と時刻・注釈の一致する採用済みclipを再利用できる。
+新規公開と再利用のどちらでも、保存したファイルを `PlayerPoseStore` で検証してからmanifestを承認済みに更新する。
 `--index` は固定済みの作業計画内の項目を選ぶ。画像はその項目のclip IDで取得する。
 #1088の公開・学習連携では、上記の固定plan・共通publication receiptを使用する。
 
@@ -76,8 +78,8 @@ CLI入口は `.venv/bin/python -m src.tasks.player_detection.annotation.pose`。
 `needs_review` / unknown ID は保留で、最終教師・poseの公開を拒否する。
 承認済み `FinalReview` だけでpose resultがなければ未生成である。
 `PoseResult.status` は `generated` / `reused` / `not_applicable` を区別し、対象外理由を必須にする。
-公開済みは共通publication receiptで判断する。readerは全依存refとreceiptの追加/既存membership、
-採用receipt・plan・結果との一致を再検証し、理由付き対象外の場合だけ `None` を返す。
+公開済みは共通publication receiptで判断する。公開検査では全依存refとreceiptの追加/既存membership、
+採用receipt・plan・結果との一致を再検証する。結果の配列は理由付き対象外の場合だけ `None` になる。
 画像はballの既存JPEG shardを参照し、pose出力には複製しない。
 
 bbox教師の累積公開は [generate_dataset/publishing](../../generate_dataset/publishing/README.md) が担当する。

@@ -8,7 +8,7 @@ from threading import RLock
 from typing import Any
 
 from src.tasks.ball_detection.data.datasets.reader import BallDataset, CameraClip
-from src.tasks.player_detection.annotation.pose.dataset import PlayerPoseStore
+from src.tasks.player_detection.annotation.pose.reader import PlayerPoseStore
 from src.utils.data.verification import file_version
 
 from .readers import frame_people, raw_people
@@ -92,7 +92,9 @@ class PlayerSource:
             bundle = self.reader.observations(clip_id, camera=clip)
             if versions != tuple(file_version(path) for path in paths):
                 raise ValueError("Player inputs changed while reading")
-            data = raw_people(bundle.raw) if mode == "raw" else bundle.adopted
+            data: dict[str, Any] | None = (
+                raw_people(bundle.raw) if mode == "raw" else bundle.adopted
+            )
             if data is None:
                 raise ValueError("Reviewed poses are unavailable")
             size = sum(array.nbytes for array in data.values())

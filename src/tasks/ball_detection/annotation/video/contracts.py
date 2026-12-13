@@ -1,4 +1,4 @@
-"""The task-owned ``video_ball_annotation.v3`` contract for one active ball."""
+"""Native video observations for one identified ball track."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from typing import Annotated, Literal, Protocol, Self, TypeVar, cast
 from pydantic import Field
 
 from src.tasks.ball_detection.video_identity import BallTarget as BallTarget
-from src.tasks.ball_detection.video_identity import TargetSemantics as TargetSemantics
+from src.tasks.ball_detection.video_identity import Occlusion as Occlusion
 from src.tasks.ball_detection.video_identity import VideoDocument as _VideoDocument
 from src.tasks.ball_detection.video_identity import VideoIdentity as VideoIdentity
 from src.tasks.base.annotation.contracts import (
@@ -19,7 +19,6 @@ from src.tasks.base.annotation.contracts import (
 BallState = Literal[
     "in_frame", "out_of_frame", "no_active_ball", "unknown", "unprocessed"
 ]
-Occlusion = Literal["not_occluded", "occluded", "unknown", "not_applicable"]
 PointKind = Literal["observed", "interpolated", "estimated", "occlusion_estimated"]
 FrameIndex = Annotated[int, Field(ge=0)]
 _M = TypeVar("_M")
@@ -149,8 +148,6 @@ class VideoAnnotationInput(_VideoScope):
 
 
 class VideoBallAnnotation(_VideoScope):
-    # These literals are required on disk, rather than silently supplied by readers.
-    schema_version: Literal["video_ball_annotation.v3"]
     coordinate_system: Literal["native_pixels_top_left_endpoint"]
     frames: tuple[VideoBallFrame, ...] = Field(min_length=1)
 
