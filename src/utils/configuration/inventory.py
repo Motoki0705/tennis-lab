@@ -344,10 +344,6 @@ _NON_HYDRA_BOUNDARY_BINDINGS: Mapping[str, tuple[str, str]] = {
         "ball_detection.verify_dataset",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
     ),
-    "src.tasks.ball_detection.data.datasets.migration.__main__": (
-        "ball_detection.migrate_dataset",
-        "src.utils.configuration.paths.NonHydraPathBoundary.validate",
-    ),
     "src.tasks.ball_detection.scripts.train_blcs_ablation": (
         "blcs.ablation.train",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
@@ -1262,11 +1258,6 @@ _RUNTIME_BOUNDARIES += (
     _non_hydra_boundary(
         "src.tasks.ball_detection.data.datasets.__main__", "main",
         domain="ball_detection", executable_module=True,
-    ),
-    _non_hydra_boundary(
-        "src.tasks.ball_detection.data.datasets.migration.__main__", "main",
-        domain="ball_detection", executable_module=True,
-        optional_policy="original inputs and receipt are required by operation and dataset",
     ),
 )
 

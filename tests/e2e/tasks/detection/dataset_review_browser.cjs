@@ -1,4 +1,4 @@
-// Real local ball-store dataset review. Never launches inference or modifies data.
+// Read-only review of local Meiji and TrackNet clips. Never launches inference or modifies data.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -23,18 +23,37 @@ fs.mkdirSync(out, { recursive: true });
     let inferenceRequests = 0;
     page.on("pageerror", (error) => errors.push(error.message));
     page.on("request", (request) => { if (request.url().endsWith("/api/infer")) inferenceRequests++; });
+    // Reuse the browser's catalog. Opening it scans all selected annotations.
+    const catalogReady = page.waitForResponse(
+      response => new URL(response.url()).pathname === "/api/catalog",
+      {timeout: 600000},
+    );
     await page.goto(url);
+    const catalog = await (await catalogReady).json();
     await page.waitForFunction(() => document.getElementById("empty").hidden, null, {timeout: 60000});
-    const catalog = await (await page.request.get(`${url}/api/catalog`)).json();
-    const dataset = catalog.datasets.find((d) => d.id === "store/ball-mix-v2");
-    assert.ok(dataset?.available, "requires the real ball-mix-v2 store");
+    const selectDataset = async (id) => {
+      const dataset = catalog.datasets.find((d) => d.id === id);
+      assert.ok(dataset?.available, `requires the real ${id} dataset`);
+      const button = page.locator("#datasets .dataset").filter({
+        has: page.getByText(dataset.label, {exact: true}),
+      });
+      if (!(await button.evaluate(el => el.classList.contains("selected")))) {
+        await page.fill("#scene-search", "");
+        await button.click();
+        await page.waitForFunction(id => document.getElementById("view").dataset.scene?.startsWith(id + "::"), id, {timeout: 60000});
+      }
+      return dataset;
+    };
+    const dataset = await selectDataset("meiji");
     await page.click("#dataset-overview-open");
     const overview = await page.locator("#dataset-overview").textContent();
     for (const value of [dataset.overview.clips, dataset.overview.counts.frames])
       assert.ok(overview.includes(value.toLocaleString("ja-JP")));
     assert.match(overview, /frame数|フレーム/);
     assert.match(overview, /instance数/);
-    assert.match(overview, /ボールの教師とは別/);
+    assert.match(overview, /派生playerデータ/);
+    if (catalog.player_datasets?.some(player => player.available && player.ball_dataset === dataset.id))
+      assert.match(overview, /ボールの教師とは別/);
     await page.screenshot({path: path.join(out, "after-overview.png")});
     await page.click("#dataset-overview-close");
     const select = async (sample) => {
@@ -48,16 +67,20 @@ fs.mkdirSync(out, { recursive: true });
     };
     const findings = [];
     for (const sample of samples) {
+      const [source] = sample.clip.split("/");
+      await selectDataset(source);
       await select(sample);
       assert.equal(await page.locator("#view").getAttribute("data-supervision"), sample.supervision);
-      const preview = await (await page.request.get(`${url}/api/preview?${new URLSearchParams({scene: `store/ball-mix-v2::${sample.clip}`, start: sample.frame, count: 1})}`)).json();
+      const preview = await (await page.request.get(`${url}/api/preview?${new URLSearchParams({scene: `${source}::${sample.clip}`, start: sample.frame, count: 1})}`)).json();
       const item = preview.items[0];
       assert.ok(item.review.point_kinds.includes(sample.state));
       assert.match(await page.locator("#frame-supervision").textContent(), /採点対象外/);
       await page.screenshot({path: path.join(out, `after-${sample.name}.png`)});
-      if (sample.state === "unresolved")
-        assert.ok(item.gt.points.filter((p) => p.state === "unresolved").every((p) => p.visible === false));
-      const review = await (await page.request.get(`${url}/api/review?${new URLSearchParams({scene: `store/ball-mix-v2::${sample.clip}`})}`)).json();
+      if (sample.state === "unresolved") {
+        const unresolved = item.gt.points.filter((p) => p.state === "unresolved");
+        assert.ok(unresolved.length > 0 && unresolved.every((p) => p.visible === false));
+      }
+      const review = await (await page.request.get(`${url}/api/review?${new URLSearchParams({scene: `${source}::${sample.clip}`})}`)).json();
       await page.selectOption("#review-jump-state", sample.state);
       const next = review.positions[sample.state].find((f) => f > sample.frame);
       if (next !== undefined) {
@@ -67,6 +90,7 @@ fs.mkdirSync(out, { recursive: true });
       findings.push({...sample, annotation: item.review, next});
     }
     await page.fill("#scene-search", "");
+    await selectDataset("meiji");
     await page.selectOption("#source-filter", "meiji");
     await page.selectOption("#split-filter", "val");
     await page.selectOption("#review-state-filter", "unresolved");

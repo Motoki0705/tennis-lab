@@ -11,20 +11,23 @@ import av
 import numpy as np
 from omegaconf import OmegaConf
 
-from src.tasks.annotation.migration.legacy_format.contracts import (
+from src.tasks.annotation.prepared.contracts import (
     ClipManifest,
     FrameMap,
     FrameRange,
     Player,
-    PlayerAnnotation,
     Policies,
     SourceInfo,
     sha256_file,
 )
-from src.tasks.annotation.migration.legacy_format.layout import video_path
+from src.tasks.annotation.prepared.layout import video_path
 from src.tasks.base.annotation.media import encode_video, probe_video
 from src.tasks.player_detection.configuration import GenerateDatasetConfig
-from tests.support.legacy_annotations import KIT_VERSION, make_template, write_json
+from tests.support.tasks.player_detection.annotations import (
+    KIT_VERSION,
+    make_template,
+    write_json,
+)
 
 WIDTH, HEIGHT, FRAMES = 96, 64, 6
 
@@ -111,8 +114,7 @@ def player(track: str, box: list[float] | None, *, truncated: bool = False) -> P
 
 
 def publish_player_annotation(root: Path, manifest: ClipManifest, players: dict[int, list[Player]]) -> None:
-    annotation = make_template(manifest, "player")
-    assert isinstance(annotation, PlayerAnnotation)
+    annotation = make_template(manifest)
     annotation.issues = ["synthetic fixture: spatial precision not verified"]
     for frame in annotation.frames:
         frame.reviewed = True

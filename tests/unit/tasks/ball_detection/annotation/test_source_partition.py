@@ -7,20 +7,20 @@ from pathlib import Path
 
 import pytest
 
-from src.tasks.ball_detection.generate_dataset.frame_store.publishing.contracts import (
+from src.tasks.ball_detection.generate_dataset.publishing.contracts import (
     BallPublicationPolicy,
     SourcePartition,
     SourceSplit,
     Split,
 )
-from src.tasks.ball_detection.generate_dataset.frame_store.publishing.partition import (
+from src.tasks.ball_detection.generate_dataset.publishing.partition import (
     publication_splits,
 )
-from src.tasks.ball_detection.generate_dataset.frame_store.publishing.publisher import (
+from src.tasks.ball_detection.generate_dataset.publishing.publisher import (
     BallPublisher,
     published_web,
 )
-from src.tasks.ball_detection.generate_dataset.frame_store.publishing.videos import (
+from src.tasks.ball_detection.generate_dataset.publishing.videos import (
     recording_source_id,
 )
 from src.tasks.base.annotation.artifacts import read_document

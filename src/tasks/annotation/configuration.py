@@ -14,7 +14,7 @@ from src.tasks.ball_detection.annotation.video.agent.contracts import (
     DEFAULT_POLICY,
     AnnotationPolicy,
 )
-from src.tasks.ball_detection.generate_dataset.frame_store.publishing.contracts import (
+from src.tasks.ball_detection.generate_dataset.publishing.contracts import (
     BallPublicationPolicy,
 )
 from src.tasks.base.annotation.artifacts import (

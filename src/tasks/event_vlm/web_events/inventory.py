@@ -6,20 +6,17 @@ from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass
 from fractions import Fraction
-from hashlib import sha256
 from pathlib import Path
 from typing import Literal
 
-from src.tasks.annotation.migration.legacy_format.contracts import (
-    BallAnnotation,
+from src.tasks.annotation.prepared.contracts import (
     ClipManifest,
     annotation_clip_id,
-    loads_json,
     read_json,
     sha256_file,
 )
-from src.tasks.annotation.migration.legacy_format.layout import published_video_path
-from src.tasks.annotation.migration.legacy_format.manifests import (
+from src.tasks.annotation.prepared.layout import published_video_path
+from src.tasks.annotation.prepared.manifests import (
     load_prepared_manifests,
     require_regular_path,
 )
@@ -184,23 +181,6 @@ def verify_web_clip(
                 f"Web frame, PTS or target mask differs: {record.clip_id} frame {frame.frame_index}"
             )
     return record
-
-
-def read_ball(clip: InputClip) -> BallAnnotation:
-    raw = clip.ball_path.read_bytes()
-    if sha256(raw).hexdigest() != clip.ball_sha256:
-        raise ValueError(f"ball annotation changed: {clip.clip_id}")
-    ball = BallAnnotation.model_validate(loads_json(raw))
-    if (ball.clip_id, ball.width, ball.height, ball.frame_count) != (
-        clip.clip_id,
-        clip.manifest.width,
-        clip.manifest.height,
-        len(clip.manifest.frames),
-    ) or [frame.frame_index for frame in ball.frames] != list(range(ball.frame_count)):
-        raise ValueError(
-            f"ball annotation does not cover the clip timeline: {clip.clip_id}"
-        )
-    return ball
 
 
 def read_inventory(root: Path, dataset: BallDataset) -> list[InputClip]:
