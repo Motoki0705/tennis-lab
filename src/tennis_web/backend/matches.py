@@ -869,12 +869,16 @@ def _project_point(
         # Web scoreboard uses the separately persisted logical scoring teams.
         server = only_known(view.row["server_team"] for view in point.local)
         winner = only_known(view.row["winner_team"] for view in point.local)
-        games_before = _sequence_games(point, "before")
-        closed = (
-            _sequence_games(point, "after")
-            if sequence_fact(point.sequence, "game_boundary") is True
-            else None
-        )
+        if point.selected is not None:
+            games_before = before.games if before is not None else None
+            closed = after.games if after is not None and point.selected.transition["facts"]["game_boundary"] else None
+        else:
+            games_before = _sequence_games(point, "before")
+            closed = (
+                _sequence_games(point, "after")
+                if sequence_fact(point.sequence, "game_boundary") is True
+                else None
+            )
     else:
         server, winner = point.server, point.winner
         games_before = before.games if before is not None else None

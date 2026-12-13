@@ -17,6 +17,7 @@ from src.tennis_scene.analytics.facts.readings import (
     read_view,
 )
 from src.tennis_scene.analytics.facts.reviewed_teams import opening_team_reading
+from src.tennis_scene.analytics.facts.sequence_path import SelectedPoint
 from src.tennis_scene.analytics.facts.statistics_reading import StatisticsReading
 from src.tennis_scene.analytics.geometry import (
     SERVE_SUBTYPES,
@@ -57,6 +58,7 @@ from src.tennis_scene.analytics.statistics_confirmation import (
     CONFIRMATION_POLICIES,
     ConfirmationRoute,
 )
+from src.tennis_scene.analytics.statistics_endings import estimate_endings
 from src.tennis_scene.analytics.statistics_estimates import (
     EstimatedInput,
     contact_estimates,
@@ -88,6 +90,12 @@ from src.tennis_scene.analytics.statistics_outcomes import (
     ShotFacts,
     bind_point,
     unassigned_shot,
+)
+from src.tennis_scene.analytics.statistics_path import StatisticsPath, point_on_path
+from src.tennis_scene.analytics.statistics_play import (
+    PlayGeometry,
+    estimate_play,
+    finish_rally,
 )
 from src.tennis_scene.analytics.statistics_serves import (
     gt_released_context_hold,
@@ -129,6 +137,11 @@ class Contact:
     estimated_line_hold: str | None = None
     geometry_inputs: GeometryInputs = field(default_factory=dict)
     alternate_landing: Row | None = None
+
+    @property
+    def disputed_landing(self) -> bool:
+        """A reply can settle the shot without establishing a landing location."""
+        return ConfirmationRoute.ESTIMATED_REPLY in self.immediate_routes
 
     @property
     def landing_geometry(self) -> Row | None:
@@ -344,6 +357,11 @@ class CanonicalPoint:
     score_hold_reason: str | None = None
     sequence: Row | None = None
     sequence_candidates: tuple[int, ...] = ()
+    selected: SelectedPoint | None = None
+    path_inputs: dict[str, EstimatedInput] = field(default_factory=dict)
+
+    def path_estimates(self, *fields: str) -> tuple[EstimatedInput, ...]:
+        return tuple(self.path_inputs[name] for name in fields if name in self.path_inputs)
 
     @property
     def id(self) -> int | None:
@@ -458,6 +476,7 @@ class StatisticsInput:
     best_estimate: bool = False
     inactive_intervals: tuple[EstimatedInput, ...] = ()
     inactive_contacts: dict[tuple[int, str], EstimatedInput] = field(default_factory=dict)
+    sequence_path: StatisticsPath | None = None
 
 
 def _clip_key(clip: Row) -> tuple[float, float, str]:
@@ -513,6 +532,7 @@ def _contact(
     geometry_reference: bool,
     profiles: dict[int, CourtNetProfile],
     best_estimate: bool = False,
+    play_geometry: PlayGeometry | None = None,
 ) -> Contact:
     group.sort(
         key=lambda shot: (
@@ -532,13 +552,17 @@ def _contact(
     for shot in observed:
         row = geometry[shot.id]
         outside = clips[shot.event["clip_id"]].get("outside_play", ())
-        if best_estimate or outside:
+        if best_estimate:
+            assert play_geometry is not None
+            row = play_geometry.rows[shot.id]
+            by_row[row["id"]] = play_geometry.inputs[shot.id]
+            if row["id"] in play_geometry.recovered:
+                recovered.add(row["id"])
+        elif outside:
             row, inputs = estimate_geometry(
-                row, profiles.get(row.get("profile_id")), outside_play=outside, practical=not best_estimate,
+                row, profiles.get(row.get("profile_id")), outside_play=outside, practical=True,
             )
             by_row[row["id"]] = inputs
-            if row["landing_source_kind"] == "estimated" and "landing" in inputs:
-                recovered.add(row["id"])
         measured.append(row)
     geometry = {row["ball_event_id"]: row for row in measured}
     representative = measured[0] if measured else None
@@ -589,7 +613,14 @@ def _contact(
     )
     if len(set(confirmed)) > 1:
         line_hold = "overlapping_reviewed_line_call_conflict"
-    estimate_line = best_estimate and landing_call is None
+    if play_geometry is not None and nonserve and geometry_allowed and not identity_conflict and not confirmed:
+        # Practical bins still use admitted facts. Both readings must make the
+        # same decision about whether this landing can enter those bins.
+        group = play_geometry.prefer_reply(group)
+    disputed = any(shot.immediate_route == ConfirmationRoute.ESTIMATED_REPLY for shot in group)
+    if disputed:
+        landing_call, landing_route = None, None
+    estimate_line = best_estimate and landing_call is None and not disputed
     geometry_inputs: GeometryInputs = {}
     if by_row and representative is not None and landing is not None:
         contact_inputs = by_row.get(representative["id"], {})
@@ -715,6 +746,7 @@ def _canonical(
     profiles: dict[int, CourtNetProfile],
     sequence: Row | None = None,
     best_estimate: bool = False,
+    play_geometry: PlayGeometry | None = None,
 ) -> CanonicalPoint:
     local.sort(
         key=lambda point: (
@@ -729,7 +761,7 @@ def _canonical(
         sorted(
             (
                 _contact(group, clips, geometry, root.id, reason, line_sources, geometry_reference, profiles,
-                         best_estimate=best_estimate)
+                         best_estimate=best_estimate, play_geometry=play_geometry)
                 for group in _physical_contacts(
                     (shot for point in local for shot in point.shots), clips
                 )
@@ -764,6 +796,11 @@ def _canonical(
         for point in local
     ):
         legal = []
+    if not legal:
+        legal = [
+            attempt for point in local if point.estimated_legal_serve is not None
+            for attempt in point.attempts if attempt["id"] == point.estimated_legal_serve
+        ]
     if legal:
         legal.sort(
             key=lambda attempt: (
@@ -824,6 +861,7 @@ def _estimate_annotations(
         if interval is not None:
             outside[event["id"]] = interval
             clip["omitted_contact_frames"].append(event["frame"])
+            clip["omitted_events"][event["source_event_id"]] = interval
             continue
         if (
             event["kind"] == "shot" and event["adopted"] is True
@@ -859,10 +897,15 @@ def statistics_input(
         for row in tables.get("court_net_profiles", ())
     }
     event_rows = tables["ball_events"]
+    path = None
+    path_inputs: dict[int, dict[str, EstimatedInput]] = {}
     outside: dict[int, EstimatedInput] = {}
     inactive_intervals: list[EstimatedInput] = []
     if best_estimate:
         assert input_policy is not None
+        if input_policy.mode == ANNOTATED_SEQUENCE:
+            path = StatisticsPath.select(tables)
+            event_rows = path.assign(event_rows)
         if "annotation" in input_policy.sources["events"] and any(
             "inactive_ball_intervals" not in clip["metadata_json"] for clip in clips.values()
         ):
@@ -874,7 +917,7 @@ def statistics_input(
                                "no_active_ball", "outside_play_no_contact", [start, stop])
                 for index, (start, stop) in enumerate(ranges)
             )
-            clips[key] = {**clip, "outside_play": intervals, "omitted_contact_frames": []}
+            clips[key] = {**clip, "outside_play": intervals, "omitted_contact_frames": [], "omitted_events": {}}
             inactive_intervals.extend(intervals)
         event_rows, outside = _estimate_annotations(clips, event_rows)
     if reading is not None:
@@ -895,6 +938,8 @@ def statistics_input(
     if geometry_reference and line_sources is not None and "geometry" not in line_sources:
         raise ValueError("Geometry line-call references require geometry in line_call sources")
     diagnostic_geometry = geometry if line_sources is None or "geometry" in line_sources else {}
+    play_geometry = PlayGeometry.bind(event_rows, clips, geometry, profiles) if best_estimate else None
+    decisions = play_geometry if play_geometry is not None and diagnostic_geometry else PlayGeometry()
     gt_points = select_outcome_gt(tables, outcome_gt)
     terminal_gt = _gt_for_fact(gt_points, input_policy.sources["terminal_cause"]) if input_policy else {}
     serve_gt = _gt_for_fact(gt_points, input_policy.sources["serve_attempt"]) if input_policy else {}
@@ -972,10 +1017,13 @@ def statistics_input(
             if reading is not None:
                 label_id = reviewed_by_clip[point["clip_id"]]["id"] if reviewed else None
                 point = reading.point(point, label_id)
+            if path is not None and (selected := path.by_point.get(point["id"])) is not None:
+                point, path_inputs[point["id"]] = point_on_path(point, selected, ordered, reader)
+            point_events = events_for_point(ordered, point, len(in_clip))
             bound = bind_point(
                 point,
                 clip,
-                events_for_point(ordered, point, len(in_clip)),
+                point_events,
                 attempts.get(point["id"], ()),
                 attempts_by_event,
                 reader,
@@ -1004,6 +1052,11 @@ def statistics_input(
                     or (len(in_clip) == 1 and not shot.event["adopted"])
                 ),
             )
+            if path is not None and point["id"] in path.by_point:
+                bound = estimate_play(bound, point_events, decisions, profiles)
+                support = path_inputs[point["id"]]
+                if support:
+                    bound = replace(bound, play_inputs={**bound.play_inputs, "path": tuple(support.values())})
             linked_ids.update(shot.id for shot in bound.shots)
             key = point["match_point_key"]
             identity = (
@@ -1033,14 +1086,25 @@ def statistics_input(
     if isinstance(reader, EstimatedAttributionReader):
         completed = reader.complete_points(view for group in groups.values() for view in group)
         groups = {key: [completed[view.id] for view in group] for key, group in groups.items()}
+    if path is not None:
+        endings = estimate_endings(
+            (view for group in groups.values() for view in group), path.by_point, decisions,
+        )
+        groups = {key: [finish_rally(endings[view.id]) for view in group] for key, group in groups.items()}
     canonical = [
         _canonical(
             local, key if isinstance(key, MatchPointId) else None,
             clips, geometry, line_sources, geometry_reference, profiles, sequence_by_point.get(local[0].id),
-            best_estimate=estimate_shots,
+            best_estimate=estimate_shots, play_geometry=play_geometry,
         )
         for key, local in groups.items()
     ]
+    if path is not None:
+        canonical = [
+            replace(point, selected=path.by_point[point.id], path_inputs=path_inputs[point.id])
+            if point.id is not None and point.id in path.by_point else point
+            for point in canonical
+        ]
     canonical.extend(placeholders)
     canonical.extend(
         CanonicalPoint(
@@ -1064,12 +1128,16 @@ def statistics_input(
         for source_id in option["evidence"]["source_event_ids"]
     }
     orphans: dict[int, list[Contact]] = {}
+    selected_clips = {pick.option["clip_id"] for pick in path.by_point.values()} if path is not None else set()
+    outside_by_clip: dict[int, list[int]] = {}
     for event in event_rows:
         if event["kind"] == "shot" and event["id"] not in linked_ids:
             shot = unassigned_shot(event, reader.shot(event))
             if event["point_id"] is not None:
                 shot = replace(shot, excluded="outside_point_bounds")
-            elif (event["clip_id"], event["source_event_id"]) in sequence_candidates:
+            elif (event["clip_id"], event["source_event_id"]) in sequence_candidates and (
+                event["clip_id"] not in selected_clips or event["adopted"]
+            ):
                 shot = replace(shot, excluded=None, context_hold="point_correspondence_unresolved")
             contact = _contact(
                 [shot],
@@ -1082,10 +1150,26 @@ def statistics_input(
                 line_sources,
                 geometry_reference,
                 profiles,
-                best_estimate=estimate_shots,
+                best_estimate=estimate_shots, play_geometry=play_geometry,
             )
             contacts.append(contact)
-            orphans.setdefault(event["clip_id"], []).append(contact)
+            # Keep excluded annotations in the contact audit. They cannot form
+            # an additional point alongside the selected scoring path.
+            if event["clip_id"] not in selected_clips or contact.exclusion is None:
+                orphans.setdefault(event["clip_id"], []).append(contact)
+            else:
+                outside_by_clip.setdefault(event["clip_id"], []).append(contact.id)
+    if outside_by_clip:
+        excluded = {
+            key: EstimatedInput("clips", key, "outside_point_shot_ids", "point_assignment_unknown",
+                                "exclude_outside_selected_points", sorted(ids))
+            for key, ids in outside_by_clip.items()
+        }
+        canonical = [
+            replace(point, path_inputs={**point.path_inputs, "outside_shots": excluded[point.clip_id]})
+            if point.selected is not None and point.clip_id in excluded else point
+            for point in canonical
+        ]
     orphan_groups = tuple(
         CanonicalPoint((), None, clip_id, "point_assignment_unknown", tuple(shots))
         for clip_id, shots in sorted(orphans.items())
@@ -1112,6 +1196,7 @@ def statistics_input(
         tuple(inactive_intervals),
         {(event["clip_id"], event["source_event_id"]): outside[event["id"]]
          for event in tables["ball_events"] if event["id"] in outside},
+        path,
     )
 
 

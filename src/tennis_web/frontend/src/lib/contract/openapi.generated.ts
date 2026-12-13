@@ -1170,7 +1170,7 @@ export interface components {
              * Result
              * @enum {string}
              */
-            result: "legal" | "net_error" | "out_long" | "out_wide" | "out_both";
+            result: "legal" | "net_error" | "out_long" | "out_wide" | "out_both" | "other";
             /** Sources */
             sources: ("outcome_dependent" | "inferred_winner" | "most_likely_path" | "observed_landing" | "estimated_landing" | "nominal_line_call" | "nearest_bin" | "estimated_measurement" | "policy_relax" | "measured_estimate" | "unverified_estimate")[];
         };
@@ -1413,7 +1413,7 @@ export interface components {
              * Result
              * @description Immediate outcome evaluated by the shot miss metrics.
              */
-            result: ("legal" | "net_error" | "out_long" | "out_wide" | "out_both") | null;
+            result: ("legal" | "net_error" | "out_long" | "out_wide" | "out_both" | "other") | null;
             /**
              * Source
              * @description Confirmation route from analytics.

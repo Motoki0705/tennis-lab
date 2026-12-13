@@ -171,6 +171,7 @@
     "near_line": "ライン際でイン・アウトを判定できなかった",
     "net_fault_followed_by_contact": "ネットミスの直後に別の打球が記録されていた",
     "net_stopped": "ボールがネットに止められた",
+    "no_active_ball": "全カメラでプレー中のボールがない区間だった",
     "no_ad_service_court_choice_unrecorded": "デュースで選択したサーブサイドの記録がなかった",
     "no_decisive_contact": "ポイントを決めた打球を確認できなかった",
     "no_landing": "ボールの着地を確認できなかった",

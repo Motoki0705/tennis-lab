@@ -9,6 +9,7 @@ from typing import Any
 from sqlalchemy import Connection, Engine, insert, select, update
 
 from src.tennis_scene.analytics.db.models import SCHEMA_VERSION, Base
+from src.tennis_scene.analytics.geometry import BallTrajectory
 from src.tennis_scene.analytics.ingest.annotation import AnnotatedClip
 from src.tennis_scene.analytics.ingest.input_files import sha256_value
 from src.tennis_scene.analytics.ingest.store import (
@@ -107,6 +108,37 @@ def attempt_columns(attempt: Mapping[str, Any]) -> Row:
     }
 
 
+def _bounce_positions(clip: AnnotatedClip, track: BallTrajectory) -> Row:
+    """Pin release-frame observations for serves interrupted by excluded bounces."""
+    return {
+        event.source_event_id: {
+            "frame": event.frame, "xyz_m": list(track.xyz(event.frame)),
+            "source": track.source([event.frame]),
+        }
+        for event in clip.events
+        if event.kind == "bounce" and event.adopted and event.in_point and track.valid[event.frame]
+    }
+
+
+def _backfill_bounces(
+    connection: Connection, owner: int, match_id: int, positions: dict[str, Row],
+) -> None:
+    """Add estimate-only observations to the same verified release on re-ingest."""
+    clips = _TABLES["clips"]
+    query = select(clips.c.id, clips.c.clip_id, clips.c.metadata_json).where(
+        clips.c.owner_team_id == owner, clips.c.match_context_id == match_id,
+    ).with_for_update()
+    for row_id, clip_id, metadata in connection.execute(query):
+        samples = positions[clip_id]
+        if "adopted_bounce_positions" in metadata:
+            if metadata["adopted_bounce_positions"] != samples:
+                raise ValueError("Adopted bounce positions differ from the pinned release")
+            continue
+        connection.execute(update(clips).where(clips.c.id == row_id).values(
+            metadata_json={**metadata, "adopted_bounce_positions": samples},
+        ))
+
+
 def _store_clip(
     connection: Connection,
     owner: int,
@@ -120,6 +152,7 @@ def _store_clip(
     scene_schema: int,
     manifest: str,
     bounded: bool,
+    bounce_positions: Row,
 ) -> None:
     common = {"owner_team_id": owner, "match_context_id": match_id}
     clip_id = _insert(
@@ -130,6 +163,7 @@ def _store_clip(
             **annotation_clip_fields(clip, scene_schema),
             "metadata_json": {
                 **annotation_clip_metadata(clip),
+                "adopted_bounce_positions": bounce_positions,
                 "input_mode": ANNOTATED_SEQUENCE,
             },
         },
@@ -369,6 +403,10 @@ def persist_annotated_sequence(
         if bounded
         else RESULT_VERSION
     )
+    views = {clip.clip_id: clip for clip in observed.match.clips}
+    bounce_positions = {
+        clip.clip_id: _bounce_positions(clip, views[clip.clip_id].track) for clip in release.clips
+    }
     pins = {
         **observed.pins,
         "inactive_ball_intervals_sha256": digest_json({
@@ -446,7 +484,6 @@ def persist_annotated_sequence(
         or (estimator == ESTIMATOR and set(clips) != transitions.keys())
     ):
         raise ValueError("Annotated sequence output must cover every pinned clip")
-    views = {clip.clip_id: clip for clip in observed.match.clips}
     for clip_id, clip_options in options.items():
         contacts = {
             event.source_event_id: event.frame
@@ -537,6 +574,7 @@ def persist_annotated_sequence(
                     scene_schema=release.scene_schema_version,
                     manifest=release.manifest_sha256,
                     bounded=bounded,
+                    bounce_positions=bounce_positions[clip_id],
                 )
         else:
             stored = (
@@ -564,6 +602,7 @@ def persist_annotated_sequence(
                 raise ValueError(
                     "Stored annotated sequence differs from the fixed projection"
                 )
+            _backfill_bounces(connection, owner_team_id, match_id, bounce_positions)
     return {
         "ingest_run_id": ingest_id,
         "match_context_id": match_id,
