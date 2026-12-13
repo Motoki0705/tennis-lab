@@ -6,7 +6,7 @@ from typing import Any
 
 from src.tasks.ball_detection.data.datasets.reader import BallDataset, CameraClip
 
-from .images import clip_identity, dataset_binding
+from .images import check_binding, clip_identity, dataset_binding
 from .reader import POSE_SCHEMA
 from .storage import digest, read_json, write_json
 
@@ -20,10 +20,14 @@ def presence(clip: CameraClip, threshold: float) -> dict[str, Any]:
         if not sample.is_target:
             continue
         target += 1
-        if not sample.annotated:
+        if sample.reviewed is not True:
             continue
         reviewed += 1
-        kinds = {point.kind for point in sample.balls}
+        kinds = {
+            point.kind
+            for point in sample.balls
+            if point.reported_visibility != "out_of_frame"
+        }
         present += bool(kinds - {"out_of_frame"})
         observed += "observed" in kinds
         unresolved += "unresolved" in kinds
@@ -39,6 +43,7 @@ def presence(clip: CameraClip, threshold: float) -> dict[str, Any]:
     return dict(
         target_frames=target,
         reviewed_target_frames=reviewed,
+        unreviewed_target_frames=target - reviewed,
         present_frames=present,
         presence_rate=present / reviewed if reviewed else None,
         observed_frames=observed,
@@ -123,7 +128,7 @@ def initialize(campaign: Path, config: dict[str, Any]) -> dict[str, Any]:
         "clips": clips,
         "selected_clips": sum(c["selected"] for c in clips),
         "selected_frames": sum(c["frame_count"] for c in clips if c["selected"]),
-        "presence_definition": "reviewed target frames with any observed/interpolated/occlusion_estimated/unresolved ball; out_of_frame excluded",
+        "presence_definition": "only explicitly reviewed targets count; exclude out_of_frame kinds and reports; retain clips with any unreviewed target",
         "court_policy": "disabled; all human tracks reviewed by GPT",
         "threshold": config["presence_threshold"],
     }
@@ -177,9 +182,6 @@ def load_campaign(
     for filename, expected in config["code_hashes"].items():
         if digest(Path(filename)) != expected:
             raise ValueError(f"Campaign code/instructions changed: {filename}")
-    images = BallDataset(
-        Path(config["image_root"]),
-        config["source"],
-        expected_digest=config["ball_dataset"]["digest"],
-    )
+    images = BallDataset(Path(config["image_root"]), config["source"])
+    check_binding(images, config["ball_dataset"])
     return config, read_json(campaign / "plan.json"), images

@@ -13,7 +13,9 @@ trackerが確定trackへ出さなかった実観測も、独立したレビュ�
 [画像dataset](../../../ball_detection/data/datasets/README.md)と同じdata rootに置く。
 各ディレクトリは承認したclipだけの集合でもよい。再推論と生成campaignの復元は不要。
 [reader.py](reader.py) の `PlayerPoseStore.open(directory, data_root)` は `manifest.json` の `ball_dataset.name` から
-`data/ball_detection/<name>` を開き、記録したdataset digestを照合する。
+`data/ball_detection/<name>` を開く。TrackNetとMeijiは記録したdataset digestを照合する。
+Webは同じルートにclipを追加できる。公開時の全体digestは来歴として残し、利用時には
+対象clipのID・寸法・時刻・split・元注釈・JPEGの内容を照合する。
 `read_clip(clip_id)` は採用後の配列、`observations(clip_id)` はraw・レビュー・採用結果と画像の参照を返す。
 
 | 保存物 | 内容 |
@@ -33,11 +35,14 @@ trackerが確定trackへ出さなかった実観測も、独立したレビュ�
 共通の `AnnotationLayout.production()` と `ArtifactRef` を用いる。annotation rootや
 公開versionは自由な実行時pathではなく、production planとrole rootから決定する。
 数値閾値をここで決めず、`PosePolicy(presence_threshold, chunk_frames)` をplanの
-player/pose `generation_policy` に固定する。存在率の分母はレビュー済みball対象frame、
-分子は画面内に球の観測があるframe。閾値以下は理由付き対象外とする。
-未レビューball frameがあるclipは生成対象として保持し、その理由を記録する。
+player/pose `generation_policy` に固定する。存在率の分母は明示的に `reviewed=True` の対象frame、
+分子はそのうち画面外の点種・画面外申告を除いて球の記録があるframe。全対象frameが確認済みで
+存在率が閾値以下なら理由付き対象外とする。処理済みでも `reviewed=False` または `None` の対象frameが
+あればclipを保持し、確認済みの分母が0なら存在率を未定義とする。
 
-1. `pin_input(layout, BboxInput(id_review=..., web_dataset=...))` でbbox採用revisionとWebの `hashes.json` のdata参照を固定する。
+1. `pin_input(layout, BboxInput(id_review=..., web_dataset=...))` でWebの `hashes.json` のdata参照を検査する。
+   戻り値は `PinnedBboxInput` の参照で、bbox採用revisionと対象clipのJPEG、index、注釈、メタデータ、
+   splitを固定する。Web追記後もこれらが一致すれば、過去の公開receiptと累積公開のbaseを検証できる。
    `id_review` はbbox workerの `WorkOutcome.receipt`（`IdReviewBinding`）。版・観測ID・画像証拠を再検証する。
    `chat_annotation/<video_id>__<canonical clip ID>` を開き、元動画・media・寸法・native frame/PTS・対象区間を照合する。修正bboxには原寸のJPEGを使う。
 2. `track_corrected(..., models=TrackingModels(clip_reid, aflink), extractor=..., aflink=...)`。
@@ -69,6 +74,11 @@ CLI入口は `.venv/bin/python -m src.tasks.player_detection.annotation.pose`。
 `init --campaign <絶対パス> --config <JSONの絶対パス>` の設定で `source`（web・tracknet・meiji）、
 `image_root`（その画像datasetの絶対パス）、`dataset`（新しいpose出力の絶対パス）を指定する。
 `reuse_dataset` を指定すると、同じ出自で画像と時刻・注釈の一致する採用済みclipを再利用できる。
+`corrected_inputs` に指定した参照と、旧rawの入力・生成記録の両方が一致する場合だけ再利用する。
+入力指定があって旧記録に由来がない場合や修正済みの枠が異なる場合は新規生成に回す。
+Webだけが修正bboxからの新規生成に対応する。TrackNetとMeijiでは計画作成・採用済みclipの再利用・閲覧に対応し、
+`orchestrate` は新規生成の必要な計画をqueue投入前に拒否する。
+IDレビューの承認時に起動記録から提出画像のSHA-256を固定し、公開前とコピー時に再照合する。
 新規公開と再利用のどちらでも、保存したファイルを `PlayerPoseStore` で検証してからmanifestを承認済みに更新する。
 `--index` は固定済みの作業計画内の項目を選ぶ。画像はその項目のclip IDで取得する。
 #1088の公開・学習連携では、上記の固定plan・共通publication receiptを使用する。

@@ -36,7 +36,9 @@ from tests.unit.tasks.player_detection.annotation.pose.test_campaign import (
 )
 
 
-def prior_fixture(store: BallDataset, tmp_path: Path) -> Path:
+def prior_fixture(
+    store: BallDataset, tmp_path: Path, corrected: dict | None = None
+) -> Path:
     source = tmp_path / "prior-poses"
     campaign = tmp_path / "prior-campaign"
     initialize(
@@ -56,6 +58,7 @@ def prior_fixture(store: BallDataset, tmp_path: Path) -> Path:
     write_json(
         root / "input.json",
         {
+            "corrected_input": corrected,
             "clip_id": store.clips[0].clip_id,
             "shard_sha256": store.read_clip(store.clips[0].clip_id).shard_sha256,
         },
@@ -64,6 +67,7 @@ def prior_fixture(store: BallDataset, tmp_path: Path) -> Path:
         root / "generation.json",
         {
             "status": "complete",
+            "corrected_input": corrected,
             "raw_tracks": 2,
             "frame_count": 4,
             "clip_id": store.clips[0].clip_id,
@@ -100,6 +104,10 @@ def prior_fixture(store: BallDataset, tmp_path: Path) -> Path:
             "keypoints",
             source / "clips/approved.npz",
             source / "reviews/approved.json",
+            {
+                name: digest(root / "evidence" / name)
+                for name in review["reviewed_sheets"]
+            },
         ),
     )
     return source
@@ -184,6 +192,30 @@ def test_legacy_reuse_rejects_changed_timeline_pixels_or_review(
         plan_expansion(
             {"reuse_dataset": str(source)}, presence_counts(new_store, 0.4), new_store
         )
+
+
+@pytest.mark.parametrize("has_origin", [True, False])
+def test_expansion_requires_the_requested_bbox_revision(
+    store: BallDataset, tmp_path: Path, has_origin: bool
+) -> None:
+    key = store.clips[0].clip_id
+    ref = dict(
+        role="annotation", path="annotations/boxes.json", digest="1" * 64, size_bytes=10
+    )
+    source = prior_fixture(store, tmp_path, ref if has_origin else None)
+    for requested, expected in (
+        (ref, "reuse" if has_origin else "generate"),
+        ({**ref, "digest": "2" * 64}, "generate"),
+    ):
+        entries = presence_counts(store, 0.4)
+        plan_expansion(
+            {"reuse_dataset": str(source), "corrected_inputs": {key: requested}},
+            entries,
+            store,
+        )
+        assert entries[0]["action"] == expected
+        if expected == "generate":
+            assert entries[0]["reason"] == "corrected_bbox_input_changed_or_unverified"
 
 
 def test_presence_skip_is_preserved_even_for_approved_legacy(

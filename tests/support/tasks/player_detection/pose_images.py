@@ -27,6 +27,7 @@ def web_images(
     changed: str | None = None,
     context: bool = False,
     unreviewed: bool = False,
+    append: bool = False,
 ) -> BallDataset:
     root.parent.mkdir(parents=True, exist_ok=True)
     if manifest:
@@ -35,8 +36,9 @@ def web_images(
     recording = manifest.source.video_id if manifest else "video"
     time_base = manifest.time_base if manifest else "1/30"
     size = (manifest.width, manifest.height) if manifest else (64, 48)
-    records = []
-    with dataset_writer(root, "web") as writer:
+    base = BallDataset(root, "web") if append else None
+    records = [(c, base.split_of(c.clip_id)) for c in base.clips] if base else []
+    with dataset_writer(root, "web", base=base) as writer:
         for key in keys:
             stem = f"{recording}__{key}"
             clip_id = f"chat_annotation/{stem}"

@@ -10,6 +10,7 @@ from typing import Any
 import numpy as np
 
 from .dataset import copy_raw, update_entry
+from .images import verify_clip
 from .selection import load_campaign
 from .storage import (
     clip_root,
@@ -113,6 +114,7 @@ def generate_clip(campaign: Path, index: int) -> None:
         or inputs.clip.metadata.clip_id != entry["clip_id"]
     ):
         raise ValueError("Corrected bbox input belongs to different images")
+    verify_clip(inputs.clip, entry)
     root = clip_root(campaign, index)
     with lock(root / "generation.lock", blocking=False):
         if (root / "generation.json").exists():

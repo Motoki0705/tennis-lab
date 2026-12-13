@@ -21,7 +21,9 @@ dimensions, frame count, fps, time base, clip and source frame numbers and PTS,
 and every target and context flag. Clips from the same YouTube video share a split.
 
 `web_event_inventory.v2` pins the dataset digest, Web clip IDs, JPEG shard hashes and
-relative paths. Generate it in a fresh directory. Keep the inventory in a published
+relative paths. Use a new output path for a changed inventory. Repeating the command
+with identical bytes leaves the file intact. A different existing file is rejected.
+Keep the inventory in a published
 campaign unchanged because its release and review evidence pin those exact bytes.
 A campaign checks its inventory on each run and refuses changes to its inputs.
 

@@ -301,6 +301,7 @@ def test_pose_dataset_http_separates_raw_boxes_and_approved_joints(
     campaign_fixture: tuple[PoseSource, Path, Path], tmp_path: Path
 ) -> None:
     _, root, dataset = campaign_fixture
+    web_images(tmp_path / "data/ball_detection/web", ("extra",), append=True)
     service = TrackingReviewService(
         resolver=resolver(tmp_path), pose_datasets=(dataset,)
     )

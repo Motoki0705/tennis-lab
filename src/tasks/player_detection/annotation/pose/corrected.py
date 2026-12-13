@@ -26,6 +26,7 @@ from src.tasks.base.annotation.contracts import (
     AdoptionReceipt,
     ArtifactRef,
     ClipManifest,
+    Digest,
     Document,
     content_digest,
 )
@@ -63,6 +64,17 @@ class BboxInput(Document):
     )
     id_review: ArtifactRef
     web_dataset: ArtifactRef
+
+
+class PinnedBboxInput(Document):
+    """Persist only immutable dependencies. The Web hash list changes on append."""
+
+    schema_version: Literal["player.pinned-bbox-input.v1"] = (
+        "player.pinned-bbox-input.v1"
+    )
+    id_review: ArtifactRef
+    shard: ArtifactRef
+    clip_sha256: Digest
 
 
 class TrackingModels(Document):
@@ -110,7 +122,7 @@ class FinalReview(Document):
 @dataclass(frozen=True)
 class ReviewedInput:
     reference: ArtifactRef
-    input: BboxInput
+    input: PinnedBboxInput
     binding: IdReviewBinding
     adoption: AdoptionReceipt
     context: ReviewContext
@@ -121,32 +133,76 @@ class ReviewedInput:
     shard: ArtifactRef
 
 
-def open_web(layout: AnnotationLayout, reference: ArtifactRef) -> BallDataset:
-    path = verify_reference(layout, reference)
+def open_web(
+    layout: AnnotationLayout, reference: ArtifactRef, *, pinned_clips: bool = False
+) -> BallDataset:
+    """New requests pin hashes.json. Saved requests verify each immutable clip instead."""
+    path = (
+        layout.artifact_path(reference)
+        if pinned_clips
+        else verify_reference(layout, reference)
+    )
     if reference.role != "data" or path.name != MANIFEST:
         raise ValueError("Expected a data-root Web dataset hash list")
     return BallDataset(path.parent, "web")
 
 
-def load_input(layout: AnnotationLayout, reference: ArtifactRef) -> ReviewedInput:
-    value = read_document(layout, reference, BboxInput)
-    binding = read_document(layout, value.id_review, IdReviewBinding)
+def _bbox_context(
+    layout: AnnotationLayout, id_review: ArtifactRef
+) -> tuple[IdReviewBinding, AdoptionReceipt, Revision, ReviewContext, ClipManifest]:
+    binding = read_document(layout, id_review, IdReviewBinding)
     adoption = read_document(layout, binding.bbox_review, AdoptionReceipt)
     if adoption.task != "player":
         raise ValueError("Corrected tracking requires a player bbox adoption")
     revision = read_document(layout, adoption.revision, Revision)
     context = read_document(layout, revision.context, ReviewContext)
+    manifest = read_document(layout, context.manifest, ClipManifest)
+    return binding, adoption, revision, context, manifest
+
+
+def _web_clip(images: BallDataset, manifest: ClipManifest) -> CameraClip:
+    return images.read_clip(
+        f"chat_annotation/{manifest.source.video_id}__{manifest.clip_id}"
+    )
+
+
+def web_clip_digest(images: BallDataset, clip: CameraClip) -> str:
+    # Include the original annotation and the exact stored rows (both PTS axes),
+    # JPEG ranges and split. None of these depend on unrelated clips.
+    meta = clip.metadata
+    fingerprint: str = content_digest(
+        [
+            meta.model_dump(mode="json"),
+            clip.split,
+            clip.shard_sha256,
+            images.file_digest(meta.image_index),
+            images.file_digest(meta.annotation),
+        ]
+    )
+    return fingerprint
+
+
+def load_input(layout: AnnotationLayout, reference: ArtifactRef) -> ReviewedInput:
+    value = read_document(layout, reference, PinnedBboxInput)
+    binding, adoption, revision, context, manifest = _bbox_context(
+        layout, value.id_review
+    )
     adapter = PlayerReviewAdapter()
     head, sealed = RevisionStore(layout).current(revision.context, adapter)
     if head != adoption.revision or sealed not in (None, binding.bbox_review):
         raise ValueError("Bbox revision changed after tracking input was fixed")
-    manifest = read_document(layout, context.manifest, ClipManifest)
     adapter.validate_adoption(layout, context, manifest, head, adoption)
     labels = read_document(layout, revision.payload, PlayerLabels)
     validate_binding(layout, value.id_review, revision.context, head, labels)
-    images = open_web(layout, value.web_dataset)
-    key = f"chat_annotation/{manifest.source.video_id}__{manifest.clip_id}"
-    clip = images.read_clip(key)
+    shard_path = layout.artifact_path(value.shard)
+    if value.shard.role != "data" or shard_path.parent.name != "shards":
+        raise ValueError("Expected a Web JPEG shard under the data root")
+    images = BallDataset(shard_path.parent.parent, "web")
+    clip = _web_clip(images, manifest)
+    if value.clip_sha256 != web_clip_digest(images, clip):
+        raise ValueError(
+            "Pinned Web clip metadata, annotation, frames or images changed"
+        )
     meta = clip.metadata
     size = (manifest.width, manifest.height)
     if (
@@ -181,7 +237,7 @@ def load_input(layout: AnnotationLayout, reference: ArtifactRef) -> ReviewedInpu
         ):
             raise ValueError("Bbox frame/PTS identity differs from Web images")
     shard = data_reference(layout, clip[0].image.path)
-    if shard.digest != clip.shard_sha256:
+    if shard != value.shard or shard.digest != clip.shard_sha256:
         raise ValueError("Web JPEG content differs from its hash list")
     return ReviewedInput(
         reference,
@@ -198,10 +254,18 @@ def load_input(layout: AnnotationLayout, reference: ArtifactRef) -> ReviewedInpu
 
 
 def pin_input(layout: AnnotationLayout, value: BboxInput) -> ArtifactRef:
+    images = open_web(layout, value.web_dataset)
+    *_, manifest = _bbox_context(layout, value.id_review)
+    clip = _web_clip(images, manifest)
+    pinned = PinnedBboxInput(
+        id_review=value.id_review,
+        shard=data_reference(layout, clip[0].image.path),
+        clip_sha256=web_clip_digest(images, clip),
+    )
     reference = write_document(
         layout,
-        layout.path("annotations", "player-pose", "inputs", value.sha256 + ".json"),
-        value,
+        layout.path("annotations", "player-pose", "inputs", pinned.sha256 + ".json"),
+        pinned,
     )
     inputs = load_input(layout, reference)
     StorageCatalog(layout).protect(
@@ -212,7 +276,7 @@ def pin_input(layout: AnnotationLayout, value: BboxInput) -> ArtifactRef:
             reason="bbox adoption retained until final identity review",
             roots=(reference,),
             documents=(
-                value,
+                pinned,
                 inputs.binding,
                 inputs.adoption,
                 inputs.context,

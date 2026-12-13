@@ -31,6 +31,9 @@ from src.tasks.player_detection.annotation.pose.storage import (
     write_npz,
 )
 from tests.support.tasks.player_detection.pose_images import web_images
+from tests.unit.tasks.ball_detection.data.datasets.test_dataset import (
+    meiji_4cam_root as meiji_4cam_root,
+)
 
 
 def raw_tracks() -> dict:
@@ -190,6 +193,34 @@ def test_presence_protects_unknowns_excludes_context_and_respects_boundary(
     )
 
 
+def test_unreviewed_meiji_keeps_offscreen_predictions_out_of_presence(
+    meiji_4cam_root: Path,
+) -> None:
+    from src.tasks.player_detection.annotation.pose.orchestrator import orchestrate
+
+    root = meiji_4cam_root.parent
+    campaign = root / "campaign"
+    plan = initialize(
+        campaign,
+        dict(
+            source="meiji",
+            image_root=str(meiji_4cam_root),
+            dataset=str(root / "poses"),
+            project_root=str(root),
+            presence_threshold=1.0,
+            assets={},
+        ),
+    )
+    entries = plan["clips"]
+    assert len(entries) == 4
+    with pytest.raises(ValueError, match="support reuse only"):
+        orchestrate(campaign)
+    for row in entries:
+        assert row["target_frames"] == 2 and row["reviewed_target_frames"] == 0
+        assert row["presence_rate"] is None and row["present_frames"] == 0
+        assert row["selected"] and row["reason"] == "unreviewed_target_frames_retained"
+
+
 def test_committed_chunk_corruption_is_not_silently_reused(tmp_path: Path) -> None:
     path = tmp_path / "features.npz"
     _save_chunk(path, value=np.arange(3))
@@ -310,6 +341,16 @@ print(json.dumps({'type':'turn.completed'}))
     monkeypatch.setattr(selected_pose, "pose_model", lambda _: Pose())
     raw_hash = digest(root / "tracks.npz")
     selected_pose.generate_selected_pose(campaign, 0)
+    sheet = root / "evidence/frames-000000-000004.jpg"
+    original = sheet.read_bytes()
+    sheet.write_bytes(b"x" * len(original))
+    with pytest.raises(ValueError, match="Artifact changed|evidence"):
+        publish(campaign, 0)
+    assert (
+        read_json(tmp_path / "poses/manifest.json")["clips"][0]["pose_status"]
+        == "pose_pending"
+    )
+    sheet.write_bytes(original)
     publish(campaign, 0)
     assert digest(root / "tracks.npz") == raw_hash
     loaded = PlayerPoseStore(tmp_path / "poses", store).read_clip(

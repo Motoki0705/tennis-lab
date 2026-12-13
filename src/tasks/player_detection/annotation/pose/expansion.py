@@ -6,11 +6,27 @@ from pathlib import Path
 from typing import Any
 
 from src.tasks.ball_detection.data.datasets.reader import BallDataset
+from src.tasks.base.annotation.contracts import ArtifactRef
 
 from .dataset import save_approved, update_entry
 from .observations import contained, raw_directory
-from .reader import POSE_SCHEMA, PlayerPoseStore
+from .reader import POSE_SCHEMA, Observations, PlayerPoseStore
 from .storage import clip_root, digest, read_json, verify_record, write_json
+
+
+def _matches_input(config: dict[str, Any], source: Path, result: Observations) -> bool:
+    key = result.clip.metadata.clip_id
+    requested = config.get("corrected_inputs", {})
+    if key not in requested:
+        return True
+    pinned = ArtifactRef.model_validate(requested[key]).model_dump(mode="json")
+    # read_approval has authenticated both generation.json and its input.json.
+    raw_input = read_json(contained(raw_directory(source, key), "input.json"))
+    return bool(
+        raw_input.get("corrected_input")
+        == result.generation.get("corrected_input")
+        == pinned
+    )
 
 
 def plan_expansion(
@@ -55,8 +71,11 @@ def plan_expansion(
             and entry["selected"]
             and old["pose_status"] == "approved"
         ):
-            PlayerPoseStore.read_approval(source, old, images.read_clip(key))
-            entry["action"] = "reuse"
+            previous = PlayerPoseStore.read_approval(source, old, images.read_clip(key))
+            if _matches_input(config, source, previous):
+                entry["action"] = "reuse"
+            else:
+                entry["reason"] = "corrected_bbox_input_changed_or_unverified"
         counts[entry["action"]] += 1
     return counts
 
@@ -81,11 +100,17 @@ def reuse_approved(campaign: Path) -> None:
         receipt = clip_root(campaign, index) / "publication.json"
         if receipt.exists():
             verify_record(receipt)
-            target.read_clip(key)
+            saved_result = target.observations(key)
+            if saved_result.adopted is None or not _matches_input(
+                config, dataset, saved_result
+            ):
+                raise ValueError("Saved pose does not match the requested bbox input")
             continue
         old = prior[key]
         camera = images.read_clip(key)
-        PlayerPoseStore.read_approval(source, old, camera)
+        previous = PlayerPoseStore.read_approval(source, old, camera)
+        if not _matches_input(config, source, previous):
+            raise ValueError("Cannot reuse poses from a different corrected bbox input")
         saved = save_approved(
             target,
             index,
@@ -94,6 +119,7 @@ def reuse_approved(campaign: Path) -> None:
             old["raw_kind"],
             contained(source, old["file"]),
             contained(source, old["review_file"]),
+            old["review_sheets"],
         )
         update_entry(
             dataset,

@@ -68,6 +68,7 @@ class PublicationFixture:
         *,
         version="one",
         base: ArtifactRef | None = None,
+        pose_base: ArtifactRef | None = None,
         video="fixture",
         presence_threshold=0.0,
         all_empty=False,
@@ -86,7 +87,7 @@ class PublicationFixture:
                 dataset_task="player_detection",
                 dataset_version=version,
                 component="player_pose",
-                base_snapshot=None,
+                base_snapshot=pose_base,
                 generation_policy=self.pose_policy,
             )
             return plan.model_copy(
@@ -238,9 +239,9 @@ class PublicationFixture:
         self.binding = freeze_for_id_review(
             env.store, env.context_ref, env.head(), self.adoption
         )
-        directory = env.layout.repository / "data/ball_detection" / (version + "-ball")
-        images = web_images(directory, manifest=env.manifest)
-        self.image_ids = (images.clips[0].clip_id,)
+        directory = env.layout.repository / "data/ball_detection/web"
+        images = web_images(directory, manifest=env.manifest, append=directory.exists())
+        self.image_ids = tuple(c.clip_id for c in images.clips)
         self.web_dataset = data_reference(env.layout, directory / "hashes.json")
         self.input = pin_input(
             env.layout,

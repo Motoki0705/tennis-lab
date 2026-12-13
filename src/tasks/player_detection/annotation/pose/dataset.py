@@ -45,10 +45,14 @@ def validate_pose_arrays(arrays: dict[str, Any], clip: CameraClip) -> None:
     validate_observations(arrays, len(clip))
 
 
-def _copy_checked(origin: Path, target: Path) -> str:
+def _copy_checked(origin: Path, target: Path, *, expected: str | None = None) -> str:
     """Commit complete files, retaining a byte-identical copy on resume."""
     target.parent.mkdir(parents=True, exist_ok=True)
-    expected: str = digest(origin)
+    actual = digest(origin)
+    if expected is None:
+        expected = actual
+    elif expected != actual:
+        raise ValueError(f"Review evidence changed: {origin}")
     if not target.exists():
         with TemporaryDirectory(dir=target.parent) as tmp:
             stage = Path(tmp) / target.name
@@ -82,6 +86,7 @@ def save_approved(
     kind: RawKind,
     poses: Path,
     review: Path,
+    sheet_hashes: dict[str, str],
 ) -> dict[str, Any]:
     """Keep each approval independent of the working campaign and prior publications."""
     directory = target.directory
@@ -93,11 +98,14 @@ def save_approved(
     raw = copy_raw(directory, raw_root, clip_id, kind)
     files = {"file": f"clips/{key}.npz", "review_file": f"reviews/{key}.json"}
     sheets = review_sheets(len(clip))
+    if sorted(sheet_hashes) != sheets:
+        raise ValueError("Review evidence does not cover every frame")
     destination = raw_directory(directory, clip_id)
     evidence = {
         name: _copy_checked(
             contained(raw_root, "evidence/" + name),
             contained(destination, "evidence/" + name),
+            expected=sheet_hashes[name],
         )
         for name in sheets
     }

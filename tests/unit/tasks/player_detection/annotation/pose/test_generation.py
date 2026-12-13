@@ -197,8 +197,18 @@ def test_pose_resume_reuses_only_completed_chunks_and_keeps_review_hash(
     review.update(
         clip_id=store.clips[0].clip_id, raw_tracks_sha256=digest(root / "tracks.npz")
     )
-    write_json(root / "review-input.json", review)
-    accept_review(campaign, 0, root / "review-input.json", ["frames.jpg"])
+    attempt = root / "review/attempt-000"
+    sheet = root / "evidence/frames.jpg"
+    sheet.parent.mkdir()
+    sheet.write_bytes(b"reviewed")
+    write_json(attempt / "result.json", review)
+    write_json(attempt / "launch.json", {"images": {str(sheet): digest(sheet)}})
+    sheet.write_bytes(b"replaced")
+    with pytest.raises(ValueError, match="Review evidence"):
+        accept_review(campaign, 0, attempt / "result.json", ["frames.jpg"])
+    assert not (root / "review.json").exists()
+    sheet.write_bytes(b"reviewed")
+    accept_review(campaign, 0, attempt / "result.json", ["frames.jpg"])
     review_hash = digest(root / "review.json")
     calls = []
     fail = True

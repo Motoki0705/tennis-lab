@@ -5,7 +5,9 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -153,6 +155,21 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _write_inventory(path: Path, document: dict[str, Any]) -> None:
+    """Publish complete bytes once. An archived inventory may pin an older schema."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=path.parent) as staging:
+        candidate = Path(staging) / "inventory.json"
+        write_json_atomic(candidate, document)
+        try:
+            os.link(candidate, path)
+        except FileExistsError:
+            if path.read_bytes() != candidate.read_bytes():
+                raise FileExistsError(
+                    f"Different inventory already exists: {path}"
+                ) from None
+
+
 def _execute(args: argparse.Namespace) -> dict[str, Any]:
     root: Path = args.source_root.expanduser().resolve()
     web_root: Path = args.ball_store.expanduser().resolve()
@@ -216,10 +233,10 @@ def _execute(args: argparse.Namespace) -> dict[str, Any]:
     document = inventory_document(root, dataset, clips)
     if args.command == "inventory":
         output = paths.declared("inventory_output").path
-        write_json_atomic(output, document)
+        _write_inventory(output, document)
         return {"inventory": str(output), "clips": len(clips)}
     if args.command == "finalize":
-        return finalize_stopped(
+        finalized: dict[str, Any] = finalize_stopped(
             PROJECT_ROOT,
             paths.declared("stopped_campaign").path,
             paths.declared("dataset_output").path,
@@ -227,6 +244,7 @@ def _execute(args: argparse.Namespace) -> dict[str, Any]:
             document,
             paths.declared("pilot_output").path if "pilot_output" in paths else None,
         )
+        return finalized
     if args.command != "run":
         raise ValueError(f"unknown command {args.command}")
     inventory = paths.declared("inventory").path

@@ -260,7 +260,16 @@ def test_blind_review_is_retryable_and_publishes_with_pts(
             str(inventory),
         ]
     )
+    archived = b'{"schema":"web_event_inventory.v1"}'
+    inventory.write_bytes(archived)
+    with pytest.raises(FileExistsError):
+        entrypoint._execute(args)
+    assert inventory.read_bytes() == archived
+    args.output = inventory = tmp_path / "current.json"
     assert entrypoint._execute(args)["clips"] == 1
+    before = inventory.stat().st_ino
+    assert entrypoint._execute(args)["clips"] == 1
+    assert inventory.stat().st_ino == before
     inputs = {
         clip.ball_path: sha256_file(clip.ball_path),
         clip.media_path: sha256_file(clip.media_path),

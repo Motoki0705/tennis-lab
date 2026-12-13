@@ -53,8 +53,10 @@ def enqueue_clip(
     )
     env = dict(os.environ, TRAINING_QUEUE_DIR=config["queue_dir"])
     key = f"pose:{token}:{stage}:{index}:{attempt}"
-    receipt = Path(config["queue_dir"]) / "control/registrations" / (
-        hashlib.sha256(key.encode()).hexdigest() + ".receipt"
+    receipt = (
+        Path(config["queue_dir"])
+        / "control/registrations"
+        / (hashlib.sha256(key.encode()).hexdigest() + ".receipt")
     )
     with lock(clip_root(campaign, index) / f"{stage}-submit.lock") as fd:
         # Recover the job even if the coordinator died after atomic queue admission
@@ -213,9 +215,13 @@ def orchestrate(campaign: Path) -> None:
         lock(campaign / "orchestrator.lock", blocking=False),
         ThreadPoolExecutor(max_workers=3) as pool,
     ):
-        _, plan, _ = load_campaign(campaign)
+        _, plan, images = load_campaign(campaign)
         for entry in plan["clips"]:
             if entry["selected"] and entry.get("action", "generate") == "generate":
+                if images.dataset != "web":
+                    raise ValueError(
+                        "New tracking requires corrected Web bbox inputs; TrackNet and Meiji support reuse only"
+                    )
                 record = clip_root(campaign, entry["index"]) / "generation.json"
                 if record.exists():
                     verify_generation(record)

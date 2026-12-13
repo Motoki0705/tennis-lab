@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +17,17 @@ def dataset_binding(dataset: BallDataset) -> dict[str, str]:
     return {"name": dataset.dataset, "digest": dataset.digest}
 
 
+def check_binding(dataset: BallDataset, binding: dict[str, str]) -> None:
+    # The Web root grows in place. Its digest records provenance, while
+    # verify_clip checks the referenced clip whenever observations are loaded.
+    if (
+        binding["name"] != dataset.dataset
+        or not re.fullmatch(r"[0-9a-f]{64}", binding["digest"])
+        or (dataset.dataset != "web" and binding["digest"] != dataset.digest)
+    ):
+        raise ValueError("Pose dataset does not match selected images")
+
+
 def open_images(data_root: Path, binding: dict[str, str]) -> BallDataset:
     name = binding["name"]
     if name not in ("web", "tracknet", "meiji"):
@@ -23,7 +35,7 @@ def open_images(data_root: Path, binding: dict[str, str]) -> BallDataset:
     path = data_root / "ball_detection" / name
     if not path.resolve().is_relative_to(data_root.resolve()):
         raise ValueError("Images outside data root")
-    return BallDataset(path, name, expected_digest=binding["digest"])
+    return BallDataset(path, name)
 
 
 def clip_identity(clip: CameraClip) -> dict[str, Any]:

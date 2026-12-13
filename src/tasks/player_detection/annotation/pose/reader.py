@@ -9,7 +9,7 @@ import numpy as np
 from src.tasks.ball_detection.data.datasets.reader import BallDataset, CameraClip
 
 from .arrays import validate_observations
-from .images import check_timeline, dataset_binding, open_images, verify_clip
+from .images import check_binding, check_timeline, open_images, verify_clip
 from .observations import RAW_FILES, contained, raw_directory, read_raw, review_sheets
 from .storage import digest, read_json
 
@@ -44,8 +44,7 @@ class PlayerPoseStore:
             "stored_jpeg_pixels",
         ):
             raise ValueError("Unsupported player pose schema/coordinate system")
-        if self.manifest["ball_dataset"] != dataset_binding(dataset):
-            raise ValueError("Pose dataset does not match selected images")
+        check_binding(dataset, self.manifest["ball_dataset"])
         self.dataset = dataset
         entries = self.manifest["clips"]
         self.clips = {entry["clip_id"]: entry for entry in entries}

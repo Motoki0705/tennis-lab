@@ -16,7 +16,7 @@ from src.tasks.player_detection.annotation.pose.approved import (
     validate_result,
 )
 from src.tasks.player_detection.annotation.pose.corrected import (
-    BboxInput,
+    PinnedBboxInput,
     TrackingReceipt,
     finalize_review,
     load_final,
@@ -293,6 +293,58 @@ def test_pose_only_calls_approved_real_boxes_reuses_and_reads_receipt(fixture):
     ).exists()
 
 
+def test_pose_receipt_and_incremental_publication_survive_web_append(fixture):
+    layout = fixture.env.layout
+
+    from src.tasks.ball_detection.data.datasets.reader import BallDataset
+    from src.tasks.ball_detection.data.datasets.writer import dataset_writer
+    from src.tasks.player_detection.annotation.pose.corrected import load_input
+
+    def request_for(f):
+        result = generate_pose(
+            layout,
+            f.final,
+            policy_ref=f.pose_policy,
+            weights=f.env.blob,
+            model_factory=lambda: Pose([]),
+        )
+        return PosePublicationRequest(
+            plan=f.env.plan_ref,
+            web_dataset=f.web_dataset,
+            image_clip_ids=f.image_ids,
+            results=(result,),
+        )
+
+    publisher = PosePublisher(layout)
+    request = request_for(fixture)
+    original = publisher.publish(request)
+    base = read_document(layout, original, PublicationReceipt).snapshot
+    extra = PublicationFixture(layout.root, version="two", video="new", pose_base=base)
+    assert extra.web_dataset.path == fixture.web_dataset.path
+    assert extra.web_dataset.digest != fixture.web_dataset.digest
+    first = validate_pose_receipt(layout, original)
+    assert publisher.publish(request) == original
+    merged = validate_pose_receipt(layout, publisher.publish(request_for(extra)))
+    assert merged.clips[0] == first.clips[0]
+    assert tuple(item.image_clip_id for item in merged.clips) == extra.image_ids
+
+    # A genuine correction on the same root invalidates this clip's original pin.
+    images = BallDataset(layout.artifact_path(extra.web_dataset).parent, "web")
+    key = fixture.image_ids[0]
+    camera = images.read_clip(key)
+    changed = camera.metadata.model_copy(update={"annotation_sha256": "e" * 64})
+    with dataset_writer(
+        images.root, "web", base=images, corrections=frozenset([key])
+    ) as writer:
+        writer.correct(changed, tuple(camera.rows))
+        writer.publish(
+            (changed if c.clip_id == key else c, images.split_of(c.clip_id))
+            for c in images.clips
+        )
+    with pytest.raises(ValueError, match="Pinned Web clip"):
+        load_input(layout, fixture.input)
+
+
 def test_pose_not_applicable_does_not_block_bbox_teachers(tmp_path):
     fixture = PublicationFixture(tmp_path / "annotation", presence_threshold=1.0)
     env = fixture.env
@@ -372,6 +424,11 @@ def test_incremental_bbox_publication_preserves_existing_snapshot_and_concurrent
     next_fixture = PublicationFixture(
         env.layout.root, version="two", video="new", base=first.snapshot
     )
+    from src.tasks.player_detection.generate_dataset.publishing.publisher import (
+        load_publication,
+    )
+
+    assert load_publication(env.layout, first_ref)[0] == first
     request = PublishRequest(
         plan=next_fixture.env.plan_ref, reviews=(next_fixture.final,)
     )
@@ -750,7 +807,7 @@ def test_tracking_rejects_retargeted_bbox_worker_handoff(tmp_path, field):
                 )
             }
         )
-    value = read_document(env.layout, fixture.input, BboxInput)
+    value = read_document(env.layout, fixture.input, PinnedBboxInput)
     forged_input = env.save(value.model_copy(update={"id_review": env.save(binding)}))
     receipt = read_document(env.layout, fixture.tracking, TrackingReceipt)
     with pytest.raises(ValueError, match="ID review"):

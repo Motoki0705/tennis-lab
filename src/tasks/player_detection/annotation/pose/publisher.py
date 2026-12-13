@@ -23,8 +23,8 @@ from src.tasks.base.annotation.storage.catalog import StorageCatalog
 from src.tasks.base.annotation.storage.references import protection
 
 from .approved import validate_result
-from .corrected import load_final, open_web
-from .images import check_timeline, clip_identity, verify_clip
+from .corrected import load_final, open_web, web_clip_digest
+from .images import check_timeline
 
 
 class PosePublicationRequest(Document):
@@ -44,7 +44,6 @@ class PublishedPose(Document):
 class PoseSnapshot(Document):
     schema_version: Literal["player.pose-snapshot.v1"] = "player.pose-snapshot.v1"
     request: ArtifactRef
-    web_dataset: ArtifactRef
     clips: tuple[PublishedPose, ...]
 
 
@@ -62,10 +61,10 @@ def _members(images: BallDataset, request: PosePublicationRequest) -> dict[str, 
 
 
 def validate_pose_snapshot(layout: AnnotationLayout, snapshot: PoseSnapshot) -> None:
-    images = open_web(layout, snapshot.web_dataset)
     request = read_document(layout, snapshot.request, PosePublicationRequest)
-    if request.web_dataset != snapshot.web_dataset:
-        raise ValueError("Pose request and published Web input differ")
+    # The immutable request identifies the root. Validate the current contents
+    # against each pinned clip, not the pre-append hash list of the entire Web root.
+    images = open_web(layout, request.web_dataset, pinned_clips=True)
     members = _members(images, request)
     if (
         len(snapshot.clips) != len(members)
@@ -81,9 +80,10 @@ def validate_pose_snapshot(layout: AnnotationLayout, snapshot: PoseSnapshot) -> 
         if (
             published.clip_id != result.identity.clip_id
             or result.identity.image != clip.shard_sha256
+            or inputs.input.clip_sha256 != web_clip_digest(images, clip)
         ):
             raise ValueError("Pose publication changed clip, image or frame identity")
-        verify_clip(clip, clip_identity(inputs.clip))
+        images.verify_shard(published.image_clip_id)
         if arrays is not None:
             check_timeline(arrays, clip)
 
@@ -113,7 +113,14 @@ class PosePublisher:
             raise ValueError(
                 "Pose publication requires the planned player_detection/player_pose product"
             )
-        members = _members(open_web(layout, request.web_dataset), request)
+        intent_path = layout.path(
+            "campaigns", "pose-publications", request.sha256, "intent.json"
+        )
+        # write_document below requires a byte-identical intent on recovery.
+        images = open_web(
+            layout, request.web_dataset, pinned_clips=intent_path.is_file()
+        )
+        members = _members(images, request)
         results: dict[str, ArtifactRef] = {}
         base = (
             read_document(layout, product.base_snapshot, PoseSnapshot)
@@ -124,7 +131,9 @@ class PosePublisher:
             validate_pose_snapshot(layout, base)
             results.update({c.clip_id: c.result for c in base.clips})
         added = []
-        documents: list[Document] = [request]
+        # The snapshot retains each result and pinned input retains its shard.
+        # Keep the immutable intent and plan, never the mutable Web hash list.
+        documents: list[Document] = [request.plan]
         adoptions = []
         for reference in request.results:
             result, _ = validate_result(layout, reference)
@@ -143,16 +152,9 @@ class PosePublisher:
             documents.extend((result, final, inputs.input))
         if results.keys() != members.keys():
             raise ValueError("Pending/unreviewed/ungenerated poses cannot be published")
-        intent = write_document(
-            layout,
-            layout.path(
-                "campaigns", "pose-publications", request.sha256, "intent.json"
-            ),
-            request,
-        )
+        intent = write_document(layout, intent_path, request)
         expected = PoseSnapshot(
             request=intent,
-            web_dataset=request.web_dataset,
             clips=tuple(
                 PublishedPose(
                     clip_id=key,
@@ -220,10 +222,7 @@ def validate_pose_receipt(
         raise ValueError("Pose publication requires a player/pose publication receipt")
     snapshot: PoseSnapshot = read_document(layout, receipt.snapshot, PoseSnapshot)
     request = read_document(layout, snapshot.request, PosePublicationRequest)
-    if (
-        receipt.request_id != request.sha256
-        or request.web_dataset != snapshot.web_dataset
-    ):
+    if receipt.request_id != request.sha256:
         raise ValueError("Pose publication receipt and snapshot differ")
     validate_pose_snapshot(layout, snapshot)
     plan = load_plan(verify_reference(layout, request.plan))

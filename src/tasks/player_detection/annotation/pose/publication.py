@@ -43,6 +43,7 @@ def publish(campaign: Path, index: int) -> dict[str, Any]:
     verify_clip(clip, entry)
     validate_pose_arrays(arrays, clip)
     dataset = Path(config["dataset"])
+    review = read_json(root / "review.json")
     saved = save_approved(
         PlayerPoseStore(dataset, store),
         index,
@@ -51,6 +52,10 @@ def publish(campaign: Path, index: int) -> dict[str, Any]:
         "boxes",
         root / "poses.npz",
         root / "decision.json",
+        {
+            name: review["files"][f"evidence/{name}"]
+            for name in review["required_sheets"]
+        },
     )
     target = dataset / saved["file"]
     decision = dataset / saved["review_file"]

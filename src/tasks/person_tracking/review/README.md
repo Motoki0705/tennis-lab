@@ -45,7 +45,7 @@ componentでは`person_tracks v5`の保存reconstruction maskを使う場合だ�
 
 ## 入力契約と検証
 
-[pose reader](../../player_detection/annotation/pose/README.md)でdataset digestと選択clipの画像・frame・時刻を照合する。
+[pose reader](../../player_detection/annotation/pose/README.md)で出自と選択clipの画像・frame・時刻を照合する。Webに別clipを追記した後も、対象clipが一致すれば閲覧できる。
 採用済みclipではraw、レビュー画像と判定、採用後のposeのハッシュを照合し、
 rawの実観測にID区間を当て直した結果を採用配列と比較する。
 未採用clipのrawはそのまま表示し、非選手や空poseに変換しない。
