@@ -1,0 +1,73 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "4815de6d1e27ab3549ec804ec1aa4246058888ad373d090a4e59a623226bf700",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/4569"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "afd054a841ff4b52bf4b505da6ccde5e",
+          "instruction": "Execute parent.delegate",
+          "operation": "continue_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/4569"
+        }
+      ],
+      "reason": "PR #4630 は main にマージされました（merge commit 6bb0dd338612c979f14afaf99161e764dcde3321、PR head b5bfb7855）。正式レビューの blocker B1〜B6 の修正は、同値検査と短い学習（c60a417fb）の後に入っています。旧 store reader は最後の子が削除するため、同値検査を実行できるのは今だけです。マージ後の成果で元の受入条件を確かめます。\n\n依頼（main 6bb0dd338 またはそれ以降で実行。コードの変更は不要で、欠陥を見つけたら修正の前に報告すること）:\n1. 実データの同値検査を、#4630 と同じ3段階（facts、pixels、augmentation）で 1,300 clip と 1,800 clip について再実行し、差分0であることを確認する。比較基準は前回と同じ旧コード（00f77c889）とする。CPU の長時間 job は共有 queue か local job で実行する。\n2. 長系列 DPT と ConvNeXt の短い学習を、前回と同じ設定で training queue から再実行し、完走と、実験記録（digest・clip/split の一覧・解決済み設定・seed・commit）の一致を確認する。knowledge への新しい記録や PR は不要。結果は #4569 にコメントで記録する。\n3. Meiji 4cam を含む設定で窓を組み立て、B1 の境界の正例（前回の8点）が非ゼロの heatmap になることを確認する。\n\n待つときは wait で報告してよい（push はしないこと）。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "79e0369f36334624a632874f8fab5105",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=342aa94a1e0d1dbcd741b9e58a6a7eafd8744d1b6db935659dca9f22a45a7319; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "cb8b520b3a1a432fbbf6d914dfb0cdcb",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "78b290cd1dbb40ff89d065569e891cce",
+      "delegation": {
+        "key": "d-3b4912d28d2548a089a15733a26cf525",
+        "turn": 10
+      },
+      "issue": 4569,
+      "parent": 4437,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-13T00:44:55.595462+00:00"
+      },
+      "recorded_at": "2026-12-13T00:44:55.595475+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

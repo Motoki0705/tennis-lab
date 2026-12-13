@@ -1,0 +1,38 @@
+# 担当issue &#35;4570 のターン 12
+
+結果 → 親の判断と理由 → 実際の行動 → 次の結果を、参照で辿る表示です。
+
+反映範囲: このHEADの記録集合 5 件。記録時刻 2026-12-13T00:43:45.170516+00:00 〜 2026-12-13T00:44:11.298531+00:00。
+
+公開待ち: このHEADのmain反映と、まだGitに無い非公開記録は `decision-log-status` で照合してください。ここでは未公開件数や最新状態を推測しません。
+
+[上の階層](../README.md) · [親一覧](../../../../README.md)
+
+5 記録 / 判断 1 件。失敗・拒否の結果: 0 件。未判断の結果: 2 件。親の確認未記録: 2 件。判断済み未実行の計画: 0 件。記録不足の最終報告: 0 件（結果イベント単位）。最終報告の観測対象外: 2 件（結果イベント単位）。
+
+公開workerログ: 0 ターン（分母）。対応イベントあり: 0 ターン / 対応イベントなし: 0 ターン。イベントのみ: 1 ターン。和集合: 1 ターン。最終報告なし（終了・欠落の根拠あり）: 0 ターン。稼働中: 1 ターン。終了未確認: 0 ターン。最終報告あり・公開保留: 0 ターン。
+
+対応数は公開worker3ファイルのあるターンを分母にしたものです。イベントのみのターンを加えた和集合とは分けます。対応イベントの存在は、親判断の記録・受入・網羅性を保証しません。
+
+## 最近の親判断
+
+判断 1 件。直近1件を表示。過去の判断は各活動の詳細へ。
+
+| 時刻・対象 | 結果 | 親の判断と理由 | 次の行動・実行状態 | 根拠 |
+| --- | --- | --- | --- | --- |
+| [判断 626](../../../activity-73827f4585b341579b9ac25e3880ba8e/README.md#record-dda4719317fd4411804eae1ef59512e3)<br>2026-12-13T00:43:45.170516+00:00（記録時刻）<br>[親 &#35;4437](../../../README.md) / [担当 &#35;4570](../../README.md) / [ターン 12](README.md) | 入力: 初回要求・合意（根拠参照） | continue: &#35;4630（&#35;4569）が main に入りました（merge commit 6bb0dd338612c979f14afaf99161e764dcde3321）。&#91;マージ順の判断&#93;&#40;https://github.com/Motoki0705/tennis-lab/issues/4570&#35;issuecomment-7662331825&#41; のとおり、PR &#35;4651 に最新の main を取り込んでください。<br><br>- 試しにマージすると17ファイルが衝突します（&#96;visualization/&#123;io,preview,review&#125;&#96;、&#96;data/&#95;&#95;init&#95;&#95;.py&#96;、&#96;scripts/prepare&#95;data.py&#96;、&#96;configs/visualization/default.yaml&#96;、README、関連テスト）。可視化は &#35;4651 の版を基本とし、&#35;4630 で変わった学習 API（窓・教師・DataModule、評価の参照）に合わせてください。&#96;data/windows/all&#95;frame&#95;preparation.py&#96; は &#35;4630 で削除済みなので、削除のままにします。&#35;4651 の変更がほかで必要なら、新しい入口へ移してください。<br>- &#35;4630 の正式レビューでは、4cam の端点の座標変換（B1）、人工遮蔽の基準（B2）、holdout の参考指標マスク（B3）、shard SHA の照合（B4）、出力先と入力 root の重複拒否（B5）が修正されています。可視化・レビューがこれらの関数を使う箇所では、&#35;4630 の契約に従ってください。<br>- 取込み後に、関連テスト、pre-commit、push 前の規約テスト、実データ統計（3出自の digest と件数が &#35;4445 の記録と一致すること）、全体 CI の比較（同時期の main と比べて PR 固有の失敗0件。収集エラー・PostgreSQL を含む）を確認して報告してください。<br>- push したターンでは wait を報告しないこと。CI を待つときは、push の後に一度報告を返し、次のターンで wait を報告してください。 | parent.delegate（同じAIの継続 / 実行中） [行動 627](../../../activity-73827f4585b341579b9ac25e3880ba8e/README.md#record-cea47ac32f7b4aaa9b59c1bd133c7d95) → [行動 628](../../../activity-73827f4585b341579b9ac25e3880ba8e/README.md#record-968d5d5beb4c4e40b372bb24e692a9a4)<br>実行の結果: [結果 629](../../../activity-73827f4585b341579b9ac25e3880ba8e/README.md#record-e96630ea759d49e3902d75efecf55bda) unknown / machine: runner.result: agent started / completion and task acceptance unknown、[結果 630](../../../activity-73827f4585b341579b9ac25e3880ba8e/README.md#record-2aaf7a31455840f0933975309cde4432) unknown / machine: parent.delegate: unknown / 担当issue: 4570 / launch&#95;state: started | [記録本文](../../../activity-73827f4585b341579b9ac25e3880ba8e/event-dda4719317fd4411804eae1ef59512e3.json)<br>[根拠](https://github.com/Motoki0705/tennis-lab/issues/4570)（内容識別あり・全文復元は未保証）<br>根拠非公開・記録不足: capture&#95;source=parent.delegate; artifact=operation judgement; content&#95;sha256=a106a5726b6dfcf9334b3908ee0fa278080bb5a17afa07c0b458a32b85474e41; private evidence<br>次の記録: [行動 627](../../../activity-73827f4585b341579b9ac25e3880ba8e/README.md#record-cea47ac32f7b4aaa9b59c1bd133c7d95)、[行動 628](../../../activity-73827f4585b341579b9ac25e3880ba8e/README.md#record-968d5d5beb4c4e40b372bb24e692a9a4) |
+
+直近の観測（受入の判定とは別）: [結果 630](../../../activity-73827f4585b341579b9ac25e3880ba8e/README.md#record-2aaf7a31455840f0933975309cde4432) unknown / machine: parent.delegate: unknown / 担当issue: 4570 / launch&#95;state: started<br>[行動 628](../../../activity-73827f4585b341579b9ac25e3880ba8e/README.md#record-968d5d5beb4c4e40b372bb24e692a9a4) 同じAIの継続 / 実行中
+
+## 活動別の結果と判断
+
+| 対象・期間 | 件数と未確認 | 最新の記録 |
+| --- | --- | --- |
+| [parent.delegate・runner.result / 担当issue &#35;4570 / https://github.com/Motoki0705/tennis-lab/issues/4570](../../../activity-73827f4585b341579b9ac25e3880ba8e/README.md)<br>2026-12-13T00:43:45.170516+00:00 〜 2026-12-13T00:44:11.298531+00:00 | 5 記録 / 判断 1 件。失敗・拒否の結果: 0 件。未判断の結果: 2 件。親の確認未記録: 2 件。判断済み未実行の計画: 0 件。記録不足の最終報告: 0 件（結果イベント単位）。最終報告の観測対象外: 2 件（結果イベント単位）。<br>公開workerログ: 0 ターン（分母）。対応イベントあり: 0 ターン / 対応イベントなし: 0 ターン。イベントのみ: 1 ターン。和集合: 1 ターン。最終報告なし（終了・欠落の根拠あり）: 0 ターン。稼働中: 1 ターン。終了未確認: 0 ターン。最終報告あり・公開保留: 0 ターン。 | [結果 630](../../../activity-73827f4585b341579b9ac25e3880ba8e/README.md#record-2aaf7a31455840f0933975309cde4432) unknown / machine: parent.delegate: unknown / 担当issue: 4570 / launch&#95;state: started<br>[行動 628](../../../activity-73827f4585b341579b9ac25e3880ba8e/README.md#record-968d5d5beb4c4e40b372bb24e692a9a4) 同じAIの継続 / 実行中 |
+
+workerログ3ファイルはこのHEADに未収録。公開待ち・記録不足・ターン種別は未確認。
+
+| 実行（観測時点） | 最終報告 | 公開の所在 | 根拠 |
+| --- | --- | --- | --- |
+| 稼働中（観測時点） | 最終報告の有無は未確認 | 公開の所在は未確認 | 根拠非公開・記録不足: capture&#95;source=runner.result; artifact=result.json; content&#95;sha256=7f9e3028d5f95f5d5674e5a32756cf0ddfa59c9e528610c5167f4dbe76491e46; private evidence |
+
