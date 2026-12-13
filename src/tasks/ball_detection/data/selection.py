@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import Field
+from pydantic import Field, SerializerFunctionWrapHandler, model_serializer
 
 from src.tasks.ball_detection.data.datasets.contracts import (
     ClipMetadata,
@@ -36,6 +36,14 @@ class DatasetSpec(Document):
     clip_limit: PositiveInt | None = None
     # Required for LATTE-MV, whose positions are pseudo labels; refused elsewhere.
     pseudo_labels: PseudoLabels | None = None
+
+    @model_serializer(mode="wrap")  # type: ignore[untyped-decorator]
+    def _identity(self, handler: SerializerFunctionWrapHandler) -> dict[str, object]:
+        # Recorded selections of the other datasets keep their identity without the key.
+        data: dict[str, object] = handler(self)
+        if self.pseudo_labels is None:
+            del data["pseudo_labels"]
+        return data
 
     def model_post_init(self, __context: Any) -> None:
         relative_path(self.root)

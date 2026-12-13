@@ -71,9 +71,10 @@ def test_unknown_or_unidentified_balls_are_masked_never_negative(
 ) -> None:
     def label(sample: BallSample, policy: str = "observed_only") -> str:
         pseudo = "positive" if sample.dataset == "latte_mv" else None
-        return teacher(
+        heatmap: str = teacher(
             sample, entry=entry, policy=policy, endpoints=False, pseudo_labels=pseudo  # type: ignore[arg-type]
         ).heatmap
+        return heatmap
 
     for name in EXTERNAL:
         dataset = _dataset(tmp_path, name)
@@ -128,3 +129,25 @@ def test_convnext_and_temporal_entries_load_all_external_datasets(tmp_path: Path
     assert by_clip["tthq/01/000010-000016"]["codes"].tolist() == [0, 0, 1, 0, 0, 0]
     assert by_clip["ball_yolo/tennis/rally/part1/000000-000006"]["codes"].tolist() == [0, 0, 1, 1, 0, 0]
     assert by_clip["latte_mv/match2/match2_5/000000-000004"]["codes"].tolist() == [1, 0, 1, 1]
+
+
+def test_recorded_selection_names_pseudo_labels_only_where_decided(tmp_path: Path) -> None:
+    # Existing runs recorded these exact keys; resuming them must see the same identity.
+    assert DatasetSpec(name="web", root="ball_detection/web").model_dump(mode="json") == {
+        "name": "web",
+        "root": "ball_detection/web",
+        "recording_kinds": None,
+        "recording_ids": None,
+        "clip_ids": None,
+        "clip_limit": None,
+    }
+    _dataset(tmp_path, "latte_mv")
+    _dataset(tmp_path, "tta")
+    selection = Selection.model_validate(
+        dict(datasets=[_spec("latte_mv"), _spec("tta")], teacher="observed_only", source_weights=None)
+    )
+    inputs = TrainingInputs(selection, tmp_path.joinpath)
+    snapshot = inputs.snapshot()
+    assert snapshot["selection"]["datasets"][0]["pseudo_labels"] == "positive"
+    reopened = TrainingInputs.reopen(snapshot)
+    assert {c.pseudo_labels for c in reopened.clips.values()} == {"positive", None}
