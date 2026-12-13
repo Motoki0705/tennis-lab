@@ -52,6 +52,7 @@ def preview(
 def test_appended_store_join_mask_raw_ids_and_gap_breaks(
     assets: dict[str, Any],
 ) -> None:
+    assets["public"] = web_images(assets["snapshot"], ("extra",), count=6, append=True)
     result = preview(assets)
     assert result["available"] and result["status"] == "approved"
     people = result["items"]
@@ -107,6 +108,7 @@ def test_status_filter_and_raw_api_use_stable_clip_id(assets: dict[str, Any]) ->
 
     from src.tasks.base.visualization.detection.web import create_detection_app
 
+    web_images(assets["snapshot"], ("extra",), count=6, append=True)
     service = DetectionService(assets["root"])
     client = TestClient(
         create_detection_app(
@@ -117,7 +119,8 @@ def test_status_filter_and_raw_api_use_stable_clip_id(assets: dict[str, Any]) ->
     assert catalog.status_code == 200
     assert [
         (item["id"], item["ball_dataset"])
-        for item in catalog.json()["player_datasets"] if item["available"]
+        for item in catalog.json()["player_datasets"]
+        if item["available"]
     ] == [(assets["identity"], "web")]
     result = client.get(
         "/api/scenes",

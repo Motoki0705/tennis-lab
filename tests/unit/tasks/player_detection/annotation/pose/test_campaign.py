@@ -5,17 +5,16 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from src.tasks.ball_detection.data.store import POINT_KIND_CODES, BallFrameStore
-from src.tasks.ball_detection.generate_dataset.frame_store.builder import build_dataset
+from src.tasks.ball_detection.data.datasets.reader import BallDataset
 from src.tasks.player_association.appearance.encoders import (
     CLIP_REID_NORMALIZATION_VERSION,
 )
 from src.tasks.player_detection.annotation.pose import runner
-from src.tasks.player_detection.annotation.pose.dataset import PlayerPoseStore
 from src.tasks.player_detection.annotation.pose.generation import (
     _cached_chunk,
     _save_chunk,
 )
+from src.tasks.player_detection.annotation.pose.reader import PlayerPoseStore
 from src.tasks.player_detection.annotation.pose.reviews import (
     accept_review,
     validate_and_remap,
@@ -31,10 +30,9 @@ from src.tasks.player_detection.annotation.pose.storage import (
     write_json,
     write_npz,
 )
-from tests.support.tasks.ball_detection.frame_sources import (
-    TRACKNET_SOURCE,
-    SourceRoots,
-    write_tracknet,
+from tests.support.tasks.player_detection.pose_images import web_images
+from tests.unit.tasks.ball_detection.data.datasets.test_dataset import (
+    meiji_4cam_root as meiji_4cam_root,
 )
 
 
@@ -174,29 +172,53 @@ def test_incomplete_or_invented_reviews_are_rejected(change: str, message: str) 
 
 
 @pytest.fixture
-def store(tmp_path: Path) -> BallFrameStore:
-    roots = SourceRoots(tmp_path)
-    write_tracknet(roots.data / "tennis/tracknet")
-    return BallFrameStore(build_dataset(roots.config({"tracknet": TRACKNET_SOURCE})))
+def store(tmp_path: Path) -> BallDataset:
+    return web_images(tmp_path / "data/ball_detection/web")
 
 
 def test_presence_protects_unknowns_excludes_context_and_respects_boundary(
-    store: BallFrameStore,
+    store: BallDataset,
+    tmp_path: Path,
 ) -> None:
-    clip = store.clips[0]
-    rows = store.clip_rows(clip)
-    a = int(store.frames["inst_start"][rows[0]])
-    store.instances["point_kind"][a] = POINT_KIND_CODES["unresolved"]
     result = presence_counts(store, 0.4)[0]
     assert result["presence_rate"] == 0.75 and result["selected"]
     assert result["unresolved_frames"] == 1
     assert not presence_counts(store, 0.75)[0]["selected"]
-    store.frames["is_target"][rows[-1]] = False
-    assert presence_counts(store, 0.4)[0]["presence_rate"] == 2 / 3
-    store.frames["annotated"][rows[0]] = False
+    context = web_images(tmp_path / "context", ("one",), context=True)
+    assert presence_counts(context, 0.4)[0]["presence_rate"] == 2 / 3
+    incomplete = web_images(tmp_path / "unreviewed", ("one",), unreviewed=True)
     assert (
-        presence_counts(store, 1.0)[0]["reason"] == "unreviewed_target_frames_retained"
+        presence_counts(incomplete, 1.0)[0]["reason"]
+        == "unreviewed_target_frames_retained"
     )
+
+
+def test_unreviewed_meiji_keeps_offscreen_predictions_out_of_presence(
+    meiji_4cam_root: Path,
+) -> None:
+    from src.tasks.player_detection.annotation.pose.orchestrator import orchestrate
+
+    root = meiji_4cam_root.parent
+    campaign = root / "campaign"
+    plan = initialize(
+        campaign,
+        dict(
+            source="meiji",
+            image_root=str(meiji_4cam_root),
+            dataset=str(root / "poses"),
+            project_root=str(root),
+            presence_threshold=1.0,
+            assets={},
+        ),
+    )
+    entries = plan["clips"]
+    assert len(entries) == 4
+    with pytest.raises(ValueError, match="support reuse only"):
+        orchestrate(campaign)
+    for row in entries:
+        assert row["target_frames"] == 2 and row["reviewed_target_frames"] == 0
+        assert row["presence_rate"] is None and row["present_frames"] == 0
+        assert row["selected"] and row["reason"] == "unreviewed_target_frames_retained"
 
 
 def test_committed_chunk_corruption_is_not_silently_reused(tmp_path: Path) -> None:
@@ -210,7 +232,7 @@ def test_committed_chunk_corruption_is_not_silently_reused(tmp_path: Path) -> No
 
 @pytest.mark.parametrize("service_tier", [None, "fast"])
 def test_real_images_fake_codex_and_publication(
-    store: BallFrameStore,
+    store: BallDataset,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     service_tier: str | None,
@@ -243,7 +265,8 @@ print(json.dumps({'type':'turn.completed'}))
     asset = tmp_path / "weight"
     asset.write_bytes(b"fake fixture")
     config = {
-        "store": str(store.directory),
+        "image_root": str(tmp_path / "data/ball_detection/web"),
+        "source": "web",
         "dataset": str(tmp_path / "poses"),
         "project_root": str(tmp_path),
         "presence_threshold": 0.4,
@@ -266,16 +289,24 @@ print(json.dumps({'type':'turn.completed'}))
     raw = raw_tracks()
     raw.pop("keypoints")
     write_npz(root / "tracks.npz", **raw)
-    from src.tasks.ball_detection.data.store import SHARDS_DIR, shard_name
 
     write_json(
         root / "input.json",
-        {"shard_sha256": digest(store.directory / SHARDS_DIR / shard_name(0))},
+        {
+            "clip_id": store.clips[0].clip_id,
+            "shard_sha256": store.read_clip(store.clips[0].clip_id).shard_sha256,
+        },
     )
     write_json(
         root / "generation.json",
-        {"clip_reid_normalization": CLIP_REID_NORMALIZATION_VERSION,
-         "files": {"tracks.npz": digest(root / "tracks.npz")}},
+        {
+            "clip_reid_normalization": CLIP_REID_NORMALIZATION_VERSION,
+            "status": "complete",
+            "clip_id": store.clips[0].clip_id,
+            "frame_count": 4,
+            "raw_tracks": 2,
+            "files": {f: digest(root / f) for f in ("tracks.npz", "input.json")},
+        },
     )
     result = runner.review_clip(campaign, 0)
     assert result["status"] == "approved"
@@ -291,7 +322,9 @@ print(json.dumps({'type':'turn.completed'}))
     ]
     assert ("fast_mode" in enabled) == (service_tier == "fast")
     with pytest.raises(RuntimeError, match="not approved"):
-        PlayerPoseStore(tmp_path / "poses").read_clip(plan["clips"][0]["clip_id"])
+        PlayerPoseStore(tmp_path / "poses", store).read_clip(
+            plan["clips"][0]["clip_id"]
+        )
     with pytest.raises(FileNotFoundError):
         publish(campaign, 0)
 
@@ -308,9 +341,21 @@ print(json.dumps({'type':'turn.completed'}))
     monkeypatch.setattr(selected_pose, "pose_model", lambda _: Pose())
     raw_hash = digest(root / "tracks.npz")
     selected_pose.generate_selected_pose(campaign, 0)
+    sheet = root / "evidence/frames-000000-000004.jpg"
+    original = sheet.read_bytes()
+    sheet.write_bytes(b"x" * len(original))
+    with pytest.raises(ValueError, match="Artifact changed|evidence"):
+        publish(campaign, 0)
+    assert (
+        read_json(tmp_path / "poses/manifest.json")["clips"][0]["pose_status"]
+        == "pose_pending"
+    )
+    sheet.write_bytes(original)
     publish(campaign, 0)
     assert digest(root / "tracks.npz") == raw_hash
-    loaded = PlayerPoseStore(tmp_path / "poses").read_clip(plan["clips"][0]["clip_id"])
+    loaded = PlayerPoseStore(tmp_path / "poses", store).read_clip(
+        plan["clips"][0]["clip_id"]
+    )
     assert loaded is not None and loaded["player_ids"].tolist() == ["player_1"]
     assert loaded["observed"].all()
     launch = read_json(root / "review/attempt-000/launch.json")
@@ -330,7 +375,9 @@ print(json.dumps({'type':'turn.completed'}))
     with pytest.raises(ValueError, match="immutable"):
         accept_review(campaign, 0, root / "held.json", ["frames-000000-000004.jpg"])
     assert (
-        PlayerPoseStore(tmp_path / "poses").read_clip(plan["clips"][0]["clip_id"])
+        PlayerPoseStore(tmp_path / "poses", store).read_clip(
+            plan["clips"][0]["clip_id"]
+        )
         is not None
     )
 
@@ -361,8 +408,10 @@ def test_queue_resume_does_not_duplicate_an_owned_job(
         write_npz(artifact, test=np.arange(2))
         write_json(
             root / "generation.json",
-            {"clip_reid_normalization": CLIP_REID_NORMALIZATION_VERSION,
-             "files": {"tracks.npz": digest(artifact)}},
+            {
+                "clip_reid_normalization": CLIP_REID_NORMALIZATION_VERSION,
+                "files": {"tracks.npz": digest(artifact)},
+            },
         )
         return "done"
 
@@ -371,7 +420,9 @@ def test_queue_resume_does_not_duplicate_an_owned_job(
     assert read_json(campaign / "generation_status.json")["status"] == "complete"
     stale = {"files": {"tracks.npz": digest(root / "tracks.npz")}}
     write_json(root / "generation.json", stale)
-    with pytest.raises(ValueError, match="start a new campaign with the pinned corrected bbox input"):
+    with pytest.raises(
+        ValueError, match="start a new campaign with the pinned corrected bbox input"
+    ):
         orchestrator.generate_through_queue(campaign)
     assert read_json(root / "generation.json") == stale
 

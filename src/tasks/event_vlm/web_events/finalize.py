@@ -233,7 +233,7 @@ def _clip_state(
         "plan_rank": rank,
         "youtube_id": clip.youtube_id,
         "channel": clip.channel.name,
-        "split": clip.store_record.split,
+        "split": clip.split,
         "state": state,
         "reason": reason,
         "stages": stages,
@@ -482,7 +482,7 @@ def _finalize_locked(
     ):
         raise ValueError("guide differs from the stopped campaign")
     by_id = {clip.clip_id: clip for clip in clips}
-    verify_source_splits(clip.store_record for clip in clips)
+    verify_source_splits(clips)
     ids = plan["clip_ids"]
     if len(ids) != len(by_id) or set(ids) != set(by_id):
         raise ValueError(

@@ -9,10 +9,10 @@ from typing import Any
 
 import numpy as np
 
-from src.tasks.ball_detection.data.store import SHARDS_DIR, shard_name
 from src.tasks.person_tracking.features import PoseModel, infer_poses
 
 from .generation import _cached_chunk, _save_chunk
+from .images import verify_clip
 from .reviews import load_selection
 from .selection import load_campaign
 from .storage import (
@@ -76,15 +76,21 @@ def generate_selected_pose(campaign: Path, index: int) -> None:
         raise RuntimeError(
             "Selected-player pose must run in an exclusive shared training-queue job"
         )
-    config, _, store = load_campaign(campaign)
+    config, plan, store = load_campaign(campaign)
     root = clip_root(campaign, index)
     with lock(root / "pose.lock", blocking=False):
         selection = load_selection(campaign, index)
         if (root / "pose.json").exists():
             verify_record(root / "pose.json")
             return
-        shard = store.directory / SHARDS_DIR / shard_name(index)
-        if digest(shard) != read_json(root / "input.json")["shard_sha256"]:
+        entry = plan["clips"][index]
+        clip = store.read_clip(entry["clip_id"])
+        verify_clip(clip, entry)
+        source = read_json(root / "input.json")
+        if (source["clip_id"], source["shard_sha256"]) != (
+            entry["clip_id"],
+            clip.shard_sha256,
+        ):
             raise ValueError("Reviewed JPEG bytes changed before pose inference")
         if (
             digest(Path(config["assets"]["vitpose"]))
@@ -97,14 +103,13 @@ def generate_selected_pose(campaign: Path, index: int) -> None:
         torch.cuda.set_per_process_memory_fraction(
             float(config["cuda_memory_fraction"])
         )
-        clip = store.clips[index]
         binding = digest(root / "review.json")
         output = np.zeros((*selection["observed"].shape, 17, 3), np.float32)
         model = None
         total_seconds = 0.0
         try:
-            for start in range(0, clip.frame_count, config["chunk_frames"]):
-                stop = min(start + config["chunk_frames"], clip.frame_count)
+            for start in range(0, len(clip), config["chunk_frames"]):
+                stop = min(start + config["chunk_frames"], len(clip))
                 path = root / "pose_chunks" / f"{start:06d}-{stop:06d}.npz"
                 if _cached_chunk(path):
                     with np.load(path, allow_pickle=False) as data:
@@ -120,7 +125,7 @@ def generate_selected_pose(campaign: Path, index: int) -> None:
                         {
                             "stage": "selected_player_pose",
                             "frame": frame,
-                            "frames": clip.frame_count,
+                            "frames": len(clip),
                         },
                     )
                     if not selection["observed"][frame].any():
@@ -129,7 +134,7 @@ def generate_selected_pose(campaign: Path, index: int) -> None:
                         model = pose_model(config)
                     output[frame] = infer_selected_frame(
                         frame,
-                        store.read_bgr(store.row_of(clip, frame)),
+                        clip[frame].image.read_bgr(),
                         selection,
                         model,
                     )

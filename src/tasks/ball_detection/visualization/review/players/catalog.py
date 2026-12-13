@@ -92,7 +92,9 @@ class PlayerSource:
             bundle = self.reader.observations(clip_id, camera=clip)
             if versions != tuple(file_version(path) for path in paths):
                 raise ValueError("Player inputs changed while reading")
-            data = raw_people(bundle.raw) if mode == "raw" else bundle.adopted
+            data: dict[str, Any] | None = (
+                raw_people(bundle.raw) if mode == "raw" else bundle.adopted
+            )
             if data is None:
                 raise ValueError("Reviewed poses are unavailable")
             size = sum(array.nbytes for array in data.values())

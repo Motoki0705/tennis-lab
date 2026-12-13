@@ -6,6 +6,7 @@ from typing import Any
 
 import numpy as np
 
+from .images import check_timeline
 from .storage import (
     clip_root,
     digest,
@@ -228,6 +229,18 @@ def accept_review(
             write_json(root / "review_status.json", result)
             update_entry(Path(config["dataset"]), index, pose_status="needs_review")
             return result
+        launch = review_path.with_name("launch.json")
+        if review_path.name != "result.json" or launch.parent.parent != root / "review":
+            raise ValueError(
+                "Approval requires the review attempt and its launch record"
+            )
+        images = read_json(launch)["images"]
+        sheets = {name: root / "evidence" / name for name in required_sheets}
+        if set(images) != {str(path) for path in sheets.values()} or any(
+            Path(name).name != name or digest(path) != images[str(path)]
+            for name, path in sheets.items()
+        ):
+            raise ValueError("Review evidence differs from the submitted images")
         write_npz(root / "selection.npz", **arrays)
         write_json(root / "decision.json", review)
         write_json(
@@ -238,13 +251,15 @@ def accept_review(
                 "required_sheets": required_sheets,
                 "selected_crops": int(arrays["observed"].sum()),
                 "files": {
-                    name: digest(root / name)
-                    for name in (
-                        "tracks.npz",
-                        "generation.json",
-                        "selection.npz",
-                        "decision.json",
-                    )
+                    "tracks.npz": review["raw_tracks_sha256"],
+                    "generation.json": digest(root / "generation.json"),
+                    "selection.npz": digest(root / "selection.npz"),
+                    "decision.json": digest(root / "decision.json"),
+                    str(launch.relative_to(root)): digest(launch),
+                    **{
+                        f"evidence/{name}": images[str(path)]
+                        for name, path in sheets.items()
+                    },
                 },
             },
         )
@@ -286,11 +301,5 @@ def load_selection(campaign: Path, index: int) -> dict[str, Any]:
         not np.array_equal(arrays[k], expected[k]) for k in expected
     ):
         raise ValueError("Selection differs from the approved raw detection rows")
-    clip = store.clips[index]
-    rows = store.clip_rows(clip)
-    if any(
-        not np.array_equal(arrays[k], store.frames[k][rows])
-        for k in ("frame_index", "pts")
-    ):
-        raise ValueError("Selected observation frame/PTS differs from ball store")
+    check_timeline(arrays, store.read_clip(plan["clips"][index]["clip_id"]))
     return arrays

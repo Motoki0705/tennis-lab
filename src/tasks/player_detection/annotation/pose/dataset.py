@@ -1,14 +1,22 @@
+"""Publish pose artifacts and maintain the manifest consumed by reader.py."""
+
 from __future__ import annotations
 
+import os
+import shutil
 from pathlib import Path
-from typing import Any
+from tempfile import TemporaryDirectory
+from typing import Any, Literal
 
-import numpy as np
-
-from src.tasks.ball_detection.data.store import BallFrameStore, ClipRecord
+from src.tasks.ball_detection.data.datasets.reader import CameraClip
 
 from .arrays import validate_observations
+from .images import check_timeline
+from .observations import RAW_FILES, contained, raw_directory, review_sheets
+from .reader import PlayerPoseStore
 from .storage import digest, lock, read_json, write_json
+
+RawKind = Literal["boxes", "keypoints"]
 
 
 def update_entry(directory: Path, index: int, **values: Any) -> None:
@@ -32,63 +40,86 @@ def update_entry(directory: Path, index: int, **values: Any) -> None:
         write_json(path, manifest)
 
 
-class PlayerPoseStore:
-    """Reviewed poses on stored-JPEG pixels, with raw scores and explicit missing masks."""
-
-    def __init__(self, directory: Path) -> None:
-        self.directory = directory
-        self.manifest: dict[str, Any] = read_json(directory / "manifest.json")
-        if self.manifest["schema"] != "ball_detection_player_poses.v1":
-            raise ValueError("Unsupported player-pose schema")
-        store_path = Path(self.manifest["ball_store"]["directory"])
-        for name, expected in self.manifest["ball_store"]["hashes"].items():
-            if digest(store_path / name) != expected:
-                raise ValueError("Pose dataset belongs to a different ball store")
-        self.ball_store = BallFrameStore(store_path)
-        self.clips = {c["clip_id"]: c for c in self.manifest["clips"]}
-        if set(self.clips) != {c.clip_id for c in self.ball_store.clips}:
-            raise ValueError("Pose manifest must account for every ball-store clip")
-
-    def read_clip(self, clip_id: str) -> dict[str, Any] | None:
-        entry = self.clips[clip_id]
-        if entry["pose_status"] == "skipped":
-            return None
-        if entry["pose_status"] != "approved":
-            raise RuntimeError(
-                f"Player poses not approved: {clip_id} ({entry['pose_status']})"
-            )
-        path = self.directory / entry["file"]
-        if (
-            not path.resolve().is_relative_to(self.directory.resolve())
-            or digest(path) != entry["sha256"]
-        ):
-            raise ValueError("Pose artifact path/checksum mismatch")
-        review = self.directory / entry["review_file"]
-        if (
-            not review.resolve().is_relative_to(self.directory.resolve())
-            or digest(review) != entry["review_sha256"]
-        ):
-            raise ValueError("Review artifact path/checksum mismatch")
-        decision = read_json(review)
-        if (
-            decision["status"] != "approved"
-            or decision["clip_id"] != clip_id
-            or decision["raw_tracks_sha256"] != entry["raw_tracks_sha256"]
-        ):
-            raise ValueError("Published review identity/status mismatch")
-        with np.load(path, allow_pickle=False) as archive:
-            arrays = {name: archive[name] for name in archive.files}
-        clip = self.ball_store.clip_by_id(clip_id)
-        validate_pose_arrays(arrays, self.ball_store, clip)
-        return arrays
+def validate_pose_arrays(arrays: dict[str, Any], clip: CameraClip) -> None:
+    check_timeline(arrays, clip)
+    validate_observations(arrays, len(clip))
 
 
-def validate_pose_arrays(
-    arrays: dict[str, Any], store: BallFrameStore, clip: ClipRecord
-) -> None:
-    rows = store.clip_rows(clip)
-    if not np.array_equal(
-        arrays["frame_index"], store.frames["frame_index"][rows]
-    ) or not np.array_equal(arrays["pts"], store.frames["pts"][rows]):
-        raise ValueError("Pose/frame time axes differ from ball images")
-    validate_observations(arrays, clip.frame_count)
+def _copy_checked(origin: Path, target: Path, *, expected: str | None = None) -> str:
+    """Commit complete files, retaining a byte-identical copy on resume."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    actual = digest(origin)
+    if expected is None:
+        expected = actual
+    elif expected != actual:
+        raise ValueError(f"Review evidence changed: {origin}")
+    if not target.exists():
+        with TemporaryDirectory(dir=target.parent) as tmp:
+            stage = Path(tmp) / target.name
+            shutil.copyfile(origin, stage)
+            if digest(stage) != expected:
+                raise ValueError(f"Pose source changed during copy: {origin}")
+            os.link(stage, target)
+    elif digest(target) != expected:
+        raise ValueError(f"Published pose artifact changed: {target}")
+    return expected
+
+
+def copy_raw(root: Path, source: Path, clip_id: str, kind: RawKind) -> dict[str, Any]:
+    destination = raw_directory(root, clip_id)
+    saved = {
+        name: _copy_checked(contained(source, name), contained(destination, name))
+        for name in RAW_FILES
+    }
+    return {
+        "raw_kind": kind,
+        "generation_sha256": saved["generation.json"],
+        "raw_tracks_sha256": saved["tracks.npz"],
+    }
+
+
+def save_approved(
+    target: PlayerPoseStore,
+    index: int,
+    clip: CameraClip,
+    raw_root: Path,
+    kind: RawKind,
+    poses: Path,
+    review: Path,
+    sheet_hashes: dict[str, str],
+) -> dict[str, Any]:
+    """Keep each approval independent of the working campaign and prior publications."""
+    directory = target.directory
+    clip_id = clip.metadata.clip_id
+    entry = target.manifest["clips"][index]
+    if entry["clip_id"] != clip_id:
+        raise ValueError("Pose publication plan and manifest identify different clips")
+    key = clip_id.replace("/", "+")
+    raw = copy_raw(directory, raw_root, clip_id, kind)
+    files = {"file": f"clips/{key}.npz", "review_file": f"reviews/{key}.json"}
+    sheets = review_sheets(len(clip))
+    if sorted(sheet_hashes) != sheets:
+        raise ValueError("Review evidence does not cover every frame")
+    destination = raw_directory(directory, clip_id)
+    evidence = {
+        name: _copy_checked(
+            contained(raw_root, "evidence/" + name),
+            contained(destination, "evidence/" + name),
+            expected=sheet_hashes[name],
+        )
+        for name in sheets
+    }
+    saved = {
+        **raw,
+        **files,
+        "pose_status": "approved",
+        "sha256": _copy_checked(poses, contained(directory, files["file"])),
+        "review_sha256": _copy_checked(
+            review, contained(directory, files["review_file"])
+        ),
+        "review_sheets": evidence,
+    }
+    # Verify the files at their final paths before marking the clip as approved.
+    result = target.read_approval(directory, {**entry, **saved}, clip)
+    assert result.adopted is not None
+    return {**saved, "players": len(result.adopted["player_ids"])}

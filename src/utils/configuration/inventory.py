@@ -719,7 +719,7 @@ _RUNTIME_BOUNDARIES: tuple[RuntimeBoundary, ...] = (
     _non_hydra_boundary(
         "src.tasks.event_vlm.web_events.__main__", "_execute",
         domain="event_vlm", executable_module=True,
-        optional_policy="inventory, review output and labels are selected by subcommand",
+        optional_policy="the optional digest pins the Web dataset, and each subcommand selects inventory, review output or labels",
     ),
     _non_hydra_boundary(
         "src.tasks.base.annotation.execution.__main__", "main",
@@ -970,6 +970,7 @@ _RUNTIME_BOUNDARIES: tuple[RuntimeBoundary, ...] = (
         "main",
         domain="person_tracking",
         executable_module=True,
+        optional_policy="supply pose datasets or component stores, with optional component reference labels",
     ),
     _non_hydra_boundary(
         "src.tasks.player_association.scripts.review_dataset",

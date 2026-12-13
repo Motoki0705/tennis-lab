@@ -11,7 +11,7 @@ from src.tasks.player_association.evaluation.labels import ClipLabels
 from src.utils.configuration import PathResolver
 
 from .model import ReviewSequence
-from .sources import BallPoseCampaign, CheckedFile, ComponentStore
+from .sources import CheckedFile, ComponentStore, PoseSource, StoredJpegFrames
 
 
 class TrackingReviewService:
@@ -19,15 +19,12 @@ class TrackingReviewService:
         self,
         *,
         resolver: PathResolver,
-        campaign: Path | None = None,
-        pose_dataset: Path | None = None,
+        pose_datasets: tuple[Path, ...] = (),
         stores: tuple[Path, ...] = (),
         reference_files: tuple[Path, ...] = (),
     ) -> None:
-        if (campaign is None) != (pose_dataset is None):
-            raise ValueError("--campaign and --pose-dataset must be provided together")
-        if campaign is None and not stores:
-            raise ValueError("Supply a saved campaign or at least one component store")
+        if not pose_datasets and not stores:
+            raise ValueError("Supply a pose dataset or at least one component store")
         references: dict[str, tuple[ClipLabels, CheckedFile]] = {}
         for path in reference_files:
             checked = CheckedFile.open(path)
@@ -35,9 +32,9 @@ class TrackingReviewService:
             if label.clip_id in references:
                 raise ValueError(f"Multiple reference files for clip {label.clip_id}")
             references[label.clip_id] = label, checked
-        self.sources: list[BallPoseCampaign | ComponentStore] = []
-        if campaign is not None and pose_dataset is not None:
-            self.sources.append(BallPoseCampaign(campaign, pose_dataset, resolver))
+        self.sources: list[PoseSource | ComponentStore] = [
+            PoseSource(path, resolver) for path in pose_datasets
+        ]
         self.sources.extend(
             ComponentStore(path, resolver, references) for path in stores
         )
@@ -77,4 +74,7 @@ class TrackingReviewService:
                 if len(self._cache) > 3:
                     self._cache.popitem(last=False)
             self._cache.move_to_end(key)
+            images = self._cache[key].images
+            if isinstance(images, StoredJpegFrames):
+                images.unchanged()
             return self._cache[key]

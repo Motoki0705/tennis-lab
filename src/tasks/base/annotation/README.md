@@ -18,7 +18,7 @@ player用の学習adapterは前回の採用重みと公開済みの累積教師�
 予測campaignは`load_plan(expected_digest=...)`で登録済みplanの改変を検出する。
 白紙の`LocalAnnotationPlan`を含む共通の読込は`load_execution_plan()`が明示schemaで分岐する。
 白紙入力の登録範囲は[ローカル動画サービス](../../annotation/README.md#ローカル動画の白紙入力登録)を参照する。
-ballとposeが同じdataset versionを参照するときは、公開する `component` を分ける。
+poseはWebの画像を参照し、bbox教師とは別の `player_detection/<version>/player_pose` に公開する。
 素材の共有台帳・取得・明示区間の準備APIは [collection](collection/README.md) を参照する。
 収集campaignで動画削除を選んだballのJPEG保存方式では、準備・照合後に動画を削除し、
 推論・GPT確認・公開・学習で同じJPEGを使う。
@@ -247,8 +247,8 @@ worktreeのカレントディレクトリで別rootを作らない。
 │   │   └── reports/                       # usage索引・応答別詳細
 │   ├── cache/                             # 容量/期限/参照管理付き派生画像等
 │   └── migration/{plans,staging,archive}/  # 登録済み移行と退避
-├── data/ball_detection/<version>/         # ball snapshotと対応するpose
-├── data/player_detection/<version>/       # bbox教師snapshot
+├── data/ball_detection/{web,tracknet,meiji}/ # ballの画像と注釈
+├── data/player_detection/<version>/       # bbox教師とposeの保存先
 ├── outputs/<task>/train/<experiment>/<run-id>/
 └── .training_queue/                       # worktree共通のGPU実行queue
 ```

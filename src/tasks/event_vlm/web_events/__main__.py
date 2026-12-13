@@ -5,12 +5,14 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any
 
 from src.tasks.annotation.migration.legacy_format.contracts import read_json
-from src.tasks.ball_detection.data.store import BallFrameStore
+from src.tasks.ball_detection.data.datasets.reader import BallDataset
 from src.utils.configuration import (
     BoundaryPathField,
     NonHydraPathBoundary,
@@ -34,7 +36,7 @@ PATH_BOUNDARY = NonHydraPathBoundary(
     fields=(
         BoundaryPathField(
             "source_root",
-            PathRole.DATA,
+            PathRole.ARTIFACT,
             PathDirection.INPUT,
             PathKind.DIRECTORY,
             must_exist=True,
@@ -42,7 +44,7 @@ PATH_BOUNDARY = NonHydraPathBoundary(
         ),
         BoundaryPathField(
             "ball_store",
-            PathRole.ARTIFACT,
+            PathRole.DATA,
             PathDirection.INPUT,
             PathKind.DIRECTORY,
             must_exist=True,
@@ -121,7 +123,12 @@ PATH_BOUNDARY = NonHydraPathBoundary(
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source-root", type=Path, required=True)
-    parser.add_argument("--ball-store", type=Path, required=True)
+    parser.add_argument(
+        "--ball-store", type=Path, required=True, help="Web dataset root"
+    )
+    parser.add_argument(
+        "--expected-digest", help="Required Web dataset SHA-256, if pinned"
+    )
     subs = parser.add_subparsers(dest="command", required=True)
     inventory = subs.add_parser("inventory")
     inventory.add_argument("--output", type=Path, required=True)
@@ -148,10 +155,25 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _write_inventory(path: Path, document: dict[str, Any]) -> None:
+    """Publish complete bytes once. An archived inventory may pin an older schema."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=path.parent) as staging:
+        candidate = Path(staging) / "inventory.json"
+        write_json_atomic(candidate, document)
+        try:
+            os.link(candidate, path)
+        except FileExistsError:
+            if path.read_bytes() != candidate.read_bytes():
+                raise FileExistsError(
+                    f"Different inventory already exists: {path}"
+                ) from None
+
+
 def _execute(args: argparse.Namespace) -> dict[str, Any]:
     root: Path = args.source_root.expanduser().resolve()
-    store_root: Path = args.ball_store.expanduser().resolve()
-    inputs = {"source_root": root, "ball_store": store_root}
+    web_root: Path = args.ball_store.expanduser().resolve()
+    inputs = {"source_root": root, "ball_store": web_root}
     cache_root = PROJECT_ROOT
     if args.command == "inventory":
         inputs["inventory_output"] = args.output.expanduser().resolve()
@@ -177,9 +199,9 @@ def _execute(args: argparse.Namespace) -> dict[str, Any]:
         resolver=PathResolver(
             RuntimePathRoots(
                 project_root=PROJECT_ROOT,
-                data_root=root,
+                data_root=web_root,
                 checkpoint_root=PROJECT_ROOT,
-                artifact_root=store_root,
+                artifact_root=root,
                 output_root=output_root,
                 cache_root=cache_root,
                 external_asset_root=PROJECT_ROOT,
@@ -188,7 +210,7 @@ def _execute(args: argparse.Namespace) -> dict[str, Any]:
         independent_artifact_inputs=True,
     )
     root = paths.declared("source_root").path
-    store_root = paths.declared("ball_store").path
+    web_root = paths.declared("ball_store").path
     for name in (
         "inventory_output",
         "campaign_output",
@@ -197,25 +219,24 @@ def _execute(args: argparse.Namespace) -> dict[str, Any]:
         "stopped_campaign",
     ):
         if name in paths and any(
-            paths.declared(name).path.is_relative_to(path)
-            for path in (root, store_root)
+            paths.declared(name).path.is_relative_to(path) for path in (root, web_root)
         ):
             raise ValueError("output must be outside the read-only source roots")
-    store = BallFrameStore(store_root)
-    clips = read_inventory(root, store)
+    dataset = BallDataset(web_root, "web", expected_digest=args.expected_digest)
+    clips = read_inventory(root, dataset)
     by_id = {clip.clip_id: clip for clip in clips}
     if args.command == "validate":
         labels = read_json(paths.declared("labels").path)
         clip_id = labels["clip_id"]
         validated = read_labels(labels, by_id[clip_id])
         return {"clip_id": validated.clip_id, "events": len(validated.events)}
-    document = inventory_document(root, store, clips)
+    document = inventory_document(root, dataset, clips)
     if args.command == "inventory":
         output = paths.declared("inventory_output").path
-        write_json_atomic(output, document)
+        _write_inventory(output, document)
         return {"inventory": str(output), "clips": len(clips)}
     if args.command == "finalize":
-        return finalize_stopped(
+        finalized: dict[str, Any] = finalize_stopped(
             PROJECT_ROOT,
             paths.declared("stopped_campaign").path,
             paths.declared("dataset_output").path,
@@ -223,6 +244,7 @@ def _execute(args: argparse.Namespace) -> dict[str, Any]:
             document,
             paths.declared("pilot_output").path if "pilot_output" in paths else None,
         )
+        return finalized
     if args.command != "run":
         raise ValueError(f"unknown command {args.command}")
     inventory = paths.declared("inventory").path
@@ -258,7 +280,7 @@ def _execute(args: argparse.Namespace) -> dict[str, Any]:
         if "evidence_cache" in paths
         else None,
     )
-    report = campaign.run(selected, store, inventory)
+    report = campaign.run(selected, dataset, inventory)
     return {
         "manifest": str(output / "manifest.json"),
         "report": str(output / "report.json"),
