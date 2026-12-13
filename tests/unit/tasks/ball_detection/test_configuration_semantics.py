@@ -282,6 +282,14 @@ def test_display_rejects_writes_to_the_selected_dataset(tmp_path: Path, entry: s
     ):
         full = compose(config_name=entry, overrides=overrides, return_hydra_config=True)
     callback = instantiate(full.hydra.callbacks.check_ball_output)
+    # Resolve the actual YAML expression before testing explicit Hydra overrides.
+    full.paths.project_root = str(tmp_path / "project")
+    full.paths.output_root = "outputs"
+    assert Path(full.hydra.run.dir) == tmp_path / "project/outputs/images/hydra"
+    callback.on_run_start(full)
+    full.paths.output_root = str(tmp_path / "reports")
+    assert Path(full.hydra.run.dir) == tmp_path / "reports/images/hydra"
+    callback.on_run_start(full)
     full.paths.output_root = str(tmp_path)
     full.hydra.run.dir = str(alias / "log")
     with pytest.raises(SystemExit, match="outside.*dataset"):

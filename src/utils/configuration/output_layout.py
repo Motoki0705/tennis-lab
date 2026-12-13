@@ -6,9 +6,11 @@ import re
 from datetime import UTC, datetime
 from uuid import uuid4
 
-from omegaconf import OmegaConf
+from omegaconf import DictConfig, OmegaConf
 
 from src.utils.configuration.errors import PathContractError
+from src.utils.configuration.paths import PathRole, RuntimePathRoots
+from src.utils.paths import PROJECT_ROOT
 
 _COMPONENT = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*\Z")
 OUTPUT_KINDS = frozenset(
@@ -42,8 +44,18 @@ def new_run_id() -> str:
     return f"{datetime.now(UTC):%Y%m%dT%H%M%S.%fZ}-{uuid4().hex[:8]}"
 
 
+def _resolved_output_root(paths: DictConfig) -> str:
+    """Give Hydra the same absolute output root as a relocated task."""
+    roots = RuntimePathRoots.from_mapping(
+        {f"{role.value}_root": paths[f"{role.value}_root"] for role in PathRole},
+        repository_root=PROJECT_ROOT,
+    )
+    return str(roots.output_root)
+
+
 def register_output_resolvers() -> None:
     """Enable paths in programmatic compose as well as Hydra CLI applications."""
+    OmegaConf.register_new_resolver("tennis_output_root", _resolved_output_root)
     OmegaConf.register_new_resolver("tennis_output", task_output_path)
     OmegaConf.register_new_resolver("tennis_dataset", dataset_output_path)
     OmegaConf.register_new_resolver("tennis_run_id", new_run_id, use_cache=True)

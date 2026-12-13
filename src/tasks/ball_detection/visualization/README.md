@@ -188,6 +188,8 @@ MP4のyuv420p形式には偶数の幅・高さが必要で、不正な寸法はw
 
 表示に使う画像 shard の SHA-256 を初回読込前に照合します。画像・動画・集計結果と Hydra のログの
 出力先は入力 dataset の外に指定してください。入力先へのシンボリックリンクも拒否します。
+プレビュー・推論動画・注釈比較で `paths.output_root` が相対パスの場合は、
+`paths.project_root` を基準に解決します。Hydra のログは実行ごとの出力先の `hydra/` に保存します。
 
 ~~~bash
 .venv/bin/python -m src.tasks.ball_detection.scripts.preview --kind spatial preview.dataset_dir=ball_detection/web
