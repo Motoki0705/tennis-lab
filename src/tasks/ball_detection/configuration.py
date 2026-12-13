@@ -228,6 +228,11 @@ class BallRuntimePaths:
         resolved: Path = self.resolver.resolve(PathRole.OUTPUT, relative)
         return resolved
 
+    def hydra_output(self, absolute: str) -> Path:
+        """Hydra supplies a resolved directory, including explicit run overrides."""
+        resolved: Path = self.resolver.validate(PathRole.OUTPUT, Path(absolute))
+        return resolved
+
     def artifact(self, relative: str) -> Path:
         resolved: Path = self.resolver.resolve(PathRole.ARTIFACT, relative)
         return resolved
@@ -530,7 +535,8 @@ class CheckHydraOutput(Callback):
 
     def on_run_start(self, config: DictConfig, **kwargs: Any) -> None:
         try:
-            check_convnext_outputs(config, Path(config.hydra.run.dir))
+            paths = BallRuntimePaths.from_config({"paths": config.paths})
+            check_convnext_outputs(config, paths.hydra_output(config.hydra.run.dir))
         except PathContractError as error:
             # Hydra downgrades ordinary callback exceptions to warnings.
             raise SystemExit(str(error)) from error

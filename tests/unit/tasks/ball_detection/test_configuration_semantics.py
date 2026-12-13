@@ -240,7 +240,14 @@ def test_convnext_rejects_output_in_second_dataset_before_writing(tmp_path: Path
     callback = instantiate(full.hydra.callbacks.check_ball_output)
     with pytest.raises(SystemExit, match="outside.*dataset"):
         callback.on_run_start(full)
-    assert not (root / "report").exists()
+    # An explicit Hydra override can point inside a dataset even with a safe run directory.
+    full.paths.output_root = str(tmp_path)
+    full.hydra.run.dir = str(tmp_path / "report/hydra")
+    callback.on_run_start(full)
+    full.hydra.run.dir = str(output / "logs")
+    with pytest.raises(SystemExit, match="outside.*dataset"):
+        callback.on_run_start(full)
+    assert not (root / "report").exists() and not (root / "logs").exists()
 
 
 def test_holdout_rejects_nested_report_before_creating_directory(
