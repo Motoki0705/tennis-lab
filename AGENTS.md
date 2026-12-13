@@ -48,10 +48,10 @@
 - **不明点は積極的に質問する**: 方針を人間に明確にしてもらう必要があれば質問する。あいまいなまま動くだけのコードは技術負債になる。時間をかけて品質を追求する。
 - **モジュラーに作る**: 再利用が見込めるものは `src/utils` へ切り出す。タスクドメインに閉じたモジュールは、該当タスクのディレクトリ配下に新しいフォルダを作って置いてよい。
 - **ドキュメントを二重管理しない**: 同じ事柄を2か所に書かない。置き場所は [.agents/README.md](.agents/README.md#ファイル地図情報の住み分け) で決める。
-- **ワーカーと正式レビューの起動**: 親が委任する実装・調査・検証と正式レビューには共通ランナー [agent_exec.sh](.agents/ops/lib/agent_exec.sh) を使い、モデルとeffortは [agents.conf](.agents/ops/lib/agents.conf) に従う。委任の判断は [parent-session](.agents/skills/parent-session/SKILL.md#分割と委任) を参照する。Claude Codeの組込みサブエージェント（Agent tool）とCodex CLIの直接起動は、ユーザーが明示した場合だけ使う。
+- **ワーカーと正式レビューの起動**: 委任する実装・調査・検証と正式レビューは、共通ランナー [agent_exec.sh](.agents/ops/lib/agent_exec.sh) を通して起動し、モデルとeffortは [agents.conf](.agents/ops/lib/agents.conf) に従う。リードは `tl lead worker`（Codex）と `tl lead review` を使い、Claude Codeの組込みサブエージェント（Agent tool）も委任に使ってよい（[委任](.agents/skills/lead-session/references/delegation.md)）。parent-session で進行中の親は [parent-session](.agents/skills/parent-session/SKILL.md#分割と委任) に従う。それ以外の場面での Agent tool と、Codex CLIの直接起動は、ユーザーが明示した場合だけ使う。
   [research-sessionの外部知識ワーカー](.agents/skills/research-session/references/external-knowledge.md) に限り、共通ランナーでClaude Opusを読み取り専用で起動する。
-- **親issueの担当登録**: 親issue（`issue:parent`）の作業（残作業・実装・調査の続き）を指示されたら、子issueを作らずに直接実装する場合も、作業を始める前に [parent-session skill](.agents/skills/parent-session/SKILL.md) で担当登録する。説明・要約・参照だけの依頼は担当ではない。
-- **親同士の連絡**: 名前での連絡と受信への応答は [parent-session skillの掲示板](.agents/skills/parent-session/references/board.md) に従う。
+- **Issueの担当**: Issueの作業（実装・調査・検証）を指示されたら、作業を始める前に [lead-session skill](.agents/skills/lead-session/SKILL.md) で担当する（`tl lead start`）。Issueのラベルや本文の形式は問わない。すでに [parent-session skill](.agents/skills/parent-session/SKILL.md) で進行中の親issue（`issue:parent`）の続きは、parent-session のまま担当・完了させる。説明・要約・参照だけの依頼は担当ではない。
+- **担当中のセッション同士の連絡**: 名前での連絡と受信への応答は [掲示板](.agents/skills/parent-session/references/board.md) に従う（リードは `tl lead board`、親は `tl parent board`）。
 - **READMEから探索する**: 大きなディレクトリには実装を簡潔にまとめたREADMEがある。まずそれを読む。
 - **リファクタリングを優先する**: 単純な追加を続けるとコードが肥大化する。有効なリファクタリング案があれば、機能実装より先に自律的に行ってよい。
 

@@ -1,0 +1,22 @@
+# 止まったとき
+
+まず `tl lead status <Issue番号>` と `git status` で、今の事実を見る。記録は手元の1か所（`tl lead status` の `records`）にあり、進行状態というものは無い。事実が分かれば、次の一手は普通のコマンドで足りる。
+
+| 起きたこと | 確かめること | 次の一手 |
+|---|---|---|
+| `start` が拒否された（別のセッションが担当中） | 掲示板の名簿（`tl lead board agents`） | 担当中の相手に掲示板で連絡する。相手が渡すなら `handoff` |
+| `start` が拒否された（前の担当が終了・解除済み） | 前の終了メモ、Issue、PR | 残りを確かめて `tl lead handoff <N> --accept --summary … --note-file …` |
+| `start` が拒否された（Issue が閉じている） | 閉じた理由 | 人間に確認する。再開するなら Issue を開け直してもらう |
+| 担当は適用されたが `applied_with_problems` が返った | 返ってきた項目（掲示板の名前、表示） | 担当はできている。`tl lead display sync` などで表示だけやり直す |
+| ワーカーが `failed` で返った | `turn_end_reason`、`final`、worktree の差分 | 途中までの差分が使えるなら自分で仕上げる。続けさせるなら `worker send` |
+| ワーカーが `usage_limit` で返った | Codex の利用枠 | Claude サブエージェントに切り替えるか、自分でやる。人間に知らせる |
+| ワーカーの `effective` が `selected` と違う | 指定した model・effort | 許可組（agents.conf）にある組を指定し直す。結果は使わない |
+| リードのセッションが落ちた・再開した | `tl lead status`、`tl lead worker list`、`tl lead board whoami` | 実行中だったワーカーは一緒に止まっている。`worker result` で最後の状態を見る。実行中のまま残っていれば `worker stop` してから `worker send` で続ける。同じ会話の再開なら担当はそのまま。新しい会話で引き取るなら、前のセッションが止まっていることを確かめて `tl lead handoff <N> --accept --recover --summary … --note-file …` |
+| レビューが失敗した（`review_failed`） | 返ってきた理由と run の場所 | 原因（HEAD のずれ、未コミットの変更や未追跡のファイル、枠切れ）を直して `tl lead review` をやり直す |
+| レビューが `review_in_progress` で拒否された | 背景で動いている自分のレビュー | 終わるのを待つ。同じIssueのレビューは同時に1つ |
+| レビュー・マージが「PRがIssueを参照していない」で拒否された | PR本文 | 本文に `Closes #<N>` か `Refs #<N>` を足す |
+| `gate` が HEAD の不一致で通らない | レビュー後に増えたコミット | その HEAD でもう一度 `tl lead review` |
+| `gate` が `needs-human` で通らない | 誰が・なぜ付けたか | 人間の判断を待つ。自分でラベルを外さない |
+| 掲示板に未読・質問が来た | 本文とスレッド | 作業の区切りで読み、質問には返信する（[掲示板](../../parent-session/references/board.md)） |
+
+対処が分からないときは、分かっている事実（対象・版・どこまで適用されたか）を人間に示して聞く。記録を書き換えて検査を通すことはしない。

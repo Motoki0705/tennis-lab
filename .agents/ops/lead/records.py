@@ -1,0 +1,150 @@
+"""Local records and small shared helpers of the lead CLI.
+
+Everything a lead keeps about its own work (worker turns, review rounds) is a
+versioned JSON file under one directory per issue. Nothing here is published:
+the issue and its pull request are the shared record.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import tempfile
+from collections.abc import Mapping
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+VERSION = 1
+NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
+_SLUG = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*")
+_REMOTE = re.compile(
+    r"(?:https?://[^/]+/|ssh://[^/]+/|[^@/\s]+@[^:/\s]+:)(?P<slug>[^/\s]+/[^/\s]+?)(?:\.git)?/?"
+)
+
+
+class LeadError(Exception):
+    """A refusal the caller can act on: why, and what to do next."""
+
+    def __init__(
+        self,
+        reason: str,
+        detail: str,
+        next_step: str | None = None,
+        *,
+        extra: Mapping[str, Any] | None = None,
+    ) -> None:
+        super().__init__(detail)
+        self.reason = reason
+        self.detail = detail
+        self.next_step = next_step
+        # More facts for the caller, printed beside the refusal as they are.
+        self.extra = dict(extra or {})
+
+
+def state_root(env: Mapping[str, str] | None = None) -> Path:
+    env = os.environ if env is None else env
+    base = env.get("XDG_STATE_HOME") or str(Path.home() / ".local" / "state")
+    return Path(base) / "tennis-lab-agents" / "lead"
+
+
+def issue_dir(repo: str, issue: int, env: Mapping[str, str] | None = None) -> Path:
+    """The directory of one issue's local records. This does not create it."""
+    if not _SLUG.fullmatch(repo):
+        raise LeadError("invalid_repo", f"not an owner/name repository: {repo!r}")
+    if type(issue) is not int or issue <= 0:
+        raise LeadError("invalid_issue", f"not an issue number: {issue!r}")
+    return state_root(env) / repo.replace("/", "__") / f"issue-{issue}"
+
+
+def _unique(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    value: dict[str, Any] = {}
+    for key, item in pairs:
+        if key in value:
+            raise ValueError(f"duplicate key {key!r}")
+        value[key] = item
+    return value
+
+
+def read_json(path: Path) -> dict[str, Any]:
+    """Read one record. A damaged or unknown-version file is never replaced."""
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_unique)
+    except FileNotFoundError as exc:
+        raise LeadError("record_missing", f"no record at {path}") from exc
+    except (OSError, ValueError) as exc:
+        raise LeadError("record_unreadable", f"{path}: {exc}") from exc
+    if not isinstance(value, dict) or value.get("version") != VERSION:
+        raise LeadError(
+            "record_unreadable", f"{path}: expected an object with version {VERSION}"
+        )
+    return value
+
+
+def write_json(path: Path, value: Mapping[str, Any]) -> None:
+    """Replace one record atomically; directories are private to the user."""
+    if value.get("version") != VERSION:
+        raise ValueError(f"a record must carry version {VERSION}")
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    handle, temporary = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8") as stream:
+            json.dump(value, stream, ensure_ascii=False, indent=2)
+            stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+    except BaseException:
+        Path(temporary).unlink(missing_ok=True)
+        raise
+
+
+def utc_now() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def run_git(cwd: Path, *args: str, timeout: float = 60) -> str:
+    """Run git in ``cwd`` and return its stripped stdout; a failure is a refusal."""
+    try:
+        done = subprocess.run(
+            ["git", "-C", str(cwd), *args],
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise LeadError("git_failed", f"git {' '.join(args)}: {exc}") from exc
+    if done.returncode != 0:
+        raise LeadError(
+            "git_failed",
+            f"git {' '.join(args)} exited {done.returncode}: {done.stderr.strip()}",
+        )
+    return done.stdout.strip()
+
+
+def worktree_root(cwd: Path) -> Path:
+    return Path(run_git(cwd, "rev-parse", "--show-toplevel"))
+
+
+def main_root(cwd: Path) -> Path:
+    """The main worktree's root: the parent of the shared git directory."""
+    common = Path(
+        run_git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    )
+    if common.name != ".git":
+        raise LeadError("git_layout", f"unexpected git common directory: {common}")
+    return common.parent
+
+
+def repo_slug(cwd: Path) -> str:
+    """owner/name of the origin remote, read locally (no GitHub request)."""
+    url = run_git(cwd, "remote", "get-url", "origin")
+    match = _REMOTE.fullmatch(url)
+    if match is None or not _SLUG.fullmatch(match["slug"]):
+        raise LeadError(
+            "repo_unknown", f"origin is not a GitHub-style owner/name remote: {url!r}"
+        )
+    return match["slug"]

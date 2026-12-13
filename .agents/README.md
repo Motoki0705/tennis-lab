@@ -26,7 +26,8 @@ Claude・Codexなど、このrepoで働くAIエージェントの運用ルール
 | [AGENTS.md](../AGENTS.md) | プロジェクト概要、全作業に効く開発ルール | 手順の詳細、観察、実験結果 |
 | `.agents/README.md`（このファイル） | AI運用の原則、置き場所の地図、GitHub運用、研究ループの概要 | 各自動運用の実装詳細 |
 | [.agents/skills/](skills/) | 繰り返し使う作業手順（`SKILL.md` + scripts） | 一度きりの経緯 |
-| [parent-session skill](skills/parent-session/SKILL.md) | 担当から受入までに親が判断すること。必要時の参照に [掲示板](skills/parent-session/references/board.md) と [Herdrの担当表示](skills/parent-session/references/display.md) がある | 操作・入力の案内はCLIの応答とヘルプ。保存状態と配送の仕様は各ops README |
+| [lead-session skill](skills/lead-session/SKILL.md) | Issueを担当するリードの進め方（目的の確認、委任、統合、人間への説明、統合版のレビューとマージ）。新しく始める作業はこちらを使う | CLIの仕様と設計判断は [ops/lead](ops/lead/README.md) |
+| [parent-session skill](skills/parent-session/SKILL.md) | （進行中の親issue用）担当から受入までに親が判断すること。必要時の参照に [掲示板](skills/parent-session/references/board.md) と [Herdrの担当表示](skills/parent-session/references/display.md) がある | 操作・入力の案内はCLIの応答とヘルプ。保存状態と配送の仕様は各ops README |
 | [.agents/ops/](#自動運用) | 自動運用（systemd --user timer、headless agent）と共通の決定的ツール | 対話作業の手順 |
 | [knowledge/](../knowledge/README.md) | 実験結果・考察（1 run = 1ノード）、読書ライブラリの論文カード・メモ・関係 | 運用ルール |
 | 各ディレクトリの `README.md` | モジュールの仕様・使い方・設計判断 | 横断的な運用ルール |
@@ -58,6 +59,7 @@ Claude・Codexなど、このrepoで働くAIエージェントの運用ルール
 | [ops/worktree_cleanup/](ops/worktree_cleanup/README.md) | `.claude/worktrees/` の登録worktreeを作成から336時間で強制削除し、管理jobの停止と状態を照合する |
 | [ops/issues/](ops/issues/README.md) | 親子issueの書式の正本、生成・整合検査の共通APIと読み取りCLI |
 | [ops/issue_supplement/](ops/issue_supplement/README.md) | 作成直後の親issueにGeminiで背景を補足するworkflow。不変条件・独立した意味検査・照合付きの書き込みを行う |
+| [ops/lead/](ops/lead/README.md) | リードのCLI（`tl lead`）。担当、Codexワーカーの起動と結果の受け取り、統合したPRのレビュー、今の事実から計算するマージ条件。進行状態を保存しない |
 | [ops/parent/](ops/parent/README.md) | 親セッションの担当、実行根拠、委任、受入を保存するCLI。ワーカーの報告契約は [共通のワーカー指示](ops/parent/worker_prompt.md) |
 | [ops/worker_status/](ops/worker_status/README.md) | 親registry・共通ランナー記録から子の実行状況・根拠・鮮度・秘匿済み要約を返す読み取り専用Python API/JSON CLI。GitHub取得は明示指定時のみ |
 | [ops/worker_logs/](ops/worker_logs/README.md) | workerの具体指示・最終報告・来歴を無害化し、委任の節目にログ専用PRへまとめて追記する。公開検査・追加専用merge・CI除外の限定例外と復旧の正本 |
