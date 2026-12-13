@@ -23,7 +23,17 @@
 
 試合 ID は `m-<match_contexts.id>` です。所有チーム、取り込みや推定条件が異なる同名試合を一意に参照でき、同じ開発用 DB 内で安定します。選手の対応付けと試合の個別許可は、取り込み先 DB のチーム ID、identity scope、試合 ID に基づきます。再構築や別 DB への移行時は対応を確認してください。
 
-各試合は未アーカイブの最大 snapshot ID が属する generation を参照します。詳細 API は所有チームと試合一致を条件に、その generation の全セルを取得します。ポイントとショットは同じトランザクションで、スナップショットの input policy を指定して analytics の scoped export と点・打球の根拠照会を使って取得します。すべての input policy で `metrics evidence` と同じ関数が generation の fingerprint を照合します。保存データと契約が食い違うときは `500` を返し、サーバーログに原因を記録します。
+## 統計の選択
+
+試合を公開するには未アーカイブの strict 集計が必要です。一覧の概要と入力の照合には引き続き strict を使うため、[同じ試合に最善推定を追加](../../tennis_scene/analytics/README.md#best-estimates-and-hold-counts)しても一覧の再公開は不要です。
+
+試合詳細とその配下の GET は `estimationMode=best_estimate` が既定です。`estimationMode=strict` で strict を選べます。試合と所有チームが一致する未アーカイブの集計から、指定モード内で最大の snapshot ID が属する世代を読みます。
+
+試合詳細、概要、ショット、サーブ、位置、ポイント詳細、映像 URL の各応答は、実際に使った集計を `source.estimationMode` で返します。最善推定を要求した試合に strict しかない場合は、`source.estimationMode` が `strict`、`source.fallbackReason` が `best_estimate_unavailable` になります。明示的に strict を選んだ場合など、要求どおりの集計を返すときは `source.fallbackReason` が `null` です。
+
+試合詳細の `bestEstimateAvailable` は選択にかかわらず最善推定の有無を示します。ショット・サーブ・位置の取得とページングにも同じ指定を使い、応答の `generation` を詳細の `source.generation` と照合します。
+
+ポイントとショットは同じトランザクションで、選択した世代の input policy に従い analytics の scoped export から取得します。入力の指紋が変わった世代は `409 metrics_stale`、保存データの不整合は `500` を返します。別モードの集計でこれらのエラーを隠しません。推定入力の記録がない旧形式の strict は、実用集計があり v19 の指紋が一致する場合に読めます。
 
 一覧は管理コマンド `publish-match-list` で検証・保存した概要を読みます。認可済みの範囲で、分析行の ID と PostgreSQL の行バージョンを照合します。対象行の集合が同じで行バージョンだけが変わった場合は、変わったテーブルの内容を PostgreSQL 内で照合します。入力が公開時と異なる場合は、最後に公開した概要と `coverage` に `metricsStatus: "stale"` を付けます。詳細 API はその時点の入力の指紋で判定します。閲覧対象に概要が未作成の試合がある場合、一覧は `503` を返し、管理コマンドをサーバーログに示します。 [一覧を公開する手順](../deployment/README.md#ローカル-api) · [PostgreSQL のシステム列](https://www.postgresql.org/docs/17/ddl-system-columns.html)
 
@@ -53,7 +63,7 @@ Next.js サーバーが 60 秒間有効な HMAC-SHA256 の Bearer トークン�
 
 Web テーブルの版管理には `tennis_web.alembic_version` を使います。試合 API は読み取り専用接続の `REPEATABLE READ` で認可と取得を同じスナップショットに対して行います。申請とセッションの発行・失効には Web 専用の書き込みロールを使います。承認・停止・同意などの操作は `.venv/bin/python -m src.tennis_web.backend.admin` で実行します。[設定と操作手順](../deployment/README.md#ローカル-api)
 
-プロセス内では、データベースの起動時刻、トランザクションの可視性スナップショット、所有チームと試合が一致する場合に、検証済みの分析入力とその投影を再利用します。可視性が変わると、保存済みの世代 ID が同じでも入力の読み出しと指紋照合をやり直します。セッション、閲覧範囲、同意、映像ファイルの有無はリクエストごとに照合します。 [PostgreSQL 17 のスナップショット関数](https://www.postgresql.org/docs/17/functions-info.html#FUNCTIONS-PG-SNAPSHOT)
+プロセス内では、データベースの起動時刻、トランザクションの可視性スナップショット、所有チーム、試合、指定した集計モードが一致する場合に、検証済みの分析入力とその投影を再利用します。可視性が変わると、保存済みの世代 ID が同じでも入力の読み出しと指紋照合をやり直します。セッション、閲覧範囲、同意、映像ファイルの有無はリクエストごとに照合します。 [PostgreSQL 17 のスナップショット関数](https://www.postgresql.org/docs/17/functions-info.html#FUNCTIONS-PG-SNAPSHOT)
 
 ## 指標の値
 
@@ -61,7 +71,9 @@ Web テーブルの版管理には `tennis_web.alembic_version` を使います�
 
 `MetricCell.value` は集計済みの単一数値を `confirmed` または `reference` で返します。実用集計の分母が空なら `unavailable` と理由を返します。推定を含む値や部分的な集計は `reference` になります。
 
-`evidence.practical` に実用集計の版、分子・分母、保留数、推定に使った根拠の種類別件数が入ります。`evidence.strictValue` に従来の値や区間を保持し、`evidence` の `numerator`、`denominator`、`unknownByReason`、`excludedByReason` には厳格な集計の件数が入ります。`snapshotId` は `metrics evidence --id` で照会できます。実用集計が保存される前の世代は `metrics_stale` になり、元の入力を指定して `metrics generate` を再実行すると閲覧できます。 [集計の規則](../../tennis_scene/analytics/README.md#regenerate-statistics-and-inspect-a-cell)
+`evidence.estimatedInputCount` は選択したセルの `filters.confirmation_evidence.estimated_input_count` です。最善推定で補った入力の数で、strict では旧形式も含めて 0 です。失点グラフにも `pointEndings.causes[].estimatedInputCount` で A・B ごとの件数を渡します。`evidence.practical.estimatedCount` は実用集計で推定・自動判定を使った観測数で、strict でも正の値を取ります。
+
+`evidence.practical` に実用集計の版、分子・分母、保留数、推定に使った根拠の種類別件数が入ります。`evidence.strictValue` に選択した世代内の実用集計適用前の値や区間を保持し、`evidence` の `numerator`、`denominator`、`unknownByReason`、`excludedByReason` には厳格な集計の件数が入ります。`snapshotId` は `metrics evidence --id` で照会できます。実用集計が保存される前の世代は `metrics_stale` になり、元の入力を指定して `metrics generate` を再実行すると閲覧できます。 [集計の規則](../../tennis_scene/analytics/README.md#regenerate-statistics-and-inspect-a-cell)
 
 セルは `(metricId, side, condition)` で一意です。得点側を対象とする定義は `scope: "side"` で、セルの `side` は `A` または `B` です。ペア、選手、点を対象とする定義は `scope: "match"` で、セルの `side` は `null` です。analytics の同じ指標 ID が両方の対象を持ちうるときは、Web の `match` 定義の ID に `:match` を付けます。`condition` は条件なしで `null` です。条件がある場合はフィルタ、bin 版、得点側以外の対象から作る安定した文字列です。内容の参照には `evidence` を使います。比較表には `scope: "side"` と `condition: null` を満たす A・B のセルを表示します。
 
@@ -69,7 +81,7 @@ Web テーブルの版管理には `tennis_web.alembic_version` を使います�
 
 各点の `winner.source` は、採点台帳で人手確定した `projects_json` または推定値の `inferred` です。勝者を保留した点は `winner: null` を返し、照合で判明した理由を `winnerHoldReason` に示します。`terminalCauseEvidence` は終了原因の出典を示し、outcome GT を採った場合は版番号、レビュー種別、confidence を含みます。終了原因が保留された場合の理由は `terminalCauseHoldReason` にあります。`reviewed_sequence` の勝者と終了原因は、[指標生成と共通の取り込み結果](../../tennis_scene/analytics/README.md#bind-reviewed-outcomes-to-a-bounded-sequence)を使います。
 
-`reviewed_sequence` でポイントの照合を保留したクリップも、一覧と失点内訳で1点として扱います。`server.playerId` は開始サーブに対応する S3 の選手・ペアの根拠があるときに返し、保留理由は `server.playerHoldReason` にあります。勝敗に採点台帳を使った指標は `MetricCell.evidence.winnerSource` を返します。画面の「集計の詳細」で勝敗と指標の根拠を確認できます。
+`reviewed_sequence` でポイントの照合を保留したクリップも、一覧と失点内訳で1点として扱います。`server.playerId` は開始サーブに対応する S3 の選手・ペアの根拠があるときに返し、保留理由は `server.playerHoldReason` にあります。指標の `evidence.winnerSource` とサーブの `evidence.scoreSource` は、採点台帳が根拠なら `projects_json`、試合の得点系列で補った場合は `match_sequence` です。画面の「集計の詳細」で勝敗と指標の根拠を確認できます。
 
 ## ショットと欠測
 

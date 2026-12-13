@@ -21,10 +21,6 @@ from src.tasks.ball_detection.data.windows.all_frames import (
     AllFrameWindowConfig,
     common_intervals,
 )
-from src.tasks.ball_detection.data.windows.manifest import (
-    COORDINATE_MANIFEST_SCHEMA,
-    clip_semantic_digest,
-)
 from src.utils.checksum import dual_sha256
 from src.utils.data.verification import file_version
 
@@ -36,67 +32,47 @@ def _reusable_shard_hashes(
     if manifest is None:
         return {}
     raw = json.loads(manifest.read_text())
+    if raw.get("schema_version") != "ball_frame_store_distribution.v1":
+        raise ValueError("RGB hash source must be this store's distribution manifest")
+    from src.tasks.ball_detection.data.distribution.manifest import (
+        load_distribution,
+        local_file,
+    )
+
     identity = {
         name: dual_sha256(store.directory / name)
         for name in ("metadata.json", "index.npz")
     }
-    if raw.get("schema_version") == "ball_frame_store_distribution.v1":
-        from src.tasks.ball_detection.data.distribution.manifest import (
-            load_distribution,
-            local_file,
-        )
-
-        if manifest.resolve() != store.directory / "distribution.json":
-            raise ValueError(
-                "Distribution hash source must be this store's own manifest"
-            )
-        raw = load_distribution(store.directory)
-        files = {entry["path"]: entry for entry in raw["files"]}
-        if any(files[name]["sha256"] != digest for name, digest in identity.items()):
-            raise ValueError(
-                "Distribution index/metadata differ from the pinned hash source"
-            )
-        if {entry["clip_id"] for entry in raw["clips"]} != {
-            clip.clip_id for clip in store.clips
-        }:
-            raise ValueError(
-                "Distribution hash source must cover exactly the snapshot clips"
-            )
-        hashes = {}
-        for entry in raw["clips"]:
-            clip = store.clip_by_id(entry["clip_id"])
-            path = local_file(store.directory, entry["payload"])
-            item = files[entry["payload"]]
-            if (
-                clip.index != entry["index"]
-                or path != store.image_path(clip)
-                or path.stat().st_size != item["size_bytes"]
-            ):
-                raise ValueError(
-                    "Distribution payload mapping/size differs from the snapshot"
-                )
-            hashes[clip.clip_id] = item["sha256"]
-        return hashes
-    if (
-        raw["schema"] != COORDINATE_MANIFEST_SCHEMA
-        or raw["input_kind"] != "mdd_only"
-        or Path(raw["ball_store"]["directory"]).resolve() != store.directory.resolve()
-        or raw["ball_store"]["hashes"] != identity
-    ):
+    if manifest.resolve() != store.directory / "distribution.json":
         raise ValueError(
-            "RGB hash source must be an MDD-only coordinate manifest of the identical snapshot"
+            "Distribution hash source must be this store's own manifest"
+        )
+    raw = load_distribution(store.directory)
+    files = {entry["path"]: entry for entry in raw["files"]}
+    if any(files[name]["sha256"] != digest for name, digest in identity.items()):
+        raise ValueError(
+            "Distribution index/metadata differ from the pinned hash source"
+        )
+    if {entry["clip_id"] for entry in raw["clips"]} != {
+        clip.clip_id for clip in store.clips
+    }:
+        raise ValueError(
+            "Distribution hash source must cover exactly the snapshot clips"
         )
     hashes = {}
-    for record in raw["clips"]:
-        clip_id = record["clip"]["clip_id"]
-        clip = store.clip_by_id(clip_id)
-        if clip_id in hashes or record["semantic_sha256"] != clip_semantic_digest(
-            store, clip
+    for entry in raw["clips"]:
+        clip = store.clip_by_id(entry["clip_id"])
+        path = local_file(store.directory, entry["payload"])
+        item = files[entry["payload"]]
+        if (
+            clip.index != entry["index"]
+            or path != store.image_path(clip)
+            or path.stat().st_size != item["size_bytes"]
         ):
             raise ValueError(
-                "RGB hash source contains duplicate or changed clip identities"
+                "Distribution payload mapping/size differs from the snapshot"
             )
-        hashes[clip_id] = record["rgb_shard_sha256"]
+        hashes[clip.clip_id] = item["sha256"]
     return hashes
 
 

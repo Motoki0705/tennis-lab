@@ -219,7 +219,12 @@ def _parser() -> argparse.ArgumentParser:
     generate.add_argument("--identity-manifest-sha256")
     generate.add_argument("--mode", choices=MODES, default="gt")
     generate.add_argument("--input-policy", type=Path, help="JSON object mapping facts to allowed sources")
-    generate.add_argument("--fact-policy", type=Path, help="Train-derived policy for the practical fact reading")
+    reading = generate.add_mutually_exclusive_group()
+    reading.add_argument("--fact-policy", type=Path, help="Train-derived policy for the practical fact reading")
+    reading.add_argument("--best-estimate", action="store_true", help="Apply and record best-estimate rules")
+    compare = metric_commands.add_parser("compare-holds", help="Compare two statistics.json reports")
+    compare.add_argument("strict_report", type=Path)
+    compare.add_argument("best_report", type=Path)
     _gt_policy_args(generate, required=False)
     generate.add_argument(
         "--terminal-gt-reference-below-high", action="store_true",
@@ -372,6 +377,7 @@ def _run_metric_snapshots(args: argparse.Namespace) -> None:
                     input_sources=json_object(args.input_policy.read_bytes(), "input policy")
                     if args.input_policy is not None else None,
                     geometry_line_call_reference=args.geometry_line_call_reference,
+                    best_estimate=args.best_estimate,
                     fact_policy_payload=args.fact_policy.read_bytes() if args.fact_policy is not None else None,
                 ),
             )
@@ -417,6 +423,14 @@ def _run(args: argparse.Namespace) -> None:
         return
 
     if args.command == "metrics":
+        if args.metrics_command == "compare-holds":
+            from src.tennis_scene.analytics.statistics_estimates import compare_holds
+
+            write_json(sys.stdout, compare_holds(
+                json_object(args.strict_report.read_bytes(), "strict statistics"),
+                json_object(args.best_report.read_bytes(), "best-estimate statistics"),
+            ))
+            return
         if args.metrics_command in ("generate", "evidence"):
             _run_metric_snapshots(args)
             return

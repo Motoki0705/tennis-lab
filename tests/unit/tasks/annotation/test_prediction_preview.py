@@ -155,7 +155,7 @@ def test_saved_predictions_draw_native_geometry_without_state_changes(
     monkeypatch.setattr(BallPredictionAdapter, "produce", forbidden)
     monkeypatch.setattr(PlayerPredictionAdapter, "produce", forbidden)
     monkeypatch.setattr(
-        "src.tasks.ball_detection.annotation.inference.MDDPredictor", forbidden
+        "src.tasks.ball_detection.annotation.inference.load_predictor", forbidden
     )
     monkeypatch.setattr(
         "src.tasks.player_detection.annotation.inference.DinoPredictor", forbidden
@@ -224,7 +224,7 @@ def test_preview_requires_exact_campaign_task_and_receipt(tmp_path: Path) -> Non
         preview_prediction(env.layout, env.plan, operation(prediction, "ball"))
 
 
-@pytest.mark.parametrize("field,value", [("x", 64.0), ("source_pts", -1)])
+@pytest.mark.parametrize("field,value", [("x", 64.0), ("source_pts", -1), ("score", 0.25)])
 def test_task_payload_is_validated_even_for_plain_image(
     tmp_path: Path, field: str, value: float
 ) -> None:

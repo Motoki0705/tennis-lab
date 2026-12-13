@@ -18,6 +18,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from src.tennis_scene.analytics.__main__ import main
+from src.tennis_scene.analytics.db import statistics as statistics_db
 from src.tennis_scene.analytics.db.geometry import save_court_net_profile
 from src.tennis_scene.analytics.db.models import (
     BallEvent,
@@ -386,29 +387,27 @@ def test_read_api_uses_saved_generation_and_resolves_ends(
         point_view = client.get(route, params={"view": "points"}).raise_for_status().json()
         assert point_view["points"] == detail["points"]
         assert point_view["metricDefinitions"] == point_view["metrics"] == []
+        for view in (detail, overview, court, point_view):
+            assert view["source"]["estimationMode"] == "strict"
+            assert view["source"]["fallbackReason"] == "best_estimate_unavailable"
+            assert view["bestEstimateAvailable"] is False
         assert client.get(route, params={"view": "unknown"}).status_code == 422
-        assert client.get("/v0/matches").json() == [
-            {
-                key: value
-                for key, value in detail.items()
-                if key
-                not in {
-                    "metricDefinitions",
-                    "metrics",
-                    "insights",
-                    "games",
-                    "pointEndings",
-                    "points",
-                }
+        summary = client.get(f"{route}/summary").raise_for_status().json()
+        assert summary == {
+            key: value for key, value in detail.items()
+            if key not in {
+                "bestEstimateAvailable", "metricDefinitions", "metrics", "insights", "games", "pointEndings", "points",
             }
-        ]
-        assert client.get(f"{route}/summary").json() == client.get("/v0/matches").json()[0]
+        }
+        strict_summary = client.get(f"{route}/summary", params={"estimationMode": "strict"}).raise_for_status().json()
+        assert strict_summary == {**summary, "source": {**summary["source"], "fallbackReason": None}}
+        assert client.get("/v0/matches").json() == [strict_summary]
         with postgres_db.begin() as connection:
             connection.execute(PublishedMatchSummary.__table__.delete())
         assert client.get("/v0/matches").status_code == 503
         assert client.get(route).status_code == 200
         assert web_admin(["publish-match-list", str(match_id)], url=postgres_db.url, schema=schema) == 0
-        assert client.get("/v0/matches").json() == [client.get(f"{route}/summary").json()]
+        assert client.get("/v0/matches").json() == [strict_summary]
         assert client.get("/v0/matches/m-9999").status_code == 404
         assert client.get("/v0/matches/demo-001").status_code == 404
         assert detail["source"]["generation"] == report["generation"]
@@ -793,7 +792,10 @@ def _assert_saved_metrics(detail: dict[str, Any], report: dict[str, Any]) -> Non
             snapshot["lower_bound"],
             snapshot["upper_bound"],
         )
-        practical = snapshot["filters"]["confirmation_evidence"]["practical_estimate"]
+        confirmation = snapshot["filters"]["confirmation_evidence"]
+        assert evidence["estimatedInputCount"] == len(confirmation["estimated_inputs"])
+        assert "estimated_inputs" not in evidence["filters"]
+        practical = confirmation["practical_estimate"]
         assert cell["value"].get("value") == practical["value"]
         assert evidence["practical"]["estimatedCount"] == practical["estimated_count"]
 
@@ -1019,13 +1021,15 @@ def test_invitation_and_scoped_point_and_media_access(
         assert response.headers["Cache-Control"] == "private, no-store"
         point = response.json()["points"][0]
         point_route = f"{route}/points/{point['id']}"
-        assert client.get(point_route).json() == point
+        fallback = {"estimationMode": "strict", "fallbackReason": "best_estimate_unavailable"}
+        assert client.get(point_route).json() == {**point, "source": fallback}
         assert point["media"] == {"videoAvailable": False, "clipId": None}
         assert client.get(f"{point_route}/media").status_code == 404
         admin("media-consent", account_id, str(match), "grant", "--by", "test-approver")
         media_route = f"{point_route}/media"
         unavailable = client.get(media_route).raise_for_status().json()
         assert unavailable["clipId"] and unavailable == {
+            "source": fallback,
             "clipId": unavailable["clipId"], "videoAvailable": False, "url": None, "expiresAt": None,
         }
         media_path = f"/media/v0/matches/m-{match}/points/{point['id']}/video"
@@ -1041,6 +1045,7 @@ def test_invitation_and_scoped_point_and_media_access(
         point_file.write_bytes(video)
 
         playback = client.get(media_route).raise_for_status()
+        assert playback.json()["source"] == fallback
         assert playback.headers["Cache-Control"] == "private, no-store"
         signed_url = playback.json()["url"]
         assert urlsplit(signed_url).hostname == "media.example.test"
@@ -1231,6 +1236,57 @@ def test_logout_revokes_only_that_session_and_expiry_blocks_live_tokens(
         )
 
 
+def test_strict_only_v19_match_still_checks_its_original_fingerprint(
+    postgres_db: Engine, tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fixture = make_ingest_fixture(tmp_path)
+    owner, match_id = _ingest_match(postgres_db, fixture, capsys)
+    with monkeypatch.context() as legacy:
+        legacy.setattr(statistics_db, "PRACTICAL_STATISTICS_VERSION", "analytics_statistics.v19")
+        report = generate_statistics(
+            postgres_db, match_context_id=match_id, owner_team_id=owner, manifest_sha256=fixture.manifest_sha256,
+        )
+    # Recreate the shape stored before either reading wrote input provenance.
+    with postgres_db.begin() as connection:
+        connection.execute(text("""
+            UPDATE metric_snapshots SET filters = filters
+              #- '{confirmation_evidence,estimated_inputs}'
+              #- '{confirmation_evidence,estimated_input_count}'
+              #- '{confirmation_evidence,estimation_mode}'
+            WHERE match_context_id = :match
+        """), {"match": match_id})
+    route = f"/v0/matches/m-{match_id}"
+    with web_client(postgres_db) as (client, schema):
+        approve_for_matches(client, postgres_db, schema, [match_id])
+        detail = client.get(route, params={"view": "overview"}).raise_for_status().json()
+        assert detail["source"]["generation"] == report["generation"]
+        assert detail["source"]["estimationMode"] == "strict"
+        assert detail["bestEstimateAvailable"] is False
+        assert detail["metrics"] and all(cell["evidence"]["estimatedInputCount"] == 0 for cell in detail["metrics"])
+        with postgres_db.begin() as connection:
+            connection.execute(update(BallEvent).where(BallEvent.source_event_id == "e095").values(status="probable"))
+        assert client.get(route).status_code == 409
+
+
+def _assert_match_reading(
+    client: TestClient, route: str, detail: dict[str, Any], requested: str, actual: str, reason: str | None,
+) -> None:
+    params = {"estimationMode": requested}
+    source = {"estimationMode": actual, "fallbackReason": reason}
+    assert detail["source"]["estimationMode"] == actual
+    assert detail["source"]["fallbackReason"] == reason
+    summary = client.get(f"{route}/summary", params=params).raise_for_status().json()
+    assert summary["source"] == detail["source"]
+    for page in ("shots", "serves", "positions"):
+        response = client.get(f"{route}/{page}", params=params).raise_for_status().json()
+        assert response["generation"] == detail["source"]["generation"]
+        assert response["source"] == source
+    point = detail["points"][0]
+    point_route = f"{route}/points/{point['id']}"
+    assert client.get(point_route, params=params).raise_for_status().json() == {**point, "source": source}
+    assert client.get(f"{point_route}/media", params=params).raise_for_status().json()["source"] == source
+
+
 @pytest.mark.parametrize("mode", ("gt", "hybrid"))
 def test_read_api_rejects_a_saved_generation_after_geometry_changes(
     postgres_db: Engine,
@@ -1241,22 +1297,61 @@ def test_read_api_rejects_a_saved_generation_after_geometry_changes(
     fixture = make_ingest_fixture(tmp_path)
     owner, match_id = _ingest_match(postgres_db, fixture, capsys)
     shots = _persist_observations(postgres_db, owner, fixture.manifest_sha256)
-    generation = generate_statistics(
-        postgres_db,
-        match_context_id=match_id,
-        owner_team_id=owner,
-        manifest_sha256=fixture.manifest_sha256,
-        mode=mode,
-        input_sources=dict(InputPolicy.for_mode("gt").sources)
-        if mode == "hybrid"
-        else None,
-    )
+    # Only the best-estimate reading admits this probable contact.
+    with postgres_db.begin() as connection:
+        connection.execute(update(BallEvent).where(BallEvent.id == shots["e095"]).values(status="probable"))
+
+    def generate(*, best: bool = False) -> dict[str, Any]:
+        report: dict[str, Any] = generate_statistics(
+            postgres_db, match_context_id=match_id, owner_team_id=owner,
+            manifest_sha256=fixture.manifest_sha256, mode=mode, best_estimate=best,
+            input_sources=dict(InputPolicy.for_mode("gt").sources) if mode == "hybrid" else None,
+        )
+        return report
+
+    generation = generate()
     snapshot_id = generation["metric_snapshots"][0]["id"]
     route = f"/v0/matches/m-{match_id}"
     with web_client(postgres_db) as (client, schema):
-        approve_for_matches(client, postgres_db, schema, [match_id])
+        account_id = approve_for_matches(client, postgres_db, schema, [match_id])
+        assert web_admin(
+            ["media-consent", account_id, str(match_id), "grant", "--by", "test-operator"],
+            url=postgres_db.url, schema=schema,
+        ) == 0
         current = client.get(route).raise_for_status().json()
         assert current["metricsStatus"] == "current"
+        assert current["source"]["generation"] == generation["generation"]
+        assert current["source"]["estimationMode"] == "strict"
+        assert current["bestEstimateAvailable"] is False
+        _assert_match_reading(client, route, current, "best_estimate", "strict", "best_estimate_unavailable")
+        assert client.get(route, params={"estimationMode": "other"}).status_code == 422
+        best = generate(best=True)
+        assert best["generation"] != generation["generation"]
+        assert best["metric_snapshots"][0]["id"] > generation["metric_snapshots"][-1]["id"]
+        selected = client.get(route).raise_for_status().json()
+        assert selected["source"]["generation"] == best["generation"]
+        assert selected["source"]["estimationMode"] == "best_estimate"
+        assert selected["bestEstimateAvailable"] is True
+        _assert_saved_metrics(selected, best)
+        strict = client.get(route, params={"estimationMode": "strict"}).raise_for_status().json()
+        assert strict == {
+            **current, "bestEstimateAvailable": True, "source": {**current["source"], "fallbackReason": None},
+        }
+        assert all(cell["evidence"]["estimatedInputCount"] == 0 for cell in strict["metrics"])
+        for requested, detail in (("best_estimate", selected), ("strict", strict)):
+            _assert_match_reading(client, route, detail, requested, requested, None)
+            [backhand] = [
+                cell for cell in detail["metrics"]
+                if (cell["metricId"], cell["side"], cell["condition"]) == ("shot.miss_rate", "A", "stroke=backhand")
+            ]
+            if detail is selected:
+                assert backhand["value"]["value"] == 1.0
+                assert backhand["evidence"]["estimatedInputCount"] == 1
+            else:
+                assert backhand["value"]["kind"] == "unavailable"
+        [published] = client.get("/v0/matches").raise_for_status().json()
+        assert published["metricsStatus"] == "current"
+        assert published["source"]["generation"] == generation["generation"]
         with client.app.state.engine.connect() as reader:
             match = dict(
                 reader.execute(select(MatchContext).where(MatchContext.id == match_id))
@@ -1281,6 +1376,7 @@ def test_read_api_rejects_a_saved_generation_after_geometry_changes(
         assert client.get(route, params={"view": "positions"}).status_code == 409
         assert client.get(f"{route}/shots", params={"limit": 500}).status_code == 409
         assert client.get(f"{route}/serves").status_code == 409
+        assert client.get(route, params={"estimationMode": "strict"}).status_code == 409
 
 
 def test_read_api_rejects_stale_auto_generation(

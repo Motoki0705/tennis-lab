@@ -14,6 +14,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Literal
 
+from src.submodules.people_model_assets import PEOPLE_MODEL_CHECKPOINTS
 from src.submodules.smpl_assets import SMPL_ASSET_SOURCES
 from src.utils.checksum import FileIntegrityError, dual_sha256
 from src.utils.model_weights import MODEL_REPO, PUBLISHED_WEIGHTS
@@ -66,7 +67,7 @@ class InstallationAsset:
 _GVHMR_DOWNLOAD = (
     "https://drive.google.com/drive/folders/1eebJ13FUEXrKBawHpJroW0sNSxLjh9xD"
 )
-THIRD_PARTY_ASSETS = (
+LEGACY_PEOPLE_ASSETS = (
     InstallationAsset(
         "detector",
         "dino/checkpoint0029_4scale_swin.pth",
@@ -85,6 +86,27 @@ THIRD_PARTY_ASSETS = (
         "ViTPose / Apache-2.0¹",
         "ViTPose / Apache-2.0¹",
         size_bytes=2_549_075_546,
+    ),
+)
+
+THIRD_PARTY_ASSETS = (
+    InstallationAsset(
+        "rfdetr-l",
+        PEOPLE_MODEL_CHECKPOINTS["rfdetr-l"].relative_path,
+        PEOPLE_MODEL_CHECKPOINTS["rfdetr-l"].sha256,
+        PEOPLE_MODEL_CHECKPOINTS["rfdetr-l"].source_url,
+        "Apache-2.0",
+        "Apache-2.0",
+        "Apache-2.0",
+    ),
+    InstallationAsset(
+        "rtmpose-x",
+        PEOPLE_MODEL_CHECKPOINTS["rtmpose-x"].relative_path,
+        PEOPLE_MODEL_CHECKPOINTS["rtmpose-x"].sha256,
+        PEOPLE_MODEL_CHECKPOINTS["rtmpose-x"].source_url,
+        "Research use (commercial use and redistribution terms unconfirmed)",
+        "研究用途（商用利用・再配布条件は未確認）",
+        "研究用途（商业使用和再分发条款尚未核实）",
     ),
     InstallationAsset(
         "hmr2",

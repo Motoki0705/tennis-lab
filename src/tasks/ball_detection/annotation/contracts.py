@@ -1,173 +1,113 @@
-"""Explicit coordinate and hybrid proposals, always separate from reviewed labels."""
+"""Frozen ConvNeXt inputs and unreviewed per-frame heatmap evidence."""
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from typing import Annotated, Any, Literal, Protocol, Self, TypeVar, cast
+import struct
+from typing import Literal
 
-from pydantic import Field, TypeAdapter
+from pydantic import Field
 
-from src.tasks.base.annotation.artifacts import verify_reference
+from src.tasks.base.annotation.artifacts import read_document
 from src.tasks.base.annotation.contracts import (
     ArtifactRef,
-    ClipManifest,
     Digest,
     Document,
-    after_validator,
+    ModelRef,
+    PositiveInt,
 )
 from src.tasks.base.annotation.paths import AnnotationLayout
 
-_M = TypeVar("_M")
+Decoder = Literal["pyav_rgb24_native", "opencv_jpeg_rgb24_native"]
+Device = Literal["cuda", "cpu"]
 
 
-class _Validator(Protocol):
-    def __call__(self, function: Callable[[_M], _M]) -> Callable[[_M], _M]: ...
-
-
-_after = cast(_Validator, after_validator)
-
-
-class MDDCheckpointSpec(Document):
-    schema_version: Literal["ball.annotation-checkpoint.v1"] = (
-        "ball.annotation-checkpoint.v1"
+class ConvNeXtCheckpointSpec(Document):
+    schema_version: Literal["ball.convnext-checkpoint.v1"] = (
+        "ball.convnext-checkpoint.v1"
     )
-    checkpoint_schema: Literal["mdd_query_posttraining.v1", "mdd_coordinates.v4"]
-    architecture: dict[str, Any]
-    input_contract: dict[str, Any]
-    training_manifest_digest: Digest
+    model_type: Literal["conv_next_unet"]
+    input_channels: Literal[2]
+    num_frames: PositiveInt
+    image_size: tuple[PositiveInt, PositiveInt]
+    normalize_imagenet: bool
+    checkpoint_weights_only: bool
 
 
-class ClipInferenceConfig(Document):
-    window_frames: Literal[32] = 32
-    stride: int = Field(ge=1, le=32)
-    overlap_policy: Literal["nearest_window_center_then_earliest_start"] = (
-        "nearest_window_center_then_earliest_start"
+class InferenceConfig(Document):
+    schema_version: Literal["ball.convnext-inference.v1"] = "ball.convnext-inference.v1"
+    stride: PositiveInt
+    overlap_policy: Literal["nearest_window_centre_then_earlier_start"] = (
+        "nearest_window_centre_then_earlier_start"
     )
+    tail_policy: Literal["backfill"] = "backfill"
     coordinates: Literal["native_pixel_endpoint"] = "native_pixel_endpoint"
-    decode: Literal["pyav_rgb24_native", "opencv_jpeg_rgb24_native"] = (
-        "pyav_rgb24_native"
-    )
-    device: Literal["cuda", "cpu"]
-    precision: Literal["float32", "bfloat16"]
+    decode: Decoder
+    device: Device
+    precision: Literal["fp32"] = "fp32"
+    score_threshold: float = Field(ge=0, le=1)
+    subpixel_refine: bool
 
-    def validate_media(self, manifest: ClipManifest) -> None:
-        expected = (
-            "opencv_jpeg_rgb24_native"
-            if manifest.jpeg is not None
-            else "pyav_rgb24_native"
-        )
-        if self.decode != expected:
-            raise ValueError(
-                "frozen inference decoder differs from the prepared media format"
-            )
+    def presence(self, score: float) -> Literal["present", "absent"]:
+        # Match the scene's FP32 peak comparison, including threshold ties.
+        threshold = struct.unpack("f", struct.pack("f", self.score_threshold))[0]
+        return "present" if score >= threshold else "absent"
 
 
-class MDDInferenceConfig(ClipInferenceConfig):
-    schema_version: Literal["ball.annotation-inference.v1"] = (
-        "ball.annotation-inference.v1"
-    )
-
-
-class HybridCheckpointSpec(Document):
-    schema_version: Literal["ball.hybrid-annotation-checkpoint.v1"] = (
-        "ball.hybrid-annotation-checkpoint.v1"
-    )
-    checkpoint_schema: Literal["mdd_hybrid_training.v1"] = "mdd_hybrid_training.v1"
-    architecture: dict[str, Any]
-    input_contract: dict[str, Any]
-    training_manifest_digest: Digest
-
-
-class HybridInferenceConfig(ClipInferenceConfig):
-    schema_version: Literal["ball.hybrid-annotation-inference.v1"] = (
-        "ball.hybrid-annotation-inference.v1"
-    )
-    presence_threshold: float = Field(gt=0, lt=1)
-    subpixel: bool
-
-
-class ProposalFrame(Document):
+class BallProposal(Document):
     frame_index: int = Field(ge=0)
     source_frame_index: int = Field(ge=0)
     source_pts: int
     clip_pts: int
     window_start: int = Field(ge=0)
-
-
-class BallProposal(ProposalFrame):
     x: float = Field(ge=0)
     y: float = Field(ge=0)
-
-    @property
-    def center(self) -> tuple[float, float]:
-        return self.x, self.y
-
-    def summary(self) -> str:
-        return f"prediction=coordinates_only_unreviewed x={self.x:.2f} y={self.y:.2f}"
-
-
-class HybridProposal(ProposalFrame):
+    score: float = Field(ge=0, le=1)
     presence: Literal["present", "absent"]
-    presence_logit: float
-    presence_score: float = Field(ge=0, le=1)
-    x: float | None = Field(ge=0)
-    y: float | None = Field(ge=0)
-    heatmap_peak: float = Field(ge=0, le=1)
-
-    @_after
-    def position(self) -> Self:
-        if self.presence == "absent":
-            if self.x is not None or self.y is not None:
-                raise ValueError("predicted absence must have null coordinates")
-        elif self.x is None or self.y is None:
-            raise ValueError("predicted presence requires heatmap coordinates")
-        return self
 
     @property
     def center(self) -> tuple[float, float] | None:
-        return None if self.x is None or self.y is None else (self.x, self.y)
+        """Only peaks meeting the threshold may be drawn or confirmed."""
+        return (self.x, self.y) if self.presence == "present" else None
 
     def summary(self) -> str:
-        return (
-            f"prediction={self.presence}_unreviewed "
-            f"presence_logit={self.presence_logit:.5g} heatmap_peak={self.heatmap_peak:.5g}"
-        )
+        return f"prediction={self.presence}_unreviewed score={self.score:.5g} x={self.x:.2f} y={self.y:.2f}"
 
 
 class BallPredictions(Document):
-    schema_version: Literal["ball.annotation-prediction.v1"] = (
-        "ball.annotation-prediction.v1"
+    schema_version: Literal["ball.convnext-prediction.v1"] = (
+        "ball.convnext-prediction.v1"
     )
     context_digest: Digest
-    output_kind: Literal["coordinates_only_unreviewed"] = "coordinates_only_unreviewed"
-    rows: tuple[BallProposal, ...] = Field(min_length=32)
+    output_kind: Literal["heatmap_peak_unreviewed"] = "heatmap_peak_unreviewed"
+    rows: tuple[BallProposal, ...] = Field(min_length=1)
 
 
-class HybridPredictions(Document):
-    schema_version: Literal["ball.hybrid-annotation-prediction.v1"] = (
-        "ball.hybrid-annotation-prediction.v1"
-    )
-    context_digest: Digest
-    output_kind: Literal["heatmap_presence_unreviewed"] = "heatmap_presence_unreviewed"
-    heatmap_size: tuple[int, int]  # (height, width), native /4 grid
-    rows: tuple[HybridProposal, ...] = Field(min_length=32)
+def read_settings(
+    layout: AnnotationLayout, model: ModelRef, inference: ArtifactRef, *, jpeg: bool
+) -> tuple[ConvNeXtCheckpointSpec, InferenceConfig]:
+    """Check the same frozen inputs at registration, inference and review."""
+    spec = read_document(layout, model.configuration, ConvNeXtCheckpointSpec)
+    config = read_document(layout, inference, InferenceConfig)
+    if config.stride > spec.num_frames:
+        raise ValueError("Ball inference stride exceeds the checkpoint window")
+    if jpeg and config.decode != "opencv_jpeg_rgb24_native":
+        raise ValueError(
+            "JPEG preparation requires the explicit JPEG inference decoder"
+        )
+    if not jpeg and config.decode != "pyav_rgb24_native":
+        raise ValueError(
+            "Video preparation requires the explicit video inference decoder"
+        )
+    if (
+        not spec.checkpoint_weights_only
+        and model.inference_weights.role != "checkpoint"
+    ):
+        raise ValueError("Full Lightning loading requires the trusted checkpoint root")
+    return spec, config
 
 
-InferenceConfig = MDDInferenceConfig | HybridInferenceConfig
-PredictionDocument = BallPredictions | HybridPredictions
-_inference = TypeAdapter[InferenceConfig](
-    Annotated[InferenceConfig, Field(discriminator="schema_version")]
-)
-_predictions = TypeAdapter[PredictionDocument](
-    Annotated[PredictionDocument, Field(discriminator="schema_version")]
-)
-
-
-def read_inference(layout: AnnotationLayout, reference: ArtifactRef) -> InferenceConfig:
-    result: InferenceConfig = _inference.validate_json(verify_reference(layout, reference).read_bytes())
-    return result
-
-
-def read_predictions(layout: AnnotationLayout, reference: ArtifactRef) -> PredictionDocument:
-    result: PredictionDocument = _predictions.validate_json(verify_reference(layout, reference).read_bytes())
-    return result
+def read_predictions(
+    layout: AnnotationLayout, reference: ArtifactRef
+) -> BallPredictions:
+    predictions: BallPredictions = read_document(layout, reference, BallPredictions)
+    return predictions

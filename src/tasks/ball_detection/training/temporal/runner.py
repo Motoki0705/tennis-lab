@@ -57,7 +57,6 @@ from src.tasks.ball_detection.model_io.mdd_temporal import (
 from src.tasks.ball_detection.models.mdd import (
     DeepMDDQueryDetector,
     MDDHeatmapConfig,
-    MDDHeatmapHybridConfig,
 )
 from src.tasks.ball_detection.models.mdd.multiscale_config import (
     MDDMultiScaleQueryConfig,
@@ -108,9 +107,7 @@ def _data_recipe(
     train: FrozenBallWindowDataset, validation: FrozenBallWindowDataset
 ) -> dict[str, Any]:
     if (
-        not train.all_frames
-        or not validation.all_frames
-        or train.manifest["mode"] != "train"
+        train.manifest["mode"] != "train"
         or validation.manifest["mode"] != "evaluation"
         or train.manifest["config"] != validation.manifest["config"]
         or train.manifest["config"]["pack_length"] != 128
@@ -173,7 +170,6 @@ def train_temporal_model(
 ) -> dict[str, Any]:
     expected_types = dict(
         dpt=(MDDHeatmapConfig, MDDStageHeatmapConfig),
-        hybrid=(MDDHeatmapHybridConfig,),
         query=QUERY_CONFIG_TYPES,
     ).get(architecture)
     if expected_types is None or type(model_config) not in expected_types or phase not in {"pretrain", "finetune"}:
@@ -233,7 +229,6 @@ def train_temporal_model(
     validation = FrozenBallWindowDataset(
         evaluation_manifest,
         split="val",
-        requires_pose=False,
         jpeg_decoder=runtime.jpeg_decoder,
     )
     if dataset.window_length != model_config.frames:

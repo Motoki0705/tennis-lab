@@ -18,7 +18,9 @@ const response: ServeAnalysis = fixture;
 test("the wire response has no page parameters or metadata and the demo fills the required fields", () => {
   const openapi = JSON.parse(readFileSync(new URL("../../backend/openapi.json", import.meta.url), "utf8"));
   const endpoint = openapi.paths["/v0/matches/{id}/serves"].get;
-  assert.deepEqual(endpoint.parameters.map(({ name, in: location }: { name: string; in: string }) => [name, location]), [["id", "path"]]);
+  assert.deepEqual(endpoint.parameters.map(({ name, in: location }: { name: string; in: string }) => [name, location]), [
+    ["id", "path"], ["estimationMode", "query"],
+  ]);
   assert.equal(endpoint.responses["200"].content["application/json"].schema.$ref, "#/components/schemas/ServeAnalysis");
   const schema = openapi.components.schemas;
   const sameKeys = (obj: object, required: string[]) => assert.deepEqual(Object.keys(obj).sort(), [...required].sort());

@@ -291,7 +291,7 @@ function tally(samples: Sample[], kind: "unknown" | "excluded"): Record<string, 
 /** The fields of the evidence that do not come from the samples. */
 export type EvidenceBase = Omit<
   MetricEvidence,
-  "status" | "estimateKind" | "numerator" | "denominator" | "unknownCount" | "unknownByReason" | "excludedByReason" | "strictValue" | "practical"
+  "status" | "estimateKind" | "numerator" | "denominator" | "unknownCount" | "unknownByReason" | "excludedByReason" | "estimatedInputCount" | "strictValue" | "practical"
 >;
 
 /**
@@ -341,7 +341,7 @@ export function cellOf(
   } else {
     value = { kind: "reference", value: practical.value, numerator: practical.numerator, denominator: practical.denominator, unresolved: practical.unknownCount };
   }
-  return { value, evidence: { ...base, status, estimateKind, numerator: n, denominator: d, unknownCount, unknownByReason, excludedByReason, strictValue, practical } };
+  return { value, evidence: { ...base, status, estimateKind, numerator: n, denominator: d, unknownCount, unknownByReason, excludedByReason, estimatedInputCount: 0, strictValue, practical } };
 }
 
 function practicalEstimate(samples: Sample[], rate: boolean): PracticalMetricEvidence {

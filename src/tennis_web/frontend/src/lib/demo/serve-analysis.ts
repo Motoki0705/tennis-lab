@@ -87,7 +87,7 @@ function serveRow(point: Point, shot: Shot, serveNumber: 1 | 2): ServeAnalysisRo
   };
 }
 
-export function buildDemoServeAnalysis(matchId: string, generation: string, points: Point[], playerIds: readonly string[]): ServeAnalysis {
+export function buildDemoServeAnalysis(matchId: string, generation: string, points: Point[], playerIds: readonly string[], source: ServeAnalysis["source"]): ServeAnalysis {
   const serves = points.flatMap((point) => point.shots.filter((shot) => shot.role === "serve").map((shot, i) => {
     if (i > 1) throw new Error(`Demo point ${point.id} has more than two serve attempts.`);
     return serveRow(point, shot, i === 0 ? 1 : 2);
@@ -109,5 +109,5 @@ export function buildDemoServeAnalysis(matchId: string, generation: string, poin
       };
     }),
   )));
-  return { matchId, generation, serves, metrics };
+  return { matchId, generation, source, serves, metrics };
 }

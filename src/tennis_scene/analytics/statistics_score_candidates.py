@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cache
 
 from src.tennis_scene.analytics.metrics import ScoreRateOutcome
@@ -13,11 +13,13 @@ from src.tennis_scene.analytics.point_outcome.score_candidates import (
     ScoreTransition,
 )
 from src.tennis_scene.analytics.statistics_attribution import only_known
+from src.tennis_scene.analytics.statistics_estimates import EstimatedInput
 from src.tennis_scene.analytics.statistics_inputs import CanonicalPoint
 from src.tennis_scene.analytics.statistics_scoring import (
     GAME_SERVER_PLAYER_UNRESOLVED,
     SERVER_PLAYER_UNKNOWN,
     ScoreOpportunity,
+    opening_server,
     opportunities_at,
     single_server_player,
 )
@@ -38,6 +40,7 @@ class RateUnit:
     outcomes: frozenset[ScoreRateOutcome] = frozenset()
     hold_reason: str | None = None
     point_ids: tuple[int, ...] = ()
+    estimates: tuple[EstimatedInput, ...] = ()
 
 
 def player_score_unit(
@@ -48,9 +51,13 @@ def player_score_unit(
     *,
     point_ids: tuple[int, ...] = (),
     game: bool = False,
+    opening: CanonicalPoint | None = None,
 ) -> RateUnit:
+    estimates: tuple[EstimatedInput, ...] = ()
     if player_choices:
         player = single_server_player(actor for actor, _ in player_choices)
+        if game and player is None and opening is not None:
+            player, estimates = opening_server(opening)
         if player is None:
             hold = GAME_SERVER_PLAYER_UNRESOLVED if game else SERVER_PLAYER_UNKNOWN
             return RateUnit(point_id, hold_reason=hold, point_ids=point_ids)
@@ -58,7 +65,7 @@ def player_score_unit(
             outcomes = outcomes.union(result for _, result in player_choices)
         else:
             outcomes = {"outside"}
-    return RateUnit(point_id, frozenset(outcomes), point_ids=point_ids)
+    return RateUnit(point_id, frozenset(outcomes), point_ids=point_ids, estimates=estimates)
 
 
 @dataclass(frozen=True)
@@ -84,6 +91,7 @@ class CandidatePoint:
 class CandidateRatePopulation:
     points: tuple[CandidatePoint, ...]
     game_tail_reason: str | None
+    best_estimate: bool = False
 
     def units(
         self,
@@ -97,12 +105,18 @@ class CandidateRatePopulation:
             else [item.point.pairs.get(subject_id) for item in self.points]
         )
         if metric_id.startswith("game."):
+            by_id = {item.point.id: item.point for item in self.points}
             for index, point in enumerate(self.points):
                 if any(point.games):
-                    yield self._game_unit(
+                    unit = self._game_unit(
                         metric_id, index, sides,
                         player=subject_id if subject_type == "player" else None,
                     )
+                    if subject_type == "pair":
+                        unit = replace(unit, estimates=tuple(
+                            estimate for key in unit.point_ids for estimate in by_id[key].pair_team_inputs
+                        ))
+                    yield unit
             if self.game_tail_reason is not None:
                 yield RateUnit(None, hold_reason=self.game_tail_reason)
         else:
@@ -111,7 +125,8 @@ class CandidateRatePopulation:
                 if item.point.score_hold_reason is not None:
                     yield RateUnit(event_id, hold_reason=item.point.score_hold_reason)
                 elif subject_type == "player":
-                    yield self._player_break_point_unit(item, subject_id)
+                    unit = self._player_break_point_unit(item, subject_id)
+                    yield replace(unit, estimates=item.point.identity_inputs("server_estimates"))
                 elif side is None:
                     yield RateUnit(event_id, hold_reason="pair_participation_unknown")
                 else:
@@ -121,7 +136,9 @@ class CandidateRatePopulation:
                             item.transitions, item.opportunities, strict=True
                         )
                     )
-                    yield RateUnit(event_id, outcomes)
+                    yield RateUnit(event_id, outcomes, estimates=(
+                        item.point.pair_team_inputs if subject_type == "pair" else ()
+                    ))
 
     @staticmethod
     def _player_break_point_unit(item: CandidatePoint, player: str) -> RateUnit:
@@ -189,7 +206,16 @@ class CandidateRatePopulation:
                 _played_outcome(side, game.winner) if side == role else "outside"
             )
         if player is not None:
-            return player_score_unit(event_id, player, outcomes, choices, point_ids=support, game=True)
+            unit = player_score_unit(
+                event_id, player, outcomes, choices, point_ids=support, game=True,
+                opening=self.points[opening].point if self.best_estimate else None,
+            )
+            if unit.estimates:
+                return unit
+            return replace(unit, estimates=tuple(
+                estimate for row in self.points[opening : index + 1]
+                for estimate in row.point.identity_inputs("server_estimates")
+            ))
         return RateUnit(event_id, frozenset(outcomes), point_ids=support)
 
 
@@ -227,6 +253,7 @@ def opportunity_outcome(
 def score_candidate_population(
     points: tuple[CanonicalPoint, ...],
     rules: ScoringRules,
+    *, best_estimate: bool = False,
 ) -> CandidateRatePopulation:
     """Keep observation coverage and possible game openings across merged states."""
     starts: dict[ScoreCandidate, int] = {}
@@ -294,4 +321,4 @@ def score_candidate_population(
         for edge in last_transitions
     ):
         stop = "game_boundaries_unresolved"
-    return CandidateRatePopulation(tuple(rows), stop)
+    return CandidateRatePopulation(tuple(rows), stop, best_estimate)

@@ -1,6 +1,6 @@
 """Paper-inspired spatial blocks; frame-local and initialized from scratch.
 
-ConvNeXt V2: arxiv.org/abs/2301.00808; FasterNet: arxiv.org/abs/2303.03667.
+ConvNeXt V2: arxiv.org/abs/2301.00808.
 These use the MDD encoder's existing widths/strides, not published model presets.
 """
 from __future__ import annotations
@@ -38,26 +38,6 @@ class ConvNeXtV2Residual(nn.Module):
         y = self.spatial(x).permute(0, 2, 3, 1)
         y = self.project(self.response(F.gelu(self.expand(self.norm(y)))))
         return x + y.permute(0, 3, 1, 2)
-
-
-class PartialSpatialResidual(nn.Module):
-    """PConv on one quarter of channels and ratio-2 pointwise mixing.
-
-Frame-local GroupNorm replaces the reference model's BatchNorm, preventing
-temporal leakage when B and T are flattened together.
-"""
-    def __init__(self, channels: int) -> None:
-        super().__init__()
-        if channels < 4:
-            raise ValueError("PConv requires at least four channels")
-        self.partial_channels = channels // 4
-        self.spatial = nn.Conv2d(self.partial_channels, self.partial_channels, 3, padding=1, bias=False)
-        self.mix = nn.Sequential(nn.Conv2d(channels, 2 * channels, 1), nn.GroupNorm(1, 2 * channels),
-                                 nn.GELU(), nn.Conv2d(2 * channels, channels, 1))
-
-    def forward(self, x: Tensor) -> Tensor:
-        selected, retained = x.split((self.partial_channels, x.shape[1] - self.partial_channels), dim=1)
-        return x + self.mix(torch.cat((self.spatial(selected), retained), dim=1))
 
 
 class FactorizedTemporalMix(nn.Module):

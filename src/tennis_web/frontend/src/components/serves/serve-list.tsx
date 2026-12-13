@@ -1,5 +1,5 @@
 import { ArrowUpRight } from "lucide-react";
-import Link from "next/link";
+import { MatchLink } from "@/components/match/match-link";
 
 import { SERVE_COURSE_LABEL } from "@/lib/format";
 import { matchPath } from "@/lib/navigation/analysis-tabs";
@@ -24,14 +24,14 @@ export function ServeList({ serves, matchId }: { serves: readonly ServeAnalysisI
             </p>
           </div>
           {point ? (
-            <Link
+            <MatchLink
               href={pointPath(matchId, point.pointId)}
               prefetch={false}
               aria-label={`${label}のポイントを開く`}
               className="inline-flex min-h-8 items-center gap-1 rounded-md px-2 text-xs font-medium text-primary hover:bg-muted"
             >
               {point.hasVideo ? "映像を見る" : "ポイントを開く"}<ArrowUpRight aria-hidden className="size-3.5" />
-            </Link>
+            </MatchLink>
           ) : <span className="text-xs text-muted-foreground">対応するポイント不明</span>}
         </li>
       ))}

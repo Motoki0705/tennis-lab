@@ -14,6 +14,7 @@ from src.tennis_scene.analytics.statistics_attribution import Row
 from src.tennis_web.backend.app import create_app
 from src.tennis_web.backend.snapshots import (
     SavedGeneration,
+    _estimated_input_count,
     metric_cells,
     metric_value,
     practical_metric_value,
@@ -285,6 +286,19 @@ def test_saved_point_rate_interval_is_optional_web_evidence(
         practical["upper_bound"] = 0.9
         with pytest.raises(ValueError, match="disagrees with its point counts"):
             metric_cells(generation)
+
+
+@pytest.mark.parametrize(
+    ("best", "confirmation"),
+    [
+        (True, {}),
+        (True, {"estimation_mode": "best_estimate", "estimated_input_count": 1, "estimated_inputs": []}),
+        (False, {"estimation_mode": "strict", "estimated_input_count": 1, "estimated_inputs": [{}]}),
+    ],
+)
+def test_inconsistent_estimated_input_provenance_is_rejected(best: bool, confirmation: Row) -> None:
+    with pytest.raises(ValueError, match="estimated inputs"):
+        _estimated_input_count(confirmation, InputPolicy.for_mode("gt", best_estimate=best))
 
 
 def test_openapi_matches_live_routes() -> None:

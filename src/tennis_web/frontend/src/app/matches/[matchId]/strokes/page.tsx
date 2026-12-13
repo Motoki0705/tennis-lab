@@ -11,9 +11,9 @@ export async function generateMetadata({ params }: PageProps<"/matches/[matchId]
   return { title: `${match.title} ショット別` };
 }
 
-export default function StrokesPage({ params }: PageProps<"/matches/[matchId]/strokes">) {
+export default function StrokesPage(route: PageProps<"/matches/[matchId]/strokes">) {
   return (
-    <ShotScreenLoader params={params} screen={StrokeAnalysis}>
+    <ShotScreenLoader route={route} screen={StrokeAnalysis}>
       <div>
         <h2 className="text-lg font-semibold">ショットの種類で比べる</h2>
         <p className="text-sm text-muted-foreground">

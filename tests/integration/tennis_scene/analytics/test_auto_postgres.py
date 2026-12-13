@@ -238,6 +238,13 @@ def test_auto_cli_accepts_unmodified_pipeline_sidecars_without_gt(
     assert point["evidence_json"]["deciding_contact_ball_event_id"] == shot["id"]
     assert point["evidence_json"]["winner_pair_assignment_id"] is not None
     assert (attempt["ball_event_id"], attempt["point_id"]) == (shot["id"], point["id"])
+    assert shot["subtype"] is None
+    roots = {
+        row["local_player_id"]: row["evidence_json"]["serve_root_xy_m"]
+        for row in saved["player_identity_maps"] if row["clip_id"] == clip["id"]
+    }
+    assert roots[12][str(SERVE)] == pytest.approx([2.2, 11.7])
+    assert roots[19][str(SERVE)] == pytest.approx([1.5, -11.0])
     assert (attempt["serve_number"], attempt["result"], attempt["source_kind"]) == (
         1,
         "in",

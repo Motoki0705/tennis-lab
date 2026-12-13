@@ -32,6 +32,7 @@ const API_ROW: PlayerPosition = {
 
 const PAGED_ROWS = Array.from({ length: 501 }, (_, i) => ({ ...API_ROW, id: String(i + 1) }));
 const PAGE: PositionPage = {
+  source: { estimationMode: "strict", fallbackReason: null },
   generation: GEN, coordinateSystem: "court_pair_a_negative_y", unavailableReason: null,
   positions: PAGED_ROWS.slice(0, 500), total: 501, offset: 0, limit: 500,
   coverage: { rows: 501, withPosition: 501, withOutcome: 501, missingByReason: {}, unassignedByReason: {}, outcomeMissingByReason: {}, zoneMissingByReason: {} },
@@ -175,7 +176,7 @@ function snapshotFixture() {
           filters: { phase, outcome, zone }, binVersion: "player_position_zone.v1",
           status: d === 0 ? "unavailable" : missing ? "partial" : "complete", estimateKind: d === 0 ? "unavailable" : "reference",
           numerator: n, denominator: d, candidateCount, unknownCount: missing,
-          unknownByReason: missing ? { [reason]: missing } : {}, excludedByReason: {}, winnerSource: "projects_json",
+          unknownByReason: missing ? { [reason]: missing } : {}, excludedByReason: {}, winnerSource: "projects_json", estimatedInputCount: 0,
           strictValue: { ...value },
           practical: {
             version: "practical.v1", value: value.kind === "unavailable" ? null : value.value,
@@ -195,10 +196,10 @@ test("paired slot counts, saved zone rates and reasons remain distinct from draw
   assert.ok(table);
   const [a, b] = table.serve_contact;
   assert.equal(a.lost.denominator, 1);
-  assert.deepEqual(a.lost.shares.net_to_service_line, { kind: "reference", value: 1, numerator: 1, denominator: 1, unresolved: 1 });
+  assert.deepEqual(a.lost.shares.net_to_service_line.value, { kind: "reference", value: 1, numerator: 1, denominator: 1, unresolved: 1 });
   assert.deepEqual(a.lost.unknownByReason, { timing_window_crosses_zone: 1 });
-  assert.deepEqual(b.won.shares.behind_baseline, { kind: "reference", value: 0.5, numerator: 1, denominator: 2, unresolved: 0 });
-  assert.equal(table.point_end[0].lost.shares.net_to_service_line.kind, "unavailable");
+  assert.deepEqual(b.won.shares.behind_baseline.value, { kind: "reference", value: 0.5, numerator: 1, denominator: 2, unresolved: 0 });
+  assert.equal(table.point_end[0].lost.shares.net_to_service_line.value.kind, "unavailable");
   assert.deepEqual(table.point_end[0].lost.unknownByReason, { player_side_unresolved: 2 });
   assert.equal(table.point_end[0].won.candidateCount, 0);
   assert.equal(analysis.coverage.unassignedByReason[END_HOLD], 4);

@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 import torch
 
+from src.submodules.people_model_assets import PEOPLE_MODEL_CHECKPOINTS
 from src.tasks.person_tracking.sequence import TrackingConfig
 from src.tennis_scene.pipeline.components.people import person_features, pose_estimation
 from src.tennis_scene.pipeline.components.people import person_tracking as module
@@ -19,6 +20,7 @@ from src.tennis_scene.pipeline.recipes.assets import enabled_model_assets
 from src.tennis_scene.pipeline.recipes.standard import standard_definition
 from src.tennis_scene.pipeline.runtime.runner import ComponentRunner
 from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef, ClipStore
+from src.utils.checksum import dual_sha256
 from src.utils.io import json_value
 from tests.unit.tennis_scene.pipeline.config_factories import (
     fake_encoder_spec,
@@ -34,19 +36,24 @@ from tests.unit.tennis_scene.test_pipeline_configuration import _runtime
 
 
 @pytest.mark.parametrize('body_enabled', [False, True])
-def test_default_assets_and_schema_wiring_are_explicit(tmp_path: Path, body_enabled: bool) -> None:
+def test_default_assets_and_schema_wiring_are_explicit(tmp_path: Path, body_enabled: bool, monkeypatch: pytest.MonkeyPatch) -> None:
     from src.tennis_scene.pipeline.contracts import ClipSource
-    cfg = runtime(tmp_path, overrides=(f'gvhmr.enabled={str(body_enabled).lower()}',))
+    cfg = runtime(tmp_path, overrides=(f'gvhmr.enabled={str(body_enabled).lower()}',), legacy_people=False)
     assert cfg.tracking.method == 'strongsort_pp_pose' and not cfg.merge_duplicate_person_boxes
     assert cfg.tracking.online_config().pose_weight == .15
     assets = enabled_model_assets(cfg)
-    assert assets['detector'] == cfg.people.dino_checkpoint
-    expected = {'court', 'ball', 'detector', 'vitpose', 'tracking_encoder', 'aflink', 'association_encoder'}
+    assert assets['rfdetr-l'] == cfg.people.rfdetr_checkpoint
+    assert assets['rtmpose-x'] == cfg.people.rtmpose_checkpoint
+    expected = {'court', 'ball', 'rfdetr-l', 'rtmpose-x', 'tracking_encoder', 'aflink', 'association_encoder'}
     if body_enabled:
         expected.update(cfg.people.body_assets())
     assert set(assets) == expected
     assert assets['tracking_encoder'] == cfg.tracking_encoder_weights and assets['aflink'] == cfg.aflink_checkpoint
     materialize_assets(assets.values(), tmp_path, court=cfg.court_kp)
+    for model in ('rfdetr-l', 'rtmpose-x'):
+        pin = PEOPLE_MODEL_CHECKPOINTS[model]
+        monkeypatch.setitem(PEOPLE_MODEL_CHECKPOINTS, model, replace(pin, sha256=dual_sha256(assets[model])))
+    monkeypatch.setattr('src.submodules.models.rfdetr.person_detector.require_rf_detr_version', lambda: None)
     source = ClipSource('test', tuple(SourceVideo(f'cam{i}', tmp_path / f'{i}.mp4', 'hash', 5, 30., 1920, 1080) for i in range(3)))
     nodes = {n.name: n for n in standard_definition(cfg, source, code_identity='test')}
     node = nodes['person_tracking/cam0']
@@ -88,8 +95,9 @@ def test_standard_pipeline_rejects_comparison_methods(method: str) -> None:
 def test_person_settings_change_only_their_stage_cache_identities(
     tmp_path: Path, setting: str, changed_nodes: set[str],
 ) -> None:
-    baseline = runtime(tmp_path, overrides=("device=cuda",))
-    candidate = runtime(tmp_path, overrides=("device=cuda", f"people_models.runtime.{setting}"))
+    overrides = ("device=cuda",)
+    baseline = runtime(tmp_path, overrides=overrides)
+    candidate = runtime(tmp_path, overrides=(*overrides, f"people_models.runtime.{setting}"))
     materialize_assets(enabled_model_assets(baseline).values(), tmp_path, court=baseline.court_kp)
     source = ClipSource("test", tuple(SourceVideo(f"cam{i}", tmp_path / f"{i}.mp4", "hash", 5, 30., 640, 480) for i in range(3)))
     store = ClipStore(tmp_path / "store", json_value(source))

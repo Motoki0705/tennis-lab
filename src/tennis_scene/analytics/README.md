@@ -234,7 +234,7 @@ For explicitly annotation-only statistics, pass `--mode annotated_sequence`. Wit
 or supplied policy, it uses the observed sequence and records annotation and inference
 provenance. A score-chain wait remains visible in the ingest audit.
 
-Choose one reading explicitly with `--strict`, `--fact-policy FILE` for a policy audited
+Choose one reading explicitly with `--strict`, `--best-estimate`, `--fact-policy FILE` for a policy audited
 for the selected mode and release, or `--derive-fact-policy` to audit and derive it in the same
 run. Derivation needs train clips with independent comparisons and the evaluation identity
 and visual hitter references. A missing choice or missing evaluation evidence returns an
@@ -252,6 +252,109 @@ the dedicated DB after successful generation, for example for
 [Web deployment](../../tennis_web/deployment/README.md#開発用-postgresql-17). The receipt
 identifies its loopback port and owned resources. Input waits and failed builds clean up their
 provisional database.
+
+##### Best estimates and hold counts
+
+The statistics reading is independent of the sequence mode. Keep the same published
+match and output root for both builds. Each command owns a separate database.
+
+```bash
+analytics=(.venv/bin/python -m src.tennis_scene.analytics)
+build=(match-build run "$MATCH_DIRECTORY" --mode annotated_sequence --output "$STATISTICS_ROOT" --database cleanup)
+"${analytics[@]}" "${build[@]}" --strict
+"${analytics[@]}" "${build[@]}" --best-estimate
+"${analytics[@]}" metrics compare-holds \
+  "$STATISTICS_ROOT/annotated_sequence/statistics.json" \
+  "$STATISTICS_ROOT/annotated_sequence_best_estimate/statistics.json"
+```
+
+`compare-holds` reads the two reports offline. It checks the match and sequence pins
+and returns `cell_count`, `by_status`, `held_cell_count` and `by_reason` with
+`strict` and `best_estimate` columns. A cell contributes once per distinct key in
+`unknown_by_reason` and once to the held total if any key is present. An empty
+population with no unknowns contributes only to the total and status counts.
+
+For a single PostgreSQL instance run `metrics generate` twice with the same match and
+manifest arguments, adding `--best-estimate` only on the second invocation. Save stdout
+to distinct files. The default reading is strict. A train-derived fact policy and
+`--best-estimate` are mutually exclusive. A best-estimate policy sets
+`input_policy.best_estimate=true` in the generation fingerprint and in every snapshot's
+filters. Use `snapshot_policy(filters).estimation_mode` to read the selection, including
+older strict snapshots. The JSON report also names `estimation_mode`. Both generations
+remain available to `metrics evidence`. For an older statistics version such as
+v19, regenerate strict statistics and use the new v20 IDs for evidence and the
+existing Web reader. Republish the Web summary after regeneration.
+
+The best-estimate rules apply when binding statistics. The published annotations and
+the evidence rows stay intact.
+
+- Count adopted probable and uncertain in-point shots. Serve analysis admits probable
+  serves. For point contact coverage, ignore annotation gaps and admit probable and
+  uncertain labeled contacts. Missing bounds, truncation and unknown event kinds
+  still require evidence.
+- Ingest stores half-open `inactive_ball_intervals` from the published scene when
+  every camera reports `no_active_ball`. Best estimates treat those frames as outside
+  play with no contact, including in the serve options used for sequence rates.
+  Unknown positions, missing 3D samples and single-camera disagreement cannot
+  establish inactivity. An empty list means no intervals were found. If this
+  field is absent, best estimates require a new ingest. GT and Hybrid use
+  ingest definition `7`. Sequence ingestion pins the per-clip intervals in
+  `inactive_ball_intervals_sha256`. Rerun ingest on the same release and use the
+  returned match context for the evidence stages and statistics, or run
+  `match-build` in a fresh output directory. The older context remains intact.
+- Use an observed S4 call for a missing landing decision. An inconclusive S4 call
+  keeps its geometry reason. Serve conditions use the match sequence's server,
+  winner and pre-point score when human scores are unavailable. The existing ledger
+  prediction selects among ambiguous sequence values. Forced and unforced error
+  metrics exclude points without a reviewed assessment.
+- For a held hitter, use the highest scored S2 candidate, including a root-only
+  observation. Resolve the global ID from the nearest identified interval of the
+  same track in the clip. Use the closest stable roster containing that player
+  for a missing or short interval. A point without a complete pair assignment
+  borrows the nearest complete point's pair keys. Ties favor the earlier observation.
+- Without a confirmed scoring anchor, the pair serving first in match time is
+  team A and the opposing pair is B. An adopted in-play serve remains the
+  opening even if its sequence point is held. If its pair cannot be identified,
+  later serves cannot establish this anchor. The assignment follows the pair through
+  end changes and can disagree with the order in `match.json`. This mapping
+  supplies team credit for shots and points. Unreturned shots use the hitter
+  of the credited contact.
+- A missing server uses the hitter at the serve. For a missing receiver, require
+  an identified opponent across both the net and the center line from the server.
+  Prefer the confirmed server over a conflicting hitter when the observed
+  serve end supports that server. The identity writer saves valid court-plane root positions at
+  serve frames in `player_identity_maps.evidence_json.serve_root_xy_m`.
+  Rerun `identity` on earlier annotated ingests to add these observations.
+  Adding positions alone preserves the map and pair IDs, strict generations
+  and positioning fingerprints. For Auto, rerun `ingest --mode auto` with the
+  original inputs and settings and use the new v5 ingest context. It samples
+  positions using the shot linked to each inferred serve attempt. A regular
+  game with no consistent serving player uses the server of its opening point.
+  Missing observations leave their holds in place.
+
+To add a rule, check `input_policy.best_estimate` (or `data.best_estimate` after
+binding). Attach each substituted field to the [Sample](statistics.py) that uses it
+with [EstimatedInput](statistics_estimates.py). For example, a resolved line call
+can carry the following evidence.
+
+```python
+from src.tennis_scene.analytics.statistics_estimates import EstimatedInput
+
+sample = sample.with_estimates(EstimatedInput(
+    table="shot_geometry_features", row_id=geometry_id, field="landing_result",
+    reason="landing_line_call_unknown", rule="use_observed_geometry", value="out_wide",
+))
+```
+
+Keep the hold when a rule cannot supply a value. Carry the input through dependent
+samples, including decisions about population membership. For instance, a
+probable shot can establish the next shot's role or the previous shot's result.
+A sequence score can rule a serve out of a conditional population. Both kinds
+of dependency must retain the fields used in that decision. The cell builder stores
+`estimated_inputs` and `estimated_input_count` in `filters.confirmation_evidence`.
+It counts each `(table, row_id, field)` once and rejects conflicting records and
+estimated inputs on strict cells. Strict cells have count zero. The existing
+`practical_estimate.estimated_count` counts samples in the separate practical reading.
 
 #### Audit the fact ledger
 
@@ -650,7 +753,7 @@ Predicted shot counts and subtype shares use [`PREDICTED_CONTACT_POLICIES`](stat
 
 Alembic revision `0005` adds `estimate_kind`, `lower_bound` and `upper_bound`. A scalar has kind `exact` for resolved evidence or `reference` when derived from predicted contacts, IDs or geometric line candidates. A biased rate with independent numerator `n`, independent denominator `d` and `m` outcome-dependent exclusions has kind `bounds` and a NULL `value`. Its endpoints are `n/(d+m)` and `(n+m)/(d+m)`. Only those excluded units enter the interval. Unknown coverage and other excluded units retain their own counts. A cell without a scalar or a range has kind `unavailable`. The `status` field describes independent observation coverage. The report gives a separate count for each estimate kind.
 
-Statistics generation `analytics_statistics.v19` saves `ledger_practical.v2` under `filters.confirmation_evidence.practical_estimate`. Pass the train-derived policy with `metrics generate --fact-policy <path>`. An invocation without a fact policy uses confirmed ledger observations for the practical calculation. With a policy, the practical reading admits confirmed observations, `relax`, `estimate` and predictions from groups without independent train comparisons. Rejected predictions and holds without a prediction stay unresolved. The generation includes the exact policy SHA-256. It saves that digest with the cells and stores the policy document once in the same generation. Tennis Web validates the document and uses its reading for both shot and serve rows.
+Statistics generation `analytics_statistics.v20` saves `ledger_practical.v2` under `filters.confirmation_evidence.practical_estimate`. Pass the train-derived policy with `metrics generate --fact-policy <path>`. The default calculation uses confirmed ledger observations. [Best estimates](#best-estimates-and-hold-counts) have a separate generation. With a policy, the practical reading admits confirmed observations, `relax`, `estimate` and predictions from groups without independent train comparisons. Rejected predictions and holds without a prediction stay unresolved. The generation includes the exact policy SHA-256. It saves that digest with the cells and stores the policy document once in the same generation. Tennis Web validates the document and uses its reading for both shot and serve rows.
 
 For sequence statistics, audit the same `--statistics-mode` as `metrics generate --mode`. A policy from the annotation-only sequence has a different scope from the reviewed sequence, even when both share one ingest. Regenerate a historical statistics generation to trace it with `metrics evidence`. The saved cells remain in scoped exports.
 

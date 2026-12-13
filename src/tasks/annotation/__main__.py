@@ -92,7 +92,6 @@ def compact_status(status: dict[str, Any]) -> dict[str, Any]:
             else {
                 "state": status["workflow"]["state"],
                 "reason": status["workflow"].get("reason"),
-                "learning": status["workflow"].get("learning"),
             },
             "worker_states": dict(
                 Counter(row["state"] for row in status.get("workers", []))

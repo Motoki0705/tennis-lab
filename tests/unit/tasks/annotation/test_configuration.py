@@ -45,6 +45,7 @@ from src.tasks.base.annotation.resources import ResourceManager
 from src.tasks.base.annotation.screening.contracts import ScreeningPolicy
 from src.tasks.player_detection.annotation.contracts import DinoInferenceConfig
 from src.utils.paths import PROJECT_ROOT
+from tests.support.tasks.ball_detection import heatmap_annotation
 from tests.support.tasks.local_annotation import local_configuration
 
 
@@ -119,9 +120,9 @@ def example(tmp_path: Path) -> Example:
                     version="fixture",
                     training_weights=blob,
                     inference_weights=blob,
-                    configuration=blob,
+                    configuration=write_document(layout, root / "spec.json", heatmap_annotation.checkpoint_spec()),
                 ),
-                inference=blob,
+                inference=write_document(layout, root / "inference.json", heatmap_annotation.inference()),
                 review=None,
                 learning=None,
                 products=(
@@ -258,16 +259,36 @@ def test_configuration_freezes_extra_free_space_mount_without_scanning_it(
 
 
 @pytest.mark.parametrize(
+    "invalid,reason",
+    [("stride", "stride"), ("decoder", "Video preparation"), ("weights", "checkpoint root")],
+)
+def test_ball_plan_rejects_incompatible_settings_before_registration(
+    example: Example, invalid: str, reason: str
+) -> None:
+    plan = example.configuration.plan
+    task = plan.tasks[0]
+    if invalid == "weights":
+        spec = heatmap_annotation.checkpoint_spec().model_copy(update={"checkpoint_weights_only": False})
+        ref = write_document(example.layout, example.layout.path("campaigns", "unsafe.json"), spec)
+        task = task.model_copy(update={"model": task.model.model_copy(update={"configuration": ref})})
+    else:
+        config = heatmap_annotation.inference(jpeg=invalid == "decoder")
+        if invalid == "stride":
+            config = config.model_copy(update={"stride": 9})
+        ref = write_document(example.layout, example.layout.path("campaigns", "invalid.json"), config)
+        task = task.model_copy(update={"inference": ref})
+    changed = plan.model_copy(update={"tasks": (task,)})
+    with pytest.raises(ValueError, match=reason):
+        configure(example.layout, example.configuration.model_copy(update={"plan": changed}))
+    assert not example.layout.path("resources", "shared", "scope.json").exists()
+
+
+@pytest.mark.parametrize(
     "variant", ["valid", "video_decoder", "video_output", "quality"]
 )
-@pytest.mark.parametrize("hybrid", [False, True])
 def test_jpeg_configuration_requires_one_explicit_frame_contract(
-    example: Example, variant: str, hybrid: bool
+    example: Example, variant: str
 ) -> None:
-    from src.tasks.ball_detection.annotation.contracts import (
-        HybridInferenceConfig,
-        MDDInferenceConfig,
-    )
     from src.tasks.ball_detection.generate_dataset.frame_store.publishing.contracts import (
         BallPublicationPolicy,
     )
@@ -287,22 +308,9 @@ def test_jpeg_configuration_requires_one_explicit_frame_contract(
             maximum_unprepared_sources=1,
         ),
     )
-    coordinate_config = MDDInferenceConfig(
-        stride=32,
-        device="cpu",
-        precision="float32",
-        decode=(
-            "pyav_rgb24_native"
-            if variant == "video_decoder"
-            else "opencv_jpeg_rgb24_native"
-        ),
-    )
     inference = write_document(
         layout, inputs / "inference.json",
-        HybridInferenceConfig(
-            **coordinate_config.model_dump(exclude={"schema_version"}),
-            presence_threshold=.5, subpixel=False,
-        ) if hybrid else coordinate_config,
+        heatmap_annotation.inference(jpeg=variant != "video_decoder"),
     )
     publication = write_document(
         layout,

@@ -10,6 +10,7 @@ from src.tennis_scene.analytics.positioning_contract import POSITION_TABLE
 from src.tennis_scene.analytics.statistics_attribution import Row, Tables
 from src.tennis_web.backend.player_names import display_name
 from src.tennis_web.backend.schemas import (
+    EstimationSource,
     PlayerPosition,
     PositionCoverage,
     PositionPage,
@@ -83,12 +84,14 @@ def _project(row: Row, clip: Row, names: Mapping[str, str]) -> PlayerPosition:
 
 
 def position_page(
-    tables: Tables, mode: str, query: PositionQuery, *, generation: str, names: Mapping[str, str],
+    tables: Tables, mode: str, query: PositionQuery, *, generation: str,
+    source: EstimationSource, names: Mapping[str, str],
 ) -> PositionPage:
     rows = tables.get(POSITION_TABLE, [])
     selected = _selected(rows, query)
     clips = {row["id"]: row for row in tables["clips"]}
     return PositionPage(
+        source=source,
         generation=generation,
         unavailable_reason=(
             "reviewed_sequence_required"

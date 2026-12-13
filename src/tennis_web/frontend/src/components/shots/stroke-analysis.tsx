@@ -3,6 +3,7 @@
 import { ChevronRight } from "lucide-react";
 
 import { parseParam, Segmented } from "@/components/controls/segmented";
+import { MetricText } from "@/components/metrics/metric-value";
 import {
   ANALYSIS_STROKES,
   CONTACT_ZONES,
@@ -14,7 +15,7 @@ import {
   type ShotCellSet,
 } from "@/lib/contract/shot-analysis";
 import type { AnalysisStroke, ShotAnalysisRow } from "@/lib/contract/types";
-import { metricText, SIDE_COLOR, STROKE_LABEL } from "@/lib/format";
+import { SIDE_COLOR, STROKE_LABEL } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { MeasureStrip, measureDomains, type MeasureDomain } from "./measure-strip";
 import { MissSummary, ShotRateDetails } from "./miss-summary";
@@ -139,7 +140,7 @@ function ZoneSplit({ stroke, cells, rows }: {
           return (
             <li key={zone} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 py-1.5">
               <span className="min-w-0 truncate">{ZONE_LABEL[zone]}</span>
-              <span className="font-numeric whitespace-nowrap tabular-nums">{metricText(miss.value, "ratio")}</span>
+              <span className="font-numeric whitespace-nowrap tabular-nums"><MetricText cell={miss} unit="ratio" /></span>
               <div className="col-span-2"><ShotRateDetails cell={miss} /></div>
             </li>
           );

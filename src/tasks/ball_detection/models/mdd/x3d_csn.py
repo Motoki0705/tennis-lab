@@ -7,7 +7,7 @@ import math
 import torch
 from torch import Tensor, nn
 
-from src.tasks.ball_detection.models.mdd.config import MDDPretrainConfig
+from src.tasks.ball_detection.models.mdd.config import TemporalModelConfig
 from src.tasks.ball_detection.models.mdd.execution import checkpoint_call
 from src.tasks.ball_detection.models.mdd.stage_config import MDDStageHeatmapConfig
 
@@ -62,7 +62,7 @@ class X3DCSNEncoder(nn.Module):
     is derived from the topology and contributes no parameters or buffers.
     """
 
-    def __init__(self, config: MDDPretrainConfig) -> None:
+    def __init__(self, config: TemporalModelConfig) -> None:
         super().__init__()
         if config.encoder_variant != "x3d_csn" or config.temporal_mixing != "depthwise3d":
             raise ValueError("X3D/CSN requires x3d_csn/depthwise3d configuration")

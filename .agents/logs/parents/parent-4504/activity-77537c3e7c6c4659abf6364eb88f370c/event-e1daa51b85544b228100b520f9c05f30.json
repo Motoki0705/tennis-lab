@@ -1,0 +1,70 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "65ce37d521eec89dcb3fd2d4b49dcbd10fa470d58cb815bb2377faaef2f88fe7",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/4504"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "a2ca1c244d3348e78664de5f2eb209c6",
+          "instruction": "Execute parent.merge-continue",
+          "operation": "resume",
+          "summary": "parent.merge-continue",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/4504"
+        }
+      ],
+      "reason": "停止の原因: レビュー用 worktree の作成（`git worktree add`、約 7.9 万ファイル）が、`parent/snapshot.py` の GIT_TIMEOUT 60 秒を超えたとみられる。ワーカー 3 件の実行で負荷平均が 6〜7 あった。手元で同じ HEAD を書き出すと 45.7 秒かかった。さらに、後片付けの finally が途中までできた `pr-4586` ディレクトリを unlink し、Errno 21 で元の例外を隠した。worktree は initializing のロックが付いたまま残っていた。\n対処: 残っていたレビュー用 workspace（`.claude/worktrees/review-[private identifier]`）を削除した。中身は、ロック付きの worktree と、context.json、request.json、pr-4586.diff。`git worktree list` に残りがないことを確認した。ラウンド 1 の正式レビューを再試行する。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "067f6ef374c4430db5c3a49ece8a4646",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.merge-continue; artifact=operation judgement; content_sha256=f3f82f29b82f72a856c8cb5b520f4d8d543c2ac5646c4ab1d154ddbb42791b92; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "e1daa51b85544b228100b520f9c05f30",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "77537c3e7c6c4659abf6364eb88f370c",
+      "delegation": null,
+      "issue": null,
+      "parent": 4504,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-12T18:14:21.674598+00:00"
+      },
+      "recorded_at": "2026-12-12T18:14:21.674618+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 1,
+    "version": 2
+  }
+}

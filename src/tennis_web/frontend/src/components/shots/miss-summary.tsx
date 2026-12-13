@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
 
-import { MetricDetails, RatioTrack } from "@/components/metrics/metric-value";
+import { MetricDetails, MetricText, RatioTrack } from "@/components/metrics/metric-value";
 import { SHOT_ERRORS, type ShotCell, type ShotCellSet, type ShotError } from "@/lib/contract/shot-analysis";
-import { formatValue, metricText } from "@/lib/format";
+import { formatValue } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 const FEW_SHOTS = 10;
@@ -31,7 +31,7 @@ export function MissSummary({ cells, color, className }: { cells: ShotCellSet; c
     <div className={cn("flex flex-col gap-2", className)}>
       <div className="flex items-baseline justify-between gap-2">
         <span className="shrink-0 text-xs text-muted-foreground">ミス率</span>
-        <span className="font-numeric text-xl font-semibold">{metricText(miss, "ratio")}</span>
+        <span className="font-numeric text-xl font-semibold"><MetricText cell={cells.miss} unit="ratio" /></span>
       </div>
       {miss.kind !== "unavailable" && <RatioTrack value={miss} color={color} />}
       <ShotRateDetails cell={cells.miss}>
@@ -43,7 +43,7 @@ export function MissSummary({ cells, color, className }: { cells: ShotCellSet; c
               <div key={error} className="col-span-2 grid grid-cols-subgrid">
                 <dt>{ERROR_LABEL[error]}</dt>
                 <dd className="text-right">
-                  {metricText(value, "ratio")}
+                  <MetricText cell={cells.errors[error]} unit="ratio" />
                   {value.kind !== "unavailable" && `（${evidence.practical.numerator}本）`}
                   {strict.kind === "interval" && ` 厳格な範囲 ${formatValue(strict.low, "ratio")}–${formatValue(strict.high, "ratio")}%`}
                 </dd>

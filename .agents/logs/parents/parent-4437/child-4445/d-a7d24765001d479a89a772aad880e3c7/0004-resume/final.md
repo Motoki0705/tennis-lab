@@ -1,0 +1,5 @@
+[PR #4537](https://github.com/Motoki0705/tennis-lab/pull/4537) は ready で、HEAD は `da7d20ae5b093baf3997e7a7beed48ad4ccbaaed` です。Web は 1,534 clip のうち 300 clip まで差分 0 で照合が進んでいます。全件照合後に E: へ登録するジョブが稼働中です。
+
+同じ HEAD の [全体 CI](https://github.com/Motoki0705/tennis-lab/actions/runs/48994302757) も実行中です。完了後、main の基準 run との差分と Web の登録結果を PR に記録します。
+
+PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"local","job_ids":["20261212T154747Z_3e45c87de0da_i4445-web-readback-main","20261212T155506Z_39f43d622ac0_i4445-hosted-ci-compare"]},"pr":4537,"head":"da7d20ae5b093baf3997e7a7beed48ad4ccbaaed","verification":[{"status":"passed","summary":"同一HEADで追加テスト19件、prepush 281件、ruff・mypyが通過"},{"status":"passed","summary":"TrackNetとMeijiをE:に登録し、全ファイルのSHA-256を照合済み"},{"status":"not_run","summary":"Webは300/1,534 clipまで差分0。全件照合・E:登録と全体CI比較の確定結果は待機中"}]}

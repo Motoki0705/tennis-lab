@@ -59,9 +59,9 @@ def test_optional_publication_and_receipt_interruption_resume_only_publication(
     )
     person_runtime = fixture.hydra_config.people_models.runtime
     precision = (
-        {"dino_detector": "fp32", "vitpose": "fp32"}
+        {"rfdetr_l": "fp32", "rtmpose_x": "fp32"}
         if publish
-        else {"dino_detector": "bf16", "vitpose": "fp16"}
+        else {"rfdetr_l": "fp16", "rtmpose_x": "fp16"}
     )
     for model, value in precision.items():
         person_runtime[model].precision = value
@@ -82,6 +82,7 @@ def test_optional_publication_and_receipt_interruption_resume_only_publication(
         )
 
     orchestrator = application(fixture.config)
+    store = fixture.store / "people-models/rfdetr-l+rtmpose-x"
     args = dict(
         video_paths=fixture.config.video_paths,
         camera_ids=fixture.config.camera_ids,
@@ -102,7 +103,7 @@ def test_optional_publication_and_receipt_interruption_resume_only_publication(
             patch.setattr(scene_workflow, "write_document", interrupted)
             with pytest.raises(InterruptedError, match="publisher commit"):
                 orchestrator.run(**args)
-        status = json.loads((fixture.store / "run.json").read_text())
+        status = json.loads((store / "run.json").read_text())
         assert status["annotation"]["status"] == status["scene"]["status"] == "complete"
         assert status["dataset"]["status"] == "failed"
         assert not (workflow.directory / "publication.json").exists()
@@ -119,13 +120,13 @@ def test_optional_publication_and_receipt_interruption_resume_only_publication(
         assert document["clip_id"] == "match_001/clip_012"
         assert tuple(document["cameras"]) == ("cam0", "cam1", "cam2")
         assert orchestrator.last_receipt["annotation"]["ball_positions"] == match.relative(positions)
-        store = orchestrator.last_store
-        assert store is not None
+        clip_store = orchestrator.last_store
+        assert clip_store is not None
         for camera in document["cameras"]:
-            reference = store.references()[f"ball_detection/{camera}"]
-            assert store.descriptor(reference)["provenance"]["importer"] == "match_ball_positions"
+            reference = clip_store.references()[f"ball_detection/{camera}"]
+            assert clip_store.descriptor(reference)["provenance"]["importer"] == "match_ball_positions"
 
-    completion = fixture.store / "scene-completion.json"
+    completion = store / "scene-completion.json"
     original_completion = completion.read_text()
     saved = json.loads(original_completion)
     assert saved["person_precision"] == precision
@@ -138,7 +139,7 @@ def test_optional_publication_and_receipt_interruption_resume_only_publication(
         Mock(side_effect=AssertionError("Publication recovery rebuilt scene")),
     )
     if publish:
-        for model in ("dino_detector", "vitpose"):
+        for model in ("rfdetr_l", "rtmpose_x"):
             with monkeypatch.context() as patch:
                 patch.setitem(person_runtime[model], "precision", "fp16")
                 orchestrator.config = PipelineRuntimeConfig.from_config(fixture.hydra_config)

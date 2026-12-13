@@ -3,14 +3,20 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import replace
 
 from src.tennis_scene.analytics.facts.contracts import FactKind
 from src.tennis_scene.analytics.facts.outcomes import SEQUENCE_POINTS
 from src.tennis_scene.analytics.facts.statistics_reading import StatisticsReading
 from src.tennis_scene.analytics.metrics import ScoreRateOutcome
-from src.tennis_scene.analytics.statistics_attribution import Row, Tables, group_rows
+from src.tennis_scene.analytics.statistics_attribution import (
+    Row,
+    Tables,
+    group_rows,
+    only_known,
+)
+from src.tennis_scene.analytics.statistics_estimates import EstimatedInput
 from src.tennis_scene.analytics.statistics_inputs import CanonicalPoint
 from src.tennis_scene.analytics.statistics_score_candidates import (
     RateUnit,
@@ -81,11 +87,14 @@ def _service_outcomes(
 
 
 def pair_point(point: CanonicalPoint, reading: StatisticsReading | None = None) -> CanonicalPoint:
-    """Use two local labels for resolved pairs without assigning absolute teams."""
+    """Keep pair results in local labels unless the opening serve anchors both teams."""
     if point.sequence is None or not point.local or len(point.pairs) != 2:
         return point
     left, right = sorted(point.pairs)
     labels: dict[str, Side] = {left: "A", right: "B"}
+    anchored = bool(point.identity_inputs("team_estimates"))
+    if anchored:
+        labels = {pair: team for pair, team in point.pairs.items() if team is not None}
     facts = point.sequence["facts"]
     adopted = ()
     if reading is None:
@@ -104,8 +113,8 @@ def pair_point(point: CanonicalPoint, reading: StatisticsReading | None = None) 
                 row={**view.row, "ledger_fact_ids": (*view.row.get("ledger_fact_ids", ()), *adopted)}
                 if reading is not None and reading.practical else view.row,
                 pairs=labels,
-                winner=labels.get(winner),
-                server=labels.get(server),
+                winner=labels.get(winner, view.winner if anchored else None),
+                server=labels.get(server, view.server if anchored else None),
             )
             for view in point.local
         ),
@@ -116,7 +125,10 @@ class SequenceRatePopulation:
     def __init__(
         self, tables: Tables, points: tuple[CanonicalPoint, ...], rules: ScoringRules,
         *, clip_subset: frozenset[int] | None = None,
+        inactive_contacts: Mapping[tuple[int, str], EstimatedInput] | None = None,
+        best_estimate: bool = False,
     ):
+        self.best_estimate = best_estimate
         self.points = (
             points if clip_subset is None
             else tuple(point for point in points if point.clip_id in clip_subset)
@@ -125,6 +137,26 @@ class SequenceRatePopulation:
         self.rules = rules
         transitions = tables["match_sequence_transitions"]
         self.options = {row["id"]: row for row in tables["match_sequence_options"]}
+        # Sequence edges refer to the release event IDs, not database event IDs.
+        # Keep the persisted projection intact for strict reads and evidence checks.
+        self.omitted: dict[int, list[EstimatedInput]] = defaultdict(list)
+        self.removed_numbers: dict[int, set[int]] = {}
+        if inactive_contacts:
+            for key, option in self.options.items():
+                evidence = option["evidence"]
+                active = []
+                for delivery in evidence.get("serves", ()):
+                    source = delivery["attempt"]["source_event_id"]
+                    interval = inactive_contacts.get((option["clip_id"], source))
+                    if interval is None:
+                        active.append(delivery)
+                    else:
+                        self.omitted[key].append(interval)
+                if key in self.omitted:
+                    self.options[key] = {**option, "evidence": {**evidence, "serves": active}}
+                    self.removed_numbers[key] = {
+                        row["attempt"]["serve_number"] for row in evidence["serves"]
+                    } - {row["attempt"]["serve_number"] for row in active}
         self.by_choice = {
             option["option_index"]: rows
             for option_id, rows in group_rows(transitions, "option_id").items()
@@ -138,6 +170,49 @@ class SequenceRatePopulation:
             for point in points
             if point.sequence is not None and point.id is not None
         }
+
+    def _memberships(
+        self, point: CanonicalPoint, edges: list[Row], subject: str, *, returning: bool = False,
+    ) -> tuple[list[Row], tuple[EstimatedInput, ...]]:
+        """Fill missing actors only. Keep each supported edge's score and winner."""
+        if not self.best_estimate or subject == "team":
+            return edges, ()
+        result = []
+        inputs: list[EstimatedInput] = []
+        if subject == "pair":
+            inputs.extend(point.identity_inputs("pair_estimates"))
+        for edge in edges:
+            facts = edge["facts"]
+            if subject == "pair" and facts.get("server_pair") is None:
+                serve = next((shot for shot in point.shots if shot.role == "serve" and not shot.exclusion), None)
+                pair = only_known(
+                    view.attribution.pair for view in serve.views if view.excluded is None
+                ) if serve is not None else None
+                if pair is not None and serve is not None:
+                    inputs.extend(serve.attribution_inputs("pair"))
+                else:
+                    pair = only_known(key for key, team in point.pairs.items() if team == facts["server_team"])
+                    inputs.extend(point.identity_inputs("team_estimates"))
+                if pair is not None and pair in point.pairs:
+                    inputs.append(EstimatedInput(
+                        "match_sequence_transitions", edge["id"], "facts/server_pair", "pair_participation_unknown",
+                        "serving_pair_in_point_roster", pair,
+                    ))
+                    facts = {**facts, "server_pair": pair}
+            elif subject == "player":
+                field = "receiver_player" if returning else "server_player"
+                evidence = point.identity_inputs("receiver_estimates" if returning else "server_estimates")
+                if facts.get(field) is None and evidence:
+                    player = (only_known(view.receiver_player for view in point.local)
+                              if returning else point.server_identity[0])
+                    if returning and facts.get("server_player") not in (None, point.server_identity[0]):
+                        result.append(edge)
+                        continue
+                    if player is not None:
+                        inputs.extend(evidence)
+                        facts = {**facts, field: player}
+            result.append({**edge, "facts": facts})
+        return result, tuple(inputs)
 
     def _path_game_edges(self, closing: Row) -> list[Row]:
         """Collect the scoring edges on every path to the end of this game."""
@@ -196,10 +271,18 @@ class SequenceRatePopulation:
                     for path in game_edges.values() for step in path
                 ):
                     continue
-                yield (
-                    point,
-                    self._unit(point, edges, metric, subject_type, subject_id, game, game_edges),
-                )
+                inputs: tuple[EstimatedInput, ...] = ()
+                if subject_type == "pair" or (subject_type == "player" and not game):
+                    edges, inputs = self._memberships(point, edges, subject_type)
+                unit = self._unit(point, edges, metric, subject_type, subject_id, game, game_edges)
+                if inputs:
+                    unit = replace(unit, estimates=(*unit.estimates, *inputs))
+                if game and self.omitted:
+                    unit = replace(unit, estimates=unit.estimates + tuple(
+                        item for path in game_edges.values() for edge in path
+                        for item in self.omitted.get(edge["option_id"], ())
+                    ))
+                yield point, unit
 
     def _point_edges(self, projection: Row) -> list[Row]:
         return [
@@ -220,16 +303,18 @@ class SequenceRatePopulation:
             if point.id is None:
                 yield point, RateUnit(None, hold_reason=point.reason)
             else:
-                yield (
-                    point,
-                    self._service_unit(
-                        point,
-                        self._point_edges(point.sequence),
-                        metric,
-                        subject_type,
-                        subject,
-                    ),
+                edges = self._point_edges(point.sequence)
+                edges, inputs = self._memberships(
+                    point, edges, subject_type, returning=metric == "return.point_win_rate",
                 )
+                unit = self._service_unit(point, edges, metric, subject_type, subject)
+                if inputs:
+                    unit = replace(unit, estimates=inputs)
+                if self.omitted:
+                    unit = replace(unit, estimates=unit.estimates + tuple(
+                        item for edge in edges for item in self.omitted.get(edge["option_id"], ())
+                    ))
+                yield point, unit
 
     def _service_unit(
         self,
@@ -246,6 +331,17 @@ class SequenceRatePopulation:
         incomplete: set[ScoreRateOutcome] = set()
         role_observed = False
         for edge in edges:
+            option_id = edge["option_id"]
+            serves = self.options[option_id]["evidence"]["serves"]
+            if option_id in self.omitted and (
+                not serves
+                or (metric in ("serve.first_in_rate", "serve.first_point_win_rate")
+                    and 1 in self.removed_numbers[option_id])
+                or (metric == "serve.second_point_win_rate" and 2 in self.removed_numbers[option_id])
+            ):
+                outcomes.add("outside")
+                role_observed = True
+                continue
             facts = edge["facts"]
             member = _service_membership(
                 point, facts, subject_type, subject, returning=returning
@@ -260,11 +356,7 @@ class SequenceRatePopulation:
                 if (facts["winner_team"] == facts["server_team"]) != returning
                 else "lost"
             )
-            candidate = _service_outcomes(
-                metric,
-                outcome,
-                self.options[edge["option_id"]]["evidence"]["serves"],
-            )
+            candidate = _service_outcomes(metric, outcome, serves)
             if not candidate:
                 incomplete.update(("outside", outcome))
                 if metric == "serve.first_in_rate":
@@ -295,6 +387,9 @@ class SequenceRatePopulation:
             return RateUnit(point.id, hold_reason="sequence_transitions_unavailable")
         outcomes: set[ScoreRateOutcome] = set()
         support: set[int] = set()
+        opening: CanonicalPoint | None = None
+        first_layer: int | None = None
+        pair_inputs: list[EstimatedInput] = []
         choices: list[tuple[str | None, ScoreRateOutcome]] = []
         for edge in edges:
             facts = edge["facts"]
@@ -330,6 +425,17 @@ class SequenceRatePopulation:
                 ):
                     return RateUnit(point.id, hold_reason="game_boundaries_unresolved")
                 support.update(item.id for item in game_points if item.id is not None)
+                if self.best_estimate and subject_type == "player":
+                    for step in path:
+                        if first_layer is not None and first_layer <= step["start_layer"]:
+                            continue
+                        if count_from_dict(step["facts"]["score_before"]).points == ZERO:
+                            [opening] = self._path_game_points([step])
+                            first_layer = step["start_layer"]
+                if subject_type == "pair":
+                    pair_inputs.extend(
+                        item for member in game_points for item in member.identity_inputs("pair_estimates")
+                    )
                 role = (
                     server if metric == "game.service_win_rate" else other_side(server)
                 )
@@ -346,6 +452,6 @@ class SequenceRatePopulation:
         point_ids = tuple(sorted(support))
         if subject_type == "player":
             return player_score_unit(
-                point.id, subject, outcomes, choices, point_ids=point_ids, game=game,
+                point.id, subject, outcomes, choices, point_ids=point_ids, game=game, opening=opening,
             )
-        return RateUnit(point.id, frozenset(outcomes), point_ids=point_ids)
+        return RateUnit(point.id, frozenset(outcomes), point_ids=point_ids, estimates=tuple(pair_inputs))

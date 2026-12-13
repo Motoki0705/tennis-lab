@@ -1,56 +1,33 @@
 from __future__ import annotations
 
+import json
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import asdict
 from pathlib import Path
 
+import cv2
 import numpy as np
 import pytest
-from numpy.typing import NDArray
+import torch
 
 from src.tasks.ball_detection.annotation.contracts import (
-    BallPredictions,
-    MDDCheckpointSpec,
-    MDDInferenceConfig,
+    read_predictions,
 )
-from src.tasks.ball_detection.annotation.inference import (
-    BallPredictionAdapter,
-    MDDPredictor,
-)
-from src.tasks.ball_detection.annotation.windows import window_owners, window_starts
-from src.tasks.base.annotation.artifacts import (
-    annotation_reference,
-    read_document,
-    write_document,
-)
+from src.tasks.ball_detection.annotation.inference import BallPredictionAdapter
+from src.tasks.ball_detection.annotation.validation import validate_predictions
+from src.tasks.ball_detection.annotation.windows import window_owners
+from src.tasks.base.annotation.artifacts import read_document, write_document
 from src.tasks.base.annotation.contracts import (
+    AdoptionReceipt,
     ArtifactRef,
+    canonical_bytes,
 )
-from src.tasks.base.annotation.media import check_clip, decode_range
-from src.tasks.base.annotation.predictions import (
-    PredictionContext,
-    PredictionReceipt,
-)
+from src.tasks.base.annotation.media import decode_clip, decode_range
+from src.tasks.base.annotation.predictions import PredictionReceipt, Predictions
 from tests.support.tasks.annotation_predictions import Fixture, example
-
-
-class SpyPredictor:
-    calls: list[tuple[tuple[int, ...], NDArray[np.float32]]] = []
-    loads = 0
-
-    def __init__(self, *_args: object) -> None:
-        type(self).loads += 1
-
-    def __call__(
-        self, rgb: NDArray[np.uint8], seconds: NDArray[np.float32]
-    ) -> NDArray[np.float32]:
-        assert rgb.dtype == np.uint8 and seconds[0] == 0
-        assert np.all(np.diff(seconds) > 0)
-        type(self).calls.append((rgb.shape, seconds.copy()))
-        # Distinct positions within each window make overlap ownership observable.
-        return np.stack(
-            (np.arange(32, dtype=np.float32) / 31, np.ones(32, np.float32)), axis=1
-        )
+from tests.support.tasks.ball_detection.heatmap_annotation import (
+    SpyPredictor,
+    inference,
+)
 
 
 @pytest.fixture
@@ -64,27 +41,36 @@ def prediction_fixture(
     SpyPredictor.loads = 0
     SpyPredictor.calls = []
     monkeypatch.setattr(
-        "src.tasks.ball_detection.annotation.inference.MDDPredictor", SpyPredictor
+        "src.tasks.ball_detection.annotation.inference.load_predictor", SpyPredictor
     )
-    return example(tmp_path, jpeg=jpeg)
+    return example(tmp_path, count=17, jpeg=jpeg)
 
 
 @pytest.mark.parametrize(
-    "count,stride",
-    [(32, 32), (33, 32), (47, 16), (63, 32), (64, 32), (65, 16), (83, 31), (101, 1)],
+    "count,length,stride",
+    [(8, 8, 8), (9, 8, 8), (13, 8, 4), (16, 8, 8), (17, 8, 4), (19, 5, 3), (21, 8, 1)],
 )
-def test_windows_cover_only_real_frames(count: int, stride: int) -> None:
-    starts = window_starts(count, stride)
-    assert starts[0] == 0 and starts[-1] == count - 32
-    assert len(starts) == len(set(starts))
-    owners = window_owners(count, stride)
+def test_windows_cover_only_real_frames(count: int, length: int, stride: int) -> None:
+    starts = {*range(0, count - length + 1, stride), count - length}
+    owners = window_owners(count, length, stride)
+    assert len(owners) == count
     for frame, owner in enumerate(owners):
-        candidates = [start for start in starts if start <= frame < start + 32]
+        candidates = [start for start in starts if start <= frame < start + length]
         assert owner == min(
-            candidates, key=lambda start: (abs(frame - start - 15.5), start)
+            candidates, key=lambda start: (abs(frame - start - (length - 1) / 2), start)
         )
     with pytest.raises(ValueError, match="padding"):
-        window_starts(31, stride)
+        window_owners(length - 1, length, stride)
+    with pytest.raises(ValueError, match="stride"):
+        window_owners(count, length, length + 1)
+
+
+def test_presence_uses_the_scene_fp32_threshold_including_ties() -> None:
+    config = inference().model_copy(update={"score_threshold": 0.7})
+    threshold = np.float32(0.7)
+    assert float(threshold) < 0.7
+    assert config.presence(float(threshold)) == "present"
+    assert config.presence(float(np.nextafter(threshold, np.float32(0)))) == "absent"
 
 
 @pytest.mark.parametrize("jpeg", [False, True])
@@ -96,112 +82,58 @@ def test_native_pixels_vfr_and_cache_skip_inference(
         assert not list(fixture.layout.root.rglob("*.mp4"))
     result = fixture.service.run(fixture.reference, BallPredictionAdapter())
     receipt = read_document(fixture.layout, result, PredictionReceipt)
-    document = read_document(
-        fixture.layout, receipt.prediction.artifact, BallPredictions
-    )
-    assert len(document.rows) == 65
+    document = read_predictions(fixture.layout, receipt.prediction.artifact)
+    assert len(document.rows) == 17
     assert SpyPredictor.loads == 1 and len(SpyPredictor.calls) == 4
-    assert {shape for shape, _seconds in SpyPredictor.calls} == {(32, 3, 32, 64)}
-    assert np.allclose(SpyPredictor.calls[0][1][:4], [0, 0.1, 0.3, 0.4])
-    for row, owner, frame in zip(
-        document.rows, window_owners(65, 16), fixture.manifest.frames, strict=True
-    ):
-        assert row.x == pytest.approx((row.frame_index - owner) / 31 * 63, abs=1e-5)
-        assert row.y == 31.0
-        assert (
-            row.source_pts == frame.source_pts
-            and row.source_frame_index == frame.source_frame_index
+    # Independently resize RGB from the original bytes, without a second normalization.
+    path = fixture.layout.artifact_path(fixture.manifest.media)
+    expected = (
+        torch.from_numpy(
+            np.stack(
+                [
+                    cv2.resize(
+                        frame.to_ndarray(format="rgb24"),
+                        (48, 32),
+                        interpolation=cv2.INTER_LINEAR,
+                    )
+                    for frame in decode_clip(path, fixture.manifest, 0, 17)
+                ]
+            )
         )
-    assert not {"confidence", "presence", "visibility"} & set(
-        document.rows[0].model_dump()
+        .permute(0, 3, 1, 2)
+        .float()
+        / 255
     )
+    for start, batch in zip((0, 4, 8, 9), SpyPredictor.calls, strict=True):
+        torch.testing.assert_close(
+            batch[0], expected[start : start + 8], rtol=0, atol=0
+        )
+    for row, owner, frame in zip(
+        document.rows, window_owners(17, 8, 4), fixture.manifest.frames, strict=True
+    ):
+        local = frame.frame_index - owner
+        assert row.x == pytest.approx(local / 7 * 63, abs=1e-5)
+        assert row.y == 31.0 and row.window_start == owner
+        assert row.score == (0.125 if local % 2 else 0.5)
+        assert row.presence == ("absent" if local % 2 else "present")
+        assert row.center == (None if local % 2 else (row.x, row.y))
+        assert row.source_pts == frame.source_pts and row.clip_pts == frame.clip_pts
+        assert row.source_frame_index == frame.source_frame_index
     assert fixture.service.run(fixture.reference, BallPredictionAdapter()) == result
-    assert SpyPredictor.loads == 1 and len(SpyPredictor.calls) == 4
     with fixture.service.registry.transaction() as database:
         database.execute("UPDATE annotation_tasks SET state='published'")
     assert fixture.service.run(fixture.reference, BallPredictionAdapter()) == result
-    assert SpyPredictor.loads == 1
+    assert SpyPredictor.loads == 1 and len(SpyPredictor.calls) == 4
 
 
-def test_jpeg_inference_uses_exact_saved_rgb(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from src.tasks.base.annotation.media import decode_clip
-
-    fixture = example(tmp_path, jpeg=True)
-    path = fixture.layout.artifact_path(fixture.manifest.media)
-    native = [
-        frame.to_ndarray(format="rgb24").transpose(2, 0, 1)
-        for frame in decode_clip(path, fixture.manifest, 0, 65)
-    ]
-    starts = iter(window_starts(65, 16))
-
-    class PixelPredictor(SpyPredictor):
-        def __call__(self, rgb, seconds):
-            start = next(starts)
-            np.testing.assert_array_equal(rgb, np.stack(native[start : start + 32]))
-            return super().__call__(rgb, seconds)
-
-    monkeypatch.setattr(
-        "src.tasks.ball_detection.annotation.inference.MDDPredictor", PixelPredictor
-    )
-    fixture.service.run(fixture.reference, BallPredictionAdapter())
-    assert next(starts, None) is None
-
-
-@pytest.mark.parametrize("count", [32, 33, 47, 63, 65])
-def test_streamed_windows_match_individual_native_decodes(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, count: int
-) -> None:
-    fixture = example(tmp_path, count)
-    video = fixture.layout.artifact_path(fixture.manifest.media)
-    timeline = check_clip(video, fixture.manifest)
-    starts = window_starts(count, 16)
-    expected = [
-        np.stack(
-            [
-                frame.to_ndarray(format="rgb24").transpose(2, 0, 1)
-                for frame in decode_range(video, timeline, start, start + 32)
-            ]
-        )
-        for start in starts
-    ]
-    calls = 0
-    intervals = []
-    decoded_frames = 0
-
-    class PixelPredictor(SpyPredictor):
-        def __call__(
-            self, rgb: NDArray[np.uint8], seconds: NDArray[np.float32]
-        ) -> NDArray[np.float32]:
-            nonlocal calls
-            np.testing.assert_array_equal(rgb, expected[calls])
-            calls += 1
-            return super().__call__(rgb, seconds)
-
-    def counted_decode(path, clock, start, stop):
-        nonlocal decoded_frames
-        intervals.append((start, stop))
-        for frame in decode_range(path, clock, start, stop):
-            decoded_frames += 1
-            yield frame
-
-    monkeypatch.setattr(
-        "src.tasks.ball_detection.annotation.inference.MDDPredictor", PixelPredictor
-    )
-    monkeypatch.setattr(
-        "src.tasks.ball_detection.annotation.inference.decode_range", counted_decode
-    )
-    fixture.service.run(fixture.reference, BallPredictionAdapter())
-    assert calls == len(starts)
-    assert intervals == [(0, count)] and decoded_frames == count
-
-
-def test_decoder_final_validation_precedes_publication(
+def test_streamed_windows_decode_once_and_validate_before_publication(
     fixture: Fixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def invalid_decode(*args):
-        yield from decode_range(*args)
+    intervals = []
+
+    def invalid_decode(path, clock, start, stop):
+        intervals.append((start, stop))
+        yield from decode_range(path, clock, start, stop)
         raise ValueError("final decoder validation failed")
 
     monkeypatch.setattr(
@@ -209,13 +141,69 @@ def test_decoder_final_validation_precedes_publication(
     )
     with pytest.raises(ValueError, match="final decoder validation failed"):
         fixture.service.run(fixture.reference, BallPredictionAdapter())
-    assert not list(fixture.layout.root.rglob("coordinates.json"))
+    assert intervals == [(0, 17)]
+    assert not list(fixture.layout.root.rglob("heatmap.json"))
 
 
-@pytest.mark.parametrize("after_write", [False, True])
-def test_prediction_receipt_gap_reuses_coordinates(
-    fixture: Fixture, monkeypatch: pytest.MonkeyPatch, after_write: bool
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"source_pts": -1},
+        {"window_start": 1},
+        {"y": 32.0},
+        {"presence": "present"},
+        {"score": 0.75},
+        {"score": -0.1},
+        {"score": 1.01},
+        {"x": None},
+    ],
+)
+def test_saved_evidence_is_validated_even_on_absent_frames(
+    fixture: Fixture, change: dict[str, object]
 ) -> None:
+    ref = fixture.service.run(fixture.reference, BallPredictionAdapter())
+    receipt = read_document(fixture.layout, ref, PredictionReceipt)
+    doc = read_predictions(fixture.layout, receipt.prediction.artifact)
+    rows = list(doc.rows)
+    assert rows[1].presence == "absent"
+    rows[1] = rows[1].model_copy(update=change)
+    altered = write_document(
+        fixture.layout,
+        fixture.layout.path("campaigns", "altered.json"),
+        doc.model_copy(update={"rows": tuple(rows)}),
+    )
+    with pytest.raises(ValueError):
+        validate_predictions(fixture.layout, receipt.context, fixture.manifest, altered)
+    assert SpyPredictor.loads == 1 and len(SpyPredictor.calls) == 4
+
+
+def test_heatmap_publication_requires_both_files(
+    fixture: Fixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from src.tasks.ball_detection.annotation import inference as adapter
+
+    original = adapter.write_document
+
+    def interrupted(layout, path, document):
+        if path.name == "heatmap.ref.json":
+            assert path.with_name("heatmap.json").is_file()
+            raise OSError("reference write failed")
+        return original(layout, path, document)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(adapter, "write_document", interrupted)
+        with pytest.raises(OSError, match="reference write failed"):
+            fixture.service.run(fixture.reference, BallPredictionAdapter())
+    assert not list(fixture.layout.path("predictions").rglob("*.json"))
+    assert fixture.service.completed(BallPredictionAdapter()) == ()
+    result = fixture.service.run(fixture.reference, BallPredictionAdapter())
+    assert fixture.service.completed(BallPredictionAdapter()) == (result,)
+    assert len(SpyPredictor.calls) == 8
+
+
+def _interrupt_receipt(
+    fixture: Fixture, monkeypatch: pytest.MonkeyPatch, *, after_write: bool
+) -> Path:
     from src.tasks.base.annotation import predictions
 
     original = predictions.write_document
@@ -229,9 +217,60 @@ def test_prediction_receipt_gap_reuses_coordinates(
         patch.setattr(predictions, "write_document", interrupted)
         with pytest.raises(OSError, match="receipt gap"):
             fixture.service.run(fixture.reference, BallPredictionAdapter())
-    calls = len(SpyPredictor.calls)
-    fixture.service.run(fixture.reference, BallPredictionAdapter())
-    assert len(SpyPredictor.calls) == calls and SpyPredictor.loads == 1
+    path: Path
+    (path,) = fixture.layout.root.rglob("heatmap.json")
+    return path
+
+
+@pytest.mark.parametrize("after_write", [False, True])
+def test_prediction_receipt_gap_reuses_heatmap(
+    fixture: Fixture, monkeypatch: pytest.MonkeyPatch, after_write: bool
+) -> None:
+    path = _interrupt_receipt(fixture, monkeypatch, after_write=after_write)
+    saved = path.read_bytes()
+    receipt_ref = fixture.service.run(fixture.reference, BallPredictionAdapter())
+    receipt = fixture.service.require_completed(receipt_ref, BallPredictionAdapter())
+    assert (
+        fixture.layout.artifact_path(receipt.prediction.artifact).read_bytes() == saved
+    )
+    assert len(SpyPredictor.calls) == 4 and SpyPredictor.loads == 1
+
+
+@pytest.mark.parametrize("change", ["score", "x", "missing_reference", "redirect"])
+def test_receipt_gap_rejects_changed_heatmap_before_registration(
+    fixture: Fixture, monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    path = _interrupt_receipt(fixture, monkeypatch, after_write=False)
+    marker = path.with_name("heatmap.ref.json")
+    target = path if change in {"score", "x"} else marker
+    saved = target.read_bytes()
+    payload = json.loads(saved)
+    if change == "missing_reference":
+        marker.unlink()
+    else:
+        if change == "score":
+            assert payload["rows"][1]["score"] == 0.125
+            payload["rows"][1]["score"] = 0.375  # Still absent.
+        elif change == "x":
+            assert payload["rows"][0]["x"] == 0.0
+            payload["rows"][0]["x"] = 1.0  # Still in bounds.
+        else:
+            copy = path.with_name("another.json")
+            copy.write_bytes(path.read_bytes())
+            payload["path"] = copy.relative_to(fixture.layout.root).as_posix()
+        changed = canonical_bytes(payload) + b"\n"
+        assert len(changed) == len(saved)
+        target.write_bytes(changed)
+    with pytest.raises(ValueError, match="hash|digest|heatmap reference"):
+        fixture.service.run(fixture.reference, BallPredictionAdapter())
+    assert not path.with_name("receipt.json").exists()
+    assert fixture.service.completed(BallPredictionAdapter()) == ()
+    if change != "missing_reference":
+        assert target.read_bytes() == changed
+    target.write_bytes(saved)
+    result = fixture.service.run(fixture.reference, BallPredictionAdapter())
+    assert fixture.service.completed(BallPredictionAdapter()) == (result,)
+    assert len(SpyPredictor.calls) == 4 and SpyPredictor.loads == 1
 
 
 @pytest.mark.parametrize("after_commit", [False, True])
@@ -299,127 +338,119 @@ def test_different_model_unknown_clip_and_tamper_are_not_reinferred(
 def test_short_clip_fails_without_model_or_padding(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    fixture = example(tmp_path, 31)
+    fixture = example(tmp_path, 7)
     monkeypatch.setattr(
-        "src.tasks.ball_detection.annotation.inference.MDDPredictor",
+        "src.tasks.ball_detection.annotation.inference.load_predictor",
         lambda *_: pytest.fail("no model needed"),
     )
     with pytest.raises(ValueError, match="padding"):
         fixture.service.run(fixture.reference, BallPredictionAdapter())
 
 
-@pytest.mark.parametrize("historical", [False, True])
-def test_real_mdd_checkpoint_roundtrip_and_native_forward(tmp_path: Path, historical: bool) -> None:
-    import torch
+def test_mixed_published_pending_and_interrupted_clips_preserve_teachers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from src.tasks.ball_detection.annotation.review.contracts import (
+        BallEdits,
+        ConfirmAbsence,
+    )
+    from src.tasks.base.annotation.contracts import FrameRange
+    from src.tasks.base.annotation.editing import Revision
+    from tests.support.tasks.ball_detection.annotation import Environment
 
-    from src.tasks.ball_detection.models.mdd import (
-        DeepMDDQueryDetector,
-        MDDPretrainConfig,
+    monkeypatch.setattr(
+        "src.tasks.ball_detection.annotation.inference.load_predictor", SpyPredictor
     )
+    SpyPredictor.loads, SpyPredictor.calls = 0, []
+    root = tmp_path / "a"
 
-    torch.set_num_threads(2)
-    config = MDDPretrainConfig(
-        stem_channels=(4, 8, 8, 8),
-        mixed_channels=(8, 16),
-        residual_blocks=(0, 1, 1, 1, 1, 1),
-        decoder_channels=8,
-        dim=16,
-        heads=2,
-        layers=1,
-        ffn_dim=64,
-        dropout=0.0,
-        rope_base=10000.0,
-        activation_checkpointing=False,
-        encoder_variant="residual",
-        temporal_mixing="dense3d",
-        input_channels=2,
-    )
-    model = DeepMDDQueryDetector(config).eval()
-    fixture = example(tmp_path)
-    directory = fixture.layout.path("campaigns", "inputs")
-    checkpoint = directory / "model.pt"
-    input_contract = model.mdd.input_contract()
-    architecture = asdict(config)
-    if historical:
-        architecture.pop("input_channels")
-    recipe = {
-        "model": architecture,
-        "input_contract": input_contract,
-        "image_decode": {"decoder": "fixture"},
-        "parent": {
-            "input_contract": input_contract,
-            "image_decode": {"decoder": "fixture"},
-        },
-        "manifest_sha256": "f" * 64,
-    }
-    torch.save(
-        {
-            "schema": "mdd_query_posttraining.v1",
-            "stage": "query_posttraining",
-            "model_config": architecture,
-            "recipe": recipe,
-            "state_dict": model.state_dict(),
-        },
-        checkpoint,
-    )
-    weights = annotation_reference(fixture.layout, checkpoint)
-    spec = write_document(
-        fixture.layout,
-        directory / "spec.json",
-        MDDCheckpointSpec(
-            checkpoint_schema="mdd_query_posttraining.v1",
-            architecture=architecture,
-            input_contract=input_contract,
-            training_manifest_digest="f" * 64,
-        ),
-    )
-    model_ref = fixture.plan.tasks[0].model.model_copy(
-        update={
-            "training_weights": weights,
-            "inference_weights": weights,
-            "configuration": spec,
-        }
-    )
-    context = PredictionContext(
-        task="ball",
-        manifest=fixture.reference,
-        clip_id=fixture.manifest.clip_id,
-        model=model_ref,
-        configuration=fixture.plan.tasks[0].inference,
-    )
-    inference = read_document(fixture.layout, context.configuration, MDDInferenceConfig)
-    predictor = MDDPredictor(fixture.layout, context, inference)
-    rgb: NDArray[np.uint8] = np.zeros((32, 3, 32, 64), np.uint8)
-    seconds = np.arange(32, dtype=np.float32) / 30
-    actual = predictor(rgb, seconds)
-    with torch.inference_mode():
-        expected = model(torch.from_numpy(rgb)[None], torch.from_numpy(seconds)[None])[
-            0
-        ].numpy()
-    np.testing.assert_allclose(actual, expected)
-    assert actual.shape == (32, 2) and np.isfinite(actual).all()
-    bad_spec = write_document(
-        fixture.layout,
-        directory / "bad-spec.json",
-        MDDCheckpointSpec(
-            checkpoint_schema="mdd_query_posttraining.v1",
-            architecture={**architecture, "dim": 32},
-            input_contract=input_contract,
-            training_manifest_digest="f" * 64,
-        ),
-    )
-    with pytest.raises(ValueError, match="architecture"):
-        MDDPredictor(
-            fixture.layout,
-            context.model_copy(
-                update={
-                    "model": model_ref.model_copy(update={"configuration": bad_spec})
-                }
-            ),
-            inference,
+    def create(video_id: str, frame_count: int = 8) -> Environment:
+        return Environment(
+            root,
+            video_id=video_id,
+            frame_count=frame_count,
+            inference_config=inference(),
+            prediction_adapter=BallPredictionAdapter(),
         )
-    with pytest.raises(ValueError, match="timestamps"):
-        predictor(rgb, np.zeros(32, np.float32))
-    with pytest.raises(ValueError, match="hash|size"):
-        checkpoint.write_bytes(b"altered")
-        MDDPredictor(fixture.layout, context, inference)
+
+    old = create("old")
+    image = old.page((1,))
+    old.apply(
+        BallEdits(
+            operations=(
+                ConfirmAbsence(
+                    scope=FrameRange(start=1, stop=2),
+                    out_of_frame_tracks=(),
+                    evidence=(image.sha256,),
+                ),
+            ),
+            images=(image,),
+        )
+    )
+    adoption = old.adapter.prepare_adoption(
+        old.layout,
+        old.context,
+        old.manifest,
+        old.head(),
+        (old.telemetry((image,)),),
+        reason="synthetic reviewed absence",
+    )
+    old.store.seal(old.head(), adoption, old.adapter)
+    revision = read_document(old.layout, old.head(), Revision)
+    adopted = read_document(old.layout, adoption, AdoptionReceipt)
+    protected = (
+        old.context.prediction,
+        old.head(),
+        revision.payload,
+        adoption,
+        adopted.teacher_mask,
+    )
+    before = {ref: old.layout.artifact_path(ref).read_bytes() for ref in protected}
+    service = Predictions(old.layout, old.plan)
+    with service.registry.transaction() as db:
+        db.execute(
+            "UPDATE annotation_tasks SET state='published' WHERE clip_id=?",
+            (old.manifest.clip_id,),
+        )
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            "src.tasks.base.annotation.predictions.write_document",
+            lambda *_: (_ for _ in ()).throw(OSError("receipt gap")),
+        )
+        with pytest.raises(OSError, match="receipt gap"):
+            create("interrupted", 9)
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            BallPredictionAdapter,
+            "produce",
+            lambda *_: (_ for _ in ()).throw(OSError("not started")),
+        )
+        with pytest.raises(OSError, match="not started"):
+            create("new", 10)
+    with service.registry.transaction() as db:
+        registered = [
+            ArtifactRef.model_validate_json(row[0])
+            for row in db.execute("SELECT manifest FROM clips ORDER BY id")
+        ]
+    calls_before = len(SpyPredictor.calls)
+    shared = BallPredictionAdapter()
+    receipts = tuple(service.run(ref, shared) for ref in registered)
+    assert (
+        len(registered) == 3 and len(SpyPredictor.calls) == calls_before + 2
+    )  # Only new clip's two windows.
+    assert (
+        tuple(service.run(ref, BallPredictionAdapter()) for ref in registered)
+        == receipts
+    )
+    assert len(SpyPredictor.calls) == calls_before + 2
+    assert {
+        ref: old.layout.artifact_path(ref).read_bytes() for ref in protected
+    } == before
+    changed = old.plan.tasks[0].model_copy(
+        update={"model": old.plan.tasks[0].model.model_copy(update={"version": "next"})}
+    )
+    service.plan = old.plan.model_copy(update={"tasks": (changed,)})
+    for ref in registered:
+        with pytest.raises(ValueError, match="newly registered"):
+            service.run(ref, BallPredictionAdapter())
+    assert len(SpyPredictor.calls) == calls_before + 2

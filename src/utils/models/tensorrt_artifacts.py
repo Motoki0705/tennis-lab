@@ -232,5 +232,6 @@ class EngineBundle:
         if self.engine.environment != current:
             raise ValueError(
                 f"TensorRT/GPU environment mismatch for {self.root}: "
-                f"built for {self.engine.environment}, running on {current}"
+                f"built for {self.engine.environment}, running on {current}. "
+                "Set aside the incompatible bundle and rebuild it for the active GPU and TensorRT version."
             )

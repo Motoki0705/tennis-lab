@@ -1,0 +1,73 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "f738af87ae80f5c9af9c23eff5c735b1271e6d2aa53a45068523d50c885cb54a",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/4445"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "eabdd4e6ad564a9c8f81f52da313e43b",
+          "instruction": "Execute parent.delegate",
+          "operation": "continue_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/4445"
+        }
+      ],
+      "reason": "前のターンも完了していたが、モデル混雑（Selected model is at capacity）の再接続で runner の終了値が1になり、runtime_failed として届いた。報告どおり、待機中のjob（Webの全frame照合とE:登録、PR CIとmainの比較）の結果を受けて作業を続けること。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "f2a01a5d682b4a70bf04ff58fa7ea737",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=8c1c5b7fa4f6401ccc70598bc112055b3200d18e329e9f94fe637c064b311e8b; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "b7b13b0d47cb4ad39f2f708eea6d799b",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "cb919eb649a9472380e531d7c8315c98",
+      "delegation": {
+        "key": "d-a7d24765001d479a89a772aad880e3c7",
+        "turn": 4
+      },
+      "issue": 4445,
+      "parent": 4437,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-12T15:57:05.220064+00:00"
+      },
+      "recorded_at": "2026-12-12T15:57:05.220082+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

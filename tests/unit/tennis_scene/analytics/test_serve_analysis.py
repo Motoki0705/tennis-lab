@@ -30,6 +30,7 @@ from src.tennis_scene.analytics.statistics_inputs import (
     CanonicalPoint,
     Contact,
     StatisticsInput,
+    statistics_input,
 )
 from src.tennis_scene.analytics.statistics_outcome_gt import OUTCOME_GT_ATTEMPT_SOURCE
 from src.tennis_scene.analytics.statistics_outcomes import PointFacts, ShotFacts
@@ -413,6 +414,72 @@ def test_serve_gt_conflict_holds_only_the_disputed_facts(
     assert (serve.number.value, serve.result.value, serve.result.missing_reason) == (
         number, result, metric_hold,
     )
+
+
+def test_best_estimate_uses_sequence_score_and_only_probable_extra_serves() -> None:
+    fixture = MatchFixture()
+    fixture.tables["match_sequence_points"] = []
+
+    def add_serve(status: str) -> None:
+        point = fixture.point(
+            fixture.clip(), score_status="auto", score_source=MATCH_SEQUENCE_SOURCE, winner="B",
+            cause="net_error", cause_source=MATCH_SEQUENCE_SOURCE,
+        )
+        event = fixture.event(point, 8, "serve_overhead", -1, status=status)
+        fixture.attempt(point, event, 1, "in")["source_kind"] = MATCH_SEQUENCE_SOURCE
+        fixture.add("match_sequence_points", point_id=point["id"], facts={
+            name: {"confirmed": value} for name, value in {
+                "winner_side": 1, "server_side": -1, "server_player": None, "receiver_player": None,
+                "winner_team": "B", "server_team": "A", "terminal_cause": "net_error",
+                "score_before": {"games": [0, 0], "points": [0, 0]},
+            }.items()
+        })
+        _, geometry = _example(speed=20.0 if status == "probable" else 30.0)
+        fixture.geometry(event, **{**geometry, "id": event["id"], "ball_event_id": event["id"]})
+
+    def generate(best: bool, team: str = "A", outcome: str = "lost", side: str = "deuce") -> Cell:
+        policy = InputPolicy.for_mode(
+            "annotated_sequence", oracle=False, sequence_identity="match_default", best_estimate=best,
+        )
+        data = statistics_input(fixture.tables, input_policy=policy)
+        subject = Subject("team", team)
+        bins = {"serve_side": side, "point_outcome": outcome}
+        return _cell(
+            METRIC_DEFINITIONS["serve.mean_speed"], subject,
+            (_serve_analysis_sample("serve.mean_speed", subject, serve, bins)
+             for serve in observe_serves(fixture.tables, data)),
+            {"bins": bins, "input_policy": policy.to_record()}, reference=True,
+        )
+
+    add_serve("certain")
+    assert generate(False, outcome="won").unknown_by_reason == {"human_score_not_confirmed": 1}
+    other = generate(True, team="B").record
+    assert other.excluded_by_reason == {"other_service_team": 1}
+    other_proof = other.filters["confirmation_evidence"]
+    assert other_proof["estimated_input_count"] == 1
+    assert other_proof["estimated_inputs"][0]["field"] == "facts/server_team/confirmed"
+    won = generate(True, outcome="won").record
+    assert won.excluded_by_reason == {"outside_serve_condition": 1}
+    proof = won.filters["confirmation_evidence"]
+    assert proof["estimated_input_count"] == 3
+    assert {item["field"] for item in proof["estimated_inputs"]} == {
+        "facts/winner_team/confirmed", "facts/server_team/confirmed", "facts/score_before/confirmed",
+    }
+    add_serve("probable")
+    add_serve("uncertain")
+    assert generate(False).unknown_by_reason == {"human_score_not_confirmed": 1, "serve_contact_uncertain": 2}
+    cell = generate(True)
+    assert cell.unknown_by_reason == {"serve_contact_uncertain": 1}
+    assert (cell.record.value, cell.record.denominator) == (90, 2)
+    evidence = cell.record.filters["confirmation_evidence"]
+    assert evidence["winner_source"] == MATCH_SEQUENCE_SOURCE
+    assert {item["rule"] for item in evidence["estimated_inputs"]} == {
+        "use_match_sequence_score", "count_probable_serve",
+    }
+    ad = generate(True, side="ad").record
+    assert ad.excluded_by_reason == {"outside_serve_condition": 2}
+    assert any(item["field"] == "facts/score_before/confirmed"
+               for item in ad.filters["confirmation_evidence"]["estimated_inputs"])
 
 
 def test_serve_metrics_keep_attempts_and_feature_coverage_separate() -> None:

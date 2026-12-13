@@ -71,7 +71,7 @@ benchmark conditionと照合し、欠損・破損・不一致は明示エラー�
 通常のbundleは`stored_artifact`が既定。court検出・校正・向き・配置はload-onlyの外部入力とし、
 [import契約](../imports/README.ja.md)で対応・出自を検証する。これらとballにcheckpointは不要。
 GPU機能はrepoのtraining queue規則に従う。CPUのball単独実行では
-`device=cpu person_observations.enabled=false player_reconstruction.enabled=false gvhmr.enabled=false`を指定する。
+`device=cpu people_runtime=pytorch person_observations.enabled=false player_reconstruction.enabled=false gvhmr.enabled=false`を指定する。
 
 ## receiptと復旧
 

@@ -160,7 +160,7 @@ def _xyxy_from_squares(boxes: Tensor) -> Tensor:
 
 
 class RTMPoseXPose2D(BaseInferenceModel[Pose2DRequest | Pose2DFrameSequenceRequest | RTMPoseBoxSequenceRequest, Pose2DResult]):
-    """RTMPose-X with explicit FP32, FP16 weights or typed TensorRT execution."""
+    """RTMPose-X with PyTorch FP32, CUDA FP16 autocast, or typed TensorRT execution."""
 
     def __init__(self, checkpoint: str | Path, *, device: str | torch.device, batch_size: int,
                  precision: InferencePrecision = "fp32", flip_test: bool = True,
@@ -176,14 +176,14 @@ class RTMPoseXPose2D(BaseInferenceModel[Pose2DRequest | Pose2DFrameSequenceReque
         if precision == "fp16" and self.device.type != "cuda":
             raise ValueError("RTMPose-X FP16 requires CUDA")
         self.batch_size, self.flip_test, self.show_progress = batch_size, flip_test, show_progress
-        self.dtype = torch.float16 if precision == "fp16" else torch.float32
+        self.precision = precision
         self._engine = engine
         self._runner: TensorRTRunner | None = None
         self._network: RTMPoseXNetwork | None = None
 
     def _load_impl(self) -> None:
         if self._engine is None:
-            self._network = load_rtmpose_x(self.checkpoint).to(device=self.device, dtype=self.dtype)
+            self._network = load_rtmpose_x(self.checkpoint).to(device=self.device, dtype=torch.float32)
             return
         checkpoint = PEOPLE_MODEL_CHECKPOINTS[MODEL_ID]
         checkpoint.verify(self.checkpoint)
@@ -228,8 +228,8 @@ class RTMPoseXPose2D(BaseInferenceModel[Pose2DRequest | Pose2DFrameSequenceReque
             or not bool(torch.isfinite(geometry).all()) or bool((geometry[:, 2:] <= 0).any()) or len(images) == 0):
             raise ValueError("Invalid prepared RTMPose-X pixel batch or crop geometry")
         with span("transfer", model="RTMPose-X", operation="input_to_device"):
-            # Match the reference NCHW layout so FP16 selects the same convolution kernels.
-            pixels = images.to(device=self.device, dtype=self.dtype, memory_format=torch.contiguous_format)
+            dtype = torch.float16 if self._engine is not None else torch.float32
+            pixels = images.to(device=self.device, dtype=dtype, memory_format=torch.contiguous_format)
         with span("inference", model="RTMPose-X", batch_shape=list(pixels.shape), flip_test=self.flip_test):
             x, y = self._forward(pixels)
             if self.flip_test:
@@ -245,5 +245,5 @@ class RTMPoseXPose2D(BaseInferenceModel[Pose2DRequest | Pose2DFrameSequenceReque
             return outputs["simcc_x"], outputs["simcc_y"]
         if self._network is None:
             raise RuntimeError("RTMPose-X model did not load before prediction")
-        with torch.autocast(self.device.type, enabled=False):
+        with torch.autocast(self.device.type, dtype=torch.float16, enabled=self.precision == "fp16"):
             return cast(tuple[Tensor, Tensor], self._network(images))

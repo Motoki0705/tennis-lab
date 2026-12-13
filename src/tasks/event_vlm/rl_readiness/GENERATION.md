@@ -4,11 +4,12 @@
 同じ条件で completion を生成する。固定した入力の SHA-256 と pilot・smoke の
 質問 ID は [val manifest](val_manifest.json) に記録する。
 
-## 生成条件 v1
+## 生成条件
 
-[評価仕様 v1](README.md#生成条件と対象) の生成条件で、共通の
+[評価仕様](README.md#生成条件と対象) の生成条件で、共通の
 [rollout リクエスト構築](../rl/rollout_generation.py) を使う。frequency penalty は
-0で、EOS は固定したモデル資産に従う。
+0で、EOS は固定したモデル資産に従う。既定は生成条件 v1。5120 tok の比較では
+`--generation-profile event_vlm.rl_readiness.generation.v2` を指定する。
 
 A1 の映像は混合 SFT と同じカメラ選択（seed 3696、明治は2〜4視点）と
 フレーム契約を使う。DB QA は公開済みの固定 val バンドル（v1）を対象に、

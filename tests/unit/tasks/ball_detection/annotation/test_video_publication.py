@@ -14,12 +14,11 @@ from src.tasks.ball_detection.annotation.review.contracts import (
     BallObservation,
 )
 from src.tasks.ball_detection.data.store import BallFrameStore
-from src.tasks.ball_detection.data.windows.dataset import FrozenBallWindowDataset
-from src.tasks.ball_detection.data.windows.learning.preparation import (
-    prepare_training_windows,
-    validate_training_windows,
+from src.tasks.ball_detection.data.windows.all_frame_preparation import (
+    prepare_all_frame_training,
 )
-from src.tasks.ball_detection.data.windows.snapshot import snapshot_ball_store
+from src.tasks.ball_detection.data.windows.all_frames import AllFrameWindowConfig
+from src.tasks.ball_detection.data.windows.dataset import FrozenBallWindowDataset
 from src.tasks.ball_detection.generate_dataset.frame_store.publishing.contracts import (
     BallPublicationPolicy,
     PublishRequest,
@@ -33,8 +32,9 @@ from src.tasks.ball_detection.generate_dataset.frame_store.publishing.snapshot i
 )
 from src.tasks.base.annotation.artifacts import read_document
 from src.tasks.base.annotation.contracts import PublicationReceipt, content_digest
+from src.utils.checksum import dual_sha256
 from tests.support.tasks.ball_detection.annotation import Environment
-from tests.support.tasks.ball_detection.annotation_learning import policy, publish
+from tests.support.tasks.ball_detection.publication import publish
 
 
 def test_video_publication_hardlinks_media_and_reads_identical_window_inputs(
@@ -50,23 +50,15 @@ def test_video_publication_hardlinks_media_and_reads_identical_window_inputs(
     media = env.layout.artifact_path(env.manifest.media)
     assert path.stat().st_ino == media.stat().st_ino
     assert len(list((store.directory / "shards").iterdir())) == 3  # Only old JPEGs.
-    frozen, hashes = snapshot_ball_store(
-        store.directory, tmp_path / "training-snapshot"
+    assert dual_sha256(path) == snapshot.clips[-1].shard.digest
+    output = tmp_path / "prepared"
+    prepare_all_frame_training(
+        store.directory, output,
+        configs=[AllFrameWindowConfig(32, max_window_length=32, pack_length=32)],
     )
-    assert frozen.image_path(clip).stat().st_ino == path.stat().st_ino
-    assert hashes[clip.clip_id] == snapshot.clips[-1].shard.digest
-    reference = prepare_training_windows(
-        env.layout, publication, policy(), env.layout.path("campaigns", "prepared")
-    )
-    prepared = validate_training_windows(env.layout, reference)
-    assert prepared.manifest is not None
-    manifest = env.layout.artifact_path(prepared.manifest)
-    encoded = FrozenBallWindowDataset(
-        manifest, split="train", requires_pose=False, jpeg_decoder="nvjpeg"
-    )
-    decoded = FrozenBallWindowDataset(
-        manifest, split="train", requires_pose=False, jpeg_decoder="opencv"
-    )
+    manifest = output / "train_T32.json"
+    encoded = FrozenBallWindowDataset(manifest, split="train", jpeg_decoder="nvjpeg")
+    decoded = FrozenBallWindowDataset(manifest, split="train", jpeg_decoder="opencv")
     index = next(
         i
         for i, (r, _) in enumerate(encoded.windows)
@@ -84,7 +76,7 @@ def test_video_publication_hardlinks_media_and_reads_identical_window_inputs(
             image[..., ::-1].transpose(2, 0, 1), right["rgb"][position].numpy()
         )
         np.testing.assert_array_equal(
-            image, store.read_bgr(store.row_of(clip, position + 1))
+            image, store.read_bgr(store.row_of(clip, int(right["frame_indices"][position])))
         )
     for key in ("uv", "timestamps", "position_valid", "heatmap_valid", "frame_indices"):
         np.testing.assert_array_equal(left[key].numpy(), right[key].numpy())

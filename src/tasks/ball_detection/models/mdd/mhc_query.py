@@ -8,7 +8,7 @@ from torch import Tensor, nn
 from src.tasks.ball_detection.models.mdd.attention import TimeAttention
 from src.tasks.ball_detection.models.mdd.config import (
     MDDMHCQueryConfig,
-    MDDPretrainConfig,
+    MDDTemporalQueryConfig,
 )
 from src.tasks.ball_detection.models.mdd.detectors import DeepMDDQueryDetector
 from src.utils.models.components.ffn_layers import SwiGLU
@@ -47,12 +47,12 @@ class DeepMDDMHCQueryDetector(DeepMDDQueryDetector):
 
     config: MDDMHCQueryConfig
 
-    def _build_query_modules(self, config: MDDPretrainConfig) -> None:
+    def _build_query_modules(self, config: MDDTemporalQueryConfig) -> None:
         if not isinstance(config, MDDMHCQueryConfig):
             raise ValueError("mHC detector requires an explicit MDDMHCQueryConfig")
         self.ball_query = nn.Parameter(torch.randn(config.num_streams, config.dim) * .02)
         self.blocks = nn.ModuleList(MHCQueryBlock(config) for _ in range(config.layers))
 
-    def encode_queries(self, rgb: Tensor, timestamps: Tensor) -> tuple[tuple[Tensor, ...], Tensor]:
-        features, streams = super().encode_queries(rgb, timestamps)
-        return features, streams.mean(dim=-2)
+    def encode_queries(self, rgb: Tensor, timestamps: Tensor) -> Tensor:
+        streams = super().encode_queries(rgb, timestamps)
+        return streams.mean(dim=-2)

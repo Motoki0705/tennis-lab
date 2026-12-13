@@ -5,66 +5,26 @@ from typing import Any
 import pytest
 import yaml
 
-from src.tasks.ball_detection.models.mdd import MDDHybridConfig, MDDPretrainConfig
 from src.utils.paths import PROJECT_ROOT
 
 
-@pytest.mark.parametrize("name,channels", [
-    ("mdd_dpt_pretrain", 2), ("mdd_dpt_convnext_v2", 2),
-    ("mdd_dpt_fasternet", 2), ("mdd_dpt_rgb_mdd", 5),
-])
-def test_shipped_configs_require_explicit_input_channels(
-    tmp_path: Path, name: str, channels: int,
-) -> None:
-    path = PROJECT_ROOT / "src/tasks/ball_detection/configs/model" / f"{name}.yaml"
-    config = MDDPretrainConfig.load(path)
-    assert config.input_channels == channels
-    raw = asdict(config)
-    assert config.frames == 32 and config.frame_chunk_size is None
-    assert "frames" not in raw and "frame_chunk_size" not in raw
-    raw.pop("input_channels")
-    with pytest.raises(TypeError, match="input_channels"):
-        MDDPretrainConfig(**raw)
-    missing = tmp_path / "missing.yaml"
-    missing.write_text(yaml.safe_dump(dict(name="mdd_dpt_pretrain", **raw)))
-    with pytest.raises(ValueError, match="every field"):
-        MDDPretrainConfig.load(missing)
-
-
-def test_hybrid_requires_explicit_input_channels(tmp_path: Path) -> None:
-    path = PROJECT_ROOT / "src/tasks/ball_detection/configs/model/mdd_hybrid.yaml"
-    config = MDDHybridConfig.load(path)
-    assert config.input_channels == 5
-    raw = asdict(config)
-    assert config.frames == 32 and config.frame_chunk_size is None
-    assert "frames" not in raw and "frame_chunk_size" not in raw
-    raw.pop("input_channels")
-    with pytest.raises(TypeError, match="input_channels"):
-        MDDHybridConfig(**raw)
-    missing = tmp_path / "missing.yaml"
-    missing.write_text(yaml.safe_dump(dict(name="mdd_hybrid", **raw)))
-    with pytest.raises(ValueError, match="every field"):
-        MDDHybridConfig.load(missing)
-
-
-@pytest.mark.parametrize("filename,config_type", [
-    ("mdd_dpt_heatmap.yaml", "dpt"), ("mdd_heatmap_hybrid.yaml", "hybrid"),
-    ("mdd_temporal_query.yaml", "query"),
-])
+@pytest.mark.parametrize(
+    ("filename", "config_type"),
+    [("mdd_dpt_heatmap.yaml", "dpt"), ("mdd_temporal_query.yaml", "query")],
+)
 def test_temporal_configs_keep_widths_and_require_explicit_saved_fields(tmp_path: Path, filename: str, config_type: str) -> None:
     from src.tasks.ball_detection.models.mdd import (
         MDDHeatmapConfig,
-        MDDHeatmapHybridConfig,
         MDDTemporalQueryConfig,
     )
 
-    cls = {"dpt": MDDHeatmapConfig, "hybrid": MDDHeatmapHybridConfig, "query": MDDTemporalQueryConfig}[config_type]
+    cls = MDDHeatmapConfig if config_type == "dpt" else MDDTemporalQueryConfig
     root = PROJECT_ROOT / "src/tasks/ball_detection/configs/model"
     config = cls.load(root / filename)
-    legacy = MDDPretrainConfig.load(root / "mdd_dpt_rgb_mdd.yaml")
-    raw = asdict(config)
-    assert raw.pop("frames") == 32 and raw.pop("frame_chunk_size") is None
-    assert raw == asdict(legacy)
+    assert config.frames == 32 and config.frame_chunk_size is None and config.input_channels == 5
+    assert (*config.stem_channels, *config.mixed_channels) == (16, 32, 64, 128, 192, 256)
+    assert config.residual_blocks == (0, 1, 2, 2, 1, 1)
+    assert config.dropout == .1 and config.rope_base == 10000.
     assert config.dim == 256 and config.layers == 4 and config.heads == 8 and config.ffn_dim == 704
     assert config.decoder_channels == 128 and config.encoder_variant == "convnext_v2" and config.temporal_mixing == "factorized"
     assert not config.activation_checkpointing
@@ -136,7 +96,7 @@ def test_shipped_mhc_config_is_explicit_and_every_field_is_required(tmp_path: Pa
 
 @pytest.mark.parametrize("fields", [
     {"heads": 2}, {"num_streams": 3}, {"encoder_variant": "convnext_v2", "temporal_mixing": "factorized"},
-    {"temporal_mixing": "dense3d"}, {"residual_blocks": (1, 1, 1, 1, 1, 1)},
+    {"temporal_mixing": "factorized"}, {"residual_blocks": (1, 1, 1, 1, 1, 1)},
     {"mhc_eps": float("nan")}, {"mhc_eps": 0.}, {"mhc_sinkhorn_iters": 0},
     {"mhc_coefficient_dim": True}, {"mhc_update_scale_init": float("inf")},
     {"mhc_residual_identity_bias": -1.}, {"ffn_dim": 128},

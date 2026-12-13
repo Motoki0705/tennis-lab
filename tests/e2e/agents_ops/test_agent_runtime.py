@@ -288,7 +288,11 @@ def test_worker_resume_keeps_saved_model_after_pin_change(
 @pytest.mark.parametrize("model", [OLD_SOL, OLD_ASTRA])
 def test_initial_worker_rejects_continuation_model(h: Harness, model: str) -> None:
     proc = h.run(extra=("--mode", "write", "--model", model))
-    diagnostic = "continuation-only" if model == OLD_SOL else "configured Sol"
+    diagnostic = (
+        "continuation-only"
+        if model == OLD_SOL
+        else "implementation model is not configured"
+    )
     assert proc.returncode == 2 and diagnostic in proc.stderr
     assert not (h.root / "initial").exists() and not (h.root / "args.txt").exists()
 
@@ -306,7 +310,9 @@ def test_worker_resume_rejects_unlisted_saved_model(h: Harness) -> None:
         action="resume",
         extra=("--resume-from", str(h.root / "initial")),
     )
-    assert proc.returncode == 2 and "configured Sol model" in proc.stderr
+    assert (
+        proc.returncode == 2 and "implementation model is not configured" in proc.stderr
+    )
     assert not (h.root / "rejected").exists()
 
 
@@ -627,7 +633,7 @@ def test_unpinned_schema_reference_fails_without_fetch(
 @pytest.mark.parametrize(
     ("agent", "extra", "model", "effort"),
     [
-        ("codex", (), WORKER_DEFAULT_MODEL, "max"),
+        ("codex", (), "gpt-6.3-astra", "max"),
         ("codex", ("--model", WORKER_DEFAULT_MODEL), WORKER_DEFAULT_MODEL, "max"),
         ("claude", (), "claude-opus-5-5", "xhigh"),
         ("claude", ("--effort", "high"), "claude-opus-5-5", "high"),

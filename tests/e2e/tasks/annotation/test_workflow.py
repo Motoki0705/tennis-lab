@@ -151,9 +151,6 @@ def _exercise_direct_scene(tmp_path: Path) -> None:
         AnnotationPolicy,
         AnnotationRun,
     )
-    from src.tasks.ball_detection.data.windows.active_ball import (
-        ActiveBallWindowDataset,
-    )
     from src.tasks.ball_detection.generate_dataset.frame_store.publishing.snapshot import (
         load_snapshot,
     )
@@ -248,8 +245,11 @@ def _exercise_direct_scene(tmp_path: Path) -> None:
         publication = read_document(layout, ArtifactRef.model_validate(receipt["dataset"]["receipt"]), PublicationReceipt)
         _, store = load_snapshot(layout, publication.snapshot)
         assert {c.split for c in store.clips} == {"val"} and len({c.group_id for c in store.clips}) == 1
-        dataset = ActiveBallWindowDataset(store, split="val", window_length=2)
-        assert any(sample["estimated"].any() for sample in dataset)
+        assert any(
+            frame.position is not None and frame.position.provenance.kind != "observed"
+            for annotation in store.video_annotations.values()
+            for frame in annotation.frames
+        )
         completed = read_document(layout, annotation_reference(layout, Path(receipt["annotation"]["receipt"])), CompletedSceneAnnotations)
         measurements = read_document(layout, completed.measurements, BlankRunMeasurements)
         assert {r.worker_kind for r in measurements.results} == {"synthetic"}

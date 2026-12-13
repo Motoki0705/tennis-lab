@@ -60,7 +60,7 @@ def test_fixed_codex_reviewer_keeps_its_service_tier(
         settings.choose(policy, model=REVIEW_OTHER_MODEL, reason="通常の確認")
 
 
-def test_repository_reviewer_is_sol_and_its_agent_pin_switches_to_opus(
+def test_repository_reviewer_is_astra_and_its_agent_pin_switches_to_opus(
     settings: Any, tmp_path: Path
 ) -> None:
     policy = settings.load_policy()
@@ -68,8 +68,8 @@ def test_repository_reviewer_is_sol_and_its_agent_pin_switches_to_opus(
     assert (policy["version"], settings.policy_agent(policy)) == (2, "codex")
     implicit = settings.choose(policy)
     assert implicit["selected"] == {
-        "model": CODEX_REVIEW_MODEL,
-        "effort": "xhigh",
+        "model": "gpt-6.3-astra",
+        "effort": "max",
         "service_tier": "default",
     }
     assert implicit["specified_by"] == "settings"
@@ -77,7 +77,7 @@ def test_repository_reviewer_is_sol_and_its_agent_pin_switches_to_opus(
     for reason in (None, "", " \n"):
         with pytest.raises(ValueError, match="--model-reason-file"):
             settings.choose(policy, model=REVIEW_OTHER_MODEL, reason=reason)
-    for model in (OLD_SOL, OLD_ASTRA):
+    for model in (OLD_SOL, CODEX_REVIEW_MODEL, OLD_ASTRA):
         with pytest.raises(ValueError, match="allowed pair"):
             settings.choose(policy, model=model, effort="xhigh", reason="旧モデル")
     # The Opus pins already sit in agents.conf: REVIEW_AGENT alone switches.
