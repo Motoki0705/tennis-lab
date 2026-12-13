@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from src.tennis_scene.analytics.events import statistically_eligible
@@ -45,6 +45,7 @@ from src.utils.tennis_scoring import Side, other_side
 
 OUT_CAUSES = ("out_long", "out_wide", "out_both")
 SHOT_ERRORS = ("net_error", *OUT_CAUSES)
+SHOT_FAILURES = (*SHOT_ERRORS, "other")
 
 
 @dataclass(frozen=True)
@@ -63,6 +64,9 @@ class ShotFacts:
     role_outcome_gt: GtRef | None = None
     role_estimates: tuple[EstimatedInput, ...] = ()
     immediate_estimates: tuple[EstimatedInput, ...] = ()
+    number_estimates: tuple[EstimatedInput, ...] = ()
+    adopted_bounce_xy: tuple[float, float] | None = None
+    opponent_reply: bool = False
 
     @property
     def id(self) -> int:
@@ -114,6 +118,8 @@ class PointFacts:
     coverage_estimates: tuple[EstimatedInput, ...] = ()
     rally_estimates: tuple[EstimatedInput, ...] = ()
     ace_estimates: tuple[EstimatedInput, ...] = ()
+    estimated_legal_serve: int | None = None
+    play_inputs: dict[str, tuple[EstimatedInput, ...]] = field(default_factory=dict)
     pair_estimates: tuple[EstimatedInput, ...] = ()
     team_estimates: tuple[EstimatedInput, ...] = ()
     server_estimates: tuple[EstimatedInput, ...] = ()
@@ -233,7 +239,7 @@ def _point_contact_coverage(
     return None, tuple(estimates)
 
 
-def _opposite(first: ShotFacts, second: ShotFacts) -> bool:
+def opposite_sides(first: ShotFacts, second: ShotFacts) -> bool:
     left, right = first.event["court_side"], second.event["court_side"]
     if left in (-1, 1) and right in (-1, 1):
         return bool(left != right)
@@ -326,7 +332,7 @@ def _sequence_shots(
                 previous.excluded is None
                 and previous.context_hold is None
                 and shot.context_hold is None
-                and _opposite(previous, shot)
+                and opposite_sides(previous, shot)
                 and _certain_sequence(clip, path)
                 and not any(
                     event["subtype"] in ("service_let", "net_fault") for event in path
@@ -343,6 +349,7 @@ def _sequence_shots(
                         previous,
                         immediate="legal",
                         immediate_route=ConfirmationRoute.CONTINUED_PLAY,
+                        opponent_reply=True,
                         immediate_source="derived_annotation_score",
                         immediate_estimates=(*contact_estimates(event), *support),
                         evidence_event_ids=tuple(event["id"] for event in path[1:]),

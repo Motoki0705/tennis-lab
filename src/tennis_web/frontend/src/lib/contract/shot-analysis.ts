@@ -51,9 +51,11 @@ export const ZONE_LABEL: Record<ContactZone, string> = {
 
 type ShotResult = NonNullable<ShotAnalysisOutcome["result"]>;
 
-/** Error results that make up `shot.miss_rate`, in the order the screens list them. */
+/** Subtypes with individual rate cells, in display order. */
 export const SHOT_ERRORS = ["net_error", "out_long", "out_wide", "out_both"] as const satisfies readonly ShotResult[];
 export type ShotError = (typeof SHOT_ERRORS)[number];
+export type ShotMiss = Exclude<ShotResult, "legal">;
+export const SHOT_MISSES = [...SHOT_ERRORS, "other"] as const satisfies readonly ShotMiss[];
 
 const ERROR_METRIC: Record<ShotError, ShotAnalysisMetricId> = {
   net_error: "shot.net_error_rate",
@@ -340,6 +342,7 @@ export function checkOutcome(row: Pick<ShotAnalysisRow, "id" | "outcome">): void
 
 export const SHOT_RESULT_LABEL: Record<ShotResult, string> = {
   legal: "イン",
+  other: "その他",
   net_error: "ネット",
   out_long: "バックアウト",
   out_wide: "サイドアウト",
@@ -352,6 +355,8 @@ const OUTCOME_SOURCE_LABEL: Record<string, string> = {
   outcome_gt_terminal_cause: "ポイントの終わり方の正解ラベル",
   geometry_line_call_candidate: "着地点からの自動判定",
   continued_play: "次の打球が続いた",
+  estimated_opponent_reply: "相手の返球から推定",
+  estimated_shot_failure: "ネット停止・自陣バウンドから推定",
   annotated_net_stop: "ネットで止まった記録",
   point_rule_terminal_cause: "ポイントの流れからの推定",
 };
@@ -377,8 +382,8 @@ export function rowsUnder(rows: ShotAnalysisRow[], subject: MetricSubject, { str
   });
 }
 
-const ERROR_RATE: Record<"miss", readonly ShotError[]> & Record<ShotError, readonly ShotError[]> = {
-  miss: SHOT_ERRORS,
+const ERROR_RATE: Record<"miss" | ShotError, readonly ShotMiss[]> = {
+  miss: SHOT_MISSES,
   net_error: ["net_error"],
   out_long: ["out_long"],
   out_wide: ["out_wide"],
@@ -424,7 +429,7 @@ function countBy(values: string[]): Map<string, number> {
 export function ratePopulation(
   { evidence }: ShotCell,
   rows: ShotAnalysisRow[],
-  errors: readonly ShotError[] = SHOT_ERRORS,
+  errors: readonly ShotMiss[] = SHOT_MISSES,
   label = "rate",
 ): RatePopulation {
   const counted = rows.filter((r) => shotOutcomeGroup(r.outcome) !== "unresolved");
@@ -487,7 +492,7 @@ export function meanPopulation({ evidence }: ShotCell, drawable: (number | null)
 }
 
 function checkPracticalRate(
-  cell: ShotCell, rows: ShotAnalysisRow[], errors: readonly ShotError[], zone: ContactZone | undefined, label: string,
+  cell: ShotCell, rows: ShotAnalysisRow[], errors: readonly ShotMiss[], zone: ContactZone | undefined, label: string,
 ) {
   const { numerator, denominator, unknownCount, estimatedCount, bySource } = cell.evidence.practical;
   const counted = rows.flatMap((row) => row.practicalOutcome === null ? [] : [{

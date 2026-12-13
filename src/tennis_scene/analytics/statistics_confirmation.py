@@ -54,6 +54,8 @@ class ConfirmationRoute(StrEnum):
     GT_SERVE_NET_FAULT = "outcome_gt_serve_net_fault"
     GT_SERVE_VISUAL = "outcome_gt_visual_serve_result"
     GEOMETRY_LINE_CALL = "geometry_line_call_candidate"
+    ESTIMATED_SHOT_FAILURE = "estimated_shot_failure"
+    ESTIMATED_REPLY = "estimated_opponent_reply"
     GEOMETRY_LANDING_MISSING = "geometry_landing_missing"
     GEOMETRY_MEASUREMENT = "shot_geometry_measurement"
     RULE_SEGMENT = "point_rule_segment"
@@ -196,9 +198,13 @@ _ONE_SIDED_SHOTS = {
 }
 _GT_POINT_REVIEW = "The outcome GT reviews every point and can assign any terminal cause, so the point-level status does not select the result."
 
+_ESTIMATED_SHOTS = {
+    R.ESTIMATED_SHOT_FAILURE: "Best estimates count net stops and own-court bounces as failed shots.",
+    R.ESTIMATED_REPLY: "Best estimates prefer an opposing reply to a conflicting geometric out call.",
+}
 _SHOT_ANALYSIS_OUTCOME = ConfirmationPolicy(
     "nonserve_contacts_in_the_selected_stroke_or_zone_with_adjudicated_outcomes",
-    {**_REVIEWED_TERMINATION, R.GEOMETRY_LINE_CALL: _GEOMETRY_SHOT_RESULT},
+    {**_REVIEWED_TERMINATION, **_ESTIMATED_SHOTS, R.GEOMETRY_LINE_CALL: _GEOMETRY_SHOT_RESULT},
     {**_ONE_SIDED_SHOTS, **_RULE_TERMINAL_SHOT, **_MISSING_S4_LANDING},
 )
 _SHOT_MEASUREMENT = _fixed(
@@ -309,7 +315,7 @@ CONFIRMATION_POLICIES: Mapping[str, ConfirmationPolicy] = MappingProxyType(
         ),
         "shot.terminal_error_rate": ConfirmationPolicy(
             "subject_nonserve_contacts_with_adjudicated_outcomes",
-            {**_REVIEWED_TERMINATION, R.GEOMETRY_LINE_CALL: _GEOMETRY_SHOT_RESULT},
+            {**_REVIEWED_TERMINATION, **_ESTIMATED_SHOTS, R.GEOMETRY_LINE_CALL: _GEOMETRY_SHOT_RESULT},
             {**_ONE_SIDED_SHOTS, **_RULE_TERMINAL_SHOT, **_MISSING_S4_LANDING},
         ),
         **dict.fromkeys(SHOT_MISS_RESULTS, _SHOT_ANALYSIS_OUTCOME),
@@ -346,7 +352,7 @@ CONFIRMATION_POLICIES: Mapping[str, ConfirmationPolicy] = MappingProxyType(
         "conditional.shot_error_rate": ConfirmationPolicy(
             "subject_contacts_in_the_selected_role_and_bin_with_adjudicated_outcomes",
             {
-                **_REVIEWED_TERMINATION, **_SERVE_RESULT,
+                **_REVIEWED_TERMINATION, **_ESTIMATED_SHOTS, **_SERVE_RESULT,
                 R.GEOMETRY_LINE_CALL: f"{_GEOMETRY_SHOT_RESULT} {_GEOMETRY_SERVE_RESULT}",
             },
             {**_ONE_SIDED_SHOTS, **_ONE_SIDED_SERVES, **_RULE_TERMINAL_SHOT, **_MISSING_S4_LANDING},

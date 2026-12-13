@@ -509,6 +509,10 @@ def test_annotated_sequence_uses_estimated_score_even_when_strict_is_newer(
     with postgres_db.begin() as connection:
         [clip] = export_records(connection, owner_team_id=owner, match_context_id=match_id)["clips"]
         _scoped_identity(connection, owner, clip["id"])
+        # Model a published strict release predating estimate-only bounce positions.
+        legacy = dict(clip["metadata_json"])
+        legacy.pop("adopted_bounce_positions")
+        connection.execute(update(Clip).where(Clip.id == clip["id"]).values(metadata_json=legacy))
     source = dict(
         owner_team_id=owner, match_context_id=match_id, manifest_sha256=observed.release.manifest_sha256,
         identity_manifest_sha256=observed.release.manifest_sha256, mode=ANNOTATED_SEQUENCE,
@@ -525,6 +529,16 @@ def test_annotated_sequence_uses_estimated_score_even_when_strict_is_newer(
         unfilled = client.get(route, params={"estimationMode": "strict"}).raise_for_status().json()
         assert unfilled["generation"] == strict["generation"]
         assert all(row["evidence"]["scoreSource"] is None for row in unfilled["serves"])
+        [published] = client.get("/v0/matches").raise_for_status().json()
+        assert published["metricsStatus"] == "current"
+        assert persist_annotated_sequence(
+            postgres_db, owner, replace(observed, match=match), projection,
+            identity_condition="match_default", source_head="f" * 40, opening=opening,
+        ) == receipt
+        with postgres_db.connect() as connection:
+            restored = connection.scalar(select(Clip.metadata_json).where(Clip.id == clip["id"]))
+            assert restored == clip["metadata_json"]
+        assert client.get("/v0/matches").raise_for_status().json() == [published]
 
 
 def test_read_api_selects_c16_by_each_matches_digest(

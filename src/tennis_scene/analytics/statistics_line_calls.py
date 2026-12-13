@@ -80,6 +80,11 @@ def geometry_line_decision(
 def annotated_landing_call(shot: ShotFacts) -> tuple[str, ConfirmationRoute] | None:
     """Map a bound annotation outcome onto the landing decision it supports."""
     route = shot.immediate_route
+    # A result supplied by S4 must take the same line-call path for in and out.
+    if route == ConfirmationRoute.ESTIMATED_REPLY or (
+        route == ConfirmationRoute.RULE_SERVE and shot.immediate_source == "geometry" and shot.immediate_estimates
+    ):
+        return None
     if shot.immediate in OUT_CAUSES:
         assert shot.immediate is not None and route is not None
         return shot.immediate, ConfirmationRoute.REVIEWED_LINE if route == ConfirmationRoute.REVIEWED_TERMINAL else route

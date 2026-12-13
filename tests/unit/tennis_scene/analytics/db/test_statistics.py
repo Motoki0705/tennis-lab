@@ -37,8 +37,15 @@ def test_only_best_generation_depends_on_estimation_support() -> None:
     refreshed = pins()
     assert refreshed[:2] == old[:2] and refreshed[2] != old[2]
     assert "estimation_support" in quality
+    metadata: dict[str, object] = {"inactive_ball_intervals": []}
+    tables["clips"].append({"metadata_json": metadata})
+    before_bounces = pins()
+    metadata["adopted_bounce_positions"] = {"b": {"frame": 31, "xyz_m": [1.2, -4.0, 0.2]}}
+    with_bounces = pins()
+    assert with_bounces[:2] == before_bounces[:2] and with_bounces[2] != before_bounces[2]
+    assert "adopted_bounce_positions" in metadata
     quality["contact_x_side"] = -1
-    assert all(a != b for a, b in zip(pins(), refreshed, strict=True))
+    assert all(a != b for a, b in zip(pins(), with_bounces, strict=True))
 
 
 def test_sequence_generation_hashes_large_inputs_in_bounded_memory() -> None:
