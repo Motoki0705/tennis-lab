@@ -1003,7 +1003,8 @@ class CheckDisplayOutput(Callback):
         try:
             roots = {f"{role.value}_root": config.paths[f"{role.value}_root"] for role in PathRole}
             paths = BallRuntimePaths.from_config({"paths": roots})
-            require_external_outputs([paths.data(self.dataset_dir)], Path(config.hydra.run.dir))
+            log_dir = paths.hydra_output(config.hydra.run.dir)
+            require_external_outputs([paths.data(self.dataset_dir)], log_dir)
         except PathContractError as error:
             raise SystemExit(str(error)) from error
 

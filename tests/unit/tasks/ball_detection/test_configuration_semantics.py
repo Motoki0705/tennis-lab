@@ -288,6 +288,14 @@ def test_display_rejects_writes_to_the_selected_dataset(tmp_path: Path, entry: s
         callback.on_run_start(full)
     assert not list(dataset.iterdir())
 
+    full.paths.output_root = str(tmp_path / "outputs")
+    full.hydra.run.dir = str(tmp_path / "outputs" / "images" / "hydra")
+    callback.on_run_start(full)
+    full.hydra.run.dir = str(tmp_path / "other" / "log")
+    with pytest.raises(SystemExit, match="output path is outside its root"):
+        callback.on_run_start(full)
+    assert not (tmp_path / "other").exists()
+
 
 def test_holdout_rejects_nested_report_before_creating_directory(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
