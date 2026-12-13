@@ -181,6 +181,11 @@ class BallSample:
     review_notes: ReviewNotes | None
 
     @property
+    def presence_unknown(self) -> bool:
+        """An explicit unknown decision is distinct from unrecorded presence."""
+        return self.presence == "unknown"
+
+    @property
     def has_blocking_note(self) -> bool:
         return self.review_notes is not None and any(
             note.blocking for note in self.review_notes

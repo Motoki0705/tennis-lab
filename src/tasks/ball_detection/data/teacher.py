@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from src.tasks.ball_detection.data.datasets.contracts import Coordinate, inside
+from src.tasks.ball_detection.data.datasets.observations import excluded_by_review
 from src.tasks.ball_detection.data.datasets.reader import BallSample
 
 Policy = Literal["observed_only", "observed_and_interpolated", "located"]
@@ -60,7 +61,7 @@ def teacher(
     if entry not in ("temporal", "convnext"):
         raise ValueError(f"Unknown training entry: {entry}")
     balls = sample.balls
-    if not sample.annotated or sample.reviewed is False:
+    if not sample.annotated or sample.reviewed is False or excluded_by_review(sample):
         return _MASKED
     if entry == "temporal" and (not sample.is_target or len(balls) > 1):
         return _MASKED

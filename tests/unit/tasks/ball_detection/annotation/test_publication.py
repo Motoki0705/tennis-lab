@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
+from itertools import product
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -13,7 +15,10 @@ from src.tasks.ball_detection.annotation.review.contracts import (
     BallObservation,
     Note,
 )
+from src.tasks.ball_detection.data.datasets.contracts import SPLITS
 from src.tasks.ball_detection.data.datasets.observations import annotation_states
+from src.tasks.ball_detection.data.datasets.reader import CameraClip
+from src.tasks.ball_detection.data.teacher import Entry, Policy, teacher
 from src.tasks.ball_detection.dataset_statistics.counts import review_frame
 from src.tasks.ball_detection.generate_dataset.frame_store.publishing.contracts import (
     BallPublicationPolicy,
@@ -121,6 +126,30 @@ def seal(env: Environment, *, sealed: bool = True) -> ArtifactRef:
     return adopted
 
 
+def _assert_reviewed_teachers(clip: CameraClip) -> None:
+    entries: tuple[Entry, ...] = ("convnext", "temporal")
+    policies: tuple[Policy, ...] = (
+        "observed_only", "observed_and_interpolated", "located"
+    )
+    # Keep the four published rows identical apart from their split assignment.
+    for split in SPLITS:
+        rows = [replace(clip[i], split=split) for i in range(1, 5)]
+        for entry, policy in product(entries, policies):
+            labels = [
+                teacher(row, entry=entry, policy=policy, endpoints=False) for row in rows
+            ]
+            assert [label.heatmap for label in labels] == [
+                "positive", "negative", "masked", "masked"
+            ], (split, entry, policy)
+            assert [label.observed_xy for label in labels] == [
+                (16.0, 12.0), None, None, None
+            ]
+            assert labels[1].absence == "reviewed_empty"
+            for label in labels[2:]:
+                assert label.points == () and label.absence is None
+                assert label.heatmap_weight == label.position_weight == 0
+
+
 def test_jpeg_only_review_and_publication_share_exact_image_bytes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -159,7 +188,9 @@ def test_jpeg_only_review_and_publication_share_exact_image_bytes(
     assert clip[1].event == "hit"
     assert clip[2].event == "unlabeled" and clip[2].absence_reason == "absent"
     assert clip[3].absence_reason is None and clip[3].reviewed
+    assert clip[3].presence == "unknown"
     assert clip[4].notes == "uncertain exact location"
+    _assert_reviewed_teachers(clip)
     scene = StoreSceneFrames(store, clip)
     assert scene.annotated(3) and scene.annotated(4)
     assert scene.supervised(1) and scene.supervised(2)
@@ -186,6 +217,8 @@ def test_jpeg_only_review_and_publication_share_exact_image_bytes(
     assert preview["supervised"].tolist() == [True, True, False, False]
     assert preview["candidate_reference"]["observed"].tolist() == [True, False, False, False]
     facts = annotation_states(clip)
+    assert facts.unknown[1:5].tolist() == [False, False, True, False]
+    assert facts.review_excluded[1:5].tolist() == [False, False, True, True]
     assert (
         facts.visible_observation[4] and facts.evidence[4] and not facts.supervision[4]
     )

@@ -1,4 +1,4 @@
-"""One frame-aligned interpretation of stored annotations for review and statistics."""
+"""Shared annotation facts for supervision, review and statistics."""
 
 from __future__ import annotations
 
@@ -16,12 +16,16 @@ POINT_KIND_CODES = {name: code for code, name in enumerate(POINT_KIND_NAMES)}
 EVENTS: tuple[str, ...] = get_args(Event)
 
 
+def excluded_by_review(sample: BallSample) -> bool:
+    """Neither an unknown decision nor a blocking note permits supervision."""
+    return sample.presence_unknown or sample.has_blocking_note
+
+
 def scored(sample: BallSample) -> bool:
     """Observed-only display policy. An uncertain point excludes the whole frame."""
     return (
         sample.annotated
-        and sample.presence != "unknown"
-        and not sample.has_blocking_note
+        and not excluded_by_review(sample)
         and (sample.review_notes is None or sample.is_target)
         and all(
             p.kind == "out_of_frame"
@@ -53,7 +57,7 @@ class AnnotationStates:
     events: NDArray[np.uint8]
     in_bounds: NDArray[np.bool_]
     unknown: NDArray[np.bool_]
-    blocking: NDArray[np.bool_]
+    review_excluded: NDArray[np.bool_]
 
     @property
     def visible_observation(self) -> NDArray[np.bool_]:
@@ -75,7 +79,9 @@ class AnnotationStates:
 
     @property
     def supervision(self) -> NDArray[np.bool_]:
-        return self.visible_observation & self.target & self.in_bounds & ~self.blocking
+        return (
+            self.visible_observation & self.target & self.in_bounds & ~self.review_excluded
+        )
 
     def review_records(self) -> list[dict[str, Any]]:
         records = []
@@ -126,7 +132,7 @@ def annotation_states(clip: CameraClip) -> AnnotationStates:
     target: NDArray[np.bool_] = np.zeros(n, bool)
     bounds: NDArray[np.bool_] = np.zeros(n, bool)
     unknown: NDArray[np.bool_] = np.zeros(n, bool)
-    blocking: NDArray[np.bool_] = np.zeros(n, bool)
+    review_excluded: NDArray[np.bool_] = np.zeros(n, bool)
     breaks: NDArray[np.bool_] = np.zeros(n, bool)
     times: NDArray[np.float64] = np.zeros(n, np.float64)
     events: NDArray[np.uint8] = np.zeros(n, np.uint8)
@@ -136,8 +142,8 @@ def annotation_states(clip: CameraClip) -> AnnotationStates:
         times[i] = float((sample.pts - first) * sample.time_base)
         breaks[i] = bool(sample.break_before)
         events[i] = EVENTS.index(sample.event)
-        unknown[i] = sample.presence == "unknown"
-        blocking[i] = sample.has_blocking_note
+        unknown[i] = sample.presence_unknown
+        review_excluded[i] = excluded_by_review(sample)
         for point in sample.balls:
             kinds[i, POINT_KIND_CODES[point.kind]] += 1
             located[i] += int(point.xy_image is not None)
@@ -174,5 +180,5 @@ def annotation_states(clip: CameraClip) -> AnnotationStates:
         events,
         bounds,
         unknown,
-        blocking,
+        review_excluded,
     )
