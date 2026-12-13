@@ -34,15 +34,16 @@ Meiji 4cam は CPU で MP4 を復号し、OpenCV の `INTER_AREA` で 1280×720 
 外部4件の clip は、1球の記録がある frame どうしの間隔が `segment_merge_gap` 以下の区間です。前後に `segment_context`
 frame を加え、その部分は `is_target=false` です。frame `i` は元動画を提示順に復号した `source_frame_start + i`
 番目の frame で、`pts` と `time_base` は元動画の値です。画像は高さが `max_height` を超えるときだけ `INTER_AREA` で縮小し、
-JPEG Q90 で保存します。`xy_image` は元座標 `xy_native` に幅の比を掛けた位置です。clip には競技（`sport`）と
+JPEG Q90 で保存します。`xy_native` は元画素の番号（画素 `i` の中心が `i`）で、位置は画素中心の格子
+`[0, W−1]×[0, H−1]` に限ります（長系列の窓の端点と同じ。外れた値は読込で停止）。`xy_image` は `xy_native` に幅の比を掛けた位置です。clip には競技（`sport`）と
 元動画の相対パスを記録します。配布物の値から球への対応は [external.py](external.py) にまとめています。
 
 | 出自 | 球の記録 | 記録しない値 |
 |---|---|---|
 | TTA | `V1` 観測、`V2` 観測・遮蔽、`V3` 遮蔽推定、`V0` は位置なしの `unresolved` | |
 | TTHQ | flag 2 観測、1 遮蔽推定、0 は球なし。打球・バウンドは `event`、打球・バウンド・ネット・ラリー端・中継の切替は区間の区切り | 球の blur 端点と台の13点は原本の CSV に残す |
-| Ball-YOLO | box ごとに中心を観測点にする。複数 box の frame は全 box を `track_id=None` で残す | 遮蔽の申告なし（`occluded=None`） |
-| LATTE-MV | visibility 1 を観測点（擬似ラベル）にする | 遮蔽の申告なし。人・ラケット・台・3D 復元は原本に残す |
+| Ball-YOLO | box ごとに中心を観測点にする。YOLO の中心は連続座標（画像が `[0, W]`）なので、画素の番号は `cx·W − 0.5`。複数 box の frame は全 box を `track_id=None` で残す | 遮蔽の申告なし（`occluded=None`） |
+| LATTE-MV | visibility 1 を観測点（擬似ラベル）にする。位置は整数の画素番号 | 遮蔽の申告なし。人・ラケット・台・3D 復元は原本に残す |
 
 外部4件には確認済みの空 frame がありません。球の記録がない frame は `annotated=false` です。
 

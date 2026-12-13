@@ -7,7 +7,9 @@ The authors annotated their own ffmpeg cut (``-ss cut_start_s``, re-encoded),
 so annotation frame ``k`` is decoded frame ``i0 + k`` of the download, where
 ``i0`` is the first frame at or after ``cut_start_s``. The keypoint file starts
 with ``#<frames of the cut>`` and has rows only for annotated frames; the event
-file starts with ``#<event rows>``.
+file starts with ``#<event rows>``. ``annotations/`` holds exactly the two files
+of every configured or excluded name and ``videos/`` exactly the configured
+downloads; any other file stops the build. A frame names an event once.
 
 Each frame keeps the ball flag and centre of its keypoint row and the event
 names of its frame. ``event`` is ``hit``/``bounce`` for ``Hit``/``Bounce``; in
@@ -35,7 +37,7 @@ from src.tasks.ball_detection.data.datasets.external import (
 from src.tasks.base.annotation.contracts import Document, PositiveInt
 from src.tasks.base.annotation.media import Timeline
 
-from .common import Output, VideoLabels, probe_all, sha256
+from .common import Output, VideoLabels, decimal, probe_all, sha256
 
 _BALL_COLUMNS = ("frame", "ball center_x", "ball center_y", "ball center_flag")
 _BLUR_COLUMNS = tuple(f"blur {end}_{axis}" for end in ("min", "max") for axis in ("x", "y", "flag"))
@@ -65,12 +67,13 @@ def _table(path: Path, header: tuple[str, ...]) -> tuple[int, list[dict[str, str
     """The ``#<count>`` of the first line and the rows."""
     with path.open(encoding="utf-8", newline="") as handle:
         first = handle.readline().strip()
-        if not first.startswith("#") or not first[1:].isdigit():
+        if not first.startswith("#"):
             raise ValueError(f"{path}: first line must be '#<count>', got {first!r}")
+        count = decimal(first[1:], f"{path} count")
         reader = csv.DictReader(handle, delimiter=";")
         if tuple(reader.fieldnames or ()) != header:
             raise ValueError(f"{path}: unexpected columns {reader.fieldnames}")
-        return int(first[1:]), list(reader)
+        return count, list(reader)
 
 
 def _video(
@@ -95,14 +98,16 @@ def _video(
         raise ValueError(f"{path}: cannot hold the {cut_frames}-frame cut at {video.cut_start_s}s")
     named: dict[int, set[str]] = defaultdict(set)
     for row in events:
-        frame = int(row["frame"])
+        frame = decimal(row["frame"], f"{event_path} frame")
         if row["event"] not in TTHQ_EVENTS or not 0 <= frame < cut_frames:
             raise ValueError(f"{event_path}: unknown event {row['event']!r} or frame {frame} outside the cut")
+        if row["event"] in named[frame]:
+            raise ValueError(f"{event_path}: frame {frame} lists {row['event']!r} twice")
         named[frame].add(row["event"])
     typed = any(names & TTHQ_TYPED_EVENTS.keys() for names in named.values())
     flags: dict[int, dict[str, Any]] = {}
     for row in rows:
-        frame = int(row["frame"])
+        frame = decimal(row["frame"], f"{keypoint_path} frame")
         flag = _FLAGS.get(row["ball center_flag"])
         if frame in flags or not 0 <= frame < cut_frames or flag is None:
             raise ValueError(f"{keypoint_path}: frame {frame} is repeated, outside the cut or has flag {row['ball center_flag']!r}")
@@ -155,13 +160,25 @@ def _video(
 
 def tthq_videos(config: Tthq, root: Path) -> tuple[list[VideoLabels], ExternalSource]:
     """Every configured video; every annotation file must be configured or excluded."""
-    annotations = root / "annotations"
-    present = {p.name.removesuffix("_cut_keypoints.csv") for p in annotations.glob("*_cut_keypoints.csv")}
     configured = set(config.videos)
-    unknown = present - configured - config.excluded.keys()
-    missing = (configured | config.excluded.keys()) - present
-    if configured & config.excluded.keys() or unknown or missing:
-        raise ValueError(f"TTHQ annotations: unconfigured {sorted(unknown)}, absent {sorted(missing)}, both used and excluded {sorted(configured & config.excluded.keys())}")
+    if configured & config.excluded.keys():
+        raise ValueError(f"TTHQ videos both used and excluded: {sorted(configured & config.excluded.keys())}")
+    expected = {
+        "annotations": {
+            f"{name}_cut_{kind}.csv"
+            for name in configured | config.excluded.keys()
+            for kind in ("keypoints", "events")
+        },
+        "videos": {f"{name}_{video.youtube_id}.mp4" for name, video in config.videos.items()},
+    }
+    for directory, wanted in expected.items():
+        entries = list((root / directory).iterdir())
+        found = {path.name for path in entries if path.is_file()}
+        if len(found) != len(entries) or found != wanted:
+            raise ValueError(
+                f"TTHQ {directory}/: unconfigured {sorted({p.name for p in entries} - wanted)}, "
+                f"absent {sorted(wanted - found)}"
+            )
     split_of = {name: split for split, names in config.split.items() for name in names}
     if sorted(split_of) != sorted(configured) or sum(map(len, config.split.values())) != len(split_of):
         raise ValueError("TTHQ split must assign every configured video once")

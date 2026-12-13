@@ -8,7 +8,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import Field, SerializerFunctionWrapHandler, model_serializer
+from pydantic import (
+    Field,
+    SerializerFunctionWrapHandler,
+    field_validator,
+    model_serializer,
+)
 
 from src.tasks.ball_detection.data.datasets.contracts import (
     ClipMetadata,
@@ -37,19 +42,30 @@ class DatasetSpec(Document):
     # Required for LATTE-MV, whose positions are pseudo labels; refused elsewhere.
     pseudo_labels: PseudoLabels | None = None
 
+    @field_validator("pseudo_labels", mode="before")  # type: ignore[untyped-decorator]
+    @classmethod
+    def _only_positive(cls, value: object) -> object:
+        if value is not None and value != "positive":
+            raise ValueError(
+                f"pseudo_labels must be 'positive', got {value!r}: LATTE-MV has no other "
+                "supervision, so any other use leaves nothing to train or evaluate; "
+                "leave latte_mv out of data.datasets to not use its pseudo labels"
+            )
+        return value
+
     @model_serializer(mode="wrap")  # type: ignore[untyped-decorator]
     def _identity(self, handler: SerializerFunctionWrapHandler) -> dict[str, object]:
         # Recorded selections of the other datasets keep their identity without the key.
         data: dict[str, object] = handler(self)
         if self.pseudo_labels is None:
-            del data["pseudo_labels"]
+            data.pop("pseudo_labels", None)
         return data
 
     def model_post_init(self, __context: Any) -> None:
         relative_path(self.root)
         if (self.name == "latte_mv") != (self.pseudo_labels is not None):
             raise ValueError(
-                "latte_mv needs pseudo_labels (positive or masked); other datasets refuse it"
+                "latte_mv needs pseudo_labels: positive; other datasets refuse it"
             )
         if self.recording_kinds is not None and self.name != "meiji":
             raise ValueError("Only Meiji has recording_kinds")

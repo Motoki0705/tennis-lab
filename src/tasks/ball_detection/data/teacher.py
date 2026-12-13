@@ -13,8 +13,9 @@ from src.tasks.ball_detection.data.datasets.observations import (
 from src.tasks.ball_detection.data.datasets.reader import BallSample
 
 Policy = Literal["observed_only", "observed_and_interpolated", "located"]
-# LATTE-MV positions are automatic reconstructions; selecting it requires one of these.
-PseudoLabels = Literal["positive", "masked"]
+# LATTE-MV positions are automatic reconstructions and its only supervision; selecting
+# it requires stating that they are used as positives. Leave it out to not use them.
+PseudoLabels = Literal["positive"]
 # A frame without a ball is not a reviewed empty frame in these sources.
 _WITHOUT_NEGATIVES = frozenset({"meiji", "tta", "tthq", "ball_yolo", "latte_mv"})
 Entry = Literal["temporal", "convnext"]
@@ -73,18 +74,18 @@ def teacher(
 
     Meiji 4cam maps endpoint to endpoint. Earlier recordings use a width ratio
     and may have stored coordinates between the last pixel centre and the edge.
-    LATTE-MV pseudo labels are positives or masked only as ``pseudo_labels``
-    says, in every split. Ball-YOLO boxes do not tell which of several balls is
-    in play, so a frame with several boxes is masked.
+    LATTE-MV pseudo labels are positives only when ``pseudo_labels`` says so,
+    in every split; any other value is an error. Ball-YOLO boxes do not tell
+    which of several balls is in play, so a frame with several boxes is masked.
     """
     allowed = _KINDS[policy]
     if entry not in ("temporal", "convnext"):
         raise ValueError(f"Unknown training entry: {entry}")
     if sample.dataset == "latte_mv":
-        if pseudo_labels is None:
-            raise ValueError("LATTE-MV pseudo labels need an explicit pseudo_labels decision")
-        if pseudo_labels == "masked":
-            return _MASKED
+        if pseudo_labels != "positive":
+            raise ValueError(
+                f"LATTE-MV pseudo labels need pseudo_labels='positive', got {pseudo_labels!r}"
+            )
     elif pseudo_labels is not None:
         raise ValueError(f"pseudo_labels applies to LATTE-MV, not {sample.dataset}")
     balls = sample.balls

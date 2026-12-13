@@ -11,8 +11,9 @@ Web・TrackNet・Meiji と外部ラケットスポーツ4件の保存形式、�
 
 両経路とも [選択設定](selection.py) で `datasets` を宣言順に開き、各 dataset の clip 順と split を維持します。
 `name` は `tracknet`、`meiji`、`web`、`tta`、`tthq`、`ball_yolo`、`latte_mv` から重複なく選び、`root` は data root からの相対パスにします。
-LATTE-MV の位置は自動推定の擬似ラベルなので、`latte_mv` には `pseudo_labels` の指定が必須です。
-`positive` は観測点として教師に使い、`masked` は全 frame を対象外にします。指定は全 split に適用し、他の出自では指定を拒否します。
+LATTE-MV の位置は自動推定の擬似ラベルなので、`latte_mv` を選ぶには `pseudo_labels: positive`（観測点として教師に使う）の明示が必須です。
+LATTE-MV にはほかに教師がないため、選択肢は `positive` だけです。擬似ラベルを使わないときは `latte_mv` を `datasets` に入れません。
+指定は全 split に適用し、他の出自では指定を拒否します。
 Meiji の `recording_kinds` は `[3cam]`、`[4cam]`、`[3cam, 4cam]` から選べます。省略時は両方です。
 任意の `recording_ids`、`clip_ids` は収録 ID・完全な clip ID のリストです。指定した ID が揃わないときは停止します。
 `clip_limit` は選択後の先頭からの件数で、`clip_ids` と併用できません。

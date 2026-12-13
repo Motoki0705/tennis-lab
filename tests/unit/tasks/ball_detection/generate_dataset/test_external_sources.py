@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 from fractions import Fraction
 from pathlib import Path
 
@@ -130,7 +131,9 @@ def test_ball_yolo_parts_corrections_and_unidentified_boxes(tmp_path: Path) -> N
     first = dataset.read_clip("ball_yolo/tennis/rally/part1/000000-000006")
     # Labels 1 and 2 are shifted by one frame.
     assert _kinds(first) == [(), (), ("observed",), ("observed",), (), ()]
-    assert first[2].balls[0].xy_native == pytest.approx((16.0, 12.0), abs=1e-3)
+    assert first[2].balls[0].xy_native == pytest.approx((16.0, 12.0))
+    # A one-pixel box touching the right edge is centred on the last pixel centre exactly.
+    assert first[3].balls[0].xy_native is not None and first[3].balls[0].xy_native[0] == SIZE[0] - 1
     second = dataset.read_clip("ball_yolo/tennis/rally/part2/000000-000004")
     assert _sources(second) == [0, 1, 2, 3]
     # Label 7 is frame 1 of part 2; label 8 has two boxes and label 9 is dropped.
@@ -153,6 +156,12 @@ def test_ball_yolo_parts_corrections_and_unidentified_boxes(tmp_path: Path) -> N
     )
     with pytest.raises(ValueError, match="corrections"):
         check_frames(metadata, wrong)
+    # A centre past the last pixel centre is off the grid both training entries share.
+    edge = first.rows[3]
+    assert isinstance(edge, BallYoloFrame)
+    beyond = edge.model_copy(update={"boxes": (edge.boxes[0].model_copy(update={"cx": 1.0}),)})
+    with pytest.raises(ValueError, match="pixel-centre grid"):
+        check_frames(first.metadata, tuple(beyond if row is edge else row for row in first.rows))
 
 
 def test_latte_mv_pseudo_labels_keep_every_frame(tmp_path: Path) -> None:
@@ -185,6 +194,11 @@ def test_segments_merge_close_labels_and_pad_with_context() -> None:
 def _break_tta(root: Path, fault: str) -> dict[str, object]:
     if fault == "unconfigured video":
         (root / "videos" / "unlabelled.mp4").rename(root / "videos" / "stray.mp4")
+    if fault in ("fractional frame", "boolean frame"):
+        # int() would truncate both to frame 1 and label another image.
+        entries = json.loads((root / "train.json").read_text())
+        entries[1]["ball_pos"][0]["frame"] = 1.75 if fault == "fractional frame" else True
+        (root / "train.json").write_text(json.dumps(entries))
     if fault == "conflicting duplicate":
         entries = json.loads((root / "test.json").read_text())
         entries[1]["ball_pos"][0]["ball_x"] = 21
@@ -201,6 +215,14 @@ def _break_tthq(root: Path, fault: str) -> dict[str, object]:
         (root / "annotations/01_cut_events.csv").write_text("#1\nframe;event\n3;Smash\n")
     if fault == "wrong rate":
         return {"videos": {"01": {"youtube_id": "abcdefghijk", "fps": 25, "height": 48, "cut_start_s": 1}}}
+    if fault == "repeated event":
+        # The declared count matches the rows; only the repetition is wrong.
+        (root / "annotations/01_cut_events.csv").write_text("#2\nframe;event\n3;Hit\n3;Hit\n")
+    # A download, or events without a keypoint file, used to pass unread.
+    if fault == "unconfigured video":
+        shutil.copyfile(root / "videos/01_abcdefghijk.mp4", root / "videos/03_zyxwvutsrqp.mp4")
+    if fault == "unconfigured events":
+        (root / "annotations/03_cut_events.csv").write_text("#0\nframe;event\n")
     return {}
 
 
@@ -212,6 +234,13 @@ def _break_ball_yolo(root: Path, fault: str) -> dict[str, object]:
         return {"dropped_labels": {"rally": [[9, 9], [20, 21]]}}
     if fault == "unknown class":
         (root / "tennis/Labels/rally/rally_7.txt").write_text("1 0.5 0.5 0.1 0.1\n")
+    if fault == "leading zero":
+        # rally_07.txt and rally_7.txt would both be label 7.
+        (root / "tennis/Labels/rally/rally_07.txt").write_text(yolo_line(5, 5) + "\n")
+    if fault == "folder and alias":
+        # The correct name beside the configured misspelling: both would label "serve".
+        (root / "tableTennis/Labels/set/serve").mkdir()
+        (root / "tableTennis/Labels/set/serve/serve_3.txt").write_text(yolo_line(5, 5) + "\n")
     return {}
 
 
@@ -222,26 +251,46 @@ def _break_latte(root: Path, fault: str) -> dict[str, object]:
     if fault == "missing frame":
         csv = root / "release_data/match1/match1_3/match1_3_ball.csv"
         csv.write_text("Frame,Visibility,X,Y\n0,1,1,1\n2,1,1,1\n")
+    rally = root / "release_data/match1/match1_3"
+    if fault == "unconfigured video":
+        shutil.copyfile(rally / "match1_3.mp4", rally / "match1_3_b.mp4")
+    if fault == "unconfigured ball csv":
+        shutil.copyfile(rally / "match1_3_ball.csv", rally / "match1_3_b_ball.csv")
+    if fault == "spelled number":
+        (rally / "match1_3_ball.csv").write_text("Frame,Visibility,X,Y\n0,1,+1,1\n1,1,1,1\n2,1,1,1\n")
     return {}
 
 
+# (dataset, fault, breaker, the reason the build must give)
 FAULTS = [
-    ("tta", "unconfigured video", _break_tta),
-    ("tta", "conflicting duplicate", _break_tta),
-    ("tta", "unknown visibility", _break_tta),
-    ("tthq", "unknown event", _break_tthq),
-    ("tthq", "wrong rate", _break_tthq),
-    ("ball_yolo", "colliding shift", _break_ball_yolo),
-    ("ball_yolo", "unused correction", _break_ball_yolo),
-    ("ball_yolo", "unknown class", _break_ball_yolo),
-    ("latte_mv", "rally without ball", _break_latte),
-    ("latte_mv", "missing frame", _break_latte),
+    ("tta", "unconfigured video", _break_tta, "unconfigured"),
+    ("tta", "conflicting duplicate", _break_tta, "different labels"),
+    ("tta", "unknown visibility", _break_tta, "unexpected point"),
+    ("tta", "fractional frame", _break_tta, "expected an integer"),
+    ("tta", "boolean frame", _break_tta, "expected an integer"),
+    ("tthq", "unknown event", _break_tthq, "unknown event"),
+    ("tthq", "wrong rate", _break_tthq, "fps"),
+    ("tthq", "repeated event", _break_tthq, "'Hit' twice"),
+    ("tthq", "unconfigured video", _break_tthq, r"videos/: unconfigured \['03_zyxwvutsrqp.mp4'\]"),
+    ("tthq", "unconfigured events", _break_tthq, r"annotations/: unconfigured \['03_cut_events.csv'\]"),
+    ("ball_yolo", "colliding shift", _break_ball_yolo, "land on frame"),
+    ("ball_yolo", "unused correction", _break_ball_yolo, "covers no label"),
+    ("ball_yolo", "unknown class", _break_ball_yolo, "class-0"),
+    ("ball_yolo", "leading zero", _break_ball_yolo, "rally_07.txt: expected a non-negative integer"),
+    ("ball_yolo", "folder and alias", _break_ball_yolo, "both name serve"),
+    ("latte_mv", "rally without ball", _break_latte, "without any detected ball"),
+    ("latte_mv", "missing frame", _break_latte, "frames must be"),
+    ("latte_mv", "unconfigured video", _break_latte, r"unexpected \['match1_3_b.mp4'\]"),
+    ("latte_mv", "unconfigured ball csv", _break_latte, r"unexpected \['match1_3_b_ball.csv'\]"),
+    ("latte_mv", "spelled number", _break_latte, "expected a non-negative integer, got '\\+1'"),
 ]
 
 
-@pytest.mark.parametrize(("name", "fault", "breaker"), FAULTS, ids=[f"{n}-{f}" for n, f, _ in FAULTS])
+@pytest.mark.parametrize(
+    ("name", "fault", "breaker", "reason"), FAULTS, ids=[f"{n}-{f}" for n, f, _, _ in FAULTS]
+)
 def test_invalid_external_release_never_publishes(
-    tmp_path: Path, name: str, fault: str, breaker: object
+    tmp_path: Path, name: str, fault: str, breaker: object, reason: str
 ) -> None:
     from tests.support.tasks.ball_detection.external_sources import RELEASES
 
@@ -249,7 +298,7 @@ def test_invalid_external_release_never_publishes(
     release = tmp_path / str(config["root"])
     write(release)
     changes = breaker(release, fault)  # type: ignore[operator]
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=reason):
         build_external(tmp_path, name, **changes)
     assert not (tmp_path / "ball_detection" / name).exists()
 

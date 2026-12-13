@@ -6,7 +6,9 @@ renamed (``tennis_0.mp4``, ...); it is not read here.
 
 Each configured subset has ``<videos>/<name>.mp4|.avi`` and
 ``<labels>/<folder>/<name>_<index>.txt``, where ``folder`` is ``name`` or, for
-a misspelled release folder, its ``label_aliases`` key. A video too large for
+a misspelled release folder, its ``label_aliases`` key; a folder and an alias
+naming one video stop the build, as does an index written with a leading zero
+(``rally_07.txt`` and ``rally_7.txt`` would name one frame). A video too large for
 the release is split into ``<name>_(1).mp4``, ``<name>_(2).mp4``, ... whose
 frames continue one numbering. ``index`` is the 0-based decoded frame; each
 line is a YOLO box ``class cx cy w h`` normalized to the frame size, and the
@@ -43,7 +45,7 @@ from src.tasks.ball_detection.data.datasets.contracts import (
 from src.tasks.ball_detection.data.datasets.external import corrected_frame
 from src.tasks.base.annotation.contracts import Document
 
-from .common import Output, VideoLabels, probe_all, sha256
+from .common import Output, VideoLabels, decimal, probe_all, sha256
 
 BALL_CLASS = "0"
 VIDEO_SUFFIXES = frozenset({".mp4", ".avi"})
@@ -99,7 +101,10 @@ def _videos(root: Path, name: str, subset: Subset, aliases: dict[str, str]) -> l
             continue
         if not path.is_dir():
             raise ValueError(f"Unexpected entry among Ball-YOLO labels: {path}")
-        labels[aliases.get(path.name, path.name)] = path
+        video = aliases.get(path.name, path.name)
+        if video in labels:
+            raise ValueError(f"Ball-YOLO {name}: label folders {labels[video].name} and {path.name} both name {video}")
+        labels[video] = path
     if parts.keys() != labels.keys():
         raise ValueError(
             f"Ball-YOLO {name}: videos without labels {sorted(parts.keys() - labels.keys())}, "
@@ -117,15 +122,16 @@ def _videos(root: Path, name: str, subset: Subset, aliases: dict[str, str]) -> l
 def read_labels(video: _Video) -> dict[int, list[dict[str, Any]]]:
     """Boxes by label number."""
     labels: dict[int, list[dict[str, Any]]] = {}
-    pattern = re.compile(rf"^{re.escape(video.name)}_(\d+)\.txt$")
+    pattern = re.compile(rf"^{re.escape(video.name)}_([0-9]+)\.txt$")
     for path in sorted(video.labels.iterdir()):
         found = pattern.match(path.name)
         if found is None or not path.is_file():
             raise ValueError(f"Unexpected Ball-YOLO label entry: {path}")
+        index = decimal(found.group(1), str(path))
         boxes = [line.split() for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
         if not boxes or any(len(box) != 5 or box[0] != BALL_CLASS for box in boxes):
             raise ValueError(f"{path}: expected class-{BALL_CLASS} YOLO boxes, got {boxes}")
-        labels[int(found.group(1))] = [
+        labels[index] = [
             dict(class_id=0, cx=float(b[1]), cy=float(b[2]), w=float(b[3]), h=float(b[4])) for b in boxes
         ]
     return labels

@@ -4,7 +4,9 @@ Layout below ``root`` (the Hugging Face snapshot): ``train.json``, ``test.json``
 and ``videos/<video>``. Each JSON entry is ``{video, width, height, ball_pos:
 [{frame, ball_x, ball_y, visibility}]}``; ``frame`` is the 0-based index of
 sequential decoding (the release's ``frame_extraction.py``), i.e. the decoded
-presentation order. The visibility code and coordinates are kept as recorded;
+presentation order. ``frame``, the coordinates and the frame size are JSON
+integers in the release; anything else (a fraction, ``true``, a string) is an
+error rather than truncated. The visibility code and coordinates are kept as recorded;
 ``datasets/external.py`` maps them to balls (``V0`` is unresolved).
 
 The split is the release's: ``test.json`` videos are test, ``train.json``
@@ -28,7 +30,7 @@ from src.tasks.ball_detection.data.datasets.contracts import (
     TtaFrame,
 )
 
-from .common import Output, VideoLabels, probe_all, sha256
+from .common import Output, VideoLabels, json_integer, probe_all, sha256
 
 _ENTRY_KEYS = {"video", "width", "height", "ball_pos"}
 _POINT_KEYS = {"frame", "ball_x", "ball_y", "visibility"}
@@ -50,7 +52,11 @@ def _entries(path: Path) -> dict[str, dict[str, Any]]:
     for entry in json.loads(path.read_text(encoding="utf-8")):
         if not _ENTRY_KEYS <= set(entry) <= _ENTRY_KEYS | {"id"}:
             raise ValueError(f"{path}: entry keys {sorted(entry)}")
-        stem = str(entry["video"]).removesuffix(".mp4")
+        if not isinstance(entry["video"], str):
+            raise ValueError(f"{path}: video name {entry['video']!r} is not a string")
+        stem = entry["video"].removesuffix(".mp4")
+        for key in ("width", "height"):
+            json_integer(entry[key], f"{path}: {stem} {key}", minimum=1)
         labels = {key: entry[key] for key in _ENTRY_KEYS}
         if stem in entries and entries[stem] != labels:
             raise ValueError(f"{path}: {stem} is listed twice with different labels")
@@ -63,13 +69,14 @@ def _fields(entry: dict[str, Any], path: Path, stem: str) -> dict[int, dict[str,
     for point in entry["ball_pos"]:
         if set(point) != _POINT_KEYS or point["visibility"] not in _VISIBILITY:
             raise ValueError(f"{path}: {stem} has an unexpected point {point}")
-        frame = int(point["frame"])
+        where = f"{path}: {stem} point {point}"
+        frame = json_integer(point["frame"], where, minimum=0)
         if frame in fields:
             raise ValueError(f"{path}: {stem} labels frame {frame} twice")
         fields[frame] = {
             "visibility": point["visibility"],
-            "raw_x": float(point["ball_x"]),
-            "raw_y": float(point["ball_y"]),
+            "raw_x": float(json_integer(point["ball_x"], where)),
+            "raw_y": float(json_integer(point["ball_y"], where)),
         }
     return fields
 

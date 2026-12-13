@@ -2,8 +2,11 @@
 
 Each row keeps the source's own values (TTA visibility code, TTHQ ball flag and
 event names, Ball-YOLO boxes, LATTE-MV visibility); the observations below are
-the one mapping from those values. Coordinates are native pixels of the source
-video; stored pixels use the clip's single width factor (aspect kept exactly).
+the one mapping from those values. Coordinates are native pixel indices of the
+source video (pixel ``i`` is centred at ``i``): every position lies on the
+pixel-centre grid ``[0, W-1] x [0, H-1]``, the endpoint grid the all-frame
+windows normalise by, and the reader refuses any other. Stored pixels use the
+clip's single width factor (aspect kept exactly).
 
 - TTA: ``V1`` observed; ``V2`` observed and occluded; ``V3`` occlusion
   estimated; ``V0`` is undocumented with inconsistent coordinates, so it is an
@@ -11,10 +14,13 @@ video; stored pixels use the clip's single width factor (aspect kept exactly).
 - TTHQ: flag ``2`` observed; ``1`` occlusion estimated; ``0`` and missing rows
   carry no ball. Hits, bounces, net contacts, rally ends and broadcast
   cut/slow-motion boundaries start a new segment.
-- Ball-YOLO: one ``observed`` ball at each box centre. Boxes have no identity:
-  only a single box gets the ``ball`` track.
+- Ball-YOLO: one ``observed`` ball at each box centre. YOLO centres are
+  continuous image coordinates (the frame spans ``[0, W]``), so the pixel index
+  is ``cx * W - 0.5``: a one-pixel box at the right edge is centred on pixel
+  ``W - 1``. Boxes have no identity: only a single box gets the ``ball`` track.
 - LATTE-MV: visibility ``1`` is an ``observed`` ball (a pseudo label, see the
-  clip's ``label_origin``); ``0`` carries no ball.
+  clip's ``label_origin``); ``0`` carries no ball. Positions are integer pixel
+  indices.
 
 No source states a reviewed empty frame, so a frame without a ball is never a
 negative. Ball-YOLO and LATTE-MV do not state occlusion (``occluded=None``).
@@ -100,7 +106,7 @@ def external_balls(clip: ExternalClip, row: ExternalFrame) -> tuple[BallObservat
         width, height = clip.native_size
         track = TRACK_ID if len(row.boxes) == 1 else None
         return tuple(
-            _ball(clip, "observed", (box.cx * width, box.cy * height), None, None, track)
+            _ball(clip, "observed", (box.cx * width - 0.5, box.cy * height - 0.5), None, None, track)
             for box in row.boxes
         )
     if isinstance(row, LatteMvFrame):
@@ -161,6 +167,14 @@ def check_external_row(clip: ExternalClip, row: ExternalFrame) -> None:
         and (row.raw_x, row.raw_y) != (0, 0)
     ):
         raise ValueError("Invisible LATTE-MV rows record (0, 0)")
+    width, height = clip.native_size
+    for ball in external_balls(clip, row):
+        if ball.xy_native is not None and not (
+            0 <= ball.xy_native[0] <= width - 1 and 0 <= ball.xy_native[1] <= height - 1
+        ):
+            raise ValueError(
+                f"Position {ball.xy_native} is off the native pixel-centre grid of {width}x{height}"
+            )
 
 
 def corrected_frame(
@@ -171,7 +185,8 @@ def corrected_frame(
     """Decoded frame of the whole Ball-YOLO video that label ``label`` shows; ``None`` if dropped."""
     if any(first <= label <= last for first, last in dropped):
         return None
-    return label + sum(s.shift for s in shifts if s.first <= label <= s.last)
+    frame: int = label + sum(s.shift for s in shifts if s.first <= label <= s.last)
+    return frame
 
 
 def check_external_clip(clip: ExternalClip, rows: tuple[ExternalFrameRecord, ...]) -> None:

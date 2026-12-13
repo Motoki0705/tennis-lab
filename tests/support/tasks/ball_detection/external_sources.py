@@ -153,7 +153,8 @@ TTA: dict[str, Any] = {
 
 
 def write_latte(root: Path) -> None:
-    """Two matches with one rally each; rally ``match2_5`` has an undetected frame."""
+    """Two matches with one rally each; rally ``match2_5`` has an undetected frame.
+    Each rally keeps a release companion and ``match2_5`` a macOS ``.DS_Store``."""
     for match, rally, visible in (
         ("match1", "match1_3", [1, 1, 1]),
         ("match2", "match2_5", [1, 0, 1, 1]),
@@ -166,6 +167,8 @@ def write_latte(root: Path) -> None:
         (directory / f"{rally}_ball.csv").write_text(
             "Frame,Visibility,X,Y\n" + "\n".join(rows) + "\n"
         )
+        (directory / f"{rally}_metadata.json").write_text("{}\n")
+    (root / "release_data" / "match2" / "match2_5" / ".DS_Store").write_bytes(b"\0")
 
 
 LATTE_MV: dict[str, Any] = {
@@ -176,15 +179,18 @@ LATTE_MV: dict[str, Any] = {
 }
 
 
-def yolo_line(x: float, y: float) -> str:
-    return f"0 {x / SIZE[0]:.6f} {y / SIZE[1]:.6f} 0.050000 0.060000"
+def yolo_line(x: float, y: float, *, width: float = 0.05) -> str:
+    """A class-0 box centred on pixel ``(x, y)``: YOLO centres are continuous, pixel ``i``
+    spans ``[i, i + 1]``, so its centre is ``(i + 0.5) / size`` (written exactly)."""
+    return f"0 {(x + 0.5) / SIZE[0]!r} {(y + 0.5) / SIZE[1]!r} {width!r} 0.06"
 
 
 def write_ball_yolo(root: Path) -> None:
     """Tennis ``rally`` split into two 6-frame parts; table tennis ``serve`` whose label
     folder is misspelled ``serv`` (its files still carry the video's name).
 
-    ``rally`` labels: 1, 2 (shifted by +1 to frames 2, 3), 7 (frame 1 of part 2),
+    ``rally`` labels: 1, 2 (shifted by +1 to frames 2, 3; label 2 is a one-pixel box
+    touching the right edge, centred on the last pixel), 7 (frame 1 of part 2),
     8 (two boxes) and 9 (dropped).
     """
     tennis_videos, tennis_labels = root / "tennis" / "Videos", root / "tennis" / "Labels"
@@ -193,8 +199,9 @@ def write_ball_yolo(root: Path) -> None:
     (tennis_videos / "README.MD").write_text("sources\n")
     labels = tennis_labels / "rally"
     labels.mkdir(parents=True)
-    for index, x in ((1, 16), (2, 18), (7, 32), (9, 4)):
+    for index, x in ((1, 16), (7, 32), (9, 4)):
         (labels / f"rally_{index}.txt").write_text(yolo_line(x, 12) + "\n")
+    (labels / "rally_2.txt").write_text(yolo_line(SIZE[0] - 1, 12, width=1 / SIZE[0]) + "\n")
     (labels / "rally_8.txt").write_text(yolo_line(8, 8) + "\n" + yolo_line(40, 30) + "\n")
     tt_videos, tt_labels = (
         root / "tableTennis" / "Videos" / "set",

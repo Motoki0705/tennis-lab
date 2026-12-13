@@ -14,6 +14,7 @@ taller (the width must stay an integer), and stored as JPEG Q90.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterator, Mapping, Sequence
 from concurrent.futures import Future, ProcessPoolExecutor, ThreadPoolExecutor
 from dataclasses import dataclass
@@ -88,6 +89,24 @@ def stretches(frames: Sequence[int], frame_count: int, segments: Segments) -> li
         )
         for run in runs
     ]
+
+
+_DECIMAL = re.compile(r"0|[1-9][0-9]*")
+
+
+def decimal(text: str, where: str) -> int:
+    """A non-negative integer written as the releases write one: ASCII digits, no sign,
+    spaces or leading zeros, so two spellings never name one number."""
+    if not _DECIMAL.fullmatch(text):
+        raise ValueError(f"{where}: expected a non-negative integer, got {text!r}")
+    return int(text)
+
+
+def json_integer(value: object, where: str, *, minimum: int | None = None) -> int:
+    """A JSON integer as the release writes it; refuses booleans, fractions and strings."""
+    if type(value) is not int or (minimum is not None and value < minimum):
+        raise ValueError(f"{where}: expected an integer{'' if minimum is None else f' >= {minimum}'}, got {value!r}")
+    return value
 
 
 def stored_size(width: int, height: int, max_height: int) -> tuple[int, int]:

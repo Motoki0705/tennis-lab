@@ -5,8 +5,11 @@ reconstruction pipeline, not human annotation: every clip records
 ``label_origin="pseudo"`` and training must decide explicitly how to use them.
 ``<rally>_ball.csv`` has ``Frame,Visibility,X,Y`` in video pixels for every
 decoded frame ``0..N-1``; invisible rows record ``(0, 0)``. The 2D/3D human
-keypoints, paddles, table and the 3D reconstruction stay beside the video in
-the extracted release (``source_video`` names the rally directory).
+keypoints, paddles, table, metadata and the 3D reconstruction stay beside the
+video in the extracted release (``source_video`` names the rally directory).
+A rally directory holds its video, its ball CSV and those companions only
+(macOS ``.DS_Store`` files of the release are ignored); any other file stops
+the build. Every CSV number is a plain non-negative decimal integer.
 
 The release has no split: whole matches go to train, val and test by the
 deterministic group split, weighted by frames with a detected ball.
@@ -27,10 +30,20 @@ from src.tasks.ball_detection.data.datasets.contracts import (
 from src.tasks.base.annotation.contracts import Document
 from src.utils.data.splits import GroupSplitConfig, make_group_split_map
 
-from .common import Output, VideoLabels, probe_all, sha256
+from .common import Output, VideoLabels, decimal, probe_all, sha256
 
 COLUMNS = ("Frame", "Visibility", "X", "Y")
 RELEASE_DIR = "release_data"
+# Release files beside each rally video that are not read here.
+COMPANIONS = (
+    "_keypoints_2d.npy",
+    "_keypoints_3d.npy",
+    "_metadata.json",
+    "_paddle.csv",
+    "_recon.npy",
+    "_table.csv",
+)
+IGNORED = frozenset({".DS_Store"})
 
 
 class GroupSplit(Document):
@@ -55,10 +68,24 @@ def rally_dirs(root: Path) -> list[Path]:
         for rally in sorted(match.iterdir()):
             if not rally.is_dir() or not rally.name.startswith(f"{match.name}_"):
                 raise ValueError(f"Unexpected entry in {match}: {rally.name}")
+            _check_rally(rally)
             rallies.append(rally)
     if not rallies:
         raise FileNotFoundError(f"No LATTE-MV rallies in {root / RELEASE_DIR}")
     return rallies
+
+
+def _check_rally(rally: Path) -> None:
+    """The video and ball CSV, then only the known companions; nothing unconfigured."""
+    entries = list(rally.iterdir())
+    names = {path.name for path in entries} - IGNORED
+    required = {f"{rally.name}.mp4", f"{rally.name}_ball.csv"}
+    allowed = required | {rally.name + suffix for suffix in COMPANIONS}
+    if any(not path.is_file() for path in entries) or not required <= names <= allowed:
+        raise ValueError(
+            f"LATTE-MV {rally}: unexpected {sorted(names - allowed)}, absent {sorted(required - names)}"
+            " (rally entries must be files)"
+        )
 
 
 def read_ball_csv(path: Path, frame_count: int) -> dict[int, dict[str, Any]]:
@@ -68,16 +95,17 @@ def read_ball_csv(path: Path, frame_count: int) -> dict[int, dict[str, Any]]:
         if tuple(reader.fieldnames or ()) != COLUMNS:
             raise ValueError(f"{path}: expected columns {COLUMNS}, got {reader.fieldnames}")
         rows = list(reader)
-    if [int(row["Frame"]) for row in rows] != list(range(frame_count)):
+    if [decimal(row["Frame"], f"{path} Frame") for row in rows] != list(range(frame_count)):
         raise ValueError(f"{path}: frames must be 0..{frame_count - 1} in order, once each")
     fields: dict[int, dict[str, Any]] = {}
     for row in rows:
         if row["Visibility"] not in ("0", "1"):
             raise ValueError(f"{path}: frame {row['Frame']} has visibility {row['Visibility']!r}")
+        where = f"{path} frame {row['Frame']}"
         fields[int(row["Frame"])] = {
             "visibility": int(row["Visibility"]),
-            "raw_x": int(row["X"]),
-            "raw_y": int(row["Y"]),
+            "raw_x": decimal(row["X"], where),
+            "raw_y": decimal(row["Y"], where),
         }
     return fields
 
