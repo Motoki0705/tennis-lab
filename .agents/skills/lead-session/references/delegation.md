@@ -55,11 +55,11 @@ Agent tool で起動する。モデル・effort・同時に動かす数は人間
 
 ## 受け取って統合する
 
-1. 報告を読む前に、差分（`git diff <base>..lead/<N>/<名前>`）と検証結果を自分で見る。報告と食い違えば差分が正しい。
+1. 報告を読む前に、差分と検証結果を自分で見る。見るべきコマンドは `worker result` の `next` に出る（分岐元は `changes.base_commit`、場所は `worktree` と `branch`）。報告と食い違えば差分が正しい。
 2. 使う部分を自分の branch に取り込む（`git merge` / `git cherry-pick`）。足りなければ自分で直すか、`send` で続きを頼むか、別のワーカーに頼む。**作ったワーカーに差し戻す決まりはない。**
 3. 統合した状態でテストと実データの確認をやり直す。部品ごとに通っていても、合わせた状態で通るとは限らない。
 4. ワーカーのコミットは commit hook（ruff・mypy）を通っていないことがある。統合した自分のコミットで通す。
-5. 取り込み終えたワーカーの worktree は `git worktree remove <path>`、branch は `git branch -d lead/<N>/<名前>` で片付ける。ワーカーが `outputs/` に書いたものは `<メインworktree>/.worktree-outputs/<worktree名>/` に残るので、要るものを移してから消す。
+5. 取り込み終えたワーカーの worktree は `git worktree remove <path>`、branch は `git branch -d lead/<N>/<名前>` で片付ける（cherry-pick で取り込んだときは、取り込み済みを確かめて `-D`）。ワーカーが `outputs/` に書いたものは `<メインworktree>/.worktree-outputs/<worktree名>/` に残るので、要るものを移してから消す。
 
 ## 長い処理と GPU
 
