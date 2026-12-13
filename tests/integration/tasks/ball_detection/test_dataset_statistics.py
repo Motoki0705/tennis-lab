@@ -1,12 +1,9 @@
-import json
 import shutil
 import time
 from pathlib import Path
 
-import numpy as np
 import pytest
 from fastapi.testclient import TestClient
-from numpy.typing import NDArray
 
 from src.tasks.ball_detection.data.datasets.reader import BallDataset
 from src.tasks.ball_detection.dataset_statistics import (
@@ -20,8 +17,8 @@ from src.tasks.ball_detection.visualization.review.statistics import (
     statistics_router,
 )
 from src.tasks.base.visualization.detection.web import create_detection_app
-from src.utils.checksum import dual_sha256
 from tests.support.tasks.ball_detection.web import ball, frame, write_web_clip
+from tests.support.tasks.player_detection.pose_review import write_review_poses
 
 
 @pytest.fixture
@@ -88,36 +85,25 @@ def test_raw_text_and_interpolation_support_require_matching_digest(tmp_path):
         store.read_clip(meta.clip_id)
 
 
-def test_pose_integrity_and_frame_alignment(dataset):
-    project, root = dataset
-    store = BallDataset(root,"web")
-    poses = project / 'data/poses'
-    poses.mkdir()
-    artifact = poses / 'pose.npz'
-    points: NDArray[np.float32] = np.full((40, 1, 17, 3), .9, np.float32)
-    points[..., :2] = 20
-    observed: NDArray[np.bool_] = np.ones((40, 1), bool)
-    boxes = np.tile([0, 0, 40, 40], (40, 1, 1)).astype(np.float32)
-    np.savez(artifact, keypoints=points, observed=observed, boxes_xyxy=boxes,
-             player_ids=np.array(['p1']), frame_index=np.arange(40), pts=np.arange(40),
-             raw_track_ids=np.ones((40, 1), np.int64), detection_rows=np.arange(40)[:, None])
-    review = poses / 'review.json'
-    raw_tracks_sha256 = 'fixture-raw-tracks'
-    review.write_text(json.dumps(dict(status='approved', clip_id=store.clips[0].clip_id,
-                                     raw_tracks_sha256=raw_tracks_sha256)))
-    manifest = dict(schema='player_detection.poses', coordinate_system='stored_jpeg_pixels',
-                    ball_dataset=dict(name='web',digest=store.digest),
-                    clips=[dict(clip_id=store.clips[0].clip_id, pose_status='approved', file=artifact.name,
-                                sha256=dual_sha256(artifact), raw_tracks_sha256=raw_tracks_sha256,
-                                review_file=review.name, review_sha256=dual_sha256(review))])
-    (poses / 'manifest.json').write_text(json.dumps(manifest))
-    report = compute_dataset_statistics(store, [store.clips[0].clip_id], StatisticsConfig.shipped(), data_root=project / 'data', pose_directory=poses)
-    assert report['pose_available_clips'] == 1
-    assert report['groups']['all']['clip']['pooled']['distributions']['pose/left_wrist/speed']['max'] == 0
-    with artifact.open('ab') as out:
-        out.write(b'changed')
-    with pytest.raises(ValueError, match='checksum'):
-        compute_dataset_statistics(store, [store.clips[0].clip_id], StatisticsConfig.shipped(), data_root=project / 'data', pose_directory=poses)
+def test_pose_integrity_and_frame_alignment(tmp_path: Path):
+    data = tmp_path / "data"
+    poses = write_review_poses(data)
+    store = BallDataset(data / "ball_detection/web", "web")
+    clip_id = "chat_annotation/video__approved"
+
+    def compute():
+        return compute_dataset_statistics(
+            store, [clip_id], StatisticsConfig.shipped(), data_root=data, pose_directory=poses
+        )
+
+    report = compute()
+    assert report["pose_available_clips"] == 1
+    speed = report["groups"]["all"]["clip"]["pooled"]["distributions"]["pose/left_wrist/speed"]
+    assert speed["max"] == 0
+    with (poses / "clips/a.npz").open("ab") as out:
+        out.write(b"changed")
+    with pytest.raises(ValueError, match="checksum"):
+        compute()
 
 
 def test_changed_dataset_during_computation_is_rejected(dataset):

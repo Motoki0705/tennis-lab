@@ -254,7 +254,11 @@ function reportPlayers(payload, people) {
     return;
   }
   const kind =
-    payload.mode === "reviewed" ? "採用結果" : "生成結果（全人物・raw ID）";
+    payload.mode === "reviewed"
+      ? "採用後の姿勢"
+      : payload.raw_kind === "boxes"
+        ? "raw ID・人物枠のみ（関節点の記録なし）"
+        : "選別前（全人物・raw ID）";
   $("player-status").textContent =
     `${payload.label} · ${kind} · ${payload.available ? `${people.length}人観測` : "この結果は未提供"}`;
 }

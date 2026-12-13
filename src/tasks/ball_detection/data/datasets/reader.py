@@ -228,6 +228,7 @@ class CameraClip:
         self._events_at = {
             frame: tuple(rows) for frame, rows in events_by_frame.items()
         }
+        self.shard_sha256 = inventory.entries[metadata.shard][1]
         self._shard = inventory.path(metadata.shard)
         self._version = inventory.versions[metadata.shard]
         self._offset, self._length = _load_image_index(metadata, inventory)

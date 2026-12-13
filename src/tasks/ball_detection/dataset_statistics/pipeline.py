@@ -17,7 +17,7 @@ from src.tasks.ball_detection.data.windows.intervals import (
     PlayIntervalConfig,
     mask_intervals,
 )
-from src.tasks.ball_detection.dataset_statistics.poses import ApprovedPoses
+from src.tasks.player_detection.annotation.pose.reader import PlayerPoseStore
 from src.utils.checksum import dual_sha256
 
 from .aggregation import aggregate
@@ -96,7 +96,7 @@ def compute_dataset_statistics(
         pose_identity = dual_sha256(manifest)
     else:
         pose_identity = None
-    pose_reader = ApprovedPoses(pose_directory, store) if pose_directory else None
+    pose_reader = PlayerPoseStore(pose_directory, store) if pose_directory else None
     reports: dict[str, Any] = {}
     raw: dict[str, dict[str, Measurements]] = {}
     for index, clip_id in enumerate(clip_ids):

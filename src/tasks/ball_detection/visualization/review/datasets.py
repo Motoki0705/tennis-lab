@@ -13,9 +13,9 @@ from numpy.typing import NDArray
 from src.tasks.ball_detection.data.datasets.contracts import DATASETS
 from src.tasks.ball_detection.data.datasets.reader import BallDataset, open_dataset
 from src.tasks.ball_detection.data.types import FrameLabel
-from src.tasks.ball_detection.dataset_statistics.poses import ApprovedPoses
 from src.tasks.ball_detection.visualization.io.store_frames import StoreSceneFrames
 from src.tasks.ball_detection.visualization.review.quality import BallReviewIndex
+from src.tasks.player_detection.annotation.pose.reader import PlayerPoseStore
 from src.utils.checksum import FileIntegrityError
 
 SceneMode = Literal["temporal"]
@@ -303,7 +303,7 @@ class BallDatasetCatalog:
             if spec.pose_approved:
                 assert self.play_poses is not None
                 _require_within(self.play_poses, self.data_root, what="pose dataset")
-                poses = ApprovedPoses.open(self.play_poses, self.data_root)
+                poses = PlayerPoseStore.open(self.play_poses, self.data_root)
                 store = poses.dataset
                 approved = {
                     key

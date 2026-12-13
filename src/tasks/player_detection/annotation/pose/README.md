@@ -7,6 +7,25 @@
 [person_tracking](../../../person_tracking/README.md)の生成profileは変更しない。
 trackerが確定trackへ出さなかった実観測も、独立したレビュー行として残す。
 
+## 保存済みのposeとレビュー
+
+レビュー用の保存先は `data/player_detection/poses-{web,tracknet,meiji}/`。
+[画像dataset](../../../ball_detection/data/datasets/README.md)と同じdata rootに置く。
+各ディレクトリは承認したclipだけの集合でもよい。再推論と生成campaignの復元は不要。
+[reader.py](reader.py) の `PlayerPoseStore.open(directory, data_root)` は `manifest.json` の `ball_dataset.name` から
+`data/ball_detection/<name>` を開き、記録したdataset digestを照合する。
+`read_clip(clip_id)` は採用後の配列、`observations(clip_id)` はraw・レビュー・採用結果と画像の参照を返す。
+
+| 保存物 | 内容 |
+|---|---|
+| `manifest.json` | 出自、dataset digest、clip ID、寸法、fps・time base、元動画・元注釈・JPEGのSHA-256、frame番号・PTS・区間とJPEGのbyte範囲などのdigest、各成果物のSHA-256 |
+| `clips/*.npz`、`reviews/*.json` | 採用後のframe×選手配列、raw ID区間の判定とレビュー画像名 |
+| `raw/<key>/` | 生成記録、入力の画像識別、人物×frameの `tracks.npz`、`evidence/` にレビュー済みの画像一覧 |
+
+`<key>` は画像datasetと同じくclip IDの `/` を `+` に置換した値。
+`raw_kind=boxes` はrawの人物枠と追跡情報だけがあり、`keypoints` はrawの関節点もある。
+採用後の関節点はどちらも `clips/` にある。未観測は `detection_rows=-1` で、人物枠を補完しない。
+
 ## 固定入力とAPI
 
 共通の `AnnotationLayout.production()` と `ArtifactRef` を用いる。annotation rootや

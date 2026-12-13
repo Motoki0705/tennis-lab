@@ -8,9 +8,9 @@ from src.tasks.ball_detection.data.datasets.contracts import MeijiClip, WebClip
 from src.tasks.ball_detection.data.datasets.observations import annotation_states
 from src.tasks.ball_detection.data.datasets.reader import CameraClip
 from src.tasks.ball_detection.data.windows.intervals import PlayIntervalConfig
+from src.tasks.player_detection.annotation.pose.reader import PlayerPoseStore
 
 from .contracts import AnnotationDetails, ClipInput, PoseInput
-from .poses import ApprovedPoses
 
 
 def annotation_details(clip: CameraClip) -> AnnotationDetails:
@@ -51,7 +51,7 @@ def annotation_details(clip: CameraClip) -> AnnotationDetails:
 
 
 def read_pose(
-    reader: ApprovedPoses | None, clip_id: str
+    reader: PlayerPoseStore | None, clip_id: str
 ) -> tuple[PoseInput | None, str | None]:
     if reader is None:
         return (
@@ -86,7 +86,7 @@ def read_pose(
     ), None
 
 
-def read_clip(clip: CameraClip, pose_reader: ApprovedPoses | None = None) -> ClipInput:
+def read_clip(clip: CameraClip, pose_reader: PlayerPoseStore | None = None) -> ClipInput:
     states = annotation_states(clip)
     delta = np.diff(states.times)
     nominal = 1.0 / float(clip.fps)
