@@ -16,7 +16,10 @@ def pin(name: str) -> str:
 
 
 WORKER_DEFAULT_MODEL = pin("CODEX_MODEL")
+WORKER_DEFAULT_EFFORT = pin("CODEX_EFFORT")
 WORKER_ALTERNATE_MODEL = "gpt-6.2-astra"  # previously selectable
+# A non-default model that new implementation workers may start with.
+WORKER_SOL_MODEL = "gpt-6.2-sol"
 REVIEW_AGENT = pin("REVIEW_AGENT")
 REVIEW_FIXED_MODEL = pin(f"REVIEW_{REVIEW_AGENT.upper()}_MODEL")
 REVIEW_OTHER_MODEL = "gpt-6.2-astra"
@@ -71,11 +74,16 @@ def codex_review_config(path: Path, *, review_mode: str = "fixed") -> Path:
 def previous_config(
     path: Path, *, review_mode: str = "select", worker_model: str = OLD_SOL
 ) -> Path:
-    """Pre-upgrade pins: older worker models and the version-1 Codex reviewer."""
+    """Pre-upgrade pins: older worker models and the version-1 Codex reviewer.
+
+    Workers then started only with their default model at effort max.
+    """
     return _write(
         path,
         {
             "CODEX_MODEL": worker_model,
+            "CODEX_EFFORT": "max",
+            "CODEX_ALLOWED_PAIRS": f"{worker_model}:max",
             "REVIEW_CODEX_MODEL": OLD_ASTRA,
             "REVIEW_CODEX_EFFORT": "xhigh",
             "REVIEW_CODEX_SERVICE_TIER": "default",

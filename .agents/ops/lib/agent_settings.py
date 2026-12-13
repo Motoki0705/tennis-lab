@@ -13,7 +13,11 @@ from typing import Any
 DEFAULT_CONFIG = Path(__file__).with_name("agents.conf")
 MODEL_NAME = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._:/-]*")
 CONTINUATION_MODELS_PIN = "CODEX_CONTINUATION_MODELS"
-SELECTABLE_MODELS_PIN = "CODEX_SELECTABLE_MODELS"
+ALLOWED_PAIRS_PIN = "CODEX_ALLOWED_PAIRS"
+# Replaced pins are rejected rather than ignored, so a stale config cannot widen
+# or narrow the worker choices unnoticed.
+REPLACED_PINS = {"CODEX_SELECTABLE_MODELS": ALLOWED_PAIRS_PIN}
+EFFORTS = ("low", "medium", "high", "xhigh", "max")
 RETIRED_ASTRA_MODELS = frozenset({"gpt-6-astra", "gpt-6.2-astra"})
 RESEARCH_KNOWLEDGE_PROFILE = "research_knowledge"
 # The only MCP server a read-only Claude profile may connect, set by its host.
@@ -40,16 +44,22 @@ def read_pins(config: Path) -> dict[str, str]:
     return _parse_pins(config.read_bytes())
 
 
+def implementation_pairs(config: Path | None = None) -> tuple[tuple[str, str], ...]:
+    """Sorted (model, effort) pairs a new implementation worker may start with."""
+    allowed, _ = _implementation_policy(read_pins(config or DEFAULT_CONFIG))
+    return tuple(sorted(allowed))
+
+
 def implementation_models(config: Path | None = None) -> tuple[str, ...]:
-    """Current model choices for a new implementation worker, default first."""
+    """Model choices for a new worker that omits ``--effort``, default first.
+
+    The parent CLIs pass only ``--model``; the runner then pairs it with
+    ``CODEX_EFFORT``. A model is listed only when that pair is allowed.
+    """
     pins = read_pins(config or DEFAULT_CONFIG)
-    model = pins.get("CODEX_MODEL")
-    if not model or not MODEL_NAME.fullmatch(model):
-        raise ValueError("agents.conf must set a valid CODEX_MODEL")
-    selectable = _model_list(pins, SELECTABLE_MODELS_PIN)
-    if model in selectable:
-        raise ValueError(f"{SELECTABLE_MODELS_PIN} must not repeat CODEX_MODEL")
-    return (model, *sorted(selectable))
+    allowed, _ = _implementation_policy(pins)
+    model, effort = pins["CODEX_MODEL"], pins["CODEX_EFFORT"]
+    return (model, *sorted(m for m, e in allowed if e == effort and m != model))
 
 
 def check_saved_implementation_model(model: str) -> None:
@@ -68,6 +78,84 @@ def _model_list(pins: dict[str, str], key: str) -> set[str]:
     ):
         raise ValueError(f"invalid model list: {key}")
     return set(models)
+
+
+def _pair_text(pairs: frozenset[tuple[str, str]]) -> str:
+    return ",".join(f"{model}:{effort}" for model, effort in sorted(pairs))
+
+
+def _implementation_policy(
+    pins: dict[str, str],
+) -> tuple[frozenset[tuple[str, str]], frozenset[str]]:
+    """Validate the new-worker pairs and continuation-only models as one policy.
+
+    The default ``CODEX_MODEL:CODEX_EFFORT`` must itself be an allowed pair, and a
+    model is either startable (has a pair) or continuation-only, never both.
+    """
+    for key, replacement in REPLACED_PINS.items():
+        if key in pins:
+            raise ValueError(
+                f"{key} is replaced by {replacement}; list model:effort pairs there"
+            )
+    for key in ("CODEX_MODEL", "CODEX_EFFORT", ALLOWED_PAIRS_PIN):
+        if not pins.get(key):
+            raise ValueError(f"agents.conf must set {key}")
+    pairs = []
+    for item in pins[ALLOWED_PAIRS_PIN].split(","):
+        model, separator, effort = item.rpartition(":")
+        if not separator or not MODEL_NAME.fullmatch(model) or effort not in EFFORTS:
+            raise ValueError(f"invalid {ALLOWED_PAIRS_PIN} entry: {item!r}")
+        pairs.append((model, effort))
+    allowed = frozenset(pairs)
+    if len(allowed) != len(pairs):
+        raise ValueError(f"{ALLOWED_PAIRS_PIN} repeats a pair")
+    default = (pins["CODEX_MODEL"], pins["CODEX_EFFORT"])
+    if default not in allowed:
+        raise ValueError(
+            f"default CODEX_MODEL:CODEX_EFFORT {default[0]}:{default[1]} "
+            f"is not in {ALLOWED_PAIRS_PIN} ({_pair_text(allowed)})"
+        )
+    continuations = frozenset(_model_list(pins, CONTINUATION_MODELS_PIN))
+    if continuations & {model for model, _ in allowed}:
+        raise ValueError(f"{ALLOWED_PAIRS_PIN} and {CONTINUATION_MODELS_PIN} overlap")
+    return allowed, continuations
+
+
+def _check_implementation(
+    pins: dict[str, str],
+    selected: dict[str, str],
+    *,
+    continuing: bool,
+    repair: bool,
+) -> str | None:
+    """Reject a worker selection before launch; return the continuation pin used.
+
+    A new or continued turn needs an allowed (model, effort) pair. Only a saved
+    session may use a continuation-only model, at the historical max effort. A
+    repair turn's fixed high effort applies to any configured model.
+    """
+    allowed, continuations = _implementation_policy(pins)
+    model, effort = selected["model"], selected["effort"]
+    choices = f"{ALLOWED_PAIRS_PIN}: {_pair_text(allowed)}"
+    if model in continuations:
+        if not continuing:
+            raise ValueError(
+                f"implementation model is continuation-only: {model}; "
+                f"new workers use {choices}"
+            )
+        if effort != ("high" if repair else "max"):
+            raise ValueError(
+                f"continuation-only implementation model {model} keeps effort max"
+            )
+        return CONTINUATION_MODELS_PIN
+    if model not in {m for m, _ in allowed}:
+        raise ValueError(f"implementation model is not configured: {model}; {choices}")
+    if not repair and (model, effort) not in allowed:
+        raise ValueError(
+            f"implementation model/effort pair is not allowed: {model}:{effort}; "
+            f"{choices}"
+        )
+    return None
 
 
 def implementation_model(
@@ -161,31 +249,23 @@ def resolve(
         for value in (defaults["model"], selected["model"])
     ):
         raise ValueError("invalid model pin/override")
-    levels = {"low", "medium", "high", "xhigh", "max"}
-    if defaults["effort"] not in levels or selected["effort"] not in levels:
+    if (agent, profile) == ("codex", None):
+        # Before the generic level check, so ultra/persistent also list the pairs.
+        continuation_pin = _check_implementation(
+            pins,
+            selected,
+            continuing=saved_model is not None,
+            repair=repair is not None,
+        )
+    if defaults["effort"] not in EFFORTS or selected["effort"] not in EFFORTS:
         raise ValueError("invalid effort pin/override")
-    if agent == "codex":
-        if selected["service_tier"] not in {"default", "fast", "flex", "priority"}:
-            raise ValueError("invalid service tier")
-        if profile is None:
-            continuations = _model_list(pins, CONTINUATION_MODELS_PIN)
-            selectable = _model_list(pins, SELECTABLE_MODELS_PIN)
-            if selectable & continuations:
-                raise ValueError(
-                    f"{SELECTABLE_MODELS_PIN} and {CONTINUATION_MODELS_PIN} overlap"
-                )
-            if selected["model"] != pins["CODEX_MODEL"] and (
-                selected["model"] not in selectable
-            ):
-                if selected["model"] not in continuations:
-                    raise ValueError("implementation model is not configured")
-                if saved_model is None:
-                    raise ValueError("implementation model is continuation-only")
-                continuation_pin = CONTINUATION_MODELS_PIN
-            if defaults["effort"] != "max" or selected["effort"] != (
-                "high" if repair is not None else "max"
-            ):
-                raise ValueError("implementation effort must be max")
+    if agent == "codex" and selected["service_tier"] not in {
+        "default",
+        "fast",
+        "flex",
+        "priority",
+    }:
+        raise ValueError("invalid service tier")
     if profile == "issue_judgement" and mode != "read-only":
         raise ValueError(f"{profile} requires read-only mode")
     settings = {
