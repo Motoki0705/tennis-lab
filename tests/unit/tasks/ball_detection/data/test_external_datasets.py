@@ -10,6 +10,7 @@ import pytest
 from pydantic import ValidationError
 
 from src.tasks.ball_detection.data.datamodule import BallDataModule
+from src.tasks.ball_detection.data.datasets.observations import scored
 from src.tasks.ball_detection.data.datasets.reader import (
     BallDataset,
     BallSample,
@@ -87,6 +88,8 @@ def test_unknown_or_unidentified_balls_are_masked_never_negative(
     )
     assert len(yolo[2].balls) == 2 and label(yolo[2], "located") == "masked"
     assert label(yolo[1]) == "positive"
+    # Review and statistics share the rule: unidentified boxes are a reference, not scored.
+    assert not scored(yolo[2]) and scored(yolo[1])
     tthq = _dataset(tmp_path, "tthq").read_clip("tthq/01/000010-000016")
     assert [label(tthq[i]) for i in (2, 3, 4)] == ["positive", "masked", "masked"]
     # A dataset without an empty-frame rule fails instead of guessing.

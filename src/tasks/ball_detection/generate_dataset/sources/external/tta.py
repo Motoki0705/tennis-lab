@@ -11,12 +11,14 @@ The split is the release's: ``test.json`` videos are test, ``train.json``
 videos are train except ``val_videos``. The release splits by game, so one
 match can have games in both train and test. ``test.json`` lists two videos
 twice with identical labels; the duplicates are merged, conflicting entries are
-an error.
+an error. Clip and recording IDs are the file stems with characters outside
+``[A-Za-z0-9_.-]`` replaced by ``_``; ``source_video`` keeps the file name.
 """
 
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any, Literal
 
@@ -95,6 +97,10 @@ def tta_videos(config: Tta, root: Path) -> tuple[list[VideoLabels], ExternalSour
     if unknown or missing:
         raise ValueError(f"TTA videos: unconfigured {sorted(unknown)}, absent {sorted(missing)}")
     stems = sorted(entries)
+    # Clip IDs allow ``[A-Za-z0-9_.-]``; one release name has a space ("von Einem").
+    ids = {stem: re.sub(r"[^A-Za-z0-9_.-]", "_", stem) for stem in stems}
+    if len(set(ids.values())) != len(ids):
+        raise ValueError("TTA video names collide after replacing characters outside [A-Za-z0-9_.-]")
     timelines = probe_all([present[stem] for stem in stems], config.workers)
     hashes = {name: sha256(root / name) for name in ("train.json", "test.json")}
     videos: list[VideoLabels] = []
@@ -110,7 +116,7 @@ def tta_videos(config: Tta, root: Path) -> tuple[list[VideoLabels], ExternalSour
             VideoLabels(
                 path=path,
                 timeline=timeline,
-                clip_prefix=f"tta/{stem}",
+                clip_prefix=f"tta/{ids[stem]}",
                 split=splits[stem],
                 row_model=TtaFrame,
                 fields=fields,
@@ -118,7 +124,7 @@ def tta_videos(config: Tta, root: Path) -> tuple[list[VideoLabels], ExternalSour
                 single_ball=sorted(fields),
                 header={
                     "dataset": "tta",
-                    "recording_id": stem,
+                    "recording_id": ids[stem],
                     "sport": "table_tennis",
                     "source_video": path.relative_to(root).as_posix(),
                     "release_file": release,

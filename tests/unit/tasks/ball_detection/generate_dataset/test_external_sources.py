@@ -39,10 +39,11 @@ def _kinds(clip: CameraClip) -> list[tuple[str, ...]]:
 
 def test_tta_visibility_codes_split_and_stored_frames(tmp_path: Path) -> None:
     dataset = build_external(tmp_path, "tta")
+    # Clips follow the release file names ("train b" sorts before "train_a").
     assert [c.clip_id for c in dataset.clips] == [
         "tta/test_a/000003-000008",
-        "tta/train_a/000000-000007",
         "tta/train_b/000000-000003",
+        "tta/train_a/000000-000007",
     ]
     assert {c.clip_id: dataset.split_of(c.clip_id) for c in dataset.clips} == {
         "tta/test_a/000003-000008": "test",
@@ -72,6 +73,8 @@ def test_tta_visibility_codes_split_and_stored_frames(tmp_path: Path) -> None:
         max_height=48,
         excluded={"videos/unlabelled.mp4": "no release JSON annotates it"},
     )
+    renamed = dataset.read_clip("tta/train_b/000000-000003").metadata
+    assert (renamed.recording_id, renamed.source_video) == ("train_b", "videos/train b.mp4")  # type: ignore[union-attr]
     metadata = clip.metadata
     assert (metadata.sport, metadata.source_video, metadata.release_file) == (  # type: ignore[union-attr]
         "table_tennis",

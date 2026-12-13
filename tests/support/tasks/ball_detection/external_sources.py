@@ -122,13 +122,13 @@ def tta_entry(video: str, points: list[tuple[int, int, int, str]]) -> dict[str, 
 
 
 def write_tta(root: Path) -> None:
-    """``train_a`` (an ``.MP4`` file) and ``train_b`` in train.json, ``test_a.mp4`` twice
-    in test.json, one unannotated video."""
+    """``train_a`` (an ``.MP4`` file) and ``train b`` (a space, as in one release name) in
+    train.json, ``test_a.mp4`` twice in test.json, one unannotated video."""
     train = [
         tta_entry(
             "train_a", [(1, 10, 12, "V1"), (2, 11, 13, "V2"), (3, 12, 14, "V3"), (4, 0, 0, "V0")]
         ),
-        {**tta_entry("train_b", [(0, 5, 5, "V1")]), "id": 2},
+        {**tta_entry("train b", [(0, 5, 5, "V1")]), "id": 2},
     ]
     test_entry = {**tta_entry("test_a.mp4", [(5, 20, 20, "V1")]), "id": 7}
     root.mkdir(parents=True)
@@ -136,7 +136,7 @@ def write_tta(root: Path) -> None:
     (root / "test.json").write_text(json.dumps([test_entry, test_entry]))
     for name, frames in (
         ("train_a.MP4", 8),
-        ("train_b.mp4", 3),
+        ("train b.mp4", 3),
         ("test_a.mp4", 10),
         ("unlabelled.mp4", 2),
     ):
@@ -146,7 +146,7 @@ def write_tta(root: Path) -> None:
 TTA: dict[str, Any] = {
     "dataset": "tta",
     "root": "racket/tta",
-    "val_videos": ["train_b"],
+    "val_videos": ["train b"],
     "unannotated_videos": ["unlabelled"],
     **COMMON,
 }
