@@ -1,0 +1,5 @@
+LSF 4312 は **R14・step 448** の checkpoint を Drive に保存し、R15 の更新前に停止しました。停止記録と Drive 上の checkpoint マニフェストの SHA-256 は一致しています。修正版 `9fd5d52b5867532a4f3bbb746091a2ef58bcb69d` も規約テスト275件に合格し、push 済みです。 [PR #4468](https://github.com/Motoki0705/tennis-lab/pull/4468)
+
+再開投入は、Git が履歴上の DINO 参照を再帰取得する段階で止まりました。親リポジトリの取得を先に行い、続いて対象コミットが指定するサブモジュールを準備する手順で再投入中です。再開の LSF ID と最初の KL は結果待ちです。
+
+PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"local","job_ids":["20261213T140628Z_fa1ad2b6826d_grpo-4451-submit-kl-resume"]},"pr":4468,"head":"9fd5d52b5867532a4f3bbb746091a2ef58bcb69d","verification":[{"status":"passed","summary":"対象HEADでpush前規約テスト275件に合格しpush済み"},{"status":"passed","summary":"LSF 4312はR14・step 448のDrive同期後、R15の更新前に停止。チェックポイントSHA-256を照合"},{"status":"not_run","summary":"過去のDINO参照を取得する段階で止まった投入を復旧し、LSF受付を独立ジョブで確認中"}]}
