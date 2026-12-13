@@ -9,10 +9,10 @@ from typing import Any
 import pytest
 
 from src.tasks.ball_detection.annotation.review.contracts import BallEdits
-from src.tasks.ball_detection.generate_dataset.frame_store.publishing.contracts import (
+from src.tasks.ball_detection.generate_dataset.publishing.contracts import (
     PublishRequest,
 )
-from src.tasks.ball_detection.generate_dataset.frame_store.publishing.publisher import (
+from src.tasks.ball_detection.generate_dataset.publishing.publisher import (
     BallPublisher,
 )
 from src.tasks.base.annotation.artifacts import (

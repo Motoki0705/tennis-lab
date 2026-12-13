@@ -151,7 +151,7 @@ def _exercise_direct_scene(tmp_path: Path) -> None:
         AnnotationPolicy,
         AnnotationRun,
     )
-    from src.tasks.ball_detection.generate_dataset.frame_store.publishing.publisher import (
+    from src.tasks.ball_detection.generate_dataset.publishing.publisher import (
     published_web,
     )
     from src.tasks.base.annotation.artifacts import annotation_reference, read_document

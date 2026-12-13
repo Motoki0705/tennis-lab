@@ -25,14 +25,14 @@ from src.tasks.ball_detection.annotation.video.contracts import (
     Occlusion,
     PointKind,
 )
-from src.tasks.ball_detection.generate_dataset.frame_store.publishing.contracts import (
+from src.tasks.ball_detection.generate_dataset.publishing.contracts import (
     BallPublicationPolicy,
     SavedVideoAnnotation,
     SourceSplit,
     Split,
     VideoPublishRequest,
 )
-from src.tasks.ball_detection.generate_dataset.frame_store.publishing.publisher import (
+from src.tasks.ball_detection.generate_dataset.publishing.publisher import (
     BallPublisher,
 )
 from src.tasks.base.annotation.artifacts import read_document, write_document

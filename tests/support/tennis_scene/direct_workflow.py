@@ -21,7 +21,7 @@ from src.tasks.ball_detection.annotation.video import (
     VideoIdentity,
 )
 from src.tasks.ball_detection.annotation.video.agent.contracts import AnnotationPolicy
-from src.tasks.ball_detection.generate_dataset.frame_store.publishing.contracts import (
+from src.tasks.ball_detection.generate_dataset.publishing.contracts import (
     BallPublicationPolicy,
     SourceSplit,
 )

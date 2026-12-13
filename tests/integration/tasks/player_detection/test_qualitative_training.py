@@ -13,8 +13,8 @@ from omegaconf import DictConfig
 from PIL import Image, ImageSequence
 from pytorch_lightning.loggers import TensorBoardLogger
 
-from src.tasks.annotation.migration.legacy_format.layout import published_video_path
-from src.tasks.annotation.migration.legacy_format.manifests import (
+from src.tasks.annotation.prepared.layout import published_video_path
+from src.tasks.annotation.prepared.manifests import (
     load_prepared_manifests,
 )
 from src.tasks.base.training.qualitative_callback import QualitativeLoggingCallback

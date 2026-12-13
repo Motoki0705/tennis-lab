@@ -17,11 +17,8 @@ import cv2
 import numpy as np
 from numpy.typing import NDArray
 
-from src.tasks.annotation.migration.legacy_format.contracts import (
-    BallAnnotation,
-    sha256_file,
-)
-from src.tasks.ball_detection.data.datasets.reader import BallDataset
+from src.tasks.annotation.prepared.contracts import sha256_file
+from src.tasks.ball_detection.data.datasets.reader import BallDataset, CameraClip
 from src.tasks.base.annotation.jpeg_media import decode_jpeg
 from src.tasks.base.annotation.media import (
     Timeline,
@@ -30,7 +27,7 @@ from src.tasks.base.annotation.media import (
     probe_video,
 )
 
-from .inventory import InputClip, read_ball
+from .inventory import InputClip, verify_web_clip
 from .labels import ClipLabels, EventLabel
 
 Image: TypeAlias = NDArray[np.uint8]
@@ -54,12 +51,9 @@ def _write_jpeg(path: Path, pixels: Image) -> None:
 
 
 def _write_review_frames(
-    clip: InputClip, dataset: BallDataset, directory: Path
+    clip: InputClip, camera: CameraClip, directory: Path
 ) -> tuple[int, int]:
     if clip.media_kind == "web_jpeg":
-        camera = dataset.read_clip(clip.web.clip_id)
-        if camera.metadata != clip.web or camera.split != clip.split:
-            raise ValueError(f"Web clip identity changed: {clip.clip_id}")
         digest = sha256()
         for sample in camera:
             jpeg = sample.image.read_jpeg()
@@ -88,16 +82,18 @@ def _write_review_frames(
     return manifest.width, manifest.height
 
 
-def _candidate_frames(ball: BallAnnotation, times: list[Fraction]) -> list[int]:
+def _candidate_frames(ball: CameraClip, times: list[Fraction]) -> list[int]:
     # A change in an observed track brackets a contact, a cut or a tracking mistake.
     # Either side must have an observation of the same ball, so gaps are not interpolated.
     tracks = [
         {
-            row.track_id: row.center_px
+            row.track_id: row.xy_native
             for row in frame.balls
-            if row.status == "visible" and row.center_px is not None
+            if row.kind == "observed"
+            and row.track_id is not None
+            and row.xy_native is not None
         }
-        for frame in ball.frames
+        for frame in ball
     ]
     scored = []
     for i in range(1, len(times) - 1):
@@ -110,13 +106,13 @@ def _candidate_frames(ball: BallAnnotation, times: list[Fraction]) -> list[int]:
                     (tracks[i + 1][key][1] - point[1]) / after
                     - (point[1] - tracks[i - 1][key][1]) / before,
                 )
-                / ball.width
+                / ball.metadata.native_size[0]
                 for key, point in tracks[i].items()
                 if key in tracks[i - 1] and key in tracks[i + 1]
             ),
             default=0.0,
         )
-        if ball.frames[i].interpolation_break:
+        if ball[i].break_before:
             score += 10
         if score >= 0.35:
             scored.append((score, i))
@@ -146,7 +142,7 @@ def _sheet(
     *,
     columns: int,
     tile_width: int,
-    ball: BallAnnotation | None = None,
+    ball: CameraClip | None = None,
 ) -> None:
     tile_height = round(tile_width * evidence.height / evidence.width)
     step = tile_height + 22
@@ -163,16 +159,14 @@ def _sheet(
             pixels, (tile_width, tile_height), interpolation=cv2.INTER_AREA
         )
         if ball is not None:
-            for row in ball.frames[frame].balls:
-                if row.center_px is not None:
-                    x, y = row.center_px
+            for row in ball[frame].balls:
+                if row.xy_native is not None:
+                    x, y = row.xy_native
                     center = (
-                        round(x * tile_width / ball.width),
-                        round(y * tile_height / ball.height),
+                        round(x * tile_width / ball.metadata.native_size[0]),
+                        round(y * tile_height / ball.metadata.native_size[1]),
                     )
-                    color = (
-                        (60, 230, 255) if row.status == "visible" else (230, 190, 60)
-                    )
+                    color = (60, 230, 255) if row.kind == "observed" else (230, 190, 60)
                     cv2.circle(tile, center, 5, color, 1, cv2.LINE_AA)
         sheet[top : top + tile_height, left : left + tile_width] = tile
         cv2.putText(
@@ -191,11 +185,21 @@ def _sheet(
 def prepare_evidence(
     clip: InputClip, dataset: BallDataset, directory: Path
 ) -> Evidence:
+    # The original annotation is pinned provenance. All hints use the same
+    # validated Web observations for native MP4 and scaled JPEG evidence.
+    if sha256_file(clip.ball_path) != clip.ball_sha256:
+        raise ValueError(f"ball annotation changed: {clip.clip_id}")
+    ball = dataset.read_clip(clip.web.clip_id)
+    if (
+        verify_web_clip(ball, clip.manifest, clip.ball_sha256) != clip.web
+        or ball.split != clip.split
+        or ball.shard_sha256 != clip.shard_sha256
+    ):
+        raise ValueError(f"Web clip identity changed: {clip.clip_id}")
     frames = directory / "frames"
     frames.mkdir()
-    width, height = _write_review_frames(clip, dataset, frames)
+    width, height = _write_review_frames(clip, ball, frames)
     evidence = Evidence(directory, width, height)
-    ball = read_ball(clip)
     times = timestamps(clip)
     candidates = _candidate_frames(ball, times)
     overview = _sample(times, [Fraction(i, 4) for i in range(int(times[-1] * 4) + 1)])
@@ -244,12 +248,12 @@ def prepare_evidence(
                 "notes",
             )
         )
-        for frame, seconds in zip(ball.frames, times, strict=True):
+        for frame, seconds in zip(ball, times, strict=True):
             observations = " ".join(
-                f"{item.track_id}:{item.status}:"
+                f"{item.track_id}:{item.reported_visibility}:"
                 + (
-                    ",".join(f"{coord:g}" for coord in item.center_px)
-                    if item.center_px is not None
+                    ",".join(f"{coord:g}" for coord in item.xy_native)
+                    if item.xy_native is not None
                     else "-"
                 )
                 for item in frame.balls
@@ -259,7 +263,7 @@ def prepare_evidence(
                     frame.frame_index,
                     f"{float(seconds):.6f}",
                     frame.frame_index in candidates,
-                    frame.interpolation_break,
+                    frame.break_before,
                     frame.reviewed,
                     observations,
                     frame.notes,

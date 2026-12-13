@@ -104,11 +104,11 @@ class Generation:
     def build(self) -> BallDataset:
         source = self.source
         if isinstance(source, Web):
-            from src.tasks.ball_detection.generate_dataset.frame_store.publishing.contracts import (
+            from src.tasks.ball_detection.generate_dataset.publishing.contracts import (
                 PublishRequest,
                 VideoPublishRequest,
             )
-            from src.tasks.ball_detection.generate_dataset.frame_store.publishing.publisher import (
+            from src.tasks.ball_detection.generate_dataset.publishing.publisher import (
                 BallPublisher,
                 web_root,
             )
@@ -142,13 +142,13 @@ class Generation:
 
         with dataset_writer(self.destination, source.dataset) as writer:
             if isinstance(source, TrackNet):
-                from .frame_store.sources.release import write_release
+                from .sources.release import write_release
 
                 digest = writer.publish(
                     write_release(writer, self.path, source.fps, source.groups())
                 )
             else:
-                from .frame_store.sources.recording import MatchInputs, write_match
+                from .sources.recording import MatchInputs, write_match
 
                 records, _ = write_match(
                     MatchInputs(self.path), writer, workers=source.workers

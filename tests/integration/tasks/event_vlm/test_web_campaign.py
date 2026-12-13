@@ -8,14 +8,14 @@ from textwrap import dedent
 
 import pytest
 
-from src.tasks.annotation.migration.legacy_format.contracts import (
-    BallAnnotation,
+from src.tasks.annotation.prepared.contracts import (
     annotation_clip_id,
     read_json,
     sha256_file,
 )
-from src.tasks.annotation.migration.legacy_format.layout import video_path
+from src.tasks.annotation.prepared.layout import video_path
 from src.tasks.ball_detection.data.datasets.contracts import (
+    BallObservation,
     Split,
     WebClip,
     WebFrame,
@@ -39,7 +39,6 @@ from src.tasks.event_vlm.web_events.prompts import Stage
 from src.tasks.event_vlm.web_events.retry import RetryPolicy
 from src.utils.io import write_json_atomic
 from src.utils.paths import PROJECT_ROOT
-from tests.support.legacy_annotations import make_template
 from tests.support.tasks.player_detection.chat_root import frame_pixels, write_clip
 
 
@@ -150,10 +149,18 @@ def _fixture_inputs(
     )
     key = annotation_clip_id(prepared)
     annotation = root / "annotated/processed/ball" / f"{key}.json"
-    ball = make_template(prepared, "ball")
-    assert isinstance(ball, BallAnnotation)
-    ball.frames[2].interpolation_break = True
-    write_json_atomic(annotation, ball.model_dump())
+    # Inventory pins the source bytes. Only the Web rows carry usable hints.
+    write_json_atomic(annotation, {"source": key})
+    observation = BallObservation(
+        track_id="p3",
+        kind="observed",
+        xy_native=(62.5, 19.0),
+        xy_image=(31.25, 9.5),
+        occluded=False,
+        reported_visibility="visible",
+        support_frames=None,
+        confidence=None,
+    )
     clip_id = f"chat_annotation/{key}"
     shard, index = clip_paths(clip_id)
     metadata = WebClip(
@@ -188,10 +195,10 @@ def _fixture_inputs(
                         source_frame_index=frame.source_frame_index,
                         source_pts=frame.source_pts,
                         is_target=frame.is_target,
-                        reviewed=False,
-                        notes="",
+                        reviewed=frame.frame_index == 2,
+                        notes="contact" if frame.frame_index == 2 else "",
                         break_before=frame.frame_index == 2,
-                        balls=(),
+                        balls=(observation,) if frame.frame_index == 2 else (),
                     ),
                     frame_pixels(frame.frame_index)[::2, ::2, ::-1],
                 )
@@ -215,6 +222,10 @@ def test_prepared_mp4_uses_native_timeline_and_rejects_replacement(
     evidence = prepare_evidence(clip, web, tmp_path)
     assert (evidence.width, evidence.height) == (96, 64)
     assert len(list((evidence.path / "frames").glob("*.jpg"))) == 6
+    hint = (evidence.path / "ball-hints.tsv").read_text().splitlines()[3].split("\t")
+    assert hint[0] == "2"
+    assert hint[2:] == ["True", "True", "True", "p3:visible:62.5,19", "contact"]
+    assert (evidence.path / "details/00002.jpg").is_file()
     original = clip.media_path.read_bytes()
     clip.media_path.write_bytes(original[:-1] + bytes([original[-1] ^ 1]))
     with pytest.raises(ValueError, match="MP4 size or hash"):
@@ -237,6 +248,8 @@ def test_web_inventory_and_evidence_reject_changed_sources(tmp_path: Path) -> No
     with pytest.raises(ValueError, match="JPEG shard hash changed"):
         prepare_evidence(clip, reopened, tmp_path)
     clip.ball_path.write_bytes(clip.ball_path.read_bytes() + b" ")
+    with pytest.raises(ValueError, match="ball annotation changed"):
+        prepare_evidence(clip, web, tmp_path)
     with pytest.raises(ValueError, match="provenance differs"):
         read_inventory(root, web)
 
@@ -251,7 +264,7 @@ def test_blind_review_is_retryable_and_publishes_with_pts(
         [
             "--source-root",
             str(root),
-            "--ball-store",
+            "--web-dataset",
             str(tmp_path / "web"),
             "--expected-digest",
             web.digest,
@@ -455,7 +468,7 @@ def test_stopped_publication_checks_saved_review_and_isolates_test(
         [
             "--source-root",
             str(root),
-            "--ball-store",
+            "--web-dataset",
             str(tmp_path / "web"),
             "--expected-digest",
             web.digest,

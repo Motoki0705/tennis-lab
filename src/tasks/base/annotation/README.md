@@ -57,7 +57,7 @@ flowchart TB
     Ball --> Contract["baseのProtocol・共通契約"]
     Player --> Contract
     Core --> Contract
-    Ball --> BallTask["ball予測・注釈・store"]
+    Ball --> BallTask["ball予測・注釈・Web dataset"]
     Player --> PlayerTask["既存player検出・store・学習・評価"]
     Player --> Tracking["人物追跡・pose推論"]
     Core --> Queue["共有training queue"]
@@ -79,7 +79,7 @@ task adapterを選んでbaseへ渡すcomposition rootは、baseの外側に置�
 | `base/annotation/resources`・`storage` | 工程枠、予算、参照保護、移行/GC | dataset内部の参照列挙・形式検証 |
 | `base/annotation/telemetry`・`reports` | 応答ID別usage、画像/操作の来歴、時系列索引 | 工程・編集操作の分類 |
 | `ball_detection/annotation` | ConvNeXtの推論adapter、ball schema、レビュー・修正・採用 | 共通の実行・永続化はbaseを利用 |
-| `ball_detection/generate_dataset/frame_store` | ball教師の増分snapshot公開 | 保存形式とreaderの正本を維持 |
+| [ball_detection/generate_dataset/publishing](../../ball_detection/generate_dataset/publishing/README.md) | Web datasetの追加・訂正 | 保存形式とreaderの正本を維持 |
 | `player_detection/annotation` | bbox予測・修正・採用、修正bboxからの追跡/ID/pose連携 | 追跡・poseの既存モデル実装を再利用 |
 | `player_detection/generate_dataset` | 最終bbox教師の増分公開、確認済み空target | bbox storeとpose成果物を別管理 |
 
@@ -105,7 +105,7 @@ flowchart TD
     PP --> Gate
     Gate --> BR["ballのレビュー・修正\n機械検証・採用"]
     Gate --> PR["bboxのレビュー・修正\n入力版を固定"]
-    BR --> BS["ball snapshot公開\nreceipt"]
+    BR --> BS["Web dataset公開\nreceipt"]
     BS --> Track["修正bboxで人物追跡\n選手IDレビュー"]
     PR --> Track
     Track --> FinalBox["非選手・重複の判定も反映\n最終bbox版を確定"]
@@ -218,14 +218,10 @@ GPU queueの受付は任意の冪等keyに対応させる。同一key・同一�
 
 ### 公開とreader
 
-新しい累積データは新しいdataset version/snapshotとして公開する。
-既存shardは不変のまま共有し、新しいindex/metadataと追加shardをstagingで検証する。
-完成したversionを原子的に公開してからreceiptを確定する。readerは明示snapshotを開くため、
-公開途中の複数ファイルや可変の最新ディレクトリを読まない。
-
-既存clipのsplit・画素・frame/PTS・ラベル・教師mask・row identityは保持する。
-player poseの再利用ではmediaだけでなく、最終bbox・IDレビュー・観測rowの対応も検証する。
-旧pose manifestの参照先だけを新storeへ差し替えない。
+ボールの採用結果は [Web dataset](../../ball_detection/generate_dataset/publishing/README.md) に追加・訂正し、
+公開時の digest と対象 clip を receipt から検証する。教師は読込時に決める。
+選手の bbox は [不変 snapshot](../../player_detection/generate_dataset/publishing/README.md) として公開する。
+[player pose](../../player_detection/annotation/pose/README.md) の再利用には、画像、時刻、最終 bbox、ID レビュー、観測行の対応を検証する。
 
 ## 7. 保存先
 
@@ -255,7 +251,7 @@ worktreeのカレントディレクトリで別rootを作らない。
 
 学習出力とcheckpointの配置は[タスク出力規約](../../OUTPUTS.md)が正本である。
 checkpointを注釈rootへ複製せず、版とhash付きで参照する。
-dataset公開stagingは同じfilesystem上の登録済み領域に置き、対応するversionへrenameする。
+datasetの公開準備には公開先と同じfilesystemを使う。
 任意の兄弟root、`..`、symlinkを使う境界外出力はCLI開始前に拒否する。
 テスト専用一時rootは明示モードで分離する。
 
@@ -390,7 +386,7 @@ token・時間のほか、品質、GPU事前推論・追加学習コスト、探
 | [#1129](https://github.com/Motoki0705/tennis-lab/issues/1129) | ball予測の差分編集・確認範囲・採用由来を保存する | [#1125](https://github.com/Motoki0705/tennis-lab/issues/1125), [#1126](https://github.com/Motoki0705/tennis-lab/issues/1126) |
 | [#1130](https://github.com/Motoki0705/tennis-lab/issues/1130) | player bboxの修正・追加・除去と確認済み空targetを表現する | [#1125](https://github.com/Motoki0705/tennis-lab/issues/1125), [#1127](https://github.com/Motoki0705/tennis-lab/issues/1127) |
 | [#1131](https://github.com/Motoki0705/tennis-lab/issues/1131) | 時系列crop・差分入力・一括編集・構造化引継ぎを共通化する | [#1129](https://github.com/Motoki0705/tennis-lab/issues/1129), [#1130](https://github.com/Motoki0705/tennis-lab/issues/1130) |
-| [#1132](https://github.com/Motoki0705/tennis-lab/issues/1132) | ball frame storeを不変snapshotとして増分公開する | [#1129](https://github.com/Motoki0705/tennis-lab/issues/1129), [#1121](https://github.com/Motoki0705/tennis-lab/issues/1121) |
+| [#1132](https://github.com/Motoki0705/tennis-lab/issues/1132) | 採用したボール注釈を増分公開する | [#1129](https://github.com/Motoki0705/tennis-lab/issues/1129), [#1121](https://github.com/Motoki0705/tennis-lab/issues/1121) |
 | [#1133](https://github.com/Motoki0705/tennis-lab/issues/1133) | 修正bboxから追跡・IDレビュー・選択pose公開まで接続する | [#1130](https://github.com/Motoki0705/tennis-lab/issues/1130), [#1132](https://github.com/Motoki0705/tennis-lab/issues/1132), [#1124](https://github.com/Motoki0705/tennis-lab/issues/1124) |
 | [#1134](https://github.com/Motoki0705/tennis-lab/issues/1134) | 最終player bboxを空target込みの増分snapshotへ公開する | [#1130](https://github.com/Motoki0705/tennis-lab/issues/1130), [#1133](https://github.com/Motoki0705/tennis-lab/issues/1133) |
 | [#1135](https://github.com/Motoki0705/tennis-lab/issues/1135) | 公開receiptから学習・評価・モデル採用を再開可能にする | [#1121](https://github.com/Motoki0705/tennis-lab/issues/1121), [#1124](https://github.com/Motoki0705/tennis-lab/issues/1124), [#1132](https://github.com/Motoki0705/tennis-lab/issues/1132), [#1134](https://github.com/Motoki0705/tennis-lab/issues/1134) |
@@ -478,7 +474,7 @@ CPU fixtureによる契約・障害注入・CLI E2E、実モデルでの少数cl
 | 予測成果・予測receipt・台帳commit・同一要求の並行再送 | [test_inference.py](../../../../tests/unit/tasks/ball_detection/annotation/test_inference.py) |
 | revision公開・head commit・編集receipt | [test_review_tools.py](../../../../tests/unit/tasks/base/annotation/test_review_tools.py) |
 | 採用証拠・教師mask・採用receipt・seal commit・並行seal | [test_review.py](../../../../tests/unit/tasks/ball_detection/annotation/test_review.py) |
-| shard/metadata・snapshot rename・公開receipt・台帳commit | [test_publication.py](../../../../tests/unit/tasks/ball_detection/annotation/test_publication.py) |
+| Web dataset・公開receipt・台帳commit | [test_publication.py](../../../../tests/unit/tasks/ball_detection/annotation/test_publication.py) |
 | queue登録の応答喪失・stage完了receipt | [test_execution.py](../../../../tests/unit/tasks/base/annotation/test_execution.py) |
 | 学習checkpoint再開・評価comparison/metrics/receipt | [test_annotation_learning.py](../../../../tests/integration/tasks/player_detection/test_annotation_learning.py) |
 | 学習/evaluation要求・完了記録・モデルpointer/receipt | [test_learning.py](../../../../tests/unit/tasks/base/annotation/test_learning.py) |

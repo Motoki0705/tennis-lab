@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from src.tasks.ball_detection.data.datasets.reader import BallDataset
-from src.tasks.ball_detection.generate_dataset.frame_store.publishing import publisher
+from src.tasks.ball_detection.generate_dataset.publishing import publisher
 from src.tasks.base.annotation.artifacts import read_document
 from src.tasks.base.annotation.contracts import PublicationReceipt
 from tests.support.tasks.ball_detection.video_publication import incremental_case

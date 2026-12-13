@@ -22,7 +22,7 @@ from src.tasks.annotation.configuration import (
 )
 from src.tasks.annotation.contracts import Runtime, RuntimeSettings, StageCost
 from src.tasks.annotation.controller import Controller
-from src.tasks.ball_detection.generate_dataset.frame_store.publishing.contracts import (
+from src.tasks.ball_detection.generate_dataset.publishing.contracts import (
     BallPublicationPolicy,
 )
 from src.tasks.base.annotation.artifacts import (

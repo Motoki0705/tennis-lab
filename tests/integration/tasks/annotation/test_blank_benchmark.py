@@ -27,7 +27,7 @@ from src.tasks.ball_detection.annotation.video.contracts import (
     VideoBallFrame,
 )
 from src.tasks.ball_detection.annotation.video.io import write_annotation
-from src.tasks.ball_detection.generate_dataset.frame_store.publishing.publisher import (
+from src.tasks.ball_detection.generate_dataset.publishing.publisher import (
     BallPublisher,
 )
 from src.tasks.base.annotation.artifacts import annotation_reference, read_document
