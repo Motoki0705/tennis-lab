@@ -27,7 +27,7 @@ from src.tasks.ball_detection.visualization.orchestrator import (
 from src.utils.configuration import ConfigurationError
 from src.utils.device import DeviceSelectionError
 from src.utils.paths import PROJECT_ROOT
-from tests.support.tasks.ball_detection.store import frame, write_store_clip
+from tests.support.tasks.ball_detection.web import frame, write_web_clip
 
 
 def _visualization_config(project_root: Path, *, device: str) -> DictConfig:
@@ -138,14 +138,15 @@ def test_real_cpu_prediction_saves_gif(
     layout: str,
 ) -> None:
     """Exercise real inference and exports, including unchanged GIF-only grids."""
-    clip_id = "tracknet/game1/Clip1"
-    write_store_clip(
-        tmp_path / "data/ball_detection/test", clip_id,
+    clip_id = "chat_annotation/game1__Clip1"
+    write_web_clip(
+        tmp_path / "data/ball_detection/web", clip_id,
         [frame(index) for index in range(5)], size=(640, 360),
     )
     make_tiny_checkpoint(tmp_path / "ckpt/ball_detection/tiny.ckpt")
     config = _visualization_config(tmp_path, device="cpu")
-    config.data.data_dir = "ball_detection/test"
+    config.visualization.dataset_dir = "ball_detection/web"
+    config.visualization.clip_id = clip_id
     config.data.image_size = [64, 128]
     config.data.augmentation.normalize_imagenet.enabled = False
     config.model.num_frames = 2
@@ -201,14 +202,15 @@ def test_real_cpu_prediction_saves_gif(
 def test_both_overlay_styles_share_full_inference_before_stride(
     tmp_path: Path, make_tiny_checkpoint: Callable[..., Path],
 ) -> None:
-    clip_id = "meiji/video_000/clip_000/cam2"
-    write_store_clip(
-        tmp_path / "data/ball_detection/test", clip_id,
+    clip_id = "chat_annotation/video__camera2"
+    write_web_clip(
+        tmp_path / "data/ball_detection/web", clip_id,
         [frame(index) for index in range(6)], size=(128, 72),
     )
     make_tiny_checkpoint(tmp_path / "ckpt/ball_detection/tiny.ckpt")
     config = _visualization_config(tmp_path, device="cpu")
-    config.data.data_dir = "ball_detection/test"
+    config.visualization.dataset_dir = "ball_detection/web"
+    config.visualization.clip_id = clip_id
     config.data.image_size = [64, 128]
     config.data.augmentation.normalize_imagenet.enabled = False
     config.model.num_frames = 2

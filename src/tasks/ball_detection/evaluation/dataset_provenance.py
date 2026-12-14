@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Sized
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 from torch.utils.data import Dataset
 
-from src.tasks.ball_detection.data.store import INDEX_FILE, METADATA_FILE
-from src.tasks.ball_detection.data.store_dataset import BallStoreDataset
+from src.tasks.ball_detection.checkpoints.provenance import git_commit
+from src.tasks.ball_detection.configuration import as_mapping
+from src.tasks.ball_detection.data.sequences import SequenceDataset
 
 
 def build_split_provenance(
@@ -19,20 +19,11 @@ def build_split_provenance(
     split: str,
     dataset: Dataset[Any],
 ) -> dict[str, Any]:
-    """Record schema and fixed split identity without reading train data."""
-    source = str(data_config.source)
-    if isinstance(dataset, BallStoreDataset):
-        store = dataset.store
-        return {
-            "source": source,
-            "schema": str(store.metadata["schema_version"]),
-            "data_dir": str(store.directory),
-            "split": split,
-            "store_sources": sorted({dataset.source_of(index) for index in range(len(dataset))}),
-            "metadata_sha256": sha256_file(store.directory / METADATA_FILE),
-            "index_sha256": sha256_file(store.directory / INDEX_FILE),
-            "sample_count": len(cast(Sized, dataset)),
-        }
+    """Record split identity without reading train annotations or images."""
+    if isinstance(dataset, SequenceDataset):
+        return dict(**dataset.inputs.identity, split=split, sample_count=len(dataset),
+                    git_commit=git_commit(), num_frames=dataset.num_frames,
+                    data=as_mapping(data_config, path="data"))
     raise TypeError(f"No split provenance for dataset type {type(dataset).__name__}")
 
 

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import math
 from collections import Counter
 from collections.abc import Sequence
@@ -12,18 +14,9 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from src.tasks.annotation.migration.legacy_format.contracts import (
-    BallAnnotation,
-    BallFrameAnnotation,
-    ClipManifest,
-    Digest,
-    Point,
-    annotation_clip_id,
-    read_json,
-    sha256_file,
-)
-from src.tasks.annotation.migration.legacy_format.layout import published_video_path
-from src.tasks.annotation.migration.legacy_format.validation import validate_annotation
+from src.tasks.ball_detection.data.datasets.contracts import WebClip, WebFrame
+from src.tasks.ball_detection.data.datasets.reader import BallDataset, CameraClip
+from src.tasks.base.annotation.contracts import Digest
 
 
 class Correction(StrEnum):
@@ -59,7 +52,7 @@ class _CacheModel(BaseModel):
 
 
 class Candidate(_CacheModel):
-    center_px: Point
+    center_px: list[float] = Field(min_length=2, max_length=2)
     score: float = Field(ge=0, le=1)
     # Retained caches optionally include blob diagnostics; drawing uses peaks.
     blob: dict[str, Any] | None = None
@@ -86,7 +79,7 @@ class CandidateCache(_CacheModel):
 
 def classify_frame(
     candidates: Sequence[Candidate],
-    frame_annotation: BallFrameAnnotation,
+    frame_annotation: WebFrame,
     radius_px: float,
 ) -> Correction:
     """Classify each track against score-ordered peaks, then take precedence.
@@ -103,14 +96,14 @@ def classify_frame(
         return Correction.REMOVED if candidates else Correction.BOTH_NONE
     results: list[Correction] = []
     for ball in frame_annotation.balls:
-        if ball.center_px is None:
+        if ball.xy_native is None:
             kind = Correction.REMOVED if candidates else Correction.BOTH_NONE
         elif not candidates:
             kind = Correction.ADDED
-        elif math.dist(candidates[0].center_px, ball.center_px) <= radius_px:
+        elif math.dist(candidates[0].center_px, ball.xy_native) <= radius_px:
             kind = Correction.AGREE
         elif any(
-            math.dist(peak.center_px, ball.center_px) <= radius_px
+            math.dist(peak.center_px, ball.xy_native) <= radius_px
             for peak in candidates[1:]
         ):
             kind = Correction.RERANK
@@ -120,16 +113,16 @@ def classify_frame(
     return max(results, key=_PRIORITY.__getitem__)
 
 
-def read_candidate_cache(path: Path, manifest: ClipManifest) -> CandidateCache:
+def read_candidate_cache(payload: bytes, manifest: WebClip) -> CandidateCache:
     """The replaceable boundary for raw proposals, with no sorting or filling."""
-    cache: CandidateCache = CandidateCache.model_validate(read_json(path))
+    cache: CandidateCache = CandidateCache.model_validate(json.loads(payload))
     if cache.schema_name != "campaign_ball_candidates.v1":
         raise ValueError(f"unsupported candidate schema: {cache.schema_name}")
     if cache.proposals_only is not True:
         raise ValueError("candidate cache requires proposals_only=true")
-    if cache.identity.video_sha256 != manifest.sha256:
+    if cache.identity.video_sha256 != manifest.media_sha256:
         raise ValueError("candidate video identity does not match manifest SHA-256")
-    if set(cache.frames) != {str(i) for i in range(len(manifest.frames))}:
+    if set(cache.frames) != {str(i) for i in range(manifest.frame_count)}:
         raise ValueError("candidate frames must cover every manifest frame exactly")
     for index, frame in cache.frames.items():
         peaks = frame.candidates
@@ -141,8 +134,8 @@ def read_candidate_cache(path: Path, manifest: ClipManifest) -> CandidateCache:
             )
         if any(
             not (
-                0 <= peak.center_px[0] < manifest.width
-                and 0 <= peak.center_px[1] < manifest.height
+                0 <= peak.center_px[0] < manifest.native_size[0]
+                and 0 <= peak.center_px[1] < manifest.native_size[1]
             )
             for peak in peaks
         ):
@@ -151,37 +144,14 @@ def read_candidate_cache(path: Path, manifest: ClipManifest) -> CandidateCache:
 
 
 @dataclass(frozen=True)
-class PreparedClip:
-    path: Path
-    manifest: ClipManifest
-
-
-def prepared_clips(annotation_root: Path) -> dict[str, PreparedClip]:
-    """Index retained manifests by the global filename stem, rejecting duplicates."""
-    result: dict[str, PreparedClip] = {}
-    for path in sorted(
-        (annotation_root / "_preparation").glob("*/*/clips/*/clip_manifest.json")
-    ):
-        if path.parent.name.startswith(".building-"):
-            continue
-        manifest = ClipManifest.model_validate(read_json(path))
-        clip_id = annotation_clip_id(manifest)
-        if clip_id in result:
-            raise ValueError(f"duplicate prepared clip: {clip_id}")
-        result[clip_id] = PreparedClip(path, manifest)
-    if not result:
-        raise ValueError(f"no prepared clip manifests under {annotation_root}")
-    return result
-
-
-@dataclass(frozen=True)
 class AnnotationComparison:
-    prepared: PreparedClip
-    video: Path
+    dataset: BallDataset
+    clip: CameraClip
+    metadata: WebClip
+    frames: tuple[WebFrame, ...]
     cache_path: Path
+    cache_digest: str
     cache: CandidateCache
-    annotation_path: Path
-    annotation: BallAnnotation
     radius_px: float
     corrections: tuple[Correction, ...]
 
@@ -189,57 +159,50 @@ class AnnotationComparison:
         return {
             "candidate_cache": {
                 "path": str(self.cache_path),
-                "sha256": sha256_file(self.cache_path),
+                "sha256": self.cache_digest,
             },
             "annotation": {
-                "path": str(self.annotation_path),
-                "sha256": sha256_file(self.annotation_path),
+                "path": str(self.dataset.root / self.metadata.annotation),
+                "sha256": self.dataset.file_digest(self.metadata.annotation),
+                "original_sha256": self.metadata.annotation_sha256,
             },
-            "clip_manifest": {
-                "path": str(self.prepared.path),
-                "sha256": sha256_file(self.prepared.path),
-            },
-            "video": {
-                "path": str(self.video),
-                "sha256": self.prepared.manifest.sha256,
-                "role": "original_media_identity",
-            },
+            "dataset_digest": self.dataset.digest,
+            "media_sha256": self.metadata.media_sha256,
             "checkpoint_sha256": self.cache.identity.checkpoint_sha256,
             "candidate_identity": self.cache.identity.model_dump(),
         }
 
 
 def load_comparison(
-    annotation_root: Path,
-    campaign_dir: Path,
-    clip_id: str,
-    *,
-    radius_px: float,
-    prepared: PreparedClip,
+    dataset: BallDataset, campaign_dir: Path, clip_id: str, *, radius_px: float
 ) -> AnnotationComparison:
-    """Validate annotations and proposals; media decoding is a render-only step."""
-    if clip_id != annotation_clip_id(prepared.manifest):
-        raise ValueError("requested clip_id does not match prepared manifest")
-    cache_path = campaign_dir / "cache/cands_ball" / f"{clip_id}.json"
-    cache = read_candidate_cache(cache_path, prepared.manifest)
-    annotation_path = annotation_root / "annotated/processed/ball" / f"{clip_id}.json"
-    annotation = BallAnnotation.model_validate(read_json(annotation_path))
-    report = validate_annotation(annotation, prepared.manifest)
-    if report.errors:
-        raise ValueError(f"{annotation_path}: {'; '.join(report.errors)}")
-    effective_radius = radius_px * prepared.manifest.width / 1920
+    """Use the Web clip's original media identity and native coordinates."""
+    clip = dataset.read_clip(f"chat_annotation/{clip_id}")
+    meta = clip.metadata
+    if not isinstance(meta, WebClip):
+        raise ValueError("Comparison requires Web annotations")
+    path = campaign_dir / "cache/cands_ball" / f"{clip_id}.json"
+    if not path.resolve().is_relative_to(campaign_dir.resolve()):
+        raise ValueError("Candidate cache outside campaign")
+    payload = path.read_bytes()
+    cache = read_candidate_cache(payload, meta)
+    radius = radius_px * meta.native_size[0] / 1920
+    frames = tuple(row for row in clip.rows if isinstance(row, WebFrame))
+    if len(frames) != len(clip):
+        raise ValueError("Missing Web frame rows")
     corrections = tuple(
-        classify_frame(cache.frames[str(i)].candidates, frame, effective_radius)
-        for i, frame in enumerate(annotation.frames)
+        classify_frame(cache.frames[str(i)].candidates, row, radius)
+        for i, row in enumerate(frames)
     )
     return AnnotationComparison(
-        prepared,
-        published_video_path(annotation_root, prepared.manifest),
-        cache_path,
+        dataset,
+        clip,
+        meta,
+        frames,
+        path,
+        hashlib.sha256(payload).hexdigest(),
         cache,
-        annotation_path,
-        annotation,
-        effective_radius,
+        radius,
         corrections,
     )
 
@@ -250,28 +213,21 @@ def class_counts(corrections: Sequence[Correction]) -> dict[str, int]:
 
 
 def rank_clips(
-    annotation_root: Path, campaign_dir: Path, *, radius_px: float
+    dataset: BallDataset, campaign_dir: Path, *, radius_px: float
 ) -> list[dict[str, Any]]:
-    """Rank all cache/processed pairs; validate JSON, without decoding videos."""
-    index = prepared_clips(annotation_root)
+    """Rank every Web clip with a candidate cache without decoding images."""
     paired = sorted(
-        path.stem
-        for path in (campaign_dir / "cache/cands_ball").glob("*.json")
-        if (annotation_root / "annotated/processed/ball" / path.name).is_file()
+        meta.clip_id.split("/", 1)[1]
+        for meta in dataset.clips
+        if (
+            campaign_dir / "cache/cands_ball" / f"{meta.clip_id.split('/', 1)[1]}.json"
+        ).is_file()
     )
     if not paired:
-        raise ValueError("no clips with both candidate cache and processed annotation")
+        raise ValueError("No Web clips have a matching candidate cache")
     rows: list[dict[str, Any]] = []
     for clip_id in paired:
-        if clip_id not in index:
-            raise ValueError(f"no manifest for paired clip: {clip_id}")
-        clip = load_comparison(
-            annotation_root,
-            campaign_dir,
-            clip_id,
-            radius_px=radius_px,
-            prepared=index[clip_id],
-        )
+        clip = load_comparison(dataset, campaign_dir, clip_id, radius_px=radius_px)
         counts = class_counts(clip.corrections)
         changed = sum(counts[kind] for kind in CHANGES)
         rows.append(

@@ -58,6 +58,8 @@ async function loadSequence(key, frame=0, track=null) {
     if(data.metadata.reference) {$('labelCountTitle').textContent="部分参照box";$('labelCount').textContent=count(data.metadata.reference.boxes);}
     else {$('labelCountTitle').textContent="ID区間の被覆";$('labelCount').textContent=data.labelled_observations?`${count(data.labelled_observations)} / ${count(data.observations)}`:"未採用 / 未指定";}
     $('selectedCount').textContent=count(data.selected_observations);
+    $('drawMode').options[0].textContent=data.metadata.raw_kind==="boxes"?"選別前 · 人物枠のみ":data.metadata.raw_kind==="keypoints"?"選別前 · raw姿勢":"選別前 · 全raw";
+    $('drawMode').options[1].textContent=data.metadata.raw_kind?"採用後 · 選手の姿勢":"選別後 · 実観測のみ";
     $('drawMode').options[1].disabled=data.selected_observations===null;$('drawMode').value="raw";
     $('synthetic').disabled=data.saved_synthetic===null;$('synthetic').checked=false;
     $('referenceToggle').hidden=!data.metadata.reference;$('reference').checked=false;
@@ -118,8 +120,20 @@ function renderScene() {
   for(const track of state.info.tracks) {
     if(!track.box || (track.state==="interpolated" && (!$('synthetic').checked || $('drawMode').value==="selected")))continue;
     if($('drawMode').value==="selected" && !track.selected)continue;
-    const label=`R${track.track_id}${track.state==="interpolated"?" · G":""}`;
+    const selected=$('drawMode').value==="selected";
+    const points=selected ? track.adopted_pose?.keypoints : track.raw_keypoints;
+    const label=selected && track.adopted_pose ? track.adopted_pose.player_id : `R${track.track_id}${track.state==="interpolated"?" · G":""}`;
     drawBox(track.box,label,track.state==="interpolated"?"#c16c13":color(track.track_id),track.state==="interpolated",track.track_id===state.track);
+    if(points) {
+      context.fillStyle=context.strokeStyle=color(track.track_id);
+      context.lineWidth=stroke;
+      context.beginPath();
+      for(const [a,b] of [[5,6],[5,7],[7,9],[6,8],[8,10],[5,11],[6,12],[11,12],[11,13],[13,15],[12,14],[14,16]]) {
+        context.moveTo(points[a][0],points[a][1]);context.lineTo(points[b][0],points[b][1]);
+      }
+      context.stroke();
+      for(const [x,y] of points) {context.beginPath();context.arc(x,y,stroke,0,2*Math.PI);context.fill();}
+    }
   }
   if($('reference').checked)for(const item of state.info.reference_boxes)drawBox(item.box,`参照 ${item.person || "不明"}`,"#435971",true);
 }

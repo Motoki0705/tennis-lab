@@ -200,7 +200,8 @@ def test_sequence_serve_candidates_do_not_reintroduce_an_inactive_first_serve() 
     }]
     fixture.tables["match_sequence_transitions"] = [{
         "id": 3, "option_id": 2, "clip_id": clip["id"], "facts": facts,
-        "stop_layer": 1, "after_state": 1,
+        "start_layer": 0, "before_state": 0, "stop_layer": 1, "after_state": 1,
+        "evidence": {"cost": {"shared": []}},
     }]
     policy = InputPolicy.for_mode("annotated_sequence", oracle=False, sequence_identity="match_default")
     data, best = aggregate_statistics(fixture.tables, generation="best", input_policy=replace(policy, best_estimate=True))
@@ -225,6 +226,19 @@ def test_sequence_serve_candidates_do_not_reintroduce_an_inactive_first_serve() 
     _, mixed = aggregate_statistics(fixture.tables, generation="mixed", input_policy=replace(policy, best_estimate=True))
     assert _cell(mixed, "serve.first_in_rate", "A").record.excluded_by_reason == {"outside_service_population": 1}
     assert _cell(mixed, "serve.second_point_win_rate", "A").record.estimate_kind == "bounds"
+
+    # Without a common number the surviving attempt becomes the first one.
+    fixture.tables["serve_attempts"][-1]["serve_number"] = None
+    data, renumbered = aggregate_statistics(
+        fixture.tables, generation="renumbered", input_policy=replace(policy, best_estimate=True),
+    )
+    assert data.points[0].attempts[0]["serve_number"] == 1
+    first = _cell(renumbered, "serve.first_in_rate", "A").record.filters["confirmation_evidence"]
+    assert first["excluded_units"]["1"]["score_candidate_outcomes"] == ["won"]
+    assert {"serve_number_unknown", "no_active_ball"} <= {item["reason"] for item in first["estimated_inputs"]}
+    assert _cell(renumbered, "serve.second_point_win_rate", "A").record.excluded_by_reason == {
+        "outside_service_population": 1,
+    }
 
 
 def test_existing_policy_reading_cannot_supply_best_estimates() -> None:

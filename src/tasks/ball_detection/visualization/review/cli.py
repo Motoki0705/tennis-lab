@@ -63,7 +63,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     add_path_arguments(parser, task="ball_detection", port=8776)
     parser.add_argument("--play-poses", type=Path,
-                        help="Pose dataset under data-root; review approved clips from its verified snapshot")
+                        help="Pose dataset under data-root; review approved clips from its digest-pinned dataset")
     args = parser.parse_args()
     values, resolver = resolve_paths(args, task="ball_detection")
     if args.play_poses is not None:

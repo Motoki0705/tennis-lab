@@ -3,7 +3,7 @@
 `dry_run()` は旧rootを読み、taskの `MigrationReader` が列挙したファイル・依存参照・
 意味上のidentityをplanに固定する。ファイル数上限を必須とし、plan作成だけでは
 registryやディレクトリを作らない。sourceの絶対pathと対象schema/selectionを明示する。
-task固有の旧schemaは[legacy reader](../../../../annotation/migration/README.md)が解釈する。
+対象の形式と照合方法は呼出側の `MigrationReader` が定義する。
 
 `MigrationStore.apply()` は明示的なファイル数・コピーpayload容量上限を受け取り、
 次の順で実行する。これはライブラリAPIであり、呼出側のCPU/I/O資源受付を代行しない。

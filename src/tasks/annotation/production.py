@@ -56,7 +56,7 @@ from .reviews import (
 
 
 class LocalAnnotationWorkflow:
-    """Direct camera annotation, ending at saved v3 completion (no publication)."""
+    """Direct camera annotation, ending at saved annotation completion (no publication)."""
 
     def __init__(
         self,

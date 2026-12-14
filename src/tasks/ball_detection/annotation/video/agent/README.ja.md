@@ -4,7 +4,7 @@
 
 `BallVideoWorker` は登録済み `BlankAnnotationContext` を受ける
 `ball_video_annotation / 3 / review`。予測receipt・overlay・`confirm_predictions` を使わない。
-状態と由来の正本は [v3仕様](../README.md)。
+状態と由来の正本は [観測仕様](../README.md)。
 
 ## 道具と探索方針
 
@@ -32,7 +32,7 @@ review timeout、scope/予約量、code revisionにruntimeの固定値を使う�
 白紙planはcamera serviceだけを許し、比較は `benchmark-stage` を使う。
 stdlibだけの `input/tools.py` を迂回しても親の検証は迂回できない。
 
-`video_edit` は変更後のv3全体を固定入力と照合し、不変payload/command/revisionを保存してから
+`video_edit` は変更後の観測全体を固定入力と照合し、不変payload/command/revisionを保存してから
 SQLiteのCASでheadを更新し、返答する。同一再送は同じrevisionへ収束する。最終応答前に中断しても、
 commit済み進捗・過去の注釈・画像/toolの由来を保持する。
 
@@ -52,7 +52,7 @@ remaining = tuple(row.frame_index for row in annotation.frames if is_unprocessed
 
 最終AgentDecisionは現在のrevisionを指定する。worker/rollout identity、構文、入力/frame/PTS、状態・
 由来を機械検証する。推定frameの独立目視や人手QAを追加せず、未処理0ならunknownを残して完成できる。
-WorkOutcome.adoptionはVideoCompletionを指し、そのannotationがscene/datasetに渡す正確なv3参照。
+WorkOutcome.adoptionはVideoCompletionを指し、そのannotationがscene/datasetに渡す正確な観測参照。
 completion公開・seal・最終receiptの中断は元の完成記録へ収束する。dataset公開は別工程。
 
 ## 探索方針の比較

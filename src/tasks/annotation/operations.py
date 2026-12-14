@@ -257,10 +257,10 @@ def _execute(
                 execute_service(layout, plan, op.service_request, BallReviewServices()),
             )
         elif isinstance(op, PublishOperation):
-            from src.tasks.ball_detection.generate_dataset.frame_store.publishing.contracts import (
+            from src.tasks.ball_detection.generate_dataset.publishing.contracts import (
                 PublishRequest,
             )
-            from src.tasks.ball_detection.generate_dataset.frame_store.publishing.publisher import (
+            from src.tasks.ball_detection.generate_dataset.publishing.publisher import (
                 BallPublisher,
             )
 

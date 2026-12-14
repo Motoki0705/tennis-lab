@@ -1,14 +1,13 @@
 """Saved pose identity and independent CPU rescore of paired holdout arrays."""
 
 import json
-from dataclasses import asdict, replace
+from dataclasses import asdict
 from typing import Any
 
 import numpy as np
 import pytest
 from numpy.typing import NDArray
 
-from src.tasks.ball_detection.data.store import BallFrameStore
 from src.tasks.ball_detection.evaluation.holdout_inference import FramePredictions
 from src.tasks.ball_detection.evaluation.holdout_metrics import clip_references
 from src.tennis_scene.pipeline.components.people.pose_estimation import (
@@ -23,22 +22,21 @@ from tests.benchmarks.ball_detection.detection_holdout import (
     sha256,
     summarize,
 )
-from tests.support.tasks.ball_detection.store import ball, frame, write_store_clip
+from tests.support.tasks.ball_detection.training_data import inputs, meiji
 
 
 def fixture_clip(tmp_path):
-    directory = tmp_path / "ball"
-    write_store_clip(directory, "meiji/video_001/clip_000/cam0", [frame(i, ball()) for i in range(3)], source="meiji", split="test")
-    store = BallFrameStore(directory)
-    clip = replace(store.clips[0], camera_id="cam0", group_id="video_001")
-    return clip, clip_references(store, clip)
+    meiji(tmp_path, ["test"], 3)
+    data = inputs(tmp_path, "meiji")
+    clip = next(iter(data.clips.values())).metadata
+    return clip, clip_references(data, clip.clip_id)
 
 
-def publish_pose(tmp_path, clip, media_hash="fixture", *, version=PoseEstimationModule.io.version):
+def publish_pose(tmp_path, clip, media_hash="a"*64, *, version=PoseEstimationModule.io.version):
     root = tmp_path / "poses/video_001/clip_000"
     source = {"clip_id": "video_001/clip_000", "videos": [{
-        "camera_id": "cam0", "sha256": media_hash, "width": clip.source_width,
-        "height": clip.source_height, "num_frames": clip.frame_count, "fps": 30.0,
+        "camera_id": "cam0", "sha256": media_hash, "width": clip.native_size[0],
+        "height": clip.native_size[1], "num_frames": clip.frame_count, "fps": 30.0,
     }]}
     store = ClipStore(root, source)
     uv: NDArray[np.float32] = np.zeros((1, 3, 1, 17, 2), np.float32)

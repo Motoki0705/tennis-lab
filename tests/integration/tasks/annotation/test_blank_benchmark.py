@@ -27,7 +27,7 @@ from src.tasks.ball_detection.annotation.video.contracts import (
     VideoBallFrame,
 )
 from src.tasks.ball_detection.annotation.video.io import write_annotation
-from src.tasks.ball_detection.generate_dataset.frame_store.publishing.publisher import (
+from src.tasks.ball_detection.generate_dataset.publishing.publisher import (
     BallPublisher,
 )
 from src.tasks.base.annotation.artifacts import annotation_reference, read_document
@@ -82,7 +82,7 @@ def test_two_strategies_share_exact_inputs_but_not_progress_and_compare_usage_an
         context = read_document(layout, entry.context, BlankAnnotationContext)
         expected = read_document(layout, context.task_input, VideoAnnotationInput)
         annotation = VideoBallAnnotation(
-            schema_version="video_ball_annotation.v3",
+
             coordinate_system="native_pixels_top_left_endpoint",
             source=expected.source,
             target=expected.target,

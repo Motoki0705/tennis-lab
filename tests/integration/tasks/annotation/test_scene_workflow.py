@@ -13,8 +13,9 @@ from unittest.mock import Mock, patch
 import pytest
 
 from src.tasks.annotation import scene_workflow
-from src.tasks.ball_detection.generate_dataset.frame_store.publishing.snapshot import (
-    load_snapshot,
+from src.tasks.ball_detection.data.datasets.reader import BallDataset
+from src.tasks.ball_detection.generate_dataset.publishing.publisher import (
+    published_web,
 )
 from src.tasks.base.annotation.artifacts import read_document
 from src.tasks.base.annotation.contracts import ArtifactRef, PublicationReceipt
@@ -22,6 +23,7 @@ from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
 from src.tennis_scene.match_layout import MatchLayout
 from src.tennis_scene.pipeline.orchestration.orchestrator import TennisSceneOrchestrator
 from src.tennis_scene.pipeline.provenance import source_identity
+from src.tennis_scene.pipeline.recipes.standard import standard_definition
 from src.utils.configuration import PathRole
 from src.utils.paths import PROJECT_ROOT
 from tests.support.module_process import isolated_module_command
@@ -29,6 +31,18 @@ from tests.support.tennis_scene.direct_workflow import (
     complete_annotations,
     direct_fixture,
 )
+
+
+def test_direct_pipeline_selects_the_saved_observations_in_camera_order(tmp_path: Path) -> None:
+    fixture = direct_fixture(tmp_path, publish=False)
+    nodes = standard_definition(fixture.config, fixture.fixed.source, code_identity="test")
+    inputs = [
+        (node.name, node.settings) for node in nodes if node.name.startswith("ball_detection/")
+    ]
+    assert inputs == [
+        (f"ball_detection/{camera}", {"input": "saved_video_ball_annotation"})
+        for camera in fixture.config.camera_ids
+    ]
 
 
 @pytest.mark.parametrize("publish", [False, True])
@@ -107,10 +121,9 @@ def test_optional_publication_and_receipt_interruption_resume_only_publication(
         assert status["annotation"]["status"] == status["scene"]["status"] == "complete"
         assert status["dataset"]["status"] == "failed"
         assert not (workflow.directory / "publication.json").exists()
-        assert (
-            fixture.layout.repository
-            / "data/ball_detection/tiny-active/frames/snapshot.json"
-        ).exists()
+        committed = BallDataset(fixture.layout.repository / "data/ball_detection/web", "web")
+        assert len(committed.clips) == 3
+        shards = [(committed.root / clip.shard).stat().st_ino for clip in committed.clips]
     else:
         orchestrator.run(**args)
         assert orchestrator.last_receipt["dataset"]["status"] == "not_requested"
@@ -178,8 +191,10 @@ def test_optional_publication_and_receipt_interruption_resume_only_publication(
     if publish:
         receipt = ArtifactRef.model_validate(status["dataset"]["receipt"])
         publication = read_document(fixture.layout, receipt, PublicationReceipt)
-        _, store = load_snapshot(fixture.layout, publication.snapshot)
-        assert len(store.clips) == 3 and len(store) == 12
+        dataset = published_web(fixture.layout, publication.snapshot)
+        assert dataset.digest == committed.digest
+        assert [(dataset.root / clip.shard).stat().st_ino for clip in dataset.clips] == shards
+        assert len(dataset.clips) == 3 and sum(c.frame_count for c in dataset.clips) == 12
         assert json.loads(completion.read_text()) == saved
         completion.write_text(original_completion)
         orchestrator.run(**args)
@@ -188,7 +203,7 @@ def test_optional_publication_and_receipt_interruption_resume_only_publication(
         )
     else:
         assert not (
-            fixture.layout.repository / "data/ball_detection/tiny-active"
+            fixture.layout.repository / "data/ball_detection/web"
         ).exists()
     forbidden.assert_not_called()
     for ref, payload in before.items():

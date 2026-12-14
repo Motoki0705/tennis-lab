@@ -7,12 +7,45 @@ from io import StringIO
 
 from src.tennis_scene.analytics.db.statistics import (
     INPUT_TABLES,
+    PRACTICAL_STATISTICS_VERSION,
+    _fingerprint,
     annotated_sequence_generation,
+    positioning_input_sha256,
 )
 from src.tennis_scene.analytics.export import write_json
 from src.tennis_scene.analytics.input_policy import InputPolicy
 from src.tennis_scene.analytics.metrics import ANNOTATED_SEQUENCE, METRIC_DEFINITIONS
 from src.tennis_scene.analytics.statistics_attribution import Tables
+
+
+def test_only_best_generation_depends_on_estimation_support() -> None:
+    strict = InputPolicy.for_mode("gt")
+    best = InputPolicy.for_mode("gt", best_estimate=True)
+    tables: Tables = {table: [] for table in INPUT_TABLES}
+    quality: dict[str, object] = {"contact_x_side": 1}
+    tables["shot_geometry_features"].append({"quality_json": quality})
+
+    def pins() -> tuple[str, str, str]:
+        return (
+            _fingerprint(tables, strict, version=PRACTICAL_STATISTICS_VERSION),
+            positioning_input_sha256(tables, best),
+            _fingerprint(tables, best, version=PRACTICAL_STATISTICS_VERSION),
+        )
+
+    old = pins()
+    quality["estimation_support"] = {"contact": {"frame": 10}}
+    refreshed = pins()
+    assert refreshed[:2] == old[:2] and refreshed[2] != old[2]
+    assert "estimation_support" in quality
+    metadata: dict[str, object] = {"inactive_ball_intervals": []}
+    tables["clips"].append({"metadata_json": metadata})
+    before_bounces = pins()
+    metadata["adopted_bounce_positions"] = {"b": {"frame": 31, "xyz_m": [1.2, -4.0, 0.2]}}
+    with_bounces = pins()
+    assert with_bounces[:2] == before_bounces[:2] and with_bounces[2] != before_bounces[2]
+    assert "adopted_bounce_positions" in metadata
+    quality["contact_x_side"] = -1
+    assert all(a != b for a, b in zip(pins(), with_bounces, strict=True))
 
 
 def test_sequence_generation_hashes_large_inputs_in_bounded_memory() -> None:

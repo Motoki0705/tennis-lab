@@ -25,10 +25,10 @@ import {
   isAnalysisStroke,
   OUTCOME_DEPENDENT_CONFIRMATION,
   OUTCOME_DEPENDENT_EXCLUSIONS,
-  SHOT_ERRORS,
+  SHOT_MISSES,
   ZONE_RANGE,
   type ShotConditionParts,
-  type ShotError,
+  type ShotMiss,
 } from "@/lib/contract/shot-analysis";
 import type { ServeMetricSpec } from "@/lib/contract/serve-analysis";
 import type {
@@ -194,12 +194,12 @@ export function population(shot: ContactFacts, subject: MetricSubject, { stroke,
 
 /** The results each rate counts as its error; every other counted result is in. */
 export const SHOT_RATE_ERRORS = {
-  "shot.miss_rate": SHOT_ERRORS,
+  "shot.miss_rate": SHOT_MISSES,
   "shot.net_error_rate": ["net_error"],
   "shot.out_long_rate": ["out_long"],
   "shot.out_wide_rate": ["out_wide"],
   "shot.out_both_rate": ["out_both"],
-} as const satisfies Partial<Record<ShotAnalysisMetricId, readonly ShotError[]>>;
+} as const satisfies Partial<Record<ShotAnalysisMetricId, readonly ShotMiss[]>>;
 
 export type ShotRateId = keyof typeof SHOT_RATE_ERRORS;
 export type ShotMeanId = Exclude<ShotAnalysisMetricId, ShotRateId>;

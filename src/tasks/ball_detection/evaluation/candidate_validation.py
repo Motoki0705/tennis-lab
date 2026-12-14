@@ -91,7 +91,8 @@ class ValidationCandidateRecall:
         observed = _tensor(reference, "observed", (b, t), torch.bool)
         ids = _tensor(reference, "frame_id", (b, t), torch.int64)
         starts = _tensor(reference, "window_start", (b,), torch.int64)
-        scale = _tensor(reference, "source_scale", (b,), torch.float32)
+        scale = torch.stack([_tensor(reference, key, (b,), torch.float32)
+                             for key in ("source_scale", "source_scale_y")], dim=-1)
         sizes = _tensor(batch, "original_size", (b, 2)).float()
         sources = _strings(batch, "source", b)
         namespaces = _strings(reference, "namespace", b)
@@ -100,10 +101,8 @@ class ValidationCandidateRecall:
                 or not torch.isfinite(sizes).all() or (sizes <= 1).any()
                 or (ids < 0).any() or (starts < 0).any()):
             raise ValueError("Validation source scale, image sizes and frame identities must be valid")
-        # Store resize uses one width-ratio scale for both axes, not endpoint
-        # ratios. This is the same source-pixel mapping as evidence inference.
-        candidate_xy = (candidates.coords * ((sizes - 1) / scale[:, None])[:, None, None]).numpy()
-        target_xy = (xy / scale[:, None, None]).numpy()
+        candidate_xy = (candidates.coords * ((sizes - 1) / scale)[:, None, None]).numpy()
+        target_xy = (xy / scale[:, None]).numpy()
         scores, valid = candidates.scores.numpy(), candidates.valid.numpy()
         for i in range(b):
             for j in range(t):

@@ -7,6 +7,7 @@ import cv2
 import numpy as np
 from numpy.typing import NDArray
 
+from .images import check_timeline, verify_clip
 from .selection import load_campaign
 from .storage import clip_root, digest, write_json
 
@@ -31,24 +32,27 @@ def prepare(campaign: Path, index: int, directory: Path) -> dict[str, Any]:
     root = clip_root(campaign, index)
     with np.load(root / "tracks.npz", allow_pickle=False) as data:
         raw = {name: data[name] for name in data.files}
-    clip = store.clips[index]
+    clip = store.read_clip(plan["clips"][index]["clip_id"])
+    verify_clip(clip, plan["clips"][index])
+    check_timeline(raw, clip)
+    image_width, image_height = clip.metadata.image_size
     observed = raw["detection_rows"] >= 0
     directory.mkdir(parents=True, exist_ok=True)
     sheets = []
     width = 480
-    height = int(round(clip.height * width / clip.width))
+    height = int(round(image_height * width / image_width))
     # Every frame is shown. A frame label and raw ID label are never implicit.
-    for start in range(0, clip.frame_count, 20):
-        stop = min(start + 20, clip.frame_count)
+    for start in range(0, len(clip), 20):
+        stop = min(start + 20, len(clip))
         sheet: NDArray[np.uint8] = np.full(
             (4 * (height + 26), 5 * width, 3), 28, np.uint8
         )
         for frame in range(start, stop):
-            original = store.read_bgr(store.row_of(clip, frame))
+            original = clip[frame].image.read_bgr()
             image = cv2.resize(original, (width, height))
             for at in np.flatnonzero(observed[:, frame]):
                 t = int(raw["track_ids"][at])
-                box = raw["boxes"][at, frame] * (width / clip.width)
+                box = raw["boxes"][at, frame] * (width / image_width)
                 a, b, c, d = np.rint(box).astype(int)
                 cv2.rectangle(image, (a, b), (c, d), _color(t), 2)
                 cv2.putText(
@@ -85,10 +89,10 @@ def prepare(campaign: Path, index: int, directory: Path) -> dict[str, Any]:
         ]
         sheet = np.full((4 * 226, 5 * 160, 3), 28, np.uint8)
         for slot, frame in enumerate(selected):
-            image = store.read_bgr(store.row_of(clip, int(frame)))
+            image = clip[int(frame)].image.read_bgr()
             x1, y1, x2, y2 = raw["boxes"][at, frame]
-            x1, x2 = np.clip([int(np.floor(x1)), int(np.ceil(x2))], 0, clip.width)
-            y1, y2 = np.clip([int(np.floor(y1)), int(np.ceil(y2))], 0, clip.height)
+            x1, x2 = np.clip([int(np.floor(x1)), int(np.ceil(x2))], 0, image_width)
+            y1, y2 = np.clip([int(np.floor(y1)), int(np.ceil(y2))], 0, image_height)
             if x2 > x1 and y2 > y1:
                 crop = cv2.resize(image[y1:y2, x1:x2], (160, 200))
                 r, c = divmod(slot, 5)

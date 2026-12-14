@@ -105,7 +105,7 @@ def test_uses_source_pts_on_vfr_clip_and_rejects_tampering() -> None:
             time_base=Fraction(1, 1000),
             youtube_id="video-origin",
             ball_sha256="a" * 64,
-            store_record=SimpleNamespace(split="test"),
+            split="test",
             manifest=SimpleNamespace(
                 nominal_fps="25",
                 time_base="1/1000",

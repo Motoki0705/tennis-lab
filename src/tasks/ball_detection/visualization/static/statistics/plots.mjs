@@ -5,6 +5,8 @@ export const KINDS=[
   {key:'observed',label:'実測',color:PALETTE.blue},
   {key:'interpolated',label:'補間',color:'#59a7b2'},
   {key:'occlusion_estimated',label:'遮蔽推定',color:PALETTE.amber},
+  {key:'estimated',label:'推定',color:PALETTE.teal},
+  {key:'candidate_supported',label:'候補支持',color:'#b54972'},
   {key:'unresolved',label:'位置未確定',color:PALETTE.purple},
   {key:'out_of_frame',label:'画面外',color:'#98a4b3'},
 ];
@@ -181,7 +183,7 @@ export function clipScatter(rows,{context,onClip,xKey='speed_p95',yKey='gap_p95'
   const plot=frame({title,subtitle:context,key:'clip-scatter',width:940,height:428,
     note:'1点＝1clip。速度P95と欠損長P95の関係を表示します。クリック／Enterでclip詳細へ移動。欠損区間がないclipの欠損長分布は未定義のため、散布図には置きません。'});
   const {svg,interact}=plot,box={x:91,y:109,w:750,h:244};
-  const colors={tracknet:PALETTE.blue,meiji:PALETTE.teal,chat_annotation:PALETTE.amber};
+  const colors={tracknet:PALETTE.blue,meiji:PALETTE.teal,web:PALETTE.amber};
   const valid=rows.filter(r=>finite(r[xKey])&&finite(r[yKey]));
   const xMax=niceMax(Math.max(0,...valid.map(r=>r[xKey]))*1.05),yMax=niceMax(Math.max(0,...valid.map(r=>r[yKey]))*1.08);
   const {x,y}=axes(svg,box,{xDomain:[0,xMax],yDomain:[0,yMax],xLabel:'clip内の実測球速度 P95（元画像px/秒）',yLabel:'座標欠損長 P95（frame）'});

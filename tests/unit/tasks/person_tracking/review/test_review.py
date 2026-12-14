@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import shutil
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -15,19 +14,12 @@ import pytest
 from fastapi.testclient import TestClient
 from numpy.typing import NDArray
 
-from src.tasks.ball_detection.data.store import (
-    INDEX_FILE,
-    METADATA_FILE,
-    SHARDS_DIR,
-    BallFrameStore,
-)
-from src.tasks.ball_detection.generate_dataset.frame_store.builder import build_dataset
 from src.tasks.person_tracking.review.model import ReviewSequence, runs
 from src.tasks.person_tracking.review.service import TrackingReviewService
 from src.tasks.person_tracking.review.sources import (
-    BallPoseCampaign,
     CheckedFile,
     ComponentStore,
+    PoseSource,
     VideoFrames,
 )
 from src.tasks.person_tracking.review.web import create_app
@@ -37,18 +29,19 @@ from src.tasks.player_association.evaluation.labels import (
     ClipLabels,
     LabelledPerson,
 )
+from src.tasks.player_detection.annotation.pose.images import (
+    clip_identity,
+    dataset_binding,
+)
+from src.tasks.player_detection.annotation.pose.observations import raw_directory
+from src.tasks.player_detection.annotation.pose.reader import POSE_SCHEMA
 from src.tasks.player_detection.annotation.pose.reviews import validate_and_remap
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from src.utils.checksum import dual_sha256
 from src.utils.configuration import PathResolver, RuntimePathRoots
 from src.utils.configuration.inventory import EXPECTED_RUNTIME_BOUNDARIES
-from tests.support.tasks.ball_detection.frame_sources import (
-    TRACKNET_SOURCE,
-    SourceRoots,
-    write_meiji,
-    write_tracknet,
-)
+from tests.support.tasks.player_detection.pose_images import web_images
 
 
 class SolidFrames:
@@ -115,64 +108,30 @@ def write_json(path: Path, value: dict[str, Any]) -> None:
 
 
 @pytest.fixture
-def campaign_fixture(tmp_path: Path) -> tuple[BallPoseCampaign, Path, Path]:
+def campaign_fixture(tmp_path: Path) -> tuple[PoseSource, Path, Path]:
     """Only unit-test fixture data; never used as screenshot/review evidence."""
-    roots = SourceRoots(tmp_path)
-    write_tracknet(roots.data / "tennis/tracknet")
-    original = build_dataset(roots.config({"tracknet": TRACKNET_SOURCE}))
-    campaign, dataset = tmp_path / "outputs/campaign", tmp_path / "data/poses"
-    snapshot = campaign / "snapshot"
-    shutil.copytree(original, snapshot)
-    store = BallFrameStore(snapshot)
-    plans = [
-        {
-            "index": clip.index,
-            "clip_id": clip.clip_id,
-            "frame_count": clip.frame_count,
-            "width": clip.width,
-            "height": clip.height,
-        }
-        for clip in store.clips
-    ]
-    config = {
-        "store": str(snapshot),
-        "store_hashes": {
-            name: dual_sha256(snapshot / name) for name in (METADATA_FILE, INDEX_FILE)
-        },
-    }
-    write_json(campaign / "config.json", config)
-    write_json(
-        campaign / "plan.json",
-        {"schema": "ball_store_player_pose_plan.v1", "clips": plans},
-    )
-    write_json(
-        campaign / "identity.json",
-        {
-            "config_sha256": dual_sha256(campaign / "config.json"),
-            "plan_sha256": dual_sha256(campaign / "plan.json"),
-        },
-    )
-    clip = store.clips[0]
-    raw_root = campaign / "clips/clip-00000"
+    images = web_images(tmp_path / "data/ball_detection/web")
+    dataset = tmp_path / "data/player_detection/poses-web"
+    clip = images.read_clip(images.clips[0].clip_id)
+    raw_root = raw_directory(dataset, clip.metadata.clip_id)
     raw_root.mkdir(parents=True)
     observations = np.array(
         [[True, True, False, False], [False, False, False, True]], bool
     )
     raw = {
-        "frame_index": store.frames["frame_index"][:4],
-        "pts": store.frames["pts"][:4],
+        "frame_index": np.arange(4, dtype=np.int32),
+        "pts": np.arange(4, dtype=np.int64),
         "track_ids": np.array([3, 8], np.int64),
         "detection_rows": np.array([[0, 1, -1, -1], [-1, -1, -1, 2]], np.int64),
         "boxes": np.tile(np.array([2, 2, 15, 20], np.float32), (2, 4, 1)),
-        "keypoints": np.zeros((2, 4, 17, 3), np.float32),
     }
     raw["boxes"][~observations] = 0
     np.savez(raw_root / "tracks.npz", **raw)
     write_json(
         raw_root / "input.json",
         {
-            "clip_id": clip.clip_id,
-            "shard_sha256": dual_sha256(snapshot / SHARDS_DIR / "clip-00000.bin"),
+            "clip_id": clip.metadata.clip_id,
+            "shard_sha256": clip.shard_sha256,
         },
     )
     raw_hash = dual_sha256(raw_root / "tracks.npz")
@@ -180,8 +139,9 @@ def campaign_fixture(tmp_path: Path) -> tuple[BallPoseCampaign, Path, Path]:
         raw_root / "generation.json",
         {
             "status": "complete",
-            "clip_id": clip.clip_id,
+            "clip_id": clip.metadata.clip_id,
             "frame_count": 4,
+            "raw_tracks": 2,
             "tracking_profile": {"method": "strongsort_pp_pose"},
             "source_track_ids": [[3], [8]],
             "link_candidates": [],
@@ -192,7 +152,7 @@ def campaign_fixture(tmp_path: Path) -> tuple[BallPoseCampaign, Path, Path]:
         },
     )
     review = {
-        "clip_id": clip.clip_id,
+        "clip_id": clip.metadata.clip_id,
         "raw_tracks_sha256": raw_hash,
         "status": "approved",
         "reviewed_sheets": ["frames-000000-000004.jpg"],
@@ -213,18 +173,29 @@ def campaign_fixture(tmp_path: Path) -> tuple[BallPoseCampaign, Path, Path]:
     remapped = validate_and_remap(
         raw,
         review,
-        clip_id=clip.clip_id,
+        clip_id=clip.metadata.clip_id,
         raw_hash=raw_hash,
         required_sheets=review["reviewed_sheets"],
     )
-    dataset.mkdir(parents=True)
+    remapped["keypoints"] = np.zeros((4, 1, 17, 3), np.float32)
+    remapped["keypoints"][remapped["observed"]] = [7, 19, 0.75]
     np.savez(dataset / "clip.npz", **remapped)
     write_json(dataset / "review.json", review)
     entries = [
-        {"clip_id": item.clip_id, "pose_status": "pending"} for item in store.clips
+        {
+            **clip_identity(images.read_clip(item.clip_id)),
+            "pose_status": "tracking_pending",
+        }
+        for item in images.clips
     ]
+    sheet = raw_root / "evidence/frames-000000-000004.jpg"
+    sheet.parent.mkdir()
+    sheet.write_bytes(b"fixture sheet")
     entries[0].update(
+        review_sheets={sheet.name: dual_sha256(sheet)},
         pose_status="approved",
+        raw_kind="boxes",
+        generation_sha256=dual_sha256(raw_root / "generation.json"),
         file="clip.npz",
         sha256=dual_sha256(dataset / "clip.npz"),
         review_file="review.json",
@@ -234,16 +205,13 @@ def campaign_fixture(tmp_path: Path) -> tuple[BallPoseCampaign, Path, Path]:
     write_json(
         dataset / "manifest.json",
         {
-            "schema": "ball_detection_player_poses.v1",
-            "campaign": str(campaign),
-            "ball_store": {
-                "directory": str(snapshot),
-                "hashes": config["store_hashes"],
-            },
+            "schema": POSE_SCHEMA,
+            "ball_dataset": dataset_binding(images),
+            "coordinate_system": "stored_jpeg_pixels",
             "clips": entries,
         },
     )
-    return BallPoseCampaign(campaign, dataset, resolver(tmp_path)), campaign, dataset
+    return PoseSource(dataset, resolver(tmp_path)), raw_root, dataset
 
 
 def test_missing_frame_has_no_box_crop_or_id_assignment() -> None:
@@ -306,10 +274,10 @@ def test_run_intervals_preserve_single_frame_gaps_and_empty_masks() -> None:
 
 
 def test_campaign_uses_snapshot_and_preserves_the_reviewed_raw_fragments(
-    campaign_fixture: tuple[BallPoseCampaign, Path, Path],
+    campaign_fixture: tuple[PoseSource, Path, Path],
 ) -> None:
     source, _, _ = campaign_fixture
-    sequence = source.load("ball:0")
+    sequence = source.load("pose:chat_annotation+video__a")
     assert source.catalog()["available"] == 1 and source.catalog()["clips"] == 3
     assert (
         sequence.summary()["observations"]
@@ -319,26 +287,52 @@ def test_campaign_uses_snapshot_and_preserves_the_reviewed_raw_fragments(
     assert [item["track_id"] for item in sequence.summary()["tracks"]] == [3, 8]
     assert sequence.frame_info(2)["tracks"][0]["box"] is None
     assert sequence.images.read(3).shape == (48, 64, 3)
+    track = sequence.frame_info(3)["tracks"][1]
+    assert track["raw_keypoints"] is None
+    assert track["adopted_pose"]["player_id"] == "player_1"
+    assert track["adopted_pose"]["keypoints"][0] == [7, 19, 0.75]
+    assert sequence.frame_info(2)["tracks"][1]["adopted_pose"] is None
+    assert sequence.metadata["raw_kind"] == "boxes"
     with pytest.raises(ValueError, match="未生成"):
-        source.load("ball:1")
+        source.load("pose:chat_annotation+video__b")
+
+
+def test_pose_dataset_http_separates_raw_boxes_and_approved_joints(
+    campaign_fixture: tuple[PoseSource, Path, Path], tmp_path: Path
+) -> None:
+    _, root, dataset = campaign_fixture
+    web_images(tmp_path / "data/ball_detection/web", ("extra",), append=True)
+    service = TrackingReviewService(
+        resolver=resolver(tmp_path), pose_datasets=(dataset,)
+    )
+    client = TestClient(create_app(service))
+    group = client.get("/api/catalog").json()["groups"][0]
+    key = next(r["key"] for r in group["records"] if r["available"])
+    endpoint = f"/api/sequences/{key}/frames/1"
+    track = client.get(endpoint).json()["tracks"][0]
+    assert track["box"] == [2, 2, 15, 20] and track["raw_keypoints"] is None
+    assert track["adopted_pose"]["keypoints"][0] == [7, 19, 0.75]
+    assert client.get(endpoint + "/image").headers["content-type"] == "image/jpeg"
+    (root / "tracks.npz").write_bytes(b"replaced")
+    assert client.get(endpoint).status_code == 409
 
 
 def test_changed_rgb_shard_is_rejected_after_load(
-    campaign_fixture: tuple[BallPoseCampaign, Path, Path],
+    campaign_fixture: tuple[PoseSource, Path, Path],
 ) -> None:
-    source, campaign, _ = campaign_fixture
-    sequence = source.load("ball:0")
-    path = campaign / "snapshot" / SHARDS_DIR / "clip-00000.bin"
+    source, _, _ = campaign_fixture
+    sequence = source.load("pose:chat_annotation+video__a")
+    path = source.reader.dataset.read_clip("chat_annotation/video__a")[0].image.path
     path.write_bytes(path.read_bytes() + b"changed")
     with pytest.raises(ValueError, match="changed"):
         sequence.images.read(1)
 
 
 def test_raw_pts_cannot_be_rebound_by_rehashing_the_archive(
-    campaign_fixture: tuple[BallPoseCampaign, Path, Path],
+    campaign_fixture: tuple[PoseSource, Path, Path],
 ) -> None:
     source, campaign, _ = campaign_fixture
-    raw_path = campaign / "clips/clip-00000/tracks.npz"
+    raw_path = campaign / "tracks.npz"
     with np.load(raw_path) as archive:
         raw = {key: archive[key] for key in archive.files}
     raw["pts"][1] += 100
@@ -347,26 +341,57 @@ def test_raw_pts_cannot_be_rebound_by_rehashing_the_archive(
     generation = json.loads(generation_path.read_text())
     generation["files"]["tracks.npz"] = dual_sha256(raw_path)
     write_json(generation_path, generation)
+    manifest = source.reader.manifest
+    manifest["clips"][0]["generation_sha256"] = dual_sha256(generation_path)
+    write_json(source.reader.path, manifest)
+    source = PoseSource(
+        source.reader.directory, resolver(source.reader.directory.parents[2])
+    )
     with pytest.raises(ValueError, match="frame/PTS"):
-        source.load("ball:0")
+        source.load("pose:chat_annotation+video__a")
 
 
 def test_adopted_review_must_reference_the_exact_raw_archive(
-    campaign_fixture: tuple[BallPoseCampaign, Path, Path],
+    campaign_fixture: tuple[PoseSource, Path, Path],
 ) -> None:
-    _, campaign, dataset = campaign_fixture
+    _, _, dataset = campaign_fixture
     manifest = json.loads((dataset / "manifest.json").read_text())
     manifest["clips"][0]["raw_tracks_sha256"] = "different"
     write_json(dataset / "manifest.json", manifest)
-    source = BallPoseCampaign(campaign, dataset, resolver(campaign.parent.parent))
+    source = PoseSource(dataset, resolver(dataset.parents[2]))
     with pytest.raises(ValueError, match="different raw"):
-        source.load("ball:0")
+        source.load("pose:chat_annotation+video__a")
 
 
 @pytest.fixture
 def component_fixture(tmp_path: Path) -> tuple[ComponentStore, Path, PathResolver]:
-    write_meiji(tmp_path / "data/meiji", videos=("video_000",))
-    media = tmp_path / "data/meiji/videos/video_000/clips/clip_000/media/cam0.mp4"
+    from fractions import Fraction
+
+    import av
+
+    from src.tasks.base.annotation.media import encode_video
+
+    media = tmp_path / "data/meiji/cam0.mp4"
+    media.parent.mkdir(parents=True)
+    encode_video(
+        media,
+        width=96,
+        height=64,
+        time_base=Fraction(1, 2997003),
+        rate=Fraction(2997003, 50000),
+        frames=(
+            (
+                av.VideoFrame.from_ndarray(
+                    np.full((64, 96, 3), i * 30, np.uint8), format="rgb24"
+                ),
+                i * 50000,
+                50000,
+            )
+            for i in range(5)
+        ),
+        crf=0,
+        preset="ultrafast",
+    )
     source = {
         "clip_id": "video_000/clip_000",
         "videos": [
@@ -619,8 +644,8 @@ def test_cli_has_registered_path_boundary_and_rejects_relative_or_escaped_inputs
 
 
 def test_campaign_pair_and_unused_references_are_explicit(tmp_path: Path) -> None:
-    with pytest.raises(ValueError, match="together"):
-        TrackingReviewService(resolver=resolver(tmp_path), campaign=tmp_path)
+    with pytest.raises(ValueError):
+        TrackingReviewService(resolver=resolver(tmp_path), pose_datasets=(tmp_path,))
     with pytest.raises(ValueError, match="Supply"):
         TrackingReviewService(resolver=resolver(tmp_path))
 

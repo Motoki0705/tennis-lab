@@ -125,7 +125,6 @@
         "tests/integration/tasks/ball_detection/**",
         "tests/support/tasks/ball_detection/**",
         "tests/support/annotation_storage.py",
-        "tests/support/legacy_annotations.py",
         "src/tasks/ball_detection/**",
         "src/tasks/annotation/**",
         "src/tasks/player_detection/**",
@@ -505,7 +504,6 @@
         "tests/integration/tasks/player_detection/**",
         "tests/support/tasks/player_detection/**",
         "tests/support/annotation_storage.py",
-        "tests/support/legacy_annotations.py",
         "tests/support/tasks/ball_detection/**"
       ],
       "reason": "Player store migration, atomic annotation/pose publication, upstream DINO loss and qualitative training require domain and annotation dependencies; no new upstream/GPU provisioning is introduced (#1544).",

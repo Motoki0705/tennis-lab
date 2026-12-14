@@ -66,7 +66,7 @@ class VideoRevisionStore:
             if row is not None:
                 return self.current()[0]
             payload = VideoBallAnnotation(
-                schema_version="video_ball_annotation.v3",
+
                 coordinate_system="native_pixels_top_left_endpoint",
                 source=self.expected.source,
                 target=self.expected.target,

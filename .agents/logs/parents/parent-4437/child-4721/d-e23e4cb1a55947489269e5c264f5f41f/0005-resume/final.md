@@ -1,0 +1,5 @@
+Web 470クリップの1080p原資料を `E/archive/ball_detection/web-1080p/` に保存し、全234,060フレームの SHA-256・JPEG 読み込みを確認しました。[検証記録](https://github.com/Motoki0705/tennis-lab/issues/4721#issuecomment-7670455953)
+
+承認済みのローカル削除、容量実測、3 dataset の全件検証、台帳再登録、回帰テストを独立ジョブで開始しました。Drive のゴミ箱移動は結果確認後に実施します。PR #4730 の HEAD は変更していません。
+
+PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"local","job_ids":["20261213T102852Z_c58ccb0eb5c4_i4721-retire-local-1ba8c0183"]},"pr":4730,"head":"1ba8c01836b44bc027257e25ae06315277780868","verification":[{"status":"passed","summary":"PRとmainのCI失敗209件が一致し、PR固有の失敗0件"},{"status":"passed","summary":"1080p原資料470クリップ・234060フレームのSHA-256とJPEGデコードに合格。timer復元済み"},{"status":"passed","summary":"承認済み37066ファイルの範囲、ハードリンク共有先、現行6資産の台帳、Web回収資料502件のMD5を確認"},{"status":"not_run","summary":"ローカル削除と削除後検証のジョブ結果待ち。Driveのゴミ箱移動は後続工程"}]}

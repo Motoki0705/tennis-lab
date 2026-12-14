@@ -15,7 +15,7 @@ const output=process.env.SCREENSHOT_DIR||'/tmp/ball-statistics-charts';fs.mkdirS
  try{
   const page=await browser.newPage({viewport:{width:1540,height:1100},deviceScaleFactor:2,acceptDownloads:true});
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
-  const dataset='pose-approved/ball-mix-v2-player-pose-v1',scene=`${dataset}::${clip.clip.clip_id}`;
+  const dataset='pose-approved/poses-web',scene=`${dataset}::${clip.clip.clip_id}`;
   await page.route('http://statistics-charts.test/**',async route=>{
    const u=new URL(route.request().url());
    if(u.pathname==='/api/catalog')return route.fulfill({json:{task:'ball_detection',title:'Ball Detection',mode:'review',cuda_available:false,play_intervals_available:false,statistics_ui:'/statistics-static/panel.mjs',datasets:[{id:dataset,label:'Pose承認済み',available:true,count:report.clip_count,mode:'temporal'}],checkpoints:[],warnings:[]}});
@@ -34,7 +34,7 @@ const output=process.env.SCREENSHOT_DIR||'/tmp/ball-statistics-charts';fs.mkdirS
   await page.locator('[data-id="run"]').click();
   await page.waitForFunction(()=>document.querySelectorAll('.statistics-chart-grid svg').length===6);
   const card=key=>page.locator(`[data-chart="${key}"]`);
-  const values=await card('composition').locator('rect[data-kind]').evaluateAll(elements=>elements.slice(0,5).map(el=>({value:Number(el.dataset.value),n:Number(el.dataset.denominator)})));
+  const values=await card('composition').locator('rect[data-kind]').evaluateAll(elements=>elements.slice(0,7).map(el=>({value:Number(el.dataset.value),n:Number(el.dataset.denominator)})));
   assert.equal(values.reduce((sum,r)=>sum+r.value,0),values[0].n,'stacked categories are exhaustive instances');
   assert.ok(!await card('composition').textContent().then(t=>t.includes('未確認・球注釈なしのフレームは含みません')));
   await page.selectOption('select[aria-label="分布の指標"]','gap');

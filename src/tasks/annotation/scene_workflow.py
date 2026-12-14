@@ -18,11 +18,11 @@ from src.tasks.ball_detection.annotation.video.agent.contracts import (
     VideoCompletion,
 )
 from src.tasks.ball_detection.annotation.video.agent.store import VideoRevisionStore
-from src.tasks.ball_detection.generate_dataset.frame_store.publishing.contracts import (
+from src.tasks.ball_detection.generate_dataset.publishing.contracts import (
     SavedVideoAnnotation,
     VideoPublishRequest,
 )
-from src.tasks.ball_detection.generate_dataset.frame_store.publishing.publisher import (
+from src.tasks.ball_detection.generate_dataset.publishing.publisher import (
     BallPublisher,
 )
 from src.tasks.base.annotation.artifacts import (
@@ -220,7 +220,9 @@ class SceneAnnotationWorkflow:
             paths[annotation.source.camera_id] = verify_reference(
                 self.layout, completion.annotation
             )
-        return paths, expected
+        if paths.keys() != expected.keys():
+            raise ValueError("Saved annotations do not cover the registered cameras")
+        return {camera: paths[camera] for camera in expected}, expected
 
     def publish(self) -> ArtifactRef | None:
         completed = self.saved()

@@ -1,4 +1,4 @@
-"""Validated v3 reads and immutable writes through the common artifact store."""
+"""Validated annotation reads and immutable writes through the common artifact store."""
 
 from __future__ import annotations
 
@@ -33,7 +33,7 @@ def read_annotation(
     expected_input: VideoAnnotationInput | None = None,
     require_complete: bool = False,
 ) -> VideoBallAnnotation:
-    """Read only explicit v3. Pass pinned expected_input when attaching downstream."""
+    """Pass pinned expected_input when attaching downstream."""
     return _validated(path.read_bytes(), expected_input, require_complete)
 
 
@@ -48,7 +48,7 @@ def write_annotation(
     """Write a new immutable revision; an identical retry reuses the artifact.
 
     Partial annotations are valid snapshots. A correction needs a new path;
-    neither old v2 files nor previous v3 revisions are overwritten.
+    existing revisions are immutable.
     """
     validated = _validated(
         annotation.canonical_bytes(), expected_input, require_complete

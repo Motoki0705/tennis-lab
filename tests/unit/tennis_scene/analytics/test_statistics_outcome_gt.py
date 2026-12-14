@@ -7,11 +7,12 @@ from typing import Any
 import pytest
 
 from src.tennis_scene.analytics.comparison.report import compare_cells, index_cells
+from src.tennis_scene.analytics.input_policy import InputPolicy
 from src.tennis_scene.analytics.metrics import MetricRecord
 from src.tennis_scene.analytics.outcome_gt.vocabulary import (
     GT_SOURCE_KINDS,
 )
-from src.tennis_scene.analytics.statistics import Cell
+from src.tennis_scene.analytics.statistics import Cell, aggregate_statistics
 from src.tennis_scene.analytics.statistics_attribution import Row
 from src.tennis_scene.analytics.statistics_line_calls import compare_geometry_line_calls
 from src.tennis_scene.analytics.statistics_outcome_gt import (
@@ -721,6 +722,21 @@ def test_geometry_first_serve_holds_when_second_opportunity_is_confirmed() -> No
     assert practical is not None and first_in.denominator == practical.denominator == 0
 
     geometry = fixture.tables["shot_geometry_features"][0]
+    geometry.update(landing_result="uncertain", bins_json={"landing_lane": "center"})
+    geometry["quality_json"]["line_call_nominal"] = "in"
+    _, best = aggregate_statistics(
+        fixture.tables, generation="best",
+        input_policy=InputPolicy.for_mode("gt", best_estimate=True, geometry_line_call_reference=True),
+    )
+    for metric, filters in (("serve.first_in_rate", {}), ("serve.first_point_win_rate", {}),
+                            ("conditional.landing_out_rate", {"bins": {"landing_lane": "center"}})):
+        held = _cell(best, metric, "A", **filters)
+        assert next(item for item in best if item.record is held).unknown_by_reason.get(
+            "geometry_first_serve_conflicts_with_confirmed_second"
+        ) == 1
+        assert any(item["field"] == "geometry_line_call" and item["value"] == "in"
+                   for item in held.filters["confirmation_evidence"]["estimated_inputs"])
+    del geometry["quality_json"]["line_call_nominal"]
     geometry["landing_source_kind"] = "estimated"
     for result, expected in (("in", None), ("out_long", 0.0)):
         geometry["landing_result"] = result

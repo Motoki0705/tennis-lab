@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import csv
 import hashlib
 import io
@@ -20,6 +19,7 @@ from src.tasks.ball_detection.data.datasets.contracts import (
     MeijiClip,
     MeijiClipInfo,
     MeijiFrame,
+    Split,
     TrackNetClip,
     TrackNetFrame,
     WebClip,
@@ -27,9 +27,9 @@ from src.tasks.ball_detection.data.datasets.contracts import (
     clip_paths,
 )
 from src.tasks.ball_detection.data.datasets.events import ClipEvents
-from src.tasks.ball_detection.data.datasets.migration.__main__ import _compare
 from src.tasks.ball_detection.data.datasets.reader import BallDataset, decode_bgr
 from src.tasks.ball_detection.data.datasets.writer import dataset_writer
+from tests.support.tasks.ball_detection.meiji import match_events
 
 _DIGEST = "a" * 64
 _SIZE = (13, 7)
@@ -338,76 +338,7 @@ def meiji_4cam_root(tmp_path: Path) -> Path:
             ],
         }
     )
-    events = ClipEvents.model_validate(
-        {
-            "clip_id": clip,
-            "created_by": "reviewer",
-            "fps": 30.0,
-            "num_frames": 2,
-            "media_sha256": cameras,
-            "player_hint_camera": "cam0",
-            "notes": "",
-            "unlabelable": [],
-            "events": [
-                {
-                    "id": "e1",
-                    "frame": 0,
-                    "kind": "bounce",
-                    "subtype": "bounce",
-                    "frame_uncertainty": 0,
-                    "status": "certain",
-                    "cameras": camera_ids,
-                    "evidence": "Bounce at 0.",
-                    "source_event_id": "e1",
-                    "review_source": "visual",
-                    "old_kind": "bounce",
-                    "old_subtype": None,
-                    "old_in_point": True,
-                }
-            ],
-            "excluded_events": [
-                {
-                    "id": "e2",
-                    "frame": 0,
-                    "reason": "Other court.",
-                    "source_event_id": "e2",
-                    "old_kind": "shot",
-                    "old_subtype": None,
-                },
-                {
-                    "id": "e3",
-                    "frame": 1,
-                    "reason": "No cameras confirmed.",
-                    "source_event_id": "e3",
-                    "old_kind": "shot",
-                    "old_subtype": None,
-                    "cameras_checked": [],
-                },
-            ],
-            "point_outcome": {
-                "created_by": "reviewer",
-                "terminal_cause": "unknown",
-                "serve_attempts": [],
-                "serve_observations": [],
-                "protocol": "review",
-                "point_key": "p1",
-                "match_point_key": "p1",
-                "cause_detail": None,
-                "undetermined_reason": "Insufficient evidence",
-                "deciding_contact_event_id": None,
-                "deciding_contact_side": None,
-                "winner_side": 1,
-                "winner_team": "A",
-                "terminal_event_id": None,
-                "terminal_frame": None,
-                "terminal_time_s": None,
-                "confidence": "low",
-                "rationale": "",
-                "evidence": {"cameras": [], "frames": []},
-                "winner_consistency": "consistent",
-            },
-        }
-    )
+    events = ClipEvents.model_validate(match_events(clip, 30.0, cameras))
     row = MeijiFrame(
         frame_index=0,
         pts=1001,
@@ -567,7 +498,7 @@ def meiji_3cam_root(meiji_4cam_root: Path, tmp_path: Path) -> Path:
         }
     )
     root = tmp_path / "3cam"
-    records = []
+    records: list[tuple[MeijiClip, Split]] = []
     with dataset_writer(root, "meiji") as writer:
         for original in example.clips[:3]:
             assert isinstance(original, MeijiClip)
@@ -884,23 +815,116 @@ def test_jpeg_accepts_progressive_scans_and_embedded_thumbnail() -> None:
     assert np.array_equal(decode_bgr(jpg[:2] + app + jpg[2:], _SIZE), _pixels(31))
 
 
-@pytest.mark.parametrize("via_symlink", [False, True])
-def test_compare_rejects_report_inside_dataset(
-    web_root: Path, tmp_path: Path, via_symlink: bool
+def test_4cam_selection_uses_sync_split_and_excludes_offscreen_reports(
+    meiji_4cam_root: Path,
 ) -> None:
-    report_root = web_root
-    if via_symlink:
-        report_root = tmp_path / "alias"
-        report_root.symlink_to(web_root, target_is_directory=True)
-    report = report_root / "comparison.json"
-    with pytest.raises(ValueError, match="--report must be outside the input dataset"):
-        _compare(
-            argparse.Namespace(
-                container=web_root.parent,
-                dataset="web",
-                report=report,
-                receipt=tmp_path / "missing-receipt",
-            )
-        )
-    assert not report.exists()
-    BallDataset(web_root, "web")
+    from src.tasks.ball_detection.data.selection import (
+        DatasetSpec,
+        Selection,
+        TrainingInputs,
+    )
+    from src.tasks.ball_detection.data.teacher import teacher
+
+    spec = DatasetSpec(name="meiji", root=meiji_4cam_root.name, recording_kinds=["4cam"],
+                       recording_ids=["match_007"])
+    inputs = TrainingInputs(Selection(datasets=[spec], teacher="observed_only", source_weights=None),
+                            meiji_4cam_root.parent.joinpath)
+    assert [c.split for c in inputs.clips.values()] == ["test"]*4
+    for key, selected in inputs.clips.items():
+        assert selected.endpoints
+        sample = inputs.read_clip(key)[0]
+        result = teacher(sample, entry="temporal", policy=inputs.selection.teacher, endpoints=selected.endpoints)
+        assert result.heatmap == "masked" and result.heatmap_weight == result.position_weight == 0
+
+
+def test_4cam_endpoints_produce_positive_heatmaps_and_round_trip(meiji_4cam_root: Path) -> None:
+    from hydra import compose, initialize_config_dir
+
+    from src.tasks.ball_detection.data.augmentation.spatial import (
+        BallDetectionAugmentation,
+    )
+    from src.tasks.ball_detection.data.datamodule import BallDataModule
+    from src.tasks.ball_detection.visualization.preview.dataset import PreviewDataset
+    from src.utils.paths import PROJECT_ROOT
+    from tests.support.tasks.ball_detection.training_data import training_config
+
+    root = meiji_4cam_root
+    clip = BallDataset(root, "meiji").clips[0]
+    path = root / clip.annotation
+    rows = [json.loads(line) for line in path.read_bytes().splitlines()]
+    points = [(12.0, 6.0), (11.875, 5.9375)]
+    for row, (x, y) in zip(rows, points, strict=True):
+        row["point"].update(kind="observed", reported_visibility="visible",
+                            xy_image=[x, y], xy_native=[2 * x, 2 * y])
+    _rewrite_jsonl(root, path, rows)
+    cfg = training_config(root.parent, names=("meiji",))
+    cfg.data.datasets[0].root = root.name
+    cfg.data.image_size = [4, 8]
+    cfg.data.heatmap_size = [4, 8]
+    cfg.data.sigma_ratio = 0.2
+    module = BallDataModule(cfg)
+    sample = module.create_dataset("test", augmentation=None)[0]
+    assert sample["supervised"].all() and sample["visibility"][:, 0].all()
+    assert (sample["heatmaps"][:, -1, -1] > 0.9).all()
+    np.testing.assert_allclose(sample["coords"][:, 0], points)
+    np.testing.assert_allclose(sample["candidate_reference"]["xy"], points)
+    cfg.data.augmentation.horizontal_flip.enabled = True
+    cfg.data.augmentation.horizontal_flip.prob = 1.0
+    flip = BallDetectionAugmentation(cfg.data.augmentation)
+    flipped = module.create_dataset("test", augmentation=flip)[0]
+    np.testing.assert_allclose(flipped["coords"][:, 0], [(0., 6.), (0.125, 5.9375)])
+    assert (flipped["heatmaps"][:, -1, 0] > 0.9).all()
+
+    with initialize_config_dir(
+        config_dir=str(PROJECT_ROOT / "src/tasks/ball_detection/configs"), version_base="1.3"
+    ):
+        preview = compose("preview_augmentation", overrides=[
+            f"paths.data_root={root.parent}", "preview.dataset_dir=meiji", "preview.split=test",
+            "model.num_frames=2", "data.image_size=[4,8]", "data.heatmap_size=[4,8]",
+            "data.sigma_ratio=0.2",
+        ])
+    displayed = PreviewDataset(preview, augmentation=flip)[0]
+    np.testing.assert_allclose(displayed["coords"][:, 0], [(0., 6.), (0.125, 5.9375)])
+    np.testing.assert_allclose(displayed["heatmaps"], flipped["heatmaps"])
+    reference = displayed["candidate_reference"]
+    np.testing.assert_allclose(reference["xy"], points)
+    assert reference["source_scale"].item() == reference["source_scale_y"].item() == 0.5
+
+
+def test_meiji_holdout_scores_estimates_only_in_diagnostics(meiji_3cam_root: Path) -> None:
+    from src.tasks.ball_detection.data.selection import (
+        DatasetSpec,
+        Selection,
+        TrainingInputs,
+    )
+    from src.tasks.ball_detection.evaluation.holdout_inference import FramePredictions
+    from src.tasks.ball_detection.evaluation.holdout_metrics import (
+        clip_references,
+        summarize_holdout,
+    )
+
+    root = meiji_3cam_root
+    clip = BallDataset(root, "meiji").clips[0]
+    path = root / clip.annotation
+    rows = [json.loads(line) for line in path.read_bytes().splitlines()]
+    rows[3]["point"] = dict(rows[0]["point"], kind="occlusion_estimated",
+                            reported_visibility="occluded", occluded=True)
+    rows[3]["normalized_xy"] = rows[0]["normalized_xy"]
+    _rewrite_jsonl(root, path, rows)
+    spec = DatasetSpec(name="meiji", root=root.name)
+    inputs = TrainingInputs(Selection(datasets=[spec], teacher="observed_only", source_weights=None),
+                            root.parent.joinpath)
+    refs = clip_references(inputs, clip.clip_id)
+    predictions = FramePredictions(
+        refs.uv.copy(), np.asarray([1, 0, 1, 0], np.float32),
+        refs.uv[:, None], np.ones((4, 1), np.float32), np.ones((4, 1), bool),
+        np.zeros(4, np.int64), np.arange(4, dtype=np.int64),
+    )
+    result = summarize_holdout(refs, predictions, score_threshold=0.5, distance_px=20, near_wrist_px=100)
+    assert result["overall_observed"]["reference_frames"] == 2
+    assert result["overall_observed"]["recall"] == 1
+    assert result["visibility/not_occluded"]["reference_frames"] == 3
+    assert result["visibility/unlocated_or_unreviewed"]["frames"] == 0
+    for name in ("point_kind/interpolated", "point_kind/occlusion_estimated", "visibility/occluded"):
+        assert result[name]["reference_frames"] == 1
+        assert result[name]["recall"] == 0

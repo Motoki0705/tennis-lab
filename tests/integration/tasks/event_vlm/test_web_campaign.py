@@ -1,4 +1,4 @@
-"""Run the distinct review stages on a six-frame retained JPEG store."""
+"""Run the distinct review stages on a six-frame Web dataset."""
 
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -8,17 +8,26 @@ from textwrap import dedent
 
 import pytest
 
-from src.tasks.annotation.migration.legacy_format.contracts import (
+from src.tasks.annotation.prepared.contracts import (
+    annotation_clip_id,
     read_json,
     sha256_file,
 )
-from src.tasks.annotation.migration.legacy_format.layout import video_path
-from src.tasks.ball_detection.data.store import BallFrameStore
-from src.tasks.ball_detection.generate_dataset.frame_store.builder import build_dataset
+from src.tasks.annotation.prepared.layout import video_path
+from src.tasks.ball_detection.data.datasets.contracts import (
+    BallObservation,
+    Split,
+    WebClip,
+    WebFrame,
+    clip_paths,
+)
+from src.tasks.ball_detection.data.datasets.reader import BallDataset
+from src.tasks.ball_detection.data.datasets.writer import dataset_writer
 from src.tasks.base.annotation.media import probe_video
 from src.tasks.event_vlm.web_events import __main__ as entrypoint
 from src.tasks.event_vlm.web_events import campaign as campaign_module
 from src.tasks.event_vlm.web_events.campaign import Campaign
+from src.tasks.event_vlm.web_events.evidence import prepare_evidence
 from src.tasks.event_vlm.web_events.finalize import finalize_stopped
 from src.tasks.event_vlm.web_events.inventory import (
     InputClip,
@@ -30,11 +39,7 @@ from src.tasks.event_vlm.web_events.prompts import Stage
 from src.tasks.event_vlm.web_events.retry import RetryPolicy
 from src.utils.io import write_json_atomic
 from src.utils.paths import PROJECT_ROOT
-from tests.support.tasks.ball_detection.frame_sources import (
-    CHAT_SOURCE,
-    SourceRoots,
-    write_chat,
-)
+from tests.support.tasks.player_detection.chat_root import frame_pixels, write_clip
 
 
 def _install_fake_runner(repo: Path, *, retry_audit: bool = True) -> None:
@@ -114,11 +119,15 @@ def _install_fake_runner(repo: Path, *, retry_audit: bool = True) -> None:
     runner.chmod(0o700)
 
 
-def _fixture_inputs(tmp_path: Path) -> tuple[Path, BallFrameStore, InputClip]:
-    roots = SourceRoots(tmp_path)
-    root = roots.outputs / "chat_annotation"
-    prepared = write_chat(root)
+def _fixture_inputs(
+    tmp_path: Path, *, split: Split = "train", keep_mp4: bool = False
+) -> tuple[Path, BallDataset, InputClip]:
+    root = tmp_path / "chat_annotation"
+    prepared = write_clip(root, "src_a", "f000-006")
     prepared.source.youtube_id = prepared.source.source_id
+    prepared.target_range.start = 1
+    prepared.target_range.stop = 5
+    prepared.frames[0].is_target = prepared.frames[-1].is_target = False
     path = root / "_preparation/src_a/run/clips/f000-006/clip_manifest.json"
     write_json_atomic(path, prepared.model_dump())
     write_json_atomic(
@@ -138,36 +147,171 @@ def _fixture_inputs(tmp_path: Path) -> tuple[Path, BallFrameStore, InputClip]:
             ],
         },
     )
-    store = BallFrameStore(
-        build_dataset(roots.config({"chat_annotation": CHAT_SOURCE}))
+    key = annotation_clip_id(prepared)
+    annotation = root / "annotated/processed/ball" / f"{key}.json"
+    # Inventory pins the source bytes. Only the Web rows carry usable hints.
+    write_json_atomic(annotation, {"source": key})
+    observation = BallObservation(
+        track_id="p3",
+        kind="observed",
+        xy_native=(62.5, 19.0),
+        xy_image=(31.25, 9.5),
+        occluded=False,
+        reported_visibility="visible",
+        support_frames=None,
+        confidence=None,
     )
-    # Reproduce a retired MP4 with the source receipt and JPEG shard still present.
-    video_path(root, prepared).unlink()
-    (clip,) = read_inventory(root, store)
-    return root, store, clip
+    clip_id = f"chat_annotation/{key}"
+    shard, index = clip_paths(clip_id)
+    metadata = WebClip(
+        dataset="web",
+        clip_id=clip_id,
+        recording_id="src_a",
+        frame_count=6,
+        image_size=(48, 32),
+        native_size=(96, 64),
+        fps=prepared.nominal_fps,
+        time_base=prepared.time_base,
+        shard=shard,
+        image_index=index,
+        annotation=f"annotations/{key}.jsonl",
+        annotation_sha256=sha256_file(annotation),
+        media_sha256=prepared.sha256,
+        title=prepared.source.title,
+        annotation_status="partial",
+        annotation_issues=(),
+        source_media_sha256=prepared.source.sha256,
+        source_time_base=prepared.time_base,
+    )
+    web_root = tmp_path / "web"
+    with dataset_writer(web_root, "web") as writer:
+        writer.encode_clip(
+            metadata,
+            (
+                (
+                    WebFrame(
+                        frame_index=frame.frame_index,
+                        pts=frame.clip_pts,
+                        source_frame_index=frame.source_frame_index,
+                        source_pts=frame.source_pts,
+                        is_target=frame.is_target,
+                        reviewed=frame.frame_index == 2,
+                        notes="contact" if frame.frame_index == 2 else "",
+                        break_before=frame.frame_index == 2,
+                        balls=(observation,) if frame.frame_index == 2 else (),
+                    ),
+                    frame_pixels(frame.frame_index)[::2, ::2, ::-1],
+                )
+                for frame in prepared.frames
+            ),
+        )
+        writer.publish([(metadata, split)])
+    if not keep_mp4:
+        video_path(root, prepared).unlink()
+    web = BallDataset(web_root, "web")
+    (clip,) = read_inventory(root, web)
+    return root, web, clip
+
+
+def test_prepared_mp4_uses_native_timeline_and_rejects_replacement(
+    tmp_path: Path,
+) -> None:
+    root, web, clip = _fixture_inputs(tmp_path, keep_mp4=True)
+    assert clip.media_kind == "prepared_mp4"
+    assert clip.receipt(root)["media_width"] == 96
+    evidence = prepare_evidence(clip, web, tmp_path)
+    assert (evidence.width, evidence.height) == (96, 64)
+    assert len(list((evidence.path / "frames").glob("*.jpg"))) == 6
+    hint = (evidence.path / "ball-hints.tsv").read_text().splitlines()[3].split("\t")
+    assert hint[0] == "2"
+    assert hint[2:] == ["True", "True", "True", "p3:visible:62.5,19", "contact"]
+    assert (evidence.path / "details/00002.jpg").is_file()
+    original = clip.media_path.read_bytes()
+    clip.media_path.write_bytes(original[:-1] + bytes([original[-1] ^ 1]))
+    with pytest.raises(ValueError, match="MP4 size or hash"):
+        read_inventory(root, web)
+
+
+def test_web_inventory_and_evidence_reject_changed_sources(tmp_path: Path) -> None:
+    root, web, clip = _fixture_inputs(tmp_path)
+    inventory = tmp_path / "inventory.json"
+    document = inventory_document(root, web, [clip])
+    write_json_atomic(inventory, {**document, "web_dataset_sha256": "0" * 64})
+    campaign = Campaign(tmp_path, tmp_path / "campaign", "fixture", 1, 30)
+    with pytest.raises(ValueError, match="differs from the pinned inventory"):
+        campaign.run([clip], web, inventory)
+    # Change one JFIF header byte without changing file size or JPEG boundaries.
+    jpeg_shard = bytearray(clip.media_path.read_bytes())
+    jpeg_shard[13] ^= 1
+    clip.media_path.write_bytes(jpeg_shard)
+    reopened = BallDataset(tmp_path / "web", "web")
+    with pytest.raises(ValueError, match="JPEG shard hash changed"):
+        prepare_evidence(clip, reopened, tmp_path)
+    clip.ball_path.write_bytes(clip.ball_path.read_bytes() + b" ")
+    with pytest.raises(ValueError, match="ball annotation changed"):
+        prepare_evidence(clip, web, tmp_path)
+    with pytest.raises(ValueError, match="provenance differs"):
+        read_inventory(root, web)
 
 
 def test_blind_review_is_retryable_and_publishes_with_pts(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    root, store, clip = _fixture_inputs(tmp_path)
+    root, web, clip = _fixture_inputs(tmp_path)
     clips = [clip]
     inventory = tmp_path / "inventory.json"
-    write_json_atomic(inventory, inventory_document(root, store, clips))
+    args = entrypoint._parser().parse_args(
+        [
+            "--source-root",
+            str(root),
+            "--web-dataset",
+            str(tmp_path / "web"),
+            "--expected-digest",
+            web.digest,
+            "inventory",
+            "--output",
+            str(inventory),
+        ]
+    )
+    archived = b'{"schema":"web_event_inventory.v1"}'
+    inventory.write_bytes(archived)
+    with pytest.raises(FileExistsError):
+        entrypoint._execute(args)
+    assert inventory.read_bytes() == archived
+    args.output = inventory = tmp_path / "current.json"
+    assert entrypoint._execute(args)["clips"] == 1
+    before = inventory.stat().st_ino
+    assert entrypoint._execute(args)["clips"] == 1
+    assert inventory.stat().st_ino == before
     inputs = {
         clip.ball_path: sha256_file(clip.ball_path),
         clip.media_path: sha256_file(clip.media_path),
     }
-    assert read_json(inventory)["media_kind"] == {"ball_store_jpeg": 1}
-    assert read_json(inventory)["split_videos"] == {"train": 1}
+    pinned = read_json(inventory)
+    assert pinned["web_dataset_sha256"] == web.digest
+    assert pinned["media_kind"] == {"web_jpeg": 1}
+    assert pinned["clips"][0]["shard_sha256"] == inputs[clip.media_path]
+    assert (
+        pinned["clips"][0]["media_path"]
+        == "shards/chat_annotation+src_a__run__f000-006.bin"
+    )
+    assert pinned["clips"][0]["target_source_frames"] == {"start": 1, "stop": 5}
+    assert pinned["clips"][0]["media_source_frames"] == {"start": 0, "stop": 6}
+    assert pinned["split_videos"] == {"train": 1}
     repo = tmp_path / "fake-repo"
     _install_fake_runner(repo)
     output = tmp_path / "campaign"
     cache = tmp_path / "image-evidence"
     campaign = Campaign(repo, output, "test-v1", 1, 30, evidence_cache=cache)
     with pytest.raises(ValueError, match="clip reviews failed"):
-        campaign.run(clips, store, inventory)
+        campaign.run(clips, web, inventory)
     assert not (output / "manifest.json").exists()
+    frames = cache / clip.clip_id / "frames"
+    assert (cache / clip.clip_id / "details" / "00002.jpg").is_file()
+    assert (
+        b"".join((frames / f"{i:05d}.jpg").read_bytes() for i in range(6))
+        == clip.media_path.read_bytes()
+    )
     assert read_json(output / "report.json")["attempt_count"] == 2
 
     original_plan = sha256_file(output / "plan.json")
@@ -190,7 +334,7 @@ def test_blind_review_is_retryable_and_publishes_with_pts(
         retry_reason="fixture recovered",
         retry=RetryPolicy(retries=2),
     )
-    report = recovered.run(clips, store, inventory)
+    report = recovered.run(clips, web, inventory)
     assert report["attempt_count"] == 5
     assert report["event_disagreement_rate"] == 1.0
     assert report["tokens"] == {"input_tokens": 100, "output_tokens": 25}
@@ -233,7 +377,7 @@ def test_blind_review_is_retryable_and_publishes_with_pts(
     assert sha256_file(output / entry["overlay"]["path"]) == entry["overlay"]["sha256"]
     assert {path: sha256_file(path) for path in inputs} == inputs
     assert (
-        replace(recovered, retry_reason=None).run(clips, store, inventory)[
+        replace(recovered, retry_reason=None).run(clips, web, inventory)[
             "attempt_count"
         ]
         == 5
@@ -243,15 +387,13 @@ def test_blind_review_is_retryable_and_publishes_with_pts(
 def test_stopped_publication_checks_saved_review_and_isolates_test(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    root, store, original = _fixture_inputs(tmp_path)
-    confirmed = replace(
-        original, store_record=replace(original.store_record, split="test")
-    )
+    root, web, confirmed = _fixture_inputs(tmp_path, split="test")
     interrupted, failed, unstarted = [
         replace(
-            original,
+            confirmed,
             clip_id=key,
-            store_record=replace(original.store_record, group_id=key),
+            split="train",
+            web=confirmed.web.model_copy(update={"recording_id": key}),
         )
         for key in ("interrupted", "failed", "unstarted")
     ]
@@ -261,12 +403,12 @@ def test_stopped_publication_checks_saved_review_and_isolates_test(
     output = tmp_path / "campaign"
     dataset = tmp_path / "data" / "partial-v1"
     inventory = output / "inventory.json"
-    document = inventory_document(root, store, clips)
+    document = inventory_document(root, web, clips)
     write_json_atomic(inventory, document)
     campaign = Campaign(
         repo, output, dataset.name, 1, 30, evidence_cache=tmp_path / "evidence"
     )
-    campaign.run([confirmed], store, inventory)
+    campaign.run([confirmed], web, inventory)
     (output / "manifest.json").unlink()
     plan = read_json(output / "plan.json")
     write_json_atomic(
@@ -319,15 +461,17 @@ def test_stopped_publication_checks_saved_review_and_isolates_test(
 
     monkeypatch.setattr(Campaign, "_invoke", forbidden)
     with pytest.raises(ValueError, match="stopped campaign is sealed"):
-        campaign.run(clips, store, inventory)
+        campaign.run(clips, web, inventory)
     monkeypatch.setattr(entrypoint, "PROJECT_ROOT", repo)
     monkeypatch.setattr(entrypoint, "read_inventory", lambda *_args: clips)
     args = entrypoint._parser().parse_args(
         [
             "--source-root",
             str(root),
-            "--ball-store",
-            str(store.directory),
+            "--web-dataset",
+            str(tmp_path / "web"),
+            "--expected-digest",
+            web.digest,
             "finalize",
             "--campaign",
             str(output),

@@ -51,6 +51,8 @@ class ReviewSequence:
     reference: ClipLabels | None
     metadata: dict[str, Any]
     images: FrameSource
+    raw_keypoints: NDArray[np.float32] | None = None
+    adopted: dict[str, Any] | None = None
 
     def __post_init__(self) -> None:
         count = len(self.frame_index)
@@ -183,8 +185,27 @@ class ReviewSequence:
         assignment = self.assignment(track_id, frame)
         frames = np.flatnonzero(self.observed[row])
         before, after = frames[frames < frame], frames[frames > frame]
+        raw_points = None
+        pose = None
+        if state == "observed":
+            if self.raw_keypoints is not None:
+                raw_points = self.raw_keypoints[row, frame].tolist()
+            if (
+                self.adopted is not None
+                and self.selected is not None
+                and self.selected[row, frame]
+            ):
+                (column,) = np.flatnonzero(
+                    self.adopted["raw_track_ids"][frame] == track_id
+                )
+                pose = {
+                    "player_id": str(self.adopted["player_ids"][column]),
+                    "keypoints": self.adopted["keypoints"][frame, column].tolist(),
+                }
         return {
             "track_id": track_id,
+            "raw_keypoints": raw_points,
+            "adopted_pose": pose,
             "state": state,
             "box": box,
             "detection_row": None

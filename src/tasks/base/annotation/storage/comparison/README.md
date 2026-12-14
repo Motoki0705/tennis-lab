@@ -5,13 +5,19 @@
 
 | 軸 | 比較する値 |
 |---|---|
-| 形式 | taskのnative store、同じJPEGと教師を格納したImageRecord store |
+| 形式 | taskのnative store、同じJPEGとlabelを格納したImageRecord store |
 | shard | attemptごとのcopy、元の不変shardへのhardlink |
 | cache | 毎passで復号、attemptごとのRGB保持、全attemptでRGB共有 |
 
 元形式のadapterは[composition層](../../../../annotation/storage_comparison.py)が所有する。
-ball frames v1/v2、player frames v1/v2、共通ImageRecordに対応する。ImageRecord入力には
-そのdescriptor全文を指定する。共通測定層はlabelの意味を解釈しない。
+共通測定層はlabelの意味を解釈しない。
+
+| adapter | rootに指定する入力 | 行とkey |
+|---|---|---|
+| `ball_frames` | `clips.jsonl` を持つ[ボールdataset](../../../../ball_detection/data/datasets/README.md)の1出自。出自は `clips.jsonl` の `dataset` で決まる | `clips.jsonl` 順の全camera-clipの全frame。keyは `<clip ID>:<clip内frame番号>` |
+| `player_frames` | [`PlayerFrameStore`](../../../../player_detection/data/store.py)が開く選手のframe store | storeのframe行とframe key |
+| `image_records` | 共通ImageRecord。`descriptor` にそのdescriptor全文を指定する | record行。keyは行番号 |
+
 変換形式は**比較専用**で、既存training readerにそのまま渡せる公開datasetではない。
 
 ## 固定と実行
@@ -43,11 +49,15 @@ unlinkは行わない。hardlink作成によるsource inodeのlink数とctimeの
 
 ## 同一性と計測の解釈
 
-全行のkey・JPEG bytes・教師digestとstore metadataを変換前後、各attemptで照合する。
-nativeの教師には全frame/instance列とclip metadataを含める。配列はdtype・shape・bytesで
-保存するので、空bbox、NaNの位置、playerのconfirmed_empty、ballの教師maskも維持する。
+全行のkey・JPEG bytes・label digestとstore metadataを変換前後、各attemptで照合する。
+ballのlabelはclip ID、出自別の型付き行、Meijiの同期情報・イベント文書で、metadataは出自、
+dataset digest、全clipの `clips.jsonl` の行とsplitである。ballのdatasetは教師を保存せず、
+[教師判定](../../../../ball_detection/data/README.md#教師と評価参照)は学習・評価の読込時に行うため、
+教師は比較対象に含まれない。playerのlabelはclip metadataとframe/instance表の全列で、
+`teacher_supervision` 列は含まない。配列はdtype・shape・bytesで保存するので、空bbox、
+NaNの位置、`confirmed_empty` も維持する。
 sample行では復号RGBのshape・dtype・画素digestを全passで照合する。cache keyはsource
-capture、row identity、JPEG/教師/画素digest、OpenCV/NumPy版とRGB契約を結び付ける。
+capture、row identity、JPEG/label/画素digest、OpenCV/NumPy版とRGB契約を結び付ける。
 
 reportは変換時間、attemptごとのcopy/link時間・reader構築時間、各passのread時間、
 復号回数とcache hit数を記録する。初回cache missの時間にはcache書込を含む。

@@ -209,7 +209,7 @@ function renderDatasets() {
 function renderPlayerDatasets() {
   const items = (state.catalog.player_datasets || []).filter(
     (d) =>
-      d.ball_version === state.dataset.replace(/^store\//, "") || !d.available,
+      d.ball_dataset === state.dataset || !d.available,
   );
   $("player-settings").hidden = state.catalog.task !== "ball_detection";
   if (!items.some((d) => d.id === state.playerDataset && d.available))
@@ -254,7 +254,11 @@ function reportPlayers(payload, people) {
     return;
   }
   const kind =
-    payload.mode === "reviewed" ? "採用結果" : "生成結果（全人物・raw ID）";
+    payload.mode === "reviewed"
+      ? "採用後の姿勢"
+      : payload.raw_kind === "boxes"
+        ? "raw ID・人物枠のみ（関節点の記録なし）"
+        : "選別前（全人物・raw ID）";
   $("player-status").textContent =
     `${payload.label} · ${kind} · ${payload.available ? `${people.length}人観測` : "この結果は未提供"}`;
 }
@@ -776,7 +780,7 @@ $("dataset-overview-open").onclick = () => {
   }
   renderDatasetOverview(
     state.catalog.datasets.find((d) => d.id === state.dataset),
-    (state.catalog.player_datasets || []).filter((d) => d.ball_version === state.dataset.replace(/^store\//, "") || !d.available),
+    (state.catalog.player_datasets || []).filter((d) => d.ball_dataset === state.dataset || !d.available),
   );
   $("dataset-overview").showModal();
 };

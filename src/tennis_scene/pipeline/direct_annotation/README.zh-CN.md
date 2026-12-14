@@ -3,8 +3,8 @@
 [English](README.md) · [日本語](README.ja.md)
 
 `run_pipeline` 默认使用 `ball_detection.method=model`。选择 `gpt_annotation` 后，
-工作流连接原始视频注册、无预测标注、超时后自动继续、正式重读已完成的v3标注、固定几何重建，
-以及可选的active-ball数据集发布。此路径不提交额外训练；人物和身体功能遵循各自的设置。
+工作流连接原始视频注册、无预测标注、超时后自动继续、正式重读已完成的观测标注、固定几何重建，
+以及可选的Web dataset发布。此路径不提交额外训练；人物和身体功能遵循各自的设置。
 
 ## 固定请求
 
@@ -19,8 +19,8 @@
   `VideoAnnotationInput`，以及 `publish_dataset`。
 - `policy`：具有ID、版本和探索指示的 `AnnotationPolicy`。
 - `publication`：发布时的 `ProductPlan`，否则为 `null`。生成策略必须使用
-  `target_semantics=active_ball`、原Q90 JPEG，以及按原始录制分配的显式split或分割recipe。
-  可以向兼容的active-ball snapshot追加数据。
+  原Q90 JPEG，以及按原始录制分配的显式split或分割recipe。
+  省略版本名，向 Web dataset 追加 clip。
 
 同一录制的所有相机和相关clip共享recording ID。场景请求为每个相机指定一个原视频，
 从源frame 0开始覆盖场景的全部frame。按注册契约固定原始bytes、分辨率、实际解码PTS、
@@ -87,7 +87,7 @@ scene metadata保留原有 `ok`/`partial` 含义。每相机完成引用和测�
 仅发布失败时，给原场景命令添加 `direct_annotation.resume=publication`，保持request、几何、store及DINO和ViTPose的精度一致。
 恢复要求收据记录两个模型的精度，并在发布前检查它们与当前设置一致。
 该操作验证已完成的标注和scene export，然后继续publisher，不构建scene stages或准入worker。
-publisher提交之后、workflow收据保存之前的中断也会回到原snapshot。新发布请求不覆盖已保存标注。
+publisher提交之后、workflow收据保存之前的中断也会回到原发布记录。新发布请求不覆盖已保存标注。
 
 恢复发布会将已采用的 `event_detection` artifact 与当前规范化源码标识核对。
 不同 commit 的输入、设置和源码标识一致时，恢复操作保留事件元数据中的原计算 commit。
@@ -130,7 +130,6 @@ publisher提交之后、workflow收据保存之前的中断也会回到原snapsh
 验证推定点贡献及少于两个可用view的缺测。integration验证不发布/发布及workflow发布收据前中断。
 这些结果不能证明实际GPT识别性能。
 
-后续#1714需要旧标注、原视频/frame/PTS identity、录制group/split和迁移来源，不能捏造v3状态。
 后续#1715需要三个原视频、固定plan/policy/预算、clip000固定bundle及引用，以及父进程专用的
 `human_annotations/ground_truth_v1/ground_truth.json`。比较探索策略后选择生产policy，保留全部3030项判断、
-汇总、新3D数组/mask/来源、snapshot与重读结果、overlay。本次未执行真实标注、迁移、识别验收或模型训练。
+汇总、新3D数组/mask/来源、snapshot与重读结果、overlay。本次未执行真实标注、识别验收或模型训练。

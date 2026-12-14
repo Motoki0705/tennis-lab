@@ -21,7 +21,7 @@ from src.tasks.ball_detection.annotation.video import (
     VideoIdentity,
 )
 from src.tasks.ball_detection.annotation.video.agent.contracts import AnnotationPolicy
-from src.tasks.ball_detection.generate_dataset.frame_store.publishing.contracts import (
+from src.tasks.ball_detection.generate_dataset.publishing.contracts import (
     BallPublicationPolicy,
     SourceSplit,
 )
@@ -132,7 +132,7 @@ def direct_fixture(root: Path, *, publish: bool = True, registered: bool = False
                         nominal_fps=str(timeline.rate),
                     ),
                     target=BallTarget(
-                        target_semantics="active_ball", track_id="active"
+                        track_id="active"
                     ),
                     frame_range=FrameRange(start=0, stop=4),
                     frames=tuple(
@@ -156,7 +156,7 @@ def direct_fixture(root: Path, *, publish: bool = True, registered: bool = False
         layout.path("campaigns", "policies", "active-ball.json"),
         BallPublicationPolicy(
             jpeg_quality=90,
-            target_semantics="active_ball",
+
             source_splits=(
                 SourceSplit(
                     source_id=content_digest("synthetic-recording"), split="val"
@@ -174,7 +174,6 @@ def direct_fixture(root: Path, *, publish: bool = True, registered: bool = False
         publication=ProductPlan(
             product="active-ball",
             dataset_task="ball_detection",
-            dataset_version="tiny-active",
             component="frames",
             base_snapshot=None,
             generation_policy=policy,

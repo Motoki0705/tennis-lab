@@ -26,14 +26,6 @@ import torch
 from src.tasks.ball_detection.checkpoints.provenance import source_identity
 from src.tasks.ball_detection.checkpoints.temporal import save_json
 from src.tasks.ball_detection.data.augmentation.video import AugmentationConfig
-from src.tasks.ball_detection.data.windows.all_frame_preparation import (
-    prepare_all_frame_training,
-)
-from src.tasks.ball_detection.data.windows.all_frames import (
-    AllFrameWindowConfig,
-    decode_label_runs,
-    training_packs,
-)
 from src.tasks.ball_detection.evaluation.temporal_heatmap import (
     evaluate_temporal_heatmap,
 )
@@ -170,6 +162,16 @@ def persist_callback(campaign_root, output, config, remote_root):
 
 
 def prepare(args):
+    # Only preparation on the recorded checkout needs the historical window format.
+    from src.tasks.ball_detection.data.windows.all_frame_preparation import (
+        prepare_all_frame_training,
+    )
+    from src.tasks.ball_detection.data.windows.all_frames import (
+        AllFrameWindowConfig,
+        decode_label_runs,
+        training_packs,
+    )
+
     receipt = (
         args.workspace_root
         / "outputs/ball_detection/precompute/sequential_length/drive-download-20261025/progress.json"

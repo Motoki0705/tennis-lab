@@ -1,0 +1,16 @@
+{
+  "run_id": "0-8202881823864519543_2026-12-12T23-29-36-135480456Z_1568880_i4569-convnext-c60a417fb-a1",
+  "name": "i4569-convnext-c60a417fb-a1",
+  "command": "set -euo pipefail; test \"$(git rev-parse HEAD)\" = c60a417fbce9f47a25467c7021d5fb122b34c767; test -z \"$(git status --porcelain)\"; export OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 OPENBLAS_NUM_THREADS=1 PYTHONDONTWRITEBYTECODE=1 HYDRA_FULL_ERROR=1 PYTORCH_ALLOC_CONF=expandable_segments:True; .venv/bin/python -m src.tasks.ball_detection.scripts.train --stage convnext_heatmap paths.data_root=/mnt/wsl/tennis-data/home/kamimura/projects/tennis-lab/data run.output_dir=ball_detection/train/i4569-convnext-c60a417fb-a1 run.gpus=1 run.test_after_fit=false run.seed=42 'data.datasets=[{name:\"tracknet\",root:\"ball_detection/tracknet\",clip_ids:[\"tracknet/game7/Clip1\",\"tracknet/game9/Clip5\"]},{name:\"meiji\",root:\"ball_detection/meiji\",recording_kinds:[\"3cam\",\"4cam\"],clip_ids:[\"meiji/video_002/clip_011/cam2\",\"meiji/video_000/clip_010/cam2\",\"meiji/match_001/clip_057/cam0\",\"meiji/match_001/clip_063/cam0\"]},{name:\"web\",root:\"ball_detection/web\",clip_ids:[\"chat_annotation/0VVX8hTKWB4__5c3d2ba4fddf9aa7__f000021699-000022009\",\"chat_annotation/3mL3oF9bF_s__7714b0859f5cbaa1__f000000775-000001100\"]}]' data.batch_size=2 data.num_workers=0 data.train_sampling.windows_per_epoch=16 data.train_sampling.seed=1234 training.trainer.max_epochs=1 training.trainer.log_every_n_steps=1 training.trainer.enable_progress_bar=false training.trainer.enable_model_summary=false training.qualitative_logging.enabled=false training.compile.enabled=false training.warmup_steps=0 training.steps_per_epoch=8",
+  "provider": "codex",
+  "session": "01a26bbb-42e9-70f1-ad84-aecf8cee365b",
+  "issue": "4569",
+  "resource": "all",
+  "logical_gpu_slot": "all",
+  "commit": "c60a417fbce9f47a25467c7021d5fb122b34c767",
+  "branch": "codex/parent-4437-issue-4569-primary",
+  "remote": "git@github.com:Motoki0705/tennis-lab.git",
+  "cwd": "/home/kamimura/projects/tennis-lab/.claude/worktrees/parent-4437-issue-4569-primary",
+  "repo_root": "/home/kamimura/projects/tennis-lab/.claude/worktrees/parent-4437-issue-4569-primary",
+  "captured_at": "2026-12-13T08:31:47+09:00"
+}

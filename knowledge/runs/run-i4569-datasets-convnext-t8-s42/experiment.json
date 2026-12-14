@@ -1,0 +1,222 @@
+{
+  "selection": {
+    "datasets": [
+      {
+        "name": "tracknet",
+        "root": "ball_detection/tracknet",
+        "recording_kinds": null,
+        "recording_ids": null,
+        "clip_ids": [
+          "tracknet/game7/Clip1",
+          "tracknet/game9/Clip5"
+        ],
+        "clip_limit": null
+      },
+      {
+        "name": "meiji",
+        "root": "ball_detection/meiji",
+        "recording_kinds": [
+          "3cam",
+          "4cam"
+        ],
+        "recording_ids": null,
+        "clip_ids": [
+          "meiji/video_002/clip_011/cam2",
+          "meiji/video_000/clip_010/cam2",
+          "meiji/match_001/clip_057/cam0",
+          "meiji/match_001/clip_063/cam0"
+        ],
+        "clip_limit": null
+      },
+      {
+        "name": "web",
+        "root": "ball_detection/web",
+        "recording_kinds": null,
+        "recording_ids": null,
+        "clip_ids": [
+          "chat_annotation/0VVX8hTKWB4__5c3d2ba4fddf9aa7__f000021699-000022009",
+          "chat_annotation/3mL3oF9bF_s__7714b0859f5cbaa1__f000000775-000001100"
+        ],
+        "clip_limit": null
+      }
+    ],
+    "teacher": "observed_only",
+    "source_weights": null
+  },
+  "digests": {
+    "tracknet": "ee2d0302ce35d0d844a3971976c0a2be8bed9f0edb50a02c19fea8d0da12d9d1",
+    "meiji": "d05b23362a95ee9e5f8fc18bd8a9822200820d1d5a9edd3a1c817b5fb55b3332",
+    "web": "ae40f4872de420b7e6c958183c5e5912b9beb5eb6b6232dead1bd5c388fd6a0a"
+  },
+  "clip_splits_sha256": "1a34ced855f2eeffa849902f9c24e5df0d6b2218ac9ca9f6ff221145f02fd9c0",
+  "clip_count": 8,
+  "data": {
+    "augmentation": {
+      "camera_rotation": {
+        "enabled": true,
+        "prob": 0.35,
+        "max_center_angle_deg": 1.2,
+        "max_angular_velocity_deg_per_frame": 0.2,
+        "border_mode": "reflect101"
+      },
+      "horizontal_flip": {
+        "enabled": true,
+        "prob": 0.5
+      },
+      "affine": {
+        "enabled": true,
+        "prob": 0.35,
+        "rotation_deg_range": [
+          -10.0,
+          10.0
+        ],
+        "scale_range": [
+          1.0,
+          1.0
+        ],
+        "translate_x_ratio_range": [
+          -0.1,
+          0.1
+        ],
+        "translate_y_ratio_range": [
+          -0.1,
+          0.1
+        ],
+        "shear_x_deg_range": [
+          -2.0,
+          2.0
+        ],
+        "shear_y_deg_range": [
+          -1.0,
+          1.0
+        ],
+        "border_mode": "reflect101"
+      },
+      "scale_and_crop": {
+        "enabled": true,
+        "prob": 0.35,
+        "scale_range": [
+          1.0,
+          3.0
+        ],
+        "border_mode": "reflect101"
+      },
+      "ball_area_zero_mask": {
+        "enabled": true,
+        "prob": 0.35,
+        "mask_width_ratio_range": [
+          0.04,
+          0.12
+        ],
+        "mask_height_ratio_range": [
+          0.04,
+          0.12
+        ],
+        "num_frames_range": [
+          1,
+          3
+        ]
+      },
+      "brightness_gain": {
+        "enabled": true,
+        "jitter": 0.1
+      },
+      "contrast": {
+        "enabled": true,
+        "jitter": 0.1
+      },
+      "gamma": {
+        "enabled": true,
+        "jitter": 0.08
+      },
+      "gaussian_noise": {
+        "enabled": true,
+        "std": 0.012
+      },
+      "gaussian_blur": {
+        "enabled": true,
+        "prob": 0.35,
+        "kernel_size": 3
+      },
+      "normalize_imagenet": {
+        "enabled": true,
+        "mean": [
+          0.485,
+          0.456,
+          0.406
+        ],
+        "std": [
+          0.229,
+          0.224,
+          0.225
+        ]
+      }
+    },
+    "datasets": [
+      {
+        "name": "tracknet",
+        "root": "ball_detection/tracknet",
+        "clip_ids": [
+          "tracknet/game7/Clip1",
+          "tracknet/game9/Clip5"
+        ]
+      },
+      {
+        "name": "meiji",
+        "root": "ball_detection/meiji",
+        "recording_kinds": [
+          "3cam",
+          "4cam"
+        ],
+        "clip_ids": [
+          "meiji/video_002/clip_011/cam2",
+          "meiji/video_000/clip_010/cam2",
+          "meiji/match_001/clip_057/cam0",
+          "meiji/match_001/clip_063/cam0"
+        ]
+      },
+      {
+        "name": "web",
+        "root": "ball_detection/web",
+        "clip_ids": [
+          "chat_annotation/0VVX8hTKWB4__5c3d2ba4fddf9aa7__f000021699-000022009",
+          "chat_annotation/3mL3oF9bF_s__7714b0859f5cbaa1__f000000775-000001100"
+        ]
+      }
+    ],
+    "teacher": "observed_only",
+    "train_sampling": {
+      "windows_per_epoch": 16,
+      "seed": 1234,
+      "source_weights": null
+    },
+    "train_stride": 1,
+    "eval_stride": null,
+    "batch_size": 2,
+    "num_workers": 0,
+    "pin_memory": true,
+    "image_size": [
+      288,
+      512
+    ],
+    "heatmap_size": [
+      288,
+      512
+    ],
+    "sigma_ratio": 0.012,
+    "max_instances": 16
+  },
+  "num_frames": 8,
+  "strides": {
+    "train": 1,
+    "val": 8,
+    "test": 8
+  },
+  "train_weights": {
+    "tracknet": 1.0,
+    "meiji": 1.0,
+    "chat_annotation": 1.0
+  },
+  "seed": 42,
+  "git_commit": "c60a417fbce9f47a25467c7021d5fb122b34c767"
+}

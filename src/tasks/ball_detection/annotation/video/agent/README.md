@@ -4,7 +4,7 @@
 
 `BallVideoWorker` implements `ball_video_annotation / 3 / review` for registered
 `BlankAnnotationContext` inputs. It does not use prediction receipts, overlays or
-`confirm_predictions`. States and provenance belong to the [v3 contract](../README.md).
+`confirm_predictions`. States and provenance belong to the [video contract](../README.md).
 
 ## Tools and exploration policy
 
@@ -37,7 +37,7 @@ accepts this adapter's inbox; `Operations` executes its `ReviewOperation` in the
 render stage. Blank plans permit camera services only; conditions use `benchmark-stage`.
 Bypassing the standalone stdlib client in `input/tools.py` cannot bypass validation.
 
-Every `video_edit` validates the complete v3 result against registered input, writes
+Every `video_edit` validates the complete video result against registered input, writes
 immutable payload/command/revision files and commits the head with SQLite CAS before
 replying. Identical retries reuse revisions. Saved progress, old payloads and image/tool
 provenance remain retained even when the final worker response is interrupted.
@@ -61,7 +61,7 @@ The final `AgentDecision` names the current revision. Machine validation checks 
 and rollout identity, syntax, input/frame/PTS, state and provenance. Estimated frames
 need no independent visual review or human QA. Zero unprocessed rows permits completion
 with final unknowns. `WorkOutcome.adoption` points to `VideoCompletion`; its `annotation`
-is the exact v3 artifact for scene/dataset consumers. Completion-file, seal and final
+is the exact video artifact for scene/dataset consumers. Completion-file, seal and final
 receipt interruptions reuse the original completion. Dataset publication is separate.
 
 ## Strategy comparison

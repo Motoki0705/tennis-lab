@@ -1,0 +1,5 @@
+マージコミット `6bb0dd338612c979f14afaf99161e764dcde3321` で、4camの境界8点すべてが非ゼロのheatmapになることを確認しました。旧コードと比較スクリプトの照合も完了しています。
+
+前回と同じ設定の短い学習2件を共有queueに登録しました。再開後に実験記録を照合し、全件同値検査を実行します。[#4569に進捗を記録しました](https://github.com/Motoki0705/tennis-lab/issues/4569#issuecomment-7663105370)。コード変更・pushはありません。
+
+PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"queue","job_ids":["0-8202877082855017152_2026-12-13T00-48-37-144982847Z_1848615_i4569-dpt-6bb0dd338-a1.job","0-8202877082429527770_2026-12-13T00-48-37-570472229Z_1848655_i4569-convnext-6bb0dd338-a1.job"]},"pr":4630,"head":"b5bfb7855f9bca56044c97460e9e924e8cb57ddc","verification":[{"status":"passed","summary":"マージ版6bb0dd338で4cam境界8点の正例、復元座標、heatmap最大値0.997029〜0.999646を確認"},{"status":"passed","summary":"旧コード00f77c889の3,198ファイルと前回の比較スクリプト6本のハッシュを照合。学習コマンドもコミット・出力先を除き前回と一致"},{"status":"not_run","summary":"短い学習2件の結果・実験記録の照合待ち。全件同値検査は再開後に実行"}]}

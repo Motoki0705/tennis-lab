@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import shutil
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from fractions import Fraction
@@ -18,16 +17,17 @@ from numpy.typing import NDArray
 from omegaconf import DictConfig
 from PIL import Image
 
-from src.tasks.annotation.migration.legacy_format.contracts import (
-    Ball,
-    BallFrameAnnotation,
-    sha256_file,
+from src.tasks.ball_detection.data.datasets.contracts import BallObservation as Ball
+from src.tasks.ball_detection.data.datasets.contracts import Split, WebClip, clip_paths
+from src.tasks.ball_detection.data.datasets.contracts import (
+    WebFrame as BallFrameAnnotation,
 )
+from src.tasks.ball_detection.data.datasets.reader import BallDataset
+from src.tasks.ball_detection.data.datasets.writer import dataset_writer
 from src.tasks.ball_detection.visualization.presentation.annotation_correction import (
     comparison_layout,
     draw_comparison_frame,
     playback_frames,
-    render_comparison,
     run_visualization,
 )
 from src.tasks.ball_detection.visualization.presentation.annotation_correction_config import (
@@ -41,13 +41,11 @@ from src.tasks.ball_detection.visualization.presentation.annotation_correction_i
     Correction,
     classify_frame,
     load_comparison,
-    prepared_clips,
     rank_clips,
 )
 from src.tasks.base.annotation.media import encode_video, probe_video
+from src.utils.checksum import dual_sha256 as sha256_file
 from src.utils.paths import PROJECT_ROOT
-from tests.support.tasks.ball_detection.store import frame as stored_frame
-from tests.support.tasks.ball_detection.store import write_store_clip
 
 
 def _peak(x: float, y: float, score: float = 0.9) -> Candidate:
@@ -57,22 +55,36 @@ def _peak(x: float, y: float, score: float = 0.9) -> Candidate:
 def _ball(
     center: list[float] | None, *, status: str = "visible", track_id: str = "ball"
 ) -> Ball:
-    return Ball.model_validate(
-        {
-            "track_id": track_id,
-            "center_px": center,
-            "status": status,
-            "interpolation_frames": [0, 2] if status == "interpolated" else None,
-        }
+    kind = {
+        "visible": "observed",
+        "occluded": "unresolved" if center is None else "occlusion_estimated",
+    }.get(status, status)
+    result: Ball = Ball.model_validate(
+        dict(
+            track_id=track_id,
+            kind=kind,
+            xy_native=center,
+            xy_image=None if center is None else [v / 2 for v in center],
+            occluded=status == "occluded",
+            reported_visibility=status,
+            confidence=None,
+            support_frames=[0, 2] if status == "interpolated" else None,
+        )
     )
+
+    return result
 
 
 def _frame(*balls: Ball, reviewed: bool = True, index: int = 0) -> BallFrameAnnotation:
     return BallFrameAnnotation(
         frame_index=index,
+        pts=index,
+        source_frame_index=None,
+        source_pts=None,
+        is_target=True,
         reviewed=reviewed,
-        balls=list(balls),
-        interpolation_break=False,
+        balls=tuple(balls),
+        break_before=False,
         notes="",
     )
 
@@ -178,46 +190,6 @@ def inputs(tmp_path: Path) -> Inputs:
         preset="fast",
     )
     timeline = probe_video(video)
-    manifest = {
-        "schema_version": "tennis_chat_clip.v1",
-        "kit_version": "test",
-        "kit_id": "c" * 64,
-        "clip_id": "local",
-        "filename": video.name,
-        "sha256": sha256_file(video),
-        "bytes": video.stat().st_size,
-        "width": 160,
-        "height": 90,
-        "time_base": str(timeline.time_base),
-        "nominal_fps": str(timeline.rate),
-        "source_start_pts": 0,
-        "media_range": {"start": 0, "stop": 8},
-        "target_range": {"start": 0, "stop": 8},
-        "policies": {"ball_max_gap_seconds": 0.1},
-        "source": {
-            "source_id": "source",
-            "youtube_id": None,
-            "url": None,
-            "title": "synthetic",
-            "filename": "source.mp4",
-            "sha256": "a" * 64,
-            "bytes": 100,
-            "acquired_at": "2026-10-20",
-        },
-        "frames": [
-            {
-                "frame_index": i,
-                "source_frame_index": i,
-                "source_pts": pts,
-                "clip_pts": pts,
-                "duration_pts": duration,
-                "is_target": True,
-            }
-            for i, (pts, duration) in enumerate(
-                zip(timeline.pts, timeline.durations, strict=True)
-            )
-        ],
-    }
     annotation_frames = [
         _frame(_ball([30, 30]), index=0),
         _frame(_ball([30, 30]), index=1),
@@ -228,16 +200,41 @@ def inputs(tmp_path: Path) -> Inputs:
         _frame(_ball([30, 30]), reviewed=False, index=6),
         _frame(_ball(None, status="out_of_frame"), index=7),
     ]
-    annotation = {
-        "schema_version": "tennis_chat_ball_annotation.v1",
-        "clip_id": "testclip",
-        "width": 160,
-        "height": 90,
-        "frame_count": 8,
-        "status": "partial",
-        "issues": ["One unreviewed frame"],
-        "frames": [f.model_dump() for f in annotation_frames],
-    }
+    dataset = root / "web"
+    clip_id = "chat_annotation/video__testclip"
+    shard, index_path = clip_paths(clip_id)
+    meta = WebClip(
+        dataset="web",
+        clip_id=clip_id,
+        recording_id="video",
+        frame_count=8,
+        native_size=(160, 90),
+        image_size=(80, 45),
+        fps=str(timeline.rate),
+        time_base=str(timeline.time_base),
+        shard=shard,
+        image_index=index_path,
+        annotation="annotations/video__testclip.jsonl",
+        annotation_sha256="a" * 64,
+        media_sha256=sha256_file(video),
+        title="fixture",
+        annotation_status="partial",
+        annotation_issues=("One unreviewed frame",),
+        source_time_base=None,
+        source_media_sha256=None,
+    )
+    with dataset_writer(dataset, "web") as writer:
+        writer.encode_clip(
+            meta,
+            (
+                (
+                    r.model_copy(update={"pts": timeline.pts[i]}),
+                    np.full((45, 80, 3), i * 10, np.uint8),
+                )
+                for i, r in enumerate(annotation_frames)
+            ),
+        )
+        writer.publish([(meta, "train")])
     peaks = [
         [_peak(30, 30)],
         [_peak(10, 10), _peak(30, 30, 0.5)],
@@ -252,7 +249,7 @@ def inputs(tmp_path: Path) -> Inputs:
         "schema": "campaign_ball_candidates.v1",
         "proposals_only": True,
         "identity": {
-            "video_sha256": manifest["sha256"],
+            "video_sha256": meta.media_sha256,
             "checkpoint_sha256": "b" * 64,
             "threshold": 0.05,
             "max_peaks": 3,
@@ -263,26 +260,20 @@ def inputs(tmp_path: Path) -> Inputs:
         },
     }
     result = Inputs(
-        root,
+        dataset,
         campaign,
         video,
-        root / "_preparation/source/run/clips/local/clip_manifest.json",
-        root / "annotated/processed/ball/testclip.json",
-        campaign / "cache/cands_ball/testclip.json",
+        dataset / "clips.jsonl",
+        dataset / meta.annotation,
+        campaign / "cache/cands_ball/video__testclip.json",
     )
-    _save(result.manifest_path, manifest)
-    _save(result.annotation_path, annotation)
     _save(result.cache_path, cache)
     return result
 
 
 def _comparison(inputs: Inputs):
     return load_comparison(
-        inputs.root,
-        inputs.campaign,
-        "testclip",
-        radius_px=8,
-        prepared=prepared_clips(inputs.root)["testclip"],
+        BallDataset(inputs.root, "web"), inputs.campaign, "video__testclip", radius_px=8
     )
 
 
@@ -296,14 +287,13 @@ def _config(
         return compose(
             config_name="visualize_annotation_correction",
             overrides=[
-                f"paths.annotation_root={inputs.root}",
+                f"paths.data_root={inputs.root.parent}",
                 f"paths.campaign_dir={inputs.campaign}",
                 f"paths.output_root={inputs.root.parent / 'runs'}",
                 f"mode={mode}",
                 "clip_id=null",
                 "frames.range=null",
-                "frames.source=video",
-                "frames.store_dir=null",
+                "dataset_dir=web",
                 *overrides,
             ],
         )
@@ -317,7 +307,6 @@ def test_selected_material_defaults_are_reproducible(inputs: Inputs) -> None:
         config = compose(
             config_name="visualize_annotation_correction",
             overrides=[
-                f"paths.annotation_root={inputs.root}",
                 f"paths.campaign_dir={inputs.campaign}",
                 f"paths.data_root={inputs.root.parent / 'data'}",
                 f"paths.output_root={inputs.root.parent / 'runs'}",
@@ -327,8 +316,8 @@ def test_selected_material_defaults_are_reproducible(inputs: Inputs) -> None:
     assert runtime.mode == "render"
     assert runtime.clip_id == "csu_MWYHS8k__3b250a3c0ef22d47__f000002998-000003776"
     assert runtime.frame_range == (217, 517)
-    assert runtime.frame_source == "store"
-    assert runtime.store_dir == inputs.root.parent / "data/ball_detection/ball-mix-v2"
+    assert runtime.frame_source == "dataset"
+    assert runtime.dataset_dir == inputs.root.parent / "data/ball_detection/web"
     assert (runtime.width, runtime.height) == (1920, 1080)
     assert runtime.hold_on_change_frames == 0
 
@@ -395,49 +384,72 @@ def test_candidate_validation_rejects_bad_inputs(
     ["width", "height", "frame_count", "clip_id", "sparse", "track_ids", "schema"],
 )
 def test_annotation_validation_rejects_bad_inputs(inputs: Inputs, case: str) -> None:
-    data = json.loads(inputs.annotation_path.read_text())
-    if case in ("width", "height", "frame_count"):
-        data[case] += 1
-    elif case == "clip_id":
-        data[case] = "anotherclip"
-    elif case == "sparse":
-        del data["frames"][1]
-    elif case == "track_ids":
-        data["frames"][0]["balls"] *= 2
-    elif case == "schema":
-        data["schema_version"] = "unknown.v1"
-    _save(inputs.annotation_path, data)
+    from tests.unit.tasks.ball_detection.data.datasets.test_dataset import (
+        _seal_fixture_change,
+    )
+
+    if case in ("width", "height", "frame_count", "clip_id", "schema"):
+        path = inputs.manifest_path
+        meta = json.loads(path.read_bytes())
+        if case in ("width", "height"):
+            meta["native_size"][int(case == "height")] = 0
+        elif case == "frame_count":
+            meta[case] += 1
+        elif case == "clip_id":
+            meta[case] = "other"
+        else:
+            meta["schema_version"] = "retired"
+        _save(path, meta)
+    else:
+        path = inputs.annotation_path
+        rows = [json.loads(line) for line in path.read_bytes().splitlines()]
+        if case == "sparse":
+            del rows[1]
+        else:
+            rows[0]["balls"] *= 2
+        path.write_text("\n".join(json.dumps(row) for row in rows))
+    _seal_fixture_change(inputs.root, path)
     with pytest.raises(ValueError):
         _comparison(inputs)
 
 
 def test_ranking_prioritizes_class_coverage_then_ratio(inputs: Inputs) -> None:
-    original_manifest = json.loads(inputs.manifest_path.read_text())
-    for name in ("more_changes", "only_moved"):
-        manifest = {**original_manifest, "filename": f"{name}.mp4"}
-        annotation = json.loads(inputs.annotation_path.read_text())
-        annotation["clip_id"] = name
-        cache = json.loads(inputs.cache_path.read_text())
-        if name == "more_changes":
-            cache["frames"]["5"]["candidates"] = [_peak(10, 10).model_dump()]
-            annotation["frames"][6]["reviewed"] = True
-        else:
-            for index in range(8):
-                cache["frames"][str(index)]["candidates"] = [_peak(10, 10).model_dump()]
-                annotation["frames"][index] = _frame(
-                    _ball([90, 60]), index=index
-                ).model_dump()
-        _save(
-            inputs.manifest_path.parent.parent / name / "clip_manifest.json", manifest
-        )
-        _save(inputs.annotation_path.with_name(f"{name}.json"), annotation)
-        _save(inputs.cache_path.with_name(f"{name}.json"), cache)
-        shutil.copyfile(inputs.video, inputs.video.with_name(f"{name}.mp4"))
-    rows = rank_clips(inputs.root, inputs.campaign, radius_px=8)
+    original = _comparison(inputs)
+    with dataset_writer(inputs.root, "web", base=original.dataset) as writer:
+        records: list[tuple[WebClip, Split]] = [(original.metadata, "train")]
+        for name in ("more_changes", "only_moved"):
+            clip_id = f"chat_annotation/video__{name}"
+            shard, index = clip_paths(clip_id)
+            meta = original.metadata.model_copy(
+                update=dict(
+                    clip_id=clip_id,
+                    shard=shard,
+                    image_index=index,
+                    annotation=f"annotations/video__{name}.jsonl",
+                )
+            )
+            rows = list(original.frames)
+            cache = json.loads(inputs.cache_path.read_bytes())
+            if name == "more_changes":
+                cache["frames"]["5"]["candidates"] = [_peak(10, 10).model_dump()]
+                rows[6] = rows[6].model_copy(update={"reviewed": True})
+            else:
+                for i, row in enumerate(rows):
+                    cache["frames"][str(i)]["candidates"] = [_peak(10, 10).model_dump()]
+                    rows[i] = row.model_copy(
+                        update={"balls": (_ball([90, 60]),), "reviewed": True}
+                    )
+            _save(inputs.cache_path.with_name(f"video__{name}.json"), cache)
+            writer.encode_clip(
+                meta, ((row, np.zeros((45, 80, 3), np.uint8)) for row in rows)
+            )
+            records.append((meta, "train"))
+        writer.publish(records)
+    rows = rank_clips(BallDataset(inputs.root, "web"), inputs.campaign, radius_px=8)
     assert [row["clip_id"] for row in rows] == [
-        "more_changes",
-        "testclip",
-        "only_moved",
+        "video__more_changes",
+        "video__testclip",
+        "video__only_moved",
     ]
     assert [row["changed_ratio"] for row in rows] == [0.75, 0.5, 1.0]
     assert rows[0]["class_counts"] == {
@@ -584,7 +596,7 @@ def test_synthetic_render_exports_native_fps_panels_gif_and_manifest(
             inputs,
             mode="render",
             overrides=[
-                "clip_id=testclip",
+                "clip_id=video__testclip",
                 "frames.range=0:8",
                 "resolution.width=320",
                 "resolution.height=180",
@@ -628,41 +640,38 @@ def test_synthetic_render_exports_native_fps_panels_gif_and_manifest(
     assert manifest["inputs"]["checkpoint_sha256"] == "b" * 64
     assert manifest["provenance"]["right_codex_annotations"] == "measured"
     assert manifest["provenance"]["arrows_and_borders"] == "schematic"
-    assert manifest["config"]["paths"]["annotation_root"] == str(inputs.root)
+    assert manifest["config"]["dataset_dir"] == "web"
     assert len(manifest["git_commit"]) == 40
     assert (output / "stills/moved.png").is_file()
     with pytest.raises(FileExistsError):
         run_visualization(config)
 
 
-def test_media_hash_mismatch_is_rejected_before_export(inputs: Inputs) -> None:
+@pytest.mark.parametrize("fault", ["media", "pts", "fps", "width", "shard", "missing"])
+def test_rgb_and_timing_checks(inputs: Inputs, fault: str) -> None:
     clip = _comparison(inputs)
-    bad_manifest = clip.prepared.manifest.model_copy(update={"sha256": "f" * 64})
-    bad_clip = replace(clip, prepared=replace(clip.prepared, manifest=bad_manifest))
-    config = build_runtime_config(
-        _config(
-            inputs, mode="render", overrides=["clip_id=testclip", "frames.range=0:8"]
+    if fault == "shard":
+        path = inputs.root / clip.metadata.shard
+        path.write_bytes(path.read_bytes()[:-1] + b"x")
+        with pytest.raises(ValueError, match="SHA-256"):
+            open_frame_input(clip, source="dataset", video=None)
+        return
+    if fault == "media":
+        inputs.video.write_bytes(b"wrong")
+    elif fault == "missing":
+        inputs.video.unlink()
+    elif fault == "pts":
+        rows = list(clip.clip.rows)
+        rows[1] = rows[1].model_copy(update={"pts": rows[1].pts + 1})
+        clip.clip.rows = tuple(rows)
+    elif fault == "fps":
+        clip.clip.fps = Fraction(12)
+    else:
+        clip = replace(
+            clip, metadata=clip.metadata.model_copy(update={"native_size": (320, 180)})
         )
-    )
-    with pytest.raises(ValueError, match="filename/hash"):
-        render_comparison(bad_clip, config, manifest={})
-    assert not (config.run_dir / "presentation").exists()
-
-
-def test_media_pts_mismatch_is_rejected_before_export(inputs: Inputs) -> None:
-    clip = _comparison(inputs)
-    frames = list(clip.prepared.manifest.frames)
-    frames[1] = frames[1].model_copy(update={"clip_pts": frames[1].clip_pts + 1})
-    bad_manifest = clip.prepared.manifest.model_copy(update={"frames": frames})
-    bad_clip = replace(clip, prepared=replace(clip.prepared, manifest=bad_manifest))
-    config = build_runtime_config(
-        _config(
-            inputs, mode="render", overrides=["clip_id=testclip", "frames.range=0:8"]
-        )
-    )
-    with pytest.raises(ValueError, match="PTS/duration"):
-        render_comparison(bad_clip, config, manifest={})
-    assert not (config.run_dir / "presentation").exists()
+    with pytest.raises((ValueError, FileNotFoundError)):
+        open_frame_input(clip, source="video", video=inputs.video)
 
 
 @pytest.mark.parametrize(
@@ -674,10 +683,13 @@ def test_media_pts_mismatch_is_rejected_before_export(inputs: Inputs) -> None:
         ["mode=bad"],
         ["resolution.width=961"],
         ["gif.fps=0"],
-        ["mode=render", "clip_id=testclip", "frames.range=8:8"],
+        ["mode=render", "clip_id=video__testclip", "frames.range=8:8"],
         ["mode=render", "clip_id=../escape", "frames.range=0:8"],
-        ["clip_id=testclip"],
-        ["paths.annotation_root=relative/path"],
+        ["clip_id=video__testclip"],
+        ["dataset_dir=/absolute"],
+        ["frames.source=video"],
+        ["frames.video=path.mp4"],
+        ["frames.source=unknown"],
         ["+playback.unknown=1"],
     ],
 )
@@ -690,55 +702,40 @@ def test_configuration_rejects_invalid_or_ignored_options(
 
 def test_input_paths_are_required_and_rank_output_is_immutable(inputs: Inputs) -> None:
     config = _config(inputs)
-    del config.paths.annotation_root
+    del config.dataset_dir
     with pytest.raises(ValueError):
         build_runtime_config(config)
     runtime = build_runtime_config(_config(inputs))
     assert run_visualization(runtime) == 0
     output = runtime.run_dir / "presentation"
     ranking = json.loads((output / "ranking.json").read_text())
-    assert ranking["clips"][0]["clip_id"] == "testclip"
+    assert ranking["clips"][0]["clip_id"] == "video__testclip"
     with pytest.raises(FileExistsError):
         run_visualization(runtime)
 
 
-def _store(inputs: Inputs, *, frame_count: int = 8) -> Path:
-    manifest = json.loads(inputs.manifest_path.read_text())
-    directory = inputs.root.parent / "store-data/fixture-store"
-    write_store_clip(
-        directory,
-        "chat_annotation/testclip",
-        [stored_frame(frame["clip_pts"]) for frame in manifest["frames"][:frame_count]],
-        source="chat_annotation",
-        size=(80, 45),
-    )
-    path = directory / "metadata.json"
-    metadata = json.loads(path.read_text())
-    # The fixture uses OpenCV's default Q95, so recording it also checks that
-    # the reader does not assume the real dataset's Q90 encoding.
-    metadata["jpeg_quality"] = 95
-    metadata["clips"][0].update(
-        source_width=160,
-        source_height=90,
-        media_sha256=manifest["sha256"],
-        time_base=manifest["time_base"],
-        fps=manifest["nominal_fps"],
-    )
-    _save(path, metadata)
-    return directory
+def test_video_source_uses_the_pinned_media(inputs: Inputs) -> None:
+    clip = _comparison(inputs)
+    frames = open_frame_input(clip, source="video", video=inputs.video)
+    assert frames.rate == Fraction(10)
+    assert list(frames.decode(2, 3))[0].shape == (90, 160, 3)
 
 
-def _store_runtime(inputs: Inputs, directory: Path):
-    return build_runtime_config(
+def test_dataset_rgb_without_original_video_and_original_coordinate_geometry(
+    inputs: Inputs,
+) -> None:
+    inputs.video.unlink()
+    clip = _comparison(inputs)
+    frames = open_frame_input(clip, source="dataset", video=None)
+    assert list(frames.decode(2, 3))[0].shape == (45, 80, 3)
+    assert frames.metadata["coordinate_scale"] == [0.5, 0.5]
+    config = build_runtime_config(
         _config(
             inputs,
             mode="render",
             overrides=[
-                "clip_id=testclip",
+                "clip_id=video__testclip",
                 "frames.range=0:8",
-                "frames.source=store",
-                f"paths.data_root={directory.parent}",
-                f"frames.store_dir={directory.name}",
                 "resolution.width=320",
                 "resolution.height=180",
                 "gif.width=160",
@@ -746,24 +743,6 @@ def _store_runtime(inputs: Inputs, directory: Path):
             ],
         )
     )
-
-
-def test_store_rgb_without_original_video_and_original_coordinate_geometry(
-    inputs: Inputs,
-) -> None:
-    directory = _store(inputs)
-    inputs.video.unlink()
-    clip = _comparison(inputs)
-    frames = open_frame_input(clip, source="store", store_dir=directory)
-    decoded = list(frames.decode(2, 3))
-    assert decoded[0].shape == (45, 80, 3)
-    assert (
-        frames.metadata["media_sha256"]
-        == clip.cache.identity.video_sha256
-        == clip.prepared.manifest.sha256
-    )
-    assert frames.metadata["coordinate_scale"] == [0.5, 0.5]
-    config = _store_runtime(inputs, directory)
     assert run_visualization(config) == 0
     output = config.run_dir / "presentation"
     with Image.open(output / "stills/moved.png") as image:
@@ -775,97 +754,13 @@ def test_store_rgb_without_original_video_and_original_coordinate_geometry(
     np.testing.assert_array_equal(pixels[center[1], center[0]], [138, 201, 38])
     manifest = json.loads((output / "manifest.json").read_text())
     info = manifest["frame_input"]
-    assert info["source"] == "store"
-    assert info["store_dir"] == str(directory)
+    assert info["source"] == "dataset"
+    assert info["dataset_digest"] == clip.dataset.digest
+    assert info["image_payload"]["sha256"] == sha256_file(
+        inputs.root / clip.metadata.shard
+    )
+    assert info["index"]["sha256"] == sha256_file(
+        inputs.root / clip.metadata.image_index
+    )
     assert info["saved_resolution"] == [80, 45]
     assert info["source_resolution"] == [160, 90]
-    assert info["jpeg_quality"] == 95
-    assert info["metadata"]["sha256"] == sha256_file(directory / "metadata.json")
-    assert info["index"]["sha256"] == sha256_file(directory / "index.npz")
-    assert info["image_payload"]["sha256"] == sha256_file(
-        directory / "shards/clip-00000.bin"
-    )
-    timeline = probe_video(output / "annotation_correction.mp4")
-    assert (timeline.rate, len(timeline.pts)) == (Fraction(10), 8)
-
-
-@pytest.mark.parametrize(
-    "case,match",
-    [
-        ("media", "SHA-256"),
-        ("candidate", "SHA-256"),
-        ("frame_count", "frame_count"),
-        ("source_size", "source dimensions"),
-        ("pts", "timestamps"),
-        ("fps", "FPS"),
-        ("quality", "jpeg_quality"),
-        ("clip_id", "no clip"),
-    ],
-)
-def test_store_identity_timing_and_encoding_validation(
-    inputs: Inputs, case: str, match: str
-) -> None:
-    directory = _store(inputs, frame_count=7 if case == "frame_count" else 8)
-    path = directory / "metadata.json"
-    data = json.loads(path.read_text())
-    clip = _comparison(inputs)
-    if case == "media":
-        data["clips"][0]["media_sha256"] = "e" * 64
-    elif case == "candidate":
-        cache = clip.cache.model_copy(
-            update={
-                "identity": clip.cache.identity.model_copy(
-                    update={"video_sha256": "e" * 64}
-                )
-            }
-        )
-        clip = replace(clip, cache=cache)
-    elif case == "source_size":
-        data["clips"][0].update(source_width=320, source_height=180)
-    elif case == "pts":
-        with np.load(directory / "index.npz") as archive:
-            columns = {key: archive[key] for key in archive.files}
-        columns["pts"][1] += 1
-        np.savez(directory / "index.npz", **columns)
-    elif case == "fps":
-        data["clips"][0]["fps"] = "20"
-    elif case == "quality":
-        data["jpeg_quality"] = True
-    elif case == "clip_id":
-        data["clips"][0]["clip_id"] = "chat_annotation/anotherclip"
-    _save(path, data)
-    with pytest.raises((ValueError, KeyError), match=match):
-        open_frame_input(clip, source="store", store_dir=directory)
-
-
-def test_video_input_does_not_substitute_available_store(inputs: Inputs) -> None:
-    directory = _store(inputs)
-    config = _store_runtime(inputs, directory)
-    assert config.frame_source == "store"
-    inputs.video.unlink()
-    with pytest.raises(FileNotFoundError):
-        open_frame_input(_comparison(inputs), source="video", store_dir=None)
-    assert build_runtime_config(_config(inputs)).frame_source == "video"
-
-
-@pytest.mark.parametrize(
-    "overrides",
-    [
-        ["frames.source=store"],
-        ["frames.source=unknown"],
-        ["frames.store_dir=fixture-store"],
-        [
-            "mode=render",
-            "clip_id=testclip",
-            "frames.range=0:8",
-            "frames.source=store",
-            "frames.store_dir=/absolute",
-        ],
-        ["frames.source=store", "frames.store_dir=fixture-store"],
-    ],
-)
-def test_frame_source_selection_rejects_incomplete_or_unused_options(
-    inputs: Inputs, overrides: list[str]
-) -> None:
-    with pytest.raises(ValueError):
-        build_runtime_config(_config(inputs, overrides=overrides))

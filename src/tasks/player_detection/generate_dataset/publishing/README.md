@@ -9,7 +9,7 @@ player/boxes productの `generation_policy` に指定する。実行時にsplit�
   ID不明のレビューは拒否する。未確認・不完全・推定・未解決bboxのframeはignoreで保存する。
 - 確認済み不在はinstance 0件の負例として保存する。全空clipもnative frame/JPEGを失わない。
   検出ゼロや全boxの画面外clipだけから負例を作らない。
-- poseの生成・対象外判定はbbox公開を妨げない。各clipのsource splitは対応ball snapshotから継承する。
+- poseの生成・対象外判定はbbox公開を妨げない。各clipのsource splitは対応するWebの画像datasetから継承する。
   既存同一sourceとsplitが異なる場合は停止する。
 - base snapshotは[既存store固定API](../../data/snapshots/README.md)または前回の公開snapshot。
   既存clipのnative行・教師・semantic hash・splitを維持し、同じclipの追加/更新を拒否する。

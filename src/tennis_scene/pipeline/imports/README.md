@@ -2,7 +2,7 @@
 
 [日本語](README.ja.md) · [简体中文](README.zh-CN.md)
 
-`BallAnnotationImporter` reads saved task v3 annotations. `FixedGeometryImporter`
+`BallAnnotationImporter` reads saved task video annotations. `FixedGeometryImporter`
 registers saved court detection, calibration, side and camera alignment as
 external fixed inputs. Both publish new immutable scene artifacts through
 `bind_import` / `publish_import`. Neither runs GPT, models, calibration, nor
@@ -17,12 +17,12 @@ checks it against the pinned camera media and worker request.
 
 | Input | Scene artifact schema | Interpretation |
 |---|---|---|
-| Saved v3 per camera | `ball_annotations` v1 | Task-owned reader and usage masks |
+| Saved video per camera | `ball_annotations` v1 | Task-owned reader and usage masks |
 | Annotation point pass-through | `ball_annotation_points` v1 | Unchanged coordinates; separate usable/observed/estimated masks |
 | Annotation triangulation | `ball_annotation_trajectory` v1 | New 3D, contributing views, missing reasons and annotation provenance |
 | Pinned fixed bundle | Existing geometry output schemas | External inputs; original dependencies retained as provenance |
 
-The task [v3 contract, reader and usage API](../../../tasks/ball_detection/annotation/video/README.md)
+The task [video contract, reader and usage API](../../../tasks/ball_detection/annotation/video/README.md)
 remain authoritative; scene does not define another state table. Pass
 `VideoAnnotationInput` values pinned by video registration, independently of the
 annotation documents. The importer matches source byte identities, camera, image size,
@@ -118,7 +118,7 @@ base contract; the binder declares its annotation trajectory port.
 ```
 
 Small asymmetric synthetic cameras and independently projected known 3D points
-cover saved v3 reads, estimated contributions, missingness, persistence, fixed
+cover saved video reads, estimated contributions, missingness, persistence, fixed
 geometry without execution, changed inputs/arrays and equal-weight noisy-view
 fitting. They do not establish real-video annotation accuracy or acceptance.
 

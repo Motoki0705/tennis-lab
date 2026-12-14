@@ -24,7 +24,7 @@ import cv2
 import numpy as np
 from numpy.typing import NDArray
 
-from src.tasks.annotation.migration.legacy_format.media import check_clip, decode_range
+from src.tasks.annotation.prepared.media import check_clip, decode_range
 from src.tasks.player_detection.configuration import GenerateDatasetConfig
 from src.tasks.player_detection.data.store import (
     BBOX_SOURCE_CODES,

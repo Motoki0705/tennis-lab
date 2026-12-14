@@ -12,13 +12,12 @@ from typing import Any, Literal
 
 import numpy as np
 
-from src.tasks.ball_detection.data.store import BallFrameStore, ClipRecord
-from src.tasks.ball_detection.generate_dataset.frame_store.publishing.snapshot import (
-    load_snapshot,
-)
+from src.tasks.ball_detection.data.datasets.integrity import MANIFEST
+from src.tasks.ball_detection.data.datasets.reader import BallDataset, CameraClip
 from src.tasks.base.annotation.artifacts import (
     annotation_reference,
     artifact_lock,
+    data_reference,
     read_document,
     verify_reference,
     write_document,
@@ -27,6 +26,7 @@ from src.tasks.base.annotation.contracts import (
     AdoptionReceipt,
     ArtifactRef,
     ClipManifest,
+    Digest,
     Document,
     content_digest,
 )
@@ -63,7 +63,18 @@ class BboxInput(Document):
         "player.corrected-bbox-input.v1"
     )
     id_review: ArtifactRef
-    ball_snapshot: ArtifactRef
+    web_dataset: ArtifactRef
+
+
+class PinnedBboxInput(Document):
+    """Persist only immutable dependencies. The Web hash list changes on append."""
+
+    schema_version: Literal["player.pinned-bbox-input.v1"] = (
+        "player.pinned-bbox-input.v1"
+    )
+    id_review: ArtifactRef
+    shard: ArtifactRef
+    clip_sha256: Digest
 
 
 class TrackingModels(Document):
@@ -81,7 +92,11 @@ class TrackingReceipt(Document):
     profile: dict[str, Any]
     observations: int
     unassigned_rows: tuple[int, ...]
-    clip_reid_normalization: str | None = None  # Legacy reviews can pin unversioned tracking.
+    source_track_ids: tuple[tuple[int, ...], ...]
+    link_candidates: tuple[dict[str, Any], ...]
+    clip_reid_normalization: str | None = (
+        None  # Legacy reviews can pin unversioned tracking.
+    )
 
 
 class IdentityReview(Document):
@@ -107,70 +122,123 @@ class FinalReview(Document):
 @dataclass(frozen=True)
 class ReviewedInput:
     reference: ArtifactRef
-    input: BboxInput
+    input: PinnedBboxInput
     binding: IdReviewBinding
     adoption: AdoptionReceipt
     context: ReviewContext
     manifest: ClipManifest
     labels: PlayerLabels
-    store: BallFrameStore
-    clip: ClipRecord
+    images: BallDataset
+    clip: CameraClip
     shard: ArtifactRef
 
 
-def load_input(layout: AnnotationLayout, reference: ArtifactRef) -> ReviewedInput:
-    value = read_document(layout, reference, BboxInput)
-    binding = read_document(layout, value.id_review, IdReviewBinding)
+def open_web(
+    layout: AnnotationLayout, reference: ArtifactRef, *, pinned_clips: bool = False
+) -> BallDataset:
+    """New requests pin hashes.json. Saved requests verify each immutable clip instead."""
+    path = (
+        layout.artifact_path(reference)
+        if pinned_clips
+        else verify_reference(layout, reference)
+    )
+    if reference.role != "data" or path.name != MANIFEST:
+        raise ValueError("Expected a data-root Web dataset hash list")
+    return BallDataset(path.parent, "web")
+
+
+def _bbox_context(
+    layout: AnnotationLayout, id_review: ArtifactRef
+) -> tuple[IdReviewBinding, AdoptionReceipt, Revision, ReviewContext, ClipManifest]:
+    binding = read_document(layout, id_review, IdReviewBinding)
     adoption = read_document(layout, binding.bbox_review, AdoptionReceipt)
     if adoption.task != "player":
         raise ValueError("Corrected tracking requires a player bbox adoption")
     revision = read_document(layout, adoption.revision, Revision)
     context = read_document(layout, revision.context, ReviewContext)
+    manifest = read_document(layout, context.manifest, ClipManifest)
+    return binding, adoption, revision, context, manifest
+
+
+def _web_clip(images: BallDataset, manifest: ClipManifest) -> CameraClip:
+    return images.read_clip(
+        f"chat_annotation/{manifest.source.video_id}__{manifest.clip_id}"
+    )
+
+
+def web_clip_digest(images: BallDataset, clip: CameraClip) -> str:
+    # Include the original annotation and the exact stored rows (both PTS axes),
+    # JPEG ranges and split. None of these depend on unrelated clips.
+    meta = clip.metadata
+    fingerprint: str = content_digest(
+        [
+            meta.model_dump(mode="json"),
+            clip.split,
+            clip.shard_sha256,
+            images.file_digest(meta.image_index),
+            images.file_digest(meta.annotation),
+        ]
+    )
+    return fingerprint
+
+
+def load_input(layout: AnnotationLayout, reference: ArtifactRef) -> ReviewedInput:
+    value = read_document(layout, reference, PinnedBboxInput)
+    binding, adoption, revision, context, manifest = _bbox_context(
+        layout, value.id_review
+    )
     adapter = PlayerReviewAdapter()
     head, sealed = RevisionStore(layout).current(revision.context, adapter)
     if head != adoption.revision or sealed not in (None, binding.bbox_review):
         raise ValueError("Bbox revision changed after tracking input was fixed")
-    manifest = read_document(layout, context.manifest, ClipManifest)
     adapter.validate_adoption(layout, context, manifest, head, adoption)
     labels = read_document(layout, revision.payload, PlayerLabels)
     validate_binding(layout, value.id_review, revision.context, head, labels)
-    snapshot, store = load_snapshot(layout, value.ball_snapshot)
-    candidates = [
-        c
-        for c in snapshot.clips
-        if c.canonical_clip_id == manifest.clip_id or c.clip_id == manifest.clip_id
-    ]
-    if len(candidates) != 1:
-        raise ValueError("Ball snapshot must identify the exact bbox clip")
-    identity = candidates[0]
-    clip = store.clip_by_id(identity.store_clip_id)
-    rows = store.clip_rows(clip)
-    if (
-        identity.source_id,
-        clip.media_sha256,
-        clip.width,
-        clip.height,
-        clip.frame_count,
-        Fraction(clip.time_base),
-    ) != (
-        manifest.source.canonical_id,
-        manifest.media.digest,
-        manifest.width,
-        manifest.height,
-        len(manifest.frames),
-        Fraction(manifest.time_base),
-    ):
-        raise ValueError("Bbox media/geometry identity differs from ball snapshot")
-    if clip.clip_id in store.video_frames:
+    shard_path = layout.artifact_path(value.shard)
+    if value.shard.role != "data" or shard_path.parent.name != "shards":
+        raise ValueError("Expected a Web JPEG shard under the data root")
+    images = BallDataset(shard_path.parent.parent, "web")
+    clip = _web_clip(images, manifest)
+    if value.clip_sha256 != web_clip_digest(images, clip):
         raise ValueError(
-            "Player publication requires the planned native JPEG ball snapshot"
+            "Pinned Web clip metadata, annotation, frames or images changed"
         )
-    if not np.array_equal(
-        store.frames["frame_index"][rows], [f.frame_index for f in manifest.frames]
-    ) or not np.array_equal(
-        store.frames["pts"][rows], [f.clip_pts for f in manifest.frames]
+    meta = clip.metadata
+    size = (manifest.width, manifest.height)
+    if (
+        meta.dataset != "web"
+        or meta.recording_id != manifest.source.video_id
+        or meta.media_sha256 != manifest.media.digest
+        or meta.source_media_sha256 != manifest.source.media.digest
+        or meta.image_size != size
+        or meta.native_size != size
+        or len(clip) != len(manifest.frames)
+        or clip.time_base != Fraction(manifest.time_base)
+        or clip.fps != Fraction(manifest.nominal_fps)
     ):
-        raise ValueError("Bbox frame/PTS identity differs from ball snapshot")
+        raise ValueError("Bbox media/geometry identity differs from Web images")
+    for sample, frame in zip(clip, manifest.frames, strict=True):
+        if (
+            sample.frame_index,
+            sample.pts,
+            sample.source_frame_index,
+            sample.source_pts,
+            sample.source_time_base,
+            sample.is_target,
+        ) != (
+            frame.frame_index,
+            frame.clip_pts,
+            frame.source_frame_index,
+            frame.source_pts,
+            clip.time_base,
+            manifest.target_range.start
+            <= frame.frame_index
+            < manifest.target_range.stop,
+        ):
+            raise ValueError("Bbox frame/PTS identity differs from Web images")
+    shard = data_reference(layout, clip[0].image.path)
+    if shard != value.shard or shard.digest != clip.shard_sha256:
+        raise ValueError("Web JPEG content differs from its hash list")
     return ReviewedInput(
         reference,
         value,
@@ -179,17 +247,25 @@ def load_input(layout: AnnotationLayout, reference: ArtifactRef) -> ReviewedInpu
         context,
         manifest,
         labels,
-        store,
+        images,
         clip,
-        identity.shard,
+        shard,
     )
 
 
 def pin_input(layout: AnnotationLayout, value: BboxInput) -> ArtifactRef:
+    images = open_web(layout, value.web_dataset)
+    *_, manifest = _bbox_context(layout, value.id_review)
+    clip = _web_clip(images, manifest)
+    pinned = PinnedBboxInput(
+        id_review=value.id_review,
+        shard=data_reference(layout, clip[0].image.path),
+        clip_sha256=web_clip_digest(images, clip),
+    )
     reference = write_document(
         layout,
-        layout.path("annotations", "player-pose", "inputs", value.sha256 + ".json"),
-        value,
+        layout.path("annotations", "player-pose", "inputs", pinned.sha256 + ".json"),
+        pinned,
     )
     inputs = load_input(layout, reference)
     StorageCatalog(layout).protect(
@@ -200,7 +276,7 @@ def pin_input(layout: AnnotationLayout, value: BboxInput) -> ArtifactRef:
             reason="bbox adoption retained until final identity review",
             roots=(reference,),
             documents=(
-                value,
+                pinned,
                 inputs.binding,
                 inputs.adoption,
                 inputs.context,
@@ -225,7 +301,12 @@ def real_observations(labels: PlayerLabels) -> list[tuple[int, PlayerObservation
 
 def _raw_tracks(
     inputs: ReviewedInput, features: list[DetectionFeatures], aflink: AFLink
-) -> tuple[dict[str, Any], tuple[int, ...]]:
+) -> tuple[
+    dict[str, Any],
+    tuple[int, ...],
+    tuple[tuple[int, ...], ...],
+    tuple[dict[str, Any], ...],
+]:
     tracked = track_sequence(
         features,
         fps=float(Fraction(inputs.manifest.nominal_fps)),
@@ -240,7 +321,9 @@ def _raw_tracks(
     if len(set(seen.tolist())) != len(seen) or (seen >= len(observations)).any():
         raise ValueError("Tracker changed or duplicated an observation row")
     missing = tuple(sorted(set(range(len(observations))) - set(seen.tolist())))
-    next_id = int(ids.max()) + 1 if len(ids) else 1
+    next_id = (
+        max((t for group in tracked.source_track_ids for t in group), default=0) + 1
+    )
     for row in missing:
         frame, _ = observations[row]
         extra: np.ndarray = np.full((1, len(inputs.labels.frames)), -1, np.int64)
@@ -269,20 +352,28 @@ def _raw_tracks(
             ScoreOrigin.MODEL if item.score_origin == "model" else ScoreOrigin.MISSING
         )
     boxes[rows < 0] = 0
-    return dict(
-        frame_index=np.arange(len(inputs.labels.frames), dtype=np.int64),
-        pts=np.asarray([f.frame.clip_pts for f in inputs.labels.frames], np.int64),
-        source_pts=np.asarray(
-            [f.frame.source_pts for f in inputs.labels.frames], np.int64
+    return (
+        dict(
+            frame_index=np.arange(len(inputs.labels.frames), dtype=np.int64),
+            pts=np.asarray([f.frame.clip_pts for f in inputs.labels.frames], np.int64),
+            source_pts=np.asarray(
+                [f.frame.source_pts for f in inputs.labels.frames], np.int64
+            ),
+            track_ids=ids,
+            boxes=boxes,
+            detection_rows=rows,
+            observation_ids=observation_ids,
+            bbox_hashes=bbox_hashes,
+            scores=scores,
+            score_origin=origins,
         ),
-        track_ids=ids,
-        boxes=boxes,
-        detection_rows=rows,
-        observation_ids=observation_ids,
-        bbox_hashes=bbox_hashes,
-        scores=scores,
-        score_origin=origins,
-    ), missing
+        missing,
+        (
+            *tracked.source_track_ids,
+            *((int(track),) for track in ids[len(tracked.track_ids) :]),
+        ),
+        tracked.link_candidates,
+    )
 
 
 def track_corrected(
@@ -340,9 +431,7 @@ def track_corrected(
             features.append(
                 extractor.extract(
                     frame.frame.frame_index,
-                    inputs.store.read_bgr(
-                        inputs.store.row_of(inputs.clip, frame.frame.frame_index)
-                    ),
+                    inputs.clip[frame.frame.frame_index].image.read_bgr(),
                     np.arange(row, row + len(observations), dtype=np.int64),
                     boxes,
                     np.asarray([o.confidence for o in observations], np.float32),
@@ -358,7 +447,7 @@ def track_corrected(
                 )
             )
             row += len(observations)
-        raw, missing = _raw_tracks(inputs, features, aflink)
+        raw, missing, source_ids, candidates = _raw_tracks(inputs, features, aflink)
         directory.mkdir(parents=True, exist_ok=True)
         write_npz(directory / "tracks.npz", **raw)
         receipt = TrackingReceipt(
@@ -368,6 +457,8 @@ def track_corrected(
             profile=profile,
             observations=row,
             unassigned_rows=missing,
+            source_track_ids=source_ids,
+            link_candidates=candidates,
             clip_reid_normalization=CLIP_REID_NORMALIZATION_VERSION,
         )
         return write_document(layout, receipt_path, receipt)

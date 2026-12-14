@@ -47,7 +47,7 @@ export function drawPlayers(ctx, people, options, scale) {
     }
     ctx.lineWidth = Math.max(0.5, Math.min(1, line)) / scale;
     if (options.boxes) ctx.strokeRect(x1, y1, x2 - x1, y2 - y1);
-    if (options.pose) {
+    if (options.pose && person.keypoints !== null) {
       ctx.lineWidth = line / scale;
       ctx.beginPath();
       for (const [a, b] of COCO_EDGES) {

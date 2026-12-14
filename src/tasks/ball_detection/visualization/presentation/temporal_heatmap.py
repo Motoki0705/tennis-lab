@@ -10,7 +10,8 @@ from typing import Any
 import cv2
 
 from src.tasks.ball_detection.checkpoints.temporal import save_json
-from src.tasks.ball_detection.data.store import BallFrameStore
+from src.tasks.ball_detection.configuration import require_external_outputs
+from src.tasks.ball_detection.data.selection import TrainingInputs
 from src.tasks.ball_detection.evaluation.temporal_heatmap import EVALUATION_SCHEMA
 from src.tasks.ball_detection.evaluation.temporal_heatmap_metrics import present
 from src.tasks.ball_detection.visualization.rendering.clip_renderer import (
@@ -36,14 +37,15 @@ def render_temporal_heatmap_comparison(evaluations: list[Path], *, clip_id: str,
                 or report["rgb_shards_sha256"] != first["rgb_shards_sha256"]
                 or report["image_decode"] != first["image_decode"] or report["runtime"]["precision"] != first["runtime"]["precision"]):
             raise ValueError("Compare evaluations on identical frames, teachers, snapshot, decoder and precision")
-    store_root = Path(first["snapshot"]["directory"])
-    if any(dual_sha256(store_root / name) != digest for name, digest in first["snapshot"]["hashes"].items()):
-        raise ValueError("Comparison snapshot identity changed")
-    store = BallFrameStore(store_root)
-    clip = store.clip_by_id(clip_id)
-    if dual_sha256(store.image_path(clip)) != first["rgb_shards_sha256"][clip_id]:
+    inputs = TrainingInputs.reopen(first["snapshot"])
+    require_external_outputs(inputs.roots.values(), output, output.with_suffix(".json"))
+    camera = inputs.read_clip(clip_id)
+    clip = camera.metadata
+    width_px, height_px = clip.image_size
+    expected = inputs.datasets[clip.dataset].shard_digest(clip_id)
+    if expected != first["rgb_shards_sha256"][clip_id] or dual_sha256(camera[0].image.path) != expected:
         raise ValueError("Comparison RGB shard changed since evaluation")
-    if clip.split != first["split"] or stop > clip.frame_count:
+    if camera.split != first["split"] or stop > clip.frame_count:
         raise ValueError("Comparison range leaves the evaluated split/clip")
     selected = []
     for path, report in zip(evaluations, reports, strict=True):
@@ -62,12 +64,12 @@ def render_temporal_heatmap_comparison(evaluations: list[Path], *, clip_id: str,
         if set(frames) != set(range(start, stop)):
             raise ValueError("Comparison range is not completely covered by each evaluation")
         selected.append(frames)
-    height = max(2, round(clip.height * panel_width / clip.width / 2) * 2)
+    height = max(2, round(height_px * panel_width / width_px / 2) * 2)
     draw = DrawStyle(gt_radius=4, pred_radius=4, thickness=1, gt_color_rgb=(0, 255, 0),
                      pred_color_rgb=(255, 140, 0), text_color_rgb=(245, 245, 245), muted_text_color_rgb=(170, 170, 170))
     with VideoWriter(output, fps=float(Fraction(clip.fps))) as writer:
         for frame in range(start, stop):
-            rgb = store.read_bgr(store.row_of(clip, frame))[..., ::-1].copy()
+            rgb = camera[frame].image.read_bgr()[..., ::-1].copy()
             rgb = cv2.resize(rgb, (panel_width, height))
             panels = []
             for report, records in zip(reports, selected, strict=True):
@@ -75,7 +77,8 @@ def render_temporal_heatmap_comparison(evaluations: list[Path], *, clip_id: str,
                 # Show the raw coordinate even when below the validation presence threshold.
                 panel = render_overlay_frames(frames_rgb=[rgb], pred_coords_normalized=[tuple(record["pred_uv"])],
                                                pred_visibility=[True], draw=draw)[0]
-                mode = "present" if present(record["score"], report["calibration"]) else "absent"
+                mode = ("uncalibrated" if report["calibration"]["mode"] == "unavailable" else
+                        "present" if present(record["score"], report["calibration"]) else "absent")
                 label = f"{report['model_kind']} T={report['model_config']['frames']} | {frame} | {mode} {record['score']:.3f}"
                 panels.append(label_panel(panel, text=label, label_height=32, background_rgb=(18, 18, 18),
                                           text_color_rgb=(245, 245, 245), text_scale=.4, text_thickness=1))

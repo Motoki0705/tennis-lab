@@ -2670,22 +2670,49 @@ def test_configuration_consumer_rejects_a_forwarded_paths_schema(
     ]
 
 
+def _hydra_target_exists(target: str, trees: Mapping[Path, ast.Module]) -> bool:
+    """Check the module and the callable that Hydra instantiates within it."""
+    module, _, symbol = target.rpartition(".")
+    path = _module_path(module)
+    if path is None or path not in trees:
+        return False
+    return any(
+        isinstance(node, (ast.ClassDef, ast.FunctionDef)) and node.name == symbol
+        for node in trees[path].body
+    )
+
+
+def test_hydra_target_requires_a_declared_callable() -> None:
+    module = "src.utils.hydra"
+    path = _module_path(module)
+    assert path is not None
+    trees = {path: ast.parse("class Guard: pass\ndef create(): pass\nvalue = 1")}
+    assert _hydra_target_exists(f"{module}.Guard", trees)
+    assert _hydra_target_exists(f"{module}.create", trees)
+    assert not _hydra_target_exists(f"{module}.Missing", trees)
+    assert not _hydra_target_exists(f"{module}.value", trees)
+    assert not _hydra_target_exists(f"{module}.absent.Guard", trees)
+
+
 def test_repository_cli_and_dynamic_target_modules_exist(
     repository_snapshot: _RepositorySnapshot,
 ) -> None:
-    patterns = (
-        re.compile(r"\bpython(?:3)?\s+-m\s+(src(?:\.[A-Za-z_]\w*)+)"),
-        re.compile(r"(?m)^\s*_target_:\s*['\"]?(src(?:\.[A-Za-z_]\w*)+)"),
-    )
+    cli = re.compile(r"\bpython(?:3)?\s+-m\s+(src(?:\.[A-Za-z_]\w*)+)")
+    hydra_target = re.compile(r"(?m)^\s*_target_:\s*['\"]?(src(?:\.[A-Za-z_]\w*)+)")
     discovered: list[tuple[Path, str]] = []
     missing: list[str] = []
     for path in repository_snapshot.consumer_files:
         text = repository_snapshot.texts[path]
-        for pattern in patterns:
+        for pattern in (cli, hydra_target):
             for match in pattern.finditer(text):
                 module = match.group(1)
                 discovered.append((path, module))
-                if _module_path(module) is None:
+                exists = (
+                    _module_path(module) is not None
+                    if pattern is cli
+                    else _hydra_target_exists(module, repository_snapshot.trees)
+                )
+                if not exists:
                     missing.append(f"{path.relative_to(REPOSITORY_ROOT)}: {module}")
 
     assert discovered, "consumer scan found no CLI or dynamic-target modules"

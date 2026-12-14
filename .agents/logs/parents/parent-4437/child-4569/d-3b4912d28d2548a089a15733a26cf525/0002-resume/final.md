@@ -1,0 +1,5 @@
+再開処理の5件の失敗を修正し、関連する9件のテストがすべて合格しました。SQLAlchemy不足もworktree内で解消しました。
+
+修正後のHEAD `c60a417fbce9f47a25467c7021d5fb122b34c767` で3件の独立jobを実行中です。結果確認後、実データ同値検査・短い学習・PR作成・CI比較を進めます。[担当Issueの記録](https://github.com/Motoki0705/tennis-lab/issues/4569#issuecomment-7659183332)
+
+PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"local","job_ids":["20261212T202245Z_5ca51cface60_i4569-prepush-c60a417fb","20261212T202245Z_513c91ba76e5_i4569-ball-tests-c60a417fb","20261212T202246Z_98f954b79ad9_i4569-knowledge-c60a417fb"]},"pr":null,"head":"c60a417fbce9f47a25467c7021d5fb122b34c767","verification":[{"status":"failed","summary":"旧HEADの規約テストはSQLAlchemy不足で収集失敗。関連テストは1162件合格、再開処理5件失敗、5件skip"},{"status":"passed","summary":"過去の準備モジュールへの依存を分離し、再開テスト9件が14.28秒で合格。不足依存をworktree内に補い設定定義399件の読込を確認"},{"status":"not_run","summary":"実データ同値検査、両学習経路の短い実行、PRとmainの全体CI比較は再開後に実施"}]}

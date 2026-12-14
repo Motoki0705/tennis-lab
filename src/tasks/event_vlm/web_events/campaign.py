@@ -16,11 +16,11 @@ from threading import Event
 from time import sleep
 from typing import Any
 
-from src.tasks.annotation.migration.legacy_format.contracts import (
+from src.tasks.annotation.prepared.contracts import (
     read_json,
     sha256_file,
 )
-from src.tasks.ball_detection.data.store import BallFrameStore
+from src.tasks.ball_detection.data.datasets.reader import BallDataset
 from src.utils.io import json_value, write_json_atomic
 
 from .evidence import Evidence, prepare_evidence, render_overlay, timestamps
@@ -96,7 +96,7 @@ class Campaign:
         return self.repo / ".agents/ops/lib/agent_exec.sh"
 
     def _evidence(
-        self, clip: InputClip, store: BallFrameStore, target: Path
+        self, clip: InputClip, dataset: BallDataset, target: Path
     ) -> Evidence:
         target.parent.mkdir(parents=True, exist_ok=True)
         if target.exists():
@@ -105,7 +105,7 @@ class Campaign:
             dir=target.parent, prefix=".evidence-"
         ) as staging:
             path = Path(staging)
-            evidence = prepare_evidence(clip, store, path)
+            evidence = prepare_evidence(clip, dataset, path)
             write_json_atomic(
                 path / "receipt.json",
                 {
@@ -287,7 +287,7 @@ class Campaign:
             )
 
     def _clip(
-        self, clip: InputClip, store: BallFrameStore, guide: str, held: Event
+        self, clip: InputClip, dataset: BallDataset, guide: str, held: Event
     ) -> dict[str, object]:
         if held.is_set():
             raise CampaignHeld("campaign held before processing clip")
@@ -296,7 +296,7 @@ class Campaign:
         evidence_path = directory / "evidence"
         if self.evidence_cache is not None:
             evidence_path = self.evidence_cache / clip.clip_id
-        evidence = self._evidence(clip, store, evidence_path)
+        evidence = self._evidence(clip, dataset, evidence_path)
         receipt = evidence.path / "receipt.json"
         if self.evidence_cache is not None:
             local_receipt = directory / "evidence-location.json"
@@ -351,13 +351,13 @@ class Campaign:
     def run(
         self,
         clips: list[InputClip],
-        store: BallFrameStore,
+        dataset: BallDataset,
         inventory: Path,
     ) -> dict[str, object]:
         self.output.mkdir(parents=True, exist_ok=True, mode=0o700)
         with (self.output / ".campaign.lock").open("a") as lock:
             flock(lock, LOCK_EX | LOCK_NB)
-            return self._run_locked(clips, store, inventory)
+            return self._run_locked(clips, dataset, inventory)
 
     def _execution_revision(self, proposed: dict[str, object]) -> Path | None:
         path = self.output / "plan.json"
@@ -395,13 +395,15 @@ class Campaign:
     def _run_locked(
         self,
         clips: list[InputClip],
-        store: BallFrameStore,
+        dataset: BallDataset,
         inventory: Path,
     ) -> dict[str, object]:
         if (self.output / "stopped-by-parent.json").exists():
             raise ValueError(
                 "stopped campaign is sealed; use the offline finalize command"
             )
+        if read_json(inventory)["web_dataset_sha256"] != dataset.digest:
+            raise ValueError("Web dataset differs from the pinned inventory")
         guide = guide_text(self.repo)
         started = time.monotonic()
         inventory_hash = sha256_file(inventory)
@@ -449,7 +451,7 @@ class Campaign:
         held = Event()
         with ThreadPoolExecutor(max_workers=self.workers) as pool:
             futures = {
-                pool.submit(self._clip, clip, store, guide, held): clip
+                pool.submit(self._clip, clip, dataset, guide, held): clip
                 for clip in clips
             }
             for future in as_completed(futures):

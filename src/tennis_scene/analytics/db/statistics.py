@@ -240,13 +240,26 @@ def _fingerprint(
         for identity in payload["player_identity_maps"]:
             if "evidence_json" in identity:
                 identity["evidence_json"] = strict_identity_evidence(identity["evidence_json"])
+        # Re-ingest and geometry backfill can add samples used only by the best reading.
+        # Positioning also uses this strict projection of the input rows.
+        for clip in payload["clips"]:
+            metadata = clip.get("metadata_json")
+            if metadata is not None and "adopted_bounce_positions" in metadata:
+                clip["metadata_json"] = {k: v for k, v in metadata.items() if k != "adopted_bounce_positions"}
+        for shot in payload["shot_geometry_features"]:
+            quality = shot.get("quality_json")
+            if quality is not None and "estimation_support" in quality:
+                shot["quality_json"] = {k: v for k, v in quality.items() if k != "estimation_support"}
     if "shot_attributions" in tables:
         payload["shot_attributions"] = tables["shot_attributions"]
     fingerprint: str = json_export_sha256(
         {
             "version": version,
+            **({"geometry_estimation_version": 3} if policy.best_estimate else {}),
             **({"identity_estimates": "first_serve.v2"} if policy.best_estimate else {}),
             "input_policy": policy.to_record(),
+            **({"sequence_estimation": "minimum_rejection_path.v2"}
+               if policy.mode == ANNOTATED_SEQUENCE and policy.best_estimate else {}),
             **({"fact_policy_sha256": fact_policy_sha256} if fact_policy_sha256 is not None else {}),
             "definitions": {} if positioning_input else {
                 key: definition.definition_version
@@ -401,6 +414,9 @@ def _point_result(point: PointFacts) -> Row:
     sequence = point.row["score_source"] == MATCH_SEQUENCE_SOURCE
     return {
         "point_id": point.id,
+        **({"estimated_inputs": estimate_records(
+            item for inputs in point.play_inputs.values() for item in inputs
+        )} if point.play_inputs else {}),
         **({"identity_estimates": estimate_records((
             *point.pair_estimates, *point.team_estimates, *point.server_estimates, *point.receiver_estimates,
         ))} if point.pair_estimates or point.team_estimates or point.server_estimates or point.receiver_estimates else {}),
@@ -468,6 +484,8 @@ def _contact_result(
         "ball_event_id": contact.id,
         "estimated_inputs": estimate_records((
             *contact.estimates, *contact.role_estimates, *contact.immediate_estimates, *contact.line_estimates,
+            *(item for view in contact.views for item in view.number_estimates),
+            *(item for fields in contact.geometry_inputs.values() for item in fields),
             *contact.attribution_inputs("player"), *contact.attribution_inputs("pair"), *contact.attribution_inputs("team"),
         )),
         "point_id": contact.point_id,
@@ -505,8 +523,8 @@ def _contact_result(
         "geometry_line_call_allowed": contact.geometry_line_call_allowed,
         "outcome_gt_label_ids": [ref.label_id for ref in contact.outcome_gt],
         "landing_missing_reason": (
-            contact.geometry["landing_missing_reason"]
-            if contact.geometry
+            contact.landing_geometry["landing_missing_reason"]
+            if contact.landing_geometry
             else "geometry_missing"
         ),
         "views": [
@@ -1012,14 +1030,14 @@ def generate_statistics(
         ),
         "landing_missing_by_reason": dict(
             Counter(
-                contact.geometry["landing_missing_reason"]
-                if contact.geometry
+                contact.landing_geometry["landing_missing_reason"]
+                if contact.landing_geometry
                 else "geometry_missing"
                 for contact in data.contacts
                 if contact.exclusion is None
                 and (
-                    contact.geometry is None
-                    or contact.geometry["landing_missing_reason"] is not None
+                    contact.landing_geometry is None
+                    or contact.landing_geometry["landing_missing_reason"] is not None
                 )
             )
         ),

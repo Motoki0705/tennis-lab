@@ -73,6 +73,7 @@ from src.tennis_scene.analytics.shot_analysis import (
     shot_conditions,
 )
 from src.tennis_scene.analytics.shot_outcomes import (
+    GEOMETRY_OUTCOME_CONFLICT,
     practical_contact_sources,
     practical_landing,
     practical_shot_outcome,
@@ -109,12 +110,20 @@ from src.tennis_scene.analytics.statistics_inputs import (
     practical_input,
     statistics_input,
 )
-from src.tennis_scene.analytics.statistics_line_calls import GeometryLineCall
+from src.tennis_scene.analytics.statistics_line_calls import (
+    GEOMETRY_FIRST_SERVE_CONFLICT,
+    OVERLAPPING_LINE_CONFLICT,
+    GeometryLineCall,
+)
 from src.tennis_scene.analytics.statistics_outcome_gt import (
     GtRef,
     attempt_gt_ref,
 )
-from src.tennis_scene.analytics.statistics_outcomes import OUT_CAUSES, SHOT_ERRORS
+from src.tennis_scene.analytics.statistics_outcomes import (
+    OUT_CAUSES,
+    SHOT_ERRORS,
+    SHOT_FAILURES,
+)
 from src.tennis_scene.analytics.statistics_score_candidates import (
     RateUnit,
     score_candidate_population,
@@ -516,7 +525,7 @@ def _cell(
         or (filters.get("mode") == REVIEWED_SEQUENCE and definition.metric_id in _REVIEWED_WINNER_METRICS)
     ):
         confirmation["winner_source"] = (
-            MATCH_SEQUENCE_SOURCE if any(
+            MATCH_SEQUENCE_SOURCE if (best_estimate and filters.get("mode") == ANNOTATED_SEQUENCE) or any(
                 item.reason == "human_score_not_confirmed" for sample in resolved for item in sample.estimates
             ) else "projects_json"
         )
@@ -785,7 +794,9 @@ def _first_serve_reference(
     if call is None:
         if existing is not None or shot.reference_line_hold is None:
             return None
-        sample = _geometry_unresolved(point.id, shot.reference_line_hold)
+        sample = _geometry_unresolved(point.id, shot.reference_line_hold).with_estimates(
+            *shot.geometry_inputs.get("line", ()),
+        )
         return _trace_geometry_numbering(replace(
             sample, number_basis=basis,
             attempts=(attempt["id"], *(row["id"] for row in shot.reference_second_serves)),
@@ -803,7 +814,7 @@ def _first_serve_reference(
         sample = _result(point.id, point.winner == side)
     return _trace_geometry_numbering(replace(
         sample, route=route, number_basis=basis, attempts=(attempt["id"],), geometry_line_call=call,
-    ), numbered)
+    ).with_estimates(*shot.geometry_inputs.get("line", ())), numbered)
 
 
 def _numbered_point(
@@ -934,6 +945,13 @@ def _loss_player(point: CanonicalPoint, winner: Side) -> str | None:
     return None
 
 
+def _last_contact(point: CanonicalPoint) -> Contact | None:
+    return next((
+        shot for shot in reversed(point.shots)
+        if shot.exclusion is None and shot.eligibility_reason is None
+    ), None)
+
+
 def _point_identity(sample: Sample, subject: Subject, point: CanonicalPoint, metric_id: str) -> Sample:
     if point.reason or sample.reason == "error_assessment_undetermined":
         return sample
@@ -1016,14 +1034,22 @@ def _point_result(
             side = role_team
         elif side is not None and side != role_team:
             return _excluded(event_id, "other_point_role")
+    loss_inputs: tuple[EstimatedInput, ...] = ()
     if subject.kind == "player" and metric_id in _PLAYER_LOSS_METRICS:
         if point.winner is None:
             return _unknown(event_id, "winner_unknown")
         player = _loss_player(point, point.winner)
+        if player is None and point.selected is not None and (last := _last_contact(point)) is not None:
+            player = last.player
+            if player is not None:
+                loss_inputs = (*last.estimates, *last.attribution_inputs("player"), EstimatedInput(
+                    "ball_events", last.id, "loss_player", "loss_player_unresolved",
+                    "last_contact_hitter", player,
+                ))
         if player is None:
             return _unknown(event_id, "loss_player_unresolved")
         if player != subject.id:
-            return _excluded(event_id, "other_player")
+            return _excluded(event_id, "other_player").with_estimates(*loss_inputs)
         side = other_side(point.winner)
     if side is None:
         return _unknown(event_id, "scoring_team_unknown")
@@ -1141,13 +1167,13 @@ def _point_result(
                 ),
                 point.outcome_gt,
             )
-        )
+        ).with_estimates(*loss_inputs)
     assessment = only_known(view.assessment for view in point.local)
     if assessment is None:
-        return _unknown(event_id, "error_assessment_undetermined")
+        return _unknown(event_id, "error_assessment_undetermined").with_estimates(*loss_inputs)
     expected = "forced" if metric_id == "point.forced_error_count" else "unforced"
     return _result(
-        event_id, assessment == expected, pairs=pairs,
+        event_id, assessment == expected, pairs=pairs, estimates=loss_inputs,
         shots=tuple(sorted({key for view in point.local for key in view.terminal_event_ids}))
         if subject.kind == "player" else (),
         attempts=tuple(sorted({key for view in point.local for key in view.terminal_attempt_ids}))
@@ -1172,6 +1198,8 @@ def _serve_analysis_sample(
                            "count_probable_serve", {"kind": "shot", "subtype": view.event["subtype"]})
             for view in serve.shot.views if view.event.get("estimated_from_status") == "probable"
         )
+        if serve.contact_side is not None:
+            inputs.extend(serve.shot.geometry_inputs.get("contact_x_side", ()))
     if serve.side.value is not None:
         if "score_before" in score.estimates:
             inputs.append(score.estimates["score_before"])
@@ -1182,6 +1210,8 @@ def _serve_analysis_sample(
             inputs.append(score.estimates["winner_team"])
         if serve.point_outcome.value != bins["point_outcome"]:
             return _excluded(attempt_id, "outside_serve_condition").with_estimates(*inputs)
+    if serve.shot is not None:
+        inputs.extend(serve.shot.immediate_estimates)
     if subject.kind == "player":
         if serve.point is not None:
             inputs.extend(serve.point.identity_inputs("server_estimates"))
@@ -1190,6 +1220,14 @@ def _serve_analysis_sample(
             if score.server is not None:
                 inputs.extend(serve.shot.attribution_inputs("team"))
     return _serve_condition(metric_id, subject, serve, bins, practical=practical).with_estimates(*inputs)
+
+
+def _exclude_disputed_landing(event_id: int | None, shot: Contact) -> Sample:
+    return _excluded(event_id, GEOMETRY_OUTCOME_CONFLICT).with_estimates(
+        *shot.immediate_estimates,
+        EstimatedInput("ball_events", shot.id, "landing_applicable", GEOMETRY_OUTCOME_CONFLICT,
+                       "exclude_disputed_landing", False),
+    )
 
 
 def _serve_condition(
@@ -1207,6 +1245,15 @@ def _serve_condition(
             return _unknown(attempt_id, player_hold)
     practical_course = practical and metric_id == SERVE_COURSE_SHARE
     course = serve.practical_course if practical_course else serve.course
+    if metric_id == SERVE_COURSE_SHARE and serve.shot is not None:
+        if serve.shot.disputed_landing:
+            return _exclude_disputed_landing(attempt_id, serve.shot)
+        landing = serve.shot.geometry_inputs.get("landing", ())
+        for item in landing:
+            if item.reason == "net_stopped" or (
+                item.reason == "no_active_ball" and not any(v.adopted_bounce_xy is not None for v in serve.shot.views)
+            ):
+                return _excluded(attempt_id, item.reason).with_estimates(*landing)
     result_hold = course.missing_reason if practical_course else serve.result.missing_reason
     if hold := result_hold or serve.side.missing_reason or serve.point_outcome.missing_reason or player_hold:
         return _unknown(attempt_id, hold)
@@ -1223,19 +1270,21 @@ def _serve_condition(
             assert serve.speed_kmh.missing_reason is not None
             return _unknown(attempt_id, serve.speed_kmh.missing_reason)
         sources = (*serve.practical_result_sources, *serve.practical_speed_sources) if practical else ()
-        return _result(attempt_id, True, measurement=serve.speed_kmh.value, practical_sources=sources, **evidence)
+        return _result(attempt_id, True, measurement=serve.speed_kmh.value, practical_sources=sources,
+                       **evidence).with_estimates(*shot.geometry_inputs.get("outgoing_speed_mps", ()))
     axis = "serve_type" if metric_id == SERVE_TYPE_SHARE else "serve_course"
     fact = serve.serve_type if metric_id == SERVE_TYPE_SHARE else course
+    landing_inputs = shot.geometry_inputs.get("landing", ()) if metric_id == SERVE_COURSE_SHARE else ()
     if fact.value is None:
         assert fact.missing_reason is not None
-        return _unknown(attempt_id, fact.missing_reason)
+        return _unknown(attempt_id, fact.missing_reason).with_estimates(*landing_inputs)
     return _result(
         attempt_id, fact.value == bins[axis], **evidence,
         practical_sources=(
             (*serve.practical_result_sources, *serve.practical_course_sources) if practical_course
             else serve.practical_result_sources if practical else ()
         ),
-    )
+    ).with_estimates(*fact.estimates, *landing_inputs)
 
 
 def _return_sample(subject: Subject, point: CanonicalPoint) -> Sample:
@@ -1383,9 +1432,10 @@ def _missing_bin(shot: Contact, axis: str) -> str:
     reasons: dict[str, str] = shot.bin_reasons
     if axis in reasons:
         return reasons[axis]
-    if shot.geometry is None:
+    row = shot.landing_geometry if axis.startswith("landing_") else shot.geometry
+    if row is None:
         return "geometry_missing"
-    quality = shot.geometry["quality_json"]
+    quality = row["quality_json"]
     if axis == "contact_height":
         if quality.get("contact_height_bin_ambiguous"):
             return "contact_height_boundary_spanned"
@@ -1436,23 +1486,34 @@ def _shot_population(
     if required_role in SHOT_ROLES and role is not None and role != required_role:
         return _excluded(shot.id, "other_shot_role").with_estimates(*shot.estimates, *shot.role_estimates)
     actor, _ = _shot_owner(shot, subject)
-    if metric_id.startswith("conditional.landing_") and shot.geometry is not None:
-        source = shot.geometry["landing_source_kind"]
+    landing = shot.landing_geometry
+    if metric_id.startswith("conditional.landing_") and landing is not None:
+        if shot.disputed_landing:
+            if actor is not None and actor != subject.id:
+                return _excluded(shot.id, "other_shot_subject").with_estimates(*shot.attribution_inputs(subject.kind))
+            return _exclude_disputed_landing(shot.id, shot).with_estimates(*shot.attribution_inputs(subject.kind))
+        source = landing["landing_source_kind"]
         if source is None:
-            reason = shot.geometry["landing_missing_reason"]
+            reason = landing["landing_missing_reason"]
             if reason in (
                 "net_stopped",
+                "no_active_ball",
                 "intercepted_before_bounce",
                 "self_court_bounce",
                 "bounce_outside_point",
                 "let_after_bounce",
                 "service_let",
             ):
-                return _excluded(shot.id, reason)
+                exclusion_sample = _excluded(shot.id, reason)
+                if actor is not None and actor != subject.id:
+                    return exclusion_sample
+                return exclusion_sample.with_estimates(*shot.geometry_inputs.get("landing", ()))
             if actor is not None and actor != subject.id:
                 return _excluded(shot.id, "other_shot_subject").with_estimates(*shot.attribution_inputs(subject.kind))
             return _unknown(shot.id, reason or "landing_missing")
-        if source != "observed" and not (reading is not None and source == "estimated"):
+        if source != "observed" and not (
+            source == "estimated" and (reading is not None or "landing" in shot.geometry_inputs)
+        ):
             return _excluded(shot.id, "estimated_landing")
     bins = filters.get("bins", {})
     actual = (
@@ -1470,8 +1531,12 @@ def _shot_population(
             actual["zone"] = zone
     if "shot_role" in bins and role is not None and role != bins["shot_role"]:
         return _excluded(shot.id, "other_bin").with_estimates(*shot.estimates, *shot.role_estimates)
-    if any(axis in actual and actual[axis] != key for axis, key in bins.items()):
-        return _excluded(shot.id, "other_bin")
+    for axis, key in bins.items():
+        if axis in actual and actual[axis] != key:
+            sample = _excluded(shot.id, "other_bin")
+            if actor is None or actor == subject.id:
+                sample = sample.with_estimates(*shot.geometry_inputs.get(axis, ()))
+            return sample
     if actor is not None and actor != subject.id:
         return _excluded(shot.id, "other_shot_subject").with_estimates(*shot.attribution_inputs(subject.kind))
     if reading is not None and not any(
@@ -1517,11 +1582,16 @@ def _shot_population_gt(
 
 
 def _shot_inputs(shot: Contact, metric_id: str, filters: Row) -> tuple[EstimatedInput, ...]:
+    inputs: tuple[EstimatedInput, ...] = shot.estimates
+    if shot.geometry_inputs:
+        inputs = (*inputs, *(item for axis in filters.get("bins", {}) for item in shot.geometry_inputs.get(axis, ())))
+        if metric_id.startswith("conditional.landing_"):
+            inputs = (*inputs, *shot.geometry_inputs.get("landing", ()))
     if _uses_role(metric_id, filters) and not (
         metric_id in SHOT_ANALYSIS_METRICS and shot.stroke is not None and "shot_role" not in filters.get("bins", {})
     ):
-        return (*shot.estimates, *shot.role_estimates)
-    return shot.estimates
+        return (*inputs, *shot.role_estimates)
+    return inputs
 
 
 def _shot_sample(
@@ -1551,7 +1621,7 @@ def _shot_sample(
         requested = SHOT_MISS_RESULTS[metric_id]
         sample = _result(
             shot.id,
-            outcome.result in SHOT_ERRORS if requested is None else outcome.result == requested,
+            outcome.result in SHOT_FAILURES if requested is None else outcome.result == requested,
             practical_sources=outcome.sources,
         )
     elif metric_id in SHOT_MISS_RESULTS:
@@ -1573,7 +1643,15 @@ def _shot_sample(
             assert reading is not None
             sample = _ledger_shot_result(metric_id, shot, filters, sample, reading)
     sample = sample.with_estimates(*_shot_inputs(shot, metric_id, filters), *attribution)
-    if sample.route is not None and sample.route in shot.immediate_routes:
+    if sample.number_basis is not None:
+        sample = sample.with_estimates(*(item for view in shot.views for item in view.number_estimates))
+    # A conflict uses both inputs even though neither result enters the denominator.
+    conflict = sample.reason == GEOMETRY_OUTCOME_CONFLICT
+    if sample.geometry_line_call is not None or conflict or sample.reason in (
+        OVERLAPPING_LINE_CONFLICT, GEOMETRY_FIRST_SERVE_CONFLICT,
+    ):
+        sample = sample.with_estimates(*shot.geometry_inputs.get("line", ()))
+    if conflict or (sample.route is not None and sample.route in shot.immediate_routes):
         sample = sample.with_estimates(*shot.immediate_estimates)
     if metric_id in SHOT_ANALYSIS_METRICS and "zone" in filters["bins"] and (
         sample.numerator_ids is not None or sample.reason == OUTCOME_DEPENDENT_CONFIRMATION
@@ -1645,8 +1723,10 @@ def _ledger_shot_result(
             )
         return _unknown(shot.id, "landing_result_not_admitted")
     if metric_id in ("conditional.shot_error_rate", "shot.terminal_error_rate") and shot.role != "serve":
+        if sample.route == ConfirmationRoute.ESTIMATED_SHOT_FAILURE:
+            return sample
         if (outcome := practical_shot_outcome(shot, reading)) is not None:
-            return _result(shot.id, outcome.result in SHOT_ERRORS, practical_sources=outcome.sources)
+            return _result(shot.id, outcome.result in SHOT_FAILURES, practical_sources=outcome.sources)
         return _unknown(shot.id, "shot_outcome_not_admitted")
     return sample
 
@@ -1678,7 +1758,7 @@ def _shot_measurement(
     return _result(
         shot.id, True, measurement=value * 3.6 if speed else value,
         estimated_measurement=source != "observed", geometry_ids=(row["id"],),
-    )
+    ).with_estimates(*shot.geometry_inputs.get(column, ()))
 
 
 def _shot_miss_sample(
@@ -1695,7 +1775,7 @@ def _shot_miss_sample(
                 requested = SHOT_MISS_RESULTS[metric_id]
                 geometry = tuple(metadata["evidence_geometry_ids"])
                 return _result(
-                    shot.id, result in SHOT_ERRORS if requested is None else result == requested,
+                    shot.id, result in SHOT_FAILURES if requested is None else result == requested,
                     route=route, shots=shot.evidence_ids,
                     geometry_line_call=GeometryLineCall(
                         "in" if result == "legal" else result, geometry,
@@ -1708,7 +1788,7 @@ def _shot_miss_sample(
                 )
             return _unknown(shot.id, record.hold_reason or "immediate_result_unknown")
     outcome = shot_analysis_outcome(shot)
-    if reading is not None:
+    if reading is not None and not (outcome.geometry_line_call and shot.geometry_inputs.get("line")):
         return _geometry_unresolved(shot.id, outcome.hold_reason or "immediate_result_unknown")
     if outcome.result is None:
         assert outcome.hold_reason is not None
@@ -1716,7 +1796,7 @@ def _shot_miss_sample(
     requested = SHOT_MISS_RESULTS[metric_id]
     return _result(
         shot.id,
-        outcome.result in SHOT_ERRORS if requested is None else outcome.result == requested,
+        outcome.result in SHOT_FAILURES if requested is None else outcome.result == requested,
         route=outcome.source, shots=shot.evidence_ids,
         geometry_line_call=outcome.geometry_line_call,
     )
@@ -1726,9 +1806,10 @@ def _geometry_call_sample(shot: Contact, filters: dict[str, Any]) -> Sample:
     if not shot.geometry_line_call_allowed:
         return _unknown(shot.id, "geometry_line_call_source_not_selected")
     """S4's line call as a candidate. It is never a confirmed line call."""
-    if shot.geometry is None:
+    landing = shot.landing_geometry
+    if landing is None:
         return _unknown(shot.id, "geometry_missing")
-    call = shot.geometry["landing_result"]
+    call = landing["landing_result"]
     if call == "uncertain":
         return _unknown(shot.id, "geometry_line_call_uncertain")
     if call not in ("in", *OUT_CAUSES):
@@ -1736,7 +1817,7 @@ def _geometry_call_sample(shot: Contact, filters: dict[str, Any]) -> Sample:
     requested = filters.get("landing_result")
     return _result(
         shot.id, call in OUT_CAUSES if requested is None else call == requested
-    )
+    ).with_estimates(*shot.geometry_inputs.get("geometry_line", ()))
 
 
 def _shot_result(
@@ -1777,6 +1858,15 @@ def _shot_result(
     immediate = shot.immediate
     if shot.role == "serve":
         decisions = [serve_number_evidence(attempt) for attempt in shot.attempts]
+        if not decisions and any(view.number_estimates for view in shot.views):
+            if immediate in ("in", "fault"):
+                return _result(
+                    shot.id, immediate == "fault",
+                    route=ConfirmationRoute.ESTIMATED_REPLY
+                    if shot.disputed_landing else ConfirmationRoute.RULE_SERVE,
+                    number_basis="clip_serve_order",
+                )
+            return replace(_unknown(shot.id, "serve_result_unresolved"), number_basis="clip_serve_order")
         basis = _number_basis(basis for basis, _ in decisions)
         holds = {hold for _, hold in decisions if hold is not None}
         route = None
@@ -1800,7 +1890,10 @@ def _shot_result(
                 tuple(serve_outcome_route(attempt) for attempt, _ in numbered)
                 if immediate in ("in", "fault") else ()
             )
-            route = policy.choose((*routes, geometry_route if len(shot.attempts) == 1 else None))
+            if shot.disputed_landing:
+                route = ConfirmationRoute.ESTIMATED_REPLY
+            else:
+                route = policy.choose((*routes, geometry_route if len(shot.attempts) == 1 else None))
             if geometry is not None and route == ConfirmationRoute.GEOMETRY_LINE_CALL:
                 return _trace_geometry_numbering(_result(
                     shot.id, geometry.result != "in", route=route, number_basis=basis,
@@ -1827,11 +1920,11 @@ def _shot_result(
         return _result(
             shot.id, geometry.result != "in", route=route, geometry_line_call=geometry,
         )
-    if immediate not in ("legal", *SHOT_ERRORS):
+    if immediate not in ("legal", *SHOT_FAILURES):
         return _geometry_unresolved(shot.id, shot.reference_line_hold or "immediate_result_unknown")
     return _result(
         shot.id,
-        immediate in SHOT_ERRORS,
+        immediate in SHOT_FAILURES,
         route=route,
         shots=shot.evidence_ids,
     )
@@ -1864,6 +1957,14 @@ def _shot_point_sample(
             {sample.reason for sample in holds if sample.reason and not sample.excluded}
         )
         if reasons:
+            if len(reasons) > 1 and point.selected is not None and (last := _last_contact(point)) is not None:
+                last_hold = holds[point.shots.index(last)]
+                assert point.id is not None
+                return replace(last_hold, id=point.id, shots=(last.id,)).with_estimates(
+                    *_shot_inputs(last, metric_id, filters), *last.attribution_inputs(subject.kind),
+                    EstimatedInput("points", point.id, "selected_shot_id", "multiple_unresolved_shots",
+                                   "last_annotated_contact", last.id),
+                )
             return _unknown(
                 point.id,
                 reasons[0] if len(reasons) == 1 else "multiple_unresolved_shots",
@@ -1978,7 +2079,7 @@ def _outside_condition(point: CanonicalPoint, reason: str) -> Sample:
     # An independently covered view already proves absence in an overlapping clip.
     covered = [view for view in point.local if view.contact_coverage_reason is None]
     inputs = min((view.coverage_estimates for view in covered), key=len, default=())
-    return _excluded(point.id, reason).with_estimates(*inputs)
+    return _excluded(point.id, reason).with_estimates(*inputs, *point.path_estimates("bounds"))
 
 
 def _filters(
@@ -2007,8 +2108,8 @@ def _filters(
             actual = _shot_bins(shot)
             if metric_id.startswith("conditional.landing_"):
                 actual = shot.nominal_landing_bins | actual
-                if shot.geometry is not None:
-                    for axis, key in shot.geometry["bins_json"].items():
+                if shot.landing_geometry is not None:
+                    for axis, key in shot.landing_geometry["bins_json"].items():
                         if axis in _LANDING_AXES:
                             bins[axis].add(key)
             for axis, key in actual.items():
@@ -2303,7 +2404,7 @@ def aggregate_cells(
         if sequence:
             sequence_population = SequenceRatePopulation(
                 tables, data.points, rules, clip_subset=clip_subset,
-                inactive_contacts=data.inactive_contacts,
+                inactive_contacts=data.inactive_contacts, path=data.sequence_path,
                 best_estimate=data.best_estimate,
             )
     candidate_population = None
@@ -2358,7 +2459,7 @@ def aggregate_cells(
                     _cell(
                         definition,
                         Subject("point", str(point_id)),
-                        [_trace_sequence(_rally_sample(metric_id, point), point)],
+                        [_trace_sequence(_rally_sample(metric_id, point), point, metric_id)],
                         scope,
                         reference=reference or (inferred_point_reference and point.inferred),
                         reference_below_high=reference_below_high,
@@ -2392,12 +2493,12 @@ def aggregate_cells(
                         metric_id, subject.kind, subject.id,
                     )
                     samples = (
-                        _trace_sequence(_candidate_sample(unit, game=definition.unit == "game"), point)
+                        _trace_sequence(_candidate_sample(unit, game=definition.unit == "game"), point, metric_id)
                         for point, unit in sequence_units
                     )
                 elif sequence_population is not None and (route := SEQUENCE_SERVICE_RATE_ROUTES.get(metric_id)) is not None:
                     samples = (
-                        _trace_sequence(_candidate_sample(unit, game=False, route=route), point)
+                        _trace_sequence(_candidate_sample(unit, game=False, route=route), point, metric_id)
                         for point, unit in sequence_population.service_units(metric_id, subject.kind, subject.id)
                     )
                 elif candidate_population is not None and metric_id in SCORE_METRICS:
@@ -2429,12 +2530,14 @@ def aggregate_cells(
                     )
                 elif definition.unit == "serve_attempt":
                     samples = (
-                        _trace_sequence(_point_identity(_return_sample(subject, point), subject, point, metric_id), point)
+                        _trace_sequence(
+                            _point_identity(_return_sample(subject, point), subject, point, metric_id), point, metric_id,
+                        )
                         for point in subject_points
                     )
                 elif metric_id in _SHOT_POINT_METRICS:
                     samples = (
-                        _trace_sequence(sample, point)
+                        _trace_sequence(sample, point, metric_id)
                         for point in (*subject_points, *orphan_groups)
                         if (
                             sample := _shot_point_sample(
@@ -2449,7 +2552,7 @@ def aggregate_cells(
                             metric_id, subject, point, filters, opportunities,
                             reference_below_high=reference_below_high,
                             best_estimate=data.best_estimate,
-                        ), subject, point, metric_id), point)
+                        ), subject, point, metric_id), point, metric_id)
                         for point in subject_points
                     )
                 cells.append(
@@ -2471,8 +2574,55 @@ def aggregate_cells(
     return cells
 
 
-def _trace_sequence(sample: Sample, point: CanonicalPoint) -> Sample:
+def _trace_sequence(sample: Sample, point: CanonicalPoint, metric: str) -> Sample:
     evidence = point.sequence_point_ids
+    if point.selected is not None:
+        play = [metric]
+        if metric == "point.terminal_cause_count" and sample.reason != "point_won":
+            play.append("terminal_cause")
+        elif metric.startswith("serve.ace"):
+            play.extend(("double_fault", "ace"))
+        elif metric.startswith("serve.double_fault"):
+            play.append("double_fault")
+        elif metric == "return.in_play_rate":
+            play.extend(("double_fault", "legal", "return"))
+        elif metric == "shot.unreturned_point_count":
+            play.extend(("double_fault", "unreturned"))
+        elif metric.startswith("rally."):
+            play.append("double_fault")
+        if sample.reason not in ("other_point_role", "other_player"):
+            sample = sample.with_estimates(*(
+                item for view in point.local for name in play for item in view.play_inputs.get(name, ())
+            ))
+    if point.path_inputs:
+        fields: list[str] = []
+        if metric in ("conditional.point_win_rate", "conditional.landing_point_win_rate"):
+            fields.append("outside_shots")
+        if metric.startswith(("game.", "score.")):
+            fields.extend(("server_team", "score_before"))
+        if metric.startswith(("serve.", "return.")):
+            fields.append("server_team")
+        if metric in _REVIEWED_WINNER_METRICS and (
+            not sample.excluded or sample.reason in ("point_won", "other_player", OUTCOME_DEPENDENT_CONFIRMATION)
+        ):
+            fields.append("winner_team")
+            if point.selected is not None and point.path_inputs.get("winner_team") is not None:
+                fields.append("server_team")
+        if metric == "point.terminal_cause_count" and not sample.excluded:
+            fields.append("terminal_cause")
+        if metric.startswith("rally."):
+            fields.extend(("bounds", "terminal_cause"))
+        if (metric.startswith(("serve.ace", "serve.double_fault")) or metric in (
+            "return.in_play_rate", "shot.unreturned_point_count",
+        )) and sample.reason not in ("other_point_role", "other_player"):
+            fields.append("terminal_cause")
+        sample = sample.with_estimates(*point.path_estimates(*fields))
+        server = point.path_inputs.get("server_team")
+        if "server_team" in fields and server is not None and server.table == "ball_events":
+            kind = "pair" if server.field == "server_pair" else "team"
+            for shot in point.shots:
+                if any(view.id == server.row_id for view in shot.views):
+                    sample = sample.with_estimates(*shot.estimates, *shot.attribution_inputs(kind))
     if sample.shots:
         sample = sample.with_estimates(*(
             item for shot in point.shots if shot.id in sample.shots for item in shot.estimates

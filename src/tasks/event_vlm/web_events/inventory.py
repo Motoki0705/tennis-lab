@@ -1,4 +1,4 @@
-"""Join the retained clip ledger, YouTube provenance and ball frame store."""
+"""Join the retained clip ledger, YouTube provenance and Web dataset."""
 
 from __future__ import annotations
 
@@ -6,32 +6,25 @@ from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass
 from fractions import Fraction
-from hashlib import sha256
 from pathlib import Path
 from typing import Literal
 
-import numpy as np
-
-from src.tasks.annotation.migration.legacy_format.contracts import (
-    BallAnnotation,
+from src.tasks.annotation.prepared.contracts import (
     ClipManifest,
-    loads_json,
+    annotation_clip_id,
     read_json,
     sha256_file,
 )
-from src.tasks.annotation.migration.legacy_format.layout import published_video_path
-from src.tasks.annotation.migration.legacy_format.manifests import (
+from src.tasks.annotation.prepared.layout import published_video_path
+from src.tasks.annotation.prepared.manifests import (
     load_prepared_manifests,
     require_regular_path,
 )
-from src.tasks.ball_detection.data.store import (
-    METADATA_FILE,
-    BallFrameStore,
-    ClipRecord,
-)
-from src.tasks.ball_detection.generate_dataset.frame_store.sources.chat_annotation import (
-    PROCESSED_BALL_DIR,
-)
+from src.tasks.ball_detection.data.datasets.contracts import Split, WebClip, WebFrame
+from src.tasks.ball_detection.data.datasets.reader import BallDataset, CameraClip
+
+PROCESSED_BALL_DIR = Path("annotated/processed/ball")
+MediaKind = Literal["prepared_mp4", "web_jpeg"]
 
 
 @dataclass(frozen=True)
@@ -50,14 +43,16 @@ class InputClip:
     ball_path: Path
     ball_sha256: str
     channel: Channel
-    store_record: ClipRecord
+    web: WebClip
+    split: Split
+    shard_sha256: str
     media_path: Path
-    media_kind: Literal["prepared_mp4", "ball_store_jpeg"]
+    media_kind: MediaKind
 
     @property
     def youtube_id(self) -> str:
-        group_id: str = self.store_record.group_id
-        return group_id
+        youtube_id: str = self.web.recording_id
+        return youtube_id
 
     @property
     def time_base(self) -> Fraction:
@@ -69,9 +64,13 @@ class InputClip:
         ticks: int = last.clip_pts + last.duration_pts
         return ticks * self.time_base
 
-    def receipt(self, root: Path, store: BallFrameStore) -> dict[str, object]:
-        record = self.store_record
-        media_root = root if self.media_kind == "prepared_mp4" else store.directory
+    def receipt(self, root: Path) -> dict[str, object]:
+        prepared = self.media_kind == "prepared_mp4"
+        width, height = (
+            (self.manifest.width, self.manifest.height)
+            if prepared
+            else self.web.image_size
+        )
         return {
             "clip_id": self.clip_id,
             "youtube_id": self.youtube_id,
@@ -79,7 +78,7 @@ class InputClip:
             "source_title": self.manifest.source.title,
             "source_video_sha256": self.manifest.source.sha256,
             "channel": self.channel,
-            "split": record.split,
+            "split": self.split,
             "fps": self.manifest.nominal_fps,
             "width": self.manifest.width,
             "height": self.manifest.height,
@@ -95,14 +94,13 @@ class InputClip:
             "ball_annotation": self.ball_path.relative_to(root),
             "ball_annotation_sha256": self.ball_sha256,
             "media_kind": self.media_kind,
-            "media_path": self.media_path.relative_to(media_root),
-            "media_width": record.width
-            if self.media_kind == "ball_store_jpeg"
-            else self.manifest.width,
-            "media_height": record.height
-            if self.media_kind == "ball_store_jpeg"
-            else self.manifest.height,
-            "ball_store_clip_id": record.clip_id,
+            "media_path": self.media_path.relative_to(root)
+            if prepared
+            else self.web.shard,
+            "media_width": width,
+            "media_height": height,
+            "web_clip_id": self.web.clip_id,
+            "shard_sha256": self.shard_sha256,
         }
 
 
@@ -145,74 +143,48 @@ def _channel(
     return observed.pop()
 
 
-def verify_source_splits(clips: Iterable[ClipRecord]) -> None:
+def verify_source_splits(clips: Iterable[InputClip]) -> None:
     splits: dict[str, str] = {}
     for clip in clips:
-        if splits.setdefault(clip.group_id, clip.split) != clip.split:
-            raise ValueError(f"YouTube video crosses splits: {clip.group_id}")
+        if splits.setdefault(clip.youtube_id, clip.split) != clip.split:
+            raise ValueError(f"YouTube video crosses splits: {clip.youtube_id}")
 
 
-def verify_store_clip(
-    store: BallFrameStore, record: ClipRecord, manifest: ClipManifest, ball_sha256: str
-) -> None:
-    identity = (
-        record.source,
-        record.group_id,
-        record.media_sha256,
-        record.annotation_sha256,
-        record.source_width,
-        record.source_height,
-        record.frame_count,
-        Fraction(record.fps),
-        Fraction(record.time_base),
-    )
-    expected = (
-        "chat_annotation",
-        manifest.source.youtube_id,
-        manifest.sha256,
-        ball_sha256,
-        manifest.width,
-        manifest.height,
-        len(manifest.frames),
-        Fraction(manifest.nominal_fps),
-        Fraction(manifest.time_base),
-    )
-    if identity != expected:
-        raise ValueError(f"ball store provenance differs from input: {record.clip_id}")
-    rows = store.clip_rows(record)
-    if not np.array_equal(
-        store.frames["pts"][rows], [frame.clip_pts for frame in manifest.frames]
-    ) or not np.array_equal(
-        store.frames["is_target"][rows], [frame.is_target for frame in manifest.frames]
+def verify_web_clip(
+    clip: CameraClip, manifest: ClipManifest, ball_sha256: str
+) -> WebClip:
+    """Match the entire prepared timeline, including both sides of the target."""
+    record = clip.metadata
+    if not isinstance(record, WebClip) or (
+        record.clip_id != f"chat_annotation/{annotation_clip_id(manifest)}"
+        or record.recording_id != manifest.source.youtube_id
+        or record.media_sha256 != manifest.sha256
+        or record.source_media_sha256 != manifest.source.sha256
+        or record.annotation_sha256 != ball_sha256
+        or record.native_size != (manifest.width, manifest.height)
+        or record.frame_count != len(manifest.frames)
+        or clip.fps != Fraction(manifest.nominal_fps)
+        or clip.time_base != Fraction(manifest.time_base)
+        or record.source_time_base is None
+        or Fraction(record.source_time_base) != clip.time_base
     ):
-        raise ValueError(f"ball store PTS or target mask differs: {record.clip_id}")
+        raise ValueError(f"Web dataset provenance differs from input: {record.clip_id}")
+    for row, frame in zip(clip.rows, manifest.frames, strict=True):
+        if not isinstance(row, WebFrame) or (
+            row.frame_index != frame.frame_index
+            or row.pts != frame.clip_pts
+            or row.source_frame_index != frame.source_frame_index
+            or row.source_pts != frame.source_pts
+            or row.is_target != frame.is_target
+        ):
+            raise ValueError(
+                f"Web frame, PTS or target mask differs: {record.clip_id} frame {frame.frame_index}"
+            )
+    return record
 
 
-def read_ball(clip: InputClip) -> BallAnnotation:
-    raw = clip.ball_path.read_bytes()
-    if sha256(raw).hexdigest() != clip.ball_sha256:
-        raise ValueError(f"ball annotation changed: {clip.clip_id}")
-    ball = BallAnnotation.model_validate(loads_json(raw))
-    if (ball.clip_id, ball.width, ball.height, ball.frame_count) != (
-        clip.clip_id,
-        clip.manifest.width,
-        clip.manifest.height,
-        len(clip.manifest.frames),
-    ) or [frame.frame_index for frame in ball.frames] != list(range(ball.frame_count)):
-        raise ValueError(
-            f"ball annotation does not cover the clip timeline: {clip.clip_id}"
-        )
-    return ball
-
-
-def read_inventory(root: Path, store: BallFrameStore) -> list[InputClip]:
+def read_inventory(root: Path, dataset: BallDataset) -> list[InputClip]:
     manifests = load_prepared_manifests(root)
-    records = {
-        record.clip_id.removeprefix("chat_annotation/"): record
-        for record in store.clips
-        if record.source == "chat_annotation"
-    }
-    verify_source_splits(records.values())
     selected, channels = _selection_channels(root)
     paths = sorted((root / PROCESSED_BALL_DIR).glob("*.json"))
     if not paths:
@@ -223,7 +195,6 @@ def read_inventory(root: Path, store: BallFrameStore) -> list[InputClip]:
         require_regular_path(ball_path, root)
         clip_id = ball_path.stem
         manifest = manifests[clip_id]
-        record = records[clip_id]
         youtube_id, kit, range_id = clip_id.rsplit("__", 2)
         if (youtube_id, range_id) != (manifest.source.youtube_id, manifest.clip_id):
             raise ValueError(
@@ -239,7 +210,8 @@ def read_inventory(root: Path, store: BallFrameStore) -> list[InputClip]:
             / "clip_manifest.json"
         )
         ball_hash = sha256_file(ball_path)
-        verify_store_clip(store, record, manifest, ball_hash)
+        camera = dataset.read_clip(f"chat_annotation/{clip_id}")
+        record = verify_web_clip(camera, manifest, ball_hash)
         if youtube_id not in resolved_channels:
             resolved_channels[youtube_id] = _channel(
                 root, youtube_id, selected, channels
@@ -249,15 +221,16 @@ def read_inventory(root: Path, store: BallFrameStore) -> list[InputClip]:
         video = prepared if prepared.is_file() else published_video_path(root, manifest)
         if video.is_file():
             require_regular_path(video, root)
-            if video.stat().st_size != manifest.bytes:
-                raise ValueError(f"prepared clip byte count differs: {clip_id}")
+            if (
+                video.stat().st_size != manifest.bytes
+                or sha256_file(video) != manifest.sha256
+            ):
+                raise ValueError(f"prepared MP4 size or hash differs: {clip_id}")
             media_path = video
-            media_kind: Literal["prepared_mp4", "ball_store_jpeg"] = "prepared_mp4"
+            media_kind: MediaKind = "prepared_mp4"
         else:
-            if record.clip_id in store.video_frames:
-                raise ValueError(f"expected a JPEG shard for retired clip {clip_id}")
-            media_path = store.image_path(record)
-            media_kind = "ball_store_jpeg"
+            media_path = camera[0].image.path
+            media_kind = "web_jpeg"
         result.append(
             InputClip(
                 clip_id,
@@ -268,6 +241,8 @@ def read_inventory(root: Path, store: BallFrameStore) -> list[InputClip]:
                 ball_hash,
                 resolved_channels[youtube_id],
                 record,
+                camera.split,
+                camera.shard_sha256,
                 media_path,
                 media_kind,
             )
@@ -276,15 +251,15 @@ def read_inventory(root: Path, store: BallFrameStore) -> list[InputClip]:
 
 
 def inventory_document(
-    root: Path, store: BallFrameStore, clips: list[InputClip]
+    root: Path, dataset: BallDataset, clips: list[InputClip]
 ) -> dict[str, object]:
     duration = [float(clip.duration) for clip in clips]
     by_channel: dict[Channel, list[InputClip]] = {}
     for clip in clips:
         by_channel.setdefault(clip.channel, []).append(clip)
-    videos = {clip.youtube_id: clip.store_record.split for clip in clips}
+    videos = {clip.youtube_id: clip.split for clip in clips}
     return {
-        "schema": "web_event_inventory.v1",
+        "schema": "web_event_inventory.v2",
         "clip_count": len(clips),
         "video_count": len(videos),
         "frame_count": sum(len(clip.manifest.frames) for clip in clips),
@@ -298,20 +273,19 @@ def inventory_document(
             f"{clip.manifest.width}x{clip.manifest.height}" for clip in clips
         ),
         "media_kind": Counter(clip.media_kind for clip in clips),
-        "split_clips": Counter(clip.store_record.split for clip in clips),
+        "split_clips": Counter(clip.split for clip in clips),
         "split_videos": Counter(videos.values()),
         "channels": [
             {
                 "channel": channel,
                 "clips": len(rows),
                 "videos": len({clip.youtube_id for clip in rows}),
-                "split_clips": Counter(clip.store_record.split for clip in rows),
+                "split_clips": Counter(clip.split for clip in rows),
             }
             for channel, rows in sorted(
                 by_channel.items(), key=lambda entry: entry[0].name
             )
         ],
-        "ball_store": store.directory.name,
-        "ball_store_metadata_sha256": sha256_file(store.directory / METADATA_FILE),
-        "clips": [clip.receipt(root, store) for clip in clips],
+        "web_dataset_sha256": dataset.digest,
+        "clips": [clip.receipt(root) for clip in clips],
     }

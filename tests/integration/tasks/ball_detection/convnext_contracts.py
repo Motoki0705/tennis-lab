@@ -8,7 +8,7 @@ import torch
 from omegaconf import DictConfig
 
 from src.tasks.ball_detection.checkpoints.heatmap import load_ball_checkpoint
-from src.tasks.ball_detection.data.store_datamodule import BallStoreDataModule
+from src.tasks.ball_detection.data.datamodule import BallDataModule
 from src.tasks.ball_detection.training.convnext_heatmap.module import (
     BallDetectionLightningModule,
 )
@@ -18,18 +18,15 @@ from tests.support.model_contracts.parameters import (
     names_under,
 )
 from tests.support.model_contracts.registry import ModelFamily, save_checkpoint
-from tests.support.tasks.ball_detection.store import (
-    ball,
-    frame,
-    store_config,
-    write_store_clip,
+from tests.support.tasks.ball_detection.training_data import (
+    tracknet,
+    training_config,
 )
 
 
 def _compose(root: Path, gan: bool) -> DictConfig:
     assert not gan, "This profile exercises supervised ConvNeXt"
-    cfg = store_config(root)
-    cfg.data.sources = ["tracknet"]
+    cfg = training_config(root)
     cfg.data.train_sampling = None
     cfg.data.image_size = [64, 64]
     cfg.model.dims = [4, 8, 16, 32]
@@ -44,20 +41,13 @@ def _compose(root: Path, gan: bool) -> DictConfig:
 
 
 def _data(config: DictConfig) -> Any:
-    data = BallStoreDataModule(config)
+    data = BallDataModule(config)
     data.setup("fit")
     return data
 
 
 def _build(config: DictConfig) -> tuple[Any, Any]:
-    root = Path(config.paths.data_root) / "ball_detection/test-v1"
-    for split in ("train", "val"):
-        write_store_clip(
-            root,
-            f"tracknet/{split}/clip",
-            [frame(0, ball()), frame(1, ball("unresolved", None))],
-            split=split,
-        )
+    tracknet(Path(config.paths.data_root), ["train", "val"], ["observed", "occlusion_estimated"])
     return BallDetectionLightningModule(config), _data(config)
 
 

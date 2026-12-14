@@ -1,0 +1,73 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "c6a4e7e5515170d8aace3a34a70842fd243c992740ea6db6e095300f9110bf33",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/4570"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "c8b27ff2ccbd4c6fb6bce98633fb4570",
+          "instruction": "Execute parent.delegate",
+          "operation": "continue_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/4570"
+        }
+      ],
+      "reason": "親の判断（[確認事項](https://github.com/Motoki0705/tennis-lab/issues/4570#issuecomment-7663176389)への回答）:\n\n**#4570（PR #4651）で対応してください。** `presence` と、レビュー注記の `blocking` は、#4651 が Web dataset の契約に加える事実です。#4630 の共通教師関数 `src/tasks/ball_detection/data/teacher.py::teacher` はそれを知らずに書かれています。#4651 をこのままマージすると、今後公開される注釈で「不明」が負例に、「保留注記付きの観測」が正例になります。警告なしに教師を変えてしまうので、事実を加える PR で教師側も閉じる必要があります。#4569 は完了済みなので、変更は #4651 に含めます。\n\n- 判定: `presence == \"unknown\"` の frame と、`blocking=true` の注記が付いた frame の点は、ConvNeXt・長系列とも、すべての教師方針（observed_only・observed_and_interpolated・located）と全 split で `masked` にする。それ以外の判定は変えない。#4651 のレビュー・統計側（`observations.py`）と同じ事実から同じ結論になるようにし、二重の定義を作らないこと。\n- テスト: 合成 Web 公開結果の frame 1〜4 で、正例・負例・masked・masked になることを両入口と3方針で検査する。判定を外すとテストが落ちることも確認する。\n- 実データ: 現在の Web・TrackNet・Meiji dataset で、`presence == \"unknown\"` の行と `blocking` 注記付きの行を数えて報告する。0件なら #4569 の同値検査（マージ版で差分0）の結論は変わらず、再実行は不要とする。1件以上あれば、修正の前に件数と例を報告すること。\n- 起動済みの全体 CI（PR 49067864646・main 49067867013）は古い HEAD になるので、取り消してよい。修正の push 後に全体 CI を同時期の main と比べ直し、PR 固有の失敗0件（収集エラー・PostgreSQL を含む）を確認する。push したターンでは wait を報告しないこと。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "91709920f719462ea412f7641bec4e21",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=21aef82a12cee7672094475d873ec97ed62abc57bcec0f901d2747a3ad113775; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "e07199db0b5943a4bf8e08605a9129cc",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "8d02ad2232934885ae54928b41ae9ea1",
+      "delegation": {
+        "key": "d-c498d6390f174190bc5f58b9ee00c302",
+        "turn": 16
+      },
+      "issue": 4570,
+      "parent": 4437,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-13T04:45:02.990258+00:00"
+      },
+      "recorded_at": "2026-12-13T04:45:02.990274+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

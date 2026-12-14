@@ -30,15 +30,15 @@
 
 A research pipeline that reconstructs player motion and ball trajectories in court coordinates from **3–5 synchronized fixed cameras** filming tennis. It combines per-view 2D detection of the court, player poses and ball with camera calibration, cross-view association, triangulation and body recovery.
 
-![Three synchronized input views and the reconstructed 3D scene](assets/tennis_scene/multiview_reconstruction.gif)
+![3D reconstruction of three doubles rallies from four synchronized cameras](assets/tennis_scene/meiji_4cam_rallies.gif)
 
 © 2026 Motoki0705 · CC BY-NC-ND 4.0 · [Full attribution and scope](LICENSES.md#sample-dataset-terms).
 
-The three views of the public sample `video_000/clip_000` (left) and its 3D reconstruction at the same frame (right).
-The ball trajectory uses motion outlier rejection and robust quadratic LOESS before triangulation.
-This demo replays saved detector observations with the original cameras and player reconstruction fixed;
-interpolated 2D points do not count as observations, and 3D still requires two real views.
-For source-store access requirements, comparisons and limitations, see the [CPU replay and demo validation record](knowledge/nodes/tennis_scene/000031-run-scene-ball-loess-20261026.md#replay-source-access).
+Three rallies of a Meiji doubles match filmed with four synchronized fixed cameras, reconstructed in court coordinates, rendered in Blender and looped in real time:
+a serve followed by a move to the net, a forehand exchange ending with a return that hits the net, and a return volleyed by the net player.
+Player joints are associated and triangulated across views, and the bodies recovered by GVHMR are placed on them; body surfaces are simplified for display.
+The ball is triangulated from per-view 2D positions annotated frame by frame by AI, including interpolated and estimated positions; the ball detector's output is not used here.
+The render is excerpted from the cover of [research presentation v6](https://github.com/Motoki0705/tennis-lab/releases/tag/tennis-scene-presentation-v6), without its language annotations.
 
 Synchronize the videos beforehand and use matching FPS, resolution and frame counts. See the [pipeline README](src/tennis_scene/README.md) for input constraints and the output format, including missing observations and quality information.
 

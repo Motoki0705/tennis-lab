@@ -87,7 +87,7 @@ def _tables(
     }
     for frame, mask in zip(labels.frames, final.teachers, strict=True):
         index = frame.frame.frame_index
-        ball_row = inputs.store.row_of(inputs.clip, index)
+        image = inputs.clip[index].image
         items = [
             o
             for o in frame.decision.observations
@@ -100,8 +100,8 @@ def _tables(
             clip_pts=frame.frame.clip_pts,
             is_target=frame.target,
             reviewed=frame.decision.reviewed,
-            offset=inputs.store.frames["offset"][ball_row],
-            length=inputs.store.frames["length"][ball_row],
+            offset=image.offset,
+            length=image.length,
             inst_start=0,
             inst_count=len(items),
             confirmed_empty=mask.supervision == "negative",

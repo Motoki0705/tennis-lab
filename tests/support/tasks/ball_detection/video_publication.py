@@ -1,4 +1,4 @@
-"""Completed original v3 inputs using the real local registration and publisher."""
+"""Completed original camera inputs using the real local registration and publisher."""
 
 from __future__ import annotations
 
@@ -25,14 +25,14 @@ from src.tasks.ball_detection.annotation.video.contracts import (
     Occlusion,
     PointKind,
 )
-from src.tasks.ball_detection.generate_dataset.frame_store.publishing.contracts import (
+from src.tasks.ball_detection.generate_dataset.publishing.contracts import (
     BallPublicationPolicy,
     SavedVideoAnnotation,
     SourceSplit,
     Split,
     VideoPublishRequest,
 )
-from src.tasks.ball_detection.generate_dataset.frame_store.publishing.publisher import (
+from src.tasks.ball_detection.generate_dataset.publishing.publisher import (
     BallPublisher,
 )
 from src.tasks.base.annotation.artifacts import read_document, write_document
@@ -81,7 +81,6 @@ def prepare(
     data: LocalVideoConfiguration,
     *,
     name: str,
-    version: str,
     videos: tuple[LocalVideoInput, ...],
     base: ArtifactRef | None = None,
     split: Split = "val",
@@ -155,7 +154,7 @@ def prepare(
                 )
             )
         annotation = VideoBallAnnotation(
-            schema_version="video_ball_annotation.v3",
+
             source=expected.source,
             target=expected.target,
             frame_range=expected.frame_range,
@@ -164,7 +163,7 @@ def prepare(
         )
         reference = write_annotation(
             layout,
-            layout.path("annotations", "v3-fixtures", name, expected.sha256 + ".json"),
+            layout.path("annotations", "video-fixtures", name, expected.sha256 + ".json"),
             annotation,
             expected_input=expected,
             require_complete=True,
@@ -176,7 +175,7 @@ def prepare(
             SourceSplit(source_id=content_digest(recording), split=split)
             for recording in sorted({v.annotation.source.recording_id for v in videos})
         ),
-        target_semantics="active_ball",
+
     )
     policy_ref = write_document(
         layout, layout.path("campaigns", name, "publication-policy.json"), policy
@@ -186,7 +185,6 @@ def prepare(
         output=ProductPlan(
             product="frames",
             dataset_task="ball_detection",
-            dataset_version=version,
             component="frames",
             base_snapshot=base,
             generation_policy=policy_ref,
@@ -208,7 +206,7 @@ def incremental_case(
     data = local_configuration(layout)
     first, second = data.videos
     _, initial = prepare(
-        layout, data, name="initial", version="baseline", videos=(scoped(first, 1, 3),)
+        layout, data, name="initial", videos=(scoped(first, 1, 3),)
     )
     base = read_document(
         layout, BallPublisher(layout).publish(initial), PublicationReceipt
@@ -219,6 +217,6 @@ def incremental_case(
         else (scoped(second, 0, 5),)
     )
     env, request = prepare(
-        layout, data, name="next", version="incremental", videos=videos, base=base
+        layout, data, name="next", videos=videos, base=base
     )
-    return env, request, layout.artifact_path(base).parent
+    return env, request, layout.repository / "data/ball_detection/web"

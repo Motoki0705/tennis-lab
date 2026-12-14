@@ -4,8 +4,8 @@
 
 `run_pipeline` defaults to `ball_detection.method=model`. Select `gpt_annotation`
 to register original camera videos, annotate without predictions, automatically
-continue saved timeout progress, reopen completed v3 annotations, reconstruct with
-fixed geometry, and optionally publish an active-ball dataset. No additional
+continue saved timeout progress, reopen completed video annotations, reconstruct with
+fixed geometry, and optionally publish to the Web dataset. No additional
 training is submitted by this path. People/body features retain their own settings.
 
 ## Pin the request
@@ -23,8 +23,8 @@ Generate the input schema with:
   original paths and `VideoAnnotationInput` for every camera, and `publish_dataset`.
 - `policy`: an `AnnotationPolicy` with an ID, version and exploration instructions.
 - `publication`: a `ProductPlan` when publishing, otherwise `null`. Its policy must
-  use `target_semantics=active_ball`, unchanged Q90 JPEGs and explicit recording
-  splits or a partition recipe. It may extend a compatible active-ball snapshot.
+  use unchanged Q90 JPEGs and explicit recording
+  splits or a partition recipe. Omit the product version. Publication appends clips to the Web dataset.
 
 Use the same recording ID for all cameras and related clips. The scene request
 requires exactly one original per camera, starting at source frame 0, covering
@@ -109,7 +109,7 @@ precisions and stops before publication if they differ from the current settings
 This validates completed annotations and the saved scene export, then resumes
 the publisher without building scene stages or admitting a worker. Interruption
 after publisher commit but before the workflow receipt resolves to the original
-snapshot. A new output request never overwrites saved annotations.
+Web publication receipt. A new output request never overwrites saved annotations.
 
 Publication recovery checks the adopted `event_detection` artifact against the
 current normalized source identity. When inputs, settings and source identity
@@ -163,11 +163,9 @@ reader execute. It verifies estimated contributions and a frame with fewer than
 two usable views. Integration covers publication off/on and interruption before
 the workflow publication receipt. These results do not measure GPT recognition.
 
-Follow-up #1714 needs old annotations, original video/frame/PTS identities,
-recording groups/splits and migration provenance; it must not invent v3 states.
 Follow-up #1715 needs all three original videos, a frozen plan/policy/budget,
 the clip000 fixed bundle and its reference, plus parent-only ground truth from
 `human_annotations/ground_truth_v1/ground_truth.json`. Compare strategy measurements
 before selecting the production policy, then retain all 3030 judgments, summary,
 new 3D arrays/masks/provenance, snapshot/readback and overlays. Real annotation,
-migration, recognition acceptance and model training remain unexecuted here.
+recognition acceptance and model training remain unexecuted here.

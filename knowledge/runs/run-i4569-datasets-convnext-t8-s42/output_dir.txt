@@ -1,0 +1,1 @@
+/mnt/wsl/tennis-data/home/kamimura/projects/tennis-lab/.worktree-outputs/parent-4437-issue-4569-primary/ball_detection/train/i4569-convnext-c60a417fb-a1/logs/version_0/checkpoints

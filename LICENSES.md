@@ -386,14 +386,16 @@ Suggested attribution: Motoki0705, “Tennis-Lab Multiview Sample”, 2026,
 [distribution page](https://huggingface.co/datasets/Motoki098/tennis-lab-multiview-sample),
 [CC BY-NC-ND 4.0](https://creativecommons.org/licenses/by-nc-nd/4.0/).
 
-The bundled README asset [`assets/tennis_scene/multiview_reconstruction.gif`](assets/tennis_scene/multiview_reconstruction.gif)
-is a GIF separately provided by this project, as licensor, by resizing and
-subsampling the sample footage above and combining three views with a 3D
-reconstruction. © 2026 Motoki0705. The project's rights in the GIF are provided
+The bundled README asset [`assets/tennis_scene/meiji_4cam_rallies.gif`](assets/tennis_scene/meiji_4cam_rallies.gif)
+is a GIF separately provided by this project, as licensor. It is a resized and
+subsampled excerpt of the cover of research presentation v6, a Blender rendering
+of the 3D reconstruction of three clips from the Meiji multicamera recordings
+(see the Meiji row in [third-party data and papers](#third-party-data)). It
+contains no camera footage and is not an adaptation of the sample dataset above.
+© 2026 Motoki0705. The project's rights in the GIF are provided
 under [CC BY-NC-ND 4.0](https://creativecommons.org/licenses/by-nc-nd/4.0/legalcode.en),
 outside Apache-2.0. Research and demo inspection are intended uses, not added
-usage restrictions. Providing this GIF does not authorize third parties to
-share arbitrary adaptations they create from the original videos.
+usage restrictions. Providing this GIF grants no rights in the original recordings.
 The people shown are rendered from SMPL recoveries by GVHMR. SMPL-Body is
 attributed to the Max Planck Institute for Intelligent Systems
 ([Body License / CC BY 4.0](https://smpl.is.tue.mpg.de/bodylicense.html)).

@@ -81,15 +81,15 @@ KPRは各検出の6×512特徴・可視性と元row/box/score/poseを保存し�
 
 ## Meiji ball holdout
 
-`ball_detection/detection_holdout.py` はball frame storeのMeiji test全体で、ft-e13と
+`ball_detection/detection_holdout.py` はMeiji datasetの3cam test全体で、ft-e13と
 混合FTのvalidation選択checkpointを同じ条件で比較する。checkpointの選択は学習側で済ませる。
 既定のtestはvideo_001、63 camera-clip / 36,006 frameで、数が違う入力は停止する。
 モデル・入力サイズ・保存された正規化の一致、train/valへのvideo漏れ、全frameの一意性を検証する。
 
-- 元storeのJPEGをcheckpoint入力サイズへINTER_LINEARでresizeし、公開predictorが一度だけ正規化する。
+- 保存済みJPEGをcheckpoint入力サイズへINTER_LINEARでresizeし、公開predictorが一度だけ正規化する。
   stride 4 / tail backfill / max-score集約（同点は後窓）、subpixel有効。
   短いclipの末尾反復も出力は元frameだけ。候補もargmaxと同じ窓から採る。
-  座標はnormalized×(stored W−1,H−1)÷store scaleで元動画画素へ戻す。
+  座標はnormalized×(stored W−1,H−1)÷保存時の幅の比で元動画画素へ戻す。
 - 主指標はobserved注釈に対するscore >= 0.5 / 20 source pxのrecall。
   欠損数、大誤検出数、受理した全予測のp95、低scoreも含むargmax p95を併記する。
   未解決/未レビューは負例にしない。point_kind別の推定位置とvisibility行は参考値で、
@@ -99,12 +99,12 @@ KPRは各検出の6×512特徴・可視性と元row/box/score/poseを保存し�
   注釈球の最短距離 <= 100 source pxをnear_wrist、超過をflightのproxyとする。
   pose/有効手首/球位置の欠落はunknown。poseが存在する部分集合への選択バイアスと
   coverageは`protocol.json`に残す。閾値はCLIで明示変更できる。
-- trajectory gateは使わない。storeの720p JPEG経由でもあるため、#932のraw動画＋gateと
+- trajectory gateは使わない。保存済みの720p JPEG経由でもあるため、#932のraw動画＋gateと
   絶対値を直接同一視しない。poseは層別だけに使い、検出器の入力はRGBのまま。
 
 ```bash
 PYTHONPATH=. .venv/bin/python tests/benchmarks/ball_detection/detection_holdout.py \
-    --store <元repo>/data/ball_detection/ball-mix-v2 \
+    --meiji <元repo>/data/ball_detection/meiji \
     --poses <元repo>/outputs/player_association/evaluate/meiji_clips/i933-observe-v1-20260927/stores \
     --baseline <ft-e13 checkpoint> --treatment <validation選択checkpoint> \
     --report <新規出力先> --phase preflight --device cpu

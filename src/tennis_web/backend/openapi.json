@@ -3098,7 +3098,8 @@
               "net_error",
               "out_long",
               "out_wide",
-              "out_both"
+              "out_both",
+              "other"
             ],
             "title": "Result",
             "type": "string"
@@ -4279,7 +4280,8 @@
                   "net_error",
                   "out_long",
                   "out_wide",
-                  "out_both"
+                  "out_both",
+                  "other"
                 ],
                 "type": "string"
               },

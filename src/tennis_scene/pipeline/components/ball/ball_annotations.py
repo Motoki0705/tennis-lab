@@ -1,8 +1,8 @@
-"""Scene projections of task-owned v3 annotations, separate from detector points.
+"""Scene projections of task-owned annotations, separate from detector points.
 
 No state table lives here: the task reader and usage API own the meaning of
 every row. The original document is retained to preserve support frames,
-occlusion, notes, source PTS and target semantics without another schema.
+occlusion, notes, source PTS and track identity without another schema.
 """
 
 from __future__ import annotations
@@ -38,6 +38,11 @@ class BallAnnotationOutput:
     annotation_sha256: str
     annotation: dict[str, Any]
 
+    @property
+    def processed(self) -> NDArray[np.bool_]:
+        saved = VideoBallAnnotation.model_validate_json(json.dumps(self.annotation, allow_nan=False))
+        return np.asarray(usage_masks(saved).processed, bool)
+
     def __post_init__(self) -> None:
         saved = VideoBallAnnotation.model_validate_json(json.dumps(self.annotation, allow_nan=False))
         masks = usage_masks(saved)
@@ -64,7 +69,7 @@ class BallAnnotationOutput:
                 or self.confidence.dtype != np.float32
                 or not np.array_equal(self.confidence, np.asarray(masks.position_usable, np.float32))
                 or self.point_kind != kinds):
-            raise ValueError("Ball annotation coordinates/weights/provenance differ from saved v3")
+            raise ValueError("Ball annotation coordinates/weights/provenance differ from saved observations")
         if not self.annotation_path or len(self.annotation_sha256) != 64:
             raise ValueError("Ball annotations require an immutable source reference")
 

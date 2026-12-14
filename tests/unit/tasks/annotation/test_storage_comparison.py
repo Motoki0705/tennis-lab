@@ -61,20 +61,8 @@ def make_fixture(tmp_path: Path, adapter: str = "image_records") -> Fixture:
                 writer.append(encode_rgb_jpeg(rgb), {"id": str(index), "absent": index == 0, "mask": [index, 1]})
             descriptor = writer.finish({"schema": "fixture.v1", "sources": ["one"]})
     elif adapter == "ball_frames":
-        from tests.support.tasks.ball_detection.store import (
-            ball,
-            frame,
-            write_store_clip,
-        )
-
-        write_store_clip(root, "train/fixture", [frame(0), frame(1, ball()), frame(2, ball("unresolved", None))])
-        with np.load(root / "index.npz") as archive:
-            arrays = dict(archive)
-        arrays.update(teacher_heatmap=np.asarray([1, 2, 0], np.uint8), teacher_coordinate=np.asarray([0, 1, 0], np.uint8))
-        np.savez(root / "index.npz", **arrays)
-        metadata = json.loads((root / "metadata.json").read_bytes())
-        metadata["schema_version"] = "ball_detection_frames.v2"
-        (root / "metadata.json").write_text(json.dumps(metadata))
+        from tests.support.tasks.ball_detection.web import ball, frame, write_web_clip
+        write_web_clip(root,"chat_annotation/train__fixture",[frame(0),frame(1,ball()),frame(2,ball("unresolved",None))])
     elif adapter == "player_frames":
         from src.tasks.player_detection.generate_dataset.builder import build_dataset
         from tests.support.tasks.player_detection.chat_root import make_synthetic_root
@@ -183,7 +171,7 @@ def test_formats_copies_and_caches_preserve_same_inputs(tmp_path: Path, adapter:
         assert content_digest(native.labels(row)) == content_digest(converted.labels(row))
     labels: dict[str, Any] = dict(native.labels(0))
     if adapter == "ball_frames":
-        assert labels["teacher_masks"]["heatmap"]["hex"] == "01"
+        assert labels["frame"]["balls"] == [] and native.labels(2)["frame"]["balls"][0]["kind"] == "unresolved"
     if adapter == "player_frames":
         assert labels["frame"]["confirmed_empty"]["hex"] == "01"
         assert labels["instances"]["bbox_xyxy"]["shape"] == [0, 4]

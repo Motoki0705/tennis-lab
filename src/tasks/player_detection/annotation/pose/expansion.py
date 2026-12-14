@@ -1,137 +1,81 @@
-"""Bind approved legacy poses to an expanded store by content, never path substitution."""
+"""Reuse prior approvals only on a content-identical clip of the same source."""
 
 from __future__ import annotations
 
-from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
-import numpy as np
+from src.tasks.ball_detection.data.datasets.reader import BallDataset
+from src.tasks.base.annotation.contracts import ArtifactRef
 
-from src.tasks.ball_detection.data.store import (
-    SHARDS_DIR,
-    BallFrameStore,
-    ClipRecord,
-    shard_name,
-)
-
-from .dataset import PlayerPoseStore, update_entry, validate_pose_arrays
-from .storage import clip_root, digest, read_json, verify_record, write_json, write_npz
+from .dataset import save_approved, update_entry
+from .observations import contained, raw_directory
+from .reader import POSE_SCHEMA, Observations, PlayerPoseStore
+from .storage import clip_root, digest, read_json, verify_record, write_json
 
 
-def clip_identity(clip: ClipRecord) -> dict[str, Any]:
-    values = asdict(clip)
-    values.pop("index")
-    # JSON round-trip keeps tuple fields stable in the frozen plan.
-    values["track_ids"] = list(clip.track_ids)
-    return values
+def _matches_input(config: dict[str, Any], source: Path, result: Observations) -> bool:
+    key = result.clip.metadata.clip_id
+    requested = config.get("corrected_inputs", {})
+    if key not in requested:
+        return True
+    pinned = ArtifactRef.model_validate(requested[key]).model_dump(mode="json")
+    # read_approval has authenticated both generation.json and its input.json.
+    raw_input = read_json(contained(raw_directory(source, key), "input.json"))
+    return bool(
+        raw_input.get("corrected_input")
+        == result.generation.get("corrected_input")
+        == pinned
+    )
 
 
 def plan_expansion(
-    config: dict[str, Any], entries: list[dict[str, Any]], store: BallFrameStore
+    config: dict[str, Any], entries: list[dict[str, Any]], images: BallDataset
 ) -> dict[str, int]:
-    source = (
-        PlayerPoseStore(Path(config["reuse_dataset"]))
-        if config.get("reuse_dataset")
-        else None
+    prior: dict[str, dict[str, Any]] = {}
+    if "reuse_dataset" in config:
+        source = Path(config["reuse_dataset"])
+        if not source.is_absolute():
+            raise ValueError("Reuse dataset must be absolute")
+        path = contained(source, "manifest.json")
+        config["reuse_manifest_sha256"] = digest(path)
+        manifest = read_json(path)
+        if (
+            manifest["schema"],
+            manifest["coordinate_system"],
+            manifest["ball_dataset"]["name"],
+        ) != (POSE_SCHEMA, "stored_jpeg_pixels", images.dataset):
+            raise ValueError("Cannot reuse another pose source")
+        prior = {c["clip_id"]: c for c in manifest["clips"]}
+        if len(prior) != len(manifest["clips"]):
+            raise ValueError("Duplicate prior pose IDs")
+    counts = dict.fromkeys(
+        ("existing", "added", "changed", "reuse", "generate", "skip"), 0
     )
-    if source is not None:
-        config["reuse_manifest_sha256"] = digest(source.directory / "manifest.json")
-    counts = {
-        "existing": 0,
-        "added": 0,
-        "changed": 0,
-        "reuse": 0,
-        "generate": 0,
-        "skip": 0,
-    }
-    for entry, clip in zip(entries, store.clips, strict=True):
-        entry["identity"] = clip_identity(clip)
-        old = (
-            source.ball_store.clip_by_id(clip.clip_id)
-            if source is not None and clip.clip_id in source.clips
-            else None
-        )
+    for entry in entries:
+        key = entry["clip_id"]
+        old = prior.get(key)
         category = (
             "added"
             if old is None
             else "existing"
-            if clip_identity(old) == clip_identity(clip)
+            if old["annotation_sha256"] == entry["annotation_sha256"]
             else "changed"
         )
         entry["expansion"] = category
         counts[category] += 1
         entry["action"] = "generate" if entry["selected"] else "skip"
         if (
-            source is not None
-            and old is not None
+            old is not None
             and category == "existing"
             and entry["selected"]
-            and source.clips[clip.clip_id]["pose_status"] == "approved"
+            and old["pose_status"] == "approved"
         ):
-            old_entry = source.clips[clip.clip_id]
-            arrays = source.read_clip(clip.clip_id)
-            assert arrays is not None
-            rows = store.clip_rows(clip)
-            old_rows = source.ball_store.clip_rows(old)
-            # Byte identity covers RGB; metadata identity covers annotation and scale.
-            for key in ("frame_index", "pts", "is_target", "annotated", "inst_count"):
-                if not np.array_equal(
-                    store.frames[key][rows], source.ball_store.frames[key][old_rows]
-                ):
-                    raise ValueError(
-                        f"Legacy clip frame/PTS/annotation mismatch: {clip.clip_id} {key}"
-                    )
-            new_shard = store.directory / SHARDS_DIR / shard_name(clip.index)
-            old_shard = source.ball_store.directory / SHARDS_DIR / shard_name(old.index)
-            image_hash = digest(new_shard)
-            if not new_shard.samefile(old_shard) and digest(old_shard) != image_hash:
-                raise ValueError(
-                    f"Legacy JPEG coordinates/content changed: {clip.clip_id}"
-                )
-            root = clip_root(Path(source.manifest["campaign"]), old.index)
-            generation = verify_record(root / "generation.json")
-            if generation["files"]["tracks.npz"] != old_entry["raw_tracks_sha256"]:
-                raise ValueError(
-                    f"Legacy review/raw tracking hash mismatch: {clip.clip_id}"
-                )
-            if read_json(root / "input.json")["shard_sha256"] != image_hash:
-                raise ValueError(
-                    f"Legacy generation used different JPEG bytes: {clip.clip_id}"
-                )
-            from .reviews import validate_and_remap
-
-            with np.load(root / "tracks.npz", allow_pickle=False) as data:
-                raw = dict(data)
-            review = read_json(source.directory / old_entry["review_file"])
-            packet = read_json(root / "evidence/packet.json")
-            expected = validate_and_remap(
-                raw,
-                review,
-                clip_id=clip.clip_id,
-                raw_hash=old_entry["raw_tracks_sha256"],
-                required_sheets=packet["required_frame_sheets"],
-            )
-            if set(arrays) != set(expected) or any(
-                not np.array_equal(arrays[k], expected[k]) for k in arrays
-            ):
-                raise ValueError(
-                    f"Legacy pose artifact differs from approved raw evidence: {clip.clip_id}"
-                )
-            entry["action"] = "reuse"
-            entry["reuse"] = {
-                "dataset": str(source.directory),
-                "manifest_sha256": config["reuse_manifest_sha256"],
-                "source_store": source.manifest["ball_store"],
-                "source_index": old.index,
-                "file": old_entry["file"],
-                "sha256": old_entry["sha256"],
-                "review_file": old_entry["review_file"],
-                "review_sha256": old_entry["review_sha256"],
-                "raw_tracks_sha256": old_entry["raw_tracks_sha256"],
-                "shard_sha256": image_hash,
-                "generation_mode": "legacy_pose_before_review.v1",
-            }
+            previous = PlayerPoseStore.read_approval(source, old, images.read_clip(key))
+            if _matches_input(config, source, previous):
+                entry["action"] = "reuse"
+            else:
+                entry["reason"] = "corrected_bbox_input_changed_or_unverified"
         counts[entry["action"]] += 1
     return counts
 
@@ -139,56 +83,58 @@ def plan_expansion(
 def reuse_approved(campaign: Path) -> None:
     from .selection import load_campaign
 
-    config, plan, store = load_campaign(campaign)
+    config, plan, images = load_campaign(campaign)
+    if not plan["expansion"]["reuse"]:
+        return
+    source = Path(config["reuse_dataset"])
+    path = contained(source, "manifest.json")
+    if digest(path) != config["reuse_manifest_sha256"]:
+        raise ValueError("Frozen pose manifest changed")
+    prior = {c["clip_id"]: c for c in read_json(path)["clips"]}
     dataset = Path(config["dataset"])
+    target = PlayerPoseStore(dataset, images)
     for entry in plan["clips"]:
         if entry["action"] != "reuse":
             continue
-        index, source = entry["index"], entry["reuse"]
-        root = clip_root(campaign, index)
-        if (root / "publication.json").exists():
-            verify_record(root / "publication.json")
+        index, key = entry["index"], entry["clip_id"]
+        receipt = clip_root(campaign, index) / "publication.json"
+        if receipt.exists():
+            verify_record(receipt)
+            saved_result = target.observations(key)
+            if saved_result.adopted is None or not _matches_input(
+                config, dataset, saved_result
+            ):
+                raise ValueError("Saved pose does not match the requested bbox input")
             continue
-        old_dataset = Path(source["dataset"])
-        if digest(old_dataset / "manifest.json") != source["manifest_sha256"]:
-            raise ValueError("Frozen legacy pose manifest changed")
-        for field, checksum in (("file", "sha256"), ("review_file", "review_sha256")):
-            if digest(old_dataset / source[field]) != source[checksum]:
-                raise ValueError("Frozen legacy pose/review bytes changed")
-        shard = store.directory / SHARDS_DIR / shard_name(index)
-        if digest(shard) != source["shard_sha256"]:
-            raise ValueError("Target JPEG bytes changed after reuse planning")
-        with np.load(old_dataset / source["file"], allow_pickle=False) as data:
-            arrays = dict(data)
-        validate_pose_arrays(arrays, store, store.clips[index])
-        target = (
-            dataset / "clips" / f"clip-{index:05d}-reused-{source['sha256'][:16]}.npz"
+        old = prior[key]
+        camera = images.read_clip(key)
+        previous = PlayerPoseStore.read_approval(source, old, camera)
+        if not _matches_input(config, source, previous):
+            raise ValueError("Cannot reuse poses from a different corrected bbox input")
+        saved = save_approved(
+            target,
+            index,
+            camera,
+            raw_directory(source, key),
+            old["raw_kind"],
+            contained(source, old["file"]),
+            contained(source, old["review_file"]),
+            old["review_sheets"],
         )
-        decision = (
-            dataset
-            / "reviews"
-            / f"clip-{index:05d}-reused-{source['review_sha256'][:16]}.json"
-        )
-        write_npz(target, **arrays)
-        write_json(decision, read_json(old_dataset / source["review_file"]))
         update_entry(
             dataset,
             index,
-            pose_status="approved",
-            file=str(target.relative_to(dataset)),
-            sha256=digest(target),
-            review_file=str(decision.relative_to(dataset)),
-            review_sha256=digest(decision),
-            raw_tracks_sha256=source["raw_tracks_sha256"],
-            players=len(arrays["player_ids"]),
-            provenance=source,
+            **saved,
+            provenance={"manifest_sha256": config["reuse_manifest_sha256"]},
         )
         write_json(
-            root / "publication.json",
+            receipt,
             {
                 "status": "published",
                 "reused": True,
-                "provenance": source,
-                "files": {str(target): digest(target), str(decision): digest(decision)},
+                "files": {
+                    str(dataset / saved["file"]): saved["sha256"],
+                    str(dataset / saved["review_file"]): saved["review_sha256"],
+                },
             },
         )
