@@ -75,15 +75,15 @@ dependencies = [
     "jsonschema>=4.26.0",
     "markdown-it-py>=4.0.0",
     "lap>=0.5.12",
-    "mwparserfromhell==0.7.2",
+    "mwparserfromhell==0.7.3",
 ]
 
 [project.optional-dependencies]
-rfdetr = ["rfdetr==1.12.1", "onnxconverter-common==1.16.0"]
+rfdetr = ["rfdetr==1.13.1", "onnxconverter-common==1.16.0"]
 tensorrt = [
     "tensorrt-cu13==10.14.1.48.post1; sys_platform == 'linux' and platform_machine == 'x86_64'",
-    "onnx==1.21.0; sys_platform == 'linux' and platform_machine == 'x86_64'",
-    "onnxruntime-gpu==1.30.0; sys_platform == 'linux' and platform_machine == 'x86_64'",
+    "onnx==1.23.2; sys_platform == 'linux' and platform_machine == 'x86_64'",
+    "onnxruntime-gpu==1.32.0; sys_platform == 'linux' and platform_machine == 'x86_64'",
 ]
 
 [project.urls]
