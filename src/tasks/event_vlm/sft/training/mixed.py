@@ -398,13 +398,13 @@ def prepare_mixed_inputs(
 
 
 class MixedPreparedInputs(Dataset[EncodedChat]):
-    """Drop-in Dataset[EncodedChat] loader for unified mixed SFT prepared caches."""
+    """Load a pinned mixed SFT cache, optionally requiring its preparation length."""
 
     def __init__(
         self,
         root: Path,
         sha256: str,
-        max_length: int,
+        max_length: int | None,
         *,
         a1_train_manifest_sha256: str,
         model: str = "M2",
@@ -418,11 +418,16 @@ class MixedPreparedInputs(Dataset[EncodedChat]):
             "a1_train_manifest_sha256": a1_train_manifest_sha256,
             "processor_versions": processor_versions(),
         }
-        for key, expected in {
+        settings: dict[str, Any] = {
             **identity,
-            "max_length": max_length,
             "answer_format": "tool_call",
-        }.items():
+        }
+        prepared_max_length = manifest["max_length"]
+        if type(prepared_max_length) is not int or prepared_max_length < 1:
+            raise ValueError("Mixed manifest max_length must be a positive integer")
+        if max_length is not None:
+            settings["max_length"] = max_length
+        for key, expected in settings.items():
             if manifest.get(key) != expected:
                 raise ValueError(f"Mixed manifest {key} mismatch")
         validate_optional_identity(manifest, model, a1_train_manifest_sha256)

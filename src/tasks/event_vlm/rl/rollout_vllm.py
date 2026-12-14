@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-from dataclasses import asdict
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -141,7 +140,7 @@ def generate_round_rollouts_vllm(
                 "rollouts_manifest_file": str(
                     rollouts_path.with_name(ROLLOUTS_MANIFEST)
                 ),
-                "config": asdict(cfg),
+                "config": cfg.to_dict(),
                 "prepared_sha256": prepared_sha256,
                 "a1_manifest_sha256": a1_manifest_sha256,
                 "db_qa_bundle_sha256": db_qa_bundle_sha256,
@@ -249,11 +248,13 @@ def generate_round_rollouts_vllm(
         if isinstance(content, Chat):
             row = sources.a1_by_id[prompt.example_id]
             media_root = sources.release.media_root(row, for_training=True)
-            return rollout_messages(content, video_payloads(content, media_root))
-        return rollout_messages(
-            content,
-            load_bundled_video_payloads(content, db_qa_bundle_dir, bundle_manifest),
-        )
+            videos = video_payloads(content, media_root)
+        else:
+            videos = load_bundled_video_payloads(
+                content, db_qa_bundle_dir, bundle_manifest
+            )
+        messages: list[dict[str, Any]] = rollout_messages(content, videos)
+        return messages
 
     results_by_idx: dict[int, dict[str, Any]] = {}
     t_gen = monotonic()
