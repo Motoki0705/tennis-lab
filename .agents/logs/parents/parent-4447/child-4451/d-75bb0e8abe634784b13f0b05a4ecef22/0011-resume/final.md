@@ -1,0 +1,7 @@
+#4451 の学習は、LSF 4312 と 4350 を通じて1 epoch・20ラウンド・632更新を完了しました。R14 の checkpoint から再開し、Adam の状態をリセットしたあとの最初の KL は **0.00031381** でした。以降の更新 KL は最大1.604で、閾値9による追加の切替はありませんでした。[PR #4468](https://github.com/Motoki0705/tennis-lab/pull/4468)
+
+最終 LoRA の496テンソルと BF16 統合モデルを読み込み確認しました。Drive の運用記録は終了値0で、全632更新の損失・勾配ノルム・KL は有限でした。vLLM の初期化時にはメモリ確保の OOM 警告があり、警告後の生成と更新は完了しています。SSH の名前解決ができなかったため、`bjobs` の終端表示は未照合です。[学習ログ](https://drive.google.com/drive/folders/1a3hIqc-EryQC6u0aGQ8FEi4fjoykdyC6) · [最終重みと指標](https://drive.google.com/drive/folders/1ROoPT1hh8RZLt7MDFDag-zkxU_KJNknN)
+
+knowledge ノードを `09cfd3d9177cac1a266c6a0de66470f5d17b06be` にコミットし、`kg_validate.py --check-summary --base-ref origin/main` が合格しました。Drive 上の16ファイルの SHA-256 再照合と、push 前の検証を独立ジョブへ渡しました。結果を受け取り次第、PR に実測と最終 HEAD を記録します。
+
+PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"local","job_ids":["20261214T164110Z_18110b7bb187_grpo-4451-final-drive-sha256","20261214T164729Z_40c974077f0e_grpo-4451-final-prepush-09cfd3d91"]},"pr":4468,"head":"9fd5d52b5867532a4f3bbb746091a2ef58bcb69d","verification":[{"status":"passed","summary":"Drive の運用記録と JSONL を照合し、20ラウンド・632更新と R15 の初回 KL 0.00031381 を確認"},{"status":"passed","summary":"最終 LoRA の496テンソルと BF16 統合モデルの読み込みを確認"},{"status":"passed","summary":"現行 origin/main を取り込んだ knowledge ノードで kg_validate.py --check-summary が合格"}]}
