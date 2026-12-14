@@ -67,7 +67,7 @@ def test_readme_has_public_navigation_assets_sections_and_cli_names(
         f"docs/installation/README{suffix}#preflight",
         "src/tennis_scene/README.md",
         "assets/branding/tennis-lab-header.png",
-        "assets/tennis_scene/multiview_reconstruction.gif",
+        "assets/tennis_scene/meiji_4cam_rallies.gif",
     } <= links(document), filename
     assert_sections(document, SECTION_IDS, context=filename)
     assert {f"#{section}" for section in SECTION_IDS} <= links(document), filename
@@ -105,7 +105,7 @@ def test_readme_local_links_use_the_right_language_and_agreed_anchor_contracts(
 
 def test_readme_attributes_the_demonstration(readme: tuple[str, str]) -> None:
     filename, document = readme
-    image = "assets/tennis_scene/multiview_reconstruction.gif)"
+    image = "assets/tennis_scene/meiji_4cam_rallies.gif)"
     assert image in document
     attribution = document.split(image, maxsplit=1)[1].split("\n## ", maxsplit=1)[0]
     assert re.search(r"©\s+\d{4}\s+Motoki0705", attribution)
