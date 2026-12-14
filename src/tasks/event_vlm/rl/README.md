@@ -113,15 +113,15 @@ bash "$scripts/submit.sh" --session grpo-4451 --issue 4451 --provider codex \
   -- bash "$scripts/run_with_outputs.sh" bash "$workload" pilot
 ```
 
-試行は 48 問ずつの2ラウンド。2ラウンドとも更新があり、有限な KL と保存した LoRA の読み込みを確認できたら、本学習は `--outputs outputs/event_vlm/rl/m2-thinking-grpo-4451` と末尾の `train` を指定して投入する。本学習は epoch-03 から開始し、各ラウンドの checkpoint を Drive へ同期する。中断時は元のジョブが終端であることを確認し、`submit.sh --resume-of "$previous_run_id"` と workload 引数 `train "$previous_drive_output_uri"` で再開する。
+試行は 48 問ずつの2ラウンド。2ラウンドとも更新があり、有限な KL と保存した LoRA の読み込みを確認できたら、本学習は `--outputs outputs/event_vlm/rl/m2-thinking-grpo-4451` と末尾の `train` を指定して投入する。本学習は epoch-03 から開始し、各ラウンドの checkpoint を Drive へ同期する。中断時は元のジョブが終端であることを確認し、`submit.sh --resume-of "$previous_run_id"` と workload 引数 `train "$previous_drive_output_uri"` で再開する。URI を空文字で渡すと、新規学習に切り替えずに準備の前に停止する。復元先に `run.json`、`updates.jsonl`、`round_metrics.jsonl`、`round_state.json`、`checkpoints/` のどれかがあれば、何も書かずに停止する。
 
 更新対象トークンの未丸め `kl_mean` が `reference_reset_kl_threshold=9` を初めて超えた step を記録する。次のラウンドでは、直前の checkpoint の LoRA を固定参照として使う。vLLM と学習の開始方策も同じ checkpoint の LoRA を使うため、切替ラウンドの計算済み参照・旧方策 logp は共用する。以降は固定参照の LoRA を読み込んで参照 logp を計算し、学習中の LoRA を使って旧方策・更新時の logp を計算する。
 
-切替時は Adam のモーメントと Adam 内部のカウンタを初期化し、学習率・scheduler・学習の step を checkpoint から引き継ぐ。最初の有効な更新で `kl_mean` の絶対値が 0.05 を超えた場合は更新前に停止する。旧版からは `reference_reset_kl_threshold` の追加だけを許し、再開時に一度切り替える。切替後の checkpoint には固定参照の LoRA、照合用 SHA-256、由来ラウンド、直近の切替と次回の判定を保存する。`round_state.json` にも同じ参照の来歴と判定を保存する。
+切替時は Adam のモーメントと Adam 内部のカウンタを初期化し、学習率・scheduler・学習の step を checkpoint から引き継ぐ。最初の有効な更新で `kl_mean` の絶対値が 0.05 を超えた場合は更新前に停止する。切替ラウンドの全群が zero-variance なら、参照と Adam の初期化を保存し、`reference_state.unverified_reset` に切替を残す。この確認は、後のラウンドの最初の有効な更新で同じ上限を使って行う。旧版からは `reference_reset_kl_threshold` の追加だけを許し、再開時に一度切り替える。`run.json` の `legacy_prefix` には旧版の commit、完了ラウンド、checkpoint の SHA-256 を残す。移行を再試行するときは、保存済みの `legacy_prefix` を再開状態と照合して引き継ぐ。切替後の checkpoint には固定参照の LoRA、照合用 SHA-256、由来ラウンド、直近の切替と次回の判定を保存する。`round_state.json` にも同じ参照の来歴と判定を保存する。
 
 `round_metrics.jsonl` は各ラウンドの生成を一度ずつ集計し、KL は全 PPO pass の更新対象トークンで平均する。zero-variance の内訳は全報酬1、全報酬0、同値の部分報酬。打ち切り判定を含む学習時の `think_closed_rate` と、打ち切り前に正しい思考終端が出た割合 `thinking_end_tag_rate` を記録する。生成時間は `rounds/round-*/rollout_stats.json`、GPU 全体のサンプルピークは LSF の運用記録 `gpu.csv` に残る。
 
-各ラウンドの `reference` は参照の由来を示し、`source_round=0` は初期の混合 SFT epoch-03 を表す。`reference_reset` には切替ラウンドと、閾値による切替ならきっかけの step と KL を記録する。`initial_reset_kl` は切替後の最初の有効な更新の値。
+各ラウンドの `reference` は参照の由来を示し、`source_round=0` は初期の混合 SFT epoch-03 を表す。`reference_reset` には切替ラウンドと、閾値による切替ならきっかけの step と KL を記録する。`initial_reset_kl` は切替後の最初の有効な更新の値で、その更新があったラウンドの行に記録する。
 
 終了時の LoRA は `checkpoints/epoch-01/adapter/`、BF16 統合重みは `merged/epoch-01/` に保存する。`load_verification.json` に SHA-256 と重みの読み込み結果を記録する。LoRA は照合済みの混合 SFT epoch-03 をベースに PEFT で読み込む。統合重みは Hugging Face の `AutoModelForImageTextToText.from_pretrained` で読み込み、評価 CLI に渡す場合は統合ディレクトリ単体の digest を `--expected-model-files-sha256` に指定する。
 

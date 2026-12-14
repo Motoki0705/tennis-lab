@@ -39,6 +39,14 @@ DB_QA_V1_SHA256 = "31a20baaa86ee483b4064d29ae725280c8c29be56e06b1a99d3ab6c5d646a
 BASE_DIRECTORY_SHA256 = (
     "32d9bd6a09db81c1d0dd90f81ad4aaba57d4b501ffc27b971955780fbbe832f5"
 )
+# Everything restore() creates in the output directory of the new attempt.
+RESTORED_TARGETS = (
+    ROUND_METRICS,
+    "updates.jsonl",
+    "run.json",
+    "checkpoints",
+    "round_state.json",
+)
 
 
 def prepare(assets: Path, bundle: Path) -> dict[str, Any]:
@@ -104,8 +112,14 @@ def _verify_checkpoint(
 
 def restore(remote: str, output: Path) -> None:
     """Restore the last published round into a new meiji-ia attempt."""
-    if (output / "round_state.json").exists():
-        raise FileExistsError(output / "round_state.json")
+    # A stopped first round leaves logs without round_state.json; never overwrite them.
+    conflicts = [
+        str(output / name)
+        for name in RESTORED_TARGETS
+        if os.path.lexists(output / name)
+    ]
+    if conflicts:
+        raise FileExistsError(f"GRPO restore targets already exist: {conflicts}")
     remote_name, _, remote_root = remote.partition(":")
     output.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=output) as temporary:

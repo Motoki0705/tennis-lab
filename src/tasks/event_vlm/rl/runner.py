@@ -74,6 +74,7 @@ from .provenance import (
 from .reference import (
     MAX_INITIAL_RESET_KL,
     REFERENCE_STATE,
+    UNVERIFIED_RESET,
     RoundReference,
     read_round_checkpoint,
     reference_checkpoint_files,
@@ -1260,6 +1261,15 @@ def _train_verified_round(
     progress = GrpoProgress()
     reset = reference.reset if reference is not None else None
     legacy_resume = reset is not None and reset["reason"] == "legacy_resume"
+    previous_reference = previous_state.get(REFERENCE_STATE, {})
+    carried_reset = previous_reference.get(UNVERIFIED_RESET)
+    if reset is not None and carried_reset is not None:
+        raise ValueError(
+            "A GRPO reference reset cannot follow a reset with an unverified initial KL"
+        )
+    # A reset round without an active update leaves its initial-KL check to the
+    # first active update of a later round.
+    unverified_reset = reset if reset is not None else carried_reset
     if resume is not None:
         resume_identity = identity
         if legacy_resume:
@@ -1309,11 +1319,19 @@ def _train_verified_round(
         }
         if legacy_resume:
             previous_run = json.loads(run_path.read_bytes())
-            run_meta["legacy_prefix"] = {
-                "commit": previous_run["commit"],
+            prefix = {
                 "completed_rounds": previous_state["completed_rounds"],
                 "checkpoint_sha256": previous_state["latest_checkpoint_sha256"],
             }
+            if "legacy_prefix" in previous_run:
+                # A failed or stopped migration already replaced the legacy run.json.
+                saved_prefix = previous_run["legacy_prefix"]
+                if set(saved_prefix) != {"commit", *prefix}:
+                    raise ValueError("Invalid legacy GRPO prefix in run.json")
+                require_matches(saved_prefix, prefix, context="Legacy GRPO prefix")
+                run_meta["legacy_prefix"] = saved_prefix
+            else:
+                run_meta["legacy_prefix"] = {"commit": previous_run["commit"], **prefix}
         write_json_atomic(run_path, run_meta)
 
     # 3. Precompute (logp_ref, logp_old) once for all active prompts in this round.
@@ -1411,17 +1429,19 @@ def _train_verified_round(
                 grad_norm = 0.0
                 optimizer_stepped = False
                 if total_active_tokens > 0:
-                    if reset is not None and initial_reset_kl is None:
+                    if unverified_reset is not None and initial_reset_kl is None:
                         initial_reset_kl = step_kl
+                        reset_round = unverified_reset["round_number"]
                         print(
-                            f"[round {round_number} step {step_num}] "
-                            f"KL after reference reset={step_kl:.9g}",
+                            f"[round {round_number} step {step_num}] KL after "
+                            f"reference reset in round {reset_round}={step_kl:.9g}",
                             flush=True,
                         )
                         if abs(step_kl) > MAX_INITIAL_RESET_KL:
                             raise ValueError(
-                                f"Initial KL after reference reset at step {step_num} "
-                                f"was {step_kl:.9g}, expected at most {MAX_INITIAL_RESET_KL}"
+                                f"Initial KL after reference reset in round {reset_round} "
+                                f"at step {step_num} was {step_kl:.9g}, "
+                                f"expected at most {MAX_INITIAL_RESET_KL}"
                             )
                     for param in trainable_params:
                         if param.grad is not None:
@@ -1533,10 +1553,6 @@ def _train_verified_round(
     ckpt_dir = checkpoints_dir / ckpt_name
     if not math.isfinite(round_kl_sum):
         raise ValueError(f"Non-finite GRPO KL in round {round_number}")
-    if reset is not None and initial_reset_kl is None:
-        raise ValueError(
-            "Reference reset round had no active update to verify its initial KL"
-        )
     reference_record = {}
     if reference is not None:
         reference_record[REFERENCE_STATE] = {
@@ -1544,8 +1560,10 @@ def _train_verified_round(
             "pending_reset": next_reset,
             "last_reset": reset
             if reset is not None
-            else previous_state.get(REFERENCE_STATE, {}).get("last_reset"),
+            else previous_reference.get("last_reset"),
         }
+        if unverified_reset is not None and initial_reset_kl is None:
+            reference_record[REFERENCE_STATE][UNVERIFIED_RESET] = unverified_reset
     save_checkpoint(
         ckpt_dir,
         model,

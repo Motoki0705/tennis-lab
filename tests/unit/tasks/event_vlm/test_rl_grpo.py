@@ -6,8 +6,12 @@ import contextlib
 import dataclasses
 import json
 import math
+import os
+import re
 import shutil
+import subprocess
 import sys
+from collections.abc import Iterable, Iterator
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from typing import Any
@@ -1159,7 +1163,12 @@ class _RoundFiles:
         )
 
     def train(
-        self, run: Path, plan: dict[str, Any], *extra: str, base: Path | None = None
+        self,
+        run: Path,
+        plan: dict[str, Any],
+        *extra: str,
+        base: Path | None = None,
+        commit: str = "c" * 40,
     ) -> None:
         rl_cli.main(
             [
@@ -1172,7 +1181,7 @@ class _RoundFiles:
                 "--rollouts",
                 plan["rollouts_file"],
                 "--commit",
-                "c" * 40,
+                commit,
                 *(["--base-checkpoint", str(base)] if base is not None else []),
                 *extra,
             ]
@@ -1538,23 +1547,164 @@ def test_sync_drive_retries_verified_checkpoint_without_training(
     assert [row["step_end"] for row in read_jsonl(resumed / ROUND_METRICS)] == [2, 4]
 
 
-def test_reference_reset_at_round_boundaries_and_after_drive_restore(
+def _tree(root: Path) -> dict[str, bytes | None]:
+    return {
+        path.relative_to(root).as_posix(): path.read_bytes() if path.is_file() else None
+        for path in sorted(root.rglob("*"))
+    }
+
+
+def test_restore_refuses_existing_targets_before_writing(
     round_files: _RoundFiles, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    source = round_files.root / "source-run"
+    remote = "drive:experiments/source-run"
+    rclone_config = round_files.root / "rclone.conf"
+    rclone_config.touch(mode=0o600)
+    monkeypatch.setenv("RCLONE_CONFIG", str(rclone_config))
+    monkeypatch.setattr(RcloneArtifactStore, "publish_file", lambda self, path: None)
+    fetched: list[Path] = []
+
+    def fake_fetch(self: RcloneArtifactStore, path: Path) -> None:
+        fetched.append(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source / path.relative_to(self.local_root), path)
+
+    monkeypatch.setattr(RcloneArtifactStore, "fetch_file", fake_fetch)
+    plan = round_files.plan(source)
+    round_files.rollout(plan)
+    round_files.train(source, plan, "--drive-output", remote)
+
+    def new_attempt(name: str) -> Path:
+        # The launcher pins the inputs before it restores the previous run.
+        output = round_files.root / name
+        write_json_atomic(output / "inputs.json", {"schema_version": 1})
+        return output
+
+    def restore(output: Path) -> None:
+        rl_cli.main(
+            ["meiji-4451", "restore", "--remote-dir", remote, "--output", str(output)]
+        )
+
+    fresh = new_attempt("fresh")
+    restore(fresh)
+    created = {path.name: path.is_dir() for path in sorted(fresh.iterdir())}
+    assert created == {
+        "checkpoints": True,
+        "inputs.json": False,
+        ROUND_METRICS: False,
+        "round_state.json": False,
+        "run.json": False,
+        "updates.jsonl": False,
+    }
+    del created["inputs.json"]
+    for name, is_dir in created.items():
+        output = new_attempt(f"existing-{name}")
+        target = output / name
+        if is_dir:
+            target.mkdir()
+        else:
+            target.write_bytes(b"earlier attempt\n")
+        before = _tree(output)
+        fetched.clear()
+        with pytest.raises(FileExistsError, match=re.escape(str(target))):
+            restore(output)
+        assert _tree(output) == before
+        assert not fetched
+
+    # A job that stopped in its first round leaves logs but no round_state.json.
+    stopped = new_attempt("stopped")
+    plan = round_files.plan(stopped)
+    round_files.rollout(plan)
+
+    def stop(*args: Any, **kwargs: Any) -> None:
+        raise RuntimeError("job stopped")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(runner, "save_checkpoint", stop)
+        with pytest.raises(RuntimeError, match="job stopped"):
+            round_files.train(stopped, plan)
+    assert not (stopped / "round_state.json").exists()
+    assert read_jsonl(stopped / "updates.jsonl")
+    before = _tree(stopped)
+    assert {"checkpoints", "run.json", "updates.jsonl"} <= before.keys()
+    with pytest.raises(FileExistsError, match="GRPO restore targets already exist"):
+        restore(stopped)
+    assert _tree(stopped) == before
+
+
+_LAUNCHER_4451 = Path("src/tasks/event_vlm/rl/meiji_ia_4451.sh")
+
+
+def test_launcher_rejects_an_explicit_empty_resume_uri_before_any_work(
+    tmp_path: Path,
+) -> None:
+    def launch(name: str, *args: str) -> tuple[subprocess.CompletedProcess[str], Path]:
+        output = tmp_path / name
+        output.mkdir()
+        env = {
+            **os.environ,
+            # Nothing exists under /hpc_share/$USER, so preparation fails after it starts.
+            "USER": "fixture-user",
+            "LSB_JOBID": "1",
+            "TENNIS_MEIJI_IA_ROOT": str(tmp_path / "root"),
+            "TENNIS_MEIJI_IA_INPUT_DIR": str(tmp_path / "inputs"),
+            "TENNIS_MEIJI_IA_OUTPUT_DIR": str(output),
+            "TENNIS_MEIJI_IA_DRIVE_OUTPUTS": "drive:fixture/outputs",
+        }
+        result = subprocess.run(
+            ["bash", str(_LAUNCHER_4451), *args],
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        return result, output
+
+    for mode in ("pilot", "train"):
+        result, output = launch(f"empty-{mode}", mode, "")
+        assert result.returncode == 2
+        assert "previous Drive output URI is empty" in result.stderr
+        assert not any(output.iterdir())
+
+    # A new run and a resume both pass the argument check and start preparing.
+    for name, args in (("new", ("train",)), ("resume", ("train", "drive:old/run"))):
+        result, output = launch(name, *args)
+        assert result.returncode != 2, result.stderr
+        assert (output / "inputs.json").is_file()
+
+
+@dataclasses.dataclass
+class _ReferencePolicyRun:
+    """Observations from CPU stand-ins for the vLLM rollout and LoRA policy."""
+
+    kl_values: Iterator[float]
+    # False makes every group's rewards tie, so a round has no active update.
+    distinct: bool = True
+    rollout_weights: list[bytes] = dataclasses.field(default_factory=list)
+    reference_and_policy: list[tuple[float, float, bool]] = dataclasses.field(
+        default_factory=list
+    )
+    optimizer_start: list[tuple[int, int, float]] = dataclasses.field(
+        default_factory=list
+    )
+
+
+def _install_reference_policy(
+    monkeypatch: pytest.MonkeyPatch, kl_values: Iterable[float]
+) -> _ReferencePolicyRun:
+    """Replace the model with one scalar LoRA weight and record each round's inputs."""
+    run = _ReferencePolicyRun(iter(kl_values))
     adapter_file = Path(ADAPTER_WEIGHTS).name
-    rollout_weights = []
-    reference_and_policy = []
-    optimizer_start = []
-    attempted_kl = iter((1.0, 2.0, 0.06, 0.001, 9.000000001, 0.002, 9.0, 0.3, 0.2))
     base_llm = sys.modules["vllm"].LLM
 
     class DistinctCompletions(base_llm):  # type: ignore[misc, valid-type]
         def chat(self, messages: list[Any], **kwargs: Any) -> list[Any]:
             if "lora_request" in kwargs:
                 adapter = Path(kwargs["lora_request"][2])
-                rollout_weights.append((adapter / adapter_file).read_bytes())
+                run.rollout_weights.append((adapter / adapter_file).read_bytes())
             requests: list[Any] = super().chat(messages, **kwargs)
-            if "tools" not in kwargs:
+            if run.distinct and "tools" not in kwargs:
                 for request in requests:
                     request.outputs[-1] = SimpleNamespace(
                         text="unfinished", token_ids=[3], finish_reason="length"
@@ -1611,7 +1761,7 @@ def test_reference_reset_at_round_boundaries_and_after_drive_restore(
         scope = kwargs["reference_context"]
         with model.disable_adapter() if scope is None else scope():
             reference_weight = model.active_weight()
-        reference_and_policy.append(
+        run.reference_and_policy.append(
             (reference_weight, model.active_weight(), kwargs["policy_equals_ref"])
         )
         return [None, None], [None, None]
@@ -1622,7 +1772,7 @@ def test_reference_reset_at_round_boundaries_and_after_drive_restore(
         resume: Path, optimizer: Any, scheduler: Any, **kwargs: Any
     ) -> None:
         original_restore(resume, optimizer, scheduler, **kwargs)
-        optimizer_start.append(
+        run.optimizer_start.append(
             (
                 len(optimizer.state),
                 scheduler.last_epoch,
@@ -1636,7 +1786,7 @@ def test_reference_reset_at_round_boundaries_and_after_drive_restore(
             rollout.item.target,
             rollout.candidates,
             loss_sum=0.2,
-            kl_sum=next(attempted_kl) * 2,
+            kl_sum=next(run.kl_values) * 2,
             clip_count=0,
             active_tokens=2,
             active_groups=1,
@@ -1660,13 +1810,27 @@ def test_reference_reset_at_round_boundaries_and_after_drive_restore(
     monkeypatch.setattr(runner, "precompute_group_ref_and_old_logprobs", precompute)
     monkeypatch.setattr(runner, "accumulate_group_gradients", update)
     monkeypatch.setattr(runner, "restore_training_state", inspect_restore)
+    return run
+
+
+def test_reference_reset_at_round_boundaries_and_after_drive_restore(
+    round_files: _RoundFiles, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    adapter_file = Path(ADAPTER_WEIGHTS).name
+    observed = _install_reference_policy(
+        monkeypatch, (1.0, 2.0, 0.06, 0.001, 9.000000001, 0.002, 9.0, 0.3, 0.2)
+    )
+    rollout_weights = observed.rollout_weights
+    reference_and_policy = observed.reference_and_policy
+    optimizer_start = observed.optimizer_start
     config = dataclasses.replace(GrpoConfig.load(round_files.config), epochs=4)
     write_json_atomic(round_files.config, config.to_dict())
 
     run = round_files.root / "legacy"
     plan = round_files.plan(run)
     round_files.rollout(plan)
-    round_files.train(run, plan)
+    legacy_commit, failed_commit = "a" * 40, "b" * 40
+    round_files.train(run, plan, commit=legacy_commit)
 
     write_json_atomic(
         round_files.config,
@@ -1693,14 +1857,39 @@ def test_reference_reset_at_round_boundaries_and_after_drive_restore(
     assert plan["reference_reset"]["reason"] == "legacy_resume"
     round_files.rollout(plan)
     with pytest.raises(ValueError, match="Initial KL after reference reset"):
-        round_files.train(run, plan)
+        round_files.train(run, plan, commit=failed_commit)
     first_state = json.loads((run / "round_state.json").read_bytes())
     assert first_state["completed_rounds"] == 1
     first = Path(first_state["latest_checkpoint"])
     first_saved = torch.load(first / STATE, weights_only=True)
     assert len(first_saved["optimizer"]["state"]) == 1
+    # The failed attempt already replaced run.json; a retry must keep the legacy
+    # commit and refuse a prefix that does not describe the saved round state.
+    legacy_prefix = {
+        "commit": legacy_commit,
+        "completed_rounds": 1,
+        "checkpoint_sha256": first_state["latest_checkpoint_sha256"],
+    }
+    run_json = run / "run.json"
+    replaced_run = run_json.read_bytes()
+    assert json.loads(replaced_run)["legacy_prefix"] == legacy_prefix
+    write_json_atomic(
+        run_json,
+        {
+            **json.loads(replaced_run),
+            "legacy_prefix": {**legacy_prefix, "completed_rounds": 2},
+        },
+    )
+    with pytest.raises(
+        ValueError, match="Legacy GRPO prefix completed_rounds mismatch"
+    ):
+        round_files.train(run, plan)
+    run_json.write_bytes(replaced_run)
 
     round_files.train(run, plan, "--drive-output", remote)
+    migrated_run = json.loads(run_json.read_bytes())
+    assert migrated_run["commit"] == "c" * 40
+    assert migrated_run["legacy_prefix"] == legacy_prefix
     prefix_state = json.loads((run / "round_state.json").read_bytes())
     prefix_checkpoint = Path(prefix_state["latest_checkpoint"])
     saved = torch.load(prefix_checkpoint / STATE, weights_only=True)
@@ -1713,10 +1902,10 @@ def test_reference_reset_at_round_boundaries_and_after_drive_restore(
         "round_number": 2,
         "kl_mean": 9.000000001,
     }
-    assert optimizer_start[:2] == [
-        (0, 2, first_saved["optimizer"]["param_groups"][0]["lr"]),
-        (0, 2, first_saved["optimizer"]["param_groups"][0]["lr"]),
-    ]
+    assert (
+        optimizer_start[:3]
+        == [(0, 2, first_saved["optimizer"]["param_groups"][0]["lr"])] * 3
+    )
     assert published[-1] == "round_state.json"
     assert f"epoch-02/{REFERENCE_DIR}/{adapter_file}" in " ".join(published)
 
@@ -1770,3 +1959,93 @@ def test_reference_reset_at_round_boundaries_and_after_drive_restore(
         None,
     ]
     assert [row["step_end"] for row in final_metrics] == [2, 4, 6, 8]
+    assert json.loads((after_reset / "run.json").read_bytes()) == migrated_run
+
+
+def test_reset_round_without_active_update_defers_the_initial_kl_check(
+    round_files: _RoundFiles, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    observed = _install_reference_policy(monkeypatch, (9.5, 0.5, 0.06, 0.001, 0.4))
+    config = dataclasses.replace(
+        GrpoConfig.load(round_files.config), epochs=3, reference_reset_kl_threshold=9
+    )
+    write_json_atomic(round_files.config, config.to_dict())
+    run = round_files.root / "deferred-check"
+
+    plan = round_files.plan(run)
+    round_files.rollout(plan)
+    round_files.train(run, plan)
+    first_state = json.loads((run / "round_state.json").read_bytes())
+    first_lr = torch.load(
+        Path(first_state["latest_checkpoint"]) / STATE, weights_only=True
+    )["optimizer"]["param_groups"][0]["lr"]
+    reference_weight = float(
+        (Path(first_state["latest_adapter"]) / Path(ADAPTER_WEIGHTS).name).read_text()
+    )
+
+    # The reset round's rollouts all tie, so it has no update to measure KL with.
+    plan = round_files.plan(run)
+    reset = plan["reference_reset"]
+    assert reset == {
+        "round_number": 2,
+        "reason": "kl_threshold",
+        "trigger": {"round_number": 1, "step": 1, "kl_mean": 9.5},
+    }
+    observed.distinct = False
+    round_files.rollout(plan)
+    round_files.train(run, plan)
+    reset_state = json.loads((run / "round_state.json").read_bytes())
+    assert reset_state["completed_rounds"] == 2
+    assert reset_state[REFERENCE_STATE] == {
+        "reference": plan["reference"],
+        "pending_reset": None,
+        "last_reset": reset,
+        "unverified_reset": reset,
+    }
+    assert observed.optimizer_start[-1] == (0, 2, first_lr)
+    saved = torch.load(
+        Path(reset_state["latest_checkpoint"]) / STATE, weights_only=True
+    )
+    assert saved["optimizer"]["state"] == {}
+    assert saved["scheduler"]["last_epoch"] == 4
+
+    plan = round_files.plan(run)
+    assert plan["reference_reset"] is None
+    assert plan["reference"]["source_round"] == 1
+    observed.distinct = True
+    round_files.rollout(plan)
+    with pytest.raises(
+        ValueError, match="Initial KL after reference reset in round 2 at step 5"
+    ):
+        round_files.train(run, plan)
+    assert json.loads((run / "round_state.json").read_bytes()) == reset_state
+
+    round_files.train(run, plan)
+    # The frozen reference and the untouched policy both hold round 1's LoRA,
+    # and the Adam state cleared at the reset is still empty when loaded.
+    assert observed.reference_and_policy[-1] == (
+        reference_weight,
+        reference_weight,
+        False,
+    )
+    assert observed.optimizer_start[-1] == (
+        0,
+        4,
+        saved["optimizer"]["param_groups"][0]["lr"],
+    )
+    state = json.loads((run / "round_state.json").read_bytes())
+    assert state[REFERENCE_STATE] == {
+        "reference": plan["reference"],
+        "pending_reset": None,
+        "last_reset": reset,
+    }
+    metrics = read_jsonl(run / ROUND_METRICS)
+    assert [
+        (
+            row["optimizer_steps"],
+            row["kl_mean"],
+            row["reference_reset"],
+            row["initial_reset_kl"],
+        )
+        for row in metrics
+    ] == [(2, 5.0, None, None), (0, None, reset, None), (2, 0.2005, None, 0.001)]

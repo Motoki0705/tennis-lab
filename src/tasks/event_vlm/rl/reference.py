@@ -22,6 +22,8 @@ from src.utils.inference_benchmark_inputs import read_pinned_json
 from .config import GrpoConfig
 
 REFERENCE_STATE = "reference_state"
+# Present in REFERENCE_STATE only while a reset still awaits its first active update.
+UNVERIFIED_RESET = "unverified_reset"
 REFERENCE_DIR = "reference_adapter"
 REFERENCE_FILES = tuple(
     f"{REFERENCE_DIR}/{Path(name).name}" for name in (ADAPTER_CONFIG, ADAPTER_WEIGHTS)
@@ -63,7 +65,7 @@ def read_round_checkpoint(
 ) -> dict[str, Any]:
     if "latest_checkpoint_sha256" in state:
         verify_file(checkpoint / "checkpoint.json", state["latest_checkpoint_sha256"])
-    progress = read_checkpoint(
+    progress: dict[str, Any] = read_checkpoint(
         checkpoint, identity, extra_files=reference_checkpoint_files(state)
     )
     if progress["step"] != state["latest_step"]:

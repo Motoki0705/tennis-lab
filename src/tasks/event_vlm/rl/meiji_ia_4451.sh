@@ -17,7 +17,15 @@ case "$mode" in
     train) limits=(--max-epochs 1) ;;
     *) usage ;;
 esac
-previous=${2:-}
+# An explicit but empty URI (an unset variable) must not start a new run.
+previous=
+if (( $# == 2 )); then
+    if [[ -z "$2" ]]; then
+        printf '%s: the previous Drive output URI is empty\n' "$0" >&2
+        exit 2
+    fi
+    previous=$2
+fi
 assets="/hpc_share/$USER/eval-3585"
 source_tree=$(git rev-parse --show-toplevel)
 commit=$(git rev-parse HEAD)
