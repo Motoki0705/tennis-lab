@@ -3,12 +3,14 @@ import path from "node:path";
 import matter from "gray-matter";
 import { httpUrl } from "./citation-documents";
 import { KNOWLEDGE_DIR, READING_DIR, renderMarkdown } from "./content";
+import { markdownExcerpt } from "./text";
 import type {
   Paper,
   PaperNote,
   PaperRelation,
   ReadingAuthor,
   ReadingEndpoint,
+  ReadingEvent,
 } from "./types";
 
 const ID_PATTERNS = {
@@ -99,12 +101,17 @@ function readPaperMetadata(id: string, data: Metadata) {
   ) throw new Error("invalid bibliography, summaries or reading status");
 
   let readDate: string | null = null;
+  const events: ReadingEvent[] = [];
   for (const event of reading) {
     if (!isMap(event) || !isAuthor(event.author) || (event.status !== "read" && event.status !== "unverified"))
       throw new Error("invalid reading record");
-    if (event.date === undefined) continue;
+    if (event.date === undefined) {
+      events.push({ status: event.status, author: event.author });
+      continue;
+    }
     if (event.status !== "read" || !calendarDay(event.date))
       throw new Error("invalid reading date, expected YYYY-MM-DD");
+    events.push({ status: event.status, author: event.author, date: event.date });
     if (readDate === null || event.date > readDate) readDate = event.date;
   }
   const reasons: Paper["adoptions"] = {};
@@ -121,7 +128,7 @@ function readPaperMetadata(id: string, data: Metadata) {
     }
   }
   return {
-    id, title, year, authors, summaries, readingStatus: status, readDate,
+    id, title, year, authors, summaries, readingStatus: status, readDate, reading: events,
     source: httpUrl(data.source), adoptions: reasons,
     externalIds: data.external_ids as Record<string, string>,
   } satisfies Omit<Paper, "file" | "bodyHtml" | "notes" | "relations">;
@@ -158,7 +165,11 @@ export async function readPapers(targets: Map<string, string>, hasNode: (id: str
       if (!papers.has(paperId)) throw new Error(`unknown paper ${paperId}`);
     }
     const writer = author === "user" && edited ? "user-edited" : author;
-    const note: PaperNote = { id, writer, recordedAt, bodyHtml: renderMarkdown(content, file, targets) };
+    const note: PaperNote = {
+      id, writer, recordedAt, paperIds: [...paperIds],
+      bodyHtml: renderMarkdown(content, file, targets),
+      excerpt: markdownExcerpt(content),
+    };
     return { note, paperIds };
   });
   const notePapers = new Map(notes.map(({ note, paperIds }) => [note.id, paperIds]));

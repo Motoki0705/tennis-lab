@@ -394,3 +394,32 @@ test("unattributable document identities still reject the whole library", async 
   assert.equal(result.ok, false);
   if (!result.ok) assert.match(result.error, /unknown\.md/);
 });
+
+test("cached document parses give every load its own copy and follow file changes", async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "citation-cache-"));
+  try {
+    await fs.cp(fixture, dir, { recursive: true });
+    const first = await loadCitations(dir);
+    assert.deepEqual(first, baseline);
+    // Mutating one load's result never leaks into the next load.
+    first.papers[0].title = "changed in memory";
+    first.searches[0].roles.length = 0;
+    assert.deepEqual(await loadCitations(dir), baseline);
+
+    // An edited document is parsed again; a broken one reports its error on every load.
+    const file = path.join(dir, "papers", `${baseline.papers[0].id}.md`);
+    const original = await fs.readFile(file, "utf8");
+    await fs.writeFile(file, original.replace(baseline.papers[0].title, "Edited Title"));
+    assert.equal(
+      (await loadCitations(dir)).papers.find((p) => p.id === baseline.papers[0].id)?.title,
+      "Edited Title",
+    );
+    await fs.writeFile(file, "not a citation document");
+    for (let i = 0; i < 2; i++)
+      assert.ok((await loadCitations(dir)).documentErrors.some((e) => e.files.includes(`citation_map/papers/${baseline.papers[0].id}.md`)));
+    await fs.writeFile(file, original);
+    assert.deepEqual(await loadCitations(dir), baseline);
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});

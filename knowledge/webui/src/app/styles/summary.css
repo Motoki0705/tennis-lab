@@ -1,0 +1,106 @@
+/* Research summary: a reading column with a contents list that follows the scroll position. */
+.summary-view {
+  padding: 22px var(--pad-x) 64px;
+  scroll-padding-top: 16px;
+}
+.summary-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 220px) minmax(0, 780px);
+  justify-content: center;
+  gap: 40px;
+}
+.summary-toc {
+  position: sticky;
+  top: 0;
+  align-self: start;
+  max-height: calc(100dvh - 220px);
+  overflow-y: auto;
+  padding-right: 4px;
+}
+.summary-toc__title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 8px;
+  color: var(--text-3);
+  font-size: var(--fs-2xs);
+  font-weight: 650;
+  letter-spacing: 0.06em;
+}
+.summary-toc ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-left: 1px solid var(--border);
+}
+.summary-toc a {
+  display: block;
+  margin-left: -1px;
+  padding: 5px 10px 5px 12px;
+  border-left: 2px solid transparent;
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+  text-decoration: none;
+}
+.summary-toc li[data-level="3"] a {
+  padding-left: 24px;
+  font-size: var(--fs-2xs);
+}
+.summary-toc a:hover {
+  color: var(--text);
+}
+.summary-toc a[aria-current="location"] {
+  border-left-color: var(--accent);
+  color: var(--accent-text);
+  font-weight: 650;
+}
+.summary-document {
+  min-width: 0;
+  font-size: 15px;
+}
+.summary-document h2,
+.summary-document h3 {
+  scroll-margin-top: 16px;
+}
+.summary-document h2:focus,
+.summary-document h3:focus {
+  outline: none;
+}
+@media (max-width: 1050px) {
+  .summary-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
+  }
+  .summary-toc {
+    position: static;
+    max-height: none;
+    padding: 12px 14px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface);
+  }
+  .summary-toc ol {
+    columns: 2;
+    column-gap: 20px;
+    border-left: 0;
+  }
+  .summary-toc li {
+    break-inside: avoid;
+  }
+  .summary-toc a {
+    border-left: 0;
+    padding-left: 0;
+  }
+  .summary-toc li[data-level="3"] a {
+    padding-left: 12px;
+  }
+}
+@media (max-width: 760px) {
+  .summary-view {
+    padding: 16px var(--pad-x) 40px;
+  }
+  .summary-toc ol {
+    columns: 1;
+  }
+}

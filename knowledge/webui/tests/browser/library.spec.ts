@@ -22,7 +22,7 @@ test("browse, compare, follow research, and open the primary paper source", asyn
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto("/");
-  await page.getByRole("button", { name: /^plcs/ }).click();
+  await page.locator(".sidebar").getByRole("button", { name: /^plcs/ }).click();
   await page.getByRole("textbox", { name: "検索", exact: true }).fill("accad");
   // The live research library grows. Select the intended matching experiments
   // by identity instead of fixing the number or order of ACCAD search results.
@@ -83,6 +83,7 @@ test("filters, pagination, graph and mobile layout", async ({ page }) => {
     `2 / ${Math.ceil(totalNodes / pageSize)}`,
   );
   await page
+    .locator(".sidebar")
     .getByRole("button", { name: /^synthetic data generation/ })
     .click();
   await expect(page.locator(".experiment-row")).toHaveCount(

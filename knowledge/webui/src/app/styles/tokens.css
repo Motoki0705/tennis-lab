@@ -1,0 +1,215 @@
+/*
+ * Design tokens. Every colour, size and radius in the UI comes from here, so
+ * the dark (default) and light themes differ only in this file. The theme is
+ * chosen by `data-theme` on <html>, set before first paint by the script in
+ * layout.tsx (stored choice, else the system preference).
+ */
+:root {
+  color-scheme: dark;
+
+  /* Surfaces: page < sidebar < panel < raised < hover. */
+  --bg: #0b1117;
+  --bg-sidebar: #0e151c;
+  --surface: #111922;
+  --surface-2: #16202a;
+  --surface-3: #1c2834;
+  --surface-sunken: #0c1319;
+  --border: #22303d;
+  --border-2: #2f4050;
+  --border-3: #42566a;
+
+  /* Text: primary, secondary, tertiary (all >= 4.5:1 on --surface). */
+  --text: #e4ebf1;
+  --text-2: #a9b6c3;
+  --text-3: #8293a4;
+  --text-on-accent: #04140f;
+
+  --accent: #3fb68f;
+  --accent-strong: #5fd0aa;
+  --accent-text: #7ddcbd;
+  --accent-soft: rgb(63 182 143 / 0.13);
+  --accent-border: rgb(63 182 143 / 0.42);
+  --link: #7db9f3;
+  --focus: #8fe3c8;
+
+  --ok: #52c28d;
+  --ok-soft: rgb(82 194 141 / 0.14);
+  --warn: #e3b45c;
+  --warn-soft: rgb(227 180 92 / 0.14);
+  --warn-text: #efcd8e;
+  --danger: #ef7c71;
+  --danger-soft: rgb(239 124 113 / 0.14);
+  --danger-text: #f6aaa2;
+  --info: #79abf4;
+  --info-soft: rgb(121 171 244 / 0.14);
+  --neutral: #8d9cad;
+  --neutral-soft: rgb(141 156 173 / 0.14);
+
+  /* Who wrote a note: the reader, the reader with AI edits, or AI. */
+  --writer-user: #67c6f0;
+  --writer-user-soft: rgb(103 198 240 / 0.13);
+  --writer-edited: #d9a8f0;
+  --writer-edited-soft: rgb(217 168 240 / 0.13);
+  --writer-ai: #9fb0c0;
+  --writer-ai-soft: rgb(159 176 192 / 0.12);
+
+  --provider-claude: #d97757;
+  --provider-codex: #10a37f;
+  --provider-gemini: #4285f4;
+  --provider-human: #a56bc4;
+  --provider-other: #7f8c8d;
+
+  --role-comparison: #e2b45e;
+  --role-foundation: #72b8ea;
+  --role-component: #ad97ec;
+  --role-related: #6fcaa6;
+  --role-benchmark: #ec9480;
+  --role-undecided: #8d9ca5;
+
+  --kind-model: #6fd3b5;
+  --kind-data: #78b6ef;
+  --kind-training: #e8c46a;
+  --kind-evaluation: #b9a2f2;
+  --kind-runtime: #ef9fcb;
+  --kind-outcome: #f2a07f;
+  --kind-other: #9fb2bf;
+  --kind-linked: #7f95a3;
+
+  --graph-bg: #0c141b;
+  --grid-dot: #223241;
+  --edge: #6f8799;
+  --edge-relation: #9a8fd6;
+  --group-border: rgb(229 196 106 / 0.55);
+  --group-bg: rgb(229 196 106 / 0.05);
+  --group-text: #e5c46a;
+  --minimap-bg: #0d151c;
+  --minimap-mask: rgb(5 10 14 / 0.72);
+  --minimap-node: #3f7c6c;
+
+  --code-bg: #0c131a;
+  --mark-bg: rgb(227 180 92 / 0.32);
+  --image-bg: #ffffff;
+  --backdrop: rgb(2 7 11 / 0.62);
+  --scrollbar: #2b3a48;
+
+  --shadow-1: 0 1px 2px rgb(0 0 0 / 0.35);
+  --shadow-2: 0 10px 28px rgb(0 0 0 / 0.38);
+  --shadow-3: 0 22px 56px rgb(0 0 0 / 0.55);
+
+  --font-sans: system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Hiragino Kaku Gothic ProN",
+    "Noto Sans JP", "Yu Gothic UI", Meiryo, sans-serif;
+  --font-mono: ui-monospace, "SFMono-Regular", "Cascadia Code", "JetBrains Mono", Menlo, Consolas,
+    monospace;
+  --fs-2xs: 11px;
+  --fs-xs: 12px;
+  --fs-sm: 13px;
+  --fs-md: 14px;
+  --fs-lg: 16px;
+  --fs-xl: 19px;
+  --fs-2xl: 23px;
+
+  --radius-sm: 6px;
+  --radius: 9px;
+  --radius-lg: 13px;
+  --radius-pill: 999px;
+
+  --sidebar-w: 248px;
+  --pad-x: 32px;
+  --control-h: 34px;
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  --bg: #f3f5f8;
+  --bg-sidebar: #eceff4;
+  --surface: #ffffff;
+  --surface-2: #f4f6f9;
+  --surface-3: #e9edf2;
+  --surface-sunken: #eef1f5;
+  --border: #dce2e9;
+  --border-2: #c8d1db;
+  --border-3: #a9b6c4;
+
+  --text: #15202b;
+  --text-2: #445467;
+  --text-3: #5d6e81;
+  --text-on-accent: #ffffff;
+
+  --accent: #0e8a68;
+  --accent-strong: #0b7457;
+  --accent-text: #0a6c51;
+  --accent-soft: rgb(14 138 104 / 0.09);
+  --accent-border: rgb(14 138 104 / 0.38);
+  --link: #0b5fbd;
+  --focus: #0e8a68;
+
+  --ok: #1c8f58;
+  --ok-soft: rgb(28 143 88 / 0.1);
+  --warn: #a5680a;
+  --warn-soft: rgb(214 150 30 / 0.13);
+  --warn-text: #8a5605;
+  --danger: #c63a2f;
+  --danger-soft: rgb(198 58 47 / 0.09);
+  --danger-text: #ad2f25;
+  --info: #2c69c9;
+  --info-soft: rgb(44 105 201 / 0.09);
+  --neutral: #617286;
+  --neutral-soft: rgb(97 114 134 / 0.1);
+
+  --writer-user: #1a73a8;
+  --writer-user-soft: rgb(26 115 168 / 0.09);
+  --writer-edited: #8a46b0;
+  --writer-edited-soft: rgb(138 70 176 / 0.09);
+  --writer-ai: #5d6e81;
+  --writer-ai-soft: rgb(93 110 129 / 0.09);
+
+  --role-comparison: #b17f14;
+  --role-foundation: #2a78bd;
+  --role-component: #7558cc;
+  --role-related: #23926a;
+  --role-benchmark: #cc5b45;
+  --role-undecided: #7a8994;
+
+  --kind-model: #16936f;
+  --kind-data: #2a76c4;
+  --kind-training: #a97a06;
+  --kind-evaluation: #7b5cd1;
+  --kind-runtime: #c2417f;
+  --kind-outcome: #cc5d2c;
+  --kind-other: #6d8090;
+  --kind-linked: #7f8f9c;
+
+  --graph-bg: #f6f8fa;
+  --grid-dot: #d3dbe3;
+  --edge: #8a9db0;
+  --edge-relation: #7a6dcf;
+  --group-border: rgb(176 130 20 / 0.55);
+  --group-bg: rgb(214 165 40 / 0.06);
+  --group-text: #8f6a0c;
+  --minimap-bg: #f2f5f8;
+  --minimap-mask: rgb(222 229 236 / 0.72);
+  --minimap-node: #8fcbb6;
+
+  --code-bg: #f0f3f6;
+  --mark-bg: rgb(255 196 50 / 0.45);
+  --backdrop: rgb(16 26 38 / 0.34);
+  --scrollbar: #c5ced8;
+
+  --shadow-1: 0 1px 2px rgb(16 30 45 / 0.08);
+  --shadow-2: 0 10px 28px rgb(16 30 45 / 0.12);
+  --shadow-3: 0 22px 56px rgb(16 30 45 / 0.2);
+}
+
+@media (max-width: 1050px) {
+  :root {
+    --sidebar-w: 212px;
+    --pad-x: 22px;
+  }
+}
+@media (max-width: 760px) {
+  :root {
+    --pad-x: 16px;
+  }
+}

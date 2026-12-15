@@ -1,0 +1,299 @@
+/* Knowledge graph: canvas, legend and node cards. React Flow draws SVG with
+   presentation attributes, which these rules override with theme tokens. */
+.graph-container {
+  position: relative;
+  height: 100%;
+  background: var(--graph-bg);
+}
+.graph-container--message {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px;
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+  text-align: center;
+}
+.graph-container--message[role="alert"] {
+  color: var(--danger);
+}
+.graph-pending {
+  position: absolute;
+  z-index: 6;
+  top: 12px;
+  left: 50%;
+  margin: 0;
+  padding: 6px 12px;
+  border: 1px solid var(--border-2);
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+  box-shadow: var(--shadow-1);
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  transform: translateX(-50%);
+}
+.graph-container[aria-busy] .react-flow__renderer {
+  opacity: 0.55;
+  transition: opacity 0.2s;
+}
+.graph-container .react-flow__background circle {
+  fill: var(--grid-dot);
+}
+.graph-container .react-flow__edge-path {
+  stroke: var(--edge);
+  stroke-width: 1.4;
+}
+.graph-container .kg-edge--relation .react-flow__edge-path {
+  stroke: var(--edge-relation);
+  stroke-dasharray: 5 4;
+}
+.graph-container .react-flow__arrowhead polyline {
+  stroke: var(--edge) !important;
+  fill: var(--edge) !important;
+}
+.graph-container .react-flow__edge-textbg {
+  fill: var(--surface);
+}
+.graph-container .react-flow__edge-text {
+  fill: var(--text-2);
+  font-size: 11px;
+}
+.graph-container .react-flow__controls {
+  overflow: hidden;
+  border: 1px solid var(--border-2);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-1);
+}
+.graph-container .react-flow__controls-button {
+  width: 28px;
+  height: 28px;
+  border-bottom-color: var(--border);
+  background: var(--surface);
+  fill: var(--text-2);
+}
+.graph-container .react-flow__controls-button:hover {
+  background: var(--surface-3);
+}
+.graph-container .react-flow__controls-button svg {
+  fill: var(--text-2);
+}
+.graph-container .react-flow__minimap {
+  overflow: hidden;
+  border: 1px solid var(--border-2);
+  border-radius: var(--radius-sm);
+  background: var(--minimap-bg);
+}
+.graph-container .react-flow__minimap-node {
+  fill: var(--minimap-node);
+}
+.graph-container .react-flow__minimap-mask {
+  fill: var(--minimap-mask);
+}
+.graph-container .react-flow__attribution {
+  background: transparent;
+}
+.graph-container .react-flow__attribution a {
+  color: var(--text-3);
+}
+.graph-container .react-flow__node:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+  border-radius: 12px;
+}
+.graph-panel {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  max-width: min(420px, calc(100% - 30px));
+}
+.graph-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 11px;
+  border: 1px solid var(--border-2);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  box-shadow: var(--shadow-1);
+  color: var(--text);
+  font-size: var(--fs-xs);
+}
+.graph-legend-toggle {
+  border: 1px solid var(--border-2);
+  background: var(--surface);
+  box-shadow: var(--shadow-1);
+}
+.graph-legend {
+  display: grid;
+  gap: 7px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-2);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-1);
+  font-size: var(--fs-2xs);
+}
+.graph-legend > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 10px;
+}
+.legend-title {
+  min-width: 48px;
+  color: var(--text-3);
+  font-weight: 600;
+}
+.legend-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text-2);
+}
+.legend-line,
+.legend-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-2);
+}
+.legend-line::before {
+  content: "";
+  width: 22px;
+  border-top: 1.5px solid var(--edge);
+}
+.legend-line--relation::before {
+  border-top: 1.5px dashed var(--edge-relation);
+}
+.legend-group::before {
+  content: "";
+  width: 18px;
+  height: 11px;
+  border: 1.5px dashed var(--group-border);
+  border-radius: 3px;
+  background: var(--group-bg);
+}
+
+/* ---- Nodes ---- */
+.run-node {
+  width: 260px;
+  padding: 9px 11px 10px;
+  border: 1px solid var(--border-2);
+  border-top: 3px solid var(--provider, var(--provider-other));
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: var(--shadow-1);
+  color: var(--text);
+  cursor: pointer;
+  transition:
+    border-color 0.12s var(--ease),
+    box-shadow 0.12s var(--ease);
+}
+.run-node:hover {
+  border-color: var(--border-3);
+  border-top-color: var(--provider, var(--provider-other));
+  box-shadow: var(--shadow-2);
+}
+.run-node[data-selected] {
+  border-color: var(--accent);
+  border-top-color: var(--provider, var(--provider-other));
+  box-shadow:
+    0 0 0 3px var(--accent-border),
+    var(--shadow-2);
+}
+.run-node__head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 10.5px;
+}
+.run-node__provider {
+  padding: 1px 7px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--provider, var(--provider-other)) 22%, transparent);
+  color: var(--text);
+  font-weight: 650;
+}
+.run-node__issue {
+  color: var(--text-3);
+  font-family: var(--font-mono);
+}
+.run-node__status {
+  margin-left: auto;
+}
+.run-node__title {
+  display: -webkit-box;
+  margin: 7px 0 7px;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+}
+.run-node__metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.metric-chip {
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface-sunken);
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+.metric-chip b {
+  color: var(--text);
+  font-weight: 600;
+}
+/* Group nodes are containers that enclose their member runs. */
+.group-node {
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 1.5px dashed var(--group-border);
+  border-radius: 14px;
+  background: var(--group-bg);
+}
+.group-node--selected {
+  border-style: solid;
+  border-color: var(--group-text);
+  box-shadow: 0 0 0 3px var(--group-bg);
+}
+.group-node__header {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 9px 13px;
+}
+.group-node__label {
+  color: var(--group-text);
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+}
+.group-node__title {
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+@media (max-width: 760px) {
+  .graph-container {
+    height: 70dvh;
+  }
+  .graph-legend,
+  .graph-legend-toggle {
+    display: none;
+  }
+}
+@media (max-width: 700px) {
+  .graph-container .react-flow__minimap {
+    display: none;
+  }
+}

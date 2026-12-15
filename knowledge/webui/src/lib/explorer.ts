@@ -1,3 +1,4 @@
+import { formatValue } from "./format";
 import type { KnowledgeGraph, KnowledgeNode, Paper, ReadingStatus } from "./types";
 
 export function findNode(graph: KnowledgeGraph, id: string): KnowledgeNode | undefined {
@@ -228,8 +229,4 @@ export function paperSearchParams(filters: Filters): string {
   return params.toString();
 }
 
-/** Preserve structured measurements and booleans at every display/export boundary. */
-export function formatValue(value: unknown, missing = "—"): string {
-  if (value == null) return missing;
-  return typeof value === "object" ? JSON.stringify(value) : String(value);
-}
+export { formatValue };

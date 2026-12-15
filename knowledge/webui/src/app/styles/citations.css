@@ -1,0 +1,1174 @@
+/* Citation exploration: overview -> map/ranking -> evidence, detail beside or as a drawer. Ported from the previous stylesheet; colours now come from tokens.css. */
+.citation-searches {
+  margin-bottom: 32px;
+}
+.paper-library .citation-searches > .empty-state {
+  margin: 0;
+  padding: 8px 0;
+  text-align: left;
+}
+.citation-searches h3 {
+  margin: 0;
+}
+.citation-search-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+}
+.citation-search-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 20px;
+  text-align: left;
+  border: 1px solid var(--accent-border);
+  border-radius: 8px;
+  background: var(--surface-2);
+  min-width: 0;
+  transition:
+    border-color 0.15s,
+    background 0.15s;
+}
+.citation-search-card:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.citation-search-card small {
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.citation-search-card span {
+  font-size: var(--fs-xs);
+}
+.citation-explorer {
+  height: 100%;
+  overflow-y: auto;
+  padding: 14px 32px 48px;
+}
+.citation-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px 14px;
+}
+.citation-controls label {
+  display: flex;
+  flex: 1 1 200px;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  font-size: var(--fs-2xs);
+  color: var(--text-2);
+}
+.citation-controls label:first-child {
+  flex: 2 1 280px;
+}
+.citation-controls select {
+  width: 100%;
+  min-width: 0;
+  padding: 9px 10px;
+}
+.citation-modes {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.citation-modes button {
+  padding: 7px 14px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+}
+.citation-modes button:hover {
+  color: var(--text);
+  background: var(--surface-3);
+}
+.citation-modes [aria-pressed="true"] {
+  color: var(--accent-text);
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent-border);
+}
+.citation-header {
+  padding: 12px 0 0;
+}
+.citation-header h2 {
+  font-size: var(--fs-xl);
+  line-height: 1.45;
+  font-weight: 600;
+  margin: 0 0 8px;
+}
+.citation-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  font-size: var(--fs-2xs);
+  color: var(--text);
+}
+.citation-meta > span {
+  padding: 4px 9px;
+  border: 1px solid var(--border-2);
+  border-radius: 999px;
+  background: var(--surface-2);
+  overflow-wrap: anywhere;
+}
+.citation-note {
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  line-height: 1.8;
+}
+.citation-search-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 4px 10px;
+  border: 1px solid var(--accent-border);
+  border-radius: 999px;
+  background: var(--accent-soft);
+  font-size: var(--fs-2xs);
+  color: var(--accent-text);
+}
+.citation-search-card .citation-search-state {
+  align-self: start;
+}
+.citation-search-state.interrupted {
+  display: block;
+  flex-basis: 100%;
+  padding: 10px 14px;
+  border-radius: 8px;
+  color: var(--text);
+}
+.citation-search-state.interrupted,
+.citation-pending {
+  background: var(--warn-soft);
+  border-color: var(--warn);
+}
+.citation-search-state p {
+  margin: 6px 0 0;
+  overflow-wrap: anywhere;
+}
+.citation-overview {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+  margin: 10px 0 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: linear-gradient(180deg, var(--surface-2), var(--surface));
+}
+.citation-overview > .citation-note {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: var(--fs-2xs);
+  line-height: 1.6;
+}
+.citation-role-chips,
+.citation-health {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.citation-role-chips button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 10px 8px;
+  border: 1px solid var(--border-2);
+  border-radius: 7px;
+  background: var(--surface-2);
+  font-size: var(--fs-xs);
+  color: var(--text);
+  overflow: hidden;
+}
+.citation-role-chips button::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: var(--role-share);
+  height: 3px;
+  background: var(--role-color);
+  opacity: 0.7;
+}
+.citation-role-chips i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--role-color);
+}
+.citation-role-chips b,
+.citation-health b,
+.citation-kind b {
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+  color: var(--text);
+}
+.citation-role-chips button:hover {
+  border-color: var(--border-3);
+  background: var(--surface-3);
+}
+.citation-role-chips [aria-pressed="true"] {
+  border-color: var(--role-color);
+  background: var(--surface-3);
+  color: var(--text);
+}
+.citation-health button {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 6px 12px;
+  border: 1px solid;
+  border-radius: 999px;
+  font-size: var(--fs-xs);
+}
+.citation-health button.warn {
+  color: var(--warn-text);
+  border-color: var(--warn);
+  background: var(--warn-soft);
+}
+.citation-health button.ok {
+  color: var(--accent-text);
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+}
+.citation-health button.warn b {
+  color: var(--warn-text);
+}
+.citation-kind {
+  padding: 3px 8px;
+  border: 1px dashed var(--warn);
+  border-radius: 999px;
+  background: var(--warn-soft);
+  font-size: var(--fs-2xs);
+  color: var(--warn-text);
+}
+.citation-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.citation-layout.with-detail {
+  grid-template-columns: minmax(0, 1.25fr) minmax(320px, 1fr);
+}
+.citation-results {
+  min-width: 0;
+}
+.citation-map-frame {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--border-2);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.citation-map-frame.expanded {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  padding: 12px 16px;
+  border: 0;
+  border-radius: 0;
+  background: var(--surface-sunken);
+}
+.citation-map-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+.citation-scope {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  margin: 0;
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+}
+.citation-scope strong {
+  color: var(--accent-text);
+  font-weight: 600;
+}
+.citation-scope b {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.citation-omitted {
+  color: var(--warn-text);
+}
+.citation-map-tools,
+.citation-scope-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+}
+.citation-map-tools button,
+.citation-scope-actions button {
+  flex-shrink: 0;
+  white-space: nowrap;
+  padding: 6px 10px;
+  border: 1px solid var(--border-2);
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: var(--fs-xs);
+}
+.citation-map-tools button:hover:not(:disabled),
+.citation-scope-actions button:hover {
+  border-color: var(--accent-border);
+  background: var(--surface-3);
+}
+.citation-map-tools [aria-pressed="true"],
+.citation-scope-actions .primary {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+.citation-scope-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.citation-scope-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+}
+.citation-scope-row .citation-note {
+  flex: 1 1 320px;
+  margin: 0;
+  font-size: var(--fs-2xs);
+  line-height: 1.6;
+}
+.citation-source-chips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  scrollbar-width: thin;
+}
+.citation-source-chips > span {
+  flex-shrink: 0;
+  font-size: var(--fs-2xs);
+  color: var(--text-2);
+}
+.citation-source-chips button {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+  max-width: 260px;
+  padding: 5px 10px;
+  border: 1px solid var(--border-2);
+  border-radius: 999px;
+  background: var(--surface-2);
+  font-size: var(--fs-2xs);
+  color: var(--text);
+}
+.citation-source-chips button.drawn {
+  border-color: var(--accent-border);
+}
+.citation-source-chips button:hover {
+  background: var(--surface-3);
+}
+.citation-source-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.citation-source-chips small {
+  flex-shrink: 0;
+  color: var(--warn-text);
+}
+.citation-canvas {
+  position: relative;
+  height: clamp(320px, 60dvh, 600px);
+  border: 1px solid var(--border-2);
+  border-radius: 8px;
+  background: radial-gradient(circle at 18% 22%, var(--surface-2), var(--surface) 70%);
+  overflow: hidden;
+}
+.citation-map-frame.expanded .citation-canvas {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+}
+.citation-canvas .react-flow__handle {
+  opacity: 0;
+}
+.citation-canvas .react-flow__minimap {
+  border: 1px solid var(--border-2);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.citation-canvas .react-flow__attribution {
+  background: transparent;
+}
+.citation-canvas .react-flow__attribution a {
+  color: var(--text-3);
+}
+.citation-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: var(--fs-2xs);
+  color: var(--text-2);
+}
+.citation-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.citation-legend i {
+  display: inline-block;
+  width: 14px;
+  height: 3px;
+  border-radius: 2px;
+}
+.citation-legend i.dashed {
+  height: 0;
+  border-top: 2px dashed;
+  background: none;
+}
+.citation-legend i.node {
+  width: 12px;
+  height: 9px;
+  border: 1.5px solid var(--accent);
+  border-radius: 3px;
+  background: var(--surface-3);
+}
+.citation-legend i.node.root {
+  border-color: var(--role-comparison);
+}
+.citation-legend i.node.selected {
+  border-color: var(--warn);
+  box-shadow: 0 0 0 2px #f2d49b66;
+}
+.citation-legend i.node.unresolved {
+  border-style: dashed;
+  border-color: var(--role-undecided);
+  background: var(--surface-2);
+}
+.citation-legend i.node.failed {
+  border-color: var(--danger);
+}
+.citation-flow-node {
+  border: 1px solid var(--accent-border) !important;
+  background: var(--surface-3) !important;
+  color: var(--text) !important;
+  border-radius: 9px !important;
+  box-shadow: 0 6px 18px #0006;
+}
+.citation-flow-node:hover {
+  border-color: var(--accent) !important;
+}
+.citation-flow-node.root {
+  border-color: var(--role-comparison) !important;
+  background: var(--warn-soft) !important;
+}
+.citation-flow-node.unresolved {
+  border-style: dashed !important;
+  border-color: var(--border-3) !important;
+  background: var(--surface-2) !important;
+}
+.citation-flow-node.text-failed {
+  border-color: var(--danger) !important;
+}
+.citation-flow-node.on-path {
+  box-shadow:
+    0 0 0 2px #e2b45e55,
+    0 6px 18px #0006;
+}
+.citation-flow-node.selected {
+  border-color: var(--warn) !important;
+  box-shadow:
+    0 0 0 3px #f2d49b70,
+    0 8px 24px #000a;
+}
+.citation-node-body {
+  position: relative;
+}
+.citation-node {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  height: 96px;
+  padding: 10px 14px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  text-align: left;
+}
+.citation-node-flags {
+  display: flex;
+  gap: 4px;
+  overflow: hidden;
+  font-size: var(--fs-2xs);
+}
+.citation-node-flags > * {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--surface-3);
+  color: var(--accent-text);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.citation-node-flags .flag-root {
+  background: var(--warn-soft);
+  color: var(--warn-text);
+}
+.citation-node-flags .flag-pending {
+  background: var(--warn-soft);
+  color: var(--warn-text);
+}
+.citation-flow-node.text-failed .flag-text {
+  background: var(--danger-soft);
+  color: var(--danger-text);
+}
+.citation-flow-node.unresolved .flag-text {
+  background: var(--surface-3);
+  color: var(--text);
+}
+.citation-node strong {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: var(--fs-sm);
+  line-height: 1.35;
+}
+.citation-node:hover strong {
+  color: var(--text);
+}
+.citation-node-meta {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-2);
+  font-size: var(--fs-2xs);
+}
+.citation-node-more {
+  position: absolute;
+  right: 8px;
+  bottom: -11px;
+  z-index: 2;
+  min-width: 34px;
+  padding: 3px 8px;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: var(--fs-2xs);
+  font-weight: 650;
+  box-shadow: 0 2px 8px #0008;
+}
+.citation-node-more:hover {
+  background: var(--accent-soft);
+}
+.citation-relations {
+  margin: 14px 0;
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.citation-relations summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  padding: 12px 0;
+  cursor: pointer;
+}
+.citation-relations summary small {
+  color: var(--text-2);
+  font-size: var(--fs-2xs);
+}
+.citation-relations article {
+  padding: 12px 0;
+  border-top: 1px solid var(--border);
+  font-size: var(--fs-xs);
+}
+.citation-relations p {
+  color: var(--text-2);
+}
+.citation-relations button,
+.citation-rankings td button {
+  padding: 6px 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent-text);
+  text-align: left;
+}
+.citation-relations .citation-more {
+  margin: 4px 0 14px;
+  padding: 7px 12px;
+  border: 1px dashed var(--accent-border);
+  border-radius: 6px;
+  color: var(--accent-text);
+}
+.citation-rankings section {
+  margin-bottom: 30px;
+}
+.citation-rankings h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--fs-lg);
+  font-weight: 500;
+}
+.citation-rankings h3 i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+.citation-rankings h3 small {
+  font-size: var(--fs-2xs);
+  font-weight: 400;
+  color: var(--text-2);
+}
+.citation-rankings table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-sm);
+}
+.citation-rankings th,
+.citation-rankings td {
+  padding: 12px 10px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+}
+.citation-rankings tbody tr:hover {
+  background: var(--surface-2);
+}
+.citation-rankings th {
+  font-size: var(--fs-2xs);
+  font-weight: 450;
+  color: var(--text-2);
+}
+.citation-rankings .citation-count {
+  padding: 7px 12px;
+  border: 1px solid var(--accent-border);
+  border-radius: 6px;
+  white-space: nowrap;
+}
+.citation-detail {
+  position: sticky;
+  top: 0;
+  align-self: start;
+  min-width: 0;
+  max-height: calc(100dvh - 170px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 20px 22px;
+  border: 1px solid var(--accent-border);
+  border-radius: 10px;
+  background: var(--surface-2);
+  box-shadow: 0 10px 30px #0006;
+  overflow-wrap: anywhere;
+}
+.citation-detail-bar {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 -20px;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--border-2);
+  background: var(--surface-2);
+}
+.citation-detail-bar .eyebrow {
+  margin: 0;
+}
+.citation-close {
+  flex-shrink: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--accent-border);
+  border-radius: 6px;
+  background: var(--surface-3);
+  color: var(--text);
+  font-size: var(--fs-2xs);
+}
+.citation-close:hover {
+  background: var(--surface-3);
+}
+.citation-detail h3 {
+  margin: 14px 0 6px;
+  font-size: var(--fs-xl);
+  font-weight: 550;
+  line-height: 1.5;
+}
+.citation-detail h3:focus {
+  outline: none;
+}
+/* Programmatic focus targets: a quiet ring, still visible. */
+.citation-detail h3:focus-visible,
+.citation-issues h3:focus-visible,
+.citation-pending h3:focus-visible {
+  outline: 1px dashed var(--accent);
+  outline-offset: 4px;
+  border-radius: 3px;
+}
+.citation-issues h3:focus:not(:focus-visible),
+.citation-pending h3:focus:not(:focus-visible) {
+  outline: none;
+}
+.citation-detail h4 {
+  margin-top: 26px;
+  font-size: var(--fs-md);
+}
+.citation-detail p,
+.citation-detail dl {
+  font-size: var(--fs-xs);
+  line-height: 1.9;
+}
+.citation-detail-authors {
+  color: var(--text-2);
+}
+.citation-detail-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 14px 0;
+}
+.citation-detail-stats > div {
+  padding: 8px 10px;
+  border: 1px solid var(--border-2);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.citation-detail-stats dt {
+  font-size: var(--fs-2xs);
+  color: var(--text-2);
+}
+.citation-detail-stats dd {
+  margin: 2px 0 0;
+  font-size: var(--fs-md);
+  font-variant-numeric: tabular-nums;
+}
+.citation-ids > div {
+  display: flex;
+  gap: 10px;
+}
+.citation-detail dd {
+  margin: 0;
+}
+.citation-detail .paper-actions button {
+  font-size: var(--fs-xs);
+  padding: 10px 14px;
+  border: 1px solid var(--accent-border);
+  border-radius: 5px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+.citation-detail-backdrop {
+  display: none;
+}
+.citation-layout.map-expanded .citation-detail {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 50;
+  width: min(480px, 100vw);
+  max-height: none;
+  border-radius: 12px 0 0 12px;
+  animation: citation-drawer-in 0.2s ease-out;
+}
+.citation-layout.map-expanded .citation-detail-backdrop {
+  display: block;
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  background: var(--backdrop);
+  animation: citation-fade-in 0.2s ease-out;
+}
+.citation-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: var(--fs-2xs);
+}
+.citation-badges span,
+.citation-badges b {
+  padding: 3px 7px;
+  border-radius: 4px;
+  background: var(--surface-3);
+  font-weight: 450;
+}
+.citation-badges .state-ok {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+.citation-badges .state-warn {
+  background: var(--warn-soft);
+  color: var(--warn-text);
+}
+.citation-badges .state-bad {
+  background: var(--danger-soft);
+  color: var(--danger-text);
+}
+.citation-badges .role-badge {
+  background: var(--surface-3);
+  box-shadow: inset 3px 0 0 var(--badge-color);
+}
+.role-badge.role-foundation {
+  --badge-color: var(--role-foundation);
+}
+.role-badge.role-component {
+  --badge-color: var(--role-component);
+}
+.role-badge.role-comparison {
+  --badge-color: var(--role-comparison);
+}
+.role-badge.role-related {
+  --badge-color: var(--role-related);
+}
+.role-badge.role-benchmark {
+  --badge-color: var(--role-benchmark);
+}
+.citation-evidence {
+  padding: 12px 0;
+}
+.citation-evidence .citation-original {
+  color: var(--text-2);
+}
+.citation-evidence dl {
+  margin-bottom: 0;
+  font-size: var(--fs-xs);
+}
+.citation-evidence dt {
+  margin-top: 10px;
+  color: var(--accent-text);
+}
+.citation-evidence dd {
+  margin-left: 0;
+  line-height: 1.8;
+}
+.citation-evidence ul {
+  margin: 0;
+  padding-left: 18px;
+}
+.citation-incoming {
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.citation-issues {
+  margin-top: 24px;
+  padding: 16px 18px;
+  border: 1px solid var(--warn);
+  border-radius: 10px;
+  background: linear-gradient(180deg, var(--warn-soft), var(--warn-soft));
+  overflow-wrap: anywhere;
+}
+.citation-issues-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.citation-issues h3 {
+  margin: 0;
+  font-size: var(--fs-lg);
+}
+.citation-issues p {
+  font-size: var(--fs-xs);
+}
+.citation-segmented {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--border-2);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.citation-segmented button {
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--warn-text);
+  font-size: var(--fs-xs);
+}
+.citation-segmented [aria-pressed="true"] {
+  background: var(--warn-soft);
+  color: var(--warn-text);
+  box-shadow: inset 0 0 0 1px var(--warn);
+}
+.citation-issue-group {
+  border-top: 1px solid var(--border);
+}
+.citation-issue-group > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 12px 4px;
+  list-style: none;
+  cursor: pointer;
+}
+.citation-issue-group > summary::-webkit-details-marker {
+  display: none;
+}
+.citation-issue-group > summary::before {
+  content: "▸";
+  color: var(--warn-text);
+  transition: transform 0.15s;
+}
+.citation-issue-group[open] > summary::before {
+  transform: rotate(90deg);
+}
+.citation-issue-group > summary:hover {
+  background: var(--warn-soft);
+}
+.citation-issue-group-title {
+  flex: 1 1 200px;
+  min-width: 0;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+.citation-issue-count {
+  min-width: 28px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--warn-soft);
+  color: var(--warn-text);
+  font-size: var(--fs-xs);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.citation-issue-breakdown {
+  display: flex;
+  flex-wrap: wrap;
+  flex-basis: 100%;
+  gap: 4px;
+  padding-left: 18px;
+}
+.citation-issue-breakdown span {
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: var(--warn-soft);
+  color: var(--warn-text);
+  font-size: var(--fs-2xs);
+}
+.citation-issue-group ol {
+  margin: 0;
+  padding: 0 0 8px 18px;
+  list-style: none;
+}
+.citation-issue {
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.citation-issue-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+.citation-issue-head .related-link {
+  flex: 1 1 240px;
+  width: auto;
+  padding: 4px 0;
+  border: 0;
+}
+.citation-fetch-failure {
+  padding: 8px 0 14px;
+  font-size: var(--fs-xs);
+}
+.citation-fetch-failure strong {
+  color: var(--danger-text);
+}
+.citation-more {
+  margin: 4px 0 12px 18px;
+  padding: 7px 12px;
+  border: 1px dashed var(--warn);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--warn-text);
+  font-size: var(--fs-xs);
+}
+.citation-more:hover {
+  background: var(--warn-soft);
+}
+.citation-pending {
+  margin-top: 24px;
+  padding: 18px;
+  border: 1px solid var(--warn);
+  border-radius: 10px;
+}
+.citation-pending h3 {
+  margin-top: 0;
+  font-size: var(--fs-lg);
+}
+.citation-lookup {
+  margin-top: 12px;
+  font-size: var(--fs-xs);
+}
+.citation-lookup summary {
+  cursor: pointer;
+  color: var(--accent-text);
+}
+.citation-lookup a {
+  color: var(--accent-text);
+  overflow-wrap: anywhere;
+}
+.citation-error {
+  margin: 22px;
+  padding: 20px;
+  border: 1px solid var(--danger);
+  background: var(--danger-soft);
+  overflow-wrap: anywhere;
+}
+.citation-error p {
+  white-space: pre-wrap;
+}
+@keyframes citation-drawer-in {
+  from {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+}
+@keyframes citation-sheet-in {
+  from {
+    transform: translateY(24px);
+    opacity: 0;
+  }
+}
+@keyframes citation-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+/* Below the two-column width the detail is a drawer over the page. */
+@media (max-width: 1199px) {
+  .citation-layout.with-detail {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .citation-detail {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 50;
+    width: min(480px, 100vw);
+    max-height: none;
+    border-radius: 12px 0 0 12px;
+    animation: citation-drawer-in 0.2s ease-out;
+  }
+  .citation-detail-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 45;
+    background: var(--backdrop);
+    animation: citation-fade-in 0.2s ease-out;
+  }
+}
+@media (max-width: 700px) {
+  .citation-explorer {
+    height: auto;
+    overflow: visible;
+    padding: 16px;
+  }
+  .citation-header h2 {
+    font-size: var(--fs-xl);
+  }
+  .citation-modes {
+    width: 100%;
+  }
+  .citation-modes button {
+    flex: 1;
+  }
+  .citation-map-frame {
+    padding: 8px;
+  }
+  .citation-canvas {
+    height: clamp(320px, 60dvh, 520px);
+  }
+  .citation-canvas .react-flow__minimap {
+    display: none;
+  }
+  .citation-detail,
+  .citation-layout.map-expanded .citation-detail {
+    top: auto;
+    left: 0;
+    width: 100%;
+    max-height: 86dvh;
+    padding: 0 16px 20px;
+    border-radius: 14px 14px 0 0;
+    animation-name: citation-sheet-in;
+  }
+  .citation-detail-bar {
+    margin: 0 -16px;
+    padding: 16px 16px 10px;
+  }
+  .citation-detail-bar::before {
+    content: "";
+    position: absolute;
+    top: 6px;
+    left: 50%;
+    width: 36px;
+    height: 4px;
+    margin-left: -18px;
+    border-radius: 2px;
+    background: var(--border-3);
+  }
+  .citation-search-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .citation-rankings th,
+  .citation-rankings td {
+    padding: 10px 4px;
+  }
+  .citation-issues {
+    padding: 14px 12px;
+  }
+  .citation-issue-group ol,
+  .citation-issue-breakdown {
+    padding-left: 0;
+  }
+  .citation-more {
+    margin-left: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .citation-detail,
+  .citation-detail-backdrop,
+  .citation-layout.map-expanded .citation-detail {
+    animation: none;
+  }
+  .citation-search-card,
+  .citation-issue-group > summary::before {
+    transition: none;
+  }
+}

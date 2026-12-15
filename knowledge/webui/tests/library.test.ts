@@ -81,7 +81,8 @@ test("Papers date order and facets preserve undated cards and input rank", () =>
       adoptions: { event_vlm: [{ author: "user", reason: "Comparison" }] },
       externalIds: {},
       bodyHtml: "",
-      notes: [{ id: "note-edited", writer: "user-edited", recordedAt: "2026-11-21T08:00:00Z", bodyHtml: "<p>Edited note</p>" }],
+      reading: [{ status: "read", author: "user", date: "2026-11-18" }],
+      notes: [{ id: "note-edited", writer: "user-edited", recordedAt: "2026-11-21T08:00:00Z", paperIds: ["paper-2026-reader-one"], bodyHtml: "<p>Edited note</p>", excerpt: "Edited note" }],
       relations: [],
     },
     {
@@ -97,7 +98,8 @@ test("Papers date order and facets preserve undated cards and input rank", () =>
       adoptions: { event_vlm: [{ author: "ai", reason: "Event benchmark" }] },
       externalIds: {},
       bodyHtml: "",
-      notes: [{ id: "note-ai", writer: "ai", recordedAt: "2026-12-11T08:00:00Z", bodyHtml: "<p>Summary note</p>" }],
+      reading: [{ status: "read", author: "user", date: "2026-12-09" }],
+      notes: [{ id: "note-ai", writer: "ai", recordedAt: "2026-12-11T08:00:00Z", paperIds: ["paper-2024-legacy-one"], bodyHtml: "<p>Summary note</p>", excerpt: "Summary note" }],
       relations: [],
     },
     {
@@ -113,6 +115,7 @@ test("Papers date order and facets preserve undated cards and input rank", () =>
       adoptions: {},
       externalIds: {},
       bodyHtml: "",
+      reading: [{ status: "unverified", author: "ai" }],
       notes: [],
       relations: [],
     },
