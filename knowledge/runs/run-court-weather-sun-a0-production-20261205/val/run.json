@@ -1,0 +1,16 @@
+{
+  "run_id": "0-8203571550400219917_2026-12-04T23-54-09-599780082Z_218220_i2710-court-weather-sun-a0-val-r6",
+  "name": "i2710-court-weather-sun-a0-val-r6",
+  "command": "/usr/bin/timeout --foreground --signal=TERM --kill-after=20s 59m /usr/bin/systemd-run --user --quiet --scope -p MemoryMax=10G -p MemorySwapMax=0 -- /usr/bin/env TRAINING_QUEUE_DIR=/home/kamimura/projects/tennis-lab/.training_queue PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 PYTHONDONTWRITEBYTECODE=1 /home/kamimura/projects/tennis-lab/.claude/worktrees/parent-2710-issue-2710-primary/.venv/bin/python -B -u knowledge/runs/run-court-weather-sun-foundation/resource_guard.py --report /mnt/wsl/tennis-data/home/kamimura/projects/tennis-lab/.worktree-outputs/parent-2710-issue-2710-primary/court_detection/campaign/weather-sun-ablation-v1/telemetry/A0-s42-r6-val.json -- /home/kamimura/projects/tennis-lab/.claude/worktrees/parent-2710-issue-2710-primary/.venv/bin/python -B -u knowledge/runs/run-court-weather-sun-foundation/production.py val --condition A0 --campaign /mnt/wsl/tennis-data/home/kamimura/projects/tennis-lab/.worktree-outputs/parent-2710-issue-2710-primary/court_detection/campaign/weather-sun-ablation-v1 --checkpoint-root /home/kamimura/projects/tennis-lab/ckpt --external-asset-root /home/kamimura/projects/tennis-lab/third_party --queue /home/kamimura/projects/tennis-lab/.training_queue --after-fit 0-8203571550707391329_2026-12-04T23-54-09-292608670Z_217981_i2710-court-weather-sun-a0-fit-r6.job",
+  "provider": "codex",
+  "session": "01a2327b-2f58-7301-878d-f3b6d0d74428",
+  "issue": "2710",
+  "resource": "all",
+  "logical_gpu_slot": "all",
+  "commit": "30ffaecdcccb1c32563bd1540f6d16b0fa585625",
+  "branch": "codex/parent-2710-issue-2710-primary",
+  "remote": "git@github.com:Motoki0705/tennis-lab.git",
+  "cwd": "/home/kamimura/projects/tennis-lab/.claude/worktrees/parent-2710-issue-2710-primary",
+  "repo_root": "/home/kamimura/projects/tennis-lab/.claude/worktrees/parent-2710-issue-2710-primary",
+  "captured_at": "2026-12-05T09:37:35+09:00"
+}

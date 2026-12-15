@@ -1,0 +1,89 @@
+{
+  "schema": "court_weather_sun_a0_interrupted_fit_v1",
+  "condition": "A0",
+  "training_commit": "fa5a0805775286588d27cb7e4751b75d1d6cd35d",
+  "view_manifest_sha256": "a253af5aff4927cc5dabdca095149e8bf7662e4d3136222637333ac89504494b",
+  "real_registry_content_sha256": "d943d569c87e0974590eeaf01cdc1b526da4f6eeb0ca65bbd54c05a12c32d60a",
+  "accepted_training_images": 2048,
+  "ordered_training_dataset_ids_sha256": "a00e22e8477cbcb1b6d6e9cae8009254051022a4ad79f970db6e12dff4f47b3b",
+  "data_condition_sha256": "17ded88306803edf60b02e6664eaf89fdfb2fd9728bcf00dbbfd9e0793bad64d",
+  "resolved_config_sha256": "ca436f15d4894ad8df3114034520966ced098480c8112572ca987ba828008a7b",
+  "first_attempt": {
+    "fit": {
+      "job": "0-8203603688084533466_2026-12-04T14-58-31-915466533Z_4189151_i2710-court-weather-sun-a0-fit.job",
+      "state": "failed",
+      "error": "[Errno 2] No such file or directory: 'nvidia-smi'",
+      "queue_seconds": 0.743559592
+    },
+    "val": {
+      "job": "0-8203603687626252735_2026-12-04T14-58-32-373747264Z_4189146_i2710-court-weather-sun-a0-val.job",
+      "state": "failed",
+      "error": "[Errno 2] No such file or directory: 'nvidia-smi'",
+      "queue_seconds": 0.471766051
+    }
+  },
+  "stages": {
+    "fit": {
+      "job": "0-8203601471407023358_2026-12-04T15-35-28-592976641Z_733214_i2710-court-weather-sun-a0-fit-r2.job",
+      "state": "failed",
+      "exit_code": 1,
+      "queue_seconds": 1868.683790836,
+      "log": ".training_queue/logs/0-8203601471407023358_2026-12-04T15-35-28-592976641Z_733214_i2710-court-weather-sun-a0-fit-r2.log",
+      "log_sha256": "bf5344eb35b4110f8fedd8918450df92b3b324df181bb19262b1cf9c0b60da82",
+      "last_error": "RuntimeError: Shared resource limit exceeded: GPU 12513808384, scope anon+mapped 8762552320, process RSS 7433347072",
+      "telemetry": {
+        "job": "0-8203601471407023358_2026-12-04T15-35-28-592976641Z_733214_i2710-court-weather-sun-a0-fit-r2.job",
+        "exit_code": -9,
+        "error": "Shared resource limit exceeded: GPU 12513808384, scope anon+mapped 8762552320, process RSS 7433347072",
+        "seconds": 1867.9237574980361,
+        "nvidia_smi_start_used_bytes": 0,
+        "gpu_memory_sampler": "nvmlDeviceGetMemoryInfo",
+        "sample_period_seconds": 5,
+        "samples": 373,
+        "peak_sampled_gpu_used_bytes": 12513808384,
+        "peak_sampled_scope_anon_plus_mapped_bytes": 8762552320,
+        "peak_sampled_process_high_water_rss_bytes": 7433347072,
+        "scope_peak_bytes_including_cache": 10737418240
+      }
+    },
+    "val": {
+      "job": "0-8203601471018744513_2026-12-04T15-35-28-981255486Z_732724_i2710-court-weather-sun-a0-val-r2.job",
+      "state": "failed",
+      "exit_code": 1,
+      "queue_seconds": 12.725188462,
+      "log": ".training_queue/logs/0-8203601471018744513_2026-12-04T15-35-28-981255486Z_732724_i2710-court-weather-sun-a0-val-r2.log",
+      "log_sha256": "a4951bb3b4105e1b0d4197f75de27df565869c6655067b4cebdf3e7ecac27ccd",
+      "last_error": "ValueError: Required fit job did not succeed: 0-8203601471407023358_2026-12-04T15-35-28-592976641Z_733214_i2710-court-weather-sun-a0-fit-r2.job",
+      "telemetry": {
+        "job": "0-8203601471018744513_2026-12-04T15-35-28-981255486Z_732724_i2710-court-weather-sun-a0-val-r2.job",
+        "exit_code": 1,
+        "error": null,
+        "seconds": 11.606255944992881,
+        "nvidia_smi_start_used_bytes": 0,
+        "gpu_memory_sampler": "nvmlDeviceGetMemoryInfo",
+        "sample_period_seconds": 5,
+        "samples": 3,
+        "peak_sampled_gpu_used_bytes": 273678336,
+        "peak_sampled_scope_anon_plus_mapped_bytes": 619786240,
+        "peak_sampled_process_high_water_rss_bytes": 947331072,
+        "scope_peak_bytes_including_cache": 827002880
+      }
+    }
+  },
+  "checkpoint_audit": {
+    "path": "/mnt/wsl/tennis-data/home/kamimura/projects/tennis-lab/.worktree-outputs/parent-2710-issue-2710-primary/court_detection/campaign/weather-sun-ablation-v1/runs/A0-s42/logs/version_0/checkpoints/update-00001200.ckpt",
+    "sha256": "7b98a5ce21a12fc337efbb953f6062ef50bf4d684b64b67767f79c9ba24e41df",
+    "bytes": 1317291829,
+    "cpu_load_verified": true,
+    "global_step": 1200,
+    "optimizer_states_at_1200": 246
+  },
+  "training_seconds_through_update_1200": 1340.5030940090073,
+  "training_peak_cuda_allocated_bytes": 11314366464,
+  "training_peak_cuda_reserved_bytes": 11995709440,
+  "fit_validation_finished": false,
+  "real_val_scored": false,
+  "real_test_scored": false,
+  "initial_weight_sha256": null,
+  "ordered_train_draws_sha256": null
+}

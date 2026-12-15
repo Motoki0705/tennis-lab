@@ -3,3 +3,4 @@ schema: v3
 court_scope: target_court
 manifest: ???
 validation_manifest: ???
+appearance_manifest: null

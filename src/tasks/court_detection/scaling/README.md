@@ -35,6 +35,20 @@ the separate post-fit evaluations are authoritative. The image-count scaling
 comparison command remains real-only. Experiments that vary synthetic validation
 populations must make that difference explicit in their own comparison reports.
 
+### Appearance variants of ordered subsets
+
+Set `data.source.appearance_manifest` to a data-root-relative file when a
+condition replaces training RGB. The file uses the schema
+`court_dataset_appearance_variant_v1` with the exact
+`train_subset_sha256` and a nonempty `replacements` list. Each entry
+has `sample_id` (the full `scene_id:sample_id`), a JPEG `path` relative to
+the manifest directory, and its `sha256`. The loader rejects duplicate or
+out-of-subset IDs, escaped paths, changed bytes and changed image dimensions.
+Only listed training images use a replacement. Membership, order, geometry,
+labels and validation images come from the verified original publication.
+Checkpoint provenance pins the additional manifest digest. Omit the option
+for the original RGB configuration.
+
 ## Shared synthetic evaluation manifest
 
 Use `--synthetic-eval-manifest /absolute/data/shared.val.subset.json` to replace

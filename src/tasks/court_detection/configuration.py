@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal, TypeAlias, cast
@@ -730,6 +730,12 @@ class SyntheticCourtDatasetSubsetSourceConfig:
     court_scope: Literal["target_court"]
     manifest: Path
     validation_manifest: Path
+    appearance_manifest: Path | None = field(
+        metadata={
+            "configuration_required": False,
+            "configuration_absence_policy": "optional-input-omitted-as-none",
+        }
+    )
 
     def __post_init__(self) -> None:
         if (self.kind, self.schema, self.court_scope) != (
@@ -746,9 +752,10 @@ class SyntheticCourtDatasetSubsetSourceConfig:
         cls, value: object, *, resolver: PathResolver
     ) -> SyntheticCourtDatasetSubsetSourceConfig:
         mapping = as_config_mapping(value, path="data.source")
+        keys = {"kind", "schema", "court_scope", "manifest", "validation_manifest"}
         _exact(
             mapping,
-            {"kind", "schema", "court_scope", "manifest", "validation_manifest"},
+            keys | ({"appearance_manifest"} & mapping.keys()),
             path="data.source",
         )
         return cls(
@@ -768,6 +775,12 @@ class SyntheticCourtDatasetSubsetSourceConfig:
                 PathRole.DATA,
                 _string(mapping, "validation_manifest", path="data.source"),
             ),
+            resolver.resolve(
+                PathRole.DATA,
+                _string(mapping, "appearance_manifest", path="data.source"),
+            )
+            if mapping.get("appearance_manifest") is not None
+            else None,
         )
 
 

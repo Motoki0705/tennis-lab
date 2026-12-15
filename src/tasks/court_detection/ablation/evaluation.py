@@ -525,6 +525,10 @@ def evaluate_checkpoint(
             manifests["synthetic_court/validation_subset"] = file_sha256(
                 source_config.validation_manifest
             )
+            if source_config.appearance_manifest is not None:
+                manifests["synthetic_court/appearance_variant"] = file_sha256(
+                    source_config.appearance_manifest
+                )
         elif isinstance(source_config, SyntheticCourtDatasetVersionSourceConfig):
             manifests["synthetic_court/dataset_version"] = file_sha256(
                 source_config.manifest

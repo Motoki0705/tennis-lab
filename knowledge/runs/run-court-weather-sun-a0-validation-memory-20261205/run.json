@@ -1,0 +1,16 @@
+{
+  "run_id": "0-8203597316206187976_2026-12-04T16-44-43-793812023Z_2028330_i2710-a0-validation-memory-control",
+  "name": "i2710-a0-validation-memory-control",
+  "command": "/usr/bin/timeout --foreground --signal=TERM --kill-after=20s 19m /usr/bin/systemd-run --user --quiet --scope -p MemoryMax=10G -p MemorySwapMax=0 -- /usr/bin/env TRAINING_QUEUE_DIR=/home/kamimura/projects/tennis-lab/.training_queue PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 PYTHONDONTWRITEBYTECODE=1 /home/kamimura/projects/tennis-lab/.claude/worktrees/parent-2710-issue-2710-primary/.venv/bin/python -B -u knowledge/runs/run-court-weather-sun-foundation/resource_guard.py --report /mnt/wsl/tennis-data/home/kamimura/projects/tennis-lab/.worktree-outputs/parent-2710-issue-2710-primary/court_detection/campaign/weather-sun-ablation-v1/telemetry/a0-validation-memory-control.json -- /home/kamimura/projects/tennis-lab/.claude/worktrees/parent-2710-issue-2710-primary/.venv/bin/python -B -u knowledge/runs/run-court-weather-sun-foundation/val_memory_probe.py control --campaign /mnt/wsl/tennis-data/home/kamimura/projects/tennis-lab/.worktree-outputs/parent-2710-issue-2710-primary/court_detection/campaign/weather-sun-ablation-v1 --checkpoint-root /home/kamimura/projects/tennis-lab/ckpt --external-asset-root /home/kamimura/projects/tennis-lab/third_party --queue /home/kamimura/projects/tennis-lab/.training_queue",
+  "provider": "codex",
+  "session": "01a2327b-2f58-7301-878d-f3b6d0d74428",
+  "issue": "2710",
+  "resource": "all",
+  "logical_gpu_slot": "all",
+  "commit": "0f15b9810f27b89696bbb1830cbfdbbe55ebe2e8",
+  "branch": "codex/parent-2710-issue-2710-primary",
+  "remote": "git@github.com:Motoki0705/tennis-lab.git",
+  "cwd": "/home/kamimura/projects/tennis-lab/.claude/worktrees/parent-2710-issue-2710-primary",
+  "repo_root": "/home/kamimura/projects/tennis-lab/.claude/worktrees/parent-2710-issue-2710-primary",
+  "captured_at": "2026-12-05T02:13:42+09:00"
+}
