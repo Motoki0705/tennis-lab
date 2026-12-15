@@ -16,6 +16,9 @@ CONTINUATION_MODELS_PIN = "CODEX_CONTINUATION_MODELS"
 SELECTABLE_MODELS_PIN = "CODEX_SELECTABLE_MODELS"
 RETIRED_ASTRA_MODELS = frozenset({"gpt-6-astra", "gpt-6.2-astra"})
 RESEARCH_KNOWLEDGE_PROFILE = "research_knowledge"
+LITERATURE_SEARCH_PROFILE = "literature_search"
+# Built-in web search mode a Codex job profile fixes, whatever the user's CLI config.
+CODEX_WEB_SEARCH = {"review": "disabled", LITERATURE_SEARCH_PROFILE: "live"}
 # The only MCP server a read-only Claude profile may connect, set by its host.
 CLAUDE_MCP_SERVERS = {"review": "review"}
 
@@ -120,8 +123,11 @@ def resolve(
         "read-only",
     ):
         raise ValueError("research_knowledge requires read-only Claude")
-    if profile == "corpus_curation" and (agent, mode) != ("codex", "read-only"):
-        raise ValueError("corpus_curation requires read-only Codex")
+    if profile in {"corpus_curation", LITERATURE_SEARCH_PROFILE} and (agent, mode) != (
+        "codex",
+        "read-only",
+    ):
+        raise ValueError(f"{profile} requires read-only Codex")
     prefix = (profile.upper() + "_" if profile else "") + agent.upper() + "_"
 
     def pin(name: str) -> str:
@@ -208,8 +214,8 @@ def resolve(
         # No profile sets a thread limit. Saved session contracts compare this key.
         "max_threads": None,
     }
-    if agent == "codex" and profile == "review":
-        settings["web_search"] = "disabled"
+    if agent == "codex" and profile in CODEX_WEB_SEARCH:
+        settings["web_search"] = CODEX_WEB_SEARCH[profile]
     if continuation_pin is not None:
         settings["model_continuation"] = continuation_pin
     return settings
@@ -393,7 +399,7 @@ def command(
                         ]
                 else:
                     cmd += ["-c", f"mcp_servers.{name}.{key}=" + json.dumps(value)]
-    if settings["profile"] == "review":
+    if settings["profile"] in CODEX_WEB_SEARCH:
         cmd += ["-c", "web_search=" + json.dumps(settings["web_search"])]
     if isolated_read:
         profile = settings["profile"]
@@ -442,6 +448,7 @@ def command(
         "review",
         "issue_judgement",
         "corpus_curation",
+        LITERATURE_SEARCH_PROFILE,
     }:
         cmd += ["--disable", "multi_agent"]
     if session:
