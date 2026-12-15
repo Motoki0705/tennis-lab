@@ -5,21 +5,41 @@ from __future__ import annotations
 import subprocess
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from hashlib import sha256
 from pathlib import Path
 from shutil import copyfile
 from tempfile import TemporaryDirectory
-from typing import Any, TypeVar
-
-from pydantic import TypeAdapter
+from typing import Any
 
 from src.utils.io import json_value, load_json, write_json_atomic
 
 from .costs import load_codex_run_cost, summarize_codex_cost
 from .curation_input import Collection
-from .curation_prompt import AUTHOR, REVIEWER
-from .curation_records import Draft, Review
+from .curation_prompt import (
+    AUTHOR,
+    BASELINE_RETENTION,
+    FOCUSED_REVIEWER,
+    INVENTORY,
+    REVIEWER,
+    REVISION_AUTHOR,
+    REVISION_REVIEWER,
+    SOURCE_FIRST_AUTHOR,
+    SOURCE_FIRST_REVIEWER,
+)
+from .curation_records import (
+    Draft,
+    RetentionReview,
+    Review,
+    read_revision_review,
+    read_worker_output,
+)
 from .evaluation_exclusion import file_hash
-from .schemas import CorpusRecord
+from .source_inventory import (
+    SourceInventory,
+    excerpt_options,
+    freeze_originals,
+    inventory_entries,
+)
 from .store import CorpusStore, exclusive_file, validate_id
 
 _LIMITS = {
@@ -27,7 +47,11 @@ _LIMITS = {
     "uncached_input_tokens": 4_000_000,
     "output_tokens": 800_000,
 }
-Record = TypeVar("Record", bound=CorpusRecord)
+_INVENTORY_LIMITS = {
+    "input_tokens": 30_000_000,
+    "uncached_input_tokens": 3_000_000,
+    "output_tokens": 800_000,
+}
 
 
 def private_work_dir(store: CorpusStore) -> Path:
@@ -74,13 +98,18 @@ def publish_json(path: Path, value: Any) -> None:
 
 
 def make_packets(
-    store: CorpusStore, collection: Collection, plan: dict[str, Any]
+    store: CorpusStore,
+    collection: Collection,
+    plan: dict[str, Any],
+    *,
+    known_facts: Mapping[str, Any] | None = None,
+    ledger: Mapping[str, Any] | None = None,
 ) -> dict[str, Path]:
     work = private_work_dir(store)
     clean_path = store.registry_dir.parent / "clean-manifest.json"
     clean = load_json(clean_path)
     assignment = clean["assignments"]
-    revision = "collection-review-delta.json" in collection.hashes
+    revision = "collection-review-delta.json" in collection.hashes or ledger is not None
     unqualified_cells: dict[str, list[str]] = {}
     if revision:
         rows = load_json(
@@ -138,7 +167,7 @@ def make_packets(
                         "text": section.text,
                     }
                     for section in document.sections
-                    if section.locator not in holds
+                    if known_facts is not None or section.locator not in holds
                 },
                 "held_rule_locators": sorted(
                     holds & {section.locator for section in document.sections}
@@ -149,8 +178,77 @@ def make_packets(
                     collection_note=selected.get("note"),
                     scope_limit=plan.get("source_scope_limits", {}).get(source_id),
                 )
-        policy = {"unqualified_rule_cells": unqualified_cells} if revision else {}
-        path = work / f"packet-{validate_id(batch)}.json"
+            if ledger is not None:
+                audited = ledger["sections"][source_id]
+                if {section.locator for section in document.sections} != audited.keys():
+                    raise ValueError(
+                        f"inventory does not cover the clean source: {source_id}"
+                    )
+                for locator, entry in sources[source_id]["sections"].items():
+                    evidence = audited[locator]
+                    if (
+                        sha256(entry["text"].encode()).hexdigest()
+                        != evidence["text_sha256"]
+                    ):
+                        raise ValueError(
+                            f"inventory refers to different text: {source_id} {locator}"
+                        )
+                    entry["inventory"] = evidence | {
+                        "facts": {
+                            key: ledger["facts"][key] for key in evidence["facts"]
+                        }
+                    }
+            if ledger is not None or known_facts is not None:
+                sources[source_id].update(
+                    study_boundary=plan.get("study_boundaries", {}).get(source_id),
+                    attributed_scope=plan.get("attributed_scopes", {}).get(source_id),
+                )
+        policy: dict[str, Any] = (
+            {"unqualified_rule_cells": unqualified_cells} if revision else {}
+        )
+        prefix = "inventory" if known_facts is not None else "packet"
+        path = work / f"{prefix}-{validate_id(batch)}.json"
+        if known_facts is not None:
+            if missing := {
+                (fact["source_id"], fact["locator"])
+                for fact in known_facts.values()
+                if fact["source_id"] in sources
+                and fact["locator"] not in sources[fact["source_id"]]["sections"]
+            }:
+                raise ValueError(
+                    f"known source locators absent from train clean data: {sorted(missing)}"
+                )
+            policy["known_source_facts"] = {
+                key: value
+                for key, value in known_facts.items()
+                if value["source_id"] in sources
+            }
+        if ledger is not None:
+            policy["retention_ledger_sha256"] = file_hash(
+                work / "retention-ledger.json"
+            )
+            if "revision" in plan:
+                policy["revision_sha256"] = file_hash(work / f"revision-{batch}.json")
+                policy["v4_rules_sha256"] = file_hash(work / "v4-rules.json")
+                for key, source in sources.items():
+                    source["study_constraints"] = plan.get("study_constraints", {}).get(
+                        key, ()
+                    )
+                    graphics = plan.get("approved_graphics", {}).get(key)
+                    if graphics:
+                        raw = collection.sources[key].raw
+                        if raw is None or any(
+                            entry["raw_sha256"] != raw.content_hash
+                            or not entry["permission_evidence"]
+                            or entry["selected_locator"] not in source["sections"]
+                            for entry in graphics.values()
+                        ):
+                            raise ValueError(
+                                f"graphic audit is outside the fixed source selection: {key}"
+                            )
+                        source.update(
+                            raw_sha256=raw.content_hash, approved_graphics=graphics
+                        )
         publish_json(
             path,
             {
@@ -167,23 +265,51 @@ def make_packets(
     }
     if not train <= owners.keys():
         raise ValueError(f"uncurated train source IDs: {sorted(train - owners.keys())}")
+    if known_facts is not None and (
+        absent := {entry["source_id"] for entry in known_facts.values()} - train
+    ):
+        raise ValueError(f"known source facts not in train: {sorted(absent)}")
     return packets
 
 
-def _read_worker_output(path: Path, model: type[Record]) -> Record:
-    body = path.read_text().strip()
-    if body.startswith("```json\n") and body.endswith("\n```"):
-        body = body.removeprefix("```json\n").removesuffix("\n```")
-    result: Record = TypeAdapter(model).validate_json(body)
-    return result
-
-
 def read_draft(path: Path) -> Draft:
-    return _read_worker_output(path, Draft)
+    return read_worker_output(path, Draft)
 
 
-def read_review(path: Path) -> Review:
-    return _read_worker_output(path, Review)
+def read_review(path: Path, *, revised: bool = False) -> Review:
+    if revised:
+        return read_revision_review(path)
+    return read_worker_output(path, Review)
+
+
+def read_inventory(path: Path) -> SourceInventory:
+    inventory: SourceInventory = read_worker_output(path, SourceInventory)
+    return inventory
+
+
+def packet_path(work: Path, batch: str, role: str) -> Path:
+    prefix = role if role in {"inventory", "baseline"} else "packet"
+    return work / f"{prefix}-{validate_id(batch)}.json"
+
+
+def _validate_output(path: Path, role: str) -> None:
+    if role == "inventory":
+        packet = packet_path(path.parents[3], path.parents[1].name, role)
+        inventory_entries(load_json(packet), read_inventory(path))
+    elif role == "baseline":
+        packet = packet_path(path.parents[3], path.parents[1].name, role)
+        sentences = load_json(packet)["sentences"]
+        review = read_worker_output(path, RetentionReview)
+        if sentences.keys() != review.retained_by_sentence.keys() or any(
+            not set(ids) <= sentences[key]["facts"].keys()
+            for key, ids in review.retained_by_sentence.items()
+        ):
+            raise ValueError("baseline retention output differs from its fixed inputs")
+    elif role == "author":
+        read_draft(path)
+    else:
+        packet = packet_path(path.parents[3], path.parents[1].name, role)
+        read_review(path, revised="revision_sha256" in load_json(packet))
 
 
 def _attempts(base: Path, role: str) -> list[Path]:
@@ -200,7 +326,7 @@ def _completed_attempt(base: Path, role: str, retry: bool) -> Path | None:
     result = load_codex_run_cost(previous / "result.json")
     if result.result == "completed":
         try:
-            (read_draft if role == "author" else read_review)(previous / "final.md")
+            _validate_output(previous / "final.md", role)
             return previous
         except ValueError:
             if not retry:
@@ -219,17 +345,28 @@ def _worker(
     role: str,
     *,
     retry: bool,
+    focused_review: bool = False,
 ) -> Path:
     base = work / "runs" / batch
     base.mkdir(mode=0o700, parents=True, exist_ok=True)
-    read = read_draft if role == "author" else read_review
     previous = _completed_attempt(base, role, retry)
     if previous is not None:
         return previous
     attempt = base / f"{role}-{len(_attempts(base, role)) + 1:02d}"
-    packet = work / f"packet-{batch}.json"
+    packet = packet_path(work, batch, role)
     draft_pointer = base / "author.json"
-    prompt = AUTHOR if role == "author" else REVIEWER
+    prompt = {
+        "author": AUTHOR,
+        "review": REVIEWER,
+        "inventory": INVENTORY,
+        "baseline": BASELINE_RETENTION,
+    }[role]
+    packet_input = load_json(packet)
+    if role in {"author", "review"} and "retention_ledger_sha256" in packet_input:
+        prompt += SOURCE_FIRST_AUTHOR if role == "author" else SOURCE_FIRST_REVIEWER
+    revised = role in {"author", "review"} and "revision_sha256" in packet_input
+    if revised:
+        prompt += REVISION_AUTHOR if role == "author" else REVISION_REVIEWER
     prompt += "\nInput packet: packet.json\n"
     candidate = None
     if role == "review":
@@ -241,6 +378,8 @@ def _worker(
         ):
             raise ValueError(f"review inputs changed: {batch}")
         prompt += "Independent worker draft: draft.json\n"
+        if focused_review:
+            prompt += FOCUSED_REVIEWER
     prompt_path = base / f"{attempt.name}.txt"
     prompt_path.write_text(prompt, encoding="utf-8")
     with TemporaryDirectory(prefix="input-", dir=base) as directory:
@@ -252,6 +391,35 @@ def _worker(
         )
         if candidate is not None:
             copyfile(candidate, staged / "draft.json")
+            if focused_review:
+                write_json_atomic(
+                    staged / "excerpts.json", excerpt_options(load_json(packet))
+                )
+        if revised:
+            for name, origin, key in (
+                ("revision.json", work / f"revision-{batch}.json", "revision_sha256"),
+                ("v4-rules.json", work / "v4-rules.json", "v4_rules_sha256"),
+            ):
+                if file_hash(origin) != packet_input[key]:
+                    raise ValueError(f"revision input changed: {origin.name}")
+                if role == "review" and name == "revision.json":
+                    reference = load_json(origin)
+                    write_json_atomic(
+                        staged / "recovery.json",
+                        {
+                            key: reference[key]
+                            for key in ("prior_natural_spans", "inspect_for_recovery")
+                        },
+                    )
+                else:
+                    copyfile(origin, staged / name)
+            if role == "review" and not focused_review:
+                write_json_atomic(
+                    staged / "excerpts.json", excerpt_options(packet_input)
+                )
+        if role == "inventory" or (revised and role == "review"):
+            store = CorpusStore(work.parent.name, root=work.parents[2])
+            freeze_originals(store, load_json(packet), staged / "originals")
         command = [
             str(project / ".agents/ops/lib/agent_exec.sh"),
             "--agent",
@@ -274,7 +442,7 @@ def _worker(
         raise RuntimeError(
             f"corpus worker {batch}/{attempt.name} exited {process.returncode}"
         )
-    read(attempt / "final.md")
+    _validate_output(attempt / "final.md", role)
     return attempt
 
 
@@ -326,12 +494,41 @@ def coordination_receipts(work: Path) -> dict[str, Any]:
 def _check_budget(
     work: Path, reservation: Mapping[str, int] | None = None, *, invocations: int = 0
 ) -> None:
-    used = cost_receipts(work)["token_totals"]
-    reserved = {key: 0 for key in _LIMITS}
+    plan_path = work / "plan.json"
+    plan = load_json(plan_path) if plan_path.is_file() else {}
+    revised = "source_inventory" in plan
+    limits = _INVENTORY_LIMITS if revised else _LIMITS
+    configured = plan.get("source_inventory", {}).get("token_limits")
+    if configured is not None:
+        if configured.keys() != limits.keys() or any(
+            type(value) is not int or not 0 < value <= limits[key]
+            for key, value in configured.items()
+        ):
+            raise ValueError("invalid source inventory token limits")
+        limits = configured
+    check_token_budget(
+        work / "budget-status.json",
+        limits,
+        cost_receipts(work)["token_totals"],
+        reservation,
+        invocations=invocations,
+    )
+
+
+def check_token_budget(
+    status_path: Path,
+    limits: Mapping[str, int],
+    used: Mapping[str, int | None],
+    reservation: Mapping[str, int] | None,
+    *,
+    invocations: int = 0,
+) -> None:
+    """Reserve an entire wave before launch and check actual usage afterwards."""
+    reserved = {key: 0 for key in limits}
     if invocations:
         if (
             reservation is None
-            or set(reservation) != set(_LIMITS)
+            or set(reservation) != set(limits)
             or any(
                 type(value) is not int or value <= 0 for value in reservation.values()
             )
@@ -341,14 +538,15 @@ def _check_budget(
             )
         reserved = {key: value * invocations for key, value in reservation.items()}
     reached = any(
-        used[key] is None or used[key] >= limit or used[key] + reserved[key] > limit
-        for key, limit in _LIMITS.items()
+        value is None or value >= limit or value + reserved[key] > limit
+        for key, limit in limits.items()
+        for value in (used[key],)
     )
     write_json_atomic(
-        work / "budget-status.json",
+        status_path,
         {
             "status": "limit_reached" if reached else "within_limits",
-            "limits": _LIMITS,
+            "limits": limits,
             "observed": used,
             "reservation": reserved,
         },
@@ -367,11 +565,16 @@ def run_batches(
     parallel: int,
     retry: bool,
     reservations: Mapping[str, Mapping[str, int]],
+    roles: Sequence[str] = ("author", "review"),
+    focused_review: bool = False,
 ) -> None:
-    if not 1 <= parallel <= 8:
-        raise ValueError("curation parallelism must be between 1 and 8")
+    plan_path = work / "plan.json"
+    revised = plan_path.is_file() and "source_inventory" in load_json(plan_path)
+    maximum = 6 if revised else 8
+    if not 1 <= parallel <= maximum:
+        raise ValueError(f"curation parallelism must be between 1 and {maximum}")
     with exclusive_file(work / "jobs.lock"):
-        for role in ("author", "review"):
+        for role in roles:
             for start in range(0, len(batches), parallel):
                 wave = batches[start : start + parallel]
                 pending = sum(
@@ -383,14 +586,20 @@ def run_batches(
                     with ThreadPoolExecutor(max_workers=parallel) as pool:
                         futures = [
                             pool.submit(
-                                _worker, project, work, batch, role, retry=retry
+                                _worker,
+                                project,
+                                work,
+                                batch,
+                                role,
+                                retry=retry,
+                                focused_review=focused_review,
                             )
                             for batch in wave
                         ]
                         for batch, task in zip(wave, futures, strict=True):
                             attempt = task.result()
                             base = attempt.parent
-                            packet = work / f"packet-{batch}.json"
+                            packet = packet_path(work, batch, role)
                             pointer = {
                                 "directory": attempt.name,
                                 "sha256": file_hash(attempt / "final.md"),

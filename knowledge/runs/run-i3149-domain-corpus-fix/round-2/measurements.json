@@ -1,0 +1,959 @@
+{
+  "admitted_pair_count": 4,
+  "candidate_decisions": {
+    "knowledge": {
+      "admitted": {
+        "count": 27,
+        "qwen_body_tokens": 6572
+      },
+      "rejected": {
+        "count": 22,
+        "qwen_body_tokens": 5688
+      },
+      "unreviewed": {
+        "count": 3,
+        "qwen_body_tokens": 620
+      }
+    },
+    "natural": {
+      "admitted": {
+        "count": 35,
+        "qwen_body_tokens": 5624
+      },
+      "held_at_input": {
+        "count": 5,
+        "qwen_body_tokens": 3154
+      },
+      "rejected": {
+        "count": 69,
+        "qwen_body_tokens": 22026
+      }
+    },
+    "synthetic": {
+      "admitted": {
+        "count": 56,
+        "qwen_body_tokens": 2774
+      },
+      "rejected": {
+        "count": 111,
+        "qwen_body_tokens": 6049
+      },
+      "unreviewed": {
+        "count": 17,
+        "qwen_body_tokens": 880
+      }
+    }
+  },
+  "eligibility_recovery_cells": {
+    "N/soft_tennis/equipment_court": {
+      "floor": 2,
+      "locators": [
+        {
+          "locator": "section:4",
+          "source_id": "jsta-overview"
+        }
+      ],
+      "met": true,
+      "r1": 1,
+      "r2": 2
+    },
+    "N/tennis/groundstroke_forehand": {
+      "floor": 2,
+      "locators": [
+        {
+          "locator": "section:15#panel-the-forehand-b27883-l1-title",
+          "source_id": "tennis-canada-shot-playbook"
+        },
+        {
+          "locator": "#page=2",
+          "source_id": "tokai-forehand-jumping-2020"
+        },
+        {
+          "locator": "#page=7",
+          "source_id": "lets-beginner-hard-tennis-guide"
+        },
+        {
+          "locator": "#page=5",
+          "source_id": "tokai-forehand-jumping-2020"
+        }
+      ],
+      "met": false,
+      "r1": 1,
+      "r2": 0
+    },
+    "N/tennis/smash": {
+      "floor": 2,
+      "locators": [
+        {
+          "locator": "#page=7",
+          "source_id": "lets-beginner-hard-tennis-guide"
+        }
+      ],
+      "met": false,
+      "r1": 1,
+      "r2": 1
+    },
+    "N/tennis/volley_backhand": {
+      "floor": 2,
+      "locators": [
+        {
+          "locator": "#page=7",
+          "source_id": "lets-beginner-hard-tennis-guide"
+        },
+        {
+          "locator": "section:9#s2",
+          "source_id": "balci-tennis-drills-2026"
+        },
+        {
+          "locator": "section:7#s2",
+          "source_id": "balci-tennis-drills-2026"
+        }
+      ],
+      "met": false,
+      "r1": 0,
+      "r2": 0
+    },
+    "N/tennis/volley_forehand": {
+      "floor": 2,
+      "locators": [
+        {
+          "locator": "#page=7",
+          "source_id": "lets-beginner-hard-tennis-guide"
+        },
+        {
+          "locator": "section:9#s2",
+          "source_id": "balci-tennis-drills-2026"
+        },
+        {
+          "locator": "section:7#s2",
+          "source_id": "balci-tennis-drills-2026"
+        }
+      ],
+      "met": false,
+      "r1": 0,
+      "r2": 0
+    }
+  },
+  "fixed_summary": {
+    "natural/changed/changed": 4,
+    "natural/changed/missing": 7,
+    "natural/changed/unchanged": 2,
+    "natural/missing/changed": 1,
+    "natural/missing/missing": 8,
+    "natural/unchanged/unchanged": 1,
+    "synthetic/changed/missing": 4,
+    "synthetic/missing/missing": 21
+  },
+  "ledger": {
+    "r1_round2_missing": {
+      "conditions": 35,
+      "exceptions": 18
+    },
+    "r2_num_new_entries": 52,
+    "r2_registered": {
+      "conditions": 35,
+      "exceptions": 18
+    }
+  },
+  "natural_audit": {
+    "claim_audit_sha256": "d41bcd3104306423e63ee545f83e9a56cf03c9785c506c91bc917fd33349a4c9",
+    "fields": [
+      "evaluation_exclusion",
+      "personal_information",
+      "rights_provenance",
+      "source_support",
+      "split",
+      "sport_edition"
+    ],
+    "rows": 35
+  },
+  "r1_retention_on_r2_ledger": {
+    "M": {
+      "conditions": {
+        "additional_evidence": 20,
+        "denominator": 537,
+        "measured_from_published_and_reviewed_evidence": true,
+        "numerator": 159
+      },
+      "exceptions": {
+        "additional_evidence": 6,
+        "denominator": 291,
+        "measured_from_published_and_reviewed_evidence": true,
+        "numerator": 59
+      }
+    },
+    "N": {
+      "conditions": {
+        "additional_evidence": 8,
+        "denominator": 537,
+        "measured_from_published_and_reviewed_evidence": true,
+        "numerator": 95
+      },
+      "exceptions": {
+        "additional_evidence": 2,
+        "denominator": 291,
+        "measured_from_published_and_reviewed_evidence": true,
+        "numerator": 40
+      }
+    }
+  },
+  "r1_synthetic_in_r2": {
+    "incomplete_admission_gates": {
+      "r1_count": 6,
+      "r2_exact_body_matches": 0
+    },
+    "incomplete_source_facts": {
+      "r1_count": 19,
+      "r2_exact_body_matches": 0
+    }
+  },
+  "r2_exclusion_summary": {
+    "knowledge": {
+      "conflicting_revision_review": 4,
+      "graphic_selection_or_rights_unverified": 2,
+      "individual_review_or_other_gate": 13,
+      "no_qualified_rule_source": 1,
+      "study_claim_requires_explicit_scope": 3,
+      "unreviewed": 2
+    },
+    "natural": {
+      "competition_scope_missing_from_body": 2,
+      "excerpt_intersects_unsupported_source_claim": 1,
+      "excerpt_omits_source_condition_or_exception": 21,
+      "graphic_selection_or_rights_unverified": 3,
+      "individual_review_or_other_gate": 29,
+      "rule_edition_unconfirmed": 5,
+      "study_claim_lacks_method_or_result_evidence": 11,
+      "study_claim_requires_explicit_scope": 2
+    },
+    "synthetic": {
+      "conflicting_revision_review": 19,
+      "individual_review_or_other_gate": 43,
+      "invalid_provenance_or_knowledge_anchor": 34,
+      "synthetic_parent_example_limit": 15,
+      "unreviewed": 17
+    }
+  },
+  "r2_worker_usage": {
+    "invocation_count": 18,
+    "token_totals": {
+      "cached_input_tokens": 11519360,
+      "input_tokens": 13009604,
+      "output_tokens": 580164,
+      "uncached_input_tokens": 1490244
+    },
+    "worker_elapsed_seconds": 12161.394951105118
+  },
+  "recovery_locators": [
+    {
+      "locator": "section:7#s2",
+      "natural_admitted": false,
+      "reasons": [
+        "唯一の説明行が実測していない返球可能性と送球方法の曖昧な説明を含む"
+      ],
+      "source_id": "balci-tennis-drills-2026"
+    },
+    {
+      "locator": "section:9#s2",
+      "natural_admitted": false,
+      "reasons": [
+        "抜粋で必要条件・例外を保持できなかった"
+      ],
+      "source_id": "balci-tennis-drills-2026"
+    },
+    {
+      "locator": "section:4",
+      "natural_admitted": true,
+      "reasons": [],
+      "source_id": "jsta-overview"
+    },
+    {
+      "locator": "#page=7",
+      "natural_admitted": false,
+      "reasons": [
+        "抜粋で必要条件・例外を保持できなかった"
+      ],
+      "source_id": "lets-beginner-hard-tennis-guide"
+    },
+    {
+      "locator": "section:15#panel-the-forehand-b27883-l1-title",
+      "natural_admitted": false,
+      "reasons": [
+        "抜粋で必要条件・例外を保持できなかった"
+      ],
+      "source_id": "tennis-canada-shot-playbook"
+    },
+    {
+      "locator": "#page=2",
+      "natural_admitted": false,
+      "reasons": [
+        "紙面認識に欠損があり、対象集団・計測条件を含む方法の抜粋が途切れる"
+      ],
+      "source_id": "tokai-forehand-jumping-2020"
+    },
+    {
+      "locator": "#page=5",
+      "natural_admitted": false,
+      "reasons": [
+        "結果と考察の記述差と表の抽出不良が残り、方法だけの連続抜粋を作れなかった"
+      ],
+      "source_id": "tokai-forehand-jumping-2020"
+    }
+  ],
+  "reviewer_reference": "1262d88cadce9288f510538f34ae5132a418f269",
+  "source_floor_cells": {
+    "soft_tennis/bounce": {
+      "collection_status": "edition_unconfirmed",
+      "r1_m_source_groups": 0,
+      "r1_n_source_groups": 0,
+      "r2_m_source_groups": 0,
+      "r2_n_source_groups": 0,
+      "required_sources": 2,
+      "source_floor_met_in": []
+    },
+    "soft_tennis/equipment_court": {
+      "collection_status": "met",
+      "r1_m_source_groups": 2,
+      "r1_n_source_groups": 1,
+      "r2_m_source_groups": 2,
+      "r2_n_source_groups": 2,
+      "required_sources": 2,
+      "source_floor_met_in": [
+        "r1_m",
+        "r2_m",
+        "r2_n"
+      ]
+    },
+    "soft_tennis/groundstroke_backhand": {
+      "collection_status": "met",
+      "r1_m_source_groups": 2,
+      "r1_n_source_groups": 2,
+      "r2_m_source_groups": 2,
+      "r2_n_source_groups": 2,
+      "required_sources": 2,
+      "source_floor_met_in": [
+        "r1_m",
+        "r1_n",
+        "r2_m",
+        "r2_n"
+      ]
+    },
+    "soft_tennis/groundstroke_forehand": {
+      "collection_status": "met",
+      "r1_m_source_groups": 2,
+      "r1_n_source_groups": 2,
+      "r2_m_source_groups": 2,
+      "r2_n_source_groups": 2,
+      "required_sources": 2,
+      "source_floor_met_in": [
+        "r1_m",
+        "r1_n",
+        "r2_m",
+        "r2_n"
+      ]
+    },
+    "soft_tennis/net_fault": {
+      "collection_status": "edition_unconfirmed",
+      "r1_m_source_groups": 0,
+      "r1_n_source_groups": 0,
+      "r2_m_source_groups": 0,
+      "r2_n_source_groups": 0,
+      "required_sources": 2,
+      "source_floor_met_in": []
+    },
+    "soft_tennis/net_in": {
+      "collection_status": "edition_unconfirmed",
+      "r1_m_source_groups": 0,
+      "r1_n_source_groups": 0,
+      "r2_m_source_groups": 0,
+      "r2_n_source_groups": 0,
+      "required_sources": 2,
+      "source_floor_met_in": []
+    },
+    "soft_tennis/rules_progress": {
+      "collection_status": "edition_unconfirmed",
+      "r1_m_source_groups": 0,
+      "r1_n_source_groups": 0,
+      "r2_m_source_groups": 0,
+      "r2_n_source_groups": 0,
+      "required_sources": 2,
+      "source_floor_met_in": []
+    },
+    "soft_tennis/serve_overhead": {
+      "collection_status": "met",
+      "r1_m_source_groups": 2,
+      "r1_n_source_groups": 2,
+      "r2_m_source_groups": 1,
+      "r2_n_source_groups": 1,
+      "required_sources": 2,
+      "source_floor_met_in": [
+        "r1_m",
+        "r1_n"
+      ]
+    },
+    "soft_tennis/serve_underhand": {
+      "collection_status": "met",
+      "r1_m_source_groups": 2,
+      "r1_n_source_groups": 2,
+      "r2_m_source_groups": 0,
+      "r2_n_source_groups": 0,
+      "required_sources": 1,
+      "source_floor_met_in": [
+        "r1_m",
+        "r1_n"
+      ]
+    },
+    "soft_tennis/service_let": {
+      "collection_status": "edition_unconfirmed",
+      "r1_m_source_groups": 0,
+      "r1_n_source_groups": 0,
+      "r2_m_source_groups": 0,
+      "r2_n_source_groups": 0,
+      "required_sources": 1,
+      "source_floor_met_in": []
+    },
+    "soft_tennis/smash": {
+      "collection_status": "met",
+      "r1_m_source_groups": 2,
+      "r1_n_source_groups": 2,
+      "r2_m_source_groups": 2,
+      "r2_n_source_groups": 1,
+      "required_sources": 2,
+      "source_floor_met_in": [
+        "r1_m",
+        "r1_n",
+        "r2_m"
+      ]
+    },
+    "soft_tennis/tactics_context": {
+      "collection_status": "met",
+      "r1_m_source_groups": 3,
+      "r1_n_source_groups": 3,
+      "r2_m_source_groups": 3,
+      "r2_n_source_groups": 3,
+      "required_sources": 2,
+      "source_floor_met_in": [
+        "r1_m",
+        "r1_n",
+        "r2_m",
+        "r2_n"
+      ]
+    },
+    "soft_tennis/terminology": {
+      "collection_status": "met",
+      "r1_m_source_groups": 4,
+      "r1_n_source_groups": 2,
+      "r2_m_source_groups": 4,
+      "r2_n_source_groups": 3,
+      "required_sources": 2,
+      "source_floor_met_in": [
+        "r1_m",
+        "r1_n",
+        "r2_m",
+        "r2_n"
+      ]
+    },
+    "soft_tennis/unknown": {
+      "collection_status": "insufficient",
+      "r1_m_source_groups": 0,
+      "r1_n_source_groups": 0,
+      "r2_m_source_groups": 0,
+      "r2_n_source_groups": 0,
+      "required_sources": 1,
+      "source_floor_met_in": []
+    },
+    "soft_tennis/volley_backhand": {
+      "collection_status": "met",
+      "r1_m_source_groups": 2,
+      "r1_n_source_groups": 2,
+      "r2_m_source_groups": 2,
+      "r2_n_source_groups": 2,
+      "required_sources": 2,
+      "source_floor_met_in": [
+        "r1_m",
+        "r1_n",
+        "r2_m",
+        "r2_n"
+      ]
+    },
+    "soft_tennis/volley_center": {
+      "collection_status": "met",
+      "r1_m_source_groups": 1,
+      "r1_n_source_groups": 1,
+      "r2_m_source_groups": 1,
+      "r2_n_source_groups": 1,
+      "required_sources": 1,
+      "source_floor_met_in": [
+        "r1_m",
+        "r1_n",
+        "r2_m",
+        "r2_n"
+      ]
+    },
+    "soft_tennis/volley_forehand": {
+      "collection_status": "met",
+      "r1_m_source_groups": 2,
+      "r1_n_source_groups": 2,
+      "r2_m_source_groups": 2,
+      "r2_n_source_groups": 2,
+      "required_sources": 2,
+      "source_floor_met_in": [
+        "r1_m",
+        "r1_n",
+        "r2_m",
+        "r2_n"
+      ]
+    },
+    "tennis/bounce": {
+      "collection_status": "met",
+      "r1_m_source_groups": 1,
+      "r1_n_source_groups": 0,
+      "r2_m_source_groups": 2,
+      "r2_n_source_groups": 1,
+      "required_sources": 2,
+      "source_floor_met_in": [
+        "r2_m"
+      ]
+    },
+    "tennis/equipment_court": {
+      "collection_status": "met",
+      "r1_m_source_groups": 1,
+      "r1_n_source_groups": 0,
+      "r2_m_source_groups": 2,
+      "r2_n_source_groups": 1,
+      "required_sources": 2,
+      "source_floor_met_in": [
+        "r2_m"
+      ]
+    },
+    "tennis/groundstroke_backhand": {
+      "collection_status": "met",
+      "r1_m_source_groups": 4,
+      "r1_n_source_groups": 2,
+      "r2_m_source_groups": 3,
+      "r2_n_source_groups": 2,
+      "required_sources": 2,
+      "source_floor_met_in": [
+        "r1_m",
+        "r1_n",
+        "r2_m",
+        "r2_n"
+      ]
+    },
+    "tennis/groundstroke_forehand": {
+      "collection_status": "met",
+      "r1_m_source_groups": 3,
+      "r1_n_source_groups": 1,
+      "r2_m_source_groups": 2,
+      "r2_n_source_groups": 0,
+      "required_sources": 2,
+      "source_floor_met_in": [
+        "r1_m",
+        "r2_m"
+      ]
+    },
+    "tennis/net_fault": {
+      "collection_status": "insufficient",
+      "r1_m_source_groups": 0,
+      "r1_n_source_groups": 0,
+      "r2_m_source_groups": 1,
+      "r2_n_source_groups": 1,
+      "required_sources": 2,
+      "source_floor_met_in": []
+    },
+    "tennis/net_in": {
+      "collection_status": "insufficient",
+      "r1_m_source_groups": 0,
+      "r1_n_source_groups": 0,
+      "r2_m_source_groups": 1,
+      "r2_n_source_groups": 1,
+      "required_sources": 2,
+      "source_floor_met_in": []
+    },
+    "tennis/rules_progress": {
+      "collection_status": "insufficient",
+      "r1_m_source_groups": 0,
+      "r1_n_source_groups": 0,
+      "r2_m_source_groups": 0,
+      "r2_n_source_groups": 0,
+      "required_sources": 2,
+      "source_floor_met_in": []
+    },
+    "tennis/serve_overhead": {
+      "collection_status": "met",
+      "r1_m_source_groups": 2,
+      "r1_n_source_groups": 2,
+      "r2_m_source_groups": 2,
+      "r2_n_source_groups": 2,
+      "required_sources": 2,
+      "source_floor_met_in": [
+        "r1_m",
+        "r1_n",
+        "r2_m",
+        "r2_n"
+      ]
+    },
+    "tennis/serve_underhand": {
+      "collection_status": "insufficient",
+      "r1_m_source_groups": 0,
+      "r1_n_source_groups": 0,
+      "r2_m_source_groups": 0,
+      "r2_n_source_groups": 0,
+      "required_sources": 1,
+      "source_floor_met_in": []
+    },
+    "tennis/service_let": {
+      "collection_status": "insufficient",
+      "r1_m_source_groups": 0,
+      "r1_n_source_groups": 0,
+      "r2_m_source_groups": 0,
+      "r2_n_source_groups": 0,
+      "required_sources": 1,
+      "source_floor_met_in": []
+    },
+    "tennis/smash": {
+      "collection_status": "met",
+      "r1_m_source_groups": 2,
+      "r1_n_source_groups": 1,
+      "r2_m_source_groups": 2,
+      "r2_n_source_groups": 1,
+      "required_sources": 2,
+      "source_floor_met_in": [
+        "r1_m",
+        "r2_m"
+      ]
+    },
+    "tennis/tactics_context": {
+      "collection_status": "met",
+      "r1_m_source_groups": 2,
+      "r1_n_source_groups": 2,
+      "r2_m_source_groups": 2,
+      "r2_n_source_groups": 2,
+      "required_sources": 2,
+      "source_floor_met_in": [
+        "r1_m",
+        "r1_n",
+        "r2_m",
+        "r2_n"
+      ]
+    },
+    "tennis/terminology": {
+      "collection_status": "met",
+      "r1_m_source_groups": 4,
+      "r1_n_source_groups": 2,
+      "r2_m_source_groups": 3,
+      "r2_n_source_groups": 1,
+      "required_sources": 2,
+      "source_floor_met_in": [
+        "r1_m",
+        "r1_n",
+        "r2_m"
+      ]
+    },
+    "tennis/unknown": {
+      "collection_status": "insufficient",
+      "r1_m_source_groups": 0,
+      "r1_n_source_groups": 0,
+      "r2_m_source_groups": 0,
+      "r2_n_source_groups": 0,
+      "required_sources": 1,
+      "source_floor_met_in": []
+    },
+    "tennis/volley_backhand": {
+      "collection_status": "met",
+      "r1_m_source_groups": 2,
+      "r1_n_source_groups": 0,
+      "r2_m_source_groups": 1,
+      "r2_n_source_groups": 0,
+      "required_sources": 2,
+      "source_floor_met_in": [
+        "r1_m"
+      ]
+    },
+    "tennis/volley_center": {
+      "collection_status": "insufficient",
+      "r1_m_source_groups": 0,
+      "r1_n_source_groups": 0,
+      "r2_m_source_groups": 0,
+      "r2_n_source_groups": 0,
+      "required_sources": 1,
+      "source_floor_met_in": []
+    },
+    "tennis/volley_forehand": {
+      "collection_status": "met",
+      "r1_m_source_groups": 2,
+      "r1_n_source_groups": 0,
+      "r2_m_source_groups": 1,
+      "r2_n_source_groups": 0,
+      "required_sources": 2,
+      "source_floor_met_in": [
+        "r1_m"
+      ]
+    }
+  },
+  "versions": {
+    "curated-3149-r1": {
+      "exclusion_counts": {
+        "knowledge": 32,
+        "natural": 64,
+        "synthetic": 192
+      },
+      "mixtures": {
+        "M": {
+          "recorded_retention": {
+            "conditions": {
+              "denominator": 503,
+              "fraction": 0.27634194831013914,
+              "numerator": 139
+            },
+            "exceptions": {
+              "denominator": 273,
+              "fraction": 0.19413919413919414,
+              "numerator": 53
+            },
+            "scope": "decision-relevant conditions and exceptions in selected train source passages",
+            "unit": "source-inventoried condition or exception",
+            "unverified_source_fact_count": null,
+            "unverified_source_locator_count": 82
+          },
+          "redundancy": {
+            "near_or_long_overlap_pair_candidates": [],
+            "normalized_exact_excess_rows": {
+              "denominator": 68,
+              "fraction": 0.0,
+              "numerator": 0
+            },
+            "repeated_knowledge_id_links": {
+              "denominator": 44,
+              "fraction": 0.3409090909090909,
+              "numerator": 15
+            }
+          },
+          "required_cells": {
+            "collection_status_counts": {
+              "edition_unconfirmed": 5,
+              "insufficient": 8,
+              "met": 21
+            },
+            "training_linked_source_floor": {
+              "denominator": 34,
+              "fraction": 0.5588235294117647,
+              "numerator": 19
+            }
+          },
+          "synthetic_token_share": {
+            "denominator": 10835,
+            "fraction": 0.3622519612367328,
+            "numerator": 3925
+          },
+          "total": {
+            "D_m": {
+              "denominator": 10835,
+              "numerator": 29,
+              "per_1000_tokens": 2.67651130595293
+            },
+            "independent_originals": 18,
+            "knowledge_ids": 29,
+            "rows": 68
+          }
+        },
+        "N": {
+          "recorded_retention": {
+            "conditions": {
+              "denominator": 503,
+              "fraction": 0.17296222664015903,
+              "numerator": 87
+            },
+            "exceptions": {
+              "denominator": 273,
+              "fraction": 0.1391941391941392,
+              "numerator": 38
+            },
+            "scope": "decision-relevant conditions and exceptions in selected train source passages",
+            "unit": "source-inventoried condition or exception",
+            "unverified_source_fact_count": null,
+            "unverified_source_locator_count": 82
+          },
+          "redundancy": {
+            "near_or_long_overlap_pair_candidates": [],
+            "normalized_exact_excess_rows": {
+              "denominator": 45,
+              "fraction": 0.0,
+              "numerator": 0
+            },
+            "repeated_knowledge_id_links": {
+              "denominator": 15,
+              "fraction": 0.3333333333333333,
+              "numerator": 5
+            }
+          },
+          "required_cells": {
+            "collection_status_counts": {
+              "edition_unconfirmed": 5,
+              "insufficient": 8,
+              "met": 21
+            },
+            "training_linked_source_floor": {
+              "denominator": 34,
+              "fraction": 0.4117647058823529,
+              "numerator": 14
+            }
+          },
+          "synthetic_token_share": {
+            "denominator": 6910,
+            "fraction": 0.0,
+            "numerator": 0
+          },
+          "total": {
+            "D_m": {
+              "denominator": 6910,
+              "numerator": 10,
+              "per_1000_tokens": 1.447178002894356
+            },
+            "independent_originals": 14,
+            "knowledge_ids": 10,
+            "rows": 45
+          }
+        }
+      },
+      "synthetic_examples": 76,
+      "synthetic_family_distribution": {
+        "1": 3,
+        "2": 4,
+        "3": 22
+      },
+      "verified_knowledge_ids": 36
+    },
+    "curated-3149-r2": {
+      "exclusion_counts": {
+        "knowledge": 25,
+        "natural": 74,
+        "synthetic": 128
+      },
+      "mixtures": {
+        "M": {
+          "recorded_retention": {
+            "conditions": {
+              "denominator": 537,
+              "fraction": 0.2271880819366853,
+              "numerator": 122
+            },
+            "exceptions": {
+              "denominator": 291,
+              "fraction": 0.14432989690721648,
+              "numerator": 42
+            },
+            "scope": "decision-relevant conditions and exceptions in selected train source passages",
+            "unit": "source-inventoried condition or exception",
+            "unverified_source_fact_count": null,
+            "unverified_source_locator_count": 82
+          },
+          "redundancy": {
+            "near_or_long_overlap_pair_candidates": [],
+            "normalized_exact_excess_rows": {
+              "denominator": 55,
+              "fraction": 0.0,
+              "numerator": 0
+            },
+            "repeated_knowledge_id_links": {
+              "denominator": 35,
+              "fraction": 0.34285714285714286,
+              "numerator": 12
+            }
+          },
+          "required_cells": {
+            "collection_status_counts": {
+              "edition_unconfirmed": 5,
+              "insufficient": 8,
+              "met": 21
+            },
+            "training_linked_source_floor": {
+              "denominator": 34,
+              "fraction": 0.5,
+              "numerator": 17
+            }
+          },
+          "synthetic_token_share": {
+            "denominator": 8596,
+            "fraction": 0.3424848766868311,
+            "numerator": 2944
+          },
+          "total": {
+            "D_m": {
+              "denominator": 8596,
+              "numerator": 23,
+              "per_1000_tokens": 2.6756630991158676
+            },
+            "independent_originals": 17,
+            "knowledge_ids": 23,
+            "rows": 55
+          }
+        },
+        "N": {
+          "recorded_retention": {
+            "conditions": {
+              "denominator": 537,
+              "fraction": 0.13966480446927373,
+              "numerator": 75
+            },
+            "exceptions": {
+              "denominator": 291,
+              "fraction": 0.10652920962199312,
+              "numerator": 31
+            },
+            "scope": "decision-relevant conditions and exceptions in selected train source passages",
+            "unit": "source-inventoried condition or exception",
+            "unverified_source_fact_count": null,
+            "unverified_source_locator_count": 82
+          },
+          "redundancy": {
+            "near_or_long_overlap_pair_candidates": [],
+            "normalized_exact_excess_rows": {
+              "denominator": 35,
+              "fraction": 0.0,
+              "numerator": 0
+            },
+            "repeated_knowledge_id_links": {
+              "denominator": 13,
+              "fraction": 0.15384615384615385,
+              "numerator": 2
+            }
+          },
+          "required_cells": {
+            "collection_status_counts": {
+              "edition_unconfirmed": 5,
+              "insufficient": 8,
+              "met": 21
+            },
+            "training_linked_source_floor": {
+              "denominator": 34,
+              "fraction": 0.3235294117647059,
+              "numerator": 11
+            }
+          },
+          "synthetic_token_share": {
+            "denominator": 5652,
+            "fraction": 0.0,
+            "numerator": 0
+          },
+          "total": {
+            "D_m": {
+              "denominator": 5652,
+              "numerator": 11,
+              "per_1000_tokens": 1.94621372965322
+            },
+            "independent_originals": 14,
+            "knowledge_ids": 11,
+            "rows": 35
+          }
+        }
+      },
+      "synthetic_examples": 56,
+      "synthetic_family_distribution": {
+        "1": 3,
+        "3": 18
+      },
+      "verified_knowledge_ids": 27
+    }
+  }
+}
