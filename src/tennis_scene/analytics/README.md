@@ -915,8 +915,13 @@ For a bound point, the observed serve and ledger map the S3 physical pairs at th
 
 ### Sample player positions in a reviewed sequence
 
-Upgrade to revision `0013_positioning`. Downgrading to `0012` requires a database
-without saved position rows or `position.zone_share` snapshots.
+Upgrade to revision `0019_position_support` and rerun `positioning` before
+generating either reading. Extraction `player_position.v3` pins one set of rows
+for both readings. The observed coordinates, quality and evidence served by
+`/positions` keep the `player_position.v1` format. The separate
+`player_position_samples.estimation_support` column holds observations for
+best-estimate statistics. Downgrading to revision `0018_nullable_gt_winner`
+requires that column to be empty.
 
 `positioning` reads the ingested SceneResult v5 and the saved S3 identity and
 pair assignments for a reviewed bounded doubles sequence. Use the same
@@ -952,6 +957,30 @@ unresolved depth zone if the window crosses a boundary. In
 `player_position_zone.v1`, the zones by distance from the net are
 `net_to_service_line` below 6.40 m, `service_line_to_baseline` from 6.40 m
 through distances below 11.885 m, and `behind_baseline` from 11.885 m onward.
+
+Strict counts the observed zones only. With `--best-estimate`, the following
+rules can supply inputs to `position.zone_share` for both players and teams.
+They leave the observed rows and the confirmed winner unchanged.
+
+Best estimates exclude contacts in all-camera `no_active_ball` intervals before
+applying any position rule. If the end event or the deciding contact required
+for an estimated end falls in such an interval, the point retains its candidate
+slots with unknown positions. The affected cells cite the clip interval using
+`outside_play_no_contact`.
+
+| Rule in `estimated_inputs` | Evidence and limits |
+|---|---|
+| `zone_at_annotated_frame` | Use a valid root at the annotation frame when the window crosses a zone, extends outside the clip or lacks a position. Also record this rule when a borrowed pair makes the observed root usable. A change of identity or pair across the window alone does not qualify. |
+| `zone_from_valid_window_frames` | For an invalid or unobserved root, require at least one valid frame of the same identity inside the uncertainty window. All such frames must agree on one zone. The support records the clipped, half-open window and frame IDs. |
+| `nearest_complete_pair_interval_in_clip` | At a pair gap, borrow the nearest complete doubles interval covering the same four unique identity maps. The intervals on either side must agree on pair keys, court ends and scoring sides when both exist. Equal distances use the earlier interval. Resolving a side cannot supply a missing root. |
+| `last_adopted_in_point_event` | For an unresolved end, sample the last adopted, eligible in-point annotation of the same point. Any human review, including one below the confidence cutoff, must cite that terminal event and identify the last eligible shot as the deciding contact. A review conflict, winner conflict or terminal hold blocks this estimate even when the ledger confirms the score. |
+
+The estimates cite the position row for a zone, the borrowed assignment for a
+pair and the annotation event for an end. A membership decision also appears
+on the player's opposite outcome because it removes that candidate. An
+estimated end also explains why players absent from its four slots were
+excluded. If a player's pair remains unresolved at that end, the individual
+cell records the membership hold alongside the end estimate.
 
 After extracting, run `metrics generate --mode reviewed_sequence` with the same
 inputs. Version 2 of `position.zone_share` counts two candidate slots per side

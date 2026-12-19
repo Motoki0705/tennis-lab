@@ -16,6 +16,7 @@ from src.tennis_scene.analytics.positioning import (
     position_coverage,
 )
 from src.tennis_scene.analytics.positioning_contract import (
+    POSITION_OBSERVATION_VERSION,
     POSITION_TABLE,
     POSITION_VERSION,
     ZONE_VERSION,
@@ -50,6 +51,7 @@ def _extract(
     data = statistics_input(tables, input_policy=policy)
     clips = {row["id"]: row for row in tables["clips"]}
     events = group_rows(tables["ball_events"], "clip_id")
+    labels = {row["clip_id"]: row for row in tables["point_outcome_gt_labels"]}
     identities = group_rows(tables["player_identity_maps"], "clip_id")
     pairs = group_rows(tables["team_pair_assignments"], "clip_id")
     output = []
@@ -65,7 +67,7 @@ def _extract(
             "scene_schema_version": clip["scene_schema_version"],
             "scene_sha256": source.scene.sha256,
             "scene_index_sha256": source.scene_index.sha256,
-            "position_version": POSITION_VERSION,
+            "position_version": POSITION_OBSERVATION_VERSION,
             "zone_version": ZONE_VERSION,
         }
         clip_identities = identities.get(clip_id, [])
@@ -87,6 +89,7 @@ def _extract(
             events.get(clip_id, []),
             clip_identities,
             clip_pairs,
+            outcome_label=labels[clip_id],
         ):
             output.append(
                 {

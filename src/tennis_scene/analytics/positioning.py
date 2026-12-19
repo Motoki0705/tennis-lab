@@ -2,25 +2,35 @@
 
 from __future__ import annotations
 
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 import numpy as np
 from numpy.typing import NDArray
 
-from src.tennis_scene.analytics.identity.benchmark import IdentityClip
+from src.tennis_scene.analytics.events import statistically_eligible
 from src.tennis_scene.analytics.ingest.annotation import SERVE_SUBTYPES
-from src.tennis_scene.analytics.positioning_contract import PositionPhase, PositionZone
-from src.tennis_scene.analytics.sequence_outcomes import SEQUENCE_BINDING
+from src.tennis_scene.analytics.positioning_contract import (
+    PositionPhase,
+    PositionZone,
+)
+from src.tennis_scene.analytics.sequence_outcomes import (
+    REVIEW_CONFLICT,
+    SEQUENCE_BINDING,
+)
 from src.tennis_scene.analytics.statistics_attribution import (
     Row,
     group_rows,
     only_known,
 )
-from src.tennis_scene.analytics.statistics_inputs import CanonicalPoint
 from src.utils.schema.court import HALF_LENGTH, SERVICE_LINE_DISTANCE
 from src.utils.tennis_scoring import Side
+
+if TYPE_CHECKING:
+    from src.tennis_scene.analytics.identity.benchmark import IdentityClip
+    from src.tennis_scene.analytics.statistics_inputs import CanonicalPoint
 
 
 def position_zone(y: float) -> PositionZone:
@@ -83,13 +93,55 @@ class Moment:
     phase: PositionPhase
     event: Row | None
     hold: str | None = None
+    estimated_end: Row | None = None
 
     @property
     def frame(self) -> int | None:
         return int(self.event["frame"]) if self.event is not None else None
 
 
-def point_moments(point: CanonicalPoint, clip_events: list[Row]) -> Iterator[Moment]:
+def _last_annotation(
+    point: CanonicalPoint, events: list[Row], label: Row | None, source_id: str | None,
+) -> Row | None:
+    """A human review constrains the end even below the confidence threshold."""
+    local = point.local[0].row
+    eligible = [
+        event for event in events
+        if event["clip_id"] == point.clip_id and event["point_id"] == point.id
+        and event["event_source"] == "annotation" and event["adopted"] and event["in_point"]
+        and event["provenance_json"].get("annotation_in_point") is not False and statistically_eligible(event)
+        and (local["start_frame"] is None or event["frame"] >= local["start_frame"])
+    ]
+    if not eligible:
+        return None
+    eligible.sort(key=lambda event: (event["frame"], event["id"]))
+    last = eligible[-1]
+    if source_id not in (None, last["source_event_id"]) or local["end_frame"] not in (None, last["frame"]):
+        return None
+    if label is not None and label["label_source_kind"] != "ai_draft":
+        # Check the actual annotation order even if the label did not qualify
+        # for the terminal-cause statistic. A score can survive a terminal hold.
+        contact = next((event for event in reversed(eligible) if event["kind"] == "shot"), None)
+        evidence = label.get("evidence_json", {})
+        binding = local["evidence_json"].get(SEQUENCE_BINDING, {})
+        if (
+            label["terminal_event_id"] != last["id"]
+            or label.get("terminal_frame") not in (None, last["frame"])
+            or evidence.get(REVIEW_CONFLICT) is not None
+            or label.get("winner_consistency") == "conflict"
+            or binding.get("terminal_hold_reason") is not None
+            or evidence.get(SEQUENCE_BINDING, {}).get("terminal_hold_reason") is not None
+            or contact is None
+            or contact["id"] != label.get("deciding_contact_event_id")
+        ):
+            return None
+        return {**last, "deciding_source_event_id": contact["source_event_id"]}
+    return last
+
+
+def point_moments(
+    point: CanonicalPoint, clip_events: list[Row], *, outcome_label: Row | None = None,
+) -> Iterator[Moment]:
     if not point.local:
         yield Moment("serve_contact", None, point.reason or "point_unresolved")
         yield Moment("point_end", None, point.reason or "point_unresolved")
@@ -118,7 +170,10 @@ def point_moments(point: CanonicalPoint, clip_events: list[Row]) -> Iterator[Mom
     )
     end = point.local[0].row["end_frame"]
     if end is None or source_id is None:
-        yield Moment("point_end", None, "point_end_unresolved")
+        yield Moment(
+            "point_end", None, "point_end_unresolved",
+            _last_annotation(point, clip_events, outcome_label, source_id),
+        )
     else:
         [terminal] = [
             event for event in clip_events if event["source_event_id"] == source_id
@@ -196,6 +251,55 @@ def _membership(
     return Membership(
         identity, player, pair, side, None if side else "pair_side_unresolved"
     )
+
+
+def _nearest_pairs(
+    point: CanonicalPoint, frame: int, members: list[Membership], pairs: list[Row],
+) -> list[Membership] | None:
+    """Use only adjacent complete doubles intervals with the same identity maps."""
+    if any(member.reason != "pair_assignment_unresolved" for member in members):
+        return None
+    intervals: dict[tuple[int, int], list[Row]] = defaultdict(list)
+    for pair in pairs:
+        if pair["clip_id"] != point.clip_id:
+            continue
+        if _covers(pair, frame, frame):
+            if (
+                pair["pair_key"] is not None or pair["court_side"] is not None
+                or pair["evidence_json"].get("pair_missing_reason")
+                not in (None, "court_roster_incomplete", "court_roster_not_stable")
+            ):
+                return None
+        elif pair["pair_key"] is not None and pair["court_side"] in (-1, 1):
+            intervals[pair["start_frame"], pair["end_frame"]].append(pair)
+
+    complete = [
+        (start, end) for (start, end), rows in intervals.items()
+        if len(rows) == 2 and {row["court_side"] for row in rows} == {-1, 1}
+        and rows[0]["pair_key"] != rows[1]["pair_key"]
+    ]
+    before = max((span for span in complete if span[1] <= frame), key=lambda s: s[1], default=None)
+    after = min((span for span in complete if span[0] > frame), default=None)
+    nearest: list[Membership] | None = None
+    for span in sorted(
+        (s for s in (before, after) if s is not None),
+        key=lambda s: max(frame - s[1] + 1, s[0] - frame),
+    ):
+        candidate = [_membership(m.identity, set(), intervals[span], point) for m in members]
+        if any(m.reason for m in candidate) or {m.side for m in candidate} != {"A", "B"}:
+            return None
+        if nearest is None:
+            nearest = candidate
+            continue
+        for previous, current in zip(nearest, candidate, strict=True):
+            assert previous.pair is not None and current.pair is not None
+            if (
+                previous.pair["pair_key"] != current.pair["pair_key"]
+                or previous.pair["court_side"] != current.pair["court_side"]
+                or previous.side != current.side
+            ):
+                return None
+    return nearest
 
 
 def _position(
@@ -284,12 +388,55 @@ def _missing(reason: str, uncertainty: int | None) -> Row:
     }
 
 
+def _estimation_support(
+    scene: PositionScene, slot: int, event: Row, member: Membership,
+    borrowed: Membership | None, a_end: int | None, *, point_end: bool,
+) -> Row | None:
+    """Save the observations needed to read this slot without changing its strict fields."""
+    frame, uncertainty = event["frame"], event["frame_uncertainty"]
+    support: Row = {}
+    if point_end:
+        position = _position(scene, slot, frame, uncertainty, member, a_end)
+        support["point_end"] = {
+            "event_id": event["id"], "source_event_id": event["source_event_id"], "frame": frame,
+            "deciding_source_event_id": event.get("deciding_source_event_id"),
+            "player_id": member.player, "side": member.side,
+            "outcome_missing_reason": member.reason,
+            "identity": _id_evidence(member.identity, "mapping_version"),
+            "pair": _id_evidence(member.pair, "assignment_version"),
+            **position,
+        }
+    if borrowed is not None:
+        assert borrowed.pair is not None and borrowed.side is not None
+        support["pair"] = {
+            "id": borrowed.pair["id"], "pair_key": borrowed.pair["pair_key"],
+            "court_side": borrowed.pair["court_side"], "side": borrowed.side,
+            "root_y": float(scene.positions[slot, frame, 1]) if scene.valid[slot, frame] else None,
+        }
+    if (
+        not scene.valid[slot, frame] and uncertainty is not None and member.identity is not None
+        and (member.side is not None or borrowed is not None)
+    ):
+        start = max(0, frame - uncertainty)
+        stop = min(scene.valid.shape[1], frame + uncertainty + 1)
+        valid = [
+            i for i in range(start, stop)
+            if scene.valid[slot, i] and _covers(member.identity, i, i)
+        ]
+        zone = only_known(position_zone(float(scene.positions[slot, i, 1])) for i in valid)
+        if zone is not None:
+            support["window"] = {"start": start, "stop": stop, "valid_frames": valid, "zone": zone}
+    return support or None
+
+
 def clip_positions(
     point: CanonicalPoint,
     scene: PositionScene,
     events: list[Row],
     identities: list[Row],
     pairs: list[Row],
+    *,
+    outcome_label: Row | None = None,
 ) -> Iterator[Row]:
     by_track = group_rows(identities, "local_player_id")
     root = point.local[0] if point.local else None
@@ -305,21 +452,25 @@ def clip_positions(
         and point.reason is None
         else None
     )
-    for moment in point_moments(point, events):
+    for moment in point_moments(point, events, outcome_label=outcome_label):
         frame, event = moment.frame, moment.event
         uncertainty = event["frame_uncertainty"] if event is not None else None
         missing_moment = moment.hold
+        sample_event = event or moment.estimated_end
         if len(scene.tracks) != 4:
             missing_moment = missing_moment or "four_player_slots_unavailable"
+            sample_event = None
         memberships = [Membership(None)] * 4
         a_end = None
-        if frame is not None and missing_moment is None:
-            if not 0 <= frame < scene.positions.shape[1]:
+        borrowed = None
+        if sample_event is not None:
+            sample_frame = sample_event["frame"]
+            if not 0 <= sample_frame < scene.positions.shape[1]:
                 raise ValueError(
                     "Positioning event is outside the SceneResult timeline"
                 )
             active = [
-                _identity(by_track.get(int(track), []), frame) for track in scene.tracks
+                _identity(by_track.get(int(track), []), sample_frame) for track in scene.tracks
             ]
             duplicates = {
                 player
@@ -330,7 +481,7 @@ def clip_positions(
                 ).items()
                 if count > 1
             }
-            active_pairs = [pair for pair in pairs if _covers(pair, frame, frame)]
+            active_pairs = [pair for pair in pairs if _covers(pair, sample_frame, sample_frame)]
             memberships = [
                 _membership(identity, duplicates, active_pairs, point)
                 for identity in active
@@ -342,9 +493,22 @@ def clip_positions(
             }
             a_end = only_known(ends)
             if len(ends) > 1:
-                missing_moment = "conflicting_team_ends"
+                missing_moment = missing_moment or "conflicting_team_ends"
+                sample_event = None
+            else:
+                borrowed = _nearest_pairs(point, sample_frame, memberships, pairs)
 
         for slot, member in enumerate(memberships):
+            support = (
+                _estimation_support(
+                    scene, slot, sample_event, member,
+                    borrowed[slot] if borrowed is not None else None,
+                    a_end, point_end=moment.estimated_end is not None,
+                )
+                if sample_event is not None else None
+            )
+            if moment.estimated_end is not None:
+                member = Membership(None)
             if frame is None or len(scene.tracks) != 4:
                 position = _missing(
                     missing_moment or "event_frame_unresolved", uncertainty
@@ -387,6 +551,7 @@ def clip_positions(
                 "zone": None,
                 "missing_reason": None,
                 **position,
+                "estimation_support": support,
                 "evidence_json": {
                     "source_event_id": event["source_event_id"]
                     if event is not None
@@ -402,7 +567,7 @@ def clip_positions(
                     ]
                     if member.pair is not None
                     else [],
-                    "source_court_end_of_a": a_end,
+                    "source_court_end_of_a": a_end if frame is not None else None,
                     "winner_source": "projects_json" if winner is not None else None,
                     "projects_sha256": binding.get("projects_sha256"),
                     "outcome_label_id": str(binding["label_id"])
