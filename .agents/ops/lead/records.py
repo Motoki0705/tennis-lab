@@ -58,7 +58,34 @@ def issue_dir(repo: str, issue: int, env: Mapping[str, str] | None = None) -> Pa
         raise LeadError("invalid_repo", f"not an owner/name repository: {repo!r}")
     if type(issue) is not int or issue <= 0:
         raise LeadError("invalid_issue", f"not an issue number: {issue!r}")
-    return state_root(env) / repo.replace("/", "__") / f"issue-{issue}"
+    root = state_root(env)
+    key = repo.casefold().replace("/", "__")
+    # Preserve an existing history in its original spelling. Never silently
+    # select between two directories that may hold conflicting verdicts.
+    try:
+        matches = [p for p in root.iterdir() if p.name.casefold() == key]
+    except FileNotFoundError:
+        matches = []
+    if len(matches) > 1:
+        raise LeadError(
+            "ambiguous_records",
+            f"multiple lead histories for {repo} under {root}",
+            "表記違いの担当・レビュー記録を照合し、一本化するまで再開しない。",
+        )
+    path = (matches[0] if matches else root / key) / f"issue-{issue}"
+    require_private_path(path)
+    return path
+
+
+def require_private_path(path: Path) -> None:
+    """Reject even non-existent destinations under a Git checkout or worktree."""
+    resolved = path.resolve()
+    if any((parent / ".git").exists() for parent in (resolved, *resolved.parents)):
+        raise LeadError(
+            "state_in_worktree",
+            "lead state must be outside Git worktrees",
+            "XDG_STATE_HOME に作業ツリー外のディレクトリを指定する。",
+        )
 
 
 def _unique(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -155,6 +182,7 @@ def repo_slug(cwd: Path) -> str:
 @contextmanager
 def held(path: Path, busy: LeadError) -> Iterator[None]:
     """Hold the exclusive lock file ``path`` for the block, or raise ``busy`` at once."""
+    require_private_path(path.parent)
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     handle = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
     try:

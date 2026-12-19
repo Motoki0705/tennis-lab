@@ -148,6 +148,23 @@ def _start(lead: Lead, *extra: str, name: str = "alpha") -> tuple[int, dict[str,
     )
 
 
+@pytest.mark.parametrize("ref", ["", "  "])
+def test_explicit_empty_base_never_selects_head(lead: Lead, ref: str) -> None:
+    code, answer = _start(lead, "--base", ref)
+    assert code == 2 and answer["reason"] == "base_unknown"
+    assert not lead.prepared and not lead.invocations()
+    assert not (lead.worker_dir("alpha") / "worker.json").exists()
+
+
+def test_worker_state_cannot_be_written_under_git(
+    lead: Lead, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(lead.repo / "logs"))
+    code, answer = _start(lead, "--in-place")
+    assert code == 2 and answer["reason"] == "state_in_worktree"
+    assert not (lead.repo / "logs").exists() and not lead.invocations()
+
+
 def test_start_runs_in_its_own_worktree_from_the_base(lead: Lead) -> None:
     code, out = _start(lead, "--base", lead.base)
 

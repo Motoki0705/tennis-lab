@@ -40,7 +40,7 @@ _CODE_IDENTIFIER_LIST = re.compile(
     rf"(?=[{_SENTENCE_PUNCTUATION}]*(?:$|[\s)）」』、。]))"
 )
 SESSION_TOKEN = re.compile(
-    r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b"
+    r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
     r"|\b(?:session|thread)[_-]?id\s*[:=]"
     rf"|{PREFIX}[0-9a-f]{{64}}",
     re.IGNORECASE,

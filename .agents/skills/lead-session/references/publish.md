@@ -24,7 +24,7 @@
 tl lead review --issue <N> --pr <PR番号>
 ```
 
-- 対象は**PRの現在のHEAD**。手元の worktree がその HEAD と同じで、未コミットの変更も未追跡のファイルもないことを確かめてから reviewer を起動する（reviewer はこの worktree を読むため）。push してから呼ぶ。実行中は worktree を変えない。
+- 対象は**PRの現在のHEADとマージ先**。手元の worktree がその HEAD と同じで、未コミットの変更も未追跡のファイルもないことを確かめてから reviewer を起動する（reviewer はこの worktree を読むため）。push してから呼ぶ。実行中は worktree を変えない。マージ先を変えた場合も再レビューする。
 - reviewer は作成の経緯を知らない別のモデルで、差分と Issue の目的だけを見る。数分〜十数分かかるので背景で実行する。
 - 結果は PR にコメントされる。`verdict` は `approved`（止めるべき指摘なし）か `blocked`（指摘あり）。`approved` ならマージへ進める。
 

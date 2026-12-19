@@ -10,26 +10,39 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 from pathlib import Path
 from typing import Any
 
-from .records import LeadError, issue_dir, read_json, repo_slug, utc_now, write_json
+from .records import (
+    LeadError,
+    issue_dir,
+    read_json,
+    repo_slug,
+    state_root,
+    utc_now,
+    write_json,
+)
 
 REGISTRY_TIMEOUT = 300  # seconds; the registry CLI bounds its own GitHub work
 
 
-def _registry(repo: str, issue: int | None, *command: str) -> dict[str, Any]:
+def _registry(
+    repo: str, issue: int | None, *command: str, note: str | None = None
+) -> dict[str, Any]:
     """Run one command of the assignment registry's CLI on the same code."""
     from runtime.context import child_command
 
     scope = ["--repo", repo, *(() if issue is None else ("--parent", str(issue)))]
-    argv = child_command("parent", *scope, *command).argv
+    if note is not None:
+        # Send the checked text, never a path the parent would have to re-open.
+        command += ("--lead-assignment", "--note-file", "-")
     try:
-        done = subprocess.run(
-            argv,
+        done = child_command("parent", *scope, *command).run(
+            input=note,
             capture_output=True,
-            text=True,
+            encoding="utf-8",
             timeout=REGISTRY_TIMEOUT,
             check=False,
         )
@@ -111,7 +124,7 @@ def _after_partial(
         row.get("status")
         for row in listed
         if isinstance(row, dict)
-        and row.get("repo") == repo
+        and str(row.get("repo")).casefold() == repo.casefold()
         and row.get("parent") == issue
     ]
     if name == "release":
@@ -151,17 +164,44 @@ def require_current_lead(repo: str, issue: int) -> None:
 
 
 def _repo(args: argparse.Namespace) -> str:
-    return args.repo or repo_slug(Path.cwd())
+    repo = args.repo or repo_slug(Path.cwd())
+    # Reject an ambiguous or unsafe state location before changing ownership.
+    issue_dir(repo, args.issue)
+    return repo
 
 
-def _note(args: argparse.Namespace) -> tuple[str, ...]:
-    if not Path(args.note_file).is_file():
-        raise LeadError("note_missing", f"no note file at {args.note_file}")
-    return ("--note-file", str(Path(args.note_file).resolve()))
+def _note(args: argparse.Namespace) -> str:
+    """Read the external note once and reject private text before any mutation."""
+    from board.safety import public
+    from runtime.context import repo_root
+    from worker_logs.safety import Guard
+
+    path = Path(args.note_file)
+    if not path.is_file():
+        raise LeadError("note_missing", f"no note file at {path}")
+    try:
+        path = path.resolve()
+        if path.is_relative_to(repo_root().resolve()):
+            raise LeadError("note_in_repo", "メモはリポジトリの外に置いてください。")
+        note = path.read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeError) as exc:
+        raise LeadError("note_unreadable", "メモを UTF-8 で読み取れません。") from exc
+    if not note:
+        raise LeadError("note_empty", "メモが空です。")
+    try:
+        public(note, {}, os.environ)
+        Guard(private=(str(state_root()), str(Path.home()))).check(note)
+    except ValueError as exc:
+        raise LeadError(
+            "unsafe_note",
+            "証拠用Issueに公開できない内容がメモに含まれています。",
+            "認証情報・セッション識別子・手元のパスなどを除き、再実行してください。",
+        ) from exc
+    return note
 
 
 def _integration(answer: dict[str, Any]) -> dict[str, Any]:
-    """The board name and display state the registry reported, failures in full."""
+    """Keep integration failures and the registry's publication recovery advice."""
     board = answer.get("board_sync")
     display = answer.get("display_sync")
     view: dict[str, Any] = {}
@@ -179,6 +219,23 @@ def _integration(answer: dict[str, Any]) -> dict[str, Any]:
         )
         if isinstance(answer.get(key), dict) and answer[key].get("status") == "error"
     }
+    checkpoint = answer.get("publication_exit")
+    if (
+        answer.get("publication_error")
+        or answer.get("publication_inventory_error")
+        or answer.get("remaining_publications")
+        or (isinstance(checkpoint, dict) and checkpoint.get("error"))
+    ):
+        for key in (
+            "publication_error",
+            "publication_inventory_error",
+            "remaining_publications",
+            "publication_recovery",
+            "decision_resume_command",
+            "publication_exit",
+        ):
+            if answer.get(key) is not None:
+                problems[key] = answer[key]
     if answer["_exit_code"] != 0 or problems:
         view["applied_with_problems"] = problems or {
             "registry_exit_code": answer["_exit_code"]
@@ -247,9 +304,8 @@ def handoff(args: argparse.Namespace) -> dict[str, Any]:
         *(("--accept",) if args.accept else ()),
         *(("--recover",) if args.recover else ()),
         *(() if args.summary is None else ("--summary", args.summary)),
-        *_note(args),
     ]
-    answer = _registry(repo, args.issue, *command)
+    answer = _registry(repo, args.issue, *command, note=_note(args))
     if args.accept:
         _open_round(repo, args.issue)
     return {
@@ -267,7 +323,7 @@ def handoff(args: argparse.Namespace) -> dict[str, Any]:
 
 def finish(args: argparse.Namespace) -> dict[str, Any]:
     repo = _repo(args)
-    answer = _registry(repo, args.issue, "release", *_note(args))
+    answer = _registry(repo, args.issue, "release", note=_note(args))
     record = issue_dir(repo, args.issue) / "lead.json"
     if record.exists():
         write_json(record, {**read_json(record), "finished_at": utc_now()})
@@ -375,8 +431,8 @@ def forward(owner: str, arguments: list[str]) -> int:
     """Hand ``board``/``display`` arguments to the CLI that owns them, unchanged."""
     from runtime.context import child_command
 
-    command = child_command("parent", owner, *arguments).argv
-    return subprocess.run(command, check=False).returncode
+    done = child_command("parent", owner, *arguments).run(check=False)
+    return int(done.returncode)
 
 
 def register(subparsers: Any) -> None:

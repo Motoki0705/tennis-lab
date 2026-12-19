@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 from contextlib import AbstractContextManager
 from pathlib import Path
@@ -132,6 +133,9 @@ def _merge_base(root: Path, base_ref: str, head: str) -> str:
 
 def _new_review_dir(reviews: Path) -> Path:
     """Reserve the next ``reviews/<nnn>`` directory (exclusive mkdir)."""
+    from .records import require_private_path
+
+    require_private_path(reviews)
     reviews.mkdir(parents=True, exist_ok=True, mode=0o700)
     taken = [int(d.name) for d in reviews.iterdir() if d.name.isdigit()]
     number = max(taken, default=0) + 1
@@ -545,10 +549,17 @@ def _round(
     review_path = directory / "review.json"
     write_json(review_path, review)
 
+    from worker_logs.sources import IDENTITIES, runtime_identifiers
+
     body, withheld = public_comment(
         comment_body(review),
         roots=[str(root), str(main_root(root))],
-        private=[str(state_root()), str(Path.home())],
+        private=[
+            str(state_root()),
+            str(Path.home()),
+            *runtime_identifiers(record),
+            *(os.environ[key] for key in IDENTITIES if key in os.environ),
+        ],
         repo=repo,
         commit=head,
     )

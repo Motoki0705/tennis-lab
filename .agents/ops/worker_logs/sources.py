@@ -237,10 +237,9 @@ def bind(path: Path, directory: Path, task_id: str, *, resume: bool) -> None:
         journal.atomic(path, row)
 
 
-def guard_for(
-    source: dict[str, Any], record: dict[str, Any], commit: str | None = None
-) -> Guard:
-    private = set(source["private"])
+def runtime_identifiers(record: dict[str, Any]) -> set[str]:
+    """Non-public identifiers shared by worker logs and formal reviews."""
+    private: set[str] = set()
     private.update(
         str(v)
         for v in (
@@ -256,8 +255,14 @@ def guard_for(
         for k in ("session_id", "turn_id", "requested_session_id")
         if runtime.get(k)
     )
+    return private
+
+
+def guard_for(
+    source: dict[str, Any], record: dict[str, Any], commit: str | None = None
+) -> Guard:
     return Guard(
-        private,
+        set(source["private"]) | runtime_identifiers(record),
         [source["worktree"]],
         repo=source["repo"],
         commit=commit or source["head_at_start"],

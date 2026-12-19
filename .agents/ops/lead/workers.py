@@ -361,7 +361,7 @@ def _new_worker(
         main = records.main_root(lead)
         tree = main / ".claude" / "worktrees" / task
         own = f"lead/{args.issue}/{args.name}"
-        base = _commit(lead, args.base or "HEAD")
+        base = _commit(lead, "HEAD" if args.base is None else args.base)
         if tree.exists() or _branch_exists(lead, own):
             raise LeadError(
                 "worktree_exists",
@@ -488,8 +488,12 @@ def _commit(lead: Path, ref: str) -> str:
     from . import records
     from .records import LeadError
 
+    if not ref.strip():
+        raise LeadError("base_unknown", "--base を明示した場合は空にできません。")
     try:
-        return records.run_git(lead, "rev-parse", "--verify", f"{ref}^{{commit}}")
+        return records.run_git(
+            lead, "rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}"
+        )
     except LeadError as exc:
         raise LeadError(
             "base_unknown",
@@ -540,7 +544,11 @@ def _session_args(worker: dict[str, Any], context: dict[str, Any]) -> list[str]:
 
 
 def _turn_dir(context: dict[str, Any], number: int) -> Path:
-    return Path(context["dir"]) / f"turn-{number:03d}"
+    from .records import require_private_path
+
+    path = Path(context["dir"]) / f"turn-{number:03d}"
+    require_private_path(path)
+    return path
 
 
 def _start_prompt(worker: dict[str, Any], prompt: str) -> str:

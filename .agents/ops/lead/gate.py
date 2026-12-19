@@ -3,10 +3,9 @@
 Nothing about progress is stored. Each call reads the pull request's current
 HEAD, the latest local review of that pull request, the human stop signal
 (the ``needs-human`` label) and the merge permission (``AGENT_AUTO_MERGE``),
-and computes the verdict again. A review counts only for the exact HEAD it
-read: one more commit after the review requires a new review. A pull request
-belongs to one issue: its body must reference the issue, and reviews of it
-kept under another issue's records are a refusal.
+and computes the verdict again. A review counts only for the HEAD and base
+branch it read. A pull request belongs to one issue. It must reference that
+issue, close no other issue and have no reviews under another issue.
 """
 
 from __future__ import annotations
@@ -14,9 +13,11 @@ from __future__ import annotations
 import argparse
 import os
 import re
+from contextlib import ExitStack
 from pathlib import Path
 from typing import Any
 
+from . import github
 from .records import LeadError, issue_dir, read_json
 
 STOP_LABEL = "needs-human"  # .github/labels.yml
@@ -29,6 +30,10 @@ def _check(name: str, ok: bool, detail: str) -> dict[str, Any]:
     return {"name": name, "ok": ok, "detail": detail}
 
 
+def _targets(issues: set[tuple[str, int]]) -> str:
+    return ", ".join(f"{repo}#{n}" for repo, n in sorted(issues)) or "none"
+
+
 def evaluate(
     pr: dict[str, Any],
     issue: dict[str, Any],
@@ -38,15 +43,14 @@ def evaluate(
     repo: str,
 ) -> dict[str, Any]:
     """Pure gate verdict from normalized facts (see ``github.GhClient``)."""
-    from .github import references_issue
-
     head = pr["headRefOid"]
     stopped = [
         f"{kind} #{row['number']}"
         for kind, row in (("Issue", issue), ("PR", pr))
         if STOP_LABEL in row["labels"]
     ]
-    referenced = references_issue(pr["body"], repo, issue["number"])
+    referenced, declared = github.issue_links(pr["body"], repo, issue["number"])
+    actual = pr["closingIssuesReferences"]
     checks = [
         _check("pr_open", pr["state"] == "OPEN", f"PR state is {pr['state']}"),
         _check(
@@ -54,6 +58,12 @@ def evaluate(
             referenced,
             f"PR body {'references' if referenced else 'does not reference'}"
             f" Issue #{issue['number']}",
+        ),
+        _check(
+            "pr_closing_issues",
+            declared == actual and declared <= {(repo.casefold(), issue["number"])},
+            f"PR body specifies {_targets(declared)}, GitHub reports {_targets(actual)} "
+            f"(only {repo}#{issue['number']} or none allowed)",
         ),
         _check(
             "pr_ready",
@@ -83,8 +93,9 @@ def evaluate(
         checks.append(
             _check(
                 "review_current",
-                review["head_sha"] == head,
-                f"reviewed {review['head_sha']}, PR HEAD is {head}",
+                review["head_sha"] == head and review["base_ref"] == pr["baseRefName"],
+                f"reviewed {review['head_sha']} into {review['base_ref']}, "
+                f"PR HEAD is {head} into {pr['baseRefName']}",
             )
         )
         approved = review["verdict"] == "approved" and not review["blockers"]
@@ -136,6 +147,8 @@ def _validated_review(path: Path, pr: int) -> dict[str, Any]:
         or value.get("verdict") not in VERDICTS
         or not isinstance(value.get("head_sha"), str)
         or not _SHA.fullmatch(value["head_sha"])
+        or not isinstance(value.get("base_ref"), str)
+        or not value["base_ref"].strip()
         or not isinstance(blockers, list)
         or any(
             not isinstance(b, dict) or not isinstance(b.get("id"), str)
@@ -209,22 +222,22 @@ def require_single_issue(repo: str, issue: int, pr: int) -> None:
         )
 
 
-def compute(cwd: Path, issue: int, pr: int) -> tuple[Any, dict[str, Any]]:
-    from . import github
-    from .records import repo_slug, worktree_root
+def compute(cwd: Path, issue: int, pr: int) -> tuple[github.GhClient, dict[str, Any]]:
+    from .records import worktree_root
 
-    root = worktree_root(cwd)
-    repo = repo_slug(root)
-    require_single_issue(repo, issue, pr)
-    gh = github.client(root)
-    facts = evaluate(
+    gh = github.client(worktree_root(cwd))
+    return gh, _current_facts(gh, issue, pr)
+
+
+def _current_facts(gh: github.GhClient, issue: int, pr: int) -> dict[str, Any]:
+    require_single_issue(gh.repo, issue, pr)
+    return evaluate(
         gh.pr(pr),
         gh.issue(issue),
-        latest_review(repo, issue, pr),
+        latest_review(gh.repo, issue, pr),
         gh.default_branch(),
-        repo=repo,
+        repo=gh.repo,
     )
-    return gh, facts
 
 
 def _failed(facts: dict[str, Any]) -> str:
@@ -246,6 +259,8 @@ def _next(facts: dict[str, Any]) -> str:
     failed = {c["name"] for c in facts["checks"] if not c["ok"]}
     if not failed:
         return "tl lead merge で進める"
+    if "pr_closing_issues" in failed:
+        return "PR 本文と GitHub の閉鎖対象を担当 Issue だけに揃える。途中の PR は Refs で参照し、閉じない"
     if "pr_references_issue" in failed:
         # review refuses the same PR body, so this comes first.
         return "PR 本文に Closes #<Issue番号> などで Issue を書いてから再実行する"
@@ -253,7 +268,7 @@ def _next(facts: dict[str, Any]) -> str:
         if facts["review"] is None:
             return "現在の HEAD を tl lead review でレビューする"
         return (
-            "現在の HEAD を tl lead review で再レビューする"
+            "現在の HEAD とマージ先で tl lead review を再実行する"
             "（前回に blocker があれば、各 blocker への対応を --response-file に書く）"
         )
     if "no_needs_human" in failed:
@@ -271,8 +286,7 @@ def merge_command(args: argparse.Namespace) -> dict[str, Any]:
 
     from .assignment import require_current_lead
 
-    cwd = Path.cwd()
-    gh, facts = compute(cwd, args.issue, args.pr)
+    gh, facts = compute(Path.cwd(), args.issue, args.pr)
     if not facts["ready"]:
         raise _not_ready(facts)
     try:
@@ -289,14 +303,28 @@ def merge_command(args: argparse.Namespace) -> dict[str, Any]:
             "checks": facts["checks"],
             "next": "人間が PR をマージする（または AGENT_AUTO_MERGE=1 の権限を与えて再実行する）",
         }
-    require_current_lead(gh.repo, args.issue)
-    # Facts may change while a human or another process acts: recompute
-    # immediately before sending, and pin the merge to that exact HEAD.
-    gh, facts = compute(cwd, args.issue, args.pr)
-    if not facts["ready"]:
-        raise _not_ready(facts)
-    head = facts["head_sha"]
-    gh.merge(args.pr, head)
+    from parent.state import Store, state_directory
+
+    # Same order as register/handoff/release. The assignments command takes
+    # its own registry snapshot, so do not hold registry.lock here.
+    with ExitStack() as locks:
+        try:
+            store = Store(state_directory())
+            locks.enter_context(store.operation(f"{gh.repo.casefold()}#{args.issue}"))
+            locks.enter_context(store.ownership())
+        except (OSError, ValueError) as exc:
+            raise LeadError(
+                "registry_unavailable",
+                f"could not lock the assignment: {exc}",
+                "担当の記録先を確認して再実行する",
+            ) from exc
+        require_current_lead(gh.repo, args.issue)
+        # Recheck the same repository immediately before sending the pinned HEAD.
+        facts = _current_facts(gh, args.issue, args.pr)
+        if not facts["ready"]:
+            raise _not_ready(facts)
+        head = facts["head_sha"]
+        gh.merge(args.pr, head)
     merged = gh.pr(args.pr)
     if merged["state"] != "MERGED" or merged["headRefOid"] != head:
         raise LeadError(

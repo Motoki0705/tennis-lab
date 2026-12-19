@@ -24,6 +24,7 @@ PR_FIELDS = (
     "baseRefName",
     "title",
     "body",
+    "closingIssuesReferences",
     "url",
     "labels",
     "mergeable",
@@ -34,18 +35,32 @@ SHA = re.compile(r"[0-9a-f]{40}")
 PR_STATES = {"OPEN", "CLOSED", "MERGED"}
 ISSUE_STATES = {"OPEN", "CLOSED"}
 MERGEABLE = {"MERGEABLE", "CONFLICTING", "UNKNOWN"}
-_ISSUE_KEYWORD = r"(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?|refs?)"
+_ISSUE_URL = re.compile(r"https://github\.com/([^/]+/[^/]+)/issues/([1-9][0-9]*)")
+
+
+def issue_links(body: str, repo: str, issue: int) -> tuple[bool, set[tuple[str, int]]]:
+    """Return the visible reference to the assigned issue and all closing targets."""
+    from issues.format import visible_lines
+    from parent.policy import closing_references
+
+    try:
+        text = "\n".join(visible_lines(body))
+        closing = closing_references(text, repo, markdown=False)
+    except ValueError as exc:
+        raise LeadError(
+            "pr_body_invalid", f"PR body: {exc}", "PR 本文の Markdown を確認する"
+        ) from exc
+    slug = re.escape(repo)
+    target = rf"(?:(?:{slug})?#{issue}|https://github\.com/{slug}/issues/{issue})"
+    pattern = rf"(?<![\w-])refs?(?::\s*|\s+){target}(?![\w-])"
+    referenced = re.search(pattern, text, re.I) is not None
+    return referenced or (repo.casefold(), issue) in closing, closing
 
 
 def references_issue(body: str, repo: str, issue: int) -> bool:
-    """Whether a PR body names ``issue`` after a closing or ``ref(s)`` keyword.
-
-    The target is ``#N`` or ``https://github.com/<repo>/issues/N``; ``#12``
-    does not match ``#123``.
-    """
-    target = rf"(?:#{issue}|https://github\.com/{re.escape(repo)}/issues/{issue})"
-    pattern = rf"(?<![\w-]){_ISSUE_KEYWORD}(?::\s*|\s+){target}(?![\w-])"
-    return re.search(pattern, body, re.IGNORECASE) is not None
+    """Review requires a reference and must not authorize closing another issue."""
+    named, closing = issue_links(body, repo, issue)
+    return named and closing <= {(repo.casefold(), issue)}
 
 
 def _shape(kind: str, detail: str) -> LeadError:
@@ -63,6 +78,21 @@ def _labels(kind: str, value: Any) -> list[str]:
     ):
         raise _shape(kind, "labels is not a list of {name}")
     return sorted(row["name"] for row in value)
+
+
+def _closing_targets(value: Any) -> set[tuple[str, int]]:
+    """Keep the repository as well as the number, even for cross-repo closures."""
+    if not isinstance(value, list):
+        raise _shape("pr view", "closingIssuesReferences is not a list")
+    targets = set()
+    for row in value:
+        if not isinstance(row, dict) or type(row.get("number")) is not int:
+            raise _shape("pr view", "invalid closing issue number")
+        match = _ISSUE_URL.fullmatch(_text("pr view", row, "url"))
+        if not match or match[2] != str(row["number"]):
+            raise _shape("pr view", "invalid closing issue URL or mismatched number")
+        targets.add((match[1].casefold(), row["number"]))
+    return targets
 
 
 def _text(kind: str, row: dict[str, Any], key: str) -> str:
@@ -144,6 +174,9 @@ class GhClient:
             "baseRefName": _text("pr view", row, "baseRefName"),
             "title": _text("pr view", row, "title"),
             "body": _text("pr view", row, "body"),
+            "closingIssuesReferences": _closing_targets(
+                row.get("closingIssuesReferences")
+            ),
             "url": _text("pr view", row, "url"),
             "labels": _labels("pr view", row.get("labels")),
             "mergeable": row["mergeable"],

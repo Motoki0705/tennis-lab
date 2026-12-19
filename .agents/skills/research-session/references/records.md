@@ -84,13 +84,13 @@ awk '
 採用する成果と、条件を明示して棄却できた結果を
 [knowledge-control](../../knowledge-control/SKILL.md#record-or-correct-evidence) に従ってrunノードにする。
 基準値、評価条件、実験ID、根拠を記す。
-明確な棄却は次の付随する記録PRか、終了時の記録PRで昇格する。公開の節目までは記録branchのdraft PRで保全する。
+明確な棄却は次の成果の公開時か、研究終了時に昇格する。公開の節目まではdraft PRで保全する。
 
 終了理由にかかわらず、研究ディレクトリの `report.md` に最終報告を書く。
 この研究で昇格したrunまたは関連付ける既存ノードが1件以上あれば、それらを `members` に指定したまとめのgroupノードを作り、本文から `report.md` へ相対リンクする。
-昇格・関連付けの対象が0件なら、研究ディレクトリの最終状態と `report.md` で研究ループの子を閉じる。
-どちらも [同じ記録PRの終了手順](loop.md#終了と再開) を使う。
+対象が0件なら最終状態と `report.md` を残し、groupノードは作らない。
+[終了と再開](loop.md#終了と再開) に従い、新規リードは統合PRに記録を含め、研究Issueの終了判断を人間に委ねる。進行中の旧方式の親だけが記録PRで研究ループの子を閉じる。
 
-各ノードの `summary_impact` をタスクの現状判断と照合し、更新が必要なら同じ記録PRで
+各ノードの `summary_impact` をタスクの現状判断と照合し、更新が必要なら同じPRで
 [`summary.md`](../../../../knowledge/summary.md) を更新する。
 手順と宣言の意味は [knowledge変更の完了手順](../../knowledge-control/SKILL.md#complete-a-knowledge-change) を参照する。

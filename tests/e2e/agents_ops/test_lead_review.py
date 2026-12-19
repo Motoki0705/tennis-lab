@@ -161,6 +161,9 @@ class Lead:
                         "baseRefName": "main",
                         "title": "Fix the feature",
                         "body": "Closes #5",
+                        "closingIssuesReferences": [
+                            {"number": 5, "url": "https://github.com/o/r/issues/5"}
+                        ],
                         "url": "https://github.com/o/r/pull/7",
                         "labels": [],
                         "mergeable": "MERGEABLE",
@@ -400,11 +403,19 @@ def test_local_paths_in_review_are_made_public_before_posting(lead: Lead) -> Non
     assert str(lead.repo) in saved["summary"]
 
 
-def test_secret_in_review_posts_only_the_outcome(lead: Lead) -> None:
+@pytest.mark.parametrize(
+    "summary",
+    [
+        "設定に password: hunter2 が残っている",
+        "POSTGRES_PASSWORD=hunter2",
+        "Authorization: Bearer hunter2",
+        "セッション12345678-1234-1234-1234-123456789abcを調査",
+        "設定に%50OSTGRES%5FPASSWORD%3Dhunter2",
+    ],
+)
+def test_secret_in_review_posts_only_the_outcome(lead: Lead, summary: str) -> None:
     """Text that cannot be made public never reaches the PR, the verdict does."""
-    lead.reviewer_returns(
-        {**APPROVE, "summary": "設定に password: hunter2 が残っている"}
-    )
+    lead.reviewer_returns({**APPROVE, "summary": summary})
 
     result = lead.run("review", "--issue", "5", "--pr", "7")
 
@@ -415,11 +426,62 @@ def test_secret_in_review_posts_only_the_outcome(lead: Lead) -> None:
         f"<!-- lead-review:v1 round=1 head={result['head_sha']} -->"
     )
     assert "承認" in comment["body"] and "blocker 0 件" in comment["body"]
-    assert "hunter2" not in comment["body"]
+    assert summary not in comment["body"] and "hunter2" not in comment["body"]
     saved = json.loads(Path(result["review_json"]).read_text(encoding="utf-8"))
     assert saved["verdict"] == "approved" and saved["comment"] == "reduced"
     assert saved["comment_url"] == result["comment_url"]
-    assert "hunter2" in saved["summary"]
+    assert saved["summary"] == summary
+
+
+def test_comment_masks_runtime_and_caller_identifiers(lead: Lead) -> None:
+    lead.monkeypatch.setenv("CODEX_THREAD_ID", "local-caller-example")
+    lead.monkeypatch.setenv("FAKE_SESSION_ID", "local-reviewer-example")
+    lead.reviewer_returns(
+        {**APPROVE, "summary": "担当local-caller-exampleと審査local-reviewer-example"}
+    )
+    lead.run("review", "--issue", "5", "--pr", "7")
+    (comment,) = lead.state()["comments"]
+    assert "local-reviewer-example" not in comment["body"]
+    assert "local-caller-example" not in comment["body"]
+
+
+def test_review_uses_one_history_across_origin_case_changes(lead: Lead) -> None:
+    lead.reviewer_returns(BLOCK)
+    _git(lead.repo, "remote", "set-url", "origin", "https://github.com/O/R.git")
+    first = lead.run("review", "--issue", "5", "--pr", "7")
+    original = Path(first["review_json"]).parents[3]
+    # A single legacy directory may have mixed case. Two are ambiguous.
+    mixed = original.with_name("O__R")
+    original.rename(mixed)
+    _git(lead.repo, "remote", "set-url", "origin", "https://github.com/o/r.git")
+    assert (
+        lead.refused("review", "--issue", "5", "--pr", "7").reason
+        == "response_required"
+    )
+    mixed.with_name("o__r").mkdir()
+    assert (
+        lead.refused("gate", "--issue", "5", "--pr", "7").reason == "ambiguous_records"
+    )
+
+
+def test_review_refuses_private_records_in_checkout(lead: Lead, tmp_path: Path) -> None:
+    alias = tmp_path / "alias"
+    alias.symlink_to(lead.repo, target_is_directory=True)
+    lead.monkeypatch.setenv("XDG_STATE_HOME", str(alias / ".local/state"))
+    lead.reviewer_returns(APPROVE)
+    err = lead.refused("review", "--issue", "5", "--pr", "7")
+    assert err.reason == "state_in_worktree"
+    assert not (lead.repo / ".local").exists() and not lead.args_file.exists()
+
+
+def test_review_directory_cannot_redirect_private_diff_into_repo(lead: Lead) -> None:
+    reviews = lead.reviews_dir()
+    reviews.parent.mkdir(parents=True)
+    reviews.symlink_to(lead.repo, target_is_directory=True)
+    lead.reviewer_returns(APPROVE)
+    err = lead.refused("review", "--issue", "5", "--pr", "7")
+    assert err.reason == "state_in_worktree"
+    assert not (lead.repo / "001").exists() and not lead.args_file.exists()
 
 
 def test_claude_review_profile_runs_without_mcp_or_selection(
@@ -503,7 +565,7 @@ def test_pr_body_must_reference_the_issue_for_review_and_merge(lead: Lead) -> No
     assert not lead.args_file.exists() and not lead.reviews_dir().exists()
     lead.set_pr(body="変更\n\nfixes: https://github.com/o/r/issues/5")
     assert lead.run("review", "--issue", "5", "--pr", "7")["verdict"] == "approved"
-    lead.set_pr(body="Refs #55")
+    lead.set_pr(body="Refs #55", closingIssuesReferences=[])
     gate = lead.run("gate", "--issue", "5", "--pr", "7")
     assert gate["ready"] is False
     assert {c["name"] for c in gate["checks"] if not c["ok"]} == {"pr_references_issue"}
@@ -519,7 +581,8 @@ def test_pr_reviewed_under_another_issue_is_refused(lead: Lead) -> None:
     lead.run("review", "--issue", "5", "--pr", "7")
     state = lead.state()
     state["issues"]["6"] = {**state["issues"]["5"], "number": 6}
-    state["prs"]["7"]["body"] = "Closes #5\nRefs #6"  # passes the body check
+    state["prs"]["7"]["body"] = "Refs #5\nRefs #6"  # passes the body check
+    state["prs"]["7"]["closingIssuesReferences"] = []
     lead.write_state(state)
     lead.monkeypatch.setenv("AGENT_AUTO_MERGE", "1")
     lead.args_file.unlink()
