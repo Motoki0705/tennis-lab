@@ -52,9 +52,11 @@
 
 ## 作業版との重複
 
-**#4759（他の担当の作業中の版）**。作業版のコミット `323199ce6` と保存済み `v4-r3` に新規5種がある。軌道選択は train 612行・val 164行で、元の打球は153・41件。抜き取り100問の判定欄は全件空欄だった。
+**#4759 の作業 branch（未公開、コミット `323199ce6`）** は他の担当の作業中の版。以下の仕様・契約は同版の `src/tasks/event_vlm/db_qa/README.md` と `expanded.py` を出典とする。公開後に該当箇所へのリンクを更新する。
 
-`v4-r3` は旧 E01、E03、E05、E06、E07、E09、E10 と、新規 N1〜N5 の計12種。旧 E02、E04、E08、E11、E12 は合意で保留。新規5種は表1のC15・C08・C07・C19・C16に順に対応する。件数は[表3](#件数と内訳)を参照。N4 は元打球1件につき2窓×候補順2通り。`independent_evaluation=false`、同一ポイント・物理フレームの分割間重複は報告上0。 [#4759 合意v1](https://github.com/Motoki0705/tennis-lab/issues/4759) · [作業版 `expanded.py`](https://github.com/Motoki0705/tennis-lab/blob/323199ce6/src/tasks/event_vlm/db_qa/expanded.py#L43) · v4-r3報告（保存5）
+保存済み `v4-r3` に新規5種がある。軌道選択は train 612行・val 164行で、元の打球は153・41件。抜き取り100問の判定欄は全件空欄だった。
+
+`v4-r3` は旧 E01、E03、E05、E06、E07、E09、E10 と、新規 N1〜N5 の計12種。旧 E02、E04、E08、E11、E12 は合意で保留。新規5種は表1のC15・C08・C07・C19・C16に順に対応する。件数は[表3](#件数と内訳)を参照。N4 は元打球1件につき2窓×候補順2通り。`independent_evaluation=false`、同一ポイント・物理フレームの分割間重複は報告上0。 [#4759 合意v1](https://github.com/Motoki0705/tennis-lab/issues/4759) · 作業版 `expanded.py` · v4-r3報告（保存5）
 
 ## 拡張候補
 
@@ -99,7 +101,7 @@
 | D 選手・ペア | C08–10、C24。打者推定、選手IDの有効区間、ペア帰属、位置標本のスロット・トラック・座標。 [打者](../../../src/tennis_scene/analytics/db/models.py#L755) · [選手ID・ペア](../../../src/tennis_scene/analytics/db/models.py#L965) · [位置標本](../../../src/tennis_scene/analytics/db/models.py#L1069) |
 | E サーブ系列 | C12–14。運用とGT双方の試行番号・再試行・結果・出典。台帳の `serve_replay_index` は重複観測の競合があるときに投影される。 [運用列](../../../src/tennis_scene/analytics/db/models.py#L1093) · [GT列](../../../src/tennis_scene/analytics/db/models.py#L1262) · [台帳の再試行処理](../../../src/tennis_scene/analytics/facts/serves.py#L245) |
 | F ポイント・スコア | C20–21、C23–24。前後スコア、勝者、原因、決着打・終端、レビュー出典がある。 [points](../../../src/tennis_scene/analytics/db/models.py#L424) · [終了GT](../../../src/tennis_scene/analytics/db/models.py#L1209) |
-| G 復元と #4759 | C08、C15–16、C19、C24。場面の3D球・選手位置・有効性、直接観測とカメラ投影を使用。実例5件は同じ `train.jsonl` の2、3、7、16、57行目。 [SceneResult](../../../src/tennis_scene/schema.py#L42) · [#4759 N1–N5の仕様](https://github.com/Motoki0705/tennis-lab/blob/323199ce6/src/tasks/event_vlm/db_qa/README.md#設問と採点) · 実例JSONL（保存6） |
+| G 復元と #4759 | C08、C15–16、C19、C24。場面の3D球・選手位置・有効性、直接観測とカメラ投影を使用。実例5件は同じ `train.jsonl` の2、3、7、16、57行目。 [SceneResult](../../../src/tennis_scene/schema.py#L42) · #4759 N1–N5の仕様 · 実例JSONL（保存6） |
 
 ## 品質監査
 
@@ -111,11 +113,11 @@
 | 型付き採点と境界 | 自動 | 正答の往復一致100%。許容差直内・外、時刻反転、列挙外、不正値を検査。新規のm・座標・順序は型と単位を固定 | v1の生成回答→採点は2,015/2,015。元MP4から2〜4視点の実デコードを確認した記録あり | [PR #3695](https://github.com/Motoki0705/tennis-lab/pull/3695) · [採点コード](../../../src/tasks/event_vlm/db_qa/scoring.py#L90) |
 | 独立参照による事実の正しさ | 自動照合＋人手裁定 | 同一出典は独立分母から外す。問種・出典・回答別に照合数と不一致を公開。未解決の不一致は学習候補を保留 | #3754は183/183・66/66一致。#3808 reviewedは1/201・0/75不一致。Autoは2/158・1/41不一致 | [独立参照の定義](../../runs/run-i3718-meiji-v6-fact-hold-audit/README.md#照合の単位) · [再計測表](../../runs/run-i3808-meiji-v6-remeasurement/measured/report.md) |
 | 提示映像から回答可能か | 抜き取り人手 | #4759の合意に沿い独立100例で、時刻・説明・3Dの整合95%以上。誤った真値、見えない、判定者不一致を別々に記録 | v4-r3 val SHAと一致する100問を確認。判定100件が空欄 | [#4759合意v1](https://github.com/Motoki0705/tennis-lab/issues/4759) · audit-100.jsonl（保存7） |
-| ポイント・物理フレーム・試合の分割 | 自動＋媒体の由来照合 | 同一ポイント・元録画の物理フレームの重複0。独立valは試合単位。別エンコードの同一映像も由来で照合 | v2/v3に分割検査。v4-r3は重複0、`independent_evaluation=false` | [分割検査](../../../src/tasks/event_vlm/db_qa/generator.py#L67) · [v4の入力契約](https://github.com/Motoki0705/tennis-lab/blob/323199ce6/src/tasks/event_vlm/db_qa/README.md#復元済み-scene-で照合する拡張版-db_qav4) |
-| 質問文・窓長・フレーム間隔の近道 | 自動＋抜き取り | trainで定数と映像なし基準を決め、同じvalで評価。#4759の表示情報監査は基準超過が10pt超で要点検、val30件未満は参考。質問文だけのモデル対照も測る | v4-r3のN1はval12問で定数83.33%、E05は21問で90.48%、いずれも表示情報による改善0pt。少数区分の正答の有無が重要 | v4-r3 `shape_audit`（保存5） · [監査仕様](https://github.com/Motoki0705/tennis-lab/blob/323199ce6/src/tasks/event_vlm/db_qa/README.md#漏洩監査と抜き取り) |
-| フレーム順と証拠区間への依存 | 自動対照＋人手 | 順序問題は反転対で両方正答を計測。時間問題は順入替・接触／終端区間マスクでの低下を測る。静的な配置問題は順入替での安定性を測る | フレーム順入替のモデル実測は未検証。N4では投影・提示時刻を揃えた窓対を実装 | [v4のN4と監査仕様](https://github.com/Motoki0705/tennis-lab/blob/323199ce6/src/tasks/event_vlm/db_qa/README.md#設問と採点) |
-| 多視点・候補順の整合 | 自動＋目視 | 同じ校正・時刻で再投影。N4は480×288でRMS≤4 pxを一致、≥9 pxを不一致。候補順を反転し、映像なし上限50% | v4-r3のN4はtrain 306対・val 82対、映像なし理論上限ともに50%。人手整合率は未検証 | v4-r3 `projection_audit`（保存5） · [v4の採点仕様](https://github.com/Motoki0705/tennis-lab/blob/323199ce6/src/tasks/event_vlm/db_qa/README.md#設問と採点) |
-| 量・希少回答・派生行の重み | 自動 | 元の設問ID・元打球・ポイント数、提示変種、回答別支持数を併記。性能区間はクリップまたはポイントで再標本化 | 混合SFT条件v2は均衡1,698行・1,116ユニーク問。v4-r3は重み付き1,911行・1,911 ID、N4は153 train打球から612行 | v2サンプリング報告（保存2） · [v4の重み契約](https://github.com/Motoki0705/tennis-lab/blob/323199ce6/src/tasks/event_vlm/db_qa/README.md#学習評価側の読み出し契約) |
+| ポイント・物理フレーム・試合の分割 | 自動＋媒体の由来照合 | 同一ポイント・元録画の物理フレームの重複0。独立valは試合単位。別エンコードの同一映像も由来で照合 | v2/v3に分割検査。v4-r3は重複0、`independent_evaluation=false` | [分割検査](../../../src/tasks/event_vlm/db_qa/generator.py#L67) · v4の入力契約 |
+| 質問文・窓長・フレーム間隔の近道 | 自動＋抜き取り | trainで定数と映像なし基準を決め、同じvalで評価。#4759の表示情報監査は基準超過が10pt超で要点検、val30件未満は参考。質問文だけのモデル対照も測る | v4-r3のN1はval12問で定数83.33%、E05は21問で90.48%、いずれも表示情報による改善0pt。少数区分の正答の有無が重要 | v4-r3 `shape_audit`（保存5） · 監査仕様 |
+| フレーム順と証拠区間への依存 | 自動対照＋人手 | 順序問題は反転対で両方正答を計測。時間問題は順入替・接触／終端区間マスクでの低下を測る。静的な配置問題は順入替での安定性を測る | フレーム順入替のモデル実測は未検証。N4では投影・提示時刻を揃えた窓対を実装 | v4のN4と監査仕様 |
+| 多視点・候補順の整合 | 自動＋目視 | 同じ校正・時刻で再投影。N4は480×288でRMS≤4 pxを一致、≥9 pxを不一致。候補順を反転し、映像なし上限50% | v4-r3のN4はtrain 306対・val 82対、映像なし理論上限ともに50%。人手整合率は未検証 | v4-r3 `projection_audit`（保存5） · v4の採点仕様 |
+| 量・希少回答・派生行の重み | 自動 | 元の設問ID・元打球・ポイント数、提示変種、回答別支持数を併記。性能区間はクリップまたはポイントで再標本化 | 混合SFT条件v2は均衡1,698行・1,116ユニーク問。v4-r3は重み付き1,911行・1,911 ID、N4は153 train打球から612行 | v2サンプリング報告（保存2） · v4の重み契約 |
 
 ## 件数と内訳
 

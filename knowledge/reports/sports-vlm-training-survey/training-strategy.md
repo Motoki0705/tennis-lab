@@ -106,17 +106,29 @@
 
 ## テニス実測
 
-明治4カメラの1試合でのval、単一seed。A1は848候補（解決済み816）、DB QAは[固定v2](qa-extension.md#既存の12種)の419問を使った。#4327 の6指標を揃えた固定112問のpilotと、全1,267問のGreedy・N=8の結果を区別する。#4327・#4759は他の担当の作業中の版を引用した。
+A1 は Web 映像と明治1試合の混合、DB QA は明治1試合。いずれも val・単一seed。A1はWebの硬式テニスを元動画単位、明治のソフトテニスを同一試合内のクリップ単位で分割した。[データカード](../../runs/run-i3144-event-vlm-sft-v1/DATA_CARD.md) · [DB QA固定v2](qa-extension.md#既存の12種)
+
+A1の完全一致は848候補、大分類・詳細分類の正答率は解決済み816件（Web 608＋明治208）を分母とする。明治の208件は `oracle_gt` 111件と `upstream_pred` 129件中の解決済み97件。同じ接触が両方に含まれ得る。下表の明治列は、出典別の分母と記録された正答率から一意に定まる正答数を足して再集計した。
+
+| 比較・指標 | A1 全体（詳細、816件） | A1 明治由来（詳細、208件） | DB QA（明治1試合、419問） |
+|---|---|---|---|
+| [#3696 A1のみ→混合SFT](../../nodes/event_vlm/000048-group-i3696-m2-mixed-sft-vs-baseline.md#比較表)・非思考 Greedy | 66.79→67.03% | 132/208→129/208（63.46→62.02%） | 32.22→62.53% |
+| [#4453 思考GRPO前後](../../nodes/event_vlm/000072-group-i4453-m2-ep03-rl-post-5120.md#a1-の内訳)・Greedy | 49.02→65.56% | 92/208→131/208（44.23→62.98%） | 29.12→52.98% |
+| #4453 思考GRPO前後・Pass@8 | 84.19→77.21% | 156/208→153/208（75.00→73.56%） | 69.69→81.38% |
+
+混合SFTでA1詳細の正答数はWebで413→418件、明治で132→129件と増減が逆だった。#4453での詳細Pass@8の低下はWeb（87.34→78.45%）で大きい。全体の変化だけから明治での効果は判断できない。
+
+#4327 の6指標を揃えた固定112問のpilotは、A1 64問（Web 43、明治の `oracle_gt` 10・`upstream_pred` 11）とDB QA 48問を使う。全1,267問のGreedy・N=8の結果と区別する。[pilotの測定条件](../../nodes/event_vlm/000059-group-i4370-readiness-pilot.md#工程別の実測) · [出典別件数の記録](../../runs/group-i4370-readiness-pilot/time-estimates.json)。#4327・#4759は他の担当の作業中の版を引用した。
 
 | 範囲 | 測定済み | 未測定・未検証 | 根拠 |
 |---|---|---|---|
 | #2750系 CPT/DAPT | N自然文77行・M2本文19,536 token。Mは96行・24,025 token、うち合成4,805 token。N/Mとも原資料17群。別の広域本文pilotは399,999候補token、受入0 token | CPT前後の Event VLM精度、汎用能力保持、CPT＋SFTの寄与 | [`run-i3146-tennis-domain-corpus-curation`](../../nodes/event_vlm/000003-run-i3146-tennis-domain-corpus-curation.md#cpt本文の実測) · [`run-i3275-wide-text-pilot`](../../nodes/event_vlm/000006-run-i3275-wide-text-pilot.md) · [既存調査A–E](../tennis-vlm-cpt/README.md#4軸のレビュー) · [#2750まとめ](https://github.com/Motoki0705/tennis-lab/issues/2750#issuecomment-7434383779) |
 | #3585 A0→A1、M2非思考 | A1 train 3,349。val 848候補、ラベル確定816件。大分類精度16.91→82.60%、詳細5.51→66.79%、詳細macro-F1 2.94→36.94%。M5未学習・思考toolの同valは大分類46.94%、詳細23.90%、詳細macro-F1 13.32% | #4759の固定入力でのM5再評価、M5の学習効果 | [`group-i3585-m2-a0-a1-val848`](../../nodes/event_vlm/000043-group-i3585-m2-a0-a1-val848.md#全体の厳格採点val-848-件解決済み分母-816-件) · [PR #3596の実機記録とレビュー](https://github.com/Motoki0705/tennis-lab/pull/3596#issuecomment-7448206726) |
-| #3696 A1のみ→混合SFT、M2非思考 | epoch-03同士で大分類精度82.60→83.58%、詳細66.79→67.03%、詳細macro-F1 36.94→39.47%。DB QA 419問で32.22→62.53%、打球→着弾MAE 0.896→0.037秒。`upstream_pred` 詳細68.04→63.92%。6 checkpoint の A1 Pass@16 は混合epoch-01が詳細86.15%・大分類95.34%で最高 | 更新数630→948、単一seed。QA混合だけの効果は未分離。テキストのみ・フレーム順入替の比較なし | [`group-i3696-m2-mixed-sft-vs-baseline`](../../nodes/event_vlm/000048-group-i3696-m2-mixed-sft-vs-baseline.md#要約と結論) · [`run-i3696-m2-mixed-vs-baseline-dbqa-val419`](../../nodes/event_vlm/000047-run-i3696-m2-mixed-vs-baseline-dbqa-val419.md#要約) · [PR #4021のレビュー](https://github.com/Motoki0705/tennis-lab/pull/4021#issuecomment-7592205911) |
+| #3696 A1のみ→混合SFT、M2非思考 | epoch-03同士でA1全体の大分類精度82.60→83.58%、詳細macro-F1 36.94→39.47%。DB QAの打球→着弾MAE 0.896→0.037秒。`upstream_pred` 詳細68.04→63.92%。6 checkpoint の A1 Pass@16 は混合epoch-01が詳細86.15%・大分類95.34%で最高 | 更新数630→948、単一seed。QA混合だけの効果は未分離。テキストのみ・フレーム順入替の比較なし | [`group-i3696-m2-mixed-sft-vs-baseline`](../../nodes/event_vlm/000048-group-i3696-m2-mixed-sft-vs-baseline.md#要約と結論) · [`run-i3696-m2-mixed-vs-baseline-dbqa-val419`](../../nodes/event_vlm/000047-run-i3696-m2-mixed-vs-baseline-dbqa-val419.md#要約) · [PR #4021のレビュー](https://github.com/Motoki0705/tennis-lab/pull/4021#issuecomment-7592205911) |
 | #4327 RL前の6指標（他の担当の作業中の版） | 固定 A1 64＋DB QA 48問、各N=64、思考あり。**Pass@1 / Pass@64 / Cover@0.50 / 回答entropy / token entropy / 階層報酬zero-var** の順で、未学習M2は **0.38% / 9.82% / 0% / .125 / .382 / 79.13%**、混合ep01は **12.97% / 66.96% / 9.82% / .531 / .427 / 37.39%**、ep02は **23.33% / 74.11% / 19.64% / .632 / .428 / 28.46%**、ep03は **25.96% / 79.46% / 25.00% / .644 / .419 / 25.00%**。同じep03を5120 tokenで測ると **38.67% / 91.96% / 36.61% / .980 / .369 / 13.73%**。entropyはnats | 全1,267問×N=64の6指標は未検証。4モデルの31.46 GPU時間はpilotからの見積もり。旧#4018保存テキストからは token entropy と階層報酬 zero-var を復元できない | [`group-i4370-readiness-pilot`](../../nodes/event_vlm/000059-group-i4370-readiness-pilot.md#固定-pilot-の指標) · [`group-i4452-m2-ep03-rl-pre-5120`](../../nodes/event_vlm/000065-group-i4452-m2-ep03-rl-pre-5120.md#固定-pilot-の出力上限比較) · [`run-i4334-rl-readiness-4018-reanalysis`](../../nodes/event_vlm/000052-run-i4334-rl-readiness-4018-reanalysis.md#保存済み-a1-val) · [PR #4407レビュー](https://github.com/Motoki0705/tennis-lab/pull/4407#issuecomment-7629335778) |
-| #4447 / #4453 思考ありGRPO前後 | 5120 tokenの全val。Greedyで大分類60.17→80.39%、詳細49.02→65.56%、詳細macro-F1 33.68→37.53%、DB QA 29.12→52.98%。N=8で詳細Pass@8 84.19→77.21%、DB QA Pass@8 69.69→81.38%。固定112問pilotの階層報酬zero-varは13.73→52.01% | 別seed・別試合・最終test、6指標からRL改善を予測できるか | [`group-i4453-m2-ep03-rl-post-5120`](../../nodes/event_vlm/000072-group-i4453-m2-ep03-rl-post-5120.md#全件-val-の-rl-前後) · [knowledge summary](../../summary.md#横断的な未解決課題) |
+| #4447 / #4453 思考ありGRPO前後 | 5120 tokenの全val。A1全体のGreedyで大分類60.17→80.39%、詳細macro-F1 33.68→37.53%。固定112問pilotの階層報酬zero-varは13.73→52.01% | 別seed・別試合・最終test、6指標からRL改善を予測できるか | [`group-i4453-m2-ep03-rl-post-5120`](../../nodes/event_vlm/000072-group-i4453-m2-ep03-rl-post-5120.md#全件-val-の-rl-前後) · [knowledge summary](../../summary.md#横断的な未解決課題) |
 
-思考ありGRPOの開始点を比較した[#4018](../../nodes/event_vlm/000051-group-i4018-m2-thinking-grpo-controlled.md)では、混合SFT ep01から始めたRun Aと、SFTなしのRun Bを同一の混合 train 5,047件で各1 epoch学習した。思考 Greedy（上限1024 token）の正答率は、A1詳細で54.53%対25.25%、DB QAで47.73%対30.79%と、いずれもRun Aが上回った。
+思考ありGRPOの開始点を比較した[#4018](../../nodes/event_vlm/000051-group-i4018-m2-thinking-grpo-controlled.md)では、混合SFT ep01から始めたRun Aと、SFTなしのRun Bを同一の混合 train 5,047件で各1 epoch学習した。思考 Greedy（上限1024 token）の正答率は、A1全体の詳細で54.53%対25.25%、DB QAで47.73%対30.79%と、いずれもRun Aが上回った。
 
 Event VLMの分類実装は、確定参照に対する大分類・詳細分類の精度、支持クラスのmacro-F1、全候補の状態混同行列を出す。形式違反・ラベル違反・棄却を記録する。DB QAは型付き正答率、数値絶対誤差、問種・採用根拠・回答区分別の集計を出す。混合SFTの87.88%という着弾正答率は、固定v2 valで全問 `in` と答えた場合の27/33＝81.82%と併記できる。 [分類の採点仕様](../../../src/tasks/event_vlm/evaluation/README.md#saved-output-and-scoring) · [DB QA採点](../../../src/tasks/event_vlm/db_qa/scoring.py#L90) · [問種別の測定記録](../../nodes/event_vlm/000047-run-i3696-m2-mixed-vs-baseline-dbqa-val419.md#12-質問タイプ別の結果)
 
