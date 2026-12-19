@@ -59,8 +59,7 @@ Claude・Codexなど、このrepoで働くAIエージェントの運用ルール
 | [ops/worktree_cleanup/](ops/worktree_cleanup/README.md) | `.claude/worktrees/` の登録worktreeを作成から336時間で強制削除し、管理jobの停止と状態を照合する |
 | [ops/issues/](ops/issues/README.md) | 親子issueの書式の正本、生成・整合検査の共通APIと読み取りCLI |
 | [ops/issue_supplement/](ops/issue_supplement/README.md) | 作成直後の親issueにGeminiで背景を補足するworkflow。不変条件・独立した意味検査・照合付きの書き込みを行う |
-| [ops/lead/](ops/lead/README.md) | リードのCLI（`tl lead`）。担当、Codexワーカーの起動と結果の受け取り、統合したPRのレビュー、今の事実から計算するマージ条件。進行状態を保存しない |
-| [ops/lead/](ops/lead/README.md) | 新規Issueの担当・委任・統合版のレビューとマージ、旧方式の段階撤去 |
+| [ops/lead/](ops/lead/README.md) | リードのCLI（`tl lead`）。新規Issueの担当、ワーカーの起動と結果の受け取り、統合版のレビューとマージ条件、旧方式の段階撤去 |
 | [ops/parent/](ops/parent/README.md) | 親セッションの担当、実行根拠、委任、受入を保存するCLI。ワーカーの報告契約は [共通のワーカー指示](ops/parent/worker_prompt.md) |
 | [ops/worker_status/](ops/worker_status/README.md) | 親registry・共通ランナー記録から子の実行状況・根拠・鮮度・秘匿済み要約を返す読み取り専用Python API/JSON CLI。GitHub取得は明示指定時のみ |
 | [ops/worker_logs/](ops/worker_logs/README.md) | workerの具体指示・最終報告・来歴を無害化し、委任の節目にログ専用PRへまとめて追記する。公開検査・追加専用merge・CI除外の限定例外と復旧の正本 |
