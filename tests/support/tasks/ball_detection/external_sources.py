@@ -4,7 +4,8 @@ Every video frame is a uniform gray of ``frame_value(index)``, so a stored JPEG
 identifies the source frame it was decoded from. Each release has a ball on the
 last pixel centre of a train clip (``EDGES``), and the writers take the native
 frame size so the same releases can be stored downscaled. TTHQ, Ball-YOLO and
-LATTE-MV also state frames that no clip holds (``OUTSIDE``).
+LATTE-MV also state frames that no clip holds (``OUTSIDE``); ``RECORDS`` lists
+every record each release states.
 """
 
 from __future__ import annotations
@@ -283,6 +284,55 @@ OUTSIDE = {
     "tthq": {"videos/01_abcdefghijk.mp4": [24, 36]},
     "ball_yolo": {"tennis/Videos/rally_(2).mp4": [5], "tennis/Videos/rally_(3).mp4": [2]},
     "latte_mv": {"release_data/match2/match2_6/match2_6.mp4": [0, 1]},
+}
+# Every record of each release at ``SIZE``, by video and decoded frame: TTA (visibility,
+# x, y), TTHQ (ball flag, x, y, event names), Ball-YOLO (label number, boxes) and
+# LATTE-MV (visibility, x, y). A dataset holds each in a clip row or ``outside_clips``;
+# what else the releases hold is excluded: TTA's unannotated video, TTHQ's table-only
+# ``204`` and Ball-YOLO's dropped label 9.
+RECORDS: dict[str, dict[tuple[str, int], tuple[object, ...]]] = {
+    "tta": {
+        ("videos/train_a.MP4", 1): ("V1", 10.0, 12.0),
+        ("videos/train_a.MP4", 2): ("V2", 63.0, 13.0),
+        ("videos/train_a.MP4", 3): ("V3", 12.0, 14.0),
+        ("videos/train_a.MP4", 4): ("V0", 0.0, 0.0),
+        ("videos/train b.mp4", 0): ("V1", 5.0, 5.0),
+        ("videos/test_a.mp4", 5): ("V1", 20.0, 20.0),
+    },
+    # Cut frame ``c`` is decoded frame ``10 + c``.
+    "tthq": {
+        ("videos/01_abcdefghijk.mp4", 12): (2, 63.0, 12.0, ()),
+        ("videos/01_abcdefghijk.mp4", 13): (1, 20.0, 14.0, ("Hit",)),
+        ("videos/01_abcdefghijk.mp4", 14): (0, None, None, ()),
+        ("videos/01_abcdefghijk.mp4", 15): (None, None, None, ("Frontspin",)),
+        ("videos/01_abcdefghijk.mp4", 24): (None, None, None, ("End",)),
+        ("videos/01_abcdefghijk.mp4", 30): (2, 30.0, 16.0, ("Bounce",)),
+        ("videos/01_abcdefghijk.mp4", 36): (0, None, None, ()),
+    },
+    # Parts of ``rally`` start at video frames 0, 6 and 12; labels 1 and 2 are shifted by +1.
+    "ball_yolo": {
+        ("tennis/Videos/rally_(1).mp4", 2): (1, 1),
+        ("tennis/Videos/rally_(1).mp4", 3): (2, 1),
+        ("tennis/Videos/rally_(2).mp4", 1): (7, 1),
+        ("tennis/Videos/rally_(2).mp4", 2): (8, 2),
+        ("tennis/Videos/rally_(2).mp4", 5): (11, 2),
+        ("tennis/Videos/rally_(3).mp4", 2): (14, 2),
+        ("tableTennis/Videos/set/serve.avi", 2): (2, 1),
+    },
+    "latte_mv": {
+        **{
+            ("release_data/match1/match1_3/match1_3.mp4", i): row
+            for i, row in enumerate([(1, 10, 20), (1, 63, 21), (1, 12, 22)])
+        },
+        **{
+            ("release_data/match2/match2_5/match2_5.mp4", i): row
+            for i, row in enumerate([(1, 10, 20), (0, 0, 0), (1, 12, 22), (1, 13, 23)])
+        },
+        **{
+            ("release_data/match2/match2_6/match2_6.mp4", i): row
+            for i, row in enumerate([(0, 0, 0), (0, 0, 0), (0, 0, 0), (0, 0, 0), (1, 14, 24)])
+        },
+    },
 }
 # Train clip and frame of each release's ball on the last pixel centre (x = W - 1).
 EDGES = {

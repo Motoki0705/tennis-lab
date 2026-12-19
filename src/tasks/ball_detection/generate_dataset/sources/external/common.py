@@ -12,8 +12,12 @@ states (several boxes, an event, no ball) further away is kept in
 release record ends up in a clip or there.
 
 Provenance: an annotation file is read once and both parsed and hashed from
-those bytes (``read_release``); a video's file version (``file_version``) is
-taken before it is probed and must be unchanged once its clips are encoded.
+those bytes (``read_release``); the file version (``file_version``) of every
+probed video, whether or not it yields a clip, is taken before it is probed and
+must be unchanged once all clips are encoded (``Release.probed``).
+
+``unread`` release entries are never read: those inside a read directory must be
+exactly the entries the source skipped while listing it (``check_skipped``).
 
 Images: decoded RGB, downscaled with ``INTER_AREA`` to ``max_height`` when
 taller (the width must stay an integer), and stored as JPEG Q90.
@@ -23,13 +27,13 @@ from __future__ import annotations
 
 import hashlib
 import re
-from collections.abc import Collection, Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterator, Mapping, Sequence, Set
 from concurrent.futures import Future, ProcessPoolExecutor, ThreadPoolExecutor
 from dataclasses import dataclass
 from fractions import Fraction
 from multiprocessing import get_context
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 import cv2
 import numpy as np
@@ -176,12 +180,15 @@ def table(
     return rows
 
 
-def check_tree(root: Path, read: Collection[str], unread: Mapping[str, str], absent: Collection[str] = ()) -> None:
+def check_tree(
+    root: Path, read: Collection[str], unread: Mapping[str, str], absent: Collection[str] = ()
+) -> frozenset[str]:
     """Every entry below ``root`` is accounted for: a ``read`` path (the source checks
     what it holds), a directory on the way to one, or an ``unread`` path (with its
     reason); ``absent`` release paths were not fetched. Paths are relative POSIX.
 
-    ``unread`` paths inside a read directory are left to the source that lists it.
+    Returns the ``unread`` paths inside a read directory: the source lists that
+    directory and must skip exactly these (``check_skipped``).
     """
     outside = {path for path in unread if not any(path.startswith(f"{parent}/") for parent in read)}
     covered = set(read) | outside
@@ -203,6 +210,18 @@ def check_tree(root: Path, read: Collection[str], unread: Mapping[str, str], abs
     if unconfigured or missing or fetched:
         raise ValueError(
             f"{root}: unconfigured {sorted(unconfigured)}, missing {missing}, present but not fetched {fetched}"
+        )
+    return frozenset(unread.keys() - outside)
+
+
+def check_skipped(root: Path, nested: Set[str], skipped: Set[str]) -> None:
+    """The ``unread`` paths inside read directories (``check_tree``) are the entries
+    the source skipped while listing them: an unread path it reads anyway would be
+    recorded as excluded and still be read."""
+    if nested != skipped:
+        raise ValueError(
+            f"{root}: unread entries read anyway {sorted(nested - skipped)}, skipped without an unread reason "
+            f"{sorted(skipped - nested)}"
         )
 
 
@@ -239,8 +258,6 @@ class VideoLabels:
     """What a release states about one video, by decoded frame index."""
 
     path: Path
-    # ``file_version`` taken before the video was probed and hashed.
-    media_version: FileVersion
     timeline: Timeline
     clip_prefix: str
     split: Split
@@ -259,7 +276,20 @@ def media_versions(paths: Sequence[Path]) -> dict[Path, FileVersion]:
     return {path: file_version(path) for path in paths}
 
 
+class Release(NamedTuple):
+    """What a source read from its release."""
+
+    videos: list[VideoLabels]
+    # Release items that yield no clip, with the reason.
+    excluded: dict[str, str]
+    # Every probed video (its length or size shaped the result, clip or not) and its
+    # file version before probing; each must be unchanged once all clips are encoded.
+    probed: Mapping[Path, FileVersion]
+
+
 _OUTSIDE = TypeAdapter(OutsideRecord)
+# Clip header fields an outside record repeats, so its rows are checked as clip rows are.
+_OUTSIDE_HEADER = {"ball_yolo": ("recording_id", "part_frame_offset", "label_shifts", "dropped_labels")}
 
 
 def video_stretches(video: VideoLabels, segments: Segments) -> list[Stretch]:
@@ -283,7 +313,8 @@ def outside_clips(video: VideoLabels, cut: Sequence[Stretch]) -> OutsideRecord |
     ]
     if not rows:
         return None
-    header = {key: video.header[key] for key in ("dataset", "source_video", "part_frame_offset") if key in video.header}
+    keys = ("dataset", "source_video", *_OUTSIDE_HEADER.get(video.header["dataset"], ()))
+    header = {key: video.header[key] for key in keys}
     outside: OutsideRecord = _OUTSIDE.validate_python(
         {**header, "native_size": (video.timeline.width, video.timeline.height), "rows": tuple(rows)}
     )
@@ -353,11 +384,15 @@ def write_videos(
     writer: DatasetWriter,
     plans: Sequence[tuple[VideoLabels, Sequence[Stretch]]],
     output: Output,
+    probed: Mapping[Path, FileVersion],
     *,
     label: str,
 ) -> list[tuple[ExternalClip, Split]]:
     """Encode every stretch of every video in parallel; records keep video and stretch order.
-    Each video must still be the file that was probed and hashed once all are encoded."""
+    Every probed video must still be the file that was probed once all are encoded."""
+    unprobed = [str(video.path) for video, _ in plans if video.path not in probed]
+    if unprobed:
+        raise ValueError(f"{label}: videos without a version taken before probing: {unprobed[:5]}")
     cv2.setNumThreads(1)
     jobs: list[tuple[VideoLabels, Stretch]] = [(video, stretch) for video, cut in plans for stretch in cut]
     records: list[tuple[ExternalClip, Split]] = []
@@ -375,7 +410,7 @@ def write_videos(
             # Fail now instead of encoding the remaining clips of a doomed stage.
             pool.shutdown(wait=True, cancel_futures=True)
             raise
-    changed = [str(video.path) for video, _ in plans if file_version(video.path) != video.media_version]
+    changed = [str(path) for path, version in sorted(probed.items()) if file_version(path) != version]
     if changed:
         raise ValueError(f"{label}: videos changed while the dataset was built: {changed[:5]} ({len(changed)})")
     return records

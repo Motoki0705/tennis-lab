@@ -34,8 +34,10 @@ from src.tasks.ball_detection.data.datasets.integrity import parse_json
 
 from .common import (
     Output,
+    Release,
     VideoLabels,
     bytes_sha256,
+    check_skipped,
     check_tree,
     json_integer,
     media_versions,
@@ -110,9 +112,10 @@ def _fields(entry: dict[str, Any], path: Path, stem: str) -> dict[int, dict[str,
     return fields
 
 
-def tta_videos(config: Tta, root: Path) -> tuple[list[VideoLabels], dict[str, str]]:
+def tta_videos(config: Tta, root: Path) -> Release:
     """Every annotated video, and the release videos no JSON annotates (excluded)."""
-    check_tree(root, (*RELEASES, "videos"), config.unread)
+    # Every file of videos/ is read or excluded, so no unread entry may lie inside it.
+    check_skipped(root, check_tree(root, (*RELEASES, "videos"), config.unread), frozenset())
     releases = {name: read_release(root / name) for name in RELEASES}
     hashes = {name: bytes_sha256(data) for name, data in releases.items()}
     train = _entries(releases["train.json"], root / "train.json")
@@ -155,7 +158,6 @@ def tta_videos(config: Tta, root: Path) -> tuple[list[VideoLabels], dict[str, st
         videos.append(
             VideoLabels(
                 path=path,
-                media_version=versions[path],
                 timeline=timeline,
                 clip_prefix=f"tta/{ids[stem]}",
                 split=splits[stem],
@@ -174,5 +176,6 @@ def tta_videos(config: Tta, root: Path) -> tuple[list[VideoLabels], dict[str, st
                 },
             )
         )
-    return videos, {f"videos/{present[stem].name}": "no release JSON annotates it" for stem in unannotated}
+    excluded = {f"videos/{present[stem].name}": "no release JSON annotates it" for stem in unannotated}
+    return Release(videos, excluded, versions)
 

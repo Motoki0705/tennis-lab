@@ -28,7 +28,9 @@ No source states a reviewed empty frame, so a frame without a ball is never a
 negative. Ball-YOLO and LATTE-MV do not state occlusion (``occluded=None``).
 
 Release rows on frames that no clip holds stay in ``source.json``
-(``outside_clips``) and are checked like clip rows (``check_outside``).
+(``outside_clips``) and are checked like clip rows (``check_outside``): the
+values, and for Ball-YOLO each label number against its frame under the video's
+corrections, which every clip and outside record of one video must agree on.
 """
 
 from __future__ import annotations
@@ -50,6 +52,7 @@ from src.tasks.ball_detection.data.datasets.contracts import (
     LabelShift,
     LatteMvClip,
     LatteMvFrame,
+    OutsideRecord,
     PointKind,
     Size,
     TtaClip,
@@ -160,18 +163,60 @@ def check_outside(source: ExternalSource, clips: Sequence[ExternalClip]) -> None
     """Outside rows read as clip rows do, on frames that no clip of their video holds."""
     held: dict[str, set[int]] = defaultdict(set)
     headers: dict[str, set[tuple[object, ...]]] = defaultdict(set)
+    corrections: dict[str, set[tuple[object, ...]]] = defaultdict(set)
     for clip in clips:
         held[clip.source_video].update(range(clip.source_frame_start, clip.source_frame_start + clip.frame_count))
-        offset = clip.part_frame_offset if isinstance(clip, BallYoloClip) else None
-        headers[clip.source_video].add((clip.native_size, offset))
+        headers[clip.source_video].add(_video_facts(clip))
+        if isinstance(clip, BallYoloClip):
+            corrections[clip.recording_id].add((clip.label_shifts, clip.dropped_labels))
     for outside in source.outside_clips:
-        offset = outside.part_frame_offset if isinstance(outside, BallYoloOutside) else None
-        if headers[outside.source_video] - {(outside.native_size, offset)}:
-            raise ValueError(f"{outside.source_video}: outside rows disagree with its clips on size or offset")
+        if headers[outside.source_video] - {_video_facts(outside)}:
+            raise ValueError(f"{outside.source_video}: outside rows disagree with its clips on size, offset or corrections")
+        if isinstance(outside, BallYoloOutside):
+            corrections[outside.recording_id].add((outside.label_shifts, outside.dropped_labels))
         for row in outside.rows:
             if row.frame_index in held[outside.source_video]:
                 raise ValueError(f"{outside.source_video}: outside row on frame {row.frame_index} of a clip")
             _check_values(row, outside.native_size)
+            if isinstance(outside, BallYoloOutside):
+                assert isinstance(row, BallYoloFrame)
+                _check_label_frame(
+                    f"{outside.source_video} outside frame {row.frame_index}",
+                    row,
+                    outside.part_frame_offset + row.frame_index,
+                    outside.label_shifts,
+                    outside.dropped_labels,
+                )
+    differing = sorted(recording for recording, recorded in corrections.items() if len(recorded) > 1)
+    if differing:
+        raise ValueError(f"Ball-YOLO {differing}: clips and outside rows of one video record different corrections")
+
+
+def _video_facts(record: ExternalClip | OutsideRecord) -> tuple[object, ...]:
+    """What every clip and outside record of one source video must state alike."""
+    if isinstance(record, BallYoloClip | BallYoloOutside):
+        return (
+            record.native_size,
+            record.recording_id,
+            record.part_frame_offset,
+            record.label_shifts,
+            record.dropped_labels,
+        )
+    return (record.native_size,)
+
+
+def _check_label_frame(
+    where: str,
+    row: BallYoloFrame,
+    frame: int,
+    shifts: tuple[LabelShift, ...],
+    dropped: tuple[tuple[int, int], ...],
+) -> None:
+    """A Ball-YOLO row shows the label that lands on its frame of the whole video."""
+    if row.label_index is not None and frame != corrected_frame(row.label_index, shifts, dropped):
+        raise ValueError(
+            f"{where}: label {row.label_index} does not belong to this frame after the recorded corrections"
+        )
 
 
 def _check_values(row: ExternalFrame, native_size: Size) -> None:
@@ -232,11 +277,10 @@ def check_external_clip(clip: ExternalClip, rows: tuple[ExternalFrameRecord, ...
     if isinstance(clip, BallYoloClip):
         for row in rows:
             assert isinstance(row, BallYoloFrame)
-            frame = clip.part_frame_offset + clip.source_frame_start + row.frame_index
-            if row.label_index is not None and frame != corrected_frame(
-                row.label_index, clip.label_shifts, clip.dropped_labels
-            ):
-                raise ValueError(
-                    f"{clip.clip_id} frame {row.frame_index}: label {row.label_index} "
-                    "does not belong to this frame after the recorded corrections"
-                )
+            _check_label_frame(
+                f"{clip.clip_id} frame {row.frame_index}",
+                row,
+                clip.part_frame_offset + clip.source_frame_start + row.frame_index,
+                clip.label_shifts,
+                clip.dropped_labels,
+            )

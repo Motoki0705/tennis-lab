@@ -5,6 +5,9 @@
 [dataset](../datasets/README.md) を作ります。出力は元の dataset と重ならない未作成の絶対パスを指定します。
 選択した clip は元の順序と split を保ち、Meiji では同期する全 camera を一緒に選びます。
 `clip_ids` の省略で全件を配布します。戻り値は配布内容の SHA-256 digest です。
+外部4件では、出自の文書 `source.json` を選択にかかわらずそのまま複製します。そのため一部だけを配布しても、
+選ばなかった clip・split の動画の `outside_clips`（clip の外の原本の行）と `excluded` が含まれます。
+選択外の注釈を渡せない用途では、外部4件を一部だけ配布しないでください。
 
 ```python
 from pathlib import Path

@@ -43,7 +43,10 @@ JPEG Q90 で保存します。`xy_native` は元画素の番号（画素 `i` の
 区間から `segment_context` より離れた frame の記録（box が複数ある Ball-YOLO のラベル、TTHQ のイベントや球のない行、
 LATTE-MV の未検出の行、単一球のない Ball-YOLO の part の全ラベル）は、clip の行と同じ型で `source.json` の
 `outside_clips` に動画ごとに残します。`frame_index` は元動画の復号順の番号、`pts` は元動画の時刻、`is_target` は
-false です。読込では clip の行と同じ検査を行い、どの clip の範囲にもないことを確かめます。原本の記録は、clip の行、
+false です。読込では clip の行と同じ検査を行い、どの clip の範囲にもないことを確かめます。Ball-YOLO の記録は
+recording ID、part の offset、動画の補正（`label_shifts`・`dropped_labels`）も持ち、ラベル番号が補正後の frame に
+合うことを clip の外でも確かめます。同じ動画の clip と記録は、寸法・offset・補正が一致しなければなりません。
+補正後のラベルが1つもない Ball-YOLO の part は `excluded` に理由とともに入ります。原本の記録は、clip の行、
 `outside_clips`、`excluded` のどれかに必ず入ります。
 
 | 出自 | 球の記録 | 記録しない値 |

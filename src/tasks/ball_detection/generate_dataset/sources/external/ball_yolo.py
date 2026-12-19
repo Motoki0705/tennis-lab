@@ -9,7 +9,9 @@ Each configured subset has ``<videos>/<name>.mp4|.avi`` and
 a misspelled release folder, its ``label_aliases`` key; a folder and an alias
 naming one video stop the build. Every entry of ``root`` is a subset directory,
 on the way to one, or listed in ``unread`` (with its reason); the
-``excluded_folders`` were not fetched. File names must match whole, and an index
+``excluded_folders`` were not fetched. An ``unread`` entry inside a subset
+directory must be one of its direct entries, which the listing skips; any other
+(a label file, say) stops the build instead of being read. File names must match whole, and an index
 or part written with a leading zero (``rally_07.txt`` beside ``rally_7.txt``)
 stops the build. A video too large for the release is split into
 ``<name>_(1).mp4``, ``<name>_(2).mp4``, ... whose frames continue one
@@ -20,8 +22,10 @@ line, single spaces, numbers like ``0.5``, centres in ``[0, 1]``, sizes in
 its frame; frames without a file have none (the release labels some videos on
 every other frame). Clips are cut around single-box frames; a label file
 further away (several boxes) stays in ``source.json`` (``outside_clips``), also
-for a part without any single-box label. Each label file is read once, and the
-folder hash comes from the bytes that were parsed.
+for a part without any single-box label, with the video's corrections. A part
+that no label falls on after the corrections is excluded with that reason; its
+length still places the later parts, so every part counts as probed. Each label
+file is read once, and the folder hash comes from the bytes that were parsed.
 
 Corrections. Some labels do not sit on the released video's frame of the same
 index (measured per label, then checked by eye). ``label_shifts`` moves the
@@ -38,6 +42,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+from collections.abc import Set
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -54,7 +59,9 @@ from src.tasks.base.annotation.contracts import Document
 
 from .common import (
     Output,
+    Release,
     VideoLabels,
+    check_skipped,
     check_tree,
     decimal,
     decimal_fraction,
@@ -97,12 +104,17 @@ class _Video:
         self.subset, self.sport, self.name, self.parts, self.labels = subset, sport, name, parts, labels
 
 
-def _videos(root: Path, name: str, subset: Subset, aliases: dict[str, str], unread: set[str]) -> list[_Video]:
-    """Videos and label folders of one subset; ``unread`` entries (root-relative) are skipped."""
+def _videos(
+    root: Path, name: str, subset: Subset, aliases: dict[str, str], unread: Set[str]
+) -> tuple[list[_Video], set[str]]:
+    """Videos and label folders of one subset, and the ``unread`` entries
+    (root-relative) skipped while listing its two directories."""
     videos_dir, labels_dir = root / subset.videos, root / subset.labels
     parts: dict[str, list[tuple[int, Path]]] = {}
+    skipped: set[str] = set()
     for path in sorted(videos_dir.iterdir()):
         if path.relative_to(root).as_posix() in unread:
+            skipped.add(path.relative_to(root).as_posix())
             continue
         if path.suffix.lower() not in VIDEO_SUFFIXES or not path.is_file():
             raise ValueError(f"Unexpected entry among Ball-YOLO videos: {path}")
@@ -112,6 +124,7 @@ def _videos(root: Path, name: str, subset: Subset, aliases: dict[str, str], unre
     labels: dict[str, Path] = {}
     for path in sorted(labels_dir.iterdir()):
         if path.relative_to(root).as_posix() in unread:
+            skipped.add(path.relative_to(root).as_posix())
             continue
         if not path.is_dir():
             raise ValueError(f"Unexpected entry among Ball-YOLO labels: {path}")
@@ -130,7 +143,7 @@ def _videos(root: Path, name: str, subset: Subset, aliases: dict[str, str], unre
         if numbers != [0] and numbers != list(range(1, len(numbers) + 1)):
             raise ValueError(f"Ball-YOLO {video}: parts must be (1)..(n) without gaps, got {numbers}")
         result.append(_Video(name, subset.sport, video, tuple(p for _, p in sorted(numbered)), labels[video]))
-    return result
+    return result, skipped
 
 
 def read_boxes(data: bytes, path: Path) -> list[dict[str, Any]]:
@@ -193,17 +206,21 @@ def correct_labels(
     return placed
 
 
-def ball_yolo_videos(config: BallYolo, root: Path) -> tuple[list[VideoLabels], dict[str, str]]:
-    """Every part of every kept video that has a label, and the excluded videos'
-    files and label folders and the folders not fetched (excluded).
+def ball_yolo_videos(config: BallYolo, root: Path) -> Release:
+    """Every part of every kept video that has a label; the excluded videos' files
+    and label folders, the parts no label falls on and the folders not fetched
+    (excluded).
 
     A label folder has no single file: its hash covers the file names and contents."""
     subset_dirs = [path for subset in config.subsets.values() for path in (subset.videos, subset.labels)]
-    check_tree(root, subset_dirs, config.unread, config.excluded_folders)
-    unread = set(config.unread)
-    videos = [
-        v for name, subset in config.subsets.items() for v in _videos(root, name, subset, config.label_aliases, unread)
-    ]
+    nested = check_tree(root, subset_dirs, config.unread, config.excluded_folders)
+    videos: list[_Video] = []
+    skipped: set[str] = set()
+    for name, subset in config.subsets.items():
+        listed, passed = _videos(root, name, subset, config.label_aliases, nested)
+        videos += listed
+        skipped |= passed
+    check_skipped(root, nested, skipped)
     unused = config.label_aliases.keys() - {video.labels.name for video in videos}
     names = [video.name for video in videos]
     corrected = config.label_shifts.keys() | config.dropped_labels.keys()
@@ -227,6 +244,7 @@ def ball_yolo_videos(config: BallYolo, root: Path) -> tuple[list[VideoLabels], d
     versions = media_versions(parts)
     timelines = probe_all(parts, config.workers)
     result: list[VideoLabels] = []
+    unlabelled: dict[str, str] = {}
     for video in videos:
         first = timelines[video.parts[0]]
         if any((timelines[p].width, timelines[p].height) != (first.width, first.height) for p in video.parts):
@@ -253,7 +271,6 @@ def ball_yolo_videos(config: BallYolo, root: Path) -> tuple[list[VideoLabels], d
                 result.append(
                     VideoLabels(
                         path=part,
-                        media_version=versions[part],
                         timeline=timeline,
                         clip_prefix=prefix if len(video.parts) == 1 else f"{prefix}/part{number}",
                         split=split_of[video.name],
@@ -276,7 +293,12 @@ def ball_yolo_videos(config: BallYolo, root: Path) -> tuple[list[VideoLabels], d
                         },
                     )
                 )
+            else:
+                # Probed all the same: its length places the later parts.
+                unlabelled[part.relative_to(root).as_posix()] = (
+                    f"no label of {video.name} falls on this part after the corrections"
+                )
             offset += len(timeline.pts)
         if not kept:
             raise ValueError(f"Ball-YOLO {video.name}: no single-ball label")
-    return result, {**config.excluded_folders, **excluded}
+    return Release(result, {**config.excluded_folders, **excluded, **unlabelled}, versions)

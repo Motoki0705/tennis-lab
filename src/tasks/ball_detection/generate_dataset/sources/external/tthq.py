@@ -38,12 +38,13 @@ from src.tasks.ball_detection.data.datasets.external import (
 )
 from src.tasks.base.annotation.contracts import Document, PositiveInt
 from src.tasks.base.annotation.media import Timeline
-from src.utils.data.verification import FileVersion
 
 from .common import (
     Output,
+    Release,
     VideoLabels,
     bytes_sha256,
+    check_skipped,
     check_tree,
     decimal,
     decimal_fraction,
@@ -92,7 +93,6 @@ def _video(
     name: str,
     video: TthqVideo,
     path: Path,
-    media_version: FileVersion,
     timeline: Timeline,
     split: Split,
 ) -> VideoLabels:
@@ -156,7 +156,6 @@ def _video(
         }
     return VideoLabels(
         path=path,
-        media_version=media_version,
         timeline=timeline,
         clip_prefix=f"tthq/{name}",
         split=split,
@@ -179,10 +178,11 @@ def _video(
     )
 
 
-def tthq_videos(config: Tthq, root: Path) -> tuple[list[VideoLabels], dict[str, str]]:
+def tthq_videos(config: Tthq, root: Path) -> Release:
     """Every configured video, and the two CSVs of each excluded name (excluded);
     every annotation file must be configured or excluded."""
-    check_tree(root, ("annotations", "videos"), config.unread)
+    # Both directories are read whole, so no unread entry may lie inside them.
+    check_skipped(root, check_tree(root, ("annotations", "videos"), config.unread), frozenset())
     configured = set(config.videos)
     if configured & config.excluded.keys():
         raise ValueError(f"TTHQ videos both used and excluded: {sorted(configured & config.excluded.keys())}")
@@ -210,7 +210,7 @@ def tthq_videos(config: Tthq, root: Path) -> tuple[list[VideoLabels], dict[str, 
     versions = media_versions(paths)
     timelines = probe_all(paths, config.workers)
     videos = [
-        _video(root, name, config.videos[name], path, versions[path], timelines[path], split_of[name])
+        _video(root, name, config.videos[name], path, timelines[path], split_of[name])
         for name, path in zip(names, paths, strict=True)
     ]
     excluded = {
@@ -218,4 +218,4 @@ def tthq_videos(config: Tthq, root: Path) -> tuple[list[VideoLabels], dict[str, 
         for name, reason in config.excluded.items()
         for kind in ("keypoints", "events")
     }
-    return videos, excluded
+    return Release(videos, excluded, versions)

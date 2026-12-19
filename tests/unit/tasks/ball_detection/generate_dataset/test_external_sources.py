@@ -16,15 +16,17 @@ from src.tasks.ball_detection.data.datasets.contracts import (
     BallYoloFrame,
     BallYoloOutside,
     ExternalClip,
+    ExternalFrame,
     ExternalSource,
     LatteMvFrame,
+    TtaFrame,
     TthqFrame,
     resize_by_endpoints,
 )
 from src.tasks.ball_detection.data.datasets.external import check_outside
 from src.tasks.ball_detection.data.datasets.reader import BallDataset, CameraClip
 from src.tasks.ball_detection.data.datasets.rows import check_frames
-from src.tasks.ball_detection.generate_dataset.sources.external import tta
+from src.tasks.ball_detection.generate_dataset.sources.external import ball_yolo, tta
 from src.tasks.ball_detection.generate_dataset.sources.external.ball_yolo import (
     _Video,
     read_boxes,
@@ -45,6 +47,7 @@ from src.tasks.ball_detection.generate_dataset.sources.external.latte_mv import 
 from src.tasks.ball_detection.generate_dataset.sources.external.tta import _entries
 from tests.support.tasks.ball_detection.external_sources import (
     OUTSIDE,
+    RECORDS,
     SIZE,
     build_external,
     crlf,
@@ -235,15 +238,43 @@ def test_latte_mv_pseudo_labels_keep_every_frame(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("name", ["tta", "tthq", "ball_yolo", "latte_mv"])
-def test_every_stated_frame_is_in_a_clip_or_outside_them(tmp_path: Path, name: str) -> None:
+def test_every_release_record_is_in_a_clip_or_outside_them(tmp_path: Path, name: str) -> None:
     dataset = build_external(tmp_path, name)
     assert dataset.source is not None
     outside = {record.source_video: [row.frame_index for row in record.rows] for record in dataset.source.outside_clips}
     assert outside == OUTSIDE[name]
+    # Each release record exactly once, with its values: a clip row turned empty is missed.
+    found: dict[tuple[str, int], tuple[object, ...]] = {}
     for clip in dataset.clips:
         assert isinstance(clip, ExternalClip)
         held = range(clip.source_frame_start, clip.source_frame_start + clip.frame_count)
         assert not set(held) & set(outside.get(clip.source_video, []))
+        for row in dataset.read_clip(clip.clip_id).rows:
+            assert isinstance(row, ExternalFrame)
+            if (value := _record(row)) is not None:
+                key = (clip.source_video, clip.source_frame_start + row.frame_index)
+                assert key not in found
+                found[key] = value
+    for record in dataset.source.outside_clips:
+        for row in record.rows:
+            value = _record(row)
+            assert value is not None and (record.source_video, row.frame_index) not in found
+            found[record.source_video, row.frame_index] = value
+    assert found == RECORDS[name]
+
+
+def _record(row: ExternalFrame) -> tuple[object, ...] | None:
+    """The release values a row states (``RECORDS``), or ``None`` for a frame it does not."""
+    if isinstance(row, TtaFrame):
+        return None if row.visibility is None else (row.visibility, row.raw_x, row.raw_y)
+    if isinstance(row, TthqFrame):
+        if row.ball_flag is None and not row.source_events:
+            return None
+        return (row.ball_flag, row.raw_x, row.raw_y, row.source_events)
+    if isinstance(row, BallYoloFrame):
+        return None if row.label_index is None else (row.label_index, len(row.boxes))
+    assert isinstance(row, LatteMvFrame)
+    return (row.visibility, row.raw_x, row.raw_y)
 
 
 def test_outside_rows_are_checked_like_clip_rows(tmp_path: Path) -> None:
@@ -255,13 +286,22 @@ def test_outside_rows_are_checked_like_clip_rows(tmp_path: Path) -> None:
     row = second.rows[0]
     assert isinstance(row, BallYoloFrame)
     off_grid = row.model_copy(update={"boxes": (row.boxes[0].model_copy(update={"cx": 1.0}), row.boxes[1])})
+    third = next(r for r in source.outside_clips if r.source_video == "tennis/Videos/rally_(3).mp4")
+    assert isinstance(third, BallYoloOutside) and third.label_shifts and third.dropped_labels == ((9, 9),)
+    third_row = third.rows[0]
     for bad, reason in (
         (second.model_copy(update={"rows": (row.model_copy(update={"frame_index": 1}),)}), "of a clip"),
         (second.model_copy(update={"rows": (off_grid,)}), "pixel-centre grid"),
         (second.model_copy(update={"native_size": (32, 24)}), "disagree with its clips"),
         (second.model_copy(update={"part_frame_offset": 0}), "disagree with its clips"),
+        (second.model_copy(update={"label_shifts": ()}), "disagree with its clips"),
+        # Label 12 lands on frame 12, not on frame 5 of part 2 (frame 11).
+        (second.model_copy(update={"rows": (row.model_copy(update={"label_index": 12}),)}), "does not belong"),
+        # Part 3 has no clip: its own corrections place label 14, and must be the video's.
+        (third.model_copy(update={"rows": (third_row.model_copy(update={"label_index": 15}),)}), "does not belong"),
+        (third.model_copy(update={"dropped_labels": ((9, 10),)}), "record different corrections"),
     ):
-        changed = tuple(bad if r is second else r for r in source.outside_clips)
+        changed = tuple(bad if r.source_video == bad.source_video else r for r in source.outside_clips)
         with pytest.raises(ValueError, match=reason):
             check_outside(source.model_copy(update={"outside_clips": changed}), clips)
     document = source.model_dump(mode="json")
@@ -286,6 +326,44 @@ def test_release_files_are_hashed_from_the_bytes_parsed(tmp_path: Path, monkeypa
     clip = dataset.read_clip("tta/train_a/000000-000007")
     assert clip.metadata.annotation_sha256 == hashlib.sha256(original).hexdigest()  # type: ignore[union-attr]
     assert clip[1].balls[0].xy_native == (10.0, 12.0)
+
+
+def _empty_middle_part(tmp_path: Path) -> Path:
+    """``rally`` without labels 7, 8 and 11: its part 2 holds no label, part 3 still label 14."""
+    release, _ = write_release(tmp_path, "ball_yolo")
+    for index in (7, 8, 11):
+        (release / f"tennis/Labels/rally/rally_{index}.txt").unlink()
+    return release
+
+
+def test_a_part_without_labels_is_excluded_and_still_places_the_next(tmp_path: Path) -> None:
+    _empty_middle_part(tmp_path)
+    dataset = build_external(tmp_path, "ball_yolo")
+    assert dataset.source is not None
+    assert dataset.source.excluded["tennis/Videos/rally_(2).mp4"] == (
+        "no label of rally falls on this part after the corrections"
+    )
+    third = next(r for r in dataset.source.outside_clips if r.source_video == "tennis/Videos/rally_(3).mp4")
+    assert isinstance(third, BallYoloOutside) and third.part_frame_offset == 12
+    assert [(row.frame_index, row.label_index) for row in third.rows] == [(2, 14)]  # type: ignore[union-attr]
+
+
+def test_a_part_without_labels_changed_during_the_build_never_publishes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    release = _empty_middle_part(tmp_path)
+    probe = ball_yolo.probe_all
+
+    def probe_then_touch(paths: list[Path], workers: int) -> object:
+        # Its length places part 3, yet it yields no clip that would be rechecked.
+        timelines = probe(paths, workers)
+        os.utime(release / "tennis/Videos/rally_(2).mp4", ns=(1, 1))
+        return timelines
+
+    monkeypatch.setattr(ball_yolo, "probe_all", probe_then_touch)
+    with pytest.raises(ValueError, match=r"videos changed while the dataset was built: \[.*rally_\(2\)\.mp4"):
+        build_external(tmp_path, "ball_yolo")
+    assert not (tmp_path / "ball_detection" / "ball_yolo").exists()
 
 
 def test_a_video_changed_during_the_build_never_publishes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -316,7 +394,16 @@ def test_segments_merge_close_labels_and_pad_with_context() -> None:
         stretches([32], 32, segments)
 
 
+def _unread(name: str, path: str) -> dict[str, object]:
+    """The release's ``unread`` with ``path`` (inside a read directory) added."""
+    from tests.support.tasks.ball_detection.external_sources import RELEASES
+
+    return {"unread": {**RELEASES[name][1]()["unread"], path: "listed as unread"}}
+
+
 def _break_tta(root: Path, fault: str) -> dict[str, object]:
+    if fault == "unread annotated video":
+        return _unread("tta", "videos/train_a.MP4")
     if fault == "unconfigured video":
         (root / "videos" / "unlabelled.mp4").rename(root / "videos" / "stray.mp4")
     if fault == "unconfigured release json":
@@ -326,6 +413,8 @@ def _break_tta(root: Path, fault: str) -> dict[str, object]:
 
 
 def _break_tthq(root: Path, fault: str) -> dict[str, object]:
+    if fault == "unread used csv":
+        return _unread("tthq", "annotations/01_cut_keypoints.csv")
     if fault == "unknown event":
         (root / "annotations/01_cut_events.csv").write_bytes(crlf("#1", "frame;event", "3;Smash").encode())
     if fault == "wrong rate":
@@ -347,6 +436,9 @@ def _break_tthq(root: Path, fault: str) -> dict[str, object]:
 
 
 def _break_ball_yolo(root: Path, fault: str) -> dict[str, object]:
+    if fault == "unread label file":
+        # The listing skips direct entries only: this single-box label would still be read.
+        return _unread("ball_yolo", "tennis/Labels/rally/rally_7.txt")
     if fault == "colliding shift":
         # Label 3 would land on frame 3, already taken by shifted label 2.
         (root / "tennis/Labels/rally/rally_3.txt").write_text(yolo_line(5, 5) + "\n")
@@ -368,6 +460,8 @@ def _break_ball_yolo(root: Path, fault: str) -> dict[str, object]:
 
 
 def _break_latte(root: Path, fault: str) -> dict[str, object]:
+    if fault == "unread ball csv":
+        return _unread("latte_mv", "release_data/match1/match1_3/match1_3_ball.csv")
     if fault == "rally without ball":
         csv = root / "release_data/match1/match1_3/match1_3_ball.csv"
         csv.write_text("Frame,Visibility,X,Y\n0,0,0,0\n1,0,0,0\n2,0,0,0\n")
@@ -385,6 +479,7 @@ def _break_latte(root: Path, fault: str) -> dict[str, object]:
 FAULTS = [
     ("tta", "unconfigured video", _break_tta, "unconfigured"),
     ("tta", "unconfigured release json", _break_tta, r"unconfigured \['val.json'\]"),
+    ("tta", "unread annotated video", _break_tta, r"unread entries read anyway \['videos/train_a.MP4'\]"),
     ("tthq", "unknown event", _break_tthq, "unknown event"),
     ("tthq", "wrong rate", _break_tthq, "fps"),
     ("tthq", "repeated event", _break_tthq, "'Hit' twice"),
@@ -392,10 +487,12 @@ FAULTS = [
     ("tthq", "unconfigured events", _break_tthq, r"annotations/: unconfigured \['03_cut_events.csv'\]"),
     ("tthq", "extra column", _break_tthq, "line 3: 3 fields, the header has 2"),
     ("tthq", "unconfigured root file", _break_tthq, r"unconfigured \['notes.txt'\]"),
+    ("tthq", "unread used csv", _break_tthq, r"read anyway \['annotations/01_cut_keypoints.csv'\]"),
     ("ball_yolo", "colliding shift", _break_ball_yolo, "land on frame"),
     ("ball_yolo", "unused correction", _break_ball_yolo, "covers no label"),
     ("ball_yolo", "leading zero", _break_ball_yolo, "rally_07.txt: expected a non-negative integer"),
     ("ball_yolo", "folder and alias", _break_ball_yolo, "both name serve"),
+    ("ball_yolo", "unread label file", _break_ball_yolo, r"read anyway \['tennis/Labels/rally/rally_7.txt'\]"),
     (
         "ball_yolo",
         "unconfigured subset",
@@ -406,6 +503,7 @@ FAULTS = [
     ("latte_mv", "unconfigured video", _break_latte, r"unexpected \['match1_3_b.mp4'\]"),
     ("latte_mv", "unconfigured ball csv", _break_latte, r"unexpected \['match1_3_b_ball.csv'\]"),
     ("latte_mv", "unconfigured root entry", _break_latte, r"unconfigured \['release_data_v2'\]"),
+    ("latte_mv", "unread ball csv", _break_latte, r"read anyway \['release_data/match1/match1_3/match1_3_ball.csv'\]"),
 ]
 
 

@@ -482,8 +482,15 @@ class TthqOutside(OutsideClips):
 
 class BallYoloOutside(OutsideClips):
     dataset: Literal["ball_yolo"]
+    recording_id: Identifier
     # Frames of the part continue the label numbering after this many frames.
     part_frame_offset: Index
+    # The corrections of the whole video, as each of its clips records them, so each
+    # row's label number is checked against its frame even for a part without clips.
+    label_shifts: tuple[LabelShift, ...] = Field(strict=False)
+    dropped_labels: tuple[Annotated[tuple[Index, Index], Field(strict=False)], ...] = (
+        Field(strict=False)
+    )
     rows: tuple[BallYoloFrame, ...] = Field(strict=False)
 
 

@@ -19,10 +19,12 @@
 - 卓球・テニスの外部公開データ（TTA、TTHQ、Ball-YOLO、LATTE-MV）は、DATA root 相対の `racket_sports_external/<名前>` に置いた原本を
   そのまま読みます。注釈の付いた frame をまとめて clip にし、復号した frame を高さ 720 以下へ縮小して保存します。
   clip の外に残る記録は `source.json` の `outside_clips` に入れます（[dataset の規約](../data/datasets/README.md)）。
-  注釈は一度だけ読み、そのバイト列を解析・ハッシュします。動画は解析前の版（`file_version`）が全 clip の符号化後も
-  同じでなければ、公開せずに止めます。
+  注釈は一度だけ読み、そのバイト列を解析・ハッシュします。probe した全動画（clip にならない Ball-YOLO の part も
+  含む）は、probe 前の版（`file_version`）が全 clip の符号化後も同じでなければ、公開せずに止めます。
   配布物との対応、補正、split は各 [設定](../configs/ball_source/) と [出自ごとの変換](sources/external/) の docstring にあります。
   原本の全階層を設定と照合し、読まない項目は設定の `unread` に理由とともに列挙します（`source.json` にも記録）。
+  読込ディレクトリの中の `unread` は、出自が一覧で実際に読み飛ばした項目と一致しなければ止めます（読み飛ばすのは
+  Ball-YOLO の動画・ラベルのディレクトリ直下だけです）。
   設定にないファイル・フォルダーや、原本の書き方から外れる値（JSON の重複キー、CSV の列の過不足や空行、番号の別表記など）があれば生成を止めます。
 - Web は ARTIFACT root 相対で登録済みの公開要求を指定します。`source.input=review` は完了記録にある全 clip の採用済みレビュー、
   `source.input=video` は登録済み動画です。[公開と再開](publishing/README.md) の規約が適用されます。
