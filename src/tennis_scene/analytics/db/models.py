@@ -1087,6 +1087,7 @@ class PlayerPositionSample(_OwnedRecord, Base):
     zone_missing_reason: Mapped[str | None] = mapped_column(Text)
     quality_json: Mapped[dict[str, Any]] = mapped_column(_JSON)
     evidence_json: Mapped[dict[str, Any]] = mapped_column(_JSON)
+    estimation_support: Mapped[dict[str, Any] | None] = mapped_column(_JSON)
 
 
 class ServeAttempt(_OwnedRecord, Base):

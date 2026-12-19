@@ -237,6 +237,8 @@ def _fingerprint(
         for table in _input_tables(tables, include_positioning=not positioning_input)
     }
     if not policy.best_estimate:
+        for position in payload.get(POSITION_TABLE, ()):
+            position.pop("estimation_support", None)
         for identity in payload["player_identity_maps"]:
             if "evidence_json" in identity:
                 identity["evidence_json"] = strict_identity_evidence(identity["evidence_json"])

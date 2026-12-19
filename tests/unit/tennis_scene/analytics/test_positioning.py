@@ -16,7 +16,7 @@ from src.tennis_scene.analytics.positioning import (
     position_zone,
 )
 from src.tennis_scene.analytics.sequence_outcomes import SEQUENCE_BINDING
-from src.tennis_scene.analytics.statistics import _position_cells
+from src.tennis_scene.analytics.statistics import Cell, _position_cells
 from src.tennis_scene.analytics.statistics_attribution import Row
 from src.tennis_scene.analytics.statistics_inputs import statistics_input
 from tests.support.tennis_scene.analytics_statistics import MatchFixture
@@ -207,3 +207,231 @@ def test_position_zone_share_counts_unresolved_slots_without_assigning_the_rows(
     assert position_coverage(rows)["unassigned_by_reason"] == {
         "pair_assignment_unresolved": 2, "point_end_unresolved": 4,
     }
+
+
+def _reviewed_scene() -> tuple[MatchFixture, PositionScene]:
+    fixture = MatchFixture()
+    clip = fixture.clip()
+    point = fixture.point(
+        clip,
+        end_frame=None,
+        score_source="projects_json",
+        evidence_json={SEQUENCE_BINDING: {"score": {"winner_team": "A"}}},
+    )
+    fixture.mappings(clip)
+    for table in ("player_identity_maps", "team_pair_assignments"):
+        for row in fixture.tables[table]:
+            row["evidence_json"] = {"links_sha256": "a" * 64}
+    fixture.event(
+        point, 10, "serve_overhead", -1, event_source="annotation", frame_uncertainty=2
+    )
+    roots: NDArray[np.float32] = np.zeros((4, 120, 3), dtype=np.float32)
+    roots[:, :, 1] = np.array([-4, -8, 13, 9])[:, None]
+    return fixture, PositionScene(
+        np.array([11, 12, 21, 22], dtype=np.int32),
+        roots,
+        np.ones((4, 120), dtype=np.bool_),
+        np.ones((4, 120), dtype=np.bool_),
+        np.zeros((4, 120), dtype=np.uint8),
+    )
+
+
+def _samples(
+    fixture: MatchFixture, scene: PositionScene, *, label: Row | None = None,
+    pairs: list[Row] | None = None,
+) -> list[Row]:
+    [point] = statistics_input(fixture.tables).points
+    return [
+        {**row, "id": i}
+        for i, row in enumerate(
+            clip_positions(
+                point, scene, fixture.tables["ball_events"], fixture.tables["player_identity_maps"],
+                pairs if pairs is not None else fixture.tables["team_pair_assignments"],
+                outcome_label=label,
+            ),
+            start=101,
+        )
+    ]
+
+
+def _net_cells(rows: list[Row], *, best: bool) -> dict[str, Cell]:
+    scope: Row = {"mode": REVIEWED_SEQUENCE, "input_policy": {"best_estimate": best}}
+    return {
+        cell.record.subject_id: cell
+        for cell in _position_cells(rows, scope, ("A1", "A2", "B1", "B2"))
+        if cell.record.filters["phase"] == rows[0]["phase"]
+        and cell.record.filters["zone"] == "net_to_service_line"
+        and cell.record.filters["outcome"] == ("won" if cell.record.subject_id.startswith("A") else "lost")
+    }
+
+
+def _inputs(cell: Cell) -> list[Row]:
+    evidence = cell.record.filters["confirmation_evidence"]
+    records: list[Row] = evidence["estimated_inputs"]
+    assert evidence["estimated_input_count"] == len(records)
+    return records
+
+
+@pytest.mark.parametrize("reason", [
+    "timing_window_crosses_zone", "timing_window_outside_clip", "timing_window_position_missing",
+])
+def test_best_uses_valid_annotated_zone_for_timing_holds(reason: str) -> None:
+    fixture, scene = _reviewed_scene()
+    if reason == "timing_window_crosses_zone":
+        scene.positions[0, 8, 1] = -7
+    elif reason == "timing_window_outside_clip":
+        fixture.tables["ball_events"][0]["frame"] = 0
+    else:
+        scene.valid[0, 9] = False
+    rows = _samples(fixture, scene)[:4]
+    best = _net_cells(rows, best=True)
+    assert best["A"].record.value == 0.5 and best["A1"].record.value == 1
+    [estimate] = _inputs(best["A1"])
+    assert estimate == {
+        "table": "player_position_samples", "row_id": 101, "field": "zone", "reason": reason,
+        "rule": "zone_at_annotated_frame", "value": "net_to_service_line",
+    }
+    assert estimate in _inputs(best["A"])
+    strict = _net_cells(rows, best=False)["A1"]
+    assert strict.unknown_by_reason == {reason: 1} and _inputs(strict) == []
+    assert rows[0]["zone"] is None
+
+
+def test_zone_estimates_respect_the_identity_and_valid_window_frames() -> None:
+    fixture, scene = _reviewed_scene()
+    fixture.tables["player_identity_maps"][0]["start_frame"] = 9
+    scene.valid[1:, 8:13] = False
+    scene.observed[2, 10] = False
+    scene.valid[1, [8, 12]] = True
+    scene.positions[1, [8, 12], 1] = [-7, -5]  # Contradictory zones.
+    scene.valid[2, 12] = True
+    scene.positions[2, 12, 1] = 5  # The invalid centre frame would say behind baseline.
+    rows = _samples(fixture, scene)[:4]
+    best = _net_cells(rows, best=True)
+    assert best["A1"].unknown_by_reason == {"timing_window_crosses_identity_or_pair": 1}
+    assert best["A2"].unknown_by_reason == {"body_position_invalid": 1}
+    assert best["B2"].unknown_by_reason == {"body_position_invalid": 1}  # Valid only outside.
+    assert all(not _inputs(best[player]) for player in ("A1", "A2", "B2"))
+    assert best["B1"].record.value == 1 and best["B"].record.denominator == 1
+    [estimate] = _inputs(best["B"])
+    assert estimate == {
+        "table": "player_position_samples", "row_id": 103, "field": "zone",
+        "reason": "player_not_observed", "rule": "zone_from_valid_window_frames",
+        "value": "net_to_service_line",
+    }
+    assert rows[2]["estimation_support"]["window"]["valid_frames"] == [12]
+    assert _net_cells(rows, best=False)["B1"].unknown_by_reason == {"player_not_observed": 1}
+
+
+def _pair_gap(fixture: MatchFixture) -> list[Row]:
+    pairs = fixture.tables["team_pair_assignments"]
+    return [
+        *({**pair, "end_frame": 6} for pair in pairs),
+        {
+            **pairs[0], "id": 30, "start_frame": 6, "end_frame": 12, "court_side": None,
+            "first_identity_map_id": None, "second_identity_map_id": None, "pair_key": None,
+            "scoring_team": None, "resolution_status": "unresolved",
+        },
+        *({**pair, "id": 40 + pair["id"], "start_frame": 12} for pair in pairs),
+    ]
+
+
+@pytest.mark.parametrize("both", [False, True])
+def test_pair_gap_cites_nearest_complete_interval_and_keeps_missing_zones(both: bool) -> None:
+    fixture, scene = _reviewed_scene()
+    scene.valid[0, 10] = False
+    scene.valid[3, 8:13] = False
+    scene.observed[3, 10] = False
+    pairs = _pair_gap(fixture)
+    rows = _samples(fixture, scene, pairs=pairs if both else pairs[:3])[:4]
+    best = _net_cells(rows, best=True)
+    assert best["A"].record.value == 0.5
+    assert best["B"].record.denominator == 1
+    assert best["B2"].unknown_by_reason == best["B"].unknown_by_reason == {"player_not_observed": 1}
+    assert {item["rule"] for item in _inputs(best["B2"])} == {"nearest_complete_pair_interval_in_clip"}
+    expected = {
+        "table": "team_pair_assignments", "row_id": 41 if both else 1, "field": "pair_key",
+        "reason": "pair_assignment_unresolved", "rule": "nearest_complete_pair_interval_in_clip",
+        "value": "pair-A",
+    }
+    assert expected in _inputs(best["A1"]) and expected in _inputs(best["A"])
+    [excluded] = [
+        cell for cell in _position_cells(rows, {"input_policy": {"best_estimate": True}}, ("A1",))
+        if cell.record.subject_id == "A1" and cell.record.filters["phase"] == "serve_contact"
+        and cell.record.filters["outcome"] == "lost" and cell.record.filters["zone"] == "net_to_service_line"
+    ]
+    assert excluded.record.candidate_count == 0 and _inputs(excluded) == [expected]
+    assert {item["rule"] for item in _inputs(best["A"])} == {
+        "zone_from_valid_window_frames", "zone_at_annotated_frame", "nearest_complete_pair_interval_in_clip",
+    }
+    strict = _net_cells(rows, best=False)
+    assert strict["A"].unknown_by_reason == {"player_side_unresolved": 2}
+    assert strict["A1"].unknown_by_reason == {"pair_assignment_unresolved": 1}
+    assert all(row["side"] is row["x"] is None for row in rows)
+
+
+@pytest.mark.parametrize("conflict", ["key", "ends", "duplicate", "unresolved", "another_clip", "incomplete", "roster"])
+def test_pair_gap_refuses_disagreement_or_insufficient_evidence(conflict: str) -> None:
+    fixture, scene = _reviewed_scene()
+    pairs = _pair_gap(fixture)
+    if conflict == "key":
+        pairs[3]["pair_key"] = "different"
+    elif conflict == "ends":
+        pairs[3]["court_side"], pairs[4]["court_side"] = 1, -1
+    elif conflict == "duplicate":
+        fixture.tables["player_identity_maps"][0]["global_player_id"] = "A2"
+    elif conflict == "unresolved":
+        fixture.tables["player_identity_maps"][0]["resolution_status"] = "unresolved"
+    elif conflict == "another_clip":
+        for pair in pairs:
+            if pair["pair_key"] is not None:
+                pair["clip_id"] = 99
+    elif conflict == "roster":
+        pairs[2]["evidence_json"] = {"pair_missing_reason": "conflicting_match_rosters"}
+    else:
+        pairs = pairs[1:4]
+    rows = _samples(fixture, scene, pairs=pairs)[:4]
+    best = _net_cells(rows, best=True)
+    assert best["A"].unknown_by_reason == {"player_side_unresolved": 2}
+    assert all(not _inputs(cell) for cell in best.values())
+
+
+@pytest.mark.parametrize("source", ["ai_draft", "human_reviewed", "human_corrected"])
+def test_end_estimate_uses_only_the_last_adopted_in_point_annotation(source: str) -> None:
+    fixture, scene = _reviewed_scene()
+    point = fixture.tables["points"][0]
+    end = fixture.event(point, 50, "bounce", kind="bounce", event_source="annotation", frame_uncertainty=1)
+    other_events: list[Row] = [
+        {"in_point": False}, {"adopted": False}, {"point_id": 99}, {"event_source": "model"},
+        {"provenance_json": {"annotation_in_point": False}},
+    ]
+    for frame, overrides in enumerate(other_events, 51):
+        fixture.event(point, frame, "bounce", kind="bounce", **{"event_source": "annotation", **overrides})
+    scene.positions[0, 49, 1] = -8
+    label = {"label_source_kind": source, "terminal_event_id": end["id"] if source != "ai_draft" else None}
+    rows = _samples(fixture, scene, label=label)[4:]
+    best = _net_cells(rows, best=True)
+    assert best["A"].record.value == 0.5 and best["B"].record.denominator == 2
+    assert best["A1"].record.value == 1
+    assert _inputs(best["B1"]) == [{
+        "table": "ball_events", "row_id": end["id"], "field": "point_end_event",
+        "reason": "point_end_unresolved", "rule": "last_adopted_in_point_event", "value": end["id"],
+    }]
+    assert {item["rule"] for item in _inputs(best["A1"])} == {
+        "last_adopted_in_point_event", "zone_at_annotated_frame",
+    }
+    assert all(row["frame"] is row["event_id"] is row["player_id"] is None for row in rows)
+    strict = _net_cells(rows, best=False)
+    assert strict["A1"].unknown_by_reason == {"position_player_unresolved": 1}
+    assert strict["B"].unknown_by_reason == {"player_side_unresolved": 2}
+
+
+@pytest.mark.parametrize("terminal_id", [None, 2])
+def test_unset_or_different_human_end_remains_held_even_at_low_confidence(terminal_id: int | None) -> None:
+    fixture, scene = _reviewed_scene()
+    label = {"label_source_kind": "human_corrected", "confidence": "low", "terminal_event_id": terminal_id}
+    rows = _samples(fixture, scene, label=label)[4:]
+    best = _net_cells(rows, best=True)
+    assert best["A1"].unknown_by_reason == {"position_player_unresolved": 1}
+    assert best["A"].unknown_by_reason == {"player_side_unresolved": 2}
+    assert all(not _inputs(cell) for cell in best.values())

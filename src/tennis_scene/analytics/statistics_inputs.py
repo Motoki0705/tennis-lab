@@ -33,6 +33,8 @@ from src.tennis_scene.analytics.metrics import (
     MatchPointId,
 )
 from src.tennis_scene.analytics.point_outcome.auto_score import SCORE_EVIDENCE
+from src.tennis_scene.analytics.positioning import position_zone
+from src.tennis_scene.analytics.positioning_contract import POSITION_TABLE
 from src.tennis_scene.analytics.profiles import CourtNetProfile
 from src.tennis_scene.analytics.sequence_outcomes import (
     SEQUENCE_BINDING,
@@ -477,6 +479,58 @@ class StatisticsInput:
     inactive_intervals: tuple[EstimatedInput, ...] = ()
     inactive_contacts: dict[tuple[int, str], EstimatedInput] = field(default_factory=dict)
     sequence_path: StatisticsPath | None = None
+
+
+def estimated_position(row: Row) -> Row:
+    """Read a statistical slot. Preserve the observed row and its source ID."""
+    if row["winner_side"] is None:
+        return row
+    support = row.get("estimation_support") or {}
+    membership: list[EstimatedInput] = []
+    sample = row
+    if row["missing_reason"] == "point_end_unresolved" and (end := support.get("point_end")):
+        sample = end
+        membership.append(EstimatedInput(
+            "ball_events", end["event_id"], "point_end_event", "point_end_unresolved",
+            "last_adopted_in_point_event", end["event_id"],
+        ))
+
+    side = sample["side"]
+    reason = sample["zone_missing_reason"]
+    zone = sample.get("zone")
+    rule = None
+    if side is None and (pair := support.get("pair")):
+        side = pair["side"]
+        membership.append(EstimatedInput(
+            "team_pair_assignments", pair["id"], "pair_key", "pair_assignment_unresolved",
+            "nearest_complete_pair_interval_in_clip", pair["pair_key"],
+        ))
+        if pair["root_y"] is not None:
+            zone = position_zone(pair["root_y"])
+            rule = "zone_at_annotated_frame"
+
+    if zone is None and side is not None:
+        if (
+            reason in {"timing_window_crosses_zone", "timing_window_outside_clip", "timing_window_position_missing"}
+            and sample.get("y") is not None and sample["quality_json"]["position_valid"]
+        ):
+            zone = position_zone(sample["y"])
+            rule = "zone_at_annotated_frame"
+        elif reason in {"body_position_invalid", "player_not_observed"} and (window := support.get("window")):
+            zone = window["zone"]
+            rule = "zone_from_valid_window_frames"
+
+    if not membership and rule is None:
+        return row
+    estimates = list(membership)
+    if rule is not None:
+        estimates.append(EstimatedInput(POSITION_TABLE, row["id"], "zone", reason, rule, zone))
+    return {
+        **row, "player_id": sample["player_id"], "side": side,
+        "outcome": ("won" if row["winner_side"] == side else "lost") if side else None,
+        "zone": zone, "zone_missing_reason": reason if zone is None else None,
+        "membership_estimates": membership, "position_estimates": estimates,
+    }
 
 
 def _clip_key(clip: Row) -> tuple[float, float, str]:

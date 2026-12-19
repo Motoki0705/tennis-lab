@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable
 from dataclasses import asdict, dataclass, replace
+from itertools import chain
 from math import fsum, isfinite
 from typing import Any, get_args
 
@@ -107,6 +108,7 @@ from src.tennis_scene.analytics.statistics_inputs import (
     CanonicalPoint,
     Contact,
     StatisticsInput,
+    estimated_position,
     practical_input,
     statistics_input,
 )
@@ -437,6 +439,7 @@ def _cell(
     predicted_contact_coverage: dict[str, Any] | None = None,
     practical_samples: Iterable[Sample] | None = None,
     spatial_bin_version: str = BIN_VERSION,
+    population_estimates: Iterable[EstimatedInput] = (),
 ) -> Cell:
     policy = (
         PREDICTED_CONTACT_POLICIES[definition.metric_id]
@@ -509,7 +512,9 @@ def _cell(
 
     routes = _population_counts(population, _sample_route)
     best_estimate = filters.get("input_policy", {}).get("best_estimate", False)
-    estimates = estimate_records(item for sample in population for item in sample.estimates)
+    estimates = estimate_records(chain(
+        population_estimates, (item for sample in population for item in sample.estimates)
+    ))
     if estimates and not best_estimate:
         raise ValueError("Estimated inputs require the best-estimate reading")
     confirmation: dict[str, Any] = {
@@ -2180,6 +2185,14 @@ def aggregate_statistics(
     )
 
 
+def _position_sample(row: Row, zone: PositionZone) -> Sample:
+    sample = (
+        _unknown(row["id"], row["zone_missing_reason"])
+        if row["zone"] is None else _result(row["id"], row["zone"] == zone)
+    )
+    return sample.with_estimates(*row.get("position_estimates", ()))
+
+
 def _position_samples(
     moments: Iterable[list[Row]], side: Side, winner: Side, zone: PositionZone,
 ) -> Iterable[Sample]:
@@ -2190,10 +2203,7 @@ def _position_samples(
         if len(players) > 2:
             raise ValueError("Positioning moment has more than two players on one side")
         for row in players:
-            if row["zone"] is None:
-                yield _unknown(row["id"], row["zone_missing_reason"])
-            else:
-                yield _result(row["id"], row["zone"] == zone)
+            yield _position_sample(row, zone)
         for _ in range(2 - len(players)):
             yield _unknown(None, "player_side_unresolved")
 
@@ -2215,19 +2225,23 @@ def _player_position_samples(
         elif selected["outcome"] is None and selected in possible_slots:
             yield _unknown(selected["id"], selected["outcome_missing_reason"])
         elif selected["outcome"] == outcome:
-            if selected["zone"] is None:
-                yield _unknown(selected["id"], selected["zone_missing_reason"])
-            else:
-                yield _result(selected["id"], selected["zone"] == zone)
+            yield _position_sample(selected, zone)
 
 
 def _position_cells(rows: list[Row], scope: Row, players: tuple[str, ...]) -> Iterable[Cell]:
     definition = METRIC_DEFINITIONS[POSITION_METRIC]
+    if scope.get("input_policy", {}).get("best_estimate"):
+        rows = [estimated_position(row) for row in rows]
     by_phase = group_rows(rows, "phase")
     for phase in get_args(PositionPhase):
         moments: dict[tuple[int, int | None, int | None], list[Row]] = defaultdict(list)
+        memberships: dict[str, list[EstimatedInput]] = defaultdict(list)
         for row in by_phase.get(phase, []):
             moments[row["clip_id"], row["point_id"], row["event_id"]].append(row)
+            # A resolved membership also rules the player out of the opposite
+            # outcome. Keep that decision without counting an extra candidate.
+            if row["player_id"] is not None:
+                memberships[row["player_id"]].extend(row.get("membership_estimates", ()))
         for moment in moments.values():
             if len(moment) != 4 or len({row["winner_side"] for row in moment}) != 1:
                 raise ValueError("Positioning requires four rows with the same winner per moment")
@@ -2254,6 +2268,7 @@ def _position_cells(rows: list[Row], scope: Row, players: tuple[str, ...]) -> It
                         _player_position_samples(moments.values(), player, outcome, zone),
                         {**scope, "phase": phase, "outcome": outcome, "zone": zone},
                         reference=True,
+                        population_estimates=memberships[player],
                     )
 
 

@@ -21,7 +21,7 @@ from src.tennis_scene.analytics.statistics_attribution import Tables
 def test_only_best_generation_depends_on_estimation_support() -> None:
     strict = InputPolicy.for_mode("gt")
     best = InputPolicy.for_mode("gt", best_estimate=True)
-    tables: Tables = {table: [] for table in INPUT_TABLES}
+    tables: Tables = {table: [] for table in (*INPUT_TABLES, "player_position_samples")}
     quality: dict[str, object] = {"contact_x_side": 1}
     tables["shot_geometry_features"].append({"quality_json": quality})
 
@@ -44,8 +44,13 @@ def test_only_best_generation_depends_on_estimation_support() -> None:
     with_bounces = pins()
     assert with_bounces[:2] == before_bounces[:2] and with_bounces[2] != before_bounces[2]
     assert "adopted_bounce_positions" in metadata
+    tables["player_position_samples"].append({"id": 1, "estimation_support": None})
+    before_window = pins()
+    tables["player_position_samples"][0]["estimation_support"] = {"window": {"valid_frames": [9]}}
+    with_window = pins()
+    assert with_window[:2] == before_window[:2] and with_window[2] != before_window[2]
     quality["contact_x_side"] = -1
-    assert all(a != b for a, b in zip(pins(), with_bounces, strict=True))
+    assert all(a != b for a, b in zip(pins(), with_window, strict=True))
 
 
 def test_sequence_generation_hashes_large_inputs_in_bounded_memory() -> None:

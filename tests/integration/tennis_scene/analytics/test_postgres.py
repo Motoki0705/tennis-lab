@@ -727,12 +727,21 @@ def test_positioning_upgrade_from_0012_preserves_existing_analytics_rows(
         assert {name: _row(connection, TABLES[name], key) for name, key in graph.items()} == before
         position_id = _unresolved_position(connection, team, graph["match_contexts"], graph["clips"], graph["points"])
         position = _row(connection, positions, position_id)
+        assert position["estimation_support"] is None
 
     assert main(["db", "downgrade", "0012"]) == 1
     assert "require analytics revision 0013_positioning" in capsys.readouterr().err
     with postgres_db.connect() as connection:
         assert connection.exec_driver_sql("SELECT version_num FROM alembic_version").scalar_one() == head
         assert _row(connection, positions, position_id) == position
+    with postgres_db.begin() as connection:
+        connection.execute(positions.update().where(positions.c.id == position_id).values(
+            estimation_support={"window": {"valid_frames": [9]}}
+        ))
+    assert main(["db", "downgrade", "0018_nullable_gt_winner"]) == 1
+    assert "0019_position_support" in capsys.readouterr().err
+    with postgres_db.connect() as connection:
+        assert _row(connection, positions, position_id)["estimation_support"]["window"]["valid_frames"] == [9]
 
 
 def test_prepared_database_instance_is_checked_on_each_connection(
