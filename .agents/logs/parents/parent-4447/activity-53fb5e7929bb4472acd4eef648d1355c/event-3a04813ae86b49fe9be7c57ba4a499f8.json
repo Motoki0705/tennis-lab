@@ -1,0 +1,70 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "4323d13ce05e62b7076820c59cb60a75b13fcec635ee2e34ec44f49d04243f0d",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/4447"
+        }
+      ],
+      "evaluation": "complete",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "3e8f95cfb86e4bde9ccc25f7727130d7",
+          "instruction": "Execute parent.release",
+          "operation": "handoff",
+          "summary": "parent.release",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/4447"
+        }
+      ],
+      "reason": "agreement: met — 目的・範囲・4条件は人間の合意として記録済み（#4448 の issuecomment-7649814015 と 7673191138）。合意後に人間が加えた KL 9 での参照リセット（optimizer もリセット、LR スケジュールは継続）は ac-1 に反映済みで、PR #4468 で実装した。4条件は以下のとおりすべて達成した。\nac-1: met — #4451 の GRPO（epoch-03 起点、max_new_tokens 5120）は R1〜R20 の 20 ラウンド・632 更新を完走し、非有限値はなかった。親が Drive の operations/meiji-ia/grpo-4451/20261214T115528Z-64f7 で round_metrics.jsonl・updates.jsonl・load_verification.json を照合した。中断後の再開（LSF 4350、commit 9fd5d52）からは reference_reset_kl_threshold 9 を有効にした。R15 で参照を R14 の LoRA に切り替え、Adam を初期化した（scheduler_step 448 は継続）。リセット直後の KL は 0.000314、R15〜R20 の更新ごとの KL の最大は 1.604 で、自動リセットは起きなかった。round_metrics には各ラウンドの reward_mean、zero_variance の内訳（all_correct・all_incorrect・constant_partial）、truncated_rate、avg_completion_tokens、think_closed_rate、kl_mean、reference・reference_reset が残っている。実装は PR #4468（merge 151da5d）、記録は main の knowledge ノード 000066。\nac-2: met — RL 前は #4452（ノード 000065）、RL 後は #4453（LSF 4612〜4616、5本とも exit 0）で、どちらも commit 6138841b で評価した。評価対象は A1 val 848件と DB QA val 419問。RL 後の summary.json を Drive から読み、条件が思考あり、max_new_tokens 5120、presence_penalty 0、Greedy は T=0・n=1、サンプリングは T=0.7・n=8・seed 0 であることを確認した。重みの digest 6e966005… は学習側と評価側の両方で一致した（LSF 4600）。1,379問のトークン列は RL 前と完全に一致した。結果は A1 Greedy で kind 60.17→80.39%、subtype 49.02→65.56%、DB QA で 29.12→52.98% で、親が summary.json と照合した。n=8 の pass@1・maj@8・pass@8 には区間を付けた。#3696 の非思考 Greedy と #4018 Run A とは、問ごとに対応づけて比較した。記録はノード 000067〜000070 と 000072（PR #4773、merge ee266a1）。\nac-3: met — 固定 pilot の 112問×64件を生成プロファイル event_vlm.rl_readiness.generation.v2（5120 tok）で評価した（LSF 4616）。6指標の RL 前後の差と区間をノード 000071 と 000072 に記録した。pass@1 は 38.67→59.38%、pass@64 は 91.96→87.50%、Cover@0.25 は 55.36→70.54%、zero-variance は 13.73→52.01%。回答 entropy と token entropy も記録した。RL 前の指標が結果を予測できたかの節もある。\nac-4: met — 学習済みの重み merged/epoch-01（digest 6e966005…）は Drive の学習 run 記録にある。評価の成果物は outputs/event_vlm/eval/rl-post-4453/ と outputs/event_vlm/rl-readiness/pilot-rl-post-4453-v2/ にあり、ワーカーの rclone check で 0 differences だった。結果と RL への示唆は knowledge ノード 000066〜000072 と summary.md の Event VLM 行に記録し、main にマージ済み（ee266a1）。各ノードは test_split_used: false で、評価の split はすべて val だった。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "f4197a31cfaa407f9f1d710a78b35aad",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.release; artifact=operation judgement; content_sha256=a8f33b69262959f3e7a102679efc0a6bc091452feeaae5e7e13d0acd2da238e2; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "3a04813ae86b49fe9be7c57ba4a499f8",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "53fb5e7929bb4472acd4eef648d1355c",
+      "delegation": null,
+      "issue": null,
+      "parent": 4447,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-19T13:30:20.725603+00:00"
+      },
+      "recorded_at": "2026-12-19T13:30:20.725639+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}
