@@ -4,6 +4,8 @@ root: racket_sports_external/latte_mv
 origin: Hugging Face ember-lab-berkeley/LATTE-MV release_data.zip
 # Whole matches, 8:1:1 by frames with a detected ball.
 split: {val_ratio: 0.1, test_ratio: 0.1, seed: 42}
+# release_data/ is the whole extracted archive.
+unread: {}
 segments: {context: 16, merge_gap: 48}
 # Rally videos are 640x360 and stored at that size.
 max_height: 720

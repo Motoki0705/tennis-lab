@@ -13,6 +13,15 @@ unannotated_videos:
   - 24Paralympics_FRA_M9_Ma_AUS_v_Didier_FRA_game2
   - 24Paralympics_FRA_M9_Ma_AUS_v_Didier_FRA_game3
   - 24Paralympics_FRA_M9_Ma_AUS_v_Didier_FRA_game4
+# Snapshot entries beside train.json, test.json and videos/.
+unread:
+  converted_tracking.json: >-
+    six train.json/test.json videos again, without visibility codes; every frame it
+    lists is in those files (9 positions differ by a few pixels), which are read instead
+  README.md: dataset card
+  .gitattributes: Git LFS attributes of the Hugging Face repository
+  frame_extraction.py: the authors' frame extraction script
+  .cache: Hugging Face download cache of this snapshot
 segments: {context: 16, merge_gap: 48}
 max_height: 720
 workers: 8

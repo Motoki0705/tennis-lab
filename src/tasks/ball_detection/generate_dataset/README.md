@@ -19,7 +19,8 @@
 - 卓球・テニスの外部公開データ（TTA、TTHQ、Ball-YOLO、LATTE-MV）は、DATA root 相対の `racket_sports_external/<名前>` に置いた原本を
   そのまま読みます。注釈の付いた frame をまとめて clip にし、復号した frame を高さ 720 以下へ縮小して保存します。
   配布物との対応、補正、split は各 [設定](../configs/ball_source/) と [出自ごとの変換](sources/external/) の docstring にあります。
-  設定にない動画・注釈ファイルや、規則から外れる値があれば生成を止めます。
+  原本の全階層を設定と照合し、読まない項目は設定の `unread` に理由とともに列挙します（`source.json` にも記録）。
+  設定にないファイル・フォルダーや、原本の書き方から外れる値（JSON の重複キー、CSV の列の過不足や空行、番号の別表記など）があれば生成を止めます。
 - Web は ARTIFACT root 相対で登録済みの公開要求を指定します。`source.input=review` は完了記録にある全 clip の採用済みレビュー、
   `source.input=video` は登録済み動画です。[公開と再開](publishing/README.md) の規約が適用されます。
 

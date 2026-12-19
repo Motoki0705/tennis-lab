@@ -7,13 +7,18 @@ renamed (``tennis_0.mp4``, ...); it is not read here.
 Each configured subset has ``<videos>/<name>.mp4|.avi`` and
 ``<labels>/<folder>/<name>_<index>.txt``, where ``folder`` is ``name`` or, for
 a misspelled release folder, its ``label_aliases`` key; a folder and an alias
-naming one video stop the build, as does an index written with a leading zero
-(``rally_07.txt`` and ``rally_7.txt`` would name one frame). A video too large for
-the release is split into ``<name>_(1).mp4``, ``<name>_(2).mp4``, ... whose
-frames continue one numbering. ``index`` is the 0-based decoded frame; each
-line is a YOLO box ``class cx cy w h`` normalized to the frame size, and the
-ball is class ``0``. Every box of a label file is kept on its frame; frames
-without a file have none (the release labels some videos on every other frame).
+naming one video stop the build. Every entry of ``root`` is a subset directory,
+on the way to one, or listed in ``unread`` (with its reason); the
+``excluded_folders`` were not fetched. File names must match whole, and an index
+or part written with a leading zero (``rally_07.txt`` beside ``rally_7.txt``)
+stops the build. A video too large for the release is split into
+``<name>_(1).mp4``, ``<name>_(2).mp4``, ... whose frames continue one
+numbering. ``index`` is the 0-based decoded frame; each line is a YOLO box
+``class cx cy w h`` normalized to the frame size (``\n`` line ends, no empty
+line, single spaces, numbers like ``0.5``, centres in ``[0, 1]``, sizes in
+``(0, 1]``), and the ball is class ``0``. Every box of a label file is kept on
+its frame; frames without a file have none (the release labels some videos on
+every other frame).
 
 Corrections. Some labels do not sit on the released video's frame of the same
 index (measured per label, then checked by eye). ``label_shifts`` moves the
@@ -45,19 +50,26 @@ from src.tasks.ball_detection.data.datasets.contracts import (
 from src.tasks.ball_detection.data.datasets.external import corrected_frame
 from src.tasks.base.annotation.contracts import Document
 
-from .common import Output, VideoLabels, decimal, probe_all, sha256
+from .common import (
+    Output,
+    VideoLabels,
+    check_tree,
+    decimal,
+    decimal_fraction,
+    probe_all,
+    sha256,
+    text_lines,
+)
 
 BALL_CLASS = "0"
 VIDEO_SUFFIXES = frozenset({".mp4", ".avi"})
-_PART = re.compile(r"^(?P<name>.+)_\((?P<part>\d+)\)$")
+_PART = re.compile(r"(?P<name>.+)_\((?P<part>[0-9]+)\)")
 
 
 class Subset(Document):
     sport: Sport
     videos: str
     labels: str
-    # Files in either directory that are neither videos nor label folders.
-    ignore: list[str]
 
 
 class BallYolo(Output):
@@ -65,7 +77,7 @@ class BallYolo(Output):
     root: str
     origin: str
     subsets: dict[str, Subset]
-    # Release folders that are neither fetched nor read, with the reason.
+    # Release folders that are neither fetched nor read (absent), with the reason.
     excluded_folders: dict[str, str]
     # Label folder -> video name where the release misspells one of them.
     label_aliases: dict[str, str]
@@ -81,23 +93,21 @@ class _Video:
         self.subset, self.sport, self.name, self.parts, self.labels = subset, sport, name, parts, labels
 
 
-def _videos(root: Path, name: str, subset: Subset, aliases: dict[str, str]) -> list[_Video]:
+def _videos(root: Path, name: str, subset: Subset, aliases: dict[str, str], unread: set[str]) -> list[_Video]:
+    """Videos and label folders of one subset; ``unread`` entries (root-relative) are skipped."""
     videos_dir, labels_dir = root / subset.videos, root / subset.labels
-    listed = {p.name for p in videos_dir.iterdir()} | {p.name for p in labels_dir.iterdir()}
-    if not set(subset.ignore) <= listed:
-        raise ValueError(f"Ball-YOLO {name}: ignored files are absent: {sorted(set(subset.ignore) - listed)}")
     parts: dict[str, list[tuple[int, Path]]] = {}
     for path in sorted(videos_dir.iterdir()):
-        if path.name in subset.ignore:
+        if path.relative_to(root).as_posix() in unread:
             continue
         if path.suffix.lower() not in VIDEO_SUFFIXES or not path.is_file():
             raise ValueError(f"Unexpected entry among Ball-YOLO videos: {path}")
-        match = _PART.match(path.stem)
-        video, part = (match["name"], int(match["part"])) if match else (path.stem, 0)
+        match = _PART.fullmatch(path.stem)
+        video, part = (match["name"], decimal(match["part"], str(path))) if match else (path.stem, 0)
         parts.setdefault(video, []).append((part, path))
     labels: dict[str, Path] = {}
     for path in sorted(labels_dir.iterdir()):
-        if path.name in subset.ignore:
+        if path.relative_to(root).as_posix() in unread:
             continue
         if not path.is_dir():
             raise ValueError(f"Unexpected entry among Ball-YOLO labels: {path}")
@@ -119,21 +129,32 @@ def _videos(root: Path, name: str, subset: Subset, aliases: dict[str, str]) -> l
     return result
 
 
+def read_boxes(path: Path) -> list[dict[str, Any]]:
+    """The class-0 boxes of one label file, read as the release writes them."""
+    boxes = []
+    for number, line in enumerate(text_lines(path, "\n"), 1):
+        fields = line.split(" ")
+        if len(fields) != 5 or fields[0] != BALL_CLASS:
+            raise ValueError(f"{path} line {number}: expected 'class cx cy w h' of class {BALL_CLASS}, got {line!r}")
+        cx, cy, w, h = (decimal_fraction(field, f"{path} line {number}") for field in fields[1:])
+        if not (0 <= cx <= 1 and 0 <= cy <= 1 and 0 < w <= 1 and 0 < h <= 1):
+            raise ValueError(f"{path} line {number}: box {line!r} leaves the normalized frame")
+        boxes.append(dict(class_id=0, cx=cx, cy=cy, w=w, h=h))
+    return boxes
+
+
 def read_labels(video: _Video) -> dict[int, list[dict[str, Any]]]:
-    """Boxes by label number."""
+    """Boxes by label number; the whole file name must match and name a new number."""
     labels: dict[int, list[dict[str, Any]]] = {}
-    pattern = re.compile(rf"^{re.escape(video.name)}_([0-9]+)\.txt$")
+    pattern = re.compile(rf"{re.escape(video.name)}_([0-9]+)\.txt")
     for path in sorted(video.labels.iterdir()):
-        found = pattern.match(path.name)
+        found = pattern.fullmatch(path.name)
         if found is None or not path.is_file():
-            raise ValueError(f"Unexpected Ball-YOLO label entry: {path}")
+            raise ValueError(f"Unexpected Ball-YOLO label entry: {path!s:.200}")
         index = decimal(found.group(1), str(path))
-        boxes = [line.split() for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
-        if not boxes or any(len(box) != 5 or box[0] != BALL_CLASS for box in boxes):
-            raise ValueError(f"{path}: expected class-{BALL_CLASS} YOLO boxes, got {boxes}")
-        labels[index] = [
-            dict(class_id=0, cx=float(b[1]), cy=float(b[2]), w=float(b[3]), h=float(b[4])) for b in boxes
-        ]
+        if index in labels:
+            raise ValueError(f"{path}: label number {index} is given twice")
+        labels[index] = read_boxes(path)
     return labels
 
 
@@ -173,7 +194,12 @@ def folder_sha256(directory: Path) -> str:
 
 
 def ball_yolo_videos(config: BallYolo, root: Path) -> tuple[list[VideoLabels], ExternalSource]:
-    videos = [v for name, subset in config.subsets.items() for v in _videos(root, name, subset, config.label_aliases)]
+    subset_dirs = [path for subset in config.subsets.values() for path in (subset.videos, subset.labels)]
+    check_tree(root, subset_dirs, config.unread, config.excluded_folders)
+    unread = set(config.unread)
+    videos = [
+        v for name, subset in config.subsets.items() for v in _videos(root, name, subset, config.label_aliases, unread)
+    ]
     unused = config.label_aliases.keys() - {video.labels.name for video in videos}
     names = [video.name for video in videos]
     corrected = config.label_shifts.keys() | config.dropped_labels.keys()
@@ -183,6 +209,12 @@ def ball_yolo_videos(config: BallYolo, root: Path) -> tuple[list[VideoLabels], E
             f"Ball-YOLO: unused aliases {sorted(unused)}, duplicate names, unknown corrections {sorted(unknown)} "
             f"or excluded videos with corrections {sorted(corrected & config.excluded_videos.keys())}"
         )
+    excluded = {
+        path.relative_to(root).as_posix(): config.excluded_videos[video.name]
+        for video in videos
+        if video.name in config.excluded_videos
+        for path in (*video.parts, video.labels)
+    }
     videos = [video for video in videos if video.name not in config.excluded_videos]
     split_of = {video: split for split, members in config.split.items() for video in members}
     if sorted(split_of) != sorted(video.name for video in videos) or sum(map(len, config.split.values())) != len(split_of):
@@ -249,6 +281,6 @@ def ball_yolo_videos(config: BallYolo, root: Path) -> tuple[list[VideoLabels], E
         segment_context=config.segments.context,
         segment_merge_gap=config.segments.merge_gap,
         max_height=config.max_height,
-        excluded=dict(sorted({**config.excluded_folders, **config.excluded_videos}.items())),
+        excluded=dict(sorted({**config.excluded_folders, **excluded, **config.unread}.items())),
     )
     return result, source

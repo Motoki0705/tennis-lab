@@ -254,6 +254,8 @@ def validate_clip_paths(clip: ClipMetadata) -> set[str]:
             or (isinstance(clip, BallYoloClip) and parts[1] != clip.subset)
         ):
             raise ValueError(f"{clip.clip_id}: invalid {clip.dataset} identity")
+        if min(*clip.native_size, *clip.image_size) < 2:
+            raise ValueError(f"{clip.clip_id}: endpoint mapping needs two pixels per axis")
         relative_path(clip.source_video)
         expected = f"annotations/{'/'.join(parts[1:])}.jsonl"
     else:

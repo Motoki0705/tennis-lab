@@ -18,6 +18,7 @@ from pydantic import (
 from src.tasks.ball_detection.data.datasets.contracts import (
     ClipMetadata,
     DatasetName,
+    ExternalClip,
     MeijiClip,
     PositiveFloat,
     Split,
@@ -153,7 +154,9 @@ class SelectedClip:
 
     @property
     def endpoints(self) -> bool:
-        return (
+        """Stored coordinates map native endpoints to stored endpoints (Meiji 4cam and
+        the external releases, ``datasets/external.py``)."""
+        return isinstance(self.metadata, ExternalClip) or (
             isinstance(self.metadata, MeijiClip)
             and self.metadata.recording_kind == "4cam"
         )

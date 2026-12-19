@@ -4,9 +4,11 @@ Each row keeps the source's own values (TTA visibility code, TTHQ ball flag and
 event names, Ball-YOLO boxes, LATTE-MV visibility); the observations below are
 the one mapping from those values. Coordinates are native pixel indices of the
 source video (pixel ``i`` is centred at ``i``): every position lies on the
-pixel-centre grid ``[0, W-1] x [0, H-1]``, the endpoint grid the all-frame
-windows normalise by, and the reader refuses any other. Stored pixels use the
-clip's single width factor (aspect kept exactly).
+pixel-centre grid ``[0, W-1] x [0, H-1]`` and the reader refuses any other.
+As for Meiji 4cam, stored pixels map endpoint to endpoint (``[0, W-1]`` to
+``[0, W'-1]``, ``resize_by_endpoints``), so a ball on the last native pixel
+centre is on the last stored one, and training normalises by the same
+endpoints (``SelectedClip.endpoints``).
 
 - TTA: ``V1`` observed; ``V2`` observed and occluded; ``V3`` occlusion
   estimated; ``V0`` is undocumented with inconsistent coordinates, so it is an
@@ -45,6 +47,7 @@ from src.tasks.ball_detection.data.datasets.contracts import (
     TtaFrame,
     TthqClip,
     TthqFrame,
+    resize_by_endpoints,
 )
 from src.tasks.ball_detection.data.datasets.integrity import parse_json
 
@@ -70,11 +73,10 @@ def _ball(
     reported: int | None,
     track_id: str | None = TRACK_ID,
 ) -> BallObservation:
-    scale = clip.image_size[0] / clip.native_size[0]
     return BallObservation(
         track_id=track_id,
         kind=kind,
-        xy_image=None if xy is None else (xy[0] * scale, xy[1] * scale),
+        xy_image=None if xy is None else resize_by_endpoints(xy, clip.native_size, clip.image_size),
         xy_native=xy,
         occluded=occluded,
         reported_visibility=reported,

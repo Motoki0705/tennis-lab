@@ -8,8 +8,11 @@ so annotation frame ``k`` is decoded frame ``i0 + k`` of the download, where
 ``i0`` is the first frame at or after ``cut_start_s``. The keypoint file starts
 with ``#<frames of the cut>`` and has rows only for annotated frames; the event
 file starts with ``#<event rows>``. ``annotations/`` holds exactly the two files
-of every configured or excluded name and ``videos/`` exactly the configured
-downloads; any other file stops the build. A frame names an event once.
+of every configured or excluded name, ``videos/`` exactly the configured
+downloads, and ``root`` nothing else but its ``unread`` entries; any other file
+stops the build. The CSVs are read as the authors wrote them: ``\r\n`` line
+ends, no empty line, ``;`` between exactly the header's fields, coordinates
+like ``123.0``. A frame names an event once.
 
 Each frame keeps the ball flag and centre of its keypoint row and the event
 names of its frame. ``event`` is ``hit``/``bounce`` for ``Hit``/``Bounce``; in
@@ -20,7 +23,6 @@ stay in the original CSV.
 
 from __future__ import annotations
 
-import csv
 from collections import defaultdict
 from pathlib import Path
 from typing import Any, Literal
@@ -37,7 +39,17 @@ from src.tasks.ball_detection.data.datasets.external import (
 from src.tasks.base.annotation.contracts import Document, PositiveInt
 from src.tasks.base.annotation.media import Timeline
 
-from .common import Output, VideoLabels, decimal, probe_all, sha256
+from .common import (
+    Output,
+    VideoLabels,
+    check_tree,
+    decimal,
+    decimal_fraction,
+    probe_all,
+    sha256,
+    table,
+    text_lines,
+)
 
 _BALL_COLUMNS = ("frame", "ball center_x", "ball center_y", "ball center_flag")
 _BLUR_COLUMNS = tuple(f"blur {end}_{axis}" for end in ("min", "max") for axis in ("x", "y", "flag"))
@@ -65,15 +77,10 @@ class Tthq(Output):
 
 def _table(path: Path, header: tuple[str, ...]) -> tuple[int, list[dict[str, str]]]:
     """The ``#<count>`` of the first line and the rows."""
-    with path.open(encoding="utf-8", newline="") as handle:
-        first = handle.readline().strip()
-        if not first.startswith("#"):
-            raise ValueError(f"{path}: first line must be '#<count>', got {first!r}")
-        count = decimal(first[1:], f"{path} count")
-        reader = csv.DictReader(handle, delimiter=";")
-        if tuple(reader.fieldnames or ()) != header:
-            raise ValueError(f"{path}: unexpected columns {reader.fieldnames}")
-        return count, list(reader)
+    lines = text_lines(path, "\r\n")
+    if not lines[0].startswith("#"):
+        raise ValueError(f"{path}: first line must be '#<count>', got {lines[0]!r}")
+    return decimal(lines[0][1:], f"{path} count"), table(lines[1:], ";", header, str(path), first=2)
 
 
 def _video(
@@ -112,10 +119,12 @@ def _video(
         if frame in flags or not 0 <= frame < cut_frames or flag is None:
             raise ValueError(f"{keypoint_path}: frame {frame} is repeated, outside the cut or has flag {row['ball center_flag']!r}")
         located = flag != 0
+        where = f"{keypoint_path} frame {frame}"
+        x, y = (decimal_fraction(row[f"ball center_{axis}"], where) for axis in "xy")
         flags[frame] = {
             "ball_flag": flag,
-            "raw_x": float(row["ball center_x"]) if located else None,
-            "raw_y": float(row["ball center_y"]) if located else None,
+            "raw_x": x if located else None,
+            "raw_y": y if located else None,
         }
     balls = sorted(frame for frame, row in flags.items() if row["ball_flag"] != 0)
     if not balls:
@@ -160,6 +169,7 @@ def _video(
 
 def tthq_videos(config: Tthq, root: Path) -> tuple[list[VideoLabels], ExternalSource]:
     """Every configured video; every annotation file must be configured or excluded."""
+    check_tree(root, ("annotations", "videos"), config.unread)
     configured = set(config.videos)
     if configured & config.excluded.keys():
         raise ValueError(f"TTHQ videos both used and excluded: {sorted(configured & config.excluded.keys())}")
@@ -197,6 +207,17 @@ def tthq_videos(config: Tthq, root: Path) -> tuple[list[VideoLabels], ExternalSo
         segment_context=config.segments.context,
         segment_merge_gap=config.segments.merge_gap,
         max_height=config.max_height,
-        excluded={f"annotations/{name}_cut_keypoints.csv": reason for name, reason in sorted(config.excluded.items())},
+        excluded=dict(
+            sorted(
+                {
+                    **{
+                        f"annotations/{name}_cut_{kind}.csv": reason
+                        for name, reason in config.excluded.items()
+                        for kind in ("keypoints", "events")
+                    },
+                    **config.unread,
+                }.items()
+            )
+        ),
     )
     return videos, source

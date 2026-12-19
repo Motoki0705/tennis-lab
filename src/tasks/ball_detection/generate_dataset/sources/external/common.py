@@ -15,7 +15,7 @@ taller (the width must stay an integer), and stored as JPEG Q90.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from concurrent.futures import Future, ProcessPoolExecutor, ThreadPoolExecutor
 from dataclasses import dataclass
 from fractions import Fraction
@@ -56,6 +56,9 @@ class Output(Document):
     segments: Segments
     max_height: PositiveInt
     workers: PositiveInt
+    # Release entries (POSIX paths below ``root``) that are not read, with the reason;
+    # ``source.json`` records them among the excluded items.
+    unread: dict[str, str]
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,6 +95,7 @@ def stretches(frames: Sequence[int], frame_count: int, segments: Segments) -> li
 
 
 _DECIMAL = re.compile(r"0|[1-9][0-9]*")
+_FRACTION = re.compile(r"(?:0|[1-9][0-9]*)\.[0-9]+")
 
 
 def decimal(text: str, where: str) -> int:
@@ -102,11 +106,79 @@ def decimal(text: str, where: str) -> int:
     return int(text)
 
 
+def decimal_fraction(text: str, where: str) -> float:
+    """A non-negative number written ``<digits>.<digits>`` (TTHQ coordinates, YOLO boxes)."""
+    if not _FRACTION.fullmatch(text):
+        raise ValueError(f"{where}: expected a number like 12.0, got {text!r}")
+    return float(text)
+
+
 def json_integer(value: object, where: str, *, minimum: int | None = None) -> int:
     """A JSON integer as the release writes it; refuses booleans, fractions and strings."""
     if type(value) is not int or (minimum is not None and value < minimum):
         raise ValueError(f"{where}: expected an integer{'' if minimum is None else f' >= {minimum}'}, got {value!r}")
     return value
+
+
+def text_lines(path: Path, newline: str) -> list[str]:
+    """The lines of a release text file, written as the release writes them: UTF-8
+    without a byte order mark, each line ended by ``newline``, none empty and no other
+    line break, so a stray blank line or ``\\r`` is an error rather than skipped."""
+    text = path.read_bytes().decode("utf-8")
+    if text.startswith("﻿") or not text.endswith(newline):
+        raise ValueError(f"{path}: expected UTF-8 lines ended by {newline!r}, without a byte order mark")
+    lines = text[: -len(newline)].split(newline)
+    for number, line in enumerate(lines, 1):
+        if not line or "\r" in line or "\n" in line:
+            raise ValueError(f"{path} line {number}: empty or with a stray line break: {line!r}")
+    return lines
+
+
+def table(
+    lines: Sequence[str], delimiter: str, header: Sequence[str], where: str, *, first: int = 1
+) -> list[dict[str, str]]:
+    """Rows of an unquoted delimited table: the first line (file line ``first``) is
+    exactly ``header`` and every row has exactly its fields (a split value or a
+    missing one is an error)."""
+    if not lines or lines[0].split(delimiter) != list(header):
+        raise ValueError(f"{where}: expected the header {delimiter.join(header)!r}, got {lines[:1]}")
+    rows = []
+    for number, line in enumerate(lines[1:], first + 1):
+        fields = line.split(delimiter)
+        if len(fields) != len(header):
+            raise ValueError(f"{where} line {number}: {len(fields)} fields, the header has {len(header)}")
+        rows.append(dict(zip(header, fields, strict=True)))
+    return rows
+
+
+def check_tree(root: Path, read: Collection[str], unread: Mapping[str, str], absent: Collection[str] = ()) -> None:
+    """Every entry below ``root`` is accounted for: a ``read`` path (the source checks
+    what it holds), a directory on the way to one, or an ``unread`` path (with its
+    reason); ``absent`` release paths were not fetched. Paths are relative POSIX.
+
+    ``unread`` paths inside a read directory are left to the source that lists it.
+    """
+    outside = {path for path in unread if not any(path.startswith(f"{parent}/") for parent in read)}
+    covered = set(read) | outside
+    ancestors = {path.rsplit("/", depth)[0] for path in covered for depth in range(1, path.count("/") + 1)}
+    if len(covered) != len(read) + len(outside) or covered & ancestors or covered & set(absent):
+        raise ValueError(f"{root}: read, unread and absent paths must be distinct and not nested")
+    unconfigured: list[str] = []
+    pending = [""]
+    while pending:
+        directory = pending.pop()
+        for entry in sorted((root / directory).iterdir()):
+            name = f"{directory}/{entry.name}" if directory else entry.name
+            if name in ancestors and entry.is_dir() and not entry.is_symlink():
+                pending.append(name)
+            elif name not in covered:
+                unconfigured.append(name)
+    missing = sorted(path for path in {*read, *unread} if not (root / path).exists())
+    fetched = sorted(path for path in absent if (root / path).exists())
+    if unconfigured or missing or fetched:
+        raise ValueError(
+            f"{root}: unconfigured {sorted(unconfigured)}, missing {missing}, present but not fetched {fetched}"
+        )
 
 
 def stored_size(width: int, height: int, max_height: int) -> tuple[int, int]:

@@ -7,9 +7,12 @@ reconstruction pipeline, not human annotation: every clip records
 decoded frame ``0..N-1``; invisible rows record ``(0, 0)``. The 2D/3D human
 keypoints, paddles, table, metadata and the 3D reconstruction stay beside the
 video in the extracted release (``source_video`` names the rally directory).
-A rally directory holds its video, its ball CSV and those companions only
-(macOS ``.DS_Store`` files of the release are ignored); any other file stops
-the build. Every CSV number is a plain non-negative decimal integer.
+``root`` holds ``release_data/`` (and its ``unread`` entries), which holds
+``match<id>/match<id>_<rally>/`` directories only. A rally directory holds its
+video, its ball CSV and those companions only (macOS ``.DS_Store`` files of the
+release are ignored); any other file stops the build. The ball CSV is read as
+written: ``\n`` line ends, no empty line, exactly four fields per row, every
+number a plain non-negative decimal integer.
 
 The release has no split: whole matches go to train, val and test by the
 deterministic group split, weighted by frames with a detected ball.
@@ -17,7 +20,7 @@ deterministic group split, weighted by frames with a detected ball.
 
 from __future__ import annotations
 
-import csv
+import re
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Literal
@@ -30,7 +33,16 @@ from src.tasks.ball_detection.data.datasets.contracts import (
 from src.tasks.base.annotation.contracts import Document
 from src.utils.data.splits import GroupSplitConfig, make_group_split_map
 
-from .common import Output, VideoLabels, decimal, probe_all, sha256
+from .common import (
+    Output,
+    VideoLabels,
+    check_tree,
+    decimal,
+    probe_all,
+    sha256,
+    table,
+    text_lines,
+)
 
 COLUMNS = ("Frame", "Visibility", "X", "Y")
 RELEASE_DIR = "release_data"
@@ -44,6 +56,7 @@ COMPANIONS = (
     "_table.csv",
 )
 IGNORED = frozenset({".DS_Store"})
+_MATCH = re.compile(r"match(?:0|[1-9][0-9]*)")
 
 
 class GroupSplit(Document):
@@ -63,11 +76,11 @@ def rally_dirs(root: Path) -> list[Path]:
     """``release_data/match<id>/match<id>_<rally>/`` directories, in a stable order."""
     rallies: list[Path] = []
     for match in sorted((root / RELEASE_DIR).iterdir()):
-        if not match.is_dir() or not match.name.startswith("match"):
+        if not match.is_dir() or not _MATCH.fullmatch(match.name):
             raise ValueError(f"Unexpected entry in the LATTE-MV release: {match}")
         for rally in sorted(match.iterdir()):
-            if not rally.is_dir() or not rally.name.startswith(f"{match.name}_"):
-                raise ValueError(f"Unexpected entry in {match}: {rally.name}")
+            if not rally.is_dir() or not re.fullmatch(rf"{match.name}_(?:0|[1-9][0-9]*)", rally.name):
+                raise ValueError(f"Unexpected entry in {match}: {rally.name!r}")
             _check_rally(rally)
             rallies.append(rally)
     if not rallies:
@@ -90,11 +103,7 @@ def _check_rally(rally: Path) -> None:
 
 def read_ball_csv(path: Path, frame_count: int) -> dict[int, dict[str, Any]]:
     """Fields of every decoded frame; the CSV must list each frame once, in order."""
-    with path.open(encoding="utf-8", newline="") as handle:
-        reader = csv.DictReader(handle)
-        if tuple(reader.fieldnames or ()) != COLUMNS:
-            raise ValueError(f"{path}: expected columns {COLUMNS}, got {reader.fieldnames}")
-        rows = list(reader)
+    rows = table(text_lines(path, "\n"), ",", COLUMNS, str(path))
     if [decimal(row["Frame"], f"{path} Frame") for row in rows] != list(range(frame_count)):
         raise ValueError(f"{path}: frames must be 0..{frame_count - 1} in order, once each")
     fields: dict[int, dict[str, Any]] = {}
@@ -111,6 +120,7 @@ def read_ball_csv(path: Path, frame_count: int) -> dict[int, dict[str, Any]]:
 
 
 def latte_mv_videos(config: LatteMv, root: Path) -> tuple[list[VideoLabels], ExternalSource]:
+    check_tree(root, (RELEASE_DIR,), config.unread)
     rallies = rally_dirs(root)
     paths = [rally / f"{rally.name}.mp4" for rally in rallies]
     timelines = probe_all(paths, config.workers)
@@ -165,6 +175,6 @@ def latte_mv_videos(config: LatteMv, root: Path) -> tuple[list[VideoLabels], Ext
         segment_context=config.segments.context,
         segment_merge_gap=config.segments.merge_gap,
         max_height=config.max_height,
-        excluded={},
+        excluded=dict(sorted(config.unread.items())),
     )
     return videos, source

@@ -1,7 +1,9 @@
 """Tiny external releases (TTA, TTHQ, Ball-YOLO, LATTE-MV) in their original layouts.
 
 Every video frame is a uniform gray of ``frame_value(index)``, so a stored JPEG
-identifies the source frame it was decoded from.
+identifies the source frame it was decoded from. Each release has a ball on the
+last pixel centre of a train clip (``EDGES``), and the writers take the native
+frame size so the same releases can be stored downscaled.
 """
 
 from __future__ import annotations
@@ -20,6 +22,7 @@ from src.tasks.ball_detection.generate_dataset.generation import Generation, Sou
 from src.tasks.base.annotation.media import encode_video
 
 SIZE = (64, 48)  # width, height
+Size = tuple[int, int]
 TIME_BASE = Fraction(1, 1000)
 PTS_STEP = 100  # 10 fps
 SEGMENTS = {"context": 2, "merge_gap": 4}
@@ -39,7 +42,7 @@ def source_frames(gray_levels: list[float]) -> list[int]:
     return indices
 
 
-def write_video(path: Path, frames: int, *, size: tuple[int, int] = SIZE) -> None:
+def write_video(path: Path, frames: int, *, size: Size = SIZE) -> None:
     """A ``frames``-frame 10 fps video whose frame ``i`` is gray ``frame_value(i)``."""
     width, height = size
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -76,94 +79,111 @@ def tthq_row(frame: int, x: float, y: float, flag: float) -> str:
     return ";".join([str(frame), str(x), str(y), str(flag)] + ["0.0"] * 45)
 
 
-def write_tthq(root: Path) -> None:
-    """Video ``01`` (40 frames, cut from 1 s = frame 10) and table-only ``204``."""
+def crlf(*lines: str) -> str:
+    """TTHQ's CSVs end every line with ``\\r\\n``."""
+    return "".join(f"{line}\r\n" for line in lines)
+
+
+def write_tthq(root: Path, size: Size = SIZE) -> None:
+    """Video ``01`` (40 frames, cut from 1 s = frame 10) and table-only ``204``;
+    cut frame 2 has a ball on the last pixel centre."""
     annotations = root / "annotations"
     annotations.mkdir(parents=True)
     rows = [
-        tthq_row(2, 10.0, 12.0, 2.0),
+        tthq_row(2, float(size[0] - 1), 12.0, 2.0),
         tthq_row(3, 20.0, 14.0, 1.0),
         tthq_row(4, 0.0, 0.0, 0.0),
         tthq_row(20, 30.0, 16.0, 2.0),
     ]
-    (annotations / "01_cut_keypoints.csv").write_text(
-        "#30\n" + TTHQ_HEADER + "\n" + "\n".join(rows) + "\n"
-    )
+    (annotations / "01_cut_keypoints.csv").write_bytes(crlf("#30", TTHQ_HEADER, *rows).encode())
     # As in the release: '#<cut frames>' for keypoints, '#<event rows>' for events.
-    (annotations / "01_cut_events.csv").write_text(
-        "#3\nframe;event\n3;Hit\n5;Frontspin\n20;Bounce\n"
+    (annotations / "01_cut_events.csv").write_bytes(
+        crlf("#3", "frame;event", "3;Hit", "5;Frontspin", "20;Bounce").encode()
     )
-    (annotations / "204_cut_keypoints.csv").write_text(
-        "#5\n" + TTHQ_HEADER + "\n" + tthq_row(1, 0.0, 0.0, 0.0) + "\n"
+    (annotations / "204_cut_keypoints.csv").write_bytes(
+        crlf("#5", TTHQ_HEADER, tthq_row(1, 0.0, 0.0, 0.0)).encode()
     )
-    (annotations / "204_cut_events.csv").write_text("#0\nframe;event\n")
-    write_video(root / "videos" / "01_abcdefghijk.mp4", 40)
+    (annotations / "204_cut_events.csv").write_bytes(crlf("#0", "frame;event").encode())
+    (root / "video_list.txt").write_text("01 https://www.youtube.com/watch?v=abcdefghijk\n")
+    write_video(root / "videos" / "01_abcdefghijk.mp4", 40, size=size)
 
 
-TTHQ: dict[str, Any] = {
-    "dataset": "tthq",
-    "root": "racket/tthq",
-    "videos": {"01": {"youtube_id": "abcdefghijk", "fps": 10, "height": 48, "cut_start_s": 1}},
-    "excluded": {"204": "table keypoints only"},
-    "split": {"train": ["01"], "val": [], "test": []},
-    **COMMON,
-}
+def tthq_config(size: Size = SIZE) -> dict[str, Any]:
+    return {
+        "dataset": "tthq",
+        "root": "racket/tthq",
+        "videos": {"01": {"youtube_id": "abcdefghijk", "fps": 10, "height": size[1], "cut_start_s": 1}},
+        "excluded": {"204": "table keypoints only"},
+        "unread": {"video_list.txt": "download list"},
+        "split": {"train": ["01"], "val": [], "test": []},
+        **COMMON,
+    }
 
 
-def tta_entry(video: str, points: list[tuple[int, int, int, str]]) -> dict[str, object]:
+def tta_entry(video: str, points: list[tuple[int, int, int, str]], size: Size = SIZE) -> dict[str, object]:
     return {
         "video": video,
-        "width": SIZE[0],
-        "height": SIZE[1],
+        "width": size[0],
+        "height": size[1],
         "ball_pos": [
             {"frame": f, "ball_x": x, "ball_y": y, "visibility": v} for f, x, y, v in points
         ],
     }
 
 
-def write_tta(root: Path) -> None:
-    """``train_a`` (an ``.MP4`` file) and ``train b`` (a space, as in one release name) in
-    train.json, ``test_a.mp4`` twice in test.json, one unannotated video."""
+def write_tta(root: Path, size: Size = SIZE) -> None:
+    """``train_a`` (an ``.MP4`` file; frame 2 on the last pixel centre) and ``train b``
+    (a space, as in one release name) in train.json, ``test_a.mp4`` twice in test.json,
+    one unannotated video, and a dataset card."""
+    edge = size[0] - 1
     train = [
         tta_entry(
-            "train_a", [(1, 10, 12, "V1"), (2, 11, 13, "V2"), (3, 12, 14, "V3"), (4, 0, 0, "V0")]
+            "train_a",
+            [(1, 10, 12, "V1"), (2, edge, 13, "V2"), (3, 12, 14, "V3"), (4, 0, 0, "V0")],
+            size,
         ),
-        {**tta_entry("train b", [(0, 5, 5, "V1")]), "id": 2},
+        {**tta_entry("train b", [(0, 5, 5, "V1")], size), "id": 2},
     ]
-    test_entry = {**tta_entry("test_a.mp4", [(5, 20, 20, "V1")]), "id": 7}
+    test_entry = {**tta_entry("test_a.mp4", [(5, 20, 20, "V1")], size), "id": 7}
     root.mkdir(parents=True)
     (root / "train.json").write_text(json.dumps(train))
     (root / "test.json").write_text(json.dumps([test_entry, test_entry]))
+    (root / "README.md").write_text("# TTA\n")
     for name, frames in (
         ("train_a.MP4", 8),
         ("train b.mp4", 3),
         ("test_a.mp4", 10),
         ("unlabelled.mp4", 2),
     ):
-        write_video(root / "videos" / name, frames)
+        write_video(root / "videos" / name, frames, size=size)
 
 
-TTA: dict[str, Any] = {
-    "dataset": "tta",
-    "root": "racket/tta",
-    "val_videos": ["train b"],
-    "unannotated_videos": ["unlabelled"],
-    **COMMON,
-}
+def tta_config(size: Size = SIZE) -> dict[str, Any]:
+    return {
+        "dataset": "tta",
+        "root": "racket/tta",
+        "val_videos": ["train b"],
+        "unannotated_videos": ["unlabelled"],
+        "unread": {"README.md": "dataset card"},
+        **COMMON,
+    }
 
 
-def write_latte(root: Path) -> None:
-    """Two matches with one rally each; rally ``match2_5`` has an undetected frame.
-    Each rally keeps a release companion and ``match2_5`` a macOS ``.DS_Store``."""
+def write_latte(root: Path, size: Size = SIZE) -> None:
+    """Two matches with one rally each; rally ``match2_5`` has an undetected frame and
+    frame 1 of ``match1_3`` is on the last pixel centre. Each rally keeps a release
+    companion and ``match2_5`` a macOS ``.DS_Store``."""
     for match, rally, visible in (
         ("match1", "match1_3", [1, 1, 1]),
         ("match2", "match2_5", [1, 0, 1, 1]),
     ):
         directory = root / "release_data" / match / rally
-        write_video(directory / f"{rally}.mp4", len(visible))
+        write_video(directory / f"{rally}.mp4", len(visible), size=size)
         rows = [
             f"{i},{v},{10 + i if v else 0},{20 + i if v else 0}" for i, v in enumerate(visible)
         ]
+        if rally == "match1_3":
+            rows[1] = f"1,1,{size[0] - 1},21"
         (directory / f"{rally}_ball.csv").write_text(
             "Frame,Visibility,X,Y\n" + "\n".join(rows) + "\n"
         )
@@ -171,21 +191,23 @@ def write_latte(root: Path) -> None:
     (root / "release_data" / "match2" / "match2_5" / ".DS_Store").write_bytes(b"\0")
 
 
-LATTE_MV: dict[str, Any] = {
-    "dataset": "latte_mv",
-    "root": "racket/latte_mv",
-    "split": {"val_ratio": 0.0, "test_ratio": 0.0, "seed": 0},
-    **COMMON,
-}
+def latte_config(size: Size = SIZE) -> dict[str, Any]:
+    return {
+        "dataset": "latte_mv",
+        "root": "racket/latte_mv",
+        "split": {"val_ratio": 0.0, "test_ratio": 0.0, "seed": 0},
+        "unread": {},
+        **COMMON,
+    }
 
 
-def yolo_line(x: float, y: float, *, width: float = 0.05) -> str:
+def yolo_line(x: float, y: float, *, width: float = 0.05, size: Size = SIZE) -> str:
     """A class-0 box centred on pixel ``(x, y)``: YOLO centres are continuous, pixel ``i``
     spans ``[i, i + 1]``, so its centre is ``(i + 0.5) / size`` (written exactly)."""
-    return f"0 {(x + 0.5) / SIZE[0]!r} {(y + 0.5) / SIZE[1]!r} {width!r} 0.06"
+    return f"0 {(x + 0.5) / size[0]!r} {(y + 0.5) / size[1]!r} {width!r} 0.06"
 
 
-def write_ball_yolo(root: Path) -> None:
+def write_ball_yolo(root: Path, size: Size = SIZE) -> None:
     """Tennis ``rally`` split into two 6-frame parts; table tennis ``serve`` whose label
     folder is misspelled ``serv`` (its files still carry the video's name).
 
@@ -195,65 +217,85 @@ def write_ball_yolo(root: Path) -> None:
     """
     tennis_videos, tennis_labels = root / "tennis" / "Videos", root / "tennis" / "Labels"
     for part in (1, 2):
-        write_video(tennis_videos / f"rally_({part}).mp4", 6)
+        write_video(tennis_videos / f"rally_({part}).mp4", 6, size=size)
     (tennis_videos / "README.MD").write_text("sources\n")
     labels = tennis_labels / "rally"
     labels.mkdir(parents=True)
     for index, x in ((1, 16), (7, 32), (9, 4)):
-        (labels / f"rally_{index}.txt").write_text(yolo_line(x, 12) + "\n")
-    (labels / "rally_2.txt").write_text(yolo_line(SIZE[0] - 1, 12, width=1 / SIZE[0]) + "\n")
-    (labels / "rally_8.txt").write_text(yolo_line(8, 8) + "\n" + yolo_line(40, 30) + "\n")
+        (labels / f"rally_{index}.txt").write_text(yolo_line(x, 12, size=size) + "\n")
+    edge = yolo_line(size[0] - 1, 12, width=1 / size[0], size=size)
+    (labels / "rally_2.txt").write_text(edge + "\n")
+    (labels / "rally_8.txt").write_text(
+        yolo_line(8, 8, size=size) + "\n" + yolo_line(40, 30, size=size) + "\n"
+    )
     tt_videos, tt_labels = (
         root / "tableTennis" / "Videos" / "set",
         root / "tableTennis" / "Labels" / "set",
     )
-    write_video(tt_videos / "serve.avi", 4)
+    write_video(tt_videos / "serve.avi", 4, size=size)
     (tt_labels / "serv").mkdir(parents=True)
-    (tt_labels / "serv" / "serve_2.txt").write_text(yolo_line(20, 20) + "\n")
+    (tt_labels / "serv" / "serve_2.txt").write_text(yolo_line(20, 20, size=size) + "\n")
     (tt_labels / "serv_original.csv").write_text("Frame,Visibility,X,Y\n")
 
 
-BALL_YOLO: dict[str, Any] = {
-    "dataset": "ball_yolo",
-    "root": "racket/ball_yolo",
-    "subsets": {
-        "tennis": {
-            "sport": "tennis",
-            "videos": "tennis/Videos",
-            "labels": "tennis/Labels",
-            "ignore": ["README.MD"],
+def ball_yolo_config(size: Size = SIZE) -> dict[str, Any]:
+    return {
+        "dataset": "ball_yolo",
+        "root": "racket/ball_yolo",
+        "subsets": {
+            "tennis": {"sport": "tennis", "videos": "tennis/Videos", "labels": "tennis/Labels"},
+            "table_tennis_set": {
+                "sport": "table_tennis",
+                "videos": "tableTennis/Videos/set",
+                "labels": "tableTennis/Labels/set",
+            },
         },
-        "table_tennis_set": {
-            "sport": "table_tennis",
-            "videos": "tableTennis/Videos/set",
-            "labels": "tableTennis/Labels/set",
-            "ignore": ["serv_original.csv"],
+        "excluded_folders": {"tableTennis/openTT": "not fetched"},
+        "unread": {
+            "tennis/Videos/README.MD": "notes",
+            "tableTennis/Labels/set/serv_original.csv": "CSV labels",
         },
-    },
-    "excluded_folders": {"tableTennis/openTT": "not fetched"},
-    "label_aliases": {"serv": "serve"},
-    "excluded_videos": {},
-    "label_shifts": {"rally": [[1, 2, 1]]},
-    "dropped_labels": {"rally": [[9, 9]]},
-    "split": {"train": ["rally"], "val": [], "test": ["serve"]},
-    **COMMON,
-}
+        "label_aliases": {"serv": "serve"},
+        "excluded_videos": {},
+        "label_shifts": {"rally": [[1, 2, 1]]},
+        "dropped_labels": {"rally": [[9, 9]]},
+        "split": {"train": ["rally"], "val": [], "test": ["serve"]},
+        **COMMON,
+    }
+
 
 RELEASES = {
-    "tta": (write_tta, TTA),
-    "tthq": (write_tthq, TTHQ),
-    "ball_yolo": (write_ball_yolo, BALL_YOLO),
-    "latte_mv": (write_latte, LATTE_MV),
+    "tta": (write_tta, tta_config),
+    "tthq": (write_tthq, tthq_config),
+    "ball_yolo": (write_ball_yolo, ball_yolo_config),
+    "latte_mv": (write_latte, latte_config),
+}
+# Train clip and frame of each release's ball on the last pixel centre (x = W - 1).
+EDGES = {
+    "tta": ("tta/train_a/000000-000007", 2),
+    "tthq": ("tthq/01/000010-000016", 2),
+    "ball_yolo": ("ball_yolo/tennis/rally/part1/000000-000006", 3),
+    "latte_mv": ("latte_mv/match1/match1_3/000000-000003", 1),
 }
 
 
-def build_external(data_root: Path, name: str, **changes: Any) -> BallDataset:
-    """Write the tiny release of ``name`` below ``data_root`` and generate its dataset."""
+def write_release(data_root: Path, name: str, size: Size = SIZE) -> tuple[Path, dict[str, Any]]:
+    """Write the tiny release of ``name`` (``size`` frames); return its root and config."""
     write, config = RELEASES[name]
-    source = TypeAdapter(Source).validate_python({**config, **changes})
-    release = data_root / config["root"]
+    settings = config(size)
+    release = data_root / settings["root"]
+    write(release, size)
+    return release, settings
+
+
+def build_external(data_root: Path, name: str, *, size: Size = SIZE, **changes: Any) -> BallDataset:
+    """Write the tiny release of ``name`` below ``data_root`` (if absent) and generate its dataset."""
+    write, config = RELEASES[name]
+    settings = config(size)
+    release = data_root / settings["root"]
     if not release.exists():
-        write(release)
+        write(release, size)
+    source = TypeAdapter(Source).validate_python({**settings, **changes})
     destination = data_root / "ball_detection" / name
     destination.parent.mkdir(parents=True, exist_ok=True)
     return Generation(source, release, destination).build()

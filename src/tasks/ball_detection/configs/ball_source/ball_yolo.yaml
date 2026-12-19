@@ -3,18 +3,30 @@ dataset: ball_yolo
 root: racket_sports_external/ball_yolo/repo
 origin: GitHub Zoutianjian/Ball-Yolo-A-Sport-Ball-Dataset at c6992050 (unblurred original videos)
 subsets:
-  tennis: {sport: tennis, videos: tennis/Videos, labels: tennis/Labels, ignore: [README.MD]}
-  table_tennis_bmn: {sport: table_tennis, videos: tableTennis/Videos/BMN, labels: tableTennis/Labels/BMN, ignore: []}
-  table_tennis_blurball:
-    sport: table_tennis
-    videos: tableTennis/Videos/BlurBall
-    labels: tableTennis/Labels/Blurball
-    # The release's own notes and CSV labels beside the YOLO folders.
-    ignore: [README.md, 00_001New.csv, 01_001New.csv, 03_001New.csv, 08_001New.csv, 16_001New.csv, 21_001New.csv]
-  table_tennis_fmo: {sport: table_tennis, videos: tableTennis/Videos/FMO, labels: tableTennis/Labels/FMO, ignore: []}
-  table_tennis_default: {sport: table_tennis, videos: tableTennis/Videos/default, labels: tableTennis/Labels/default, ignore: []}
+  tennis: {sport: tennis, videos: tennis/Videos, labels: tennis/Labels}
+  table_tennis_bmn: {sport: table_tennis, videos: tableTennis/Videos/BMN, labels: tableTennis/Labels/BMN}
+  table_tennis_blurball: {sport: table_tennis, videos: tableTennis/Videos/BlurBall, labels: tableTennis/Labels/Blurball}
+  table_tennis_fmo: {sport: table_tennis, videos: tableTennis/Videos/FMO, labels: tableTennis/Labels/FMO}
+  table_tennis_default: {sport: table_tennis, videos: tableTennis/Videos/default, labels: tableTennis/Labels/default}
+# Repository folders at c6992050 that are neither fetched nor read.
 excluded_folders:
-  tableTennis/openTT: relabelled OpenTTGames footage, neither fetched nor read
+  footBall: football, not a racket sport
+  tableTennis/Labels/openTT: relabelled OpenTTGames footage
+  tableTennis/Videos/openTT: relabelled OpenTTGames footage
+unread:
+  .git: Git metadata of the sparse checkout at c6992050
+  README.md: repository notes
+  tennis/README.md: references of the tennis videos
+  tableTennis/README.md: references of the table tennis videos
+  tennis/Videos/README.MD: notes on video names and frame indices
+  tableTennis/Videos/README.MD: notes on video names and frame indices
+  tableTennis/Labels/Blurball/README.md: notes on the concatenated BlurBall videos
+  tableTennis/Labels/Blurball/00_001New.csv: BlurBall CSV labels (the YOLO folder is read)
+  tableTennis/Labels/Blurball/01_001New.csv: BlurBall CSV labels (the YOLO folder is read)
+  tableTennis/Labels/Blurball/03_001New.csv: BlurBall CSV labels (the YOLO folder is read)
+  tableTennis/Labels/Blurball/08_001New.csv: BlurBall CSV labels (the YOLO folder is read)
+  tableTennis/Labels/Blurball/16_001New.csv: BlurBall CSV labels (the YOLO folder is read)
+  tableTennis/Labels/Blurball/21_001New.csv: BlurBall CSV labels (the YOLO folder is read)
 label_aliases:
   pingpont_side: pingpong_side
 # Measured per label against the released video, then checked by eye.

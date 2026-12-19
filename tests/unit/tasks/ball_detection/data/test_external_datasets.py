@@ -62,10 +62,11 @@ def test_only_an_explicit_positive_uses_latte_mv_pseudo_labels(external_root: Pa
         with pytest.raises(ValueError, match="pseudo_labels='positive'"):
             teacher(sample, **KWARGS, pseudo_labels=value)  # type: ignore[arg-type]
     positive = teacher(sample, **KWARGS, pseudo_labels="positive")  # type: ignore[arg-type]
-    assert positive.heatmap == "positive" and positive.observed_xy == (11.0, 21.0)
+    # Frame 1 lies on the last pixel centre (x = 63 of 64), still inside the image.
+    assert positive.heatmap == "positive" and positive.observed_xy == (63.0, 21.0)
     # The decision applies in every split: test frames are references too.
     held_out = teacher(replace(sample, split="test"), **KWARGS, pseudo_labels="positive")  # type: ignore[arg-type]
-    assert held_out.observed_xy == (11.0, 21.0)
+    assert held_out.observed_xy == (63.0, 21.0)
     tta = _clip(external_root, "tta", "tta/train_a/000000-000007")[1]
     with pytest.raises(ValueError, match="LATTE-MV"):
         teacher(tta, **KWARGS, pseudo_labels="positive")  # type: ignore[arg-type]

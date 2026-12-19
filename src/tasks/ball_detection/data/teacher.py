@@ -72,8 +72,9 @@ def teacher(
 ) -> Teacher:
     """Only training can opt into estimates. Evaluation always refers to observations.
 
-    Meiji 4cam maps endpoint to endpoint. Earlier recordings use a width ratio
-    and may have stored coordinates between the last pixel centre and the edge.
+    Meiji 4cam and the external releases map endpoint to endpoint. Earlier
+    recordings use a width ratio and may have stored coordinates between the last
+    pixel centre and the edge.
     LATTE-MV pseudo labels are positives only when ``pseudo_labels`` says so,
     in every split; any other value is an error. Ball-YOLO boxes do not tell
     which of several balls is in play, so a frame with several boxes is masked.

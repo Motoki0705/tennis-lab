@@ -1,12 +1,14 @@
 """TTA_Tracking (TOTNet) ``train.json``/``test.json`` and match videos -> the ``tta`` dataset.
 
 Layout below ``root`` (the Hugging Face snapshot): ``train.json``, ``test.json``
-and ``videos/<video>``. Each JSON entry is ``{video, width, height, ball_pos:
-[{frame, ball_x, ball_y, visibility}]}``; ``frame`` is the 0-based index of
-sequential decoding (the release's ``frame_extraction.py``), i.e. the decoded
-presentation order. ``frame``, the coordinates and the frame size are JSON
-integers in the release; anything else (a fraction, ``true``, a string) is an
-error rather than truncated. The visibility code and coordinates are kept as recorded;
+and ``videos/<video>``; every other entry of ``root`` is listed in ``unread`` with
+its reason, and anything else stops the build. Each JSON entry is ``{video, [id,]
+width, height, ball_pos: [{frame, ball_x, ball_y, visibility}]}``; ``frame`` is
+the 0-based index of sequential decoding (the release's ``frame_extraction.py``),
+i.e. the decoded presentation order. ``frame``, the coordinates and the frame
+size are JSON integers in the release; anything else (a fraction, ``true``, a
+string) is an error rather than truncated, and so is a key repeated in one
+object. The visibility code and coordinates are kept as recorded;
 ``datasets/external.py`` maps them to balls (``V0`` is unresolved).
 
 The split is the release's: ``test.json`` videos are test, ``train.json``
@@ -19,7 +21,6 @@ an error. Clip and recording IDs are the file stems with characters outside
 
 from __future__ import annotations
 
-import json
 import re
 from pathlib import Path
 from typing import Any, Literal
@@ -29,12 +30,14 @@ from src.tasks.ball_detection.data.datasets.contracts import (
     Split,
     TtaFrame,
 )
+from src.tasks.ball_detection.data.datasets.integrity import parse_json
 
-from .common import Output, VideoLabels, json_integer, probe_all, sha256
+from .common import Output, VideoLabels, check_tree, json_integer, probe_all, sha256
 
 _ENTRY_KEYS = {"video", "width", "height", "ball_pos"}
 _POINT_KEYS = {"frame", "ball_x", "ball_y", "visibility"}
 _VISIBILITY = {"V0", "V1", "V2", "V3"}
+RELEASES = ("train.json", "test.json")
 
 
 class Tta(Output):
@@ -48,15 +51,21 @@ class Tta(Output):
 
 
 def _entries(path: Path) -> dict[str, dict[str, Any]]:
+    """Entries by video stem; ``parse_json`` refuses a key repeated in one object."""
+    document = parse_json(path.read_bytes())
+    if not isinstance(document, list):
+        raise ValueError(f"{path}: expected a list of video entries")
     entries: dict[str, dict[str, Any]] = {}
-    for entry in json.loads(path.read_text(encoding="utf-8")):
-        if not _ENTRY_KEYS <= set(entry) <= _ENTRY_KEYS | {"id"}:
-            raise ValueError(f"{path}: entry keys {sorted(entry)}")
-        if not isinstance(entry["video"], str):
-            raise ValueError(f"{path}: video name {entry['video']!r} is not a string")
+    for entry in document:
+        if not isinstance(entry, dict) or not _ENTRY_KEYS <= set(entry) <= _ENTRY_KEYS | {"id"}:
+            raise ValueError(f"{path}: entry {str(entry)[:80]} is not an object with keys {sorted(_ENTRY_KEYS)} [and id]")
+        if not isinstance(entry["video"], str) or not isinstance(entry["ball_pos"], list):
+            raise ValueError(f"{path}: video {entry['video']!r} needs a string name and a list ball_pos")
         stem = entry["video"].removesuffix(".mp4")
         for key in ("width", "height"):
             json_integer(entry[key], f"{path}: {stem} {key}", minimum=1)
+        if "id" in entry:
+            json_integer(entry["id"], f"{path}: {stem} id", minimum=0)
         labels = {key: entry[key] for key in _ENTRY_KEYS}
         if stem in entries and entries[stem] != labels:
             raise ValueError(f"{path}: {stem} is listed twice with different labels")
@@ -67,7 +76,7 @@ def _entries(path: Path) -> dict[str, dict[str, Any]]:
 def _fields(entry: dict[str, Any], path: Path, stem: str) -> dict[int, dict[str, Any]]:
     fields: dict[int, dict[str, Any]] = {}
     for point in entry["ball_pos"]:
-        if set(point) != _POINT_KEYS or point["visibility"] not in _VISIBILITY:
+        if not isinstance(point, dict) or set(point) != _POINT_KEYS or point["visibility"] not in _VISIBILITY:
             raise ValueError(f"{path}: {stem} has an unexpected point {point}")
         where = f"{path}: {stem} point {point}"
         frame = json_integer(point["frame"], where, minimum=0)
@@ -82,6 +91,7 @@ def _fields(entry: dict[str, Any], path: Path, stem: str) -> dict[int, dict[str,
 
 
 def tta_videos(config: Tta, root: Path) -> tuple[list[VideoLabels], ExternalSource]:
+    check_tree(root, (*RELEASES, "videos"), config.unread)
     train = _entries(root / "train.json")
     test = _entries(root / "test.json")
     if train.keys() & test.keys():
@@ -109,7 +119,7 @@ def tta_videos(config: Tta, root: Path) -> tuple[list[VideoLabels], ExternalSour
     if len(set(ids.values())) != len(ids):
         raise ValueError("TTA video names collide after replacing characters outside [A-Za-z0-9_.-]")
     timelines = probe_all([present[stem] for stem in stems], config.workers)
-    hashes = {name: sha256(root / name) for name in ("train.json", "test.json")}
+    hashes = {name: sha256(root / name) for name in RELEASES}
     videos: list[VideoLabels] = []
     for stem in stems:
         path = present[stem]
@@ -148,7 +158,14 @@ def tta_videos(config: Tta, root: Path) -> tuple[list[VideoLabels], ExternalSour
         segment_context=config.segments.context,
         segment_merge_gap=config.segments.merge_gap,
         max_height=config.max_height,
-        excluded={f"videos/{present[stem].name}": "no release JSON annotates it" for stem in sorted(unannotated)},
+        excluded=dict(
+            sorted(
+                {
+                    **{f"videos/{present[stem].name}": "no release JSON annotates it" for stem in unannotated},
+                    **config.unread,
+                }.items()
+            )
+        ),
     )
     return videos, source
 
