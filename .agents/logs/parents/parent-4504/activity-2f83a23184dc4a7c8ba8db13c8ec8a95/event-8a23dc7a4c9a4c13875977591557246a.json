@@ -1,0 +1,79 @@
+{
+  "record": {
+    "data": {
+      "action_id": "9a46eb50932a4c32be7c3a16139eb144",
+      "auxiliary": {
+        "effective_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "elapsed_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "selected_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "usage": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "wait_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        }
+      },
+      "changes": {
+        "code": "unconfirmed",
+        "conditions": "unconfirmed",
+        "instruction": "unconfirmed",
+        "requirements": "unconfirmed",
+        "verified_scope": "unconfirmed"
+      },
+      "evidence": [
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=review_tools.github_comments; artifact=retrieval received receipt; content_sha256=630756faeffae7317b288d552d3430a8858bfb83739333e53015664018130a18; private evidence"
+        }
+      ],
+      "final_report": {
+        "reason": "not a final-report observation",
+        "status": "unavailable"
+      },
+      "observer": "machine",
+      "previous_result_id": null,
+      "repeat": null,
+      "status": "failure",
+      "summary": "review_tools.github_comments: failure; error=FORBIDDEN_SCOPE",
+      "verifies": []
+    },
+    "id": "8a23dc7a4c9a4c13875977591557246a",
+    "kind": "result",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "2f83a23184dc4a7c8ba8db13c8ec8a95",
+      "delegation": null,
+      "issue": null,
+      "parent": 4504,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": "71df804b69634c0dbc660208605fc17f"
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-19T15:09:46.266917+00:00"
+      },
+      "recorded_at": "2026-12-19T15:09:46.266974+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}
