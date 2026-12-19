@@ -2,25 +2,39 @@
 
 結果 → 親の判断と理由 → 実際の行動 → 次の結果を、参照で辿る表示です。
 
-反映範囲: このHEADの記録集合 0 件。記録時刻 記録なし。
+反映範囲: このHEADの記録集合 13 件。記録時刻 2026-12-19T15:55:54.263740+00:00 〜 2026-12-19T16:25:21.261026+00:00。
 
 公開待ち: このHEADのmain反映と、まだGitに無い非公開記録は `decision-log-status` で照合してください。ここでは未公開件数や最新状態を推測しません。
 
 [上の階層](../README.md) · [親一覧](../../README.md)
 
-0 記録 / 判断 0 件。失敗・拒否の結果: 0 件。未判断の結果: 0 件。親の確認未記録: 0 件。判断済み未実行の計画: 0 件。記録不足の最終報告: 0 件（結果イベント単位）。最終報告の観測対象外: 0 件（結果イベント単位）。
+13 記録 / 判断 1 件。失敗・拒否の結果: 0 件。未判断の結果: 5 件。親の確認未記録: 5 件。判断済み未実行の計画: 0 件。記録不足の最終報告: 0 件（結果イベント単位）。最終報告の観測対象外: 2 件（結果イベント単位）。
 
-公開workerログ: 1 ターン（分母）。対応イベントあり: 0 ターン / 対応イベントなし: 1 ターン。イベントのみ: 0 ターン。和集合: 1 ターン。最終報告なし（終了・欠落の根拠あり）: 0 ターン。稼働中: 0 ターン。終了未確認: 0 ターン。最終報告あり・公開保留: 0 ターン。
+公開workerログ: 1 ターン（分母）。対応イベントあり: 1 ターン / 対応イベントなし: 0 ターン。イベントのみ: 0 ターン。和集合: 1 ターン。最終報告なし（終了・欠落の根拠あり）: 0 ターン。稼働中: 0 ターン。終了未確認: 0 ターン。最終報告あり・公開保留: 0 ターン。
 
 対応数は公開worker3ファイルのあるターンを分母にしたものです。イベントのみのターンを加えた和集合とは分けます。対応イベントの存在は、親判断の記録・受入・網羅性を保証しません。
 
-直近の観測（受入の判定とは別）: 結果・行動の記録なし
+## 最近の親判断
+
+判断 1 件。直近1件を表示。過去の判断は各活動の詳細へ。
+
+| 時刻・対象 | 結果 | 親の判断と理由 | 次の行動・実行状態 | 根拠 |
+| --- | --- | --- | --- | --- |
+| [判断 698](../activity-9d8032ca87f94cb3b5d14a4d74cc8458/README.md#record-4fe944bd5bcf4d71b5f4ebada81ad0e7)<br>2026-12-19T15:55:54.263740+00:00（記録時刻）<br>[親 &#35;4504](../README.md) / [担当 &#35;4781](README.md) | 入力: 初回要求・合意（根拠参照） | continue: &#35;&#35; 親からの追加の文脈（Issue にないもの）<br><br>- &#35;4779（PR &#35;4794）と &#35;4780（PR &#35;4787）はマージ済み。新しい規則名は、それぞれの PR と analytics の README の最善推定・位置の節にある。<br>- 検証用の DB は自分で作る: &#96;match-build start-database --container tl4781-&lt;名前&gt; --volume tl4781-&lt;名前&gt; --owner tl4781-&lt;名前&gt;&#96; で作り、返る port と instance を &#96;TENNIS&#95;WEB&#95;DB&#95;&#42;&#96; に入れて &#96;build-match.sh data/tennis&#95;multiview/matches/match&#95;001 --prepare&#96; を実行し、&#96;metrics generate --mode reviewed&#95;sequence&#96; を strict と &#96;--best-estimate&#96; で作る（メイン checkout の &#96;.worktree-outputs/p4504-deploy/4504-deploy/reviewed-r2.sh&#96; が手順の例。&#96;--terminal-gt-sources human&#95;reviewed,human&#95;corrected --terminal-gt-min-confidence high&#96;）。終わったら自分の DB だけを消す。&#96;tennis-web-production-&#42;&#96; と &#96;tl4504-&#42;&#96; には接続しない。<br>- browser-auth の試験は &#96;src/tennis&#95;web/frontend&#96; で &#96;TENNIS&#95;WEB&#95;BROWSER&#95;DATABASE&#95;URL=&lt;自分の DB の builder の URL&gt; TENNIS&#95;WEB&#95;BROWSER&#95;MATCH&#95;ID=1 npx playwright test --config=playwright.auth.config.ts&#96; で動く。試験の前に Web 用スキーマ（&#96;admin db upgrade&#96;、&#96;init-auth.sql&#96;）と &#96;publish-match-list&#96; が要る。frontend の &#96;node&#95;modules&#96; はシンボリックリンクだと Turbopack が解決できないので、自分の worktree で &#96;npm ci&#96; する。<br>- 変更前（e79380cce）の browser-auth の結果: reviewed の DB で 14 件中、最善推定の表示より前に書かれた 2 件が落ちる（real-match.spec.ts の「得点したポイントは対象外」、shot-screens.spec.ts のエリアの率の文字一致）。画面の値自体は正しい。<br>- 共有の &#96;.venv&#96; に alembic がなければ、ストレージ層の README の手順で自分の worktree の環境を用意する。メインの &#96;.venv&#96; に &#96;uv sync&#96; しない。<br>- 本番（tennis-lab.net）には触れない。PR は用意して ready にするが、マージは親が本番の切り替えに合わせて決める（画面の変更を main に入れると Vercel が本番へ自動デプロイし、本番…（表示省略・記録本文を参照） | parent.delegate（新しいAIの起動 / 終了（成果受入とは別）） [行動 699](../activity-9d8032ca87f94cb3b5d14a4d74cc8458/README.md#record-08791750fec34dc191b2df8ad4740d89) → [行動 701](../activity-9d8032ca87f94cb3b5d14a4d74cc8458/README.md#record-f25391e8c3804a899ee98a3b17c613d4) → [行動 704](../activity-9d8032ca87f94cb3b5d14a4d74cc8458/README.md#record-d3979a833aa247d5ac17dc11c10d847e)<br>実行の結果: [結果 700](../activity-9d8032ca87f94cb3b5d14a4d74cc8458/README.md#record-7ec22bcc6aa14094b3074f41d81b3c19) unknown / machine: parent.delegate: unknown / 担当issue: 4781 / launch&#95;state: startup&#95;timeout、[結果 702](../activity-9d8032ca87f94cb3b5d14a4d74cc8458/README.md#record-5c77617009054ffdb1a4d3b91c0d2ae0) unknown / machine: runner.result: agent started / completion and task acceptance unknown、[結果 703](../activity-9d8032ca87f94cb3b5d14a4d74cc8458/README.md#record-5eb10278f309408a8e1f86d49d569ea6) success / machine: runner.result: completed / turn&#95;end&#95;reason: completed / 終了値: 0 | [記録本文](../activity-9d8032ca87f94cb3b5d14a4d74cc8458/event-4fe944bd5bcf4d71b5f4ebada81ad0e7.json)<br>[根拠](https://github.com/Motoki0705/tennis-lab/issues/4781)（内容識別あり・全文復元は未保証）<br>根拠非公開・記録不足: capture&#95;source=parent.delegate; artifact=operation judgement; content&#95;sha256=66c0fe37a49fb64b4b88ba6b0c51b538547abb5e157406e706d4f3ee335faae1; private evidence<br>次の記録: [行動 699](../activity-9d8032ca87f94cb3b5d14a4d74cc8458/README.md#record-08791750fec34dc191b2df8ad4740d89)、[行動 701](../activity-9d8032ca87f94cb3b5d14a4d74cc8458/README.md#record-f25391e8c3804a899ee98a3b17c613d4)、[行動 704](../activity-9d8032ca87f94cb3b5d14a4d74cc8458/README.md#record-d3979a833aa247d5ac17dc11c10d847e) |
+
+直近の観測（受入の判定とは別）: [結果 709](../activity-c89d53fcd2d648188301ded5a911e32c/README.md#record-f31f08cc4f364514bb41be808434294f) success / machine: worker&#95;logs.publish: delegation&#95;key=d-8c00c713b27c4f31a6dabf62e9711f77 / ターン: 1 / 状態: merged<br>[行動 710](../activity-c89d53fcd2d648188301ded5a911e32c/README.md#record-f30de6e546c84a3cb6e6c7b8fb92e0f6) 公開 / 終了（成果受入とは別）
 
 ## 下の階層
 
 | 対象・期間 | 件数と未確認 | 最新の記録 |
 | --- | --- | --- |
-| [担当issue &#35;4781 の委任](d-8c00c713b27c4f31a6dabf62e9711f77/README.md)<br>記録なし | 0 記録 / 判断 0 件。失敗・拒否の結果: 0 件。未判断の結果: 0 件。親の確認未記録: 0 件。判断済み未実行の計画: 0 件。記録不足の最終報告: 0 件（結果イベント単位）。最終報告の観測対象外: 0 件（結果イベント単位）。<br>公開workerログ: 1 ターン（分母）。対応イベントあり: 0 ターン / 対応イベントなし: 1 ターン。イベントのみ: 0 ターン。和集合: 1 ターン。最終報告なし（終了・欠落の根拠あり）: 0 ターン。稼働中: 0 ターン。終了未確認: 0 ターン。最終報告あり・公開保留: 0 ターン。 | 結果・行動の記録なし |
+| [担当issue &#35;4781 の委任](d-8c00c713b27c4f31a6dabf62e9711f77/README.md)<br>2026-12-19T16:21:24.743261+00:00 〜 2026-12-19T16:25:21.261026+00:00 | 6 記録 / 判断 0 件。失敗・拒否の結果: 0 件。未判断の結果: 2 件。親の確認未記録: 2 件。判断済み未実行の計画: 0 件。記録不足の最終報告: 0 件（結果イベント単位）。最終報告の観測対象外: 0 件（結果イベント単位）。<br>公開workerログ: 1 ターン（分母）。対応イベントあり: 1 ターン / 対応イベントなし: 0 ターン。イベントのみ: 0 ターン。和集合: 1 ターン。最終報告なし（終了・欠落の根拠あり）: 0 ターン。稼働中: 0 ターン。終了未確認: 0 ターン。最終報告あり・公開保留: 0 ターン。 | [結果 709](../activity-c89d53fcd2d648188301ded5a911e32c/README.md#record-f31f08cc4f364514bb41be808434294f) success / machine: worker&#95;logs.publish: delegation&#95;key=d-8c00c713b27c4f31a6dabf62e9711f77 / ターン: 1 / 状態: merged<br>[行動 710](../activity-c89d53fcd2d648188301ded5a911e32c/README.md#record-f30de6e546c84a3cb6e6c7b8fb92e0f6) 公開 / 終了（成果受入とは別） |
 
-対応イベントなし: 1 ターン。下の階層で既存の指示と最終報告を参照。
+## 活動別の結果と判断
+
+| 対象・期間 | 件数と未確認 | 最新の記録 |
+| --- | --- | --- |
+| [parent.delegate・runner.result / 担当issue &#35;4781 / https://github.com/Motoki0705/tennis-lab/issues/4781](../activity-9d8032ca87f94cb3b5d14a4d74cc8458/README.md)<br>2026-12-19T15:55:54.263740+00:00 〜 2026-12-19T16:21:19.938322+00:00 | 7 記録 / 判断 1 件。失敗・拒否の結果: 0 件。未判断の結果: 3 件。親の確認未記録: 3 件。判断済み未実行の計画: 0 件。記録不足の最終報告: 0 件（結果イベント単位）。最終報告の観測対象外: 2 件（結果イベント単位）。<br>公開workerログ: 0 ターン（分母）。対応イベントあり: 0 ターン / 対応イベントなし: 0 ターン。イベントのみ: 0 ターン。和集合: 0 ターン。最終報告なし（終了・欠落の根拠あり）: 0 ターン。稼働中: 0 ターン。終了未確認: 0 ターン。最終報告あり・公開保留: 0 ターン。 | [結果 703](../activity-9d8032ca87f94cb3b5d14a4d74cc8458/README.md#record-5eb10278f309408a8e1f86d49d569ea6) success / machine: runner.result: completed / turn&#95;end&#95;reason: completed / 終了値: 0<br>[行動 704](../activity-9d8032ca87f94cb3b5d14a4d74cc8458/README.md#record-d3979a833aa247d5ac17dc11c10d847e) 新しいAIの起動 / 終了（成果受入とは別） |
+| [worker&#95;logs.receive / 担当issue &#35;4781](../activity-48a3474bef2d45238764468e75a3755b/README.md)<br>2026-12-19T16:21:24.743261+00:00 〜 2026-12-19T16:21:30.775607+00:00 | 3 記録 / 判断 0 件。失敗・拒否の結果: 0 件。未判断の結果: 1 件。親の確認未記録: 1 件。判断済み未実行の計画: 0 件。記録不足の最終報告: 0 件（結果イベント単位）。最終報告の観測対象外: 0 件（結果イベント単位）。<br>公開workerログ: 1 ターン（分母）。対応イベントあり: 1 ターン / 対応イベントなし: 0 ターン。イベントのみ: 0 ターン。和集合: 1 ターン。最終報告なし（終了・欠落の根拠あり）: 0 ターン。稼働中: 0 ターン。終了未確認: 0 ターン。最終報告あり・公開保留: 0 ターン。 | [結果 706](../activity-48a3474bef2d45238764468e75a3755b/README.md#record-daf2397ef88e43f1ac9393db64c1c648) partial / machine: worker&#95;logs.receive: delegation&#95;key=d-8c00c713b27c4f31a6dabf62e9711f77 / ターン: 1 / 状態: ready<br>[行動 707](../activity-48a3474bef2d45238764468e75a3755b/README.md#record-aefcc15bd4c547d2ad58b55cb8ac28ac) 記録 / 終了（成果受入とは別） |
+| [worker&#95;logs.publish / 担当issue &#35;4781](../activity-c89d53fcd2d648188301ded5a911e32c/README.md)<br>2026-12-19T16:25:17.923074+00:00 〜 2026-12-19T16:25:21.261026+00:00 | 3 記録 / 判断 0 件。失敗・拒否の結果: 0 件。未判断の結果: 1 件。親の確認未記録: 1 件。判断済み未実行の計画: 0 件。記録不足の最終報告: 0 件（結果イベント単位）。最終報告の観測対象外: 0 件（結果イベント単位）。<br>公開workerログ: 1 ターン（分母）。対応イベントあり: 1 ターン / 対応イベントなし: 0 ターン。イベントのみ: 0 ターン。和集合: 1 ターン。最終報告なし（終了・欠落の根拠あり）: 0 ターン。稼働中: 0 ターン。終了未確認: 0 ターン。最終報告あり・公開保留: 0 ターン。 | [結果 709](../activity-c89d53fcd2d648188301ded5a911e32c/README.md#record-f31f08cc4f364514bb41be808434294f) success / machine: worker&#95;logs.publish: delegation&#95;key=d-8c00c713b27c4f31a6dabf62e9711f77 / ターン: 1 / 状態: merged<br>[行動 710](../activity-c89d53fcd2d648188301ded5a911e32c/README.md#record-f30de6e546c84a3cb6e6c7b8fb92e0f6) 公開 / 終了（成果受入とは別） |
 
