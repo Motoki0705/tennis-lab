@@ -1,0 +1,70 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "377b7e57db98fbaf775f424807a0362be252f5193b24f711d768c54973f33a5a",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/4781"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "22885079a46b4b8daef181233e70cb4f",
+          "instruction": "Execute parent.delegate",
+          "operation": "start_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/4781"
+        }
+      ],
+      "reason": "## 親からの追加の文脈（Issue にないもの）\n\n- #4779（PR #4794）と #4780（PR #4787）はマージ済み。新しい規則名は、それぞれの PR と analytics の README の最善推定・位置の節にある。\n- 検証用の DB は自分で作る: `match-build start-database --container tl4781-<名前> --volume tl4781-<名前> --owner tl4781-<名前>` で作り、返る port と instance を `TENNIS_WEB_DB_*` に入れて `build-match.sh data/tennis_multiview/matches/match_001 --prepare` を実行し、`metrics generate --mode reviewed_sequence` を strict と `--best-estimate` で作る（メイン checkout の `.worktree-outputs/p4504-deploy/4504-deploy/reviewed-r2.sh` が手順の例。`--terminal-gt-sources human_reviewed,human_corrected --terminal-gt-min-confidence high`）。終わったら自分の DB だけを消す。`tennis-web-production-*` と `tl4504-*` には接続しない。\n- browser-auth の試験は `src/tennis_web/frontend` で `TENNIS_WEB_BROWSER_DATABASE_URL=<自分の DB の builder の URL> TENNIS_WEB_BROWSER_MATCH_ID=1 npx playwright test --config=playwright.auth.config.ts` で動く。試験の前に Web 用スキーマ（`admin db upgrade`、`init-auth.sql`）と `publish-match-list` が要る。frontend の `node_modules` はシンボリックリンクだと Turbopack が解決できないので、自分の worktree で `npm ci` する。\n- 変更前（e79380cce）の browser-auth の結果: reviewed の DB で 14 件中、最善推定の表示より前に書かれた 2 件が落ちる（real-match.spec.ts の「得点したポイントは対象外」、shot-screens.spec.ts のエリアの率の文字一致）。画面の値自体は正しい。\n- 共有の `.venv` に alembic がなければ、ストレージ層の README の手順で自分の worktree の環境を用意する。メインの `.venv` に `uv sync` しない。\n- 本番（tennis-lab.net）には触れない。PR は用意して ready にするが、マージは親が本番の切り替えに合わせて決める（画面の変更を main に入れると Vercel が本番へ自動デプロイし、本番の API は 12/6 版のため試合詳細が壊れる）。\n- PR 本文は日本語。画面の確認は、実在の人が写らない形（文字・表の抜き出し）で示す。選手の表示名は書かない。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "4a35c03cf0e24652b18af1b44a11d10b",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=66c0fe37a49fb64b4b88ba6b0c51b538547abb5e157406e706d4f3ee335faae1; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "4fe944bd5bcf4d71b5f4ebada81ad0e7",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "9d8032ca87f94cb3b5d14a4d74cc8458",
+      "delegation": null,
+      "issue": 4781,
+      "parent": 4504,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-19T15:55:54.263720+00:00"
+      },
+      "recorded_at": "2026-12-19T15:55:54.263740+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}
