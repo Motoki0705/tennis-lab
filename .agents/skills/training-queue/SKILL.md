@@ -33,10 +33,14 @@ Always run it from the repository root so queued commands inherit the right CWD
 ## Reserving a place in the queue
 
 Once the command and budget are agreed, append the job to the shared FIFO even
-when the GPU is busy. Delegated workers use `add` and leave `start` and `serve`
-to the lead or service operator. The lead checks that the service is running
-before delegation. If it stops, the worker reports the outage and the lead
-restores it as an independent service. The agent runner reaps a worker's
+when the GPU is busy. Follow the shared handoff in `lead guide --workers`.
+The Codex worker prepares the run specification, budget and idempotency key.
+The lead verifies these, the current service status, existing jobs and
+the approved checkout. For a shared queue outside the worker's write scope,
+the lead performs the single authorized `add`, records the returned job ID,
+checks the result and returns the evidence to the worker for analysis.
+Never start a separate queue in the checkout. Only the lead or service
+operator manages `start` and `serve`. The agent runner reaps a worker's
 descendants at the end of its turn, which would also stop a queue and training
 launched by that worker.
 

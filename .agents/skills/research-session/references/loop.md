@@ -19,7 +19,7 @@
 
 ### 実行と確認の共通条件
 
-- リードが共有queueの稼働を確認し、ワーカーはローカルGPUの学習・評価・smokeを [training queue](../../training-queue/SKILL.md) に投入する。`--provider` と `--session` は実行元を指定する。ワーカーからqueue workerを起動しない。Colabは人間が指定した場合に [Colabの手順](../../tennis-colab/SKILL.md) を使う。
+- ローカルGPUの学習・評価・smokeには [training queue](../../training-queue/SKILL.md) を使う。ワーカーが投入仕様を用意し、共有キューやローカルジョブの保存先が権限外なら、リードが予算、実行内容、重複の有無を照合し、一度だけ投入してジョブIDと結果を同じワーカーに返す。`--provider` と `--session` は実行元を指定する。ワーカーからqueue workerを起動しない。Colabは人間が指定した場合に [Colabの手順](../../tennis-colab/SKILL.md) を使う。
 - 実験担当は測定値・条件・ログ・job IDと、専用worktreeのcommitや再現に必要な差分を返す。
 - 実験の基準commitから実行commitまでの `git diff --name-status` と `git diff` を読み、作業ツリーの `git status --short` も確認する。禁止パスとともに、許可された設定変更による評価コード・GT・データ版の差し替えがないか実行コマンドと記録で照合する。条件違反の測定は比較から外し、その理由を残して固定条件でやり直す。
 
