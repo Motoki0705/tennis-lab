@@ -10,7 +10,7 @@ PositionZone = Literal[
 # The observation exposed by /positions is independent of the extraction
 # generation, which also pins the private estimation support.
 POSITION_OBSERVATION_VERSION = "player_position.v1"
-POSITION_VERSION = "player_position.v2"
+POSITION_VERSION = "player_position.v3"
 ZONE_VERSION = "player_position_zone.v1"
 COORDINATE_SYSTEM: Final = "court_pair_a_negative_y"
 POSITION_TABLE = "player_position_samples"

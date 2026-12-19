@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 from numpy.typing import NDArray
 
+from src.tennis_scene.analytics.input_policy import InputPolicy
 from src.tennis_scene.analytics.metrics import REVIEWED_SEQUENCE
 from src.tennis_scene.analytics.positioning import (
     PositionScene,
@@ -18,6 +19,7 @@ from src.tennis_scene.analytics.positioning import (
 from src.tennis_scene.analytics.sequence_outcomes import SEQUENCE_BINDING
 from src.tennis_scene.analytics.statistics import Cell, _position_cells
 from src.tennis_scene.analytics.statistics_attribution import Row
+from src.tennis_scene.analytics.statistics_estimates import EstimatedInput
 from src.tennis_scene.analytics.statistics_inputs import statistics_input
 from tests.support.tennis_scene.analytics_statistics import MatchFixture
 
@@ -254,11 +256,13 @@ def _samples(
     ]
 
 
-def _net_cells(rows: list[Row], *, best: bool) -> dict[str, Cell]:
+def _net_cells(
+    rows: list[Row], *, best: bool, inactive: dict[tuple[int, str], EstimatedInput] | None = None,
+) -> dict[str, Cell]:
     scope: Row = {"mode": REVIEWED_SEQUENCE, "input_policy": {"best_estimate": best}}
     return {
         cell.record.subject_id: cell
-        for cell in _position_cells(rows, scope, ("A1", "A2", "B1", "B2"))
+        for cell in _position_cells(rows, scope, ("A1", "A2", "B1", "B2"), inactive_contacts=inactive)
         if cell.record.filters["phase"] == rows[0]["phase"]
         and cell.record.filters["zone"] == "net_to_service_line"
         and cell.record.filters["outcome"] == ("won" if cell.record.subject_id.startswith("A") else "lost")
@@ -408,7 +412,10 @@ def test_end_estimate_uses_only_the_last_adopted_in_point_annotation(source: str
     for frame, overrides in enumerate(other_events, 51):
         fixture.event(point, frame, "bounce", kind="bounce", **{"event_source": "annotation", **overrides})
     scene.positions[0, 49, 1] = -8
-    label = {"label_source_kind": source, "terminal_event_id": end["id"] if source != "ai_draft" else None}
+    label = {
+        "label_source_kind": source, "terminal_event_id": end["id"] if source != "ai_draft" else None,
+        "deciding_contact_event_id": fixture.tables["ball_events"][0]["id"],
+    }
     rows = _samples(fixture, scene, label=label)[4:]
     best = _net_cells(rows, best=True)
     assert best["A"].record.value == 0.5 and best["B"].record.denominator == 2
@@ -429,9 +436,130 @@ def test_end_estimate_uses_only_the_last_adopted_in_point_annotation(source: str
 @pytest.mark.parametrize("terminal_id", [None, 2])
 def test_unset_or_different_human_end_remains_held_even_at_low_confidence(terminal_id: int | None) -> None:
     fixture, scene = _reviewed_scene()
-    label = {"label_source_kind": "human_corrected", "confidence": "low", "terminal_event_id": terminal_id}
+    label = {
+        "label_source_kind": "human_corrected", "confidence": "low", "terminal_event_id": terminal_id,
+        "deciding_contact_event_id": fixture.tables["ball_events"][0]["id"],
+    }
     rows = _samples(fixture, scene, label=label)[4:]
     best = _net_cells(rows, best=True)
     assert best["A1"].unknown_by_reason == {"position_player_unresolved": 1}
     assert best["A"].unknown_by_reason == {"player_side_unresolved": 2}
     assert all(not _inputs(cell) for cell in best.values())
+
+
+@pytest.mark.parametrize("deciding", ["earlier", "missing", "bounce", "last"])
+def test_reviewed_end_requires_the_last_eligible_contact(deciding: str) -> None:
+    fixture, scene = _reviewed_scene()
+    point = fixture.tables["points"][0]
+    first = fixture.event(point, 20, "volley_forehand", 1, event_source="annotation")
+    last = fixture.event(point, 30, "volley_backhand", -1, event_source="annotation")
+    end = fixture.event(point, 40, "bounce", kind="bounce", event_source="annotation")
+    label = {
+        "label_source_kind": "human_corrected", "terminal_event_id": end["id"],
+        "deciding_contact_event_id": {"earlier": first["id"], "missing": None,
+                                      "bounce": end["id"], "last": last["id"]}[deciding],
+    }
+    rows = _samples(fixture, scene, label=label)[-4:]
+    best = _net_cells(rows, best=True)
+    if deciding == "last":
+        assert best["A"].record.denominator == 2 and best["B1"].record.denominator == 1
+        assert _inputs(best["A"])[0]["row_id"] == end["id"]
+    else:
+        assert best["A"].unknown_by_reason == {"player_side_unresolved": 2}
+        assert best["B1"].unknown_by_reason == {"position_player_unresolved": 1}
+        assert all(not _inputs(cell) for cell in best.values())
+
+
+@pytest.mark.parametrize("hold", [
+    "outcome_gt_terminal_winner_conflict", "outcome_gt_winner_end_conflict",
+    "sequence_terminal_cause_conflict", "human_review_conflict", "raw_winner_conflict",
+])
+def test_terminal_conflict_blocks_end_but_keeps_the_ledger_winner(hold: str) -> None:
+    fixture, scene = _reviewed_scene()
+    point = fixture.tables["points"][0]
+    end = fixture.event(point, 40, "bounce", kind="bounce", event_source="annotation")
+    binding = point["evidence_json"][SEQUENCE_BINDING]
+    binding["terminal_hold_reason"] = None if hold == "raw_winner_conflict" else hold
+    label = {
+        "label_source_kind": "human_reviewed", "terminal_event_id": end["id"],
+        "deciding_contact_event_id": fixture.tables["ball_events"][0]["id"],
+        "winner_consistency": "conflict" if hold == "raw_winner_conflict" else "consistent",
+        "evidence_json": {SEQUENCE_BINDING: binding},
+    }
+    rows = _samples(fixture, scene, label=label)
+    assert _net_cells(rows[:4], best=True)["A"].record.denominator == 2
+    best = _net_cells(rows[-4:], best=True)
+    assert best["A"].record.candidate_count == 2 and best["A"].record.denominator == 0
+    assert best["B1"].unknown_by_reason == {"position_player_unresolved": 1}
+    assert all(not _inputs(cell) for cell in best.values())
+
+
+@pytest.mark.parametrize("inactive_frame", [10, 50])
+def test_inactive_contact_or_end_cannot_supply_position_estimates(inactive_frame: int) -> None:
+    fixture, scene = _reviewed_scene()
+    point = fixture.tables["points"][0]
+    serve = fixture.tables["ball_events"][0]
+    end = fixture.event(point, 50, "bounce", kind="bounce", event_source="annotation")
+    fixture.tables["clips"][0]["metadata_json"]["inactive_ball_intervals"] = [
+        [0, 10], [inactive_frame, inactive_frame + 1],
+    ]
+    label = {
+        "label_source_kind": "human_reviewed", "terminal_event_id": end["id"],
+        "deciding_contact_event_id": serve["id"],
+    }
+    scene.valid[0, 10] = False
+    rows = _samples(fixture, scene, pairs=_pair_gap(fixture), label=label)
+    data = statistics_input(fixture.tables, input_policy=InputPolicy.for_mode("gt", best_estimate=True))
+    outside = data.inactive_contacts
+    proof = [{
+        "table": "clips", "row_id": 1, "field": "inactive_ball_intervals/1", "reason": "no_active_ball",
+        "rule": "outside_play_no_contact", "value": [inactive_frame, inactive_frame + 1],
+    }]
+    contact = _net_cells(rows[:4], best=True, inactive=outside)
+    if inactive_frame == 10:
+        for cell in contact.values():
+            assert cell.record.candidate_count == 0 and _inputs(cell) == proof
+    else:
+        assert contact["A"].record.denominator == 2
+        assert {item["rule"] for item in _inputs(contact["A"])} == {
+            "nearest_complete_pair_interval_in_clip", "zone_from_valid_window_frames", "zone_at_annotated_frame",
+        }
+    for cell in _net_cells(rows[4:], best=True, inactive=outside).values():
+        assert cell.record.denominator == 0 and cell.record.unknown_count == cell.record.candidate_count > 0
+        assert _inputs(cell) == proof
+    strict = _net_cells(rows[:4], best=False, inactive=outside)
+    assert strict["A"].unknown_by_reason == {"player_side_unresolved": 2} and not _inputs(strict["A"])
+
+
+def test_estimated_end_reports_the_unresolved_pair_even_if_the_position_is_invalid() -> None:
+    fixture, scene = _reviewed_scene()
+    pairs = _pair_gap(fixture)
+    pairs[3]["court_side"], pairs[4]["court_side"] = 1, -1
+    scene.valid[0, 10] = False
+    rows = _samples(fixture, scene, pairs=pairs)[-4:]
+    best = _net_cells(rows, best=True)
+    for player in ("A1", "B2"):
+        assert best[player].unknown_by_reason == {"pair_assignment_unresolved": 1}
+        assert [item["rule"] for item in _inputs(best[player])] == ["last_adopted_in_point_event"]
+    assert best["A"].unknown_by_reason == {"player_side_unresolved": 2}
+    assert rows[0]["outcome_missing_reason"] == "point_end_unresolved"
+    assert _net_cells(rows, best=False)["A1"].unknown_by_reason == {"position_player_unresolved": 1}
+
+
+def test_estimated_end_traces_the_exclusion_of_a_fifth_match_player() -> None:
+    fixture, scene = _reviewed_scene()
+    rows = _samples(fixture, scene)[-4:]
+    for best in (False, True):
+        scope: Row = {"mode": REVIEWED_SEQUENCE, "input_policy": {"best_estimate": best}}
+        cells = [
+            cell for cell in _position_cells(rows, scope, ("A1", "A2", "B1", "B2", "other"))
+            if cell.record.subject_id == "other" and cell.record.filters["phase"] == "point_end"
+        ]
+        assert len(cells) == 6
+        for cell in cells:
+            if best:
+                assert cell.record.candidate_count == 0
+                [evidence] = _inputs(cell)
+                assert evidence["rule"] == "last_adopted_in_point_event" and evidence["row_id"] == 1
+            else:
+                assert cell.unknown_by_reason == {"position_player_unresolved": 1} and not _inputs(cell)

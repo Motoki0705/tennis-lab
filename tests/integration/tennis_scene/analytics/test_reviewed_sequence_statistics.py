@@ -189,3 +189,62 @@ def test_reviewed_winners_reach_s3_pairs_players_and_conditioned_rates() -> None
                 assert record.denominator == 2
             else:
                 assert record.excluded_by_reason["other_player"] >= 1
+
+
+def test_reviewed_position_cells_exclude_inactive_observations_only_in_best() -> None:
+    fixture = MatchFixture()
+    clip = fixture.clip()
+    clip["metadata_json"]["inactive_ball_intervals"] = [[10, 11], [40, 41]]
+    point = fixture.point(clip, start_frame=10, end_frame=40)
+    serve = fixture.event(point, 10, "serve_overhead", -1, event_source="annotation")
+    bounce = fixture.event(point, 40, "bounce", kind="bounce", event_source="annotation")
+    release = fixture.gt_release()
+    release.update(gt_version=2, projects_json_sha256="d" * 64)
+    fixture.tables["match_sequence_points"] = []
+    sequence = fixture.add(
+        "match_sequence_points", point_id=point["id"], clip_id=clip["id"], anchor_event_id=serve["id"],
+        facts={key: {"confirmed": value} for key, value in {
+            "server_side": -1, "server_pair": None, "server_player": None,
+        }.items()},
+    )
+    label = fixture.gt_label(point, "unknown", contact=serve, terminal_event=bounce, source="human_reviewed")
+    label["evidence_json"][SEQUENCE_BINDING] = SequenceOutcomeBinding(
+        sequence["id"], point["id"], {
+            "winner_team": "A", "server_team": "A", "score_before": count_to_dict(ScoreCount()),
+            "score_after": count_to_dict(ScoreCount(points=(1, 0))),
+        },
+    ).record()
+    fixture.tables["player_position_samples"] = []
+    for phase, event in (("serve_contact", serve), ("point_end", bounce)):
+        for player in ("A1", "A2", "B1", "B2"):
+            held = player == "A1"
+            fixture.add(
+                "player_position_samples", clip_id=clip["id"], point_id=point["id"], event_id=event["id"],
+                player_id=player, phase=phase, side=player[0], winner_side="A",
+                outcome="won" if player[0] == "A" else "lost", y=-4.0, missing_reason=None,
+                zone=None if held else "behind_baseline",
+                zone_missing_reason="timing_window_crosses_zone" if held else None,
+                quality_json={"position_valid": True}, evidence_json={"source_event_id": event["source_event_id"]},
+            )
+    for best in (False, True):
+        policy = InputPolicy.for_mode(
+            REVIEWED_SEQUENCE, oracle=False, sequence_identity="match_default", best_estimate=best,
+            outcome_gt=OutcomeGtPolicy(release["gt_sha256"], ("human_reviewed",), "high"),
+        )
+        _, cells = aggregate_statistics(fixture.tables, input_policy=policy, generation="fixture")
+        records = {
+            cell.record.filters["phase"]: cell.record for cell in cells
+            if cell.record.metric_id == "position.zone_share" and cell.record.subject_id == "A"
+            and cell.record.filters["outcome"] == "won" and cell.record.filters["zone"] == "behind_baseline"
+        }
+        serve_cell, end_cell = records["serve_contact"], records["point_end"]
+        if best:
+            assert serve_cell.candidate_count == serve_cell.denominator == end_cell.denominator == 0
+            assert end_cell.candidate_count == end_cell.unknown_count == 2
+            for record, interval in ((serve_cell, [10, 11]), (end_cell, [40, 41])):
+                [proof] = record.filters["confirmation_evidence"]["estimated_inputs"]
+                assert proof["rule"] == "outside_play_no_contact" and proof["value"] == interval
+        else:
+            for record in (serve_cell, end_cell):
+                assert (record.candidate_count, record.denominator, record.numerator) == (2, 1, 1)
+                assert record.filters["confirmation_evidence"]["estimated_inputs"] == []

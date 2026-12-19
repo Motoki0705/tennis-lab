@@ -487,13 +487,14 @@ def estimated_position(row: Row) -> Row:
         return row
     support = row.get("estimation_support") or {}
     membership: list[EstimatedInput] = []
+    end_estimate = None
     sample = row
     if row["missing_reason"] == "point_end_unresolved" and (end := support.get("point_end")):
         sample = end
-        membership.append(EstimatedInput(
+        end_estimate = EstimatedInput(
             "ball_events", end["event_id"], "point_end_event", "point_end_unresolved",
             "last_adopted_in_point_event", end["event_id"],
-        ))
+        )
 
     side = sample["side"]
     reason = sample["zone_missing_reason"]
@@ -520,7 +521,7 @@ def estimated_position(row: Row) -> Row:
             zone = window["zone"]
             rule = "zone_from_valid_window_frames"
 
-    if not membership and rule is None:
+    if end_estimate is None and not membership and rule is None:
         return row
     estimates = list(membership)
     if rule is not None:
@@ -528,8 +529,9 @@ def estimated_position(row: Row) -> Row:
     return {
         **row, "player_id": sample["player_id"], "side": side,
         "outcome": ("won" if row["winner_side"] == side else "lost") if side else None,
+        "outcome_missing_reason": None if side else sample["outcome_missing_reason"],
         "zone": zone, "zone_missing_reason": reason if zone is None else None,
-        "membership_estimates": membership, "position_estimates": estimates,
+        "end_estimate": end_estimate, "membership_estimates": membership, "position_estimates": estimates,
     }
 
 

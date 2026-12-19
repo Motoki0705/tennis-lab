@@ -114,18 +114,28 @@ def _last_annotation(
     ]
     if not eligible:
         return None
-    last = max(eligible, key=lambda event: (event["frame"], event["id"]))
+    eligible.sort(key=lambda event: (event["frame"], event["id"]))
+    last = eligible[-1]
     if source_id not in (None, last["source_event_id"]) or local["end_frame"] not in (None, last["frame"]):
         return None
     if label is not None and label["label_source_kind"] != "ai_draft":
-        contact = label.get("deciding_contact_event_id")
+        # Check the actual annotation order even if the label did not qualify
+        # for the terminal-cause statistic. A score can survive a terminal hold.
+        contact = next((event for event in reversed(eligible) if event["kind"] == "shot"), None)
+        evidence = label.get("evidence_json", {})
+        binding = local["evidence_json"].get(SEQUENCE_BINDING, {})
         if (
             label["terminal_event_id"] != last["id"]
             or label.get("terminal_frame") not in (None, last["frame"])
-            or label.get("evidence_json", {}).get(REVIEW_CONFLICT) is not None
-            or (contact is not None and not any(event["id"] == contact for event in eligible))
+            or evidence.get(REVIEW_CONFLICT) is not None
+            or label.get("winner_consistency") == "conflict"
+            or binding.get("terminal_hold_reason") is not None
+            or evidence.get(SEQUENCE_BINDING, {}).get("terminal_hold_reason") is not None
+            or contact is None
+            or contact["id"] != label.get("deciding_contact_event_id")
         ):
             return None
+        return {**last, "deciding_source_event_id": contact["source_event_id"]}
     return last
 
 
@@ -389,7 +399,9 @@ def _estimation_support(
         position = _position(scene, slot, frame, uncertainty, member, a_end)
         support["point_end"] = {
             "event_id": event["id"], "source_event_id": event["source_event_id"], "frame": frame,
+            "deciding_source_event_id": event.get("deciding_source_event_id"),
             "player_id": member.player, "side": member.side,
+            "outcome_missing_reason": member.reason,
             "identity": _id_evidence(member.identity, "mapping_version"),
             "pair": _id_evidence(member.pair, "assignment_version"),
             **position,
