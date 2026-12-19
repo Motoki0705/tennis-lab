@@ -96,7 +96,7 @@ BLOCK: dict[str, Any] = {
     "summary": "欠陥あり",
     "blockers": [
         {
-            "prs": [7],
+            "prs": [7, 88],
             "title": "境界で壊れる",
             "trigger": "空の入力",
             "failure": "例外で停止",
@@ -159,6 +159,7 @@ class Lead:
                         "isDraft": False,
                         "headRefOid": head,
                         "baseRefName": "main",
+                        "baseRefOid": _git(self.repo, "rev-parse", "origin/main"),
                         "title": "Fix the feature",
                         "body": "Closes #5",
                         "closingIssuesReferences": [
@@ -262,6 +263,11 @@ def test_approved_review_passes_gate_and_merges_only_with_permission(
 
     gate = lead.run("gate", "--issue", "5", "--pr", "7")
     assert gate["ready"] is True and gate["head_sha"] == head
+    # The branch name and HEAD alone do not determine the reviewed diff.
+    original = lead.state()["prs"]["7"]["baseRefOid"]
+    lead.set_pr(baseRefOid=head)
+    assert not lead.run("gate", "--issue", "5", "--pr", "7")["ready"]
+    lead.set_pr(baseRefOid=original)
 
     waiting = lead.run("merge", "--issue", "5", "--pr", "7")
     assert waiting["status"] == "ready_for_human"
@@ -335,7 +341,7 @@ def test_blocked_round_needs_review_of_new_head_with_previous_blockers(
     prompt = (Path(second["review_json"]).parent / "prompt.md").read_text()
     assert "### B1 境界で壊れる" in prompt and "空の入力" in prompt
     assert "B1 は空入力の分岐を追加して修正した。" in prompt
-    assert "同意できれば取り下げ" in prompt
+    assert "#88" in prompt and "#88" in lead.state()["comments"][0]["body"]
     assert lead.state()["comments"][-1]["body"].startswith(
         f"<!-- lead-review:v1 round=2 head={fixed} -->"
     )
@@ -409,6 +415,9 @@ def test_local_paths_in_review_are_made_public_before_posting(lead: Lead) -> Non
         "設定に password: hunter2 が残っている",
         "POSTGRES_PASSWORD=hunter2",
         "Authorization: Bearer hunter2",
+        "Authorization: Basic ZHVtbXk6ZHVtbXk=",
+        "AWS_SECRET_ACCESS_KEY=dummy",
+        "psql --password dummy",
         "セッション12345678-1234-1234-1234-123456789abcを調査",
         "設定に%50OSTGRES%5FPASSWORD%3Dhunter2",
     ],
@@ -462,6 +471,15 @@ def test_review_uses_one_history_across_origin_case_changes(lead: Lead) -> None:
     assert (
         lead.refused("gate", "--issue", "5", "--pr", "7").reason == "ambiguous_records"
     )
+
+
+def test_remote_must_identify_a_single_github_repository(lead: Lead) -> None:
+    _git(lead.repo, "remote", "set-url", "origin", "git@other.example:o/r.git")
+    assert lead.refused("review", "--issue", "5", "--pr", "7").reason == "repo_unknown"
+    _git(lead.repo, "remote", "set-url", "origin", "git@github.com:o/r.git")
+    _git(lead.repo, "remote", "set-url", "--push", "origin", "git@github.com:x/y.git")
+    assert lead.refused("review", "--issue", "5", "--pr", "7").reason == "repo_unknown"
+    assert not lead.gh_calls()
 
 
 def test_review_refuses_private_records_in_checkout(lead: Lead, tmp_path: Path) -> None:

@@ -17,9 +17,8 @@ from board.safety import ABSOLUTE_PATH, SESSION_TOKEN, decoded_text
 from .journal import PublicationError, require
 
 TOKEN = re.compile(
-    r"(?<![A-Za-z0-9])(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]+|sk-[A-Za-z0-9_-]{20,})"
-    r"""|(?:token|password|passwd|secret|api[_-]?key)["']?\s*[:=]"""
-    r"|\bbearer\s+\S+",
+    r"\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]+|sk-[A-Za-z0-9_-]{20,})\b"
+    r"|\b(?:token|password|secret|api[_-]?key)\s*[:=]",
     re.IGNORECASE,
 )
 URL = re.compile(r"https?://[^\s<>\"'`\)\]]+", re.IGNORECASE)

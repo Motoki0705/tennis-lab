@@ -316,6 +316,23 @@ def test_pre_refusal_leaves_no_turn_and_start_reuses_the_worktree(lead: Lead) ->
     assert lead.prepared == [(lead.repo, tree)]
 
 
+@pytest.mark.parametrize("place", ["isolated", "in-place"])
+def test_retry_does_not_use_a_different_checkout(lead: Lead, place: str) -> None:
+    mode = [] if place == "isolated" else ["--in-place"]
+    assert _start(lead, *mode, "--effort", "invalid")[0] == 2
+    work = Path(lead.worker("alpha")["worktree"])
+    if place == "isolated":
+        _git(work, "reset", "--soft", lead.base)
+        code, result = _start(lead)
+    else:
+        other = lead.root / "other"
+        _git(lead.repo, "worktree", "add", "--detach", str(other), lead.head)
+        with contextlib.chdir(other):
+            code, result = _start(lead, *mode)
+    assert code == 2 and result["reason"] == "worktree_differs"
+    assert not lead.invocations()
+
+
 def test_result_and_list_only_read_records(lead: Lead) -> None:
     assert _start(lead)[0] == 0
     assert _start(lead, "--read-only", name="scout")[0] == 0

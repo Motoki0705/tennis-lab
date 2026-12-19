@@ -12,8 +12,8 @@ UNKNOWN mergeable as mergeable, missing the stop label on the PR side, a PR
 body that names another issue (``#12`` read as ``#123``, another repository's
 issue URL, a bare mention). The comment tests pin the round/HEAD marker and
 that reviewer text cannot forge a marker or leak a private path.
-Layer: unit, no Git/gh/agent. Probe the real assignment locks in a temporary
-state directory at authorization and merge. Cost: milliseconds per case.
+Layer: unit, no Git/gh/agent. Probe the real assignment and review locks in
+temporary state at authorization and merge. Cost: milliseconds per case.
 """
 
 from __future__ import annotations
@@ -32,6 +32,7 @@ from tests.support.time_limit import time_limit
 
 HEAD = "a" * 40
 OLD = "b" * 40
+BASE = "c" * 40
 OPS = Path(__file__).resolve().parents[3] / ".agents/ops"
 
 
@@ -48,6 +49,8 @@ def _facts() -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
         "isDraft": False,
         "headRefOid": HEAD,
         "baseRefName": "main",
+        "baseRefOid": BASE,
+        "title": "Feature",
         "labels": [],
         "mergeable": "MERGEABLE",
         "body": "変更の説明\n\nCloses #5",
@@ -59,6 +62,7 @@ def _facts() -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
         "verdict": "approved",
         "head_sha": HEAD,
         "base_ref": "main",
+        "merge_base": OLD,
         "blockers": [],
     }
     return pr, issue, review
@@ -70,7 +74,15 @@ def _failed(result: dict[str, Any]) -> set[str]:
 
 def test_all_conditions_met_is_ready(lead: Any) -> None:
     pr, issue, review = _facts()
-    result = lead.evaluate(pr, issue, review, "main", repo="o/r")
+    result = lead.evaluate(
+        pr,
+        issue,
+        review,
+        "main",
+        repo="o/r",
+        merge_base=OLD,
+        commit_messages="Fixes #5",
+    )
     assert result["ready"] is True
     assert _failed(result) == set()
     assert result["head_sha"] == HEAD
@@ -97,6 +109,8 @@ def _blocked(facts: tuple[dict[str, Any], dict[str, Any], dict[str, Any]]) -> No
         ("needs_human_pr", {"no_needs_human"}),
         ("issue_closed", {"issue_open"}),
         ("no_issue_reference", {"pr_references_issue"}),
+        ("commit_closes_other", {"pr_closing_issues"}),
+        ("title_closes_other", {"pr_closing_issues"}),
     ],
 )
 def test_each_failed_condition_blocks_with_its_own_check(
@@ -104,6 +118,7 @@ def test_each_failed_condition_blocks_with_its_own_check(
 ) -> None:
     pr, issue, review = facts = _facts()
     current: dict[str, Any] | None = review
+    messages = ""
     if change == "head_moved":
         review["head_sha"] = OLD  # one commit after an approving review
     elif change == "blocked":
@@ -131,8 +146,16 @@ def test_each_failed_condition_blocks_with_its_own_check(
     elif change == "no_issue_reference":
         pr["body"] = "Refs #55"
         pr["closingIssuesReferences"] = set()
+    elif change in {"commit_closes_other", "title_closes_other"}:
+        pr.update(body="Refs #5", closingIssuesReferences=set())
+        if change == "commit_closes_other":
+            messages = "Feature\n\nFixes #6\x00More changes"
+        else:
+            pr["title"] = "Resolves x/y#5"
 
-    result = lead.evaluate(pr, issue, current, "main", repo="o/r")
+    result = lead.evaluate(
+        pr, issue, current, "main", repo="o/r", merge_base=OLD, commit_messages=messages
+    )
 
     assert result["ready"] is False
     assert _failed(result) == expected
@@ -221,7 +244,7 @@ def test_pr_body_and_github_must_agree_on_closing_only_the_assigned_issue(
 ) -> None:
     github = importlib.import_module("lead.github")
     pr, issue, review = _facts()
-    pr.update(body=body, title="Feature", url="https://github.com/o/r/pull/7")
+    pr.update(body=body, url="https://github.com/o/r/pull/7")
     pr["closingIssuesReferences"] = [
         {"number": n, "url": f"https://github.com/{repo}/issues/{n}"}
         for repo, n in closing
@@ -233,7 +256,15 @@ def test_pr_body_and_github_must_agree_on_closing_only_the_assigned_issue(
         return json.dumps({key: pr.get(key) for key in fields})
 
     monkeypatch.setattr(gh, "_run", view)
-    result = lead.evaluate(gh.pr(7), issue, review, "main", repo=gh.repo)
+    result = lead.evaluate(
+        gh.pr(7),
+        issue,
+        review,
+        "main",
+        repo=gh.repo,
+        merge_base=OLD,
+        commit_messages="",
+    )
     assert _failed(result) == failed
     assert result["ready"] is (not failed)
 
@@ -248,7 +279,6 @@ def test_unverified_github_closing_list_is_not_treated_as_empty(
     pr, _, _ = _facts()
     pr.update(
         body="Refs #5",
-        title="Feature",
         url="https://github.com/o/r/pull/7",
         closingIssuesReferences=closing,
     )
@@ -259,9 +289,9 @@ def test_unverified_github_closing_list_is_not_treated_as_empty(
     assert caught.value.reason == "github_unexpected"
 
 
-@pytest.mark.parametrize("edited", [False, True])
+@pytest.mark.parametrize("edit", ["none", "body", "base_rewind"])
 def test_merge_keeps_the_registry_locks_from_assignment_check_through_send(
-    lead: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, edited: bool
+    lead: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, edit: str
 ) -> None:
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     monkeypatch.setenv("AGENT_AUTO_MERGE", "1")
@@ -277,13 +307,26 @@ def test_merge_keeps_the_registry_locks_from_assignment_check_through_send(
     monkeypatch.setattr(github, "client", lambda cwd: gh)
     monkeypatch.setattr(lead, "latest_review", lambda *_: review)
 
+    def git(cwd: Path, *args: str) -> str:
+        base = pr["baseRefOid"]
+        if "merge-base" in args:
+            assert args[-2:] == (base, HEAD)
+            return OLD if base == BASE else base
+        assert "log" in args and "--format=%B" in args and f"{base}..{HEAD}" in args
+        return "Feature"
+
+    monkeypatch.setattr(records, "run_git", git)
+
     # A second descriptor competes for the same locks as handoff/release,
     # without a thread, sleeps, or modifying the real registry.
     directory = state.state_directory()
     directory.mkdir(parents=True, mode=0o700)
+    review_dir = lead.issue_dir("o/r", 5)
+    review_dir.mkdir(parents=True)
     locks = [
         directory / f"operation-{state.digest('o/r#5')}.lock",
         directory / "ownership.lock",
+        review_dir / "review.lock",
     ]
 
     def check_locks() -> None:
@@ -305,7 +348,9 @@ def test_merge_keeps_the_registry_locks_from_assignment_check_through_send(
             return {**pr, "state": "MERGED", "mergeCommit": OLD, "url": "pr"}
         if gh.pr.call_count == 2:
             check_locks()
-            if edited:
+            if edit == "base_rewind":
+                pr["baseRefOid"] = "d" * 40
+            if edit == "body":
                 return {
                     **pr,
                     "body": "Refs #5\nCloses #6",
@@ -319,11 +364,14 @@ def test_merge_keeps_the_registry_locks_from_assignment_check_through_send(
     gh.merge.side_effect = lambda *_: check_locks()
     args = argparse.Namespace(issue=5, pr=7)
     with time_limit(3):
-        if edited:
+        if edit != "none":
             with pytest.raises(lead.LeadError) as caught:
                 lead.merge_command(args)
             assert caught.value.reason == "gate_not_ready"
-            assert _failed(caught.value.extra) == {"pr_closing_issues"}
+            expected = (
+                "review_current" if edit == "base_rewind" else "pr_closing_issues"
+            )
+            assert _failed(caught.value.extra) == {expected}
             gh.merge.assert_not_called()
         else:
             assert lead.merge_command(args)["status"] == "merged"

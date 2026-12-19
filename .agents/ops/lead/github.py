@@ -22,6 +22,7 @@ PR_FIELDS = (
     "isDraft",
     "headRefOid",
     "baseRefName",
+    "baseRefOid",
     "title",
     "body",
     "closingIssuesReferences",
@@ -155,9 +156,10 @@ class GhClient:
             raise _shape("pr view", f"unknown state {row.get('state')!r}")
         if type(row.get("isDraft")) is not bool:
             raise _shape("pr view", "isDraft is not a boolean")
-        head = _text("pr view", row, "headRefOid")
-        if not SHA.fullmatch(head):
-            raise _shape("pr view", f"headRefOid is not a commit: {head!r}")
+        for field in ("headRefOid", "baseRefOid"):
+            oid = _text("pr view", row, field)
+            if not SHA.fullmatch(oid):
+                raise _shape("pr view", f"{field} is not a commit: {oid!r}")
         if row.get("mergeable") not in MERGEABLE:
             raise _shape("pr view", f"unknown mergeable {row.get('mergeable')!r}")
         merge_commit = row.get("mergeCommit")
@@ -170,8 +172,9 @@ class GhClient:
             "number": number,
             "state": row["state"],
             "isDraft": row["isDraft"],
-            "headRefOid": head,
+            "headRefOid": row["headRefOid"],
             "baseRefName": _text("pr view", row, "baseRefName"),
+            "baseRefOid": row["baseRefOid"],
             "title": _text("pr view", row, "title"),
             "body": _text("pr view", row, "body"),
             "closingIssuesReferences": _closing_targets(

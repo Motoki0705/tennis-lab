@@ -23,7 +23,9 @@ VERSION = 1
 NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
 _SLUG = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*")
 _REMOTE = re.compile(
-    r"(?:https?://[^/]+/|ssh://[^/]+/|[^@/\s]+@[^:/\s]+:)(?P<slug>[^/\s]+/[^/\s]+?)(?:\.git)?/?"
+    r"(?:https://github\.com(?::443)?/|ssh://git@github\.com(?::22)?/|git@github\.com:)"
+    r"(?P<slug>[^/\s]+/[^/\s]+?)(?:\.git)?/?",
+    re.IGNORECASE,
 )
 
 
@@ -170,13 +172,17 @@ def main_root(cwd: Path) -> Path:
 
 def repo_slug(cwd: Path) -> str:
     """owner/name of the origin remote, read locally (no GitHub request)."""
-    url = run_git(cwd, "remote", "get-url", "origin")
-    match = _REMOTE.fullmatch(url)
-    if match is None or not _SLUG.fullmatch(match["slug"]):
-        raise LeadError(
-            "repo_unknown", f"origin is not a GitHub-style owner/name remote: {url!r}"
-        )
-    return match["slug"]
+    repos: dict[str, str] = {}
+    for direction in ((), ("--push",)):
+        urls = run_git(cwd, "remote", "get-url", "--all", *direction, "origin")
+        for url in urls.splitlines():
+            match = _REMOTE.fullmatch(url)
+            if not match or not _SLUG.fullmatch(match["slug"]):
+                raise LeadError("repo_unknown", "origin must point to github.com")
+            repos.setdefault(match["slug"].casefold(), match["slug"])
+    if len(repos) != 1:
+        raise LeadError("repo_unknown", "origin does not identify one repository")
+    return next(iter(repos.values()))
 
 
 @contextmanager

@@ -116,19 +116,17 @@ def _stop_runner(run_dir: Path) -> str:
     return "runner and reviewer stopped"
 
 
-def _merge_base(root: Path, base_ref: str, head: str) -> str:
+def _merge_base(root: Path, base_ref: str, base_oid: str, head: str) -> str:
     from .records import run_git
 
-    ref = f"refs/remotes/origin/{base_ref}"
     try:
-        run_git(root, "rev-parse", "--verify", "--quiet", ref)
+        return run_git(root, "--no-replace-objects", "merge-base", base_oid, head)
     except LeadError as exc:
         raise LeadError(
             "base_ref_missing",
-            f"{ref} is not available locally",
+            f"cannot compare {base_ref} at {base_oid} with {head}",
             f"git fetch origin {base_ref} を実行してから再実行する",
         ) from exc
-    return str(run_git(root, "merge-base", ref, head))
 
 
 def _new_review_dir(reviews: Path) -> Path:
@@ -160,6 +158,11 @@ def _fenced(text: str) -> str:
     return f"{fence}text\n{text}\n{fence}"
 
 
+def _related(finding: dict[str, Any]) -> str:
+    numbers = finding.get("related_prs", [])
+    return "（関連 " + ", ".join(f"#{n}" for n in numbers) + "）" if numbers else ""
+
+
 def _previous_section(previous: dict[str, Any], response: str | None) -> str:
     lines = [
         f"## 前ラウンド（ラウンド {previous['round']}、commit {previous['head_sha']}）の blocker",
@@ -168,7 +171,7 @@ def _previous_section(previous: dict[str, Any], response: str | None) -> str:
     if previous["blockers"]:
         for blocker in previous["blockers"]:
             lines += [
-                f"### {blocker['id']} {blocker['title']}",
+                f"### {blocker['id']} {blocker['title']}{_related(blocker)}",
                 f"- 発生条件: {blocker['trigger']}",
                 f"- 失敗の現れ方: {blocker['failure']}",
                 f"- 根拠: {blocker['detail']}",
@@ -278,7 +281,7 @@ def comment_body(review: dict[str, Any]) -> str:
         for blocker in review["blockers"]:
             lines += [
                 "",
-                f"#### {blocker['id']} {safe(blocker['title'])}",
+                f"#### {blocker['id']} {safe(blocker['title'])}{_related(blocker)}",
                 "",
                 f"- **発生条件**: {safe(blocker['trigger'])}",
                 f"- **失敗の現れ方**: {safe(blocker['failure'])}",
@@ -287,7 +290,8 @@ def comment_body(review: dict[str, Any]) -> str:
     if review["minors"]:
         lines += ["", "### Minor", ""]
         lines += [
-            f"- **{safe(m['title'])}**: {safe(m['detail'])}" for m in review["minors"]
+            f"- **{safe(m['title'])}**{_related(m)}: {safe(m['detail'])}"
+            for m in review["minors"]
         ]
     if review["unchecked"]:
         lines += ["", "### 未確認", ""]
@@ -308,9 +312,12 @@ def public_comment(
     from worker_logs.journal import PublicationError
     from worker_logs.safety import Guard
 
+    from .outbound import check_outgoing
+
     if len(body) > COMMENT_LIMIT:
         return None, f"comment exceeds {COMMENT_LIMIT} characters"
     try:
+        check_outgoing(body)
         clean = Guard(private, roots, repo=repo, commit=commit).sanitize(body)
     except PublicationError as exc:
         return None, f"public check failed: {exc}"
@@ -375,7 +382,7 @@ def review_command(args: argparse.Namespace) -> dict[str, Any]:
     head = pr["headRefOid"]
     _require_worktree(root, head)
     issue = gh.issue(args.issue)
-    merge_base = _merge_base(root, pr["baseRefName"], head)
+    merge_base = _merge_base(root, pr["baseRefName"], pr["baseRefOid"], head)
     # From reading the previous round to posting the comment: one round at a
     # time per issue, or round numbers collide.
     with _review_lock(issue_dir(repo, args.issue)):
@@ -444,7 +451,8 @@ def _round(
     inputs.mkdir(mode=0o700)
     diff_file = inputs / "diff.patch"
     diff_file.write_text(
-        run_git(root, "diff", f"{merge_base}..{head}") + "\n", encoding="utf-8"
+        run_git(root, "--no-replace-objects", "diff", f"{merge_base}..{head}") + "\n",
+        encoding="utf-8",
     )
     prompt = directory / "prompt.md"
     prompt.write_text(
@@ -453,7 +461,9 @@ def _round(
             pr=pr,
             round_number=round_number,
             merge_base=merge_base,
-            diff_stat=run_git(root, "diff", "--stat", f"{merge_base}..{head}"),
+            diff_stat=run_git(
+                root, "--no-replace-objects", "diff", "--stat", f"{merge_base}..{head}"
+            ),
             diff_file=diff_file,
             previous=previous,
             response=response,
@@ -520,6 +530,7 @@ def _round(
     blockers = [
         {
             "id": blocker_id(round_number, i),
+            "related_prs": b.get("related_prs", []),
             **{k: b[k] for k in ("title", "trigger", "failure", "detail")},
         }
         for i, b in enumerate(result["blockers"], start=1)
@@ -538,7 +549,12 @@ def _round(
         "summary": result["summary"],
         "blockers": blockers,
         "minors": [
-            {"title": m["title"], "detail": m["detail"]} for m in result["minors"]
+            {
+                "title": m["title"],
+                "detail": m["detail"],
+                "related_prs": m.get("related_prs", []),
+            }
+            for m in result["minors"]
         ],
         "unchecked": result["unchecked"],
         "selected": view["selected"],

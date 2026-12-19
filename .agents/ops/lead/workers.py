@@ -430,6 +430,15 @@ def _check_restart(
             f"worker {args.name!r} was created as {_place(worker)}, not {place}",
             "最初と同じ --read-only / --in-place の指定で再実行するか、別の --name を使う。",
         )
+    if place != "isolated":
+        if (
+            Path(worker["worktree"]).resolve() != context["lead"]
+            or _commit(context["lead"], "HEAD") != worker["base_commit"]
+        ):
+            raise LeadError(
+                "worktree_differs", "worker checkout or starting commit changed"
+            )
+        _require_same_branch(worker, args)
     if (
         args.base is not None
         and _commit(context["lead"], args.base) != worker["base_commit"]
@@ -446,11 +455,19 @@ def _materialize(worker: dict[str, Any], path: Path, context: dict[str, Any]) ->
     from . import records
     from .records import LeadError
 
-    if worker["prepared"]:
-        return
     lead: Path = context["lead"]
     tree = Path(worker["worktree"])
     branch = worker["branch"]
+    main = records.main_root(lead)
+    expected = main / ".claude" / "worktrees" / worker["task_id"]
+    if (
+        tree != expected
+        or tree.is_symlink()
+        or (worker["prepared"] and not tree.is_dir())
+    ):
+        raise LeadError(
+            "worktree_differs", "saved worker checkout is missing or changed"
+        )
     if not tree.exists():
         if _branch_exists(lead, branch):
             raise LeadError(
@@ -469,7 +486,9 @@ def _materialize(worker: dict[str, Any], path: Path, context: dict[str, Any]) ->
             timeout=CHECKOUT_TIMEOUT,
         )
     if (
-        _current_branch(tree) != branch
+        records.main_root(tree) != main
+        or records.worktree_root(tree) != tree
+        or _current_branch(tree) != branch
         or records.run_git(tree, "rev-parse", "HEAD") != worker["base_commit"]
         or records.run_git(tree, "status", "--porcelain")
     ):
@@ -479,7 +498,9 @@ def _materialize(worker: dict[str, Any], path: Path, context: dict[str, Any]) ->
             f"中身を確かめ、不要なら `git worktree remove --force {tree}` してから"
             "同じ start を再実行する。",
         )
-    prepare_worktree(records.main_root(lead), tree)
+    if worker["prepared"]:
+        return
+    prepare_worktree(main, tree)
     worker["prepared"] = True
     records.write_json(path, worker)
 

@@ -12,11 +12,14 @@ import argparse
 import json
 import os
 import subprocess
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
 from .records import (
     LeadError,
+    held,
     issue_dir,
     read_json,
     repo_slug,
@@ -26,6 +29,14 @@ from .records import (
 )
 
 REGISTRY_TIMEOUT = 300  # seconds; the registry CLI bounds its own GitHub work
+
+
+def _json_object(text: str) -> dict[str, Any] | None:
+    try:
+        value = json.loads(text)
+    except ValueError:
+        return None
+    return value if isinstance(value, dict) else None
 
 
 def _registry(
@@ -52,12 +63,15 @@ def _registry(
             f"tl parent {command[0]}: {exc}",
             "tl parent assignments で担当の状態を確認してから、同じ操作をやり直す。",
         ) from exc
-    text = done.stdout.strip() or done.stderr.strip()
-    try:
-        answer = json.loads(text)
-    except ValueError:
-        answer = None
-    if not isinstance(answer, dict):
+    answer = _json_object(done.stdout)
+    if done.returncode != 0 or not done.stdout.strip():
+        # On failure the parent may emit the observed assignment and publication
+        # state on stdout, then the reason and written effects on stderr.
+        failure = _json_object(done.stderr)
+        if failure is not None:
+            answer = {**(answer or {}), **failure}
+    if answer is None:
+        text = done.stdout.strip() or done.stderr.strip()
         raise LeadError(
             "registry_unreadable",
             f"tl parent {command[0]} exited {done.returncode} without a JSON object: "
@@ -164,7 +178,7 @@ def require_current_lead(repo: str, issue: int) -> None:
 
 
 def _repo(args: argparse.Namespace) -> str:
-    repo = args.repo or repo_slug(Path.cwd())
+    repo: str = repo_slug(Path.cwd()) if args.repo is None else args.repo
     # Reject an ambiguous or unsafe state location before changing ownership.
     issue_dir(repo, args.issue)
     return repo
@@ -175,6 +189,8 @@ def _note(args: argparse.Namespace) -> str:
     from board.safety import public
     from runtime.context import repo_root
     from worker_logs.safety import Guard
+
+    from .outbound import check_outgoing
 
     path = Path(args.note_file)
     if not path.is_file():
@@ -189,6 +205,7 @@ def _note(args: argparse.Namespace) -> str:
     if not note:
         raise LeadError("note_empty", "メモが空です。")
     try:
+        check_outgoing(note)
         public(note, {}, os.environ)
         Guard(private=(str(state_root()), str(Path.home()))).check(note)
     except ValueError as exc:
@@ -236,17 +253,34 @@ def _integration(answer: dict[str, Any]) -> dict[str, Any]:
         ):
             if answer.get(key) is not None:
                 problems[key] = answer[key]
-    if answer["_exit_code"] != 0 or problems:
-        view["applied_with_problems"] = problems or {
-            "registry_exit_code": answer["_exit_code"]
-        }
+    if answer["_exit_code"] != 0:
+        if not problems or not answer.get("parent_action_applied"):
+            problems["registry_exit_code"] = answer["_exit_code"]
+        if not answer.get("parent_action_applied") and answer.get("reason"):
+            problems["registry_reason"] = answer["reason"]
+    if problems:
+        view["applied_with_problems"] = problems
         view["exit_code"] = 1
     return view
 
 
-def _open_round(repo: str, issue: int) -> dict[str, Any]:
+@contextmanager
+def _locked_record(repo: str, issue: int) -> Iterator[Path]:
+    """Keep the registry operation and its lead.json update together."""
+    directory = issue_dir(repo, issue)
+    with held(
+        directory / "assignment.lock",
+        LeadError(
+            "assignment_in_progress",
+            f"{repo}#{issue} の担当記録を更新中です。",
+            "更新の終了を待ってから再実行する。",
+        ),
+    ):
+        yield directory / "lead.json"
+
+
+def _open_round(record: Path, repo: str, issue: int) -> dict[str, Any]:
     """The lead's local record of the current round of work on an issue."""
-    record = issue_dir(repo, issue) / "lead.json"
     lead = read_json(record) if record.exists() else None
     if lead is None or "finished_at" in lead:
         # A first start, or a new start after a finish: time it from now and
@@ -265,14 +299,15 @@ def _open_round(repo: str, issue: int) -> dict[str, Any]:
 def start(args: argparse.Namespace) -> dict[str, Any]:
     repo = _repo(args)
     summary = () if args.summary is None else ("--summary", args.summary)
-    answer = _registry(repo, args.issue, "register", *summary)
-    lead = _open_round(repo, args.issue)
+    with _locked_record(repo, args.issue) as record:
+        answer = _registry(repo, args.issue, "register", *summary)
+        lead = _open_round(record, repo, args.issue)
     return {
         "status": "started",
         "repo": repo,
         "issue": args.issue,
         "started_at": lead["started_at"],
-        "records": str(issue_dir(repo, args.issue)),
+        "records": str(record.parent),
         **_integration(answer),
         "next": (
             "目的を自分の言葉で言い直して人間に確かめる。合っていれば作り始め、"
@@ -305,9 +340,11 @@ def handoff(args: argparse.Namespace) -> dict[str, Any]:
         *(("--recover",) if args.recover else ()),
         *(() if args.summary is None else ("--summary", args.summary)),
     ]
-    answer = _registry(repo, args.issue, *command, note=_note(args))
-    if args.accept:
-        _open_round(repo, args.issue)
+    note = _note(args)
+    with _locked_record(repo, args.issue) as record:
+        answer = _registry(repo, args.issue, *command, note=note)
+        if args.accept:
+            _open_round(record, repo, args.issue)
     return {
         "status": "accepted" if args.accept else "handoff_pending",
         "repo": repo,
@@ -323,10 +360,11 @@ def handoff(args: argparse.Namespace) -> dict[str, Any]:
 
 def finish(args: argparse.Namespace) -> dict[str, Any]:
     repo = _repo(args)
-    answer = _registry(repo, args.issue, "release", note=_note(args))
-    record = issue_dir(repo, args.issue) / "lead.json"
-    if record.exists():
-        write_json(record, {**read_json(record), "finished_at": utc_now()})
+    note = _note(args)
+    with _locked_record(repo, args.issue) as record:
+        answer = _registry(repo, args.issue, "release", note=note)
+        if record.exists():
+            write_json(record, {**read_json(record), "finished_at": utc_now()})
     return {
         "status": "finished",
         "repo": repo,
@@ -338,13 +376,13 @@ def finish(args: argparse.Namespace) -> dict[str, Any]:
 def shown(args: argparse.Namespace) -> dict[str, Any]:
     """Record that the human was shown something real (a page, a video, a run)."""
     repo = _repo(args)
-    record = issue_dir(repo, args.issue) / "lead.json"
-    lead = read_json(record)
-    entry = {"at": utc_now(), "what": args.what}
-    if args.url is not None:
-        entry["url"] = args.url
-    lead = {**lead, "shown": [*lead.get("shown", []), entry]}
-    write_json(record, lead)
+    with _locked_record(repo, args.issue) as record:
+        lead = read_json(record)
+        entry = {"at": utc_now(), "what": args.what}
+        if args.url is not None:
+            entry["url"] = args.url
+        lead = {**lead, "shown": [*lead.get("shown", []), entry]}
+        write_json(record, lead)
     return {
         "status": "recorded",
         "repo": repo,
