@@ -30,8 +30,6 @@ if (
     from typing import Any
 
     hooks = {"issues.transport": "github_http.py"}
-    if os.environ.get("AGENTS_TEST_DIRECT_MERGE_GATE") == "1":
-        hooks["lib.ops_review.merge_gate_impl"] = "merge_gate_launcher.py"
 
     class FixtureLoader(importlib.abc.Loader):
         def __init__(self, loader: Any, fixture: str) -> None:

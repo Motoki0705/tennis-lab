@@ -56,7 +56,7 @@ df -B1 / /mnt/d
 
 ## 跨 Ubuntu 重启暂停自动处理
 
-暂停提交新任务，等待运行中的 CI、训练、dispatcher 和 agent 任务结束。在 Windows 任务计划程序中记录
+暂停提交新任务，等待运行中的 CI、训练 和 agent 任务结束。在 Windows 任务计划程序中记录
 `TennisLab-WSL-GitHub-Runner` 的启用和运行状态，若已安装则禁用并结束它。关闭 Docker Desktop，
 并暂停其他可能打开 Ubuntu 的 Windows 启动程序。
 [Windows keepalive 注册脚本](../../../scripts/github_actions/register_wsl_keepalive.ps1)
@@ -70,7 +70,6 @@ runner_service="$(sudo cat /opt/actions-runner/.service)" || exit 1
 [[ "$runner_service" =~ ^actions\.runner\.[A-Za-z0-9_.@-]+\.service$ ]] || exit 1
 system_units=(tennis-lab-training-queue.service "$runner_service")
 user_units=(
-    tennis-lab-board-web.service
     tennis-lab-d-capacity.service
     tennis-lab-{storage-tier,cleanup,git-sync,worktree-cleanup}.{timer,service}
 )
@@ -83,13 +82,13 @@ systemctl --user list-units --all 'tennis-lab-*.service' 'tennis-lab-*.timer'
 runner 的 unit 名称来自安装脚本读取的文件。watchdog 是 #2372 中的 user service。
 storage-tier timer 设置了 `Persistent=true`，启动 timer 时可能补执行错过的周期，因此同时暂停 timer 和 service。
 验证所用的 E: 挂载和 CI 只读挂载由 `tennis-data-mount.service` 和 `tennis-lab-actions-assets.service` 提供。
-[CI 安装脚本](../../../scripts/github_actions/install_self_hosted_runner.sh) · [运维目标定义](../ops_control/targets.py) · [board unit](../board/systemd/tennis-lab-board-web.service) · [watchdog unit](https://github.com/Motoki0705/tennis-lab/blob/7fce1cbce63a262d3c1746a8a3d1b72917e18698/.agents/ops/d_capacity/systemd/tennis-lab-d-capacity.service) · [storage-tier timer](systemd/tennis-lab-storage-tier.timer) · [timer 行为](https://www.freedesktop.org/software/systemd/man/255/systemd.timer.html#Persistent=)
+[CI 安装脚本](../../../scripts/github_actions/install_self_hosted_runner.sh) · [运维目标定义](../ops_control/targets.py) · [watchdog unit](https://github.com/Motoki0705/tennis-lab/blob/7fce1cbce63a262d3c1746a8a3d1b72917e18698/.agents/ops/d_capacity/systemd/tennis-lab-d-capacity.service) · [storage-tier timer](systemd/tennis-lab-storage-tier.timer) · [timer 行为](https://www.freedesktop.org/software/systemd/man/255/systemd.timer.html#Persistent=)
 
 对于本地 queue，从主 checkout 使用原 worker 的 `TRAINING_QUEUE_DIR` 保存 `status` 输出。
 如果通过临时 user service 运行，从已加载的 unit 中按 `ExecStart` 中的 `training_queue.sh serve` 确认实际名称。
 记录原启动方式和参数，再对同一 queue 目录运行 `stop`，确认运行中的任务和 worker 都已结束。
-同时结束或暂停现有的临时 worker 监控和其他定时启动程序。
-[本地 queue 操作](../../skills/training-queue/SKILL.md#subcommands) · [worker 监控 unit 命名](../parent/worker_monitor.py)
+同时结束或暂停现有的本地任务和其他定时启动程序。
+[本地 queue 操作](../../skills/training-queue/SKILL.md#subcommands)
 
 在下列各目录中新建并记录 `zz-tennis-lab-vhdx-maintenance.conf`，需要时先创建目录。
 使用运行 user unit 的用户的 `${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user`。
@@ -265,5 +264,5 @@ systemctl --user stop 'tennis-lab-*.service'
 对于维护前处于 active 的 unit，system unit 通过带 sudo 的 `systemctl start <unit>` 恢复，
 user unit 通过 `systemctl --user start <unit>` 恢复。如果此前运行了 watchdog，先启动它并确认
 `/run/tennis-lab-d-capacity/status.json` 有新的采样，再接收 CI 任务。先恢复 CI queue，再启动 runner。
-使用记录的启动方式恢复本地 queue 和临时 worker 监控，最后恢复 Windows 任务计划程序的原状态。
+使用记录的启动方式恢复本地 queue 和本地任务，最后恢复 Windows 任务计划程序的原状态。
 将运行状态与维护前的记录核对。设置 `Persistent=true` 的 timer 此时可能补跑错过的任务。

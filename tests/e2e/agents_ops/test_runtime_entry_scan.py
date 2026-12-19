@@ -49,7 +49,6 @@ ALLOWED = {
     ".agents/ops/native/tl-runtime/src/verify.rs": "tl-runtime runs runtime.verify",
     # Describe the GitHub Actions entry, an explicit development launch.
     ".agents/ops/issue_supplement/README.md": "CI workflow entry",
-    ".agents/ops/issue_supplement/__init__.py": "CI workflow entry",
     # Standalone path runs outside any generation (see UNGUARDED).
     ".agents/skills/training-queue/scripts/training_queue.sh": "d_capacity.py by path",
     "scripts/github_actions/install_queue_bundle.sh": "d_capacity.py bundle",
@@ -173,7 +172,7 @@ _GENERATION = {
 # Set the launch PID of the exec'd process itself, as tl does.
 _OWN_LAUNCH = (
     "import os, sys; os.environ['TL_RUNTIME_LAUNCH_PID'] = str(os.getpid()); "
-    "os.execv(sys.executable, [sys.executable, '-P', '-m', 'parent', '--help'])"
+    "os.execv(sys.executable, [sys.executable, '-P', '-m', 'git_sync', '--help'])"
 )
 
 
@@ -192,7 +191,7 @@ _OWN_LAUNCH = (
 def test_launch_with_an_inherited_environment_is_refused(
     case: str, code: str | None, tmp_path: Path
 ) -> None:
-    command, env = unmanaged_launch("parent", "--help", env=os.environ)
+    command, env = unmanaged_launch("git_sync", "--help", env=os.environ)
     env.update(_GENERATION, TL_RUNTIME_HOME=str(tmp_path / "runtime"))
     directory = ROOT if case != "descriptor_elsewhere" else tmp_path
     fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
@@ -232,7 +231,7 @@ def test_launch_with_an_inherited_environment_is_refused(
 
 
 def test_launch_from_another_source_tree_is_refused(tmp_path: Path) -> None:
-    command, env = unmanaged_launch("parent", "--help", env=os.environ)
+    command, env = unmanaged_launch("git_sync", "--help", env=os.environ)
     env.update(
         TL_RUNTIME_ROOT=str(tmp_path),
         TL_REPO_ROOT=str(ROOT),
@@ -265,7 +264,7 @@ def test_tracked_files_start_entries_only_through_tl() -> None:
     assert set(ALLOWED) <= set(found), sorted(set(ALLOWED) - set(found))
 
 
-def test_units_and_agent_hooks_start_the_installed_tl() -> None:
+def test_units_start_the_installed_tl() -> None:
     units = [
         name
         for name in _tracked()
@@ -283,12 +282,3 @@ def test_units_and_agent_hooks_start_the_installed_tl() -> None:
                 expected = "ExecStart=%h/.local/bin/tl "
             assert line.startswith(expected), (name, line)
         assert "PYTHONPATH" not in text, name
-    settings = json.loads((ROOT / ".claude/settings.json").read_text())
-    commands = [
-        hook["command"]
-        for groups in settings["hooks"].values()
-        for group in groups
-        for hook in group["hooks"]
-    ]
-    assert commands
-    assert all(command.startswith('"$HOME/.local/bin/tl" ') for command in commands)

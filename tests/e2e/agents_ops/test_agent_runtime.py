@@ -1,4 +1,4 @@
-"""Persistent runner contract against offline CLIs, disposable git and real processes."""
+"""Research output and cleanup contracts against offline CLIs, disposable git and real processes."""
 
 from __future__ import annotations
 
@@ -15,21 +15,11 @@ from typing import Any
 
 import pytest
 
-from tests.support.agents_ops.model_pins import (
-    CODEX_REVIEW_MODEL,
-    OLD_ASTRA,
-    OLD_SOL,
-    WORKER_ALTERNATE_MODEL,
-    WORKER_DEFAULT_MODEL,
-    WORKER_SOL_MODEL,
-    previous_config,
-)
 from tests.support.agents_ops.runtime_dev import INJECTED, use_repository
 from tests.support.d_capacity import GIB, set_available
 
 ROOT = Path(__file__).resolve().parents[3]
-RUNNER = ROOT / ".agents/ops/lib/agent_exec.sh"
-CONFIG = ROOT / ".agents/ops/lib/agents.conf"
+RUNNER = ROOT / ".agents/ops/lib/research_run.sh"
 FAKE = Path(__file__).with_name("fake_agent_cli.py")
 
 
@@ -43,6 +33,8 @@ class Harness:
             "GIT_CONFIG_GLOBAL": os.devnull,
             "GIT_CONFIG_NOSYSTEM": "1",
             "CODEX_HOME": str(root / "codex-home"),
+            "CODEX_SQLITE_HOME": str(root / "codex-db"),
+            "CLAUDE_CONFIG_DIR": str(root / "claude-home"),
             "FAKE_ARGS": str(root / "args.txt"),
             "FAKE_CWD": str(root / "cwd.txt"),
             "FAKE_ENV": str(root / "env.json"),
@@ -91,16 +83,14 @@ class Harness:
             "bash",
             str(RUNNER),
             action,
-            "--agent",
-            agent,
+            "--profile",
+            "event_vlm" if agent == "codex" else "research_knowledge",
             "--cwd",
-            str(self.work),
+            str(self.work if agent == "codex" else self.root),
             "--prompt-file",
             str(prompt_path),
             "--run-dir",
             str(self.root / name),
-            "--task-id",
-            "task-key",
             *extra,
         ]
 
@@ -137,23 +127,6 @@ class Harness:
             timeout=15,
         )
 
-    def cleanup_confirmation(self, name: str = "initial") -> Path:
-        result = self.result(name)
-        path = self.root / f"{name}-cleanup.json"
-        path.write_text(
-            json.dumps(
-                {
-                    "schema_version": 1,
-                    "run_id": result["run_id"],
-                    "runner": result["runner"],
-                    "process": result["process"],
-                    "cleanup_complete": True,
-                    "evidence": "test supervisor verified its entire process scope is empty",
-                }
-            )
-        )
-        return path
-
 
 def test_agent_exec_refuses_new_capacity_and_keeps_status_available(
     h: Harness, fake_d_drive: Path
@@ -175,204 +148,6 @@ def test_agent_exec_refuses_new_capacity_and_keeps_status_available(
 @pytest.fixture
 def h(tmp_path: Path) -> Harness:
     return Harness(tmp_path)
-
-
-@pytest.mark.parametrize("legacy_default", [False, True])
-def test_repair_resumes_same_model_session_then_returns_to_max(
-    h: Harness, legacy_default: bool
-) -> None:
-    model = OLD_SOL if legacy_default else WORKER_DEFAULT_MODEL
-    initial_options = (
-        ("--config-file", str(previous_config(h.root / "previous.conf")))
-        if legacy_default
-        else ("--model", model)
-    )
-    assert h.run(extra=("--mode", "write", *initial_options)).returncode == 0
-    initial = h.result()
-    proc = h.run(
-        "repair",
-        action="resume",
-        extra=(
-            "--mode",
-            "write",
-            "--resume-from",
-            str(h.root / "initial"),
-            "--repair-id",
-            "ci-1",
-            "--repair-pr",
-            "42",
-            "--effort",
-            "high",
-            "--model",
-            model,
-        ),
-    )
-    assert proc.returncode == 0, proc.stderr
-    repaired = h.result("repair")
-    settings = repaired["contract"]["settings"]
-    assert settings["selected"]["model"] == model
-    if legacy_default:
-        assert settings["overrides"] == {"effort": "high"}
-        assert settings["selection_sources"]["model"] == "CODEX_MODEL"
-        assert settings["model_continuation"] == "CODEX_CONTINUATION_MODELS"
-    assert repaired["runtime"]["session_id"] == initial["runtime"]["session_id"]
-    assert repaired["runtime"]["effective"]["effort"]["value"] == "high"
-    assert repaired["contract"]["repair"] == {
-        "schema_version": 1,
-        "repair_id": "ci-1",
-        "pr": 42,
-    }
-    proc = h.run(
-        "normal",
-        action="resume",
-        extra=("--mode", "write", "--resume-from", str(h.root / "repair")),
-    )
-    assert proc.returncode == 0, proc.stderr
-    normal = h.result("normal")
-    assert normal["runtime"]["session_id"] == initial["runtime"]["session_id"]
-    assert normal["runtime"]["effective"]["effort"]["value"] == "max"
-    assert normal["runtime"]["effective"]["model"]["value"] == model
-    duplicate = h.run(
-        "duplicate",
-        action="resume",
-        extra=(
-            "--mode",
-            "write",
-            "--resume-from",
-            str(h.root / "normal"),
-            "--repair-id",
-            "ci-1",
-            "--repair-pr",
-            "42",
-        ),
-    )
-    assert duplicate.returncode == 2 and "already has" in duplicate.stderr
-    assert not (h.root / "duplicate").exists()
-
-
-@pytest.mark.parametrize("override", [None, OLD_ASTRA], ids=["default", "alternate"])
-def test_worker_resume_keeps_saved_model_after_pin_change(
-    h: Harness, override: str | None
-) -> None:
-    old_model = override or OLD_SOL
-    config = previous_config(h.root / "previous.conf", worker_model=old_model)
-    options = ["--mode", "write", "--config-file", str(config)]
-    if override is not None:
-        options += ["--model", override]
-    initial = h.run(extra=tuple(options))
-    assert initial.returncode == 0, initial.stderr
-    before = h.result()
-    proc = h.run(
-        "continued",
-        action="resume",
-        extra=("--mode", "write", "--resume-from", str(h.root / "initial")),
-    )
-    if old_model == OLD_ASTRA:
-        assert proc.returncode == 2 and not (h.root / "continued").exists()
-        return
-    assert proc.returncode == 0, proc.stderr
-    result = h.result("continued")
-    saved = result["contract"]["settings"]
-    assert result["runtime"]["session_id"] == before["runtime"]["session_id"]
-    assert result["runtime"]["effective"]["model"]["value"] == old_model
-    assert h.args()[h.args().index("--model") + 1] == old_model
-    assert saved["selected"]["model"] == old_model
-    assert saved["defaults"]["model"] == WORKER_DEFAULT_MODEL
-    assert saved["overrides"] == ({} if override is None else {"model": override})
-    assert (
-        saved["selection_sources"]
-        == before["contract"]["settings"]["selection_sources"]
-    )
-    assert saved["model_continuation"] == "CODEX_CONTINUATION_MODELS"
-
-
-@pytest.mark.parametrize("model", [OLD_SOL, OLD_ASTRA])
-def test_initial_worker_rejects_continuation_model(h: Harness, model: str) -> None:
-    proc = h.run(extra=("--mode", "write", "--model", model))
-    diagnostic = (
-        "continuation-only"
-        if model == OLD_SOL
-        else "implementation model is not configured"
-    )
-    assert proc.returncode == 2 and diagnostic in proc.stderr
-    assert not (h.root / "initial").exists() and not (h.root / "args.txt").exists()
-
-
-def test_worker_resume_rejects_unlisted_saved_model(h: Harness) -> None:
-    config = previous_config(h.root / "unlisted.conf", worker_model="retired-model")
-    assert h.run(extra=("--config-file", str(config))).returncode == 0
-    proc = h.run(
-        "rejected",
-        action="resume",
-        extra=("--resume-from", str(h.root / "initial")),
-    )
-    assert (
-        proc.returncode == 2 and "implementation model is not configured" in proc.stderr
-    )
-    assert not (h.root / "rejected").exists()
-
-
-def test_worker_resume_keeps_a_selected_non_max_pair(h: Harness) -> None:
-    """A worker started at an allowed non-max pair continues at that pair.
-
-    The fake CLI reports max/high/xhigh, so xhigh stands for any non-max effort.
-    """
-    selected = ("--model", WORKER_SOL_MODEL, "--effort", "xhigh")
-    assert h.run(extra=("--mode", "write", *selected)).returncode == 0
-    proc = h.run(
-        "continued",
-        action="resume",
-        extra=("--mode", "write", "--resume-from", str(h.root / "initial")),
-    )
-    assert proc.returncode == 0, proc.stderr
-    result = h.result("continued")
-    assert result["contract"]["settings"]["selected"]["effort"] == "xhigh"
-    assert result["runtime"]["effective"]["model"]["value"] == WORKER_SOL_MODEL
-    assert result["runtime"]["effective"]["effort"]["value"] == "xhigh"
-    assert 'model_reasoning_effort="xhigh"' in h.args()
-    changed = h.run(
-        "changed",
-        action="resume",
-        extra=(
-            "--mode",
-            "write",
-            "--resume-from",
-            str(h.root / "continued"),
-            "--effort",
-            "max",
-        ),
-    )
-    assert changed.returncode == 2 and not (h.root / "changed").exists()
-
-
-@pytest.mark.parametrize(
-    "mutation", ["initial", "readonly", "model", "effort", "missing_pr", "no_marker"]
-)
-def test_repair_exception_cannot_change_other_contracts(
-    h: Harness, mutation: str
-) -> None:
-    assert h.run(extra=("--mode", "write")).returncode == 0
-    options = ["--mode", "write", "--repair-id", "ci-1", "--repair-pr", "42"]
-    action = "resume"
-    if mutation == "initial":
-        action = "run"
-    else:
-        options += ["--resume-from", str(h.root / "initial")]
-    if mutation == "readonly":
-        options[1] = "read-only"
-    elif mutation == "model":
-        options += ["--model", WORKER_ALTERNATE_MODEL]
-    elif mutation == "effort":
-        options += ["--effort", "max"]
-    elif mutation == "missing_pr":
-        options[4:6] = []
-    elif mutation == "no_marker":
-        options[2:6] = ["--effort", "high"]
-    before = (h.root / "args.txt").read_bytes()
-    proc = h.run("invalid-repair", action=action, extra=tuple(options))
-    assert proc.returncode == 2, proc.stderr
-    assert (h.root / "args.txt").read_bytes() == before
-    assert not (h.root / "invalid-repair").exists()
 
 
 @pytest.mark.parametrize("scenario", ["success", "web_search", "malformed"])
@@ -581,55 +356,6 @@ def test_invalid_structured_output_never_completes_or_copies_out(
     assert (h.root / "initial/events.jsonl").is_file()
 
 
-@pytest.mark.parametrize("agent", ["claude", "codex"])
-def test_resume_requires_same_schema_bytes_but_allows_new_path(
-    h: Harness, output_schema: Path, agent: str
-) -> None:
-    first = h.run(agent=agent, extra=("--json-schema", str(output_schema)))
-    assert first.returncode == 0, first.stderr
-    copied = h.root / "same-schema.json"
-    copied.write_bytes(output_schema.read_bytes())
-    resumed = h.run(
-        "continued",
-        agent=agent,
-        action="resume",
-        prompt="次の返却\n",
-        extra=("--resume-from", str(h.root / "initial"), "--json-schema", str(copied)),
-    )
-    assert resumed.returncode == 0, resumed.stderr
-    assert h.result("continued")["contract"] == h.result()["contract"]
-    assert json.loads((h.root / "continued/final.md").read_text()) == {
-        "message": "次の返却"
-    }
-    assert ("--json-schema" if agent == "claude" else "--output-schema") in h.args()
-
-
-@pytest.mark.parametrize("agent", ["claude", "codex"])
-@pytest.mark.parametrize("change", ["content", "whitespace", "removed", "added"])
-def test_resume_refuses_schema_changes_before_launch(
-    h: Harness, output_schema: Path, agent: str, change: str
-) -> None:
-    initial_schema = () if change == "added" else ("--json-schema", str(output_schema))
-    assert h.run(agent=agent, extra=initial_schema).returncode == 0
-    initial_args = h.args()
-    if change == "content":
-        data = json.loads(output_schema.read_text())
-        data["description"] = "Changed contract"
-        output_schema.write_text(json.dumps(data))
-    elif change == "whitespace":
-        output_schema.write_text(output_schema.read_text() + "\n")
-    schema_args = () if change == "removed" else ("--json-schema", str(output_schema))
-    proc = h.run(
-        "continued",
-        agent=agent,
-        action="resume",
-        extra=("--resume-from", str(h.root / "initial"), *schema_args),
-    )
-    assert proc.returncode == 2 and "json_schema" in proc.stderr
-    assert h.args() == initial_args
-    assert not (h.root / "continued").exists()
-
-
 @pytest.mark.parametrize(
     "schema",
     [
@@ -659,51 +385,6 @@ def test_unpinned_schema_reference_fails_without_fetch(
     assert "not pinned/resolvable" in h.result()["error"]
 
 
-@pytest.mark.parametrize(
-    ("agent", "extra", "model", "effort"),
-    [
-        ("codex", (), "gpt-6.3-astra", "max"),
-        ("codex", ("--model", WORKER_DEFAULT_MODEL), WORKER_DEFAULT_MODEL, "max"),
-        ("claude", (), "claude-opus-5-5", "xhigh"),
-        ("claude", ("--effort", "high"), "claude-opus-5-5", "high"),
-    ],
-)
-def test_role_pins_and_runtime_evidence(
-    h: Harness, agent: str, extra: tuple[str, ...], model: str, effort: str
-) -> None:
-    h.env.update(CODEX_MODEL="wrong-inherited-default", CLAUDE_EFFORT="low")
-    proc = h.run(agent=agent, extra=extra)
-    assert proc.returncode == 0, proc.stderr
-    result = h.result()
-    settings = result["contract"]["settings"]
-    assert settings["selected"]["model"] == model
-    assert settings["selected"]["effort"] == effort
-    assert settings["defaults"]["model"] == (
-        WORKER_DEFAULT_MODEL if agent == "codex" else "claude-opus-5-5"
-    )
-    assert settings["selection_sources"]["model"] == (
-        "task" if "--model" in extra else agent.upper() + "_MODEL"
-    )
-    assert result["runtime"]["effective"]["model"]["value"] == model
-    if agent == "codex":
-        assert h.args()[:4] == ["--disable", "daemon_auto_start", "exec", "--cd"]
-        assert result["runtime"]["effective"]["effort"]["value"] == effort
-        assert result["runtime"]["effective"]["service_tier"]["status"] == "unavailable"
-        assert result["runtime"]["turn_id"]
-    else:
-        assert result["runtime"]["turn_id"] is None
-        assert result["runtime"]["turn_id_unavailable_reason"]
-        assert result["runtime"]["effective"]["effort"]["reason"]
-    assert result["runtime"]["usage"]["value"]["input_tokens"] == 10
-    assert result["task_success"] is None
-    assert result["result"] == "completed" and result["turn_end_reason"] == "completed"
-    assert result["contract"]["branch"] == "test-branch"
-    assert result["contract"]["read_dirs"] == []
-    assert result["prompt_sha256"]
-    for path in (h.root / "initial").iterdir():
-        assert path.stat().st_mode & 0o077 == 0
-
-
 @pytest.mark.parametrize("agent", ["codex", "claude"])
 def test_parent_identity_removed_and_public_output_contains_no_local_identity(
     h: Harness, agent: str
@@ -726,158 +407,11 @@ def test_parent_identity_removed_and_public_output_contains_no_local_identity(
         }
         & environment.keys()
     )
-    assert environment["AGENT_RUNTIME_TASK_ID"] == "task-key"
+    assert environment["AGENT_RUNTIME_TASK_ID"] == h.result()["prompt_sha256"]
     assert environment["AGENT_RUNTIME_RUN_DIR"] == str(h.root / "initial")
     public = proc.stdout + h.query("status").stdout
     assert "private-" not in public and str(h.root) not in public
     assert "session_id" not in public and "runtime_errors" not in public
-
-
-@pytest.mark.parametrize("agent", ["codex", "claude"])
-@pytest.mark.parametrize("mode", ["read-only", "write"])
-def test_resume_preserves_identity_settings_and_new_prompt(
-    h: Harness, agent: str, mode: str
-) -> None:
-    extra = (
-        ("--mode", mode, "--model", WORKER_DEFAULT_MODEL)
-        if agent == "codex"
-        else ("--mode", mode)
-    )
-    first = h.run(agent=agent, extra=extra)
-    assert first.returncode == 0, first.stderr
-    initial = h.result()
-    resumed = h.run(
-        "continued",
-        agent=agent,
-        action="resume",
-        prompt="fix the implementation\n",
-        extra=("--resume-from", str(h.root / "initial"), "--mode", mode),
-    )
-    assert resumed.returncode == 0, resumed.stderr
-    second = h.result("continued")
-    assert second["runtime"]["session_id"] == initial["runtime"]["session_id"]
-    assert second["contract"] == initial["contract"]
-    assert second["prompt_sha256"] != initial["prompt_sha256"]
-    assert Path(second["final_path"]).read_text() == "fix the implementation\n"
-    assert ("resume" if agent == "codex" else "--resume") in h.args()
-    assert initial["runtime"]["session_id"] in h.args()
-    if agent == "codex":
-        assert second["runtime"]["turn_id"] != initial["runtime"]["turn_id"]
-        assert h.args()[h.args().index("--model") + 1] == WORKER_DEFAULT_MODEL
-        if mode == "read-only":
-            assert h.args().index("--sandbox") < h.args().index("resume")
-    stale = h.run(
-        "stale",
-        agent=agent,
-        action="resume",
-        extra=("--resume-from", str(h.root / "initial"), "--mode", mode),
-    )
-    assert stale.returncode == 2 and "not the latest" in stale.stderr
-
-
-@pytest.mark.parametrize(
-    "change",
-    ["task", "worktree", "branch", "settings", "mode", "model", "external_turn"],
-)
-def test_resume_refuses_changed_contract_before_launch(h: Harness, change: str) -> None:
-    assert h.run().returncode == 0
-    extra: tuple[str, ...] = ("--resume-from", str(h.root / "initial"))
-    if change == "task":
-        extra += ("--task-id", "other-task")
-    elif change == "worktree":
-        other = h.root / "other"
-        h.git("worktree", "add", "--detach", str(other), "HEAD")
-        extra += ("--cwd", str(other))
-    elif change == "branch":
-        h.git("checkout", "-qb", "other-branch")
-    elif change == "settings":
-        config = h.root / "other.conf"
-        config.write_text(
-            CONFIG.read_text().replace(
-                'CODEX_SERVICE_TIER="default"', 'CODEX_SERVICE_TIER="priority"'
-            )
-        )
-        extra += ("--config-file", str(config))
-    elif change == "mode":
-        extra += ("--mode", "write")
-    elif change == "model":
-        extra += ("--model", WORKER_ALTERNATE_MODEL)
-    else:
-        transcript = next((h.root / "codex-home/sessions").rglob("*.jsonl"))
-        with transcript.open("a") as stream:
-            stream.write(
-                json.dumps(
-                    {"type": "turn_context", "payload": {"turn_id": "external-turn"}}
-                )
-                + "\n"
-            )
-    (h.root / "args.txt").unlink()
-    proc = h.run("rejected", action="resume", extra=extra)
-    assert proc.returncode == 2, proc.stderr
-    assert not (h.root / "args.txt").exists()
-    assert not (h.root / "rejected").exists()
-
-
-@pytest.mark.parametrize("agent", ["codex", "claude"])
-@pytest.mark.parametrize("mode", ["read-only", "write"])
-def test_read_dirs_are_normalized_recorded_and_preserved_on_resume(
-    h: Harness, monkeypatch: pytest.MonkeyPatch, agent: str, mode: str
-) -> None:
-    first = h.root / "input one"
-    second = h.root / "input two"
-    first.mkdir()
-    second.mkdir()
-    (h.root / "input-link").symlink_to(first, target_is_directory=True)
-    use_repository(monkeypatch, h.root)
-    expected = sorted([str(first), str(second)])
-    proc = h.run(
-        agent=agent,
-        extra=(
-            "--mode", mode,
-            "--read-dir", "input two",
-            "--read-dir", "./input-link",
-            "--read-dir", str(first),
-        ),
-    )  # fmt: skip
-    assert proc.returncode == 0, proc.stderr
-    resumed = h.run(
-        "continued",
-        agent=agent,
-        action="resume",
-        extra=(
-            "--resume-from", str(h.root / "initial"),
-            "--mode", mode,
-            "--read-dir", "input one/../input one",
-            "--read-dir", str(second),
-        ),
-    )  # fmt: skip
-    assert resumed.returncode == 0, resumed.stderr
-    assert h.result("continued")["contract"] == h.result()["contract"]
-    for name in ("initial", "continued"):
-        result = h.result(name)
-        invocation = json.loads((h.root / name / "invocation.json").read_text())
-        assert result["contract"]["read_dirs"] == expected
-        assert invocation["contract"] == result["contract"]
-        args = invocation["argv"]
-        assert "--read-dir" not in args
-        if agent == "claude":
-            assert [
-                args[i + 1] for i, flag in enumerate(args) if flag == "--add-dir"
-            ] == expected
-            assert args[args.index("--permission-mode") + 1] == (
-                "dontAsk" if mode == "read-only" else "bypassPermissions"
-            )
-            if mode == "read-only":
-                assert args[
-                    args.index("--tools") + 1 : args.index("--permission-mode")
-                ] == ["Read", "Grep", "Glob"]
-        else:
-            assert "--add-dir" not in args
-            assert not set(expected) & set(args)
-            if mode == "read-only":
-                assert args[args.index("--sandbox") + 1] == "read-only"
-            else:
-                assert "--dangerously-bypass-approvals-and-sandbox" in args
 
 
 @pytest.mark.parametrize("agent", ["codex", "claude"])
@@ -899,125 +433,6 @@ def test_invalid_read_dir_is_rejected_before_launch(
     assert proc.returncode == 2 and "--read-dir" in proc.stderr
     assert not (h.root / "args.txt").exists()
     assert not (h.root / "initial").exists()
-
-
-@pytest.mark.parametrize("agent", ["codex", "claude"])
-@pytest.mark.parametrize(
-    "change", ["added", "omitted", "replaced", "retargeted", "deleted"]
-)
-def test_resume_refuses_changed_read_dirs_before_launch(
-    h: Harness, agent: str, change: str
-) -> None:
-    first = h.root / "input"
-    second = h.root / "other-input"
-    first.mkdir()
-    second.mkdir()
-    selected = first
-    if change == "retargeted":
-        selected = h.root / "input-link"
-        selected.symlink_to(first, target_is_directory=True)
-    initial_dirs = () if change == "added" else ("--read-dir", str(selected))
-    initial = h.run(agent=agent, extra=initial_dirs)
-    assert initial.returncode == 0, initial.stderr
-    current_dirs: tuple[str, ...] = ("--read-dir", str(selected))
-    if change == "omitted":
-        current_dirs = ()
-    elif change == "replaced":
-        current_dirs = ("--read-dir", str(second))
-    elif change == "retargeted":
-        selected.unlink()
-        selected.symlink_to(second, target_is_directory=True)
-    elif change == "deleted":
-        first.rmdir()
-    (h.root / "args.txt").unlink()
-    proc = h.run(
-        "rejected",
-        agent=agent,
-        action="resume",
-        extra=("--resume-from", str(h.root / "initial"), *current_dirs),
-    )
-    assert proc.returncode == 2, proc.stderr
-    assert ("--read-dir" if change == "deleted" else "read_dirs") in proc.stderr
-    assert not (h.root / "args.txt").exists()
-    assert not (h.root / "rejected").exists()
-
-
-@pytest.mark.parametrize("profile", ["review", "issue_judgement"])
-def test_read_dirs_do_not_change_codex_profile_arguments(
-    h: Harness, profile: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    extra: tuple[str, ...] = ("--profile", profile)
-    if profile == "review":
-        from tests.e2e.agents_ops.test_review_model_selection import choice_files
-
-        config, path, _ = choice_files(h, monkeypatch, CODEX_REVIEW_MODEL, mode="fixed")
-        extra += ("--config-file", str(config), "--review-selection-file", str(path))
-    initial = h.run(extra=extra)
-    assert initial.returncode == 0, initial.stderr
-    assert h.result()["contract"]["read_dirs"] == []
-    expected = h.args()
-    assert "--output-schema" not in expected and "--json-schema" not in expected
-    assert "json_schema_sha256" not in h.result()["contract"]
-    proc = h.run(
-        "with-input",
-        extra=(*extra, "--read-dir", str(h.root)),
-    )
-    assert proc.returncode == 0, proc.stderr
-    expected[expected.index("--output-last-message") + 1] = str(
-        h.root / "with-input" / "final.md"
-    )
-    assert h.args() == expected
-    assert h.result("with-input")["contract"]["read_dirs"] == [str(h.root)]
-
-
-@pytest.mark.parametrize(
-    "extra",
-    [
-        ("--model", "unconfigured-model"),
-        # An effort outside CODEX_ALLOWED_PAIRS, not merely a non-default one.
-        ("--effort", "ultra"),
-        ("--model", "gpt-5.6-sol", "--effort", "low"),
-        ("--effort", ""),
-        ("--timeout", "nan"),
-        ("--timeout", "0"),
-        ("--task-id", ""),
-        ("--branch", "other-branch"),
-        ("--profile", "review", "--model", WORKER_ALTERNATE_MODEL),
-    ],
-)
-def test_invalid_selection_does_not_launch(h: Harness, extra: tuple[str, ...]) -> None:
-    proc = h.run(extra=extra)
-    assert proc.returncode == 2
-    assert not (h.root / "args.txt").exists()
-    assert not (h.root / "initial").exists()
-
-
-@pytest.mark.parametrize(
-    "mutation", ["missing", "empty", "bad_effort", "duplicate", "shell"]
-)
-def test_configuration_is_literal_complete_and_validated_before_overrides(
-    h: Harness, mutation: str
-) -> None:
-    text = CONFIG.read_text()
-    if mutation == "missing":
-        text = text.replace(f'CODEX_MODEL="{WORKER_DEFAULT_MODEL}"', "")
-    elif mutation == "empty":
-        text = text.replace('CODEX_SERVICE_TIER="default"', 'CODEX_SERVICE_TIER=""', 1)
-    elif mutation == "bad_effort":
-        text = text.replace('CODEX_EFFORT="max"', 'CODEX_EFFORT="invalid"', 1)
-    elif mutation == "duplicate":
-        text += f'\nCODEX_MODEL="{WORKER_ALTERNATE_MODEL}"\n'
-    else:
-        text += f"\ntouch {h.root / 'shell-executed'}\n"
-    config = h.root / "invalid.conf"
-    config.write_text(text)
-    proc = h.run(
-        extra=("--config-file", str(config), "--model", WORKER_ALTERNATE_MODEL)
-    )
-    assert proc.returncode == 2
-    assert (
-        not (h.root / "args.txt").exists() and not (h.root / "shell-executed").exists()
-    )
 
 
 @pytest.mark.parametrize(
@@ -1059,77 +474,6 @@ def test_failed_turns_preserve_evidence_and_never_claim_task_success(
     assert result["runtime"]["session_id"]
     if scenario in {"leftover", "detached_leftover"}:
         assert not process_alive(int((h.root / "child.pid").read_text()))
-
-
-@pytest.mark.parametrize("profile", [None, "review"])
-def test_web_search_completes_and_resumes_without_losing_raw_events(
-    h: Harness, profile: str | None, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # The fake deliberately emits searches even when disabled, to retain support
-    # for historical/unexpected CLI events without weakening output validation.
-    extra: tuple[str, ...] = ("--profile", profile) if profile else ()
-    if profile == "review":
-        from tests.e2e.agents_ops.test_review_model_selection import choice_files
-
-        config, path, _ = choice_files(h, monkeypatch, CODEX_REVIEW_MODEL, mode="fixed")
-        extra += ("--config-file", str(config), "--review-selection-file", str(path))
-    proc = h.run(scenario="web_search", extra=extra)
-    assert proc.returncode == 0, proc.stderr
-    initial = h.result()
-    assert initial["turn_end_reason"] == "completed"
-    raw = (h.root / "initial/events.jsonl").read_text()
-    assert raw.count('"id":"item_1","type":"web_search","id":"exec-search"') == 2
-    assert "web_search_id" not in raw
-    proc = h.run(
-        "continued",
-        action="resume",
-        scenario="web_search",
-        extra=(*extra, "--resume-from", str(h.root / "initial")),
-    )
-    assert proc.returncode == 0, proc.stderr
-    resumed = h.result("continued")
-    assert resumed["runtime"]["session_id"] == initial["runtime"]["session_id"]
-    assert resumed["runtime"]["turn_id"] != initial["runtime"]["turn_id"]
-    assert resumed["runtime"]["effective"]["model"]["status"] == "observed"
-    for name in ("initial", "continued"):
-        argv = json.loads((h.root / name / "invocation.json").read_text())["argv"]
-        if profile == "review":
-            assert argv[argv.index('web_search="disabled"') - 1] == "-c"
-            assert h.result(name)["contract"]["settings"]["web_search"] == "disabled"
-        else:
-            assert not any(arg.startswith("web_search=") for arg in argv)
-
-
-@pytest.mark.parametrize("web_search", [None, "cached"])
-def test_review_resume_rejects_missing_or_changed_search_contract_before_launch(
-    h: Harness, web_search: str | None, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from tests.e2e.agents_ops.test_review_model_selection import choice_files
-
-    config, path, _ = choice_files(h, monkeypatch, CODEX_REVIEW_MODEL, mode="fixed")
-    extra = (
-        "--profile",
-        "review",
-        "--config-file",
-        str(config),
-        "--review-selection-file",
-        str(path),
-    )
-    assert h.run(extra=extra).returncode == 0
-    previous = h.result()
-    if web_search is None:
-        del previous["contract"]["settings"]["web_search"]
-    else:
-        previous["contract"]["settings"]["web_search"] = web_search
-    (h.root / "initial/result.json").write_text(json.dumps(previous))
-    (h.root / "args.txt").unlink()
-    proc = h.run(
-        "rejected",
-        action="resume",
-        extra=(*extra, "--resume-from", str(h.root / "initial")),
-    )
-    assert proc.returncode == 2 and "saved contract" in proc.stderr
-    assert not (h.root / "rejected").exists() and not (h.root / "args.txt").exists()
 
 
 @pytest.mark.parametrize(
@@ -1175,22 +519,8 @@ def test_whitespace_final_is_not_a_completed_turn(h: Harness, agent: str) -> Non
     assert h.result()["turn_end_reason"] == "invalid_output"
 
 
-def test_resumed_runtime_must_report_the_same_session(h: Harness) -> None:
-    assert h.run().returncode == 0
-    proc = h.run(
-        "bad-resume",
-        action="resume",
-        scenario="wrong_session",
-        extra=("--resume-from", str(h.root / "initial")),
-    )
-    assert proc.returncode == 1
-    assert "session differs" in h.result("bad-resume")["error"]
-    assert h.result("bad-resume")["result"] == "failed"
-
-
-def test_stdin_and_role_entry(h: Harness) -> None:
+def test_stdin_entry(h: Harness) -> None:
     cmd = h.cmd()
-    cmd[cmd.index("--agent") : cmd.index("--agent") + 2] = ["--role", "implementation"]
     cmd[cmd.index("--prompt-file") + 1] = "-"
     proc = subprocess.run(
         cmd,
@@ -1251,11 +581,11 @@ def test_stop_and_signal_recovery(h: Harness, operation: str) -> None:
             "def stop_after_capture(frame, event, value):\n"
             "    if event == 'return' and frame.f_code.co_name == 'capture' and "
             "Path(frame.f_code.co_filename).name in "
-            "{'agent_runtime.py', 'agent_runtime_impl.py'}:\n"
+            "{'research_run.py', 'research_run_impl.py'}:\n"
             "        sys.setprofile(None)\n"
             f"        Path({str(repeated)!r}).touch()\n"
             "        os.kill(os.getpid(), signal.SIGTERM)\n"
-            "if 'lib.agent_runtime' in sys.orig_argv:\n"
+            "if 'lib.research_run' in sys.orig_argv:\n"
             "    sys.setprofile(stop_after_capture)\n"
         )
         # Only the runner's own launch loads the hook; tl drops PYTHONPATH.
@@ -1286,442 +616,13 @@ def test_stop_and_signal_recovery(h: Harness, operation: str) -> None:
         assert result["turn_end_reason"] == "stopped" and result["result"] == "failed"
         assert result["cli_exit_signal"] == signal.SIGKILL
         assert result["task_success"] is None
-        resumed = h.run(
-            "continued",
-            action="resume",
-            extra=("--resume-from", str(h.root / "initial")),
-        )
-        assert resumed.returncode == 0, resumed.stderr
     finally:
         if proc.poll() is None:
             proc.terminate()
             proc.communicate(timeout=10)
 
 
-@pytest.mark.parametrize("scenario", ["hang", "detached"])
-def test_lost_runner_requires_supervisor_cleanup_confirmation(
-    h: Harness, scenario: str
-) -> None:
-    proc = subprocess.Popen(
-        h.cmd(extra=("--timeout", "15")),
-        env={**h.env, "FAKE_SCENARIO": scenario},
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-    )
-    child = None
-    try:
-        child = wait_child(h)
-        proc.kill()
-        proc.communicate(timeout=5)
-        stopped = h.query("stop")
-        assert stopped.returncode == 0, stopped.stderr
-        result = h.result()
-        assert result["result"] == "failed" and result["task_success"] is None
-        assert result["turn_end_reason"] == "cleanup_failed"
-        assert result["cleanup_complete"] is False
-        assert not json.loads(stopped.stdout)["agent_group_alive"]
-        assert process_alive(child) == (scenario == "detached")
-        (h.root / "args.txt").unlink()
-        refused = h.run(
-            "refused",
-            action="resume",
-            extra=("--resume-from", str(h.root / "initial")),
-        )
-        assert refused.returncode == 2 and "cleanup is unconfirmed" in refused.stderr
-        assert not (h.root / "args.txt").exists()
-        assert not (h.root / "refused").exists()
-        if process_alive(child):
-            os.kill(child, signal.SIGKILL)
-            deadline = time.monotonic() + 5
-            while process_alive(child) and time.monotonic() < deadline:
-                time.sleep(0.05)
-        assert not process_alive(child)
-        # Even disappearance of the known child/group is not a supervisor receipt.
-        assert h.query("stop").returncode == 0
-        assert h.result()["cleanup_complete"] is False
-        confirmation = h.cleanup_confirmation()
-        confirmed = h.query("stop", extra=("--cleanup-confirmation", str(confirmation)))
-        assert confirmed.returncode == 0, confirmed.stderr
-        assert h.result()["cleanup_complete"] is True
-        assert h.result()["turn_end_reason"] == "stopped"
-        resumed = h.run(
-            "continued",
-            action="resume",
-            extra=("--resume-from", str(h.root / "initial")),
-        )
-        assert resumed.returncode == 0, resumed.stderr
-        assert (
-            h.result("continued")["runtime"]["session_id"]
-            == result["runtime"]["session_id"]
-        )
-    finally:
-        if proc.poll() is None:
-            proc.terminate()
-            proc.communicate(timeout=10)
-        if child is not None and process_alive(child):
-            os.kill(child, signal.SIGKILL)
-
-
-@pytest.mark.parametrize("agent", ["codex", "claude"])
-def test_lost_runner_recovers_a_resumed_turn_before_same_session_resume(
-    h: Harness, agent: str
-) -> None:
-    assert h.run(agent=agent).returncode == 0
-    initial = h.result()
-    proc = subprocess.Popen(
-        h.cmd(
-            "interrupted",
-            agent=agent,
-            action="resume",
-            prompt="interrupted continuation\n",
-            extra=("--resume-from", str(h.root / "initial"), "--timeout", "15"),
-        ),
-        env={**h.env, "FAKE_SCENARIO": "hang"},
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-    )
-    try:
-        child = wait_child(h, "interrupted")
-        proc.kill()
-        proc.communicate(timeout=5)
-        assert h.query("stop", "interrupted").returncode == 0
-        assert not process_alive(child)
-        interrupted = h.result("interrupted")
-        if agent == "codex":
-            state = json.loads((h.root / "initial/session.json").read_text())
-            assert interrupted["runtime"]["turn_id"] is not None
-            assert state["last_turn_id"] == interrupted["runtime"]["turn_id"]
-            assert state["last_turn_id"] != initial["runtime"]["turn_id"]
-        confirmation = h.cleanup_confirmation("interrupted")
-        stopped = h.query(
-            "stop", "interrupted", extra=("--cleanup-confirmation", str(confirmation))
-        )
-        assert stopped.returncode == 0, stopped.stderr
-        interrupted = h.result("interrupted")
-        assert (
-            interrupted["result"] == "failed"
-            and interrupted["turn_end_reason"] == "stopped"
-        )
-        assert interrupted["runtime"]["session_id"] == initial["runtime"]["session_id"]
-        resumed = h.run(
-            "recovered",
-            agent=agent,
-            action="resume",
-            prompt="recover the interrupted work\n",
-            extra=("--resume-from", str(h.root / "interrupted")),
-        )
-        assert resumed.returncode == 0, resumed.stderr
-        recovered = h.result("recovered")
-        assert recovered["runtime"]["session_id"] == initial["runtime"]["session_id"]
-        assert initial["runtime"]["session_id"] in h.args()
-        assert recovered["contract"] == initial["contract"]
-        assert h.result() == initial
-    finally:
-        if proc.poll() is None:
-            proc.terminate()
-            proc.communicate(timeout=10)
-
-
-@pytest.fixture
-def lost_turn(h: Harness) -> dict[str, Any]:
-    """Crash after the CLI exits, before the runner saves its terminal records."""
-    assert h.run().returncode == 0
-    initial = h.result()
-    continued = h.run(
-        "interrupted",
-        action="resume",
-        prompt="interrupted continuation\n",
-        extra=("--resume-from", str(h.root / "initial")),
-    )
-    assert continued.returncode == 0, continued.stderr
-    result = h.result("interrupted")
-    result.update(
-        result="running",
-        turn_end_reason=None,
-        exit_code=None,
-        cleanup_complete=False,
-        runner={"pid": 2147483647, "boot_id": "test-boot", "start_ticks": "0"},
-    )
-    result["runtime"]["turn_id"] = None
-    (h.root / "interrupted/result.json").write_text(json.dumps(result))
-    path = h.root / "initial/session.json"
-    state: dict[str, Any] = json.loads(path.read_text())
-    state["last_turn_id"] = initial["runtime"]["turn_id"]
-    path.write_text(json.dumps(state))
-    return state
-
-
-@pytest.mark.parametrize(
-    "mutation",
-    [
-        "run_id",
-        "runner",
-        "process",
-        "cleanup_complete",
-        "evidence",
-        "version",
-        "duplicate",
-    ],
-)
-def test_supervisor_confirmation_must_match_the_lost_run(
-    h: Harness, lost_turn: dict[str, Any], mutation: str
-) -> None:
-    path = h.cleanup_confirmation("interrupted")
-    confirmation = json.loads(path.read_text())
-    if mutation in {"run_id", "evidence"}:
-        confirmation[mutation] = "" if mutation == "evidence" else "other-run"
-    elif mutation in {"runner", "process"}:
-        confirmation[mutation]["start_ticks"] = "other-process"
-    elif mutation == "cleanup_complete":
-        confirmation[mutation] = 1
-    elif mutation == "version":
-        confirmation["schema_version"] = 999
-    path.write_text(json.dumps(confirmation))
-    if mutation == "duplicate":
-        path.write_text(
-            path.read_text().replace(
-                '"schema_version": 1', '"schema_version": 1, "schema_version": 1'
-            )
-        )
-    before = (h.root / "interrupted/result.json").read_bytes()
-    refused = h.query(
-        "stop", "interrupted", extra=("--cleanup-confirmation", str(path))
-    )
-    assert refused.returncode == 2, refused.stderr
-    assert (h.root / "interrupted/result.json").read_bytes() == before
-    assert json.loads((h.root / "initial/session.json").read_text()) == lost_turn
-
-
-@pytest.mark.parametrize(
-    "mutation",
-    [
-        "prefix",
-        "prompt",
-        "model",
-        "effort",
-        "cwd",
-        "external_turn",
-        "event_session",
-        "event_turn",
-        "duplicate_turn_start",
-        "missing_session_start",
-        "corrupt",
-        "corrupt_events",
-        "missing_checkpoint",
-    ],
-)
-def test_lost_runner_rejects_unverified_turn_evidence(
-    h: Harness, lost_turn: dict[str, Any], mutation: str
-) -> None:
-    transcript = next((h.root / "codex-home/sessions").rglob("*.jsonl"))
-    records = [json.loads(line) for line in transcript.read_text().splitlines()]
-    events_path = h.root / "interrupted/events.jsonl"
-    events = [json.loads(line) for line in events_path.read_text().splitlines()]
-    if mutation == "prefix":
-        records[1]["payload"]["model"] = "modified-old-turn"
-    elif mutation == "prompt":
-        records[-1]["payload"]["content"][0]["text"] = "unrelated prompt"
-    elif mutation in {"model", "effort", "cwd"}:
-        records[-2]["payload"][mutation] = "unselected-value"
-    elif mutation == "external_turn":
-        context = {**records[-2]["payload"], "turn_id": "external-turn"}
-        records.append({"type": "turn_context", "payload": context})
-    elif mutation == "event_session":
-        events[0]["thread_id"] = "external-session"
-    elif mutation == "event_turn":
-        events[1]["turn_id"] = "different-event-turn"
-    elif mutation == "duplicate_turn_start":
-        events.append(events[1])
-    elif mutation == "missing_session_start":
-        events = events[1:]
-    elif mutation == "missing_checkpoint":
-        result = h.result("interrupted")
-        result.pop("transcript_before")
-        (h.root / "interrupted/result.json").write_text(json.dumps(result))
-    transcript.write_text("".join(json.dumps(record) + "\n" for record in records))
-    events_path.write_text("".join(json.dumps(event) + "\n" for event in events))
-    if mutation == "corrupt":
-        with transcript.open("a") as stream:
-            stream.write('{"type":')
-    elif mutation == "corrupt_events":
-        with events_path.open("a") as stream:
-            stream.write('{"type":')
-    confirmation = h.cleanup_confirmation("interrupted")
-    stopped = h.query(
-        "stop", "interrupted", extra=("--cleanup-confirmation", str(confirmation))
-    )
-    assert stopped.returncode == 0, stopped.stderr
-    result = h.result("interrupted")
-    assert result["cleanup_complete"] is True
-    assert result["turn_end_reason"] == "metadata_error"
-    assert result["recovery_error"]
-    assert json.loads((h.root / "initial/session.json").read_text()) == lost_turn
-    (h.root / "args.txt").unlink()
-    resumed = h.run(
-        "refused", action="resume", extra=("--resume-from", str(h.root / "interrupted"))
-    )
-    assert resumed.returncode == 2 and "turn evidence" in resumed.stderr
-    assert not (h.root / "args.txt").exists()
-    assert not (h.root / "refused").exists()
-
-
-@pytest.mark.parametrize("prompt_record", ["response_item", "event_msg"])
-def test_lost_runner_recovers_turn_before_the_turn_start_event_is_saved(
-    h: Harness, lost_turn: dict[str, Any], prompt_record: str
-) -> None:
-    path = h.root / "interrupted/events.jsonl"
-    path.write_text(path.read_text().splitlines()[0] + "\n")
-    if prompt_record == "event_msg":
-        transcript = next((h.root / "codex-home/sessions").rglob("*.jsonl"))
-        records = [json.loads(line) for line in transcript.read_text().splitlines()]
-        message = records[-1]["payload"]["content"][0]["text"]
-        records[-1] = {
-            "type": "event_msg",
-            "payload": {"type": "user_message", "message": message},
-        }
-        transcript.write_text("".join(json.dumps(record) + "\n" for record in records))
-    confirmation = h.cleanup_confirmation("interrupted")
-    stopped = h.query(
-        "stop", "interrupted", extra=("--cleanup-confirmation", str(confirmation))
-    )
-    assert stopped.returncode == 0, stopped.stderr
-    result = h.result("interrupted")
-    assert result["turn_end_reason"] == "stopped", result.get("recovery_error")
-    assert result["runtime"]["turn_id"] != lost_turn["last_turn_id"]
-    resumed = h.run(
-        "recovered",
-        action="resume",
-        extra=("--resume-from", str(h.root / "interrupted")),
-    )
-    assert resumed.returncode == 0, resumed.stderr
-
-
-def test_lost_runner_recovery_repairs_a_partial_session_save(
-    h: Harness, lost_turn: dict[str, Any]
-) -> None:
-    assert h.query("stop", "interrupted").returncode == 0
-    result = h.result("interrupted")
-    (h.root / "initial/session.json").write_text(json.dumps(lost_turn))
-    confirmation = h.cleanup_confirmation("interrupted")
-    stopped = h.query(
-        "stop", "interrupted", extra=("--cleanup-confirmation", str(confirmation))
-    )
-    assert stopped.returncode == 0, stopped.stderr
-    state = json.loads((h.root / "initial/session.json").read_text())
-    assert state["last_turn_id"] == result["runtime"]["turn_id"]
-    resumed = h.run(
-        "recovered",
-        action="resume",
-        extra=("--resume-from", str(h.root / "interrupted")),
-    )
-    assert resumed.returncode == 0, resumed.stderr
-    latest = (h.root / "initial/session.json").read_bytes()
-    stale = h.query(
-        "stop", "interrupted", extra=("--cleanup-confirmation", str(confirmation))
-    )
-    assert stale.returncode == 2 and "latest" in stale.stderr
-    assert (h.root / "initial/session.json").read_bytes() == latest
-
-
-def test_lost_runner_recovers_web_search_before_same_session_resume(
-    h: Harness, lost_turn: dict[str, Any]
-) -> None:
-    events = h.root / "interrupted/events.jsonl"
-    with events.open("a") as stream:
-        stream.write(
-            '{"type":"item.started","item":{"id":"item_13",'
-            '"type":"web_search","id":"exec-search","query":"",'
-            '"action":{"type":"other"}}}\n'
-        )
-    confirmation = h.cleanup_confirmation("interrupted")
-    stopped = h.query(
-        "stop", "interrupted", extra=("--cleanup-confirmation", str(confirmation))
-    )
-    assert stopped.returncode == 0, stopped.stderr
-    assert h.result("interrupted")["runtime"]["turn_id"] != lost_turn["last_turn_id"]
-    resumed = h.run(
-        "recovered",
-        action="resume",
-        extra=("--resume-from", str(h.root / "interrupted")),
-    )
-    assert resumed.returncode == 0, resumed.stderr
-    assert h.result("recovered")["runtime"]["session_id"] == lost_turn["session_id"]
-
-
-def test_cleanup_confirmation_cannot_override_live_processes(
-    h: Harness, lost_turn: dict[str, Any]
-) -> None:
-    sys.path.insert(0, str(ROOT / ".agents/ops"))
-    runtime: Any = importlib.import_module("lib.agent_runtime_impl")
-    sleeper = subprocess.Popen(
-        [sys.executable, "-c", "import time;time.sleep(20)"], start_new_session=True
-    )
-    try:
-        result = h.result("interrupted")
-        result["process"] = runtime.process_identity(sleeper.pid)
-        (h.root / "interrupted/result.json").write_text(json.dumps(result))
-        confirmation = h.cleanup_confirmation("interrupted")
-        refused = h.query(
-            "stop", "interrupted", extra=("--cleanup-confirmation", str(confirmation))
-        )
-        assert refused.returncode == 2 and "live agent" in refused.stderr
-        assert sleeper.poll() is None
-        assert h.result("interrupted")["cleanup_complete"] is False
-        assert json.loads((h.root / "initial/session.json").read_text()) == lost_turn
-    finally:
-        sleeper.terminate()
-        sleeper.wait(timeout=5)
-
-
-@pytest.mark.parametrize("mutation", ["missing", "version"])
-def test_resume_checks_the_saved_supervisor_confirmation(
-    h: Harness, lost_turn: dict[str, Any], mutation: str
-) -> None:
-    confirmation = h.cleanup_confirmation("interrupted")
-    stopped = h.query(
-        "stop", "interrupted", extra=("--cleanup-confirmation", str(confirmation))
-    )
-    assert stopped.returncode == 0, stopped.stderr
-    result = h.result("interrupted")
-    if mutation == "missing":
-        result.pop("cleanup_confirmation")
-    else:
-        result["cleanup_confirmation"]["schema_version"] = 999
-    (h.root / "interrupted/result.json").write_text(json.dumps(result))
-    (h.root / "args.txt").unlink()
-    refused = h.run(
-        "refused", action="resume", extra=("--resume-from", str(h.root / "interrupted"))
-    )
-    assert refused.returncode == 2 and "confirmation" in refused.stderr
-    assert not (h.root / "args.txt").exists()
-    assert not (h.root / "refused").exists()
-
-
-def test_live_session_lock_rejects_concurrent_resume(h: Harness) -> None:
-    proc = subprocess.Popen(
-        h.cmd(extra=("--timeout", "15")),
-        env={**h.env, "FAKE_SCENARIO": "hang"},
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-    )
-    try:
-        wait_child(h)
-        rejected = h.run(
-            "concurrent",
-            action="resume",
-            extra=("--resume-from", str(h.root / "initial")),
-        )
-        assert rejected.returncode == 2 and "live runner" in rejected.stderr
-        assert not (h.root / "concurrent").exists()
-    finally:
-        proc.terminate()
-        proc.communicate(timeout=10)
-
-
-@pytest.mark.parametrize("filename", ["result.json", "session.json"])
+@pytest.mark.parametrize("filename", ["result.json"])
 @pytest.mark.parametrize(
     "content",
     ['{"schema_version":999}', "{broken", '{"schema_version":1,"schema_version":1}'],
@@ -1732,9 +633,7 @@ def test_corrupt_or_unknown_records_are_not_replaced(
     assert h.run().returncode == 0
     path = h.root / "initial" / filename
     path.write_text(content)
-    proc = h.run(
-        "rejected", action="resume", extra=("--resume-from", str(h.root / "initial"))
-    )
+    proc = h.query("stop")
     assert proc.returncode == 2
     assert path.read_text() == content
     assert not (h.root / "rejected").exists()
@@ -1754,50 +653,18 @@ def test_final_records_survive_reusing_an_external_output_path(h: Harness) -> No
     alias = h.root / "latest.md"
     assert h.run(extra=("--out", str(alias))).returncode == 0
     initial = h.result()
-    h.git(
-        "-c",
-        "user.name=test",
-        "-c",
-        "user.email=test@example.com",
-        "commit",
-        "--allow-empty",
-        "-qm",
-        "implementation",
-    )
-    proc = h.run(
-        "continued",
-        action="resume",
-        prompt="follow-up\n",
-        extra=("--resume-from", str(h.root / "initial"), "--out", str(alias)),
-    )
+    proc = h.run("continued", prompt="follow-up\n", extra=("--out", str(alias)))
     assert proc.returncode == 0, proc.stderr
     assert alias.read_text() == "follow-up\n"
     assert Path(initial["final_path"]).read_text() == "implementation task\n"
     assert Path(h.result("continued")["final_path"]).read_text() == "follow-up\n"
 
 
-def test_resume_cannot_overwrite_a_previous_record(h: Harness) -> None:
-    assert h.run().returncode == 0
-    original = (h.root / "initial/result.json").read_bytes()
-    proc = h.run(
-        "continued",
-        action="resume",
-        extra=(
-            "--resume-from",
-            str(h.root / "initial"),
-            "--out",
-            str(h.root / "initial/result.json"),
-        ),
-    )
-    assert proc.returncode == 2
-    assert (h.root / "initial/result.json").read_bytes() == original
-
-
 def test_missing_executable_saves_a_failed_attempt(
     h: Harness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     sys.path.insert(0, str(ROOT / ".agents/ops"))
-    runtime: Any = importlib.import_module("lib.agent_runtime_impl")
+    runtime: Any = importlib.import_module("lib.research_run_impl")
     monkeypatch.setattr(runtime, "enable_child_subreaper", lambda: None)
     monkeypatch.setattr(
         runtime, "command", lambda *args: [str(h.root / "missing-executable")]
@@ -1827,50 +694,340 @@ def test_routing_retry_does_not_override_real_failure(
     assert record["runtime"]["runtime_errors"]
 
 
-@pytest.mark.parametrize("operation", ["resume", "stop_reused_pid"])
-def test_existing_or_reused_process_identity_prevents_unsafe_actions(
-    h: Harness, operation: str
+def lost_research_run(h: Harness, *, pid: int | None = None) -> tuple[Path, Path]:
+    """Recreate loss of the supervisor immediately before its final save."""
+    assert h.run().returncode == 0
+    record = h.result()
+    if pid is not None:
+        runtime = importlib.import_module("lib.research_run_impl")
+        record["process"] = runtime.process_identity(pid)
+    record.update(
+        result="running",
+        cleanup_complete=False,
+        turn_end_reason=None,
+        exit_code=None,
+        finished_at=None,
+    )
+    result = h.root / "initial/result.json"
+    result.write_text(json.dumps(record))
+    proof = h.root / "cleanup-confirmation.json"
+    proof.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "run_id": record["run_id"],
+                "runner": record["runner"],
+                "process": record["process"],
+                "cleanup_complete": True,
+                "evidence": "Supervisor reports no live descendants",
+            }
+        )
+    )
+    return result, proof
+
+
+@pytest.mark.parametrize(
+    "mutation",
+    [
+        "run_id",
+        "runner",
+        "process",
+        "cleanup_complete",
+        "evidence",
+        "version",
+        "duplicate",
+    ],
+)
+def test_supervisor_confirmation_must_match_the_lost_run(
+    h: Harness, mutation: str
 ) -> None:
-    sys.path.insert(0, str(ROOT / ".agents/ops"))
-    runtime: Any = importlib.import_module("lib.agent_runtime_impl")
-    assert h.run().returncode == 0
-    sleeper = subprocess.Popen(
-        [sys.executable, "-c", "import time;time.sleep(20)"], start_new_session=True
+    result, proof = lost_research_run(h)
+    original = result.read_bytes()
+    confirmation = json.loads(proof.read_text())
+    if mutation in {"runner", "process"}:
+        confirmation[mutation]["start_ticks"] = "0"
+    elif mutation == "version":
+        confirmation["schema_version"] = 999
+    elif mutation != "duplicate":
+        confirmation[mutation] = {
+            "run_id": "other-run",
+            "cleanup_complete": 1,
+            "evidence": "  ",
+        }[mutation]
+    text = json.dumps(confirmation)
+    if mutation == "duplicate":
+        text = text.replace(
+            '"schema_version": 1', '"schema_version": 1, "schema_version": 1'
+        )
+    proof.write_text(text)
+    refused = h.query("stop", extra=("--cleanup-confirmation", str(proof)))
+    assert refused.returncode == 2, refused.stderr
+    assert result.read_bytes() == original
+
+
+def test_lost_runner_requires_supervisor_cleanup_confirmation(h: Harness) -> None:
+    _, proof = lost_research_run(h)
+    # Neither an empty CLI group nor a repeated stop proves all descendants exited.
+    for _ in range(2):
+        stopped = h.query("stop")
+        assert stopped.returncode == 0, stopped.stderr
+        assert json.loads(stopped.stdout)["agent_group_alive"] is False
+        record = h.result()
+        assert record["result"] == "failed" and record["task_success"] is None
+        assert record["runner_lost"] and record["turn_end_reason"] == "cleanup_failed"
+        assert record["cleanup_complete"] is False
+    confirmed = h.query("stop", extra=("--cleanup-confirmation", str(proof)))
+    assert confirmed.returncode == 0, confirmed.stderr
+    assert h.result()["cleanup_complete"] is True
+    assert h.result()["turn_end_reason"] == "stopped"
+
+
+def test_existing_or_reused_process_identity_prevents_unsafe_actions(
+    h: Harness,
+) -> None:
+    with subprocess.Popen(
+        [sys.executable, "-c", "import sys; sys.stdin.buffer.read()"],
+        stdin=subprocess.PIPE,
+        start_new_session=True,
+    ) as process:
+        result, _ = lost_research_run(h, pid=process.pid)
+        record = h.result()
+        record["process"]["start_ticks"] = "0"
+        result.write_text(json.dumps(record))
+        refused = h.query("stop")
+        assert (
+            refused.returncode == 2 and "identity cannot be verified" in refused.stderr
+        )
+        assert process.poll() is None and h.result() == record
+
+
+def test_cleanup_confirmation_cannot_override_live_processes(h: Harness) -> None:
+    """An otherwise valid confirmation can only be accepted after the agent exits."""
+    # A pipe keeps the CLI alive until the test explicitly releases it.
+    with subprocess.Popen(
+        [sys.executable, "-c", "import sys; sys.stdin.buffer.read()"],
+        stdin=subprocess.PIPE,
+        start_new_session=True,
+    ) as process:
+        result, proof = lost_research_run(h, pid=process.pid)
+        original = result.read_bytes()
+        flags = ("--cleanup-confirmation", str(proof))
+        refused = h.query("stop", extra=flags)
+        assert refused.returncode == 2 and "live agent" in refused.stderr
+        assert process.poll() is None
+        assert result.read_bytes() == original
+    accepted = h.query("stop", extra=flags)
+    assert accepted.returncode == 0, accepted.stderr
+    assert h.result()["cleanup_complete"] is True
+
+
+@pytest.mark.parametrize(
+    "location",
+    [
+        "home",
+        "relative",
+        "default",
+        "ignored",
+        "sessions",
+        "date",
+        "archive",
+        "nested_git",
+    ],
+)
+def test_codex_transcripts_stay_outside_git(h: Harness, location: str) -> None:
+    checkout = h.work / "knowledge/runs/E001"
+    home = Path(h.env["CODEX_HOME"])
+    if location == "default":
+        h.env["HOME"] = str(checkout)
+        del h.env["CODEX_HOME"]
+    elif location in {"home", "ignored", "relative"}:
+        if location == "ignored":
+            (h.work / ".gitignore").write_text("knowledge/\n")
+        target = checkout / "codex"
+        h.env["CODEX_HOME"] = str(
+            target.relative_to(h.work) if location == "relative" else target
+        )
+    elif location == "nested_git":
+        h.git("init", "-q", str(home / "sessions/2026"))
+    else:
+        link = (
+            home
+            / {
+                "sessions": "sessions",
+                "date": "sessions/2026/10",
+                "archive": "archived_sessions",
+            }[location]
+        )
+        link.parent.mkdir(parents=True)
+        link.symlink_to(checkout, target_is_directory=True)
+    result = h.run()
+    assert result.returncode == 2 and "CODEX_HOME" in result.stderr
+    assert not (h.root / "args.txt").exists()
+    assert not (h.root / "initial").exists()
+    assert not checkout.exists()
+
+
+@pytest.mark.parametrize(
+    "location", ["home", "relative", "default", "projects", "project"]
+)
+def test_claude_transcripts_stay_outside_git(h: Harness, location: str) -> None:
+    checkout = h.work / "knowledge/runs/E001"
+    if location == "default":
+        h.env["HOME"] = str(checkout)
+        del h.env["CLAUDE_CONFIG_DIR"]
+    elif location in {"home", "relative"}:
+        target = checkout / "claude"
+        h.env["CLAUDE_CONFIG_DIR"] = str(
+            target.relative_to(h.root) if location == "relative" else target
+        )
+    else:
+        link = Path(h.env["CLAUDE_CONFIG_DIR"]) / "projects"
+        if location == "project":
+            link /= "-tmp-input"
+        link.parent.mkdir(parents=True)
+        link.symlink_to(checkout, target_is_directory=True)
+    result = h.run(agent="claude")
+    assert result.returncode == 2 and "CLAUDE_CONFIG_DIR" in result.stderr
+    assert not (h.root / "args.txt").exists()
+    assert not (h.root / "initial").exists()
+    assert not checkout.exists()
+
+
+def test_read_dirs_do_not_change_codex_profile_arguments(
+    h: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Resolve relative transcript storage against the child cwd, while input
+    # directories are resolved against the caller and do not grant write access.
+    use_repository(monkeypatch, h.root)
+    h.env["CODEX_HOME"] = "../storage"
+    home = h.root / "storage"
+    home.mkdir()
+    sessions = h.root / "private-sessions"
+    sessions.mkdir()
+    (home / "sessions").symlink_to(sessions, target_is_directory=True)
+    inputs = h.root / "inputs"
+    inputs.mkdir()
+    (h.root / "linked").symlink_to(inputs, target_is_directory=True)
+    proc = h.run(extra=("--read-dir", "linked", "--read-dir", str(inputs)))
+    assert proc.returncode == 0, proc.stderr
+    contract = h.result()["contract"]
+    assert contract["runtime_home"] == str(home)
+    assert any(sessions.rglob("*.jsonl"))
+    assert contract["read_dirs"] == [str(inputs)]
+    args = h.args()
+    assert args[args.index("--sandbox") + 1] == "read-only"
+    assert not {"--read-dir", "--add-dir", str(inputs)}.intersection(args)
+
+
+@pytest.mark.parametrize("timeout", ["0", "nan"])
+def test_invalid_selection_does_not_launch(h: Harness, timeout: str) -> None:
+    refused = h.run(extra=("--timeout", timeout))
+    assert refused.returncode == 2 and "--timeout" in refused.stderr
+    assert not (h.root / "args.txt").exists()
+    assert not (h.root / "initial").exists()
+
+
+@pytest.mark.parametrize(
+    "agent,model,effort",
+    [("codex", "gpt-6.3-astra", "max"), ("claude", "claude-opus-5-5", "xhigh")],
+)
+def test_role_pins_and_runtime_evidence(
+    h: Harness, agent: str, model: str, effort: str
+) -> None:
+    h.env.update(CODEX_MODEL="incorrect-default", CLAUDE_EFFORT="low")
+    if agent == "claude":
+        h.env["CLAUDE_CONFIG_DIR"] = "relative/claude-home"
+    proc = h.run(agent=agent)
+    assert proc.returncode == 0, proc.stderr
+    record = h.result()
+    selected = record["contract"]["settings"]["selected"]
+    assert (selected["model"], selected["effort"]) == (model, effort)
+    runtime = record["runtime"]
+    assert runtime["effective"]["model"]["value"] == model
+    if agent == "codex":
+        assert runtime["effective"]["effort"]["value"] == effort
+        assert runtime["effective"]["service_tier"]["status"] == "unavailable"
+        assert runtime["turn_id"]
+    else:
+        home = str(h.root / "relative/claude-home")
+        assert record["contract"]["runtime_home"] == home
+        assert (
+            json.loads((h.root / "env.json").read_text())["CLAUDE_CONFIG_DIR"] == home
+        )
+        assert "--no-session-persistence" in h.args()
+        assert runtime["effective"]["effort"]["status"] == "unavailable"
+        assert runtime["turn_id"] is None and runtime["turn_id_unavailable_reason"]
+    assert record["task_success"] is None and record["result"] == "completed"
+    assert all(
+        path.stat().st_mode & 0o077 == 0 for path in (h.root / "initial").iterdir()
     )
-    try:
-        result = h.result()
-        result["process"] = runtime.process_identity(sleeper.pid)
-        if operation == "stop_reused_pid":
-            result["result"] = "running"
-            result["process"]["start_ticks"] = "0"
-        (h.root / "initial/result.json").write_text(json.dumps(result))
-        if operation == "resume":
-            proc = h.run(
-                "rejected",
-                action="resume",
-                extra=("--resume-from", str(h.root / "initial")),
-            )
+
+
+@pytest.mark.parametrize(
+    "location",
+    [
+        "absolute",
+        "relative",
+        "linked",
+        "config.toml",
+        "auth.json",
+        "shell_snapshots",
+        "memories/rollout_summaries",
+        "sqlite",
+        "sqlite/thread_history_1.sqlite",
+        "state_5.sqlite",
+        "db/state_5.sqlite",
+        "db/logs_2.sqlite-wal",
+        "db/sqlite",
+        "db/sqlite/logs_2.sqlite-shm",
+        "log",
+        "history.jsonl",
+        "session_index.jsonl",
+    ],
+)
+def test_codex_state_cannot_be_redirected_into_git(h: Harness, location: str) -> None:
+    target = h.work / "knowledge/runs/E001"
+    if location == "absolute":
+        h.env["CODEX_SQLITE_HOME"] = str(target)
+    elif location == "relative":
+        h.env["CODEX_SQLITE_HOME"] = "  knowledge/runs/E001  "
+    else:
+        home = Path(h.env["CODEX_HOME"])
+        database = Path(h.env["CODEX_SQLITE_HOME"])
+        if location == "linked":
+            link = database
+        elif location.startswith("db/"):
+            link = database / location.removeprefix("db/")
         else:
-            proc = h.query("stop")
-        assert proc.returncode == 2, proc.stderr
-        assert sleeper.poll() is None
-    finally:
-        sleeper.terminate()
-        sleeper.wait(timeout=5)
+            link = home / location
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.symlink_to(target)
+    result = h.run()
+    assert result.returncode == 2 and "Git" in result.stderr
+    assert not target.exists() and not (h.root / "initial").exists()
+    assert not (h.root / "args.txt").exists()
 
 
-def test_resume_accepts_config_relocation_and_comment_only_changes(h: Harness) -> None:
-    assert h.run().returncode == 0
-    config = h.root / "relocated.conf"
-    config.write_bytes(CONFIG.read_bytes() + b"\n# documentation update\n")
-    resumed = h.run(
-        "relocated",
-        action="resume",
-        extra=("--resume-from", str(h.root / "initial"), "--config-file", str(config)),
-    )
-    assert resumed.returncode == 0, resumed.stderr
-    assert (
-        h.result("relocated")["runtime"]["session_id"]
-        == h.result()["runtime"]["session_id"]
-    )
-    assert h.result("relocated")["contract"]["settings"]["source"] == str(config)
+@pytest.mark.parametrize("override", [False, True])
+def test_codex_storage_pins_match_validated_paths(h: Harness, override: bool) -> None:
+    home = Path(h.env["CODEX_HOME"])
+    if override:
+        h.env["CODEX_SQLITE_HOME"] = "../state db"
+    else:
+        del h.env["CODEX_SQLITE_HOME"]
+    expected = str(h.root / "state db" if override else home)
+    logs = {
+        "CODEX_ROLLOUT_TRACE_ROOT": "trace",
+        "CODEX_PLUGIN_METRICS_OUTPUT": "metrics.json",
+        "CODEX_TUI_SESSION_LOG_PATH": "session.log",
+    }
+    h.env.update(logs)
+    result = h.run()
+    assert result.returncode == 0, result.stderr
+    env = json.loads((h.root / "env.json").read_text())
+    assert env["CODEX_SQLITE_HOME"] == expected and logs.keys().isdisjoint(env)
+    invocation = json.loads((h.root / "initial/invocation.json").read_text())
+    assert logs.keys() <= set(invocation["removed_environment_keys"])
+    args = h.args()
+    assert "sqlite_home=" + json.dumps(expected) in args
+    assert "log_dir=" + json.dumps(str(home / "log")) in args

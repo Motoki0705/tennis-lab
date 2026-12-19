@@ -81,11 +81,6 @@ jobs:
           with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
               print('suites=' + json.dumps(suites), file=output)
           PY
-      - name: Build native runtime and registry for Python tests
-        run: |
-          rustup toolchain install 1.95.0 --profile minimal
-          cargo +1.95.0 build --manifest-path .agents/ops/native/Cargo.toml --target-dir "$RUNNER_TEMP/tl-native" --release --locked -p tl-registry -p tl-runtime
-          install -m 755 "$RUNNER_TEMP/tl-native/release/"{tl,tl-runtime,tl-registry} .ci-plan/
       - name: Upload CPU lane plan
         if: always()
         uses: actions/upload-artifact@v7
@@ -201,21 +196,16 @@ jobs:
           echo "TENNIS_LAB_DINO_EXTENSION=$GITHUB_WORKSPACE/.ci-dino-cpu/MultiScaleDeformableAttention.so" >> "$GITHUB_ENV"
 
       - name: Set up Node
-        if: contains(fromJSON(needs.plan.outputs.suites), 'javascript') || contains(fromJSON(needs.plan.outputs.suites), 'ops-scenarios')
+        if: contains(fromJSON(needs.plan.outputs.suites), 'javascript')
         uses: actions/setup-node@v7
         with:
           node-version: "22"
 
       - name: Prepare pinned Playwright and Chromium
-        if: contains(fromJSON(needs.plan.outputs.suites), 'javascript') || contains(fromJSON(needs.plan.outputs.suites), 'ops-scenarios')
+        if: contains(fromJSON(needs.plan.outputs.suites), 'javascript')
         run: |
           npm ci --prefix scripts/ci_metrics --no-audit --no-fund
           scripts/ci_metrics/node_modules/.bin/playwright install chromium --only-shell
-
-      - name: Install native binaries for Python tests
-        run: |
-          install -d .native/bin
-          install -m 755 .ci-plan/{tl,tl-runtime,tl-registry} .native/bin/
 
       - name: Test
         # Long dataset generation/recovery integrations are run explicitly.
@@ -312,11 +302,6 @@ jobs:
       - name: Install pinned system dependencies
         timeout-minutes: 8
         run: bash scripts/ci_metrics/install_system_deps.sh
-
-      - name: Install native binaries for Python tests
-        run: |
-          install -d .native/bin
-          install -m 755 .ci-plan/{tl,tl-runtime,tl-registry} .native/bin/
 
       - name: Test
         # Long dataset generation/recovery integrations are run explicitly.

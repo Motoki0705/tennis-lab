@@ -33,9 +33,9 @@ tasks:
     module: src/tasks/event_vlm
   parent_cli:
     status: active
-    module: .agents/ops/parent
     note: >-
       親セッションCLIの所要時間とCPU時間の計測、Rust化などの高速化の判断材料（#2903）。
+      旧CLIの撤去後（#4768）も、計測対象の版と結果は各ノードに残す。
   person_tracking:
     status: active
     module: src/tasks/person_tracking
@@ -54,9 +54,9 @@ tasks:
     module: src/tasks/plcs
   review_evaluation:
     status: active
-    module: .agents/ops/review/evaluation
     note: >-
       正式レビューの固定snapshot比較と再利用・復旧の実測。指摘の一致と採否は親が判定する。
+      旧評価ツールの撤去後（#4768）も、比較時の入力と正解表は結果レポートから参照できる。
   slcs:
     status: active
     module: src/tasks/slcs

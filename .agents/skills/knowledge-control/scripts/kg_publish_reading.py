@@ -29,15 +29,15 @@ from kg_lib import parse_node  # noqa: E402
 from kg_reading import JsonArgumentParser  # noqa: E402
 from kg_reading import _parser as reading_parser  # noqa: E402
 from kg_reading_library import RECORD_IDS  # noqa: E402
+from lib import publication as journal  # noqa: E402
 from lib.git_environment import git_environment  # noqa: E402
-from worker_logs import journal  # noqa: E402
-from worker_logs.journal import PublicationError  # noqa: E402
-from worker_logs.publication import (  # noqa: E402
+from lib.public_text import URL, Guard, decoded  # noqa: E402
+from lib.publication import (  # noqa: E402
     GitHub,
     GitHubHTTPError,
+    PublicationError,  # noqa: E402
     read_pr_at_head,
 )
-from worker_logs.safety import URL, Guard, decoded  # noqa: E402
 
 SCRIPT_DIR = Path(".agents/skills/knowledge-control/scripts")
 LIBRARY = "knowledge/reading_library/"

@@ -1,6 +1,6 @@
-# 親issue本文の補足追加
+# Issue本文の補足追加
 
-[`issue-supplement.yml`](../../../.github/workflows/issue-supplement.yml) は、作成直後の親issueの本文へ
+[`issue-supplement.yml`](../../../.github/workflows/issue-supplement.yml) は、作成直後の対象Issueの本文へ
 Geminiで背景を補足する。原文は空白・改行を含めそのまま保存する。
 補足する箇所と要否はGeminiが判断し、既存コード・READMEに根拠のある客観的背景だけを追加する。
 新しい決定・推測・仕様・タスクや起票者への指示は追加しない。
@@ -11,20 +11,16 @@ repository ownerによる `issues.opened`（`issue:parent` がある場合）、
 `issues.labeled`（`issue:parent` を付けた場合）、mainへの `workflow_dispatch` だけを受け付ける。
 `ISSUE_SUPPLEMENT_ENABLED_SINCE` が未設定ならjobを起動しない。
 対象・確定状態・有効化時刻・ラベル定数は
-[`issues.supplement_state`](../issues/README.md#親issueの補足追加状態)を使う。
+[`issues.supplement_state`](../issues/supplement_state.py)を使う。
 workflowは `vars.ISSUE_SUPPLEMENT_ENABLED_SINCE` の値をCLIの `--enabled-since` へ明示的に渡し、
 共通の `supplement_state` で日時と状態を検証する。空値は未設定として渡す。
 Variables APIの追加権限を持たないjobでは `read_enabled_since` を呼ばず、権限エラー後のfallbackも行わない。
-workflow以外の親CLI・dispatcherの取得契約は変更しない。
-有効化前のissue、親ラベルのないissue、処理済みの自動イベントには何も書き込まない。
-子も兼ねる親は親・子両方の本文書式を検査する。
-改善提案と、承認snapshotから[取り出したparent](../parent/README.md#終了時の改善提案)は対象外。起票後の背景追加で承認内容を変えない。
+有効化前のissue、`issue:parent` ラベルのないissue、処理済みの自動イベントには何も書き込まない。
+既存の階層化されたIssueは元の書式に沿って検査する。
+既存の改善提案と承認済み記録は対象外。旧形式の `parent-improvement-source` も元Issueに承認記録があり得るため対象外とする。
+改善提案や `ops-report-proposal` の識別行が空行や前文の後に移動した場合や、重複・破損がある場合は、本文とラベルを変更せずに停止する。コードフェンスやコメント内の記載例は識別行として扱わない。
 
 同じissueのrunをconcurrencyで直列化し、実行中のrunは取り消さない。
-workflowファイル名 `issue-supplement.yml` と表示名 `issue-supplement #<番号>` は
-[親Issueの補足追加状態](../issues/README.md#親issueの補足追加状態)との共有契約。
-本文競合によるattempt 2も同じrun内で実行し、runの表示名とowner起点の認可を保持する。
-wait-supplementはこの1つのrunが全jobを終えるまで待つ。別runの起動や追跡は行わない。
 
 ## 処理と責務
 
@@ -34,7 +30,7 @@ wait-supplementはこの1つのrunが全jobを終えるまで待つ。別runの�
 | `pipeline.generate` / job `supplement`・`supplement_retry` | self-hosted runnerで入力を保存し、安定待ち・writer・不変条件・verifierを実行する。GitHubへの変更権限は持たない |
 | `invariants.py` | 原文と挿入指示から本文を組み立て、原文完全保存と補足領域を検査する |
 | `workspace.py` | 呼び出しごとの使い捨てworktreeと、検査側checkout・使用したprompt/schemaの完全性を管理する |
-| `github.py` | 既存の合意・実行根拠の解析、GitHubへの要求、編集履歴の全ページ取得と照合 |
+| `github.py` / `archive.py` | 既存の合意・実行根拠の解析とダイジェスト検証、GitHubへの要求、編集履歴の全ページ取得と照合 |
 | `publication.py` | 公開する項目の選別、token等の検査、summaryの出力。生のagent診断は公開しない |
 | `pipeline.apply` / job `apply`・`apply_retry` | GitHub-hosted runnerでartifactを再検査し、最新入力との照合・PATCH・編集履歴の検査・確定ラベルの付与を行う |
 | `pipeline.fail` / job `failed` | 上流jobの失敗時に、GitHub-hosted runnerで対象・合意・本文・履歴を再取得し、書き込み結果を確定する。確認できなければpendingを保つ |
@@ -44,9 +40,9 @@ wait-supplementはこの1つのrunが全jobを終えるまで待つ。別runの�
    done/skippedや非対象は再実行しない。通常のpendingでも生成前に記録を確認する。
    title・body・labels・created_at・作者・全コメントをprivateなrun dirへ保存する。
    本文が60秒変わらなくなるまで10秒以下の間隔で確認する。10分以内に安定しなければ失敗。
-2. repository ownerをpublisherとして [共通reader](../parent/README.md#責務と状態の正本) 経由の合意・実行根拠と、
-   `parent.judgement_comments.owned_comment` が完全検証した `startable` の判定記録を調べる。
+2. [読取専用の照合](github.py) で、発行元の確認できる過去の合意・着手記録を本文の変更前に検査する。
    既に記録があれば本文を変更せず `supplement:skipped` にする。引用・別publisher・保留判定は実行根拠にしない。
+   旧通知は記録と表示本文、証拠の参照先と時系列を、改善提案は本文と改訂履歴を読み取り専用で照合する。
    壊れた所有コメントは解析失敗とし、補足せず `supplement:failed` にする。
 3. writerとverifierは、[`agy_headless.py` の公開API](../lib/README.md#agyの共通呼び出し部品)を使う。
    版・モデルは同部品と `agents.conf` のpinだけに従う。呼び出しごとに別の会話とlogを作り、
@@ -172,8 +168,6 @@ failed jobは本文と編集履歴を再取得し、未書き込みなら `suppl
 他者だけの編集や割り込みがあれば、その本文を巻き戻さず `supplement:failed` として確定する。
 取得失敗・履歴の不整合、新しい編集がないのに元本文と違う場合、またはbundle欠落・不正で本人の編集がある場合は、`write_state_unconfirmed` で非ゼロ終了し、確定ラベルを付けない。
 実行記録の解析失敗時は、本人の書き込みなしを確認できた場合だけ `invalid_execution_record` でfailedにし、それ以外は `write_state_unconfirmed` としてdone・failedを付けない。
-pendingのまま親CLI・dispatcherのgateが止めるため、人間が状態を確認して判断するか `supplement:skipped` を付ける。
-`supplement:failed` では親CLI・dispatcherは現在の本文で進められる。
 summaryの理由を確認してから、合意・実行根拠の記録がまだ無いfailed issueだけをownerが再実行できる。
 Actions → **Issue supplement** → **Run workflow** でmain・issue番号を選ぶか、次を使う。
 
@@ -181,7 +175,6 @@ Actions → **Issue supplement** → **Run workflow** でmain・issue番号を�
 gh workflow run issue-supplement.yml --ref main -f issue_number=123
 ```
 
-手動の再実行ではprepareが合意の確認より先にfailedを外し、親CLI・dispatcherの確定待ちgateを閉じる。
 生成中もpendingを保つ。生成中やPATCH直前に合意を見つけた場合は、本文を変えずskippedにする。
 確定ラベルは個別の追加APIだけを使い、ラベル全体を置換しない。付与直前に別の確定ラベルがあれば停止する。
 追加APIの直後にも再確認し、残る競合は明示的な失敗として検出する。人間が付けたラベルを消して修復しない。
@@ -193,9 +186,7 @@ runner待ちを省略する判断は人間が行い、GitHubのissue画面でこ
 実行中に人間がskipした場合、後続の失敗jobはそれをfailedへ置き換えない。
 補足追加workflowはコメントを投稿しない。
 
-識別子は `issue_supplement`、CLIは `supplement`、親の待機は `wait-supplement`、
 共有APIは `issues.supplement_state` / `SupplementState` / `SUPPLEMENT_*` に統一する。
-旧package・CLI・APIへのaliasは設けない。切替と保存済み入力の扱いは[移行手順](#名称設定ラベルの移行)を参照する。
 
 CLIはGitHub Actionsの入口で、`tl` のないrunnerでは `.agents/ops` を `PYTHONPATH` にし、checkoutを `TL_RUNTIME_ROOT`・`TL_REPO_ROOT` とする
 明示的な開発起動の環境で `python -m issue_supplement prepare|supplement|apply|fail` を使う。
@@ -212,7 +203,6 @@ CLIはGitHub Actionsの入口で、`tl` のないrunnerでは `.agents/ops` を 
 .venv/bin/python -m pytest tests/unit/agents_ops/test_issue_supplements.py \
   tests/e2e/agents_ops/test_issue_supplement.py \
   tests/e2e/agents_ops/test_issue_supplement_state.py \
-  tests/e2e/agents_ops/test_issue_content_edits.py \
   tests/e2e/agents_ops/test_agy_headless.py tests/e2e/agents_ops/test_agents_docs.py -n 2 -q
 ```
 
@@ -220,51 +210,12 @@ CLIはGitHub Actionsの入口で、`tl` のないrunnerでは `.agents/ops` を 
 GitHubへの変更・GPUは使わず、安定待ちを実時間のsleepで検証しない。
 実行時は `HERDR_*` を環境から除く。一時的な小さなGit repoで、元checkoutへの改変・追加・HEAD移動を
 拒否し、作業領域だけの変更は許可し、正常・失敗時ともworktreeが残らないことを確認する。
-依存部品の版・モデル・schema・read-only設定は既存の `test_agy_headless.py`、
-対象状態は `test_issue_supplement_state.py`、待機の接続は `test_parent_session.py::test_wait_supplement_*` も使って確認する。
-
-## 名称・設定・ラベルの移行
-
-設定名は `ISSUE_SUPPLEMENT_ENABLED_SINCE` と `ISSUE_SUPPLEMENT_AGY_MODEL`。
-旧 `ISSUE_REWRITE_ENABLED_SINCE` のUTC値と旧モデルpinの値をそのまま移し、
-有効化境界やモデル選択は変更しない。新変数が未設定ならworkflowは起動しない。
-権限エラーや不正値を旧変数へfallbackしない。
-
-切替は次の順で行う。
-
-1. 旧workflowのin_progress・queued・waiting等の未完了runを完了させる。切替中に手動runを開始しない。
-   旧履歴は旧workflow名のまま保存する。新workflowは `issue-supplement.yml` と
-   `issue-supplement #<番号>`、同名接頭辞のconcurrency/artifact/一時領域を使う。
-   旧runをdrainしてから切り替え、concurrency groupの変更で同時に実行される窓を作らない。
-2. 新repository variableへ旧値をコピーし、両値の完全一致を確認する。
-   PRのmergeまでは稼働中のmainが使う旧変数も保持する。新workflow・親CLI・dispatcherの
-   切替後に旧変数を削除する。新コードが旧変数を読む経路はない。
-3. 旧 `rewrite:done` / `rewrite:failed` / `rewrite:skipped` の付与issueをopen/closedとも列挙し、
-   本文・作成日時・全ラベルを退避する。各issueの旧確定ラベルが一意で、新確定ラベルと
-   競合しないことを全件確認する。未知の `rewrite:*` や競合があれば変更せず止める。
-4. 新ラベルが存在しなければ旧ラベル自体をrenameできる。既に両方ある場合は、各issueへ
-   同じ状態の `supplement:*` だけを個別追加し、再取得で追加を確認してから旧ラベルだけを
-   個別削除する。全ラベルの置換や、done/failed/skippedをpendingに戻す方法は使わない。
-   付与issueが0件であることを再取得して旧定義を削除する。
-5. 移行前後で全本文・対象外ラベル・確定状態を照合する。有効化前のissueは引き続き
-   `not_target`。旧方式の完了を新方式の本文へ再処理せず、本文に一度もPATCHしない。
-   共有判定は移行漏れの旧ラベルを明示的に拒否する。
-
-dispatcherの保存済み `input.json` / `start-input.json` に旧 `rewrite_enabled_since` がある場合、
-新キーとの併記でも再利用を拒否し、`supplement_enabled_since` を持つ入力の再収集を求める。
-元JSON・digest・既存の実行根拠を直接書き換えない。旧候補を予約・起動せず、判断を再実行し、
-起動前の全入力・実行根拠の鮮度照合をやり直す。過去の完了記録は証拠として保持する。
-
-旧語を意図的に残すのは、この移行元名、旧ラベル/旧schemaを拒否する負例、
-過去run・artifact・実測記録である。`scripts/ci_metrics/cpu-file-times.json` の旧ファイル名/nodeidは
-測定時点の証拠なので置換しない。改名したテストは未測定として扱い、次の実CIから
-[profile生成](../../../scripts/ci_metrics/sharding.md#regenerate-measured-weights)で測定の来歴付きで更新する。
-Git履歴書換えやNext.jsの `rewrites()` 等、補足機能と関係のない用語も変更しない。
+依存部品の版・モデル・schema・read-only設定は `test_agy_headless.py` で検証する。
 
 ## 実機検証
 
 `agy-smoke.yml` の `--supplement-contract` は同じpinのmarkdown-it-py・本番schema・
-原文保存検査をモデル呼び出しなしで確認する。実Issueによる検証では、テスト用親issueの
+原文保存検査をモデル呼び出しなしで確認する。実Issueによる検証では、テスト用対象Issueの
 原文を保存し、ownerの手動workflowからself-hostedのWriter/VerifierとGitHub-hostedのapplyを
 実行する。handoffとGitHubの本文・編集履歴・新ラベルを照合し、原文完全保存と補足の出典を確認する。
 本番workflowのowner/main制限は維持する。merge前の検証に限り、同じ処理を実行する

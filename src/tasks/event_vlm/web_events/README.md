@@ -45,7 +45,7 @@ pilot=outputs/event_vlm/web-pilot
   --source-root "$source_root" --web-dataset "$web" \
   inventory --output "$pilot/inventory.json"
 
-tl parent-local-jobs start --name web-events-pilot -- \
+tl local-jobs start --name web-events-pilot -- \
   .venv/bin/python -m src.tasks.event_vlm.web_events \
   --source-root "$source_root" --web-dataset "$web" \
   run --inventory "$pilot/inventory.json" --output "$pilot" \
@@ -55,7 +55,7 @@ tl parent-local-jobs start --name web-events-pilot -- \
 ```
 
 Select the requested clip IDs from the inventory. The runner uses the default
-`CODEX_MODEL` and effort in `agents.conf`. Every pass starts a separate read-only
+`EVENT_VLM_CODEX_MODEL` and effort in `agents.conf`. Every pass starts a separate read-only
 Codex session. The audit starts after the primary and receives the same visual
 materials and guide. The adjudicator receives both complete reviews and their
 alignment. A difference in matched frame, kind, subtype, status or frame uncertainty,

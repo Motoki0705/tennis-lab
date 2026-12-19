@@ -12,3 +12,17 @@ WITH_CANDIDATES = (
     "④比較評価・#1796連携・実機受入。"
     "共有ファイルの競合と既存成果を見て担当親が具体化する。"
 )
+
+
+def historical_issue(
+    sections: dict[str, str], *, parent_number: int | None = None
+) -> str:
+    """Source for the compatibility checks on existing issues."""
+    fields = dict(sections)
+    fields.setdefault("子タスクのチェックリスト", "未分割（子issue未作成）")
+    prefix = f"親issue: #{parent_number}\n\n" if parent_number else ""
+    return (
+        prefix
+        + "\n\n".join(f"## {name}\n\n{value.strip()}" for name, value in fields.items())
+        + "\n"
+    )

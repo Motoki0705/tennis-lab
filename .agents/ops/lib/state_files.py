@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import errno
 import grp
+import json
 import os
 import pwd
 import stat
-import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import (
     AbstractContextManager,
     ExitStack,
@@ -18,23 +18,22 @@ from contextlib import (
 )
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal, TextIO
+from typing import Any, Literal, TextIO
 from uuid import uuid4
 
 Entry = Literal["file", "directory", "legacy_temporary", "temporary"]
-ReadObserver = Callable[[Path, int, float], None]
-_read_observer: ReadObserver | None = None
 
 
-def observe_reads(observer: ReadObserver | None) -> None:
-    """Report each state-file read as its path, byte size and seconds."""
-    global _read_observer
-    _read_observer = observer
+def unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    if len(pairs) != len({key for key, _ in pairs}):
+        raise ValueError("duplicate keys in JSON object")
+    return dict(pairs)
 
 
-def state_root() -> Path:
+def state_root(env: Mapping[str, str] | None = None) -> Path:
     """Root of the local agent state, ``$XDG_STATE_HOME/tennis-lab-agents``."""
-    base = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
+    env = os.environ if env is None else env
+    base = Path(env.get("XDG_STATE_HOME") or Path.home() / ".local/state")
     if not base.is_absolute():
         raise ValueError("XDG_STATE_HOME must be absolute")
     return base / "tennis-lab-agents"
@@ -270,18 +269,11 @@ def _open_file(
 def read_state_text(path: Path, *, directory: StateDirectory | None = None) -> str:
     # Atomic replacement can unlink the inode between open and fstat for a
     # lock-free reader. Open the current name again with the same checks.
-    # Without an observer no clock is read.
-    observer = _read_observer
-    started = time.perf_counter() if observer is not None else 0.0
     for _ in range(3):
         try:
             with _open_file(path, "r", directory) as stream:
                 try:
-                    text = stream.read()
-                    if observer is not None:
-                        size = os.fstat(stream.fileno()).st_size
-                        observer(path, size, time.perf_counter() - started)
-                    return text
+                    return stream.read()
                 except OSError as exc:
                     raise StateFileError(
                         path, "access_failed", error_number=exc.errno
@@ -290,22 +282,6 @@ def read_state_text(path: Path, *, directory: StateDirectory | None = None) -> s
             if exc.reason != "file_unlinked":
                 raise
     raise StateFileError(path, "file_unlinked")
-
-
-def read_observed_text(path: Path) -> str:
-    """``path.read_text(encoding="utf-8")`` that the read observer also sees.
-
-    For state files read without the pinned checks of ``read_state_text``.
-    """
-    observer = _read_observer
-    if observer is None:
-        return path.read_text(encoding="utf-8")
-    started = time.perf_counter()
-    with path.open(encoding="utf-8") as stream:
-        text = stream.read()
-        size = os.fstat(stream.fileno()).st_size
-    observer(path, size, time.perf_counter() - started)
-    return text
 
 
 def open_state_lock(
@@ -450,3 +426,9 @@ def atomic_state_writer(
         stream.flush()
         os.fsync(stream.fileno())
         prepared.publish()
+
+
+def write_json_atomic(path: Path, payload: dict[str, Any]) -> None:
+    with atomic_state_writer(path) as stream:
+        json.dump(payload, stream, ensure_ascii=False, indent=2, sort_keys=True)
+        stream.write("\n")

@@ -13,18 +13,10 @@ import importlib
 import json
 import os
 import sys
-import threading
-from collections.abc import Iterator
-from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
 import pytest
-
-from tests.e2e.agents_ops.test_board import board as board
-from tests.e2e.agents_ops.test_board_messages import World
-from tests.e2e.agents_ops.test_board_messages import world as world
-from tests.e2e.agents_ops.test_herdr_labels import labels as labels
 
 GEN, NEW = "000001-aaaaaaaaaaaa", "000002-bbbbbbbbbbbb"
 
@@ -96,52 +88,6 @@ def test_capacity_watchdog_refuses_a_second_owner(
     assert "watchdog state unavailable" in capsys.readouterr().err
 
 
-def test_board_web_has_one_owner_and_drains_on_handover(
-    generation: Path,
-    world: World,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    web = importlib.import_module("board.web")
-    errors = importlib.import_module("board.errors")
-    resident = importlib.import_module("runtime.resident")
-    monkeypatch.setattr(web, "HANDOVER_POLL_SECONDS", 0.05)
-    env = world.env()
-    lock = web.state_root(env) / "board/web.lock"
-    exits: list[int] = []
-    acquired = threading.Event()
-
-    @contextmanager
-    def signal_ownership(path: Path) -> Iterator[bool]:
-        with resident.single_owner(path) as owner:
-            if owner:
-                acquired.set()
-            yield owner
-
-    monkeypatch.setattr(web, "single_owner", signal_ownership)
-    # A daemon, so a server that never drains fails the join below, not the worker.
-    serving = threading.Thread(
-        target=lambda: exits.append(web.serve(env, port=0)), daemon=True
-    )
-    serving.start()
-    try:
-        assert acquired.wait(timeout=10), "the web resident did not acquire its lock"
-        # A second resident, e.g. a restarted unit racing the old one, refuses.
-        with pytest.raises(errors.BoardError, match="another board web resident"):
-            web.serve(env, port=0)
-        assert serving.is_alive()
-    finally:
-        activate(generation, NEW)
-        serving.join(timeout=20)
-    assert not serving.is_alive() and exits == [0]
-    assert handovers(capsys.readouterr().err) == [
-        {"event": "runtime_handover", "entry": "board", "generation": GEN}
-    ]
-    # The lock died with the owner, so the restarted unit can serve.
-    with resident.single_owner(lock) as free:
-        assert free
-
-
 def test_development_launch_never_hands_over(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -150,4 +96,4 @@ def test_development_launch_never_hands_over(
     home.mkdir()
     (home / "active").symlink_to(f"generations/{NEW}")
     monkeypatch.setenv("TL_RUNTIME_HOME", str(home))
-    assert not resident.handover_due("board")
+    assert not resident.handover_due("d-capacity-watchdog")

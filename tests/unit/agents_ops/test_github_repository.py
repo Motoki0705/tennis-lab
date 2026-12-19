@@ -31,7 +31,7 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ModuleType:
         return cast(subprocess.CompletedProcess[str], original(args, **kwargs))
 
     monkeypatch.setattr(subprocess, "run", local)
-    return importlib.import_module("issues.cli")
+    return importlib.import_module("issues.github")
 
 
 def remote(name: str, url: str) -> None:

@@ -58,7 +58,7 @@ plan与汇总summary列出延后suite、负责人、理由以及main最近一次
 也可直接传入仓库相对路径。重命名时检查新旧路径。选择器使用注册表中的规范测试依赖关系，
 并对架构、配置、安装文档与复现流程应用[本地规则](prepush.py)。输出包含 HEAD、比较基准或
 输入路径、各 suite 的选择理由，以及 pytest 退出码和耗时。用 `--list` 查看选择结果。
-pytest 使用[本地任务的共享资源配额](../../.agents/ops/parent/README.md#ローカルjobの資源枠)。
+pytest 使用[本地任务的共享资源配额](../../.agents/ops/lib/README.md#ローカルジョブ)。
 
 如果未选中的规范测试在 PR CI 中失败，在 PR 中记录为选择规则缺陷，并附上失败的 node ID、
 CI run 与 attempt 的 URL，以及该 HEAD 的选择输出。
@@ -71,8 +71,7 @@ CI run 与 attempt 的 URL，以及该 HEAD 的选择输出。
 仍会报错，不替代模型前向计算。CI准备缺失时两项 publication loss 测试失败而非跳过。
 
 `javascript` 通道使用 `node --test` 运行现有 `*.test.mjs`，并运行不依赖外部数据的
-detection refresh race。它和 `ops-scenarios` 准备此目录固定版本的Playwright与
-Chromium headless shell；后者执行board浏览器交互。CI准备失败不能跳过测试。
+detection refresh race。此通道准备固定版本的Playwright与Chromium headless shell。CI准备失败不能跳过测试。
 Court dataset的fake render集成和使用临时根目录的typed config契约纳入普通CPU选择。
 
 GPU和 `local_data and not cuda` 手动验收参见

@@ -29,7 +29,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "action",
         choices=("status", "install", "on", "off", "run", "logs", "legacy"),
-        help="legacy: list processes and hook settings still running ops code "
+        help="legacy: list processes still running ops code "
         "outside tl (exit 1 while any remain)",
     )
     parser.add_argument("target", choices=tuple(TARGETS), nargs="?")
@@ -50,7 +50,6 @@ def main(argv: list[str] | None = None) -> int:
             parser.error("legacy takes no target")
         context = current()
         found = legacy.report(
-            repo_root(),
             context.runtime_home,
             read_entries(context.code_root).values(),
         )

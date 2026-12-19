@@ -1,14 +1,8 @@
-"""Pure, deterministic issue titles, bodies and proposal identities.
-
-The public contract and lifecycle rules live in README.md beside this module.
-"""
+"""Markdown and read-only validation of existing Issue bodies."""
 
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
-from typing import Literal
 from urllib.parse import quote, unquote
 
 PARENT_LABEL = "issue:parent"
@@ -23,7 +17,6 @@ PARENT_REQUIRED = (
     "全体のスコープ",
     "全体方針・合意事項",
     "全体の完了条件",
-    TASKS_HEADING,
     "進捗概要",
     "依存関係・進め方",
 )
@@ -36,7 +29,6 @@ CHILD_REQUIRED = (
     "Acceptance checklist",
 )
 ACCEPTANCE_FIELDS = ("文脈", "下流への影響", "検証方法・証拠")
-_SOURCE_PREFIX = "<!-- ops-report-proposal:"
 
 
 def _line(value: str, field: str) -> str:
@@ -50,12 +42,6 @@ def _line(value: str, field: str) -> str:
     return value
 
 
-def _number(value: int) -> int:
-    if type(value) is not int or value < 1:
-        raise ValueError("issue number must be a positive integer")
-    return value
-
-
 def _identifier(value: str) -> str:
     _line(value, "identifier")
     if any(c in value for c in "[]#") or value.isdecimal():
@@ -65,64 +51,26 @@ def _identifier(value: str) -> str:
     return value
 
 
-@dataclass(frozen=True)
-class ParentRef:
-    identifier: str
-    number: int
-
-    def __post_init__(self) -> None:
-        _identifier(self.identifier)
-        _number(self.number)
-
-
-@dataclass(frozen=True)
-class ParsedTitle:
-    summary: str
-    parent: ParentRef | None = None
-    identifier: str | None = None
-
-
-def _summary(value: str) -> str:
-    _line(value, "summary")
-    if value.startswith("["):
-        raise ValueError("summary must start with task text, not another prefix")
-    return value
-
-
-def parent_title(
-    identifier: str, summary: str, *, parent: ParentRef | None = None
-) -> str:
-    """A nested parent has both its ancestor prefix and its own identifier."""
-    title = f"[{_identifier(identifier)}] {_summary(summary)}"
-    return f"[{parent.identifier} #{parent.number}] {title}" if parent else title
-
-
-def child_title(parent: ParentRef, summary: str) -> str:
-    return f"[{parent.identifier} #{parent.number}] {_summary(summary)}"
-
-
-def parse_title(title: str) -> ParsedTitle:
+def title_identifier(title: str) -> str:
+    """Read the issue's own display name, including previously nested titles."""
     _line(title, "title")
     child = re.fullmatch(r"\[([^\[\]#]+) #([1-9][0-9]*)\] (.+)", title)
     if child:
-        parent = ParentRef(child[1], int(child[2]))
-        rest = child[3]
-        own = re.fullmatch(r"\[([^\[\]#]+)\] (.+)", rest)
-        if own:
-            return ParsedTitle(_summary(own[2]), parent, _identifier(own[1]))
-        return ParsedTitle(_summary(rest), parent)
-    root = re.fullmatch(r"\[([^\[\]#]+)\] (.+)", title)
-    if root:
-        return ParsedTitle(_summary(root[2]), identifier=_identifier(root[1]))
-    raise ValueError("title must be '[識別名] 要約' or '[親識別名 #番号] 要約'")
+        _identifier(child[1])
+        title = child[3]
+    match = re.fullmatch(r"\[([^\[\]#]+)\] (.+)", title)
+    if not match or match[2].startswith("["):
+        raise ValueError("expected an issue identifier and summary")
+    _line(match[2], "summary")
+    return _identifier(match[1])
 
 
-def _scan_markdown(
-    body: str, *, prefix: str = _SOURCE_PREFIX
+def scan_markdown(
+    body: str, *, prefixes: tuple[str, ...] = ()
 ) -> tuple[list[str], list[tuple[int, str]]]:
-    """Separate visible lines and reserved metadata, respecting comments/fences."""
+    """Keep source line numbers for reserved markers outside examples and comments."""
     lines: list[str] = []
-    metadata: list[tuple[int, str]] = []
+    markers: list[tuple[int, str]] = []
     fence: str | None = None
     comment = False
     for index, line in enumerate(body.splitlines()):
@@ -136,8 +84,8 @@ def _scan_markdown(
         if not comment and opening:
             fence = opening[1]
             continue
-        if not comment and line.lstrip().startswith(prefix):
-            metadata.append((index, line))
+        if not comment and line.removeprefix("\ufeff").lstrip().startswith(prefixes):
+            markers.append((index, line))
         remaining = line
         visible = ""
         while remaining:
@@ -156,12 +104,12 @@ def _scan_markdown(
         raise ValueError("unclosed code fence")
     if comment:
         raise ValueError("unclosed HTML comment")
-    return lines, metadata
+    return lines, markers
 
 
 def visible_lines(body: str) -> list[str]:
-    """Ignore HTML comments and fenced examples, without accepting unclosed blocks."""
-    return _scan_markdown(body)[0]
+    """Ignore comments and fenced examples, rejecting unclosed blocks."""
+    return scan_markdown(body)[0]
 
 
 def parse_sections(body: str) -> dict[str, str]:
@@ -177,46 +125,6 @@ def parse_sections(body: str) -> dict[str, str]:
         elif current is not None:
             current.append(line)
     return {name: "\n".join(lines).strip() for name, lines in sections.items()}
-
-
-def section_span(body: str, heading: str) -> tuple[int, int] | None:
-    """Use the shared Markdown parser as authority; refuse ambiguous raw editing."""
-    sections = parse_sections(body)
-    if heading not in sections:
-        return None
-    headings: list[tuple[str, re.Match[str]]] = []
-    for match in re.finditer(r"(?m)^## (\S.*?)[ \t]*$", body):
-        try:
-            prefix = parse_sections(body[: match.end()])
-        except ValueError as exc:
-            if str(exc) in {"unclosed code fence", "unclosed HTML comment"}:
-                continue  # Examples/comments do not define an editable section.
-            raise
-        name = next(reversed(prefix), None)
-        if name and (not headings or headings[-1][0] != name):
-            headings.append((name, match))
-    if [name for name, _ in headings] != list(sections):
-        raise ValueError("ambiguous raw Markdown section boundaries")
-    index = list(sections).index(heading)
-    return headings[index][1].end(), headings[index + 1][1].start() if index + 1 < len(
-        headings
-    ) else len(body)
-
-
-def raw_section(body: str, heading: str) -> str:
-    span = section_span(body, heading)
-    return body[span[0] : span[1]].strip() if span else ""
-
-
-def raw_preamble(body: str) -> str:
-    """Retain prose/examples before the first real section, using the same parser."""
-    sections = parse_sections(body)
-    if not sections:
-        return body
-    span = section_span(body, next(iter(sections)))
-    assert span is not None
-    # section_span begins immediately after the header, not at its line start.
-    return body[: span[0]].rpartition("\n")[0]
 
 
 def parent_reference(body: str) -> int | None:
@@ -237,38 +145,6 @@ def parent_reference(body: str) -> int | None:
     return int(match[1])
 
 
-TaskStatus = Literal["open", "completed", "cancelled"]
-
-
-@dataclass(frozen=True)
-class ChildTask:
-    number: int
-    title: str
-    status: TaskStatus = "open"
-
-    def __post_init__(self) -> None:
-        _number(self.number)
-        _line(self.title, "child task title")
-        if self.status not in ("open", "completed", "cancelled"):
-            raise ValueError(f"unknown task status: {self.status}")
-        if self.title.endswith("（取消）"):
-            raise ValueError(
-                "child task title must not include the cancellation suffix"
-            )
-
-
-def render_child_tasks(tasks: Sequence[ChildTask]) -> str:
-    if len({task.number for task in tasks}) != len(tasks):
-        raise ValueError("duplicate child in checklist")
-    if not tasks:
-        return NO_CHILDREN
-    return "\n".join(
-        f"- [{'x' if task.status == 'completed' else ' '}] #{task.number} {task.title}"
-        + ("（取消）" if task.status == "cancelled" else "")
-        for task in tasks
-    )
-
-
 def _child_checklist_error(
     line: str, reason: str = "invalid child checklist row"
 ) -> ValueError:
@@ -280,7 +156,7 @@ def _child_checklist_error(
     )
 
 
-def parse_child_tasks(text: str) -> tuple[ChildTask, ...]:
+def _validate_legacy_checklist(text: str) -> None:
     lines = [line for line in visible_lines(text) if line.strip()]
     if lines and lines[0].strip().startswith(NO_CHILDREN):
         for index, line in enumerate(lines):
@@ -296,8 +172,7 @@ def parse_child_tasks(text: str) -> tuple[ChildTask, ...]:
                 raise _child_checklist_error(
                     line, "cannot mix unsplit marker and child checklist rows"
                 )
-        return ()
-    tasks: list[ChildTask] = []
+        return
     seen: set[int] = set()
     for line in lines:
         match = re.fullmatch(r"- \[([ xX])\] #([1-9][0-9]*) (\S.*)", line)
@@ -307,20 +182,17 @@ def parse_child_tasks(text: str) -> tuple[ChildTask, ...]:
         cancelled = title.endswith("（取消）")
         if cancelled and checked != " ":
             raise _child_checklist_error(line, "cancelled child must remain unchecked")
-        status: TaskStatus = (
-            "cancelled" if cancelled else "completed" if checked != " " else "open"
-        )
         try:
-            task = ChildTask(int(number), title.removesuffix("（取消）"), status)
+            task = _line(title.removesuffix("（取消）"), "child task title")
         except ValueError as exc:
             raise _child_checklist_error(line, str(exc)) from exc
-        if task.number in seen:
+        if task.endswith("（取消）"):
+            raise _child_checklist_error(line)
+        if int(number) in seen:
             raise _child_checklist_error(line, "duplicate child in checklist")
-        seen.add(task.number)
-        tasks.append(task)
-    if not tasks:
+        seen.add(int(number))
+    if not seen:
         raise _child_checklist_error("", "empty child checklist")
-    return tuple(tasks)
 
 
 def _has_content(text: str) -> bool:
@@ -361,75 +233,70 @@ def validate_acceptance(text: str) -> None:
         raise ValueError("Acceptance checklist must contain at least one criterion")
 
 
-@dataclass(frozen=True)
-class ProposalSource:
-    """An opaque proposal ID: no assumptions about report cadence or ID spelling."""
-
-    proposal_id: str
-    report_number: int
-    option: str | None = None
-
-    def __post_init__(self) -> None:
-        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]*", self.proposal_id):
-            raise ValueError("proposal ID must be a nonempty ASCII token")
-        _number(self.report_number)
-        if self.option is not None:
-            _line(self.option, "selected option")
-
-
-def proposal_marker(source: ProposalSource) -> str:
-    encoded = quote(source.option or "", safe="")
-    return f"<!-- ops-report-proposal: {source.proposal_id} report=#{source.report_number} option={encoded} -->"
-
-
-def parse_proposal_source(body: str) -> ProposalSource | None:
-    # A metadata marker is authoritative only as the first line, never in examples.
-    if _SOURCE_PREFIX not in body:
-        return None
-    _, markers = _scan_markdown(body)
+def protected_improvement(body: str, *, is_child: bool) -> bool:
+    """Validate first-line provenance and identify externally approved issues."""
+    prefixes = (
+        "<!-- ops-report-proposal:",
+        "<!-- parent-improvement-source:",
+        "<!-- parent-improvement-extraction:",
+        "<!-- parent-improvement-proposal:",
+    )
+    if not any(prefix in body for prefix in prefixes):
+        return False
+    _, markers = scan_markdown(body, prefixes=prefixes)
     if not markers:
-        return None
-    index, marker = markers[0]
-    match = re.fullmatch(
-        r"<!-- ops-report-proposal: ([^ ]+) report=#([1-9][0-9]*) option=([^ ]*) -->",
-        marker,
+        return False
+    if len(markers) != 1 or markers[0][0] != 0:
+        raise ValueError(
+            "improvement or report marker must occur once on the first line"
+        )
+    line = markers[0][1]
+    if line.startswith("<!-- ops-report-proposal:"):
+        report = re.fullmatch(
+            r"<!-- ops-report-proposal: [A-Za-z0-9][A-Za-z0-9_.:-]* report=#[1-9][0-9]* option=([^ ]*) -->",
+            line,
+        )
+        if not report:
+            raise ValueError("invalid report proposal marker")
+        option = unquote(report[1], errors="strict")
+        if option:
+            _line(option, "selected option")
+        if quote(option, safe="") != report[1]:
+            raise ValueError("noncanonical report proposal option")
+        return False
+    if re.fullmatch(
+        r"<!-- parent-improvement-source:v1 parent=[1-9][0-9]* key=[a-z0-9][a-z0-9-]{0,63} -->",
+        line,
+    ):
+        if is_child:
+            raise ValueError(
+                "an improvement proposal must remain an independent parent"
+            )
+        return True
+    if re.fullmatch(
+        r"<!-- parent-improvement-proposal:v1 parent=[1-9][0-9]* generation=[1-9][0-9]* -->",
+        line,
+    ):
+        return True
+    extraction = re.fullmatch(
+        r"<!-- parent-improvement-extraction:v1 parent=([1-9][0-9]*) proposal=[1-9][0-9]* candidates=(.+) -->",
+        line,
     )
-    if len(markers) != 1 or index != 0 or not match:
-        raise ValueError("proposal metadata must occur exactly once, on the first line")
-    source = ProposalSource(
-        match[1], int(match[2]), unquote(match[3], errors="strict") or None
-    )
-    if proposal_marker(source) != marker:
-        raise ValueError("proposal metadata is not canonically percent-encoded")
-    return source
+    if not extraction:
+        raise ValueError("invalid improvement marker")
+    candidates = extraction[2].split(",")
+    if candidates != sorted(set(candidates)) or any(
+        not re.fullmatch(rf"I-{extraction[1]}-[a-z0-9][a-z0-9-]{{0,63}}", candidate)
+        for candidate in candidates
+    ):
+        raise ValueError("invalid improvement extraction candidates")
+    return True
 
 
-def index_proposals(bodies: Iterable[tuple[int, str]]) -> dict[tuple[int, str], int]:
-    """Index open AND closed issues by (report, proposal), never by display title.
-
-    Callers must also compare the recorded ``option`` before reusing an issue.
-    """
-    result: dict[tuple[int, str], int] = {}
-    for number, body in bodies:
-        source = parse_proposal_source(body)
-        if source is None:
-            continue
-        key = (source.report_number, source.proposal_id)
-        if key in result:
-            raise ValueError(f"duplicate proposal {key}: #{result[key]} and #{number}")
-        result[key] = _number(number)
-    return result
-
-
-def validate_body(body: str, *, is_parent: bool, is_child: bool) -> tuple[str, ...]:
+def validate_body(body: str, *, is_child: bool) -> tuple[str, ...]:
     errors: list[str] = []
     try:
-        parse_proposal_source(body)
-        from .improvement import parse_source
-
-        improvement = parse_source(body)
-        if improvement is not None and (not is_parent or is_child):
-            errors.append("an improvement proposal must remain an independent parent")
+        protected_improvement(body, is_child=is_child)
         reference = parent_reference(body)
         if (reference is not None) != is_child:
             errors.append("parent reference must be present only for a child")
@@ -437,15 +304,15 @@ def validate_body(body: str, *, is_parent: bool, is_child: bool) -> tuple[str, .
     except ValueError as exc:
         return (*errors, str(exc))
     required = (
-        *(PARENT_REQUIRED if is_parent else ()),
+        *PARENT_REQUIRED,
         *(CHILD_REQUIRED if is_child else ()),
     )
     for name in required:
         if name not in sections or not _has_content(sections[name]):
             errors.append(f"missing or empty section: {name}")
-    if is_parent and TASKS_HEADING in sections:
+    if TASKS_HEADING in sections:
         try:
-            parse_child_tasks(sections[TASKS_HEADING])
+            _validate_legacy_checklist(sections[TASKS_HEADING])
         except ValueError as exc:
             errors.append(str(exc))
     if is_child and "Acceptance checklist" in sections:
@@ -454,71 +321,3 @@ def validate_body(body: str, *, is_parent: bool, is_child: bool) -> tuple[str, .
         except ValueError as exc:
             errors.append(str(exc))
     return tuple(errors)
-
-
-def _render_body(
-    sections: Mapping[str, str],
-    *,
-    is_parent: bool,
-    parent_number: int | None,
-    source: ProposalSource | None,
-) -> str:
-    for name, content in sections.items():
-        _line(name, "section heading")
-        if parse_sections(content):
-            raise ValueError(
-                "section values must not embed other ## sections; use separate keys"
-            )
-    prefix = [proposal_marker(source)] if source else []
-    if parent_number is not None:
-        prefix.append(f"親issue: #{_number(parent_number)}")
-    order = dict.fromkeys(
-        (
-            *(PARENT_REQUIRED if is_parent else ()),
-            *(CHILD_REQUIRED if parent_number else ()),
-            *sections,
-        )
-    )
-    parts = [
-        *prefix,
-        *(
-            f"## {name}\n\n{sections[name].strip()}"
-            for name in order
-            if name in sections
-        ),
-    ]
-    body = "\n\n".join(parts) + "\n"
-    errors = validate_body(
-        body, is_parent=is_parent, is_child=parent_number is not None
-    )
-    if errors:
-        raise ValueError("; ".join(errors))
-    return body
-
-
-def render_parent_body(
-    sections: Mapping[str, str],
-    children: Sequence[ChildTask] = (),
-    *,
-    parent_number: int | None = None,
-    source: ProposalSource | None = None,
-) -> str:
-    if TASKS_HEADING in sections:
-        raise ValueError("pass checklist entries via children, not sections")
-    return _render_body(
-        {**sections, TASKS_HEADING: render_child_tasks(children)},
-        is_parent=True,
-        parent_number=parent_number,
-        source=source,
-    )
-
-
-def render_child_body(
-    parent_number: int,
-    sections: Mapping[str, str],
-    *,
-    source: ProposalSource | None = None,
-) -> str:
-    return _render_body(
-        sections, is_parent=False, parent_number=_number(parent_number), source=source
-    )

@@ -643,7 +643,7 @@ def test_smoke_publishes_only_validated_diagnostics(
     value["structured_output"] = {
         "headings": re.findall(
             r"^## (.+)$",
-            (ROOT / ".github/ISSUE_TEMPLATE/06_parent.md").read_text(),
+            (ROOT / ".github/ISSUE_TEMPLATE/06_context.md").read_text(),
             re.MULTILINE,
         )
     }

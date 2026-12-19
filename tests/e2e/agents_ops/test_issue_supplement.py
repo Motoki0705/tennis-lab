@@ -29,6 +29,7 @@ from tests.support.agents_ops.runtime_dev import use_repository
 from tests.support.agents_ops.unsplit_checklists import (
     WITH_CANDIDATES,
     WITH_DESCRIPTION,
+    historical_issue,
 )
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -38,14 +39,14 @@ pipeline: Any = importlib.import_module("issue_supplement.pipeline")
 github: Any = importlib.import_module("issue_supplement.github")
 publication: Any = importlib.import_module("issue_supplement.publication")
 issue_format: Any = importlib.import_module("issues.format")
-policy: Any = importlib.import_module("parent.policy")
-judgements: Any = importlib.import_module("parent.judgement_comments")
+policy: Any = importlib.import_module("lib.json_values")
+judgements: Any = importlib.import_module("issue_supplement.archive")
 
 
 @pytest.fixture(scope="module")
 def original() -> str:
     return str(
-        issue_format.render_parent_body(
+        historical_issue(
             {
                 "目的・背景": (
                     "#17 を https://example.invalid/guide で確認する。@reviewer と 2.5 秒を比較する。\n\n"
@@ -179,8 +180,20 @@ class SupplementEnv:
         self.save(state)
 
     def require_final(self) -> dict[str, Any]:
-        reader = importlib.import_module("parent.github").GitHub("o/r")
-        return importlib.import_module("parent.supplement").require_final(reader, 1)  # type: ignore[no-any-return]
+        reader = importlib.import_module("issues.github").GitHub("o/r")
+        api = importlib.import_module("issues.supplement_state")
+        issue: dict[str, Any] = reader.issue(1)
+        if (
+            api.supplement_state(
+                [row["name"] for row in issue["labels"]],
+                issue["created_at"],
+                api.read_enabled_since(reader),
+                body=issue["body"],
+            )
+            == "pending"
+        ):
+            raise ValueError("pending")
+        return issue
 
     def turns(self, *outputs: dict[str, Any]) -> None:
         (self.root / "turns.json").write_text(
@@ -275,10 +288,7 @@ def controller_seed(tmp_path_factory: pytest.TempPathFactory) -> DirectorySeed:
     )
     # The model's fixed checkout must include any shipped agy hook assets.
     # Including the shared path reproduces the exclusive-create failure if it returns.
-    for relative in (
-        ".agents/hooks.json",
-        ".agents/ops/herdr_labels/agy_board_hooks.json",
-    ):
+    for relative in (".agents/hooks.json",):
         if (source := ROOT / relative).is_file():
             target = repo / relative
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -646,10 +656,6 @@ def test_hook_recovery_records_commands_and_keeps_failures_private(
     )
     assert [entry["command"] for entry in capture["commands"]] == writer["commands"]
     if ending == "success":
-        loaded = git(
-            env.repo, "show", "HEAD:.agents/ops/herdr_labels/agy_board_hooks.json"
-        )
-        assert "PreInvocation" in json.loads(loaded)["tennis-lab-parent-board"]
         assert env.run("apply") == 0
         assert env.state()["issue"]["body"] == env.supplemented
     else:
@@ -875,29 +881,48 @@ def test_unsafe_candidate_is_never_exported_even_on_failure(
     assert env.state()["issue"]["body"] == env.original
 
 
-def comment(body: str, *, login: str = "o") -> dict[str, Any]:
-    return {"id": 99, "user": {"login": login}, "body": body}
+def comment(body: str, *, login: str = "o", cid: int = 99) -> dict[str, Any]:
+    return {"id": cid, "user": {"login": login}, "body": body}
 
 
-def agreement() -> str:
+def evidence_issue(state: dict[str, Any]) -> dict[str, Any]:
+    return {
+        **state["issue"],
+        "id": 99,
+        "number": 9,
+        "labels": [{"name": "parent-evidence"}],
+        "body": '<!-- parent-evidence:v1 {"parent": 1, "repo": "o/r"} -->',
+    }
+
+
+def legacy_marker(event: dict[str, Any]) -> str:
+    return (
+        "<!-- parent-session:v1 "
+        + json.dumps(event, ensure_ascii=True, sort_keys=True)
+        + " -->"
+    )
+
+
+def agreement(text: str = "合意した内容", **changes: Any) -> str:
     value = {
-        key: "合意した内容"
+        key: text
         for key in ("purpose", "scope", "behavior", "acceptance", "human_confirmation")
     }
     return str(
-        policy.marker(
+        legacy_marker(
             {
                 "parent": 1,
                 "event": "agreed",
                 "revision": 1,
                 "agreement": value,
                 "agreement_sha256": policy.digest(value),
+                **changes,
             }
         )
     )
 
 
-def execution_basis() -> str:
+def execution_basis(**changes: Any) -> str:
     inputs = {
         "schema_version": 1,
         "repo": "o/r",
@@ -919,7 +944,7 @@ def execution_basis() -> str:
         "policy_version": "autonomous-start/v1",
     }
     return str(
-        policy.marker(
+        legacy_marker(
             {
                 "parent": 1,
                 "event": "execution_basis",
@@ -929,6 +954,7 @@ def execution_basis() -> str:
                 "revision": 1,
                 "inputs": inputs,
                 "ignored_comments": [],
+                **changes,
             }
         )
     )
@@ -963,15 +989,7 @@ def test_existing_execution_records_skip_without_agent_calls_or_body_writes(
     if medium == "legacy_parent_comment":
         state["comments"] = [comment(record)]
     else:
-        state["evidence_issues"] = [
-            {
-                **state["issue"],
-                "id": 99,
-                "number": 9,
-                "labels": [{"name": "parent-evidence"}],
-                "body": '<!-- parent-evidence:v1 {"parent": 1, "repo": "o/r"} -->',
-            }
-        ]
+        state["evidence_issues"] = [evidence_issue(state)]
         state["evidence_comments"] = [comment(record)]
     env.save(state)
     assert env.run("supplement") == 0 and env.bundle()["status"] == "skipped"
@@ -1002,13 +1020,355 @@ def test_marker_quotes_other_publishers_and_hold_are_not_execution_evidence(
     assert len(env.calls("agy")) == 2
 
 
-def test_corrupt_owned_judgement_fails_closed_instead_of_using_substring_detection(
+@pytest.mark.parametrize(
+    "corruption",
+    [
+        "conflict",
+        "cross-medium",
+        "unmarked",
+        "publisher",
+        "missing-marker",
+        "duplicate-marker",
+        "duplicate-binding",
+    ],
+)
+def test_ambiguous_archived_history_never_starts_or_skips(
+    supplement_env: SupplementEnv,
+    corruption: str,
+) -> None:
+    env = supplement_env
+    state = env.state()
+    evidence = evidence_issue(state)
+    state["evidence_issues"] = [evidence]
+    if corruption == "conflict":
+        state["comments"] = [
+            comment(agreement()),
+            comment(agreement("別の合意"), cid=100),
+        ]
+    elif corruption == "cross-medium":
+        state["comments"] = [comment(agreement())]
+        state["evidence_comments"] = [comment(agreement(), cid=100)]
+    elif corruption == "unmarked":
+        state["evidence_comments"] = [comment("本文だけ残っている")]
+    elif corruption == "publisher":
+        state["evidence_comments"] = [comment(agreement(), login="someone-else")]
+    elif corruption == "missing-marker":
+        evidence["body"] = ""
+    elif corruption == "duplicate-marker":
+        evidence["body"] += "\n" + evidence["body"]
+    else:
+        state["evidence_issues"].append({**evidence, "id": 100, "number": 10})
+    env.save(state)
+    assert env.run("prepare") == 1
+    assert not env.calls("agy") and not env.mutations()
+    assert env.run("fail") == 0
+    assert labels(env) == {"issue:parent", "enhancement", "supplement:failed"}
+    assert env.state()["issue"]["body"] == env.original
+    assert "invalid_execution_record" in (env.root / "summary.md").read_text()
+
+
+def saved_notice(text: str, **overrides: Any) -> tuple[str, str]:
+    spec = {
+        "schema_version": 1,
+        "kind": "question",
+        "key": "check",
+        "summary": "確認 <要求>",
+        "details": {"question": "どちら？", "resume_condition": "回答後"},
+        "evidence": ["https://github.com/o/r/issues/1#issuecomment-1"],
+        "resolves": [],
+        **overrides,
+    }
+    common = {
+        "parent": 1,
+        "key": spec["key"],
+        "notification_sha256": policy.digest(spec),
+    }
+    saved = legacy_marker(
+        {**common, "event": "notification_record", "notification": spec}
+    )
+    url = "https://github.com/o/r/issues/9#issuecomment-2"
+    shown = text + f"\n\n[判断・通知の保存記録]({url})"
+    notice = legacy_marker(
+        {
+            **common,
+            "event": "notification",
+            "record_url": url,
+            "body_sha256": policy.digest(shown),
+        }
+    )
+    return saved + "\n\n" + text, notice + "\n\n" + shown
+
+
+QUESTION = (
+    "確認 &lt;要求&gt;\n\n判断してほしいこと: どちら？\n\n再開条件: 回答後"
+    "\n\n証拠:\n- https://github.com/o/r/issues/1#issuecomment-1"
+)
+
+
+def test_archived_notice_checks_both_media_and_global_comment_order(
     supplement_env: SupplementEnv,
 ) -> None:
     env = supplement_env
     state = env.state()
-    state["comments"] = [comment(judgement() + "\n後から加えた指示")]
+    saved, display = saved_notice(QUESTION)
+    state["evidence_issues"] = [evidence_issue(state)]
+    state["evidence_comments"] = [comment(saved, cid=2)]
+    state["comments"] = [comment(agreement(), cid=1), comment(display, cid=3)]
     env.save(state)
+    client = github.GitHub("o/r", enabled_since=state["enabled_since"])
+    try:
+        rows = client.execution_comments(1, "o")
+    finally:
+        client.close()
+    assert github.has_execution_record(rows, "o", "o/r", 1)
+    # Recompute the visible digest too. Only the saved notification proves the text.
+    _, changed = saved_notice(QUESTION + "改変")
+    state["comments"][1]["body"] = changed
+    env.save(state)
+    assert env.run("prepare") == 1 and not env.mutations()
+    assert env.run("fail") == 0 and "supplement:failed" in labels(env)
+    assert env.state()["issue"]["body"] == env.original
+
+
+def test_archived_notice_requires_earlier_verified_sources_and_questions() -> None:
+    saved, display = saved_notice(QUESTION)
+    first = comment(
+        legacy_marker({"event": "assigned", "generation": 1, "parent": 1}), cid=1
+    )
+    question = comment(saved, cid=2)
+    board = "board:" + "a" * 32
+    completion = (
+        "完了\n\n達成内容: 検証\n\n未達・残件: なし\n\n成果物: https://example.org"
+        f"\n\n回答済みの掲示板の質問\n- `{board}`\n\n証拠:\n- https://github.com/o/r/issues/1#issuecomment-1"
+    )
+    spec = {
+        "kind": "completion",
+        "key": "completion",
+        "summary": "完了",
+        "details": {
+            "achievements": ["検証"],
+            "remaining": [],
+            "artifacts": ["https://example.org"],
+        },
+        "resolves": ["check", board],
+    }
+    done = comment(saved_notice(completion, **spec)[0], cid=3)
+    ref = legacy_marker(
+        {
+            "parent": 1,
+            "event": "completion",
+            "completion_ref": "https://github.com/o/r/issues/1#issuecomment-3",
+        }
+    )
+    assert not github.has_execution_record(
+        [done, first, question, comment(ref)], "o", "o/r", 1
+    )
+    for damaged in (
+        [question],  # Missing prior evidence.
+        [first, done],  # Unknown question.
+        [first, comment(display, cid=3)],  # Dangling display reference.
+        [first, comment(saved + "改変", cid=2)],
+        [first, comment(saved_notice(QUESTION, details={})[0], cid=2)],
+        [first, comment(saved_notice(QUESTION, resolves=[board])[0], cid=2)],
+        [first, question, comment(ref.replace("-3", "-2"))],
+        [
+            first,
+            comment(
+                saved_notice(
+                    QUESTION.replace("-1", "-4"),
+                    evidence=["https://github.com/o/r/issues/1#issuecomment-4"],
+                )[0],
+                cid=2,
+            ),
+            comment(agreement(), cid=4),
+        ],
+        [comment(agreement(), cid=1, login="someone-else"), question],
+    ):
+        with pytest.raises(github.HistoryValidationError):
+            github.has_execution_record(damaged, "o", "o/r", 1)
+
+
+def test_archived_improvement_requires_a_canonical_text_and_append_chain() -> None:
+    fields = (
+        "behavior",
+        "evidence",
+        "expected_effect",
+        "judgment",
+        "observation",
+        "out_of_scope",
+        "purpose",
+        "scope",
+        "stop_conditions",
+        "unknowns",
+    )
+    spec = {
+        **dict.fromkeys(fields, "記録"),
+        "schema_version": 1,
+        "acceptance": ["確認"],
+        "unmet_acceptance": [],
+    }
+    candidate = {
+        "schema_version": 1,
+        "parent": 1,
+        "key": "item",
+        "revision": 1,
+        "previous": None,
+        "event": "candidate",
+        "data": {"source_issue": 1, "legacy": False, "spec": spec},
+    }
+    proposed = {
+        **candidate,
+        "event": "proposed",
+        "previous": policy.digest(candidate),
+        "data": {"issue": 7, "generation": 1, "created_at": "2026-10-01T00:00:00Z"},
+    }
+
+    def record(event: dict[str, Any], text: str, cid: int) -> dict[str, Any]:
+        payload = json.dumps(
+            {**event, "id": policy.digest(event)}, sort_keys=True, ensure_ascii=True
+        )
+        return comment(
+            f"<!-- parent-improvement:v1 {payload} -->\n\n改善候補 I-1-item / 版 1\n\n{text}",
+            cid=cid,
+        )
+
+    text = "\n\n".join(
+        [
+            "発見元: #1",
+            *(f"{key}: 記録" for key in fields),
+            "受入条件:\n- 確認",
+            "残る必須条件: なし。",
+            "人間の実行判断: 未判断。この記録は実行承認ではありません。",
+        ]
+    )
+    first = record(candidate, text, 1)
+    second = record(proposed, "proposed: #7", 2)
+    assert not github.has_execution_record(
+        [second, first, {**first, "id": 3}], "o", "o/r", 1
+    )
+    for damaged in (
+        [second],
+        [first, record({**proposed, "previous": None}, "proposed: #7", 2)],
+        [first, record(proposed, "proposed: #8", 2)],
+        [record({**candidate, "data": {}}, text, 1)],
+    ):
+        with pytest.raises(github.HistoryValidationError):
+            github.has_execution_record(damaged, "o", "o/r", 1)
+
+
+def test_archived_retries_and_distinct_revisions_remain_valid() -> None:
+    rows = [
+        comment(agreement()),
+        comment(agreement(), cid=100),
+        comment(agreement("別の合意", revision=2), cid=101),
+    ]
+    assert github.has_execution_record(rows, "o", "o/r", 1)
+
+
+def test_archived_classifications_and_revocations_are_not_execution_authority() -> None:
+    classification = {
+        "parent": 1,
+        "event": "agreement_comments",
+        "agreement_sha256": "a" * 64,
+        "revision": 1,
+        "classification_revision": 2,
+        "comment_inputs": [],
+        "ignored_comments": [{"id": 5, "sha256": "b" * 64, "reason": "対象外"}],
+    }
+    revoked = {
+        "parent": 1,
+        "event": "basis_revoked",
+        "generation": 1,
+        "revision": 3,
+        "reason": "再確認",
+    }
+    assert not github.has_execution_record(
+        [
+            comment(legacy_marker(classification)),
+            comment(legacy_marker(revoked), cid=100),
+        ],
+        "o",
+        "o/r",
+        1,
+    )
+    for damaged in (
+        {**classification, "classification_revision": 0},
+        {**classification, "agreement_sha256": "bad"},
+        {**classification, "ignored_comments": [{"id": 5}]},
+        {**revoked, "generation": False},
+        {**revoked, "reason": " "},
+    ):
+        with pytest.raises(github.HistoryValidationError):
+            github.has_execution_record(
+                [comment(legacy_marker(damaged))], "o", "o/r", 1
+            )
+
+
+def test_archived_note_is_not_authority_but_its_integrity_still_matters() -> None:
+    text = "対応の記録"
+    note = (
+        legacy_marker(
+            {
+                "parent": 1,
+                "event": "note",
+                "generation": 2,
+                "body_sha256": policy.digest(text),
+            }
+        )
+        + "\n\n"
+        + text
+    )
+    assert not github.has_execution_record([comment(note)], "o", "o/r", 1)
+    with pytest.raises(github.HistoryValidationError):
+        github.has_execution_record(
+            [comment(agreement()), comment(note + "追記", cid=100)], "o", "o/r", 1
+        )
+
+
+@pytest.mark.parametrize(
+    "record",
+    [
+        judgement() + "\n後から加えた指示",
+        legacy_marker({"parent": 1, "event": "agreed"}),
+        agreement(event="proposal_agreed", agreement_sha256="0" * 64),
+        legacy_marker(
+            {"parent": 1, "event": "agreement_comments", "comment_inputs": []}
+        ),
+        legacy_marker({"parent": 1, "event": "execution_basis"}),
+        legacy_marker({"parent": 1, "event": "basis_revoked"}),
+        legacy_marker({"parent": 1, "event": "notification"}),
+        legacy_marker({"parent": 1, "event": "notification_record"}),
+        legacy_marker(
+            {"parent": 1, "event": "completion", "completion_ref": "missing"}
+        ),
+        execution_basis(basis_sha256="1" * 64),
+        execution_basis().replace('"context": {}', '"context": {"edited": true}'),
+        legacy_marker({"parent": 1, "event": "note", "generation": 1}),
+    ],
+    ids=[
+        "judgement",
+        "agreement",
+        "agreement-digest",
+        "classification",
+        "basis",
+        "revocation",
+        "notification",
+        "notification-record",
+        "missing-completion",
+        "basis-digest",
+        "inputs",
+        "note",
+    ],
+)
+def test_corrupt_owned_record_fails_without_skipping_or_editing(
+    supplement_env: SupplementEnv,
+    record: str,
+) -> None:
+    env = supplement_env
+    state = env.state()
+    state["comments"] = [comment(record)]
+    env.save(state)
+    assert env.run("prepare") == 1
     assert env.run("supplement") == 1 and env.calls("agy") == []
     assert env.mutations() == [] and env.state()["issue"]["body"] == env.original
     assert env.run("fail") == 0 and "supplement:failed" in labels(env)
@@ -1035,9 +1395,7 @@ def test_non_targets_and_already_final_automatic_runs_do_nothing(
     if change == "label":
         state["issue"]["labels"] = [{"name": "issue:child"}]
     elif change == "standalone":
-        state["issue"]["labels"] = [
-            {"name": importlib.import_module("issues").STANDALONE_LABEL}
-        ]
+        state["issue"]["labels"] = [{"name": issue_format.STANDALONE_LABEL}]
     elif change == "created_before_activation":
         state["issue"]["created_at"] = "2026-10-29T00:00:00Z"
     elif change == "disabled":
@@ -1059,9 +1417,8 @@ def test_manual_retry_of_failed_issue_replaces_only_the_final_label(
     env.save(state)
     assert env.run("prepare", manual=True) == 0
     assert "supplement:failed" not in labels(env)
-    parent_reader = importlib.import_module("parent.github").GitHub("o/r")
     with pytest.raises(ValueError, match="pending"):
-        importlib.import_module("parent.supplement").require_final(parent_reader, 1)
+        env.require_final()
     assert env.run("supplement") == 0
     assert env.run("apply") == 0
     assert labels(env) == {"issue:parent", "enhancement", "supplement:done"}
@@ -1876,19 +2233,22 @@ def test_manual_validation_uses_production_repair_flow_without_github_writes(
         validation.agy._check_user_settings(env.root)
 
 
-@pytest.mark.parametrize("kind", ["proposal", "extraction"])
-def test_improvement_projection_and_approved_extraction_are_not_supplemented(
-    supplement_env: SupplementEnv, kind: str
+SOURCE = "<!-- parent-improvement-source:v1 parent=2 key=first -->"
+EXTRACTION = (
+    "<!-- parent-improvement-extraction:v1 parent=2 proposal=3 candidates=I-2-first -->"
+)
+PROPOSAL = "<!-- parent-improvement-proposal:v1 parent=2 generation=1 -->"
+REPORT = "<!-- ops-report-proposal: R-1 report=#90 option=%E7%B6%99%E7%B6%9A -->"
+
+
+@pytest.mark.parametrize("marker", [PROPOSAL, EXTRACTION, SOURCE])
+def test_improvement_issues_are_not_supplemented(
+    supplement_env: SupplementEnv, marker: str
 ) -> None:
     env = supplement_env
     state = env.state()
-    marker = (
-        "<!-- parent-improvement-proposal:v1 parent=2 generation=1 -->"
-        if kind == "proposal"
-        else "<!-- parent-improvement-extraction:v1 parent=2 proposal=3 candidates=I-2-first -->"
-    )
     state["issue"]["body"] = marker + "\n\n" + env.original
-    if kind == "proposal":
+    if marker == PROPOSAL:
         state["issue"]["labels"].append({"name": "issue:proposal"})
     env.save(state)
     assert env.run("supplement") == 0
@@ -1896,6 +2256,62 @@ def test_improvement_projection_and_approved_extraction_are_not_supplemented(
     assert env.calls("agy") == []
     assert env.run("apply") == 0
     assert env.state()["issue"]["body"] == state["issue"]["body"]
+
+
+@pytest.mark.parametrize("late", [False, True])
+@pytest.mark.parametrize("marker", [EXTRACTION, SOURCE, REPORT])
+def test_misplaced_marker_blocks_generation_and_patch(
+    supplement_env: SupplementEnv, late: bool, marker: str
+) -> None:
+    env = supplement_env
+    if late:
+        assert env.run("supplement") == 0 and env.bundle()["status"] == "ready"
+    state = env.state()
+    body = f"\n{marker}\n\n{env.original}"
+    if late:
+        state["mutation"] = {"read": state["issue_reads"] + 2, "body": body}
+    else:
+        state["issue"]["body"] = body
+    env.save(state)
+    if late:
+        assert env.run("apply") == 1
+    else:
+        assert env.run("prepare") == 1
+        assert env.run("supplement") == 1 and not env.calls("agy")
+    assert env.run("fail") == 1
+    assert not env.mutations() and env.state()["issue"]["body"] == body
+
+
+def test_historical_proposal_sources_are_validated_before_writing(
+    original: str,
+) -> None:
+    enabled = "2026-01-01T00:00:00Z"
+    with pytest.raises(ValueError, match="independent parent"):
+        pipeline.supplement_state(
+            ["issue:parent", "issue:child"], enabled, enabled, body=SOURCE
+        )
+    for marker in (
+        SOURCE + "\n" + SOURCE,
+        SOURCE + "\n" + EXTRACTION,
+        SOURCE.replace("v1", "v2"),
+        SOURCE.replace(" key=first", ""),
+        SOURCE.replace("first", "Bad"),
+        REPORT + "\n" + REPORT,
+        REPORT.replace("#90", "#0"),
+        REPORT.replace("%E7", "%e7"),
+        REPORT.replace("%E7", "%ZZ"),
+    ):
+        body = marker + "\n" + original
+        assert issue_format.validate_body(body, is_child=False)
+        with pytest.raises(ValueError):
+            pipeline.supplement_state(["issue:parent"], enabled, enabled, body=body)
+    for marker in (REPORT, f"~~~\n{SOURCE}\n~~~", f"<!--\n{SOURCE}", f"> {SOURCE}"):
+        body = marker + "\n" + original
+        assert not issue_format.validate_body(body, is_child=False)
+        assert (
+            pipeline.supplement_state(["issue:parent"], enabled, enabled, body=body)
+            == "pending"
+        )
 
 
 def test_workflow_isolated_dependencies_cover_issue_supplement_imports() -> None:

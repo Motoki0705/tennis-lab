@@ -65,7 +65,7 @@ runtime失敗0、形式または出力検証失敗0。code未確認のrunは0/14
 条件③の投影は条件①に対し、入力+出力tokenが+4.305%、モデル時間が+1.621%の増減だった（各1回）。承認済みの採否基準との照合と結論は後述する。
 
 
-条件② reuse_fixedの品質参照は同じAstraの結果で、別のLLM起動・検出結果を作っていない。[#1790の5再起動の既存監査](../../../.agents/ops/review/evaluation/cases/historical_reuse.json)では全件がnot_reviewedであり、現行の復旧で省ける正式レビューは0件。既往の余分な使用量は入力7,019,963・うちcache6,387,456・出力32,106 token、モデル時間1,041.447秒、review全体1,746.034秒。発生済みの量であり、削減実績として扱わない。今回の物理消費へも加算しない。復旧の実測latencyは今回測っていない。
+条件② reuse_fixedの品質参照は同じAstraの結果で、別のLLM起動・検出結果を作っていない。[#1790の5再起動の既存監査](https://github.com/Motoki0705/tennis-lab/blob/81ab6eb41c64c6ad36dc9c763c2efadd1d37e78a/.agents/ops/review/evaluation/cases/historical_reuse.json)では全件がnot_reviewedであり、現行の復旧で省ける正式レビューは0件。既往の余分な使用量は入力7,019,963・うちcache6,387,456・出力32,106 token、モデル時間1,041.447秒、review全体1,746.034秒。発生済みの量であり、削減実績として扱わない。今回の物理消費へも加算しない。復旧の実測latencyは今回測っていない。
 
 条件③ reuse_selectは[起動前に固定した選択](selection.json)をpaired結果へ当てはめた反実仮想の量であり、実際の物理起動へ足さない。公開・gate・取消などの5ケースはAstra、通常変更の2件はSol。使用量と時間の差は[report.jsonのselection_improvements](report.json)を参照。選択対象の5つの正解ありケースがAstraで、暫定負例2件は両モデルとも指摘0件なので、条件③の品質集計は条件①と同じ6件検出・3件見逃し・誤指摘1件・確認不能1件・valid_new 3件となる。
 
@@ -74,7 +74,7 @@ runtime失敗0、形式または出力検証失敗0。code未確認のrunは0/14
 - [正解論点別の親判定と正解表外の分類](adjudication-materials.md)
 - [親の判定](adjudications.json): adjudicator=parent。親の記入内容をそのまま保持している。candidate_matchesのpendingは初期の機械的候補であり、judgmentsが確定判定。
 - [実行承認要旨](execution-authorization.json)、[全runと成果物の対応](run-index.json)、[詳細集計](report.json)、[実行・公開projectionの指紋](provenance.json)
-- [固定snapshotと入力範囲](../../../.agents/ops/review/evaluation/cases/manifest.json)、[正解表と妥当性確認](../../../.agents/ops/review/evaluation/cases/gold.json)
+- [固定snapshotと入力範囲](https://github.com/Motoki0705/tennis-lab/blob/81ab6eb41c64c6ad36dc9c763c2efadd1d37e78a/.agents/ops/review/evaluation/cases/manifest.json)、[正解表と妥当性確認](https://github.com/Motoki0705/tennis-lab/blob/81ab6eb41c64c6ad36dc9c763c2efadd1d37e78a/.agents/ops/review/evaluation/cases/gold.json)
 
 run_idとcounter.keyはharnessが作った比較標本IDであり、ネイティブセッションIDではない。元出力のSHA-256を親の判定との照合用に保持した。今回の再計算も、非公開stateに対する既存report CLIへparent-adjudicationsを渡して行い、AI起動は0回。最初の再計算はeffort修正前の固定版で行った。正式レビュー修正後は、公開provenanceに結び付けた明示的な読み取り専用report経路で、元ledger・非公開入力・保存final・event・runtimeを再検証して再計算した。通常の起動経路の固定コード検査は維持する。公開したoutput.jsonはunsafe URLの例・秘密値の例・ローカルパス・ネイティブ識別子を除いたprojectionであり、その独立した指紋をprovenance.jsonへ記録した。生のstate、runtime、event、CLI transcriptは非公開のまま保持し、Gitへ保存していない。model/effortの観測値と数値は改変せず、実効証拠のsource位置だけを省略した。root付きのrepo参照をrepo-root表記へ置換した場合もprovenanceのsubstitutionsへ記録する。[公開前の照合検査](validation.json)で数値・指紋・識別子除外・逐次実行を確認した。
 

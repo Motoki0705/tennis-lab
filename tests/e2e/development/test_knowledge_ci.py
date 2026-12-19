@@ -475,35 +475,117 @@ def test_light_checks_validate_the_merged_tree_and_record_the_outcomes(
 
 
 def test_records_validator_resolves_tracked_paths_in_the_pinned_sparse_checkout(
-    repo: Path, monkeypatch: pytest.MonkeyPatch,
+    repo: Path,
 ) -> None:
-    monkeypatch.syspath_prepend(str(OPS))
-    records = importlib.import_module("review.knowledge_records")
     scripts = ".agents/skills/knowledge-control/scripts"
-    shutil.copytree(ROOT / scripts, repo / scripts, ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copytree(
+        ROOT / scripts, repo / scripts, ignore=shutil.ignore_patterns("__pycache__")
+    )
     _write(repo, "knowledge/nodes/.gitkeep", "")
-    _write(repo, "knowledge/registry/tasks.yaml", "schema_version: 1\ntasks:\n  example: {status: active, module: src}\n")
-    _write(repo, "knowledge/registry/deployments.yaml", "schema_version: 1\nconfigs: []\ndeployments: []\n")
-    _write(repo, "knowledge/registry/relations.yaml", (ROOT / "knowledge/registry/relations.yaml").read_text())
-    _write(repo, "knowledge/summary.md", "# Summary\n\nRepository reference validation fixture.\n")
+    _write(
+        repo,
+        "knowledge/registry/tasks.yaml",
+        "schema_version: 1\ntasks:\n  example: {status: active, module: src}\n",
+    )
+    _write(
+        repo,
+        "knowledge/registry/deployments.yaml",
+        "schema_version: 1\nconfigs: []\ndeployments: []\n",
+    )
+    _write(
+        repo,
+        "knowledge/registry/relations.yaml",
+        (ROOT / "knowledge/registry/relations.yaml").read_text(),
+    )
+    _write(
+        repo,
+        "knowledge/summary.md",
+        "# Summary\n\nRepository reference validation fixture.\n",
+    )
     _commit(repo, "Add validators and knowledge skeleton")
     _git(repo, "switch", "-qc", "topic")
-    _write(repo, "knowledge/reports/nested/report.md", "Reference [source](../../../src/example.py).\n")
+    _write(
+        repo,
+        "knowledge/reports/nested/report.md",
+        "Reference [source](../../../src/example.py).\n",
+    )
     env = {**os.environ, "KNOWLEDGE_DIR": str(repo / "knowledge")}
     reader = [sys.executable, str(ROOT / scripts / "kg_reading.py")]
-    subprocess.run([*reader, "add-paper", "10.5555/fixture", "--id", "paper-2024-fixture",
-                    "--title", "Fixture", "--year", "2024", "--authors", "Author", "--summary", "A demonstration."],
-                   cwd=repo, env=env, check=True, capture_output=True)
-    subprocess.run([*reader, "add-relation", "--from", "paper:paper-2024-fixture", "--to",
-                    f"code:{SOURCE}", "--author", "ai", "--kind", "uses", "--evidence", "Example implementation."],
-                   cwd=repo, env=env, check=True, capture_output=True)
+    subprocess.run(
+        [
+            *reader,
+            "add-paper",
+            "10.5555/fixture",
+            "--id",
+            "paper-2024-fixture",
+            "--title",
+            "Fixture",
+            "--year",
+            "2024",
+            "--authors",
+            "Author",
+            "--summary",
+            "A demonstration.",
+        ],
+        cwd=repo,
+        env=env,
+        check=True,
+        capture_output=True,
+    )
+    subprocess.run(
+        [
+            *reader,
+            "add-relation",
+            "--from",
+            "paper:paper-2024-fixture",
+            "--to",
+            f"code:{SOURCE}",
+            "--author",
+            "ai",
+            "--kind",
+            "uses",
+            "--evidence",
+            "Example implementation.",
+        ],
+        cwd=repo,
+        env=env,
+        check=True,
+        capture_output=True,
+    )
     head = _commit(repo, "Record the report and code relation")
     base, merge = _merge(repo, head)
-    assert records.validate_local(repo, records.Comparison(head, base, merge)) == []
+
+    def validate(revision: str) -> subprocess.CompletedProcess[str]:
+        tree = repo.parent / revision
+        _git(repo, "worktree", "add", "--no-checkout", "--detach", str(tree), revision)
+        _git(tree, "sparse-checkout", "init", "--no-cone")
+        _git(tree, "sparse-checkout", "set", "/knowledge", "/" + scripts)
+        _git(tree, "checkout")
+        assert not (tree / SOURCE).exists()
+        return subprocess.run(
+            [
+                sys.executable,
+                str(tree / scripts / "kg_validate.py"),
+                "--check-summary",
+                "--base-ref",
+                base,
+                "--reference-tree",
+                revision,
+            ],
+            cwd=tree,
+            text=True,
+            capture_output=True,
+            env={**os.environ, "KNOWLEDGE_DIR": str(tree / "knowledge")},
+            timeout=60,
+        )
+
+    valid = validate(merge)
+    assert valid.returncode == 0, valid.stdout + valid.stderr
 
     _git(repo, "rm", SOURCE)
     without_source = _commit(repo, "Remove the linked source")
-    errors = records.validate_local(repo, records.Comparison(head, base, without_source))
-    assert len(errors) == 1
-    assert f"broken link ../../../{SOURCE}" in errors[0]
-    assert f"existing repository-relative path: {SOURCE}" in errors[0]
+    invalid = validate(without_source)
+    assert invalid.returncode != 0
+    errors = invalid.stdout + invalid.stderr
+    assert f"broken link ../../../{SOURCE}" in errors
+    assert f"existing repository-relative path: {SOURCE}" in errors

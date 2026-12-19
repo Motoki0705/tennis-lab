@@ -71,7 +71,7 @@ df -B1 / /mnt/d
 
 ## Pause automation across Ubuntu restarts
 
-Pause new submissions and let active CI, training, dispatcher and agent jobs
+Pause new submissions and let active CI, training and agent jobs
 finish. In Windows Task Scheduler, record the enabled and running states of
 `TennisLab-WSL-GitHub-Runner`, then disable and end it if present. Close Docker
 Desktop and pause any other Windows launchers that can open Ubuntu.
@@ -88,7 +88,6 @@ runner_service="$(sudo cat /opt/actions-runner/.service)" || exit 1
 [[ "$runner_service" =~ ^actions\.runner\.[A-Za-z0-9_.@-]+\.service$ ]] || exit 1
 system_units=(tennis-lab-training-queue.service "$runner_service")
 user_units=(
-    tennis-lab-board-web.service
     tennis-lab-d-capacity.service
     tennis-lab-{storage-tier,cleanup,git-sync,worktree-cleanup}.{timer,service}
 )
@@ -103,7 +102,7 @@ The runner name comes from its installer. The watchdog is a user service from
 `Persistent=true` can run a missed cycle as soon as the timer starts. Keep the
 E: mount and CI asset mounts available for verification through
 `tennis-data-mount.service` and `tennis-lab-actions-assets.service`.
-[CI installer](../../../scripts/github_actions/install_self_hosted_runner.sh) · [Ops targets](../ops_control/targets.py) · [Board unit](../board/systemd/tennis-lab-board-web.service) · [Watchdog unit](https://github.com/Motoki0705/tennis-lab/blob/7fce1cbce63a262d3c1746a8a3d1b72917e18698/.agents/ops/d_capacity/systemd/tennis-lab-d-capacity.service) · [Storage-tier timer](systemd/tennis-lab-storage-tier.timer) · [Timer behavior](https://www.freedesktop.org/software/systemd/man/255/systemd.timer.html#Persistent=)
+[CI installer](../../../scripts/github_actions/install_self_hosted_runner.sh) · [Ops targets](../ops_control/targets.py) · [Watchdog unit](https://github.com/Motoki0705/tennis-lab/blob/7fce1cbce63a262d3c1746a8a3d1b72917e18698/.agents/ops/d_capacity/systemd/tennis-lab-d-capacity.service) · [Storage-tier timer](systemd/tennis-lab-storage-tier.timer) · [Timer behavior](https://www.freedesktop.org/software/systemd/man/255/systemd.timer.html#Persistent=)
 
 For the local queue, record its `status` from the main checkout using the
 worker's existing `TRAINING_QUEUE_DIR`. If it runs under a transient user service,
@@ -111,7 +110,7 @@ identify the exact loaded unit by its `ExecStart` for `training_queue.sh serve`.
 Record the original launcher and arguments, then use `stop` with the same queue
 directory and confirm its jobs and worker have exited. Finish or pause transient
 worker monitors and any other scheduled launchers in use.
-[Local queue controls](../../skills/training-queue/SKILL.md#subcommands) · [Worker monitor unit naming](../parent/worker_monitor.py)
+[Local queue controls](../../skills/training-queue/SKILL.md#subcommands)
 
 Create and record a new file named `zz-tennis-lab-vhdx-maintenance.conf` in each
 directory below, creating the directories as needed. Use the owner's user

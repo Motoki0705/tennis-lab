@@ -74,7 +74,7 @@ and [local rules](prepush.py) for architecture, configuration, setup documentati
 and reproduction checks. It prints the HEAD, comparison base or input paths,
 the reason for each suite's selection, and the pytest exit code and duration.
 Use `--list` to preview the selection. Pytest uses the
-[shared local job resource budget](../../.agents/ops/parent/README.md#ローカルjobの資源枠).
+[shared local job resource budget](../../.agents/ops/lib/README.md#ローカルジョブ).
 
 If a convention test omitted from the selection fails in PR CI, record it as a
 selection rule defect in the PR. Include the failed node ID, CI run and attempt
@@ -90,10 +90,9 @@ of `.ci-dino-cpu/MultiScaleDeformableAttention.so`.
 Missing preparation fails CI instead of skipping the two publication loss cases.
 
 The `javascript` lane wraps existing `*.test.mjs` with `node --test` and runs the
-self-contained detection refresh race. It and `ops-scenarios` prepare the pinned
-Playwright package in this directory and Chromium headless shell; the latter
-executes the board browser workflow. Browser preparation failures cannot skip
-requested CI tests. Court dataset fake-render integration and temporary-root
+self-contained detection refresh race. This lane prepares the pinned Playwright package
+and Chromium headless shell. Browser preparation failures fail the requested tests.
+Court dataset fake-render integration and temporary-root
 typed configuration contracts use the normal CPU selection.
 
 Manual GPU and `local_data and not cuda` acceptance are documented in the

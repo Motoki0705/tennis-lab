@@ -9,7 +9,7 @@
 作業領域に元のシート、依頼、完了イベント、応答と試行台帳を置く。次のコマンドはリポジトリのルートからローカル再構築を起動する。公開済み教師を別の場所で照合してから差し替えられるよう、再構築先を明示する。
 
 ```bash
-tl parent-local-jobs start --name i3142-teacher-rebuild --cpu-slots 2 -- \
+tl local-jobs start --name i3142-teacher-rebuild --cpu-slots 2 -- \
   .venv/bin/python -m src.tasks.event_vlm.teacher run \
   --dataset data/event_vlm/meiji-v4-short-windows-v2 \
   --manifest-sha256 f9c21df846b75b19de68eae8af2684dddd37dfc100e19889618f87ecdd133bea \

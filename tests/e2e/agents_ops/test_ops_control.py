@@ -79,8 +79,6 @@ def control_factory(tmp_path: Path) -> Callable[[str], ControlEnv]:
         shutil.copy(ROOT / ".agents/ops/install_units.sh", ops)
         for job in (
             "cleanup",
-            "board",
-            "parent",
             "git_sync",
             "worktree_cleanup",
             "storage_tier",
@@ -207,7 +205,6 @@ def test_status_distinguishes_enablement_activity_result_and_schedule(
     data = checked(control, "status")
     assert {row["target"] for row in data["targets"]} == {
         "cleanup",
-        "parent-publications",
         "git-sync",
         "worktree-cleanup",
         "storage-tier",
@@ -369,7 +366,6 @@ def test_incomplete_unit_properties_never_imply_inactive(control: ControlEnv) ->
     "target",
     [
         "cleanup",
-        "parent-publications",
         "git-sync",
         "worktree-cleanup",
         "storage-tier",
@@ -381,7 +377,6 @@ def test_run_starts_only_oneshot_without_enabling_timer(
     checked(control, "run", target)
     prefix = {
         "cleanup": "tennis-lab-cleanup",
-        "parent-publications": "tennis-lab-parent-publications",
         "git-sync": "tennis-lab-git-sync",
         "worktree-cleanup": "tennis-lab-worktree-cleanup",
         "storage-tier": "tennis-lab-storage-tier",
@@ -541,48 +536,6 @@ def test_new_target_only_needs_registry_entry_and_unit_files(
         assert (config / source.name).resolve() == source
 
 
-def test_parent_publications_timer_installs_without_starting(
-    control: ControlEnv,
-) -> None:
-    target, unit = "parent-publications", "tennis-lab-parent-publications"
-    calendar, command = "*:0/5", "maintain-publications"
-    result = control.run("install", target)
-    assert result.returncode == 0, result.stderr
-    config = Path(control.environment["XDG_CONFIG_HOME"]) / "systemd/user"
-    assert {p.name for p in config.iterdir()} == {
-        f"{unit}.service",
-        f"{unit}.timer",
-    }
-    timer = (config / f"{unit}.timer").read_text()
-    service = (config / f"{unit}.service").read_text()
-    assert f"OnCalendar={calendar}" in timer and "Persistent=true" in timer
-    assert "Type=oneshot" in service and command in service
-    assert "ExecStart=%h/.local/bin/tl parent " in service
-    assert "TimeoutStartSec=130s" in service
-    assert "TimeoutStopSec=10s" in service
-    assert any(
-        line.startswith("ExecStopPost=%h/.local/bin/tl parent ")
-        and line.endswith("maintain-publications --service-exit")
-        for line in service.splitlines()
-    )
-    assert "PYTHONPATH" not in service
-    assert [call for call in control.calls() if call[2] != "show"] == [
-        ["systemctl", "--user", "daemon-reload"]
-    ]
-
-
-def test_parent_publications_run_reports_a_failed_service(control: ControlEnv) -> None:
-    state = control.read()
-    state["fail_commands"] = ["start:tennis-lab-parent-publications.service"]
-    control.write(state)
-    result = control.run("run", "parent-publications")
-    assert result.returncode == 1
-    output = json.loads(result.stdout)
-    target = output["targets"][0]
-    assert target["outcome"] == "partial_failure"
-    assert target["errors"]
-
-
 def test_worktree_cleanup_timer_public_controls_and_tokyo_schedule(
     control: ControlEnv,
 ) -> None:
@@ -604,6 +557,7 @@ def test_worktree_cleanup_timer_public_controls_and_tokyo_schedule(
     assert "RandomizedDelaySec" not in timer
     assert "Persistent=true" in timer
     service = (source / (stem + ".service")).read_text()
+    assert "ConditionPathExists=!%h/.config/agent-workflows/legacy-generation" in service
     assert "ExecStart=%h/.local/bin/tl worktree-cleanup cleanup" in service
     assert "KillMode=control-group" in service
 

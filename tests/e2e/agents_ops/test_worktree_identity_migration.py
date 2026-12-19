@@ -469,10 +469,10 @@ def test_detached_residue_retries_failures_and_preserves_a_reused_registration(
         if failure == "stop":
             real_stop = lab.lifecycle.Stopper.stop_moved
 
-            def stop(stopper: Any, physical: Path, original: Path, stamp: str) -> None:
+            def stop(stopper: Any, physical: Path, original: Path) -> None:
                 if physical == quarantine:
                     raise lab.storage.CleanupError("injected stop failure")
-                real_stop(stopper, physical, original, stamp)
+                real_stop(stopper, physical, original)
 
             patch.setattr(lab.lifecycle.Stopper, "stop_moved", stop)
         else:

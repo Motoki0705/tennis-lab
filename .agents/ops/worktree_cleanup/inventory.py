@@ -348,6 +348,7 @@ def registrations(repo: Path, common: Path) -> list[dict[str, Any]]:
                 "head": fields.get("HEAD"),
                 "branch": fields.get("branch"),
                 "locked": "locked" in fields,
+                "assignment_lock": fields.get("locked") == "agent-workflows",
                 "scope_error": scope_error(repo, path),
             }
         )
@@ -386,6 +387,16 @@ def registrations(repo: Path, common: Path) -> list[dict[str, Any]]:
                 raise CleanupError(
                     "worktree administrative mapping changed during scan"
                 )
+            # Registration markers belong to Git's admin directory, independent
+            # of the XDG_STATE_HOME chosen by either the lead or the timer.
+            try:
+                os.stat(
+                    "agent-workflows.active", dir_fd=descriptor, follow_symlinks=False
+                )
+            except FileNotFoundError:
+                pass
+            else:
+                row["assignment_lock"] = True
             ident = admin_identity(descriptor, create=row["scope_error"] is None)
             directory_identity = None
             if not row["scope_error"] and path.exists():

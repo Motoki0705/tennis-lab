@@ -9,10 +9,6 @@ if [[ ! -x "$python" ]]; then
   exit 2
 fi
 cd -- "$repo_root"
-# The pinned review shim enters its own bounded cgroup through the venv launcher.
-if [[ "${TL_REVIEW_ISOLATED_PYTEST:-}" == 1 ]]; then
-  exec "$python" -m pytest -n 4 "$@"
-fi
 exec "$python" -IB -c '
 import sys
 ops_directory = sys.argv.pop(1)

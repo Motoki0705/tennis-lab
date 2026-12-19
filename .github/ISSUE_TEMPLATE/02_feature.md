@@ -5,7 +5,7 @@ title: "[機能] "
 labels: ["enhancement", "issue:standalone"]
 ---
 
-<!-- 単独の機能・改善用（issue:standaloneを付与）。親子として管理する場合は06_parent/07_childへ機能固有項目を追加する。起票後の親子移行は .agents/ops/issues/README.md に従う。 -->
+
 
 ## 概要
 

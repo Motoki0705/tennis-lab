@@ -2,17 +2,16 @@
 hierarchy:
   - name: "issue:parent"
     color: "F97316"
-    description: "全体の目的・合意・進捗を管理する親issue（.agents/ops/issues/README.md）"
+    description: "背景補足の対象となるIssue（.agents/ops/issues/README.md）"
   - name: "issue:child"
     color: "FED7AA"
-    description: "正式なsub-issueとして直属の親を持つ子issue（.agents/ops/issues/README.md）"
+    description: "移行前の子Issueの記録用"
   - name: "issue:standalone"
     color: "7DD3FC"
-    description: "親にも子にも属さず、単独の作業単位として扱うIssue（.agents/ops/issues/README.md）"
-
+    description: "個別の作業Issue（.agents/ops/issues/README.md）"
   - name: "issue:proposal"
     color: "C4B5FD"
-    description: "未判断を含む改善候補を元親ごとに列挙する改善提案Issue。作業対象ではない（.agents/ops/parent/README.md）"
+    description: "移行前の改善提案の記録用。作業対象から除外"
 
 work-type:
   - name: bug
@@ -104,21 +103,22 @@ area:
     description: ""
 
 status:
+  # 過去の合意確認ではラベルで証拠用Issueを検索する。同期時も定義を残す。
   - name: parent-evidence
     color: "EDEDED"
-    description: "親ごとの機械証拠専用容器。作業対象から除外（.agents/ops/parent/README.md）"
+    description: "移行前の合意や実行の証拠を保管するIssue。作業対象から除外"
   - name: parent-feedback
     color: "EDEDED"
-    description: "親の運用上の観測・改善点の集約Issue。作業候補から除外"
+    description: "移行前の運用上の観測・改善点を保管するIssue。作業対象から除外"
   - name: "supplement:done"
     color: "0E8A16"
-    description: "親issue本文の補足追加が完了"
+    description: "Issue本文の補足追加が完了"
   - name: "supplement:failed"
     color: "D73A4A"
-    description: "親issue本文の補足追加が失敗し原文で確定"
+    description: "Issue本文の補足追加が失敗し原文で確定"
   - name: "supplement:skipped"
     color: "B6B6B6"
-    description: "人間の判断で親issue本文の補足追加を省略"
+    description: "人間の判断でIssue本文の補足追加を省略"
   - name: needs-human
     color: "D93F0B"
     description: "人間の承認が必要"

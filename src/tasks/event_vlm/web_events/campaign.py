@@ -1,4 +1,4 @@
-"""Run resumable clip-level review through the shared Codex runner."""
+"""Run resumable clip-level review through the read-only video experiment profile."""
 
 from __future__ import annotations
 
@@ -93,7 +93,7 @@ class Campaign:
 
     @property
     def runner(self) -> Path:
-        return self.repo / ".agents/ops/lib/agent_exec.sh"
+        return self.repo / ".agents/ops/lib/research_run.sh"
 
     def _evidence(
         self, clip: InputClip, dataset: BallDataset, target: Path
@@ -253,10 +253,8 @@ class Campaign:
             completed = subprocess.run(
                 [
                     str(self.runner),
-                    "--role",
-                    "implementation",
-                    "--mode",
-                    "read-only",
+                    "--profile",
+                    "event_vlm",
                     "--cwd",
                     str(scratch),
                     "--read-dir",

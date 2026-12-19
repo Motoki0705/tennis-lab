@@ -110,7 +110,7 @@ def test_enabled_since_uses_http_status_and_validates_response(
     payload: Any,
     expected: str | None,
 ) -> None:
-    client = importlib.import_module("issues.cli").GitHub("o/r")
+    client = importlib.import_module("issues.github").GitHub("o/r")
     calls = []
 
     def run(*args: str) -> subprocess.CompletedProcess[str]:
@@ -136,7 +136,7 @@ def test_enabled_since_uses_http_status_and_validates_response(
 def test_network_failure_without_http_status_is_not_disabled(
     api: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    client = importlib.import_module("issues.cli").GitHub("o/r")
+    client = importlib.import_module("issues.github").GitHub("o/r")
     monkeypatch.setattr(
         client,
         "_run",
@@ -159,23 +159,34 @@ def test_package_exports_module_and_workflow_constants(api: Any) -> None:
     } == api.SUPPLEMENT_FINAL_LABELS
 
 
+EXTRACTION = "<!-- parent-improvement-extraction:v1 parent=2 proposal=3 candidates=I-2-a,I-2-b -->"
+
+
 @pytest.mark.parametrize(
-    "snapshot",
+    "body",
     [
-        {"rewrite_enabled_since": ENABLED},
-        {"rewrite_enabled_since": ENABLED, "supplement_enabled_since": ENABLED},
-        {},
+        "\n" + EXTRACTION,
+        "前文\r\n" + EXTRACTION,
+        "  " + EXTRACTION,
+        EXTRACTION + "\n" + EXTRACTION,
+        EXTRACTION.replace("v1", "v2"),
+        EXTRACTION.replace("I-2-b", "I-3-b"),
+        EXTRACTION.replace("I-2-b", "I-2-a"),
+        EXTRACTION.replace("I-2-b", "I-2-0"),
     ],
 )
-def test_saved_dispatcher_input_requires_recollection_before_reuse(
-    api: Any, snapshot: dict[str, Any]
-) -> None:
-    collect = importlib.import_module("dispatcher.collect")
-    schema = importlib.import_module("dispatcher.schema")
-    # Rejection must precede even the first issue lookup/digest/publication.
-    with pytest.raises(ValueError, match="recollect.*supplement_enabled_since"):
-        collect.material(snapshot)
-    with pytest.raises(ValueError, match="recollect.*supplement_enabled_since"):
-        schema.guard(snapshot, 1)
-    with pytest.raises(ValueError, match="recollect.*supplement_enabled_since"):
-        schema.validate({}, snapshot)
+def test_invalid_extraction_markers_stop_classification(api: Any, body: str) -> None:
+    with pytest.raises(ValueError, match="improvement"):
+        api.supplement_state(PARENT, ENABLED, ENABLED, body=body)
+
+
+def test_extraction_marker_examples_do_not_exclude_an_ordinary_issue(api: Any) -> None:
+    assert (
+        api.supplement_state(PARENT, ENABLED, ENABLED, body=EXTRACTION) == "not_target"
+    )
+    for example in (
+        f"~~~\n{EXTRACTION}\n~~~",
+        f"<!--\n{EXTRACTION}",
+        f"> {EXTRACTION}",
+    ):
+        assert api.supplement_state(PARENT, ENABLED, ENABLED, body=example) == "pending"

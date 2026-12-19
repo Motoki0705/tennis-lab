@@ -31,6 +31,11 @@ def main() -> None:
     Path(os.environ["FAKE_CWD"]).write_text(str(Path.cwd()))
     if os.environ.get("FAKE_ENV"):
         keys = {
+            "CLAUDE_CONFIG_DIR",
+            "CODEX_SQLITE_HOME",
+            "CODEX_ROLLOUT_TRACE_ROOT",
+            "CODEX_PLUGIN_METRICS_OUTPUT",
+            "CODEX_TUI_SESSION_LOG_PATH",
             "CLAUDE_CODE_SESSION_ID",
             "CLAUDECODE",
             "CODEX_SESSION_ID",
@@ -195,8 +200,6 @@ def main() -> None:
     if scenario == "schema_mismatch":
         payload = {"message": 123}
     final = json.dumps(payload) if structured else prompt
-    if not structured and os.environ.get("FAKE_WORKER_RESULT"):
-        final += '\n\nPARENT_RESULT {"schema_version":1,"state":"done","wait":null}\n'
     if scenario == "schema_preamble":
         final = "I'm writing the final JSON now.\n\n" + final
     if agent == "codex":

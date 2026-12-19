@@ -1,1 +1,1 @@
-"""Supplement new parent issues; workflow entry is ``python -m issue_supplement``."""
+"""Optional background supplements for issues selected by the workflow."""

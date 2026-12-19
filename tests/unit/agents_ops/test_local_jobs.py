@@ -28,13 +28,7 @@ def local_jobs(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Any:
     monkeypatch.setenv("TL_LOCAL_RESOURCE_TEST_DIR", str(limit.parent))
     limit.parent.mkdir(parents=True)
     limit.write_text('{"cpu_slots": 10, "memory_mib": 24576}')
-    return importlib.import_module("parent.local_jobs")
-
-
-@pytest.fixture
-def sources(monkeypatch: pytest.MonkeyPatch) -> Any:
-    monkeypatch.syspath_prepend(str(OPS))
-    return importlib.import_module("parent.worker_wait_sources")
+    return importlib.import_module("lib.local_jobs")
 
 
 def _write_meta(
@@ -66,26 +60,42 @@ def _write_meta(
     return job_dir
 
 
+def test_new_jobs_reject_worktree_state_before_writing_private_files(
+    tmp_path: Path, local_jobs: Any
+) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / ".git").write_text("gitdir: ../metadata")
+    link = tmp_path / "link"
+    link.symlink_to(repo)
+    for folder in (repo, link):
+        with pytest.raises(ValueError, match="outside Git worktrees"):
+            local_jobs.start_job(
+                name="sample", positional=["true"], root=folder / "jobs"
+            )
+    assert not (repo / "jobs").exists()
+
+
 def test_jobs_root_matches_state_directory_and_env_override(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, local_jobs: Any
 ) -> None:
     xdg = tmp_path / "xdg"
     monkeypatch.setenv("XDG_STATE_HOME", str(xdg))
-    monkeypatch.delenv("PARENT_LOCAL_JOBS_DIR", raising=False)
+    monkeypatch.delenv("TL_LOCAL_JOBS_DIR", raising=False)
     assert (
         local_jobs.jobs_root() == xdg / "tennis-lab-agents/parent-sessions/local-jobs"
     )
 
-    monkeypatch.setenv("PARENT_LOCAL_JOBS_DIR", "")
+    monkeypatch.setenv("TL_LOCAL_JOBS_DIR", "")
     assert (
         local_jobs.jobs_root() == xdg / "tennis-lab-agents/parent-sessions/local-jobs"
     )
 
     custom = tmp_path / "custom-jobs"
-    monkeypatch.setenv("PARENT_LOCAL_JOBS_DIR", str(custom))
+    monkeypatch.setenv("TL_LOCAL_JOBS_DIR", str(custom))
     assert local_jobs.jobs_root() == custom
 
-    monkeypatch.setenv("PARENT_LOCAL_JOBS_DIR", "relative/path")
+    monkeypatch.setenv("TL_LOCAL_JOBS_DIR", "relative/path")
     with pytest.raises(ValueError, match="must be absolute"):
         local_jobs.jobs_root()
 
@@ -109,7 +119,6 @@ def test_run_job_records_completion_and_log_excerpt(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     local_jobs: Any,
-    sources: Any,
     exit_code: int,
     expected_state: str,
     output_script: str,
@@ -144,11 +153,11 @@ def test_run_job_records_completion_and_log_excerpt(
     assert completion["duration_seconds"] >= 0.0
     assert completion["log_path"] == str(job_dir / "output.log")
 
-    observed = sources.local_result(root, JOB, now=10.0, missing_completion_since={})
+    observed = local_jobs.job_status(JOB, root=root)
     assert observed is not None
     assert observed["state"] == expected_state
     assert observed["exit_code"] == exit_code
-    assert observed["log"] == str(job_dir / "output.log")
+    assert observed["log_path"] == str(job_dir / "output.log")
     assert completion["resources"]["state"] == "acquired"
     assert completion["resources"]["wait_seconds"] == 0
     if exit_code == 0:
@@ -158,7 +167,7 @@ def test_run_job_records_completion_and_log_excerpt(
 
 
 def test_run_job_missing_executable_records_failed_completion(
-    tmp_path: Path, local_jobs: Any, sources: Any
+    tmp_path: Path, local_jobs: Any
 ) -> None:
     root = tmp_path / "jobs"
     root.mkdir(mode=0o700)
@@ -171,7 +180,7 @@ def test_run_job_missing_executable_records_failed_completion(
     )
     assert local_jobs.run_job(root, JOB) == 0
     assert (job_dir / "completion.json").is_file()
-    observed = sources.local_result(root, JOB, now=0.0, missing_completion_since={})
+    observed = local_jobs.job_status(JOB, root=root)
     assert observed is not None
     assert observed["state"] == "failed"
     assert observed["exit_code"] == 127
@@ -179,7 +188,7 @@ def test_run_job_missing_executable_records_failed_completion(
 
 
 def test_run_job_sigterm_cancels_child_and_records_cancelled(
-    tmp_path: Path, local_jobs: Any, sources: Any
+    tmp_path: Path, local_jobs: Any
 ) -> None:
     root = tmp_path / "jobs"
     root.mkdir(mode=0o700)
@@ -213,7 +222,7 @@ def test_run_job_sigterm_cancels_child_and_records_cancelled(
                 [
                     sys.executable,
                     "-m",
-                    "parent.local_jobs",
+                    "lib.local_jobs",
                     "_run",
                     str(root),
                     JOB,
@@ -239,7 +248,7 @@ def test_run_job_sigterm_cancels_child_and_records_cancelled(
                 if wrapper.poll() is None:
                     wrapper.kill()
                     wrapper.communicate(timeout=5)
-    observed = sources.local_result(root, JOB, now=0.0, missing_completion_since={})
+    observed = local_jobs.job_status(JOB, root=root)
     assert observed is not None
     assert observed["state"] == "cancelled"
     assert observed["exit_code"] == 128 + signal.SIGTERM
@@ -267,7 +276,7 @@ def test_start_invokes_systemd_run_and_validates_inputs(
     )
     fake_systemd.chmod(0o755)
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
-    monkeypatch.setenv("PARENT_LOCAL_JOBS_DIR", str(root))
+    monkeypatch.setenv("TL_LOCAL_JOBS_DIR", str(root))
 
     started = local_jobs.start_job(
         name="pytest-unit",
@@ -299,7 +308,7 @@ def test_start_invokes_systemd_run_and_validates_inputs(
         str(Path(os.environ["TL_RUNTIME_HOME"]) / "bin/tl"),
         "--dev",
         os.environ["TL_RUNTIME_ROOT"],
-        "parent-local-jobs",
+        "local-jobs",
         "_run",
         str(root),
         job_id,
@@ -344,110 +353,6 @@ def test_start_invokes_systemd_run_and_validates_inputs(
             local_jobs.start_job(**kwargs)
 
 
-def test_local_result_live_race_grace_and_corruption(
-    tmp_path: Path, local_jobs: Any, sources: Any
-) -> None:
-    runtime = importlib.import_module("dispatcher.runtime")
-    root = tmp_path / "jobs"
-    root.mkdir(mode=0o700)
-
-    with pytest.raises(ValueError, match="unknown local job_id"):
-        sources.local_result(root, JOB, now=0.0, missing_completion_since={})
-    with pytest.raises(ValueError, match="unknown local job_id"):
-        sources.local_result(root, f"../{JOB}", now=0.0, missing_completion_since={})
-
-    job_dir = _write_meta(local_jobs, root, JOB, cwd=tmp_path, command=["sleep"])
-    live_proc = subprocess.Popen(
-        [sys.executable, "-c", "import sys; sys.stdin.read()"],
-        stdin=subprocess.PIPE,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
-    try:
-        identity = runtime.process_identity(live_proc.pid)
-        assert identity is not None
-        local_jobs.write_json_atomic(
-            job_dir / "running.json",
-            {
-                "schema_version": 1,
-                "job_id": JOB,
-                "runner_pid": live_proc.pid,
-                "process": identity,
-                "started_at": "2026-11-24T01:02:03+00:00",
-            },
-        )
-        missing: dict[str, float] = {"stale": 1.0, JOB: 2.0}
-        assert (
-            sources.local_result(root, JOB, now=5.0, missing_completion_since=missing)
-            is None
-        )
-        assert JOB not in missing
-    finally:
-        assert live_proc.stdin is not None
-        live_proc.stdin.close()
-        live_proc.wait(timeout=5)
-
-    missing = {}
-    assert (
-        sources.local_result(root, JOB, now=100.0, missing_completion_since=missing)
-        is None
-    )
-    assert (
-        sources.local_result(root, JOB, now=109.9, missing_completion_since=missing)
-        is None
-    )
-    with pytest.raises(
-        ValueError, match=f"local job terminated without completion record: {JOB}"
-    ):
-        sources.local_result(root, JOB, now=110.0, missing_completion_since=missing)
-
-    # Race guard: completion appears just before re-check after dead running.json.
-    calls = 0
-    original_read_completion = sources.read_completion
-
-    def delayed_completion(passed_root: Path, passed_job: str) -> dict[str, Any] | None:
-        nonlocal calls
-        calls += 1
-        if calls == 1:
-            return None
-        return {
-            "schema_version": 1,
-            "job_id": passed_job,
-            "state": "done",
-            "exit_code": 0,
-            "duration_seconds": 1.25,
-        }
-
-    try:
-        sources.read_completion = delayed_completion
-        race_res = sources.local_result(
-            root, JOB, now=200.0, missing_completion_since=missing
-        )
-        assert race_res is not None
-        assert race_res["state"] == "done" and race_res["exit_code"] == 0
-    finally:
-        sources.read_completion = original_read_completion
-
-    # Corrupt completion.json is rejected strictly.
-    (job_dir / "completion.json").write_text("{corrupt", encoding="utf-8")
-    with pytest.raises(ValueError, match="invalid local job completion record"):
-        sources.local_result(root, JOB, now=300.0, missing_completion_since={})
-
-    (job_dir / "completion.json").write_text(
-        json.dumps(
-            {
-                "schema_version": 1,
-                "job_id": JOB,
-                "state": "done",
-                "exit_code": 1,
-            }
-        ),
-        encoding="utf-8",
-    )
-    with pytest.raises(ValueError, match="invalid local job completion record"):
-        sources.local_result(root, JOB, now=300.0, missing_completion_since={})
-
-
 def test_cli_start_and_status_inspect_live_and_completed_jobs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, local_jobs: Any, capsys: Any
 ) -> None:
@@ -470,7 +375,7 @@ def test_cli_start_and_status_inspect_live_and_completed_jobs(
     )
     fake_systemd.chmod(0o755)
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
-    monkeypatch.setenv("PARENT_LOCAL_JOBS_DIR", str(root))
+    monkeypatch.setenv("TL_LOCAL_JOBS_DIR", str(root))
 
     assert (
         local_jobs.main(
@@ -504,7 +409,7 @@ def test_cli_start_and_status_inspect_live_and_completed_jobs(
 
 
 def test_resource_request_over_budget_records_failure_and_never_executes(
-    tmp_path: Path, local_jobs: Any, sources: Any
+    tmp_path: Path, local_jobs: Any
 ) -> None:
     root = tmp_path / "jobs"
     job_dir = _write_meta(
@@ -521,7 +426,7 @@ def test_resource_request_over_budget_records_failure_and_never_executes(
         "cpu_slots: 0 reserved + 11 requested > 10 limit"
         in status["resources"]["error"]
     )
-    observed = sources.local_result(root, JOB, now=0.0, missing_completion_since={})
+    observed = local_jobs.job_status(JOB, root=root)
     assert observed is not None
     assert observed["state"] == "failed"
     assert "resource admission failed" in observed["log_excerpt"]

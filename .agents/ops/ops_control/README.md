@@ -27,7 +27,6 @@ user managerが停止していても、過去のjournalは読める。
 
 | 対象 | 役割 |
 |---|---|
-| `parent-publications` | [親の監査記録](../worker_logs/README.md#通常操作と自動回収)の公開を5分ごとに再試行するtimer/service |
 | `cleanup` | 既存のmerge済みbranch整理timer/service。worktreeの期限削除とは別 |
 | `git-sync` | [メインcheckoutの30分周期fast-forward](../git_sync/README.md) |
 | `worktree-cleanup` | [作成から336時間のworktree強制削除](../worktree_cleanup/README.md)。毎日04:30 Asia/Tokyo |
@@ -49,28 +48,15 @@ user managerが停止していても、過去のjournalは読める。
 
 ## 旧コードの検出
 
-`legacy`（[legacy.py](legacy.py)）は、`tl` への切替の後も `tl` の外で ops のコードを動かしているものを `/proc` と worktree の設定から一覧する。
-[初回移行](../native/README.md#初回移行)では `processes` と `sessions` を確認する。対象を取らない読取専用の操作。
+`legacy`（[legacy.py](legacy.py)）は、`tl` への切替の後も `tl` の外で ops のコードを動かしているものを `/proc` から一覧する。
+[初回移行](../native/README.md#初回移行)では `processes` を確認する。対象を取らない読取専用の操作。
 
 | キー | 対象 |
 |---|---|
 | `processes` | 同じユーザーの Python で、`TL_RUNTIME_ROOT` が無く（`tl` も `tl --dev` も通っていない）、世代の外の ops を動かすもの。`.agents/ops/` 配下のファイルのパス起動と、cwd か `PYTHONPATH` の `.agents/ops` から ops の package を `-m` で起動したもの。training queue がパスで起動する `lib/d_capacity.py` は除く |
-| `sessions` | 現行の設定に旧 hook がある Claude Code（`old_hooks`）、または設定・実行先を確認できない Claude Code（下記の理由コード）。`CODEX_TUI_SESSION_CLEAR_COMMAND` が ops の `.py` を指す Codex の session（`old_clear_callback`、子は除く） |
-| `stale_worktrees` | 旧 hook の設定が残る、現在は Claude Code から利用されていない worktree の警告 |
-| `hook_warnings` | 未使用の worktree で設定が読取不能（`settings_unreadable`）か不正（`settings_invalid`）、または command hook が解決不能（`hook_command_unverified`）。稼働中の session では、切替前の両 hook が現在の実行先で拒否される場合の `refused_by_target`（PID、確認した `targets` 付き） |
 | `unreadable_processes` | 判定に必要な情報を読めなかったプロセスの警告 |
 
-`processes` と `sessions` が空なら `outcome: "clean"` と終了0、そうでなければ `legacy_found` と終了1。
-
-worktree の `.claude/settings.json` の command hook を `shlex` で分け、`CLAUDE_PROJECT_DIR` と `HOME` の既知の値を使って実行先を調べる。
-`.agents/ops/` 内の Python ファイルへの起動と、cwd や `PYTHONPATH` から同ディレクトリの package を選ぶ `-m` 起動が旧 hook に当たる。
-`cd … &&` と `env PYTHONPATH=…` を解釈する。未知の変数、解析対象外のシェル構文やコマンドは、旧入口を起動しうるため稼働中の session を `hook_command_unverified` で終了1にする。設定自体の読取や解析に失敗した場合も、稼働中なら `sessions` に理由を出す。
-
-初回移行で観察した `UserPromptSubmit` は設定変更後に新しい hook を実行した。`ConfigChange` が変更の適用を拒否する場合もあり、実行中の session が以前の `SessionStart` を保持しうる。
-設定の最終更新より後に開始した session は現在の設定で判定する。それより前に開始し、旧設定を保持しうる場合は `session_start_reload_unverified` で終了1にする。
-切替前に配布した board と Herdr の両 hook の実行先を該当 worktree で読み、直接起動を副作用の前に終了78で拒否する C5 のガードを確認できた場合は `refused_by_target` を警告に出す。
-起動時のディレクトリ情報と現在の cwd が異なる worktree を示す場合は、実行先を確定できないため `hook_project_unverified` で終了1にする。
-[Claude Code の ConfigChange](https://code.claude.com/docs/en/hooks#configchange-decision-control)
+`processes` が空なら `outcome: "clean"` と終了0、そうでなければ `legacy_found` と終了1。
 
 ## 導入と接続エラー
 
@@ -136,10 +122,26 @@ serviceの `ExecStart` は `%h/.local/bin/tl <entry> …` とし、有効世代�
 | `tennis-lab-memory-autodream.{service,timer}` | 共有memoryの定期保守 |
 | `tennis-lab-ci-watch.{service,timer}` | main push CIの監視 |
 | `tennis-lab-dispatch-judgement.{service,timer}` / `tennis-lab-dispatch-supervisor.service` | issueの自律着手判定と、判定で予約した親の常駐監視 |
-| `tennis-lab-improvement-expire.{service,timer}` | 改善提案の期限切れclose。`tl parent improvement-expire` の手動実行は残る |
-| `tennis-lab-parent-feedback.{service,timer}` | 親運用フィードバックの期間ローテーション。`tl parent feedback-rotate` の手動実行は残る |
+| `tennis-lab-board-web.service` | 移行前の掲示板の閲覧用Webサービス |
+| `tennis-lab-improvement-expire.{service,timer}` | 改善提案の期限切れclose |
+| `tennis-lab-parent-publications.{service,timer}` | 旧ログの公開再試行。保存済みログは保持する |
+| `tennis-lab-parent-feedback.{service,timer}` | 親運用フィードバックの期間ローテーション |
 
-ホストに残っている場合は、対象のstemごとに停止・無効化・リンク削除を行い、最後にdaemon-reloadする。
+旧掲示板は[移行前の担当](../../README.md#担当の切替)がすべて完了してから廃止する。利用中は導入を保留し、サービスとリンクを維持する。完了後は次の手順で停止・無効化し、残ったリンクだけを取り除く。掲示板の保存データは残す。
+
+```bash
+unit=tennis-lab-board-web.service
+units="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+systemctl --user disable --now "$unit"
+for link in "$units/$unit" "$units/default.target.wants/$unit"; do
+  if [ -L "$link" ]; then unlink "$link"; fi
+done
+systemctl --user daemon-reload
+systemctl --user show "$unit" -p ActiveState -p UnitFileState -p LoadState
+```
+
+停止とリンクの解消を確認後、`spin ops install --dry-run` で残存検査をやり直す。
+timerを伴うunitは対象のstemごとに停止・無効化・リンク削除を行い、最後にdaemon-reloadする。
 
 ```bash
 stem=tennis-lab-ops-triage                 # 残っているunitのstem

@@ -103,9 +103,8 @@ for unit in args[1:]:
         data["ActiveState"] = "inactive"
     elif command == "start":
         # A completed oneshot returns inactive and preserves enablement.
-        resident = unit == "tennis-lab-board-web.service"
         data.update(
-            ActiveState="active" if resident else "inactive",
+            ActiveState="inactive",
             Result="success",
             ExecMainStatus="0",
         )

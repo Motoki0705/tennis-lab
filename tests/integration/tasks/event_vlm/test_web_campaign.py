@@ -48,8 +48,8 @@ def _install_fake_runner(repo: Path, *, retry_audit: bool = True) -> None:
     (repo / relative).write_bytes((PROJECT_ROOT / relative).read_bytes())
     runtime = repo / ".agents/ops/lib"
     runtime.mkdir(parents=True)
-    (runtime / "agents.conf").write_text('CODEX_MODEL="fixture"\n')
-    runner = runtime / "agent_exec.sh"
+    (runtime / "agents.conf").write_text('EVENT_VLM_CODEX_MODEL="fixture"\n')
+    runner = runtime / "research_run.sh"
     runner.write_text(
         f"#!/usr/bin/env python3\nretry_audit = {retry_audit!r}\n"
         + dedent(
@@ -61,6 +61,7 @@ def _install_fake_runner(repo: Path, *, retry_audit: bool = True) -> None:
             from pathlib import Path
 
             args = sys.argv[1:]
+            assert args[args.index("--profile") + 1] == "event_vlm"
             run = Path(args[args.index("--run-dir") + 1])
             schema = Path(args[args.index("--json-schema") + 1])
             evidence = Path(args[args.index("--read-dir") + 1])

@@ -1,6 +1,6 @@
-"""GitHub-only supplement state shared by workflow, parent CLI and dispatcher.
+"""GitHub-only supplement state.
 
-The workflow, parent CLI and dispatcher use the same public names.
+The public names are shared with the supplement workflow.
 """
 
 from __future__ import annotations
@@ -10,7 +10,7 @@ from collections.abc import Iterable
 from datetime import UTC, datetime
 from typing import Literal, Protocol
 
-from .format import PARENT_LABEL, PROPOSAL_LABEL
+from .format import CHILD_LABEL, PARENT_LABEL, PROPOSAL_LABEL, protected_improvement
 
 SUPPLEMENT_DONE_LABEL = "supplement:done"
 SUPPLEMENT_FAILED_LABEL = "supplement:failed"
@@ -41,7 +41,7 @@ def _utc_timestamp(value: object, field: str) -> datetime:
 
 def read_enabled_since(gh: GitHubReader) -> str | None:
     """Read the repository variable through gh api; only HTTP 404 disables it."""
-    from .cli import GitHubHTTPError
+    from .github import GitHubHTTPError
 
     try:
         raw = gh.get(
@@ -79,13 +79,8 @@ def supplement_state(
         if enabled_since is not None
         else None
     )
-    # Extracted parents already carry an approved immutable snapshot. Adding
-    # background after extraction would invalidate every imported approval.
-    from .improvement_proposals import parse_extraction
-
-    if parse_extraction(body) is not None or body.startswith(
-        "<!-- parent-improvement-proposal:"
-    ):
+    # The source issue can contain the approval for this body.
+    if protected_improvement(body, is_child=CHILD_LABEL in names):
         return "not_target"
     if (
         enabled is None

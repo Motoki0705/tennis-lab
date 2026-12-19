@@ -3,7 +3,7 @@
 ## VPN
 
 WSL から SSH を使う作業の開始時に、親または担当ワーカーの一方が次を実行する。
-共通ランナーでワーカーに任せる場合も同じコマンドを使い、結果の `started` を親に返す。
+共通ランナーでワーカーに任せる場合も同じコマンドを使い、結果の `started` をリードに返す。
 
 ```bash
 .venv/bin/python scripts/meiji_ia.py vpn connect

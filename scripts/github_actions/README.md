@@ -1,6 +1,6 @@
 # Local GPU GitHub Actions runner
 
-この構成は、公開リポジトリ `Motoki0705/tennis-lab` のGPUジョブと、親issue補足追加用のagyを
+この構成は、公開リポジトリ `Motoki0705/tennis-lab` のGPUジョブと、対象Issue補足追加用のagyを
 WSL2上のself-hosted runnerで実行する。通常のPR CIは引き続きGitHub-hosted runnerで
 実行し、ローカルrunnerはリポジトリownerが手動実行したジョブだけを受け付ける。
 
@@ -133,7 +133,7 @@ TRAINING_QUEUE_DIR=/var/lib/tennis-lab-actions/training-queue \
 
 ## agyの導入と疎通
 
-親issueの補足追加は `tennis-actions` のGoogleアカウントログインを使う。
+対象Issueの補足追加は `tennis-actions` のGoogleアカウントログインを使う。
 固定版の導入とログインはデスクトップで人間が行う。GPU runnerの導入スクリプトとは独立している。
 Linux x64のversion・版付きURL・sha256・モデルの正本は
 [`agents.conf`](../../.agents/ops/lib/agents.conf) の `AGY_VERSION`, `AGY_URL`,
@@ -205,7 +205,7 @@ checkoutのcredentialは永続化せず、GitHub tokenの権限はcontents・iss
 既存の `self-hosted, linux, x64, tennis-lab` runnerを使うため、GPUジョブの実行中やデスクトップの停止中は待機する。
 
 workflowは軽量なjsonschema環境で `agy_smoke.py` から共通部品を呼び、
-`.github/ISSUE_TEMPLATE/06_parent.md` の `##` 見出しを読み取り、実際のファイルと結果を照合する。
+`.github/ISSUE_TEMPLATE/06_context.md` の `##` 見出しを読み取り、実際のファイルと結果を照合する。
 job summaryに観測した版・モデル、usage、CLIの所要時間と版の確認を含む所要時間、
 試行/拒否件数と引数を伏せたコマンド形式を出す。失敗時も取得できた件数を残す。
 log・prompt・会話ID・認証情報・コマンド全文をartifactへ公開しない。
@@ -228,7 +228,7 @@ log・prompt・会話ID・認証情報・コマンド全文をartifactへ公開�
 #1599では、このrepoの `.agents/` とuntrustedな使い捨て領域について、次も確認して記録する。
 
 - headlessがtrustの確認待ちで止まらず、テンプレートとpermissions probeの読み取りを完了すること。
-  trustを追加して通すことはせず、拒否やtimeoutがあればそのまま未確認として親へ返す。
+  trustを追加して通すことはせず、拒否やtimeoutがあればそのまま未確認としてリードへ返す。
 - untrustedなworkspaceで、この呼び出しが配置したPreToolUse hookが実行され、拒否後も続行すること。
   このhookの実行コードはcontroller側に固定する。その他のhooks・MCP・pluginsを読み込んでいないこと。
   workspaceの設定場所と現状は[共通部品README](../../.agents/ops/lib/README.md#agyの読み取り権限と実機プローブ)を参照し、

@@ -10,7 +10,6 @@ from .format import PROPOSAL_LABEL
 EVIDENCE_LABEL = "parent-evidence"
 EVIDENCE_PREFIX = "<!-- parent-evidence:v1 "
 FEEDBACK_LABEL = "parent-feedback"
-FEEDBACK_PREFIX = "<!-- parent-feedback:v1 "
 
 
 def _container(issue: Mapping[str, Any], label: str, marker: str) -> bool:
@@ -32,12 +31,6 @@ def is_feedback_issue(issue: Mapping[str, Any]) -> bool:
 
 def is_proposal_issue(issue: Mapping[str, Any]) -> bool:
     return _container(issue, PROPOSAL_LABEL, "<!-- parent-improvement-proposal:")
-
-
-def is_non_work_issue(issue: Mapping[str, Any]) -> bool:
-    return (
-        is_evidence_issue(issue) or is_feedback_issue(issue) or is_proposal_issue(issue)
-    )
 
 
 def require_work_issue(

@@ -61,7 +61,7 @@ coverage artifactは90日保存し、成功indexをrepoへcommitしません。
 選択時にはレーンに登録済みの規約テストの依存先を使い、architecture・設定・導入文書・再現手順などの
 検査には [ローカル入口](prepush.py) の条件も適用します。出力には HEAD・比較元または入力パス・
 各suiteの選択理由・pytestの終了コードと所要が含まれます。`--list` は選択内容を表示します。
-pytestの実行は [ローカルjobの共有資源枠](../../.agents/ops/parent/README.md#ローカルjobの資源枠) を使います。
+pytestの実行は [ローカルjobの共有資源枠](../../.agents/ops/lib/README.md#ローカルジョブ) を使います。
 
 PR CIで未選択の規約テストが失敗したら、失敗したnode ID、CI runとattemptのURL、
 該当HEADの選択出力をPRに残し、選択規則の不具合として記録します。
@@ -75,9 +75,7 @@ attention の forward/backward は例外のままで、model forwardの代替は
 CIの準備不足は公開loss 2件のskipにせず失敗にします。
 
 `javascript` レーンは既存の `*.test.mjs` を `node --test` で実行し、
-外部資産不要の detection refresh race を実行します。このレーンと `ops-scenarios` は、
-本ディレクトリの固定済みPlaywrightとChromium headless shellを準備します。
-後者ではboardのブラウザ操作を実行し、CIの準備不足をskipにしません。
+外部資産不要の detection refresh race を実行します。このレーンでは固定済みのPlaywrightとChromium headless shellを準備します。
 court datasetのfake renderとtemp rootによるtyped configは通常のCPU選択に含みます。
 
 GPUと `local_data and not cuda` の手動受入は

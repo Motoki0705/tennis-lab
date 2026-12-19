@@ -1,8 +1,7 @@
-"""Exercise the headless agent wrapper with fake claude/codex executables."""
+"""Read-only research profiles with fake CLIs, and local unit installation."""
 
 from __future__ import annotations
 
-import importlib
 import json
 import os
 import stat
@@ -12,14 +11,8 @@ from pathlib import Path
 
 import pytest
 
-from tests.support.agents_ops.model_pins import (
-    CODEX_REVIEW_MODEL,
-    WORKER_DEFAULT_MODEL,
-    codex_review_config,
-)
-
 ROOT = Path(__file__).resolve().parents[3]
-AGENT_EXEC = ROOT / ".agents/ops/lib/agent_exec.sh"
+RESEARCH_RUN = ROOT / ".agents/ops/lib/research_run.sh"
 
 FAKE_CLAUDE = Path(__file__).with_name("fake_agent_cli.py").read_text(encoding="utf-8")
 FAKE_CODEX = FAKE_CLAUDE
@@ -42,57 +35,16 @@ def _run(tmp_path: Path, *args: str) -> subprocess.CompletedProcess[str]:
         "FAKE_ARGS": str(tmp_path / "args.txt"),
         "FAKE_CWD": str(tmp_path / "cwd.txt"),
         "CODEX_HOME": str(tmp_path / "codex-home"),
+        "CODEX_SQLITE_HOME": str(tmp_path / "codex-db"),
+        "CLAUDE_CONFIG_DIR": str(tmp_path / "claude-home"),
     }
     return subprocess.run(
-        ["bash", str(AGENT_EXEC), *args],
+        ["bash", str(RESEARCH_RUN), *args],
         env=env,
         text=True,
         capture_output=True,
         check=False,
     )
-
-
-@pytest.mark.parametrize("agent", ["claude", "codex"])
-@pytest.mark.parametrize(
-    ("mode", "claude_flag", "codex_flag"),
-    [
-        ("read-only", "--tools", "read-only"),
-        ("write", "bypassPermissions", "--dangerously-bypass-approvals-and-sandbox"),
-    ],
-)
-def test_prompt_round_trips_to_output(
-    tmp_path: Path, agent: str, mode: str, claude_flag: str, codex_flag: str
-) -> None:
-    work = tmp_path / "work"
-    work.mkdir()
-    prompt = tmp_path / "prompt.md"
-    prompt.write_text("hello agent\n", encoding="utf-8")
-    out = tmp_path / "out" / "result.md"
-
-    result = _run(
-        tmp_path,
-        "--agent", agent,
-        "--cwd", str(work),
-        "--prompt-file", str(prompt),
-        "--out", str(out),
-        "--mode", mode,
-        "--log-dir", str(tmp_path / "logs"),
-    )  # fmt: skip
-
-    assert result.returncode == 0, result.stderr
-    assert out.read_text(encoding="utf-8") == "hello agent\n"
-    args = (tmp_path / "args.txt").read_text(encoding="utf-8").splitlines()
-    assert (claude_flag if agent == "claude" else codex_flag) in args
-    if agent == "claude" and mode == "read-only":
-        assert "bypassPermissions" not in args
-        tools = args[args.index("--tools") + 1 : args.index("--permission-mode")]
-        assert tools == ["Read", "Grep", "Glob"]
-    model = args[args.index("--model") + 1]
-    assert model == ("claude-opus-5-5" if agent == "claude" else WORKER_DEFAULT_MODEL)
-    if agent == "claude":
-        assert (tmp_path / "cwd.txt").read_text(encoding="utf-8").strip() == str(work)
-    else:
-        assert args[args.index("--cd") + 1] == str(work)
 
 
 def test_empty_output_fails_loudly(tmp_path: Path) -> None:
@@ -103,7 +55,7 @@ def test_empty_output_fails_loudly(tmp_path: Path) -> None:
 
     result = _run(
         tmp_path,
-        "--agent", "claude",
+        "--profile", "research_knowledge",
         "--cwd", str(work),
         "--prompt-file", str(prompt),
         "--out", str(tmp_path / "out.md"),
@@ -127,7 +79,7 @@ def test_invalid_arguments_are_rejected(tmp_path: Path, bad_args: list[str]) -> 
     prompt = tmp_path / "prompt.md"
     prompt.write_text("x", encoding="utf-8")
     base = {
-        "--agent": "claude",
+        "--profile": "research_knowledge",
         "--cwd": str(work),
         "--prompt-file": str(prompt),
         "--out": str(tmp_path / "out.md"),
@@ -140,16 +92,13 @@ def test_invalid_arguments_are_rejected(tmp_path: Path, bad_args: list[str]) -> 
     assert result.returncode == 2
 
 
-def _agent_args(
-    tmp_path: Path, agent: str, *extra: str
-) -> subprocess.CompletedProcess[str]:
+def _agent_args(tmp_path: Path, *extra: str) -> subprocess.CompletedProcess[str]:
     work = tmp_path / "work"
     work.mkdir(exist_ok=True)
     prompt = tmp_path / "prompt.md"
     prompt.write_text("profile\n", encoding="utf-8")
     return _run(
         tmp_path,
-        "--agent", agent,
         "--cwd", str(work),
         "--prompt-file", str(prompt),
         "--out", str(tmp_path / "out.md"),
@@ -158,42 +107,8 @@ def _agent_args(
     )  # fmt: skip
 
 
-def _codex_args(tmp_path: Path, *extra: str) -> subprocess.CompletedProcess[str]:
-    return _agent_args(tmp_path, "codex", *extra)
-
-
-def test_profile_uses_its_own_pins(tmp_path: Path) -> None:
-    config = codex_review_config(tmp_path / "fixed.conf")
-    result = _codex_args(
-        tmp_path,
-        "--mode",
-        "read-only",
-        "--profile",
-        "review",
-        "--config-file",
-        str(config),
-    )
-
-    assert result.returncode == 0, result.stderr
-    args = (tmp_path / "args.txt").read_text(encoding="utf-8").splitlines()
-    assert args[args.index("--model") + 1] == CODEX_REVIEW_MODEL
-    # xhigh, not the default CODEX_EFFORT (max): the profile's own pin is used.
-    assert 'model_reasoning_effort="xhigh"' in args
-    assert 'service_tier="default"' in args
-    assert "profile=review" in result.stderr
-
-
-def test_issue_judgement_profile_refuses_write_mode(tmp_path: Path) -> None:
-    result = _codex_args(tmp_path, "--profile", "issue_judgement", "--mode", "write")
-    assert result.returncode == 2
-    assert "issue_judgement requires read-only mode" in result.stderr
-    assert not (tmp_path / "args.txt").exists()
-
-
 def test_corpus_profile_grants_only_staged_reads(tmp_path: Path) -> None:
-    result = _codex_args(
-        tmp_path, "--profile", "corpus_curation", "--mode", "read-only"
-    )
+    result = _agent_args(tmp_path, "--profile", "corpus_curation")
 
     assert result.returncode == 0, result.stderr
     args = (tmp_path / "args.txt").read_text().splitlines()
@@ -211,30 +126,124 @@ def test_corpus_profile_grants_only_staged_reads(tmp_path: Path) -> None:
     assert "--strict-config" in args and "--ignore-user-config" in args
 
 
-def test_read_only_claude_uses_read_tools_and_added_directories(
-    tmp_path: Path,
+@pytest.mark.parametrize("option", ["--run-dir", "--log-dir", "--out"])
+def test_research_refuses_publishable_outputs_before_launch(
+    tmp_path: Path, option: str
 ) -> None:
-    sources = tmp_path / "sources"
-    sources.mkdir()
-    result = _agent_args(tmp_path, "claude", "--read-dir", str(sources))
+    repo = tmp_path / "repo"
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    link = tmp_path / "linked"
+    link.symlink_to(repo, target_is_directory=True)
+    target = link / "experiments/E001/run"
+    result = _agent_args(tmp_path, "--profile", "event_vlm", option, str(target))
+    assert result.returncode == 2 and "Git" in result.stderr
+    assert not (repo / "experiments").exists()
+    assert not (tmp_path / "args.txt").exists()
+
+
+@pytest.mark.parametrize(
+    "exposed",
+    [
+        "session.lock",
+        "prompt.md",
+        "events.jsonl",
+        "event-receipts.jsonl",
+        "stderr.log",
+        "final.md",
+        "result.json",
+        "result.tmp",
+        "invocation.json",
+        "invocation.tmp",
+        "output-schema.json",
+    ],
+)
+def test_research_refuses_a_git_exception_for_any_private_file(
+    tmp_path: Path, exposed: str
+) -> None:
+    repo = tmp_path / "repo"
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    (repo / ".gitignore").write_text(f"run/*\n!run/{exposed}\n")
+    # Checking just the directory succeeds even though one file is publishable.
+    subprocess.run(["git", "check-ignore", "-q", "run/"], cwd=repo, check=True)
+    extra = []
+    if exposed == "output-schema.json":
+        schema = tmp_path / "schema.json"
+        schema.write_text("{}")
+        extra = ["--json-schema", str(schema)]
+    result = _agent_args(
+        tmp_path,
+        "--profile",
+        "event_vlm",
+        "--run-dir",
+        str(repo / "run"),
+        *extra,
+    )
+    assert result.returncode == 2 and "Git" in result.stderr
+    assert not (repo / "run").exists()
+    assert not (tmp_path / "args.txt").exists()
+
+
+def test_research_ignored_directory_stays_private_on_git_add(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    (repo / ".gitignore").write_text("outputs/\n")
+    run = repo / "outputs/clips/attempt-0001"
+    result = _agent_args(tmp_path, "--profile", "event_vlm", "--run-dir", str(run))
     assert result.returncode == 0, result.stderr
-    args = (tmp_path / "args.txt").read_text().splitlines()
-    assert args[args.index("--model") + 1] == "claude-opus-5-5"
-    assert args[args.index("--effort") + 1] == "xhigh"
-    assert args[args.index("--output-format") + 1] == "stream-json"
-    assert args[args.index("--tools") + 1 : args.index("--permission-mode")] == [
-        "Read",
-        "Grep",
-        "Glob",
-    ]
-    assert args[args.index("--permission-mode") + 1] == "dontAsk"
-    assert "--strict-mcp-config" in args
-    assert args[args.index("--add-dir") + 1] == str(sources)
-    assert not {"--restricted", "--safe-mode", "--settings"}.intersection(args)
+    assert (run / "events.jsonl").stat().st_size > 0
+    subprocess.run(["git", "add", "-A"], cwd=repo, check=True)
+    assert subprocess.check_output(["git", "ls-files"], cwd=repo) == b".gitignore\n"
+    # An ignored path can still have previously indexed files.
+    tracked = repo / "outputs/answer.md"
+    tracked.write_text("existing")
+    subprocess.run(["git", "add", "-f", "outputs/answer.md"], cwd=repo, check=True)
+    result = _agent_args(tmp_path, "--profile", "event_vlm", "--out", str(tracked))
+    assert result.returncode == 2 and "Git" in result.stderr
+    assert tracked.read_text() == "existing"
+
+
+@pytest.mark.parametrize("option", ["--run-dir", "--log-dir"])
+def test_research_refuses_the_published_log_tree(tmp_path: Path, option: str) -> None:
+    repo = tmp_path / "repo"
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    (repo / ".gitignore").write_bytes((ROOT / ".gitignore").read_bytes())
+    logs = repo / ".agents/logs/parents"
+    prompt = tmp_path / "question.md"
+    prompt.write_text("private")
+    paths = (
+        ["--run-dir", str(logs / "demo-4784")]
+        if option == "--run-dir"
+        else ["--log-dir", str(logs), "--out", str(tmp_path / "answer.md")]
+    )
+    result = _run(
+        tmp_path,
+        "--profile",
+        "event_vlm",
+        "--cwd",
+        str(repo),
+        "--prompt-file",
+        str(prompt),
+        *paths,
+    )
+    assert result.returncode == 2 and "Git" in result.stderr
+    assert not logs.exists() and not (tmp_path / "args.txt").exists()
+
+
+def test_empty_git_directory_does_not_hide_an_outer_checkout(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    nested = repo / "nested"
+    (nested / ".git").mkdir(parents=True)
+    args = ("--profile", "event_vlm", "--run-dir")
+    result = _agent_args(tmp_path, *args, str(nested / "private"))
+    assert result.returncode == 0, result.stderr
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    result = _agent_args(tmp_path, *args, str(nested / "published"))
+    assert result.returncode == 2 and "Git" in result.stderr
+    assert not (nested / "published").exists()
 
 
 def test_research_knowledge_confines_claude_to_its_input(tmp_path: Path) -> None:
-    result = _agent_args(tmp_path, "claude", "--profile", "research_knowledge")
+    result = _agent_args(tmp_path, "--profile", "research_knowledge")
 
     assert result.returncode == 0, result.stderr
     args = (tmp_path / "args.txt").read_text().splitlines()
@@ -267,7 +276,7 @@ def test_research_knowledge_refuses_unconfined_launches(
         extra = ["--mode", "write"]
     else:
         monkeypatch.setenv("FAKE_CLAUDE_VERSION", "2.1.332 (Claude Code)")
-    result = _agent_args(tmp_path, "claude", "--profile", "research_knowledge", *extra)
+    result = _agent_args(tmp_path, "--profile", "research_knowledge", *extra)
 
     assert result.returncode != 0
     assert not (tmp_path / "args.txt").exists()
@@ -279,16 +288,20 @@ def test_research_knowledge_refuses_unconfined_launches(
 @pytest.mark.parametrize(
     ("extra", "message"),
     [
-        (["--profile", "nosuch"], "agents.conf must set NOSUCH_CODEX_MODEL"),
-        (["--profile", "review", "--model", "x"], "cannot be combined"),
-        (["--profile", "Bad-Name"], "invalid --profile"),
-        (["--profile", ""], "invalid --profile"),
+        ([], "--profile"),
+        (["--profile", "review"], "invalid choice"),
+        (["run", "--profile", "event_vlm", "--model", "x"], "unrecognized arguments"),
+        (
+            ["run", "--profile", "event_vlm", "--mode", "write"],
+            "unrecognized arguments",
+        ),
+        (["resume"], "invalid choice"),
     ],
 )
 def test_profile_errors_never_fall_back(
     tmp_path: Path, extra: list[str], message: str
 ) -> None:
-    result = _codex_args(tmp_path, *extra)
+    result = _agent_args(tmp_path, *extra)
 
     assert result.returncode == 2
     assert message in result.stderr
@@ -308,10 +321,12 @@ def test_relative_paths_resolve_against_caller_cwd(tmp_path: Path) -> None:
         "FAKE_ARGS": str(tmp_path / "args.txt"),
         "FAKE_CWD": str(tmp_path / "cwd.txt"),
         "CODEX_HOME": str(tmp_path / "codex-home"),
+        "CODEX_SQLITE_HOME": str(tmp_path / "codex-db"),
+        "CLAUDE_CONFIG_DIR": str(tmp_path / "claude-home"),
     }
 
     result = subprocess.run(
-        ["bash", str(AGENT_EXEC), "--agent", "claude", "--cwd", "work",
+        ["bash", str(RESEARCH_RUN), "--profile", "research_knowledge", "--cwd", "work",
          "--prompt-file", "prompt.md", "--out", "out/result.md", "--log-dir", "logs"],
         cwd=tmp_path, env=env, text=True, capture_output=True, check=False,
     )  # fmt: skip
@@ -331,7 +346,7 @@ def test_stale_output_is_not_reported_as_success(tmp_path: Path) -> None:
 
     result = _run(
         tmp_path,
-        "--agent", "codex",
+        "--profile", "event_vlm",
         "--cwd", str(work),
         "--prompt-file", str(prompt),
         "--out", str(out),
@@ -463,8 +478,8 @@ def test_install_units_uses_main_source_when_cwd_is_linked(tmp_path: Path) -> No
 
 
 RETIRED_UNITS = [
-    ("tennis-lab-cross-review.service", ".agents/ops/review/README.md"),
-    ("tennis-lab-cross-review.timer", ".agents/ops/review/README.md"),
+    ("tennis-lab-cross-review.service", ".agents/ops/ops_control/README.md"),
+    ("tennis-lab-cross-review.timer", ".agents/ops/ops_control/README.md"),
     *[
         (f"tennis-lab-{stem}.{kind}", ".agents/ops/ops_control/README.md")
         for stem in (
@@ -476,10 +491,12 @@ RETIRED_UNITS = [
             "dispatch-judgement",
             "improvement-expire",
             "parent-feedback",
+            "parent-publications",
         )
         for kind in ("service", "timer")
     ],
     ("tennis-lab-dispatch-supervisor.service", ".agents/ops/ops_control/README.md"),
+    ("tennis-lab-board-web.service", ".agents/ops/ops_control/README.md"),
 ]
 
 
@@ -491,7 +508,9 @@ def test_installer_refuses_retired_units_before_side_effects(
 ) -> None:
     directory = tmp_path / "config/systemd/user"
     if where == "wants":
-        directory /= "timers.target.wants"
+        directory /= (
+            "timers.target.wants" if name.endswith(".timer") else "default.target.wants"
+        )
     directory.mkdir(parents=True)
     old = directory / name
     if where == "direct":
@@ -554,126 +573,18 @@ def test_installer_reinstall_keeps_current_units_and_cannot_restore_review(
     ]
 
 
-def _review_selection(
+def test_video_profile_matches_teacher_and_never_uses_worker_configuration(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> tuple[str, ...]:
-    """Arguments of a Codex review: its config and an explicit choice."""
-    monkeypatch.syspath_prepend(str(ROOT / ".agents/ops"))
-    settings = importlib.import_module("lib.review_settings")
-    config = codex_review_config(tmp_path / "codex-review.conf")
-    path = tmp_path / "review-choice.json"
-    path.write_text(
-        json.dumps(
-            settings.choose(
-                settings.load_policy(config),
-                model=CODEX_REVIEW_MODEL,
-                reason="取得ツールと実行権限の境界を確認するためSolを選ぶ。",
-            )
-        )
-    )
-    return "--config-file", str(config), "--review-selection-file", str(path)
-
-
-def test_review_mcp_is_read_only_and_records_frozen_configuration(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    config = tmp_path / "mcp.json"
-    config.write_text(
-        '{"review":{"command":"python","args":["-m","review_server"],"env":{"PYTHONPATH":"/fixed/ops"},"tool_timeout_sec":960}}'
-    )
-    result = _codex_args(
-        tmp_path,
-        "--mode",
-        "read-only",
-        "--profile",
-        "review",
-        *_review_selection(tmp_path, monkeypatch),
-        "--mcp-config",
-        str(config),
-    )
+    from src.tasks.event_vlm.teacher.codex import CodexSettings
+
+    monkeypatch.setenv("CODEX_MODEL", "ignored")
+    monkeypatch.setattr(subprocess, "check_output", lambda *a, **kw: "codex-fixture")
+    teacher = CodexSettings.from_checkout()
+    result = _agent_args(tmp_path, "--profile", "event_vlm")
     assert result.returncode == 0, result.stderr
     args = (tmp_path / "args.txt").read_text().splitlines()
-    assert 'mcp_servers.review.command="python"' in args
-    overrides = [a for a in args if a.startswith("mcp_servers.review.")]
-    assert all(args.index(a) > args.index("exec") for a in overrides)
-    assert 'mcp_servers.review.env.PYTHONPATH="/fixed/ops"' in args
-    assert "--dangerously-bypass-approvals-and-sandbox" not in args
-    assert args[args.index("multi_agent") - 1] == "--disable"
-    saved = list((tmp_path / "logs").rglob("mcp-config.json"))
-    assert len(saved) == 1 and saved[0].read_bytes() == config.read_bytes()
-    rejected = _codex_args(
-        tmp_path,
-        "--mode",
-        "write",
-        "--profile",
-        "review",
-        "--config-file",
-        str(tmp_path / "codex-review.conf"),
-        "--mcp-config",
-        str(config),
-    )
-    assert rejected.returncode == 2
-    assert "read-only review" in rejected.stderr
-
-
-@pytest.mark.parametrize(
-    "profile,model,effort",
-    [(None, WORKER_DEFAULT_MODEL, "max"), ("review", CODEX_REVIEW_MODEL, "xhigh")],
-)
-def test_runs_without_mcp_keep_the_plain_profile_and_implementation_argv(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    profile: str | None,
-    model: str,
-    effort: str,
-) -> None:
-    flags = (
-        ("--profile", profile, *_review_selection(tmp_path, monkeypatch))
-        if profile
-        else ()
-    )
-    result = _codex_args(tmp_path, *flags)
-    assert result.returncode == 0, result.stderr
-    args = (tmp_path / "args.txt").read_text().splitlines()
-    assert args == [
-        "--disable",
-        "daemon_auto_start",
-        "exec",
-        "--cd",
-        str(tmp_path / "work"),
-        "--sandbox",
-        "read-only",
-        "--json",
-        "--output-last-message",
-        args[args.index("--output-last-message") + 1],
-        "--model",
-        model,
-        "-c",
-        f'model_reasoning_effort="{effort}"',
-        "-c",
-        'service_tier="default"',
-    ] + (
-        ["-c", 'web_search="disabled"', "--disable", "multi_agent"]
-        if profile == "review"
-        else []
-    ) + ["-"]
-
-
-@pytest.mark.parametrize("connection", [None, "{}", "{invalid"])
-def test_explicit_mcp_connection_missing_or_malformed_never_falls_back(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, connection: str | None
-) -> None:
-    path = tmp_path / "connection.json"
-    if connection is not None:
-        path.write_text(connection)
-    result = _codex_args(
-        tmp_path,
-        "--profile",
-        "review",
-        *_review_selection(tmp_path, monkeypatch),
-        "--mcp-config",
-        str(path),
-    )
-    assert result.returncode != 0, result.stderr
-    assert not (tmp_path / "args.txt").exists()
+    assert args[args.index("--sandbox") + 1] == "read-only"
+    assert args[args.index("--model") + 1] == teacher.model != "ignored"
+    assert f'model_reasoning_effort="{teacher.effort}"' in args
+    assert f'service_tier="{teacher.service_tier}"' in args

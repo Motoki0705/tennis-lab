@@ -16,7 +16,7 @@ fn launcher_preserves_argv_cwd_and_selected_environment() {
     let id = fixture.active();
     let root = fixture.generation(&id);
     let launched = parse(&success({
-        let mut command = fixture.cmd(TL, &["parent", "two words", "--generation", "--", "日本語"]);
+        let mut command = fixture.cmd(TL, &["demo", "two words", "--generation", "--", "日本語"]);
         command
             .env("PYTHONPATH", "from-caller")
             .env("PYTHONHOME", "/does/not/exist")
@@ -79,9 +79,9 @@ fn launcher_preserves_argv_cwd_and_selected_environment() {
 
     fixture.publish("second", 0);
     fixture.runtime(&["update"]);
-    assert_eq!(fixture.launch(&["parent"])["version"], "second");
+    assert_eq!(fixture.launch(&["demo"])["version"], "second");
     let detached = parse(&success({
-        let mut command = fixture.cmd(TL, &["--generation", &id, "parent"]);
+        let mut command = fixture.cmd(TL, &["--generation", &id, "demo"]);
         command.env_remove("TL_RUNTIME_GENERATION_FD");
         command
     }));
@@ -91,7 +91,7 @@ fn launcher_preserves_argv_cwd_and_selected_environment() {
     let worktree = fixture.base().join("explicit developer checkout");
     write_source(&worktree, "dev", 0);
     let dev = parse(&success({
-        let mut command = fixture.cmd(TL, &["--dev", text(&worktree), "parent", "--arg"]);
+        let mut command = fixture.cmd(TL, &["--dev", text(&worktree), "demo", "--arg"]);
         command
             .env("TL_RUNTIME_GENERATION", &id)
             .env("TL_RUNTIME_GENERATION_FD", "stale")
@@ -119,21 +119,21 @@ fn launcher_refuses_invalid_inputs_with_one_json_line_and_exit_78() {
     let config = fixture.home.join("config.json");
     let original = fs::read(&config).unwrap();
     fs::remove_file(&config).unwrap();
-    failure(&["parent"], "config_missing");
+    failure(&["demo"], "config_missing");
     fs::write(&config, b"garbage").unwrap();
-    failure(&["parent"], "config_missing");
+    failure(&["demo"], "config_missing");
     fs::write(&config, original).unwrap();
 
-    failure(&["parent"], "no_active_generation");
+    failure(&["demo"], "no_active_generation");
     symlink("/old-worktree", fixture.home.join("active")).unwrap();
-    failure(&["parent"], "active_generation_invalid");
+    failure(&["demo"], "active_generation_invalid");
     fs::remove_file(fixture.home.join("active")).unwrap();
     symlink(
         "generations/000001-000000000000",
         fixture.home.join("active"),
     )
     .unwrap();
-    failure(&["parent"], "active_generation_invalid");
+    failure(&["demo"], "active_generation_invalid");
     fs::remove_file(fixture.home.join("active")).unwrap();
 
     fixture.runtime(&["update"]);
@@ -144,18 +144,15 @@ fn launcher_refuses_invalid_inputs_with_one_json_line_and_exit_78() {
     let mut changed = original.clone();
     changed["launch_protocol"] = json!(2);
     fs::write(&manifest_path, changed.to_string()).unwrap();
-    failure(&["parent"], "launch_protocol_mismatch");
+    failure(&["demo"], "launch_protocol_mismatch");
     changed = original.clone();
     changed["verification"]["status"] = json!("held");
     fs::write(&manifest_path, changed.to_string()).unwrap();
-    failure(
-        &["--generation", &id, "parent"],
-        "active_generation_invalid",
-    );
+    failure(&["--generation", &id, "demo"], "active_generation_invalid");
     changed = original.clone();
     changed["id"] = json!("000001-001122334455");
     fs::write(&manifest_path, changed.to_string()).unwrap();
-    failure(&["parent"], "active_generation_invalid");
+    failure(&["demo"], "active_generation_invalid");
     fs::write(&manifest_path, original.to_string()).unwrap();
 
     failure(&["unknown"], "entry_missing");
@@ -166,10 +163,10 @@ fn launcher_refuses_invalid_inputs_with_one_json_line_and_exit_78() {
     fs::set_permissions(&entries_path, fs::Permissions::from_mode(0o600)).unwrap();
     fs::write(
         &entries_path,
-        r#"{"schema_version":1,"entries":{"parent":{"module":"../outside"}}}"#,
+        r#"{"schema_version":1,"entries":{"demo":{"module":"../outside"}}}"#,
     )
     .unwrap();
-    failure(&["parent"], "entry_missing");
+    failure(&["demo"], "entry_missing");
     fs::write(&entries_path, original).unwrap();
 
     let mut altered = read(&config);
@@ -177,7 +174,7 @@ fn launcher_refuses_invalid_inputs_with_one_json_line_and_exit_78() {
     write_executable(&invalid_python, "echo unexpected-shell-fallback");
     altered["python"] = json!(invalid_python);
     fs::write(&config, altered.to_string()).unwrap();
-    failure(&["parent"], "exec_failed");
+    failure(&["demo"], "exec_failed");
 }
 
 fn assert_launch_failure(result: &Output, code: &str) -> Value {
@@ -637,7 +634,7 @@ fn generations_ship_unchecked_hash_bytecode_and_reject_uncompilable_sources() {
             & 0o222,
         0
     );
-    assert_eq!(fixture.launch(&["parent"])["version"], "first");
+    assert_eq!(fixture.launch(&["demo"])["version"], "first");
 
     write(
         &fixture.publisher,
@@ -671,7 +668,7 @@ fn a_generation_from_an_older_preparation_is_prepared_again_for_the_same_source(
     fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
     fs::write(&path, older.to_string()).unwrap();
     fs::set_permissions(&path, fs::Permissions::from_mode(0o400)).unwrap();
-    assert_eq!(fixture.launch(&["parent"])["version"], "first");
+    assert_eq!(fixture.launch(&["demo"])["version"], "first");
 
     let rebuilt = fixture.runtime(&["update"]);
     assert_eq!(rebuilt["outcome"], "activated");
@@ -688,7 +685,7 @@ fn a_generation_from_an_older_preparation_is_prepared_again_for_the_same_source(
             .to_string_lossy()
             .starts_with("demo.")
     }));
-    assert_eq!(fixture.launch(&["parent"])["version"], "first");
+    assert_eq!(fixture.launch(&["demo"])["version"], "first");
     assert_eq!(fixture.runtime(&["update"])["outcome"], "unchanged");
 }
 
@@ -697,12 +694,12 @@ fn supervisor_enforces_verifier_success_contract_and_accepts_legacy_pin() {
     let fixture = Fixture::new();
     assert_eq!(fixture.runtime(&["update"])["outcome"], "activated");
     let legacy = fixture.active();
-    let mut holder = HeldProcess::start(&mut fixture.cmd(TL, &["parent", "--hold"]));
+    let mut holder = HeldProcess::start(&mut fixture.cmd(TL, &["demo", "--hold"]));
     holder.line();
     write(
         &fixture.publisher,
         ".agents/ops/runtime/entries.json",
-        r#"{"schema_version":1,"board_migration_protocol":1,"entries":{"parent":{"module":"demo"}}}"#,
+        r#"{"schema_version":1,"board_migration_protocol":1,"entries":{"demo":{"module":"demo"}}}"#,
     );
     write(
         &fixture.publisher,
@@ -791,7 +788,7 @@ fn pin_disable_enable_repair_and_doctor_preserve_active_authority() {
 
     success(fixture.cmd(SUPERVISOR, &["disable"]));
     success(fixture.cmd(SUPERVISOR, &["disable"]));
-    let launch_error = output(fixture.cmd(TL, &["parent"]));
+    let launch_error = output(fixture.cmd(TL, &["demo"]));
     assert_eq!(launch_error.status.code(), Some(78));
     assert_eq!(
         serde_json::from_slice::<Value>(&launch_error.stderr).unwrap()["code"],
@@ -815,7 +812,7 @@ fn pin_disable_enable_repair_and_doctor_preserve_active_authority() {
     assert_eq!(fixture.active(), first);
 
     fs::write(fixture.home.join("index.json"), "corrupt").unwrap();
-    assert_eq!(fixture.launch(&["parent"])["version"], "first");
+    assert_eq!(fixture.launch(&["demo"])["version"], "first");
     assert_eq!(fixture.runtime(&["status"])["active"]["id"], first);
     assert_eq!(
         output(fixture.cmd(SUPERVISOR, &["doctor"])).status.code(),
@@ -828,7 +825,7 @@ fn pin_disable_enable_repair_and_doctor_preserve_active_authority() {
     success(fixture.cmd(SUPERVISOR, &["pin", "--clear"]));
     assert_eq!(fixture.runtime(&["status"])["pin"], Value::Null);
     fixture.runtime(&["update"]);
-    assert_eq!(fixture.launch(&["parent"])["version"], "later");
+    assert_eq!(fixture.launch(&["demo"])["version"], "later");
     let verified = fixture.active();
     fs::remove_file(fixture.home.join("active")).unwrap();
     let missing = output(fixture.cmd(SUPERVISOR, &["update"]));
@@ -862,7 +859,7 @@ fn enable_can_select_a_compatible_generation_when_parked_is_incompatible() {
     assert_eq!(status["parked"], Value::Null);
     assert_eq!(status["pin"], Value::Null);
     assert_eq!(status["disabled"], false);
-    assert_eq!(fixture.launch(&["parent"])["version"], "first");
+    assert_eq!(fixture.launch(&["demo"])["version"], "first");
     assert!(fixture.home.join("index.json").is_file());
     assert!(!fixture.home.join("index.disabled.json").exists());
 }
@@ -1111,7 +1108,7 @@ env = dict(os.environ, TL_RUNTIME_HOME=runtime_home,
            LD_PRELOAD=preload, TEST_LAUNCHER_WAITING=str(base / "child-waiting"),
            TEST_GC_LOCK=os.path.join(runtime_home, "locks/gc.lock"))
 with (base / "child-output").open("w") as out, (base / "child-error").open("w") as err:
-    subprocess.Popen([tl, "--generation", generation, "parent"], env=env,
+    subprocess.Popen([tl, "--generation", generation, "demo"], env=env,
                      stdin=subprocess.DEVNULL, stdout=out, stderr=err,
                      pass_fds=() if guard is None else (int(guard),))
 input()
@@ -1121,7 +1118,7 @@ input()
         &fixture.publisher,
         ".agents/ops/runtime/entries.json",
         r#"{"schema_version":1,"entries":{
-        "parent":{"module":"demo"},"aux-parent":{"module":"aux_parent"}
+        "demo":{"module":"demo"},"aux-parent":{"module":"aux_parent"}
     }}"#,
     );
     commit(&fixture.publisher);
@@ -1216,7 +1213,7 @@ if wrong:
     fd = os.open(wrong, os.O_RDONLY | os.O_DIRECTORY)
     os.set_inheritable(fd, True)
 env = dict(os.environ, TL_RUNTIME_GENERATION_FD=str(fd))
-os.execve(tl, [tl, "--generation", generation, "parent"], env)
+os.execve(tl, [tl, "--generation", generation, "demo"], env)
 "#;
     let run =
         |wrong: &str| output(fixture.cmd(text(&fixture.python), &["-c", helper, TL, &id, wrong]));
@@ -1242,7 +1239,7 @@ fn selection_survives_active_switch_and_gc_between_resolution_and_exec() {
     let fixture = Fixture::new();
     fixture.runtime(&["update"]);
     let old = fixture.active();
-    let mut holder = HeldProcess::start(&mut fixture.cmd(TL, &["parent", "--hold"]));
+    let mut holder = HeldProcess::start(&mut fixture.cmd(TL, &["demo", "--hold"]));
     holder.line();
     for name in ["second", "third"] {
         fixture.publish(name, 0);
@@ -1264,7 +1261,7 @@ fn selection_survives_active_switch_and_gc_between_resolution_and_exec() {
         command.arg(&table);
         command
     });
-    let mut launcher = HeldProcess::start(&mut fixture.cmd(TL, &["parent", "--hold", "--private"]));
+    let mut launcher = HeldProcess::start(&mut fixture.cmd(TL, &["demo", "--hold", "--private"]));
     let mut writer = until(|| {
         match OpenOptions::new()
             .write(true)
@@ -1313,14 +1310,14 @@ fn selection_survives_active_switch_and_gc_between_resolution_and_exec() {
     assert!(gc["removed"].as_array().unwrap().contains(&json!(old)));
     assert_launch_failure(
         &output({
-            let mut detached = fixture.cmd(TL, &["--generation", &old, "parent"]);
+            let mut detached = fixture.cmd(TL, &["--generation", &old, "demo"]);
             detached.env_remove("TL_RUNTIME_GENERATION_FD");
             detached
         }),
         "active_generation_invalid",
     );
     assert_eq!(
-        fixture.launch(&["parent"])["env"]["TL_RUNTIME_GENERATION"],
+        fixture.launch(&["demo"])["env"]["TL_RUNTIME_GENERATION"],
         new
     );
 }
@@ -1346,7 +1343,7 @@ fn parallel_launchers_see_complete_generations_during_repeated_update_and_gc() {
                 );
                 barrier.wait();
                 for _ in 0..8 {
-                    let mut command = fixture.cmd(TL, &["parent", "parallel"]);
+                    let mut command = fixture.cmd(TL, &["demo", "parallel"]);
                     command.current_dir(&worktree);
                     let result = parse(&success(command));
                     let id = result["env"]["TL_RUNTIME_GENERATION"].as_str().unwrap();
@@ -1371,5 +1368,5 @@ fn parallel_launchers_see_complete_generations_during_repeated_update_and_gc() {
             fixture.runtime(&["gc"]);
         }
     });
-    assert_eq!(fixture.launch(&["parent"])["version"], "D");
+    assert_eq!(fixture.launch(&["demo"])["version"], "D");
 }

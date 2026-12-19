@@ -53,8 +53,8 @@ main() {
   # and wants/ aliases. Refuse before installing or reloading anything.
   # Keep the destination and source checks on the same retirement list.
   local -A retired_units=(
-    [tennis-lab-cross-review.service]=.agents/ops/review/README.md
-    [tennis-lab-cross-review.timer]=.agents/ops/review/README.md
+    [tennis-lab-cross-review.service]=.agents/ops/ops_control/README.md
+    [tennis-lab-cross-review.timer]=.agents/ops/ops_control/README.md
     [tennis-lab-weekly-report.service]=.agents/ops/ops_control/README.md
     [tennis-lab-weekly-report.timer]=.agents/ops/ops_control/README.md
     [tennis-lab-ops-report.service]=.agents/ops/ops_control/README.md
@@ -68,8 +68,11 @@ main() {
     [tennis-lab-dispatch-judgement.service]=.agents/ops/ops_control/README.md
     [tennis-lab-dispatch-judgement.timer]=.agents/ops/ops_control/README.md
     [tennis-lab-dispatch-supervisor.service]=.agents/ops/ops_control/README.md
+    [tennis-lab-board-web.service]=.agents/ops/ops_control/README.md
     [tennis-lab-improvement-expire.service]=.agents/ops/ops_control/README.md
     [tennis-lab-improvement-expire.timer]=.agents/ops/ops_control/README.md
+    [tennis-lab-parent-publications.service]=.agents/ops/ops_control/README.md
+    [tennis-lab-parent-publications.timer]=.agents/ops/ops_control/README.md
     [tennis-lab-parent-feedback.service]=.agents/ops/ops_control/README.md
     [tennis-lab-parent-feedback.timer]=.agents/ops/ops_control/README.md
   )

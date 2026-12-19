@@ -60,7 +60,7 @@ df -B1 / /mnt/d
 
 ## Ubuntuの再起動をまたいで自動処理を止める
 
-新規の投入を止め、稼働中のCI・学習・dispatcher・agentのjobを終了まで待つ。
+新規の投入を止め、稼働中のCI・学習・agentのjobを終了まで待つ。
 Windowsのタスクスケジューラで `TennisLab-WSL-GitHub-Runner` の有効化状態と実行状態を控え、あれば無効化して終了する。
 Docker Desktopを閉じ、Ubuntuを起動し得るWindows側の他の処理も止める。
 [Windowsのkeepalive登録スクリプト](../../../scripts/github_actions/register_wsl_keepalive.ps1)
@@ -73,7 +73,6 @@ runner_service="$(sudo cat /opt/actions-runner/.service)" || exit 1
 [[ "$runner_service" =~ ^actions\.runner\.[A-Za-z0-9_.@-]+\.service$ ]] || exit 1
 system_units=(tennis-lab-training-queue.service "$runner_service")
 user_units=(
-    tennis-lab-board-web.service
     tennis-lab-d-capacity.service
     tennis-lab-{storage-tier,cleanup,git-sync,worktree-cleanup}.{timer,service}
 )
@@ -86,13 +85,13 @@ systemctl --user list-units --all 'tennis-lab-*.service' 'tennis-lab-*.timer'
 runnerのunit名はinstallerが参照するファイルから取得する。watchdogは #2372 のuser service。
 storage-tierは `Persistent=true` によりtimerの起動時に未実施分を実行できるため、timerとserviceの両方を対象にする。
 検証で使うE:のマウントとCIの読取り専用マウントには `tennis-data-mount.service` と `tennis-lab-actions-assets.service` を使う。
-[CI installer](../../../scripts/github_actions/install_self_hosted_runner.sh) · [運用対象の定義](../ops_control/targets.py) · [boardのunit](../board/systemd/tennis-lab-board-web.service) · [watchdogのunit](https://github.com/Motoki0705/tennis-lab/blob/7fce1cbce63a262d3c1746a8a3d1b72917e18698/.agents/ops/d_capacity/systemd/tennis-lab-d-capacity.service) · [storage-tier timer](systemd/tennis-lab-storage-tier.timer) · [timerの仕様](https://www.freedesktop.org/software/systemd/man/255/systemd.timer.html#Persistent=)
+[CI installer](../../../scripts/github_actions/install_self_hosted_runner.sh) · [運用対象の定義](../ops_control/targets.py) · [watchdogのunit](https://github.com/Motoki0705/tennis-lab/blob/7fce1cbce63a262d3c1746a8a3d1b72917e18698/.agents/ops/d_capacity/systemd/tennis-lab-d-capacity.service) · [storage-tier timer](systemd/tennis-lab-storage-tier.timer) · [timerの仕様](https://www.freedesktop.org/software/systemd/man/255/systemd.timer.html#Persistent=)
 
 ローカルqueueは、メインcheckoutで元の `TRAINING_QUEUE_DIR` を使って `status` の出力を控える。
 一時user serviceで動かしている場合は、一覧から `ExecStart` に `training_queue.sh serve` を含む実際のunitを特定する。
 元の起動方法・引数を記録してから、同じqueueディレクトリに対して `stop` を実行し、実行中のjobとworkerの終了を確認する。
-一時worker監視やほかの定期起動も、稼働中であれば終了または一時停止する。
-[ローカルqueueの操作](../../skills/training-queue/SKILL.md#subcommands) · [worker監視のunit名](../parent/worker_monitor.py)
+ローカルジョブやほかの定期起動も、稼働中であれば終了または一時停止する。
+[ローカルqueueの操作](../../skills/training-queue/SKILL.md#subcommands)
 
 次の各ディレクトリに `zz-tennis-lab-vhdx-maintenance.conf` を新規作成し、pathを控える。必要ならディレクトリも作る。
 userの設定先は実行ユーザーの `${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user`。
@@ -272,6 +271,6 @@ D:上での検証を終えたら、復元後も含め、記録した保守用dro
 
 保守前にactiveだったsystem unitはsudo付きの `systemctl start <unit>`、user unitは `systemctl --user start <unit>` で再開する。
 watchdogが稼働していた場合は最初に起動し、`/run/tennis-lab-d-capacity/status.json` に新しい測定結果があることを
-CIの受付前に確認する。CI queueの後にrunnerを再開する。ローカルqueueと一時worker監視は記録した起動方法で再開し、
+CIの受付前に確認する。CI queueの後にrunnerを再開する。ローカルqueueとローカルジョブは記録した起動方法で再開し、
 最後にWindowsのタスクスケジューラを元の状態へ戻す。稼働状態を保守前の記録と照合する。
 `Persistent=true` のtimerはこの時点で未実行分を起動することがある。

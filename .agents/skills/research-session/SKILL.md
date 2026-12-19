@@ -1,14 +1,13 @@
 ---
 name: research-session
-description: 人間が起動した研究issueを担当する。評価と予算を合意し、新規は lead-session、進行中の親は従来の手順で仮説検証を反復する。研究記録、独立した外部知識の取り込み、成果の検証と終了・再開に使う。
+description: 人間が起動した研究issueを担当する。評価と予算を合意し、lead-session で仮説検証を反復する。研究記録、独立した外部知識の取り込み、成果の検証と終了・再開に使う。
 ---
 
 # 研究セッション
 
 人間が [研究issue](../../../.github/ISSUE_TEMPLATE/04_research_theme.md) で対象を指定する。
-新規は [lead-session](../lead-session/SKILL.md) で担当し、実験IDで仕事を分ける。
-既に [parent-session](../parent-session/SKILL.md) で進めている研究は、研究ループの子・記録PR・実行中のジョブを維持したまま最後まで旧方式で進める。
-どちらも担当者が固定条件の合意を確認し、その範囲で仮説と実験順を決める。
+共通の `lead guide` に従って担当し、実験IDで仕事を分ける。
+リードが固定条件の合意を確認し、その範囲で仮説と実験順を決める。
 
 | 場面 | 参照先 |
 |---|---|

@@ -119,6 +119,10 @@ ERRORは修正必須。WARNは追加したrunのissue未記録だけで、任意
 
 run bundleの`repro.sh`は、checkoutするcommitで追跡されたファイル、bundleに保存したファイル（`$SCRIPT_DIR/...`）、
 保存した`uncommitted.patch`が追加するファイルだけをscriptとして参照する（`*.py`/`*.sh`/`*.yaml`、`-m` module、`PYTHONPATH`）。
+旧親CLIの計測 #2931 は `REV` との差分、#2933 は `candidate` と HEAD の一致を実行前に確認する。
+この5件は [検査器の MEASURED_SOURCES](../../.agents/skills/knowledge-control/scripts/kg_repro_paths.py) で
+保存場所・`repro.sh` のSHA-256・参照先が一致する6参照だけを測定commitと照合する。
+本文を変更した場合や別のrunでは通常どおり、明示的なcheckout先、指定がなければ現在のHEADで照合する。
 検査器が認識する外部CLI moduleは、そのcheckout commitの`uv.lock`に固定されている場合に限り利用できる。
 CLIへ渡すtest等のscript参照は、引き続き上記の保存先で検証する。
 `/tmp`や`outputs/`のscript、repo外でbuildした拡張は、bundleへ保存するかrepro.sh内でbuildする。

@@ -238,7 +238,7 @@ pub fn write_source(root: &Path, label: &str, verify_code: u8) {
     write(
         root,
         ENTRIES,
-        r#"{"schema_version":1,"entries":{"parent":{"module":"demo"}}}"#,
+        r#"{"schema_version":1,"entries":{"demo":{"module":"demo"}}}"#,
     );
     write(
         root,

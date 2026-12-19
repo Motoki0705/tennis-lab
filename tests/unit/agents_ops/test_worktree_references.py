@@ -231,10 +231,15 @@ def test_managed_records_make_opaque_pids_related(
             "pid=11\nstart_time=20\njob=job.job\n"
         )
         names.add("job.job")
-    monkeypatch.setattr(
-        stopper.store, "read_data", lambda: {"parents": {"o/r#1": parent}}
-    )
+    monkeypatch.setattr(lifecycle, "legacy_records", lambda root: [("o/r#1", parent)])
     monkeypatch.setattr(stopper, "queue_jobs", lambda root: (queue, names))
+    if record == "dispatcher":
+        with pytest.raises(
+            importlib.import_module("worktree_cleanup.lifecycle").CleanupError,
+            match="unfinished job from a previous generation",
+        ):
+            stopper.managed_processes(files.root, files.view, runs=runs)
+        return
     known, pids, inspections = stopper.managed_processes(
         files.root, files.view, runs=runs
     )
@@ -313,7 +318,7 @@ def test_stat_permission_failure_stays_visible_without_a_fabricated_identity(
 
 
 @pytest.mark.parametrize("name", ["codex", "claude", "python"])
-def test_only_native_agents_supply_session_ownership_from_their_environment(
+def test_native_agent_detection_never_reads_session_environment(
     files: ProcFiles, monkeypatch: pytest.MonkeyPatch, name: str
 ) -> None:
     ident = files.view[11]["identity"]
@@ -323,7 +328,7 @@ def test_only_native_agents_supply_session_ownership_from_their_environment(
         if path == Path("/proc/11/cmdline"):
             return name.encode() + b"\0tool.py\0"
         if path == Path("/proc/11/environ"):
-            return b"CODEX_THREAD_ID=session\0CLAUDE_CODE_SESSION_ID=other\0"
+            pytest.fail("session metadata is private")
         return original(path)
 
     monkeypatch.setattr(Path, "read_bytes", read)
@@ -332,10 +337,7 @@ def test_only_native_agents_supply_session_ownership_from_their_environment(
     if name == "python":
         assert result is None, "a tool must not claim its parent's inherited session"
     else:
-        assert result == {
-            "identity": ident,
-            "sessions": ["codex:session", "claude:other"],
-        }
+        assert result == {"identity": ident}
 
 
 @pytest.mark.parametrize("ended", ["exited", "Z", "X"])
@@ -363,3 +365,82 @@ def test_reference_observed_before_parent_exit_keeps_the_snapshot_child_edge(
     assert len(reads) == 2
     assert {row["identity"]["pid"] for row in result["references"]} == {11}
     assert {row["pid"] for row in result["related"]} == {11, 12}
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "completed",
+        "failed",
+        "running",
+        "unconfirmed",
+        "runner",
+        "agent",
+        "group",
+        "unknown",
+    ],
+)
+@pytest.mark.parametrize(
+    "location",
+    [
+        "logs/example",
+        "parent-sessions/worker-runs/delegation/turn",
+        "parent-sessions/reviews/old/agent-runtime",
+    ],
+)
+def test_legacy_log_is_never_sent_to_research_runner(
+    files: ProcFiles, monkeypatch: pytest.MonkeyPatch, case: str, location: str
+) -> None:
+    records = importlib.import_module("worktree_cleanup.run_records")
+    processes = records.processes
+    files.add(12, 11, "30")
+    source = files.root.parent / "state"
+    directory = source / location
+    directory.mkdir(parents=True)
+    path = directory / "result.json"
+    record: dict[str, Any] = {
+        "schema_version": 1,
+        "run_id": "12345678-1234-4123-8432-123456789abc",
+        "run_dir": str(directory),
+        "result": "running" if case == "running" else "completed",
+        "cleanup_complete": case not in ("running", "unconfirmed"),
+        "runner": files.view[11]["identity"],
+        "agent_spawned": True,
+        "process": files.view[12]["identity"],
+        "contract": {
+            "cwd": str(files.root),
+            "settings": {
+                "profile": "unknown" if case == "unknown" else None,
+                "agent": "codex",
+                "role": "implementation",
+            },
+        },
+    }
+    if directory.name == "agent-runtime" and case != "unknown":
+        del record["agent_spawned"]
+        record["contract"]["settings"].update(profile="review", role="review")
+    if case == "failed":
+        record.update(result="failed", agent_spawned=False, process=None)
+    path.write_text(json.dumps(record))
+    saved = path.read_bytes()
+    monkeypatch.setattr(processes, "run_directories", lambda root: set())
+    monkeypatch.setattr(
+        processes,
+        "process_identity",
+        lambda pid: (
+            files.view[pid]["identity"]
+            if (case, pid) in {("runner", 11), ("agent", 12)}
+            else None
+        ),
+    )
+    monkeypatch.setattr(
+        records,
+        "_live_group_members",
+        lambda pid: [13] if case == "group" else [],
+    )
+    finder = records.RunRecords(source)
+    selected, _, errors = finder.select(files.root)
+    assert selected == []
+    assert bool(errors) is (case not in ("completed", "failed"))
+    assert finder.select(files.root.with_name("other")) == ([], [], [])
+    assert path.read_bytes() == saved

@@ -78,11 +78,11 @@ LOCAL_RULES = {
         ),
         (".github/workflows/**", "scripts/ci_metrics/**"),
     ),
-    "progression-state-compatibility": Rule(
+    "runtime-verification": Rule(
         (
-            "tests/e2e/agents_ops/test_runtime_generation.py::test_saved_target_stages_remain_readable",
+            "tests/e2e/agents_ops/test_runtime_generation.py::test_verifier_exit_contract",
         ),
-        (".agents/ops/review/progression.py", ".agents/ops/runtime/state_contract.py"),
+        (".agents/ops/runtime/verify.py", ".agents/ops/runtime/entries.json"),
     ),
 }
 

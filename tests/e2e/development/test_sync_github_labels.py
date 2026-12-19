@@ -19,6 +19,7 @@ from scripts import sync_github_labels as sync
 ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = ROOT / "scripts/sync_github_labels.py"
 REPO = "fixture/labels"
+HISTORICAL = {"parent-evidence", "parent-feedback", "issue:proposal", "issue:child"}
 DELETED = {
     "duplicate",
     "good first issue",
@@ -33,7 +34,7 @@ BUG = sync.LabelSpec("bug", "D73A4A", "bug description", "work-type")
 CI = sync.LabelSpec("ci", "5319E7", "CI description", "area")
 
 
-def test_repository_manifest_is_valid_and_keeps_existing_names() -> None:
+def test_repository_manifest_lists_the_managed_labels() -> None:
     specs = sync.load_manifest()
     names = {spec.name for spec in specs}
     assert len(specs) == len(names)
@@ -52,8 +53,7 @@ def test_repository_manifest_is_valid_and_keeps_existing_names() -> None:
         "followup",
         "ai-proposed",
         "ops-report",
-        "parent-evidence",
-        "parent-feedback",
+        *HISTORICAL,
         "agent:claude",
         "agent:codex",
         "agent:agy",
@@ -73,9 +73,7 @@ def test_repository_manifest_is_valid_and_keeps_existing_names() -> None:
         "module: synthetic-data",
         "module: tennis-scene",
         "issue:parent",
-        "issue:child",
         "issue:standalone",
-        "issue:proposal",
         "supplement:done",
         "supplement:failed",
         "supplement:skipped",
@@ -189,6 +187,15 @@ def test_plan_detects_color_changes_and_prunes_only_unmanaged_names() -> None:
         sync.Action("delete", "wontfix"),
     ]
     assert unmanaged == []
+
+
+def test_repository_prune_preserves_labels_on_historical_issues() -> None:
+    # The existing GitHub labels must be independent of the current manifest.
+    existing = [
+        sync.RepoLabel(name, "000000", "") for name in [*sorted(HISTORICAL), "ready"]
+    ]
+    actions, _ = sync.plan(sync.load_manifest(), existing, prune=True)
+    assert {a.name for a in actions if a.kind == "delete"} == {"ready"}
 
 
 def test_plan_compares_color_case_insensitively_and_is_idempotent() -> None:
@@ -358,7 +365,7 @@ def sync_routes() -> dict[str, Any]:
         row["color"] = row["color"].lower()
         if spec.name == "issue:parent":
             row["color"] = "0e8a16"
-        elif spec.name == "issue:child":
+        elif spec.name == "issue:standalone":
             row["color"] = "bfd4f2"
         elif spec.name == "ai-proposed":
             row["description"] = "old origin description"
@@ -402,7 +409,7 @@ def test_sync_cli_apply_passes_manifest_styles_and_repo_to_gh(
         "sync", "--repo", REPO, "--apply", *(["--prune"] if prune else [])
     )
     assert result.returncode == 0, result.stderr
-    for name in ("followup", "issue:parent", "issue:child", "ai-proposed"):
+    for name in ("followup", "issue:parent", "issue:standalone", "ai-proposed"):
         spec = next(s for s in sync.load_manifest() if s.name == name)
         verb = "create" if name == "followup" else "edit"
         assert [

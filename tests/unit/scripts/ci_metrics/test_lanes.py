@@ -22,10 +22,10 @@ ROOT = Path(__file__).resolve().parents[4]
 DEPENDENCY_CHANGES = {
     "javascript": ("src/tennis_scene/human_annotation/web/static/app.js",),
     "ops-scenarios": (
-        ".agents/ops/lib/agent_exec.sh",
-        ".agents/ops/review/merge_gate.py",
-        ".agents/skills/parent-session/SKILL.md",
-        "tests/e2e/agents_ops/board_browser.cjs",
+        ".agents/ops/lib/research_run.sh",
+        ".agents/ops/cleanup/cleanup.py",
+        ".agents/skills/research-session/SKILL.md",
+        "tests/e2e/agents_ops/test_cleanup.py",
     ),
     "agents-documentation": (
         "AGENTS.md",
@@ -211,18 +211,6 @@ def test_main_push_requests_each_registered_suite_without_changes(
     assert partition_nodeids(nodes, plan) == (nodes, {})
 
 
-def test_browser_workflow_is_deferred_when_its_runtime_is_not_prepared(
-    repository_lanes: tuple[dict[str, Any], list[str]],
-) -> None:
-    node = "tests/e2e/agents_ops/test_board_web.py::test_browser_human_conversation_workflow"
-    plan = _plan(
-        repository_lanes,
-        path="tests/integration/tasks/person_tracking/test_recalibration_resume.py",
-    )
-    assert not {"javascript", "ops-scenarios"}.intersection(plan["requested_suites"])
-    assert partition_nodeids([node], plan) == ([], {node: "ops-scenarios"})
-
-
 def test_registry_keeps_merge_queue_and_unregistered_tests_always_requested(
     repository_lanes: tuple[dict[str, Any], list[str]],
 ) -> None:
@@ -236,8 +224,8 @@ def test_registry_keeps_merge_queue_and_unregistered_tests_always_requested(
         f.startswith("tests/unit/") or "test_knowledge" in f for f in registered
     )
     protected = {
-        "tests/e2e/agents_ops/test_merge_gate.py",
-        "tests/e2e/agents_ops/test_review_policy.py",
+        "tests/unit/agents_ops/test_worktree_references.py",
+        "tests/e2e/agents_ops/test_worktree_cleanup.py",
         "tests/e2e/skills/test_training_queue.py",
         "tests/integration/github/test_local_gpu_actions.py",
         "tests/integration/tasks/test_court_keypoint_contract_smoke.py",
