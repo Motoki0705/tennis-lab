@@ -3,9 +3,15 @@ hierarchy:
   - name: "issue:parent"
     color: "F97316"
     description: "背景補足の対象となるIssue（.agents/ops/issues/README.md）"
+  - name: "issue:child"
+    color: "FED7AA"
+    description: "移行前の子Issueの記録用"
   - name: "issue:standalone"
     color: "7DD3FC"
     description: "個別の作業Issue（.agents/ops/issues/README.md）"
+  - name: "issue:proposal"
+    color: "C4B5FD"
+    description: "移行前の改善提案の記録用。作業対象から除外"
 
 work-type:
   - name: bug
@@ -97,6 +103,13 @@ area:
     description: ""
 
 status:
+  # 過去の合意確認ではラベルで証拠用Issueを検索する。同期時も定義を残す。
+  - name: parent-evidence
+    color: "EDEDED"
+    description: "移行前の合意や実行の証拠を保管するIssue。作業対象から除外"
+  - name: parent-feedback
+    color: "EDEDED"
+    description: "移行前の運用上の観測・改善点を保管するIssue。作業対象から除外"
   - name: "supplement:done"
     color: "0E8A16"
     description: "Issue本文の補足追加が完了"

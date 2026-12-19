@@ -705,6 +705,24 @@ def test_corrupt_canonical_runner_is_classified_by_independent_contract(
     assert not calls.exists()
 
 
+@pytest.mark.parametrize("status", ["active", "handoff_pending"])
+def test_legacy_task_keeps_only_its_worker_checkout(lab: Lab, status: str) -> None:
+    worker, other = lab.add("worker"), lab.add("worker-other")
+    (worker / "tracked").write_text("uncommitted")
+    row = parent_row()
+    row["status"] = status
+    row["tasks"] = {"2": {}, "3": {"delegated": True, "worktree": str(worker)}}
+    index = save_registry(lab, row)
+    before = index.read_bytes()
+    lab.now += LIFETIME
+    code, report = lab.cleaner().run(cleanup=True)
+    results = {r["path"]: r for r in report["results"]}
+    assert code == 1 and "worker checkout" in results[str(worker)]["error"]
+    assert (worker / "tracked").read_text() == "uncommitted"
+    assert results[str(other)]["deleted"] and not other.exists()
+    assert index.read_bytes() == before
+
+
 def test_unfinished_reservation_only_blocks_its_worktree(lab: Lab) -> None:
     damaged, healthy = lab.add("damaged"), lab.add("healthy")
     row = parent_row()
@@ -739,6 +757,7 @@ def test_dry_run_reports_related_corruption_without_stopping_or_repairing(
     assert code == 1 and report["results"] == [] and path.exists()
     assert registry.read_bytes() == original
     assert "related runner record" in report["stop_preflight"][0]["errors"][0]
+    assert "worker checkout" in report["stop_preflight"][0]["errors"][0]
     assert "duplicate keys" in report["errors"][0]
 
 

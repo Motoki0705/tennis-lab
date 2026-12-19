@@ -94,7 +94,11 @@ class Stopper:
         view = processes.snapshot()
         scoped = processes.scoped_processes(physical, view)
         scoped.extend(agent["identity"] for agent in processes.agents(physical))
-        known, pids, owners = self.managed_processes(root, view, runs=runs)
+        try:
+            known, pids, owners = self.managed_processes(root, view, runs=runs)
+        except CleanupError as exc:
+            # Keep independent runner diagnostics even when an assignment blocks expiry.
+            raise CleanupError("; ".join([*errors, str(exc)])) from exc
         known.extend([*self.known_processes(root), *self.known_processes(physical)])
         # A fresh scan also reports entries whose stat was inaccessible in the
         # planning snapshot. Retain all earlier observations across that scan.
@@ -256,7 +260,7 @@ class Stopper:
 
         for key, row in legacy_records(self.root):
             active = row.get("status") in {"active", "handoff_pending"}
-            if active and old_worker_uses(self.root, key, root):
+            if active and old_worker_uses(self.root, key, root, row):
                 raise CleanupError("worker checkout from a previous generation")
             owner = row.get("owner_runtime") or {}
             if (

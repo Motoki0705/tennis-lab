@@ -19,6 +19,7 @@ from scripts import sync_github_labels as sync
 ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = ROOT / "scripts/sync_github_labels.py"
 REPO = "fixture/labels"
+HISTORICAL = {"parent-evidence", "parent-feedback", "issue:proposal", "issue:child"}
 DELETED = {
     "duplicate",
     "good first issue",
@@ -52,6 +53,7 @@ def test_repository_manifest_lists_the_managed_labels() -> None:
         "followup",
         "ai-proposed",
         "ops-report",
+        *HISTORICAL,
         "agent:claude",
         "agent:codex",
         "agent:agy",
@@ -86,6 +88,7 @@ def test_repository_manifest_lists_the_managed_labels() -> None:
     }
     for name, color in (
         ("issue:parent", "F97316"),
+        ("issue:child", "FED7AA"),
         ("issue:standalone", "7DD3FC"),
     ):
         assert next(s.color for s in specs if s.name == name) == color
@@ -184,6 +187,15 @@ def test_plan_detects_color_changes_and_prunes_only_unmanaged_names() -> None:
         sync.Action("delete", "wontfix"),
     ]
     assert unmanaged == []
+
+
+def test_repository_prune_preserves_labels_on_historical_issues() -> None:
+    # The existing GitHub labels must be independent of the current manifest.
+    existing = [
+        sync.RepoLabel(name, "000000", "") for name in [*sorted(HISTORICAL), "ready"]
+    ]
+    actions, _ = sync.plan(sync.load_manifest(), existing, prune=True)
+    assert {a.name for a in actions if a.kind == "delete"} == {"ready"}
 
 
 def test_plan_compares_color_case_insensitively_and_is_idempotent() -> None:

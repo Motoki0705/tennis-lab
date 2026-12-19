@@ -64,8 +64,23 @@ def legacy_records(root: Path) -> Iterator[tuple[str, dict[str, Any]]]:
         yield key, row
 
 
-def old_worker_uses(root: Path, key: str, path: Path) -> bool:
+def old_worker_uses(root: Path, key: str, path: Path, row: dict[str, Any]) -> bool:
     """A pinned assignment can have a separate checkout even between runs."""
+
+    def uses(worktree: object) -> bool:
+        if not isinstance(worktree, str) or not Path(worktree).is_absolute():
+            raise CleanupError("invalid legacy worker checkout")
+        return Path(worktree).is_relative_to(path)
+
+    tasks = row.get("tasks", {})
+    if not isinstance(tasks, dict):
+        raise CleanupError("invalid legacy tasks")
+    for task in tasks.values():
+        if not isinstance(task, dict):
+            raise CleanupError("invalid legacy task")
+        if task.get("worktree") is not None and uses(task["worktree"]):
+            return True
+
     repo, _, issue = key.partition("#")
     if not issue.isdecimal():
         raise CleanupError("invalid legacy issue key")
@@ -76,9 +91,6 @@ def old_worker_uses(root: Path, key: str, path: Path) -> bool:
         if project.name.casefold() != repo.casefold().replace("/", "__"):
             continue
         for file in (project / f"issue-{issue}/workers").glob("*/worker.json"):
-            worktree = read_json(file).get("worktree")
-            if not isinstance(worktree, str) or not Path(worktree).is_absolute():
-                raise CleanupError("invalid legacy worker checkout")
-            if Path(worktree).is_relative_to(path):
+            if uses(read_json(file).get("worktree")):
                 return True
     return False
