@@ -911,6 +911,12 @@ def _numbered_point(
             else "serve_number_or_result_unknown",
         )
     sample = replace(sample, number_basis=basis, attempts=support, route=route)
+    if any(view.reviewed_play is not None for view in point.local):
+        sample = sample.with_estimates(*(
+            item for shot in point.shots for view in shot.views
+            if view.attempt is not None and view.attempt["id"] in support
+            for item in (*view.number_estimates, *view.immediate_estimates)
+        ))
     refs = tuple(
         ref for attempt in attempts
         if (not reference_below_high or attempt["id"] in support)
@@ -955,6 +961,38 @@ def _last_contact(point: CanonicalPoint) -> Contact | None:
         shot for shot in reversed(point.shots)
         if shot.exclusion is None and shot.eligibility_reason is None
     ), None)
+
+
+def _estimated_loss_player(
+    point: CanonicalPoint, winner: Side,
+) -> tuple[str | None, tuple[EstimatedInput, ...]]:
+    """Never charge the winner or search back past the actual final hitter."""
+    last = _last_contact(point)
+    if last is None or last.team != other_side(winner) or last.player is None:
+        return None, ()
+    failure_inputs: tuple[EstimatedInput, ...] = ()
+    if point.selected is not None:
+        rule = "last_contact_hitter"
+    else:
+        cause = only_known(view.cause for view in point.local)
+        if not any(
+            view.reviewed_play is not None and view.reviewed_play.deciding_id in (None, last.id)
+            for view in point.local
+        ):
+            return None, ()
+        if cause == "other":
+            # Other endings include partner infractions. Require a failed shot.
+            if last.immediate != "other":
+                return None, ()
+            failure_inputs = last.immediate_estimates
+        elif cause not in SHOT_ERRORS:
+            return None, ()
+        rule = "last_losing_side_contact_hitter"
+    return last.player, (
+        *last.estimates, *last.attribution_inputs("team"), *last.attribution_inputs("player"), *failure_inputs,
+        *(item for view in point.local for item in view.play_inputs.get("terminal_cause", ())),
+        EstimatedInput("ball_events", last.id, "loss_player", "loss_player_unresolved", rule, last.player),
+    )
 
 
 def _point_identity(sample: Sample, subject: Subject, point: CanonicalPoint, metric_id: str) -> Sample:
@@ -1044,13 +1082,8 @@ def _point_result(
         if point.winner is None:
             return _unknown(event_id, "winner_unknown")
         player = _loss_player(point, point.winner)
-        if player is None and point.selected is not None and (last := _last_contact(point)) is not None:
-            player = last.player
-            if player is not None:
-                loss_inputs = (*last.estimates, *last.attribution_inputs("player"), EstimatedInput(
-                    "ball_events", last.id, "loss_player", "loss_player_unresolved",
-                    "last_contact_hitter", player,
-                ))
+        if player is None and best_estimate:
+            player, loss_inputs = _estimated_loss_player(point, point.winner)
         if player is None:
             return _unknown(event_id, "loss_player_unresolved")
         if player != subject.id:
@@ -1217,6 +1250,8 @@ def _serve_analysis_sample(
             return _excluded(attempt_id, "outside_serve_condition").with_estimates(*inputs)
     if serve.shot is not None:
         inputs.extend(serve.shot.immediate_estimates)
+        if metric_id == SERVE_COURSE_SHARE:
+            inputs.extend(item for view in serve.shot.views for item in view.bounce_estimates)
     if subject.kind == "player":
         if serve.point is not None:
             inputs.extend(serve.point.identity_inputs("server_estimates"))
@@ -2645,7 +2680,8 @@ def aggregate_cells(
 
 def _trace_sequence(sample: Sample, point: CanonicalPoint, metric: str) -> Sample:
     evidence = point.sequence_point_ids
-    if point.selected is not None:
+    reviewed = any(view.reviewed_play is not None for view in point.local)
+    if point.selected is not None or reviewed:
         play = [metric]
         if metric == "point.terminal_cause_count" and sample.reason != "point_won":
             play.append("terminal_cause")
@@ -2659,6 +2695,8 @@ def _trace_sequence(sample: Sample, point: CanonicalPoint, metric: str) -> Sampl
             play.extend(("double_fault", "unreturned"))
         elif metric.startswith("rally."):
             play.append("double_fault")
+        if reviewed and "double_fault" in play:
+            play.append("terminal_cause")
         if sample.reason not in ("other_point_role", "other_player"):
             sample = sample.with_estimates(*(
                 item for view in point.local for name in play for item in view.play_inputs.get(name, ())

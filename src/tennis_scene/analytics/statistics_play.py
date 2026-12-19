@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
+from itertools import pairwise
 
 from src.tennis_scene.analytics.geometry import (
     analysis_xyz,
@@ -34,6 +35,7 @@ from src.tennis_scene.analytics.statistics_outcomes import (
     ShotFacts,
     opposite_sides,
 )
+from src.tennis_scene.analytics.statistics_serves import legal_serve_gt_ref
 
 
 def _reply_call(shot: ShotFacts) -> EstimatedInput:
@@ -150,12 +152,14 @@ def _adopted_bounce(
     return None
 
 
-def _serve(
-    shot: ShotFacts, following: ShotFacts | None, ordinal: int, geometry: PlayGeometry,
-    point: PointFacts, events: Sequence[Row], profiles: dict[int, CourtNetProfile],
-) -> ShotFacts:
+def _number_serve(shot: ShotFacts, serves: list[ShotFacts], point: PointFacts) -> ShotFacts:
+    review = point.reviewed_play
+    ordinal = len(serves) + 1
+    previous = serves[-1] if serves else None
     attempt = shot.attempt
-    if (attempt is None or attempt["serve_number"] is None) and ordinal <= 2:
+    if (attempt is None or attempt["serve_number"] is None) and ordinal <= 2 and (
+        review is None or review.allows_number(shot, ordinal, previous)
+    ):
         number = EstimatedInput(
             "serve_attempts" if attempt is not None else "ball_events",
             attempt["id"] if attempt is not None else shot.id, "serve_number", "serve_number_unknown",
@@ -163,14 +167,35 @@ def _serve(
         )
         if attempt is not None:
             attempt = {**attempt, "serve_number": ordinal}
-        shot = replace(shot, attempt=attempt, number_estimates=(number,))
-    if shot.immediate is not None:
+        prior = (
+            (*contact_estimates(previous.event), *previous.immediate_estimates)
+            if review is not None and previous is not None else ()
+        )
+        omitted = review.numbering_support(shot) if review is not None else ()
+        shot = replace(shot, attempt=attempt, number_estimates=(number, *prior, *omitted))
+    return shot
+
+
+def _serve(
+    shot: ShotFacts, following: ShotFacts | None, serves: list[ShotFacts], geometry: PlayGeometry,
+    point: PointFacts, events: Sequence[Row], profiles: dict[int, CourtNetProfile],
+    later_serve: ShotFacts | None,
+) -> ShotFacts:
+    review = point.reviewed_play
+    if review is not None and review.after_decision(shot):
+        return shot
+    shot = _number_serve(shot, serves, point)
+    attempt = shot.attempt
+    if shot.immediate is not None and (review is None or shot.id not in geometry.excluded_bounces):
         return shot
     call = geometry.line(shot)
     evidence: tuple[int, ...] = ()
     support = geometry.support(shot, "line")
     rule = "service_box_geometry"
+    adopted = None
     if call is not None:
+        if shot.immediate is not None:
+            return shot
         line = call.result
     else:
         row = geometry.rows.get(shot.id)
@@ -182,7 +207,7 @@ def _serve(
         bounce, sample, line = alternative
         evidence = (bounce["id"],)
         x, y, _ = sample["xyz_m"]
-        shot = replace(shot, adopted_bounce_xy=(x, y))
+        adopted = (x, y)
         support = (
             *geometry.support(shot, "landing"), *geometry.support(shot, "contact_x_side"),
             *inactive_support(point.clip, shot.event["frame"], bounce["frame"]),
@@ -194,7 +219,18 @@ def _serve(
         rule = "first_adopted_bounce_geometry"
     result = "in" if line == "in" else "fault"
     route = ConfirmationRoute.RULE_SERVE
-    if (
+    if review is not None:
+        if not review.allows_serve(shot, result, later_serve is not None):
+            return shot
+        if shot.immediate is not None:
+            if result != shot.immediate:
+                return shot
+            return replace(shot, adopted_bounce_xy=adopted, bounce_estimates=support)
+        if later_serve is not None:
+            rule = "out_call_followed_by_serve"
+            evidence = (*evidence, later_serve.id)
+            support = (*support, *contact_estimates(later_serve.event))
+    elif (
         line in OUT_CAUSES and following is not None and following.role != "serve"
         and opposite_sides(shot, following)
     ):
@@ -221,20 +257,39 @@ def _serve(
         immediate_route=route,
         immediate_source="derived_annotation_score" if route == ConfirmationRoute.ESTIMATED_REPLY else "geometry",
         immediate_estimates=(estimate, *support), evidence_event_ids=evidence,
+        adopted_bounce_xy=adopted,
     )
+
+
+def _role(shot: ShotFacts, previous: ShotFacts | None, point: PointFacts) -> ShotFacts:
+    if shot.role is not None:
+        return shot
+    review = point.reviewed_play
+    if review is not None and (previous is None or review.after_decision(shot)):
+        return shot
+    role = "rally"
+    support = contact_estimates(previous.event) if previous is not None else ()
+    if previous is not None and previous.role == "serve":
+        role = "return"
+        if review is not None:
+            if previous.immediate != "in":
+                return shot
+            support = (*support, *previous.immediate_estimates)
+            shot = replace(shot, role_outcome_gt=legal_serve_gt_ref(previous.attempt))
+    return replace(shot, role=role, role_estimates=(*support, EstimatedInput(
+        "ball_events", shot.id, "role", "shot_role_unknown", "point_contact_order", role,
+    )))
 
 
 def _nonserve(
     shot: ShotFacts, previous: ShotFacts | None, following: ShotFacts | None, geometry: PlayGeometry,
+    point: PointFacts, deciding_active: bool,
 ) -> ShotFacts:
-    if shot.role is None:
-        role = "return" if previous is not None and previous.role == "serve" else "rally"
-        support = contact_estimates(previous.event) if previous is not None else ()
-        shot = replace(shot, role=role, role_estimates=(*support, EstimatedInput(
-            "ball_events", shot.id, "role", "shot_role_unknown", "point_contact_order", role,
-        )))
+    review = point.reviewed_play
+    shot = _role(shot, previous, point)
     if shot.immediate is not None:
         return shot
+    opponent = False
     if following is not None and following.role != "serve":
         result = "legal"
         rule = "next_annotated_contact"
@@ -243,7 +298,6 @@ def _nonserve(
         opponent = opposite_sides(shot, following)
         if opponent and (shot.event["court_side"] not in (-1, 1) or following.event["court_side"] not in (-1, 1)):
             support = (*support, *shot.attribution.team_estimates, *following.attribution.team_estimates)
-        shot = replace(shot, opponent_reply=opponent)
         evidence: tuple[int, ...] = (following.id,)
     elif (row := geometry.rows.get(shot.id)) is not None and row["landing_missing_reason"] in (
         "net_stopped", "self_court_bounce",
@@ -263,13 +317,44 @@ def _nonserve(
         route = ConfirmationRoute.GEOMETRY_LINE_CALL
         support = geometry.support(shot, "line")
         evidence = ()
+    if review is not None:
+        if not review.allows_result(shot, result, last=following is None, deciding_active=deciding_active):
+            return shot
+        if following is None:
+            if point.cause != review.gt.label["terminal_cause"]:
+                return shot
+            if cause_inputs := point.play_inputs.get("terminal_cause"):
+                rule = "terminal_result_matches_sequence_cause"
+                support = (*support, *cause_inputs)
+            elif point.outcome_gt is None:
+                return shot
     return replace(
         shot, immediate=result, immediate_route=route, evidence_event_ids=evidence,
+        opponent_reply=opponent and review is None,
         immediate_source="derived_annotation_score" if route == ConfirmationRoute.CONTINUED_PLAY else "geometry",
         immediate_estimates=(*support, EstimatedInput(
             "ball_events", shot.id, "immediate_result", "immediate_result_unknown", rule, result,
         )),
     )
+
+
+def _last_legal_contact(
+    point: PointFacts, shots: list[ShotFacts], inputs: dict[str, tuple[EstimatedInput, ...]],
+) -> PointFacts:
+    """A final error leaves the preceding successful contact unanswered."""
+    if point.winner is None or point.cause is None:
+        return point
+    last = shots[-1]
+    credit = shots[-2] if last.immediate in SHOT_FAILURES and len(shots) >= 2 else last
+    if credit.immediate not in ("in", "legal") or credit.attribution.team != point.winner:
+        return point
+    inputs["unreturned"] = (
+        *contact_estimates(credit.event), *credit.attribution.team_estimates, *credit.immediate_estimates,
+        *contact_estimates(last.event), *last.immediate_estimates,
+        EstimatedInput("points", point.id, "unreturned_shot_id", "unreturned_shot_unknown",
+                       "last_legal_contact", credit.id),
+    )
+    return replace(point, unreturned=True, unreturned_shot_id=credit.id)
 
 
 def estimate_play(
@@ -279,25 +364,52 @@ def estimate_play(
     active = [shot for shot in point.shots if shot.excluded is None and shot.context_hold is None]
     if not active:
         return point
+    review = point.reviewed_play
+    if review is not None and review.serve_ace and any(shot.role != "serve" for shot in active):
+        # A reviewed ace ends at the serve even when no deciding ID was recorded.
+        # Keep the contradictory observations for audit without extending play.
+        return point
+    deciding_active = review is None or review.deciding_id is None or any(
+        shot.id == review.deciding_id for shot in active
+    )
     shots: list[ShotFacts] = []
     serves: list[ShotFacts] = []
-    for index, shot in enumerate(active):
-        following = active[index + 1] if index + 1 < len(active) else None
+    ordered = [shot for shot in point.shots if shot.excluded is None] if review is not None else active
+    # A let consumes no number, but proves an earlier delivery did not start play.
+    deliveries = (s for s in point.shots if s.role == "serve" and s.excluded in (None, "service_let"))
+    later_serves = {first.id: second for first, second in pairwise(deliveries)}
+    for index, shot in enumerate(ordered):
+        # An unresolved serve still prevents a preceding delivery from being in.
+        # It cannot establish a subsequent second attempt or a return.
+        if shot.context_hold is not None:
+            if shot.role == "serve":
+                serves.append(shot)
+            shots.append(shot)
+            continue
+        following = ordered[index + 1] if index + 1 < len(ordered) else None
         if shot.role == "serve":
-            shot = _serve(shot, following, len(serves) + 1, geometry, point, events, profiles)
+            shot = _serve(shot, following, serves, geometry, point, events, profiles, later_serves.get(shot.id))
             serves.append(shot)
         else:
-            shot = _nonserve(shot, shots[-1] if shots else None, following, geometry)
+            shot = _nonserve(shot, shots[-1] if shots else None, following, geometry, point, deciding_active)
         shots.append(shot)
     by_id = {shot.id: shot for shot in shots}
     attempts = {shot.attempt["id"]: shot.attempt for shot in serves if shot.attempt is not None}
-    inputs: dict[str, tuple[EstimatedInput, ...]] = {}
+    inputs = dict(point.play_inputs)
     point = replace(
         point, shots=tuple(by_id.get(shot.id, shot) for shot in point.shots),
         attempts=tuple(attempts.get(row["id"], row) for row in point.attempts), play_inputs=inputs,
     )
     last = shots[-1]
-    if point.unreturned_shot_id is None and point.double_fault is not True:
+    if review is not None:
+        if (
+            len(ordered) != len(active) or not deciding_active or review.after_decision(last)
+            or review.gt.label["terminal_cause"] == "double_fault" or point.double_fault is True
+        ):
+            return point
+        if point.unreturned_shot_id is None:
+            point = _last_legal_contact(point, shots, inputs)
+    elif point.unreturned_shot_id is None and point.double_fault is not True:
         inputs["unreturned"] = (*contact_estimates(last.event), EstimatedInput(
             "points", point.id, "unreturned_shot_id", "unreturned_shot_unknown",
             "last_annotated_contact", last.id,
@@ -306,7 +418,7 @@ def estimate_play(
     if not serves:
         return point
     final = serves[-1]
-    if point.double_fault is None and final.attempt is not None and (
+    if review is None and point.double_fault is None and final.attempt is not None and (
         final.immediate == "in" or (final.immediate == "fault" and final.attempt["serve_number"] == 2)
     ):
         double_fault = final.immediate == "fault"
@@ -324,10 +436,12 @@ def estimate_play(
         )
     legal = [shot for shot in serves if shot.immediate == "in"]
     opening = legal[0] if len(legal) == 1 else final
-    if len(legal) != 1 and opening.attempt is not None:
-        # This estimate selects the return opportunity. It must not overwrite
-        # an unresolved service-box result used by the first-serve metrics.
-        inputs["legal"] = (EstimatedInput(
+    if review is not None and (final.immediate != "in" or len(legal) != 1):
+        return point
+    if opening.attempt is not None and (len(legal) != 1 or (review is not None and opening.immediate_estimates)):
+        # Selecting the return opportunity never supplies a service-box decision.
+        selection = opening.immediate_estimates if review is not None else ()
+        inputs["legal"] = (*selection, EstimatedInput(
             "points", point.id, "legal_serve_attempt_id", "legal_serve_unknown",
             "last_annotated_serve", opening.attempt["id"],
         ),)
@@ -336,7 +450,7 @@ def estimate_play(
     rally = [opening, *(shot for shot in shots[start + 1:] if shot.role != "serve")]
     ids = tuple(shot.id for shot in rally)
     support = (*contact_estimates(opening.event), *opening.immediate_estimates, *inputs.get("legal", ()))
-    if point.ace is None:
+    if review is None and point.ace is None:
         ace = len(rally) == 1
         inputs["ace"] = (
             *support, *(contact_estimates(rally[1].event) if not ace else ()),
@@ -348,7 +462,7 @@ def estimate_play(
             "points", point.id, "rally_contact_ids", "rally_boundaries_or_contacts_unknown",
             "count_annotated_contacts", list(ids),
         ))
-        point = replace(point, rally_contact_ids=ids)
+        point = replace(point, rally_contact_ids=ids, rally_start_gt=legal_serve_gt_ref(opening.attempt))
     return point
 
 
@@ -361,6 +475,29 @@ def finish_rally(point: PointFacts) -> PointFacts:
     opening, last = by_id[ids[0]], by_id[ids[-1]]
     inputs = dict(point.play_inputs)
     support = (*contact_estimates(opening.event), *opening.immediate_estimates, *inputs.get("legal", ()))
+    if point.reviewed_play is not None:
+        review = point.reviewed_play
+        if (
+            opening.immediate != "in" or review.deciding_id not in (None, last.id)
+            or (review.serve_ace and len(ids) > 1)
+            or review.gt.label["terminal_cause"] == "double_fault"
+        ):
+            return point
+        support = (*support, *inputs.get("rally.contact_count", ()))
+        if point.return_in_play is None and len(ids) >= 2:
+            reply = by_id[ids[1]]
+            if reply.role == "return" and reply.immediate in ("legal", *SHOT_FAILURES):
+                returned = reply.immediate == "legal"
+                inputs["return"] = (
+                    *support, *contact_estimates(reply.event), *reply.role_estimates, *reply.immediate_estimates,
+                    EstimatedInput("points", point.id, "return_in_play", "return_result_unknown",
+                                   "terminal_return_result" if len(ids) == 2 else "contact_after_return", returned),
+                )
+                point = replace(point, return_in_play=returned, return_route=ConfirmationRoute.RULE_SERVE,
+                                return_evidence_ids=ids[:3])
+        if any(by_id[key].immediate != "legal" for key in ids[1:-1]):
+            return replace(point, play_inputs=inputs)
+        support = (*support, *(item for key in ids[1:-1] for item in by_id[key].immediate_estimates))
     terminal = last.immediate
     evidence = last.immediate_estimates
     if terminal is None:
@@ -369,7 +506,9 @@ def finish_rally(point: PointFacts) -> PointFacts:
         if any(item.rule == "winner_consistent_local_hypothesis" for item in cause_inputs):
             terminal = "legal" if point.cause == "unreturned" else point.cause
             evidence = cause_inputs
-    if point.return_in_play is None and (len(ids) != 2 or terminal in ("legal", *SHOT_FAILURES)):
+    if point.reviewed_play is None and point.return_in_play is None and (
+        len(ids) != 2 or terminal in ("legal", *SHOT_FAILURES)
+    ):
         returned = len(ids) > 2 or (len(ids) == 2 and terminal == "legal")
         inputs["return"] = (
             *support, *(item for key in ids[1:3] for item in contact_estimates(by_id[key].event)),

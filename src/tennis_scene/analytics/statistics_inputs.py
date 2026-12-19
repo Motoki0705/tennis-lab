@@ -93,12 +93,17 @@ from src.tennis_scene.analytics.statistics_outcomes import (
     bind_point,
     unassigned_shot,
 )
-from src.tennis_scene.analytics.statistics_path import StatisticsPath, point_on_path
+from src.tennis_scene.analytics.statistics_path import (
+    StatisticsPath,
+    point_interval,
+    point_on_path,
+)
 from src.tennis_scene.analytics.statistics_play import (
     PlayGeometry,
     estimate_play,
     finish_rally,
 )
+from src.tennis_scene.analytics.statistics_reviewed import ReviewedPlay
 from src.tennis_scene.analytics.statistics_serves import (
     gt_released_context_hold,
     serve_context_hold,
@@ -929,6 +934,26 @@ def _estimate_annotations(
     return selected, outside
 
 
+def _inactive_serves(
+    events: list[Row], attempts_by_event: dict[int, Row], outside: dict[int, EstimatedInput],
+) -> dict[int, list[tuple[int, EstimatedInput]]]:
+    """Keep the intervals that removed otherwise countable deliveries from point order."""
+    omitted: dict[int, list[tuple[int, EstimatedInput]]] = {}
+    for event in events:
+        key = event["id"]
+        if key not in outside or event["point_id"] is None or event["kind"] != "shot":
+            continue
+        if not (event["in_point"] and event["adopted"] and event["statistical_eligible"]):
+            continue
+        attempt = attempts_by_event.get(key)
+        if attempt is None and event["subtype"] not in SERVE_SUBTYPES:
+            continue
+        if attempt is not None and attempt["result"] == "let":
+            continue
+        omitted.setdefault(event["point_id"], []).append((key, outside[key]))
+    return omitted
+
+
 def statistics_input(
     tables: Tables, *, input_policy: InputPolicy | None = None,
     confirmed_outcomes: frozenset[int] = frozenset(),
@@ -1047,6 +1072,9 @@ def statistics_input(
     sequence_rows = tables.get("match_sequence_points", [])
     sequence_by_point = {row["point_id"]: row for row in sequence_rows if row["point_id"] is not None}
     sequence_by_clip = group_rows(sequence_rows, "clip_id") if reviewed else {}
+    review_frames = {event["id"]: event["frame"] for event in tables["ball_events"]} if reviewed and best_estimate else {}
+    inactive_serves = _inactive_serves(tables["ball_events"], attempts_by_event, outside) if reviewed and outside else {}
+    reviewed_ends: dict[int, int] = {}
     points = group_rows(tables["points"], "clip_id")
     groups: dict[MatchPointId | int, list[PointFacts]] = {}
     placeholders = []
@@ -1068,6 +1096,7 @@ def statistics_input(
             events.get(clip["id"], ()), key=lambda event: (event["frame"], event["id"])
         )
         for point in in_clip:
+            review = None
             if reviewed:
                 point = reviewed_score_row(point, reviewed_by_clip[point["clip_id"]], reviewed_release)
             if reading is not None:
@@ -1075,6 +1104,22 @@ def statistics_input(
                 point = reading.point(point, label_id)
             if path is not None and (selected := path.by_point.get(point["id"])) is not None:
                 point, path_inputs[point["id"]] = point_on_path(point, selected, ordered, reader)
+            if reviewed and best_estimate:
+                binding = point["evidence_json"][SEQUENCE_BINDING]
+                if binding["hold_reason"] is None:
+                    projection_row = sequence_by_point[point["id"]]
+                    if projection_row["id"] != binding["projection_id"]:
+                        raise ValueError("Reviewed binding does not match the sequence projection")
+                    review = ReviewedPlay(
+                        gt_points[point["id"]], projection_row, review_frames,
+                        has_recorded_end=point["end_frame"] is not None,
+                        inactive_serves=tuple(inactive_serves.get(point["id"], ())),
+                    )
+                    point, bounds = point_interval(point, ordered, required_frames=review.cited_frames())
+                    if bounds is not None:
+                        path_inputs[point["id"]] = {"bounds": bounds}
+                    if point["end_frame"] is not None:
+                        reviewed_ends[clip["id"]] = point["end_frame"]
             point_events = events_for_point(ordered, point, len(in_clip))
             bound = bind_point(
                 point,
@@ -1089,6 +1134,7 @@ def statistics_input(
                 best_estimate=best_estimate,
                 sequence=sequence_by_point.get(point["id"]),
                 reviewed_pairs=reviewed_pairs.get(point["id"]),
+                reviewed_play=review,
             )
             if reviewed and (hold := point["evidence_json"][SEQUENCE_BINDING]["hold_reason"]) is not None:
                 bound = replace(bound, cause_unknown_reason=hold)
@@ -1113,6 +1159,8 @@ def statistics_input(
                 support = path_inputs[point["id"]]
                 if support:
                     bound = replace(bound, play_inputs={**bound.play_inputs, "path": tuple(support.values())})
+            elif review is not None:
+                bound = estimate_play(bound, point_events, decisions, profiles)
             linked_ids.update(shot.id for shot in bound.shots)
             key = point["match_point_key"]
             identity = (
@@ -1147,6 +1195,11 @@ def statistics_input(
             (view for group in groups.values() for view in group), path.by_point, decisions,
         )
         groups = {key: [finish_rally(endings[view.id]) for view in group] for key, group in groups.items()}
+    elif reviewed and best_estimate:
+        groups = {
+            key: [finish_rally(view) if view.reviewed_play is not None else view for view in group]
+            for key, group in groups.items()
+        }
     canonical = [
         _canonical(
             local, key if isinstance(key, MatchPointId) else None,
@@ -1155,10 +1208,11 @@ def statistics_input(
         )
         for key, local in groups.items()
     ]
-    if path is not None:
+    if path is not None or path_inputs:
         canonical = [
-            replace(point, selected=path.by_point[point.id], path_inputs=path_inputs[point.id])
-            if point.id is not None and point.id in path.by_point else point
+            replace(point, selected=path.by_point[point.id] if path is not None else None,
+                    path_inputs=path_inputs[point.id])
+            if point.id is not None and point.id in path_inputs else point
             for point in canonical
         ]
     canonical.extend(placeholders)
@@ -1189,10 +1243,13 @@ def statistics_input(
     for event in event_rows:
         if event["kind"] == "shot" and event["id"] not in linked_ids:
             shot = unassigned_shot(event, reader.shot(event))
+            end = reviewed_ends.get(event["clip_id"])
+            outside_review = end is not None and event["frame"] > end and event["adopted"] is False
+            selected_clip = event["clip_id"] in selected_clips or outside_review
             if event["point_id"] is not None:
                 shot = replace(shot, excluded="outside_point_bounds")
             elif (event["clip_id"], event["source_event_id"]) in sequence_candidates and (
-                event["clip_id"] not in selected_clips or event["adopted"]
+                not selected_clip or event["adopted"]
             ):
                 shot = replace(shot, excluded=None, context_hold="point_correspondence_unresolved")
             contact = _contact(
@@ -1211,7 +1268,7 @@ def statistics_input(
             contacts.append(contact)
             # Keep excluded annotations in the contact audit. They cannot form
             # an additional point alongside the selected scoring path.
-            if event["clip_id"] not in selected_clips or contact.exclusion is None:
+            if not selected_clip or contact.exclusion is None:
                 orphans.setdefault(event["clip_id"], []).append(contact)
             else:
                 outside_by_clip.setdefault(event["clip_id"], []).append(contact.id)
@@ -1223,7 +1280,7 @@ def statistics_input(
         }
         canonical = [
             replace(point, path_inputs={**point.path_inputs, "outside_shots": excluded[point.clip_id]})
-            if point.selected is not None and point.clip_id in excluded else point
+            if point.clip_id in excluded and (point.selected is not None or point.clip_id in reviewed_ends) else point
             for point in canonical
         ]
     orphan_groups = tuple(

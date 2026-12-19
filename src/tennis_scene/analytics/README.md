@@ -281,9 +281,9 @@ to distinct files. The default reading is strict. A train-derived fact policy an
 `input_policy.best_estimate=true` in the generation fingerprint and in every snapshot's
 filters. Use `snapshot_policy(filters).estimation_mode` to read the selection, including
 older strict snapshots. The JSON report also names `estimation_mode`. Both generations
-remain available to `metrics evidence`. For an older statistics version such as
-v19, regenerate strict statistics and use the new v20 IDs for evidence and the
-existing Web reader. Republish the Web summary after regeneration.
+remain available to `metrics evidence`. For older statistics through v20, regenerate
+the required readings and use the new v21 IDs for evidence and the Web reader.
+Republish the Web summary after regeneration.
 
 The best-estimate rules apply when binding statistics. The published annotations and
 the evidence rows stay intact.
@@ -362,6 +362,48 @@ retains its estimated source. Overlapping views keep the original contact measur
 even if another view supplies the landing. A conflict retains the estimates used
 by the competing views. The saved S4 decisions and strict criteria stay intact.
 
+**Reviewed sequence.** In `reviewed_sequence` the ledger supplies the winner
+and score. [Review constraints](statistics_reviewed.py) use the original label
+even when its source or confidence prevents admission. Only a point with a
+successful sequence binding can use the following estimates.
+
+- Fill missing bounds at the first and last eligible, adopted in-point events.
+  Leave them open if the interval would omit the label's deciding contact,
+  terminal event or terminal frame. Keep excluded shots after the end in the
+  contact audit without creating another point. An estimated end cannot
+  establish full contact coverage for the ace-rate denominator.
+- Number serves in contact order, skipping lets. A first attempt needs more
+  than half a second of lead-in. A second needs a preceding fault. Respect
+  any GT number. Use the service-box call or the first adopted bounce after
+  an excluded one. A later serve (including a let) or a double-fault label
+  rules out an in call. Do not estimate a serve after the deciding contact.
+  A number inferred after omitting an inactive serve cites its interval.
+  Preserve a human `unknown` and reject results contrary to any GT attempt.
+  A known result must agree before using the adopted bounce for course.
+- Use contact order for roles through the deciding contact. A serve ace
+  precludes an estimated reply even without a deciding contact ID.
+  A return requires an in serve. A following contact supports continuation.
+  A net stop, own-court bounce or opponent-half call can establish a result consistent with the
+  ending. An inactive deciding contact or undetermined label blocks these
+  shot decisions. For an unadmitted ending the final result requires agreement
+  between S4, the original label and the confirmed sequence cause.
+- A confirmed sequence cause can fill an AI draft. For a low-confidence human
+  review it must also agree with the review. Apply this after checking admitted
+  labels and retain all binding conflicts. Credit the last legal contact only
+  to the winning team. A missing individual loss on an error requires the
+  final eligible hitter to belong to the losing team. An `other` ending
+  also requires evidence of a failed shot by that player.
+- Start the rally at the last legal serve and use resolved outcomes for
+  returns and completed shots. Estimated return roles and rally counts cite
+  the GT that supplied the legal serve. Receiver assignments that depend on
+  an estimated in call carry its evidence. The annotated path's ace,
+  double-fault and ending estimates do not run here.
+
+Both readings compare sequence fault causes in the [stored GT vocabulary](outcome_gt/vocabulary.py).
+The serve overlay preserves the original observation for inspection.
+
+**Annotated sequence.**
+
 For `annotated_sequence`, [path selection](statistics_path.py) uses a single
 complete path with the fewest rejected observations. At each step, ties on
 that support use the lowest option index, then the before state, after state
@@ -384,7 +426,8 @@ rate. Only the four named net and out subtypes have separate rates.
 Rally counts include the terminal error contact and completed shots exclude it.
 The return and completed-shot counts use the last shot's result or a supported
 terminal hypothesis. Without either, the affected counts stay unresolved.
-Unresolved shot credit and player loss use the last annotated contact.
+Unresolved shot credit uses the last annotated contact. Assign an unresolved
+player loss to that hitter only when the hitter belongs to the losing team.
 
 Serve attempts use their order, skipping lets. Service-box geometry supplies
 missing results. When the opponent returns a serve that geometry calls out,
@@ -833,7 +876,7 @@ Predicted shot counts and subtype shares use [`PREDICTED_CONTACT_POLICIES`](stat
 
 Alembic revision `0005` adds `estimate_kind`, `lower_bound` and `upper_bound`. A scalar has kind `exact` for resolved evidence or `reference` when derived from predicted contacts, IDs or geometric line candidates. A biased rate with independent numerator `n`, independent denominator `d` and `m` outcome-dependent exclusions has kind `bounds` and a NULL `value`. Its endpoints are `n/(d+m)` and `(n+m)/(d+m)`. Only those excluded units enter the interval. Unknown coverage and other excluded units retain their own counts. A cell without a scalar or a range has kind `unavailable`. The `status` field describes independent observation coverage. The report gives a separate count for each estimate kind.
 
-Statistics generation `analytics_statistics.v20` saves `ledger_practical.v2` under `filters.confirmation_evidence.practical_estimate`. Pass the train-derived policy with `metrics generate --fact-policy <path>`. The default calculation uses confirmed ledger observations. [Best estimates](#best-estimates-and-hold-counts) have a separate generation. With a policy, the practical reading admits confirmed observations, `relax`, `estimate` and predictions from groups without independent train comparisons. Rejected predictions and holds without a prediction stay unresolved. The generation includes the exact policy SHA-256. It saves that digest with the cells and stores the policy document once in the same generation. Tennis Web validates the document and uses its reading for both shot and serve rows.
+Statistics generation `analytics_statistics.v21` saves `ledger_practical.v2` under `filters.confirmation_evidence.practical_estimate`. Pass the train-derived policy with `metrics generate --fact-policy <path>`. The default calculation uses confirmed ledger observations. [Best estimates](#best-estimates-and-hold-counts) have a separate generation. With a policy, the practical reading admits confirmed observations, `relax`, `estimate` and predictions from groups without independent train comparisons. Rejected predictions and holds without a prediction stay unresolved. The generation includes the exact policy SHA-256. It saves that digest with the cells and stores the policy document once in the same generation. Tennis Web validates the document and uses its reading for both shot and serve rows.
 
 For sequence statistics, audit the same `--statistics-mode` as `metrics generate --mode`. A policy from the annotation-only sequence has a different scope from the reviewed sequence, even when both share one ingest. Regenerate a historical statistics generation to trace it with `metrics evidence`. The saved cells remain in scoped exports.
 

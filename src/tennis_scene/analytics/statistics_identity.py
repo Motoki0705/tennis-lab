@@ -230,7 +230,9 @@ class EstimatedAttributionReader(AttributionReader):
             return point
         delivery = next((shot for shot in serves if shot.immediate == "in"), serves[0])
         actor, event = delivery.attribution, delivery.event
-        support = (*actor.player_estimates, *contact_estimates(event))
+        # Choosing a later contact over the opening one depends on its in call.
+        selection = delivery.immediate_estimates if point.reviewed_play is not None and delivery is not serves[0] else ()
+        support = (*actor.player_estimates, *contact_estimates(event), *selection)
         # Non-sequence binding can already have obtained the server from a
         # newly attributed shot. The inferred identity still needs its source.
         inferred = (
@@ -250,7 +252,7 @@ class EstimatedAttributionReader(AttributionReader):
             )
             if receiver is not None:
                 point = replace(point, receiver_player=receiver, receiver_estimates=(
-                    *point.server_estimates, *contact_estimates(event),
+                    *point.server_estimates, *contact_estimates(event), *selection,
                     EstimatedInput("points", point.id, "receiver_player", "designated_receiver_unknown",
                                    "diagonal_to_server", receiver),
                 ))

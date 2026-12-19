@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 from src.tennis_scene.analytics.facts.sequence_path import SelectedPoint
@@ -77,6 +78,29 @@ def path_estimate(edge: Row, name: str, reason: str) -> EstimatedInput:
     )
 
 
+def point_interval(
+    point: Row, events: list[Row], *, required_frames: Iterable[int | None] = (),
+) -> tuple[Row, EstimatedInput | None]:
+    """Fill open ends from ordered annotations without cutting off a cited frame."""
+    start, end = point["start_frame"], point["end_frame"]
+    if start is not None and end is not None:
+        return point, None
+    frames = [
+        event["frame"] for event in events if event["point_id"] == point["id"]
+        and event["in_point"] and event["adopted"] and event["statistical_eligible"]
+    ]
+    if not frames:
+        return point, None
+    start = start if start is not None else frames[0]
+    end = end if end is not None else frames[-1]
+    if start > end or any(frame is None or not start <= frame <= end for frame in required_frames):
+        return point, None
+    return {**point, "start_frame": start, "end_frame": end}, EstimatedInput(
+        "points", point["id"], "contact_bounds", "point_contact_bounds_unconfirmed",
+        "annotated_point_interval", [start, end],
+    )
+
+
 def point_on_path(
     point: Row, selected: SelectedPoint, events: list[Row], reader: AttributionReader,
 ) -> tuple[Row, dict[str, EstimatedInput]]:
@@ -97,11 +121,10 @@ def point_on_path(
         estimates[name] = path_estimate(edge, name, reason)
         if name == "terminal_cause":
             row["terminal_cause_source"] = MATCH_SEQUENCE_SOURCE
-    annotated = [
-        event for event in events if event["point_id"] == point["id"]
+    first = next((
+        event for event in events if event["kind"] == "shot" and event["point_id"] == point["id"]
         and event["in_point"] and event["adopted"] and event["statistical_eligible"]
-    ]
-    first = next((event for event in annotated if event["kind"] == "shot"), None)
+    ), None)
     if row["server_team"] is None and first is not None:
         server = reader.shot(first).team
         if server is None and first["court_side"] in (-1, 1) and first["court_side"] == edge["facts"].get("server_side"):
@@ -115,13 +138,7 @@ def point_on_path(
         row["ledger_score_admitted"] = all(
             row[field] is not None for field in ("score_before_json", "score_after_json", "winner_team")
         )
-    if annotated and (row["start_frame"] is None or row["end_frame"] is None):
-        start = row["start_frame"] if row["start_frame"] is not None else annotated[0]["frame"]
-        end = row["end_frame"] if row["end_frame"] is not None else annotated[-1]["frame"]
-        if start <= end:
-            row.update(start_frame=start, end_frame=end)
-            estimates["bounds"] = EstimatedInput(
-                "points", point["id"], "contact_bounds", "point_contact_bounds_unconfirmed",
-                "annotated_point_interval", [start, end],
-            )
+    row, bounds = point_interval(row, events)
+    if bounds is not None:
+        estimates["bounds"] = bounds
     return row, estimates

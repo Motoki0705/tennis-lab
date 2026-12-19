@@ -36,6 +36,7 @@ from src.tennis_scene.analytics.statistics_outcome_gt import (
     PointOutcomeGt,
     attempt_gt_ref,
 )
+from src.tennis_scene.analytics.statistics_reviewed import ReviewedPlay
 from src.tennis_scene.analytics.statistics_serves import (
     legal_serve_gt_ref,
     serve_context_hold,
@@ -66,6 +67,7 @@ class ShotFacts:
     immediate_estimates: tuple[EstimatedInput, ...] = ()
     number_estimates: tuple[EstimatedInput, ...] = ()
     adopted_bounce_xy: tuple[float, float] | None = None
+    bounce_estimates: tuple[EstimatedInput, ...] = ()
     opponent_reply: bool = False
 
     @property
@@ -120,6 +122,7 @@ class PointFacts:
     ace_estimates: tuple[EstimatedInput, ...] = ()
     estimated_legal_serve: int | None = None
     play_inputs: dict[str, tuple[EstimatedInput, ...]] = field(default_factory=dict)
+    reviewed_play: ReviewedPlay | None = None
     pair_estimates: tuple[EstimatedInput, ...] = ()
     team_estimates: tuple[EstimatedInput, ...] = ()
     server_estimates: tuple[EstimatedInput, ...] = ()
@@ -630,6 +633,8 @@ def _service_routes(
     ace: bool | None,
     return_result: bool | None,
     return_evidence: tuple[int, ...],
+    *,
+    has_recorded_end: bool,
 ) -> tuple[ConfirmationRoute | None, ConfirmationRoute | None]:
     if cause_route == ConfirmationRoute.RULE_TERMINAL:
         # One two-sided classification of the point ending decides both.
@@ -662,7 +667,7 @@ def _service_routes(
     )
     if ace is None:
         return None, return_route
-    if (ace or returned is not None) and _covered_service_point(
+    if has_recorded_end and (ace or returned is not None) and _covered_service_point(
         point, clip, events, legal_shot
     ):
         return ConfirmationRoute.COVERED_SERVICE_POINT, return_route
@@ -688,6 +693,7 @@ def bind_point(
     best_estimate: bool = False,
     sequence: Row | None = None,
     reviewed_pairs: Mapping[str, tuple[Side, int]] | None = None,
+    reviewed_play: ReviewedPlay | None = None,
 ) -> PointFacts:
     confirmed = confirmed_outcome or point["score_status"] == "confirmed"
     reviewed = SEQUENCE_BINDING in point.get("evidence_json", {})
@@ -764,6 +770,12 @@ def bind_point(
     cause, cause_source, cause_unknown_reason = _gt_cause(
         cause, cause_source, outcome_gt if confirmed else None, diagnostics
     )
+    play_inputs: dict[str, tuple[EstimatedInput, ...]] = {}
+    if reviewed_play is not None and cause is None and not reviewed_df:
+        estimate = reviewed_play.estimate_cause(cause_unknown_reason)
+        if estimate is not None:
+            cause, cause_source, cause_unknown_reason = estimate.value, MATCH_SEQUENCE_SOURCE, None
+            play_inputs["terminal_cause"] = (estimate,)
     if sequence_facts is not None and cause is None:
         cause_unknown_reason = sequence_facts["terminal_cause"]["hold_reason"]
     if reviewed_df and cause != "double_fault":
@@ -800,7 +812,13 @@ def bind_point(
             # evidence route so the rate policy can exclude dependent calls.
             double_fault_route = serve_outcome_route(legal)
 
-    if sequence_facts is None:
+    terminal_reason: str | None
+    if "terminal_cause" in play_inputs:
+        # A projected cause does not identify the shot. Require the independent
+        # landing/stop and the original label before assigning its result.
+        terminal_id, end, terminal_reason = None, point["end_frame"], "terminal_contact_unresolved"
+        point_server, point_winner = server, winner
+    elif sequence_facts is None:
         terminal_id, end, terminal_reason = _terminal_contact(
             point, clip, shots, events, cause, server, winner, legal_shot,
             outcome_gt if cause_source == OUTCOME_GT_CAUSE_SOURCE else None,
@@ -878,9 +896,8 @@ def bind_point(
         # serve is an ace. A named serve that S2 contradicts stays unknown.
         deciding = point["evidence_json"].get("deciding_contact_ball_event_id")
         if cause != "unreturned" or (
-            (sequence_facts is None or terminal_id is not None) and not any(
-                shot.id == deciding and shot.role == "serve" for shot in shots
-            )
+            reviewed_play is None and (sequence_facts is None or terminal_id is not None)
+            and not any(shot.id == deciding and shot.role == "serve" for shot in shots)
         ):
             ace = False
     ace_route, return_route = _service_routes(
@@ -894,6 +911,7 @@ def bind_point(
         ace,
         return_result,
         return_evidence,
+        has_recorded_end=reviewed_play is None or reviewed_play.has_recorded_end,
     )
     gt_ace = (
         outcome_gt.ace
@@ -977,6 +995,8 @@ def bind_point(
         pairs=pair_teams,
         pair_assignment_ids=pair_ids,
         confirmed_outcome=confirmed,
+        reviewed_play=reviewed_play,
+        play_inputs=play_inputs,
         contact_coverage_reason=coverage,
         coverage_estimates=coverage_estimates,
         rally_estimates=inactive_support(clip, _bounds(legal_shot.event)[0], end)
