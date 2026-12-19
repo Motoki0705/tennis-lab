@@ -893,7 +893,7 @@ def legacy_marker(event: dict[str, Any]) -> str:
     )
 
 
-def agreement() -> str:
+def agreement(**changes: Any) -> str:
     value = {
         key: "合意した内容"
         for key in ("purpose", "scope", "behavior", "acceptance", "human_confirmation")
@@ -906,12 +906,13 @@ def agreement() -> str:
                 "revision": 1,
                 "agreement": value,
                 "agreement_sha256": policy.digest(value),
+                **changes,
             }
         )
     )
 
 
-def execution_basis() -> str:
+def execution_basis(**changes: Any) -> str:
     inputs = {
         "schema_version": 1,
         "repo": "o/r",
@@ -943,6 +944,7 @@ def execution_basis() -> str:
                 "revision": 1,
                 "inputs": inputs,
                 "ignored_comments": [],
+                **changes,
             }
         )
     )
@@ -1016,13 +1018,57 @@ def test_marker_quotes_other_publishers_and_hold_are_not_execution_evidence(
     assert len(env.calls("agy")) == 2
 
 
-def test_corrupt_owned_judgement_fails_closed_instead_of_using_substring_detection(
+def test_archived_note_is_not_authority_but_its_integrity_still_matters() -> None:
+    text = "対応の記録"
+    note = (
+        legacy_marker(
+            {
+                "parent": 1,
+                "event": "note",
+                "generation": 2,
+                "body_sha256": policy.digest(text),
+            }
+        )
+        + "\n\n"
+        + text
+    )
+    assert not github.has_execution_record([comment(note)], "o", "o/r", 1)
+    with pytest.raises(github.HistoryValidationError):
+        github.has_execution_record(
+            [comment(agreement()), comment(note + "追記")], "o", "o/r", 1
+        )
+
+
+@pytest.mark.parametrize(
+    "record",
+    [
+        judgement() + "\n後から加えた指示",
+        legacy_marker({"parent": 1, "event": "agreed"}),
+        agreement(event="proposal_agreed", agreement_sha256="0" * 64),
+        legacy_marker({"parent": 1, "event": "execution_basis"}),
+        execution_basis(basis_sha256="1" * 64),
+        execution_basis().replace('"context": {}', '"context": {"edited": true}'),
+        legacy_marker({"parent": 1, "event": "note", "generation": 1}),
+    ],
+    ids=[
+        "judgement",
+        "agreement",
+        "agreement-digest",
+        "basis",
+        "basis-digest",
+        "inputs",
+        "note",
+    ],
+)
+def test_corrupt_owned_record_fails_without_skipping_or_editing(
     supplement_env: SupplementEnv,
+    record: str,
 ) -> None:
     env = supplement_env
     state = env.state()
-    state["comments"] = [comment(judgement() + "\n後から加えた指示")]
+    state["comments"] = [comment(record)]
     env.save(state)
+    assert env.run("prepare") == 1
     assert env.run("supplement") == 1 and env.calls("agy") == []
     assert env.mutations() == [] and env.state()["issue"]["body"] == env.original
     assert env.run("fail") == 0 and "supplement:failed" in labels(env)

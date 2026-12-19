@@ -68,6 +68,7 @@ main() {
     [tennis-lab-dispatch-judgement.service]=.agents/ops/ops_control/README.md
     [tennis-lab-dispatch-judgement.timer]=.agents/ops/ops_control/README.md
     [tennis-lab-dispatch-supervisor.service]=.agents/ops/ops_control/README.md
+    [tennis-lab-board-web.service]=.agents/ops/ops_control/README.md
     [tennis-lab-improvement-expire.service]=.agents/ops/ops_control/README.md
     [tennis-lab-improvement-expire.timer]=.agents/ops/ops_control/README.md
     [tennis-lab-parent-publications.service]=.agents/ops/ops_control/README.md

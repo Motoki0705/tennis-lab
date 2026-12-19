@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Mapping
 from typing import Any
 
 from lib.json_values import digest, nonempty, number, object_value
 
 PREFIX = "<!-- issue-start-judgement:v1 "
+SESSION_PREFIX = "<!-- parent-session:v1 "
+REQUIREMENTS = {"purpose", "scope", "behavior", "acceptance"}
 DETAIL_KEYS = {
     "disposition",
     "rationale",
@@ -30,6 +33,128 @@ def read_json(text: str) -> Any:
     return json.loads(
         text, object_pairs_hook=unique_object, parse_constant=reject_constant
     )
+
+
+def _validate_comments(value: Any, *, ignored: bool = False) -> None:
+    if not isinstance(value, list):
+        raise ValueError("missing comment records")
+    text = "reason" if ignored else "login"
+    ids = []
+    for item in value:
+        if set(object_value(item)) != {"id", text, "sha256"}:
+            raise ValueError("invalid comment record")
+        ids.append(number(item["id"]))
+        nonempty(item[text], text)
+        if not re.fullmatch(r"[0-9a-f]{64}", item["sha256"]):
+            raise ValueError("invalid comment digest")
+    if len(set(ids)) != len(ids) or (not ignored and ids != sorted(ids)):
+        raise ValueError("duplicate or unordered comment records")
+
+
+def _validate_basis(event: dict[str, Any], repo: str, issue: int) -> None:
+    required = {
+        "parent",
+        "event",
+        "basis",
+        "basis_sha256",
+        "generation",
+        "revision",
+        "inputs",
+        "ignored_comments",
+    }
+    if not required <= event.keys() or event.keys() - required - {
+        "body",
+        "improvement_approval",
+        "acceptance_snapshot",
+    }:
+        raise ValueError("malformed execution record")
+    number(event["generation"])
+    number(event["revision"])
+    basis = object_value(event["basis"])
+    inputs = object_value(event["inputs"])
+    if (
+        set(basis)
+        != REQUIREMENTS
+        | {
+            "schema_version",
+            "kind",
+            "rationale",
+            "sources",
+            "input_sha256",
+            "policy_version",
+        }
+        or number(basis["schema_version"]) != 1
+        or basis["kind"] != "autonomous_decision"
+        or basis["policy_version"] != "autonomous-start/v1"
+        or event["basis_sha256"] != digest(basis)
+    ):
+        raise ValueError("invalid execution basis or digest")
+    for key in REQUIREMENTS | {"rationale"}:
+        nonempty(basis[key], key)
+    sources = basis["sources"]
+    if (
+        not isinstance(sources, list)
+        or not sources
+        or len(set(sources)) != len(sources)
+    ):
+        raise ValueError("missing or duplicate execution sources")
+    for source in sources:
+        nonempty(source, "source")
+    if (
+        set(inputs)
+        != {"schema_version", "repo", "parent_issue", "issue", "comments", "context"}
+        or number(inputs["schema_version"]) != 1
+        or inputs["repo"] != repo.casefold()
+        or number(inputs["parent_issue"]) != issue
+        or basis["input_sha256"] != digest(inputs)
+    ):
+        raise ValueError("invalid execution inputs or digest")
+    object_value(inputs["issue"])
+    object_value(inputs["context"])
+    _validate_comments(inputs["comments"])
+    _validate_comments(event["ignored_comments"], ignored=True)
+
+
+def session_record(body: str, repo: str, issue: int) -> bool:
+    """Validate the archived v1 marker before deciding whether it blocks edits."""
+    first, _, rest = body.partition("\n")
+    first = first.rstrip("\r")
+    if not first.startswith(SESSION_PREFIX) or not first.endswith(" -->"):
+        raise ValueError("unknown session marker")
+    event = object_value(read_json(first[len(SESSION_PREFIX) : -4]))
+    if number(event["parent"]) != issue:
+        raise ValueError("mismatched issue")
+    kind = nonempty(event["event"], "event")
+    if "comment_inputs" in event or kind == "agreement_comments":
+        _validate_comments(event["comment_inputs"])
+    if kind in {"agreed", "proposal_agreed"}:
+        agreement = object_value(event["agreement"])
+        if set(agreement) != REQUIREMENTS | {"human_confirmation"}:
+            raise ValueError("incomplete agreement")
+        for key, value in agreement.items():
+            nonempty(value, key)
+        if event["agreement_sha256"] != digest(agreement):
+            raise ValueError("invalid agreement digest")
+        if "requirements_sha256" in event and not re.fullmatch(
+            r"[0-9a-f]{64}", event["requirements_sha256"]
+        ):
+            raise ValueError("invalid requirements digest")
+        return True
+    if kind == "execution_basis":
+        _validate_basis(event, repo, issue)
+        return True
+    if kind == "note":
+        number(event["generation"])
+        text = nonempty(rest, "note")
+        if (
+            set(event) != {"parent", "event", "generation", "body_sha256"}
+            or not rest.startswith("\n")
+            or len(text) > 60_000
+            or re.search(r"<!--|-->|parent-(?:session|review):", text, re.IGNORECASE)
+            or event["body_sha256"] != digest(text)
+        ):
+            raise ValueError("invalid note or digest")
+    return False
 
 
 def comment_body(

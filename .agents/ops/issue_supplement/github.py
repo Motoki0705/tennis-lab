@@ -11,7 +11,7 @@ from issues.github import GitHub as IssueClient
 from lib.json_values import nonempty, object_value
 from lib.json_values import number as issue_number
 
-from .archive import PREFIX, owned_comment, read_json
+from .archive import PREFIX, owned_comment, read_json, session_record
 
 
 class HistoryValidationError(ValueError):
@@ -41,21 +41,18 @@ query($owner: String!, $name: String!, $number: Int!, $after: String) {
 def has_execution_record(
     comments: list[dict[str, Any]], publisher: str, repo: str, number: int
 ) -> bool:
+    # A valid earlier decision must not mask a later corrupt owner record.
+    recorded = False
     try:
         for comment in comments:
             if object_value(comment["user"])["login"] != publisher:
                 continue
             body = comment["body"]
             first = body.partition("\n")[0].rstrip("\r")
-            marker = "<!-- parent-session:v1 "
-            if first.startswith("<!-- parent-session:"):
-                if not first.startswith(marker) or not first.endswith(" -->"):
-                    raise ValueError("unknown record")
-                entry = object_value(read_json(first[len(marker) : -4]))
-                if issue_number(entry["parent"]) != number:
-                    raise ValueError("mismatched issue")
-                if entry["event"] in {"agreed", "proposal_agreed", "execution_basis"}:
-                    return True
+            if first.startswith("<!-- parent-session:") and session_record(
+                body, repo, number
+            ):
+                recorded = True
             if first.startswith("<!-- issue-start-judgement:"):
                 if not owned_comment(comment, publisher, repo, number):
                     raise ValueError("invalid judgement")
@@ -63,10 +60,10 @@ def has_execution_record(
                     read_json(first[len(PREFIX) : -4])["detail"]["disposition"]
                     == "startable"
                 ):
-                    return True
+                    recorded = True
     except (ValueError, KeyError, TypeError, AttributeError) as exc:
         raise HistoryValidationError("invalid execution record") from exc
-    return False
+    return recorded
 
 
 def actor_login(value: Any) -> str:

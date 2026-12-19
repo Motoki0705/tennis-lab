@@ -124,6 +124,40 @@ def test_corpus_profile_grants_only_staged_reads(tmp_path: Path) -> None:
     assert "--strict-config" in args and "--ignore-user-config" in args
 
 
+@pytest.mark.parametrize("option", ["--run-dir", "--log-dir", "--out"])
+def test_research_refuses_publishable_outputs_before_launch(
+    tmp_path: Path, option: str
+) -> None:
+    repo = tmp_path / "repo"
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    link = tmp_path / "linked"
+    link.symlink_to(repo, target_is_directory=True)
+    target = link / "experiments/E001/run"
+    result = _agent_args(tmp_path, "--profile", "event_vlm", option, str(target))
+    assert result.returncode == 2 and "Git" in result.stderr
+    assert not (repo / "experiments").exists()
+    assert not (tmp_path / "args.txt").exists()
+
+
+def test_research_ignored_directory_stays_private_on_git_add(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    (repo / ".gitignore").write_text("outputs/\n")
+    run = repo / "outputs/clips/attempt-0001"
+    result = _agent_args(tmp_path, "--profile", "event_vlm", "--run-dir", str(run))
+    assert result.returncode == 0, result.stderr
+    assert (run / "events.jsonl").stat().st_size > 0
+    subprocess.run(["git", "add", "-A"], cwd=repo, check=True)
+    assert subprocess.check_output(["git", "ls-files"], cwd=repo) == b".gitignore\n"
+    # An ignored path can still have previously indexed files.
+    tracked = repo / "outputs/answer.md"
+    tracked.write_text("existing")
+    subprocess.run(["git", "add", "-f", "outputs/answer.md"], cwd=repo, check=True)
+    result = _agent_args(tmp_path, "--profile", "event_vlm", "--out", str(tracked))
+    assert result.returncode == 2 and "Git" in result.stderr
+    assert tracked.read_text() == "existing"
+
+
 def test_research_knowledge_confines_claude_to_its_input(tmp_path: Path) -> None:
     result = _agent_args(tmp_path, "--profile", "research_knowledge")
 
@@ -376,6 +410,7 @@ RETIRED_UNITS = [
         for kind in ("service", "timer")
     ],
     ("tennis-lab-dispatch-supervisor.service", ".agents/ops/ops_control/README.md"),
+    ("tennis-lab-board-web.service", ".agents/ops/ops_control/README.md"),
 ]
 
 
@@ -387,7 +422,9 @@ def test_installer_refuses_retired_units_before_side_effects(
 ) -> None:
     directory = tmp_path / "config/systemd/user"
     if where == "wants":
-        directory /= "timers.target.wants"
+        directory /= (
+            "timers.target.wants" if name.endswith(".timer") else "default.target.wants"
+        )
     directory.mkdir(parents=True)
     old = directory / name
     if where == "direct":

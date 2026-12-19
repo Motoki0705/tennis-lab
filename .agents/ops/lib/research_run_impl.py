@@ -123,6 +123,38 @@ def branch_at(cwd: Path) -> str | None:
     return proc.stdout.strip() if proc.returncode == 0 else "(detached)"
 
 
+def require_private_output(path: Path, *, directory: bool) -> None:
+    """A new run may use an ignored data tree, never a path collected by git add."""
+    # --out replaces the last path component, including an existing symlink.
+    target = path.parent.resolve() / path.name
+    for root in target.parents:
+        marker = root / ".git"
+        if not (marker.exists() or marker.is_symlink()):
+            continue
+        name = str(target.relative_to(root)) + ("/" if directory else "")
+        env = git_environment()
+        ignored = subprocess.run(
+            ["git", "check-ignore", "--quiet", "--no-index", "--", name],
+            cwd=root,
+            env=env,
+            capture_output=True,
+            check=False,
+        )
+        # Ignoring a directory does not untrack an existing or deleted index entry.
+        tracked = subprocess.run(
+            ["git", "--literal-pathspecs", "ls-files", "--", name],
+            cwd=root,
+            env=env,
+            capture_output=True,
+            check=False,
+        )
+        if ignored.returncode or tracked.returncode or tracked.stdout:
+            raise ValueError(
+                "Keep research logs and answers outside Git or in an ignored, untracked path"
+            )
+        return
+
+
 def parser() -> argparse.ArgumentParser:
     result = argparse.ArgumentParser(description=__doc__)
     result.add_argument(
@@ -335,6 +367,9 @@ def _run(args: argparse.Namespace, signals: ExitStack) -> dict[str, Any]:
     )
     run_dir = (args.run_dir or log_dir / run_id).resolve()
     out = args.out.absolute() if args.out else run_dir / "final.md"
+    require_private_output(run_dir, directory=True)
+    if args.out:
+        require_private_output(out, directory=False)
     if args.prompt_file != "-" and out.resolve() == Path(args.prompt_file).resolve():
         raise ValueError("prompt and output paths must differ")
     if out.resolve() == DEFAULT_CONFIG.resolve():

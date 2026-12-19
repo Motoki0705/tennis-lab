@@ -95,10 +95,7 @@ DPTとqueryの逐次更新、encoder転送、評価集合の一致は
 ### agents_ops の環境隔離
 
 `e2e/agents_ops/conftest.py` のautouse fixtureは、実行元の `HERDR_*` を各テストのsetup前に除去する。
-表示同期の検証だけがfake Herdrの環境・実行ファイルを明示的に渡す。
-祖先processを検証するhookは `support/agents_ops/hook_process.py` の `hook_command` で起動する。
-このテスト専用launcherは、呼出元pytest processが実際の祖先であることを確認し、その `/proc/<pid>/stat` の親PIDだけを1として読む。
-pytestより上の対話エージェントを探索から外し、テスト内のprocess名・PID・開始時刻と親子関係は実物で検証する。本番hookの検出処理は変更しない。
+同じfixture群で `XDG_STATE_HOME` をテスト用の一時領域に切り替え、実行元の担当情報を引き継がないようにする。
 
 物理D:の判定を通るテストは `support/d_capacity.py` の `fake_d_drive` を使う。測定用ファイルは
 検証対象の作業ディレクトリから離し、独立したPython子プロセスには測定用bootstrapを渡す。

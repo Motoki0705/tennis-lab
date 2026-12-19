@@ -122,11 +122,26 @@ serviceの `ExecStart` は `%h/.local/bin/tl <entry> …` とし、有効世代�
 | `tennis-lab-memory-autodream.{service,timer}` | 共有memoryの定期保守 |
 | `tennis-lab-ci-watch.{service,timer}` | main push CIの監視 |
 | `tennis-lab-dispatch-judgement.{service,timer}` / `tennis-lab-dispatch-supervisor.service` | issueの自律着手判定と、判定で予約した親の常駐監視 |
+| `tennis-lab-board-web.service` | 移行前の掲示板の閲覧用Webサービス |
 | `tennis-lab-improvement-expire.{service,timer}` | 改善提案の期限切れclose |
 | `tennis-lab-parent-publications.{service,timer}` | 旧ログの公開再試行。保存済みログは保持する |
 | `tennis-lab-parent-feedback.{service,timer}` | 親運用フィードバックの期間ローテーション |
 
-ホストに残っている場合は、対象のstemごとに停止・無効化・リンク削除を行い、最後にdaemon-reloadする。
+旧掲示板は[移行前の担当](../../README.md#担当の切替)がすべて完了してから廃止する。利用中は導入を保留し、サービスとリンクを維持する。完了後は次の手順で停止・無効化し、残ったリンクだけを取り除く。掲示板の保存データは残す。
+
+```bash
+unit=tennis-lab-board-web.service
+units="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+systemctl --user disable --now "$unit"
+for link in "$units/$unit" "$units/default.target.wants/$unit"; do
+  if [ -L "$link" ]; then unlink "$link"; fi
+done
+systemctl --user daemon-reload
+systemctl --user show "$unit" -p ActiveState -p UnitFileState -p LoadState
+```
+
+停止とリンクの解消を確認後、`spin ops install --dry-run` で残存検査をやり直す。
+timerを伴うunitは対象のstemごとに停止・無効化・リンク削除を行い、最後にdaemon-reloadする。
 
 ```bash
 stem=tennis-lab-ops-triage                 # 残っているunitのstem

@@ -29,7 +29,7 @@ Variables APIの追加権限を持たないjobでは `read_enabled_since` を呼
 | `pipeline.generate` / job `supplement`・`supplement_retry` | self-hosted runnerで入力を保存し、安定待ち・writer・不変条件・verifierを実行する。GitHubへの変更権限は持たない |
 | `invariants.py` | 原文と挿入指示から本文を組み立て、原文完全保存と補足領域を検査する |
 | `workspace.py` | 呼び出しごとの使い捨てworktreeと、検査側checkout・使用したprompt/schemaの完全性を管理する |
-| `github.py` | 既存の合意・実行根拠の解析、GitHubへの要求、編集履歴の全ページ取得と照合 |
+| `github.py` / `archive.py` | 既存の合意・実行根拠の解析とダイジェスト検証、GitHubへの要求、編集履歴の全ページ取得と照合 |
 | `publication.py` | 公開する項目の選別、token等の検査、summaryの出力。生のagent診断は公開しない |
 | `pipeline.apply` / job `apply`・`apply_retry` | GitHub-hosted runnerでartifactを再検査し、最新入力との照合・PATCH・編集履歴の検査・確定ラベルの付与を行う |
 | `pipeline.fail` / job `failed` | 上流jobの失敗時に、GitHub-hosted runnerで対象・合意・本文・履歴を再取得し、書き込み結果を確定する。確認できなければpendingを保つ |
@@ -201,7 +201,6 @@ CLIはGitHub Actionsの入口で、`tl` のないrunnerでは `.agents/ops` を 
 .venv/bin/python -m pytest tests/unit/agents_ops/test_issue_supplements.py \
   tests/e2e/agents_ops/test_issue_supplement.py \
   tests/e2e/agents_ops/test_issue_supplement_state.py \
-  tests/e2e/agents_ops/test_issue_content_edits.py \
   tests/e2e/agents_ops/test_agy_headless.py tests/e2e/agents_ops/test_agents_docs.py -n 2 -q
 ```
 
@@ -209,7 +208,7 @@ CLIはGitHub Actionsの入口で、`tl` のないrunnerでは `.agents/ops` を 
 GitHubへの変更・GPUは使わず、安定待ちを実時間のsleepで検証しない。
 実行時は `HERDR_*` を環境から除く。一時的な小さなGit repoで、元checkoutへの改変・追加・HEAD移動を
 拒否し、作業領域だけの変更は許可し、正常・失敗時ともworktreeが残らないことを確認する。
-依存部品の版・モデル・schema・read-only設定は既存の `test_agy_headless.py`、
+依存部品の版・モデル・schema・read-only設定は `test_agy_headless.py` で検証する。
 
 ## 実機検証
 

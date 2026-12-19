@@ -1,5 +1,7 @@
 # 研究・ローカル運用の共通部品
 
+[旧世代の固定中](../../README.md#旧世代の担当と新規の研究処理を並行する場合)は、以下の `tl` を新しいチェックアウトのルートで `tl --dev "$PWD"` に読み替える。
+
 ## 研究用の読み取り専用実行
 
 [research_run.sh](research_run.sh) は `tl research-run` を起動元と同じ世代・開発ツリーで実行する。研究の入力と出力形式に合わせて1回だけ実行し、モデルと推論強度は [agents.conf](agents.conf) で固定する。
@@ -11,6 +13,8 @@
 | `event_vlm` | [動画評価](../../../src/tasks/event_vlm/web_events/README.md)。Codexを読み取り専用で起動し、`--read-dir` で証拠を渡す |
 
 `--cwd DIR --prompt-file FILE --run-dir DIR` を指定する。標準入力は `--prompt-file -`。`--json-schema FILE` を指定したら保存したスキーマと出力を照合する。起動前にDドライブ容量を検査する。容量不足は終了75で記録する。
+
+依頼文や会話記録をGitに取り込まないよう、実行先はチェックアウトの外に置く。チェックアウト内では `outputs/` や `data/tennis_domain_corpus/` など、ディレクトリごとGitの無視対象で追跡ファイルがない場所を使う。`--log-dir` 配下に自動作成する実行先と、`--out` の回答ファイルにも起動前に同じ検査を行う。
 
 実行先の `result.json` に選択値と観測できた実効値、使用量、終了理由、プロセスの回収状態を保存する。未観測の値は理由付きで区別し、観測できたモデルや推論強度が設定と異なれば失敗する。成功時の回答は `final.md`。`events.jsonl` と `stderr.log` は非公開の調査用。状態確認は `tl research-run status --run-dir DIR`、停止は `tl research-run stop --run-dir DIR`。監視プロセスを失った場合は子孫の終了証拠がそろうまで回収済みにしない。
 
