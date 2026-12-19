@@ -1,6 +1,6 @@
 # Tennis Lab Knowledge Summary
 
-更新日: 2026-12-13
+更新日: 2026-12-19
 
 研究トピックごとの**現在の判断**（採用中の構成とその根拠、未解決の課題、次の実験）をまとめた入口です。数値・条件・考察の正本は各[ノード](nodes/)、再現手順は[runs](runs/)にあります。2026-11-05までの日付順の記録は、[凍結アーカイブ](history/summary-2026-11-05.md)に原文のまま残しています。
 
@@ -130,4 +130,4 @@ runはpipelineのcheckpoint、固定split・metricのbenchmark、同一構造・
 | side | 現行のボール検出器での決定率と誤判定 |
 | 人物 | clip_000の全pipelineでの品質、ダブルスの実データ |
 | SLCS | v2 datasetの再生成、固定testと複数seed |
-| Event VLM | 混合SFT非思考 A1 67.03%/DB62.53%。#4018 GRPO思考Greedy A54.53%/B25.25%。[ep03思考5120 tok](nodes/event_vlm/000065-group-i4452-m2-ep03-rl-pre-5120.md) はA1 49.02%/DB29.12%、pilot打ち切り56.57→23.41%。RL後比較待ち。test未完 |
+| Event VLM | 混合SFT非思考 A1 67.03%/DB62.53%が最良。[ep03思考GRPO 5120 tok](nodes/event_vlm/000072-group-i4453-m2-ep03-rl-post-5120.md) でA1 49.02→65.56%/DB29.12→52.98%、非思考比kind −3.19・DB −9.55pt。pilot報酬一定の群13.73→52.01%。単一seed、test未完 |
