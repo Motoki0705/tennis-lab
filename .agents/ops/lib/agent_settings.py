@@ -85,6 +85,7 @@ def command(
         cmd = [
             "claude",
             "-p",
+            "--no-session-persistence",
             "--output-format",
             "stream-json",
             "--verbose",

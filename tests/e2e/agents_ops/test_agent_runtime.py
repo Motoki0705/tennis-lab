@@ -33,6 +33,7 @@ class Harness:
             "GIT_CONFIG_GLOBAL": os.devnull,
             "GIT_CONFIG_NOSYSTEM": "1",
             "CODEX_HOME": str(root / "codex-home"),
+            "CLAUDE_CONFIG_DIR": str(root / "claude-home"),
             "FAKE_ARGS": str(root / "args.txt"),
             "FAKE_CWD": str(root / "cwd.txt"),
             "FAKE_ENV": str(root / "env.json"),
@@ -865,6 +866,32 @@ def test_codex_transcripts_stay_outside_git(h: Harness, location: str) -> None:
     assert not checkout.exists()
 
 
+@pytest.mark.parametrize(
+    "location", ["home", "relative", "default", "projects", "project"]
+)
+def test_claude_transcripts_stay_outside_git(h: Harness, location: str) -> None:
+    checkout = h.work / "knowledge/runs/E001"
+    if location == "default":
+        h.env["HOME"] = str(checkout)
+        del h.env["CLAUDE_CONFIG_DIR"]
+    elif location in {"home", "relative"}:
+        target = checkout / "claude"
+        h.env["CLAUDE_CONFIG_DIR"] = str(
+            target.relative_to(h.root) if location == "relative" else target
+        )
+    else:
+        link = Path(h.env["CLAUDE_CONFIG_DIR"]) / "projects"
+        if location == "project":
+            link /= "-tmp-input"
+        link.parent.mkdir(parents=True)
+        link.symlink_to(checkout, target_is_directory=True)
+    result = h.run(agent="claude")
+    assert result.returncode == 2 and "CLAUDE_CONFIG_DIR" in result.stderr
+    assert not (h.root / "args.txt").exists()
+    assert not (h.root / "initial").exists()
+    assert not checkout.exists()
+
+
 def test_read_dirs_do_not_change_codex_profile_arguments(
     h: Harness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -907,6 +934,8 @@ def test_role_pins_and_runtime_evidence(
     h: Harness, agent: str, model: str, effort: str
 ) -> None:
     h.env.update(CODEX_MODEL="incorrect-default", CLAUDE_EFFORT="low")
+    if agent == "claude":
+        h.env["CLAUDE_CONFIG_DIR"] = "relative/claude-home"
     proc = h.run(agent=agent)
     assert proc.returncode == 0, proc.stderr
     record = h.result()
@@ -919,6 +948,12 @@ def test_role_pins_and_runtime_evidence(
         assert runtime["effective"]["service_tier"]["status"] == "unavailable"
         assert runtime["turn_id"]
     else:
+        home = str(h.root / "relative/claude-home")
+        assert record["contract"]["runtime_home"] == home
+        assert (
+            json.loads((h.root / "env.json").read_text())["CLAUDE_CONFIG_DIR"] == home
+        )
+        assert "--no-session-persistence" in h.args()
         assert runtime["effective"]["effort"]["status"] == "unavailable"
         assert runtime["turn_id"] is None and runtime["turn_id_unavailable_reason"]
     assert record["task_success"] is None and record["result"] == "completed"

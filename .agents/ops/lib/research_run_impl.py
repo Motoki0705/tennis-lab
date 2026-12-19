@@ -147,18 +147,22 @@ def git_marker(directory: Path) -> bool:
     return any(marker.iterdir()) if marker.is_dir() else marker.exists()
 
 
-def private_codex_home(cwd: Path) -> Path:
+def private_runtime_home(cwd: Path, agent: str) -> tuple[str, Path]:
     """The CLI picks transcript names, so ignoring a single path is insufficient."""
-    configured = os.environ.get("CODEX_HOME", str(Path.home() / ".codex"))
+    variable, default, directories = {
+        "codex": ("CODEX_HOME", ".codex", ("sessions", "archived_sessions")),
+        "claude": ("CLAUDE_CONFIG_DIR", ".claude", ("projects",)),
+    }[agent]
+    configured = os.environ.get(variable, str(Path.home() / default))
     if not configured.strip():
-        raise ValueError("CODEX_HOME must not be empty")
+        raise ValueError(f"{variable} must not be empty")
     try:
         home = (cwd / configured).resolve()
         if any(git_marker(root) for root in (home, *home.parents)):
-            raise ValueError("Keep CODEX_HOME outside Git checkouts")
-        # Inspect only the conversation trees, including redirected date
+            raise ValueError(f"Keep {variable} outside Git checkouts")
+        # Inspect only the conversation trees, including redirected
         # directories. No transcript contents or other home data are needed.
-        pending = [home / "sessions", home / "archived_sessions"]
+        pending = [home / name for name in directories]
         seen: set[Path] = set()
         while pending:
             path = pending.pop()
@@ -171,7 +175,9 @@ def private_codex_home(cwd: Path) -> Path:
                 or git_marker(target)
                 or (path != target and any(git_marker(root) for root in target.parents))
             ):
-                raise ValueError("Keep CODEX_HOME conversation directories outside Git")
+                raise ValueError(
+                    f"Keep {variable} conversation directories outside Git"
+                )
             if target.is_dir():
                 with os.scandir(target) as entries:
                     pending.extend(
@@ -180,8 +186,8 @@ def private_codex_home(cwd: Path) -> Path:
                         if entry.is_symlink() or entry.is_dir(follow_symlinks=False)
                     )
     except RuntimeError as exc:
-        raise ValueError("cannot resolve CODEX_HOME conversation directories") from exc
-    return home
+        raise ValueError(f"cannot resolve {variable} conversation directories") from exc
+    return variable, home
 
 
 def require_private_output(path: Path, *, files: tuple[str, ...] = ()) -> None:
@@ -399,7 +405,7 @@ def _run(args: argparse.Namespace, signals: ExitStack) -> dict[str, Any]:
         else Path(args.prompt_file).read_bytes()
     )
     prompt.decode("utf-8")
-    home = private_codex_home(cwd) if agent == "codex" else Path.home() / ".claude"
+    home_variable, home = private_runtime_home(cwd, agent)
     branch = branch_at(cwd)
     if args.profile == RESEARCH_KNOWLEDGE_PROFILE and (branch is not None or read_dirs):
         raise ValueError(
@@ -496,8 +502,7 @@ def _run(args: argparse.Namespace, signals: ExitStack) -> dict[str, Any]:
             not in IDENTITY_ENV | {"DECISION_LOG_CAPTURE", "DECISION_LOG_RETRIEVAL"}
         }
         removed_environment_keys = sorted(os.environ.keys() - env.keys())
-        if agent == "codex":
-            env["CODEX_HOME"] = str(home)
+        env[home_variable] = str(home)
         env.update(
             AGENT_RUNTIME_RUN_DIR=str(run_dir),
             AGENT_RUNTIME_TASK_ID=contract["task_id"],
