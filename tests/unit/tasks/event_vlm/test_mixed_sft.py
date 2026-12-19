@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 from fractions import Fraction
+from io import BytesIO
 from pathlib import Path
 from typing import Any
 
@@ -13,6 +14,7 @@ import numpy as np
 import pytest
 import torch
 from huggingface_hub.constants import HF_HUB_CACHE
+from PIL import Image
 
 from src.tasks.event_vlm.camera_layout import (
     composed_frame_size,
@@ -24,6 +26,8 @@ from src.tasks.event_vlm.db_qa import sha256_file_stream
 from src.tasks.event_vlm.db_qa.bundle import (
     load_bundled_video_payloads,
     pack_db_qa_media_bundle,
+    repack_pinned_v1_train_bundle,
+    validate_bundle_records,
 )
 from src.tasks.event_vlm.db_qa.schema import (
     AnswerSpec,
@@ -57,6 +61,70 @@ from src.tasks.event_vlm.web_events import SPLIT_USES
 from src.utils.io import write_json_atomic, write_jsonl
 
 _FAKE_SHA = "a" * 64
+
+
+def test_repack_pinned_v1_train_bundle_preserves_jpeg_bytes(tmp_path: Path) -> None:
+    record = _make_db_qa_record(cameras=1)
+    bundle = tmp_path / "v1"
+    bundle.mkdir()
+    frames = []
+    for color in ((210, 12, 55), (45, 85, 120), (31, 220, 7)):
+        buffer = BytesIO()
+        Image.new("RGB", (16, 16), color).save(buffer, format="JPEG")
+        frames.append(buffer.getvalue())
+    payload = bundle / "video.npz"
+    np.savez(
+        payload,
+        fps=np.array(10.0),
+        frame_indices=np.array([0, 3, 6]),
+        num_videos=np.array(1),
+        video_0=np.array(frames, dtype=object),
+    )
+    manifest = bundle / "manifest.json"
+    write_json_atomic(
+        manifest,
+        {
+            "schema_version": "event_vlm.db_qa_media_bundle.v1",
+            "allowed_splits": ["train"],
+            "unique_variants": 1,
+            "jpeg_quality": 92,
+            "entries": {
+                record.variant_id: {
+                    "path": payload.name,
+                    "sha256": sha256_file_stream(payload),
+                    "bytes": payload.stat().st_size,
+                    "layout": "separate",
+                    "num_videos": 1,
+                    "num_frames": 3,
+                    "composed_size": [16, 16],
+                    "split": "train",
+                },
+            },
+        },
+    )
+    destination = tmp_path / "v2"
+    manifest_pin = sha256_file_stream(manifest)
+    with pytest.raises(ValueError, match="requires train records"):
+        repack_pinned_v1_train_bundle(
+            [_make_db_qa_record(split="val", cameras=1)],
+            bundle,
+            manifest_pin,
+            destination,
+        )
+    result = repack_pinned_v1_train_bundle(
+        [record, record], bundle, manifest_pin, destination
+    )
+    validate_bundle_records([record], result)
+    assert result["unique_variants"] == 1
+    entry = result["entries"][record.variant_id]
+    with np.load(destination / entry["path"], allow_pickle=False) as arrays:
+        assert arrays["video_0"].tobytes() == b"".join(frames)
+        np.testing.assert_array_equal(
+            arrays["video_0_offsets"],
+            [0, len(frames[0]), len(frames[0] + frames[1]), sum(map(len, frames))],
+        )
+    (video,) = load_bundled_video_payloads(record, destination, result)
+    assert video.indices == (0, 3, 6)
 
 
 def _make_db_qa_record(

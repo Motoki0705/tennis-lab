@@ -235,10 +235,16 @@ class MixedRlDataset(Dataset[PromptItem]):
         self.prepared = MixedPreparedInputs(
             prepared_root,
             prepared_sha256,
-            max_length,
+            # GRPO applies a new generation budget to the cached prompt only.
+            None,
             model=model,
             a1_train_manifest_sha256=a1_manifest_sha256,
         )
+        if max_length > self.prepared.context_length:
+            raise ValueError(
+                f"GRPO max_length={max_length} exceeds the prepared model context "
+                f"of {self.prepared.context_length} tokens"
+            )
         self.targets = load_mixed_reward_targets(
             prepared=self.prepared,
             a1_data_root=a1_data_root,

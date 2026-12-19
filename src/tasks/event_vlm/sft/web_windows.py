@@ -13,7 +13,7 @@ from typing import Any, get_args
 
 import av
 
-from src.tasks.annotation.migration.legacy_format.contracts import ClipManifest
+from src.tasks.annotation.prepared.contracts import ClipManifest
 from src.tasks.ball_refiner_3d.post_training.dataset import sha256_file, verify_file
 from src.tasks.base.annotation.jpeg_media import decode_jpeg
 from src.tasks.event_vlm.inputs import (

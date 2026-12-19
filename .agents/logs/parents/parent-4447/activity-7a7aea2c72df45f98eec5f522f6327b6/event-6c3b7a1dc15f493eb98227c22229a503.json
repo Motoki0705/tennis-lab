@@ -1,0 +1,79 @@
+{
+  "record": {
+    "data": {
+      "action_id": "ad6dfaa63360411e8f6dbe763579d29c",
+      "auxiliary": {
+        "effective_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "elapsed_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "selected_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "usage": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "wait_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        }
+      },
+      "changes": {
+        "code": "unconfirmed",
+        "conditions": "unconfirmed",
+        "instruction": "unconfirmed",
+        "requirements": "unconfirmed",
+        "verified_scope": "unconfirmed"
+      },
+      "evidence": [
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=merge.progression; artifact=progression state; content_sha256=d1b201a31b101d5f21cfb678f8ce364ec3ce959653e39a30e8132bec28220ef2; private evidence"
+        }
+      ],
+      "final_report": {
+        "reason": "not a final-report observation",
+        "status": "unavailable"
+      },
+      "observer": "machine",
+      "previous_result_id": null,
+      "repeat": null,
+      "status": "partial",
+      "summary": "Automatic progression: parent_wait; blocker_repair_unavailable: gh api GET repos/Motoki0705/tennis-lab/pulls/4468: attempts=1; last_error_kind=missing_http_response_status (GitHub connection failed (ConnectionError))",
+      "verifies": []
+    },
+    "id": "6c3b7a1dc15f493eb98227c22229a503",
+    "kind": "result",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "7a7aea2c72df45f98eec5f522f6327b6",
+      "delegation": null,
+      "issue": null,
+      "parent": 4447,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": "0b72037b33d84225a0be03cd4c39966e"
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-14T17:15:59.930766+00:00"
+      },
+      "recorded_at": "2026-12-14T17:15:59.930778+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

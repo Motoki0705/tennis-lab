@@ -7,7 +7,7 @@ from typing import cast
 
 import pytest
 
-from src.tasks.annotation.migration.legacy_format.contracts import ClipManifest
+from src.tasks.annotation.prepared.contracts import ClipManifest
 from src.tasks.ball_detection.data.datasets.contracts import WebClip, WebFrame
 from src.tasks.ball_detection.data.datasets.reader import CameraClip
 from src.tasks.event_vlm.web_events import __main__ as web_cli
@@ -40,7 +40,7 @@ def test_inventory_output_cannot_write_below_the_source(
         [
             "--source-root",
             str(source),
-            "--ball-store",
+            "--web-dataset",
             str(web),
             "inventory",
             "--output",
@@ -56,7 +56,7 @@ def test_full_selection_is_explicit_and_excludes_partial_ids() -> None:
     args = [
         "--source-root",
         "/fixture/source",
-        "--ball-store",
+        "--web-dataset",
         "/fixture/web",
         "run",
         "--inventory",

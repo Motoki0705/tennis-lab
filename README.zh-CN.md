@@ -30,15 +30,15 @@
 
 本流程用于研究，可根据 **3–5 台固定摄像机拍摄的同步网球视频**，在球场坐标系中三维重建球员动作和网球轨迹。流程将各视角的球场、球员姿态和网球的 2D 检测结果，与相机标定、跨视角匹配、三角测量和人体重建相结合。
 
-![三个同步输入视角与重建的 3D 场景](assets/tennis_scene/multiview_reconstruction.gif)
+![由四台同步摄像机三维重建的三段双打回合](assets/tennis_scene/meiji_4cam_rallies.gif)
 
 © 2026 Motoki0705 · CC BY-NC-ND 4.0 · [完整署名与适用范围](LICENSES.zh-CN.md#sample-dataset-terms)。
 
-左侧是公开示例 `video_000/clip_000` 的三个视角，右侧是同一帧的 3D 重建结果。
-球轨迹在三角测量前先去除运动离群点，再使用稳健的二次 LOESS 平滑。
-本演示仅从已保存的检测观测重新处理球，固定原有相机和人物重建。
-插值的 2D 点不计为观测，3D 结果仍要求至少两个真实观测视角。
-原始存储的访问条件、比较和限制见 [CPU 重放与演示验证记录](knowledge/nodes/tennis_scene/000031-run-scene-ball-loess-20261026.md#replay-source-access)。
+使用四台同步固定摄像机拍摄 Meiji 的一场双打比赛，在球场坐标系中三维重建其中三个场景，并用 Blender 渲染，按原速循环播放。
+依次为：发球后上网、正手相持后回球触网、接发球被网前球员截击。
+球员的关节先在各视角间匹配并三角测量，再将 GVHMR 恢复的人体按关节放置；人体表面为显示而做了简化。
+网球由 AI 逐帧标注的各视角 2D 位置（含插值和推测位置）三角测量得到，此处未使用网球检测模型的输出。
+3D 渲染截取自[研究发表 v6](https://github.com/Motoki0705/tennis-lab/releases/tag/tennis-scene-presentation-v6)的封面，并去除了其中的语言标注。
 
 请预先同步输入视频，并保持 FPS、分辨率和帧数一致。输入限制及包含观测缺失和质量信息的输出格式，见[处理流程 README](src/tennis_scene/README.md)。
 

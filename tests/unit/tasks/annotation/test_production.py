@@ -18,7 +18,7 @@ from src.tasks.annotation.contracts import (
 from src.tasks.annotation.controller import Controller
 from src.tasks.annotation.reviews import close_reviews, requests, validate_closed
 from src.tasks.ball_detection.annotation.inference import BallPredictionAdapter
-from src.tasks.ball_detection.generate_dataset.frame_store.publishing.contracts import (
+from src.tasks.ball_detection.generate_dataset.publishing.contracts import (
     BallPublicationPolicy,
     SourceSplit,
 )
@@ -802,13 +802,13 @@ def test_prediction_query_and_review_request_preserve_canonical_context(
 def test_review_generation_requires_the_registered_adoption_set(
     session: ReviewSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from src.tasks.ball_detection.generate_dataset.frame_store.publishing.contracts import (
+    from src.tasks.ball_detection.generate_dataset.generation import Generation, Web
+    from src.tasks.ball_detection.generate_dataset.publishing.contracts import (
         PublishRequest,
     )
-    from src.tasks.ball_detection.generate_dataset.frame_store.publishing.publisher import (
+    from src.tasks.ball_detection.generate_dataset.publishing.publisher import (
         web_root,
     )
-    from src.tasks.ball_detection.generate_dataset.generation import Generation, Web
 
     env = session.env
     finish(session)

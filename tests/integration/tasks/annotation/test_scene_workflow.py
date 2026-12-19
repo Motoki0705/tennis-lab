@@ -14,7 +14,7 @@ import pytest
 
 from src.tasks.annotation import scene_workflow
 from src.tasks.ball_detection.data.datasets.reader import BallDataset
-from src.tasks.ball_detection.generate_dataset.frame_store.publishing.publisher import (
+from src.tasks.ball_detection.generate_dataset.publishing.publisher import (
     published_web,
 )
 from src.tasks.base.annotation.artifacts import read_document

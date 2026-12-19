@@ -9,7 +9,7 @@ from typing import Annotated, Any, Literal, TypedDict
 
 from pydantic import Field
 
-from src.tasks.annotation.migration.legacy_format.contracts import Digest, StrictModel
+from src.tasks.annotation.prepared.contracts import Digest, StrictModel
 from src.tennis_scene.ball_event_labels import (
     EVENT_CLASSES_V4,
     EVENT_STATUS,

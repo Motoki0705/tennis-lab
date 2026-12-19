@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import csv
 import hashlib
 import io
@@ -28,7 +27,6 @@ from src.tasks.ball_detection.data.datasets.contracts import (
     clip_paths,
 )
 from src.tasks.ball_detection.data.datasets.events import ClipEvents
-from src.tasks.ball_detection.data.datasets.migration.__main__ import _compare
 from src.tasks.ball_detection.data.datasets.reader import BallDataset, decode_bgr
 from src.tasks.ball_detection.data.datasets.writer import dataset_writer
 from tests.support.tasks.ball_detection.meiji import match_events
@@ -815,28 +813,6 @@ def test_jpeg_accepts_progressive_scans_and_embedded_thumbnail() -> None:
     jpg = image.tobytes()
     app = b"\xff\xe1" + (len(jpg) + 2).to_bytes(2, "big") + jpg
     assert np.array_equal(decode_bgr(jpg[:2] + app + jpg[2:], _SIZE), _pixels(31))
-
-
-@pytest.mark.parametrize("via_symlink", [False, True])
-def test_compare_rejects_report_inside_dataset(
-    web_root: Path, tmp_path: Path, via_symlink: bool
-) -> None:
-    report_root = web_root
-    if via_symlink:
-        report_root = tmp_path / "alias"
-        report_root.symlink_to(web_root, target_is_directory=True)
-    report = report_root / "comparison.json"
-    with pytest.raises(ValueError, match="--report must be outside the input dataset"):
-        _compare(
-            argparse.Namespace(
-                container=web_root.parent,
-                dataset="web",
-                report=report,
-                receipt=tmp_path / "missing-receipt",
-            )
-        )
-    assert not report.exists()
-    BallDataset(web_root, "web")
 
 
 def test_4cam_selection_uses_sync_split_and_excludes_offscreen_reports(

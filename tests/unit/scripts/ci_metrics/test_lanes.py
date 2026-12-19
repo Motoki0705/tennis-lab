@@ -110,7 +110,7 @@ DEPENDENCY_CHANGES = {
     "player-publication": (
         "src/tasks/player_detection/generate_dataset/publishing/publisher.py",
         "src/tasks/person_tracking/contracts.py",
-        "src/tasks/annotation/migration/legacy_format/manifests.py",
+        "src/tasks/annotation/prepared/manifests.py",
         "third_party/DINO",
     ),
     "github-automation": (".github/dependabot.yml", ".gitmodules"),

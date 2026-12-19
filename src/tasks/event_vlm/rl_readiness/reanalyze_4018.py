@@ -150,7 +150,7 @@ def _train_report(root: Path, name: str) -> dict[str, Any]:
     run_path = directory / "run.json"
     run = _read_json(run_path)
     identity = run["identity"]
-    cfg = GrpoConfig(**identity["config"])
+    cfg = GrpoConfig.from_mapping(identity["config"])
     if cfg.group_size != GROUP_SIZE or not cfg.enable_thinking:
         raise ValueError("Expected #4018 thinking rollouts with G=8")
     questions = _train_questions(root, identity)

@@ -13,6 +13,7 @@ from torch import Tensor
 
 from .config import GrpoConfig
 from .dataset import PromptItem
+from .reference import ReferenceContext
 from .rewards import RewardBreakdown, RewardTarget, score_completion
 
 
@@ -521,6 +522,7 @@ def precompute_group_ref_and_old_logprobs(
     pad_token_id: int,
     device: torch.device,
     policy_equals_ref: bool = False,
+    reference_context: ReferenceContext | None = None,
 ) -> tuple[list[Tensor | None], list[Tensor | None]]:
     """Precompute per-candidate (logp_ref, logp_old) on CPU in large no-grad batches."""
     g = len(rollout.candidates)
@@ -535,6 +537,9 @@ def precompute_group_ref_and_old_logprobs(
     if not active_indices:
         return logp_ref_by_cand, logp_old_by_cand
 
+    use_reference = (
+        model.disable_adapter if reference_context is None else reference_context
+    )
     was_training = model.training
     model.eval()
     try:
@@ -544,7 +549,7 @@ def precompute_group_ref_and_old_logprobs(
             completions = [rollout.candidates[i].completion_ids for i in sub_idx]
             lengths = [int(c.numel()) for c in completions]
 
-            with model.disable_adapter():
+            with use_reference():
                 flat_ref = (
                     compute_completion_logprobs(
                         model,

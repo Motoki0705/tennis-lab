@@ -6,11 +6,11 @@ import pytest
 
 from src.tasks.ball_detection.annotation.video import read_annotation, write_annotation
 from src.tasks.ball_detection.data.datasets.reader import BallDataset
-from src.tasks.ball_detection.generate_dataset.frame_store.publishing.contracts import (
+from src.tasks.ball_detection.generate_dataset.publishing.contracts import (
     BallPublicationPolicy,
     SourceSplit,
 )
-from src.tasks.ball_detection.generate_dataset.frame_store.publishing.publisher import (
+from src.tasks.ball_detection.generate_dataset.publishing.publisher import (
     BallPublisher,
     published_web,
 )

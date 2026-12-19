@@ -1,0 +1,70 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "3c01b344985b5089ac98b7f00cc45cd723672d4317bbcb6c7d2de89b925a1ca5",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/4447"
+        }
+      ],
+      "evaluation": "request_changes",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "e6ef2bd63577420bb4acddf0e599bffe",
+          "instruction": "Execute parent.merge-continue",
+          "operation": "resume",
+          "summary": "parent.merge-continue",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/4447, https://github.com/Motoki0705/tennis-lab/pull/4468"
+        }
+      ],
+      "reason": "PR #4468 B1 (request_fix) — meiji_ia_4451.sh の previous=${2:-} と [[ -n \"$previous\" ]] で、train \"\" が新規学習に切り替わることを PR HEAD 09cfd3d で確認した。resume_of が記録されたまま再開していない学習になり、静かなフォールバック禁止に反する。第2引数を明示した場合の空文字を拒否する修正と、その回帰テストを求める。\nPR #4468 B2 (request_fix) — m2_5120_meiji.py の restore は round_state.json だけを事前確認し、round_metrics.jsonl・updates.jsonl・run.json を書いてから checkpoints/ の mkdir で失敗することを確認した。通常の投入は新しい出力先を使うが、再開手順の安全確認として不完全で、記録の上書きは戻せない。書き込み前に衝突先を全件確認する修正とテストを求める。\nPR #4468 B3 (request_fix) — runner.py は legacy_resume で run.json を移行完了前に置換し、再試行時は previous_run[\"commit\"] に新コミットを読むことを確認した。今回の本学習の run.json は legacy_prefix.commit=23ee4270e で LSF 4312 の実行コミットと一致しており実害はないが、来歴の誤記が通知なく Drive に残る。既存の legacy_prefix を保持するか移行完了時に確定する修正と、異なるコミットで再試行するテストを求める。\nPR #4468 B4 (request_fix) — runner.py:1538 で、切替ラウンドに有効な更新がないと全ステップ後に ValueError で止まり、同じ rollout では必ず再発することを確認した。本学習では起きなかったが、通常ラウンドの zero-variance は KL=null で完了する契約と食い違い、再開不能な停止になる。参照と optimizer の切替を保存し、初回 KL の検査を次の有効な更新へ持ち越す修正とテストを求める。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "81d2a1e80dbb464ba067186e231c8c15",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.merge-continue; artifact=operation judgement; content_sha256=cc9e7d208e1063d91c2d694ba8102a57c0dce31ae89eb92a7e8bdf2562a013e1; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "7a3548e6034c45f0ad867be92216431a",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "04b2470682c94ee2855ccbb672c43247",
+      "delegation": null,
+      "issue": null,
+      "parent": 4447,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-14T17:18:14.628605+00:00"
+      },
+      "recorded_at": "2026-12-14T17:18:14.628620+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

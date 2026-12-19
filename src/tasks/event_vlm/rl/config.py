@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+import math
+from collections.abc import Mapping
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
+from typing import Any
 
 from src.tasks.event_vlm.sft.training.config import training_model_spec
 
@@ -44,6 +47,12 @@ class GrpoConfig:
     log_mini_batch_size: int
     checkpoint_every_steps: int
     checkpoint_every_seconds: int
+    reference_reset_kl_threshold: float | None = field(
+        metadata={
+            "configuration_required": False,
+            "configuration_absence_policy": "optional-input-omitted-as-none",
+        }
+    )
 
     def __post_init__(self) -> None:
         training_model_spec(self.model)
@@ -87,10 +96,30 @@ class GrpoConfig:
             raise ValueError("log_mini_batch_size must be in [1, group_size]")
         if self.checkpoint_every_steps < 1 or self.checkpoint_every_seconds < 1:
             raise ValueError("Checkpoint intervals must be positive")
+        threshold = self.reference_reset_kl_threshold
+        if threshold is not None and (
+            type(threshold) not in (int, float)
+            or not math.isfinite(threshold)
+            or threshold <= 0
+        ):
+            raise ValueError("reference_reset_kl_threshold must be finite and positive")
+
+    def to_dict(self) -> dict[str, Any]:
+        values = asdict(self)
+        if self.reference_reset_kl_threshold is None:
+            del values["reference_reset_kl_threshold"]
+        return values
+
+    @classmethod
+    def from_mapping(cls, values: Mapping[str, Any]) -> GrpoConfig:
+        """Decode both fixed-reference and reset-enabled GRPO settings."""
+        if "reference_reset_kl_threshold" in values:
+            return cls(**values)
+        return cls(reference_reset_kl_threshold=None, **values)
 
     @classmethod
     def load(cls, path: Path) -> GrpoConfig:
         raw = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(raw, dict):
             raise ValueError(f"Expected JSON object in GRPO config: {path}")
-        return cls(**raw)
+        return cls.from_mapping(raw)

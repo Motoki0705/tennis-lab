@@ -115,7 +115,7 @@ class BallDetectionDataset(Dataset[BallDetectionSample], ABC):
         image_h, image_w = self.image_size
         heatmap_h, heatmap_w = self.heatmap_size
         original_w, original_h = window.original_size
-        # 4cam maps first and last pixel centres. Keep legacy size ratios and
+        # 4cam maps first and last pixel centres. Keep width/height ratios and
         # multiplication order for the other recordings, including augmentation.
         offset = int(window.endpoints)
         src_w, src_h = original_w - offset, original_h - offset

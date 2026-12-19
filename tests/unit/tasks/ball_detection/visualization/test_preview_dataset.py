@@ -119,7 +119,7 @@ def test_video_preview_binds_rgb_positions_and_timestamps_to_the_selected_window
             Generation,
             TrackNet,
         )
-        from tests.support.tasks.ball_detection.frame_sources import write_tracknet
+        from tests.support.tasks.ball_detection.tracknet import write_tracknet
 
         raw = tmp_path / "raw"
         write_tracknet(raw, ("game1",))

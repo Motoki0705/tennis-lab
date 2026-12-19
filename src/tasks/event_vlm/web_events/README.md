@@ -13,12 +13,15 @@ Codex runner. [Annotation CLI](../../annotation/README.md)
 ## Inventory and pilot
 
 Use a read-only source root containing the processed ball annotations and preparation
-receipts. Pass the Web dataset root to `--ball-store`. Use `--expected-digest` to
+receipts. Pass the Web dataset root to `--web-dataset`. Use `--expected-digest` to
 require a particular dataset SHA-256. The inventory selects the processed annotations
 under `annotated/processed/ball` and looks up each `chat_annotation/<clip_id>`.
 It checks source and prepared video hashes, the original annotation SHA-256, native
 dimensions, frame count, fps, time base, clip and source frame numbers and PTS,
-and every target and context flag. Clips from the same YouTube video share a split.
+and every target and context flag. The source annotation is kept for its hash.
+The Web reader supplies review flags, notes, frame boundaries and native pixel
+coordinates for `ball-hints.tsv` and detail sheets, including when the display
+uses resized JPEGs. Clips from the same YouTube video share a split.
 
 `web_event_inventory.v2` pins the dataset digest, Web clip IDs, JPEG shard hashes and
 relative paths. Use a new output path for a changed inventory. Repeating the command
@@ -39,12 +42,12 @@ web=/path/to/data/ball_detection/web
 pilot=outputs/event_vlm/web-pilot
 
 .venv/bin/python -m src.tasks.event_vlm.web_events \
-  --source-root "$source_root" --ball-store "$web" \
+  --source-root "$source_root" --web-dataset "$web" \
   inventory --output "$pilot/inventory.json"
 
 tl parent-local-jobs start --name web-events-pilot -- \
   .venv/bin/python -m src.tasks.event_vlm.web_events \
-  --source-root "$source_root" --ball-store "$web" \
+  --source-root "$source_root" --web-dataset "$web" \
   run --inventory "$pilot/inventory.json" --output "$pilot" \
   --version web-pilot --workers 4 --timeout-seconds 900 \
   --clip-id="$first_clip" --clip-id="$second_clip" --clip-id="$third_clip" \
@@ -96,7 +99,7 @@ hashed visual inputs. Reviewers are never launched by this command.
 
 ```bash
 .venv/bin/python -m src.tasks.event_vlm.web_events \
-  --source-root "$source_root" --ball-store "$web" \
+  --source-root "$source_root" --web-dataset "$web" \
   finalize --campaign outputs/event_vlm/web-campaign \
   --dataset data/event_vlm/web-campaign --pilot "$pilot"
 ```
@@ -142,7 +145,7 @@ attempt's normalization receipt, which includes the raw response hash.
 
 ```bash
 .venv/bin/python -m src.tasks.event_vlm.web_events \
-  --source-root "$source_root" --ball-store "$web" \
+  --source-root "$source_root" --web-dataset "$web" \
   validate --labels "$pilot/clips/$first_clip/labels.json"
 ```
 

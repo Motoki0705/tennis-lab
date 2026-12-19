@@ -1,6 +1,6 @@
 ---
 name: tennis-meiji-ia
-description: Run tennis-lab GPU jobs on meiji-ia through LSF. Use for setting up the pinned environment, submitting and monitoring jobs over SSH or Drive, and recovering runs after interruption.
+description: Run tennis-lab GPU jobs on meiji-ia through LSF. Use for Meiji VPN access from WSL, setting up the pinned environment, submitting and monitoring jobs over SSH or Drive, and recovering runs after interruption.
 ---
 
 # Tennis Lab on meiji-ia
@@ -15,8 +15,8 @@ GPU を使う処理はすべて LSF の gpu キューに排他指定で投入す
 - [復旧](references/recovery.md) では、状態と最後に照合できた checkpoint を確認し、
   環境と入力を再構築して再開を新しい attempt として記録する。
 
-操作は SSH 上の Bash と LSF で行う。WSL の `scripts/meiji_ia.py` は接続診断と
-状態の読み取りを担当する。Drive 監視には大学 VPN が不要。
+操作は SSH 上の Bash と LSF で行う。WSL から SSH が必要なときは親・ワーカーとも
+[VPN 接続と終了手順](references/setup.md#vpn) に従う。Drive だけの監視では VPN を操作しない。
 Drive の配置と回収は [tennis-drive](../tennis-drive/SKILL.md)、実験結果の登録は
 [knowledge-control](../knowledge-control/references/record.md#meiji-ia-run-from-its-drive-record) を参照する。
 

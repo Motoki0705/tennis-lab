@@ -331,12 +331,14 @@ CC 不统一授予肖像权、隐私权等权利的许可。
 [分发页面](https://huggingface.co/datasets/Motoki098/tennis-lab-multiview-sample),
 [CC BY-NC-ND 4.0](https://creativecommons.org/licenses/by-nc-nd/4.0/)。
 
-随附的 README 素材 [`assets/tennis_scene/multiview_reconstruction.gif`](assets/tennis_scene/multiview_reconstruction.gif)
-是本项目作为许可方另行提供的 GIF：对上述示例视频缩小尺寸、抽帧，再将三个视角与 3D 重建结果合成。
+随附的 README 素材 [`assets/tennis_scene/meiji_4cam_rallies.gif`](assets/tennis_scene/meiji_4cam_rallies.gif)
+是本项目作为许可方另行提供的 GIF：对研究发表 v6 的封面缩小尺寸、抽帧后截取，
+内容是用 Blender 渲染的 Meiji 多机位录像中三个片段的 3D 重建结果（见[第三方数据与论文](#third-party-data)中的 Meiji 行）。
+其中不含摄像机画面，也不是上述示例数据集的改编作品。
 © 2026 Motoki0705。本项目对该 GIF 拥有的权利按
 [CC BY-NC-ND 4.0](https://creativecommons.org/licenses/by-nc-nd/4.0/legalcode.en) 提供，不属于 Apache-2.0 的适用范围。
 研究和演示查看是预期用途，并不增加额外的用途限制。
-提供此 GIF 不代表允许第三方共享其从原视频制作的任意改编作品。
+提供此 GIF 不授予对原始录像的任何权利。
 画面中的人物由 GVHMR 恢复的 SMPL 结果渲染而成。SMPL-Body 的来源为
 Max Planck Institute for Intelligent Systems（[Body License / CC BY 4.0](https://smpl.is.tue.mpg.de/bodylicense.html)）。
 模型本身与人体输出的条款见[流水线输出](#pipeline-outputs)。

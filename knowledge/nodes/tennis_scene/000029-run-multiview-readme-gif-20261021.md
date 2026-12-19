@@ -41,7 +41,7 @@ tags: [rendering, public_sample, cpu]
 
 ## 成果物と入力
 
-[README用GIF](../../../assets/tennis_scene/multiview_reconstruction.gif)は、公開したMeiji
+[README用GIF](https://github.com/Motoki0705/tennis-lab/blob/3a8df1f02/assets/tennis_scene/multiview_reconstruction.gif)は、公開したMeiji
 `video_000/clip_000` の同期済み3動画と、[標準pipelineの保存済みSceneResult v2](000028-run-multiview-sample-standard-pipeline-20261021.md)
 からCPUだけで生成した。推論・学習・GPU描画は再実行していない。
 左にcam0〜2（各320×180）、右にコート・人物・球の3D表示を並べ、同じ元frame番号を使った。

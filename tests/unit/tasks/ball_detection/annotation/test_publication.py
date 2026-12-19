@@ -20,12 +20,12 @@ from src.tasks.ball_detection.data.datasets.observations import annotation_state
 from src.tasks.ball_detection.data.datasets.reader import CameraClip
 from src.tasks.ball_detection.data.teacher import Entry, Policy, teacher
 from src.tasks.ball_detection.dataset_statistics.counts import review_frame
-from src.tasks.ball_detection.generate_dataset.frame_store.publishing.contracts import (
+from src.tasks.ball_detection.generate_dataset.publishing.contracts import (
     BallPublicationPolicy,
     PublishRequest,
     SourceSplit,
 )
-from src.tasks.ball_detection.generate_dataset.frame_store.publishing.publisher import (
+from src.tasks.ball_detection.generate_dataset.publishing.publisher import (
     BallPublisher,
     published_web,
 )

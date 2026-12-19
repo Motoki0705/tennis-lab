@@ -77,7 +77,7 @@ def test_archived_dataset_blocks_generation_and_distribution(
         TrackNet,
     )
     from src.utils.configuration.errors import PathContractError
-    from tests.support.tasks.ball_detection.frame_sources import write_tracknet
+    from tests.support.tasks.ball_detection.tracknet import write_tracknet
 
     _, repository, mount = request.getfixturevalue("migrated_storage")
     destination = repository / "data/ball_detection/tracknet"

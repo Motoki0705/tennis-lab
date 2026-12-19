@@ -5,19 +5,18 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from src.tasks.annotation.migration.legacy_format.contracts import (
+from src.tasks.annotation.prepared.contracts import (
     ClipManifest,
     PlayerAnnotation,
-    parse_annotation,
     read_json,
     sha256_file,
 )
-from src.tasks.annotation.migration.legacy_format.layout import published_video_path
-from src.tasks.annotation.migration.legacy_format.manifests import (
+from src.tasks.annotation.prepared.layout import published_video_path
+from src.tasks.annotation.prepared.manifests import (
     load_prepared_manifests,
     require_regular_path,
 )
-from src.tasks.annotation.migration.legacy_format.validation import validate_annotation
+from src.tasks.annotation.prepared.validation import validate_annotation
 
 PROCESSED_PLAYER_DIR = Path("annotated/processed/player")
 
@@ -52,9 +51,7 @@ def collect_clip_sources(
     sources: list[ClipSource] = []
     for path in paths:
         require_regular_path(path, root)
-        annotation = parse_annotation(read_json(path))
-        if not isinstance(annotation, PlayerAnnotation):
-            raise ValueError(f"{path}: expected a player annotation schema")
+        annotation = PlayerAnnotation.model_validate(read_json(path))
         if annotation.clip_id != path.stem:
             raise ValueError(f"{path}: clip_id {annotation.clip_id!r} differs from file name")
         manifest = manifests.get(annotation.clip_id)

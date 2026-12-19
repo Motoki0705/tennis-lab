@@ -7,7 +7,7 @@ preview campaignでは取得→プレー窓選別→clip準備→ball/player予�
 ballの新規planでは[標準pipelineのモデルと推論設定を固定する](../ball_detection/annotation/README.md#新規clipへの事前推論)。
 保存済み予測の定性確認には、以下の `prediction_preview` を使う。
 production campaignでは、現在 **ball / framesのみ**、レビュー→全clipの採用確認→
-[Web dataset への公開](../ball_detection/generate_dataset/frame_store/publishing/README.md)とreceiptの照合を行う。
+[Web dataset への公開](../ball_detection/generate_dataset/publishing/README.md)とreceiptの照合を行う。
 player bbox/poseを含むproduction planは明示的に拒否する。CLIのレビューは保存済みの予測receiptを
 初期値にする。sceneが指定した動画の白紙入力は、以下の[サービスAPI](#ローカル動画の白紙入力登録)で登録する。
 実装の経緯と未完了の受入条件は[親Issue](https://github.com/Motoki0705/tennis-lab/issues/1088)に残っている。
@@ -279,8 +279,8 @@ GPU工程はmain repositoryの共有queueに投入する。queue workerの起動
 モデルの初期登録には、根拠artifactを持つ `BootstrapModelOperation(task, evidence)` を
 `submit` する。レビュー方針と公開splitはplanに固定する。
 
-保存方式の検証も同じ資源scopeで実行する。`inspect_storage` で既存store全体の参照を固定し、
-`compare_storage` で形式・shard共有・RGB cacheを比較する。操作入力・測定定義は
+保存方式の検証も同じ資源scopeで実行する。`inspect_storage` で比較するdataset・store全体の参照を固定し、
+`compare_storage` で形式・shard共有・RGB cacheを比較する。adapterごとの入力・操作入力・測定定義は
 [保存比較](../base/annotation/storage/comparison/README.md)を参照する。
 
 10/25/50の並列条件は `benchmark-observe` / `benchmark-report` で既存workerの生存数と
@@ -455,8 +455,8 @@ controllerと所有jobを停止・終了確認し、修正版をテストしてc
 `stage` はsupervisor専用で、固定した入力digestとの対応を要求する。
 旧 `src.tennis_scene.chat_annotation` の運用CLI・local_agent・独立QA・kit/REQUEST・
 remote MCP/Tunnel/Docker・旧web UIは撤去済み。互換CLIは提供しない。
-旧形式の読取と保存台帳への登録は [migration](migration/README.md)、既存 Web datasetからの
-選手IDレビュー・pose生成は [player pose](../player_detection/annotation/pose/README.md) が所有する。
-後者は修正bboxを受け取る新production接続ではない。player bboxの累積publisher、修正bboxから
+[準備済み clip の台帳](prepared/manifests.py) は選手検出と Web events が共有する。
+既存 Web datasetからの選手IDレビュー・pose生成は [player pose](../player_detection/annotation/pose/README.md) が所有する。
+player bboxの累積publisher、修正bboxから
 tracking/IDレビューへの接続、pose公開receiptとplayer追加学習のcompositionが揃うまで、
 3種公開・両task学習のE2E acceptanceは未達として扱う。

@@ -12,7 +12,7 @@ from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
-from src.tasks.annotation.migration.legacy_format.contracts import (
+from src.tasks.annotation.prepared.contracts import (
     read_json,
     sha256_file,
 )

@@ -106,7 +106,7 @@ summary = summarize_annotation(saved)
 ```
 
 writerは共通の不変artifact保存を再利用する。同じbytesの再送は同じ参照を返し、
-異なる内容は旧v2を含め上書きしない。途中保存も新しいrevision pathへ書く。
+保存済みの内容を上書きしない。途中保存も新しいrevision pathへ書く。
 `model_copy()` などで検証を迂回した変更も、保存前に全体を再検証する。
 revision選択・CAS・workerの実行制御はこのAPIの責務外である。
 
@@ -121,11 +121,6 @@ scene/datasetへの接続時は登録側の固定入力から作ったexpected_i
 `require_complete=True` は未処理があれば拒否する。既定falseでは途中保存を読める。
 最終unknownはどちらでも読める。完成判定を「unknownが0」と定義し直さない。
 
-## 旧入力の変換
-
-旧入力を明示的に扱うのは [移行処理](migration.py) に限定する。
-元の記録、独立に照合した入力、対象と処理完了の根拠を検証する。通常の reader は旧形式を拒否する。
-
 ## 検証
 
 ```bash
@@ -135,5 +130,5 @@ scene/datasetへの接続時は登録側の固定入力から作ったexpected_i
 非対称なcamera/解像度・非zero元frame区間・可変PTSの10行に、観測・補間・一般推定・
 遮蔽推定・遮蔽あり補間・座標なし遮蔽・画面外・対象なし・最終unknown・未処理を混在させ、
 maskと件数を手計算と照合する。入力差替え拒否、不正状態/座標/由来、実JSONの不変保存と
-再読込、旧v2の4status対応と上書き拒否を含む。v2サンプルはmetadata/label解析用で動画復号を行わない。
-実GPT認識・実動画移行・scene三角測量・dataset公開の成立を、この契約テストの結果で代用しない。
+再読込、異なる内容での上書き拒否を含む。
+実GPT認識・scene三角測量・dataset公開の成立を、この契約テストの結果で代用しない。

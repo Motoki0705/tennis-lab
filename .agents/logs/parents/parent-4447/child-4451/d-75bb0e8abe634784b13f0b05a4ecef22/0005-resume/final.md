@@ -1,0 +1,5 @@
+参照リセットを `51a02c8face1c4073792e91c46a7ba6c62633c38` に実装しました。更新ごとの KL が9を超えると、次ラウンドで参照を直前の LoRA に切り替え、Adam の状態を初期化します。学習率と step は引き継ぎます。切替後の最初の有効な更新では、KL の絶対値が0.05を超えた時点で停止します。回帰テスト96件と pre-commit が合格し、readiness v2 との生成条件の一致も確認しました。 [PR #4468 の作業記録](https://github.com/Motoki0705/tennis-lab/pull/4468#issuecomment-7673567989)
+
+LSF 4312 は R13 を Drive に保存済みで、確認時点では R14 の step 444 まで進んでいました。R14 の保存後、次の更新前に停止する監視を meiji-ia 側で稼働させています。再開用環境は構築済みで、規約テストの合格と停止後の checkpoint 照合が揃い次第、独立ジョブが push と再開投入を行います。
+
+PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"local","job_ids":["20261213T135516Z_f4cf5f6d5136_grpo-4451-kl-reset-prepush-resume"]},"pr":4468,"head":"23ee4270e1adf7ea2aa2d06bc84be545b74bb84b","verification":[{"status":"passed","summary":"ローカル候補51a02c8face1c4073792e91c46a7ba6c62633c38で回帰96件とpre-commitに合格。参照切替、Adam初期化、LR継続、再開、readiness v2との一致を確認"},{"status":"passed","summary":"LSF 4314で再開環境を構築し、実装コミットと環境構築入力が一致"},{"status":"not_run","summary":"R14のDrive保存後の停止、push前規約テスト、再開投入、再開直後の実測KLは結果待ち"}]}

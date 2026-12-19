@@ -97,7 +97,7 @@ def _csv_rows(data: bytes) -> tuple[TrackNetFrame, ...]:
     return tuple(rows)
 
 
-def matches_legacy_native(
+def _matches_scaled_point(
     stored: Coordinate | None,
     native: Coordinate | None,
     scale: float,
@@ -132,7 +132,7 @@ def _interpolation_endpoints(point: BallObservation, index: int) -> tuple[int, i
     return support[0], support[1]
 
 
-def _check_legacy_point(
+def _check_scaled_point(
     point: BallObservation, clip: WebClip | MeijiClip, scale: float
 ) -> None:
     located = point.kind not in ("out_of_frame", "unresolved")
@@ -147,9 +147,9 @@ def _check_legacy_point(
     if isinstance(clip, WebClip) and clip.source_id is not None:
         if point.xy_image != point.xy_native:
             raise ValueError("Published Web coordinates must be native")
-    elif not matches_legacy_native(point.xy_image, point.xy_native, scale) and not (
+    elif not _matches_scaled_point(point.xy_image, point.xy_native, scale) and not (
         isinstance(clip, WebClip)
-        and matches_legacy_native(
+        and _matches_scaled_point(
             point.xy_image, point.xy_native, scale, previously_stored=True
         )
     ):
@@ -240,7 +240,7 @@ def _check_web(
     ):
         raise ValueError("Web observations disagree with the review decision")
     for point in row.balls:
-        _check_legacy_point(point, clip, scale)
+        _check_scaled_point(point, clip, scale)
         visibility = point.reported_visibility
         expected = _WEB_STATES.get(visibility) if isinstance(visibility, str) else None
         if visibility == "occluded":
@@ -332,7 +332,7 @@ def _check_meiji(
 ) -> None:
     point = row.point
     if clip.recording_kind == "3cam":
-        _check_legacy_point(point, clip, scale)
+        _check_scaled_point(point, clip, scale)
         if point.kind not in _MEIJI_3CAM_STATES or (
             point.reported_visibility != _MEIJI_3CAM_STATES[point.kind]
             or point.occluded is not (point.kind == "occlusion_estimated")

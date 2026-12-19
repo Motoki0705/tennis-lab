@@ -16,7 +16,7 @@ from threading import Event
 from time import sleep
 from typing import Any
 
-from src.tasks.annotation.migration.legacy_format.contracts import (
+from src.tasks.annotation.prepared.contracts import (
     read_json,
     sha256_file,
 )

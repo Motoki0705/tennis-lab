@@ -11,7 +11,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from src.tasks.annotation.migration.legacy_format.contracts import read_json
+from src.tasks.annotation.prepared.contracts import read_json
 from src.tasks.ball_detection.data.datasets.reader import BallDataset
 from src.utils.configuration import (
     BoundaryPathField,
@@ -43,7 +43,7 @@ PATH_BOUNDARY = NonHydraPathBoundary(
             allow_role_root=True,
         ),
         BoundaryPathField(
-            "ball_store",
+            "web_dataset",
             PathRole.DATA,
             PathDirection.INPUT,
             PathKind.DIRECTORY,
@@ -124,7 +124,7 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source-root", type=Path, required=True)
     parser.add_argument(
-        "--ball-store", type=Path, required=True, help="Web dataset root"
+        "--web-dataset", type=Path, required=True, help="Web dataset root"
     )
     parser.add_argument(
         "--expected-digest", help="Required Web dataset SHA-256, if pinned"
@@ -172,8 +172,8 @@ def _write_inventory(path: Path, document: dict[str, Any]) -> None:
 
 def _execute(args: argparse.Namespace) -> dict[str, Any]:
     root: Path = args.source_root.expanduser().resolve()
-    web_root: Path = args.ball_store.expanduser().resolve()
-    inputs = {"source_root": root, "ball_store": web_root}
+    web_root: Path = args.web_dataset.expanduser().resolve()
+    inputs = {"source_root": root, "web_dataset": web_root}
     cache_root = PROJECT_ROOT
     if args.command == "inventory":
         inputs["inventory_output"] = args.output.expanduser().resolve()
@@ -210,7 +210,7 @@ def _execute(args: argparse.Namespace) -> dict[str, Any]:
         independent_artifact_inputs=True,
     )
     root = paths.declared("source_root").path
-    web_root = paths.declared("ball_store").path
+    web_root = paths.declared("web_dataset").path
     for name in (
         "inventory_output",
         "campaign_output",

@@ -15,7 +15,7 @@ const output=process.env.SCREENSHOT_DIR||'/tmp/ball-statistics-charts';fs.mkdirS
  try{
   const page=await browser.newPage({viewport:{width:1540,height:1100},deviceScaleFactor:2,acceptDownloads:true});
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
-  const dataset='pose-approved/ball-mix-v2-player-pose-v1',scene=`${dataset}::${clip.clip.clip_id}`;
+  const dataset='pose-approved/poses-web',scene=`${dataset}::${clip.clip.clip_id}`;
   await page.route('http://statistics-charts.test/**',async route=>{
    const u=new URL(route.request().url());
    if(u.pathname==='/api/catalog')return route.fulfill({json:{task:'ball_detection',title:'Ball Detection',mode:'review',cuda_available:false,play_intervals_available:false,statistics_ui:'/statistics-static/panel.mjs',datasets:[{id:dataset,label:'Pose承認済み',available:true,count:report.clip_count,mode:'temporal'}],checkpoints:[],warnings:[]}});

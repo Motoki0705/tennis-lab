@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check the meiji-ia connection and read run status from SSH or Drive."""
+"""Manage the Meiji VPN on request, check meiji-ia and read SSH or Drive status."""
 
 from __future__ import annotations
 
@@ -9,14 +9,13 @@ import os
 import socket
 import subprocess
 import sys
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-PROBE = (
-    Path(__file__).resolve().parents[1]
-    / ".agents/skills/tennis-meiji-ia/scripts/remote/probes.py"
-)
+SKILL_SCRIPTS = Path(__file__).resolve().parents[1] / ".agents/skills/tennis-meiji-ia/scripts"
+PROBE = SKILL_SCRIPTS / "remote/probes.py"
 sys.path.insert(0, str(PROBE.parent))
 from probes import (  # noqa: E402
     ACTIVE,
@@ -60,15 +59,18 @@ def _ssh_probe(action: str, root: str, run_id: str = "") -> dict[str, Any]:
     return value
 
 
-def _network_checks() -> tuple[bool, bool]:
+def _ssh_target() -> tuple[str, int]:
+    config = run_text(["ssh", "-G", "meiji-ia"], timeout=6)
+    if config.returncode:
+        raise ValueError("ssh_config_invalid")
+    fields = dict(line.split(None, 1) for line in config.stdout.splitlines()
+                  if line.startswith(("hostname ", "port ")))
+    return fields.get("hostname", "meiji-ia"), int(fields.get("port", "22"))
+
+
+def _network_checks(target: tuple[str, int] | None = None) -> tuple[bool, bool]:
     try:
-        config = run_text(["ssh", "-G", "meiji-ia"], timeout=6)
-        if config.returncode:
-            return False, False
-        fields = dict(line.split(None, 1) for line in config.stdout.splitlines()
-                      if line.startswith(("hostname ", "port ")))
-        host = fields.get("hostname", "meiji-ia")
-        port = int(fields.get("port", "22"))
+        host, port = target or _ssh_target()
         socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
     except (OSError, ValueError, subprocess.TimeoutExpired):
         return False, False
@@ -77,6 +79,58 @@ def _network_checks() -> tuple[bool, bool]:
             return True, True
     except OSError:
         return True, False
+
+
+def _windows_vpn(action: str) -> str | None:
+    # PowerShell 5.1 accepts the Unicode command directly from WSL. Never return
+    # window contents, browser URLs or PowerShell's raw diagnostics to the caller.
+    if action not in ("connect", "disconnect"):
+        raise ValueError("invalid VPN action")
+    script = (SKILL_SCRIPTS / "vpn.ps1").read_text(encoding="utf-8")
+    command = "& {\n" + script + "\n} " + action
+    try:
+        result = run_text(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command], timeout=65)
+    except (OSError, subprocess.TimeoutExpired):
+        return "vpn_helper_unavailable_or_timed_out"
+    if result.returncode == 0:
+        return None
+    return {
+        10: "vpn_busy",
+        11: "vpn_profile_mismatch",
+        12: "vpn_adapter_state_conflict",
+        13: "vpn_window_mismatch",
+        14: "vpn_auth_or_connection_pending",
+        15: "vpn_disconnect_unconfirmed",
+    }.get(result.returncode, "vpn_helper_failed")
+
+
+def vpn(action: str) -> dict[str, Any]:
+    if action == "disconnect":
+        reason = _windows_vpn(action)
+        return {"ok": reason is None, "reason": reason}
+
+    try:
+        target = _ssh_target()
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return {"ok": False, "reason": "ssh_config_invalid"}
+    if target[0] == "meiji-ia" or not 1 <= target[1] <= 65535:
+        return {"ok": False, "reason": "ssh_config_invalid"}
+    started = not _network_checks(target)[1]
+    if started:
+        reason = _windows_vpn(action)
+        if reason:
+            return {"ok": False, "reason": reason}
+        # Windows can report Up before WSL receives DNS and routes.
+        deadline = time.monotonic() + 25
+        while not _network_checks(target)[1]:
+            if time.monotonic() >= deadline:
+                return {"ok": False, "started": True, "reason": "vpn_route_unavailable"}
+            time.sleep(2)
+    try:
+        connected = run_text([*SSH, "-n", "meiji-ia", "true"], timeout=12).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        connected = False
+    return {"ok": connected, "started": started, "reason": None if connected else "ssh_unavailable"}
 
 
 def doctor(root: str) -> dict[str, Any]:
@@ -112,7 +166,10 @@ def _drive_status(run_id: str | None, config: Path) -> dict[str, Any]:
     remote = os.environ.get("TENNIS_LAB_DRIVE_REMOTE", DRIVE_ROOT).rstrip("/") + "/operations/meiji-ia"
 
     def rclone(*args: str) -> subprocess.CompletedProcess[str]:
-        return run_text(["rclone", "--config", str(config), "--retries", "1", *args], timeout=20)
+        result: subprocess.CompletedProcess[str] = run_text(
+            ["rclone", "--config", str(config), "--retries", "1", *args], timeout=20,
+        )
+        return result
 
     listing = rclone(
         "lsf", remote, "--recursive", "--files-only", "--max-depth", "3",
@@ -193,6 +250,8 @@ def status(args: argparse.Namespace) -> dict[str, Any]:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    tunnel = commands.add_parser("vpn", help="operate Windows FortiClient explicitly from WSL")
+    tunnel.add_argument("action", choices=("connect", "disconnect"))
     check = commands.add_parser("doctor")
     show = commands.add_parser("status")
     for command in (check, show):
@@ -207,12 +266,17 @@ def main() -> int:
         default=os.environ.get("RCLONE_CONFIG") or Path.home() / DRIVE_CONFIG,
     )
     args = parser.parse_args()
-    if args.root and not Path(args.root).is_absolute():
+    if args.command != "vpn" and args.root and not Path(args.root).is_absolute():
         parser.error("--root must be an absolute server path")
     if args.command == "status" and args.run_id and not RUN_ID.fullmatch(args.run_id):
         parser.error("invalid --run-id")
     try:
-        result = doctor(args.root) if args.command == "doctor" else status(args)
+        if args.command == "vpn":
+            result = vpn(args.action)
+        elif args.command == "doctor":
+            result = doctor(args.root)
+        else:
+            result = status(args)
     except (OSError, subprocess.TimeoutExpired):
         result = {"ok": False, "reason": "command_unavailable_or_timed_out"}
     except (ValueError, KeyError, TypeError) as exc:

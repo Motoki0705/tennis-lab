@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Collection, Mapping
 from pathlib import Path
+from shutil import copyfile
 from tempfile import TemporaryDirectory
 from typing import Any
 
@@ -21,6 +23,7 @@ from src.utils.io import write_json_atomic
 ADAPTER_WEIGHTS = "adapter/adapter_model.safetensors"
 ADAPTER_CONFIG = "adapter/adapter_config.json"
 STATE = "state.pt"
+CHECKPOINT_FILES = (ADAPTER_WEIGHTS, ADAPTER_CONFIG, STATE)
 
 
 def save_checkpoint(
@@ -30,6 +33,8 @@ def save_checkpoint(
     scheduler: LRScheduler,
     identity: dict[str, Any],
     progress: dict[str, Any],
+    *,
+    extra_files: Mapping[str, Path] | None = None,
 ) -> None:
     if directory.exists():
         raise FileExistsError(directory)
@@ -47,10 +52,21 @@ def save_checkpoint(
         )
         (stage / "adapter" / "README.md").unlink(missing_ok=True)
         torch.save(state, stage / STATE)
-        files = {
-            name: sha256_file(stage / name)
-            for name in (ADAPTER_WEIGHTS, ADAPTER_CONFIG, STATE)
-        }
+        names = list(CHECKPOINT_FILES)
+        for name, source in (extra_files or {}).items():
+            relative = Path(name)
+            if (
+                relative.is_absolute()
+                or ".." in relative.parts
+                or name != relative.as_posix()
+                or name in (*CHECKPOINT_FILES, "checkpoint.json")
+            ):
+                raise ValueError(f"Invalid extra checkpoint file name: {name!r}")
+            destination = stage / relative
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            copyfile(source, destination)
+            names.append(name)
+        files = {name: sha256_file(stage / name) for name in names}
         write_json_atomic(
             stage / "checkpoint.json",
             {
@@ -63,13 +79,18 @@ def save_checkpoint(
         stage.rename(directory)
 
 
-def read_checkpoint(directory: Path, identity: dict[str, Any]) -> dict[str, Any]:
+def read_checkpoint(
+    directory: Path,
+    identity: dict[str, Any],
+    *,
+    extra_files: Collection[str] = (),
+) -> dict[str, Any]:
     info = json.loads((directory / "checkpoint.json").read_bytes())
     if info["schema_version"] != 1 or info["identity"] != identity:
         raise ValueError(
             "Checkpoint does not match the resolved training settings and inputs"
         )
-    if info["files"].keys() != {ADAPTER_WEIGHTS, ADAPTER_CONFIG, STATE}:
+    if info["files"].keys() != set(CHECKPOINT_FILES).union(extra_files):
         raise ValueError("Incomplete checkpoint manifest")
     for path, digest in info["files"].items():
         verify_file(directory / path, digest)
@@ -78,9 +99,16 @@ def read_checkpoint(directory: Path, identity: dict[str, Any]) -> dict[str, Any]
 
 
 def restore_training_state(
-    directory: Path, optimizer: Optimizer, scheduler: LRScheduler
+    directory: Path,
+    optimizer: Optimizer,
+    scheduler: LRScheduler,
+    *,
+    reset_optimizer: bool = False,
 ) -> None:
     state = torch.load(directory / STATE, map_location="cpu", weights_only=True)
-    optimizer.load_state_dict(state["optimizer"])
+    optimizer_state = state["optimizer"]
+    if reset_optimizer:
+        optimizer_state["state"] = {}
+    optimizer.load_state_dict(optimizer_state)
     scheduler.load_state_dict(state["scheduler"])
     restore_random_state(state["rng"])

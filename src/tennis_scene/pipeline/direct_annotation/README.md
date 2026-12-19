@@ -5,7 +5,7 @@
 `run_pipeline` defaults to `ball_detection.method=model`. Select `gpt_annotation`
 to register original camera videos, annotate without predictions, automatically
 continue saved timeout progress, reopen completed video annotations, reconstruct with
-fixed geometry, and optionally publish an active-ball dataset. No additional
+fixed geometry, and optionally publish to the Web dataset. No additional
 training is submitted by this path. People/body features retain their own settings.
 
 ## Pin the request
@@ -163,11 +163,9 @@ reader execute. It verifies estimated contributions and a frame with fewer than
 two usable views. Integration covers publication off/on and interruption before
 the workflow publication receipt. These results do not measure GPT recognition.
 
-Follow-up #1714 needs old annotations, original video/frame/PTS identities,
-recording groups/splits and migration provenance; it must not invent video states.
 Follow-up #1715 needs all three original videos, a frozen plan/policy/budget,
 the clip000 fixed bundle and its reference, plus parent-only ground truth from
 `human_annotations/ground_truth_v1/ground_truth.json`. Compare strategy measurements
 before selecting the production policy, then retain all 3030 judgments, summary,
 new 3D arrays/masks/provenance, snapshot/readback and overlays. Real annotation,
-migration, recognition acceptance and model training remain unexecuted here.
+recognition acceptance and model training remain unexecuted here.
