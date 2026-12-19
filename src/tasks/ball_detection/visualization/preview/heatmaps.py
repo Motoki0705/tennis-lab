@@ -25,6 +25,7 @@ from src.tasks.ball_detection.configuration import (
     BallRuntimePaths,
     require_external_outputs,
 )
+from src.tasks.ball_detection.data.coordinates import heatmap_center
 from src.tasks.ball_detection.visualization.preview.dataset import PreviewDataset
 from src.tasks.base.visualization.preview import (
     compose_titled_row as _compose_row,
@@ -158,9 +159,11 @@ def _frame_centers_xy(
     # Match the stored-to-model transform used to create the training heatmap.
     offset = int(endpoints)
     return [
-        (
-            float(coord[0].item() * (width - offset) / (original_w - offset) / (width - 1)) if width > 1 else 0.0,
-            float(coord[1].item() * (height - offset) / (original_h - offset) / (height - 1)) if height > 1 else 0.0,
+        heatmap_center(
+            coord[0].item() * (width - offset) / (original_w - offset),
+            coord[1].item() * (height - offset) / (original_h - offset),
+            width,
+            height,
         )
         for coord in coords
     ]

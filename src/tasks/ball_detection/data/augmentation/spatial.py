@@ -10,6 +10,7 @@ from typing import Any
 import cv2
 import numpy as np
 
+from src.tasks.ball_detection.data.coordinates import pixel_center
 from src.utils.data.augmentation import (
     IMAGENET_MEAN,
     IMAGENET_STD,
@@ -207,6 +208,7 @@ class HorizontalFlipAugmentation(BaseAugmentation):
         visibility: Visibility,
         *,
         rng: random.Random,
+        endpoints: bool = True,
     ) -> tuple[Frames, Coords, Visibility]:
         """Flip all frames horizontally with the configured probability."""
         if not self.enabled or rng.random() >= self.prob:
@@ -223,6 +225,10 @@ class HorizontalFlipAugmentation(BaseAugmentation):
             flipped_visibility: list[float] = []
             for (x, y), vis in zip(frame_coords, frame_visibility, strict=True):
                 if vis > 0:
+                    # Width-ratio points in the last strip reflect onto column
+                    # zero. Endpoint labels keep the strict post-warp bounds.
+                    if not endpoints:
+                        x = pixel_center(x, width)
                     flipped_coords.append(((width - 1) - x, y))
                     flipped_visibility.append(float(vis))
                 else:
@@ -686,6 +692,7 @@ class BallDetectionAugmentation:
         visibility: Visibility,
         *,
         rng: random.Random,
+        endpoints: bool,
     ) -> tuple[Frames, Coords, Visibility]:
         """Apply all configured augmentations in sequence."""
         out_frames: Frames = [frame.astype(np.float32, copy=True) for frame in frames]
@@ -694,12 +701,14 @@ class BallDetectionAugmentation:
             list(frame_visibility) for frame_visibility in visibility
         ]
         for transform in self.transforms:
-            out_frames, out_coords, out_visibility = transform.forward(
-                out_frames,
-                out_coords,
-                out_visibility,
-                rng=rng,
-            )
+            if isinstance(transform, HorizontalFlipAugmentation):
+                out_frames, out_coords, out_visibility = transform.forward(
+                    out_frames, out_coords, out_visibility, rng=rng, endpoints=endpoints
+                )
+            else:
+                out_frames, out_coords, out_visibility = transform.forward(
+                    out_frames, out_coords, out_visibility, rng=rng
+                )
         return out_frames, out_coords, out_visibility
 
 

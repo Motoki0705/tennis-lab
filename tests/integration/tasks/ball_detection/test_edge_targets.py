@@ -1,0 +1,114 @@
+"""Positive labels at the last pixel centre and in the remaining image strip."""
+
+from pathlib import Path
+
+import numpy as np
+import pytest
+import torch
+
+from src.tasks.ball_detection.data.augmentation.spatial import BallDetectionAugmentation
+from src.tasks.ball_detection.data.sequences import SequenceDataset
+from src.tasks.ball_detection.data.windows.all_frames import AllFrameWindowConfig
+from src.tasks.ball_detection.data.windows.dataset import FrozenBallWindowDataset
+from src.tasks.ball_detection.data.windows.plan import prepare_windows
+from tests.support.tasks.ball_detection.training_data import (
+    inputs,
+    tracknet,
+    training_config,
+)
+from tests.support.tasks.ball_detection.web import ball, frame, write_web_clip
+
+
+@pytest.mark.parametrize("flip", [False, True])
+def test_resized_heatmaps_keep_edge_positives_and_original_references(
+    tmp_path: Path, flip: bool
+) -> None:
+    points = [(63.0, 18.0), (20.0, 47.5), (63.5, 47.0), (24.0, 12.0)]
+    write_web_clip(
+        tmp_path / "ball_detection/web",
+        "chat_annotation/match__edge",
+        [frame(i, ball(xy=xy)) for i, xy in enumerate(points)],
+    )
+    config = training_config(tmp_path, frames=4, names=("web",))
+    config.data.image_size = [16, 32]
+    config.data.heatmap_size = [16, 32]
+    config.data.augmentation.horizontal_flip.enabled = flip
+    config.data.augmentation.horizontal_flip.prob = 1.0
+    dataset = SequenceDataset(
+        inputs(tmp_path, "web"),
+        "train",
+        stride=1,
+        config=config,
+        augmentation=BallDetectionAugmentation(config.data.augmentation)
+        if flip
+        else None,
+    )
+    sample = dataset[0]
+    assert sample["supervised"].all() and sample["visibility"][:, 0].all()
+    assert sample["candidate_reference"]["observed"].all()
+    np.testing.assert_array_equal(sample["candidate_reference"]["xy"], points)
+    if not flip:
+        np.testing.assert_array_equal(sample["coords"][:, 0], points)
+    peaks = (
+        [(0, 6), (21, 15), (0, 15), (19, 4)]
+        if flip
+        else [(31, 6), (10, 15), (31, 15), (12, 4)]
+    )
+    for heatmap, (x, y) in zip(sample["heatmaps"], peaks, strict=True):
+        assert heatmap[y, x].item() == pytest.approx(1.0)
+        assert int(heatmap.argmax()) == y * 32 + x
+
+
+@pytest.mark.parametrize("scale", [1, 2])
+def test_temporal_window_retains_native_last_pixel_and_fractional_edge(
+    tmp_path: Path, scale: int
+) -> None:
+    # The last native centre maps to 63.5 in a half-size recording.
+    width, height = 64 * scale, 48 * scale
+    native = [
+        (width - 1.0, 12.0),
+        (20.0, height - 0.5),
+        (width - 0.5, height - 1.0),
+        (0.0, 0.0),
+    ]
+    rows = [
+        frame(
+            i, ball(xy=(x / scale, y / scale)).model_copy(update={"xy_native": (x, y)})
+        )
+        for i, (x, y) in enumerate(native)
+    ]
+    write_web_clip(
+        tmp_path / "ball_detection/web",
+        "chat_annotation/match__edge",
+        rows,
+        native_size=(width, height),
+    )
+    plan = tmp_path / "windows"
+    prepare_windows(
+        inputs(tmp_path, "web"),
+        plan,
+        configs=[
+            AllFrameWindowConfig(4, max_window_length=4, pack_length=4, pack_stride=4)
+        ],
+    )
+    sample = FrozenBallWindowDataset(plan / "train_T4.json", split="train")[0]
+    assert sample["position_valid"].all() and sample["heatmap_valid"].all()
+    assert sample["position_weight"].sum() == sample["heatmap_weight"].sum() == 4
+    torch.testing.assert_close(
+        sample["uv"],
+        torch.tensor(
+            [[1.0, 12 / (height - 1)], [20 / (width - 1), 1.0], [1.0, 1.0], [0.0, 0.0]]
+        ),
+    )
+
+
+def test_tracknet_corner_survives_downsampling(tmp_path: Path) -> None:
+    tracknet(tmp_path, ["train"], ["observed", "observed"], xy=(63, 47))
+    config = training_config(tmp_path)
+    config.data.image_size = [24, 32]
+    sample = SequenceDataset(
+        inputs(tmp_path, "tracknet"), "train", stride=1, config=config
+    )[0]
+    assert sample["supervised"].all() and sample["visibility"][:, 0].all()
+    assert (sample["heatmaps"][:, -1, -1] == 1.0).all()
+    assert sample["coords"][0, 0].tolist() == [63.0, 47.0]

@@ -30,6 +30,7 @@ from src.tasks.ball_detection.data.augmentation.spatial import (
     BallDetectionAugmentation,
     denormalize_tensor_images_imagenet,
 )
+from src.tasks.ball_detection.data.coordinates import pixel_center
 from src.tasks.ball_detection.data.types import BallDetectionSample
 from src.tasks.ball_detection.visualization.preview.dataset import PreviewDataset
 from src.tasks.base.visualization.preview import resolve_sample_indices
@@ -264,8 +265,10 @@ def _annotate_frames(
         for coord, visible in zip(frame_coords, frame_visibility, strict=True):
             if float(visible) <= 0.0:
                 continue
-            x_pos = round(float(coord[0]) * (frame_width - offset) / (original_width - offset))
-            y_pos = round(float(coord[1]) * (frame_height - offset) / (original_height - offset))
+            x = float(coord[0]) * (frame_width - offset) / (original_width - offset)
+            y = float(coord[1]) * (frame_height - offset) / (original_height - offset)
+            x_pos = round(pixel_center(x, frame_width))
+            y_pos = round(pixel_center(y, frame_height))
             cv2.circle(
                 overlay,
                 center=(x_pos, y_pos),
