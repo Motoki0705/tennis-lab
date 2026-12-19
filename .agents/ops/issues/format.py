@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from urllib.parse import quote, unquote
 
 PARENT_LABEL = "issue:parent"
 CHILD_LABEL = "issue:child"
@@ -232,9 +233,70 @@ def validate_acceptance(text: str) -> None:
         raise ValueError("Acceptance checklist must contain at least one criterion")
 
 
+def protected_improvement(body: str, *, is_child: bool) -> bool:
+    """Validate first-line provenance and identify externally approved issues."""
+    prefixes = (
+        "<!-- ops-report-proposal:",
+        "<!-- parent-improvement-source:",
+        "<!-- parent-improvement-extraction:",
+        "<!-- parent-improvement-proposal:",
+    )
+    if not any(prefix in body for prefix in prefixes):
+        return False
+    _, markers = scan_markdown(body, prefixes=prefixes)
+    if not markers:
+        return False
+    if len(markers) != 1 or markers[0][0] != 0:
+        raise ValueError(
+            "improvement or report marker must occur once on the first line"
+        )
+    line = markers[0][1]
+    if line.startswith("<!-- ops-report-proposal:"):
+        report = re.fullmatch(
+            r"<!-- ops-report-proposal: [A-Za-z0-9][A-Za-z0-9_.:-]* report=#[1-9][0-9]* option=([^ ]*) -->",
+            line,
+        )
+        if not report:
+            raise ValueError("invalid report proposal marker")
+        option = unquote(report[1], errors="strict")
+        if option:
+            _line(option, "selected option")
+        if quote(option, safe="") != report[1]:
+            raise ValueError("noncanonical report proposal option")
+        return False
+    if re.fullmatch(
+        r"<!-- parent-improvement-source:v1 parent=[1-9][0-9]* key=[a-z0-9][a-z0-9-]{0,63} -->",
+        line,
+    ):
+        if is_child:
+            raise ValueError(
+                "an improvement proposal must remain an independent parent"
+            )
+        return True
+    if re.fullmatch(
+        r"<!-- parent-improvement-proposal:v1 parent=[1-9][0-9]* generation=[1-9][0-9]* -->",
+        line,
+    ):
+        return True
+    extraction = re.fullmatch(
+        r"<!-- parent-improvement-extraction:v1 parent=([1-9][0-9]*) proposal=[1-9][0-9]* candidates=(.+) -->",
+        line,
+    )
+    if not extraction:
+        raise ValueError("invalid improvement marker")
+    candidates = extraction[2].split(",")
+    if candidates != sorted(set(candidates)) or any(
+        not re.fullmatch(rf"I-{extraction[1]}-[a-z0-9][a-z0-9-]{{0,63}}", candidate)
+        for candidate in candidates
+    ):
+        raise ValueError("invalid improvement extraction candidates")
+    return True
+
+
 def validate_body(body: str, *, is_child: bool) -> tuple[str, ...]:
     errors: list[str] = []
     try:
+        protected_improvement(body, is_child=is_child)
         reference = parent_reference(body)
         if (reference is not None) != is_child:
             errors.append("parent reference must be present only for a child")

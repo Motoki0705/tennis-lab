@@ -89,6 +89,45 @@ def legacy_records(root: Path) -> Iterator[tuple[str, dict[str, Any]]]:
         yield key, row
 
 
+def registered_runs(root: Path) -> Iterator[tuple[Path, str | None]]:
+    """Explicit run paths can outlive a release and need not use the default layout."""
+    folder = root / "parent-sessions"
+    for _, row in legacy_records(root):
+        for task in row["tasks"].values():
+            helpers = task.get("helpers", {})
+            if not isinstance(helpers, dict):
+                raise CleanupError("invalid legacy helpers")
+            for worker in (task, *helpers.values()):
+                if not isinstance(worker, dict) or not isinstance(
+                    worker.get("worker_runs", []), list
+                ):
+                    raise CleanupError("invalid legacy worker runs")
+                for run in worker.get("worker_runs", []):
+                    name = run.get("run_dir") if isinstance(run, dict) else None
+                    if not isinstance(name, str) or not name:
+                        raise CleanupError("invalid legacy worker run path")
+                    directory = (folder / name).resolve()
+                    if not Path(name).is_absolute() and not directory.is_relative_to(
+                        folder
+                    ):
+                        raise CleanupError("legacy worker run escapes parent state")
+                    if run.get("delegation_id") != worker.get("delegation_id"):
+                        # A superseded reservation may never have launched.
+                        if directory.exists():
+                            yield directory, None
+                        continue
+                    yield directory, worker.get("worktree")
+        for job in (row.get("dispatch") or {}).get("jobs", {}).values():
+            if job.get("phase") == "reserved" or job.get("cancelled_before_start"):
+                continue
+            if "directory" not in job and job.get("phase") == "ended":
+                continue  # Historical terminal jobs can predate the runner.
+            name = job.get("directory")
+            if not isinstance(name, str) or not Path(name).is_absolute():
+                raise CleanupError("invalid legacy job directory")
+            yield Path(name) / "runtime", job.get("cwd")
+
+
 def old_worker_uses(root: Path, key: str, path: Path, row: dict[str, Any]) -> bool:
     """A pinned assignment can have a separate checkout even between runs."""
 

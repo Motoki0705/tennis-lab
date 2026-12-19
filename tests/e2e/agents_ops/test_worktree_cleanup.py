@@ -605,6 +605,14 @@ def test_unrelated_broken_fixture_does_not_block_expired_worktree(lab: Lab) -> N
     [
         "lead/o__r/issue-1/workers/alpha/turn-001",
         "lead/o__r/issue-1/reviews/001/run",
+        "parent-sessions/worker-runs/delegation/turn",
+        "parent-sessions/reviews/review/agent-runtime",
+        "parent-sessions/reviews/review/attempts/2/agent-runtime",
+        "parent-sessions/reviews/review/launches/1/agent-runtime",
+        "review/runs/review/agent-runtime",
+        "review-evaluation/minimum/runs/review/agent-runtime",
+        "dispatcher/judgements/decision/agent-runtime",
+        "dispatcher/workers/assignment/job/runtime",
     ],
 )
 def test_incomplete_legacy_runs_are_never_stopped_by_new_generation(
@@ -621,6 +629,47 @@ def test_incomplete_legacy_runs_are_never_stopped_by_new_generation(
     assert code == 1 and "unfinished run" in report["results"][0]["error"]
     assert path.exists() and not calls.exists()
     assert (directory / "result.json").read_bytes() == before
+
+
+@pytest.mark.parametrize("source", ["primary", "helper", "dispatcher"])
+def test_released_assignment_preserves_only_unreclaimed_registered_runs(
+    lab: Lab, source: str
+) -> None:
+    path, other = lab.add("retained"), lab.add("unrelated")
+    row = parent_row()
+    row["status"] = "released"
+    job = lab.repo.parent / "external"
+    directory = job / "runtime"
+    if source == "dispatcher":
+        row["dispatch"] = {
+            "jobs": {
+                "old": {"phase": "ended", "directory": str(job), "cwd": str(path)},
+                "cancelled": {"phase": "ended", "cancelled_before_start": True},
+            }
+        }
+    else:
+        worker = {
+            "worktree": str(path),
+            "delegation_id": "a" * 32,
+            "worker_runs": [
+                {"delegation_id": "b" * 32, "run_dir": "unused-reservation"},
+                {"delegation_id": "a" * 32, "run_dir": str(directory)},
+            ],
+        }
+        row["tasks"]["2"] = (
+            worker if source == "primary" else {"helpers": {"named": worker}}
+        )
+    registry = save_registry(lab, row)
+    saved = registry.read_bytes()
+    directory.mkdir(parents=True)
+    # A damaged result and no invocation still have independent cwd evidence.
+    record = directory / "result.json"
+    record.write_text("invalid")
+    lab.now += LIFETIME
+    code, report = lab.cleaner().run(cleanup=True)
+    assert code == 1 and "related runner record" in str(report["results"])
+    assert path.exists() and not other.exists()
+    assert registry.read_bytes() == saved and record.read_text() == "invalid"
 
 
 @pytest.mark.parametrize("source", ["roster", "lock", "marker", "broken-link"])

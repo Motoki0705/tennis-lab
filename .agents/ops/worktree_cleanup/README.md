@@ -100,7 +100,7 @@ registry更新は行わない。実際の停止・隔離後の参照消失・削
 
 [registry.py](registry.py) は共通名簿 `agent-workflows/leads.sqlite3` の `leads.cwd` を読み取り専用で照合する。共通名簿の保存先が異なる場合にも、Git の管理ディレクトリに `agent-workflows.active` があれば保護する。スキャン後に担当が決まる場合に備え、停止・隔離前にも照合する。旧名簿 `parent-sessions/registry.json` はv1の本体とv2の索引・本体に対応する。対象に旧担当・引継ぎ待ちの有効な作業場所、別に確保されたワーカーのworktreeや未終了ジョブがあれば停止しない。書き込み・解除・未完了トランザクションの修復は行わない。
 
-[run_records.py](run_records.py) は旧委任・レビューの未終了記録がある対象の削除を止める。研究実行は `logs/*` と対象プロセスの `AGENT_RUNTIME_RUN_DIR` から探し、停止前に対象のcwdを、停止後に終了・回収とrunner/CLI/groupの消滅を確認する。
+[run_records.py](run_records.py) は旧担当の解除後も、旧委任・レビュー・判定の保存先と旧名簿に登録された実行先を照合する。終了と回収を確認できない旧実行は、対象の作業場所の削除を止める。研究実行は `logs/*` と対象プロセスの `AGENT_RUNTIME_RUN_DIR` から探し、停止前に対象のcwdを、停止後に終了・回収とrunner/CLI/groupの消滅を確認する。
 state root全体の再帰走査や、workflow自身の `result.json` の読み込みは行わない。
 破損したrunner記録は、registryと独立した `invocation.json` のcwdから対象との関係を分類し、
 `stop_diagnostics` に場所・理由・根拠を表示する。対象外と確認できた記録はそのworktreeの削除を止めず、

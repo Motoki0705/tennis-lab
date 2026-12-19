@@ -43,6 +43,8 @@ tl local-jobs status <job_id>
 
 標準の保存場所は `$XDG_STATE_HOME/tennis-lab-agents/parent-sessions/local-jobs`（既定の基点は `~/.local/state`）。環境変数の記録やログを保護するため、新規ジョブの保存場所はGit作業ツリー外に置く。独自の保存場所を使う場合は `TL_LOCAL_JOBS_DIR` に以前と同じ絶対パスを指定する。終了後は `state` と `exit_code`、`log_path` を照合する。
 
+`local-jobs` の公開操作は `start` と `status` のみ。停止の許可を受けた担当は、`status` が返す作業場所と unit が当該ジョブのものか確認し、`systemctl --user show "$unit" -p ExecStart -p ActiveState -p MainPID` で実体を照合する。実行中で対象が一致した場合だけ `systemctl --user stop "$unit"` を使い、unit とジョブの両方で終了・回収を確認する。
+
 ## 運用入口の起動
 
 運用コードの入口はすべて `tl <entry>` で起動する。入口名とmoduleの対応は

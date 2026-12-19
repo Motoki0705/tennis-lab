@@ -145,8 +145,29 @@ def test_retired_entries_are_unavailable() -> None:
         "worker-status",
         "merge-gate",
         "project-progress",
+        "issues",
+        "retrieval-mcp",
+        "review-mcp",
+        "review-evaluation",
     ):
         assert not any(k == retired or k.startswith(retired + "-") for k in entries)
+    for prefix in (
+        "lead",
+        "board",
+        "herdr_labels",
+        "lib.agent_runtime",
+        "parent",
+        "dispatcher",
+        "worker_status",
+        "review",
+        "project_progress",
+        "issues",
+        "lib.review_tools",
+        "lib.ops_review",
+    ):
+        for entry in entries.values():
+            module = entry["module"]
+            assert module != prefix and not module.startswith(prefix + ".")
     for path in (
         "lead",
         "board",

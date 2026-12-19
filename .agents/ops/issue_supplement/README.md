@@ -17,7 +17,8 @@ workflowは `vars.ISSUE_SUPPLEMENT_ENABLED_SINCE` の値をCLIの `--enabled-sin
 Variables APIの追加権限を持たないjobでは `read_enabled_since` を呼ばず、権限エラー後のfallbackも行わない。
 有効化前のissue、`issue:parent` ラベルのないissue、処理済みの自動イベントには何も書き込まない。
 既存の階層化されたIssueは元の書式に沿って検査する。
-既存の改善提案と承認済み記録は対象外。識別行が空行や前文の後に移動した場合や、重複・破損がある場合は、本文とラベルを変更せずに停止する。コードフェンスやコメント内の記載例は識別行として扱わない。
+既存の改善提案と承認済み記録は対象外。旧形式の `parent-improvement-source` も元Issueに承認記録があり得るため対象外とする。
+改善提案や `ops-report-proposal` の識別行が空行や前文の後に移動した場合や、重複・破損がある場合は、本文とラベルを変更せずに停止する。コードフェンスやコメント内の記載例は識別行として扱わない。
 
 同じissueのrunをconcurrencyで直列化し、実行中のrunは取り消さない。
 

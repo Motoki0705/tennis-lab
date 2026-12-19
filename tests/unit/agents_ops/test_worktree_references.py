@@ -369,40 +369,59 @@ def test_reference_observed_before_parent_exit_keeps_the_snapshot_child_edge(
 
 @pytest.mark.parametrize(
     "case",
-    ["completed", "running", "unconfirmed", "runner", "agent", "group", "unknown"],
+    [
+        "completed",
+        "failed",
+        "running",
+        "unconfirmed",
+        "runner",
+        "agent",
+        "group",
+        "unknown",
+    ],
 )
-def test_legacy_default_log_is_never_sent_to_research_runner(
-    files: ProcFiles, monkeypatch: pytest.MonkeyPatch, case: str
+@pytest.mark.parametrize(
+    "location",
+    [
+        "logs/example",
+        "parent-sessions/worker-runs/delegation/turn",
+        "parent-sessions/reviews/old/agent-runtime",
+    ],
+)
+def test_legacy_log_is_never_sent_to_research_runner(
+    files: ProcFiles, monkeypatch: pytest.MonkeyPatch, case: str, location: str
 ) -> None:
     records = importlib.import_module("worktree_cleanup.run_records")
     processes = records.processes
     files.add(12, 11, "30")
     source = files.root.parent / "state"
-    directory = source / "logs/12345678-1234-4123-8432-123456789abc"
+    directory = source / location
     directory.mkdir(parents=True)
     path = directory / "result.json"
-    path.write_text(
-        json.dumps(
-            {
-                "schema_version": 1,
-                "run_id": directory.name,
-                "run_dir": str(directory),
-                "result": "running" if case == "running" else "completed",
-                "cleanup_complete": case not in ("running", "unconfirmed"),
-                "runner": files.view[11]["identity"],
-                "agent_spawned": True,
-                "process": files.view[12]["identity"],
-                "contract": {
-                    "cwd": str(files.root),
-                    "settings": {
-                        "profile": "unknown" if case == "unknown" else None,
-                        "agent": "codex",
-                        "role": "implementation",
-                    },
-                },
-            }
-        )
-    )
+    record: dict[str, Any] = {
+        "schema_version": 1,
+        "run_id": "12345678-1234-4123-8432-123456789abc",
+        "run_dir": str(directory),
+        "result": "running" if case == "running" else "completed",
+        "cleanup_complete": case not in ("running", "unconfirmed"),
+        "runner": files.view[11]["identity"],
+        "agent_spawned": True,
+        "process": files.view[12]["identity"],
+        "contract": {
+            "cwd": str(files.root),
+            "settings": {
+                "profile": "unknown" if case == "unknown" else None,
+                "agent": "codex",
+                "role": "implementation",
+            },
+        },
+    }
+    if directory.name == "agent-runtime" and case != "unknown":
+        del record["agent_spawned"]
+        record["contract"]["settings"].update(profile="review", role="review")
+    if case == "failed":
+        record.update(result="failed", agent_spawned=False, process=None)
+    path.write_text(json.dumps(record))
     saved = path.read_bytes()
     monkeypatch.setattr(processes, "run_directories", lambda root: set())
     monkeypatch.setattr(
@@ -422,6 +441,6 @@ def test_legacy_default_log_is_never_sent_to_research_runner(
     finder = records.RunRecords(source)
     selected, _, errors = finder.select(files.root)
     assert selected == []
-    assert bool(errors) is (case != "completed")
+    assert bool(errors) is (case not in ("completed", "failed"))
     assert finder.select(files.root.with_name("other")) == ([], [], [])
     assert path.read_bytes() == saved

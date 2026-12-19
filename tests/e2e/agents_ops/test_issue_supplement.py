@@ -2233,19 +2233,22 @@ def test_manual_validation_uses_production_repair_flow_without_github_writes(
         validation.agy._check_user_settings(env.root)
 
 
-@pytest.mark.parametrize("kind", ["proposal", "extraction"])
-def test_improvement_projection_and_approved_extraction_are_not_supplemented(
-    supplement_env: SupplementEnv, kind: str
+SOURCE = "<!-- parent-improvement-source:v1 parent=2 key=first -->"
+EXTRACTION = (
+    "<!-- parent-improvement-extraction:v1 parent=2 proposal=3 candidates=I-2-first -->"
+)
+PROPOSAL = "<!-- parent-improvement-proposal:v1 parent=2 generation=1 -->"
+REPORT = "<!-- ops-report-proposal: R-1 report=#90 option=%E7%B6%99%E7%B6%9A -->"
+
+
+@pytest.mark.parametrize("marker", [PROPOSAL, EXTRACTION, SOURCE])
+def test_improvement_issues_are_not_supplemented(
+    supplement_env: SupplementEnv, marker: str
 ) -> None:
     env = supplement_env
     state = env.state()
-    marker = (
-        "<!-- parent-improvement-proposal:v1 parent=2 generation=1 -->"
-        if kind == "proposal"
-        else "<!-- parent-improvement-extraction:v1 parent=2 proposal=3 candidates=I-2-first -->"
-    )
     state["issue"]["body"] = marker + "\n\n" + env.original
-    if kind == "proposal":
+    if marker == PROPOSAL:
         state["issue"]["labels"].append({"name": "issue:proposal"})
     env.save(state)
     assert env.run("supplement") == 0
@@ -2256,17 +2259,15 @@ def test_improvement_projection_and_approved_extraction_are_not_supplemented(
 
 
 @pytest.mark.parametrize("late", [False, True])
-def test_misplaced_approved_marker_blocks_generation_and_patch(
-    supplement_env: SupplementEnv, late: bool
+@pytest.mark.parametrize("marker", [EXTRACTION, SOURCE, REPORT])
+def test_misplaced_marker_blocks_generation_and_patch(
+    supplement_env: SupplementEnv, late: bool, marker: str
 ) -> None:
     env = supplement_env
     if late:
         assert env.run("supplement") == 0 and env.bundle()["status"] == "ready"
     state = env.state()
-    body = (
-        "\n<!-- parent-improvement-extraction:v1 parent=2 proposal=3 candidates=I-2-first -->\n\n"
-        + env.original
-    )
+    body = f"\n{marker}\n\n{env.original}"
     if late:
         state["mutation"] = {"read": state["issue_reads"] + 2, "body": body}
     else:
@@ -2279,6 +2280,38 @@ def test_misplaced_approved_marker_blocks_generation_and_patch(
         assert env.run("supplement") == 1 and not env.calls("agy")
     assert env.run("fail") == 1
     assert not env.mutations() and env.state()["issue"]["body"] == body
+
+
+def test_historical_proposal_sources_are_validated_before_writing(
+    original: str,
+) -> None:
+    enabled = "2026-01-01T00:00:00Z"
+    with pytest.raises(ValueError, match="independent parent"):
+        pipeline.supplement_state(
+            ["issue:parent", "issue:child"], enabled, enabled, body=SOURCE
+        )
+    for marker in (
+        SOURCE + "\n" + SOURCE,
+        SOURCE + "\n" + EXTRACTION,
+        SOURCE.replace("v1", "v2"),
+        SOURCE.replace(" key=first", ""),
+        SOURCE.replace("first", "Bad"),
+        REPORT + "\n" + REPORT,
+        REPORT.replace("#90", "#0"),
+        REPORT.replace("%E7", "%e7"),
+        REPORT.replace("%E7", "%ZZ"),
+    ):
+        body = marker + "\n" + original
+        assert issue_format.validate_body(body, is_child=False)
+        with pytest.raises(ValueError):
+            pipeline.supplement_state(["issue:parent"], enabled, enabled, body=body)
+    for marker in (REPORT, f"~~~\n{SOURCE}\n~~~", f"<!--\n{SOURCE}", f"> {SOURCE}"):
+        body = marker + "\n" + original
+        assert not issue_format.validate_body(body, is_child=False)
+        assert (
+            pipeline.supplement_state(["issue:parent"], enabled, enabled, body=body)
+            == "pending"
+        )
 
 
 def test_workflow_isolated_dependencies_cover_issue_supplement_imports() -> None:
