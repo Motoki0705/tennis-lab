@@ -106,9 +106,21 @@ def test_tracknet_corner_survives_downsampling(tmp_path: Path) -> None:
     tracknet(tmp_path, ["train"], ["observed", "observed"], xy=(63, 47))
     config = training_config(tmp_path)
     config.data.image_size = [24, 32]
-    sample = SequenceDataset(
-        inputs(tmp_path, "tracknet"), "train", stride=1, config=config
-    )[0]
+    data = inputs(tmp_path, "tracknet")
+    sample = SequenceDataset(data, "train", stride=1, config=config)[0]
     assert sample["supervised"].all() and sample["visibility"][:, 0].all()
     assert (sample["heatmaps"][:, -1, -1] == 1.0).all()
     assert sample["coords"][0, 0].tolist() == [63.0, 47.0]
+
+    # Evaluation retains only normalization, even for a training recipe that
+    # always flips. The corner must remain at the bottom right.
+    config.data.augmentation.normalize_imagenet.enabled = True
+    config.data.augmentation.horizontal_flip.enabled = True
+    config.data.augmentation.horizontal_flip.prob = 1.0
+    normalize = BallDetectionAugmentation.from_eval_config(config.data.augmentation)
+    normalized = SequenceDataset(
+        data, "train", stride=1, config=config, augmentation=normalize
+    )[0]
+    assert not torch.equal(normalized["images"], sample["images"])
+    torch.testing.assert_close(normalized["heatmaps"], sample["heatmaps"])
+    torch.testing.assert_close(normalized["coords"], sample["coords"])
