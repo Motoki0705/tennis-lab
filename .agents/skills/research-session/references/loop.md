@@ -4,7 +4,7 @@
 
 1. 研究issueの固定条件と関連する [knowledge](../../../../knowledge/README.md) を読み、現行実装とボトルネックを確認する。baselineの版と評価を照合し、条件が異なる既存測定は固定条件で測り直す。開始時に [論文・OSSを調査する](external-knowledge.md)。
 2. `state.md` の現在地、`ledger.md` の試行と失敗、`hypotheses.md` の未決の候補を読み、今回の仮説・変更・期待する改善・評価方法を定める。期待効果と、結果が次の判断を変えるかを見て選ぶ。
-3. [実験ワーカー](#実験ワーカーに任せる) に委任する。必要な場合に限って複数の候補を並べ、出力先を実験ごとに分ける。同じworktreeでの書き込みは直列に行う。
+3. [実験ワーカー](#実験ワーカーに任せる) に委任する。登録先での編集は直列に行い、[実行用worktreeと出力先](#実験ごとに入力を固定する) は実験ごとに分ける。
 4. 評価対象・seed・コマンドと差分を確認して [観測と解釈を記録](records.md) し、[主張チェックリスト](evidence-checklist.md) に照らす。失敗・中断・棄却の根拠も記録する。副指標と合意した下流への影響を確認する。
 5. 観測から、改善の深化、別手法の探索、棄却、組み合わせのどれを次に試すか決める。改善が止まった、類似仮説が続く、失敗原因を絞れないときは [外部知識](external-knowledge.md) を入れる。リードが判断し、目標、残予算、停止条件を照合して続ける。
 6. 有効な結果が出たら [再現検証と取り込み](#成果の確定と連絡) へ進む。停止条件を満たせば [終了](#終了と再開) へ進む。
@@ -17,11 +17,28 @@
 
 `lead guide --workers` に従い、研究Issueの番号と実験IDで委任する。実験記録の `E001` にはワーカー名 `--name e001` を使う。変更が必要な実験には `--write` を指定する。同じ実験は同じ名前と `--resume` で続ける。`lead work N` の結果と差分・成果物を照合する。queue の `--issue` は研究Issueを使う。
 
-### 実行と確認の共通条件
+### 実験ごとに入力を固定する
 
-- ローカルGPUの学習・評価・smokeには [training queue](../../training-queue/SKILL.md) を使う。ワーカーが投入仕様を用意し、共有キューやローカルジョブの保存先が権限外なら、リードが予算、実行内容、重複の有無を照合し、一度だけ投入してジョブIDと結果を同じワーカーに返す。`--provider` と `--session` は実行元を指定する。ワーカーからqueue workerを起動しない。Colabは人間が指定した場合に [Colabの手順](../../tennis-colab/SKILL.md) を使う。
-- 実験担当は測定値・条件・ログ・job IDと、専用worktreeのcommitや再現に必要な差分を返す。
-- 実験の基準commitから実行commitまでの `git diff --name-status` と `git diff` を読み、作業ツリーの `git status --short` も確認する。禁止パスとともに、許可された設定変更による評価コード・GT・データ版の差し替えがないか実行コマンドと記録で照合する。条件違反の測定は比較から外し、その理由を残して固定条件でやり直す。
+キューは投入時の作業場所で、実行開始時にコードと設定を読む。待機中の E001 と次の E002 が同じ場所を参照すると、E001 に E002 の設定が使われる。
+
+1. リードは候補ごとの基準commitを指定する。ワーカーは登録先で実装・検証し、投入仕様を返す。リードはコードと設定を含む実行commitの完全な SHA を `run_sha` に固定し、基準からの `git diff --name-status` と `git diff` で他候補の変更や禁止パスの混入がないことを確認する。
+2. リードはメインcheckoutの絶対パスを `main`、その `.claude/worktrees/` 配下の未使用の絶対パスを `run_tree` とし、`git worktree add --detach --lock --reason agent-workflows "$run_tree" "$run_sha"` で[期限掃除から保護](../../../README.md#担当の切替)する。[ストレージの初期化](../../../ops/storage_tier/README.md#worktrees-and-service) 後、`git status --short` と実行コマンドを照合する。コード・設定はこのworktreeから読み、共有データ・checkpointは固定版を指定する。登録先を指す絶対パスや `PYTHONPATH` を残さない。
+3. リードは予算・内容・重複の有無を照合し、実行用worktreeのルートから一度だけ投入する。次の候補は登録先で準備する。待機中から関連ジョブがすべて終了するまで実行用worktreeと共有入力を変更しない。修正は新しい実験IDと実行場所を使う。
+
+ローカルGPUの学習・評価・smokeには [training queue](../../training-queue/SKILL.md) を使う。次は確認済みのコマンドを `command`、研究Issue・実行元・資源・見積もり・重複防止キーを含む引数を Bash 配列 `queue_args` に用意した例。実行開始時に場所・版・追跡ファイルが一致しなければ測定前に止める。
+
+```bash
+(
+  cd -- "${run_tree:?}" || exit 1
+  printf -v job 'test "$PWD" = %q && git rev-parse HEAD | grep -Fxq -- %q && git diff --quiet HEAD -- || exit 1; %s' \
+    "$run_tree" "${run_sha:?}" "${command:?}"
+  TRAINING_QUEUE_DIR="${main:?}/.training_queue" \
+    bash .agents/skills/training-queue/scripts/training_queue.sh add "$job" "${queue_args[@]}"
+)
+```
+
+ワーカーからqueue workerを起動しない。Colabは人間が指定した場合に [Colabの手順](../../tennis-colab/SKILL.md) を使う。
+リードは `state.md` にジョブIDと実行場所・版を記し、結果とログを同じワーカーに返す。実行記録のcommit・差分・設定・評価コード・GT・データ版を照合し、条件違反の測定は比較から外して理由を残す。全ジョブの終了と成果・記録の回収を確認してから、リードがこの実験のロックだけを解除する。
 
 ## 成果の確定と連絡
 
@@ -61,4 +78,4 @@
 候補が無い、または停止指示や残予算により実施できなかった評価は、その理由と判定できなかったことを記録する。
 
 リードは [最終報告](records.md#確定した知見を昇格する) と再現に必要な記録を確定し、成果の反映後に人間に報告する。`lead finish N --note "成果と根拠"` で担当を終え、研究Issueのcloseは人間に委ねる。
-中断・交代時は `lead status N` と `state.md`、実験台帳、実際のジョブを照合してから再開する。稼働中の実験は再投入しない。
+中断・交代時は `lead status N` と `state.md`、実験台帳、実際のジョブ・実行用worktreeを照合してから再開する。待機・実行中の実験は保護を維持し、再投入しない。

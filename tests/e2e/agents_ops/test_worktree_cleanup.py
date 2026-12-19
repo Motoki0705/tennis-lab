@@ -631,6 +631,25 @@ def test_incomplete_legacy_runs_are_never_stopped_by_new_generation(
     assert (directory / "result.json").read_bytes() == before
 
 
+@pytest.mark.parametrize("launch", ["agent-runtime", "launches/1/agent-runtime"])
+def test_unreclaimed_progression_review_protects_only_its_pr_checkout(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch, launch: str
+) -> None:
+    workspace = lab.repo / ".claude/worktrees/review-parent-1"
+    checkout = lab.add("reviewed", path=workspace / "pr-42")
+    other = lab.add("other", path=workspace / "pr-backup")
+    original, calls = fake_run(lab, workspace, monkeypatch)
+    run = lab.state_root / "parent-sessions/progressions/parent-1/review-1" / launch
+    run.parent.mkdir(parents=True)
+    shutil.move(str(original), run)
+    if launch.startswith("launches/"):
+        (run / "result.json").rename(run / "invocation.json")
+    lab.now += LIFETIME
+    code, report = lab.cleaner().run(cleanup=True)
+    assert code == 1 and str(run) in str(report["results"])
+    assert checkout.exists() and not other.exists() and not calls.exists()
+
+
 @pytest.mark.parametrize("source", ["primary", "helper", "dispatcher"])
 def test_released_assignment_preserves_only_unreclaimed_registered_runs(
     lab: Lab, source: str

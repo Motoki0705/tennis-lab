@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -23,6 +24,8 @@ RUN_LOCATIONS = (
     "parent-sessions/reviews/*/agent-runtime",
     "parent-sessions/reviews/*/attempts/*/agent-runtime",
     "parent-sessions/reviews/*/launches/*/agent-runtime",
+    "parent-sessions/progressions/*/review-*/agent-runtime",
+    "parent-sessions/progressions/*/review-*/launches/*/agent-runtime",
     "review/runs/*/agent-runtime",
     "review-evaluation/*/runs/*/agent-runtime",
     "dispatcher/judgements/*/agent-runtime",
@@ -155,6 +158,15 @@ class RunRecords:
             directories[directory] = expected
         return directories
 
+    def _matches(self, directory: Path, cwd: str, root: Path) -> bool:
+        # Automated reviews ran in the workspace above the detached PR checkouts.
+        return processes.within(cwd, root) or (
+            Path(cwd) == root.parent
+            and root.parent.name.startswith("review-")
+            and re.fullmatch(r"pr-[1-9][0-9]*", root.name) is not None
+            and directory.is_relative_to(self.root / "parent-sessions/progressions")
+        )
+
     def select(
         self,
         physical: Path,
@@ -179,12 +191,12 @@ class RunRecords:
                 if (
                     expected
                     and any(processes.within(value, root) for value in expected)
-                    and not processes.within(cwd, root)
+                    and not self._matches(directory, cwd, root)
                 ):
                     raise CleanupError(
                         "runner contract conflicts with registered worktree"
                     )
-                if processes.within(cwd, root):
+                if self._matches(directory, cwd, root):
                     settings = record["contract"].get("settings")
                     if (
                         expected is None
@@ -215,7 +227,7 @@ class RunRecords:
                     invocation_error = str(other)
                 relation = (
                     "related"
-                    if any(processes.within(value, root) for value in evidence)
+                    if any(self._matches(directory, value, root) for value in evidence)
                     else "unrelated"
                     if evidence
                     else "unknown"

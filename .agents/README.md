@@ -62,6 +62,7 @@ Claude・Codexなど、このrepoで働くAIエージェントの運用ルール
 
 新規の担当・連絡・委任・正式レビュー・引継ぎは `agent-workflows` の `lead guide` に従う。共通スキルは `~/.codex/skills/lead-session` と `~/.claude/skills/lead-session` に導入する。テニス側の `tl` は研究・ストレージなどの運用に使う。
 
+- 初回は管理者から共通基盤の配布版（検証済み `agent-workflows-b1379e1.tar.gz`）を入手し、リポジトリ外に展開する。同梱の `agent-workflows/README.md` 冒頭に従って導入し、`lead --project <このリポジトリのルート> enable` で有効化する。新規環境に旧世代の設定は不要。
 - 登録前に `lead list` で重複を確認する。移行前から続く担当は固定済みの旧世代と元の記録・連絡経路で完了させる。再登録や名簿・掲示板の変換は行わない。旧世代を解放する前に担当と実行中のジョブが残っていないことを確認する。
 - 共通ワーカーは登録先のworktreeで動く。[期限掃除](ops/worktree_cleanup/README.md)は登録中のパスを除外する。引継ぎなどで登録が空く間も作業を残す場合は、事前に `git worktree lock --reason agent-workflows <path>` で保護し、引継ぎ後にそのロックを解除する。
 
