@@ -119,6 +119,8 @@ ERRORは修正必須。WARNは追加したrunのissue未記録だけで、任意
 
 run bundleの`repro.sh`は、checkoutするcommitで追跡されたファイル、bundleに保存したファイル（`$SCRIPT_DIR/...`）、
 保存した`uncommitted.patch`が追加するファイルだけをscriptとして参照する（`*.py`/`*.sh`/`*.yaml`、`-m` module、`PYTHONPATH`）。
+測定版の作業ツリーで実行する手順では、固定した40桁SHAと現在のHEADが異なると終了する検査があれば、そのSHAで参照を照合する。
+`git diff --quiet` で測定版との差を検査して終了する場合は、比較対象のパスだけを測定版で照合する。版の指定がないファイルは現在のHEADで確認する。
 検査器が認識する外部CLI moduleは、そのcheckout commitの`uv.lock`に固定されている場合に限り利用できる。
 CLIへ渡すtest等のscript参照は、引き続き上記の保存先で検証する。
 `/tmp`や`outputs/`のscript、repo外でbuildした拡張は、bundleへ保存するかrepro.sh内でbuildする。

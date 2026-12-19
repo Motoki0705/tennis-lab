@@ -9,6 +9,10 @@ from typing import Any
 
 from lib.json_values import digest, nonempty, number, object_value
 
+from .archive_improvements import PREFIX as IMPROVEMENT_PREFIX
+from .archive_improvements import validate_improvement
+from .archive_notices import validate_notice
+
 PREFIX = "<!-- issue-start-judgement:v1 "
 SESSION_PREFIX = "<!-- parent-session:v1 "
 REQUIREMENTS = {"purpose", "scope", "behavior", "acceptance"}
@@ -161,12 +165,14 @@ def session_record(body: str, repo: str, issue: int) -> dict[str, Any]:
         number(event["generation"])
         number(event["revision"])
         nonempty(event["reason"], "revocation reason")
+    elif kind in {"notification", "notification_record"}:
+        validate_notice(event, body, first)
     elif kind == "note":
         number(event["generation"])
         text = nonempty(rest, "note")
         if (
             set(event) != {"parent", "event", "generation", "body_sha256"}
-            or not rest.startswith("\n")
+            or not body.startswith(first + "\n\n")
             or len(text) > 60_000
             or re.search(r"<!--|-->|parent-(?:session|review):", text, re.IGNORECASE)
             or event["body_sha256"] != digest(text)
@@ -212,12 +218,13 @@ def record_key(data: dict[str, Any]) -> str:
     return digest(["session", kind, identity])
 
 
-def validate_other_marker(line: str, issue: int) -> bool:
-    """Recognize other archived evidence without treating it as permission."""
+def other_record(body: str, issue: int) -> dict[str, Any] | None:
+    """Only validated historical comments can serve as notification evidence."""
+    line = body.partition("\n")[0].rstrip("\r")
     review = line.startswith("<!-- parent-review:")
     if not review and not line.startswith("<!-- parent-improvement:"):
-        return False
-    prefix = "<!-- parent-review:v1 " if review else "<!-- parent-improvement:v1 "
+        return None
+    prefix = "<!-- parent-review:v1 " if review else IMPROVEMENT_PREFIX
     if not line.startswith(prefix) or not line.endswith(" -->"):
         raise ValueError("invalid evidence marker")
     data = object_value(read_json(line[len(prefix) : -4]))
@@ -234,15 +241,14 @@ def validate_other_marker(line: str, issue: int) -> bool:
             raise ValueError("invalid review marker")
         if parent is None and isinstance(data.get("request"), dict):
             parent = data["request"].get("parent_issue")
-        if parent is None and data["kind"] == "pending":
-            return True
-    elif number(data["schema_version"]) != 1 or data["id"] != digest(
-        {k: v for k, v in data.items() if k != "id"}
-    ):
-        raise ValueError("invalid improvement marker")
-    if number(parent) != issue:
-        raise ValueError("marker belongs to a different issue")
-    return True
+        if (
+            not (parent is None and data["kind"] == "pending")
+            and number(parent) != issue
+        ):
+            raise ValueError("marker belongs to a different issue")
+    else:
+        validate_improvement(data, body, issue)
+    return data
 
 
 def comment_body(

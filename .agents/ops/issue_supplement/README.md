@@ -17,7 +17,7 @@ workflowは `vars.ISSUE_SUPPLEMENT_ENABLED_SINCE` の値をCLIの `--enabled-sin
 Variables APIの追加権限を持たないjobでは `read_enabled_since` を呼ばず、権限エラー後のfallbackも行わない。
 有効化前のissue、`issue:parent` ラベルのないissue、処理済みの自動イベントには何も書き込まない。
 既存の階層化されたIssueは元の書式に沿って検査する。
-既存の改善提案と承認済み記録は対象外。起票後の背景追加で承認内容を変えない。
+既存の改善提案と承認済み記録は対象外。識別行が空行や前文の後に移動した場合や、重複・破損がある場合は、本文とラベルを変更せずに停止する。コードフェンスやコメント内の記載例は識別行として扱わない。
 
 同じissueのrunをconcurrencyで直列化し、実行中のrunは取り消さない。
 
@@ -41,6 +41,7 @@ Variables APIの追加権限を持たないjobでは `read_enabled_since` を呼
    本文が60秒変わらなくなるまで10秒以下の間隔で確認する。10分以内に安定しなければ失敗。
 2. [読取専用の照合](github.py) で、発行元の確認できる過去の合意・着手記録を本文の変更前に検査する。
    既に記録があれば本文を変更せず `supplement:skipped` にする。引用・別publisher・保留判定は実行根拠にしない。
+   旧通知は記録と表示本文、証拠の参照先と時系列を、改善提案は本文と改訂履歴を読み取り専用で照合する。
    壊れた所有コメントは解析失敗とし、補足せず `supplement:failed` にする。
 3. writerとverifierは、[`agy_headless.py` の公開API](../lib/README.md#agyの共通呼び出し部品)を使う。
    版・モデルは同部品と `agents.conf` のpinだけに従う。呼び出しごとに別の会話とlogを作り、

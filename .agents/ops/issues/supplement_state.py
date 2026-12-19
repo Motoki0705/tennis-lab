@@ -10,7 +10,7 @@ from collections.abc import Iterable
 from datetime import UTC, datetime
 from typing import Literal, Protocol
 
-from .format import PARENT_LABEL, PROPOSAL_LABEL
+from .format import PARENT_LABEL, PROPOSAL_LABEL, scan_markdown
 
 SUPPLEMENT_DONE_LABEL = "supplement:done"
 SUPPLEMENT_FAILED_LABEL = "supplement:failed"
@@ -61,6 +61,39 @@ def read_enabled_since(gh: GitHubReader) -> str | None:
     return str(value)
 
 
+def _protected_improvement(body: str) -> bool:
+    prefixes = (
+        "<!-- parent-improvement-extraction:",
+        "<!-- parent-improvement-proposal:",
+    )
+    if not any(prefix in body for prefix in prefixes):
+        return False
+    _, markers = scan_markdown(body, prefixes=prefixes)
+    if not markers:
+        return False
+    if len(markers) != 1 or markers[0][0] != 0:
+        raise ValueError("improvement marker must occur once on the first line")
+    line = markers[0][1]
+    if re.fullmatch(
+        r"<!-- parent-improvement-proposal:v1 parent=[1-9][0-9]* generation=[1-9][0-9]* -->",
+        line,
+    ):
+        return True
+    extraction = re.fullmatch(
+        r"<!-- parent-improvement-extraction:v1 parent=([1-9][0-9]*) proposal=[1-9][0-9]* candidates=(.+) -->",
+        line,
+    )
+    if not extraction:
+        raise ValueError("invalid improvement marker")
+    candidates = extraction[2].split(",")
+    if candidates != sorted(set(candidates)) or any(
+        not re.fullmatch(rf"I-{extraction[1]}-[a-z0-9][a-z0-9-]{{0,63}}", candidate)
+        for candidate in candidates
+    ):
+        raise ValueError("invalid improvement extraction candidates")
+    return True
+
+
 def supplement_state(
     labels: Iterable[str], created_at: str, enabled_since: str | None, *, body: str = ""
 ) -> SupplementState:
@@ -81,9 +114,7 @@ def supplement_state(
     )
     # Extracted parents already carry an approved immutable snapshot. Adding
     # background after extraction would invalidate every imported approval.
-    if body.startswith(
-        ("<!-- parent-improvement-extraction:", "<!-- parent-improvement-proposal:")
-    ):
+    if _protected_improvement(body):
         return "not_target"
     if (
         enabled is None

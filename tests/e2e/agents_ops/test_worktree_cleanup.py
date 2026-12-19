@@ -623,7 +623,7 @@ def test_incomplete_legacy_runs_are_never_stopped_by_new_generation(
     assert (directory / "result.json").read_bytes() == before
 
 
-@pytest.mark.parametrize("source", ["roster", "lock"])
+@pytest.mark.parametrize("source", ["roster", "lock", "marker", "broken-link"])
 def test_common_assignment_blocks_expiry_before_any_stop(lab: Lab, source: str) -> None:
     active, other = lab.add("arbitrary-name"), lab.add("unassigned")
     (active / "unsaved").write_text("work in progress")
@@ -635,8 +635,15 @@ def test_common_assignment_blocks_expiry_before_any_stop(lab: Lab, source: str) 
             conn.execute("INSERT INTO leads VALUES (?)", (str(active),))
             conn.commit()
         saved = db.read_bytes()
-    else:
+    elif source == "lock":
         lab.git("worktree", "lock", "--reason", "agent-workflows", str(active))
+    else:
+        admin = Path(lab.git("rev-parse", "--absolute-git-dir", cwd=active).strip())
+        marker = admin / "agent-workflows.active"
+        if source == "marker":
+            marker.touch()
+        else:
+            marker.symlink_to("unavailable-target")
     lab.now += LIFETIME
     for dry in [True, False]:
         report = lab.run(cleanup=True, dry_run=dry)

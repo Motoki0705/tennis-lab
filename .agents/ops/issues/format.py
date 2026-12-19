@@ -64,12 +64,15 @@ def title_identifier(title: str) -> str:
     return _identifier(match[1])
 
 
-def visible_lines(body: str) -> list[str]:
-    """Ignore comments and fenced examples, rejecting unclosed blocks."""
+def scan_markdown(
+    body: str, *, prefixes: tuple[str, ...] = ()
+) -> tuple[list[str], list[tuple[int, str]]]:
+    """Keep source line numbers for reserved markers outside examples and comments."""
     lines: list[str] = []
+    markers: list[tuple[int, str]] = []
     fence: str | None = None
     comment = False
-    for line in body.splitlines():
+    for index, line in enumerate(body.splitlines()):
         if fence is not None:
             if re.fullmatch(
                 rf" {{0,3}}{re.escape(fence[0])}{{{len(fence)},}}\s*", line
@@ -80,6 +83,8 @@ def visible_lines(body: str) -> list[str]:
         if not comment and opening:
             fence = opening[1]
             continue
+        if not comment and line.removeprefix("\ufeff").lstrip().startswith(prefixes):
+            markers.append((index, line))
         remaining = line
         visible = ""
         while remaining:
@@ -98,7 +103,12 @@ def visible_lines(body: str) -> list[str]:
         raise ValueError("unclosed code fence")
     if comment:
         raise ValueError("unclosed HTML comment")
-    return lines
+    return lines, markers
+
+
+def visible_lines(body: str) -> list[str]:
+    """Ignore comments and fenced examples, rejecting unclosed blocks."""
+    return scan_markdown(body)[0]
 
 
 def parse_sections(body: str) -> dict[str, str]:

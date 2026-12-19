@@ -116,7 +116,7 @@ importやfixture起動の失敗ではなかった。
 固定入力7件をverifyで照合し、#1686は元の測定指紋と公開指紋、ローカルGitからの置換再現を確認した。
 公開検査はPR差分の全ファイルへ広げ、JSONは既存Guard、ソース・文書は具体的なprivate pathと
 native識別子を検査する。操作者用の変数・placeholder、システムパス、予約済み再現例の扱いは
-[評価CLI README](../../../.agents/ops/review/evaluation/README.ja.md#公開版と読み取り専用の再計算)を正本とする。
+[評価CLI README](https://github.com/Motoki0705/tennis-lab/blob/81ab6eb41c64c6ad36dc9c763c2efadd1d37e78a/.agents/ops/review/evaluation/README.ja.md#公開版と読み取り専用の再計算)を正本とする。
 
 
 故障注入をすべて復元した後の再確認は37 passed、7.64秒だった。

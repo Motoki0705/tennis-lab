@@ -157,3 +157,36 @@ def test_package_exports_module_and_workflow_constants(api: Any) -> None:
         "supplement:failed",
         "supplement:skipped",
     } == api.SUPPLEMENT_FINAL_LABELS
+
+
+EXTRACTION = "<!-- parent-improvement-extraction:v1 parent=2 proposal=3 candidates=I-2-a,I-2-b -->"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "\n" + EXTRACTION,
+        "前文\r\n" + EXTRACTION,
+        "  " + EXTRACTION,
+        EXTRACTION + "\n" + EXTRACTION,
+        EXTRACTION.replace("v1", "v2"),
+        EXTRACTION.replace("I-2-b", "I-3-b"),
+        EXTRACTION.replace("I-2-b", "I-2-a"),
+        EXTRACTION.replace("I-2-b", "I-2-0"),
+    ],
+)
+def test_invalid_extraction_markers_stop_classification(api: Any, body: str) -> None:
+    with pytest.raises(ValueError, match="improvement"):
+        api.supplement_state(PARENT, ENABLED, ENABLED, body=body)
+
+
+def test_extraction_marker_examples_do_not_exclude_an_ordinary_issue(api: Any) -> None:
+    assert (
+        api.supplement_state(PARENT, ENABLED, ENABLED, body=EXTRACTION) == "not_target"
+    )
+    for example in (
+        f"~~~\n{EXTRACTION}\n~~~",
+        f"<!--\n{EXTRACTION}",
+        f"> {EXTRACTION}",
+    ):
+        assert api.supplement_state(PARENT, ENABLED, ENABLED, body=example) == "pending"

@@ -51,6 +51,36 @@ PYTHONPATH=.:$EXT/lib:/home/u/projects/tennis-lab/outputs/ext/lib .venv/bin/pyth
     }
 
 
+def test_checked_revision_only_covers_guarded_sources(tmp_path: Path) -> None:
+    git(tmp_path, "init", "-q")
+    for folder in ("bench", "bench-other"):
+        (tmp_path / folder).mkdir()
+        (tmp_path / folder / "old.py").write_text("")
+    git(tmp_path, "add", ".")
+    git(tmp_path, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "measured")
+    revision = git(tmp_path, "rev-parse", "HEAD")
+    git(tmp_path, "rm", "-qr", "bench", "bench-other")
+    (tmp_path / "today.py").write_text("")
+    git(tmp_path, "add", "today.py")
+    git(tmp_path, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "current")
+    repro = tmp_path / "repro.sh"
+
+    def statuses(guard: str) -> list[str]:
+        repro.write_text(
+            f"measured={revision}\ndriver=bench/old.py\n{guard}\n"
+            'python "$driver"\npython bench-other/old.py\npython today.py\n'
+        )
+        return [item.status for item in check_run(tmp_path, repro)]
+
+    exact = 'if [[ "$(git rev-parse HEAD)" != "$measured" ]]; then\n  echo "wrong checkout" >&2\n  exit 2\nfi'
+    scoped = 'git diff --quiet "$measured" -- bench ||\n  { echo "wrong source" >&2; exit 1; }'
+    assert statuses(exact) == ["ok", "ok", "missing"]
+    assert statuses(scoped) == ["ok", "missing", "ok"]
+    assert statuses("") == statuses(exact.replace("exit 2", "exit 0")) == ["missing", "missing", "ok"]
+    assert statuses("measured=HEAD\n" + scoped) == ["missing", "missing", "ok"]
+    assert statuses("python bench/old.py\n" + exact) == ["missing", "missing", "missing", "ok"]
+
+
 def test_references_at_a_commit_missing_from_the_clone_are_unverifiable(tmp_path: Path) -> None:
     git(tmp_path, "init", "-q")
     bundle = tmp_path / "knowledge/runs/run-y"

@@ -13,11 +13,13 @@ from lib.json_values import number as issue_number
 
 from .archive import (
     judgement_record,
+    other_record,
     read_json,
     record_key,
     session_record,
-    validate_other_marker,
 )
+from .archive_improvements import validate_chains
+from .archive_notices import validate_links
 
 
 class HistoryValidationError(ValueError):
@@ -51,25 +53,36 @@ def has_execution_record(
     recorded = False
     seen: dict[str, tuple[bool, str]] = {}
     ids: set[int] = set()
+    records: dict[str, tuple[int, dict[str, Any]]] = {}
+    improvements: list[tuple[int, dict[str, Any]]] = []
+    bound = None
     try:
         for comment in comments:
             cid = issue_number(comment["id"])
             if cid in ids:
                 raise ValueError("duplicate comment ID")
             ids.add(cid)
-            evidence = comment.get("_parent_record_source") == "evidence_issue"
+            source = comment.get("_parent_record_source")
+            location = issue_number(comment.get("_parent_record_issue", number))
+            evidence = source == "evidence_issue"
+            if evidence:
+                if location == number or bound not in (None, location):
+                    raise ValueError("inconsistent evidence issue")
+                bound = location
+            elif source not in (None, "legacy_parent_comment") or location != number:
+                raise ValueError("inconsistent comment origin")
+            body = comment.get("body") or ""
+            if not isinstance(body, str):
+                raise ValueError("invalid comment body")
             author = object_value(comment["user"])["login"]
             nonempty(author, "publisher")
             if author != publisher:
                 if evidence:
                     raise ValueError("untrusted evidence publisher")
                 continue
-            body = comment["body"]
             first = body.partition("\n")[0].rstrip("\r")
             if first.startswith("<!-- parent-session:"):
                 data = session_record(body, repo, number)
-                if data["event"] == "review":
-                    continue  # Several review updates may share one identity.
                 recorded |= data["event"] in {
                     "agreed",
                     "proposal_agreed",
@@ -79,13 +92,26 @@ def has_execution_record(
                 data = judgement_record(comment, publisher, repo, number)
                 recorded |= data["detail"]["disposition"] == "startable"
             else:
-                if not validate_other_marker(first, number) and evidence:
-                    raise ValueError("unmarked evidence comment")
-                continue
-            key = record_key(data)
+                other = other_record(body, number)
+                if other is None:
+                    if evidence:
+                        raise ValueError("unmarked evidence comment")
+                    continue
+                data = other
+            url = f"https://github.com/{repo}/issues/{location}#issuecomment-{cid}"
+            records[url] = (cid, data)
+            if first.startswith("<!-- parent-review:") or data.get("event") == "review":
+                continue  # Multiple review updates can share the same identity.
+            if first.startswith("<!-- parent-improvement:"):
+                improvements.append((cid, data))
+                key = digest(["improvement", data["id"]])
+            else:
+                key = record_key(data)
             value = evidence, digest(data)
             if seen.setdefault(key, value) != value:
                 raise ValueError("conflict or duplicate across evidence locations")
+        validate_links(records)
+        validate_chains(improvements)
     except (ValueError, KeyError, TypeError, AttributeError) as exc:
         raise HistoryValidationError("invalid execution record") from exc
     return recorded
@@ -174,10 +200,21 @@ class GitHub(IssueClient):
                     bound = evidence
         except (ValueError, KeyError, TypeError, AttributeError) as exc:
             raise HistoryValidationError("invalid evidence binding") from exc
-        comments = self._rows(f"issues/{number}/comments")
+        comments = [
+            {
+                **row,
+                "_parent_record_source": "legacy_parent_comment",
+                "_parent_record_issue": number,
+            }
+            for row in self._rows(f"issues/{number}/comments")
+        ]
         if bound is not None:
             comments.extend(
-                {**row, "_parent_record_source": "evidence_issue"}
+                {
+                    **row,
+                    "_parent_record_source": "evidence_issue",
+                    "_parent_record_issue": bound,
+                }
                 for row in self._rows(f"issues/{bound}/comments")
             )
         return comments
