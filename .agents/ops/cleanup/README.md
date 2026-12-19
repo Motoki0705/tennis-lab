@@ -5,8 +5,8 @@
 ローカルbranchとgit worktreeを **自動削除 / 承認待ち / 保護** に分類する。この `apply-auto` が
 消すのは **worktree を持たない merge 済みのローカルbranch の ref だけ**。
 メインcheckout配下 `.claude/worktrees/` の登録worktreeは、別の
-[worktree-cleanup](../worktree_cleanup/README.md) が作成から336時間で強制削除する。
-期限削除はdirty・使用中・lock等を免除せず、個別承認も求めない。
+[worktree-cleanup](../worktree_cleanup/README.md) が担当中の作業を除外し、作成から336時間で期限削除する。
+期限削除の保護条件と引継ぎ用ロックは同手順を参照する。
 以下のclean・承認・保護条件は、この旧手動 `delete worktree:<path>` の契約に限る。
 分類レポートを期限削除の保持根拠として使わない。
 

@@ -1,5 +1,7 @@
 # Lead prompts, review inputs and execution logs are private even with a local XDG_STATE_HOME.
 **/tennis-lab-agents/lead/
+**/agent-workflows/leads.sqlite3*
+**/agent-workflows/workers/
 
 # Python-generated files
 __pycache__/
@@ -69,13 +71,10 @@ annotations/
 *.csv
 *.json
 !/src/tennis_web/backend/openapi.json
-!/.agents/ops/lead/result_schema.json
 !/.agents/ops/issue_supplement/schemas/*.schema.json
 !/.agents/skills/knowledge-control/scripts/kg_citation_reading.schema.json
 !scripts/ci_metrics/package.json
 !scripts/ci_metrics/package-lock.json
-!/.claude/settings.json
-!/.agents/ops/herdr_labels/agy_board_hooks.json
 !/tests/support/development/ci_attempts.json
 !/tests/support/agents_ops/fixtures/storage-crash-boundaries.json
 !/tests/support/agents_ops/fixtures/storage-recovery-boundaries.json

@@ -79,7 +79,6 @@ def control_factory(tmp_path: Path) -> Callable[[str], ControlEnv]:
         shutil.copy(ROOT / ".agents/ops/install_units.sh", ops)
         for job in (
             "cleanup",
-            "board",
             "git_sync",
             "worktree_cleanup",
             "storage_tier",

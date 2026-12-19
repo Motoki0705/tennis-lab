@@ -6,7 +6,7 @@ description: 人間が起動した研究issueを担当する。評価と予算�
 # 研究セッション
 
 人間が [研究issue](../../../.github/ISSUE_TEMPLATE/04_research_theme.md) で対象を指定する。
-[lead-session](../lead-session/SKILL.md) で担当し、実験IDで仕事を分ける。
+共通の `lead guide` に従って担当し、実験IDで仕事を分ける。
 リードが固定条件の合意を確認し、その範囲で仮説と実験順を決める。
 
 | 場面 | 参照先 |

@@ -1,26 +1,18 @@
 {
   "schema_version": 1,
-  "board_migration_protocol": 1,
-  "board_session_migration": true,
   "entries": {
-    "agent-runtime": {"module": "lib.agent_runtime"},
     "agy-tool-hook": {"module": "lib.agy_hook"},
-    "board-claude-hook": {"module": "board.claude_hook"},
     "cleanup": {"module": "cleanup.cleanup"},
     "d-capacity": {"module": "lib.d_capacity"},
     "d-capacity-watchdog": {"module": "d_capacity.watchdog"},
     "git-sync": {"module": "git_sync"},
     "git-sync-script": {"module": "git_sync.sync"},
-    "herdr-agy-hook": {"module": "herdr_labels.agy_hook"},
-    "herdr-agy-tui": {"module": "herdr_labels.agy_tui"},
-    "herdr-claude-hook": {"module": "herdr_labels.claude_hook"},
-    "herdr-codex-terminal-clear": {"module": "herdr_labels.codex_terminal_clear"},
     "issue-supplement": {"module": "issue_supplement"},
     "knowledge-ci": {"module": "lib.knowledge_ci"},
-    "lead": {"module": "lead"},
     "local-jobs": {"module": "lib.local_jobs"},
     "notify-unit-failure": {"module": "lib.notify_unit_failure"},
     "ops": {"module": "ops_control"},
+    "research-run": {"module": "lib.research_run"},
     "storage-tier": {"module": "storage_tier"},
     "worktree-cleanup": {"module": "worktree_cleanup"}
   }

@@ -43,7 +43,7 @@ launched by that worker.
 Give delegated production training and full measurement jobs an
 `--estimate-seconds` value. Short smoke runs, existing automated callers, and
 manual submissions may omit it. For a delegated job, use a stable idempotency
-key and return the `.job` ID from `queued:` with the [worker report](../lead-session/references/delegation.md#長い処理と-gpu).
+key and return the `.job` ID from `queued:` with the [worker report](../../../AGENTS.md#学習の実行).
 
 Publication is atomic with unique nanosecond+PID job ids, so multiple agents can
 add concurrently; a single worker consumes them in registration order. History

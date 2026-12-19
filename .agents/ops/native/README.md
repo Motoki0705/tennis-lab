@@ -30,14 +30,13 @@ timer は毎分の 0 秒に oneshot を起動し、`systemctl --user start tenni
 
 ## 初回移行
 
-共有venvと `uv.lock` を照合し、上の手順で導入する。`tl-runtime status` の有効世代と `tl lead --help` を確認する。起動時の環境とCLIの対応は [runtime](../runtime/README.md) を参照する。担当中のIssueと名簿の切替は [再開手順](../lead/README.md#切替と再開) に従う。
+共有venvと `uv.lock` を照合し、上の手順で導入する。`tl-runtime status` の有効世代と `tl ops --help` を確認する。起動時の環境とCLIの対応は [runtime](../runtime/README.md) を参照する。
 自動更新は `tl-runtime install --units` と `systemctl --user enable --now tennis-lab-runtime-update.timer` で有効にする。運用unitの導入と廃止済み定義の確認は [ops control](../ops_control/README.md) に従う。
 
 ## 常駐serviceの入替え
 
 | service | 区切り | 単一所有 |
 |---|---|---|
-| `tennis-lab-board-web.service`（`tl lead board web`） | 2秒ごとの確認。受付を止め、処理中の要求を終える | `board/web.lock` |
 | `tennis-lab-d-capacity.service`（`tl d-capacity-watchdog`） | 1回の計測の後 | state の `.lock` |
 
 区切りで `active` が起動時の世代と違えば、journal に `{"event":"runtime_handover",…}` を出して終了0する。unit の `Restart=always` が `tl` から新しい有効世代で起動し直す。
@@ -90,7 +89,7 @@ launch protocol 1 と `verification.status: "passed"` を照合する。 `--gene
 `--dev` は指定した作業ツリーの実体パスを使い、世代 ID・SHA・FD を環境から外す。
 
 入口は世代または開発ツリーの `.agents/ops/runtime/entries.json` に置く。
-形式は `{"schema_version":1,"entries":{"lead":{"module":"lead"}}}`。
+形式は `{"schema_version":1,"entries":{"git-sync":{"module":"git_sync"}}}`。
 入口名は英小文字で始まり、英小文字・数字・ハイフンを使える。module はドットで区切った ASCII の Python 識別子。
 module の `.py` またはパッケージの `__main__.py` が検索パスから物理的に辿れることと、その実体が選択したツリー内にあることを確認する。
 入口にはファイル配置で解決できる module を指定する。Python 実行時の `__path__` の書換えを使う入口には、検索パスから辿れる実ファイルを用意する。
@@ -143,7 +142,7 @@ subprocess.Popen(child_command(entry, *args), pass_fds=(fd,))
 4. 同じ SHA なら現在の世代を継続する。新しい SHA では、パスの object ID 一式と `spec_sha256` が両方一致すれば継続する。パスは候補 SHA の `.agents/ops/runtime/generation.json` の `paths` から決める。どちらの継続も、有効世代の manifest の `preparation` がこの Supervisor の版以上のときだけ行う。古い Supervisor が準備した世代は、同じ SHA でも新しい ID で準備し直して切り替える。
 5. `.building-<id>` に archive を展開し、候補 manifest を書き、書込ビットを落として `generations/<id>` に rename する。検査前の manifest は `pending`。書込ビットを落とす前に、設定済み Python で `python -I -m compileall -q -j 0 -o 0 --invalidation-mode unchecked-hash .` を実行する。凍結した世代には `__pycache__` を書けず、事前生成がないと起動のたびに import する全 module を compile し直すため。Launcher は `-O` なしで起動するので最適化 level は 0。`unchecked-hash` は source を照合せずに pyc を使う。凍結後の tree は変わらず、timestamp 方式は archive の mtime に依存し、checked-hash は import のたびに source を読み直すため選ばない。compile に失敗した候補は `rejected`。
 6. 候補の検索パスから `runtime.verify` のソースを確認し、候補の環境と cwd で `python -P -m runtime.verify --json` を子プロセスとして実行する。ソース欠落は `rejected`。実行上限は120秒。終了値と再検査の間隔は [runtime の検査契約](../runtime/README.md#候補の検査) を参照。
-7. 合格した候補の有効化を記録し、対応世代で [共有board DBを確認・移行する](../board/README.md#共有dbのschemaを更新する)。結果確定時は候補を準備用パスに戻して manifest を原子的に更新し、再び凍結した状態で公開する。合格した世代へ `active` を rename で切り替え、台帳と status を更新する。候補の準備・検査・移行に失敗した周期は有効世代を維持する。
+7. 合格した候補の有効化を記録する。結果確定時は候補を準備用パスに戻して manifest を原子的に更新し、再び凍結した状態で公開する。合格した世代へ `active` を rename で切り替え、台帳と status を更新する。候補の準備・検査・移行に失敗した周期は有効世代を維持する。
 8. 同じ SHA を検出した周期も GC を行う。
 
 `generation.json` は `schema_version: 1` とリポジトリ内の字面どおりの相対 `paths` を持つ。
@@ -198,7 +197,7 @@ systemctl --user stop tennis-lab-runtime-update.timer tennis-lab-runtime-update.
 
 1. `doctor` で設定と世代を確認する。台帳が不正なら `repair` を実行し、`status` で照合する。
 2. `status.activation` があれば、原因を解消して `tl-runtime update --recheck` で記録された切替を再開する。切替の記録が無い状態で運用済みの `active` が失われると `update` は異常終了する。検査済み manifest のある ID を選び、`pin <id>` で再検査して復旧する。停止中は `enable` で退避した世代を再検査する。その世代が非互換なら、`enable --generation <id>` で別の検査済み世代を指定して復旧する。
-3. 上のビルド・導入手順の `install` で Stable Core を再配置する。 `doctor` と `tl lead --help` を確認する。
+3. 上のビルド・導入手順の `install` で Stable Core を再配置する。 `doctor` と `tl ops --help` を確認する。
 4. 追従を再開する場合は `pin --clear`、`update`、timer の起動の順に行う。
 
 ### Stable Core の更新
@@ -209,7 +208,7 @@ systemctl --user stop tennis-lab-runtime-update.timer tennis-lab-runtime-update.
 "$HOME/.cargo/bin/cargo" build --release --locked --offline
 ./target/release/tl-runtime install --from "$PWD/target/release" --link-dir "$HOME/.local/bin"
 tl-runtime doctor
-tl lead --help
+tl ops --help
 ```
 
 `install` は版別ファイルを置いてから選択 symlink を rename で切り替える。実行中のプロセスは起動時の実行ファイルを使い続け、次の起動から新しい版になる。
@@ -227,7 +226,6 @@ cp "$home/bin/tl-<版>" "$old/tl" && cp "$home/bin/tl-runtime-<版>" "$old/tl-ru
 
 ## 検証
 
-世代ごとの担当名簿の入出力と状態形式は [担当名簿の契約](tl-registry/README.md) を参照。
 
 ```bash
 "$HOME/.cargo/bin/cargo" fmt --all --check
@@ -237,12 +235,3 @@ cp "$home/bin/tl-<版>" "$old/tl" && cp "$home/bin/tl-runtime-<版>" "$old/tl-ru
 
 結合試験は一時 bare origin、候補 Python、独立した runtime home と実 Linux プロセスを使う。
 本番 unit・共通 venv・メイン checkout の状態から独立して実行できる。
-
-開発 worktree の Python 試験では、その worktree の root でバイナリを準備する。
-`tl-registry` は担当名簿を使う試験、`tl` と `tl-runtime` は共有board DBの移行を有効化まで通す試験で使う。
-
-```bash
-"$HOME/.cargo/bin/cargo" build --manifest-path .agents/ops/native/Cargo.toml --target-dir .native/target --release --locked --offline -p tl-registry -p tl-runtime
-install -d .native/bin
-install -m 755 .native/target/release/{tl,tl-runtime,tl-registry} .native/bin/
-```

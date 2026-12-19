@@ -288,10 +288,7 @@ def controller_seed(tmp_path_factory: pytest.TempPathFactory) -> DirectorySeed:
     )
     # The model's fixed checkout must include any shipped agy hook assets.
     # Including the shared path reproduces the exclusive-create failure if it returns.
-    for relative in (
-        ".agents/hooks.json",
-        ".agents/ops/herdr_labels/agy_board_hooks.json",
-    ):
+    for relative in (".agents/hooks.json",):
         if (source := ROOT / relative).is_file():
             target = repo / relative
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -659,10 +656,6 @@ def test_hook_recovery_records_commands_and_keeps_failures_private(
     )
     assert [entry["command"] for entry in capture["commands"]] == writer["commands"]
     if ending == "success":
-        loaded = git(
-            env.repo, "show", "HEAD:.agents/ops/herdr_labels/agy_board_hooks.json"
-        )
-        assert "PreInvocation" in json.loads(loaded)["tennis-lab-lead-board"]
         assert env.run("apply") == 0
         assert env.state()["issue"]["body"] == env.supplemented
     else:

@@ -555,13 +555,9 @@ def _run_packet(work: Path, batch: Mapping[str, Any]) -> dict[str, Any]:
     directory = work / "runs" / batch["id"]
     if not directory.exists():
         command = [
-            str(PROJECT_ROOT / ".agents/ops/lib/agent_exec.sh"),
-            "--agent",
-            "codex",
+            str(PROJECT_ROOT / ".agents/ops/lib/research_run.sh"),
             "--profile",
             "corpus_curation",
-            "--mode",
-            "read-only",
             "--cwd",
             str(packet),
             "--run-dir",

@@ -26,7 +26,6 @@ Claude・Codexなど、このrepoで働くAIエージェントの運用ルール
 | [AGENTS.md](../AGENTS.md) | プロジェクト概要、全作業に効く開発ルール | 手順の詳細、観察、実験結果 |
 | `.agents/README.md`（このファイル） | AI運用の原則、置き場所の地図、GitHub運用、研究ループの概要 | 各自動運用の実装詳細 |
 | [.agents/skills/](skills/) | 繰り返し使う作業手順（`SKILL.md` + scripts） | 一度きりの経緯 |
-| [lead-session skill](skills/lead-session/SKILL.md) | Issueを担当するリードの進め方（目的の確認、委任、統合、人間への説明、統合版のレビューとマージ） | CLIの仕様と設計判断は [ops/lead](ops/lead/README.md) |
 | [.agents/ops/](#自動運用) | 自動運用（systemd --user timer、headless agent）と共通の決定的ツール | 対話作業の手順 |
 | [knowledge/](../knowledge/README.md) | 実験結果・考察（1 run = 1ノード）、読書ライブラリの論文カード・メモ・関係 | 運用ルール |
 | 各ディレクトリの `README.md` | モジュールの仕様・使い方・設計判断 | 横断的な運用ルール |
@@ -45,8 +44,7 @@ Claude・Codexなど、このrepoで働くAIエージェントの運用ルール
 
 | パス | 内容 |
 |---|---|
-| [ops/lib/agent_exec.sh](ops/lib/agent_exec.sh) | Claude / Codexを read-only または write で headless 起動・同一session継続・状態確認・停止する共通ランナー。既定値・選択値・実効値と終了理由をrun dirへ記録し、`task_success` は判定しない。`--profile` で job 別の固定値を選ぶ。契約は [ops/lib/README.md](ops/lib/README.md) |
-| [ops/lib/agents.conf](ops/lib/agents.conf) | 自動運用で使う model・effort（Codexは service_tier も）の固定値。呼び出し環境のCLI設定で黙って変わらないよう、全自動運用がここを参照する。job 別のプロファイル（例: 正式レビューのreviewerを選ぶ `REVIEW_AGENT` と reviewerごとの `REVIEW_<AGENT>_*`）もここに置く |
+| [研究用実行](ops/lib/README.md) | 文献調査、コーパス、動画評価の読み取り専用プロファイルと、Issue補足・引用読解のagy設定 |
 | [ops/lib/opsproc.py](ops/lib/opsproc.py) | ops job 共通のサブプロセス実行。agent はプロセスグループごと起動・停止し、子孫プロセスを残さない |
 | [ops/ops_control/](ops/ops_control/README.md) | `spin ops` の対象表と実処理。運用unitの状態・導入・対象ごとのON/OFF・単発実行・ログを扱う |
 | [ops/install_units.sh](ops/install_units.sh) | `spin ops install` が使うunit導入処理。`ops/*/systemd/` を `~/.config/systemd/user` へリンクしdaemon-reloadする。有効化は `spin ops on <target>` |
@@ -54,21 +52,25 @@ Claude・Codexなど、このrepoで働くAIエージェントの運用ルール
 | [ops/cleanup/](ops/cleanup/README.md) | worktreeを持たないmerge済みbranchの自動削除と、期限前のcleanなworktreeの手動削除・候補一覧 |
 | [ops/storage_tier/](ops/storage_tier/README.md) | D:作業実体とE:正本ミラーの配置規約、SHA-256照合・手動取得・atimeによる単位削除と日次user timer |
 | [ops/d_capacity/](ops/d_capacity/README.md) | 物理D:の空き監視、queue・agentの新規起動判定、Windows通知 |
-| [ops/worktree_cleanup/](ops/worktree_cleanup/README.md) | `.claude/worktrees/` の登録worktreeを作成から336時間で強制削除し、管理jobの停止と状態を照合する |
+| [ops/worktree_cleanup/](ops/worktree_cleanup/README.md) | `.claude/worktrees/` の担当中の作業を保護し、対象worktreeを作成から336時間で期限削除する |
 | [ops/issues/](ops/issues/README.md) | Issueの起票・ラベルと、既存Issueの読み取り・補足用の書式 |
 | [ops/issue_supplement/](ops/issue_supplement/README.md) | 作成直後の対象IssueにGeminiで背景を補足するworkflow。不変条件・独立した意味検査・照合付きの書き込みを行う |
-| [ops/lead/](ops/lead/README.md) | リードのCLI（`tl lead`）。担当の開始と引継ぎ、名簿、ワーカー、統合版のレビューとマージ条件 |
-| [ops/board/](ops/board/README.md) | 担当セッションに結び付く名前・名簿・投稿と状態・呼び鈴を管理する掲示板。リードは `tl lead board` から使う |
-| [ops/herdr_labels/](ops/herdr_labels/README.md) | 担当をHerdrの表示へ同期する。リードは `tl lead display` から使い、会話からの設定・修復は [担当表示](skills/lead-session/references/display.md) に従う |
 
 利用枠の不足などで自動運用が失敗したときは、黙ってskipせず記録する。
+
+## 担当の切替
+
+新規の担当・連絡・委任・正式レビュー・引継ぎは `agent-workflows` の `lead guide` に従う。共通スキルは `~/.codex/skills/lead-session` と `~/.claude/skills/lead-session` に導入する。テニス側の `tl` は研究・ストレージなどの運用に使う。
+
+- 登録前に `lead list` で重複を確認する。移行前から続く担当は固定済みの旧世代と元の記録・連絡経路で完了させる。再登録や名簿・掲示板の変換は行わない。旧世代を解放する前に担当と実行中のジョブが残っていないことを確認する。
+- 共通ワーカーは登録先のworktreeで動く。[期限掃除](ops/worktree_cleanup/README.md)は登録中のパスを除外する。引継ぎなどで登録が空く間も作業を残す場合は、事前に `git worktree lock --reason agent-workflows <path>` で保護し、引継ぎ後にそのロックを解除する。
 
 ## GitHub運用ルール（初版）
 
 - **issue起票**: AIは、作業中に見つけたバグ・負債・派生課題を自由に起票してよい。作業中の起票には `ai-proposed` を付けない。ラベルの軸・付与主体は [Issueの規約](ops/issues/README.md#ラベル) に従う。
-- **長時間コマンド** は [委任と結果の受け渡し](skills/lead-session/references/delegation.md#長い処理と-gpu) に従う。
 - **close**: 実装issueは、PRのmerge（`Closes #`）で自動closeする。研究issueの終了とcloseは [research-session](skills/research-session/SKILL.md) を参照する。
-- **merge** は [リードの公開手順](skills/lead-session/references/publish.md) に従う。ローカルで検証し、GitHub Actions の CI は手動実行する。
+- PR本文に担当Issueと検証コマンド、結果、未確認の範囲を書く。途中のPRは `Refs #番号` で参照する。IssueやPRに `needs-human` がある場合は人間の判断を待つ。
+- **merge** は共通の `lead review`・`lead gate`・`lead merge` に従う。ローカルで検証し、GitHub Actions の CI は手動実行する。
 
 ## 研究ループ（概要）
 

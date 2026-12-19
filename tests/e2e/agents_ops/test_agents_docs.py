@@ -26,8 +26,6 @@ DOCS = [
     ROOT / "CLAUDE.md",
     *(ROOT / ".agents/ops").glob("*/README*.md"),
     *(ROOT / ".agents/ops/storage_tier").glob("wsl-vhdx*.md"),
-    ROOT / ".agents/ops/lead/worker_preamble.md",
-    *(SKILLS_DIR / "lead-session").rglob("*.md"),
     *(SKILLS_DIR / "research-session").rglob("*.md"),
     SKILLS_DIR / "training-queue/SKILL.md",
     SKILLS_DIR / "tennis-colab/SKILL.md",
@@ -127,30 +125,21 @@ def test_skill_is_discoverable_from_both_agents(skill: Path) -> None:
     assert (claude_skills / name / "SKILL.md").samefile(skill)
 
 
-def _resolved_links(doc: Path) -> set[Path]:
-    return {
-        (doc.parent / target.partition("#")[0]).resolve()
-        for _, target, _ in _links(doc)
-        if not re.match(r"^[a-z]+:", target)
-    }
-
-
-def test_lead_session_skill_and_its_cli_are_discoverable_from_agents() -> None:
-    """A session told to work on an issue finds the lead skill, then its CLI."""
-    skill = ROOT / ".agents/skills/lead-session/SKILL.md"
-    assert skill in _resolved_links(AGENTS_MD)
-    assert skill in _resolved_links(AGENTS_README)
-    assert skill in _resolved_links(SKILLS_DIR / "research-session/SKILL.md")
-    assert set((skill.parent / "references").glob("*.md")) <= _resolved_links(skill)
-    assert ROOT / ".agents/ops/lead/README.md" in _resolved_links(skill)
+def test_common_lead_is_discoverable_without_a_local_skill() -> None:
+    for doc in (AGENTS_MD, AGENTS_README, SKILLS_DIR / "research-session/SKILL.md"):
+        assert "lead guide" in doc.read_text()
+    assert not (SKILLS_DIR / "lead-session").exists()
 
 
 def test_retired_entries_are_unavailable() -> None:
     ops = ROOT / ".agents/ops"
     entries = json.loads((ops / "runtime/entries.json").read_text())["entries"]
-    assert "lead" in entries
-    assert not {"board", "herdr-labels"} & entries.keys()
+    assert "research-run" in entries
     for retired in (
+        "lead",
+        "board",
+        "herdr",
+        "agent-runtime",
         "parent",
         "dispatcher",
         "worker-status",
@@ -159,6 +148,11 @@ def test_retired_entries_are_unavailable() -> None:
     ):
         assert not any(k == retired or k.startswith(retired + "-") for k in entries)
     for path in (
+        "lead",
+        "board",
+        "herdr_labels",
+        "registry",
+        "lib/agent_exec.sh",
         "parent",
         "dispatcher",
         "worker_status",
@@ -169,6 +163,6 @@ def test_retired_entries_are_unavailable() -> None:
         assert not (ops / path).is_symlink() and not (ops / path).exists()
     for doc in DOCS:
         assert not re.search(
-            r"tl (?:parent|dispatcher|merge-gate|worker-status)\b|skills/parent-session/",
+            r"tl (?:lead|parent|dispatcher|merge-gate|worker-status)\b|skills/parent-session/",
             doc.read_text(),
         )

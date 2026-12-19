@@ -12,17 +12,13 @@ from typing import Any
 # Imports used by ops entrypoints and their command bodies, including lazy imports.
 # The lock supplies their versions and transitive requirements for this platform.
 OPS_DISTRIBUTIONS = (
-    "fastapi",
     "jsonschema",
     "markdown-it-py",
     "packaging",
-    "pillow",
-    "pydantic",
     "pytest",
     "pytest-xdist",
     "pyyaml",
     "requests",
-    "uvicorn",
 )
 
 

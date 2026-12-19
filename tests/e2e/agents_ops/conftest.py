@@ -51,7 +51,7 @@ def _isolate_herdr_environment(monkeypatch: pytest.MonkeyPatch) -> None:
 def _github_http_bridge(
     monkeypatch: pytest.MonkeyPatch, runtime_dev_launch: Path
 ) -> Iterator[None]:
-    """Route reader/lead HTTP to existing fake executable scenarios."""
+    """Route issue reader HTTP to existing fake executable scenarios."""
     import importlib.util
 
     support = ROOT / "tests/support/agents_ops"

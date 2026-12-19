@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import os
 import re
 import stat
@@ -207,17 +206,6 @@ def caller_pythonpath(env: Mapping[str, str] | None = None) -> str | None:
     return pythonpath
 
 
-def caller_environment(env: Mapping[str, str] | None = None) -> dict[str, str]:
-    """Keep the launch, but give a nested ``tl`` the caller's import path."""
-    result = dict(os.environ if env is None else env)
-    pythonpath = caller_pythonpath(result)
-    if pythonpath is None:
-        result.pop("PYTHONPATH", None)
-    else:
-        result["PYTHONPATH"] = pythonpath
-    return result
-
-
 def checkout_environment(env: Mapping[str, str]) -> dict[str, str]:
     """Restore the caller's import environment for non-runtime commands."""
     if not launcher_active(env):
@@ -243,20 +231,6 @@ def repo_root() -> Path:
     return current().repo_root
 
 
-def native_binary(name: str) -> Path:
-    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", name):
-        raise RuntimeContextError("native_name_invalid", name)
-    directory = code_root().resolve() / ".native/bin"
-    binary = directory / name
-    if (
-        not binary.is_file()
-        or not binary.resolve().is_relative_to(directory)
-        or not os.access(binary, os.X_OK)
-    ):
-        raise RuntimeContextError("native_binary_unavailable", str(binary))
-    return binary
-
-
 def child_command(entry: str, *args: str) -> ChildCommand:
     """Assemble an ops command pinned to the code that launched the caller."""
     from .entries import read
@@ -273,17 +247,16 @@ def child_command(entry: str, *args: str) -> ChildCommand:
     return ChildCommand([launcher, "--dev", str(context.code_root), entry, *args])
 
 
-def runner_command(runner: Path, *args: str, bash: bool = False) -> ChildCommand:
-    """Use the selected generation for the repository's common agent runner."""
+def runner_command(runner: Path, *args: str) -> ChildCommand:
+    """Use the selected generation for the repository's research runner."""
     context = current()
-    relative = Path(".agents/ops/lib/agent_exec.sh")
+    relative = Path(".agents/ops/lib/research_run.sh")
     if runner.resolve() in {
         (context.repo_root / relative).resolve(),
         (context.code_root / relative).resolve(),
     }:
-        return child_command("agent-runtime", *args)
-    prefix = ["bash"] if bash else []
-    return ChildCommand([*prefix, str(runner), *args])
+        return child_command("research-run", *args)
+    return ChildCommand([str(runner), *args])
 
 
 def active_changed() -> bool:
@@ -302,26 +275,3 @@ def active_changed() -> bool:
     ):
         raise RuntimeContextError("active_generation_invalid", target)
     return target != prefix + context.generation
-
-
-def response() -> dict[str, Any]:
-    context = current()
-    if context.generation is None:
-        return {"mode": context.mode}
-    path = context.runtime_home / "status.json"
-    try:
-        status = json.loads(path.read_bytes())
-    except FileNotFoundError:
-        pending = None  # The first update has yet to record a result.
-    except (OSError, ValueError) as exc:
-        raise RuntimeContextError("runtime_status_invalid", str(path)) from exc
-    else:
-        if not isinstance(status, dict):
-            raise RuntimeContextError("runtime_status_invalid", str(path))
-        pending = status.get("pending")
-    return {
-        "mode": context.mode,
-        "generation": context.generation,
-        "source_sha": context.source_sha,
-        "pending": pending,
-    }

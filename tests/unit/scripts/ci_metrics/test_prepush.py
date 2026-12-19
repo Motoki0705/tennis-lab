@@ -44,11 +44,11 @@ ARCHITECTURE = "tests/e2e/development/test_architecture_boundaries.py"
             id="preflight-encoder-weights",
         ),
         pytest.param(
-            ".agents/ops/registry/state.py",
+            ".agents/ops/runtime/verify.py",
             (
                 "tests/e2e/agents_ops/test_runtime_generation.py::test_verifier_exit_contract",
             ),
-            id="registry-compatibility",
+            id="runtime-verification",
         ),
         # PR #2874, PR run 46233473890 and main run 46377728472.
         pytest.param(

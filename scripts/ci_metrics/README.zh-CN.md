@@ -71,8 +71,7 @@ CI run 与 attempt 的 URL，以及该 HEAD 的选择输出。
 仍会报错，不替代模型前向计算。CI准备缺失时两项 publication loss 测试失败而非跳过。
 
 `javascript` 通道使用 `node --test` 运行现有 `*.test.mjs`，并运行不依赖外部数据的
-detection refresh race。它和 `ops-scenarios` 准备此目录固定版本的Playwright与
-Chromium headless shell；后者执行board浏览器交互。CI准备失败不能跳过测试。
+detection refresh race。此通道准备固定版本的Playwright与Chromium headless shell。CI准备失败不能跳过测试。
 Court dataset的fake render集成和使用临时根目录的typed config契约纳入普通CPU选择。
 
 GPU和 `local_data and not cuda` 手动验收参见

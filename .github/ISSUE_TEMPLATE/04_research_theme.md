@@ -8,7 +8,7 @@ labels: ["research", "issue:parent"]
 <!--
 研究の手順: .agents/skills/research-session/SKILL.md
 書式: .agents/ops/issues/README.md
-人間が対象を指定してリードを起動する。 lead-session を使い、固定条件と合意の版を本文に書く。
+人間が対象を指定してリードを起動する。共通の `lead guide` に従い、固定条件と合意の版を本文に書く。
 固定条件を変更する場合は人間と再合意する。
 -->
 

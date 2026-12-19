@@ -250,7 +250,7 @@ def run_process_group(
 ) -> str:
     """Run ``cmd`` in its own process group and return stdout.
 
-    Agent CLIs spawn descendants (``agent_exec.sh`` -> claude/codex -> tools);
+    Agent CLIs spawn descendants (``research_run.sh`` -> claude/codex -> tools);
     killing only the direct child on timeout would leave them running. On timeout,
     error or exit, the whole group is terminated (SIGTERM, then SIGKILL after
     ``term_grace`` seconds) and reaped.

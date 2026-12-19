@@ -253,13 +253,9 @@ def _worker(
         if candidate is not None:
             copyfile(candidate, staged / "draft.json")
         command = [
-            str(project / ".agents/ops/lib/agent_exec.sh"),
-            "--agent",
-            "codex",
+            str(project / ".agents/ops/lib/research_run.sh"),
             "--profile",
             "corpus_curation",
-            "--mode",
-            "read-only",
             "--cwd",
             directory,
             "--run-dir",

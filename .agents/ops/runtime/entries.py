@@ -22,13 +22,6 @@ def _table(code_root: Path) -> dict[str, Any]:
     return data
 
 
-def session_migration_enabled(code_root: Path) -> bool:
-    target = _table(code_root).get("board_session_migration", False)
-    if type(target) is not bool:
-        raise ValueError("invalid board session migration setting")
-    return target
-
-
 def read(code_root: Path) -> dict[str, str]:
     data = _table(code_root)
     entries = {}

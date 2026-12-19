@@ -1,4 +1,4 @@
-"""Persistent headless CLI turns; assignment and task acceptance belong to callers."""
+"""Run a single read-only research task and record its evidence."""
 
 from __future__ import annotations
 
@@ -25,16 +25,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from agent_events import (
     Events,
     EvidenceError,
-    codex_checkpoint,
-    interrupted_codex_turn,
-    parse_cli_event,
     parse_json,
 )
 from agent_output import OutputSchema
 from agent_settings import (
+    DEFAULT_CONFIG,
+    PROFILES,
     RESEARCH_KNOWLEDGE_PROFILE,
     command,
-    execution_contract,
     resolve,
 )
 from opsproc import (
@@ -100,7 +98,7 @@ def public_summary(result: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def branch_at(cwd: Path, required: bool) -> str | None:
+def branch_at(cwd: Path) -> str | None:
     env = git_environment()
     proc = subprocess.run(
         ["git", "rev-parse", "--is-inside-work-tree"],
@@ -111,8 +109,6 @@ def branch_at(cwd: Path, required: bool) -> str | None:
         check=False,
     )
     if proc.returncode or proc.stdout.strip() != "true":
-        if required:
-            raise ValueError("managed tasks require a git worktree")
         return None
     proc = subprocess.run(
         ["git", "symbolic-ref", "--quiet", "--short", "HEAD"],
@@ -130,9 +126,8 @@ def branch_at(cwd: Path, required: bool) -> str | None:
 def parser() -> argparse.ArgumentParser:
     result = argparse.ArgumentParser(description=__doc__)
     result.add_argument(
-        "action", nargs="?", choices=("run", "resume", "stop", "status"), default="run"
+        "action", nargs="?", choices=("run", "stop", "status"), default="run"
     )
-    result.add_argument("--agent", choices=("claude", "codex"))
     result.add_argument("--cwd", type=Path)
     result.add_argument(
         "--read-dir",
@@ -146,19 +141,10 @@ def parser() -> argparse.ArgumentParser:
     result.add_argument(
         "--json-schema", type=Path, help="JSON Schema file for the final response"
     )
-    result.add_argument("--mode", choices=("read-only", "write"), default="read-only")
-    result.add_argument("--profile")
-    result.add_argument("--model")
-    result.add_argument("--effort")
-    result.add_argument("--task-id")
-    result.add_argument("--branch")
+    result.add_argument("--profile", choices=tuple(PROFILES))
     result.add_argument("--run-dir", type=Path)
-    result.add_argument("--resume-from", type=Path)
     result.add_argument("--cleanup-confirmation", type=Path)
     result.add_argument("--log-dir", type=Path)
-    result.add_argument(
-        "--config-file", type=Path, default=Path(__file__).with_name("agents.conf")
-    )
     result.add_argument("--timeout", type=float)
     return result
 
@@ -281,20 +267,14 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
 def _run(args: argparse.Namespace, signals: ExitStack) -> dict[str, Any]:
     if args.cleanup_confirmation is not None:
         raise ValueError("--cleanup-confirmation requires stop")
-    if args.cwd is None or args.prompt_file is None or args.agent is None:
-        raise ValueError("--agent, --cwd and --prompt-file are required")
+    if args.cwd is None or args.prompt_file is None or args.profile is None:
+        raise ValueError("--profile, --cwd and --prompt-file are required")
     if args.run_dir is None and args.out is None:
         raise ValueError("--run-dir or --out is required")
-    if args.task_id is not None and not args.task_id.strip():
-        raise ValueError("--task-id must be nonempty")
     if args.timeout is not None and (
         not math.isfinite(args.timeout) or args.timeout <= 0
     ):
         raise ValueError("--timeout must be finite and positive")
-    if args.action == "resume" and (args.resume_from is None or not args.task_id):
-        raise ValueError("resume requires --resume-from and --task-id")
-    if args.action != "resume" and args.resume_from is not None:
-        raise ValueError("--resume-from requires resume")
     cwd = args.cwd.resolve(strict=True)
     if not cwd.is_dir():
         raise ValueError("--cwd is not a directory")
@@ -304,7 +284,8 @@ def _run(args: argparse.Namespace, signals: ExitStack) -> dict[str, Any]:
         raise ValueError("--read-dir must name an existing directory") from exc
     if any(not Path(path).is_dir() for path in read_dirs):
         raise ValueError("--read-dir must name an existing directory")
-    agent = args.agent
+    settings = resolve(args.profile)
+    agent = settings["agent"]
     output_schema = (
         OutputSchema(args.json_schema, agent=agent)
         if args.json_schema is not None
@@ -316,57 +297,19 @@ def _run(args: argparse.Namespace, signals: ExitStack) -> dict[str, Any]:
         else Path(args.prompt_file).read_bytes()
     )
     prompt.decode("utf-8")
-    previous = (
-        read_json(args.resume_from.resolve() / "result.json")
-        if args.resume_from
-        else None
-    )
-    saved_model = None
-    saved_review = None
-    if previous:
-        prior_settings = previous["contract"]["settings"]
-        if (
-            agent == prior_settings["agent"]
-            and args.profile == prior_settings["profile"]
-        ):
-            if args.profile is None and agent == "codex":
-                saved_model = prior_settings["selected"]["model"]
-                if not isinstance(saved_model, str) or not saved_model:
-                    raise ValueError("saved worker model is missing or invalid")
-                if args.model is not None and args.model != saved_model:
-                    raise ValueError("resume model differs from the saved contract")
-                # An explicit same-model check on resume is not a new override.
-                args.model = prior_settings["overrides"].get("model")
-            elif args.profile == "review":
-                saved_review = prior_settings["selected"]
-        for key in ("model", "effort"):
-            if getattr(args, key) is None:
-                setattr(args, key, prior_settings["overrides"].get(key))
-    settings = resolve(
-        args.config_file,
-        agent,
-        args.profile,
-        args.model,
-        args.effort,
-        args.mode,
-        saved_model=saved_model,
-        saved_review=saved_review,
-    )
     home = Path(os.environ.get("CODEX_HOME", str(Path.home() / ".codex"))).resolve()
-    branch = branch_at(cwd, bool(args.task_id))
+    branch = branch_at(cwd)
     if args.profile == RESEARCH_KNOWLEDGE_PROFILE and (branch is not None or read_dirs):
         raise ValueError(
             "research_knowledge requires a non-Git input directory and no --read-dir"
         )
-    if args.branch is not None and args.branch != branch:
-        raise ValueError("selected branch differs from the worktree branch")
     contract = {
-        "task_id": args.task_id or hashlib.sha256(prompt).hexdigest(),
+        "task_id": hashlib.sha256(prompt).hexdigest(),
         "cwd": str(cwd),
         "read_dirs": read_dirs,
         "branch": branch,
         "detached_head": None,
-        "mode": args.mode,
+        "mode": "read-only",
         "settings": settings,
         "runtime_home": str(home) if agent == "codex" else str(Path.home() / ".claude"),
     }
@@ -384,12 +327,6 @@ def _run(args: argparse.Namespace, signals: ExitStack) -> dict[str, Any]:
         if head.returncode:
             raise ValueError("failed to read detached worktree HEAD")
         contract["detached_head"] = head.stdout.strip()
-    if previous and execution_contract(contract) != execution_contract(
-        previous["contract"]
-    ):
-        raise ValueError(
-            "resume task/worktree/branch/read_dirs/json_schema/settings differ from the saved contract"
-        )
     run_id = str(uuid.uuid4())
     log_dir = (
         args.log_dir
@@ -397,96 +334,24 @@ def _run(args: argparse.Namespace, signals: ExitStack) -> dict[str, Any]:
         / "tennis-lab-agents/logs"
     )
     run_dir = (args.run_dir or log_dir / run_id).resolve()
-    root = Path(previous["session_root"]) if previous else run_dir
-    if previous and run_dir == Path(previous["run_dir"]):
-        raise ValueError("resume needs a new --run-dir")
     out = args.out.absolute() if args.out else run_dir / "final.md"
     if args.prompt_file != "-" and out.resolve() == Path(args.prompt_file).resolve():
         raise ValueError("prompt and output paths must differ")
-    if out.resolve() == args.config_file.resolve():
+    if out.resolve() == DEFAULT_CONFIG.resolve():
         raise ValueError("config and output paths must differ")
     if args.json_schema is not None and out.resolve() == args.json_schema.resolve():
         raise ValueError("schema and output paths must differ")
     if out.parent.resolve() == run_dir and out.name != "final.md":
         raise ValueError("output inside --run-dir must be named final.md")
     final = run_dir / "final.md"
-    if (
-        previous
-        and out.resolve() != final
-        and any(
-            out.resolve().is_relative_to(directory)
-            for directory in (root, Path(previous["run_dir"]))
-        )
-    ):
-        raise ValueError("output must not overwrite previous session records")
-    if previous is None:
-        run_dir.mkdir(parents=True, mode=0o700, exist_ok=False)
-    with (root / "session.lock").open("a") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError as exc:
-            raise ValueError("session already has a live runner") from exc
-        transcript_before = None
-        if previous:
-            state = read_json(root / "session.json")
-            if state["latest_run"] != str(args.resume_from.resolve()):
-                raise ValueError("resume-from is not the latest session run")
-            if previous["result"] == "running":
-                raise ValueError(
-                    "previous run is still running or unreconciled; inspect status/stop first"
-                )
-            identity = previous.get("process")
-            if not previous.get("cleanup_complete") or (
-                identity is not None
-                and (live(identity) or _live_group_members(identity["pid"]))
-            ):
-                raise ValueError(
-                    "previous agent cleanup is unconfirmed or processes remain; reconcile before resume"
-                )
-            if not state["session_id"]:
-                raise ValueError("previous runtime did not return a resumable session")
-            if previous.get("runner_lost"):
-                confirmation = previous.get("cleanup_confirmation")
-                if not isinstance(confirmation, dict):
-                    raise ValueError(
-                        "previous supervisor cleanup confirmation is missing"
-                    )
-                validate_cleanup_confirmation(confirmation, previous)
-            if previous.get("recovery_error"):
-                raise ValueError(
-                    "previous turn evidence is unconfirmed; inspect stop recovery"
-                )
-            if agent == "codex":
-                transcript_before = codex_checkpoint(home, state["session_id"])
-                if (
-                    state["last_turn_id"] is not None
-                    and transcript_before["turn_id"] != state["last_turn_id"]
-                ):
-                    raise ValueError("runtime session changed outside this runner")
-            run_dir.mkdir(parents=True, mode=0o700, exist_ok=False)
-        else:
-            state = {
-                "schema_version": VERSION,
-                "session_id": None,
-                "last_turn_id": None,
-            }
-        state["latest_run"] = str(run_dir)
-        events = Events(
-            agent,
-            settings["selected"],
-            state["session_id"],
-            output_schema,
-            verify_settings=settings.get("profile") != "review",
-            review=settings.get("profile") == "review",
-        )
-        previous_turn = state["last_turn_id"]
+    run_dir.mkdir(parents=True, mode=0o700, exist_ok=False)
+    with (run_dir / "session.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        events = Events(agent, settings["selected"], None, output_schema)
         result: dict[str, Any] = {
             "schema_version": VERSION,
             "run_id": run_id,
             "run_dir": str(run_dir),
-            "session_root": str(root),
-            "previous_run": str(args.resume_from.resolve()) if previous else None,
-            "transcript_before": transcript_before,
             "contract": contract,
             "prompt_sha256": hashlib.sha256(prompt).hexdigest(),
             "final_path": str(final),
@@ -507,14 +372,9 @@ def _run(args: argparse.Namespace, signals: ExitStack) -> dict[str, Any]:
             "error": None,
         }
 
-        def save(*, update_session: bool = True) -> None:
+        def save() -> None:
             result["runtime"] = events.snapshot()
-            if events.session is not None:
-                state["session_id"] = events.session
-            state["last_turn_id"] = events.turn or previous_turn
             write_json(run_dir / "result.json", result)
-            if update_session:
-                write_json(root / "session.json", state)
 
         (run_dir / "prompt.md").write_bytes(prompt)
         schema_path = (
@@ -544,10 +404,8 @@ def _run(args: argparse.Namespace, signals: ExitStack) -> dict[str, Any]:
             out.unlink(missing_ok=True)
             cmd = command(
                 settings,
-                args.mode,
                 cwd,
                 final,
-                state["session_id"],
                 read_dirs,
                 schema_path,
             )
@@ -611,7 +469,7 @@ def _run(args: argparse.Namespace, signals: ExitStack) -> dict[str, Any]:
                 if status == 0 and not events.failed:
                     events.validate(final)
                     reason = "metadata_error"
-                    events.evidence(home, cwd, previous_turn)
+                    events.evidence(home, cwd, None)
                     if result["terminated_pids"]:
                         reason, status = "descendants_reaped", 1
                     else:
@@ -646,7 +504,7 @@ def _run(args: argparse.Namespace, signals: ExitStack) -> dict[str, Any]:
         # Keep whatever runtime evidence exists even on interruption/CLI failure.
         if reason not in {"completed", "capacity_blocked"} and events.session:
             try:
-                events.evidence(home, cwd, previous_turn)
+                events.evidence(home, cwd, None)
             except (ValueError, OSError) as exc:
                 result["evidence_error"] = str(exc)
         result.update(
@@ -655,10 +513,9 @@ def _run(args: argparse.Namespace, signals: ExitStack) -> dict[str, Any]:
             exit_code=status if status >= 0 else 128 - status,
             finished_at=time.time(),
         )
-        # A capacity refusal leaves the previous turn intact.
-        save(update_session=reason != "capacity_blocked")
+        save()
         print(
-            f"agent_exec: agent={agent} mode={args.mode}"
+            f"research_run: agent={agent} mode=read-only"
             + (f" profile={args.profile}" if args.profile else "")
             + f" model={settings['selected']['model']} effort={settings['selected']['effort']} reason={reason}",
             file=sys.stderr,
@@ -671,62 +528,12 @@ def _run(args: argparse.Namespace, signals: ExitStack) -> dict[str, Any]:
                 if "empty final message" in result["error"]
                 else "inspect local result.json and stderr.log for details"
             )
-            print("agent_exec: " + message, file=sys.stderr)
+            print("research_run: " + message, file=sys.stderr)
         return result
 
 
 def live(identity: dict[str, Any] | None) -> bool:
     return identity is not None and process_identity(identity["pid"]) == identity
-
-
-def recover_lost_turn(result: dict[str, Any], state: dict[str, Any]) -> None:
-    contract = result["contract"]
-    agent = contract["settings"]["agent"]
-    saved = result["runtime"]
-    events = Events(
-        agent,
-        contract["settings"]["selected"],
-        saved["requested_session_id"] or saved["session_id"] or state["session_id"],
-        verify_settings=contract["settings"].get("profile") != "review",
-        review=contract["settings"].get("profile") == "review",
-    )
-    run_dir = Path(result["run_dir"])
-    started_turns = 0
-    for line in (run_dir / "events.jsonl").read_bytes().splitlines():
-        if line.strip():
-            events.feed(line)
-            if parse_cli_event(line, agent).get("type") == "turn.started":
-                started_turns += 1
-    if (
-        not events.started
-        or not events.session
-        or state["session_id"] not in (None, events.session)
-    ):
-        raise ValueError("interrupted run has no matching runtime session start")
-    if agent == "codex":
-        if started_turns > 1:
-            raise ValueError("interrupted Codex run has multiple turn start events")
-        before = result.get("transcript_before")
-        if result["previous_run"] is not None and not isinstance(before, dict):
-            raise ValueError("interrupted continuation has no transcript checkpoint")
-        prompt = (run_dir / "prompt.md").read_bytes()
-        if hashlib.sha256(prompt).hexdigest() != result["prompt_sha256"]:
-            raise ValueError("saved prompt differs from the interrupted run input")
-        home = Path(contract["runtime_home"])
-        turn = interrupted_codex_turn(
-            home, events.session, before, prompt.decode("utf-8")
-        )
-        if events.turn not in {None, turn} or saved["turn_id"] not in {None, turn}:
-            raise ValueError("interrupted Codex event/transcript turn IDs disagree")
-        previous_turn = before["turn_id"] if before else None
-        if state["last_turn_id"] not in {previous_turn, turn}:
-            raise ValueError("saved session turn differs from the interrupted run")
-        events.turn = turn
-        events.evidence(home, Path(contract["cwd"]), previous_turn)
-    result["runtime"] = events.snapshot()
-    state.update(
-        session_id=events.session, last_turn_id=events.turn or state["last_turn_id"]
-    )
 
 
 def validate_cleanup_confirmation(
@@ -755,13 +562,9 @@ def validate_cleanup_confirmation(
 
 
 def stop_lost_runner(path: Path, confirmation_path: Path | None) -> dict[str, Any]:
-    root = Path(read_json(path)["session_root"])
-    with (root / "session.lock").open("a") as lock:
+    with (path.parent / "session.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         result = read_json(path)
-        state = read_json(root / "session.json")
-        if state["latest_run"] != str(path.parent):
-            raise ValueError("stop recovery requires the latest session run")
         if live(result["runner"]):
             raise ValueError("runner is still alive; use ordinary stop")
         if result["result"] != "running" and not result.get("runner_lost"):
@@ -797,7 +600,7 @@ def stop_lost_runner(path: Path, confirmation_path: Path | None) -> dict[str, An
                     "orphaned process identity cannot be verified; supervisor reconciliation required"
                 )
         # Losing the subreaper also loses proof about tools in other sessions.
-        # An empty CLI group alone must never release the resume gate.
+        # An empty CLI group alone does not prove cleanup.
         result.update(
             result="failed",
             runner_lost=True,
@@ -814,15 +617,7 @@ def stop_lost_runner(path: Path, confirmation_path: Path | None) -> dict[str, An
                 exit_code=143,
                 error="runner was lost; supervisor confirmed descendant cleanup",
             )
-        try:
-            recover_lost_turn(result, state)
-            result.pop("recovery_error", None)
-        except (ValueError, OSError, KeyError, TypeError) as exc:
-            result["recovery_error"] = str(exc)
-            if result["cleanup_complete"]:
-                result.update(turn_end_reason="metadata_error", exit_code=1)
         write_json(path, result)
-        write_json(root / "session.json", state)
         return result
 
 
@@ -833,6 +628,8 @@ def inspect_or_stop(args: argparse.Namespace) -> dict[str, Any]:
         raise ValueError("--cleanup-confirmation requires stop")
     path = args.run_dir.resolve() / "result.json"
     result = read_json(path)
+    if result["contract"]["settings"]["profile"] not in PROFILES:
+        raise ValueError("expected a research run")
     if args.action == "stop" and result["result"] == "running":
         if live(result["runner"]):
             if args.cleanup_confirmation is not None:
@@ -877,10 +674,10 @@ def main() -> int:
         return int(result["exit_code"])
     except OSError:
         print(
-            "agent_exec: runner input/state unavailable; inspect local paths and permissions",
+            "research_run: runner input/state unavailable; inspect local paths and permissions",
             file=sys.stderr,
         )
         return 2
     except (ValueError, KeyError) as exc:
-        print(f"agent_exec: {exc}", file=sys.stderr)
+        print(f"research_run: {exc}", file=sys.stderr)
         return 2

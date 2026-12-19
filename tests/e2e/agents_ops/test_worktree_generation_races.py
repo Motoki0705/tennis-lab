@@ -53,15 +53,13 @@ class RenameRace:
 
         monkeypatch.setattr(lab.inventory, "rename_no_replace", race)
 
-        def stop(root: Path, stamp: str, *, expiry_id: str) -> None:
+        def stop(root: Path) -> None:
             if root.exists():
                 self.stopped.append((root / "tracked").read_text())
 
         stopper = SimpleNamespace(
             stop=stop,
-            released_parents={},
-            stop_moved=lambda root, original, stamp: self.moved_stops.append(root),
-            finish_legacy=lambda *args, **kwargs: None,
+            stop_moved=lambda root, original: self.moved_stops.append(root),
             confirm_references=lambda *args, **kwargs: None,
         )
         self.cleaner = lab.module.Cleaner(
@@ -120,7 +118,7 @@ def test_quarantine_recovery_keeps_occupied_origin_and_retries_before_any_stop(
 
 @pytest.mark.parametrize(
     "point",
-    ["registry", "registry_missing_ancestor", "discovery", "capture_interruption"],
+    ["queue", "queue_missing_ancestor", "discovery", "capture_interruption"],
 )
 def test_parent_exit_only_gates_observed_children_and_retries_interrupted_capture(
     lab: Lab, monkeypatch: pytest.MonkeyPatch, point: str
@@ -128,14 +126,12 @@ def test_parent_exit_only_gates_observed_children_and_retries_interrupted_captur
     path = lab.add()
     forest = NativeForest(lab, monkeypatch)
     parent = dict(forest.nodes[101]["identity"])
-    if point == "registry_missing_ancestor":
+    if point == "queue_missing_ancestor":
         forest.nodes[101]["parent"] = 777  # Exited before the baseline read it.
     monkeypatch.setattr(
         forest.proc,
         "agents",
-        lambda root: (
-            [{"identity": parent, "sessions": []}] if 101 in forest.nodes else []
-        ),
+        lambda root: [{"identity": parent}] if 101 in forest.nodes else [],
     )
 
     def stopping(*args: Any, **kwargs: Any) -> None:
@@ -145,10 +141,10 @@ def test_parent_exit_only_gates_observed_children_and_retries_interrupted_captur
             for node in forest.nodes.values():
                 if node["parent"] == 101:
                     node["parent"] = 1
-            if point == "registry_missing_ancestor":
+            if point == "queue_missing_ancestor":
                 forest.nodes[103]["parent"] = 900  # An unknown outside subreaper.
 
-    monkeypatch.setattr(lab.lifecycle.Stopper, "registry", stopping)
+    monkeypatch.setattr(lab.lifecycle.Stopper, "queue", stopping)
     if point in {"discovery", "capture_interruption"}:
         forest.nodes[101]["parent"] = 900
 
@@ -168,7 +164,7 @@ def test_parent_exit_only_gates_observed_children_and_retries_interrupted_captur
     lab.run(cleanup=True)
     assert not path.exists() and 103 in forest.nodes
     assert not any(pid == 103 for pid, _ in forest.signals)
-    if point in {"registry", "registry_missing_ancestor"}:
+    if point in {"queue", "queue_missing_ancestor"}:
         assert 102 not in forest.nodes  # Observed edge is retained after parent exit.
     else:
         assert 102 in forest.nodes  # No reference/root was observed; no global guess.

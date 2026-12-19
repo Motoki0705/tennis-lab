@@ -414,7 +414,6 @@ def test_running_jobs_and_services_neither_defer_nor_stop_the_update(
     state = sync.control.read()
     for unit in (
         D_CAPACITY,
-        "tennis-lab-board-web.service",
         "tennis-lab-cleanup.service",
         "tennis-lab-worktree-cleanup.service",
         "tennis-lab-storage-tier.service",

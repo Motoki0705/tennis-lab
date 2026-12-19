@@ -119,7 +119,16 @@ class RunRecords:
                 if not isinstance(cwd, str) or not Path(cwd).is_absolute():
                     raise CleanupError("missing absolute runner contract.cwd")
                 if processes.within(cwd, root):
-                    selected.append(directory)
+                    if directory.is_relative_to(self.root / "lead"):
+                        if (
+                            record.get("result") not in {"completed", "failed"}
+                            or record.get("cleanup_complete") is not True
+                        ):
+                            errors.append(
+                                f"unfinished run from a previous generation: {directory}"
+                            )
+                    else:
+                        selected.append(directory)
             except (OSError, ValueError, CleanupError, AttributeError) as exc:
                 # invocation.json is written independently of the mutable result.
                 evidence: set[str] = set()

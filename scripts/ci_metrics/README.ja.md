@@ -75,9 +75,7 @@ attention の forward/backward は例外のままで、model forwardの代替は
 CIの準備不足は公開loss 2件のskipにせず失敗にします。
 
 `javascript` レーンは既存の `*.test.mjs` を `node --test` で実行し、
-外部資産不要の detection refresh race を実行します。このレーンと `ops-scenarios` は、
-本ディレクトリの固定済みPlaywrightとChromium headless shellを準備します。
-後者ではboardのブラウザ操作を実行し、CIの準備不足をskipにしません。
+外部資産不要の detection refresh race を実行します。このレーンでは固定済みのPlaywrightとChromium headless shellを準備します。
 court datasetのfake renderとtemp rootによるtyped configは通常のCPU選択に含みます。
 
 GPUと `local_data and not cuda` の手動受入は

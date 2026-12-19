@@ -134,9 +134,9 @@ def test_ci_is_manual_dispatch_only_and_labeler_ignores_logs(changes: str) -> No
         is should_run
     )
     for ordinary in (
-        ".agents/ops/lead/findings.py",
+        ".agents/ops/issues/format.py",
         ".agents/ops/lib/publication.py",
-        ".agents/ops/lead/README.md",
+        ".agents/ops/cleanup/README.md",
         "tests/e2e/agents_ops/test_agents_docs.py",
         ".github/workflows/ci.yml",
         log + "stderr.log",

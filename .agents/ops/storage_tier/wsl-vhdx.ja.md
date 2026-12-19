@@ -73,7 +73,6 @@ runner_service="$(sudo cat /opt/actions-runner/.service)" || exit 1
 [[ "$runner_service" =~ ^actions\.runner\.[A-Za-z0-9_.@-]+\.service$ ]] || exit 1
 system_units=(tennis-lab-training-queue.service "$runner_service")
 user_units=(
-    tennis-lab-board-web.service
     tennis-lab-d-capacity.service
     tennis-lab-{storage-tier,cleanup,git-sync,worktree-cleanup}.{timer,service}
 )
@@ -86,7 +85,7 @@ systemctl --user list-units --all 'tennis-lab-*.service' 'tennis-lab-*.timer'
 runnerのunit名はinstallerが参照するファイルから取得する。watchdogは #2372 のuser service。
 storage-tierは `Persistent=true` によりtimerの起動時に未実施分を実行できるため、timerとserviceの両方を対象にする。
 検証で使うE:のマウントとCIの読取り専用マウントには `tennis-data-mount.service` と `tennis-lab-actions-assets.service` を使う。
-[CI installer](../../../scripts/github_actions/install_self_hosted_runner.sh) · [運用対象の定義](../ops_control/targets.py) · [boardのunit](../board/systemd/tennis-lab-board-web.service) · [watchdogのunit](https://github.com/Motoki0705/tennis-lab/blob/7fce1cbce63a262d3c1746a8a3d1b72917e18698/.agents/ops/d_capacity/systemd/tennis-lab-d-capacity.service) · [storage-tier timer](systemd/tennis-lab-storage-tier.timer) · [timerの仕様](https://www.freedesktop.org/software/systemd/man/255/systemd.timer.html#Persistent=)
+[CI installer](../../../scripts/github_actions/install_self_hosted_runner.sh) · [運用対象の定義](../ops_control/targets.py) · [watchdogのunit](https://github.com/Motoki0705/tennis-lab/blob/7fce1cbce63a262d3c1746a8a3d1b72917e18698/.agents/ops/d_capacity/systemd/tennis-lab-d-capacity.service) · [storage-tier timer](systemd/tennis-lab-storage-tier.timer) · [timerの仕様](https://www.freedesktop.org/software/systemd/man/255/systemd.timer.html#Persistent=)
 
 ローカルqueueは、メインcheckoutで元の `TRAINING_QUEUE_DIR` を使って `status` の出力を控える。
 一時user serviceで動かしている場合は、一覧から `ExecStart` に `training_queue.sh serve` を含む実際のunitを特定する。

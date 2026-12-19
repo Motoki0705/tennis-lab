@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import re
 from pathlib import Path
@@ -16,7 +15,7 @@ class EvidenceError(ValueError):
     """Runtime configuration evidence is missing or disagrees with the selection."""
 
 
-def reconnect_notice(event: Any, *, review: bool = False) -> bool:
+def reconnect_notice(event: Any) -> bool:
     """Only the observed routing retry diagnostic is eligible for recovery."""
     if not isinstance(event, dict) or set(event) != {"type", "message"}:
         return False
@@ -27,64 +26,7 @@ def reconnect_notice(event: Any, *, review: bool = False) -> bool:
     )
     if not match or int(match[1]) > int(match[2]):
         return False
-    return match[3] == "workspace routing discovery timed out" or (
-        review
-        and match[3] == "Selected model is at capacity. Please try a different model."
-    )
-
-
-def runtime_errors_failed(record: dict[str, Any]) -> bool:
-    """Recheck recovered diagnostics against the original, completed run.
-
-    Raw errors remain in result.json and events.jsonl. A completed label alone
-    never authorizes ignoring them, and this does not reclassify historical
-    failed results. Callers retain their contract/effective-setting checks.
-    """
-    try:
-        errors = record["runtime"]["runtime_errors"]
-        if not isinstance(errors, list):
-            return True
-        if not errors:
-            return False
-        settings = record["contract"]["settings"]
-        if (
-            settings["agent"] != "codex"
-            or record.get("result") != "completed"
-            or record.get("turn_end_reason") != "completed"
-            or record.get("exit_code") != 0
-            or record.get("cli_exit_code") != 0
-            or record.get("cleanup_complete") is not True
-            or record.get("terminated_pids") != []
-            or record.get("evidence_error")
-            or record.get("recovery_error")
-        ):
-            return True
-        directory = Path(record["run_dir"])
-        final = directory / "final.md"
-        raw = directory / "events.jsonl"
-        if final.is_symlink() or raw.is_symlink():
-            return True
-        info = record["runtime"]
-        identifier(info["session_id"])
-        identifier(info["turn_id"])
-        events = Events(
-            "codex",
-            settings["selected"],
-            info["session_id"],
-            verify_settings=settings.get("profile") != "review",
-            review=settings.get("profile") == "review",
-        )
-        for line in raw.read_bytes().splitlines():
-            if line.strip():
-                events.feed(line)
-        events.validate(final)
-        return (
-            events.failed
-            or events.errors != errors
-            or (events.turn is not None and events.turn != info["turn_id"])
-        )
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
-        return True
+    return match[3] == "workspace routing discovery timed out"
 
 
 def _invalid_constant(value: str) -> Any:
@@ -219,73 +161,6 @@ def codex_context(home: Path, session: str) -> dict[str, Any]:
     return _codex_context(path, records, session)
 
 
-def codex_checkpoint(home: Path, session: str) -> dict[str, Any]:
-    """Pin the transcript prefix before launching a continuation."""
-    path, data, records = _codex_transcript(home, session)
-    context = _codex_context(path, records, session)
-    return {
-        "path": str(path),
-        "size": len(data),
-        "sha256": hashlib.sha256(data).hexdigest(),
-        "turn_id": context["turn_id"],
-    }
-
-
-def interrupted_codex_turn(
-    home: Path, session: str, before: dict[str, Any] | None, prompt: str
-) -> str:
-    """Bind one appended turn to the saved input instead of adopting the latest turn."""
-    path, data, records = _codex_transcript(home, session)
-    _codex_context(path, records, session)
-    if before is not None:
-        size = before["size"]
-        if (
-            type(size) is not int
-            or not 0 < size <= len(data)
-            or data[size - 1 : size] != b"\n"
-            or hashlib.sha256(data[:size]).hexdigest() != before["sha256"]
-        ):
-            raise ValueError(
-                "Codex transcript prefix differs from the launch checkpoint"
-            )
-        records = [parse_json(line) for line in data[size:].splitlines()]
-    turns = {
-        identifier(record["payload"].get("turn_id"))
-        for record in records
-        if record.get("type") == "turn_context"
-        and isinstance(record.get("payload"), dict)
-    }
-    if len(turns) != 1 or (before is not None and before["turn_id"] in turns):
-        raise ValueError("interrupted Codex run has no unique new turn")
-    prompts = []
-    for record in records:
-        payload = record.get("payload")
-        if not isinstance(payload, dict):
-            continue
-        if record.get("type") == "event_msg" and payload.get("type") == "user_message":
-            prompts.append(payload.get("message"))
-        if (
-            record.get("type") == "response_item"
-            and payload.get("type") == "message"
-            and payload.get("role") == "user"
-            and isinstance(payload.get("content"), list)
-        ):
-            prompts.append(
-                "".join(
-                    item["text"]
-                    for item in payload["content"]
-                    if isinstance(item, dict)
-                    and item.get("type") == "input_text"
-                    and isinstance(item.get("text"), str)
-                )
-            )
-    if not prompt.strip() or not any(
-        isinstance(value, str) and value.strip() == prompt.strip() for value in prompts
-    ):
-        raise ValueError("interrupted Codex turn does not match the saved prompt")
-    return turns.pop()
-
-
 class Events:
     def __init__(
         self,
@@ -293,12 +168,7 @@ class Events:
         selected: dict[str, str],
         expected_session: str | None,
         output_schema: OutputSchema | None = None,
-        *,
-        verify_settings: bool = True,
-        review: bool = False,
     ) -> None:
-        self.review = review
-        self.verify_settings = verify_settings
         self.agent, self.selected = agent, selected
         self.expected_session = expected_session
         self.session: str | None = None
@@ -334,7 +204,7 @@ class Events:
         if not isinstance(value, str) or not value:
             raise EvidenceError(f"runtime did not report effective {key}")
         self.effective[key] = {"value": value, "status": "observed", "source": source}
-        if self.verify_settings and value != self.selected[key]:
+        if value != self.selected[key]:
             raise EvidenceError(f"effective {key} differs from selected setting")
 
     def token_usage(self, value: Any, source: str) -> None:
@@ -385,10 +255,7 @@ class Events:
                     and self.started
                     and self._turn_starts == 1
                     and self._retry_order_valid
-                    and all(
-                        reconnect_notice(error, review=self.review)
-                        for error in self.errors
-                    )
+                    and all(reconnect_notice(error) for error in self.errors)
                     and self._error_index < self._message_index < self._event_index
                     and isinstance(self.final, str)
                     and self.final.strip()

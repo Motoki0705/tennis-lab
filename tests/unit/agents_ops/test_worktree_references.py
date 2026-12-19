@@ -231,9 +231,7 @@ def test_managed_records_make_opaque_pids_related(
             "pid=11\nstart_time=20\njob=job.job\n"
         )
         names.add("job.job")
-    monkeypatch.setattr(
-        stopper.store, "read_data", lambda: {"parents": {"o/r#1": parent}}
-    )
+    monkeypatch.setattr(lifecycle, "legacy_records", lambda root: [("o/r#1", parent)])
     monkeypatch.setattr(stopper, "queue_jobs", lambda root: (queue, names))
     if record == "dispatcher":
         with pytest.raises(
@@ -320,7 +318,7 @@ def test_stat_permission_failure_stays_visible_without_a_fabricated_identity(
 
 
 @pytest.mark.parametrize("name", ["codex", "claude", "python"])
-def test_only_native_agents_supply_session_ownership_from_their_environment(
+def test_native_agent_detection_never_reads_session_environment(
     files: ProcFiles, monkeypatch: pytest.MonkeyPatch, name: str
 ) -> None:
     ident = files.view[11]["identity"]
@@ -330,7 +328,7 @@ def test_only_native_agents_supply_session_ownership_from_their_environment(
         if path == Path("/proc/11/cmdline"):
             return name.encode() + b"\0tool.py\0"
         if path == Path("/proc/11/environ"):
-            return b"CODEX_THREAD_ID=session\0CLAUDE_CODE_SESSION_ID=other\0"
+            pytest.fail("session metadata is private")
         return original(path)
 
     monkeypatch.setattr(Path, "read_bytes", read)
@@ -339,10 +337,7 @@ def test_only_native_agents_supply_session_ownership_from_their_environment(
     if name == "python":
         assert result is None, "a tool must not claim its parent's inherited session"
     else:
-        assert result == {
-            "identity": ident,
-            "sessions": ["codex:session", "claude:other"],
-        }
+        assert result == {"identity": ident}
 
 
 @pytest.mark.parametrize("ended", ["exited", "Z", "X"])

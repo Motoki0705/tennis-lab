@@ -12,4 +12,4 @@ if __spec__ is None:  # Run by file path, not by tl (-m): refuse before any impo
 from runtime.entry import run
 
 if __name__ == "__main__":
-    run("lib.agent_runtime_impl")
+    run("lib.research_run_impl")

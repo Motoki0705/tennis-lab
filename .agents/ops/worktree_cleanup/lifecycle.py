@@ -12,18 +12,15 @@ from pathlib import Path
 from threading import Event
 from typing import Any
 
-from board.membership import reference
-from registry import ACTIVE
-from registry.state import set_assignment_status
 from runtime.context import code_root, ops_root
 
 from . import processes, references
-from .registry import ExpiryStore
+from .registry import legacy_records, old_worker_uses
 from .run_records import RunRecords, Runtime
 from .storage import CleanupError, read_json, state_root
 
 OPS = ops_root()
-RUNNER = OPS / "lib/agent_exec.sh"
+RUNNER = OPS / "lib/research_run.sh"
 QUEUE = code_root() / ".agents/skills/training-queue/scripts/training_queue.sh"
 
 
@@ -33,11 +30,9 @@ class Stopper:
     ) -> None:
         self.repo = repo
         self.root = root or state_root()
-        self.store = ExpiryStore(self.root / "parent-sessions")
         self.timeout = timeout
         self.diagnostics: list[dict[str, Any]] = []
         self.reference_checks: list[dict[str, Any]] = []
-        self.released_parents: dict[Path, list[dict[str, Any]]] = {}
         self.observed: dict[str, list[dict[str, Any]]] = {}
         self.recorded_pids: dict[str, set[int]] = {}
         self.owner_inspections: dict[Path, list[dict[str, Any]]] = {}
@@ -89,102 +84,6 @@ class Stopper:
             raise CleanupError(
                 "runner contract does not match the expired worktree/delegation"
             )
-
-    def registry(
-        self, root: Path, native: list[dict[str, Any]], stamp: str, *, expiry_id: str
-    ) -> None:
-        if not self.store.path.exists():
-            return
-        sessions = {session for agent in native for session in agent["sessions"]}
-        # Existing manual parents predate owner_runtime. Herdr already pins the
-        # session's native process by PID/start time in its private pane record.
-        owners = set()
-        for path in (self.root / "herdr-labels/panes").glob("*.json"):
-            pane = read_json(path)
-            if pane.get("version") != 1 or pane.get("state") != "active":
-                continue
-            if any(
-                stamp.get("pid") == agent["identity"]["pid"]
-                and stamp.get("start") == agent["identity"]["start_ticks"]
-                for stamp in pane.get("processes", [])
-                for agent in native
-            ):
-                owners.add(pane.get("owner"))
-        released = set()
-        with self.store.locked():
-            unverified = set()
-            # Only a current process reference can carry a session's ownership
-            # across assignments. A saved cwd alone is historical provenance.
-            for key, row in self.store.parents.items():
-                if row["status"] not in ACTIVE:
-                    continue
-                saved_runtime = row.get("owner_runtime", {})
-                if (
-                    saved_runtime.get("session") == row["session"]
-                    and saved_runtime.get("generation") == row["generation"]
-                ):
-                    if any(
-                        agent["identity"] == saved_runtime.get("process")
-                        and (
-                            not agent["sessions"] or row["session"] in agent["sessions"]
-                        )
-                        for agent in native
-                    ):
-                        sessions.add(row["session"])
-                    elif processes.within(saved_runtime.get("cwd", ""), root):
-                        unverified.add(key)
-
-            for key, row in self.store.parents.items():
-                expiry = row.get("worktree_expiry", {})
-                saved_release = (
-                    expiry.get("path") == str(root)
-                    and expiry.get("intent_id") == expiry_id
-                    and type(expiry.get("released_generation")) is int
-                )
-                release_intents = row.get("worktree_expiry_releases", [])
-                if expiry_id in release_intents or saved_release:
-                    released.add(reference(key))
-                released_here = (
-                    saved_release
-                    and row["status"] == "released"
-                    and expiry["released_generation"] == row["generation"]
-                )
-                owner = released_here or (
-                    row["status"] in ACTIVE
-                    and (
-                        row["session"] in sessions
-                        or hashlib.sha256(row["session"].encode()).hexdigest() in owners
-                    )
-                )
-                if owner:
-                    released.add(reference(key))
-                    # Publish the release and its intent in the same registry
-                    # transaction. Future assignments keep this receipt.
-                    if expiry_id not in release_intents:
-                        row["worktree_expiry_releases"] = [*release_intents, expiry_id]
-                    row["worktree_expiry"] = {
-                        "path": str(root),
-                        "decided_at": stamp,
-                        "intent_id": expiry_id,
-                        "result": "stop_requested",
-                        "released_generation": row["generation"],
-                    }
-                    # This is forced release, never successful completion.
-                    if row["status"] != "released":
-                        set_assignment_status(row, "released")
-                elif key in unverified:
-                    repo, parent = reference(key)
-                    diagnostic = {
-                        "repo": repo,
-                        "parent": parent,
-                        "reason": "owner_scope_unverified",
-                    }
-                    if diagnostic not in self.diagnostics:
-                        self.diagnostics.append(diagnostic)
-            self.store.save()
-        self.released_parents[root] = [
-            {"repo": repo, "parent": parent} for repo, parent in sorted(released)
-        ]
 
     def preflight(self, root: Path, *, physical: Path | None = None) -> dict[str, Any]:
         """Read-only stop planning; never invoke runner status/stop or repair."""
@@ -355,13 +254,19 @@ class Stopper:
                 raise CleanupError("invalid process identity in selected managed job")
             entries.append(item)
 
-        for row in self.store.read_data()["parents"].values():
-            owner = row.get("owner_runtime", {})
+        for key, row in legacy_records(self.root):
+            active = row.get("status") in {"active", "handoff_pending"}
+            if active and old_worker_uses(self.root, key, root):
+                raise CleanupError("worker checkout from a previous generation")
+            owner = row.get("owner_runtime") or {}
             if (
-                owner.get("session") == row["session"]
-                and owner.get("generation") == row["generation"]
+                owner
+                and owner.get("session") == row.get("session")
+                and owner.get("generation") == row.get("generation")
                 and processes.within(owner.get("cwd", ""), root)
             ):
+                if active:
+                    raise CleanupError("active assignment from a previous generation")
                 add_identity(owners, owner.get("process"))
             # Never claim or cancel work reserved by an earlier generation.
             for job in (row.get("dispatch") or {}).get("jobs", {}).values():
@@ -370,7 +275,9 @@ class Stopper:
                 ):
                     raise CleanupError("unfinished job from a previous generation")
         if runs is None:
-            runs, _, _ = RunRecords(self.root).select(root)
+            runs, _, errors = RunRecords(self.root).select(root)
+            if errors:
+                raise CleanupError("; ".join(errors))
         for directory in runs:
             record = read_json(directory / "result.json")
             add_identity(known, record.get("runner"))
@@ -413,11 +320,6 @@ class Stopper:
     ) -> tuple[dict[int, Any], list[dict[str, Any]]]:
         view = processes.snapshot()
         seeds = processes.scoped_processes(root, view)
-        if self.store.journal.exists():
-            # Replay expiry's interrupted split transaction before any new
-            # read of ownership. Dry-run never enters this mutation path.
-            with self.store.locked():
-                pass
         known, pids, owners = (
             ([], set(), []) if moved else self.managed_processes(root, view)
         )
@@ -436,12 +338,8 @@ class Stopper:
         for row in check["references"]:
             ident = row["identity"]
             if not any(agent["identity"] == ident for agent in native):
-                # Include fd/maps-only native agents in session/Herdr ownership
-                # reconciliation, without trusting a generic child's inherited SID.
-                native.append(
-                    processes.agent_metadata(ident)
-                    or {"identity": ident, "sessions": []}
-                )
+                # Include native agents found only through open files or mappings.
+                native.append({"identity": ident})
         return view, native
 
     def record_reference_check(
@@ -501,7 +399,7 @@ class Stopper:
             raise CleanupError(f"worktree reference gate failed: {check}")
         return check
 
-    def stop_moved(self, root: Path, original: Path, stamp: str) -> None:
+    def stop_moved(self, root: Path, original: Path) -> None:
         # Select only physical references in quarantine. Do not reread the old
         # path's registry: a successor may already own different jobs there.
         for _ in range(2):
@@ -525,12 +423,10 @@ class Stopper:
                 return
         self.confirm_references(root, original=original)
 
-    def stop(self, root: Path, stamp: str, *, expiry_id: str) -> None:
-        self.released_parents.pop(root, None)
+    def stop(self, root: Path) -> None:
         view, native = self.prepare_native(root)
         errors = []
         for action in (
-            lambda: self.registry(root, native, stamp, expiry_id=expiry_id),
             lambda: self.queue(root),
             lambda: self.loose_runs(root),
         ):
@@ -544,21 +440,5 @@ class Stopper:
             errors.append(str(exc))
         if processes.agents(root):
             errors.append("native agents remain in expired worktree")
-        if self.store.path.exists():
-            with self.store.locked():
-                for row in self.store.parents.values():
-                    expiry = row.get("worktree_expiry", {})
-                    if expiry.get("path") == str(root) and (
-                        "released_generation" not in expiry
-                        or (
-                            expiry.get("intent_id") == expiry_id
-                            and expiry["released_generation"] == row["generation"]
-                            and row["status"] == "released"
-                        )
-                    ):
-                        expiry.update(
-                            result="stop_failed" if errors else "stopped", errors=errors
-                        )
-                self.store.save()
         if errors:
             raise CleanupError("; ".join(errors))

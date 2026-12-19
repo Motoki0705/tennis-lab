@@ -70,7 +70,6 @@ runner_service="$(sudo cat /opt/actions-runner/.service)" || exit 1
 [[ "$runner_service" =~ ^actions\.runner\.[A-Za-z0-9_.@-]+\.service$ ]] || exit 1
 system_units=(tennis-lab-training-queue.service "$runner_service")
 user_units=(
-    tennis-lab-board-web.service
     tennis-lab-d-capacity.service
     tennis-lab-{storage-tier,cleanup,git-sync,worktree-cleanup}.{timer,service}
 )
@@ -83,7 +82,7 @@ systemctl --user list-units --all 'tennis-lab-*.service' 'tennis-lab-*.timer'
 runner 的 unit 名称来自安装脚本读取的文件。watchdog 是 #2372 中的 user service。
 storage-tier timer 设置了 `Persistent=true`，启动 timer 时可能补执行错过的周期，因此同时暂停 timer 和 service。
 验证所用的 E: 挂载和 CI 只读挂载由 `tennis-data-mount.service` 和 `tennis-lab-actions-assets.service` 提供。
-[CI 安装脚本](../../../scripts/github_actions/install_self_hosted_runner.sh) · [运维目标定义](../ops_control/targets.py) · [board unit](../board/systemd/tennis-lab-board-web.service) · [watchdog unit](https://github.com/Motoki0705/tennis-lab/blob/7fce1cbce63a262d3c1746a8a3d1b72917e18698/.agents/ops/d_capacity/systemd/tennis-lab-d-capacity.service) · [storage-tier timer](systemd/tennis-lab-storage-tier.timer) · [timer 行为](https://www.freedesktop.org/software/systemd/man/255/systemd.timer.html#Persistent=)
+[CI 安装脚本](../../../scripts/github_actions/install_self_hosted_runner.sh) · [运维目标定义](../ops_control/targets.py) · [watchdog unit](https://github.com/Motoki0705/tennis-lab/blob/7fce1cbce63a262d3c1746a8a3d1b72917e18698/.agents/ops/d_capacity/systemd/tennis-lab-d-capacity.service) · [storage-tier timer](systemd/tennis-lab-storage-tier.timer) · [timer 行为](https://www.freedesktop.org/software/systemd/man/255/systemd.timer.html#Persistent=)
 
 对于本地 queue，从主 checkout 使用原 worker 的 `TRAINING_QUEUE_DIR` 保存 `status` 输出。
 如果通过临时 user service 运行，从已加载的 unit 中按 `ExecStart` 中的 `training_queue.sh serve` 确认实际名称。

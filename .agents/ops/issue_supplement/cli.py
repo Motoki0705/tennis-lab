@@ -12,7 +12,7 @@ from typing import Any, cast
 
 from runtime.context import ops_root
 
-# The dependency's public module lives in lib, independently of agent_exec.sh.
+# The dependency's public module lives in lib, independently of research_run.sh.
 sys.path.insert(0, str(ops_root() / "lib"))
 
 from agent_output import OutputSchema

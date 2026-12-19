@@ -41,7 +41,11 @@ class CodexSettings:
     @classmethod
     def from_checkout(cls) -> CodexSettings:
         path = PROJECT_ROOT / ".agents/ops/lib/agents.conf"
-        needed = {"CODEX_MODEL", "CODEX_EFFORT", "CODEX_SERVICE_TIER"}
+        needed = {
+            "EVENT_VLM_CODEX_MODEL",
+            "EVENT_VLM_CODEX_EFFORT",
+            "EVENT_VLM_CODEX_SERVICE_TIER",
+        }
         pins: dict[str, str] = {}
         for line in path.read_text(encoding="utf-8").splitlines():
             key = line.partition("=")[0]
@@ -54,9 +58,9 @@ class CodexSettings:
             raise ValueError(f"Missing Codex pins in {path}")
         version = subprocess.check_output(["codex", "--version"], text=True).strip()
         return cls(
-            pins["CODEX_MODEL"],
-            pins["CODEX_EFFORT"],
-            pins["CODEX_SERVICE_TIER"],
+            pins["EVENT_VLM_CODEX_MODEL"],
+            pins["EVENT_VLM_CODEX_EFFORT"],
+            pins["EVENT_VLM_CODEX_SERVICE_TIER"],
             version,
         )
 

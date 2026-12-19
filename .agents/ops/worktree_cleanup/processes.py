@@ -49,7 +49,7 @@ def signal_pidfd(fd: int, sig: int) -> None:
 
 
 def agent_metadata(ident: dict[str, Any]) -> dict[str, Any] | None:
-    """Read sessions only from a pinned Codex/Claude, never inherited tool env."""
+    """Identify native processes without reading private session identifiers."""
     entry = Path(f"/proc/{ident['pid']}")
     try:
         if process_identity(ident["pid"]) != ident:
@@ -58,25 +58,8 @@ def agent_metadata(ident: dict[str, Any]) -> dict[str, Any] | None:
         names = [Path(os.fsdecode(arg)).name for arg in argv[:2]]
         if not any(name in {"codex", "claude"} for name in names):
             return None
-        try:
-            environment = dict(
-                item.split(b"=", 1)
-                for item in (entry / "environ").read_bytes().split(b"\0")
-                if b"=" in item
-            )
-        except PermissionError:
-            environment = {}
-        sessions = [
-            "codex:" + os.fsdecode(environment[key])
-            for key in (b"CODEX_SESSION_ID", b"CODEX_THREAD_ID")
-            if environment.get(key)
-        ]
-        if environment.get(b"CLAUDE_CODE_SESSION_ID"):
-            sessions.append(
-                "claude:" + os.fsdecode(environment[b"CLAUDE_CODE_SESSION_ID"])
-            )
         if process_identity(ident["pid"]) == ident:
-            return {"identity": ident, "sessions": sessions}
+            return {"identity": ident}
     except (FileNotFoundError, ProcessLookupError, PermissionError):
         pass
     return None

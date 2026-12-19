@@ -11,6 +11,7 @@ from typing import Any
 
 from . import inventory, migration
 from .lifecycle import Stopper
+from .registry import assigned_roots
 from .storage import (
     LIFETIME_NS,
     CleanupError,
@@ -125,6 +126,16 @@ class Cleaner:
                         row, now, inventory.scope_error(self.repo, Path(row["path"]))
                     )
                 )
+        assigned = assigned_roots()
+        locks = {row["path"] for row in rows if row.get("assignment_lock")}
+        for entry in entries:
+            path = Path(entry["path"])
+            if entry["path"] in locks or any(
+                cwd.is_relative_to(path) for cwd in assigned
+            ):
+                entry.update(
+                    target=False, selected=False, protected_by="agent-workflows"
+                )
         state.save()
         return entries
 
@@ -217,26 +228,12 @@ class Cleaner:
                 "replacement recovery target disappeared; inspect saved intent"
             )
 
-        def stop_registered() -> None:
-            try:
-                self.stopper.stop(path, utc(now), expiry_id=row["id"])
-            finally:
-                recorded = row.get("released_parents", [])
-                released = [
-                    {"repo": repo, "parent": parent}
-                    for repo, parent in sorted(
-                        {
-                            (ref["repo"], ref["parent"])
-                            for ref in [
-                                *recorded,
-                                *self.stopper.released_parents.get(path, []),
-                            ]
-                        }
-                    )
-                ]
-                if released != recorded:
-                    row["released_parents"] = released
-                    state.save()
+        def check_assignment() -> None:
+            current = self.current(row)
+            if (current and current.get("assignment_lock")) or any(
+                cwd.is_relative_to(path) for cwd in assigned_roots()
+            ):
+                raise CleanupError("worktree claimed by agent-workflows during expiry")
 
         # Stop attempts are replayed after interruption; stopped is never success.
         live = self.current(row)
@@ -244,7 +241,8 @@ class Cleaner:
         if replacement and not os.path.lexists(quarantine):
             self.superseded(state, row, now)
         if not replacement:
-            stop_registered()
+            check_assignment()
+            self.stopper.stop(path)
         if live is not None and live["path"] != str(path):
             raise CleanupError("worktree registration moved during expiry")
         if row["phase"] == "stopping":
@@ -264,6 +262,7 @@ class Cleaner:
                     for r in inventory.registrations(self.repo, self.common)
                 ):
                     raise CleanupError("worktree contains another registered worktree")
+                check_assignment()
                 try:
                     inventory.quarantine_tree(
                         path, quarantine, row["directory_identity"]
@@ -275,9 +274,10 @@ class Cleaner:
         # Catch agents which claimed the old cwd while the first stop ran. Once
         # renamed, new launches through the registered path cannot acquire it.
         if not replacement:
-            stop_registered()
+            check_assignment()
+            self.stopper.stop(path)
         if quarantine.exists():
-            self.stopper.stop_moved(quarantine, path, utc(now))
+            self.stopper.stop_moved(quarantine, path)
         self.stopper.confirm_references(
             quarantine if quarantine.exists() else path, original=path
         )

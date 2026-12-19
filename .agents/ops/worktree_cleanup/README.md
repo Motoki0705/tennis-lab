@@ -2,7 +2,8 @@
 
 メインcheckoutの `.claude/worktrees/` 配下にある、このrepoに登録されたworktreeを、
 作成から336時間（14日）以上経過した最初の日次実行で強制削除する。
-dirty・未追跡/ignored・未push/未merge・利用中・queue参照・Git操作中・worktree lockは免除理由にしない。
+dirty・未追跡/ignored・未push/未merge・利用中・queue参照・Git操作中・通常のworktree lockは免除理由にしない。
+[担当の切替](../../README.md#担当の切替)で指定した保護ロックと、共通名簿の担当worktreeは対象外。名簿の読み取りに失敗した場合は削除を止める。
 期限内の編集・commit・利用再開で期限を延長しない。個別承認は不要。
 
 ```bash
@@ -95,18 +96,9 @@ registry更新は行わない。実際の停止・隔離後の参照消失・削
 
 ## 停止と再実行
 
-[lifecycle.py](lifecycle.py) が担当名簿、共通ランナー、training queueを照合する。
-対象worktreeで動いていることを確認したセッションの担当と引継ぎ待ちを `released` にする。旧世代の未終了ジョブが対象を参照する場合は削除を止める。過去の委任・結果を更新しない。
-現在のプロセスが対象worktreeを参照し、セッションの識別子、Herdrのプロセス記録、または現在の担当世代に結び付いたプロセス識別が一致する場合に、全担当を解除する。
-現在の参照を確認できない保存cwdは `owner_scope_unverified` としてrepoとIssue番号を報告し、担当を保持する。
-保存cwdに結び付いたプロセス識別は、参照確認の対象に含める。その証拠だけで停止対象に加えることはない。
-worktree自体は通常の参照確認・隔離の手順で期限処理する。
-解除と削除intentの識別子を同じregistryトランザクションで保存する。
-各削除結果と `results.jsonl` の `released_parents` は、再実行までの間に別の担当者が引き継いだIssueも含めてrepo・Issue番号を全件報告する。
-handoff時は来歴を移管先へ更新し、移管先のnativeプロセスが確認できない場合は旧来歴を失効させる。
-停止未確認は `recovery_required` / `stop_failed` を保持し、削除成功として返さない。
+[registry.py](registry.py) は共通名簿 `agent-workflows/leads.sqlite3` の `leads.cwd` を読み取り専用で照合する。スキャン後に担当が決まる場合に備え、停止・隔離前にも照合する。旧名簿 `parent-sessions/registry.json` はv1の本体とv2の索引・本体に対応する。対象に旧担当・引継ぎ待ちの有効な作業場所、別に確保されたワーカーのworktreeや未終了ジョブがあれば停止しない。書き込み・解除・未完了トランザクションの修復は行わない。
 
-[run_records.py](run_records.py) は `logs/*`、リードの `workers/*/turn-*` と `reviews/*/run`、対象プロセスの `AGENT_RUNTIME_RUN_DIR` から共通ランナーを探す。停止前に対象のcwdを、停止後に終了・回収とrunner/CLI/groupの消滅を確認する。
+[run_records.py](run_records.py) は旧委任・レビューの未終了記録がある対象の削除を止める。研究実行は `logs/*` と対象プロセスの `AGENT_RUNTIME_RUN_DIR` から探し、停止前に対象のcwdを、停止後に終了・回収とrunner/CLI/groupの消滅を確認する。
 state root全体の再帰走査や、workflow自身の `result.json` の読み込みは行わない。
 破損したrunner記録は、registryと独立した `invocation.json` のcwdから対象との関係を分類し、
 `stop_diagnostics` に場所・理由・根拠を表示する。対象外と確認できた記録はそのworktreeの削除を止めず、
@@ -139,7 +131,6 @@ stat採取後に終了しても、それまでに観測したcwdや親子関係�
 観測済みidentityはpidfdで固定し、親子をSIGSTOPし、全thread停止後の再観測でも子孫を捕捉してSIGKILLする。
 TERM handlerやSIGCONTは実行させず、既知のidentityはreparent後も終了まで確認する。
 自分のagent祖先は停止できないため明示失敗し、mainのserviceから再実行する。
-既存の担当はHerdrのprivateなsession/process対応も照合する。
 
 停止記録は `native-observed/` のv4 JSONで、観測済みidentityの `tracked` だけを保存する。
 停止準備・停止後走査・削除直前の確認で新たに観測した参照元と子孫を、判定より前に耐久保存する。
@@ -154,12 +145,6 @@ training queueは既存のシェル単語decoderで参照を探し、既存cance
 停止・確認に失敗した場合は非0で返す。失敗は期限延長や恒久免除ではなく、次回も停止・削除を試みる。
 
 [cleanup.py](cleanup.py) は全scan/cleanupを同じflockで排他する。多重起動は終了コード3。
-親registryへの期限削除による更新は [registry.py](registry.py) が既存Storeを通して保存する。
-解除と保存済みjournalの回復は[共通の担当変更fence](../lib/README.md#registryのlock順)を
-registryより先に取り、実行中の掲示板送信と結果保存を待つ。期限切れでもfenceを迂回しない。
-担当をreleasedにした後にrunner/nativeの停止へ進むため、送信途中のprocessを先に終了させない。
-分割registryの担当行と索引の間で停止した場合は専用intentを照合して次回に更新を完了する。
-intentの保存後に別の更新があれば上書きせず明示失敗する。
 期限到達後の削除intentと元のdirectory identityを先に保存し、実体を同じ `.claude/worktrees/` 内の
 `.expired-<id>` へrenameする。移動元leafのFDも保持してrename直後の個体を照合する。
 別個体なら停止・登録解除をせず、

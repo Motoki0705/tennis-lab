@@ -54,7 +54,7 @@ class ObservedCost(CorpusRecord):
 
 
 def load_codex_run_cost(result_path: Path) -> CodexRunCost:
-    """Read a terminal result.json from agent_exec.sh, including failed runs."""
+    """Read a terminal result.json from research_run.sh, including failed runs."""
     result = load_json(result_path)
     try:
         if (

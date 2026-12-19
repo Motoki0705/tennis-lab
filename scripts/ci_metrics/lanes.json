@@ -4,37 +4,20 @@
     {
       "id": "ops-scenarios",
       "files": [
-        "tests/e2e/agents_ops/test_board.py",
-        "tests/e2e/agents_ops/test_board_doorbell.py",
-        "tests/e2e/agents_ops/test_board_messages.py",
-        "tests/e2e/agents_ops/test_board_presence.py",
-        "tests/e2e/agents_ops/test_board_web.py",
-        "tests/e2e/agents_ops/test_cleanup.py",
-        "tests/e2e/agents_ops/test_codex_terminal_clear.py",
-        "tests/e2e/agents_ops/test_environment_isolation.py",
-        "tests/e2e/agents_ops/test_herdr_labels.py"
+        "tests/e2e/agents_ops/test_cleanup.py"
       ],
       "paths": [
-        "tests/e2e/agents_ops/test_board.py",
-        "tests/e2e/agents_ops/test_board_doorbell.py",
-        "tests/e2e/agents_ops/test_board_messages.py",
-        "tests/e2e/agents_ops/test_board_presence.py",
-        "tests/e2e/agents_ops/test_board_web.py",
         "tests/e2e/agents_ops/test_cleanup.py",
-        "tests/e2e/agents_ops/test_codex_terminal_clear.py",
-        "tests/e2e/agents_ops/test_environment_isolation.py",
-        "tests/e2e/agents_ops/test_herdr_labels.py",
         "tests/conftest.py",
         "tests/README.md",
         ".agents/ops/**",
         ".agents/skills/**",
         ".agents/README.md",
         "AGENTS.md",
-        ".claude/settings.json",
         "tests/e2e/agents_ops/**",
         "tests/support/agents_ops/**"
       ],
-      "reason": "Board delivery, environment isolation, cleanup and Herdr require real processes and disposable local state. Lead assignment, review and GPU queue tests stay always-run (#1544).",
+      "reason": "Cleanup exercises real Git processes and disposable local state.",
       "owner": "Motoki0705"
     },
     {
@@ -625,8 +608,7 @@
         "src/**/*.mjs",
         "tests/**/*.mjs",
         "tests/**/*.cjs",
-        "scripts/ci_metrics/package*.json",
-        ".agents/ops/board/*"
+        "scripts/ci_metrics/package*.json"
       ],
       "reason": "Existing Node regressions and the self-contained Chromium refresh race require Node/Playwright; run on UI changes and full main requests.",
       "owner": "Motoki0705"

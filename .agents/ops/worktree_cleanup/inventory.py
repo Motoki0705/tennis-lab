@@ -348,6 +348,7 @@ def registrations(repo: Path, common: Path) -> list[dict[str, Any]]:
                 "head": fields.get("HEAD"),
                 "branch": fields.get("branch"),
                 "locked": "locked" in fields,
+                "assignment_lock": fields.get("locked") == "agent-workflows",
                 "scope_error": scope_error(repo, path),
             }
         )

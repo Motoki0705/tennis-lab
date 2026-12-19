@@ -8,8 +8,10 @@ import importlib
 import json
 import os
 import shutil
+import sqlite3
 import subprocess
 import sys
+from contextlib import closing
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -564,14 +566,11 @@ def test_expiry_attempts_stop_when_runner_status_fails(
 
 
 @pytest.mark.parametrize("unconfirmed", [False, True])
-def test_lead_worker_stop_requires_runner_cleanup_proof(
+def test_research_run_stop_requires_runner_cleanup_proof(
     lab: Lab, monkeypatch: pytest.MonkeyPatch, unconfirmed: bool
 ) -> None:
     path = lab.add()
-    directory, calls = fake_run(lab, path, monkeypatch)
-    target = lab.state_root / "lead/o__r/issue-1/workers/one/turn-001"
-    target.parent.mkdir(parents=True)
-    shutil.move(str(directory), target)
+    _, calls = fake_run(lab, path, monkeypatch)
     if unconfirmed:
         monkeypatch.setenv("EXPIRY_UNCONFIRMED", "1")
     cleaner = lab.cleaner()
@@ -604,7 +603,7 @@ def test_unrelated_broken_fixture_does_not_block_expired_worktree(lab: Lab) -> N
         "lead/o__r/issue-1/reviews/001/run",
     ],
 )
-def test_unregistered_runner_in_canonical_location_is_stopped(
+def test_incomplete_legacy_runs_are_never_stopped_by_new_generation(
     lab: Lab, monkeypatch: pytest.MonkeyPatch, location: str
 ) -> None:
     path = lab.add()
@@ -612,10 +611,76 @@ def test_unregistered_runner_in_canonical_location_is_stopped(
     directory = lab.state_root / location
     directory.parent.mkdir(parents=True, exist_ok=True)
     shutil.move(str(original), directory)
+    before = (directory / "result.json").read_bytes()
     lab.now += LIFETIME
-    lab.run(cleanup=True)
-    assert str(directory) in calls.read_text().splitlines()
-    assert not path.exists()
+    code, report = lab.cleaner().run(cleanup=True)
+    assert code == 1 and "unfinished run" in report["results"][0]["error"]
+    assert path.exists() and not calls.exists()
+    assert (directory / "result.json").read_bytes() == before
+
+
+@pytest.mark.parametrize("source", ["roster", "lock"])
+def test_common_assignment_blocks_expiry_before_any_stop(lab: Lab, source: str) -> None:
+    active, other = lab.add("arbitrary-name"), lab.add("unassigned")
+    (active / "unsaved").write_text("work in progress")
+    db = lab.state_root.parent / "agent-workflows/leads.sqlite3"
+    if source == "roster":
+        db.parent.mkdir(parents=True)
+        with closing(sqlite3.connect(db)) as conn:
+            conn.execute("CREATE TABLE leads(cwd TEXT)")
+            conn.execute("INSERT INTO leads VALUES (?)", (str(active),))
+            conn.commit()
+        saved = db.read_bytes()
+    else:
+        lab.git("worktree", "lock", "--reason", "agent-workflows", str(active))
+    lab.now += LIFETIME
+    for dry in [True, False]:
+        report = lab.run(cleanup=True, dry_run=dry)
+        entry = next(row for row in report["entries"] if row["path"] == str(active))
+        assert not entry["selected"] and entry["protected_by"] == "agent-workflows"
+        assert all(row["path"] != str(active) for row in report["results"])
+    assert (active / "unsaved").read_text() == "work in progress"
+    assert not other.exists()
+    if source == "roster":
+        assert db.read_bytes() == saved
+    else:
+        assert not db.exists()
+
+
+def test_unreadable_common_roster_refuses_expiry(lab: Lab) -> None:
+    active = lab.add()
+    db = lab.state_root.parent / "agent-workflows/leads.sqlite3"
+    db.parent.mkdir(parents=True)
+    db.write_bytes(b"unknown roster")
+    lab.now += LIFETIME
+    with pytest.raises(lab.storage.CleanupError, match="agent-workflows"):
+        lab.run(cleanup=True)
+    assert active.exists() and db.read_bytes() == b"unknown roster"
+
+
+@pytest.mark.parametrize("split", [False, True])
+def test_legacy_assignment_protected_without_registry_write(
+    lab: Lab, split: bool
+) -> None:
+    active = lab.add()
+    row = parent_row()
+    owner = {k: row[k] for k in ("session", "status", "generation")}
+    row["owner_runtime"] = {**owner, "cwd": str(active)}
+    index = save_registry(lab, row)
+    if split:
+        import hashlib
+
+        index.write_text(json.dumps({"version": 2, "parents": {"o/r#1": owner}}))
+        directory = index.parent / "parents"
+        directory.mkdir()
+        digest = hashlib.sha256(b'"o/r#1"').hexdigest()
+        (directory / f"{digest}.json").write_text(json.dumps(row))
+    saved = {f: f.read_bytes() for f in index.parent.rglob("*.json")}
+    lab.now += LIFETIME
+    code, report = lab.cleaner().run(cleanup=True)
+    assert code == 1 and "active assignment" in report["results"][0]["error"]
+    assert active.exists()
+    assert {f: f.read_bytes() for f in index.parent.rglob("*.json")} == saved
 
 
 @pytest.mark.parametrize("relation", ["related", "unrelated", "unknown"])
@@ -675,115 +740,6 @@ def test_dry_run_reports_related_corruption_without_stopping_or_repairing(
     assert registry.read_bytes() == original
     assert "related runner record" in report["stop_preflight"][0]["errors"][0]
     assert "duplicate keys" in report["errors"][0]
-
-
-@pytest.mark.parametrize("multiple", [False, True])
-def test_parent_ownership_is_released_and_native_process_is_stopped(
-    lab: Lab, monkeypatch: pytest.MonkeyPatch, multiple: bool
-) -> None:
-    path = lab.add()
-    row = parent_row()
-    ident = {"pid": 123456, "boot_id": "fake", "start_ticks": "1"}
-    row["owner_runtime"] = {
-        "cwd": str(path),
-        "process": ident,
-        "session": row["session"],
-        "generation": row["generation"],
-    }
-    registry = save_registry(lab, row)
-    expected = [{"repo": "o/r", "parent": 1}]
-    if multiple:
-        # Only the first assignment has native provenance. Other assignments
-        # in that exact session still share the expiring process.
-        sibling = {**parent_row(), "status": "handoff_pending", "generation": 4}
-        unrelated = {**parent_row(), "session": "codex:unrelated-parent"}
-        confirm = importlib.import_module("registry.state").confirm_owner_mode
-        for entry in (row, sibling):
-            confirm(entry, "manual")
-        registry.write_text(
-            json.dumps(
-                {
-                    "version": 1,
-                    "parents": {"o/r#22": sibling, "o/r#1": row, "o/r#99": unrelated},
-                }
-            )
-        )
-        expected.append({"repo": "o/r", "parent": 22})
-    stopped = []
-    running = [{"identity": ident, "sessions": []}]
-    monkeypatch.setattr(
-        lab.lifecycle.processes,
-        "agents",
-        lambda root: list(running) if root == path else [],
-    )
-
-    def stop(identity: Any, **kwargs: Any) -> None:
-        stopped.extend([identity] if identity else [])
-        running.clear()
-        lab.real_stop_tree(identity, **kwargs)
-
-    monkeypatch.setattr(
-        lab.lifecycle.processes,
-        "stop_tree",
-        stop,
-    )
-    lab.now += LIFETIME
-    report = lab.run(cleanup=True)
-    assert report["results"][0]["released_parents"] == expected
-    records = [
-        json.loads(line)
-        for line in (lab.state / "results.jsonl").read_text().splitlines()
-    ]
-    assert records[-1]["released_parents"] == expected
-    assert "test-parent" not in json.dumps(report)
-    parents = json.loads(registry.read_text())["parents"]
-    current = parents["o/r#1"]
-    assert stopped and all(item == ident for item in stopped)
-    assert current["status"] == "released"
-    assert current["worktree_expiry"]["result"] == "stopped"
-    if multiple:
-        assert parents["o/r#22"]["status"] == "released"
-        assert parents["o/r#99"]["status"] == "active"
-    assert not path.exists()
-
-
-def test_fd_only_native_agent_releases_manual_parent_ownership(
-    lab: Lab, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    path = lab.add()
-    forest = NativeForest(lab, monkeypatch)
-    row = parent_row()
-    registry = save_registry(lab, row)
-    monkeypatch.setattr(forest.proc, "agents", lambda root: [])
-    monkeypatch.setattr(
-        forest.proc,
-        "agent_metadata",
-        lambda ident: {"identity": ident, "sessions": [row["session"]]},
-    )
-
-    def scan(root: Path, **kwargs: Any) -> dict[str, Any]:
-        found = [forest.nodes[101]["identity"]] if 101 in forest.nodes else []
-        return {
-            "path": str(root),
-            "references": [
-                {
-                    "identity": ident,
-                    "comm": "codex",
-                    "references": [{"item": "fd/3", "path": str(root / "file")}],
-                }
-                for ident in found
-            ],
-            "uninspectable": [],
-            "errors": [],
-            "related": [*(kwargs.get("related") or []), *found],
-        }
-
-    monkeypatch.setattr(lab.references, "scan", scan)
-    lab.now += LIFETIME
-    lab.run(cleanup=True)
-    current = json.loads(registry.read_text())["parents"]["o/r#1"]
-    assert current["status"] == "released"
-    assert not path.exists() and {101, 102}.isdisjoint(forest.nodes)
 
 
 @pytest.mark.parametrize("running", [False, True])
@@ -853,7 +809,7 @@ def test_symlink_inserted_after_stop_does_not_redirect_removal(
     (outside / "task").mkdir(parents=True)
     (outside / "task/keep").write_text("shared data")
 
-    def redirect(stopper: Any, root: Path, stamp: str, *, expiry_id: str) -> None:
+    def redirect(stopper: Any, root: Path) -> None:
         if not path.parent.is_symlink():
             path.parent.rename(tmp_path / "old-worktrees")
             path.parent.symlink_to(outside, target_is_directory=True)
@@ -1072,9 +1028,7 @@ def test_unobserved_orphan_without_worktree_references_does_not_gate_deletion(
     monkeypatch.setattr(
         forest.proc,
         "agents",
-        lambda root: (
-            [{"identity": parent, "sessions": []}] if 101 in forest.nodes else []
-        ),
+        lambda root: [{"identity": parent}] if 101 in forest.nodes else [],
     )
     lab.now += LIFETIME
     lab.run(cleanup=True)
@@ -1184,9 +1138,7 @@ def test_observed_child_stop_failure_is_retried_without_any_path_references(
     monkeypatch.setattr(
         forest.proc,
         "agents",
-        lambda root: (
-            [{"identity": parent, "sessions": []}] if 101 in forest.nodes else []
-        ),
+        lambda root: [{"identity": parent}] if 101 in forest.nodes else [],
     )
     signal = forest.signal
     forest.nodes[102]["uid"] = os.getuid() + 1
@@ -1244,7 +1196,7 @@ def test_an_unscoped_lost_pid_does_not_widen_a_known_roots_possible_reapers(
         if 104 in forest.nodes:
             forest.nodes.pop(104)
             forest.add(103, 900)  # Another job under its independent baseline parent.
-        return [{"identity": parent, "sessions": []}] if 101 in forest.nodes else []
+        return [{"identity": parent}] if 101 in forest.nodes else []
 
     monkeypatch.setattr(forest.proc, "agents", discovery)
     lab.now += LIFETIME
@@ -1252,233 +1204,6 @@ def test_an_unscoped_lost_pid_does_not_widen_a_known_roots_possible_reapers(
     assert not path.exists()
     assert set(forest.nodes) == {1, 900, 103}
     assert not any(pid in {900, 103, 104} for pid, _ in forest.signals)
-
-
-def test_legacy_parent_session_is_linked_by_existing_herdr_process_stamp(
-    lab: Lab, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    import hashlib
-
-    path = lab.add()
-    row = parent_row()
-    registry = save_registry(lab, row)
-    directory = lab.state_root / "herdr-labels/panes"
-    directory.mkdir(parents=True)
-    (directory / "pane.json").write_text(
-        json.dumps(
-            {
-                "version": 1,
-                "owner": hashlib.sha256(row["session"].encode()).hexdigest(),
-                "processes": [{"pid": 123, "start": "456"}],
-                "state": "active",
-            }
-        )
-    )
-    remaining = [
-        {
-            "identity": {"pid": 123, "start_ticks": "456", "boot_id": "fake"},
-            "sessions": [],
-        }
-    ]
-    monkeypatch.setattr(
-        lab.lifecycle.processes,
-        "agents",
-        lambda root: list(remaining) if root == path else [],
-    )
-
-    def stop(identity: Any, **kwargs: Any) -> None:
-        remaining.clear()
-        lab.real_stop_tree(identity, **kwargs)
-
-    monkeypatch.setattr(
-        lab.lifecycle.processes,
-        "stop_tree",
-        stop,
-    )
-    lab.now += LIFETIME
-    lab.run(cleanup=True)
-    assert json.loads(registry.read_text())["parents"]["o/r#1"]["status"] == "released"
-
-
-def test_split_registry_interruption_is_replayed_before_reading_ownership(
-    lab: Lab, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    path = lab.add()
-    row = parent_row()
-    row["owner_runtime"] = {
-        "cwd": str(path),
-        "process": {"pid": 123, "boot_id": "fake", "start_ticks": "1"},
-        "session": row["session"],
-        "generation": row["generation"],
-    }
-    registry = save_registry(lab, row)
-    state = importlib.import_module("registry.state")
-    sibling = parent_row() | {"generation": 7, "status": "handoff_pending"}
-    for manual in (row, sibling):
-        state.confirm_owner_mode(manual, "manual")
-    registry.write_text(
-        json.dumps({"version": 1, "parents": {"o/r#1": row, "o/r#2": sibling}})
-    )
-    Store = state.Store
-    store = Store(registry.parent)
-    with store.locked():
-        store.migrate()
-    running = [{"identity": row["owner_runtime"]["process"], "sessions": []}]
-    monkeypatch.setattr(
-        lab.lifecycle.processes,
-        "agents",
-        lambda root: list(running) if root == path else [],
-    )
-
-    def stop(*args: Any, **kwargs: Any) -> None:
-        running.clear()
-        lab.real_stop_tree(*args, **kwargs)
-
-    monkeypatch.setattr(lab.lifecycle.processes, "stop_tree", stop)
-    native = importlib.import_module("registry.registry_native").NativeRegistry
-    original = native.request
-    journal = registry.with_name("worktree-expiry-transaction.json")
-
-    class Crash(BaseException):
-        pass
-
-    def interrupt(client: Any, op: str, **fields: Any) -> Any:
-        if client.path == registry and op == "publish":
-            staged = next(registry.parent.glob(f".{journal.name}.*.tmp"))
-            staged.replace(journal)
-            first, second = (
-                change
-                for change in json.loads(journal.read_text())["changes"]
-                if change["path"] != registry.name
-            )
-            assert first["after"]["generation"] == 1
-            assert second["after"]["generation"] == 7
-            path = registry.parent / first["path"]
-            pending = next(
-                entry
-                for entry in path.parent.glob(f".{path.name}.*.tmp")
-                if json.loads(entry.read_text()) == first["after"]
-            )
-            pending.replace(path)
-            assert json.loads(path.read_text())["status"] == "released"
-            assert (
-                json.loads((registry.parent / second["path"]).read_text())["status"]
-                == "handoff_pending"
-            )
-            raise Crash()
-        return original(client, op, **fields)
-
-    lab.now += LIFETIME
-    with monkeypatch.context() as patch:
-        patch.setattr(native, "request", interrupt)
-        with pytest.raises(Crash):
-            lab.cleaner().run(cleanup=True)
-    assert json.loads(registry.read_text())["parents"]["o/r#1"]["status"] == "active"
-    with pytest.raises(state.RegistryStateError) as mismatch:
-        store.read_record("o/r#1")
-    assert mismatch.value.reason == "registry_mismatch"
-
-    records = sorted((registry.parent / "parents").glob("*.json"))
-    assert len(records) == 2
-    before = {path: path.read_bytes() for path in (registry, *records, journal)}
-    peer = parent_row() | {"session": "codex:other-parent"}
-    with (
-        pytest.raises(state.RegistryStateError) as caught,
-        Store(registry.parent).locked() as writer,
-    ):
-        writer.parents["o/r#3"] = peer
-        writer.save()
-    assert caught.value.reason == "registry_expiry_journal"
-    assert before == {path: path.read_bytes() for path in before}
-    assert sorted((registry.parent / "parents").glob("*.json")) == records
-
-    report = lab.run(cleanup=True)
-    assert report["results"][0]["deleted"] is True
-    expected = [{"repo": "o/r", "parent": 1}, {"repo": "o/r", "parent": 2}]
-    assert report["results"][0]["released_parents"] == expected
-    assert lab.run(cleanup=True)["results"] == []
-    released = store.read_data()["parents"]
-    assert all(row["status"] == "released" for row in released.values())
-    assert not journal.exists()
-    with Store(registry.parent).locked() as writer:
-        writer.parents["o/r#3"] = peer
-        writer.save()
-    assert store.read_data()["parents"] == {**released, "o/r#3": peer}
-
-
-@pytest.mark.parametrize("reassigned", [1, 2, 0])
-def test_expiry_reports_every_release_after_reassignment(
-    lab: Lab, monkeypatch: pytest.MonkeyPatch, reassigned: int
-) -> None:
-    path = lab.add()
-    row = parent_row()
-    registry = save_registry(lab, row)
-    state = importlib.import_module("registry.state")
-    store = state.Store(registry.parent)
-    with store.locked():
-        sibling = {**parent_row(), "generation": 2}
-        for entry in (store.parents["o/r#1"], sibling):
-            state.confirm_owner_mode(entry, "manual")
-        store.parents["o/r#2"] = sibling
-        store.save()
-        store.migrate()
-
-    agent = {
-        "identity": {"pid": 123456, "boot_id": "fake", "start_ticks": "1"},
-        "sessions": [row["session"]],
-    }
-    save = lab.storage.State.save
-
-    class Interrupted(BaseException):
-        pass
-
-    def interrupt(saved: Any) -> None:
-        if any(entry.get("released_parents") for entry in saved.records.values()):
-            raise Interrupted
-        save(saved)
-
-    def stop(*args: Any, **kwargs: Any) -> None:
-        remaining.clear()
-        lab.real_stop_tree(*args, **kwargs)
-
-    remaining = [agent]
-    monkeypatch.setattr(
-        lab.lifecycle.processes,
-        "agents",
-        lambda root: list(remaining) if root == path else [],
-    )
-    monkeypatch.setattr(lab.lifecycle.processes, "stop_tree", stop)
-    lab.now += LIFETIME
-    with monkeypatch.context() as patch:
-        patch.setattr(lab.storage.State, "save", interrupt)
-        with pytest.raises(Interrupted):
-            lab.run(cleanup=True)
-
-    assert all(
-        entry["status"] == "released" for entry in store.read_data()["parents"].values()
-    )
-    with store.locked():
-        for number in range(1, reassigned + 1):
-            key = f"o/r#{number}"
-            old = store.parents[key]
-            old.update(
-                session=f"codex:replacement-{number}", generation=old["generation"] + 1
-            )
-            state.set_assignment_status(old, "active", mode="manual")
-        store.save()
-
-    before = store.read_data()["parents"]
-    report = lab.run(cleanup=True)
-    expected = [{"repo": "o/r", "parent": 1}, {"repo": "o/r", "parent": 2}]
-    assert report["results"][0]["released_parents"] == expected
-    log = (lab.state / "results.jsonl").read_text().splitlines()
-    assert json.loads(log[-1])["released_parents"] == expected
-    assert "replacement-" not in json.dumps(report) + log[-1]
-    after = store.read_data()["parents"]
-    for number in range(1, reassigned + 1):
-        key = f"o/r#{number}"
-        assert after[key] == before[key]
-    assert lab.run(cleanup=True)["results"] == []
 
 
 def test_runner_claimed_during_rename_is_stopped_using_original_contract(
@@ -1669,137 +1394,6 @@ def test_external_removal_observation_retires_fallback_identity(
     assert path.exists()
 
 
-@pytest.mark.parametrize(
-    "binding", ["old_session", "old_generation", "unbound", "old_dispatch"]
-)
-def test_stale_parent_runtime_does_not_release_new_owner_or_children(
-    lab: Lab, monkeypatch: pytest.MonkeyPatch, binding: str
-) -> None:
-    old = lab.add()
-    row = parent_row()
-    row["generation"] = 2
-    saved = {
-        "cwd": str(old),
-        "process": {"pid": 123, "boot_id": "fake", "start_ticks": "1"},
-        "session": row["session"],
-        "generation": row["generation"],
-    }
-    if binding == "old_session":
-        saved["session"] = "codex:old-owner"
-    elif binding == "old_generation":
-        saved["generation"] = 1
-    elif binding == "unbound":
-        saved.pop("session")
-        saved.pop("generation")
-    else:
-        saved["cwd"] = str(lab.repo / ".claude/worktrees/new-owner")
-        row["dispatch"] = {
-            "session": row["session"],
-            "jobs": {
-                "old": {
-                    "role": "parent",
-                    "cwd": str(old),
-                    "authorization": {"generation": 1},
-                    "phase": "ended",
-                }
-            },
-        }
-
-    row["owner_runtime"] = saved
-    row["tasks"]["2"] = {
-        "worktree": str(lab.repo / ".claude/worktrees/other"),
-        "stopped": False,
-    }
-    registry = save_registry(lab, row)
-    monkeypatch.setattr(lab.lifecycle.processes, "agents", lambda root: [])
-    stopped = []
-
-    def stop(identity: Any, **kwargs: Any) -> None:
-        stopped.extend([identity] if identity else [])
-        lab.real_stop_tree(identity, **kwargs)
-
-    monkeypatch.setattr(
-        lab.lifecycle.processes,
-        "stop_tree",
-        stop,
-    )
-    lab.now += LIFETIME
-    lab.run(cleanup=True)
-    current = json.loads(registry.read_text())["parents"]["o/r#1"]
-    assert current["status"] == "active"
-    assert current["tasks"]["2"]["stopped"] is False
-    assert not stopped
-
-
-@pytest.mark.parametrize("location", ["moved-single", "moved-shared", "unverified"])
-def test_expiry_preserves_assignments_with_only_stale_worktree_provenance(
-    lab: Lab, monkeypatch: pytest.MonkeyPatch, location: str
-) -> None:
-    expired = lab.add()
-    owner = parent_row()
-    ident = {"pid": 123456, "boot_id": "fake", "start_ticks": "1"}
-    owner["owner_runtime"] = {
-        "cwd": str(expired),
-        "process": ident,
-        "session": owner["session"],
-        "generation": owner["generation"],
-    }
-    owner["tasks"]["50"] = {"worktree": str(lab.repo), "stopped": False}
-    registry = save_registry(lab, owner)
-    state = importlib.import_module("registry.state")
-    store = state.Store(registry.parent)
-    if location == "moved-shared":
-        with store.locked():
-            sibling = parent_row() | {
-                "generation": 2,
-                "tasks": {"51": {"worktree": str(lab.repo), "stopped": False}},
-                "owner_runtime": {
-                    **owner["owner_runtime"],
-                    "generation": 2,
-                    "cwd": str(lab.repo),
-                },
-            }
-            for entry in (store.parents["o/r#1"], sibling):
-                state.confirm_owner_mode(entry, "manual")
-            store.parents["o/r#2"] = sibling
-            store.save()
-            store.migrate()
-    before = store.read_data()
-    moved = {
-        ident["pid"]: {
-            "identity": ident,
-            "uid": os.getuid(),
-            "parent": 1,
-            "cwd": str(lab.repo),
-            "identity_lost": False,
-            "scope_uncertain": False,
-        }
-    }
-    monkeypatch.setattr(
-        lab.lifecycle.processes,
-        "snapshot",
-        lambda: moved if location != "unverified" else {},
-    )
-    monkeypatch.setattr(lab.lifecycle.processes, "agents", lambda root: [])
-    stopped = []
-
-    def stop(identity: Any, **kwargs: Any) -> None:
-        if identity is not None:
-            stopped.append(identity)
-        lab.real_stop_tree(identity, **kwargs)
-
-    monkeypatch.setattr(lab.lifecycle.processes, "stop_tree", stop)
-    lab.now += LIFETIME
-    report = lab.run(cleanup=True)
-    assert report["results"][0]["deleted"] is True
-    assert not report["results"][0].get("released_parents")
-    assert store.read_data() == before
-    assert not stopped
-    assert report["stop_diagnostics"] == [
-        {"repo": "o/r", "parent": 1, "reason": "owner_scope_unverified"}
-    ]
-
-
 def test_observed_registration_loss_does_not_rebind_pending_deletion_to_reused_inode(
     lab: Lab, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1830,3 +1424,34 @@ def test_observed_registration_loss_does_not_rebind_pending_deletion_to_reused_i
     lab.run(cleanup=True)
     assert (path / "new-work").read_text() == "keep"
     assert lab.git("branch", "--show-current", cwd=path) == "replacement"
+
+
+def test_pinned_worker_between_turns_keeps_uncommitted_work(lab: Lab) -> None:
+    path = lab.add("pinned")
+    (path / "tracked").write_text("uncommitted")
+    worker = lab.state_root / "lead/O__R/issue-1/workers/example/worker.json"
+    worker.parent.mkdir(parents=True)
+    worker.write_text(json.dumps({"worktree": str(path), "turns": []}))
+    registry = save_registry(lab, parent_row())
+    before = registry.read_bytes(), worker.read_bytes()
+    lab.now += LIFETIME
+    code, report = lab.cleaner().run(cleanup=True)
+    assert code == 1 and "worker checkout" in report["results"][0]["error"]
+    assert (path / "tracked").read_text() == "uncommitted"
+    assert (registry.read_bytes(), worker.read_bytes()) == before
+
+
+def test_new_assignment_after_scan_blocks_stop(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = lab.add()
+    lab.now += LIFETIME
+    cleaner = lab.cleaner()
+    scans = iter([set(), {path}])
+    monkeypatch.setattr(lab.module, "assigned_roots", lambda: next(scans))
+    monkeypatch.setattr(
+        cleaner.stopper, "stop", lambda *_: pytest.fail("stopped assigned worktree")
+    )
+    code, report = cleaner.run(cleanup=True)
+    assert code == 1 and "agent-workflows" in report["results"][0]["error"]
+    assert path.exists()

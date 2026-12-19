@@ -37,14 +37,14 @@ mkdir "$research_scout/input"
 
 <!-- example:opus -->
 ```bash
-.agents/ops/lib/agent_exec.sh --agent claude --mode read-only --profile research_knowledge \
+.agents/ops/lib/research_run.sh --profile research_knowledge \
   --cwd "$research_scout/input" --prompt-file "$research_scout/brief.md" \
   --run-dir "$research_scout/run"
 ```
 
 モデルとeffortは [agents.conf](../../../ops/lib/agents.conf) の `research_knowledge` の固定値を使う。
 `run/result.json` の終了状態・選択モデルとeffort・観測された実効値を確認し、提案は `run/final.md` で読む。
-実効値の観測範囲と欠測理由は [共通ランナーの契約](../../../ops/lib/README.md) に従う。
+実効値の観測範囲と欠測理由は [研究用実行の契約](../../../ops/lib/README.md) に従う。
 調査できなかった範囲は記録し、利用可能な資料と実験結果で続けられる作業を進める。
 
 ## 候補を取り込む
