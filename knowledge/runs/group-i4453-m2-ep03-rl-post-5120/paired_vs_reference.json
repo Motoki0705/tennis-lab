@@ -1,0 +1,91 @@
+{
+  "bootstrap": {
+    "replicates": 2000,
+    "seed": 0
+  },
+  "difference": "post-RL thinking Greedy (5120 tok) - reference Greedy, per question",
+  "schema_version": "issue4453.paired_vs_reference.v1",
+  "values": {
+    "post": {
+      "a1_kind": 0.803921568627451,
+      "a1_subtype": 0.6556372549019608,
+      "db_qa": 0.5298329355608592
+    },
+    "runa_thinking_1024": {
+      "a1_kind": 0.7267156862745098,
+      "a1_subtype": 0.5453431372549019,
+      "db_qa": 0.477326968973747
+    },
+    "sft_nonthinking_ep03": {
+      "a1_kind": 0.8357843137254902,
+      "a1_subtype": 0.6703431372549019,
+      "db_qa": 0.6252983293556086
+    }
+  },
+  "vs_runa_thinking_1024": {
+    "a1": {
+      "kind": {
+        "ci95": [
+          0.043365840430660454,
+          0.11140563980153054
+        ],
+        "clusters": 49,
+        "questions": 816,
+        "value": 0.07720588235294118
+      },
+      "subtype": {
+        "ci95": [
+          0.07649879972916966,
+          0.14747799949816168
+        ],
+        "clusters": 49,
+        "questions": 816,
+        "value": 0.11029411764705882
+      }
+    },
+    "db_qa": {
+      "accuracy": {
+        "ci95": [
+          0.01812955270603817,
+          0.09864439962031321
+        ],
+        "clusters": 11,
+        "questions": 419,
+        "value": 0.05250596658711217
+      }
+    }
+  },
+  "vs_sft_nonthinking_ep03": {
+    "a1": {
+      "kind": {
+        "ci95": [
+          -0.05651504515140879,
+          -0.0069202159041984925
+        ],
+        "clusters": 49,
+        "questions": 816,
+        "value": -0.031862745098039214
+      },
+      "subtype": {
+        "ci95": [
+          -0.0431377384492638,
+          0.014031060221023272
+        ],
+        "clusters": 49,
+        "questions": 816,
+        "value": -0.014705882352941176
+      }
+    },
+    "db_qa": {
+      "accuracy": {
+        "ci95": [
+          -0.1359333627537511,
+          -0.04415601415520191
+        ],
+        "clusters": 11,
+        "questions": 419,
+        "value": -0.0954653937947494
+      }
+    }
+  }
+}
