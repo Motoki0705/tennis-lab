@@ -420,11 +420,13 @@ class TthqFrame(ExternalFrame):
 
 
 class YoloBox(Document):
+    """A label-file line: centre in ``[0, 1]``, size in ``(0, 1]`` of the frame."""
+
     class_id: Literal[0]
     cx: Annotated[float, Field(ge=0, le=1)]
     cy: Annotated[float, Field(ge=0, le=1)]
-    w: Annotated[float, Field(ge=0, le=1)]
-    h: Annotated[float, Field(ge=0, le=1)]
+    w: Annotated[float, Field(gt=0, le=1)]
+    h: Annotated[float, Field(gt=0, le=1)]
 
 
 class BallYoloFrame(ExternalFrame):
@@ -456,7 +458,7 @@ class OutsideClips(Document):
     boxes, an event, a frame stating no ball) is kept here, as the row a clip
     would hold, so every release record is in a clip or in ``source.json``.
     ``frame_index`` counts the decoded frames of ``source_video`` (``pts`` are its
-    timestamps) and ``is_target`` is false.
+    timestamps, increasing as the video's do) and ``is_target`` is false.
     """
 
     source_video: str
@@ -465,9 +467,13 @@ class OutsideClips(Document):
 
     def model_post_init(self, __context: object) -> None:
         relative_path(self.source_video)
+        if min(self.native_size) < 2:
+            raise ValueError(f"{self.source_video}: endpoint mapping needs two pixels per axis")
         frames = [row.frame_index for row in self.rows]
         if not frames or frames != sorted(set(frames)) or any(row.is_target for row in self.rows):
             raise ValueError(f"{self.source_video}: outside rows must be distinct ascending non-target frames")
+        if any(later.pts <= row.pts for row, later in zip(self.rows, self.rows[1:], strict=False)):
+            raise ValueError(f"{self.source_video}: outside rows must have increasing PTS")
 
 
 class TtaOutside(OutsideClips):
@@ -523,6 +529,12 @@ class ExternalSource(Document):
         relative_path(self.original_root)
         if (self.label_origin == "pseudo") != (self.dataset == "latte_mv"):
             raise ValueError("Only LATTE-MV positions are pseudo labels")
+        if self.segment_merge_gap < 2 * self.segment_context:
+            raise ValueError("segment_merge_gap must be at least twice segment_context")
+        for item, reason in self.excluded.items():
+            relative_path(item)
+            if not reason.strip():
+                raise ValueError(f"Excluded {item!r} needs a reason")
         videos = [outside.source_video for outside in self.outside_clips]
         if any(outside.dataset != self.dataset for outside in self.outside_clips) or videos != sorted(set(videos)):
             raise ValueError("Outside rows must be of this dataset, one entry per video in path order")

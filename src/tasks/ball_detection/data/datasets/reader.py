@@ -44,7 +44,8 @@ from src.tasks.ball_detection.data.datasets.contracts import (
 )
 from src.tasks.ball_detection.data.datasets.events import AdoptedEvent, ClipEvents
 from src.tasks.ball_detection.data.datasets.external import (
-    check_outside,
+    check_source,
+    check_videos,
     external_balls,
     external_break,
     external_event,
@@ -435,7 +436,7 @@ class BallDataset:
             )
             if self.source.dataset != dataset:
                 raise ValueError(f"{root}: source document names {self.source.dataset}")
-            check_outside(self.source, [clip for clip in clips if isinstance(clip, ExternalClip)])
+            check_source(self.source, [clip for clip in clips if isinstance(clip, ExternalClip)])
             referenced.add(SOURCE_FILE)
 
         self._info: dict[str, MeijiClipInfo] = {}
@@ -550,8 +551,22 @@ class BallDataset:
         with ThreadPoolExecutor(max_workers=workers) as pool:
             for _ in pool.map(verify_file, self._inventory.entries):
                 pass
-        for clip in self.clips:
-            self.read_clip(clip.clip_id)
+        if self.source is None:
+            for clip in self.clips:
+                self.read_clip(clip.clip_id)
+        else:
+            self.check_videos()
+
+    def check_videos(self) -> None:
+        """Read every clip of an external dataset and check each video as the
+        generator cut it (``external.check_videos``)."""
+        if self.source is None:
+            raise ValueError("Only external datasets record their source videos")
+
+        def rows_of(clip: ExternalClip) -> tuple[ExternalFrame, ...]:
+            return tuple(row for row in self.read_clip(clip.clip_id).rows if isinstance(row, ExternalFrame))
+
+        check_videos(self.source, [clip for clip in self.clips if isinstance(clip, ExternalClip)], rows_of)
 
 
 def _check_shared_clip(

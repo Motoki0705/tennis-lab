@@ -18,6 +18,12 @@ must be unchanged once all clips are encoded (``Release.probed``).
 
 ``unread`` release entries are never read: those inside a read directory must be
 exactly the entries the source skipped while listing it (``check_skipped``).
+Every configured release path (``root``, ``unread`` and each source's read and
+absent paths) is a normalized relative POSIX path (``release_path``), so one
+entry has one spelling and the sets compare entries, not spellings.
+
+Which frames make clips is the reader's rule (``external.single_ball`` and
+``external.stretches``), so the generator and the reader cut a video alike.
 
 Images: decoded RGB, downscaled with ``INTER_AREA`` to ``max_height`` when
 taller (the width must stay an integer), and stored as JPEG Q90.
@@ -50,9 +56,14 @@ from src.tasks.ball_detection.data.datasets.contracts import (
     Split,
     clip_paths,
 )
+from src.tasks.ball_detection.data.datasets.external import (
+    Stretch,
+    single_ball,
+    stretches,
+)
 from src.tasks.ball_detection.data.datasets.integrity import file_hash
 from src.tasks.ball_detection.data.datasets.writer import DatasetWriter
-from src.tasks.base.annotation.contracts import Document, PositiveInt
+from src.tasks.base.annotation.contracts import Document, PositiveInt, relative_path
 from src.tasks.base.annotation.media import Timeline, decode_range, probe_video
 from src.utils.data.verification import FileVersion, file_version
 
@@ -67,7 +78,30 @@ class Segments(Document):
             raise ValueError("merge_gap must be at least twice the context")
 
 
+def release_path(path: str, where: object) -> str:
+    """A configured release path, normalized relative POSIX (no ``./``, ``..``, doubled or
+    trailing ``/``): one entry, one spelling."""
+    try:
+        checked: str = relative_path(path)
+    except ValueError:
+        raise ValueError(f"{where}: {path!r} is not a normalized relative POSIX path") from None
+    return checked
+
+
+def reasons(items: Mapping[str, str], where: str, *, paths: bool) -> None:
+    """Configured exclusions name each item once (normalized release paths when
+    ``paths``) with a reason."""
+    for item, reason in items.items():
+        if paths:
+            release_path(item, where)
+        if not reason.strip():
+            raise ValueError(f"{where}: {item!r} needs a reason")
+
+
 class Output(Document):
+    # The release directory below the data root, and where it comes from.
+    root: str
+    origin: str
     segments: Segments
     max_height: PositiveInt
     workers: PositiveInt
@@ -75,39 +109,9 @@ class Output(Document):
     # ``source.json`` records them among the excluded items.
     unread: dict[str, str]
 
-
-@dataclass(frozen=True, slots=True)
-class Stretch:
-    start: int
-    stop: int
-    target_start: int
-    target_stop: int
-
-
-def stretches(frames: Sequence[int], frame_count: int, segments: Segments) -> list[Stretch]:
-    """Clip ranges around the single-ball ``frames``; none without such a frame."""
-    ordered = sorted(set(frames))
-    if not ordered:
-        return []
-    if ordered[0] < 0 or ordered[-1] >= frame_count:
-        raise ValueError(
-            f"Labelled frames {ordered[0]}..{ordered[-1]} exceed the {frame_count} video frames"
-        )
-    runs: list[list[int]] = [[ordered[0]]]
-    for frame in ordered[1:]:
-        if frame - runs[-1][-1] <= segments.merge_gap:
-            runs[-1].append(frame)
-        else:
-            runs.append([frame])
-    return [
-        Stretch(
-            max(0, run[0] - segments.context),
-            min(frame_count, run[-1] + 1 + segments.context),
-            run[0],
-            run[-1] + 1,
-        )
-        for run in runs
-    ]
+    def model_post_init(self, __context: Any) -> None:
+        release_path(self.root, "root")
+        reasons(self.unread, "unread", paths=True)
 
 
 _DECIMAL = re.compile(r"0|[1-9][0-9]*")
@@ -190,6 +194,8 @@ def check_tree(
     Returns the ``unread`` paths inside a read directory: the source lists that
     directory and must skip exactly these (``check_skipped``).
     """
+    for path in (*read, *unread, *absent):
+        release_path(path, root)
     outside = {path for path in unread if not any(path.startswith(f"{parent}/") for parent in read)}
     covered = set(read) | outside
     ancestors = {path.rsplit("/", depth)[0] for path in covered for depth in range(1, path.count("/") + 1)}
@@ -265,8 +271,6 @@ class VideoLabels:
     # Source fields of each stated frame and of the frames the source does not state.
     fields: Mapping[int, Mapping[str, Any]]
     empty: Mapping[str, Any]
-    # Frames with exactly one labelled ball (none: every stated frame is outside clips).
-    single_ball: Sequence[int]
     # Clip fields other than the stretch, size, timing and dataset paths.
     header: Mapping[str, Any]
 
@@ -293,24 +297,33 @@ _OUTSIDE_HEADER = {"ball_yolo": ("recording_id", "part_frame_offset", "label_shi
 
 
 def video_stretches(video: VideoLabels, segments: Segments) -> list[Stretch]:
+    """The clips of ``video``: the stretches of the frames whose stated row has a single
+    ball, as the reader judges a row (``single_ball``)."""
     if not video.fields:
         raise ValueError(f"{video.path}: the release states no frame of this video")
     frame_count = len(video.timeline.pts)
     if min(video.fields) < 0 or max(video.fields) >= frame_count:
         raise ValueError(f"{video.path}: stated frames exceed its {frame_count} decoded frames")
-    return stretches(video.single_ball, frame_count, segments)
+    size = (video.timeline.width, video.timeline.height)
+    single = [
+        frame
+        for frame, fields in sorted(video.fields.items())
+        if single_ball(_stated_row(video, frame, fields), size)
+    ]
+    return stretches(single, frame_count, segments.context, segments.merge_gap)
+
+
+def _stated_row(video: VideoLabels, frame: int, fields: Mapping[str, Any]) -> ExternalFrame:
+    row: ExternalFrame = video.row_model.model_validate(
+        {**fields, "frame_index": frame, "pts": video.timeline.pts[frame], "is_target": False}
+    )
+    return row
 
 
 def outside_clips(video: VideoLabels, cut: Sequence[Stretch]) -> OutsideRecord | None:
     """The stated frames of ``video`` that no stretch holds, as clip rows with video frames."""
     held = {frame for stretch in cut for frame in range(stretch.start, stretch.stop)}
-    rows = [
-        video.row_model.model_validate(
-            {**fields, "frame_index": frame, "pts": video.timeline.pts[frame], "is_target": False}
-        )
-        for frame, fields in sorted(video.fields.items())
-        if frame not in held
-    ]
+    rows = [_stated_row(video, frame, fields) for frame, fields in sorted(video.fields.items()) if frame not in held]
     if not rows:
         return None
     keys = ("dataset", "source_video", *_OUTSIDE_HEADER.get(video.header["dataset"], ()))

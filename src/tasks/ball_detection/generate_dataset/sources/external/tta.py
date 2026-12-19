@@ -54,8 +54,6 @@ RELEASES = ("train.json", "test.json")
 
 class Tta(Output):
     dataset: Literal["tta"]
-    root: str
-    origin: str
     # train.json videos (file stems) held out for validation.
     val_videos: list[str]
     # Release videos that no JSON annotates.
@@ -164,7 +162,6 @@ def tta_videos(config: Tta, root: Path) -> Release:
                 row_model=TtaFrame,
                 fields=fields,
                 empty={"visibility": None, "raw_x": None, "raw_y": None},
-                single_ball=sorted(fields),
                 header={
                     "dataset": "tta",
                     "recording_id": ids[stem],

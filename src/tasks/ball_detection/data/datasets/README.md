@@ -43,11 +43,21 @@ JPEG Q90 で保存します。`xy_native` は元画素の番号（画素 `i` の
 区間から `segment_context` より離れた frame の記録（box が複数ある Ball-YOLO のラベル、TTHQ のイベントや球のない行、
 LATTE-MV の未検出の行、単一球のない Ball-YOLO の part の全ラベル）は、clip の行と同じ型で `source.json` の
 `outside_clips` に動画ごとに残します。`frame_index` は元動画の復号順の番号、`pts` は元動画の時刻、`is_target` は
-false です。読込では clip の行と同じ検査を行い、どの clip の範囲にもないことを確かめます。Ball-YOLO の記録は
-recording ID、part の offset、動画の補正（`label_shifts`・`dropped_labels`）も持ち、ラベル番号が補正後の frame に
-合うことを clip の外でも確かめます。同じ動画の clip と記録は、寸法・offset・補正が一致しなければなりません。
-補正後のラベルが1つもない Ball-YOLO の part は `excluded` に理由とともに入ります。原本の記録は、clip の行、
+false です。Ball-YOLO の記録は recording ID、part の offset、動画の補正（`label_shifts`・`dropped_labels`）も
+持ちます。補正後のラベルが1つもない Ball-YOLO の part は `excluded` に理由とともに入ります。原本の記録は、clip の行、
 `outside_clips`、`excluded` のどれかに必ず入ります。
+
+clip にする frame は、球を1つだけ記録した行です（`external.single_ball`）。間隔が `segment_merge_gap` 以下の
+frame を同じ clip にまとめ、前後に `segment_context` frame を足します（`external.stretches`）。生成と読込は同じ関数で
+判定し、配布物の解析が課す条件（値域、型、整数の画素、イベント名の並び、box の正の寸法など）は保存した行にも課します。
+
+- open（生成の完了時にも実行）: `source.json` を clip の header と照合します。同じ動画の clip は動画の事実が一致し
+  範囲が重なりません。`outside_clips` の行は clip を持つ動画（Ball-YOLO は clip を持つ録画）の、clip の外の frame にあり、
+  PTS が増加し、原本の記録を持ち、単一球ではありません。clip と寸法・offset・補正が一致し、補正の範囲は逆転・重複せず、
+  part の offset は前の part の frame と重なりません。TTHQ の行は cut の開始 frame 以降です。`excluded` の項目は読まれていません。
+- `dataset.verify()`（生成の完了時にも実行）: 動画ごとに clip と `outside_clips` の全行をまとめ、frame の重複と PTS の
+  逆行がないこと、clip の範囲が上の規則での切り方と一致すること、TTHQ の `none`/`unlabeled` が動画のイベントと合うこと、
+  LATTE-MV が frame 0 から全 frame を記録すること、Ball-YOLO の補正範囲がラベルを含むことを確かめます。
 
 | 出自 | 球の記録 | 記録しない値 |
 |---|---|---|
@@ -92,7 +102,7 @@ dataset digest は `files` 一覧を UTF-8 の空白なし JSON にした byte �
 clip を開くときに注釈と index の SHA-256、全 frame の被覆、座標・補間の根拠、Meiji の共有時刻軸を検査します。
 画像を読むときは byte range が JPEG 1枚を含むことを検査します。
 `dataset.verify_shard(clip_id)` は指定した clip の画像 shard の SHA-256 を初回に照合し、以後はファイルの変更を検出します。
-全ファイルの SHA-256 と全 JPEG の境界は、次のコマンドで検証できます。
+全ファイルの SHA-256 と全 JPEG の境界、外部4件の動画ごとの検査は、次のコマンドで検証できます。
 
 ```bash
 .venv/bin/python -m src.tasks.ball_detection.data.datasets /path/to/web --dataset web

@@ -10,6 +10,7 @@ every record each release states.
 
 from __future__ import annotations
 
+import hashlib
 import json
 from fractions import Fraction
 from pathlib import Path
@@ -207,10 +208,19 @@ def latte_config(size: Size = SIZE) -> dict[str, Any]:
     }
 
 
+def yolo_box(x: float, y: float, *, width: float = 0.05, size: Size = SIZE) -> tuple[float, float, float, float]:
+    """``cx, cy, w, h`` of a box centred on pixel ``(x, y)``: YOLO centres are continuous,
+    pixel ``i`` spans ``[i, i + 1]``, so its centre is ``(i + 0.5) / size``."""
+    return ((x + 0.5) / size[0], (y + 0.5) / size[1], width, 0.06)
+
+
 def yolo_line(x: float, y: float, *, width: float = 0.05, size: Size = SIZE) -> str:
-    """A class-0 box centred on pixel ``(x, y)``: YOLO centres are continuous, pixel ``i``
-    spans ``[i, i + 1]``, so its centre is ``(i + 0.5) / size`` (written exactly)."""
-    return f"0 {(x + 0.5) / size[0]!r} {(y + 0.5) / size[1]!r} {width!r} 0.06"
+    """The label-file line of ``yolo_box`` (each number written exactly)."""
+    return "0 " + " ".join(repr(value) for value in yolo_box(x, y, width=width, size=size))
+
+
+# The two boxes of labels 8, 11 and 14: neither square nor alike, so a swapped value shows.
+TWO_BOXES = ((8, 6, 0.05), (40, 30, 0.08))
 
 
 def write_ball_yolo(root: Path, size: Size = SIZE) -> None:
@@ -220,7 +230,7 @@ def write_ball_yolo(root: Path, size: Size = SIZE) -> None:
     ``rally`` labels: 1, 2 (shifted by +1 to frames 2, 3; label 2 is a one-pixel box
     touching the right edge, centred on the last pixel), 7 (frame 1 of part 2),
     8 (two boxes), 9 (dropped), 11 (two boxes, past the context of part 2) and 14
-    (two boxes, frame 2 of part 3, which has no single-box label).
+    (two boxes, shifted by -1 to frame 1 of part 3, which has no single-box label).
     """
     tennis_videos, tennis_labels = root / "tennis" / "Videos", root / "tennis" / "Labels"
     for part in (1, 2, 3):
@@ -234,7 +244,7 @@ def write_ball_yolo(root: Path, size: Size = SIZE) -> None:
     (labels / "rally_2.txt").write_text(edge + "\n")
     for index in (8, 11, 14):
         (labels / f"rally_{index}.txt").write_text(
-            yolo_line(8, 8, size=size) + "\n" + yolo_line(40, 30, size=size) + "\n"
+            "".join(yolo_line(x, y, width=width, size=size) + "\n" for x, y, width in TWO_BOXES)
         )
     tt_videos, tt_labels = (
         root / "tableTennis" / "Videos" / "set",
@@ -265,7 +275,7 @@ def ball_yolo_config(size: Size = SIZE) -> dict[str, Any]:
         },
         "label_aliases": {"serv": "serve"},
         "excluded_videos": {},
-        "label_shifts": {"rally": [[1, 2, 1]]},
+        "label_shifts": {"rally": [[1, 2, 1], [14, 14, -1]]},
         "dropped_labels": {"rally": [[9, 9]]},
         "split": {"train": ["rally"], "val": [], "test": ["serve"]},
         **COMMON,
@@ -282,12 +292,12 @@ RELEASES = {
 OUTSIDE = {
     "tta": {},
     "tthq": {"videos/01_abcdefghijk.mp4": [24, 36]},
-    "ball_yolo": {"tennis/Videos/rally_(2).mp4": [5], "tennis/Videos/rally_(3).mp4": [2]},
+    "ball_yolo": {"tennis/Videos/rally_(2).mp4": [5], "tennis/Videos/rally_(3).mp4": [1]},
     "latte_mv": {"release_data/match2/match2_6/match2_6.mp4": [0, 1]},
 }
 # Every record of each release at ``SIZE``, by video and decoded frame: TTA (visibility,
-# x, y), TTHQ (ball flag, x, y, event names), Ball-YOLO (label number, boxes) and
-# LATTE-MV (visibility, x, y). A dataset holds each in a clip row or ``outside_clips``;
+# x, y), TTHQ (ball flag, x, y, event names), Ball-YOLO (label number, each box's
+# cx, cy, w, h) and LATTE-MV (visibility, x, y). A dataset holds each in a clip row or ``outside_clips``;
 # what else the releases hold is excluded: TTA's unannotated video, TTHQ's table-only
 # ``204`` and Ball-YOLO's dropped label 9.
 RECORDS: dict[str, dict[tuple[str, int], tuple[object, ...]]] = {
@@ -309,15 +319,16 @@ RECORDS: dict[str, dict[tuple[str, int], tuple[object, ...]]] = {
         ("videos/01_abcdefghijk.mp4", 30): (2, 30.0, 16.0, ("Bounce",)),
         ("videos/01_abcdefghijk.mp4", 36): (0, None, None, ()),
     },
-    # Parts of ``rally`` start at video frames 0, 6 and 12; labels 1 and 2 are shifted by +1.
+    # Parts of ``rally`` start at video frames 0, 6 and 12; labels 1 and 2 are shifted by +1
+    # and label 14, outside clips, by -1.
     "ball_yolo": {
-        ("tennis/Videos/rally_(1).mp4", 2): (1, 1),
-        ("tennis/Videos/rally_(1).mp4", 3): (2, 1),
-        ("tennis/Videos/rally_(2).mp4", 1): (7, 1),
-        ("tennis/Videos/rally_(2).mp4", 2): (8, 2),
-        ("tennis/Videos/rally_(2).mp4", 5): (11, 2),
-        ("tennis/Videos/rally_(3).mp4", 2): (14, 2),
-        ("tableTennis/Videos/set/serve.avi", 2): (2, 1),
+        ("tennis/Videos/rally_(1).mp4", 2): (1, (yolo_box(16, 12),)),
+        ("tennis/Videos/rally_(1).mp4", 3): (2, (yolo_box(SIZE[0] - 1, 12, width=1 / SIZE[0]),)),
+        ("tennis/Videos/rally_(2).mp4", 1): (7, (yolo_box(32, 12),)),
+        ("tennis/Videos/rally_(2).mp4", 2): (8, tuple(yolo_box(x, y, width=w) for x, y, w in TWO_BOXES)),
+        ("tennis/Videos/rally_(2).mp4", 5): (11, tuple(yolo_box(x, y, width=w) for x, y, w in TWO_BOXES)),
+        ("tennis/Videos/rally_(3).mp4", 1): (14, tuple(yolo_box(x, y, width=w) for x, y, w in TWO_BOXES)),
+        ("tableTennis/Videos/set/serve.avi", 2): (2, (yolo_box(20, 20),)),
     },
     "latte_mv": {
         **{
@@ -364,3 +375,15 @@ def build_external(data_root: Path, name: str, *, size: Size = SIZE, **changes: 
     destination.parent.mkdir(parents=True, exist_ok=True)
     dataset: BallDataset = Generation(source, release, destination).build()
     return dataset
+
+
+def seal_change(root: Path, changed: Path) -> None:
+    """Record a changed file of the dataset at ``root`` in its hash list, as a writer
+    would have: the reader then judges the content, not a hash mismatch."""
+    path = root / "hashes.json"
+    manifest = json.loads(path.read_bytes())
+    for entry in manifest["files"]:
+        if entry[0] == changed.relative_to(root).as_posix():
+            entry[1:] = [changed.stat().st_size, hashlib.sha256(changed.read_bytes()).hexdigest()]
+    manifest["digest"] = hashlib.sha256(json.dumps(manifest["files"], separators=(",", ":")).encode()).hexdigest()
+    path.write_text(json.dumps(manifest))

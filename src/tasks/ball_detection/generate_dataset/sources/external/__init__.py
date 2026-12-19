@@ -36,6 +36,9 @@ def write_external(
         release = ball_yolo_videos(config, root)
     else:
         release = latte_mv_videos(config, root)
+    # A release item is excluded for one reason: by the source or as unread, not both.
+    if release.excluded.keys() & config.unread.keys():
+        raise ValueError(f"{config.dataset}: excluded and unread {sorted(release.excluded.keys() & config.unread.keys())}")
     plans = [(video, video_stretches(video, config.segments)) for video in release.videos]
     outside = [record for video, cut in plans if (record := outside_clips(video, cut)) is not None]
     source = ExternalSource(

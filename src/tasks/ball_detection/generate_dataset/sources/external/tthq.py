@@ -51,6 +51,7 @@ from .common import (
     media_versions,
     probe_all,
     read_release,
+    reasons,
     sha256,
     table,
     text_lines,
@@ -72,12 +73,14 @@ class TthqVideo(Document):
 
 class Tthq(Output):
     dataset: Literal["tthq"]
-    root: str
-    origin: str
     videos: dict[str, TthqVideo]
     # Annotation files that deliberately yield no clips, with the reason.
     excluded: dict[str, str]
     split: dict[Split, list[str]]
+
+    def model_post_init(self, __context: Any) -> None:
+        super().model_post_init(__context)
+        reasons(self.excluded, "excluded", paths=False)
 
 
 def _table(data: bytes, path: Path, header: tuple[str, ...]) -> tuple[int, list[dict[str, str]]]:
@@ -162,7 +165,6 @@ def _video(
         row_model=TthqFrame,
         fields=fields,
         empty={**empty, "source_events": (), "event": "unlabeled"},
-        single_ball=[start + frame for frame in balls],
         header={
             "dataset": "tthq",
             "recording_id": name,

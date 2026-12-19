@@ -5,9 +5,9 @@
 [dataset](../datasets/README.md) を作ります。出力は元の dataset と重ならない未作成の絶対パスを指定します。
 選択した clip は元の順序と split を保ち、Meiji では同期する全 camera を一緒に選びます。
 `clip_ids` の省略で全件を配布します。戻り値は配布内容の SHA-256 digest です。
-外部4件では、出自の文書 `source.json` を選択にかかわらずそのまま複製します。そのため一部だけを配布しても、
-選ばなかった clip・split の動画の `outside_clips`（clip の外の原本の行）と `excluded` が含まれます。
-選択外の注釈を渡せない用途では、外部4件を一部だけ配布しないでください。
+外部4件は録画単位で配布します。録画の clip を一部だけ選ぶと止めます（Ball-YOLO は全 part の clip で1録画）。
+出自の文書 `source.json` は、選んだ録画の `outside_clips`（clip の外の原本の行）だけを残して書き直し、
+`excluded` は原本全体の記録としてそのまま残します。全件の配布では元と同じ byte 列になります。
 
 ```python
 from pathlib import Path

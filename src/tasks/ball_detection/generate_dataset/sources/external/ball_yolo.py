@@ -54,7 +54,10 @@ from src.tasks.ball_detection.data.datasets.contracts import (
     Split,
     Sport,
 )
-from src.tasks.ball_detection.data.datasets.external import corrected_frame
+from src.tasks.ball_detection.data.datasets.external import (
+    check_corrections,
+    corrected_frame,
+)
 from src.tasks.base.annotation.contracts import Document
 
 from .common import (
@@ -68,6 +71,8 @@ from .common import (
     media_versions,
     probe_all,
     read_release,
+    reasons,
+    release_path,
     sha256,
     text_lines,
 )
@@ -85,8 +90,6 @@ class Subset(Document):
 
 class BallYolo(Output):
     dataset: Literal["ball_yolo"]
-    root: str
-    origin: str
     subsets: dict[str, Subset]
     # Release folders that are neither fetched nor read (absent), with the reason.
     excluded_folders: dict[str, str]
@@ -97,6 +100,14 @@ class BallYolo(Output):
     label_shifts: dict[str, list[Annotated[tuple[int, int, int], Field(strict=False)]]]
     dropped_labels: dict[str, list[Annotated[tuple[int, int], Field(strict=False)]]]
     split: dict[Split, list[str]]
+
+    def model_post_init(self, __context: Any) -> None:
+        super().model_post_init(__context)
+        for name, subset in self.subsets.items():
+            release_path(subset.videos, f"subset {name} videos")
+            release_path(subset.labels, f"subset {name} labels")
+        reasons(self.excluded_folders, "excluded_folders", paths=True)
+        reasons(self.excluded_videos, "excluded_videos", paths=False)
 
 
 class _Video:
@@ -186,10 +197,8 @@ def correct_labels(
     dropped: tuple[tuple[int, int], ...],
 ) -> dict[int, int]:
     """Decoded frame -> the label number shown there after the configured corrections."""
+    check_corrections(name, shifts, dropped)
     ranges = sorted([(shift.first, shift.last) for shift in shifts] + list(dropped))
-    for (first, last), (next_first, next_last) in zip(ranges, ranges[1:], strict=False):
-        if next_first <= last:
-            raise ValueError(f"Ball-YOLO {name}: correction ranges {[first, last]} and {[next_first, next_last]} overlap")
     for first, last in ranges:
         if not any(first <= index <= last for index in labels):
             raise ValueError(f"Ball-YOLO {name}: correction range {[first, last]} covers no label")
@@ -277,7 +286,6 @@ def ball_yolo_videos(config: BallYolo, root: Path) -> Release:
                         row_model=BallYoloFrame,
                         fields={frame: {"label_index": index, "boxes": labels[index]} for frame, index in local.items()},
                         empty={"label_index": None, "boxes": ()},
-                        single_ball=single,
                         header={
                             "dataset": "ball_yolo",
                             "recording_id": video.name,

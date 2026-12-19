@@ -72,8 +72,6 @@ class GroupSplit(Document):
 
 class LatteMv(Output):
     dataset: Literal["latte_mv"]
-    root: str
-    origin: str
     split: GroupSplit
 
 
@@ -164,7 +162,6 @@ def latte_mv_videos(config: LatteMv, root: Path) -> Release:
             row_model=LatteMvFrame,
             fields=fields,
             empty={},  # every frame has a CSV row
-            single_ball=visible,
             header={
                 "dataset": "latte_mv",
                 "recording_id": rally.parent.name,
@@ -176,6 +173,6 @@ def latte_mv_videos(config: LatteMv, root: Path) -> Release:
                 "media_sha256": hashes[rally / f"{rally.name}.mp4"],
             },
         )
-        for rally, csv_path, fields, visible in labelled
+        for rally, csv_path, fields, _ in labelled
     ]
     return Release(videos, {}, versions)
