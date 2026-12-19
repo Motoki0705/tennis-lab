@@ -1,3 +1,6 @@
+# Lead prompts, review inputs and execution logs are private even with a local XDG_STATE_HOME.
+**/tennis-lab-agents/lead/
+
 # Python-generated files
 __pycache__/
 *.py[cod]

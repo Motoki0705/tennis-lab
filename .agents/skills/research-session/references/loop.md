@@ -1,6 +1,10 @@
 # 研究を進める
 
+以下の「親」は研究担当者を指す。新規のリードと旧方式の親で実験の評価条件は共通。担当・委任・公開の手順だけを分ける。
+
 ## 研究ループの子を作る
+
+旧方式で担当中の親に限る。新規のリードは子を作らず、[仮説の検証](#仮説を検証する) へ進む。
 
 研究issueの合意を保存したら、[通常の子issueテンプレート](../../../../.github/ISSUE_TEMPLATE/07_child.md)
 に沿って、研究issueの直属に「研究ループ」の子を1件作る。受入条件は研究の終了判断、
@@ -26,6 +30,16 @@
 出力先と報告内容を具体指示にする。評価コード・GT・固定データへの変更禁止をパスで示す。
 仮説の選択、閾値の調整、候補の独立した再現検証には合意した探索用valを使う。
 
+新規のリードは [委任](../../lead-session/references/delegation.md) に従い、必要な実験だけを研究Issueの番号と実験IDで任せる。例えば次のように起動する。
+
+```bash
+tl lead worker start --issue "$research_issue" --name "$experiment_worker" --base "$base_sha" --prompt-file "$experiment_brief"
+```
+
+同じ実験は `worker send` で継続し、`worker result` と実際の差分・成果物を照合する。queue の `--issue` は研究Issueを使う。
+
+### 進行中の旧方式の委任
+
 全実験を「研究ループ」の子に委任する。記録担当の `primary` の予約を確認してから、
 実験ID `E001` に対して `e001` のように、実験IDを小文字にした名前を `experiment_worker` に指定する。
 `base_sha` は今回の実験の開始commit、`experiment_brief` は具体指示のファイル。
@@ -39,8 +53,10 @@ tl parent --parent "$research_issue" delegate \
 初回は `--from` で作った専用worktreeを使う。同じ実験の続きは既存worktree・ワーカーを指定して
 `delegate --resume --result-id ID` で再開する。親の起動・待機・回収は [parent-sessionのワーカー手順](../../parent-session/SKILL.md#分割と委任) を使う。
 
-- 親が共有queueの稼働を確認し、ワーカーはローカルGPUの学習・評価・smokeを [training queue](../../training-queue/SKILL.md) に投入する。`--issue` は委任先の研究ループの子、`--provider` と `--session` は実行元を指定する。ワーカーからqueue workerを起動しない。Colabは人間が指定した場合に [Colabの手順](../../tennis-colab/SKILL.md) を使う。
-- 実験担当は測定値・条件・ログ・job IDと、専用worktreeのcommitや再現に必要な差分を返す。親は [待機結果](../../../ops/parent/README.md#ワーカーの起動と受領) と成果物を照合する。
+### 実行と確認の共通条件
+
+- 親が共有queueの稼働を確認し、ワーカーはローカルGPUの学習・評価・smokeを [training queue](../../training-queue/SKILL.md) に投入する。旧方式の `--issue` は委任先の研究ループの子、`--provider` と `--session` は実行元を指定する。ワーカーからqueue workerを起動しない。Colabは人間が指定した場合に [Colabの手順](../../tennis-colab/SKILL.md) を使う。
+- 実験担当は測定値・条件・ログ・job IDと、専用worktreeのcommitや再現に必要な差分を返す。旧方式の親は [待機結果](../../../ops/parent/README.md#ワーカーの起動と受領) と成果物を照合する。
 - 実験の基準commitから実行commitまでの `git diff --name-status` と `git diff` を読み、作業ツリーの `git status --short` も確認する。禁止パスとともに、許可された設定変更による評価コード・GT・データ版の差し替えがないか実行コマンドと記録で照合する。条件違反の測定は比較から外し、その理由を残して固定条件でやり直す。
 
 ## 成果の確定と連絡
@@ -57,13 +73,16 @@ tl parent --parent "$research_issue" delegate \
 
 採否に最終testを含むときは、その結果で採否規則を満たした成果を取り込む。
 最終testが終了時に1回なら、探索を終えてから評価する候補をまとめて事前登録し、合意した1回の評価で採否を決める。
-採用と決まった成果ごとに次の手順で取り込みを進め、付随する記録PRをマージしてから次の成果に進む。
-その後に [終了時の記録PR](#終了と再開) を確定する。
+採用と決まった成果を次の手順で取り込み、[終了と再開](#終了と再開) に従う。
 
 ### 採用成果のPRを取り込む
 
 固定条件の採否規則を満たした成果を取り込む。
 既定モデルの切替や許可範囲外への変更など、既存の人間承認が要る操作は承認を得てから進める。
+
+新規のリードは成果と検証記録を統合し、研究Issueを `Refs #番号` で参照する。[リードの公開手順](../../lead-session/references/publish.md) に従い、検証した版を正式レビューに渡す。途中の独立した成果を先に公開する場合も研究Issueは閉じない。
+
+### 進行中の旧方式の取り込み
 
 現行の親CLIは通常PRに作業対象の閉鎖指定を求め、記録専用PRでは閉鎖指定か実装PRとの関連付けを求める。
 正式な子を作ると委任先は直属の子となるため、実験の継続と成果の取り込みにそれぞれ子を割り当てる。
@@ -84,15 +103,20 @@ tl parent --parent "$research_issue" delegate \
 [掲示板](../../parent-session/references/board.md) の `info`（宛先 `human`）で知らせる。
 成果時は再現結果・採否の状態・影響・関連PRを伝える。予定した最終testの実施前なら、testによる判定が未実施であると明記する。
 終了時は到達点・停止理由・確定した知見・残課題と `report.md` へのリンクを伝える。
-issueへの記録は [記録と終了](../../parent-session/SKILL.md#レビューと受入) の通知手順に沿う。
-固定条件の変更や承認の判断が必要になったら、同じ手順の掲示板の質問を使い、依存する操作を保留する。
+新規リードは研究Issueに直接コメントし、`tl lead board` で知らせる。旧方式で進行中の親だけが [記録と終了](../../parent-session/SKILL.md#レビューと受入) の通知手順を使う。
+固定条件の変更や承認の判断が必要になったら、掲示板で質問し、依存する操作を保留する。
 
 ## 終了と再開
 
 目標達成、予算到達、人間の停止、または改善の収束で、次の実験の投入を止める。収束と判断した場合は根拠も記録する。
-実行中の実験やjobは [ワーカーの停止・回収](../../../ops/parent/README.md#ワーカーの起動と受領) に従って扱う。
+実行中の実験やjobは [リードの委任手順](../../lead-session/references/delegation.md)、旧方式では [ワーカーの停止・回収](../../../ops/parent/README.md#ワーカーの起動と受領) に従って扱う。
 終了時に最終testを行う合意なら、対象候補と実行条件を確認し、[最終testと採否](#最終testと採否) に従う。
 候補が無い、または停止指示や残予算により実施できなかった評価は、その理由と判定できなかったことを記録する。
+
+新規のリードは [最終報告](records.md#確定した知見を昇格する) と再現に必要な記録を確定し、成果の反映後に人間に報告する。`tl lead finish` で担当を終え、研究Issueのcloseは人間に委ねる。
+中断・交代時は [リードの復旧手順](../../lead-session/references/recovery.md) と `state.md`、実験台帳、実際のジョブを照合してから再開する。稼働中の実験は再投入しない。
+
+### 進行中の旧方式の終了と再開
 
 研究ループの子の `primary` に、最新の `state.md` と [最終報告 `report.md`](records.md#確定した知見を昇格する) を揃えるように委任する。
 終了時のgroupノードは、昇格したrunまたは関連付ける既存ノードが1件以上ある場合に作り、`report.md` へリンクする。

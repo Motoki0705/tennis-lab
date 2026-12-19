@@ -42,6 +42,9 @@ DOCS = [
     ROOT / "CLAUDE.md",
     AGENTS_README,
     PARENT_README,
+    ROOT / ".agents/ops/lead/README.md",
+    ROOT / ".agents/ops/lead/worker_preamble.md",
+    *sorted((SKILLS_DIR / "lead-session/references").glob("*.md")),
     WORKER_PROMPT,
     ROOT / ".agents/ops/worker_logs/README.md",
     ROOT / ".agents/ops/decision_logs/README.md",
@@ -413,10 +416,11 @@ def test_merged_skills_are_neither_published_nor_referenced() -> None:
     ids=lambda p: str(p.relative_to(ROOT)),
 )
 def test_guidance_uses_the_parent_entry_for_board_and_display(doc: Path) -> None:
+    # The lead entry forwards ``board``/``display`` to the same CLIs as the parent's.
     text = doc.read_text(encoding="utf-8")
     assert not re.findall(r"-m (?:board|herdr_labels)(?=[\s`]|$)", text)
     assert not re.findall(
-        r"(?<![\w./-])(?<!parent )board (?:whoami|agents|post|reply|inbox|read|thread|ack|react|status|receipts|dispatch|rename)\b",
+        r"(?<![\w./-])(?<!parent )(?<!lead )board (?:whoami|agents|post|reply|inbox|read|thread|ack|react|status|receipts|dispatch|rename)\b",
         text,
     )
     assert not re.findall(r"(?<![\w./-])herdr_labels (?:sync|clear|bind)\b", text)
@@ -427,3 +431,17 @@ def test_parent_session_skill_is_discoverable_from_agents() -> None:
         target for _, target, _ in _links(AGENTS_MD)
     }
     assert PARENT_SKILL.is_file()
+
+
+def test_lead_session_skill_and_its_cli_are_discoverable_from_agents() -> None:
+    """A session told to work on an issue finds the lead skill, then its CLI."""
+    skill = ROOT / ".agents/skills/lead-session/SKILL.md"
+    assert skill in _resolved_links(AGENTS_MD)
+    assert skill in _resolved_links(AGENTS_README)
+    # New research and development use the same lead, while existing parents
+    # must retain their own runbook and point to the new entry for fresh work.
+    for entry in (SKILLS_DIR / "research-session/SKILL.md", PARENT_SKILL):
+        assert skill in _resolved_links(entry)
+    references = sorted((skill.parent / "references").glob("*.md"))
+    assert references and set(references) <= _resolved_links(skill)
+    assert ROOT / ".agents/ops/lead/README.md" in _resolved_links(skill)

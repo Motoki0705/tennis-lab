@@ -21,6 +21,7 @@ from tests.support.agents_ops.model_pins import (
     OLD_SOL,
     WORKER_ALTERNATE_MODEL,
     WORKER_DEFAULT_MODEL,
+    WORKER_SOL_MODEL,
     previous_config,
 )
 from tests.support.agents_ops.runtime_dev import INJECTED, use_repository
@@ -298,12 +299,7 @@ def test_initial_worker_rejects_continuation_model(h: Harness, model: str) -> No
 
 
 def test_worker_resume_rejects_unlisted_saved_model(h: Harness) -> None:
-    config = previous_config(h.root / "unlisted.conf")
-    config.write_text(
-        config.read_text().replace(
-            f'CODEX_MODEL="{OLD_SOL}"', 'CODEX_MODEL="retired-model"'
-        )
-    )
+    config = previous_config(h.root / "unlisted.conf", worker_model="retired-model")
     assert h.run(extra=("--config-file", str(config))).returncode == 0
     proc = h.run(
         "rejected",
@@ -314,6 +310,39 @@ def test_worker_resume_rejects_unlisted_saved_model(h: Harness) -> None:
         proc.returncode == 2 and "implementation model is not configured" in proc.stderr
     )
     assert not (h.root / "rejected").exists()
+
+
+def test_worker_resume_keeps_a_selected_non_max_pair(h: Harness) -> None:
+    """A worker started at an allowed non-max pair continues at that pair.
+
+    The fake CLI reports max/high/xhigh, so xhigh stands for any non-max effort.
+    """
+    selected = ("--model", WORKER_SOL_MODEL, "--effort", "xhigh")
+    assert h.run(extra=("--mode", "write", *selected)).returncode == 0
+    proc = h.run(
+        "continued",
+        action="resume",
+        extra=("--mode", "write", "--resume-from", str(h.root / "initial")),
+    )
+    assert proc.returncode == 0, proc.stderr
+    result = h.result("continued")
+    assert result["contract"]["settings"]["selected"]["effort"] == "xhigh"
+    assert result["runtime"]["effective"]["model"]["value"] == WORKER_SOL_MODEL
+    assert result["runtime"]["effective"]["effort"]["value"] == "xhigh"
+    assert 'model_reasoning_effort="xhigh"' in h.args()
+    changed = h.run(
+        "changed",
+        action="resume",
+        extra=(
+            "--mode",
+            "write",
+            "--resume-from",
+            str(h.root / "continued"),
+            "--effort",
+            "max",
+        ),
+    )
+    assert changed.returncode == 2 and not (h.root / "changed").exists()
 
 
 @pytest.mark.parametrize(
@@ -945,7 +974,9 @@ def test_read_dirs_do_not_change_codex_profile_arguments(
     "extra",
     [
         ("--model", "unconfigured-model"),
-        ("--effort", "low"),
+        # An effort outside CODEX_ALLOWED_PAIRS, not merely a non-default one.
+        ("--effort", "ultra"),
+        ("--model", "gpt-5.6-sol", "--effort", "low"),
         ("--effort", ""),
         ("--timeout", "nan"),
         ("--timeout", "0"),

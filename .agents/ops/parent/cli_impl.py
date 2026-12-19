@@ -247,6 +247,11 @@ def parser() -> argparse.ArgumentParser:
         help="explicit takeover after inspecting an unexpectedly interrupted owner",
     )
     handoff.add_argument("--note-file", required=True)
+    # tl lead shares the registry but owns its own review and progress reporting.
+    for assignment in (release, handoff):
+        assignment.add_argument(
+            "--lead-assignment", action="store_true", help=argparse.SUPPRESS
+        )
     agree = commands.add_parser("agree")
     agree_input = agree.add_mutually_exclusive_group(required=True)
     agree_input.add_argument("--spec")
@@ -1475,7 +1480,9 @@ def _main(args: argparse.Namespace, scope: guidance.Scope, attempt: command_atte
                         )
                     else:
                         result = session.lifecycle(
-                            "released", read_text(args.note_file)
+                            "released",
+                            read_text(args.note_file),
+                            sync_progress=not args.lead_assignment,
                         )
             elif command == "handoff":
                 if args.summary is not None and not args.accept:
@@ -1489,7 +1496,9 @@ def _main(args: argparse.Namespace, scope: guidance.Scope, attempt: command_atte
                         dispatcher_directory=args.dispatcher_state_dir,
                     )
                     if args.accept
-                    else session.lifecycle("handoff_pending", note)
+                    else session.lifecycle(
+                        "handoff_pending", note, sync_progress=not args.lead_assignment
+                    )
                 )
                 if args.accept:
                     previous_display_owner = session.row.get(

@@ -18,7 +18,7 @@
 
 | ファイル | 書く内容・更新する時機 |
 |---|---|
-| [`state.md`](../templates/state.md) | 現在のbest、実行中の実験・worker名・job ID、次の一手、合意した上限と予算消費、研究ループの子と記録PR。現在地が変わるたびに上書きし、最終testの事前登録をcommitで残す |
+| [`state.md`](../templates/state.md) | 現在のbest、実行中の実験・worker名・job ID、次の一手、合意した上限と予算消費、研究IssueとPR（旧方式では研究ループの子も含む）。現在地が変わるたびに上書きし、最終testの事前登録をcommitで残す |
 | [`ledger.md`](../templates/ledger.md) | 実験ID、仮説ID、変更、主指標、判定を1実験1行。失敗や中断も実験を回収するたびに1行追記。詳細は実験記録にリンク |
 | [`hypotheses.md`](../templates/hypotheses.md) | 仮説ID、未検証・検証中・支持・棄却の状態、判断理由、実験IDと出典。判定不能のときは根拠を残し、次の検証が必要な候補として扱う |
 | [`experiments/E###.md`](../templates/experiment.md) | 仮説、変更、commit・config・データ版・評価コマンド、定量・定性の観測、親の解釈、判定、次の方向と費用。失敗理由と不足した証拠も残す |
@@ -55,6 +55,10 @@ awk '
 
 ## Draft PRを更新する
 
+新規のリードは研究Issueを `Refs #番号` で参照する統合PRに実験記録を含める。途中経過はdraftに残し、実験ID・版・ジョブID・残予算を更新する。子の予約と記録専用の自動マージは使わない。[成果の公開](loop.md#採用成果のprを取り込む) に従う。
+
+### 進行中の旧方式の記録PR
+
 1. `main` と各実験の開始commitに共通する祖先から、`codex/` 配下の記録専用branchと
    [専用worktree](../../../ops/storage_tier/README.md#worktrees-and-service) を用意する。
    この起点で研究ループの子の `primary` に予約する。親が日々の記録を更新し、`primary` は終了時の記録PRを担当する。
@@ -80,13 +84,13 @@ awk '
 採用する成果と、条件を明示して棄却できた結果を
 [knowledge-control](../../knowledge-control/SKILL.md#record-or-correct-evidence) に従ってrunノードにする。
 基準値、評価条件、実験ID、根拠を記す。
-明確な棄却は次の付随する記録PRか、終了時の記録PRで昇格する。公開の節目までは記録branchのdraft PRで保全する。
+明確な棄却は次の成果の公開時か、研究終了時に昇格する。公開の節目まではdraft PRで保全する。
 
 終了理由にかかわらず、研究ディレクトリの `report.md` に最終報告を書く。
 この研究で昇格したrunまたは関連付ける既存ノードが1件以上あれば、それらを `members` に指定したまとめのgroupノードを作り、本文から `report.md` へ相対リンクする。
-昇格・関連付けの対象が0件なら、研究ディレクトリの最終状態と `report.md` で研究ループの子を閉じる。
-どちらも [同じ記録PRの終了手順](loop.md#終了と再開) を使う。
+対象が0件なら最終状態と `report.md` を残し、groupノードは作らない。
+[終了と再開](loop.md#終了と再開) に従い、新規リードは統合PRに記録を含め、研究Issueの終了判断を人間に委ねる。進行中の旧方式の親だけが記録PRで研究ループの子を閉じる。
 
-各ノードの `summary_impact` をタスクの現状判断と照合し、更新が必要なら同じ記録PRで
+各ノードの `summary_impact` をタスクの現状判断と照合し、更新が必要なら同じPRで
 [`summary.md`](../../../../knowledge/summary.md) を更新する。
 手順と宣言の意味は [knowledge変更の完了手順](../../knowledge-control/SKILL.md#complete-a-knowledge-change) を参照する。

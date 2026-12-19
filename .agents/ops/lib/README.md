@@ -414,7 +414,7 @@ timer・systemd操作やagent起動は含まない。
 
 `--role parent` は `--agent claude`、`--role implementation` は `--agent codex` と同じ。
 両方の指定は拒否する。親と実装子の既定値、正式レビューの固定値は [`agents.conf`](agents.conf) で指定する。
-[自動修正](../review/README.md#自動修正の入力と失敗)にはhighを使う。親effortは設定または `--effort` で変更できる。
+[自動修正](../review/README.md#自動修正の入力と失敗)にはhighを使う。親effortは設定または `--effort` で変更できる。実装workerのmodel/effortは下記の許可組から選ぶ。
 
 - プロファイルなし: 完全な役割既定値 → タスクの `--model` / `--effort` の順。
   overrideがあっても不足・不正な既定設定を許容しない。
@@ -430,10 +430,15 @@ timer・systemd操作やagent起動は含まない。
 利用可能モデルへの事前アクセス確認は行わない。指定モデルを1回起動し、失敗を非ゼロ終了にする。
 review以外では選択値と異なる実効値もエラーにする。他モデルへの振替や自動再試行はしない。
 
-`CODEX_CONTINUATION_MODELS` は保存済み実装workerの照合と同一sessionの再開に使えるモデルを追加する。
-`CODEX_SELECTABLE_MODELS` は、新しい実装workerを `--model` で明示したときだけ使えるモデルを追加する。既定値にはならず、`CODEX_MODEL`・`CODEX_CONTINUATION_MODELS` と重複させない。effortはmaxに固定する。
+`CODEX_ALLOWED_PAIRS` は、実装workerを起動できるmodel:effortの組の明示リスト。
+`--model` だけ・`--effort` だけの指定は、もう一方を `CODEX_MODEL` / `CODEX_EFFORT` で補ってから照合し、リストにない組は起動前に拒否する（エラーにリストを示す）。
+既定の組 `CODEX_MODEL:CODEX_EFFORT` もリストに含める。含まなければ設定エラー。
+Codex CLIはモデルが対応しないeffortを黙って別の値に置き換えるため、Codexのモデル一覧にある組だけを置く（ultra・persistentは置かない）。実機で実効値の一致を確かめた組は `agents.conf` のコメントに記す。ランナーは実行のたびに選択値と実効値を照合し、違えば失敗にする。
+`tl parent delegate --model` などeffortを渡さない入口の選択肢は、`CODEX_EFFORT` と組になるモデル（`implementation_models()`）。
+旧pin `CODEX_SELECTABLE_MODELS` は拒否する。
+`CODEX_CONTINUATION_MODELS` は、保存済み実装workerの照合と同一sessionの再開だけに使えるモデルを追加する（effortはmax）。許可組のモデルと重複させない。
 `REVIEW_<AGENT>_CONTINUATION_PAIRS`（例 `REVIEW_CODEX_CONTINUATION_PAIRS`）は、保存済みreviewの同一sessionで再開できるmodel:effortの組を追加する。
-新規起動は `CODEX_MODEL` と `CODEX_SELECTABLE_MODELS` だけを使う。実装workerのsession付替えは委任に保存されたモデルが現行pinにもある場合に受理する。
+実装workerの継続とsession付替えは、保存されたモデルと前回の明示effortの組が現行の許可組にある場合（または継続専用モデルのmax）に受理する。修正turnのhighは許可組のモデルと継続専用モデルに適用する。
 再開では前回の `selected.model` を固定し、`selection_sources.model` と `overrides.model` は元の選択を表す。
 reviewは保存済みの選択と方針を復元する。継続専用の許可を使ったターンでは `contract.settings.model_continuation` に根拠となるpin名を記録する。
 
@@ -502,7 +507,7 @@ task ID省略時は初回promptのSHA-256をキーにする。後続workflowは�
 前回の明示model/effort overrideは省略すれば保持し、異なる実行値の指定は拒否する。
 修正turnの `--repair-id ID --repair-pr N` はwriteのimplementation resume専用で、effortをhighにする。
 `contract.repair` に識別情報を保存し、この指定があるターンのeffortだけsessionの契約比較から正規化する。
-次の通常resumeはmaxへ戻る。同じ修正IDはsession内で再利用できず、呼出側の保存予約から結果を回収する。
+正規化はmaxで続くsessionを前提とし、max以外のeffortで始めたsessionの修正turnは契約比較で拒否する。次の通常resumeはmaxへ戻る。同じ修正IDはsession内で再利用できず、呼出側の保存予約から結果を回収する。
 task・モデル・session・worktree・branch・profile・service tier等の変更は通常どおり拒否する。
 configのパス・全体のSHA・既定値とoverrideの出典は来歴として保存する。
 照合は選択されたmodel/effort/service tier等の実行値で行い、コメント・他profile・configパスだけの変更では止めない。

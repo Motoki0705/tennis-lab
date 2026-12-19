@@ -9,7 +9,7 @@ Claude・Codexなど、このrepoで働くAIエージェントの運用ルール
 1. **固めすぎない**: ルールは仮説として置く。運用データ（事故・手戻り・放置）をもとに定期的に改訂する。AIの制御（このファイル、skill、自動運用）自体も、プロジェクトと一緒に最適化する対象である。
 2. **正本は1つ**: Claude と Codex は対等。`AGENTS.md` と `.agents/` を共通の正本とする。ツール固有のファイル（`CLAUDE.md`, `.github/copilot-instructions.md`, `.github/agents/`）には差分だけを書く。
 3. **既定コンテキストは小さく**: 常に読み込むのは、汎用で頻繁に使うskillだけにする。大きなskill群（例: ARIS）は既定のskill置き場に置かず、必要なときに明示的に読み込む。
-4. **破壊的変更は積極的に**: 後方互換は保たず、旧経路は同じPRで削除する。変更パスによる追加承認は不要。merge条件は [review/README.md](ops/review/README.md) を参照。
+4. **破壊的変更は積極的に**: 後方互換は保たず、旧経路は同じPRで削除する。例外として、進行中の親が使う経路は [旧方式の段階撤去](ops/lead/README.md#旧方式の段階撤去) に従う。変更パスによる追加承認は不要。マージ条件は [GitHub運用ルール](#github運用ルール初版) を参照。
 
 ## 読む順序
 
@@ -26,7 +26,8 @@ Claude・Codexなど、このrepoで働くAIエージェントの運用ルール
 | [AGENTS.md](../AGENTS.md) | プロジェクト概要、全作業に効く開発ルール | 手順の詳細、観察、実験結果 |
 | `.agents/README.md`（このファイル） | AI運用の原則、置き場所の地図、GitHub運用、研究ループの概要 | 各自動運用の実装詳細 |
 | [.agents/skills/](skills/) | 繰り返し使う作業手順（`SKILL.md` + scripts） | 一度きりの経緯 |
-| [parent-session skill](skills/parent-session/SKILL.md) | 担当から受入までに親が判断すること。必要時の参照に [掲示板](skills/parent-session/references/board.md) と [Herdrの担当表示](skills/parent-session/references/display.md) がある | 操作・入力の案内はCLIの応答とヘルプ。保存状態と配送の仕様は各ops README |
+| [lead-session skill](skills/lead-session/SKILL.md) | Issueを担当するリードの進め方（目的の確認、委任、統合、人間への説明、統合版のレビューとマージ）。新しく始める作業はこちらを使う | CLIの仕様と設計判断は [ops/lead](ops/lead/README.md) |
+| [parent-session skill](skills/parent-session/SKILL.md) | （進行中の親issue用）担当から受入までに親が判断すること。必要時の参照に [掲示板](skills/parent-session/references/board.md) と [Herdrの担当表示](skills/parent-session/references/display.md) がある | 操作・入力の案内はCLIの応答とヘルプ。保存状態と配送の仕様は各ops README |
 | [.agents/ops/](#自動運用) | 自動運用（systemd --user timer、headless agent）と共通の決定的ツール | 対話作業の手順 |
 | [knowledge/](../knowledge/README.md) | 実験結果・考察（1 run = 1ノード）、読書ライブラリの論文カード・メモ・関係 | 運用ルール |
 | 各ディレクトリの `README.md` | モジュールの仕様・使い方・設計判断 | 横断的な運用ルール |
@@ -58,6 +59,7 @@ Claude・Codexなど、このrepoで働くAIエージェントの運用ルール
 | [ops/worktree_cleanup/](ops/worktree_cleanup/README.md) | `.claude/worktrees/` の登録worktreeを作成から336時間で強制削除し、管理jobの停止と状態を照合する |
 | [ops/issues/](ops/issues/README.md) | 親子issueの書式の正本、生成・整合検査の共通APIと読み取りCLI |
 | [ops/issue_supplement/](ops/issue_supplement/README.md) | 作成直後の親issueにGeminiで背景を補足するworkflow。不変条件・独立した意味検査・照合付きの書き込みを行う |
+| [ops/lead/](ops/lead/README.md) | リードのCLI（`tl lead`）。新規Issueの担当、ワーカーの起動と結果の受け取り、統合版のレビューとマージ条件、旧方式の段階撤去 |
 | [ops/parent/](ops/parent/README.md) | 親セッションの担当、実行根拠、委任、受入を保存するCLI。ワーカーの報告契約は [共通のワーカー指示](ops/parent/worker_prompt.md) |
 | [ops/worker_status/](ops/worker_status/README.md) | 親registry・共通ランナー記録から子の実行状況・根拠・鮮度・秘匿済み要約を返す読み取り専用Python API/JSON CLI。GitHub取得は明示指定時のみ |
 | [ops/worker_logs/](ops/worker_logs/README.md) | workerの具体指示・最終報告・来歴を無害化し、委任の節目にログ専用PRへまとめて追記する。公開検査・追加専用merge・CI除外の限定例外と復旧の正本 |
@@ -72,12 +74,12 @@ Claude・Codexなど、このrepoで働くAIエージェントの運用ルール
 - **issue起票**: AIは、作業中に見つけたバグ・負債・派生課題を自由に起票してよい。作業中の起票には `ai-proposed` を付けない。ラベルの軸・付与主体は [親子issue規約](ops/issues/README.md#ラベル) に従う。
 - **親子issueの書式**: タイトル・ラベル・本文・正式なsub-issue関係・進捗更新と段階移行は [親子issue規約](ops/issues/README.md) に従う。手動起票と親からの分割で同じ規約を使う。
 - **ワーカーのローカルqueue・長時間コマンド**: 結果の受け渡しは [共通のワーカー指示](ops/parent/worker_prompt.md#長時間の作業と結果の受け渡し) を参照する。
-- **close**: 実装issueは、PRのmerge（`Closes #`）で自動closeする。研究issueの終了とcloseは [research-session](skills/research-session/references/loop.md#終了と再開) を参照する。
-- **merge**: 通常PRも記録専用PRもローカル検証を使う。GitHub ActionsのCIは手動実行。マージの権限・検証・停止の条件は [正式レビューとマージの自動進行](ops/review/README.md) を参照する。
+- **close**: 実装issueは、PRのmerge（`Closes #`）で自動closeする。研究issueの終了とcloseは [research-session](skills/research-session/SKILL.md) を参照する。
+- **merge**: 新規の作業は [リードの公開手順](skills/lead-session/references/publish.md)、旧方式で進行中の親とその記録専用PRは [従来のレビューとマージ](ops/review/README.md) に従う。いずれもローカルで検証し、GitHub ActionsのCIは手動実行する。
 
 ## 研究ループ（概要）
 
-人間が研究issueを作って親AIを起動する。親は本文に合意した条件の範囲で、仮説・実験・評価を反復する。
+人間が研究issueを指定する。担当は本文に合意した条件の範囲で、仮説・実験・評価を反復する。
 実験は研究ごとのMarkdownに記録し、判断が確定した知見をknowledgeのノードにする。
 担当開始から研究終了までの手順は [research-session](skills/research-session/SKILL.md) を参照する。
 

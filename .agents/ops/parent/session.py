@@ -653,7 +653,12 @@ class ParentSession:
         return status(self)
 
     def lifecycle(
-        self, action: str, note: str, *, completion_ref: str | None = None
+        self,
+        action: str,
+        note: str,
+        *,
+        completion_ref: str | None = None,
+        sync_progress: bool = True,
     ) -> dict[str, Any]:
         row = self.row
         nonempty(note, "handoff/release note")
@@ -674,13 +679,13 @@ class ParentSession:
                 for e in self.history()
             ):
                 raise ValueError("lifecycle retry differs from its recorded evidence")
+        else:
+            self.owner()
+            self.post(event, note)
+            set_assignment_status(row, action)
+            self.store.save()
+        if sync_progress:
             self.sync_progress()
-            return self.status()
-        self.owner()
-        self.post(event, note)
-        set_assignment_status(row, action)
-        self.store.save()
-        self.sync_progress()
         return self.status()
 
     def accept(
