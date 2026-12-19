@@ -138,17 +138,58 @@ RUN_FILES = (
 )
 
 
+def git_marker(directory: Path) -> bool:
+    # An empty .git directory does not define a checkout. Continue looking for
+    # an enclosing worktree, while still checking gitfiles and symlinks.
+    marker = directory / ".git"
+    if marker.is_symlink():
+        return True
+    return any(marker.iterdir()) if marker.is_dir() else marker.exists()
+
+
+def private_codex_home(cwd: Path) -> Path:
+    """The CLI picks transcript names, so ignoring a single path is insufficient."""
+    configured = os.environ.get("CODEX_HOME", str(Path.home() / ".codex"))
+    if not configured.strip():
+        raise ValueError("CODEX_HOME must not be empty")
+    try:
+        home = (cwd / configured).resolve()
+        if any(git_marker(root) for root in (home, *home.parents)):
+            raise ValueError("Keep CODEX_HOME outside Git checkouts")
+        # Inspect only the conversation trees, including redirected date
+        # directories. No transcript contents or other home data are needed.
+        pending = [home / "sessions", home / "archived_sessions"]
+        seen: set[Path] = set()
+        while pending:
+            path = pending.pop()
+            target = path.resolve()
+            if target in seen:
+                continue
+            seen.add(target)
+            if (
+                home.is_relative_to(target)
+                or git_marker(target)
+                or (path != target and any(git_marker(root) for root in target.parents))
+            ):
+                raise ValueError("Keep CODEX_HOME conversation directories outside Git")
+            if target.is_dir():
+                with os.scandir(target) as entries:
+                    pending.extend(
+                        Path(entry.path)
+                        for entry in entries
+                        if entry.is_symlink() or entry.is_dir(follow_symlinks=False)
+                    )
+    except RuntimeError as exc:
+        raise ValueError("cannot resolve CODEX_HOME conversation directories") from exc
+    return home
+
+
 def require_private_output(path: Path, *, files: tuple[str, ...] = ()) -> None:
     """Check every destination before creating the run directory or writing any data."""
     # --out replaces the last path component, including an existing symlink.
     target = path.parent.resolve() / path.name
     for root in target.parents:
-        marker = root / ".git"
-        if not (marker.exists() or marker.is_symlink()):
-            continue
-        # A stray empty .git directory is not a checkout. Keep looking for
-        # an enclosing worktree, while still checking gitfiles and symlinks.
-        if marker.is_dir() and not marker.is_symlink() and not any(marker.iterdir()):
+        if not git_marker(root):
             continue
         name = str(target.relative_to(root)) + ("/" if files else "")
         # A pattern such as run/* matches run/ but !run/final.md exposes the
@@ -358,7 +399,7 @@ def _run(args: argparse.Namespace, signals: ExitStack) -> dict[str, Any]:
         else Path(args.prompt_file).read_bytes()
     )
     prompt.decode("utf-8")
-    home = Path(os.environ.get("CODEX_HOME", str(Path.home() / ".codex"))).resolve()
+    home = private_codex_home(cwd) if agent == "codex" else Path.home() / ".claude"
     branch = branch_at(cwd)
     if args.profile == RESEARCH_KNOWLEDGE_PROFILE and (branch is not None or read_dirs):
         raise ValueError(
@@ -372,7 +413,7 @@ def _run(args: argparse.Namespace, signals: ExitStack) -> dict[str, Any]:
         "detached_head": None,
         "mode": "read-only",
         "settings": settings,
-        "runtime_home": str(home) if agent == "codex" else str(Path.home() / ".claude"),
+        "runtime_home": str(home),
     }
     if output_schema is not None:
         contract["json_schema_sha256"] = output_schema.sha256
@@ -455,6 +496,8 @@ def _run(args: argparse.Namespace, signals: ExitStack) -> dict[str, Any]:
             not in IDENTITY_ENV | {"DECISION_LOG_CAPTURE", "DECISION_LOG_RETRIEVAL"}
         }
         removed_environment_keys = sorted(os.environ.keys() - env.keys())
+        if agent == "codex":
+            env["CODEX_HOME"] = str(home)
         env.update(
             AGENT_RUNTIME_RUN_DIR=str(run_dir),
             AGENT_RUNTIME_TASK_ID=contract["task_id"],
