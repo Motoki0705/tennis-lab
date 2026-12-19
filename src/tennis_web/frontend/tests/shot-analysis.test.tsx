@@ -357,17 +357,19 @@ test("shared cells show each rule once, with each source and no double counting"
 
 test("conflicts remain separate from ordinary holds, including combined unavailable reasons", () => {
   const html = renderToStaticMarkup(<HoldReasons
-    counts={{ human_review_conflict: 2, winner_unknown: 5 }}
+    counts={{ human_review_conflict: 2, winner_unknown: 5, near_line: 3, geometry_line_call_uncertain: 3 }}
     excluded={{ geometry_conflicts_with_shot_outcome: 1 }}
     unavailable="winner_unknown, outcome_gt_serve_conflict, human_review_conflict"
   />);
-  const [conflicts, other] = html.split("</div>");
-  assert.match(conflicts, />矛盾</);
+  assert.match(html, />ポイントの勝敗を確認できなかった</);
+  const [conflicts, other] = html.split("</div>").map((section) => section.replace(/<[^>]*>/g, ""));
+  assert.match(conflicts, /^矛盾/);
   assert.match(conflicts, /人が確認した結果と他の記録が食い違っていた 2件/);
   assert.match(conflicts, /サーブの確認結果と他の記録が食い違っていた/);
   assert.match(conflicts, /着地判定と打球結果の記録が食い違っていた 1件/);
   assert.doesNotMatch(conflicts, /勝敗を確認できなかった/);
   assert.match(other, /ポイントの勝敗を確認できなかった 5件/);
+  assert.match(other, /ライン際でイン・アウトを判定できなかった 6件/);
   assert.doesNotMatch(other, /食い違っていた/);
 });
 

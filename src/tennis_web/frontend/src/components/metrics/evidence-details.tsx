@@ -67,26 +67,28 @@ export function HoldReasons({ counts = {}, excluded = {}, unavailable, unit = "�
     ...Object.keys(excluded).filter(isConflictReason),
     ...(unavailable?.split(",").map((s) => s.trim()).filter(Boolean) ?? []),
   ]);
-  const conflicts: string[] = [];
-  const others: string[] = [];
+  const conflicts = new Map<string, number>();
+  const others = new Map<string, number>();
   for (const code of codes) {
-    const n = (counts[code] ?? 0) + (excluded[code] ?? 0);
-    const text = `${reasonLabel(code)}${n ? ` ${n}${unit}` : ""}`;
-    (isConflictReason(code) ? conflicts : others).push(text);
+    const group = isConflictReason(code) ? conflicts : others;
+    const label = reasonLabel(code);
+    group.set(label, (group.get(label) ?? 0) + (counts[code] ?? 0) + (excluded[code] ?? 0));
   }
+  const items = (group: Map<string, number>) => [...group].map(([label, count]) => (
+    <li key={label}>
+      <span>{label}</span>
+      {count > 0 && <> <span className="whitespace-nowrap tabular-nums">{count}{unit}</span></>}
+    </li>
+  ));
   return (
     <>
-      {conflicts.length > 0 && (
+      {conflicts.size > 0 && (
         <div className="my-1 border-l-2 border-status-critical pl-2">
           <p className="font-semibold text-status-critical">矛盾</p>
-          <ul>{[...new Set(conflicts)].map((label) => <li key={label}>{label}</li>)}</ul>
+          <ul>{items(conflicts)}</ul>
         </div>
       )}
-      {others.length > 0 && (
-        <ul className="list-disc space-y-1 pl-4">
-          {[...new Set(others)].map((label) => <li key={label}>{label}</li>)}
-        </ul>
-      )}
+      {others.size > 0 && <ul className="list-disc space-y-1 pl-4">{items(others)}</ul>}
     </>
   );
 }
