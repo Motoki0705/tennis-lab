@@ -4,6 +4,7 @@ import {
   POSITION_ZONES,
   type MatchDetail,
   type MetricCell,
+  type MetricEvidence,
   type MetricValue,
   type PlayerPosition,
   type PositionCoverage,
@@ -148,12 +149,18 @@ export function positionZoneCondition(phase: PositionPhase, outcome: PositionOut
 }
 
 export function positionZonePopulation(rows: readonly PlayerPosition[], phase: PositionPhase, subject: MetricSubject, outcome: PositionOutcome) {
+  // A borrowed zone need not have drawable coordinates. Project changes only
+  // for the population check, leaving positionViewData and coverage untouched.
+  const slots = rows.flatMap((row) => {
+    if (row.phase !== phase || row.winnerSide === null || row.zonePopulation === "outside_play") return [];
+    return [row.zonePopulation ? { ...row, ...row.zonePopulation } : row];
+  });
   if (subject !== "A" && subject !== "B") {
-    return playerPositionPopulation(rows, phase, subjectPlayer(subject)!, outcome);
+    return playerPositionPopulation(slots, subjectPlayer(subject)!, outcome);
   }
   // Each moment with a confirmed winner allocates two candidate slots per pair.
   const side = subject;
-  const matchingWinner = rows.filter((row) => row.phase === phase && row.winnerSide !== null && (row.winnerSide === side) === (outcome === "won"));
+  const matchingWinner = slots.filter((row) => (row.winnerSide === side) === (outcome === "won"));
   const assigned = matchingWinner.filter((row) => row.side === side);
   const candidateCount = matchingWinner.length / 2;
   if (matchingWinner.length % 4 !== 0 || assigned.length > candidateCount) {
@@ -167,10 +174,9 @@ export function positionZonePopulation(rows: readonly PlayerPosition[], phase: P
   return { candidateCount, zones, unknownByReason };
 }
 
-function playerPositionPopulation(rows: readonly PlayerPosition[], phase: PositionPhase, player: string, outcome: PositionOutcome) {
+function playerPositionPopulation(rows: readonly PlayerPosition[], player: string, outcome: PositionOutcome) {
   const moments = new Map<string, PlayerPosition[]>();
   for (const row of rows) {
-    if (row.winnerSide === null || row.phase !== phase) continue;
     const key = JSON.stringify([row.clipId, row.pointId, row.shotId]);
     const moment = moments.get(key) ?? [];
     moment.push(row);
@@ -202,7 +208,7 @@ export interface PositionZoneGroup {
   candidateCount: number;
   denominator: number;
   unknownByReason: Record<string, number>;
-  shares: Record<PositionZone, { value: MetricValue; estimatedInputCount: number }>;
+  shares: Record<PositionZone, { value: MetricValue } & Pick<MetricEvidence, "estimatedInputCount" | "estimatedInputBreakdown">>;
 }
 
 export interface PositionZoneSubject {
@@ -247,7 +253,8 @@ export function positionZoneTable(
         || !validZoneValue(cell, numerator, denominator, missing)) {
         throw new Error(`Position zone cell ${subject}/${condition} does not match the rows or contract.`);
       }
-      return [zone, { value: cell.value, estimatedInputCount: evidence.estimatedInputCount }];
+      const { estimatedInputCount, estimatedInputBreakdown } = evidence;
+      return [zone, { value: cell.value, estimatedInputCount, estimatedInputBreakdown }];
     })) as PositionZoneGroup["shares"];
     return { candidateCount, denominator, unknownByReason, shares };
   }

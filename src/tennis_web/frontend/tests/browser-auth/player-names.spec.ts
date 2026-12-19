@@ -81,7 +81,8 @@ test("registered names select the same player's saved statistics across the matc
     const zone = match.metrics.find((cell) => cell.playerId === player.id && cell.metricId === "position.zone_share"
       && cell.condition === "phase=serve_contact&outcome=won&zone=net_to_service_line");
     expect(zone).toBeDefined();
-    await expect(zones.getByRole("row", { name: /ネット〜サービスライン/ }).getByRole("cell").first()).toHaveText(metricText(zone!.value, "ratio"));
+    const rate = zones.getByRole("row", { name: /ネット〜サービスライン/ }).getByRole("cell").first();
+    await expect(rate).toHaveText(metricText(zone!.value, "ratio") + (zone!.evidence?.estimatedInputCount ? "推定" : ""));
 
     const point = match.points.find(({ server }) => server?.playerId === player.id);
     expect(point).toBeDefined();

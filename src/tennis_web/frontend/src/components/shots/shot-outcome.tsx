@@ -1,4 +1,4 @@
-import { reasonLabel } from "@/lib/contract/statistics-copy";
+import { holdLabel, isConflictReason } from "@/lib/contract/statistics-copy";
 import { PRACTICAL_SOURCE_LABEL } from "@/components/metrics/metric-value";
 import { outcomeSourceLabel, practicalOutcomeGroup, SHOT_RESULT_LABEL } from "@/lib/contract/shot-analysis";
 import type { ShotAnalysisRow } from "@/lib/contract/types";
@@ -11,7 +11,7 @@ export function OutcomeResult({ shot }: { shot: Pick<ShotAnalysisRow, "outcome" 
     ? practicalOutcome.sources.map((source) => PRACTICAL_SOURCE_LABEL[source]).join("、")
     : outcome.source !== null
       ? outcomeSourceLabel(outcome.source)
-      : reasonLabel(outcome.holdReason ?? "immediate_result_unknown");
+      : holdLabel(outcome.holdReason ?? "immediate_result_unknown");
   return (
     <span
       title={basis}
@@ -21,7 +21,8 @@ export function OutcomeResult({ shot }: { shot: Pick<ShotAnalysisRow, "outcome" 
         group === "miss" ? "font-medium text-status-critical" : group === "legal" ? "text-foreground" : "text-muted-foreground",
       )}
     >
-      {practicalOutcome === null ? "結果不明" : SHOT_RESULT_LABEL[practicalOutcome.result]}
+      {practicalOutcome === null ? (outcome.holdReason && isConflictReason(outcome.holdReason) ? "矛盾" : "結果不明")
+        : SHOT_RESULT_LABEL[practicalOutcome.result]}
     </span>
   );
 }

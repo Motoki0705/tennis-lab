@@ -1,10 +1,10 @@
 import type { ReactNode } from "react";
 
 import { SideChip } from "@/components/match/side-chip";
-import { reasonLabels } from "@/lib/contract/statistics-copy";
 import type { MetricCell, MetricDefinition, MetricEvidence, MetricUnit, MetricValue, PracticalSource, SideId } from "@/lib/contract/types";
 import { formatValue, metricText, SIDE_COLOR, UNIT_SUFFIX } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { EstimateDetails, HoldReasons } from "./evidence-details";
 
 export const PRACTICAL_SOURCE_LABEL: Record<PracticalSource, string> = {
   outcome_dependent: "ラリーの継続や終了から判定",
@@ -91,18 +91,14 @@ export function MetricEvidenceDetails({
   const sources = practical ? Object.entries(practical.bySource) as [PracticalSource, number][] : [];
   return (
     <div className="space-y-1 text-xs leading-relaxed text-muted-foreground">
-      {value.kind === "unavailable" ? (
-        <ul className="list-disc space-y-1 pl-4">
-          {reasonLabels(value.reason).map((label) => <li key={label}>{label}</li>)}
-        </ul>
-      ) : value.kind === "reference" ? (
+      {value.kind === "reference" && (
         <p>推定や一部の観測を使った参考値です。</p>
-      ) : null}
+      )}
       {denominator !== null && (
         <p>{denominator}件から計算{unit === "ratio" && numerator !== null && `（該当 ${numerator}件）`}</p>
       )}
       {unknown > 0 && <p>集計保留 {unknown}件</p>}
-      {evidence && evidence.estimatedInputCount > 0 && <p>推定で補った入力 {evidence.estimatedInputCount}件</p>}
+      {evidence && <EstimateDetails evidence={evidence} />}
       {practical && practical.estimatedCount > 0 && (
         <>
           <p>推定・自動判定を使った観測 {practical.estimatedCount}件（{sources.map(([source, count]) => `${PRACTICAL_SOURCE_LABEL[source]} ${count}件`).join("、")}）</p>
@@ -120,6 +116,8 @@ export function MetricEvidenceDetails({
         <p>厳格な集計 {strict.kind === "unavailable" ? "算出不可" :
           `${formatValue(strict.value, unit)}${UNIT_SUFFIX[unit]}（採用 ${strict.denominator ?? 0}件）`}</p>
       )}
+      <HoldReasons counts={evidence?.unknownByReason} excluded={evidence?.excludedByReason}
+        unavailable={value.kind === "unavailable" ? value.reason : undefined} />
       {children}
     </div>
   );

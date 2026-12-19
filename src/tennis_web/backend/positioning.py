@@ -7,7 +7,9 @@ from collections.abc import Iterable, Mapping
 from src.tennis_scene.analytics.metrics import REVIEWED_SEQUENCE
 from src.tennis_scene.analytics.positioning import position_coverage
 from src.tennis_scene.analytics.positioning_contract import POSITION_TABLE
-from src.tennis_scene.analytics.statistics_attribution import Row, Tables
+from src.tennis_scene.analytics.statistics import _position_population
+from src.tennis_scene.analytics.statistics_attribution import Row, Tables, group_rows
+from src.tennis_scene.analytics.statistics_inputs import StatisticsInput
 from src.tennis_web.backend.player_names import display_name
 from src.tennis_web.backend.schemas import (
     EstimationSource,
@@ -15,6 +17,8 @@ from src.tennis_web.backend.schemas import (
     PositionCoverage,
     PositionPage,
     PositionQuery,
+    PositionZonePopulation,
+    ZonePopulation,
 )
 
 
@@ -38,7 +42,30 @@ def _selected(rows: Iterable[Row], query: PositionQuery) -> list[Row]:
     ]
 
 
-def _project(row: Row, clip: Row, names: Mapping[str, str]) -> PlayerPosition:
+def zone_populations(
+    rows: list[Row], data: StatisticsInput,
+) -> dict[int, ZonePopulation]:
+    """Use analytics' whole moments before filtering or paging the observed positions."""
+    changes: dict[int, ZonePopulation] = {}
+    for phase in group_rows(rows, "phase").values():
+        moments, _, _ = _position_population(
+            phase, data.players, best=data.best_estimate, inactive_contacts=data.inactive_contacts,
+        )
+        selected = {slot["id"]: slot for moment in moments for slot in moment}
+        for row in phase:
+            slot = selected.get(row["id"])
+            if slot is None:
+                changes[row["id"]] = "outside_play"
+            elif any(slot[key] != row[key] for key in PositionZonePopulation.model_fields):
+                changes[row["id"]] = PositionZonePopulation.model_validate(
+                    {key: slot[key] for key in PositionZonePopulation.model_fields}
+                )
+    return changes
+
+
+def _project(
+    row: Row, clip: Row, names: Mapping[str, str], population: ZonePopulation | None,
+) -> PlayerPosition:
     evidence = row["evidence_json"]
     projected: PlayerPosition = PlayerPosition.model_validate(
         {
@@ -61,6 +88,7 @@ def _project(row: Row, clip: Row, names: Mapping[str, str]) -> PlayerPosition:
                 )
             },
             "id": str(row["id"]),
+            "zone_population": population,
             "display_name": display_name(names, row["player_id"]),
             "point_id": _point_id(row),
             "shot_id": f"s-{row['event_id']}"
@@ -86,6 +114,7 @@ def _project(row: Row, clip: Row, names: Mapping[str, str]) -> PlayerPosition:
 def position_page(
     tables: Tables, mode: str, query: PositionQuery, *, generation: str,
     source: EstimationSource, names: Mapping[str, str],
+    populations: Mapping[int, ZonePopulation],
 ) -> PositionPage:
     rows = tables.get(POSITION_TABLE, [])
     selected = _selected(rows, query)
@@ -101,7 +130,7 @@ def position_page(
             else None
         ),
         positions=[
-            _project(row, clips[row["clip_id"]], names)
+            _project(row, clips[row["clip_id"]], names, populations.get(row["id"]))
             for row in selected[query.offset : query.offset + query.limit]
         ],
         coverage=PositionCoverage.model_validate(position_coverage(rows)),

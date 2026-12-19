@@ -39,7 +39,10 @@ from src.tennis_scene.analytics.metrics import (
 )
 from src.tennis_scene.analytics.player_observations.court_ends import C16Documents
 from src.tennis_scene.analytics.point_outcome.auto_score import available_score
-from src.tennis_scene.analytics.positioning_contract import POSITION_METRIC
+from src.tennis_scene.analytics.positioning_contract import (
+    POSITION_METRIC,
+    POSITION_TABLE,
+)
 from src.tennis_scene.analytics.sequence_outcomes import SEQUENCE_BINDING
 from src.tennis_scene.analytics.serve_analysis import Serve, observe_serves
 from src.tennis_scene.analytics.serve_conditions import SERVE_METRIC_AXES
@@ -73,7 +76,7 @@ from src.tennis_web.backend.player_names import (
     read_summary_display_names,
     summary_with_display_names,
 )
-from src.tennis_web.backend.positioning import position_page
+from src.tennis_web.backend.positioning import position_page, zone_populations
 from src.tennis_web.backend.schemas import (
     EstimationMode,
     EstimationSource,
@@ -88,6 +91,7 @@ from src.tennis_web.backend.schemas import (
     MatchSummary,
     MetricCell,
     MetricDefinition,
+    MetricEvidence,
     Point,
     PointDetail,
     PointEnding,
@@ -98,15 +102,16 @@ from src.tennis_web.backend.schemas import (
     PointWinner,
     PositionPage,
     PositionQuery,
-    PracticalMetricEvidence,
     ServeAnalysis,
     ShotAnalysisCoverage,
     ShotPage,
     ShotQuery,
     SideCounts,
+    SideEstimatedInputBreakdown,
     SidePracticalMetricEvidence,
     TerminalCause,
     TerminalCauseEvidence,
+    ZonePopulation,
 )
 from src.tennis_web.backend.serves import serve_row
 from src.tennis_web.backend.shots import ShotProjection, sequence_fact
@@ -464,6 +469,7 @@ def get_positions(
     page: PositionPage = position_page(
         inputs.tables, inputs.actual_policy.mode, query,
         generation=inputs.generation.id, source=inputs.source, names=inputs.display_names,
+        populations=inputs.zone_populations,
     )
     return page
 
@@ -585,6 +591,12 @@ class _MatchInputs:
     @cached_property
     def data(self) -> StatisticsInput:
         return statistics_input(self.tables, input_policy=self.actual_policy, ledger=self.ledger)
+
+    @cached_property
+    def zone_populations(self) -> dict[int, ZonePopulation]:
+        if not self.actual_policy.best_estimate or not (rows := self.tables.get(POSITION_TABLE)):
+            return {}
+        return zone_populations(rows, self.data)
 
     @cached_property
     def practical_data(self) -> StatisticsInput:
@@ -993,37 +1005,44 @@ def _point_endings(points: list[_PointProjection], metrics: list[MetricCell]) ->
     losses = Counter(
         row.confirmed_loss for row in points if row.confirmed_loss is not None
     )
-    estimates: dict[str, dict[Side, PracticalMetricEvidence]] = defaultdict(dict)
-    estimated_inputs: dict[str, dict[Side, int]] = defaultdict(dict)
+    estimates: dict[str, dict[Side, MetricEvidence]] = defaultdict(dict)
     for cell in metrics:
         if cell.metric_id != "point.terminal_cause_count" or cell.side is None:
             continue
         evidence = cell.evidence
-        if evidence is None or evidence.practical is None:
+        if evidence is None:
             raise ValueError("Missing practical evidence for the saved loss breakdown")
         cause = evidence.filters.get("terminal_cause")
         if not isinstance(cause, str) or cause not in TERMINAL_CAUSES_BY_SOURCE["manual_confirmed"]:
             raise ValueError("Unexpected saved loss cause")
-        estimates[cause][cell.side] = evidence.practical
-        estimated_inputs[cause][cell.side] = evidence.estimated_input_count
+        estimates[cause][cell.side] = evidence
 
     causes = []
     for cause in TERMINAL_CAUSES_BY_SOURCE["manual_confirmed"]:
-        practical = estimates[cause]
-        if practical.keys() != {"A", "B"}:
+        sides = estimates[cause]
+        if sides.keys() != {"A", "B"}:
             raise ValueError(f"Missing saved loss counts for {cause}")
+        a, b = sides["A"], sides["B"]
+        if a.practical is None or b.practical is None:
+            raise ValueError("Missing practical evidence for the saved loss breakdown")
+        breakdown = None
+        if a.estimated_input_breakdown is not None or b.estimated_input_breakdown is not None:
+            if a.estimated_input_breakdown is None or b.estimated_input_breakdown is None:
+                raise ValueError("Inconsistent estimation modes for the saved loss breakdown")
+            breakdown = SideEstimatedInputBreakdown(A=a.estimated_input_breakdown, B=b.estimated_input_breakdown)
         causes.append(PointEnding(
             cause=cause,
-            estimated_input_count=SideCounts.model_validate(estimated_inputs[cause]),
+            estimated_input_count=SideCounts(A=a.estimated_input_count, B=b.estimated_input_count),
+            estimated_input_breakdown=breakdown,
             lost=LostCounts(
-                A=practical["A"].numerator if practical["A"].value is not None else None,
-                B=practical["B"].numerator if practical["B"].value is not None else None,
+                A=a.practical.numerator if a.practical.value is not None else None,
+                B=b.practical.numerator if b.practical.value is not None else None,
             ),
             confirmed_lost=LostCounts(
                 A=losses[cause, "A"] if losses else None,
                 B=losses[cause, "B"] if losses else None,
             ),
-            practical=SidePracticalMetricEvidence(A=practical["A"], B=practical["B"]),
+            practical=SidePracticalMetricEvidence(A=a.practical, B=b.practical),
         ))
     return PointEndings(causes=causes, excluded_points=len(points) - losses.total())
 

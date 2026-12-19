@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext } from "@playwright/test";
-import type { ShotAnalysisRow } from "../../src/lib/contract/types";
+import type { MatchDetail, ShotAnalysisRow } from "../../src/lib/contract/types";
 
 import { apiOrigin, authorization, matchId, matchUrl, requestAccess } from "./fixture";
 
@@ -41,7 +41,7 @@ test("the shot screens show the match's stored shot analysis, or say it has none
   const headers = authorization({ aud: "tennis-web-api", sub: id, sid });
   const response = await page.request.get(`${apiOrigin}/v0/matches/m-${matchId}`, { headers });
   expect(response.status()).toBe(200);
-  const detail = (await response.json()) as { metricDefinitions: { id: string }[] };
+  const detail: MatchDetail = await response.json();
   const analysed = detail.metricDefinitions.some((d) => d.id === "shot.miss_rate");
   const rows = analysed ? await shotRows(page.request, headers) : [];
   const side = (row: Row) => row.practicalPopulation === undefined ? row.hitter.side : row.practicalPopulation?.side ?? null;
@@ -79,7 +79,11 @@ test("the shot screens show the match's stored shot analysis, or say it has none
           const misses = counted.filter((result) => result !== "legal").length;
           const zoneRow = main.getByRole("radiogroup", { name: "エリアを選ぶ" }).getByRole("radio", { name: /^ベースライン付近/ });
           const rate = counted.length ? `${Math.round(100 * misses / counted.length)}%` : "—";
-          await expect(zoneRow.getByText(rate, { exact: true })).toBeVisible();
+          const cell = detail.metrics.find((m) => m.metricId === "shot.miss_rate" && m.side === "A" && m.condition === "zone=baseline");
+          expect(cell?.evidence).toBeTruthy();
+          const estimated = cell!.evidence!.estimatedInputCount;
+          await expect(zoneRow).toHaveText(`ベースライン付近${rate}${estimated ? "推定" : ""}`);
+          if (estimated) await expect(zoneRow.getByRole("img", { name: `推定で補った入力 ${estimated}件` })).toBeVisible();
           const baselineDetails = main.getByRole("region", { name: "ベースライン付近から打ったショット", exact: true });
           const disclosure = baselineDetails.locator("details").filter({ has: page.locator('dl[aria-label="ミスの内訳"]') });
           await expect(disclosure.locator("dl")).toBeHidden();

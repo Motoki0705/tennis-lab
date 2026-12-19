@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from collections import Counter
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
@@ -759,6 +760,7 @@ def _assert_saved_metrics(detail: dict[str, Any], report: dict[str, Any]) -> Non
         if cell["metricId"] == "point.terminal_cause_count" and cell["side"] == "A"
     }
     assert {"net_error", "double_fault"} <= causes
+    endings = {row["cause"]: row for row in detail["pointEndings"]["causes"]}
     for snapshot in report["metric_snapshots"]:
         cell = by_id[str(snapshot["id"])]
         evidence = cell["evidence"]
@@ -795,6 +797,22 @@ def _assert_saved_metrics(detail: dict[str, Any], report: dict[str, Any]) -> Non
         confirmation = snapshot["filters"]["confirmation_evidence"]
         assert evidence["estimatedInputCount"] == len(confirmation["estimated_inputs"])
         assert "estimated_inputs" not in evidence["filters"]
+        if report["estimation_mode"] == "strict":
+            assert "estimatedInputBreakdown" not in evidence
+        else:
+            groups = evidence["estimatedInputBreakdown"]
+            assert sum(g["count"] for g in groups) == evidence["estimatedInputCount"]
+            assert all(g.keys() == {"rule", "reason", "table", "count"} for g in groups)
+            assert {(g["rule"], g["reason"], g["table"]): g["count"] for g in groups} == Counter(
+                (i["rule"], i["reason"], i["table"]) for i in confirmation["estimated_inputs"]
+            )
+        if cell["metricId"] == "point.terminal_cause_count" and cell["side"]:
+            ending = endings[snapshot["filters"]["terminal_cause"]]
+            assert ending["estimatedInputCount"][cell["side"]] == evidence["estimatedInputCount"]
+            if report["estimation_mode"] == "strict":
+                assert "estimatedInputBreakdown" not in ending
+            else:
+                assert ending["estimatedInputBreakdown"][cell["side"]] == evidence["estimatedInputBreakdown"]
         practical = confirmation["practical_estimate"]
         assert cell["value"].get("value") == practical["value"]
         assert evidence["practical"]["estimatedCount"] == practical["estimated_count"]

@@ -10,7 +10,9 @@ from sqlalchemy import Connection, select
 from src.tennis_scene.analytics.db.models import Clip, PlayerPositionSample
 from src.tennis_scene.analytics.positioning import position_coverage
 from src.tennis_scene.analytics.positioning_contract import COORDINATE_SYSTEM
-from src.tennis_scene.analytics.statistics_attribution import Row
+from src.tennis_scene.analytics.statistics import _position_population
+from src.tennis_scene.analytics.statistics_attribution import Row, group_rows
+from src.tennis_scene.analytics.statistics_inputs import StatisticsInput
 from src.tennis_web.backend.schemas import EstimationMode
 
 _POSITION_FIELDS = (
@@ -22,9 +24,10 @@ _POSITION_FIELDS = (
 
 def stored_positions(
     connection: Connection, *, owner_team_id: int, match_id: int, input_sha256: str,
+    data: StatisticsInput,
 ) -> list[Row]:
     table = PlayerPositionSample.__table__
-    return [
+    rows = [
         dict(row) for row in connection.execute(
             select(table, Clip.clip_id.label("clip_key"), Clip.fps)
             .join(Clip, Clip.id == table.c.clip_id)
@@ -36,12 +39,26 @@ def stored_positions(
             .order_by(table.c.id)
         ).mappings()
     ]
+    if data.best_estimate:
+        fields = ("player_id", "side", "outcome", "outcome_missing_reason", "zone", "zone_missing_reason")
+        for phase in group_rows(rows, "phase").values():
+            moments, _, _ = _position_population(
+                phase, data.players, best=True, inactive_contacts=data.inactive_contacts,
+            )
+            slots = {slot["id"]: slot for moment in moments for slot in moment}
+            for row in phase:
+                if row["id"] not in slots:
+                    row["zonePopulation"] = "outside_play"
+                elif any(slots[row["id"]][key] != row[key] for key in fields):
+                    row["zonePopulation"] = {to_camel(key): slots[row["id"]][key] for key in fields}
+    return rows
 
 
 def _expected_position(row: Row, names: Mapping[str, str]) -> Row:
     evidence = row["evidence_json"]
     return {
         **{to_camel(key): row[key] for key in _POSITION_FIELDS},
+        **({"zonePopulation": row["zonePopulation"]} if "zonePopulation" in row else {}),
         "displayName": names.get(row["player_id"], row["player_id"]),
         "id": str(row["id"]),
         "pointId": f"p-{row['point_id']}" if row["point_id"] is not None else f"held-clip-{row['clip_id']}",

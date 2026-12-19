@@ -9,6 +9,7 @@ import { MobileFilters } from "@/components/controls/mobile-filters";
 import { CourtSvg } from "@/components/court/court-svg";
 import { ShotMark } from "@/components/court/shot-mark";
 import { SideChip } from "@/components/match/side-chip";
+import { holdLabel } from "@/lib/contract/statistics-copy";
 import { Button } from "@/components/ui/button";
 import type { MatchSide, Point, SideId, TerminalCause } from "@/lib/contract/types";
 import { CAUSE_LABEL, ERROR_CAUSES, pointCall, ROLE_LABEL, shotResultLabel, STROKE_LABEL, WINNER_SOURCE_LABEL } from "@/lib/format";
@@ -129,6 +130,8 @@ function PointDetail({
             <span className="text-muted-foreground">・{CAUSE_LABEL[point.terminalCause]}</span>
             <span className="text-muted-foreground">・{point.rallyLength ?? "?"}球</span>
           </div>
+          {point.winnerHoldReason && <p className="mt-1 text-xs">勝敗の保留　{holdLabel(point.winnerHoldReason)}</p>}
+          {point.terminalCauseHoldReason && <p className="mt-1 text-xs">終了原因の保留　{holdLabel(point.terminalCauseHoldReason)}</p>}
         </div>
         <button onClick={onClose} aria-label="閉じる" className="grid size-11 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-muted lg:hidden">
           <X className="size-4" />

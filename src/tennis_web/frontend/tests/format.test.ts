@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { metricPresentation, reasonLabels } from "../src/lib/contract/statistics-copy";
+import copy from "../src/lib/contract/statistics-ja.json";
 import { shotResultLabel } from "../src/lib/format";
 
 test("metric copy distinguishes count from rate and supports scoped API IDs", () => {
@@ -19,6 +20,16 @@ test("combined holds and exclusions show distinct Japanese reasons without leaki
   ]);
   assert.deepEqual(reasonLabels("unrecognized_reason, constructor, ,"), ["理由の詳細を表示できません。"]);
   assert.deepEqual(reasonLabels(""), ["理由の詳細を表示できません。"]);
+});
+
+test("estimate rules and tables have Japanese explanations, including reviewed endings and positioning", () => {
+  for (const [code, label] of Object.entries({ ...copy.estimateRules, ...copy.estimateTables })) {
+    assert.match(label, /[ぁ-んァ-ン一-龯]/, code);
+  }
+  assert.match(copy.estimateRules.sequence_cause_agrees_with_review, /人の確認結果と一致/);
+  assert.match(copy.estimateRules.last_adopted_in_point_event, /終了時点/);
+  assert.match(copy.estimateRules.zone_from_valid_window_frames, /前後の有効な選手位置/);
+  assert.match(copy.estimateRules.nearest_complete_pair_interval_in_clip, /4人のペア/);
 });
 
 test("an unknown landing call is never labelled as in", () => {

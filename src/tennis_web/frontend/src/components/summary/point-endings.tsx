@@ -2,6 +2,7 @@
 
 import { Bar, BarChart, CartesianGrid, LabelList, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
+import { SharedEstimateDetails } from "@/components/metrics/evidence-details";
 import { EstimateMark, PRACTICAL_SOURCE_LABEL } from "@/components/metrics/metric-value";
 import type { MatchSide, PointEndings as PointEndingsData, PracticalSource, TerminalCause } from "@/lib/contract/types";
 import { CAUSE_LABEL } from "@/lib/format";
@@ -57,6 +58,13 @@ export function PointEndings({ sides, endings }: { sides: [MatchSide, MatchSide]
               ))}
             </tbody>
           </table>
+          {sides.map(({ id, label }) => (
+            <SharedEstimateDetails key={id} subject={label} cells={endings.causes.map((row) => ({
+              label: LOSS_LABEL[row.cause] ?? CAUSE_LABEL[row.cause],
+              estimatedInputCount: row.estimatedInputCount[id],
+              estimatedInputBreakdown: row.estimatedInputBreakdown?.[id],
+            }))} />
+          ))}
         </details>
       </div>
       <div className="rounded-2xl border bg-card p-4 sm:p-5">
