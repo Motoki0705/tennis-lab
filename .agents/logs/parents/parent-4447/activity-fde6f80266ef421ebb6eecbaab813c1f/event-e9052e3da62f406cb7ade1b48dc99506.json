@@ -1,0 +1,70 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "0ee6fe38d51f8351bbafbf7dceda4f9b64bc59869af87c4812b1bf9866eb03c3",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/4453"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "947e529875b747e5bc7364174a405917",
+          "instruction": "Execute parent.delegate",
+          "operation": "start_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/4453"
+        }
+      ],
+      "reason": "ユーザー指示（2026-12-19「サブエージェントはCodexを用いてください。Workerを用いてください。」）により、Claude サブエージェントで進めていた #4453 の残作業（予測可能性の節と記録専用PRの実行証拠の追加）を Codex ワーカーへ委任する。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "00b0583e7bea4c62be72bf259569201d",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=f60edd466db02dfc588f053c807a03a1eff721749d676b746c48e22652f6ba00; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "e9052e3da62f406cb7ade1b48dc99506",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "fde6f80266ef421ebb6eecbaab813c1f",
+      "delegation": null,
+      "issue": 4453,
+      "parent": 4447,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-19T13:00:39.809481+00:00"
+      },
+      "recorded_at": "2026-12-19T13:00:39.809501+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

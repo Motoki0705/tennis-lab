@@ -1,0 +1,72 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "3c01b344985b5089ac98b7f00cc45cd723672d4317bbcb6c7d2de89b925a1ca5",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/4447"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "a7de71dd37684e4aae461d97885f3dee",
+          "instruction": "Execute parent.review-request",
+          "operation": "review",
+          "summary": "parent.review-request",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/4447, https://github.com/Motoki0705/tennis-lab/pull/4767"
+        }
+      ],
+      "reason": "#4453 の RL 後評価（5件の LSF 実行、RL 前後の対応比較、knowledge 記録）が揃った。親が重み digest 6e966005…、A1 Greedy kind 80.39%[local path] 65.56%[local path] 63.09%、DB QA 52.98% を Drive の summary.json と照合済み。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "2eecc3abef544a3591bb94820d8ed1b3",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.review-request; artifact=operation judgement; content_sha256=d36a401ef9a9b01812c1fd5bf895e894324f9f05a624f2d81271133d3f017626; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "7c78c0ff2d3441e882883b4ae7a5fc60",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "fb3f1763b3c947d986af4ea6b5ca6fa0",
+      "delegation": null,
+      "issue": null,
+      "parent": 4447,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": "e0448acb1518498382269b99137a172f"
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-19T12:56:08.911701+00:00"
+      },
+      "recorded_at": "2026-12-19T12:56:08.911728+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {
+      "posix": 2
+    },
+    "replacements": 2,
+    "version": 2
+  }
+}
