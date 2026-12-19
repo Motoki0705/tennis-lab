@@ -878,6 +878,26 @@ def _estimate_annotations(
     return selected, outside
 
 
+def _inactive_serves(
+    events: list[Row], attempts_by_event: dict[int, Row], outside: dict[int, EstimatedInput],
+) -> dict[int, list[tuple[int, EstimatedInput]]]:
+    """Keep the intervals that removed otherwise countable deliveries from point order."""
+    omitted: dict[int, list[tuple[int, EstimatedInput]]] = {}
+    for event in events:
+        key = event["id"]
+        if key not in outside or event["point_id"] is None or event["kind"] != "shot":
+            continue
+        if not (event["in_point"] and event["adopted"] and event["statistical_eligible"]):
+            continue
+        attempt = attempts_by_event.get(key)
+        if attempt is None and event["subtype"] not in SERVE_SUBTYPES:
+            continue
+        if attempt is not None and attempt["result"] == "let":
+            continue
+        omitted.setdefault(event["point_id"], []).append((key, outside[key]))
+    return omitted
+
+
 def statistics_input(
     tables: Tables, *, input_policy: InputPolicy | None = None,
     confirmed_outcomes: frozenset[int] = frozenset(),
@@ -997,6 +1017,7 @@ def statistics_input(
     sequence_by_point = {row["point_id"]: row for row in sequence_rows if row["point_id"] is not None}
     sequence_by_clip = group_rows(sequence_rows, "clip_id") if reviewed else {}
     review_frames = {event["id"]: event["frame"] for event in tables["ball_events"]} if reviewed and best_estimate else {}
+    inactive_serves = _inactive_serves(tables["ball_events"], attempts_by_event, outside) if reviewed and outside else {}
     reviewed_ends: dict[int, int] = {}
     points = group_rows(tables["points"], "clip_id")
     groups: dict[MatchPointId | int, list[PointFacts]] = {}
@@ -1033,7 +1054,11 @@ def statistics_input(
                     projection_row = sequence_by_point[point["id"]]
                     if projection_row["id"] != binding["projection_id"]:
                         raise ValueError("Reviewed binding does not match the sequence projection")
-                    review = ReviewedPlay(gt_points[point["id"]], projection_row, review_frames)
+                    review = ReviewedPlay(
+                        gt_points[point["id"]], projection_row, review_frames,
+                        has_recorded_end=point["end_frame"] is not None,
+                        inactive_serves=tuple(inactive_serves.get(point["id"], ())),
+                    )
                     point, bounds = point_interval(point, ordered, required_frames=review.cited_frames())
                     if bounds is not None:
                         path_inputs[point["id"]] = {"bounds": bounds}

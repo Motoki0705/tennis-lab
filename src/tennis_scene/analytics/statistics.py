@@ -965,18 +965,26 @@ def _estimated_loss_player(
     last = _last_contact(point)
     if last is None or last.team != other_side(winner) or last.player is None:
         return None, ()
+    failure_inputs: tuple[EstimatedInput, ...] = ()
     if point.selected is not None:
         rule = "last_contact_hitter"
-    elif any(
-        view.reviewed_play is not None and view.cause in SHOT_FAILURES
-        and view.reviewed_play.deciding_id in (None, last.id)
-        for view in point.local
-    ):
-        rule = "last_losing_side_contact_hitter"
     else:
-        return None, ()
+        cause = only_known(view.cause for view in point.local)
+        if not any(
+            view.reviewed_play is not None and view.reviewed_play.deciding_id in (None, last.id)
+            for view in point.local
+        ):
+            return None, ()
+        if cause == "other":
+            # Other endings include partner infractions. Require a failed shot.
+            if last.immediate != "other":
+                return None, ()
+            failure_inputs = last.immediate_estimates
+        elif cause not in SHOT_ERRORS:
+            return None, ()
+        rule = "last_losing_side_contact_hitter"
     return last.player, (
-        *last.estimates, *last.attribution_inputs("team"), *last.attribution_inputs("player"),
+        *last.estimates, *last.attribution_inputs("team"), *last.attribution_inputs("player"), *failure_inputs,
         *(item for view in point.local for item in view.play_inputs.get("terminal_cause", ())),
         EstimatedInput("ball_events", last.id, "loss_player", "loss_player_unresolved", rule, last.player),
     )

@@ -239,14 +239,16 @@ def test_second_serve_needs_a_fault_even_with_an_intervening_contact(
     point = fixture.tables["points"][0]
     second = fixture.event(point, 50, "serve_overhead", -1)
     fixture.attempt(point, second, 2, "in").update(serve_number=None, source_kind="match_sequence")
-    first, reply, final = _read(fixture).shots
-    assert final.attempt and final.attempt["serve_number"] == number
+    decision = fixture.event(point, 62, "volley_forehand", 1)
+    label["deciding_contact_event_id"] = decision["id"]
+    first, reply, delivery, _ = _read(fixture).shots
+    assert delivery.attempt and delivery.attempt["serve_number"] == number
     assert reply.role is None
     if number is not None:
         assert first.immediate == "fault"
-        assert {item.rule for item in final.number_estimates} == {"clip_serve_order", "out_call_followed_by_serve"}
+        assert {item.rule for item in delivery.number_estimates} == {"clip_serve_order", "out_call_followed_by_serve"}
     else:
-        assert first.immediate is None and not final.number_estimates
+        assert first.immediate is None and not delivery.number_estimates
 
 
 def test_double_fault_label_blocks_conflicting_serve_and_all_later_roles() -> None:
@@ -369,6 +371,7 @@ def test_a_held_later_serve_still_blocks_an_in_call_and_a_return() -> None:
 
 def test_a_reviewed_other_failure_uses_the_matching_bounce_and_losing_hitter() -> None:
     fixture = _review(source="human_reviewed", cause="other", projected=None)
+    fixture.tables["point_outcome_gt_labels"][0]["cause_detail"] = "failed_to_clear_no_net"
     fixture.tables["shot_geometry_features"][-1].update(
         landing_source_kind=None, landing_result=None, landing_missing_reason="self_court_bounce",
     )
@@ -381,4 +384,166 @@ def test_a_reviewed_other_failure_uses_the_matching_bounce_and_losing_hitter() -
         cell for cell in cells if cell.record.metric_id == "point.terminal_cause_count"
         and cell.record.subject_id == "B1" and cell.record.filters["terminal_cause"] == "other"
     ]
-    assert loss.record.value == 1 and "last_losing_side_contact_hitter" in _rules(loss)
+    assert loss.record.value == 1
+    assert {"last_losing_side_contact_hitter", "own_court_bounce_failure"} <= _rules(loss)
+
+
+def _human_serve(*, cause: str = "unknown") -> MatchFixture:
+    fixture = _review(source="human_corrected", cause=cause, projected=None)
+    [label] = fixture.tables["point_outcome_gt_labels"]
+    label["deciding_contact_event_id"] = None
+    fixture.gt_attempt(label, fixture.tables["ball_events"][0], 1, "in", result_basis="human_review_correction")
+    return fixture
+
+
+def test_reviewed_ace_without_deciding_id_cannot_acquire_a_return_across_a_gap() -> None:
+    fixture = _human_serve(cause="unreturned")
+    fixture.tables["point_outcome_gt_labels"][0]["cause_detail"] = "serve_ace"
+    fixture.tables["shot_geometry_features"][1]["landing_result"] = "in"
+    facts = _read(fixture)
+    serve, reply = facts.shots
+    assert facts.ace is True and serve.immediate == "in"
+    assert reply.role is None and reply.immediate is None
+    assert facts.return_in_play is None and facts.rally_contact_ids is None
+    assert facts.rally_completed_ids is None and facts.unreturned_shot_id is None
+
+
+@pytest.mark.parametrize("line", ["in", "out_long"])
+def test_unresolved_serve_after_reviewed_decision_gets_no_number_or_result(line: str) -> None:
+    fixture = _review(source="human_corrected", projected=None)
+    [point] = fixture.tables["points"]
+    fixture.tables["serve_attempts"][0]["result"] = "fault"
+    late = fixture.event(point, 50, "serve_overhead", -1)
+    fixture.attempt(point, late, 2, "unknown").update(source_kind="match_sequence", serve_number=None)
+    fixture.geometry(late, landing_source_kind="observed", landing_result=line, landing_missing_reason=None,
+                     quality_json={"landing_region": "service_box"})
+    data = statistics_input(fixture.tables, input_policy=BEST)
+    final = data.local_points[1].shots[-1]
+    assert final.immediate is None and not final.immediate_estimates
+    assert final.attempt and final.attempt["serve_number"] is None and not final.number_estimates
+    assert data.points[0].serve_attempt_id is None
+
+
+@pytest.mark.parametrize("annotated", [True, False])
+def test_later_let_blocks_an_in_call_without_consuming_a_serve_number(annotated: bool) -> None:
+    fixture = _review()
+    [point] = fixture.tables["points"]
+    let = fixture.event(point, 24, "serve_overhead", -1)
+    if annotated:
+        fixture.event(point, 27, "service_let", kind="net")
+    else:
+        fixture.attempt(point, let, 2, "let")["source_kind"] = "match_sequence"
+    data = statistics_input(fixture.tables, input_policy=BEST)
+    facts = data.local_points[1]
+    assert facts.shots[1].excluded == "service_let"
+    assert facts.shots[0].immediate is None and facts.shots[-1].role is None
+    assert data.points[0].serve_attempt_id is None and facts.rally_contact_ids is None
+
+    fixture.tables["shot_geometry_features"][0]["landing_result"] = "out_long"
+    replay = fixture.event(point, 36, "serve_overhead", -1)
+    fixture.attempt(point, replay, 2, "in").update(source_kind="match_sequence", serve_number=None)
+    assert _read(fixture).attempts[-1]["serve_number"] == 2
+
+
+@pytest.mark.parametrize(("detail", "missing"), [
+    ("partner_net_touch", "tracking_gap"),
+    ("partner_net_touch", "self_court_bounce"),
+    ("failed_to_clear_no_net", "tracking_gap"),
+])
+def test_other_without_shot_failure_cannot_charge_the_last_hitter(detail: str, missing: str) -> None:
+    fixture = _review(source="human_corrected", cause="other", projected=None)
+    [label] = fixture.tables["point_outcome_gt_labels"]
+    label.update(deciding_contact_event_id=None, cause_detail=detail)
+    fixture.tables["shot_geometry_features"][-1].update(
+        landing_source_kind=None, landing_result=None, landing_missing_reason=missing,
+    )
+    data, cells = aggregate_statistics(fixture.tables, input_policy=BEST, generation="other")
+    assert data.local_points[1].cause == "other" and data.points[0].shots[-1].player == "B1"
+    losses = {
+        cell.record.subject_id: cell for cell in cells if cell.record.metric_id == "point.terminal_cause_count"
+        and cell.record.filters["terminal_cause"] == "other"
+    }
+    assert losses["B"].record.numerator == 1
+    assert losses["B1"].unknown_by_reason == {"loss_player_unresolved": 1}
+    assert losses["B1"].record.denominator == 0 and "last_losing_side_contact_hitter" not in _rules(losses["B1"])
+
+
+@pytest.mark.parametrize("end", [None, 69])
+def test_ace_denominator_requires_a_recorded_end_even_when_bounds_can_be_estimated(end: int | None) -> None:
+    fixture = _human_serve()
+    fixture.tables["points"][0]["end_frame"] = end
+    fixture.tables["clips"][0]["metadata_json"]["unlabelable_intervals"] = []
+    for policy in (STRICT, BEST):
+        data, cells = aggregate_statistics(fixture.tables, input_policy=policy, generation=policy.estimation_mode)
+        facts = data.local_points[1]
+        assert facts.ace is False and facts.row["end_frame"] == (69 if policy.best_estimate else end)
+        [rate] = [c.record for c in cells if c.record.metric_id == "serve.ace_rate" and c.record.subject_id == "A"]
+        assert rate.denominator == (0 if end is None else 1)
+        route = "receiver_contact_rules_out_ace" if end is None else "reviewed_legal_serve_and_covered_point"
+        assert route in rate.filters["confirmation_evidence"]["by_route"]
+
+
+def test_estimated_return_and_rally_keep_the_gt_that_supplied_the_legal_serve() -> None:
+    fixture = _human_serve()
+    data, cells = aggregate_statistics(fixture.tables, input_policy=BEST, generation="legal")
+    facts = data.local_points[1]
+    assert facts.cause is None and facts.shots[-1].role == "return"
+    assert facts.rally_contact_ids == (1, 2)
+    label = fixture.tables["point_outcome_gt_labels"][0]
+    assert facts.rally_start_gt and facts.rally_start_gt.label_id == label["id"]
+    counts = [
+        cell for cell in cells if cell.record.metric_id == "rally.contact_count" or (
+            cell.record.subject_id == "B" and (cell.record.metric_id == "shot.count" or (
+                cell.record.metric_id == "shot.type_share"
+                and cell.record.filters["shot_subtype"] == "groundstroke_forehand"
+            ))
+        )
+    ]
+    assert len(counts) == 3
+    for cell in counts:
+        assert cell.record.source_ids["denominator_support_outcome_gt_label_ids"] == [label["id"]]
+        proof = cell.record.filters["confirmation_evidence"]
+        assert proof["outcome_gt_labels"] == [
+            {"label_id": label["id"], "source_kind": "human_corrected", "confidence": "high"}
+        ]
+        assert "point_contact_order" in _rules(cell)
+
+
+def test_estimated_legal_delivery_follows_diagonal_receiver_into_player_rates() -> None:
+    fixture = _review()
+    fixture.tables["shot_attributions"][0].update(player_identity_map_id=1, team_pair_assignment_id=1)
+    fixture.tables["serve_attempts"][0]["result"] = "fault"
+    point = fixture.tables["points"][0]
+    second = fixture.event(point, 36, "serve_overhead", -1)
+    fixture.attribute_to(second, "A")
+    fixture.attempt(point, second, 2, "unknown")["source_kind"] = "match_sequence"
+    fixture.geometry(second, landing_source_kind="observed", landing_result="in", landing_missing_reason=None,
+                     quality_json={"landing_region": "service_box"})
+    for row, xy in zip(fixture.tables["player_identity_maps"], ((-3, -11), (4, -5), (-2, 8), (1, 10)), strict=True):
+        row["evidence_json"]["serve_root_xy_m"] = {"36": xy}
+    data, cells = aggregate_statistics(fixture.tables, input_policy=BEST, generation="receiver")
+    assert data.local_points[1].receiver_player == "B2"
+    rates = {c.record.subject_id: c for c in cells if c.record.metric_id == "return.point_win_rate"}
+    assert rates["B2"].record.denominator == 1 and rates["B1"].record.excluded_by_reason == {"other_player": 1}
+    for player in ("B1", "B2"):
+        assert {"diagonal_to_server", "service_box_geometry"} <= _rules(rates[player])
+    assert "service_box_geometry" not in _rules(rates["B"])
+
+
+def test_renumbering_includes_only_the_inactive_interval_of_the_earlier_serve() -> None:
+    fixture = _review()
+    [point] = fixture.tables["points"]
+    fixture.tables["clips"][0]["metadata_json"]["inactive_ball_intervals"] = [[17, 20], [22, 24], [55, 58]]
+    fixture.event(point, 23, "bounce", kind="bounce")
+    second = fixture.event(point, 36, "serve_overhead", -1)
+    fixture.attribute_to(second, "A")
+    fixture.attempt(point, second, 2, "in").update(source_kind="match_sequence", serve_number=None)
+    fixture.event(point, 56, "serve_overhead", -1)
+    data, cells = aggregate_statistics(fixture.tables, input_policy=BEST, generation="renumber")
+    assert data.points[0].attempts[0]["serve_number"] == 1
+    [first] = [c for c in cells if c.record.metric_id == "serve.first_in_rate" and c.record.subject_id == "A"]
+    proof = first.record.filters["confirmation_evidence"]["estimated_inputs"]
+    assert "clip_serve_order" in _rules(first)
+    assert [(i["field"], i["value"]) for i in proof if i["reason"] == "no_active_ball"] == [
+        ("inactive_ball_intervals/0", [17, 20])
+    ]

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
+from itertools import pairwise
 
 from src.tennis_scene.analytics.geometry import (
     analysis_xyz,
@@ -34,6 +35,7 @@ from src.tennis_scene.analytics.statistics_outcomes import (
     ShotFacts,
     opposite_sides,
 )
+from src.tennis_scene.analytics.statistics_serves import legal_serve_gt_ref
 
 
 def _reply_call(shot: ShotFacts) -> EstimatedInput:
@@ -169,7 +171,8 @@ def _number_serve(shot: ShotFacts, serves: list[ShotFacts], point: PointFacts) -
             (*contact_estimates(previous.event), *previous.immediate_estimates)
             if review is not None and previous is not None else ()
         )
-        shot = replace(shot, attempt=attempt, number_estimates=(number, *prior))
+        omitted = review.numbering_support(shot) if review is not None else ()
+        shot = replace(shot, attempt=attempt, number_estimates=(number, *prior, *omitted))
     return shot
 
 
@@ -179,6 +182,8 @@ def _serve(
     later_serve: ShotFacts | None,
 ) -> ShotFacts:
     review = point.reviewed_play
+    if review is not None and review.after_decision(shot):
+        return shot
     shot = _number_serve(shot, serves, point)
     attempt = shot.attempt
     if shot.immediate is not None and (review is None or shot.id not in geometry.excluded_bounces):
@@ -270,6 +275,7 @@ def _role(shot: ShotFacts, previous: ShotFacts | None, point: PointFacts) -> Sho
             if previous.immediate != "in":
                 return shot
             support = (*support, *previous.immediate_estimates)
+            shot = replace(shot, role_outcome_gt=legal_serve_gt_ref(previous.attempt))
     return replace(shot, role=role, role_estimates=(*support, EstimatedInput(
         "ball_events", shot.id, "role", "shot_role_unknown", "point_contact_order", role,
     )))
@@ -359,12 +365,19 @@ def estimate_play(
     if not active:
         return point
     review = point.reviewed_play
+    if review is not None and review.serve_ace and any(shot.role != "serve" for shot in active):
+        # A reviewed ace ends at the serve even when no deciding ID was recorded.
+        # Keep the contradictory observations for audit without extending play.
+        return point
     deciding_active = review is None or review.deciding_id is None or any(
         shot.id == review.deciding_id for shot in active
     )
     shots: list[ShotFacts] = []
     serves: list[ShotFacts] = []
     ordered = [shot for shot in point.shots if shot.excluded is None] if review is not None else active
+    # A let consumes no number, but proves an earlier delivery did not start play.
+    deliveries = (s for s in point.shots if s.role == "serve" and s.excluded in (None, "service_let"))
+    later_serves = {first.id: second for first, second in pairwise(deliveries)}
     for index, shot in enumerate(ordered):
         # An unresolved serve still prevents a preceding delivery from being in.
         # It cannot establish a subsequent second attempt or a return.
@@ -375,8 +388,7 @@ def estimate_play(
             continue
         following = ordered[index + 1] if index + 1 < len(ordered) else None
         if shot.role == "serve":
-            later = next((other for other in ordered[index + 1:] if other.role == "serve"), None)
-            shot = _serve(shot, following, serves, geometry, point, events, profiles, later)
+            shot = _serve(shot, following, serves, geometry, point, events, profiles, later_serves.get(shot.id))
             serves.append(shot)
         else:
             shot = _nonserve(shot, shots[-1] if shots else None, following, geometry, point, deciding_active)
@@ -450,7 +462,7 @@ def estimate_play(
             "points", point.id, "rally_contact_ids", "rally_boundaries_or_contacts_unknown",
             "count_annotated_contacts", list(ids),
         ))
-        point = replace(point, rally_contact_ids=ids)
+        point = replace(point, rally_contact_ids=ids, rally_start_gt=legal_serve_gt_ref(opening.attempt))
     return point
 
 
@@ -467,6 +479,7 @@ def finish_rally(point: PointFacts) -> PointFacts:
         review = point.reviewed_play
         if (
             opening.immediate != "in" or review.deciding_id not in (None, last.id)
+            or (review.serve_ace and len(ids) > 1)
             or review.gt.label["terminal_cause"] == "double_fault"
         ):
             return point

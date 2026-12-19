@@ -370,16 +370,20 @@ successful sequence binding can use the following estimates.
 - Fill missing bounds at the first and last eligible, adopted in-point events.
   Leave them open if the interval would omit the label's deciding contact,
   terminal event or terminal frame. Keep excluded shots after the end in the
-  contact audit without creating another point.
+  contact audit without creating another point. An estimated end cannot
+  establish full contact coverage for the ace-rate denominator.
 - Number serves in contact order, skipping lets. A first attempt needs more
   than half a second of lead-in. A second needs a preceding fault. Respect
   any GT number. Use the service-box call or the first adopted bounce after
-  an excluded one. A later serve or a double-fault label rules out an in call.
+  an excluded one. A later serve (including a let) or a double-fault label
+  rules out an in call. Do not estimate a serve after the deciding contact.
+  A number inferred after omitting an inactive serve cites its interval.
   Preserve a human `unknown` and reject results contrary to any GT attempt.
   A known result must agree before using the adopted bounce for course.
-- Use contact order for roles through the deciding contact. A return requires
-  an in serve. A following contact supports continuation. A net stop, own-court
-  bounce or opponent-half call can establish a result consistent with the
+- Use contact order for roles through the deciding contact. A serve ace
+  precludes an estimated reply even without a deciding contact ID.
+  A return requires an in serve. A following contact supports continuation.
+  A net stop, own-court bounce or opponent-half call can establish a result consistent with the
   ending. An inactive deciding contact or undetermined label blocks these
   shot decisions. For an unadmitted ending the final result requires agreement
   between S4, the original label and the confirmed sequence cause.
@@ -387,10 +391,13 @@ successful sequence binding can use the following estimates.
   review it must also agree with the review. Apply this after checking admitted
   labels and retain all binding conflicts. Credit the last legal contact only
   to the winning team. A missing individual loss on an error requires the
-  final eligible hitter to belong to the losing team.
+  final eligible hitter to belong to the losing team. An `other` ending
+  also requires evidence of a failed shot by that player.
 - Start the rally at the last legal serve and use resolved outcomes for
-  returns and completed shots. The annotated path's ace, double-fault and
-  ending estimates do not run here.
+  returns and completed shots. Estimated return roles and rally counts cite
+  the GT that supplied the legal serve. Receiver assignments that depend on
+  an estimated in call carry its evidence. The annotated path's ace,
+  double-fault and ending estimates do not run here.
 
 Both readings compare sequence fault causes in the [stored GT vocabulary](outcome_gt/vocabulary.py).
 The serve overlay preserves the original observation for inspection.

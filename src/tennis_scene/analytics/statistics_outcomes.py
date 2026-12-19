@@ -633,6 +633,8 @@ def _service_routes(
     ace: bool | None,
     return_result: bool | None,
     return_evidence: tuple[int, ...],
+    *,
+    has_recorded_end: bool,
 ) -> tuple[ConfirmationRoute | None, ConfirmationRoute | None]:
     if cause_route == ConfirmationRoute.RULE_TERMINAL:
         # One two-sided classification of the point ending decides both.
@@ -665,7 +667,7 @@ def _service_routes(
     )
     if ace is None:
         return None, return_route
-    if (ace or returned is not None) and _covered_service_point(
+    if has_recorded_end and (ace or returned is not None) and _covered_service_point(
         point, clip, events, legal_shot
     ):
         return ConfirmationRoute.COVERED_SERVICE_POINT, return_route
@@ -909,6 +911,7 @@ def bind_point(
         ace,
         return_result,
         return_evidence,
+        has_recorded_end=reviewed_play is None or reviewed_play.has_recorded_end,
     )
     gt_ace = (
         outcome_gt.ace

@@ -25,6 +25,13 @@ class ReviewedPlay:
     gt: PointOutcomeGt
     sequence: Row
     frames: dict[int, int]
+    has_recorded_end: bool
+    inactive_serves: tuple[tuple[int, EstimatedInput], ...]
+
+    @property
+    def serve_ace(self) -> bool:
+        label = self.gt.label
+        return bool(label["terminal_cause"] == "unreturned" and label["cause_detail"] == "serve_ace")
 
     @property
     def deciding_id(self) -> int | None:
@@ -69,6 +76,12 @@ class ReviewedPlay:
             for row in self.gt.attempts if row["ball_event_id"] == shot.id
         )
 
+    def numbering_support(self, shot: ShotFacts) -> Iterable[EstimatedInput]:
+        """Only an omitted earlier delivery can affect this ordinal."""
+        for event_id, interval in self.inactive_serves:
+            if (self.frames[event_id], event_id) < (shot.event["frame"], shot.id):
+                yield interval
+
     def allows_serve(self, shot: ShotFacts, result: str, later_serve: bool) -> bool:
         if result == "in" and (later_serve or self.gt.label["terminal_cause"] == "double_fault"):
             return False
@@ -94,6 +107,8 @@ class ReviewedPlay:
         if not deciding_active or cause in ("unknown", "double_fault") or label.get("undetermined_reason"):
             return False
         if last:
+            if cause == "other" and label["cause_detail"] not in (None, "failed_to_clear_no_net"):
+                return False
             expected = "legal" if cause == "unreturned" else cause
             return self.deciding_id in (None, shot.id) and result == expected
         return self.deciding_id != shot.id and not self.after_decision(shot) and result == "legal"
