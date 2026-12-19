@@ -20,17 +20,18 @@ from board.session_schema import TABLES
 from board.storage import Store as BoardStore
 from board.storage import directory as board_directory
 from board.storage import session_schema
-from dispatcher.schedule import Schedule
-from dispatcher.supervisor import managed
-from lib.ops_review.progression import read_controller_state
 from lib.state_files import (
     open_state_directory,
     read_state_lock,
     read_state_text,
-    state_root,
 )
-from parent.session_records import LegacySessionError, prepare_legacy_sessions
-from parent.state import Store, state_directory
+from registry.session_records import (
+    LegacySessionError,
+    UnfinishedJob,
+    prepare_legacy_sessions,
+    require_finished_jobs,
+)
+from registry.state import Store, state_directory
 
 
 class StateIncompatible(ValueError):
@@ -106,24 +107,9 @@ def _registry_snapshot(directory: Path) -> Iterator[Store]:
 
 def _registry(directory: Path) -> None:
     with _registry_snapshot(directory) as store:
-        for row in store.parents.values():
-            managed(row)
-
-
-def _progressions(directory: Path) -> None:
-    for path in sorted((directory / "progressions").glob("*/state.json")):
-        try:
-            read_controller_state(path)
-        except (
-            OSError,
-            ValueError,
-            KeyError,
-            TypeError,
-            AttributeError,
-            OverflowError,
-            RecursionError,
-        ) as exc:
-            raise ValueError(f"{path.parent.name}/state.json: {exc}") from exc
+        # Force validation of every v2 shard, including inactive records.
+        for key in store.parents:
+            require_finished_jobs(store.parents[key])
 
 
 def _signature(path: Path) -> tuple[int, int, int, int, int] | None:
@@ -258,8 +244,6 @@ def _migration_status(store: BoardStore) -> SessionMigration:
 
 
 def _migrate_sessions(registry: Store, board: BoardStore) -> dict[str, int] | None:
-    for row in registry.parents.values():
-        managed(row)
     session_counts, finalize = prepare_legacy_sessions(registry)
 
     def save_receipt(
@@ -378,17 +362,16 @@ def check_for_activation(
 ) -> tuple[list[str], bool, dict[str, int] | None]:
     """Return checked paths and whether the board snapshot needed migration."""
     parent = state_directory()
-    root = state_root()
     checks: dict[str, Callable[[], object]] = {
         REGISTRY_STATE: lambda: _registry(parent),
-        "parent-sessions/progressions": lambda: _progressions(parent),
-        "dispatcher/schedule.json": Schedule(root / "dispatcher").read_optional,
         BOARD_STATE: session_migration_dry_run if session_migration else _check_board,
     }
     checked = {}
     for name, verify in checks.items():
         try:
             checked[name] = verify()
+        except UnfinishedJob as exc:
+            raise StateIncompatible(f"{name}: {exc}") from None
         except (
             BoardError,
             OSError,
@@ -401,7 +384,7 @@ def check_for_activation(
         ) as exc:
             if session_migration and name == REGISTRY_STATE:
                 raise StateIncompatible(
-                    f"{name}: invalid parent-session record ({type(exc).__name__})"
+                    f"{name}: invalid assignment record ({type(exc).__name__})"
                 ) from None
             raise StateIncompatible(f"{name}: {exc}") from exc
     status = checked[BOARD_STATE]

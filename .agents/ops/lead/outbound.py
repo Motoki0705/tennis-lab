@@ -3,8 +3,8 @@
 import re
 import unicodedata
 
-from worker_logs.journal import require
-from worker_logs.safety import decoded
+from lib.public_text import decoded
+from lib.publication import require
 
 _CREDENTIAL = re.compile(
     r"""(?:password|passwd|token|secret|api[_-]?key|access[_-]?key|private[_-]?key)["']?\s*[:=]"""

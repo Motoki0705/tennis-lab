@@ -37,18 +37,18 @@ OLD_HOOK = '"$CLAUDE_PROJECT_DIR/.venv/bin/python" "$CLAUDE_PROJECT_DIR/.agents/
 @pytest.mark.parametrize(
     ("argv", "main"),
     [
-        (["python", "-m", "parent", "status"], ("module", "parent")),
+        (["python", "-m", "lead", "status"], ("module", "lead")),
         (
             ["python", "-P", "-B", "-m", "lib.agent_runtime"],
             ("module", "lib.agent_runtime"),
         ),
-        (["python", "-Bm", "parent"], ("module", "parent")),
-        (["python", "-mparent"], ("module", "parent")),
+        (["python", "-Bm", "lead"], ("module", "lead")),
+        (["python", "-mlead"], ("module", "lead")),
         (["python", "-X", "dev", "-W", "error", "-m", "board"], ("module", "board")),
         (["python", "-u", "job.py", "-m", "x"], ("script", "job.py")),
         (["python", "--", "-job.py"], ("script", "-job.py")),
-        (["python", "-c", "import parent"], None),
-        (["python", "-Ic", "import parent"], None),
+        (["python", "-c", "import lead"], None),
+        (["python", "-Ic", "import lead"], None),
         (["python"], None),
         (["python", "-"], None),
     ],
@@ -128,10 +128,16 @@ def test_started_fails_at_once_when_the_command_ends_before_it_runs(
     tmp_path: Path,
 ) -> None:
     # As a multi-call binary that refuses the name it was started under.
-    refusing = [sys.executable, "-c", "import sys; sys.stderr.write('refused'); sys.exit(3)"]
+    refusing = [
+        sys.executable,
+        "-c",
+        "import sys; sys.stderr.write('refused'); sys.exit(3)",
+    ]
     began = time.monotonic()
     with (
-        pytest.raises(pytest.fail.Exception, match="ended with 3 before it ran: refused"),
+        pytest.raises(
+            pytest.fail.Exception, match="ended with 3 before it ran: refused"
+        ),
         started(refusing, cwd=tmp_path, env=dict(os.environ), name="claude"),
     ):
         pass
@@ -151,9 +157,9 @@ def test_old_entries_are_listed_and_tl_launches_are_not(tmp_path: Path) -> None:
     old = tmp_path / "old-worktree/.agents/ops"
     generation = tmp_path / "runtime/generations/000001-0123456789ab/.agents/ops"
     for tree in (old, generation):
-        (tree / "parent").mkdir(parents=True)
-        (tree / "parent/__init__.py").write_text("")
-        (tree / "parent/sleeper.py").write_text(SLEEP)
+        (tree / "lead").mkdir(parents=True)
+        (tree / "lead/__init__.py").write_text("")
+        (tree / "lead/sleeper.py").write_text(SLEEP)
         (tree / "lib").mkdir()
         (tree / "lib/old_job.py").write_text(SLEEP)
         (tree / "lib/d_capacity.py").write_text(SLEEP)
@@ -161,15 +167,15 @@ def test_old_entries_are_listed_and_tl_launches_are_not(tmp_path: Path) -> None:
     env = _clean_env()
     python = sys.executable
     with (
-        # The old parent CLI: a module of an ops package on PYTHONPATH.
+        # The old Python entry: a module of an ops package on PYTHONPATH.
         started(
-            [python, "-m", "parent.sleeper"],
+            [python, "-m", "lead.sleeper"],
             cwd=tmp_path,
             env={**env, "PYTHONPATH": str(old)},
         ) as module,
         # An old relative launch from the checkout (PYTHONPATH=.agents/ops).
         started(
-            [python, "-m", "parent.sleeper"],
+            [python, "-m", "lead.sleeper"],
             cwd=old.parents[1],
             env={**env, "PYTHONPATH": ".agents/ops"},
         ) as relative,
@@ -177,13 +183,13 @@ def test_old_entries_are_listed_and_tl_launches_are_not(tmp_path: Path) -> None:
         started([python, str(old / "lib/old_job.py")], cwd=tmp_path, env=env) as script,
         # Not legacy: tl set TL_RUNTIME_ROOT, ...
         started(
-            [python, "-m", "parent.sleeper"],
+            [python, "-m", "lead.sleeper"],
             cwd=tmp_path,
             env={**env, "PYTHONPATH": str(old), "TL_RUNTIME_ROOT": str(old.parents[1])},
         ) as launched,
         # ... frozen generation code, ...
         started(
-            [python, "-m", "parent.sleeper"],
+            [python, "-m", "lead.sleeper"],
             cwd=tmp_path,
             env={**env, "PYTHONPATH": str(generation)},
         ) as frozen,
@@ -204,7 +210,7 @@ def test_old_entries_are_listed_and_tl_launches_are_not(tmp_path: Path) -> None:
         rows = {
             row["pid"]: row
             for row in legacy.legacy_processes(
-                found, tmp_path / "runtime/generations", {"parent", "lib"}
+                found, tmp_path / "runtime/generations", {"lead", "lib"}
             )
         }
         assert rows[module.pid]["ops_trees"] == [str(old)]
@@ -549,12 +555,12 @@ def test_cli_reports_legacy_and_exits_nonzero(tmp_path: Path) -> None:
     repo.mkdir()
     _git("-C", repo, "init", "-q")
     old = tmp_path / "old/.agents/ops"
-    (old / "parent").mkdir(parents=True)
-    (old / "parent/__init__.py").write_text("")
-    (old / "parent/sleeper.py").write_text(SLEEP)
+    (old / "lead").mkdir(parents=True)
+    (old / "lead/__init__.py").write_text("")
+    (old / "lead/sleeper.py").write_text(SLEEP)
     env = _clean_env()
     with started(
-        [sys.executable, "-m", "parent.sleeper"],
+        [sys.executable, "-m", "lead.sleeper"],
         cwd=tmp_path,
         env={**env, "PYTHONPATH": str(old)},
     ) as process:

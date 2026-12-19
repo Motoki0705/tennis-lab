@@ -14,6 +14,7 @@ CONVERSATION_ENV = "ANTIGRAVITY_CONVERSATION_ID"
 TRAJECTORY_ENV = "ANTIGRAVITY_TRAJECTORY_ID"
 ADDRESS_ENV = "ANTIGRAVITY_LS_ADDRESS"
 TOKEN_ENV = "ANTIGRAVITY_CSRF_TOKEN"
+# Inherited by active TUI processes and their installed hooks.
 AGY_LAUNCH_ENV = "TENNIS_LAB_AGY_PARENT"
 _UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 _VALUE_OPTIONS = {
@@ -64,7 +65,7 @@ def interactive_options(args: Sequence[str]) -> Iterator[tuple[str, str | None]]
     for arg in values:
         name, equals, value = arg.removeprefix("-").removeprefix("-").partition("=")
         if not arg.startswith("-") or name in _NONINTERACTIVE_OPTIONS:
-            raise AgyExcluded("agy parent operations require the interactive TUI")
+            raise AgyExcluded("agy lead operations require the interactive TUI")
         if name in _VALUE_OPTIONS:
             parameter = value if equals else next(values, None)
             if not parameter:
@@ -120,7 +121,7 @@ class AgyTui:
             or fields[2] != fields[5]  # Not the foreground process group.
         ):
             raise AgyVerificationError(
-                "agy parent operations require the foreground host TUI"
+                "agy lead operations require the foreground host TUI"
             )
         return cls(pid, fields[19])
 
@@ -191,7 +192,7 @@ def caller_tui() -> AgyTui:
             "(terminal sandbox or detached setsid/& shell?)"
         )
     if len(engines) != 1:
-        raise AgyExcluded("nested agy parent operations are unsupported")
+        raise AgyExcluded("nested agy lead operations are unsupported")
     return AgyTui.inspect(engines[0][1])
 
 
@@ -267,7 +268,7 @@ def _require_root(env: Mapping[str, str], tui: AgyTui, conversation: str) -> Non
     finally:
         connection.close()
     if root != conversation or metadata.get("parentConversationId"):
-        raise AgyExcluded("agy parent operations require a root conversation")
+        raise AgyExcluded("agy lead operations require a root conversation")
     if observed_trajectory != trajectory:
         raise AgyVerificationError("agy trajectory differs from the caller")
 

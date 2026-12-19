@@ -24,8 +24,8 @@ import pytest
 
 from tests.e2e.agents_ops.test_agent_runtime import Harness
 from tests.e2e.agents_ops.test_cleanup import Lab
-from tests.e2e.agents_ops.test_parent_session import ParentEnv, run_git
-from tests.e2e.agents_ops.test_parent_session import parent_env as parent_env
+from tests.support.agents_ops.lead_env import LeadEnv, run_git
+from tests.support.agents_ops.lead_env import lead_env as lead_env
 from tests.support.agents_ops.native_registry import place_registry
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -187,13 +187,15 @@ def test_all_entry_sources_are_resolvable_by_launcher(
 ) -> None:
     monkeypatch.syspath_prepend(str(ROOT / ".agents/ops"))
     entries = importlib.import_module("runtime.entries")
-    assert len(archived.entries) == 39
+    assert "lead" in archived.entries
+    assert not any(
+        key.startswith(("parent", "dispatcher", "merge-gate", "worker-status"))
+        for key in archived.entries
+    )
     for entry, row in archived.entries.items():
         source = entries.runnable_source(archived.root, row["module"])
         assert source.is_file(), (entry, source)
         assert source.is_relative_to(archived.root), (entry, source)
-        if entry == "review-evaluation":
-            assert source == archived.root / ".agents/ops/review/evaluation/__main__.py"
 
 
 @pytest.mark.parametrize("has_guard", [True, False], ids=["inherited", "legacy"])
@@ -210,7 +212,7 @@ def test_generation_child_passes_guard_and_another_fd(
 from pathlib import Path
 
 flag, generation, entry, ready = sys.argv[1:]
-assert flag == '--generation' and entry == 'parent'
+assert flag == '--generation' and entry == 'lead'
 directory = Path(os.environ['TL_RUNTIME_HOME']) / 'generations' / generation
 fd = os.environ.get('TL_RUNTIME_GENERATION_FD')
 if fd is not None:
@@ -223,7 +225,7 @@ os.write(int(ready), f'{generation} {fd}'.encode())
 import sys
 from runtime.context import child_command
 ready = int(sys.argv[1])
-launch = child_command('parent', str(ready))
+launch = child_command('lead', str(ready))
 with launch.popen(env={'TEST_ONLY': '1'}, pass_fds=(ready,), start_new_session=True) as child:
     raise SystemExit(child.wait(timeout=5))
 """
@@ -281,15 +283,9 @@ with open({str(commands)!r}, 'a') as stream:
     env["PATH"] = str(systemd.parent) + os.pathsep + env["PATH"]
     source = """
 from pathlib import Path
-from lib.ops_review.controller_service import launch
-from parent.local_jobs import start_job
-from parent.state import Store
-from parent.worker_monitor import start
+from lib.local_jobs import start_job
 
-root = Path.cwd()
-store = Store(root / 'registry')
-launch(store.directory / 'progressions/run/state.json', root)
-start(store, 'o/r', 1, 2, 'primary', 'a' * 32)
+root=Path.cwd()
 start_job(name='probe', positional=['true'], root=root / 'local-jobs')
 """
     fd = os.open(candidate.root, os.O_RDONLY | os.O_DIRECTORY)
@@ -316,7 +312,7 @@ start_job(name='probe', positional=['true'], root=root / 'local-jobs')
             candidate.generation,
             entry,
         ]
-        for entry in ("merge-gate", "parent-worker-monitor", "parent-local-jobs")
+        for entry in ("local-jobs",)
     ]
 
 
@@ -325,7 +321,7 @@ def test_all_entries_help_from_git_archive(tmp_path: Path, archived: Archive) ->
     launcher_cwd = tmp_path / "caller"
     launcher_cwd.mkdir()
     # Python -P plus the launcher's PYTHONPATH must win over the invoking cwd.
-    (launcher_cwd / "parent.py").write_text("raise RuntimeError('cwd leaked')")
+    (launcher_cwd / "lead.py").write_text("raise RuntimeError('cwd leaked')")
     repo = tmp_path / "repo"
     repo.mkdir()
     _git(repo, "init", "-q")
@@ -345,7 +341,7 @@ def test_all_entries_help_from_git_archive(tmp_path: Path, archived: Archive) ->
         assert result.returncode == 0, (entry, result.stderr)
         assert "usage:" in result.stdout.lower(), entry
     del env["TL_REPO_ROOT"]
-    rejected = _run("parent", "--help", cwd=launcher_cwd, env=env)
+    rejected = _run("lead", "--help", cwd=launcher_cwd, env=env)
     assert rejected.returncode == 78
     error = json.loads(rejected.stderr)
     assert error["code"] == "runtime_environment_invalid"
@@ -353,49 +349,64 @@ def test_all_entries_help_from_git_archive(tmp_path: Path, archived: Archive) ->
     assert not (tmp_path / "state").exists()
 
 
-def test_archive_targets_configured_repo_not_the_caller(
-    archived: Archive, parent_env: ParentEnv
+def test_archive_lifecycle_with_an_explicit_repository(
+    archived: Archive, lead_env: LeadEnv
 ) -> None:
-    work = parent_env.root
+    work = lead_env.root
     archived = archived.stage(work)
-    target = parent_env.repo
+    target = lead_env.repo
     run_git(target, "remote", "add", "origin", "https://github.com/o/r.git")
     caller = work / "caller"
     caller.mkdir()
     run_git(caller, "init", "-q")
     run_git(caller, "remote", "add", "origin", "https://github.com/wrong/repo.git")
-    env = archived.environment(work, target, inherit=parent_env.env)
-    env["GIT_DIR"] = str(caller / ".git")
-    runtime_home = Path(env["TL_RUNTIME_HOME"])
-    pending = {"reason": "dependency_mismatch", "source_sha": "f" * 40}
-    (runtime_home / "status.json").write_text(json.dumps({"pending": pending}))
-    status = _run("parent", "--parent", "1", "status", cwd=caller, env=env)
-    assert status.returncode == 0, status.stderr
-    result = json.loads(status.stdout)
-    assert result["repo"] == "o/r"
-    assert result["parent"] == 1
-    assert parent_env.calls()
-    assert result["runtime"] == {
-        "mode": "generation",
-        "generation": archived.generation,
-        "source_sha": archived.source_sha,
-        "pending": pending,
-        # The session has no Skill state yet: it is told once to re-read.
-        "skill_notice": result["runtime"]["skill_notice"],
-    }
-    assert result["runtime"]["skill_notice"]["since_generation"] is None
-    store = _run("parent", "state-migrate", cwd=caller, env=env)
-    assert store.returncode == 0, store.stderr
-    assert json.loads(store.stdout)["version"] == 2
+    env = archived.environment(work, target, inherit=lead_env.env)
+
+    # Exercise an actual generation with a caller in a different checkout.
+    def invoke(*args: str, **extra: str) -> dict[str, Any]:
+        done = _run("lead", *args, cwd=caller, env={**env, **extra})
+        assert done.returncode == 0, done.stdout + done.stderr
+        value: dict[str, Any] = json.loads(done.stdout)
+        return value
+
+    note = lead_env.note()
+    scope = ("1", "--repo", "o/r")
+    first = invoke("start", *scope, "--summary", "世代の試験")
+    assert first["board_name"] in json.dumps(invoke("board", "whoami"))
+    display = _run("lead", "display", "sync", cwd=caller, env=env)
+    assert (
+        display.returncode == 1
+        and json.loads(display.stdout)["status"] == "not_configured"
+    )
+    assert invoke("summary", *scope, "--text", "更新")["status"] == "updated"
+    assert invoke("status", *scope)["runtime"]["generation"] == archived.generation
+    assert invoke("handoff", *scope, "--note-file", note)["status"] == "handoff_pending"
+    peer = {"CLAUDE_CODE_SESSION_ID": "fixture-accept"}
+    assert (
+        invoke(
+            "handoff",
+            *scope,
+            "--accept",
+            "--summary",
+            "引継ぎ",
+            "--note-file",
+            note,
+            **peer,
+        )["status"]
+        == "accepted"
+    )
+    assert invoke("assignments")["assignments"] == []
+    assert invoke("finish", *scope, "--note-file", note, **peer)["status"] == "finished"
+    assert invoke("status", *scope, **peer)["finished_at"]
 
 
-def test_skill_notice_reaches_a_session_once_through_the_parent_entry(
-    archived: Archive, parent_env: ParentEnv
+def test_skill_notice_reaches_a_session_once_through_the_lead_entry(
+    archived: Archive, lead_env: LeadEnv
 ) -> None:
-    work = parent_env.root
+    work = lead_env.root
     first = archived.stage(work)
-    run_git(parent_env.repo, "remote", "add", "origin", "https://github.com/o/r.git")
-    skill = ".agents/skills/parent-session/SKILL.md"
+    run_git(lead_env.repo, "remote", "add", "origin", "https://github.com/o/r.git")
+    skill = ".agents/skills/lead-session/SKILL.md"
     # The session works in an older checkout whose Skill text differs, and has
     # no Skill state: it began before this generation.
     old = work / "old-checkout"
@@ -403,15 +414,15 @@ def test_skill_notice_reaches_a_session_once_through_the_parent_entry(
     (old / skill).write_text("# 旧い親セッション\n")
 
     def status(generation: Archive, **options: Any) -> subprocess.CompletedProcess[str]:
-        env = generation.environment(work, parent_env.repo, inherit=parent_env.env)
+        env = generation.environment(work, lead_env.repo, inherit=lead_env.env)
         env["TL_RUNTIME_GENERATION"] = generation.root.name
-        return _run("parent", "--parent", "1", "status", cwd=old, env=env, **options)
+        return _run("lead", "status", "1", "--repo", "o/r", cwd=old, env=env, **options)
 
     def notice(result: subprocess.CompletedProcess[str]) -> Any:
         assert result.returncode == 0, result.stderr
         return json.loads(result.stdout)["runtime"]["skill_notice"]
 
-    env = first.environment(work, parent_env.repo, inherit=parent_env.env)
+    env = first.environment(work, lead_env.repo, inherit=lead_env.env)
     session = f"claude:{env['CLAUDE_CODE_SESSION_ID']}"
     directory = Path(env["XDG_STATE_HOME"]) / "tennis-lab-agents/parent-sessions"
     directory.mkdir(parents=True)
@@ -434,20 +445,6 @@ def test_skill_notice_reaches_a_session_once_through_the_parent_entry(
     (Path(env["TL_RUNTIME_HOME"]) / "status.json").write_text(
         json.dumps({"pending": {"detail": str(first.root)}})
     )
-    for command in (
-        ("summary", "--text", "世代の試験"),
-        ("assignments",),
-        ("--parent", "1", "summary", "--text", "親番号付きの要約"),
-    ):
-        response = _run("parent", *command, cwd=old, env=env)
-        assert response.returncode == 0, response.stderr
-        assert json.loads(response.stdout)["runtime"] == {
-            "mode": "generation",
-            "generation": first.generation,
-            "source_sha": first.source_sha,
-        }
-        assert session not in response.stdout and str(work) not in response.stdout
-
     # A response that is never written out does not consume its notice.
     read, write = os.pipe()
     os.close(read)
@@ -487,7 +484,7 @@ def test_skill_notice_reaches_a_session_once_through_the_parent_entry(
         {
             "path": skill,
             "change": "modified",
-            "sections": ["親Issueを進める > 通知の試験"],
+            "sections": ["Issueをリードとして進める > 通知の試験"],
         }
     ]
     assert changed["reread"] == [str(root / skill)]
@@ -624,7 +621,7 @@ def test_launcher_rejects_runtime_imported_outside_selected_source(
         del env["TL_RUNTIME_GENERATION"]
         del env["TL_RUNTIME_SOURCE_SHA"]
     env["PYTHONPATH"] = str(ROOT / ".agents/ops")
-    result = _run("parent", "--help", cwd=tmp_path, env=env)
+    result = _run("lead", "--help", cwd=tmp_path, env=env)
     assert result.returncode == 78
     assert json.loads(result.stderr)["code"] == "runtime_environment_invalid"
 
@@ -742,7 +739,7 @@ def board_runtime(tmp_path: Path, archived: Archive) -> BoardRuntime:
     shutil.copytree(archived.root, publisher)
     _git(publisher, "init", "-q", "--initial-branch=main")
     _git(publisher, "remote", "add", "origin", str(origin))
-    # Keep the archive fixture's real verifier and parent CLI. Reuse its built
+    # Keep the archive fixture's real verifier and lead CLI. Reuse its built
     # registry binary so repeated generation preparations need no Cargo build.
     paths = [".agents/ops", "src", "uv.lock"]
     workspace = ".agents/ops/native"
@@ -756,7 +753,7 @@ def board_runtime(tmp_path: Path, archived: Archive) -> BoardRuntime:
         )
     )
     (publisher / TABLE).write_text(
-        '{"schema_version":1,"board_migration_protocol":1,"entries":{"parent":{"module":"parent"}}}'
+        '{"schema_version":1,"board_migration_protocol":1,"entries":{"lead":{"module":"lead"}}}'
     )
     _write_dependency_lock(publisher / "uv.lock", mismatch=None)
     storage = publisher / BOARD_STORAGE
@@ -816,6 +813,64 @@ def board_runtime(tmp_path: Path, archived: Archive) -> BoardRuntime:
         )
     )
     return runtime
+
+
+@pytest.mark.parametrize("dev", [False, True])
+def test_launcher_runs_worker_and_integrated_review(
+    board_runtime: BoardRuntime,
+    dev: bool,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Real tl and agent-runtime subprocesses, offline git, gh and agent doubles."""
+    from tests.e2e.agents_ops.test_lead_review import APPROVE, Lead
+    from tests.support.d_capacity import PROBE_PATH
+
+    runtime = board_runtime
+    # The launcher deliberately replaces PYTHONPATH. Install the fake drive
+    # probe in this disposable source before building the generation.
+    ops = runtime.publisher / ".agents/ops"
+    shutil.copy2(Path(PROBE_PATH) / "sitecustomize.py", ops / "sitecustomize.py")
+    table = runtime.publisher / TABLE
+    settings = json.loads(table.read_text())
+    settings["entries"]["agent-runtime"] = {"module": "lib.agent_runtime"}
+    table.write_text(json.dumps(settings))
+    _git(runtime.publisher, "add", "-f", ".agents/ops/sitecustomize.py")
+    runtime.publish((runtime.publisher / BOARD_STORAGE).read_text())
+    assert runtime.runtime("update")["outcome"] == "activated"
+    launcher = Path(runtime.env["TL_RUNTIME_HOME"]) / "bin/tl"
+    launcher.parent.mkdir(exist_ok=True)
+    launcher.symlink_to(ROOT / ".native/bin/tl")
+    client = Lead(tmp_path, monkeypatch)
+    env = {**os.environ, "TL_RUNTIME_HOME": runtime.env["TL_RUNTIME_HOME"]}
+    env.pop("FAKE_STRUCTURED_OUTPUT_FILE")
+    prefix = ["--dev", str(runtime.publisher)] if dev else []
+
+    def invoke(*args: str) -> dict[str, Any]:
+        result = subprocess.run(
+            [str(launcher), *prefix, "lead", *args],
+            cwd=client.repo,
+            env=env,
+            text=True,
+            capture_output=True,
+            timeout=30,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+        value: dict[str, Any] = json.loads(result.stdout)
+        return value
+
+    prompt = tmp_path / "prompt.txt"
+    prompt.write_text("差分の検査")
+    worker = ("--issue", "5", "--name", "reader", "--prompt-file", str(prompt))
+    assert invoke("worker", "start", *worker, "--read-only")["status"] == "completed"
+    assert invoke("worker", "send", *worker)["turn"] == 2
+    env["FAKE_STRUCTURED_OUTPUT_FILE"] = str(client.output)
+    client.reviewer_returns(APPROVE)
+    scope = ("--issue", "5", "--pr", "7")
+    reviewed = invoke("review", *scope)
+    assert reviewed["verdict"] == "approved" and reviewed["comment"] == "posted"
+    assert invoke("gate", *scope)["ready"] is True
+    assert len(client.state()["comments"]) == 1
 
 
 def _seed_v6_board(connection: sqlite3.Connection) -> None:
@@ -886,8 +941,8 @@ def session_board_runtime(
 set -eu
 [ -n "${TEST_STALE_GENERATION:-}" ] || exit 0
 case "$3" in
-    list-units) echo 'tennis-lab-worker-wait-test.service loaded deactivating stop-post' ;;
-    show) echo "ExecStopPost={ argv[]=tl --generation $TEST_STALE_GENERATION parent-worker-monitor ; }" ;;
+    list-units) echo 'tennis-lab-local-job-test.service loaded deactivating stop-post' ;;
+    show) echo "ExecStopPost={ argv[]=tl --generation $TEST_STALE_GENERATION local-jobs ; }" ;;
     *) exit 1 ;;
 esac
 """)
@@ -993,7 +1048,7 @@ def test_v8_activation_waits_for_compatible_generations(
         assert blocking_generation in status["last_update"]["pending"]["detail"]
         assert str(home) not in status["last_update"]["pending"]["detail"]
         held = runtime.run(
-            "tl", "--generation", update["candidate_id"], "parent", "--help"
+            "tl", "--generation", update["candidate_id"], "lead", "--help"
         )
         assert held.returncode != 0 and "active_generation_invalid" in held.stderr
         assert _published_board_version(runtime) == 7
@@ -1006,9 +1061,9 @@ def test_v8_activation_waits_for_compatible_generations(
     assert activated["outcome"] == "activated", activated
     assert activated["detected_sha"] == sha
     assert _published_board_version(runtime) == 8
-    receipt = json.loads(
-        runtime.run("tl", "parent", "board", "migration-check").stdout
-    )["counts"]
+    receipt = json.loads(runtime.run("tl", "lead", "board", "migration-check").stdout)[
+        "counts"
+    ]
     assert receipt["mismatches"] == 0 and receipt["parents"] == 5
     assert receipt["name_assignments"] == 5 and receipt["live_names"] == 2
     assert receipt["unread"] == 3 and receipt["pending_acceptance"] == 1
@@ -1053,7 +1108,7 @@ def _post_command(
         env.pop(name, None)
     return [
         str(ROOT / ".native/bin/tl"),
-        "parent",
+        "lead",
         "board",
         "post",
         "--to",
@@ -1232,7 +1287,7 @@ def test_v8_activation_serializes_post_and_ownership_change(
     launcher = str(ROOT / ".native/bin/tl-runtime")
     post_command, post_env = _post_command(runtime, tmp_path)
     planned = """
-from parent.state import Store, state_directory, set_assignment_status
+from registry.state import Store, state_directory, set_assignment_status
 
 store = Store(state_directory())
 with store.ownership(), store.locked():
@@ -1386,12 +1441,12 @@ def test_runtime_update_migrates_board_before_switching(
                 "SELECT count(*) FROM question_details"
             ).fetchone() == (0,)
 
-        questions = runtime.run("tl", "parent", "board", "questions")
+        questions = runtime.run("tl", "lead", "board", "questions")
         assert questions.returncode == 0, questions.stderr
         assert [row["id"] for row in json.loads(questions.stdout)["questions"]] == [
             BOARD_POST_ID
         ]
-        old = runtime.run("tl", "--generation", old_id, "parent", "board", "questions")
+        old = runtime.run("tl", "--generation", old_id, "lead", "board", "questions")
         assert old.returncode == 2 and "unknown board schema version" in old.stderr
 
 
@@ -1590,267 +1645,11 @@ def test_update_recheck_recovers_activation_after_board_commit(
     assert final["active"]["source_sha"] == new_sha
     assert final["activation"] is None and final["disabled"] is False
     assert final["pin"] == (new_id if operation == "pin" else None)
-    questions = runtime.run("tl", "parent", "board", "questions")
+    questions = runtime.run("tl", "lead", "board", "questions")
     assert questions.returncode == 0, questions.stderr
     assert [row["id"] for row in json.loads(questions.stdout)["questions"]] == [
         BOARD_POST_ID
     ]
-
-
-def _saved_review_progression(checkout: Path) -> dict[str, Any]:
-    identifier = "parent-1-" + "a" * 32
-    choice = {"model": "gpt-6.2-sol", "effort": "max"}
-    fixed = {**choice, "service_tier": "priority"}
-    pr = {
-        "number": 12,
-        "issues": [2],
-        "dependencies": [],
-        "worker": None,
-        "head_sha": "1" * 40,
-        "base_sha": "2" * 40,
-        "merge_base_sha": "2" * 40,
-        "branch": "feat/fix",
-        "base_ref": "main",
-    }
-    request: dict[str, Any] = {
-        "schema_version": 4,
-        "repo": "o/r",
-        "parent_issue": 1,
-        "review_run_id": identifier,
-        "prs": [pr],
-        "instruction": "review",
-        "reason": "fixture",
-        "review_selection": {
-            "kind": "run",
-            "policy": {
-                "version": 1,
-                "mode": "fixed",
-                "fixed": fixed,
-                "allowed_pairs": [choice],
-            },
-            "selected": fixed,
-            "specified_by": "settings",
-            "reason": "fixture",
-            "human": None,
-            "handoff": None,
-        },
-        "authorization": {
-            "generation": 1,
-            "execution_basis_sha256": "3" * 64,
-            "execution_basis_kind": "human_agreement",
-        },
-    }
-    return {
-        "schema_version": 1,
-        "id": identifier,
-        "request": request,
-        "owner": "codex:fixture",
-        "generation": 1,
-        "status": "requested",
-        "checkout": str(checkout),
-        "options": {},
-        "decisions": [],
-        "events": [],
-        "review": {"stage": "requested", "round": 1},
-        "targets": {
-            "12": {
-                **pr,
-                "stage": "gate_wait",
-                "attempts": [],
-                "next_poll": 0,
-            }
-        },
-    }
-
-
-def test_saved_target_stages_remain_readable(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # Freeze the v1 names independently of ACTIVE_STAGES and new_state.
-    saved: list[dict[str, object]] = [
-        {"stage": "gate_wait"},
-        {"stage": "dependency_wait"},
-        {"stage": "repair_pending", "attempts": [{"id": "saved-repair"}]},
-        {"stage": "merge_pending", "merge_head": "a" * 40},
-        {"stage": "post_merge_wait", "merge_commit": "b" * 40},
-        {"stage": "completed", "merge_commit": "c" * 40},
-        {"stage": "transferred", "transferred_to": "parent-1-" + "2" * 32},
-        {"stage": "parent_wait", "resume_stage": "gate_wait"},
-        {"stage": "ci_wait", "ci_head": None, "ci_since": None},
-        {"stage": "parent_wait", "resume_stage": "ci_wait", "reason": "ci_timeout"},
-    ]
-    state = _saved_review_progression(tmp_path)
-    pr = state["request"]["prs"][0]
-    target = state["targets"]["12"]
-    state["request"]["prs"] = []
-    state["targets"] = {}
-    for number, fields in enumerate(saved, start=12):
-        state["request"]["prs"].append({**pr, "number": number})
-        state["targets"][str(number)] = {**target, "number": number, **fields}
-
-    path = tmp_path / "progressions" / state["id"] / "state.json"
-    path.parent.mkdir(parents=True)
-    content = json.dumps(state)
-    path.write_text(content)
-    monkeypatch.syspath_prepend(str(ROOT / ".agents/ops"))
-    contract = importlib.import_module("runtime.state_contract")
-
-    contract._progressions(tmp_path)
-    assert path.read_text() == content
-
-    state["targets"]["12"]["stage"] = "unknown_wait"
-    path.write_text(json.dumps(state))
-    with pytest.raises(ValueError, match="unknown progression target or stage"):
-        contract._progressions(tmp_path)
-
-
-@pytest.mark.parametrize(
-    "archived", [True, False], ids=["before-routing", "with-responses"]
-)
-@pytest.mark.parametrize(
-    "remaining", [False, True], ids=["all-transferred", "one-left"]
-)
-def test_transferred_blockers_are_readable_history(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, archived: bool, remaining: bool
-) -> None:
-    state = _saved_review_progression(tmp_path)
-    target = state["targets"]["12"]
-    if remaining:
-        state["request"]["prs"].append({**state["request"]["prs"][0], "number": 13})
-        state["targets"]["13"] = {**target, "number": 13}
-    target.update(stage="transferred", transferred_to="parent-1-" + "3" * 32)
-    finding = {
-        "prs": [12],
-        "title": "Unresolved review finding",
-        "detail": "Stored for audit",
-    }
-    state["status"] = "parent_wait" if remaining else "completed"
-    if archived:
-        state["review"].update(
-            stage="parent_wait",
-            result={
-                "verdict": "major",
-                "summary": "Review",
-                "major": [finding],
-            },
-        )
-    else:
-        state["review"].update(
-            stage="accepted",
-            result={
-                "summary": "Review",
-                "blockers": [finding],
-                "minors": [],
-                "unchecked": [],
-            },
-        )
-        target["blocker_resolution"] = {
-            "round": 1,
-            "head": target["head_sha"],
-            "responses": {
-                "B1": {"status": "objected", "reason": "Manual confirmation used"},
-            },
-        }
-    path = tmp_path / "progressions" / state["id"] / "state.json"
-    path.parent.mkdir(parents=True)
-    content = json.dumps(state)
-    path.write_text(content)
-    monkeypatch.syspath_prepend(str(ROOT / ".agents/ops"))
-    contract = importlib.import_module("runtime.state_contract")
-    progression = importlib.import_module("lib.ops_review.progression")
-
-    contract._progressions(tmp_path)
-    restored = progression.read_controller_state(path)
-    assert restored["targets"]["12"] == target
-    assert not progression.blocker_resolution.active(restored)
-    if remaining:
-        assert restored["targets"]["13"]["stage"] == "gate_wait"
-    else:
-        assert restored["status"] == "completed"
-    assert progression.blocker_resolution.table(restored)[0]["finding"]["id"] == "B1"
-    assert path.read_text() == content
-
-
-@pytest.mark.parametrize(
-    ("saved_case", "diagnostic"),
-    [
-        ("gate_wait", None),
-        ("ci_wait", None),
-        ("resume_ci_wait", None),
-        ("unknown_stage", "unknown progression target or stage"),
-        ("unknown_resume_stage", "invalid progression target resume_stage"),
-        ("repo", "repo"),
-        ("review", "review"),
-        ("result", "result"),
-    ],
-)
-def test_verifier_and_merge_controller_share_progression_contract(
-    tmp_path: Path, archived: Archive, saved_case: str, diagnostic: str | None
-) -> None:
-    candidate = archived.stage(tmp_path)
-    _write_dependency_lock(candidate.root / "uv.lock", mismatch=None)
-    (candidate.root / TABLE).write_text(
-        '{"schema_version":1,"entries":{"parent":{"module":"parent"}}}'
-    )
-    env = candidate.environment(tmp_path, tmp_path)
-    state = _saved_review_progression(tmp_path)
-    identifier = state["id"]
-    request = state["request"]
-    pr = request["prs"][0]
-    target = state["targets"]["12"]
-    if saved_case == "ci_wait":
-        target.update(stage="ci_wait", ci_head=None, ci_since=None)
-    elif saved_case == "resume_ci_wait":
-        state.update(status="parent_wait")
-        target.update(
-            stage="parent_wait",
-            resume_stage="ci_wait",
-            reason="ci_timeout",
-            ci_head=pr["head_sha"],
-            ci_since=1000,
-            next_poll=1060,
-        )
-    elif saved_case == "unknown_stage":
-        target.update(stage="unknown_wait")
-    elif saved_case == "unknown_resume_stage":
-        target.update(stage="parent_wait", resume_stage="unknown_wait")
-    elif saved_case == "repo":
-        del request["repo"]
-    elif saved_case == "review":
-        state["review"] = []
-    elif saved_case == "result":
-        state["review"] = {"stage": "accepted", "round": 1, "result": []}
-    state_dir = Path(env["XDG_STATE_HOME"])
-    path = (
-        state_dir
-        / "tennis-lab-agents/parent-sessions/progressions"
-        / identifier
-        / "state.json"
-    )
-    path.parent.mkdir(parents=True)
-    path.write_text(json.dumps(state))
-    before = _state_files(state_dir)
-    verified = _run(
-        "runtime.verify", "--json", cwd=tmp_path, env=env, by_supervisor=True
-    )
-    assert _state_files(state_dir) == before
-    if diagnostic is None:
-        assert verified.returncode == 0, (verified.stdout, verified.stderr)
-        return
-    assert verified.returncode == 3, (verified.stdout, verified.stderr)
-    result = json.loads(verified.stdout)
-    assert result["reason"] == "state_incompatible"
-    assert diagnostic in result["detail"]
-    controller = _run(
-        archived.entries["merge-gate"]["module"],
-        "--state",
-        str(path),
-        cwd=tmp_path,
-        env=env,
-    )
-    assert controller.returncode == 2, controller.stderr
-    assert diagnostic in controller.stderr
-    assert path.read_bytes() == next(iter(before.values()))
 
 
 @pytest.mark.parametrize(
@@ -1859,6 +1658,7 @@ def test_verifier_and_merge_controller_share_progression_contract(
         (None, 0, "passed"),
         ("entry", 1, "verification_failed"),
         ("state", 3, "state_incompatible"),
+        ("reserved", 3, "state_incompatible"),
         ("dependency", 4, "dependency_mismatch"),
         ("pillow", 4, "dependency_mismatch"),
         ("pytest", 4, "dependency_mismatch"),
@@ -1886,19 +1686,21 @@ def test_verifier_exit_contract(
     state = Path(env["XDG_STATE_HOME"])
     registry = state / "tennis-lab-agents/parent-sessions/registry.json"
     registry.parent.mkdir(parents=True, mode=0o700)
-    parents = (
+    parents: dict[str, dict[str, Any]] = (
         {
             "o/r#1": {
                 "session": "fixture",
-                "status": "unknown",
+                "status": "active" if failure == "reserved" else "unknown",
                 "generation": 1,
                 "tasks": {},
                 "reviews": [],
             }
         }
-        if failure == "state"
+        if failure in {"state", "reserved"}
         else {}
     )
+    if failure == "reserved":
+        parents["o/r#1"]["dispatch"] = {"jobs": {"private-run": {"phase": "reserved"}}}
     registry.write_text(json.dumps({"version": 1, "parents": parents}))
     before = _state_files(state)
     verified = _run(
@@ -1920,9 +1722,14 @@ def test_verifier_exit_contract(
         assert result["elapsed_seconds"] < 120
     elif mismatch is not None:
         assert mismatch in result["detail"]
+    elif failure == "reserved":
+        assert (
+            "旧実行の終了を確認" in result["detail"]
+            and "private-run" not in result["detail"]
+        )
     elif failure == "state":
         assert "parent-sessions/registry.json" in result["detail"]
-        assert "invalid parent-session record" in result["detail"]
+        assert "invalid assignment record" in result["detail"]
     else:
         assert "runtime.missing_entry" in result["detail"]
 
@@ -1934,7 +1741,7 @@ def test_verifier_registry_lock_contention(
     candidate = archived.stage(tmp_path)
     _write_dependency_lock(candidate.root / "uv.lock", mismatch=None)
     (candidate.root / TABLE).write_text(
-        '{"schema_version":1,"entries":{"parent":{"module":"parent"}}}'
+        '{"schema_version":1,"entries":{"lead":{"module":"lead"}}}'
     )
     env = candidate.environment(tmp_path, tmp_path)
     state = Path(env["XDG_STATE_HOME"])

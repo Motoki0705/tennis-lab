@@ -72,9 +72,6 @@ def timer_target(
 
 
 TARGETS = {
-    "parent-publications": timer_target(
-        "parent-publications", "tennis-lab-parent-publications"
-    ),
     # Existing merged-branch pruning. This is separate from worktree expiration.
     "cleanup": timer_target("cleanup", "tennis-lab-cleanup"),
     "git-sync": timer_target(

@@ -235,6 +235,13 @@ def test_managed_records_make_opaque_pids_related(
         stopper.store, "read_data", lambda: {"parents": {"o/r#1": parent}}
     )
     monkeypatch.setattr(stopper, "queue_jobs", lambda root: (queue, names))
+    if record == "dispatcher":
+        with pytest.raises(
+            importlib.import_module("worktree_cleanup.lifecycle").CleanupError,
+            match="unfinished job from a previous generation",
+        ):
+            stopper.managed_processes(files.root, files.view, runs=runs)
+        return
     known, pids, inspections = stopper.managed_processes(
         files.root, files.view, runs=runs
     )

@@ -26,17 +26,21 @@ from issues.supplement_state import (
     SUPPLEMENT_SKIPPED_LABEL,
     supplement_state,
 )
-from parent.execution import PROGRESS_SECTIONS
-from parent.history import HistoryValidationError
 
 from .github import (
     GitHub,
+    HistoryValidationError,
     editor_matches_login,
     has_execution_record,
     new_edits,
     uninterrupted,
 )
-from .invariants import Supplement, check_invariants, render_supplements
+from .invariants import (
+    PROGRESS_SECTIONS,
+    Supplement,
+    check_invariants,
+    render_supplements,
+)
 from .publication import (
     diagnostic_differences,
     public_text,
@@ -101,7 +105,7 @@ def prepare(gh: GitHub, number: int, *, manual: bool) -> dict[str, Any]:
     if state != "pending":
         return outcome(bundle, "not_target", f"state_{state}")["report"]
     if has_execution_record(
-        gh.parent_comments(number, gh.repo.split("/")[0]),
+        gh.execution_comments(number, gh.repo.split("/")[0]),
         gh.repo.split("/")[0],
         gh.repo,
         number,
@@ -183,7 +187,7 @@ def generate(
     try:
         issue = gh.issue(number, allow_proposal=True)
         state = issue_state(gh, issue)
-        comments = gh.parent_comments(number, gh.repo.split("/")[0])
+        comments = gh.execution_comments(number, gh.repo.split("/")[0])
         write_json(
             run_dir / "initial-input.json", {"issue": issue, "comments": comments}
         )
@@ -193,7 +197,7 @@ def generate(
         if has_execution_record(comments, publisher, gh.repo, number):
             return outcome(bundle, "skipped", "execution_record_exists")
         issue = (stable_issue if wait is None else wait)(gh, number)
-        comments = gh.parent_comments(number, gh.repo.split("/")[0])
+        comments = gh.execution_comments(number, gh.repo.split("/")[0])
         history = gh.history(number)
         write_json(
             run_dir / "input.json",
@@ -208,7 +212,7 @@ def generate(
             return outcome(bundle, "failed", "snapshot_changed")
         labels = [item["name"] for item in issue["labels"]]
         is_child = CHILD_LABEL in labels
-        errors = validate_body(original, is_parent=True, is_child=is_child)
+        errors = validate_body(original, is_child=is_child)
         if errors:
             report["reasons"].extend(
                 {"rule": "invalid_source", "detail": public_text(error)}
@@ -441,7 +445,7 @@ def apply(gh: GitHub, bundle: Handoff) -> dict[str, Any]:
     if issue_state(gh, current) != "pending":
         return outcome(bundle, "not_target", "state_changed_before_apply")["report"]
     if has_execution_record(
-        gh.parent_comments(number, gh.repo.split("/")[0]),
+        gh.execution_comments(number, gh.repo.split("/")[0]),
         gh.repo.split("/")[0],
         gh.repo,
         number,
@@ -497,7 +501,7 @@ def apply(gh: GitHub, bundle: Handoff) -> dict[str, Any]:
     # The last GitHub read before a body PATCH must check agreement/execution
     # records, including one that completed while the failed label was cleared.
     if has_execution_record(
-        gh.parent_comments(number, gh.repo.split("/")[0]),
+        gh.execution_comments(number, gh.repo.split("/")[0]),
         gh.repo.split("/")[0],
         gh.repo,
         number,
@@ -565,7 +569,7 @@ def fail(
         return state, None
     record_error = None
     try:
-        comments = gh.parent_comments(number, gh.repo.split("/")[0])
+        comments = gh.execution_comments(number, gh.repo.split("/")[0])
         recorded = has_execution_record(
             comments, gh.repo.split("/")[0], gh.repo, number
         )
@@ -584,7 +588,7 @@ def fail(
                 raise ValueError("write_state_unconfirmed")
             reason = record_error
     except (ValueError, OSError, KeyError, TypeError, subprocess.TimeoutExpired):
-        # No final label may release the parent gate without write-state evidence.
+        # A final label requires evidence of the write outcome.
         raise ValueError("write_state_unconfirmed") from None
     label = SUPPLEMENT_DONE_LABEL if status == "done" else SUPPLEMENT_FAILED_LABEL
     return final_label(gh, number, label), reason

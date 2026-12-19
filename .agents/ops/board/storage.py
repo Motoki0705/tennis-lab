@@ -466,7 +466,7 @@ class Store:
         try:
             if not self.path.is_file() or self.path.is_symlink():
                 raise BoardError(
-                    "board database is missing; run parent register to assign a name"
+                    "board database is missing; run tl lead start to assign a name"
                 )
             connection = sqlite3.connect(
                 self.path.as_uri() + "?mode=ro",

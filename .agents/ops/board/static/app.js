@@ -126,7 +126,7 @@ function party(person) {
 
 function issueLink(person) {
   if (!person.repo || !person.parent)
-    throw new Error("親のリポジトリまたはissue番号が不正です。");
+    throw new Error("担当のリポジトリまたはIssue番号が不正です。");
   const link = element("a", `#${person.parent}`);
   const [owner, repo] = person.repo.split("/");
   link.href = `https://github.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/issues/${encodeURIComponent(person.parent)}`;
@@ -548,7 +548,6 @@ function renderFeed() {
     renderQuestions();
     return;
   }
-  if (view === "execution") return;
   if (tracksAttention) {
     const nodes = postNodes(matching.filter((post) => needsAttention(post, view)), view);
     if (!nodes.length)
@@ -578,23 +577,17 @@ function renderFeed() {
 function setView(view) {
   if (state.view !== view) byId("feed-history").open = false;
   state.view = view;
-  const executing = view === "execution";
   const questions = view === "questions";
-  byId("execution-panel").hidden = !executing;
-  byId("feed-scroll").hidden = executing;
-  byId("feed-composer").hidden = executing || questions;
-  byId("new-message").hidden = executing || questions;
-  byId("direction-filter").hidden = executing || questions;
-  byId("search").disabled = executing || questions;
-  byId("workspace").classList.toggle("execution-open", executing);
+  byId("feed-composer").hidden = questions;
+  byId("new-message").hidden = questions;
+  byId("direction-filter").hidden = questions;
+  byId("search").disabled = questions;
   byId("workspace").classList.toggle(
     "thread-open",
-    !executing && Boolean(state.selected),
+    Boolean(state.selected),
   );
-  byId("thread-pane").hidden = executing || !state.selected;
-  byId("channel-title").textContent = executing
-    ? "実行状況"
-    : questions
+  byId("thread-pane").hidden = !state.selected;
+  byId("channel-title").textContent = questions
       ? "人間への未回答の質問"
       : state.name
         ? `@${state.name}`
@@ -604,9 +597,8 @@ function setView(view) {
     byId("latest").hidden = true;
   }
   clearTimeout(state.timer);
-  executionView.setActive(executing);
   renderFeed();
-  if (!executing) requestPoll();
+  requestPoll();
 }
 
 function setChannel(name) {
@@ -629,11 +621,11 @@ function setChannel(name) {
   byId("compose-body").setAttribute("aria-expanded", "false");
   byId("compose-error").hidden = true;
   state.name = name || "";
-  if (["execution", "questions"].includes(state.view)) setView("timeline");
+  if (state.view === "questions") setView("timeline");
   byId("channel-title").textContent = state.name ? `@${state.name}` : "# 全体";
   byId("channel-description").textContent = state.name
     ? `${state.name} が参加する会話`
-    : "親たちとhumanが集まる、共有の会話スペース";
+    : "リードと人間の共有スペース";
   byId("compose-hint").textContent =
     state.name && state.name !== "human"
       ? `宛先 @${state.name} · @ で追加`
@@ -772,10 +764,10 @@ async function openThread(postId) {
     byId("reply-body").setAttribute("aria-expanded", "false");
   }
   state.selected = postId;
-  byId("thread-pane").hidden = !postId || state.view === "execution";
+  byId("thread-pane").hidden = !postId;
   byId("workspace").classList.toggle(
     "thread-open",
-    Boolean(postId) && state.view !== "execution",
+    Boolean(postId),
   );
   resizeComposer(byId("reply-body"));
   if (!postId) {
@@ -1010,7 +1002,7 @@ function setupComposer(prefix) {
       requestPoll();
       if (reply && target === state.selected) scrollBottom(byId("thread"));
       if (!reply) {
-        if (state.view !== "execution") state.view = "timeline";
+        state.view = "timeline";
         byId("search").value = "";
         renderFeed();
         scrollBottom(byId("feed-scroll"));
@@ -1038,8 +1030,7 @@ async function poll() {
   clearTimeout(state.timer);
   if (
     state.busy ||
-    document.visibilityState !== "visible" ||
-    state.view === "execution"
+    document.visibilityState !== "visible"
   )
     return;
   state.busy = true;
@@ -1067,7 +1058,7 @@ async function poll() {
     renderRoster();
     if (state.view === "questions" || data.reset || data.posts.length) {
       renderFeed();
-      if (state.view !== "questions" && state.view !== "execution") {
+      if (state.view !== "questions") {
         if (bottom) scrollBottom(byId("feed-scroll"));
         else if (data.posts.length) byId("latest").hidden = false;
       }
@@ -1085,7 +1076,6 @@ async function poll() {
     else byId("error").hidden = true;
     if (
       state.selected &&
-      state.view !== "execution" &&
       (data.reset ||
         !state.threadId ||
         data.changed_threads.includes(state.threadId))
@@ -1098,7 +1088,7 @@ async function poll() {
   } finally {
     state.busy = false;
     byId("refresh-roster").disabled = state.refreshRoster;
-    if (document.visibilityState === "visible" && state.view !== "execution")
+    if (document.visibilityState === "visible")
       state.timer = setTimeout(
         poll,
         state.refreshRoster || state.forcePoll ? 0 : 3000,
@@ -1106,7 +1096,6 @@ async function poll() {
   }
 }
 
-const executionView = new ExecutionView();
 setupComposer("compose");
 setupComposer("reply");
 byId("compose-options").addEventListener("click", () => {
@@ -1158,8 +1147,7 @@ window.addEventListener("hashchange", () => {
 });
 document.addEventListener("visibilitychange", () => {
   clearTimeout(state.timer);
-  executionView.setActive(state.view === "execution");
-  if (document.visibilityState === "visible" && state.view !== "execution")
+  if (document.visibilityState === "visible")
     poll();
 });
 poll();

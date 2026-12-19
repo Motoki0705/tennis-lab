@@ -24,8 +24,7 @@ from typing import Any
 
 RUNNER_ENTRY = "agent-runtime"
 PREVIEW_CHARS = 2000
-# Checking out the whole repository is proportional to its file count (see
-# parent/snapshot.py CHECKOUT_TIMEOUT for the measured case).
+# The checkout time grows with the number of files in the repository.
 CHECKOUT_TIMEOUT = 900
 PREAMBLE = Path(__file__).with_name("worker_preamble.md")
 # Where a worker runs: its own worktree (write), or the lead's worktree.
@@ -96,8 +95,7 @@ def _identity(parser: argparse.ArgumentParser) -> None:
 def prepare_worktree(main: Path, tree: Path) -> None:
     """Apply the repository's worktree initialization (AGENTS.md, storage tier).
 
-    The same entry and arguments as the parent's worker setup
-    (``parent/manual_workers.py``), pinned to the code that launched this CLI.
+    Use the storage setup pinned to the code that launched this CLI.
     """
     from runtime.context import child_command
 
@@ -550,8 +548,8 @@ def _current_branch(tree: Path) -> str | None:
 
 def _session_args(worker: dict[str, Any], context: dict[str, Any]) -> list[str]:
     args = [
-        "--role",
-        "implementation",
+        "--agent",
+        "codex",
         "--mode",
         worker["mode"],
         "--task-id",

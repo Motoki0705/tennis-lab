@@ -278,10 +278,8 @@ class Cleaner:
             stop_registered()
         if quarantine.exists():
             self.stopper.stop_moved(quarantine, path, utc(now))
-        # Legacy termination evidence follows the final stop in quarantine,
-        # including agents that acquired the old cwd during the first stop.
-        self.stopper.finish_legacy(
-            path, utc(now), physical=quarantine if quarantine.exists() else path
+        self.stopper.confirm_references(
+            quarantine if quarantine.exists() else path, original=path
         )
         live = self.current(row)
         if live is not None:

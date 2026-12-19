@@ -44,7 +44,7 @@ def evaluate(
     commit_messages: str,
 ) -> dict[str, Any]:
     """Pure gate verdict from GitHub facts and the corresponding Git range."""
-    from parent.policy import closing_references
+    from .github import closing_references
 
     head = pr["headRefOid"]
     stopped = [
@@ -315,8 +315,13 @@ def gate_command(args: argparse.Namespace) -> dict[str, Any]:
     return {**facts, "next": _next(facts)}
 
 
+def auto_merge(value: str | None) -> bool:
+    if value not in {None, "0", "1"}:
+        raise ValueError("AGENT_AUTO_MERGE must be unset, 0 or 1")
+    return value == "1"
+
+
 def merge_command(args: argparse.Namespace) -> dict[str, Any]:
-    from lib.ops_review.merge_gate_policy import auto_merge
 
     from .assignment import require_current_lead
     from .review import _review_lock
@@ -338,7 +343,7 @@ def merge_command(args: argparse.Namespace) -> dict[str, Any]:
             "checks": facts["checks"],
             "next": "人間が PR をマージする（または AGENT_AUTO_MERGE=1 の権限を与えて再実行する）",
         }
-    from parent.state import Store, state_directory
+    from registry.state import Store, state_directory
 
     # Same order as register/handoff/release. The assignments command takes
     # its own registry snapshot, so do not hold registry.lock here.

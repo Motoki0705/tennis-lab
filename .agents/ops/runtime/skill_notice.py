@@ -1,7 +1,7 @@
 """Tell an agent session which Skill references changed since it last looked.
 
 A session reads its Skills when it starts, while ``tl`` runs each CLI call
-from the newest active generation. A parent CLI response therefore carries
+from the newest active generation. The lead status response therefore carries
 ``runtime.skill_notice`` when the generation's Skill references differ from
 the snapshot this session last acknowledged.
 

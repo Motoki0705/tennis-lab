@@ -22,7 +22,7 @@ from pathlib import Path
 from board.access import registry
 from board.receivers import end_claude
 from lib.identity import session_identity
-from parent.session_records import active_assignments_for
+from registry.session_records import active_assignments_for
 
 from herdr_labels.service import VerifiedSessionStartError, display_error, sync
 
@@ -43,7 +43,7 @@ def main() -> int:
         if not isinstance(sid, str) or not sid:
             raise ValueError("Claude hook session_id is missing")
         if env.get("CODEX_SESSION_ID") or payload.get("agent_id"):
-            raise ValueError("do not run parent display hooks from a child agent")
+            raise ValueError("do not run lead display hooks from a child agent")
         env["CLAUDE_CODE_SESSION_ID"] = sid
         identity = session_identity(env)
         if event == "SessionStart" and env.get("CLAUDE_ENV_FILE"):
@@ -118,7 +118,7 @@ def main() -> int:
             reason = str(exc)
             message = (
                 f"Herdrの担当表示の同期に失敗しました: {reason}。"
-                ".agents/skills/parent-session/references/display.md の修復手順を確認してください。"
+                ".agents/skills/lead-session/references/display.md の修復手順を確認してください。"
             )
             # SessionStart only delivers stdout JSON to Claude on exit zero.
             # This acknowledges delivery, while the payload reports sync failure.

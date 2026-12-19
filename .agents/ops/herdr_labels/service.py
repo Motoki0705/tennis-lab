@@ -1,4 +1,4 @@
-"""Ownership projection; the parent registry remains the only assignment authority."""
+"""Ownership projection; the assignment registry remains the only assignment authority."""
 
 from __future__ import annotations
 
@@ -12,13 +12,13 @@ from typing import Any
 
 from lib.agy_session import AGY_LAUNCH_ENV, AgyTui, caller_tui
 from lib.identity import session_identity
-from parent import worker_notifications
-from parent.session_records import (
+from lib.state_files import write_json_atomic
+from registry.session_records import (
     MISSING_LEGACY,
     active_assignments_for,
     display_summary_for_session,
 )
-from parent.state import RegistryStateError, Store
+from registry.state import RegistryStateError, Store
 from runtime.context import RuntimeContextError
 
 from .client import Herdr, HerdrError
@@ -107,7 +107,7 @@ def display_columns(text: str) -> int:
 
 
 def validate_summary(text: str) -> str:
-    """The parent writes the sidebar summary; never truncate or rewrite it."""
+    """The lead writes the sidebar summary; never truncate or rewrite it."""
     if (
         not isinstance(text, str)
         or not text
@@ -130,7 +130,6 @@ class DisplayState:
     summary: str | None = None
     name: str | None = None
     unread: int | None = None
-    workers: tuple[dict[str, Any], ...] = ()
 
 
 def assignment_summary(
@@ -144,7 +143,7 @@ def assignment_summary(
     if summary.text is None:
         raise ValueError(
             "session has no sidebar summary; save one with "
-            "`tl parent summary --text <summary>`"
+            "`tl lead summary <N> --text <summary>`"
         )
     return validate_summary(summary.text)
 
@@ -163,12 +162,11 @@ def _display_state(
             return DisplayState(active)
         records = {key: store.parents[key] for key in active}
         title = assignment_summary(store, identity, records)
-        workers = worker_notifications.session_pending(records, identity)
         name, unread = _board_display(
             env, owners, identity, refresh_inbox=refresh_inbox or title is None
         )
-        public([title, name, workers], owners, env)
-    return DisplayState(active, title, name, unread, tuple(workers))
+        public([title, name], owners, env)
+    return DisplayState(active, title, name, unread)
 
 
 def binding_path(env: Mapping[str, str], identity: str) -> Path:
@@ -203,7 +201,7 @@ def bind(
             "a different binding already exists; inspect and explicitly remove it"
         )
     with Guard(env, identity, client, pane).hold(start=True, confirmed=True):
-        Store.write_json(path, record)
+        write_json_atomic(path, record)
     return {"status": "bound", "pane": pane_id}
 
 
@@ -255,7 +253,7 @@ def sync(
     if identity.startswith("agy:") and env.get(AGY_LAUNCH_ENV) != "1":
         return {
             "status": "not_configured",
-            "reason": "start agy with .agents/ops/herdr_labels/agy-parent.sh",
+            "reason": "start agy with .agents/ops/herdr_labels/agy-lead.sh",
         }
     destination = target(env, identity)
     if destination is None:
@@ -330,9 +328,9 @@ def sync(
 
 def display_error(exc: Exception) -> str:
     if isinstance(exc, RegistryStateError):
-        return f"parent registry state unavailable ({exc.reason})"
+        return f"assignment registry state unavailable ({exc.reason})"
     if isinstance(exc, RuntimeContextError):
-        return f"parent runtime unavailable ({exc.code})"
+        return f"lead runtime unavailable ({exc.code})"
     if isinstance(exc, (OSError, KeyError, TypeError, subprocess.SubprocessError)):
         return "local state or Herdr request failed"
     return str(exc)
@@ -385,7 +383,7 @@ def _bind_native(
         raise ValueError("native session is already bound to another destination")
     guard.check()
     guard.claim(allow_create=True, allow_move=resume)
-    Store.write_json(path, record)
+    write_json_atomic(path, record)
 
 
 def _sync(
@@ -413,7 +411,7 @@ def _sync(
         guard.check()
         if capture() != snapshot:
             raise ValueError(
-                "parent registry or display state changed during label preparation; retry sync"
+                "assignment registry or display state changed during label preparation; retry sync"
             )
 
     existing = pane.get("tokens", {})
@@ -428,7 +426,7 @@ def _sync(
         raise ValueError("label belongs to another session; refusing to replace it")
     if clear or not active:
         if expected_parent is not None and not clear:
-            raise ValueError("the caller does not own the requested active parent")
+            raise ValueError("the caller does not own the requested active lead")
         # Initial related/unassigned labels have our tokens but no parent owner.
         # Clearing them must not claim the parent or remove unrelated metadata.
         has_label = any(existing.get(key) for key in TOKEN_KEYS)
@@ -450,7 +448,7 @@ def _sync(
     if expected_parent is not None and not any(
         parent == expected_parent for _, parent in references
     ):
-        raise ValueError("requested parent differs from the caller's registered parent")
+        raise ValueError("requested issue is not assigned to the caller")
     if any(
         p.get("terminal_id") != pane["terminal_id"]
         and p.get("agent") == identity.split(":", 1)[0]
@@ -466,7 +464,6 @@ def _sync(
         allow_move=session_start,
     )
     summary, name = snapshot.summary, snapshot.name
-    pending = list(snapshot.workers)
     parents, issues = assignment_labels(active)
     if session_start and previous_owner != token:
         pane = clear_inbox(client, pane, check)
@@ -481,7 +478,6 @@ def _sync(
             "tl_topic": summary or "",
             "tl_engine": identity.split(":", 1)[0],
             "tl_owner": token,
-            WORKER_RESULT_LABEL: worker_notifications.label(pending),
         },
         validate=check,
     )
@@ -510,9 +506,6 @@ def _sync(
         **({"summary_reason": MISSING_LEGACY} if summary is None else {}),
         "name": name,
         "name_status": "assigned" if name else "unassigned",
-        **(
-            {"worker_results": worker_notifications.summary(pending)} if pending else {}
-        ),
     }
 
 

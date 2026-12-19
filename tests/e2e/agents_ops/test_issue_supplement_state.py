@@ -110,7 +110,7 @@ def test_enabled_since_uses_http_status_and_validates_response(
     payload: Any,
     expected: str | None,
 ) -> None:
-    client = importlib.import_module("issues.cli").GitHub("o/r")
+    client = importlib.import_module("issues.github").GitHub("o/r")
     calls = []
 
     def run(*args: str) -> subprocess.CompletedProcess[str]:
@@ -136,7 +136,7 @@ def test_enabled_since_uses_http_status_and_validates_response(
 def test_network_failure_without_http_status_is_not_disabled(
     api: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    client = importlib.import_module("issues.cli").GitHub("o/r")
+    client = importlib.import_module("issues.github").GitHub("o/r")
     monkeypatch.setattr(
         client,
         "_run",
@@ -157,25 +157,3 @@ def test_package_exports_module_and_workflow_constants(api: Any) -> None:
         "supplement:failed",
         "supplement:skipped",
     } == api.SUPPLEMENT_FINAL_LABELS
-
-
-@pytest.mark.parametrize(
-    "snapshot",
-    [
-        {"rewrite_enabled_since": ENABLED},
-        {"rewrite_enabled_since": ENABLED, "supplement_enabled_since": ENABLED},
-        {},
-    ],
-)
-def test_saved_dispatcher_input_requires_recollection_before_reuse(
-    api: Any, snapshot: dict[str, Any]
-) -> None:
-    collect = importlib.import_module("dispatcher.collect")
-    schema = importlib.import_module("dispatcher.schema")
-    # Rejection must precede even the first issue lookup/digest/publication.
-    with pytest.raises(ValueError, match="recollect.*supplement_enabled_since"):
-        collect.material(snapshot)
-    with pytest.raises(ValueError, match="recollect.*supplement_enabled_since"):
-        schema.guard(snapshot, 1)
-    with pytest.raises(ValueError, match="recollect.*supplement_enabled_since"):
-        schema.validate({}, snapshot)

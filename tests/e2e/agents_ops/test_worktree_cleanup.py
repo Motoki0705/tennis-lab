@@ -10,7 +10,6 @@ import os
 import shutil
 import subprocess
 import sys
-from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -565,43 +564,26 @@ def test_expiry_attempts_stop_when_runner_status_fails(
 
 
 @pytest.mark.parametrize("unconfirmed", [False, True])
-def test_manual_worker_stop_requires_runner_cleanup_proof(
+def test_lead_worker_stop_requires_runner_cleanup_proof(
     lab: Lab, monkeypatch: pytest.MonkeyPatch, unconfirmed: bool
 ) -> None:
     path = lab.add()
     directory, calls = fake_run(lab, path, monkeypatch)
-    row = parent_row()
-    row["tasks"]["2"] = {
-        "delegated": True,
-        "delegation_id": "a" * 32,
-        "worktree": str(path),
-        "worker_runs": [
-            {
-                "delegation_id": "a" * 32,
-                "run_dir": str(directory),
-                "kind": "initial",
-                "recorded_at": "2026-09-21T00:00:00Z",
-            }
-        ],
-    }
-    registry = save_registry(lab, row)
+    target = lab.state_root / "lead/o__r/issue-1/workers/one/turn-001"
+    target.parent.mkdir(parents=True)
+    shutil.move(str(directory), target)
     if unconfirmed:
         monkeypatch.setenv("EXPIRY_UNCONFIRMED", "1")
     cleaner = lab.cleaner()
     cleaner.stopper.timeout = 0
     lab.now += LIFETIME
     code, report = cleaner.run(cleanup=True)
-    task = json.loads(registry.read_text())["parents"]["o/r#1"]["tasks"]["2"]
-    assert task["stopped"] is True
     assert calls.exists()
     assert code == int(unconfirmed)
     assert path.exists() is unconfirmed
-    assert ("worker_ended" in task) is not unconfirmed
     if unconfirmed:
         assert report["results"][0]["deleted"] is False
         assert "unconfirmed" in report["results"][0]["error"]
-    else:
-        assert task["worker_ended"]["delegation_id"] == "a" * 32
 
 
 def test_unrelated_broken_fixture_does_not_block_expired_worktree(lab: Lab) -> None:
@@ -618,9 +600,8 @@ def test_unrelated_broken_fixture_does_not_block_expired_worktree(lab: Lab) -> N
 @pytest.mark.parametrize(
     "location",
     [
-        "parent-sessions/worker-runs/delegation/turn",
-        "parent-sessions/reviews/review/agent-runtime",
-        "review/runs/review/agent-runtime",
+        "lead/o__r/issue-1/workers/alpha/turn-001",
+        "lead/o__r/issue-1/reviews/001/run",
     ],
 )
 def test_unregistered_runner_in_canonical_location_is_stopped(
@@ -659,25 +640,10 @@ def test_corrupt_canonical_runner_is_classified_by_independent_contract(
     assert not calls.exists()
 
 
-def test_registered_external_corruption_only_blocks_its_worktree(lab: Lab) -> None:
+def test_unfinished_reservation_only_blocks_its_worktree(lab: Lab) -> None:
     damaged, healthy = lab.add("damaged"), lab.add("healthy")
-    directory = lab.repo.parent / "external-run"
-    directory.mkdir()
-    (directory / "result.json").write_text('{"result": 1, "result": 2}')
     row = parent_row()
-    row["tasks"]["2"] = {
-        "delegated": True,
-        "delegation_id": "a" * 32,
-        "worktree": str(damaged),
-        "worker_runs": [
-            {
-                "delegation_id": "a" * 32,
-                "run_dir": str(directory),
-                "kind": "registered",
-                "recorded_at": "2026-09-21T00:00:00Z",
-            }
-        ],
-    }
+    row["dispatch"] = {"jobs": {"job": {"phase": "reserved", "cwd": str(damaged)}}}
     save_registry(lab, row)
     lab.now += LIFETIME
     code, report = lab.cleaner().run(cleanup=True)
@@ -689,87 +655,11 @@ def test_registered_external_corruption_only_blocks_its_worktree(lab: Lab) -> No
     }
 
 
-@pytest.mark.parametrize("local_record", [False, True])
-def test_superseded_run_uses_its_own_contract_and_missing_reservation_is_reported(
-    lab: Lab, monkeypatch: pytest.MonkeyPatch, local_record: bool
-) -> None:
-    path = lab.add()
-    directory = lab.repo.parent / "old-run"
-    calls = None
-    if local_record:
-        original, calls = fake_run(lab, path, monkeypatch)
-        shutil.move(str(original), directory)
-    row = parent_row()
-    row["tasks"]["2"] = {
-        "delegated": True,
-        "delegation_id": "b" * 32,
-        "worktree": str(lab.repo / "new-worktree"),
-        "worker_runs": [
-            {
-                "delegation_id": "a" * 32,
-                "run_dir": str(directory),
-                "kind": "initial",
-                "recorded_at": "2026-09-21T00:00:00Z",
-            }
-        ],
-    }
-    save_registry(lab, row)
-    lab.now += LIFETIME
-    report = lab.run(cleanup=True)
-    assert not path.exists()
-    if local_record:
-        assert calls is not None and str(directory) in calls.read_text().splitlines()
-    else:
-        assert any(
-            d["relation"] == "retired_reference" for d in report["stop_diagnostics"]
-        )
-
-
-@pytest.mark.parametrize("point", ["initial", "quarantine"])
-def test_legacy_delegation_waits_for_process_confirmation_and_retries(
-    lab: Lab, monkeypatch: pytest.MonkeyPatch, point: str
-) -> None:
-    path = lab.add()
-    row = parent_row()
-    row["tasks"]["2"] = {
-        "delegated": True,
-        "delegation_id": "a" * 32,
-        "worktree": str(path),
-    }
-    registry = save_registry(lab, row)
-    cleaner = lab.cleaner()
-    lab.now += LIFETIME
-    with monkeypatch.context() as patch:
-
-        def failed(*args: Any) -> None:
-            raise lab.storage.CleanupError("native process still live")
-
-        patch.setattr(
-            cleaner.stopper,
-            "stop_native" if point == "initial" else "stop_moved",
-            failed,
-        )
-        code, report = cleaner.run(cleanup=True)
-    assert code == 1 and not report["results"][0]["deleted"]
-    task = json.loads(registry.read_text())["parents"]["o/r#1"]["tasks"]["2"]
-    assert task["stopped"] and "worker_ended" not in task
-    assert next(iter(lab.records().values()))["phase"] == (
-        "stopping" if point == "initial" else "quarantined"
-    )
-    assert path.exists() is (point == "initial")
-    lab.run(cleanup=True)
-    task = json.loads(registry.read_text())["parents"]["o/r#1"]["tasks"]["2"]
-    assert task["worker_ended"]["delegation_id"] == "a" * 32
-    assert task["worktree_expiry"]["termination"]["source"] == "local_process_absence"
-    assert "runner" in task["worker_ended"]["evidence"]
-    assert not path.exists()
-
-
 def test_dry_run_reports_related_corruption_without_stopping_or_repairing(
     lab: Lab,
 ) -> None:
     path = lab.add()
-    directory = lab.state_root / "parent-sessions/worker-runs/delegation/run"
+    directory = lab.state_root / "lead/o__r/issue-1/workers/alice/turn-001"
     directory.mkdir(parents=True)
     (directory / "result.json").write_text('{"contract": 1, "contract": 2}')
     (directory / "invocation.json").write_text(
@@ -784,7 +674,6 @@ def test_dry_run_reports_related_corruption_without_stopping_or_repairing(
     assert code == 1 and report["results"] == [] and path.exists()
     assert registry.read_bytes() == original
     assert "related runner record" in report["stop_preflight"][0]["errors"][0]
-    assert report["stop_preflight"][0]["legacy_delegations"] == ["2"]
     assert "duplicate keys" in report["errors"][0]
 
 
@@ -808,7 +697,7 @@ def test_parent_ownership_is_released_and_native_process_is_stopped(
         # in that exact session still share the expiring process.
         sibling = {**parent_row(), "status": "handoff_pending", "generation": 4}
         unrelated = {**parent_row(), "session": "codex:unrelated-parent"}
-        confirm = importlib.import_module("parent.state").confirm_owner_mode
+        confirm = importlib.import_module("registry.state").confirm_owner_mode
         for entry in (row, sibling):
             confirm(entry, "manual")
         registry.write_text(
@@ -895,77 +784,6 @@ def test_fd_only_native_agent_releases_manual_parent_ownership(
     current = json.loads(registry.read_text())["parents"]["o/r#1"]
     assert current["status"] == "released"
     assert not path.exists() and {101, 102}.isdisjoint(forest.nodes)
-
-
-@pytest.mark.parametrize("phase", ["reserved", "starting"])
-def test_dispatcher_jobs_finish_and_free_child_reservations(
-    lab: Lab, monkeypatch: pytest.MonkeyPatch, phase: str
-) -> None:
-    path = lab.add()
-    row = parent_row()
-    directory, _ = fake_run(lab, path, monkeypatch)
-    if phase == "reserved":
-        runtime_dir = lab.repo.parent / "not-launched"
-    else:
-        runtime_dir = directory.parent / "dispatch"
-        runtime_dir.mkdir()
-        shutil.move(str(directory), str(runtime_dir / "runtime"))
-    row["tasks"]["2"] = {
-        "delegated": True,
-        "delegation_id": "a" * 32,
-        "worktree": str(path),
-    }
-    job = {
-        "id": "job",
-        "phase": phase,
-        "role": "implementation",
-        "child": 2,
-        "delegation_id": "a" * 32,
-        "directory": str(runtime_dir),
-        "task_id": "a" * 32,
-        "cwd": str(path),
-        "runner": str(lab.repo.parent / "fake-runner"),
-        "worker": None,
-        "runner_exit": None,
-    }
-    row["dispatch"] = {"jobs": {"job": job}, "phase": "waiting", "events": []}
-    registry = save_registry(lab, row)
-    monkeypatch.setattr(
-        lab.lifecycle, "managed", lambda current: current.get("dispatch")
-    )
-    waited = []
-    if phase == "starting":
-        attempts = []
-
-        @contextmanager
-        def delayed_launcher(lock: Path) -> Any:
-            attempts.append(lock)
-            if len(attempts) == 1:
-                # The launcher records its exit after the runner has stopped,
-                # while cleanup is outside the shared registry lock.
-                data = json.loads(registry.read_text())
-                data["parents"]["o/r#1"]["dispatch"]["jobs"]["job"]["runner_exit"] = 143
-                registry.write_text(json.dumps(data))
-                yield None
-            else:
-                yield 1
-
-        monkeypatch.setattr(lab.lifecycle, "gate", delayed_launcher)
-        monkeypatch.setattr(
-            lab.lifecycle,
-            "Event",
-            lambda: SimpleNamespace(wait=lambda duration: waited.append(duration)),
-        )
-    lab.now += LIFETIME
-    lab.run(cleanup=True)
-    current = json.loads(registry.read_text())["parents"]["o/r#1"]
-    assert current["tasks"]["2"]["stopped"] is True
-    assert current["tasks"]["2"]["worker_ended"]["delegation_id"] == "a" * 32
-    assert current["dispatch"]["jobs"]["job"]["phase"] == "ended"
-    if phase == "starting":
-        assert waited
-        assert current["dispatch"]["jobs"]["job"]["runner_exit"] == 143
-    assert not path.exists()
 
 
 @pytest.mark.parametrize("running", [False, True])
@@ -1494,7 +1312,7 @@ def test_split_registry_interruption_is_replayed_before_reading_ownership(
         "generation": row["generation"],
     }
     registry = save_registry(lab, row)
-    state = importlib.import_module("parent.state")
+    state = importlib.import_module("registry.state")
     sibling = parent_row() | {"generation": 7, "status": "handoff_pending"}
     for manual in (row, sibling):
         state.confirm_owner_mode(manual, "manual")
@@ -1517,7 +1335,7 @@ def test_split_registry_interruption_is_replayed_before_reading_ownership(
         lab.real_stop_tree(*args, **kwargs)
 
     monkeypatch.setattr(lab.lifecycle.processes, "stop_tree", stop)
-    native = importlib.import_module("parent.registry_native").NativeRegistry
+    native = importlib.import_module("registry.registry_native").NativeRegistry
     original = native.request
     journal = registry.with_name("worktree-expiry-transaction.json")
 
@@ -1595,7 +1413,7 @@ def test_expiry_reports_every_release_after_reassignment(
     path = lab.add()
     row = parent_row()
     registry = save_registry(lab, row)
-    state = importlib.import_module("parent.state")
+    state = importlib.import_module("registry.state")
     store = state.Store(registry.parent)
     with store.locked():
         sibling = {**parent_row(), "generation": 2}
@@ -1643,13 +1461,10 @@ def test_expiry_reports_every_release_after_reassignment(
         for number in range(1, reassigned + 1):
             key = f"o/r#{number}"
             old = store.parents[key]
-            store.parents[key] = state.start_fresh_assignment(
-                old,
-                f"codex:replacement-{number}",
-                old["generation"] + 1,
-                origin="register",
-                owner_mode="manual",
+            old.update(
+                session=f"codex:replacement-{number}", generation=old["generation"] + 1
             )
+            state.set_assignment_status(old, "active", mode="manual")
         store.save()
 
     before = store.read_data()["parents"]
@@ -1889,9 +1704,7 @@ def test_stale_parent_runtime_does_not_release_new_owner_or_children(
                 }
             },
         }
-        monkeypatch.setattr(
-            lab.lifecycle, "managed", lambda current: current.get("dispatch")
-        )
+
     row["owner_runtime"] = saved
     row["tasks"]["2"] = {
         "worktree": str(lab.repo / ".claude/worktrees/other"),
@@ -1933,7 +1746,7 @@ def test_expiry_preserves_assignments_with_only_stale_worktree_provenance(
     }
     owner["tasks"]["50"] = {"worktree": str(lab.repo), "stopped": False}
     registry = save_registry(lab, owner)
-    state = importlib.import_module("parent.state")
+    state = importlib.import_module("registry.state")
     store = state.Store(registry.parent)
     if location == "moved-shared":
         with store.locked():

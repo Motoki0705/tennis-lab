@@ -1,0 +1,80 @@
+{
+  "type": "object",
+  "definitions": {
+    "pr_numbers": {
+      "type": "array",
+      "minItems": 1,
+      "description": "Include the reviewed PR number once. Additional PR numbers are retained as references.",
+      "items": {
+        "type": "integer",
+        "minimum": 1
+      }
+    },
+    "finding": {
+      "type": "object",
+      "properties": {
+        "prs": {
+          "$ref": "#/definitions/pr_numbers"
+        },
+        "title": {
+          "type": "string"
+        },
+        "detail": {
+          "type": "string"
+        }
+      },
+      "required": ["prs", "title", "detail"],
+      "additionalProperties": false
+    },
+    "blocker": {
+      "type": "object",
+      "properties": {
+        "prs": {
+          "$ref": "#/definitions/pr_numbers"
+        },
+        "title": {
+          "type": "string"
+        },
+        "trigger": {
+          "type": "string",
+          "minLength": 1
+        },
+        "failure": {
+          "type": "string",
+          "minLength": 1
+        },
+        "detail": {
+          "type": "string"
+        }
+      },
+      "required": ["prs", "title", "trigger", "failure", "detail"],
+      "additionalProperties": false
+    }
+  },
+  "properties": {
+    "summary": {
+      "type": "string"
+    },
+    "blockers": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/blocker"
+      }
+    },
+    "minors": {
+      "type": "array",
+      "maxItems": 3,
+      "items": {
+        "$ref": "#/definitions/finding"
+      }
+    },
+    "unchecked": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": ["summary", "blockers", "minors", "unchecked"],
+  "additionalProperties": false
+}

@@ -12,16 +12,13 @@ from datetime import UTC, datetime
 from threading import Lock
 from typing import Any
 
-from parent.session_records import assignments_for
-from worker_status.safety import Guard
+from registry.session_records import assignments_for
 
 from . import activity
 from .access import registry
 from .errors import BoardError
-from .membership import identifier_for, session_name
 from .records import post_view
 from .retirement import departed_assignments
-from .runtime import session_summary
 from .safety import public
 from .service import agents, roster_entry
 from .storage import Store, directory, session_schema
@@ -169,7 +166,7 @@ class BoardReader:
         parents = registry(self.env)
         roster = agents(self.env)["agents"]
         if registry(self.env) != parents:
-            raise BoardError("parent registry changed during roster lookup; retry")
+            raise BoardError("assignment registry changed during roster lookup; retry")
         # Publish the replacement only after all source reads and validation
         # succeed. A failed refresh leaves the last successful observation intact.
         public(roster, parents, self.env)
@@ -329,45 +326,3 @@ class BoardReader:
                 if post["thread_id"] == selected["thread_id"]
             ],
         }
-
-    def execution_names(
-        self, observation: dict[str, Any], herdr: dict[str, Any]
-    ) -> dict[str, Any]:
-        """Join board names and read transcript tails using private session references."""
-        parents = registry(self.env)
-        if any(
-            parents.get(key) != match["owner"]
-            for key, match in herdr["parents"].items()
-        ):
-            raise BoardError("parent assignment changed during execution lookup; retry")
-        secrets = {**parents, **herdr["private"]}
-        guard = Guard(secrets, self.env)
-        summaries = []
-        with self.store.read() as connection:
-            for parent in observation["parents"]:
-                repo, number = parent["repo"].casefold(), parent["parent"]
-                identity = parents[f"{repo}#{number}"]["session"]
-                engine, _, session_id = identity.partition(":")
-                assignment = session_name(connection, parents, identity)
-                parent["roster"] = {
-                    "name": assignment.name if assignment else None,
-                    "identifier": identifier_for(connection, repo, number, assignment),
-                    "source": "board_names / parent_registry",
-                }
-                parent["engine"] = engine
-                summaries.append((parent, session_id))
-        for parent, session_id in summaries:
-            parent["summary"] = session_summary(
-                parent["engine"], session_id, guard, self.env
-            )
-        observation["sessions"] = [
-            session
-            for session in observation["sessions"]
-            if session["key"] in herdr["unregistered"]
-        ]
-        for session in observation["sessions"]:
-            session["summary"] = session_summary(
-                session["engine"], herdr["session_ids"].get(session["key"]), guard, self.env
-            )
-        public(observation, secrets, self.env)
-        return observation

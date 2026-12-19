@@ -7,7 +7,6 @@ There is no fallback transport or session launch.
 from __future__ import annotations
 
 import json
-import re
 import socket
 import subprocess
 import uuid
@@ -15,7 +14,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from herdr_labels.coordination import locked, owner_token
+from herdr_labels.coordination import locked
 from lib import codex_queue
 
 from . import receivers
@@ -26,9 +25,7 @@ from .safety import public
 TRANSPORT_TIMEOUT = 5
 
 
-def claude(
-    env: Mapping[str, str], notification: Notification | receivers.ReceiverBell
-) -> NotificationResult:
+def claude(env: Mapping[str, str], notification: Notification) -> NotificationResult:
     with locked(receivers.root(env) / "routes.lock"):
         try:
             record = receivers.resolve(env, notification)
@@ -42,9 +39,7 @@ def claude(
             {
                 "type": "user",
                 "message": {"role": "user", "content": notification.bell},
-                "from": "tennis-board"
-                if isinstance(notification, Notification)
-                else notification.source,
+                "from": "tennis-board",
                 "uuid": str(uuid.UUID(notification.idempotency_key[:32])),
                 "msg_id": notification.idempotency_key,
             },
@@ -78,34 +73,13 @@ def _accepted(task: dict[str, Any]) -> NotificationResult:
     return NotificationResult(False, "notification_uncertain")
 
 
-def codex_receipt(env: Mapping[str, str], key: str, owner: str, message: str) -> bool:
-    """Check a durable bell's receipt without submitting another queue message."""
-    if not re.fullmatch(r"[0-9a-f]{64}", key):
-        raise BoardError("invalid receiver bell key")
-    root = receivers.root(env)
-    with locked(root / "routes.lock"):
-        task = receivers.read(root / "progression-queue" / key / "task.json")
-        if not task or task.get("prompt") != message:
-            return False
-        identity = f"codex:{task['thread_id']}"
-        if task.get("identity") != identity or owner_token(identity) != owner:
-            return False
-        codex_queue.reconcile(task, lambda: None)
-        return _accepted(task).accepted
-
-
-def codex(
-    env: Mapping[str, str], notification: Notification | receivers.ReceiverBell
-) -> NotificationResult:
-    board_post = isinstance(notification, Notification)
+def codex(env: Mapping[str, str], notification: Notification) -> NotificationResult:
     with locked(receivers.root(env) / "routes.lock"):
         try:
             record = receivers.resolve(env, notification)
             if not Path(record["codex"]).is_file():
                 raise BoardError("Codex CLI unavailable")
-            # Keep the persisted receiver-bell queue used by merge progression.
-            queue = "queue" if board_post else "progression-queue"
-            task_dir = receivers.root(env) / queue / notification.idempotency_key
+            task_dir = receivers.root(env) / "queue" / notification.idempotency_key
             task_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
             task_path = task_dir / "task.json"
             task = receivers.read(task_path)
@@ -121,8 +95,7 @@ def codex(
                 "deliveries": [],
                 "queue_timeout_seconds": TRANSPORT_TIMEOUT,
             }
-            if isinstance(notification, Notification):
-                task.update(post_id=notification.post_id, name=notification.name)
+            task.update(post_id=notification.post_id, name=notification.name)
             _, task["observed_boundary"] = codex_queue.history(task, None)
             if not task["observed_boundary"]["line_complete"]:
                 raise BoardError("Codex rollout is incomplete")
@@ -134,27 +107,23 @@ def codex(
         def persist() -> None:
             receivers.write(task_path, task)
 
-        marker = (
-            f"[board-delivery:{notification.idempotency_key}]"
-            if board_post
-            else notification.bell.split(" ", 1)[0]
-        )
+        marker = f"[board-delivery:{notification.idempotency_key}]"
         codex_queue.enqueue(
             task,
             marker,
             persist=persist,
             command=_command,
-            message=None if board_post else notification.bell,
         )
         codex_queue.reconcile(task, persist)
         return _accepted(task)
 
 
 def configured(env: Mapping[str, str]) -> Notifiers:
-    from . import parent_bells
-
     def send(bell: Notification) -> NotificationResult:
-        return parent_bells.send(env, bell)
+        adapter = {"claude": claude, "codex": codex}.get(bell.engine)
+        if adapter is None:
+            return NotificationResult(False, "route_unavailable", True)
+        return adapter(env, bell)
 
     return {"claude": send, "codex": send}
 

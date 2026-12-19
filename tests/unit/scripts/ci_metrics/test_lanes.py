@@ -23,8 +23,8 @@ DEPENDENCY_CHANGES = {
     "javascript": ("src/tennis_scene/human_annotation/web/static/app.js",),
     "ops-scenarios": (
         ".agents/ops/lib/agent_exec.sh",
-        ".agents/ops/review/merge_gate.py",
-        ".agents/skills/parent-session/SKILL.md",
+        ".agents/ops/lead/gate.py",
+        ".agents/skills/lead-session/SKILL.md",
         "tests/e2e/agents_ops/board_browser.cjs",
     ),
     "agents-documentation": (
@@ -236,8 +236,8 @@ def test_registry_keeps_merge_queue_and_unregistered_tests_always_requested(
         f.startswith("tests/unit/") or "test_knowledge" in f for f in registered
     )
     protected = {
-        "tests/e2e/agents_ops/test_merge_gate.py",
-        "tests/e2e/agents_ops/test_review_policy.py",
+        "tests/unit/agents_ops/test_lead_gate.py",
+        "tests/e2e/agents_ops/test_lead_review.py",
         "tests/e2e/skills/test_training_queue.py",
         "tests/integration/github/test_local_gpu_actions.py",
         "tests/integration/tasks/test_court_keypoint_contract_smoke.py",

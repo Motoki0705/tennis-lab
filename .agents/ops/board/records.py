@@ -164,7 +164,7 @@ def post_view(
 def require_participant(
     connection: sqlite3.Connection, row: dict[str, Any], assignment_id: int | None
 ) -> None:
-    # The local human can view every public post in the Web UI. Parent CLI
+    # The local human can view every public post in the Web UI. Lead CLI
     # access remains limited to the post's saved participants.
     if assignment_id is None:
         return

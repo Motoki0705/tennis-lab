@@ -50,8 +50,27 @@ def main(argv: list[str] | None = None) -> int:
 
         return forward(arguments[0], arguments[1:])
     args = parser().parse_args(arguments)
+    observation = None
     try:
         result: dict[str, Any] = args.handler(args)
+        if args.command == "status":
+            import os
+
+            from lib.identity import session_identity
+            from registry.state import state_directory
+            from runtime import skill_notice
+            from runtime.context import response
+
+            try:
+                observation = skill_notice.observe(
+                    state_directory(), session_identity(os.environ)
+                )
+                result["runtime"] = {
+                    **response(),
+                    "skill_notice": observation.notice if observation else None,
+                }
+            except (OSError, ValueError) as exc:
+                raise LeadError("runtime_unreadable", str(exc)) from exc
     except LeadError as exc:
         refusal = {"status": "refused", "reason": exc.reason, "detail": exc.detail}
         if exc.next_step is not None:
@@ -64,4 +83,6 @@ def main(argv: list[str] | None = None) -> int:
         raise TypeError("exit_code must be an integer")
     print(json.dumps(result, ensure_ascii=False, indent=2))
     sys.stdout.flush()
+    if observation is not None:
+        skill_notice.acknowledge(observation)
     return code

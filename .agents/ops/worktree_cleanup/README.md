@@ -95,35 +95,22 @@ registry更新は行わない。実際の停止・隔離後の参照消失・削
 
 ## 停止と再実行
 
-[lifecycle.py](lifecycle.py) がローカルの親registry・共通ランナー・training queueを連携する。
-対象の委任は `stopped` にして新規起動を止め、共通ランナーで
-terminal result・`cleanup_complete`・runner/CLI/groupの消滅を確認してから `worker_ended` を記録する。
-最初の `status` で終了と回収を確認できたrunはその照合だけで停止済みと扱い、未確認のrunには `stop` を送る。
-共通ランナー導入前など、`worker_runs` 自体がない旧委任は新規起動を止めたうえで、
-管理job・観測済みnative子孫の停止と、その委任のworktreeへのローカル参照不在を確認してから終了扱いにする。
-`worktree_expiry.termination.source=local_process_absence` と確認UTCを残す。runner証拠や別マシンの
-session終了、task成功を推測した記録にはしない。停止失敗中は終了根拠を新たに書かず、次回に再確認する。
-dispatcherの未起動予約は既存cancel APIを使い、起動済jobは停止確認後に `phase=ended` とする。
-期限削除は担当とjobの状態を更新し、dispatcherの内部enabledは変更しない。
-対象worktreeで動くセッションのすべてのactive・引継ぎ待ちの担当を強制解除（`released`）し、dispatcherの自動継続も止める。
+[lifecycle.py](lifecycle.py) が担当名簿、共通ランナー、training queueを照合する。
+対象worktreeで動いていることを確認したセッションの担当と引継ぎ待ちを `released` にする。旧世代の未終了ジョブが対象を参照する場合は削除を止める。過去の委任・結果を更新しない。
 現在のプロセスが対象worktreeを参照し、セッションの識別子、Herdrのプロセス記録、または現在の担当世代に結び付いたプロセス識別が一致する場合に、全担当を解除する。
-現在の参照を確認できない保存cwdは `owner_scope_unverified` としてrepoと親番号を報告し、担当を保持する。
+現在の参照を確認できない保存cwdは `owner_scope_unverified` としてrepoとIssue番号を報告し、担当を保持する。
 保存cwdに結び付いたプロセス識別は、参照確認の対象に含める。その証拠だけで停止対象に加えることはない。
-worktree自体は通常の参照確認・隔離の手順で期限処理する。対象worktreeへの起動待ちの親予約も期限処理する。
+worktree自体は通常の参照確認・隔離の手順で期限処理する。
 解除と削除intentの識別子を同じregistryトランザクションで保存する。
-各削除結果と `results.jsonl` の `released_parents` は、再実行までの間に別の担当者が受領した親も含めてrepo・親番号を全件報告する。
+各削除結果と `results.jsonl` の `released_parents` は、再実行までの間に別の担当者が引き継いだIssueも含めてrepo・Issue番号を全件報告する。
 handoff時は来歴を移管先へ更新し、移管先のnativeプロセスが確認できない場合は旧来歴を失効させる。
 停止未確認は `recovery_required` / `stop_failed` を保持し、削除成功として返さない。
 
-runnerの探索先は [run_records.py](run_records.py) の浅い正規配置（defaultの `logs/*`、
-parent CLIの `worker-runs/*/*`、reviewの `agent-runtime`、dispatcher判定）と、
-registryに明示登録されたrun-dir、および対象processの `AGENT_RUNTIME_RUN_DIR` に限定する。
+[run_records.py](run_records.py) は `logs/*`、リードの `workers/*/turn-*` と `reviews/*/run`、対象プロセスの `AGENT_RUNTIME_RUN_DIR` から共通ランナーを探す。停止前に対象のcwdを、停止後に終了・回収とrunner/CLI/groupの消滅を確認する。
 state root全体の再帰走査や、workflow自身の `result.json` の読み込みは行わない。
 破損したrunner記録は、registryと独立した `invocation.json` のcwdから対象との関係を分類し、
 `stop_diagnostics` に場所・理由・根拠を表示する。対象外と確認できた記録はそのworktreeの削除を止めず、
 関係する記録と関係不明の記録は明示失敗にする。processが継承した環境変数だけでrunnerの所属を決めない。
-置換済みの旧委任でローカルrun-dirが存在しない参照は `retired_reference` として報告する。
-その場所を参照するprocessが対象cwdにいれば再び検査対象にし、記録欠落を失敗として扱う。
 
 [references.py](references.py) が削除の参照ゲートを実装する。隔離後、同じユーザーのprocessと、
 UIDにかかわらず関連を観測したprocessについて、`/proc/<pid>/cwd`・`root`・`exe`・`fd/*`・`maps`
@@ -133,7 +120,7 @@ UIDにかかわらず関連を観測したprocessについて、`/proc/<pid>/cwd
 確認不能なら非0で返す。Git登録解除・実体削除の直前にも確認する。既に隔離済みの再実行にも同じゲートを適用する。
 
 関連は、停止準備・隔離前後に対象への参照を観測したPIDとその観測済み親子連鎖、および
-parent担当・委任、runner、training queue、dispatcherの管理記録から求める。
+担当名簿、runner、training queueの管理記録から求める。
 対象への参照を持たず外へchdirした子も、観測済みなら停止を試み、停止失敗を保持する。
 観測できず対象の参照もない孤児は削除ゲートに含めない。ホスト全体で孤児の不在を証明する処理は行わない。
 別UIDという理由だけで関連PIDを除外せず、停止権限がなければ失敗にする。世代を特定できない管理PIDは
@@ -152,7 +139,7 @@ stat採取後に終了しても、それまでに観測したcwdや親子関係�
 観測済みidentityはpidfdで固定し、親子をSIGSTOPし、全thread停止後の再観測でも子孫を捕捉してSIGKILLする。
 TERM handlerやSIGCONTは実行させず、既知のidentityはreparent後も終了まで確認する。
 自分のagent祖先は停止できないため明示失敗し、mainのserviceから再実行する。
-既存の手動親はHerdrのprivateなsession/process対応も照合する。
+既存の担当はHerdrのprivateなsession/process対応も照合する。
 
 停止記録は `native-observed/` のv4 JSONで、観測済みidentityの `tracked` だけを保存する。
 停止準備・停止後走査・削除直前の確認で新たに観測した参照元と子孫を、判定より前に耐久保存する。
@@ -168,7 +155,7 @@ training queueは既存のシェル単語decoderで参照を探し、既存cance
 
 [cleanup.py](cleanup.py) は全scan/cleanupを同じflockで排他する。多重起動は終了コード3。
 親registryへの期限削除による更新は [registry.py](registry.py) が既存Storeを通して保存する。
-解除と保存済みjournalの回復は[共通の担当変更fence](../parent/README.md#排他とio)を
+解除と保存済みjournalの回復は[共通の担当変更fence](../lib/README.md#registryのlock順)を
 registryより先に取り、実行中の掲示板送信と結果保存を待つ。期限切れでもfenceを迂回しない。
 担当をreleasedにした後にrunner/nativeの停止へ進むため、送信途中のprocessを先に終了させない。
 分割registryの担当行と索引の間で停止した場合は専用intentを照合して次回に更新を完了する。

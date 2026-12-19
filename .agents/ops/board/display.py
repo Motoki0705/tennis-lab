@@ -1,4 +1,4 @@
-"""Event-only projections onto confirmed parent terminals."""
+"""Event-only projections onto confirmed lead terminals."""
 
 from __future__ import annotations
 
@@ -17,17 +17,14 @@ from herdr_labels.coordination import (
     state_root,
 )
 from herdr_labels.service import (
-    WORKER_RESULT_LABEL,
     assignment_labels,
     assignment_summary,
 )
 from lib.agy_session import AgyTui
 from lib.identity import session_identity
-from parent import worker_notifications
-from parent.session_records import active_assignments_for
-from parent.state import Store as ParentStore
+from registry.session_records import active_assignments_for
 
-from .access import as_parent, parent_registry, registry, registry_store
+from .access import as_parent, parent_registry
 from .activity import summary
 from .errors import BoardError
 from .membership import assignment_owners, reference, require_name, session_name
@@ -221,57 +218,6 @@ def publish_inbox(
     return str(result["status"])
 
 
-def sync_worker_results(
-    env: Mapping[str, str],
-    store: ParentStore,
-    key: str,
-    identity: str,
-    generation: int,
-) -> dict[str, Any]:
-    """Project onto the confirmed parent pane, independent of board names."""
-    owner = read_record(
-        state_root(env) / "herdr-labels/owners" / f"{owner_token(identity)}.json"
-    )
-
-    def capture() -> tuple[dict[str, dict[str, Any]], list[dict[str, Any]]]:
-        with store.snapshot():
-            active = active_assignments_for(store.ownership_index(), identity)
-            records = {key: store.parents[key] for key in active}
-        return active, worker_notifications.session_pending(records, identity)
-
-    with confirmed_target(env, identity, owner) as destination:
-        if destination is None:
-            return {"status": "not_configured"}
-        client, guard = destination
-        active, pending = capture()
-        if active.get(key, {}).get("generation") != generation:
-            return {"status": "owner_changed"}
-
-        def check() -> None:
-            if capture() != (active, pending):
-                raise BoardError("parent assignments or worker results changed")
-            guard.check()
-
-        pane = guard.pane
-        parents, issues = assignment_labels(active)
-        if (
-            pane.get("tokens", {}).get("tl_owner") != owner_token(identity)
-            or pane.get("tokens", {}).get("tl_parent") != parents
-            or pane.get("tokens", {}).get("tl_issue") != issues
-        ):
-            raise BoardError(
-                "confirmed parent labels changed; run tl parent display sync"
-            )
-        return client.publish(
-            pane,
-            agent=pane["agent"],
-            display=pane.get("display_agent"),
-            tokens={WORKER_RESULT_LABEL: worker_notifications.label(pending)},
-            validate=check,
-            tokens_only=True,
-        )
-
-
 def _publish_name(
     env: Mapping[str, str],
     identity: str,
@@ -299,9 +245,7 @@ def _publish_name(
             or tokens.get("tl_engine") != pane["agent"]
             or tokens.get("tl_topic", "") != (title or "")
         ):
-            raise BoardError(
-                "confirmed parent label changed; run tl parent display sync"
-            )
+            raise BoardError("confirmed lead label changed; run tl lead display sync")
         result = client.publish(
             pane,
             agent=pane["agent"],
@@ -420,75 +364,32 @@ def _snapshot(
 
 
 def snapshot(env: Mapping[str, str]) -> dict[str, Any] | None:
-    """Counts only, for hooks and for restored parent sessions."""
+    """Counts only, for hooks and for restored lead sessions."""
     return _snapshot(env, session_identity(env))
-
-
-def _contexts(
-    env: Mapping[str, str], identity: str
-) -> tuple[dict[str, Any] | None, str]:
-    from lib.ops_review.progression_notify import notifications
-
-    store = registry_store(env)
-    with store.snapshot():
-        active = active_assignments_for(store.ownership_index(), identity)
-        records = {key: store.parents[key] for key in active}
-    if not records:
-        return None, ""
-
-    lines = []
-    multiple_repos = len({reference(key)[0] for key in records}) > 1
-    for key in sorted(records, key=reference):
-        row = records[key]
-        repo, parent = reference(key)
-        scope = f"--repo {repo} " if multiple_repos else ""
-        pending = [
-            notice
-            for notice in notifications(store, key, row, decisions_only=True)
-            if not notice["acknowledged"]
-        ]
-        workers = worker_notifications.decision_pending(row, identity)
-        if pending:
-            latest = pending[-1]
-            pr = "" if latest["pr"] is None else f"PR #{latest['pr']} "
-            identifier = latest["progression_id"]
-            lines.append(
-                f"[merge-progression] 未確認通知:{len(pending)}件（{pr}{latest['kind']} / run={identifier}）。"
-                f"parent {scope}--parent {parent} merge-status --run-id {identifier} で確認。"
-            )
-        if workers:
-            lines.append(
-                f"[worker-result] {worker_notifications.label(workers)}。"
-                f"tl parent {scope}--parent {parent} status で確認。"
-            )
-    board = _snapshot(env, identity, allow_unassigned=True)
-    if active_assignments_for(registry(env), identity) != active:
-        raise BoardError("parent assignments changed while preparing hook context")
-    return board, "\n".join(lines)
 
 
 def agy_context(env: Mapping[str, str], tui: AgyTui, conversation: str) -> str:
     """For a native hook, use the lock and a previously verified registration."""
     tui.require_conversation(conversation)
-    state, notices = _contexts(env, f"agy:{conversation}")
+    state = _snapshot(env, f"agy:{conversation}", allow_unassigned=True)
     tui.require_conversation(conversation)
     board = (
         f"[board] {state['name']} 宛て未読:{state['unread_count']}。"
-        "作業の区切りで tl parent board inbox --unread を確認。"
+        "作業の区切りで tl lead board inbox --unread を確認。"
         if state and state["unread_count"]
         else ""
     )
-    return "\n".join(filter(None, (board, notices)))
+    return board
 
 
 def context(env: Mapping[str, str]) -> str:
-    state, notices = _contexts(env, session_identity(env))
+    state = _snapshot(env, session_identity(env), allow_unassigned=True)
     if state is None:
-        return notices
+        return ""
     board = (
         f"[board] {state['name']} 宛て未読:{state['unread_count']}、"
         f"配送保留:{state['held_count']}、配送失敗:{state['delivery_failed_count']}。"
-        "tl parent board inbox --unread で確認。question/request は作業の区切りで応答またはackする。"
-        "親の投稿は親間の連絡として扱う。humanの投稿・返信は人間の判断として投稿IDと原文を記録する。"
+        "tl lead board inbox --unread で確認。question/request は作業の区切りで応答またはackする。"
+        "リードの投稿はリード間の連絡として扱う。humanの投稿・返信は人間の判断として投稿IDと原文を記録する。"
     )
-    return "\n".join(filter(None, (board, notices)))
+    return board

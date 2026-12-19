@@ -1,12 +1,12 @@
 use crate::error::{Error, Result};
-use crate::files::{Files, INDEX, JOURNAL, PinnedFile, Reads, same_fingerprint, same_stamp};
+use crate::files::{Files, INDEX, JOURNAL, PinnedFile, same_stamp};
 use crate::transaction::ownership_rows;
 use caseless::default_case_fold_str as casefold;
 use serde::Serialize;
-use serde_json::{Map, Number, Value};
+use serde_json::{Number, Value};
 use sha2::{Digest, Sha256};
 use std::cell::OnceCell;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 
 #[derive(Clone, PartialEq, Serialize)]
@@ -42,22 +42,20 @@ impl Owner {
 
     pub fn from_record(key: &str, value: &Value) -> Result<Self> {
         Self::fields(value)
-            .ok_or_else(|| Error::format(format!("invalid parent-session data types: {key}")))?
+            .ok_or_else(|| Error::format(format!("invalid assignment data types: {key}")))?
             .validate(key)
     }
 
     fn validate(self, key: &str) -> Result<Self> {
         if !known_status(&self.status) {
-            return Err(Error::format(format!(
-                "invalid parent-session record: {key}"
-            )));
+            return Err(Error::format(format!("invalid assignment record: {key}")));
         }
         if self.session.is_empty()
             || self.generation.as_str().starts_with('-')
             || self.generation.as_str() == "0"
         {
             return Err(Error::format(format!(
-                "invalid parent-session data types: {key}"
+                "invalid assignment data types: {key}"
             )));
         }
         Ok(self)
@@ -185,11 +183,9 @@ pub(crate) fn record_owner(key: &str, value: &Value) -> Result<Owner> {
         .any(|field| value.get(field).is_none())
         || !value["status"].as_str().is_some_and(known_status)
     {
-        return Err(Error::format(format!(
-            "invalid parent-session record: {key}"
-        )));
+        return Err(Error::format(format!("invalid assignment record: {key}")));
     }
-    let invalid = || Error::format(format!("invalid parent-session data types: {key}"));
+    let invalid = || Error::format(format!("invalid assignment data types: {key}"));
     let owner = Owner::from_record(key, value)?;
     if !value["tasks"]
         .as_object()
@@ -238,32 +234,17 @@ impl Record {
         Ok(())
     }
 
-    pub fn read(&self, reads: &mut Reads) -> Result<&Value> {
+    pub fn read(&self) -> Result<&Value> {
         if self.value.get().is_none() {
             let file = self
                 .file
                 .as_ref()
                 .expect("unmaterialized record owns a file");
-            let value = file.json(&self.path, reads)?;
+            let value = file.json(&self.path)?;
             self.check_split_value(&value)?;
             let _ = self.value.set(Rc::new(value));
         }
         Ok(self.value.get().expect("record was materialized"))
-    }
-
-    fn differs(&self, other: &Self, reads: &mut Reads) -> Result<bool> {
-        if let (Some(before), Some(after)) = (&self.file, &other.file) {
-            if self.owner == other.owner && same_fingerprint(&before.stamp, &after.stamp) {
-                return Ok(false);
-            }
-            // An editor can write the original inode in place. There is no
-            // previous file to compare unless read before the edit.
-            if before.same_inode(after) {
-                other.read(reads)?;
-                return Ok(true);
-            }
-        }
-        Ok(self.read(reads)? != other.read(reads)?)
     }
 }
 
@@ -285,36 +266,26 @@ pub(crate) struct View<'a> {
 }
 
 impl Snapshot {
-    pub fn read(
-        files: &mut Files,
-        previous: Option<&Self>,
-        validated: bool,
-        reads: &mut Reads,
-    ) -> Result<Self> {
+    pub fn read(files: &mut Files, previous: Option<&Self>, validated: bool) -> Result<Self> {
         if files.writable() {
-            return Self::capture(files, previous, validated, reads);
+            return Self::capture(files, previous, validated);
         }
         // Lock-free readers can straddle index publication. Retry with the
         // matching journal and index instead of pairing two transactions.
         for _ in 0..3 {
             let index = files.stat(INDEX)?;
             let journal = files.stat(JOURNAL)?;
-            let snapshot = Self::capture(files, previous, validated, reads);
+            let snapshot = Self::capture(files, previous, validated);
             if same_stamp(index, files.stat(INDEX)?) && same_stamp(journal, files.stat(JOURNAL)?) {
                 return snapshot;
             }
         }
         Err(Error::conflict(
-            "parent registry changed while opening a read-only view",
+            "assignment registry changed while opening a read-only view",
         ))
     }
 
-    fn capture(
-        files: &mut Files,
-        previous: Option<&Self>,
-        validated: bool,
-        reads: &mut Reads,
-    ) -> Result<Self> {
+    fn capture(files: &mut Files, previous: Option<&Self>, validated: bool) -> Result<Self> {
         files.verify()?;
         let stamp = files.stat(INDEX)?;
         let unchanged = previous.filter(|s| same_stamp(s.stamp(), stamp));
@@ -342,9 +313,9 @@ impl Snapshot {
         };
         let mut index = match unchanged.and_then(|s| s.split_index.as_ref()) {
             Some(index) => index.clone(),
-            None => file.json(INDEX, reads)?,
+            None => file.json(INDEX)?,
         };
-        let invalid = || Error::format("unknown or malformed parent-session state");
+        let invalid = || Error::format("unknown or malformed registry state");
         let envelope = index.as_object_mut().ok_or_else(invalid)?;
         let version = match envelope.get("version").and_then(Value::as_u64) {
             Some(1) if envelope.len() == 2 => 1,
@@ -369,7 +340,7 @@ impl Snapshot {
             entries.clone()
         };
         let mut recovered = if version == 2 && !files.writable() {
-            ownership_rows(files, &index, reads)?
+            ownership_rows(files, &index)?
         } else {
             BTreeMap::new()
         };
@@ -459,11 +430,11 @@ impl Snapshot {
         if validated
             && !valid_session_owners(
                 rows.iter().map(|(key, row)| (key.as_str(), row.owner())),
-                |key| Ok(manual_owner(rows[key].read(reads)?)),
+                |key| Ok(manual_owner(rows[key].read()?)),
             )?
         {
             return Err(Error::format(
-                "registry contains multiple active parents for one session",
+                "registry contains multiple active assignments for one session",
             ));
         }
         Ok(Self {
@@ -511,148 +482,7 @@ impl Snapshot {
         }
     }
 
-    pub fn read_row(&self, key: &str, reads: &mut Reads) -> Result<Option<&Value>> {
-        self.rows.get(key).map(|row| row.read(reads)).transpose()
+    pub fn read_row(&self, key: &str) -> Result<Option<&Value>> {
+        self.rows.get(key).map(|row| row.read()).transpose()
     }
-
-    pub fn read_folded_row(&self, key: &str, reads: &mut Reads) -> Result<Option<&Value>> {
-        let key = casefold(key);
-        let mut matches = self.rows.iter().filter(|(name, _)| casefold(name) == key);
-        let row = matches.next();
-        if matches.next().is_some() {
-            return Err(Error::format(
-                "manual worker parent is missing or ambiguous",
-            ));
-        }
-        row.map(|(_, record)| record.read(reads)).transpose()
-    }
-
-    pub fn changed(&self, after: &Self, reads: &mut Reads) -> Result<BTreeSet<String>> {
-        let mut changed = BTreeSet::new();
-        for (key, before) in &self.rows {
-            if let Some(next) = after.rows.get(key)
-                && !before.differs(next, reads)?
-            {
-                continue;
-            }
-            changed.insert(key.clone());
-        }
-        for (key, row) in &after.rows {
-            if !self.rows.contains_key(key) {
-                row.read(reads)?;
-                changed.insert(key.clone());
-            }
-        }
-        Ok(changed)
-    }
-}
-
-fn project_tasks(value: &Value, worker_refs: bool) -> Value {
-    fn project_worker(task: &Value, include_helpers: bool) -> Value {
-        let Some(task) = task.as_object() else {
-            return task.clone();
-        };
-        let mut output = Map::new();
-        for field in ["branch", "worktree", "worker_runs", "launch_failures"] {
-            if let Some(value) = task.get(field) {
-                let field_value = match (field, value.as_array()) {
-                    ("worker_runs", Some(entries)) => select(entries, "run_dir"),
-                    ("launch_failures", Some(entries)) => select(entries, "stderr_file"),
-                    _ => value.clone(),
-                };
-                output.insert(field.to_owned(), field_value);
-            }
-        }
-        if include_helpers && let Some(helpers) = task.get("helpers") {
-            let value = if let Some(helpers) = helpers.as_object() {
-                Value::Object(
-                    helpers
-                        .iter()
-                        .map(|(key, task)| (key.clone(), project_worker(task, false)))
-                        .collect(),
-                )
-            } else {
-                helpers.clone()
-            };
-            output.insert("helpers".to_owned(), value);
-        }
-        Value::Object(output)
-    }
-
-    fn select(entries: &[Value], field: &str) -> Value {
-        Value::Array(
-            entries
-                .iter()
-                .map(|entry| {
-                    if let Some(object) = entry.as_object() {
-                        Value::Object(
-                            object
-                                .get(field)
-                                .map(|v| (field.to_owned(), v.clone()))
-                                .into_iter()
-                                .collect(),
-                        )
-                    } else {
-                        entry.clone()
-                    }
-                })
-                .collect(),
-        )
-    }
-
-    let tasks = value["tasks"].as_object().expect("validated tasks");
-    let fields = tasks.iter().filter_map(|(key, task)| {
-        let authorization = task.get("authorization");
-        if !worker_refs && authorization.is_none() {
-            return None;
-        }
-        let mut fields = if worker_refs {
-            project_worker(task, true)
-        } else {
-            Value::Object(Map::new())
-        };
-        if let Some(authorization) = authorization {
-            fields["authorization"] = authorization.clone();
-        }
-        Some((key.clone(), fields))
-    });
-    Value::Object(fields.collect())
-}
-
-/// Keep the saved evidence for both projections so the Python caller can
-/// apply the same authorization and review-settings checks as for a full row.
-pub(crate) fn project(value: &Value, worker_refs: bool) -> Result<Value> {
-    let mut projection = Map::new();
-    if !worker_refs && let Some(merges) = value.get("knowledge_merges") {
-        projection.insert("knowledge_merges".to_owned(), merges.clone());
-    }
-    let reviews = value["reviews"].as_array().expect("validated reviews");
-    let mut requests = Vec::with_capacity(reviews.len());
-    for review in reviews {
-        let request = &review["request"];
-        let version = request["schema_version"]
-            .as_u64()
-            .filter(|version| (1..=4).contains(version))
-            .ok_or_else(|| Error::format("unknown or malformed saved review request"))?;
-        let evidence = [
-            "schema_version",
-            "authorization",
-            "review_selection",
-            "review_run_id",
-        ];
-        let references = if !worker_refs && version == 4 {
-            ["prs", "kind"].as_slice()
-        } else {
-            &[]
-        };
-        let fields: Map<_, _> = evidence
-            .iter()
-            .chain(references)
-            .filter_map(|&key| request.get(key).map(|v| (key.to_owned(), v.clone())))
-            .collect();
-        requests.push(serde_json::json!({"request": fields}));
-    }
-    projection.insert("tasks".to_owned(), project_tasks(value, worker_refs));
-    projection.insert("reviews".to_owned(), Value::Array(requests));
-    Ok(Value::Object(projection))
 }

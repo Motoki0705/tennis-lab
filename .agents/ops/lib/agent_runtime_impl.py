@@ -34,11 +34,9 @@ from agent_output import OutputSchema
 from agent_settings import (
     RESEARCH_KNOWLEDGE_PROFILE,
     command,
+    execution_contract,
     resolve,
-    session_contract,
 )
-from decision_logs.capture import RETRIEVAL_ENV, RUNTIME_ENV  # noqa: E402
-from decision_logs.observations import runtime_record  # noqa: E402
 from opsproc import (
     _live_group_members,
     _terminate_group,
@@ -50,7 +48,6 @@ from runtime.context import checkout_environment
 
 from lib.d_capacity import REFUSED, CapacityError, require_capacity  # noqa: E402
 from lib.git_environment import git_environment
-from lib.review_settings import read_object as read_review_selection  # noqa: E402
 
 VERSION = 1
 IDENTITY_ENV = {
@@ -76,8 +73,6 @@ def write_json(path: Path, value: dict[str, Any]) -> None:
         os.fsync(fd)
     finally:
         os.close(fd)
-    if path.name == "result.json":
-        runtime_record(path, value)
 
 
 def read_json(path: Path) -> dict[str, Any]:
@@ -137,9 +132,7 @@ def parser() -> argparse.ArgumentParser:
     result.add_argument(
         "action", nargs="?", choices=("run", "resume", "stop", "status"), default="run"
     )
-    group = result.add_mutually_exclusive_group()
-    group.add_argument("--agent", choices=("claude", "codex"))
-    group.add_argument("--role", choices=("parent", "implementation"))
+    result.add_argument("--agent", choices=("claude", "codex"))
     result.add_argument("--cwd", type=Path)
     result.add_argument(
         "--read-dir",
@@ -153,16 +146,10 @@ def parser() -> argparse.ArgumentParser:
     result.add_argument(
         "--json-schema", type=Path, help="JSON Schema file for the final response"
     )
-    result.add_argument(
-        "--mcp-config", type=Path, help="host-provided stdio MCP server configuration"
-    )
     result.add_argument("--mode", choices=("read-only", "write"), default="read-only")
     result.add_argument("--profile")
     result.add_argument("--model")
     result.add_argument("--effort")
-    result.add_argument("--repair-id")
-    result.add_argument("--repair-pr", type=int)
-    result.add_argument("--review-selection-file", type=Path)
     result.add_argument("--task-id")
     result.add_argument("--branch")
     result.add_argument("--run-dir", type=Path)
@@ -294,12 +281,8 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
 def _run(args: argparse.Namespace, signals: ExitStack) -> dict[str, Any]:
     if args.cleanup_confirmation is not None:
         raise ValueError("--cleanup-confirmation requires stop")
-    if (
-        args.cwd is None
-        or args.prompt_file is None
-        or (args.agent is None and args.role is None)
-    ):
-        raise ValueError("--agent/--role, --cwd and --prompt-file are required")
+    if args.cwd is None or args.prompt_file is None or args.agent is None:
+        raise ValueError("--agent, --cwd and --prompt-file are required")
     if args.run_dir is None and args.out is None:
         raise ValueError("--run-dir or --out is required")
     if args.task_id is not None and not args.task_id.strip():
@@ -308,19 +291,10 @@ def _run(args: argparse.Namespace, signals: ExitStack) -> dict[str, Any]:
         not math.isfinite(args.timeout) or args.timeout <= 0
     ):
         raise ValueError("--timeout must be finite and positive")
-    if args.role and args.profile is not None:
-        raise ValueError("--role cannot be combined with --profile")
     if args.action == "resume" and (args.resume_from is None or not args.task_id):
         raise ValueError("resume requires --resume-from and --task-id")
     if args.action != "resume" and args.resume_from is not None:
         raise ValueError("--resume-from requires resume")
-    repair = None
-    if args.repair_id is not None or args.repair_pr is not None:
-        from lib.repair_turn import request
-
-        repair = request(args.repair_id, args.repair_pr)
-        if args.action != "resume":
-            raise ValueError("repair turn requires resume")
     cwd = args.cwd.resolve(strict=True)
     if not cwd.is_dir():
         raise ValueError("--cwd is not a directory")
@@ -330,7 +304,7 @@ def _run(args: argparse.Namespace, signals: ExitStack) -> dict[str, Any]:
         raise ValueError("--read-dir must name an existing directory") from exc
     if any(not Path(path).is_dir() for path in read_dirs):
         raise ValueError("--read-dir must name an existing directory")
-    agent = args.agent or ("claude" if args.role == "parent" else "codex")
+    agent = args.agent
     output_schema = (
         OutputSchema(args.json_schema, agent=agent)
         if args.json_schema is not None
@@ -345,13 +319,6 @@ def _run(args: argparse.Namespace, signals: ExitStack) -> dict[str, Any]:
     previous = (
         read_json(args.resume_from.resolve() / "result.json")
         if args.resume_from
-        else None
-    )
-    review_selection = (
-        read_review_selection(args.review_selection_file)
-        if args.review_selection_file is not None
-        else previous["contract"].get("review_selection")
-        if previous
         else None
     )
     saved_model = None
@@ -371,16 +338,8 @@ def _run(args: argparse.Namespace, signals: ExitStack) -> dict[str, Any]:
                 # An explicit same-model check on resume is not a new override.
                 args.model = prior_settings["overrides"].get("model")
             elif args.profile == "review":
-                if review_selection != previous["contract"].get("review_selection"):
-                    raise ValueError(
-                        "resume review selection differs from the saved contract"
-                    )
                 saved_review = prior_settings["selected"]
         for key in ("model", "effort"):
-            if key == "effort" and (
-                repair is not None or "repair" in previous["contract"]
-            ):
-                continue
             if getattr(args, key) is None:
                 setattr(args, key, prior_settings["overrides"].get(key))
     settings = resolve(
@@ -390,8 +349,6 @@ def _run(args: argparse.Namespace, signals: ExitStack) -> dict[str, Any]:
         args.model,
         args.effort,
         args.mode,
-        review_selection=review_selection,
-        repair=repair,
         saved_model=saved_model,
         saved_review=saved_review,
     )
@@ -413,21 +370,8 @@ def _run(args: argparse.Namespace, signals: ExitStack) -> dict[str, Any]:
         "settings": settings,
         "runtime_home": str(home) if agent == "codex" else str(Path.home() / ".claude"),
     }
-    if review_selection is not None:
-        contract["review_selection"] = review_selection
-    if repair is not None:
-        contract["repair"] = repair
     if output_schema is not None:
         contract["json_schema_sha256"] = output_schema.sha256
-    mcp_bytes = None
-    if args.mcp_config is not None:
-        if args.mode != "read-only" or (agent, args.profile) not in {
-            ("codex", "review"),
-            ("claude", "review"),
-        }:
-            raise ValueError("MCP config requires a read-only review profile")
-        mcp_bytes = args.mcp_config.read_bytes()
-        contract["mcp_config_sha256"] = hashlib.sha256(mcp_bytes).hexdigest()
     if branch == "(detached)":
         head = subprocess.run(
             ["git", "rev-parse", "--verify", "HEAD"],
@@ -440,11 +384,11 @@ def _run(args: argparse.Namespace, signals: ExitStack) -> dict[str, Any]:
         if head.returncode:
             raise ValueError("failed to read detached worktree HEAD")
         contract["detached_head"] = head.stdout.strip()
-    if previous and session_contract(contract) != session_contract(
+    if previous and execution_contract(contract) != execution_contract(
         previous["contract"]
     ):
         raise ValueError(
-            "resume task/worktree/branch/read_dirs/json_schema/review_selection/settings differ from the saved contract"
+            "resume task/worktree/branch/read_dirs/json_schema/settings differ from the saved contract"
         )
     run_id = str(uuid.uuid4())
     log_dir = (
@@ -461,11 +405,6 @@ def _run(args: argparse.Namespace, signals: ExitStack) -> dict[str, Any]:
         raise ValueError("prompt and output paths must differ")
     if out.resolve() == args.config_file.resolve():
         raise ValueError("config and output paths must differ")
-    if (
-        args.review_selection_file is not None
-        and out.resolve() == args.review_selection_file.resolve()
-    ):
-        raise ValueError("review selection and output paths must differ")
     if args.json_schema is not None and out.resolve() == args.json_schema.resolve():
         raise ValueError("schema and output paths must differ")
     if out.parent.resolve() == run_dir and out.name != "final.md":
@@ -492,13 +431,6 @@ def _run(args: argparse.Namespace, signals: ExitStack) -> dict[str, Any]:
             state = read_json(root / "session.json")
             if state["latest_run"] != str(args.resume_from.resolve()):
                 raise ValueError("resume-from is not the latest session run")
-            if repair is not None:
-                attempts = state.setdefault("repair_runs", {})
-                if repair["repair_id"] in attempts:
-                    raise ValueError(
-                        "repair ID already has a session run; recover its reservation"
-                    )
-                attempts[repair["repair_id"]] = str(run_dir)
             if previous["result"] == "running":
                 raise ValueError(
                     "previous run is still running or unreconciled; inspect status/stop first"
@@ -539,8 +471,6 @@ def _run(args: argparse.Namespace, signals: ExitStack) -> dict[str, Any]:
                 "last_turn_id": None,
             }
         state["latest_run"] = str(run_dir)
-        if review_selection is not None:
-            write_json(run_dir / "review-selection.json", review_selection)
         events = Events(
             agent,
             settings["selected"],
@@ -593,17 +523,11 @@ def _run(args: argparse.Namespace, signals: ExitStack) -> dict[str, Any]:
         if schema_path is not None:
             assert output_schema is not None
             schema_path.write_bytes(output_schema.raw)
-            if args.profile == "issue_judgement":
-                schema_path = run_dir / "transport-schema.json"
-                write_json(schema_path, output_schema.codex_transport_schema())
-        mcp_path = run_dir / "mcp-config.json" if mcp_bytes is not None else None
-        if mcp_path is not None:
-            assert mcp_bytes is not None
-            mcp_path.write_bytes(mcp_bytes)
         env = {
             k: v
             for k, v in checkout_environment(os.environ).items()
-            if k not in IDENTITY_ENV | {RUNTIME_ENV, RETRIEVAL_ENV}
+            if k
+            not in IDENTITY_ENV | {"DECISION_LOG_CAPTURE", "DECISION_LOG_RETRIEVAL"}
         }
         removed_environment_keys = sorted(os.environ.keys() - env.keys())
         env.update(
@@ -626,7 +550,6 @@ def _run(args: argparse.Namespace, signals: ExitStack) -> dict[str, Any]:
                 state["session_id"],
                 read_dirs,
                 schema_path,
-                mcp_path,
             )
             if args.profile == RESEARCH_KNOWLEDGE_PROFILE:
                 # Older CLIs can silently ignore an unknown --settings key.
@@ -732,7 +655,7 @@ def _run(args: argparse.Namespace, signals: ExitStack) -> dict[str, Any]:
             exit_code=status if status >= 0 else 128 - status,
             finished_at=time.time(),
         )
-        # A capacity refusal leaves the previous turn and any repair slot intact.
+        # A capacity refusal leaves the previous turn intact.
         save(update_session=reason != "capacity_blocked")
         print(
             f"agent_exec: agent={agent} mode={args.mode}"

@@ -27,7 +27,6 @@ user managerが停止していても、過去のjournalは読める。
 
 | 対象 | 役割 |
 |---|---|
-| `parent-publications` | [親の監査記録](../worker_logs/README.md#通常操作と自動回収)の公開を5分ごとに再試行するtimer/service |
 | `cleanup` | 既存のmerge済みbranch整理timer/service。worktreeの期限削除とは別 |
 | `git-sync` | [メインcheckoutの30分周期fast-forward](../git_sync/README.md) |
 | `worktree-cleanup` | [作成から336時間のworktree強制削除](../worktree_cleanup/README.md)。毎日04:30 Asia/Tokyo |
@@ -136,8 +135,9 @@ serviceの `ExecStart` は `%h/.local/bin/tl <entry> …` とし、有効世代�
 | `tennis-lab-memory-autodream.{service,timer}` | 共有memoryの定期保守 |
 | `tennis-lab-ci-watch.{service,timer}` | main push CIの監視 |
 | `tennis-lab-dispatch-judgement.{service,timer}` / `tennis-lab-dispatch-supervisor.service` | issueの自律着手判定と、判定で予約した親の常駐監視 |
-| `tennis-lab-improvement-expire.{service,timer}` | 改善提案の期限切れclose。`tl parent improvement-expire` の手動実行は残る |
-| `tennis-lab-parent-feedback.{service,timer}` | 親運用フィードバックの期間ローテーション。`tl parent feedback-rotate` の手動実行は残る |
+| `tennis-lab-improvement-expire.{service,timer}` | 改善提案の期限切れclose |
+| `tennis-lab-parent-publications.{service,timer}` | 旧ログの公開再試行。保存済みログは保持する |
+| `tennis-lab-parent-feedback.{service,timer}` | 親運用フィードバックの期間ローテーション |
 
 ホストに残っている場合は、対象のstemごとに停止・無効化・リンク削除を行い、最後にdaemon-reloadする。
 

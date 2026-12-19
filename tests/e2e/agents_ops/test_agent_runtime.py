@@ -16,7 +16,6 @@ from typing import Any
 import pytest
 
 from tests.support.agents_ops.model_pins import (
-    CODEX_REVIEW_MODEL,
     OLD_ASTRA,
     OLD_SOL,
     WORKER_ALTERNATE_MODEL,
@@ -177,79 +176,6 @@ def h(tmp_path: Path) -> Harness:
     return Harness(tmp_path)
 
 
-@pytest.mark.parametrize("legacy_default", [False, True])
-def test_repair_resumes_same_model_session_then_returns_to_max(
-    h: Harness, legacy_default: bool
-) -> None:
-    model = OLD_SOL if legacy_default else WORKER_DEFAULT_MODEL
-    initial_options = (
-        ("--config-file", str(previous_config(h.root / "previous.conf")))
-        if legacy_default
-        else ("--model", model)
-    )
-    assert h.run(extra=("--mode", "write", *initial_options)).returncode == 0
-    initial = h.result()
-    proc = h.run(
-        "repair",
-        action="resume",
-        extra=(
-            "--mode",
-            "write",
-            "--resume-from",
-            str(h.root / "initial"),
-            "--repair-id",
-            "ci-1",
-            "--repair-pr",
-            "42",
-            "--effort",
-            "high",
-            "--model",
-            model,
-        ),
-    )
-    assert proc.returncode == 0, proc.stderr
-    repaired = h.result("repair")
-    settings = repaired["contract"]["settings"]
-    assert settings["selected"]["model"] == model
-    if legacy_default:
-        assert settings["overrides"] == {"effort": "high"}
-        assert settings["selection_sources"]["model"] == "CODEX_MODEL"
-        assert settings["model_continuation"] == "CODEX_CONTINUATION_MODELS"
-    assert repaired["runtime"]["session_id"] == initial["runtime"]["session_id"]
-    assert repaired["runtime"]["effective"]["effort"]["value"] == "high"
-    assert repaired["contract"]["repair"] == {
-        "schema_version": 1,
-        "repair_id": "ci-1",
-        "pr": 42,
-    }
-    proc = h.run(
-        "normal",
-        action="resume",
-        extra=("--mode", "write", "--resume-from", str(h.root / "repair")),
-    )
-    assert proc.returncode == 0, proc.stderr
-    normal = h.result("normal")
-    assert normal["runtime"]["session_id"] == initial["runtime"]["session_id"]
-    assert normal["runtime"]["effective"]["effort"]["value"] == "max"
-    assert normal["runtime"]["effective"]["model"]["value"] == model
-    duplicate = h.run(
-        "duplicate",
-        action="resume",
-        extra=(
-            "--mode",
-            "write",
-            "--resume-from",
-            str(h.root / "normal"),
-            "--repair-id",
-            "ci-1",
-            "--repair-pr",
-            "42",
-        ),
-    )
-    assert duplicate.returncode == 2 and "already has" in duplicate.stderr
-    assert not (h.root / "duplicate").exists()
-
-
 @pytest.mark.parametrize("override", [None, OLD_ASTRA], ids=["default", "alternate"])
 def test_worker_resume_keeps_saved_model_after_pin_change(
     h: Harness, override: str | None
@@ -343,36 +269,6 @@ def test_worker_resume_keeps_a_selected_non_max_pair(h: Harness) -> None:
         ),
     )
     assert changed.returncode == 2 and not (h.root / "changed").exists()
-
-
-@pytest.mark.parametrize(
-    "mutation", ["initial", "readonly", "model", "effort", "missing_pr", "no_marker"]
-)
-def test_repair_exception_cannot_change_other_contracts(
-    h: Harness, mutation: str
-) -> None:
-    assert h.run(extra=("--mode", "write")).returncode == 0
-    options = ["--mode", "write", "--repair-id", "ci-1", "--repair-pr", "42"]
-    action = "resume"
-    if mutation == "initial":
-        action = "run"
-    else:
-        options += ["--resume-from", str(h.root / "initial")]
-    if mutation == "readonly":
-        options[1] = "read-only"
-    elif mutation == "model":
-        options += ["--model", WORKER_ALTERNATE_MODEL]
-    elif mutation == "effort":
-        options += ["--effort", "max"]
-    elif mutation == "missing_pr":
-        options[4:6] = []
-    elif mutation == "no_marker":
-        options[2:6] = ["--effort", "high"]
-    before = (h.root / "args.txt").read_bytes()
-    proc = h.run("invalid-repair", action=action, extra=tuple(options))
-    assert proc.returncode == 2, proc.stderr
-    assert (h.root / "args.txt").read_bytes() == before
-    assert not (h.root / "invalid-repair").exists()
 
 
 @pytest.mark.parametrize("scenario", ["success", "web_search", "malformed"])
@@ -942,16 +838,11 @@ def test_resume_refuses_changed_read_dirs_before_launch(
     assert not (h.root / "rejected").exists()
 
 
-@pytest.mark.parametrize("profile", ["review", "issue_judgement"])
+@pytest.mark.parametrize("profile", ["review"])
 def test_read_dirs_do_not_change_codex_profile_arguments(
     h: Harness, profile: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     extra: tuple[str, ...] = ("--profile", profile)
-    if profile == "review":
-        from tests.e2e.agents_ops.test_review_model_selection import choice_files
-
-        config, path, _ = choice_files(h, monkeypatch, CODEX_REVIEW_MODEL, mode="fixed")
-        extra += ("--config-file", str(config), "--review-selection-file", str(path))
     initial = h.run(extra=extra)
     assert initial.returncode == 0, initial.stderr
     assert h.result()["contract"]["read_dirs"] == []
@@ -1068,11 +959,6 @@ def test_web_search_completes_and_resumes_without_losing_raw_events(
     # The fake deliberately emits searches even when disabled, to retain support
     # for historical/unexpected CLI events without weakening output validation.
     extra: tuple[str, ...] = ("--profile", profile) if profile else ()
-    if profile == "review":
-        from tests.e2e.agents_ops.test_review_model_selection import choice_files
-
-        config, path, _ = choice_files(h, monkeypatch, CODEX_REVIEW_MODEL, mode="fixed")
-        extra += ("--config-file", str(config), "--review-selection-file", str(path))
     proc = h.run(scenario="web_search", extra=extra)
     assert proc.returncode == 0, proc.stderr
     initial = h.result()
@@ -1104,17 +990,7 @@ def test_web_search_completes_and_resumes_without_losing_raw_events(
 def test_review_resume_rejects_missing_or_changed_search_contract_before_launch(
     h: Harness, web_search: str | None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from tests.e2e.agents_ops.test_review_model_selection import choice_files
-
-    config, path, _ = choice_files(h, monkeypatch, CODEX_REVIEW_MODEL, mode="fixed")
-    extra = (
-        "--profile",
-        "review",
-        "--config-file",
-        str(config),
-        "--review-selection-file",
-        str(path),
-    )
+    extra = ("--profile", "review")
     assert h.run(extra=extra).returncode == 0
     previous = h.result()
     if web_search is None:
@@ -1188,9 +1064,8 @@ def test_resumed_runtime_must_report_the_same_session(h: Harness) -> None:
     assert h.result("bad-resume")["result"] == "failed"
 
 
-def test_stdin_and_role_entry(h: Harness) -> None:
+def test_stdin_entry(h: Harness) -> None:
     cmd = h.cmd()
-    cmd[cmd.index("--agent") : cmd.index("--agent") + 2] = ["--role", "implementation"]
     cmd[cmd.index("--prompt-file") + 1] = "-"
     proc = subprocess.run(
         cmd,

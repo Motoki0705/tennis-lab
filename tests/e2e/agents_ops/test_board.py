@@ -20,9 +20,8 @@ import pytest
 
 from tests.e2e.agents_ops.test_herdr_labels import Labels
 from tests.e2e.agents_ops.test_herdr_labels import labels as labels
-from tests.e2e.agents_ops.test_parent_session import ParentEnv
-from tests.e2e.agents_ops.test_parent_session import parent_env as parent_env
-from tests.support.agents_ops.improvements import end_after_verified_merge
+from tests.support.agents_ops.lead_env import LeadEnv
+from tests.support.agents_ops.lead_env import lead_env as lead_env
 
 OPS = Path(__file__).resolve().parents[3] / ".agents/ops"
 NOW = datetime(2026, 10, 22, tzinfo=UTC)
@@ -41,7 +40,7 @@ def board(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
 
 def run_board(env: dict[str, str], *args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        [sys.executable, "-m", "board", *args],
+        [sys.executable, "-m", "lead", "board", *args],
         env=env,
         text=True,
         capture_output=True,
@@ -833,7 +832,7 @@ def test_private_permissions_wal_and_rollback(
 
 
 def test_parallel_processes_allocate_unique_ordered_names(
-    board: SimpleNamespace, parent_env: ParentEnv
+    board: SimpleNamespace, lead_env: LeadEnv
 ) -> None:
     script = """from board.storage import Store, directory
 from board.names import ensure_name
@@ -847,7 +846,7 @@ print(value.name)
     def allocate(parent: int) -> str:
         result = subprocess.run(
             [sys.executable, "-c", script, str(parent)],
-            env=parent_env.env,
+            env=lead_env.env,
             capture_output=True,
             text=True,
             check=False,
@@ -973,35 +972,32 @@ def test_older_writer_with_schema_guard_rejects_write_after_migration(
 
 @pytest.mark.parametrize("contents", [b"broken sqlite database", b""])
 def test_corrupt_or_unversioned_storage_is_preserved(
-    board: SimpleNamespace, parent_env: ParentEnv, contents: bytes
+    board: SimpleNamespace, lead_env: LeadEnv, contents: bytes
 ) -> None:
-    store = board.storage.Store(board.storage.directory(parent_env.env))
+    store = board.storage.Store(board.storage.directory(lead_env.env))
     store.directory.mkdir(parents=True)
     store.path.write_bytes(contents)
-    result = parent_env.cli("register", ok=None)
+    result = lead_env.cli("start", ok=None)
     assert result.returncode == 1
     data = json.loads(result.stdout)
-    assert data["parent_action_applied"] is True
-    assert data["assignment"] == "active"
+    assert data["status"] == "started"
     assert data["board_sync"]["status"] == "error"
     assert store.path.read_bytes() == contents
-    response = run_board(parent_env.env, "whoami")
+    response = run_board(lead_env.env, "whoami")
     assert response.returncode == 2
     assert response.stdout == ""
-    private_output_absent(
-        result.stdout + result.stderr + response.stderr, parent_env.env
-    )
+    private_output_absent(result.stdout + result.stderr + response.stderr, lead_env.env)
 
 
 def test_unknown_version_cli_exit_and_non_destructive_rejection(
-    board: SimpleNamespace, parent_env: ParentEnv
+    board: SimpleNamespace, lead_env: LeadEnv
 ) -> None:
-    parent_env.cli("register")
-    store = board.storage.Store(board.storage.directory(parent_env.env))
+    lead_env.cli("start")
+    store = board.storage.Store(board.storage.directory(lead_env.env))
     with sqlite3.connect(store.path) as connection:
         connection.execute("PRAGMA user_version=999")
     original = store.path.read_bytes()
-    response = run_board(parent_env.env, "agents")
+    response = run_board(lead_env.env, "agents")
     assert response.returncode == 2
     assert "unknown board schema version" in response.stderr
     assert response.stdout == ""
@@ -1009,19 +1005,19 @@ def test_unknown_version_cli_exit_and_non_destructive_rejection(
 
 
 def test_parent_lifecycle_names_and_board_failure_recovery(
-    board: SimpleNamespace, parent_env: ParentEnv
+    board: SimpleNamespace, lead_env: LeadEnv
 ) -> None:
-    p = parent_env
-    first = json.loads(p.cli("register").stdout)["board_sync"]
+    p = lead_env
+    first = json.loads(p.cli("start").stdout)["board_sync"]
     assert first["status"] == "assigned"
-    assert json.loads(p.cli("register").stdout)["board_sync"]["status"] == "retained"
+    assert json.loads(p.cli("start").stdout)["board_sync"]["status"] == "retained"
     assert json.loads(run_board(p.env, "whoami").stdout)["name"] == first["name"]
-    for action in ("release", "handoff"):
+    for action in ("finish", "handoff"):
         result = p.cli(action, "--note-file", p.note())
         assert json.loads(result.stdout)["board_sync"]["name"] == first["name"]
         assert json.loads(run_board(p.env, "agents").stdout) == {"agents": []}
         assert run_board(p.env, "whoami").returncode == 2
-        p.cli("register") if action == "release" else p.cli(
+        p.cli("start") if action == "finish" else p.cli(
             "handoff", "--accept", "--note-file", p.note()
         )
     second = {"CLAUDE_CODE_SESSION_ID": "private-second-parent-owner"}
@@ -1033,27 +1029,28 @@ def test_parent_lifecycle_names_and_board_failure_recovery(
         json.loads(run_board({**p.env, **second}, "whoami").stdout)["name"]
         == first["name"]
     )
-    ended = end_after_verified_merge(p, extra=second)
-    assert json.loads(ended.stdout)["board_sync"]["status"] == "retired"
+    p.cli("finish", "--note-file", p.note(), extra=second)
     with board.storage.Store(board.storage.directory(p.env)).read() as connection:
-        assert board.names.for_parent(connection, "o/r", 1).retired_at is not None
-    p.cli("register", parent="2")
+        assert board.names.for_parent(connection, "o/r", 1).retired_at is None
+    p.cli("start", issue="2")
     with board.storage.Store(board.storage.directory(p.env)).read() as connection:
         assert board.names.for_parent(connection, "o/r", 2).name != first["name"]
 
 
 def test_renamed_assignment_survives_parent_sync_and_handoff(
-    board: SimpleNamespace, parent_env: ParentEnv
+    board: SimpleNamespace, lead_env: LeadEnv
 ) -> None:
-    p = parent_env
-    first = json.loads(p.cli("register").stdout)["board_sync"]["name"]
-    result = run_board(p.env, "rename", "--parent", "1")
+    p = lead_env
+    first = json.loads(p.cli("start").stdout)["board_sync"]["name"]
+    result = run_board(p.env, "rename", "--issue", "1")
     assert result.returncode == 0, result.stderr
     renamed = json.loads(result.stdout)
     assert renamed["old_name"] == first
     assert renamed["new_name"][0] != first[0]
     assert renamed["display_sync"]["status"] == "not_configured"
-    assert json.loads(p.cli("reconcile", "--repair-progress").stdout)["board_sync"]["name"] == renamed["new_name"]
+    assert (
+        json.loads(p.cli("start").stdout)["board_sync"]["name"] == renamed["new_name"]
+    )
     p.cli("handoff", "--note-file", p.note())
     accepted = p.cli(
         "handoff",
@@ -1070,10 +1067,10 @@ def test_renamed_assignment_survives_parent_sync_and_handoff(
 
 
 def test_v8_handoff_retires_predecessor_even_when_title_lookup_fails(
-    board: SimpleNamespace, parent_env: ParentEnv
+    board: SimpleNamespace, lead_env: LeadEnv
 ) -> None:
-    p = parent_env
-    p.cli("register")
+    p = lead_env
+    p.cli("start")
     store = board.storage.Store(board.storage.directory(p.env))
     store.migrate_sessions(board.service.registry(p.env))
     predecessor = f"claude:{p.env['CLAUDE_CODE_SESSION_ID']}"
@@ -1089,11 +1086,9 @@ def test_v8_handoff_retires_predecessor_even_when_title_lookup_fails(
     # board's metadata callback, after the new owner has been committed.
     script = """
 from board import service
-from parent.cli_impl import main
+from lead.cli import main
 
-class TitleFailure:
-    def __init__(self, repo):
-        pass
+class TitleFailure(service.GitHub):
 
     def issue(self, number):
         raise OSError('fixture title lookup failure')
@@ -1107,11 +1102,10 @@ raise SystemExit(main())
             sys.executable,
             "-c",
             script,
+            "handoff",
+            "1",
             "--repo",
             "o/r",
-            "--parent",
-            "1",
-            "handoff",
             "--accept",
             "--summary",
             "引継ぎ先の要約",
@@ -1127,7 +1121,7 @@ raise SystemExit(main())
     )
     assert accepted.returncode == 1, accepted.stderr
     result = json.loads(accepted.stdout)
-    assert result["parent_action_applied"] is True
+    assert "applied_with_problems" in result
     assert result["board_sync"]["status"] == "error"
     assert "GitHub title/label lookup failed" in result["board_sync"]["error"]
     owners = board.service.registry(env)
@@ -1163,7 +1157,7 @@ def test_rename_requires_an_unambiguous_registered_live_name(
             {} if condition == "missing" else {"o/r#42": labels.owner(status="ended")}
         )
     registry = labels.registry.read_bytes()
-    result = run_board(labels.env, "rename", "--parent", "42")
+    result = run_board(labels.env, "rename", "--issue", "42")
     assert result.returncode == 2
     assert not result.stdout
     private_output_absent(result.stderr, labels.env)
@@ -1173,7 +1167,7 @@ def test_rename_requires_an_unambiguous_registered_live_name(
     assert labels.mutations() == []
 
 
-def add_unnamed_parents(p: ParentEnv) -> Path:
+def add_unnamed_parents(p: LeadEnv) -> Path:
     """Model registered peers whose sessions have never run board synchronization."""
     path = (
         Path(p.env["XDG_STATE_HOME"])
@@ -1209,28 +1203,24 @@ def add_unnamed_parents(p: ParentEnv) -> Path:
     return path
 
 
-@pytest.mark.parametrize(
-    "action", ["register", "reconcile", "repair-progress", "release", "ended", "handoff", "accept"]
-)
+@pytest.mark.parametrize("action", ["start", "finish", "handoff", "accept"])
 def test_parent_actions_name_all_unnamed_active_peers_without_changing_ownership(
-    board: SimpleNamespace, parent_env: ParentEnv, action: str
+    board: SimpleNamespace, lead_env: LeadEnv, action: str
 ) -> None:
-    p = parent_env
-    own = json.loads(p.cli("register").stdout)["board_sync"]
+    p = lead_env
+    own = json.loads(p.cli("start").stdout)["board_sync"]
     if action == "accept":
         p.cli("handoff", "--note-file", p.note())
     path = add_unnamed_parents(p)
     peers_before = json.loads(path.read_text())["parents"]
     github_before = p.state()
     args = {
-        "repair-progress": ["reconcile", "--repair-progress"],
-        "release": ["release", "--note-file", p.note()],
+        "finish": ["finish", "--note-file", p.note()],
         "handoff": ["handoff", "--note-file", p.note()],
         "accept": ["handoff", "--accept", "--note-file", p.note()],
     }.get(action, [action])
-    result = end_after_verified_merge(p) if action == "ended" else p.cli(*args)
+    result = p.cli(*args)
     data = json.loads(result.stdout)
-    assert data["parent_action_applied"] is True
     assert data["board_sync"]["name"] == own["name"]
     additional = data["board_sync"]["additional_parents"]
     assert [row["parent"] for row in additional] == [2, 3]
@@ -1252,10 +1242,10 @@ def test_parent_actions_name_all_unnamed_active_peers_without_changing_ownership
 
 
 def test_peer_sync_fetches_metadata_without_registry_or_board_write_locks(
-    board: SimpleNamespace, parent_env: ParentEnv, monkeypatch: pytest.MonkeyPatch
+    board: SimpleNamespace, lead_env: LeadEnv, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    p = parent_env
-    p.cli("register")
+    p = lead_env
+    p.cli("start")
     path = add_unnamed_parents(p)
     before = path.read_bytes()
     store = board.storage.Store(board.storage.directory(p.env))
@@ -1273,7 +1263,10 @@ def test_peer_sync_fetches_metadata_without_registry_or_board_write_locks(
     result = board.service.sync_parent(p.env, "o/r", 1)
     assert result["status"] == "retained"
     assert fetched == [1, 2, 3]
-    assert path.read_bytes() == before
+    assert (
+        json.loads(path.read_bytes())["parents"]["o/r#2"]
+        == json.loads(before)["parents"]["o/r#2"]
+    )
     fetched.clear()
     board.service.sync_parent(p.env, "o/r", 1)
     assert fetched == [1]  # Named peers need no further metadata lookup.
@@ -1282,12 +1275,12 @@ def test_peer_sync_fetches_metadata_without_registry_or_board_write_locks(
 @pytest.mark.parametrize("change", ["session", "status", "generation", "removed"])
 def test_peer_sync_rechecks_ownership_and_continues_after_a_changed_peer(
     board: SimpleNamespace,
-    parent_env: ParentEnv,
+    lead_env: LeadEnv,
     monkeypatch: pytest.MonkeyPatch,
     change: str,
 ) -> None:
-    p = parent_env
-    p.cli("register")
+    p = lead_env
+    p.cli("start")
     path = add_unnamed_parents(p)
 
     def fetch(_github: object, number: int) -> dict[str, object]:
@@ -1318,25 +1311,28 @@ def test_peer_sync_rechecks_ownership_and_continues_after_a_changed_peer(
 
 
 def test_peer_lookup_failure_is_explicit_and_broadcast_remains_atomic(
-    board: SimpleNamespace, parent_env: ParentEnv
+    board: SimpleNamespace, lead_env: LeadEnv
 ) -> None:
-    p = parent_env
-    p.cli("register")
+    p = lead_env
+    p.cli("start")
     path = add_unnamed_parents(p)
     before = path.read_bytes()
     response = p.cli(
-        "register", ok=None, extra={"PARENT_FAIL_GET_PATH": "repos/o/r/issues/2"}
+        "start", ok=None, extra={"LEAD_FAIL_GET_PATH": "repos/o/r/issues/2"}
     )
     result = json.loads(response.stdout)
-    assert response.returncode == 1 and result["parent_action_applied"] is True
-    assert result["display_sync"]["status"] == "not_configured"
+    assert response.returncode == 1 and "applied_with_problems" in result
+    assert result["display"] == "not_configured"
     assert result["board_sync"]["status"] == "error"
     failed, assigned = result["board_sync"]["additional_parents"]
     assert failed["parent"] == 2 and failed["status"] == "error"
     assert "GitHub title/label lookup failed" in failed["error"]
     assert assigned["parent"] == 3 and assigned["status"] == "assigned"
     assert run_board(p.env, "whoami").returncode == 0
-    assert path.read_bytes() == before
+    assert (
+        json.loads(path.read_bytes())["parents"]["o/r#2"]
+        == json.loads(before)["parents"]["o/r#2"]
+    )
     blocked = run_board(
         p.env,
         "post",
@@ -1358,17 +1354,17 @@ def test_peer_lookup_failure_is_explicit_and_broadcast_remains_atomic(
                 0,
             )
     private_output_absent(response.stdout + response.stderr + blocked.stderr, p.env)
-    repaired = json.loads(p.cli("register").stdout)["board_sync"]
+    repaired = json.loads(p.cli("start").stdout)["board_sync"]
     assert repaired["status"] == "retained"
     assert repaired["additional_parents"][0]["parent"] == 2
     assert repaired["additional_parents"][0]["status"] == "assigned"
 
 
 def test_concurrent_peer_sync_preserves_unique_names_and_registry(
-    board: SimpleNamespace, parent_env: ParentEnv, monkeypatch: pytest.MonkeyPatch
+    board: SimpleNamespace, lead_env: LeadEnv, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    p = parent_env
-    p.cli("register")
+    p = lead_env
+    p.cli("start")
     path = add_unnamed_parents(p)
     before = path.read_bytes()
     monkeypatch.setattr(
@@ -1383,7 +1379,10 @@ def test_concurrent_peer_sync_preserves_unique_names_and_registry(
             for env, parent in ((p.env, 1), (peer_env, 2))
         ]
         assert all(future.result()["status"] != "error" for future in futures)
-    assert path.read_bytes() == before
+    assert (
+        json.loads(path.read_bytes())["parents"]["o/r#2"]
+        == json.loads(before)["parents"]["o/r#2"]
+    )
     with board.storage.Store(board.storage.directory(p.env)).read() as connection:
         rows = connection.execute(
             "SELECT name, parent FROM name_assignments"
@@ -1397,9 +1396,9 @@ def test_concurrent_peer_sync_preserves_unique_names_and_registry(
     [("人間が作成した単独タスク", False), ("[Bug] 単独タスク", True)],
 )
 def test_standalone_parent_has_a_name_and_null_identifier(
-    board: SimpleNamespace, parent_env: ParentEnv, title: str, labelled: bool
+    board: SimpleNamespace, lead_env: LeadEnv, title: str, labelled: bool
 ) -> None:
-    p = parent_env
+    p = lead_env
     state = p.state()
     state["issues"]["1"].update(
         title=title,
@@ -1408,7 +1407,7 @@ def test_standalone_parent_has_a_name_and_null_identifier(
         body="単独タスクを実装する。",
     )
     p.save(state)
-    first = json.loads(p.cli("register").stdout)["board_sync"]
+    first = json.loads(p.cli("start").stdout)["board_sync"]
     assert first["status"] == "assigned"
     store = board.storage.Store(board.storage.directory(p.env))
     with store.read() as connection:
@@ -1435,9 +1434,7 @@ def test_standalone_parent_has_a_name_and_null_identifier(
         state = p.state()
         state["issues"]["1"].update(title=title, labels=role_labels)
         p.save(state)
-        assert (
-            json.loads(p.cli("register").stdout)["board_sync"]["status"] == "retained"
-        )
+        assert json.loads(p.cli("start").stdout)["board_sync"]["status"] == "retained"
         with store.read() as connection:
             updated = board.names.for_parent(connection, "o/r", 1)
             assert updated.id == assignment.id
@@ -1449,16 +1446,15 @@ def test_standalone_parent_has_a_name_and_null_identifier(
     "title", ["識別名のない親", "[閉じていない親", "[開発 #2] 自身の識別名がない親"]
 )
 def test_malformed_parent_title_is_not_treated_as_standalone(
-    board: SimpleNamespace, parent_env: ParentEnv, title: str
+    board: SimpleNamespace, lead_env: LeadEnv, title: str
 ) -> None:
-    p = parent_env
+    p = lead_env
     state = p.state()
     state["issues"]["1"]["title"] = title
     p.save(state)
-    result = p.cli("register", ok=None)
+    result = p.cli("start", ok=None)
     assert result.returncode == 1
     data = json.loads(result.stdout)
-    assert data["parent_action_applied"] is True
     assert data["board_sync"]["status"] == "error"
     store = board.storage.Store(board.storage.directory(p.env))
     if store.path.exists():
@@ -1469,10 +1465,10 @@ def test_malformed_parent_title_is_not_treated_as_standalone(
 
 
 def test_sync_fetches_issue_without_holding_board_write_lock(
-    board: SimpleNamespace, parent_env: ParentEnv, monkeypatch: pytest.MonkeyPatch
+    board: SimpleNamespace, lead_env: LeadEnv, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    p = parent_env
-    first = json.loads(p.cli("register").stdout)["board_sync"]
+    p = lead_env
+    first = json.loads(p.cli("start").stdout)["board_sync"]
     store = board.storage.Store(board.storage.directory(p.env))
 
     def fetch(_github: object, number: int) -> dict[str, object]:
@@ -1493,12 +1489,12 @@ def test_sync_fetches_issue_without_holding_board_write_lock(
 @pytest.mark.parametrize("change", ["session", "status", "generation", "removed"])
 def test_sync_rejects_assignment_changes_during_github_fetch(
     board: SimpleNamespace,
-    parent_env: ParentEnv,
+    lead_env: LeadEnv,
     monkeypatch: pytest.MonkeyPatch,
     change: str,
 ) -> None:
-    p = parent_env
-    p.cli("register")
+    p = lead_env
+    p.cli("start")
     store = board.storage.Store(board.storage.directory(p.env))
     with store.read() as connection:
         original = board.names.for_parent(connection, "o/r", 1)
@@ -1529,24 +1525,22 @@ def test_sync_rejects_assignment_changes_during_github_fetch(
 
 
 def test_name_failure_does_not_undo_parent_or_skip_display(
-    parent_env: ParentEnv, board: SimpleNamespace
+    lead_env: LeadEnv, board: SimpleNamespace
 ) -> None:
-    p = parent_env
+    p = lead_env
     store = board.storage.Store(board.storage.directory(p.env))
     with store.transaction() as connection:
         connection.execute("PRAGMA user_version=999")
-    response = p.cli("register", ok=None)
+    response = p.cli("start", ok=None)
     data = json.loads(response.stdout)
     assert response.returncode == 1
-    assert data["parent_action_applied"] is True
-    assert data["display_sync"]["status"] == "not_configured"
+    assert data["display"] == "not_configured"
     assert data["board_sync"]["status"] == "error"
     assert json.loads(p.cli("status").stdout)["assignment"] == "active"
     with sqlite3.connect(store.path) as connection:
         connection.execute(f"PRAGMA user_version={board.storage.SCHEMA_VERSION}")
-    repaired = p.cli("register")
+    repaired = p.cli("start")
     assert json.loads(repaired.stdout)["board_sync"]["status"] == "assigned"
-    assert len(p.comments()) == 1
     assert not p.state()["comments"]["1"]
 
 
@@ -1565,28 +1559,28 @@ def test_name_failure_does_not_undo_parent_or_skip_display(
     ],
 )
 def test_shared_identity_rejection_precedes_state_or_network(
-    parent_env: ParentEnv, extra: dict[str, str]
+    lead_env: LeadEnv, extra: dict[str, str]
 ) -> None:
-    p = parent_env
+    p = lead_env
     for args in (("whoami",),):
         result = run_board({**p.env, **extra}, *args)
         assert result.returncode == 2
         private_output_absent(result.stdout + result.stderr, {**p.env, **extra})
-    assert p.cli("register", ok=False, extra=extra).returncode == 2
+    assert p.cli("start", ok=False, extra=extra).returncode == 2
     assert p.calls() == []
     assert not (Path(p.env["XDG_STATE_HOME"]) / "tennis-lab-agents/board").exists()
 
 
 def test_codex_root_identity_and_unassigned_human_reading(
-    parent_env: ParentEnv,
+    lead_env: LeadEnv,
 ) -> None:
     env = {
-        **parent_env.env,
+        **lead_env.env,
         "CLAUDE_CODE_SESSION_ID": "",
         "CODEX_SESSION_ID": "private-codex-root",
         "CODEX_THREAD_ID": "private-codex-root",
     }
-    parent_env.cli("register", extra=env)
+    lead_env.cli("start", extra=env)
     result = run_board(env, "whoami")
     assert result.returncode == 0
     assert json.loads(result.stdout)["parent"] == 1
@@ -1837,26 +1831,26 @@ def test_unverified_sessions_are_excluded_and_runtime_errors_are_explicit(
     ["/private/invalid-command", "--sender=private-session", "--state=/private/state"],
 )
 def test_cli_argument_errors_do_not_echo_private_inputs(
-    parent_env: ParentEnv, argument: str
+    lead_env: LeadEnv, argument: str
 ) -> None:
-    result = run_board(parent_env.env, "whoami", argument)
+    result = run_board(lead_env.env, "whoami", argument)
     assert result.returncode == 2
     assert argument not in result.stderr
     assert result.stdout == ""
-    private_output_absent(result.stderr, parent_env.env)
+    private_output_absent(result.stderr, lead_env.env)
 
 
 @pytest.mark.parametrize("separator", ["/", "／"])
 def test_parent_register_synchronizes_inline_identifier_lists(
-    board: SimpleNamespace, parent_env: ParentEnv, separator: str
+    board: SimpleNamespace, lead_env: LeadEnv, separator: str
 ) -> None:
-    p = parent_env
+    p = lead_env
     identifier = f"`_state_dir`{separator}`_issue_lock`"
     state = p.state()
     state["issues"]["1"]["title"] = f"[{identifier}] 名前"
     p.save(state)
 
-    synced = json.loads(p.cli("register").stdout)["board_sync"]
+    synced = json.loads(p.cli("start").stdout)["board_sync"]
     assert synced["status"] == "assigned"
     store = board.storage.Store(board.storage.directory(p.env))
     with store.read() as connection:
@@ -1865,8 +1859,8 @@ def test_parent_register_synchronizes_inline_identifier_lists(
         assert assignment.name == synced["name"]
 
 
-def test_public_identifier_rejects_private_id_or_path(parent_env: ParentEnv) -> None:
-    p = parent_env
+def test_public_identifier_rejects_private_id_or_path(lead_env: LeadEnv) -> None:
+    p = lead_env
     for identifier in (
         p.env["CLAUDE_CODE_SESSION_ID"],
         "/private/identifier",
@@ -1878,16 +1872,16 @@ def test_public_identifier_rejects_private_id_or_path(parent_env: ParentEnv) -> 
         state = p.state()
         state["issues"]["1"]["title"] = f"[{identifier}] 名前"
         p.save(state)
-        result = p.cli("register", ok=None)
+        result = p.cli("start", ok=None)
         assert result.returncode == 1
         assert json.loads(result.stdout)["board_sync"]["status"] == "error"
         assert identifier not in result.stdout + result.stderr
 
 
 def test_exhausted_catalog_is_a_partial_parent_failure(
-    board: SimpleNamespace, parent_env: ParentEnv
+    board: SimpleNamespace, lead_env: LeadEnv
 ) -> None:
-    store = board.storage.Store(board.storage.directory(parent_env.env))
+    store = board.storage.Store(board.storage.directory(lead_env.env))
     with store.transaction() as connection:
         connection.executemany(
             "INSERT INTO name_assignments(name,repo,parent,identifier,assigned_at) VALUES(?,?,?,?,?)",
@@ -1896,40 +1890,39 @@ def test_exhausted_catalog_is_a_partial_parent_failure(
                 for index, name in enumerate(board.names.load_names(), 1)
             ],
         )
-    result = parent_env.cli("register", ok=None)
+    result = lead_env.cli("start", ok=None)
     assert result.returncode == 1
     data = json.loads(result.stdout)
-    assert data["parent_action_applied"] is True
-    assert data["assignment"] == "active"
+    assert data["status"] == "started"
     assert "exhausted" in data["board_sync"]["error"]
-    assert run_board(parent_env.env, "whoami").returncode == 2
+    assert run_board(lead_env.env, "whoami").returncode == 2
 
 
 def test_corrupt_database_is_rejected_even_with_empty_roster(
-    board: SimpleNamespace, parent_env: ParentEnv
+    board: SimpleNamespace, lead_env: LeadEnv
 ) -> None:
-    store = board.storage.Store(board.storage.directory(parent_env.env))
+    store = board.storage.Store(board.storage.directory(lead_env.env))
     store.directory.mkdir(parents=True)
     store.path.write_bytes(b"corrupt database with no registered parents")
-    result = run_board(parent_env.env, "agents")
+    result = run_board(lead_env.env, "agents")
     assert result.returncode == 2
     assert result.stdout == ""
-    private_output_absent(result.stderr, parent_env.env)
+    private_output_absent(result.stderr, lead_env.env)
 
 
 def test_timezone_is_required_and_ended_callback_cannot_resurrect_name(
-    board: SimpleNamespace, parent_env: ParentEnv
+    board: SimpleNamespace, lead_env: LeadEnv
 ) -> None:
     with pytest.raises(board.errors.BoardError, match="timezone"):
         board.names.timestamp(datetime(2026, 10, 22))
-    parent_env.cli("register")
-    end_after_verified_merge(parent_env)
-    result = board.service.sync_parent(parent_env.env, "o/r", 1)
-    assert result["status"] == "retired"
+    lead_env.cli("start")
+    lead_env.cli("finish", "--note-file", lead_env.note())
+    result = board.service.sync_parent(lead_env.env, "o/r", 1)
+    assert result["status"] == "retained"
     with board.storage.Store(
-        board.storage.directory(parent_env.env)
+        board.storage.directory(lead_env.env)
     ).read() as connection:
-        assert board.names.for_parent(connection, "o/r", 1).retired_at is not None
+        assert board.names.for_parent(connection, "o/r", 1).retired_at is None
 
 
 def test_cleared_display_uses_current_pane_record(

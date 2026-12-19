@@ -14,6 +14,8 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
+from issues.format import visible_lines
+
 from .records import LeadError, repo_slug
 
 PR_FIELDS = (
@@ -39,10 +41,27 @@ MERGEABLE = {"MERGEABLE", "CONFLICTING", "UNKNOWN"}
 _ISSUE_URL = re.compile(r"https://github\.com/([^/]+/[^/]+)/issues/([1-9][0-9]*)")
 
 
+_REPOSITORY = r"[a-z0-9_.-]+/[a-z0-9_.-]+"
+_CLOSING_REFERENCE = re.compile(
+    rf"\b(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?)(?:\s*:\s*|\s+)"
+    rf"(?:<?https://github\.com/({_REPOSITORY})/(?:issues|pull)/([1-9][0-9]*)"
+    rf"|(?:({_REPOSITORY}))?#([1-9][0-9]*))\b",
+    re.I,
+)
+
+
+def closing_references(
+    body: str, repo: str, *, markdown: bool = True
+) -> set[tuple[str, int]]:
+    text = "\n".join(visible_lines(body)) if markdown else body
+    return {
+        ((match[1] or match[3] or repo).casefold(), int(match[2] or match[4]))
+        for match in _CLOSING_REFERENCE.finditer(text)
+    }
+
+
 def issue_links(body: str, repo: str, issue: int) -> tuple[bool, set[tuple[str, int]]]:
     """Return the visible reference to the assigned issue and all closing targets."""
-    from issues.format import visible_lines
-    from parent.policy import closing_references
 
     try:
         text = "\n".join(visible_lines(body))

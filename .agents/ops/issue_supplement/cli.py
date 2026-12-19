@@ -17,8 +17,8 @@ sys.path.insert(0, str(ops_root() / "lib"))
 
 from agent_output import OutputSchema
 from agy_headless import DEFAULT_AGY
-from parent.judgement_comments import read_json
 
+from .archive import read_json
 from .github import GitHub
 from .pipeline import (
     PACKAGE,

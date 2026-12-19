@@ -107,7 +107,7 @@ class World:
         row = data["parents"][f"o/r#{parent}"]
         row.update(values)
         if row.get("owner_mode") == "manual":
-            importlib.import_module("parent.state").confirm_owner_mode(row, "manual")
+            importlib.import_module("registry.state").confirm_owner_mode(row, "manual")
         self.labels.set_registry(data["parents"])
 
     def share_session(self, parent: int, with_parent: int) -> None:
@@ -119,7 +119,7 @@ class World:
         if row["session"] != owner["session"]:
             row.update(session=owner["session"], generation=row["generation"] + 1)
         parents[key] = row
-        confirm = importlib.import_module("parent.state").confirm_owner_mode
+        confirm = importlib.import_module("registry.state").confirm_owner_mode
         for record in (owner, row):
             confirm(record, "manual")
         self.labels.set_registry(parents)
@@ -272,7 +272,7 @@ def test_board_rejects_reads_and_writes_after_incomplete_registry_handoff(
     request = w.post(kind="request")
     post_id = request["id"]
     env = w.env(2)
-    state = importlib.import_module("parent.state")
+    state = importlib.import_module("registry.state")
     key = "o/r#2"
     registry = state.Store(w.labels.registry.parent)
     with registry.locked():
@@ -281,11 +281,11 @@ def test_board_rejects_reads_and_writes_after_incomplete_registry_handoff(
     assert run_board(env, "inbox").returncode == 0
 
     # Emulate replacement of the owner record before its index was published.
-    digest = importlib.import_module("parent.policy").digest
+    digest = importlib.import_module("lib.json_values").digest
     record = registry.directory / "parents" / f"{digest(key)}.json"
     replacement = "codex:new-owner-attempt"
     owner.update(session=replacement, generation=owner["generation"] + 1)
-    state.Store.write_json(record, owner)
+    importlib.import_module("lib.state_files").write_json_atomic(record, owner)
 
     body = tmp_path / "board.md"
     body.write_text("確認しました。", encoding="utf-8")
@@ -329,13 +329,13 @@ def test_v8_rename_by_parent_rejects_released_assignment(message_world: World) -
     original = w.assignments[1]
     with w.store.read() as connection:
         before = connection.execute("SELECT * FROM name_renames").fetchall()
-    refused = run_board(w.env(7), "rename", "--parent", "1", "--name", "Gabriel")
+    refused = run_board(w.env(7), "rename", "--issue", "1", "--name", "Gabriel")
     assert refused.returncode == 2 and not refused.stdout
     with w.store.read() as connection:
         assert w.board.names.by_id(connection, original.id).name == original.name
         assert connection.execute("SELECT * FROM name_renames").fetchall() == before
 
-    renamed = run_board(w.env(7), "rename", "--parent", "7", "--name", "Gabriel")
+    renamed = run_board(w.env(7), "rename", "--issue", "7", "--name", "Gabriel")
     assert renamed.returncode == 0, renamed.stderr
     assert json.loads(renamed.stdout)["assignment_id"] == original.id
 
@@ -525,11 +525,11 @@ def test_v7_board_refuses_multiple_assignments_without_private_output(
     for args in (
         ("whoami",),
         ("agents",),
-        ("rename", "--parent", "2"),
+        ("rename", "--issue", "2"),
         ("rename", "--current", w.assignments[2].name),
         (
             "question",
-            "--parent",
+            "--issue",
             "2",
             "--subject",
             "確認",
@@ -680,7 +680,7 @@ def test_post_reply_thread_inbox_and_recipient_response(world: World) -> None:
     bell = w.fake.calls[0]
     assert bell.engine == "codex"
     assert root["body"] not in bell.bell
-    assert root["id"] in bell.bell and "parent board read" in bell.bell
+    assert root["id"] in bell.bell and "lead board read" in bell.bell
     previews = w.board.messages.inbox(w.env(2), unread=True)["posts"]
     assert [item["id"] for item in previews] == [root["id"]]
     assert "body" not in previews[0]
@@ -743,7 +743,7 @@ def test_only_asking_parent_can_record_conversation_answer(
     )
     before = w.message_rows()
     wrong_parent = run_board(w.env(2), *args)
-    assert wrong_parent.returncode == 2 and "asking parent" in wrong_parent.stderr
+    assert wrong_parent.returncode == 2 and "asking lead" in wrong_parent.stderr
     assert w.message_rows() == before
 
     result = run_board(w.env(1), *args)
@@ -1152,7 +1152,7 @@ def test_broadcast_rechecks_active_owners_after_herdr_lookup(
     accepted: bool,
 ) -> None:
     w = world
-    store = importlib.import_module("parent.state").Store(w.labels.registry.parent)
+    store = importlib.import_module("registry.state").Store(w.labels.registry.parent)
     if version == 2:
         with store.locked() as owners:
             owners.migrate()
@@ -1182,7 +1182,7 @@ def test_broadcast_rechecks_active_owners_after_herdr_lookup(
         else:
             with pytest.raises(
                 w.board.errors.BoardError,
-                match="parent registry changed during recipient lookup; retry",
+                match="assignment registry changed during recipient lookup; retry",
             ):
                 w.post(to=["all"])
             assert w.message_rows() == before
@@ -1348,7 +1348,7 @@ def test_dispatch_to_human_leaves_retryable_parent_deliveries_unchanged(
     before = w.message_rows()
     calls = list(w.fake.calls)
     if entrypoint == "cli":
-        cli = importlib.import_module("board.__main__")
+        cli = importlib.import_module("board.cli")
         monkeypatch.setattr(cli, "os", SimpleNamespace(environ=w.env()))
         monkeypatch.setattr(cli, "configured", lambda _env: w.routes)
         assert cli.main(["dispatch", "--post", root["id"], "--to", "HuMaN"]) == 1
@@ -1505,7 +1505,7 @@ def test_sender_dispatch_rechecks_authority_after_notification_lock_wait(
             yield
 
     monkeypatch.setattr(w.board.delivery, "locked", observed_lock)
-    cli = importlib.import_module("board.__main__")
+    cli = importlib.import_module("board.cli")
     monkeypatch.setattr(cli, "os", SimpleNamespace(environ=env))
     monkeypatch.setattr(cli, "configured", lambda _env: w.routes)
 

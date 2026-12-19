@@ -74,7 +74,7 @@ and [local rules](prepush.py) for architecture, configuration, setup documentati
 and reproduction checks. It prints the HEAD, comparison base or input paths,
 the reason for each suite's selection, and the pytest exit code and duration.
 Use `--list` to preview the selection. Pytest uses the
-[shared local job resource budget](../../.agents/ops/parent/README.md#ローカルjobの資源枠).
+[shared local job resource budget](../../.agents/ops/lib/README.md#ローカルジョブ).
 
 If a convention test omitted from the selection fails in PR CI, record it as a
 selection rule defect in the PR. Include the failed node ID, CI run and attempt

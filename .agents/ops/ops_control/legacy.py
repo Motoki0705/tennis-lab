@@ -6,7 +6,7 @@ checkout's files, and the old checkout guard does not refuse it in a linked
 worktree:
 
 * ``processes``: Pythons of this user that run an ops entry, a module of an ops
-  package (``-m parent``) or a file under ``.agents/ops``, from a tree outside
+  package (``-m lead``) or a file under ``.agents/ops``, from a tree outside
   the runtime's generations, without ``TL_RUNTIME_ROOT`` (so neither ``tl`` nor
   ``tl --dev`` started them). ``lib/d_capacity.py`` is launched by path on
   purpose (training queue). Tests and other commands that only import ops

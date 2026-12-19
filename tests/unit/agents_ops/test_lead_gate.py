@@ -295,7 +295,7 @@ def test_merge_keeps_the_registry_locks_from_assignment_check_through_send(
 ) -> None:
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     monkeypatch.setenv("AGENT_AUTO_MERGE", "1")
-    state = importlib.import_module("parent.state")
+    state = importlib.import_module("registry.state")
     assignment = importlib.import_module("lead.assignment")
     records = importlib.import_module("lead.records")
     github = importlib.import_module("lead.github")
@@ -334,13 +334,12 @@ def test_merge_keeps_the_registry_locks_from_assignment_check_through_send(
             with path.open("a") as stream, pytest.raises(BlockingIOError):
                 fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
-    def assignments(repo: str, parent: None, command: str) -> dict[str, Any]:
-        assert (repo, parent, command) == ("O/R", None, "assignments")
+    def assignments() -> list[dict[str, Any]]:
         check_locks()
-        # The registry subprocess must still be able to take its snapshot.
+        # The registry reader must still be able to take its snapshot.
         with (directory / "registry.lock").open("a") as stream:
             fcntl.flock(stream, fcntl.LOCK_SH | fcntl.LOCK_NB)
-        return {"assignments": [{"repo": "o/r", "parent": 5, "status": "active"}]}
+        return [{"repo": "o/r", "issue": 5, "status": "active"}]
 
     def view(number: int) -> dict[str, Any]:
         assert number == 7
@@ -359,7 +358,7 @@ def test_merge_keeps_the_registry_locks_from_assignment_check_through_send(
         return pr
 
     registry = Mock(side_effect=assignments)
-    monkeypatch.setattr(assignment, "_registry", registry)
+    monkeypatch.setattr(assignment.ownership, "current", registry)
     gh.pr.side_effect = view
     gh.merge.side_effect = lambda *_: check_locks()
     args = argparse.Namespace(issue=5, pr=7)

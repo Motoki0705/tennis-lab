@@ -1,4 +1,4 @@
-"""Environment-owned root session identity, shared by parent and board."""
+"""Environment-owned root session identity, shared by lead and board."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from typing import Any
 
 from lib.agy_session import CONVERSATION_ENV, root_session
 
-PARENT_ENGINES = frozenset({"claude", "codex", "agy"})
+SESSION_ENGINES = frozenset({"claude", "codex", "agy"})
 
 
 def native_runtime() -> dict[str, Any] | None:
@@ -60,14 +60,14 @@ def session_identity(env: Mapping[str, str]) -> str:
         return root_session(env, value)
     if kind == "codex" and env.get("CODEX_THREAD_ID", value).strip() != value:
         raise ValueError(
-            "run parent operations from the Codex root session, not a subagent thread"
+            "run lead operations from the Codex root session, not a subagent thread"
         )
     if kind == "claude" and any(
         env.get(key, "").strip()
         for key in ("CLAUDE_CODE_PARENT_SESSION_ID", "CLAUDE_CODE_AGENT_ID")
     ):
         raise ValueError(
-            "run parent operations from the Claude root session, not a nested agent"
+            "run lead operations from the Claude root session, not a nested agent"
         )
     if any(ord(c) < 33 for c in value):
         raise ValueError("invalid session environment identity")

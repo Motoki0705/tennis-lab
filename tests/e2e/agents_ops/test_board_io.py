@@ -29,7 +29,7 @@ def registry_lock(b: Bells) -> Path:
 def change_owner(b: Bells, parent: int, **values: Any) -> None:
     script = """
 import json, pathlib, sys
-from parent.state import Store
+from registry.state import Store
 with Store(pathlib.Path(sys.argv[1])).locked() as state:
     state.parents['o/r#' + sys.argv[2]].update(json.loads(sys.argv[3]))
     state.save()

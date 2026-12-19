@@ -18,10 +18,7 @@ ALLOWED_PAIRS_PIN = "CODEX_ALLOWED_PAIRS"
 # or narrow the worker choices unnoticed.
 REPLACED_PINS = {"CODEX_SELECTABLE_MODELS": ALLOWED_PAIRS_PIN}
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
-RETIRED_ASTRA_MODELS = frozenset({"gpt-6-astra", "gpt-6.2-astra"})
 RESEARCH_KNOWLEDGE_PROFILE = "research_knowledge"
-# The only MCP server a read-only Claude profile may connect, set by its host.
-CLAUDE_MCP_SERVERS = {"review": "review"}
 
 
 def _parse_pins(raw: bytes) -> dict[str, str]:
@@ -42,30 +39,6 @@ def _parse_pins(raw: bytes) -> dict[str, str]:
 def read_pins(config: Path) -> dict[str, str]:
     """Read literal pins for all runtimes without evaluating shell or environment."""
     return _parse_pins(config.read_bytes())
-
-
-def implementation_pairs(config: Path | None = None) -> tuple[tuple[str, str], ...]:
-    """Sorted (model, effort) pairs a new implementation worker may start with."""
-    allowed, _ = _implementation_policy(read_pins(config or DEFAULT_CONFIG))
-    return tuple(sorted(allowed))
-
-
-def implementation_models(config: Path | None = None) -> tuple[str, ...]:
-    """Model choices for a new worker that omits ``--effort``, default first.
-
-    The parent CLIs pass only ``--model``; the runner then pairs it with
-    ``CODEX_EFFORT``. A model is listed only when that pair is allowed.
-    """
-    pins = read_pins(config or DEFAULT_CONFIG)
-    allowed, _ = _implementation_policy(pins)
-    model, effort = pins["CODEX_MODEL"], pins["CODEX_EFFORT"]
-    return (model, *sorted(m for m, e in allowed if e == effort and m != model))
-
-
-def check_saved_implementation_model(model: str) -> None:
-    """A retired model's terminal evidence can still be reconciled and handed off."""
-    if model not in RETIRED_ASTRA_MODELS:
-        implementation_model(None, previous=model)
 
 
 def _model_list(pins: dict[str, str], key: str) -> set[str]:
@@ -126,13 +99,11 @@ def _check_implementation(
     selected: dict[str, str],
     *,
     continuing: bool,
-    repair: bool,
 ) -> str | None:
     """Reject a worker selection before launch; return the continuation pin used.
 
     A new or continued turn needs an allowed (model, effort) pair. Only a saved
-    session may use a continuation-only model, at the historical max effort. A
-    repair turn's fixed high effort applies to any configured model.
+    session may use a continuation-only model, at the historical max effort.
     """
     allowed, continuations = _implementation_policy(pins)
     model, effort = selected["model"], selected["effort"]
@@ -143,35 +114,19 @@ def _check_implementation(
                 f"implementation model is continuation-only: {model}; "
                 f"new workers use {choices}"
             )
-        if effort != ("high" if repair else "max"):
+        if effort != "max":
             raise ValueError(
                 f"continuation-only implementation model {model} keeps effort max"
             )
         return CONTINUATION_MODELS_PIN
     if model not in {m for m, _ in allowed}:
         raise ValueError(f"implementation model is not configured: {model}; {choices}")
-    if not repair and (model, effort) not in allowed:
+    if (model, effort) not in allowed:
         raise ValueError(
             f"implementation model/effort pair is not allowed: {model}:{effort}; "
             f"{choices}"
         )
     return None
-
-
-def implementation_model(
-    model: str | None, *, previous: str | None = None, config: Path | None = None
-) -> str:
-    """Validate a selection and preserve the original model on continuation."""
-    settings = resolve(
-        config or DEFAULT_CONFIG,
-        "codex",
-        None,
-        model,
-        None,
-        "write",
-        saved_model=previous,
-    )
-    return str(settings["selected"]["model"])
 
 
 def resolve(
@@ -182,20 +137,9 @@ def resolve(
     effort: str | None,
     mode: str,
     *,
-    review_selection: dict[str, Any] | None = None,
-    repair: dict[str, Any] | None = None,
     saved_model: str | None = None,
     saved_review: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-    if repair is not None:
-        from lib.repair_turn import validate_request
-
-        validate_request(repair)
-        if (agent, profile, mode) != ("codex", None, "write"):
-            raise ValueError("repair requires write-mode implementation Codex")
-        if effort not in (None, "high"):
-            raise ValueError("repair effort must be high")
-        effort = "high"
     raw = config.read_bytes()
     pins = _parse_pins(raw)
     if profile is not None:
@@ -233,15 +177,11 @@ def resolve(
             raise ValueError("continuation cannot change the worker model")
         selected["model"] = saved_model
     continuation_pin = None
-    if review_selection is not None and (profile, mode) != ("review", "read-only"):
-        raise ValueError("review selection requires the read-only review profile")
     if profile == "review":
         from lib.review_settings import continuation_pin as review_continuation
         from lib.review_settings import runner_selection
 
-        selected, continuing = runner_selection(
-            pins, agent, review_selection, saved_review
-        )
+        selected, continuing = runner_selection(pins, agent, saved_review)
         if continuing:
             continuation_pin = review_continuation(agent)
     if any(
@@ -255,7 +195,6 @@ def resolve(
             pins,
             selected,
             continuing=saved_model is not None,
-            repair=repair is not None,
         )
     if defaults["effort"] not in EFFORTS or selected["effort"] not in EFFORTS:
         raise ValueError("invalid effort pin/override")
@@ -266,24 +205,19 @@ def resolve(
         "priority",
     }:
         raise ValueError("invalid service tier")
-    if profile == "issue_judgement" and mode != "read-only":
+    if profile == "review" and mode != "read-only":
         raise ValueError(f"{profile} requires read-only mode")
     settings = {
         "source": str(config.resolve()),
         "sha256": hashlib.sha256(raw).hexdigest(),
-        "role": profile or ("parent" if agent == "claude" else "implementation"),
+        "role": profile or ("claude" if agent == "claude" else "implementation"),
         "agent": agent,
         "profile": profile,
         "defaults": defaults,
         "overrides": overrides,
         "selected": selected,
         "selection_sources": {
-            k: "review_selection"
-            if review_selection is not None
-            else "task"
-            if k in overrides
-            else prefix + k.upper()
-            for k in selected
+            k: "task" if k in overrides else prefix + k.upper() for k in selected
         },
         # No profile sets a thread limit. Saved session contracts compare this key.
         "max_threads": None,
@@ -317,21 +251,6 @@ def execution_contract(contract: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def session_contract(contract: dict[str, Any]) -> dict[str, Any]:
-    """Compare a lineage, allowing only an explicitly identified repair's effort."""
-    value = execution_contract(contract)
-    if "repair" in value:
-        from lib.repair_turn import validate_contract
-
-        validate_contract(contract)
-        value.pop("repair")
-        value["settings"] = {
-            **value["settings"],
-            "selected": {**value["settings"]["selected"], "effort": "max"},
-        }
-    return value
-
-
 def command(
     settings: dict[str, Any],
     mode: str,
@@ -340,7 +259,6 @@ def command(
     session: str | None,
     read_dirs: list[str],
     json_schema: Path | None = None,
-    mcp_config: Path | None = None,
 ) -> list[str]:
     selected = settings["selected"]
     if settings["agent"] == "claude":
@@ -385,33 +303,6 @@ def command(
                     ensure_ascii=False,
                 ),
             ]
-        if mcp_config is not None:
-            name = CLAUDE_MCP_SERVERS.get(settings["profile"])
-            servers = json.loads(mcp_config.read_text(encoding="utf-8"))
-            if (
-                name is None
-                or not isinstance(servers, dict)
-                or set(servers) != {name}
-                or not isinstance(servers[name], dict)
-                or set(servers[name]) - {"command", "args", "env", "tool_timeout_sec"}
-            ):
-                raise ValueError(
-                    "Claude read-only run requires the host-provided MCP server "
-                    "of its profile"
-                )
-            server = dict(servers[name])
-            if "tool_timeout_sec" in server:
-                # Claude Code names the per-server tool-call limit in milliseconds.
-                seconds = server.pop("tool_timeout_sec")
-                if type(seconds) is not int or seconds <= 0:
-                    raise ValueError("invalid MCP tool timeout")
-                server["timeout"] = seconds * 1000
-            cmd += [
-                "--mcp-config",
-                json.dumps({"mcpServers": {name: server}}),
-                "--allowedTools",
-                f"mcp__{name}__*",
-            ]
         if session:
             cmd += ["--resume", session]
         return cmd
@@ -438,41 +329,6 @@ def command(
         cmd += ["--dangerously-bypass-approvals-and-sandbox"]
     if json_schema is not None:
         cmd += ["--output-schema", str(json_schema)]
-    if mcp_config is not None:
-        if settings["profile"] != "review" or mode != "read-only":
-            raise ValueError("MCP connection requires a read-only review profile")
-        servers = json.loads(mcp_config.read_text(encoding="utf-8"))
-        if not isinstance(servers, dict) or not servers:
-            raise ValueError("MCP config must name at least one host-provided server")
-        for name, server in servers.items():
-            if not re.fullmatch(r"[a-z][a-z0-9_]*", name) or not isinstance(
-                server, dict
-            ):
-                raise ValueError("invalid MCP server name/configuration")
-            if set(server) - {
-                "command",
-                "args",
-                "env",
-                "tool_timeout_sec",
-                "startup_timeout_sec",
-            }:
-                raise ValueError("unsupported MCP server setting")
-            for key, value in server.items():
-                if key == "env":
-                    if not isinstance(value, dict) or any(
-                        not re.fullmatch(r"[A-Z_][A-Z0-9_]*", k)
-                        or not isinstance(v, str)
-                        for k, v in value.items()
-                    ):
-                        raise ValueError("invalid MCP environment")
-                    for env_key, env_value in value.items():
-                        cmd += [
-                            "-c",
-                            f"mcp_servers.{name}.env.{env_key}="
-                            + json.dumps(env_value),
-                        ]
-                else:
-                    cmd += ["-c", f"mcp_servers.{name}.{key}=" + json.dumps(value)]
     if settings["profile"] == "review":
         cmd += ["-c", "web_search=" + json.dumps(settings["web_search"])]
     if isolated_read:
@@ -520,7 +376,6 @@ def command(
         ]
     if settings["profile"] in {
         "review",
-        "issue_judgement",
         "corpus_curation",
     }:
         cmd += ["--disable", "multi_agent"]

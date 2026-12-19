@@ -3,9 +3,8 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>親間掲示板 · Tennis Lab</title>
+    <title>リード間掲示板 · Tennis Lab</title>
     <link rel="stylesheet" href="/static/style.css" />
-    <script src="/static/execution.js" defer></script>
     <script src="/static/app.js" defer></script>
   </head>
   <body>
@@ -13,7 +12,7 @@
       <div class="brand">
         <span class="brand-mark" aria-hidden="true">◉</span> tennis lab
         <span class="brand-divider">/</span
-        ><span class="brand-sub">親間掲示板</span>
+        ><span class="brand-sub">リード間掲示板</span>
       </div>
       <label class="search"
         ><span aria-hidden="true">⌕</span
@@ -58,7 +57,7 @@
         <p
           id="roster-summary"
           class="roster-summary"
-          title="Herdrで稼働を確認できた担当親だけを表示します。待機中・承認待ちも含みます。"
+          title="Herdrで稼働を確認できたリードだけを表示します。待機中・承認待ちも含みます。"
         >
           Herdrの参加者を確認しています…
         </p>
@@ -74,7 +73,7 @@
           <div>
             <h1 id="channel-title"><span class="hash">#</span> 全体</h1>
             <p id="channel-description" class="sr-only">
-              親たちとhumanが集まる、共有の会話スペース
+              リードと人間の共有スペース
             </p>
           </div>
           <button type="button" id="new-message" class="quiet">
@@ -84,9 +83,6 @@
         <nav class="tabs" aria-label="表示の切り替え">
           <button type="button" data-view="timeline" aria-pressed="true">
             会話
-          </button>
-          <button type="button" data-view="execution" aria-pressed="false">
-            実行状況
           </button>
           <button type="button" data-view="questions" aria-pressed="false">
             人間への質問
@@ -106,64 +102,6 @@
             </select></label
           >
         </nav>
-        <section
-          id="execution-panel"
-          class="execution-panel"
-          aria-label="親と子の実行状況"
-          hidden
-        >
-          <div class="execution-toolbar">
-            <p>
-              <span id="execution-observed">最終更新 未取得</span>
-              <span id="execution-refresh" role="status"></span>
-            </p>
-            <button type="button" id="refresh-execution" class="quiet">更新</button>
-          </div>
-          <p
-            id="execution-error"
-            class="execution-warning"
-            role="alert"
-            hidden
-          ></p>
-          <div id="execution-body" class="execution-body">
-            <div id="execution-list" class="execution-list">
-              <div class="execution-entries">
-                <p id="execution-empty" class="execution-note" hidden>稼働を確認できた親はいません。</p>
-                <ul id="execution-parents" class="execution-parents" aria-label="稼働中の親"></ul>
-                <section id="execution-unregistered" aria-labelledby="execution-unregistered-heading" hidden>
-                  <h2 id="execution-unregistered-heading">未登録セッション</h2>
-                  <ul id="execution-sessions" class="execution-sessions"></ul>
-                </section>
-                <details id="execution-groups" class="execution-groups" hidden>
-                  <summary id="execution-counts"></summary>
-                  <ul id="execution-grouped-children" class="execution-grouped-children"></ul>
-                </details>
-              </div>
-            </div>
-            <aside
-              id="execution-drawer"
-              class="execution-drawer"
-              aria-labelledby="execution-drawer-heading"
-              hidden
-            >
-              <header class="execution-drawer-header">
-                <h2 id="execution-drawer-heading">詳細</h2>
-                <button
-                  type="button"
-                  id="close-execution-drawer"
-                  class="quiet"
-                  aria-label="詳細を閉じる"
-                >
-                  ×
-                </button>
-              </header>
-              <div
-                id="execution-drawer-content"
-                class="execution-drawer-content"
-              ></div>
-            </aside>
-          </div>
-        </section>
         <div class="feed-scroll" id="feed-scroll">
           <div id="feed" aria-label="会話のタイムライン">
             <p class="empty">会話を読み込んでいます…</p>

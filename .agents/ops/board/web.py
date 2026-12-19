@@ -19,13 +19,12 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from . import messages, notifiers, questions, reactions
 from .delivery import Notifiers
 from .errors import BoardError, QuestionAlreadyAnswered
-from .execution_data import ExecutionReader
 from .safety import MAX_BODY_LENGTH, MAX_SUBJECT_LENGTH
 from .web_data import BoardReader, InvalidQuery, MissingPost, web_post_view
 
 HANDOVER_POLL_SECONDS = 2.0
 STATIC = ops_root() / "board/static"
-ASSETS = {"app.js", "execution.js", "style.css"}
+ASSETS = {"app.js", "style.css"}
 WRITE_PATH = re.compile(r"/api/posts(?:/[^/]+/(?:replies|read|reactions/[^/]+))?")
 CSP = (
     "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
@@ -64,7 +63,6 @@ def create_app(
 ) -> FastAPI:
     env = dict(env)
     reader = BoardReader(env)
-    execution_reader = ExecutionReader(reader)
     routes = (
         notifiers.configured(env)
         if notification_routes is None
@@ -72,7 +70,7 @@ def create_app(
     )
     csrf_token = secrets.token_urlsafe(32)
     app = FastAPI(
-        title="親間掲示板",
+        title="リード間掲示板",
         docs_url=None,
         redoc_url=None,
         openapi_url=None,
@@ -181,10 +179,6 @@ def create_app(
     def thread(post_id: str) -> dict[str, Any]:
         return reader.thread(post_id)
 
-    def execution(response: Response, refresh: bool = False) -> dict[str, Any]:
-        response.status_code, result = execution_reader.read(refresh=refresh)
-        return result
-
     def post(payload: PostInput) -> dict[str, Any]:
         return messages.post(
             env,
@@ -220,7 +214,6 @@ def create_app(
     app.add_api_route("/", index, methods=["GET"])
     app.add_api_route("/static/{name}", static, methods=["GET"])
     app.add_api_route("/api/changes", changes, methods=["GET"])
-    app.add_api_route("/api/execution", execution, methods=["GET"])
     app.add_api_route("/api/thread/{post_id}", thread, methods=["GET"])
     app.add_api_route("/api/posts", post, methods=["POST"])
     app.add_api_route("/api/posts/{post_id}/replies", reply, methods=["POST"])

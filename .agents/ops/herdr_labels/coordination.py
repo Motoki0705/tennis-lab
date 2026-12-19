@@ -14,7 +14,7 @@ from typing import Any
 
 from lib.agy_session import AgyTui, AgyVerificationError
 from lib.opsproc import process_identity
-from parent.state import Store
+from lib.state_files import write_json_atomic
 
 from .client import Herdr, HerdrError
 
@@ -48,7 +48,7 @@ class ForegroundAgentUnavailable(ValueError):
 
 
 class UnconfirmedDisplayDestination(ValueError):
-    """An active parent has no confirmed display destination yet."""
+    """An active lead has no confirmed display destination yet."""
 
 
 def process_stamp(client: Herdr, pane: dict[str, Any]) -> list[dict[str, Any]]:
@@ -95,7 +95,7 @@ class Guard:
         self.runtime: dict[str, Any] = {}
 
     def claim(self, *, allow_create: bool = False, allow_move: bool = False) -> None:
-        """Keep the confirmed parent pane even after display clear/SessionEnd."""
+        """Keep the confirmed lead pane even after display clear/SessionEnd."""
         path = self.root / "owners" / (self.owner + ".json")
         previous = read_record(path)
         if allow_move and previous is not None and previous != self.destination:
@@ -109,25 +109,25 @@ class Guard:
             with locked(path.with_suffix(".lock")):
                 if read_record(path) != previous:
                     raise ValueError(
-                        "confirmed parent display changed during move; retry"
+                        "confirmed lead display changed during move; retry"
                     )
                 self.check()
-                Store.write_json(path, self.destination)
+                write_json_atomic(path, self.destination)
             return
         with locked(path.with_suffix(".lock")):
             previous = read_record(path)
             if previous is not None and previous != self.destination:
                 raise ValueError(
-                    "confirmed parent display belongs to another pane; "
+                    "confirmed lead display belongs to another pane; "
                     "inspect the assignment before explicitly rebinding"
                 )
             if previous is None:
                 if not allow_create:
                     raise UnconfirmedDisplayDestination(
-                        "parent display destination is unconfirmed; "
-                        "register the parent or explicitly bind the inspected pane"
+                        "lead display destination is unconfirmed; "
+                        "register the lead or explicitly bind the inspected pane"
                     )
-                Store.write_json(path, self.destination)
+                write_json_atomic(path, self.destination)
 
     def _require_vacated(self, previous: dict[str, Any]) -> None:
         """Absence must be verified against the recorded server, never inferred."""
@@ -151,7 +151,7 @@ class Guard:
             or not isinstance(terminal, str)
             or not terminal
         ):
-            raise ValueError("invalid confirmed parent display destination")
+            raise ValueError("invalid confirmed lead display destination")
         matches = [
             server["name"]
             for server in self.client.running_sessions()
@@ -305,11 +305,11 @@ class Guard:
                 )
                 before_switch(prior)
             if previous is None or (start and previous != expected):
-                Store.write_json(self.path, expected)
+                write_json_atomic(self.path, expected)
             elif previous != expected:
                 raise ValueError("caller is no longer the active session in this pane")
             self.runtime = expected
             yield self
             self.check()
             if end:
-                Store.write_json(self.path, {**expected, "state": "ended"})
+                write_json_atomic(self.path, {**expected, "state": "ended"})

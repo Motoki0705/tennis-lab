@@ -1,4 +1,4 @@
-"""Parent lifecycle integration and read-only public identity/roster views."""
+"""Lead lifecycle integration and read-only public identity/roster views."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import sqlite3
 import subprocess
 import unicodedata
 from collections.abc import Mapping
-from contextlib import nullcontext
+from contextlib import closing, nullcontext
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -20,12 +20,12 @@ from herdr_labels.coordination import (
     read_record,
     state_root,
 )
-from issues import CHILD_LABEL, PARENT_LABEL, parse_title
+from issues.format import CHILD_LABEL, PARENT_LABEL, title_identifier
+from issues.github import GitHub
 from lib.agy_session import AgyTui
-from lib.identity import PARENT_ENGINES, session_identity
-from parent.github import GitHub
-from parent.policy import ACTIVE
-from parent.session_records import assignments_for
+from lib.identity import SESSION_ENGINES, session_identity
+from registry import ACTIVE
+from registry.session_records import assignments_for
 
 from . import activity
 from .access import as_parent, parent_state, registry
@@ -47,7 +47,7 @@ STATES = {"idle", "working", "blocked", "done"}
 def _identifier(value: str, parents: Mapping[str, Any], env: Mapping[str, str]) -> str:
     if not value or any(unicodedata.category(c).startswith("C") for c in value):
         raise BoardError(
-            "parent identifier must be nonempty text without control characters"
+            "issue identifier must be nonempty text without control characters"
         )
     public(value, parents, env)
     return value
@@ -71,27 +71,24 @@ def _sync_assignment(
     identifier = None
     if fetch_metadata:
         try:
-            issue = GitHub(repo).issue(parent)
+            with closing(GitHub(repo)) as client:
+                issue = client.issue(parent)
             labels = {label["name"] for label in issue["labels"]}
         except (ValueError, OSError, KeyError, TypeError, subprocess.SubprocessError):
-            raise BoardError(
-                f"parent {key}: GitHub title/label lookup failed"
-            ) from None
+            raise BoardError(f"issue {key}: GitHub title/label lookup failed") from None
         if labels & {PARENT_LABEL, CHILD_LABEL}:
             try:
-                parsed = parse_title(issue["title"])
+                name = title_identifier(issue["title"])
             except (ValueError, KeyError, TypeError):
-                raise BoardError(
-                    f"parent {key}: invalid parent/child issue title"
-                ) from None
-            identifier = _identifier(parsed.identifier or "", parents, env)
+                raise BoardError(f"issue {key}: invalid issue title") from None
+            identifier = _identifier(name, parents, env)
         # Standalone issues have no own identifier, even if their arbitrary
         # title happens to look like the parent/child naming convention.
     with parent_state(env) as parents, store.transaction() as connection:
         row = parents.get(key)
         if row is None or row != expected:
             raise BoardError(
-                f"parent {key}: assignment changed before board synchronization"
+                f"issue {key}: assignment changed before board synchronization"
             )
         clock = now if now is not None else datetime.now(UTC)
         identity = row["session"]
@@ -156,7 +153,7 @@ def _sync_assignment(
 def sync_parent(
     env: Mapping[str, str], repo: str, parent: int, *, now: datetime | None = None
 ) -> dict[str, Any]:
-    """Sync the caller's lifecycle and every unnamed active parent, without ownership writes.
+    """Sync the caller's lifecycle and every unnamed active lead, without ownership writes.
 
     Retire departed sessions before fetching GitHub metadata. Each allocation
     rechecks owner, status and generation inside its transaction. Peer failures are
@@ -168,7 +165,7 @@ def sync_parent(
     parents = registry(env)
     expected = parents.get(key)
     if expected is None or expected["session"] != identity:
-        raise BoardError("parent assignment changed before board synchronization")
+        raise BoardError("lead assignment changed before board synchronization")
     reconcile_departed(env, now=now)
     result = _sync_assignment(env, repo, parent, parents, now=now)
     targets = []
@@ -228,7 +225,7 @@ def sync_parent(
         if any(entry["status"] == "error" for entry in additional):
             result.update(
                 status="error",
-                error="active parent name synchronization failed; inspect additional_parents and retry the parent action",
+                error="active lead name synchronization failed; inspect additional_parents and retry the parent action",
             )
     public(result, registry(env), env)
     return result
@@ -388,8 +385,8 @@ def roster_entry(
     runtime_state: str | None = None,
 ) -> dict[str, Any]:
     engine, separator, session = identity.partition(":")
-    if engine not in PARENT_ENGINES or not separator or not session:
-        raise BoardError("invalid parent engine identity")
+    if engine not in SESSION_ENGINES or not separator or not session:
+        raise BoardError("invalid lead engine identity")
     sessions = connection is not None and session_schema(connection)
     if not sessions:
         check_legacy_capacity(owners, identity)
@@ -462,7 +459,7 @@ def agents(env: Mapping[str, str]) -> dict[str, list[dict[str, Any]]]:
             if states[identity] != "unknown"
         ]
     if registry(env) != parents:
-        raise BoardError("parent registry changed during roster lookup; retry")
+        raise BoardError("assignment registry changed during roster lookup; retry")
     result = {"agents": entries}
     public(result, parents, env)
     return result

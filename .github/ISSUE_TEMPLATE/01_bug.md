@@ -5,7 +5,7 @@ title: "[バグ] "
 labels: ["bug", "issue:standalone"]
 ---
 
-<!-- 単独のバグ用（issue:standaloneを付与）。親子として管理する場合は06_parent/07_childへバグ固有項目を追加する。起票後の親子移行は .agents/ops/issues/README.md に従う。 -->
+
 
 ## 概要
 

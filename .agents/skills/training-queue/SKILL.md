@@ -34,8 +34,8 @@ Always run it from the repository root so queued commands inherit the right CWD
 
 Once the command and budget are agreed, append the job to the shared FIFO even
 when the GPU is busy. Delegated workers use `add` and leave `start` and `serve`
-to the parent or service operator. The parent checks that the service is running
-before delegation. If it stops, the worker reports the outage and the parent
+to the lead or service operator. The lead checks that the service is running
+before delegation. If it stops, the worker reports the outage and the lead
 restores it as an independent service. The agent runner reaps a worker's
 descendants at the end of its turn, which would also stop a queue and training
 launched by that worker.
@@ -43,7 +43,7 @@ launched by that worker.
 Give delegated production training and full measurement jobs an
 `--estimate-seconds` value. Short smoke runs, existing automated callers, and
 manual submissions may omit it. For a delegated job, use a stable idempotency
-key and return the `.job` ID from `queued:` in the [queue wait declaration](../../ops/parent/worker_prompt.md#長時間の作業と結果の受け渡し).
+key and return the `.job` ID from `queued:` with the [worker report](../lead-session/references/delegation.md#長い処理と-gpu).
 
 Publication is atomic with unique nanosecond+PID job ids, so multiple agents can
 add concurrently; a single worker consumes them in registration order. History

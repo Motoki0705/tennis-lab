@@ -10,7 +10,7 @@ from datetime import datetime
 from hashlib import sha256
 from typing import Any
 
-from parent.policy import ACTIVE
+from registry import ACTIVE
 
 from .errors import BoardError
 from .membership import check_legacy_capacity

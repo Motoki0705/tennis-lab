@@ -31,7 +31,7 @@ def generation(
     ops = root / ".agents/ops/runtime"
     ops.mkdir(parents=True)
     (ops / "entries.json").write_text(
-        '{"schema_version":1,"entries":{"parent":{"module":"parent"}}}'
+        '{"schema_version":1,"entries":{"lead":{"module":"lead"}}}'
     )
     repo = tmp_path / "repo"
     repo.mkdir()
@@ -124,14 +124,13 @@ def test_child_command_uses_current_generation_after_active_changes(
     new_active.symlink_to("generations/000015-b123456789ab")
     new_active.replace(active)
     assert context.active_changed() is True
-    assert context.child_command("parent", "--parent", "7", "status").argv == [
+    assert context.child_command("lead", "status", "7").argv == [
         str(home / "bin/tl"),
         "--generation",
         ID,
-        "parent",
-        "--parent",
-        "7",
+        "lead",
         "status",
+        "7",
     ]
     active.unlink()
     with pytest.raises(
@@ -144,18 +143,18 @@ def test_child_command_uses_current_generation_after_active_changes(
 
     monkeypatch.delenv("TL_RUNTIME_GENERATION")
     monkeypatch.delenv("TL_RUNTIME_SOURCE_SHA")
-    assert context.child_command("parent", "--help").argv == [
+    assert context.child_command("lead", "--help").argv == [
         str(home / "bin/tl"),
         "--dev",
         generation["TL_RUNTIME_ROOT"],
-        "parent",
+        "lead",
         "--help",
     ]
     assert context.active_changed() is False
     for key in generation:
         monkeypatch.delenv(key, raising=False)
     with pytest.raises(context.RuntimeContextError, match="runtime_launcher_required"):
-        context.child_command("parent", "--help")
+        context.child_command("lead", "--help")
 
 
 @pytest.mark.parametrize(
@@ -173,7 +172,7 @@ def test_child_command_rejects_invalid_generation_fd(
             "TL_RUNTIME_GENERATION_FD",
             str(fd) if invalid_fd == "other_directory" else invalid_fd,
         )
-        command = context.child_command("parent", "--help")
+        command = context.child_command("lead", "--help")
         with pytest.raises(
             context.RuntimeContextError, match="TL_RUNTIME_GENERATION_FD"
         ):
@@ -270,96 +269,3 @@ def test_board_probe_reads_live_wal_without_creating_or_writing_sidecars(
         ):
             contract.check()
         assert state_bytes() == before
-
-
-@pytest.mark.parametrize("field", ["controller", "directory"])
-def test_state_probe_rejects_invalid_dispatcher_journal_fields(
-    context: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, field: str
-) -> None:
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
-    contract = importlib.import_module("runtime.state_contract")
-    directory = tmp_path / "tennis-lab-agents/dispatcher"
-    directory.mkdir(parents=True)
-    run = {
-        "id": "fixture",
-        "slot": "2026-11-30T08:00:00+09:00",
-        "explicit": False,
-        "phase": "running",
-        "controller": {"pid": 111, "start_ticks": "22"},
-        "directory": str(tmp_path / "run"),
-        "diagnostic": None,
-        "candidates": {},
-    }
-    run[field] = []
-    path = directory / "schedule.json"
-    path.write_text(
-        json.dumps(
-            {
-                "schema_version": 1,
-                "enabled": True,
-                "cursor": "2026-11-30T08:00:00+09:00",
-                "config": {
-                    "repo": "o/r",
-                    "cwd": "/tmp",
-                    "runner": "/tmp/runner",
-                    "max_parents": 2,
-                    "max_children": 1,
-                    "judgement_timeout": 10,
-                },
-                "runs": [run],
-                "active": "fixture",
-            }
-        )
-    )
-    before = path.read_bytes()
-    with pytest.raises(contract.StateIncompatible, match="dispatcher/schedule.json"):
-        contract.check()
-    assert path.read_bytes() == before
-
-
-def test_state_probe_rejects_registry_review_without_progression_id(
-    context: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
-    contract = importlib.import_module("runtime.state_contract")
-    parent = tmp_path / "tennis-lab-agents/parent-sessions"
-    parent.mkdir(parents=True)
-    request = {
-        "schema_version": 4,
-        "repo": "o/r",
-        "parent_issue": 1,
-        "authorization": {
-            "generation": 1,
-            "execution_basis_sha256": "1" * 64,
-            "execution_basis_kind": "human_agreement",
-        },
-        "review_selection": {
-            "kind": "recover",
-            "source_run": "parent-1-" + "2" * 32,
-            "source_request_sha256": "3" * 64,
-            "candidates": [],
-        },
-    }
-    path = parent / "registry.json"
-    path.write_text(
-        json.dumps(
-            {
-                "version": 1,
-                "parents": {
-                    "o/r#1": {
-                        "session": "fixture",
-                        "status": "active",
-                        "generation": 1,
-                        "tasks": {},
-                        "reviews": [{"request": request, "state": "requested"}],
-                    }
-                },
-            }
-        )
-    )
-    before = path.read_bytes()
-    with pytest.raises(
-        contract.StateIncompatible, match="parent-sessions/registry.json"
-    ):
-        contract.check()
-    assert path.read_bytes() == before

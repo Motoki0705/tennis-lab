@@ -1,4 +1,4 @@
-"""Antigravity's manual-parent status line and PreInvocation entry points."""
+"""Antigravity's lead status line and PreInvocation entry points."""
 
 from __future__ import annotations
 
@@ -98,10 +98,10 @@ def main() -> int:
                         "injectSteps": [{"systemMessage": {"systemMessage": context}}]
                     }
     except UnconfirmedDisplayDestination:
-        problem = "parent display destination is unconfirmed"
+        problem = "lead display destination is unconfirmed"
         if mode == "status-line":
             # Show the pending state and keep future status-line updates enabled.
-            print(f"agy parent: {problem}. Run parent register.")
+            print(f"agy lead: {problem}. Run tl lead start.")
             return 0
     except AgyVerificationError as exc:
         problem = str(exc)  # TUI verification uses fixed diagnostics.
@@ -117,7 +117,7 @@ def main() -> int:
         if mode == "pre-invocation":
             print(json.dumps(reply, ensure_ascii=False))
         return 0
-    print(f"agy parent hook: {problem}", file=sys.stderr)
+    print(f"agy lead hook: {problem}", file=sys.stderr)
     return 1
 
 

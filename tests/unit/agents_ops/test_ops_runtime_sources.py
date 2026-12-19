@@ -80,7 +80,11 @@ def _asset_expression(
             return False, outer
         if isinstance(outer, ast.Call):
             function = ast.unparse(outer.func)
-            if function in {"str", "Path"} and outer.args == [node] and not outer.keywords:
+            if (
+                function in {"str", "Path"}
+                and outer.args == [node]
+                and not outer.keywords
+            ):
                 node = outer
                 continue
             # Existing consumers of local assets and the standalone import path.
@@ -108,7 +112,9 @@ def _asset_expression(
         if isinstance(outer, ast.BoolOp) and isinstance(outer.op, ast.Or):
             node = outer
             continue
-        if isinstance(outer, ast.expr) and not isinstance(outer, (ast.List, ast.Starred)):
+        if isinstance(outer, ast.expr) and not isinstance(
+            outer, (ast.List, ast.Starred)
+        ):
             return False, outer
         break
     return True, node
@@ -226,8 +232,6 @@ def test_all_run_cli_wrappers_have_a_runtime_entry() -> None:
             continue
         relative = path.relative_to(OPS).with_suffix("").as_posix()
         module = relative.replace("/", ".").removesuffix(".__main__")
-        if module == "review.evaluation":
-            module = "lib.ops_review.evaluation"
         assert module in modules, str(path.relative_to(ROOT))
 
 

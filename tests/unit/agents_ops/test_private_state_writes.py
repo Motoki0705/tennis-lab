@@ -21,24 +21,21 @@ def ops_path(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.syspath_prepend(str(OPS))
 
 
-@pytest.mark.parametrize("writer", ["registry", "agent-index"])
-def test_regular_legacy_temporary_does_not_block_write(
-    tmp_path: Path, writer: str
-) -> None:
+def write_json(path: Path, value: object) -> None:
+    files = importlib.import_module("lib.state_files")
+    files.write_json_atomic(path, value)
+
+
+def test_regular_legacy_temporary_does_not_block_write(tmp_path: Path) -> None:
     directory = tmp_path / "private"
     directory.mkdir(mode=0o700)
-    path = directory / ("registry.json" if writer == "registry" else "index.json")
+    path = directory / "registry.json"
     temporary = path.with_name(path.name + ".tmp")
     temporary.write_text('{"interrupted":')
     previous = path.with_name(f".{path.name}.{'1' * 32}.tmp")
     previous.write_text('{"previous":')
     value = {"issues": {"10": {"title": "本文"}}}
-    if writer == "registry":
-        importlib.import_module("parent.state").Store.write_json(path, value)
-    else:
-        importlib.import_module("dispatcher.agent_input")._write_index(path, value)
-        assert '    "10":{"title":"本文"}' in path.read_text().splitlines()
-
+    write_json(path, value)
     assert json.loads(path.read_text()) == value
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
     assert temporary.read_text() == '{"interrupted":'
@@ -50,7 +47,6 @@ def test_regular_legacy_temporary_does_not_block_write(
     "entry", ["registry.json", "registry.json.tmp", f".registry.json.{'1' * 32}.tmp"]
 )
 def test_write_rejects_link_without_touching_target(tmp_path: Path, entry: str) -> None:
-    store = importlib.import_module("parent.state").Store
     path = tmp_path / "registry.json"
     link = path.with_name(entry)
     target = tmp_path / "private-record.json"
@@ -58,7 +54,7 @@ def test_write_rejects_link_without_touching_target(tmp_path: Path, entry: str) 
     link.symlink_to(target)
 
     with pytest.raises(OSError, match="symlink"):
-        store.write_json(path, {"replacement": True})
+        write_json(path, {"replacement": True})
 
     assert link.is_symlink()
     assert target.read_text() == "preserve me"
@@ -68,7 +64,6 @@ def test_write_rejects_link_without_touching_target(tmp_path: Path, entry: str) 
 def test_write_rejects_a_file_owned_by_another_user(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, entry: str
 ) -> None:
-    store = importlib.import_module("parent.state").Store
     path = tmp_path / "registry.json"
     foreign = path.with_name(entry)
     foreign.write_text("foreign state")
@@ -89,17 +84,16 @@ def test_write_rejects_a_file_owned_by_another_user(
 
     monkeypatch.setattr(os, "stat", stat_with_foreign_owner)
     with pytest.raises(OSError, match="wrong_owner"):
-        store.write_json(path, {"replacement": True})
+        write_json(path, {"replacement": True})
 
     assert foreign.read_text() == "foreign state"
     assert set(tmp_path.iterdir()) == {foreign}
 
 
 def test_write_creates_private_directories(tmp_path: Path) -> None:
-    store = importlib.import_module("parent.state").Store
     path = tmp_path / "state" / "parents" / "record.json"
 
-    store.write_json(path, {"entry": 1})
+    write_json(path, {"entry": 1})
 
     assert stat.S_IMODE(path.parent.stat().st_mode) == 0o700
     assert stat.S_IMODE(path.parent.parent.stat().st_mode) == 0o700
@@ -147,14 +141,13 @@ def test_read_rejects_hardlinked_state(tmp_path: Path) -> None:
 def test_write_refuses_symlinked_ancestor_without_creating_directories(
     tmp_path: Path,
 ) -> None:
-    store = importlib.import_module("parent.state").Store
     outside = tmp_path / "outside"
     outside.mkdir()
     link = tmp_path / "symlinked"
     link.symlink_to(outside, target_is_directory=True)
 
     with pytest.raises(OSError, match="symlink"):
-        store.write_json(link / "private" / "registry.json", {})
+        write_json(link / "private" / "registry.json", {})
 
     assert not list(outside.iterdir())
 
@@ -209,7 +202,6 @@ def test_write_refuses_unverified_group_writable_ancestor(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, problem: str
 ) -> None:
     state_files = importlib.import_module("lib.state_files")
-    store = importlib.import_module("parent.state").Store
     shared = tmp_path / "group-writable"
     shared.mkdir()
     shared.chmod(0o775)
@@ -229,7 +221,7 @@ def test_write_refuses_unverified_group_writable_ancestor(
         monkeypatch.setattr(pwd, "getpwall", lambda: [database.accounts[uid + 1]])
 
     with pytest.raises(state_files.StateFileError, match="shared_write") as exc:
-        store.write_json(directory / "registry.json", {})
+        write_json(directory / "registry.json", {})
 
     assert exc.value.entry == "directory"
     assert str(shared) in str(exc.value)
@@ -255,7 +247,6 @@ def test_write_refuses_shared_write_ancestor(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     state_files = importlib.import_module("lib.state_files")
-    store = importlib.import_module("parent.state").Store
     shared = tmp_path / "shared"
     shared.mkdir()
     shared.chmod(0o777)
@@ -264,7 +255,7 @@ def test_write_refuses_shared_write_ancestor(
     _mock_private_group(monkeypatch, os.geteuid(), shared.stat().st_gid)
 
     with pytest.raises(state_files.StateFileError, match="shared_write"):
-        store.write_json(directory / "registry.json", {})
+        write_json(directory / "registry.json", {})
 
     assert not list(directory.iterdir())
 
@@ -273,14 +264,13 @@ def test_write_refuses_group_writable_state_directory_with_private_group(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     state_files = importlib.import_module("lib.state_files")
-    store = importlib.import_module("parent.state").Store
     directory = tmp_path / "private"
     directory.mkdir()
     directory.chmod(0o775)
     _mock_private_group(monkeypatch, os.geteuid(), directory.stat().st_gid)
 
     with pytest.raises(state_files.StateFileError, match="shared_write"):
-        store.write_json(directory / "registry.json", {})
+        write_json(directory / "registry.json", {})
 
     assert not list(directory.iterdir())
 
@@ -305,7 +295,6 @@ def test_overlapping_writes_commit_complete_files(tmp_path: Path) -> None:
 def test_collision_preserves_temporary_owned_by_another_writer(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    store = importlib.import_module("parent.state").Store
     state_files = importlib.import_module("lib.state_files")
     path = tmp_path / "registry.json"
     token = "1" * 32
@@ -314,7 +303,7 @@ def test_collision_preserves_temporary_owned_by_another_writer(
     monkeypatch.setattr(state_files, "uuid4", lambda: SimpleNamespace(hex=token))
 
     with pytest.raises(OSError, match="temporary_collision"):
-        store.write_json(path, {"value": "new"})
+        write_json(path, {"value": "new"})
 
     assert temporary.read_text() == "other write"
     assert not path.exists()

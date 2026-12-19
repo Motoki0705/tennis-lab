@@ -1,4 +1,4 @@
-"""Sender-authorized retries through the existing durable dispatcher."""
+"""Sender-authorized retries through the existing delivery queue."""
 
 from __future__ import annotations
 
@@ -31,7 +31,7 @@ def dispatch_post(
                 raise BoardError("dispatch name must match a saved post recipient")
             assignment_id = matches[0]["assignment_id"]
         public(recipients, parents, env)
-    # Release the parent lock before entering the dispatcher's notification lock.
+    # Release the parent lock before entering the notification lock.
     recipients = dispatch(
         env, notifiers, post_id=post_id, assignment_id=assignment_id, retry_only=True
     )

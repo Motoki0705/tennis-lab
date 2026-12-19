@@ -49,9 +49,12 @@ class LeadError(Exception):
 
 
 def state_root(env: Mapping[str, str] | None = None) -> Path:
-    env = os.environ if env is None else env
-    base = env.get("XDG_STATE_HOME") or str(Path.home() / ".local" / "state")
-    return Path(base) / "tennis-lab-agents" / "lead"
+    from lib.state_files import state_root as agent_state_root
+
+    try:
+        return agent_state_root(env) / "lead"
+    except ValueError as exc:
+        raise LeadError("invalid_state_root", str(exc)) from exc
 
 
 def issue_dir(repo: str, issue: int, env: Mapping[str, str] | None = None) -> Path:

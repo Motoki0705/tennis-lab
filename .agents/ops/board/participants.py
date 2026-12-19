@@ -1,4 +1,4 @@
-"""The reserved human has no parent registration or name assignment."""
+"""The reserved human has no lead registration or name assignment."""
 
 from __future__ import annotations
 

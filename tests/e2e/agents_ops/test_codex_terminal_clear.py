@@ -90,7 +90,7 @@ def test_native_clear_fences_old_session_and_binds_new_daemon_tools(
     daemon_env = {k: v for k, v in env.items() if not k.startswith("HERDR_")}
     daemon_env.update(CODEX_SESSION_ID=new, CODEX_THREAD_ID=new)
     labels.set_registry({"o/r#42": labels.owner(identity=f"codex:{new}")})
-    synced = labels.run("sync", "--parent", "42", env=daemon_env)
+    synced = labels.run("sync", "--issue", "42", env=daemon_env)
     assert synced.returncode == 0, synced.stderr
     assert labels.read()["panes"]["w1:p1"]["display_agent"] == "表示の要約"
     assert labels.read()["panes"]["w1:p2"] == other
@@ -385,7 +385,7 @@ def test_unpatched_codex_uses_normal_display_and_delivery(bells: Bells) -> None:
     w.labels.save_session_summary(f"codex:{THREAD}", "公式版の二件")
     pane = w.live_parent(2)
     env["HERDR_PANE_ID"] = pane
-    assert w.labels.run("sync", "--parent", "8", env=env).returncode == 0
+    assert w.labels.run("sync", "--issue", "8", env=env).returncode == 0
     post = b.post(2)["recipients"][0]
     assert post["delivery_state"] == "notified"
     (call,) = [json.loads(line) for line in calls.read_text().splitlines()]

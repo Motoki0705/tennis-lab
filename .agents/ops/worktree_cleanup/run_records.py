@@ -2,36 +2,86 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
-from parent.manual_workers import run_directory, worker_runs
-from parent.state import Store
+from lib.json_values import object_value
+from runtime.context import runner_command
 
 from . import processes
-from .storage import CleanupError, read_json
+from .storage import CleanupError, read_json, unique
 
 # These are runner directories, not workflow result.json files. Never recurse
 # through arbitrary state/scratch trees (which also contain broken test data).
 RUN_LOCATIONS = (
     "logs/*",
-    "parent-sessions/worker-runs/*/*",
-    "parent-sessions/reviews/*/agent-runtime",
-    "parent-sessions/reviews/*/attempts/*/agent-runtime",
-    "review/runs/*/agent-runtime",
-    "dispatcher/judgements/*/agent-runtime",
+    "lead/*/issue-*/workers/*/turn-*",
+    "lead/*/issue-*/reviews/*/run",
 )
 
 
-class RunRecords:
-    def __init__(self, state_root: Path, store: Store) -> None:
-        self.root = state_root
-        self.store = store
-        self.retired: list[Path] = []
+class Runtime:
+    """Inspect and stop only common-runner processes bound to this checkout."""
 
-    def directories(self) -> dict[Path, set[str]]:
-        directories: dict[Path, set[str]] = {}
-        self.retired = []
+    def __init__(self, runner: Path) -> None:
+        self.runner = runner.resolve()
+
+    def inspect(
+        self,
+        directory: Path,
+        *,
+        stop: bool = False,
+        timeout: float | None = 60,
+    ) -> dict[str, Any]:
+        before = read_json(directory / "result.json")
+        command = runner_command(
+            self.runner, "stop" if stop else "status", "--run-dir", str(directory)
+        )
+        proc = command.run(
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=timeout,
+        )
+        if proc.returncode:
+            raise ValueError(
+                "runner status/stop failed; inspect private runtime records"
+            )
+        summary = object_value(json.loads(proc.stdout, object_pairs_hook=unique))
+        record = read_json(directory / "result.json")
+        if (
+            summary.get("schema_version") != 1
+            or record.get("schema_version") != 1
+            or not isinstance(summary.get("run_id"), str)
+            or not summary.get("run_id")
+            or summary["run_id"] != record.get("run_id")
+            or before.get("run_id") != record.get("run_id")
+            or any(
+                type(summary.get(k)) is not bool
+                for k in ("runner_alive", "agent_alive", "agent_group_alive")
+            )
+        ):
+            raise ValueError("invalid runner status evidence")
+        return {"summary": summary, "record": record}
+
+    def ended(self, evidence: dict[str, Any]) -> bool:
+        summary, record = evidence["summary"], evidence["record"]
+        return bool(
+            record.get("result") in {"completed", "failed"}
+            and record.get("cleanup_complete") is True
+            and not any(
+                summary[k] for k in ("runner_alive", "agent_alive", "agent_group_alive")
+            )
+        )
+
+
+class RunRecords:
+    def __init__(self, state_root: Path) -> None:
+        self.root = state_root
+
+    def directories(self) -> set[Path]:
+        directories: set[Path] = set()
         for pattern in RUN_LOCATIONS:
             for directory in self.root.glob(pattern):
                 if any(
@@ -44,34 +94,7 @@ class RunRecords:
                     (directory / name).exists()
                     for name in ("result.json", "invocation.json")
                 ):
-                    directories.setdefault(directory, set())
-        # Explicit registered run-dir locations can live outside the state root.
-        for row in self.store.read_data()["parents"].values():
-            for task in row["tasks"].values():
-                for run in worker_runs(task):
-                    directory = run_directory(self.store, run)
-                    if (
-                        run["delegation_id"] != task.get("delegation_id")
-                        and not directory.exists()
-                        and not directory.is_symlink()
-                    ):
-                        # Replaced reservations can have been rejected before
-                        # a local runtime was created. They are not corrupt
-                        # local records. A live process reference re-adds this
-                        # directory below and then requires its actual proof.
-                        self.retired.append(directory)
-                        continue
-                    expected = directories.setdefault(directory, set())
-                    if run["delegation_id"] == task.get("delegation_id"):
-                        expected.add(task["worktree"])
-            for job in (row.get("dispatch") or {}).get("jobs", {}).values():
-                if job["phase"] == "reserved" or job.get("cancelled_before_start"):
-                    continue
-                if "directory" not in job and job["phase"] == "ended":
-                    continue  # Historical terminal jobs can predate the runner.
-                directories.setdefault(Path(job["directory"]) / "runtime", set()).add(
-                    job["cwd"]
-                )
+                    directories.add(directory)
         return directories
 
     def select(
@@ -82,41 +105,24 @@ class RunRecords:
         discovered_only: bool = False,
     ) -> tuple[list[Path], list[dict[str, Any]], list[str]]:
         root = contract_root or physical
-        directories = {} if discovered_only else self.directories()
+        directories = set() if discovered_only else self.directories()
         for directory in processes.run_directories(physical):
             # Tools can inherit this env from an agent running in another cwd.
             # It locates a record; only the contract/registry attributes it.
-            directories.setdefault(directory, set())
+            directories.add(directory)
         selected, errors = [], []
-        diagnostics: list[dict[str, Any]] = [
-            {
-                "worktree": str(root),
-                "directory": str(directory),
-                "relation": "retired_reference",
-                "reason": "superseded delegation has no local runtime directory",
-            }
-            for directory in self.retired
-            if directory not in directories
-        ]
-        for directory, expected in sorted(directories.items()):
+        diagnostics: list[dict[str, Any]] = []
+        for directory in sorted(directories):
             try:
                 record = read_json(directory / "result.json")
                 cwd = record.get("contract", {}).get("cwd")
                 if not isinstance(cwd, str) or not Path(cwd).is_absolute():
                     raise CleanupError("missing absolute runner contract.cwd")
-                if any(
-                    processes.within(value, root) for value in expected
-                ) and not processes.within(cwd, root):
-                    raise CleanupError(
-                        "runner contract conflicts with registered worktree"
-                    )
                 if processes.within(cwd, root):
                     selected.append(directory)
             except (OSError, ValueError, CleanupError, AttributeError) as exc:
                 # invocation.json is written independently of the mutable result.
-                # Registry and live-process references remain authoritative even
-                # if a damaged result/invocation claims a different cwd.
-                evidence = set(expected)
+                evidence: set[str] = set()
                 invocation_error = None
                 try:
                     cwd = (

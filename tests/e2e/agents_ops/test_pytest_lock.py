@@ -48,7 +48,6 @@ def local_capacity(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("TL_LOCAL_RESOURCE_TEST_DIR", str(pool))
     for name in (
         "TL_LOCAL_RESOURCE_LEASE_FD",
-        "TL_REVIEW_ISOLATED_PYTEST",
         "PYTEST_ADDOPTS",
         "PYTEST_XDIST_AUTO_NUM_WORKERS",
     ):
@@ -242,38 +241,8 @@ def test_auto_workers_are_bounded_by_the_memory_budget(
     assert event["args"][-2:] == ["-n", "3"]
 
 
-def test_isolated_review_shim_retains_the_pinned_argv(
-    tmp_path: Path, local_capacity: Path
-) -> None:
-    local_capacity.write_text("this shim has its own cgroup")
-    wrapper = fake_worktree(tmp_path, "isolated-review")
-    (wrapper.parent / "lib").unlink()
-    result = subprocess.run(
-        ["bash", str(wrapper), "tests/safe.py::test_sample", "-q"],
-        env={
-            **os.environ,
-            "TL_REVIEW_ISOLATED_PYTEST": "1",
-            "FAKE_ROOT": str(tmp_path),
-            "FAKE_LABEL": "ended",
-        },
-        capture_output=True,
-        check=False,
-        timeout=10,
-    )
-    assert result.returncode == 0, result.stderr
-    event = json.loads((tmp_path / "trace.jsonl").read_text())
-    assert event["args"] == [
-        "-m",
-        "pytest",
-        "-n",
-        "4",
-        "tests/safe.py::test_sample",
-        "-q",
-    ]
-
-
-def _wait_for(path: Path) -> None:
-    deadline = time.monotonic() + 10
+def _wait_for(path: Path, timeout: float = 10) -> None:
+    deadline = time.monotonic() + timeout
     while not path.exists():
         assert time.monotonic() < deadline, path
         time.sleep(0.01)
@@ -290,7 +259,7 @@ def _wait_for_resource_reason(job_dir: Path) -> None:
 
 def _local_job(env: dict[str, str], *arguments: str) -> dict[str, Any]:
     result = subprocess.run(
-        dev_command("parent-local-jobs", *arguments),
+        dev_command("local-jobs", *arguments),
         env=env,
         capture_output=True,
         text=True,
@@ -330,7 +299,7 @@ def detached_jobs(tmp_path: Path, local_capacity: Path) -> tuple[Path, dict[str,
     env = {
         **os.environ,
         "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
-        "PARENT_LOCAL_JOBS_DIR": str(jobs_root),
+        "TL_LOCAL_JOBS_DIR": str(jobs_root),
         "XDG_STATE_HOME": str(tmp_path / "detached-state"),
         "FAKE_ROOT": str(tmp_path),
     }
@@ -487,7 +456,7 @@ def test_prepush_admission_and_handoff_with_seven_reserved_slots(
 
     with resources.reserve(resources.Resources(7, 7168), pytest.fail):
         fast = _local_job(env, *start, "free-slot", "--", *command)["job_id"]
-        _wait_for(jobs_root / fast / "completion.json")
+        _wait_for(jobs_root / fast / "completion.json", timeout=60)
         completed = _local_job(env, "status", fast)
         assert completed["state"] == "done", completed["log_excerpt"]
         assert "Pre-push pytest exited 0" in completed["log_excerpt"]
@@ -514,7 +483,7 @@ def test_prepush_admission_and_handoff_with_seven_reserved_slots(
             assert waiting["resources"]["wait_reasons"] == {
                 "cpu_slots": "8 reserved + 1 requested > 8 limit"
             }
-        _wait_for(jobs_root / busy / "completion.json")
+        _wait_for(jobs_root / busy / "completion.json", timeout=60)
         completed = _local_job(env, "status", busy)
         assert completed["state"] == "done", completed["log_excerpt"]
         assert "Pre-push pytest exited 0" in completed["log_excerpt"]

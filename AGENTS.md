@@ -49,10 +49,10 @@
 - **不明点は積極的に質問する**: 方針を人間に明確にしてもらう必要があれば質問する。あいまいなまま動くだけのコードは技術負債になる。時間をかけて品質を追求する。
 - **モジュラーに作る**: 再利用が見込めるものは `src/utils` へ切り出す。タスクドメインに閉じたモジュールは、該当タスクのディレクトリ配下に新しいフォルダを作って置いてよい。
 - **ドキュメントを二重管理しない**: 同じ事柄を2か所に書かない。置き場所は [.agents/README.md](.agents/README.md#ファイル地図情報の住み分け) で決める。
-- **ワーカーと正式レビューの起動**: [共通ランナー](.agents/ops/lib/agent_exec.sh) と [agents.conf](.agents/ops/lib/agents.conf) を使う。リードは `tl lead worker` と `tl lead review` を使い、[委任手順](.agents/skills/lead-session/references/delegation.md) に沿ってClaude Codeの組込みサブエージェントも使える。進行中の親は [従来の委任手順](.agents/skills/parent-session/SKILL.md#分割と委任) を維持する。リード以外の組込みサブエージェントとCodex CLIの直接起動は、ユーザーが明示した場合だけ使う。
+- **ワーカーと正式レビューの起動**: [共通ランナー](.agents/ops/lib/agent_exec.sh) と [agents.conf](.agents/ops/lib/agents.conf) を使う。リードは `tl lead worker` と `tl lead review` を使い、[委任手順](.agents/skills/lead-session/references/delegation.md) に沿ってClaude Codeの組込みサブエージェントも使える。リード以外の組込みサブエージェントとCodex CLIの直接起動は、ユーザーが明示した場合だけ使う。
   [research-sessionの外部知識ワーカー](.agents/skills/research-session/references/external-knowledge.md) に限り、共通ランナーでClaude Opusを読み取り専用で起動する。
-- **Issueの担当**: 新規の実装・調査・検証は研究を含め [lead-session](.agents/skills/lead-session/SKILL.md) で担当する（`tl lead start`）。説明・要約・起票だけなら登録しない。リードは委任のために子Issueや個別PRを作らない。すでに [parent-session](.agents/skills/parent-session/SKILL.md) で進行中の親とその子、引継ぎ、受理済みの自律親は、元の手順で完了させる。
-- **担当中のセッション同士の連絡**: 名前での連絡と受信への応答は [掲示板](.agents/skills/parent-session/references/board.md) に従う（リードは `tl lead board`、親は `tl parent board`）。
+- **Issueの担当**: 実装・調査・検証は研究を含め [lead-session](.agents/skills/lead-session/SKILL.md) で担当する（`tl lead start`）。説明・要約・起票だけなら登録しない。リードは委任のために子Issueや個別PRを作らない。
+- **担当中のセッション同士の連絡**: 名前での連絡と受信への応答は [掲示板](.agents/skills/lead-session/references/board.md) に従う（`tl lead board`）。
 - **READMEから探索する**: 大きなディレクトリには実装を簡潔にまとめたREADMEがある。まずそれを読む。
 - **リファクタリングを優先する**: 単純な追加を続けるとコードが肥大化する。有効なリファクタリング案があれば、機能実装より先に自律的に行ってよい。
 
@@ -61,4 +61,4 @@
 - **ローカルGPU（既定）**: 必ず [.agents/skills/training-queue/SKILL.md](.agents/skills/training-queue/SKILL.md) を読み、training queue 経由で実行する。GPUに対して複数の学習プロセスを直接・同時に起動しない。worktreeで作業していても、queue state はworktree内に作らず、元のrepo rootの `.training_queue/` を共有する（必要なら `TRAINING_QUEUE_DIR` をrepo rootの `.training_queue/` に明示する）。
 - **Colab（ユーザーが指定した場合のみ）**: [.agents/skills/tennis-colab/SKILL.md](.agents/skills/tennis-colab/SKILL.md) を読み、ローカルでの開発とGit経由の反映、Colabでの実行・調査・修正・差分回収を行う。Driveの操作と管理方針は [.agents/skills/tennis-drive/SKILL.md](.agents/skills/tennis-drive/SKILL.md) とそのreferencesを正本とする。
 - **meiji-ia**: [tennis-meiji-ia skill](.agents/skills/tennis-meiji-ia/SKILL.md) に従い、GPUを使う処理はLSFの排他ジョブで実行する。
-- **ローカルの学習・評価・計測・長時間コマンド**: 委任時の結果の受け渡しは [共通のワーカー指示](.agents/ops/parent/worker_prompt.md#長時間の作業と結果の受け渡し) に従う。
+- **ローカルの学習・評価・計測・長時間コマンド**: 委任時の結果の受け渡しは [委任と長時間処理](.agents/skills/lead-session/references/delegation.md#長い処理と-gpu) に従う。

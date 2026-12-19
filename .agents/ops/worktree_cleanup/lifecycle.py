@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import copy
 import hashlib
 import importlib
 import os
@@ -14,16 +13,13 @@ from threading import Event
 from typing import Any
 
 from board.membership import reference
-from dispatcher.runtime import Runtime, alive, gate
-from dispatcher.supervisor import Supervisor, event, managed
-from parent.manual_workers import run_directory, worker_runs
-from parent.policy import ACTIVE
-from parent.state import set_assignment_status
+from registry import ACTIVE
+from registry.state import set_assignment_status
 from runtime.context import code_root, ops_root
 
 from . import processes, references
 from .registry import ExpiryStore
-from .run_records import RunRecords
+from .run_records import RunRecords, Runtime
 from .storage import CleanupError, read_json, state_root
 
 OPS = ops_root()
@@ -114,7 +110,6 @@ class Stopper:
                 for agent in native
             ):
                 owners.add(pane.get("owner"))
-        plans = []
         released = set()
         with self.store.locked():
             unverified = set()
@@ -123,7 +118,6 @@ class Stopper:
             for key, row in self.store.parents.items():
                 if row["status"] not in ACTIVE:
                     continue
-                dispatch = managed(row)
                 saved_runtime = row.get("owner_runtime", {})
                 if (
                     saved_runtime.get("session") == row["session"]
@@ -139,31 +133,8 @@ class Stopper:
                         sessions.add(row["session"])
                     elif processes.within(saved_runtime.get("cwd", ""), root):
                         unverified.add(key)
-                if (
-                    dispatch
-                    and dispatch.get("session") == row["session"]
-                    and any(
-                        job["role"] == "parent"
-                        and job.get("authorization", {}).get("generation")
-                        == row["generation"]
-                        and processes.within(job["cwd"], root)
-                        and (
-                            job["phase"] == "reserved"
-                            or (
-                                job["phase"] != "ended"
-                                and any(
-                                    job.get("worker") == agent["identity"]
-                                    for agent in native
-                                )
-                            )
-                        )
-                        for job in dispatch["jobs"].values()
-                    )
-                ):
-                    sessions.add(row["session"])
 
             for key, row in self.store.parents.items():
-                dispatch = managed(row)
                 expiry = row.get("worktree_expiry", {})
                 saved_release = (
                     expiry.get("path") == str(root)
@@ -185,13 +156,7 @@ class Stopper:
                         or hashlib.sha256(row["session"].encode()).hexdigest() in owners
                     )
                 )
-                selected = [
-                    n
-                    for n, task in row["tasks"].items()
-                    if processes.within(task.get("worktree", ""), root)
-                ]
                 if owner:
-                    selected = list(row["tasks"])
                     released.add(reference(key))
                     # Publish the release and its intent in the same registry
                     # transaction. Future assignments keep this receipt.
@@ -207,12 +172,6 @@ class Stopper:
                     # This is forced release, never successful completion.
                     if row["status"] != "released":
                         set_assignment_status(row, "released")
-                    if dispatch:
-                        dispatch.update(
-                            phase="stopped",
-                            reason="worktree_expired",
-                            wake_requested=False,
-                        )
                 elif key in unverified:
                     repo, parent = reference(key)
                     diagnostic = {
@@ -222,205 +181,15 @@ class Stopper:
                     }
                     if diagnostic not in self.diagnostics:
                         self.diagnostics.append(diagnostic)
-                for n in selected:
-                    row["tasks"][n].update(
-                        stopped=True,
-                        worktree_expiry={
-                            "path": str(root),
-                            "decided_at": stamp,
-                            "result": "stop_requested",
-                            "delegation_id": row["tasks"][n].get("delegation_id"),
-                        },
-                    )
-                if selected or owner:
-                    plans.append((key, copy.deepcopy(row), selected, owner))
             self.store.save()
         self.released_parents[root] = [
             {"repo": repo, "parent": parent} for repo, parent in sorted(released)
         ]
-        errors = []
-        for key, row, selected, owner in plans:
-            failed = False
-            try:
-                dispatch = managed(row)
-                if dispatch:
-                    for job in dispatch["jobs"].values():
-                        if not owner and str(job["child"]) not in selected:
-                            continue
-                        if job["phase"] == "ended":
-                            continue
-                        if job["phase"] == "reserved":
-                            Supervisor.cancel_reservation(row, job, "worktree_expired")
-                            if job["phase"] != "ended":
-                                raise CleanupError(
-                                    "reserved job has unconfirmed launch evidence"
-                                )
-                        else:
-                            directory = Path(job["directory"])
-                            path = directory / "runtime"
-                            self.stop_run(
-                                path,
-                                Path(job["cwd"]),
-                                Path(job["runner"]),
-                                task_id=job["task_id"],
-                            )
-                            deadline = time.monotonic() + self.timeout
-                            while True:
-                                with gate(directory / "lifetime.lock") as fd:
-                                    finished = fd is not None and not alive(
-                                        job.get("worker")
-                                    )
-                                if finished:
-                                    break
-                                if time.monotonic() >= deadline:
-                                    raise CleanupError(
-                                        "dispatcher launcher termination unconfirmed"
-                                    )
-                                Event().wait(0.05)
-                            job.update(phase="ended", diagnostic="worktree_expired")
-                for n in selected:
-                    task = row["tasks"][n]
-                    if not task.get("delegated"):
-                        continue
-                    if not dispatch:
-                        runs = [
-                            r
-                            for r in worker_runs(task)
-                            if r["delegation_id"] == task.get("delegation_id")
-                        ]
-                        if not runs and "worker_runs" not in task:
-                            # This predates common-runner provenance. Do not
-                            # invent runner cleanup evidence or end it before
-                            # native descendants have actually been confirmed.
-                            task["worktree_expiry"]["result"] = (
-                                "awaiting_process_confirmation"
-                            )
-                            continue
-                        for run in runs:
-                            self.stop_run(
-                                run_directory(self.store, run),
-                                Path(task["worktree"]),
-                                task_id=task["delegation_id"],
-                                branch=task.get("branch"),
-                            )
-                    task["worker_ended"] = {
-                        "delegation_id": task.get("delegation_id", "legacy"),
-                        "evidence": "worktree expiry: common runner confirmed termination and cleanup, or cancelled before launch",
-                    }
-                    task["worktree_expiry"]["result"] = "stopped"
-            except (OSError, ValueError, CleanupError) as exc:
-                failed = True
-                errors.append(str(exc))
-                row["worktree_expiry"] = {
-                    **(row["worktree_expiry"] if owner else {}),
-                    "path": str(root),
-                    "decided_at": stamp,
-                    "result": "stop_failed",
-                    "error": str(exc),
-                }
-                if row.get("dispatch"):
-                    row["dispatch"].update(
-                        phase="recovery_required", reason="worktree_expiry_stop_failed"
-                    )
-            with self.store.locked():
-                current = self.store.parents[key]
-                if (
-                    current["session"] != row["session"]
-                    or current["generation"] != row["generation"]
-                ):
-                    raise CleanupError("parent ownership changed during expiry stop")
-                for n in selected:
-                    if current["tasks"][n].get("delegation_id") != row["tasks"][n].get(
-                        "delegation_id"
-                    ):
-                        raise CleanupError(
-                            "worker delegation changed during expiry stop"
-                        )
-                    for field in ("worker_ended", "worktree_expiry", "preflight"):
-                        if field in row["tasks"][n]:
-                            current["tasks"][n][field] = row["tasks"][n][field]
-                if row.get("dispatch"):
-                    # Jobs may finish concurrently; do not replace an entire old row.
-                    for job_id, job in row["dispatch"]["jobs"].items():
-                        if job["phase"] == "ended":
-                            target = current["dispatch"]["jobs"][job_id]
-                            if (
-                                job.get("cancelled_before_start")
-                                and target["phase"] != "ended"
-                            ):
-                                event(
-                                    current["dispatch"],
-                                    "runtime_cancelled",
-                                    job_id=job_id,
-                                    reason="worktree_expired",
-                                )
-                            # Preserve exit/launcher evidence written while stop
-                            # waited outside the registry lock.
-                            for field in (
-                                "phase",
-                                "diagnostic",
-                                "cancelled_before_start",
-                            ):
-                                if field in job:
-                                    target[field] = job[field]
-                    if failed:
-                        current["dispatch"].update(
-                            phase="recovery_required",
-                            reason="worktree_expiry_stop_failed",
-                        )
-                if "worktree_expiry" in row:
-                    current["worktree_expiry"] = row["worktree_expiry"]
-                self.store.save()
-        if errors:
-            raise CleanupError("; ".join(errors))
-
-    def finish_legacy(self, root: Path, stamp: str, *, physical: Path) -> None:
-        """Certify local absence after all managed and native stops succeeded."""
-        if not self.store.path.exists():
-            return
-        self.confirm_references(physical, original=root)
-        with self.store.locked():
-            for row in self.store.parents.values():
-                for task in row["tasks"].values():
-                    expiry = task.get("worktree_expiry", {})
-                    if (
-                        expiry.get("path") != str(root)
-                        or expiry.get("result") != "awaiting_process_confirmation"
-                        or not task.get("stopped")
-                        or not task.get("delegated")
-                        or expiry.get("delegation_id") != task.get("delegation_id")
-                    ):
-                        continue
-                    # An expiring owner also stops tasks in other worktrees.
-                    # A legacy child outside this root cannot be ended merely
-                    # because the owner's cwd has become empty.
-                    task_root = Path(task["worktree"])
-                    if processes.within(str(task_root), root):
-                        task_root = physical / task_root.relative_to(root)
-                    self.confirm_references(task_root)
-                    # No shared-runner result exists for this old delegation.
-                    # This is a forced local termination, never task success or
-                    # a claim about a remote machine's agent session.
-                    task["worker_ended"] = {
-                        "delegation_id": task.get("delegation_id", "legacy"),
-                        "evidence": "worktree expiry: legacy delegation without runner records; local worktree references absent and observed native processes stopped",
-                    }
-                    expiry.update(
-                        result="stopped",
-                        termination={
-                            "source": "local_process_absence",
-                            "checked_at": stamp,
-                            "path": str(root),
-                            "verified_cwd": str(task_root),
-                            "runner_record": None,
-                        },
-                    )
-            self.store.save()
 
     def preflight(self, root: Path, *, physical: Path | None = None) -> dict[str, Any]:
         """Read-only stop planning; never invoke runner status/stop or repair."""
         physical = physical or root
-        runs, diagnostics, errors = RunRecords(self.root, self.store).select(
+        runs, diagnostics, errors = RunRecords(self.root).select(
             physical, contract_root=root
         )
         view = processes.snapshot()
@@ -436,19 +205,10 @@ class Stopper:
         check["stage"] = "before_quarantine" if physical == root else "after_quarantine"
         scoped.extend(item["identity"] for item in check["references"])
         errors.extend(check["errors"])
-        legacy = [
-            n
-            for row in self.store.read_data()["parents"].values()
-            for n, task in row["tasks"].items()
-            if task.get("delegated")
-            and "worker_runs" not in task
-            and processes.within(task.get("worktree", ""), root)
-        ]
         return {
             "path": str(root),
             "runner_runs": len(runs),
             "native_scope": scoped,
-            "legacy_delegations": legacy,
             "reference_gate": check,
             "ignored_legacy_proof": str(self.legacy_native_proof(root))
             if self.legacy_native_proof(root).exists()
@@ -518,7 +278,7 @@ class Stopper:
         contract_root: Path | None = None,
         discovered_only: bool = False,
     ) -> None:
-        directories, diagnostics, errors = RunRecords(self.root, self.store).select(
+        directories, diagnostics, errors = RunRecords(self.root).select(
             root, contract_root=contract_root, discovered_only=discovered_only
         )
         self.diagnostics.extend(diagnostics)
@@ -603,13 +363,14 @@ class Stopper:
                 and processes.within(owner.get("cwd", ""), root)
             ):
                 add_identity(owners, owner.get("process"))
+            # Never claim or cancel work reserved by an earlier generation.
             for job in (row.get("dispatch") or {}).get("jobs", {}).values():
                 if job.get("phase") != "ended" and processes.within(
                     job.get("cwd", ""), root
                 ):
-                    add_identity(known, job.get("worker"))
+                    raise CleanupError("unfinished job from a previous generation")
         if runs is None:
-            runs, _, _ = RunRecords(self.root, self.store).select(root)
+            runs, _, _ = RunRecords(self.root).select(root)
         for directory in runs:
             record = read_json(directory / "result.json")
             add_identity(known, record.get("runner"))

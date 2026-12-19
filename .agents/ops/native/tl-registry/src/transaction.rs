@@ -1,5 +1,5 @@
 use crate::error::{Error, Result};
-use crate::files::{BACKUP, Files, INDEX, JOURNAL, Prepared, Reads};
+use crate::files::{BACKUP, Files, INDEX, JOURNAL, Prepared};
 use crate::json::{Strict, disk_bytes};
 use crate::snapshot::{Snapshot, manual_owner, record_owner, record_path, valid_session_owners};
 use serde::{Deserialize, Serialize};
@@ -30,11 +30,11 @@ struct JournalEntry {
     after: Value,
 }
 
-fn legacy(snapshot: &Snapshot, updates: &Updates, reads: &mut Reads) -> Result<Value> {
+fn legacy(snapshot: &Snapshot, updates: &Updates) -> Result<Value> {
     let mut rows = BTreeMap::new();
     for (key, row) in &snapshot.rows {
         if !updates.contains_key(key) {
-            rows.insert(key, row.read(reads)?);
+            rows.insert(key, row.read()?);
         }
     }
     for (key, row) in updates {
@@ -45,12 +45,7 @@ fn legacy(snapshot: &Snapshot, updates: &Updates, reads: &mut Reads) -> Result<V
     Ok(json!({"version": 1, "parents": rows}))
 }
 
-fn plan(
-    snapshot: &Snapshot,
-    updates: &Updates,
-    version: u8,
-    reads: &mut Reads,
-) -> Result<Vec<Change>> {
+fn plan(snapshot: &Snapshot, updates: &Updates, version: u8) -> Result<Vec<Change>> {
     let mut owners = BTreeMap::new();
     let mut changes = Vec::new();
     for (key, current) in &snapshot.rows {
@@ -59,7 +54,7 @@ fn plan(
             if version == 2 && (snapshot.version == 1 || current.disk_key != *key) {
                 changes.push(Change {
                     path: record_path(key),
-                    after: current.read(reads)?.clone(),
+                    after: current.read()?.clone(),
                 });
             }
         }
@@ -70,7 +65,7 @@ fn plan(
             if version == 2 {
                 let old = snapshot.rows.get(key);
                 let unchanged = if let Some(old) = old {
-                    snapshot.version == 2 && old.disk_key == *key && row == old.read(reads)?
+                    snapshot.version == 2 && old.disk_key == *key && row == old.read()?
                 } else {
                     false
                 };
@@ -86,16 +81,16 @@ fn plan(
     if !valid_session_owners(owners.iter().map(|(&key, owner)| (key, owner)), |key| {
         let record = match updates.get(key).and_then(Option::as_ref) {
             Some(row) => row,
-            None => snapshot.rows[key].read(reads)?,
+            None => snapshot.rows[key].read()?,
         };
         Ok(manual_owner(record))
     })? {
         return Err(Error::format(
-            "registry contains multiple active parents for one session",
+            "registry contains multiple active assignments for one session",
         ));
     }
     let next = if version == 1 {
-        legacy(snapshot, updates, reads)?
+        legacy(snapshot, updates)?
     } else {
         json!({"version": 2, "parents": owners})
     };
@@ -122,20 +117,19 @@ impl Transaction {
         updates: &Updates,
         migrate: bool,
         expiry: bool,
-        reads: &mut Reads,
     ) -> Result<Self> {
         require_clear_journal(files)?;
         if !snapshot.matches(files)? {
             return Err(Error::conflict(
-                "parent registry changed before save; retry the command",
+                "assignment registry changed before save; retry the command",
             ));
         }
         let migrate = migrate && snapshot.version == 1;
         let version = if migrate { 2 } else { snapshot.version };
-        let changes = plan(snapshot, updates, version, reads)?;
+        let changes = plan(snapshot, updates, version)?;
         if migrate {
-            let original = legacy(snapshot, updates, reads)?;
-            match files.read_json(BACKUP, reads)? {
+            let original = legacy(snapshot, updates)?;
+            match files.read_json(BACKUP)? {
                 None => files.prepare(BACKUP, &disk_bytes(&original))?.publish()?,
                 Some(saved) if saved == original => {}
                 Some(_) => {
@@ -163,7 +157,7 @@ impl Transaction {
             let previous = if path != INDEX || journaled {
                 files
                     .pin(&path)?
-                    .map(|file| file.bytes(&path, reads))
+                    .map(|file| file.bytes(&path))
                     .transpose()?
             } else {
                 None
@@ -216,7 +210,7 @@ impl Transaction {
         require_clear_journal(files)?;
         if !snapshot.matches(files)? {
             return Err(Error::conflict(
-                "parent registry changed before publication; retry the command",
+                "assignment registry changed before publication; retry the command",
             ));
         }
         if let Some(journal) = &self.journal {
@@ -342,12 +336,7 @@ impl Journal {
         }
     }
 
-    fn observe(
-        &self,
-        files: &mut Files,
-        index: Option<&Value>,
-        reads: &mut Reads,
-    ) -> Result<Vec<bool>> {
+    fn observe(&self, files: &mut Files, index: Option<&Value>) -> Result<Vec<bool>> {
         if self.changes.iter().any(|change| change.path != INDEX) {
             files.ensure_parents(false)?;
         }
@@ -358,7 +347,7 @@ impl Journal {
                 if change.path == INDEX {
                     self.observed_after(change, index)
                 } else {
-                    let current = files.read_json(&change.path, reads)?;
+                    let current = files.read_json(&change.path)?;
                     self.observed_after(change, current.as_ref())
                 }
             })
@@ -376,19 +365,15 @@ impl JournalEntry {
     }
 }
 
-pub(crate) fn ownership_rows(
-    files: &mut Files,
-    index: &Value,
-    reads: &mut Reads,
-) -> Result<BTreeMap<String, Value>> {
-    let Some(value) = files.read_json(JOURNAL, reads)? else {
+pub(crate) fn ownership_rows(files: &mut Files, index: &Value) -> Result<BTreeMap<String, Value>> {
+    let Some(value) = files.read_json(JOURNAL)? else {
         return Ok(BTreeMap::new());
     };
     if value["schema_version"] == EXPIRY_JOURNAL {
         return Ok(BTreeMap::new());
     }
     let journal = Journal::parse(value)?;
-    let observed = journal.observe(files, Some(index), reads)?;
+    let observed = journal.observe(files, Some(index))?;
     let index_published = observed[observed.len() - 1];
     Ok(journal
         .changes
@@ -405,17 +390,17 @@ pub(crate) fn ownership_rows(
         .collect())
 }
 
-pub(crate) fn recover(files: &mut Files, reads: &mut Reads, expiry: bool) -> Result<()> {
+pub(crate) fn recover(files: &mut Files, expiry: bool) -> Result<()> {
     files.locked()?;
-    let Some(value) = files.read_json(JOURNAL, reads)? else {
+    let Some(value) = files.read_json(JOURNAL)? else {
         return Ok(());
     };
     let journal = Journal::parse(value)?;
     if journal.schema_version == EXPIRY_JOURNAL && !expiry {
         return require_clear_journal(files);
     }
-    let index = files.read_json(INDEX, reads)?;
-    let observed = journal.observe(files, index.as_ref(), reads)?;
+    let index = files.read_json(INDEX)?;
+    let observed = journal.observe(files, index.as_ref())?;
     // Only the expiry protocol commits at journal publication. An ordinary
     // ownership change commits when its index is published.
     let committed = journal.schema_version == EXPIRY_JOURNAL || observed[observed.len() - 1];

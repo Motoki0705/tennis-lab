@@ -19,10 +19,9 @@ from typing import Any
 
 import pytest
 
-from tests.e2e.agents_ops.test_parent_session import ParentEnv, evidence_number
-from tests.e2e.agents_ops.test_parent_session import parent_env as parent_env
 from tests.support.agents_ops.hook_process import hook_command
-from tests.support.agents_ops.improvements import end_after_verified_merge
+from tests.support.agents_ops.lead_env import LeadEnv
+from tests.support.agents_ops.lead_env import lead_env as lead_env
 
 ROOT = Path(__file__).resolve().parents[3]
 OPS = ROOT / ".agents/ops"
@@ -135,8 +134,8 @@ class Labels:
         }
 
     def save_session_summary(self, identity: str, title: str) -> None:
-        state = importlib.import_module("parent.state")
-        records = importlib.import_module("parent.session_records")
+        state = importlib.import_module("registry.state")
+        records = importlib.import_module("registry.session_records")
         store = state.Store(self.registry.parent)
         with (
             store.locked(),
@@ -150,7 +149,7 @@ class Labels:
         self, *args: str, env: dict[str, str] | None = None
     ) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
-            [sys.executable, "-m", "herdr_labels", *args],
+            [sys.executable, "-m", "lead", "display", *args],
             env=env or self.env,
             cwd=self.root,
             capture_output=True,
@@ -356,7 +355,7 @@ def assert_start_failure(result: subprocess.CompletedProcess[str], reason: str) 
     for message in (specific["additionalContext"], data["systemMessage"]):
         assert reason in message
         assert "失敗" in message
-        assert ".agents/skills/parent-session/references/display.md" in message
+        assert ".agents/skills/lead-session/references/display.md" in message
 
 
 @pytest.mark.parametrize("vacancy", ["missing", "replaced", "server_stopped"])
@@ -583,7 +582,7 @@ def test_board_rename_refreshes_only_the_confirmed_parent_display(
             HERDR_ENV="1",
             HERDR_PANE_ID="w1:p2",
         )
-    result = run_board(env, "rename", "--parent", "42", "--name", "bARRY")
+    result = run_board(env, "rename", "--issue", "42", "--name", "bARRY")
     assert result.returncode == 0, result.stderr
     data = json.loads(result.stdout)
     assert (data["old_name"], data["new_name"]) == ("Alice", "Barry")
@@ -595,7 +594,7 @@ def test_board_rename_refreshes_only_the_confirmed_parent_display(
     assert labels.registry.read_bytes() == registry
     private_output_absent(result.stdout + result.stderr, labels.env)
     mutations = len(labels.mutations())
-    repeated = run_board(env, "rename", "--parent", "42", "--name", "Barry")
+    repeated = run_board(env, "rename", "--issue", "42", "--name", "Barry")
     assert repeated.returncode == 0, repeated.stderr
     assert json.loads(repeated.stdout)["status"] == "unchanged"
     assert json.loads(repeated.stdout)["display_sync"]["status"] == "unchanged"
@@ -667,7 +666,7 @@ def test_board_rename_reports_projection_failure_without_undoing_the_rename(
         for key, value in labels.env.items()
         if not key.startswith(("HERDR_", "CLAUDE_", "CODEX_"))
     }
-    result = run_board(env, "rename", "--parent", "42")
+    result = run_board(env, "rename", "--issue", "42")
     assert result.returncode == (0 if condition == "missing_owner" else 1), (
         result.stderr
     )
@@ -691,7 +690,7 @@ def test_board_rename_reports_projection_failure_without_undoing_the_rename(
         repaired = labels.read()
         repaired.pop(condition)
         labels.write(repaired)
-        retry = run_board(env, "rename", "--parent", "42", "--name", data["new_name"])
+        retry = run_board(env, "rename", "--issue", "42", "--name", data["new_name"])
         assert retry.returncode == 0, retry.stderr
         assert json.loads(retry.stdout)["display_sync"]["status"] == "updated"
         with storage.Store(storage.directory(labels.env)).read() as connection:
@@ -809,12 +808,12 @@ def test_clear_board_badge_preserves_unmanaged_display(labels: Labels) -> None:
 
 
 @pytest.mark.parametrize("engine", ["claude", "codex"])
-def test_parent_cli_name_and_unread_follow_handoff_and_ended(
-    parent_env: ParentEnv,
+def test_lead_name_and_unread_follow_handoff_and_finish(
+    lead_env: LeadEnv,
     labels: Labels,
     engine: str,
 ) -> None:
-    p = parent_env
+    p = lead_env
     target = Path(p.env["PATH"].split(os.pathsep)[0]) / "herdr"
     target.write_text(f"#!{sys.executable}\n{FAKE_HERDR}")
     target.chmod(0o755)
@@ -830,12 +829,14 @@ def test_parent_cli_name_and_unread_follow_handoff_and_ended(
         "CODEX_SESSION_ID": "old-parent" if engine == "codex" else "",
         "CODEX_THREAD_ID": "old-parent" if engine == "codex" else "",
     }
-    data = json.loads(p.cli("register", "--summary", "親の要約", extra=extra).stdout)
+    data = json.loads(p.cli("start", "--summary", "親の要約", extra=extra).stdout)
     name = data["board_sync"]["name"]
-    assert data["display_sync"]["name"] == name
-    assert data["display_summary"] == "親の要約"
+    assert data["board_name"] == name
+    assert (
+        json.loads(p.cli("status", extra=extra).stdout)["display_summary"] == "親の要約"
+    )
     assert labels.read()["panes"]["w1:p1"]["display_agent"] == f"{name} · 親の要約"
-    p.cli("register", parent="2", extra={"CLAUDE_CODE_SESSION_ID": "peer-parent"})
+    p.cli("start", issue="2", extra={"CLAUDE_CODE_SESSION_ID": "peer-parent"})
     messages = importlib.import_module("board.messages")
     delivery = importlib.import_module("board.delivery")
     fake = delivery.FakeNotifier()
@@ -852,7 +853,7 @@ def test_parent_cli_name_and_unread_follow_handoff_and_ended(
         notifiers={engine: fake},
     )["post"]
     assert labels.read()["panes"]["w1:p1"]["tokens"]["tl_inbox_label"] == "未読:1"
-    p.cli("reconcile", "--repair-progress", extra=extra)
+    p.cli("start", extra=extra)
     assert labels.read()["panes"]["w1:p1"]["tokens"]["tl_inbox_label"] == "未読:1"
     p.cli("handoff", "--note-file", p.note(), extra=extra)
     assert labels.read()["panes"]["w1:p1"]["tokens"] == {"other": "keep"}
@@ -882,30 +883,30 @@ def test_parent_cli_name_and_unread_follow_handoff_and_ended(
     assert pane["tokens"]["tl_inbox_label"] == "未読:1"
     inbox = messages.inbox({**p.env, **new_extra}, unread=True)["posts"]
     assert [row["id"] for row in inbox] == [post["id"]]
-    ended = json.loads(end_after_verified_merge(p, extra=new_extra).stdout)
-    assert ended["board_sync"]["status"] == "retired"
+    ended = json.loads(p.cli("finish", "--note-file", p.note(), extra=new_extra).stdout)
+    assert ended["board_sync"]["status"] == "retained"
     pane = labels.read()["panes"]["w1:p2"]
     assert "display_agent" not in pane and pane["tokens"] == {}
 
 
 @pytest.mark.parametrize(
-    "operation", ["release", "handoff", "recover", "release-display-failure"]
+    "operation", ["finish", "handoff", "recover", "release-display-failure"]
 )
 def test_parent_display_retains_other_assignment_and_inbox(
-    parent_env: ParentEnv,
+    lead_env: LeadEnv,
     labels: Labels,
     parent_display: dict[str, str],
     parent_store: Any,
     operation: str,
 ) -> None:
-    p, store = parent_env, parent_store
+    p, store = lead_env, parent_store
     owner = "claude:private-session-a-unique"
     fake = labels.read()
     fake["panes"]["w1:p2"]["agent"] = "claude"
     labels.write(fake)
     peer = {"CLAUDE_CODE_SESSION_ID": "private-board-peer"}
-    p.cli("register", parent="2", extra=peer)
-    assigned = json.loads(p.cli("register", extra=parent_display).stdout)
+    p.cli("start", issue="2", extra=peer)
+    assigned = json.loads(p.cli("start", extra=parent_display).stdout)
     name = assigned["board_sync"]["name"]
     p.migrate_board()
     state = p.state()
@@ -916,10 +917,10 @@ def test_parent_display_retains_other_assignment_and_inbox(
         "title": "[開発] 残る担当",
     }
     p.save(state)
-    sibling = json.loads(p.cli("register", parent="22", extra=parent_display).stdout)
+    sibling = json.loads(p.cli("start", issue="22", extra=parent_display).stdout)
     assert sibling["board_sync"]["name"] == name
     original_sibling = store.read_record("o/r#22")
-    p.cli("summary", "--text", "二つの担当", parent=None, extra=parent_display)
+    p.cli("summary", "--text", "二つの担当", issue="1", extra=parent_display)
     messages = importlib.import_module("board.messages")
     posted = messages.post(
         {**p.env, **peer, "LABEL_FAKE_STATE": str(labels.state)},
@@ -933,9 +934,9 @@ def test_parent_display_retains_other_assignment_and_inbox(
         for item in posted["inbox_display"]
     )
     env = {**p.env, **parent_display}
-    matched = labels.run("sync", "--parent", "22", env=env)
+    matched = labels.run("sync", "--issue", "22", env=env)
     assert matched.returncode == 0, matched.stderr
-    assert labels.run("sync", "--parent", "99", env=env).returncode == 2
+    assert labels.run("sync", "--issue", "99", env=env).returncode == 2
     old_tokens = labels.read()["panes"]["w1:p1"]["tokens"]
     assert old_tokens["tl_parent"] == "o/r#1 o/r#22"
     assert old_tokens["tl_issue"] == "#1 #22"
@@ -948,12 +949,20 @@ def test_parent_display_retains_other_assignment_and_inbox(
         runtime = labels.read()
         runtime["reject"] = True
         labels.write(runtime)
-        failed = p.cli("release", "--note-file", note, extra=parent_display, ok=None)
+        failed = p.cli("finish", "--note-file", note, extra=parent_display, ok=None)
         assert failed.returncode == 1, failed.stderr
         applied = json.loads(failed.stdout)
-        assert applied["parent_action_applied"] is True
-        assert applied["display_sync"]["status"] == "error"
-        assert "tl parent display sync" in applied["display_sync"]["repair"]
+        assert applied["status"] in {
+            "started",
+            "finished",
+            "accepted",
+            "handoff_pending",
+        }
+        assert applied["applied_with_problems"]["display_sync"]["status"] == "error"
+        assert (
+            "tl lead display sync"
+            in applied["applied_with_problems"]["display_sync"]["repair"]
+        )
         with store.snapshot():
             assert store.parents["o/r#1"]["status"] == "released"
             assert store.parents["o/r#22"]["status"] == "active"
@@ -961,9 +970,9 @@ def test_parent_display_retains_other_assignment_and_inbox(
         assert runtime["panes"]["w1:p1"]["tokens"] == old_tokens
         del runtime["reject"]
         labels.write(runtime)
-        repaired = labels.run("sync", "--parent", "22", env=env)
+        repaired = labels.run("sync", "--issue", "22", env=env)
         assert repaired.returncode == 0, repaired.stderr
-    elif operation in {"release", "handoff"}:
+    elif operation in {"finish", "handoff"}:
         p.cli(operation, "--note-file", note, extra=parent_display)
         assert labels.read()["panes"]["w1:p1"]["tokens"]["tl_issue"] == "#22"
     if operation in {"handoff", "recover"}:
@@ -1008,7 +1017,7 @@ def test_multiple_assignments_require_a_verified_session_summary(
     labels: Labels, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.syspath_prepend(str(OPS))
-    state = importlib.import_module("parent.state")
+    state = importlib.import_module("registry.state")
     rows = {"o/r#42": labels.owner(), "o/r#43": labels.owner()}
     for row in rows.values():
         state.confirm_owner_mode(row, "manual")
@@ -1106,7 +1115,7 @@ def test_missing_summary_fails_without_guessing_a_label(labels: Labels) -> None:
     result = labels.run("sync")
     assert result.returncode == 2
     assert "no sidebar summary" in result.stderr
-    assert "summary --text" in result.stderr
+    assert "tl lead summary <N> --text" in result.stderr
     assert not labels.mutations()
 
 
@@ -1128,7 +1137,7 @@ def test_migrated_missing_summary_displays_name_issue_and_unread(
         human=True,
     )
     storage = importlib.import_module("board.storage")
-    state = importlib.import_module("parent.state")
+    state = importlib.import_module("registry.state")
     update = importlib.import_module("runtime.state_contract")
     registry = state.Store(labels.registry.parent)
     with registry.ownership(), registry.locked():
@@ -1157,8 +1166,8 @@ def test_migration_preserves_newer_legacy_summary_in_session_record(
     identity = "claude:test-owner"
     labels.save_session_summary(identity, "従来の要約")
     storage = importlib.import_module("board.storage")
-    state = importlib.import_module("parent.state")
-    records = importlib.import_module("parent.session_records")
+    state = importlib.import_module("registry.state")
+    records = importlib.import_module("registry.session_records")
     update = importlib.import_module("runtime.state_contract")
     registry = state.Store(labels.registry.parent)
     with registry.ownership(), registry.locked():
@@ -1212,7 +1221,7 @@ def test_summary_width_is_validated_not_truncated(
 def _write_v2_registry(
     labels: Labels, record: dict[str, Any], index: dict[str, Any]
 ) -> None:
-    digest = importlib.import_module("parent.policy").digest
+    digest = importlib.import_module("lib.json_values").digest
     parents = labels.registry.parent / "parents"
     parents.mkdir(parents=True, exist_ok=True)
     (parents / f"{digest('o/r#42')}.json").write_text(json.dumps(record))
@@ -1238,16 +1247,16 @@ def test_summary_is_read_from_the_matching_v2_parent_record(
 
 
 @pytest.fixture
-def parent_store(parent_env: ParentEnv) -> Any:
-    state = importlib.import_module("parent.state")
+def parent_store(lead_env: LeadEnv) -> Any:
+    state = importlib.import_module("registry.state")
     return state.Store(
-        Path(parent_env.env["XDG_STATE_HOME"]) / "tennis-lab-agents/parent-sessions"
+        Path(lead_env.env["XDG_STATE_HOME"]) / "tennis-lab-agents/parent-sessions"
     )
 
 
 @pytest.fixture
-def parent_display(parent_env: ParentEnv, labels: Labels) -> dict[str, str]:
-    target = Path(parent_env.env["PATH"].split(os.pathsep)[0]) / "herdr"
+def parent_display(lead_env: LeadEnv, labels: Labels) -> dict[str, str]:
+    target = Path(lead_env.env["PATH"].split(os.pathsep)[0]) / "herdr"
     target.write_text(f"#!{sys.executable}\n{FAKE_HERDR}")
     target.chmod(0o755)
     return {
@@ -1259,66 +1268,59 @@ def parent_display(parent_env: ParentEnv, labels: Labels) -> dict[str, str]:
 
 @pytest.mark.parametrize("configured", [False, True])
 def test_new_parent_requires_summary_without_creating_a_registry(
-    parent_env: ParentEnv,
+    lead_env: LeadEnv,
     labels: Labels,
     parent_display: dict[str, str],
     configured: bool,
 ) -> None:
-    p = parent_env
+    p = lead_env
     registry = (
         Path(p.env["XDG_STATE_HOME"])
         / "tennis-lab-agents/parent-sessions/registry.json"
     )
     github, display = p.state(), labels.read()
     rejected = p.cli(
-        "register", summary=None, ok=None, extra=parent_display if configured else None
+        "start", summary=None, ok=None, extra=parent_display if configured else None
     )
     assert rejected.returncode == 2, rejected.stdout + rejected.stderr
-    assert "--summary" in rejected.stderr
-    assert not rejected.stdout
+    assert "--summary" in rejected.stdout
+    assert json.loads(rejected.stdout)["status"] == "refused"
     assert not registry.exists()
     assert p.state() == github
     assert labels.read() == display
 
 
 @pytest.mark.parametrize("version", [1, 2])
-@pytest.mark.parametrize("transition", ["register", "accept", "recover", "retry"])
+@pytest.mark.parametrize("transition", ["start", "accept", "recover"])
 def test_parent_assignment_requires_summary_before_writes(
-    parent_env: ParentEnv,
+    lead_env: LeadEnv,
     labels: Labels,
     parent_display: dict[str, str],
     parent_store: Any,
     version: int,
     transition: str,
 ) -> None:
-    p = parent_env
+    p = lead_env
     store = parent_store
     note = p.note("引継ぎの内容を確認した。")
     command = (
-        ("register",)
-        if transition == "register"
+        ("start",)
+        if transition == "start"
         else ("handoff", "--accept", "--note-file", note)
     )
     if transition == "recover":
         command = (*command, "--recover")
     row: dict[str, Any] = {
         "session": "claude:private-session-a-unique"
-        if transition == "register"
+        if transition == "start"
         else "claude:old-parent",
-        "status": "released" if transition == "register" else "handoff_pending",
+        "status": "released" if transition == "start" else "handoff_pending",
         "generation": 3,
         "tasks": {},
         "reviews": [],
     }
-    if transition in {"recover", "retry"}:
+    if transition == "recover":
         row["status"] = "active"
-    if transition == "retry":
-        row.update(
-            session="claude:private-session-a-unique",
-            handoff_note_sha256=importlib.import_module("parent.policy").digest(
-                Path(note).read_text()
-            ),
-        )
     with store.locked():
         store.parents["o/r#1"] = row
         store.save()
@@ -1337,8 +1339,8 @@ def test_parent_assignment_requires_summary_before_writes(
     for suffix in [(), ("--summary", "改行\nを含む")]:
         rejected = p.cli(*command, *suffix, summary=None, ok=None, extra=parent_display)
         assert rejected.returncode == 2, rejected.stdout + rejected.stderr
-        assert ("--summary" if not suffix else "control characters") in rejected.stderr
-        assert not rejected.stdout
+        assert ("--summary" if not suffix else "control characters") in rejected.stdout
+        assert json.loads(rejected.stdout)["status"] == "refused"
         assert snapshot() == saved
         assert p.state() == github
         assert labels.read() == display
@@ -1350,8 +1352,8 @@ def test_parent_assignment_requires_summary_before_writes(
 
     accepted = p.cli(*command, "--summary", "担当と表示の確認", extra=parent_display)
     response = json.loads(accepted.stdout)
-    assert response["parent_action_applied"] is True
-    assert response["display_sync"]["status"] == "updated"
+    assert response["status"] in {"started", "finished", "accepted", "handoff_pending"}
+    assert response["display"] == "updated"
     with store.locked():
         assert store.version == version
         assert store.parents["o/r#1"]["status"] == "active"
@@ -1363,31 +1365,31 @@ def test_parent_assignment_requires_summary_before_writes(
 
 
 @pytest.mark.parametrize("version", [1, 2])
-@pytest.mark.parametrize("transition", ["register", "accept"])
+@pytest.mark.parametrize("transition", ["start", "accept"])
 def test_parent_assignment_reuses_saved_summary(
-    parent_env: ParentEnv,
+    lead_env: LeadEnv,
     labels: Labels,
     parent_display: dict[str, str],
     parent_store: Any,
     version: int,
     transition: str,
 ) -> None:
-    p, store = parent_env, parent_store
+    p, store = lead_env, parent_store
     receiver = "claude:private-session-a-unique"
     with store.locked():
         store.parents["o/r#1"] = {
-            "session": receiver if transition == "register" else "claude:old-parent",
-            "status": "released" if transition == "register" else "handoff_pending",
+            "session": receiver if transition == "start" else "claude:old-parent",
+            "status": "released" if transition == "start" else "handoff_pending",
             "generation": 3,
             "tasks": {},
             "reviews": [],
             "display_summary": "保存済みの要約"
-            if transition == "register"
+            if transition == "start"
             else "前任の要約",
         }
         if transition == "accept":
             key = hashlib.sha256(json.dumps(receiver).encode()).hexdigest()
-            store.write_json(
+            importlib.import_module("lib.state_files").write_json_atomic(
                 store.directory / "sessions" / f"{key}.json",
                 {
                     "version": 1,
@@ -1400,12 +1402,12 @@ def test_parent_assignment_reuses_saved_summary(
         if version == 2:
             store.migrate()
     command = (
-        ("register",)
-        if transition == "register"
+        ("start",)
+        if transition == "start"
         else ("handoff", "--accept", "--note-file", p.note())
     )
     result = p.cli(*command, summary=None, extra=parent_display)
-    assert json.loads(result.stdout)["display_sync"]["status"] == "updated"
+    assert json.loads(result.stdout)["display"] == "updated"
     row = store.read_data()["parents"]["o/r#1"]
     assert row["status"] == "active"
     assert row["session"] == "claude:private-session-a-unique"
@@ -1416,58 +1418,52 @@ def test_parent_assignment_reuses_saved_summary(
 
 
 def test_handoff_summary_requires_accept_before_writes(
-    parent_env: ParentEnv, parent_store: Any
+    lead_env: LeadEnv, parent_store: Any
 ) -> None:
-    p, store = parent_env, parent_store
-    p.cli("register")
+    p, store = lead_env, parent_store
+    p.cli("start")
     registry, github = store.path.read_bytes(), p.state()
     result = p.cli(
         "handoff", "--summary", "引継ぎ後の要約", "--note-file", p.note(), ok=None
     )
     assert result.returncode == 2
-    assert "--accept" in result.stderr
+    assert "--accept" in result.stdout
     assert store.path.read_bytes() == registry
     assert p.state() == github
 
 
 def test_parent_summary_command_updates_status_and_display(
-    parent_env: ParentEnv, labels: Labels, parent_display: dict[str, str]
+    lead_env: LeadEnv, labels: Labels, parent_display: dict[str, str]
 ) -> None:
     extra = parent_display
-    parent_env.cli("register", "--summary", "最初の要約", extra=extra)
+    lead_env.cli("start", "--summary", "最初の要約", extra=extra)
 
-    too_long = parent_env.cli(
+    too_long = lead_env.cli(
         "summary", "--text", "一二三四五六七八九十一二三", ok=None, extra=extra
     )
     assert too_long.returncode == 2
-    assert "display columns" in too_long.stderr
-    status = json.loads(parent_env.cli("status").stdout)
+    assert "display columns" in too_long.stdout
+    status = json.loads(lead_env.cli("status").stdout)
     assert status["display_summary"] == "最初の要約"
 
     updated = json.loads(
-        parent_env.cli("summary", "--text", "要約の表示", extra=extra).stdout
+        lead_env.cli("summary", "--text", "要約の表示", extra=extra).stdout
     )
-    assert updated["display_summary"] == "要約の表示"
-    assert updated["display_sync"]["status"] == "updated"
+    assert updated["summary"] == "要約の表示"
+    assert updated["display"] == "updated"
     assert labels.read()["panes"]["w1:p1"]["display_agent"].endswith(" · 要約の表示")
-    assert (
-        json.loads(parent_env.cli("status").stdout)["display_summary"] == "要約の表示"
-    )
+    assert json.loads(lead_env.cli("status").stdout)["display_summary"] == "要約の表示"
 
-    rejected = parent_env.cli(
-        "register", "--summary", "改行\nを含む", ok=None, extra=extra
-    )
+    rejected = lead_env.cli("start", "--summary", "改行\nを含む", ok=None, extra=extra)
     assert rejected.returncode == 2
-    assert (
-        json.loads(parent_env.cli("status").stdout)["display_summary"] == "要約の表示"
-    )
+    assert json.loads(lead_env.cli("status").stdout)["display_summary"] == "要約の表示"
 
 
-@pytest.mark.parametrize("entry", ["summary", "scoped-summary", "register", "accept"])
+@pytest.mark.parametrize("entry", ["summary", "scoped-summary", "start", "accept"])
 def test_cli_rejects_private_summary_before_writing(
-    parent_env: ParentEnv, parent_store: Any, entry: str
+    lead_env: LeadEnv, parent_store: Any, entry: str
 ) -> None:
-    p, store = parent_env, parent_store
+    p, store = lead_env, parent_store
     private = "/private/summary"
     command: tuple[str, ...]
     if entry == "accept":
@@ -1483,10 +1479,10 @@ def test_cli_rejects_private_summary_before_writing(
             store.save()
             store.migrate()
         command = ("handoff", "--accept", "--note-file", p.note(), "--summary", private)
-    elif entry == "register":
-        command = ("register", "--summary", private)
+    elif entry == "start":
+        command = ("start", "--summary", private)
     else:
-        p.cli("register")
+        p.cli("start")
         command = ("summary", "--text", private)
 
     def snapshot() -> dict[Path, bytes]:
@@ -1498,9 +1494,9 @@ def test_cli_rejects_private_summary_before_writing(
         return {path: path.read_bytes() for path in paths}
 
     saved, github = snapshot(), p.state()
-    rejected = p.cli(*command, parent=None if entry == "summary" else "1", ok=None)
+    rejected = p.cli(*command, issue="1", ok=None)
     assert rejected.returncode == 2, rejected.stdout + rejected.stderr
-    assert "private" in rejected.stderr
+    assert "private" in rejected.stdout
     assert private not in rejected.stdout + rejected.stderr
     assert snapshot() == saved
     assert all(
@@ -1511,10 +1507,10 @@ def test_cli_rejects_private_summary_before_writing(
 
 @pytest.mark.parametrize("legacy_source", ["parent", "session"])
 def test_parent_status_omits_private_legacy_summary(
-    parent_env: ParentEnv, parent_store: Any, legacy_source: str
+    lead_env: LeadEnv, parent_store: Any, legacy_source: str
 ) -> None:
-    p, store = parent_env, parent_store
-    p.cli("register")
+    p, store = lead_env, parent_store
+    p.cli("start")
     private = "/private/summary"
     (session_file,) = (store.directory / "sessions").glob("*.json")
     with store.locked():
@@ -1526,7 +1522,9 @@ def test_parent_status_omits_private_legacy_summary(
         else:
             saved = json.loads(session_file.read_text())
             saved["display_summary"] = private
-            store.write_json(session_file, saved)
+            importlib.import_module("lib.state_files").write_json_atomic(
+                session_file, saved
+            )
         store.save()
         store.migrate()
 
@@ -1535,8 +1533,8 @@ def test_parent_status_omits_private_legacy_summary(
     assert json.loads(result.stdout)["display_summary"] is None
     assert json.loads(result.stdout)["display_summary_reason"]
     assert store.read_record("o/r#1")["display_summary"] == private
-    updated = p.cli("summary", "--text", "公開用の要約", parent=None)
-    assert json.loads(updated.stdout)["display_summary"] == "公開用の要約"
+    updated = p.cli("summary", "--text", "公開用の要約", issue="1")
+    assert json.loads(updated.stdout)["summary"] == "公開用の要約"
 
 
 @pytest.mark.parametrize("status", ["ended", "released", "handoff_pending"])
@@ -1555,7 +1553,7 @@ def test_ended_or_handoff_clears_only_owned_metadata(
 
 
 def test_wrong_parent_or_ambiguous_owner_never_updates(labels: Labels) -> None:
-    assert labels.run("sync", "--parent", "99").returncode == 2
+    assert labels.run("sync", "--issue", "99").returncode == 2
     labels.set_registry({"o/r#42": labels.owner(), "o/r#43": labels.owner()})
     assert labels.run("sync").returncode == 2
     assert not labels.mutations()
@@ -1853,7 +1851,7 @@ def test_clearing_parent_display_does_not_authorize_helper(
     helper_env = {**labels.env, "HERDR_PANE_ID": "w1:p2"}
     result = labels.run("sync", env=helper_env)
     assert result.returncode == 2
-    assert "confirmed parent display" in result.stderr
+    assert "confirmed lead display" in result.stderr
     assert labels.read()["panes"]["w1:p2"]["display_agent"] == "#42 · 関連"
 
 
@@ -1958,7 +1956,7 @@ def wait_file(path: Path) -> None:
 
 def test_session_start_is_serialized_after_inflight_old_sync(labels: Labels) -> None:
     entered, release, waiting = [
-        labels.root / n for n in ("entered", "release", "waiting")
+        labels.root / n for n in ("entered", "finish", "waiting")
     ]
     old_env = {
         **labels.env,
@@ -1966,7 +1964,7 @@ def test_session_start_is_serialized_after_inflight_old_sync(labels: Labels) -> 
         "LABEL_PREPARE_RELEASE": str(release),
     }
     old = subprocess.Popen(
-        [sys.executable, "-m", "herdr_labels", "sync"],
+        [sys.executable, "-m", "lead", "display", "sync"],
         env=old_env,
         cwd=labels.root,
         text=True,
@@ -2022,12 +2020,12 @@ def test_parent_fixture_blocks_inherited_host_herdr(
     monkeypatch.setenv("HERDR_ENV", "1")
     monkeypatch.setenv("HERDR_PANE_ID", "host-pane")
     monkeypatch.setenv("HERDR_SOCKET_PATH", "/host/socket")
-    parent = request.getfixturevalue("parent_env")
+    parent = request.getfixturevalue("lead_env")
     assert not any(k.startswith("HERDR_") for k in parent.env)
-    result = parent.cli("register")
-    assert json.loads(result.stdout)["display_sync"]["status"] == "not_configured"
+    result = parent.cli("start")
+    assert json.loads(result.stdout)["display"] == "not_configured"
     failed = parent.cli(
-        "register", ok=None, extra={"HERDR_ENV": "1", "HERDR_PANE_ID": "host-pane"}
+        "start", ok=None, extra={"HERDR_ENV": "1", "HERDR_PANE_ID": "host-pane"}
     )
     assert failed.returncode == 1
     assert "exit 99" in failed.stdout
@@ -2036,7 +2034,7 @@ def test_parent_fixture_blocks_inherited_host_herdr(
 
 @pytest.mark.parametrize("failure", ["reject", "fail_call"])
 def test_parent_success_and_display_failure_are_distinguished(
-    parent_env: ParentEnv,
+    lead_env: LeadEnv,
     labels: Labels,
     parent_display: dict[str, str],
     failure: str,
@@ -2045,21 +2043,27 @@ def test_parent_success_and_display_failure_are_distinguished(
     state = labels.read()
     state[failure] = "pane get" if failure == "fail_call" else True
     labels.write(state)
-    result = parent_env.cli("register", "--summary", "表示の要約", ok=None, extra=extra)
+    result = lead_env.cli("start", "--summary", "表示の要約", ok=None, extra=extra)
     assert result.returncode == 1, result.stderr
     response = json.loads(result.stdout)
-    assert response["assignment"] == "active"
-    assert response["parent_action_applied"] is True
-    assert response["display_sync"]["status"] == "error"
-    assert "tl parent display sync" in response["display_sync"]["repair"]
-    assert json.loads(parent_env.cli("status").stdout)["assignment"] == "active"
+    assert response["status"] == "started"
+    assert response["status"] in {"started", "finished", "accepted", "handoff_pending"}
+    assert response["applied_with_problems"]["display_sync"]["status"] == "error"
+    assert (
+        "tl lead display sync"
+        in response["applied_with_problems"]["display_sync"]["repair"]
+    )
+    assert json.loads(lead_env.cli("status").stdout)["assignment"] == "active"
     state = labels.read()
     del state[failure]
     labels.write(state)
-    env = {**parent_env.env, **extra}
+    env = {**lead_env.env, **extra}
     if failure == "fail_call":
         # The first connection failed before a display destination was confirmed.
-        assert "parent display bind" in response["display_sync"]["repair"]
+        assert (
+            "lead display bind"
+            in response["applied_with_problems"]["display_sync"]["repair"]
+        )
         bound = labels.run(
             "bind",
             "--herdr-session",
@@ -2075,96 +2079,3 @@ def test_parent_success_and_display_failure_are_distinguished(
     assert result.returncode == 0, result.stderr
     expected_owner = hashlib.sha256(b"claude:private-session-a-unique").hexdigest()
     assert labels.read()["panes"]["w1:p1"]["tokens"]["tl_owner"] == expected_owner
-
-
-@pytest.mark.parametrize("event", ["assigned", "handoff"])
-def test_rejected_assignment_comment_still_syncs_and_can_be_retried(
-    parent_env: ParentEnv,
-    labels: Labels,
-    parent_display: dict[str, str],
-    event: str,
-) -> None:
-    p = parent_env
-    extra = dict(parent_display)
-    agreement = p.spec(
-        {
-            "purpose": "担当の証拠を照合する。",
-            "scope": "親の担当開始。",
-            "behavior": "欠落を回収する。",
-            "acceptance": "開始記録が一件ある。",
-            "human_confirmation": "この範囲で進めてください。",
-        }
-    )
-    command: tuple[str, ...]
-    if event == "handoff":
-        note = p.note()
-        p.cli("register", extra=extra)
-        p.cli("agree", "--spec", agreement, extra=extra)
-        p.cli("handoff", "--note-file", note, extra=extra)
-        command = ("handoff", "--accept", "--note-file", note)
-        extra.update(
-            HERDR_PANE_ID="w1:p2",
-            CLAUDE_CODE_SESSION_ID="",
-            CODEX_SESSION_ID="new-parent",
-            CODEX_THREAD_ID="new-parent",
-        )
-        generation = 2
-    else:
-        command = ("register",)
-        generation = 1
-
-    failure = p.cli(*command, ok=None, extra={**extra, "PARENT_REJECT_COMMENT": "9000"})
-    assert failure.returncode == 1, failure.stderr
-    receipt = json.loads(failure.stdout)
-    assert receipt["assignment"] == "active"
-    assert receipt["parent_action_applied"] is True
-    assert "HTTP 403" in receipt["assignment_evidence"]["error"]
-    retry = "register" if event == "assigned" else "handoff --accept"
-    assert retry in receipt["assignment_evidence"]["retry"]
-    assert receipt["board_sync"]["status"] in {"assigned", "retained"}
-    name = receipt["board_sync"]["name"]
-    assert receipt["display_sync"]["name"] == name
-
-    pane = extra["HERDR_PANE_ID"]
-    assert labels.read()["panes"][pane]["tokens"]["tl_name"] == name
-    synced = labels.run("sync", env={**p.env, **extra})
-    assert synced.returncode == 0, synced.stderr
-    assert json.loads(synced.stdout)["name"] == name
-
-    status = json.loads(p.cli("status", extra=extra).stdout)
-    assert status["assignment"] == "active" and status["current_session_is_owner"]
-    assert status["assignment_evidence"]["status"] == "missing"
-    assert (
-        "assignment record missing"
-        in p.cli("agree", "--spec", agreement, ok=False, extra=extra).stderr
-    )
-    if event == "handoff":
-        # The first owner's agreement remains in history. The successor still
-        # needs the record of the current generation before it can act on it.
-        blocked = p.cli("create-child", "--spec", agreement, ok=False, extra=extra)
-        assert "assignment record missing" in blocked.stderr
-        offset = len(p.calls())
-        wrong_retry = p.cli("register", ok=False, extra=extra)
-        retry_receipt = json.loads(wrong_retry.stdout)
-        assert "handoff --accept" in retry_receipt["assignment_evidence"]["retry"]
-        assert not any("POST" in call for call in p.calls()[offset:])
-
-    endpoint = f"repos/o/r/issues/{evidence_number(p.state())}/comments"
-    offset = len(p.calls())
-    p.cli(*command, extra=extra)
-    p.cli(*command, extra=extra)
-    assert sum("POST" in c and endpoint in c for c in p.calls()[offset:]) == 1
-    records = [
-        json.loads(
-            c["body"]
-            .splitlines()[0]
-            .removeprefix("<!-- parent-session:v1 ")
-            .removesuffix(" -->")
-        )
-        for c in p.comments()
-    ]
-    assert [e["generation"] for e in records if e["event"] == event] == [generation]
-    if event == "handoff":
-        p.cli("register", extra=extra)
-        assert sum("POST" in c and endpoint in c for c in p.calls()[offset:]) == 1
-    p.cli("agree", "--spec", agreement, extra=extra)

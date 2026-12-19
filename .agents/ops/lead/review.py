@@ -208,9 +208,7 @@ def build_prompt(
     from runtime.context import ops_root
 
     # The finding criteria have one home, the formal review's own instructions.
-    findings = (ops_root() / "review/finding_instructions.md").read_text(
-        encoding="utf-8"
-    )
+    findings = (ops_root() / "lead/finding_instructions.md").read_text(encoding="utf-8")
     template = Template(PROMPT.read_text(encoding="utf-8"))
     head = template.substitute(
         issue=issue["number"],
@@ -268,7 +266,7 @@ def reduced_comment(review: dict[str, Any]) -> str:
 
 
 def comment_body(review: dict[str, Any]) -> str:
-    from lib.ops_review.review_policy import neutralize_markers as safe
+    from .findings import neutralize_markers as safe
 
     lines = [
         *_comment_head(review),
@@ -309,8 +307,8 @@ def public_comment(
     Credentials, session identifiers and unsafe URLs cannot be masked: they
     withhold the whole text.
     """
-    from worker_logs.journal import PublicationError
-    from worker_logs.safety import Guard
+    from lib.public_text import Guard
+    from lib.publication import PublicationError
 
     from .outbound import check_outgoing
 
@@ -352,7 +350,7 @@ def _failed(
 
 
 def review_command(args: argparse.Namespace) -> dict[str, Any]:
-    from lib.review_settings import load_policy, policy_agent
+    from lib.review_settings import load_policy
 
     from . import github
     from .gate import require_single_issue
@@ -366,7 +364,7 @@ def review_command(args: argparse.Namespace) -> dict[str, Any]:
     repo = repo_slug(root)
     # The reviewer is a repository setting (agents.conf REVIEW_AGENT), not a
     # per-run choice.
-    agent = policy_agent(load_policy(None))
+    agent = load_policy()["agent"]
     gh = github.client(root)
     pr = gh.pr(args.pr)
     if pr["state"] != "OPEN":
@@ -401,10 +399,10 @@ def _round(
     merge_base: str,
 ) -> dict[str, Any]:
     from lib.agent_events import runtime_errors_failed
-    from lib.ops_review.parent_review_policy import parse_output
     from lib.review_settings import runtime_view
     from runtime.context import ops_root, runner_command
 
+    from .findings import parse_output
     from .gate import reviews
     from .records import (
         issue_dir,
@@ -479,7 +477,7 @@ def _round(
         "--cwd", str(root),
         "--read-dir", str(inputs),
         "--prompt-file", str(prompt),
-        "--json-schema", str(ops / "review/result_schema.json"),
+        "--json-schema", str(ops / "lead/result_schema.json"),
         "--run-dir", str(run_dir),
         "--timeout", str(args.timeout),
     )  # fmt: skip
@@ -516,7 +514,7 @@ def _round(
         return _failed(run_dir, "reviewer_failed", detail, args, launched.returncode)
     try:
         result = parse_output(
-            (run_dir / "final.md").read_text(encoding="utf-8"), [args.pr]
+            (run_dir / "final.md").read_text(encoding="utf-8"), args.pr
         )
     except (OSError, ValueError) as exc:
         return _failed(run_dir, "invalid_output", str(exc), args, 1)
@@ -565,7 +563,7 @@ def _round(
     review_path = directory / "review.json"
     write_json(review_path, review)
 
-    from worker_logs.sources import IDENTITIES, runtime_identifiers
+    from lib.public_text import IDENTITIES, runtime_identifiers
 
     body, withheld = public_comment(
         comment_body(review),

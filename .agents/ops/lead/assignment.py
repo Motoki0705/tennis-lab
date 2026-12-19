@@ -1,21 +1,17 @@
-"""Taking, handing over and finishing an issue.
-
-Who owns which issue lives in the assignment registry that the board and the
-Herdr display already read, so a lead is registered there with the registry's
-own CLI (``tl parent register`` and friends). This module only forwards: it
-adds no second registry, and it keeps the registry's answer in the output.
-"""
+"""Lead lifecycle with local ownership and post-commit board/display updates."""
 
 from __future__ import annotations
 
 import argparse
-import json
 import os
 import subprocess
-from collections.abc import Iterator
-from contextlib import contextmanager
+from collections.abc import Callable, Iterator
+from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import Any
+
+from registry import ownership
+from registry.ownership import Action
 
 from .records import (
     LeadError,
@@ -28,153 +24,140 @@ from .records import (
     write_json,
 )
 
-REGISTRY_TIMEOUT = 300  # seconds; the registry CLI bounds its own GitHub work
 
-
-def _json_object(text: str) -> dict[str, Any] | None:
+def _current() -> list[dict[str, Any]]:
     try:
-        value = json.loads(text)
-    except ValueError:
-        return None
-    return value if isinstance(value, dict) else None
+        return ownership.current()
+    except (ValueError, OSError, KeyError, TypeError) as exc:
+        raise LeadError("registry_unreadable", str(exc)) from exc
 
 
-def _registry(
-    repo: str, issue: int | None, *command: str, note: str | None = None
-) -> dict[str, Any]:
-    """Run one command of the assignment registry's CLI on the same code."""
-    from runtime.context import child_command
-
-    scope = ["--repo", repo, *(() if issue is None else ("--parent", str(issue)))]
-    if note is not None:
-        # Send the checked text, never a path the parent would have to re-open.
-        command += ("--lead-assignment", "--note-file", "-")
-    try:
-        done = child_command("parent", *scope, *command).run(
-            input=note,
-            capture_output=True,
-            encoding="utf-8",
-            timeout=REGISTRY_TIMEOUT,
-            check=False,
-        )
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        raise LeadError(
-            "registry_unavailable",
-            f"tl parent {command[0]}: {exc}",
-            "tl parent assignments で担当の状態を確認してから、同じ操作をやり直す。",
-        ) from exc
-    answer = _json_object(done.stdout)
-    if done.returncode != 0 or not done.stdout.strip():
-        # On failure the parent may emit the observed assignment and publication
-        # state on stdout, then the reason and written effects on stderr.
-        failure = _json_object(done.stderr)
-        if failure is not None:
-            answer = {**(answer or {}), **failure}
-    if answer is None:
-        text = done.stdout.strip() or done.stderr.strip()
-        raise LeadError(
-            "registry_unreadable",
-            f"tl parent {command[0]} exited {done.returncode} without a JSON object: "
-            f"{text[-800:]}",
-        )
-    if done.returncode != 0 and answer.get("parent_action_applied") is not True:
-        detail = str(answer.get("reason") or answer.get("error") or answer)
-        repair = answer.get("repair") if isinstance(answer.get("repair"), str) else None
-        changes_assignment = command[0] in ("register", "handoff", "release")
-        if (
-            issue is not None
-            and changes_assignment
-            and answer.get("applied") not in (None, "none")
-        ):
-            # The registry CLI failed after some of its effects were written. Ask
-            # the registry what holds now instead of trusting the exit status.
-            return _after_partial(repo, issue, command, answer, done.returncode, detail)
-        if command[0] == "register" and "handoff --accept" in detail and issue:
-            # The registry keeps an issue that another session finished or
-            # released until the next owner takes it over explicitly.
-            repair = (
-                "前の担当が終了・解除したIssue。前の成果と残りを確かめてメモに書き、"
-                f"tl lead handoff {issue} --accept --summary <要約> --note-file <メモ> で引き取る。"
-            )
-        raise LeadError(
-            "assignment_refused", detail, repair, extra={"registry": answer}
-        )
-    # Applied, but a non-zero exit means the board or display follow-up failed.
-    return {**answer, "_exit_code": done.returncode}
-
-
-# What the registry lists for this session once each command has taken effect.
-HELD_AFTER = {
-    "register": "active",
-    "handoff --accept": "active",
-    "handoff": "handoff_pending",
-}
-
-
-def _after_partial(
-    repo: str,
-    issue: int,
-    command: tuple[str, ...],
-    answer: dict[str, Any],
-    exit_code: int,
-    detail: str,
-) -> dict[str, Any]:
-    """Settle a partly applied registry command from the registry's own listing."""
-    name = "handoff --accept" if command[:2] == ("handoff", "--accept") else command[0]
-    problem = {"registry": answer}
-    try:
-        listed = _registry(repo, None, "assignments").get("assignments")
-    except LeadError as exc:
-        raise LeadError(
-            "assignment_uncertain",
-            f"tl parent {name} failed after writing part of its effects ({detail}), "
-            f"and the current assignment could not be read: {exc.detail}",
-            f"tl lead board whoami と tl parent assignments で #{issue} の担当を確かめてから、同じ操作をやり直す。",
-            extra=problem,
-        ) from exc
-    if not isinstance(listed, list):
-        raise LeadError("registry_unreadable", "assignments returned no list")
-    held = [
-        row.get("status")
-        for row in listed
-        if isinstance(row, dict)
-        and str(row.get("repo")).casefold() == repo.casefold()
-        and row.get("parent") == issue
-    ]
-    if name == "release":
-        took_effect = "active" not in held and "handoff_pending" not in held
-    elif name in HELD_AFTER:
-        took_effect = HELD_AFTER[name] in held
-    else:
-        took_effect = False
-    if not took_effect:
-        raise LeadError(
-            "assignment_incomplete",
-            f"tl parent {name} failed after writing part of its effects ({detail}); "
-            f"the registry now lists #{issue} for this session as {held or 'not held'}",
-            "原因を解消して同じ操作をやり直す（反映済みの部分は registry が照合する）。",
-            extra=problem,
-        )
-    return {**answer, "_exit_code": exit_code}
+def assignments(args: argparse.Namespace) -> dict[str, Any]:
+    return {"assignments": _current()}
 
 
 def require_current_lead(repo: str, issue: int) -> None:
-    """Use the live session's registry view, never the shared review directory."""
-    rows = _registry(repo, None, "assignments").get("assignments")
-    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
-        raise LeadError("registry_unreadable", "invalid session assignments")
-    states = [
-        row.get("status")
-        for row in rows
-        if str(row.get("repo")).casefold() == repo.casefold()
-        and row.get("parent") == issue
-    ]
-    if states != ["active"]:
+    if not any(
+        row["status"] == "active"
+        and row["repo"] == repo.casefold()
+        and row["issue"] == issue
+        for row in _current()
+    ):
         raise LeadError(
             "not_current_lead",
             f"this session does not hold the active assignment for {repo}#{issue}",
-            "tl lead board whoami と tl parent assignments で引継ぎ先と担当を確認する。",
+            "tl lead assignments で引継ぎ先と担当を確認する。",
         )
+
+
+def _change(
+    repo: str,
+    issue: int,
+    action: Action,
+    *,
+    summary: str | None = None,
+    note: str | None = None,
+    recover: bool = False,
+) -> dict[str, Any]:
+    from board.errors import BoardError
+    from board.lifecycle import restored
+    from board.service import sync_parent
+    from herdr_labels.service import display_error, sync, sync_confirmed
+    from issues.github import GitHub
+    from lib.agy_session import AGY_LAUNCH_ENV
+    from lib.identity import session_identity
+
+    env = dict(os.environ)
+    try:
+        identity = session_identity(env)
+        if (
+            action in ("start", "accept")
+            and identity.startswith("agy:")
+            and env.get(AGY_LAUNCH_ENV) != "1"
+        ):
+            raise ValueError(
+                "start agy with .agents/ops/herdr_labels/agy-lead.sh to enable the board hook"
+            )
+        if action == "start":
+            with closing(GitHub(repo)) as github:
+                if github.issue(issue)["state"] != "open":
+                    raise ValueError("open な Issue だけを担当できます。")
+        result = ownership.change(
+            repo, issue, action, summary=summary, note=note, recover=recover
+        )
+    except (
+        OSError,
+        ValueError,
+        KeyError,
+        TypeError,
+        subprocess.SubprocessError,
+    ) as exc:
+        raise LeadError(
+            "assignment_refused",
+            str(exc),
+            f"tl lead assignments と掲示板で担当を確認し、引継ぎ待ち・終了済みなら tl lead handoff {issue} --accept --summary <要約> --note-file <メモ> で受け取る。",
+        ) from exc
+    problems: dict[str, Any] = {}
+    if result.problem:
+        problems["session"] = result.problem
+
+    def project(name: str, operation: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+        try:
+            value = operation()
+        except BoardError as exc:
+            value = {"status": "error", "error": str(exc)}
+        except (
+            OSError,
+            ValueError,
+            KeyError,
+            TypeError,
+            subprocess.SubprocessError,
+        ) as exc:
+            value = {"status": "error", "reason": type(exc).__name__}
+            if name.endswith("display_sync"):
+                value["error"] = display_error(exc)
+                value["repair"] = (
+                    "専用ランチャーで同じ会話を開いて tl lead start を再実行する。"
+                    if identity.startswith("agy:")
+                    else "表示先を確認し、必要なら tl lead display bind の後に tl lead display sync を実行する。"
+                )
+
+        if value.get("status") == "error":
+            problems[name] = value
+        return value
+
+    taking = action in ("start", "accept")
+    board = (
+        project("board_sync", lambda: sync_parent(env, repo, issue))
+        if action != "summary"
+        else {}
+    )
+    display = project(
+        "display_sync",
+        lambda: sync(
+            env,
+            confirm_parent=taking,
+            refresh_inbox=action in ("accept", "offer", "finish"),
+        ),
+    )
+    predecessor_display = None
+    if previous := result.predecessor:
+        predecessor_display = project(
+            "previous_display_sync", lambda: sync_confirmed(env, previous)
+        )
+    if taking and board.get("name"):
+        project("board_delivery", lambda: restored(env))
+    return {
+        **({"board_name": board["name"]} if board.get("name") else {}),
+        "display": display.get("status"),
+        **(
+            {"previous_display_sync": predecessor_display}
+            if predecessor_display
+            else {}
+        ),
+        **({"board_sync": board} if board else {}),
+        **({"applied_with_problems": problems, "exit_code": 1} if problems else {}),
+    }
 
 
 def _repo(args: argparse.Namespace) -> str:
@@ -187,8 +170,8 @@ def _repo(args: argparse.Namespace) -> str:
 def _note(args: argparse.Namespace) -> str:
     """Read the external note once and reject private text before any mutation."""
     from board.safety import public
+    from lib.public_text import Guard
     from runtime.context import repo_root
-    from worker_logs.safety import Guard
 
     from .outbound import check_outgoing
 
@@ -211,62 +194,15 @@ def _note(args: argparse.Namespace) -> str:
     except ValueError as exc:
         raise LeadError(
             "unsafe_note",
-            "証拠用Issueに公開できない内容がメモに含まれています。",
+            "メモに非公開情報が含まれています。",
             "認証情報・セッション識別子・手元のパスなどを除き、再実行してください。",
         ) from exc
     return note
 
 
-def _integration(answer: dict[str, Any]) -> dict[str, Any]:
-    """Keep integration failures and the registry's publication recovery advice."""
-    board = answer.get("board_sync")
-    display = answer.get("display_sync")
-    view: dict[str, Any] = {}
-    if isinstance(board, dict) and board.get("name"):
-        view["board_name"] = board["name"]
-    if isinstance(display, dict):
-        view["display"] = display.get("status")
-    problems = {
-        key: answer[key]
-        for key in (
-            "board_sync",
-            "display_sync",
-            "board_delivery",
-            "assignment_evidence",
-        )
-        if isinstance(answer.get(key), dict) and answer[key].get("status") == "error"
-    }
-    checkpoint = answer.get("publication_exit")
-    if (
-        answer.get("publication_error")
-        or answer.get("publication_inventory_error")
-        or answer.get("remaining_publications")
-        or (isinstance(checkpoint, dict) and checkpoint.get("error"))
-    ):
-        for key in (
-            "publication_error",
-            "publication_inventory_error",
-            "remaining_publications",
-            "publication_recovery",
-            "decision_resume_command",
-            "publication_exit",
-        ):
-            if answer.get(key) is not None:
-                problems[key] = answer[key]
-    if answer["_exit_code"] != 0:
-        if not problems or not answer.get("parent_action_applied"):
-            problems["registry_exit_code"] = answer["_exit_code"]
-        if not answer.get("parent_action_applied") and answer.get("reason"):
-            problems["registry_reason"] = answer["reason"]
-    if problems:
-        view["applied_with_problems"] = problems
-        view["exit_code"] = 1
-    return view
-
-
 @contextmanager
 def _locked_record(repo: str, issue: int) -> Iterator[Path]:
-    """Keep the registry operation and its lead.json update together."""
+    """Serialize assignment changes with the lead.json update for this issue."""
     directory = issue_dir(repo, issue)
     with held(
         directory / "assignment.lock",
@@ -276,7 +212,10 @@ def _locked_record(repo: str, issue: int) -> Iterator[Path]:
             "更新の終了を待ってから再実行する。",
         ),
     ):
-        yield directory / "lead.json"
+        path = directory / "lead.json"
+        if path.exists():
+            read_json(path)
+        yield path
 
 
 def _open_round(record: Path, repo: str, issue: int) -> dict[str, Any]:
@@ -296,19 +235,44 @@ def _open_round(record: Path, repo: str, issue: int) -> dict[str, Any]:
     return lead
 
 
+def _record_change(
+    repo: str,
+    issue: int,
+    action: Action,
+    *,
+    note: str | None = None,
+    summary: str | None = None,
+    recover: bool = False,
+) -> dict[str, Any]:
+    """The registry commits first. Retrying can repair the local timing file."""
+    with _locked_record(repo, issue) as record:
+        answer = _change(
+            repo, issue, action, note=note, summary=summary, recover=recover
+        )
+        try:
+            if action in ("start", "accept"):
+                answer["started_at"] = _open_round(record, repo, issue)["started_at"]
+            elif action == "finish" and record.exists():
+                prior = read_json(record)
+                if "finished_at" not in prior:
+                    write_json(record, {**prior, "finished_at": utc_now()})
+        except (OSError, LeadError) as exc:
+            answer.setdefault("applied_with_problems", {})["record"] = {
+                "reason": type(exc).__name__,
+                "repair": "名簿は更新済みです。保存先を確認し、同じコマンドを再実行してください。",
+            }
+            answer["exit_code"] = 1
+        return answer
+
+
 def start(args: argparse.Namespace) -> dict[str, Any]:
     repo = _repo(args)
-    summary = () if args.summary is None else ("--summary", args.summary)
-    with _locked_record(repo, args.issue) as record:
-        answer = _registry(repo, args.issue, "register", *summary)
-        lead = _open_round(record, repo, args.issue)
+    answer = _record_change(repo, args.issue, "start", summary=args.summary)
     return {
         "status": "started",
         "repo": repo,
         "issue": args.issue,
-        "started_at": lead["started_at"],
-        "records": str(record.parent),
-        **_integration(answer),
+        **answer,
         "next": (
             "目的を自分の言葉で言い直して人間に確かめる。合っていれば作り始め、"
             "最初の実物を早く見せる（.agents/skills/lead-session/SKILL.md）。"
@@ -318,13 +282,13 @@ def start(args: argparse.Namespace) -> dict[str, Any]:
 
 def summary(args: argparse.Namespace) -> dict[str, Any]:
     repo = _repo(args)
-    answer = _registry(repo, args.issue, "summary", "--text", args.text)
+    answer = _change(repo, args.issue, "summary", summary=args.text)
     return {
         "status": "updated",
         "repo": repo,
         "issue": args.issue,
         "summary": args.text,
-        **_integration(answer),
+        **answer,
     }
 
 
@@ -334,22 +298,20 @@ def handoff(args: argparse.Namespace) -> dict[str, Any]:
         raise LeadError(
             "invalid_arguments", "--summary と --recover は --accept と一緒に使う"
         )
-    command = [
-        "handoff",
-        *(("--accept",) if args.accept else ()),
-        *(("--recover",) if args.recover else ()),
-        *(() if args.summary is None else ("--summary", args.summary)),
-    ]
     note = _note(args)
-    with _locked_record(repo, args.issue) as record:
-        answer = _registry(repo, args.issue, *command, note=note)
-        if args.accept:
-            _open_round(record, repo, args.issue)
+    answer = _record_change(
+        repo,
+        args.issue,
+        "accept" if args.accept else "offer",
+        note=note,
+        summary=args.summary,
+        recover=args.recover,
+    )
     return {
         "status": "accepted" if args.accept else "handoff_pending",
         "repo": repo,
         "issue": args.issue,
-        **_integration(answer),
+        **answer,
         "next": (
             "引き継いだ作業の状態を tl lead status で確かめる。"
             if args.accept
@@ -361,15 +323,12 @@ def handoff(args: argparse.Namespace) -> dict[str, Any]:
 def finish(args: argparse.Namespace) -> dict[str, Any]:
     repo = _repo(args)
     note = _note(args)
-    with _locked_record(repo, args.issue) as record:
-        answer = _registry(repo, args.issue, "release", note=note)
-        if record.exists():
-            write_json(record, {**read_json(record), "finished_at": utc_now()})
+    answer = _record_change(repo, args.issue, "finish", note=note)
     return {
         "status": "finished",
         "repo": repo,
         "issue": args.issue,
-        **_integration(answer),
+        **answer,
     }
 
 
@@ -421,7 +380,34 @@ def status(args: argparse.Namespace) -> dict[str, Any]:
     """What this lead holds locally for one issue. Reads files only."""
     repo = _repo(args)
     directory = issue_dir(repo, args.issue)
+    from lib.identity import session_identity
+    from registry.session_records import summary_fields
+    from registry.state import Store, state_directory
+
+    try:
+        identity = session_identity(os.environ)
+        store = Store(state_directory())
+        with store.snapshot():
+            row = store.parents.get(f"{repo.casefold()}#{args.issue}", {})
+            assignment = {
+                "assignment": row.get("status"),
+                "generation": row.get("generation"),
+                "current_session_is_owner": row.get("session") == identity,
+                **summary_fields(store, row),
+            }
+            if row.get("lead_notes"):
+                assignment["last_note"] = row["lead_notes"][-1]
+    except (ValueError, OSError, KeyError, TypeError) as exc:
+        raise LeadError("registry_unreadable", str(exc)) from exc
     if not (directory / "lead.json").is_file():
+        if row:
+            return {
+                **assignment,
+                "issue": args.issue,
+                "repo": repo,
+                "started_at": None,
+                "next": f"同じ担当の継続は tl lead start {args.issue} --summary <要約>、引継ぎは tl lead handoff {args.issue} --accept を使う。",
+            }
         raise LeadError(
             "not_started",
             f"no lead record for {repo}#{args.issue}",
@@ -448,6 +434,7 @@ def status(args: argparse.Namespace) -> dict[str, Any]:
         "finished_at": lead.get("finished_at"),
         **_first_shown(lead),
         "shown": lead.get("shown", []),
+        **assignment,
         "workers": workers,
         "latest_review": None
         if latest is None
@@ -467,10 +454,13 @@ FORWARDED = {
 
 def forward(owner: str, arguments: list[str]) -> int:
     """Hand ``board``/``display`` arguments to the CLI that owns them, unchanged."""
-    from runtime.context import child_command
+    if owner == "board":
+        from board.cli import main as board_main
 
-    done = child_command("parent", owner, *arguments).run(check=False)
-    return int(done.returncode)
+        return board_main(arguments)
+    from herdr_labels.cli import main as display_main
+
+    return display_main(arguments)
 
 
 def register(subparsers: Any) -> None:
@@ -490,6 +480,9 @@ def register(subparsers: Any) -> None:
     )
     command.set_defaults(handler=start)
 
+    subparsers.add_parser(
+        "assignments", help="このセッションの担当と引継ぎ待ちを一覧する"
+    ).set_defaults(handler=assignments)
     command = issue_command(
         "status", "このIssueで自分が持っている記録（ワーカー・レビュー）を読む"
     )

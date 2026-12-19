@@ -9,7 +9,6 @@ import shutil
 import stat
 import uuid
 from collections.abc import Collection, Mapping
-from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -17,8 +16,9 @@ from herdr_labels.coordination import Guard, locked, owner_token
 from herdr_labels.service import target
 from lib import codex_queue
 from lib.identity import session_identity
-from parent.session_records import active_assignments_for
-from parent.state import Store as ParentStore
+from lib.state_files import write_json_atomic
+from registry.session_records import active_assignments_for
+from registry.state import Store as ParentStore
 
 from .access import ownership_fence, parent_registry, registry
 from .errors import BoardError, ReceiverPaused
@@ -32,21 +32,6 @@ if TYPE_CHECKING:
 LEGACY_BINDING_FIELDS = {"repo", "parent", "assignment_id", "generation"}
 
 
-@dataclass(frozen=True)
-class ReceiverBell:
-    """A bell for a bound receiver without a board post."""
-
-    repo: str
-    parent: int
-    assignment_id: int
-    engine: str
-    owner_session: str
-    owner_generation: int
-    idempotency_key: str
-    bell: str
-    source: str = "tennis-merge-progression"
-
-
 def root(env: Mapping[str, str]) -> Path:
     path: Path = directory(env) / "receivers"
     path.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -58,7 +43,7 @@ def root(env: Mapping[str, str]) -> Path:
 def write(path: Path, record: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     path.parent.chmod(0o700)
-    ParentStore.write_json(path, record)
+    write_json_atomic(path, record)
 
 
 def read(path: Path) -> dict[str, Any] | None:
@@ -262,7 +247,7 @@ def capture_claude(env: Mapping[str, str], source: str, native: dict[str, Any]) 
         if process(native["pid"]) != native:
             raise BoardError("Claude receiver process changed")
         # Even /clear with an unchanged session ID/socket must require a fresh
-        # explicit parent registration, like the display lifecycle contract.
+        # explicit lead registration, like the display lifecycle contract.
         record["binding"] = (
             None if source == "clear" else _binding(env, identity, registry, epoch)
         )
@@ -420,7 +405,7 @@ def _codex(env: Mapping[str, str], identity: str) -> dict[str, Any] | None:
 def bind_receiver(
     env: Mapping[str, str], *, resume_codex: bool = False
 ) -> dict[str, str]:
-    """Run after parent register/accept, with its registry writer lock released."""
+    """Run after tl lead start/accept, with its registry writer lock released."""
     env = dict(env)
     identity = session_identity(env)
     engine = identity.partition(":")[0]
@@ -533,9 +518,7 @@ def _check_claude(env: Mapping[str, str], record: dict[str, Any]) -> None:
         raise BoardError("Claude receiver conversation was replaced")
 
 
-def resolve(
-    env: Mapping[str, str], notification: Notification | ReceiverBell
-) -> dict[str, Any]:
+def resolve(env: Mapping[str, str], notification: Notification) -> dict[str, Any]:
     """Caller holds routes.lock; dispatch holds the common ownership fence.
 
     Read the atomic ownership index without acquiring registry.lock under

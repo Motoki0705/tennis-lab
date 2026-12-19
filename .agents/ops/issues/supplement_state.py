@@ -1,6 +1,6 @@
-"""GitHub-only supplement state shared by workflow, parent CLI and dispatcher.
+"""GitHub-only supplement state.
 
-The workflow, parent CLI and dispatcher use the same public names.
+The public names are shared with the supplement workflow.
 """
 
 from __future__ import annotations
@@ -41,7 +41,7 @@ def _utc_timestamp(value: object, field: str) -> datetime:
 
 def read_enabled_since(gh: GitHubReader) -> str | None:
     """Read the repository variable through gh api; only HTTP 404 disables it."""
-    from .cli import GitHubHTTPError
+    from .github import GitHubHTTPError
 
     try:
         raw = gh.get(
@@ -81,10 +81,8 @@ def supplement_state(
     )
     # Extracted parents already carry an approved immutable snapshot. Adding
     # background after extraction would invalidate every imported approval.
-    from .improvement_proposals import parse_extraction
-
-    if parse_extraction(body) is not None or body.startswith(
-        "<!-- parent-improvement-proposal:"
+    if body.startswith(
+        ("<!-- parent-improvement-extraction:", "<!-- parent-improvement-proposal:")
     ):
         return "not_target"
     if (

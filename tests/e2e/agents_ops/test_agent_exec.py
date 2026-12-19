@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import importlib
 import json
 import os
 import stat
@@ -181,13 +180,6 @@ def test_profile_uses_its_own_pins(tmp_path: Path) -> None:
     assert 'model_reasoning_effort="xhigh"' in args
     assert 'service_tier="default"' in args
     assert "profile=review" in result.stderr
-
-
-def test_issue_judgement_profile_refuses_write_mode(tmp_path: Path) -> None:
-    result = _codex_args(tmp_path, "--profile", "issue_judgement", "--mode", "write")
-    assert result.returncode == 2
-    assert "issue_judgement requires read-only mode" in result.stderr
-    assert not (tmp_path / "args.txt").exists()
 
 
 def test_corpus_profile_grants_only_staged_reads(tmp_path: Path) -> None:
@@ -463,8 +455,8 @@ def test_install_units_uses_main_source_when_cwd_is_linked(tmp_path: Path) -> No
 
 
 RETIRED_UNITS = [
-    ("tennis-lab-cross-review.service", ".agents/ops/review/README.md"),
-    ("tennis-lab-cross-review.timer", ".agents/ops/review/README.md"),
+    ("tennis-lab-cross-review.service", ".agents/ops/ops_control/README.md"),
+    ("tennis-lab-cross-review.timer", ".agents/ops/ops_control/README.md"),
     *[
         (f"tennis-lab-{stem}.{kind}", ".agents/ops/ops_control/README.md")
         for stem in (
@@ -476,6 +468,7 @@ RETIRED_UNITS = [
             "dispatch-judgement",
             "improvement-expire",
             "parent-feedback",
+            "parent-publications",
         )
         for kind in ("service", "timer")
     ],
@@ -554,74 +547,11 @@ def test_installer_reinstall_keeps_current_units_and_cannot_restore_review(
     ]
 
 
-def _review_selection(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> tuple[str, ...]:
-    """Arguments of a Codex review: its config and an explicit choice."""
-    monkeypatch.syspath_prepend(str(ROOT / ".agents/ops"))
-    settings = importlib.import_module("lib.review_settings")
-    config = codex_review_config(tmp_path / "codex-review.conf")
-    path = tmp_path / "review-choice.json"
-    path.write_text(
-        json.dumps(
-            settings.choose(
-                settings.load_policy(config),
-                model=CODEX_REVIEW_MODEL,
-                reason="取得ツールと実行権限の境界を確認するためSolを選ぶ。",
-            )
-        )
-    )
-    return "--config-file", str(config), "--review-selection-file", str(path)
-
-
-def test_review_mcp_is_read_only_and_records_frozen_configuration(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    config = tmp_path / "mcp.json"
-    config.write_text(
-        '{"review":{"command":"python","args":["-m","review_server"],"env":{"PYTHONPATH":"/fixed/ops"},"tool_timeout_sec":960}}'
-    )
-    result = _codex_args(
-        tmp_path,
-        "--mode",
-        "read-only",
-        "--profile",
-        "review",
-        *_review_selection(tmp_path, monkeypatch),
-        "--mcp-config",
-        str(config),
-    )
-    assert result.returncode == 0, result.stderr
-    args = (tmp_path / "args.txt").read_text().splitlines()
-    assert 'mcp_servers.review.command="python"' in args
-    overrides = [a for a in args if a.startswith("mcp_servers.review.")]
-    assert all(args.index(a) > args.index("exec") for a in overrides)
-    assert 'mcp_servers.review.env.PYTHONPATH="/fixed/ops"' in args
-    assert "--dangerously-bypass-approvals-and-sandbox" not in args
-    assert args[args.index("multi_agent") - 1] == "--disable"
-    saved = list((tmp_path / "logs").rglob("mcp-config.json"))
-    assert len(saved) == 1 and saved[0].read_bytes() == config.read_bytes()
-    rejected = _codex_args(
-        tmp_path,
-        "--mode",
-        "write",
-        "--profile",
-        "review",
-        "--config-file",
-        str(tmp_path / "codex-review.conf"),
-        "--mcp-config",
-        str(config),
-    )
-    assert rejected.returncode == 2
-    assert "read-only review" in rejected.stderr
-
-
 @pytest.mark.parametrize(
     "profile,model,effort",
     [(None, WORKER_DEFAULT_MODEL, "max"), ("review", CODEX_REVIEW_MODEL, "xhigh")],
 )
-def test_runs_without_mcp_keep_the_plain_profile_and_implementation_argv(
+def test_profile_and_implementation_argv(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     profile: str | None,
@@ -629,7 +559,12 @@ def test_runs_without_mcp_keep_the_plain_profile_and_implementation_argv(
     effort: str,
 ) -> None:
     flags = (
-        ("--profile", profile, *_review_selection(tmp_path, monkeypatch))
+        (
+            "--profile",
+            profile,
+            "--config-file",
+            str(codex_review_config(tmp_path / "pins")),
+        )
         if profile
         else ()
     )
@@ -658,22 +593,3 @@ def test_runs_without_mcp_keep_the_plain_profile_and_implementation_argv(
         if profile == "review"
         else []
     ) + ["-"]
-
-
-@pytest.mark.parametrize("connection", [None, "{}", "{invalid"])
-def test_explicit_mcp_connection_missing_or_malformed_never_falls_back(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, connection: str | None
-) -> None:
-    path = tmp_path / "connection.json"
-    if connection is not None:
-        path.write_text(connection)
-    result = _codex_args(
-        tmp_path,
-        "--profile",
-        "review",
-        *_review_selection(tmp_path, monkeypatch),
-        "--mcp-config",
-        str(path),
-    )
-    assert result.returncode != 0, result.stderr
-    assert not (tmp_path / "args.txt").exists()

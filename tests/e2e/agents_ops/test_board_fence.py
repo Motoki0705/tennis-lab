@@ -28,8 +28,8 @@ from tests.e2e.agents_ops.test_board_messages import board as board
 from tests.e2e.agents_ops.test_board_messages import labels as labels
 from tests.e2e.agents_ops.test_board_messages import message_world as message_world
 from tests.e2e.agents_ops.test_board_messages import world as world
-from tests.e2e.agents_ops.test_parent_session import ParentEnv
-from tests.e2e.agents_ops.test_parent_session import parent_env as parent_env
+from tests.support.agents_ops.lead_env import LeadEnv
+from tests.support.agents_ops.lead_env import lead_env as lead_env
 from tests.support.agents_ops.locks import available, wait_for_flock
 
 
@@ -41,7 +41,7 @@ def lock_paths(w: World) -> tuple[Path, Path]:
 
 
 def test_owner_fence_must_precede_registry(tmp_path: Path, board: Any) -> None:
-    store = importlib.import_module("parent.state").Store(tmp_path / "parents")
+    store = importlib.import_module("registry.state").Store(tmp_path / "parents")
     with (
         store.locked(),
         pytest.raises(ValueError, match="must precede"),
@@ -54,7 +54,7 @@ def test_owner_fence_must_precede_registry(tmp_path: Path, board: Any) -> None:
 def test_owner_fence_allows_another_threads_registry_transaction(
     tmp_path: Path, board: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    store = importlib.import_module("parent.state").Store(tmp_path / "parents")
+    store = importlib.import_module("registry.state").Store(tmp_path / "parents")
     entered, release = threading.Event(), threading.Event()
     owner = threading.get_ident()
     original = store._transaction_guard
@@ -92,11 +92,11 @@ def test_owner_fence_allows_another_threads_registry_transaction(
 )
 def test_owner_changes_wait_for_send_and_then_proceed(
     message_world: World,
-    parent_env: ParentEnv,
+    lead_env: LeadEnv,
     tmp_path: Path,
     action: str,
 ) -> None:
-    w, p = message_world, parent_env
+    w, p = message_world, lead_env
     if action == "register":
         # Even an unrelated, previously unassigned parent must wait.
         parents = json.loads(w.labels.registry.read_text())["parents"]
@@ -135,15 +135,15 @@ def test_owner_changes_wait_for_send_and_then_proceed(
         "successor" if action in {"register", "recover"} else "board-owner-1"
     )
     target = "2" if action == "register" else "1"
-    command = [sys.executable, "-m", "parent", "--repo", "o/r", "--parent", target]
+    command = [sys.executable, "-m", "lead"]
     note = tmp_path / "note.md"
     note.write_text("The prior owner and its handoff evidence were inspected.")
     if action == "register":
-        command += ["register", "--summary", "Another parent"]
+        command += ["start", target, "--repo", "o/r", "--summary", "Another parent"]
     elif action == "release":
-        command += ["release", "--note-file", str(note)]
+        command += ["finish", target, "--repo", "o/r", "--note-file", str(note)]
     elif action in {"handoff", "recover"}:
-        command += ["handoff", "--note-file", str(note)]
+        command += ["handoff", target, "--repo", "o/r", "--note-file", str(note)]
         if action == "recover":
             command += ["--accept", "--recover", "--summary", "New owner"]
     elif action == "expiry":
@@ -185,7 +185,7 @@ def test_owner_changes_wait_for_send_and_then_proceed(
                 [
                     sys.executable,
                     "-c",
-                    "import sys; from pathlib import Path; from parent.state import Store; "
+                    "import sys; from pathlib import Path; from registry.state import Store; "
                     "store=Store(Path(sys.argv[1])); "
                     'exec(\'with store.locked():\\n    store.parents["o/r#1"]["ordinary_update"] = 42\\n    store.save()\')',
                     str(w.labels.registry.parent),
@@ -232,7 +232,7 @@ def test_owner_changes_wait_for_send_and_then_proceed(
                     assert json.loads(w.labels.registry.read_text()) == before
                     if action == "release":
                         status = subprocess.run(
-                            [*command[:7], "status"],
+                            [*command[:3], "status", target, "--repo", "o/r"],
                             env=env,
                             cwd=p.repo,
                             capture_output=True,
@@ -273,7 +273,7 @@ def test_delivery_waiting_for_fence_captures_the_new_owner(
 ) -> None:
     w = message_world
     root = w.post(notifiers={})
-    state = importlib.import_module("parent.state").Store(w.labels.registry.parent)
+    state = importlib.import_module("registry.state").Store(w.labels.registry.parent)
     waiting = threading.Event()
     original = w.board.delivery.ownership_fence
 

@@ -34,17 +34,17 @@ def supplement_contract() -> dict[str, Any]:
         check_invariants,
         render_supplements,
     )
-    from issues.format import render_parent_body
 
-    source = render_parent_body(
-        {
-            "目的・背景": "原文。  \n改行と空白を維持する。",
-            "全体のスコープ": "対象は背景の補足。対象外は要件の変更。",
-            "全体方針・合意事項": "未合意。",
-            "全体の完了条件": "- [ ] 原文の保存を確認する。",
-            "進捗概要": "未着手。",
-            "依存関係・進め方": "依存なし。",
-        }
+    sections = {
+        "目的・背景": "原文。  \n改行と空白を維持する。",
+        "全体のスコープ": "対象は背景の補足。対象外は要件の変更。",
+        "全体方針・合意事項": "未合意。",
+        "全体の完了条件": "- [ ] 原文の保存を確認する。",
+        "進捗概要": "未着手。",
+        "依存関係・進め方": "依存なし。",
+    }
+    source = (
+        "\n\n".join(f"## {key}\n\n{value}" for key, value in sections.items()) + "\n"
     )
     supplements: list[Supplement] = [
         {"after": "## 目的・背景", "content": "客観的な背景。"}
@@ -72,12 +72,12 @@ def template_smoke(
     with tempfile.TemporaryDirectory(prefix="workspace-", dir=private) as directory:
         work = Path(directory)
         prompt = private / "prompt.md"
-        relative_template = Path(".github/ISSUE_TEMPLATE/06_parent.md")
+        relative_template = Path(".github/ISSUE_TEMPLATE/06_context.md")
         template = (ROOT / relative_template).read_bytes()
         (work / relative_template).parent.mkdir(parents=True)
         (work / relative_template).write_bytes(template)
         prompt.write_text(
-            "Read .github/ISSUE_TEMPLATE/06_parent.md in this checkout. "
+            "Read .github/ISSUE_TEMPLATE/06_context.md in this checkout. "
             "Return all level-two headings, in order, without the '## ' prefix. "
             "Use only read operations and return the requested JSON schema.",
             encoding="utf-8",

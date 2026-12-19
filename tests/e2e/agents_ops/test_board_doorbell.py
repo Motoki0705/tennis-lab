@@ -24,9 +24,9 @@ from tests.e2e.agents_ops.test_board_messages import World
 from tests.e2e.agents_ops.test_board_messages import board as board
 from tests.e2e.agents_ops.test_board_messages import labels as labels
 from tests.e2e.agents_ops.test_board_messages import world as world
-from tests.e2e.agents_ops.test_parent_session import ParentEnv
-from tests.e2e.agents_ops.test_parent_session import parent_env as parent_env
 from tests.support.agents_ops.hook_process import hook_command
+from tests.support.agents_ops.lead_env import LeadEnv
+from tests.support.agents_ops.lead_env import lead_env as lead_env
 
 THREAD = "11111111-2222-4333-8444-555555555555"
 
@@ -235,7 +235,7 @@ def test_claude_socket_cli_post_and_reply_stop_at_notified(bells: Bells) -> None
         assert auth == {"type": "auth", "token": env["CLAUDE_CODE_MESSAGING_TOKEN"]}
         assert message["type"] == "user"
         assert set(message) == {"type", "message", "from", "uuid", "msg_id"}
-        assert "parent board read " + post["id"] in message["message"]["content"]
+        assert "lead board read " + post["id"] in message["message"]["content"]
         assert post["body"] not in message["message"]["content"]
         assert post["subject"] not in message["message"]["content"]
         recipient = post["recipients"][0]
@@ -268,7 +268,7 @@ def test_claude_socket_cli_post_and_reply_stop_at_notified(bells: Bells) -> None
         assert answer["resolves"] == question["id"]
         assert answer["recipients"][0]["delivery_state"] == "notified"
         message = received[2][1]["message"]["content"]
-        assert f"human reply: tl parent board read {answer['id']}" in message
+        assert f"human reply: tl lead board read {answer['id']}" in message
 
 
 @pytest.mark.parametrize("setting", [None, "hold", "refuse", True])
@@ -535,26 +535,6 @@ def test_v8_claude_routes_accept_only_an_exact_legacy_binding(
         assert b.post(3)["recipients"][0]["delivery_state"] == "notified"
         wait_received(received, condition, count=2)
 
-        parent_bells = importlib.import_module("board.parent_bells")
-        registry = importlib.import_module("parent.state").Store(
-            b.w.labels.registry.parent
-        )
-        notice = {
-            "repo": "o/r",
-            "parent": 7,
-            "owner": identity,
-            "idempotency_key": "1" * 64,
-            "message": "親 #7 の操作を確認してください。",
-            "source": "tennis-merge-progression",
-        }
-        assert (
-            parent_bells.deliver(env, registry, generation=1, **notice)
-            == "owner_changed"
-        )
-        assert parent_bells.deliver(env, registry, generation=2, **notice) == "notified"
-        wait_received(received, condition, count=3)
-        assert received[-1][1]["message"]["content"] == notice["message"]
-
 
 def test_v8_codex_keeps_legacy_receipts_and_stops_uncertain_retries(
     bells: Bells,
@@ -809,7 +789,7 @@ def hook(
     )
 
 
-def test_claude_hooks_restore_shared_inbox_worker_results_and_routes(
+def test_claude_hooks_restore_shared_inbox_and_routes(
     bells: Bells,
 ) -> None:
     b = bells
@@ -821,30 +801,6 @@ def test_claude_hooks_restore_shared_inbox_worker_results_and_routes(
     pane_id = w.live_parent(3)
     w.labels.env["HERDR_PANE_ID"] = pane_id
     name = w.assignments[3].name
-    state = importlib.import_module("parent.state")
-    workers = importlib.import_module("parent.worker_notifications")
-    store = state.Store(w.labels.registry.parent)
-    notices = {}
-    with store.locked():
-        for parent, child in ((3, 101), (8, 202)):
-            key = f"o/r#{parent}"
-            row = store.parents[key]
-            notices[key] = workers.record(
-                row,
-                {
-                    "id": f"followup-{child}",
-                    "delegation_id": f"d-{child}",
-                    "run_dir": str(b.home / str(child)),
-                    "owner": identity,
-                    "generation": row["generation"],
-                    "state": "done",
-                    "reason": None,
-                },
-                child,
-                "primary",
-            )
-        store.save()
-
     with inbox_socket() as (path, received, condition):
         env = b.claude(3, path)
         resumed = w.labels.hook("SessionStart", "board-owner-3", source="resume")
@@ -854,25 +810,10 @@ def test_claude_hooks_restore_shared_inbox_worker_results_and_routes(
         pane = w.labels.read()["panes"][pane_id]
         assert pane["display_agent"] == f"{name} · 親二件の表示"
         assert pane["tokens"]["tl_issue"] == "#3 #8"
-        assert pane["tokens"]["tl_worker_result_label"].startswith("未対応:2件 #101")
         assert pane["tokens"]["tl_inbox_label"] == "未読:1"
-        # Handling one parent's durable notice leaves the other parent's
-        # notice in both the pane and the next hook context.
-        workers.acknowledge(store, "o/r#3", identity, notices["o/r#3"]["id"])
-        assert (
-            workers.refresh_display(env, store, "o/r", 3, identity, 1)["status"]
-            == "updated"
-        )
-        pane = w.labels.read()["panes"][pane_id]
-        assert pane["tokens"]["tl_worker_result_label"].startswith("未対応:1件 #202")
         shown = hook(env, "UserPromptSubmit")
         assert shown.returncode == 0, shown.stderr
         assert f"[board] {name} 宛て未読:1" in shown.stdout
-        assert (
-            "--parent 8 status" in shown.stdout
-            and "--parent 3 status" not in shown.stdout
-        )
-
         ended = w.labels.hook("SessionEnd", "board-owner-3")
         assert ended.returncode == 0, ended.stderr
         private_output_absent(ended.stdout + ended.stderr, env)
@@ -932,33 +873,20 @@ def test_receiver_refuses_delivery_after_partial_parent_write(bells: Bells) -> N
     b, w = bells, bells.w
     w.migrate_sessions()
     w.share_session(8, 3)
-    state = importlib.import_module("parent.state")
-    digest = importlib.import_module("parent.policy").digest
-    parent_bells = importlib.import_module("board.parent_bells")
+    state = importlib.import_module("registry.state")
+    digest = importlib.import_module("lib.json_values").digest
     registry = state.Store(w.labels.registry.parent)
     with registry.locked():
         owner = registry.parents["o/r#3"].copy()
         registry.migrate()
     with inbox_socket() as (path, received, _condition):
-        env = b.claude(3, path)
+        b.claude(3, path)
         # The new record has reached disk, while the index still has the
         # former owner. Both a session-wide post and a pinned bell must stop.
-        state.Store.write_json(
+        importlib.import_module("lib.state_files").write_json_atomic(
             registry.directory / "parents" / f"{digest('o/r#3')}.json",
             {**owner, "session": "claude:next-owner", "generation": 2},
         )
-        notice = parent_bells.deliver(
-            env,
-            registry,
-            repo="o/r",
-            parent=3,
-            owner=owner["session"],
-            generation=owner["generation"],
-            idempotency_key="d" * 64,
-            message="parent #3 state changed",
-            source="tennis-merge-progression",
-        )
-        assert notice == "route_unavailable"
         with pytest.raises(state.RegistryStateError) as mismatch:
             b.post()
         assert mismatch.value.reason == "registry_mismatch"
@@ -1067,65 +995,6 @@ def confirm_parent_display(bells: Bells) -> dict[str, Any]:
         )
     )
     return cast(dict[str, Any], pane)
-
-
-@pytest.mark.parametrize("board_name", ["assigned", "missing", "retired"])
-def test_worker_result_label_updates_the_confirmed_parent_and_clears_on_ack(
-    bells: Bells,
-    board_name: str,
-) -> None:
-    b = bells
-    confirm_parent_display(b)
-    herdr = b.w.labels.read()
-    pane = herdr["panes"]["w1:p1"]
-    pane["tokens"].update(tl_parent="o/r#1", tl_inbox="3", tl_inbox_label="未読:3")
-    b.w.labels.write(herdr)
-    if board_name == "missing":
-        b.w.store.path.unlink()
-    elif board_name == "retired":
-        with b.w.store.transaction() as connection:
-            connection.execute(
-                "UPDATE name_assignments SET retired_at=assigned_at WHERE parent=1"
-            )
-    env = b.w.env()
-    notifications = importlib.import_module("parent.worker_notifications")
-    Store = importlib.import_module("parent.state").Store
-    store = Store(b.w.labels.registry.parent)
-    with store.locked():
-        row = store.parents["o/r#1"]
-        owner, generation = row["session"], row["generation"]
-        notice = notifications.record(
-            row,
-            {
-                "id": "a" * 32,
-                "run_dir": "b" * 32,
-                "delegation_id": "c" * 32,
-                "owner": owner,
-                "generation": generation,
-                "state": "done",
-                "reason": None,
-            },
-            17,
-            "quality",
-        )
-        store.save()
-    notifications.publish(env, store, "o/r", 1, owner, notice)
-    label_key = "tl_worker_result_label"
-    after = b.w.labels.read()["panes"]["w1:p1"]
-    assert after["tokens"].pop(label_key).startswith("未対応:1件 #17 ")
-    assert after["tokens"] == pane["tokens"]
-    assert after["display_agent"] == pane["display_agent"]
-    assert "[worker-result] 未対応:1件 #17 " in b.modules.display.context(env)
-
-    notifications.acknowledge(store, "o/r#1", owner, notice["id"])
-    assert (
-        notifications.refresh_display(env, store, "o/r", 1, owner, generation)["status"]
-        == "updated"
-    )
-    assert b.w.labels.read()["panes"]["w1:p1"]["tokens"] == pane["tokens"]
-    assert not notifications.pending(store.read_record("o/r#1"), owner)
-    if board_name == "missing":
-        assert not b.w.store.path.exists()
 
 
 @pytest.mark.parametrize("reading", ["read", "thread", "ack", "reply"])
@@ -1294,24 +1163,24 @@ raise SystemExit(r.returncode)
         assert hook(env).returncode == 1
 
 
-@pytest.mark.parametrize("transition", ["register", "accept"])
-def test_held_dispatch_after_parent_cli_restoration_once(
-    parent_env: ParentEnv, board: SimpleNamespace, transition: str
+@pytest.mark.parametrize("transition", ["start", "accept"])
+def test_held_dispatch_after_lead_restoration_once(
+    lead_env: LeadEnv, board: SimpleNamespace, transition: str
 ) -> None:
-    p = parent_env
+    p = lead_env
     receivers = importlib.import_module("board.receivers")
     messages = importlib.import_module("board.messages")
-    p.cli("register")
+    p.cli("start")
     old = "private-receiver-old"
     old_env = {**p.env, "CLAUDE_CODE_SESSION_ID": old}
-    p.cli("register", parent="2", extra={"CLAUDE_CODE_SESSION_ID": old})
+    p.cli("start", issue="2", extra={"CLAUDE_CODE_SESSION_ID": old})
     with board.storage.Store(board.storage.directory(p.env)).read() as connection:
         name = board.names.for_parent(connection, "o/r", 2).name
     p.cli(
-        "release" if transition == "register" else "handoff",
+        "finish" if transition == "start" else "handoff",
         "--note-file",
         p.note(),
-        parent="2",
+        issue="2",
         extra={"CLAUDE_CODE_SESSION_ID": old},
     )
     post = messages.post(
@@ -1320,7 +1189,7 @@ def test_held_dispatch_after_parent_cli_restoration_once(
     assert post["recipients"][0]["delivery_state"] == "held"
     recipient_env = (
         old_env
-        if transition == "register"
+        if transition == "start"
         else {**p.env, "CLAUDE_CODE_SESSION_ID": "private-receiver-new"}
     )
     with inbox_socket() as (path, received, condition):
@@ -1337,39 +1206,36 @@ def test_held_dispatch_after_parent_cli_restoration_once(
         )
         extra = {k: v for k, v in recipient_env.items() if k.startswith("CLAUDE_")}
         args = (
-            ["register"]
-            if transition == "register"
+            ["start"]
+            if transition == "start"
             else ["handoff", "--accept", "--note-file", p.note()]
         )
-        result = p.cli(*args, parent="2", extra=extra)
+        result = p.cli(*args, issue="2", extra=extra)
         data = json.loads(result.stdout)
-        assert (
-            data["parent_action_applied"] and data["board_delivery"]["status"] == "ok"
-        )
-        assert data["board_delivery"]["deliveries"][0]["delivery_state"] == "notified"
+        assert data["status"] in ("started", "accepted")
         wait_received(received, condition)
-        p.cli("register", parent="2", extra=extra)
+        p.cli("start", issue="2", extra=extra)
         assert len(received) == 1
         assert messages.status(p.env)["posts"][0]["recipients"][0]["read_at"] is None
         private_output_absent(result.stdout + result.stderr, recipient_env)
 
 
 def test_held_failure_after_register_keeps_assignment_and_reports_next_start(
-    parent_env: ParentEnv, board: SimpleNamespace
+    lead_env: LeadEnv, board: SimpleNamespace
 ) -> None:
-    p = parent_env
+    p = lead_env
     receivers = importlib.import_module("board.receivers")
     messages = importlib.import_module("board.messages")
-    p.cli("register")
+    p.cli("start")
     receiver = {**p.env, "CLAUDE_CODE_SESSION_ID": "private-receiver"}
-    p.cli("register", parent="2", extra={"CLAUDE_CODE_SESSION_ID": "private-receiver"})
+    p.cli("start", issue="2", extra={"CLAUDE_CODE_SESSION_ID": "private-receiver"})
     with board.storage.Store(board.storage.directory(p.env)).read() as connection:
         name = board.names.for_parent(connection, "o/r", 2).name
     p.cli(
-        "release",
+        "finish",
         "--note-file",
         p.note(),
-        parent="2",
+        issue="2",
         extra={"CLAUDE_CODE_SESSION_ID": "private-receiver"},
     )
     post = messages.post(
@@ -1386,21 +1252,28 @@ def test_held_failure_after_register_keeps_assignment_and_reports_next_start(
         )
         receivers.capture_claude(receiver, "resume", receivers.process(os.getpid()))
         extra = {k: v for k, v in receiver.items() if k.startswith("CLAUDE_")}
-        result = p.cli("register", parent="2", extra=extra, ok=False)
+        result = p.cli("start", issue="2", extra=extra, ok=False)
         data = json.loads(result.stdout)
-        assert result.returncode == 1 and data["parent_action_applied"]
+        assert result.returncode == 1 and data["status"] == "started"
         assert (
-            data["board_delivery"]["deliveries"][0]["delivery_reason"]
+            data["applied_with_problems"]["board_delivery"]["deliveries"][0][
+                "delivery_reason"
+            ]
             == "receiver_not_accepting"
         )
-        assert data["board_delivery"]["inbox"]["delivery_failed_count"] == 1
+        assert (
+            data["applied_with_problems"]["board_delivery"]["inbox"][
+                "delivery_failed_count"
+            ]
+            == 1
+        )
         assert (
             messages.status(p.env)["posts"][0]["recipients"][0]["state"]
             == "delivery_failed"
         )
-        again = json.loads(p.cli("register", parent="2", extra=extra).stdout)
-        assert again["board_delivery"]["inbox"]["delivery_failed_count"] == 1
-        assert again["board_delivery"]["inbox"]["unread_count"] == 1
+        again = json.loads(p.cli("start", issue="2", extra=extra).stdout)
+        assert again["status"] == "started"
+        assert len(messages.inbox(receiver, unread=True)["posts"]) == 1
         assert messages.inbox(receiver)["posts"][0]["id"] == post["id"]
         assert received == []
 

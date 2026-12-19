@@ -8,8 +8,7 @@ the message. Codex CLI silently substitutes efforts a model does not support, so
 nothing outside the list (ultra, persistent, unknown values) may pass.
 
 Regressions guarded: a non-max effort refused again by the old max-only rule; a
-worker started at a non-max effort losing that effort on continuation; the old
-parent's ``--model`` choices drifting from what the runner accepts; a broken or
+worker started at a non-max effort losing that effort on continuation; a broken or
 stale worker policy (default pair outside the list, overlap with continuation-
 only models, the replaced ``CODEX_SELECTABLE_MODELS``) being accepted silently;
 the worker policy leaking into review or other profiles.
@@ -42,7 +41,6 @@ from tests.support.agents_ops.model_pins import (
 
 OPS = Path(__file__).resolve().parents[3] / ".agents/ops"
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
-REPAIR = {"schema_version": 1, "repair_id": "ci-1", "pr": 42}
 
 
 @pytest.fixture
@@ -68,7 +66,7 @@ def worker(settings: Any, model: str | None, effort: str | None, **kwargs: Any) 
     return settings.resolve(CONFIG, "codex", None, model, effort, "write", **kwargs)
 
 
-def test_repository_pairs_are_the_explicit_list_and_parent_choices(
+def test_repository_pairs_are_the_explicit_list_and_model_choices(
     settings: Any,
 ) -> None:
     pairs = {
@@ -79,13 +77,10 @@ def test_repository_pairs_are_the_explicit_list_and_parent_choices(
         ),
         ("gpt-5.6-sol", "max"),
     }
-    assert settings.implementation_pairs() == tuple(sorted(pairs))
-    # Parent CLIs pass only --model, paired with CODEX_EFFORT by the runner.
+    assert set(pin("CODEX_ALLOWED_PAIRS").split(",")) == {f"{m}:{e}" for m, e in pairs}
     assert WORKER_DEFAULT_EFFORT == "max"
-    choices = settings.implementation_models()
-    assert choices == (WORKER_DEFAULT_MODEL, "gpt-5.6-sol", WORKER_SOL_MODEL)
-    for model in choices:
-        assert settings.implementation_model(model) == model
+    for model in (WORKER_DEFAULT_MODEL, "gpt-5.6-sol", WORKER_SOL_MODEL):
+        assert worker(settings, model, None)["selected"]["model"] == model
     default = worker(settings, None, None)
     assert default["selected"] == {
         "model": WORKER_DEFAULT_MODEL,
@@ -127,7 +122,7 @@ def test_new_worker_runs_each_listed_pair_as_selected(
 def test_unlisted_selection_is_refused_with_the_allowed_list(
     settings: Any, model: str, effort: str | None, diagnostic: str
 ) -> None:
-    listed = ",".join(f"{m}:{e}" for m, e in settings.implementation_pairs())
+    listed = ",".join(sorted(pin("CODEX_ALLOWED_PAIRS").split(",")))
     with pytest.raises(ValueError, match=re.escape(diagnostic)) as error:
         worker(settings, model, effort)
     assert f"CODEX_ALLOWED_PAIRS: {listed}" in str(error.value)
@@ -159,7 +154,12 @@ def test_single_override_is_completed_from_the_defaults_then_checked(
     )
     with pytest.raises(ValueError, match="gpt-6.3-astra:max"):
         settings.resolve(config, "codex", None, "gpt-6.3-astra", None, "write")
-    assert settings.implementation_models(config) == ("gpt-5.6-sol",)
+    assert (
+        settings.resolve(config, "codex", None, None, None, "write")["selected"][
+            "model"
+        ]
+        == "gpt-5.6-sol"
+    )
 
 
 @pytest.mark.parametrize(
@@ -195,8 +195,6 @@ def test_broken_worker_policy_is_refused_even_for_listed_overrides(
     config = edited(tmp_path, **pins)
     with pytest.raises(ValueError, match=re.escape(diagnostic)):
         settings.resolve(config, "codex", None, WORKER_SOL_MODEL, "low", "write")
-    with pytest.raises(ValueError, match=re.escape(diagnostic)):
-        settings.implementation_models(config)
     # Review and job profiles read only their own pins.
     assert (
         settings.resolve(config, "codex", "review", None, None, "read-only")[
@@ -205,8 +203,8 @@ def test_broken_worker_policy_is_refused_even_for_listed_overrides(
         == REVIEW_FIXED_MODEL
     )
     assert settings.resolve(
-        config, "codex", "issue_judgement", None, None, "read-only"
-    )["selected"]["model"] == pin("ISSUE_JUDGEMENT_CODEX_MODEL")
+        config, "codex", "corpus_curation", None, None, "read-only"
+    )["selected"]["model"] == pin("CORPUS_CURATION_CODEX_MODEL")
 
 
 def test_continuation_keeps_saved_model_and_explicit_effort(settings: Any) -> None:
@@ -219,8 +217,8 @@ def test_continuation_keeps_saved_model_and_explicit_effort(settings: Any) -> No
         saved_model=start["selected"]["model"],
     )
     assert resumed["selected"] == start["selected"]
-    assert settings.session_contract({"settings": resumed}) == (
-        settings.session_contract({"settings": start})
+    assert settings.execution_contract({"settings": resumed}) == (
+        settings.execution_contract({"settings": start})
     )
     with pytest.raises(ValueError, match="cannot change"):
         worker(settings, WORKER_DEFAULT_MODEL, "low", saved_model=WORKER_SOL_MODEL)
@@ -236,38 +234,3 @@ def test_continuation_keeps_saved_model_and_explicit_effort(settings: Any) -> No
         worker(settings, None, "low", saved_model=OLD_SOL)
     with pytest.raises(ValueError, match="model is not configured"):
         worker(settings, None, None, saved_model=OLD_ASTRA)
-    # Retired terminal evidence is still reconciled; others are checked at max.
-    for retired in sorted(settings.RETIRED_ASTRA_MODELS):
-        settings.check_saved_implementation_model(retired)
-    settings.check_saved_implementation_model(WORKER_SOL_MODEL)
-    with pytest.raises(ValueError, match="model is not configured"):
-        settings.check_saved_implementation_model("gpt-9-unknown")
-
-
-@pytest.mark.parametrize(
-    ("model", "saved"),
-    [(WORKER_DEFAULT_MODEL, WORKER_DEFAULT_MODEL), ("gpt-5.6-sol", "gpt-5.6-sol")],
-)
-def test_repair_turn_uses_high_for_configured_models(
-    settings: Any, model: str, saved: str
-) -> None:
-    """Repair effort is fixed high, even where model:high is not itself listed."""
-    repaired = worker(settings, model, None, repair=REPAIR, saved_model=saved)
-    assert repaired["selected"]["effort"] == "high"
-    legacy = worker(settings, None, "high", repair=REPAIR, saved_model=OLD_SOL)
-    assert legacy["model_continuation"] == "CODEX_CONTINUATION_MODELS"
-    with pytest.raises(ValueError, match="repair effort must be high"):
-        worker(settings, model, "low", repair=REPAIR, saved_model=saved)
-    with pytest.raises(ValueError, match="continuation-only"):
-        worker(settings, OLD_SOL, None, repair=REPAIR)
-    # Its lineage normalization assumes max, so a non-max session is not repaired.
-    for effort, same in (("max", True), ("xhigh", False)):
-        start = worker(settings, WORKER_DEFAULT_MODEL, effort)
-        fixed = worker(
-            settings, None, None, repair=REPAIR, saved_model=WORKER_DEFAULT_MODEL
-        )
-        repair = {"mode": "write", "settings": fixed, "repair": REPAIR}
-        assert (
-            settings.session_contract(repair)
-            == settings.session_contract({"mode": "write", "settings": start})
-        ) is same

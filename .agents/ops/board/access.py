@@ -8,8 +8,8 @@ from contextlib import contextmanager
 from typing import Any
 
 from lib.identity import session_identity
-from parent.session_records import session_assignments
-from parent.state import Store as ParentStore
+from registry.session_records import session_assignments
+from registry.state import Store as ParentStore
 
 from .errors import BoardError
 from .membership import require_name
@@ -71,7 +71,7 @@ def _as_registered_parent(
         ]
         if not any(row["status"] == "active" for row in owned):
             raise BoardError(
-                "only the registered active parent session may use board messages"
+                "only the registered active lead session may use board messages"
             )
         owners = registry.ownership_index()
         store = Store(directory(env))

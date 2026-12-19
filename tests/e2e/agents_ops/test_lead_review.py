@@ -275,25 +275,34 @@ def test_approved_review_passes_gate_and_merges_only_with_permission(
 
     lead.monkeypatch.setenv("AGENT_AUTO_MERGE", "1")
     # A valid review belongs to the PR, but does not transfer merge authority.
-    registry = importlib.import_module("lead.assignment")
-    held: list[dict[str, Any]] = []
+    registry = importlib.import_module("registry.state")
+    lead.monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "merge-owner")
+    lead.monkeypatch.delenv("CODEX_SESSION_ID", raising=False)
+    store = registry.Store(registry.state_directory())
 
-    def assignments(repo: str, issue: int | None, command: str) -> dict[str, Any]:
-        assert (repo, issue, command) == ("o/r", None, "assignments")
-        return {"assignments": held}
+    def own(owner: str, number: int, status: str) -> None:
+        with store.ownership(), store.locked():
+            store.parents.clear()
+            store.parents[f"{owner}#{number}"] = {
+                "session": "claude:merge-owner",
+                "generation": 1,
+                "status": status,
+                "tasks": {},
+                "reviews": [],
+            }
+            store.save()
 
-    lead.monkeypatch.setattr(registry, "_registry", assignments)
     for owner, number, status in (
         ("o/r", 5, "handoff_pending"),
         ("o/r", 6, "active"),
         ("another/repo", 5, "active"),
     ):
-        held[:] = [{"repo": owner, "parent": number, "status": status}]
+        own(owner, number, status)
         denied = lead.refused("merge", "--issue", "5", "--pr", "7")
         assert denied.reason == "not_current_lead"
         assert not any(c[:2] == ["pr", "merge"] for c in lead.gh_calls())
 
-    held[:] = [{"repo": "O/R", "parent": 5, "status": "active"}]
+    own("O/R", 5, "active")
     merged = lead.run("merge", "--issue", "5", "--pr", "7")
     assert merged["status"] == "merged" and merged["merge_commit"] == "f" * 40
     (call,) = [c for c in lead.gh_calls() if c[:2] == ["pr", "merge"]]
@@ -532,7 +541,7 @@ def test_claude_review_profile_runs_without_mcp_or_selection(
             "--prompt-file",
             str(prompt),
             "--json-schema",
-            str(ROOT / ".agents/ops/review/result_schema.json"),
+            str(ROOT / ".agents/ops/lead/result_schema.json"),
             "--run-dir",
             str(run_dir),
         ],  # fmt: skip

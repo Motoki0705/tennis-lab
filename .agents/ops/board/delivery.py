@@ -8,8 +8,8 @@ from datetime import UTC, datetime
 from typing import Any, Literal
 
 from herdr_labels.coordination import locked
-from lib.identity import PARENT_ENGINES, session_identity
-from parent.session_records import assignments_for
+from lib.identity import SESSION_ENGINES, session_identity
+from registry.session_records import assignments_for
 
 from .access import ownership_fence, parent_registry, parent_state
 from .errors import BoardError
@@ -43,7 +43,7 @@ class Notification:
             if self.sender_parent is None
             else f"{self.sender_name} ({self.sender_repo}#{self.sender_parent})"
         )
-        return f"[board:{self.post_id}] {sender} {self.kind}: tl parent board read {self.post_id}"
+        return f"[board:{self.post_id}] {sender} {self.kind}: tl lead board read {self.post_id}"
 
 
 @dataclass(frozen=True)
@@ -248,7 +248,7 @@ def dispatch(
                         continue
                     identity = active[0]["session"]
                     engine = identity.partition(":")[0]
-                    if engine not in PARENT_ENGINES:
+                    if engine not in SESSION_ENGINES:
                         raise BoardError("invalid recipient engine identity")
                     if engine == "agy":
                         connection.execute(

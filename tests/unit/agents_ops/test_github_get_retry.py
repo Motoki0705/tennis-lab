@@ -5,7 +5,6 @@ from __future__ import annotations
 import importlib
 import json
 import subprocess
-import time
 from collections.abc import Sequence
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
@@ -20,7 +19,7 @@ def api(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
     monkeypatch.syspath_prepend(
         str(Path(__file__).resolve().parents[3] / ".agents/ops")
     )
-    return importlib.import_module("issues.cli")
+    return importlib.import_module("issues.github")
 
 
 def response(status: int, body: object) -> subprocess.CompletedProcess[str]:
@@ -89,7 +88,7 @@ def test_persistent_disconnect_reports_endpoint_attempts_and_last_error(
         ],
     )
     with pytest.raises(api.GitHubTransportError) as failed:
-        api.GitHub("o/r").get(ENDPOINT, missing_parent=True)
+        api.GitHub("o/r").get(ENDPOINT)
     assert failed.value.endpoint == ENDPOINT
     assert failed.value.attempts == 3
     assert failed.value.error_kind == "missing_http_response_status"
@@ -221,48 +220,3 @@ def test_exhausted_timeouts_record_the_last_failure_kind(
     assert "last_error_kind=timeout_without_http_response" in str(failed.value)
     assert "60s" in str(failed.value)
     assert len(calls) == 3 and sleeps == [1.0, 2.0]
-
-
-@pytest.mark.parametrize("body", ["", "not-json", "[]"])
-def test_invalid_parent_404_body_keeps_the_http_failure(
-    api: ModuleType, monkeypatch: pytest.MonkeyPatch, body: str
-) -> None:
-    calls, sleeps = scripted_get(
-        monkeypatch,
-        api,
-        [subprocess.CompletedProcess([], 1, "HTTP/2.0 404\n\n" + body, "Not Found")],
-    )
-    with pytest.raises(api.GitHubHTTPError) as failed:
-        api.GitHub("o/r").get("repos/o/r/issues/12/parent", missing_parent=True)
-    assert failed.value.status == 404
-    assert len(calls) == 1 and sleeps == []
-
-
-@pytest.mark.parametrize("method", ["POST", "PATCH", "PUT", "DELETE"])
-def test_mutations_are_never_replayed_on_disconnect(
-    api: ModuleType, monkeypatch: pytest.MonkeyPatch, method: str
-) -> None:
-    parent_api = importlib.import_module("parent.github")
-    calls: list[list[str]] = []
-    sleeps: list[float] = []
-
-    def request(
-        self: object, actual_method: str, endpoint: str, payload: object
-    ) -> object:
-        calls.append([actual_method, endpoint])
-        assert payload == {"body": "only once"}
-        return api.HTTPResponse(None, {}, "", "error connecting")
-
-    monkeypatch.setattr(api.HTTPClient, "request_response", request)
-    monkeypatch.setattr(api, "time", SimpleNamespace(sleep=sleeps.append))
-    monkeypatch.setattr(
-        parent_api,
-        "time",
-        SimpleNamespace(monotonic=time.monotonic, sleep=sleeps.append),
-    )
-    with pytest.raises(ValueError, match="error connecting"):
-        parent_api.GitHub("o/r").write(
-            method, "repos/o/r/issues/12/comments", {"body": "only once"}
-        )
-    assert len(calls) == 1 and sleeps == []
-    assert calls[0][0] == method

@@ -49,7 +49,6 @@ ALLOWED = {
     ".agents/ops/native/tl-runtime/src/verify.rs": "tl-runtime runs runtime.verify",
     # Describe the GitHub Actions entry, an explicit development launch.
     ".agents/ops/issue_supplement/README.md": "CI workflow entry",
-    ".agents/ops/issue_supplement/__init__.py": "CI workflow entry",
     # Standalone path runs outside any generation (see UNGUARDED).
     ".agents/skills/training-queue/scripts/training_queue.sh": "d_capacity.py by path",
     "scripts/github_actions/install_queue_bundle.sh": "d_capacity.py bundle",
@@ -173,7 +172,7 @@ _GENERATION = {
 # Set the launch PID of the exec'd process itself, as tl does.
 _OWN_LAUNCH = (
     "import os, sys; os.environ['TL_RUNTIME_LAUNCH_PID'] = str(os.getpid()); "
-    "os.execv(sys.executable, [sys.executable, '-P', '-m', 'parent', '--help'])"
+    "os.execv(sys.executable, [sys.executable, '-P', '-m', 'lead', '--help'])"
 )
 
 
@@ -192,7 +191,7 @@ _OWN_LAUNCH = (
 def test_launch_with_an_inherited_environment_is_refused(
     case: str, code: str | None, tmp_path: Path
 ) -> None:
-    command, env = unmanaged_launch("parent", "--help", env=os.environ)
+    command, env = unmanaged_launch("lead", "--help", env=os.environ)
     env.update(_GENERATION, TL_RUNTIME_HOME=str(tmp_path / "runtime"))
     directory = ROOT if case != "descriptor_elsewhere" else tmp_path
     fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
@@ -232,7 +231,7 @@ def test_launch_with_an_inherited_environment_is_refused(
 
 
 def test_launch_from_another_source_tree_is_refused(tmp_path: Path) -> None:
-    command, env = unmanaged_launch("parent", "--help", env=os.environ)
+    command, env = unmanaged_launch("lead", "--help", env=os.environ)
     env.update(
         TL_RUNTIME_ROOT=str(tmp_path),
         TL_REPO_ROOT=str(ROOT),

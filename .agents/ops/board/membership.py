@@ -1,4 +1,4 @@
-"""Join the parent ownership index to board names across both schema versions."""
+"""Join the assignment index to board names across both schema versions."""
 
 from __future__ import annotations
 
@@ -7,8 +7,8 @@ import sqlite3
 from collections.abc import Mapping
 from typing import Any
 
-from parent.policy import ACTIVE
-from parent.session_records import assignments_for
+from registry import ACTIVE
+from registry.session_records import assignments_for
 
 from .errors import BoardError
 from .names import Assignment, canonical_name, for_parent, for_session
@@ -21,7 +21,7 @@ REFERENCE = re.compile(r"([a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+)#([1-9][0-9]*)")
 def reference(key: str) -> tuple[str, int]:
     match = REFERENCE.fullmatch(key)
     if match is None:
-        raise BoardError("invalid parent registry reference")
+        raise BoardError("invalid assignment registry reference")
     return match[1].casefold(), int(match[2])
 
 
@@ -57,9 +57,9 @@ def require_name(
         f"{repo}#{parent}"
         for repo, parent in map(reference, sorted(assignments_for(owners, identity)))
     ]
-    label = f"active parent {refs[0]}" if len(refs) == 1 else "active session"
+    label = f"active lead {refs[0]}" if len(refs) == 1 else "active session"
     raise BoardError(
-        f"{label} has no live board name; retry parent register to synchronize active parents"
+        f"{label} has no live board name; retry tl lead start to synchronize active leads"
     )
 
 

@@ -9,7 +9,7 @@
 | コマンド | すること | 実装 |
 |---|---|---|
 | `start <N> [--summary S]` | openなIssueを担当する。ラベル・本文の形式は問わない | [assignment.py](assignment.py) |
-| `status <N>` | 手元の記録を読む（開始時刻、最初の実物までの時間、ワーカー、最新のレビュー） | 同上 |
+| `assignments` / `status <N>` | 現セッションの担当一覧／指定Issueの担当と手元の記録を読む（開始時刻、最初の実物までの時間、ワーカー、最新のレビュー） | 同上 |
 | `shown <N> --what T [--url U]` | 人間に実物を見せたことを記録する | 同上 |
 | `summary <N> --text S` / `handoff <N> ...` / `finish <N> --note-file F` | 一覧の要約の更新、引継ぎ、担当の終了 | 同上 |
 | `board ...` / `display ...` | 掲示板（担当中のAIどうし・人間との連絡）と担当表示（端末の一覧に出る担当名。Herdr）のCLIへ、`--help` も含めて引数をそのまま渡す | 同上 |
@@ -39,7 +39,7 @@ JSONは版付きで、壊れたファイルや未知の版を空の状態に置�
 - **レビュー用の worktree を作らない。** reviewer はリードの worktree を読み取り専用で読む。HEADの一致と、未コミットの変更・未追跡のファイルがないことを、起動前と終了後に確かめる。全ファイルの展開（約8万ファイル）に伴う失敗が起きない。
 - **レビューはIssueとPRの組に結び付く。** PR本文の参照と過去のレビュー記録を照合する。マージ前にGitHubの閉鎖対象と本文の一致も確かめ、担当外のIssueを閉じるPRを止める。途中のPRは `Refs` で参照する。
 - **指摘を自分で無効にできない。** 通るのは「現在のHEADに対する最新レビューが指摘なし」のときだけ。不同意は理由を添えて再レビューし、reviewer か人間が決める。
-- **担当の記録は既存の registry を使う。** `start`/`handoff`/`finish` は `tl parent register`/`handoff`/`release` へ転送する。掲示板と担当表示がこの registry（担当の名簿）を読むので、両者を変えずに使える。転送先が一部だけ反映して失敗したときは、終了値ではなく registry の現在の一覧から、担当が成立したかを決める。
+- **担当の正本はローカルの名簿**。マージ権限があるときも、名簿上の現セッションの担当が active の場合だけマージする。最終照合から送信まで担当変更をロックする。
 
 ### 分かっている限界
 
@@ -48,26 +48,21 @@ JSONは版付きで、壊れたファイルや未知の版を空の状態に置�
 - レビューとマージ判定はGitHubが示すマージ先とHEADの共通祖先を照合する。コミットが手元にない場合は fetch して再実行する。マージ時は本文、PRタイトル、コミット、GitHubの閉鎖対象を確認する。
 - リードの異常終了後もワーカーやレビューが残る場合がある。再開前に [復旧手順](../../skills/lead-session/references/recovery.md) で稼働状況と結果を確認する。
 
-## 旧方式の段階撤去
+## 担当と引継ぎ
 
-1. 新しいIssueは研究を含めてリードが引き受ける。既存の親の子・委任・予約・PRは従来の経路で完了させ、進行中に方式を切り替えない。旧dispatcherは既存予約の復帰に限り、新しい案件の入口には使わない。
-2. 旧方式の担当、引継ぎ待ち、実行中のジョブ・レビュー、未処理の結果がなくなった時点で、登録・名簿・掲示板・Herdr表示を共通機能として切り出し、既存記録の読取と引継ぎを検証する。
-3. 共通機能の切り出し後に、旧委任・受領・自動進行、旧方式専用の手順・テストを撤去する。ログの公開方針、保存済み記録・ラベル・名簿の一括整理は別途判断する。
+[名簿](../registry/ownership.py) は `$XDG_STATE_HOME/tennis-lab-agents/parent-sessions/`（既定の基点は `~/.local/state`）をそのまま使う。v1 の一体型と v2 の分割型を読み書きし、既存の担当世代、要約、掲示板の名前と未読を引き継ぐ。担当操作は手元の名簿にメモを残す。Issueへの投稿やログ公開は行わない。引継ぎ内容の共有は [公開手順](../../skills/lead-session/references/publish.md) に従う。
 
-`merge` は自動マージ権限があるとき、名簿の `assignments` で現セッションに対象リポジトリ・Issueの有効な担当が1件あることを確認する。最終確認から送信までは担当変更をロックする。`gate` はPRとレビューの適合性を読み取るだけで、担当権限は付与しない。
+| 操作 | 名簿の変化 |
+|---|---|
+| `start N --summary S` | openなIssueを担当。同じ会話での再実行は世代と開始時刻を維持する。要約はセッション共通で更新には `summary N --text S` を使う |
+| `handoff N --note-file F` | `handoff_pending` にする。担当の権限はここで止まる |
+| `handoff N --accept --summary S --note-file F` | 引継ぎ待ち、解除済み、終了済みの担当を次の世代で引き受ける |
+| `finish N --note-file F` | `released` にする。IssueやPRは別に確認する |
 
-### 現行の親CLIとの関係
+## 切替と再開
 
-`tl parent` の委任・受領・レビュー進行・受入（`create-child`、`delegate`、`receive-worker`、`verify-result`、`review-request`、`merge-*`、`release --ended`）は使わない。使うのは担当の記録（`register`、`summary`、`handoff`、`release --note-file`）と、掲示板・表示だけである。
+1. 導入前に旧世代の予約、実行中のジョブ・レビュー、未回収の成果・公開待ちを担当者と照合する。実行を中断せず、未処理分の回収と保全を済ませてから切り替える。未終了の旧実行・予約が名簿に残る場合、候補の検査が `state_incompatible` で止まる。旧世代で終了を照合してから `tl-runtime update --recheck` を使う。旧自動進行の再開や再投入は行わない。掲示板Webを運用中なら世代切替前に [新しいunit](../board/systemd/tennis-lab-board-web.service) の起動行（`tl lead board web`）を反映し、user managerに定義を再読込させる。廃止したunitは [運用手順](../ops_control/README.md#撤去済みunit) を確認する。ログ・名簿・バックアップの削除、再登録、ラベル一括変更は不要。
+2. [世代の更新](../native/README.md) 後は `tl lead assignments`、`tl lead status N`、`tl lead board whoami` で照合する。担当中のリードはそのまま続けられる。以前の担当に `lead.json` がない場合は同じ会話で `start` すると名簿の世代を保って作業記録を開始できる。閉じたIssueでも `finish` は可能。
+3. 会話が変わったら引継ぎを受領する。前任が中断しているときだけ、停止と成果を確認し `--accept --recover` を使う。未終了の旧実行が記録されている場合は引取りを拒否する。過去の成果は差分と実行記録で確認し、統合版をレビューする。既存のリードのワーカーは [復旧手順](../../skills/lead-session/references/recovery.md) で再開する。
 
-`start` は現行の `register` を通るので、その副作用が残る。担当の記録を GitHub の別のIssue（証拠用Issue）に書くことと、判断の記録を main へのPRとして公開しようとすることである。
-
-## テスト
-
-| ファイル | 層 | 確かめること |
-|---|---|---|
-| `tests/e2e/agents_ops/test_lead_assignment.py` | e2e | 任意のIssueの担当・終了・引継ぎ、拒否の伝わり方、最初の実物までの時間 |
-| `tests/unit/agents_ops/test_lead_registry_answers.py` | unit | 転送先が一部だけ反映して失敗したときの判定 |
-| `tests/e2e/agents_ops/test_lead_workers.py` | e2e | ワーカーの起動・継続・model×effortの受け渡し・失敗の見え方 |
-| `tests/unit/agents_ops/test_lead_gate.py` | unit | マージ条件の計算 |
-| `tests/e2e/agents_ops/test_lead_review.py` | e2e | レビュー→gate→マージ、HEADが動いたときの再レビュー |
+`applied_with_problems`（終了値1）は名簿更新後に作業記録の保存や同期に失敗したことを示す。同じ内容のメモで引継ぎ・終了を再試行しても同じ担当世代のメモは重複しない。表示だけなら `tl lead display sync`、要約なら `tl lead summary N --text S` を使う。担当の照合には `assignments` と `status N` を使う。

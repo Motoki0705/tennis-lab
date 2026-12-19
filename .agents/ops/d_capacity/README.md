@@ -1,6 +1,6 @@
 # Physical D: capacity watchdog
 
-The local training queue, dispatcher and common agent runner check Windows D:
+The local training queue and common agent runner check Windows D:
 at admission. The shared [capacity module](../lib/d_capacity.py) verifies that
 `/mnt/d` is the D: volume root mounted via DrvFs and reads available bytes as
 `statvfs("/mnt/d").f_bavail * f_frsize`. A start is allowed at or above the

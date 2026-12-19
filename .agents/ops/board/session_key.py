@@ -1,6 +1,6 @@
 """Private persisted key for a root board session."""
 
-from parent.policy import digest
+from lib.json_values import digest
 
 PREFIX = "board-session-"
 

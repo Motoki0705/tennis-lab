@@ -105,7 +105,6 @@ git show 8d629a35289f475e514291167435c333876afdd2:scripts/ci_metrics/cpu-file-ti
   --baseline "$profile_work/baseline.json" --output "$profile_work/cpu-file-times.json" \
   --report "$profile_work/comparison.json" \
   --split-file tests/e2e/agents_ops/test_board_messages.py \
-  --split-file tests/e2e/agents_ops/test_parent_session.py \
   --split-file tests/integration/agents_ops/test_storage_tier_crash_boundaries.py \
   --split-file tests/integration/agents_ops/test_storage_tier_recovery_boundaries.py
 ```

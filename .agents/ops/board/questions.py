@@ -67,7 +67,7 @@ def pending(env: Mapping[str, str], *, now: datetime | None = None) -> dict[str,
                 }
             )
     if registry(env) != parents:
-        raise BoardError("parent registry changed during board lookup; retry")
+        raise BoardError("assignment registry changed during board lookup; retry")
     result = {"questions": entries}
     public(result, parents, env)
     return result

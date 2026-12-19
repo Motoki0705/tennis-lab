@@ -6,15 +6,13 @@ no API request is executed in a subprocess. Only credential lookup may use gh.
 
 from __future__ import annotations
 
-import hashlib
 import http.client
 import json
 import os
 import re
 import shutil
 import subprocess
-import time
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass
 from functools import lru_cache
@@ -26,7 +24,6 @@ from urllib3 import connection, connectionpool
 
 _API_URL = "https://api.github.com/"
 _TIMEOUT = 60
-_logins: dict[tuple[str, str], str] = {}
 _received_status: ContextVar[int | None] = ContextVar(
     "github_http_status", default=None
 )
@@ -115,13 +112,6 @@ class _BearerAuth(requests.auth.AuthBase):
         return request
 
 
-class _NoAuth(requests.auth.AuthBase):
-    def __call__(self, request: requests.PreparedRequest) -> requests.PreparedRequest:
-        # An explicit auth object prevents requests from consulting .netrc.
-        request.headers.pop("Authorization", None)
-        return request
-
-
 @lru_cache(maxsize=8)
 def _auth_token(config_dir: str | None, executable: str | None) -> str:
     # Neither gh's stderr nor its argv/result is included in any diagnostic.
@@ -154,26 +144,15 @@ def _token() -> str:
 
 
 class HTTPClient:
-    """One connection pool; shared by transaction and detached reader copies."""
+    """Keep one connection pool for this GitHub client."""
 
     def __init__(self) -> None:
         self._session: requests.Session | None = None
         self._token: str | None = None
 
     def prepare_authentication(self) -> None:
-        """Resolve credentials before entering any registry-bound callback."""
+        """Resolve credentials once for this client."""
         self._token = self._token or _token()
-
-    def authenticated_login(self, fetch: Callable[[], str]) -> str:
-        # Principal identity is stable for a credential, unlike issue facts.
-        # Keep only login, keyed by API host and an opaque credential digest;
-        # neither tokens nor complete /user responses enter the shared cache.
-        self.prepare_authentication()
-        assert self._token is not None
-        key = (_API_URL, hashlib.sha256(self._token.encode()).hexdigest())
-        if key not in _logins:
-            _logins[key] = fetch()
-        return _logins[key]
 
     def redact(self, text: str) -> str:
         secrets = {
@@ -188,10 +167,8 @@ class HTTPClient:
 
     def redact_json(self, text: str) -> str:
         """Also scrub credentials reconstructed by JSON escape decoding."""
-        from parent import metrics
 
-        with metrics.timed("github.redact"):
-            return self._redact_json(text)
+        return self._redact_json(text)
 
     def _redact_json(self, text: str) -> str:
         text = self.redact(text)
@@ -221,13 +198,6 @@ class HTTPClient:
         if self._session is not None:
             self._session.close()
             self._session = None
-
-    def cache_key(self, endpoint: str) -> tuple[str, str]:
-        """Scope a representation to its exact URL and selected credential."""
-        url = self._endpoint_url(endpoint)
-        self.prepare_authentication()
-        assert self._token is not None
-        return url, hashlib.sha256(self._token.encode()).hexdigest()
 
     def request(
         self,
@@ -288,89 +258,11 @@ class HTTPClient:
                     "User-Agent": "tennis-lab-agents",
                 }
             )
-        return self._exchange(self._session, method, url, payload, headers=headers)
-
-    def download_log(self, url: str) -> HTTPResponse:
-        """Fetch one signed HTTPS URL with no API auth, cookies or .netrc."""
-        try:
-            parsed = urlsplit(url)
-            valid = (
-                parsed.scheme == "https"
-                and bool(parsed.hostname)
-                and parsed.username is None
-                and parsed.password is None
-                and parsed.port in {None, 443}
-                and not parsed.fragment
-                and "\\" not in url
-                and not any(ord(c) < 33 or ord(c) == 127 for c in url)
-            )
-        except ValueError:
-            valid = False
-        if not valid:
-            raise ValueError("GitHub log redirect must be an absolute HTTPS URL")
-        # Never reuse the API session: even a same-host URL receives no token.
-        with requests.Session() as session:
-            session.auth = _NoAuth()
-            session.mount("https://", _Adapter(max_retries=0))
-            return self._exchange(
-                session, "GET", url, headers={"Accept": "text/plain"}, plain_text=True
-            )
-
-    def _exchange(
-        self,
-        session: requests.Session,
-        method: str,
-        url: str,
-        payload: dict[str, Any] | None = None,
-        *,
-        headers: Mapping[str, str] | None = None,
-        plain_text: bool = False,
-    ) -> HTTPResponse:
-        from parent import metrics
-
-        if not metrics.enabled():
-            return self._exchange_response(
-                session, method, url, payload, headers, plain_text, None
-            )
-        started = time.perf_counter()
-        response: HTTPResponse | None = None
-        # The body's length as received, before decoding and redaction.
-        received = [0]
-        try:
-            with metrics.timed("github.http"):
-                response = self._exchange_response(
-                    session, method, url, payload, headers, plain_text, received
-                )
-            return response
-        finally:
-            metrics.github_exchange(
-                method,
-                url,
-                _API_URL,
-                response,
-                time.perf_counter() - started,
-                received[0],
-            )
-
-    def _exchange_response(
-        self,
-        session: requests.Session,
-        method: str,
-        url: str,
-        payload: dict[str, Any] | None,
-        headers: Mapping[str, str] | None,
-        plain_text: bool,
-        received: list[int] | None,
-    ) -> HTTPResponse:
-        from parent import metrics
-
-        if method == "GET":
-            metrics.count("github_get_requests")
         # requests' default adapter has zero retries. Redirects must not move
         # credentials or change the repository/API host behind the caller.
         observation = _received_status.set(None)
         try:
-            response = session.request(
+            response = self._session.request(
                 method,
                 url,
                 json=payload,
@@ -382,8 +274,6 @@ class HTTPClient:
         except requests.RequestException as exc:
             status = _received_status.get()
             if status is not None:
-                if method == "GET":
-                    metrics.count(f"github_get_{status}")
                 return HTTPResponse(
                     status,
                     {},
@@ -401,8 +291,6 @@ class HTTPClient:
         finally:
             _received_status.reset(observation)
         status = response.status_code
-        if method == "GET":
-            metrics.count(f"github_get_{status}")
         response_headers = {
             name.lower(): self.redact(value)
             for name, value in response.headers.items()
@@ -414,10 +302,8 @@ class HTTPClient:
             # Receiving headers ends transport retries, including status=200
             # followed by a read timeout, truncated body or connection reset.
             content = response.content
-            if received is not None:
-                received[0] = len(content)
             text = content.decode("utf-8")
-            body = self.redact(text) if plain_text else self.redact_json(text)
+            body = self.redact_json(text)
         except (requests.RequestException, UnicodeError) as exc:
             return HTTPResponse(
                 status,

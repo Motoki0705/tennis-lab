@@ -22,9 +22,9 @@ RuntimeContext = _context.RuntimeContext
 RuntimeContextError = _context.RuntimeContextError
 
 SKILL = """---
-name: parent-session
+name: lead-session
 ---
-# 親セッション
+# リード
 
 導入。
 
@@ -52,7 +52,7 @@ def generation(base: Path, seq: int, files: dict[str, str], tree: str | None) ->
 
 @pytest.fixture
 def state(tmp_path: Path) -> Path:
-    return tmp_path / "parent-sessions"
+    return tmp_path / "lead-sessions"
 
 
 def deliver(state: Path, session: str, context: Any) -> dict[str, Any] | None:
@@ -72,7 +72,7 @@ def test_a_session_without_state_is_told_once_to_reread_its_skills(
     first = generation(
         tmp_path,
         1,
-        {"parent-session/SKILL.md": SKILL, "parent-session/references/a.md": "# A\n"},
+        {"lead-session/SKILL.md": SKILL, "lead-session/references/a.md": "# A\n"},
         "1" * 40,
     )
     observation = skill_notice.observe(state, "claude:a", first)
@@ -83,7 +83,7 @@ def test_a_session_without_state_is_told_once_to_reread_its_skills(
     assert notice["changes"] == []
     # The Skill entry points, in the notified generation's own tree.
     assert notice["reread"] == [
-        str(first.code_root / ".agents/skills/parent-session/SKILL.md")
+        str(first.code_root / ".agents/skills/lead-session/SKILL.md")
     ]
     assert "Re-read the Skills" in notice["summary"]
     assert not state.exists()  # Observing saves nothing.
@@ -91,15 +91,15 @@ def test_a_session_without_state_is_told_once_to_reread_its_skills(
     (saved,) = (state / "skill-notices").glob("*.json")
     data = json.loads(saved.read_text())
     assert data["generation"] == first.generation
-    assert ".agents/skills/parent-session/SKILL.md" in data["sections"]
+    assert ".agents/skills/lead-session/SKILL.md" in data["sections"]
     assert saved.stat().st_mode & 0o077 == 0
     assert deliver(state, "claude:a", first) is None
 
 
 def test_an_undelivered_notice_is_reported_again(tmp_path: Path, state: Path) -> None:
-    first = generation(tmp_path, 1, {"parent-session/SKILL.md": SKILL}, "1" * 40)
+    first = generation(tmp_path, 1, {"lead-session/SKILL.md": SKILL}, "1" * 40)
     second = generation(
-        tmp_path, 2, {"parent-session/SKILL.md": SKILL + "\n## 追加\n"}, "2" * 40
+        tmp_path, 2, {"lead-session/SKILL.md": SKILL + "\n## 追加\n"}, "2" * 40
     )
     deliver(state, "claude:a", first)
     # The response that carried this was interrupted before it was written.
@@ -113,12 +113,12 @@ def test_an_undelivered_notice_is_reported_again(tmp_path: Path, state: Path) ->
 def test_a_slower_response_does_not_move_the_session_back(
     tmp_path: Path, state: Path
 ) -> None:
-    first = generation(tmp_path, 1, {"parent-session/SKILL.md": SKILL}, "1" * 40)
+    first = generation(tmp_path, 1, {"lead-session/SKILL.md": SKILL}, "1" * 40)
     second = generation(
-        tmp_path, 2, {"parent-session/SKILL.md": SKILL + "\n## 二\n"}, "2" * 40
+        tmp_path, 2, {"lead-session/SKILL.md": SKILL + "\n## 二\n"}, "2" * 40
     )
     third = generation(
-        tmp_path, 3, {"parent-session/SKILL.md": SKILL + "\n## 三\n"}, "3" * 40
+        tmp_path, 3, {"lead-session/SKILL.md": SKILL + "\n## 三\n"}, "3" * 40
     )
     deliver(state, "claude:a", first)
     slow = skill_notice.observe(state, "claude:a", second)
@@ -132,14 +132,14 @@ def test_a_slower_response_does_not_move_the_session_back(
 def test_changed_sections_are_reported_once_per_session(
     tmp_path: Path, state: Path
 ) -> None:
-    first = generation(tmp_path, 1, {"parent-session/SKILL.md": SKILL}, "1" * 40)
+    first = generation(tmp_path, 1, {"lead-session/SKILL.md": SKILL}, "1" * 40)
     changed = SKILL.replace("Monitorで待つ。", "Monitorで待ち、sleepしない。")
     second = generation(
         tmp_path,
         2,
         {
-            "parent-session/SKILL.md": changed,
-            "parent-session/references/dispatch.md": "# 自律親\n\n予約を照合する。\n",
+            "lead-session/SKILL.md": changed,
+            "lead-session/references/delegation.md": "# 委任\n\n結果を照合する。\n",
         },
         "2" * 40,
     )
@@ -151,21 +151,21 @@ def test_changed_sections_are_reported_once_per_session(
     assert notice["since_generation"] == first.generation
     assert notice["changes"] == [
         {
-            "path": ".agents/skills/parent-session/SKILL.md",
+            "path": ".agents/skills/lead-session/SKILL.md",
             "change": "modified",
-            "sections": ["親セッション > 待機"],
+            "sections": ["リード > 待機"],
         },
         {
-            "path": ".agents/skills/parent-session/references/dispatch.md",
+            "path": ".agents/skills/lead-session/references/delegation.md",
             "change": "added",
-            "sections": ["自律親"],
+            "sections": ["委任"],
         },
     ]
     assert notice["reread"] == [
-        str(second.code_root / ".agents/skills/parent-session/SKILL.md"),
-        str(second.code_root / ".agents/skills/parent-session/references/dispatch.md"),
+        str(second.code_root / ".agents/skills/lead-session/SKILL.md"),
+        str(second.code_root / ".agents/skills/lead-session/references/delegation.md"),
     ]
-    assert "parent-session/SKILL.md: 親セッション > 待機" in notice["summary"]
+    assert "lead-session/SKILL.md: リード > 待機" in notice["summary"]
     # Delivered once: the same session is not told again.
     assert deliver(state, "claude:a", second) is None
     # Another session acknowledges independently.
@@ -179,13 +179,13 @@ def test_removed_files_and_sections_are_named_but_not_reread(
     first = generation(
         tmp_path,
         1,
-        {"parent-session/SKILL.md": SKILL, "old/SKILL.md": "# 旧\n"},
+        {"lead-session/SKILL.md": SKILL, "gone/SKILL.md": "# 旧\n"},
         "1" * 40,
     )
     second = generation(
         tmp_path,
         2,
-        {"parent-session/SKILL.md": SKILL.split("## 待機")[0]},
+        {"lead-session/SKILL.md": SKILL.split("## 待機")[0]},
         "2" * 40,
     )
     deliver(state, "claude:a", first)
@@ -193,27 +193,27 @@ def test_removed_files_and_sections_are_named_but_not_reread(
     assert notice is not None
     assert notice["changes"] == [
         {
-            "path": ".agents/skills/old/SKILL.md",
+            "path": ".agents/skills/gone/SKILL.md",
             "change": "removed",
             "sections": [],
         },
         {
-            "path": ".agents/skills/parent-session/SKILL.md",
+            "path": ".agents/skills/lead-session/SKILL.md",
             "change": "modified",
-            "sections": ["親セッション > 待機 (removed)"],
+            "sections": ["リード > 待機 (removed)"],
         },
     ]
     assert notice["reread"] == [
-        str(second.code_root / ".agents/skills/parent-session/SKILL.md")
+        str(second.code_root / ".agents/skills/lead-session/SKILL.md")
     ]
 
 
 def test_unchanged_generation_and_skills_tree_skip_hashing(
     tmp_path: Path, state: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    first = generation(tmp_path, 1, {"parent-session/SKILL.md": SKILL}, "1" * 40)
+    first = generation(tmp_path, 1, {"lead-session/SKILL.md": SKILL}, "1" * 40)
     # Another generation whose manifest records the same Skills tree.
-    same_tree = generation(tmp_path, 2, {"parent-session/SKILL.md": SKILL}, "1" * 40)
+    same_tree = generation(tmp_path, 2, {"lead-session/SKILL.md": SKILL}, "1" * 40)
     deliver(state, "claude:a", first)
 
     def forbidden(root: Path) -> Any:
@@ -236,8 +236,8 @@ def test_development_launch_has_no_notice(tmp_path: Path, state: Path) -> None:
 def test_corrupt_state_is_an_explicit_error(
     tmp_path: Path, state: Path, content: str
 ) -> None:
-    first = generation(tmp_path, 1, {"parent-session/SKILL.md": SKILL}, "1" * 40)
-    second = generation(tmp_path, 2, {"parent-session/SKILL.md": SKILL}, "2" * 40)
+    first = generation(tmp_path, 1, {"lead-session/SKILL.md": SKILL}, "1" * 40)
+    second = generation(tmp_path, 2, {"lead-session/SKILL.md": SKILL}, "2" * 40)
     deliver(state, "claude:a", first)
     (saved,) = (state / "skill-notices").glob("*.json")
     saved.write_text(content)

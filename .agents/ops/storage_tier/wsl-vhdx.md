@@ -71,7 +71,7 @@ df -B1 / /mnt/d
 
 ## Pause automation across Ubuntu restarts
 
-Pause new submissions and let active CI, training, dispatcher and agent jobs
+Pause new submissions and let active CI, training and agent jobs
 finish. In Windows Task Scheduler, record the enabled and running states of
 `TennisLab-WSL-GitHub-Runner`, then disable and end it if present. Close Docker
 Desktop and pause any other Windows launchers that can open Ubuntu.
@@ -111,7 +111,7 @@ identify the exact loaded unit by its `ExecStart` for `training_queue.sh serve`.
 Record the original launcher and arguments, then use `stop` with the same queue
 directory and confirm its jobs and worker have exited. Finish or pause transient
 worker monitors and any other scheduled launchers in use.
-[Local queue controls](../../skills/training-queue/SKILL.md#subcommands) · [Worker monitor unit naming](../parent/worker_monitor.py)
+[Local queue controls](../../skills/training-queue/SKILL.md#subcommands)
 
 Create and record a new file named `zz-tennis-lab-vhdx-maintenance.conf` in each
 directory below, creating the directories as needed. Use the owner's user

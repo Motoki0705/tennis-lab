@@ -32,7 +32,7 @@ from lib.agy_session import (
     interactive_options,
 )
 from lib.opsproc import process_identity
-from parent.state import Store
+from lib.state_files import write_json_atomic
 from runtime.context import checkout_environment
 
 from .client import Herdr
@@ -83,7 +83,7 @@ def clear_after_exit(
                 tokens=dict.fromkeys(TOKEN_KEYS, ""),
                 validate=check,
             )
-        Store.write_json(path, {**record, "state": "ended"})
+        write_json_atomic(path, {**record, "state": "ended"})
 
 
 def _display_settings(
@@ -114,7 +114,7 @@ def _display_settings(
 def launch(args: Sequence[str], env: dict[str, str]) -> int:
     options = tuple(interactive_options(args))
     terminal = Herdr(env).pane()["terminal_id"] if env.get("HERDR_ENV") == "1" else None
-    entry = HERE / "agy-parent.sh"
+    entry = HERE / "agy-lead.sh"
     env[AGY_LAUNCH_ENV] = "1"
     env[HOOK_ENTRY_ENV] = str(entry)
     agent: subprocess.Popen[bytes] | None = None
@@ -124,7 +124,7 @@ def launch(args: Sequence[str], env: dict[str, str]) -> int:
         if agent is not None and number != signal.SIGINT:
             agent.send_signal(number)
 
-    with TemporaryDirectory(prefix="agy-parent-") as temp:
+    with TemporaryDirectory(prefix="agy-lead-") as temp:
         workspace = Path(temp) / "board-hook"
         (workspace / ".agents").mkdir(parents=True)
         shutil.copyfile(HERE / "agy_board_hooks.json", workspace / ".agents/hooks.json")
@@ -171,11 +171,11 @@ def main() -> int:
     try:
         return launch(sys.argv[1:], dict(os.environ))
     except (AgyExcluded, AgyVerificationError) as exc:
-        print(f"agy parent launcher: {exc}", file=sys.stderr)
+        print(f"agy lead launcher: {exc}", file=sys.stderr)
         return 1
     except (ValueError, OSError, KeyError, TypeError, subprocess.SubprocessError):
         print(
-            "agy parent launcher: could not start the TUI or verify display cleanup",
+            "agy lead launcher: could not start the TUI or verify display cleanup",
             file=sys.stderr,
         )
         return 1

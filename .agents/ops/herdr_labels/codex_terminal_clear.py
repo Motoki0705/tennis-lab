@@ -20,7 +20,7 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 from board.lifecycle import deliver_held
-from parent.state import Store
+from lib.state_files import write_json_atomic
 from runtime.context import child_command
 
 from herdr_labels.coordination import state_root
@@ -101,7 +101,7 @@ def main() -> int:
         message = display_error(exc)
         print(f"herdr-label terminal clear: {message}", file=sys.stderr)
         try:
-            Store.write_json(
+            write_json_atomic(
                 state_root(env) / "herdr-labels/terminal-clear-error.json",
                 {
                     "time": datetime.now(UTC).isoformat(),

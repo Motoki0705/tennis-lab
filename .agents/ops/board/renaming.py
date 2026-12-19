@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any
 
-from parent.policy import ACTIVE
+from registry import ACTIVE
 
 from .access import parent_state
 from .display import update
@@ -31,7 +31,7 @@ def rename(
     now: datetime | None = None,
 ) -> dict[str, Any]:
     if (current is None) == (parent is None):
-        raise BoardError("rename requires a current name or one legacy parent number")
+        raise BoardError("rename requires a current name or one issue number")
     previous: Assignment | None
     with (
         parent_state(env) as parents,
@@ -43,7 +43,7 @@ def rename(
         else:
             matches = [key for key in parents if reference(key)[1] == parent]
             if len(matches) != 1:
-                raise BoardError("rename requires a unique registered parent number")
+                raise BoardError("rename requires a unique registered issue number")
             key = matches[0]
             owner = parents[key]
             if sessions:
@@ -52,11 +52,11 @@ def rename(
                 previous = session_name(connection, parents, owner["session"])
             else:
                 if owner["status"] == "ended":
-                    raise BoardError("cannot rename an ended parent")
+                    raise BoardError("cannot rename an ended assignment")
                 check_legacy_capacity(parents, owner["session"])
                 previous = for_parent(connection, *reference(key))
         if previous is None or not assignment_owners(connection, parents, previous):
-            raise BoardError("parent has no live name to rename")
+            raise BoardError("assignment has no live name to rename")
         assignment = rename_assignment(
             connection,
             previous,

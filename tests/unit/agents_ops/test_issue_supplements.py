@@ -9,6 +9,8 @@ from typing import Any
 
 import pytest
 
+from tests.support.agents_ops.unsplit_checklists import historical_issue
+
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / ".agents/ops"))
 api: Any = importlib.import_module("issue_supplement.invariants")
@@ -18,7 +20,7 @@ formatting: Any = importlib.import_module("issues.format")
 @pytest.fixture(scope="module")
 def original() -> str:
     return str(
-        formatting.render_parent_body(
+        historical_issue(
             {
                 "目的・背景": (
                     "目的の原文。  \n続きは #17 と 2.5 秒、@reviewer、`code`。https://example.org/original\n\n"
@@ -242,7 +244,7 @@ def test_parent_that_is_also_a_child_requires_both_body_contracts(
             "Acceptance checklist": "- [ ] 原文を保つ。\n  文脈: 要件を維持する。\n  下流への影響: 合意を変えない。\n  検証方法・証拠: 原文の完全一致を検査する。",
         }
     )
-    source = formatting.render_parent_body(sections, parent_number=8)
+    source = historical_issue(sections, parent_number=8)
     supplements = [{"after": "## 目的・背景", "content": "背景。"}]
     expected = source.replace("## 目的・背景", "## 目的・背景" + details("背景。"))
     assert (

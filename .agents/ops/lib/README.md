@@ -1,14 +1,12 @@
 # Headless agent共通ランナー
 
-`agent_exec.sh` はこのcheckoutの `.venv/bin/python` で `agent_runtime.py` を実行する。
+`agent_exec.sh` は`tl agent-runtime` を通じ、起動元と同じ世代・開発ツリーの `agent_runtime.py` を実行する。
 Linux（`/proc`、flock、child subreaper）を前提に、Claude/Codexの1ターンを実行・保存する。
 担当registry、実行枠、GitHub操作、タスクの合否判定は呼出元が管理する。
-親文脈のあるruntime結果・欠測と後続の親判断は [判断記録](../decision_logs/README.ja.md#捕捉元と未対応入口)で辿る。
-記録対象外のrunnerも同節に明記する。
 
 | ファイル | 責務 |
 |---|---|
-| `identity.py` | parent・board・Herdr表示・レビューが共有する環境由来のroot session識別。IDの引数指定や推測をせず、混在と子agentを拒否する |
+| `identity.py` | lead・board・Herdr表示・レビューが共有する環境由来のroot session識別。IDの引数指定や推測をせず、混在と子agentを拒否する |
 | `codex_queue.py` | boardが使うqueue投入と実行証拠の照合。timerや担当操作は持たない |
 | `agents.conf` | 役割の既定値・用途別の固定プロファイル |
 | `agent_settings.py` | 設定の検証・優先順位・実CLIの引数構築 |
@@ -21,7 +19,6 @@ Linux（`/proc`、flock、child subreaper）を前提に、Claude/Codexの1タ�
 | `agent_runtime.py` / `agent_runtime_impl.py` | checkoutを保護する薄い入口 / run/session対応、同一sessionの排他・継続・停止、ローカル記録 |
 | `opsproc.py` | 外部コマンド、プロセス識別・グループ停止・離脱した子孫の回収 |
 
-固定commitとGitHub GETの取得・隔離CPUテストは [review_tools](review_tools/README.md) を正本とする。
 
 ## ナレッジ記録専用PRのCI
 
@@ -33,25 +30,16 @@ PRのHEAD、現在のマージ先、GitHubのテスト用マージコミット�
 比較を確定できない場合は理由を返す。対象は `knowledge/nodes/`、`runs/`、`reading_library/`、
 `citation_map/`、`reports/`、`research/` の通常ファイルと `knowledge/summary.md`。`.sequence` とrun同梱の再現スクリプトも含む。
 
-現在の記録専用PRは [マージ進行](../review/README.md#実行と保存) がローカルで検証する。CIを自動実行していた時期の
-`Knowledge library` は、テスト用マージコミットを検査して結果をartifactに保存した。
+## ローカルジョブ
 
-過去のartifactの照合には以下を使う。
+[local_jobs.py](local_jobs.py) はCPU・メモリの枠を [pytest_locked.sh](../pytest_locked.sh) と共有し、GPUを使わない長時間の処理をユーザーのsystemdで実行する。
 
-1. 対象リポジトリの `GET /repos/{repo}/actions/workflows/knowledge.yml/runs` を `event=pull_request` と `head_sha` で絞る。
-2. 対象runの `GET /repos/{repo}/actions/runs/{id}/artifacts` から、その最新attemptの
-   `artifact_name(run_id: int, run_attempt: int) -> str`（`knowledge-records-<run>-<attempt>`）に一致する
-   有効なartifactを一意に選び、`knowledge-records.json` を取得する。
-3. `verify_result(data: bytes | None, run: Mapping[str, object], *, pr_number: int, head_sha: str, base_sha: str, merge_sha: str) -> None`
-   に結果ファイルのバイト列、REST APIのrunオブジェクト、現在のPR番号・HEAD・マージ先SHAを渡す。
-   `merge_sha` には `classify_pr` で使ったテスト用マージSHAを指定する。runと個々の検査の成功、
-   PR番号、HEAD、比較元、テスト用マージSHA、run ID、attemptを照合する。`ValueError` は拒否理由を示す。
+```bash
+tl local-jobs start --name focused-tests --cwd "$PWD" -- .agents/ops/pytest_locked.sh -n 2 tests/unit/agents_ops/test_lead_gate.py
+tl local-jobs status <job_id>
+```
 
-JSONの `schema_version` は `1`。`scope` は `records-only`。識別情報は `pr_number`、`head_sha`、`base_sha`、
-`merge_sha`、`run_id`、`run_attempt`。`checks` に `kg_validate` と `kg_repro_paths` のstep outcomeを、
-`conclusion` に両方が成功した場合は `success`、それ以外は `failure` を記録する。比較元が進んだ場合も、
-成果物が示す比較元とテスト用マージで照合し、その比較元が `main` の祖先なら結果を使う。GitHubのrerunは元イベントのSHAを利用する。
-[GitHub Actionsの再実行](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs)
+標準の保存場所は `$XDG_STATE_HOME/tennis-lab-agents/parent-sessions/local-jobs`（既定の基点は `~/.local/state`）。独自の保存場所を使う場合は `TL_LOCAL_JOBS_DIR` に以前と同じ絶対パスを指定する。終了後は `state` と `exit_code`、`log_path` を照合する。
 
 ## 運用入口の起動
 
@@ -85,10 +73,7 @@ set済みなら起動せず、実行中のsetはprocess groupを停止・回収�
 
 ### registryのlock順
 
-レビューの本体は `.agents/ops/review/` に置く。内部APIと評価入口は、同じソースを指すリポジトリ内の symlink から `lib.ops_review` として import し、他の `review` パッケージとの衝突を避ける。
-他モデルの同名 `review` package/namespaceが先に読み込まれていても、それを置換しない。
-
-parent/dispatcherの `Store.locked()` / `consistent_snapshot()` とworktree expiryのjournal回復はregistryのlockを取る。
+[名簿](../registry/state.py)の `Store.locked()` / `consistent_snapshot()` とworktree expiryのjournal回復はregistryのlockを取る。
 所有者変更・board送信の `Store.ownership()` を使う経路は **ownership → registry** の順に取得する。
 runner待機・GitHub通信をregistryの保持下へ置かない。registry transactionを終了してからrunnerを待ち、
 次のtransactionで改めて取得する。`consistent_snapshot()` は呼出元のGitHub I/Oでregistryを保持しない。
@@ -412,16 +397,12 @@ timer・systemd操作やagent起動は含まない。
 
 ## モデルと設定の優先順位
 
-`--role parent` は `--agent claude`、`--role implementation` は `--agent codex` と同じ。
-両方の指定は拒否する。親と実装子の既定値、正式レビューの固定値は [`agents.conf`](agents.conf) で指定する。
-[自動修正](../review/README.md#自動修正の入力と失敗)にはhighを使う。親effortは設定または `--effort` で変更できる。実装workerのmodel/effortは下記の許可組から選ぶ。
+ワーカーと正式レビューの設定は [agents.conf](agents.conf) に置く。通常は `tl lead worker` と `tl lead review` を使う。共通ランナーの `--agent` は `claude` または `codex`。正式レビューは `REVIEW_AGENT` で選択した側のモデルとeffortを使用し、Codexの場合はservice tierも固定する。レビュー対象は統合したPRのHEADに限定する。
 
 - プロファイルなし: 完全な役割既定値 → タスクの `--model` / `--effort` の順。
   overrideがあっても不足・不正な既定設定を許容しない。
-- `--profile review` / `issue_judgement` / `corpus_curation` はプロファイルの固定値を使う。
-  `--model` / `--effort` / `--role` との併用を拒否する。
-  reviewだけは下記の専用選択入力を受け付ける。他profileの設定・引数・継続契約は変えない。
-  `issue_judgement` はCodex着手判定に対応する。
+- `--profile review` / `corpus_curation` はプロファイルの固定値を使う。
+  `--model` / `--effort` との併用を拒否する。
   `corpus_curation` は固定したコーパス入力ディレクトリを読み取り専用で参照する新規Codexターンを起動する。 [コーパス整備](../../../src/tasks/event_vlm/domain_corpus/README.md#出典付き教材とn版m版)
 - configは隣の `agents.conf`。明示設定は `--config-file FILE`。内容はリテラルな
   `NAME=value` とコメントだけで、shellとして評価しない。環境変数の同名pinは読まない。
@@ -434,43 +415,12 @@ review以外では選択値と異なる実効値もエラーにする。他モ�
 `--model` だけ・`--effort` だけの指定は、もう一方を `CODEX_MODEL` / `CODEX_EFFORT` で補ってから照合し、リストにない組は起動前に拒否する（エラーにリストを示す）。
 既定の組 `CODEX_MODEL:CODEX_EFFORT` もリストに含める。含まなければ設定エラー。
 Codex CLIはモデルが対応しないeffortを黙って別の値に置き換えるため、Codexのモデル一覧にある組だけを置く（ultra・persistentは置かない）。実機で実効値の一致を確かめた組は `agents.conf` のコメントに記す。ランナーは実行のたびに選択値と実効値を照合し、違えば失敗にする。
-`tl parent delegate --model` などeffortを渡さない入口の選択肢は、`CODEX_EFFORT` と組になるモデル（`implementation_models()`）。
 旧pin `CODEX_SELECTABLE_MODELS` は拒否する。
 `CODEX_CONTINUATION_MODELS` は、保存済み実装workerの照合と同一sessionの再開だけに使えるモデルを追加する（effortはmax）。許可組のモデルと重複させない。
 `REVIEW_<AGENT>_CONTINUATION_PAIRS`（例 `REVIEW_CODEX_CONTINUATION_PAIRS`）は、保存済みreviewの同一sessionで再開できるmodel:effortの組を追加する。
-実装workerの継続とsession付替えは、保存されたモデルと前回の明示effortの組が現行の許可組にある場合（または継続専用モデルのmax）に受理する。修正turnのhighは許可組のモデルと継続専用モデルに適用する。
+実装workerの継続は、保存されたモデルと前回の明示effortの組が現行の許可組にある場合（または継続専用モデルのmax）に受理する。
 再開では前回の `selected.model` を固定し、`selection_sources.model` と `overrides.model` は元の選択を表す。
 reviewは保存済みの選択と方針を復元する。継続専用の許可を使ったターンでは `contract.settings.model_continuation` に根拠となるpin名を記録する。
-
-### レビュー専用の選択入力
-
-`agents.conf`の`REVIEW_AGENT`が正式レビューのreviewer（`codex` / `claude`）を選び、そのreviewerのpinだけを読む。両方のpinを置いたまま`REVIEW_AGENT`だけで切り替えられる。`REVIEW_SELECTION_MODE`は`fixed`。履歴の読み取りでは旧設定 `select` も扱う。
-`REVIEW_SELECTION_POLICY_VERSION`は方針の版。版2は`REVIEW_AGENT`と`REVIEW_<AGENT>_MODEL` / `_EFFORT` / `_ALLOWED_PAIRS`（Codexは`_SERVICE_TIER`も）を使う。
-版1はreviewerをCodexに限る旧形式で、`REVIEW_AGENT`を使わず`REVIEW_CODEX_*`を読む。保存済みの依頼と[比較harness](../review/evaluation/README.ja.md)のために受理する。
-固定値自身も許可された組であることを必須とする。
-select時の実行model/effortは明示選択を使い、`REVIEW_<AGENT>_MODEL`を省略時の振替先にしない。
-使用量は `tl parent merge-status` の `review_usage` で確認できる。
-同名の環境変数を読まず、設定欠落・未知の版・不正な組・重複を拒否する。
-
-正式レビューは親CLIが固定した選択を`--review-selection-file FILE`で渡す。
-この入力はreview profileかつread-onlyでだけ受理し、方針のreviewerと`--agent`が異なれば拒否する。
-controllerは保存された方針のreviewerを`--agent`に渡す。
-JSONの`kind=run`は`policy,selected,specified_by,reason,human,handoff`を持つ。
-`policy`は`version,mode,fixed,allowed_pairs`（版2は`agent`も）。`selected`はClaudeが`model,effort`、Codexが`model,effort,service_tier`。
-`specified_by`は`settings / parent_choice / human_instruction`。
-人間の拘束は`human={model,effort,reference}`。不要ならnull。
-旧handoff metadataは保存記録の読取り用に保持するが、新規の自動進行ではnullを使う。
-レビューの続行・追加実行は [自動進行](../review/README.md) から明示する。
-選択・理由・拘束は`lib/review_settings.py`の共通検査を使う。
-
-fixedでは固定値と一致する明示指定だけを許し、selectでは明示選択と理由を必須とする。
-runnerは新規起動前に保存された方針と現在のreview設定を照合する。
-選択を`contract.review_selection`と`review-selection.json`へ保存する。reviewの実効model・effort・tierは観測として保持し、選択値との一致は要求しない。
-実効tierが未取得なら理由付きunavailableを維持する。
-resumeで別の選択を指定すると起動前に拒否する。通常の許可組で再開する場合は関連方針の一致も必要。
-コメント・他profile・configパスだけの変更は引き続き実行契約を変えない。
-専用入力を省略する新規reviewはfixedで受理する。
-`kind=recover`は元runの参照であり、runnerへの起動入力にはできない。
 
 ## 起動・継続
 
@@ -486,11 +436,11 @@ resumeで別の選択を指定すると起動前に拒否する。通常の許�
 
 ```bash
 runner=.agents/ops/lib/agent_exec.sh
-"$runner" --role implementation --mode write --task-id ball-detector \
+"$runner" --agent codex --mode write --task-id ball-detector \
   --cwd "$worktree" --branch codex/ball-detector \
   --prompt-file "$task_dir/task.md" --run-dir "$task_dir/initial"
 
-"$runner" resume --role implementation --mode write --task-id ball-detector \
+"$runner" resume --agent codex --mode write --task-id ball-detector \
   --cwd "$worktree" --branch codex/ball-detector \
   --resume-from "$task_dir/initial" --prompt-file "$task_dir/fix.md" \
   --run-dir "$task_dir/fix"
@@ -505,9 +455,6 @@ task ID省略時は初回promptのSHA-256をキーにする。後続workflowは�
 
 再開では初回と同じagent/profile/mode/task/worktree/branch/read_dirsと実行設定を使う。
 前回の明示model/effort overrideは省略すれば保持し、異なる実行値の指定は拒否する。
-修正turnの `--repair-id ID --repair-pr N` はwriteのimplementation resume専用で、effortをhighにする。
-`contract.repair` に識別情報を保存し、この指定があるターンのeffortだけsessionの契約比較から正規化する。
-正規化はmaxで続くsessionを前提とし、max以外のeffortで始めたsessionの修正turnは契約比較で拒否する。次の通常resumeはmaxへ戻る。同じ修正IDはsession内で再利用できず、呼出側の保存予約から結果を回収する。
 task・モデル・session・worktree・branch・profile・service tier等の変更は通常どおり拒否する。
 configのパス・全体のSHA・既定値とoverrideの出典は来歴として保存する。
 照合は選択されたmodel/effort/service tier等の実行値で行い、コメント・他profile・configパスだけの変更では止めない。
@@ -530,29 +477,11 @@ Codexのreview profileは、初回・再開とも `-c 'web_search="disabled"'` �
 指定値は `contract.settings.web_search` と `invocation.json` の実引数に残す。
 この値がない旧review runや異なる値のrunは実行契約が異なるため、resumeで黙って設定を変えない。
 他profileと実装workerのWeb検索設定は変更しない。
-Claudeのreviewはread-onlyの許可ツール（Read・Grep・Globとreview MCP）にWeb検索を含まない。
-
-公式の[設定仕様](https://learn.chatgpt.com/docs/config-file/config-reference)では既定はcached検索であり、
-read-only sandboxの指定だけでは組込み検索を無効化しない。
-Codex CLI 0.168.0の `exec --help` / `exec resume --help` と
-`app-server --strict-config -c 'web_search="disabled"' --print-startup-config` で設定の受理を確認した。
-レビューは固定した要件・差分と[専用取得ツール](review_tools/README.md)を使うため、
-設定を外部検索へ依存させない。必要な根拠を確認できなければ確認不能として返す。
-この設定は過去のSIGTERMの送り手やWeb検索との因果関係を特定するものではない。
-
+Claudeのreviewはread-onlyの許可ツール（Read・Grep・Glob）にWeb検索を含まない。
 ### JSON Schemaによる構造化出力
-
-`--mcp-config FILE` はread-onlyの `review` プロファイル（Codex・Claude）で使うホスト提供MCP接続。
-JSONはserver名をキーにcommand/args/envを指定する。Codexはtool_timeout_sec/startup_timeout_secも指定できる。
-Claudeにはprofileと同名の固定サーバー（`review`）だけを登録し、そのツールの利用を許可する。
-Claudeはtool_timeout_secを受け付け、Claude Codeのserver設定 `timeout`（ミリ秒）に変換する。
-原文をrun dirへ保存し、SHA-256をcontractへ固定する。resume時の変更は拒否する。
-この指定でsandboxや追加agentの設定を変更しない。
 
 `--json-schema FILE` を指定すると、そのUTF-8 JSON Schemaを起動前に検査し、原文をrun dirの
 `output-schema.json`へ固定する。検証にはproject依存の`jsonschema`を使う（導入時は`uv sync --locked`）。
-着手判定profileでは、Codexが返す構造を生成用の `transport-schema.json` で指定し、
-返却後に固定した元のスキーマで条件・範囲まで検証する。
 
 Claude/Codex共通の方言はdraft-07とし、`$schema`省略時もローカル検証には`Draft7Validator`を使う。
 Claude Code 2.1.308はAjv既定のmeta-schemaだけを受理するため、draft-07以外の宣言を起動前に終了値2で拒否する。
@@ -591,7 +520,7 @@ resumeでも同じ内容のschemaを明示指定する。別パスの同一バ�
 `--cwd` の変更は相対read-dirの解決基準を変えない。
 
 ```bash
-"$runner" --role parent --mode read-only --task-id assignment-judgement \
+"$runner" --agent claude --mode read-only --task-id research-check \
   --cwd "$checkout" --read-dir "$input_dir" --read-dir "$context_dir" \
   --prompt-file "$task_dir/prompt.md" --run-dir "$task_dir/agent-runtime"
 ```
@@ -661,7 +590,7 @@ Claudeイベント・保存JSON・Codex transcript・最終構造化出力の重
 `result.json` の主要フィールド:
 
 - `result`: `running` / `completed` / `failed`。`completed` はCLIターンの正常終了だけ。
-  `task_success` は常に `null`。親が差分・受入条件・テスト・PRなどを照合する。
+  `task_success` は常に `null`。リードが差分・受入条件・テスト・PRなどを照合する。
 - `contract`: `task_id`, `cwd`, `read_dirs`, `branch`, `detached_head`, `mode`, `runtime_home`, `settings`。
   settingsはconfig出典/hash、role/agent/profile、`defaults`、`overrides`、`selected`、
   `selection_sources`、`max_threads`（常にnull）を区別する。
@@ -712,7 +641,6 @@ CLI終了値0、finalファイルとの一致、session/turnと実効設定、cl
 強制回収された子孫なしを従来どおり確認した後だけcompletedになる。
 未知error・turn.failed・完了後のerror・最終文不一致・未完了・停止・回収失敗は成功へ変えない。
 `lib.agent_events.runtime_errors_failed(record)` が保存イベント・final・終了証拠を再照合する共通分類関数で、
-worker公開・dispatcher判定も使う。非空のruntime_errorsだけで失敗へ戻さず、
 completedラベルだけでエラーを無視しない。既存のfailed resultを遡及変更する機能ではない。
 runtime.runtime_errorsは必須で、明示的な空配列だけがエラーなしを表す。キー欠落・null・不正型を
 空配列で補わず失敗として扱う。呼出元による契約・実効設定の検査も維持する。
@@ -768,5 +696,4 @@ session IDが得られなかったrunは再開できず、別sessionを黙って
 
 既存 `opsproc.run_process_group` からも呼べる。runnerはTERM/INTを処理して自身のCLI groupを
 回収する。外側のgraceは内側の回収待ち（通常最大約4秒）より長く保つ。既定は5秒。
-reviewは `agent-runtime/` を指定して従来のprofileと `--out` を使い、
-それぞれの既存の受理・レビュー・公開処理がタスク合否を判断する。
+正式レビューの結果は [リード](../lead/README.md) がPRのHEADと照合する。

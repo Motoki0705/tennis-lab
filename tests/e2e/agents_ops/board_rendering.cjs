@@ -51,7 +51,7 @@ class Element {
 
 const elements = new Map();
 const tabs = Object.fromEntries(
-  ["timeline", "execution", "questions", "waiting", "issues"].map((view) => {
+  ["timeline", "questions", "waiting", "issues"].map((view) => {
     const tab = new Element("button");
     tab.dataset.view = view;
     return [view, tab];
@@ -134,16 +134,6 @@ const context = vm.createContext({
     return response({ thread_id: input.thread_id, posts: [input] });
   },
 });
-vm.runInContext(
-  fs.readFileSync(
-    require("node:path").join(
-      require("node:path").dirname(process.argv[2]),
-      "execution.js",
-    ),
-    "utf8",
-  ),
-  context,
-);
 vm.runInContext(fs.readFileSync(process.argv[2], "utf8"), context);
 
 const descendants = (node) => [node, ...node.children.flatMap(descendants)];
@@ -239,7 +229,7 @@ async function checkHumanPost() {
     const invalid = { ...parent, [key]: null };
     const error = {
       name: "Error",
-      message: "親のリポジトリまたはissue番号が不正です。",
+      message: "担当のリポジトリまたはIssue番号が不正です。",
     };
     assert.throws(() => context.party(invalid), error);
     delete invalid[key];

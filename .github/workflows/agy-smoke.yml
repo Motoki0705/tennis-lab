@@ -30,7 +30,7 @@ jobs:
           persist-credentials: false
           submodules: false
 
-      - name: Read the parent template and report validated diagnostics
+      - name: Read the context template and report validated diagnostics
         shell: bash
         run: |
           set -euo pipefail

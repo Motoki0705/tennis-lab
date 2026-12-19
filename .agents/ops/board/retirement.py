@@ -1,4 +1,4 @@
-"""Reconcile session names after a parent ownership change."""
+"""Reconcile session names after an ownership change."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any
 
-from parent.policy import ACTIVE
+from registry import ACTIVE
 
 from .access import parent_registry, registry
 from .names import timestamp

@@ -10,7 +10,7 @@ from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
-from lib.identity import PARENT_ENGINES
+from lib.identity import SESSION_ENGINES
 
 from .access import as_parent, as_participant, parent_state, registry
 from .delivery import Notifiers, dispatch
@@ -57,7 +57,7 @@ def _recipient(
         raise BoardError("recipient has no registered assignment or is retired")
     owner = next(iter(owners.values()))
     engine = owner["session"].partition(":")[0]
-    if engine not in PARENT_ENGINES:
+    if engine not in SESSION_ENGINES:
         raise BoardError("invalid recipient engine identity")
     return (
         "pending"
@@ -163,7 +163,7 @@ def _question_reference(
         if number == parent
     ]
     if len(matches) != 1:
-        raise BoardError("question subject must identify one assigned parent")
+        raise BoardError("question subject must identify one assigned issue")
     return matches[0]
 
 
@@ -199,7 +199,9 @@ def _create(
         }
     with as_participant(env, human=human, write=True) as (connection, sender, parents):
         if observed_owners is not None and _active_owners(parents) != observed_owners:
-            raise BoardError("parent registry changed during recipient lookup; retry")
+            raise BoardError(
+                "assignment registry changed during recipient lookup; retry"
+            )
         original = (
             post_row(connection, original_id) if original_id is not None else None
         )
@@ -214,7 +216,7 @@ def _create(
                 question is None or question.assignment_id != sender.id
             ):
                 raise BoardError(
-                    "only the asking parent may record a conversation answer"
+                    "only the asking lead may record a conversation answer"
                 )
             if question is not None and question.answer_id is not None:
                 raise QuestionAlreadyAnswered("the human question is already answered")
@@ -250,7 +252,7 @@ def _create(
                 or question_parent < 1
             ):
                 raise BoardError(
-                    "question parent requires a positive issue number for a question"
+                    "question subject requires a positive issue number for a question"
                 )
             target = _question_reference(connection, sender, parents, question_parent)
         sessions = session_schema(connection)

@@ -3,13 +3,11 @@ use crate::json::Strict;
 use rustix::fs::{self, AtFlags, Dir, FileType, Mode, OFlags, Stat};
 use rustix::io::Errno;
 use rustix::process::geteuid;
-use serde::Serialize;
 use serde_json::Value;
 use std::fs::File;
 use std::io::{Read, Write};
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::rc::Rc;
-use std::time::Instant;
 
 pub(crate) const INDEX: &str = "registry.json";
 pub(crate) const BACKUP: &str = "registry-v1.backup.json";
@@ -259,10 +257,8 @@ impl Files {
         Err(Error::file("file_changed", path, "file", path, None))
     }
 
-    pub fn read_json(&self, path: &str, reads: &mut Reads) -> Result<Option<Value>> {
-        self.pin(path)?
-            .map(|file| file.json(path, reads))
-            .transpose()
+    pub fn read_json(&self, path: &str) -> Result<Option<Value>> {
+        self.pin(path)?.map(|file| file.json(path)).transpose()
     }
 
     pub fn prepare(&self, path: &str, bytes: &[u8]) -> Result<Prepared> {
@@ -368,12 +364,7 @@ pub(crate) struct PinnedFile {
 }
 
 impl PinnedFile {
-    pub fn same_inode(&self, other: &Self) -> bool {
-        same_inode(&self.stamp, &other.stamp)
-    }
-
-    pub fn bytes(&self, path: &str, reads: &mut Reads) -> Result<Vec<u8>> {
-        let started = reads.enabled.then(Instant::now);
+    pub fn bytes(&self, path: &str) -> Result<Vec<u8>> {
         self.check(path)?;
         // Each saved inode is read from offset zero, including after a rename.
         let mut reader =
@@ -387,13 +378,6 @@ impl PinnedFile {
             .and_then(|()| reader.read_to_end(&mut bytes))
             .map_err(|err| Error::file("access_failed", path, "file", path, err.raw_os_error()))?;
         self.check(path)?;
-        if let Some(started) = started {
-            reads.entries.push((
-                path.to_owned(),
-                bytes.len(),
-                started.elapsed().as_secs_f64(),
-            ));
-        }
         Ok(bytes)
     }
 
@@ -410,8 +394,8 @@ impl PinnedFile {
         }
     }
 
-    pub fn json(&self, path: &str, reads: &mut Reads) -> Result<Value> {
-        let bytes = self.bytes(path, reads)?;
+    pub fn json(&self, path: &str) -> Result<Value> {
+        let bytes = self.bytes(path)?;
         let Strict(value) = serde_json::from_slice(&bytes)
             .map_err(|err| Error::registry("registry_json", path, err.to_string()))?;
         if !value.is_object() {
@@ -423,14 +407,6 @@ impl PinnedFile {
         }
         Ok(value)
     }
-}
-
-#[derive(Default, Serialize)]
-#[serde(transparent)]
-pub(crate) struct Reads {
-    #[serde(skip)]
-    pub enabled: bool,
-    pub entries: Vec<(String, usize, f64)>,
 }
 
 pub(crate) struct Prepared {

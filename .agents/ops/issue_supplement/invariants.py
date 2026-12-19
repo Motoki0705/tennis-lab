@@ -5,9 +5,16 @@ from __future__ import annotations
 from typing import TypedDict
 
 from issues.format import validate_body
-from parent.execution import PROGRESS_SECTIONS
 
 from .markdown import insertion_points, validate_supplement_markdown
+
+PROGRESS_SECTIONS = {
+    "子タスクのチェックリスト",
+    "進捗概要",
+    "成果物・関連PR",
+    "次の改善候補",
+}
+
 
 SUMMARY = "Geminiによる補足・背景情報"
 
@@ -68,7 +75,7 @@ def check_invariants(
     """
     problems = [
         {"rule": "invalid_source", "detail": error}
-        for error in validate_body(original, is_parent=True, is_child=is_child)
+        for error in validate_body(original, is_child=is_child)
     ]
     try:
         expected = render_supplements(original, supplements)
@@ -84,6 +91,6 @@ def check_invariants(
         )
     problems.extend(
         {"rule": "validate_body", "detail": error}
-        for error in validate_body(candidate, is_parent=True, is_child=is_child)
+        for error in validate_body(candidate, is_child=is_child)
     )
     return problems

@@ -49,7 +49,7 @@ def load_names() -> tuple[str, ...]:
 def canonical_name(value: str, catalog: Sequence[str] | None = None) -> str:
     names = load_names() if catalog is None else validate_names(catalog)
     if value.casefold() in {"all", "human"}:
-        raise BoardError("reserved participant is not a parent name")
+        raise BoardError("reserved participant is not a lead name")
     for name in names:
         if name.casefold() == value.casefold():
             return name
@@ -206,7 +206,7 @@ def ensure_name(
     """Caller holds Store.transaction; selection and insert are one write unit."""
     names = load_names() if catalog is None else validate_names(catalog)
     if not re.fullmatch(r"[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+", repo) or parent < 1:
-        raise BoardError("invalid parent reference")
+        raise BoardError("invalid issue reference")
     stamp = timestamp(now)
     key = None
     if session_schema(connection):
@@ -266,7 +266,7 @@ def rename_name(
     """Rename one live assignment in the caller's transaction, retaining its ID."""
     previous = for_parent(connection, repo, parent)
     if previous is None or previous.retired_at is not None:
-        raise BoardError("parent has no live name to rename")
+        raise BoardError("assignment has no live name to rename")
     return rename_assignment(connection, previous, now=now, name=name, catalog=catalog)
 
 

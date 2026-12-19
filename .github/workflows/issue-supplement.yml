@@ -8,7 +8,7 @@ run-name: 'issue-supplement #${{ github.event.issue.number || inputs.issue_numbe
   workflow_dispatch:
     inputs:
       issue_number:
-        description: Parent issue number
+        description: Issue number
         type: string
         required: true
 permissions: {}

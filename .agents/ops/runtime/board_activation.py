@@ -18,11 +18,7 @@ from .context import GENERATION_ID, SOURCE_SHA, RuntimeContext
 
 # Main's merge of the Herdr/hook compatibility stage, after the v8 readers.
 COMPATIBLE_FROM = "c5508b3120313540adfdf1d6fe9ed734849c117f"
-_FIXED_UNITS = (
-    "tennis-lab-merge-gate-*",
-    "tennis-lab-worker-wait-*",
-    "tennis-lab-local-job-*",
-)
+_FIXED_UNITS = ("tennis-lab-local-job-*",)
 
 
 def _predecessor(home: Path) -> str | None:

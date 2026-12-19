@@ -53,7 +53,7 @@ def switched_review_config(path: Path, agent: str) -> Path:
     return path
 
 
-def codex_review_config(path: Path, *, review_mode: str = "fixed") -> Path:
+def codex_review_config(path: Path) -> Path:
     """Sol 6.2 review policy before the switch to Astra 6.3."""
     return _write(
         path,
@@ -62,8 +62,6 @@ def codex_review_config(path: Path, *, review_mode: str = "fixed") -> Path:
             "REVIEW_CODEX_MODEL": CODEX_REVIEW_MODEL,
             "REVIEW_CODEX_EFFORT": "xhigh",
             "REVIEW_CODEX_SERVICE_TIER": "default",
-            "REVIEW_SELECTION_MODE": review_mode,
-            "REVIEW_SELECTION_POLICY_VERSION": "2",
             "REVIEW_CODEX_ALLOWED_PAIRS": f"{CODEX_REVIEW_MODEL}:xhigh",
             "REVIEW_CODEX_CONTINUATION_PAIRS": f"{OLD_SOL}:xhigh",
         },
@@ -71,10 +69,8 @@ def codex_review_config(path: Path, *, review_mode: str = "fixed") -> Path:
     )
 
 
-def previous_config(
-    path: Path, *, review_mode: str = "select", worker_model: str = OLD_SOL
-) -> Path:
-    """Pre-upgrade pins: older worker models and the version-1 Codex reviewer.
+def previous_config(path: Path, *, worker_model: str = OLD_SOL) -> Path:
+    """Pre-upgrade worker pins.
 
     Workers then started only with their default model at effort max.
     """
@@ -84,12 +80,6 @@ def previous_config(
             "CODEX_MODEL": worker_model,
             "CODEX_EFFORT": "max",
             "CODEX_ALLOWED_PAIRS": f"{worker_model}:max",
-            "REVIEW_CODEX_MODEL": OLD_ASTRA,
-            "REVIEW_CODEX_EFFORT": "xhigh",
-            "REVIEW_CODEX_SERVICE_TIER": "default",
-            "REVIEW_SELECTION_MODE": review_mode,
-            "REVIEW_SELECTION_POLICY_VERSION": "1",
-            "REVIEW_CODEX_ALLOWED_PAIRS": f"{OLD_SOL}:xhigh,{OLD_ASTRA}:xhigh",
         },
         {"CODEX_CONTINUATION_MODELS"},
     )

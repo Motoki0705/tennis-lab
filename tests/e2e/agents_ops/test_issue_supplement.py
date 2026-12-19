@@ -29,6 +29,7 @@ from tests.support.agents_ops.runtime_dev import use_repository
 from tests.support.agents_ops.unsplit_checklists import (
     WITH_CANDIDATES,
     WITH_DESCRIPTION,
+    historical_issue,
 )
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -38,14 +39,14 @@ pipeline: Any = importlib.import_module("issue_supplement.pipeline")
 github: Any = importlib.import_module("issue_supplement.github")
 publication: Any = importlib.import_module("issue_supplement.publication")
 issue_format: Any = importlib.import_module("issues.format")
-policy: Any = importlib.import_module("parent.policy")
-judgements: Any = importlib.import_module("parent.judgement_comments")
+policy: Any = importlib.import_module("lib.json_values")
+judgements: Any = importlib.import_module("issue_supplement.archive")
 
 
 @pytest.fixture(scope="module")
 def original() -> str:
     return str(
-        issue_format.render_parent_body(
+        historical_issue(
             {
                 "目的・背景": (
                     "#17 を https://example.invalid/guide で確認する。@reviewer と 2.5 秒を比較する。\n\n"
@@ -179,8 +180,20 @@ class SupplementEnv:
         self.save(state)
 
     def require_final(self) -> dict[str, Any]:
-        reader = importlib.import_module("parent.github").GitHub("o/r")
-        return importlib.import_module("parent.supplement").require_final(reader, 1)  # type: ignore[no-any-return]
+        reader = importlib.import_module("issues.github").GitHub("o/r")
+        api = importlib.import_module("issues.supplement_state")
+        issue: dict[str, Any] = reader.issue(1)
+        if (
+            api.supplement_state(
+                [row["name"] for row in issue["labels"]],
+                issue["created_at"],
+                api.read_enabled_since(reader),
+                body=issue["body"],
+            )
+            == "pending"
+        ):
+            raise ValueError("pending")
+        return issue
 
     def turns(self, *outputs: dict[str, Any]) -> None:
         (self.root / "turns.json").write_text(
@@ -649,7 +662,7 @@ def test_hook_recovery_records_commands_and_keeps_failures_private(
         loaded = git(
             env.repo, "show", "HEAD:.agents/ops/herdr_labels/agy_board_hooks.json"
         )
-        assert "PreInvocation" in json.loads(loaded)["tennis-lab-parent-board"]
+        assert "PreInvocation" in json.loads(loaded)["tennis-lab-lead-board"]
         assert env.run("apply") == 0
         assert env.state()["issue"]["body"] == env.supplemented
     else:
@@ -879,13 +892,21 @@ def comment(body: str, *, login: str = "o") -> dict[str, Any]:
     return {"id": 99, "user": {"login": login}, "body": body}
 
 
+def legacy_marker(event: dict[str, Any]) -> str:
+    return (
+        "<!-- parent-session:v1 "
+        + json.dumps(event, ensure_ascii=True, sort_keys=True)
+        + " -->"
+    )
+
+
 def agreement() -> str:
     value = {
         key: "合意した内容"
         for key in ("purpose", "scope", "behavior", "acceptance", "human_confirmation")
     }
     return str(
-        policy.marker(
+        legacy_marker(
             {
                 "parent": 1,
                 "event": "agreed",
@@ -919,7 +940,7 @@ def execution_basis() -> str:
         "policy_version": "autonomous-start/v1",
     }
     return str(
-        policy.marker(
+        legacy_marker(
             {
                 "parent": 1,
                 "event": "execution_basis",
@@ -1035,9 +1056,7 @@ def test_non_targets_and_already_final_automatic_runs_do_nothing(
     if change == "label":
         state["issue"]["labels"] = [{"name": "issue:child"}]
     elif change == "standalone":
-        state["issue"]["labels"] = [
-            {"name": importlib.import_module("issues").STANDALONE_LABEL}
-        ]
+        state["issue"]["labels"] = [{"name": issue_format.STANDALONE_LABEL}]
     elif change == "created_before_activation":
         state["issue"]["created_at"] = "2026-10-29T00:00:00Z"
     elif change == "disabled":
@@ -1059,9 +1078,8 @@ def test_manual_retry_of_failed_issue_replaces_only_the_final_label(
     env.save(state)
     assert env.run("prepare", manual=True) == 0
     assert "supplement:failed" not in labels(env)
-    parent_reader = importlib.import_module("parent.github").GitHub("o/r")
     with pytest.raises(ValueError, match="pending"):
-        importlib.import_module("parent.supplement").require_final(parent_reader, 1)
+        env.require_final()
     assert env.run("supplement") == 0
     assert env.run("apply") == 0
     assert labels(env) == {"issue:parent", "enhancement", "supplement:done"}

@@ -45,7 +45,7 @@ pilot=outputs/event_vlm/web-pilot
   --source-root "$source_root" --web-dataset "$web" \
   inventory --output "$pilot/inventory.json"
 
-tl parent-local-jobs start --name web-events-pilot -- \
+tl local-jobs start --name web-events-pilot -- \
   .venv/bin/python -m src.tasks.event_vlm.web_events \
   --source-root "$source_root" --web-dataset "$web" \
   run --inventory "$pilot/inventory.json" --output "$pilot" \
