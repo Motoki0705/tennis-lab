@@ -60,6 +60,7 @@ Claude・Codexなど、このrepoで働くAIエージェントの運用ルール
 | [ops/issues/](ops/issues/README.md) | 親子issueの書式の正本、生成・整合検査の共通APIと読み取りCLI |
 | [ops/issue_supplement/](ops/issue_supplement/README.md) | 作成直後の親issueにGeminiで背景を補足するworkflow。不変条件・独立した意味検査・照合付きの書き込みを行う |
 | [ops/lead/](ops/lead/README.md) | リードのCLI（`tl lead`）。担当、Codexワーカーの起動と結果の受け取り、統合したPRのレビュー、今の事実から計算するマージ条件。進行状態を保存しない |
+| [ops/lead/](ops/lead/README.md) | 新規Issueの担当・委任・統合版のレビューとマージ、旧方式の段階撤去 |
 | [ops/parent/](ops/parent/README.md) | 親セッションの担当、実行根拠、委任、受入を保存するCLI。ワーカーの報告契約は [共通のワーカー指示](ops/parent/worker_prompt.md) |
 | [ops/worker_status/](ops/worker_status/README.md) | 親registry・共通ランナー記録から子の実行状況・根拠・鮮度・秘匿済み要約を返す読み取り専用Python API/JSON CLI。GitHub取得は明示指定時のみ |
 | [ops/worker_logs/](ops/worker_logs/README.md) | workerの具体指示・最終報告・来歴を無害化し、委任の節目にログ専用PRへまとめて追記する。公開検査・追加専用merge・CI除外の限定例外と復旧の正本 |
@@ -74,12 +75,12 @@ Claude・Codexなど、このrepoで働くAIエージェントの運用ルール
 - **issue起票**: AIは、作業中に見つけたバグ・負債・派生課題を自由に起票してよい。作業中の起票には `ai-proposed` を付けない。ラベルの軸・付与主体は [親子issue規約](ops/issues/README.md#ラベル) に従う。
 - **親子issueの書式**: タイトル・ラベル・本文・正式なsub-issue関係・進捗更新と段階移行は [親子issue規約](ops/issues/README.md) に従う。手動起票と親からの分割で同じ規約を使う。
 - **ワーカーのローカルqueue・長時間コマンド**: 結果の受け渡しは [共通のワーカー指示](ops/parent/worker_prompt.md#長時間の作業と結果の受け渡し) を参照する。
-- **close**: 実装issueは、PRのmerge（`Closes #`）で自動closeする。研究issueの終了とcloseは [research-session](skills/research-session/references/loop.md#終了と再開) を参照する。
-- **merge**: 通常PRも記録専用PRもローカル検証を使う。GitHub ActionsのCIは手動実行。マージの権限・検証・停止の条件は [正式レビューとマージの自動進行](ops/review/README.md) を参照する。
+- **close**: 実装issueは、PRのmerge（`Closes #`）で自動closeする。研究issueの終了とcloseは [research-session](skills/research-session/SKILL.md) を参照する。
+- **merge**: 新規の作業は [リードの公開手順](skills/lead-session/references/publish.md)、旧方式で進行中の親とその記録専用PRは [従来のレビューとマージ](ops/review/README.md) に従う。いずれもローカルで検証し、GitHub ActionsのCIは手動実行する。
 
 ## 研究ループ（概要）
 
-人間が研究issueを作って親AIを起動する。親は本文に合意した条件の範囲で、仮説・実験・評価を反復する。
+人間が研究issueを指定する。担当は本文に合意した条件の範囲で、仮説・実験・評価を反復する。
 実験は研究ごとのMarkdownに記録し、判断が確定した知見をknowledgeのノードにする。
 担当開始から研究終了までの手順は [research-session](skills/research-session/SKILL.md) を参照する。
 

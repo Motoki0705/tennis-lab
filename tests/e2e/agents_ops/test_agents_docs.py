@@ -42,6 +42,9 @@ DOCS = [
     ROOT / "CLAUDE.md",
     AGENTS_README,
     PARENT_README,
+    ROOT / ".agents/ops/lead/README.md",
+    ROOT / ".agents/ops/lead/worker_preamble.md",
+    *sorted((SKILLS_DIR / "lead-session/references").glob("*.md")),
     WORKER_PROMPT,
     ROOT / ".agents/ops/worker_logs/README.md",
     ROOT / ".agents/ops/decision_logs/README.md",
@@ -435,6 +438,10 @@ def test_lead_session_skill_and_its_cli_are_discoverable_from_agents() -> None:
     skill = ROOT / ".agents/skills/lead-session/SKILL.md"
     assert skill in _resolved_links(AGENTS_MD)
     assert skill in _resolved_links(AGENTS_README)
+    # New research and development use the same lead, while existing parents
+    # must retain their own runbook and point to the new entry for fresh work.
+    for entry in (SKILLS_DIR / "research-session/SKILL.md", PARENT_SKILL):
+        assert skill in _resolved_links(entry)
     references = sorted((skill.parent / "references").glob("*.md"))
     assert references and set(references) <= _resolved_links(skill)
     assert ROOT / ".agents/ops/lead/README.md" in _resolved_links(skill)

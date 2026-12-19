@@ -265,6 +265,26 @@ def test_approved_review_passes_gate_and_merges_only_with_permission(
     assert not any(call[:2] == ["pr", "merge"] for call in lead.gh_calls())
 
     lead.monkeypatch.setenv("AGENT_AUTO_MERGE", "1")
+    # A valid review belongs to the PR, but does not transfer merge authority.
+    registry = importlib.import_module("lead.assignment")
+    held: list[dict[str, Any]] = []
+
+    def assignments(repo: str, issue: int | None, command: str) -> dict[str, Any]:
+        assert (repo, issue, command) == ("o/r", None, "assignments")
+        return {"assignments": held}
+
+    lead.monkeypatch.setattr(registry, "_registry", assignments)
+    for owner, number, status in (
+        ("o/r", 5, "handoff_pending"),
+        ("o/r", 6, "active"),
+        ("another/repo", 5, "active"),
+    ):
+        held[:] = [{"repo": owner, "parent": number, "status": status}]
+        denied = lead.refused("merge", "--issue", "5", "--pr", "7")
+        assert denied.reason == "not_current_lead"
+        assert not any(c[:2] == ["pr", "merge"] for c in lead.gh_calls())
+
+    held[:] = [{"repo": "O/R", "parent": 5, "status": "active"}]
     merged = lead.run("merge", "--issue", "5", "--pr", "7")
     assert merged["status"] == "merged" and merged["merge_commit"] == "f" * 40
     (call,) = [c for c in lead.gh_calls() if c[:2] == ["pr", "merge"]]
@@ -578,7 +598,10 @@ def test_runner_timeout_stops_the_run_and_its_reviewer(
     record = json.loads((Path(result["run_dir"]) / "result.json").read_text())
     assert record["result"] != "running"
     pid = int(child.read_text())
-    deadline = time.monotonic() + 5  # init reaps the killed orphan
-    while Path(f"/proc/{pid}").exists() and time.monotonic() < deadline:
+    # The killed process can remain a zombie until the host reaps it.
+    # Check the runner's actual liveness contract, independent of PID 1.
+    identity = importlib.import_module("lib.opsproc").process_identity
+    deadline = time.monotonic() + 5
+    while identity(pid) is not None and time.monotonic() < deadline:
         time.sleep(0.05)
-    assert not Path(f"/proc/{pid}").exists()
+    assert identity(pid) is None

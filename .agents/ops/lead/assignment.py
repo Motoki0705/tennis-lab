@@ -131,6 +131,25 @@ def _after_partial(
     return {**answer, "_exit_code": exit_code}
 
 
+def require_current_lead(repo: str, issue: int) -> None:
+    """Use the live session's registry view, never the shared review directory."""
+    rows = _registry(repo, None, "assignments").get("assignments")
+    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+        raise LeadError("registry_unreadable", "invalid session assignments")
+    states = [
+        row.get("status")
+        for row in rows
+        if str(row.get("repo")).casefold() == repo.casefold()
+        and row.get("parent") == issue
+    ]
+    if states != ["active"]:
+        raise LeadError(
+            "not_current_lead",
+            f"this session does not hold the active assignment for {repo}#{issue}",
+            "tl lead board whoami と tl parent assignments で引継ぎ先と担当を確認する。",
+        )
+
+
 def _repo(args: argparse.Namespace) -> str:
     return args.repo or repo_slug(Path.cwd())
 

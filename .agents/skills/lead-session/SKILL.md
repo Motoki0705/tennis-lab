@@ -15,9 +15,9 @@ description: 1つのIssueをリードとして担当し、目的の確認、Code
 
 `tl lead start <Issue番号> --summary "<全角12字までの要約>"` で担当する。openなIssueならラベルや本文の形式は問わない。コードを変えるなら `.claude/worktrees/<作業名>` に worktree を作ってそこで作業し（[AGENTS.md](../../../AGENTS.md#開発ルール)）、以降の `tl lead` もその中で実行する（ワーカーの分岐元とレビューの対象がそこで決まる）。読むだけの調査なら worktree は要らない。`tl lead` に渡すファイル（依頼文、回答、メモ）は repo の外に置く。
 
-担当の登録では、今のところ旧方式の処理（記録用のIssueへのコメント、記録の公開の試行）も動く。それが失敗しても担当は成立しており、結果の `applied_with_problems` に出る。リードの対応は要らない。
+担当の登録では、今のところ旧方式の処理（記録用のIssueへのコメント、記録の公開の試行）も動く。それが失敗しても担当は成立しており、結果の `applied_with_problems` に出る。適用済みの操作は繰り返さず、失敗した連携先と回復手順を確認する。
 
-Issue・関連コード・READMEを読み、**目的・範囲・できあがりの確かめ方**を自分の言葉で数行にまとめて人間に示す。食い違いはここで直すのが一番安い。合っていれば作り始める。
+Issue・関連コード・READMEを読み、**目的・範囲・できあがりの確かめ方**を自分の言葉で数行にまとめて人間に示す。食い違いはここで直すのが一番安い。既に明確な指示を再確認する必要はない。
 
 ## 進める・止まる
 
@@ -42,7 +42,7 @@ Issue・関連コード・READMEを読み、**目的・範囲・できあがり�
 
 ## 完成・公開する
 
-統合した変更を1本のPRにする（調査だけの依頼は、結果をIssueに書いてPRなしで終えてよい）。自分で検証してから、**統合した版**に正式レビューを1回かける（`tl lead review`）。レビュー後に1コミットでも増えたら、その版をもう一度レビューする。条件がそろえばマージし（`tl lead merge`）、担当を終える（`tl lead finish`）。→ [公開](references/publish.md)
+統合した変更を1本のPRにする（調査だけの依頼は、結果をIssueに書いてPRなしで終えてよい）。自分で検証してから、**統合した版**に正式レビューを1回かける（`tl lead review`）。レビュー後に1コミットでも増えたら、その版をもう一度レビューする。人間がマージを判断する場合はPRで止める。権限と条件がそろえばマージし（`tl lead merge`）、反映を確かめてから担当を終える（`tl lead finish`）。→ [公開](references/publish.md)
 
 ## 場面別の参照
 
@@ -56,4 +56,4 @@ tl lead board post --to <名前> --kind info|question|request --subject "<件名
 tl lead board reply --post <投稿ID> --body-file <本文>
 ```
 
-parent-session で進行中の親Issueは、parent-session のまま完了させる。
+進行中の親Issueとその子は [parent-session](../parent-session/SKILL.md) のまま完了させる。新規の研究では [research-session](../research-session/SKILL.md) の合意・評価・記録の手順も使う。

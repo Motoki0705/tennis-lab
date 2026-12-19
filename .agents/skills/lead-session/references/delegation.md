@@ -55,12 +55,12 @@ Agent tool で起動する。モデル・effort・同時に動かす数は人間
 
 ## 受け取って統合する
 
-1. 報告を読む前に、差分と検証結果を自分で見る。見るべきコマンドは `worker result` の `next` に出る（分岐元は `changes.base_commit`、場所は `worktree` と `branch`）。報告と食い違えば差分が正しい。
+1. 完了報告だけで取り込みを決めない。`git status --short` で未コミット差分・新規ファイルも点検し、必要なら担当にコミットを依頼する。既存PRを引き継ぐ場合は作成者の作業終了と以降のpush担当を確かめる。差分と検証結果を自分で見る。見るべきコマンドは `worker result` の `next` に出る（分岐元は `changes.base_commit`、場所は `worktree` と `branch`）。報告と食い違えば差分が正しい。
 2. 使う部分を自分の branch に取り込む（`git merge` / `git cherry-pick`）。足りなければ自分で直すか、`send` で続きを頼むか、別のワーカーに頼む。**作ったワーカーに差し戻す決まりはない。**
 3. 統合した状態でテストと実データの確認をやり直す。部品ごとに通っていても、合わせた状態で通るとは限らない。
 4. ワーカーのコミットは commit hook（ruff・mypy）を通っていないことがある。統合した自分のコミットで通す。
-5. 取り込み終えたワーカーの worktree は `git worktree remove <path>`、branch は `git branch -d lead/<N>/<名前>` で片付ける（cherry-pick で取り込んだときは、取り込み済みを確かめて `-D`）。ワーカーが `outputs/` に書いたものは `<メインworktree>/.worktree-outputs/<worktree名>/` に残るので、要るものを移してから消す。
+5. 取り込み済みのコミット、未コミット・未追跡・無視対象、稼働中の処理と出力の保全を確認する。検証用DBの後始末は [共通ルール](../../../../AGENTS.md#開発ルール)、作業ツリーと出力は [cleanup](../../../ops/cleanup/README.md) と [storage-tier](../../../ops/storage_tier/README.md) に従う。
 
 ## 長い処理と GPU
 
-学習・評価など GPU を使う処理は training queue に投入する（[AGENTS.md](../../../AGENTS.md#学習の実行)）。ワーカーには「投入して job ID を返す」まで任せ、完了は Monitor で待つ（待つための繰り返し実行はしない）。結果が出たら `send` で同じワーカーに続きを渡すか、自分で読む。
+[実行先別の規約](../../../../AGENTS.md#学習の実行) に従い、ワーカーから投入先・job ID・監視方法を受け取る。再開時は既存ジョブと保存先を照合し、重複投入を防ぐ。結果が出たら `worker send` で同じワーカーに続きを渡すか、自分で読む。

@@ -1,5 +1,7 @@
 # dispatcherから起動された親
 
+既存の予約と進行中の親の復帰に使う。新しい案件をこの手順で予約せず、[リードの開始手順](../../lead-session/SKILL.md#始める) を使う。
+
 末尾の `bootstrap_input` は予約JSONのファイルパス。中の `parent`、`repo`、`parent_state_dir`、`dispatcher_state_dir`、候補と根拠を読む。以下の変数はこの入力から取る。**dispatcherの `--state-dir` とparentの `--state-dir` は別の場所を指す。**
 
 ```bash

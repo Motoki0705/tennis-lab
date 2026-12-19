@@ -269,6 +269,8 @@ def gate_command(args: argparse.Namespace) -> dict[str, Any]:
 def merge_command(args: argparse.Namespace) -> dict[str, Any]:
     from lib.ops_review.merge_gate_policy import auto_merge
 
+    from .assignment import require_current_lead
+
     cwd = Path.cwd()
     gh, facts = compute(cwd, args.issue, args.pr)
     if not facts["ready"]:
@@ -287,6 +289,7 @@ def merge_command(args: argparse.Namespace) -> dict[str, Any]:
             "checks": facts["checks"],
             "next": "人間が PR をマージする（または AGENT_AUTO_MERGE=1 の権限を与えて再実行する）",
         }
+    require_current_lead(gh.repo, args.issue)
     # Facts may change while a human or another process acts: recompute
     # immediately before sending, and pin the merge to that exact HEAD.
     gh, facts = compute(cwd, args.issue, args.pr)
