@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-if __spec__ is None:
+if globals().get("__spec__") is None:  # File-path launches have no module spec.
     import sys
 
     sys.stderr.write(
@@ -333,11 +333,12 @@ def _run(store: Store, request_id: str) -> int:
         )
 
     instruction = None if request["plan_action"] else request["instruction"]
-    prompt = directory / "instruction.md" if instruction is not None else None
-    if prompt is not None:
+    prompt = None
+    if instruction is not None:
         # This is a private copy of the exact input checked by the caller.
         from lib.state_files import atomic_state_writer
 
+        prompt = directory / "instruction.md"
         with atomic_state_writer(prompt) as output:
             output.write(instruction)
     location = (
