@@ -223,6 +223,19 @@ def test_overlay_replaces_s3_results_and_keeps_s3_numbers_the_gt_left_open() -> 
     assert unknown == _s3_attempt(4, 202, 1, "in")
 
 
+@pytest.mark.parametrize(("sequence", "label"), [
+    ("net", "net_fault"), ("long", "out_long"), ("wide", "out_wide"), ("long_wide", "out_both"),
+])
+def test_sequence_fault_uses_gt_vocabulary_only_for_comparison(sequence: str, label: str) -> None:
+    attempt = _s3_attempt(1, 101, 1, "fault", source="match_sequence", fault=sequence)
+    rows, diagnostics = overlay_serve_attempts([attempt], {1: _gt_point(1, [(101, 1, "fault", label)])})
+    assert not diagnostics
+    assert rows[0]["source_kind"] == "outcome_gt" and rows[0]["fault_cause"] == label
+    assert rows[0]["evidence_json"]["s3_observation"]["fault_cause"] == sequence
+    _, conflict = overlay_serve_attempts([attempt], {1: _gt_point(1, [(101, 1, "fault", "other")])})
+    assert conflict[0]["reason"] == SERVE_GT_CONFLICT and conflict[0]["fields"] == ["fault_cause"]
+
+
 def test_overlay_flags_conflicts_and_never_overrides_manual_review() -> None:
     gt = {
         1: _gt_point(1, [(101, 2, "in", None), (102, 1, "in", None)]),

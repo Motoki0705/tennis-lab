@@ -439,6 +439,22 @@ def test_first_contact_supplies_server_and_last_contact_resolves_competing_shot_
     assert {"winner_unknown", "point_or_value_unobserved", "loss_player_unresolved"} <= _reasons(loss)
 
 
+def test_winning_last_hitter_cannot_be_charged_with_an_unreturned_loss() -> None:
+    fixture = _match()
+    fixture.mappings(fixture.tables["clips"][0])
+    point = fixture.tables["points"][0]
+    last = fixture.event(point, 41, "volley_backhand", -1)
+    fixture.attribute_to(last, "A")
+    data, cells = aggregate_statistics(fixture.tables, input_policy=BEST, generation="best")
+    assert data.points[0].winner == "A" and data.local_points[1].cause == "unreturned"
+    [loss] = [
+        cell for cell in cells if cell.record.metric_id == "point.terminal_cause_count"
+        and cell.record.subject_type == "player" and cell.record.subject_id == "A1"
+        and cell.record.filters["terminal_cause"] == "unreturned"
+    ]
+    assert loss.record.denominator == 0 and loss.unknown_by_reason == {"loss_player_unresolved": 1}
+
+
 def _loss(cells: list[Cell], cause: str) -> Cell:
     [cell] = [
         item for item in cells if item.record.metric_id == "point.terminal_cause_count"

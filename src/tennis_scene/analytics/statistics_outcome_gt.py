@@ -12,10 +12,11 @@ from dataclasses import dataclass
 from typing import Any, cast
 
 from src.tennis_scene.analytics.ingest.input_files import sha256_value
-from src.tennis_scene.analytics.metrics import TerminalCause
+from src.tennis_scene.analytics.metrics import MATCH_SEQUENCE_SOURCE, TerminalCause
 from src.tennis_scene.analytics.outcome_gt.vocabulary import (
     CONFIDENCE_RANK,
     GT_CONFIDENCES,
+    GT_FAULT_CAUSES,
     GT_SOURCE_KINDS,
     GroundTruthConfidence,
     GroundTruthSource,
@@ -250,12 +251,17 @@ def overlay_serve_attempts(
             "numbered": numbered,
             "result_basis": attempt["result_basis"],
         }
+        # Keep S3's original vocabulary in the audit, including on a real conflict.
+        observed = row
+        if row["source_kind"] == MATCH_SEQUENCE_SOURCE:
+            fault_cause = row["fault_cause"]
+            observed = {**row, "fault_cause": GT_FAULT_CAUSES.get(fault_cause, fault_cause)}
         conflicts = [
             field
             for field in _ATTEMPT_FIELDS
-            if _known(row[field])
+            if _known(observed[field])
             and _known(attempt[field])
-            and row[field] != attempt[field]
+            and observed[field] != attempt[field]
         ]
         manual = row["source_kind"] == "manual_confirmed"
         if conflicts:
