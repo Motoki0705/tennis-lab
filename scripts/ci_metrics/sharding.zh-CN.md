@@ -86,20 +86,18 @@ API通信失败或本地I/O出错时停止更新并保留原输出profile。
 用例为0并通过独立runtime shard审计。部分重试可按上述attempt规则复用固定plan下
 较早成功的shard。证据无效或缺失时保留原输出profile，验证通过后原子替换。
 
-使用测量来源run的调度profile作为比较基准，可复现本次更新。
+使用最新的有效运行更新当前两个拆分文件。运行 45955929416 的历史复现命令请参考 `f94338aaa` 版本的本文档。
 
 ```bash
 profile_work=$(mktemp -d)
-git show 8d629a35289f475e514291167435c333876afdd2:scripts/ci_metrics/cpu-file-times.json > "$profile_work/baseline.json"
-.venv/bin/python -m scripts.ci_metrics update-profile --run-id 45955929416 --attempt 1 \
-  --baseline "$profile_work/baseline.json" --output "$profile_work/cpu-file-times.json" \
+.venv/bin/python -m scripts.ci_metrics update-profile --latest-main \
+  --output "$profile_work/cpu-file-times.json" \
   --report "$profile_work/comparison.json" \
-  --split-file tests/e2e/agents_ops/test_board_messages.py \
   --split-file tests/integration/agents_ops/test_storage_tier_crash_boundaries.py \
   --split-file tests/integration/agents_ops/test_storage_tier_recovery_boundaries.py
 ```
 
-选择最新run时，将 `--run-id … --attempt …` 换成 `--latest-main`。默认比较基准是
+默认比较基准是
 checkout中的 `cpu-file-times.json`。省略拆分选项会沿用测量来源的拆分声明。检查fixture
 后，重复指定 `--split-file` 可替换列表。若某个声明的文件没有实测用例，需要显式更新列表。
 JSON报告包含来源、固定的复现命令、文件差异，以及完整的分组分配和负载。若未测文件或

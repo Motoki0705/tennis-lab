@@ -670,6 +670,36 @@ def test_unreadable_common_roster_refuses_expiry(lab: Lab) -> None:
 
 
 @pytest.mark.parametrize("split", [False, True])
+@pytest.mark.parametrize(
+    "bad",
+    [{"status": "unknown"}, {"status": None}, {"generation": True}, {"session": ""}],
+)
+def test_invalid_legacy_assignment_cannot_expire_a_worktree(
+    lab: Lab, split: bool, bad: dict[str, Any]
+) -> None:
+    import hashlib
+
+    active = lab.add()
+    (active / "unsaved").write_text("unpublished")
+    row = parent_row() | bad
+    row["tasks"] = {"2": {"worktree": str(active)}}
+    index = save_registry(lab, row)
+    if split:
+        owner = {k: row[k] for k in ("session", "status", "generation")}
+        index.write_text(json.dumps({"version": 2, "parents": {"o/r#1": owner}}))
+        folder = index.parent / "parents"
+        folder.mkdir()
+        digest = hashlib.sha256(b'"o/r#1"').hexdigest()
+        (folder / f"{digest}.json").write_text(json.dumps(row))
+    saved = index.read_bytes()
+    lab.now += LIFETIME
+    code, report = lab.cleaner().run(cleanup=True)
+    assert code == 1 and "invalid legacy assignment" in report["results"][0]["error"]
+    assert (active / "unsaved").read_text() == "unpublished"
+    assert index.read_bytes() == saved
+
+
+@pytest.mark.parametrize("split", [False, True])
 def test_legacy_assignment_protected_without_registry_write(
     lab: Lab, split: bool
 ) -> None:

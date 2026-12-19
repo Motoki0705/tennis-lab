@@ -96,20 +96,17 @@ runとHEADを固定してlane plan、最新coverage、全shardをartifact IDで�
 部分再実行では、上記のattempt規則で以前の成功shardを再利用できます。証拠の欠落や
 不整合があれば出力profileを保全し、検証後の置換は原子的に行います。
 
-計測元runが使ったprofileを比較元として、今回の更新を再現できます。
+最新の対象runで現行の分割対象2本を更新します。過去のrun 45955929416の再現手順は `f94338aaa` 時点のこの文書を参照してください。
 
 ```bash
 profile_work=$(mktemp -d)
-git show 8d629a35289f475e514291167435c333876afdd2:scripts/ci_metrics/cpu-file-times.json > "$profile_work/baseline.json"
-.venv/bin/python -m scripts.ci_metrics update-profile --run-id 45955929416 --attempt 1 \
-  --baseline "$profile_work/baseline.json" --output "$profile_work/cpu-file-times.json" \
+.venv/bin/python -m scripts.ci_metrics update-profile --latest-main \
+  --output "$profile_work/cpu-file-times.json" \
   --report "$profile_work/comparison.json" \
-  --split-file tests/e2e/agents_ops/test_board_messages.py \
   --split-file tests/integration/agents_ops/test_storage_tier_crash_boundaries.py \
   --split-file tests/integration/agents_ops/test_storage_tier_recovery_boundaries.py
 ```
 
-最新runを選ぶときは `--run-id … --attempt …` を `--latest-main` に置き換えます。
 既定の比較元はcheckoutの `cpu-file-times.json` です。分割指定を省くと計測元の分割宣言を
 引き継ぎます。fixtureを確認して一覧を入れ替える場合は `--split-file` を繰り返します。
 計測caseが0件の分割宣言は一覧の明示的な見直しが必要です。JSONレポートには出典・固定の再現

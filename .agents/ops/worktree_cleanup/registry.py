@@ -45,17 +45,29 @@ def legacy_records(root: Path) -> Iterator[tuple[str, dict[str, Any]]]:
     except FileNotFoundError:
         return
     data = read_json(index)
-    if data.get("version") not in (1, 2) or not isinstance(data.get("parents"), dict):
+    if (
+        type(data.get("version")) is not int
+        or data["version"] not in (1, 2)
+        or not isinstance(data.get("parents"), dict)
+    ):
         raise CleanupError("invalid legacy registry")
     for key, row in data["parents"].items():
-        if not isinstance(row, dict):
+        if (
+            not isinstance(row, dict)
+            or row.get("status")
+            not in ("active", "handoff_pending", "released", "ended")
+            or not isinstance(row.get("session"), str)
+            or not row["session"].strip()
+            or type(row.get("generation")) is not int
+            or row["generation"] < 1
+        ):
             raise CleanupError("invalid legacy assignment")
         if data["version"] == 2:
             digest = hashlib.sha256(
                 json.dumps(key, ensure_ascii=False).encode()
             ).hexdigest()
             record = read_json(folder / "parents" / f"{digest}.json")
-            if any(
+            if type(record.get("generation")) is not int or any(
                 field not in row or row[field] != record.get(field)
                 for field in ("session", "status", "generation")
             ):

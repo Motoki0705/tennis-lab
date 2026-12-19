@@ -132,21 +132,18 @@ system-runtime shard. A partial rerun can reuse earlier successful shard
 observations under the fixed plan and attempt rules above. Invalid or missing
 evidence leaves the output profile intact. Replacing the output is atomic.
 
-Reproduce the current update using the source run's scheduling profile as the
-comparison baseline.
+Update the two current split files using the latest eligible run. The historical command for run 45955929416 is in the version of this guide at `f94338aaa`.
 
 ```bash
 profile_work=$(mktemp -d)
-git show 8d629a35289f475e514291167435c333876afdd2:scripts/ci_metrics/cpu-file-times.json > "$profile_work/baseline.json"
-.venv/bin/python -m scripts.ci_metrics update-profile --run-id 45955929416 --attempt 1 \
-  --baseline "$profile_work/baseline.json" --output "$profile_work/cpu-file-times.json" \
+.venv/bin/python -m scripts.ci_metrics update-profile --latest-main \
+  --output "$profile_work/cpu-file-times.json" \
   --report "$profile_work/comparison.json" \
-  --split-file tests/e2e/agents_ops/test_board_messages.py \
   --split-file tests/integration/agents_ops/test_storage_tier_crash_boundaries.py \
   --split-file tests/integration/agents_ops/test_storage_tier_recovery_boundaries.py
 ```
 
-For a new run, replace `--run-id … --attempt …` with `--latest-main`. The default
+The default
 comparison baseline is the checked-out `cpu-file-times.json`. Omit the split
 options to retain the measured run's split declarations. Repeat `--split-file`
 to replace that list after reviewing the fixtures. A declaration with zero

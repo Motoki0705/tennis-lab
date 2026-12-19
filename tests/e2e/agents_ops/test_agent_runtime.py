@@ -33,6 +33,7 @@ class Harness:
             "GIT_CONFIG_GLOBAL": os.devnull,
             "GIT_CONFIG_NOSYSTEM": "1",
             "CODEX_HOME": str(root / "codex-home"),
+            "CODEX_SQLITE_HOME": str(root / "codex-db"),
             "CLAUDE_CONFIG_DIR": str(root / "claude-home"),
             "FAKE_ARGS": str(root / "args.txt"),
             "FAKE_CWD": str(root / "cwd.txt"),
@@ -960,3 +961,64 @@ def test_role_pins_and_runtime_evidence(
     assert all(
         path.stat().st_mode & 0o077 == 0 for path in (h.root / "initial").iterdir()
     )
+
+
+@pytest.mark.parametrize(
+    "location",
+    [
+        "absolute",
+        "relative",
+        "linked",
+        "state_5.sqlite",
+        "logs_2.sqlite-wal",
+        "log",
+        "history.jsonl",
+        "session_index.jsonl",
+    ],
+)
+def test_codex_state_cannot_be_redirected_into_git(h: Harness, location: str) -> None:
+    target = h.work / "knowledge/runs/E001"
+    if location == "absolute":
+        h.env["CODEX_SQLITE_HOME"] = str(target)
+    elif location == "relative":
+        h.env["CODEX_SQLITE_HOME"] = "  knowledge/runs/E001  "
+    else:
+        home = Path(h.env["CODEX_HOME"])
+        database = Path(h.env["CODEX_SQLITE_HOME"])
+        if location == "linked":
+            link = database
+        elif ".sqlite" in location:
+            link = database / location
+        else:
+            link = home / location
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.symlink_to(target)
+    result = h.run()
+    assert result.returncode == 2 and "Git" in result.stderr
+    assert not target.exists() and not (h.root / "initial").exists()
+    assert not (h.root / "args.txt").exists()
+
+
+@pytest.mark.parametrize("override", [False, True])
+def test_codex_storage_pins_match_validated_paths(h: Harness, override: bool) -> None:
+    home = Path(h.env["CODEX_HOME"])
+    if override:
+        h.env["CODEX_SQLITE_HOME"] = "../state db"
+    else:
+        del h.env["CODEX_SQLITE_HOME"]
+    expected = str(h.root / "state db" if override else home)
+    logs = {
+        "CODEX_ROLLOUT_TRACE_ROOT": "trace",
+        "CODEX_PLUGIN_METRICS_OUTPUT": "metrics.json",
+        "CODEX_TUI_SESSION_LOG_PATH": "session.log",
+    }
+    h.env.update(logs)
+    result = h.run()
+    assert result.returncode == 0, result.stderr
+    env = json.loads((h.root / "env.json").read_text())
+    assert env["CODEX_SQLITE_HOME"] == expected and logs.keys().isdisjoint(env)
+    invocation = json.loads((h.root / "initial/invocation.json").read_text())
+    assert logs.keys() <= set(invocation["removed_environment_keys"])
+    args = h.args()
+    assert "sqlite_home=" + json.dumps(expected) in args
+    assert "log_dir=" + json.dumps(str(home / "log")) in args

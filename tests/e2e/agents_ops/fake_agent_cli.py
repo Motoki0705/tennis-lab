@@ -32,6 +32,10 @@ def main() -> None:
     if os.environ.get("FAKE_ENV"):
         keys = {
             "CLAUDE_CONFIG_DIR",
+            "CODEX_SQLITE_HOME",
+            "CODEX_ROLLOUT_TRACE_ROOT",
+            "CODEX_PLUGIN_METRICS_OUTPUT",
+            "CODEX_TUI_SESSION_LOG_PATH",
             "CLAUDE_CODE_SESSION_ID",
             "CLAUDECODE",
             "CODEX_SESSION_ID",

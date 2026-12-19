@@ -48,13 +48,18 @@ from lib.d_capacity import REFUSED, CapacityError, require_capacity  # noqa: E40
 from lib.git_environment import git_environment
 
 VERSION = 1
-IDENTITY_ENV = {
+EXCLUDED_ENV = {
     "CLAUDE_CODE_SESSION_ID",
     "CLAUDE_CODE_PARENT_SESSION_ID",
     "CLAUDE_CODE_AGENT_ID",
     "CLAUDECODE",
     "CODEX_SESSION_ID",
     "CODEX_THREAD_ID",
+    "CODEX_ROLLOUT_TRACE_ROOT",
+    "CODEX_PLUGIN_METRICS_OUTPUT",
+    "CODEX_TUI_SESSION_LOG_PATH",
+    "DECISION_LOG_CAPTURE",
+    "DECISION_LOG_RETRIEVAL",
 }
 
 
@@ -150,7 +155,17 @@ def git_marker(directory: Path) -> bool:
 def private_runtime_home(cwd: Path, agent: str) -> tuple[str, Path]:
     """The CLI picks transcript names, so ignoring a single path is insufficient."""
     variable, default, directories = {
-        "codex": ("CODEX_HOME", ".codex", ("sessions", "archived_sessions")),
+        "codex": (
+            "CODEX_HOME",
+            ".codex",
+            (
+                "sessions",
+                "archived_sessions",
+                "history.jsonl",
+                "session_index.jsonl",
+                "log",
+            ),
+        ),
         "claude": ("CLAUDE_CONFIG_DIR", ".claude", ("projects",)),
     }[agent]
     configured = os.environ.get(variable, str(Path.home() / default))
@@ -188,6 +203,26 @@ def private_runtime_home(cwd: Path, agent: str) -> tuple[str, Path]:
     except RuntimeError as exc:
         raise ValueError(f"cannot resolve {variable} conversation directories") from exc
     return variable, home
+
+
+def private_sqlite_home(cwd: Path, home: Path) -> Path:
+    """Check the database directory and redirects of versioned DBs and sidecars."""
+    configured = os.environ.get("CODEX_SQLITE_HOME", "").strip()
+    try:
+        directory = (cwd / configured).resolve() if configured else home
+        if any(git_marker(root) for root in (directory, *directory.parents)):
+            raise ValueError("Keep CODEX_SQLITE_HOME outside Git checkouts")
+        if directory.is_dir():
+            for path in directory.iterdir():
+                if ".sqlite" in path.name and path.is_symlink():
+                    target = path.resolve()
+                    if any(git_marker(root) for root in (target, *target.parents)):
+                        raise ValueError(
+                            "Keep CODEX_SQLITE_HOME database links outside Git"
+                        )
+    except RuntimeError as exc:
+        raise ValueError("cannot resolve CODEX_SQLITE_HOME") from exc
+    return directory
 
 
 def require_private_output(path: Path, *, files: tuple[str, ...] = ()) -> None:
@@ -406,6 +441,9 @@ def _run(args: argparse.Namespace, signals: ExitStack) -> dict[str, Any]:
     )
     prompt.decode("utf-8")
     home_variable, home = private_runtime_home(cwd, agent)
+    if agent == "codex":
+        settings["sqlite_home"] = str(private_sqlite_home(cwd, home))
+        settings["log_dir"] = str(home / "log")
     branch = branch_at(cwd)
     if args.profile == RESEARCH_KNOWLEDGE_PROFILE and (branch is not None or read_dirs):
         raise ValueError(
@@ -498,11 +536,12 @@ def _run(args: argparse.Namespace, signals: ExitStack) -> dict[str, Any]:
         env = {
             k: v
             for k, v in checkout_environment(os.environ).items()
-            if k
-            not in IDENTITY_ENV | {"DECISION_LOG_CAPTURE", "DECISION_LOG_RETRIEVAL"}
+            if k not in EXCLUDED_ENV
         }
         removed_environment_keys = sorted(os.environ.keys() - env.keys())
         env[home_variable] = str(home)
+        if agent == "codex":
+            env["CODEX_SQLITE_HOME"] = settings["sqlite_home"]
         env.update(
             AGENT_RUNTIME_RUN_DIR=str(run_dir),
             AGENT_RUNTIME_TASK_ID=contract["task_id"],

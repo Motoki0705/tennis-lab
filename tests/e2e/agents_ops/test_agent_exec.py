@@ -35,6 +35,7 @@ def _run(tmp_path: Path, *args: str) -> subprocess.CompletedProcess[str]:
         "FAKE_ARGS": str(tmp_path / "args.txt"),
         "FAKE_CWD": str(tmp_path / "cwd.txt"),
         "CODEX_HOME": str(tmp_path / "codex-home"),
+        "CODEX_SQLITE_HOME": str(tmp_path / "codex-db"),
         "CLAUDE_CONFIG_DIR": str(tmp_path / "claude-home"),
     }
     return subprocess.run(
@@ -320,6 +321,7 @@ def test_relative_paths_resolve_against_caller_cwd(tmp_path: Path) -> None:
         "FAKE_ARGS": str(tmp_path / "args.txt"),
         "FAKE_CWD": str(tmp_path / "cwd.txt"),
         "CODEX_HOME": str(tmp_path / "codex-home"),
+        "CODEX_SQLITE_HOME": str(tmp_path / "codex-db"),
         "CLAUDE_CONFIG_DIR": str(tmp_path / "claude-home"),
     }
 

@@ -132,6 +132,9 @@ def command(
         "-c",
         "service_tier=" + json.dumps(selected["service_tier"]),
     ]
+    # A config-file sqlite_home takes precedence over CODEX_SQLITE_HOME.
+    for name in ("sqlite_home", "log_dir"):
+        cmd += ["-c", name + "=" + json.dumps(settings[name], ensure_ascii=False)]
     if json_schema is not None:
         cmd += ["--output-schema", str(json_schema)]
     if isolated_read:
