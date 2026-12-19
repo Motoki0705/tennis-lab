@@ -159,8 +159,12 @@ def private_runtime_home(cwd: Path, agent: str) -> tuple[str, Path]:
             "CODEX_HOME",
             ".codex",
             (
+                "config.toml",
+                "auth.json",
                 "sessions",
                 "archived_sessions",
+                "shell_snapshots",
+                "memories",
                 "history.jsonl",
                 "session_index.jsonl",
                 "log",
@@ -175,8 +179,8 @@ def private_runtime_home(cwd: Path, agent: str) -> tuple[str, Path]:
         home = (cwd / configured).resolve()
         if any(git_marker(root) for root in (home, *home.parents)):
             raise ValueError(f"Keep {variable} outside Git checkouts")
-        # Inspect only the conversation trees, including redirected
-        # directories. No transcript contents or other home data are needed.
+        # Inspect only private CLI destinations, not unrelated checkouts
+        # such as skills or worktrees under CODEX_HOME.
         pending = [home / name for name in directories]
         seen: set[Path] = set()
         while pending:
@@ -210,10 +214,19 @@ def private_sqlite_home(cwd: Path, home: Path) -> Path:
     configured = os.environ.get("CODEX_SQLITE_HOME", "").strip()
     try:
         directory = (cwd / configured).resolve() if configured else home
-        if any(git_marker(root) for root in (directory, *directory.parents)):
-            raise ValueError("Keep CODEX_SQLITE_HOME outside Git checkouts")
-        if directory.is_dir():
-            for path in directory.iterdir():
+        # Check both layouts, including databases left under CODEX_HOME
+        # when CODEX_SQLITE_HOME points elsewhere.
+        for base in {
+            home,
+            directory,
+            (home / "sqlite").resolve(),
+            (directory / "sqlite").resolve(),
+        }:
+            if any(git_marker(root) for root in (base, *base.parents)):
+                raise ValueError("Keep CODEX_SQLITE_HOME outside Git checkouts")
+            if not base.is_dir():
+                continue
+            for path in base.iterdir():
                 if ".sqlite" in path.name and path.is_symlink():
                     target = path.resolve()
                     if any(git_marker(root) for root in (target, *target.parents)):

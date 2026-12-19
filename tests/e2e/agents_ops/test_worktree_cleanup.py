@@ -672,17 +672,36 @@ def test_unreadable_common_roster_refuses_expiry(lab: Lab) -> None:
 @pytest.mark.parametrize("split", [False, True])
 @pytest.mark.parametrize(
     "bad",
-    [{"status": "unknown"}, {"status": None}, {"generation": True}, {"session": ""}],
+    [
+        {"status": "unknown"},
+        {"status": None},
+        {"generation": True},
+        {"session": ""},
+        "tasks",
+        "reviews",
+        {"tasks": {"2": None}},
+        {"reviews": {}},
+        {"tasks": {"2": {"delegated": True}}},
+        {
+            "status": "handoff_pending",
+            "tasks": {"2": {"delegated": True, "worktree": None}},
+        },
+        {"tasks": {"2": {"worktree": "/other", "helpers": {"a": {"delegated": True}}}}},
+        {"tasks": {"2": {"worktree": "/other", "helpers": {"a": {"worktree": None}}}}},
+    ],
 )
 def test_invalid_legacy_assignment_cannot_expire_a_worktree(
-    lab: Lab, split: bool, bad: dict[str, Any]
+    lab: Lab, split: bool, bad: dict[str, Any] | str
 ) -> None:
     import hashlib
 
     active = lab.add()
     (active / "unsaved").write_text("unpublished")
-    row = parent_row() | bad
-    row["tasks"] = {"2": {"worktree": str(active)}}
+    row = parent_row()
+    if isinstance(bad, str):
+        del row[bad]
+    else:
+        row.update(bad)
     index = save_registry(lab, row)
     if split:
         owner = {k: row[k] for k in ("session", "status", "generation")}
@@ -694,7 +713,7 @@ def test_invalid_legacy_assignment_cannot_expire_a_worktree(
     saved = index.read_bytes()
     lab.now += LIFETIME
     code, report = lab.cleaner().run(cleanup=True)
-    assert code == 1 and "invalid legacy assignment" in report["results"][0]["error"]
+    assert code == 1 and "invalid legacy" in report["results"][0]["error"]
     assert (active / "unsaved").read_text() == "unpublished"
     assert index.read_bytes() == saved
 

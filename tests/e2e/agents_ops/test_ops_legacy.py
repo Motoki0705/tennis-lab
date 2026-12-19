@@ -58,6 +58,28 @@ def test_python_command_lines_name_what_they_run(
     assert legacy.python_main(argv) == main
 
 
+def test_retired_packages_are_detected_only_outside_tl(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runtime = tmp_path / "runtime"
+    old = tmp_path / "old/.agents/ops"
+    frozen = runtime / "generations/000001-0123456789ab/.agents/ops"
+    argv = ["python", "-m", "parent.local_jobs"]
+    found = [
+        legacy.Process(1, argv, tmp_path, {"PYTHONPATH": str(old)}, "python"),
+        legacy.Process(2, ["python", "-m", "dispatcher.worker"], old, {}, "python"),
+        legacy.Process(3, argv, old, {"TL_RUNTIME_ROOT": str(tmp_path)}, "python"),
+        legacy.Process(4, argv, frozen, {}, "python"),
+        legacy.Process(5, argv, tmp_path, {}, "python"),
+        legacy.Process(6, ["python", "-m", "parental"], old, {}, "python"),
+    ]
+    monkeypatch.setattr(legacy, "processes", lambda: (found, []))
+    monkeypatch.setattr(legacy.os, "getpid", lambda: 99)
+    report = legacy.report(runtime, ["lib.local_jobs"])
+    assert report["outcome"] == "legacy_found"
+    assert [row["pid"] for row in report["processes"]] == [1, 2]
+
+
 def _execed(pid: int, command: list[str], name: str | None) -> bool:
     if name is not None:
         return Path(f"/proc/{pid}/comm").read_text().strip() == name

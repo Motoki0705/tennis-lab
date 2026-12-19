@@ -10,7 +10,7 @@
 |---|---|
 | `research_knowledge` | [文献調査](../../skills/research-session/references/external-knowledge.md)。Git管理外の入力に限定し、Claudeのファイル読み取りだけを許可 |
 | `corpus_curation` | コーパス審査。Codexの読み取りを指定パケットと実行に必要なファイルに絞り、ネットワークを無効化 |
-| `event_vlm` | [動画評価](../../../src/tasks/event_vlm/web_events/README.md)。Codexを読み取り専用で起動し、`--read-dir` で証拠を渡す |
+| `event_vlm` | [動画評価](../../../src/tasks/event_vlm/web_events/README.md)。Codexを読み取り専用で起動する。`--read-dir` はパスの検査と記録に使い、CLI の読み取り範囲は変更しない。証拠のパスはプロンプトにも記載する |
 
 `--cwd DIR --prompt-file FILE --run-dir DIR` を指定する。標準入力は `--prompt-file -`。`--json-schema FILE` を指定したら保存したスキーマと出力を照合する。起動前にDドライブ容量を検査する。容量不足は終了75で記録する。
 
@@ -18,7 +18,7 @@
 
 `CODEX_HOME`（既定 `~/.codex`）と `CLAUDE_CONFIG_DIR`（既定 `~/.claude`）は Git 作業ツリーの外に置く。相対指定は `--cwd` を基準に絶対パスへ解決し、実行記録の `runtime_home` と子プロセスの設定を一致させる。起動前に Codex の `sessions`・`archived_sessions` と Claude の `projects` について、リンク先を含め Git 作業ツリーへの保存を防ぐ。単発の文献調査では Claude の `--no-session-persistence` で会話の保存も無効にする。
 
-Codex の SQLite 保存先は `CODEX_SQLITE_HOME`（既定 `CODEX_HOME`）、ログは `CODEX_HOME/log` に固定する。SQLite ファイルと付随ファイル、ログ、履歴、会話索引もリンク先を含めて Git 作業ツリーの外に置く。設定ファイルに別の保存先があっても、起動時に検査した場所を使う。追加のトレース・プラグイン計測・端末ログの出力先は子プロセスに引き継がない。
+Codex の SQLite 保存先は `CODEX_SQLITE_HOME`（既定 `CODEX_HOME`）、ログは `CODEX_HOME/log` に固定する。SQLite ファイルと付随ファイル（両方の保存先の直下と `sqlite/`）、ログ、履歴、会話索引、`shell_snapshots`、`memories`、`config.toml`、`auth.json` もリンク先を含めて Git 作業ツリーの外に置く。設定ファイルに別の保存先があっても、起動時に検査した場所を使う。追加のトレース・プラグイン計測・端末ログの出力先は子プロセスに引き継がない。
 
 実行先の `result.json` に選択値と観測できた実効値、使用量、終了理由、プロセスの回収状態を保存する。未観測の値は理由付きで区別し、観測できたモデルや推論強度が設定と異なれば失敗する。成功時の回答は `final.md`。`events.jsonl` と `stderr.log` は非公開の調査用。状態確認は `tl research-run status --run-dir DIR`、停止は `tl research-run stop --run-dir DIR`。監視プロセスを失った場合は子孫の終了証拠がそろうまで回収済みにしない。
 

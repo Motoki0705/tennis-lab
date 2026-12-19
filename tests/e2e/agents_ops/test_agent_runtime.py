@@ -969,8 +969,17 @@ def test_role_pins_and_runtime_evidence(
         "absolute",
         "relative",
         "linked",
+        "config.toml",
+        "auth.json",
+        "shell_snapshots",
+        "memories/rollout_summaries",
+        "sqlite",
+        "sqlite/thread_history_1.sqlite",
         "state_5.sqlite",
-        "logs_2.sqlite-wal",
+        "db/state_5.sqlite",
+        "db/logs_2.sqlite-wal",
+        "db/sqlite",
+        "db/sqlite/logs_2.sqlite-shm",
         "log",
         "history.jsonl",
         "session_index.jsonl",
@@ -987,8 +996,8 @@ def test_codex_state_cannot_be_redirected_into_git(h: Harness, location: str) ->
         database = Path(h.env["CODEX_SQLITE_HOME"])
         if location == "linked":
             link = database
-        elif ".sqlite" in location:
-            link = database / location
+        elif location.startswith("db/"):
+            link = database / location.removeprefix("db/")
         else:
             link = home / location
         link.parent.mkdir(parents=True, exist_ok=True)

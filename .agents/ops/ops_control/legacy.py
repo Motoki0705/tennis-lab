@@ -11,6 +11,18 @@ from typing import Any
 
 OPS = ".agents/ops"
 PATH_LAUNCHED = (f"{OPS}/lib/d_capacity.py",)
+# Keep detecting processes from old checkouts after removing their tl entries.
+_RETIRED_PACKAGES = {
+    "board",
+    "dispatcher",
+    "herdr_labels",
+    "issues",
+    "lead",
+    "parent",
+    "project_progress",
+    "review",
+    "worker_status",
+}
 # Interpreter options whose value follows (python --help).
 VALUED = {"-W", "-X", "--check-hash-based-pycs"}
 _PYTHON = re.compile(r"python(?:[23](?:\.[0-9]+)*)?")
@@ -102,6 +114,7 @@ def _old_file(path: Path, generations: Path) -> bool:
 def legacy_processes(
     found: Iterable[Process], generations: Path, packages: set[str]
 ) -> list[dict[str, Any]]:
+    packages = packages | _RETIRED_PACKAGES
     rows = []
     for process in found:
         if not Path(process.executable).name.startswith("python"):

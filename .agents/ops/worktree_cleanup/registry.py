@@ -46,7 +46,8 @@ def legacy_records(root: Path) -> Iterator[tuple[str, dict[str, Any]]]:
         return
     data = read_json(index)
     if (
-        type(data.get("version")) is not int
+        data.keys() != {"version", "parents"}
+        or type(data["version"]) is not int
         or data["version"] not in (1, 2)
         or not isinstance(data.get("parents"), dict)
     ):
@@ -63,6 +64,8 @@ def legacy_records(root: Path) -> Iterator[tuple[str, dict[str, Any]]]:
         ):
             raise CleanupError("invalid legacy assignment")
         if data["version"] == 2:
+            if row.keys() != {"session", "status", "generation"}:
+                raise CleanupError("invalid legacy assignment index")
             digest = hashlib.sha256(
                 json.dumps(key, ensure_ascii=False).encode()
             ).hexdigest()
@@ -73,6 +76,16 @@ def legacy_records(root: Path) -> Iterator[tuple[str, dict[str, Any]]]:
             ):
                 raise CleanupError("legacy assignment changed during expiry")
             row = record
+        # Both inline and split records require tasks and reviews, even when empty.
+        if (
+            not isinstance(row.get("tasks"), dict)
+            or not all(isinstance(task, dict) for task in row["tasks"].values())
+            or not isinstance(row.get("reviews"), list)
+            or row.get("owner_mode", "manual") not in ("manual", "autonomous")
+            or row.get("assignment_origin", "register")
+            not in ("register", "handoff", "dispatcher")
+        ):
+            raise CleanupError("invalid legacy assignment record")
         yield key, row
 
 
@@ -84,20 +97,23 @@ def old_worker_uses(root: Path, key: str, path: Path, row: dict[str, Any]) -> bo
             raise CleanupError("invalid legacy worker checkout")
         return Path(worktree).is_relative_to(path)
 
-    tasks = row.get("tasks", {})
-    if not isinstance(tasks, dict):
-        raise CleanupError("invalid legacy tasks")
-    for task in tasks.values():
-        if not isinstance(task, dict):
-            raise CleanupError("invalid legacy task")
+    for task in row["tasks"].values():
         # The primary and each named helper own independent checkouts.
         helpers = task.get("helpers", {})
         if not isinstance(helpers, dict):
             raise CleanupError("invalid legacy helpers")
+        # Undelegated children can contain just planning metadata. Helpers
+        # are reserved only after the primary worker has its own checkout.
+        if (
+            not helpers
+            and not task.get("delegated")
+            and not task.keys() & {"worktree", "delegation_id", "worker_runs"}
+        ):
+            continue
         for worker in (task, *helpers.values()):
             if not isinstance(worker, dict):
                 raise CleanupError("invalid legacy helper")
-            if worker.get("worktree") is not None and uses(worker["worktree"]):
+            if uses(worker.get("worktree")):
                 return True
 
     repo, _, issue = key.partition("#")
