@@ -6,7 +6,8 @@ if __spec__ is None:
     import sys
 
     sys.stderr.write(
-        '{"error":"runtime_launch_refused","code":"runtime_launcher_required"}\n'
+        '{"error": "runtime_launch_refused", "code": "runtime_launcher_required", '
+        '"detail": "started by file path; start with tl <entry>"}\n'
     )
     raise SystemExit(78)
 

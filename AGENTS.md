@@ -51,7 +51,7 @@
 - **ドキュメントを二重管理しない**: 同じ事柄を2か所に書かない。置き場所は [.agents/README.md](.agents/README.md#ファイル地図情報の住み分け) で決める。
 - **ワーカーと正式レビューの起動**: [共通ランナー](.agents/ops/lib/agent_exec.sh) と [agents.conf](.agents/ops/lib/agents.conf) を使う。リードは `tl lead worker` と `tl lead review` を使い、[委任手順](.agents/skills/lead-session/references/delegation.md) に沿ってClaude Codeの組込みサブエージェントも使える。進行中の親は [従来の委任手順](.agents/skills/parent-session/SKILL.md#分割と委任) を維持する。リード以外の組込みサブエージェントとCodex CLIの直接起動は、ユーザーが明示した場合だけ使う。
   [research-sessionの外部知識ワーカー](.agents/skills/research-session/references/external-knowledge.md) に限り、共通ランナーでClaude Opusを読み取り専用で起動する。
-- **Issueの担当**: 新規の実装・調査・検証は研究を含め [lead-session](.agents/skills/lead-session/SKILL.md) で担当する（`tl lead start`）。説明・要約・起票だけなら登録しない。すでに [parent-session](.agents/skills/parent-session/SKILL.md) で進行中の親とその子、引継ぎ、受理済みの自律親は、元の手順で完了させる。新しい委任のために子Issueや個別PRを作らない。
+- **Issueの担当**: 新規の実装・調査・検証は研究を含め [lead-session](.agents/skills/lead-session/SKILL.md) で担当する（`tl lead start`）。説明・要約・起票だけなら登録しない。リードは委任のために子Issueや個別PRを作らない。すでに [parent-session](.agents/skills/parent-session/SKILL.md) で進行中の親とその子、引継ぎ、受理済みの自律親は、元の手順で完了させる。
 - **担当中のセッション同士の連絡**: 名前での連絡と受信への応答は [掲示板](.agents/skills/parent-session/references/board.md) に従う（リードは `tl lead board`、親は `tl parent board`）。
 - **READMEから探索する**: 大きなディレクトリには実装を簡潔にまとめたREADMEがある。まずそれを読む。
 - **リファクタリングを優先する**: 単純な追加を続けるとコードが肥大化する。有効なリファクタリング案があれば、機能実装より先に自律的に行ってよい。
