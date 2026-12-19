@@ -881,8 +881,18 @@ def test_unsafe_candidate_is_never_exported_even_on_failure(
     assert env.state()["issue"]["body"] == env.original
 
 
-def comment(body: str, *, login: str = "o") -> dict[str, Any]:
-    return {"id": 99, "user": {"login": login}, "body": body}
+def comment(body: str, *, login: str = "o", cid: int = 99) -> dict[str, Any]:
+    return {"id": cid, "user": {"login": login}, "body": body}
+
+
+def evidence_issue(state: dict[str, Any]) -> dict[str, Any]:
+    return {
+        **state["issue"],
+        "id": 99,
+        "number": 9,
+        "labels": [{"name": "parent-evidence"}],
+        "body": '<!-- parent-evidence:v1 {"parent": 1, "repo": "o/r"} -->',
+    }
 
 
 def legacy_marker(event: dict[str, Any]) -> str:
@@ -893,9 +903,9 @@ def legacy_marker(event: dict[str, Any]) -> str:
     )
 
 
-def agreement(**changes: Any) -> str:
+def agreement(text: str = "合意した内容", **changes: Any) -> str:
     value = {
-        key: "合意した内容"
+        key: text
         for key in ("purpose", "scope", "behavior", "acceptance", "human_confirmation")
     }
     return str(
@@ -979,15 +989,7 @@ def test_existing_execution_records_skip_without_agent_calls_or_body_writes(
     if medium == "legacy_parent_comment":
         state["comments"] = [comment(record)]
     else:
-        state["evidence_issues"] = [
-            {
-                **state["issue"],
-                "id": 99,
-                "number": 9,
-                "labels": [{"name": "parent-evidence"}],
-                "body": '<!-- parent-evidence:v1 {"parent": 1, "repo": "o/r"} -->',
-            }
-        ]
+        state["evidence_issues"] = [evidence_issue(state)]
         state["evidence_comments"] = [comment(record)]
     env.save(state)
     assert env.run("supplement") == 0 and env.bundle()["status"] == "skipped"
@@ -1018,6 +1020,101 @@ def test_marker_quotes_other_publishers_and_hold_are_not_execution_evidence(
     assert len(env.calls("agy")) == 2
 
 
+@pytest.mark.parametrize(
+    "corruption",
+    [
+        "conflict",
+        "cross-medium",
+        "unmarked",
+        "publisher",
+        "missing-marker",
+        "duplicate-marker",
+        "duplicate-binding",
+    ],
+)
+def test_ambiguous_archived_history_never_starts_or_skips(
+    supplement_env: SupplementEnv,
+    corruption: str,
+) -> None:
+    env = supplement_env
+    state = env.state()
+    evidence = evidence_issue(state)
+    state["evidence_issues"] = [evidence]
+    if corruption == "conflict":
+        state["comments"] = [
+            comment(agreement()),
+            comment(agreement("別の合意"), cid=100),
+        ]
+    elif corruption == "cross-medium":
+        state["comments"] = [comment(agreement())]
+        state["evidence_comments"] = [comment(agreement(), cid=100)]
+    elif corruption == "unmarked":
+        state["evidence_comments"] = [comment("本文だけ残っている")]
+    elif corruption == "publisher":
+        state["evidence_comments"] = [comment(agreement(), login="someone-else")]
+    elif corruption == "missing-marker":
+        evidence["body"] = ""
+    elif corruption == "duplicate-marker":
+        evidence["body"] += "\n" + evidence["body"]
+    else:
+        state["evidence_issues"].append({**evidence, "id": 100, "number": 10})
+    env.save(state)
+    assert env.run("prepare") == 1
+    assert not env.calls("agy") and not env.mutations()
+    assert env.run("fail") == 0
+    assert labels(env) == {"issue:parent", "enhancement", "supplement:failed"}
+    assert env.state()["issue"]["body"] == env.original
+    assert "invalid_execution_record" in (env.root / "summary.md").read_text()
+
+
+def test_archived_retries_and_distinct_revisions_remain_valid() -> None:
+    rows = [
+        comment(agreement()),
+        comment(agreement(), cid=100),
+        comment(agreement("別の合意", revision=2), cid=101),
+    ]
+    assert github.has_execution_record(rows, "o", "o/r", 1)
+
+
+def test_archived_classifications_and_revocations_are_not_execution_authority() -> None:
+    classification = {
+        "parent": 1,
+        "event": "agreement_comments",
+        "agreement_sha256": "a" * 64,
+        "revision": 1,
+        "classification_revision": 2,
+        "comment_inputs": [],
+        "ignored_comments": [{"id": 5, "sha256": "b" * 64, "reason": "対象外"}],
+    }
+    revoked = {
+        "parent": 1,
+        "event": "basis_revoked",
+        "generation": 1,
+        "revision": 3,
+        "reason": "再確認",
+    }
+    assert not github.has_execution_record(
+        [
+            comment(legacy_marker(classification)),
+            comment(legacy_marker(revoked), cid=100),
+        ],
+        "o",
+        "o/r",
+        1,
+    )
+    for damaged in (
+        {**classification, "classification_revision": 0},
+        {**classification, "agreement_sha256": "bad"},
+        {**classification, "ignored_comments": [{"id": 5}]},
+        {**revoked, "generation": False},
+        {**revoked, "reason": " "},
+    ):
+        with pytest.raises(github.HistoryValidationError):
+            github.has_execution_record(
+                [comment(legacy_marker(damaged))], "o", "o/r", 1
+            )
+
+
 def test_archived_note_is_not_authority_but_its_integrity_still_matters() -> None:
     text = "対応の記録"
     note = (
@@ -1035,7 +1132,7 @@ def test_archived_note_is_not_authority_but_its_integrity_still_matters() -> Non
     assert not github.has_execution_record([comment(note)], "o", "o/r", 1)
     with pytest.raises(github.HistoryValidationError):
         github.has_execution_record(
-            [comment(agreement()), comment(note + "追記")], "o", "o/r", 1
+            [comment(agreement()), comment(note + "追記", cid=100)], "o", "o/r", 1
         )
 
 
@@ -1045,7 +1142,11 @@ def test_archived_note_is_not_authority_but_its_integrity_still_matters() -> Non
         judgement() + "\n後から加えた指示",
         legacy_marker({"parent": 1, "event": "agreed"}),
         agreement(event="proposal_agreed", agreement_sha256="0" * 64),
+        legacy_marker(
+            {"parent": 1, "event": "agreement_comments", "comment_inputs": []}
+        ),
         legacy_marker({"parent": 1, "event": "execution_basis"}),
+        legacy_marker({"parent": 1, "event": "basis_revoked"}),
         execution_basis(basis_sha256="1" * 64),
         execution_basis().replace('"context": {}', '"context": {"edited": true}'),
         legacy_marker({"parent": 1, "event": "note", "generation": 1}),
@@ -1054,7 +1155,9 @@ def test_archived_note_is_not_authority_but_its_integrity_still_matters() -> Non
         "judgement",
         "agreement",
         "agreement-digest",
+        "classification",
         "basis",
+        "revocation",
         "basis-digest",
         "inputs",
         "note",

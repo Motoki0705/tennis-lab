@@ -14,7 +14,7 @@
 
 `--cwd DIR --prompt-file FILE --run-dir DIR` を指定する。標準入力は `--prompt-file -`。`--json-schema FILE` を指定したら保存したスキーマと出力を照合する。起動前にDドライブ容量を検査する。容量不足は終了75で記録する。
 
-依頼文や会話記録をGitに取り込まないよう、実行先はチェックアウトの外に置く。チェックアウト内では `outputs/` や `data/tennis_domain_corpus/` など、ディレクトリごとGitの無視対象で追跡ファイルがない場所を使う。`--log-dir` 配下に自動作成する実行先と、`--out` の回答ファイルにも起動前に同じ検査を行う。
+依頼文や会話記録をGitに取り込まないよう、実行先はチェックアウトの外に置く。チェックアウト内では `outputs/` や `data/tennis_domain_corpus/` など、ディレクトリごとGitの無視対象で追跡ファイルがない場所を使う。`--log-dir` 配下の自動作成先も含め、起動前にディレクトリと個々の出力先をGitに照会する。依頼文・生ログ・回答・指定したスキーマ・実行記録とその一時ファイル・`--out` の回答コピーのどれか一つでも収集対象なら、書き込み前に拒否する。例えば `run/*` と `!run/final.md` を併用すると回答が収集対象になる。
 
 実行先の `result.json` に選択値と観測できた実効値、使用量、終了理由、プロセスの回収状態を保存する。未観測の値は理由付きで区別し、観測できたモデルや推論強度が設定と異なれば失敗する。成功時の回答は `final.md`。`events.jsonl` と `stderr.log` は非公開の調査用。状態確認は `tl research-run status --run-dir DIR`、停止は `tl research-run stop --run-dir DIR`。監視プロセスを失った場合は子孫の終了証拠がそろうまで回収済みにしない。
 
@@ -37,7 +37,7 @@ tl local-jobs start --name focused-tests --cwd "$PWD" -- .agents/ops/pytest_lock
 tl local-jobs status <job_id>
 ```
 
-標準の保存場所は `$XDG_STATE_HOME/tennis-lab-agents/parent-sessions/local-jobs`（既定の基点は `~/.local/state`）。独自の保存場所を使う場合は `TL_LOCAL_JOBS_DIR` に以前と同じ絶対パスを指定する。終了後は `state` と `exit_code`、`log_path` を照合する。
+標準の保存場所は `$XDG_STATE_HOME/tennis-lab-agents/parent-sessions/local-jobs`（既定の基点は `~/.local/state`）。環境変数の記録やログを保護するため、新規ジョブの保存場所はGit作業ツリー外に置く。独自の保存場所を使う場合は `TL_LOCAL_JOBS_DIR` に以前と同じ絶対パスを指定する。終了後は `state` と `exit_code`、`log_path` を照合する。
 
 ## 運用入口の起動
 

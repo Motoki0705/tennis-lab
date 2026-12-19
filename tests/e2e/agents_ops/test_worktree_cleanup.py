@@ -496,7 +496,11 @@ def fake_run(
                 "schema_version": 1,
                 "run_id": "fake",
                 "result": "running",
-                "contract": {"cwd": str(path), "task_id": "a" * 32},
+                "contract": {
+                    "cwd": str(path),
+                    "task_id": "a" * 32,
+                    "settings": {"profile": "event_vlm", "agent": "codex"},
+                },
                 "cleanup_complete": False,
             }
         )
@@ -707,18 +711,30 @@ def test_corrupt_canonical_runner_is_classified_by_independent_contract(
 
 @pytest.mark.parametrize("status", ["active", "handoff_pending"])
 def test_legacy_task_keeps_only_its_worker_checkout(lab: Lab, status: str) -> None:
-    worker, other = lab.add("worker"), lab.add("worker-other")
-    (worker / "tracked").write_text("uncommitted")
+    primary, alpha, beta = lab.add("worker"), lab.add("alpha"), lab.add("beta")
+    other = lab.add("worker-other")
+    for worker in (primary, alpha, beta):
+        (worker / "tracked").write_text("uncommitted")
     row = parent_row()
     row["status"] = status
-    row["tasks"] = {"2": {}, "3": {"delegated": True, "worktree": str(worker)}}
+    row["tasks"]["2"] = {}
+    row["tasks"]["3"] = {
+        "delegated": True,
+        "worktree": str(primary),
+        "helpers": {
+            "alpha": {"worktree": str(alpha)},
+            "beta": {"worktree": str(beta)},
+        },
+    }
     index = save_registry(lab, row)
     before = index.read_bytes()
     lab.now += LIFETIME
     code, report = lab.cleaner().run(cleanup=True)
     results = {r["path"]: r for r in report["results"]}
-    assert code == 1 and "worker checkout" in results[str(worker)]["error"]
-    assert (worker / "tracked").read_text() == "uncommitted"
+    assert code == 1
+    for worker in (primary, alpha, beta):
+        assert "worker checkout" in results[str(worker)]["error"]
+        assert (worker / "tracked").read_text() == "uncommitted"
     assert results[str(other)]["deleted"] and not other.exists()
     assert index.read_bytes() == before
 

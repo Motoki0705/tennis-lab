@@ -365,3 +365,63 @@ def test_reference_observed_before_parent_exit_keeps_the_snapshot_child_edge(
     assert len(reads) == 2
     assert {row["identity"]["pid"] for row in result["references"]} == {11}
     assert {row["pid"] for row in result["related"]} == {11, 12}
+
+
+@pytest.mark.parametrize(
+    "case",
+    ["completed", "running", "unconfirmed", "runner", "agent", "group", "unknown"],
+)
+def test_legacy_default_log_is_never_sent_to_research_runner(
+    files: ProcFiles, monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    records = importlib.import_module("worktree_cleanup.run_records")
+    processes = records.processes
+    files.add(12, 11, "30")
+    source = files.root.parent / "state"
+    directory = source / "logs/12345678-1234-4123-8432-123456789abc"
+    directory.mkdir(parents=True)
+    path = directory / "result.json"
+    path.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "run_id": directory.name,
+                "run_dir": str(directory),
+                "result": "running" if case == "running" else "completed",
+                "cleanup_complete": case not in ("running", "unconfirmed"),
+                "runner": files.view[11]["identity"],
+                "agent_spawned": True,
+                "process": files.view[12]["identity"],
+                "contract": {
+                    "cwd": str(files.root),
+                    "settings": {
+                        "profile": "unknown" if case == "unknown" else None,
+                        "agent": "codex",
+                        "role": "implementation",
+                    },
+                },
+            }
+        )
+    )
+    saved = path.read_bytes()
+    monkeypatch.setattr(processes, "run_directories", lambda root: set())
+    monkeypatch.setattr(
+        processes,
+        "process_identity",
+        lambda pid: (
+            files.view[pid]["identity"]
+            if (case, pid) in {("runner", 11), ("agent", 12)}
+            else None
+        ),
+    )
+    monkeypatch.setattr(
+        records,
+        "_live_group_members",
+        lambda pid: [13] if case == "group" else [],
+    )
+    finder = records.RunRecords(source)
+    selected, _, errors = finder.select(files.root)
+    assert selected == []
+    assert bool(errors) is (case != "completed")
+    assert finder.select(files.root.with_name("other")) == ([], [], [])
+    assert path.read_bytes() == saved

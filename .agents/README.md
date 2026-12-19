@@ -67,7 +67,7 @@ Claude・Codexなど、このrepoで働くAIエージェントの運用ルール
 
 ### 旧世代の担当と新規の研究処理を並行する場合
 
-1. 旧案件が残るホストでは、切替前に `tl-runtime status` の健全な旧世代を `tl-runtime pin <ID>` で保持する。共通側の `~/.config/agent-workflows/legacy-generation` に同じ ID を一行で記録する。このファイル単独では世代回収を防げない。旧掲示板・記録公開の有効な unit は、削除予定のチェックアウト内ファイルへのリンクを同一内容の固定世代の定義に差し替え、ユーザーの systemd で読み直す。
+1. 旧案件が残るホストでは、切替前に `tl-runtime status` の健全な旧世代を `tl-runtime pin <ID>` で保持する。共通側の `~/.config/agent-workflows/legacy-generation` に同じ ID を一行で記録する。このファイル単独では世代回収を防げない。[旧版の期限掃除](ops/worktree_cleanup/README.md)を移行中は保留し、解除前にサービスの起動先が保護対応版であることを確認する。旧掲示板・記録公開の有効な unit は、削除予定のチェックアウト内ファイルへのリンクを同一内容の固定世代の定義に差し替え、ユーザーの systemd で読み直す。
 2. 旧案件はその世代で完走させる。新規の研究処理には変更を取り込んだ信頼できる作業場所のルートで `tl --dev "$PWD" research-run --help` と `tl --dev "$PWD" local-jobs --help` が通ることを確認し、起動・状態確認・停止まで同じ作業場所の `--dev` を使う。研究用スクリプトは上記ファイルがある間、自身のチェックアウトを選ぶ。明示的な世代内の子は起動元を維持する。
 3. 未完了・引継ぎ待ち・未回収の担当、ジョブ、公開待ちがなくなったら、廃止した unit を停止・無効化し、移行用リンクを解除する。`tl-runtime pin --clear` と `tl-runtime update --recheck` を実行し、`tl-runtime status` で新世代と健全性を確認してから上記 ID ファイルを退避する。通常の両入口と `lead list --all` を照合する。切替に失敗したら旧 ID を再固定し、名簿やジョブの再作成はしない。
 

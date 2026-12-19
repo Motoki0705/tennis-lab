@@ -115,7 +115,7 @@ def _validate_basis(event: dict[str, Any], repo: str, issue: int) -> None:
     _validate_comments(event["ignored_comments"], ignored=True)
 
 
-def session_record(body: str, repo: str, issue: int) -> bool:
+def session_record(body: str, repo: str, issue: int) -> dict[str, Any]:
     """Validate the archived v1 marker before deciding whether it blocks edits."""
     first, _, rest = body.partition("\n")
     first = first.rstrip("\r")
@@ -125,6 +125,8 @@ def session_record(body: str, repo: str, issue: int) -> bool:
     if number(event["parent"]) != issue:
         raise ValueError("mismatched issue")
     kind = nonempty(event["event"], "event")
+    if kind != event["event"]:
+        raise ValueError("invalid event name")
     if "comment_inputs" in event or kind == "agreement_comments":
         _validate_comments(event["comment_inputs"])
     if kind in {"agreed", "proposal_agreed"}:
@@ -139,11 +141,27 @@ def session_record(body: str, repo: str, issue: int) -> bool:
             r"[0-9a-f]{64}", event["requirements_sha256"]
         ):
             raise ValueError("invalid requirements digest")
-        return True
-    if kind == "execution_basis":
+    elif kind == "execution_basis":
         _validate_basis(event, repo, issue)
-        return True
-    if kind == "note":
+    elif kind == "agreement_comments":
+        if set(event) != {
+            "parent",
+            "event",
+            "agreement_sha256",
+            "revision",
+            "classification_revision",
+            "comment_inputs",
+            "ignored_comments",
+        } or not re.fullmatch(r"[0-9a-f]{64}", event["agreement_sha256"]):
+            raise ValueError("invalid agreement comment classification")
+        number(event["revision"])
+        number(event["classification_revision"])
+        _validate_comments(event["ignored_comments"], ignored=True)
+    elif kind == "basis_revoked":
+        number(event["generation"])
+        number(event["revision"])
+        nonempty(event["reason"], "revocation reason")
+    elif kind == "note":
         number(event["generation"])
         text = nonempty(rest, "note")
         if (
@@ -154,7 +172,77 @@ def session_record(body: str, repo: str, issue: int) -> bool:
             or event["body_sha256"] != digest(text)
         ):
             raise ValueError("invalid note or digest")
-    return False
+    return event
+
+
+def record_key(data: dict[str, Any]) -> str:
+    """Use archived logical identities, preserving pre-revision records as-is."""
+    if "detail_sha256" in data and "event" not in data:
+        return digest(["judgement", data.get("revision", data["detail_sha256"])])
+    kind = data["event"]
+    fields = {
+        "checking": ("revision",),
+        "agreed": ("revision",),
+        "execution_basis": ("revision",),
+        "basis_revoked": ("revision",),
+        "proposal_agreed": ("revision", "source"),
+        "proposal_pending": ("source",),
+        "proposal_received": ("source",),
+        "agreement_comments": (
+            "agreement_sha256",
+            "revision",
+            "classification_revision",
+        ),
+        "assigned": ("generation",),
+        "note": ("generation", "body_sha256"),
+        "child_stopped": ("child", "operation"),
+        "child_resumed": ("child", "operation"),
+    }.get(kind, ())
+    if kind in {"notification", "notification_record"}:
+        fields = (
+            ("key", "notification_sha256")
+            if data.get("key") == "completion"
+            else ("key",)
+        )
+    identity = (
+        {k: data[k] for k in fields}
+        if fields and all(k in data for k in fields)
+        else data
+    )
+    return digest(["session", kind, identity])
+
+
+def validate_other_marker(line: str, issue: int) -> bool:
+    """Recognize other archived evidence without treating it as permission."""
+    review = line.startswith("<!-- parent-review:")
+    if not review and not line.startswith("<!-- parent-improvement:"):
+        return False
+    prefix = "<!-- parent-review:v1 " if review else "<!-- parent-improvement:v1 "
+    if not line.startswith(prefix) or not line.endswith(" -->"):
+        raise ValueError("invalid evidence marker")
+    data = object_value(read_json(line[len(prefix) : -4]))
+    parent = data.get("parent_issue", data.get("parent"))
+    if review:
+        if number(data["schema_version"]) not in (1, 2) or data["kind"] not in {
+            "result",
+            "resolution",
+            "pending",
+            "adoption",
+            "evidence",
+            "broad_review",
+        }:
+            raise ValueError("invalid review marker")
+        if parent is None and isinstance(data.get("request"), dict):
+            parent = data["request"].get("parent_issue")
+        if parent is None and data["kind"] == "pending":
+            return True
+    elif number(data["schema_version"]) != 1 or data["id"] != digest(
+        {k: v for k, v in data.items() if k != "id"}
+    ):
+        raise ValueError("invalid improvement marker")
+    if number(parent) != issue:
+        raise ValueError("marker belongs to a different issue")
+    return True
 
 
 def comment_body(
@@ -196,13 +284,12 @@ def comment_body(
     )
 
 
-def owned_comment(
+def judgement_record(
     comment: Mapping[str, Any], login: str, repo: str, issue: int
-) -> bool:
-
+) -> dict[str, Any]:
     item = comment_snapshot(comment)
     if item["login"] != login or not item["body"].startswith(PREFIX):
-        return False
+        raise ValueError("invalid judgement")
     first = item["body"].splitlines()[0]
     if not first.endswith(" -->"):
         raise ValueError("malformed judgement comment marker")
@@ -225,7 +312,7 @@ def owned_comment(
         raise ValueError(
             "changed or malformed judgement comment; inspect it explicitly"
         )
-    return True
+    return data
 
 
 def comment_snapshot(comment: Mapping[str, Any]) -> dict[str, Any]:

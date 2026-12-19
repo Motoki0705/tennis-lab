@@ -8,10 +8,16 @@ from typing import Any
 
 from issues.evidence import EVIDENCE_LABEL, EVIDENCE_PREFIX, is_evidence_issue
 from issues.github import GitHub as IssueClient
-from lib.json_values import nonempty, object_value
+from lib.json_values import digest, nonempty, object_value
 from lib.json_values import number as issue_number
 
-from .archive import PREFIX, owned_comment, read_json, session_record
+from .archive import (
+    judgement_record,
+    read_json,
+    record_key,
+    session_record,
+    validate_other_marker,
+)
 
 
 class HistoryValidationError(ValueError):
@@ -43,24 +49,43 @@ def has_execution_record(
 ) -> bool:
     # A valid earlier decision must not mask a later corrupt owner record.
     recorded = False
+    seen: dict[str, tuple[bool, str]] = {}
+    ids: set[int] = set()
     try:
         for comment in comments:
-            if object_value(comment["user"])["login"] != publisher:
+            cid = issue_number(comment["id"])
+            if cid in ids:
+                raise ValueError("duplicate comment ID")
+            ids.add(cid)
+            evidence = comment.get("_parent_record_source") == "evidence_issue"
+            author = object_value(comment["user"])["login"]
+            nonempty(author, "publisher")
+            if author != publisher:
+                if evidence:
+                    raise ValueError("untrusted evidence publisher")
                 continue
             body = comment["body"]
             first = body.partition("\n")[0].rstrip("\r")
-            if first.startswith("<!-- parent-session:") and session_record(
-                body, repo, number
-            ):
-                recorded = True
-            if first.startswith("<!-- issue-start-judgement:"):
-                if not owned_comment(comment, publisher, repo, number):
-                    raise ValueError("invalid judgement")
-                if (
-                    read_json(first[len(PREFIX) : -4])["detail"]["disposition"]
-                    == "startable"
-                ):
-                    recorded = True
+            if first.startswith("<!-- parent-session:"):
+                data = session_record(body, repo, number)
+                if data["event"] == "review":
+                    continue  # Several review updates may share one identity.
+                recorded |= data["event"] in {
+                    "agreed",
+                    "proposal_agreed",
+                    "execution_basis",
+                }
+            elif first.startswith("<!-- issue-start-judgement:"):
+                data = judgement_record(comment, publisher, repo, number)
+                recorded |= data["detail"]["disposition"] == "startable"
+            else:
+                if not validate_other_marker(first, number) and evidence:
+                    raise ValueError("unmarked evidence comment")
+                continue
+            key = record_key(data)
+            value = evidence, digest(data)
+            if seen.setdefault(key, value) != value:
+                raise ValueError("conflict or duplicate across evidence locations")
     except (ValueError, KeyError, TypeError, AttributeError) as exc:
         raise HistoryValidationError("invalid execution record") from exc
     return recorded
@@ -105,7 +130,7 @@ class GitHub(IssueClient):
                 row = object_value(raw)
                 key = issue_number(row.get("id", row.get("number")))
                 if key in seen:
-                    raise ValueError("duplicate GitHub record")
+                    raise HistoryValidationError("duplicate GitHub record")
                 result.append(row)
                 seen.add(key)
             if len(rows) < 100:
@@ -114,30 +139,47 @@ class GitHub(IssueClient):
 
     def execution_comments(self, number: int, publisher: str) -> list[dict[str, Any]]:
         """Protect existing comments in both historical storage locations."""
+        rows = self._rows(f"issues?state=all&labels={EVIDENCE_LABEL}")
         bound = None
-        for row in self._rows(f"issues?state=all&labels={EVIDENCE_LABEL}"):
-            if "pull_request" in row or not is_evidence_issue(row):
-                continue
-            line = row["body"].splitlines()[0]
-            if not line.startswith(EVIDENCE_PREFIX) or not line.endswith(" -->"):
-                raise HistoryValidationError("invalid evidence binding")
-            binding = object_value(read_json(line[len(EVIDENCE_PREFIX) : -4]))
-            if issue_number(binding["parent"]) != number:
-                continue
-            if (
-                bound is not None
-                or binding != {"parent": number, "repo": self.repo.casefold()}
-                or row["user"]["login"] != publisher
-                or {v["name"] for v in row["labels"]} != {EVIDENCE_LABEL}
-                or row["state"] not in {"open", "closed"}
-            ):
-                raise HistoryValidationError("unverified evidence binding")
-            bound = self.identity(row)
-            if bound == number:
-                raise HistoryValidationError("invalid self-reference")
+        # Keep transport failures separate from malformed records. Only a failed
+        # integrity check permits the failure job to finalize an unchanged issue.
+        try:
+            for row in rows:
+                if "pull_request" in row or not is_evidence_issue(row):
+                    continue
+                evidence = self.identity(row)
+                body = row["body"]
+                line = body.partition("\n")[0].rstrip("\r")
+                if (
+                    not line.startswith(EVIDENCE_PREFIX)
+                    or not line.endswith(" -->")
+                    or body.count("<!-- parent-evidence:") != 1
+                ):
+                    raise ValueError("invalid evidence marker")
+                binding = object_value(read_json(line[len(EVIDENCE_PREFIX) : -4]))
+                parent = issue_number(binding["parent"])
+                url = f"https://github.com/{self.repo}/issues/{evidence}"
+                if (
+                    parent == evidence
+                    or binding != {"parent": parent, "repo": self.repo.casefold()}
+                    or row["user"]["login"] != publisher
+                    or {v["name"] for v in row["labels"]} != {EVIDENCE_LABEL}
+                    or row["state"] not in {"open", "closed"}
+                    or row.get("html_url", url).casefold() != url.casefold()
+                ):
+                    raise ValueError("unverified evidence binding")
+                if parent == number:
+                    if bound is not None:
+                        raise ValueError("duplicate evidence issue")
+                    bound = evidence
+        except (ValueError, KeyError, TypeError, AttributeError) as exc:
+            raise HistoryValidationError("invalid evidence binding") from exc
         comments = self._rows(f"issues/{number}/comments")
         if bound is not None:
-            comments.extend(self._rows(f"issues/{bound}/comments"))
+            comments.extend(
+                {**row, "_parent_record_source": "evidence_issue"}
+                for row in self._rows(f"issues/{bound}/comments")
+            )
         return comments
 
     def request(self, method: str, endpoint: str, payload: dict[str, Any]) -> Any:

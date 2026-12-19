@@ -436,6 +436,15 @@ def start_job(
             raise ValueError(f"--{key.replace('_', '-')} must be a positive integer")
     work_dir = _resolve_cwd(cwd)
     storage_root = jobs_root(root)
+    # Only new jobs allocate private env.json and output.log. Historical jobs
+    # must still be observable when the host changes its storage configuration.
+    destination = storage_root.resolve()
+    for folder in (destination, *destination.parents):
+        marker = folder / ".git"
+        if marker.is_dir() and not marker.is_symlink() and not any(marker.iterdir()):
+            continue
+        if os.path.lexists(marker):
+            raise ValueError("Keep local job state outside Git worktrees")
     with open_state_directory(storage_root, create=True):
         pass
     job_id = new_job_id(name)

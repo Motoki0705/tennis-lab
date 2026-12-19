@@ -690,3 +690,49 @@ def test_routing_retry_does_not_override_real_failure(
     assert record["turn_end_reason"] == reason
     assert (run.returncode == 0) is (reason == "completed")
     assert record["runtime"]["runtime_errors"]
+
+
+def test_cleanup_confirmation_cannot_override_live_processes(h: Harness) -> None:
+    """An otherwise valid confirmation can only be accepted after the agent exits."""
+    runtime = importlib.import_module("lib.research_run_impl")
+    assert h.run().returncode == 0
+    record = h.result()
+    result = h.root / "initial/result.json"
+    proof = h.root / "cleanup-confirmation.json"
+    # Simulate losing the runner before it persisted the final status. A pipe
+    # keeps the replacement CLI alive until the test explicitly releases it.
+    with subprocess.Popen(
+        [sys.executable, "-c", "import sys; sys.stdin.buffer.read()"],
+        stdin=subprocess.PIPE,
+        start_new_session=True,
+    ) as process:
+        record.update(
+            process=runtime.process_identity(process.pid),
+            result="running",
+            cleanup_complete=False,
+            turn_end_reason=None,
+            exit_code=None,
+            finished_at=None,
+        )
+        result.write_text(json.dumps(record))
+        original = result.read_bytes()
+        proof.write_text(
+            json.dumps(
+                {
+                    "schema_version": 1,
+                    "run_id": record["run_id"],
+                    "runner": record["runner"],
+                    "process": record["process"],
+                    "cleanup_complete": True,
+                    "evidence": "Supervisor reports no live descendants",
+                }
+            )
+        )
+        flags = ("--cleanup-confirmation", str(proof))
+        refused = h.query("stop", extra=flags)
+        assert refused.returncode == 2 and "live agent" in refused.stderr
+        assert process.poll() is None
+        assert result.read_bytes() == original
+    accepted = h.query("stop", extra=flags)
+    assert accepted.returncode == 0, accepted.stderr
+    assert h.result()["cleanup_complete"] is True

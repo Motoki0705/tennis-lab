@@ -60,6 +60,22 @@ def _write_meta(
     return job_dir
 
 
+def test_new_jobs_reject_worktree_state_before_writing_private_files(
+    tmp_path: Path, local_jobs: Any
+) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / ".git").write_text("gitdir: ../metadata")
+    link = tmp_path / "link"
+    link.symlink_to(repo)
+    for folder in (repo, link):
+        with pytest.raises(ValueError, match="outside Git worktrees"):
+            local_jobs.start_job(
+                name="sample", positional=["true"], root=folder / "jobs"
+            )
+    assert not (repo / "jobs").exists()
+
+
 def test_jobs_root_matches_state_directory_and_env_override(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, local_jobs: Any
 ) -> None:

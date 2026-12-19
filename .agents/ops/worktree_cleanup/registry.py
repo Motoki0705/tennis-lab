@@ -78,8 +78,15 @@ def old_worker_uses(root: Path, key: str, path: Path, row: dict[str, Any]) -> bo
     for task in tasks.values():
         if not isinstance(task, dict):
             raise CleanupError("invalid legacy task")
-        if task.get("worktree") is not None and uses(task["worktree"]):
-            return True
+        # The primary and each named helper own independent checkouts.
+        helpers = task.get("helpers", {})
+        if not isinstance(helpers, dict):
+            raise CleanupError("invalid legacy helpers")
+        for worker in (task, *helpers.values()):
+            if not isinstance(worker, dict):
+                raise CleanupError("invalid legacy helper")
+            if worker.get("worktree") is not None and uses(worker["worktree"]):
+                return True
 
     repo, _, issue = key.partition("#")
     if not issue.isdecimal():

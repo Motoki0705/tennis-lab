@@ -18,6 +18,8 @@ spin ops status worktree-cleanup
 spin ops logs worktree-cleanup --lines 100
 ```
 
+旧世代の固定中は、旧版の掃除が共通名簿を見落とすため、`~/.config/agent-workflows/legacy-generation` が存在する間は日次サービスを起動しない。既に旧版が導入されたホストでは同じ条件を user unit のドロップインにも設定し、`systemctl --user daemon-reload` 後に `systemctl --user cat tennis-lab-worktree-cleanup.service` で確認する。固定中に手動の期限削除を行わない。旧版を指定する個別の ExecStart 上書きがあれば、保護に対応した版へ移すまで条件を解除しない。
+
 timerは毎日 **04:30 Asia/Tokyo**。`Persistent=true` により停止中に逃した発火を補う。
 ON/OFF/status等の契約は [ops_control](../ops_control/README.md)。`agents` 集合には含めない。
 service停止は子プロセスを含む。中断された削除は次回cleanupで再開する。

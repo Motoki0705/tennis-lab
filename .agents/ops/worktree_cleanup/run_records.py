@@ -6,7 +6,9 @@ import json
 from pathlib import Path
 from typing import Any
 
+from lib.agent_settings import PROFILES
 from lib.json_values import object_value
+from lib.opsproc import _live_group_members
 from runtime.context import runner_command
 
 from . import processes
@@ -19,6 +21,43 @@ RUN_LOCATIONS = (
     "lead/*/issue-*/workers/*/turn-*",
     "lead/*/issue-*/reviews/*/run",
 )
+
+
+def reclaimed_legacy_log(directory: Path, record: dict[str, Any]) -> bool:
+    """Check old v1 evidence locally. A research runner cannot inspect these roles."""
+    settings = record["contract"].get("settings")
+    runner, agent = record.get("runner"), record.get("process")
+    if (
+        not isinstance(settings, dict)
+        or "profile" not in settings
+        or (settings["profile"], settings.get("agent"), settings.get("role"))
+        not in (
+            (None, "codex", "implementation"),
+            (None, "claude", "parent"),
+            ("review", "codex", "review"),
+            ("review", "claude", "review"),
+            ("issue_judgement", "codex", "issue_judgement"),
+        )
+        or type(record.get("schema_version")) is not int
+        or record["schema_version"] != 1
+        or not isinstance(record.get("run_id"), str)
+        or not record["run_id"]
+        or record.get("run_dir") != str(directory)
+        or record.get("result") not in ("completed", "failed")
+        or record.get("cleanup_complete") is not True
+        or runner is None
+        or not processes.valid_identity(runner)
+        or processes.process_identity(runner["pid"]) == runner
+    ):
+        return False
+    if agent is None:
+        return record["result"] == "failed" and record.get("agent_spawned") is False
+    return bool(
+        record.get("agent_spawned") is True
+        and processes.valid_identity(agent)
+        and processes.process_identity(agent["pid"]) != agent
+        and not _live_group_members(agent["pid"])
+    )
 
 
 class Runtime:
@@ -127,8 +166,19 @@ class RunRecords:
                             errors.append(
                                 f"unfinished run from a previous generation: {directory}"
                             )
-                    else:
+                        continue
+                    settings = record["contract"].get("settings")
+                    if (
+                        isinstance(settings, dict)
+                        and isinstance(settings.get("profile"), str)
+                        and settings["profile"] in PROFILES
+                        and settings.get("agent") == PROFILES[settings["profile"]]
+                    ):
                         selected.append(directory)
+                    elif not reclaimed_legacy_log(directory, record):
+                        errors.append(
+                            f"unfinished or unknown legacy runner: {directory}"
+                        )
             except (OSError, ValueError, CleanupError, AttributeError) as exc:
                 # invocation.json is written independently of the mutable result.
                 evidence: set[str] = set()

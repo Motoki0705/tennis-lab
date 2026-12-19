@@ -123,18 +123,42 @@ def branch_at(cwd: Path) -> str | None:
     return proc.stdout.strip() if proc.returncode == 0 else "(detached)"
 
 
-def require_private_output(path: Path, *, directory: bool) -> None:
-    """A new run may use an ignored data tree, never a path collected by git add."""
+# Include temporary names used by write_json, even on interrupted runs.
+RUN_FILES = (
+    "session.lock",
+    "prompt.md",
+    "events.jsonl",
+    "event-receipts.jsonl",
+    "stderr.log",
+    "final.md",
+    "result.json",
+    "result.tmp",
+    "invocation.json",
+    "invocation.tmp",
+)
+
+
+def require_private_output(path: Path, *, files: tuple[str, ...] = ()) -> None:
+    """Check every destination before creating the run directory or writing any data."""
     # --out replaces the last path component, including an existing symlink.
     target = path.parent.resolve() / path.name
     for root in target.parents:
         marker = root / ".git"
         if not (marker.exists() or marker.is_symlink()):
             continue
-        name = str(target.relative_to(root)) + ("/" if directory else "")
+        # A stray empty .git directory is not a checkout. Keep looking for
+        # an enclosing worktree, while still checking gitfiles and symlinks.
+        if marker.is_dir() and not marker.is_symlink() and not any(marker.iterdir()):
+            continue
+        name = str(target.relative_to(root)) + ("/" if files else "")
+        # A pattern such as run/* matches run/ but !run/final.md exposes the
+        # answer. The exit status indicates only that at least one path matched.
+        paths = [name, *(name + leaf for leaf in files)]
+        expected = b"".join(os.fsencode(item) + b"\0" for item in paths)
         env = git_environment()
         ignored = subprocess.run(
-            ["git", "check-ignore", "--quiet", "--no-index", "--", name],
+            ["git", "check-ignore", "--no-index", "--stdin", "-z"],
+            input=expected,
             cwd=root,
             env=env,
             capture_output=True,
@@ -148,7 +172,12 @@ def require_private_output(path: Path, *, directory: bool) -> None:
             capture_output=True,
             check=False,
         )
-        if ignored.returncode or tracked.returncode or tracked.stdout:
+        if (
+            ignored.returncode
+            or ignored.stdout != expected
+            or tracked.returncode
+            or tracked.stdout
+        ):
             raise ValueError(
                 "Keep research logs and answers outside Git or in an ignored, untracked path"
             )
@@ -367,9 +396,10 @@ def _run(args: argparse.Namespace, signals: ExitStack) -> dict[str, Any]:
     )
     run_dir = (args.run_dir or log_dir / run_id).resolve()
     out = args.out.absolute() if args.out else run_dir / "final.md"
-    require_private_output(run_dir, directory=True)
+    files = RUN_FILES + (("output-schema.json",) if output_schema is not None else ())
+    require_private_output(run_dir, files=files)
     if args.out:
-        require_private_output(out, directory=False)
+        require_private_output(out)
     if args.prompt_file != "-" and out.resolve() == Path(args.prompt_file).resolve():
         raise ValueError("prompt and output paths must differ")
     if out.resolve() == DEFAULT_CONFIG.resolve():

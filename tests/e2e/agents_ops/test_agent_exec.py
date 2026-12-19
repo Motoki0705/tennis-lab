@@ -139,6 +139,48 @@ def test_research_refuses_publishable_outputs_before_launch(
     assert not (tmp_path / "args.txt").exists()
 
 
+@pytest.mark.parametrize(
+    "exposed",
+    [
+        "session.lock",
+        "prompt.md",
+        "events.jsonl",
+        "event-receipts.jsonl",
+        "stderr.log",
+        "final.md",
+        "result.json",
+        "result.tmp",
+        "invocation.json",
+        "invocation.tmp",
+        "output-schema.json",
+    ],
+)
+def test_research_refuses_a_git_exception_for_any_private_file(
+    tmp_path: Path, exposed: str
+) -> None:
+    repo = tmp_path / "repo"
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    (repo / ".gitignore").write_text(f"run/*\n!run/{exposed}\n")
+    # Checking just the directory succeeds even though one file is publishable.
+    subprocess.run(["git", "check-ignore", "-q", "run/"], cwd=repo, check=True)
+    extra = []
+    if exposed == "output-schema.json":
+        schema = tmp_path / "schema.json"
+        schema.write_text("{}")
+        extra = ["--json-schema", str(schema)]
+    result = _agent_args(
+        tmp_path,
+        "--profile",
+        "event_vlm",
+        "--run-dir",
+        str(repo / "run"),
+        *extra,
+    )
+    assert result.returncode == 2 and "Git" in result.stderr
+    assert not (repo / "run").exists()
+    assert not (tmp_path / "args.txt").exists()
+
+
 def test_research_ignored_directory_stays_private_on_git_add(tmp_path: Path) -> None:
     repo = tmp_path / "repo"
     subprocess.run(["git", "init", "-q", str(repo)], check=True)
@@ -156,6 +198,46 @@ def test_research_ignored_directory_stays_private_on_git_add(tmp_path: Path) -> 
     result = _agent_args(tmp_path, "--profile", "event_vlm", "--out", str(tracked))
     assert result.returncode == 2 and "Git" in result.stderr
     assert tracked.read_text() == "existing"
+
+
+@pytest.mark.parametrize("option", ["--run-dir", "--log-dir"])
+def test_research_refuses_the_published_log_tree(tmp_path: Path, option: str) -> None:
+    repo = tmp_path / "repo"
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    (repo / ".gitignore").write_bytes((ROOT / ".gitignore").read_bytes())
+    logs = repo / ".agents/logs/parents"
+    prompt = tmp_path / "question.md"
+    prompt.write_text("private")
+    paths = (
+        ["--run-dir", str(logs / "demo-4784")]
+        if option == "--run-dir"
+        else ["--log-dir", str(logs), "--out", str(tmp_path / "answer.md")]
+    )
+    result = _run(
+        tmp_path,
+        "--profile",
+        "event_vlm",
+        "--cwd",
+        str(repo),
+        "--prompt-file",
+        str(prompt),
+        *paths,
+    )
+    assert result.returncode == 2 and "Git" in result.stderr
+    assert not logs.exists() and not (tmp_path / "args.txt").exists()
+
+
+def test_empty_git_directory_does_not_hide_an_outer_checkout(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    nested = repo / "nested"
+    (nested / ".git").mkdir(parents=True)
+    args = ("--profile", "event_vlm", "--run-dir")
+    result = _agent_args(tmp_path, *args, str(nested / "private"))
+    assert result.returncode == 0, result.stderr
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    result = _agent_args(tmp_path, *args, str(nested / "published"))
+    assert result.returncode == 2 and "Git" in result.stderr
+    assert not (nested / "published").exists()
 
 
 def test_research_knowledge_confines_claude_to_its_input(tmp_path: Path) -> None:
