@@ -101,3 +101,17 @@ def test_archived_dataset_blocks_generation_and_distribution(
             prepare_distribution(source, destination, clip_ids=[source.clips[0].clip_id])
     assert not destination.exists()
     source.verify()
+
+
+def test_external_subset_carries_its_source_document(tmp_path: Path) -> None:
+    from tests.support.tasks.ball_detection.external_sources import build_external
+
+    dataset = build_external(tmp_path / "data", "ball_yolo")
+    chosen = dataset.clips[-1].clip_id
+    output = tmp_path / "distribution" / "ball_yolo"
+    digest = prepare_distribution(dataset, output, clip_ids=[chosen])
+    subset = BallDataset(output, "ball_yolo", expected_digest=digest)
+    subset.verify()
+    assert [meta.clip_id for meta in subset.clips] == [chosen]
+    assert subset.source == dataset.source
+    assert (output / "source.json").read_bytes() == (dataset.root / "source.json").read_bytes()

@@ -6,6 +6,7 @@ import argparse
 import json
 from pathlib import Path
 
+from src.tasks.ball_detection.data.datasets.contracts import DATASETS
 from src.tasks.ball_detection.data.datasets.reader import BallDataset
 from src.utils.configuration import (
     BoundaryPathField,
@@ -39,7 +40,7 @@ def main() -> None:
         "root", type=Path, help="Existing dataset directory (absolute path)"
     )
     parser.add_argument(
-        "--dataset", choices=("web", "tracknet", "meiji"), required=True
+        "--dataset", choices=DATASETS, required=True
     )
     parser.add_argument("--expected-digest")
     parser.add_argument("--workers", type=int, default=1)

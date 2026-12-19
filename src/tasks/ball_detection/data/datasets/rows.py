@@ -14,6 +14,8 @@ from src.tasks.ball_detection.data.datasets.contracts import (
     BallObservation,
     ClipMetadata,
     Coordinate,
+    ExternalClip,
+    ExternalFrame,
     FrameRecord,
     Indices,
     MeijiClip,
@@ -24,6 +26,11 @@ from src.tasks.ball_detection.data.datasets.contracts import (
     WebFrame,
     inside,
     resize_by_endpoints,
+)
+from src.tasks.ball_detection.data.datasets.external import (
+    check_external_clip,
+    check_external_row,
+    read_external_rows,
 )
 from src.tasks.ball_detection.data.datasets.integrity import parse_json
 from src.tasks.ball_detection.video_identity import occlusion_flag
@@ -477,10 +484,16 @@ def check_frames(clip: ClipMetadata, rows: tuple[FrameRecord, ...]) -> None:
                 _check_meiji(
                     row, clip, rows, scale, (row.pts - first.pts) * seconds_per_tick
                 )
+            elif isinstance(clip, ExternalClip) and isinstance(row, ExternalFrame):
+                check_external_row(clip, row)
             else:
                 raise ValueError("Annotation rows do not match the dataset source")
         except ValueError as error:
             raise ValueError(f"{clip.clip_id} frame {index}: {error}") from error
+    if isinstance(clip, ExternalClip):
+        check_external_clip(
+            clip, tuple(row for row in rows if isinstance(row, ExternalFrame))
+        )
 
 
 def read_frames(clip: ClipMetadata, data: bytes) -> tuple[FrameRecord, ...]:
@@ -489,6 +502,8 @@ def read_frames(clip: ClipMetadata, data: bytes) -> tuple[FrameRecord, ...]:
             return tuple(WebFrame.model_validate(row) for row in json_lines(data))
         if isinstance(clip, TrackNetClip):
             return _csv_rows(data)
+        if isinstance(clip, ExternalClip):
+            return read_external_rows(clip, data)
         return tuple(MeijiFrame.model_validate(row) for row in json_lines(data))
     except ValueError as error:
         raise ValueError(f"{clip.annotation}: invalid annotation: {error}") from error

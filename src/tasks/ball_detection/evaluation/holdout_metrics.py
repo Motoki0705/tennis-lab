@@ -64,7 +64,8 @@ def clip_references(inputs: TrainingInputs, clip_id: str) -> HoldoutReferences:
             raise ValueError(f"Single-ball holdout has multiple references: {clip_id}:{i}")
         annotated[i] = sample.annotated
         scored[i] = teacher(sample, entry="convnext", policy=inputs.selection.teacher,
-                            endpoints=selected.endpoints).observed_xy is not None
+                            endpoints=selected.endpoints,
+                            pseudo_labels=selected.pseudo_labels).observed_xy is not None
         if sample.balls:
             ball = sample.balls[0]
             if ball.xy_image is not None:

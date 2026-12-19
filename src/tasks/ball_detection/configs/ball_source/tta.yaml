@@ -1,0 +1,27 @@
+# TTA_Tracking (table tennis). Mapping and split: generate_dataset/sources/external/tta.py
+dataset: tta
+root: racket_sports_external/tta
+origin: Hugging Face AugustRushG123/TTA_Tracking (gated snapshot)
+val_videos:
+  - 24Paralympics_FRA_M9_Ma_AUS_v_Didier_FRA_game1
+  - 25WPE_USA_M11_G_von_Einem_AUS_v_Takemori_JPN_game1
+  - 25WPE_USA_M9_QF_Ma_AUS_v_Iwabuchi_JPN_game1
+unannotated_videos:
+  - 24ParaOpen_ESP_F10_Tapper_AUS_v_Tian_TPE_game1
+  - 24ParaOpen_ESP_F10_Tapper_AUS_v_Tian_TPE_game2
+  - 24ParaOpen_ESP_F10_Tapper_AUS_v_Tian_TPE_game3
+  - 24Paralympics_FRA_M9_Ma_AUS_v_Didier_FRA_game2
+  - 24Paralympics_FRA_M9_Ma_AUS_v_Didier_FRA_game3
+  - 24Paralympics_FRA_M9_Ma_AUS_v_Didier_FRA_game4
+# Snapshot entries beside train.json, test.json and videos/.
+unread:
+  converted_tracking.json: >-
+    six train.json/test.json videos again, without visibility codes; every frame it
+    lists is in those files (9 positions differ by a few pixels), which are read instead
+  README.md: dataset card
+  .gitattributes: Git LFS attributes of the Hugging Face repository
+  frame_extraction.py: the authors' frame extraction script
+  .cache: Hugging Face download cache of this snapshot
+segments: {context: 16, merge_gap: 48}
+max_height: 720
+workers: 8

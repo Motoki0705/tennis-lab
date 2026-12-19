@@ -14,7 +14,7 @@ ROOT="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"
   --port 8776
 ```
 
-[閲覧UIを開く](http://127.0.0.1:8776)。左でWeb・TrackNet・Meiji のいずれかとクリップを選びます。checkpoint・GPUは不要です。
+[閲覧UIを開く](http://127.0.0.1:8776)。左で dataset（出自の一覧は [datasets](../data/datasets/README.md)）とクリップを選びます。checkpoint・GPUは不要です。
 
 1. 「体系・内訳を見る」で現物のsource・split・frame数とinstance数、入力と教師、派生poseの対応範囲を確認します。
 2. Source・Split・注釈状態でクリップを絞ります。注釈状態を選ぶと、該当状態の先頭frameを開きます。
@@ -102,7 +102,7 @@ ROOT="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"
 
 ## パスと注意点
 
-- `--data-root`は**`data`**です。実体は`data/ball_detection/{web,tracknet,meiji}`です。
+- `--data-root`は**`data`**です。実体は`data/ball_detection/<dataset>`です（出自の一覧は [datasets](../data/datasets/README.md)）。
 - 推論窓の長さはモデル・クリップ長に制約されます。
 - 未レビュー・未確定・推定ラベルのフレームは採点対象外です。一致検出がない平均距離はN/Aで、誤差0ではありません。
 - 別の保存先を使う場合は各root引数を実際の絶対パスに置き換えます。
