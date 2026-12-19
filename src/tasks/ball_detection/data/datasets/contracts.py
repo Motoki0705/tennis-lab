@@ -448,6 +448,55 @@ FrameRecord = WebFrame | TrackNetFrame | MeijiFrame | ExternalFrameRecord
 SOURCE_FILE = "source.json"
 
 
+class OutsideClips(Document):
+    """Release rows of one video on frames that none of its clips holds.
+
+    Clips span the frames with exactly one labelled ball, padded by the segment
+    context; whatever else the release states further away (a frame with several
+    boxes, an event, a frame stating no ball) is kept here, as the row a clip
+    would hold, so every release record is in a clip or in ``source.json``.
+    ``frame_index`` counts the decoded frames of ``source_video`` (``pts`` are its
+    timestamps) and ``is_target`` is false.
+    """
+
+    source_video: str
+    native_size: Size
+    rows: tuple[ExternalFrame, ...]
+
+    def model_post_init(self, __context: object) -> None:
+        relative_path(self.source_video)
+        frames = [row.frame_index for row in self.rows]
+        if not frames or frames != sorted(set(frames)) or any(row.is_target for row in self.rows):
+            raise ValueError(f"{self.source_video}: outside rows must be distinct ascending non-target frames")
+
+
+class TtaOutside(OutsideClips):
+    dataset: Literal["tta"]
+    rows: tuple[TtaFrame, ...] = Field(strict=False)
+
+
+class TthqOutside(OutsideClips):
+    dataset: Literal["tthq"]
+    rows: tuple[TthqFrame, ...] = Field(strict=False)
+
+
+class BallYoloOutside(OutsideClips):
+    dataset: Literal["ball_yolo"]
+    # Frames of the part continue the label numbering after this many frames.
+    part_frame_offset: Index
+    rows: tuple[BallYoloFrame, ...] = Field(strict=False)
+
+
+class LatteMvOutside(OutsideClips):
+    dataset: Literal["latte_mv"]
+    rows: tuple[LatteMvFrame, ...] = Field(strict=False)
+
+
+OutsideRecord = Annotated[
+    TtaOutside | TthqOutside | BallYoloOutside | LatteMvOutside, Field(discriminator="dataset")
+]
+
+
 class ExternalSource(Document):
     """Release-level facts of an external dataset, kept beside its clips."""
 
@@ -460,8 +509,13 @@ class ExternalSource(Document):
     max_height: PositiveInt
     # Release items that yield no clip, with the reason.
     excluded: dict[str, str]
+    # Rows of the read release videos that no clip holds, by video.
+    outside_clips: tuple[OutsideRecord, ...] = Field(strict=False)
 
     def model_post_init(self, __context: object) -> None:
         relative_path(self.original_root)
         if (self.label_origin == "pseudo") != (self.dataset == "latte_mv"):
             raise ValueError("Only LATTE-MV positions are pseudo labels")
+        videos = [outside.source_video for outside in self.outside_clips]
+        if any(outside.dataset != self.dataset for outside in self.outside_clips) or videos != sorted(set(videos)):
+            raise ValueError("Outside rows must be of this dataset, one entry per video in path order")

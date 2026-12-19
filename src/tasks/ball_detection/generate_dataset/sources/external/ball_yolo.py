@@ -18,7 +18,10 @@ numbering. ``index`` is the 0-based decoded frame; each line is a YOLO box
 line, single spaces, numbers like ``0.5``, centres in ``[0, 1]``, sizes in
 ``(0, 1]``), and the ball is class ``0``. Every box of a label file is kept on
 its frame; frames without a file have none (the release labels some videos on
-every other frame).
+every other frame). Clips are cut around single-box frames; a label file
+further away (several boxes) stays in ``source.json`` (``outside_clips``), also
+for a part without any single-box label. Each label file is read once, and the
+folder hash comes from the bytes that were parsed.
 
 Corrections. Some labels do not sit on the released video's frame of the same
 index (measured per label, then checked by eye). ``label_shifts`` moves the
@@ -42,7 +45,6 @@ from pydantic import Field
 
 from src.tasks.ball_detection.data.datasets.contracts import (
     BallYoloFrame,
-    ExternalSource,
     LabelShift,
     Split,
     Sport,
@@ -56,7 +58,9 @@ from .common import (
     check_tree,
     decimal,
     decimal_fraction,
+    media_versions,
     probe_all,
+    read_release,
     sha256,
     text_lines,
 )
@@ -129,10 +133,10 @@ def _videos(root: Path, name: str, subset: Subset, aliases: dict[str, str], unre
     return result
 
 
-def read_boxes(path: Path) -> list[dict[str, Any]]:
+def read_boxes(data: bytes, path: Path) -> list[dict[str, Any]]:
     """The class-0 boxes of one label file, read as the release writes them."""
     boxes = []
-    for number, line in enumerate(text_lines(path, "\n"), 1):
+    for number, line in enumerate(text_lines(data, str(path), "\n"), 1):
         fields = line.split(" ")
         if len(fields) != 5 or fields[0] != BALL_CLASS:
             raise ValueError(f"{path} line {number}: expected 'class cx cy w h' of class {BALL_CLASS}, got {line!r}")
@@ -143,9 +147,11 @@ def read_boxes(path: Path) -> list[dict[str, Any]]:
     return boxes
 
 
-def read_labels(video: _Video) -> dict[int, list[dict[str, Any]]]:
-    """Boxes by label number; the whole file name must match and name a new number."""
+def read_labels(video: _Video) -> tuple[dict[int, list[dict[str, Any]]], str]:
+    """Boxes by label number and the folder hash of the same bytes; the whole file
+    name must match and name a new number."""
     labels: dict[int, list[dict[str, Any]]] = {}
+    digest = hashlib.sha256()
     pattern = re.compile(rf"{re.escape(video.name)}_([0-9]+)\.txt")
     for path in sorted(video.labels.iterdir()):
         found = pattern.fullmatch(path.name)
@@ -154,8 +160,10 @@ def read_labels(video: _Video) -> dict[int, list[dict[str, Any]]]:
         index = decimal(found.group(1), str(path))
         if index in labels:
             raise ValueError(f"{path}: label number {index} is given twice")
-        labels[index] = read_boxes(path)
-    return labels
+        data = read_release(path)
+        labels[index] = read_boxes(data, path)
+        digest.update(path.name.encode() + b"\0" + data + b"\0")
+    return labels, digest.hexdigest()
 
 
 def correct_labels(
@@ -185,15 +193,11 @@ def correct_labels(
     return placed
 
 
-def folder_sha256(directory: Path) -> str:
-    """A label folder has no single file: hash its file names and contents."""
-    digest = hashlib.sha256()
-    for path in sorted(directory.iterdir()):
-        digest.update(path.name.encode() + b"\0" + path.read_bytes() + b"\0")
-    return digest.hexdigest()
+def ball_yolo_videos(config: BallYolo, root: Path) -> tuple[list[VideoLabels], dict[str, str]]:
+    """Every part of every kept video that has a label, and the excluded videos'
+    files and label folders and the folders not fetched (excluded).
 
-
-def ball_yolo_videos(config: BallYolo, root: Path) -> tuple[list[VideoLabels], ExternalSource]:
+    A label folder has no single file: its hash covers the file names and contents."""
     subset_dirs = [path for subset in config.subsets.values() for path in (subset.videos, subset.labels)]
     check_tree(root, subset_dirs, config.unread, config.excluded_folders)
     unread = set(config.unread)
@@ -219,7 +223,9 @@ def ball_yolo_videos(config: BallYolo, root: Path) -> tuple[list[VideoLabels], E
     split_of = {video: split for split, members in config.split.items() for video in members}
     if sorted(split_of) != sorted(video.name for video in videos) or sum(map(len, config.split.values())) != len(split_of):
         raise ValueError("Ball-YOLO split must assign every kept video once")
-    timelines = probe_all([part for video in videos for part in video.parts], config.workers)
+    parts = [part for video in videos for part in video.parts]
+    versions = media_versions(parts)
+    timelines = probe_all(parts, config.workers)
     result: list[VideoLabels] = []
     for video in videos:
         first = timelines[video.parts[0]]
@@ -227,13 +233,12 @@ def ball_yolo_videos(config: BallYolo, root: Path) -> tuple[list[VideoLabels], E
             raise ValueError(f"Ball-YOLO {video.name}: parts differ in size")
         shifts = tuple(LabelShift(first=a, last=b, shift=c) for a, b, c in config.label_shifts.get(video.name, ()))
         dropped = tuple(tuple(span) for span in config.dropped_labels.get(video.name, ()))
-        labels = read_labels(video)
+        labels, annotation_sha256 = read_labels(video)
         placed = correct_labels(video.name, labels, shifts, dropped)  # type: ignore[arg-type]
         total = sum(len(timelines[part].pts) for part in video.parts)
         beyond = sorted(frame for frame in placed if frame >= total)
         if beyond:
             raise ValueError(f"Ball-YOLO {video.name}: labels for frames {beyond[:5]} beyond its {total} frames")
-        annotation_sha256 = folder_sha256(video.labels)
         offset = 0
         kept = 0
         for number, part in enumerate(video.parts, start=1):
@@ -243,11 +248,12 @@ def ball_yolo_videos(config: BallYolo, root: Path) -> tuple[list[VideoLabels], E
             }
             single = sorted(frame for frame, index in local.items() if len(labels[index]) == 1)
             prefix = f"ball_yolo/{video.subset}/{video.name}"
-            if single:
-                kept += 1
+            kept += bool(single)
+            if local:
                 result.append(
                     VideoLabels(
                         path=part,
+                        media_version=versions[part],
                         timeline=timeline,
                         clip_prefix=prefix if len(video.parts) == 1 else f"{prefix}/part{number}",
                         split=split_of[video.name],
@@ -273,14 +279,4 @@ def ball_yolo_videos(config: BallYolo, root: Path) -> tuple[list[VideoLabels], E
             offset += len(timeline.pts)
         if not kept:
             raise ValueError(f"Ball-YOLO {video.name}: no single-ball label")
-    source = ExternalSource(
-        dataset="ball_yolo",
-        origin=config.origin,
-        original_root=config.root,
-        label_origin="manual",
-        segment_context=config.segments.context,
-        segment_merge_gap=config.segments.merge_gap,
-        max_height=config.max_height,
-        excluded=dict(sorted({**config.excluded_folders, **excluded, **config.unread}.items())),
-    )
-    return result, source
+    return result, {**config.excluded_folders, **excluded}

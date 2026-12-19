@@ -3,7 +3,8 @@
 Every video frame is a uniform gray of ``frame_value(index)``, so a stored JPEG
 identifies the source frame it was decoded from. Each release has a ball on the
 last pixel centre of a train clip (``EDGES``), and the writers take the native
-frame size so the same releases can be stored downscaled.
+frame size so the same releases can be stored downscaled. TTHQ, Ball-YOLO and
+LATTE-MV also state frames that no clip holds (``OUTSIDE``).
 """
 
 from __future__ import annotations
@@ -86,7 +87,8 @@ def crlf(*lines: str) -> str:
 
 def write_tthq(root: Path, size: Size = SIZE) -> None:
     """Video ``01`` (40 frames, cut from 1 s = frame 10) and table-only ``204``;
-    cut frame 2 has a ball on the last pixel centre."""
+    cut frame 2 has a ball on the last pixel centre. Cut frame 14 (an ``End``) and
+    26 (a row without a ball) are further than the context from every ball."""
     annotations = root / "annotations"
     annotations.mkdir(parents=True)
     rows = [
@@ -94,11 +96,12 @@ def write_tthq(root: Path, size: Size = SIZE) -> None:
         tthq_row(3, 20.0, 14.0, 1.0),
         tthq_row(4, 0.0, 0.0, 0.0),
         tthq_row(20, 30.0, 16.0, 2.0),
+        tthq_row(26, 0.0, 0.0, 0.0),
     ]
     (annotations / "01_cut_keypoints.csv").write_bytes(crlf("#30", TTHQ_HEADER, *rows).encode())
     # As in the release: '#<cut frames>' for keypoints, '#<event rows>' for events.
     (annotations / "01_cut_events.csv").write_bytes(
-        crlf("#3", "frame;event", "3;Hit", "5;Frontspin", "20;Bounce").encode()
+        crlf("#4", "frame;event", "3;Hit", "5;Frontspin", "14;End", "20;Bounce").encode()
     )
     (annotations / "204_cut_keypoints.csv").write_bytes(
         crlf("#5", TTHQ_HEADER, tthq_row(1, 0.0, 0.0, 0.0)).encode()
@@ -170,12 +173,14 @@ def tta_config(size: Size = SIZE) -> dict[str, Any]:
 
 
 def write_latte(root: Path, size: Size = SIZE) -> None:
-    """Two matches with one rally each; rally ``match2_5`` has an undetected frame and
-    frame 1 of ``match1_3`` is on the last pixel centre. Each rally keeps a release
-    companion and ``match2_5`` a macOS ``.DS_Store``."""
+    """Two matches; rally ``match2_5`` has an undetected frame, frame 1 of
+    ``match1_3`` is on the last pixel centre and the first two frames of
+    ``match2_6`` are undetected further than the context from its ball. Each rally
+    keeps a release companion and ``match2_5`` a macOS ``.DS_Store``."""
     for match, rally, visible in (
         ("match1", "match1_3", [1, 1, 1]),
         ("match2", "match2_5", [1, 0, 1, 1]),
+        ("match2", "match2_6", [0, 0, 0, 0, 1]),
     ):
         directory = root / "release_data" / match / rally
         write_video(directory / f"{rally}.mp4", len(visible), size=size)
@@ -213,10 +218,11 @@ def write_ball_yolo(root: Path, size: Size = SIZE) -> None:
 
     ``rally`` labels: 1, 2 (shifted by +1 to frames 2, 3; label 2 is a one-pixel box
     touching the right edge, centred on the last pixel), 7 (frame 1 of part 2),
-    8 (two boxes) and 9 (dropped).
+    8 (two boxes), 9 (dropped), 11 (two boxes, past the context of part 2) and 14
+    (two boxes, frame 2 of part 3, which has no single-box label).
     """
     tennis_videos, tennis_labels = root / "tennis" / "Videos", root / "tennis" / "Labels"
-    for part in (1, 2):
+    for part in (1, 2, 3):
         write_video(tennis_videos / f"rally_({part}).mp4", 6, size=size)
     (tennis_videos / "README.MD").write_text("sources\n")
     labels = tennis_labels / "rally"
@@ -225,9 +231,10 @@ def write_ball_yolo(root: Path, size: Size = SIZE) -> None:
         (labels / f"rally_{index}.txt").write_text(yolo_line(x, 12, size=size) + "\n")
     edge = yolo_line(size[0] - 1, 12, width=1 / size[0], size=size)
     (labels / "rally_2.txt").write_text(edge + "\n")
-    (labels / "rally_8.txt").write_text(
-        yolo_line(8, 8, size=size) + "\n" + yolo_line(40, 30, size=size) + "\n"
-    )
+    for index in (8, 11, 14):
+        (labels / f"rally_{index}.txt").write_text(
+            yolo_line(8, 8, size=size) + "\n" + yolo_line(40, 30, size=size) + "\n"
+        )
     tt_videos, tt_labels = (
         root / "tableTennis" / "Videos" / "set",
         root / "tableTennis" / "Labels" / "set",
@@ -270,6 +277,13 @@ RELEASES = {
     "ball_yolo": (write_ball_yolo, ball_yolo_config),
     "latte_mv": (write_latte, latte_config),
 }
+# Video and decoded frames of the rows that no clip holds.
+OUTSIDE = {
+    "tta": {},
+    "tthq": {"videos/01_abcdefghijk.mp4": [24, 36]},
+    "ball_yolo": {"tennis/Videos/rally_(2).mp4": [5], "tennis/Videos/rally_(3).mp4": [2]},
+    "latte_mv": {"release_data/match2/match2_6/match2_6.mp4": [0, 1]},
+}
 # Train clip and frame of each release's ball on the last pixel centre (x = W - 1).
 EDGES = {
     "tta": ("tta/train_a/000000-000007", 2),
@@ -298,4 +312,5 @@ def build_external(data_root: Path, name: str, *, size: Size = SIZE, **changes: 
     source = TypeAdapter(Source).validate_python({**settings, **changes})
     destination = data_root / "ball_detection" / name
     destination.parent.mkdir(parents=True, exist_ok=True)
-    return Generation(source, release, destination).build()
+    dataset: BallDataset = Generation(source, release, destination).build()
+    return dataset

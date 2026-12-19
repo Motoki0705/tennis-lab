@@ -7,12 +7,13 @@ from pathlib import Path
 from src.tasks.ball_detection.data.datasets.contracts import (
     SOURCE_FILE,
     ClipMetadata,
+    ExternalSource,
     Split,
 )
 from src.tasks.ball_detection.data.datasets.writer import DatasetWriter
 
 from .ball_yolo import BallYolo, ball_yolo_videos
-from .common import write_videos
+from .common import outside_clips, video_stretches, write_videos
 from .latte_mv import LatteMv, latte_mv_videos
 from .tta import Tta, tta_videos
 from .tthq import Tthq, tthq_videos
@@ -23,17 +24,33 @@ ExternalConfig = Tta | Tthq | BallYolo | LatteMv
 def write_external(
     writer: DatasetWriter, config: ExternalConfig, root: Path
 ) -> list[tuple[ClipMetadata, Split]]:
-    """Validate the release below ``root``, then write its source facts and every clip."""
+    """Validate the release below ``root``, then write its source facts and every clip.
+
+    ``source.json`` records the release items that yield no clip (``excluded``) and
+    the rows of read videos that no clip holds (``outside_clips``)."""
     if isinstance(config, Tta):
-        videos, source = tta_videos(config, root)
+        videos, excluded = tta_videos(config, root)
     elif isinstance(config, Tthq):
-        videos, source = tthq_videos(config, root)
+        videos, excluded = tthq_videos(config, root)
     elif isinstance(config, BallYolo):
-        videos, source = ball_yolo_videos(config, root)
+        videos, excluded = ball_yolo_videos(config, root)
     else:
-        videos, source = latte_mv_videos(config, root)
+        videos, excluded = latte_mv_videos(config, root)
+    plans = [(video, video_stretches(video, config.segments)) for video in videos]
+    outside = [record for video, cut in plans if (record := outside_clips(video, cut)) is not None]
+    source = ExternalSource(
+        dataset=config.dataset,
+        origin=config.origin,
+        original_root=config.root,
+        label_origin="pseudo" if isinstance(config, LatteMv) else "manual",
+        segment_context=config.segments.context,
+        segment_merge_gap=config.segments.merge_gap,
+        max_height=config.max_height,
+        excluded=dict(sorted({**excluded, **config.unread}.items())),
+        outside_clips=tuple(sorted(outside, key=lambda record: record.source_video)),
+    )
     writer.sidecar(SOURCE_FILE, source)
-    records = write_videos(writer, videos, config, label=config.dataset)
+    records = write_videos(writer, plans, config, label=config.dataset)
     return [(clip, split) for clip, split in records]
 
 

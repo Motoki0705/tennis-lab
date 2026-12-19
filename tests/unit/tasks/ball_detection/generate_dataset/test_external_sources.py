@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import shutil
 from fractions import Fraction
 from pathlib import Path
@@ -12,12 +14,17 @@ import pytest
 from src.tasks.ball_detection.data.datasets.contracts import (
     BallYoloClip,
     BallYoloFrame,
+    BallYoloOutside,
+    ExternalClip,
     ExternalSource,
+    LatteMvFrame,
     TthqFrame,
     resize_by_endpoints,
 )
+from src.tasks.ball_detection.data.datasets.external import check_outside
 from src.tasks.ball_detection.data.datasets.reader import BallDataset, CameraClip
 from src.tasks.ball_detection.data.datasets.rows import check_frames
+from src.tasks.ball_detection.generate_dataset.sources.external import tta
 from src.tasks.ball_detection.generate_dataset.sources.external.ball_yolo import (
     _Video,
     read_boxes,
@@ -32,8 +39,12 @@ from src.tasks.ball_detection.generate_dataset.sources.external.common import (
     table,
     text_lines,
 )
+from src.tasks.ball_detection.generate_dataset.sources.external.latte_mv import (
+    read_ball_csv,
+)
 from src.tasks.ball_detection.generate_dataset.sources.external.tta import _entries
 from tests.support.tasks.ball_detection.external_sources import (
+    OUTSIDE,
     SIZE,
     build_external,
     crlf,
@@ -86,6 +97,7 @@ def test_tta_visibility_codes_split_and_stored_frames(tmp_path: Path) -> None:
         segment_merge_gap=4,
         max_height=48,
         excluded={"README.md": "dataset card", "videos/unlabelled.mp4": "no release JSON annotates it"},
+        outside_clips=(),
     )
     renamed = dataset.read_clip("tta/train_b/000000-000003").metadata
     assert (renamed.recording_id, renamed.source_video) == ("train_b", "videos/train b.mp4")  # type: ignore[union-attr]
@@ -140,6 +152,15 @@ def test_tthq_cut_offset_events_and_flags(tmp_path: Path) -> None:
         "annotations/204_cut_keypoints.csv": "table keypoints only",
         "video_list.txt": "download list",
     }
+    # An event and a row without a ball far from every ball stay in source.json.
+    (outside,) = dataset.source.outside_clips
+    assert (outside.source_video, outside.native_size) == ("videos/01_abcdefghijk.mp4", SIZE)
+    assert [(r.frame_index, r.ball_flag, r.source_events, r.event) for r in outside.rows] == [  # type: ignore[union-attr]
+        (24, None, ("End",), "unlabeled"),
+        (36, 0, (), "unlabeled"),
+    ]
+    # Video frames with the video's own timestamps (10 fps).
+    assert [row.pts * later.time_base for row in outside.rows] == [Fraction(24, 10), Fraction(36, 10)]
 
 
 def test_ball_yolo_parts_corrections_and_unidentified_boxes(tmp_path: Path) -> None:
@@ -173,6 +194,12 @@ def test_ball_yolo_parts_corrections_and_unidentified_boxes(tmp_path: Path) -> N
         "tableTennis/openTT": "not fetched",
         "tennis/Videos/README.MD": "notes",
     }
+    # Two-box labels past the context of part 2, and the only label of part 3.
+    outside = {record.source_video: record for record in dataset.source.outside_clips}
+    third = outside["tennis/Videos/rally_(3).mp4"]
+    assert isinstance(third, BallYoloOutside) and third.part_frame_offset == 12
+    assert [(row.frame_index, row.label_index, len(row.boxes)) for row in third.rows] == [(2, 14, 2)]
+    assert [row.label_index for row in outside["tennis/Videos/rally_(2).mp4"].rows] == [11]  # type: ignore[union-attr]
     serve = dataset.read_clip("ball_yolo/table_tennis_set/serve/000000-000004")
     assert serve.metadata.sport == "table_tennis" and _kinds(serve)[2] == ("observed",)
     assert dataset.split_of(serve.metadata.clip_id) == "test"
@@ -195,6 +222,7 @@ def test_latte_mv_pseudo_labels_keep_every_frame(tmp_path: Path) -> None:
     assert [c.clip_id for c in dataset.clips] == [
         "latte_mv/match1/match1_3/000000-000003",
         "latte_mv/match2/match2_5/000000-000004",
+        "latte_mv/match2/match2_6/000002-000005",
     ]
     clip = dataset.read_clip("latte_mv/match2/match2_5/000000-000004")
     assert _kinds(clip) == [("observed",), (), ("observed",), ("observed",)]
@@ -202,6 +230,77 @@ def test_latte_mv_pseudo_labels_keep_every_frame(tmp_path: Path) -> None:
     assert clip[2].balls[0].xy_native == (12.0, 22.0) and clip[2].balls[0].occluded is None
     assert clip.metadata.label_origin == "pseudo"  # type: ignore[union-attr]
     assert dataset.source is not None and dataset.source.label_origin == "pseudo"
+    (outside,) = dataset.source.outside_clips
+    assert [(row.frame_index, row.visibility) for row in outside.rows] == [(0, 0), (1, 0)]  # type: ignore[union-attr]
+
+
+@pytest.mark.parametrize("name", ["tta", "tthq", "ball_yolo", "latte_mv"])
+def test_every_stated_frame_is_in_a_clip_or_outside_them(tmp_path: Path, name: str) -> None:
+    dataset = build_external(tmp_path, name)
+    assert dataset.source is not None
+    outside = {record.source_video: [row.frame_index for row in record.rows] for record in dataset.source.outside_clips}
+    assert outside == OUTSIDE[name]
+    for clip in dataset.clips:
+        assert isinstance(clip, ExternalClip)
+        held = range(clip.source_frame_start, clip.source_frame_start + clip.frame_count)
+        assert not set(held) & set(outside.get(clip.source_video, []))
+
+
+def test_outside_rows_are_checked_like_clip_rows(tmp_path: Path) -> None:
+    dataset = build_external(tmp_path, "ball_yolo")
+    source, clips = dataset.source, [clip for clip in dataset.clips if isinstance(clip, ExternalClip)]
+    assert source is not None
+    check_outside(source, clips)
+    second = next(r for r in source.outside_clips if r.source_video == "tennis/Videos/rally_(2).mp4")
+    row = second.rows[0]
+    assert isinstance(row, BallYoloFrame)
+    off_grid = row.model_copy(update={"boxes": (row.boxes[0].model_copy(update={"cx": 1.0}), row.boxes[1])})
+    for bad, reason in (
+        (second.model_copy(update={"rows": (row.model_copy(update={"frame_index": 1}),)}), "of a clip"),
+        (second.model_copy(update={"rows": (off_grid,)}), "pixel-centre grid"),
+        (second.model_copy(update={"native_size": (32, 24)}), "disagree with its clips"),
+        (second.model_copy(update={"part_frame_offset": 0}), "disagree with its clips"),
+    ):
+        changed = tuple(bad if r is second else r for r in source.outside_clips)
+        with pytest.raises(ValueError, match=reason):
+            check_outside(source.model_copy(update={"outside_clips": changed}), clips)
+    document = source.model_dump(mode="json")
+    document["outside_clips"][0]["dataset"] = "tta"
+    with pytest.raises(ValueError):
+        ExternalSource.model_validate(document)
+
+
+def test_release_files_are_hashed_from_the_bytes_parsed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    release, _ = write_release(tmp_path, "tta")
+    original = (release / "train.json").read_bytes()
+    probe = tta.probe_all
+
+    def probe_then_edit(paths: list[Path], workers: int) -> object:
+        # The release is corrected while the videos are probed, after train.json was read.
+        timelines = probe(paths, workers)
+        (release / "train.json").write_bytes(original.replace(b'"ball_x": 10', b'"ball_x": 11'))
+        return timelines
+
+    monkeypatch.setattr(tta, "probe_all", probe_then_edit)
+    dataset = build_external(tmp_path, "tta")
+    clip = dataset.read_clip("tta/train_a/000000-000007")
+    assert clip.metadata.annotation_sha256 == hashlib.sha256(original).hexdigest()  # type: ignore[union-attr]
+    assert clip[1].balls[0].xy_native == (10.0, 12.0)
+
+
+def test_a_video_changed_during_the_build_never_publishes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    write_release(tmp_path, "tta")
+    probe = tta.probe_all
+
+    def probe_then_touch(paths: list[Path], workers: int) -> object:
+        timelines = probe(paths, workers)
+        os.utime(paths[0], ns=(1, 1))  # same bytes, another file version
+        return timelines
+
+    monkeypatch.setattr(tta, "probe_all", probe_then_touch)
+    with pytest.raises(ValueError, match="videos changed while the dataset was built"):
+        build_external(tmp_path, "tta")
+    assert not (tmp_path / "ball_detection" / "tta").exists()
 
 
 def test_segments_merge_close_labels_and_pad_with_context() -> None:
@@ -223,19 +322,6 @@ def _break_tta(root: Path, fault: str) -> dict[str, object]:
     if fault == "unconfigured release json":
         # Labels of the unannotated video, beside the two read files.
         (root / "val.json").write_text(json.dumps([{"video": "unlabelled", "width": 64, "height": 48, "ball_pos": []}]))
-    if fault in ("fractional frame", "boolean frame"):
-        # int() would truncate both to frame 1 and label another image.
-        entries = json.loads((root / "train.json").read_text())
-        entries[1]["ball_pos"][0]["frame"] = 1.75 if fault == "fractional frame" else True
-        (root / "train.json").write_text(json.dumps(entries))
-    if fault == "conflicting duplicate":
-        entries = json.loads((root / "test.json").read_text())
-        entries[1]["ball_pos"][0]["ball_x"] = 21
-        (root / "test.json").write_text(json.dumps(entries))
-    if fault == "unknown visibility":
-        entries = json.loads((root / "train.json").read_text())
-        entries[0]["ball_pos"][0]["visibility"] = "V4"
-        (root / "train.json").write_text(json.dumps(entries))
     return {}
 
 
@@ -266,8 +352,6 @@ def _break_ball_yolo(root: Path, fault: str) -> dict[str, object]:
         (root / "tennis/Labels/rally/rally_3.txt").write_text(yolo_line(5, 5) + "\n")
     if fault == "unused correction":
         return {"dropped_labels": {"rally": [[9, 9], [20, 21]]}}
-    if fault == "unknown class":
-        (root / "tennis/Labels/rally/rally_7.txt").write_text("1 0.5 0.5 0.1 0.1\n")
     if fault == "leading zero":
         # rally_07.txt and rally_7.txt would both be label 7.
         (root / "tennis/Labels/rally/rally_07.txt").write_text(yolo_line(5, 5) + "\n")
@@ -287,19 +371,11 @@ def _break_latte(root: Path, fault: str) -> dict[str, object]:
     if fault == "rally without ball":
         csv = root / "release_data/match1/match1_3/match1_3_ball.csv"
         csv.write_text("Frame,Visibility,X,Y\n0,0,0,0\n1,0,0,0\n2,0,0,0\n")
-    if fault == "missing frame":
-        csv = root / "release_data/match1/match1_3/match1_3_ball.csv"
-        csv.write_text("Frame,Visibility,X,Y\n0,1,1,1\n2,1,1,1\n")
     rally = root / "release_data/match1/match1_3"
     if fault == "unconfigured video":
         shutil.copyfile(rally / "match1_3.mp4", rally / "match1_3_b.mp4")
     if fault == "unconfigured ball csv":
         shutil.copyfile(rally / "match1_3_ball.csv", rally / "match1_3_b_ball.csv")
-    if fault == "spelled number":
-        (rally / "match1_3_ball.csv").write_text("Frame,Visibility,X,Y\n0,1,+1,1\n1,1,1,1\n2,1,1,1\n")
-    if fault == "extra column":
-        # 0,1,10,20 with a stray field: DictReader would store (1, 10) and drop 20.
-        (rally / "match1_3_ball.csv").write_text("Frame,Visibility,X,Y\n0,1,1,10,20\n1,1,1,1\n2,1,1,1\n")
     if fault == "unconfigured root entry":
         (root / "release_data_v2").mkdir()
     return {}
@@ -308,10 +384,6 @@ def _break_latte(root: Path, fault: str) -> dict[str, object]:
 # (dataset, fault, breaker, the reason the build must give)
 FAULTS = [
     ("tta", "unconfigured video", _break_tta, "unconfigured"),
-    ("tta", "conflicting duplicate", _break_tta, "different labels"),
-    ("tta", "unknown visibility", _break_tta, "unexpected point"),
-    ("tta", "fractional frame", _break_tta, "expected an integer"),
-    ("tta", "boolean frame", _break_tta, "expected an integer"),
     ("tta", "unconfigured release json", _break_tta, r"unconfigured \['val.json'\]"),
     ("tthq", "unknown event", _break_tthq, "unknown event"),
     ("tthq", "wrong rate", _break_tthq, "fps"),
@@ -322,7 +394,6 @@ FAULTS = [
     ("tthq", "unconfigured root file", _break_tthq, r"unconfigured \['notes.txt'\]"),
     ("ball_yolo", "colliding shift", _break_ball_yolo, "land on frame"),
     ("ball_yolo", "unused correction", _break_ball_yolo, "covers no label"),
-    ("ball_yolo", "unknown class", _break_ball_yolo, "of class 0, got '1 0.5"),
     ("ball_yolo", "leading zero", _break_ball_yolo, "rally_07.txt: expected a non-negative integer"),
     ("ball_yolo", "folder and alias", _break_ball_yolo, "both name serve"),
     (
@@ -332,11 +403,8 @@ FAULTS = [
         r"unconfigured \['tableTennis/Labels/new', 'tableTennis/Videos/new'\]",
     ),
     ("latte_mv", "rally without ball", _break_latte, "without any detected ball"),
-    ("latte_mv", "missing frame", _break_latte, "frames must be"),
     ("latte_mv", "unconfigured video", _break_latte, r"unexpected \['match1_3_b.mp4'\]"),
     ("latte_mv", "unconfigured ball csv", _break_latte, r"unexpected \['match1_3_b_ball.csv'\]"),
-    ("latte_mv", "spelled number", _break_latte, "expected a non-negative integer, got '\\+1'"),
-    ("latte_mv", "extra column", _break_latte, "line 2: 5 fields, the header has 4"),
     ("latte_mv", "unconfigured root entry", _break_latte, r"unconfigured \['release_data_v2'\]"),
 ]
 
@@ -362,14 +430,11 @@ def test_release_text_is_read_as_written(tmp_path: Path) -> None:
         ("\ufeffa;b\n".encode(), "byte order mark"),
         (b"a;b\nc;d", "ended by"),
     ):
-        path.write_bytes(data)
         with pytest.raises(ValueError, match=reason):
-            text_lines(path, "\n")
-    path.write_bytes(b"#1\r\nframe;event\r\n3;Hit\r\n")
-    assert text_lines(path, "\r\n") == ["#1", "frame;event", "3;Hit"]
-    path.write_bytes(b"#1\nframe;event\n3;Hit\n")
+            text_lines(data, str(path), "\n")
+    assert text_lines(b"#1\r\nframe;event\r\n3;Hit\r\n", "t", "\r\n") == ["#1", "frame;event", "3;Hit"]
     with pytest.raises(ValueError, match="ended by"):
-        text_lines(path, "\r\n")
+        text_lines(b"#1\nframe;event\n3;Hit\n", "t", "\r\n")
     assert table(["frame;event", "3;Hit"], ";", ("frame", "event"), "t") == [{"frame": "3", "event": "Hit"}]
     for lines, reason in (
         (["frame;event", "3;Hit;Bounce"], "line 2: 3 fields"),
@@ -411,16 +476,56 @@ def test_tta_refuses_a_key_repeated_in_one_object(tmp_path: Path) -> None:
     point = '{"frame": 1, "ball_x": 1, "ball_y": 1, "visibility": "V1"}'
     entry = '[{"video": "a", "width": 64, "height": 48, "ball_pos": [%s]%s}]'
     path = tmp_path / "train.json"
-    path.write_text(entry % (point, ""))
-    assert set(_entries(path)) == {"a"}
+    assert set(_entries((entry % (point, "")).encode(), path)) == {"a"}
     # json.loads would keep the last value of each repeated key without a word.
     for text, key in (
         (entry % (point, ', "ball_pos": []'), "ball_pos"),
         (entry % (point.replace('"frame": 1', '"frame": 1, "frame": 2'), ""), "frame"),
     ):
-        path.write_text(text)
         with pytest.raises(ValueError, match=f"Duplicate JSON key '{key}'"):
-            _entries(path)
+            _entries(text.encode(), path)
+
+
+def _tta_document(*points: dict[str, object]) -> bytes:
+    return json.dumps([{"video": "a", "width": 64, "height": 48, "ball_pos": [point]} for point in points]).encode()
+
+
+def test_tta_checks_every_entry_before_merging_a_repeated_video(tmp_path: Path) -> None:
+    path = tmp_path / "test.json"
+    good = {"frame": 323, "ball_x": 296, "ball_y": 1, "visibility": "V1"}
+    merged = _entries(_tta_document(good, good), path)["a"]
+    assert merged.fields == {323: {"visibility": "V1", "raw_x": 296.0, "raw_y": 1.0}}
+    # 323.0 == 323 and True == 1 in Python: a repeated entry must not hide either.
+    for key, bad in (("frame", 323.0), ("ball_x", 296.0), ("ball_y", True)):
+        wrong = {**good, key: bad}
+        for order in ((wrong, good), (good, wrong)):
+            with pytest.raises(ValueError, match="expected an integer"):
+                _entries(_tta_document(*order), path)
+    for point, reason in (
+        ({**good, "ball_x": 297}, "different labels"),
+        ({**good, "visibility": "V4"}, "unexpected point"),
+        ({**good, "frame": 1.75}, "expected an integer"),
+    ):
+        with pytest.raises(ValueError, match=reason):
+            _entries(_tta_document(good, point), path)
+
+
+def test_latte_mv_ball_csv_is_read_as_written(tmp_path: Path) -> None:
+    path = tmp_path / "r_ball.csv"
+    assert read_ball_csv(b"Frame,Visibility,X,Y\n0,1,1,2\n1,0,0,0\n", path, 2) == {
+        0: {"visibility": 1, "raw_x": 1, "raw_y": 2},
+        1: {"visibility": 0, "raw_x": 0, "raw_y": 0},
+    }
+    for data, reason in (
+        (b"Frame,Visibility,X,Y\n0,1,1,1\n2,1,1,1\n", "frames must be"),
+        (b"Frame,Visibility,X,Y\n0,1,+1,1\n1,1,1,1\n", "expected a non-negative integer, got '\\+1'"),
+        # 0,1,10,20 with a stray field: DictReader would store (1, 10) and drop 20.
+        (b"Frame,Visibility,X,Y\n0,1,1,10,20\n1,1,1,1\n", "line 2: 5 fields, the header has 4"),
+        (b"Frame,Visibility,X,Y\n0,2,1,1\n1,1,1,1\n", "visibility"),
+    ):
+        with pytest.raises(ValueError, match=reason):
+            read_ball_csv(data, path, 2)
+    assert isinstance(LatteMvFrame.model_validate({"frame_index": 0, "pts": 0, "is_target": False, "visibility": 0, "raw_x": 0, "raw_y": 0}), LatteMvFrame)
 
 
 def test_ball_yolo_label_files_are_read_as_written(tmp_path: Path) -> None:
@@ -428,7 +533,10 @@ def test_ball_yolo_label_files_are_read_as_written(tmp_path: Path) -> None:
     labels.mkdir()
     (labels / "rally_7.txt").write_text(yolo_line(5, 5) + "\n")
     video = _Video("tennis", "tennis", "rally", (), labels)
-    assert list(read_labels(video)) == [7]
+    boxes, digest = read_labels(video)
+    assert list(boxes) == [7]
+    data = (labels / "rally_7.txt").read_bytes()
+    assert digest == hashlib.sha256(b"rally_7.txt\0" + data + b"\0").hexdigest()
     # Python's ``$`` also matches before a final newline; the whole name must match.
     (labels / "rally_7.txt\n").write_text(yolo_line(40, 30) + "\n")
     with pytest.raises(ValueError, match="Unexpected Ball-YOLO label entry"):
@@ -436,16 +544,15 @@ def test_ball_yolo_label_files_are_read_as_written(tmp_path: Path) -> None:
     path = tmp_path / "box.txt"
     for line, reason in (
         ("0 0.5  0.5 0.1 0.1", "expected 'class cx cy w h'"),
+        ("1 0.5 0.5 0.1 0.1", "of class 0, got '1 0.5"),
         ("0 0.5 0.5 0.1 1e-3", "expected a number"),
         ("0 1.5 0.5 0.1 0.1", "leaves the normalized frame"),
         ("0 0.5 0.5 0.0 0.1", "leaves the normalized frame"),
     ):
-        path.write_text(line + "\n")
         with pytest.raises(ValueError, match=reason):
-            read_boxes(path)
-    path.write_bytes(b"0 0.5 0.5 0.1 0.1\r\n")
+            read_boxes((line + "\n").encode(), path)
     with pytest.raises(ValueError, match="stray line break"):
-        read_boxes(path)
+        read_boxes(b"0 0.5 0.5 0.1 0.1\r\n", path)
 
 
 def test_shipped_external_configs_compose(tmp_path: Path) -> None:

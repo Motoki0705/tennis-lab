@@ -12,7 +12,8 @@ video in the extracted release (``source_video`` names the rally directory).
 video, its ball CSV and those companions only (macOS ``.DS_Store`` files of the
 release are ignored); any other file stops the build. The ball CSV is read as
 written: ``\n`` line ends, no empty line, exactly four fields per row, every
-number a plain non-negative decimal integer.
+number a plain non-negative decimal integer; it is read once and hashed from the
+bytes that were parsed.
 
 The release has no split: whole matches go to train, val and test by the
 deterministic group split, weighted by frames with a detected ball.
@@ -26,7 +27,6 @@ from pathlib import Path
 from typing import Any, Literal
 
 from src.tasks.ball_detection.data.datasets.contracts import (
-    ExternalSource,
     LatteMvFrame,
     Split,
 )
@@ -36,9 +36,12 @@ from src.utils.data.splits import GroupSplitConfig, make_group_split_map
 from .common import (
     Output,
     VideoLabels,
+    bytes_sha256,
     check_tree,
     decimal,
+    media_versions,
     probe_all,
+    read_release,
     sha256,
     table,
     text_lines,
@@ -101,9 +104,9 @@ def _check_rally(rally: Path) -> None:
         )
 
 
-def read_ball_csv(path: Path, frame_count: int) -> dict[int, dict[str, Any]]:
+def read_ball_csv(data: bytes, path: Path, frame_count: int) -> dict[int, dict[str, Any]]:
     """Fields of every decoded frame; the CSV must list each frame once, in order."""
-    rows = table(text_lines(path, "\n"), ",", COLUMNS, str(path))
+    rows = table(text_lines(data, str(path), "\n"), ",", COLUMNS, str(path))
     if [decimal(row["Frame"], f"{path} Frame") for row in rows] != list(range(frame_count)):
         raise ValueError(f"{path}: frames must be 0..{frame_count - 1} in order, once each")
     fields: dict[int, dict[str, Any]] = {}
@@ -119,17 +122,22 @@ def read_ball_csv(path: Path, frame_count: int) -> dict[int, dict[str, Any]]:
     return fields
 
 
-def latte_mv_videos(config: LatteMv, root: Path) -> tuple[list[VideoLabels], ExternalSource]:
+def latte_mv_videos(config: LatteMv, root: Path) -> tuple[list[VideoLabels], dict[str, str]]:
+    """Every rally with a detected ball; the release has nothing to exclude."""
     check_tree(root, (RELEASE_DIR,), config.unread)
     rallies = rally_dirs(root)
     paths = [rally / f"{rally.name}.mp4" for rally in rallies]
+    versions = media_versions(paths)
     timelines = probe_all(paths, config.workers)
     labelled: list[tuple[Path, Path, dict[int, dict[str, Any]], list[int]]] = []
+    hashes: dict[Path, str] = {}
     weights: dict[str, int] = {}
     without_ball: list[str] = []
     for rally, path in zip(rallies, paths, strict=True):
         csv_path = rally / f"{rally.name}_ball.csv"
-        fields = read_ball_csv(csv_path, len(timelines[path].pts))
+        data = read_release(csv_path)
+        fields = read_ball_csv(data, csv_path, len(timelines[path].pts))
+        hashes[csv_path] = bytes_sha256(data)
         visible = [frame for frame, row in fields.items() if row["visibility"] == 1]
         if not visible:
             without_ball.append(rally.name)
@@ -140,13 +148,14 @@ def latte_mv_videos(config: LatteMv, root: Path) -> tuple[list[VideoLabels], Ext
         # Reported, not skipped silently: the build fails and names them.
         raise ValueError(f"LATTE-MV rallies without any detected ball: {without_ball[:10]} ({len(without_ball)})")
     with ThreadPoolExecutor(max_workers=config.workers) as pool:
-        files = [file for rally, csv_path, _, _ in labelled for file in (rally / f"{rally.name}.mp4", csv_path)]
-        hashes = dict(zip(files, pool.map(sha256, files), strict=True))
+        videos_of = [rally / f"{rally.name}.mp4" for rally, _, _, _ in labelled]
+        hashes.update(zip(videos_of, pool.map(sha256, videos_of), strict=True))
     split_config = GroupSplitConfig(config.split.val_ratio, config.split.test_ratio, config.split.seed)
     splits: dict[str, Split] = make_group_split_map(dict(sorted(weights.items())), split_config)
     videos = [
         VideoLabels(
             path=rally / f"{rally.name}.mp4",
+            media_version=versions[rally / f"{rally.name}.mp4"],
             timeline=timelines[rally / f"{rally.name}.mp4"],
             clip_prefix=f"latte_mv/{rally.parent.name}/{rally.name}",
             split=splits[rally.parent.name],
@@ -167,14 +176,4 @@ def latte_mv_videos(config: LatteMv, root: Path) -> tuple[list[VideoLabels], Ext
         )
         for rally, csv_path, fields, visible in labelled
     ]
-    source = ExternalSource(
-        dataset="latte_mv",
-        origin=config.origin,
-        original_root=config.root,
-        label_origin="pseudo",
-        segment_context=config.segments.context,
-        segment_merge_gap=config.segments.merge_gap,
-        max_height=config.max_height,
-        excluded=dict(sorted(config.unread.items())),
-    )
-    return videos, source
+    return videos, {}

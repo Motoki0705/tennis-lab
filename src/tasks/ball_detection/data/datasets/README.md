@@ -20,7 +20,7 @@ Meiji は `recording_id` と `recording_kind`（`3cam` または `4cam`）で収
 |---|---|
 | Web | `annotations/<clip>.jsonl`。clip PTS、確認できた元動画の frame／PTS、注釈対象区間、レビュー、注記、境界、順序付きの球と元座標、遮蔽、補間の support |
 | TrackNet | `annotations/<game>/<clip>.csv`。配布 CSV のファイル名、visibility、座標、status と、保存画像に対応する点種、画像内座標、イベント。公称 fps を使い PTS は 0 始まりの連番。配布 CSV に記載された 0 と空欄は別の値 |
-| 外部4件 | `annotations/<clip>.jsonl`。配布物の値をそのまま保持する（TTA の visibility 符号と座標、TTHQ の球 flag・座標・イベント名、Ball-YOLO の補正後のラベル番号と全 box、LATTE-MV の visibility と座標）。`source.json` に配布元、原本の位置、手動注釈か擬似ラベルか、clip 化の規則、clip にしなかった原本の項目（ファイル・フォルダー、取得しなかったフォルダー）とその理由 |
+| 外部4件 | `annotations/<clip>.jsonl`。配布物の値をそのまま保持する（TTA の visibility 符号と座標、TTHQ の球 flag・座標・イベント名、Ball-YOLO の補正後のラベル番号と全 box、LATTE-MV の visibility と座標）。`source.json` に配布元、原本の位置、手動注釈か擬似ラベルか、clip 化の規則、clip にしなかった原本の項目（ファイル・フォルダー、取得しなかったフォルダー）とその理由、どの clip にも入らない frame の行（`outside_clips`） |
 | Meiji | `recordings/<recording>/clips/<clip>/clip.json` に共有 frame 数、各 camera の元動画内の両端を含む frame 範囲、同期 offset と letterbox。各 `camN.jsonl` に点、遮蔽、申告 visibility／confidence、support、注記、元注釈の時刻。4cam の `events.json` は同期 clip 軸の採録イベント、除外、判定不能区間、ポイント判定を保持 |
 
 Web・TrackNet・Meiji 3cam の位置は保存画像の画素単位で、元素材の座標も別に保持します。
@@ -39,6 +39,12 @@ JPEG Q90 で保存します。`xy_native` は元画素の番号（画素 `i` の
 （x に `(W′−1)/(W−1)`、y に `(H′−1)/(H−1)`）で、元の最終画素の中心は保存画像の最終画素の中心になります。
 学習の両経路も同じ端点で正規化します（`SelectedClip.endpoints`）。clip には競技（`sport`）と
 元動画の相対パスを記録します。配布物の値から球への対応は [external.py](external.py) にまとめています。
+
+区間から `segment_context` より離れた frame の記録（box が複数ある Ball-YOLO のラベル、TTHQ のイベントや球のない行、
+LATTE-MV の未検出の行、単一球のない Ball-YOLO の part の全ラベル）は、clip の行と同じ型で `source.json` の
+`outside_clips` に動画ごとに残します。`frame_index` は元動画の復号順の番号、`pts` は元動画の時刻、`is_target` は
+false です。読込では clip の行と同じ検査を行い、どの clip の範囲にもないことを確かめます。原本の記録は、clip の行、
+`outside_clips`、`excluded` のどれかに必ず入ります。
 
 | 出自 | 球の記録 | 記録しない値 |
 |---|---|---|

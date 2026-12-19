@@ -40,8 +40,8 @@ val/test の clip を抽選で増減させることはありません。
 [教師判定](teacher.py) は frame ごとに点列、位置の有効性、heatmap の正例・負例・対象外、各損失の重み（有効 1、対象外 0）、
 単一観測点の評価参照を返します。`teacher` の既定は `observed_only` です。train に限り `observed_and_interpolated`
 で補間を、`located` でさらに遮蔽推定・推定・候補支持を採用できます。未解決、未レビュー、4cam の画素中心範囲外と
-画面外申告付き推定は対象外です。4cam は各軸で両端の画素中心を対応させ、保存座標とモデル入力座標を相互変換します。
-native 座標への復元も 4cam は各軸の端点、他の収録は幅の比を使います。
+画面外申告付き推定は対象外です。保存座標・モデル入力座標・native 座標の相互変換は、収録ごとに
+[dataset の座標規約](datasets/README.md#ディレクトリ構成) に従います（`SelectedClip.endpoints` が端点の写し方を選びます）。
 
 Web の `presence="unknown"` と、`blocking=true` の注記が1件でもある frame は、
 [レビュー・統計と共通の判定](datasets/observations.py)で下表の判定前に除外します。

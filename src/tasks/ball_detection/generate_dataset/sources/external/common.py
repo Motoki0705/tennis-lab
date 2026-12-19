@@ -6,7 +6,14 @@ apart share one clip, padded by ``context`` frames on both sides
 (``is_target=False``); frames between the first and last such frame are
 targets even without a label. Frame ``i`` of a clip is decoded frame
 ``source_frame_start + i`` of its video, in presentation order (``probe_video``);
-its ``pts`` are the video's own timestamps.
+its ``pts`` are the video's own timestamps. Every other frame the release
+states (several boxes, an event, no ball) further away is kept in
+``source.json`` as the row a clip would hold (``outside_clips``), so each
+release record ends up in a clip or there.
+
+Provenance: an annotation file is read once and both parsed and hashed from
+those bytes (``read_release``); a video's file version (``file_version``) is
+taken before it is probed and must be unchanged once its clips are encoded.
 
 Images: decoded RGB, downscaled with ``INTER_AREA`` to ``max_height`` when
 taller (the width must stay an integer), and stored as JPEG Q90.
@@ -14,6 +21,7 @@ taller (the width must stay an integer), and stored as JPEG Q90.
 
 from __future__ import annotations
 
+import hashlib
 import re
 from collections.abc import Collection, Iterator, Mapping, Sequence
 from concurrent.futures import Future, ProcessPoolExecutor, ThreadPoolExecutor
@@ -26,6 +34,7 @@ from typing import Any
 import cv2
 import numpy as np
 from numpy.typing import NDArray
+from pydantic import TypeAdapter
 
 from src.tasks.ball_detection.data.datasets.contracts import (
     CLIP_MODEL,
@@ -33,6 +42,7 @@ from src.tasks.ball_detection.data.datasets.contracts import (
     ExternalFrame,
     FrameRecord,
     Index,
+    OutsideRecord,
     Split,
     clip_paths,
 )
@@ -40,6 +50,7 @@ from src.tasks.ball_detection.data.datasets.integrity import file_hash
 from src.tasks.ball_detection.data.datasets.writer import DatasetWriter
 from src.tasks.base.annotation.contracts import Document, PositiveInt
 from src.tasks.base.annotation.media import Timeline, decode_range, probe_video
+from src.utils.data.verification import FileVersion, file_version
 
 
 class Segments(Document):
@@ -70,9 +81,10 @@ class Stretch:
 
 
 def stretches(frames: Sequence[int], frame_count: int, segments: Segments) -> list[Stretch]:
+    """Clip ranges around the single-ball ``frames``; none without such a frame."""
     ordered = sorted(set(frames))
     if not ordered:
-        raise ValueError("No single-ball frames to cut into clips")
+        return []
     if ordered[0] < 0 or ordered[-1] >= frame_count:
         raise ValueError(
             f"Labelled frames {ordered[0]}..{ordered[-1]} exceed the {frame_count} video frames"
@@ -120,17 +132,30 @@ def json_integer(value: object, where: str, *, minimum: int | None = None) -> in
     return value
 
 
-def text_lines(path: Path, newline: str) -> list[str]:
+def read_release(path: Path) -> bytes:
+    """A release file's bytes, read once: parse and hash these, never the file again."""
+    version = file_version(path)
+    data = path.read_bytes()
+    if file_version(path) != version or len(data) != version[2]:
+        raise ValueError(f"{path}: changed while it was read")
+    return data
+
+
+def bytes_sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def text_lines(data: bytes, where: str, newline: str) -> list[str]:
     """The lines of a release text file, written as the release writes them: UTF-8
     without a byte order mark, each line ended by ``newline``, none empty and no other
     line break, so a stray blank line or ``\\r`` is an error rather than skipped."""
-    text = path.read_bytes().decode("utf-8")
-    if text.startswith("﻿") or not text.endswith(newline):
-        raise ValueError(f"{path}: expected UTF-8 lines ended by {newline!r}, without a byte order mark")
+    text = data.decode("utf-8")
+    if text.startswith("\ufeff") or not text.endswith(newline):
+        raise ValueError(f"{where}: expected UTF-8 lines ended by {newline!r}, without a byte order mark")
     lines = text[: -len(newline)].split(newline)
     for number, line in enumerate(lines, 1):
         if not line or "\r" in line or "\n" in line:
-            raise ValueError(f"{path} line {number}: empty or with a stray line break: {line!r}")
+            raise ValueError(f"{where} line {number}: empty or with a stray line break: {line!r}")
     return lines
 
 
@@ -214,6 +239,8 @@ class VideoLabels:
     """What a release states about one video, by decoded frame index."""
 
     path: Path
+    # ``file_version`` taken before the video was probed and hashed.
+    media_version: FileVersion
     timeline: Timeline
     clip_prefix: str
     split: Split
@@ -221,10 +248,46 @@ class VideoLabels:
     # Source fields of each stated frame and of the frames the source does not state.
     fields: Mapping[int, Mapping[str, Any]]
     empty: Mapping[str, Any]
-    # Frames with exactly one labelled ball.
+    # Frames with exactly one labelled ball (none: every stated frame is outside clips).
     single_ball: Sequence[int]
     # Clip fields other than the stretch, size, timing and dataset paths.
     header: Mapping[str, Any]
+
+
+def media_versions(paths: Sequence[Path]) -> dict[Path, FileVersion]:
+    """File versions of the videos, taken before they are probed."""
+    return {path: file_version(path) for path in paths}
+
+
+_OUTSIDE = TypeAdapter(OutsideRecord)
+
+
+def video_stretches(video: VideoLabels, segments: Segments) -> list[Stretch]:
+    if not video.fields:
+        raise ValueError(f"{video.path}: the release states no frame of this video")
+    frame_count = len(video.timeline.pts)
+    if min(video.fields) < 0 or max(video.fields) >= frame_count:
+        raise ValueError(f"{video.path}: stated frames exceed its {frame_count} decoded frames")
+    return stretches(video.single_ball, frame_count, segments)
+
+
+def outside_clips(video: VideoLabels, cut: Sequence[Stretch]) -> OutsideRecord | None:
+    """The stated frames of ``video`` that no stretch holds, as clip rows with video frames."""
+    held = {frame for stretch in cut for frame in range(stretch.start, stretch.stop)}
+    rows = [
+        video.row_model.model_validate(
+            {**fields, "frame_index": frame, "pts": video.timeline.pts[frame], "is_target": False}
+        )
+        for frame, fields in sorted(video.fields.items())
+        if frame not in held
+    ]
+    if not rows:
+        return None
+    header = {key: video.header[key] for key in ("dataset", "source_video", "part_frame_offset") if key in video.header}
+    outside: OutsideRecord = _OUTSIDE.validate_python(
+        {**header, "native_size": (video.timeline.width, video.timeline.height), "rows": tuple(rows)}
+    )
+    return outside
 
 
 def _clip_header(video: VideoLabels, stretch: Stretch, size: tuple[int, int]) -> ExternalClip:
@@ -288,18 +351,15 @@ def _encode(
 
 def write_videos(
     writer: DatasetWriter,
-    videos: Sequence[VideoLabels],
+    plans: Sequence[tuple[VideoLabels, Sequence[Stretch]]],
     output: Output,
     *,
     label: str,
 ) -> list[tuple[ExternalClip, Split]]:
-    """Encode every stretch of every video in parallel; records keep video and stretch order."""
+    """Encode every stretch of every video in parallel; records keep video and stretch order.
+    Each video must still be the file that was probed and hashed once all are encoded."""
     cv2.setNumThreads(1)
-    jobs: list[tuple[VideoLabels, Stretch]] = [
-        (video, stretch)
-        for video in videos
-        for stretch in stretches(video.single_ball, len(video.timeline.pts), output.segments)
-    ]
+    jobs: list[tuple[VideoLabels, Stretch]] = [(video, stretch) for video, cut in plans for stretch in cut]
     records: list[tuple[ExternalClip, Split]] = []
     with ThreadPoolExecutor(max_workers=output.workers) as pool:
         futures: list[Future[ExternalClip]] = [
@@ -315,5 +375,8 @@ def write_videos(
             # Fail now instead of encoding the remaining clips of a doomed stage.
             pool.shutdown(wait=True, cancel_futures=True)
             raise
+    changed = [str(video.path) for video, _ in plans if file_version(video.path) != video.media_version]
+    if changed:
+        raise ValueError(f"{label}: videos changed while the dataset was built: {changed[:5]} ({len(changed)})")
     return records
 

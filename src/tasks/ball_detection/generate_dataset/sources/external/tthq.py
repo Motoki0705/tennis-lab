@@ -12,7 +12,8 @@ of every configured or excluded name, ``videos/`` exactly the configured
 downloads, and ``root`` nothing else but its ``unread`` entries; any other file
 stops the build. The CSVs are read as the authors wrote them: ``\r\n`` line
 ends, no empty line, ``;`` between exactly the header's fields, coordinates
-like ``123.0``. A frame names an event once.
+like ``123.0``. A frame names an event once. Each CSV is read once and hashed
+from the bytes that were parsed.
 
 Each frame keeps the ball flag and centre of its keypoint row and the event
 names of its frame. ``event`` is ``hit``/``bounce`` for ``Hit``/``Bounce``; in
@@ -28,7 +29,6 @@ from pathlib import Path
 from typing import Any, Literal
 
 from src.tasks.ball_detection.data.datasets.contracts import (
-    ExternalSource,
     Split,
     TthqFrame,
 )
@@ -38,14 +38,18 @@ from src.tasks.ball_detection.data.datasets.external import (
 )
 from src.tasks.base.annotation.contracts import Document, PositiveInt
 from src.tasks.base.annotation.media import Timeline
+from src.utils.data.verification import FileVersion
 
 from .common import (
     Output,
     VideoLabels,
+    bytes_sha256,
     check_tree,
     decimal,
     decimal_fraction,
+    media_versions,
     probe_all,
+    read_release,
     sha256,
     table,
     text_lines,
@@ -75,27 +79,34 @@ class Tthq(Output):
     split: dict[Split, list[str]]
 
 
-def _table(path: Path, header: tuple[str, ...]) -> tuple[int, list[dict[str, str]]]:
+def _table(data: bytes, path: Path, header: tuple[str, ...]) -> tuple[int, list[dict[str, str]]]:
     """The ``#<count>`` of the first line and the rows."""
-    lines = text_lines(path, "\r\n")
+    lines = text_lines(data, str(path), "\r\n")
     if not lines[0].startswith("#"):
         raise ValueError(f"{path}: first line must be '#<count>', got {lines[0]!r}")
     return decimal(lines[0][1:], f"{path} count"), table(lines[1:], ";", header, str(path), first=2)
 
 
 def _video(
-    root: Path, name: str, video: TthqVideo, path: Path, timeline: Timeline, split: Split
+    root: Path,
+    name: str,
+    video: TthqVideo,
+    path: Path,
+    media_version: FileVersion,
+    timeline: Timeline,
+    split: Split,
 ) -> VideoLabels:
     keypoint_path = root / "annotations" / f"{name}_cut_keypoints.csv"
     event_path = root / "annotations" / f"{name}_cut_events.csv"
+    keypoint_data, event_data = read_release(keypoint_path), read_release(event_path)
     # The authors state integer nominal rates; YouTube may serve e.g. 30000/1001.
     if round(timeline.rate) != video.fps or timeline.height != video.height:
         raise ValueError(
             f"{path}: decoded {timeline.width}x{timeline.height} at {timeline.rate} fps, "
             f"the authors annotated height {video.height} at {video.fps} fps"
         )
-    cut_frames, rows = _table(keypoint_path, KEYPOINT_COLUMNS)
-    event_count, events = _table(event_path, ("frame", "event"))
+    cut_frames, rows = _table(keypoint_data, keypoint_path, KEYPOINT_COLUMNS)
+    event_count, events = _table(event_data, event_path, ("frame", "event"))
     if event_count != len(events):
         raise ValueError(f"{event_path}: declares {event_count} events, has {len(events)} rows")
     start = next(
@@ -145,6 +156,7 @@ def _video(
         }
     return VideoLabels(
         path=path,
+        media_version=media_version,
         timeline=timeline,
         clip_prefix=f"tthq/{name}",
         split=split,
@@ -160,15 +172,16 @@ def _video(
             "youtube_id": video.youtube_id,
             "cut_start_seconds": video.cut_start_s,
             "cut_first_frame": start,
-            "events_sha256": sha256(event_path),
-            "annotation_sha256": sha256(keypoint_path),
+            "events_sha256": bytes_sha256(event_data),
+            "annotation_sha256": bytes_sha256(keypoint_data),
             "media_sha256": sha256(path),
         },
     )
 
 
-def tthq_videos(config: Tthq, root: Path) -> tuple[list[VideoLabels], ExternalSource]:
-    """Every configured video; every annotation file must be configured or excluded."""
+def tthq_videos(config: Tthq, root: Path) -> tuple[list[VideoLabels], dict[str, str]]:
+    """Every configured video, and the two CSVs of each excluded name (excluded);
+    every annotation file must be configured or excluded."""
     check_tree(root, ("annotations", "videos"), config.unread)
     configured = set(config.videos)
     if configured & config.excluded.keys():
@@ -194,30 +207,15 @@ def tthq_videos(config: Tthq, root: Path) -> tuple[list[VideoLabels], ExternalSo
         raise ValueError("TTHQ split must assign every configured video once")
     names = sorted(config.videos)
     paths = [root / "videos" / f"{name}_{config.videos[name].youtube_id}.mp4" for name in names]
+    versions = media_versions(paths)
     timelines = probe_all(paths, config.workers)
     videos = [
-        _video(root, name, config.videos[name], path, timelines[path], split_of[name])
+        _video(root, name, config.videos[name], path, versions[path], timelines[path], split_of[name])
         for name, path in zip(names, paths, strict=True)
     ]
-    source = ExternalSource(
-        dataset="tthq",
-        origin=config.origin,
-        original_root=config.root,
-        label_origin="manual",
-        segment_context=config.segments.context,
-        segment_merge_gap=config.segments.merge_gap,
-        max_height=config.max_height,
-        excluded=dict(
-            sorted(
-                {
-                    **{
-                        f"annotations/{name}_cut_{kind}.csv": reason
-                        for name, reason in config.excluded.items()
-                        for kind in ("keypoints", "events")
-                    },
-                    **config.unread,
-                }.items()
-            )
-        ),
-    )
-    return videos, source
+    excluded = {
+        f"annotations/{name}_cut_{kind}.csv": reason
+        for name, reason in config.excluded.items()
+        for kind in ("keypoints", "events")
+    }
+    return videos, excluded

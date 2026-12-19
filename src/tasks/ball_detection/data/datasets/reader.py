@@ -44,6 +44,7 @@ from src.tasks.ball_detection.data.datasets.contracts import (
 )
 from src.tasks.ball_detection.data.datasets.events import AdoptedEvent, ClipEvents
 from src.tasks.ball_detection.data.datasets.external import (
+    check_outside,
     external_balls,
     external_break,
     external_event,
@@ -434,6 +435,7 @@ class BallDataset:
             )
             if self.source.dataset != dataset:
                 raise ValueError(f"{root}: source document names {self.source.dataset}")
+            check_outside(self.source, [clip for clip in clips if isinstance(clip, ExternalClip)])
             referenced.add(SOURCE_FILE)
 
         self._info: dict[str, MeijiClipInfo] = {}
