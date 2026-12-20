@@ -300,6 +300,9 @@ def test_reviewed_http_save_continues_and_pins_completed_statistics(
             with urlopen(Request(url + f"{names[1]}.mp4", headers={"Range": "bytes=0-5"}), timeout=5) as response:
                 assert response.status == 206
                 assert response.read() == b"review"
+            with urlopen(url + point_outcome_review.PAGE_SCRIPT, timeout=5) as response:
+                assert response.headers["Content-Type"].startswith("text/javascript")
+                assert "export function checkPayload" in response.read().decode()
 
             payload = _review_payload(match, names[1:])["rounds"][-1]
             edits = payload["points"]
