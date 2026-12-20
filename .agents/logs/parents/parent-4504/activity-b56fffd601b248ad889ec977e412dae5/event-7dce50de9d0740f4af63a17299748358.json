@@ -1,0 +1,70 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "ce0a4afba2e01d586acd6592fa1c91998d619fa11e86cc2c27db6271200a7bdd",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/4504"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "aca7252565a4442e80bfd9e142272809",
+          "instruction": "Execute parent.merge-continue",
+          "operation": "resume",
+          "summary": "parent.merge-continue",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/4504"
+        }
+      ],
+      "reason": "round 2 のやり直しは、親が掛けたマージの保留（progression_held）で起動前に止まった。レビューの agent は起動しておらず、結果を出していない。#4850 の「レビューが結果を出さずに終わったとき」にあたるため、1 回だけ起動する。人間本人が親の会話で承認した（2026-12-20「両方はい」）。内容は「正式レビューを 1 回流し、通ったら案A のまま main へ自動でマージする」こと。そのため AGENT_AUTO_MERGE=1 で続行する。blocker が出たら #4850 に従い、再レビューは予約しない。回答と修正版の CI を揃えて人に渡す。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "d9dc37fd5dcf47a880b142afa63c93f6",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.merge-continue; artifact=operation judgement; content_sha256=648d889935aa3055df514dfebef51cd95d289c6971986f7b42d1568e3c248f61; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "7dce50de9d0740f4af63a17299748358",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "b56fffd601b248ad889ec977e412dae5",
+      "delegation": null,
+      "issue": null,
+      "parent": 4504,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-20T11:22:22.392118+00:00"
+      },
+      "recorded_at": "2026-12-20T11:22:22.392139+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}
