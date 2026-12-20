@@ -38,6 +38,7 @@ from src.tasks.event_vlm.rl_readiness import (
     generation_run,
     manifest,
     profile,
+    prompt_budget,
 )
 from src.tasks.event_vlm.rl_readiness.manifest import Question, ValInputs
 from src.tasks.event_vlm.rl_readiness.records import (
@@ -240,6 +241,50 @@ def _args(
         "--question-batch-size",
         str(batch_size),
     ]
+
+
+def test_quarter_prompt_check_uses_readiness_messages_and_v1_limits(
+    tmp_path: Path,
+    inputs: ValInputs,
+    fake_vllm: SimpleNamespace,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def load(**kwargs: Any) -> ValInputs:
+        assert kwargs["subset"] == "quarter"
+        return inputs
+
+    tool_calls = []
+
+    def renderer(engine: dict[str, Any]) -> Any:
+        assert engine["max_model_len"] == 8192
+
+        def render(messages: list[Any], options: dict[str, Any]) -> list[int]:
+            assert messages and options["chat_template_kwargs"]["enable_thinking"]
+            tool_calls.append("tools" in options)
+            return [1] * (7169 if len(tool_calls) == 3 else 7168)
+
+        return render
+
+    monkeypatch.setattr(prompt_budget, "load_val_inputs", load)
+    monkeypatch.setattr(prompt_budget, "_cpu_renderer", renderer)
+    monkeypatch.setattr(prompt_budget, "version", lambda _: "0.34.0")
+    args = _args(tmp_path, "budget.json", subset="quarter")
+    with pytest.raises(SystemExit) as error:
+        cli.main(
+            [
+                "check-prompt-budget",
+                *args[1 : args.index("--question-batch-size")],
+                "--generation-profile",
+                GENERATION_PROFILE_V1,
+            ]
+        )
+    assert error.value.code == 2
+    report = json.loads((tmp_path / "budget.json").read_bytes())
+    assert tool_calls == [True, True, False]
+    assert report["question_counts"] == {"quarter/a1": 1, "quarter/db_qa": 2}
+    assert report["question_ids_sha256"] == {"quarter": inputs.question_ids_sha256}
+    assert report["max_new_tokens"] == 1024
+    assert [row["question_id"] for row in report["over_budget"]] == ["t_net_zone_count"]
 
 
 def test_v1_profile_matches_m2_grpo_config() -> None:
@@ -704,7 +749,12 @@ def test_generation_checks_merged_checkpoint_metadata_and_pin(
 
 
 @pytest.mark.parametrize(
-    "generation_profile", [GENERATION_PROFILE_V1, GENERATION_PROFILE_V2]
+    ("generation_profile", "subset"),
+    [
+        (GENERATION_PROFILE_V1, "pilot"),
+        (GENERATION_PROFILE_V2, "pilot"),
+        (GENERATION_PROFILE_V1, "quarter"),
+    ],
 )
 def test_entropy_accepts_the_pin_used_to_generate_with_legacy_weights(
     tmp_path: Path,
@@ -712,6 +762,7 @@ def test_entropy_accepts_the_pin_used_to_generate_with_legacy_weights(
     fake_vllm: SimpleNamespace,
     monkeypatch: pytest.MonkeyPatch,
     generation_profile: str,
+    subset: str,
 ) -> None:
     snapshot = _model_snapshot(tmp_path / "hf")
     merged = tmp_path / "merged"
@@ -723,7 +774,7 @@ def test_entropy_accepts_the_pin_used_to_generate_with_legacy_weights(
     pin_args = ["--expected-model-files-sha256", directory_files_sha256(merged)]
     cli.main(
         [
-            *_args(tmp_path, subset="pilot"),
+            *_args(tmp_path, subset=subset),
             "--generation-profile",
             generation_profile,
             *checkpoint_args,
@@ -731,8 +782,13 @@ def test_entropy_accepts_the_pin_used_to_generate_with_legacy_weights(
         ]
     )
 
+    if subset == "quarter":
+        request = json.loads((tmp_path / "run/run_request.json").read_bytes())
+        assert len(request["git_commit"]) == 40
+        assert request["samples_per_question"] == 64 and request["group_size"] == 8
+
     def load_fixed_inputs(**kwargs: Any) -> ValInputs:
-        assert kwargs["subset"] == "pilot"
+        assert kwargs["subset"] == subset
         assert kwargs["expected_manifest_sha256"] == inputs.manifest_sha256
         return inputs
 

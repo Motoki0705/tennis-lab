@@ -19,14 +19,14 @@ from src.utils.configuration import (
 from src.utils.io import write_json_atomic
 from src.utils.paths import PROJECT_ROOT
 
-from .manifest import MANIFEST_PATH
+from .manifest import MANIFEST_PATH, SUBSETS
 from .profile import (
     DEFAULT_QUESTION_BATCH_SIZE,
     DEFAULT_SEED,
     GENERATION_PROFILES,
     MAX_QUESTION_BATCH_SIZE,
 )
-from .records import GENERATION_PROFILE_V1
+from .records import GENERATION_PROFILE_V1, GENERATION_PROFILE_V2
 
 PATH_BOUNDARY = NonHydraPathBoundary(
     name="event_vlm.rl_readiness",
@@ -174,9 +174,7 @@ def _generation_options(
     parser: argparse.ArgumentParser, *, default_subset: str
 ) -> None:
     parser.add_argument("--split", choices=("val",), default="val")
-    parser.add_argument(
-        "--subset", choices=("full", "pilot", "smoke"), default=default_subset
-    )
+    parser.add_argument("--subset", choices=SUBSETS, default=default_subset)
     parser.add_argument("--seed", type=int, default=DEFAULT_SEED)
     parser.add_argument(
         "--generation-profile",
@@ -221,9 +219,19 @@ def main(argv: list[str] | None = None) -> None:
     generation.add_argument("--output", type=_project_path, required=True)
 
     budget = commands.add_parser(
-        "check-prompt-budget", help="render the fixed val and pilot prompts on CPU"
+        "check-prompt-budget", help="render prompts and verify the output budget on CPU"
     )
     _model_inputs(budget)
+    budget.add_argument(
+        "--subset",
+        choices=SUBSETS,
+        help="readiness prompts only (default: val comparison and readiness pilot)",
+    )
+    budget.add_argument(
+        "--generation-profile",
+        choices=tuple(GENERATION_PROFILES),
+        default=GENERATION_PROFILE_V2,
+    )
     budget.add_argument(
         "--output", dest="output_file", type=_project_path, required=True
     )

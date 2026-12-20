@@ -319,12 +319,14 @@ def summarize(
             "Summary requires distinct questions with one split, N and metric configuration"
         )
     split, n, pass_ks, zero_var_eps = next(iter(identities))
+    by_task: dict[str, list[QuestionMetrics]] = defaultdict(list)
     by_source: dict[str, list[QuestionMetrics]] = defaultdict(list)
     by_kind: dict[str, list[QuestionMetrics]] = defaultdict(list)
     by_subtype: dict[str, list[QuestionMetrics]] = defaultdict(list)
     by_question_type: dict[str, list[QuestionMetrics]] = defaultdict(list)
     for row in rows:
         question = row.question
+        by_task[question.task].append(row)
         by_source[question.source].append(row)
         if question.question_type is not None:
             by_question_type[question.question_type].append(row)
@@ -350,6 +352,7 @@ def summarize(
         "zero_var_eps": zero_var_eps,
         "bootstrap": {"replicates": bootstrap.replicates, "seed": bootstrap.seed},
         "overall": _summarize(rows, bootstrap),
+        "by_task": _strata(by_task, bootstrap),
         "by_source": _strata(by_source, bootstrap),
         "by_kind": _strata(by_kind, bootstrap),
         "by_subtype": _strata(by_subtype, bootstrap),

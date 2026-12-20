@@ -9,6 +9,7 @@ from src.tasks.event_vlm.sft.release import Release
 from src.utils.inference_benchmark_inputs import read_pinned_json
 
 from .grading import Question
+from .manifest import MANIFEST_VERSION, SUBSETS, quarter_question_ids
 from .records import RunRequest, Task, question_ids_sha256
 
 
@@ -18,7 +19,7 @@ def load_scoring_questions(
     """Verify the input chain and return the references for the requested val subset."""
     manifest = read_pinned_json(manifest_path, request.manifest_sha256)
     if (
-        manifest.get("schema_version") != "event_vlm.rl_readiness.val.v1"
+        manifest.get("schema_version") != MANIFEST_VERSION
         or manifest.get("split") != "val"
         or request.split != "val"
     ):
@@ -26,7 +27,7 @@ def load_scoring_questions(
             "Scoring requires the generation manifest for fixed val inputs"
         )
     subset = (request.model_extra or {}).get("subset")
-    if subset not in ("full", "pilot", "smoke") or request.question_ids_sha256 is None:
+    if subset not in SUBSETS or request.question_ids_sha256 is None:
         raise ValueError(
             "Scoring requires the generation subset and question IDs digest"
         )
@@ -46,11 +47,12 @@ def load_scoring_questions(
         "db_qa": len(db_qa),
     }:
         raise ValueError("Scoring references differ from the manifest question counts")
-    selected = (
-        {task: sorted(questions) for task, questions in targets.items()}
-        if subset == "full"
-        else manifest[subset]["question_ids"]
-    )
+    if subset == "full":
+        selected = {task: sorted(questions) for task, questions in targets.items()}
+    elif subset == "quarter":
+        selected = quarter_question_ids(manifest, a1, db_qa)
+    else:
+        selected = manifest[subset]["question_ids"]
     if selected.keys() != targets.keys() or any(
         ids != sorted(set(ids)) or not set(ids) <= targets[task].keys()
         for task, ids in selected.items()
@@ -61,7 +63,10 @@ def load_scoring_questions(
     if (
         not questions
         or digest != request.question_ids_sha256
-        or (subset != "full" and digest != manifest[subset]["question_ids_sha256"])
+        or (
+            subset in ("pilot", "smoke")
+            and digest != manifest[subset]["question_ids_sha256"]
+        )
     ):
         raise ValueError("Question roster differs from the generation selection")
     return questions

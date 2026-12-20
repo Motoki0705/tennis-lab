@@ -18,7 +18,7 @@
 | `db_qa.v2` val JSONL | 419問・12問種・11ポイント、`65cfd621c4f3edc68f4cf8343a2fc2e108cc7ef612982be5092cb24f29c41543` |
 | DB QA の映像 bundle manifest | `37ded341706cb01cc00e0696ac8c30099d9f7a6a88e3460661f7fc202c1bea5c` |
 
-pilot は事前固定した A1 64問、DB QA 48問（各問種4問）の部分集合。DB QA の旧426問は作成途中の集計で、419問を固定する。分割は `val` と既存学習の再解析用 `train` を扱い、`test` は入口で拒否する。
+pilot は事前固定した A1 64問、DB QA 48問（各問種4問）の部分集合。[quarter](GENERATION.md#固定-val-の約25を使う-quarter) は pilot を含む A1 211問・DB QA 106問の層別部分集合。DB QA の旧426問は作成途中の集計で、419問を固定する。分割は `val` と既存学習の再解析用 `train` を扱い、`test` は入口で拒否する。
 
 ## 生データの契約
 
@@ -26,7 +26,7 @@ pilot は事前固定した A1 64問、DB QA 48問（各問種4問）の部分�
 
 同じディレクトリの `run_request.json` に `generation_profile_version`、`manifest_sha256`、`model_files_sha256`、`seed`、`split`、`samples_per_question` を持つ。固定 val の生成器は `subset` と `question_ids_sha256` も記録する。採点時はタスクごとに ID を昇順にした `{"a1":[...],"db_qa":[...]}` の正規 JSON の digest を照合する。[共通スキーマ](records.py)
 
-評価は固定された1 run と manifest から得た参照付きの選択問を入力にする。選択問と completion を `(task, split, question_id)` で結び、サンプル位置の重複・範囲外・欠測、問内の prompt digest と長さの不一致を拒否する。`run_stats.json` を伴う場合は完了状態と completion ファイルの digest も照合する。同じ問で同じテキストが出ることは許容する。生成条件、N、split、pilot/full が異なる結果はそれぞれの run に保存する。読める completion が全て揃った後で指標を作る。
+評価は固定された1 run と manifest から得た参照付きの選択問を入力にする。選択問と completion を `(task, split, question_id)` で結び、サンプル位置の重複・範囲外・欠測、問内の prompt digest と長さの不一致を拒否する。`run_stats.json` を伴う場合は完了状態と completion ファイルの digest も照合する。同じ問で同じテキストが出ることは許容する。生成条件、N、split、subset が異なる結果はそれぞれの run に保存する。読める completion が全て揃った後で指標を作る。
 
 ## 採点と分母
 
@@ -47,9 +47,9 @@ pilot は事前固定した A1 64問、DB QA 48問（各問種4問）の部分�
 | Cover@τ | `c/N >= τ` の割合。閾値は `0.05, 0.10, 0.25, 0.50, 0.75, 0.90`、標本正答率の刻みは `1/N`。N=64 では `Cover@(1/64)` が pass@64 と一致。 |
 | Answer-level entropy | 正規化カテゴリの経験頻度 `f` から `−Σ f ln f`（nats）。全サンプル版と、有効回答に条件付けした版を出す。有効回答が0件の問では条件付き値を `null` とし、有効回答数と平均に寄与した問数も保存。 |
 | Token-level entropy | 各生成位置で、未加工 logits の語彙全体の softmax から `−Σ p ln p`（nats）。HF teacher forcing で生成時の prompt token 列を照合する。prompt、映像入力、padding は除外。生成位置 → completion → 質問の順に平均し、全体、思考部、最終回答部を出す。 |
-| Zero-Variance Rate | 固定 G=8 群の階層報酬を [`compute_group_advantages`](../rl/grpo.py) へ渡し、標準偏差 `< 1e-6` で skip となる群の割合。対象は全1,267問。skip 群を全報酬1（全正解）、全報酬0（全不正解）、その他（部分報酬同値）に数える。補助の `binary_zero_variance_rate` は A1 完全一致・DB QA 正誤による0/1報酬で同じ群を測る。 |
+| Zero-Variance Rate | 固定 G=8 群の階層報酬を [`compute_group_advantages`](../rl/grpo.py) へ渡し、標準偏差 `< 1e-6` で skip となる群の割合。対象は選択した subset の全問。skip 群を全報酬1（全正解）、全報酬0（全不正解）、その他（部分報酬同値）に数える。補助の `binary_zero_variance_rate` は A1 完全一致・DB QA 正誤による0/1報酬で同じ群を測る。 |
 
-集計には全体・A1 と DB QA 各採点モード・出典・真の大分類/詳細クラス・DB QA 問種別の値と件数を含む。`exact` は全問共通の集計で、A1 完全一致と DB QA 正誤を使用する。`a1_subtype` は resolved の内訳。補助値として思考終端率、打ち切り率、構文失敗率、生成 token 長の平均を出す。思考終端は打ち切りの有無にかかわらずテキストの境界を調べる。
+集計には全体・タスク別（`by_task`）・A1 と DB QA 各採点モード・出典・真の大分類/詳細クラス・DB QA 問種別の値と件数を含む。`exact` は全問共通の集計で、A1 完全一致と DB QA 正誤を使用する。`a1_subtype` は resolved の内訳。補助値として思考終端率、打ち切り率、構文失敗率、生成 token 長の平均を出す。思考終端は打ち切りの有無にかかわらずテキストの境界を調べる。
 
 95% percentile 区間は seed 0 のクラスタ bootstrap 2,000回。A1 はクリップ、DB QA は `match_point_key` をクラスタとし、各タスクのクラスタを復元抽出して、選ばれたクラスタ内の問をすべて再集計する。該当する問・クラスタの件数を指標ごとに表示し、寄与クラスタが2未満では区間を `null` とする。DB QA の区間は11ポイントに依存し、問が独立だとした区間より広くなり得る。
 
