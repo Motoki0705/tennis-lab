@@ -17,10 +17,6 @@ from src.utils.models.components import (
     build_ffn,
     precompute_freqs_cis_nd,
 )
-from src.utils.models.multiview_padding import (
-    FixedQueryPaddingMasks,
-    build_fixed_query_padding_masks,
-)
 from src.utils.models.transformer_utils import (
     build_self_attn_mask,
     resolve_axial_rope_bases,
@@ -31,13 +27,11 @@ from src.utils.models.transformer_utils import (
 __all__ = [
     "CrossAttnBlock",
     "CrossAttnBlockConfig",
-    "FixedQueryPaddingMasks",
     "RMSNorm",
     "RotaryFrequencyComputer",
     "TransformerBlock",
     "TransformerBlockConfig",
     "build_self_attn_mask",
-    "build_fixed_query_padding_masks",
     "precompute_freqs_cis_nd",
     "resolve_axial_rope_bases",
     "resolve_rope_bases",

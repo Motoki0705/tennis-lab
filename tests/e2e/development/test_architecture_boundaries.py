@@ -244,6 +244,9 @@ CLEANUP_4875_CSWA_REMOVED_MODULES = (
     "src.utils.models.components.ops.token_compressor.api",
     "src.utils.models.components.ops.token_compressor.layout",
     "src.utils.models.components.ops.token_compressor.reference",
+    # Its fixed-query padding builder lost its last model caller with the
+    # BLCS/PLCS track-query models.
+    "src.utils.models.multiview_padding",
 )
 
 CLEANUP_4875_RECIPES_REMOVED_MODULES = (

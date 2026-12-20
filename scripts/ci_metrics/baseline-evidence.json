@@ -2803,6 +2803,15 @@
       }
     },
     {
+      "count": 32,
+      "file": "tests/unit/utils/models/components/ops/compressed_time_local/test_dispatcher.py",
+      "phase_s": {
+        "call": 0.3065168450011697,
+        "setup": 0.04605170300055761,
+        "teardown": 0.013067112000499037
+      }
+    },
+    {
       "count": 5,
       "file": "tests/integration/tasks/blcs/test_visualize_config.py",
       "phase_s": {
@@ -3208,6 +3217,15 @@
       }
     },
     {
+      "count": 40,
+      "file": "tests/unit/utils/models/components/test_cswa.py",
+      "phase_s": {
+        "call": 0.128922798000076,
+        "setup": 0.06167356299920357,
+        "teardown": 0.018344352000440267
+      }
+    },
+    {
       "count": 3,
       "file": "tests/unit/tasks/court_detection/visualization/inference/test_http_service.py",
       "phase_s": {
@@ -3547,6 +3565,15 @@
         "call": 0.1211450630003128,
         "setup": 0.021540121999805706,
         "teardown": 0.0023772590002408833
+      }
+    },
+    {
+      "count": 32,
+      "file": "tests/unit/utils/models/components/test_compressor.py",
+      "phase_s": {
+        "call": 0.0788967359990238,
+        "setup": 0.0484721809984876,
+        "teardown": 0.014231356999971467
       }
     },
     {
@@ -4366,6 +4393,24 @@
         "call": 0.0549341139999342,
         "setup": 0.007716523999988567,
         "teardown": 0.001924863000112964
+      }
+    },
+    {
+      "count": 19,
+      "file": "tests/unit/utils/models/components/ops/compressed_time_local/test_cuda_resolver.py",
+      "phase_s": {
+        "call": 0.02622349299963389,
+        "setup": 0.030817297999874427,
+        "teardown": 0.007524534998992749
+      }
+    },
+    {
+      "count": 17,
+      "file": "tests/unit/utils/models/components/ops/compressed_time_local/test_reference.py",
+      "phase_s": {
+        "call": 0.03813752799942449,
+        "setup": 0.020071354999345203,
+        "teardown": 0.006348126998545922
       }
     },
     {
@@ -5314,6 +5359,15 @@
       }
     },
     {
+      "count": 13,
+      "file": "tests/unit/utils/models/components/ops/compressed_time_local/test_layout.py",
+      "phase_s": {
+        "call": 0.007291096000244579,
+        "setup": 0.018447752000611217,
+        "teardown": 0.005436387999907311
+      }
+    },
+    {
       "count": 15,
       "file": "tests/unit/tennis_scene/human_annotation/test_timeline.py",
       "phase_s": {
@@ -5356,6 +5410,15 @@
         "call": 0.014567799999895215,
         "setup": 0.011520201999701385,
         "teardown": 0.003561595000064699
+      }
+    },
+    {
+      "count": 10,
+      "file": "tests/unit/utils/models/components/ops/token_compressor/test_reference.py",
+      "phase_s": {
+        "call": 0.012253951998900448,
+        "setup": 0.013281297000048653,
+        "teardown": 0.003994639000211464
       }
     },
     {
@@ -5863,12 +5926,30 @@
       }
     },
     {
+      "count": 34,
+      "file": "tests/unit/utils/models/components/ops/token_compressor/test_cuda.py",
+      "phase_s": {
+        "call": 0.0,
+        "setup": 0.00958708099915384,
+        "teardown": 0.01206054999920525
+      }
+    },
+    {
       "count": 8,
       "file": "tests/unit/tasks/base/visualization/review/test_camera.py",
       "phase_s": {
         "call": 0.009482291000040277,
         "setup": 0.009212487999775476,
         "teardown": 0.002837857000031363
+      }
+    },
+    {
+      "count": 39,
+      "file": "tests/unit/utils/models/components/ops/compressed_time_local/test_cuda.py",
+      "phase_s": {
+        "call": 0.0,
+        "setup": 0.010803693998695962,
+        "teardown": 0.010690341001009074
       }
     },
     {
@@ -6013,6 +6094,15 @@
         "call": 0.005039764999764884,
         "setup": 0.013230161000365115,
         "teardown": 0.0017793919998894125
+      }
+    },
+    {
+      "count": 9,
+      "file": "tests/unit/utils/models/components/ops/token_compressor/test_resolver.py",
+      "phase_s": {
+        "call": 0.004222155999741517,
+        "setup": 0.012133240000821388,
+        "teardown": 0.0035172070001863176
       }
     },
     {
@@ -6886,6 +6976,15 @@
         "call": 0.0036239159999240655,
         "setup": 0.004389342000195029,
         "teardown": 0.0014401829998860194
+      }
+    },
+    {
+      "count": 4,
+      "file": "tests/unit/utils/models/components/ops/token_compressor/test_layout.py",
+      "phase_s": {
+        "call": 0.002157480999812833,
+        "setup": 0.005738483999721211,
+        "teardown": 0.0014681560005556094
       }
     },
     {
@@ -8789,6 +8888,14 @@
       "errors": 0,
       "fixture": "tests.integration.tasks.person_tracking.test_recalibration_features.benchmark [function]",
       "setup_s": 0.0051315020000402,
+      "skipped": 0,
+      "xfailed": 0
+    },
+    {
+      "count": 16,
+      "errors": 0,
+      "fixture": "tests.unit.utils.models.components.ops.compressed_time_local.test_cuda_resolver.cuda_autograd_module [function]",
+      "setup_s": 0.004915976000120281,
       "skipped": 0,
       "xfailed": 0
     },
