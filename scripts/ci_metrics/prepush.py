@@ -86,7 +86,10 @@ LOCAL_RULES = {
         ("knowledge/runs/**", ".agents/skills/knowledge-control/scripts/**"),
     ),
     "ci-workflow": Rule(
-        ("tests/e2e/development/test_ci_test_lanes.py",),
+        (
+            "tests/e2e/development/test_ci_test_lanes.py",
+            "tests/e2e/development/test_prepush_git.py",
+        ),
         (".github/workflows/**", ".spin/cmds.py", "scripts/ci_metrics/**"),
     ),
     "runtime-verification": Rule(

@@ -3,10 +3,8 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import subprocess
 import sys
 import time
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -14,13 +12,12 @@ import pytest
 
 from src.tasks.annotation.configuration import (
     Configuration,
-    ConfigurationReceipt,
     ExistingBudget,
     NewBudget,
     configure,
     configure_local_videos,
 )
-from src.tasks.annotation.contracts import Runtime, RuntimeSettings, StageCost
+from src.tasks.annotation.contracts import Runtime
 from src.tasks.annotation.controller import Controller
 from src.tasks.ball_detection.generate_dataset.publishing.contracts import (
     BallPublicationPolicy,
@@ -32,149 +29,21 @@ from src.tasks.base.annotation.artifacts import (
     write_document,
 )
 from src.tasks.base.annotation.collection.contracts import PreparationConfig
-from src.tasks.base.annotation.contracts import ArtifactRef, ModelRef
-from src.tasks.base.annotation.execution.contracts import QueueConfiguration
+from src.tasks.base.annotation.contracts import ArtifactRef
 from src.tasks.base.annotation.paths import AnnotationLayout
 from src.tasks.base.annotation.plan import (
     CampaignPlan,
     CollectionCounts,
     ProductPlan,
-    ResourceBudget,
-    StageCapacity,
-    TaskPlan,
     file_digest,
 )
 from src.tasks.base.annotation.resources import ResourceManager
-from src.tasks.base.annotation.screening.contracts import ScreeningPolicy
 from src.tasks.player_detection.annotation.contracts import DinoInferenceConfig
 from src.utils.paths import PROJECT_ROOT
+from tests.support.tasks.annotation_configuration import Example
+from tests.support.tasks.annotation_configuration import example as example
 from tests.support.tasks.ball_detection import heatmap_annotation
 from tests.support.tasks.local_annotation import local_configuration
-
-
-@dataclass
-class Example:
-    layout: AnnotationLayout
-    configuration: Configuration
-    blob: ArtifactRef
-
-    def receipt(self, reference: ArtifactRef) -> ConfigurationReceipt:
-        result: ConfigurationReceipt = read_document(
-            self.layout, reference, ConfigurationReceipt
-        )
-        return result
-
-
-@pytest.fixture
-def example(tmp_path: Path) -> Example:
-    layout = AnnotationLayout.testing(tmp_path / "annotation")
-    root = layout.path("campaigns", "inputs")
-    blob = write_asset(layout, root / "fixture.bin", b"configuration fixture only")
-    selection = write_document(layout, root / "selection.json", ScreeningPolicy())
-    preparation = write_document(
-        layout,
-        root / "preparation.json",
-        PreparationConfig(
-            format_selector="fixture",
-            crf=16,
-            preset="ultrafast",
-            minimum_clip_frames=32,
-            maximum_unprepared_sources=1,
-        ),
-    )
-    script = layout.repository / "queue.sh"
-    script.write_text("# fixture --idempotency-key\n")
-    stages = tuple(
-        StageCapacity(stage=name, kind=kind, parallel=1, threads_per_process=1)
-        for name, kind in (
-            ("acquire", "io"),
-            ("screen", "codex"),
-            ("render", "cpu"),
-            ("prepare", "cpu"),
-            ("infer_ball", "gpu"),
-        )
-    )
-    plan = CampaignPlan(
-        campaign_id="fixture",
-        phase="preview",
-        annotation_root=str(layout.root),
-        counts=CollectionCounts(
-            channels=1, videos_per_channel=1, max_clips_per_video=1
-        ),
-        selection=selection,
-        preparation=preparation,
-        code_commit="a" * 40,
-        code_diff_digest="b" * 64,
-        agent_model="gpt-6.1-sol",
-        agent_effort="max",
-        resources=ResourceBudget(
-            codex_workers=1,
-            additional_storage_bytes=64 * 1024**2,
-            minimum_free_bytes=1,
-            total_pss_bytes=2 * 1024**3,
-            gpu_seconds=60,
-            stages=stages,
-        ),
-        tasks=(
-            TaskPlan(
-                task="ball",
-                model=ModelRef(
-                    task="ball",
-                    version="fixture",
-                    training_weights=blob,
-                    inference_weights=blob,
-                    configuration=write_document(layout, root / "spec.json", heatmap_annotation.checkpoint_spec()),
-                ),
-                inference=write_document(layout, root / "inference.json", heatmap_annotation.inference()),
-                review=None,
-                learning=None,
-                products=(
-                    ProductPlan(
-                        product="frames",
-                        dataset_task="ball_detection",
-                        component="frames",
-                        base_snapshot=None,
-                        generation_policy=write_document(
-                            layout, root / "publication.json", BallPublicationPolicy(source_splits=())
-                        ),
-                    ),
-                ),
-            ),
-        ),
-    )
-    settings = RuntimeSettings(
-        queue=QueueConfiguration(
-            script=str(script),
-            script_digest=file_digest(script),
-            directory=str(layout.repository / ".training_queue"),
-            session="fixture",
-            issue=1088,
-        ),
-        codex_binary="codex",
-        codex_home=str(layout.path("cache", "codex")),
-        costs=tuple(
-            StageCost(
-                stage=stage.stage,
-                pss_bytes=128 * 1024**2,
-                storage_bytes=1024**2,
-                timeout_seconds=10,
-                gpu_seconds=20 if stage.kind == "gpu" else 0,
-            )
-            for stage in stages
-        ),
-    )
-    configuration = Configuration(
-        plan=plan,
-        budget=NewBudget(
-            scope_id="shared",
-            roots=(str(layout.repository),),
-            previously_allocated_bytes=1024,
-            previously_used_gpu_seconds=7,
-            max_pending_per_stage=10,
-        ),
-        runtime=settings,
-    )
-    return Example(layout, configuration, blob)
 
 
 def test_ball_product_rejects_version_and_preserves_other_products(example: Example) -> None:
@@ -777,124 +646,6 @@ def test_interrupted_configuration_recovers_the_original_scope(
     assert resources.scope.previously_used_gpu_seconds == 7
 
 
-def test_cli_schema_and_configuration_round_trip(example: Example) -> None:
-    # Follow the parent skill: read the operational decision, then configure.
-    decision_result = subprocess.run(
-        [sys.executable, "-m", "src.tasks.annotation", "worker-decision"],
-        cwd=PROJECT_ROOT,
-        capture_output=True,
-        text=True,
-        timeout=20,
-        check=True,
-    )
-    decision = json.loads(decision_result.stdout)
-    assert decision["decided_on"] == "2026-10-16" and "#1233" in decision["source"]
-    raw = example.configuration.model_dump(mode="json")
-    for field in ("agent_model", "agent_effort"):
-        raw["plan"][field] = decision[field]
-    configured = Configuration.model_validate_json(json.dumps(raw))
-    schema = subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "src.tasks.annotation",
-            "schema",
-            "--type",
-            "configuration",
-        ],
-        cwd=PROJECT_ROOT,
-        capture_output=True,
-        text=True,
-        timeout=20,
-        check=True,
-    )
-    document = json.loads(schema.stdout)
-    assert set(document["required"]) == {"plan", "budget", "runtime"}
-    assert document["properties"]["budget"]["discriminator"]["propertyName"] == "action"
-    request = write_document(
-        example.layout,
-        example.layout.path("campaigns", "inputs", "configure.json"),
-        configured,
-    )
-    command = [
-        sys.executable,
-        "-m",
-        "src.tasks.annotation",
-        "configure",
-        "--configuration",
-        str(example.layout.artifact_path(request)),
-        "--sha256",
-        request.digest,
-        "--test-root",
-        str(example.layout.root),
-    ]
-    completed = subprocess.run(
-        command,
-        cwd=PROJECT_ROOT,
-        capture_output=True,
-        text=True,
-        timeout=20,
-        check=True,
-    )
-    result = ArtifactRef.model_validate(json.loads(completed.stdout))
-    receipt = example.receipt(result)
-    saved_plan = read_document(example.layout, receipt.plan, CampaignPlan)
-    assert (saved_plan.agent_model, saved_plan.agent_effort) == ("gpt-6.1-sol", "max")
-    assert (
-        read_document(example.layout, receipt.request, Configuration)
-        == example.configuration
-    )
-    assert configure(example.layout, example.configuration) == result
-    assert not (example.layout.repository / ".training_queue").exists()
-
-    from src.tasks.annotation.reporting import WorkflowReport
-
-    report_command = [
-        sys.executable, "-m", "src.tasks.annotation", "report",
-        "--runtime", str(example.layout.artifact_path(receipt.runtime)),
-        "--sha256", receipt.runtime.digest, "--test-root", str(example.layout.root),
-    ]
-    report_result = subprocess.run(
-        report_command, cwd=PROJECT_ROOT, capture_output=True, text=True,
-        timeout=20, check=True,
-    )
-    report_ref = ArtifactRef.model_validate(json.loads(report_result.stdout))
-    report = read_document(example.layout, report_ref, WorkflowReport)
-    assert report.runtime == receipt.runtime
-    assert report.progress["annotation"]["complete"] is False
-    assert report.progress["annotation"]["products"][0]["status"] == "pending"
-    repeated = subprocess.run(
-        report_command, cwd=PROJECT_ROOT, capture_output=True, text=True,
-        timeout=20, check=True,
-    )
-    assert json.loads(repeated.stdout) == report_ref.model_dump(mode="json")
-    assert not (example.layout.repository / ".training_queue").exists()
-
-
-@pytest.mark.parametrize("name,counts", [("one", (1, 2, 3)), ("another", (3, 4, 2))])
-def test_cli_plans_other_campaign_counts_without_source_changes(
-    example: Example, name: str, counts: tuple[int, int, int]
-) -> None:
-    configured = example.configuration.model_copy(update={
-        "plan": example.configuration.plan.model_copy(update={
-            "campaign_id": name,
-            "counts": CollectionCounts(channels=counts[0], videos_per_channel=counts[1], max_clips_per_video=counts[2]),
-        })
-    })
-    request = write_document(example.layout, example.layout.path("campaigns", "inputs", name + ".json"), configured)
-    result = subprocess.run(
-        [sys.executable, "-m", "src.tasks.annotation", "configure",
-         "--configuration", str(example.layout.artifact_path(request)),
-         "--sha256", request.digest, "--test-root", str(example.layout.root)],
-        cwd=PROJECT_ROOT, capture_output=True, text=True, timeout=20, check=True,
-    )
-    receipt = example.receipt(ArtifactRef.model_validate(json.loads(result.stdout)))
-    plan = read_document(example.layout, receipt.plan, CampaignPlan)
-    assert plan.campaign_id == name
-    assert (plan.counts.videos, plan.counts.max_clips) == (counts[0] * counts[1], counts[0] * counts[1] * counts[2])
-    assert not (example.layout.repository / ".training_queue").exists()
-
-
 @pytest.mark.parametrize(
     ("field", "value"),
     [
@@ -912,36 +663,6 @@ def test_configuration_rejects_undecided_worker_before_budget_or_plan(
         configure(example.layout, data)
     assert not example.layout.path("resources").exists()
     assert not example.layout.path("campaigns", data.plan.campaign_id).exists()
-    assert not example.layout.registry.exists()
-
-
-@pytest.mark.parametrize("field,value", [("agent_model", "other"), ("agent_effort", "high")])
-def test_cli_rejects_undecided_worker_without_side_effects(
-    example: Example, field: str, value: str
-) -> None:
-    raw = example.configuration.model_dump(mode="json")
-    raw["plan"][field] = value
-    request = write_asset(
-        example.layout,
-        example.layout.path("campaigns", "inputs", "invalid-configuration.json"),
-        json.dumps(raw).encode(),
-    )
-    result = subprocess.run(
-        [
-            sys.executable, "-m", "src.tasks.annotation", "configure",
-            "--configuration", str(example.layout.artifact_path(request)),
-            "--sha256", request.digest, "--test-root", str(example.layout.root),
-        ],
-        cwd=PROJECT_ROOT,
-        capture_output=True,
-        text=True,
-        timeout=20,
-        check=False,
-    )
-    assert result.returncode != 0
-    assert "agent_model" in result.stderr or "user decision" in result.stderr
-    assert not example.layout.path("resources").exists()
-    assert not example.layout.path("campaigns", example.configuration.plan.campaign_id).exists()
     assert not example.layout.registry.exists()
 
 

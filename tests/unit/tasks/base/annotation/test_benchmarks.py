@@ -1,8 +1,6 @@
 from __future__ import annotations
 
 import json
-import subprocess
-import sys
 from dataclasses import replace
 from pathlib import Path
 
@@ -400,38 +398,6 @@ def test_unresolved_worker_and_quality_attachment_are_not_passes(
         result.quality == "requires_task_evaluation"
         and result.acceptance == "unverified"
     )
-
-
-def test_cli_report_is_immutable_and_schema_is_available(fixture: Fixture) -> None:
-    command = [
-        sys.executable,
-        "-m",
-        "src.tasks.annotation",
-        "benchmark-report",
-        "--operation",
-        str(fixture.layout.artifact_path(fixture.comparison)),
-        "--sha256",
-        fixture.comparison.digest,
-        "--test-root",
-        str(fixture.layout.root),
-    ]
-    first = subprocess.run(command, check=True, capture_output=True, text=True)
-    second = subprocess.run(command, check=True, capture_output=True, text=True)
-    assert json.loads(first.stdout) == json.loads(second.stdout)
-    schema = subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "src.tasks.annotation",
-            "schema",
-            "--type",
-            "benchmark_condition",
-        ],
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-    assert json.loads(schema.stdout)["title"] == "ConditionSpec"
 
 
 @pytest.mark.parametrize("notifications", [0, 2])
