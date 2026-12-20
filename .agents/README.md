@@ -77,7 +77,7 @@ Claude・Codexなど、このrepoで働くAIエージェントの運用ルール
 - **issue起票**: AIは、作業中に見つけたバグ・負債・派生課題を自由に起票してよい。作業中の起票には `ai-proposed` を付けない。ラベルの軸・付与主体は [Issueの規約](ops/issues/README.md#ラベル) に従う。
 - **close**: 実装issueは、PRのmerge（`Closes #`）で自動closeする。研究issueの終了とcloseは [research-session](skills/research-session/SKILL.md) を参照する。
 - PR本文に担当Issueと検証コマンド、結果、未確認の範囲を書く。途中のPRは `Refs #番号` で参照する。IssueやPRに `needs-human` がある場合は人間の判断を待つ。
-- **merge** は共通の `lead review`・`lead gate`・`lead merge` に従う。ローカルで検証し、GitHub Actions の CI は手動実行する。
+- **merge** は共通の `lead review`・`lead gate`・`lead merge` に従う。テストの実行範囲とタイミングは[CI とローカル実行](../tests/README.md#ci-とローカル実行)に従う。
 
 ## 研究ループ（概要）
 
