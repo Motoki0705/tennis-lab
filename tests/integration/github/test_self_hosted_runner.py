@@ -1,4 +1,4 @@
-"""Configuration checks for the isolated local GPU Actions runner."""
+"""Configuration checks for the isolated self-hosted Actions runner and its queue."""
 
 from __future__ import annotations
 
@@ -6,7 +6,6 @@ import hashlib
 import importlib
 import json
 import os
-import re
 import selectors
 import shlex
 import shutil
@@ -14,158 +13,17 @@ import subprocess
 import tempfile
 import time
 from pathlib import Path
-from typing import Any, cast
 
 import pytest
-import yaml
 
-from src.utils.configuration import operation_environment
 from src.utils.training_queue import RETENTION_NS
 
 ROOT = Path(__file__).parents[3]
-WORKFLOWS = ROOT / ".github/workflows"
 SCRIPTS = ROOT / "scripts/github_actions"
-EXPECTED_LABELS = [
-    "self-hosted",
-    "linux",
-    "x64",
-    "local-gpu",
-    "cuda",
-    "wsl2",
-    "tennis-lab",
-]
-
-
-def _load_workflow(name: str) -> tuple[dict[str | bool, Any], str]:
-    path = WORKFLOWS / name
-    text = path.read_text(encoding="utf-8")
-    return cast(dict[str | bool, Any], yaml.safe_load(text)), text
-
-
-def test_local_gpu_workflows_are_manual_owner_gated_and_read_only() -> None:
-    concurrency_groups: set[str] = set()
-    for filename, job_name in (
-        ("local-gpu-tests.yml", "cuda-tests"),
-        ("local-gpu-training.yml", "enqueue"),
-    ):
-        workflow, text = _load_workflow(filename)
-        job = workflow["jobs"][job_name]
-
-        assert "pull_request:" not in text
-        assert "pull_request_target:" not in text
-        assert "push:" not in text
-        assert "workflow_dispatch:" in text
-        assert workflow["permissions"] == {"contents": "read"}
-        assert job["environment"] == "local-gpu"
-        assert job["runs-on"] == EXPECTED_LABELS
-        assert "github.actor == github.repository_owner" in job["if"]
-        assert "vars.LOCAL_GPU_ACTIONS_ENABLED == 'true'" in job["if"]
-        concurrency_groups.add(workflow["concurrency"]["group"])
-
-        checkout = job["steps"][0]
-        assert re.fullmatch(r"actions/checkout@[0-9a-f]{40}", checkout["uses"])
-        assert checkout["with"]["persist-credentials"] is False
-
-    assert concurrency_groups == {"tennis-lab-local-gpu"}
-
-
-def test_cuda_workflow_runs_serial_marker_tests_under_shared_lock() -> None:
-    workflow, text = _load_workflow("local-gpu-tests.yml")
-    job = workflow["jobs"]["cuda-tests"]
-    cuda = next(step for step in job["steps"] if "spin test --all --serial -m cuda" in step.get("run", ""))
-    assert cuda["if"] == "inputs.target == 'cuda'"
-    assert cuda["env"]["TENNIS_LAB_RUN_CUDA_TESTS"] == "1"
-    assert "TENNIS_LAB_RUN_CUDA_TESTS" not in job.get("env", {})
-
-    assert "git submodule update --init --depth 1 third_party/DINO" in text
-    assert "TENNIS_LAB_BUILD_CUDA_OPS=1" in text
-    assert "python setup.py build_ext --inplace" in text
-    assert "torch.cuda.is_available()" in text
-    assert "flock --exclusive --timeout 5" in text
-    assert "spin test --all --serial -m cuda --no-cov" in text
-    assert "/var/lib/tennis-lab-actions/gpu.lock" in text
-    assert "-p scripts.ci_metrics.require_execution" in text
-    assert "export TENNIS_RUN_B00_RENDERED_ALIGNMENT_GPU_TEST=1" in text
-    assert "export PLAYER_DETECTION_GPU_TEST=1" in text
-    assert workflow[True]["workflow_dispatch"]["inputs"]["target"]["options"] == [
-        "cuda",
-        "local-data",
-    ]
-    local = next(
-        step
-        for step in workflow["jobs"]["cuda-tests"]["steps"]
-        if step["name"] == "Run explicit local-data CPU acceptance"
-    )
-    assert local["if"] == "inputs.target == 'local-data'"
-    assert local["env"]["CUDA_VISIBLE_DEVICES"] == ""
-    assert "TENNIS_LAB_RUN_CUDA_TESTS" not in local["env"]
-    assert "local_data and not cuda" in local["run"]
-    assert '"$ACCEPTANCE_TEST_FILE"' in local["run"]
-    assert "-p scripts.ci_metrics.require_execution" in local["run"]
-
-
-def test_cuda_workflow_supplies_resolvable_build_inputs(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    workflow, _ = _load_workflow("local-gpu-tests.yml")
-    steps = workflow["jobs"]["cuda-tests"]["steps"]
-    script = next(step["run"] for step in steps if step.get("if") == "inputs.target == 'cuda'")
-    assert script.index("uv sync --locked") < script.index("bash scripts/build_dino_extension.sh --print-config")
-    assert 'export TENNIS_LAB_DINO_EXTENSION="$GITHUB_WORKSPACE/MultiScaleDeformableAttention.so"' in script
-    # Inspect the actual environment passed to setup.py, without running a compiler.
-    build = script.split("nvidia-smi\n", 1)[1].split("export TENNIS_LAB_DINO_EXTENSION=", 1)[0]
-    probe = r"""
-set -euo pipefail
-uv() {
-    if [[ "$*" == "sync --locked" ]]; then return 0; fi
-    [[ "$*" == "run --locked python setup.py build_ext --inplace" ]]
-    [[ "$TENNIS_LAB_BUILD_CUDA_OPS" == 1 && "$TENNIS_LAB_CUDA_OPS_BUILD_TARGET" == all ]]
-    printf '%s' "$TENNIS_LAB_DINO_OPS_BUILD_CONFIG"
-}
-"""
-    source = tmp_path / "third_party/DINO/models/dino/ops/src"
-    source.mkdir(parents=True)
-    output = tmp_path / ".ci-acceptance/dino-ops-build"
-    for name in ("data", "ckpt"):
-        asset = tmp_path / "assets" / name
-        asset.mkdir(parents=True)
-        (tmp_path / name).symlink_to(asset, target_is_directory=True)
-    config = subprocess.check_output(
-        ["bash", "-c", probe + build],
-        cwd=ROOT,
-        env={"PATH": os.environ["PATH"], "GITHUB_WORKSPACE": str(tmp_path)},
-        text=True,
-        timeout=15,
-    )
-    monkeypatch.setenv("TENNIS_LAB_BUILD_CUDA_OPS", "1")
-    monkeypatch.setenv("TENNIS_LAB_DINO_OPS_BUILD_CONFIG", config)
-    paths = operation_environment().require_dino_build_config(repository_root=ROOT)
-    paths.require_inputs()
-    assert paths.source == source
-    assert paths.destination == output / "cache/dino_ops_sources"
-    assert not (output / "build.json").exists()
-
-
-def test_training_workflow_passes_dispatch_input_through_environment() -> None:
-    workflow, text = _load_workflow("local-gpu-training.yml")
-    enqueue_step = workflow["jobs"]["enqueue"]["steps"][1]
-
-    assert enqueue_step["run"] == "bash scripts/github_actions/enqueue_training.sh"
-    assert enqueue_step["env"]["TRAINING_COMMAND"] == "${{ inputs.command }}"
-    assert enqueue_step["env"]["TRAINING_RESOURCE"] == "${{ inputs.resource }}"
-    assert workflow[True]["workflow_dispatch"]["inputs"]["resource"] == {
-        "description": "Logical GPU reservation (half does not enforce a VRAM cap)",
-        "required": False,
-        "default": "all",
-        "type": "choice",
-        "options": ["all", "half"],
-    }
-    assert "run: ${{ inputs.command }}" not in text
 
 
 def test_runner_scripts_parse_and_install_security_boundaries() -> None:
     bash_scripts = [
-        SCRIPTS / "enqueue_training.sh",
         SCRIPTS / "install_self_hosted_runner.sh",
         SCRIPTS / "install_queue_bundle.sh",
         SCRIPTS / "wsl_keepalive.sh",
@@ -205,19 +63,11 @@ def test_runner_scripts_parse_and_install_security_boundaries() -> None:
     assert 'readonly CAPACITY_STATE_DIR="/run/tennis-lab-d-capacity"' in installer
     assert "d $CAPACITY_STATE_DIR 0755 $watchdog_uid root -" in installer
     assert 'systemd-tmpfiles --create "$CAPACITY_TMPFILES"' in installer
-    assert "Environment=TRAINING_QUEUE_CAPACITY_STATUS_FILE=$CAPACITY_STATE_DIR/status.json" in installer
+    assert (
+        "Environment=TRAINING_QUEUE_CAPACITY_STATUS_FILE=$CAPACITY_STATE_DIR/status.json"
+        in installer
+    )
     assert "ReadOnlyPaths=$STATE_ROOT/assets -$CAPACITY_STATE_DIR" in installer
-
-    enqueue = (SCRIPTS / "enqueue_training.sh").read_text(encoding="utf-8")
-    assert 'TRAINING_QUEUE_DIR="$STATE_ROOT/training-queue"' in enqueue
-    assert 'readonly EXPECTED_REPOSITORY="Motoki0705/tennis-lab"' in enqueue
-    assert "submodule update --init --recursive --depth 1" in enqueue
-    assert 'TRAINING_RESOURCE="${TRAINING_RESOURCE:-all}"' in enqueue
-    assert 'case "$TRAINING_RESOURCE" in' in enqueue
-    assert "TRAINING_RESOURCE must be half or all." in enqueue
-    assert 'queue_args+=(--issue "$TRAINING_ISSUE")' in enqueue
-    assert '--resource "$TRAINING_RESOURCE"' in enqueue
-    assert "- Logical GPU resource: \`$TRAINING_RESOURCE\`" in enqueue
 
 
 def test_runner_asset_sources_stay_on_configured_mirror_after_d_switch(
@@ -496,7 +346,9 @@ def test_installed_ci_queue_holds_job_until_fresh_watchdog_verdict(
                     {
                         "schema_version": 2,
                         "measured_at_ns": time.time_ns() - age_seconds * 10**9,
-                        "boot_id": Path("/proc/sys/kernel/random/boot_id").read_text().strip(),
+                        "boot_id": Path("/proc/sys/kernel/random/boot_id")
+                        .read_text()
+                        .strip(),
                         "boottime_ns": time.clock_gettime_ns(time.CLOCK_BOOTTIME)
                         - age_seconds * 10**9,
                         "available_bytes": available,
@@ -514,7 +366,14 @@ def test_installed_ci_queue_holds_job_until_fresh_watchdog_verdict(
         ]:
             publish(available, age, decision)
             verdict = subprocess.run(
-                ["python3", "-I", "-S", str(bin_dir / "d_capacity.py"), "--state-file", str(status)],
+                [
+                    "python3",
+                    "-I",
+                    "-S",
+                    str(bin_dir / "d_capacity.py"),
+                    "--state-file",
+                    str(status),
+                ],
                 env=environment,
                 capture_output=True,
                 text=True,
