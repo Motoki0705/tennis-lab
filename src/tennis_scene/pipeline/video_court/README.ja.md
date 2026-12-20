@@ -28,7 +28,27 @@ court_kp.video_shared.artifact_digest="$ARTIFACT_DIGEST" \
 clip_id=match_001/clip_000
 ```
 
-requestのJSONと候補のfield一覧は[英語版の入力契約](README.md)を正本とする。camera全件の候補manifest `{path, sha256}` を指定する。clip選択がnullなら同じvideoの全clip、空・重複・別video・不明IDはエラー。frameは `floor(numerator*(N-1)/denominator)` で選び、重複を拒否する。bootstrapがnullならfit対象の先頭・中央・末尾clipを使う。候補のRGB hashと動画hashを実入力に照合し、有限な不採用モデルHも初期値には使える。
+build requestは次のfieldだけを持つ。
+
+```json
+{
+  "schema": "video_court_build_v2",
+  "profile": "temporal_rgb_candidate_consensus_v1",
+  "match_directory": "tennis_multiview/matches/match_001",
+  "candidate_manifests": {},
+  "seed_clip_ids": null,
+  "fit_clip_ids": null,
+  "bootstrap_clip_ids": null,
+  "fit_numerators": [1, 2, 3],
+  "diagnostic_numerators": [0, 2, 5],
+  "denominator": 5,
+  "workers": 1
+}
+```
+
+`candidate_manifests` には**全**cameraの `{path, sha256}` 参照をARTIFACT root相対で指定する。clip選択がnullなら同じvideoの全clip。明示した選択では空・重複・別video・不明IDはエラー。frameは `floor(numerator*(N-1)/denominator)` で選び、重複するsource frameを拒否する。bootstrapがnullならfit対象の先頭・中央・末尾clipを使う。
+
+候補ファイルは `court_seed_manifest_v1` で、dataset/video/cameraの範囲、`size_wh`、`provenance`、`candidates` を持つ。各候補は `candidate_id`、`clip_id`、`frame_index`、crop画素の `matrix`（またはnull）、`model_accepted`、`region_xyxy`、`source_sha256` を記録する。provenanceには `source_frames["<clip_id>/<frame_index>"] = {media_sha256, rgb_sha256}` が必須で、準備時に実際の動画とdecode後のRGBへ照合する。有限な不採用モデルHは初期値に使えるが、失敗したsolveを作り出すことはない。
 
 共通APIは `prepare_video_court(config, resolver, code_identity=...)`。返された成果物を各 `ClipExecution` の `standard_definition(..., video_court=artifact)` に渡せる。orchestratorは単一clipと既存dataset入口で準備・束縛する。`run_video_batch` は複数clipの計画を組む前に取得し、対象の全clipへ束縛する。設定方法は[一括CLIの案内](../../README.md#登録済みクリップでのモデル一括評価)を参照する。
 
@@ -42,7 +62,14 @@ requestのJSONと候補のfield一覧は[英語版の入力契約](README.md)を
 
 `drift_build.build_video_drift` は、元の成果物・全clipの `ClipSource`・`frame_plan[camera][clip]` の明示frame一覧・来歴・`DriftConfig` を受け取るCPUの準備API。全camera/clipを要求し、動画hash・所属・時間軸を検査して、計測後にも照合する。Hを再fitせず、別storeへ[線offsetによる診断](../../../tasks/court_detection/geometry/video_drift/README.ja.md)を保存する。frameと除外集合は呼出側で評価前に固定する。
 
-元の共通Hを `action=load` し、`court_kp.video_shared.drift_directory` と `drift_digest` の両方を追加すると新診断を使う。両方nullなら明示的に元のv1埋込み診断を使う。片方だけ・破損・別の共通Hへの診断はエラーで、旧診断へ戻さない。orchestratorの `prepare_video_court()` が返す診断付き成果物と、同じruntime設定を複数clip計画にも渡す。
+元の共通Hを `action=load` し、次の2つを両方追加すると新診断を使う。
+
+```bash
+court_kp.video_shared.drift_directory=tennis_scene/court_drift/match \
+court_kp.video_shared.drift_digest="$DRIFT_DIGEST"
+```
+
+両方省略すると明示的に元のv1埋込み診断を使う。片方だけ・破損・別の共通Hへの診断はエラーで、旧診断へ戻さない。orchestratorの `prepare_video_court()` が返す診断付き成果物と、同じruntime設定を複数clip計画にも渡す。
 
 clip cacheは元のcamera digestと診断camera digestを別々に持ち、dataset markerにも診断参照を含める。receiptとcourt観測へ両digestと全frame判定を残す。診断だけ変わると対象courtと下流を再計算し、共通Hの内容hashは変わらない。元のbuild形式とv1診断は過去の再現用に保持する。
 

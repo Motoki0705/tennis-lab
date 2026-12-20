@@ -7,7 +7,6 @@
     "d-capacity-watchdog": {"module": "d_capacity.watchdog"},
     "git-sync": {"module": "git_sync"},
     "git-sync-script": {"module": "git_sync.sync"},
-    "issue-supplement": {"module": "issue_supplement"},
     "knowledge-ci": {"module": "lib.knowledge_ci"},
     "local-jobs": {"module": "lib.local_jobs"},
     "notify-unit-failure": {"module": "lib.notify_unit_failure"},

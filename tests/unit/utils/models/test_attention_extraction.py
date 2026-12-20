@@ -148,7 +148,7 @@ class TestExtractor:
 
 # --------------------------------------------------------------------------- #
 # Rollout / flow propagation (re-implemented inline to keep the util test
-# self-contained; mirrors scripts/analysis/models/attention_maps.py).
+# self-contained).
 # --------------------------------------------------------------------------- #
 def _residual(a: Tensor) -> Tensor:
     aug = a + torch.eye(a.size(-1))

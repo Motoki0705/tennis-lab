@@ -44,15 +44,19 @@ P=選択人数、F=stop-start、V=頂点数、N=面数。配列keyと`.npy` base
 
 | key/file | shape | 型・単位・意味 |
 |---|---|---|
-| `source_frames`, `source_time_seconds` | F / F | int64の元0始まりframe / float64のframe÷元FPS（秒） |
+| `source_frames` | F | int64、元の0始まりframe番号 |
+| `source_time_seconds` | F | float64、元frame÷元FPS、秒 |
 | `player_<index>.pc2` | F,V,3 | float32、配置済みmesh、m |
 | `player_observed`, `player_valid`, `player_heading_valid`, `player_smpl_valid` | P,F | bool、元v2 mask |
 | `player_kp_3d_vis` | P,F,17 | bool、元関節mask |
 | `player_rejection_code`, `player_kp_3d_rejection_code` | P,F / P,F,17 | uint8、元理由 |
 | `ball_positions`, `ball_3d_valid`, `ball_rejection_code` | F,3 / F / F | float32のm / bool / uint8 |
-| `smpl_body_pose`, `smpl_betas` | P,F,63 / P,10 | float32、親関節相対axis-angle（rad）/ 無次元shape |
-| `smpl_global_orient`, `player_yaw` | P,F,3 / P,F | float32、補償回転axis-angle / court +Z yaw、rad |
-| `player_position`, `smpl_root_local` | P,F,3 | float32、court joint0並進 / local meshのrow0回帰root、m |
+| `smpl_body_pose` | P,F,63 | float32、親関節相対axis-angle、rad |
+| `smpl_betas` | P,10 | float32、無次元のshape係数 |
+| `smpl_global_orient` | P,F,3 | float32、v2 rendererの補償回転、axis-angle rad |
+| `player_position` | P,F,3 | float32、SMPL joint0のcourt位置、m。`smpl.parameters.transl` |
+| `player_yaw` | P,F | float32、court +Z yaw、rad |
+| `smpl_root_local` | P,F,3 | float32、保存したlocal meshのrow0回帰root、m |
 | `body_to_court_rotation` | P,F,3,3 | float32、復号した回転、列vector |
 | `smpl_faces`, `smpl_joint_regressor` | N,3 / 24,V | int32面index / float32回帰重み |
 | `smplx_parents` | 22 | int32、root親=-1 |

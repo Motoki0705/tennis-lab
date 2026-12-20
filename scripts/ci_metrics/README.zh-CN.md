@@ -54,7 +54,7 @@ PLAYWRIGHT_MODULE="$PWD/scripts/ci_metrics/node_modules/playwright" \
   bash .agents/ops/pytest_locked.sh -n 0 tests/e2e/development/test_javascript.py::test_detection_refresh_race_in_chromium
 ```
 
-GPU 和本地资源测试参见[本地 runner 说明](../github_actions/README.md#使い方)。
+需要 GPU 或本地资源的测试带有 `cuda` 或 `local_data` 标记，在本地运行；参见[tests/README](../../tests/README.md#ci-とローカル実行)。
 
 ## 固定的系统运行环境
 
@@ -213,8 +213,7 @@ step 分类区分 checkout、uv/cache/install、apt、lint、pytest、post 和�
 比较 job 构成时固定源码、inventory、runner image/CPU/RAM、依赖、worker/thread、cache
 和竞争负载。合并测试会改变 inventory，须保留删除 case 到保留的缺陷/边界契约的对应，
 以及初始化、fixture/CLI 次数与 setup/call/teardown 时间。时间贡献可能重叠，不能直接当成
-job 墙钟缩短量。保留上述完整 CPU 执行入口。候选决策和 baseline 证据见
-[baseline.zh-CN.md](baseline.zh-CN.md)。
+job 墙钟缩短量。保留上述完整 CPU 执行入口。
 
 API 依据：[pytest hooks](https://docs.pytest.org/en/stable/reference/reference.html#hooks)、
 [Actions attempt API](https://docs.github.com/en/rest/actions/workflow-runs#get-a-workflow-run-attempt)、

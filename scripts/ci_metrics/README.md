@@ -59,7 +59,7 @@ PLAYWRIGHT_MODULE="$PWD/scripts/ci_metrics/node_modules/playwright" \
   bash .agents/ops/pytest_locked.sh -n 0 tests/e2e/development/test_javascript.py::test_detection_refresh_race_in_chromium
 ```
 
-For GPU and local assets, see the [local runner instructions](../github_actions/README.md#使い方).
+Tests that need a GPU or local assets carry the `cuda` or `local_data` marker and run locally; see [tests/README](../../tests/README.md#ci-とローカル実行).
 
 ## Pinned system runtimes
 
@@ -248,9 +248,6 @@ test consolidation, inventories intentionally differ: retain an explicit mapping
 from removed cases to the surviving defect/boundary contracts, plus initialization,
 fixture/CLI counts and setup/call/teardown time. Costs may overlap and do not by
 themselves estimate job-wall savings. Keep the complete CPU execution path above.
-
-The measured candidate decisions and baseline evidence are in
-[baseline.md](baseline.md). They are historical observations, not selection rules.
 
 The implementation uses [pytest hooks](https://docs.pytest.org/en/stable/reference/reference.html#hooks),
 [Actions attempt APIs](https://docs.github.com/en/rest/actions/workflow-runs#get-a-workflow-run-attempt),

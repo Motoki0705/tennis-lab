@@ -75,7 +75,7 @@ set済みなら起動せず、実行中のsetはprocess groupを停止・回収�
 
 ## agyの共通呼び出し部品
 
-`agy_headless.py` は `research_run.sh` とは独立した、issue補足追加と引用読解用の同期Python API。
+`agy_headless.py` は `research_run.sh` とは独立した、runnerの疎通と引用読解用の同期Python API。
 導入・ログイン・更新・手動疎通は [runner README](../../../scripts/github_actions/README.md#agyの導入と疎通) にある。
 `sys.path` にこの `lib/` を加え、次の公開APIを使う。`jsonschema` が必要で、schemaの方言と
 外部参照の拒否は既存の `OutputSchema` に従う。
@@ -88,45 +88,45 @@ try:
     result: AgyResult = run_headless(
         agy=DEFAULT_AGY,
         cwd=Path("/private/disposable-checkout"),
-        prompt_file=Path("writer-prompt.md"),
-        json_schema=Path("writer.schema.json"),
-        log_file=Path("/private/run/writer.log"),
+        prompt_file=Path("prompt.md"),
+        json_schema=Path("output.schema.json"),
+        log_file=Path("/private/run/agy.log"),
         timeout=600,
     )
 except AgyError as error:
     reason = error.reason
     denied_actions = error.denied_actions
 else:
-    supplements = result.structured_output
+    output = result.structured_output
 ```
 
 `run_headless(*, agy: Path, cwd: Path, prompt_file: Path, json_schema: Path,
 log_file: Path, timeout: float = DEFAULT_TIMEOUT, model: str | None = None,
-config_file: Path = DEFAULT_CONFIG, profile: str = "issue_supplement") -> AgyResult` が公開する呼び出し契約。
+config_file: Path = DEFAULT_CONFIG, profile: str = "runner") -> AgyResult` が公開する呼び出し契約。
 相対パスは呼出元のcwdを基準に解決する。prompt/schemaはUTF-8ファイル。
 `cwd` は呼出元が用意し片付ける使い捨てworkspace、`log_file` はその外側の非公開領域を必須とする。
 controller checkout内で直接呼び出さず、smokeもテンプレートのコピーを使い捨てworkspaceへ置く。
 schemaの原文をprivateな一時ファイルへ固定し、同じ内容でCLIとローカル検証を行う。
 promptはUTF-8で96 KiB以内なら `-p`、それを超える場合は `--input-format stream-json` の
 単一userイベントを0600の一時ファイルからstdinへ渡す。workspaceの外で扱い、内容の省略・分割はしない。
-長い固定入力・verifier入力・修正入力でもLinuxの単一引数上限へ達しないよう、byte数で経路を決める。
+長い入力でもLinuxの単一引数上限へ達しないよう、byte数で経路を決める。
 `timeout` の既定は600秒。有限の正数で、実行前後の `--version` とheadless呼び出し全体の上限秒数。
 timeoutでは既存の `opsproc.run_process_group` がCLIと同じprocess groupのtoolを回収する。
 
 - `load_config(config_file: Path = DEFAULT_CONFIG) -> AgyConfig` は `agents.conf` の4キーだけを設定元とする。
   `AgyConfig` は `version: str`, `url: str`, `sha256: str`, `model: str` を持つfrozen dataclass。
   `DEFAULT_CONFIG` はこのモジュールの隣の設定ファイル。環境変数の同名キーは読まない。
-  4キーは `AGY_VERSION`, `AGY_URL`, `AGY_SHA256`, `ISSUE_SUPPLEMENT_AGY_MODEL`。
+  4キーは `AGY_VERSION`, `AGY_URL`, `AGY_SHA256`, `AGY_MODEL`。
   導入テスト用の明示configでは `file://` のtarballも使える。通常は公式GitHub Releaseの版付きasset URLと
   release APIが返したSHA-256 digestを固定する。
   引用読解は `profile="citation"` を明示し、`CITATION_AGY_VERSION` / `CITATION_AGY_URL` /
   `CITATION_AGY_SHA256` / `CITATION_AGY_MODEL` の別pinを使う。`load_config(..., profile="citation")`
   でも同じ設定を取得する。実行APIのmodel引数は選んだprofileのpinと一致する値だけを許可する。
-  citationは1.5.9 / `gemini-4-hydrogen-high`、issue_supplementの既定は従来の1.4.11 /
+  citationは1.5.9 / `gemini-4-hydrogen-high`、既定の `runner` は1.4.11 /
   `gemini-3.8-flash-high`。モデルの実効log labelもprofileごとに照合し、別モデルへfallbackしない。
   `DEFAULT_AGY` のCI用パスは維持する。ローカル呼出側は `agy=Path.home() / ".local/bin/agy"`
   を渡す。共有の読み取り権限・user settings guard・JSON検証は同じものを使う。
-- `model` の省略時は `ISSUE_SUPPLEMENT_AGY_MODEL` を使い、明示しても固定値と異なれば起動前に拒否する。
+- `model` の省略時は `AGY_MODEL` を使い、明示しても固定値と異なれば起動前に拒否する。
   `AGY_CLI_DISABLE_AUTO_UPDATE=true` を子環境へ設定し、実行前後の版が `AGY_VERSION` と一致することを確かめる。
   logの選択モデル表示は、既知のslugに対応するlabelと全件一致しなければ拒否する。
   新しいモデルを採用するときは設定と `MODEL_LABELS` の対応を一緒に更新する。
@@ -153,7 +153,7 @@ timeoutでは既存の `opsproc.run_process_group` がCLIと同じprocess group�
   固定版1.4.11の観測で `toolCall.name="read_file"`、`args.Path`（文字列）、
   `args.StartLine` / `args.EndLine`（整数）を確認した。IDE向け `view_file.AbsolutePath` と混同しない。
 - `log_file` は呼び出しごとの未作成パスが必須。親ディレクトリがなければ0700で作成し、logは0600にする。
-  存在するファイルやsymlinkを再利用しない。writer、verifier、修正呼び出しごとに別パスを渡す。
+  存在するファイルやsymlinkを再利用しない。呼び出しごとに別パスを渡す。
   毎回新しい会話を作り、自動再試行・resume・別モデルへの振替は行わない。
   `stream-json` のstdoutを `<log_file>.stream.jsonl` へ直接保存し、途中の失敗やtimeoutでも残す。
   `<log_file>.hooks.jsonl` はtool・コマンド原文または読み取りパス・step・hookの許可/拒否と理由、
@@ -199,7 +199,7 @@ deny後にDONEと出力が観測された場合は、後続の更新がERRORで�
 途中終了を示す `finished_reason` がある出力も拒否する。
 
 この部品は本文の不変条件・意味の同等性・秘密情報の検査・GitHubへの書き込みを行わない。
-writerとverifierの結果を受け取った呼出元が、これらの条件を判定してから公開する。
+結果を受け取った呼出元が、これらの条件を判定してから公開する。
 
 ### agyの読み取り権限と実機プローブ
 

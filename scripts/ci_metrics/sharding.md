@@ -108,9 +108,8 @@ unchanged shards from earlier attempts while retaining this provenance.
 
 Scheduling estimates use summed worker phase cost, not runner wall time. Each
 extra job repeats checkout, environment preparation and collection and consumes
-runner time. Review load balance and memory with the actual runner observations;
-use [baseline](baseline.md) for evidence and comparison limitations. Refresh the
-profile from complete measurements after material fixture or suite changes.
+runner time. Review load balance and memory with the actual runner observations.
+Refresh the profile from complete measurements after material fixture or suite changes.
 No runner-count recommendation is inferred from the number of test files alone.
 
 System preparation and pin maintenance are owned by the [runtime contract](README.md#pinned-system-runtimes).
@@ -307,5 +306,4 @@ identities for each shard are recorded in the
 ## Default selection
 
 The default is ten ordinary shards with two workers each, plus the required
-system-runtime job. The original runner measurements, cache conditions, and
-sample limits are recorded in [baseline](baseline.md#runner-scheduling-observations).
+system-runtime job.

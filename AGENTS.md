@@ -21,6 +21,7 @@
 | `src/tasks/ball_detection` | ボールの2D検出 |
 | `src/tasks/player_detection` | テニス選手検出器の学習・推論 |
 | `src/tasks/person_tracking` | カメラ内の人物追跡・選手候補の選別 |
+| `src/tasks/annotation` | 注釈ワークフローの入口。共通基盤とball・playerのtask adapterを接続する |
 | `src/tasks/court_side` / `player_association` | カメラ間のコート向きの解決・同一人物の対応付け |
 | `src/submodules` | 人物検出・2D pose・画像特徴・GVHMRの推論モデル |
 | `src/tasks/blcs` / `plcs` | 複数カメラの2D観測とコートkeypointから、ボール軌道／プレーヤー位置・向きなどを推定する学習モデル |

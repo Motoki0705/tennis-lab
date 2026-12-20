@@ -254,35 +254,6 @@ def test_log_import_respects_explicit_date_and_task(tmp_path: Path) -> None:
     assert meta(node)["metrics"] == {"position_error_m": .25}
 
 
-def test_migration_preserves_metadata_and_rebases_links(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.syspath_prepend(str(SCRIPTS))
-    migration = importlib.import_module("kg_migrate")
-    base = tmp_path / "knowledge/nodes"
-    base.mkdir(parents=True)
-    for number, day in ((1, "2024-01-02"), (2, "2024-01-01")):
-        (base / f"run-plcs-{number}.md").write_text(f"---\nid: run-plcs-{number}\ntype: run\ntitle: fixture\ndate: '{day}'\ntags: [plcs]\nmetrics: {{value: {number}}}\n---\n[other](run-plcs-{3-number}.md)\n")
-    (tmp_path / "knowledge/summary.md").write_text("[baseline](nodes/run-plcs-2.md)")
-    bundle = tmp_path / "knowledge/runs/run-plcs-1"
-    bundle.mkdir(parents=True)
-    snapshot = bundle / "snapshot.md"
-    snapshot.write_text("historical nodes/run-plcs-1.md")
-    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
-    subprocess.run(["git", "-C", str(tmp_path), "add", "."], check=True)
-    monkeypatch.setattr(migration, "repo_root", lambda: tmp_path)
-    monkeypatch.setattr(migration, "nodes_dir", lambda: base)
-    plan = migration.migrate(False, {})
-    assert len(plan) == 2 and (base / "run-plcs-1.md").exists()
-    migration.migrate(True, {})
-    first = base / "plcs/000001-run-plcs-2.md"
-    second = base / "plcs/000002-run-plcs-1.md"
-    assert meta(first)["metrics"] == {"value": 2}
-    assert "000002-run-plcs-1.md" in first.read_text()
-    assert "000001-run-plcs-2.md" in second.read_text()
-    assert "nodes/plcs/000001-run-plcs-2.md" in (tmp_path / "knowledge/summary.md").read_text()
-    assert snapshot.read_text() == "historical nodes/run-plcs-1.md"
-    assert migration.migrate(True, {}) == {}
-
-
 def test_highest_sequence_is_never_reused_after_deletion(tmp_path: Path) -> None:
     create(tmp_path, "run-one")
     create(tmp_path, "run-two")

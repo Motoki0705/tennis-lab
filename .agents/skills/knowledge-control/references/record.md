@@ -156,8 +156,8 @@ $PY "$SKILL/kg_explore.py" https://arxiv.org/abs/2311.05237v1 --role comparison 
 ```
 
 Each paper is read serially by `gemini-4-hydrogen-high` through `agy_headless.py`.
-The citation profile's version/model pins are in `agents.conf`; issue supplement
-defaults are independent. `--agy` defaults to `~/.local/bin/agy`. Its version and
+The citation profile's version/model pins are in `agents.conf`; the default
+`runner` profile's pins are independent. `--agy` defaults to `~/.local/bin/agy`. Its version and
 effective model must match the citation profile. See the
 [read-only execution contract](../../../ops/lib/README.md#agyの共通呼び出し部品)
 for the user-settings guard. Use a dedicated authenticated agy user profile with
