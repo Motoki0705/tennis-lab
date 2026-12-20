@@ -12,6 +12,8 @@
 | `/v0/matches/{id}/shots` | 種類・打点エリア・得点側で絞り込めるショットと軌道。再集計が必要なら `409` |
 | `/v0/matches/{id}/points/{point_id}` | 指定した試合内のポイント |
 | `/v0/matches/{id}/positions` | 局面・得失点などで絞り込んだ選手位置と欠測内訳 |
+| `/v0/matches/{id}/shot-poses` | 打点での打者の姿勢（体幹の傾き・膝の曲がり）、成功・ミスの判定、選手×ショット種別×結果の要約 |
+| `/v0/matches/{id}/shot-poses/{shot_id}` | 1打球の姿勢と、打点前0.4秒〜後0.2秒の骨格（COCO17、コート座標） |
 | `/v0/matches/{id}/points/{point_id}/media` | 閲覧範囲と公開同意を照合して発行するポイント映像の署名付きURL |
 | `/media/v0/matches/{id}/points/{point_id}/video` | 動画の `GET`・`HEAD` とバイト範囲取得。クエリの署名と有効期限を照合 |
 
@@ -148,6 +150,40 @@ Web テーブルの版管理には `tennis_web.alembic_version` を使います�
 `unknownCount` です。`condition` は
 `phase=serve_contact&outcome=won&zone=net_to_service_line` の形式です。定義は
 [analytics の位置抽出手順](../../tennis_scene/analytics/README.md#sample-player-positions-in-a-reviewed-sequence)を参照してください。
+
+## 打点の姿勢
+
+`GET /v0/matches/{id}/shot-poses?playerId=b1&stroke=forehand&outcome=miss` は、
+analytics が保存した `shot_pose.v1` の行を返します。`playerId`・`stroke`・`outcome`
+（`success` / `miss` / `held`）は AND で絞り込み、`offset` は既定0、`limit` は既定100・最大500です。
+`total` は絞り込み後の行数です。`coverage` と `groups` は絞り込みとページングの前の試合全体の値で、
+全ページで同じです。行の `shotId` は `/shots` と試合詳細のショット ID（`s-<ball_events.id>`）です。
+
+| 項目 | 内容 |
+|---|---|
+| `trunkLean`・`kneeFlexion` | `valueDeg` か `missingReason` の一方。窓の被覆率 `windowCoverage` と、打点幅内での最大変化 `timingSpreadDeg` |
+| `outcome` | `group`、根拠 `basis`、ミスの種類 `missKind`、保留理由 `heldReason`、確認経路・出典・GT ラベル |
+| `poseMissingReason` | 打者のスロットや打点の同一性が決まらず、姿勢を測れない理由 |
+| `sequenceMissingReason` | 骨格を描けない理由。`null` なら詳細に骨格がある。姿勢がなければ `poseMissingReason` と同じ値 |
+| `groups[]` | 選手×ショット種別×成功/ミス。ミスは種類別の行も持つ。各特徴の件数・ポイント数・分位点・欠測内訳・代表ショット |
+
+`groups[].trunkLean.distribution`（第1四分位・中央値・第3四分位）は、値のある打球が
+`definition.minDistributionShots`（5）本以上かつ `definition.minDistributionPoints`（5）ポイント以上の
+ときだけ返し、それ以外は `distributionHoldReason` を付けます。`exampleShotId` は骨格を保存した打球のうち
+中央値に最も近いものです（同値はショット ID の小さい方）。分位点は NumPy の線形補間です。
+`outcome=held` の行・選手やショット種別が決まらない行は要約に入りません。
+
+詳細の `sequence.frames[].t` は打点フレームからの秒数で、連続フレームです。`joints` は
+COCO17 の17点で、3D の有効性・同一人物・2視点以上の再投影支持を満たさない関節は `null` です。
+X・Y は `/shots` の軌道と同じ向き（ネットが Y=0、ペアA側が負の Y）、Z は高さで、単位は m です。
+`sequence` は `shot.sequenceMissingReason` が `null` のときだけ返ります。フロントエンドは
+`lib/contract/shot-pose.ts` の `shotPoseSequence` で 3D 表示の `PoseSequence` に変換します。
+
+姿勢は `reviewed_sequence` の試合だけにあり、それ以外では `unavailableReason` が
+`reviewed_sequence_required`、未抽出なら `shot_pose_requires_extraction` です。
+抽出結果は指標の生成世代に含めず、統計と同じ入力から計算した SHA-256 で行を選びます。
+入力が変わると古い行は返りません。閲覧権限と `409 metrics_stale` の判定は試合詳細と同じです。
+定義と抽出手順は [analytics の姿勢抽出](../../tennis_scene/analytics/README.md#measure-hitter-posture-at-shot-contacts) を参照してください。
 
 ## 契約と検証
 

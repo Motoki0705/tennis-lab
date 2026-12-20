@@ -65,6 +65,13 @@ from src.tennis_scene.analytics.positioning_contract import (
     PositionPhase,
     PositionZone,
 )
+from src.tennis_scene.analytics.shot_pose_contract import (
+    SHOT_POSE_TABLE,
+    SHOT_POSE_VERSION,
+    ShotPoseBasis,
+    ShotPoseMissKind,
+    ShotPoseOutcome,
+)
 from src.tennis_scene.ball_event_labels import (
     EVENT_CLASSES_V4,
     EVENT_SOURCES,
@@ -1088,6 +1095,79 @@ class PlayerPositionSample(_OwnedRecord, Base):
     quality_json: Mapped[dict[str, Any]] = mapped_column(_JSON)
     evidence_json: Mapped[dict[str, Any]] = mapped_column(_JSON)
     estimation_support: Mapped[dict[str, Any] | None] = mapped_column(_JSON)
+
+
+def _feature_value(column: str) -> CheckConstraint:
+    return CheckConstraint(
+        f"({column}_deg IS NULL) <> ({column}_missing_reason IS NULL) AND "
+        f"({column}_deg IS NULL OR {column}_deg BETWEEN 0 AND 180)",
+        name=column,
+    )
+
+
+class ShotPoseSample(_OwnedRecord, Base):
+    __tablename__ = SHOT_POSE_TABLE
+    __table_args__ = (
+        _choices("visibility", VISIBILITIES),
+        _ref("clip_id", "clips", "match_context_id"),
+        _ref("point_id", "points", "clip_id"),
+        _ref("ball_event_id", "ball_events", "clip_id"),
+        _owned_index("match_context_id", "input_sha256"),
+        UniqueConstraint("owner_team_id", "input_sha256", "ball_event_id"),
+        _sha256("input_sha256"),
+        _choices("pose_version", (SHOT_POSE_VERSION,)),
+        _choices("side", ("A", "B")),
+        _choices("outcome", get_args(ShotPoseOutcome)),
+        _choices("outcome_basis", get_args(ShotPoseBasis)),
+        _choices("miss_kind", get_args(ShotPoseMissKind)),
+        CheckConstraint("frame >= 0 AND (frame_uncertainty IS NULL OR frame_uncertainty >= 0)", name="frame"),
+        CheckConstraint(
+            "(hitter_slot IS NULL) = (local_track_id IS NULL) AND (hitter_slot IS NULL OR hitter_slot BETWEEN 0 AND 3)",
+            name="hitter_slot",
+        ),
+        CheckConstraint(
+            "(skeleton_json IS NULL) = (pose_missing_reason IS NOT NULL) AND "
+            "(pose_missing_reason IS NOT NULL OR hitter_slot IS NOT NULL)",
+            name="skeleton",
+        ),
+        CheckConstraint(
+            "(outcome = 'success' AND outcome_basis IN ('continued_play', 'reviewed_unreturned', 'reviewed_serve_in') "
+            "AND miss_kind IS NULL AND outcome_held_reason IS NULL) OR "
+            "(outcome = 'miss' AND outcome_basis IN ('reviewed_terminal_error', 'reviewed_serve_fault') "
+            "AND miss_kind IS NOT NULL AND outcome_held_reason IS NULL) OR "
+            "(outcome = 'held' AND outcome_basis IS NULL AND miss_kind IS NULL AND outcome_held_reason IS NOT NULL)",
+            name="outcome_label",
+        ),
+        _feature_value("trunk_lean"),
+        _feature_value("knee_flexion"),
+    )
+
+    match_context_id: Mapped[int] = mapped_column(BigInteger)
+    clip_id: Mapped[int] = mapped_column(BigInteger)
+    point_id: Mapped[int | None] = mapped_column(BigInteger)
+    ball_event_id: Mapped[int] = mapped_column(BigInteger)
+    input_sha256: Mapped[str] = mapped_column(Text)
+    pose_version: Mapped[str] = mapped_column(Text)
+    frame: Mapped[int]
+    frame_uncertainty: Mapped[int | None]
+    subtype: Mapped[str | None] = mapped_column(Text)
+    stroke: Mapped[str | None] = mapped_column(Text)
+    hitter_slot: Mapped[int | None]
+    local_track_id: Mapped[int | None]
+    player_id: Mapped[str | None] = mapped_column(Text)
+    side: Mapped[str | None] = mapped_column(Text)
+    pose_missing_reason: Mapped[str | None] = mapped_column(Text)
+    outcome: Mapped[ShotPoseOutcome] = mapped_column(Text)
+    outcome_basis: Mapped[str | None] = mapped_column(Text)
+    miss_kind: Mapped[str | None] = mapped_column(Text)
+    outcome_held_reason: Mapped[str | None] = mapped_column(Text)
+    trunk_lean_deg: Mapped[float | None] = mapped_column(Double)
+    trunk_lean_missing_reason: Mapped[str | None] = mapped_column(Text)
+    knee_flexion_deg: Mapped[float | None] = mapped_column(Double)
+    knee_flexion_missing_reason: Mapped[str | None] = mapped_column(Text)
+    quality_json: Mapped[dict[str, Any]] = mapped_column(_JSON)
+    skeleton_json: Mapped[dict[str, Any] | None] = mapped_column(_JSON)
+    evidence_json: Mapped[dict[str, Any]] = mapped_column(_JSON)
 
 
 class ServeAttempt(_OwnedRecord, Base):

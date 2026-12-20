@@ -195,6 +195,15 @@ def _parser() -> argparse.ArgumentParser:
     positioning.add_argument("--owner-team", required=True, type=_positive_int)
     _gt_policy_args(positioning, required=True)
 
+    shot_pose = commands.add_parser(
+        "shot-pose", help="store hitter posture at shot contacts of a pinned reviewed sequence"
+    )
+    shot_pose.add_argument("--match-directory", required=True, type=Path)
+    shot_pose.add_argument("--manifest-sha256", required=True)
+    shot_pose.add_argument("--match-context", required=True, type=_positive_int)
+    shot_pose.add_argument("--owner-team", required=True, type=_positive_int)
+    _gt_policy_args(shot_pose, required=True)
+
     db = commands.add_parser("db", help="manage the Alembic schema")
     db_commands = db.add_subparsers(dest="db_command", required=True)
     for name, default in (("upgrade", "head"), ("downgrade", "base")):
@@ -503,6 +512,17 @@ def _run(args: argparse.Namespace) -> None:
                 outcome_gt=policy,
             ))
             return
+        if args.command == "shot-pose":
+            from src.tennis_scene.analytics.db.shot_pose import store_shot_pose
+
+            policy = _outcome_gt_policy(args)
+            assert policy is not None
+            write_json(sys.stdout, store_shot_pose(
+                engine, args.match_directory, owner_team_id=args.owner_team,
+                match_context_id=args.match_context, manifest_sha256=args.manifest_sha256,
+                outcome_gt=policy,
+            ))
+            return
         if args.command == "identity":
             from src.tennis_scene.analytics.db.identity import store_identity
 
@@ -633,7 +653,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 )
                 paths = PATH_BOUNDARY.validate(values, resolver=PathResolver(roots))
                 args = argparse.Namespace(**{**vars(args), **paths})
-            return match_build_cli.run_command(args)
+            status: int = match_build_cli.run_command(args)
+            return status
         if args.command == "export" and args.output_dir is not None:
             destination = args.output_dir
             if destination.exists() or destination.is_symlink():

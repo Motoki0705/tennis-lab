@@ -360,7 +360,7 @@ def test_reviewed_http_save_continues_and_pins_completed_statistics(
     result = json.loads(capsys.readouterr().out)
     assert result["status"] == "complete"
     assert calls.count("audit") == 2
-    assert calls[-3:] == ["positioning", "metrics", "remove-database"]
+    assert calls[-4:] == ["positioning", "shot-pose", "metrics", "remove-database"]
     state = json.loads((folder / "progress.json").read_bytes())
     new_checksums = json.loads(audit.read_bytes())["input_hashes"]["match_sha256sums_sha256"]
     assert new_checksums == state["match"]["checksums_sha256"] == dual_sha256(match.checksums)
@@ -488,7 +488,7 @@ def test_annotation_only_requires_an_explicit_policy_and_does_not_use_reviewed_s
     assert best["estimation_mode"] == best["fact_policy_selection"] == "best_estimate"
     assert json.loads((folder / "statistics.json").read_bytes()) == report
     assert not (output / "reviewed_sequence").exists()
-    assert "positioning" not in calls
+    assert "positioning" not in calls and "shot-pose" not in calls
 
 
 def test_score_gap_holds_reviewed_build_and_leaves_annotated_sequence_available(

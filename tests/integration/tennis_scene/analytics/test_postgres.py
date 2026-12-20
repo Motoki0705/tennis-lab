@@ -188,6 +188,21 @@ def _unresolved_position(
     )
 
 
+def _held_shot_pose(
+    connection: Connection, team: int, match: int, clip: int, point: int, shot: int, **values: Any,
+) -> int:
+    return _insert(
+        connection, "shot_pose_samples", **{
+            "owner_team_id": team, "match_context_id": match, "clip_id": clip, "point_id": point,
+            "ball_event_id": shot, "input_sha256": "a" * 64, "pose_version": "shot_pose.v1", "frame": 9,
+            "pose_missing_reason": "hitter_unresolved", "outcome": "held",
+            "outcome_held_reason": "outcome_unconfirmed", "trunk_lean_missing_reason": "hitter_unresolved",
+            "knee_flexion_missing_reason": "hitter_unresolved", "quality_json": {}, "evidence_json": {},
+            **values,
+        },
+    )
+
+
 def _graph(connection: Connection, team: int, *, include_positioning: bool = False) -> dict[str, int]:
     profile = _profile(connection, team, "soft_tennis_standard")
     run = _insert(
@@ -480,6 +495,7 @@ def _graph(connection: Connection, team: int, *, include_positioning: bool = Fal
     }
     if include_positioning:
         graph["player_position_samples"] = _unresolved_position(connection, team, match, clip, point)
+        graph["shot_pose_samples"] = _held_shot_pose(connection, team, match, clip, point, shot)
     return graph
 
 
@@ -744,6 +760,29 @@ def test_positioning_upgrade_from_0012_preserves_existing_analytics_rows(
         assert _row(connection, positions, position_id)["estimation_support"]["window"]["valid_frames"] == [9]
 
 
+def test_shot_pose_downgrade_refuses_saved_samples(
+    postgres_db: Engine, capsys: pytest.CaptureFixture[str],
+) -> None:
+    config = Config(ALEMBIC_INI)
+    command.upgrade(config, "head")
+    with postgres_db.begin() as connection:
+        team = _access_rows(connection)["teams"]
+        graph = _graph(connection, team)
+        pose = _held_shot_pose(
+            connection, team, graph["match_contexts"], graph["clips"], graph["points"], graph["ball_events"],
+        )
+    assert main(["db", "downgrade", "0019_position_support"]) == 1
+    assert "0020_shot_pose" in capsys.readouterr().err
+    samples = TABLES["shot_pose_samples"]
+    with postgres_db.begin() as connection:
+        assert _row(connection, samples, pose)["outcome"] == "held"
+        connection.execute(samples.delete())
+    assert main(["db", "downgrade", "0019_position_support"]) == 0
+    assert "shot_pose_samples" not in inspect(postgres_db).get_table_names()
+    assert main(["db", "upgrade"]) == 0
+    assert main(["db", "check"]) == 0
+
+
 def test_prepared_database_instance_is_checked_on_each_connection(
     postgres_db: Engine, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -951,6 +990,25 @@ def test_postgres_rejects_bad_ownership_and_invalid_domain_states(
         _rejected(
             connection, "ball_events", graph["ball_events"], "23503", clip_id=other_clip
         )
+        pose = graph["shot_pose_samples"]
+        _rejected(connection, "shot_pose_samples", pose, "23503", ball_event_id=other_shot)
+        _rejected(connection, "shot_pose_samples", pose, "23503", point_id=other_point)
+        for changes in (
+            {"trunk_lean_deg": 12.0},
+            {"trunk_lean_deg": 181.0, "trunk_lean_missing_reason": None},
+            {"knee_flexion_missing_reason": None},
+            {"skeleton_json": {"start_frame": 0, "frames": [], "ball": []}},
+            {"pose_missing_reason": None},
+            {"hitter_slot": 4, "local_track_id": 1},
+            {"hitter_slot": 0},
+            {"outcome": "miss", "outcome_held_reason": None, "outcome_basis": "reviewed_terminal_error"},
+            {"outcome_basis": "continued_play"},
+            {"miss_kind": "serve_fault"},
+            {"outcome": "success", "outcome_held_reason": None, "outcome_basis": "reviewed_serve_fault"},
+            {"pose_version": "shot_pose.v0"},
+            {"frame_uncertainty": -1},
+        ):
+            _rejected(connection, "shot_pose_samples", pose, "23514", **changes)
         _rejected(
             connection, "ball_events", graph["ball_events"], "23514", subtype="bounce"
         )
@@ -1317,7 +1375,7 @@ def test_cli_query_and_scoped_exports_agree_with_the_persisted_rows(
     assert main(match_export) == 0
     assert capsys.readouterr().out == json_export
     data = json.loads(json_export)
-    assert set(data) == set(DOMAIN_TABLES) - {*MATCH_SEQUENCE_TABLES, "player_position_samples"}
+    assert set(data) == set(DOMAIN_TABLES) - {*MATCH_SEQUENCE_TABLES, "player_position_samples", "shot_pose_samples"}
     assert data["ball_events"] == json_events
     assert [row["id"] for row in data["court_net_profiles"]] == [
         own["court_net_profiles"],

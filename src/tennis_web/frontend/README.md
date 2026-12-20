@@ -109,6 +109,15 @@ npm run test:e2e:auth
 - [位置ローダー](src/lib/data/positions.ts) は生成クライアントで `GET /v0/matches/{id}/positions` を最大500行ずつ読み、空ページを含む全ページを試合詳細の集計世代と照合する。[位置契約](src/lib/contract/position-analysis.ts) がページの範囲・件数・重複、座標系、欠測理由を確かめる。対応する集計がない試合は理由を示す。集計が古い場合や世代が食い違う場合は共通の集計更新案内を表示し、契約違反はエラーにする。デモの位置も [合成データ](src/lib/demo/positions.ts) を同じページ契約で読み込む。
 - 割合はペア別の `position.zone_share`（定義版2、エリア区分 `player_position_zone.v1`）の保存値を使う。得失点ごとの3エリアを小数点なしの参考値で表示し、算出できない場合は「—」で示す。「集計の内訳」には対象枠数、エリアを判定できた枠数、理由別の保留数がある。最善推定で補ったエリアを含む割合は [集計用の枠](../backend/README.md#選手の位置) と照合する。座標が欠測でもエリアを推定できる場合がある。分布の「表示の内訳」を開くと、描画件数・観測品質・欠測理由・密度の読み方を確認できる。
 
+### 打点の姿勢（画面は未実装）
+
+選手×ショット種別で成功とミスのフォームを比べるためのデータ層。API の項目と定義は [backend の説明](../backend/README.md#打点の姿勢) にある。
+
+- [姿勢ローダー](src/lib/data/shot-poses.ts) の `getShotPoseAnalysis(matchId, mode, generation)` は `GET /v0/matches/{id}/shot-poses` を500行ずつ全ページ読み、`getShotPoseDetail(...)` は1打球の骨格を読む。試合が無ければ `null`、世代の食い違いは集計更新案内（`BackendFailure("stale")`）になる。
+- [姿勢契約](src/lib/contract/shot-pose.ts) は各ページの世代・件数・行の整合（値と欠測理由の排他、成功・ミス・保留の判定の形）を確かめ、`coverage` と `groups` を行から再計算して一致を求める。分位点は NumPy と同じ線形補間で、[backend が作った照合用ページ](../tests/shot-pose-parity.json) を [TypeScript テスト](tests/shot-pose.test.ts) と [Python テスト](../tests/test_shot_pose_api.py) の両方で読む。`shotPoseSequence(detail, style)` が詳細を3D表示の `PoseSequence` に変換し、骨格が無い打球は理由を返す。
+- 分布（`distribution`）が `null` の組は件数と代表ショットだけを示す前提で、理由は `distributionHoldReason` にある。
+- デモの [合成データ](src/lib/demo/shot-poses.ts) は同じ契約で全ショットの行と骨格を返す。値は選手・ショット種別ごとの基準にミス時のずれを加えた合成値で、骨格は打点で行の体幹・膝の値をとる説明用の動きであり、測定ではない。
+
 ## 構成
 
 | 場所 | 内容 |
