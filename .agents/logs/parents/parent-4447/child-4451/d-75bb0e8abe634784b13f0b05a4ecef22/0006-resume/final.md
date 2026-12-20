@@ -1,5 +1,0 @@
-設定監査で指摘された Python の既定値を除き、閾値は JSON 設定から読み込むよう修正しました。旧設定と #4018 の記録は固定参照として読み込めます。修正版 `9fd5d52b5867532a4f3bbb746091a2ef58bcb69d` で、設定契約の照合、回帰テスト96件、pre-commit が合格しました。 [PR #4468 の作業記録](https://github.com/Motoki0705/tennis-lab/pull/4468#issuecomment-7673642244)
-
-LSF 4312 は R14・step 448 をローカルに保存し、確認時点では Drive に同期中でした。規約テストの合格、同期後の停止、checkpoint の照合が揃い次第、独立ジョブが push と再開投入を行います。
-
-PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"local","job_ids":["20261213T135931Z_6927d020c16d_grpo-4451-kl-reset-config-prepush-resume"]},"pr":4468,"head":"23ee4270e1adf7ea2aa2d06bc84be545b74bb84b","verification":[{"status":"passed","summary":"候補9fd5d52b5867532a4f3bbb746091a2ef58bcb69dで設定契約、旧設定の読み込み、回帰96件、pre-commitに合格"},{"status":"passed","summary":"LSF 4312でR14・step 448をローカル保存。R14の32更新は有限"},{"status":"not_run","summary":"push前検証と、Drive同期・停止確認後の再開投入を独立ジョブに登録"}]}

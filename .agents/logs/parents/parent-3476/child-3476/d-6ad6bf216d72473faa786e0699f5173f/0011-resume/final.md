@@ -1,5 +1,0 @@
-[PR #4328](https://github.com/Motoki0705/tennis-lab/pull/4328) に実装版 `622cdb142` を push しました。回帰テスト183件と push 前規約テスト370件が合格しました。所要はそれぞれ119.62秒と389.36秒です。
-
-独立 clone で公開版の重み2件とサンプル5件の SHA-256 を照合しました。5モデルの TensorRT FP16 エンジン生成と、RF-DETR-L・RTMPose-X の PyTorch FP32 出力との照合を共有GPUキューに登録しました。結果確認後に、人物モデルを上書きせず `clip_027` の標準再構成を実行します。
-
-PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"queue","job_ids":["0-8202915428683383070_2026-12-12T14-09-31-316616929Z_4155181_i3476-tensorrt-bootstrap-and-parity.job"]},"pr":4328,"head":"622cdb14215d4a7bb47b03d52115f2d26279427d","verification":[{"status":"passed","summary":"対象HEADで回帰テスト183件が119.62秒、push前規約テスト370件が389.36秒で合格"},{"status":"passed","summary":"独立cloneで公開版重み2件とサンプル5件のSHA-256を照合"},{"status":"not_run","summary":"5モデルのエンジン生成と新規2モデルの出力照合は共有GPUジョブの結果待ち"}]}
