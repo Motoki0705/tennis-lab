@@ -446,7 +446,7 @@ activate后确认无参数日常 `cycle` 正常。恢复绝不继续删除entry�
 已有 symlink 时，初始化 dry-run 在读取前拒绝目标验证，避免改变其 atime。
 用实际 prepare-worktree 验证已初始化的 worktree；正确的链接目标保持不变。
 
-现有 [336 小时 worktree 期限删除](../worktree_cleanup/README.md) 仅删除 worktree 内的链接，不跟随目标。
+[worktree 期限删除](../worktree_cleanup/README.md) 仅删除 worktree 内的链接，不跟随目标。
 worktree 消失后持久 outputs 仍保留，仅由 storage_tier 的校验删除管理，不改变期限删除规则。
 
 完成迁移并确认同 UID 进程可检查后再安装启用：

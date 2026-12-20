@@ -557,7 +557,7 @@ def test_worktree_cleanup_timer_public_controls_and_tokyo_schedule(
     assert "RandomizedDelaySec" not in timer
     assert "Persistent=true" in timer
     service = (source / (stem + ".service")).read_text()
-    assert "ConditionPathExists=!%h/.config/agent-workflows/legacy-generation" in service
+    assert "ConditionPathExists" not in service
     assert "ExecStart=%h/.local/bin/tl worktree-cleanup cleanup" in service
     assert "KillMode=control-group" in service
 

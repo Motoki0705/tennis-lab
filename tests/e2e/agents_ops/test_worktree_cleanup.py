@@ -22,7 +22,7 @@ from tests.support.agents_ops.runtime_dev import dev_command, path_launcher
 
 ROOT = Path(__file__).resolve().parents[3]
 BORN = 1_790_000_000_123_456_789
-LIFETIME = 336 * 3600 * 10**9
+LIFETIME = 168 * 3600 * 10**9
 
 
 class Lab:
@@ -105,7 +105,7 @@ def lab(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Lab:
 
 
 @pytest.mark.parametrize("offset,removed", [(-1, False), (0, True), (1, True)])
-def test_exact_336_hour_boundary_for_dirty_locked_unmerged_worktree(
+def test_exact_168_hour_boundary_for_dirty_locked_unmerged_worktree(
     lab: Lab, offset: int, removed: bool
 ) -> None:
     path = lab.add()
@@ -154,7 +154,7 @@ def test_migrates_existing_birth_and_never_uses_mtime_or_commits(lab: Lab) -> No
     assert first["created_at"] == "2026-09-21T14:13:20.123456789Z"
     assert first["source"] == "birth_time"
     assert first["expired"] is False
-    assert first["deadline"] == "2026-10-05T14:13:20.123456789Z"
+    assert first["deadline"] == "2026-09-28T14:13:20.123456789Z"
     lab.now += 1
     assert lab.run(cleanup=True, dry_run=True)["entries"][0]["selected"] is True
     assert path.is_dir()
@@ -445,24 +445,6 @@ def test_real_statx_returns_creation_not_directory_mtime(
         assert seconds > 1
 
 
-def save_registry(lab: Lab, row: dict[str, Any]) -> Path:
-    directory = lab.state_root / "parent-sessions"
-    directory.mkdir(parents=True, exist_ok=True)
-    path = directory / "registry.json"
-    path.write_text(json.dumps({"version": 1, "parents": {"o/r#1": row}}))
-    return path
-
-
-def parent_row() -> dict[str, Any]:
-    return {
-        "session": "codex:test-parent",
-        "status": "active",
-        "generation": 1,
-        "tasks": {},
-        "reviews": [],
-    }
-
-
 FAKE_RUNNER = """import json,os,pathlib,sys
 directory=pathlib.Path(sys.argv[sys.argv.index("--run-dir")+1])
 path=directory/"result.json"
@@ -600,97 +582,6 @@ def test_unrelated_broken_fixture_does_not_block_expired_worktree(lab: Lab) -> N
     assert fixture.read_text() == '{"contract": {}, "contract": {}}'
 
 
-@pytest.mark.parametrize(
-    "location",
-    [
-        "lead/o__r/issue-1/workers/alpha/turn-001",
-        "lead/o__r/issue-1/reviews/001/run",
-        "parent-sessions/worker-runs/delegation/turn",
-        "parent-sessions/reviews/review/agent-runtime",
-        "parent-sessions/reviews/review/attempts/2/agent-runtime",
-        "parent-sessions/reviews/review/launches/1/agent-runtime",
-        "review/runs/review/agent-runtime",
-        "review-evaluation/minimum/runs/review/agent-runtime",
-        "dispatcher/judgements/decision/agent-runtime",
-        "dispatcher/workers/assignment/job/runtime",
-    ],
-)
-def test_incomplete_legacy_runs_are_never_stopped_by_new_generation(
-    lab: Lab, monkeypatch: pytest.MonkeyPatch, location: str
-) -> None:
-    path = lab.add()
-    original, calls = fake_run(lab, path, monkeypatch)
-    directory = lab.state_root / location
-    directory.parent.mkdir(parents=True, exist_ok=True)
-    shutil.move(str(original), directory)
-    before = (directory / "result.json").read_bytes()
-    lab.now += LIFETIME
-    code, report = lab.cleaner().run(cleanup=True)
-    assert code == 1 and "unfinished run" in report["results"][0]["error"]
-    assert path.exists() and not calls.exists()
-    assert (directory / "result.json").read_bytes() == before
-
-
-@pytest.mark.parametrize("launch", ["agent-runtime", "launches/1/agent-runtime"])
-def test_unreclaimed_progression_review_protects_only_its_pr_checkout(
-    lab: Lab, monkeypatch: pytest.MonkeyPatch, launch: str
-) -> None:
-    workspace = lab.repo / ".claude/worktrees/review-parent-1"
-    checkout = lab.add("reviewed", path=workspace / "pr-42")
-    other = lab.add("other", path=workspace / "pr-backup")
-    original, calls = fake_run(lab, workspace, monkeypatch)
-    run = lab.state_root / "parent-sessions/progressions/parent-1/review-1" / launch
-    run.parent.mkdir(parents=True)
-    shutil.move(str(original), run)
-    if launch.startswith("launches/"):
-        (run / "result.json").rename(run / "invocation.json")
-    lab.now += LIFETIME
-    code, report = lab.cleaner().run(cleanup=True)
-    assert code == 1 and str(run) in str(report["results"])
-    assert checkout.exists() and not other.exists() and not calls.exists()
-
-
-@pytest.mark.parametrize("source", ["primary", "helper", "dispatcher"])
-def test_released_assignment_preserves_only_unreclaimed_registered_runs(
-    lab: Lab, source: str
-) -> None:
-    path, other = lab.add("retained"), lab.add("unrelated")
-    row = parent_row()
-    row["status"] = "released"
-    job = lab.repo.parent / "external"
-    directory = job / "runtime"
-    if source == "dispatcher":
-        row["dispatch"] = {
-            "jobs": {
-                "old": {"phase": "ended", "directory": str(job), "cwd": str(path)},
-                "cancelled": {"phase": "ended", "cancelled_before_start": True},
-            }
-        }
-    else:
-        worker = {
-            "worktree": str(path),
-            "delegation_id": "a" * 32,
-            "worker_runs": [
-                {"delegation_id": "b" * 32, "run_dir": "unused-reservation"},
-                {"delegation_id": "a" * 32, "run_dir": str(directory)},
-            ],
-        }
-        row["tasks"]["2"] = (
-            worker if source == "primary" else {"helpers": {"named": worker}}
-        )
-    registry = save_registry(lab, row)
-    saved = registry.read_bytes()
-    directory.mkdir(parents=True)
-    # A damaged result and no invocation still have independent cwd evidence.
-    record = directory / "result.json"
-    record.write_text("invalid")
-    lab.now += LIFETIME
-    code, report = lab.cleaner().run(cleanup=True)
-    assert code == 1 and "related runner record" in str(report["results"])
-    assert path.exists() and not other.exists()
-    assert registry.read_bytes() == saved and record.read_text() == "invalid"
-
-
 @pytest.mark.parametrize("source", ["roster", "lock", "marker", "broken-link"])
 def test_common_assignment_blocks_expiry_before_any_stop(lab: Lab, source: str) -> None:
     active, other = lab.add("arbitrary-name"), lab.add("unassigned")
@@ -737,80 +628,6 @@ def test_unreadable_common_roster_refuses_expiry(lab: Lab) -> None:
     assert active.exists() and db.read_bytes() == b"unknown roster"
 
 
-@pytest.mark.parametrize("split", [False, True])
-@pytest.mark.parametrize(
-    "bad",
-    [
-        {"status": "unknown"},
-        {"status": None},
-        {"generation": True},
-        {"session": ""},
-        "tasks",
-        "reviews",
-        {"tasks": {"2": None}},
-        {"reviews": {}},
-        {"tasks": {"2": {"delegated": True}}},
-        {
-            "status": "handoff_pending",
-            "tasks": {"2": {"delegated": True, "worktree": None}},
-        },
-        {"tasks": {"2": {"worktree": "/other", "helpers": {"a": {"delegated": True}}}}},
-        {"tasks": {"2": {"worktree": "/other", "helpers": {"a": {"worktree": None}}}}},
-    ],
-)
-def test_invalid_legacy_assignment_cannot_expire_a_worktree(
-    lab: Lab, split: bool, bad: dict[str, Any] | str
-) -> None:
-    import hashlib
-
-    active = lab.add()
-    (active / "unsaved").write_text("unpublished")
-    row = parent_row()
-    if isinstance(bad, str):
-        del row[bad]
-    else:
-        row.update(bad)
-    index = save_registry(lab, row)
-    if split:
-        owner = {k: row[k] for k in ("session", "status", "generation")}
-        index.write_text(json.dumps({"version": 2, "parents": {"o/r#1": owner}}))
-        folder = index.parent / "parents"
-        folder.mkdir()
-        digest = hashlib.sha256(b'"o/r#1"').hexdigest()
-        (folder / f"{digest}.json").write_text(json.dumps(row))
-    saved = index.read_bytes()
-    lab.now += LIFETIME
-    code, report = lab.cleaner().run(cleanup=True)
-    assert code == 1 and "invalid legacy" in report["results"][0]["error"]
-    assert (active / "unsaved").read_text() == "unpublished"
-    assert index.read_bytes() == saved
-
-
-@pytest.mark.parametrize("split", [False, True])
-def test_legacy_assignment_protected_without_registry_write(
-    lab: Lab, split: bool
-) -> None:
-    active = lab.add()
-    row = parent_row()
-    owner = {k: row[k] for k in ("session", "status", "generation")}
-    row["owner_runtime"] = {**owner, "cwd": str(active)}
-    index = save_registry(lab, row)
-    if split:
-        import hashlib
-
-        index.write_text(json.dumps({"version": 2, "parents": {"o/r#1": owner}}))
-        directory = index.parent / "parents"
-        directory.mkdir()
-        digest = hashlib.sha256(b'"o/r#1"').hexdigest()
-        (directory / f"{digest}.json").write_text(json.dumps(row))
-    saved = {f: f.read_bytes() for f in index.parent.rglob("*.json")}
-    lab.now += LIFETIME
-    code, report = lab.cleaner().run(cleanup=True)
-    assert code == 1 and "active assignment" in report["results"][0]["error"]
-    assert active.exists()
-    assert {f: f.read_bytes() for f in index.parent.rglob("*.json")} == saved
-
-
 @pytest.mark.parametrize("relation", ["related", "unrelated", "unknown"])
 def test_corrupt_canonical_runner_is_classified_by_independent_contract(
     lab: Lab, monkeypatch: pytest.MonkeyPatch, relation: str
@@ -833,72 +650,65 @@ def test_corrupt_canonical_runner_is_classified_by_independent_contract(
     assert not calls.exists()
 
 
-@pytest.mark.parametrize("status", ["active", "handoff_pending"])
-def test_legacy_task_keeps_only_its_worker_checkout(lab: Lab, status: str) -> None:
-    primary, alpha, beta = lab.add("worker"), lab.add("alpha"), lab.add("beta")
-    other = lab.add("worker-other")
-    for worker in (primary, alpha, beta):
-        (worker / "tracked").write_text("uncommitted")
-    row = parent_row()
-    row["status"] = status
-    row["tasks"]["2"] = {}
-    row["tasks"]["3"] = {
-        "delegated": True,
-        "worktree": str(primary),
-        "helpers": {
-            "alpha": {"worktree": str(alpha)},
-            "beta": {"worktree": str(beta)},
-        },
-    }
-    index = save_registry(lab, row)
-    before = index.read_bytes()
-    lab.now += LIFETIME
-    code, report = lab.cleaner().run(cleanup=True)
-    results = {r["path"]: r for r in report["results"]}
-    assert code == 1
-    for worker in (primary, alpha, beta):
-        assert "worker checkout" in results[str(worker)]["error"]
-        assert (worker / "tracked").read_text() == "uncommitted"
-    assert results[str(other)]["deleted"] and not other.exists()
-    assert index.read_bytes() == before
-
-
-def test_unfinished_reservation_only_blocks_its_worktree(lab: Lab) -> None:
-    damaged, healthy = lab.add("damaged"), lab.add("healthy")
-    row = parent_row()
-    row["dispatch"] = {"jobs": {"job": {"phase": "reserved", "cwd": str(damaged)}}}
-    save_registry(lab, row)
-    lab.now += LIFETIME
-    code, report = lab.cleaner().run(cleanup=True)
-    assert code == 1
-    assert damaged.exists() and not healthy.exists()
-    assert {r["path"]: r["deleted"] for r in report["results"]} == {
-        str(damaged): False,
-        str(healthy): True,
-    }
-
-
 def test_dry_run_reports_related_corruption_without_stopping_or_repairing(
     lab: Lab,
 ) -> None:
     path = lab.add()
-    directory = lab.state_root / "lead/o__r/issue-1/workers/alice/turn-001"
+    directory = lab.state_root / "logs/example"
     directory.mkdir(parents=True)
     (directory / "result.json").write_text('{"contract": 1, "contract": 2}')
     (directory / "invocation.json").write_text(
         json.dumps({"contract": {"cwd": str(path)}})
     )
-    row = parent_row()
-    row["tasks"]["2"] = {"delegated": True, "worktree": str(path)}
-    registry = save_registry(lab, row)
-    original = registry.read_bytes()
+    original = (directory / "result.json").read_bytes()
     lab.now += LIFETIME
     code, report = lab.cleaner().run(cleanup=True, dry_run=True)
     assert code == 1 and report["results"] == [] and path.exists()
-    assert registry.read_bytes() == original
+    assert (directory / "result.json").read_bytes() == original
     assert "related runner record" in report["stop_preflight"][0]["errors"][0]
-    assert "worker checkout" in report["stop_preflight"][0]["errors"][0]
     assert "duplicate keys" in report["errors"][0]
+
+
+def test_retired_assignment_state_neither_protects_nor_blocks_expiry(
+    lab: Lab,
+) -> None:
+    # Hosts keep the retired tl parent/lead state until it is archived. Only
+    # the common roster and agent-workflows locks protect a worktree now.
+    path = lab.add()
+    (path / "tracked").write_text("uncommitted")
+    old = lab.state_root
+    claims = {
+        "parent-sessions/registry.json": {
+            "version": 1,
+            "parents": {
+                "o/r#1": {
+                    "session": "codex:retired",
+                    "status": "active",
+                    "generation": 1,
+                    "owner_runtime": {"cwd": str(path)},
+                    "tasks": {"2": {"delegated": True, "worktree": str(path)}},
+                    "reviews": [],
+                }
+            },
+        },
+        "parent-sessions/worker-runs/delegation/turn/result.json": {
+            "result": "running",
+            "contract": {"cwd": str(path)},
+        },
+        "lead/o__r/issue-1/workers/alpha/worker.json": {"worktree": str(path)},
+        "dispatcher/workers/assignment/job/runtime/result.json": {
+            "result": "running",
+            "contract": {"cwd": str(path)},
+        },
+    }
+    for name, value in claims.items():
+        (old / name).parent.mkdir(parents=True, exist_ok=True)
+        (old / name).write_text(json.dumps(value))
+    saved = {f: f.read_bytes() for f in old.rglob("*.json")}
+    lab.now += LIFETIME
+    report = lab.run(cleanup=True)
+    assert report["results"][0]["deleted"] is True and not path.exists()
+    assert {f: f.read_bytes() for f in saved} == saved
 
 
 @pytest.mark.parametrize("running", [False, True])
@@ -1583,21 +1393,6 @@ def test_observed_registration_loss_does_not_rebind_pending_deletion_to_reused_i
     lab.run(cleanup=True)
     assert (path / "new-work").read_text() == "keep"
     assert lab.git("branch", "--show-current", cwd=path) == "replacement"
-
-
-def test_pinned_worker_between_turns_keeps_uncommitted_work(lab: Lab) -> None:
-    path = lab.add("pinned")
-    (path / "tracked").write_text("uncommitted")
-    worker = lab.state_root / "lead/O__R/issue-1/workers/example/worker.json"
-    worker.parent.mkdir(parents=True)
-    worker.write_text(json.dumps({"worktree": str(path), "turns": []}))
-    registry = save_registry(lab, parent_row())
-    before = registry.read_bytes(), worker.read_bytes()
-    lab.now += LIFETIME
-    code, report = lab.cleaner().run(cleanup=True)
-    assert code == 1 and "worker checkout" in report["results"][0]["error"]
-    assert (path / "tracked").read_text() == "uncommitted"
-    assert (registry.read_bytes(), worker.read_bytes()) == before
 
 
 def test_new_assignment_after_scan_blocks_stop(

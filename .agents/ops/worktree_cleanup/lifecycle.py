@@ -15,7 +15,6 @@ from typing import Any
 from runtime.context import code_root, ops_root
 
 from . import processes, references
-from .registry import legacy_records, old_worker_uses
 from .run_records import RunRecords, Runtime
 from .storage import CleanupError, read_json, state_root
 
@@ -35,7 +34,6 @@ class Stopper:
         self.reference_checks: list[dict[str, Any]] = []
         self.observed: dict[str, list[dict[str, Any]]] = {}
         self.recorded_pids: dict[str, set[int]] = {}
-        self.owner_inspections: dict[Path, list[dict[str, Any]]] = {}
 
     def stop_run(
         self,
@@ -95,16 +93,14 @@ class Stopper:
         scoped = processes.scoped_processes(physical, view)
         scoped.extend(agent["identity"] for agent in processes.agents(physical))
         try:
-            known, pids, owners = self.managed_processes(root, view, runs=runs)
+            known, pids = self.managed_processes(root, view, runs=runs)
         except CleanupError as exc:
-            # Keep independent runner diagnostics even when an assignment blocks expiry.
+            # Keep independent runner diagnostics even when a managed record is invalid.
             raise CleanupError("; ".join([*errors, str(exc)])) from exc
         known.extend([*self.known_processes(root), *self.known_processes(physical)])
         # A fresh scan also reports entries whose stat was inaccessible in the
         # planning snapshot. Retain all earlier observations across that scan.
-        check = references.scan(
-            physical, related=[*known, *scoped], inspect_only=owners, managed_pids=pids
-        )
+        check = references.scan(physical, related=[*known, *scoped], managed_pids=pids)
         check["stage"] = "before_quarantine" if physical == root else "after_quarantine"
         scoped.extend(item["identity"] for item in check["references"])
         errors.extend(check["errors"])
@@ -240,10 +236,9 @@ class Stopper:
 
     def managed_processes(
         self, root: Path, view: dict[int, Any], *, runs: list[Path] | None = None
-    ) -> tuple[list[dict[str, Any]], set[int], list[dict[str, Any]]]:
+    ) -> tuple[list[dict[str, Any]], set[int]]:
         known: list[dict[str, Any]] = []
         pids: set[int] = set()
-        owners: list[dict[str, Any]] = []
 
         def add_identity(entries: list[dict[str, Any]], value: Any) -> None:
             if value is None:
@@ -258,26 +253,6 @@ class Stopper:
                 raise CleanupError("invalid process identity in selected managed job")
             entries.append(item)
 
-        for key, row in legacy_records(self.root):
-            active = row.get("status") in {"active", "handoff_pending"}
-            if active and old_worker_uses(self.root, key, root, row):
-                raise CleanupError("worker checkout from a previous generation")
-            owner = row.get("owner_runtime") or {}
-            if (
-                owner
-                and owner.get("session") == row.get("session")
-                and owner.get("generation") == row.get("generation")
-                and processes.within(owner.get("cwd", ""), root)
-            ):
-                if active:
-                    raise CleanupError("active assignment from a previous generation")
-                add_identity(owners, owner.get("process"))
-            # Never claim or cancel work reserved by an earlier generation.
-            for job in (row.get("dispatch") or {}).get("jobs", {}).values():
-                if job.get("phase") != "ended" and processes.within(
-                    job.get("cwd", ""), root
-                ):
-                    raise CleanupError("unfinished job from a previous generation")
         if runs is None:
             runs, _, errors = RunRecords(self.root).select(root)
             if errors:
@@ -313,7 +288,7 @@ class Stopper:
                     # Legacy job state has no generation pin. It can classify
                     # opaque references, but cannot authorize a PID signal.
                     pids.add(int(pid))
-        return known, pids, owners
+        return known, pids
 
     def prepare_native(
         self,
@@ -324,15 +299,10 @@ class Stopper:
     ) -> tuple[dict[int, Any], list[dict[str, Any]]]:
         view = processes.snapshot()
         seeds = processes.scoped_processes(root, view)
-        known, pids, owners = (
-            ([], set(), []) if moved else self.managed_processes(root, view)
-        )
-        inspections = self.owner_inspections.setdefault(root, [])
-        inspections.extend(owner for owner in owners if owner not in inspections)
+        known, pids = ([], set()) if moved else self.managed_processes(root, view)
         check = references.scan(
             root,
             related=[*self.known_processes(root), *known, *seeds, *(inherited or [])],
-            inspect_only=inspections,
             managed_pids=pids,
             view=view,
         )
@@ -390,14 +360,10 @@ class Stopper:
     ) -> dict[str, Any]:
         known = self.known_processes(root)
         pids = set(self.recorded_pids.get(str(root), set()))
-        owners = self.owner_inspections.get(root, [])
         if original is not None:
             known.extend(self.known_processes(original))
             pids.update(self.recorded_pids.get(str(original), set()))
-            owners = [*owners, *self.owner_inspections.get(original, [])]
-        check = references.scan(
-            root, related=known, inspect_only=owners, managed_pids=pids
-        )
+        check = references.scan(root, related=known, managed_pids=pids)
         self.record_reference_check(root, check)
         if check["references"] or check["errors"] or self.native_proof(root).exists():
             raise CleanupError(f"worktree reference gate failed: {check}")
@@ -415,7 +381,6 @@ class Stopper:
             check = references.scan(
                 root,
                 related=[*self.known_processes(root), *self.known_processes(original)],
-                inspect_only=self.owner_inspections.get(original),
                 managed_pids=self.recorded_pids.get(str(original), set()),
             )
             self.record_reference_check(root, check)
