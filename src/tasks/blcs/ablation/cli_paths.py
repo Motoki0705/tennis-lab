@@ -18,9 +18,13 @@ def experiment_paths(
             project_root=PROJECT_ROOT,
             data_root=data_root,
             output_root=output_root,
-            checkpoint_root=checkpoint.parent if checkpoint else PROJECT_ROOT / "ckpt",
-            artifact_root=artifact_root if artifact_root else PROJECT_ROOT / "outputs",
-            cache_root=PROJECT_ROOT / ".cache",
-            external_asset_root=PROJECT_ROOT / "third_party",
+            checkpoint_root=checkpoint.parent
+            if checkpoint
+            else (PROJECT_ROOT / "ckpt").resolve(),
+            artifact_root=artifact_root
+            if artifact_root
+            else (PROJECT_ROOT / "outputs").resolve(),
+            cache_root=(PROJECT_ROOT / ".cache").resolve(),
+            external_asset_root=(PROJECT_ROOT / "third_party").resolve(),
         )
     )

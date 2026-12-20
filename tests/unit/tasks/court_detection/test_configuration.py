@@ -29,12 +29,16 @@ from src.utils.configuration import (
 
 _CONFIG_DIR = Path(__file__).resolve().parents[4] / "src/tasks/court_detection/configs"
 
+# Resolve the declared source fragments without probing locally archived datasets.
+_DATA_ROOT = Path(__file__).parent / "fixtures" / "data"
+
 
 def _compose(source: str, *overrides: str) -> DictConfig:
     with initialize_config_dir(config_dir=str(_CONFIG_DIR), version_base="1.3"):
         return compose(
             config_name="train",
             overrides=[
+                f"paths.data_root={_DATA_ROOT}",
                 "loss=default",
                 "data/augmentation=default",
                 f"data/source={source}",
@@ -81,6 +85,7 @@ def _pose_only_overrides() -> tuple[str, ...]:
 def test_default_pose_training_enables_dense_qualitative_logging() -> None:
     with initialize_config_dir(config_dir=str(_CONFIG_DIR), version_base="1.3"):
         config = compose(config_name="train")
+    config.paths.data_root = str(_DATA_ROOT)
     runtime = CourtTrainingConfig.from_config(config)
     assert runtime.loss.pose.enabled
     assert runtime.shared.training.qualitative_logging.enabled
@@ -629,6 +634,7 @@ def test_dinov3_size_ablation_variants_keep_the_same_downstream_and_training_con
 ) -> None:
     with initialize_config_dir(config_dir=str(_CONFIG_DIR), version_base="1.3"):
         config = compose(config_name=f"train_dinov3_size_ablation_{variant}")
+    config.paths.data_root = str(_DATA_ROOT)
     runtime = CourtTrainingConfig.from_config(config)
     model = runtime.model
     assert model.encoder.backbone_name == backbone

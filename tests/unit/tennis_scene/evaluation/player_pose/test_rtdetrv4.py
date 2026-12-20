@@ -8,6 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
+import onnx
 import pytest
 import torch
 from numpy.typing import NDArray
@@ -439,7 +440,6 @@ def test_diagnostic_keeps_prepared_image_order_in_both_batch_sizes(adapter):
 
 @pytest.fixture
 def fp32_attention_graph(adapter):
-    onnx = pytest.importorskip("onnx")
     probe = import_module("rtdetrv4_fp32attn")
     h, half = onnx.helper, onnx.TensorProto.FLOAT16
     scopes = [
@@ -531,7 +531,6 @@ def test_fp32_attention_rejects_an_unexpected_score_region(
 
 @pytest.mark.parametrize("batch_size", [1, 2])
 def test_fp32_attention_compares_swapped_slots_by_image(adapter, batch_size):
-    pytest.importorskip("onnx")
     probe = import_module("rtdetrv4_fp32attn")
     observed_calls: list[list[float]] = []
     pixels = torch.tensor([[1.0], [6.0], [12.0], [18.0]])
@@ -566,7 +565,6 @@ def test_fp32_attention_compares_swapped_slots_by_image(adapter, batch_size):
 
 
 def test_fp32_attention_keeps_raw_heads_when_an_early_batch_is_nonfinite(adapter):
-    pytest.importorskip("onnx")
     probe = import_module("rtdetrv4_fp32attn")
     forward_calls: list[float] = []
     pixels = torch.tensor([[1.0], [6.0], [12.0], [18.0]])
@@ -606,7 +604,6 @@ def test_fp32_attention_keeps_raw_heads_when_an_early_batch_is_nonfinite(adapter
 def test_fp32_attention_reuses_only_the_pinned_candidate_plan(
     adapter, tmp_path, monkeypatch, wrong_hash
 ):
-    pytest.importorskip("onnx")
     probe = import_module("rtdetrv4_fp32attn")
     plan_sha = "a" * 64
     args = SimpleNamespace(

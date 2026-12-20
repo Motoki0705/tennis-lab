@@ -528,6 +528,7 @@ class TestMonocularAdapterLossesMetricsAndCheckpoint:
                 ],
             )
         with open_dict(cfg):
+            cfg.paths.data_root = str(tmp_path / "data")
             cfg.model.hidden_dim = 64
             cfg.model.num_layers = 2
             cfg.model.num_heads = 4
@@ -726,7 +727,7 @@ class TestMonocularAdapterLossesMetricsAndCheckpoint:
         assert not torch.equal(blk.mlp.fc1.weight.detach(), fc1_before)
 
     def test_internal_unobserved_gap_isolates_features_gradients_losses_and_metrics(
-        self,
+        self, tmp_path: Path,
     ) -> None:
         """Finding #2: non-padding unobserved gap blocks attention, conv, loss & metric bleed."""
         from src.tasks.plcs.training.lightning_module import PLCSLightningModule
@@ -741,6 +742,7 @@ class TestMonocularAdapterLossesMetricsAndCheckpoint:
                 ],
             )
         with open_dict(cfg):
+            cfg.paths.data_root = str(tmp_path / "data")
             cfg.model.hidden_dim = 32
             cfg.model.num_layers = 2
             cfg.model.num_heads = 4
@@ -914,7 +916,7 @@ class TestMonocularAdapterLossesMetricsAndCheckpoint:
             assert abs(r1[key] - r2[key]) < 1e-6
 
     def test_public_predictor_stage_b_gap_isolation_batched_and_unobserved_validity(
-        self,
+        self, tmp_path: Path,
     ) -> None:
         """Finding #3: predict_monocular_sequence isolates gaps, handles B>1, and flags unobserved."""
         from src.tasks.plcs.inference.htd_refiner import (
@@ -932,6 +934,7 @@ class TestMonocularAdapterLossesMetricsAndCheckpoint:
                 ],
             )
         with open_dict(cfg):
+            cfg.paths.data_root = str(tmp_path / "data")
             cfg.model.hidden_dim = 32
             cfg.model.num_layers = 1
             cfg.model.num_heads = 4
@@ -1064,6 +1067,7 @@ class TestMonocularAdapterLossesMetricsAndCheckpoint:
         with initialize_config_dir(config_dir=str(_CONFIG_DIR), version_base="1.3"):
             cfg = compose(config_name="train", overrides=["loss=canonical"])
         with open_dict(cfg):
+            cfg.paths.data_root = str(tmp_path / "data")
             cfg.model.hidden_dim = 32
             cfg.model.num_layers = 1
             cfg.model.num_heads = 4
@@ -1130,6 +1134,7 @@ class TestMonocularAdapterLossesMetricsAndCheckpoint:
                 ],
             )
         with open_dict(cfg):
+            cfg.paths.data_root = str(tmp_path / "data")
             cfg.model.hidden_dim = 32
             cfg.model.num_layers = 1
             cfg.model.num_heads = 4

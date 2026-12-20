@@ -33,7 +33,10 @@ def test_export_cli_reaches_model_dispatch_without_an_event_method(
         assert config.event_detection is None
         seen.append((model, directory))
 
-    monkeypatch.setattr(sys, "argv", ["tensorrt", "export", "vitpose", str(bundle), *options])
+    monkeypatch.setattr(sys, "argv", [
+        "tensorrt", "export", "vitpose", str(bundle),
+        f"--override=paths.checkpoint_root={tmp_path / 'ckpt'}", *options,
+    ])
     monkeypatch.setattr(tensorrt.torch.backends.mha, "set_fastpath_enabled", lambda _: None)
     monkeypatch.setattr(tensorrt, "_export_model", export_model)
     tensorrt.main()
@@ -43,7 +46,7 @@ def test_export_cli_reaches_model_dispatch_without_an_event_method(
 def test_bundle_preparation_publishes_only_after_validation_and_reuses_verified_bundle(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    cfg = tensorrt._pipeline([])
+    cfg = tensorrt._pipeline([f"paths.checkpoint_root={tmp_path / 'ckpt'}"])
     root = tmp_path / "model/b1"
     binding = TensorSpec(dtype="float16", shape=(-1, 3, 384, 288))
     manifest = ExportManifest(model="rtmpose-x", settings={}, sources={"weight": "a" * 64},
@@ -84,9 +87,9 @@ def test_bundle_preparation_publishes_only_after_validation_and_reuses_verified_
 
 
 def test_prepare_selects_a_gvhmr_profile_covering_the_standard_clip_limit(
-    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    config = tensorrt._pipeline([])
+    config = tensorrt._pipeline([f"paths.checkpoint_root={tmp_path / 'ckpt'}"])
     preparations = []
 
     def prepare(directory: Path, _config: PipelineRuntimeConfig, model: str, _spec: TensorRTModel, **kwargs: object) -> None:

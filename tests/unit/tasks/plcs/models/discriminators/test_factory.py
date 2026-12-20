@@ -12,11 +12,12 @@ from src.utils.models.architectures import TransformerSequenceDiscriminator
 from src.utils.paths import PROJECT_ROOT
 
 
-def test_plcs_factory_uses_shared_transformer_builder_without_task_subclass() -> None:
+def test_plcs_factory_uses_shared_transformer_builder_without_task_subclass(tmp_path: Path) -> None:
     config_dir = PROJECT_ROOT / "src/tasks/plcs/configs"
     with initialize_config_dir(version_base="1.3", config_dir=str(config_dir)):
         config = compose(config_name="train_chunked_gan")
 
+    config.paths.data_root = str(tmp_path / "data")
     discriminator = build_plcs_discriminator(
         PLCSTrainingConfig.from_config(config)
     )

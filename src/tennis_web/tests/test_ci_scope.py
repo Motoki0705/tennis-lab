@@ -10,7 +10,7 @@ import pytest
 
 from src.utils.paths import PROJECT_ROOT
 
-pytestmark = pytest.mark.unit
+pytestmark = pytest.mark.e2e
 
 SCRIPT = PROJECT_ROOT / ".github/scripts/tennis-web-scope.sh"
 FRONTEND_JA = "src/tennis_web/frontend/src/app/試合/page.tsx"

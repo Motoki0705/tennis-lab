@@ -71,6 +71,7 @@ def test_dataset_cli_passes_data_videos_with_separate_artifact_root(
             config_name="generate_dataset",
             overrides=[
                 f"paths.data_root={structured_dataset.parent}",
+                f"paths.checkpoint_root={structured_dataset.parent / 'ckpt'}",
                 f"paths.artifact_root={structured_dataset.parent / 'artifacts'}",
                 "match_directory=match_001",
                 'pipeline_overrides=["event_detection.method=rule"]',
@@ -111,6 +112,7 @@ with patch.object(TennisSceneOrchestrator, "from_runtime_config",
         [
             sys.executable, "-c", harness,
             f"paths.data_root={structured_dataset.parent}",
+            f"paths.checkpoint_root={structured_dataset.parent / 'ckpt'}",
             f"paths.output_root={structured_dataset.parent / 'logs'}",
             "match_directory=match_001",
             'pipeline_overrides=["event_detection.method=rule"]',

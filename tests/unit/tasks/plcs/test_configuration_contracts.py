@@ -5,6 +5,7 @@ from __future__ import annotations
 import subprocess
 import sys
 from copy import deepcopy
+from pathlib import Path
 
 import pytest
 from hydra import compose, initialize_config_dir
@@ -123,8 +124,9 @@ def test_plcs_configuration_consumers_have_no_reverse_import_edge() -> None:
     assert "src.tasks.plcs.generate_dataset" not in contracts_source
 
 
-def test_shared_components_do_not_own_generation_run_validation() -> None:
-    config = deepcopy(_generation_config())
+def test_shared_components_do_not_own_generation_run_validation(tmp_path: Path) -> None:
+    config = _generation_config()
+    config.paths.data_root = str(tmp_path / "data")
     with open_dict(config):
         config.run.train_ratio = 0.5
         config.run.val_ratio = 0.5
@@ -138,7 +140,7 @@ def test_shared_components_do_not_own_generation_run_validation() -> None:
 
 
 def test_generation_boundary_validates_shared_components_once(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
 ) -> None:
     calls = 0
     original = configuration_contracts.PLCSGenerationComponents.from_config
@@ -158,15 +160,18 @@ def test_generation_boundary_validates_shared_components_once(
         classmethod(tracked_from_config),
     )
 
-    PLCSGenerationConfig.from_config(_generation_config())
+    config = _generation_config()
+    config.paths.data_root = str(tmp_path / "data")
+    PLCSGenerationConfig.from_config(config)
 
     assert calls == 1
 
 
 def test_explicit_unavailable_generation_cuda_is_rejected(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
 ) -> None:
-    config = deepcopy(_generation_config())
+    config = _generation_config()
+    config.paths.data_root = str(tmp_path / "data")
     with open_dict(config):
         config.run.device = "cuda"
     monkeypatch.setattr("torch.cuda.is_available", lambda: False)

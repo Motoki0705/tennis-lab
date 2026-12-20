@@ -28,11 +28,13 @@ _FASTHMR_OPTIONS = [
 
 
 def _runtime(
-    overrides: list[str], *, bind_inputs: bool = True
+    overrides: list[str], *, bind_inputs: bool = True, config_name: str = "pipeline"
 ) -> PipelineRuntimeConfig:
     directory = Path(__file__).parents[3] / "src/tennis_scene/configs"
     with initialize_config_dir(version_base="1.3", config_dir=str(directory)):
-        cfg = compose(config_name="pipeline", overrides=["event_detection.method=rule", *overrides])
+        cfg = compose(config_name=config_name, overrides=["event_detection.method=rule", *overrides])
+    # These tests resolve model names without reading weights from a shared archive.
+    cfg.paths.checkpoint_root = str(Path(__file__).parent / "fixtures" / "ckpt")
     return PipelineRuntimeConfig.from_config(cfg, bind_inputs=bind_inputs)
 
 
@@ -206,10 +208,7 @@ def test_default_sampling_covers_long_meiji_clip_and_still_refuses_truncation() 
 
 
 def test_explicit_x3d_config_changes_model_and_cache_settings() -> None:
-    directory = Path(__file__).parents[3] / "src/tennis_scene/configs"
-    with initialize_config_dir(version_base="1.3", config_dir=str(directory)):
-        cfg = compose(config_name="pipeline_x3d_dpt", overrides=["event_detection.method=rule"])
-    runtime = PipelineRuntimeConfig.from_config(cfg)
+    runtime = _runtime([], config_name="pipeline_x3d_dpt")
     assert runtime.ball_detection is not None
     assert runtime.ball_detection.model_type == "x3d_csn_dpt"
     assert runtime.ball_detection.score_threshold == 0.5380124449729919

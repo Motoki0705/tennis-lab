@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -41,12 +42,14 @@ from src.tasks.player_detection.data.store import (
 )
 from src.tasks.player_detection.generate_dataset.builder import build_dataset
 from tests.support.tasks.player_detection.chat_root import (
-    SyntheticRoot,
+    make_synthetic_root,
     player,
     publish_player_annotation,
     write_clip,
 )
 from tests.support.tasks.player_detection.store import legacy_store
+
+SPLITS = {"src_a": "train", "src_b": "train", "src_c": "val", "src_d": "test"}
 
 POLICY = SelectionPolicy(
     require_reviewed=True,
@@ -69,18 +72,19 @@ class Example:
         return result
 
 
-@pytest.fixture
-def example(synthetic_root: SyntheticRoot) -> Example:
+@pytest.fixture(scope="module")
+def store_template(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """Encode the four source clips and build their store once per worker."""
+    synthetic_root = make_synthetic_root(tmp_path_factory.mktemp("snapshot_inputs"))
     for source, clip in (("src_c", "f020-026"), ("src_d", "f030-036")):
         manifest = write_clip(synthetic_root.root, source, clip)
         publish_player_annotation(
             synthetic_root.root, manifest, {1: [player("p1", [10.0, 10.0, 30.0, 40.0])]}
         )
-    directory = build_dataset(synthetic_root.config)
+    directory: Path = build_dataset(synthetic_root.config)
     metadata = json.loads((directory / METADATA_FILE).read_bytes())
-    splits = {"src_a": "train", "src_b": "train", "src_c": "val", "src_d": "test"}
     for clip in metadata["clips"]:
-        clip["split"] = splits[clip["source_id"]]
+        clip["split"] = SPLITS[clip["source_id"]]
     for key, field in (("clips_by_split", None), ("frames_by_split", "stored_frames")):
         metadata["counts"][key] = {
             split: sum(
@@ -91,7 +95,16 @@ def example(synthetic_root: SyntheticRoot) -> Example:
             for split in ("train", "val", "test")
         }
     (directory / METADATA_FILE).write_text(json.dumps(metadata))
-    layout = AnnotationLayout.testing(directory.parents[2] / "annotation")
+    return directory
+
+
+@pytest.fixture
+def example(tmp_path: Path, store_template: Path) -> Example:
+    # Tests corrupt individual store files and create siblings, so never link
+    # to the template or share an annotation registry between them.
+    directory = tmp_path / "data" / "player_detection" / store_template.name
+    shutil.copytree(store_template, directory)
+    layout = AnnotationLayout.testing(tmp_path / "annotation")
     return Example(
         layout,
         directory,
@@ -99,7 +112,7 @@ def example(synthetic_root: SyntheticRoot) -> Example:
             SourceBinding(
                 store_source_id=key, source_id=content_digest(["source", key])
             )
-            for key in splits
+            for key in SPLITS
         ),
     )
 

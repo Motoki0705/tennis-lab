@@ -17,6 +17,7 @@ from src.utils.paths import PROJECT_ROOT
 def test_explicit_pipeline_preset_and_subset(tmp_path: Path, name: str, expected: str) -> None:
     with initialize_config_dir(version_base="1.3", config_dir=str(PROJECT_ROOT / "src/tennis_scene/configs")):
         cfg = compose(config_name="run_video_batch", overrides=[f"paths.data_root={tmp_path}",
+            f"paths.checkpoint_root={tmp_path / 'ckpt'}",
             "match_directory=match_001", f"pipeline_config={name}",
             "clip_ids=[match_001/clip_037]", "batching.enabled=true", "batching.sizes.dino=1",
             "batching.clips_per_pass=3", "record_cuda=true", "record_cuda_synchronize=false",
@@ -55,6 +56,7 @@ def _linking(tmp_path: Path, *settings: str):
     with initialize_config_dir(version_base="1.3", config_dir=str(PROJECT_ROOT / "src/tennis_scene/configs")):
         cfg = compose(config_name="run_video_batch", overrides=[
             f"paths.data_root={tmp_path}", "match_directory=match_001",
+            f"paths.checkpoint_root={tmp_path / 'ckpt'}",
             f"pipeline_overrides={options}",
         ])
         parsed = parse_video_batch_config(cfg)

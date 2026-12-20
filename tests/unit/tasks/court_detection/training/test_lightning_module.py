@@ -116,7 +116,7 @@ def test_bundle_snapshot_round_trip_is_order_preserving() -> None:
     assert restored.kinds == ("kp", "seg", "line")
 
 
-def test_scope_specific_checkpoint_bundle_mismatch_is_rejected() -> None:
+def test_scope_specific_checkpoint_bundle_mismatch_is_rejected(tmp_path: Path) -> None:
     all_courts = _bundle(kp_schema="synthetic_camera_relative_kp14:gaussian_max_v1")
     target_court = _bundle(
         kp_schema="synthetic_camera_relative_kp14_target_court:gaussian_max_v1"
@@ -125,6 +125,7 @@ def test_scope_specific_checkpoint_bundle_mismatch_is_rejected() -> None:
         config = compose(
             config_name="train",
             overrides=[
+                f"paths.project_root={tmp_path}",
                 "data/source=synthetic_court",
                 "data.source.court_scope=target_court",
                 "data/processing=kp",
@@ -177,6 +178,7 @@ def test_scope_specific_checkpoint_bundle_mismatch_is_rejected() -> None:
     ],
 )
 def test_v1_v2_v3_checkpoint_bundles_are_pairwise_incompatible(
+    tmp_path: Path,
     checkpoint_schema: str,
     runtime_schema: str,
     source: str,
@@ -186,7 +188,9 @@ def test_v1_v2_v3_checkpoint_bundles_are_pairwise_incompatible(
     with initialize_config_dir(config_dir=str(_CONFIG_DIR), version_base="1.3"):
         config = compose(
             config_name="train",
-            overrides=[f"data/source={source}", "data/processing=kp"],
+            overrides=[
+                f"paths.project_root={tmp_path}", f"data/source={source}", "data/processing=kp",
+            ],
         )
 
     assert checkpoint != runtime

@@ -10,15 +10,15 @@ from __future__ import annotations
 
 import importlib
 import sys
+from pathlib import Path
 from types import ModuleType
 from typing import Any
 
 import pytest
 
 from src.utils.configuration import PathContractError
-from src.utils.configuration.discovery import discover_runtime_boundaries
 from src.utils.configuration.inventory import DEFAULT_AUDIT_INVENTORY, BoundaryKind
-from src.utils.paths import PROJECT_ROOT
+from tests.support.configuration_discovery import discover_script_boundaries
 
 SCRIPTS: tuple[tuple[str, str, str, int], ...] = (
     ("ball_detection", "review_dataset", "review", 8776),
@@ -175,11 +175,16 @@ def test_invalid_root_is_rejected_before_serve(
     assert calls == []
 
 
-def test_detection_scripts_bind_their_inventory_boundary() -> None:
-    source_root = (PROJECT_ROOT / "src").resolve()
+def test_detection_scripts_bind_their_inventory_boundary(tmp_path: Path) -> None:
+    modules = [_script_module(task, script).__name__ for task, script, _, _ in SCRIPTS]
     discovered = {
         (boundary.module, boundary.callable_name): boundary
-        for boundary in discover_runtime_boundaries(source_root)
+        for boundary in discover_script_boundaries(
+            tmp_path,
+            *modules,
+            "src.tasks.ball_detection.scripts.review",
+            "src.tasks.base.visualization.detection.cli",
+        )
     }
     inventory = {
         (boundary.module, boundary.callable_name): boundary

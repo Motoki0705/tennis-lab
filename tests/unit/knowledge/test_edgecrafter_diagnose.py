@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+import onnx
 import pytest
 
 from src.submodules.models.ecpose import runtime
@@ -125,7 +126,6 @@ def test_cuda_cli_requires_a_single_model_before_loading_inputs(
 def test_probe_graph_keeps_the_original_head_and_exposes_a_typed_intermediate(
     script: dict[str, Any],
 ) -> None:
-    onnx = pytest.importorskip("onnx")
     helper = onnx.helper
     path = Path(script["__file__"]).with_name("edgecrafter_trt_probe.py")
     probe = runpy.run_path(str(path))
@@ -159,7 +159,6 @@ def test_probe_graph_keeps_the_original_head_and_exposes_a_typed_intermediate(
 def test_attention_probe_widens_matmul_and_softmax_and_restores_fp16(
     script: dict[str, Any],
 ) -> None:
-    onnx = pytest.importorskip("onnx")
     helper = onnx.helper
     half, single = onnx.TensorProto.FLOAT16, onnx.TensorProto.FLOAT
     attention = runpy.run_path(

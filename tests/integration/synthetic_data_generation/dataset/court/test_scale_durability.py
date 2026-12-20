@@ -27,6 +27,12 @@ from src.synthetic_data_generation.dataset.court.scale.planning import (
 from src.synthetic_data_generation.dataset.court.scale.recipes import ProductionRecipe
 from src.synthetic_data_generation.rendering.nht import NHTRenderArrays
 from src.utils.data.image_record_store import file_sha256
+from tests.unit.synthetic_data_generation.dataset.court.conftest import (
+    captured_cameras as captured_cameras,
+)
+from tests.unit.synthetic_data_generation.dataset.court.conftest import (
+    multi_court_layout as multi_court_layout,
+)
 
 
 class Remote:

@@ -216,7 +216,11 @@ def test_inference_loads_exact_weights_without_training_schema(
     with initialize_config_dir(config_dir=str(_CONFIG), version_base="1.3"):
         cfg = compose(
             config_name="train",
-            overrides=[f"paths.external_asset_root={tmp_path}/assets", f"paths.checkpoint_root={tmp_path}/published"],
+            overrides=[
+                f"paths.data_root={tmp_path}/data",
+                f"paths.external_asset_root={tmp_path}/assets",
+                f"paths.checkpoint_root={tmp_path}/published",
+            ],
         )
     runtime = CourtTrainingConfig.from_config(cfg)
     resolver = runtime.shared.resolver

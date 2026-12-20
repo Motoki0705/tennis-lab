@@ -184,6 +184,12 @@ def test_all_task_cli_output_contracts(
             f"paths.campaign_dir={tmp_path / 'campaign-input'}",
         ]
     cfg = _compose_boundary(boundary, overrides)
+    if not separate_roots and "extract_gvhmr_motions" not in boundary.module:
+        # Exercise the default data directory name without probing archived inputs.
+        assert cfg.paths.data_root == "data"
+        cfg.paths.data_root = str(tmp_path / cfg.paths.data_root)
+        if cfg.paths.checkpoint_root == "ckpt":
+            cfg.paths.checkpoint_root = str(tmp_path / "ckpt")
     role_paths = cast(dict[str, object], OmegaConf.to_container(cfg.paths, resolve=True))
     if boundary.validator_key == "ball.annotation_correction":
         del role_paths["campaign_dir"]
@@ -280,6 +286,7 @@ def test_visualize_mode_shares_log_identity_with_artifact(
     cfg = _compose_boundary(
         boundary,
         [
+            f"paths.data_root={tmp_path / 'data'}",
             f"visualization.mode={mode}",
             "visualization.checkpoint=smoke/model.ckpt",
             f"paths.output_root={tmp_path / 'logs'}",
@@ -375,7 +382,10 @@ def test_mixed_training_snapshot_preserves_roots_identity_and_sources(
         for b in _TASK_BOUNDARIES
         if b.module == "src.tasks.court_detection.scripts.train"
     )
-    cfg = _compose_boundary(boundary, [f"paths.output_root={tmp_path / 'runs'}"])
+    cfg = _compose_boundary(
+        boundary,
+        [f"paths.output_root={tmp_path / 'runs'}", f"paths.data_root={tmp_path / 'data'}"],
+    )
     log = Path(cfg.hydra.run.dir)
     with open_dict(cfg):
         del cfg["hydra"]
@@ -393,6 +403,7 @@ def test_mixed_training_snapshot_preserves_roots_identity_and_sources(
     assert saved.run.output_dir == cfg.run.output_dir
     assert saved.mixed == cfg.mixed
     assert Path(saved.paths.output_root) == tmp_path / "runs"
+    assert Path(saved.paths.data_root) == tmp_path / "data"
     assert all(Path(str(root)).is_absolute() for root in saved.paths.values())
     assert "${" not in (output_dir / "config.yaml").read_text()
     replay, mixed = resolve_training_config(saved)

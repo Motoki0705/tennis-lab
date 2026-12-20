@@ -26,6 +26,7 @@ from src.tasks.player_detection.training.annotation.inputs import (
 from src.tasks.player_detection.training.annotation.runner import AnnotationPlayerRunner
 from tests.support.tasks.player_detection.chat_root import SyntheticRoot
 from tests.support.tasks.player_detection.learning import Environment, use_cpu_dino
+from tests.unit.tasks.player_detection.conftest import synthetic_root as synthetic_root
 
 
 def test_fixed_inputs_exclude_test_and_bind_validation_support(

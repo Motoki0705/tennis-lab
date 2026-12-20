@@ -583,6 +583,7 @@ class TestMonocularPLCSPipelineComponent:
                 ],
             )
         with open_dict(cfg):
+            cfg.paths.data_root = str(tmp_path / "data")
             cfg.model.hidden_dim = 32
             cfg.model.num_layers = 1
             cfg.model.num_heads = 4
@@ -832,6 +833,7 @@ class TestMonocularPLCSPipelineComponent:
                 ],
             )
         with open_dict(cfg):
+            cfg.paths.data_root = str(tmp_path / "data")
             cfg.model.hidden_dim = 32
             cfg.model.num_layers = 1
             cfg.model.num_heads = 4

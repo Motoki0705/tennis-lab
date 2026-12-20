@@ -14,7 +14,7 @@ from src.utils.paths import PROJECT_ROOT
 from src.utils.schema.court_normalization import add_court_coordinate_normalization
 
 
-def test_inference_loads_exact_weights_without_training_config():
+def test_inference_loads_exact_weights_without_training_config(tmp_path):
     with initialize_config_dir(
         config_dir=str(PROJECT_ROOT / "src/tasks/plcs/configs"), version_base="1.3"
     ):
@@ -28,6 +28,7 @@ def test_inference_loads_exact_weights_without_training_config():
                 "model.num_layers=1",
             ],
         )
+    cfg.paths.data_root = str(tmp_path / "data")
     runtime = PLCSTrainingConfig.from_config(cfg)
     original = build_plcs_model_io(runtime)
     raw = OmegaConf.to_container(cfg, resolve=True)
