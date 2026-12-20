@@ -340,31 +340,6 @@ export function checkOutcome(row: Pick<ShotAnalysisRow, "id" | "outcome">): void
   if (!consistent) throw new Error(`Shot ${row.id} has an inconsistent outcome ${JSON.stringify(row.outcome)}.`);
 }
 
-export const SHOT_RESULT_LABEL: Record<ShotResult, string> = {
-  legal: "イン",
-  other: "その他",
-  net_error: "ネット",
-  out_long: "バックアウト",
-  out_wide: "サイドアウト",
-  out_both: "バック＋サイドアウト",
-};
-
-/** Where an adopted result comes from (`outcome.source`). Unknown routes are shown as they are. */
-const OUTCOME_SOURCE_LABEL: Record<string, string> = {
-  reviewed_terminal_cause: "ポイントの終わり方の確認",
-  outcome_gt_terminal_cause: "ポイントの終わり方の正解ラベル",
-  geometry_line_call_candidate: "着地点からの自動判定",
-  continued_play: "次の打球が続いた",
-  estimated_opponent_reply: "相手の返球から推定",
-  estimated_shot_failure: "ネット停止・自陣バウンドから推定",
-  annotated_net_stop: "ネットで止まった記録",
-  point_rule_terminal_cause: "ポイントの流れからの推定",
-};
-
-export function outcomeSourceLabel(source: string): string {
-  return OUTCOME_SOURCE_LABEL[source] ?? source;
-}
-
 /** The attribution and stroke used by the practical cells and the `/shots` filter. */
 export function practicalShotPopulation(row: ShotAnalysisRow): NonNullable<ShotAnalysisRow["practicalPopulation"]> | null {
   if (row.practicalPopulation !== undefined) return row.practicalPopulation;

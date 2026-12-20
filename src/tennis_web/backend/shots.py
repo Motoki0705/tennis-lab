@@ -227,6 +227,13 @@ class ShotProjection:
             return self._end(geometry_event, geometry["contact_frame"])
         return self._end(event, event["frame"])
 
+    def contact_end(self, shot: Contact) -> tuple[int | None, CourtEndSource | None, str | None]:
+        """The court end of pair A used to draw this contact, its source, or why it is unresolved."""
+        return self._shot_end(shot)
+
+    def event_end(self, event: Row) -> tuple[int | None, CourtEndSource | None, str | None]:
+        return self._end(event, event["frame"])
+
     def shot(self, shot: Contact, index: int) -> Shot:
         return self._shot(shot, index, *self._shot_end(shot))
 

@@ -7,6 +7,11 @@
   display: none;
 }
 
+/* On a phone, the match page's sticky player bar replaces the header and carries its menu button. */
+:root:has([data-analysis-bar]) [data-app-header] {
+  display: none;
+}
+
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
@@ -107,6 +112,19 @@
   --side-b-soft: #fdeadf;
   /* Reserved status colours (always paired with an icon and a label). */
   --status-critical: #dc3c3d;
+  /* Miss rate: one violet ramp, apart from the pair hues and the status red. */
+  --miss-low: #efecfd;
+  --miss-high: #3b2a99;
+  /* Kinds of own errors: categorical slots 3, 7, 4, 6, 5 (pair hues left out), an order that passes the CVD check. */
+  --loss-1: #00b894;
+  --loss-2: #6a4ce2;
+  --loss-3: #f2a600;
+  --loss-4: #008a17;
+  --loss-5: #ee7fac;
+  /* Landing depth, net to baseline: an ordinal aqua ramp whose lightest step clears 2:1 on white. */
+  --depth-1: #59c9b0;
+  --depth-2: #1f9e85;
+  --depth-3: #0b6b59;
   /* Court drawing. */
   --court-surface: #2f6b5c;
   --court-apron: #24564a;

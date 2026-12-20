@@ -28,6 +28,7 @@ from src.tennis_scene.analytics.input_policy import (
 )
 from src.tennis_scene.analytics.metrics import ANNOTATED_SEQUENCE, MetricRecord
 from src.tennis_scene.analytics.positioning_contract import POSITION_TABLE
+from src.tennis_scene.analytics.shot_pose_contract import SHOT_POSE_TABLE
 
 Record = dict[str, Any]
 DOMAIN_TABLES = {
@@ -270,6 +271,7 @@ def export_scopes(
         "net_plane_crossings": crossing_scope,
         "player_identity_maps": tables["player_identity_maps"].c.clip_id.in_(clip_ids),
         POSITION_TABLE: tables[POSITION_TABLE].c.clip_id.in_(clip_ids),
+        SHOT_POSE_TABLE: tables[SHOT_POSE_TABLE].c.clip_id.in_(clip_ids),
         "team_pair_assignments": tables["team_pair_assignments"].c.clip_id.in_(
             clip_ids
         ),
@@ -342,7 +344,7 @@ def export_records(
         for name, table in tables.items()
         if (include_metric_snapshots or name != "metric_snapshots")
         and (mode is None or name != "point_score_predictions")
-        and name != POSITION_TABLE
+        and name not in (POSITION_TABLE, SHOT_POSE_TABLE)
         and name not in OUTCOME_GT_TABLES
         and (sequence_scope or name not in MATCH_SEQUENCE_TABLES)
     }

@@ -20,9 +20,11 @@ from src.tennis_scene.analytics.db.models import (
     PublishedMatchSummary,
 )
 from src.tennis_scene.analytics.db.models import Point as StoredPoint
+from src.tennis_scene.analytics.db.shot_pose import read_shot_pose_rows
 from src.tennis_scene.analytics.db.statistics import (
     _fingerprint,
     read_statistics_tables,
+    shot_pose_input_sha256,
     statistics_generation_matches,
 )
 from src.tennis_scene.analytics.facts.contracts import FactLedger
@@ -105,6 +107,9 @@ from src.tennis_web.backend.schemas import (
     ServeAnalysis,
     ShotAnalysisCoverage,
     ShotPage,
+    ShotPoseDetail,
+    ShotPosePage,
+    ShotPoseQuery,
     ShotQuery,
     SideCounts,
     SideEstimatedInputBreakdown,
@@ -114,6 +119,13 @@ from src.tennis_web.backend.schemas import (
     ZonePopulation,
 )
 from src.tennis_web.backend.serves import serve_row
+from src.tennis_web.backend.shot_pose import (
+    CourtEnds,
+    court_ends,
+    shot_event_id,
+    shot_pose_detail,
+    shot_pose_page,
+)
 from src.tennis_web.backend.shots import ShotProjection, sequence_fact
 from src.tennis_web.backend.snapshots import (
     SavedGeneration,
@@ -391,7 +403,6 @@ def get_match(
             definition for definition in inputs.definitions if definition.id in metric_ids
         ],
         metrics=metrics,
-        insights=[],
         games=data.games,
         point_endings=inputs.point_endings,
         points=points,
@@ -472,6 +483,67 @@ def get_positions(
         populations=inputs.zone_populations,
     )
     return page
+
+
+def _shot_pose_inputs(
+    connection: Connection, account_id: UUID, match_id: int, reads: MatchReads,
+    estimation_mode: EstimationMode,
+) -> _MatchInputs | None:
+    match = _visible_published_match(connection, account_id, match_id)
+    if match is None:
+        return None
+    inputs = reads.read(connection, match, estimation_mode)
+    inputs.require_current()
+    return inputs
+
+
+def _shot_pose_ends(inputs: _MatchInputs) -> CourtEnds:
+    return court_ends(
+        inputs.shots, {contact.id: contact for contact in inputs.data.contacts},
+        {event["id"]: event for event in inputs.tables["ball_events"]},
+    )
+
+
+def get_shot_poses(
+    connection: Connection, account_id: UUID, match_id: int, query: ShotPoseQuery, reads: MatchReads,
+) -> ShotPosePage | None:
+    inputs = _shot_pose_inputs(connection, account_id, match_id, reads, query.estimation_mode)
+    if inputs is None:
+        return None
+    rows = (
+        read_shot_pose_rows(connection, inputs.match, inputs.shot_pose_input)
+        if inputs.actual_policy.mode == REVIEWED_SEQUENCE else []
+    )
+    page: ShotPosePage = shot_pose_page(
+        rows, {row["id"]: row for row in inputs.tables["clips"]}, inputs.actual_policy.mode, query,
+        generation=inputs.generation.id, source=inputs.source, names=inputs.display_names,
+        ends=_shot_pose_ends(inputs),
+    )
+    return page
+
+
+def get_shot_pose(
+    connection: Connection, account_id: UUID, match_id: int, shot: str, reads: MatchReads,
+    estimation_mode: EstimationMode,
+) -> ShotPoseDetail | None:
+    event_id = shot_event_id(shot)
+    if event_id is None:
+        return None
+    inputs = _shot_pose_inputs(connection, account_id, match_id, reads, estimation_mode)
+    if inputs is None or inputs.actual_policy.mode != REVIEWED_SEQUENCE:
+        return None
+    rows = read_shot_pose_rows(
+        connection, inputs.match, inputs.shot_pose_input, ball_event_ids=[event_id], include_skeleton=True,
+    )
+    if not rows:
+        return None
+    [row] = rows
+    clip = next(clip for clip in inputs.tables["clips"] if clip["id"] == row["clip_id"])
+    detail: ShotPoseDetail = shot_pose_detail(
+        row, clip, generation=inputs.generation.id, source=inputs.source, names=inputs.display_names,
+        ends=_shot_pose_ends(inputs),
+    )
+    return detail
 
 
 def get_serves(
@@ -596,7 +668,13 @@ class _MatchInputs:
     def zone_populations(self) -> dict[int, ZonePopulation]:
         if not self.actual_policy.best_estimate or not (rows := self.tables.get(POSITION_TABLE)):
             return {}
-        return zone_populations(rows, self.data)
+        populations: dict[int, ZonePopulation] = zone_populations(rows, self.data)
+        return populations
+
+    @cached_property
+    def shot_pose_input(self) -> str:
+        digest: str = shot_pose_input_sha256(self.tables, self.actual_policy)
+        return digest
 
     @cached_property
     def practical_data(self) -> StatisticsInput:

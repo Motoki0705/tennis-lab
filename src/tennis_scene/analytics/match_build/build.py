@@ -59,6 +59,7 @@ _STAGES = (
     "identity",
     "outcome-gt",
     "positioning",
+    "shot-pose",
     "fact-audit",
     "derive-policy",
     "statistics",
@@ -140,8 +141,10 @@ class _Progress:
         self.save()
 
     def verify(self, name: str) -> None:
-        if self.stages[name]["status"] == "complete":
-            for file, digest in self.stages[name]["sha256"].items():
+        # A document written before a stage existed has no receipt for it.
+        stage = self.stages.get(name, {"status": "not_run"})
+        if stage["status"] == "complete":
+            for file, digest in stage["sha256"].items():
                 path = self.path.parent / file
                 if (
                     path.parent != self.path.parent
@@ -578,14 +581,10 @@ def build_web_match(
     gt = commands.run("outcome-gt", "outcome-gt", "store", *scope.ingest_args)[
         "gt_sha256"
     ]
-    commands.run(
-        "positioning",
-        "positioning",
-        "--match-directory",
-        scope.match,
-        *scope.match_args,
-        *_reviewed_gt(gt),
-    )
+    for stage in ("positioning", "shot-pose"):
+        commands.run(
+            stage, stage, "--match-directory", scope.match, *scope.match_args, *_reviewed_gt(gt),
+        )
     if policy is None:
         receipt = scope.receipt()
         write_json_atomic(out / "prepared-scope.json", receipt)
@@ -722,10 +721,10 @@ def _prepare_outcome_reference(
     if mode == REVIEWED_SEQUENCE:
         if not any(gt["label_source_kinds"].get(source, 0) for source in _REVIEWED_SOURCES):
             raise ValueError("The stored point outcomes do not contain the saved human reviews")
-        commands.run(
-            "positioning", "positioning", "--match-directory", scope.match,
-            *scope.match_args, *_reviewed_gt(digest),
-        )
+        for stage in ("positioning", "shot-pose"):
+            commands.run(
+                stage, stage, "--match-directory", scope.match, *scope.match_args, *_reviewed_gt(digest),
+            )
     return digest
 
 

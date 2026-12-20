@@ -1,0 +1,1292 @@
+{
+ "coverage": {
+  "byOutcome": {
+   "held": 1,
+   "miss": 5,
+   "success": 13
+  },
+  "kneeFlexion": {
+   "missingByReason": {
+    "hitter_unresolved": 1,
+    "scene_identity_unknown": 1,
+    "weak_views": 2
+   },
+   "withValue": 15
+  },
+  "outcomeHeldByReason": {
+   "outcome_unconfirmed": 1
+  },
+  "poseMissingByReason": {
+   "hitter_unresolved": 1,
+   "scene_identity_unknown": 1
+  },
+  "shots": 19,
+  "trunkLean": {
+   "missingByReason": {
+    "hitter_unresolved": 1,
+    "scene_identity_unknown": 1
+   },
+   "withValue": 17
+  }
+ },
+ "definition": {
+  "featureWindowSec": [
+   -0.05,
+   0.05
+  ],
+  "minDistributionPoints": 5,
+  "minDistributionShots": 5,
+  "skeletonWindowSec": [
+   -0.4,
+   0.2
+  ],
+  "timingGatesDeg": {
+   "kneeFlexionDeg": 12.0,
+   "trunkLeanDeg": 8.0
+  }
+ },
+ "generation": "parity",
+ "groups": [
+  {
+   "kneeFlexion": {
+    "count": 3,
+    "distribution": null,
+    "distributionHoldReason": "fewer_than_min_shots",
+    "exampleShotId": "s-115",
+    "missingByReason": {
+     "scene_identity_unknown": 1
+    },
+    "pointCount": 3
+   },
+   "missKind": null,
+   "outcome": "success",
+   "playerId": "a1",
+   "pointCount": 4,
+   "shotCount": 4,
+   "stroke": "backhand",
+   "trunkLean": {
+    "count": 3,
+    "distribution": null,
+    "distributionHoldReason": "fewer_than_min_shots",
+    "exampleShotId": "s-114",
+    "missingByReason": {
+     "scene_identity_unknown": 1
+    },
+    "pointCount": 3
+   }
+  },
+  {
+   "kneeFlexion": {
+    "count": 1,
+    "distribution": null,
+    "distributionHoldReason": "fewer_than_min_shots",
+    "exampleShotId": "s-116",
+    "missingByReason": {},
+    "pointCount": 1
+   },
+   "missKind": null,
+   "outcome": "success",
+   "playerId": "a1",
+   "pointCount": 1,
+   "shotCount": 1,
+   "stroke": "volley_forehand",
+   "trunkLean": {
+    "count": 1,
+    "distribution": null,
+    "distributionHoldReason": "fewer_than_min_shots",
+    "exampleShotId": "s-116",
+    "missingByReason": {},
+    "pointCount": 1
+   }
+  },
+  {
+   "kneeFlexion": {
+    "count": 5,
+    "distribution": {
+     "median": 40.0,
+     "q1": 38.5,
+     "q3": 44.125
+    },
+    "distributionHoldReason": null,
+    "exampleShotId": "s-104",
+    "missingByReason": {
+     "weak_views": 1
+    },
+    "pointCount": 5
+   },
+   "missKind": null,
+   "outcome": "success",
+   "playerId": "b1",
+   "pointCount": 5,
+   "shotCount": 6,
+   "stroke": "forehand",
+   "trunkLean": {
+    "count": 6,
+    "distribution": {
+     "median": 14.0,
+     "q1": 12.725000000000001,
+     "q3": 15.575000000000001
+    },
+    "distributionHoldReason": null,
+    "exampleShotId": "s-102",
+    "missingByReason": {},
+    "pointCount": 5
+   }
+  },
+  {
+   "kneeFlexion": {
+    "count": 4,
+    "distribution": null,
+    "distributionHoldReason": "fewer_than_min_shots",
+    "exampleShotId": "s-106",
+    "missingByReason": {
+     "weak_views": 1
+    },
+    "pointCount": 4
+   },
+   "missKind": null,
+   "outcome": "miss",
+   "playerId": "b1",
+   "pointCount": 5,
+   "shotCount": 5,
+   "stroke": "forehand",
+   "trunkLean": {
+    "count": 5,
+    "distribution": {
+     "median": 22.123456789,
+     "q1": 21.0,
+     "q3": 23.3
+    },
+    "distributionHoldReason": null,
+    "exampleShotId": "s-106",
+    "missingByReason": {},
+    "pointCount": 5
+   }
+  },
+  {
+   "kneeFlexion": {
+    "count": 2,
+    "distribution": null,
+    "distributionHoldReason": "fewer_than_min_shots",
+    "exampleShotId": "s-106",
+    "missingByReason": {
+     "weak_views": 1
+    },
+    "pointCount": 2
+   },
+   "missKind": "net_error",
+   "outcome": "miss",
+   "playerId": "b1",
+   "pointCount": 3,
+   "shotCount": 3,
+   "stroke": "forehand",
+   "trunkLean": {
+    "count": 3,
+    "distribution": null,
+    "distributionHoldReason": "fewer_than_min_shots",
+    "exampleShotId": "s-106",
+    "missingByReason": {},
+    "pointCount": 3
+   }
+  },
+  {
+   "kneeFlexion": {
+    "count": 2,
+    "distribution": null,
+    "distributionHoldReason": "fewer_than_min_shots",
+    "exampleShotId": "s-107",
+    "missingByReason": {},
+    "pointCount": 2
+   },
+   "missKind": "out_long",
+   "outcome": "miss",
+   "playerId": "b1",
+   "pointCount": 2,
+   "shotCount": 2,
+   "stroke": "forehand",
+   "trunkLean": {
+    "count": 2,
+    "distribution": null,
+    "distributionHoldReason": "fewer_than_min_shots",
+    "exampleShotId": "s-107",
+    "missingByReason": {},
+    "pointCount": 2
+   }
+  }
+ ],
+ "limit": 500,
+ "offset": 0,
+ "poseVersion": "shot_pose.v1",
+ "rows": [
+  {
+   "clipId": "video/clip01",
+   "displayName": "b1",
+   "evidence": {
+    "eventStatus": "certain",
+    "hitterEstimateId": "2",
+    "hitterMissingReason": null,
+    "scenePlayerId": "player_03",
+    "sourceEventId": "e2"
+   },
+   "frame": 40,
+   "frameUncertainty": 2,
+   "hitterSlot": 2,
+   "input": {
+    "manifestSha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "poseVersion": "shot_pose.v1",
+    "sceneIndexSha256": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    "sceneMetadataSha256": "1111111111111111111111111111111111111111111111111111111111111111",
+    "sceneSchemaVersion": 5,
+    "sceneSha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+   },
+   "inputSha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "kneeFlexion": {
+    "missingReason": null,
+    "timingSpreadDeg": 0.0,
+    "valueDeg": 31.25,
+    "windowCoverage": 1.0
+   },
+   "outcome": {
+    "basis": "continued_play",
+    "group": "success",
+    "heldReason": null,
+    "missKind": null,
+    "outcomeGtLabelIds": [],
+    "routes": [
+     "continued_play"
+    ],
+    "sources": [
+     "derived_annotation_score"
+    ]
+   },
+   "playerId": "b1",
+   "pointId": "p-1",
+   "poseMissingReason": null,
+   "sequenceMissingReason": null,
+   "shotId": "s-100",
+   "side": "B",
+   "stroke": "forehand",
+   "timeSec": 1.3333333333333333,
+   "trunkLean": {
+    "missingReason": null,
+    "timingSpreadDeg": 0.0,
+    "valueDeg": 10.0,
+    "windowCoverage": 1.0
+   }
+  },
+  {
+   "clipId": "video/clip01",
+   "displayName": "b1",
+   "evidence": {
+    "eventStatus": "certain",
+    "hitterEstimateId": "2",
+    "hitterMissingReason": null,
+    "scenePlayerId": "player_03",
+    "sourceEventId": "e2"
+   },
+   "frame": 40,
+   "frameUncertainty": 2,
+   "hitterSlot": 2,
+   "input": {
+    "manifestSha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "poseVersion": "shot_pose.v1",
+    "sceneIndexSha256": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    "sceneMetadataSha256": "1111111111111111111111111111111111111111111111111111111111111111",
+    "sceneSchemaVersion": 5,
+    "sceneSha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+   },
+   "inputSha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "kneeFlexion": {
+    "missingReason": "weak_views",
+    "timingSpreadDeg": 0.0,
+    "valueDeg": null,
+    "windowCoverage": 1.0
+   },
+   "outcome": {
+    "basis": "continued_play",
+    "group": "success",
+    "heldReason": null,
+    "missKind": null,
+    "outcomeGtLabelIds": [],
+    "routes": [
+     "continued_play"
+    ],
+    "sources": [
+     "derived_annotation_score"
+    ]
+   },
+   "playerId": "b1",
+   "pointId": "p-2",
+   "poseMissingReason": null,
+   "sequenceMissingReason": null,
+   "shotId": "s-101",
+   "side": "B",
+   "stroke": "forehand",
+   "timeSec": 1.3333333333333333,
+   "trunkLean": {
+    "missingReason": null,
+    "timingSpreadDeg": 0.0,
+    "valueDeg": 12.3,
+    "windowCoverage": 1.0
+   }
+  },
+  {
+   "clipId": "video/clip01",
+   "displayName": "b1",
+   "evidence": {
+    "eventStatus": "certain",
+    "hitterEstimateId": "2",
+    "hitterMissingReason": null,
+    "scenePlayerId": "player_03",
+    "sourceEventId": "e2"
+   },
+   "frame": 40,
+   "frameUncertainty": 2,
+   "hitterSlot": 2,
+   "input": {
+    "manifestSha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "poseVersion": "shot_pose.v1",
+    "sceneIndexSha256": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    "sceneMetadataSha256": "1111111111111111111111111111111111111111111111111111111111111111",
+    "sceneSchemaVersion": 5,
+    "sceneSha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+   },
+   "inputSha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "kneeFlexion": {
+    "missingReason": null,
+    "timingSpreadDeg": 0.0,
+    "valueDeg": 44.125,
+    "windowCoverage": 1.0
+   },
+   "outcome": {
+    "basis": "continued_play",
+    "group": "success",
+    "heldReason": null,
+    "missKind": null,
+    "outcomeGtLabelIds": [],
+    "routes": [
+     "continued_play"
+    ],
+    "sources": [
+     "derived_annotation_score"
+    ]
+   },
+   "playerId": "b1",
+   "pointId": "p-2",
+   "poseMissingReason": null,
+   "sequenceMissingReason": null,
+   "shotId": "s-102",
+   "side": "B",
+   "stroke": "forehand",
+   "timeSec": 1.3333333333333333,
+   "trunkLean": {
+    "missingReason": null,
+    "timingSpreadDeg": 0.0,
+    "valueDeg": 14.0,
+    "windowCoverage": 1.0
+   }
+  },
+  {
+   "clipId": "video/clip01",
+   "displayName": "b1",
+   "evidence": {
+    "eventStatus": "certain",
+    "hitterEstimateId": "2",
+    "hitterMissingReason": null,
+    "scenePlayerId": "player_03",
+    "sourceEventId": "e2"
+   },
+   "frame": 40,
+   "frameUncertainty": 2,
+   "hitterSlot": 2,
+   "input": {
+    "manifestSha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "poseVersion": "shot_pose.v1",
+    "sceneIndexSha256": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    "sceneMetadataSha256": "1111111111111111111111111111111111111111111111111111111111111111",
+    "sceneSchemaVersion": 5,
+    "sceneSha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+   },
+   "inputSha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "kneeFlexion": {
+    "missingReason": null,
+    "timingSpreadDeg": 0.0,
+    "valueDeg": 38.5,
+    "windowCoverage": 1.0
+   },
+   "outcome": {
+    "basis": "continued_play",
+    "group": "success",
+    "heldReason": null,
+    "missKind": null,
+    "outcomeGtLabelIds": [],
+    "routes": [
+     "continued_play"
+    ],
+    "sources": [
+     "derived_annotation_score"
+    ]
+   },
+   "playerId": "b1",
+   "pointId": "p-3",
+   "poseMissingReason": null,
+   "sequenceMissingReason": null,
+   "shotId": "s-103",
+   "side": "B",
+   "stroke": "forehand",
+   "timeSec": 1.3333333333333333,
+   "trunkLean": {
+    "missingReason": null,
+    "timingSpreadDeg": 0.0,
+    "valueDeg": 16.1,
+    "windowCoverage": 1.0
+   }
+  },
+  {
+   "clipId": "video/clip01",
+   "displayName": "b1",
+   "evidence": {
+    "eventStatus": "certain",
+    "hitterEstimateId": "2",
+    "hitterMissingReason": null,
+    "scenePlayerId": "player_03",
+    "sourceEventId": "e2"
+   },
+   "frame": 40,
+   "frameUncertainty": 2,
+   "hitterSlot": 2,
+   "input": {
+    "manifestSha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "poseVersion": "shot_pose.v1",
+    "sceneIndexSha256": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    "sceneMetadataSha256": "1111111111111111111111111111111111111111111111111111111111111111",
+    "sceneSchemaVersion": 5,
+    "sceneSha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+   },
+   "inputSha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "kneeFlexion": {
+    "missingReason": null,
+    "timingSpreadDeg": 0.0,
+    "valueDeg": 40.0,
+    "windowCoverage": 1.0
+   },
+   "outcome": {
+    "basis": "continued_play",
+    "group": "success",
+    "heldReason": null,
+    "missKind": null,
+    "outcomeGtLabelIds": [],
+    "routes": [
+     "continued_play"
+    ],
+    "sources": [
+     "derived_annotation_score"
+    ]
+   },
+   "playerId": "b1",
+   "pointId": "p-4",
+   "poseMissingReason": null,
+   "sequenceMissingReason": null,
+   "shotId": "s-104",
+   "side": "B",
+   "stroke": "forehand",
+   "timeSec": 1.3333333333333333,
+   "trunkLean": {
+    "missingReason": null,
+    "timingSpreadDeg": 0.0,
+    "valueDeg": 18.0,
+    "windowCoverage": 1.0
+   }
+  },
+  {
+   "clipId": "video/clip01",
+   "displayName": "b1",
+   "evidence": {
+    "eventStatus": "certain",
+    "hitterEstimateId": "2",
+    "hitterMissingReason": null,
+    "scenePlayerId": "player_03",
+    "sourceEventId": "e2"
+   },
+   "frame": 40,
+   "frameUncertainty": 2,
+   "hitterSlot": 2,
+   "input": {
+    "manifestSha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "poseVersion": "shot_pose.v1",
+    "sceneIndexSha256": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    "sceneMetadataSha256": "1111111111111111111111111111111111111111111111111111111111111111",
+    "sceneSchemaVersion": 5,
+    "sceneSha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+   },
+   "inputSha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "kneeFlexion": {
+    "missingReason": null,
+    "timingSpreadDeg": 0.0,
+    "valueDeg": 52.75,
+    "windowCoverage": 1.0
+   },
+   "outcome": {
+    "basis": "continued_play",
+    "group": "success",
+    "heldReason": null,
+    "missKind": null,
+    "outcomeGtLabelIds": [],
+    "routes": [
+     "continued_play"
+    ],
+    "sources": [
+     "derived_annotation_score"
+    ]
+   },
+   "playerId": "b1",
+   "pointId": "p-5",
+   "poseMissingReason": null,
+   "sequenceMissingReason": null,
+   "shotId": "s-105",
+   "side": "B",
+   "stroke": "forehand",
+   "timeSec": 1.3333333333333333,
+   "trunkLean": {
+    "missingReason": null,
+    "timingSpreadDeg": 0.0,
+    "valueDeg": 14.0,
+    "windowCoverage": 1.0
+   }
+  },
+  {
+   "clipId": "video/clip01",
+   "displayName": "b1",
+   "evidence": {
+    "eventStatus": "certain",
+    "hitterEstimateId": "2",
+    "hitterMissingReason": null,
+    "scenePlayerId": "player_03",
+    "sourceEventId": "e2"
+   },
+   "frame": 40,
+   "frameUncertainty": 2,
+   "hitterSlot": 2,
+   "input": {
+    "manifestSha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "poseVersion": "shot_pose.v1",
+    "sceneIndexSha256": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    "sceneMetadataSha256": "1111111111111111111111111111111111111111111111111111111111111111",
+    "sceneSchemaVersion": 5,
+    "sceneSha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+   },
+   "inputSha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "kneeFlexion": {
+    "missingReason": null,
+    "timingSpreadDeg": 0.0,
+    "valueDeg": 30.0,
+    "windowCoverage": 1.0
+   },
+   "outcome": {
+    "basis": "reviewed_terminal_error",
+    "group": "miss",
+    "heldReason": null,
+    "missKind": "net_error",
+    "outcomeGtLabelIds": [],
+    "routes": [
+     "continued_play"
+    ],
+    "sources": [
+     "derived_annotation_score"
+    ]
+   },
+   "playerId": "b1",
+   "pointId": "p-6",
+   "poseMissingReason": null,
+   "sequenceMissingReason": null,
+   "shotId": "s-106",
+   "side": "B",
+   "stroke": "forehand",
+   "timeSec": 1.3333333333333333,
+   "trunkLean": {
+    "missingReason": null,
+    "timingSpreadDeg": 0.0,
+    "valueDeg": 22.123456789,
+    "windowCoverage": 1.0
+   }
+  },
+  {
+   "clipId": "video/clip01",
+   "displayName": "b1",
+   "evidence": {
+    "eventStatus": "certain",
+    "hitterEstimateId": "2",
+    "hitterMissingReason": null,
+    "scenePlayerId": "player_03",
+    "sourceEventId": "e2"
+   },
+   "frame": 40,
+   "frameUncertainty": 2,
+   "hitterSlot": 2,
+   "input": {
+    "manifestSha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "poseVersion": "shot_pose.v1",
+    "sceneIndexSha256": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    "sceneMetadataSha256": "1111111111111111111111111111111111111111111111111111111111111111",
+    "sceneSchemaVersion": 5,
+    "sceneSha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+   },
+   "inputSha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "kneeFlexion": {
+    "missingReason": null,
+    "timingSpreadDeg": 0.0,
+    "valueDeg": 28.0,
+    "windowCoverage": 1.0
+   },
+   "outcome": {
+    "basis": "reviewed_terminal_error",
+    "group": "miss",
+    "heldReason": null,
+    "missKind": "out_long",
+    "outcomeGtLabelIds": [],
+    "routes": [
+     "continued_play"
+    ],
+    "sources": [
+     "derived_annotation_score"
+    ]
+   },
+   "playerId": "b1",
+   "pointId": "p-7",
+   "poseMissingReason": null,
+   "sequenceMissingReason": null,
+   "shotId": "s-107",
+   "side": "B",
+   "stroke": "forehand",
+   "timeSec": 1.3333333333333333,
+   "trunkLean": {
+    "missingReason": null,
+    "timingSpreadDeg": 0.0,
+    "valueDeg": 19.5,
+    "windowCoverage": 1.0
+   }
+  },
+  {
+   "clipId": "video/clip01",
+   "displayName": "b1",
+   "evidence": {
+    "eventStatus": "certain",
+    "hitterEstimateId": "2",
+    "hitterMissingReason": null,
+    "scenePlayerId": "player_03",
+    "sourceEventId": "e2"
+   },
+   "frame": 40,
+   "frameUncertainty": 2,
+   "hitterSlot": 2,
+   "input": {
+    "manifestSha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "poseVersion": "shot_pose.v1",
+    "sceneIndexSha256": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    "sceneMetadataSha256": "1111111111111111111111111111111111111111111111111111111111111111",
+    "sceneSchemaVersion": 5,
+    "sceneSha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+   },
+   "inputSha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "kneeFlexion": {
+    "missingReason": "weak_views",
+    "timingSpreadDeg": 0.0,
+    "valueDeg": null,
+    "windowCoverage": 1.0
+   },
+   "outcome": {
+    "basis": "reviewed_terminal_error",
+    "group": "miss",
+    "heldReason": null,
+    "missKind": "net_error",
+    "outcomeGtLabelIds": [],
+    "routes": [
+     "continued_play"
+    ],
+    "sources": [
+     "derived_annotation_score"
+    ]
+   },
+   "playerId": "b1",
+   "pointId": "p-8",
+   "poseMissingReason": null,
+   "sequenceMissingReason": null,
+   "shotId": "s-108",
+   "side": "B",
+   "stroke": "forehand",
+   "timeSec": 1.3333333333333333,
+   "trunkLean": {
+    "missingReason": null,
+    "timingSpreadDeg": 0.0,
+    "valueDeg": 25.75,
+    "windowCoverage": 1.0
+   }
+  },
+  {
+   "clipId": "video/clip01",
+   "displayName": "b1",
+   "evidence": {
+    "eventStatus": "certain",
+    "hitterEstimateId": "2",
+    "hitterMissingReason": null,
+    "scenePlayerId": "player_03",
+    "sourceEventId": "e2"
+   },
+   "frame": 40,
+   "frameUncertainty": 2,
+   "hitterSlot": 2,
+   "input": {
+    "manifestSha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "poseVersion": "shot_pose.v1",
+    "sceneIndexSha256": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    "sceneMetadataSha256": "1111111111111111111111111111111111111111111111111111111111111111",
+    "sceneSchemaVersion": 5,
+    "sceneSha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+   },
+   "inputSha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "kneeFlexion": {
+    "missingReason": null,
+    "timingSpreadDeg": 0.0,
+    "valueDeg": 26.5,
+    "windowCoverage": 1.0
+   },
+   "outcome": {
+    "basis": "reviewed_terminal_error",
+    "group": "miss",
+    "heldReason": null,
+    "missKind": "net_error",
+    "outcomeGtLabelIds": [],
+    "routes": [
+     "continued_play"
+    ],
+    "sources": [
+     "derived_annotation_score"
+    ]
+   },
+   "playerId": "b1",
+   "pointId": "p-9",
+   "poseMissingReason": null,
+   "sequenceMissingReason": null,
+   "shotId": "s-109",
+   "side": "B",
+   "stroke": "forehand",
+   "timeSec": 1.3333333333333333,
+   "trunkLean": {
+    "missingReason": null,
+    "timingSpreadDeg": 0.0,
+    "valueDeg": 21.0,
+    "windowCoverage": 1.0
+   }
+  },
+  {
+   "clipId": "video/clip01",
+   "displayName": "b1",
+   "evidence": {
+    "eventStatus": "certain",
+    "hitterEstimateId": "2",
+    "hitterMissingReason": null,
+    "scenePlayerId": "player_03",
+    "sourceEventId": "e2"
+   },
+   "frame": 40,
+   "frameUncertainty": 2,
+   "hitterSlot": 2,
+   "input": {
+    "manifestSha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "poseVersion": "shot_pose.v1",
+    "sceneIndexSha256": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    "sceneMetadataSha256": "1111111111111111111111111111111111111111111111111111111111111111",
+    "sceneSchemaVersion": 5,
+    "sceneSha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+   },
+   "inputSha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "kneeFlexion": {
+    "missingReason": null,
+    "timingSpreadDeg": 0.0,
+    "valueDeg": 33.0,
+    "windowCoverage": 1.0
+   },
+   "outcome": {
+    "basis": "reviewed_terminal_error",
+    "group": "miss",
+    "heldReason": null,
+    "missKind": "out_long",
+    "outcomeGtLabelIds": [],
+    "routes": [
+     "continued_play"
+    ],
+    "sources": [
+     "derived_annotation_score"
+    ]
+   },
+   "playerId": "b1",
+   "pointId": "p-10",
+   "poseMissingReason": null,
+   "sequenceMissingReason": null,
+   "shotId": "s-110",
+   "side": "B",
+   "stroke": "forehand",
+   "timeSec": 1.3333333333333333,
+   "trunkLean": {
+    "missingReason": null,
+    "timingSpreadDeg": 0.0,
+    "valueDeg": 23.3,
+    "windowCoverage": 1.0
+   }
+  },
+  {
+   "clipId": "video/clip01",
+   "displayName": "b1",
+   "evidence": {
+    "eventStatus": "certain",
+    "hitterEstimateId": "2",
+    "hitterMissingReason": null,
+    "scenePlayerId": "player_03",
+    "sourceEventId": "e2"
+   },
+   "frame": 40,
+   "frameUncertainty": 2,
+   "hitterSlot": 2,
+   "input": {
+    "manifestSha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "poseVersion": "shot_pose.v1",
+    "sceneIndexSha256": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    "sceneMetadataSha256": "1111111111111111111111111111111111111111111111111111111111111111",
+    "sceneSchemaVersion": 5,
+    "sceneSha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+   },
+   "inputSha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "kneeFlexion": {
+    "missingReason": null,
+    "timingSpreadDeg": 0.0,
+    "valueDeg": 40.0,
+    "windowCoverage": 1.0
+   },
+   "outcome": {
+    "basis": null,
+    "group": "held",
+    "heldReason": "outcome_unconfirmed",
+    "missKind": null,
+    "outcomeGtLabelIds": [],
+    "routes": [
+     "continued_play"
+    ],
+    "sources": [
+     "derived_annotation_score"
+    ]
+   },
+   "playerId": "b1",
+   "pointId": "p-11",
+   "poseMissingReason": null,
+   "sequenceMissingReason": null,
+   "shotId": "s-111",
+   "side": "B",
+   "stroke": "forehand",
+   "timeSec": 1.3333333333333333,
+   "trunkLean": {
+    "missingReason": null,
+    "timingSpreadDeg": 0.0,
+    "valueDeg": 40.0,
+    "windowCoverage": 1.0
+   }
+  },
+  {
+   "clipId": "video/clip01",
+   "displayName": "a1",
+   "evidence": {
+    "eventStatus": "certain",
+    "hitterEstimateId": "2",
+    "hitterMissingReason": null,
+    "scenePlayerId": "player_03",
+    "sourceEventId": "e2"
+   },
+   "frame": 40,
+   "frameUncertainty": 2,
+   "hitterSlot": 2,
+   "input": {
+    "manifestSha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "poseVersion": "shot_pose.v1",
+    "sceneIndexSha256": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    "sceneMetadataSha256": "1111111111111111111111111111111111111111111111111111111111111111",
+    "sceneSchemaVersion": 5,
+    "sceneSha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+   },
+   "inputSha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "kneeFlexion": {
+    "missingReason": null,
+    "timingSpreadDeg": 0.0,
+    "valueDeg": 20.0,
+    "windowCoverage": 1.0
+   },
+   "outcome": {
+    "basis": "continued_play",
+    "group": "success",
+    "heldReason": null,
+    "missKind": null,
+    "outcomeGtLabelIds": [],
+    "routes": [
+     "continued_play"
+    ],
+    "sources": [
+     "derived_annotation_score"
+    ]
+   },
+   "playerId": "a1",
+   "pointId": "p-12",
+   "poseMissingReason": null,
+   "sequenceMissingReason": null,
+   "shotId": "s-112",
+   "side": "A",
+   "stroke": "backhand",
+   "timeSec": 1.3333333333333333,
+   "trunkLean": {
+    "missingReason": null,
+    "timingSpreadDeg": 0.0,
+    "valueDeg": 9.0,
+    "windowCoverage": 1.0
+   }
+  },
+  {
+   "clipId": "video/clip01",
+   "displayName": "a1",
+   "evidence": {
+    "eventStatus": "certain",
+    "hitterEstimateId": "2",
+    "hitterMissingReason": null,
+    "scenePlayerId": "player_03",
+    "sourceEventId": "e2"
+   },
+   "frame": 40,
+   "frameUncertainty": 2,
+   "hitterSlot": 2,
+   "input": {
+    "manifestSha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "poseVersion": "shot_pose.v1",
+    "sceneIndexSha256": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    "sceneMetadataSha256": "1111111111111111111111111111111111111111111111111111111111111111",
+    "sceneSchemaVersion": 5,
+    "sceneSha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+   },
+   "inputSha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "kneeFlexion": {
+    "missingReason": "scene_identity_unknown",
+    "timingSpreadDeg": 0.0,
+    "valueDeg": null,
+    "windowCoverage": 1.0
+   },
+   "outcome": {
+    "basis": "continued_play",
+    "group": "success",
+    "heldReason": null,
+    "missKind": null,
+    "outcomeGtLabelIds": [],
+    "routes": [
+     "continued_play"
+    ],
+    "sources": [
+     "derived_annotation_score"
+    ]
+   },
+   "playerId": "a1",
+   "pointId": "p-13",
+   "poseMissingReason": "scene_identity_unknown",
+   "sequenceMissingReason": "scene_identity_unknown",
+   "shotId": "s-113",
+   "side": "A",
+   "stroke": "backhand",
+   "timeSec": 1.3333333333333333,
+   "trunkLean": {
+    "missingReason": "scene_identity_unknown",
+    "timingSpreadDeg": 0.0,
+    "valueDeg": null,
+    "windowCoverage": 1.0
+   }
+  },
+  {
+   "clipId": "video/clip01",
+   "displayName": "a1",
+   "evidence": {
+    "eventStatus": "certain",
+    "hitterEstimateId": "2",
+    "hitterMissingReason": null,
+    "scenePlayerId": "player_03",
+    "sourceEventId": "e2"
+   },
+   "frame": 40,
+   "frameUncertainty": 2,
+   "hitterSlot": 2,
+   "input": {
+    "manifestSha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "poseVersion": "shot_pose.v1",
+    "sceneIndexSha256": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    "sceneMetadataSha256": "1111111111111111111111111111111111111111111111111111111111111111",
+    "sceneSchemaVersion": 5,
+    "sceneSha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+   },
+   "inputSha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "kneeFlexion": {
+    "missingReason": null,
+    "timingSpreadDeg": 0.0,
+    "valueDeg": 24.0,
+    "windowCoverage": 1.0
+   },
+   "outcome": {
+    "basis": "continued_play",
+    "group": "success",
+    "heldReason": null,
+    "missKind": null,
+    "outcomeGtLabelIds": [],
+    "routes": [
+     "continued_play"
+    ],
+    "sources": [
+     "derived_annotation_score"
+    ]
+   },
+   "playerId": "a1",
+   "pointId": "p-14",
+   "poseMissingReason": null,
+   "sequenceMissingReason": null,
+   "shotId": "s-114",
+   "side": "A",
+   "stroke": "backhand",
+   "timeSec": 1.3333333333333333,
+   "trunkLean": {
+    "missingReason": null,
+    "timingSpreadDeg": 0.0,
+    "valueDeg": 11.0,
+    "windowCoverage": 1.0
+   }
+  },
+  {
+   "clipId": "video/clip01",
+   "displayName": "a1",
+   "evidence": {
+    "eventStatus": "certain",
+    "hitterEstimateId": "2",
+    "hitterMissingReason": null,
+    "scenePlayerId": "player_03",
+    "sourceEventId": "e2"
+   },
+   "frame": 40,
+   "frameUncertainty": 2,
+   "hitterSlot": 2,
+   "input": {
+    "manifestSha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "poseVersion": "shot_pose.v1",
+    "sceneIndexSha256": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    "sceneMetadataSha256": "1111111111111111111111111111111111111111111111111111111111111111",
+    "sceneSchemaVersion": 5,
+    "sceneSha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+   },
+   "inputSha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "kneeFlexion": {
+    "missingReason": null,
+    "timingSpreadDeg": 0.0,
+    "valueDeg": 22.0,
+    "windowCoverage": 1.0
+   },
+   "outcome": {
+    "basis": "continued_play",
+    "group": "success",
+    "heldReason": null,
+    "missKind": null,
+    "outcomeGtLabelIds": [],
+    "routes": [
+     "continued_play"
+    ],
+    "sources": [
+     "derived_annotation_score"
+    ]
+   },
+   "playerId": "a1",
+   "pointId": "p-15",
+   "poseMissingReason": null,
+   "sequenceMissingReason": null,
+   "shotId": "s-115",
+   "side": "A",
+   "stroke": "backhand",
+   "timeSec": 1.3333333333333333,
+   "trunkLean": {
+    "missingReason": null,
+    "timingSpreadDeg": 0.0,
+    "valueDeg": 13.0,
+    "windowCoverage": 1.0
+   }
+  },
+  {
+   "clipId": "video/clip01",
+   "displayName": "a1",
+   "evidence": {
+    "eventStatus": "certain",
+    "hitterEstimateId": "2",
+    "hitterMissingReason": null,
+    "scenePlayerId": "player_03",
+    "sourceEventId": "e2"
+   },
+   "frame": 40,
+   "frameUncertainty": 2,
+   "hitterSlot": 2,
+   "input": {
+    "manifestSha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "poseVersion": "shot_pose.v1",
+    "sceneIndexSha256": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    "sceneMetadataSha256": "1111111111111111111111111111111111111111111111111111111111111111",
+    "sceneSchemaVersion": 5,
+    "sceneSha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+   },
+   "inputSha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "kneeFlexion": {
+    "missingReason": null,
+    "timingSpreadDeg": 0.0,
+    "valueDeg": 22.0,
+    "windowCoverage": 1.0
+   },
+   "outcome": {
+    "basis": "continued_play",
+    "group": "success",
+    "heldReason": null,
+    "missKind": null,
+    "outcomeGtLabelIds": [],
+    "routes": [
+     "continued_play"
+    ],
+    "sources": [
+     "derived_annotation_score"
+    ]
+   },
+   "playerId": "a1",
+   "pointId": "p-16",
+   "poseMissingReason": null,
+   "sequenceMissingReason": null,
+   "shotId": "s-116",
+   "side": "A",
+   "stroke": "volley_forehand",
+   "timeSec": 1.3333333333333333,
+   "trunkLean": {
+    "missingReason": null,
+    "timingSpreadDeg": 0.0,
+    "valueDeg": 13.0,
+    "windowCoverage": 1.0
+   }
+  },
+  {
+   "clipId": "video/clip01",
+   "displayName": null,
+   "evidence": {
+    "eventStatus": "certain",
+    "hitterEstimateId": "2",
+    "hitterMissingReason": null,
+    "scenePlayerId": "player_03",
+    "sourceEventId": "e2"
+   },
+   "frame": 40,
+   "frameUncertainty": 2,
+   "hitterSlot": null,
+   "input": {
+    "manifestSha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "poseVersion": "shot_pose.v1",
+    "sceneIndexSha256": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    "sceneMetadataSha256": "1111111111111111111111111111111111111111111111111111111111111111",
+    "sceneSchemaVersion": 5,
+    "sceneSha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+   },
+   "inputSha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "kneeFlexion": {
+    "missingReason": "hitter_unresolved",
+    "timingSpreadDeg": 0.0,
+    "valueDeg": null,
+    "windowCoverage": 1.0
+   },
+   "outcome": {
+    "basis": "continued_play",
+    "group": "success",
+    "heldReason": null,
+    "missKind": null,
+    "outcomeGtLabelIds": [],
+    "routes": [
+     "continued_play"
+    ],
+    "sources": [
+     "derived_annotation_score"
+    ]
+   },
+   "playerId": null,
+   "pointId": "p-17",
+   "poseMissingReason": "hitter_unresolved",
+   "sequenceMissingReason": "hitter_unresolved",
+   "shotId": "s-117",
+   "side": null,
+   "stroke": "smash",
+   "timeSec": 1.3333333333333333,
+   "trunkLean": {
+    "missingReason": "hitter_unresolved",
+    "timingSpreadDeg": 0.0,
+    "valueDeg": null,
+    "windowCoverage": 1.0
+   }
+  },
+  {
+   "clipId": "video/clip01",
+   "displayName": "a2",
+   "evidence": {
+    "eventStatus": "certain",
+    "hitterEstimateId": "2",
+    "hitterMissingReason": null,
+    "scenePlayerId": "player_03",
+    "sourceEventId": "e2"
+   },
+   "frame": 40,
+   "frameUncertainty": 2,
+   "hitterSlot": 2,
+   "input": {
+    "manifestSha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "poseVersion": "shot_pose.v1",
+    "sceneIndexSha256": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    "sceneMetadataSha256": "1111111111111111111111111111111111111111111111111111111111111111",
+    "sceneSchemaVersion": 5,
+    "sceneSha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+   },
+   "inputSha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "kneeFlexion": {
+    "missingReason": null,
+    "timingSpreadDeg": 0.0,
+    "valueDeg": 15.0,
+    "windowCoverage": 1.0
+   },
+   "outcome": {
+    "basis": "continued_play",
+    "group": "success",
+    "heldReason": null,
+    "missKind": null,
+    "outcomeGtLabelIds": [],
+    "routes": [
+     "continued_play"
+    ],
+    "sources": [
+     "derived_annotation_score"
+    ]
+   },
+   "playerId": "a2",
+   "pointId": "p-18",
+   "poseMissingReason": null,
+   "sequenceMissingReason": null,
+   "shotId": "s-118",
+   "side": "A",
+   "stroke": null,
+   "timeSec": 1.3333333333333333,
+   "trunkLean": {
+    "missingReason": null,
+    "timingSpreadDeg": 0.0,
+    "valueDeg": 12.0,
+    "windowCoverage": 1.0
+   }
+  }
+ ],
+ "source": {
+  "estimationMode": "strict",
+  "fallbackReason": null
+ },
+ "total": 19,
+ "unavailableReason": null
+}
