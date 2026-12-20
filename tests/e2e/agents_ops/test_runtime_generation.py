@@ -252,8 +252,12 @@ def test_detached_runtime_launches_remove_generation_fd(
     tmp_path: Path, archived: Archive
 ) -> None:
     candidate = archived.stage(tmp_path)
-    _git(tmp_path, "init", "-q")
-    env = candidate.environment(tmp_path, tmp_path)
+    # start_job refuses job state inside a Git worktree, so the checkout and
+    # the job storage are siblings, as with the real runtime home.
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    env = candidate.environment(tmp_path, repo)
     commands = tmp_path / "systemd.jsonl"
     systemd = tmp_path / "bin/systemd-run"
     systemd.parent.mkdir()
@@ -273,19 +277,19 @@ with open({str(commands)!r}, 'a') as stream:
     systemd.chmod(0o700)
     env["PATH"] = str(systemd.parent) + os.pathsep + env["PATH"]
     source = """
+import sys
 from pathlib import Path
 from lib.local_jobs import start_job
 
-root=Path.cwd()
-start_job(name='probe', positional=['true'], root=root / 'local-jobs')
+start_job(name='probe', positional=['true'], root=Path(sys.argv[1]))
 """
     fd = os.open(candidate.root, os.O_RDONLY | os.O_DIRECTORY)
     try:
         fcntl.flock(fd, fcntl.LOCK_SH)
         env[GENERATION_FD_ENV] = str(fd)
         result = subprocess.run(
-            [sys.executable, "-P", "-c", source],
-            cwd=tmp_path,
+            [sys.executable, "-P", "-c", source, str(tmp_path / "local-jobs")],
+            cwd=repo,
             env=env,
             pass_fds=(fd,),
             capture_output=True,
