@@ -1,0 +1,70 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "ce0a4afba2e01d586acd6592fa1c91998d619fa11e86cc2c27db6271200a7bdd",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/4504"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "77aa420645e343e7960d5fbf63a2866b",
+          "instruction": "Execute parent.merge-continue",
+          "operation": "resume",
+          "summary": "parent.merge-continue",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/4504"
+        }
+      ],
+      "reason": "レビューが準備の段階で結果を出さずに終わった（[Errno 21] Is a directory、round 1）。同じ失敗は parent-4504-5179c59d（PR #4629）と parent-4437-602c34b5（PR #4777）の round 1 でも起き、レビューのやり直しで通った。#4850 の「レビューが結果を出さずに終わったとき（準備失敗・中断）」にあたるため、1 回やり直す。マージは引き続き人の確認まで保留する。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "51f536462598483392c35e45dc844ecb",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.merge-continue; artifact=operation judgement; content_sha256=0b3a40c9230d7d8428101e91cdb987464356ace4b8b1dc78f3248c5b1c1da59b; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "d69c5bc003264ffeada756514e77fc93",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "6c13d9221e844c03a0a5f0e31710c39f",
+      "delegation": null,
+      "issue": null,
+      "parent": 4504,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-20T07:42:27.013682+00:00"
+      },
+      "recorded_at": "2026-12-20T07:42:27.013732+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}
