@@ -28,7 +28,11 @@ from src.tennis_scene.analytics.geometry import (
     contact_zone_version,
     geometry_bin_version,
 )
-from src.tennis_scene.analytics.metrics import METRIC_DEFINITIONS, REVIEWED_SEQUENCE
+from src.tennis_scene.analytics.metrics import (
+    MATCH_SEQUENCE_SOURCE,
+    METRIC_DEFINITIONS,
+    REVIEWED_SEQUENCE,
+)
 from src.tennis_scene.analytics.point_outcome.sequence.evaluation import (
     ReferencePoint,
     References,
@@ -60,12 +64,17 @@ from src.tennis_scene.analytics.statistics_attribution import Row
 from src.tennis_scene.analytics.statistics_confirmation import (
     OUTCOME_DEPENDENT_EXCLUSIONS,
 )
+from src.tennis_scene.analytics.statistics_estimates import (
+    EstimatedInput,
+    estimate_records,
+)
 from src.tennis_scene.analytics.statistics_inputs import (
+    StatisticsInput,
     align_practical_contacts,
     practical_input,
     statistics_input,
 )
-from src.tennis_scene.analytics.statistics_outcomes import SHOT_ERRORS
+from src.tennis_scene.analytics.statistics_outcomes import SHOT_FAILURES
 from src.tennis_scene.human_annotation.project import count_to_dict
 from src.tennis_scene.match_manifest import read_match_inventory
 from src.tennis_web.backend.app import app
@@ -210,6 +219,7 @@ def _compare(cell: dict[str, Any], raw: dict[str, Any]) -> None:
 
 def _compare_outcomes(
     detail: dict[str, Any], report: dict[str, Any], match_directory: Path,
+    sequence_causes: dict[str, EstimatedInput],
 ) -> dict[str, Any]:
     observed = read_match_observations(
         match_directory, boundaries="observed", opening="unknown",
@@ -233,7 +243,7 @@ def _compare_outcomes(
         SourceWindow(clip.clip_id, index, 0, len(clip.track.valid))
         for index, clip in enumerate(observed.match.clips)
     ))
-    return _compare_point_outcomes(detail, report, reference)
+    return _compare_point_outcomes(detail, report, reference, sequence_causes)
 
 
 def _reference_cause_hold(point: ReferencePoint, reference: References) -> str | None:
@@ -246,8 +256,20 @@ def _reference_cause_hold(point: ReferencePoint, reference: References) -> str |
     return "terminal_gt_cause_unknown" if point.terminal_cause is None else None
 
 
+def _check_sequence_cause(ref: ReferencePoint, hold: str | None, estimate: EstimatedInput) -> None:
+    """Require independent agreement with any human review, including low confidence labels."""
+    draft = ref.provenance == "ai_draft" and hold == "terminal_gt_source_not_selected"
+    agreement = (
+        ref.provenance in _HUMAN_CAUSES and ref.confidence == "low"
+        and hold == "terminal_gt_below_min_confidence" and ref.terminal_cause == estimate.value
+    )
+    if estimate.reason != hold or not (draft or agreement):
+        raise ValueError(f"{ref.clip_id}: sequence estimate conflicts with the review")
+
+
 def _compare_point_outcomes(
     detail: dict[str, Any], report: dict[str, Any], reference: References,
+    sequence_causes: dict[str, EstimatedInput],
 ) -> dict[str, Any]:
     rows = {row["clip_id"]: row for row in report["point_outcomes"]}
     points = {row["media"]["clipId"]: row for row in detail["points"]}
@@ -260,6 +282,7 @@ def _compare_point_outcomes(
 
     winner_sources: Counter[str] = Counter()
     cause_sources: Counter[str] = Counter()
+    estimated_causes: Counter[str] = Counter()
     cause_holds: Counter[str] = Counter()
     causes: Counter[str] = Counter()
     losses: Counter[tuple[str, str]] = Counter()
@@ -274,27 +297,37 @@ def _compare_point_outcomes(
             raise ValueError(f"{clip}: winner or score disagrees with evaluation")
         winner_sources[row["winner_source"]] += 1
         cause_hold = _reference_cause_hold(ref, reference)
+        expected_cause = ref.terminal_cause if cause_hold is None else None
+        source = "outcome_gt" if expected_cause is not None else None
+        estimate = sequence_causes.get(clip)
+        if estimate is not None:
+            _check_sequence_cause(ref, cause_hold, estimate)
+            expected_cause, source, cause_hold = estimate.value, MATCH_SEQUENCE_SOURCE, None
         if (
-            cause != (None if cause_hold is not None else ref.terminal_cause)
+            cause != expected_cause
             or row["terminal_cause_hold"] != cause_hold
             or (row["label_source_kind"], row["confidence"]) != (ref.provenance, ref.confidence)
             or row["gt_version"] != 2 or row["gt_sha256"] != reference.audit["terminal_gt_sha256"]
-            or row["terminal_cause_source"] != ("outcome_gt" if cause is not None else None)
+            or row["terminal_cause_source"] != source
         ):
             raise ValueError(f"{clip}: terminal cause or hold disagrees with evaluation")
-        if cause is not None:
+        if estimate is not None:
+            estimated_causes[estimate.rule] += 1
+            cause_evidence = {"source": source, "gtVersion": None, "reviewKind": None, "confidence": None}
+        elif cause is not None:
             causes[cause] += 1
             cause_sources[f"v{row['gt_version']}/{ref.provenance}/{ref.confidence}"] += 1
             losses[cause, other_side(winner)] += 1
+            cause_evidence = {
+                "source": source, "gtVersion": row["gt_version"],
+                "reviewKind": row["label_source_kind"], "confidence": row["confidence"],
+            }
         else:
             cause_holds[row["terminal_cause_hold"]] += 1
+            cause_evidence = None
         point = points[clip]
         expected_winner = {
             "side": winner, "status": "confirmed", "source": row["winner_source"],
-        }
-        cause_evidence = None if cause is None else {
-            "source": row["terminal_cause_source"], "gtVersion": row["gt_version"],
-            "reviewKind": row["label_source_kind"], "confidence": row["confidence"],
         }
         after = row["score_after"]
         score_after = {key: dict(zip(("A", "B"), counts, strict=True)) for key, counts in after.items()} if after else None
@@ -339,6 +372,7 @@ def _compare_point_outcomes(
         "terminal_causes_matching_evaluation": causes.total(),
         "terminal_causes": causes,
         "terminal_cause_sources": cause_sources,
+        "terminal_cause_estimates": estimated_causes,
         "terminal_cause_holds": cause_holds,
         "losses_counted_points": losses.total(),
         "confirmed_losses_by_cause": by_cause,
@@ -380,8 +414,10 @@ def _compare_miss_numerators(
             continue
         target = SHOT_MISS_RESULTS[metric_id]
         hitter_field = "side" if snapshot["subject_type"] == "team" else "playerId"
+        sources = snapshot["source_ids"]
+        denominator = sources.get("denominator_ball_event_ids", ())
         numerator = set()
-        for event_id in snapshot["source_ids"].get("denominator_ball_event_ids", ()):
+        for event_id in denominator:
             shot = by_id.get(event_id)
             if (
                 shot is None or shot.get("strictCandidate") is False
@@ -390,13 +426,15 @@ def _compare_miss_numerators(
                 raise ValueError(f"Miss rate subject or shot row differs for s-{event_id}")
             outcome = shot["outcome"]
             result = outcome["result"]
-            if result not in ("legal", *SHOT_ERRORS) or outcome["holdReason"] is not None:
+            if result not in ("legal", *SHOT_FAILURES) or outcome["holdReason"] is not None:
                 raise ValueError(f"Miss rate adopted an unavailable result for s-{event_id}")
-            if (result in SHOT_ERRORS if target is None else result == target):
+            if (result in SHOT_FAILURES if target is None else result == target):
                 numerator.add(event_id)
             adopted.add(event_id)
-        if numerator != set(snapshot["source_ids"].get("numerator_ball_event_ids", ())):
+        if numerator != set(sources.get("numerator_ball_event_ids", ())):
             raise ValueError(f"Shot page decisions differ from miss numerator for snapshot {snapshot['id']}")
+        if (len(numerator), len(set(denominator))) != (snapshot["numerator"], snapshot["denominator"]):
+            raise ValueError(f"Shot page decisions differ from miss counts for snapshot {snapshot['id']}")
     return {
         "adopted_outcomes_by_source": Counter(by_id[event_id]["outcome"]["source"] for event_id in adopted),
         "adopted_outcomes_by_kind": Counter(by_id[event_id]["outcome"]["kind"] for event_id in adopted),
@@ -423,7 +461,7 @@ def _compare_practical_miss_rates(
         ]
         target = SHOT_MISS_RESULTS[metric_id]
         hits = sum(
-            shot["practicalOutcome"]["result"] in SHOT_ERRORS if target is None
+            shot["practicalOutcome"]["result"] in SHOT_FAILURES if target is None
             else shot["practicalOutcome"]["result"] == target for shot in adopted
         )
         practical = filters["confirmation_evidence"]["practical_estimate"]
@@ -431,9 +469,31 @@ def _compare_practical_miss_rates(
             raise ValueError(f"Shot page decisions differ from practical miss counts for snapshot {snapshot['id']}")
 
 
-def _shot_page_expectations(
+def _sequence_cause_estimates(data: StatisticsInput, report: Row) -> dict[str, EstimatedInput]:
+    """Check the saved substitutions against the bound points rebuilt from the pinned inputs."""
+    if not data.best_estimate or report["mode"] != REVIEWED_SEQUENCE:
+        return {}
+    results = {row["point_id"]: row for row in report["point_results"]}
+    if len(results) != len(report["point_results"]) or results.keys() != data.local_points.keys():
+        raise ValueError("Stored points differ from the statistics receipt")
+    estimates: dict[str, EstimatedInput] = {}
+    for point in data.local_points.values():
+        expected = point.play_inputs.get("terminal_cause", ())
+        saved = [
+            item for item in results[point.id].get("estimated_inputs", ())
+            if item["field"] == "terminal_cause"
+        ]
+        if saved != estimate_records(expected):
+            raise ValueError(f"Terminal cause evidence differs for point {point.id}")
+        if expected:
+            [estimate] = expected
+            estimates[point.clip["clip_id"]] = estimate
+    return estimates
+
+
+def _match_expectations(
     connection: Connection, report: Row, estimation_mode: EstimationMode,
-) -> tuple[str, dict[str, Row]]:
+) -> tuple[str, dict[str, Row], dict[str, EstimatedInput]]:
     match_id, owner = report["match_context_id"], report["owner_team_id"]
     saved = read_generation(connection, {"id": match_id, "owner_team_id": owner}, estimation_mode)
     policy = saved.policy
@@ -487,7 +547,8 @@ def _shot_page_expectations(
                 {"result": result.result, "sources": list(result.sources)} if result else None
             ),
         }
-    return contact_zone_version(geometry_bin_version(tables["shot_geometry_features"])), expected
+    zone_version = contact_zone_version(geometry_bin_version(tables["shot_geometry_features"]))
+    return zone_version, expected, _sequence_cause_estimates(strict, report)
 
 
 def _compare_shot_analysis(
@@ -829,7 +890,7 @@ def main() -> None:
             raise ValueError("The requested statistics reading is unavailable")
         position_point_end_slots = _compare_position_point_ends(detail)
         with app.state.engine.connect() as connection:
-            zone_version, expected_shots = _shot_page_expectations(connection, report, estimation_mode)
+            zone_version, expected_shots, sequence_causes = _match_expectations(connection, report, estimation_mode)
             stored_attempts = _stored_serve_attempts(
                 connection, owner_team_id=report["owner_team_id"], match_id=report["match_context_id"],
             )
@@ -891,7 +952,10 @@ def main() -> None:
     ):
         raise ValueError("A comparison metric is missing an unconditioned side")
     shots = [shot for point in detail["points"] for shot in point["shots"]]
-    outcomes = _compare_outcomes(detail, report, args.match_directory.resolve()) if report["mode"] == REVIEWED_SEQUENCE else {}
+    outcomes = (
+        _compare_outcomes(detail, report, args.match_directory.resolve(), sequence_causes)
+        if report["mode"] == REVIEWED_SEQUENCE else {}
+    )
     print(
         json.dumps(
             {
