@@ -45,7 +45,7 @@ SHA検査・既存ファイルの扱い・再現手順は[重み取得CLI](../..
 
 | module末尾（`src.tasks.ball_detection.scripts.`） | 選択と用途 |
 |---|---|
-| `generate_dataset` | TrackNet・Meiji の生成、Web への公開 |
+| `generate_dataset` | TrackNet・Meiji・外部ラケットスポーツ4件の生成、Web への公開 |
 | `prepare_data` | 長系列の共通packと評価窓を準備 |
 | `train` | `--stage convnext_heatmap\|temporal`。temporalはarchitectureとphaseも明示 |
 | `evaluate` | `--mode heatmap\|manifest\|temporal`。保存checkpointで採点。manifestはConvNeXtの複数checkpoint比較 |
@@ -101,7 +101,7 @@ ball_detection固有のsourceと互換契約だけを記す。
 
 | id | 実体 | mode | 備考 |
 |---|---|---|---|
-| `web / tracknet / meiji` | `data/ball_detection/{web,tracknet,meiji}` | temporal | 1 camera-clip = 1 scene |
+| `web / tracknet / meiji / tta / tthq / ball_yolo / latte_mv` | `data/ball_detection/<出自>` | temporal | 1 camera-clip = 1 scene |
 | `pose-approved/<name>` | `--play-poses`で指定したpose dataset の参照先 dataset | temporal | pose承認済みclipだけ。起動方法は[利用ガイド](visualization/README.md#プレイ区間の候補) |
 
 scene IDは `"<dataset>::<scene>"` で、HTTP層はこれをcatalogの列挙結果として

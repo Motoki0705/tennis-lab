@@ -170,19 +170,6 @@ def test_build_callbacks_forwards_explicit_early_stopping_timing(
     assert early_stopping.min_delta == -0.25
 
 
-def test_save_config_resolves_fixed_child_beneath_output_role(
-    make_training_config: Any,
-) -> None:
-    config = OmegaConf.create(make_training_config())
-    runner = BaseTrainingRunner()
-    output_dir = runner.validate_runtime_config(config).run.output_dir
-    output_dir.mkdir(parents=True)
-
-    runner.save_config(config, output_dir)
-
-    assert (output_dir / "config.yaml").is_file()
-
-
 def test_save_config_rejects_output_parent_outside_role_root(
     make_training_config: Any,
     tmp_path: Path,

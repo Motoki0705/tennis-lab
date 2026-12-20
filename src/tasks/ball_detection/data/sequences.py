@@ -75,6 +75,7 @@ class SequenceDataset(BallDetectionDataset):
                         entry="convnext",
                         policy=inputs.selection.teacher,
                         endpoints=selected.endpoints,
+                        pseudo_labels=selected.pseudo_labels,
                     ),
                 )
                 for s in clip

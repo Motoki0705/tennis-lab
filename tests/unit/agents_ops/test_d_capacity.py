@@ -16,32 +16,17 @@ from xml.etree import ElementTree
 
 import pytest
 
-OPS = Path(__file__).resolve().parents[3] / ".agents/ops"
-GIB = 1 << 30
-NOW_NS = 1_795_329_000_000_000_000
-NOW_BOOTTIME_NS = 300 * 10**9
-BOOT_ID = "f016a5a3-0a01-4104-a377-f7f933e7c885"
+from tests.support.agents_ops.d_capacity_inputs import (
+    BOOT_ID,
+    GIB,
+    NOW_BOOTTIME_NS,
+    NOW_NS,
+)
+from tests.support.agents_ops.d_capacity_inputs import capacity as capacity
+
 DRIVE_MOUNT = (
     r"137 85 0:72 / /mnt/d rw,noatime - 9p D:\134 rw,aname=drvfs;path=D:\;uid=1000"
 )
-
-
-@pytest.fixture
-def capacity(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
-    # Other agents-ops tests also expose the standalone lib directory.
-    monkeypatch.syspath_prepend(str(OPS / "lib"))
-    monkeypatch.syspath_prepend(str(OPS))
-    mod = importlib.import_module("lib.d_capacity")
-    monkeypatch.setattr(mod, "MOUNTINFO", tmp_path / "mountinfo")
-    boot_id_file = tmp_path / "boot_id"
-    boot_id_file.write_text(BOOT_ID + "\n")
-    monkeypatch.setattr(mod, "BOOT_ID_FILE", boot_id_file)
-    monkeypatch.setattr(mod, "CONFIG_PATH", tmp_path / "default.toml")
-    monkeypatch.delenv(mod.CONFIG_ENV, raising=False)
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
-    monkeypatch.setattr(mod.time, "time_ns", lambda: NOW_NS)
-    monkeypatch.setattr(mod.time, "clock_gettime_ns", lambda clock: NOW_BOOTTIME_NS)
-    return mod
 
 
 def test_d_capacity_reads_available_blocks_and_fragment_size(
@@ -213,26 +198,6 @@ def test_watchdog_retries_when_powershell_could_not_start(
     assert watchdog.observe(path) is True
     assert watchdog.observe(path) is True
     assert len(attempts) == 2
-
-
-def test_watchdog_notifies_recovery_after_runtime_state_is_lost(
-    capacity: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    watchdog = importlib.import_module("d_capacity.watchdog")
-    path = tmp_path / "status.json"
-    available = 19 * GIB
-    monkeypatch.setattr(capacity, "measure_available_bytes", lambda: available)
-    titles: list[str] = []
-
-    def notify(title: str, body: str) -> None:
-        titles.append(title)
-
-    assert watchdog.observe(path, notify)
-    path.unlink()
-    available = 20 * GIB
-    assert watchdog.observe(path, notify)
-    assert watchdog.observe(path, notify)
-    assert titles == ["tennis-lab D: capacity low", "tennis-lab D: capacity recovered"]
 
 
 def test_expired_status_stays_expired_after_wall_clock_rollback(

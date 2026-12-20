@@ -317,7 +317,7 @@ def test_standard_body_declarations_with_person_precision_cache_and_publication(
     )
     from src.tennis_scene.pipeline.recipes.assets import enabled_model_assets
     from src.tennis_scene.pipeline.recipes.standard import standard_definition
-    from tests.unit.tennis_scene.pipeline.test_auto_pipeline import (
+    from tests.support.tennis_scene.pipeline.auto_pipeline import (
         materialize_assets,
         runtime,
     )

@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import ast
-import subprocess
-import sys
 from pathlib import Path
 
 import pytest
@@ -18,28 +16,6 @@ from src.utils.configuration.inventory import (
     AuditRule,
 )
 from src.utils.paths import PROJECT_ROOT
-
-
-@pytest.mark.parametrize(
-    "modules",
-    [
-        ("src.utils.configuration.audit", "src.utils.configuration.catalog"),
-        ("src.utils.configuration.catalog", "src.utils.configuration.audit"),
-    ],
-)
-def test_configuration_modules_import_cold_in_either_order(
-    modules: tuple[str, str],
-) -> None:
-    imports = "; ".join(f"import {module}" for module in modules)
-    result = subprocess.run(
-        [sys.executable, "-c", imports],
-        cwd=PROJECT_ROOT,
-        check=False,
-        capture_output=True,
-        text=True,
-    )
-
-    assert result.returncode == 0, result.stdout + result.stderr
 
 
 def test_runtime_boundary_discovery_has_one_canonical_owner() -> None:

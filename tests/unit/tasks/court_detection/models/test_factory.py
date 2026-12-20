@@ -74,7 +74,7 @@ def _bundle() -> CourtTargetBundleSpec:
     )
 
 
-def test_dinov3_dpt_factory_binds_exact_bundle(monkeypatch) -> None:
+def test_dinov3_dpt_factory_binds_exact_bundle(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     bundle = _bundle()
     expected = object.__new__(CourtHierarchicalModel)
     nn.Module.__init__(expected)
@@ -101,6 +101,7 @@ def test_dinov3_dpt_factory_binds_exact_bundle(monkeypatch) -> None:
         config = compose(
             config_name="train",
             overrides=[
+                f"paths.project_root={tmp_path}",
                 "data/processing=all",
             ],
         )

@@ -133,21 +133,3 @@ def test_loader_rejects_missing_checkpoint(tmp_path: Path) -> None:
             resolver=_resolver(tmp_path),
             device="cpu",
         )
-
-
-# ------------------------------------------------------- real curated checkpoint
-
-_DATA_CANDIDATES = (
-    PROJECT_ROOT / "data" / "plcs",
-    Path("/home/kamimura/projects/tennis-lab/data/plcs"),
-)
-_DATASET_ROOT = next((path for path in _DATA_CANDIDATES if path.is_dir()), None)
-_REPO_ROOT = None if _DATASET_ROOT is None else _DATASET_ROOT.parents[1]
-_CURATED = (
-    None
-    if _REPO_ROOT is None
-    else _REPO_ROOT
-    / "ckpt"
-    / "plcs"
-    / "plcs-axial-reference-corners-v3-4-t128-seed42-epoch47.ckpt"
-)

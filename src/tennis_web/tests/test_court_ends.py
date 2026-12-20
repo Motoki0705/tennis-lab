@@ -22,8 +22,6 @@ from src.tennis_web.backend.shots import ShotProjection, _landing_position
 from src.tennis_web.tests.api_support import SECRET
 from src.utils.tennis_scoring import Side
 
-pytestmark = pytest.mark.unit
-
 
 def _ends(status: str) -> Row:
     return {
@@ -122,6 +120,7 @@ def _c16_fixture(tmp_path: Path, *, opening: str) -> tuple[Path, Tables]:
     }
 
 
+@pytest.mark.unit
 @pytest.mark.parametrize(
     ("opening", "expected_end", "expected_side"),
     [("unknown", 1, "A"), ("first_server_a", -1, "B")],
@@ -142,6 +141,7 @@ def test_pinned_c16_resolves_only_matching_unambiguous_stored_points(
     assert 3 not in evidence.by_point
 
 
+@pytest.mark.unit
 def test_unmatched_serve_cannot_fill_the_opening_end(tmp_path: Path) -> None:
     _, tables = _c16_fixture(tmp_path, opening="unknown")
     projection = ShotProjection(tables, load_c16_documents(tmp_path))
@@ -157,6 +157,17 @@ def test_unmatched_serve_cannot_fill_the_opening_end(tmp_path: Path) -> None:
     )
 
 
+@pytest.mark.unit
+def test_load_c16_documents_rejects_changed_bytes(tmp_path: Path) -> None:
+    path, _ = _c16_fixture(tmp_path, opening="unknown")
+    assert path.stem in load_c16_documents(tmp_path)
+    # The JSON still parses and has the same values, but its pin is stale.
+    path.write_bytes(path.read_bytes() + b"\n")
+    with pytest.raises(ValueError, match="SHA-256 mismatch"):
+        load_c16_documents(tmp_path)
+
+
+@pytest.mark.integration
 def test_app_startup_rejects_a_registered_c16_digest_mismatch(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -171,6 +182,7 @@ def test_app_startup_rejects_a_registered_c16_digest_mismatch(
         pytest.fail("The invalid C16 registration must fail during startup")
 
 
+@pytest.mark.unit
 def test_sequence_end_requires_agreement_between_persisted_facts() -> None:
     projection = ShotProjection(
         {
@@ -203,6 +215,7 @@ def test_sequence_end_requires_agreement_between_persisted_facts() -> None:
     )
 
 
+@pytest.mark.unit
 def test_opponent_reply_does_not_label_the_disputed_geometry_position() -> None:
     view = ShotFacts(event={"id": 1}, attribution=Attribution(), role="return", immediate="legal",
                      immediate_route=ConfirmationRoute.ESTIMATED_REPLY)
@@ -213,6 +226,7 @@ def test_opponent_reply_does_not_label_the_disputed_geometry_position() -> None:
     assert geometry["landing_result"] == "out_long"
 
 
+@pytest.mark.unit
 def test_measured_landing_with_no_adjudication_stays_unknown() -> None:
     contact = Contact(
         views=(),
@@ -231,6 +245,7 @@ def test_measured_landing_with_no_adjudication_stays_unknown() -> None:
     assert (landing.x, landing.y, landing.call) == (-1.0, -5.0, "unknown")
 
 
+@pytest.mark.unit
 @pytest.mark.parametrize(
     ("teams", "expected"),
     [((None,), None), (("A", "B"), None), (("A",), "A")],

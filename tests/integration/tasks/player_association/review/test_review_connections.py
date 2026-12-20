@@ -1,0 +1,236 @@
+from __future__ import annotations
+
+import json
+from concurrent.futures import ThreadPoolExecutor
+from typing import Any, cast
+
+import cv2
+import numpy as np
+import pytest
+
+from src.tasks.player_association.review.service import AssociationReviewService
+from src.utils.checksum import dual_sha256
+from tests.unit.tasks.player_association.review.conftest import (
+    review_inputs as review_inputs,
+)
+from tests.unit.tasks.player_association.review.conftest import service as service
+
+
+def test_same_raw_id_changes_anonymous_person_and_preserves_gaps(
+    service: AssociationReviewService,
+) -> None:
+    detail = service.detail("match_001/clip_000")
+    track = next(
+        t for t in detail["timelines"] if t["camera"] == "cam0" and t["track_id"] == 7
+    )
+    assert [
+        (s["start"], s["end"], s["label_state"], s["person_id"]) for s in track["spans"]
+    ] == [
+        (0, 1, "player", "A"),
+        (1, 2, "ambiguous", None),
+        (3, 4, "player", "B"),
+        (4, 5, "unmatched", None),
+    ]
+    assert track["label_transitions"] == [3]
+    assert not any(
+        o["camera"] == "cam0"
+        for o in service.frame("match_001/clip_000", 2)["observations"]
+    )
+
+
+def test_coverage_uses_label_boxes_and_reports_unmatched_separately(
+    service: AssociationReviewService,
+) -> None:
+    camera = service.detail("match_001/clip_000")["coverage"][0]
+    assert camera["label_boxes"] == camera["matched_boxes"] == 4
+    assert camera["raw_observed_boxes"] == 5
+    assert camera["unmatched_raw_boxes"] == camera["ambiguous_matches"] == 1
+    assert camera["label_coverage"] == 1
+    assert "未検出" in service.catalog()["label_scope"]
+
+
+def test_boundary_footpoint_is_invalid_and_not_origin(
+    service: AssociationReviewService,
+) -> None:
+    frame = service.frame("match_001/clip_000", 0)
+    excluded = next(o for o in frame["observations"] if o["track_id"] == 11)
+    assert excluded["label_state"] == "non_player"
+    assert excluded["footpoint"] is None
+    assert "境界" in excluded["footpoint_reason"]
+    player = next(o for o in frame["observations"] if o["track_id"] == 7)
+    assert player["footpoint"] is not None
+
+
+def test_missing_side_does_not_imply_missing_tracks(
+    review_inputs: dict[str, Any],
+) -> None:
+    service = AssociationReviewService(
+        review_inputs["dataset"], review_inputs["artifacts"]
+    )
+    frame = service.frame(review_inputs["clip_id"], 0)
+    assert len(frame["observations"]) == 3
+    assert all(o["footpoint"] is None for o in frame["observations"])
+    assert "未指定" in service.detail(review_inputs["clip_id"])["geometry_reason"]
+
+
+def test_missing_raw_store_is_label_only_with_unknown_coverage(
+    review_inputs: dict[str, Any],
+) -> None:
+    (review_inputs["store"] / "scene.json").unlink()
+    service = AssociationReviewService(
+        review_inputs["dataset"], review_inputs["artifacts"]
+    )
+    assert (
+        service.detail(review_inputs["clip_id"])["coverage"][0]["label_coverage"]
+        is None
+    )
+    assert all(
+        o["track_id"] is None
+        for o in service.frame(review_inputs["clip_id"], 0)["observations"]
+    )
+
+
+def test_no_store_or_annotation_mutation(
+    service: AssociationReviewService, review_inputs: dict[str, Any]
+) -> None:
+    root = review_inputs["dataset"].parent
+    before = {
+        str(p.relative_to(root)): (p.stat().st_mtime_ns, dual_sha256(p))
+        for p in root.rglob("*")
+        if p.is_file()
+    }
+    service.detail(review_inputs["clip_id"])
+    service.frame(review_inputs["clip_id"], 0, report_id=0, camera="cam0", track_id=7)
+    service.image(review_inputs["clip_id"], "cam0", 0, 7)
+    after = {
+        str(p.relative_to(root)): (p.stat().st_mtime_ns, dual_sha256(p))
+        for p in root.rglob("*")
+        if p.is_file()
+    }
+    assert before == after
+    assert not (review_inputs["store"] / ".scene.lock").exists()
+
+
+def test_score_binding_mismatch_does_not_reuse_same_ids(
+    review_inputs: dict[str, Any],
+) -> None:
+    path = review_inputs["report"]
+    value = json.loads(path.read_text())
+    value["observe"] = str(review_inputs["artifacts"] / "different-observation")
+    path.write_text(json.dumps(value))
+    service = AssociationReviewService(
+        review_inputs["dataset"], review_inputs["artifacts"], score_reports=(path,)
+    )
+    result = service.frame(review_inputs["clip_id"], 0, report_id=0)["scores"]
+    assert not result["available"]
+    assert "異なる" in result["reason"]
+
+
+def test_corrupt_pair_index_stops(review_inputs: dict[str, Any]) -> None:
+    path = review_inputs["report"]
+    value = json.loads(path.read_text())
+    value["clips"][review_inputs["clip_id"]]["diagnostics"]["pairs"][0]["a"] = 9
+    path.write_text(json.dumps(value))
+    service = AssociationReviewService(
+        review_inputs["dataset"], review_inputs["artifacts"], score_reports=(path,)
+    )
+    with pytest.raises(ValueError, match="unknown candidate"):
+        service.frame(review_inputs["clip_id"], 0, report_id=0)
+
+
+def test_array_corruption_stops_instead_of_label_fallback(
+    service: AssociationReviewService, review_inputs: dict[str, Any]
+) -> None:
+    descriptor = review_inputs["track_paths"][0]
+    data = json.loads(descriptor.read_text())
+    array = descriptor.parent / data["payload"]["boxes_xyxy"]["array"]
+    with array.open("ab") as handle:
+        handle.write(b"corruption")
+    with pytest.raises(ValueError, match="checksum mismatch"):
+        service.detail(review_inputs["clip_id"])
+
+
+def test_unsupported_track_version_stops(
+    service: AssociationReviewService, review_inputs: dict[str, Any]
+) -> None:
+    path = review_inputs["store"] / "scene.json"
+    value = json.loads(path.read_text())
+    value["artifacts"]["person_tracking/cam0"]["version"] = 99
+    path.write_text(json.dumps(value))
+    with pytest.raises(ValueError, match="Unsupported review component"):
+        service.detail(review_inputs["clip_id"])
+
+
+def test_raw_rgb_frame_and_crop_share_requested_time(
+    service: AssociationReviewService,
+) -> None:
+    def decode(data: bytes) -> np.ndarray:
+        return cast(
+            np.ndarray, cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
+        )
+
+    first = decode(service.image("match_001/clip_000", "cam0", 0))
+    later = decode(service.image("match_001/clip_000", "cam0", 3))
+    crop = decode(service.image("match_001/clip_000", "cam0", 3, 7))
+    assert first.shape == later.shape == (96, 160, 3)
+    assert crop.shape == (30, 20, 3)
+    assert abs(float(crop[:, :, 0].mean()) - float(later[:, :, 0].mean())) < 3
+    assert float(later[:, :, 0].mean()) - float(first[:, :, 0].mean()) > 70
+    with pytest.raises(ValueError, match="no observed box"):
+        service.image("match_001/clip_000", "cam0", 2, 7)
+
+
+def test_saved_score_observation_count_mismatch_stops(
+    review_inputs: dict[str, Any],
+) -> None:
+    path = review_inputs["report"]
+    value = json.loads(path.read_text())
+    value["clips"][review_inputs["clip_id"]]["diagnostics"]["segments"][1][
+        "observed_frames"
+    ] = 99
+    path.write_text(json.dumps(value))
+    service = AssociationReviewService(
+        review_inputs["dataset"], review_inputs["artifacts"], score_reports=(path,)
+    )
+    with pytest.raises(ValueError, match="observed-frame count"):
+        service.frame(review_inputs["clip_id"], 0, report_id=0)
+
+
+def test_source_grid_mismatch_stops_before_showing_crops(
+    service: AssociationReviewService, review_inputs: dict[str, Any]
+) -> None:
+    path = review_inputs["store"] / "scene.json"
+    index = json.loads(path.read_text())
+    index["source"]["videos"][0]["num_frames"] = 6
+    path.write_text(json.dumps(index))
+    with pytest.raises(ValueError, match="time grid"):
+        service.detail(review_inputs["clip_id"])
+
+
+def test_array_symlink_escape_is_rejected(
+    service: AssociationReviewService, review_inputs: dict[str, Any]
+) -> None:
+    descriptor = review_inputs["track_paths"][0]
+    data = json.loads(descriptor.read_text())
+    array = descriptor.parent / data["payload"]["boxes_xyxy"]["array"]
+    outside = review_inputs["dataset"].parent / "outside.npy"
+    array.rename(outside)
+    array.symlink_to(outside)
+    with pytest.raises(ValueError, match="escapes"):
+        service.detail(review_inputs["clip_id"])
+
+
+def test_concurrent_source_frame_requests_do_not_mix_time(
+    service: AssociationReviewService,
+) -> None:
+    frames = [3, 0, 4, 1, 2, 4, 0, 3]
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        images = list(
+            pool.map(
+                lambda frame: service.image("match_001/clip_000", "cam0", frame), frames
+            )
+        )
+    for frame, image in zip(frames, images, strict=True):
+        decoded = cv2.imdecode(np.frombuffer(image, np.uint8), cv2.IMREAD_COLOR)
+        assert decoded is not None
+        assert abs(float(decoded[:, :, 0].mean()) - (30 + frame * 30)) < 6

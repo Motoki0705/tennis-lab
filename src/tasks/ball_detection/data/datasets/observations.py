@@ -21,11 +21,17 @@ def excluded_by_review(sample: BallSample) -> bool:
     return bool(sample.presence_unknown or sample.has_blocking_note)
 
 
+def unidentified_balls(sample: BallSample) -> bool:
+    """Ball-YOLO boxes carry no identity: with several boxes the ball in play is unknown."""
+    return sample.dataset == "ball_yolo" and len(sample.balls) > 1
+
+
 def scored(sample: BallSample) -> bool:
     """Observed-only display policy. An uncertain point excludes the whole frame."""
     return (
         sample.annotated
         and not excluded_by_review(sample)
+        and not unidentified_balls(sample)
         and (sample.review_notes is None or sample.is_target)
         and all(
             p.kind == "out_of_frame"

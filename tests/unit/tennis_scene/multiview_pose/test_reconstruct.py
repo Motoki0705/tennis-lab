@@ -17,7 +17,7 @@ from src.tennis_scene.pipeline.components.people.person_features import (
 )
 from src.tennis_scene.pipeline.contracts import ClipSource, SourceVideo
 from src.utils.geometry.triangulation import PointRejection
-from tests.unit.tennis_scene.pipeline.test_auto_pipeline import _camera
+from tests.support.tennis_scene.pipeline.auto_pipeline import _camera
 
 
 def person() -> NDArray[np.float64]:

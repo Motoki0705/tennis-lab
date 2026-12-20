@@ -1,0 +1,79 @@
+{
+  "record": {
+    "data": {
+      "action_id": "1515e736da024a91b690611311343097",
+      "auxiliary": {
+        "effective_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "elapsed_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "selected_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "usage": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "wait_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        }
+      },
+      "changes": {
+        "code": "unconfirmed",
+        "conditions": "unconfirmed",
+        "instruction": "unconfirmed",
+        "requirements": "unconfirmed",
+        "verified_scope": "unconfirmed"
+      },
+      "evidence": [
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=parent.delegate; artifact=command response; content_sha256=d5c312e1d2b8edd628b3fe51923d7d6c11fde1646b20a0b73db853d2eb266e6c; private evidence"
+        }
+      ],
+      "final_report": {
+        "reason": "not a final-report observation",
+        "status": "unavailable"
+      },
+      "observer": "machine",
+      "previous_result_id": null,
+      "repeat": null,
+      "status": "rejected",
+      "summary": "parent.delegate: rejected; {\n  \"child\": 4854,\n  \"exit_code\": 2,\n  \"launch_state\": \"rejected_before_start\"\n}",
+      "verifies": []
+    },
+    "id": "29d0c3d97cee426ab7a6cd5cb010f265",
+    "kind": "result",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "38d184b74efc4ceeac76462cc5b6ae4b",
+      "delegation": null,
+      "issue": 4854,
+      "parent": 4327,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-20T07:44:25.426712+00:00"
+      },
+      "recorded_at": "2026-12-20T07:44:25.426733+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

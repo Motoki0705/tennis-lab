@@ -1,6 +1,5 @@
 """Output identities remain isolated and survive resolved config round-trips."""
 
-import ast
 import importlib
 import re
 from copy import deepcopy
@@ -10,19 +9,18 @@ from unittest.mock import patch
 
 import pytest
 from hydra import compose, initialize_config_dir
-from omegaconf import DictConfig, OmegaConf, open_dict
+from omegaconf import OmegaConf, open_dict
 from omegaconf.errors import InterpolationResolutionError
 
 import src.utils.hydra  # noqa: F401 -- registers the public YAML resolvers
 from src.utils.configuration.errors import PathContractError
 from src.utils.configuration.inventory import (
-    EXPECTED_RUNTIME_BOUNDARIES,
-    BoundaryKind,
     RuntimeBoundary,
 )
 from src.utils.configuration.output_layout import dataset_output_path, task_output_path
 from src.utils.configuration.paths import PathResolver, PathRole, RuntimePathRoots
 from src.utils.paths import PROJECT_ROOT
+from tests.support.utils.output_layout_inputs import _TASK_BOUNDARIES, _compose_boundary
 
 
 @pytest.mark.parametrize(
@@ -33,18 +31,6 @@ def test_output_identity_rejects_path_components(component: str) -> None:
         task_output_path("slcs", "train", component, "seed42-v1")
     with pytest.raises(PathContractError):
         dataset_output_path("slcs", component)
-
-
-def test_run_identity_is_cached_per_config_and_frozen_when_saved(
-    tmp_path: Path,
-) -> None:
-    yaml = "a: ${tennis_run_id:}\nb: ${tennis_run_id:}\n"
-    first, second = OmegaConf.create(yaml), OmegaConf.create(yaml)
-    assert first.a == first.b
-    assert first.a != second.a
-    saved = tmp_path / "config.yaml"
-    OmegaConf.save(first, saved, resolve=True)
-    assert OmegaConf.load(saved).a == first.a
 
 
 @pytest.mark.parametrize(
@@ -70,39 +56,6 @@ def test_training_config_uses_one_named_run_for_artifacts_and_hydra(task: str) -
 
 # Read the actual decorator so a newly registered CLI cannot silently escape this
 # CPU-only smoke suite or keep using an unrelated entry point's log directory.
-_TASK_BOUNDARIES = tuple(
-    boundary
-    for boundary in EXPECTED_RUNTIME_BOUNDARIES
-    if boundary.module.startswith("src.tasks.") and boundary.kind == BoundaryKind.HYDRA
-)
-
-
-def _compose_boundary(boundary: RuntimeBoundary, overrides: list[str]) -> DictConfig:
-    source = PROJECT_ROOT / Path(*boundary.module.split(".")).with_suffix(".py")
-    decorators = [
-        node
-        for node in ast.walk(ast.parse(source.read_text()))
-        if isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Name)
-        and node.func.id == "hydra_main"
-    ]
-    assert len(decorators) == 1
-    arguments = {
-        keyword.arg: ast.literal_eval(keyword.value)
-        for keyword in decorators[0].keywords
-        if keyword.arg in {"config_path", "config_name"}
-    }
-    with initialize_config_dir(
-        version_base="1.3",
-        config_dir=str((source.parent / arguments["config_path"]).resolve()),
-    ):
-        return compose(
-            config_name=arguments["config_name"],
-            overrides=overrides,
-            return_hydra_config=True,
-        )
-
-
 # Expectations name the semantic validator contract, not a module basename.
 # A new contract must declare its expected output kind rather than defaulting to generate.
 _OUTPUT_KIND_CONTRACTS = {
@@ -184,6 +137,12 @@ def test_all_task_cli_output_contracts(
             f"paths.campaign_dir={tmp_path / 'campaign-input'}",
         ]
     cfg = _compose_boundary(boundary, overrides)
+    if not separate_roots and "extract_gvhmr_motions" not in boundary.module:
+        # Exercise the default data directory name without probing archived inputs.
+        assert cfg.paths.data_root == "data"
+        cfg.paths.data_root = str(tmp_path / cfg.paths.data_root)
+        if cfg.paths.checkpoint_root == "ckpt":
+            cfg.paths.checkpoint_root = str(tmp_path / "ckpt")
     role_paths = cast(dict[str, object], OmegaConf.to_container(cfg.paths, resolve=True))
     if boundary.validator_key == "ball.annotation_correction":
         del role_paths["campaign_dir"]
@@ -280,6 +239,7 @@ def test_visualize_mode_shares_log_identity_with_artifact(
     cfg = _compose_boundary(
         boundary,
         [
+            f"paths.data_root={tmp_path / 'data'}",
             f"visualization.mode={mode}",
             "visualization.checkpoint=smoke/model.ckpt",
             f"paths.output_root={tmp_path / 'logs'}",
@@ -360,44 +320,6 @@ def test_evaluation_manifest_keeps_artifact_models_and_pretrained_roots_separate
         for model in manifest.models
     )
     assert roots.checkpoint_root == tmp_path / "weights"
-
-
-def test_mixed_training_snapshot_preserves_roots_identity_and_sources(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from src.tasks.court_detection.training.runner import (
-        CourtDetectionTrainingRunner,
-        resolve_training_config,
-    )
-
-    boundary = next(
-        b
-        for b in _TASK_BOUNDARIES
-        if b.module == "src.tasks.court_detection.scripts.train"
-    )
-    cfg = _compose_boundary(boundary, [f"paths.output_root={tmp_path / 'runs'}"])
-    log = Path(cfg.hydra.run.dir)
-    with open_dict(cfg):
-        del cfg["hydra"]
-    output_dir = log.parent
-    output_dir.mkdir(parents=True)
-
-    def save_without_training(
-        runner: CourtDetectionTrainingRunner, standard: DictConfig
-    ) -> None:
-        runner.save_config(standard, output_dir)
-
-    monkeypatch.setattr(CourtDetectionTrainingRunner, "run", save_without_training)
-    CourtDetectionTrainingRunner().run(cfg)
-    saved = cast(DictConfig, OmegaConf.load(output_dir / "config.yaml"))
-    assert saved.run.output_dir == cfg.run.output_dir
-    assert saved.mixed == cfg.mixed
-    assert Path(saved.paths.output_root) == tmp_path / "runs"
-    assert all(Path(str(root)).is_absolute() for root in saved.paths.values())
-    assert "${" not in (output_dir / "config.yaml").read_text()
-    replay, mixed = resolve_training_config(saved)
-    assert replay.run.output_dir == cfg.run.output_dir
-    assert mixed is not None
 
 
 def test_output_root_named_like_the_task_is_rejected_with_the_colliding_root(

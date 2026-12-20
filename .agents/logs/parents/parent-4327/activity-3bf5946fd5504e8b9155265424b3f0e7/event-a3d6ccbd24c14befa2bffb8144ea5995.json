@@ -1,0 +1,70 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "41d0b74c5031adecb95bc53f1ecb50445c299f0bbe9d6422d7bad50c0e614ac9",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/4854"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "02f55070b8374fbba30744635412f09f",
+          "instruction": "Execute parent.delegate",
+          "operation": "start_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/4854"
+        }
+      ],
+      "reason": "2026-12-20 に人間が案1（4モデル × val の約25%）を選んだ。部分集合の定義・CPU 確認・GPU 実行・集計・記録は同じ成果に必要なので1人に任せる。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "0a6c84b20c5e44cdbbc60295d715c6d7",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=92a10612c7ca389eda1d8d6fb597d196ea97747d66aab466a7d29cea0e70df17; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "a3d6ccbd24c14befa2bffb8144ea5995",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "3bf5946fd5504e8b9155265424b3f0e7",
+      "delegation": null,
+      "issue": 4854,
+      "parent": 4327,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-20T07:49:04.484575+00:00"
+      },
+      "recorded_at": "2026-12-20T07:49:04.484592+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

@@ -292,7 +292,10 @@ class DatasetWriter:
         files = tuple(entry for _, entry in sorted(self._files.items()))
         manifest = HashManifest(files=files, digest=content_digest(files))
         self.sidecar(MANIFEST, manifest)
-        BallDataset(self.stage, self.dataset, expected_digest=manifest.digest)
+        staged = BallDataset(self.stage, self.dataset, expected_digest=manifest.digest)
+        if staged.source is not None:
+            # Each external video as a whole: its cut, PTS and video-level facts.
+            staged.check_videos()
         digest: str = manifest.digest
         return digest
 

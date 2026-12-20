@@ -436,7 +436,7 @@ def verify_shards(
 def write_growth_report(
     root: Path,
     audit: dict[str, Any],
-    timing_profile: Path,
+    timing_profile: Path | None,
     *,
     source_root: Path,
     repository: str | None,
@@ -475,6 +475,8 @@ def write_growth_report(
         profile = None
         profile_reason = None
         try:
+            if timing_profile is None:
+                raise ValueError("no --timing-profile supplied for comparison")
             profile, fingerprint = read_timing_profile(timing_profile)
             for directory in root.glob("*/tests"):
                 metadata = json.loads((directory / "environment.json").read_text())
@@ -513,11 +515,7 @@ def main() -> int:
     parser.add_argument("--lane-plan", required=True, type=Path)
     parser.add_argument("--artifact-manifest", required=True, type=Path)
     parser.add_argument("--require-postgres", action="store_true")
-    parser.add_argument(
-        "--timing-profile",
-        type=Path,
-        default=Path(__file__).with_name("cpu-file-times.json"),
-    )
+    parser.add_argument("--timing-profile", type=Path)
     args = parser.parse_args()
     plan_error: str | None
     try:

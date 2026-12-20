@@ -39,10 +39,10 @@ from src.tennis_scene.pipeline.storage.clip_store import (
     ClipStore,
 )
 from src.utils.io import json_value
-from tests.unit.tennis_scene.pipeline.components.test_court_resources import (
+from tests.integration.tennis_scene.pipeline.components.test_court_resources import (
     external_court_pair,
 )
-from tests.unit.tennis_scene.pipeline.test_auto_pipeline import (
+from tests.support.tennis_scene.pipeline.auto_pipeline import (
     materialize_assets,
     runtime,
 )

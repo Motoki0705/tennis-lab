@@ -48,6 +48,18 @@ SCENARIOS = (
 )
 
 
+_FIXTURES = Path(__file__).with_name("fixtures")
+CRASH_TRACES = json.loads((_FIXTURES / "storage-crash-boundaries.json").read_text())
+RECOVERY = json.loads((_FIXTURES / "storage-recovery-boundaries.json").read_text())
+
+
+def exhaustive_boundaries() -> bool:
+    mode = os.environ.get("TL_STORAGE_BOUNDARIES", "sample")
+    if mode not in {"sample", "all"}:
+        raise ValueError("TL_STORAGE_BOUNDARIES must be sample or all")
+    return mode == "all"
+
+
 def prepare(scenario: str, root: Path) -> tuple[Lab, Any, Callable[[], Any]]:
     injected_quiet = None
     injected_copy = None

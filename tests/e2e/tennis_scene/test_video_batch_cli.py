@@ -27,7 +27,7 @@ package = types.ModuleType('tests')
 package.__path__ = [str(Path.cwd() / 'tests')]
 sys.modules['tests'] = package
 from src.tennis_scene.pipeline.orchestration.orchestrator import TennisSceneOrchestrator
-from tests.unit.tennis_scene.pipeline.test_auto_pipeline import setup_pipeline, runtime, project_fixture_player_boxes
+from tests.support.tennis_scene.pipeline.auto_pipeline import setup_pipeline, runtime, project_fixture_player_boxes
 
 monkeypatch = pytest.MonkeyPatch()
 pipeline, _, _ = setup_pipeline(Path(os.environ['VIDEO_BATCH_TEST_ROOT']), monkeypatch)

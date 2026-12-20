@@ -115,11 +115,14 @@ def test_fourth_diagnostic_is_refused_before_cli_start(tmp_path: Path) -> None:
 def test_resume_never_retries_a_quota_stop(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import subprocess
+    head = "a" * 40
 
-    head = subprocess.check_output(
-        ["git", "rev-parse", "HEAD"], cwd=harness.ROOT, text=True
-    ).strip()
+    def read_head(command: list[str], *, cwd: Path, text: bool) -> str:
+        assert command == ["git", "rev-parse", "HEAD"]
+        assert cwd == harness.ROOT and text
+        return head + "\n"
+
+    monkeypatch.setattr(harness.subprocess, "check_output", read_head)
     harness.write(
         tmp_path / "plan.json",
         {

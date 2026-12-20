@@ -14,17 +14,7 @@ from .lanes import SHARED_FILES, load_registry
 from .runner import test_environment
 
 ROOT = Path(__file__).resolve().parents[2]
-LANE_SUITES = (
-    "agents-documentation",
-    "configuration-audit",
-    "geometry-documentation",
-    "github-automation",
-    "github-labels",
-    "precommit-wrapper",
-    "public-documentation",
-)
 ARCHITECTURE_FILE = "tests/e2e/development/test_architecture_boundaries.py"
-CI_LANES_FILE = "tests/e2e/development/test_ci_test_lanes.py"
 SHARED_TEST_PATHS = (
     *sorted(SHARED_FILES),
     "pytest.ini",
@@ -43,6 +33,30 @@ class Rule:
 
 
 LOCAL_RULES = {
+    "documented-preflight": Rule(
+        (
+            "tests/e2e/tennis_scene/test_preflight_cli.py::test_documented_preflight_exits_zero_when_assets_are_ready",
+        ),
+        (
+            "tests/README.md",
+            "src/**",
+            "third_party/**",
+            "scripts/prepare_clean_install.py",
+            ".spin/bootstrap.sh",
+            "docs/installation/**",
+            "tests/e2e/tennis_scene/**",
+            "tests/support/tennis_scene/**",
+            ".gitmodules",
+        ),
+    ),
+    "knowledge-ci": Rule(
+        ("tests/e2e/development/test_knowledge_ci.py",),
+        (
+            ".github/workflows/ci.yml",
+            ".github/workflows/knowledge.yml",
+            ".agents/ops/lib/knowledge_ci.py",
+        ),
+    ),
     "architecture-consumers": Rule(
         (
             f"{ARCHITECTURE_FILE}::test_removed_modules_have_no_forwarding_path_or_owned_reference",
@@ -73,10 +87,10 @@ LOCAL_RULES = {
     ),
     "ci-workflow": Rule(
         (
-            f"{CI_LANES_FILE}::test_ci_is_manual_dispatch_only_and_labeler_ignores_logs",
-            f"{CI_LANES_FILE}::test_actions_parallelize_lint_and_cpu_shards_and_always_aggregate",
+            "tests/e2e/development/test_ci_test_lanes.py",
+            "tests/e2e/development/test_prepush_git.py",
         ),
-        (".github/workflows/**", "scripts/ci_metrics/**"),
+        (".github/workflows/**", ".spin/cmds.py", "scripts/ci_metrics/**"),
     ),
     "runtime-verification": Rule(
         (
@@ -101,23 +115,12 @@ def _match(paths: list[str], patterns: tuple[str, ...]) -> str | None:
 
 def select_tests(root: Path, paths: list[str]) -> tuple[list[str], list[str]]:
     registry, files = load_registry(root)
-    lanes = {suite["id"]: suite for suite in registry["suites"]}
     rules = {
-        name: Rule(tuple(lanes[name]["files"]), tuple(lanes[name]["paths"]))
-        for name in LANE_SUITES
+        suite["id"]: Rule(tuple(suite["files"]), tuple(suite["paths"]))
+        for suite in registry["suites"]
     }
-    # Ordinary PRs defer this suite. Source/dependency changes request the full
-    # sweep locally, and external consumer changes request the reference checks.
-    name = "architecture-boundaries"
-    rules[name] = Rule(
-        tuple(lanes[name]["files"]), ("src/**", "third_party/**", ".gitmodules")
-    )
-    rules["documented-preflight"] = Rule(
-        (
-            "tests/e2e/tennis_scene/test_preflight_cli.py::test_documented_preflight_exits_zero_when_assets_are_ready",
-        ),
-        (*lanes["scene-cli"]["paths"], ".gitmodules"),
-    )
+    if duplicates := rules.keys() & LOCAL_RULES.keys():
+        raise ValueError(f"duplicate pre-push rules: {sorted(duplicates)}")
     rules.update(LOCAL_RULES)
 
     known_files = set(files)

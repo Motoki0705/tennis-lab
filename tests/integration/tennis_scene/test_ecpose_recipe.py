@@ -45,12 +45,12 @@ from src.utils.checksum import dual_sha256
 from src.utils.configuration import PathRole
 from src.utils.io import json_value
 from src.utils.video.types import FramePacket
-from tests.support.tennis_scene.video_dataset import add_clip
-from tests.unit.tennis_scene.pipeline.test_auto_pipeline import (
+from tests.support.tennis_scene.pipeline.auto_pipeline import (
     materialize_assets,
     runtime,
     setup_pipeline,
 )
+from tests.support.tennis_scene.video_dataset import add_clip
 
 OPTIONS = (
     "recipe=ecpose",

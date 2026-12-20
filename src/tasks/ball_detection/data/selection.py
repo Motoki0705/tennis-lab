@@ -8,17 +8,23 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import Field
+from pydantic import (
+    Field,
+    SerializerFunctionWrapHandler,
+    field_validator,
+    model_serializer,
+)
 
 from src.tasks.ball_detection.data.datasets.contracts import (
     ClipMetadata,
     DatasetName,
+    ExternalClip,
     MeijiClip,
     PositiveFloat,
     Split,
 )
 from src.tasks.ball_detection.data.datasets.reader import BallDataset, CameraClip
-from src.tasks.ball_detection.data.teacher import Policy
+from src.tasks.ball_detection.data.teacher import Policy, PseudoLabels
 from src.tasks.base.annotation.contracts import (
     Document,
     PositiveInt,
@@ -34,9 +40,34 @@ class DatasetSpec(Document):
     recording_ids: list[str] | None = None
     clip_ids: list[str] | None = None
     clip_limit: PositiveInt | None = None
+    # Required for LATTE-MV, whose positions are pseudo labels; refused elsewhere.
+    pseudo_labels: PseudoLabels | None = None
+
+    @field_validator("pseudo_labels", mode="before")  # type: ignore[untyped-decorator]
+    @classmethod
+    def _only_positive(cls, value: object) -> object:
+        if value is not None and value != "positive":
+            raise ValueError(
+                f"pseudo_labels must be 'positive', got {value!r}: LATTE-MV has no other "
+                "supervision, so any other use leaves nothing to train or evaluate; "
+                "leave latte_mv out of data.datasets to not use its pseudo labels"
+            )
+        return value
+
+    @model_serializer(mode="wrap")  # type: ignore[untyped-decorator]
+    def _identity(self, handler: SerializerFunctionWrapHandler) -> dict[str, object]:
+        # Recorded selections of the other datasets keep their identity without the key.
+        data: dict[str, object] = handler(self)
+        if self.pseudo_labels is None:
+            data.pop("pseudo_labels", None)
+        return data
 
     def model_post_init(self, __context: Any) -> None:
         relative_path(self.root)
+        if (self.name == "latte_mv") != (self.pseudo_labels is not None):
+            raise ValueError(
+                "latte_mv needs pseudo_labels: positive; other datasets refuse it"
+            )
         if self.recording_kinds is not None and self.name != "meiji":
             raise ValueError("Only Meiji has recording_kinds")
         for values in (self.recording_kinds, self.recording_ids, self.clip_ids):
@@ -119,10 +150,13 @@ class SelectedClip:
     metadata: ClipMetadata
     split: Split
     first_row: int
+    pseudo_labels: PseudoLabels | None
 
     @property
     def endpoints(self) -> bool:
-        return (
+        """Stored coordinates map native endpoints to stored endpoints (Meiji 4cam and
+        the external releases, ``datasets/external.py``)."""
+        return isinstance(self.metadata, ExternalClip) or (
             isinstance(self.metadata, MeijiClip)
             and self.metadata.recording_kind == "4cam"
         )
@@ -170,7 +204,7 @@ class TrainingInputs:
             splits = dataset.splits.by_clip()
             for clip in spec.select(dataset):
                 self.clips[clip.clip_id] = SelectedClip(
-                    clip, splits[clip.clip_id], first
+                    clip, splits[clip.clip_id], first, spec.pseudo_labels
                 )
                 first += clip.frame_count
         self.digests = {key: ds.digest for key, ds in self.datasets.items()}

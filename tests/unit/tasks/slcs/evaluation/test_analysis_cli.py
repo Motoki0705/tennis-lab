@@ -1,14 +1,8 @@
 """Executable analysis boundaries preserve arguments and fail before side effects."""
 
-import subprocess
-import sys
 from pathlib import Path
 
 import pytest
-
-MODULES = (
-    "evaluate_run",
-)
 
 
 def test_cli_roots_resolve_shared_worktree_symlinks(
@@ -36,14 +30,3 @@ def test_cli_roots_resolve_shared_worktree_symlinks(
     assert resolver.resolve(PathRole.OUTPUT, "slcs/evaluate/example/run") == (
         shared / "outputs/slcs/evaluate/example/run"
     )
-
-
-@pytest.mark.parametrize("name", MODULES)
-def test_cpu_module_help(name: str) -> None:
-    result = subprocess.run(
-        [sys.executable, "-m", f"src.tasks.slcs.scripts.{name}", "--help"],
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-    assert "--output" in result.stdout

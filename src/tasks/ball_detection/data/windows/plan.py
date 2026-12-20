@@ -67,6 +67,7 @@ def clip_targets(clip: CameraClip, selected: SelectedClip, policy: Policy) -> Te
             entry="temporal",
             policy=policy,
             endpoints=selected.endpoints,
+            pseudo_labels=selected.pseudo_labels,
         )
         if label.position_valid:
             codes[i] = 1 if label.observed_xy is not None else 4
@@ -82,6 +83,26 @@ def clip_targets(clip: CameraClip, selected: SelectedClip, policy: Policy) -> Te
         uv,
         occlusion,
     )
+
+
+def window_uv(
+    uv: NDArray[np.float32], native_size: tuple[int, int], *, endpoints: bool
+) -> NDArray[np.float32]:
+    """Project validated width-ratio targets onto the native pixel-centre grid.
+
+    The window reader and the augmentation preview share this step, so both see
+    the targets the long-sequence model trains on.
+    """
+    if not np.isfinite(uv).all() or (uv < 0).any():
+        raise ValueError("Ball coordinates must be finite and non-negative")
+    if (uv > 1).any():
+        if endpoints or min(native_size) <= 1:
+            raise ValueError("Ball coordinates outside the native image")
+        # The reader checks the half-open bounds in pixel space. Reconstructing
+        # an upper bound from native_size would round differently from the
+        # scaled float32 denominator in clip_targets and reject valid subpixels.
+        return np.minimum(uv, 1.0)
+    return uv
 
 
 def build_records(

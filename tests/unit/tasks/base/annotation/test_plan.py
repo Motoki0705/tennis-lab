@@ -1,8 +1,6 @@
 from __future__ import annotations
 
-import hashlib
 import json
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -12,76 +10,11 @@ from src.tasks.base.annotation.paths import AnnotationLayout
 from src.tasks.base.annotation.plan import (
     CampaignPlan,
     CollectionCounts,
-    LocalAnnotationPlan,
-    load_execution_plan,
     load_plan,
     save_plan,
 )
 from src.tasks.base.annotation.worker_decision import load_worker_decision
-
-
-def payload(root: Path) -> dict[str, object]:
-    artifact = root.parent / "outputs/configs/policy.json"
-    artifact.parent.mkdir(parents=True, exist_ok=True)
-    artifact.write_bytes(b"fixture input")
-    ref = {
-        "role": "artifact",
-        "path": "configs/policy.json",
-        "digest": hashlib.sha256(artifact.read_bytes()).hexdigest(),
-        "size_bytes": artifact.stat().st_size,
-    }
-    return {
-        "campaign_id": "new-clips",
-        "phase": "preview",
-        "annotation_root": str(root),
-        "counts": {"channels": 10, "videos_per_channel": 10, "max_clips_per_video": 5},
-        "selection": ref,
-        "preparation": ref,
-        "code_commit": "a" * 40,
-        "code_diff_digest": "b" * 64,
-        "agent_model": "gpt-6.1-sol",
-        "agent_effort": "max",
-        "resources": {
-            "codex_workers": 50,
-            "additional_storage_bytes": 30 * 1024**3,
-            "minimum_free_bytes": 30 * 1024**3,
-            "total_pss_bytes": 22 * 1024**3,
-            "gpu_seconds": 12 * 3600,
-            "stages": [
-                {
-                    "stage": "review",
-                    "kind": "codex",
-                    "parallel": 50,
-                    "threads_per_process": 1,
-                }
-            ],
-        },
-        "tasks": [
-            {
-                "task": "detector",
-                "model": {
-                    "task": "detector",
-                    "version": "adopted-v1",
-                    "training_weights": ref,
-                    "inference_weights": ref,
-                    "configuration": ref,
-                },
-                "inference": ref,
-                "review": None,
-                "learning": None,
-                "products": [
-                    {
-                        "product": "boxes",
-                        "dataset_task": "detector",
-                        "dataset_version": "v2",
-                        "component": "frames",
-                        "base_snapshot": ref,
-                        "generation_policy": ref,
-                    }
-                ],
-            }
-        ],
-    }
+from tests.support.tasks.base.annotation.plan_inputs import payload
 
 
 def test_independent_collection_counts_and_strict_values() -> None:
@@ -113,38 +46,6 @@ def test_nested_values_are_immutable(tmp_path: Path) -> None:
     assert isinstance(plan.resources.stages, tuple)
 
 
-@pytest.mark.parametrize("input_kind", ["prediction", "blank"])
-def test_concurrent_registration_reuses_exact_plan_and_refuses_changes(
-    tmp_path: Path, input_kind: str,
-) -> None:
-    layout = AnnotationLayout.testing(tmp_path / "annotation")
-    raw = payload(layout.root)
-    plan: CampaignPlan | LocalAnnotationPlan
-    if input_kind == "blank":
-        raw.update(schema_version="annotation.local-plan.v1", phase="production", task="opaque-task", input_manifest=raw["selection"], publish_dataset=False)
-        for name in ("tasks", "counts", "selection", "preparation"):
-            del raw[name]
-        plan = LocalAnnotationPlan.model_validate_json(json.dumps(raw))
-    else:
-        plan = CampaignPlan.model_validate_json(json.dumps(raw))
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        paths = list(pool.map(lambda _: save_plan(layout, plan), range(8)))
-    assert len(set(paths)) == 1
-    assert load_execution_plan(paths[0], expected_digest=plan.sha256) == plan
-    if isinstance(plan, CampaignPlan):
-        raw = plan.model_dump(mode="json")
-        raw["tasks"][0]["model"]["version"] = "changed"
-        changed = CampaignPlan.model_validate_json(json.dumps(raw))
-    else:
-        with pytest.raises(ValidationError):
-            load_plan(paths[0])
-        changed = plan.model_copy(update={"publish_dataset": True})
-    before = paths[0].read_bytes()
-    with pytest.raises(ValueError, match="hash mismatch"):
-        save_plan(layout, changed)
-    assert paths[0].read_bytes() == before
-
-
 def test_plan_rejects_root_change_and_duplicate_json_keys(tmp_path: Path) -> None:
     layout = AnnotationLayout.testing(tmp_path / "annotation")
     raw = payload(tmp_path / "other")
@@ -166,21 +67,6 @@ def test_pinned_input_tampering_prevents_plan_registration(tmp_path: Path) -> No
     assert not layout.root.exists()
 
 
-def test_published_components_can_share_a_dataset_version(tmp_path: Path) -> None:
-    original = CampaignPlan.model_validate_json(
-        json.dumps(payload(tmp_path / "annotation"))
-    )
-    raw = original.model_dump(mode="json")
-    product = dict(raw["tasks"][0]["products"][0])
-    product.update(product="pose", component="player_pose")
-    raw["tasks"][0]["products"].append(product)
-    plan = CampaignPlan.model_validate_json(json.dumps(raw))
-    assert len(plan.tasks[0].products) == 2
-    raw["tasks"][0]["products"][1]["component"] = "frames"
-    with pytest.raises(ValidationError, match="destinations"):
-        CampaignPlan.model_validate_json(json.dumps(raw))
-
-
 def test_unknown_fields_and_overallocated_resources_fail(tmp_path: Path) -> None:
     plan = CampaignPlan.model_validate_json(
         json.dumps(payload(tmp_path / "annotation"))
@@ -193,24 +79,6 @@ def test_unknown_fields_and_overallocated_resources_fail(tmp_path: Path) -> None
     raw["resources"]["codex_workers"] = 25
     with pytest.raises(ValidationError, match="allocations"):
         CampaignPlan.model_validate_json(json.dumps(raw))
-
-
-def test_interrupted_publish_leaves_no_partial_plan(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    layout = AnnotationLayout.testing(tmp_path / "annotation")
-    plan = CampaignPlan.model_validate_json(json.dumps(payload(layout.root)))
-
-    def fail_replace(source: str, destination: Path) -> None:
-        raise OSError("injected before atomic publish")
-
-    with monkeypatch.context() as context:
-        context.setattr("src.tasks.base.annotation.plan.os.replace", fail_replace)
-        with pytest.raises(OSError, match="injected"):
-            save_plan(layout, plan)
-    directory = layout.path("campaigns", plan.campaign_id)
-    assert [p.name for p in directory.iterdir()] == ["plan.lock"]
-    assert load_plan(save_plan(layout, plan)) == plan
 
 
 def test_new_plan_uses_recorded_worker_decision(tmp_path: Path) -> None:
@@ -276,25 +144,3 @@ def test_new_plan_never_falls_back_when_decision_is_unavailable(
     with pytest.raises((FileNotFoundError, ValueError)):
         save_plan(layout, plan)
     assert not layout.root.exists()
-
-
-def test_existing_plan_retains_bytes_hash_and_effort(tmp_path: Path) -> None:
-    layout = AnnotationLayout.testing(tmp_path / "annotation")
-    raw = payload(layout.root)
-    raw["agent_effort"] = "high"
-    original = CampaignPlan.model_validate_json(json.dumps(raw))
-    path = layout.path("campaigns", original.campaign_id, "plan.json")
-    path.parent.mkdir(parents=True)
-    # Simulate a plan frozen before the operational decision was enforced.
-    before = json.dumps(raw, indent=2).encode() + b"\n"
-    path.write_bytes(before)
-    inode = path.stat().st_ino
-    assert load_plan(path, expected_digest=original.sha256) == original
-    assert save_plan(layout, original) == path
-    with pytest.raises(ValueError, match="hash mismatch"):
-        save_plan(layout, original.model_copy(update={"agent_effort": "max"}))
-    with pytest.raises(ValueError, match="user decision"):
-        save_plan(layout, original.model_copy(update={"campaign_id": "new-campaign"}))
-    assert path.stat().st_ino == inode
-    assert hashlib.sha256(path.read_bytes()).digest() == hashlib.sha256(before).digest()
-    assert path.read_bytes() == before

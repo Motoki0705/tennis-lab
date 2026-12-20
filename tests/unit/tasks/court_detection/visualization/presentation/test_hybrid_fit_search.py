@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -66,27 +67,30 @@ def test_measure_errors_uses_identical_visible_original_pixel_points(
     assert measure_errors(no_baseline, truth, visible).kp_only_error is None
 
 
-def _config(overrides: list[str] | None = None):
+def _config(tmp_path: Path, overrides: list[str] | None = None):
     with initialize_config_dir(
         version_base="1.3",
         config_dir=str(PROJECT_ROOT / "src/tasks/court_detection/configs"),
     ):
-        return compose(config_name="visualize_hybrid_fit", overrides=overrides or [])
+        config = compose(config_name="visualize_hybrid_fit", overrides=overrides or [])
+    assert config.paths.project_root == "."
+    config.paths.project_root = str(tmp_path)
+    return config
 
 
-def test_config_defaults() -> None:
-    config = _config()
+def test_config_defaults(tmp_path: Path) -> None:
+    config = _config(tmp_path)
     runtime = HybridFitConfig.from_config(config)
     assert runtime.mode == "search"
     assert runtime.search == HybridFitSearch(10, 3, 300, 20)
     assert (runtime.width, runtime.height, runtime.fps) == (1920, 1080, 30)
     assert (
         runtime.output_dir
-        == PROJECT_ROOT / "outputs" / config.run.output_dir / "presentation"
+        == (tmp_path / "outputs" / config.run.output_dir / "presentation").resolve()
     )
     assert (
         runtime.checkpoint
-        == PROJECT_ROOT / "ckpt/court_detection/multiscale_depth3/b863df1f01f0.ckpt"
+        == (tmp_path / "ckpt/court_detection/multiscale_depth3/b863df1f01f0.ckpt").resolve()
     )
 
 
@@ -107,21 +111,21 @@ def test_config_defaults() -> None:
         (["output.fps=0"], "positive"),
     ],
 )
-def test_config_rejects_inconsistent_modes_and_budgets(overrides, message) -> None:
+def test_config_rejects_inconsistent_modes_and_budgets(tmp_path: Path, overrides, message) -> None:
     with pytest.raises(ValueError, match=message):
-        HybridFitConfig.from_config(_config(overrides))
+        HybridFitConfig.from_config(_config(tmp_path, overrides))
 
 
-def test_config_render_modes_and_no_unknown_keys() -> None:
+def test_config_render_modes_and_no_unknown_keys(tmp_path: Path) -> None:
     runtime = HybridFitConfig.from_config(
-        _config(["mode=render", "sample_id=example", "device=cpu"])
+        _config(tmp_path, ["mode=render", "sample_id=example", "device=cpu"])
     )
     assert runtime.sample_id == "example"
     runtime = HybridFitConfig.from_config(
-        _config(["mode=render", "input.kind=image", "input.path=frame.png"])
+        _config(tmp_path, ["mode=render", "input.kind=image", "input.path=frame.png"])
     )
-    assert runtime.image_path == PROJECT_ROOT / "data/frame.png"
-    config = OmegaConf.create(OmegaConf.to_container(_config(), resolve=True))
+    assert runtime.image_path == (tmp_path / "data/frame.png").resolve()
+    config = OmegaConf.create(OmegaConf.to_container(_config(tmp_path), resolve=True))
     config.search.unused = True
     with pytest.raises(ValueError, match="exactly"):
         HybridFitConfig.from_config(config)
