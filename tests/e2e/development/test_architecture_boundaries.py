@@ -204,6 +204,29 @@ PERSON_TRACKING_REMOVED_MODULES = (
     "src.tasks.person_tracking.botsort_pose",
 )
 
+CLEANUP_4875_REMOVED_MODULES = (
+    # #4875: unreferenced or test-only modules removed without replacement.
+    "src.synthetic_data_generation.config_validation",
+    "src.synthetic_data_generation.dataset.continuity",
+    "src.tasks.ball_detection.visualization.rendering.coordinate_preview",
+    "src.tasks.ball_refiner_3d.generate_dataset.reprojection",
+    "src.tasks.court_detection.data.augmentation",
+    "src.tasks.court_detection.geometry.video_shared.consensus",
+    "src.tasks.plcs.data.augmentation.persistent_pose",
+    "src.tasks.plcs.motion.reproducibility",
+    "src.utils.geometry.pair_triangulation",
+    "src.utils.geometry.probabilistic_triangulation",
+    "src.utils.geometry.probabilistic_triangulation.distributions",
+    "src.utils.geometry.probabilistic_triangulation.solver",
+    "src.utils.inference",
+    "src.utils.inference.windowed",
+    "src.utils.models.components.fixed_query_track_stage",
+    "src.utils.models.embeddings.ball",
+    "src.utils.models.embeddings.court",
+    "src.utils.models.embeddings.player",
+    "src.utils.models.kimi_delta_attention",
+)
+
 PROHIBITED_SYMBOLS = frozenset(
     {
         "CLIP_MANIFEST_NAME",
@@ -2001,6 +2024,7 @@ def test_removed_modules_have_no_forwarding_path_or_owned_reference(
         *TENNIS_SCENE_REMOVED_MODULES,
         *SINGLE_OBJECT_REMOVED_MODULES,
         *PERSON_TRACKING_REMOVED_MODULES,
+        *CLEANUP_4875_REMOVED_MODULES,
     )
     unexpected = {
         module
