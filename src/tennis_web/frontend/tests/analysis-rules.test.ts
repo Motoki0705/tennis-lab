@@ -149,21 +149,21 @@ test("shots group by arrangement, most first, with misses, courses, median posit
   assert.equal(result.courseSkew, null);
 });
 
-test("ミスが多い配置 needs ten shots of known result and a rate above the player's own; a course mark needs ten landings and 15 points above", () => {
+test("ミスが多い配置 needs ten shots of known result and 10 points above the player's rate; a course mark needs ten landings and 15 points above", () => {
   const shots = (prefix: string, count: number, misses: number, frontX: number, landingX: (i: number) => number) =>
     Array.from({ length: count }, (_, i) => ({
       id: `${prefix}${i}`, result: (i < misses ? "out_long" : "legal") as Result, landing: { x: landingX(i), y: 9 }, spots: staggered(frontX),
     }));
-  // 12 shots with the front player straight (4 misses, 9 of 12 to the cross),
+  // 12 shots with the front player straight (6 misses, 9 of 12 to the cross),
   // 10 centre (1 miss, 4 centre), 9 cross (5 misses: too few to be marked).
   const { rows, positions } = rally([
-    ...shots("s", 12, 4, 3, (i) => (i < 9 ? -3 : 3)),
+    ...shots("s", 12, 6, 3, (i) => (i < 9 ? -3 : 3)),
     ...shots("c", 10, 1, 0, (i) => (i < 4 ? 0 : i < 7 ? 3 : -3)),
     ...shots("x", 9, 5, -3, () => 3),
   ]);
   const result = formationAnalysis(rows, positions, "A1");
-  assert.deepEqual(result.overallMiss, { n: 31, m: 10 });
-  // 4/12 = 33% > 10/31 = 32%; 5/9 is higher but under ten shots.
+  assert.deepEqual(result.overallMiss, { n: 31, m: 12 });
+  // 6/12 = 50% is 11 points above 12/31 = 39%; 5/9 is higher but under ten shots.
   assert.equal(result.mostMisses, "staggered|staggered|straight");
   // Cross: 9/12 = 75% against 12/31 = 39% overall; centre in "c" is 40% against 13%.
   assert.deepEqual(result.overallCourses, { straight: 15, center: 4, cross: 12 });
@@ -172,6 +172,11 @@ test("ミスが多い配置 needs ten shots of known result and a rate above the
   // A rate equal to the player's own is not marked.
   const even = rally(shots("e", 10, 2, 3, () => 0));
   assert.equal(formationAnalysis(even.rows, even.positions, "A1").mostMisses, null);
+  // Exactly 10 points above is marked: 3/10 against 4/20; 3/10 against 5/20 is not.
+  const tenAbove = rally([...shots("a", 10, 3, 3, () => 0), ...shots("b", 10, 1, 0, () => 0)]);
+  assert.equal(formationAnalysis(tenAbove.rows, tenAbove.positions, "A1").mostMisses, "staggered|staggered|straight");
+  const fiveAbove = rally([...shots("a", 10, 3, 3, () => 0), ...shots("b", 10, 2, 0, () => 0)]);
+  assert.equal(formationAnalysis(fiveAbove.rows, fiveAbove.positions, "A1").mostMisses, null);
 
   // Exactly 15 points above the overall share counts, just under does not.
   // "a": centre 10, straight 5, cross 5 of 20; "b": centre 4, straight 8, cross 8.
@@ -337,11 +342,11 @@ test("an issue prefers the worst shot cell, then the arrangement with more misse
   assert.equal(cards[1].section, "shots");
 
   const group = { key: { own: "staggered", opponent: "staggered", opponentFront: "straight" }, miss: { n: 12, m: 5 }, shots: [{ shotId: "s", pointId: "p" }] } as unknown as FormationGroup;
-  // 5 of 12 (42%) against 8 of 40 (20%) overall is a card; against 13 of 40 (33%) it is under ten points apart.
+  // The card follows the badge, whose rule is tested above.
   const formation = { groups: [group], mostMisses: "staggered|staggered|straight", courseSkew: null, overallMiss: { n: 40, m: 8 } } as unknown as FormationAnalysis;
   assert.deepEqual(playerInsights(input({ formation })).map(({ rule, title, section }) => [rule, title, section]),
     [["I2", "相手が雁行陣・前衛ストレート側のときミスが多い", "formation"]]);
-  assert.deepEqual(playerInsights(input({ formation: { ...formation, overallMiss: { n: 40, m: 13 } } })), []);
+  assert.deepEqual(playerInsights(input({ formation: { ...formation, mostMisses: null } })), []);
 
   const important = { ...emptyPressure, ownErrors: { important: { n: 10, m: 3, pointIds: ["a", "b", "c"] }, normal: { n: 20, m: 4, pointIds: [] } } };
   assert.deepEqual(playerInsights(input({ pressure: important })).map(({ rule, figure }) => [rule, figure]), [["I3", "30%（10点中3点）"]]);

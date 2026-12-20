@@ -2,7 +2,7 @@ import { expect, test, type APIRequestContext } from "@playwright/test";
 
 import { shareText } from "../../src/lib/analysis/small-sample";
 import { playerSubject } from "../../src/lib/contract/metric-subject";
-import { practicalOutcomeGroup, rowsUnder } from "../../src/lib/contract/shot-analysis";
+import { ANALYSIS_STROKES, CONTACT_ZONES, practicalOutcomeGroup, rowsUnder } from "../../src/lib/contract/shot-analysis";
 import type { MatchDetail, ShotAnalysisRow } from "../../src/lib/contract/types";
 import { apiOrigin, authorization, matchId, matchUrl, requestAccess } from "./fixture";
 
@@ -47,6 +47,11 @@ test("the shot grid shows the player's stored shots by stroke and zone, or says 
   const cell = rowsUnder(rows, playerSubject(player.id), { stroke: "forehand", zone: "baseline" })
     .filter((row) => practicalOutcomeGroup(row.practicalOutcome) !== "unresolved");
   const misses = cell.filter((row) => practicalOutcomeGroup(row.practicalOutcome) === "miss").length;
+  // The grid shows only the strokes and zones with a counted shot.
+  const counted = (stroke?: (typeof ANALYSIS_STROKES)[number], zone?: (typeof CONTACT_ZONES)[number]) =>
+    rowsUnder(rows, playerSubject(player.id), { stroke, zone }).some((row) => row.practicalZone !== null && practicalOutcomeGroup(row.practicalOutcome) !== "unresolved");
+  const strokes = ANALYSIS_STROKES.filter((stroke) => CONTACT_ZONES.some((zone) => counted(stroke, zone)));
+  const zones = CONTACT_ZONES.filter((zone) => ANALYSIS_STROKES.some((stroke) => counted(stroke, zone)));
 
   for (const viewport of VIEWPORTS) {
     await page.setViewportSize(viewport);
@@ -59,8 +64,8 @@ test("the shot grid shows the player's stored shots by stroke and zone, or says 
       await expect(section.getByText("この試合では、ショットの種類と打った場所の集計がまだ作られていません。")).toBeVisible();
     } else {
       const grid = section.getByRole("table");
-      await expect(grid.getByRole("columnheader")).toHaveCount(6);
-      await expect(grid.getByRole("rowheader")).toHaveCount(5);
+      await expect(grid.getByRole("columnheader")).toHaveCount(strokes.length === 0 ? 0 : strokes.length + 1);
+      await expect(grid.getByRole("rowheader")).toHaveCount(zones.length);
       const button = grid.locator('[data-grid-cell="forehand:baseline"]');
       const text = shareText({ n: cell.length, m: misses }, "本");
       if (text === null) {

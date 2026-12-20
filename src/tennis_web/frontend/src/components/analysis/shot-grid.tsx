@@ -2,7 +2,7 @@
 
 import type { AnalysisPage } from "@/lib/analysis/page-model";
 import type { PlayerCard } from "@/lib/analysis/players";
-import type { GridCell } from "@/lib/analysis/shot-grid";
+import { trimGrid, type GridCell } from "@/lib/analysis/shot-grid";
 import { SMALL_SAMPLE, shareText } from "@/lib/analysis/small-sample";
 import { ZONE_LABEL } from "@/lib/contract/shot-analysis";
 import type { AnalysisStroke, ContactZone } from "@/lib/contract/types";
@@ -82,7 +82,9 @@ function Cell({ cell, player, open }: { cell: GridCell; player: PlayerCard; open
 
 /** Miss rate by stroke (columns) and contact zone (rows, net at the top); a cell opens its shots. */
 export function ShotGrid({ page, player, open }: { page: AnalysisPage; player: PlayerCard; open: OpenDrawer }) {
-  const grid = page.byPlayer[player.id].grid;
+  const full = page.byPlayer[player.id].grid;
+  // Strokes and zones the player never played are left out.
+  const grid = full === null || full.total === 0 ? full : trimGrid(full);
   return (
     <AnalysisSection id="shots" title="ショットと打った場所" estimated={grid?.estimated ?? false}>
       {grid === null ? (
@@ -91,7 +93,8 @@ export function ShotGrid({ page, player, open }: { page: AnalysisPage; player: P
         <p className="rounded-2xl border border-dashed bg-card p-4 text-sm text-muted-foreground">{player.name}のショットで結果がわかったものはありません。</p>
       ) : (
         <div className="flex flex-col gap-2 rounded-2xl border bg-card p-3 sm:p-4">
-          <table className="w-full table-fixed border-separate border-spacing-1">
+          {/* With few strokes the cells stay a readable width instead of filling the page. */}
+          <table className="w-full table-fixed border-separate border-spacing-1" style={{ maxWidth: `${6 + grid.rows[0].cells.length * 11}rem` }}>
             <caption className="sr-only">{player.name}のショットの種類と打った場所ごとのミス</caption>
             <thead>
               <tr>

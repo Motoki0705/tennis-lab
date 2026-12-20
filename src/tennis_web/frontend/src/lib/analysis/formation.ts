@@ -24,14 +24,14 @@
  *
  * Marks (each on at most one arrangement, ties to the one with more shots):
  * 「ミスが多い配置」 is the highest miss rate among arrangements with ten
- * shots of known result or more, when it is above the player's overall miss
- * rate; 「〇〇が多い配置」 is the largest excess of one course's share over
+ * shots of known result or more, when it is at least 10 points above the
+ * player's overall miss rate; 「〇〇が多い配置」 is the largest excess of one course's share over
  * the player's overall share of it, among arrangements with ten landings or
  * more, when the excess is at least 15 points.
  */
 import { practicalOutcomeGroup, practicalShotPopulation } from "@/lib/contract/shot-analysis";
 import type { PlayerPosition, ShotAnalysisRow, SideId } from "@/lib/contract/types";
-import { SMALL_SAMPLE, type Share } from "./small-sample";
+import { pointsAbove, SMALL_SAMPLE, type Share } from "./small-sample";
 
 /** Distance from the net to the service line. */
 export const SERVICE_LINE_M = 6.4;
@@ -39,6 +39,8 @@ export const SERVICE_LINE_M = 6.4;
 export const LANE_M = 1.83;
 /** A course share must exceed the player's overall share by this many percentage points to mark an arrangement. */
 export const COURSE_SKEW_MIN_POINTS = 15;
+/** A miss rate must exceed the player's overall rate by this many percentage points to mark an arrangement (badge and 今日の3つ). */
+export const MISS_MARK_MIN_POINTS = 10;
 
 export const PAIR_FORMATIONS = ["both_front", "staggered", "both_back"] as const;
 export type PairFormation = (typeof PAIR_FORMATIONS)[number];
@@ -149,7 +151,7 @@ export interface FormationAnalysis {
   overallMiss: Share;
   overallCourses: Record<Lateral, number>;
   overallLanded: number;
-  /** The group with the highest miss rate (n ≥ 10), when it is above the overall rate. */
+  /** The group with the highest miss rate (n ≥ 10), when it is at least 10 points above the overall rate. */
   mostMisses: string | null;
   /** The group whose share of one course exceeds the overall share the most (n ≥ 10 landings, by ≥ 15 points). */
   courseSkew: { key: string; course: Lateral; share: Share } | null;
@@ -270,9 +272,9 @@ export function formationAnalysis(shotRows: readonly ShotAnalysisRow[], position
   const overallLanded = sorted.reduce((sum, { landed }) => sum + landed, 0);
 
   let mostMisses: string | null = null;
-  let worst = overallMiss.n === 0 ? Infinity : overallMiss.m / overallMiss.n;
+  let worst = -Infinity;
   for (const group of sorted) {
-    if (group.miss.n < SMALL_SAMPLE) continue;
+    if (group.miss.n < SMALL_SAMPLE || !pointsAbove(group.miss, overallMiss, MISS_MARK_MIN_POINTS)) continue;
     const rate = group.miss.m / group.miss.n;
     if (rate > worst) {
       worst = rate;

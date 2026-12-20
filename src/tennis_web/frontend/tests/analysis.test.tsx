@@ -20,7 +20,7 @@ import { OWN_ERROR_KINDS, ownErrors, pointFinish } from "../src/lib/analysis/poi
 import { RALLY_BUCKETS } from "../src/lib/analysis/pressure";
 import { ANALYSIS_SECTIONS, defineSections, IMPLEMENTED_SECTIONS, isUpcoming, sectionAnchor } from "../src/lib/analysis/sections";
 import { serveSummary } from "../src/lib/analysis/serves";
-import { shotGrid } from "../src/lib/analysis/shot-grid";
+import { shotGrid, trimGrid, type GridCell, type ShotGrid as ShotGridModel } from "../src/lib/analysis/shot-grid";
 import { shareRatio, shareText, SMALL_SAMPLE } from "../src/lib/analysis/small-sample";
 import { ANALYSIS_STROKES, CONTACT_ZONES, shotMetricTable } from "../src/lib/contract/shot-analysis";
 import type { MatchDetail, MatchSide, MetricCell, Point, PlayerRef, ServeAnalysisRow } from "../src/lib/contract/types";
@@ -274,6 +274,33 @@ test("a grid cell under ten shots shows its count uncoloured, and an empty cell 
   const small = cells.find((cell) => cell.n > 0 && cell.n < 10);
   if (small) assert.ok(html.replace(/<[^>]*>/g, "").includes(`${small.n}本中${small.m}本`));
   assert.doesNotMatch(html, /—|算出不可/);
+});
+
+test("the grid leaves out the strokes and zones a player has no counted shot in, keeping their order", () => {
+  const cell = (stroke: GridCell["stroke"], zone: GridCell["zone"], n: number): GridCell => ({ stroke, zone, n, m: 0, estimated: false, shots: [] });
+  const full: ShotGridModel = {
+    rows: CONTACT_ZONES.map((zone) => ({ zone, cells: ANALYSIS_STROKES.map((stroke) => cell(stroke, zone, 0)) })),
+    estimated: false, total: 5,
+  };
+  full.rows[1].cells[3] = cell(ANALYSIS_STROKES[3], CONTACT_ZONES[1], 2);
+  full.rows[4].cells[0] = cell(ANALYSIS_STROKES[0], CONTACT_ZONES[4], 3);
+  const trimmed = trimGrid(full);
+  assert.deepEqual(trimmed.rows.map(({ zone }) => zone), [CONTACT_ZONES[1], CONTACT_ZONES[4]]);
+  for (const row of trimmed.rows) assert.deepEqual(row.cells.map(({ stroke }) => stroke), [ANALYSIS_STROKES[0], ANALYSIS_STROKES[3]]);
+  assert.equal(trimmed.total, 5);
+  assert.throws(() => trimGrid({ ...full, total: 0 }), /empty grid/);
+
+  for (const page of pages) {
+    for (const player of page.players) {
+      const grid = page.byPlayer[player.id].grid!;
+      if (grid.total === 0) continue;
+      const html = renderToStaticMarkup(<ShotGrid page={page} player={player} open={() => {}} />);
+      const played = ANALYSIS_STROKES.filter((stroke) => grid.rows.some(({ cells }) => cells.some((c) => c.stroke === stroke && c.n > 0)));
+      const zones = CONTACT_ZONES.filter((zone) => grid.rows.find((row) => row.zone === zone)!.cells.some((c) => c.n > 0));
+      assert.equal(html.match(/<th scope="col"/g)!.length, played.length + 1, `${page.match.id} ${player.id}`);
+      assert.equal(html.match(/<th scope="row"/g)!.length, zones.length, `${page.match.id} ${player.id}`);
+    }
+  }
 });
 
 // ---- Today's three, formations and pressure --------------------------------
