@@ -1,0 +1,72 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "0096d85d133b7ce20ed7933a45dd82dae7d37d5be52c61e1c33c92ff451fbb26",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/4504"
+        }
+      ],
+      "evaluation": "stop",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "d62aba6f14d44483aa017b6a77db5973",
+          "instruction": "Execute parent.merge-hold",
+          "operation": "stop",
+          "summary": "parent.merge-hold",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/4504"
+        }
+      ],
+      "reason": "画面を変える PR。main に入ると Vercel が本番へ自動デプロイし、本番 API（12/6 版）と合わない。DB・API と同じ時間帯に、人が Vercel を確認できるときにマージする。",
+      "recheck_scope": [],
+      "resume_conditions": [
+        "親が保留の理由を再確認し、同じ進行に続行を指示する。"
+      ],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "c736b940f72a456b9e33bd6dd39a18ea",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.merge-hold; artifact=operation judgement; content_sha256=f14047b7c792ffcc1274e6b0edd725d222f8ff476a66280d1b73bb0fc8b6e242; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "4da5ec48f5004066892b57c521b8f960",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "3dd5c847c62141749daecc4b73a08409",
+      "delegation": null,
+      "issue": null,
+      "parent": 4504,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-20T00:22:31.205424+00:00"
+      },
+      "recorded_at": "2026-12-20T00:22:31.205461+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}
