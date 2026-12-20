@@ -17,6 +17,7 @@ npm run dev                  # http://localhost:3200
 npm run lint
 npm run typecheck
 npm test                     # 資産の読み取り・リンク先・帰属文・シェーダーの閾値・配置の単体テスト
+npm run test:missing-url     # .env ファイルを含まない一時コピーで URL 未設定時のビルド拒否を確認
 npm run build                # out/ に静的出力
 npm run test:build           # out/ に手元のパス・サーバー設定・鍵がないこと
 npm run preview              # out/ を http://127.0.0.1:3200 で配信
@@ -25,7 +26,7 @@ npm run test:e2e             # 1440px・390px、両シーンの動き、動き�
 ```
 
 `test:build` と `test:e2e` は、ビルドと同じ `NEXT_PUBLIC_TENNIS_WEB_APP_URL` を環境に置いて実行する（`.env.local` は自動では読まれない。`set -a; . ./.env.local; set +a`）。
-CIは [.github/workflows/tennis-web.yml](../../../.github/workflows/tennis-web.yml) の `site` jobで同じ順に実行し、スクリーンショット・フレームレート・録画を成果物として残す。同じworkflowの `scope` jobが [tennis-web-scope.sh](../../../.github/scripts/tennis-web-scope.sh) でイベントのgit差分を見て、変更のあったアプリのjobだけを走らせる（判定の規則はスクリプトの冒頭、テストは [test_ci_scope.py](../tests/test_ci_scope.py)）。
+ブラウザ試験の結果はローカルの `test-results/` に保存します。[実行方針](../../../tests/README.md#ci-とローカル実行)と[手動の Web workflow](../../../.github/workflows/tennis-web.yml) を参照してください。
 
 ## アプリへのリンク
 

@@ -373,14 +373,14 @@ def summarize(root: Path, *, raise_io_errors: bool = False) -> dict[str, Any]:
         )
     finish_codes = [p["finish"]["exitstatus"] for p in processes if p["finish"]]
     shard = metadata.get("shard")
-    if (
-        shard
-        and shard["index"] == shard["count"]
-        and any(row["status"] in {"skipped", "xfailed", "xpassed"} for row in results)
+    unit_ci = metadata.get("unit_ci") is True
+    if unit_ci and collection_results:
+        issues.append("CPU unit collection reported errors or skips")
+    if (unit_ci or (shard and shard["index"] == shard["count"])) and any(
+        row["status"] in {"skipped", "xfailed", "xpassed"} for row in results
     ):
-        issues.append(
-            "every system dependency test must execute (skip/xfail forbidden)"
-        )
+        target = "selected CPU unit" if unit_ci else "system dependency test"
+        issues.append(f"every {target} must execute (skip/xfail forbidden)")
     successful = (
         not issues
         and run.get("status") == "completed"
@@ -512,13 +512,22 @@ def summarize(root: Path, *, raise_io_errors: bool = False) -> dict[str, Any]:
     )
     write_json(root / "inventory-details.json", detail_report)
     summary["growth_detail_issues"] = detail_report["issues"]
-    lines = [
-        "# CPU test measurements",
-        "",
-        f"Successful test baseline: **{successful}**; successful full CPU baseline: **{summary['full_cpu_baseline']}**.",
-        f"Full CPU target requested: **{metadata.get('full_cpu_target')}**.",
-        f"Selected: {len(nodeids)}; outcomes: `{json.dumps(counts, sort_keys=True)}`.",
-        f"Lane coverage (deferred cases are not skips or passes): `{json.dumps(lane_scope, sort_keys=True)}`.",
+    if unit_ci:
+        lines = [
+            "# CPU Unit",
+            "",
+            f"**{'Passed' if successful else 'Failed'}** with {len(collection_results)} collection errors or skips.",
+        ]
+    else:
+        lines = [
+            "# CPU test measurements",
+            "",
+            f"Successful test baseline **{successful}**. Successful full CPU baseline **{summary['full_cpu_baseline']}**.",
+            f"Full CPU target requested **{metadata.get('full_cpu_target')}**.",
+            f"Lane coverage `{json.dumps(lane_scope, sort_keys=True)}`.",
+        ]
+    lines += [
+        f"Selected **{len(nodeids)}** tests. Outcomes `{json.dumps(counts, sort_keys=True)}`.",
         f"Collection detail issues (informational): `{json.dumps(detail_report['issues'])}`.",
         f"Command wall seconds: {summary['test_command_wall_s']}; lock wait seconds: {run.get('lock_wait_s')}.",
         f"Wall-clock adjustment relative to monotonic elapsed seconds: {summary['wall_clock_adjustment_s']}.",

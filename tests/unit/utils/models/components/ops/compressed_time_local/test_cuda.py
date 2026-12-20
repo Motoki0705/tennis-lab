@@ -52,10 +52,13 @@ def _phasors(
     ]
 
 
-pytestmark = pytest.mark.skipif(
-    os.environ.get("TENNIS_LAB_RUN_CUDA_TESTS") != "1" or not torch.cuda.is_available(),
-    reason="CUDA operation tests require TENNIS_LAB_RUN_CUDA_TESTS=1 and CUDA",
-)
+pytestmark = [
+    pytest.mark.cuda,
+    pytest.mark.skipif(
+        os.environ.get("TENNIS_LAB_RUN_CUDA_TESTS") != "1" or not torch.cuda.is_available(),
+        reason="CUDA operation tests require TENNIS_LAB_RUN_CUDA_TESTS=1 and CUDA",
+    ),
+]
 
 
 def _is_alias_of(left: Tensor, right: Tensor) -> bool:

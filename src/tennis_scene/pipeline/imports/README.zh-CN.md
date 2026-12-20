@@ -85,9 +85,9 @@ result = runner.output("ball_triangulation")
 ## 验证
 
 ```bash
-.venv/bin/python -m pytest -n 0 \
-  tests/unit/tennis_scene/pipeline/test_imports.py \
-  tests/unit/tennis_scene/pipeline/test_video_ball_imports.py \
+bash .agents/ops/pytest_locked.sh -n 0 \
+  tests/integration/tennis_scene/pipeline/test_imports.py \
+  tests/integration/tennis_scene/pipeline/test_video_ball_imports.py \
   tests/unit/tennis_scene/pipeline/components/test_ball_points.py \
   tests/integration/tennis_scene/test_ball_annotation_imports.py
 ```

@@ -19,6 +19,7 @@ from typing import Any, cast
 import pytest
 import yaml
 
+from src.utils.configuration import operation_environment
 from src.utils.training_queue import RETENTION_NS
 
 ROOT = Path(__file__).parents[3]
@@ -70,6 +71,11 @@ def test_local_gpu_workflows_are_manual_owner_gated_and_read_only() -> None:
 
 def test_cuda_workflow_runs_serial_marker_tests_under_shared_lock() -> None:
     workflow, text = _load_workflow("local-gpu-tests.yml")
+    job = workflow["jobs"]["cuda-tests"]
+    cuda = next(step for step in job["steps"] if "spin test --all --serial -m cuda" in step.get("run", ""))
+    assert cuda["if"] == "inputs.target == 'cuda'"
+    assert cuda["env"]["TENNIS_LAB_RUN_CUDA_TESTS"] == "1"
+    assert "TENNIS_LAB_RUN_CUDA_TESTS" not in job.get("env", {})
 
     assert "git submodule update --init --depth 1 third_party/DINO" in text
     assert "TENNIS_LAB_BUILD_CUDA_OPS=1" in text
@@ -92,9 +98,52 @@ def test_cuda_workflow_runs_serial_marker_tests_under_shared_lock() -> None:
     )
     assert local["if"] == "inputs.target == 'local-data'"
     assert local["env"]["CUDA_VISIBLE_DEVICES"] == ""
+    assert "TENNIS_LAB_RUN_CUDA_TESTS" not in local["env"]
     assert "local_data and not cuda" in local["run"]
     assert '"$ACCEPTANCE_TEST_FILE"' in local["run"]
     assert "-p scripts.ci_metrics.require_execution" in local["run"]
+
+
+def test_cuda_workflow_supplies_resolvable_build_inputs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    workflow, _ = _load_workflow("local-gpu-tests.yml")
+    steps = workflow["jobs"]["cuda-tests"]["steps"]
+    script = next(step["run"] for step in steps if step.get("if") == "inputs.target == 'cuda'")
+    assert script.index("uv sync --locked") < script.index("bash scripts/build_dino_extension.sh --print-config")
+    assert 'export TENNIS_LAB_DINO_EXTENSION="$GITHUB_WORKSPACE/MultiScaleDeformableAttention.so"' in script
+    # Inspect the actual environment passed to setup.py, without running a compiler.
+    build = script.split("nvidia-smi\n", 1)[1].split("export TENNIS_LAB_DINO_EXTENSION=", 1)[0]
+    probe = r"""
+set -euo pipefail
+uv() {
+    if [[ "$*" == "sync --locked" ]]; then return 0; fi
+    [[ "$*" == "run --locked python setup.py build_ext --inplace" ]]
+    [[ "$TENNIS_LAB_BUILD_CUDA_OPS" == 1 && "$TENNIS_LAB_CUDA_OPS_BUILD_TARGET" == all ]]
+    printf '%s' "$TENNIS_LAB_DINO_OPS_BUILD_CONFIG"
+}
+"""
+    source = tmp_path / "third_party/DINO/models/dino/ops/src"
+    source.mkdir(parents=True)
+    output = tmp_path / ".ci-acceptance/dino-ops-build"
+    for name in ("data", "ckpt"):
+        asset = tmp_path / "assets" / name
+        asset.mkdir(parents=True)
+        (tmp_path / name).symlink_to(asset, target_is_directory=True)
+    config = subprocess.check_output(
+        ["bash", "-c", probe + build],
+        cwd=ROOT,
+        env={"PATH": os.environ["PATH"], "GITHUB_WORKSPACE": str(tmp_path)},
+        text=True,
+        timeout=15,
+    )
+    monkeypatch.setenv("TENNIS_LAB_BUILD_CUDA_OPS", "1")
+    monkeypatch.setenv("TENNIS_LAB_DINO_OPS_BUILD_CONFIG", config)
+    paths = operation_environment().require_dino_build_config(repository_root=ROOT)
+    paths.require_inputs()
+    assert paths.source == source
+    assert paths.destination == output / "cache/dino_ops_sources"
+    assert not (output / "build.json").exists()
 
 
 def test_training_workflow_passes_dispatch_input_through_environment() -> None:

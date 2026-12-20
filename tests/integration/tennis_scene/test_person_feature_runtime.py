@@ -45,13 +45,13 @@ from src.tennis_scene.pipeline.runtime.model_assets import asset_hashes
 from src.tennis_scene.pipeline.runtime.runner import PlanExecutor
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.utils.io import json_value
-from tests.unit.tennis_scene.pipeline.components.test_person_features import reader
-from tests.unit.tennis_scene.pipeline.components.test_player_selection import _input
-from tests.unit.tennis_scene.pipeline.test_auto_pipeline import (
+from tests.support.tennis_scene.pipeline.auto_pipeline import (
     FixedStage,
     materialize_assets,
     runtime,
 )
+from tests.unit.tennis_scene.pipeline.components.test_person_features import reader
+from tests.unit.tennis_scene.pipeline.components.test_player_selection import _input
 
 
 class IdentityLinker:

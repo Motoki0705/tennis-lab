@@ -31,6 +31,17 @@ if lease_fd := os.environ.get("TL_LOCAL_RESOURCE_LEASE_FD"):
     os.fstat(int(lease_fd))
 with (root / "trace.jsonl").open("a") as out:
     out.write(json.dumps({"label": label, "args": sys.argv[1:], "cwd": os.getcwd(), "pid": os.getpid()}) + "\n")
+if label == "orphan":
+    import subprocess
+    pid = int(subprocess.check_output([
+        sys.executable, "-c",
+        "import os; pid = os.fork(); os._exit(19) if pid == 0 else print(pid)",
+    ]))
+    deadline = time.monotonic() + 3
+    while Path(f"/proc/{pid}").exists():
+        if time.monotonic() >= deadline:
+            sys.exit(97)
+        time.sleep(0.01)
 (root / (label + ".entered")).touch()
 if label == "first" or os.environ.get("FAKE_HOLD") == "1":
     deadline = time.monotonic() + 10
@@ -81,6 +92,23 @@ def fake_worktree(root: Path, name: str) -> Path:
     )
     python.chmod(0o755)
     return destination
+
+
+def test_foreground_reaps_orphans_before_pytest_exits(tmp_path: Path) -> None:
+    wrapper = fake_worktree(tmp_path, "orphan")
+    result = subprocess.run(
+        ["bash", str(wrapper), "-n", "0"],
+        env={
+            **os.environ,
+            "FAKE_ROOT": str(tmp_path),
+            "FAKE_LABEL": "orphan",
+            "FAKE_EXIT": "7",
+        },
+        timeout=10,
+    )
+    # The adopted child's exit 19 must not replace the controller's exit 7.
+    assert result.returncode == 7
+    assert (tmp_path / "orphan.entered").exists()
 
 
 @pytest.mark.parametrize("explicit_lock", [False, True])

@@ -7,25 +7,13 @@ from types import SimpleNamespace
 
 import pytest
 import torch
-from safetensors.torch import load_file, save_file
+from safetensors.torch import save_file
 
 from src.tasks.ball_refiner_3d.post_training.dataset import sha256_file
 from src.tasks.event_vlm.inputs import InputSettings
-from src.tasks.event_vlm.schema import (
-    Asset,
-    Candidate,
-    FrameClock,
-    GroundTruth,
-    Split,
-    TargetView,
-    UpstreamPeak,
-    Window,
-    WindowView,
-)
-from src.tasks.event_vlm.serving.registry import Registry
 from src.tasks.event_vlm.sft import INPUT_PINS, V4_VERSION, VERSION
-from src.tasks.event_vlm.sft.adapters import ChatTokens, EncodedChat, ModelAdapter
-from src.tasks.event_vlm.sft.chat import Example, make_example, prepare_chat
+from src.tasks.event_vlm.sft.adapters import ChatTokens, ModelAdapter
+from src.tasks.event_vlm.sft.chat import Example, prepare_chat
 from src.tasks.event_vlm.sft.isolation import ClipOrigin, check_isolation
 from src.tasks.event_vlm.sft.release import SCHEMA, Release
 from src.tasks.event_vlm.sft.training import bundle, prepared, text
@@ -33,122 +21,7 @@ from src.tasks.event_vlm.sources import SourceSpan
 from src.tasks.event_vlm.vlm_inputs import MODEL_SPECS, VlmInputs
 from src.tasks.event_vlm.web_events import SPLIT_USES
 from src.utils.io import write_json_atomic, write_jsonl
-
-
-def _example(split: Split = "train", *, has_truth: bool = True) -> Example:
-    clip = f"video/clip_{split}"
-    candidate = Candidate(
-        clip_id=clip,
-        candidate_id=f"{clip}/upstream_pred/11-shot",
-        split=split,
-        source="upstream_pred",
-        original_frame=11,
-        original_fps=(20, 1),
-        camera_views=(TargetView(camera_id="cam0", pts=111, time_base=(1, 20)),),
-        upstream=UpstreamPeak(kind="shot", score=0.8),
-        match="misclassified" if has_truth else "fp",
-        ground_truth=(
-            GroundTruth(
-                event_id="e001",
-                original_frame=11,
-                kind="bounce",
-                subtype="bounce",
-                annotation_status="certain",
-            )
-            if has_truth
-            else None
-        ),
-        score_clip_outcome="fp",
-        annotation_coverage=True,
-    )
-    window = Window(
-        candidate_id=candidate.candidate_id,
-        clip_id=clip,
-        split=split,
-        original_fps=(20, 1),
-        clip_frames=31,
-        source_start=0,
-        source_stop=31,
-        target_frame=11,
-        camera_views=(
-            WindowView(
-                camera_id="cam0",
-                source=Asset(path=f"{clip}/cam0.mp4", sha256="e" * 64),
-                video=Asset(path=f"{clip}/window.mp4", sha256="f" * 64),
-                size=(80, 48),
-                source_clock=FrameClock(time_base=(1, 20), first_pts=100, pts_step=1),
-                window_clock=FrameClock(time_base=(1, 20), first_pts=0, pts_step=1),
-            ),
-        ),
-    )
-    return make_example(candidate, window)
-
-
-def test_serving_adds_a_dataset_version_and_lists_only_its_pinned_split(
-    tmp_path: Path,
-) -> None:
-    release = tmp_path / "fixture-v2"
-    examples = release / "val/examples.jsonl"
-    examples.parent.mkdir(parents=True)
-    write_jsonl(examples, [_example("val").model_dump(mode="json")])
-    manifest = release / "manifest.json"
-
-    def publish() -> None:
-        write_json_atomic(
-            manifest,
-            {
-                "version": "fixture-v2",
-                "schema_version": SCHEMA,
-                "partitions": {
-                    "val": {
-                        "use": SPLIT_USES["val"],
-                        "examples": {
-                            "path": "val/examples.jsonl",
-                            "sha256": sha256_file(examples),
-                        },
-                    }
-                },
-            },
-        )
-
-    def register() -> Registry:
-        registry = Registry.model_validate(
-            {
-                "schema_version": 1,
-                "models": [],
-                "datasets": [
-                    {
-                        "dataset_id": "a1-fixture-v2",
-                        "kind": "a1",
-                        "version": "fixture-v2",
-                        "manifest": {
-                            "path": "fixture-v2/manifest.json",
-                            "sha256": sha256_file(manifest),
-                        },
-                        "splits": ["val"],
-                    }
-                ],
-            }
-        )
-        path = tmp_path / "registry.json"
-        registry.save(path)
-        return Registry.load(path)
-
-    publish()
-    registry = register()
-    (sample,) = registry.list_samples("a1-fixture-v2", "val", data_root=tmp_path)
-    assert sample.sample_id == "video/clip_val/upstream_pred/11-shot"
-    resolved = registry.resolve_sample(
-        "a1-fixture-v2", "val", sample.sample_id, data_root=tmp_path
-    ).record
-    assert isinstance(resolved, Example)
-    assert resolved.label.subtype == "bounce"
-    write_jsonl(examples, [_example("test").model_dump(mode="json")])
-    with pytest.raises(ValueError, match="SHA-256"):
-        registry.list_samples("a1-fixture-v2", "val", data_root=tmp_path)
-    publish()
-    with pytest.raises(ValueError, match="outside its declared val"):
-        register().list_samples("a1-fixture-v2", "val", data_root=tmp_path)
+from tests.support.tasks.event_vlm.sft.examples_fixtures import _example
 
 
 def test_a1_keeps_the_reference_label_and_puts_only_optional_kind_in_prompt() -> None:
@@ -294,83 +167,6 @@ def test_bundle_transports_only_the_verified_train_partition(
     with pytest.raises(ValueError, match="SHA-256"):
         bundle.pack_train(source, failed)
     assert not failed.exists()
-
-
-def test_prepared_train_tensors_round_trip_without_reencoding(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    row = _example()
-    release = SimpleNamespace(media_root=lambda example, *, for_training: tmp_path)
-    encoded = EncodedChat(
-        row.candidate.candidate_id,
-        "test",
-        32,
-        {
-            "input_ids": torch.tensor([[17, 21, 9]]),
-            "labels": torch.tensor([[-100, 21, 9]]),
-            "attention_mask": torch.ones(1, 3, dtype=torch.long),
-            "mm_token_type_ids": torch.tensor([[2, 0, 0]]),
-            "pixel_values_videos": torch.tensor([[0.125, -0.5]]),
-            "video_grid_thw": torch.tensor([[1, 2, 2]]),
-        },
-        ChatTokens(3, 0, 1, 0, 2),
-    )
-    calls = []
-
-    def encode(chat: object, media_root: Path, *, max_length: int) -> EncodedChat:
-        calls.append(media_root)
-        assert max_length == 32
-        return encoded
-
-    fake_adapter = SimpleNamespace(
-        encode=encode,
-        inputs=SimpleNamespace(
-            context_length=32, tokenizer=SimpleNamespace(pad_token_id=7)
-        ),
-    )
-    monkeypatch.setattr(prepared, "load_train_release", lambda root, sha: release)
-    monkeypatch.setattr(prepared, "training_rows", lambda release: [row])
-    monkeypatch.setattr(
-        prepared, "prepare_chat", lambda row, variant, *, for_training: object()
-    )
-
-    def load_m2(model: str, cache: Path) -> SimpleNamespace:
-        assert model == "M2" and cache == tmp_path
-        return fake_adapter
-
-    monkeypatch.setattr(prepared.ModelAdapter, "load", load_m2)
-
-    output = tmp_path / "prepared"
-    receipt = prepared.prepare_inputs(
-        tmp_path, "a" * 64, tmp_path, output, max_length=32, workers=0, model="M2"
-    )
-    params = (
-        output,
-        receipt["manifest_sha256"],
-        "a" * 64,
-        [row.candidate.candidate_id],
-        32,
-    )
-    with pytest.raises(ValueError, match="M4 processor"):
-        prepared.PreparedInputs(*params, model="M4")
-    dataset = prepared.PreparedInputs(*params, model="M2")
-    replay = dataset[0]
-    assert replay.model_revision == "851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a"
-    assert calls == [tmp_path]
-    assert dataset.pad_token_id == 7 and replay.tokens == ChatTokens(3, 0, 1, 0, 2)
-    torch.testing.assert_close(replay.batch, encoded.batch, atol=0, rtol=0)
-    path = output / "vision" / "000000.safetensors"
-    assert set(load_file(path)) == {"pixel_values_videos", "video_grid_thw"}
-    assert set(load_file(output / "json" / path.name)) == {
-        "input_ids",
-        "attention_mask",
-        "mm_token_type_ids",
-        "labels",
-    }
-    payload = path.read_bytes()
-    path.write_bytes(payload[:-1] + bytes([payload[-1] ^ 1]))
-    with pytest.raises(ValueError, match="SHA-256 mismatch"):
-        dataset[0]
 
 
 def test_reuse_combined_cache_and_supervise_only_the_new_assistant_call(

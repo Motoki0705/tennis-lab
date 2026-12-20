@@ -228,10 +228,13 @@ checkpointの公開後に保存記録や完了印を失った場合は、既存�
 
 ## CPU検証
 
+以下は現行版の手順。移動前の固定版を再現する場合は、Colab の試験だけ
+`tests/unit/skills/test_tennis_colab.py` の同名の関数を指定する。
+
 ```bash
-PYTHONDONTWRITEBYTECODE=1 CUDA_VISIBLE_DEVICES="" PYTHONPATH=. .venv/bin/python -m pytest -n 2 \
+PYTHONDONTWRITEBYTECODE=1 CUDA_VISIBLE_DEVICES="" PYTHONPATH=. bash .agents/ops/pytest_locked.sh -n 2 \
   knowledge/runs/run-court-scene-pair-colab-s42/test_campaign.py \
-  tests/unit/skills/test_tennis_colab.py::test_runner_output_has_one_live_writer_and_is_salvaged_after_exit \
+  tests/e2e/skills/test_tennis_colab.py::test_runner_output_has_one_live_writer_and_is_salvaged_after_exit \
   tests/unit/tasks/base/training/test_artifact_store.py::test_checkpoint_io_publishes_after_local_serialization \
   tests/unit/tasks/base/training/test_artifact_store.py::test_colab_declared_output_accepts_matching_rclone_store \
   tests/unit/tasks/base/training/test_artifact_store.py::test_colab_declared_output_rejects_local_or_wrong_remote \

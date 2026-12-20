@@ -203,7 +203,15 @@ def _run_foreground(command: list[str], fd: int, *, ops_directory: str) -> int:
         )
         if pending is not None:
             forward(pending, None)
-        code = proc.wait()
+        # A test can be waiting for an entire process group to disappear.
+        # Reap adopted children while pytest is live so their zombies cannot
+        # keep that group alive. Only pytest determines the wrapper's result.
+        while True:
+            pid, status = os.waitpid(-1, 0)
+            if pid == proc.pid:
+                code = os.waitstatus_to_exitcode(status)
+                proc.returncode = code
+                break
         proc = None
         terminate_descendants(DEFAULT_TERM_GRACE_SECONDS)
         # A child can exit between the helper's reap and its /proc scan.

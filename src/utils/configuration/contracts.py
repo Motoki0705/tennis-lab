@@ -8,6 +8,7 @@ import inspect
 from collections import deque
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import MISSING, dataclass, fields, is_dataclass
+from functools import cache
 from pathlib import Path
 from types import ModuleType
 from typing import Any, cast, get_args, get_type_hints
@@ -415,6 +416,7 @@ class _SourceIndex:
     imports: Mapping[str, Mapping[str, str]]
     registries: Mapping[tuple[str, str], str]
     registry_symbols: frozenset[str]
+    global_names: Mapping[str, set[str]]
 
 
 def _import_bindings(tree: ast.Module, module: str) -> dict[str, str]:
@@ -466,14 +468,12 @@ def _canonical_source_reference(
     visited: set[str] = set()
     while resolved not in visited:
         visited.add(resolved)
-        candidates = tuple(
-            module
-            for module in imports_by_module
-            if resolved.startswith(f"{module}.")
-        )
-        if not candidates:
+        # Search dotted prefixes from longest to shortest, including packages.
+        module = resolved.rpartition(".")[0]
+        while module and module not in imports_by_module:
+            module = module.rpartition(".")[0]
+        if not module:
             break
-        module = max(candidates, key=len)
         remainder = resolved.removeprefix(f"{module}.")
         name, separator, suffix = remainder.partition(".")
         imported = imports_by_module[module].get(name)
@@ -537,11 +537,18 @@ def _source_index(source_root: Path) -> _SourceIndex:
                 registry_symbols.update(
                     f"{module}.{name}" for name in _assigned_names(statement)
                 )
+    # Index each immediate child once, including submodules and class members.
+    global_names: dict[str, set[str]] = {}
+    for symbol in definitions:
+        while "." in symbol:
+            symbol, _, name = symbol.rpartition(".")
+            global_names.setdefault(symbol, set()).add(name)
     return _SourceIndex(
         definitions,
         imports_by_module,
         registries,
         frozenset(registry_symbols),
+        global_names,
     )
 
 
@@ -567,11 +574,7 @@ def _definition_references(
 ) -> tuple[str, ...]:
     imports = index.imports[definition.module]
     references: set[str] = set()
-    global_names = {
-        symbol.removeprefix(f"{definition.module}.").split(".", maxsplit=1)[0]
-        for symbol in index.definitions
-        if symbol.startswith(f"{definition.module}.")
-    }
+    global_names = index.global_names[definition.module]
     for node in ast.walk(definition.node):
         if isinstance(node, ast.Name) and (
             node.id in imports or node.id in global_names
@@ -651,6 +654,17 @@ def discover_boundary_authorities(
     """
     index = _source_index(source_root)
     contract_symbols = {contract.adapter_symbol for contract in contracts}
+
+    # Shared helpers are reachable from many boundaries. Cache only for this
+    # source snapshot, so a subsequent discovery sees edits immediately.
+    @cache
+    def references(symbol: str) -> tuple[str, ...]:
+        return _definition_references(index.definitions[symbol], index)
+
+    @cache
+    def path_roles_for(symbol: str) -> tuple[str, ...]:
+        return _path_role_references(index.definitions[symbol])
+
     bindings: dict[str, BoundaryAuthorityBinding] = {}
     for boundary in boundaries:
         pending: deque[str] = deque()
@@ -752,10 +766,10 @@ def discover_boundary_authorities(
                 (ast.FunctionDef, ast.AsyncFunctionDef),
             ):
                 semantics.add(symbol)
-            path_roles.update(_path_role_references(definition))
+            path_roles.update(path_roles_for(symbol))
             if definition.symbol in index.registry_symbols:
                 continue
-            for reference in _definition_references(definition, index):
+            for reference in references(symbol):
                 matched_contract = next(
                     (
                         contract_symbol

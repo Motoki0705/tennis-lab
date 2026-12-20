@@ -74,11 +74,11 @@ def _data_resolver(data_root: Path) -> PathResolver:
     roots = RuntimePathRoots(
         project_root=PROJECT_ROOT,
         data_root=data_root.resolve(),
-        checkpoint_root=PROJECT_ROOT / "ckpt",
-        artifact_root=PROJECT_ROOT / "outputs",
-        output_root=PROJECT_ROOT / "outputs",
-        cache_root=PROJECT_ROOT / ".cache",
-        external_asset_root=PROJECT_ROOT / "third_party",
+        checkpoint_root=(PROJECT_ROOT / "ckpt").resolve(),
+        artifact_root=(PROJECT_ROOT / "outputs").resolve(),
+        output_root=(PROJECT_ROOT / "outputs").resolve(),
+        cache_root=(PROJECT_ROOT / ".cache").resolve(),
+        external_asset_root=(PROJECT_ROOT / "third_party").resolve(),
     )
     resolver = PathResolver(roots)
     PATH_BOUNDARY.validate({"data_root": data_root}, resolver=resolver)

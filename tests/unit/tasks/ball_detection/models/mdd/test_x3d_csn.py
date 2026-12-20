@@ -8,6 +8,7 @@ from torch.nn import functional as F
 
 from src.tasks.ball_detection.models.mdd.cnn_encoder import build_mdd_encoder
 from src.tasks.ball_detection.models.mdd.x3d_csn import FrameGroupNorm, X3DCSNEncoder
+from tests.support.tasks.ball_detection.models.mdd.x3d_csn_fixtures import stage_config
 from tests.support.tasks.ball_detection.temporal import small_mhc_model, small_model
 
 
@@ -90,19 +91,6 @@ def test_incompatible_encoder_settings_fail(changes: dict) -> None:
         replace(config, **changes)
 
 
-def stage_config(*, kinds=("ib",) * 5, expansion=2.0):
-    from dataclasses import asdict
-
-    from src.tasks.ball_detection.models.mdd.stage_config import MDDStageHeatmapConfig
-    from tests.support.tasks.ball_detection.temporal import small_model
-
-    return MDDStageHeatmapConfig(
-        **asdict(replace(small_model("dpt"), encoder_variant="x3d_csn", temporal_mixing="depthwise3d",
-                         residual_blocks=(0, 1, 2, 3, 3, 2))),
-        stage_blocks=kinds, expansion_ratios=(expansion,) * 5,
-    )
-
-
 def test_explicit_ib_retains_legacy_state_and_exact_values() -> None:
     from dataclasses import asdict
 
@@ -159,25 +147,6 @@ def test_stage_variants_keep_downsamples_and_have_expected_temporal_support(kind
     sum(level.square().mean() for level in levels).backward()
     assert all(p.grad is not None and bool(torch.isfinite(p.grad).all()) and p.grad.abs().sum() > 0
                for p in encoder.parameters())
-
-
-def test_stage_artifact_restores_explicit_topology_and_rejects_legacy_relabel() -> None:
-    from src.tasks.ball_detection.model_io.mdd_heatmap import (
-        heatmap_model_payload,
-        restore_heatmap_model,
-    )
-    from src.tasks.ball_detection.model_io.mdd_temporal import build_temporal_model
-
-    torch.set_num_threads(2)
-    model = build_temporal_model(stage_config(kinds=("convnext", "convnext", "ffn", "ffn", "ffn"))).eval()
-    payload = heatmap_model_payload(model)
-    restored = restore_heatmap_model(payload).eval()
-    rgb = torch.randint(256, (1, 32, 3, 17, 25), dtype=torch.uint8)
-    with torch.no_grad():
-        torch.testing.assert_close(model(rgb), restored(rgb), rtol=0, atol=0)
-    payload["model_kind"] = "mdd_dpt_heatmap"
-    with pytest.raises(ValueError, match="field"):
-        restore_heatmap_model(payload)
 
 
 @pytest.mark.parametrize("changes", [

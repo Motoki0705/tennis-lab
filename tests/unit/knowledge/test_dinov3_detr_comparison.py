@@ -185,6 +185,7 @@ def build_small_detector(upstream: Path) -> Any:
     )
 
 
+@pytest.mark.local_data
 def test_official_small_detector_loads_mmap_weights_and_restores_native_boxes(
     pinned_upstream: Path, tmp_path: Path
 ) -> None:

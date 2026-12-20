@@ -24,7 +24,7 @@ from src.tennis_scene.pipeline.runtime.execution_plan import (
 from src.tennis_scene.pipeline.runtime.runner import PlanExecutor
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from tests.integration.tennis_scene.test_person_feature_runtime import harness
-from tests.unit.tennis_scene.pipeline.test_auto_pipeline import runtime
+from tests.support.tennis_scene.pipeline.auto_pipeline import runtime
 
 
 def detector_overrides(case: Any) -> dict[str, Any]:

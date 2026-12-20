@@ -34,7 +34,7 @@ from tests.integration.tennis_scene.test_video_court import (
     CLIPS,
     shared_fixture,
 )
-from tests.unit.tennis_scene.pipeline.test_auto_pipeline import (
+from tests.support.tennis_scene.pipeline.auto_pipeline import (
     _camera,
     materialize_assets,
     project_fixture_player_boxes,

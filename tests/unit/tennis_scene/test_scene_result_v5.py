@@ -2,147 +2,19 @@
 
 from __future__ import annotations
 
-import json
 from dataclasses import replace
-from pathlib import Path
 from typing import Any
-from zipfile import ZipFile
 
 import numpy as np
 import pytest
 
-from src.tasks.ball_refiner_3d.post_training.labels import Annotations
-from src.tennis_scene.archive import load_scene_result, save_scene_result
-from src.tennis_scene.ball_event_labels import EventSource
 from src.tennis_scene.player_identity_schema import (
     PLAYER_IDENTITY_FIELDS,
     validate_scene_player_identities,
 )
 from src.tennis_scene.schema import SceneResult, validate_scene_result_arrays
-from tests.unit.tennis_scene.test_archive import _v3
-
-
-@pytest.fixture
-def v5_scene(four_player_v4: SceneResult) -> SceneResult:
-    return replace(
-        four_player_v4,
-        metadata={
-            **four_player_v4.metadata,
-            "scene_schema_version": 5,
-            "player_identities": {
-                "version": 1,
-                "identity_scope": "fixture/video_000",
-                "source": "annotation",
-                "registry_version": 2,
-                "registry_ids": ["player_01", "player_02", "player_03", "player_04"],
-                "statuses": ["accepted", "unresolved", "new_identity", "mixed_track"],
-                "method": "visual",
-                "margin_kind": "none",
-                "links_manifest_sha256": "a" * 64,
-                "per_player": [
-                    {
-                        "local_player_index": 0, "player_track_id": 21, "status": "accepted",
-                        "global_player_id": "player_02", "purity": "pure", "frame_intervals": [],
-                        "reason": "visual",
-                    },
-                    {
-                        "local_player_index": 1, "player_track_id": 7, "status": "mixed_track",
-                        "global_player_id": None, "purity": "mixed", "reason": "upstream_mixed_track",
-                        "frame_intervals": [
-                            {"start_frame": 0, "end_frame": 1, "global_player_id": "player_04"},
-                            {"start_frame": 2, "end_frame": 3, "global_player_id": "player_02"},
-                        ],
-                    },
-                    {
-                        "local_player_index": 2, "player_track_id": 15, "status": "unresolved",
-                        "global_player_id": None, "purity": "unknown", "frame_intervals": [],
-                        "reason": "occluded",
-                    },
-                    {
-                        "local_player_index": 3, "player_track_id": 43, "status": "new_identity",
-                        "global_player_id": None, "purity": "pure", "frame_intervals": [],
-                        "reason": "out_of_registry",
-                    },
-                ],
-            },
-        },
-        player_global_id_index=np.array([1, -1, -1, -1], dtype=np.int32),
-        player_identity_status=np.array([0, 3, 1, 2], dtype=np.uint8),
-        player_identity_score=np.zeros(4, dtype=np.float32),
-        player_identity_margin=np.zeros(4, dtype=np.float32),
-        player_frame_global_id_index=np.array(
-            [[1, 1, 1], [3, -1, 1], [-1, -1, -1], [-1, -1, -1]], dtype=np.int32,
-        ),
-    )
-
-
-def test_v5_round_trip_resolves_by_frame_and_keeps_detailed_events(
-    tmp_path: Path, v5_scene: SceneResult,
-) -> None:
-    path = tmp_path / "scene.npz"
-    save_scene_result(v5_scene, path)
-    scene = load_scene_result(path)
-    assert scene.schema_version == 5 and scene.metadata == v5_scene.metadata
-    np.testing.assert_array_equal(scene.player_track_ids, [21, 7, 15, 43])
-    np.testing.assert_array_equal(scene.player_identity_status, [0, 3, 1, 2])
-    np.testing.assert_array_equal(scene.player_global_id_index, [1, -1, -1, -1])
-    np.testing.assert_array_equal(
-        scene.player_frame_global_id_index,
-        [[1, 1, 1], [3, -1, 1], [-1, -1, -1], [-1, -1, -1]],
-    )
-    assert np.signbit(scene.player_position[0, 0, 0])
-    np.testing.assert_array_equal(scene.player_position[1, 0], [3.0, -2.0, 0.5])
-    annotations = Annotations.from_scene(scene)
-    assert [e.subtype for e in annotations.events] == ["serve_overhead", "bounce", "service_let"]
-    assert annotations.unknown_frames == (2,)
-    np.testing.assert_array_equal(annotations.coverage, [True, True, False])
-
-
-def _v5_with_prediction(scene: SceneResult, source: EventSource) -> SceneResult:
-    prediction: SceneResult = _v3(scene, source)
-    return replace(
-        prediction, metadata={**prediction.metadata, "scene_schema_version": 5},
-        ball_event_status=None, ball_event_frame_uncertainty=None, ball_event_in_point=None,
-        ball_event_subtype=None, ball_event_side=None,
-    )
-
-
-@pytest.mark.parametrize("source", ["rule", "refiner"])
-def test_v5_roundtrip_prediction_keeps_identity_annotation_independent(
-    tmp_path: Path, v5_scene: SceneResult, source: EventSource,
-) -> None:
-    expected = _v5_with_prediction(v5_scene, source)
-    path = tmp_path / "v5.npz"
-    save_scene_result(expected, path)
-    result = load_scene_result(path)
-    assert result.metadata == expected.metadata
-    assert result.metadata["ball_events"]["version"] == 1
-    assert result.metadata["player_identities"]["source"] == "annotation"
-    np.testing.assert_array_equal(result.ball_event_kind, np.array([0, 2], np.uint8), strict=True)
-    np.testing.assert_array_equal(result.ball_event_score, np.array([.7, .2], np.float32), strict=True)
-    np.testing.assert_array_equal(result.player_track_ids, [21, 7, 15, 43])
-    with pytest.raises(ValueError, match="requires v3, v4 or v5 human event annotations"):
-        Annotations.from_scene(result)
-
-
-@pytest.mark.parametrize(("source", "changes"), [
-    ("annotation", {"version": 1}),
-    ("rule", {"version": 2}),
-    ("refiner", {"version": 2}),
-    ("rule", {"version": True}),
-    ("rule", {"classes": ["bounce", "shot", "net"]}),
-    ("refiner", {"subtypes": [None, "other", "net_fault", "let_cord", "smash", "volley", "groundstroke", "serve"]}),
-])
-def test_v5_load_rejects_inconsistent_event_format_metadata(
-    tmp_path: Path, v5_scene: SceneResult, source: EventSource, changes: dict[str, Any],
-) -> None:
-    scene = v5_scene if source == "annotation" else _v5_with_prediction(v5_scene, source)
-    path = tmp_path / "v5.npz"
-    save_scene_result(scene, path)
-    scene.metadata["ball_events"].update(changes)
-    path.with_suffix(".metadata.json").write_text(json.dumps(scene.metadata), encoding="utf-8")
-    with pytest.raises(ValueError, match="Invalid ball-event version, provenance or enum order"):
-        load_scene_result(path)
+from tests.support.tennis_scene.scene_result_v5_fixtures import _v5_with_prediction
+from tests.support.tennis_scene.scene_result_v5_fixtures import v5_scene as v5_scene
 
 
 @pytest.mark.parametrize(("column", "value", "message"), [
@@ -168,56 +40,11 @@ def test_legacy_versions_cannot_carry_player_identity_fields(
         validate_scene_player_identities(v2_scene, version=version)
 
 
-@pytest.mark.parametrize("identities", [None, {"version": 1}])
-def test_v4_save_and_load_reject_reserved_identity_metadata(
-    tmp_path: Path, v4_scene: SceneResult, identities: object,
-) -> None:
-    path = tmp_path / "v4.npz"
-    save_scene_result(v4_scene, path)
-    v4_scene.metadata["player_identities"] = identities
-    with pytest.raises(ValueError, match="Player identity metadata .* require SceneResult v5"):
-        save_scene_result(v4_scene, tmp_path / "invalid.npz")
-    path.with_suffix(".metadata.json").write_text(json.dumps(v4_scene.metadata), encoding="utf-8")
-    with pytest.raises(ValueError, match="Player identity metadata .* require SceneResult v5"):
-        load_scene_result(path)
-
-
 @pytest.mark.parametrize("field", PLAYER_IDENTITY_FIELDS)
 def test_v5_requires_every_identity_array_on_save(v5_scene: SceneResult, field: str) -> None:
     setattr(v5_scene, field, None)
     with pytest.raises(ValueError, match=field):
         validate_scene_result_arrays(v5_scene)
-
-
-@pytest.mark.parametrize(
-    ("column", "dtype"),
-    [("player_track_ids", "int64"), ("player_identity_score", "float64"),
-     ("player_frame_global_id_index", None), ("ball_event_subtype", None)],
-)
-def test_v5_load_rejects_wrong_raw_types_and_missing_columns(
-    tmp_path: Path, v5_scene: SceneResult, column: str, dtype: str | None,
-) -> None:
-    path = tmp_path / "scene.npz"
-    save_scene_result(v5_scene, path)
-    with np.load(path, allow_pickle=False) as archive:
-        arrays = dict(archive)
-    if dtype is None:
-        del arrays[column]
-    else:
-        arrays[column] = arrays[column].astype(dtype)
-    np.savez_compressed(path, **arrays)
-    with pytest.raises(ValueError, match=column):
-        load_scene_result(path)
-
-
-def test_v5_load_rejects_duplicate_array_names(tmp_path: Path, v5_scene: SceneResult) -> None:
-    path = tmp_path / "scene.npz"
-    save_scene_result(v5_scene, path)
-    with ZipFile(path, "a") as archive, pytest.warns(UserWarning, match="Duplicate name"):
-        member = "player_identity_status.npy"
-        archive.writestr(member, archive.read(member))
-    with pytest.raises(ValueError, match="duplicate array names"):
-        load_scene_result(path)
 
 
 @pytest.mark.parametrize(

@@ -1,13 +1,11 @@
 """CPU fixtures for the RT-DETRv4 comparison adapter's image and box contracts."""
 
 import json
-import subprocess
-import sys
 from importlib import import_module
-from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
+import onnx
 import pytest
 import torch
 from numpy.typing import NDArray
@@ -15,41 +13,11 @@ from torch import nn
 from torchvision.ops import box_convert
 
 from src.tennis_scene.evaluation.player_pose.scoring import FrameKey, ReferenceFrame
-
-RUN = (
-    Path(__file__).resolve().parents[5]
-    / "knowledge/runs/run-meiji-player-model-comparison"
+from tests.support.tennis_scene.evaluation.player_pose.rtdetrv4_fixtures import (
+    adapter as adapter,
 )
+
 PARITY_REASON = "PT32計測はスコープ外（ユーザー判断 2026-11-25）"
-
-
-@pytest.fixture
-def adapter(monkeypatch):
-    monkeypatch.syspath_prepend(str(RUN))
-    monkeypatch.setattr(sys, "dont_write_bytecode", True)
-    return import_module("rtdetrv4")
-
-
-def test_loads_release_serialization_and_selects_ema_weights(adapter, tmp_path):
-    class Deployable(nn.Linear):
-        def deploy(self):
-            return self
-
-    path = tmp_path / "official.pth"
-    torch.save(
-        {
-            "ema": {"module": {"weight": torch.tensor([[1.0, -2.0]])}},
-            "model": {"weight": torch.tensor([[3.0, 4.0]])},
-        },
-        path,
-        _use_new_zipfile_serialization=False,
-    )
-    assets = adapter.Assets("rtdetrv4-l", tmp_path, path)
-    config = SimpleNamespace(model=Deployable(2, 1, bias=False))
-
-    loaded = adapter._load_pt_model(assets, config)
-
-    assert loaded.model(torch.tensor([[5.0, 3.0]])).item() == -1.0
 
 
 def test_cached_positional_embeddings_move_and_do_not_enter_state_dict(adapter):
@@ -194,68 +162,6 @@ def test_measurement_rejects_pt32_and_requires_explicit_parity_status(
     with pytest.raises(SystemExit):
         parser.parse_args([*args, "--backend", "trt16"])
     assert "--parity-not-evaluated-reason" in capsys.readouterr().err
-
-
-def test_queue_suite_runs_only_pt16_and_trt16(tmp_path, monkeypatch):
-    interpreter = tmp_path / ".venv/bin/python"
-    interpreter.parent.mkdir(parents=True)
-    interpreter.write_text(
-        f"#!{sys.executable}\n"
-        "import json, sys\n"
-        "from pathlib import Path\n"
-        "args = sys.argv[1:]\n"
-        "with Path('invocations.jsonl').open('a') as handle:\n"
-        "    handle.write(json.dumps(args) + '\\n')\n"
-        "if 'export' in args or 'build' in args:\n"
-        "    engine = Path(args[args.index('--engine-dir') + 1])\n"
-        "    engine.mkdir(parents=True, exist_ok=True)\n"
-        "    (engine / ('export.json' if 'export' in args else 'engine.json')).touch()\n"
-    )
-    interpreter.chmod(0o700)
-    repro = tmp_path / "repro"
-    repro.mkdir()
-    monkeypatch.setenv("TENNIS_RUN_ID", "test-queue-job")
-    monkeypatch.setenv("TENNIS_REPRO_DIR", str(repro))
-
-    command = [
-        "bash",
-        str(RUN / "rtdetrv4_run.sh"),
-        "rtdetrv4-l",
-        "speed",
-        "speed-pin",
-        "eval-pin",
-        "run-output",
-    ]
-    subprocess.run(command, cwd=tmp_path, check=True)
-
-    invocations = [
-        json.loads(line)
-        for line in (tmp_path / "invocations.jsonl").read_text().splitlines()
-    ]
-    assert [args[9] for args in invocations] == [
-        "accuracy",
-        "speed",
-        "speed",
-        "export",
-        "build",
-        "accuracy",
-        "speed",
-        "speed",
-    ]
-    measures = [args for args in invocations if "--backend" in args]
-    assert [args[args.index("--backend") + 1] for args in measures] == ["pt16"] * 3 + [
-        "trt16"
-    ] * 3
-    assert all("--pt32-dir" not in args for args in invocations)
-    assert all(
-        args[args.index("--parity-not-evaluated-reason") + 1] == PARITY_REASON
-        for args in measures
-    )
-    with pytest.raises(subprocess.CalledProcessError):
-        subprocess.run(command, cwd=tmp_path, check=True)
-    assert len((tmp_path / "invocations.jsonl").read_text().splitlines()) == len(
-        invocations
-    )
 
 
 def test_accuracy_receipt_records_unmeasured_parity(adapter, tmp_path, monkeypatch):
@@ -439,7 +345,6 @@ def test_diagnostic_keeps_prepared_image_order_in_both_batch_sizes(adapter):
 
 @pytest.fixture
 def fp32_attention_graph(adapter):
-    onnx = pytest.importorskip("onnx")
     probe = import_module("rtdetrv4_fp32attn")
     h, half = onnx.helper, onnx.TensorProto.FLOAT16
     scopes = [
@@ -531,7 +436,6 @@ def test_fp32_attention_rejects_an_unexpected_score_region(
 
 @pytest.mark.parametrize("batch_size", [1, 2])
 def test_fp32_attention_compares_swapped_slots_by_image(adapter, batch_size):
-    pytest.importorskip("onnx")
     probe = import_module("rtdetrv4_fp32attn")
     observed_calls: list[list[float]] = []
     pixels = torch.tensor([[1.0], [6.0], [12.0], [18.0]])
@@ -566,7 +470,6 @@ def test_fp32_attention_compares_swapped_slots_by_image(adapter, batch_size):
 
 
 def test_fp32_attention_keeps_raw_heads_when_an_early_batch_is_nonfinite(adapter):
-    pytest.importorskip("onnx")
     probe = import_module("rtdetrv4_fp32attn")
     forward_calls: list[float] = []
     pixels = torch.tensor([[1.0], [6.0], [12.0], [18.0]])
@@ -606,7 +509,6 @@ def test_fp32_attention_keeps_raw_heads_when_an_early_batch_is_nonfinite(adapter
 def test_fp32_attention_reuses_only_the_pinned_candidate_plan(
     adapter, tmp_path, monkeypatch, wrong_hash
 ):
-    pytest.importorskip("onnx")
     probe = import_module("rtdetrv4_fp32attn")
     plan_sha = "a" * 64
     args = SimpleNamespace(
