@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import subprocess
-from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -74,6 +73,46 @@ def test_recorded_regressions_are_selected_for_their_changed_path(
     assert any(changed in reason for reason in reasons if reason.startswith("run "))
 
 
+@pytest.mark.parametrize(
+    ("path", "workflows"),
+    [
+        (
+            ".github/workflows/ci.yml",
+            {"test_ci_test_lanes.py", "test_prepush_git.py", "test_knowledge_ci.py"},
+        ),
+        (
+            ".github/workflows/knowledge.yml",
+            {"test_ci_test_lanes.py", "test_prepush_git.py", "test_knowledge_ci.py"},
+        ),
+        (".agents/ops/lib/knowledge_ci.py", {"test_knowledge_ci.py"}),
+        (".spin/cmds.py", {"test_ci_test_lanes.py", "test_prepush_git.py"}),
+        (
+            "scripts/ci_metrics/unit_plugin.py",
+            {"test_ci_test_lanes.py", "test_prepush_git.py"},
+        ),
+        ("docs/installation/README.ja.md", set()),
+    ],
+)
+def test_prepush_checks_current_workflows_by_file(
+    path: str, workflows: set[str]
+) -> None:
+    selected, _ = prepush.select_tests(ROOT, [path])
+    targets = {"test_ci_test_lanes.py", "test_prepush_git.py", "test_knowledge_ci.py"}
+    assert {
+        Path(node).name
+        for node in selected
+        if Path(node.split("::")[0]).name in targets
+    } == workflows
+
+
+def test_local_rule_name_cannot_hide_a_registered_check(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setitem(prepush.LOCAL_RULES, "github-labels", prepush.Rule((), ()))
+    with pytest.raises(ValueError, match="duplicate pre-push rules.*github-labels"):
+        prepush.select_tests(ROOT, [".github/labels.yml"])
+
+
 def test_unrelated_changes_do_not_request_unscoped_tests() -> None:
     selected, reasons = prepush.select_tests(ROOT, ["assets/demonstration.webm"])
 
@@ -100,65 +139,6 @@ def test_consumer_checks_are_covered_once_when_a_source_file_also_changes() -> N
     ]
 
 
-@pytest.fixture
-def git(tmp_path: Path) -> Callable[..., str]:
-    def run(*args: str) -> str:
-        return subprocess.check_output(
-            ["git", "-c", "core.hooksPath=/dev/null", *args],
-            cwd=tmp_path,
-            stderr=subprocess.PIPE,
-            text=True,
-        ).strip()
-
-    run("init", "-b", "main")
-    run("config", "user.name", "Test")
-    run("config", "user.email", "test@example.com")
-    run("config", "commit.gpgSign", "false")
-    return run
-
-
-def test_diff_excludes_main_only_changes_and_includes_both_rename_paths(
-    tmp_path: Path, git: Callable[..., str]
-) -> None:
-    before = "before\nrename.py"
-    after = "after rename.py"
-    (tmp_path / before).write_text("print('example')\n")
-    git("add", "--", before)
-    git("commit", "-m", "base")
-    git("branch", "work")
-    (tmp_path / "main-only.py").touch()
-    git("add", "main-only.py")
-    git("commit", "-m", "main change")
-    git("update-ref", "refs/remotes/origin/main", "main")
-    git("switch", "work")
-    git("mv", "--", before, after)
-    git("commit", "-m", "work change")
-    (tmp_path / "uncommitted.py").touch()
-    git("add", "uncommitted.py")
-
-    assert set(prepush.changed_paths(tmp_path, "origin/main", "HEAD")) == {
-        before,
-        after,
-    }
-
-
-def test_gitlink_update_requests_checks_even_when_git_ignores_submodules(
-    tmp_path: Path, git: Callable[..., str]
-) -> None:
-    path = "third_party/nht"
-    # Gitlinks can point to commits in a separate repo with no working-tree checkout.
-    for oid in ("a" * 40, "b" * 40):
-        git("update-index", "--add", "--cacheinfo", f"160000,{oid},{path}")
-        git("commit", "-m", "record submodule revision")
-
-    git("config", "diff.ignoreSubmodules", "all")
-    assert git("diff", "--name-only", "HEAD^...HEAD") == ""
-    changed = prepush.changed_paths(tmp_path, "HEAD^", "HEAD")
-    assert changed == [path]
-    selected, _ = prepush.select_tests(ROOT, changed)
-    assert ARCHITECTURE in selected
-
-
 @pytest.mark.parametrize(
     ("lease_fd", "resource_options", "child_status"),
     [
@@ -181,7 +161,7 @@ def test_cli_propagates_pytest_failure_with_the_selected_target(
     resource_options: list[str],
     child_status: int,
 ) -> None:
-    run = subprocess.run
+    monkeypatch.setattr(prepush, "_revision", lambda root, ref: "a" * 40)
     target = "tests/e2e/development/test_precommit.py"
     if lease_fd is None:
         monkeypatch.delenv("TL_LOCAL_RESOURCE_LEASE_FD", raising=False)
@@ -191,9 +171,6 @@ def test_cli_propagates_pytest_failure_with_the_selected_target(
     def run_with_pytest_failure(
         command: list[str], **kwargs: Any
     ) -> subprocess.CompletedProcess[bytes]:
-        if command[0] == "git":
-            result: subprocess.CompletedProcess[bytes] = run(command, **kwargs)
-            return result
         assert command == [
             "bash",
             str(ROOT / ".agents/ops/pytest_locked.sh"),
@@ -221,9 +198,16 @@ def test_cli_propagates_pytest_failure_with_the_selected_target(
     assert "Pre-push pytest exited 1" in output
 
 
-def test_missing_base_is_a_selection_error(capsys: pytest.CaptureFixture[str]) -> None:
-    with pytest.raises(SystemExit) as error:
-        prepush.main(["--base", "refs/heads/missing-prepush-base", "--list"])
+def test_diff_parses_nul_delimited_names_without_splitting_newlines(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def diff(root: Path, *args: str) -> bytes:
+        assert args[0] == "diff" and "-z" in args and "--no-renames" in args
+        assert "base...head" in args
+        return b"before\nrename.py\x00after rename.py\x00"
 
-    assert error.value.code == 2
-    assert "cannot determine changed paths" in capsys.readouterr().err
+    monkeypatch.setattr(prepush, "_git", diff)
+    assert prepush.changed_paths(ROOT, "base", "head") == [
+        "before\nrename.py",
+        "after rename.py",
+    ]

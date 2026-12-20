@@ -30,7 +30,6 @@ from .runner import write_json
 from .shards import assign_groups, group_key, inspect_shards, read_timing_profile
 
 REPOSITORY = "Motoki0705/tennis-lab"
-TIMING_PROFILE = Path("scripts/ci_metrics/cpu-file-times.json")
 
 
 class IneligibleRun(ValueError):
@@ -538,7 +537,7 @@ def add_parser(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--baseline",
         type=Path,
-        default=TIMING_PROFILE,
+        required=True,
         help="Existing profile used for the comparison",
     )
     parser.add_argument(

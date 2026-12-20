@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import struct
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, cast
 
@@ -20,7 +21,6 @@ _DATA_CANDIDATES = (
     PROJECT_ROOT / "data" / "plcs",
     Path("/home/kamimura/projects/tennis-lab/data/plcs"),
 )
-DATA_ROOT = next((path for path in _DATA_CANDIDATES if path.is_dir()), None)
 
 FORMS = ("single_object",)
 EXPECTED_CAMERAS = {
@@ -125,22 +125,21 @@ def _decode(result_bytes: bytes) -> tuple[dict[str, Any], np.ndarray]:
     return header, payload
 
 
-def _dataset_root() -> Path:
-    assert DATA_ROOT is not None
-    return DATA_ROOT
+@pytest.fixture
+def dataset_root() -> Iterator[Path]:
+    for path in _DATA_CANDIDATES:
+        if path.is_dir():
+            yield path
+            return
+    pytest.skip("PLCS dataset is unavailable")
 
 
-def _repo_root() -> Path:
-    # ``DATA_ROOT`` is ``<repo>/data/plcs``; the worktree omits the data tree.
-    return _dataset_root().parents[1]
-
-
-@pytest.mark.skipif(DATA_ROOT is None, reason="PLCS dataset is unavailable")
+@pytest.mark.local_data
 @pytest.mark.parametrize("form", FORMS)
-def test_preview_exposes_gt_and_cameras_for_every_form(form: str) -> None:
+def test_preview_exposes_gt_and_cameras_for_every_form(form: str, dataset_root: Path) -> None:
     service = InferenceService(
-        data_root=_dataset_root(),
-        checkpoint_root=_repo_root() / "outputs" / "plcs",
+        data_root=dataset_root,
+        checkpoint_root=dataset_root.parents[1] / "outputs" / "plcs",
         device="cpu",
         project_root=PROJECT_ROOT,
     )
@@ -175,11 +174,11 @@ def test_preview_exposes_gt_and_cameras_for_every_form(form: str) -> None:
     assert np.isfinite(payload).all()
 
 
-@pytest.mark.skipif(DATA_ROOT is None, reason="PLCS dataset is unavailable")
-def test_preview_window_slices_ground_truth_on_real_scene() -> None:
+@pytest.mark.local_data
+def test_preview_window_slices_ground_truth_on_real_scene(dataset_root: Path) -> None:
     service = InferenceService(
-        data_root=_dataset_root(),
-        checkpoint_root=_repo_root() / "outputs" / "plcs",
+        data_root=dataset_root,
+        checkpoint_root=dataset_root.parents[1] / "outputs" / "plcs",
         device="cpu",
         project_root=PROJECT_ROOT,
     )
@@ -196,6 +195,3 @@ def test_preview_window_slices_ground_truth_on_real_scene() -> None:
         != windowed["tracks"][0]["position"]["shape"]
     )
     assert any("のみを表示" in warning for warning in windowed["warnings"])
-
-
-pytestmark = pytest.mark.local_data

@@ -590,7 +590,7 @@ of the matching durable record from preserved evidence before retrying `recover`
 Preserve all conflicting records. Publication and checkpoint operation journals use
 atomic JSON replacement and the same committed-record validation.
 
-The persistence sequences below are exercised at every recorded filesystem mutation
+The persistence sequences below are checked
 in the [crash-boundary tests](../../../tests/integration/agents_ops/test_storage_tier_crash_boundaries.py).
 The [boundary inventory](../../../tests/support/agents_ops/fixtures/storage-crash-boundaries.json)
 includes JSON temporary creation/write/flush/fsync/replacement, copy chunks and
@@ -602,10 +602,22 @@ binary copies retain their first and next chunk boundaries. The
 exercise copies larger than 8 MiB, partially written large JSON, torn appends and
 changed repair evidence. An injected existing-file write must fail exact trace coverage. Directory fsync calls share
 the preceding mutation's observable process-crash state. These are process-exit tests.
-Every interrupted state is mapped to a [recovery sequence](../../../tests/support/agents_ops/fixtures/storage-recovery-boundaries.json).
+Every interrupted state maps to a [recovery sequence](../../../tests/support/agents_ops/fixtures/storage-recovery-boundaries.json).
+The default run compares complete traces for all operations and interrupts representative
+publication, quarantine, deletion and journal repair steps.
 The [recovery-boundary tests](../../../tests/integration/agents_ops/test_storage_tier_recovery_boundaries.py)
-interrupt each distinct sequence again and require canonical payload equality and a
-successful unselected daily cycle after the documented repair.
+interrupt recovery again. After the documented repair, the canonical payload must match and
+the daily cycle must succeed without arguments.
+The [unit tests](../../../tests/unit/agents_ops/test_storage_tier_recovery.py) check restoration,
+identity mismatch, an occupied destination and preservation of torn journal bytes.
+
+Run every recorded interruption point when changing persistence order or recovery logic.
+
+```bash
+TL_STORAGE_BOUNDARIES=all CUDA_VISIBLE_DEVICES= bash .agents/ops/pytest_locked.sh \
+  tests/integration/agents_ops/test_storage_tier_crash_boundaries.py \
+  tests/integration/agents_ops/test_storage_tier_recovery_boundaries.py
+```
 
 | Operation | Persistence sequence |
 |---|---|

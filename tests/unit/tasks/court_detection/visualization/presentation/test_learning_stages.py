@@ -5,18 +5,13 @@ from __future__ import annotations
 import hashlib
 import json
 import shutil
-from collections.abc import Mapping
 from pathlib import Path
 
-import av
 import numpy as np
 import pytest
 from hydra import compose, initialize_config_dir
-from matplotlib.colors import to_rgb
 from omegaconf import DictConfig, OmegaConf, open_dict
-from PIL import Image
 
-from src.tasks.base.visualization.presentation import style
 from src.tasks.court_detection.visualization.presentation.configuration import (
     DEFAULT_CONFIG,
     build_request,
@@ -29,33 +24,19 @@ from src.tasks.court_detection.visualization.presentation.learning_stages import
     court_architecture,
     learning_clock,
     load_court_run,
-    render_learning_stages,
     supervision_paths,
     trailing_mean,
 )
-from src.utils.paths import PROJECT_ROOT
+from tests.support.tasks.court_detection.visualization.presentation.learning_stages_fixtures import (
+    _seconds,
+)
+from tests.support.tasks.court_detection.visualization.presentation.learning_stages_fixtures import (
+    run as run,
+)
+from tests.support.tasks.court_learning import BUNDLE
+from tests.support.tasks.court_learning import config as config
 
 pytestmark = pytest.mark.unit
-BUNDLE = PROJECT_ROOT / "knowledge/runs/run-i983-court-dinov3-b-s42"
-
-
-@pytest.fixture(scope="module")
-def run() -> CourtRunLog:
-    return load_court_run(BUNDLE)
-
-
-@pytest.fixture
-def config() -> DictConfig:
-    with initialize_config_dir(
-        config_dir=str(DEFAULT_CONFIG.parent), version_base="1.3"
-    ):
-        return compose(config_name=DEFAULT_CONFIG.stem)
-
-
-def _seconds() -> Mapping[str, float]:
-    return {"intro": 4, "warmup": 8, "train": 26, "select": 4, "handoff": 3}
-
-
 def test_reads_all_real_measurements_and_best_checkpoint(run: CourtRunLog) -> None:
     assert run.steps_per_epoch == 1658
     assert run.warmup_steps == 4974
@@ -233,32 +214,6 @@ def test_moving_average_uses_only_observed_values() -> None:
     np.testing.assert_array_equal(trailing_mean(values, 3)[:3], [10, 15, 20])
 
 
-def test_three_frame_smoke_and_handoff_colors(run: CourtRunLog) -> None:
-    story = CourtLearningStory(run, seconds=_seconds(), fps=30, width=640, height=360)
-    frames = [
-        story.render_frame(story.stills[name]) for name in ("intro", "train", "handoff")
-    ]
-    for frame in frames:
-        assert frame.shape == (360, 640, 3)
-        assert frame.dtype == np.uint8
-        assert np.unique(frame.reshape(-1, 3), axis=0).shape[0] > 20
-    assert not np.array_equal(frames[0], frames[1])
-    for head in ("kp", "line"):
-        patch = next(
-            patch
-            for patch in story.diagram.patches
-            if patch.get_gid() == f"block:{head}"
-        )
-        np.testing.assert_allclose(
-            patch.get_facecolor()[:3], to_rgb(style.COURT_HEAD_COLORS[head])
-        )
-        assert patch.get_alpha() == 1
-    frozen = next(
-        patch for patch in story.diagram.patches if patch.get_gid() == "block:dinov3"
-    )
-    assert frozen.get_alpha() == pytest.approx(0.18)
-
-
 def test_validation_points_appear_only_at_cursor_and_selection_keeps_history(
     run: CourtRunLog,
 ) -> None:
@@ -282,33 +237,3 @@ def test_invalid_output_config_is_rejected(
     OmegaConf.update(config, field, value)
     with pytest.raises(ValueError):
         build_request(config)
-
-
-def test_small_export_preserves_measurements_provenance_and_stills(
-    config: DictConfig, tmp_path: Path
-) -> None:
-    config.paths.output_root = str(tmp_path)
-    config.run.output_dir = "story"
-    config.width, config.height, config.gif_width = 320, 180, 160
-    config.fps, config.gif_fps = 10, 10
-    for name in config.seconds:
-        config.seconds[name] = 0.1
-    request = build_request(config)
-    output = render_learning_stages(request)
-    manifest = json.loads((output / "manifest.json").read_text())
-    assert manifest["frame_count"] == 5
-    assert manifest["checkpoint"]["step"] == 29844
-    assert manifest["provenance"]["run_id"] == BUNDLE.name
-    assert "schematic" in manifest["provenance"]
-    assert "val_semline" in manifest["scalars"]
-    assert len(manifest["inputs"]["sha256"]) >= 7
-    assert len(manifest["git_commit"]) == 40
-    for name in ("intro", "train", "select", "handoff"):
-        with Image.open(output / f"stills/{name}.png") as image:
-            assert image.size == (320, 180)
-    with av.open(str(output / "learning_stages.mp4")) as video:
-        assert len(list(video.decode(video=0))) == 5
-    with Image.open(output / "learning_stages.gif") as gif:
-        assert gif.size == (160, 90)
-    with pytest.raises(FileExistsError):
-        render_learning_stages(request)

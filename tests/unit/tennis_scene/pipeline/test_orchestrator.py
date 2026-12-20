@@ -1,7 +1,6 @@
 """Dependency order and synchronization contracts, independent of model execution."""
 
 from pathlib import Path
-from typing import Any
 
 import pytest
 
@@ -10,27 +9,15 @@ from src.tennis_scene.pipeline.orchestration.feature_flags import (
 )
 from src.tennis_scene.pipeline.orchestration.source import build_clip_source
 from src.utils.video import VideoInfo
+from tests.support.tennis_scene.pipeline.orchestrator_fixtures import (
+    _runtime_with_assets,
+    _source,
+)
 
 
 def flags() -> dict[str, bool]:
     from src.tennis_scene.pipeline.orchestration.feature_flags import OPTIONAL_FEATURES
     return dict.fromkeys(OPTIONAL_FEATURES, True)
-
-
-def _runtime_with_assets(tmp_path: Path) -> Any:
-    from src.tennis_scene.pipeline.recipes.assets import enabled_model_assets
-    from tests.unit.tennis_scene.pipeline.test_auto_pipeline import (
-        materialize_assets,
-        runtime,
-    )
-    cfg = runtime(tmp_path)
-    materialize_assets(enabled_model_assets(cfg).values(), tmp_path, court=cfg.court_kp)
-    return cfg
-
-
-def _source(tmp_path: Path) -> Any:
-    from src.tennis_scene.pipeline.contracts import ClipSource, SourceVideo
-    return ClipSource("clip", tuple(SourceVideo(c, tmp_path / f"{c}.mp4", "hash", 24, 30., 1280, 720) for c in ("cam0", "cam1", "cam2")))
 
 
 def test_runtime_dependencies_come_from_component_declarations(tmp_path: Path) -> None:
@@ -69,26 +56,6 @@ def test_runtime_dependencies_come_from_component_declarations(tmp_path: Path) -
     assert order[-2:] == ("scene_assembly", "event_detection")
     assert nodes["event_detection"].bindings == {"scene": "scene_assembly"}
     assert (nodes["event_detection"].io.inputs["scene"].version, nodes["event_detection"].io.version) == (2, 3)
-
-
-def test_stage_only_runtime_stops_at_assembly_and_cannot_publish_a_scene(tmp_path: Path) -> None:
-    from dataclasses import replace
-
-    from src.tennis_scene.pipeline.orchestration.orchestrator import (
-        TennisSceneOrchestrator,
-    )
-    from src.tennis_scene.pipeline.recipes.standard import standard_definition
-    from src.utils.configuration import PathRole
-
-    cfg = replace(_runtime_with_assets(tmp_path), event_detection=None)
-    nodes = standard_definition(cfg, _source(tmp_path), code_identity="test")
-    assert nodes[-1].name == "scene_assembly" and all(node.name != "event_detection" for node in nodes)
-    app = TennisSceneOrchestrator(cfg)
-    with pytest.raises(ValueError, match=r"event_detection\.method"):
-        app.run((), video_role=PathRole.DATA, camera_ids=(), store_root=tmp_path / "store")
-    with pytest.raises(ValueError, match=r"event_detection\.method"):
-        app.publication_identity()
-    assert not (tmp_path / "store").exists()
 
 
 def test_missing_enabled_asset_stops_the_definition(tmp_path: Path) -> None:
@@ -171,21 +138,6 @@ def test_every_standard_component_has_one_execution_mode_and_node(tmp_path: Path
     assert tuple(cfg.component_sources) == STANDARD_COMPONENTS
     nodes = standard_definition(cfg, _source(tmp_path), code_identity="test")
     assert {node.name.split("/")[0] for node in nodes} == set(STANDARD_COMPONENTS)
-
-
-@pytest.mark.parametrize("asset", ["backbone", "dinov3_source/hubconf.py"])
-def test_completed_clip_identity_includes_external_court_assets(tmp_path: Path, asset: str) -> None:
-    from src.tennis_scene.pipeline.components.court.court_kp import CourtKPModule
-    from src.tennis_scene.pipeline.orchestration.orchestrator import (
-        TennisSceneOrchestrator,
-    )
-
-    cfg = _runtime_with_assets(tmp_path)
-    pipeline = TennisSceneOrchestrator(cfg)
-    original = pipeline.publication_identity()
-    path = CourtKPModule(cfg.court_kp).model_specs()["court"].weights[asset]
-    path.write_bytes(b"changed external Court input")
-    assert pipeline.publication_identity() != original
 
 
 @pytest.mark.parametrize("different", [VideoInfo(25., 1920, 1080, 20), VideoInfo(30., 1280, 720, 20), VideoInfo(30., 1920, 1080, 19)])

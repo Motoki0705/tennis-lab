@@ -58,17 +58,19 @@ DPTとqueryの逐次更新、encoder転送、評価集合の一致は
 
 | 層 | 確かめる範囲と置き方 |
 |---|---|
-| `unit/` | 局所的な入出力、数値契約、入力の同値クラス・異常分類を検証する。`src/` の純粋ロジックは原則として階層を mirror し、`test_<module>.py` に置く |
+| `unit/` | 局所的な入出力、数値契約、入力の同値クラス・異常分類を、小さな入力と CPU だけで検証する。`src/` の純粋ロジックは原則として階層を mirror し、`test_<module>.py` に置く |
 | `integration/` | 複数モジュールの接続、実 Trainer と model/loss/optimizer の最小更新、保存・復元など、単体では守れない境界を検証する |
 | `e2e/` | CLI、実 git、HTTP、pipeline の公開入口から、接続・終了状態・失敗伝播を代表例で検証する |
+
+一つの関数・クラスの形式や拒否条件を確認する小さな一時ファイルは Unit で使える。
+別の段階で保存物を再読込する比較・再開・引き継ぎ、公開後の台帳復旧、Controller やワーカーの再生成、
+動画の符号化・復号は、fixture で行う場合も Integration に置く。
 
 異常入力の網羅は軽い層で行い、重い公開入口で同じ異常分類を繰り返さない。入口ごとに異なる契約がある場合はそれを残し、同じ入力軸との直積を避ける。fixture や mock の有無だけで層を決めず、何を実行して何を代替したかを明記する。
 
 学習 smoke は、そのモデルの契約を踏む最小の有効構成・データ・更新回数にする。共通学習基盤の検証をモデルごとに複写せず、モデル固有の loss、勾配接続、更新、保存・再開などの不足を補う。共通基盤の成功だけで各モデルの正しさを保証したことにはしない。
 
 ### ケース数と実行時間
-
-この節は CI summary（[#1542](https://github.com/Motoki0705/tennis-lab/issues/1542)）が参照する閾値の正本とする。
 
 | 対象 | 基準と超える場合の扱い |
 |---|---|
@@ -112,22 +114,33 @@ SIGALRM を使うので main thread からだけ使え、入れ子にはでき�
 
 代表的な不具合を一時的に注入し、変更前後のテストが対応する契約違反で失敗することを確認する。例えば view 軸の入れ替えや拒否分岐の無効化を使い、単なる起動失敗を検出力の証拠にしない。注入を戻した通常実行が通ることも確かめ、変異・実行 node・失敗内容・復元後の結果を記録する。未実施なら理由と未確認の範囲を明記する。
 
-重さ、private API の利用、mock、往復検証という属性だけで価値を判断しない。重くても固有の契約を守るテストは残す。
+同じ契約と故障を検出する重複は代表例に統合し、代替なしの削除は契約が廃止された場合に限る。
+重さ、private API の利用、mock、往復検証という属性だけで価値を判断しない。
 
-### CI レーンとの関係
+### CI とローカル実行
 
-`unit/integration/e2e` は検証範囲の分類であり、実行頻度とは別である。配置を移しただけで CI から外れたり、実行時間が減ったりするわけではない。
+[CI](../.github/workflows/ci.yml) は変更パスを問わず、全 PR と main への push で CPU の Unit を実行する。
+[`spin test --unit-ci`](../.spin/cmds.py) は `tests/unit/` と `src/tennis_web/tests/` を収集する。
+両方とも `unit` の明示は不要。Web の統合試験には `integration`、公開入口の試験には `e2e` を付ける。
+`integration`、`e2e`、`cuda`、`local_data`、`postgres`、`system_deps` は選択から外す。
+収集エラー、対象の漏れ・混入、0 件、選択した試験の skip は失敗になる。
+Unit 専用の実行では、設定ファイル・ルートと `python_files`・`python_classes`・`python_functions` を
+リポジトリの `pyproject.toml` と照合する。
+`--lf` / `--last-failed` と `--collect-only`・`--setup-only`・`--setup-plan` などは環境変数経由でも拒否し、
+選択した各 node の call がちょうど1件あることを照合する。収集調査・絞り込みには通常の pytest を使う。
+[実行時の検査](../scripts/ci_metrics/unit_boundaries.py) は子プロセス起動、ソケットの接続・待ち受け、
+PyAV の動画ストリームと動画コーデックの encode・decode、Starlette の TestClient、Lightning Trainer の fit・validate・test・predict と checkpoint 保存、
+LightningModule の checkpoint 復元、PyTorch の Optimizer と LRScheduler の状態復元を検出する。
+また、`torch.load` の返り値の直下または `state_dict`・`model` 直下の Tensor を
+`Module.load_state_dict` に渡す復元を検出する。メモリ内だけの重みの複製は数値比較に使える。
+独自の保存形式や複数モジュールの接続は、fixture での実行も含めてレビューする。同一プロセスで引数の拒否や代替処理への値渡しを検査する場合も、
+公開 CLI で成果物を生成・再読込する経路は E2E に分ける。
 
-CI の常時実行から外す file は [`scripts/ci_metrics/lanes.json`](../scripts/ci_metrics/lanes.json) に登録する。
-項目・PR/mainの選別・監査・成功証拠は [CI レーンの正本](../scripts/ci_metrics/README.ja.md#レーン登録表と計画)を参照する。
-この文書に別の登録表や選別規則を作らない。
-
-実際のffmpeg・rcloneを実行するテストは `system_deps` markerで宣言する。
-コマンド文字列を検査するテストや、テスト自身のfake実行ファイルだけを使うテストには付けない。
-これはunit/integration/e2eとは独立した実行環境の宣言である。
-CIの実行経路・固定版の取得・全件実行とskipの監査は
-[CIレーンの正本](../scripts/ci_metrics/README.ja.md#固定したシステム実行環境)を参照する。
-新しい外部実行ファイルを加える場合も、既存のテスト設計に取得版・検証方法・担当・障害時の終了を含める。
+Integration と E2E は定期実行せず、該当する接続・公開入口の変更時や大規模変更時に、担当者が
+`bash .agents/ops/pytest_locked.sh <対象パス>` でローカル実行する。
+実 DB は使い捨ての PostgreSQL で検証し、実際の ffmpeg・rclone を使う試験だけに
+`system_deps` を付ける（[固定版の準備](../scripts/ci_metrics/README.ja.md#固定したシステム実行環境)）。
+GPU・ローカル資産が必要な試験には `cuda`・`local_data` を明記し、対応する環境で確認する。
 
 ## 配置例
 

@@ -1,4 +1,4 @@
-"""Every recorded persistence boundary must recover into an operational daily cycle."""
+"""Verify all persistence traces and interrupt selected operations before recovery."""
 
 from __future__ import annotations
 
@@ -8,7 +8,10 @@ from pathlib import Path
 import pytest
 
 from tests.support.agents_ops.storage_crashes import (
+    CRASH_TRACES,
+    RECOVERY,
     SCENARIOS,
+    exhaustive_boundaries,
     finish_recovery,
     payloads,
     prepare,
@@ -16,52 +19,55 @@ from tests.support.agents_ops.storage_crashes import (
 )
 from tests.support.agents_ops.storage_tier import OPS
 
-TABLE = json.loads(
+# Select durable state transitions by label. A renamed or missing step must fail
+# collection, even when only the representative set is requested.
+STOPS = (
+    ("mirror-new", "write:stream-1:E/data/task/.storage-tier-stage-{id}/a.bin"),
+    ("mirror-update", "rename:E/data/task/.storage-tier-stage-{id}->E/data/task/v1"),
+    ("mirror-hardlinks", "append:removals:claimed:a.bin"),
+    ("hydrate", "rename:D/data/task/.storage-tier-hydrate-{id}->D/data/task/v1"),
+    ("discard-hydrate", "append:removals:claimed:a.bin"),
+    ("partial-mirror", "append:audit:stage_preserved"),
+    ("index-legacy", "json:legacy-manifests:committed"),
     (
-        Path(__file__).resolve().parents[2]
-        / "support/agents_ops/fixtures/storage-crash-boundaries.json"
-    ).read_text()
+        "checkpoint-hardlinks",
+        "json:checkpoint-file-operations:publishing/published=1/archived=0",
+    ),
+    ("evict", "rename:D/data/task/v1->D/data/task/.storage-tier-trash-{id}"),
+    ("evict-hardlinks", "append:removals:claimed:a.bin"),
+    ("evict", "unlink:D/data/task/.storage-tier-retained-{id}/{id}"),
+    ("evict", "json:transactions:complete"),
+    ("orphan-recovery", "append:audit:recovery_incomplete"),
+    ("repair-audit", "json:journal-repairs:prepared"),
 )
 
-RECOVERY = json.loads(
-    (
-        Path(__file__).resolve().parents[2]
-        / "support/agents_ops/fixtures/storage-recovery-boundaries.json"
-    ).read_text()
-)
 
-
-def boundaries(scenario: str, phase: str = "all") -> list:
-    trace = TABLE[scenario]
-    split = next(
-        (i for i, value in enumerate(trace) if "transactions" in value), len(trace)
-    )
-    if phase in {"quarantine", "deletion"}:
-        split = trace.index("json:transactions:verified") + 1
+def boundaries() -> list:
+    stops = [
+        (scenario, CRASH_TRACES[scenario].index(label)) for scenario, label in STOPS
+    ]
+    if exhaustive_boundaries():
+        stops = [
+            (scenario, i)
+            for scenario in SCENARIOS
+            for i in range(len(CRASH_TRACES[scenario]))
+        ]
     return [
-        pytest.param(i, value, id=f"{i:03}-{value}")
-        for i, value in enumerate(trace)
-        if phase == "all"
-        or (phase == "quarantine" and i < split)
-        or (phase == "deletion" and i >= split)
-        or (phase == "publication" and i < split)
-        or (phase == "removal" and i >= split)
+        pytest.param(scenario, i, id=f"{scenario}-{i:03}-{CRASH_TRACES[scenario][i]}")
+        for scenario, i in stops
     ]
 
 
-def exercise(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    scenario: str,
-    index: int,
-    boundary: str,
+@pytest.mark.parametrize("scenario,index", boundaries())
+def test_persistence_boundary(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, scenario: str, index: int
 ) -> None:
     monkeypatch.syspath_prepend(str(OPS))
     lab, unit, action = prepare(scenario, tmp_path)
     output = tmp_path / "crash.jsonl"
     code, trace = run_child(lab, action, output, stop=index)
     assert code == 91 and not output.with_suffix(".result.json").exists(), (code, trace)
-    assert trace == TABLE[scenario][: index + 1], (boundary, trace)
+    assert trace == CRASH_TRACES[scenario][: index + 1], trace
     temporaries = {p: p.read_bytes() for p in lab.config.state.rglob("*.tmp")}
     before = payloads(lab)
     recovery_output = tmp_path / "recovery.jsonl"
@@ -92,7 +98,13 @@ def test_persistence_trace_has_no_uncovered_boundary(
     lab, _, action = prepare(scenario, tmp_path)
     output = tmp_path / "trace.jsonl"
     code, trace = run_child(lab, action, output)
-    assert code == 0 and trace == TABLE[scenario], trace
+    assert code == 0 and trace == CRASH_TRACES[scenario], trace
+    # Even unsampled stops must still have a recovery route for this operation.
+    for index in range(len(trace)):
+        key = RECOVERY["mapping"][f"{scenario}/{index}"]
+        route = RECOVERY["routes"][key]
+        assert route["scenario"] == scenario
+        assert RECOVERY["mapping"][f"{scenario}/{route['origin_index']}"] == key
     outcome = json.loads(output.with_suffix(".result.json").read_text())
     expected = (
         1
@@ -103,229 +115,45 @@ def test_persistence_trace_has_no_uncovered_boundary(
     assert outcome[0] == expected, outcome
 
 
-@pytest.mark.parametrize("index,boundary", boundaries("mirror-new", "all"))
-def test_mirror_new_persistence_boundary(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, index: int, boundary: str
+@pytest.mark.parametrize("conflict", ["replaced-quarantine", "successor"])
+def test_recovery_preserves_conflicting_owners(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, conflict: str
 ) -> None:
-    exercise(tmp_path, monkeypatch, "mirror-new", index, boundary)
-
-
-@pytest.mark.parametrize("index,boundary", boundaries("mirror-update", "publication"))
-def test_mirror_update_publication_persistence_boundary(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, index: int, boundary: str
-) -> None:
-    exercise(tmp_path, monkeypatch, "mirror-update", index, boundary)
-
-
-@pytest.mark.parametrize("index,boundary", boundaries("mirror-update", "removal"))
-def test_mirror_update_removal_persistence_boundary(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, index: int, boundary: str
-) -> None:
-    exercise(tmp_path, monkeypatch, "mirror-update", index, boundary)
-
-
-@pytest.mark.parametrize("index,boundary", boundaries("hydrate", "all"))
-def test_hydrate_persistence_boundary(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, index: int, boundary: str
-) -> None:
-    exercise(tmp_path, monkeypatch, "hydrate", index, boundary)
-
-
-@pytest.mark.parametrize("index,boundary", boundaries("evict", "all"))
-def test_evict_persistence_boundary(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, index: int, boundary: str
-) -> None:
-    exercise(tmp_path, monkeypatch, "evict", index, boundary)
-
-
-@pytest.mark.parametrize("index,boundary", boundaries("discard-mirror", "publication"))
-def test_discard_mirror_publication_persistence_boundary(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, index: int, boundary: str
-) -> None:
-    exercise(tmp_path, monkeypatch, "discard-mirror", index, boundary)
-
-
-@pytest.mark.parametrize("index,boundary", boundaries("discard-mirror", "removal"))
-def test_discard_mirror_removal_persistence_boundary(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, index: int, boundary: str
-) -> None:
-    exercise(tmp_path, monkeypatch, "discard-mirror", index, boundary)
-
-
-@pytest.mark.parametrize("index,boundary", boundaries("discard-hydrate", "publication"))
-def test_discard_hydrate_publication_persistence_boundary(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, index: int, boundary: str
-) -> None:
-    exercise(tmp_path, monkeypatch, "discard-hydrate", index, boundary)
-
-
-@pytest.mark.parametrize("index,boundary", boundaries("discard-hydrate", "removal"))
-def test_discard_hydrate_removal_persistence_boundary(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, index: int, boundary: str
-) -> None:
-    exercise(tmp_path, monkeypatch, "discard-hydrate", index, boundary)
-
-
-@pytest.mark.parametrize("index,boundary", boundaries("partial-mirror", "all"))
-def test_partial_mirror_persistence_boundary(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, index: int, boundary: str
-) -> None:
-    exercise(tmp_path, monkeypatch, "partial-mirror", index, boundary)
-
-
-@pytest.mark.parametrize("index,boundary", boundaries("partial-hydrate", "all"))
-def test_partial_hydrate_persistence_boundary(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, index: int, boundary: str
-) -> None:
-    exercise(tmp_path, monkeypatch, "partial-hydrate", index, boundary)
-
-
-@pytest.mark.parametrize("index,boundary", boundaries("checkpoint-new", "all"))
-def test_checkpoint_new_persistence_boundary(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, index: int, boundary: str
-) -> None:
-    exercise(tmp_path, monkeypatch, "checkpoint-new", index, boundary)
-
-
-@pytest.mark.parametrize("index,boundary", boundaries("checkpoint-mirror", "all"))
-def test_checkpoint_mirror_persistence_boundary(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, index: int, boundary: str
-) -> None:
-    exercise(tmp_path, monkeypatch, "checkpoint-mirror", index, boundary)
-
-
-@pytest.mark.parametrize("index,boundary", boundaries("checkpoint-hydrate", "all"))
-def test_checkpoint_hydrate_persistence_boundary(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, index: int, boundary: str
-) -> None:
-    exercise(tmp_path, monkeypatch, "checkpoint-hydrate", index, boundary)
-
-
-@pytest.mark.parametrize("index,boundary", boundaries("recover-publication", "all"))
-def test_recover_publication_persistence_boundary(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, index: int, boundary: str
-) -> None:
-    exercise(tmp_path, monkeypatch, "recover-publication", index, boundary)
-
-
-@pytest.mark.parametrize("index,boundary", boundaries("recover-hydrate", "all"))
-def test_recover_hydrate_persistence_boundary(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, index: int, boundary: str
-) -> None:
-    exercise(tmp_path, monkeypatch, "recover-hydrate", index, boundary)
-
-
-@pytest.mark.parametrize("index,boundary", boundaries("recover-complete-stage", "all"))
-def test_recover_complete_stage_persistence_boundary(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, index: int, boundary: str
-) -> None:
-    exercise(tmp_path, monkeypatch, "recover-complete-stage", index, boundary)
-
-
-@pytest.mark.parametrize("index,boundary", boundaries("recover-evict", "all"))
-def test_recover_evict_persistence_boundary(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, index: int, boundary: str
-) -> None:
-    exercise(tmp_path, monkeypatch, "recover-evict", index, boundary)
-
-
-@pytest.mark.parametrize("index,boundary", boundaries("recover-retire", "all"))
-def test_recover_retire_persistence_boundary(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, index: int, boundary: str
-) -> None:
-    exercise(tmp_path, monkeypatch, "recover-retire", index, boundary)
-
-
-@pytest.mark.parametrize("index,boundary", boundaries("recover-discard", "all"))
-def test_recover_discard_persistence_boundary(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, index: int, boundary: str
-) -> None:
-    exercise(tmp_path, monkeypatch, "recover-discard", index, boundary)
-
-
-@pytest.mark.parametrize("index,boundary", boundaries("recover-copy", "all"))
-def test_recover_copy_persistence_boundary(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, index: int, boundary: str
-) -> None:
-    exercise(tmp_path, monkeypatch, "recover-copy", index, boundary)
-
-
-@pytest.mark.parametrize("index,boundary", boundaries("recover-checkpoint", "all"))
-def test_recover_checkpoint_persistence_boundary(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, index: int, boundary: str
-) -> None:
-    exercise(tmp_path, monkeypatch, "recover-checkpoint", index, boundary)
-
-
-@pytest.mark.parametrize(
-    "index,boundary", boundaries("recover-checkpoint-hydrate", "all")
-)
-def test_recover_checkpoint_hydrate_persistence_boundary(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, index: int, boundary: str
-) -> None:
-    exercise(tmp_path, monkeypatch, "recover-checkpoint-hydrate", index, boundary)
-
-
-@pytest.mark.parametrize(
-    "index,boundary", boundaries("mirror-hardlinks", "publication")
-)
-def test_mirror_hardlinks_publication_persistence_boundary(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, index: int, boundary: str
-) -> None:
-    exercise(tmp_path, monkeypatch, "mirror-hardlinks", index, boundary)
-
-
-@pytest.mark.parametrize("index,boundary", boundaries("mirror-hardlinks", "removal"))
-def test_mirror_hardlinks_removal_persistence_boundary(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, index: int, boundary: str
-) -> None:
-    exercise(tmp_path, monkeypatch, "mirror-hardlinks", index, boundary)
-
-
-@pytest.mark.parametrize("index,boundary", boundaries("evict-hardlinks", "quarantine"))
-def test_evict_hardlinks_quarantine_persistence_boundary(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, index: int, boundary: str
-) -> None:
-    exercise(tmp_path, monkeypatch, "evict-hardlinks", index, boundary)
-
-
-@pytest.mark.parametrize("index,boundary", boundaries("evict-hardlinks", "deletion"))
-def test_evict_hardlinks_deletion_persistence_boundary(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, index: int, boundary: str
-) -> None:
-    exercise(tmp_path, monkeypatch, "evict-hardlinks", index, boundary)
-
-
-@pytest.mark.parametrize("index,boundary", boundaries("checkpoint-hardlinks", "all"))
-def test_checkpoint_hardlinks_persistence_boundary(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, index: int, boundary: str
-) -> None:
-    exercise(tmp_path, monkeypatch, "checkpoint-hardlinks", index, boundary)
-
-
-@pytest.mark.parametrize("index,boundary", boundaries("index-legacy", "all"))
-def test_index_legacy_persistence_boundary(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, index: int, boundary: str
-) -> None:
-    exercise(tmp_path, monkeypatch, "index-legacy", index, boundary)
-
-
-@pytest.mark.parametrize("index,boundary", boundaries("orphan-recovery"))
-def test_orphan_recovery_persistence_boundary(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, index: int, boundary: str
-) -> None:
-    exercise(tmp_path, monkeypatch, "orphan-recovery", index, boundary)
-
-
-@pytest.mark.parametrize("index,boundary", boundaries("repair-audit"))
-def test_audit_repair_persistence_boundary(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, index: int, boundary: str
-) -> None:
-    exercise(tmp_path, monkeypatch, "repair-audit", index, boundary)
-
-
-@pytest.mark.parametrize("index,boundary", boundaries("repair-removals"))
-def test_removal_journal_repair_persistence_boundary(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, index: int, boundary: str
-) -> None:
-    exercise(tmp_path, monkeypatch, "repair-removals", index, boundary)
+    monkeypatch.syspath_prepend(str(OPS))
+    lab, unit, evict = prepare("evict", tmp_path)
+    # The second prepared record pins the identity actually moved by rename.
+    code, trace = run_child(
+        lab,
+        evict,
+        tmp_path / "evict.jsonl",
+        stop_when=lambda label: label.startswith(
+            "mkdir:D/data/task/.storage-tier-retained-"
+        ),
+    )
+    assert code == 91, trace
+    (record,) = (lab.config.state / "transactions").glob("*.json")
+    evidence = record.read_bytes()
+    source = lab.config.repo / unit.path
+    trash = lab.config.repo / json.loads(evidence)["quarantine"]
+    if conflict == "replaced-quarantine":
+        saved = trash.rename(tmp_path / "original")
+        trash.mkdir()
+        (trash / "foreign.bin").write_bytes(b"another owner")
+        with pytest.raises(
+            lab.filesystem.StorageError, match="quarantine identity changed"
+        ):
+            lab.engine.run("recover", [], dry_run=False)
+        assert (trash / "foreign.bin").read_bytes() == b"another owner"
+        assert not source.exists()
+        trash.rename(tmp_path / "foreign")
+        saved.rename(trash)
+    else:
+        source.mkdir()
+        successor = source.stat()
+        with pytest.raises(FileExistsError):
+            lab.engine.run("recover", [], dry_run=False)
+        assert source.stat().st_ino == successor.st_ino
+        source.rename(tmp_path / "successor")
+    assert record.read_bytes() == evidence
+    assert (trash / "a.bin").read_bytes() == b"apple\n"
+    finish_recovery(lab, unit)

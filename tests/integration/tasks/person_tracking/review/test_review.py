@@ -1,0 +1,323 @@
+from __future__ import annotations
+
+import json
+from dataclasses import replace
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from src.tasks.person_tracking.review.sources import (
+    CheckedFile,
+    ComponentStore,
+    PoseSource,
+    VideoFrames,
+)
+from src.tasks.player_association.evaluation.labels import (
+    CameraLabels,
+    ClipLabels,
+    LabelledPerson,
+)
+from src.tennis_scene.pipeline.storage.clip_store import ClipStore
+from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
+from src.utils.checksum import dual_sha256
+from src.utils.configuration import PathResolver
+from tests.support.tasks.person_tracking.review import (
+    campaign_fixture as campaign_fixture,
+)
+from tests.support.tasks.person_tracking.review import resolver, write_json
+
+
+def test_campaign_uses_snapshot_and_preserves_the_reviewed_raw_fragments(
+    campaign_fixture: tuple[PoseSource, Path, Path],
+) -> None:
+    source, _, _ = campaign_fixture
+    sequence = source.load("pose:chat_annotation+video__a")
+    assert source.catalog()["available"] == 1 and source.catalog()["clips"] == 3
+    assert (
+        sequence.summary()["observations"]
+        == sequence.summary()["selected_observations"]
+        == 3
+    )
+    assert [item["track_id"] for item in sequence.summary()["tracks"]] == [3, 8]
+    assert sequence.frame_info(2)["tracks"][0]["box"] is None
+    assert sequence.images.read(3).shape == (48, 64, 3)
+    track = sequence.frame_info(3)["tracks"][1]
+    assert track["raw_keypoints"] is None
+    assert track["adopted_pose"]["player_id"] == "player_1"
+    assert track["adopted_pose"]["keypoints"][0] == [7, 19, 0.75]
+    assert sequence.frame_info(2)["tracks"][1]["adopted_pose"] is None
+    assert sequence.metadata["raw_kind"] == "boxes"
+    with pytest.raises(ValueError, match="未生成"):
+        source.load("pose:chat_annotation+video__b")
+
+
+def test_changed_rgb_shard_is_rejected_after_load(
+    campaign_fixture: tuple[PoseSource, Path, Path],
+) -> None:
+    source, _, _ = campaign_fixture
+    sequence = source.load("pose:chat_annotation+video__a")
+    path = source.reader.dataset.read_clip("chat_annotation/video__a")[0].image.path
+    path.write_bytes(path.read_bytes() + b"changed")
+    with pytest.raises(ValueError, match="changed"):
+        sequence.images.read(1)
+
+
+def test_raw_pts_cannot_be_rebound_by_rehashing_the_archive(
+    campaign_fixture: tuple[PoseSource, Path, Path],
+) -> None:
+    source, campaign, _ = campaign_fixture
+    raw_path = campaign / "tracks.npz"
+    with np.load(raw_path) as archive:
+        raw = {key: archive[key] for key in archive.files}
+    raw["pts"][1] += 100
+    np.savez(raw_path, **raw)
+    generation_path = raw_path.with_name("generation.json")
+    generation = json.loads(generation_path.read_text())
+    generation["files"]["tracks.npz"] = dual_sha256(raw_path)
+    write_json(generation_path, generation)
+    manifest = source.reader.manifest
+    manifest["clips"][0]["generation_sha256"] = dual_sha256(generation_path)
+    write_json(source.reader.path, manifest)
+    source = PoseSource(
+        source.reader.directory, resolver(source.reader.directory.parents[2])
+    )
+    with pytest.raises(ValueError, match="frame/PTS"):
+        source.load("pose:chat_annotation+video__a")
+
+
+def test_adopted_review_must_reference_the_exact_raw_archive(
+    campaign_fixture: tuple[PoseSource, Path, Path],
+) -> None:
+    _, _, dataset = campaign_fixture
+    manifest = json.loads((dataset / "manifest.json").read_text())
+    manifest["clips"][0]["raw_tracks_sha256"] = "different"
+    write_json(dataset / "manifest.json", manifest)
+    source = PoseSource(dataset, resolver(dataset.parents[2]))
+    with pytest.raises(ValueError, match="different raw"):
+        source.load("pose:chat_annotation+video__a")
+
+
+@pytest.fixture
+def component_fixture(tmp_path: Path) -> tuple[ComponentStore, Path, PathResolver]:
+    from fractions import Fraction
+
+    import av
+
+    from src.tasks.base.annotation.media import encode_video
+
+    media = tmp_path / "data/meiji/cam0.mp4"
+    media.parent.mkdir(parents=True)
+    encode_video(
+        media,
+        width=96,
+        height=64,
+        time_base=Fraction(1, 2997003),
+        rate=Fraction(2997003, 50000),
+        frames=(
+            (
+                av.VideoFrame.from_ndarray(
+                    np.full((64, 96, 3), i * 30, np.uint8), format="rgb24"
+                ),
+                i * 50000,
+                50000,
+            )
+            for i in range(5)
+        ),
+        crf=0,
+        preset="ultrafast",
+    )
+    source = {
+        "clip_id": "video_000/clip_000",
+        "videos": [
+            {
+                "camera_id": "cam0",
+                "path": str(media),
+                "sha256": dual_sha256(media),
+                "num_frames": 5,
+                "fps": 59.94006,
+                "width": 96,
+                "height": 64,
+            }
+        ],
+    }
+    store = ClipStore(tmp_path / "outputs/store", source)
+    boxes = np.tile(np.array([1, 2, 20, 42], np.float32), (1, 5, 1))
+    observed = np.array([[True, True, False, True, True]], bool)
+    payload = {
+        "camera_id": "cam0",
+        "track_ids": np.array([3], np.int64),
+        "boxes_xyxy": boxes,
+        "observed": observed,
+        "source_track_ids": [[3]],
+        "tracklet_links": [],
+        "evidence": {"detection_rows": np.array([[0, 1, -1, 2, 3]], np.int64)},
+        "reconstruction": {
+            "boxes": boxes.copy(),
+            "observed": observed.copy(),
+            "interpolated": ~observed,
+        },
+        "offline_link_candidates": [],
+    }
+    store.publish(
+        "person_tracking/cam0",
+        payload,
+        ArtifactCodec(dict),
+        schema="person_tracks",
+        version=5,
+        identity={"settings": {"profile": {"method": "strongsort_pp_pose"}}},
+        dependencies={},
+        provenance={"origin": "test"},
+    )
+    return (
+        ComponentStore(store.root, resolver(tmp_path), {}),
+        store.root,
+        resolver(tmp_path),
+    )
+
+
+def test_current_component_has_real_rgb_pts_and_separate_gsi(
+    component_fixture: tuple[ComponentStore, Path, PathResolver],
+) -> None:
+    source, _, _ = component_fixture
+    sequence = source.load(next(iter(source.records)))
+    assert sequence.summary()["saved_synthetic"] == 1
+    assert sequence.frame_info(2)["tracks"][0]["state"] == "interpolated"
+    assert sequence.images.read(3).shape == (64, 96, 3)
+    assert isinstance(sequence.images, VideoFrames)
+    assert sequence.frame_info(3)["pts"] == int(sequence.images.pts[3])
+
+
+def test_source_video_checksum_and_frame_count_must_match(
+    component_fixture: tuple[ComponentStore, Path, PathResolver],
+) -> None:
+    source, _, paths = component_fixture
+    declared = source.source_videos["cam0"]
+    with pytest.raises(ValueError, match="checksum"):
+        VideoFrames({**declared, "sha256": "wrong"}, paths)
+    with pytest.raises(ValueError, match="frame count"):
+        VideoFrames({**declared, "num_frames": 4}, paths)
+
+
+def test_old_component_contract_is_catalogued_without_implicit_upgrade(
+    component_fixture: tuple[ComponentStore, Path, PathResolver],
+) -> None:
+    _, root, paths = component_fixture
+    index = json.loads((root / "scene.json").read_text())
+    index["artifacts"]["person_tracking/cam0"]["version"] = 3
+    write_json(root / "scene.json", index)
+    source = ComponentStore(root, paths, {})
+    record = next(iter(source.records.values()))
+    assert record["available"] is False and record["status"] == "historical v3"
+    with pytest.raises(ValueError, match="暗黙変換"):
+        source.load(record["key"])
+
+
+def test_changed_component_array_is_rejected(
+    component_fixture: tuple[ComponentStore, Path, PathResolver],
+) -> None:
+    source, root, _ = component_fixture
+    record = next(iter(source.records.values()))
+    reference = source.document["artifacts"][record["node"]]
+    array = (root / reference["path"]).parent / "array_0000.npy"
+    array.write_bytes(b"corrupted array")
+    with pytest.raises(ValueError, match="checksum"):
+        source.load(record["key"])
+
+
+@pytest.mark.parametrize("invent_synthetic_selection", [False, True])
+def test_selection_groups_retain_raw_origins_and_never_include_gsi(
+    component_fixture: tuple[ComponentStore, Path, PathResolver],
+    invent_synthetic_selection: bool,
+) -> None:
+    source, root, paths = component_fixture
+    raw, _ = source.payload("person_tracking/cam0")
+    store = ClipStore(root, source.source)
+    selected = raw["observed"].copy()
+    if invent_synthetic_selection:
+        selected[0, 2] = True
+    groups = {**raw, "track_ids": np.array([0], np.int64), "source_track_ids": [[0]]}
+    selection = {
+        "camera_id": "cam0",
+        "raw_track_ids": raw["track_ids"],
+        "selected": selected,
+        "tracks": groups,
+        "origin_rows": np.where(raw["observed"], 0, -1).astype(np.int64),
+        "diagnostics": {},
+    }
+    reference = store.active("person_tracking/cam0")
+    assert reference is not None
+    store.publish(
+        "player_selection/cam0",
+        selection,
+        ArtifactCodec(dict),
+        schema="selected_player_tracks",
+        version=2,
+        identity={},
+        dependencies={"tracks": reference},
+        provenance={"origin": "test"},
+    )
+    updated = ComponentStore(root, paths, {})
+    key = next(iter(updated.records))
+    if invent_synthetic_selection:
+        with pytest.raises(ValueError, match="only saved real observations"):
+            updated.load(key)
+    else:
+        sequence = updated.load(key)
+        assert sequence.frame_info(1)["tracks"][0]["group_id"] == 0
+        assert sequence.frame_info(1)["tracks"][0]["track_id"] == 3
+        assert sequence.frame_info(2)["tracks"][0]["group_id"] is None
+        assert sequence.summary()["selected_observations"] == 4
+
+
+def test_retired_dependency_cannot_be_adopted_by_rehashing_the_descriptor(
+    component_fixture: tuple[ComponentStore, Path, PathResolver],
+) -> None:
+    source, root, paths = component_fixture
+    index = json.loads((root / "scene.json").read_text())
+    reference = index["artifacts"]["person_tracking/cam0"]
+    descriptor_path = root / reference["path"]
+    descriptor = json.loads(descriptor_path.read_text())
+    descriptor["dependencies"] = {"detections": {"artifact_id": "retired"}}
+    write_json(descriptor_path, descriptor)
+    reference["sha256"] = dual_sha256(descriptor_path)
+    write_json(root / "scene.json", index)
+    updated = ComponentStore(root, paths, {})
+    with pytest.raises(ValueError, match="superseded"):
+        updated.load(next(iter(updated.records)))
+
+
+def test_partial_reference_is_separate_from_raw_identity_assignments(
+    component_fixture: tuple[ComponentStore, Path, PathResolver],
+    tmp_path: Path,
+) -> None:
+    source, root, paths = component_fixture
+    labels = ClipLabels(
+        "video_000/clip_000",
+        5,
+        (LabelledPerson("A", "player", "Reviewed person"),),
+        {
+            "cam0": CameraLabels(
+                np.array([0, 3], np.int64),
+                np.array([0, 0], np.int64),
+                np.tile([1.0, 2.0, 20.0, 42.0], (2, 1)),
+            )
+        },
+        {"scope": "partial saved boxes"},
+    )
+    file = tmp_path / "data/reference.json"
+    labels.save(file)
+    updated = ComponentStore(
+        root, paths, {labels.clip_id: (labels, CheckedFile.open(file))}
+    )
+    sequence = updated.load(next(iter(updated.records)))
+    assert sequence.frame_info(3)["reference_boxes"][0]["person"] == "A"
+    assert sequence.frame_info(3)["tracks"][0]["assignment"] is None
+    assert sequence.summary()["labelled_observations"] == 0
+    assert sequence.metadata["reference"]["boxes"] == 2
+    bad = replace(labels, num_frames=6)
+    mismatched = ComponentStore(
+        root, paths, {bad.clip_id: (bad, CheckedFile.open(file))}
+    )
+    with pytest.raises(ValueError, match="camera/frame"):
+        mismatched.load(next(iter(mismatched.records)))

@@ -2,6 +2,8 @@
 
 [English](sharding.md) · [简体中文](sharding.zh-CN.md)
 
+> 旧 CI の複数ジョブによる分割と成果物の記録です。現行の CI とローカルコマンドは [CPU CI の計測](README.ja.md)を参照してください。
+
 CIはlintを独立実行し、要求されたCPU対象を通常の既定10 job（各2 worker）と必須のsystem runtime 1 jobへ分けます。手動dispatchでは `shards=1/2/4/6/8/10` と `workers=2/4` を選び、同じsourceで比較できます。ホストに依存する `auto` ではなくworker数を明示します。手動1 jobの基準測定は上限120分、通常shardは60分です。固定名 `Python` は
 `always()` で動き、plan・lint・全test job・完全性照合の成功を要求し、merge必須checkを維持します。
 PR選別とmain/手動の全件要求は[レーン登録表と計画](README.ja.md#レーン登録表と計画)が正本です。
@@ -100,14 +102,15 @@ runとHEADを固定してlane plan、最新coverage、全shardをartifact IDで�
 
 ```bash
 profile_work=$(mktemp -d)
+git show e7c51f64ede7b43669500b817bf14b659c2eba16:scripts/ci_metrics/cpu-file-times.json > "$profile_work/baseline.json"
 .venv/bin/python -m scripts.ci_metrics update-profile --latest-main \
-  --output "$profile_work/cpu-file-times.json" \
+  --baseline "$profile_work/baseline.json" --output "$profile_work/cpu-file-times.json" \
   --report "$profile_work/comparison.json" \
   --split-file tests/integration/agents_ops/test_storage_tier_crash_boundaries.py \
   --split-file tests/integration/agents_ops/test_storage_tier_recovery_boundaries.py
 ```
 
-既定の比較元はcheckoutの `cpu-file-times.json` です。分割指定を省くと計測元の分割宣言を
+比較元の実測プロファイルを `--baseline` で指定します。分割指定を省くと計測元の分割宣言を
 引き継ぎます。fixtureを確認して一覧を入れ替える場合は `--split-file` を繰り返します。
 計測caseが0件の分割宣言は一覧の明示的な見直しが必要です。JSONレポートには出典・固定の再現
 コマンド・fileの差分・全groupの割当と負荷を出力します。未計測fileやcaseが大きく増えた場合や、

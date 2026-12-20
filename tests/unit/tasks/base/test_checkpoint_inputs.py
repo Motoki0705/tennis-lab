@@ -98,6 +98,7 @@ def test_task_hydra_training_boundaries_accept_explicit_artifact_inputs(
 ) -> None:
     with initialize_config_dir(version_base=None, config_dir=str(PROJECT_ROOT / "src/tasks" / task / "configs")):
         config = compose(config_name="train", overrides=[
+            f"paths.data_root={tmp_path / 'data'}",
             f"paths.checkpoint_root={tmp_path / 'weights'}",
             f"paths.artifact_root={tmp_path / 'previous-runs'}",
             f"run.{field}={{role:artifact,path:prior/run/last.ckpt}}",

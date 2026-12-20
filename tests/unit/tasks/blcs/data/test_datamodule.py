@@ -16,9 +16,11 @@ _CONFIG_DIR = Path("src/tasks/blcs/configs").resolve()
 
 def test_ordinary_datamodule_passes_distinct_replayable_split_seeds(
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
     with initialize_config_dir(config_dir=str(_CONFIG_DIR), version_base="1.3"):
         config = compose(config_name="train")
+    config.paths.data_root = str(tmp_path / "data")
     received: list[dict[str, object]] = []
 
     def _dataset(**kwargs: object) -> object:
