@@ -91,9 +91,7 @@ fi
 cat >/dev/null
 build="$PWD/outputs/dino_extension/test-build"
 mkdir -p "$build/lib"
-for module in MultiScaleDeformableAttention tennis_lab_compressed_time_local_cuda; do
-    printf 'test binary for %s\n' "$module" > "$build/lib/$module.so"
-done
+printf 'test binary for %s\n' MultiScaleDeformableAttention > "$build/lib/MultiScaleDeformableAttention.so"
 printf '%s\n' "$build" > "$TENNIS_MEIJI_IA_ROOT/cache/extension-path"
 PYTHON
     chmod +x "$UV_PROJECT_ENVIRONMENT/bin/python"
@@ -213,8 +211,7 @@ def job_artifacts(tmp_path: Path) -> tuple[Path, Path, dict[str, str]]:
     }
     lib = root / "checkout/outputs/dino_extension/test-build/lib"
     lib.mkdir(parents=True)
-    for name in ("MultiScaleDeformableAttention.so", "tennis_lab_compressed_time_local_cuda.so"):
-        (lib / name).write_bytes(f"test binary for {name}\n".encode())
+    (lib / "MultiScaleDeformableAttention.so").write_bytes(b"test binary for MultiScaleDeformableAttention.so\n")
     marker = root / "cache/extension-path"
     marker.parent.mkdir()
     marker.write_text(f"{lib.parent}\n", encoding="utf-8")
@@ -268,7 +265,7 @@ def test_job_rejects_missing_or_modified_artifacts(
         (root / "opt/system/bin/rclone").unlink()
         expected = "executable opt/system/bin/rclone is unavailable"
     else:
-        extension = lib / "tennis_lab_compressed_time_local_cuda.so"
+        extension = lib / "MultiScaleDeformableAttention.so"
         extension.write_bytes(extension.read_bytes() + b"\xff")
         expected = "environment checksum mismatch"
     result = subprocess.run(

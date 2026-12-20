@@ -64,12 +64,12 @@ def _checkpoint_resolver(checkpoint_root: Path) -> PathResolver:
         raise ValueError("checkpoint_root must be an absolute path")
     roots = RuntimePathRoots(
         project_root=PROJECT_ROOT,
-        data_root=PROJECT_ROOT / "data",
+        data_root=(PROJECT_ROOT / "data").resolve(),
         checkpoint_root=checkpoint_root.resolve(),
-        artifact_root=PROJECT_ROOT / "outputs",
-        output_root=PROJECT_ROOT / "outputs",
-        cache_root=PROJECT_ROOT / ".cache",
-        external_asset_root=PROJECT_ROOT / "third_party",
+        artifact_root=(PROJECT_ROOT / "outputs").resolve(),
+        output_root=(PROJECT_ROOT / "outputs").resolve(),
+        cache_root=(PROJECT_ROOT / ".cache").resolve(),
+        external_asset_root=(PROJECT_ROOT / "third_party").resolve(),
     )
     resolver = PathResolver(roots)
     PATH_BOUNDARY.validate({"checkpoint_root": checkpoint_root}, resolver=resolver)

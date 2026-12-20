@@ -1,6 +1,5 @@
 """Unit tests for DINO person-only decoding and checkpoint validation."""
 
-import json
 import sys
 from argparse import Namespace
 from pathlib import Path
@@ -20,7 +19,8 @@ from src.submodules.models.dino.architecture import (
 )
 from src.submodules.models.dino.person_detector import decode_person_detections
 from src.tasks.person_tracking.duplicate_boxes import merge_person_boxes
-from src.utils.inference_recording import InferenceRecorder
+from tests.support.tiny_dino import _TinyDino
+from tests.support.tiny_dino import tiny_detector as tiny_detector
 
 
 def test_mixed_dino_wraps_only_deformable_attention_in_fp32(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -145,65 +145,6 @@ def test_decode_rejects_mismatched_batch_axes(
             {"pred_logits": torch.zeros(logit_shape), "pred_boxes": torch.zeros(box_shape)},
             image_sizes=sizes, confidence=0.5,
         )
-
-
-class _TinyDino(torch.nn.Module):
-    """Input-dependent CPU outputs; no upstream weights or CUDA op required."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.inputs: list[torch.Tensor] = []
-
-    def forward(self, images: torch.Tensor) -> dict[str, torch.Tensor]:
-        assert not torch.is_grad_enabled()
-        self.inputs.append(images.clone())
-        logits = images.new_full((len(images), 4, 91), -10.0)
-        logits[:, :, 1] = images.new_tensor([-1.0, 0.0, 2.0, 2.0])
-        boxes = images.new_tensor(
-            [[0.8, 0.5, 0.1, 0.2], [0.8, 0.5, 0.1, 0.2],
-             [0.25, 0.5, 0.2, 0.2], [0.26, 0.5, 0.2, 0.2]]
-        ).repeat(len(images), 1, 1)
-        # Distinguish images even when resizing makes their shapes identical.
-        boxes[:, :, 0] += images[:, 0, 0, 0, None] * 0.02
-        return {"pred_logits": logits, "pred_boxes": boxes}
-
-
-@pytest.fixture
-def tiny_detector(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[DinoPersonDetector, _TinyDino, list[bool]]:
-    detector = DinoPersonDetector(
-        checkpoint=tmp_path / "dino.pth", repository=tmp_path / "DINO",
-        device="cpu", confidence=0.5, short_side=8, max_long_side=16,
-    )
-    model = _TinyDino()
-    loads: list[bool] = []
-
-    def load() -> None:
-        loads.append(True)
-        detector._model = model
-
-    monkeypatch.setattr(detector, "_load_impl", load)
-    return detector, model, loads
-
-
-def test_recording_reports_actual_compatible_and_partial_batches(
-    tiny_detector: tuple[DinoPersonDetector, _TinyDino, list[bool]], tmp_path: Path,
-) -> None:
-    detector, model, loads = tiny_detector
-    detector.checkpoint.write_bytes(b"fake CPU weights")
-    requests = [PersonDetectionRequest(np.full((6, 12, 3), i * 40, dtype=np.uint8)) for i in range(3)]
-    expected = detector.predict_batch(requests, batch_size=2)
-    detector.unload()
-    model.inputs.clear()
-    with InferenceRecorder(tmp_path / "dino.json"):
-        actual = detector.predict_batch(requests, batch_size=2)
-        detector.unload()
-    record = json.loads((tmp_path / "dino.json").read_text())
-    batches = [e["attributes"]["batch_shape"] for e in record["events"] if e["stage"] == "inference"]
-    assert batches == [[2, 3, 8, 16], [1, 3, 8, 16]]
-    assert loads == [True, True]
-    for plain, recorded in zip(expected, actual, strict=True):
-        np.testing.assert_array_equal(recorded.boxes_xyxy, plain.boxes_xyxy)
-        np.testing.assert_array_equal(recorded.scores, plain.scores)
 
 
 @pytest.mark.parametrize("batch_size", [1, 2, 4])

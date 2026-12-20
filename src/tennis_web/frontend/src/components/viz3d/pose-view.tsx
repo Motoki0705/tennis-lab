@@ -4,6 +4,7 @@ import { Pause, Play } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { cn } from "@/lib/utils";
 import { backViewFrame } from "@/lib/viz3d/back-view";
 import { countByReason } from "@/lib/viz3d/missing";
 import { posePanelLayout } from "@/lib/viz3d/panels";
@@ -51,6 +52,12 @@ export interface PoseViewProps {
   initialView?: ViewPreset;
   height?: string;
   showPerf?: boolean;
+  /**
+   * `lab` (default) has every control and note. `player` is the match page's:
+   * overlaid only, slowed playback, the time as before/after the contact, and
+   * no skeleton names, joint counts or backend notes.
+   */
+  variant?: "lab" | "player";
 }
 
 /**
@@ -58,7 +65,8 @@ export interface PoseViewProps {
  * each panel's camera follows its own player (turned for the other end);
  * overlaid, the others are moved onto the first player's hips and court end.
  */
-export function PoseView({ title, sequences, ghostTimes = [0], initialView = "side", height, showPerf }: PoseViewProps) {
+export function PoseView({ title, sequences, ghostTimes = [0], initialView = "side", height, showPerf, variant = "lab" }: PoseViewProps) {
+  const player = variant === "player";
   const reducedMotion = useReducedMotion();
   const wide = useWideScreen();
   const valid = useMemo(() => sequences.filter((s) => poseProblem(s) === null), [sequences]);
@@ -103,26 +111,26 @@ export function PoseView({ title, sequences, ghostTimes = [0], initialView = "si
     return () => cancelAnimationFrame(raf);
   }, [playing, speed, durations]);
 
-  const arrangement = shown.length > 1 ? mode : "overlay";
+  const arrangement = shown.length > 1 && !player ? mode : "overlay";
   const layout = useMemo(() => (shown.length > 0 ? poseLayout(shown, arrangement) : null), [shown, arrangement]);
   const panelCount = layout?.panels.length ?? 0;
   const panelLayout = posePanelLayout(panelCount, wide);
   const cols = panelLayout?.cols ?? 1;
   const backFrame = useMemo(() => backViewFrame(shown), [shown]);
-  const shownGhosts = ghosts ? ghostsShown : [];
+  const shownGhosts = ghosts && !player ? ghostsShown : [];
 
   if (timeline.length === 0 || !layout) {
     return (
       <div className="flex flex-col gap-2">
         <p className="rounded-xl border px-3 py-6 text-center text-sm text-muted-foreground">表示できる姿勢がありません。</p>
-        <InvalidNote invalid={invalid} />
+        {!player && <InvalidNote invalid={invalid} />}
       </div>
     );
   }
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-2">
+      {!player && <div className="flex flex-wrap items-center gap-2">
         {shown.length > 1 && (
           <Segmented
             compact
@@ -145,9 +153,10 @@ export function PoseView({ title, sequences, ghostTimes = [0], initialView = "si
           ]}
           onChange={(v) => setGhosts(v === "on")}
         />
-      </div>
+      </div>}
       <div className="flex flex-wrap gap-x-3 gap-y-1">
-        {shown.map((s) => {
+        {player && shown.map((s) => <LegendChip key={s.id} color={s.color} label={s.label} />)}
+        {!player && shown.map((s) => {
           const pose = samplePose(s, time);
           const count = SKELETONS[s.skeleton].joints.length;
           return (
@@ -228,7 +237,19 @@ export function PoseView({ title, sequences, ghostTimes = [0], initialView = "si
           {playing ? <Pause className="size-4" aria-hidden /> : <Play className="size-4" aria-hidden />}
           {playing ? "止める" : "再生"}
         </button>
-        <Segmented compact label="再生の速さ" value={speed} options={SPEEDS} onChange={setSpeed} />
+        {!player && <Segmented compact label="再生の速さ" value={speed} options={SPEEDS} onChange={setSpeed} />}
+        {player && (
+          <button
+            type="button"
+            onClick={() => {
+              setPlaying(false);
+              setStep(nearestStep(timeline, 0));
+            }}
+            className="inline-flex min-h-9 items-center rounded-lg border px-3 text-xs font-medium hover:bg-accent"
+          >
+            打点へ
+          </button>
+        )}
         <div className="flex min-w-56 flex-1 flex-col gap-1">
           <label className="flex items-center gap-2 text-xs">
             <span className="shrink-0 text-muted-foreground">時刻</span>
@@ -243,27 +264,56 @@ export function PoseView({ title, sequences, ghostTimes = [0], initialView = "si
                 setStep(Number(e.target.value));
               }}
               className="w-full accent-[color:var(--primary)]"
-              aria-valuetext={`打点から${signedSeconds(time)}秒（${at + 1}／${timeline.length}フレーム）`}
+              aria-valuetext={player ? contactRelative(time) : `打点から${signedSeconds(time)}秒（${at + 1}／${timeline.length}フレーム）`}
             />
-            <span className="w-24 shrink-0 text-right tabular-nums" data-testid="pose-time">
-              {signedSeconds(time)} 秒
+            <span className={cn("shrink-0 text-right tabular-nums", player ? "w-28" : "w-24")} data-testid="pose-time">
+              {player ? contactRelative(time) : `${signedSeconds(time)} 秒`}
             </span>
           </label>
-          <ContactWindows sequences={shown} timeline={timeline} />
+          {player ? <ContactMark timeline={timeline} /> : <ContactWindows sequences={shown} timeline={timeline} />}
         </div>
       </div>
-      <CoverageNote
-        drawn={shown.length}
-        unit="本"
-        invalid={countByReason(invalid.map((i) => POSE_PROBLEM_LABEL[i.problem]))}
-        overLimit={valid.length - shown.length}
-      />
-      <InvalidNote invalid={invalid} />
-      <QualityNotes sequences={shown} />
+      {!player && (
+        <>
+          <CoverageNote
+            drawn={shown.length}
+            unit="本"
+            invalid={countByReason(invalid.map((i) => POSE_PROBLEM_LABEL[i.problem]))}
+            overLimit={valid.length - shown.length}
+          />
+          <InvalidNote invalid={invalid} />
+          <QualityNotes sequences={shown} />
+        </>
+      )}
+      {player && invalid.length > 0 && <p className="text-xs text-muted-foreground">姿勢を描けない打球が{invalid.length}本あります。</p>}
       <p className="text-xs text-muted-foreground">
-        時刻は打点を0秒とした秒数です。体は関節の骨格だけで描き、取れなかった関節とその骨は描きません。左半身は少し暗い色です。
+        {player
+          ? "打点で腰の位置と向きをそろえて重ねています。体は関節の骨格だけで描き、取れなかった関節は描きません。左半身は少し暗い色です。"
+          : "時刻は打点を0秒とした秒数です。体は関節の骨格だけで描き、取れなかった関節とその骨は描きません。左半身は少し暗い色です。"}
         {reducedMotion && "「視差効果を減らす」が有効なため、自動では動かしません。"}
       </p>
+    </div>
+  );
+}
+
+/** The time as players say it: before or after the contact, to the hundredth of a second. */
+export function contactRelative(t: number): string {
+  const seconds = Math.abs(t).toFixed(2);
+  if (seconds === "0.00") return "打点";
+  return t < 0 ? `打点の${seconds}秒前` : `打点の${seconds}秒後`;
+}
+
+/** The contact's place under the time slider, at the slider's step nearest 0 s. */
+function ContactMark({ timeline }: { timeline: readonly number[] }) {
+  const along = (nearestStep(timeline, 0) / Math.max(1, timeline.length - 1)) * 100;
+  return (
+    <div className="relative h-4 pl-9 pr-30 text-[10px] leading-4 text-muted-foreground" data-testid="contact-mark">
+      <div className="relative h-full">
+        <span className="absolute top-0 flex -translate-x-1/2 flex-col items-center" style={{ left: `${along}%` }}>
+          <span aria-hidden className="h-1.5 w-0.5 bg-foreground" />
+          打点
+        </span>
+      </div>
     </div>
   );
 }

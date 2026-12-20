@@ -1,6 +1,10 @@
 import type { MatchSummary } from "@/lib/contract/types";
 import { formatImportedOn, formatMonthDay } from "@/lib/format";
-import { matchPath } from "./analysis-tabs";
+
+/** The analysis page of a match. */
+export function matchPath(matchId: string): string {
+  return `/matches/${encodeURIComponent(matchId)}`;
+}
 
 type OrderedMatch = Pick<MatchSummary, "id" | "playedOn" | "importedAt">;
 

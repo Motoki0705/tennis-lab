@@ -34,13 +34,7 @@ from src.tennis_scene.pipeline.runtime.execution_plan import (
 from src.tennis_scene.pipeline.runtime.runner import ComponentRunner
 from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef, ClipStore
 from src.utils.io import json_value
-from tests.integration.tennis_scene.test_ecpose_recipe import (
-    ecpose_config as ecpose_config,
-)
-from tests.integration.tennis_scene.test_fasthmr_recipe import (
-    fast_config as fast_config,
-)
-from tests.unit.tennis_scene.pipeline.test_auto_pipeline import (
+from tests.support.tennis_scene.pipeline.auto_pipeline import (
     materialize_assets,
     runtime,
 )
@@ -149,8 +143,8 @@ def _assert_baseline(case: str, actual: dict[str, Any]) -> None:
                 "settings:e61cc0dec2b312997e9dad1bb45cd00a2a5b1bbb7babae6f506a3e1803a5cc7c",
             )
         elif node.startswith("body_placement "):
-            # GVHMR recipes record G90F45 settings. FastHMR and the saved multiview
-            # batch record the disabled values for these options.
+            # The standard recipe records G90F45 settings. The saved multiview
+            # batch records the disabled values for these options.
             node = node.replace(
                 "settings:cc87d9549b16c60463b6c9303b3e2c6011868175c0e76d9b5d25b761825dec95",
                 "settings:c65be12686b98207aa2e417cf7d4064349167769c512b6a890b3210383fe5af9",
@@ -158,10 +152,6 @@ def _assert_baseline(case: str, actual: dict[str, Any]) -> None:
             node = node.replace(
                 "settings:98ed87ea3e00970163cbb4d6e2e43c965f0b03a28544510d08fb0633a3c302ec",
                 "settings:25f2f1abf63b9a381185ce9f7f43930704804c804f3139012a7fa68fccb0aa3c",
-            )
-            node = node.replace(
-                "settings:c011b73514ad57051aff7d42bb2601aff6232de199bb7cf4a7697866234f89db",
-                "settings:614bb89ed290f2b856f4811fb81302f299bea4b1195a7cd62f04dc38e7244d51",
             )
             node = node.replace(
                 "settings:a5f3bd19d68473a14eb3efef832fb612f4bd515fb248258cf724f3e1dc44cd08",
@@ -203,8 +193,6 @@ def _assert_baseline(case: str, actual: dict[str, Any]) -> None:
         "standard",
         "standard_player_only",
         "standard_stage_only",
-        "fasthmr",
-        "ecpose",
         "monocular_plcs_single_view",
         "monocular_plcs_multi_view",
     ],
@@ -213,37 +201,29 @@ def test_standard_family_graph(
     case: str,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    request: pytest.FixtureRequest,
 ) -> None:
     monkeypatch.delenv("TENNIS_LAB_DINO_EXTENSION", raising=False)
-    if case == "fasthmr":
-        cfg = request.getfixturevalue("fast_config")
-    elif case == "ecpose":
-        cfg = request.getfixturevalue("ecpose_config")
-    else:
-        options = {
-            "standard": ("gvhmr.enabled=true",),
-            "standard_player_only": (
-                "court_side.evidence=player",
-                "ball_detection.enabled=false",
-                "ball_reconstruction.enabled=false",
-            ),
-            "standard_stage_only": (
-                "person_observations.enabled=false",
-                "player_reconstruction.enabled=false",
-                "ball_detection.enabled=false",
-                "ball_reconstruction.enabled=false",
-                "execution.ball_detection=load",
-                "execution.ball_points=load",
-                "execution.court_side=load",
-            ),
-        }.get(case, ())
-        cfg = runtime(tmp_path, overrides=options)
-        if case == "standard_stage_only":
-            cfg = replace(cfg, event_detection=None)
-        materialize_assets(
-            enabled_model_assets(cfg).values(), tmp_path, court=cfg.court_kp
-        )
+    options = {
+        "standard": ("gvhmr.enabled=true",),
+        "standard_player_only": (
+            "court_side.evidence=player",
+            "ball_detection.enabled=false",
+            "ball_reconstruction.enabled=false",
+        ),
+        "standard_stage_only": (
+            "person_observations.enabled=false",
+            "player_reconstruction.enabled=false",
+            "ball_detection.enabled=false",
+            "ball_reconstruction.enabled=false",
+            "execution.ball_detection=load",
+            "execution.ball_points=load",
+            "execution.court_side=load",
+        ),
+    }.get(case, ())
+    cfg = runtime(tmp_path, overrides=options)
+    if case == "standard_stage_only":
+        cfg = replace(cfg, event_detection=None)
+    materialize_assets(enabled_model_assets(cfg).values(), tmp_path, court=cfg.court_kp)
 
     source = _source(tmp_path, 1 if case == "monocular_plcs_single_view" else 3)
     overrides = None

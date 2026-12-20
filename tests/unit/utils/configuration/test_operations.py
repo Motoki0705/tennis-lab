@@ -12,7 +12,6 @@ import pytest
 
 from src.utils.configuration import (
     BUILD_CUDA_OPS,
-    CUDA_OPS_BUILD_TARGET,
     DINO_OPS_BUILD_CONFIG,
     ConfigurationError,
     DinoOpsBuildConfig,
@@ -24,12 +23,6 @@ parse_build_cuda_ops = cast(
     importlib.import_module(
         "src.utils.models.components.ops.build"
     ).parse_build_cuda_ops,
-)
-parse_cuda_ops_build_target = cast(
-    Callable[[str | None], str],
-    importlib.import_module(
-        "src.utils.models.components.ops.build"
-    ).parse_cuda_ops_build_target,
 )
 
 
@@ -48,12 +41,6 @@ def _build_mapping(root: Path) -> dict[str, object]:
         "source": "DINO/ops/src",
         "destination_role": "cache",
         "destination": "dino_ops/src",
-        "compressed_time_local_bindings": (
-            "src/utils/models/components/ops/compressed_time_local/bindings.cpp"
-        ),
-        "compressed_time_local_kernels": (
-            "src/utils/models/components/ops/compressed_time_local/kernels.cu"
-        ),
     }
 
 
@@ -78,6 +65,7 @@ def test_boolean_environment_tokens_are_exact(raw: str) -> None:
         "TENNIS_LAB_FORCE_MOE_REFERENCE",
         "TENNIS_LAB_FORCE_TIME_LOCAL_REFERENCE",
         "TENNIS_LAB_USE_TIME_LOCAL_CUDA",
+        "TENNIS_LAB_CUDA_OPS_BUILD_TARGET",
     ],
 )
 def test_operation_environment_rejects_unknown_inputs(name: str) -> None:
@@ -101,35 +89,6 @@ def test_runtime_environment_reuses_standalone_build_switch_authority(
 
     assert parse_build_cuda_ops(raw) is expected
     assert OperationEnvironmentConfig.from_mapping(values).build_cuda_ops is expected
-
-
-@pytest.mark.parametrize(
-    ("raw", "expected"),
-    [
-        (None, "all"),
-        ("all", "all"),
-        ("compressed_time_local", "compressed_time_local"),
-    ],
-)
-def test_runtime_environment_reuses_standalone_build_target_authority(
-    raw: str | None,
-    expected: str,
-) -> None:
-    values = _operation_environment()
-    if raw is not None:
-        values[CUDA_OPS_BUILD_TARGET] = raw
-
-    environment = OperationEnvironmentConfig.from_mapping(values)
-
-    assert parse_cuda_ops_build_target(raw) == expected
-    assert environment.cuda_ops_build_target == expected
-
-
-def test_runtime_environment_rejects_unknown_build_target() -> None:
-    with pytest.raises(ConfigurationError, match=CUDA_OPS_BUILD_TARGET):
-        OperationEnvironmentConfig.from_mapping(
-            _operation_environment(**{CUDA_OPS_BUILD_TARGET: "compressed"})
-        )
 
 
 def test_enabled_build_requires_strict_json_contract(tmp_path: Path) -> None:
@@ -162,9 +121,6 @@ def test_dino_build_contract_resolves_all_roles(tmp_path: Path) -> None:
 
     assert config.source == tmp_path / "third_party/DINO/ops/src"
     assert config.destination == tmp_path / ".cache/dino_ops/src"
-    assert config.compressed_time_local_kernels == (
-        tmp_path / "src/utils/models/components/ops/compressed_time_local/kernels.cu"
-    )
 
 
 @pytest.mark.parametrize(
@@ -203,9 +159,10 @@ def test_dino_build_contract_rejects_noncanonical_serialized_project_root(
         ({"destination_role": "project"}, "destination_role"),
         ({"source": "/tmp/outside"}, "relative"),
         ({"destination": "../outside"}, "escapes"),
-        ({"compressed_time_local_bindings": 3}, "expected str"),
+        ({"source": 3}, "expected str"),
         ({"moe_bindings": "legacy"}, "Unknown"),
         ({"time_local_bindings": "legacy"}, "Unknown"),
+        ({"compressed_time_local_bindings": "legacy"}, "Unknown"),
     ],
 )
 def test_dino_build_contract_rejects_invalid_inputs(

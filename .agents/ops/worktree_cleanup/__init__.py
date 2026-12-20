@@ -1,1 +1,1 @@
-"""Expire registered worktrees after 336 hours of existence."""
+"""Expire registered worktrees after their retention period (storage.LIFETIME_HOURS)."""

@@ -62,7 +62,7 @@ from src.tennis_scene.schema import SceneResult, validate_scene_result_arrays
 from tests.integration.tennis_scene.test_event_detection_cache import _event_config
 from tests.integration.tennis_scene.test_video_batch import execute, harness
 from tests.support.tennis_scene.annotations import with_fixture_ball_events
-from tests.unit.tennis_scene.pipeline.test_auto_pipeline import (
+from tests.support.tennis_scene.pipeline.auto_pipeline import (
     _camera,
     camera_stages,
     inputs,

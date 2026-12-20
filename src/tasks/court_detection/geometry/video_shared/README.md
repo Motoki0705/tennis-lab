@@ -21,9 +21,6 @@ scene configuration, artifact publication, and GPU scheduling belong to callers.
   line p95 gate applies to the reliability of each single-frame local fit.
 - `fit.choose_common_solution` requires admissible projections to agree within
   3px on all 14 points, then selects by residual. This is the production policy.
-- `consensus.merge_measurements` compares actual stripes bidirectionally and
-  merges observations within their original frame/line group. It neither averages
-  homography coefficients nor counts repeated initializers as new frames.
 - `drift.inspect_drift` fits diagnostic local geometry with correlated line
   uncertainty, using only retained lines. It records each measured line's signed
   median and p95 residual against the common H, flagging excluded lines. It reports

@@ -7,13 +7,10 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
-import numpy as np
 import pytest
 
-from src.tennis_scene.analytics.geometry import BallTrajectory
 from src.tennis_scene.analytics.ingest.match_reader import read_annotated_match
 from src.tennis_scene.analytics.ingest.score_adapter import (
-    read_evaluation_scores,
     read_scores,
 )
 from src.tennis_scene.analytics.point_outcome.ground_truth import (
@@ -21,15 +18,7 @@ from src.tennis_scene.analytics.point_outcome.ground_truth import (
     load_match_ground_truth,
     scored_clip_timeline,
 )
-from src.tennis_scene.analytics.point_outcome.sequence import match as match_reader
-from src.tennis_scene.analytics.point_outcome.sequence.contracts import MatchInput
-from src.tennis_scene.analytics.point_outcome.sequence.observations import (
-    ClipObservation,
-)
-from src.tennis_scene.analytics.profiles import SOFT_TENNIS_STANDARD
 from src.tennis_scene.match_layout import MatchLayout
-from src.utils.tennis_match import InitialCondition, MatchSetup
-from src.utils.tennis_scoring import ScoreCount
 from tests.support.tennis_scene.analytics_ingest import make_ingest_fixture, write_json
 from tests.support.tennis_scene.analytics_outcome_gt import (
     outcome_gt_document,
@@ -108,42 +97,3 @@ def test_match_reference_rejects_replaced_event_evidence(
     write_json(path, document)
     with pytest.raises(ValueError, match="Point review refers to different input"):
         load_match_ground_truth(layout, clips, release_dataset_id=dataset)
-
-
-def test_evaluation_scores_use_match_split_instead_of_release_split(tmp_path: Path) -> None:
-    inputs = make_ingest_fixture(tmp_path)
-    release = read_annotated_match(inputs.root, manifest_sha256=inputs.manifest_sha256)
-    video = read_scores(release, inputs.match_directory, inputs.resolver())
-    write_match_outcome_fixture(inputs.layout, video, outcome_gt_document(video))
-    write_json(inputs.layout.evaluation_splits_json, {
-        "schema_version": 1, "match_id": "match_001",
-        "splits": {"train": ["clip_012"], "val": ["clip_030"], "test": ["clip_009"]},
-    })
-    scored, _ = read_evaluation_scores(release, inputs.layout, inputs.resolver())
-    assert [clip.annotated_clip.split for clip in scored.clips] == ["test", "train", "val"]
-
-
-def test_match_reference_scores_and_rejects_wrong_digest(tmp_path: Path) -> None:
-    inputs = make_ingest_fixture(tmp_path, full_match=True)
-    release = read_annotated_match(inputs.root, manifest_sha256=inputs.manifest_sha256)
-    video = read_scores(release, inputs.match_directory, inputs.resolver())
-    write_match_outcome_fixture(inputs.layout, video, outcome_gt_document(video))
-    names = list(inputs.layout.clip_names())
-    write_json(inputs.layout.evaluation_splits_json, {
-        "schema_version": 1, "match_id": "match_001",
-        "splits": {"train": names[1:], "val": [], "test": names[:1]},
-    })
-    setup = MatchSetup(video.match.rules, "doubles", (InitialCondition(ScoreCount()),))
-    observed_clips = tuple(
-        ClipObservation(clip.clip_id, clip.global_start_sec, clip.global_end_sec, BallTrajectory(
-            np.zeros((clip.clip.num_frames, 3)), np.zeros(clip.clip.num_frames, dtype=np.bool_), clip.clip.fps,
-        ), ())
-        for clip in release.clips
-    )
-    observed = match_reader.MatchObservations(MatchInput(setup, SOFT_TENNIS_STANDARD, observed_clips, "observed"), release, {})
-    receipt = match_reader.read_match_references(inputs.match_directory, observed, resolver=inputs.resolver())
-    assert [point.split for point in receipt.points] == ["test"] + ["train"] * (len(names) - 1)
-    with pytest.raises(ValueError, match="differs from the requested reference"):
-        match_reader.read_match_references(
-            inputs.match_directory, observed, resolver=inputs.resolver(), terminal_reference_sha256="d" * 64,
-        )

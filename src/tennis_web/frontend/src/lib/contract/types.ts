@@ -518,29 +518,11 @@ export interface PointEndings {
   excludedPoints: number;
 }
 
-export type InsightTone = "strength" | "issue" | "practice";
-
-export interface Insight {
-  id: string;
-  side: SideId;
-  tone: InsightTone;
-  title: string;
-  body: string;
-  /** How much the data supports the statement. */
-  support: "strong" | "moderate" | "weak";
-  evidence: {
-    metricIds: string[];
-    /** Deep link into the court map or point list. */
-    link: { view: "court" | "points"; query: Record<string, string> } | null;
-  };
-}
-
 export interface MatchDetail extends MatchSummary {
   bestEstimateAvailable: boolean;
   metricDefinitions: MetricDefinition[];
   /** Unique by (metricId, side, playerId, condition). */
   metrics: MetricCell[];
-  insights: Insight[];
   games: Game[];
   pointEndings: PointEndings;
   points: Point[];

@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 
 import uvicorn
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, Response
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
@@ -31,7 +31,7 @@ from src.tennis_scene.point_outcomes import (
 from src.utils.checksum import FileIntegrityError
 from src.utils.io import sync_directory, write_json_atomic
 
-from . import prepare_review
+from . import PAGE_SCRIPT, page_script, prepare_review
 
 DEFAULT_REVIEW_PORT = 8905
 _HEADERS = {"Cache-Control": "no-store"}
@@ -153,9 +153,13 @@ def serve_review(
             ) from error
         url = f"http://localhost:{listener.getsockname()[1]}/"
         directory = Path(temporary)
-        page = prepare_review(layout, outcome, directory, names)
         release = read_annotated_match(layout.root)
         timelines = tuple(annotated_clip_timeline(clip) for clip in release.clips)
+        page = prepare_review(
+            layout, outcome, directory, names,
+            {timeline.clip_id: timeline for timeline in timelines},
+        )
+        script = page_script()
         videos = {f"{name}.mp4" for name in names}
         app = FastAPI(openapi_url=None)
         app.add_middleware(
@@ -174,6 +178,9 @@ def serve_review(
 
         def index() -> HTMLResponse:
             return HTMLResponse(page, headers=_HEADERS)
+
+        def page_module() -> Response:
+            return Response(script, media_type="text/javascript", headers=_HEADERS)
 
         def video(video_name: str) -> FileResponse:
             if video_name not in videos:
@@ -214,6 +221,7 @@ def serve_review(
             }
 
         app.add_api_route("/", index, methods=["GET"])
+        app.add_api_route(f"/{PAGE_SCRIPT}", page_module, methods=["GET"])
         app.add_api_route("/{video_name}", video, methods=["GET"])
         app.add_api_route("/review", save, methods=["POST"])
         listener.listen()
@@ -226,7 +234,7 @@ def serve_review(
                 flush=True,
             )
             print(
-                "表示された全クリップで「現在の判定を確認」か「訂正を追加」を選び、"
+                "表示された全クリップで「合っている」か「違う」（訂正）を選び、"
                 "「レビューを保存」を押してください。保存後にコマンドが続行します。",
                 file=sys.stderr,
                 flush=True,

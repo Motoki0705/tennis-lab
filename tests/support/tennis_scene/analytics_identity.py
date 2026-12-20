@@ -290,7 +290,10 @@ def make_identity_fixture(
     return match_root
 
 
-def make_reviewable_match(tmp_path: Path) -> MatchLayout:
+def make_reviewable_match(
+    tmp_path: Path, points: dict[str, dict[str, Any]] | None = None,
+) -> MatchLayout:
+    """A published match awaiting review; ``points`` overrides the estimate by clip name."""
     inputs = make_ingest_fixture(tmp_path)
     point: dict[str, Any] = {
         "created_by": "fixture", "protocol": "test", "terminal_cause": "unknown",
@@ -301,8 +304,12 @@ def make_reviewable_match(tmp_path: Path) -> MatchLayout:
         "confidence": "low", "winner_consistency": "consistent", "rationale": "Fixture",
         "evidence": {"cameras": ["cam0"], "frames": [1]}, "serve_attempts": [],
     }
+    overrides = points or {}
     layout = MatchLayout(make_identity_fixture(
-        inputs, point_outcomes={row["clip_id"]: point for row in inputs.clips},
+        inputs, point_outcomes={
+            row["clip_id"]: {**point, **overrides.get(row["clip_id"].rsplit("/", 1)[1], {})}
+            for row in inputs.clips
+        },
     ))
     write_json_atomic(
         layout.point_outcome_review_json,

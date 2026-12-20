@@ -13,7 +13,6 @@ from src.tasks.court_detection.geometry.video_shared.candidates import (
     CourtSeed,
     read_frozen_candidates,
 )
-from src.tasks.court_detection.geometry.video_shared.consensus import merge_measurements
 from src.tasks.court_detection.geometry.video_shared.drift import inspect_drift
 from src.tasks.court_detection.geometry.video_shared.endpoints import measure_endings
 from src.tasks.court_detection.geometry.video_shared.fit import (
@@ -266,44 +265,12 @@ def test_one_wrong_line_is_not_reported_as_coherent_camera_motion():
     assert result['reason'] == 'drift_unobservable'
 
 
-def test_repeated_initializers_share_measurements_without_manufacturing_support():
-    groups = observations(shifts=(0., 0., 0.))
-    sparse = observations(shifts=(0., 0., 0.), counts=(12, 12, 12))
-    result = merge_measurements(H, (groups, sparse, groups), (640, 480), CONFIG)
-    assert result.matrix is not None, result.reasons
-    assert np.linalg.norm(project(result.matrix) - project(H), axis=1).max() < .001
-    assert result.diagnostic['merged_groups'] == 27
-    one_frame = tuple(g for g in groups if g.frame_index == 0)
-    rejected = merge_measurements(H, (one_frame,) * 4, (640, 480), CONFIG)
-    assert rejected.matrix is None
-
-
-def test_different_static_stripes_are_not_averaged_into_a_shared_court():
-    groups = observations(shifts=(0., 0., 0.))
-    displaced = tuple(replace(g, points=g.points + [0, 12]) if g.line_index == 0 else g for g in groups)
-    result = merge_measurements(H, (groups, displaced), (640, 480), CONFIG)
-    assert result.matrix is None and result.reasons == ('ambiguous_observed_stripes',)
-
-
 def test_baseline_and_one_service_need_a_finite_centre_segment_for_order():
     ambiguous = observations(lines=(1, 2, 3, 4, 5, 7))
     result = fit_common_court(H, ambiguous, (640, 480), CONFIG)
     assert result.matrix is None and result.reasons == ('unverified_service_order',)
     supported = fit_common_court(H, observations(lines=(1, 2, 3, 4, 5, 7, 8)), (640, 480), CONFIG)
     assert supported.matrix is not None
-
-
-def test_same_stripe_with_edge_outliers_is_not_a_semantic_alternative():
-    clean = observations(shifts=(0., 0., 0.))
-    noisy = []
-    for group in clean:
-        points = group.points.copy()
-        if group.line_index == 0:
-            points[[7, 17]] += [0, 5]
-        noisy.append(replace(group, points=points))
-    result = merge_measurements(H, (clean, tuple(noisy)), (640, 480), CONFIG)
-    assert result.matrix is not None, result.reasons
-    assert np.linalg.norm(project(result.matrix) - project(H), axis=1).max() < 1.
 
 
 def test_estimator_checks_frozen_rgb_before_any_new_measurement(tmp_path, monkeypatch):

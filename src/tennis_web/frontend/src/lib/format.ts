@@ -1,8 +1,5 @@
 import type {
-  MatchDetail,
-  MatchSide,
   MetricUnit,
-  MetricValue,
   PointScore,
   ServeCourse,
   Shot,
@@ -10,23 +7,11 @@ import type {
   SideId,
   StrokeType,
   TerminalCause,
-  WinnerSource,
 } from "@/lib/contract/types";
-
-export const WINNER_SOURCE_LABEL: Record<WinnerSource, string | null> = {
-  projects_json: "人手確定",
-  inferred: "推定",
-  demo: null,
-};
 
 export const SIDE_COLOR: Record<SideId, string> = {
   A: "var(--side-a)",
   B: "var(--side-b)",
-};
-
-export const SIDE_TEXT_CLASS: Record<SideId, string> = {
-  A: "text-side-a",
-  B: "text-side-b",
 };
 
 export const STROKE_LABEL: Record<StrokeType, string> = {
@@ -74,24 +59,6 @@ export function shotResultLabel(shot: Pick<Shot, "netFault" | "landing">): { tex
   }
 }
 
-/** Causes in which the loser made the error. */
-export const ERROR_CAUSES: readonly TerminalCause[] = ["net_error", "out_long", "out_wide", "out_both", "double_fault"];
-
-export function sideOf(match: { sides: [MatchSide, MatchSide] }, id: SideId): MatchSide {
-  const found = match.sides.find((s) => s.id === id);
-  if (!found) throw new Error(`side ${id} is missing`);
-  return found;
-}
-
-export function playerName(match: MatchDetail, playerId: string | null): string | null {
-  if (playerId === null) return null;
-  for (const s of match.sides) {
-    const p = s.players.find((pl) => pl.id === playerId);
-    if (p) return p.displayName;
-  }
-  throw new Error(`player ${playerId} is not in match ${match.id}`);
-}
-
 export function formatValue(value: number, unit: MetricUnit): string {
   switch (unit) {
     case "ratio":
@@ -105,19 +72,6 @@ export function formatValue(value: number, unit: MetricUnit): string {
     case "m":
       return value.toFixed(2);
   }
-}
-
-export const UNIT_SUFFIX: Record<MetricUnit, string> = {
-  ratio: "%",
-  count: "回",
-  shots: "本",
-  kmh: "km/h",
-  m: "m",
-};
-
-/** A metric value with its display unit. */
-export function metricText(value: MetricValue, unit: MetricUnit): string {
-  return value.kind === "unavailable" ? "—" : `${formatValue(value.value, unit)}${UNIT_SUFFIX[unit]}`;
 }
 
 const POINT_CALL = ["0", "1", "2", "3"];

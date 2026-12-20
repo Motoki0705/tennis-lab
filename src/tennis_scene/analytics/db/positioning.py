@@ -148,12 +148,23 @@ def store_positioning(
             ]
             existing = tables.get(POSITION_TABLE, [])
             if existing:
-                if len(existing) != len(requested) or any(
-                    any(saved[key] != value for key, value in new.items())
-                    for saved, new in zip(existing, requested, strict=True)
-                ):
-                    raise ValueError(
-                        "Saved positioning disagrees with the same pinned inputs"
+                if len(existing) != len(requested):
+                    raise ValueError("Saved positioning disagrees with the same pinned inputs")
+                for saved, new in zip(existing, requested, strict=True):
+                    changed = {key for key, value in new.items() if saved[key] != value}
+                    if not changed:
+                        continue
+                    # Earlier v3 extractions lack private samples for uncited ends.
+                    # Never replace an observation or previously saved support.
+                    if (
+                        changed != {"estimation_support"} or saved["estimation_support"] is not None
+                        or saved["missing_reason"] != "point_end_unresolved"
+                        or "point_end" not in new["estimation_support"]
+                    ):
+                        raise ValueError("Saved positioning disagrees with the same pinned inputs")
+                    connection.execute(
+                        _POSITIONS.update().where(_POSITIONS.c.id == saved["id"])
+                        .values(estimation_support=new["estimation_support"])
                     )
             elif requested:
                 connection.execute(_POSITIONS.insert(), requested)

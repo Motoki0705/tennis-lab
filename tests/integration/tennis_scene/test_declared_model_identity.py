@@ -34,11 +34,11 @@ from tests.integration.tennis_scene.test_court_runtime_contracts import (
     CachedCourtStore,
     source,
 )
-from tests.unit.tennis_scene.pipeline.config_factories import model_component
-from tests.unit.tennis_scene.pipeline.test_auto_pipeline import (
+from tests.support.tennis_scene.pipeline.auto_pipeline import (
     materialize_assets,
     runtime,
 )
+from tests.unit.tennis_scene.pipeline.config_factories import model_component
 
 
 def configured(tmp_path: Path) -> Any:

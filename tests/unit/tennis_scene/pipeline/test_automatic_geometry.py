@@ -70,7 +70,7 @@ def test_full_clip_grid_preserves_duration_without_windowing() -> None:
 
 
 def _static_court(status: str = "ok") -> CourtKPResult:
-    from tests.unit.tennis_scene.pipeline.test_auto_pipeline import inputs
+    from tests.support.tennis_scene.pipeline.auto_pipeline import inputs
     court, _, _ = inputs()
     assert court.diagnostics is not None
     cameras = [{"frames": [{**c["frames"][0], "status": status if v == 1 else "ok"}]} for v, c in enumerate(court.diagnostics["cameras"])]

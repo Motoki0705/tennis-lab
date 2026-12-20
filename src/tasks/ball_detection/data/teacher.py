@@ -6,10 +6,18 @@ from dataclasses import dataclass
 from typing import Literal
 
 from src.tasks.ball_detection.data.datasets.contracts import Coordinate, inside
-from src.tasks.ball_detection.data.datasets.observations import excluded_by_review
+from src.tasks.ball_detection.data.datasets.observations import (
+    excluded_by_review,
+    unidentified_balls,
+)
 from src.tasks.ball_detection.data.datasets.reader import BallSample
 
 Policy = Literal["observed_only", "observed_and_interpolated", "located"]
+# LATTE-MV positions are automatic reconstructions and its only supervision; selecting
+# it requires stating that they are used as positives. Leave it out to not use them.
+PseudoLabels = Literal["positive"]
+# A frame without a ball is not a reviewed empty frame in these sources.
+_WITHOUT_NEGATIVES = frozenset({"meiji", "tta", "tthq", "ball_yolo", "latte_mv"})
 Entry = Literal["temporal", "convnext"]
 _KINDS = {
     "observed_only": {"observed"},
@@ -22,6 +30,11 @@ _KINDS = {
         "estimated",
     },
 }
+
+
+def preview_pseudo_labels(dataset: str) -> PseudoLabels | None:
+    """Previews draw the recorded LATTE-MV positions; training states its own decision."""
+    return "positive" if dataset == "latte_mv" else None
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,18 +63,39 @@ _OUT = Teacher((), "negative", None, "out_of_frame")
 
 
 def teacher(
-    sample: BallSample, *, entry: Entry, policy: Policy, endpoints: bool
+    sample: BallSample,
+    *,
+    entry: Entry,
+    policy: Policy,
+    endpoints: bool,
+    pseudo_labels: PseudoLabels | None,
 ) -> Teacher:
     """Only training can opt into estimates. Evaluation always refers to observations.
 
-    Meiji 4cam maps endpoint to endpoint. Earlier recordings use a width ratio
-    and may have stored coordinates between the last pixel centre and the edge.
+    Meiji 4cam and the external releases map endpoint to endpoint. Earlier
+    recordings use a width ratio and may have stored coordinates between the last
+    pixel centre and the edge.
+    LATTE-MV pseudo labels are positives only when ``pseudo_labels`` says so,
+    in every split; any other value is an error. Ball-YOLO boxes do not tell
+    which of several balls is in play, so a frame with several boxes is masked.
     """
     allowed = _KINDS[policy]
     if entry not in ("temporal", "convnext"):
         raise ValueError(f"Unknown training entry: {entry}")
+    if sample.dataset == "latte_mv":
+        if pseudo_labels != "positive":
+            raise ValueError(
+                f"LATTE-MV pseudo labels need pseudo_labels='positive', got {pseudo_labels!r}"
+            )
+    elif pseudo_labels is not None:
+        raise ValueError(f"pseudo_labels applies to LATTE-MV, not {sample.dataset}")
     balls = sample.balls
-    if not sample.annotated or sample.reviewed is False or excluded_by_review(sample):
+    if (
+        not sample.annotated
+        or sample.reviewed is False
+        or excluded_by_review(sample)
+        or unidentified_balls(sample)
+    ):
         return _MASKED
     if entry == "temporal" and (not sample.is_target or len(balls) > 1):
         return _MASKED
@@ -71,8 +105,13 @@ def teacher(
                 raise ValueError("Web empty-frame evidence requires notes")
             if entry == "temporal" and sample.notes.strip():
                 return _MASKED
-        elif sample.dataset != "tracknet" or sample.absence_reason != "not_visible":
+        elif sample.dataset == "tracknet":
+            if sample.absence_reason != "not_visible":
+                return _MASKED
+        elif sample.dataset in _WITHOUT_NEGATIVES:
             return _MASKED
+        else:
+            raise ValueError(f"No empty-frame rule for {sample.dataset}")
         return _EMPTY
     points = []
     for ball in balls:

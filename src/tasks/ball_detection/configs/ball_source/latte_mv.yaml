@@ -1,0 +1,13 @@
+# LATTE-MV (table tennis, pseudo labels). Mapping: generate_dataset/sources/external/latte_mv.py
+dataset: latte_mv
+root: racket_sports_external/latte_mv
+origin: Hugging Face ember-lab-berkeley/LATTE-MV release_data.zip
+# Whole matches, 8:1:1 by frames with a detected ball.
+split: {val_ratio: 0.1, test_ratio: 0.1, seed: 42}
+# release_data/ is the whole extracted archive.
+unread: {}
+segments: {context: 16, merge_gap: 48}
+# Rally videos are 640x360, the frame size of the ball CSV, and stored at that size.
+size: [640, 360]
+max_height: 720
+workers: 8

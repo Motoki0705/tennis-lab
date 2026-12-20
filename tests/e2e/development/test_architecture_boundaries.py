@@ -204,6 +204,68 @@ PERSON_TRACKING_REMOVED_MODULES = (
     "src.tasks.person_tracking.botsort_pose",
 )
 
+CLEANUP_4875_REMOVED_MODULES = (
+    # #4875: unreferenced or test-only modules removed without replacement.
+    "src.synthetic_data_generation.config_validation",
+    "src.synthetic_data_generation.dataset.continuity",
+    "src.tasks.ball_detection.visualization.rendering.coordinate_preview",
+    "src.tasks.ball_refiner_3d.generate_dataset.reprojection",
+    "src.tasks.court_detection.data.augmentation",
+    "src.tasks.court_detection.geometry.video_shared.consensus",
+    "src.tasks.plcs.data.augmentation.persistent_pose",
+    "src.tasks.plcs.motion.reproducibility",
+    "src.utils.geometry.pair_triangulation",
+    "src.utils.geometry.probabilistic_triangulation",
+    "src.utils.geometry.probabilistic_triangulation.distributions",
+    "src.utils.geometry.probabilistic_triangulation.solver",
+    "src.utils.inference",
+    "src.utils.inference.windowed",
+    "src.utils.models.components.fixed_query_track_stage",
+    "src.utils.models.embeddings.ball",
+    "src.utils.models.embeddings.court",
+    "src.utils.models.embeddings.player",
+    "src.utils.models.kimi_delta_attention",
+)
+
+CLEANUP_4875_CSWA_REMOVED_MODULES = (
+    # #4875: compressed sliding-window attention and its CUDA/Triton operators;
+    # no configuration selected attention_type="cswa".
+    "src.utils.models.components.compressor",
+    "src.utils.models.components.cswa",
+    "src.utils.models.components.ops.compressed_time_local",
+    "src.utils.models.components.ops.compressed_time_local._autograd",
+    "src.utils.models.components.ops.compressed_time_local._dispatcher",
+    "src.utils.models.components.ops.compressed_time_local.api",
+    "src.utils.models.components.ops.compressed_time_local.layout",
+    "src.utils.models.components.ops.compressed_time_local.reference",
+    "src.utils.models.components.ops.loader",
+    "src.utils.models.components.ops.token_compressor",
+    "src.utils.models.components.ops.token_compressor._triton",
+    "src.utils.models.components.ops.token_compressor.api",
+    "src.utils.models.components.ops.token_compressor.layout",
+    "src.utils.models.components.ops.token_compressor.reference",
+    # Its fixed-query padding builder lost its last model caller with the
+    # BLCS/PLCS track-query models.
+    "src.utils.models.multiview_padding",
+)
+
+CLEANUP_4875_RECIPES_REMOVED_MODULES = (
+    # #4875: the FastHMR and ECPose alternative body recipes; no deployment or
+    # pipeline configuration selected recipe=fasthmr or recipe=ecpose.
+    "src.submodules.models.ecpose",
+    "src.submodules.models.ecpose.inference",
+    "src.submodules.models.ecpose.releases",
+    "src.submodules.models.ecpose.runtime",
+    "src.submodules.models.fasthmr",
+    "src.submodules.models.fasthmr.assets",
+    "src.submodules.models.fasthmr.inference",
+    "src.submodules.models.fasthmr.upstream",
+    "src.tennis_scene.pipeline.components.body.ecpose",
+    "src.tennis_scene.pipeline.components.body.fasthmr",
+    "src.tennis_scene.pipeline.input_assembly.ecpose",
+    "src.tennis_scene.pipeline.orchestration.ecpose_artifacts",
+)
+
 PROHIBITED_SYMBOLS = frozenset(
     {
         "CLIP_MANIFEST_NAME",
@@ -701,89 +763,6 @@ BLCS_AXIAL_OUTPUT_MASK_PATH = (
     "src.tasks.blcs.models.blcs_multiview_axial_model.BLCSMultiViewAxialModel.forward",
     "src.tasks.blcs.models.components.padding.mask_trajectory_outputs",
 )
-BLCS_AXIAL_REFERENCE_OUTPUT_MASK_PATH = (
-    "src.tasks.blcs.models.blcs_multiview_axial_reference_model."
-    "BLCSMultiViewAxialReferenceModel.forward",
-    "src.tasks.blcs.models.components.padding.mask_trajectory_outputs",
-)
-BLCS_FIXED_QUERY_MASK_PATH = (
-    "src.tasks.blcs.models.blcs_track_query_model.BLCSTrackQueryModel.forward",
-    "src.tasks.blcs.models.blcs_track_query_model."
-    "BLCSTrackQueryModel._forward_with_spatial_coordinates",
-    "src.utils.models.multiview_padding.build_fixed_query_padding_masks",
-)
-BLCS_SPATIAL_COORDINATE_VALIDATION_PATH = (
-    "src.tasks.blcs.models.blcs_track_query_model.BLCSTrackQueryModel.forward",
-    "src.tasks.blcs.models.blcs_track_query_model."
-    "BLCSTrackQueryModel.build_spatial_coordinates",
-)
-BLCS_COMPRESSED_SPATIAL_MASK_PATH = (
-    "src.tasks.blcs.models.blcs_track_query_model.BLCSTrackQueryModel.forward",
-    "src.tasks.blcs.models.blcs_track_query_model."
-    "BLCSTrackQueryModel._forward_with_spatial_coordinates",
-    "src.utils.models.multiview_padding.build_compressed_spatial_attention_keep_mask",
-)
-PLCS_SPATIAL_COORDINATE_VALIDATION_PATH = (
-    "src.tasks.plcs.models.plcs_track_query_model.PLCSTrackQueryModel.forward",
-    "src.tasks.plcs.models.plcs_track_query_model."
-    "PLCSTrackQueryModel.build_spatial_coordinates",
-)
-PLCS_FIXED_QUERY_MASK_PATH = (
-    "src.tasks.plcs.models.plcs_track_query_model.PLCSTrackQueryModel.forward",
-    "src.tasks.plcs.models.plcs_track_query_model."
-    "PLCSTrackQueryModel._forward_with_spatial_coordinates",
-    "src.utils.models.multiview_padding.build_fixed_query_padding_masks",
-)
-PLCS_COMPRESSED_SPATIAL_MASK_PATH = (
-    "src.tasks.plcs.models.plcs_track_query_model.PLCSTrackQueryModel.forward",
-    "src.tasks.plcs.models.plcs_track_query_model."
-    "PLCSTrackQueryModel._forward_with_spatial_coordinates",
-    "src.utils.models.multiview_padding.build_compressed_spatial_attention_keep_mask",
-)
-REFERENCE_COMPRESSED_COORDINATE_BUILDER_SUFFIX = (
-    "src.tasks.base.models.track_query_reference."
-    "build_compressed_track_query_spatial_coordinates",
-    "src.tasks.base.models.track_query_reference._build_track_query_spatial_coordinates",
-)
-REFERENCE_INDEX_VALIDATION = (
-    "src.tasks.base.data.track_query_reference.validate_reference_view_index"
-)
-REFERENCE_POSITIVE_INT_VALIDATION = (
-    "src.tasks.base.models.track_query_reference._require_positive_int"
-)
-REFERENCE_CONTEXT_VALIDATION = (
-    "src.tasks.base.models.track_query_reference.validate_reference_context_mask"
-)
-BLCS_REFERENCE_FORWARD = (
-    "src.tasks.blcs.models.blcs_track_query_reference_model."
-    "BLCSTrackQueryReferenceModel.forward"
-)
-BLCS_REFERENCE_SPATIAL_PATH = (
-    BLCS_REFERENCE_FORWARD,
-    "src.tasks.blcs.models.blcs_track_query_reference_model."
-    "BLCSTrackQueryReferenceModel.build_spatial_coordinates",
-)
-BLCS_REFERENCE_BUILDER_PATH = (
-    *BLCS_REFERENCE_SPATIAL_PATH,
-    *REFERENCE_COMPRESSED_COORDINATE_BUILDER_SUFFIX,
-)
-PLCS_REFERENCE_FORWARD = (
-    "src.tasks.plcs.models.plcs_track_query_reference_model."
-    "PLCSTrackQueryReferenceModel.forward"
-)
-PLCS_REFERENCE_CONTEXT_PATH = (
-    PLCS_REFERENCE_FORWARD,
-    REFERENCE_CONTEXT_VALIDATION,
-)
-PLCS_REFERENCE_SPATIAL_PATH = (
-    PLCS_REFERENCE_FORWARD,
-    "src.tasks.plcs.models.plcs_track_query_reference_model."
-    "PLCSTrackQueryReferenceModel.build_spatial_coordinates",
-)
-PLCS_REFERENCE_BUILDER_PATH = (
-    *PLCS_REFERENCE_SPATIAL_PATH,
-    *REFERENCE_COMPRESSED_COORDINATE_BUILDER_SUFFIX,
-)
 SLCS_MASK_PATH = (
     "src.tasks.slcs.models.slcs_model.SLCSFusionModel.forward",
     "src.tasks.slcs.models.components.padding.build_slcs_padding_masks",
@@ -964,7 +943,6 @@ COURT_VIEW_SYMBOL_AUTHORITIES = {
             "court_headings_target_to_physical",
             "court_points_physical_to_target",
             "court_points_target_to_physical",
-            "court_vectors_physical_to_target",
             "court_vectors_target_to_physical",
             "court_world_joints_physical_to_target",
             "court_world_joints_target_to_physical",
@@ -2001,6 +1979,9 @@ def test_removed_modules_have_no_forwarding_path_or_owned_reference(
         *TENNIS_SCENE_REMOVED_MODULES,
         *SINGLE_OBJECT_REMOVED_MODULES,
         *PERSON_TRACKING_REMOVED_MODULES,
+        *CLEANUP_4875_REMOVED_MODULES,
+        *CLEANUP_4875_CSWA_REMOVED_MODULES,
+        *CLEANUP_4875_RECIPES_REMOVED_MODULES,
     )
     unexpected = {
         module

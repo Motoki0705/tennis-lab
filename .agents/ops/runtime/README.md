@@ -29,4 +29,4 @@ Launcher 経由では `TL_RUNTIME_ROOT`・`TL_REPO_ROOT`・`TL_RUNTIME_HOME` が
 
 依存検査は Python の版と、`dependencies.py` に列挙した運用依存および現在の環境で有効な推移依存の版を、候補の `uv.lock` と照合する。運用モジュールが依存を追加したときはこの列挙も見直す。
 
-候補では各入口の `--help` と training queue の記録解釈を検査する。担当名簿・掲示板は検査や移行の対象外。旧世代の切替に必要なプロトコルだけを Stable Core に保持する。
+候補では各入口の `--help` と training queue の記録解釈を検査する。旧世代の切替に必要なプロトコルだけを Stable Core に保持する。

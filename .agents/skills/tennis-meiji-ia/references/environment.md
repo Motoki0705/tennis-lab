@@ -2,7 +2,7 @@
 
 RHEL 8.10 x86-64 の A100 80 GB（compute capability 8.0）で、repo のロックどおりの Python 環境を uv で作る。Torch 2.15.0+cu132 は CUDA 13.2 を使う。ドライバー 570.195.03 に対し、NVIDIA の RHEL 8 x86-64 用 CUDA 13.2 互換ライブラリをユーザー領域へ展開する。実行時は互換ライブラリのディレクトリを `LD_LIBRARY_PATH` の先頭に置く。Torch が使う CUDA ランタイムと数値演算ライブラリはロック済み wheel から読み込む。[NVIDIA の対応表](https://docs.nvidia.com/deploy/cuda-compatibility/latest/forward-compatibility.html)
 
-拡張は公式 RPM から展開した nvcc 13.2.86 と、サーバーにある GCC Toolset 11（GCC 11.2.1）・固定版 Ninja でビルドする。Torch のヘッダーが参照する cuBLAS・cuSOLVER・cuSPARSE のヘッダーは同じロック済み wheel に含まれる。DINO と dinov3 は checkout の gitlink で固定し、DINO と compressed time-local attention のビルド・再利用には [標準 pipeline のビルド処理](../../../../src/tennis_scene/installation.py)を使う。ffmpeg と rclone は [CI と共通の配布元・チェックサム](../../../../scripts/ci_metrics/system-deps.json)で固定する。
+拡張は公式 RPM から展開した nvcc 13.2.86 と、サーバーにある GCC Toolset 11（GCC 11.2.1）・固定版 Ninja でビルドする。Torch のヘッダーが参照する cuBLAS・cuSOLVER・cuSPARSE のヘッダーは同じロック済み wheel に含まれる。DINO と dinov3 は checkout の gitlink で固定し、DINO 拡張のビルド・再利用には [標準 pipeline のビルド処理](../../../../src/tennis_scene/installation.py)を使う。ffmpeg と rclone は [CI と共通の配布元・チェックサム](../../../../scripts/ci_metrics/system-deps.json)で固定する。
 
 ## 方式を選んだ根拠
 
@@ -52,7 +52,7 @@ export TENNIS_MEIJI_IA_ROOT="$(mktemp -d "$base/rebuild-test.XXXXXXXX")"
 
 ジョブの Bash では `env.sh` を source してから checkout に移る。LSF が設定した `CUDA_VISIBLE_DEVICES` を引き継ぎ、仮想環境、互換ライブラリ、拡張とキャッシュのパスを設定する。
 
-bootstrap の最後に構築に使った commit と Git オブジェクト ID を `cache/environment-commit` と `cache/environment-inputs` に記録し、`cache/job-artifacts.sha256` を公開する。対象パスは [environment_inputs.py](../scripts/remote/environment_inputs.py) が定義する。投入時は bootstrap と実行 commit の双方を記録と照合する。ジョブの起動時には、venv の Python と設定、互換ディレクトリ内の共有ライブラリ、両 CUDA 拡張、ffmpeg・rclone、uv・Ninja・nvcc の存在、必要な実行権限と SHA-256 を照合する。互換ライブラリの別名が同じファイルを指す場合は、一度読んだハッシュを使う。大容量の Python パッケージは同期時にロックのハッシュで検証し、ホストの C/C++ コンパイラは bootstrap 時に実行ファイルの存在を確認する。
+bootstrap の最後に構築に使った commit と Git オブジェクト ID を `cache/environment-commit` と `cache/environment-inputs` に記録し、`cache/job-artifacts.sha256` を公開する。対象パスは [environment_inputs.py](../scripts/remote/environment_inputs.py) が定義する。投入時は bootstrap と実行 commit の双方を記録と照合する。ジョブの起動時には、venv の Python と設定、互換ディレクトリ内の共有ライブラリ、DINO の CUDA 拡張、ffmpeg・rclone、uv・Ninja・nvcc の存在、必要な実行権限と SHA-256 を照合する。互換ライブラリの別名が同じファイルを指す場合は、一度読んだハッシュを使う。大容量の Python パッケージは同期時にロックのハッシュで検証し、ホストの C/C++ コンパイラは bootstrap 時に実行ファイルの存在を確認する。
 
 ```bash
 export TENNIS_MEIJI_IA_ROOT="/hpc_share/$USER"

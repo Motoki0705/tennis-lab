@@ -10,19 +10,16 @@ from src.tennis_scene.pipeline.runtime.model_assets import (
 )
 
 STANDARD_RECIPE: Final = "standard"
-FASTHMR_RECIPE: Final = "fasthmr"
-ECPOSE_RECIPE: Final = "ecpose"
-RecipeName = Literal["standard", "fasthmr", "ecpose"]
+RecipeName = Literal["standard"]
 
 
 def parse_recipe(value: object) -> RecipeName:
-    if value not in (STANDARD_RECIPE, FASTHMR_RECIPE, ECPOSE_RECIPE):
+    if value != STANDARD_RECIPE:
         raise ValueError(f"Unknown pipeline recipe: {value!r}")
-    return value
+    return STANDARD_RECIPE
 
 
-def recipe_directory(root: Path, recipe: RecipeName, *, people_models: tuple[DetectorName, PoseName] | None = None) -> Path:
-    directory = root if recipe == STANDARD_RECIPE else root / "recipes" / recipe
+def recipe_directory(root: Path, *, people_models: tuple[DetectorName, PoseName] | None = None) -> Path:
     if people_models is None or people_models == LEGACY_PEOPLE_MODELS:
-        return directory
-    return directory / "people-models" / "+".join(people_models)
+        return root
+    return root / "people-models" / "+".join(people_models)

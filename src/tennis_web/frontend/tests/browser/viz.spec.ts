@@ -122,8 +122,8 @@ test("trajectories: the counts are shown and a selected shot opens its point", a
   // The demo points have no video: the card says so before the point page opens.
   await expect(card).toContainText("このポイントの映像はありません");
   await card.getByRole("button", { name: "このポイントを開く" }).click();
-  await expect(page).toHaveURL(/\/matches\/demo-001\/points\?point=/);
-  await expect(page.getByRole("heading", { name: "ポイントを1つずつ見る" })).toBeVisible();
+  await expect(page).toHaveURL(/\/matches\/demo-001\?point=/);
+  await expect(page.getByTestId("point-drawer").getByRole("heading", { name: /^ポイント \d+$/ })).toBeVisible();
 });
 
 test("trajectories: hovering and clicking a line in the canvas picks one shot", async ({ page }, info) => {

@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from omegaconf import OmegaConf
+from omegaconf import DictConfig, OmegaConf
 
 from src.synthetic_data_generation.visualization.configuration import (
     build_visualization_request,
@@ -53,30 +53,6 @@ def test_court_request_requires_only_explicit_trajectory_id(tmp_path: Path) -> N
         )
 
 
-@pytest.mark.parametrize(
-    "domain",
-    [],
-)
-def test_compact_domains_require_scene_and_camera(
-    tmp_path: Path,
-    domain: DatasetVisualizationDomain,
-) -> None:
-    root = _dataset_root(tmp_path, domain.value)
-
-    with pytest.raises(ValueError, match="requires logical_scene_id and camera_id"):
-        DatasetVisualizationRequest(
-            domain=domain,
-            dataset_root=root,
-            output_video=tmp_path / f"{domain.value}.mp4",
-            trajectory_id=None,
-            logical_scene_id="logical-0",
-            camera_id=None,
-            fps=30.0,
-            crf=17,
-            history_frames=12,
-        )
-
-
 def test_request_rejects_output_inside_dataset_or_existing_output(
     tmp_path: Path,
 ) -> None:
@@ -110,11 +86,7 @@ def test_request_rejects_output_inside_dataset_or_existing_output(
         )
 
 
-@pytest.mark.parametrize("field", ["dataset_root", "output_video"])
-def test_hydra_boundary_rejects_absolute_path_bypass_of_configured_roots(
-    tmp_path: Path,
-    field: str,
-) -> None:
+def _visualization_config(tmp_path: Path) -> DictConfig:
     _dataset_root(tmp_path / "runtime-data", "court")
     visualization: dict[str, object] = {
         "domain": "court",
@@ -127,8 +99,7 @@ def test_hydra_boundary_rejects_absolute_path_bypass_of_configured_roots(
         "crf": 19,
         "history_frames": 0,
     }
-    visualization[field] = str(tmp_path / f"outside-{field}")
-    config = OmegaConf.create(
+    return OmegaConf.create(
         {
             "roots": {
                 "project_root": str(tmp_path),
@@ -143,6 +114,22 @@ def test_hydra_boundary_rejects_absolute_path_bypass_of_configured_roots(
         }
     )
 
+
+@pytest.mark.parametrize("domain", ["blcs", "plcs"])
+def test_hydra_rejects_retired_compact_domains(tmp_path: Path, domain: str) -> None:
+    config = _visualization_config(tmp_path)
+    config.visualization.domain = domain
+    with pytest.raises(ValueError, match=r"visualization\.domain must be court"):
+        build_visualization_request(config)
+
+
+@pytest.mark.parametrize("field", ["dataset_root", "output_video"])
+def test_hydra_boundary_rejects_absolute_path_bypass_of_configured_roots(
+    tmp_path: Path,
+    field: str,
+) -> None:
+    config = _visualization_config(tmp_path)
+    config.visualization[field] = str(tmp_path / f"outside-{field}")
     with pytest.raises(PathContractError, match="must be relative"):
         build_visualization_request(config)
 

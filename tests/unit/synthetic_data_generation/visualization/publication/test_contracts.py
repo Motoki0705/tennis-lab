@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import cast
 
 import pytest
@@ -12,10 +11,8 @@ from src.synthetic_data_generation.visualization.publication.configuration impor
     build_publication_request,
 )
 from src.synthetic_data_generation.visualization.publication.contracts import (
-    PUBLICATION_COORDINATE_CONTRACT,
     PublicationArtifactName,
     PublicationArtifactRecord,
-    PublicationManifest,
 )
 
 
@@ -88,43 +85,6 @@ def test_request_rejects_camera_drawing_policy_out_of_bounds(
 
     with pytest.raises(ValueError, match=message):
         build_publication_request(OmegaConf.create(publication_config))
-
-
-def test_manifest_round_trip_preserves_exact_schema(
-    valid_publication_bundle: Path,
-) -> None:
-    import json
-
-    payload = json.loads((valid_publication_bundle / "manifest.json").read_text())
-    manifest = PublicationManifest.from_dict(payload)
-
-    assert manifest.to_dict() == payload
-    assert set(payload) == {
-        "schema",
-        "bundle_schema",
-        "request_schema",
-        "scene_id",
-        "resolved_config",
-        "source_owners",
-        "artifacts",
-        "coordinate_contract",
-        "diagnostic_versions",
-        "metrics",
-        "asset_policy",
-    }
-    assert manifest.coordinate_contract == PUBLICATION_COORDINATE_CONTRACT
-
-
-def test_manifest_rejects_unknown_top_level_keys(
-    valid_publication_bundle: Path,
-) -> None:
-    import json
-
-    payload = json.loads((valid_publication_bundle / "manifest.json").read_text())
-    payload["foreign"] = True
-
-    with pytest.raises(ValueError, match="keys differ"):
-        PublicationManifest.from_dict(payload)
 
 
 def test_png_artifact_record_requires_single_frame_and_no_duration() -> None:

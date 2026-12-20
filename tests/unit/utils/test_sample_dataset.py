@@ -2,10 +2,7 @@
 
 from __future__ import annotations
 
-import hashlib
 import os
-import runpy
-import sys
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -20,6 +17,8 @@ from huggingface_hub.utils import _http as hub_http
 from src.utils import sample_dataset as sample
 from src.utils.configuration import PathContractError
 from src.utils.paths import PROJECT_ROOT
+from tests.support.sample_dataset import content as content
+from tests.support.sample_dataset import download as download
 
 
 def test_release_layout_matches_default_pipeline() -> None:
@@ -36,35 +35,6 @@ def test_release_layout_matches_default_pipeline() -> None:
         "clip.json",
         "LICENSE",
     }
-
-
-@pytest.fixture
-def content(monkeypatch: pytest.MonkeyPatch) -> dict[str, bytes]:
-    files = {
-        p.filename: f"sample {p.filename}".encode() for p in sample.PUBLISHED_FILES
-    }
-    monkeypatch.setattr(
-        sample,
-        "PUBLISHED_FILES",
-        tuple(
-            sample.PublishedSampleFile(name, hashlib.sha256(data).hexdigest())
-            for name, data in files.items()
-        ),
-    )
-    return files
-
-
-@pytest.fixture
-def download(
-    tmp_path: Path, content: dict[str, bytes], monkeypatch: pytest.MonkeyPatch
-) -> Mock:
-    cache = tmp_path / "hub-cache"
-    cache.mkdir()
-    for name, data in content.items():
-        (cache / name).write_bytes(data)
-    mock = Mock(side_effect=lambda **kwargs: str(cache / kwargs["filename"]))
-    monkeypatch.setattr(sample, "hf_hub_download", mock)
-    return mock
 
 
 def test_install_downloads_only_release_files_and_verifies_offline(
@@ -198,25 +168,6 @@ def test_invalid_arguments_fail_before_network(
 ) -> None:
     with pytest.raises(ValueError):
         sample.ensure_sample_dataset(root, revision=revision)
-    download.assert_not_called()
-
-
-def test_cli_verifies_without_network(
-    tmp_path: Path,
-    content: dict[str, bytes],
-    download: Mock,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    root = tmp_path / "data"
-    (root / "samples").mkdir(parents=True)
-    for name, data in content.items():
-        (root / "samples" / name).write_bytes(data)
-    monkeypatch.setattr(
-        sys, "argv", ["sample_dataset", "--data-root", str(root), "--verify-only"]
-    )
-    runpy.run_module("src.utils.sample_dataset", run_name="__main__")
-    assert capsys.readouterr().out.count("Verified ") == len(content)
     download.assert_not_called()
 
 

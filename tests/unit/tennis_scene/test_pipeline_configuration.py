@@ -9,30 +9,26 @@ import numpy as np
 import pytest
 import yaml
 from hydra import compose, initialize_config_dir
-from hydra.errors import ConfigCompositionException
+from hydra.errors import ConfigCompositionException, MissingConfigException
 
 from src.tasks.court_side.hypothesis import CourtSideConfig
 from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
-from src.tennis_scene.motion_alignment.temporal import TemporalPlacementConfig
 from src.tennis_scene.pipeline.frame_sampling import sampled_frame_indices
 from src.tennis_scene.pipeline.recipes.assets import body_placement_settings
-from src.tennis_scene.pipeline.recipes.registry import STANDARD_RECIPE, recipe_directory
+from src.tennis_scene.pipeline.recipes.registry import parse_recipe, recipe_directory
 from src.tennis_scene.pipeline.runtime.errors import ReconstructionUnavailable
 from src.utils.configuration import ConfigurationError, UnknownConfigurationKeyError
 from src.utils.configuration.errors import PathContractError
 
-_FASTHMR_OPTIONS = [
-    "recipe=fasthmr",
-    "+fasthmr={repository:FastHMR,assets:fasthmr,backend:pt32,feature_batch_size:2,seed:0}",
-]
-
 
 def _runtime(
-    overrides: list[str], *, bind_inputs: bool = True
+    overrides: list[str], *, bind_inputs: bool = True, config_name: str = "pipeline"
 ) -> PipelineRuntimeConfig:
     directory = Path(__file__).parents[3] / "src/tennis_scene/configs"
     with initialize_config_dir(version_base="1.3", config_dir=str(directory)):
-        cfg = compose(config_name="pipeline", overrides=["event_detection.method=rule", *overrides])
+        cfg = compose(config_name=config_name, overrides=["event_detection.method=rule", *overrides])
+    # These tests resolve model names without reading weights from a shared archive.
+    cfg.paths.checkpoint_root = str(Path(__file__).parent / "fixtures" / "ckpt")
     return PipelineRuntimeConfig.from_config(cfg, bind_inputs=bind_inputs)
 
 
@@ -71,7 +67,7 @@ def test_defaults_associate_players_and_decide_sides() -> None:
         assert body.backend.engines == (runtime.roots.checkpoint_root / relative,)
     assert runtime.people.pose_runtime.flip_test is True
     assert runtime.people.selection == ("rfdetr-l", "rtmpose-x")
-    assert recipe_directory(Path("scene"), STANDARD_RECIPE, people_models=runtime.people.selection) == (
+    assert recipe_directory(Path("scene"), people_models=runtime.people.selection) == (
         Path("scene/people-models/rfdetr-l+rtmpose-x")
     )
 
@@ -85,7 +81,7 @@ def test_legacy_people_settings_keep_the_same_store_path(selectors: list[str]) -
     assert people.selection == ("dino", "vitpose-h")
     assert people.detector_runtime.precision == people.pose_runtime.precision == "fp32"
     assert not people.detector_runtime.engines and not people.pose_runtime.engines
-    assert recipe_directory(Path("scene"), STANDARD_RECIPE, people_models=people.selection) == Path("scene")
+    assert recipe_directory(Path("scene"), people_models=people.selection) == Path("scene")
 
 
 @pytest.mark.parametrize(("detector", "pose"), [
@@ -206,10 +202,7 @@ def test_default_sampling_covers_long_meiji_clip_and_still_refuses_truncation() 
 
 
 def test_explicit_x3d_config_changes_model_and_cache_settings() -> None:
-    directory = Path(__file__).parents[3] / "src/tennis_scene/configs"
-    with initialize_config_dir(version_base="1.3", config_dir=str(directory)):
-        cfg = compose(config_name="pipeline_x3d_dpt", overrides=["event_detection.method=rule"])
-    runtime = PipelineRuntimeConfig.from_config(cfg)
+    runtime = _runtime([], config_name="pipeline_x3d_dpt")
     assert runtime.ball_detection is not None
     assert runtime.ball_detection.model_type == "x3d_csn_dpt"
     assert runtime.ball_detection.score_threshold == 0.5380124449729919
@@ -257,28 +250,21 @@ def test_default_pipeline_placement_records_gvhmr_recovery_settings() -> None:
     assert body_placement_settings(without_gvhmr)["config"] == settings
 
 
-def test_fasthmr_defaults_record_the_shared_placement_settings() -> None:
-    runtime = _runtime(_FASTHMR_OPTIONS, bind_inputs=False)
-    shared = TemporalPlacementConfig()
-    assert runtime.player_placement == shared
-    assert body_placement_settings(runtime)["config"] == shared.recorded_settings()
+@pytest.mark.parametrize("recipe", ["fasthmr", "ecpose"])
+def test_removed_recipes_and_their_options_are_rejected(recipe: str) -> None:
+    with pytest.raises(MissingConfigException, match=f"recipe/{recipe}"):
+        _runtime([f"recipe={recipe}"], bind_inputs=False)
+    with pytest.raises(UnknownConfigurationKeyError, match=rf"pipeline\.{recipe}\b"):
+        _runtime([f"+{recipe}={{repository:x}}"], bind_inputs=False)
+    with pytest.raises(UnknownConfigurationKeyError, match=rf"execution\.{recipe}\b"):
+        _runtime([f"+execution.{recipe}=execute"], bind_inputs=False)
+    with pytest.raises(ValueError, match="Unknown pipeline recipe"):
+        parse_recipe(recipe)
 
 
-@pytest.mark.parametrize("override", [
-    "exclude_single_outlier_view=true",
-    "gvhmr_boundary_hold=fixed_endpoint",
-    "gvhmr_flip_refit_seed_deg=null",
-])
-def test_fasthmr_rejects_explicit_gvhmr_placement_settings(override: str) -> None:
-    field = override.split("=", 1)[0]
-    with pytest.raises(ValueError, match=rf"recipe=fasthmr.*{field}"):
-        _runtime([*_FASTHMR_OPTIONS, f"++player_reconstruction.placement.{override}"], bind_inputs=False)
-
-
-@pytest.mark.parametrize("options", [[], _FASTHMR_OPTIONS], ids=["standard", "fasthmr"])
-def test_invalid_boundary_hold_is_rejected_for_every_recipe(options: list[str]) -> None:
+def test_invalid_boundary_hold_is_rejected() -> None:
     with pytest.raises(ValueError, match="gvhmr_boundary_hold.*fixed_endpoint"):
-        _runtime([*options, "++player_reconstruction.placement.gvhmr_boundary_hold=broken"], bind_inputs=False)
+        _runtime(["++player_reconstruction.placement.gvhmr_boundary_hold=broken"], bind_inputs=False)
 
 
 def test_flip_refit_overrides_reach_the_placement_recipe() -> None:

@@ -387,9 +387,19 @@ truncate/ftruncate、rename/claim、删除、journal追加及恢复写入。
 [部分写入测试](../../../tests/integration/agents_ops/test_storage_tier_writes.py)检验超过8MiB的复制、大JSON部分写入、
 截断追加与修复证据被改变，并验证增加未登记的现有文件write会使trace完整匹配失败。
 directory fsync前后的进程中断可见状态与前一修改相同。本验证针对进程退出。
-每个中断状态映射到[恢复路径清单](../../../tests/support/agents_ops/fixtures/storage-recovery-boundaries.json)，
-[恢复边界测试](../../../tests/integration/agents_ops/test_storage_tier_recovery_boundaries.py)再次中断每条路径，
-要求按文档修复后，正式E: payload相等且无参数日常cycle成功。
+每个中断状态映射到[恢复路径清单](../../../tests/support/agents_ops/fixtures/storage-recovery-boundaries.json)。
+默认核对所有操作的完整写入顺序，在发布、隔离、删除和journal修复等代表位置中断。
+[恢复边界测试](../../../tests/integration/agents_ops/test_storage_tier_recovery_boundaries.py)在恢复过程中再次中断。
+按文档修复后，正式E: payload必须一致，且无参数日常cycle必须成功。
+[单元测试](../../../tests/unit/agents_ops/test_storage_tier_recovery.py)检查隔离数据还原、身份不符、还原目标冲突及截断journal的保留。
+
+修改持久化顺序或恢复逻辑时，用以下命令检查全部中断位置。
+
+```bash
+TL_STORAGE_BOUNDARIES=all CUDA_VISIBLE_DEVICES= bash .agents/ops/pytest_locked.sh \
+  tests/integration/agents_ops/test_storage_tier_crash_boundaries.py \
+  tests/integration/agents_ops/test_storage_tier_recovery_boundaries.py
+```
 
 | 操作 | 持久化顺序 |
 |---|---|
@@ -436,7 +446,7 @@ activate后确认无参数日常 `cycle` 正常。恢复绝不继续删除entry�
 已有 symlink 时，初始化 dry-run 在读取前拒绝目标验证，避免改变其 atime。
 用实际 prepare-worktree 验证已初始化的 worktree；正确的链接目标保持不变。
 
-现有 [336 小时 worktree 期限删除](../worktree_cleanup/README.md) 仅删除 worktree 内的链接，不跟随目标。
+[worktree 期限删除](../worktree_cleanup/README.md) 仅删除 worktree 内的链接，不跟随目标。
 worktree 消失后持久 outputs 仍保留，仅由 storage_tier 的校验删除管理，不改变期限删除规则。
 
 完成迁移并确认同 UID 进程可检查后再安装启用：

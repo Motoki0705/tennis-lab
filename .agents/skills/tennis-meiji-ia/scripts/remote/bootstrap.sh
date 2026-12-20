@@ -167,7 +167,7 @@ fi
 # Publish fresh binaries from the verified archives before recording their hashes.
 "$python" -m scripts.ci_metrics.system_deps --cache "$downloads" --output "$root/opt/system"
 
-stage_log "prepare scene submodules and CUDA extensions"
+stage_log "prepare scene submodules and the DINO CUDA extension"
 git submodule update --init --depth 1 -- third_party/DINO third_party/dinov3
 export MEIJI_IA_BUILD_LOG="$(mktemp -d "$root/runs/bootstrap.XXXXXXXX")"
 "$python" - <<'PY'

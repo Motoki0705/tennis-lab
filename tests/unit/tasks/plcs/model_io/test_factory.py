@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from pathlib import Path
 from typing import cast
 
 import pytest
@@ -19,17 +20,6 @@ _SMALL_MODEL = (
     "model.rope_dim=4",
 )
 _CONFIG_DIR = PROJECT_ROOT / "src/tasks/plcs/configs"
-_TRACKING_SMALL = (
-    "model.hidden_dim=16",
-    "model.num_heads=4",
-    "model.ffn_dim=32",
-    "model.rope_dim=4",
-    "model.num_stages=4",
-    "model.mhc.coefficient_dim=8",
-    "model.mhc.sinkhorn_iters=5",
-    "model.cswa.compression_ratio=2",
-    "model.cswa.window_radius=1",
-)
 
 
 @pytest.mark.parametrize(
@@ -49,6 +39,7 @@ _TRACKING_SMALL = (
     ],
 )
 def test_factory_binds_each_validated_model_profile_once(
+    tmp_path: Path,
     config_name: str,
     overrides: Sequence[str],
     model_name: str,
@@ -56,6 +47,7 @@ def test_factory_binds_each_validated_model_profile_once(
 ) -> None:
     with initialize_config_dir(version_base="1.3", config_dir=str(_CONFIG_DIR)):
         config = compose(config_name=config_name, overrides=list(overrides))
+    config.paths.data_root = str(tmp_path / "data")
     bound = build_plcs_model_io(PLCSTrainingConfig.from_config(config))
     adapter = cast("PLCSAdapter", bound.adapter)
     assert type(bound.model).__name__ == model_name

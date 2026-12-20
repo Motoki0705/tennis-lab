@@ -30,6 +30,7 @@ REFERENCES = {
     "player_identity_maps": {"clips"},
     "team_pair_assignments": {"clips", "player_identity_maps"},
     "player_position_samples": {"clips", "points", "ball_events"},
+    "shot_pose_samples": {"clips", "points", "ball_events"},
     "serve_attempts": {"points", "ball_events"},
     "metric_snapshots": {"match_contexts"},
     "point_outcome_gt_releases": {"ingest_runs"},
@@ -40,9 +41,9 @@ REFERENCES = {
 
 def test_analytics_migrations_link_shot_serve_and_positioning_under_one_head() -> None:
     script = ScriptDirectory.from_config(migration_config())
-    assert script.revision_map.heads == ("0019_position_support",)
+    assert script.revision_map.heads == ("0020_shot_pose",)
     assert [revision.revision for revision in script.walk_revisions(base="0010")] == [
-        "0019_position_support",
+        "0020_shot_pose", "0019_position_support",
         "0018_nullable_gt_winner", "0017_annotation_names", "0016_outcome_gt_generations",
         "0015_fact_test_score_receipts", "0014_published_match_summaries",
         "0013_positioning", "0012", "0011", "0010",

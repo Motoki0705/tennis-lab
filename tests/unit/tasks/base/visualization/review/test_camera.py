@@ -14,28 +14,38 @@ from src.tasks.base.visualization.review.camera import (
     parse_cameras,
 )
 
-DATA_ROOT = Path("/home/kamimura/projects/tennis-lab/data")
+DATA_ROOT = Path(__file__).resolve().parents[6] / "data"
 SCENE = DATA_ROOT / "blcs/single_object/scenes/scene_000000"
-
-pytestmark = pytest.mark.skipif(
-    not SCENE.is_dir(), reason="BLCS sample scene is unavailable"
-)
 
 
 def _scalars() -> dict[str, Any]:
-    result: dict[str, Any] = json.loads((SCENE / "scalars.json").read_text(encoding="utf-8"))
-    return result
+    return {
+        "num_cameras": 3,
+        **{
+            f"cam_{index}_params": {
+                "C": [float(index), -9.0, 3.0],
+                "R": [[1, 0, 0], [0, 0, -1], [0, 1, 0]],
+                "f": 1108.5125,
+                "cx": 640,
+                "cy": 360,
+                "w": 1280,
+                "h": 720,
+            }
+            for index in range(3)
+        },
+    }
 
 
-def _meta() -> dict[str, Any]:
-    result: dict[str, Any] = json.loads((SCENE / "meta.json").read_text(encoding="utf-8"))
-    return result
-
-
+@pytest.mark.local_data
+@pytest.mark.skipif(not SCENE.is_dir(), reason="BLCS sample scene is unavailable")
 def test_parse_cameras_reads_every_slot() -> None:
-    cameras = parse_cameras(_scalars())
+    cameras = parse_cameras(
+        json.loads((SCENE / "scalars.json").read_text(encoding="utf-8"))
+    )
     assert len(cameras) == 6
-    views = _meta()["court_keypoint_views"]
+    views = json.loads((SCENE / "meta.json").read_text(encoding="utf-8"))[
+        "court_keypoint_views"
+    ]
     for index, record in enumerate(cameras):
         assert record.id == f"cam_{index}"
         assert record.image_size == (1280, 720)

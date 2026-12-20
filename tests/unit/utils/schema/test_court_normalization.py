@@ -16,14 +16,6 @@ from src.tasks.base.generate_dataset import (
     COURT_KEYPOINT_METADATA_KEY,
     resolve_court_keypoint_contract,
 )
-from src.tasks.base.model_io import (
-    TRACK_QUERY_CHECKPOINT_ARCHITECTURE_ID,
-    TRACK_QUERY_CHECKPOINT_ARCHITECTURE_METADATA_KEY,
-    TRACK_QUERY_CHECKPOINT_ARCHITECTURE_SCHEMA_VERSION,
-    TRACK_QUERY_REFERENCE_METADATA_KEY,
-    TrackQueryReferenceContract,
-    TrackQueryReferenceContractMetadata,
-)
 from src.tasks.blcs.training.lightning_module import BLCSLightningModule
 from src.tasks.plcs.training.lightning_module import PLCSLightningModule
 from src.utils.schema.court import (
@@ -57,7 +49,6 @@ def _container() -> dict[str, object]:
 
 
 _PHYSICAL_V1_COURT_KEYPOINT_CONTRACT = resolve_court_keypoint_contract("physical_v1")
-_CANONICAL_TRACK_QUERY_REFERENCE_CONTRACT = TrackQueryReferenceContract.physical_v1()
 
 
 def _checkpoint_container() -> dict[str, object]:
@@ -68,21 +59,6 @@ def _checkpoint_container() -> dict[str, object]:
             "contract_id": "physical_courtkp20_v1",
             "target_frame_id": "physical_court_v1",
             "num_keypoints": 20,
-        },
-    }
-
-
-def _tracking_checkpoint_container() -> dict[str, object]:
-    return {
-        **_checkpoint_container(),
-        TRACK_QUERY_REFERENCE_METADATA_KEY: (
-            TrackQueryReferenceContractMetadata.from_contract(
-                _CANONICAL_TRACK_QUERY_REFERENCE_CONTRACT
-            ).to_dict()
-        ),
-        TRACK_QUERY_CHECKPOINT_ARCHITECTURE_METADATA_KEY: {
-            "schema_version": TRACK_QUERY_CHECKPOINT_ARCHITECTURE_SCHEMA_VERSION,
-            "architecture": TRACK_QUERY_CHECKPOINT_ARCHITECTURE_ID,
         },
     }
 

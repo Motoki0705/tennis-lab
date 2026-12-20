@@ -208,6 +208,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v0/matches/{id}/shot-poses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Shot Poses
+         * @description Page through hitter posture at shot contacts with whole-match group summaries.
+         */
+        get: operations["get_shot_poses_v0_matches__id__shot_poses_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v0/matches/{id}/shot-poses/{shot_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Shot Pose
+         * @description Read one shot's posture and its skeleton window in the court frame.
+         */
+        get: operations["get_shot_pose_v0_matches__id__shot_poses__shot_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v0/matches/{id}/shots": {
         parameters: {
             query?: never;
@@ -398,49 +438,6 @@ export interface components {
              */
             status: "ok";
         };
-        /** Insight */
-        Insight: {
-            /** Body */
-            body: string;
-            evidence: components["schemas"]["InsightEvidence"];
-            /** Id */
-            id: string;
-            /**
-             * Side
-             * @enum {string}
-             */
-            side: "A" | "B";
-            /**
-             * Support
-             * @enum {string}
-             */
-            support: "strong" | "moderate" | "weak";
-            /** Title */
-            title: string;
-            /**
-             * Tone
-             * @enum {string}
-             */
-            tone: "strength" | "issue" | "practice";
-        };
-        /** InsightEvidence */
-        InsightEvidence: {
-            link: components["schemas"]["InsightLink"] | null;
-            /** Metricids */
-            metricIds: string[];
-        };
-        /** InsightLink */
-        InsightLink: {
-            /** Query */
-            query: {
-                [key: string]: string;
-            };
-            /**
-             * View
-             * @enum {string}
-             */
-            view: "court" | "points";
-        };
         /** IntervalValue */
         IntervalValue: {
             /** Denominator */
@@ -523,8 +520,6 @@ export interface components {
              * @description When the match was imported into the analytics database.
              */
             importedAt: string;
-            /** Insights */
-            insights: components["schemas"]["Insight"][];
             /** Isdemo */
             isDemo: boolean;
             /** Metricdefinitions */
@@ -1543,6 +1538,346 @@ export interface components {
              */
             zoneVersion: "contact_zone.v1" | "contact_zone.v2";
         };
+        /** ShotPoseContactWindow */
+        ShotPoseContactWindow: {
+            /** End */
+            end: number;
+            /** Start */
+            start: number;
+        };
+        /** ShotPoseCoverage */
+        ShotPoseCoverage: {
+            /** Byoutcome */
+            byOutcome: {
+                [key: string]: number;
+            };
+            kneeFlexion: components["schemas"]["ShotPoseFeatureCoverage"];
+            /** Outcomeheldbyreason */
+            outcomeHeldByReason: {
+                [key: string]: number;
+            };
+            /** Posemissingbyreason */
+            poseMissingByReason: {
+                [key: string]: number;
+            };
+            /** Shots */
+            shots: number;
+            trunkLean: components["schemas"]["ShotPoseFeatureCoverage"];
+        };
+        /**
+         * ShotPoseDefinition
+         * @description Measurement windows and gates of the served pose version.
+         */
+        ShotPoseDefinition: {
+            /**
+             * Featurewindowsec
+             * @description Window of the feature median around the contact.
+             */
+            featureWindowSec: [
+                number,
+                number
+            ];
+            /** Mindistributionpoints */
+            minDistributionPoints: number;
+            /** Mindistributionshots */
+            minDistributionShots: number;
+            /**
+             * Skeletonwindowsec
+             * @description Requested window of the stored skeleton.
+             */
+            skeletonWindowSec: [
+                number,
+                number
+            ];
+            /** @description Largest change allowed over every candidate contact frame of the annotation width. */
+            timingGatesDeg: components["schemas"]["ShotPoseTimingGates"];
+        };
+        /** ShotPoseDetail */
+        ShotPoseDetail: {
+            /** Generation */
+            generation: string;
+            /**
+             * Poseversion
+             * @default shot_pose.v1
+             * @constant
+             */
+            poseVersion: "shot_pose.v1";
+            /** @description Null exactly when the shot names a sequence missing reason. */
+            sequence: components["schemas"]["ShotPoseSequence"] | null;
+            shot: components["schemas"]["ShotPoseRow"];
+            source: components["schemas"]["EstimationSource"];
+        };
+        /** ShotPoseDistribution */
+        ShotPoseDistribution: {
+            /** Median */
+            median: number;
+            /** Q1 */
+            q1: number;
+            /** Q3 */
+            q3: number;
+        };
+        /** ShotPoseEvidence */
+        ShotPoseEvidence: {
+            /** Eventstatus */
+            eventStatus: string;
+            /** Hitterestimateid */
+            hitterEstimateId: string | null;
+            /** Hittermissingreason */
+            hitterMissingReason: string | null;
+            /**
+             * Sceneplayerid
+             * @description SceneResult identity of the hitter slot at the contact frame.
+             */
+            scenePlayerId: string | null;
+            /** Sourceeventid */
+            sourceEventId: string;
+        };
+        /** ShotPoseFeatureCoverage */
+        ShotPoseFeatureCoverage: {
+            /** Missingbyreason */
+            missingByReason: {
+                [key: string]: number;
+            };
+            /** Withvalue */
+            withValue: number;
+        };
+        /** ShotPoseFeatureSummary */
+        ShotPoseFeatureSummary: {
+            /**
+             * Count
+             * @description Shots of the group with a feature value.
+             */
+            count: number;
+            distribution: components["schemas"]["ShotPoseDistribution"] | null;
+            /** Distributionholdreason */
+            distributionHoldReason: ("fewer_than_min_shots" | "fewer_than_min_points") | null;
+            /**
+             * Exampleshotid
+             * @description Shot with a stored skeleton nearest the group median.
+             */
+            exampleShotId: string | null;
+            /** Missingbyreason */
+            missingByReason: {
+                [key: string]: number;
+            };
+            /** Pointcount */
+            pointCount: number;
+        };
+        /** ShotPoseFeatureValue */
+        ShotPoseFeatureValue: {
+            /** Missingreason */
+            missingReason: string | null;
+            /**
+             * Timingspreaddeg
+             * @description Largest difference from the annotated frame's value over the candidate contact frames.
+             */
+            timingSpreadDeg: number | null;
+            /** Valuedeg */
+            valueDeg: number | null;
+            /**
+             * Windowcoverage
+             * @description Share of feature-window frames with supported joints.
+             */
+            windowCoverage: number | null;
+        };
+        /** ShotPoseFrame */
+        ShotPoseFrame: {
+            /**
+             * Joints
+             * @description COCO17 joints in court metres; null where the joint is not supported by the measurement gates.
+             */
+            joints: ([
+                number,
+                number,
+                number
+            ] | null)[];
+            /**
+             * T
+             * @description Seconds from the annotated contact frame.
+             */
+            t: number;
+        };
+        /** ShotPoseGroup */
+        ShotPoseGroup: {
+            kneeFlexion: components["schemas"]["ShotPoseFeatureSummary"];
+            /**
+             * Misskind
+             * @description Null for all misses or successes; set for one miss kind.
+             */
+            missKind: ("net_error" | "out_long" | "out_wide" | "out_both" | "serve_fault") | null;
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "success" | "miss";
+            /** Playerid */
+            playerId: string;
+            /** Pointcount */
+            pointCount: number;
+            /** Shotcount */
+            shotCount: number;
+            /**
+             * Stroke
+             * @enum {string}
+             */
+            stroke: "forehand" | "backhand" | "volley_forehand" | "volley_backhand" | "smash" | "volley_center" | "serve_overhead" | "serve_underhand";
+            trunkLean: components["schemas"]["ShotPoseFeatureSummary"];
+        };
+        /** ShotPoseInput */
+        ShotPoseInput: {
+            /** Manifestsha256 */
+            manifestSha256: string;
+            /**
+             * Poseversion
+             * @constant
+             */
+            poseVersion: "shot_pose.v1";
+            /** Sceneindexsha256 */
+            sceneIndexSha256: string;
+            /** Scenemetadatasha256 */
+            sceneMetadataSha256: string;
+            /** Sceneschemaversion */
+            sceneSchemaVersion: number;
+            /** Scenesha256 */
+            sceneSha256: string;
+        };
+        /** ShotPoseOutcomeLabel */
+        ShotPoseOutcomeLabel: {
+            /** Basis */
+            basis: ("continued_play" | "reviewed_unreturned" | "reviewed_serve_in" | "reviewed_terminal_error" | "reviewed_serve_fault") | null;
+            /**
+             * Group
+             * @enum {string}
+             */
+            group: "success" | "miss" | "held";
+            /** Heldreason */
+            heldReason: string | null;
+            /** Misskind */
+            missKind: ("net_error" | "out_long" | "out_wide" | "out_both" | "serve_fault") | null;
+            /** Outcomegtlabelids */
+            outcomeGtLabelIds: string[];
+            /** Routes */
+            routes: string[];
+            /** Sources */
+            sources: string[];
+        };
+        /** ShotPosePage */
+        ShotPosePage: {
+            /** @description Whole-match counts before filters and paging. */
+            coverage: components["schemas"]["ShotPoseCoverage"];
+            definition: components["schemas"]["ShotPoseDefinition"];
+            /** Generation */
+            generation: string;
+            /**
+             * Groups
+             * @description Whole-match summaries before filters and paging.
+             */
+            groups: components["schemas"]["ShotPoseGroup"][];
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /**
+             * Poseversion
+             * @default shot_pose.v1
+             * @constant
+             */
+            poseVersion: "shot_pose.v1";
+            /** Rows */
+            rows: components["schemas"]["ShotPoseRow"][];
+            source: components["schemas"]["EstimationSource"];
+            /** Total */
+            total: number;
+            /** Unavailablereason */
+            unavailableReason: ("reviewed_sequence_required" | "shot_pose_requires_extraction") | null;
+        };
+        /** ShotPoseRow */
+        ShotPoseRow: {
+            /** Clipid */
+            clipId: string;
+            /** Displayname */
+            displayName: string | null;
+            evidence: components["schemas"]["ShotPoseEvidence"];
+            /** Frame */
+            frame: number;
+            /** Frameuncertainty */
+            frameUncertainty: number | null;
+            /**
+             * Hitterslot
+             * @description Zero-based player index on the SceneResult P axis.
+             */
+            hitterSlot: number | null;
+            input: components["schemas"]["ShotPoseInput"];
+            /** Inputsha256 */
+            inputSha256: string;
+            kneeFlexion: components["schemas"]["ShotPoseFeatureValue"];
+            outcome: components["schemas"]["ShotPoseOutcomeLabel"];
+            /** Playerid */
+            playerId: string | null;
+            /** Pointid */
+            pointId: string;
+            /** Posemissingreason */
+            poseMissingReason: string | null;
+            /**
+             * Sequencemissingreason
+             * @description Why the shot's skeleton window cannot be drawn in the court frame; null when it can.
+             */
+            sequenceMissingReason: string | null;
+            /**
+             * Shotid
+             * @description The shot list's ID of this contact.
+             */
+            shotId: string;
+            /** Side */
+            side: ("A" | "B") | null;
+            /** Stroke */
+            stroke: ("forehand" | "backhand" | "volley_forehand" | "volley_backhand" | "smash" | "volley_center" | "serve_overhead" | "serve_underhand") | null;
+            /** Timesec */
+            timeSec: number;
+            trunkLean: components["schemas"]["ShotPoseFeatureValue"];
+        };
+        /** ShotPoseSequence */
+        ShotPoseSequence: {
+            /** Ball */
+            ball: ([
+                number,
+                number,
+                number
+            ] | null)[];
+            /** Contactframe */
+            contactFrame: number;
+            contactWindow: components["schemas"]["ShotPoseContactWindow"] | null;
+            /**
+             * Coordinatesystem
+             * @default court_pair_a_negative_y
+             * @constant
+             */
+            coordinateSystem: "court_pair_a_negative_y";
+            /**
+             * Courtendsource
+             * @enum {string}
+             */
+            courtEndSource: "match_sequence" | "pair_assignment" | "c16_player_observations";
+            /** Fps */
+            fps: number;
+            /** Frames */
+            frames: components["schemas"]["ShotPoseFrame"][];
+            /**
+             * Skeleton
+             * @default coco17
+             * @constant
+             */
+            skeleton: "coco17";
+            /** Startframe */
+            startFrame: number;
+        };
+        /** ShotPoseTimingGates */
+        ShotPoseTimingGates: {
+            /** Kneeflexiondeg */
+            kneeFlexionDeg: number;
+            /** Trunkleandeg */
+            trunkLeanDeg: number;
+        };
         /** ShotTrajectory */
         ShotTrajectory: {
             /**
@@ -2398,6 +2733,186 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ServeAnalysis"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Saved metrics do not match current inputs */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_shot_poses_v0_matches__id__shot_poses_get: {
+        parameters: {
+            query?: {
+                estimationMode?: components["schemas"]["EstimationMode"];
+                playerId?: string | null;
+                stroke?: ("forehand" | "backhand" | "volley_forehand" | "volley_backhand" | "smash" | "volley_center" | "serve_overhead" | "serve_underhand") | null;
+                outcome?: ("success" | "miss" | "held") | null;
+                offset?: number;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShotPosePage"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Saved metrics do not match current inputs */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_shot_pose_v0_matches__id__shot_poses__shot_id__get: {
+        parameters: {
+            query?: {
+                estimationMode?: components["schemas"]["EstimationMode"];
+            };
+            header?: never;
+            path: {
+                id: string;
+                shot_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShotPoseDetail"];
                 };
             };
             /** @description Unauthorized */

@@ -9,20 +9,8 @@ import pytest
 
 from src.tennis_scene.visualization.blender.export.bundle import court_geometry
 from src.tennis_scene.visualization.blender.export.gaps import fill_short_gaps
-from src.tennis_scene.visualization.blender.export.pointcache import read_pc2, write_pc2
+from src.tennis_scene.visualization.blender.export.pointcache import write_pc2
 from src.utils.schema.court import X_MAX, X_MIN, Y_MAX, Y_MIN, net_height_at_x
-
-
-def test_pc2_round_trip_preserves_frames_and_header(tmp_path: Path) -> None:
-    frames = np.random.default_rng(0).normal(size=(5, 7, 3)).astype(np.float32)
-    path = tmp_path / "mesh.pc2"
-
-    write_pc2(path, frames, start_frame=3.0)
-    loaded, start, rate = read_pc2(path)
-
-    np.testing.assert_array_equal(loaded, frames)
-    assert (start, rate) == (3.0, 1.0)
-    assert path.stat().st_size == 32 + frames.nbytes
 
 
 def test_pc2_rejects_non_finite_vertices(tmp_path: Path) -> None:

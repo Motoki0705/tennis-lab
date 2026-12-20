@@ -49,7 +49,7 @@ class PLCSInferenceConfig:
             raise ValueError(
                 "PLCS inference requires positive court count and nonnegative camera index"
             )
-        if mode not in {"frame", "sequence", "multiview_sequence", "monocular_sequence"}:
+        if mode not in {"multiview_sequence", "monocular_sequence"}:
             raise ValueError(f"Invalid PLCS input mode {mode!r}")
         if (model.input_profile == "multiview") != (mode == "multiview_sequence"):
             raise ValueError("PLCS checkpoint model/data input profiles disagree")

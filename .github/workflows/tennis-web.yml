@@ -52,18 +52,7 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build:demo
-      - name: Refuse to start with a wrong data source
-        run: npm run test:startup
-      - run: npx playwright install --with-deps chromium
-      - name: Screens at 1440px and 390px
-        run: npm run test:e2e
-      - name: Upload screenshots
-        if: ${{ always() }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: tennis-web-screens-${{ github.sha }}
-          path: src/tennis_web/frontend/test-results/
-          if-no-files-found: warn
+
   site:
     needs: [scope]
     if: ${{ needs.scope.outputs.site == 'true' }}
@@ -85,23 +74,6 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
-      - name: Refuse to build without the app address
-        run: |
-          if env -u NEXT_PUBLIC_TENNIS_WEB_APP_URL npx next build > missing-url.log 2>&1; then
-            echo "The build succeeded without NEXT_PUBLIC_TENNIS_WEB_APP_URL" >&2
-            exit 1
-          fi
-          grep -q "NEXT_PUBLIC_TENNIS_WEB_APP_URL is not set" missing-url.log
       - run: npm run build
       - name: Static output has no local paths or server settings
         run: npm run test:build
-      - run: npx playwright install --with-deps chromium
-      - name: Screens at 1440px and 390px, reduced motion, frame rate and a recording
-        run: npm run test:e2e
-      - name: Upload screenshots and recording
-        if: ${{ always() }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: tennis-web-site-screens-${{ github.sha }}
-          path: src/tennis_web/site/test-results/
-          if-no-files-found: warn

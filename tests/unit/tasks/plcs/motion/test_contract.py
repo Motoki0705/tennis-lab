@@ -3,62 +3,16 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from pathlib import Path
 
 import numpy as np
 import pytest
-from numpy.typing import NDArray
 
 from src.tasks.plcs.motion import (
     Coco17MotionClip,
-    MotionSourceKind,
-    load_motion_clip,
     place_motion_on_court,
-    save_motion_clip,
 )
 from src.utils.schema.court_normalization import denormalize_court_position
-
-
-def _clip(*, frames: int = 4, fps: float = 30.0) -> Coco17MotionClip:
-    root: NDArray[np.float32] = np.zeros((frames, 3), dtype=np.float32)
-    root[:, 0] = np.arange(frames, dtype=np.float32)
-    joints = np.repeat(root[:, None], 17, axis=1)
-    joints[:, 5, 1] += 0.5
-    return Coco17MotionClip(
-        source_id="fixture-motion",
-        source_path="/data/fixture.mp4",
-        source_kind=MotionSourceKind.GVHMR,
-        category="tennis",
-        gender="neutral",
-        fps=fps,
-        timestamps_s=np.arange(frames, dtype=np.float64) / fps,
-        joints_3d_m=joints,
-        root_translation_m=root,
-        root_rotation=np.repeat(np.eye(3, dtype=np.float32)[None], frames, axis=0),
-        joint_confidence=np.full((frames, 17), 0.75, dtype=np.float32),
-        frame_valid=np.asarray([True] * (frames - 1) + [False], dtype=np.bool_),
-        provenance={"camera_id": "cam1", "nested": {"track_id": 4}},
-    )
-
-
-def test_motion_artifact_round_trip_is_pickle_free_and_exact(tmp_path: Path) -> None:
-    original = _clip()
-    path = save_motion_clip(original, tmp_path / "fixture.motion.npz")
-
-    with np.load(path, allow_pickle=False) as archive:
-        assert all(archive[key].dtype != np.dtype(object) for key in archive.files)
-    loaded = load_motion_clip(path)
-
-    assert loaded.metadata() == original.metadata()
-    np.testing.assert_array_equal(loaded.timestamps_s, original.timestamps_s)
-    np.testing.assert_array_equal(loaded.joints_3d_m, original.joints_3d_m)
-    np.testing.assert_array_equal(
-        loaded.root_translation_m, original.root_translation_m
-    )
-    np.testing.assert_array_equal(loaded.root_rotation, original.root_rotation)
-    np.testing.assert_array_equal(loaded.joint_confidence, original.joint_confidence)
-    np.testing.assert_array_equal(loaded.frame_valid, original.frame_valid)
-    assert not loaded.joints_3d_m.flags.writeable
+from tests.support.tasks.plcs.motion.contract_fixtures import _clip
 
 
 def test_motion_contract_rejects_non_rotation_and_wrong_confidence_dtype() -> None:

@@ -5,10 +5,8 @@ from src.tasks.blcs.model_io.adapters import (
     TrajectoryModelIOAdapter,
 )
 from src.tasks.blcs.model_io.contracts import (
-    BLCSReferenceMetadata,
     BLCSTrajectoryPrediction,
     BLCSTrajectoryTrainingBatch,
-    blcs_reference_metadata_from_batch,
     blcs_trajectory_prediction_to_physical,
 )
 from src.tasks.blcs.model_io.factory import (
@@ -21,10 +19,8 @@ from src.tasks.blcs.model_io.factory import (
 __all__ = [
     "AxialTrajectoryModelIOAdapter",
     "BLCSBoundModelIO",
-    "BLCSReferenceMetadata",
     "BLCSTrajectoryPrediction",
     "BLCSTrajectoryTrainingBatch",
-    "blcs_reference_metadata_from_batch",
     "blcs_trajectory_prediction_to_physical",
     "TrajectoryBoundModelIO",
     "TrajectoryModelIOAdapter",

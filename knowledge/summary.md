@@ -49,7 +49,7 @@
 
 ## Ball Detection
 
-- [Web・TrackNet・Meiji](../src/tasks/ball_detection/data/README.md) は出自別に選び、digest・clip・教師方針を実験ごとに固定します。Meiji は3台と4台の収録を区別します。
+- [Web・TrackNet・Meiji と外部4件（TTA・TTHQ・Ball-YOLO・LATTE-MV）](../src/tasks/ball_detection/data/README.md) は出自別に選び、digest・clip・教師方針を実験ごとに固定します。Meiji は3台と4台の収録を区別します。
 - **現行**: #935の混合FTのepoch 9です。2026-10-01のユーザー判断で既定にしました。根拠ノードは廃止したball_refinerトピックにあります（[epoch 9の検証](nodes/ball_refiner/000015-run-i935-evidence-mixed-e9-trainval-r17-20260930.md)、[既定切替](nodes/ball_refiner/000028-run-i935-confidence-r29-20261001.md)）。固定BゲートのGT比較は、p90が許容を超えて悪化したため不合格のままです（[run26](nodes/ball_refiner/000025-run-i935-source-b-gate-r26-20261001.md)）。精度の合格判定を経た採用ではありません。
 - **採否の原則**: offline F1の最高値だけでは採用しません。[scratch版](nodes/ball_detection/000010-run-i618-convnext-v2-scratch.md)はF1が高い一方、実clipのcoverage低下とteleportを起こしたため採用しませんでした。[#934の混合FT](nodes/ball_detection/000022-run-i934-meiji-holdout-e0-r7.md)でも、Meiji holdoutのrecallは上がりましたが採用検出のp95が悪化し、欠損の低減と誤検出の抑制は両立していません。
 - **長系列モデル**では[全フレームを教師の候補とし、文脈をクリップ内の最大128フレームに限定します](nodes/ball_detection/000063-run-ball-all-frame-protocol-20261022.md)。[共通DPTからの逐次T64学習](nodes/ball_detection/000068-run-ball-sequential-length-20261025.md)では、query T64の平均/P95誤差（28.20/116.89 px）がDPT T64（36.56/183.20 px）より小さい一方、20 px以内の率は低くなりました（76.29%対86.58%）。追加の更新数と方式の差が交絡しており、seed42・validationだけの結果です。

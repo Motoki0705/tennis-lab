@@ -6,41 +6,19 @@ import json
 from pathlib import Path
 
 import pytest
-import torch
 import yaml
 
 from src.tasks.plcs.visualization.inference.checkpoints import (
     OBJECTNESS_SINGLE,
     allowed_scene_families,
     describe_checkpoint,
-    load_checkpoint_config,
     resolve_checkpoint,
     resolve_checkpoint_path,
     scan_checkpoints,
 )
-
-
-def _config(
-    *,
-    model_name: str,
-    selector: str,
-    input_profile: str | None,
-    scene_dir: str,
-    max_views: int | None = None,
-    max_seq_len: int | None = None,
-) -> dict[str, object]:
-    model: dict[str, object] = {"name": model_name}
-    if input_profile is not None:
-        model["io"] = {"input_profile": input_profile}
-    if max_views is not None:
-        model["max_views"] = max_views
-    if max_seq_len is not None:
-        model["max_seq_len"] = max_seq_len
-    return {
-        "model": model,
-        "court_keypoints": {"selector": selector},
-        "data": {"scene_dir": scene_dir},
-    }
+from tests.support.tasks.plcs.visualization.inference.checkpoints_fixtures import (
+    _config,
+)
 
 
 def _write_sidecar(checkpoint: Path, config: dict[str, object]) -> None:
@@ -85,39 +63,11 @@ def test_sidecar_metadata_narrows_families_without_reading_weights(
     assert info.model_name == "plcs_multiview_axial"
     assert info.selector == "physical_v1"
     assert info.objects == OBJECTNESS_SINGLE
-    assert not info.reference
     assert info.max_views == 4
     assert info.max_seq_len == 256
     assert info.families == ("single_object",)
     assert info.trained_scene_dir == "plcs/single_object"
     assert info.id == "run_a/logs/version_0/checkpoints/best.ckpt"
-
-
-def test_archive_fallback_reads_saved_config(tmp_path: Path) -> None:
-    checkpoint = tmp_path / "run_d" / "checkpoints" / "d.ckpt"
-    checkpoint.parent.mkdir(parents=True)
-    config = _config(
-        model_name="plcs_multiview_axial",
-        selector="physical_v1",
-        input_profile="multiview",
-        scene_dir="plcs/single_object",
-        max_views=4,
-        max_seq_len=256,
-    )
-    torch.save(
-        {
-            "hyper_parameters": {"config": config},
-            "court_keypoints": {"selector": "physical_v1"},
-            "state_dict": {"w": torch.zeros(2)},
-        },
-        checkpoint,
-    )
-    info = describe_checkpoint(tmp_path, "run_d/checkpoints/d.ckpt")
-    assert info.metadata_source == "checkpoint"
-    assert info.supported
-    assert not info.reference
-    assert info.model_name == "plcs_multiview_axial"
-    assert info.families == ("single_object",)
 
 
 def test_scan_returns_every_checkpoint_sorted(tmp_path: Path) -> None:
@@ -165,64 +115,6 @@ def test_checkpoint_payload_is_json_serializable(tmp_path: Path) -> None:
     assert document["families"] == ["single_object"]
 
 
-def test_checkpoint_body_is_canonical_over_a_stale_sidecar(tmp_path: Path) -> None:
-    checkpoint = tmp_path / "run_g" / "checkpoints" / "g.ckpt"
-    checkpoint.parent.mkdir(parents=True)
-    body = _config(
-        model_name="plcs_multiview_axial",
-        selector="physical_v1",
-        input_profile="multiview",
-        scene_dir="plcs/single_object",
-    )
-    torch.save(
-        {"hyper_parameters": {"config": body}, "state_dict": {"w": torch.zeros(1)}},
-        checkpoint,
-    )
-    # A stale neighbour that disagrees on the model name must not be trusted.
-    (checkpoint.parent / "hparams.yaml").write_text(
-        yaml.safe_dump(
-            {
-                "config": _config(
-                    model_name="plcs_track_query",
-                    selector="physical_v1",
-                    input_profile="multiview",
-                    scene_dir="plcs/single_object",
-                )
-            }
-        ),
-        encoding="utf-8",
-    )
-    info = describe_checkpoint(tmp_path, "run_g/checkpoints/g.ckpt")
-    assert not info.supported
-    assert info.unsupported_reason is not None
-    assert "一致しません" in info.unsupported_reason
-
-
-def test_matching_sidecar_keeps_checkpoint_as_the_metadata_source(
-    tmp_path: Path,
-) -> None:
-    checkpoint = tmp_path / "run_h" / "checkpoints" / "h.ckpt"
-    checkpoint.parent.mkdir(parents=True)
-    config = _config(
-        model_name="plcs_multiview_axial",
-        selector="physical_v1",
-        input_profile="multiview",
-        scene_dir="plcs/single_object",
-        max_views=4,
-        max_seq_len=256,
-    )
-    torch.save(
-        {"hyper_parameters": {"config": config}, "state_dict": {"w": torch.zeros(1)}},
-        checkpoint,
-    )
-    (checkpoint.parent / "hparams.yaml").write_text(
-        yaml.safe_dump({"config": config}), encoding="utf-8"
-    )
-    info = describe_checkpoint(tmp_path, "run_h/checkpoints/h.ckpt")
-    assert info.supported
-    assert info.metadata_source == "checkpoint"
-
-
 def test_extra_checkpoint_root_is_prefixed_and_describable(tmp_path: Path) -> None:
     primary = tmp_path / "outputs" / "plcs"
     primary.mkdir(parents=True)
@@ -259,35 +151,3 @@ def test_extra_checkpoint_root_is_prefixed_and_describable(tmp_path: Path) -> No
             extra / "axial" / "logs" / "version_0" / "checkpoints" / "best.ckpt"
         ).resolve()
     )
-
-
-def test_load_checkpoint_config_rejects_a_contradicted_sidecar(
-    tmp_path: Path,
-) -> None:
-    checkpoint = tmp_path / "run_i" / "checkpoints" / "i.ckpt"
-    checkpoint.parent.mkdir(parents=True)
-    body = _config(
-        model_name="plcs_track_query",
-        selector="physical_v1",
-        input_profile="multiview",
-        scene_dir="plcs/multi_object",
-    )
-    torch.save(
-        {"hyper_parameters": {"config": body}, "state_dict": {"w": torch.zeros(1)}},
-        checkpoint,
-    )
-    (checkpoint.parent / "hparams.yaml").write_text(
-        yaml.safe_dump(
-            {
-                "config": _config(
-                    model_name="plcs_track_query_reference",
-                    selector="physical_v1",
-                    input_profile="multiview",
-                    scene_dir="plcs/multi_object_physical_v1",
-                )
-            }
-        ),
-        encoding="utf-8",
-    )
-    with pytest.raises(ValueError, match="一致しません"):
-        load_checkpoint_config(tmp_path, "run_i/checkpoints/i.ckpt")

@@ -1,5 +1,6 @@
 """Positive labels at the last pixel centre and in the remaining image strip."""
 
+import math
 from pathlib import Path
 
 import numpy as np
@@ -7,10 +8,12 @@ import pytest
 import torch
 
 from src.tasks.ball_detection.data.augmentation.spatial import BallDetectionAugmentation
+from src.tasks.ball_detection.data.datasets.reader import open_dataset
 from src.tasks.ball_detection.data.sequences import SequenceDataset
 from src.tasks.ball_detection.data.windows.all_frames import AllFrameWindowConfig
 from src.tasks.ball_detection.data.windows.dataset import FrozenBallWindowDataset
 from src.tasks.ball_detection.data.windows.plan import prepare_windows
+from src.tasks.ball_detection.visualization.preview.video import window_batch
 from tests.support.tasks.ball_detection.training_data import (
     inputs,
     tracknet,
@@ -23,7 +26,8 @@ from tests.support.tasks.ball_detection.web import ball, frame, write_web_clip
 def test_resized_heatmaps_keep_edge_positives_and_original_references(
     tmp_path: Path, flip: bool
 ) -> None:
-    points = [(63.0, 18.0), (20.0, 47.5), (63.5, 47.0), (24.0, 12.0)]
+    # The last point maps to x = 12.5 inside the grid and must stay fractional.
+    points = [(63.0, 18.0), (20.0, 47.5), (63.5, 47.0), (25.0, 12.0)]
     write_web_clip(
         tmp_path / "ball_detection/web",
         "chat_annotation/match__edge",
@@ -50,13 +54,20 @@ def test_resized_heatmaps_keep_edge_positives_and_original_references(
     if not flip:
         np.testing.assert_array_equal(sample["coords"][:, 0], points)
     peaks = (
-        [(0, 6), (21, 15), (0, 15), (19, 4)]
-        if flip
-        else [(31, 6), (10, 15), (31, 15), (12, 4)]
+        [(0, 6), (21, 15), (0, 15)] if flip else [(31, 6), (10, 15), (31, 15)]
     )
-    for heatmap, (x, y) in zip(sample["heatmaps"], peaks, strict=True):
+    for heatmap, (x, y) in zip(sample["heatmaps"][:3], peaks, strict=True):
         assert heatmap[y, x].item() == pytest.approx(1.0)
         assert int(heatmap.argmax()) == y * 32 + x
+    # Half a pixel from both neighbours: exp(-0.5^2 / (2 sigma^2)), sigma in pixels
+    # (float32 heatmaps differ by about 1e-6).
+    sigma = config.data.sigma_ratio * math.hypot(16, 32)
+    half_pixel = math.exp(-0.25 / (2 * sigma**2))
+    left = 18 if flip else 12
+    inner = sample["heatmaps"][3]
+    assert inner.max().item() == pytest.approx(half_pixel, rel=1e-5)
+    assert inner[4, left].item() == pytest.approx(half_pixel, rel=1e-5)
+    assert inner[4, left + 1].item() == pytest.approx(half_pixel, rel=1e-5)
 
 
 @pytest.mark.parametrize("scale", [1, 2])
@@ -160,3 +171,13 @@ def test_tracknet_corner_survives_downsampling(tmp_path: Path) -> None:
     assert not torch.equal(normalized["images"], sample["images"])
     torch.testing.assert_close(normalized["heatmaps"], sample["heatmaps"])
     torch.testing.assert_close(normalized["coords"], sample["coords"])
+
+
+def test_augmentation_preview_draws_the_window_targets(tmp_path: Path) -> None:
+    # The preview once drew u = 63.5 / 63 here, outside the image it shows.
+    root = tmp_path / "ball_detection/web"
+    rows = [frame(0, ball(xy=(63.5, 12.0)))] + [frame(i) for i in range(1, 32)]
+    write_web_clip(root, "chat_annotation/match__edge", rows)
+    batch = window_batch(open_dataset(root), "chat_annotation/match__edge", 0)
+    assert batch["position_valid"][0, 0] and not batch["position_valid"][0, 1:].any()
+    torch.testing.assert_close(batch["uv"][0, 0], torch.tensor([1.0, 12 / 47]))

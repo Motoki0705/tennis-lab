@@ -34,6 +34,8 @@ def _request(overrides: list[str] | None = None) -> SceneRevealRequest:
         config = compose(
             config_name="visualize_scene_reveal", overrides=list(overrides or [])
         )
+    # Resolve B00 relative to a test root without requiring the archived scene.
+    config.roots.data_root = str(Path(__file__).parent / "fixtures" / "data")
     request = build_scene_reveal_request(config)
     assert isinstance(request, SceneRevealRequest)
     return request

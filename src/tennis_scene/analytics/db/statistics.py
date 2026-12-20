@@ -62,6 +62,7 @@ from src.tennis_scene.analytics.shot_outcomes import (
     practical_zone,
     shot_analysis_outcome,
 )
+from src.tennis_scene.analytics.shot_pose_contract import SHOT_POSE_VERSION
 from src.tennis_scene.analytics.statistics import Cell, aggregate_statistics
 from src.tennis_scene.analytics.statistics_attribution import Row, Tables, group_rows
 from src.tennis_scene.analytics.statistics_confirmation import CONFIRMATION_POLICIES
@@ -263,6 +264,7 @@ def _fingerprint(
             "input_policy": policy.to_record(),
             **({"sequence_estimation": "minimum_rejection_path.v2"}
                if policy.mode == ANNOTATED_SEQUENCE and policy.best_estimate else {}),
+            **({"reviewed_estimation": 3} if policy.mode == REVIEWED_SEQUENCE and policy.best_estimate else {}),
             **({"fact_policy_sha256": fact_policy_sha256} if fact_policy_sha256 is not None else {}),
             "definitions": {} if positioning_input else {
                 key: definition.definition_version
@@ -279,6 +281,13 @@ def positioning_input_sha256(tables: Tables, policy: InputPolicy) -> str:
     version = f"{POSITION_VERSION}/{ZONE_VERSION}"
     # Position observations precede the choice of statistical reading.
     return _fingerprint(tables, replace(policy, best_estimate=False), version=version, positioning_input=True)
+
+
+def shot_pose_input_sha256(tables: Tables, policy: InputPolicy) -> str:
+    """Fingerprint the strict input rows that select and label shot pose samples."""
+    return _fingerprint(
+        tables, replace(policy, best_estimate=False), version=SHOT_POSE_VERSION, positioning_input=True,
+    )
 
 
 def annotated_sequence_generation(tables: Tables, policy: InputPolicy) -> str:
@@ -487,6 +496,7 @@ def _contact_result(
         "ball_event_id": contact.id,
         "estimated_inputs": estimate_records((
             *contact.estimates, *contact.role_estimates, *contact.immediate_estimates, *contact.line_estimates,
+            *((contact.reviewed_out,) if contact.reviewed_out is not None else ()),
             *(item for view in contact.views for item in view.number_estimates),
             *(item for fields in contact.geometry_inputs.values() for item in fields),
             *contact.attribution_inputs("player"), *contact.attribution_inputs("pair"), *contact.attribution_inputs("team"),

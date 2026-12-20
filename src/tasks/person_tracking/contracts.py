@@ -100,7 +100,3 @@ class TrackAssignments:
 
 class TrackingMethod(Protocol):
     def update(self, features: DetectionFeatures) -> TrackAssignments: ...
-
-
-class TrackCapacityExceeded(RuntimeError):
-    """Cumulative IDs exceeded the configured cap; no recycling or forced merging."""

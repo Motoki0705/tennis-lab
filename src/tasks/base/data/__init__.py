@@ -7,6 +7,14 @@ from src.tasks.base.data.chunk_manager import (
     ChunkState,
 )
 from src.tasks.base.data.dataset_writer import BaseDatasetWriter
+from src.tasks.base.data.reference_view import (
+    STABLE_CAMERA_ID_TABLE_SCHEMA_VERSION,
+    ReferenceViewDataError,
+    ReferenceViewSelection,
+    ReferenceViewSelectionError,
+    StableCameraIdTable,
+    StableCameraIdTableError,
+)
 from src.tasks.base.data.scene_dataset import (
     CameraSelection,
     Scene,
@@ -16,28 +24,12 @@ from src.tasks.base.data.scene_dataset import (
     SceneHeader,
     TemporalWindow,
 )
-from src.tasks.base.data.track_query_reference import (
-    CAMERA_ID_PADDING_VALUE,
-    STABLE_CAMERA_ID_TABLE_SCHEMA_VERSION,
-    ReferenceViewBatchError,
-    ReferenceViewSelection,
-    ReferenceViewSelectionError,
-    StableCameraIdTable,
-    StableCameraIdTableError,
-    TrackQueryReferenceDataError,
-    include_evaluation_reference_camera,
-    resolve_evaluation_reference_camera_id,
-    select_seeded_training_reference_camera_id,
-    validate_reference_view_batch,
-    validate_reference_view_index,
-)
 
 __all__ = [
     "ChunkGenerator",
     "ChunkInfo",
     "ChunkManager",
     "ChunkState",
-    "CAMERA_ID_PADDING_VALUE",
     "BaseDatasetWriter",
     "CameraSelection",
     "Scene",
@@ -47,15 +39,9 @@ __all__ = [
     "SceneDatasetConfig",
     "STABLE_CAMERA_ID_TABLE_SCHEMA_VERSION",
     "TemporalWindow",
-    "ReferenceViewBatchError",
+    "ReferenceViewDataError",
     "ReferenceViewSelection",
     "ReferenceViewSelectionError",
     "StableCameraIdTable",
     "StableCameraIdTableError",
-    "TrackQueryReferenceDataError",
-    "include_evaluation_reference_camera",
-    "resolve_evaluation_reference_camera_id",
-    "select_seeded_training_reference_camera_id",
-    "validate_reference_view_batch",
-    "validate_reference_view_index",
 ]

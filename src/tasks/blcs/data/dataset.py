@@ -9,27 +9,15 @@ from typing import cast
 import torch
 from torch import Tensor
 
-from src.tasks.base.data import include_evaluation_reference_camera
 from src.tasks.base.data.rng import require_run_seed
 from src.tasks.base.data.scene_dataset import (
-    CameraSelection,
     Scene,
     SceneDatasetBase,
     SceneDatasetConfig,
 )
-from src.tasks.base.generate_dataset import (
-    CAMERA_VIEW_V2_SELECTOR,
-    PHYSICAL_V1_SELECTOR,
-    camera_extrinsics_physical_to_target,
-    court_points_physical_to_target,
-    court_vectors_physical_to_target,
-)
 from src.tasks.blcs.configuration import parse_court_keypoint_contract
 from src.tasks.blcs.data.augmentation import BLCSBallObservationAugmentation
 from src.tasks.blcs.data.court_view import (
-    blcs_reference_sample_fields,
-    blcs_track_query_reference_contract_document,
-    collate_blcs_reference_fields,
     court_views_by_scene,
     resolve_blcs_sample_court_frame,
     validate_blcs_dataset_court_keypoints,
@@ -63,18 +51,10 @@ class BallTrajectoryDataset(SceneDatasetBase[BLCSMultiViewSample]):
         config: object,
         seed: int | None = None,
         augment: bool = True,
-        reference_camera_id: str | None = None,
     ) -> None:
         self.hydra_cfg = config
         self.augment = augment
-        self.reference_camera_id = reference_camera_id
         self.court_keypoint_contract = parse_court_keypoint_contract(config)
-        self.track_query_reference_document = (
-            blcs_track_query_reference_contract_document(
-                config,
-                self.court_keypoint_contract,
-            )
-        )
         court_dataset = validate_blcs_dataset_court_keypoints(
             scene_dir=scene_dir,
             split_file=split_file,
@@ -137,27 +117,10 @@ class BallTrajectoryDataset(SceneDatasetBase[BLCSMultiViewSample]):
             scene, num_views_range=self.num_views_range, camera_mode=self.camera_mode
         )
         court_views = self._court_views_by_scene.get(scene.path.name, ())
-        if (
-            not self.augment
-            and self.court_keypoint_contract.selector == CAMERA_VIEW_V2_SELECTOR
-        ):
-            cams = CameraSelection(
-                indices=include_evaluation_reference_camera(
-                    tuple(view.camera_id for view in court_views),
-                    cams.indices,
-                    requested_camera_id=self.reference_camera_id,
-                    candidate_camera_indices=self.config.camera_candidates,
-                    rng=self.rng,
-                )
-            )
         frame = resolve_blcs_sample_court_frame(
-            scene=scene,
             selected_camera_indices=cams.indices,
             court_views=court_views,
             contract=self.court_keypoint_contract,
-            rng=self.rng,
-            training=self.augment,
-            reference_camera_id=(None if self.augment else self.reference_camera_id),
         )
         # Use camera trajectory length to guard against metadata drift.
         primary_len = int(scene.get_camera_array(cams.primary, "ball_uv").shape[0])
@@ -212,19 +175,8 @@ class BallTrajectoryDataset(SceneDatasetBase[BLCSMultiViewSample]):
             params_key = f"cam_{cam_idx}_params"
             raw = scene.data[params_key]
             cam_params = raw if isinstance(raw, dict) else json.loads(str(raw))
-            # Normalise key: generators may store centre as "C" or "center"
-            physical_R = torch.tensor(cam_params["R"], dtype=torch.float32)
-            physical_C = torch.tensor(cam_params["C"], dtype=torch.float32)
-            if self.court_keypoint_contract.selector == PHYSICAL_V1_SELECTOR:
-                transformed_C, transformed_R = physical_C, physical_R
-            else:
-                transformed_C, transformed_R = camera_extrinsics_physical_to_target(
-                    physical_C,
-                    physical_R,
-                    frame.provenance,
-                )
-            cam_R_list.append(transformed_R)
-            cam_C_list.append(transformed_C)
+            cam_R_list.append(torch.tensor(cam_params["R"], dtype=torch.float32))
+            cam_C_list.append(torch.tensor(cam_params["C"], dtype=torch.float32))
             cam_f_list.append(torch.tensor(cam_params["f"], dtype=torch.float32))
             cam_cx_list.append(torch.tensor(cam_params["cx"], dtype=torch.float32))
             cam_cy_list.append(torch.tensor(cam_params["cy"], dtype=torch.float32))
@@ -237,15 +189,6 @@ class BallTrajectoryDataset(SceneDatasetBase[BLCSMultiViewSample]):
         velocity_3d = torch.from_numpy(
             scene.get_array("ball_vel_norm", window=window)
         ).float()
-        if self.court_keypoint_contract.selector != PHYSICAL_V1_SELECTOR:
-            position_3d = court_points_physical_to_target(
-                position_3d,
-                frame.provenance,
-            )
-            velocity_3d = court_vectors_physical_to_target(
-                velocity_3d,
-                frame.provenance,
-            )
 
         sample = cast(
             "BLCSMultiViewSample",
@@ -288,19 +231,6 @@ class BallTrajectoryDataset(SceneDatasetBase[BLCSMultiViewSample]):
                 ),
             )
         )
-        if frame.reference_selection is not None:
-            sample.update(
-                cast(
-                    "BLCSMultiViewSample",
-                    blcs_reference_sample_fields(
-                        frame.reference_selection,
-                        dtype=position_3d.dtype,
-                        track_query_reference_document=(
-                            self.track_query_reference_document
-                        ),
-                    ),
-                )
-            )
         return sample
 
     def _apply_augmentation_multiview(
@@ -467,14 +397,6 @@ def collate_multiview_trajectories(
         ),
         "selected_camera_ids": tuple(sample["selected_camera_ids"] for sample in batch),
     }
-    collated.update(
-        collate_blcs_reference_fields(
-            cast("list[dict[str, object]]", batch),
-            max_views=max_views,
-            model_tensor_key="ball_uv",
-            transform_dtype_key="position_3d",
-        )
-    )
     collated["ball_uv_target"] = torch.stack(ball_uv_target_batch, dim=0)
     collated["ball_vis_target"] = torch.stack(ball_vis_target_batch, dim=0)
     collated.update(collate_teachers(batch, max_seq_len))

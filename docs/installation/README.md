@@ -81,7 +81,7 @@ bash .spin/bootstrap.sh --profile scene --assets-from /absolute/path/to/user-acq
   --cuda-home /usr/local/cuda-13.0 --cuda-arch 12.0
 ```
 
-Setup uses `scripts/build_dino_extension.sh`. A matching, verified build is reused. Changed build inputs use a new directory under `outputs/dino_extension/`. Validation imports both extensions and exercises DINO dispatch with CPU tensors.
+Setup uses `scripts/build_dino_extension.sh`. A matching, verified build is reused. Changed build inputs use a new directory under `outputs/dino_extension/`. Validation imports the DINO extension and exercises its dispatch with CPU tensors.
 
 In a new shell, load `.spin/scene.env` before preflight or pipeline execution. It sets `PYTHONPATH` to the extension directory and `TENNIS_LAB_DINO_EXTENSION` to the exact DINO binary.
 

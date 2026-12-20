@@ -75,18 +75,11 @@ from src.synthetic_data_generation.alignment.line_inputs import (
     input_rgb_sha256,
 )
 from src.synthetic_data_generation.alignment.settings import (
-    AlignmentEvidenceSettings,
-    CorrespondenceSettings,
     CourtCandidateFitSettings,
-    CourtLineModelSettings,
-    GroundPlaneSettings,
-    LineProjectionSettings,
 )
 from src.synthetic_data_generation.alignment.whole_court import (
     evaluate_boundary_lattice_identifiability,
     evaluate_court_identifiability,
-    evaluate_court_topology,
-    evaluate_whole_template,
     sample_court_line_template,
     transform_template_2d,
 )
@@ -95,6 +88,9 @@ from src.synthetic_data_generation.reconstruction.scene_export import (
 )
 from src.synthetic_data_generation.scene_contract import RigidTransform, SceneCamera
 from src.utils.schema.court import HALF_DOUBLES_WIDTH
+from tests.support.synthetic_data_generation.alignment import (
+    alignment_settings as _settings,
+)
 
 
 @dataclass
@@ -2231,138 +2227,6 @@ def test_common_scale_refit_bounds_preserve_parallel_court_identity(
     )
 
 
-def test_two_side_by_side_courts_are_deterministic_under_clutter(
-    tmp_path: Path,
-) -> None:
-    settings = replace(
-        _settings(tmp_path).candidate_fit,
-        maximum_candidate_count=4,
-        samples_per_metre=2.0,
-        minimum_nht_scene_units_per_metre=0.8,
-        maximum_nht_scene_units_per_metre=1.2,
-        orientation_minimum_radians=-0.3,
-        orientation_maximum_radians=0.3,
-        score_distance_metres=0.2,
-        minimum_template_score=0.35,
-        family_orientation_tolerance_radians=0.15,
-        family_scale_relative_tolerance=0.15,
-        optimizer_maximum_iterations=70,
-        optimizer_population_size=8,
-        maximum_fit_points=10_000,
-        common_scale_relative_tolerance=0.07,
-        scale_bound_margin_relative=0.005,
-        evidence_assignment_distance_metres=0.3,
-    )
-    template = sample_court_line_template(settings.samples_per_metre)
-    rng = np.random.default_rng(19)
-    first = transform_template_2d(template, np.asarray((-8.0, 0.0, 0.04, 1.0)))
-    second = transform_template_2d(template, np.asarray((8.0, 0.0, 0.04, 1.0)))
-    observed = np.concatenate(
-        (
-            first + rng.normal(scale=0.01, size=first.shape),
-            second + rng.normal(scale=0.01, size=second.shape),
-            rng.uniform((-20.0, -15.0), (20.0, 15.0), size=(100, 2)),
-        )
-    )
-
-    first_run = _fit_court_hypotheses(
-        observed,
-        evidence_weights=np.ones(len(observed), dtype=np.float64),
-        bounds=(-20.0, 20.0, -15.0, 15.0),
-        seed=42,
-        settings=settings,
-    )
-    second_run = _fit_court_hypotheses(
-        observed,
-        evidence_weights=np.ones(len(observed), dtype=np.float64),
-        bounds=(-20.0, 20.0, -15.0, 15.0),
-        seed=42,
-        settings=settings,
-    )
-
-    hypotheses, common_scale, maximum_deviation, proposal_search, trace = first_run
-    assert first_run == second_run
-    assert trace.common_scale_refitted == hypotheses
-    assert common_scale == pytest.approx(1.0, abs=0.03)
-    assert maximum_deviation < settings.common_scale_relative_tolerance
-    assert proposal_search.feasible_complete_state_count >= 1
-    centers = np.asarray([item.center_uv for item in hypotheses])
-    assert np.linalg.norm(centers[0] - centers[1]) > 15.0
-    assert sorted(centers[:, 0]) == pytest.approx([-8.0, 8.0], abs=0.15)
-    plane = _GroundPlane(
-        normal=np.asarray((0.0, 0.0, 1.0)),
-        offset=0.0,
-        origin=np.zeros(3, dtype=np.float64),
-        basis_u=np.asarray((1.0, 0.0, 0.0)),
-        basis_v=np.asarray((0.0, 1.0, 0.0)),
-        support_uv_bounds=(-20.0, 20.0, -15.0, 15.0),
-    )
-    observed_3d = np.column_stack((observed, np.zeros(len(observed))))
-    projected = {
-        "camera-0": _ProjectedLineEvidence(
-            points_nht_scene=observed_3d,
-            points_uv=observed,
-            probabilities=np.ones(len(observed), dtype=np.float32),
-            proximity_weights=np.ones(len(observed), dtype=np.float64),
-            selected_line_pixel_count=len(observed),
-        )
-    }
-    first_assignment = _assign_candidate_evidence(
-        hypotheses,
-        plane=plane,
-        projected_by_camera=projected,
-        settings=settings,
-    )
-    second_assignment = _assign_candidate_evidence(
-        hypotheses,
-        plane=plane,
-        projected_by_camera=projected,
-        settings=settings,
-    )
-    for candidate_id in first_assignment:
-        np.testing.assert_array_equal(
-            first_assignment[candidate_id]["camera-0"],
-            second_assignment[candidate_id]["camera-0"],
-        )
-    transforms: list[tuple[str, RigidTransform]] = []
-    for hypothesis in hypotheses:
-        cosine = np.cos(hypothesis.orientation_radians)
-        sine = np.sin(hypothesis.orientation_radians)
-        matrix = np.eye(4, dtype=np.float64)
-        matrix[:2, :2] = ((cosine, -sine), (sine, cosine))
-        matrix[:2, 3] = np.asarray(hypothesis.center_uv) / common_scale
-        transform = RigidTransform.from_matrix(matrix)
-        transforms.append((hypothesis.candidate_id, transform))
-        metrics = evaluate_whole_template(
-            scene_from_court=transform,
-            measured_points_scene=observed_3d / common_scale,
-            settings=settings.whole_court_evidence(
-                required_court_count=2,
-                minimum_matches_per_offset_level=3,
-            ),
-        )
-        assert all(
-            metrics.threshold_checks(
-                settings.whole_court_evidence(
-                    required_court_count=2,
-                    minimum_matches_per_offset_level=3,
-                )
-            ).values()
-        )
-    topology = evaluate_court_topology(transforms)
-    assert len(topology) == 1
-    assert all(
-        topology[0]
-        .threshold_checks(
-            settings.whole_court_evidence(
-                required_court_count=2,
-                minimum_matches_per_offset_level=3,
-            )
-        )
-        .values()
-    )
-
-
 def test_adjacent_courts_both_receive_their_shared_sideline(
     tmp_path: Path,
 ) -> None:
@@ -2786,80 +2650,4 @@ def _scene(tmp_path: Path, *, camera_count: int) -> StandardSceneExport:
         sfm_from_scene=tuple(float(value) for value in np.eye(4).ravel()),
         checkpoint_path=model / "checkpoint.pt",
         runtime_config_path=model / "config.json",
-    )
-
-
-def _settings(tmp_path: Path) -> AlignmentEvidenceSettings:
-    return AlignmentEvidenceSettings(
-        seed=42,
-        fit_fraction=2.0 / 3.0,
-        holdout_fraction=1.0 / 3.0,
-        minimum_fit_cameras=2,
-        minimum_holdout_cameras=1,
-        camera_prefix_count=3,
-        line_model=CourtLineModelSettings(
-            checkpoint_path=(tmp_path / "line.ckpt").resolve(),
-            device="cpu",
-            probability_threshold=0.5,
-            maximum_selected_pixels_per_camera=100,
-        ),
-        ground_plane=GroundPlaneSettings(
-            footprint_quantile=0.0,
-            footprint_margin=1.0,
-            minimum_camera_height=0.1,
-            maximum_camera_height=2.0,
-            histogram_bin_width=0.1,
-            candidate_half_width=0.2,
-            ransac_threshold=0.1,
-            refine_threshold=0.1,
-            ransac_iterations=10,
-            ransac_sample_limit=4,
-            refine_iterations=1,
-            minimum_candidate_points=3,
-            minimum_support_points=3,
-            minimum_normal_up_cosine=0.9,
-            minimum_positive_camera_fraction=0.5,
-            support_bounds_quantile=0.0,
-        ),
-        projection=LineProjectionSettings(
-            minimum_ray_plane_cosine=0.01,
-            maximum_ray_distance=10.0,
-            bounds_margin=1.0,
-            proximity_scale=0.35,
-            proximity_power=2.0,
-            grid_spacing=0.25,
-            minimum_projected_points_per_camera=3,
-        ),
-        candidate_fit=CourtCandidateFitSettings(
-            maximum_candidate_count=4,
-            maximum_retained_state_count=8,
-            minimum_explained_evidence_fraction=0.05,
-            samples_per_metre=2.0,
-            minimum_nht_scene_units_per_metre=0.05,
-            maximum_nht_scene_units_per_metre=0.1,
-            orientation_minimum_radians=-0.5,
-            orientation_maximum_radians=0.5,
-            score_distance_metres=0.25,
-            minimum_template_score=0.1,
-            family_orientation_tolerance_radians=0.1,
-            family_scale_relative_tolerance=0.1,
-            minimum_center_separation_metres=10.97,
-            optimizer_maximum_iterations=2,
-            optimizer_population_size=2,
-            optimizer_tolerance=1.0e-4,
-            maximum_fit_points=100,
-            common_scale_relative_tolerance=0.1,
-            scale_bound_margin_relative=0.01,
-            evidence_assignment_distance_metres=0.35,
-            whole_template_inlier_distance_metres=0.3,
-            minimum_whole_template_inlier_fraction=0.6,
-            maximum_whole_template_q95_error_metres=1.5,
-            minimum_semantic_segment_inlier_fraction=0.5,
-            maximum_court_footprint_overlap_fraction=1.0e-9,
-        ),
-        correspondences=CorrespondenceSettings(
-            maximum_match_distance_metres=0.25,
-            maximum_correspondences_per_camera=20,
-            minimum_correspondences_per_camera=3,
-        ),
     )

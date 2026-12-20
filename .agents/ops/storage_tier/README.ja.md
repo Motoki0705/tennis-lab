@@ -430,9 +430,19 @@ JSON encoderの連続fragmentは代表write境界にまとめ、binaryコピー�
 [部分書込みテスト](../../../tests/integration/agents_ops/test_storage_tier_writes.py)で8MiB超のコピー、
 大きなJSONの途中書込み、切れた追記、修復根拠の変更を検査し、既存ファイルへの未登録writeを追加するとtrace完全一致が失敗する。
 directory fsyncの前後は、直前の変更と同じプロセス停止時の可視状態になる。検証対象はプロセスの終了である。
-各中断状態を[復旧経路一覧](../../../tests/support/agents_ops/fixtures/storage-recovery-boundaries.json)へ対応付け、
-[復旧境界テスト](../../../tests/integration/agents_ops/test_storage_tier_recovery_boundaries.py)で各経路をさらに中断する。
+各中断状態を[復旧経路一覧](../../../tests/support/agents_ops/fixtures/storage-recovery-boundaries.json)へ対応付ける。
+通常は全操作の書き込み順序を照合し、公開・隔離・削除・journal修復などの代表位置で中断する。
+[復旧境界テスト](../../../tests/integration/agents_ops/test_storage_tier_recovery_boundaries.py)は復旧中にもう一度中断する。
 文書化した修復後に、正規E:のpayload一致と引数なし日次cycleの成功を要求する。
+[単体テスト](../../../tests/unit/agents_ops/test_storage_tier_recovery.py)では、隔離元への復元、別実体の拒否、復元先の競合、切れたjournalの保持を検査する。
+
+永続化順序や復旧処理の変更時に全中断位置を検査するには次を実行する。
+
+```bash
+TL_STORAGE_BOUNDARIES=all CUDA_VISIBLE_DEVICES= bash .agents/ops/pytest_locked.sh \
+  tests/integration/agents_ops/test_storage_tier_crash_boundaries.py \
+  tests/integration/agents_ops/test_storage_tier_recovery_boundaries.py
+```
 
 | 操作 | 永続化の順序 |
 |---|---|
@@ -482,7 +492,7 @@ payloadを未照合のまま再帰削除する経路は使わない。
 既存symlinkのある初期化dry-runは、atimeを動かすリンク先の検査を読取り前に拒否する。
 初期化済みworktreeの検証には実際のprepare-worktreeを使う。正しいリンク先は維持する。
 
-既存の [336時間worktree期限削除](../worktree_cleanup/README.md) はworktree内のリンクだけを消し、参照先を辿らない。
+[worktree期限削除](../worktree_cleanup/README.md) はworktree内のリンクだけを消し、参照先を辿らない。
 永続outputsはworktree消失後も残り、storage_tierの照合付き削除だけが管理する。期限削除の規約は変更しない。
 
 移行と同UIDプロセスの検査を確認した後に導入する。

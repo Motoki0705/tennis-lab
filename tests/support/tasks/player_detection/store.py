@@ -2,11 +2,15 @@
 
 import copy
 import json
+from contextlib import nullcontext
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
+from unittest.mock import patch
 
 import numpy as np
 
+from src.tasks.player_detection.configuration import GenerateDatasetConfig
 from src.tasks.player_detection.data.migration import (
     LEGACY_FRAME_FIELDS,
     LEGACY_SCHEMA_VERSION,
@@ -18,6 +22,15 @@ from src.tasks.player_detection.data.store import (
     PlayerFrameStore,
     shard_name,
 )
+from src.tasks.player_detection.generate_dataset import builder
+
+
+def build_fixture_store(config: GenerateDatasetConfig) -> Path:
+    """Encode the same tiny clips inline. Integration exercises the real process pool."""
+    executor = nullcontext(SimpleNamespace(map=map))
+    with patch.object(builder, "ProcessPoolExecutor", return_value=executor):
+        path: Path = builder.build_dataset(config)
+    return path
 
 
 def legacy_store(directory: Path, destination: Path) -> Path:

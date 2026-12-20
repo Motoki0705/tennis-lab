@@ -16,7 +16,6 @@ from src.tasks.base.generate_dataset import (
     CourtKeypointContract,
     CourtKeypointContractMismatchError,
     CourtReferenceFrameProvenance,
-    MissingCourtKeypointMetadataError,
     build_physical_court_provenance,
     resolve_court_keypoint_contract,
 )
@@ -35,7 +34,6 @@ from src.tasks.blcs.data.types import (
 from src.tasks.blcs.model_io.contracts import (
     BLCSTrajectoryPrediction,
     BLCSTrajectoryTrainingBatch,
-    blcs_reference_metadata_from_batch,
 )
 from src.tasks.blcs.models.blcs_multiview_axial_model import BLCSMultiViewAxialModel
 from src.tasks.blcs.physics.targets import PhysicsTargets
@@ -126,20 +124,7 @@ def _batch_court_provenance(
 ) -> tuple[CourtReferenceFrameProvenance, ...]:
     raw = batch.get("court_reference_provenance")
     if raw is None:
-        if court_keypoint_contract.selector != PHYSICAL_V1_SELECTOR:
-            raise MissingCourtKeypointMetadataError(
-                "BLCS camera_view_v2 batch requires explicit Court reference "
-                "provenance."
-            )
         return tuple(build_physical_court_provenance() for _ in range(batch_size))
-    if (
-        isinstance(raw, (tuple, list))
-        and not raw
-        and court_keypoint_contract.selector != PHYSICAL_V1_SELECTOR
-    ):
-        raise MissingCourtKeypointMetadataError(
-            "BLCS camera_view_v2 batch Court reference provenance must not be empty."
-        )
     if not isinstance(raw, (tuple, list)) or len(raw) != batch_size:
         raise ModelInputContractError(
             "court_reference_provenance must contain exactly one record per batch item."
@@ -189,6 +174,10 @@ class TrajectoryModelIOAdapter(ABC):
         if court_keypoint_contract != canonical_contract:
             raise CourtKeypointContractMismatchError(
                 "BLCS trajectory adapter CourtKP20 contract must be canonical."
+            )
+        if canonical_contract.selector != PHYSICAL_V1_SELECTOR:
+            raise CourtKeypointContractMismatchError(
+                "BLCS trajectory adapters only support physical_v1 CourtKP20."
             )
         self.court_keypoint_contract = canonical_contract
 
@@ -400,7 +389,6 @@ class TrajectoryModelIOAdapter(ABC):
                 batch_size=batch_size,
                 court_keypoint_contract=self.court_keypoint_contract,
             ),
-            reference_metadata=blcs_reference_metadata_from_batch(batch),
         )
 
     @abstractmethod
@@ -414,7 +402,7 @@ class TrajectoryModelIOAdapter(ABC):
         """Collate canonical samples into this adapter's fixed input profile."""
 
     def _validate_inference_observations(self, batch: Mapping[str, object]) -> None:
-        """Validate arrays before the predictor binds explicit reference metadata."""
+        """Validate arrays before the predictor runs the bound model."""
         self.build_call(batch)
 
     def build_inference_batch_from_arrays(
@@ -500,10 +488,9 @@ class TrajectoryModelIOAdapter(ABC):
     ) -> NDArray[Any]:
         """Slice one scene camera's court array to the model's token contract.
 
-        The dataset loader aligns a full CourtKP20 array to the reference camera
-        and then truncates it to the first ``num_court_tokens`` ground
-        keypoints. Scene inference must reproduce that truncation after the same
-        alignment, so a 20-keypoint scene camera still yields the model's
+        The dataset loader truncates a full CourtKP20 array to the first
+        ``num_court_tokens`` ground keypoints. Scene inference must reproduce
+        that truncation, so a 20-keypoint scene camera still yields the model's
         ``num_court_tokens`` court tokens.
         """
         array = np.asarray(camera[key])

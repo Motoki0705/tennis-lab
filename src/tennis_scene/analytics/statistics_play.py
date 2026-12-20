@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import asdict, dataclass, field, replace
 from itertools import pairwise
 
 from src.tennis_scene.analytics.geometry import (
@@ -35,7 +35,11 @@ from src.tennis_scene.analytics.statistics_outcomes import (
     ShotFacts,
     opposite_sides,
 )
-from src.tennis_scene.analytics.statistics_serves import legal_serve_gt_ref
+from src.tennis_scene.analytics.statistics_serves import (
+    SECOND_SERVE_AFTER_FAULT,
+    legal_serve_gt_ref,
+    serve_number_evidence,
+)
 
 
 def _reply_call(shot: ShotFacts) -> EstimatedInput:
@@ -157,23 +161,52 @@ def _number_serve(shot: ShotFacts, serves: list[ShotFacts], point: PointFacts) -
     ordinal = len(serves) + 1
     previous = serves[-1] if serves else None
     attempt = shot.attempt
-    if (attempt is None or attempt["serve_number"] is None) and ordinal <= 2 and (
-        review is None or review.allows_number(shot, ordinal, previous)
-    ):
-        number = EstimatedInput(
-            "serve_attempts" if attempt is not None else "ball_events",
-            attempt["id"] if attempt is not None else shot.id, "serve_number", "serve_number_unknown",
-            "clip_serve_order", ordinal,
+    if ordinal > 2 or (review is not None and not review.allows_number(shot, ordinal, previous)):
+        return shot
+    reason = "serve_number_unknown"
+    if attempt is not None and attempt["serve_number"] is not None:
+        # A GT result without a number can leave the observed second serve
+        # without an independent basis. Keep all independently known numbers.
+        if (
+            review is None or ordinal != 2 or attempt["serve_number"] != 2
+            or serve_number_evidence(attempt)[1] != "serve_number_independence_unresolved"
+        ):
+            return shot
+        reason = "serve_number_independence_unresolved"
+    table, key = ("serve_attempts", attempt["id"]) if attempt is not None else ("ball_events", shot.id)
+    prior: tuple[EstimatedInput, ...] = ()
+    if review is not None and previous is not None:
+        confirmed = review.sequence["facts"]["server_player"]["confirmed"]
+        if (
+            point.server_player_hold == "reviewed_server_player_conflict"
+            or confirmed not in (None, shot.attribution.player)
+        ):
+            if attempt is None:
+                return shot
+            return replace(shot, attempt={**attempt, "number_hold": "reviewed_server_player_conflict"})
+        if point.server_player not in (None, shot.attribution.player) or any(
+            delivery.attribution.team not in (None, point.server) for delivery in (previous, shot)
+        ):
+            return shot
+        number = EstimatedInput(table, key, "serve_number", reason, SECOND_SERVE_AFTER_FAULT, {
+            "number": 2, "server": shot.attribution.player, "point_id": point.id,
+            "previous_event_id": previous.id,
+            "previous_attempt_id": previous.attempt["id"] if previous.attempt is not None else None,
+            "previous_result": previous.immediate, "previous_source": previous.immediate_source,
+        })
+        prior = (
+            *contact_estimates(previous.event), *previous.immediate_estimates,
+            *previous.attribution.player_estimates, *shot.attribution.player_estimates,
+            *previous.attribution.team_estimates, *shot.attribution.team_estimates,
         )
         if attempt is not None:
+            attempt = {**attempt, "serve_number": 2, "number_estimate": asdict(number)}
+    else:
+        number = EstimatedInput(table, key, "serve_number", reason, "clip_serve_order", ordinal)
+        if attempt is not None:
             attempt = {**attempt, "serve_number": ordinal}
-        prior = (
-            (*contact_estimates(previous.event), *previous.immediate_estimates)
-            if review is not None and previous is not None else ()
-        )
-        omitted = review.numbering_support(shot) if review is not None else ()
-        shot = replace(shot, attempt=attempt, number_estimates=(number, *prior, *omitted))
-    return shot
+    omitted = review.numbering_support(shot) if review is not None else ()
+    return replace(shot, attempt=attempt, number_estimates=(number, *prior, *omitted))
 
 
 def _serve(

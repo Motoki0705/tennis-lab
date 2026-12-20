@@ -10,25 +10,7 @@ from typing import Any, NotRequired, TypedDict
 
 import torch
 
-from src.tasks.base.data import ReferenceViewSelection, StableCameraIdTable
 from src.tasks.base.generate_dataset import CourtReferenceFrameProvenance
-
-
-class BLCSSample(TypedDict):
-    """Schema for single BLCS dataset sample.
-
-    Used by BallTrajectoryDataset.__getitem__(). Represents a single
-    ball trajectory sequence from one camera view.
-    """
-
-    ball_uv: torch.Tensor  # (T, 2) ball 2D trajectory in normalized UV
-    ball_vis: torch.Tensor  # (T,) ball visibility flags
-    court_kp: torch.Tensor  # (20, 2) court 2D keypoints in normalized UV
-    court_vis: torch.Tensor  # (20,) court keypoint visibility flags
-    position_3d: torch.Tensor  # (T, 3) ground truth 3D trajectory (normalized)
-    velocity_3d: torch.Tensor  # (T, 3) 3D velocity vectors
-    seq_len: torch.Tensor  # scalar, actual sequence length
-    court_reference_provenance: CourtReferenceFrameProvenance
 
 
 class BLCSBatch(TypedDict):
@@ -92,15 +74,6 @@ class BLCSMultiViewSample(TypedDict):
     camera_h: torch.Tensor  # (N_cam,) image height
     court_reference_provenance: CourtReferenceFrameProvenance
     selected_camera_ids: tuple[str, ...]
-    reference_view_selection: NotRequired[ReferenceViewSelection]
-    stable_camera_id_table: NotRequired[StableCameraIdTable]
-    reference_camera_id_string: NotRequired[str]
-    reference_view_index: NotRequired[torch.Tensor]  # scalar int64
-    view_camera_ids: NotRequired[torch.Tensor]  # (N_cam,) int64
-    reference_camera_id: NotRequired[torch.Tensor]  # scalar int64
-    reference_from_physical: NotRequired[torch.Tensor]  # (3,3)
-    physical_from_reference: NotRequired[torch.Tensor]  # (3,3)
-    track_query_reference: NotRequired[dict[str, object]]
 
 
 class BLCSMultiViewBatch(TypedDict):
@@ -137,15 +110,6 @@ class BLCSMultiViewBatch(TypedDict):
     camera_h: torch.Tensor  # (B, N_max)
     court_reference_provenance: tuple[CourtReferenceFrameProvenance, ...]
     selected_camera_ids: tuple[tuple[str, ...], ...]
-    reference_view_selection: NotRequired[tuple[ReferenceViewSelection, ...]]
-    stable_camera_id_table: NotRequired[tuple[StableCameraIdTable, ...]]
-    reference_camera_id_string: NotRequired[tuple[str, ...]]
-    reference_view_index: NotRequired[torch.Tensor]  # (B,) int64
-    view_camera_ids: NotRequired[torch.Tensor]  # (B,N_max) int64; -1 padding
-    reference_camera_id: NotRequired[torch.Tensor]  # (B,) int64
-    reference_from_physical: NotRequired[torch.Tensor]  # (B,3,3)
-    physical_from_reference: NotRequired[torch.Tensor]  # (B,3,3)
-    track_query_reference: NotRequired[dict[str, object]]
 
 
 @dataclass(frozen=True)

@@ -3,9 +3,10 @@ from pathlib import Path
 
 import pytest
 
+from tests.support.wiki_assets import pinned_sources
 from tools.wiki_assets.chart_spec import Scatter, pareto_frontier
 from tools.wiki_assets.pages import Asset, asset_data, project
-from tools.wiki_assets.sources import DEFAULT_REVISION, ROOT, Sources, fraction
+from tools.wiki_assets.sources import Sources, fraction
 from tools.wiki_assets.table_renderer import typst_source
 from tools.wiki_assets.table_spec import Column, Row, Table, markdown_table
 
@@ -123,7 +124,7 @@ def page_assets() -> dict[str, Asset]:
         "body-recovery-fasthmr-vs-gvhmr",
         "top-down-pose-model-comparison",
     ):
-        for asset in project(slug, Sources.from_git(ROOT, DEFAULT_REVISION)):
+        for asset in project(slug, pinned_sources()):
             assets[asset_data(asset).slug] = asset
     return assets
 
@@ -177,3 +178,17 @@ def test_public_pose_and_body_projection_preserves_batch_and_scope(
     assert body.rows[0].cells[1] == Decimal("30.7678055")
     assert body.rows[-1].exclusion == "参考・経路差"
     assert "目視評価は未実施" in body.note
+
+
+def test_unit_source_rejects_drift_before_projecting(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.support import wiki_assets
+
+    path = "run-meiji-player-model-comparison/conditions.csv"
+    local = tmp_path / "knowledge/runs" / path
+    local.parent.mkdir(parents=True)
+    local.write_text("model,value\nA,99\n")
+    monkeypatch.setattr(wiki_assets, "ROOT", tmp_path)
+    with pytest.raises(ValueError, match="differs from Wiki revision"):
+        pinned_sources().csv(path)

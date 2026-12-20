@@ -72,13 +72,8 @@ from src.tennis_scene.pipeline.input_assembly.ball_points import (
 from src.tennis_scene.pipeline.input_assembly.body import (
     BodyPlacementInputAssembler,
     BodyViewSelectionInputAssembler,
-    FastHMRInputAssembler,
     GVHMRInputAssembler,
     HMR2FeaturesInputAssembler,
-)
-from src.tennis_scene.pipeline.input_assembly.ecpose import (
-    ECPoseDetectionsAssembler,
-    ECPoseFeaturesAssembler,
 )
 from src.tennis_scene.pipeline.input_assembly.preprocessing import (
     BallDetectionInputAssembler,
@@ -115,12 +110,6 @@ from src.tennis_scene.pipeline.recipes.assets import (
     person_pose_feature_settings,
     person_tracking_settings,
     standard_model_components,
-)
-from src.tennis_scene.pipeline.recipes.registry import (
-    ECPOSE_RECIPE,
-    FASTHMR_RECIPE,
-    STANDARD_RECIPE,
-    RecipeName,
 )
 from src.tennis_scene.pipeline.runtime.execution_plan import ComponentNode
 from src.tennis_scene.pipeline.runtime.inference_runtime import (
@@ -173,13 +162,8 @@ def component_override_identity(cfg: PipelineRuntimeConfig, component: Any) -> d
         'settings': {} if settings is None else json_value(settings)}
 
 
-def validate_override_names(overrides: Mapping[str, Any], recipe: RecipeName = STANDARD_RECIPE) -> None:
+def validate_override_names(overrides: Mapping[str, Any]) -> None:
     stages = set(STANDARD_COMPONENTS)
-    if recipe == FASTHMR_RECIPE:
-        stages.difference_update(("hmr2_features", "gvhmr"))
-        stages.add(FASTHMR_RECIPE)
-    if recipe == ECPOSE_RECIPE:
-        stages.add(ECPOSE_RECIPE)
     unknown = {name for name in overrides if name.split('/')[0] not in stages}
     if unknown:
         raise ValueError(f'Unknown component override: {sorted(unknown)}')
@@ -217,7 +201,7 @@ def standard_definition(cfg: PipelineRuntimeConfig, source: ClipSource, *, code_
         raise ValueError("Court and person observations require ball detection to be omitted")
     if not observations_only and not include_ball and cfg.court_side_evidence == "ball":
         raise ValueError("A ball-based court side requires ball observations in a complete standard plan")
-    validate_override_names(overrides, cfg.recipe)
+    validate_override_names(overrides)
     check_shared_side_execution(cfg, overrides)
     if (cfg.video_court is None) != (video_court is None):
         raise ValueError('Shared court must be prepared explicitly before building the clip plan')
@@ -284,24 +268,9 @@ def standard_definition(cfg: PipelineRuntimeConfig, source: ClipSource, *, code_
                 'unobservable_policy': cfg.video_court_unobservable_policy,
                 'drift_artifact_digest': drift_identity(video_court).get('camera_digests', {}).get(camera_id)}
 
-    def recipe_settings() -> dict[str, str]:
-        return {"recipe": cfg.recipe}
-
     def add_people_observation_nodes(camera: str) -> None:
         detection_node = f"person_detection/{camera}"
         pose_node = f"person_pose_features/{camera}"
-        if cfg.ecpose is not None:
-            # Both standard output stages consume the same joint inference.
-            joint_node = f"{ECPOSE_RECIPE}/{camera}"
-            add(joint_node, components[ECPOSE_RECIPE], PersonDetectionInputAssembler(),
-                {}, recipe_settings, camera=camera, component_origin_only=True)
-            add(detection_node, components["person_detection"], ECPoseDetectionsAssembler(),
-                {"joint": joint_node}, recipe_settings, camera=camera, component_origin_only=True)
-            add(pose_node, components["person_pose_features"], ECPoseFeaturesAssembler(),
-                {"joint": joint_node, "detections": detection_node}, recipe_settings,
-                camera=camera, component_origin_only=True)
-            return
-
         add(detection_node, components["person_detection"], PersonDetectionInputAssembler(),
             {}, partial(person_detection_settings, cfg), camera=camera,
             component_origin_only=cfg.people.uses_alternative_models)
@@ -312,14 +281,8 @@ def standard_definition(cfg: PipelineRuntimeConfig, source: ClipSource, *, code_
             component_origin_only=cfg.people.uses_alternative_models)
 
     def add_body_recovery_nodes() -> str:
-        # The selected recovery stage supplies the recovered port of placement.
+        # GVHMR supplies the recovered port of placement.
         selection_binding = {"selection": "body_view_selection"}
-        if cfg.fasthmr is not None:
-            recovery_node: str = FASTHMR_RECIPE
-            add(recovery_node, components[recovery_node], FastHMRInputAssembler(),
-                selection_binding, recipe_settings, component_origin_only=True)
-            return recovery_node
-
         add("hmr2_features", components["hmr2_features"], HMR2FeaturesInputAssembler(),
             selection_binding, partial(hmr2_feature_settings, cfg))
         add("gvhmr", components["gvhmr"], GVHMRInputAssembler(),

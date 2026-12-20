@@ -43,7 +43,8 @@ test("a prebuilt server refuses to start with a wrong data source", async (t) =>
     ["demo", undefined, /TENNIS_WEB_AUTH_MODE must be/],
     ["demo", "required", /build used "open-demo"/],
   ];
-  let port = 3640;
+  // Override when another checkout's tests hold the ports.
+  let port = Number(process.env.STARTUP_TEST_PORT ?? 3640);
   for (const [source, mode, message] of cases) {
     await t.test(`source=${source ?? "(unset)"} mode=${mode ?? "(unset)"}`, async () => {
       const { code, output } = await start(source, mode, port++);

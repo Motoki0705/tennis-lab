@@ -44,7 +44,7 @@ ROOT="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"
 
 1. 左でcheckpointを検索・選択します。保存設定と互換な形式だけに絞られます。
 2. 形式・シーンを選びます。checkpoint未選択でもGTは確認できます。
-3. 右でdevice、使用カメラ、reference camera、開始フレーム・窓長、canonical poseの由来を指定します。
+3. 右でdevice、使用カメラ、開始フレーム・窓長、canonical poseの由来を指定します。
 4. 推論を実行し、GTと予測を重ねて再生します。右で位置・yaw・関節誤差を確認します。
 
 GPU要求は[共有キュー](../../base/visualization/README.md#web-uiのgpu実行)で実行します。CPUで試す場合は起動引数を`--device cpu`にするか、画面でCPUを選択します。
