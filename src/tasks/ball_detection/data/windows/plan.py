@@ -67,6 +67,7 @@ def clip_targets(clip: CameraClip, selected: SelectedClip, policy: Policy) -> Te
             entry="temporal",
             policy=policy,
             endpoints=selected.endpoints,
+            pseudo_labels=selected.pseudo_labels,
         )
         if label.position_valid:
             codes[i] = 1 if label.observed_xy is not None else 4

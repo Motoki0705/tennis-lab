@@ -19,6 +19,7 @@ from src.tasks.ball_detection.data.augmentation.video import (
 )
 from src.tasks.ball_detection.data.datasets.reader import open_dataset
 from src.tasks.ball_detection.data.selection import SelectedClip
+from src.tasks.ball_detection.data.teacher import preview_pseudo_labels
 from src.tasks.ball_detection.data.windows.all_frames import LABEL_KINDS
 from src.tasks.ball_detection.data.windows.plan import clip_targets
 from src.utils.configuration import (
@@ -91,7 +92,12 @@ def main() -> None:
     if not 0 <= start <= len(clip) - 32:
         raise ValueError("Expected a complete 32-frame clip window")
     dataset.verify_shard(args.clip_id)
-    selected = SelectedClip(clip.metadata, clip.split, first_row=0)
+    selected = SelectedClip(
+        clip.metadata,
+        clip.split,
+        first_row=0,
+        pseudo_labels=preview_pseudo_labels(clip.metadata.dataset),
+    )
     targets = clip_targets(clip, selected, "observed_only")
     window = slice(start, start + 32)
     codes = targets.codes[window]

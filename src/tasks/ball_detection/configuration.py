@@ -988,8 +988,10 @@ def validate_display_data(config: object) -> ConfigMapping:
 
 def _display_dataset(paths: BallRuntimePaths, value: str) -> Path:
     dataset = paths.data(value)
-    if dataset.name not in {"web", "tracknet", "meiji"}:
-        raise SemanticConfigurationError("Expected a web, tracknet or meiji dataset directory")
+    from src.tasks.ball_detection.data.datasets.contracts import DATASETS
+
+    if dataset.name not in DATASETS:
+        raise SemanticConfigurationError(f"Expected a dataset directory named one of {DATASETS}")
     return dataset
 
 

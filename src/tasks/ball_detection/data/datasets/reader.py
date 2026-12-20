@@ -1,4 +1,4 @@
-"""Web, TrackNet and Meiji readers with one sample type and lazy shard access."""
+"""Readers of every ball dataset source with one sample type and lazy shard access."""
 
 from __future__ import annotations
 
@@ -19,12 +19,17 @@ from numpy.typing import NDArray
 from src.tasks.ball_detection.data.datasets.contracts import (
     CLIP_MODEL,
     DATASETS,
+    EXTERNAL_DATASETS,
+    SOURCE_FILE,
     SPLITS,
     BallObservation,
     Camera,
     ClipMetadata,
     DatasetName,
     Event,
+    ExternalClip,
+    ExternalFrame,
+    ExternalSource,
     FrameRecord,
     MeijiClip,
     MeijiClipInfo,
@@ -38,6 +43,13 @@ from src.tasks.ball_detection.data.datasets.contracts import (
     validate_clip_paths,
 )
 from src.tasks.ball_detection.data.datasets.events import AdoptedEvent, ClipEvents
+from src.tasks.ball_detection.data.datasets.external import (
+    check_source,
+    check_videos,
+    external_balls,
+    external_break,
+    external_event,
+)
 from src.tasks.ball_detection.data.datasets.integrity import Inventory, parse_json
 from src.tasks.ball_detection.data.datasets.jpeg import check_jpeg
 from src.tasks.ball_detection.data.datasets.rows import (
@@ -313,6 +325,17 @@ class CameraClip:
                 row.time_seconds,
             )
             notes, segment_break, balls = row.notes, row.break_before, (row.point,)
+        elif isinstance(row, ExternalFrame):
+            assert isinstance(clip, ExternalClip)
+            source_index = clip.source_frame_start + index
+            is_target = row.is_target
+            balls = external_balls(clip, row)
+            # A frame is annotated where the source labels a ball; none states an empty frame.
+            annotated = bool(balls)
+            event = external_event(row)
+            segment_break = external_break(row)
+        else:
+            raise ValueError(f"{clip.clip_id}: unexpected row type {type(row).__name__}")
         image = ImageRef(
             self._shard,
             int(self._offset[index]),
@@ -357,7 +380,7 @@ def open_dataset(root: Path, *, expected_digest: str | None = None) -> BallDatas
     for source in DATASETS:
         if root.name == source:
             return BallDataset(root, source, expected_digest=expected_digest)
-    raise ValueError(f"Expected a Web, TrackNet or Meiji dataset directory, got {root}")
+    raise ValueError(f"Expected a directory named after a dataset {DATASETS}, got {root}")
 
 
 class BallDataset:
@@ -405,6 +428,16 @@ class BallDataset:
             split = self._membership[clip.clip_id]
             if group_splits.setdefault(split_unit, split) != split:
                 raise ValueError(f"{clip.clip_id}: split unit crosses splits")
+
+        self.source: ExternalSource | None = None
+        if dataset in EXTERNAL_DATASETS:
+            self.source = ExternalSource.model_validate(
+                parse_json(self._inventory.read(SOURCE_FILE))
+            )
+            if self.source.dataset != dataset:
+                raise ValueError(f"{root}: source document names {self.source.dataset}")
+            check_source(self.source, [clip for clip in clips if isinstance(clip, ExternalClip)])
+            referenced.add(SOURCE_FILE)
 
         self._info: dict[str, MeijiClipInfo] = {}
         self._events: dict[str, ClipEvents] = {}
@@ -518,8 +551,22 @@ class BallDataset:
         with ThreadPoolExecutor(max_workers=workers) as pool:
             for _ in pool.map(verify_file, self._inventory.entries):
                 pass
-        for clip in self.clips:
-            self.read_clip(clip.clip_id)
+        if self.source is None:
+            for clip in self.clips:
+                self.read_clip(clip.clip_id)
+        else:
+            self.check_videos()
+
+    def check_videos(self) -> None:
+        """Read every clip of an external dataset and check each video as the
+        generator cut it (``external.check_videos``)."""
+        if self.source is None:
+            raise ValueError("Only external datasets record their source videos")
+
+        def rows_of(clip: ExternalClip) -> tuple[ExternalFrame, ...]:
+            return tuple(row for row in self.read_clip(clip.clip_id).rows if isinstance(row, ExternalFrame))
+
+        check_videos(self.source, [clip for clip in self.clips if isinstance(clip, ExternalClip)], rows_of)
 
 
 def _check_shared_clip(

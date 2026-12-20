@@ -10,7 +10,7 @@ from typing import Any, Final, Literal, Protocol
 import numpy as np
 from numpy.typing import NDArray
 
-from src.tasks.ball_detection.data.datasets.contracts import DATASETS
+from src.tasks.ball_detection.data.datasets.contracts import DATASET_LABELS, DATASETS
 from src.tasks.ball_detection.data.datasets.reader import BallDataset, open_dataset
 from src.tasks.ball_detection.data.types import FrameLabel
 from src.tasks.ball_detection.visualization.io.store_frames import StoreSceneFrames
@@ -207,7 +207,7 @@ class BallDatasetCatalog:
             self._specs = tuple(
                 BallDatasetSpec(
                     name,
-                    {"web": "Web", "tracknet": "TrackNet", "meiji": "Meiji"}[name],
+                    DATASET_LABELS[name],
                     f"ball_detection/{name}",
                     "temporal",
                 )

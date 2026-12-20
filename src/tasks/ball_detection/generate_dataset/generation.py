@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
 from omegaconf import DictConfig
-from pydantic import TypeAdapter
+from pydantic import Field, TypeAdapter
 
 from src.tasks.ball_detection.data.datasets.contracts import SPLITS, Split
 from src.tasks.ball_detection.data.datasets.reader import BallDataset
@@ -25,6 +25,8 @@ from src.utils.configuration import (
     SemanticConfigurationError,
 )
 from src.utils.paths import PROJECT_ROOT
+
+from .sources.external import ExternalConfig, write_external
 
 
 class TrackNet(Document):
@@ -59,7 +61,9 @@ class Web(Document):
     input: Literal["review", "video"]
 
 
-Source = TrackNet | Meiji | Web
+Source = Annotated[
+    TrackNet | Meiji | Web | ExternalConfig, Field(discriminator="dataset")
+]
 
 
 @dataclass(frozen=True)
@@ -147,13 +151,15 @@ class Generation:
                 digest = writer.publish(
                     write_release(writer, self.path, source.fps, source.groups())
                 )
-            else:
+            elif isinstance(source, Meiji):
                 from .sources.recording import MatchInputs, write_match
 
                 records, _ = write_match(
                     MatchInputs(self.path), writer, workers=source.workers
                 )
                 digest = writer.publish(records)
+            else:
+                digest = writer.publish(write_external(writer, source, self.path))
         return BallDataset(self.destination, source.dataset, expected_digest=digest)
 
 
