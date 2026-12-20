@@ -8,6 +8,8 @@
 核对收集到的文件和筛选前后应执行的 node ID。测量工具核对各 worker 的清单、执行阶段及 JUnit 结果。
 `Python` 要求 `Lint` 和 `CPU Unit` 均成功。
 
+[#4762 测试迁移、故障注入和超出预算的实测结果（日语）](4762/evidence.md)
+
 ## 通道注册表与计划
 
 [本地推送前检查](prepush.py) 从 [lanes.json](lanes.json) 读取按文件分组的规则。
@@ -71,13 +73,34 @@ export PATH="$PWD/.ci-system-deps/bin:$PATH"
 当前测量可将 `inventory-details.json`、`results.json` 及 `summary.json` 内的 fixture 时间
 与[测试预算](../../tests/README.md#ケース数と実行時間)进行比较。
 
-## 执行与中断恢复
+## 暂停和恢复自动 CI
 
-在待测 checkout 中安装锁定环境后运行：
+获得暂停批准后，在 `ci.yml` 的 `name: CI` 后添加以下 `run-name` 并替换 `on` 部分。保留所有任务和 Python 成功条件。在暂停 PR 中记录原因、负责人和恢复条件。
+
+```yaml
+run-name: Manual CI (automatic runs paused)
+on:
+  workflow_dispatch:
+```
+
+1. 每次提交后执行下列检查。没有暂停标记的纯手动配置、仅保留一种自动触发方式或添加路径过滤都会被拒绝。如果必需检查阻止变更，请停止并联系管理员。
+2. 暂停版本进入 main 后，在 Actions 中选择修复分支手动运行 CI。核对 SHA，确认 Lint、CPU Unit、Python 均成功，选中数量大于零，且收集错误、跳过和审计问题均为零。若失败，保持暂停并继续修复。
+3. 在恢复 PR 中仅撤销暂停变更，重新执行检查。核对 PR 和 main push 对应的新 SHA 均自动运行且汇总成功。同步更新暂停期间创建且仍保留暂停配置的分支。
 
 ```bash
-.venv/bin/python -m scripts.ci_metrics run --output /absolute/new/output --workers 2
+actionlint .github/workflows/ci.yml
+.venv/bin/python -m scripts.ci_metrics.prepush --base origin/main
 ```
+
+## 执行与中断恢复
+
+使用与 CI 相同的四个 worker 测量 CPU Unit。本地有并行限制时调整 `--workers`。
+
+```bash
+.venv/bin/python -m scripts.ci_metrics run --output /absolute/new/output --workers 4 -- --unit-ci
+```
+
+去掉末尾的 `-- --unit-ci` 会测量包含 Integration 和 E2E 的完整 CPU 范围。此模式不执行 Unit 专用的清单审计和跳过拒绝检查。
 
 输出目录必须为空。遵循仓库的 pytest 并行运行规则，默认不取得主机共享锁，
 也不使用 `PYTEST_LOCK`。显式协调的性能比较可用 `--lock /absolute/path`，

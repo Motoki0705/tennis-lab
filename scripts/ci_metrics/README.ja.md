@@ -8,6 +8,8 @@
 収集ファイルと選択前後の対象 node ID を照合します。ランナーは worker 間の一覧、実行 phase、JUnit の一致を検証します。
 `Python` は `Lint` と `CPU Unit` の両方の成功を要求します。
 
+[#4762 試験移動の対応表・故障注入・基準超過の実測](4762/evidence.md)
+
 ## レーン登録表と計画
 
 [ローカルの push 前検査](prepush.py) はファイル単位の規約検査を [lanes.json](lanes.json) から読みます。
@@ -72,13 +74,34 @@ export PATH="$PWD/.ci-system-deps/bin:$PATH"
 現在の計測では `inventory-details.json`、`results.json`、`summary.json` 内の fixture 時間を使い、
 [テスト予算](../../tests/README.md#ケース数と実行時間)と照らし合わせます。
 
-## 実行・中断後の回収
+## 自動 CI の一時停止と復帰
 
-計測対象のcheckoutとlock済み環境で実行します。
+停止が承認された場合は `ci.yml` の `name: CI` の直後に次の `run-name` を追加し、`on` を下記に置き換えます。ジョブと `Python` の成功条件は変えません。理由・担当・復帰条件を停止用 PR に記載してください。
+
+```yaml
+run-name: Manual CI (automatic runs paused)
+on:
+  workflow_dispatch:
+```
+
+1. 各変更をコミットした後、下記の検査を行います。停止表示のない手動専用設定、片方だけの自動実行、パスによる選別は拒否されます。必須チェックを満たせない場合は適用を止め、管理者に相談してください。
+2. 停止版が main に入ったら、修正版の対象ブランチを選んで Actions の CI を手動起動します。対象 SHA が一致し、Lint・CPU Unit・Python が成功し、Unit の件数が正で収集エラー・skip・照合不一致がないことを確認します。失敗したら停止状態で修正を続けます。
+3. 復帰用 PR で停止変更だけを戻し、下記の検査を再実行します。PR と main への push の両方で新しい SHA に対する自動実行と集約成功を確認します。停止中に作られた既存のブランチには停止設定が残るため、該当 PR の設定も揃えます。
 
 ```bash
-.venv/bin/python -m scripts.ci_metrics run --output /absolute/new/output --workers 2
+actionlint .github/workflows/ci.yml
+.venv/bin/python -m scripts.ci_metrics.prepush --base origin/main
 ```
+
+## 実行・中断後の回収
+
+CI の CPU Unit を同じ4並列で計測します。ローカルで並列数を制限する場合は `--workers` を変更します。
+
+```bash
+.venv/bin/python -m scripts.ci_metrics run --output /absolute/new/output --workers 4 -- --unit-ci
+```
+
+末尾の `-- --unit-ci` を外すと、Integration・E2E を含む従来の CPU 計測になります。Unit 専用の収集監査・skip 拒否は適用されません。
 
 出力先は空である必要があります。repoのpytest並列実行方針に合わせ、既定では
 ホスト共有lockを取得せず、`PYTEST_LOCK` も使いません。明示的に調整する比較計測だけ、

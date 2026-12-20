@@ -150,8 +150,8 @@ Web テーブルの版管理には `tennis_web.alembic_version` を使います�
 レスポンス型の変更後はリポジトリルートから `.venv/bin/python -m src.tennis_web.backend` で [OpenAPI](openapi.json) を生成し、`frontend` で `npm run openapi:generate` を実行します。Pythonテストは API とOpenAPIを照合し、`npm test` は生成したTypeScript型の更新漏れを検出します。
 
 ```bash
-.venv/bin/python -m pytest -n 0 -m 'not postgres' src/tennis_web/tests
-CI_REQUIRE_POSTGRES=1 .venv/bin/python -m pytest -n 0 -m postgres src/tennis_web/tests
+bash .agents/ops/pytest_locked.sh -n 0 -m 'not postgres' src/tennis_web/tests
+CI_REQUIRE_POSTGRES=1 bash .agents/ops/pytest_locked.sh -n 0 -m postgres src/tennis_web/tests
 ```
 
-PostgreSQL の結合テストは `DATABASE_URL` に指定されたテスト用 DB に一時スキーマを作成します。CI は PostgreSQL 17 サービス上で小さな analytics fixture を取り込みます。試合の全セルのローカル照合は [開発用 DB の手順](../deployment/README.md#試合の全セルの照合) にあります。
+PostgreSQL の結合テストは `DATABASE_URL` に指定した使い捨てのテスト用 DB に一時スキーマを作成します。実行方針は [CI とローカル実行](../../../tests/README.md#ci-とローカル実行)、試合の全セルの照合は [開発用 DB の手順](../deployment/README.md#試合の全セルの照合) を参照してください。

@@ -9,6 +9,8 @@ On every worker, [unit_plugin.py](unit_plugin.py) checks file discovery and comp
 with the selection. The runner verifies the worker inventories, executed phases and JUnit results.
 The `Python` check requires both `Lint` and `CPU Unit` to succeed.
 
+[#4762 Test moves, fault injection and measured budget overruns (Japanese)](4762/evidence.md)
+
 ## Lane registry and planning
 
 [Pre-push checks](prepush.py) read file groups from [lanes.json](lanes.json).
@@ -78,13 +80,34 @@ Historical shard aggregates include `growth.json` and `growth-summary.json`.
 For current runs, compare `inventory-details.json`, `results.json` and fixture measurements in `summary.json`
 against the [test budgets](../../tests/README.md#ケース数と実行時間).
 
-## Run and recover
+## Pause and restore automatic CI
 
-From the checkout being measured, with its locked environment installed:
+For an approved pause, add this `run-name` after `name: CI` in `ci.yml` and replace the `on` block as shown. Keep the jobs and the Python gate intact. Record the reason, owner and recovery criteria in the pause PR.
+
+```yaml
+run-name: Manual CI (automatic runs paused)
+on:
+  workflow_dispatch:
+```
+
+1. Run the checks below after committing each change. They reject a manual-only workflow without the pause label, partial automatic triggers and path filters. Stop and consult the administrator if required checks prevent the change.
+2. Once the paused version is on main, manually dispatch CI in Actions on the branch with the fix. Verify the SHA, successful Lint, CPU Unit and Python jobs, a positive selection and zero collection errors, skips or audit issues. If the trial fails, continue repairs while paused.
+3. Revert only the pause in a recovery PR and repeat the checks. Verify automatic runs and successful aggregation on the new PR SHA and main push. Update branches created during the pause that still carry the paused workflow.
 
 ```bash
-.venv/bin/python -m scripts.ci_metrics run --output /absolute/new/output --workers 2
+actionlint .github/workflows/ci.yml
+.venv/bin/python -m scripts.ci_metrics.prepush --base origin/main
 ```
+
+## Run and recover
+
+Measure CPU Unit with the four workers used in CI. Adjust `--workers` to respect local limits.
+
+```bash
+.venv/bin/python -m scripts.ci_metrics run --output /absolute/new/output --workers 4 -- --unit-ci
+```
+
+Omitting the trailing `-- --unit-ci` measures the broader CPU suite including Integration and E2E. That mode does not enforce the Unit inventory or reject all skips.
 
 The destination must be empty. Runs do not acquire a host-wide pytest lock,
 matching the repository’s parallel pytest policy. `PYTEST_LOCK` is ignored.

@@ -473,7 +473,7 @@ CPU fixtureによる契約・障害注入・CLI E2E、実モデルでの少数cl
 | 予測成果・予測receipt・台帳commit・同一要求の並行再送 | [test_inference.py](../../../../tests/unit/tasks/ball_detection/annotation/test_inference.py) |
 | revision公開・head commit・編集receipt | [test_review_tools.py](../../../../tests/unit/tasks/base/annotation/test_review_tools.py) |
 | 採用証拠・教師mask・採用receipt・seal commit・並行seal | [test_review.py](../../../../tests/unit/tasks/ball_detection/annotation/test_review.py) |
-| Web dataset・公開receipt・台帳commit | [test_publication.py](../../../../tests/unit/tasks/ball_detection/annotation/test_publication.py) |
+| Web dataset・公開receipt・台帳commit | [test_publication.py](../../../../tests/integration/tasks/ball_detection/annotation/test_publication.py) |
 | queue登録の応答喪失・stage完了receipt | [test_execution.py](../../../../tests/unit/tasks/base/annotation/test_execution.py) |
 | 学習checkpoint再開・評価comparison/metrics/receipt | [test_annotation_learning.py](../../../../tests/integration/tasks/player_detection/test_annotation_learning.py) |
 | 学習/evaluation要求・完了記録・モデルpointer/receipt | [test_learning.py](../../../../tests/unit/tasks/base/annotation/test_learning.py) |
