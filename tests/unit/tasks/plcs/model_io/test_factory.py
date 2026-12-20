@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from pathlib import Path
 from typing import cast
 
 import pytest
@@ -49,6 +50,7 @@ _TRACKING_SMALL = (
     ],
 )
 def test_factory_binds_each_validated_model_profile_once(
+    tmp_path: Path,
     config_name: str,
     overrides: Sequence[str],
     model_name: str,
@@ -56,6 +58,7 @@ def test_factory_binds_each_validated_model_profile_once(
 ) -> None:
     with initialize_config_dir(version_base="1.3", config_dir=str(_CONFIG_DIR)):
         config = compose(config_name=config_name, overrides=list(overrides))
+    config.paths.data_root = str(tmp_path / "data")
     bound = build_plcs_model_io(PLCSTrainingConfig.from_config(config))
     adapter = cast("PLCSAdapter", bound.adapter)
     assert type(bound.model).__name__ == model_name

@@ -17,10 +17,13 @@ from src.utils.models.components.ops.token_compressor import (
     resolve_token_compressor_pool,
 )
 
-pytestmark = pytest.mark.skipif(
-    os.environ.get("TENNIS_LAB_RUN_CUDA_TESTS") != "1" or not torch.cuda.is_available(),
-    reason="CUDA operation tests require TENNIS_LAB_RUN_CUDA_TESTS=1 and CUDA",
-)
+pytestmark = [
+    pytest.mark.cuda,
+    pytest.mark.skipif(
+        os.environ.get("TENNIS_LAB_RUN_CUDA_TESTS") != "1" or not torch.cuda.is_available(),
+        reason="CUDA operation tests require TENNIS_LAB_RUN_CUDA_TESTS=1 and CUDA",
+    ),
+]
 
 
 def _inputs(

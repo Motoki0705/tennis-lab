@@ -177,8 +177,7 @@ def run(
                 str(index),
                 "--ci-shard-count",
                 str(count),
-                "--ci-shard-weights",
-                str(profile),
+                f"--ci-shard-weights={profile}",
             ]
         )
         shard_metadata = {
@@ -224,8 +223,11 @@ def run(
         ):
             raise ValueError("lane plan attempt is newer than the measurement")
         write_json(output / "lane-plan.json", plan)
-        command.extend(["--ci-lane-plan", str(output / "lane-plan.json")])
+        # pytest determines rootdir before parsing plugin options. A standalone
+        # output path can otherwise move it outside the suite being measured.
+        command.append(f"--ci-lane-plan={output / 'lane-plan.json'}")
     metadata["lane_plan_id"] = plan["plan_id"] if plan else None
+    metadata["unit_ci"] = "--unit-ci" in extra_args
     metadata["full_cpu_target"] = not extra_args and shard is None
     metadata["cpu_target_before_sharding"] = not extra_args
     metadata["shard"] = shard_metadata

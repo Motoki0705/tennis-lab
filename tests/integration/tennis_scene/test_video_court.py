@@ -43,13 +43,13 @@ from src.tennis_scene.pipeline.video_court.store import VideoCourtStore
 from src.utils.checksum import dual_sha256
 from src.utils.configuration import PathRole
 from src.utils.io import json_value, write_json_atomic
-from tests.support.tennis_scene.video_dataset import add_clip
-from tests.unit.tennis_scene.pipeline.test_auto_pipeline import (
+from tests.support.tennis_scene.pipeline.auto_pipeline import (
     inputs,
     materialize_assets,
     runtime,
     setup_pipeline,
 )
+from tests.support.tennis_scene.video_dataset import add_clip
 
 CAMERAS = ('cam0', 'cam1', 'cam2')
 CLIPS = ('match_001/clip_000', 'match_001/clip_001')

@@ -4,13 +4,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from math import isfinite
-from pathlib import Path
 from typing import Any
 
 from src.tennis_scene.analytics.geometry import SERVE_SUBTYPES
 from src.tennis_scene.analytics.player_observations.candidates import SCHEMA
 from src.tennis_scene.analytics.point_outcome.sequence.contracts import MatchInput
-from src.utils.inference_benchmark_inputs import read_pinned_json
 from src.utils.tennis_scoring import CourtEnd
 
 RosterSpan = tuple[str, int, int]
@@ -37,28 +35,6 @@ class PlayerEvidence:
     slots: dict[str, tuple[CourtEnd, int]]
     attempts: dict[tuple[str, str], PlayerAttempt]
     point_flags: dict[str, tuple[str, ...]]
-
-
-def load_player_evidence(
-    path: Path,
-    sha256: str,
-    observed: MatchInput,
-    *,
-    dataset: str,
-    video: str,
-    manifest: str,
-    sums: str,
-    condition: str,
-) -> PlayerEvidence:
-    return project_player_evidence(
-        read_pinned_json(path, sha256),
-        observed,
-        dataset=dataset,
-        video=video,
-        manifest=manifest,
-        sums=sums,
-        condition=condition,
-    )
 
 
 def _attempt_fields(

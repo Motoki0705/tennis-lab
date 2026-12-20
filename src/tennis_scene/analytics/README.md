@@ -283,6 +283,8 @@ filters. Use `snapshot_policy(filters).estimation_mode` to read the selection, i
 older strict snapshots. The JSON report also names `estimation_mode`. Both generations
 remain available to `metrics evidence`. For older statistics through v20, regenerate
 the required readings and use the new v21 IDs for evidence and the Web reader.
+Regenerate reviewed best estimates made before the server-conflict and out-subtype
+evidence fixes. Only their estimation fingerprint changes.
 Republish the Web summary after regeneration.
 
 The best-estimate rules apply when binding statistics. The published annotations and
@@ -373,7 +375,11 @@ successful sequence binding can use the following estimates.
   contact audit without creating another point. An estimated end cannot
   establish full contact coverage for the ace-rate denominator.
 - Number serves in contact order, skipping lets. A first attempt needs more
-  than half a second of lead-in. A second needs a preceding fault. Respect
+  than half a second of lead-in. For `second_serve_after_fault`, require the
+  same identified server and a fault on the immediately preceding non-let
+  delivery of this point. A confirmed sequence server must agree with both
+  hitters. This can also establish the number independently
+  when the review supplies a result without numbering the serve. Respect
   any GT number. Use the service-box call or the first adopted bounce after
   an excluded one. A later serve (including a let) or a double-fault label
   rules out an in call. Do not estimate a serve after the deciding contact.
@@ -387,12 +393,19 @@ successful sequence binding can use the following estimates.
   ending. An inactive deciding contact or undetermined label blocks these
   shot decisions. For an unadmitted ending the final result requires agreement
   between S4, the original label and the confirmed sequence cause.
+- If S4 and an admitted high-confidence human label both say out but
+  disagree on its subtype, use the reviewed subtype for the shot miss rates.
+  `prefer_reviewed_out_subtype` records both calls and the conflict on the
+  label. The geometric landing keeps the S4 call.
 - A confirmed sequence cause can fill an AI draft. For a low-confidence human
   review it must also agree with the review. Apply this after checking admitted
   labels and retain all binding conflicts. Credit the last legal contact only
   to the winning team. A missing individual loss on an error requires the
   final eligible hitter to belong to the losing team. An `other` ending
   also requires evidence of a failed shot by that player.
+  For a winning return or rally shot in doubles, exclude the point from
+  individual losses with `unreturned_doubles_rally`. Retain the team result
+  and keep the receiver attribution for a service ace.
 - Start the rally at the last legal serve and use resolved outcomes for
   returns and completed shots. Estimated return roles and rally counts cite
   the GT that supplied the legal serve. Receiver assignments that depend on
@@ -1016,7 +1029,11 @@ slots with unknown positions. The affected cells cite the clip interval using
 | `zone_at_annotated_frame` | Use a valid root at the annotation frame when the window crosses a zone, extends outside the clip or lacks a position. Also record this rule when a borrowed pair makes the observed root usable. A change of identity or pair across the window alone does not qualify. |
 | `zone_from_valid_window_frames` | For an invalid or unobserved root, require at least one valid frame of the same identity inside the uncertainty window. All such frames must agree on one zone. The support records the clipped, half-open window and frame IDs. |
 | `nearest_complete_pair_interval_in_clip` | At a pair gap, borrow the nearest complete doubles interval covering the same four unique identity maps. The intervals on either side must agree on pair keys, court ends and scoring sides when both exist. Equal distances use the earlier interval. Resolving a side cannot supply a missing root. |
-| `last_adopted_in_point_event` | For an unresolved end, sample the last adopted, eligible in-point annotation of the same point. Any human review, including one below the confidence cutoff, must cite that terminal event and identify the last eligible shot as the deciding contact. A review conflict, winner conflict or terminal hold blocks this estimate even when the ledger confirms the score. |
+| `last_adopted_in_point_event` | For an unresolved end, sample the last adopted, eligible in-point annotation of the same point. If the review cites no terminal event, use this frame only for positions, independently of any disputed deciding contact or ending. An explicit human citation at any confidence must agree with the last event and last eligible shot, with no review conflict, winner conflict or terminal hold. |
+
+Rerun `positioning` on earlier v3 extractions to fill the private support for
+uncited ends, then regenerate reviewed best estimates. The observed position
+rows, strict generation and `/positions` coordinates stay unchanged.
 
 The estimates cite the position row for a zone, the borrowed assignment for a
 pair and the annotation event for an end. A membership decision also appears

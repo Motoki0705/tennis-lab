@@ -76,13 +76,6 @@ def event_classes_for_version(
     return _CLASSES_BY_EVENT_VERSION[_event_metadata_version(scene_version, source)]
 
 
-def event_subtypes_for_version(
-    scene_version: int, *, source: ball_event_labels.EventSource | None = None,
-) -> tuple[str | None, ...]:
-    """Return the ordered subtypes for the source's event format."""
-    return _SUBTYPES_BY_EVENT_VERSION[_event_metadata_version(scene_version, source)]
-
-
 def ball_event_metadata(
     source: ball_event_labels.EventSource,
     provenance: dict[str, Any],

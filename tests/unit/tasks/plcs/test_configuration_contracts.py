@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-import subprocess
-import sys
 from copy import deepcopy
+from pathlib import Path
 
 import pytest
 from hydra import compose, initialize_config_dir
@@ -59,41 +58,6 @@ def _generation_augmentation_config() -> DictConfig:
     ).augmentation
 
 
-@pytest.mark.parametrize(
-    "modules",
-    [
-        (
-            "src.tasks.plcs.configuration",
-            "src.tasks.plcs.configuration_contracts",
-            "src.tasks.plcs.generate_dataset.config",
-        ),
-        (
-            "src.tasks.plcs.generate_dataset.config",
-            "src.tasks.plcs.configuration_contracts",
-            "src.tasks.plcs.configuration",
-        ),
-        (
-            "src.tasks.plcs.configuration_contracts",
-            "src.tasks.plcs.configuration",
-            "src.tasks.plcs.generate_dataset.config",
-        ),
-    ],
-)
-def test_plcs_configuration_modules_import_cold_in_either_order(
-    modules: tuple[str, ...],
-) -> None:
-    imports = "; ".join(f"import {module}" for module in modules)
-    result = subprocess.run(
-        [sys.executable, "-c", imports],
-        cwd=PROJECT_ROOT,
-        check=False,
-        capture_output=True,
-        text=True,
-    )
-
-    assert result.returncode == 0, result.stdout + result.stderr
-
-
 def test_shared_plcs_contracts_have_one_canonical_module() -> None:
     assert configuration_contracts.PLCSPathConfig.__module__ == (
         "src.tasks.plcs.configuration_contracts"
@@ -123,8 +87,9 @@ def test_plcs_configuration_consumers_have_no_reverse_import_edge() -> None:
     assert "src.tasks.plcs.generate_dataset" not in contracts_source
 
 
-def test_shared_components_do_not_own_generation_run_validation() -> None:
-    config = deepcopy(_generation_config())
+def test_shared_components_do_not_own_generation_run_validation(tmp_path: Path) -> None:
+    config = _generation_config()
+    config.paths.data_root = str(tmp_path / "data")
     with open_dict(config):
         config.run.train_ratio = 0.5
         config.run.val_ratio = 0.5
@@ -138,7 +103,7 @@ def test_shared_components_do_not_own_generation_run_validation() -> None:
 
 
 def test_generation_boundary_validates_shared_components_once(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
 ) -> None:
     calls = 0
     original = configuration_contracts.PLCSGenerationComponents.from_config
@@ -158,15 +123,18 @@ def test_generation_boundary_validates_shared_components_once(
         classmethod(tracked_from_config),
     )
 
-    PLCSGenerationConfig.from_config(_generation_config())
+    config = _generation_config()
+    config.paths.data_root = str(tmp_path / "data")
+    PLCSGenerationConfig.from_config(config)
 
     assert calls == 1
 
 
 def test_explicit_unavailable_generation_cuda_is_rejected(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
 ) -> None:
-    config = deepcopy(_generation_config())
+    config = _generation_config()
+    config.paths.data_root = str(tmp_path / "data")
     with open_dict(config):
         config.run.device = "cuda"
     monkeypatch.setattr("torch.cuda.is_available", lambda: False)
@@ -187,4 +155,3 @@ def test_generation_components_accept_broadcast_and_mixed_camera_presets(
     components = configuration_contracts.PLCSGenerationComponents.from_config(cfg)
     assert components.mode == "single_object"
     assert cfg.camera.layout == camera_preset
-

@@ -39,11 +39,11 @@ from src.tennis_scene.pipeline.runtime.runner import ComponentRunner
 from src.tennis_scene.schema import SceneResult
 from src.utils.configuration import PathRole
 from src.utils.paths import PROJECT_ROOT
-from tests.support.tennis_scene.video_dataset import add_clip
-from tests.unit.tennis_scene.pipeline.test_auto_pipeline import (
+from tests.support.tennis_scene.pipeline.auto_pipeline import (
     materialize_assets,
     setup_pipeline,
 )
+from tests.support.tennis_scene.video_dataset import add_clip
 
 
 class _Refiner:

@@ -51,20 +51,6 @@ def _identifier(value: str) -> str:
     return value
 
 
-def title_identifier(title: str) -> str:
-    """Read the issue's own display name, including previously nested titles."""
-    _line(title, "title")
-    child = re.fullmatch(r"\[([^\[\]#]+) #([1-9][0-9]*)\] (.+)", title)
-    if child:
-        _identifier(child[1])
-        title = child[3]
-    match = re.fullmatch(r"\[([^\[\]#]+)\] (.+)", title)
-    if not match or match[2].startswith("["):
-        raise ValueError("expected an issue identifier and summary")
-    _line(match[2], "summary")
-    return _identifier(match[1])
-
-
 def scan_markdown(
     body: str, *, prefixes: tuple[str, ...] = ()
 ) -> tuple[list[str], list[tuple[int, str]]]:

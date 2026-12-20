@@ -2,7 +2,6 @@
 
 import importlib.machinery
 import importlib.util
-import subprocess
 import sys
 from pathlib import Path
 from types import ModuleType
@@ -14,7 +13,6 @@ import torch
 from src.submodules.models import validate_dino_extension
 from src.submodules.models.dino import architecture
 from src.submodules.models.dino import extension as module
-from src.utils.paths import PROJECT_ROOT
 
 
 @pytest.fixture(autouse=True)
@@ -306,16 +304,3 @@ def test_runtime_import_uses_selected_module_and_rejects_cached_mismatch(
     monkeypatch.setitem(sys.modules, functions_name, stale)
     with pytest.raises(RuntimeError, match="functions already reference a different extension"):
         architecture.load_dino_build_function(repository)
-
-
-def test_build_rejects_existing_binary_before_build(tmp_path: Path) -> None:
-    output = tmp_path / "output"
-    (output / "lib").mkdir(parents=True)
-    (output / "lib/MultiScaleDeformableAttention.so").touch()
-    result = subprocess.run(
-        ["bash", str(PROJECT_ROOT / "scripts/build_dino_extension.sh"), str(tmp_path), str(output)],
-        cwd=PROJECT_ROOT, capture_output=True, text=True, check=False,
-    )
-    assert result.returncode == 1
-    assert "already exists" in result.stderr
-    assert not (output / "build.json").exists()

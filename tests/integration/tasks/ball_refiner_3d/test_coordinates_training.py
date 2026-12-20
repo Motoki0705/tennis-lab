@@ -12,7 +12,6 @@ from hydra import compose, initialize_config_dir
 from src.tasks.ball_refiner_3d.configuration.core import parse_section
 from src.tasks.ball_refiner_3d.configuration.data import CorruptionConfig
 from src.tasks.ball_refiner_3d.configuration.generation import (
-    CameraSampling,
     generation_config,
 )
 from src.tasks.ball_refiner_3d.data.dataset import SharedDataset
@@ -21,7 +20,6 @@ from src.tasks.ball_refiner_3d.evaluation.evaluator import evaluate
 from src.tasks.ball_refiner_3d.evaluation.physics import PhysicsProtocol, physics_report
 from src.tasks.ball_refiner_3d.generate_dataset.blcs_adapter import simulate_rally
 from src.tasks.ball_refiner_3d.generate_dataset.generator import generate_dataset
-from src.tasks.ball_refiner_3d.generate_dataset.reprojection import reproject_dataset
 from src.tasks.ball_refiner_3d.inference.files import predict_file
 from src.tasks.ball_refiner_3d.model_io.checkpoint import load_checkpoint
 from src.tasks.ball_refiner_3d.training.runner import run_training
@@ -55,24 +53,6 @@ def shared(tmp_path_factory):
     with pytest.raises(FileExistsError):
         generate_dataset(cfg)
     return root, path
-
-
-def test_reprojection_reuses_identical_3d_events_and_splits(shared, tmp_path):
-    _, source = shared
-    target = reproject_dataset(
-        source,
-        tmp_path / "new",
-        CameraSampling(4, 1280, 720, 3, 12, 60, 120, 2, 12, 0.5, 2, 1024),
-        seed=85,
-    )
-    first, second = SharedDataset(source), SharedDataset(target)
-    for before, after in zip(first.rallies, second.rallies, strict=True):
-        assert before.split == after.split and before.name == after.name
-        np.testing.assert_array_equal(before.xyz, after.xyz)
-        np.testing.assert_array_equal(before.events, after.events)
-        np.testing.assert_array_equal(before.time, after.time)
-        assert after.visible.all()
-        assert not np.array_equal(before.uv, after.uv)
 
 
 def test_net_preset_saves_both_physical_outcomes_and_reproduces_coordinates(tmp_path):

@@ -2,6 +2,8 @@
 
 [English](sharding.md) · [日本語](sharding.ja.md)
 
+> 本文记录旧 CI 的多任务分片和产物。当前 CI 和本地命令请参阅 [CPU CI 测量](README.zh-CN.md)。
+
 CI 独立执行 lint，并默认将请求的 CPU 目标分给10个普通测试 job，每个使用2个 worker，并增加1个必需的system runtime job。手动dispatch可选 `shards=1/2/4/6/8/10` 和 `workers=2/4`，比较相同源码的调度。明确指定worker数量，不使用依赖主机的 `auto`。手动单job基准上限120分钟，普通shard仍为60分钟。固定名称
 `Python` 使用 `always()`，仅在plan、lint、所有测试job和覆盖审计成功后通过，保持merge必需check。
 PR选择与main/手动完整请求的正本为[通道注册表与计划](README.zh-CN.md#通道注册表与计划)。仅PR取消之前的run。
@@ -90,15 +92,15 @@ API通信失败或本地I/O出错时停止更新并保留原输出profile。
 
 ```bash
 profile_work=$(mktemp -d)
+git show e7c51f64ede7b43669500b817bf14b659c2eba16:scripts/ci_metrics/cpu-file-times.json > "$profile_work/baseline.json"
 .venv/bin/python -m scripts.ci_metrics update-profile --latest-main \
-  --output "$profile_work/cpu-file-times.json" \
+  --baseline "$profile_work/baseline.json" --output "$profile_work/cpu-file-times.json" \
   --report "$profile_work/comparison.json" \
   --split-file tests/integration/agents_ops/test_storage_tier_crash_boundaries.py \
   --split-file tests/integration/agents_ops/test_storage_tier_recovery_boundaries.py
 ```
 
-默认比较基准是
-checkout中的 `cpu-file-times.json`。省略拆分选项会沿用测量来源的拆分声明。检查fixture
+用 `--baseline` 指定实测比较基准。省略拆分选项会沿用测量来源的拆分声明。检查fixture
 后，重复指定 `--split-file` 可替换列表。若某个声明的文件没有实测用例，需要显式更新列表。
 JSON报告包含来源、固定的复现命令、文件差异，以及完整的分组分配和负载。若未测文件或
 用例明显增多，或实测负载持续失衡，比较候选并通过常规评审PR发布。命令只写本地文件。

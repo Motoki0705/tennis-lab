@@ -388,7 +388,7 @@ def _attempt_number(
     gt = evidence.get("outcome_gt")
     numbered_attempt = (
         {**attempt, **evidence["s3_observation"]}
-        if gt is not None and not gt["numbered"] else attempt
+        if gt is not None and not gt["numbered"] and attempt.get("number_estimate") is None else attempt
     )
     basis, restriction = serve_number_evidence(numbered_attempt)
     number_hold = hold or (SERVE_GT_CONFLICT if "serve_number" in conflicts else restriction)

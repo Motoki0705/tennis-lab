@@ -40,7 +40,7 @@ from tests.integration.tennis_scene.test_ecpose_recipe import (
 from tests.integration.tennis_scene.test_fasthmr_recipe import (
     fast_config as fast_config,
 )
-from tests.unit.tennis_scene.pipeline.test_auto_pipeline import (
+from tests.support.tennis_scene.pipeline.auto_pipeline import (
     materialize_assets,
     runtime,
 )

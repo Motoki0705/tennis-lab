@@ -145,6 +145,7 @@ from src.tennis_scene.analytics.statistics_sequence import (
 )
 from src.tennis_scene.analytics.statistics_serves import (
     OUTCOME_GT_NUMBERING,
+    SECOND_SERVE_AFTER_FAULT,
     gt_released_context_hold,
     legal_serve_gt_ref,
     serve_number_evidence,
@@ -161,7 +162,9 @@ SHOT_SUBTYPES = tuple(
 )
 SHOT_ROLES = ("serve", "return", "rally")
 CAUSES = (*SHOT_ERRORS, "double_fault", "unreturned", "other")
-_GT_ROUTES = frozenset({ConfirmationRoute.GT_TERMINAL, *GT_SERVE_ROUTE_REASONS})
+_GT_ROUTES = frozenset({
+    ConfirmationRoute.GT_TERMINAL, ConfirmationRoute.REVIEWED_OUT_SUBTYPE, *GT_SERVE_ROUTE_REASONS,
+})
 _LANDING_CALL_METRICS = (
     "conditional.landing_out_rate",
     "conditional.landing_geometry_out_rate",
@@ -854,7 +857,12 @@ def _numbered_point(
         for attempt, basis, hold, value in evidence
         if hold is None and value is not None
     ]
-    if accepted:
+    # A result-dependent first fault cannot clear a disputed second serve.
+    if second and (number_hold := only_known(attempt.get("number_hold") for attempt in attempts)):
+        basis = _number_basis(serve_number_evidence(attempt)[0] for attempt in attempts)
+        support = tuple(attempt["id"] for attempt in attempts)
+        sample = _unknown(event_id, number_hold)
+    elif accepted:
         if second and any(attempt["serve_number"] == 2 for attempt, _, _ in accepted):
             # A numbered second serve is the direct evidence for the opportunity.
             # Preserve a conflict if an independent first serve was called in.
@@ -871,8 +879,9 @@ def _numbered_point(
             if second
             and any(
                 attempt["serve_number"] == 2
-                and attempt["source_kind"] not in (POINT_RULE_SOURCE, MATCH_SEQUENCE_SOURCE)
-                for attempt, _, _ in accepted
+                and (numbering == SECOND_SERVE_AFTER_FAULT or
+                     attempt["source_kind"] not in (POINT_RULE_SOURCE, MATCH_SEQUENCE_SOURCE))
+                for attempt, numbering, _ in accepted
             )
             else CONFIRMATION_POLICIES[metric_id].choose(
                 serve_outcome_route(attempt) for attempt, _, _ in accepted
@@ -961,6 +970,29 @@ def _last_contact(point: CanonicalPoint) -> Contact | None:
         shot for shot in reversed(point.shots)
         if shot.exclusion is None and shot.eligibility_reason is None
     ), None)
+
+
+def _unreturned_doubles_rally(point: CanonicalPoint) -> Sample | None:
+    """A winning return or rally shot does not identify either opponent as the loser."""
+    if len(point.local) != 1:
+        return None
+    [local] = point.local
+    review = local.reviewed_play
+    if review is None or not review.doubles or local.cause != "unreturned" or review.serve_ace:
+        return None
+    last = _last_contact(point)
+    if (
+        last is None or last.role not in ("return", "rally") or last.team != point.winner
+        or last.id != point.unreturned_shot_id or review.deciding_id not in (None, last.id)
+    ):
+        return None
+    sample = _excluded(local.id, "unreturned_doubles_rally").with_estimates(
+        *last.estimates, *last.role_estimates, *last.attribution_inputs("team"),
+        *local.play_inputs.get("unreturned", ()), *local.play_inputs.get("terminal_cause", ()),
+        EstimatedInput("points", local.id, "individual_loss_applicable", "loss_player_unresolved",
+                       "exclude_unreturned_doubles_rally", False),
+    )
+    return _with_outcome_gt(sample, point.outcome_gt, used=point.terminal_from_gt)
 
 
 def _estimated_loss_player(
@@ -1083,6 +1115,8 @@ def _point_result(
             return _unknown(event_id, "winner_unknown")
         player = _loss_player(point, point.winner)
         if player is None and best_estimate:
+            if (outside := _unreturned_doubles_rally(point)) is not None:
+                return outside
             player, loss_inputs = _estimated_loss_player(point, point.winner)
         if player is None:
             return _unknown(event_id, "loss_player_unresolved")
@@ -1685,6 +1719,12 @@ def _shot_sample(
     sample = sample.with_estimates(*_shot_inputs(shot, metric_id, filters), *attribution)
     if sample.number_basis is not None:
         sample = sample.with_estimates(*(item for view in shot.views for item in view.number_estimates))
+    if sample.route == ConfirmationRoute.REVIEWED_OUT_SUBTYPE:
+        assert shot.reviewed_out is not None and shot.shot_analysis_line_call is not None
+        sample = replace(sample, geometry_ids=shot.shot_analysis_line_call.shot_geometry_ids)
+        sample = sample.with_estimates(
+            shot.reviewed_out, *shot.immediate_estimates, *shot.geometry_inputs.get("line", ()),
+        )
     # A conflict uses both inputs even though neither result enters the denominator.
     conflict = sample.reason == GEOMETRY_OUTCOME_CONFLICT
     if sample.geometry_line_call is not None or conflict or sample.reason in (
@@ -1765,7 +1805,9 @@ def _ledger_shot_result(
     if metric_id in ("conditional.shot_error_rate", "shot.terminal_error_rate") and shot.role != "serve":
         if sample.route == ConfirmationRoute.ESTIMATED_SHOT_FAILURE:
             return sample
-        if (outcome := practical_shot_outcome(shot, reading)) is not None:
+        # A tie-break between two out subtypes is specific to miss analysis.
+        # Keep the prior admission requirements for these binary error rates.
+        if (outcome := practical_shot_outcome(shot, reading, include_reviewed_subtype=False)) is not None:
             return _result(shot.id, outcome.result in SHOT_FAILURES, practical_sources=outcome.sources)
         return _unknown(shot.id, "shot_outcome_not_admitted")
     return sample
@@ -1899,14 +1941,17 @@ def _shot_result(
     if shot.role == "serve":
         decisions = [serve_number_evidence(attempt) for attempt in shot.attempts]
         if not decisions and any(view.number_estimates for view in shot.views):
+            basis = _number_basis(
+                item.rule for view in shot.views for item in view.number_estimates if item.field == "serve_number"
+            )
             if immediate in ("in", "fault"):
                 return _result(
                     shot.id, immediate == "fault",
                     route=ConfirmationRoute.ESTIMATED_REPLY
                     if shot.disputed_landing else ConfirmationRoute.RULE_SERVE,
-                    number_basis="clip_serve_order",
+                    number_basis=basis,
                 )
-            return replace(_unknown(shot.id, "serve_result_unresolved"), number_basis="clip_serve_order")
+            return replace(_unknown(shot.id, "serve_result_unresolved"), number_basis=basis)
         basis = _number_basis(basis for basis, _ in decisions)
         holds = {hold for _, hold in decisions if hold is not None}
         route = None
@@ -1998,7 +2043,7 @@ def _shot_point_sample(
         )
         if reasons:
             if len(reasons) > 1 and point.selected is not None and (last := _last_contact(point)) is not None:
-                last_hold = holds[point.shots.index(last)]
+                last_hold: Sample = holds[point.shots.index(last)]
                 assert point.id is not None
                 return replace(last_hold, id=point.id, shots=(last.id,)).with_estimates(
                     *_shot_inputs(last, metric_id, filters), *last.attribution_inputs(subject.kind),
@@ -2039,7 +2084,7 @@ def _shot_point_sample(
             return _unknown(point.id, "unreturned_attribution_unknown").with_estimates(*estimated)
         estimated += credit.attribution_inputs(subject.kind)
         player_inputs = credit.attribution_inputs("player")
-        pair_inputs = credit.attribution_inputs("pair") if subject.kind == "pair" else ()
+        pair_inputs: tuple[EstimatedInput, ...] = credit.attribution_inputs("pair") if subject.kind == "pair" else ()
         if player_inputs or pair_inputs:
             # A held player can require both a hitter and a track lookup.
             # With an observed player, only the borrowed pair supplied credit.

@@ -20,7 +20,7 @@ from src.tasks.event_vlm.evaluation.inference import _video_chat
 from src.tasks.event_vlm.evaluation.runner import (
     EvaluationInputs,
     GpuMemory,
-    _prompt,
+    prepare_eval_prompt,
     validation_rows,
 )
 from src.tasks.event_vlm.evaluation.scoring import RawPrediction, _parse_row, compare
@@ -139,7 +139,7 @@ def _evaluation_prompt(
     settings = metadata["settings"]
     if isinstance(dataset, A1Release):
         assert isinstance(row, Example)
-        prompt = _prompt(
+        prompt = prepare_eval_prompt(
             dataset.release,
             row,
             EvaluationInputs(show_upstream_kind=settings["show_upstream_kind"]),

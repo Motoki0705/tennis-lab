@@ -79,17 +79,6 @@ def build_court_inference_pair(
     return cast(CourtDetectionBoundModelIO, bind_model_io(model, adapter))
 
 
-def build_court_model_io(
-    spec: CourtModelSpec,
-    *,
-    runtime: CourtTrainingConfig,
-) -> CourtModelIOAdapter | CourtPoseModelIOAdapter:
-    """Build the one bundle-aware adapter from a validated runtime contract."""
-    if not isinstance(runtime.model, CourtModelConfig):
-        raise TypeError("build_court_model_io requires CourtModelConfig.")
-    return _build_adapter(spec, model_config=runtime.model, loss_config=runtime.loss)
-
-
 def _build_adapter(
     spec: CourtModelSpec,
     *,
@@ -125,5 +114,4 @@ __all__ = [
     "CourtDetectionRawOutput",
     "build_court_detection_pair",
     "build_court_inference_pair",
-    "build_court_model_io",
 ]

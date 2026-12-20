@@ -110,19 +110,6 @@ def _calibration_overlay(image: np.ndarray, _: int, *, points: np.ndarray, visib
             cv2.circle(image, pixel, 7, (60, 175, 255), -1)
 
 
-def _dashed_box(image: np.ndarray, box: np.ndarray, color: tuple[int, int, int]) -> None:
-    x1, y1, x2, y2 = np.rint(box).astype(int)
-    for start, end in (((x1, y1), (x2, y1)), ((x2, y1), (x2, y2)),
-                       ((x2, y2), (x1, y2)), ((x1, y2), (x1, y1))):
-        length = float(np.linalg.norm(np.subtract(end, start)))
-        for step in range(0, int(np.ceil(length)), 18):
-            a = step / length
-            b = min(step + 9, length) / length
-            p = tuple(np.rint(np.asarray(start) * (1 - a) + np.asarray(end) * a).astype(int))
-            q = tuple(np.rint(np.asarray(start) * (1 - b) + np.asarray(end) * b).astype(int))
-            cv2.line(image, p, q, color, 4)
-
-
 class Review(StoreReader):
     def __init__(self, index: Path, output: Path, *, videos: bool = False, online: bool = False) -> None:
         super().__init__(index)

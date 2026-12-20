@@ -197,6 +197,28 @@ test("the adapter keeps flight pieces, bounce evidence and the authorized point 
   assert.throws(() => serveItem(row, match.points[1]), /Mismatched point/);
 });
 
+test("the trajectory card explains only estimated second serves", () => {
+  const row = response.serves.find((serve) => serve.trajectory);
+  assert.ok(row);
+  for (const numberBasis of ["second_serve_after_fault", "outcome_gt_reviewed_sequence"]) {
+    const item = serveItem({
+      ...row, pointId: null, serveNumber: 2, serveNumberMissingReason: null,
+      evidence: { ...row.evidence, numberBasis, numberRestriction: null },
+    }, null);
+    const trajectory = serveToTrajectory(item);
+    const html = renderToStaticMarkup(createElement(SelectionCard, {
+      title: trajectory.label, details: trajectory.details, point: trajectory.point, onClear: () => {},
+    }));
+    if (numberBasis === "second_serve_after_fault") {
+      assert.match(html, /第2サーブ（推定）/);
+      assert.match(html, /同じポイントで同じ選手の直前のサーブがフォルトだったため、第2サーブとした/);
+    } else {
+      assert.match(html, /第2サーブ · /);
+      assert.doesNotMatch(html, /第2サーブ（推定）|直前のサーブがフォルト/);
+    }
+  }
+});
+
 test("the serve trajectory card distinguishes number and result conflicts from missing facts", () => {
   const row = response.serves.find((serve) => serve.trajectory);
   assert.ok(row);

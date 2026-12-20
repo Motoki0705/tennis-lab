@@ -118,6 +118,7 @@ from src.utils.io import json_value, write_json_atomic
 from src.utils.tennis_rules import ScoringRules
 from src.utils.tennis_scoring import ScoreCount
 from src.utils.video import VideoInfo, VideoWriter, read_video_frame
+from tests.support.tennis_scene.pipeline.auto_pipeline import materialize_assets
 from tests.support.tennis_scene.video_dataset import write_clip_metadata
 from tests.unit.tasks.court_detection.inference.test_unified_predictor import (
     geometry_prediction,
@@ -127,7 +128,6 @@ from tests.unit.tennis_scene.multiview_pose.test_reconstruct import (
     observed_inputs,
     person,
 )
-from tests.unit.tennis_scene.pipeline.test_auto_pipeline import materialize_assets
 
 CLIPS = ("clip_000", "clip_001", "clip_002")
 CLIP = CLIPS[0]

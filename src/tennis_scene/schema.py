@@ -311,25 +311,10 @@ def attach_scene_result_court_keypoint_provenance(
     )
 
 
-def validate_scene_result_court_keypoint_provenance(
-    result: SceneResult,
-    contract: CourtKeypointContract,
-    *,
-    location: str = "SceneResult",
-) -> CourtReferenceFrameProvenance:
-    """Validate SceneResult Court semantics and reversible model provenance."""
-    return validate_court_keypoint_provenance(
-        result.metadata,
-        contract,
-        location=f"{location}.metadata",
-    )
-
-
 __all__ = [
     "COURT_REFERENCE_PROVENANCE_KEY",
     "SceneResult",
     "attach_court_keypoint_provenance",
     "attach_scene_result_court_keypoint_provenance",
     "validate_court_keypoint_provenance",
-    "validate_scene_result_court_keypoint_provenance",
 ]

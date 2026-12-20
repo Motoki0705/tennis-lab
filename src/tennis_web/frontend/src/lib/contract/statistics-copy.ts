@@ -6,6 +6,7 @@ const metrics = new Map<string, MetricPresentation>(Object.entries(copy.metrics)
 const demoMetrics = new Map<string, MetricPresentation>(Object.entries(copy.demoMetrics));
 const demoAliases = new Map<string, string>(Object.entries(copy.demoAliases));
 const reasons = new Map(Object.entries(copy.reasons));
+const rules = new Map(Object.entries(copy.estimateRules));
 
 const UNKNOWN_METRIC: MetricPresentation = {
   label: "未登録の指標",
@@ -26,6 +27,11 @@ export function metricPresentation(id: string): MetricPresentation {
 
 export function reasonLabel(code: string): string {
   return reasons.get(code) ?? UNKNOWN_REASON;
+}
+
+/** The Japanese wording of an estimate rule, such as a serve number's basis. */
+export function estimateRuleLabel(rule: string): string {
+  return rules.get(rule) ?? "未登録の推定規則";
 }
 
 /** Match analytics reason tokens, independently of the Japanese wording. */

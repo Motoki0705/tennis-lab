@@ -38,7 +38,12 @@ def project_shot_outcomes(
         outcome = shot_analysis_outcome(shot)
         if outcome.result is None or outcome.source is None:
             continue
-        route = outcome.source
+        # An estimated subtype still depends on the original GT terminal
+        # contact. Preserve its GT links while recording the selection rule.
+        route = (
+            ConfirmationRoute.GT_TERMINAL
+            if outcome.source == ConfirmationRoute.REVIEWED_OUT_SUBTYPE else outcome.source
+        )
         links = {
             event_id
             for view in shot.views if view.immediate_route == route
@@ -87,7 +92,7 @@ def project_shot_outcomes(
             reason=outcome.hold_reason,
             dependencies=(*dependencies, *supports),
             metadata={
-                "confirmation_route": route,
+                "confirmation_route": outcome.source,
                 "evidence_event_ids": sorted(links),
                 "evidence_geometry_ids": list(outcome.geometry_line_call.shot_geometry_ids)
                 if outcome.geometry_line_call is not None else [],

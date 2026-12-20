@@ -16,7 +16,7 @@ from src.tasks.event_vlm.db_qa.sft_bridge import build_db_qa_messages
 from src.tasks.event_vlm.evaluation.runner import (
     CLARIFICATION,
     EvaluationInputs,
-    _prompt,
+    prepare_eval_prompt,
 )
 from src.tasks.event_vlm.evaluation.scoring import AnswerFormat, RawPrediction
 from src.tasks.event_vlm.evaluation.vllm_video import video_part
@@ -199,7 +199,7 @@ class Samples:
                     soft_tennis_views=settings.camera_ids,
                     show_upstream_kind=show_upstream_kind,
                 )
-            prompt = _prompt(dataset.release, row, inputs, answer_format)
+            prompt = prepare_eval_prompt(dataset.release, row, inputs, answer_format)
             chat = prompt.chat
             messages = chat.messages()
             prepared = PreparedSample(

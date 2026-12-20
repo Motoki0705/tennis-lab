@@ -1,5 +1,0 @@
-マージ版 `6bb0dd338` でDPT・ConvNeXtともに8更新と評価1回を完走しました。前回のデータ、設定、seedとの一致と、checkpointへのマージコミットの記録を確認しました。損失・評価値には小差があります。
-
-[検証結果を#4569に記録しました](https://github.com/Motoki0705/tennis-lab/issues/4569#issuecomment-7663178039)。全件同値検査を独立jobに登録済みです。再開後に3段階の件数と差分を確認します。
-
-PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"local","job_ids":["20261213T005353Z_2a73867ea6db_i4569-postmerge-equivalence-6bb0dd338"]},"pr":4630,"head":"b5bfb7855f9bca56044c97460e9e924e8cb57ddc","verification":[{"status":"passed","summary":"マージ版6bb0dd338でDPTは151.77秒、ConvNeXtは63.57秒で各8更新と評価1回を完走"},{"status":"passed","summary":"3 datasetのdigest、8 clip・split、教師・窓・混合設定、seedが前回と一致。両checkpointとqueue記録のマージコミットを照合"},{"status":"passed","summary":"マージ版で4camの境界8点すべての非ゼロheatmapと復元座標を確認"},{"status":"not_run","summary":"1,300・1,800 clipの全件同値検査は独立jobの完了待ち"}]}

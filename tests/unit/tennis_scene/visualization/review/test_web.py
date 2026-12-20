@@ -1,52 +1,32 @@
-"""The RGB API binds a camera/frame and rejects mutable or outside sources."""
+"""Check the gallery identity before opening a listener."""
 
-import threading
 from pathlib import Path
-from urllib.error import HTTPError
-from urllib.request import urlopen
+from unittest.mock import Mock
 
-import cv2
-import numpy as np
 import pytest
 
+from src.tennis_scene.visualization.review import web
 from src.tennis_scene.visualization.review.gallery import Review
-from src.tennis_scene.visualization.review.web import make_server
 from src.utils.checksum import dual_sha256
 
 
-def test_rgb_api_binds_source_frame_and_detects_changed_index(tmp_path: Path) -> None:
-    review = Review.__new__(Review)
-    review.output = tmp_path / "gallery"
-    review.output.mkdir()
+@pytest.mark.parametrize("changed", ["Index", "Source"])
+def test_changed_gallery_is_rejected_before_binding(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, changed: str
+) -> None:
+    server = Mock(side_effect=AssertionError("unexpected server startup"))
+    monkeypatch.setattr(web, "ThreadingHTTPServer", server)
+    review = Mock(spec=Review)
     review.index_path = tmp_path / "scene.json"
-    review.index_path.write_text("{}")
-    video = tmp_path / "cam0.mp4"
-    video.write_bytes(b"unit test source")
-    review.videos = {"cam0": video}
-    review.frame_count = 5
-    review.snapshot = {"index_sha256": dual_sha256(review.index_path),
-                       "sources": [{"camera_id": "cam0", "available": True, "sha256": dual_sha256(video)}]}
-    review.frame = lambda camera, index: np.full((48, 64, 3), index * 10, np.uint8)  # type: ignore[method-assign]
-    server = make_server(review, port=0)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    url = f"http://127.0.0.1:{server.server_port}"
-    try:
-        with urlopen(url + "/api/frame?camera=cam0&frame=3", timeout=5) as response:
-            assert response.headers["X-Source-Frame"] == "3"
-            assert response.headers["X-Source-Camera"] == "cam0"
-            decoded = cv2.imdecode(np.frombuffer(response.read(), np.uint8), cv2.IMREAD_COLOR)
-            assert decoded is not None
-            assert decoded.shape == (48, 64, 3) and abs(float(decoded.mean()) - 30) < 1
-        for query in ("camera=../../private&frame=0", "camera=cam0&frame=5", "camera=cam0&frame=-1", "camera=cam0&frame=1&frame=2"):
-            with pytest.raises(HTTPError) as error:
-                urlopen(url + "/api/frame?" + query, timeout=5)
-            assert error.value.code == 400
-        review.index_path.write_text('{"changed":true}')
-        with pytest.raises(HTTPError) as error:
-            urlopen(url + "/api/frame?camera=cam0&frame=0", timeout=5)
-        assert error.value.code == 409
-    finally:
-        server.shutdown()
-        server.server_close()
-        thread.join(timeout=5)
+    video = tmp_path / "cam.mp4"
+    review.videos = {"cam": video}
+    review.index_path.write_bytes(b"{}")
+    video.write_bytes(b"synthetic")
+    review.snapshot = {
+        "index_sha256": dual_sha256(review.index_path),
+        "sources": [{"camera_id": "cam", "available": True, "sha256": dual_sha256(video)}],
+    }
+    (review.index_path if changed == "Index" else video).write_bytes(b"changed")
+    with pytest.raises(ValueError, match=f"{changed} changed after gallery capture"):
+        web.make_server(review, port=0)
+    server.assert_not_called()

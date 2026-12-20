@@ -317,6 +317,7 @@ def test_so3_validation_keeps_float32_tolerance_under_bfloat16_autocast() -> Non
             validate_proper_rotation(outside_tolerance)
 
 
+@pytest.mark.cuda
 @pytest.mark.skipif(
     not torch.cuda.is_available() or not torch.cuda.is_bf16_supported(),
     reason="CUDA bf16 is required for the Lightning runtime regression.",

@@ -1,0 +1,18 @@
+検出node	変更対象	元の式	注入した式
+tests/unit/tasks/ball_detection/generate_dataset/publishing/test_adopted.py::test_jpeg_publication_links_original_ranges_and_refuses_changed_archive	adopted.PublicationClip.write	if digest != manifest.media.digest:	if False:
+tests/unit/tasks/annotation/test_publication_guards.py::test_registered_input_must_match_the_latest_successful_receipt	Controller.publication_failures	not in completed.get(key, set())	not in completed.get(key, set()) and False
+tests/unit/tasks/annotation/test_production.py::test_production_rejects_a_learning_plan	reviews.require_supported	if task.learning is not None:	if False:
+tests/unit/tasks/annotation/test_production.py::test_production_holds_new_reviews_but_serves_live_and_authorized_work	ProductionWorkflow._cycle	"if hold and row[""current_attempt""] is None:"	if False:
+tests/unit/tasks/annotation/test_publication_guards.py::test_unverified_input_never_closes_or_publishes[running-reviewing]	ProductionWorkflow._cycle	if input_failures:	if False:
+tests/unit/tasks/annotation/test_publication_guards.py::test_unverified_input_never_closes_or_publishes[failed-blocked]	ProductionWorkflow._cycle	if input_failures:	if False:
+tests/unit/tasks/annotation/test_publication_guards.py::test_successful_operation_with_wrong_publication_cannot_complete[adoptions]	ProductionWorkflow._cycle	or publication.adoptions != adoptions	or False
+tests/unit/tasks/annotation/test_publication_guards.py::test_each_prepared_clip_requires_one_review[clips1]	reviews._coverage	or len(prepared) != len(reviewed)	or False
+tests/unit/tasks/annotation/test_publication_guards.py::test_stale_adoption_is_rejected_even_for_same_revision	adopted.load_adopted	if RevisionStore(layout).current	if False and RevisionStore(layout).current
+tests/unit/tasks/annotation/test_publication_guards.py::test_benchmark_must_not_register_next_condition_before_previous_completion	BenchmarkRunner._initialize	range(self.index)	range(self.index-1)
+tests/unit/tasks/player_detection/test_resume_checkpoint.py::test_partial_or_changed_checkpoint_cannot_be_frozen[change1-optimizer]	checkpoints.checkpoint_value	"or len(value[""optimizer_states""]) != 1"	or False
+tests/unit/tasks/player_detection/test_resume_checkpoint.py::test_resume_is_pinned_to_old_bytes_even_after_latest_advances	checkpoints.validate_resume	if verify_reference(layout, checkpoint) != expected:	if False:
+tests/unit/synthetic_data_generation/dataset/court/test_cache_recovery.py::test_cache_requires_acknowledgement_owner_and_verified_bytes[foreign-identity]	durability._restore_cache	request_sha256=request_sha)	"request_sha256=receipt[""request_sha256""])"
+tests/unit/synthetic_data_generation/dataset/court/test_cache_recovery.py::test_conflict_in_last_file_preserves_local_bytes_and_prevents_partial_restore	durability.BundleStore.restore	or file_sha256(target) != file_sha256(extracted / name)	or False
+tests/unit/synthetic_data_generation/dataset/court/test_replay_curve.py::test_replay_keeps_orientation_and_two_vertical_cycles	strategies._orbit_curve	spec.vertical_phase_radians	0.0
+tests/unit/submodules/models/gvhmr/test_onnx_attention.py::test_both_masks_add_finite_fp16_bias_only_at_masked_scores	onnx_attention.rewrite_attention_masks	ATTENTION_MASK_FILL	-1024.0
+tests/unit/tasks/slcs/evaluation/test_domain_mapping.py::test_domain_prefix_and_default_are_distinct_and_overlap_is_rejected	run_evaluation._domains	matches[0] if matches else default	default

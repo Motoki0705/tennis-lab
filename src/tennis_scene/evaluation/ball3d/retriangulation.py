@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from hashlib import sha256
-from io import BytesIO
 from pathlib import Path
 from typing import Any
 
@@ -21,7 +19,6 @@ from src.tennis_scene.pipeline.components.ball.ball_reconstruction import (
 )
 from src.tennis_scene.pipeline.storage.codec import unpack_value
 from src.tennis_scene.pipeline.storage.scene_index import read_component_descriptor
-from src.utils.geometry.keypoints import normalize_keypoints
 from src.utils.geometry.triangulation import PinholeCamera
 from src.utils.inference_benchmark_inputs import read_pinned_json
 
@@ -143,23 +140,3 @@ def read_ball_fit_input(root: Path, row: Mapping[str, Any]) -> BallFitInput:
         uv,
         usable,
     )
-
-
-def ball_fit_hashes(
-    result: BallReconstructionResult, image_size: tuple[int, int]
-) -> dict[str, str]:
-    """Hash the same NPY values the release uses for its ball parity check."""
-    trajectory = result.trajectory
-    arrays = {
-        "ball_uv": normalize_keypoints(result.uv_px, *image_size),
-        "ball_vis": result.visibility,
-        "ball_3d": trajectory.positions,
-        "ball_3d_valid": trajectory.valid,
-        "ball_rejection_code": trajectory.reasons,
-    }
-    hashes = {}
-    for key, array in arrays.items():
-        stream = BytesIO()
-        np.save(stream, array, allow_pickle=False)
-        hashes[key] = sha256(stream.getvalue()).hexdigest()
-    return hashes

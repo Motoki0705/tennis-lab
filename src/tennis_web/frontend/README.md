@@ -20,7 +20,7 @@ npm run test:e2e      # 1440px・390pxの画面・3D部品（WebGLなしを含�
 
 `test:e2e` はビルド済みのサーバー（既定 3539）と、Strict Modeを確かめる開発サーバー（`next dev`、既定 3540。`.next/dev` に書くのでビルドは変わらない）を起動する。ほかのチェックアウトとポートが重なるときは `PLAYWRIGHT_PORT`・`PLAYWRIGHT_DEV_PORT` で変える。
 
-CIは [.github/workflows/tennis-web.yml](../../../.github/workflows/tennis-web.yml) で同じ順に実行し、スクリーンショットを成果物として残す。
+ブラウザ試験の結果はローカルの `test-results/` に保存します。[実行方針](../../../tests/README.md#ci-とローカル実行)と[手動の Web workflow](../../../.github/workflows/tennis-web.yml) を参照してください。
 
 Node.js 24、npm（`package-lock.json` をコミットしている）。
 

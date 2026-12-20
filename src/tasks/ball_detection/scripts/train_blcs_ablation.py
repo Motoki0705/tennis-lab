@@ -53,7 +53,7 @@ def main() -> None:
     if args.steps <= 0 or (args.gan and not args.smoke):
         parser.error("Require positive updates; GAN is only supported for smoke runs")
     resolver = experiment_paths(
-        data_root=args.data_root, output_root=PROJECT_ROOT / "outputs"
+        data_root=args.data_root, output_root=(PROJECT_ROOT / "outputs").resolve()
     )
     output = resolver.resolve(PathRole.OUTPUT, args.output)
     paths = PATH_BOUNDARY.validate(

@@ -264,6 +264,7 @@ def _fingerprint(
             "input_policy": policy.to_record(),
             **({"sequence_estimation": "minimum_rejection_path.v2"}
                if policy.mode == ANNOTATED_SEQUENCE and policy.best_estimate else {}),
+            **({"reviewed_estimation": 3} if policy.mode == REVIEWED_SEQUENCE and policy.best_estimate else {}),
             **({"fact_policy_sha256": fact_policy_sha256} if fact_policy_sha256 is not None else {}),
             "definitions": {} if positioning_input else {
                 key: definition.definition_version
@@ -495,6 +496,7 @@ def _contact_result(
         "ball_event_id": contact.id,
         "estimated_inputs": estimate_records((
             *contact.estimates, *contact.role_estimates, *contact.immediate_estimates, *contact.line_estimates,
+            *((contact.reviewed_out,) if contact.reviewed_out is not None else ()),
             *(item for view in contact.views for item in view.number_estimates),
             *(item for fields in contact.geometry_inputs.values() for item in fields),
             *contact.attribution_inputs("player"), *contact.attribution_inputs("pair"), *contact.attribution_inputs("team"),

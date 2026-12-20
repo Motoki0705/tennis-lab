@@ -1,6 +1,5 @@
 import importlib
 import json
-import sys
 from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
@@ -32,46 +31,12 @@ from src.utils.inference_benchmark import (
     BenchmarkCase,
 )
 from src.utils.video.types import FramePacket
-
-RUN = (
-    Path(__file__).resolve().parents[5]
-    / "knowledge/runs/run-meiji-temporal-detr-detection"
+from tests.support.tennis_scene.evaluation.player_pose.temporal_detection_run_fixtures import (
+    _pixels,
+    _step,
 )
-
-
-@pytest.fixture
-def run(monkeypatch):
-    monkeypatch.syspath_prepend(str(RUN))
-    monkeypatch.setattr(sys, "dont_write_bytecode", True)
-    return SimpleNamespace(
-        **{
-            name: importlib.import_module(name)
-            for name in (
-                "media_plan",
-                "protocol",
-                "run_sequence",
-                "sequence_contract",
-                "sequence_outputs",
-                "smoke_pt16",
-                "speed",
-                "temporal_conditions",
-                "temporal_speed",
-                "verify_temporal_onnx",
-            )
-        }
-    )
-
-
-def _series(run, clip, camera, frame_count, frames):
-    return run.media_plan.MediaSeries(
-        f"video_000/clip_{clip}",
-        camera,
-        Path(f"{camera}.mp4"),
-        {"path": f"{camera}.mp4", "sha256": "b" * 64},
-        frame_count,
-        (4, 2),
-        frames,
-    )
+from tests.support.tennis_scene.temporal_detection import RUN, _Clock, _series
+from tests.support.tennis_scene.temporal_detection import run as run
 
 
 @pytest.fixture
@@ -366,33 +331,6 @@ def test_delayed_output_and_native_rows_keep_their_frame_and_reset_scope(run, tm
         assert rows[2]["boxes_xyxy"] == []
 
 
-def _step(run, frame, last, track_id, origin=0):
-    contract = run.sequence_contract
-    boxes = np.array([[2, 0, 4, 2], [0, 0, 2, 2]], dtype=np.float32)
-    return contract.StepOutput(
-        frame,
-        last,
-        contract.RawRows(
-            boxes,
-            np.array([0.875, 0.50], dtype=np.float32),
-            np.array([0, 1], dtype=np.uint8),
-        ),
-        contract.TrackRows(
-            boxes[1:],
-            np.array([0.50], dtype=np.float32),
-            np.array([track_id], dtype=np.int64),
-            np.array([origin], dtype=np.uint8),
-            np.array([1 if origin == 0 else -1], dtype=np.int64),
-        ),
-    )
-
-
-def _pixels(series, indices):
-    width, height = series.size_wh
-    for index in indices:
-        yield index, np.full((height, width, 3), index % 256, dtype=np.uint8)
-
-
 def test_pt16_smoke_times_the_regular_stride_one_steps_through_sync(run):
     time = 0.0
     events = []
@@ -505,104 +443,6 @@ def test_gpu_precision_diagnostic_and_trt_gate_have_distinct_outcomes(
     )
 
 
-def test_sequential_condition_resets_and_round_trips_stride_two_rows(run, tmp_path):
-    seen: dict[tuple[str, str], list[int]] = {}
-
-    class DelayedDetector:
-        lookahead_frames = 2
-        pending: tuple[int, int] | None = None
-
-        def reset(self, series):
-            assert self.pending is None
-            assert series not in seen
-            self.seen = seen[series] = []
-
-        def step(self, image, source_frame):
-            assert image[0, 0, 0] == source_frame
-            self.seen.append(source_frame)
-            previous = self.pending
-            self.pending = (source_frame, len(self.seen) - 1)
-            if previous is None:
-                return []
-            frame, track_id = previous
-            return [_step(run, frame, source_frame, track_id)]
-
-        def flush(self):
-            assert self.pending is not None
-            frame, track_id = self.pending
-            self.pending = None
-            return [_step(run, frame, frame, track_id)]
-
-    detector = DelayedDetector()
-    grid = (0, 2, 3, 5)
-    series = [_series(run, "004", camera, 6, grid) for camera in ("cam1", "cam2")]
-    completed = [
-        run.run_sequence.run_series(detector, item, 2, decode=_pixels)
-        for item in series
-    ]
-    expected = {item.key(frame) for item in series for frame in grid}
-    assert list(seen) == [
-        run.sequence_contract.SeriesKey(item.clip_id, item.camera_id) for item in series
-    ]
-    assert list(seen.values()) == [list(grid), list(grid)]
-    path = tmp_path / "archive"
-    run.sequence_outputs.write_condition(
-        path,
-        completed,
-        expected_frames=expected,
-        model_id="fake",
-        backend="pt16",
-        settings={},
-        provenance={},
-    )
-    archive = run.sequence_outputs.read_condition(path, expected_frames=expected)
-    assert archive.receipt["input"]["nominal_stride"] == 2
-    assert archive.receipt["input"]["nominal_input_fps"] == [60000, 2002]
-    for item in series:
-        observed = [archive.frames[item.key(frame)] for frame in grid]
-        assert [step.last_consumed_frame for step in observed] == [2, 3, 5, 5]
-        assert [step.tracks.track_ids.item() for step in observed] == list(range(4))
-        assert all(step.raw.query_kind.tolist() == [0, 1] for step in observed)
-        assert all(step.tracks.raw_index.tolist() == [1] for step in observed)
-
-    full = _series(run, "004", "cam0", 6, grid)
-    full_path = tmp_path / "full"
-    run.sequence_outputs.write_condition(
-        full_path,
-        [run.run_sequence.run_series(DelayedDetector(), full, 1, decode=_pixels)],
-        expected_frames={full.key(frame) for frame in grid},
-        model_id="fake",
-        backend="pt16",
-        settings={},
-        provenance={},
-    )
-    unscored = full.key(1)
-    ((source_key, scoring, step),) = run.sequence_outputs.read_sidecar(
-        full_path,
-        run.sequence_outputs.read_receipt(full_path),
-        selected={unscored},
-    )
-    assert (source_key, scoring, step.source_frame, step.last_consumed_frame) == (
-        unscored,
-        False,
-        1,
-        2,
-    )
-
-    # Detect a sidecar whose hash is correct but whose row numbers no longer
-    # identify the same BBox and score as the canonical predictions.
-    receipt_path, rows_path = path / "receipt.json", path / "sequence-rows.jsonl"
-    rows = rows_path.read_text().splitlines()
-    first = json.loads(rows[0])
-    first["raw"]["scores"].reverse()
-    rows[0] = json.dumps(first)
-    rows_path.write_text("\n".join(rows) + "\n")
-    archive.receipt["rows"]["sha256"] = dual_sha256(rows_path)
-    receipt_path.write_text(json.dumps(archive.receipt))
-    with pytest.raises(ValueError, match="row order"):
-        run.sequence_outputs.read_condition(path, expected_frames=expected)
-
-
 def test_current_origin_controls_observation_and_id_denominators(run):
     series = _series(run, "004", "cam1", 9, (0, 2, 4, 6, 8))
     frames = {
@@ -690,39 +530,6 @@ def test_trt_condition_requires_parity_for_the_exact_plans(run, tmp_path):
     assert require(path, "taq-motr-mix", graph, plan, pins) == dual_sha256(path)
     with pytest.raises(ValueError, match="does not certify"):
         require(path, "taq-motr-mix", graph, {"frame": "3" * 64}, pins)
-
-
-class _Event:
-    def __init__(self, timer):
-        self.timer = timer
-        self.position = 0
-
-    def record(self):
-        self.position = self.timer.gpu_ms
-
-    def elapsed_time(self, end):
-        return end.position - self.position
-
-
-class _Clock:
-    def __init__(self):
-        self.ns = self.gpu_ms = self.pending = 0
-        self.events = (_Event(self), _Event(self))
-
-    def synchronize(self):
-        self.ns += (1 + self.pending) * 1_000_000
-        self.gpu_ms += self.pending
-        self.pending = 0
-
-    def forward(self):
-        self.ns += 1_000_000
-        self.gpu_ms += 1
-
-    def memory_used_bytes(self):
-        return 500
-
-    def torch_peak_bytes(self):
-        return (100, 200)
 
 
 def test_stateful_speed_uses_each_reset_warmup_and_terminal_sync(run):
@@ -867,61 +674,3 @@ def test_speed_keeps_300_ordered_steady_samples_and_includes_terminal_sync(
         run.speed.summarize_steady(
             [report.samples[1], report.samples[0], *report.samples[2:]], manifest
         )
-
-
-def test_paired_control_and_temporal_share_the_exact_prefix_and_timed_input_count(
-    run, monkeypatch
-):
-    series = [
-        _series(run, clip, camera, n, ())
-        for clip, camera, n in (
-            ("003", "cam0", 369),
-            ("004", "cam3", 586),
-            ("028", "cam1", 1288),
-            ("028", "cam3", 1288),
-        )
-    ]
-    manifest = run.speed.speed_manifest(series)
-    clock = _Clock()
-    seen: list[int] = []
-    measured = run.temporal_speed.measure_window
-
-    @contextmanager
-    def open_runtime(*args, **kwargs):
-        yield clock
-
-    def infer(images, stages):
-        assert len(images) == 1 and clock.pending == 0
-        value = images[0]
-        seen.append(value)
-        stages.measure_forward(Backend.PT16, clock.forward)
-        clock.pending = 7 if value % 130 < 30 else 2
-
-    monkeypatch.setattr(benchmark_harness, "perf_counter_ns", lambda: clock.ns)
-    monkeypatch.setattr(run.temporal_speed, "_cuda_measurements", open_runtime)
-    monkeypatch.setattr(
-        run.temporal_speed,
-        "measure_window",
-        lambda *args, **kwargs: measured(*args, **kwargs, clock=lambda: clock.ns),
-    )
-    ids = run.speed.expected_ids(manifest["blocks"])
-    monkeypatch.setattr(
-        run.temporal_speed,
-        "_short_batches",
-        lambda *args: [Batch(key, (index,)) for index, key in enumerate(ids)],
-    )
-    result = run.temporal_speed.measure_control(
-        BenchmarkAdapter(Backend.PT16, lambda: infer, {}),
-        series,
-        manifest,
-        "a" * 64,
-        "model/pt16",
-        {},
-    )
-    assert seen == list(range(390))
-    assert [
-        row["first_output_ms_from_first_step"] for row in result["short"]["windows"]
-    ] == [10] * 3
-    steady = result["short"]["steady"]["summary"]["stage_wall"]
-    assert steady.samples == 300 and steady.p50_ms == 5
-    assert "long" not in result

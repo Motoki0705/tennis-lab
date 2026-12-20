@@ -132,11 +132,9 @@ repoをimportできない外部runtime（Blender同梱Pythonのshot、隔離work
 - **`bbox.py`**: bbox の最大辺比率 `bbox_max_side_ratio()`。bbox の縦横スケール比較が必要なときに見る。
 - **`image_size.py`**: `resize_short_side_aligned()`。short side 指定 + 8 の倍数 align の画像サイズ計算。
 - **`triangulation.py`**: CPUのconfidence重み付きDLTと画素再投影誤差最小化。対応済み2D観測と同じ座標系のカメラ行列から3D点・valid maskを返す。
-- **`pair_triangulation.py`**: 校正済み2視点の対応候補を一括でDLTにかけ、視線角や深度の条件を満たす3D仮説を返す。
 - **`body_angles.py`**: NumPy の3D点列から、鉛直からの傾き `inclination_from_vertical_deg()` と関節の屈曲角 `joint_flexion_deg()` を返す。区間が指定長未満・非有限なら NaN。
 - **`reprojection_support.py`**: `supporting_views()`。3D点を各カメラへ投影し、confidence・画像内・カメラ前方・再投影残差の条件を満たす視点を `(V, ...)` の bool で返す。
 - **`temporal_smoothing.py`**: FPSと画像対角長に合わせた局所運動consensus、confidence重み付きの頑健な2次LOESS。実観測・除外・短い内側補間・平滑化のmaskを分離し、長い欠損と両端を埋めない。幾何には`accepted`の実観測だけを使う。
-- **[`probabilistic_triangulation/`](geometry/probabilistic_triangulation/README.md)**: source画素のGMMとamodal存在確率から、camera集合の周辺化とLaplace近似で3D混合分布を返すCPU API。空間prior・列挙予算を必須とする。
 
 #### Skeleton geometry contract
 
@@ -231,81 +229,18 @@ metadata欠落、不明なidentity、scale/単位不一致はload/resume/evaluat
 ### `models/`
 - **`state.py`**: dense CPU state_dictの名前・dtype・shape・tensor値からSHA-256を計算する。pickleやstorage IDに依存せず、全重み初期化の一致を検証する。
 - **`__init__.py`**: `__all__`に列挙した高頻度model primitiveのcanonical public API。列挙外の専門APIは責務別sub-packageが公開元となる。
-- **`components/`**: Transformer の基本部品。attention、RoPE、FFN、norm、`TransformerBlock`、`CrossAttnBlock` に加え、fixed-query multi-view modelで共有する`FixedQueryTrackStage`がここにある。このstageはobject streamをviewごとに1 tokenへ圧縮し、`Q+V` spatial attention、query-temporal attention、stage末尾の共有FFNを実行してから、mHC updateをlayer末尾で一度だけwritebackする。3つのattention blockはFFNを持たず、spatial後の追加query FFNも持たない。attention forwardはboundaryで検証済みのsame-device `(B,Q,K)` maskと、`RotaryFrequencyComputer`がconstructor時に固定した`(...,T,1,D/2)` complex RoPEだけを受け取り、rank/dtype/device補完や実装選択を行わない。
+- **`components/`**: Transformer の基本部品。attention、RoPE、FFN、norm、`TransformerBlock`、`CrossAttnBlock`。attention forwardはboundaryで検証済みのsame-device `(B,Q,K)` maskと、`RotaryFrequencyComputer`がconstructor時に固定した`(...,T,1,D/2)` complex RoPEだけを受け取り、rank/dtype/device補完や実装選択を行わない。
 - **`components/ops/`**: compressed time-local attention の CUDA / reference 実装、autograd bridge、extension loader/build。backendはCSWAの構築時に固定する。
-- **`embeddings/`**: court / player / ball の埋め込みとgroup token系の構成要素。`CourtBallGroupEmbedding` / `CourtPlayerGroupEmbedding`はcourtとobject観測を1 element = 1 tokenへ写像し、呼び出し側が与えたleading-axis順を変えずにtoken軸へ保持する。入力はadapterで検証済みの構造化shape（court/playerは末尾`(K,2)`、ballは末尾`2`、visibilityはleading shape）に統一し、flattened旧variantやrank補完は受け付けない。
+- **`embeddings/`**: court / object 観測のgroup token埋め込みと、その構成要素（不可視token、座標projection）。`CourtBallGroupEmbedding` / `CourtPlayerGroupEmbedding`はcourtとobject観測を1 element = 1 tokenへ写像し、呼び出し側が与えたleading-axis順を変えずにtoken軸へ保持する。入力はadapterで検証済みの構造化shape（court/playerは末尾`(K,2)`、ballは末尾`2`、visibilityはleading shape）に統一し、flattened旧variantやrank補完は受け付けない。
 - **`loading/`**: DINOv3 backbone 読み込み、LoRA 適用、trainability 切り替え。dynamic `forward_features` responseはmodel forward内で検査せず、外部model-I/O boundaryの`require_dinov3_patch_tokens()`が型・key・shapeを検証する。
 - **`multiview_padding.py`**: `padding_mask[B,V,T]`（`True=padding`、viewごとに異なる非矩形padding可）からfixed-Q model用のcontext/frame/state validityとdense attention keep-mask（`True=keep`）を一意に構築する。delayed mHC writeback用の`build_compressed_spatial_attention_keep_mask()`も同じpadding-only validityとtoken-0 repairで`Q+V` maskを構築する。
 - **`architectures/`**: 現状は `TransformerSequenceDiscriminator` を配置。公開forwardは`sequence[B,T,F]`と`padding_mask[B,T]`（`True=padding`）だけを受け、invalid-token置換、CLS validity、dense attention keep-maskを内部で構築する。
 - **`blocks.py`**: `DepthwiseSeparableConv2d` と `Conv2dWiseWiseBlock`。CNN 系の共通ブロック。
 - **`heads.py`**: `MLPHead`。
 - **`lora.py`**: 汎用 LoRA 実装と trainable parameter 制御。
-- **`kimi_delta_attention.py`**: Kimi Linear の中核である Kimi Delta Attention (KDA) の pure PyTorch CPU reference。通常の softmax attention とは別の、stateful な linear attention recurrence。
 - **`transformer_utils.py`**: self-attention mask 構築、RoPE base 解決、RoPE 次元検証。
 - **`attention_extraction.py`**: attention module 検索と map 抽出の補助。
 - **`axial_multiview_mixin.py`**: multi-view 系モデル向けの mixin。
-
-#### Kimi Delta Attention の利用例
-
-公開 API は `from src.utils.models import kimi_delta_attention`。shape は
-`query,key,log_decay=[B,T,H,K]`、`value=[B,T,H,V]`、`beta=[B,T,H]`、
-state は `[B,H,K,V]`。`valid_mask=[B,T]` は boolean かつ `True=有効` で、
-無効 token は state を変更せず zero を出力する。recurrence と返却 state は
-float32、sequence output だけが `value.dtype` に戻る。
-
-```python
-import torch
-
-from src.utils.models import kimi_delta_attention
-
-B, T, H, K, V = 2, 8, 4, 16, 32
-query = torch.randn(B, T, H, K)
-key = torch.randn_like(query)
-value = torch.randn(B, T, H, V)
-log_decay = torch.full_like(query, -0.1)
-beta = torch.full((B, T, H), 0.5)
-valid_mask = torch.ones(B, T, dtype=torch.bool)
-
-output, final_state = kimi_delta_attention(
-    query,
-    key,
-    value,
-    log_decay,
-    beta,
-    valid_mask=valid_mask,
-)
-
-# returned state を次 chunk に渡す呼び出しは、上の full sequence 実行と同値
-split = 4
-first_output, first_state = kimi_delta_attention(
-    query[:, :split],
-    key[:, :split],
-    value[:, :split],
-    log_decay[:, :split],
-    beta[:, :split],
-    valid_mask=valid_mask[:, :split],
-)
-second_output, split_final_state = kimi_delta_attention(
-    query[:, split:],
-    key[:, split:],
-    value[:, split:],
-    log_decay[:, split:],
-    beta[:, split:],
-    valid_mask=valid_mask[:, split:],
-    initial_state=first_state,
-)
-torch.testing.assert_close(
-    torch.cat((first_output, second_output), dim=1),
-    output,
-)
-torch.testing.assert_close(split_final_state, final_state)
-```
-
-current token の state update 後にその token の output を読む inclusive causal
-semantics で、future token は参照しない。`log_decay` と `beta` は活性化済みの値を
-直接渡し、この関数内で query scaling、sigmoid、softmax、SDPA、別 algorithm への
-fallback は行わない。式と dtype/device/state の完全な契約は
-`kimi_delta_attention()` の docstring を正本とする。
 
 ## Published detector weights
 
