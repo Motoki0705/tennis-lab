@@ -2,7 +2,6 @@
 
 from dataclasses import dataclass
 from enum import IntEnum
-from typing import Protocol
 
 import numpy as np
 from numpy.typing import NDArray
@@ -96,10 +95,6 @@ class TrackAssignments:
                 or len(np.unique(self.detection_rows)) != len(self.detection_rows) \
                 or len(np.unique(self.track_ids)) != len(self.track_ids):
             raise ValueError("A detection and a track may each occur only once per frame")
-
-
-class TrackingMethod(Protocol):
-    def update(self, features: DetectionFeatures) -> TrackAssignments: ...
 
 
 class TrackCapacityExceeded(RuntimeError):

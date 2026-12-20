@@ -204,6 +204,36 @@ PERSON_TRACKING_REMOVED_MODULES = (
     "src.tasks.person_tracking.botsort_pose",
 )
 
+CLEANUP_4875_TRACKING_REMOVED_MODULES = (
+    # #4875: the #964 tracker/selection/detector-source comparison retired without replacement.
+    "src.tasks.person_tracking.appearance_cache",
+    "src.tasks.person_tracking.court_candidates",
+    "src.tasks.person_tracking.court_consistency",
+    "src.tasks.person_tracking.deep_ocsort_pose",
+    "src.tasks.person_tracking.deep_ocsort_vendor",
+    "src.tasks.person_tracking.deep_ocsort_vendor.affinity",
+    "src.tasks.person_tracking.deep_ocsort_vendor.kalmanfilter",
+    "src.tasks.person_tracking.deep_ocsort_vendor.track",
+    "src.tasks.person_tracking.evaluation",
+    "src.tasks.person_tracking.methods",
+    "src.tasks.person_tracking.part_archive",
+    "src.tasks.person_tracking.selection_burden",
+    "src.tasks.person_tracking.selection_diagnosis",
+    "src.tasks.person_tracking.selection_metrics",
+    "src.tasks.person_tracking.selection_report",
+    "src.tasks.player_association.calibration",
+    "src.tasks.player_association.calibration.fitting",
+    "src.tasks.player_association.calibration.samples",
+    "src.tasks.player_association.calibration.validation",
+    "src.tasks.player_detection.evaluation.disagreements",
+    "src.tasks.player_detection.evaluation.far_archive",
+    "src.tasks.player_detection.evaluation.far_player",
+    "src.tasks.player_detection.evaluation.far_report",
+    "src.tasks.player_detection.evaluation.fullframe_sources",
+    "src.tasks.player_detection.evaluation.partial_labels",
+    "src.tasks.player_detection.evaluation.person_sources",
+)
+
 PROHIBITED_SYMBOLS = frozenset(
     {
         "CLIP_MANIFEST_NAME",
@@ -2001,6 +2031,7 @@ def test_removed_modules_have_no_forwarding_path_or_owned_reference(
         *TENNIS_SCENE_REMOVED_MODULES,
         *SINGLE_OBJECT_REMOVED_MODULES,
         *PERSON_TRACKING_REMOVED_MODULES,
+        *CLEANUP_4875_TRACKING_REMOVED_MODULES,
     )
     unexpected = {
         module

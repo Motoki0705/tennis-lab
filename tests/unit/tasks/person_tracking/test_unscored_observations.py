@@ -6,7 +6,6 @@ import numpy as np
 import pytest
 
 from src.tasks.person_tracking.contracts import ScoreOrigin
-from src.tasks.person_tracking.methods import build_tracker
 from src.tasks.person_tracking.sequence import DatasetTrackingConfig
 from src.tasks.person_tracking.strongsort import (
     MotionState,
@@ -44,20 +43,6 @@ def test_missing_score_mask_rejects_wrong_axis_dtype_and_unknown_code(
 def test_corrected_observation_cannot_keep_a_model_score() -> None:
     with pytest.raises(ValueError, match="copied or invented confidence"):
         replace(mixed(), scores=np.array([0.9, 0.95], np.float32))
-
-
-@pytest.mark.parametrize("method", ["deep_ocsort_pose"])
-def test_score_threshold_methods_reject_missing_scores_before_mutating_state(
-    method: str,
-) -> None:
-    tracker = build_tracker(method, fps=30.0)
-    with pytest.raises(ValueError, match="requires a score"):
-        tracker.update(mixed())
-    # The same frame can still be processed after an explicit, scored replacement.
-    result = tracker.update(
-        replace(mixed(), scores=np.array([0.9, 0.9], np.float32), score_origin=None)
-    )
-    assert result.detection_rows.tolist() == [2, 7]
 
 
 def test_unscored_box_tracks_with_explicit_fixed_noise_and_keeps_real_rows() -> None:
