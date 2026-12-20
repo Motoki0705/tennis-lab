@@ -117,7 +117,7 @@ def tthq_config(size: Size = SIZE) -> dict[str, Any]:
     return {
         "dataset": "tthq",
         "root": "racket/tthq",
-        "videos": {"01": {"youtube_id": "abcdefghijk", "fps": 10, "height": size[1], "cut_start_s": 1}},
+        "videos": {"01": {"youtube_id": "abcdefghijk", "fps": 10, "width": size[0], "height": size[1], "cut_start_s": 1}},
         "excluded": {"204": "table keypoints only"},
         "unread": {"video_list.txt": "download list"},
         "split": {"train": ["01"], "val": [], "test": []},
@@ -203,6 +203,7 @@ def latte_config(size: Size = SIZE) -> dict[str, Any]:
         "dataset": "latte_mv",
         "root": "racket/latte_mv",
         "split": {"val_ratio": 0.0, "test_ratio": 0.0, "seed": 0},
+        "size": list(size),
         "unread": {},
         **COMMON,
     }

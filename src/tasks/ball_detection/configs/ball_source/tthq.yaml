@@ -3,24 +3,24 @@ dataset: tthq
 root: racket_sports_external/tthq
 origin: UpliftingTableTennis annotations (uni-augsburg mediastore) and the YouTube videos they list
 videos:
-  "01": {youtube_id: "e6jIpGHI1Eo", fps: 50, height: 1080, cut_start_s: 0}
-  "02": {youtube_id: "z0YsVE6fNjA", fps: 50, height: 1080, cut_start_s: 0}
-  "03": {youtube_id: "p8jOT2-k_Co", fps: 30, height: 1080, cut_start_s: 0}
-  "04": {youtube_id: "lN8uwGVbB1k", fps: 50, height: 1080, cut_start_s: 0}
-  "05": {youtube_id: "zi8GB78upXw", fps: 60, height: 1080, cut_start_s: 270}
-  "06": {youtube_id: "ZgrXQFdiyao", fps: 60, height: 1080, cut_start_s: 90}
-  "07": {youtube_id: "Gm19EMHqoKo", fps: 30, height: 1080, cut_start_s: 30}
-  "08": {youtube_id: "Zf0Mi_Qznn8", fps: 50, height: 1080, cut_start_s: 15}
-  "09": {youtube_id: "F5H-Eq_Kcxw", fps: 25, height: 1080, cut_start_s: 120}
-  "10": {youtube_id: "heviBtSlwbE", fps: 50, height: 1080, cut_start_s: 0}
-  "11": {youtube_id: "G1E8JEFSjFI", fps: 50, height: 1080, cut_start_s: 55}
-  "101": {youtube_id: "hBvyU6guwm8", fps: 60, height: 1080, cut_start_s: 55}
-  "102": {youtube_id: "i7Bc782hS5c", fps: 30, height: 1080, cut_start_s: 0}
-  "103": {youtube_id: "sVyLxXyhC18", fps: 60, height: 1080, cut_start_s: 0}
-  "201": {youtube_id: "dokC3iGTmSw", fps: 25, height: 720, cut_start_s: 0}
+  "01": {youtube_id: "e6jIpGHI1Eo", fps: 50, width: 1920, height: 1080, cut_start_s: 0}
+  "02": {youtube_id: "z0YsVE6fNjA", fps: 50, width: 1920, height: 1080, cut_start_s: 0}
+  "03": {youtube_id: "p8jOT2-k_Co", fps: 30, width: 1920, height: 1080, cut_start_s: 0}
+  "04": {youtube_id: "lN8uwGVbB1k", fps: 50, width: 1920, height: 1080, cut_start_s: 0}
+  "05": {youtube_id: "zi8GB78upXw", fps: 60, width: 1920, height: 1080, cut_start_s: 270}
+  "06": {youtube_id: "ZgrXQFdiyao", fps: 60, width: 1920, height: 1080, cut_start_s: 90}
+  "07": {youtube_id: "Gm19EMHqoKo", fps: 30, width: 1920, height: 1080, cut_start_s: 30}
+  "08": {youtube_id: "Zf0Mi_Qznn8", fps: 50, width: 1920, height: 1080, cut_start_s: 15}
+  "09": {youtube_id: "F5H-Eq_Kcxw", fps: 25, width: 1920, height: 1080, cut_start_s: 120}
+  "10": {youtube_id: "heviBtSlwbE", fps: 50, width: 1920, height: 1080, cut_start_s: 0}
+  "11": {youtube_id: "G1E8JEFSjFI", fps: 50, width: 1920, height: 1080, cut_start_s: 55}
+  "101": {youtube_id: "hBvyU6guwm8", fps: 60, width: 1920, height: 1080, cut_start_s: 55}
+  "102": {youtube_id: "i7Bc782hS5c", fps: 30, width: 1920, height: 1080, cut_start_s: 0}
+  "103": {youtube_id: "sVyLxXyhC18", fps: 60, width: 1920, height: 1080, cut_start_s: 0}
+  "201": {youtube_id: "dokC3iGTmSw", fps: 25, width: 1280, height: 720, cut_start_s: 0}
   # Each frame is shown twice: 30 fps content in a 60 fps stream; labels follow the stream.
-  "202": {youtube_id: "4Ks4fJTFTXU", fps: 60, height: 1080, cut_start_s: 0}
-  "203": {youtube_id: "msn0zfdEk58", fps: 50, height: 1080, cut_start_s: 0}
+  "202": {youtube_id: "4Ks4fJTFTXU", fps: 60, width: 1920, height: 1080, cut_start_s: 0}
+  "203": {youtube_id: "msn0zfdEk58", fps: 50, width: 1920, height: 1080, cut_start_s: 0}
 excluded:
   "204": only table keypoints are annotated (every ball flag is 0)
   "205": only table keypoints are annotated (every ball flag is 0)

@@ -7,6 +7,7 @@ split: {val_ratio: 0.1, test_ratio: 0.1, seed: 42}
 # release_data/ is the whole extracted archive.
 unread: {}
 segments: {context: 16, merge_gap: 48}
-# Rally videos are 640x360 and stored at that size.
+# Rally videos are 640x360, the frame size of the ball CSV, and stored at that size.
+size: [640, 360]
 max_height: 720
 workers: 8

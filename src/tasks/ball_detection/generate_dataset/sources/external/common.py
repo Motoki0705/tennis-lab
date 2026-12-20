@@ -39,6 +39,7 @@ import re
 from collections.abc import Collection, Iterator, Mapping, Sequence, Set
 from concurrent.futures import Future, ProcessPoolExecutor, ThreadPoolExecutor
 from dataclasses import dataclass
+from decimal import Decimal
 from fractions import Fraction
 from multiprocessing import get_context
 from pathlib import Path
@@ -130,10 +131,16 @@ def decimal(text: str, where: str) -> int:
 
 
 def decimal_fraction(text: str, where: str) -> float:
-    """A non-negative number written ``<digits>.<digits>`` (TTHQ coordinates, YOLO boxes)."""
+    """A non-negative number written ``<digits>.<digits>`` (TTHQ coordinates, YOLO boxes),
+    taken only when its float keeps the written value (the float's shortest spelling
+    is the same number): ``1.0000000000000001`` would become 1.0 and a tiny non-zero
+    value 0.0, so the bounds and the zero test then hold for the release's value."""
     if not _FRACTION.fullmatch(text):
         raise ValueError(f"{where}: expected a number like 12.0, got {text!r}")
-    return float(text)
+    value = float(text)
+    if Decimal(repr(value)) != Decimal(text):
+        raise ValueError(f"{where}: {text} has no float of the same decimal value (nearest {value!r})")
+    return value
 
 
 def json_integer(value: object, where: str, *, minimum: int | None = None) -> int:

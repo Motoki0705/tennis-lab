@@ -541,12 +541,21 @@ def _break_tthq(root: Path, fault: str) -> dict[str, object]:
         old_row, new_row = tthq_row(4, 0.0, 0.0, 0.0), tthq_row(4, 21.0, 15.0, 0.0)
         assert keypoints.read_text().count(old_row) == 1
         keypoints.write_bytes(keypoints.read_bytes().replace(old_row.encode(), new_row.encode()))
+    if fault == "tiny centre without a ball":
+        # R9-B2: a non-zero centre that a float would round to 0.0 on a row without a ball.
+        keypoints = root / "annotations/01_cut_keypoints.csv"
+        tiny = ";".join(["4", "0." + "0" * 323 + "1", "0.0", "0.0"] + ["0.0"] * 45)
+        old_row = tthq_row(4, 0.0, 0.0, 0.0)
+        keypoints.write_bytes(keypoints.read_bytes().replace(old_row.encode(), tiny.encode()))
     if fault == "unread used csv":
         return _unread("tthq", "annotations/01_cut_keypoints.csv")
     if fault == "unknown event":
         (root / "annotations/01_cut_events.csv").write_bytes(crlf("#1", "frame;event", "3;Smash").encode())
     if fault == "wrong rate":
-        return {"videos": {"01": {"youtube_id": "abcdefghijk", "fps": 25, "height": 48, "cut_start_s": 1}}}
+        return {"videos": {"01": {"youtube_id": "abcdefghijk", "fps": 25, "width": 64, "height": 48, "cut_start_s": 1}}}
+    if fault == "cropped video":
+        # R9-B1: the positions were annotated in a wider frame than the video holds.
+        return {"videos": {"01": {"youtube_id": "abcdefghijk", "fps": 10, "width": 72, "height": 48, "cut_start_s": 1}}}
     if fault == "repeated event":
         # The declared count matches the rows; only the repetition is wrong.
         (root / "annotations/01_cut_events.csv").write_bytes(crlf("#2", "frame;event", "3;Hit", "3;Hit").encode())
@@ -620,6 +629,12 @@ def _break_latte(root: Path, fault: str) -> dict[str, object]:
         shutil.copyfile(rally / "match1_3_ball.csv", rally / "match1_3_b_ball.csv")
     if fault == "unconfigured root entry":
         (root / "release_data_v2").mkdir()
+    if fault == "empty match":
+        # R9-B3: a match left empty by an incomplete extraction.
+        (root / "release_data/match3").mkdir()
+    if fault == "resized video":
+        # R9-B1: the ball CSV positions were found in a 32x24 frame.
+        return {"size": [32, 24]}
     return {}
 
 
@@ -664,6 +679,10 @@ FAULTS = [
     ("latte_mv", "unconfigured ball csv", _break_latte, r"unexpected \['match1_3_b_ball.csv'\]"),
     ("latte_mv", "unconfigured root entry", _break_latte, r"unconfigured \['release_data_v2'\]"),
     ("latte_mv", "unread ball csv", _break_latte, r"read anyway \['release_data/match1/match1_3/match1_3_ball.csv'\]"),
+    ("latte_mv", "empty match", _break_latte, r"LATTE-MV match match3 has no rally"),
+    ("latte_mv", "resized video", _break_latte, r"not of the annotated size \(32, 24\): \['match1_3.mp4', 'match2_5.mp4', 'match2_6.mp4'\] \(3\)"),
+    ("tthq", "tiny centre without a ball", _break_tthq, r"frame 4: 0\.0{323}1 has no float of the same decimal value"),
+    ("tthq", "cropped video", _break_tthq, r"decoded 64x48 at 10 fps, the authors annotated 72x48 at 10 fps"),
 ]
 
 
@@ -704,6 +723,15 @@ def test_release_text_is_read_as_written(tmp_path: Path) -> None:
     assert decimal_fraction("12.0", "x") == 12.0 and decimal_fraction("0.015625", "x") == 0.015625
     for text in ("12", "1e3", "nan", "+1.0", "01.0", "1.", ".5", " 1.0", "1_0.0"):
         with pytest.raises(ValueError, match="expected a number"):
+            decimal_fraction(text, "x")
+    # R9-B2: the float must keep the written value, so the bounds and the zero test hold.
+    assert decimal_fraction("0.500000", "x") == 0.5 and decimal_fraction("1232.0", "x") == 1232.0
+    for text, nearest in (
+        ("1.0000000000000001", "1.0"),
+        ("0." + "0" * 323 + "1", "0.0"),
+        ("0.12345678901234567", "0.12345678901234566"),
+    ):
+        with pytest.raises(ValueError, match=rf"x: {text} has no float of the same decimal value \(nearest {nearest}\)"):
             decimal_fraction(text, "x")
 
 
@@ -845,6 +873,8 @@ def test_ball_yolo_label_files_are_read_as_written(tmp_path: Path) -> None:
         ("0 0.5 0.5 0.1 1e-3", "expected a number"),
         ("0 1.5 0.5 0.1 0.1", "leaves the normalized frame"),
         ("0 0.5 0.5 0.0 0.1", "leaves the normalized frame"),
+        # R9-B2: just above the frame width, which a float would round to 1.0.
+        ("0 0.5 0.5 1.0000000000000001 0.1", "has no float of the same decimal value"),
     ):
         with pytest.raises(ValueError, match=reason):
             read_boxes((line + "\n").encode(), path)

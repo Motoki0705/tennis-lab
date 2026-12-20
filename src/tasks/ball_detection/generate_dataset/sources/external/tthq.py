@@ -68,6 +68,8 @@ _FLAGS = {"0.0": 0, "1.0": 1, "2.0": 2}
 class TthqVideo(Document):
     youtube_id: str
     fps: PositiveInt
+    # The frame size the authors annotated in; the decoded video must have it.
+    width: PositiveInt
     height: PositiveInt
     cut_start_s: int
 
@@ -104,10 +106,10 @@ def _video(
     event_path = root / "annotations" / f"{name}_cut_events.csv"
     keypoint_data, event_data = read_release(keypoint_path), read_release(event_path)
     # The authors state integer nominal rates; YouTube may serve e.g. 30000/1001.
-    if round(timeline.rate) != video.fps or timeline.height != video.height:
+    if round(timeline.rate) != video.fps or (timeline.width, timeline.height) != (video.width, video.height):
         raise ValueError(
             f"{path}: decoded {timeline.width}x{timeline.height} at {timeline.rate} fps, "
-            f"the authors annotated height {video.height} at {video.fps} fps"
+            f"the authors annotated {video.width}x{video.height} at {video.fps} fps"
         )
     cut_frames, rows = _table(keypoint_data, keypoint_path, KEYPOINT_COLUMNS)
     event_count, events = _table(event_data, event_path, ("frame", "event"))
