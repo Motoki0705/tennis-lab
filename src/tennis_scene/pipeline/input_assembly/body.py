@@ -10,7 +10,6 @@ from src.tennis_scene.pipeline.components.body.body_placement import BodyPlaceme
 from src.tennis_scene.pipeline.components.body.body_view_selection import (
     BodyViewSelectionInput,
 )
-from src.tennis_scene.pipeline.components.body.fasthmr import FastHMRInput
 from src.tennis_scene.pipeline.components.body.gvhmr import GVHMRInput
 from src.tennis_scene.pipeline.components.body.hmr2_features import HMR2FeaturesInput
 from src.tennis_scene.pipeline.components.court.court_calibration import (
@@ -50,14 +49,6 @@ class GVHMRInputAssembler:
 
     def assemble(self, context: AssemblyContext, artifacts: Mapping[str, Any]) -> GVHMRInput:
         return GVHMRInput(context.source, artifacts["selection"], artifacts["features"])
-
-
-@dataclass(frozen=True)
-class FastHMRInputAssembler:
-    version: int = 1
-
-    def assemble(self, context: AssemblyContext, artifacts: Mapping[str, Any]) -> FastHMRInput:
-        return FastHMRInput(context.source, artifacts["selection"])
 
 
 @dataclass(frozen=True)

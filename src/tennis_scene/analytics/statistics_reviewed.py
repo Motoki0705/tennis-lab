@@ -27,6 +27,7 @@ class ReviewedPlay:
     frames: dict[int, int]
     has_recorded_end: bool
     inactive_serves: tuple[tuple[int, EstimatedInput], ...]
+    doubles: bool
 
     @property
     def serve_ace(self) -> bool:
@@ -69,7 +70,19 @@ class ReviewedPlay:
     def allows_number(self, shot: ShotFacts, number: int, previous: ShotFacts | None) -> bool:
         if number == 1 and shot.event["time_s"] <= 0.5:
             return False
-        if number == 2 and (previous is None or previous.immediate != "fault"):
+        if number == 2 and (
+            previous is None or previous.immediate != "fault" or previous.context_hold is not None
+            or previous.event["point_id"] != self.gt.label["point_id"]
+            or shot.event["point_id"] != self.gt.label["point_id"]
+            or previous.attribution.player is None or previous.attribution.player != shot.attribution.player
+            or (previous.attempt is not None and previous.attempt["serve_number"] == 2)
+            # An unknown review cannot supply a fault. A fault already
+            # established by the sequence survives an unknown review.
+            or any(
+                row["serve_number"] == 2 or row["result"] not in ("fault", "unknown")
+                for row in self.gt.attempts if row["ball_event_id"] == previous.id
+            )
+        ):
             return False
         return all(
             row["serve_number"] in (None, number)

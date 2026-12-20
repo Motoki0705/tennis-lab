@@ -257,11 +257,12 @@ class ProductionCourtLineDetector:
         """Return a stable identity independent of downstream alignment settings."""
         self.preflight()
         assert self._predictor is not None
-        return court_line_inference_identity(
+        identity: Mapping[str, object] = court_line_inference_identity(
             self._settings,
             seed=self._seed,
             checkpoint_identity=self._predictor.checkpoint_identity,
         )
+        return identity
 
 
 @dataclass(frozen=True, slots=True)
@@ -4676,15 +4677,6 @@ def _plain_value(value: object) -> Any:
     if isinstance(value, Sequence) and not isinstance(value, (str, bytes)):
         return [_plain_value(item) for item in value]
     return value
-
-
-def _required_mapping(value: Mapping[str, Any], key: str) -> dict[str, Any]:
-    if key not in value:
-        raise ValueError(f"Court-line checkpoint has no {key} mapping.")
-    nested = value[key]
-    if not isinstance(nested, dict):
-        raise ValueError(f"Court-line checkpoint has no {key} mapping.")
-    return nested
 
 
 __all__ = [

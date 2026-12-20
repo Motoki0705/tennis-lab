@@ -111,7 +111,6 @@ GVHMRを使うパイプラインは、`player_reconstruction.placement`に次の
   `gvhmr_flip_refit_max_deg: 45` を超えた分に `gvhmr_flip_refit_sigma_deg: 10` の罰則をかけ、
   区間の全frameがゲートを通った場合に反映します。
 
-`recipe=fasthmr` は共通のCOCO17配置設定を使い、GVHMRの8項目を明示すると設定検査で停止します。
 保存済みバッチの再構成では、バッチに記録された設定を読み込みます。
 
 ## SMPLとrendererの境界

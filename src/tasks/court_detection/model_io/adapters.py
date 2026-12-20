@@ -17,7 +17,6 @@ from src.tasks.base.model_io import ModelCall
 from src.tasks.court_detection.configuration import (
     CourtLossConfig,
 )
-from src.tasks.court_detection.data.augmentation import IMAGENET_MEAN, IMAGENET_STD
 from src.tasks.court_detection.data.contracts import CourtTargetKind
 from src.tasks.court_detection.geometry.pose import (
     canonical_semantic_court_points_batched,
@@ -61,6 +60,7 @@ from src.tasks.court_detection.training.losses import (
     keypoint_pose_consistency_loss,
     pose_losses,
 )
+from src.utils.data.augmentation import IMAGENET_MEAN, IMAGENET_STD
 from src.utils.data.heatmaps import (
     heatmaps_to_peaks,
     heatmaps_to_soft_argmax,

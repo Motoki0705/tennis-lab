@@ -355,6 +355,21 @@ test("shared cells show each rule once, with each source and no double counting"
   assert.throws(() => renderToStaticMarkup(<EstimateDetails evidence={{ ...inputs, estimatedInputCount: 5 }} />), /Inconsistent/);
 });
 
+test("a reviewed out subtype retains the conflict on the result and in the estimate details", () => {
+  const rule = "prefer_reviewed_out_subtype";
+  const details = renderToStaticMarkup(<EstimateDetails evidence={{
+    estimatedInputCount: 1,
+    estimatedInputBreakdown: [{ rule, table: "point_outcome_gt_labels", reason: "geometry_conflicts_with_shot_outcome", count: 1 }],
+  }} />);
+  assert.match(details, /人が確認した種類.*矛盾.*ポイントの終了ラベル.*着地判定と打球結果/);
+  const row = renderToStaticMarkup(<OutcomeResult shot={{
+    outcome: { result: "out_long", kind: "reference", source: rule, holdReason: null },
+    practicalOutcome: { result: "out_long", sources: [] },
+  }} />);
+  assert.match(row, /人が確認した種類.*バックアウト.*矛盾/);
+  assert.doesNotMatch(row, /結果不明|prefer_reviewed/);
+});
+
 test("conflicts remain separate from ordinary holds, including combined unavailable reasons", () => {
   const html = renderToStaticMarkup(<HoldReasons
     counts={{ human_review_conflict: 2, winner_unknown: 5, near_line: 3, geometry_line_call_uncertain: 3 }}

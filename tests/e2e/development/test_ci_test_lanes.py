@@ -30,30 +30,7 @@ def _workflow(name: str = "ci.yml") -> dict[str, Any]:
     return cast(dict[str, Any], workflow)
 
 
-def _matches_actions_path(path: str, pattern: str) -> bool:
-    # The documented Actions operators used by these paths-ignore lists.
-    atoms = {"**/": "(?:.*/)?", "**": ".*", "*": "[^/]*", "[a-z0-9]+": "[a-z0-9]+"}
-    parts = re.split(r"(\*\*/|\*\*|\*|\[a-z0-9\]\+)", pattern)
-    return (
-        re.fullmatch("".join(atoms.get(part, re.escape(part)) for part in parts), path)
-        is not None
-    )
-
-
-@pytest.mark.parametrize(
-    "changes",
-    [
-        "logs",
-        "decision_logs",
-        "readmes",
-        "existing_event_edit",
-        "handwritten_readme",
-        "mixed_log_formats",
-        "code",
-        "mixed",
-    ],
-)
-def test_labeler_ignores_only_record_paths(changes: str) -> None:
+def test_labeler_runs_on_every_pull_request() -> None:
     labeler = _workflow("pull-request-labeler.yml")
     labeler_events = labeler["on"]
     assert "push" not in labeler_events
@@ -65,67 +42,7 @@ def test_labeler_ignores_only_record_paths(changes: str) -> None:
         "ready_for_review",
     ]
     assert "paths" not in selected
-    ignored = selected["paths-ignore"]
-    expected_ignored = {
-        f".agents/logs/parents/**/{n}"
-        for n in ("instruction.md", "final.md", "meta.json")
-    } | {
-        ".agents/logs/parents/parent-*/activity-*/event-*.json",
-        ".agents/logs/parents/README.md",
-        ".agents/logs/parents/parent-*/README.md",
-        ".agents/logs/parents/parent-*/activity-*/README.md",
-        ".agents/logs/parents/parent-*/child-*/README.md",
-        ".agents/logs/parents/parent-*/child-*/d-*/README.md",
-        ".agents/logs/parents/parent-*/child-*/d-*/*-*/README.md",
-    }
-    assert set(ignored) == expected_ignored
-
-    log = ".agents/logs/parents/parent-1/child-10/d-abc/0001-initial/"
-    worker_logs = [log + n for n in ("instruction.md", "final.md", "meta.json")]
-    decision_logs = [".agents/logs/parents/parent-1/activity-public/event-public.json"]
-    readmes = [
-        ".agents/logs/parents/README.md",
-        ".agents/logs/parents/parent-1/README.md",
-        ".agents/logs/parents/parent-1/activity-public/README.md",
-        ".agents/logs/parents/parent-index-legacy-0001/README.md",
-        ".agents/logs/parents/parent-1/activity-index-activities-0001/README.md",
-        ".agents/logs/parents/parent-1/activity-public-records-0001/README.md",
-        ".agents/logs/parents/parent-1/child-10/README.md",
-        ".agents/logs/parents/parent-1/child-10/d-abc/README.md",
-        ".agents/logs/parents/parent-1/child-10/d-abc/turn-0001/README.md",
-        ".agents/logs/parents/parent-1/child-10/d-index-activities-0001/README.md",
-        ".agents/logs/parents/parent-1/child-10/d-abc/page-children-0001/README.md",
-        log + "README.md",
-    ]
-    code = ["src/utils/example.py"]
-    files = {
-        "logs": worker_logs,
-        "decision_logs": decision_logs,
-        "readmes": readmes,
-        "existing_event_edit": decision_logs,
-        "handwritten_readme": [readmes[1]],
-        "mixed_log_formats": [*worker_logs, *decision_logs, *readmes],
-        "code": code,
-        "mixed": [*worker_logs, *decision_logs, *readmes, *code],
-    }[changes]
-    should_run = changes in {"code", "mixed"}
-    assert (
-        any(
-            not any(_matches_actions_path(p, pattern) for pattern in ignored)
-            for p in files
-        )
-        is should_run
-    )
-    for ordinary in (
-        ".agents/ops/issues/evidence.py",
-        ".agents/ops/lib/publication.py",
-        ".agents/ops/cleanup/README.md",
-        "tests/e2e/agents_ops/test_agents_docs.py",
-        ".github/workflows/ci.yml",
-        log + "stderr.log",
-        ".agents/logs/parents/parent-1/activity-public/private.json",
-    ):
-        assert not any(_matches_actions_path(ordinary, pattern) for pattern in ignored)
+    assert "paths-ignore" not in selected
 
 
 def _check_triggers(workflow: dict[str, Any]) -> None:
@@ -248,8 +165,12 @@ def test_unit_summary_distinguishes_preparation_from_test_failure(
         directory.mkdir(parents=True)
         (directory / "summary.md").write_text("1 test failed")
     result = subprocess.run(
-        ["bash", "-c", summary["run"]], cwd=tmp_path, env=env,
-        capture_output=True, text=True, timeout=5,
+        ["bash", "-c", summary["run"]],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=5,
     )
     assert (result.returncode == 0) == (failure != "missing_summary"), result.stderr
     record = (directory / "preparation.md").read_text()
@@ -348,7 +269,15 @@ def test_direct_unit_ci_rejects_collection_overrides(
         "class TestWeb:\n    def test_routes(self): pass\n"
     )
     env = headless_environment(dict(os.environ))
-    command = [sys.executable, "-m", "spin", "test", "--unit-ci", "--serial", "--no-cov"]
+    command = [
+        sys.executable,
+        "-m",
+        "spin",
+        "test",
+        "--unit-ci",
+        "--serial",
+        "--no-cov",
+    ]
     if via_environment:
         env["PYTEST_ADDOPTS"] = f"-o {option}"
     else:
@@ -361,7 +290,9 @@ def test_direct_unit_ci_rejects_collection_overrides(
     assert f"CPU Unit requires {option.split('=')[0]} from pyproject.toml" in output
 
 
-@pytest.mark.parametrize(("flag", "via_environment"), [("--lf", False), ("--last-failed", True)])
+@pytest.mark.parametrize(
+    ("flag", "via_environment"), [("--lf", False), ("--last-failed", True)]
+)
 def test_unit_ci_rejects_cached_failure_selection(
     tmp_path: Path, flag: str, via_environment: bool
 ) -> None:
@@ -374,7 +305,15 @@ def test_unit_ci_rejects_cached_failure_selection(
     cache.parent.mkdir(parents=True)
     cache.write_text(json.dumps({"tests/unit/test_retry.py::test_passes": True}))
     env = headless_environment(dict(os.environ))
-    command = [sys.executable, "-m", "spin", "test", "--unit-ci", "--serial", "--no-cov"]
+    command = [
+        sys.executable,
+        "-m",
+        "spin",
+        "test",
+        "--unit-ci",
+        "--serial",
+        "--no-cov",
+    ]
     if via_environment:
         env["PYTEST_ADDOPTS"] = flag
     else:
@@ -400,7 +339,15 @@ def test_unit_ci_rejects_execution_omission(
         path.parent.mkdir(parents=True)
         path.write_text("def test_required(): raise AssertionError('must run')\n")
     env = headless_environment(dict(os.environ))
-    command = [sys.executable, "-m", "spin", "test", "--unit-ci", "--serial", "--no-cov"]
+    command = [
+        sys.executable,
+        "-m",
+        "spin",
+        "test",
+        "--unit-ci",
+        "--serial",
+        "--no-cov",
+    ]
     if via_environment:
         env["PYTEST_ADDOPTS"] = flag
     else:
@@ -595,11 +542,20 @@ def test_loopback_http():
     elif scenario == "unit_boundaries":
         assert summary["counts"] == {"passed": 4, "failed": 15}
         for operation in (
-            "subprocess.Popen", "multiprocessing.Process.start", "socket.bind",
-            "Trainer.fit", "Trainer.validate", "Trainer.test", "Trainer.predict",
-            "Trainer.save_checkpoint", "LightningModule.load_from_checkpoint",
-            "Optimizer.load_state_dict", "LRScheduler.load_state_dict", "TestClient",
-            "torch.load -> Module.load_state_dict", "VideoStream.encode",
+            "subprocess.Popen",
+            "multiprocessing.Process.start",
+            "socket.bind",
+            "Trainer.fit",
+            "Trainer.validate",
+            "Trainer.test",
+            "Trainer.predict",
+            "Trainer.save_checkpoint",
+            "LightningModule.load_from_checkpoint",
+            "Optimizer.load_state_dict",
+            "LRScheduler.load_state_dict",
+            "TestClient",
+            "torch.load -> Module.load_state_dict",
+            "VideoStream.encode",
             "VideoCodecContext.decode",
         ):
             assert f"CPU Unit cannot execute {operation}" in output, output

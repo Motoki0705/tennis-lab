@@ -347,63 +347,6 @@ def verify_videos(
     return checked
 
 
-def validate_source_candidate(candidate: Path, source_store: Path) -> dict[str, Any]:
-    """Validate the parent's descriptor/array copy; do not call it a full store."""
-    root = source_store.resolve()
-    index = read_json(root / "scene.json")
-    source = _source(index)
-    nodes = selected_nodes(source.camera_ids)
-    _lineage(root, index, nodes)
-    manifest = read_json(candidate / "bundle_manifest.json")
-    if (
-        manifest.get("schema") != "tennis_lab_fixed_input_source_bundle.v1"
-        or set(manifest["components"]) != set(nodes)
-        or manifest["source_scene_sha256"] != dual_sha256(root / "scene.json")
-    ):
-        raise ValueError("Source candidate does not match the adopted store")
-    for declared, video in zip(manifest["videos"], source.videos, strict=True):
-        expected = {
-            "camera_id": video.camera_id,
-            "fps": video.fps,
-            "height": video.height,
-            "width": video.width,
-            "num_frames": video.num_frames,
-            "sha256": video.sha256,
-        }
-        if any(declared[key] != value for key, value in expected.items()):
-            raise ValueError("Candidate video camera/frame axis mismatch")
-    arrays_count = 0
-    for name in nodes:
-        declared, ref = manifest["components"][name], index["artifacts"][name]
-        if any(
-            declared[key] != ref[key] for key in ("path", "sha256", "schema", "version")
-        ):
-            raise ValueError("Candidate component camera/identity mismatch")
-        doc = read_component_descriptor(
-            candidate.resolve(), ref, node=name, source_sha256=index["source_sha256"]
-        )
-        if declared["arrays"] != doc["arrays"]:
-            raise ValueError(
-                "Candidate array declarations differ from original descriptor"
-            )
-        for array, spec in doc["arrays"].items():
-            path = checked_path(candidate, str(Path(ref["path"]).parent / array))
-            values = np.load(path, allow_pickle=False, mmap_mode="r")
-            if (
-                dual_sha256(path) != spec["sha256"]
-                or list(values.shape) != spec["shape"]
-                or str(values.dtype) != spec["dtype"]
-            ):
-                raise ValueError("Candidate array checksum/shape/dtype mismatch")
-            arrays_count += 1
-    return {
-        "manifest_sha256": dual_sha256(candidate / "bundle_manifest.json"),
-        "components": len(nodes),
-        "arrays": arrays_count,
-        "source_code_commit": manifest["source_code_commit"],
-    }
-
-
 def create_bundle(
     source_store: Path,
     output: Path,

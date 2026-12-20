@@ -7,7 +7,6 @@ This package provides reusable building blocks used across tasks:
 - RoPE: 1D (`precompute_freqs_cis`) and interleaved N-D (`precompute_freqs_cis_nd`, `apply_rotary_emb`)
 - FFN: SwiGLU variants, `MLP`, `build_ffn`, `default_ffn_dim`
 - Blocks: `TransformerBlock`, `TransformerBlockConfig`, `CrossAttnBlockConfig`, `CrossAttnBlock`
-- Compressed temporal attention: `CSWAConfig`, `CompressedSlidingWindowSelfAttention`
 
 Note:
 This repository previously had a separate "unified MHA/GQA/MLA" implementation.
@@ -25,10 +24,6 @@ from src.utils.models.components.block import (
     TransformerBlock,
     TransformerBlockConfig,
 )
-from src.utils.models.components.cswa import (
-    CompressedSlidingWindowSelfAttention,
-    CSWAConfig,
-)
 from src.utils.models.components.ffn_layers import (
     MLP,
     SUPPORTED_FFN_TYPES,
@@ -40,7 +35,6 @@ from src.utils.models.components.ffn_layers import (
     build_ffn,
     default_ffn_dim,
 )
-from src.utils.models.components.fixed_query_track_stage import FixedQueryTrackStage
 from src.utils.models.components.norm import LayerNorm, RMSNorm
 from src.utils.models.components.rope import (
     RotaryFrequencyComputer,
@@ -54,8 +48,6 @@ __all__ = [
     "GroupedQuerySelfAttention",
     "MultiHeadCrossAttention",
     "MultiHeadSelfAttention",
-    "CSWAConfig",
-    "CompressedSlidingWindowSelfAttention",
     # Norm
     "RMSNorm",
     "LayerNorm",
@@ -78,6 +70,5 @@ __all__ = [
     "TransformerBlock",
     "CrossAttnBlockConfig",
     "CrossAttnBlock",
-    "FixedQueryTrackStage",
     "SUPPORTED_FFN_TYPES",
 ]

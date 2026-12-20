@@ -460,7 +460,7 @@ def test_cleanup_also_accepts_the_legacy_src_worktree(host: Host) -> None:
 @pytest.mark.parametrize("file", [
     Path("uv.lock"), Path("setup.py"), REMOTE / "bootstrap.sh",
     Path("scripts/ci_metrics/system_deps.py"),
-    Path("src/utils/models/components/ops/compressed_time_local/added_kernel.cu"),
+    Path("src/utils/models/components/ops/msda/added_kernel.cu"),
 ], ids=["lock", "setup", "cuda-rpm", "system-installer", "new-cuda-source"])
 def test_incompatible_environment_refuses_before_bsub(host: Host, file: Path) -> None:
     checkout = host.root / "checkout"

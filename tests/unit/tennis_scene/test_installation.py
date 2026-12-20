@@ -46,11 +46,7 @@ def test_dino_build_reuse_qualifies_sources_metadata_and_loaded_binary(
         build = Path(command[-1])
         built.append(build)
         (build / "lib").mkdir()
-        for filename in (
-            "MultiScaleDeformableAttention.so",
-            "tennis_lab_compressed_time_local_cuda.so",
-        ):
-            (build / "lib" / filename).write_bytes(b"compiled")
+        (build / "lib/MultiScaleDeformableAttention.so").write_bytes(b"compiled")
         record = {
             "torch": torch.version,
             "torch_cuda": torch.cuda,

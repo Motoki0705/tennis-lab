@@ -18,7 +18,6 @@ _PROJECT_ROOT = _BUILD_MODULE_PATH.parents[5]
 
 _OPERATION_ENVIRONMENT_NAMES = (
     build_module.BUILD_CUDA_OPS,
-    build_module.CUDA_OPS_BUILD_TARGET,
     build_module.DINO_OPS_BUILD_CONFIG,
     "TENNIS_LAB_FORCE_MOE_REFERENCE",
 )
@@ -80,12 +79,6 @@ def _build_mapping(project_root: Path) -> dict[str, object]:
         "source": "DINO/ops/src",
         "destination_role": "cache",
         "destination": "dino_ops/src",
-        "compressed_time_local_bindings": (
-            "src/utils/models/components/ops/compressed_time_local/bindings.cpp"
-        ),
-        "compressed_time_local_kernels": (
-            "src/utils/models/components/ops/compressed_time_local/kernels.cu"
-        ),
     }
 
 
@@ -129,24 +122,6 @@ def test_enabled_setup_spec_load_requires_nonempty_build_json(
 
     assert completed.returncode != 0
     assert build_module.DINO_OPS_BUILD_CONFIG in completed.stderr
-
-
-def test_enabled_setup_spec_load_rejects_unknown_build_target(
-    tmp_path: Path,
-) -> None:
-    completed = _spec_loaded_build(
-        tmp_path,
-        {
-            build_module.BUILD_CUDA_OPS: "1",
-            build_module.CUDA_OPS_BUILD_TARGET: "unknown",
-            build_module.DINO_OPS_BUILD_CONFIG: json.dumps(
-                _build_mapping(_PROJECT_ROOT)
-            ),
-        },
-    )
-
-    assert completed.returncode != 0
-    assert build_module.CUDA_OPS_BUILD_TARGET in completed.stderr
 
 
 @pytest.mark.parametrize(

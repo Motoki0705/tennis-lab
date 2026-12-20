@@ -119,6 +119,10 @@ def _last_annotation(
     if source_id not in (None, last["source_event_id"]) or local["end_frame"] not in (None, last["frame"]):
         return None
     if label is not None and label["label_source_kind"] != "ai_draft":
+        # Without a cited end, use the annotation boundary for sampling only.
+        # The deciding contact and the outcome can still need human review.
+        if label["terminal_event_id"] is None:
+            return last if label.get("terminal_frame") in (None, last["frame"]) else None
         # Check the actual annotation order even if the label did not qualify
         # for the terminal-cause statistic. A score can survive a terminal hold.
         contact = next((event for event in reversed(eligible) if event["kind"] == "shot"), None)

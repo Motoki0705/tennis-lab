@@ -8,7 +8,7 @@ import json
 import os
 import pwd
 import stat
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Iterator, Mapping
 from contextlib import (
     AbstractContextManager,
     ExitStack,
@@ -398,20 +398,6 @@ class PreparedStateWrite:
             os.unlink(self.path.name, dir_fd=self.directory_fd)
         else:
             previous.publish()
-
-
-@contextmanager
-def prepare_state_write(
-    path: Path,
-    write: Callable[[TextIO], object],
-    *,
-    directory: StateDirectory | None = None,
-) -> Iterator[PreparedStateWrite]:
-    with _temporary_writer(path, directory) as (stream, prepared):
-        write(stream)
-        stream.flush()
-        os.fsync(stream.fileno())
-        yield prepared
 
 
 @contextmanager

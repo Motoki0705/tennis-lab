@@ -26,7 +26,6 @@ from src.tennis_scene.motion_alignment.temporal import (
     fit_supported_track,
 )
 from src.tennis_scene.motion_alignment.temporal_objective import principal_yaw
-from src.tennis_scene.pipeline.components.body.fasthmr import FastHMRBody, FastHMROutput
 from src.tennis_scene.pipeline.components.body.gvhmr import GVHMROutput, RecoveredBody
 from src.tennis_scene.pipeline.components.body.gvhmr_refit import (
     fit_flip_window,
@@ -224,7 +223,7 @@ def _empty_player_placement(
 
 
 def _gvhmr_boundary_sources(
-    recovered_person: RecoveredBody | FastHMRBody,
+    recovered_person: RecoveredBody,
     saved_segments: NDArray[np.int64],
     eligible: NDArray[np.bool_],
 ) -> dict[int, tuple[int, int]]:
@@ -300,7 +299,7 @@ def _root_speed_gate(
 
 
 def _fit_player(
-    recovered_person: RecoveredBody | FastHMRBody,
+    recovered_person: RecoveredBody,
     skeleton: triangulation.PlayerSkeleton,
     grouped: GroupedObservations,
     cameras: tuple[PinholeCamera, ...],
@@ -352,8 +351,6 @@ def _fit_player(
         start, last = segment.source_frames[[0, -1]]
         saved_segments[start : last + 1] = segment_id
     boundary_hold = placement_config.gvhmr_boundary_hold == "fixed_endpoint"
-    if boundary_hold and isinstance(recovered_person, FastHMRBody):
-        raise ValueError("GVHMR boundary holds require GVHMR parameters")
     weights = placement_weights(skeleton, grouped, player, placement_config)
     target = np.asarray(skeleton.positions[player], np.float64)
 
@@ -884,7 +881,7 @@ def _post_gate_flip_refits(
 
 
 def _place_player(
-    recovered_person: RecoveredBody | FastHMRBody,
+    recovered_person: RecoveredBody,
     skeleton: triangulation.PlayerSkeleton,
     grouped: GroupedObservations,
     cameras: tuple[PinholeCamera, ...],
@@ -958,7 +955,7 @@ def reconstruct_player_bodies(
     raw: ObjectObservations,
     skeleton: triangulation.PlayerSkeleton,
     cameras: tuple[PinholeCamera, ...],
-    recovered: GVHMROutput | FastHMROutput,
+    recovered: GVHMROutput,
     *,
     body: BodyGeometryModel | None,
     reprojection_px: float,
@@ -966,9 +963,6 @@ def reconstruct_player_bodies(
     trace_sink: Callable[[int, PlacementTrace], None] | None = None,
 ) -> ReconstructedPlayers:
     """Place all bodies, optionally sending snapshots with any accepted refits."""
-    refit = placement_config.gvhmr_flip_refit_seed_deg is not None
-    if refit and isinstance(recovered, FastHMROutput):
-        raise ValueError("GVHMR flip refits require GVHMR parameters")
     players, _, frames = grouped.raw_indices.shape
     position = np.zeros((players, frames, 3), np.float32)
     yaw = np.zeros((players, frames), np.float32)
@@ -1001,8 +995,6 @@ def reconstruct_player_bodies(
         "rejection_codes": {reason.name: int(reason) for reason in PlacementRejection},
         "raw_parameters": [],
     }
-    if isinstance(recovered, FastHMROutput):
-        diagnostics["body_model"] = "smpl"
     if body is not None and players:
         if raw.boxes_xys is None:
             raise ValueError("Body recovery requires recorded detector boxes")
