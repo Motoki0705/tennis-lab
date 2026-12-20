@@ -119,6 +119,21 @@ test("the match comparison uses Japanese copy and accounts for every saved metri
   await expect(detail.getByText("相手に追い込まれたミスか判定できなかった").first()).toBeVisible();
   await expect(detail).not.toContainText(/error_assessment_undetermined|point_won/);
 
+  // The reviewed fixture has one held point repeated across the cause cells.
+  // The overview deliberately omits those conditioned team cells.
+  const losses = page.getByRole("region", { name: "どうやって失点したか" });
+  async function checkLossConflict(reading: Detail) {
+    const held = reading.points.filter((p) => p.terminalCauseHoldReason === "human_review_conflict");
+    expect(held).toHaveLength(1);
+    expect(held[0].winner?.status).toBe("confirmed");
+    const disclosure = losses.locator("details");
+    if (await disclosure.getAttribute("open") === null) await disclosure.locator("summary").click();
+    await expect(losses.getByText("矛盾による保留 1ポイント", { exact: true })).toBeVisible();
+    await expect(losses.getByText("人が確認した結果と他の記録が食い違っていた 1ポイント", { exact: true })).toBeVisible();
+    await expect(losses.getByText(`その他の保留 ${reading.pointEndings.excludedPoints - 1}ポイント`, { exact: true })).toBeVisible();
+  }
+  await checkLossConflict(match);
+
   if (match.bestEstimateAvailable) {
     await expect(detail).not.toContainText("得点したポイントは対象外");
     const rows = match.metrics.filter((m) => m.side && m.condition === null);
@@ -148,6 +163,7 @@ test("the match comparison uses Japanese copy and accounts for every saved metri
     const selector = page.getByRole("radio", { name: "strict", exact: true });
     await selector.click();
     await expect(selector).toBeChecked();
+    await checkLossConflict(unfilled);
     await expect(board.getByText("推定の根拠", { exact: true })).toHaveCount(0);
     if (await detail.getAttribute("open") === null) await forced.click();
   }

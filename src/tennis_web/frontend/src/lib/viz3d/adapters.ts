@@ -3,7 +3,7 @@
  * on their own prop types; these functions are the one place that knows the
  * API shape (`contract/types.ts`).
  */
-import { holdLabel } from "@/lib/contract/statistics-copy";
+import { holdLabel, isConflictReason, reasonLabel } from "@/lib/contract/statistics-copy";
 import type { MatchDetail, PlayerPosition, Point, ServeAnalysisRow, Shot, ShotTrajectory, SideId } from "@/lib/contract/types";
 import { formatValue, SERVE_COURSE_LABEL, STROKE_LABEL } from "@/lib/format";
 
@@ -37,6 +37,18 @@ export function bounceFromLanding(landing: Shot["landing"]): BounceMark | null {
 
 const SERVE_RESULT_LABEL = { in: "イン", fault: "フォルト", let: "レット" } as const;
 
+/** The list and the selected trajectory share this label. Only mark the disputed field. */
+function serveHold(row: ServeAnalysisRow, field: "serve_number" | "result"): string {
+  const number = field === "serve_number";
+  const reason = number ? row.serveNumberMissingReason : row.resultMissingReason;
+  // A hold on the whole attempt can take precedence over a field-specific conflict.
+  const conflict = row.evidence.conflictingAttemptFields.includes(field) ? "outcome_gt_serve_conflict" : reason;
+  if (conflict && isConflictReason(conflict)) {
+    return `サーブ${number ? "番号" : "結果"}に矛盾（${reasonLabel(conflict)}）`;
+  }
+  return number ? "番号不明のサーブ" : "結果不明";
+}
+
 /** A drawable attempt and the facts used to find it from the match's statistics. */
 export type ServeAnalysisItem = ServeItem & Pick<
   ServeAnalysisRow, "result" | "practicalCourse" | "serveType" | "speedKmh" | "playerId"
@@ -46,8 +58,8 @@ export type ServeAnalysisItem = ServeItem & Pick<
 export function serveItem(row: ServeAnalysisRow, point: Point | null): ServeAnalysisItem {
   if ((point?.id ?? null) !== row.pointId) throw new Error(`Mismatched point for serve ${row.id}.`);
   const population = row.practicalPopulation === undefined ? row : row.practicalPopulation;
-  const number = row.serveNumber === null ? "番号不明のサーブ" : `第${row.serveNumber}サーブ`;
-  const result = row.result === null ? "結果不明" : SERVE_RESULT_LABEL[row.result];
+  const number = row.serveNumber === null ? serveHold(row, "serve_number") : `第${row.serveNumber}サーブ`;
+  const result = row.result === null ? serveHold(row, "result") : SERVE_RESULT_LABEL[row.result];
   const reference = row.outcome.kind === "reference" ? "（参考）" : "";
   const withReason = (value: string | null, reason: string | null) => value ?? (reason === null ? "不明" : holdLabel(reason));
   return {

@@ -83,6 +83,7 @@ test("the shot screens show the match's stored shot analysis, or say it has none
           expect(cell?.evidence).toBeTruthy();
           const estimated = cell!.evidence!.estimatedInputCount;
           await expect(zoneRow).toHaveText(`ベースライン付近${rate}${estimated ? "推定" : ""}`);
+          await expect(zoneRow.getByText(rate, { exact: true })).toBeVisible();
           if (estimated) await expect(zoneRow.getByRole("img", { name: `推定で補った入力 ${estimated}件` })).toBeVisible();
           const baselineDetails = main.getByRole("region", { name: "ベースライン付近から打ったショット", exact: true });
           const disclosure = baselineDetails.locator("details").filter({ has: page.locator('dl[aria-label="ミスの内訳"]') });

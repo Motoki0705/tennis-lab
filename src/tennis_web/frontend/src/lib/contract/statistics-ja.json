@@ -126,7 +126,7 @@
     "serve_contact_hitter": "サーブを打った選手の記録からサーバーを補った",
     "service_box_geometry": "サービスエリアと着地点からサーブの結果を判定した",
     "serving_pair_in_point_roster": "ポイントの出場選手からサーブしたペアを補った",
-    "terminal_result_matches_sequence_cause": "着地判定と確認記録、試合系列の終了原因が一致したため最後の打球結果を補った",
+    "terminal_result_matches_sequence_cause": "ネット停止やバウンドの判定が終了ラベルと試合系列の終了原因に合ったため、最後の打球結果を補った",
     "terminal_return_result": "ポイントを終えた打球の結果からレシーブの成否を判定した",
     "unreviewed_point_sequence_cause": "人が未確認のポイントに試合系列の終了原因を使った",
     "use_annotated_frame": "注釈のフレームを打球や着地の時刻とした",
@@ -144,7 +144,7 @@
     "winner_and_last_contact": "勝者と最後の打球から終了原因を補った",
     "winner_consistent_local_hypothesis": "勝者と一致する候補から終了原因を選んだ",
     "zone_at_annotated_frame": "注釈時点の選手位置からエリアを決めた",
-    "zone_from_valid_window_frames": "前後の有効な選手位置が一致したエリアを使った"
+    "zone_from_valid_window_frames": "時刻の誤差範囲内で有効な選手位置が示すエリアが一つだったため、そのエリアを使った（1コマでも可）"
   },
   "reasons": {
     "ace_status_unknown": "サービスエースか判定できなかった",
@@ -436,7 +436,7 @@
     "terminal_gt_cause_unknown": "確認記録でもポイントの終わり方が不明だった",
     "terminal_gt_conflicts_with_manual_cause": "ポイントの終わり方の確認結果が食い違っていた",
     "terminal_gt_label_missing": "ポイントの終わり方を確認した記録がなかった",
-    "terminal_gt_source_not_selected": "確認記録がこの集計で使う条件に合わなかった",
+    "terminal_gt_source_not_selected": "終了ラベルの出所がこの集計の採用条件に合わなかった",
     "terminal_landing_followed_by_contact": "ポイント終了と判定した着地の後に打球が記録されていた",
     "terminal_source_event_unresolved": "ポイントの終わりにあたる映像の記録を特定できなかった",
     "timing_window_crosses_identity_or_pair": "打球前後で選手やペアを特定できなかった",

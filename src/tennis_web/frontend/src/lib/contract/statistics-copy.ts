@@ -1,4 +1,5 @@
 import copy from "./statistics-ja.json";
+import type { Point } from "./types";
 
 type MetricPresentation = { label: string; description: string };
 
@@ -40,6 +41,23 @@ export function isConflictReason(code: string): boolean {
 
 export function holdLabel(code: string): string {
   return isConflictReason(code) ? `矛盾　${reasonLabel(code)}` : reasonLabel(code);
+}
+
+/** Each overview point contributes once, even when both its winner and ending conflict. */
+export function lossConflicts(points: readonly Pick<Point, "winnerHoldReason" | "terminalCauseHoldReason">[]) {
+  const byReason = new Map<string, number>();
+  let total = 0;
+  for (const { winnerHoldReason, terminalCauseHoldReason } of points) {
+    const labels = new Set<string>();
+    for (const code of [winnerHoldReason, terminalCauseHoldReason]) {
+      if (code && isConflictReason(code)) labels.add(reasonLabel(code));
+    }
+    if (!labels.size) continue;
+    const reason = [...labels].join("・");
+    byReason.set(reason, (byReason.get(reason) ?? 0) + 1);
+    total++;
+  }
+  return { total, byReason: [...byReason] };
 }
 
 /** The API can concatenate several holds and exclusions in UnavailableValue.reason. */

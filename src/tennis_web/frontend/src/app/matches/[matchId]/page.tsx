@@ -7,6 +7,7 @@ import { renderMatch } from "@/components/match/render-match";
 import { GameFlow } from "@/components/summary/game-flow";
 import { Insights } from "@/components/summary/insights";
 import { PointEndings } from "@/components/summary/point-endings";
+import { lossConflicts } from "@/lib/contract/statistics-copy";
 import { loadMatch } from "@/lib/data/load-match";
 import { authRequired } from "@/lib/data/settings";
 
@@ -24,7 +25,7 @@ export default function MatchSummaryPage(route: PageProps<"/matches/[matchId]">)
       <GameFlow match={match} />
       <MetricBoard match={match} />
       <PlayerMetrics match={match} />
-      <PointEndings sides={match.sides} endings={match.pointEndings} />
+      <PointEndings sides={match.sides} endings={match.pointEndings} conflicts={lossConflicts(match.points)} />
     </div>
   ));
 }

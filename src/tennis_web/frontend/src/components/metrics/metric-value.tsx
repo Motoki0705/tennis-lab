@@ -32,7 +32,7 @@ export function EstimateMark({ count }: { count: number }) {
 }
 
 export function MetricText({ cell, unit }: { cell: Pick<MetricCell, "value" | "evidence">; unit: MetricUnit }) {
-  return <>{metricText(cell.value, unit)}<EstimateMark count={cell.evidence?.estimatedInputCount ?? 0} /></>;
+  return <><span>{metricText(cell.value, unit)}</span><EstimateMark count={cell.evidence?.estimatedInputCount ?? 0} /></>;
 }
 
 function MetricNumber({ unit, value }: { unit: MetricUnit; value: MetricValue }) {
