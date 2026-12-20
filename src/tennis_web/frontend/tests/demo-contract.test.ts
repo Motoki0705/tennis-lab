@@ -1,10 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { comparisonMetrics } from "../src/lib/contract/metric-comparison";
 import { POSITION_ZONE_METRIC } from "../src/lib/contract/position-analysis";
 import { SERVE_METRIC_UNITS } from "../src/lib/contract/serve-analysis";
-import type { MatchDetail, MetricCell, MetricDefinition, MetricValue, SideId } from "../src/lib/contract/types";
+import type { MatchDetail, MetricValue, SideId } from "../src/lib/contract/types";
 import { computePointEndings, demoMatches, demoPositionPage, demoServeAnalysis, demoShotPage, isResolved } from "../src/lib/demo/generate";
 
 const matches = demoMatches();
@@ -80,7 +79,7 @@ test("metric cells cover every definition for both sides with valid values", () 
     const unconditioned = m.metricDefinitions.filter((d) =>
       d.scope === "side" && !d.id.startsWith("shot.") && !Object.hasOwn(SERVE_METRIC_UNITS, d.id) && d.id !== POSITION_ZONE_METRIC,
     );
-    assert.equal(comparisonMetrics(m).length, unconditioned.length);
+    assert.ok(unconditioned.length > 0);
     for (const def of unconditioned) {
       for (const side of ["A", "B"] as const) {
         const v = cell(m, def.id, side);
@@ -110,61 +109,6 @@ test("the demo holds shared service games and counts break points by their serve
       assert.equal(saved.evidence.practical.numerator, chances.filter(({ winner }) => winner?.side === side).length);
     }
   }
-});
-
-const comparisonDefinition: MetricDefinition = {
-  id: "point.win_rate", scope: "side", label: "得点率", description: "得点の割合", group: "scoring",
-  unit: "ratio", higherIsBetter: true, definitionVersion: "fixture.v0",
-};
-const metricDefinitions: MetricDefinition[] = [
-  comparisonDefinition,
-  { ...comparisonDefinition, id: "conditional.point_win_rate" },
-  { ...comparisonDefinition, id: "rally.contact_count", scope: "match", group: "rally", unit: "shots" },
-];
-
-function fixedCell(metricId: string, side: SideId | null, condition: string | null, value: number): MetricCell {
-  return { metricId, side, playerId: null, condition, value: { kind: "confirmed", value, numerator: null, denominator: null }, evidence: null };
-}
-
-const a = fixedCell("point.win_rate", "A", null, 0.6);
-const b = fixedCell("point.win_rate", "B", null, 0.4);
-const rally = fixedCell("rally.contact_count", null, '{"subject":["point","p-1"]}', 3);
-const metrics = [
-  fixedCell("point.win_rate", "A", "after_first_serve", 0.9),
-  fixedCell("point.win_rate", "A", "after_second_serve", 0.2),
-  fixedCell("conditional.point_win_rate", "B", "deep_landing", 0.7),
-  rally,
-  a,
-  b,
-];
-
-test("comparison uses only the unconditioned cells for both sides", () => {
-  const playerMetric = { ...a, side: null, playerId: "a1" };
-  assert.deepEqual(comparisonMetrics({
-    metricDefinitions: [...metricDefinitions, { ...comparisonDefinition, scope: "player" }],
-    metrics: [...metrics, playerMetric],
-  }), [
-    { definition: comparisonDefinition, cells: { A: a, B: b } },
-  ]);
-});
-
-test("the winner source is shown independently from the estimate kind", () => {
-  const exact: MetricCell = { ...a, evidence: {
-    snapshotId: "1", subjectType: "team", subjectId: "A", filters: {}, binVersion: null,
-    status: "complete", estimateKind: "exact", numerator: 3, denominator: 5,
-    candidateCount: 5, unknownCount: 0, unknownByReason: {}, excludedByReason: {}, winnerSource: "projects_json",
-    estimatedInputCount: 0, strictValue: a.value, practical: null,
-  } };
-  const reference: MetricCell = { ...b, value: { kind: "reference", value: 0.4, numerator: 2, denominator: 5, unresolved: 1 } };
-  const [row] = comparisonMetrics({ metricDefinitions: [comparisonDefinition], metrics: [exact, reference] });
-  assert.equal(row.cells.A.evidence?.winnerSource, "projects_json");
-  assert.equal(row.cells.A.value.kind, "confirmed");
-  assert.equal(row.cells.B.value.kind, "reference");
-});
-
-test("comparison rejects duplicate hidden cells and a missing unconditioned side", () => {
-  assert.throws(() => comparisonMetrics({ metricDefinitions, metrics: [...metrics, rally] }), /Duplicate metric cell/);
-  assert.throws(() => comparisonMetrics({ metricDefinitions, metrics: metrics.filter((cell) => cell !== b) }), /needs both comparison sides/);
 });
 
 test("point endings count inferred winners and preserve confirmed losses", () => {

@@ -74,7 +74,7 @@ GPUのないCI相当の環境（Chromium + SwiftShader、ソフトウェア描�
 
 デモ版のビルド（`TENNIS_WEB_DATA_SOURCE=demo`）だけで開き、`api` のビルドでは404を返す（`src/lib/data/dev-pages.ts`）。認証が必要な構成では、ほかのページと同じく承認済みのアカウントだけが開ける。`noindex` を付ける。
 
-`/dev/viz/serve` と試合のサーブ分析は、デモのサーブ行と `serveItemsByTeam` を共有する。描画上限の検証には `tests/viz3d.test.ts` の固定入力を使う。
+`/dev/viz/serve` は、デモのサーブ行を `serveItemsByTeam` で描く。描画上限の検証には `tests/viz3d.test.ts` の固定入力を使う。
 
 ## 契約との対応
 

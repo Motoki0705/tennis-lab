@@ -4,7 +4,6 @@ import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import { ServeList } from "../src/components/serves/serve-list";
 import { SelectionCard } from "../src/components/viz3d/controls";
 import { playerSubject } from "../src/lib/contract/metric-subject";
 import { checkServeAnalysis, serveConditionKey, serveMetricSpecs, type ServeMetricGroup } from "../src/lib/contract/serve-analysis";
@@ -198,7 +197,7 @@ test("the adapter keeps flight pieces, bounce evidence and the authorized point 
   assert.throws(() => serveItem(row, match.points[1]), /Mismatched point/);
 });
 
-test("the serve list and trajectory distinguish number and result conflicts from missing facts", () => {
+test("the serve trajectory card distinguishes number and result conflicts from missing facts", () => {
   const row = response.serves.find((serve) => serve.trajectory);
   assert.ok(row);
   const conflict = "outcome_gt_serve_conflict";
@@ -220,14 +219,11 @@ test("the serve list and trajectory distinguish number and result conflicts from
     [attempt(1, null, "serve_result_unresolved"), "第1サーブ · 結果不明"],
   ] as const) {
     const trajectory = serveToTrajectory(item);
-    const list = renderToStaticMarkup(createElement(ServeList, { matchId: match.id, serves: [item] }));
     const card = renderToStaticMarkup(createElement(SelectionCard, {
       title: trajectory.label, details: trajectory.details, point: trajectory.point, onClear: () => {},
     }));
-    for (const html of [list, card]) {
-      assert.ok(html.includes(`>${expected}</p>`), expected);
-      assert.doesNotMatch(html, /outcome_gt_serve_conflict/);
-    }
+    assert.ok(card.includes(`>${expected}</p>`), expected);
+    assert.doesNotMatch(card, /outcome_gt_serve_conflict/);
   }
 });
 

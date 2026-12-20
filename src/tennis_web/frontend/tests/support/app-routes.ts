@@ -7,7 +7,7 @@ const PAGE = /^page\.(?:tsx|ts|jsx|js|mdx)$/;
 
 /**
  * URL paths of the pages under `appDir`, such as "/access" or
- * "/matches/[matchId]/court". Route groups do not appear in the path;
+ * "/matches/[matchId]". Route groups do not appear in the path;
  * private folders, parallel slots and intercepting routes are not pages of
  * their own URL.
  */

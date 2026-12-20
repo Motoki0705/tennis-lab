@@ -20,6 +20,7 @@ import type {
   MetricDefinition,
   MetricEvidence,
   MetricValue,
+  ServeAnalysisRow,
   Point,
   PointEndings,
   PointScore,
@@ -52,6 +53,7 @@ const METRIC_DEFINITIONS: Omit<MetricDefinition, "definitionVersion" | "scope" |
   { id: "double_faults", group: "serve", unit: "count", higherIsBetter: false },
   { id: "avg_serve_speed", group: "serve", unit: "kmh", higherIsBetter: true },
   { id: "return_error_rate", group: "return", unit: "ratio", higherIsBetter: false },
+  { id: "return.in_play_rate", group: "return", unit: "ratio", higherIsBetter: true },
   { id: "avg_rally_length", group: "rally", unit: "shots", higherIsBetter: null },
   { id: "net_errors", group: "rally", unit: "count", higherIsBetter: false },
   { id: "avg_net_clearance", group: "rally", unit: "m", higherIsBetter: null },
@@ -478,7 +480,7 @@ function buildMatch(spec: DemoSpec, requested: EstimationMode): DemoGeneration {
     pointEndings: { causes: [], excludedPoints: 0 },
     points,
   };
-  detail.metrics = [...computeMetrics(detail, filledWinners), ...shotAnalysis.cells, ...serveAnalysis.metrics, ...positionAnalysis.cells];
+  detail.metrics = [...computeMetrics(detail, filledWinners, serveAnalysis.serves), ...shotAnalysis.cells, ...serveAnalysis.metrics, ...positionAnalysis.cells];
   detail.pointEndings = computePointEndings(detail.points, filledWinners);
   detail.insights = buildInsights(detail);
   return { match: detail, shots: shotAnalysis.page, positions: positionAnalysis.data, serves: serveAnalysis };
@@ -500,7 +502,30 @@ export function isResolved(p: Point): p is Point & { winner: { side: SideId; sta
   return p.winner?.status === "confirmed";
 }
 
-function computeMetrics(match: MatchDetail, filledWinners: ReadonlySet<string>): MetricCell[] {
+/**
+ * A player's serve rates from that player's `/serves` rows, as the backend
+ * counts them: first serves with a known result (lets left out), and the
+ * points served with a known outcome. The serve section reads the same rows.
+ */
+function playerServeRates(rows: readonly ServeAnalysisRow[], playerId: string): { firstIn: MetricValue; pointsWon: MetricValue } {
+  const own = rows.filter((row) => row.practicalPopulation?.playerId === playerId && row.practicalPopulation.result !== "let");
+  const firsts = own.filter((row) => row.serveNumber === 1);
+  const known = firsts.filter((row) => row.practicalPopulation!.result !== null);
+  const firstIn = known.filter((row) => row.practicalPopulation!.result === "in").length;
+  const served = new Map<string, "won" | "lost" | null>();
+  for (const row of own) if (row.pointId !== null) served.set(row.pointId, row.practicalPopulation!.pointOutcome);
+  const outcomes = [...served.values()].filter((outcome) => outcome !== null);
+  const won = outcomes.filter((outcome) => outcome === "won").length;
+  const rate = (numerator: number, denominator: number, unresolved: number, reason: string): MetricValue =>
+    denominator === 0 ? { kind: "unavailable", reason }
+      : { kind: "reference", value: numerator / denominator, numerator, denominator, unresolved };
+  return {
+    firstIn: rate(firstIn, known.length, firsts.length - known.length, "serve_result_unresolved"),
+    pointsWon: rate(won, outcomes.length, served.size - outcomes.length, "winner_unknown"),
+  };
+}
+
+function computeMetrics(match: MatchDetail, filledWinners: ReadonlySet<string>, serveRows: readonly ServeAnalysisRow[]): MetricCell[] {
   const cells: MetricCell[] = [];
   for (const { side: s, playerId } of match.sides.flatMap(({ id, players }) => [
     { side: id, playerId: null }, ...players.map((player) => ({ side: id, playerId: player.id })),
@@ -559,7 +584,9 @@ function computeMetrics(match: MatchDetail, filledWinners: ReadonlySet<string>):
     };
     pushPointRate("points_won_rate", match.points);
     const servePoints = match.points.filter((p) => p.server?.side === s && (playerId === null || p.server.playerId === playerId));
-    pushPointRate("service_points_won_rate", servePoints);
+    const serveRates = playerId === null ? null : playerServeRates(serveRows, playerId);
+    if (serveRates === null) pushPointRate("service_points_won_rate", servePoints);
+    else push("service_points_won_rate", serveRates.pointsWon);
     pushPointRate("score.break_point_saved_rate", servePoints.filter((point) => {
       const game = match.games.find(({ index }) => index === point.gameIndex);
       if (!point.scoreBefore || game?.isFinalGame !== false) return false;
@@ -588,7 +615,7 @@ function computeMetrics(match: MatchDetail, filledWinners: ReadonlySet<string>):
     // A first serve is in when the point continues without a second serve.
     const firstServes = servePoints.filter((p) => p.shots[0]?.role === "serve");
     const firstIn = firstServes.filter((p) => p.shots[1]?.role !== "serve").length;
-    push("first_serve_in_rate", playerId !== null && firstServes.length === 0 ? { kind: "unavailable", reason: "server_player_unknown" } : {
+    push("first_serve_in_rate", serveRates !== null ? serveRates.firstIn : {
       kind: "confirmed",
       value: ratio(firstIn, firstServes.length),
       numerator: firstIn,
@@ -636,6 +663,22 @@ function computeMetrics(match: MatchDetail, filledWinners: ReadonlySet<string>):
       denominator: returnKnown.length,
       unresolved: receivePoints.length - returnKnown.length,
     });
+
+    // Serves in to this side (or to this player, as its return's hitter) that came back.
+    // Every serve in has a return in the demo; one that ended the point lost is not in play.
+    const returns = match.points.flatMap((p) => {
+      const ret = p.shots.find((shot) => shot.role === "return");
+      return p.server && p.server.side !== s && ret && ownShot(ret) ? [{ point: p, last: p.shots.at(-1) === ret }] : [];
+    });
+    const returnsKnown = returns.filter(({ point, last }) => !last || point.winner !== null);
+    const inPlay = returnsKnown.filter(({ point, last }) => !last || point.winner?.side === s).length;
+    const returnsConfirmed = returnsKnown.length === returns.length && returns.every(({ point, last }) => !last || isResolved(point));
+    const inPlayRate = { value: inPlay / returnsKnown.length, numerator: inPlay, denominator: returnsKnown.length };
+    push("return.in_play_rate", returnsKnown.length === 0
+      ? { kind: "unavailable", reason: "designated_receiver_unknown" }
+      : returnsConfirmed
+        ? { kind: "confirmed", ...inPlayRate }
+        : { kind: "reference", ...inPlayRate, unresolved: returns.length - returnsKnown.length });
 
     const lengths = match.points.map((p) => p.rallyLength).filter((v): v is number => v !== null);
     push("avg_rally_length", {

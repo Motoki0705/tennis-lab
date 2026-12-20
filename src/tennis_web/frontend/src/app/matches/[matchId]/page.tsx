@@ -1,31 +1,33 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 
-import { MetricBoard } from "@/components/metrics/metric-board";
-import { PlayerMetrics } from "@/components/metrics/player-metrics";
-import { DemoBanner } from "@/components/match/demo-banner";
-import { renderMatch } from "@/components/match/render-match";
-import { GameFlow } from "@/components/summary/game-flow";
-import { Insights } from "@/components/summary/insights";
-import { PointEndings } from "@/components/summary/point-endings";
-import { lossConflicts } from "@/lib/contract/statistics-copy";
-import { loadMatch } from "@/lib/data/load-match";
+import { withBackendFeedback } from "@/components/app/with-backend-feedback";
+import { MatchAnalysis } from "@/components/analysis/match-analysis";
+import { Skeleton } from "@/components/ui/skeleton";
+import { buildAnalysisPage } from "@/lib/analysis/page-model";
+import { loadMatch, loadMatchAnalysis } from "@/lib/data/load-match";
 import { authRequired } from "@/lib/data/settings";
 
 export async function generateMetadata({ params }: PageProps<"/matches/[matchId]">): Promise<Metadata> {
-  if (authRequired()) return { title: "試合まとめ" };
-  const match = await loadMatch(params, "overview");
-  return { title: `${match.title} まとめ` };
+  if (authRequired()) return { title: "試合の振り返り" };
+  const match = await loadMatch((await params).matchId);
+  return { title: `${match.title} 振り返り` };
 }
 
-export default function MatchSummaryPage(route: PageProps<"/matches/[matchId]">) {
-  return renderMatch(route, "overview", (match) => (
-    <div className="flex flex-col gap-10">
-      {match.isDemo && <DemoBanner />}
-      <Insights matchId={match.id} sides={match.sides} insights={match.insights} />
-      <GameFlow match={match} />
-      <MetricBoard match={match} />
-      <PlayerMetrics match={match} />
-      <PointEndings sides={match.sides} endings={match.pointEndings} conflicts={lossConflicts(match.points)} />
-    </div>
-  ));
+/**
+ * The whole analysis of a match on one page. Everything is read on the
+ * server once; the selected player (`?player=`) and the open point
+ * (`?point=&shot=`) are applied in the browser without another request.
+ */
+export default function MatchPage({ params, searchParams }: PageProps<"/matches/[matchId]">) {
+  return withBackendFeedback(async () => {
+    const [{ matchId }] = await Promise.all([params, searchParams]);
+    const { match, shots, shotTable, serves, positions } = await loadMatchAnalysis(matchId);
+    const page = buildAnalysisPage({ match, shotRows: shots.shots, shotTable, serves, positions });
+    return (
+      <Suspense fallback={<Skeleton className="h-96 w-full rounded-2xl" />}>
+        <MatchAnalysis page={page} protectedContent={authRequired()} />
+      </Suspense>
+    );
+  });
 }
