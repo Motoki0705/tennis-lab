@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -105,4 +106,70 @@ if mode == 'same':
     assert result == 'a'
 '''
     result = subprocess.run([sys.executable, "-c", script, str(tmp_path), mode], capture_output=True, text=True, timeout=20)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+_LOCKED_HUB_SCRIPT = '''import importlib.abc
+import importlib.metadata as metadata
+import re
+import sys
+import tomllib
+from pathlib import Path
+
+root = Path(sys.argv[1])
+
+
+def normalize(name):
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+locked = {normalize(package["name"]) for package in tomllib.loads((root / "uv.lock").read_text())["package"]}
+provided = metadata.packages_distributions()
+unlocked = {normalize(name) for names in provided.values() for name in names} - locked
+hidden = {module for module, names in provided.items() if all(normalize(name) in unlocked for name in names)}
+
+
+class LockedOnly(importlib.abc.MetaPathFinder):
+    """Make installed distributions that uv.lock does not resolve look uninstalled."""
+
+    def __init__(self, inner):
+        self.inner = inner
+
+    def find_spec(self, name, path, target=None):
+        if name.partition(".")[0] in hidden:
+            return None
+        find = getattr(self.inner, "find_spec", None)
+        return None if find is None else find(name, path, target)
+
+    def find_distributions(self, context=metadata.DistributionFinder.Context()):
+        find = getattr(self.inner, "find_distributions", None)
+        if find is None:
+            return iter(())
+        return (
+            distribution
+            for distribution in find(context)
+            if distribution.metadata["Name"] is None or normalize(distribution.metadata["Name"]) not in unlocked
+        )
+
+
+sys.meta_path[:] = [LockedOnly(finder) for finder in sys.meta_path]
+from src.utils.models.loading.dinov3 import _guarded_hub_load
+
+backbone = _guarded_hub_load(root / "third_party/dinov3", "dinov3_vits16")
+assert type(backbone).__name__ == "DinoVisionTransformer", type(backbone)
+'''
+
+
+@pytest.mark.local_data
+def test_pinned_hub_imports_with_only_locked_distributions() -> None:
+    # The pinned submodule imports packages it does not declare (termcolor through
+    # dinov3.logging). Dropping one from uv.lock must fail here, not at the first
+    # backbone load after `uv sync`.
+    root = Path(__file__).resolve().parents[5]
+    assert (root / "third_party/dinov3/hubconf.py").is_file(), "initialize the third_party/dinov3 submodule"
+    environment = {key: value for key, value in os.environ.items() if key != "TENNIS_LAB_DINO_EXTENSION"}
+    result = subprocess.run(
+        [sys.executable, "-c", _LOCKED_HUB_SCRIPT, str(root)],
+        capture_output=True, text=True, timeout=300, cwd=root, env=environment,
+    )
     assert result.returncode == 0, result.stdout + result.stderr

@@ -50,6 +50,9 @@ dependencies = [
     "smplx>=0.1.28",
     "sqlalchemy>=2.0",
     "tensorboard>=2.21.0",
+    # Undeclared by the third_party/dinov3 submodule: every DINOv3 hub load reaches
+    # dinov3.logging, which imports termcolor.
+    "termcolor>=3.2.0",
     "timm>=1.0.28",
     "torch>=2.13.0",
     "torchreid>=0.2.5",

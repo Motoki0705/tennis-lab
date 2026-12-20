@@ -61,6 +61,6 @@
 
 ## 外観実験と下流の入力
 
-外観比較のadapterは `person_appearance_features` v4のCLIP-ReID 1280次元を、元clip、カメラ、フレーム、検出行と検出成果物IDで対応させます。trackingの記述子は、外観を使った場合の入力版、前処理、プーリング、較正、有効率を保持します。既定の採用条件は幾何による重複区間再割当です。 [採用根拠と再現手順](../../../knowledge/runs/run-i2749-multiview-tracking-ablation/README.md)
+`appearance.py` は、呼び出し側が渡すカメラごとの外観特徴と品質重み（`CameraAppearance` / `CandidateAppearance`）から、プロトタイプ（`pool`）、類似度（`similarities`）、リンク費用（`score_links`）を計算します。保存済みの外観特徴を読む経路はなく、標準pipelineは外観を渡しません。trackingの記述子は、外観を使った場合の入力版、前処理、プーリング、較正、有効率を保持します。既定の採用条件は幾何による重複区間再割当です。 [採用根拠と再現手順](../../../knowledge/runs/run-i2749-multiview-tracking-ablation/README.md)
 
 新しいtracking artifactをSceneへ渡したときは、代表カメラ・crop・時間軸を組み直し、その対応に依存するHMR2、GVHMR、身体配置、Scene組立を再計算します。#2742の身体配置変更との比較は、同じ局所ID割当を固定して行います。#2746へはclipのsource identity、tracking artifact ID、選別済みの局所 `track_id`、元観測のキーを渡します。trackingを差し替えたclipでは、新しい枠と元観測からglobal IDを再連結します。
