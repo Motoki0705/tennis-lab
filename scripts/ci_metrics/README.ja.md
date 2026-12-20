@@ -55,7 +55,7 @@ PLAYWRIGHT_MODULE="$PWD/scripts/ci_metrics/node_modules/playwright" \
   bash .agents/ops/pytest_locked.sh -n 0 tests/e2e/development/test_javascript.py::test_detection_refresh_race_in_chromium
 ```
 
-GPU・ローカル資産の検証は[ローカル runner の使い方](../github_actions/README.md#使い方)を参照してください。
+GPU・ローカル資産が必要な試験は `cuda`・`local_data` を付けてローカルで実行します。[tests/README](../../tests/README.md#ci-とローカル実行)を参照してください。
 
 ## 固定したシステム実行環境
 
@@ -220,7 +220,7 @@ job構成比較ではsource、inventory、runner image/CPU/RAM、依存、worker
 競合負荷を固定します。テスト統合ではinventory自体が変わるため、削除case→維持する
 不具合/境界契約の対応、初期化・fixture/CLI回数、setup/call/teardown時間を記録します。
 寄与時間は重なる場合があり、そのままjob実時間の削減幅ではありません。上記の全件実行
-経路を維持します。候補とbaselineの根拠は [baseline.ja.md](baseline.ja.md) を参照。
+経路を維持します。
 
 APIの正本は [pytest hooks](https://docs.pytest.org/en/stable/reference/reference.html#hooks)、
 [Actions attempt API](https://docs.github.com/en/rest/actions/workflow-runs#get-a-workflow-run-attempt)、

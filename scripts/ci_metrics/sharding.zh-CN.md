@@ -17,8 +17,16 @@ nodeid，包括未注册的新测试。`system_deps_nodeids` 子集同时记录�
 添加前须检查 fixture 共享范围。若后来加入module/class fixture，收集会拒绝该分割文件。
 
 未测文件用已测文件中位数，新分割用例用该文件平均成本估计；manifest 明确列出估计值，
-不会因此省略测试。不合法 profile 明确失败。命令见[英文版](sharding.md#assignment-and-fixture-boundaries)，
-不分片的完整执行见[README](README.zh-CN.md)。单个 shard 的 `full_cpu_baseline=false`；
+不会因此省略测试。不合法 profile 明确失败。
+
+单个分区使用[重新生成实测profile](#重新生成实测profile)得到的测量baseline在本地运行：
+
+```bash
+.venv/bin/python -m scripts.ci_metrics run --workers 2 --output .ci-metrics/shard-0/tests \
+  --shard-index 0 --shard-count 10 --shard-weights "$profile_work/baseline.json"
+```
+
+普通 index 0–9 与 system-runtime job 的 index 10（`--shard-index 10 --shard-count 10`）分别写入不同输出目录即可覆盖整个测试集。一般而言，index 等于 count 表示 runtime job，不增加普通 CPU 分片数。不分片的完整执行见[README](README.zh-CN.md#执行与中断恢复)。单个 shard 的 `full_cpu_baseline=false`；
 只有汇总验证完整覆盖。通道选择在分片前执行；时间或slow marker不决定成员。
 
 ## 证据与失败语义
@@ -70,7 +78,7 @@ ID、name、`created_at`、`size_in_bytes` 以及清单错误。
 ## 测量限制
 
 phase 合计不是 runner 实际时间；增加 job 会重复环境准备和收集。负载与内存须结合实际
-观测，证据及比较限制见[baseline](baseline.zh-CN.md)。fixture/suite 大幅变化后，从完整
+观测。fixture/suite 大幅变化后，从完整
 测量刷新 profile，不能只按文件数量选择分片数。
 
 准备与pin维护以[runtime契约](README.zh-CN.md#固定的系统运行环境)为准。
@@ -232,5 +240,4 @@ Python检查完成时间从1774降到1114.5秒（缩短37.2%）。两组最长Te
 
 ## 默认配置选择
 
-默认十个普通shard，每个两个worker，另有一个必需的独立runtime job。用于选定默认值的
-测量、cache条件和样本限制见[baseline](baseline.zh-CN.md#runner配置比较)。
+默认十个普通shard，每个两个worker，另有一个必需的独立runtime job。
