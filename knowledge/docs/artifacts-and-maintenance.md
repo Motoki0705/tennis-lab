@@ -91,7 +91,7 @@ mkdir -p tmp
 
 ### 旧形式からの移行
 
-既存のflat形式は `kg_migrate.py`（dry-run、適用は `--write`）で移行した。不明な分類は `--task-map <JSON>` で明示する。混在状態はエラー、移行済みの再実行は無変更。保守対象Markdownの相対リンクを移動先に合わせて更新する。初回移行後もID、metrics、config、graph関係、再現bundleの内容を保持する。
+既存のflat形式は1回だけ移行済みで、現在のノードはすべてtask別ディレクトリと連番IDを持つ。移行では保守対象Markdownの相対リンクを移動先に合わせて更新し、ID、metrics、config、graph関係、再現bundleの内容を保持した。
 
 既存200ノードの初回移行では実験日→ID順で採番。日付不明のノードはGit追加日を使用し `date_source: git_added` を記録した。判明しているものは `experiment_date`。同日内の実際の実行順は復元できないためIDで決定した。初回の `recorded_at` はこの移行時のソート基準日。
 

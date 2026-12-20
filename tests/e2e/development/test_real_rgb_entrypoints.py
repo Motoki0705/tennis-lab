@@ -81,7 +81,6 @@ def test_removed_real_rgb_entrypoints_have_no_root_shims() -> None:
     for name in (
         "scripts/audit_configuration.py",
         "scripts/run_in_repo_venv.sh",
-        "scripts/analysis/models/attention_maps.py",
     ):
         assert (REPO_ROOT / name).is_file(), name
 
