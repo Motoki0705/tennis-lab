@@ -2,6 +2,8 @@
 
 [日本語](sharding.ja.md) · [简体中文](sharding.zh-CN.md)
 
+> This document describes the former multi-job workflow and its artifacts. For the current CI and local commands, see [CPU CI measurements](README.md).
+
 The CI workflow runs lint independently and partitions the requested CPU target
 over ten ordinary test jobs by default, each with two pytest workers, plus one required system-runtime job. Manual dispatch
 accepts `shards=1/2/4/6/8/10` and `workers=2/4` for same-source scheduling comparisons. Worker counts are explicit rather than host-dependent `auto`.
@@ -30,11 +32,11 @@ measured file median, and new cases in a split file receive its mean case estima
 Both kinds of estimates are listed in each manifest. Profile values are scheduling
 hints, never selection rules; invalid profiles fail explicitly.
 
-Run one local partition from a fixed checkout:
+Run one local partition with the measured baseline from [profile regeneration](#regenerate-measured-weights).
 
 ```bash
 .venv/bin/python -m scripts.ci_metrics run --workers 2 --output .ci-metrics/shard-0/tests \
-  --shard-index 0 --shard-count 10 --shard-weights scripts/ci_metrics/cpu-file-times.json
+  --shard-index 0 --shard-count 10 --shard-weights "$profile_work/baseline.json"
 ```
 
 Use ordinary indices 0–9 and index 10 (`--shard-index 10 --shard-count 10`) for the system-runtime job in separate output directories to cover the suite. Generally, index equal to count denotes the runtime job; it does not increase the ordinary CPU count. The unpartitioned
@@ -136,15 +138,15 @@ Update the two current split files using the latest eligible run. The historical
 
 ```bash
 profile_work=$(mktemp -d)
+git show e7c51f64ede7b43669500b817bf14b659c2eba16:scripts/ci_metrics/cpu-file-times.json > "$profile_work/baseline.json"
 .venv/bin/python -m scripts.ci_metrics update-profile --latest-main \
-  --output "$profile_work/cpu-file-times.json" \
+  --baseline "$profile_work/baseline.json" --output "$profile_work/cpu-file-times.json" \
   --report "$profile_work/comparison.json" \
   --split-file tests/integration/agents_ops/test_storage_tier_crash_boundaries.py \
   --split-file tests/integration/agents_ops/test_storage_tier_recovery_boundaries.py
 ```
 
-The default
-comparison baseline is the checked-out `cpu-file-times.json`. Omit the split
+Pass the measured comparison profile using `--baseline`. Omit the split
 options to retain the measured run's split declarations. Repeat `--split-file`
 to replace that list after reviewing the fixtures. A declaration with zero
 measured cases needs an explicit list update. The JSON report includes the

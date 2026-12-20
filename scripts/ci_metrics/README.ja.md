@@ -2,50 +2,18 @@
 
 [English](README.md) · [简体中文](README.zh-CN.md)
 
-CPU対象を計画・観測する道具です。CIは[分割と完全性照合](sharding.ja.md)を使い、既定のローカル
-コマンドは全件を1 jobで実行します。CPUのmarker式は `.spin/cmds.py` が正本で、court datasetの
-登録表で選択し、runnerでの明示除外はありません。CIとローカル計測は `spin test -q --no-cov --dist=worksteal`、
-worker数の明示（ローカル既定2、CIは[分割設定](sharding.ja.md)参照）、native thread各1、CUDA不可視、`--durations=50 --durations-min=1`、JUnitを使います。
-
-pytestのstdout/stderrはjobログへ転送し、`pytest.log`にも保存します。出力pipeが閉じた場合はlauncherを失敗にし、テストのprocess groupを停止します。
-
+[CI](../../.github/workflows/ci.yml) は計測ランナーから `spin test --unit-ci` を実行します。
+対象は[テスト方針](../../tests/README.md#ci-とローカル実行)に従います。
+[Spin](../../.spin/cmds.py) がパスと marker 式を渡し、各 worker の [unit_plugin.py](unit_plugin.py) が
+収集ファイルと選択前後の対象 node ID を照合します。ランナーは worker 間の一覧、実行 phase、JUnit の一致を検証します。
+`Python` は `Lint` と `CPU Unit` の両方の成功を要求します。
 
 ## レーン登録表と計画
 
-[`lanes.json`](lanes.json) には、CPUの常時実行から外す **file単位の例外だけ** を登録します。
-各suiteは `id`（一意の識別子）、
-`files`（実在する明示的なtest path）、`paths`（依存先のrepo相対shell pattern）、
-`reason`・`owner`（空でない文字列）を持ちます。fileの重複・不存在、未知の項目、
-担当者・理由の欠落、不正なpatternはplanを失敗にします。fileの探索は `pyproject.toml` の
-pytest設定に従います。未登録fileは常に実行し、登録済みfileは新規caseを含む収集case全体が
-例外の対象です。ただし `system_deps` は下記のとおりmarker付きcaseだけ繰延べを上書きします。`paths` が空でないsuiteは、自身のtest file変更でも実行します。
-空の `paths` 配列は、通常のpath選別PRでは自身のtest file変更も含めて繰延べる明示指定です。
-ユーザーが承認した全repoのarchitecture巡回に使います。後述の全件要求には、すべてのsuiteを含めます。
-登録時は局所helper・設定・依存先のpathも含めてください。suite一覧・理由・担当者の正本は登録表です。
-
-PRではeventの `base.sha..head.sha` を比較し、前のPR runが取消されても全commitの変更を含めます。
-path選別はPRだけです。mainへのpushと手動dispatchは常に全CPUを要求し、定期レーンは作りません。
-共有基盤（`src/utils`・`src/tasks/base`・`tests/support`・すべての `conftest.py`・依存設定/lock・
-`.spin`・workflow・本CIツール/登録表）の変更、rename、削除、差分取得不能では理由付きで全件を
-要求します。不正な登録表・planを部分実行へ変換しません。
-
-標準ライブラリだけを使う `plan` jobが、source・run・plan作成時のattemptを固定した
-`plan.json` を1つ生成し、全shardと `Python` 集約へ渡します。部分再実行でも
-[shardの識別情報とattemptの規則](sharding.ja.md#証拠と失敗)に従って同じplanを使います。
-
-```bash
-python3 -m scripts.ci_metrics.plan --output .ci-plan/plan.json
-```
-
-コマンドは `GITHUB_EVENT_PATH` とActions contextを読みます。登録表とsourceのtest file台帳を
-各checkoutと照合します。通常のshardコマンドに `--lane-plan .ci-plan/plan.json` を指定し、
-任意のpytest引数とは併用できません。plan未指定のローカルshard計測は明示的に全CPUを要求します。
-
-planと集約のsummaryには、繰延べsuite・担当者・理由・mainで最後に全件成功したcommitを表示します。
-read-only Actions APIで直近30件までの成功したmain pushを探索し、祖先関係・policy・run/attempt・
-`cpu-test-coverage-*` の証拠を検証します。jobの緑・部分run・全skipのsuiteは成功証拠にしません。
-証拠の欠落・期限切れ・非互換・API失敗は理由付きの **unknown** として残します。
-coverage artifactは90日保存し、成功indexをrepoへcommitしません。
+[ローカルの push 前検査](prepush.py) はファイル単位の規約検査を [lanes.json](lanes.json) から読みます。
+[分割ツール](sharding.ja.md) は過去の計測の検証に使えます。
+`cpu-file-times.json` にはストレージ復旧の収集試験が読む 2 ファイルの実測値だけを残しています。
+比較には当時のプロファイルを明示してください。CI はどちらのファイルも読みません。
 
 ## Push 前の規約テスト
 
@@ -68,36 +36,15 @@ PR CIで未選択の規約テストが失敗したら、失敗したnode ID、CI
 
 ## 追加のテスト実行環境
 
-`player-publication` レーンでは固定済み `third_party/DINO` を準備し、
-`prepare_dino_cpu --output .ci-dino-cpu` で上流の `vision.cpp` をCUDAなしでビルドします。
-`TENNIS_LAB_DINO_EXTENSION`に出力先の`MultiScaleDeformableAttention.so`の絶対pathを指定し、本物の matcher/loss を読み込みます。
-attention の forward/backward は例外のままで、model forwardの代替はしません。
-CIの準備不足は公開loss 2件のskipにせず失敗にします。
-
-`javascript` レーンは既存の `*.test.mjs` を `node --test` で実行し、
-外部資産不要の detection refresh race を実行します。このレーンでは固定済みのPlaywrightとChromium headless shellを準備します。
-court datasetのfake renderとtemp rootによるtyped configは通常のCPU選択に含みます。
-
-GPUと `local_data and not cuda` の手動受入は
-[ローカルrunnerの使い方](../github_actions/README.md#使い方)を参照してください。
+公開 loss のローカル検証には固定済み `third_party/DINO` を初期化し、
+`.venv/bin/python -m scripts.ci_metrics.prepare_dino_cpu --output .ci-dino-cpu` を実行します。
+`TENNIS_LAB_DINO_EXTENSION` に `.ci-dino-cpu/MultiScaleDeformableAttention.so` の絶対パスを設定します。
+CPU で実際の matcher と loss を読み込めます。attention の forward と backward は例外のままです。
+ブラウザ検証には `npm ci --prefix scripts/ci_metrics` と
+`scripts/ci_metrics/node_modules/.bin/playwright install chromium --only-shell` を使います。
+GPU・ローカル資産の検証は[ローカル runner の使い方](../github_actions/README.md#使い方)を参照してください。
 
 ## 固定したシステム実行環境
-
-実ffmpeg/rcloneを使うテストは `system_deps` で宣言します。通常のCPU suiteでは、
-CPU分割ジョブに加えて専用の **System dependency tests** jobを実行します。
-[ナレッジ記録専用PR](../../.agents/ops/lib/README.md#ナレッジ記録専用prのci)はマージ前にKnowledge libraryの検査を使います。
-marker付きcaseは、通常CPU suiteで同じfileの通常caseがpath選別で繰延べられても実行します。
-専用へ移すのはmarker付きcaseだけで、依存不要の隣接caseは登録表のfile方針を保ちます。
-Driveのconfig拒否2件はlocal config fixtureで検証し、rcloneを必要としません。
-専用jobも必須 `Python` 集約に含めます。準備失敗、証拠の欠落・重複、誤った経路、skip・xfailを
-成功にしません。完全分割とartifactの契約は[分割の正本](sharding.ja.md#証拠と失敗)を参照してください。
-
-通常CPU群はsystem installerとaptを呼びません。browserを要求するplanでは `npm ci` と
-`playwright install chromium --only-shell` を実行し、`--with-deps` は使いません。
-hosted runnerにある共有libraryを使い、取得・起動失敗は明示失敗にします
-（`CI_REQUIRE_BROWSER=1`）。package managerへのfallbackはありません。
-Ubuntu配布元の不通は準備を止めませんが、GitHub/PyPI/npm・Playwright CDNへの依存は残ります。
-専用jobはbrowser/DINOの準備を必要としません。
 
 版・URL・期待SHA-256の正本は [`system-deps.json`](system-deps.json) だけです。
 hostに別版があっても、installerは固定版を使います。
@@ -106,13 +53,12 @@ hostに別版があっても、installerは固定版を使います。
 - rclone: [公式v1.76.0](https://downloads.rclone.org/v1.76.0/)。署名付きSHA256SUMSとrelease公開鍵をmanifestとともに保存します。準備のたびに隔離GPG keyringで署名と固定fingerprintを検証し、archiveのpinを署名済みentryと照合します。keyserverと実行時のchecksum探索は使いません。[上流の署名仕様](https://rclone.org/release_signing/)を参照してください。
 
 取得は接続15秒・curl全体180秒・retryなしで終了します。展開・実行前にSHA-256を照合し、
-`.ci-system-deps-cache` にあるarchiveも再照合します。CIはcold archive directoryから開始し、
-localでの再利用は任意です。cache破損時も別取得へ切り替えず失敗します。
+`.ci-system-deps-cache` にあるarchiveも再照合します。cache破損時も別取得へ切り替えず失敗します。
 指定されたbinary memberだけを取り出し、版とlibx264を検査してから `GITHUB_PATH` へbinを公開します。
-sudo/apt、別配布元、host binaryへのfallbackはありません。Actionsの準備stepは8分で打ち切ります。
+sudo/apt、別配布元、host binaryへのfallbackはありません。
 
 更新担当は `Motoki0705` です。pin更新時は上流release/digestとrclone署名/fingerprintを確認し、
-必要なら署名済みsumsを更新し、実binary全件・取得/経路の故障注入・CIを再実行します。
+必要なら署名済みsumsを更新し、実binary全件・取得時の故障注入を再実行します。
 不一致が起きたchecksumを自動更新しません。localでの準備:
 
 ```bash
@@ -122,40 +68,9 @@ export PATH="$PWD/.ci-system-deps/bin:$PATH"
 
 ## テスト増減とコストの警告
 
-`Python` 集約jobはcoverage監査後に1つの参考レポートをjob summaryへ追加します。
-file別case追加・削除・純増、時間予算を超えるcase（新規・今回超過・既存・比較元なしで不明）、
-展開数の大きいparametrize関数、重いcase/fixture setup、file別profileと実測phase秒のずれ
-（差分と百分率）を示します。閾値と解釈の正本は
-[テスト方針](../../tests/README.md#ケース数と実行時間)で、超過によってCIを失敗にしません。
-
-比較元はPR baseの祖先（main/手動では現在commitの祖先）にある、直前の検証済み全件成功main push
-runです。現在runは除外します。read-only APIで成功したmain runを直近30件まで調べます。
-成果物の欠落・期限切れ、別schema、不正/欠損データ、祖先確認不能、API失敗は理由付きで表示します。
-直前の全件成功を特定した後は、そのgrowthデータの欠損・非互換を古い比較元で黙って埋めません。
-導入直後は通常growth比較元がない旨を表示しますが、現在のコストとprofile差は表示できます。
-
-Dがある回では、比較元側も含めて比較をRのfileだけに限定すると明示します。
-繰延べcaseは未計測で、削除・skip・0秒として扱いません。関数のfamilyはpytestの `originalname`・
-parent identity・callspec情報で決め、parameter IDの括弧を解析しません。
-collection詳細はworker間で照合し、既存の `inventory.json` とlane/coverage schemaは変更しません。
-詳細が欠けた場合は理由付きでコストレポートを省き、coverageの判定には影響させません。
-
-fixture行にはscope・実setup回数・setup合計・最長の単発setupを示します。
-予算超過は単発の実行で判定し、軽い複数回の合計を重い1回と誤認しません。
-fixture時間はcase setupの内数で、phase合計へ再加算しません。setup skipに伴うcall欠測は
-未計測のままstatusを表示します。profileは実際の分割に使ったfingerprintと照合し、
-欠落・不一致は理由を示し、新規fileはprofile未計測と表示します。
-
-同じレポートに分割profileのrun・commit・case件数・分割file数を表示します。要求対象と
-計測済みfile・分割caseを照合し、全件要求ならprofile計測時からのcase件数差も示します。
-通常shardについて、分配時の推定値とsetup・call・teardownの実測合計秒を並べ、
-それぞれの最小・最大・平均・最大/平均を示します。専用runtime jobは偏りの集計から外します。
-未計測率の増加や実測負荷の偏りが続く場合は、
-[profile更新コマンド](sharding.ja.md#実測profileの再生成)で更新候補を確認します。
-
-`cpu-test-coverage-<run>-<attempt>` artifactには、`growth.json`（schema 1、完全な要求対象
-inventory/詳細/results/fixtureコストとrun identity、または不完全な理由）、`growth-summary.json`（全レポート行）、
-`growth-summary.md` も90日保存します。summaryの各表は20行までで、全行はJSONに残します。
+過去の分割実行の集約には `growth.json` と `growth-summary.json` があります。
+現在の計測では `inventory-details.json`、`results.json`、`summary.json` 内の fixture 時間を使い、
+[テスト予算](../../tests/README.md#ケース数と実行時間)と照らし合わせます。
 
 ## 実行・中断後の回収
 
@@ -234,16 +149,8 @@ eventの直列化/flush時間とreport生成時間を記録します。write時�
 
 ## Actionsのattempt
 
-CIは依存準備より前にrunnerを記録します。summary・REST snapshot・artifactは `always()`
-で準備/テスト失敗後にも実行します。強制cancel・runner消失でuploadができない場合も、
-REST側ではcancel/不完全なattemptとして残ります。
-cache hitは `setup-uv` の出力から取り、取得できないものはunknownです。
-
-lane planとshard計測のartifact名はattemptを含まず、再実行で上書きされます。
-部分再実行の条件・検査・証拠は[分割の説明](sharding.ja.md#証拠と失敗)を参照してください。
-
-job内のREST snapshotは暫定値です。自身のjob、upload、post-cacheがまだ終わっていません。
-**job終了後**に再取得して全runner時間と後処理を確定します。
+テスト失敗時も attempt ごとに `cpu-unit-<run>-<attempt>` を保存し、`summary.md` を表示します。
+全 runner 時間と後処理時間を確定するときは workflow 終了後に取得してください。
 
 ```bash
 .venv/bin/python -m scripts.ci_metrics fetch-actions --repo Motoki0705/tennis-lab \
@@ -263,8 +170,7 @@ queueはattempt起点→最初のjob開始と、各job作成→開始を分け�
 `created_at`、再実行は要求時刻を取得できないことが多いため `run_started_at` を**代理値と
 明記**します。独立に観測できた場合だけ `requested_at` を渡します。check完了時間は起点から
 指定checkすべての完了まで（既定 `--check Python`、複数指定可）です。失敗/cancel attemptや
-並行した別jobも含む**全jobのrunner時間の和**とは分けます。`Python` は
-[repoの運用規則](../../.agents/README.md#github運用ルール初版)で定めるmerge必須checkでもあります。
+並行した別jobも含む**全jobのrunner時間の和**とは分けます。
 
 stepはcheckout、uv/cache/install、apt、lint、pytest、post、その他を分け、元の時刻と結論を
 保存します。時刻欠測は理由付き未確定値で、0秒の成功にはしません。skipはskipのままです。
@@ -285,7 +191,3 @@ job構成比較ではsource、inventory、runner image/CPU/RAM、依存、worker
 APIの正本は [pytest hooks](https://docs.pytest.org/en/stable/reference/reference.html#hooks)、
 [Actions attempt API](https://docs.github.com/en/rest/actions/workflow-runs#get-a-workflow-run-attempt)、
 [`setup-uv`出力](https://github.com/astral-sh/setup-uv#outputs)です。
-
-監査済みの成功main CIから分割重みを更新するには
-[`update-profile` コマンド](sharding.ja.md#実測profileの再生成)を使います。
-同じガイドに診断用の `profile` と同一条件のActions比較も記載しています。

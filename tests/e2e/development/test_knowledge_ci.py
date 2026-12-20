@@ -127,7 +127,7 @@ def _scope(
 
 
 @pytest.mark.parametrize("research_only", [False, True], ids=["library", "research"])
-def test_workflows_only_route_record_prs_to_the_light_checks(
+def test_record_classification_is_local_to_the_knowledge_workflow(
     repo: Path,
     workflows: dict[str, Any],
     research_only: bool,
@@ -153,10 +153,15 @@ def test_workflows_only_route_record_prs_to_the_light_checks(
     _write(repo, SOURCE, "Base-only changes are not part of the PR.\n")
     _commit(repo, "Advance main")
     base, merge = _merge(repo, head)
-    ci_steps = workflows["ci"]["jobs"]["scope"]["steps"]
+    # A positive records-only classification must never gate lint or CPU Unit.
+    jobs = workflows["ci"]["jobs"]
+    for job in ("lint", "tests"):
+        assert "if" not in jobs[job] and "needs" not in jobs[job]
+        assert all(
+            "records_only" not in step.get("if", "") for step in jobs[job]["steps"]
+        )
     knowledge = workflows["knowledge"]["jobs"]
     library_steps = knowledge["knowledge"]["steps"]
-    ci_scope = next(step for step in ci_steps if step.get("id") == "knowledge")
     library_scope = next(step for step in library_steps if step.get("id") == "scope")
     pr = _actions_env(repo, "pull_request", head, base, merge)
     expected = {
@@ -166,13 +171,11 @@ def test_workflows_only_route_record_prs_to_the_light_checks(
         "base_sha": base,
         "merge_sha": merge,
     }
-    for step in (ci_scope, library_scope):
-        assert _scope(repo, step, pr)[0] == expected
+    assert _scope(repo, library_scope, pr)[0] == expected
     push = _actions_env(repo, "push", head, base, merge)
-    for step in (ci_scope, library_scope):
-        output, log = _scope(repo, step, push)
-        assert output == {"records_only": "false"}
-        assert "push uses ordinary CI" in log
+    output, log = _scope(repo, library_scope, push)
+    assert output == {"records_only": "false"}
+    assert "push uses ordinary CI" in log
 
     assert knowledge["knowledge-webui"]["needs"] == ["knowledge"]
     assert knowledge["knowledge-webui"]["if"] == (
@@ -264,7 +267,8 @@ def test_unpinned_or_unavailable_git_evidence_requests_ordinary_ci(
     head = _commit(repo, "Records")
     base, merge = _merge(repo, head)
     env = _actions_env(repo, "pull_request", head, "", merge)
-    scope = workflows["ci"]["jobs"]["scope"]["steps"][-1]
+    steps = workflows["knowledge"]["jobs"]["knowledge"]["steps"]
+    scope = next(step for step in steps if step.get("id") == "scope")
     output, log = _scope(repo, scope, env)
     assert output == {"records_only": "false"}
     assert "PR base must be a full commit SHA" in log

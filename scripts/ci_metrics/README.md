@@ -2,61 +2,19 @@
 
 [日本語](README.ja.md) · [简体中文](README.zh-CN.md)
 
-These tools plan and observe the CPU suite using the
-[sharding and coverage audit](sharding.md); the default local command remains unsharded and complete. The CPU marker
-expression remains owned by `.spin/cmds.py`; the court dataset integration is
-selected through the registry with no runner exclusion. Both CI and the local measurement runner use
-`spin test -q --no-cov --dist=worksteal`, an explicit worker count (local default two; CI choices in [sharding](sharding.md)), native thread counts of one,
-CUDA hidden, `--durations=50 --durations-min=1`, and JUnit.
-
-Pytest stdout/stderr is streamed to the job log and saved in `pytest.log`. A closed output pipe fails the launcher and terminates its test process group.
-
+[CI](../../.github/workflows/ci.yml) runs `spin test --unit-ci` through the measurement runner.
+The [test policy](../../tests/README.md#ci-とローカル実行) defines the scope.
+[Spin](../../.spin/cmds.py) supplies the paths and marker expression.
+On every worker, [unit_plugin.py](unit_plugin.py) checks file discovery and compares the original eligible node IDs
+with the selection. The runner verifies the worker inventories, executed phases and JUnit results.
+The `Python` check requires both `Lint` and `CPU Unit` to succeed.
 
 ## Lane registry and planning
 
-[`lanes.json`](lanes.json) registers **only file-level exceptions** to always-run
-CPU tests. Each suite requires `id` (unique identifier), `files` (existing explicit test
-paths), `paths` (repository-relative shell patterns for dependencies), `reason`
-and `owner` (nonempty strings). Overlapping files, missing files, unknown fields,
-missing owners/reasons and invalid patterns fail planning. Files follow the
-pytest discovery patterns in `pyproject.toml`. Unregistered files always run;
-an exception covers ordinary cases in that file, including new cases. The `system_deps` runtime overrides deferral only for marked cases (see below).
-For a suite with nonempty `paths`, changing its own test file also requests it.
-An empty `paths` array explicitly defers the suite on ordinary path-selected PRs,
-including changes to its own test file. This is used for the user-approved whole-repository
-architecture sweep. Full requests described below still include every suite.
-Include local helpers, configuration and dependency paths when registering a suite;
-the registry owns the suite list, rationale and owner.
-
-PRs compare the event's `base.sha..head.sha`, covering all commits even after a
-previous PR run was cancelled. Path selection applies only to PRs. Main pushes
-and manual dispatch always request the complete CPU target; there is no scheduled
-lane. Shared infrastructure (`src/utils`, `src/tasks/base`, `tests/support`, any
-`conftest.py`, dependency configuration/lock, `.spin`, workflows and these CI
-tools/registry), renames, deletions and unavailable diffs request all tests with
-explicit reasons. Invalid registries/plans fail instead of becoming a subset.
-
-The standard-library-only `plan` job produces one fixed `plan.json` for every
-shard and the `Python` aggregate. It pins source, run and the plan's creation
-attempt; partial reruns reuse it under the [shard identity and attempt rules](sharding.md#evidence-and-failure-semantics):
-
-```bash
-python3 -m scripts.ci_metrics.plan --output .ci-plan/plan.json
-```
-
-The command reads `GITHUB_EVENT_PATH` and the Actions context. The registry and
-source test-file inventory are checked against each checkout. Pass that plan to
-the normal shard command with `--lane-plan .ci-plan/plan.json`; arbitrary pytest
-arguments cannot be combined with a lane plan. Without a plan, local sharded
-measurements explicitly request the full CPU target.
-
-Plan and aggregate summaries list deferred suites, owner, reason and the last
-verified full main success commit. Read-only Actions API lookup checks up to the
-latest 30 successful main push runs and verifies ancestry, policy, run/attempt
-and `cpu-test-coverage-*` evidence. Green jobs, partial runs or all-skipped suites
-do not establish suite success. Missing/expired/incompatible evidence and API
-errors remain **unknown**, with a reason. Coverage artifacts are kept for 90 days;
-no success index is committed to the repository.
+[Pre-push checks](prepush.py) read file groups from [lanes.json](lanes.json).
+The [shard tools](sharding.md) can inspect historical measurements.
+`cpu-file-times.json` contains only the two file times used by the storage recovery collection test.
+Supply the original profile explicitly for comparisons. CI uses neither file.
 
 ## Pre-push convention tests
 
@@ -82,42 +40,15 @@ URL, and selection output for that HEAD.
 
 ## Optional test runtimes
 
-The `player-publication` lane initializes pinned `third_party/DINO` and runs
-`prepare_dino_cpu --output .ci-dino-cpu`. This compiles upstream `vision.cpp`
-without CUDA, solely so real matcher/loss imports work. Attention forward/backward
-still raise; no model forward is replaced. Set `TENNIS_LAB_DINO_EXTENSION` to the absolute path
-of `.ci-dino-cpu/MultiScaleDeformableAttention.so`.
-Missing preparation fails CI instead of skipping the two publication loss cases.
-
-The `javascript` lane wraps existing `*.test.mjs` with `node --test` and runs the
-self-contained detection refresh race. This lane prepares the pinned Playwright package
-and Chromium headless shell. Browser preparation failures fail the requested tests.
-Court dataset fake-render integration and temporary-root
-typed configuration contracts use the normal CPU selection.
-
-Manual GPU and `local_data and not cuda` acceptance are documented in the
-[local runner instructions](../github_actions/README.md#使い方).
+For local publication loss tests, initialize pinned `third_party/DINO` and run
+`.venv/bin/python -m scripts.ci_metrics.prepare_dino_cpu --output .ci-dino-cpu`.
+Set `TENNIS_LAB_DINO_EXTENSION` to the absolute path of `.ci-dino-cpu/MultiScaleDeformableAttention.so`.
+The build permits real matcher and loss imports on CPU. Attention forward and backward still raise.
+For browser tests, run `npm ci --prefix scripts/ci_metrics` and
+`scripts/ci_metrics/node_modules/.bin/playwright install chromium --only-shell`.
+For GPU and local assets, see the [local runner instructions](../github_actions/README.md#使い方).
 
 ## Pinned system runtimes
-
-Tests that execute real ffmpeg/rclone carry `system_deps`. A run of the ordinary
-CPU suite requires one dedicated **System dependency tests** job in addition to
-the ordinary CPU shards. [Knowledge records-only PRs](../../.agents/ops/lib/README.md#ナレッジ記録専用prのci)
-use the Knowledge library checks before merge. These marked cases run with the CPU suite, including in files
-whose ordinary cases are path-deferred. Only marked cases move to that job;
-unmarked neighbours keep the file registry policy. Two Drive configuration-refusal
-cases use a local configuration fixture and need no rclone. The runtime job is
-included in the required `Python` aggregate. Runtime preparation failure, missing
-or duplicate observations, unexpected routing, skip and xfail fail acceptance.
-The complete partition and artifact contract is in [sharding](sharding.md#evidence-and-failure-semantics).
-
-Ordinary shards never invoke the system installer or apt. Browser-enabled requests
-use `npm ci` and `playwright install chromium --only-shell` without `--with-deps`;
-they use the hosted runner's existing shared libraries. Download or browser launch
-failure is explicit (`CI_REQUIRE_BROWSER=1`), with no package-manager fallback.
-Ubuntu archive unavailability therefore does not gate preparation; GitHub/PyPI/npm
-and the Playwright CDN remain external dependencies. The dedicated job needs none
-of the browser/DINO preparation.
 
 [`system-deps.json`](system-deps.json) is the only version/URL/SHA-256 registry.
 The installer always uses its pins, even when the host has another version:
@@ -127,15 +58,13 @@ The installer always uses its pins, even when the host has another version:
 
 Each download has a 15-second connection limit, a 180-second total curl limit and
 no retry. SHA-256 is checked before extracting or executing a binary, including
-archives already present in `.ci-system-deps-cache`. The CI job starts with a cold
-archive directory; local reuse is optional. Bad cached bytes fail rather than
+archives already present in `.ci-system-deps-cache`. Bad cached bytes fail rather than
 triggering a different download. Only the named `ffmpeg` and `ffprobe` regular-file members are extracted from the same SHA-256-verified FFmpeg archive, together with the named `rclone` member. Both FFmpeg tool versions and the libx264 encoder are checked before publishing `bin` to `GITHUB_PATH`.
-There is no sudo/apt, alternate supplier or host-binary fallback. The Actions
-preparation step has an eight-minute limit.
+There is no sudo/apt, alternate supplier or host-binary fallback.
 
 Owner: `Motoki0705`. Updating pins requires checking the upstream release/digest,
 verifying the rclone signature/fingerprint, replacing its signed sums if needed,
-and rerunning all real-binary cases plus installer/routing fault tests and CI.
+and rerunning all real-binary cases plus installer fault tests.
 Do not update a checksum automatically after a mismatch. For local preparation:
 
 ```bash
@@ -145,52 +74,9 @@ export PATH="$PWD/.ci-system-deps/bin:$PATH"
 
 ## Test growth and cost warnings
 
-The `Python` aggregate adds one informational report to the job summary after
-the coverage audit. It shows per-file case additions/removals/net changes, cases
-above the time budget (new case, newly over budget, existing, or unknown without
-a baseline), large parametrized functions, expensive case/fixture setups, and
-file-level profile versus measured phase seconds (absolute and percentage drift).
-The thresholds and their interpretation are owned by the
-[test policy](../../tests/README.md#ケース数と実行時間); exceeding them never fails CI.
-
-The comparison uses the latest verified full successful main push run whose
-commit is an ancestor of the PR base (or the current commit for main/manual
-runs), excluding the current run. Read-only API lookup checks at most 30 successful
-main runs. Missing/expired artifacts, incompatible schemas, malformed/missing
-data, unavailable ancestry and API failures are displayed with reasons. Once the
-latest full success is identified, incompatible/missing growth data does not
-silently select an older baseline. The first run after enabling this report will
-normally show no growth baseline; current costs and profile drift still appear.
-
-When D is nonempty, the report explicitly limits comparisons to R's files,
-including the baseline side. Deferred tests have no measured cost and are never
-reported as removed, skipped, or zero seconds. Pytest `originalname`, parent
-identity and callspec metadata determine function families; parameter IDs are
-not parsed for brackets. Collection metadata is checked across workers without
-changing `inventory.json` or the lane/coverage schema. Missing details disable
-the cost report with a reason, leaving the coverage verdict independent.
-
-Fixture rows show scope, actual setup executions, summed setup and the longest
-single setup. A fixture exceeds the budget only when a single execution does;
-many cheap executions are not one expensive setup. Fixture time is already
-contained in case setup and is never added to test phase totals. Missing call
-phases on setup skips remain unmeasured, with status shown. Profile comparison
-uses the exact scheduling profile fingerprint; missing or mismatched profiles
-show a reason, and new files are labelled unmeasured in the profile.
-
-The same report shows the scheduling profile's source run, commit, case count
-and split file count. It compares the request with the measured file and split
-case inventories, and gives the case count change on full requests. The
-ordinary shard table pairs the recorded estimates with summed setup, call and
-teardown seconds and reports min, max, mean and max/mean for both. The system
-runtime job is outside this balance calculation. Rising unmeasured rates or
-persistent measured imbalance are reasons to review a candidate using the
-[profile refresh command](sharding.md#regenerate-measured-weights).
-
-The `cpu-test-coverage-<run>-<attempt>` artifact also keeps `growth.json`
-(schema 1, complete requested inventory/details/results/fixture costs and run
-identity, or an explicit incomplete reason), `growth-summary.json` (all report rows), and `growth-summary.md` for
-90 days. Summary tables show up to 20 rows each; full rows remain in JSON.
+Historical shard aggregates include `growth.json` and `growth-summary.json`.
+For current runs, compare `inventory-details.json`, `results.json` and fixture measurements in `summary.json`
+against the [test budgets](../../tests/README.md#ケース数と実行時間).
 
 ## Run and recover
 
@@ -282,18 +168,8 @@ overhead from a startup-dominated sample.
 
 ## Actions attempts
 
-CI records the runner before dependency preparation. Summary, REST snapshot, and
-artifact steps use `always()`, preserving evidence after preparation/test failures.
-Hard cancellation or a lost runner may prevent upload; REST accounting still
-records that attempt as cancelled/incomplete. Cache hit is recorded from `setup-uv`,
-and unavailable values remain unknown rather than being assumed warm.
-
-Lane plan and shard measurement artifact names omit the attempt and are overwritten
-on reruns. See [sharding](sharding.md#evidence-and-failure-semantics) for partial rerun
-conditions, validation and evidence.
-
-The in-job REST snapshot is provisional: its own job/upload/post-cache steps have
-not completed. Fetch again **after** the job ends for final all-runner/post time:
+Each attempt uploads `cpu-unit-<run>-<attempt>` and publishes `summary.md` even after a test failure.
+For complete runner and post-job times, fetch the measurements after the workflow finishes.
 
 ```bash
 .venv/bin/python -m scripts.ci_metrics fetch-actions --repo Motoki0705/tennis-lab \
@@ -317,8 +193,7 @@ is usually unavailable, so `run_started_at` is explicitly labelled a proxy.
 Provide `requested_at` only when independently observed. Check completion is from
 that origin to completion of all named observed checks (`--check Python`, repeat
 for several). It is reported separately from the **sum of every job's runner
-time**, including failed/cancelled attempts and other concurrent jobs. `Python`
-is also the required merge check, as defined in the [repository workflow](../../.agents/README.md#github運用ルール初版).
+time**, including failed/cancelled attempts and other concurrent jobs.
 
 Step categories distinguish checkout, uv/cache/install, apt, lint, pytest, post,
 and other setup/measurement work. Raw step timestamps and conclusions are kept.
@@ -346,8 +221,3 @@ The measured candidate decisions and baseline evidence are in
 The implementation uses [pytest hooks](https://docs.pytest.org/en/stable/reference/reference.html#hooks),
 [Actions attempt APIs](https://docs.github.com/en/rest/actions/workflow-runs#get-a-workflow-run-attempt),
 and [`setup-uv` cache outputs](https://github.com/astral-sh/setup-uv#outputs).
-
-Refresh scheduling weights from audited successful main CI with the
-[`update-profile` command](sharding.md#regenerate-measured-weights). The same
-guide describes the diagnostic `profile` command and the matched Actions
-comparison.

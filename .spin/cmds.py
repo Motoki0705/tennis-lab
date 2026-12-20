@@ -33,6 +33,9 @@ DEFAULT_BASE = "origin/main"
 DEFAULT_LINT_PATHS = ("src", "tests", ".spin")
 DEFAULT_TYPECHECK_PATHS = ("src", "tests", ".spin/cmds.py")
 CI_MARKER_EXPRESSION = "not local_data and not cuda and not postgres"
+UNIT_MARKER_EXPRESSION = (
+    f"{CI_MARKER_EXPRESSION} and not system_deps and not integration and not e2e"
+)
 PYTHON_SUFFIXES = frozenset({".py", ".pyi"})
 
 
@@ -122,12 +125,26 @@ def _run_typecheck(paths: Sequence[str]) -> None:
 def _pytest_command(
     *,
     include_environmental: bool,
+    unit_ci: bool,
     coverage: bool,
     serial: bool,
     extra_args: Sequence[str],
 ) -> list[str]:
     command = [sys.executable, "-m", "pytest"]
-    if not include_environmental:
+    if unit_ci:
+        command.extend(
+            [
+                "tests/unit",
+                "src/tennis_web/tests",
+                "-m",
+                UNIT_MARKER_EXPRESSION,
+                "-p",
+                "scripts.ci_metrics.unit_plugin",
+                "-p",
+                "scripts.ci_metrics.require_execution",
+            ]
+        )
+    elif not include_environmental:
         command.extend(["-m", CI_MARKER_EXPRESSION])
     if coverage:
         command.extend(["--cov=src", "--cov-report=term-missing"])
@@ -540,6 +557,9 @@ def typecheck(all_files: bool, base: str, paths: tuple[Path, ...]) -> None:
     is_flag=True,
     help="Include tests marked local_data, cuda or postgres.",
 )
+@click.option(
+    "--unit-ci", is_flag=True, help="Select and audit the complete CPU unit suite."
+)
 @click.option("--coverage", is_flag=True, help="Collect coverage for src/.")
 @click.option(
     "--serial",
@@ -549,16 +569,20 @@ def typecheck(all_files: bool, base: str, paths: tuple[Path, ...]) -> None:
 @click.argument("pytest_args", nargs=-1, type=click.UNPROCESSED)
 def test(
     include_environmental: bool,
+    unit_ci: bool,
     coverage: bool,
     serial: bool,
     pytest_args: tuple[str, ...],
 ) -> None:
     """Run pytest, forwarding remaining arguments directly to pytest."""
-    if not include_environmental:
+    if unit_ci and include_environmental:
+        raise click.UsageError("--unit-ci and --all are mutually exclusive.")
+    if not unit_ci and not include_environmental:
         click.echo(f"Excluding pytest markers: {CI_MARKER_EXPRESSION}")
     _run(
         _pytest_command(
             include_environmental=include_environmental,
+            unit_ci=unit_ci,
             coverage=coverage,
             serial=serial,
             extra_args=pytest_args,

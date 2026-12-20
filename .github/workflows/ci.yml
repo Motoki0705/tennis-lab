@@ -1,100 +1,17 @@
 name: CI
 
 on:
+  pull_request:
+  push:
+    branches: [main]
   workflow_dispatch:
-    inputs:
-      shards:
-        description: Ordinary CPU job count (system dependency and PostgreSQL jobs run separately)
-        type: choice
-        options: ["1", "2", "4", "6", "8", "10"]
-        default: "10"
-        required: true
-      workers:
-        description: Pytest processes per 4-vCPU CPU runner (native threads remain one)
-        type: choice
-        options: ["2", "4"]
-        default: "2"
-        required: true
-
-env:
-  CI_SHARD_COUNT: ${{ inputs.shards || '10' }}
-  CI_WORKERS: ${{ inputs.workers || '2' }}
-
-concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
-  actions: read
 
 jobs:
-  scope:
-    name: Check record-only paths
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      knowledge_records_only: ${{ steps.knowledge.outputs.records_only }}
-    steps:
-      - name: Checkout the event and its comparison history
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '2' }}
-          sparse-checkout: .agents/ops
-          submodules: false
-          persist-credentials: false
-      - name: Check for a knowledge records-only PR
-        id: knowledge
-        env:
-          PYTHONPATH: .agents/ops
-          # Explicit development launch of this checkout (no tl on the runner).
-          TL_RUNTIME_ROOT: ${{ github.workspace }}
-          TL_REPO_ROOT: ${{ github.workspace }}
-          TL_RUNTIME_HOME: ${{ runner.temp }}/tl-runtime
-        run: python3 -m lib.knowledge_ci scope
-
-  plan:
-    name: CPU lane plan
-    needs: [scope]
-    if: ${{ !cancelled() && needs.scope.outputs.knowledge_records_only != 'true' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    outputs:
-      suites: ${{ steps.runtimes.outputs.suites }}
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          submodules: false
-      - name: Plan CPU lanes
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 -m scripts.ci_metrics.plan --output .ci-plan/plan.json
-      - name: Select runtime preparation
-        id: runtimes
-        run: |
-          python3 - <<'PY'
-          import json, os
-          from pathlib import Path
-          suites = json.loads(Path('.ci-plan/plan.json').read_text())['requested_suites']
-          with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
-              print('suites=' + json.dumps(suites), file=output)
-          PY
-      - name: Upload CPU lane plan
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: cpu-lane-plan-${{ github.run_id }}
-          overwrite: true
-          path: .ci-plan/
-          include-hidden-files: true
-          if-no-files-found: error
-
   lint:
     name: Lint
-    needs: [scope]
-    if: ${{ !cancelled() && needs.scope.outputs.knowledge_records_only != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -102,16 +19,17 @@ jobs:
         uses: actions/checkout@v7
         with:
           submodules: false
+          persist-credentials: false
       - name: Set up Rust 1.95
         run: rustup toolchain install 1.95.0 --profile minimal --component rustfmt --component clippy
-      - name: Rust format, lint and tests
+      - name: Rust format, lint and unit tests
         working-directory: .agents/ops/native
         env:
           RUSTUP_TOOLCHAIN: "1.95.0"
         run: |
           cargo fmt --all --check
           cargo clippy --workspace --all-targets --locked -- -D warnings
-          cargo test --workspace --locked
+          cargo test --workspace --locked --lib --bins
       - name: Set up uv and Python 3.11
         uses: astral-sh/setup-uv@v7
         with:
@@ -129,133 +47,10 @@ jobs:
           .venv/bin/python -m mypy --follow-imports=skip scripts/ci_metrics
 
   tests:
-    name: CPU tests (${{ matrix.shard }})
-    needs: [plan]
+    name: CPU Unit
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ inputs.shards == '1' && 120 || 60 }}
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: ${{ fromJSON(inputs.shards == '1' && '[0]' || inputs.shards == '2' && '[0,1]' || inputs.shards == '4' && '[0,1,2,3]' || inputs.shards == '6' && '[0,1,2,3,4,5]' || inputs.shards == '8' && '[0,1,2,3,4,5,6,7]' || '[0,1,2,3,4,5,6,7,8,9]') }}
+    timeout-minutes: 60
     env:
-      # Pin worker count for reproducible comparisons; native threads stay at one.
-      PYTEST_XDIST_AUTO_NUM_WORKERS: ${{ inputs.workers || '2' }}
-      OMP_NUM_THREADS: "1"
-      MKL_NUM_THREADS: "1"
-      OPENBLAS_NUM_THREADS: "1"
-      CUDA_VISIBLE_DEVICES: ""
-      CI_REQUIRE_DINO_LOSS: "1"
-      CI_REQUIRE_BROWSER: "1"
-      NODE_PATH: ${{ github.workspace }}/scripts/ci_metrics/node_modules
-      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.ci-browser
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          submodules: false
-
-      - name: Download CPU lane plan
-        uses: actions/download-artifact@v8
-        with:
-          name: cpu-lane-plan-${{ github.run_id }}
-          run-id: ${{ github.run_id }}
-          github-token: ${{ github.token }}
-          path: .ci-plan
-
-      - name: Record runner environment
-        run: python3 -m scripts.ci_metrics capture --workers "$CI_WORKERS" --output .ci-metrics/shard-${{ matrix.shard }}/preparation
-
-      - name: Set up uv and Python 3.11
-        id: setup-uv
-        uses: astral-sh/setup-uv@v7
-        with:
-          python-version: "3.11"
-          prune-cache: false
-          cache-dependency-glob: uv.lock
-          cache-suffix: cpu
-
-      - name: Install locked CPU environment
-        run: uv sync --locked --no-group gpu --group cpu
-
-      - name: Verify CPU backend
-        run: |
-          .venv/bin/python - <<'PY'
-          import torch
-          import torchvision
-          assert torch.version.cuda is None, torch.__version__
-          print(f"torch={torch.__version__}, torchvision={torchvision.__version__}")
-          PY
-
-      - name: Prepare pinned upstream DINO CPU losses
-        if: contains(fromJSON(needs.plan.outputs.suites), 'player-publication')
-        run: |
-          git submodule update --init --depth 1 third_party/DINO
-          .venv/bin/python -m scripts.ci_metrics.prepare_dino_cpu --output .ci-dino-cpu
-          echo "PYTHONPATH=$GITHUB_WORKSPACE/.ci-dino-cpu" >> "$GITHUB_ENV"
-          echo "TENNIS_LAB_DINO_EXTENSION=$GITHUB_WORKSPACE/.ci-dino-cpu/MultiScaleDeformableAttention.so" >> "$GITHUB_ENV"
-
-      - name: Set up Node
-        if: contains(fromJSON(needs.plan.outputs.suites), 'javascript')
-        uses: actions/setup-node@v7
-        with:
-          node-version: "22"
-
-      - name: Prepare pinned Playwright and Chromium
-        if: contains(fromJSON(needs.plan.outputs.suites), 'javascript')
-        run: |
-          npm ci --prefix scripts/ci_metrics --no-audit --no-fund
-          scripts/ci_metrics/node_modules/.bin/playwright install chromium --only-shell
-
-      - name: Test
-        # Long dataset generation/recovery integrations are run explicitly.
-        env:
-          UV_CACHE_HIT: ${{ steps.setup-uv.outputs.cache-hit }}
-        run: >-
-          .venv/bin/python -m scripts.ci_metrics run
-          --output .ci-metrics/shard-${{ matrix.shard }}/tests --workers "$CI_WORKERS"
-          --shard-index ${{ matrix.shard }} --shard-count "$CI_SHARD_COUNT"
-          --shard-weights scripts/ci_metrics/cpu-file-times.json
-          --lane-plan .ci-plan/plan.json
-
-      - name: Summarize test measurements
-        if: always()
-        env:
-          SHARD: ${{ matrix.shard }}
-        run: |
-          status=0
-          python3 -m scripts.ci_metrics report --output ".ci-metrics/shard-$SHARD/tests" || status=$?
-          cat ".ci-metrics/shard-$SHARD/tests/summary.md" >> "$GITHUB_STEP_SUMMARY"
-          exit "$status"
-
-      - name: Snapshot attempt timings
-        if: always()
-        env:
-          GH_TOKEN: ${{ github.token }}
-          SHARD: ${{ matrix.shard }}
-        run: >-
-          python3 -m scripts.ci_metrics fetch-actions --repo "$GITHUB_REPOSITORY"
-          --run-id "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT"
-          --output ".ci-metrics/shard-$SHARD/actions"
-
-      - name: Upload test measurements
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: cpu-test-measurements-${{ github.run_id }}-shard-${{ matrix.shard }}
-          overwrite: true
-          path: .ci-metrics/shard-${{ matrix.shard }}/
-          include-hidden-files: true
-          if-no-files-found: error
-
-  system-deps:
-    name: System dependency tests
-    needs: [plan]
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    env:
-      # Pin worker count for reproducible comparisons; native threads stay at one.
-      PYTEST_XDIST_AUTO_NUM_WORKERS: ${{ inputs.workers || '2' }}
       OMP_NUM_THREADS: "1"
       MKL_NUM_THREADS: "1"
       OPENBLAS_NUM_THREADS: "1"
@@ -264,20 +59,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
         with:
-          fetch-depth: 0
           submodules: false
-
-      - name: Download CPU lane plan
-        uses: actions/download-artifact@v8
-        with:
-          name: cpu-lane-plan-${{ github.run_id }}
-          run-id: ${{ github.run_id }}
-          github-token: ${{ github.token }}
-          path: .ci-plan
-
-      - name: Record runner environment
-        run: python3 -m scripts.ci_metrics capture --workers "$CI_WORKERS" --output .ci-metrics/shard-system-deps/preparation
-
+          persist-credentials: false
       - name: Set up uv and Python 3.11
         id: setup-uv
         uses: astral-sh/setup-uv@v7
@@ -286,10 +69,8 @@ jobs:
           prune-cache: false
           cache-dependency-glob: uv.lock
           cache-suffix: cpu
-
       - name: Install locked CPU environment
         run: uv sync --locked --no-group gpu --group cpu
-
       - name: Verify CPU backend
         run: |
           .venv/bin/python - <<'PY'
@@ -298,147 +79,36 @@ jobs:
           assert torch.version.cuda is None, torch.__version__
           print(f"torch={torch.__version__}, torchvision={torchvision.__version__}")
           PY
-
-      - name: Install pinned system dependencies
-        timeout-minutes: 8
-        run: bash scripts/ci_metrics/install_system_deps.sh
-
       - name: Test
-        # Long dataset generation/recovery integrations are run explicitly.
         env:
           UV_CACHE_HIT: ${{ steps.setup-uv.outputs.cache-hit }}
         run: >-
           .venv/bin/python -m scripts.ci_metrics run
-          --output .ci-metrics/shard-system-deps/tests --workers "$CI_WORKERS"
-          --shard-index "$CI_SHARD_COUNT" --shard-count "$CI_SHARD_COUNT"
-          --shard-weights scripts/ci_metrics/cpu-file-times.json
-          --lane-plan .ci-plan/plan.json
-
+          --output .ci-metrics/unit --workers 4 -- --unit-ci
       - name: Summarize test measurements
         if: always()
-        env:
-          SHARD: system-deps
-        run: |
-          status=0
-          python3 -m scripts.ci_metrics report --output ".ci-metrics/shard-$SHARD/tests" || status=$?
-          cat ".ci-metrics/shard-$SHARD/tests/summary.md" >> "$GITHUB_STEP_SUMMARY"
-          exit "$status"
-
-      - name: Snapshot attempt timings
-        if: always()
-        env:
-          GH_TOKEN: ${{ github.token }}
-          SHARD: system-deps
-        run: >-
-          python3 -m scripts.ci_metrics fetch-actions --repo "$GITHUB_REPOSITORY"
-          --run-id "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT"
-          --output ".ci-metrics/shard-$SHARD/actions"
-
+        run: cat .ci-metrics/unit/summary.md >> "$GITHUB_STEP_SUMMARY"
       - name: Upload test measurements
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: cpu-test-measurements-${{ github.run_id }}-shard-${{ env.CI_SHARD_COUNT }}
-          overwrite: true
-          path: .ci-metrics/shard-system-deps/
+          name: cpu-unit-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .ci-metrics/unit/
           include-hidden-files: true
           if-no-files-found: error
-
-  postgres:
-    name: PostgreSQL analytics integration tests
-    needs: [scope]
-    if: ${{ !cancelled() && needs.scope.outputs.knowledge_records_only != 'true' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    services:
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_DB: tennis_analytics
-          POSTGRES_USER: tennis_analytics
-          POSTGRES_PASSWORD: tennis_analytics
-        ports:
-          - 5432/tcp
-        options: >-
-          --health-cmd "pg_isready -h 127.0.0.1 -U tennis_analytics -d tennis_analytics"
-          --health-interval 2s --health-timeout 3s --health-retries 15
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-        with:
-          submodules: false
-      - name: Set up uv and Python 3.11
-        uses: astral-sh/setup-uv@v7
-        with:
-          python-version: "3.11"
-          prune-cache: false
-          cache-dependency-glob: uv.lock
-          cache-suffix: cpu
-      - name: Install locked CPU environment
-        run: uv sync --locked --no-group gpu --group cpu
-      - name: Run PostgreSQL tests
-        env:
-          DATABASE_URL: postgresql+psycopg://tennis_analytics:tennis_analytics@127.0.0.1:${{ job.services.postgres.ports[5432] }}/tennis_analytics
-          CI_REQUIRE_POSTGRES: "1"
-          CUDA_VISIBLE_DEVICES: ""
-        run: .venv/bin/python -m pytest -n 0 -m postgres tests/integration/tennis_scene/analytics src/tennis_web/tests
+          retention-days: 7
 
   python:
     name: Python
-    if: ${{ always() && needs.scope.outputs.knowledge_records_only != 'true' }}
-    needs: [scope, plan, lint, tests, system-deps, postgres]
+    needs: [lint, tests]
+    if: always()
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 5
     steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          submodules: false
-      - name: Inspect run artifacts
-        id: artifacts
+      - name: Require lint and CPU Unit
         env:
-          GH_TOKEN: ${{ github.token }}
-        run: >-
-          python3 -m scripts.ci_metrics.artifacts --repo "$GITHUB_REPOSITORY"
-          --run-id "$GITHUB_RUN_ID" --count "$CI_SHARD_COUNT"
-          --output .ci-results/artifacts.json
-      - name: Download CPU lane plan
-        uses: actions/download-artifact@v8
-        with:
-          artifact-ids: ${{ steps.artifacts.outputs.plan_artifact_id }}
-          run-id: ${{ github.run_id }}
-          github-token: ${{ github.token }}
-          path: .ci-plan
-          merge-multiple: true
-      - name: Download all shard observations
-        uses: actions/download-artifact@v8
-        with:
-          artifact-ids: ${{ steps.artifacts.outputs.shard_artifact_ids }}
-          run-id: ${{ github.run_id }}
-          github-token: ${{ github.token }}
-          path: .ci-results
-      - name: Verify jobs and complete CPU coverage
-        if: always()
-        env:
-          CI_JOB_RESULTS: ${{ toJSON(needs) }}
-          GH_TOKEN: ${{ github.token }}
-        run: >-
-          python3 -m scripts.ci_metrics.shards --root .ci-results --count "$CI_SHARD_COUNT"
-          --lane-plan .ci-plan/plan.json
-          --artifact-manifest .ci-results/artifacts.json
-          --require-postgres
-          --timing-profile scripts/ci_metrics/cpu-file-times.json
-      - name: Upload CPU coverage result
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: cpu-test-coverage-${{ github.run_id }}-${{ github.run_attempt }}
-          path: |
-            .ci-results/coverage.json
-            .ci-results/artifacts.json
-            .ci-results/growth.json
-            .ci-results/growth-summary.json
-            .ci-results/growth-summary.md
-          if-no-files-found: error
-          retention-days: 90
+          LINT: ${{ needs.lint.result }}
+          UNIT: ${{ needs.tests.result }}
+        run: |
+          echo "Lint=$LINT CPU Unit=$UNIT"
+          test "$LINT" = success && test "$UNIT" = success

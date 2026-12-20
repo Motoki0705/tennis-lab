@@ -74,6 +74,40 @@ def test_recorded_regressions_are_selected_for_their_changed_path(
     assert any(changed in reason for reason in reasons if reason.startswith("run "))
 
 
+@pytest.mark.parametrize(
+    ("path", "workflows"),
+    [
+        (".github/workflows/ci.yml", {"test_ci_test_lanes.py", "test_knowledge_ci.py"}),
+        (
+            ".github/workflows/knowledge.yml",
+            {"test_ci_test_lanes.py", "test_knowledge_ci.py"},
+        ),
+        (".agents/ops/lib/knowledge_ci.py", {"test_knowledge_ci.py"}),
+        (".spin/cmds.py", {"test_ci_test_lanes.py"}),
+        ("scripts/ci_metrics/unit_plugin.py", {"test_ci_test_lanes.py"}),
+        ("docs/installation/README.ja.md", set()),
+    ],
+)
+def test_prepush_checks_current_workflows_by_file(
+    path: str, workflows: set[str]
+) -> None:
+    selected, _ = prepush.select_tests(ROOT, [path])
+    targets = {"test_ci_test_lanes.py", "test_knowledge_ci.py"}
+    assert {
+        Path(node).name
+        for node in selected
+        if Path(node.split("::")[0]).name in targets
+    } == workflows
+
+
+def test_local_rule_name_cannot_hide_a_registered_check(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setitem(prepush.LOCAL_RULES, "github-labels", prepush.Rule((), ()))
+    with pytest.raises(ValueError, match="duplicate pre-push rules.*github-labels"):
+        prepush.select_tests(ROOT, [".github/labels.yml"])
+
+
 def test_unrelated_changes_do_not_request_unscoped_tests() -> None:
     selected, reasons = prepush.select_tests(ROOT, ["assets/demonstration.webm"])
 

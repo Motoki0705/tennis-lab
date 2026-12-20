@@ -1,7 +1,7 @@
-"""Fail explicit environmental acceptance when any requested test is skipped.
+"""Fail CPU Unit and explicit acceptance if a requested test is skipped.
 
-Load with ``-p scripts.ci_metrics.require_execution``. Intended for serial manual
-asset/GPU acceptance, including module-level skips and empty selections.
+Load with ``-p scripts.ci_metrics.require_execution``. The xdist controller
+also receives collection skips and test reports from workers.
 """
 
 from __future__ import annotations
@@ -29,9 +29,7 @@ def pytest_sessionfinish(session: pytest.Session) -> None:
     if _skipped or not session.testscollected:
         reporter = session.config.pluginmanager.get_plugin("terminalreporter")
         if reporter is not None:
-            reporter.write_sep(
-                "=", "Requested acceptance was not fully executed", red=True
-            )
+            reporter.write_sep("=", "Requested tests were not fully executed", red=True)
             for nodeid in sorted(_skipped):
                 reporter.write_line(f"SKIPPED: {nodeid}", red=True)
         session.exitstatus = pytest.ExitCode.TESTS_FAILED

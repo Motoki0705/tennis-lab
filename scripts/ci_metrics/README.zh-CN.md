@@ -2,48 +2,18 @@
 
 [English](README.md) · [日本語](README.ja.md)
 
-这些工具规划并观测 CPU 测试集。CI 使用[分片与覆盖审计](sharding.zh-CN.md)，默认本地命令仍完整执行且不分片。
-CPU marker 表达式仍以 `.spin/cmds.py` 为准，court dataset
-集成测试通过注册表选择，不再由runner明确排除。CI 与本地测量均使用 `spin test -q --no-cov --dist=worksteal`、
-明确worker数量（本地默认2，CI参见[分片设置](sharding.zh-CN.md)）、各原生库线程数为 1、隐藏 CUDA、`--durations=50 --durations-min=1` 和 JUnit。
-
-pytest的stdout/stderr实时转发到job日志，并保存到`pytest.log`。输出pipe关闭时launcher失败并停止测试process group。
-
+[CI](../../.github/workflows/ci.yml) 通过测量工具运行 `spin test --unit-ci`。
+范围由[测试方针](../../tests/README.md#ci-とローカル実行)规定。
+[Spin](../../.spin/cmds.py) 提供路径和 marker 表达式。每个 worker 上的 [unit_plugin.py](unit_plugin.py)
+核对收集到的文件和筛选前后应执行的 node ID。测量工具核对各 worker 的清单、执行阶段及 JUnit 结果。
+`Python` 要求 `Lint` 和 `CPU Unit` 均成功。
 
 ## 通道注册表与计划
 
-[`lanes.json`](lanes.json) **只注册按文件指定的例外**，其余 CPU 测试始终执行。
-每个suite必须包含 `id`（唯一标识）、`files`（存在的明确测试路径）、
-`paths`（依赖项的仓库相对shell pattern）、`reason` 和 `owner`（非空字符串）。文件重复、不存在、
-未知字段、缺少负责人/理由或非法pattern都会使plan失败。文件发现遵循 `pyproject.toml` 的pytest设置。
-未注册文件始终执行；已注册文件的普通收集用例，包括新增用例，都属于该例外。`system_deps`仅对标记case覆盖推迟策略（见下文）。
-`paths` 非空时，修改suite自身的测试文件也会要求执行。
-空的 `paths` 数组明确表示在普通按路径选择的PR中延后执行，包括修改自身测试文件的PR。
-这用于用户批准的全仓库architecture巡查。下述完整执行要求仍包含所有suite。
-注册时须包括局部helper、配置与依赖路径；suite清单、理由与负责人以注册表为准。
-
-PR比较event中的 `base.sha..head.sha`，即使之前的PR run被取消，也包含所有commit的改动。
-仅PR按路径选择。main push和手动dispatch始终要求完整CPU，不设置定期通道。
-共享基础设施（`src/utils`、`src/tasks/base`、`tests/support`、所有 `conftest.py`、依赖配置/lock、
-`.spin`、workflow及本CI工具/注册表）修改、rename、删除或无法取得diff时，记录理由并执行全部。
-非法注册表或plan直接失败，不转成部分执行。
-
-只使用标准库的 `plan` job生成一个固定source、run与plan创建attempt的 `plan.json`，
-供所有shard与 `Python` 汇总使用。部分重试按[shard标识与attempt规则](sharding.zh-CN.md#证据与失败语义)复用同一plan：
-
-```bash
-python3 -m scripts.ci_metrics.plan --output .ci-plan/plan.json
-```
-
-命令读取 `GITHUB_EVENT_PATH` 与Actions context，并将注册表、源码测试文件清单与各checkout核对。
-普通shard命令添加 `--lane-plan .ci-plan/plan.json`，不能同时传任意pytest参数。
-本地分片测量未指定plan时明确要求完整CPU。
-
-plan与汇总summary列出延后suite、负责人、理由以及main最近一次完整成功的commit。
-只读Actions API最多检查最近30次成功的main push，核对祖先关系、policy、run/attempt与
-`cpu-test-coverage-*` 证据。绿色job、部分run、全部skip的suite不能证明成功。
-缺失/过期/不兼容证据与API失败均保留为附理由的 **unknown**。coverage artifact保留90天；
-不向仓库commit成功index。
+[本地推送前检查](prepush.py) 从 [lanes.json](lanes.json) 读取按文件分组的规则。
+[分片工具](sharding.zh-CN.md) 可验证历史测量。
+`cpu-file-times.json` 只保留存储恢复收集测试所需的两个文件的实测值。
+比较时请明确指定当时的测量文件。CI 不读取这两个文件。
 
 ## Push 前的规范测试
 
@@ -65,33 +35,15 @@ CI run 与 attempt 的 URL，以及该 HEAD 的选择输出。
 
 ## 额外的测试运行环境
 
-`player-publication` 通道准备固定版本的 `third_party/DINO`，通过
-`prepare_dino_cpu --output .ci-dino-cpu` 在无CUDA的环境编译上游 `vision.cpp`。
-将 `TENNIS_LAB_DINO_EXTENSION` 设为输出的 `MultiScaleDeformableAttention.so` 的绝对路径后运行真实 matcher/loss；attention forward/backward
-仍会报错，不替代模型前向计算。CI准备缺失时两项 publication loss 测试失败而非跳过。
-
-`javascript` 通道使用 `node --test` 运行现有 `*.test.mjs`，并运行不依赖外部数据的
-detection refresh race。此通道准备固定版本的Playwright与Chromium headless shell。CI准备失败不能跳过测试。
-Court dataset的fake render集成和使用临时根目录的typed config契约纳入普通CPU选择。
-
-GPU和 `local_data and not cuda` 手动验收参见
-[本地runner说明](../github_actions/README.md#使い方)。
+在本地验证发布版 loss 时，先初始化固定版本的 `third_party/DINO`，再运行
+`.venv/bin/python -m scripts.ci_metrics.prepare_dino_cpu --output .ci-dino-cpu`。
+将 `TENNIS_LAB_DINO_EXTENSION` 设为 `.ci-dino-cpu/MultiScaleDeformableAttention.so` 的绝对路径。
+此构建允许在 CPU 加载真实的 matcher 和 loss。attention 的 forward 和 backward 仍会抛出异常。
+浏览器测试使用 `npm ci --prefix scripts/ci_metrics` 和
+`scripts/ci_metrics/node_modules/.bin/playwright install chromium --only-shell`。
+GPU 和本地资源测试参见[本地 runner 说明](../github_actions/README.md#使い方)。
 
 ## 固定的系统运行环境
-
-执行真实ffmpeg/rclone的测试声明 `system_deps`。普通CPU测试除CPU分片外，还会运行一个独立的
-**System dependency tests** job。[仅含知识记录的PR](../../.agents/ops/lib/README.md#ナレッジ記録専用prのci)
-在合并前运行Knowledge library检查。
-普通CPU测试会执行带标记的case，即使同文件的普通case被路径策略推迟。专用job只运行标记case。
-不需要这些程序的相邻case仍遵守文件注册表策略。Drive的两个配置拒绝case使用本地配置fixture，
-不再依赖rclone。独立job纳入必需的 `Python` 聚合。准备失败、证据缺失/重复、错误路由、
-skip和xfail都不能算成功。完整分区和artifact契约见[分片说明](sharding.zh-CN.md#证据与失败语义)。
-
-普通CPU分片不调用system installer或apt。需要browser的plan执行 `npm ci` 和
-`playwright install chromium --only-shell`，不使用 `--with-deps`，依赖hosted runner现有共享库。
-下载或启动失败会明确失败（`CI_REQUIRE_BROWSER=1`），不会回退到package manager。
-Ubuntu镜像不可达不会阻塞准备；GitHub/PyPI/npm和Playwright CDN仍是外部依赖。
-独立job无需准备browser/DINO。
 
 版本、URL和预期SHA-256只在 [`system-deps.json`](system-deps.json) 中定义。
 即使host已有其他版本，installer也使用固定版本。
@@ -100,12 +52,12 @@ Ubuntu镜像不可达不会阻塞准备；GitHub/PyPI/npm和Playwright CDN仍是
 - rclone: [官方v1.76.0](https://downloads.rclone.org/v1.76.0/)，签名SHA256SUMS和release公钥与manifest一起保存。每次准备在隔离的GPG keyring中核对签名和固定fingerprint，再将archive pin与已签名entry核对。不使用keyserver或运行时checksum发现；参见[上游签名说明](https://rclone.org/release_signing/)。
 
 下载限制为连接15秒、curl总计180秒、不retry。解包和执行前检查SHA-256，
-包括 `.ci-system-deps-cache` 中已有的archive。CI从cold archive directory开始，本地可选择复用。
+包括 `.ci-system-deps-cache` 中已有的archive。
 cache损坏时明确失败，不改用其他下载。只提取指定binary member；验证版本和libx264后才向
-`GITHUB_PATH` 发布bin。不使用sudo/apt、其他供应源或host binary回退。Actions准备step限制为8分钟。
+`GITHUB_PATH` 发布bin。不使用sudo/apt、其他供应源或host binary回退。
 
 更新负责人为 `Motoki0705`。更新pin时检查上游release/digest、rclone签名/fingerprint，
-必要时更新签名sums，并重新执行所有真实binary case、获取/路由故障注入和CI。
+必要时更新签名sums，并重新执行所有真实binary case、获取故障注入。
 checksum不符时不得自动改写。 本地准备：
 
 ```bash
@@ -115,36 +67,9 @@ export PATH="$PWD/.ci-system-deps/bin:$PATH"
 
 ## 测试增减与成本警告
 
-`Python` 汇总job在coverage审计后向job summary追加一份参考报告，显示每个文件的用例新增、
-删除、净增，超出时间预算的用例（新增、刚超标、已有或无baseline而未知），展开数过大的
-parametrize函数，耗时的case/fixture setup，以及文件级profile与实测phase秒数的差异
-（差值和百分比）。阈值及解释以[测试方针](../../tests/README.md#ケース数と実行時間)为准，超标不会使CI失败。
-
-baseline使用PR base的祖先（main/手动执行则为当前commit的祖先）中最近一次经验证的完整成功
-main push run，排除当前run。只读API最多检查最近30次成功main run。缺失/过期artifact、
-不兼容schema、损坏/缺失数据、无法核实祖先和API失败都明确显示原因。确认最近的完整成功后，
-不会用更旧的baseline悄悄替代缺失或不兼容的growth数据。启用后的首次执行通常没有growth
-baseline，但仍可显示当前成本及profile差异。
-
-D非空时明确只比较R的文件，baseline一侧也按相同范围限制。延后用例保持未测量，
-不会被记为删除、skip或零秒。函数family取自pytest的 `originalname`、parent identity及
-callspec信息，不解析参数ID中的括号。collection详情在worker间核对，不改变现有
-`inventory.json` 或lane/coverage schema。缺少详情时显示原因并省略成本报告，coverage判定保持独立。
-
-fixture行显示scope、实际setup次数、setup合计及最长的单次setup。只按单次执行判定预算，
-不会把多次廉价setup的合计当成一次昂贵setup。fixture时间已包含于case setup，不再加入phase
-合计。setup skip导致的call缺失保持未测量，并显示status。profile必须与实际分片使用的
-fingerprint一致；缺失或不一致时显示原因，新文件标为profile未测量。
-
-同一报告显示调度profile的来源run、commit、用例数和拆分文件数。报告核对请求范围与已测
-文件及拆分用例，并为完整请求给出与profile来源的用例总数差。普通shard表并列显示调度时
-记录的估计值与实测setup、call和teardown的累计秒数，分别给出最小值、最大值、平均值及
-最大值/平均值。独立runtime job不计入负载分布。未测比例上升或实测负载持续失衡时，使用
-[profile更新命令](sharding.zh-CN.md#重新生成实测profile)查看候选。
-
-`cpu-test-coverage-<run>-<attempt>` artifact还保存 `growth.json`（schema 1，完整要求范围的
-inventory/详情/results/fixture成本与run identity，或明确的不完整原因）、`growth-summary.json`（全部报告行）及
-`growth-summary.md`，保留90天。summary每张表最多20行，JSON保留全部行。
+旧分片汇总包含 `growth.json` 和 `growth-summary.json`。
+当前测量可将 `inventory-details.json`、`results.json` 及 `summary.json` 内的 fixture 时间
+与[测试预算](../../tests/README.md#ケース数と実行時間)进行比较。
 
 ## 执行与中断恢复
 
@@ -219,16 +144,8 @@ RSS 为 pytest controller/worker 中**单进程的最大 high-water RSS**，单�
 
 ## Actions attempt
 
-CI 在依赖准备前记录 runner。summary、REST snapshot 和 artifact 步骤使用 `always()`，在
-准备或测试失败后仍尝试保存。强制取消或 runner 丢失可能阻止上传；REST 侧仍记录取消或
-不完整的 attempt。cache hit 来自 `setup-uv` 输出；
-无法获得时明确标记 unknown，不假定 warm cache。
-
-lane plan与shard测量的artifact名称不含attempt，重试时会被覆盖。
-部分重试的条件、检查与证据请参阅[分片说明](sharding.zh-CN.md#证据与失败语义)。
-
-job 内 REST snapshot 是暂定值，其自身 job、上传和 post-cache 尚未结束。**job 完成后**
-重新获取，才能确定所有 runner 和后处理时间：
+每次尝试都会保存 `cpu-unit-<run>-<attempt>` 并显示 `summary.md`，包括测试失败的情况。
+在 workflow 结束后获取完整的 runner 和后处理时间。
 
 ```bash
 .venv/bin/python -m scripts.ci_metrics fetch-actions --repo Motoki0705/tennis-lab \
@@ -247,7 +164,7 @@ queue 分别记录 attempt 起点到首个 job，以及每个 job 创建到启�
 `created_at`；重试通常无法取得请求时刻，因此 `run_started_at` **明确标为代理值**。
 仅在独立观测到真实请求时刻时提供 `requested_at`。check 完成时间是起点到所有指定
 check 完成（默认 `--check Python`，可重复）；它与包含失败/取消 attempt 及其他并行 job
-的**所有 job runner 时间之和**分开。`Python` 也是[仓库规则](../../.agents/README.md#github運用ルール初版)规定的merge必需check。
+的**所有 job runner 时间之和**分开。
 
 step 分类区分 checkout、uv/cache/install、apt、lint、pytest、post 和其他工作，保留原始
 时间戳及结论。时间缺失产生带原因的未知总量，不会作为零耗时成功；skip 保持为 skip。
@@ -268,7 +185,3 @@ job 墙钟缩短量。保留上述完整 CPU 执行入口。候选决策和 base
 API 依据：[pytest hooks](https://docs.pytest.org/en/stable/reference/reference.html#hooks)、
 [Actions attempt API](https://docs.github.com/en/rest/actions/workflow-runs#get-a-workflow-run-attempt)、
 [`setup-uv` outputs](https://github.com/astral-sh/setup-uv#outputs)。
-
-使用[`update-profile` 命令](sharding.zh-CN.md#重新生成实测profile)从经审计的
-成功main CI更新调度权重。同一指南也记录了诊断用的 `profile` 命令以及
-同条件Actions比较。
