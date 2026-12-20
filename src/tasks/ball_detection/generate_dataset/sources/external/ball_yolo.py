@@ -15,7 +15,8 @@ directory must be one of its direct entries, which the listing skips; any other
 or part written with a leading zero (``rally_07.txt`` beside ``rally_7.txt``)
 stops the build. A video too large for the release is split into
 ``<name>_(1).mp4``, ``<name>_(2).mp4``, ... whose frames continue one
-numbering. ``index`` is the 0-based decoded frame; each line is a YOLO box
+numbering; an unsplit video has no part number, so ``<name>_(0).mp4``, a gap, or
+an unsplit file beside parts stops the build. ``index`` is the 0-based decoded frame; each line is a YOLO box
 ``class cx cy w h`` normalized to the frame size (``\n`` line ends, no empty
 line, single spaces, numbers like ``0.5``, centres in ``[0, 1]``, sizes in
 ``(0, 1]``), and the ball is class ``0``. Every box of a label file is kept on
@@ -121,7 +122,8 @@ def _videos(
     """Videos and label folders of one subset, and the ``unread`` entries
     (root-relative) skipped while listing its two directories."""
     videos_dir, labels_dir = root / subset.videos, root / subset.labels
-    parts: dict[str, list[tuple[int, Path]]] = {}
+    # Part number of each video file; ``None``: the recording is not split.
+    parts: dict[str, list[tuple[int | None, Path]]] = {}
     skipped: set[str] = set()
     for path in sorted(videos_dir.iterdir()):
         if path.relative_to(root).as_posix() in unread:
@@ -130,7 +132,7 @@ def _videos(
         if path.suffix.lower() not in VIDEO_SUFFIXES or not path.is_file():
             raise ValueError(f"Unexpected entry among Ball-YOLO videos: {path}")
         match = _PART.fullmatch(path.stem)
-        video, part = (match["name"], decimal(match["part"], str(path))) if match else (path.stem, 0)
+        video, part = (match["name"], decimal(match["part"], str(path))) if match else (path.stem, None)
         parts.setdefault(video, []).append((part, path))
     labels: dict[str, Path] = {}
     for path in sorted(labels_dir.iterdir()):
@@ -150,10 +152,18 @@ def _videos(
         )
     result = []
     for video, numbered in sorted(parts.items()):
-        numbers = [part for part, _ in sorted(numbered)]
-        if numbers != [0] and numbers != list(range(1, len(numbers) + 1)):
-            raise ValueError(f"Ball-YOLO {video}: parts must be (1)..(n) without gaps, got {numbers}")
-        result.append(_Video(name, subset.sport, video, tuple(p for _, p in sorted(numbered)), labels[video]))
+        if any(part is None for part, _ in numbered):
+            # An unsplit recording is one file without a part number.
+            if len(numbered) != 1:
+                raise ValueError(f"Ball-YOLO {video}: an unsplit video and parts {sorted(p.name for _, p in numbered)}")
+            files: tuple[Path, ...] = (numbered[0][1],)
+        else:
+            ordered = sorted((part, path) for part, path in numbered if part is not None)
+            numbers = [part for part, _ in ordered]
+            if numbers != list(range(1, len(numbers) + 1)):
+                raise ValueError(f"Ball-YOLO {video}: parts must be (1)..(n) without gaps, got {numbers}")
+            files = tuple(path for _, path in ordered)
+        result.append(_Video(name, subset.sport, video, files, labels[video]))
     return result, skipped
 
 

@@ -13,20 +13,29 @@ from typing import Any
 import cv2
 import numpy as np
 import pytest
+from pydantic import TypeAdapter
 
 from src.tasks.ball_detection.data.datasets.contracts import (
     BallObservation,
+    LatteMvFrame,
     MeijiClip,
     MeijiClipInfo,
     MeijiFrame,
+    ReportedVisibility,
     Split,
     TrackNetClip,
     TrackNetFrame,
+    TthqFrame,
     WebClip,
     WebFrame,
+    YoloBox,
     clip_paths,
 )
-from src.tasks.ball_detection.data.datasets.events import ClipEvents
+from src.tasks.ball_detection.data.datasets.events import (
+    ClipEvents,
+    ServeAttempt,
+    Sides,
+)
 from src.tasks.ball_detection.data.datasets.reader import BallDataset, decode_bgr
 from src.tasks.ball_detection.data.datasets.writer import dataset_writer
 from tests.support.tasks.ball_detection.meiji import match_events
@@ -929,3 +938,36 @@ def test_meiji_holdout_scores_estimates_only_in_diagnostics(meiji_3cam_root: Pat
     for name in ("point_kind/interpolated", "point_kind/occlusion_estimated", "visibility/occluded"):
         assert result[name]["reference_frames"] == 1
         assert result[name]["recall"] == 0
+
+
+def test_integer_choices_take_json_integers_only() -> None:
+    """``Literal`` alone takes ``true`` as 1 and ``2.0`` as 2, even in strict mode: a
+    stored choice (visibility, flag, class, side) must be the integer the source wrote."""
+    choices: dict[str, Any] = {
+        "TrackNet visibility": TrackNetFrame.model_fields["visibility"].annotation,
+        "TrackNet status": TrackNetFrame.model_fields["raw_status"].annotation,
+        "TTHQ ball flag": TthqFrame.model_fields["ball_flag"].annotation,
+        "event side": Sides,
+        "serve number": ServeAttempt.model_fields["serve_number"].annotation,
+    }
+    for name, choice in choices.items():
+        adapter: TypeAdapter[Any] = TypeAdapter(choice)
+        for written in ("true", "false", "1.0", "2.0"):
+            with pytest.raises(ValueError, match="expected an integer"):
+                adapter.validate_json(written)
+        assert adapter.validate_json("1") == 1, name
+    # A reported visibility is either a flag or a code: true stays a flag, 2.0 is neither.
+    reported: TypeAdapter[Any] = TypeAdapter(ReportedVisibility)
+    assert reported.validate_json("true") is True
+    assert reported.validate_json("2") == 2
+    with pytest.raises(ValueError, match="expected an integer"):
+        reported.validate_json("2.0")
+    row = {"frame_index": 0, "pts": 0, "is_target": False}
+    with pytest.raises(ValueError, match="expected an integer, got True"):
+        LatteMvFrame.model_validate_json(json.dumps({**row, "visibility": True, "raw_x": 0, "raw_y": 0}))
+    box = {"cx": 0.5, "cy": 0.5, "w": 0.1, "h": 0.1}
+    with pytest.raises(ValueError, match="expected an integer, got False"):
+        YoloBox.model_validate_json(json.dumps({**box, "class_id": False}))
+    with pytest.raises(ValueError, match="expected an integer, got 0.0"):
+        YoloBox.model_validate_json(json.dumps({**box, "class_id": 0.0}))
+    assert YoloBox.model_validate_json(json.dumps({**box, "class_id": 0})).class_id == 0

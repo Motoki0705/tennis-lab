@@ -74,7 +74,8 @@ from tests.support.tasks.ball_detection.external_sources import (
 
 
 def _sources(clip: CameraClip) -> list[int]:
-    return source_frames([float(clip[i].image.read_bgr().mean()) for i in range(len(clip))])
+    frames: list[int] = source_frames([float(clip[i].image.read_bgr().mean()) for i in range(len(clip))])
+    return frames
 
 
 def _kinds(clip: CameraClip) -> list[tuple[str, ...]]:
@@ -446,6 +447,7 @@ def test_release_files_are_hashed_from_the_bytes_parsed(tmp_path: Path, monkeypa
 
 def _empty_middle_part(tmp_path: Path) -> Path:
     """``rally`` without labels 7, 8 and 11: its part 2 holds no label, part 3 still label 14."""
+    release: Path
     release, _ = write_release(tmp_path, "ball_yolo")
     for index in (7, 8, 11):
         (release / f"tennis/Labels/rally/rally_{index}.txt").unlink()
@@ -569,6 +571,19 @@ def _break_ball_yolo(root: Path, fault: str) -> dict[str, object]:
         (root / "tableTennis/Videos/new").mkdir()
         (root / "tableTennis/Videos/new/clip.mp4").write_bytes(b"")
         (root / "tableTennis/Labels/new/clip").mkdir(parents=True)
+    if fault == "linked label":
+        # R7-B3: label 7 points at a root file left unread, so the unread bytes would be read.
+        label = root / "tennis/Labels/rally/rally_7.txt"
+        label.rename(root / "parked.txt")
+        label.symlink_to(root / "parked.txt")
+        return _unread("ball_yolo", "parked.txt")
+    if fault == "part zero":
+        # R7-B11: an explicit part (0) is no unsplit video.
+        videos = root / "tableTennis/Videos/set"
+        (videos / "serve.avi").rename(videos / "serve_(0).avi")
+    if fault == "unsplit beside a part":
+        videos = root / "tableTennis/Videos/set"
+        shutil.copy(videos / "serve.avi", videos / "serve_(1).avi")
     if fault == "folder and alias":
         # The correct name beside the configured misspelling: both would label "serve".
         (root / "tableTennis/Labels/set/serve").mkdir()
@@ -610,6 +625,9 @@ FAULTS = [
     ("ball_yolo", "leading zero", _break_ball_yolo, "rally_07.txt: expected a non-negative integer"),
     ("ball_yolo", "folder and alias", _break_ball_yolo, "both name serve"),
     ("ball_yolo", "unread label file", _break_ball_yolo, r"read anyway \['tennis/Labels/rally/rally_7.txt'\]"),
+    ("ball_yolo", "linked label", _break_ball_yolo, r"symbolic links in the release \['tennis/Labels/rally/rally_7.txt'\]"),
+    ("ball_yolo", "part zero", _break_ball_yolo, r"serve: parts must be \(1\)..\(n\) without gaps, got \[0\]"),
+    ("ball_yolo", "unsplit beside a part", _break_ball_yolo, r"serve: an unsplit video and parts"),
     (
         "ball_yolo",
         "unread label spelled ./",
@@ -701,6 +719,16 @@ def test_release_tree_accounts_for_every_entry(tmp_path: Path) -> None:
     ):
         with pytest.raises(ValueError, match="is not a normalized relative POSIX path"):
             check_tree(tmp_path, spelled_read, spelled_unread, spelled_absent)
+    # R7-B3: no entry is a link, inside read directories too, where the source lists.
+    (tmp_path / "read2/y").unlink()
+    (tmp_path / "read2/y").symlink_to(tmp_path / "README.md")
+    with pytest.raises(ValueError, match=r"symbolic links in the release \['read2/y'\] \(1 in all\)"):
+        check_tree(tmp_path, read, unread)
+    (tmp_path / "read2/y").unlink()
+    (tmp_path / "read2/y").write_text("")
+    (tmp_path / "a/read/linked").symlink_to(tmp_path / "read2", target_is_directory=True)
+    with pytest.raises(ValueError, match=r"symbolic links in the release \['a/read/linked'\]"):
+        check_tree(tmp_path, read, unread)
 
 
 def test_configured_release_paths_have_one_spelling_and_exclusions_a_reason() -> None:
@@ -875,6 +903,16 @@ def test_the_reader_refuses_sealed_documents_that_break_the_release_rules(tmp_pa
     root = _resealed(ball, clip.annotation, tmp_path / "flat", flatten)
     with pytest.raises(ValueError, match="greater than 0"):
         BallDataset(root, "ball_yolo").read_clip(clip.clip_id)
+    # R7-B2: the undetected frame 1 written with visibility true would be a positive at (0, 0).
+    undetected = next(c for c in latte.clips if c.clip_id == "latte_mv/match2/match2_5/000000-000004")
+
+    def detected(rows: Any) -> None:
+        assert rows[1]["visibility"] == 0
+        rows[1]["visibility"] = True
+
+    root = _resealed(latte, undetected.annotation, tmp_path / "boolean", detected)
+    with pytest.raises(ValueError, match="expected an integer, got True"):
+        BallDataset(root, "latte_mv").read_clip(undetected.clip_id)
 
 
 def _rows(dataset: BallDataset) -> tuple[list[ExternalClip], dict[str, tuple[ExternalFrame, ...]]]:

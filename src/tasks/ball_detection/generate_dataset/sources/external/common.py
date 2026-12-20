@@ -17,7 +17,9 @@ probed video, whether or not it yields a clip, is taken before it is probed and
 must be unchanged once all clips are encoded (``Release.probed``).
 
 ``unread`` release entries are never read: those inside a read directory must be
-exactly the entries the source skipped while listing it (``check_skipped``).
+exactly the entries the source skipped while listing it (``check_skipped``). No
+entry below the release root is a symbolic link (``check_tree``), so a read path
+always holds its own bytes and never those of an unread or excluded entry.
 Every configured release path (``root``, ``unread`` and each source's read and
 absent paths) is a normalized relative POSIX path (``release_path``), so one
 entry has one spelling and the sets compare entries, not spellings.
@@ -32,6 +34,7 @@ taller (the width must stay an integer), and stored as JPEG Q90.
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 from collections.abc import Collection, Iterator, Mapping, Sequence, Set
 from concurrent.futures import Future, ProcessPoolExecutor, ThreadPoolExecutor
@@ -196,6 +199,7 @@ def check_tree(
     """
     for path in (*read, *unread, *absent):
         release_path(path, root)
+    check_no_links(root)
     outside = {path for path in unread if not any(path.startswith(f"{parent}/") for parent in read)}
     covered = set(read) | outside
     ancestors = {path.rsplit("/", depth)[0] for path in covered for depth in range(1, path.count("/") + 1)}
@@ -218,6 +222,23 @@ def check_tree(
             f"{root}: unconfigured {sorted(unconfigured)}, missing {missing}, present but not fetched {fetched}"
         )
     return frozenset(unread.keys() - outside)
+
+
+def check_no_links(root: Path) -> None:
+    """No entry below ``root`` is a symbolic link, inside read directories too: a
+    linked read path would show the bytes of an unread entry, or of a file outside
+    the release, under its own name."""
+    links: list[str] = []
+    pending = [root]
+    while pending:
+        with os.scandir(pending.pop()) as entries:
+            for entry in entries:
+                if entry.is_symlink():
+                    links.append(Path(entry.path).relative_to(root).as_posix())
+                elif entry.is_dir(follow_symlinks=False):
+                    pending.append(Path(entry.path))
+    if links:
+        raise ValueError(f"{root}: symbolic links in the release {sorted(links)[:5]} ({len(links)} in all)")
 
 
 def check_skipped(root: Path, nested: Set[str], skipped: Set[str]) -> None:
@@ -310,7 +331,8 @@ def video_stretches(video: VideoLabels, segments: Segments) -> list[Stretch]:
         for frame, fields in sorted(video.fields.items())
         if single_ball(_stated_row(video, frame, fields), size)
     ]
-    return stretches(single, frame_count, segments.context, segments.merge_gap)
+    cut: list[Stretch] = stretches(single, frame_count, segments.context, segments.merge_gap)
+    return cut
 
 
 def _stated_row(video: VideoLabels, frame: int, fields: Mapping[str, Any]) -> ExternalFrame:

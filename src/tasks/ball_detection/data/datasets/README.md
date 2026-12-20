@@ -55,9 +55,26 @@ frame を同じ clip にまとめ、前後に `segment_context` frame を足し�
   範囲が重なりません。`outside_clips` の行は clip を持つ動画（Ball-YOLO は clip を持つ録画）の、clip の外の frame にあり、
   PTS が増加し、原本の記録を持ち、単一球ではありません。clip と寸法・offset・補正が一致し、補正の範囲は逆転・重複せず、
   part の offset は前の part の frame と重なりません。TTHQ の行は cut の開始 frame 以降です。`excluded` の項目は読まれていません。
-- `dataset.verify()`（生成の完了時にも実行）: 動画ごとに clip と `outside_clips` の全行をまとめ、frame の重複と PTS の
+- `dataset.check_videos()`（`dataset.verify()` と生成の完了時に実行）: 動画ごとに clip と `outside_clips` の全行をまとめ、frame の重複と PTS の
   逆行がないこと、clip の範囲が上の規則での切り方と一致すること、TTHQ の `none`/`unlabeled` が動画のイベントと合うこと、
   LATTE-MV が frame 0 から全 frame を記録すること、Ball-YOLO の補正範囲がラベルを含むことを確かめます。
+
+読込が確かめるのは、保存した値の型と値域と、上の照合のように教師と座標を一意に決めるために使う条件です。
+整数の選択肢（visibility、球の flag、class、向き）は JSON の整数だけを受け付け、`true` や `2.0` を整数に読み替えません。
+生成器が原本から導く事実は読込では導き直しません。生成時の検査、最終のコードで原本から作り直した結果が live と
+byte 単位で一致すること、原本からの逆向き照合で保証します。次のものがこれに当たります。
+
+- LATTE-MV の動画の末尾までの行
+- `excluded` の項目と、使っている注釈・動画やその親ディレクトリが重ならないこと
+- clip のない Ball-YOLO の part の範囲とラベル
+- 同じ録画の part 間で、寸法・競技・注釈の出所が一致すること
+- 原本の寸法と `max_height` から決まる保存寸法
+- TTA の `release_file` と split の対応
+- clip ID の範囲と開始 frame の対応
+- TTHQ の cut の開始秒と開始 frame の対応
+
+保存した後の書き換えは digest の変化で分かります。digest は学習ごとの選択記録に残り、長系列の窓はその digest で
+dataset を開き直します（違えば止まる）。ほかの場面で照合するときは、下の `expected_digest=` を指定します。
 
 | 出自 | 球の記録 | 記録しない値 |
 |---|---|---|

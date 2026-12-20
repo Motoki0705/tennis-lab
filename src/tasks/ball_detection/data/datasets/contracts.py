@@ -6,7 +6,7 @@ import re
 from fractions import Fraction
 from typing import Annotated, Literal
 
-from pydantic import Field, TypeAdapter
+from pydantic import BeforeValidator, Field, TypeAdapter
 
 from src.tasks.ball_detection.annotation.review.contracts import Note
 from src.tasks.ball_detection.video_identity import Occlusion
@@ -35,6 +35,18 @@ DATASET_LABELS: dict[DatasetName, str] = {
     "latte_mv": "LATTE-MV",
 }
 Sport = Literal["table_tennis", "tennis"]
+
+
+def _exact_integer(value: object) -> object:
+    """A stored integer choice is a JSON integer: ``Literal`` alone would take
+    ``true`` as 1 and ``2.0`` as 2 even in strict mode."""
+    if type(value) is not int:
+        raise ValueError(f"expected an integer, got {value!r}")
+    return value
+
+
+# Validates before an integer ``Literal``: ``Annotated[Literal[0, 1], EXACT_INTEGER]``.
+EXACT_INTEGER = BeforeValidator(_exact_integer)
 Split = Literal["train", "val", "test"]
 SPLITS: tuple[Split, ...] = ("train", "val", "test")
 Coordinate = Annotated[tuple[float, float], Field(strict=False)]
@@ -69,7 +81,7 @@ ReportedVisibility = (
         "no",
     ]
     | bool
-    | Literal[1, 2, 3, 0]
+    | Annotated[Literal[1, 2, 3, 0], EXACT_INTEGER]
 )
 
 
@@ -317,10 +329,10 @@ class WebFrame(Frame):
 
 class TrackNetFrame(Frame):
     filename: str
-    visibility: Literal[0, 1, 2, 3] | None
+    visibility: Annotated[Literal[0, 1, 2, 3], EXACT_INTEGER] | None
     raw_x: Index | None
     raw_y: Index | None
-    raw_status: Literal[0, 1, 2] | None
+    raw_status: Annotated[Literal[0, 1, 2], EXACT_INTEGER] | None
     kind: Literal["observed", "occlusion_estimated"] | None
     stored_x: float | None
     stored_y: float | None
@@ -412,7 +424,7 @@ class TthqFrame(ExternalFrame):
     """Keypoint CSV ball columns and the event CSV names of this frame."""
 
     # ``None``: no keypoint row. ``0``: a row whose ball is not annotated.
-    ball_flag: Literal[0, 1, 2] | None
+    ball_flag: Annotated[Literal[0, 1, 2], EXACT_INTEGER] | None
     raw_x: float | None
     raw_y: float | None
     source_events: tuple[str, ...] = Field(strict=False)
@@ -422,7 +434,7 @@ class TthqFrame(ExternalFrame):
 class YoloBox(Document):
     """A label-file line: centre in ``[0, 1]``, size in ``(0, 1]`` of the frame."""
 
-    class_id: Literal[0]
+    class_id: Annotated[Literal[0], EXACT_INTEGER]
     cx: Annotated[float, Field(ge=0, le=1)]
     cy: Annotated[float, Field(ge=0, le=1)]
     w: Annotated[float, Field(gt=0, le=1)]
@@ -439,7 +451,7 @@ class BallYoloFrame(ExternalFrame):
 class LatteMvFrame(ExternalFrame):
     """``<rally>_ball.csv`` row; invisible rows record ``(0, 0)``."""
 
-    visibility: Literal[0, 1]
+    visibility: Annotated[Literal[0, 1], EXACT_INTEGER]
     raw_x: int
     raw_y: int
 
