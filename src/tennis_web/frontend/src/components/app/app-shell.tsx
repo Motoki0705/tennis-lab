@@ -80,7 +80,7 @@ export function AppShell({ sidebar, protectedContent, children }: {
             <aside className="sticky top-0 flex h-svh flex-col">{sidebar}</aside>
           </div>
           <div className="flex min-w-0 flex-1 flex-col">
-            <header className="sticky top-0 z-30 flex h-14 items-center gap-1 border-b border-border/70 bg-background/85 px-2 backdrop-blur supports-[backdrop-filter]:bg-background/70 lg:hidden">
+            <header data-app-header className="sticky top-0 z-30 flex h-14 items-center gap-1 border-b border-border/70 bg-background/85 px-2 backdrop-blur supports-[backdrop-filter]:bg-background/70 lg:hidden">
               <SheetTrigger asChild>
                 <Button variant="ghost" size="icon-lg" aria-label="メニューを開く" onClick={(event) => {
                   opener.current = event.currentTarget;

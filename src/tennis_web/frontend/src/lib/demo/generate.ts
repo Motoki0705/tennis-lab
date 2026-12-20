@@ -52,6 +52,7 @@ const METRIC_DEFINITIONS: Omit<MetricDefinition, "definitionVersion" | "scope" |
   { id: "double_faults", group: "serve", unit: "count", higherIsBetter: false },
   { id: "avg_serve_speed", group: "serve", unit: "kmh", higherIsBetter: true },
   { id: "return_error_rate", group: "return", unit: "ratio", higherIsBetter: false },
+  { id: "return.in_play_rate", group: "return", unit: "ratio", higherIsBetter: true },
   { id: "avg_rally_length", group: "rally", unit: "shots", higherIsBetter: null },
   { id: "net_errors", group: "rally", unit: "count", higherIsBetter: false },
   { id: "avg_net_clearance", group: "rally", unit: "m", higherIsBetter: null },
@@ -636,6 +637,22 @@ function computeMetrics(match: MatchDetail, filledWinners: ReadonlySet<string>):
       denominator: returnKnown.length,
       unresolved: receivePoints.length - returnKnown.length,
     });
+
+    // Serves in to this side (or to this player, as its return's hitter) that came back.
+    // Every serve in has a return in the demo; one that ended the point lost is not in play.
+    const returns = match.points.flatMap((p) => {
+      const ret = p.shots.find((shot) => shot.role === "return");
+      return p.server && p.server.side !== s && ret && ownShot(ret) ? [{ point: p, last: p.shots.at(-1) === ret }] : [];
+    });
+    const returnsKnown = returns.filter(({ point, last }) => !last || point.winner !== null);
+    const inPlay = returnsKnown.filter(({ point, last }) => !last || point.winner?.side === s).length;
+    const returnsConfirmed = returnsKnown.length === returns.length && returns.every(({ point, last }) => !last || isResolved(point));
+    const inPlayRate = { value: inPlay / returnsKnown.length, numerator: inPlay, denominator: returnsKnown.length };
+    push("return.in_play_rate", returnsKnown.length === 0
+      ? { kind: "unavailable", reason: "designated_receiver_unknown" }
+      : returnsConfirmed
+        ? { kind: "confirmed", ...inPlayRate }
+        : { kind: "reference", ...inPlayRate, unresolved: returns.length - returnsKnown.length });
 
     const lengths = match.points.map((p) => p.rallyLength).filter((v): v is number => v !== null);
     push("avg_rally_length", {

@@ -13,7 +13,7 @@ test("logged out sessions cannot load pages or use already signed API requests",
   expect(response?.headers()["cache-control"]).toMatch(/\bno-store\b/);
   const flight = await page.request.get(matchUrl, { headers: { RSC: "1" } });
   expect(flight.headers()["cache-control"]).toMatch(/\bno-store\b/);
-  await expect(page.getByRole("link", { name: "コート分析", exact: true })).toBeVisible();
+  await expect(page.getByTestId("data-notes")).toBeVisible();
   expect((await page.request.get("/api/access/check")).status()).toBe(204);
   await page.goto("/access");
   await page.getByRole("button", { name: "ログアウト" }).click();
@@ -55,9 +55,11 @@ test("back and forward with cached route data hide the match after CLI stop", as
   const { id } = await requestAccess(page);
   await page.goto("/matches");
   await page.locator(`a[href="${matchUrl}"]`).first().click();
-  const court = page.getByRole("link", { name: "コート分析", exact: true });
-  await court.click();
-  await expect(page.getByRole("heading", { name: "コートで見る配球" })).toBeVisible();
+  await expect(page.getByTestId("data-notes")).toBeVisible();
+  // Choosing a player replaces the history entry, so Back still leaves the match.
+  const chooser = page.getByRole("region", { name: "誰の振り返りをしますか？" });
+  if (await chooser.count()) await chooser.getByRole("button").first().click();
+  await expect(page).toHaveURL(/[?&]player=/);
   admin("stop", id, "--by", "browser-fixture");
 
   const release = Promise.withResolvers<void>();
@@ -97,7 +99,7 @@ test("the browser cache keeps its restored document hidden after CLI stop", asyn
   });
   const { id } = await requestAccess(page);
   await page.goto(matchUrl);
-  await expect(page.getByRole("link", { name: "コート分析", exact: true })).toBeVisible();
+  await expect(page.getByTestId("data-notes")).toBeVisible();
   await page.goto("/access");
   await expect(page.getByRole("heading", { name: "承認済み" })).toBeVisible();
   admin("stop", id, "--by", "browser-fixture");

@@ -2,7 +2,6 @@ import { expect, test } from "@playwright/test";
 
 import type { components } from "../../src/lib/contract/openapi.generated";
 import copy from "../../src/lib/contract/statistics-ja.json";
-import { estimateRuleLabel, estimateTableLabel, isConflictReason, metricPresentation } from "../../src/lib/contract/statistics-copy";
 import { PROXY_CONTROL, PROXY_ORIGIN } from "./app-servers";
 import { admin, apiOrigin, authorization, matchId, matchUrl, requestAccess } from "./fixture";
 
@@ -10,7 +9,7 @@ test("an approved player can retry the same match after the API goes offline", a
   test.setTimeout(60_000);
   await requestAccess(page);
   await page.goto(matchUrl);
-  const summary = page.getByRole("heading", { name: "試合の流れ" });
+  const summary = page.getByTestId("data-notes");
   await expect(summary).toBeVisible();
 
   expect((await page.request.post(`${PROXY_CONTROL}/stop`)).status()).toBe(204);
@@ -39,12 +38,12 @@ test("a stale generation is explained and the match can be retried", async ({ pa
   try {
     await page.goto(matchUrl);
     await expect(page.getByRole("heading", { name: "試合の集計を更新する必要があります" })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "試合の流れ" })).toBeHidden();
+    await expect(page.getByTestId("data-notes")).toBeHidden();
   } finally {
     expect((await setStale(false)).status()).toBe(200);
   }
   await page.getByRole("button", { name: "再試行", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "試合の流れ" })).toBeVisible();
+  await expect(page.getByTestId("data-notes")).toBeVisible();
 });
 
 type Detail = components["schemas"]["MatchDetail"];
@@ -91,102 +90,53 @@ function checkSavedEvidence(match: Detail) {
   console.log(`${match.source.estimationMode} verified ${match.metrics.length} cells, ${rules.size} rules, ${tables.size} source tables`);
 }
 
-test("the match comparison uses Japanese copy and accounts for every saved metric and reason", async ({ page }) => {
+test("saved metrics and reasons all have Japanese copy, and the page shows none of the internal detail", async ({ page }) => {
   test.setTimeout(90_000);
   const { id, sid } = await requestAccess(page);
   const headers = authorization({ aud: "tennis-web-api", sub: id, sid });
   const route = `${apiOrigin}/v0/matches/m-${matchId}`;
-  const response = await page.request.get(route, { headers });
+  const response = await page.request.get(route, { headers, params: { view: "full", estimationMode: "best_estimate" } });
   expect(response.status()).toBe(200);
   const match: Detail = await response.json();
   checkSavedEvidence(match);
-
-  await page.goto(matchUrl);
-  const board = page.getByRole("region", { name: "数字で比べる" });
-  const summaries = board.locator("summary");
-  const sideMetrics = new Set(match.metrics.filter(({ side, condition }) => side !== null && condition === null).map(({ metricId }) => metricId));
-  await expect(summaries).toHaveCount(sideMetrics.size);
-  for (const metricId of sideMetrics) {
-    await expect(summaries.getByText(metricPresentation(metricId).label, { exact: true })).toHaveCount(1);
-  }
-  await expect(board).not.toContainText("Regular return games won.");
-  await expect(board).not.toContainText("Confirmed aces.");
-  await expect(board).toContainText("サービスエース数");
-  await expect(board).toContainText("サービスエース率");
-  const forced = summaries.filter({ hasText: /^フォーストエラー数/ });
-  await forced.click();
-  const detail = forced.locator("..");
-  await expect(detail.getByText("相手に追い込まれたミスか判定できなかった").first()).toBeVisible();
-  await expect(detail).not.toContainText(/error_assessment_undetermined|point_won/);
-
-  // The reviewed fixture has one held point repeated across the cause cells.
-  // The overview deliberately omits those conditioned team cells.
-  const losses = page.getByRole("region", { name: "どうやって失点したか" });
-  async function checkLossConflict(reading: Detail) {
-    const held = reading.points.filter((p) => p.terminalCauseHoldReason === "human_review_conflict");
-    expect(held).toHaveLength(1);
-    expect(held[0].winner?.status).toBe("confirmed");
-    const disclosure = losses.locator("details");
-    if (await disclosure.getAttribute("open") === null) await disclosure.locator("summary").click();
-    await expect(losses.getByText("矛盾による保留 1ポイント", { exact: true })).toBeVisible();
-    await expect(losses.getByText("人が確認した結果と他の記録が食い違っていた 1ポイント", { exact: true })).toBeVisible();
-    await expect(losses.getByText(`その他の保留 ${reading.pointEndings.excludedPoints - 1}ポイント`, { exact: true })).toBeVisible();
-  }
-  await checkLossConflict(match);
-
   if (match.bestEstimateAvailable) {
-    await expect(detail).not.toContainText("得点したポイントは対象外");
-    const rows = match.metrics.filter((m) => m.side && m.condition === null);
-    const filled = rows.find((m) => m.evidence?.estimatedInputCount);
-    expect(filled).toBeDefined();
-    const summary = summaries.filter({ has: page.getByText(metricPresentation(filled!.metricId).label, { exact: true }) });
-    await summary.click();
-    const inputs = summary.locator("..");
-    const group = filled!.evidence!.estimatedInputBreakdown![0];
-    await expect(inputs.getByText("推定の根拠", { exact: true }).first()).toBeVisible();
-    await expect(inputs.getByText(estimateRuleLabel(group.rule)).first()).toBeVisible();
-    await expect(inputs.getByText(estimateTableLabel(group.table)).first()).toBeVisible();
-    const conflict = rows.find(({ evidence }) => Object.keys({
-      ...evidence?.unknownByReason, ...evidence?.excludedByReason,
-    }).some(isConflictReason));
-    if (conflict) {
-      const row = summaries.filter({ has: page.getByText(metricPresentation(conflict.metricId).label, { exact: true }) });
-      if (await row.locator("..").getAttribute("open") === null) await row.click();
-      await expect(row.locator("..").getByText("矛盾", { exact: true }).first()).toBeVisible();
-    }
-
-    const strict = await page.request.get(route, { headers, params: { estimationMode: "strict" } });
+    const strict = await page.request.get(route, { headers, params: { view: "full", estimationMode: "strict" } });
     expect(strict.status()).toBe(200);
     const unfilled: Detail = await strict.json();
     expect(unfilled.source.estimationMode).toBe("strict");
     checkSavedEvidence(unfilled);
-    const selector = page.getByRole("radio", { name: "strict", exact: true });
-    await selector.click();
-    await expect(selector).toBeChecked();
-    await checkLossConflict(unfilled);
-    await expect(board.getByText("推定の根拠", { exact: true })).toHaveCount(0);
-    if (await detail.getAttribute("open") === null) await forced.click();
   }
-  await expect(detail.getByText("得点したポイントは対象外").first()).toBeVisible();
+
+  const [player] = match.players;
+  await page.goto(`${matchUrl}?player=${encodeURIComponent(player.id)}`);
+  const main = page.getByRole("main");
+  await expect(main.getByRole("heading", { name: "キー数値" })).toBeVisible();
+  // One disclosure about the data, at the end; no estimate selector, evidence or hold codes.
+  await expect(main.getByTestId("data-notes")).toHaveCount(1);
+  await expect(main.getByRole("radio", { name: "strict", exact: true })).toHaveCount(0);
+  for (const hidden of ["推定の根拠", "厳格な集計の範囲", "集計の詳細", "算出不可", "矛盾"]) {
+    await expect(main.getByText(hidden)).toHaveCount(0);
+  }
+  await expect(main).not.toContainText(/error_assessment_undetermined|point_won|human_review_conflict|definitionVersion/);
+  await expect(main.getByText("この試合は推定で補った集計がないため", { exact: false })).toHaveCount(match.bestEstimateAvailable ? 0 : 1);
 });
 
-test("an approved player sees the match's serve metrics and rows from the API", async ({ page }) => {
+test("an approved player sees their serves by court side from the API", async ({ page }) => {
   test.setTimeout(60_000);
   const { id, sid } = await requestAccess(page);
   const headers = authorization({ aud: "tennis-web-api", sub: id, sid });
   const serveUrl = `${apiOrigin}/v0/matches/m-${matchId}/serves`;
-  const response = await page.request.get(serveUrl, { headers });
+  const response = await page.request.get(serveUrl, { headers, params: { estimationMode: "best_estimate" } });
   expect(response.status()).toBe(200);
   const analysis: components["schemas"]["ServeAnalysis"] = await response.json();
-  const pairA = analysis.serves.filter(({ practicalPopulation, serverTeam }) =>
-    (practicalPopulation === undefined ? serverTeam : practicalPopulation?.serverTeam) === "A").length;
-  expect(pairA).toBeGreaterThan(0);
+  const server = analysis.serves.find(({ practicalPopulation }) => practicalPopulation?.playerId)?.practicalPopulation?.playerId;
+  expect(server).toBeTruthy();
 
-  await page.goto(`${matchUrl}/serve`);
-  await expect(page.getByRole("heading", { name: "サーブ分析" })).toBeVisible();
-  const stats = page.getByRole("region", { name: "サイドと得失点で比べる" });
-  await expect(stats.getByRole("article")).toHaveCount(4);
-  await expect(page.getByText(`サーブ一覧（${pairA}本）`, { exact: true })).toBeVisible();
+  await page.goto(`${matchUrl}?player=${encodeURIComponent(server!)}`);
+  const section = page.getByRole("region", { name: "サーブ" });
+  await expect(section).toBeVisible();
+  await expect(section.getByRole("article").first()).toContainText(/デュースサイド|アドサイド/);
+  await expect(section.getByRole("img", { name: /サーブの着地点/ })).toBeVisible();
 });
 
 test("the header follows the detail when the summary endpoint has a different generation", async ({ page }) => {
@@ -219,55 +169,39 @@ test("the header follows the detail when the summary endpoint has a different ge
     expect((await newResponse.json()).source.generation).toBe(summary.source.generation);
 
     await page.goto(matchUrl);
-    await expect(page.getByRole("heading", { name: "試合の流れ" })).toBeVisible();
     const main = page.getByRole("main");
-    const title = main.getByText(summary.title, { exact: true }).filter({ visible: true });
-    await expect(title).toBeVisible();
+    await expect(main.getByRole("heading", { level: 1, name: summary.title })).toBeVisible();
     await expect(main.getByText(earlier.title).filter({ visible: true })).toHaveCount(0);
-
-    await page.getByRole("navigation", { name: "試合の表示切り替え" })
-      .getByRole("link", { name: "コート分析" }).click();
-    await expect(page.getByRole("heading", { name: "コートで見る配球" })).toBeVisible();
-    await expect(title).toBeVisible();
     await expect(main.getByText("98765", { exact: true }).filter({ visible: true })).toHaveCount(0);
   } finally {
     expect((await setSummary()).status()).toBe(200);
   }
 });
 
-test("positioning loads all position pages after switching from the summary", async ({ page }) => {
+test("the match page reads every position page once with the rest of the match", async ({ page }) => {
   test.setTimeout(60_000);
   await requestAccess(page);
-  await page.goto(matchUrl);
-  await expect(page.getByRole("heading", { name: "試合の流れ" })).toBeVisible();
-
   const path = `/v0/matches/m-${matchId}/positions`;
   const countReads = async () => {
     const response = await page.request.get(`${apiOrigin}/browser-fixture/match-requests`, { params: { path } });
     return await response.json() as number;
   };
   const before = await countReads();
-  const tabs = page.getByRole("navigation", { name: "試合の表示切り替え" });
-  await tabs.getByRole("link", { name: "ポジショニング" }).click();
-  await expect(page.getByRole("heading", { name: "エリア別の位置割合" })).toBeVisible();
-  expect(await countReads() - before).toBeGreaterThan(1);
-  const selector = page.getByRole("radio", { name: "strict", exact: true });
-  if (await selector.count()) {
-    const zones = page.getByRole("region", { name: "エリア別の位置割合" });
-    await page.getByRole("radio", { name: "ポイント終了" }).click();
-    await zones.getByText("集計の内訳", { exact: true }).first().click();
-    await expect(zones.getByText("推定の根拠", { exact: true }).first()).toBeVisible();
-    await expect(zones.getByText(/出所/).first()).toBeVisible();
-    const loaded = await countReads();
-    await selector.click();
-    await expect(selector).toBeChecked();
-    await expect(zones.getByRole("table")).toHaveCount(2);
-    await expect(zones.getByText("推定の根拠", { exact: true })).toHaveCount(0);
-    expect(await countReads() - loaded).toBeGreaterThan(1);
-  }
+  await page.goto(matchUrl);
+  await expect(page.getByTestId("data-notes")).toBeVisible();
+  // The positions are loaded and checked for the coming formation section, though not drawn yet.
+  const loaded = await countReads();
+  expect(loaded - before).toBeGreaterThan(1);
+  // Switching players reads nothing more.
+  const chooser = page.getByRole("region", { name: "誰の振り返りをしますか？" });
+  if (await chooser.count()) await chooser.getByRole("button").first().click();
+  const switcher = page.getByRole("radiogroup", { name: "振り返る選手" });
+  await switcher.getByRole("radio").nth(2).click();
+  await expect(switcher.getByRole("radio").nth(2)).toBeChecked();
+  expect(await countReads()).toBe(loaded);
 });
 
-test("the selected point and its list row use one match response", async ({ page }) => {
+test("a point in the URL opens in the drawer from the one match response", async ({ page }) => {
   test.setTimeout(60_000);
   const { id, sid } = await requestAccess(page);
   const headers = authorization({ aud: "tennis-web-api", sub: id, sid });
@@ -288,12 +222,10 @@ test("the selected point and its list row use one match response", async ({ page
   const matchReads = await countReads(matchPath);
   const pointReads = await countReads(pointPath);
 
-  await page.goto(`${matchUrl}/points?point=${encodeURIComponent(point.id)}`);
-  const details = page.getByRole("heading", { name: `ポイント ${point.index}`, exact: true });
-  await expect(details).toBeVisible();
-  const winner = point.winner ? new RegExp(`${point.winner.side}\\s*の得点`) : "勝敗不明";
-  await expect(page.locator('button[aria-current="true"]')).toContainText(winner);
-  await expect(details.locator("..")).toContainText(winner);
+  await page.goto(`${matchUrl}?point=${encodeURIComponent(point.id)}`);
+  const drawer = page.getByTestId("point-drawer");
+  await expect(drawer.getByRole("heading", { name: `ポイント ${point.index}`, exact: true })).toBeVisible();
+  await expect(drawer).toContainText(point.winner ? new RegExp(`${point.winner.side}\\s*の得点`) : "勝敗不明");
   expect(await countReads(matchPath)).toBe(matchReads + 1);
   expect(await countReads(pointPath)).toBe(pointReads);
 });
@@ -315,16 +247,13 @@ test("a summary point opens and plays its consented video from the API host", as
   const mediaPath = `/api/matches/m-${matchId}/points/${point.id}/media`;
   expect((await request.get(mediaPath)).status()).toBe(401);
 
-  await page.goto(matchUrl);
-  const pointLink = page.getByRole("link", { name: new RegExp(`^ポイント${point.index}:`) });
+  const [player] = match.players;
+  await page.goto(`${matchUrl}?player=${encodeURIComponent(player.id)}`);
+  const pointLink = page.getByRole("region", { name: "試合の流れ" }).getByRole("button", { name: new RegExp(`^ポイント${point.index}:`) });
   await expect(pointLink).toBeVisible();
-  await page.screenshot({ path: info.outputPath("summary.png") });
-  await page.getByRole("link", { name: "コート分析", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "コートで見る配球" })).toBeVisible();
-  await page.screenshot({ path: info.outputPath("court.png") });
-  await page.goto(matchUrl);
+  await page.screenshot({ path: info.outputPath("summary.png"), fullPage: true });
   await pointLink.click();
-  await expect(page.getByRole("heading", { name: `ポイント ${point.index}`, exact: true })).toBeVisible();
+  await expect(page.getByTestId("point-drawer").getByRole("heading", { name: `ポイント ${point.index}`, exact: true })).toBeVisible();
 
   const issued = page.waitForResponse(`**${mediaPath}`);
   const stream = page.waitForResponse((video) => video.url().startsWith(`${apiOrigin}/media/v0/`));
