@@ -1,3 +1,5 @@
+"""SLCS review preserves canonical pseudo labels and rejects stale artifacts."""
+
 from __future__ import annotations
 
 import json
@@ -90,4 +92,14 @@ def test_manifest_digest_and_marker_shapes_are_validated(dataset: Path) -> None:
     original["arrays"]["ball_3d"]["shape"] = [5, 99]
     marker.write_text(json.dumps(original))
     with pytest.raises(ValueError, match="marker-recorded shape"):
+        service.scene("match_001", "clip_000")
+
+
+def test_symlink_escape_is_rejected(dataset: Path, tmp_path: Path) -> None:
+    archive = published_scene(dataset)
+    outside = tmp_path / "outside.npz"
+    archive.rename(outside)
+    archive.symlink_to(outside)
+    service = SLCSDatasetReviewService(dataset)
+    with pytest.raises(ValueError, match="escapes"):
         service.scene("match_001", "clip_000")

@@ -1,3 +1,5 @@
+"""Publication of completion markers over the clip store's immutable scene export."""
+
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -7,23 +9,21 @@ from pathlib import Path
 import pytest
 
 from src.tennis_scene.generate_dataset.pseudo_annotation import (
+    SceneRunner,
     generate_pseudo_annotations,
 )
 from src.tennis_scene.schema import SceneResult
 from src.utils.io import load_json
 from tests.support.tennis_scene.annotations import publish_scene_to_clip_store
-from tests.support.tennis_scene.generate_dataset.pseudo_annotation_fixtures import (
-    CLIP_ID,
-    IDENTITY,
-    _clip,
-    _publishing_runner,
-)
 from tests.unit.tennis_scene.generate_dataset.conftest import (
     structured_dataset as structured_dataset,
 )
 from tests.unit.tennis_scene.generate_dataset.conftest import (
     valid_scene_result as valid_scene_result,
 )
+
+CLIP_ID = "match_001/clip_000"
+IDENTITY = {"checkpoint": "sha-one"}
 
 
 def _body_scene(clip: Path, scene: SceneResult, mode: str = 'current'):
@@ -156,6 +156,21 @@ def test_current_body_publication_can_resume_and_reuse_without_inference(
     assert damaged.status == 'failed' and 'checksum' in str(damaged.error) and calls == [1]
 
 
+def _clip(dataset: Path) -> Path:
+    return dataset / "clips/clip_000"
+
+
+def _publishing_runner(scene: SceneResult, calls: list[int] | None = None) -> SceneRunner:
+    """Stand in for the orchestrator: leave the export in the clip store, return the scene."""
+    def runner(video_paths: Sequence[Path], camera_ids: Sequence[str], clip_dir: Path) -> SceneResult:
+        assert [path.name for path in video_paths] == ["cam0.mp4"] and list(camera_ids) == ["cam0"]
+        if calls is not None:
+            calls.append(1)
+        publish_scene_to_clip_store(clip_dir, CLIP_ID, scene)
+        return scene
+    return runner
+
+
 def test_marker_points_at_the_export_and_is_reused_for_the_same_identity(
     structured_dataset: Path, valid_scene_result: SceneResult
 ) -> None:
@@ -201,6 +216,33 @@ def test_completed_annotation_cannot_hide_changed_weights(
     changed = generate_pseudo_annotations(structured_dataset, runner, pipeline_config_yaml="test: true", publication_identity={"checkpoint": "sha-two"})
     assert changed[0].status == "failed" and "Stale annotation" in str(changed[0].error)
     assert len(calls) == 1
+
+
+def test_historical_marker_without_identity_is_never_silently_reused(
+    structured_dataset: Path, valid_scene_result: SceneResult
+) -> None:
+    from src.utils.io import save_json_atomic
+    save_json_atomic({"version": 1, "scene_result": "scene.npz"}, _clip(structured_dataset) / "scene/annotation.json")
+    outcome = generate_pseudo_annotations(structured_dataset, _publishing_runner(valid_scene_result),
+        pipeline_config_yaml="x: 1", publication_identity=IDENTITY)[0]
+    assert outcome.status == "failed" and "use overwrite=true" in str(outcome.error)
+
+
+@pytest.mark.parametrize("change,message", [
+    (lambda s: setattr(s, "fps", 25.0), "fps 25.0 != 30.0"),
+    (lambda s: s.metadata.update(pipeline_contract="legacy_stages"), "declared_components_v1"),
+    (lambda s: setattr(s, "ball_3d", None), "Invalid v2 ball_3d"),
+])
+def test_contract_violation_records_failure_without_completion_marker(
+    structured_dataset: Path, valid_scene_result: SceneResult, change, message: str
+) -> None:
+    change(valid_scene_result)
+    outcomes = generate_pseudo_annotations(structured_dataset, lambda *_: valid_scene_result,
+        pipeline_config_yaml="device: cpu\n", publication_identity=IDENTITY)
+    assert outcomes[0].status == "failed" and message in str(outcomes[0].error)
+    annotations = _clip(structured_dataset) / "scene"
+    assert not (annotations / "annotation.json").exists()
+    assert message in load_json(annotations / "failure.json")["error"]
 
 
 def test_integrity_failure_propagates_without_completion_marker(structured_dataset: Path) -> None:

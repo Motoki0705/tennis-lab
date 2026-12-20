@@ -2,14 +2,12 @@
 
 from collections.abc import Iterator
 from pathlib import Path
-from types import SimpleNamespace
-from typing import Any, cast
+from typing import Any
 
 import matplotlib.pyplot as plt
 import numpy as np
 import pytest
 
-from src.tasks.slcs.data.dataset import ClipArrays
 from src.tasks.slcs.visualization import _video, overlay_2d
 from src.tasks.slcs.visualization.renderer_3d import (
     SceneRenderInputs,
@@ -18,79 +16,12 @@ from src.tasks.slcs.visualization.renderer_3d import (
 from src.utils.video.reader import probe_video_info, read_video_rgb
 from src.utils.video.types import FramePacket
 from src.utils.video.writer import VideoWriter, save_video_rgb
-from tests.support.tasks.slcs.visualization.streaming_video_fixtures import _frames
-
-
-def _scene(n: int = 3) -> SceneRenderInputs:
-    return SceneRenderInputs(
-        player_position_m=np.zeros((1, n, 3), np.float32),
-        player_yaw_rad=np.zeros((1, n), np.float32),
-        ball_position_m=np.zeros((n, 3), np.float32),
-        gt_player_position_m=None,
-        gt_player_yaw_rad=None,
-        gt_ball_position_m=None,
-        gt_player_valid=None,
-        gt_ball_valid=None,
-    )
-
-
-def _clip(path: Path, n: int = 3) -> ClipArrays:
-    # Only the public rendering inputs are needed; no label/model fixtures.
-    return cast(
-        ClipArrays,
-        SimpleNamespace(
-            manifest=SimpleNamespace(
-                camera_ids=("cam0",),
-                media_path=lambda _: path,
-                width=96,
-                height=64,
-                clip_id="clip",
-            ),
-            fps=12.0,
-            num_frames=n,
-            court_kp=np.zeros((1, n, 14, 2), np.float32),
-            court_vis=np.zeros((1, n, 14), np.float32),
-            human_kp_2d=np.zeros((1, 1, n, 17, 2), np.float32),
-            human_kp_vis=np.zeros((1, 1, n, 17), np.float32),
-            ball_uv=np.zeros((1, n, 2), np.float32),
-            ball_vis=np.zeros((1, n), bool),
-        ),
-    )
-
-
-def _overlay(clip: ClipArrays, output: Path, n: int | None = None) -> tuple[Path, int]:
-    scene = _scene(clip.num_frames if n is None else n)
-    result: tuple[Path, int] = overlay_2d.render_overlay_video(
-        clip,
-        0,
-        player_position_m=scene.player_position_m,
-        player_yaw_rad=scene.player_yaw_rad,
-        ball_position_m=scene.ball_position_m,
-        output_path=output,
-        court_kp_indices=tuple(range(14)),
-        min_homography_points=4,
-        court_visibility_threshold=0.5,
-    )
-    return result
-
-
-def test_real_overlay_preserves_count_size_fps_rgb_and_missing_homographies(
-    tmp_path: Path,
-) -> None:
-    source, output = tmp_path / "source.mp4", tmp_path / "overlay.mp4"
-    frames = _frames(4)
-    save_video_rgb(frames, source, fps=12)
-    # An extra decoded source frame remains ignored as before.
-    assert _overlay(_clip(source, 3), output) == (output, 3)
-    info = probe_video_info(output)
-    assert (info.frame_count, info.width, info.height, info.fps) == (3, 96, 64, 12)
-    decoded = read_video_rgb(output)
-    # Top of the image excludes the explicit homography warning at the bottom.
-    assert np.abs(decoded[:, :20].astype(int) - frames[:3, :20].astype(int)).mean() < 8
-    assert sorted(path.name for path in tmp_path.iterdir()) == [
-        "overlay.mp4",
-        "source.mp4",
-    ]
+from tests.support.tasks.slcs.visualization.streaming_video_fixtures import (
+    _clip,
+    _frames,
+    _overlay,
+    _scene,
+)
 
 
 def test_scene_real_video_matches_rendered_rgb(tmp_path: Path) -> None:

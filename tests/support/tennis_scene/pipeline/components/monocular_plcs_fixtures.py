@@ -17,12 +17,10 @@ from src.tasks.plcs.inference.predictor import PLCSPredictor
 from src.tasks.plcs.model_io.adapters import PLCSModelIOAdapter
 from src.tasks.plcs.model_io.contracts import PLCSInputProfile
 from src.tasks.plcs.models.plcs_monocular_gvhmr_model import PLCSMonocularGVHMRModel
-from src.tennis_scene.pipeline.components.court.court_kp import CourtKPResult
 from src.tennis_scene.pipeline.contracts import ClipSource, SourceVideo
 from src.tennis_scene.pipeline.observation_types import (
     ObjectObservations,
 )
-from src.utils.geometry.keypoints import normalize_grid_keypoints
 from src.utils.geometry.triangulation import PinholeCamera
 from src.utils.projection.camera_projector import (
     MIXED_LAYOUT,
@@ -31,8 +29,6 @@ from src.utils.projection.camera_projector import (
 )
 from src.utils.schema.court import (
     STANDARD_COURT_CONFIG,
-    CourtConfig,
-    court_keypoints_3d,
 )
 
 
@@ -159,23 +155,6 @@ def _make_clip_source(tmp_path: Path, camera_ids: tuple[str, ...], num_frames: i
         for cid in camera_ids
     )
     return ClipSource(clip_id="clip_mono_test", videos=videos)
-
-
-def _make_court_kp(cameras: list[PinholeCamera], num_frames: int) -> CourtKPResult:
-    court_xyz = court_keypoints_3d(CourtConfig(0.914, None)).numpy()[:14]
-    kp_list = []
-    vis_list = []
-    for cam in cameras:
-        uv_px, front = cam.project(court_xyz)
-        kp_grid = normalize_grid_keypoints(uv_px.astype(np.float32), 1280, 720)
-        kp_list.append(np.repeat(kp_grid[None, ...], num_frames, axis=0))
-        vis_list.append(np.repeat(front.astype(np.float32)[None, ...], num_frames, axis=0))
-    return CourtKPResult(
-        keypoints=np.stack(kp_list, axis=0),
-        visibility=np.stack(vis_list, axis=0),
-        frame_indices=np.arange(num_frames, dtype=np.int32),
-        diagnostics={"output_keypoint_contract": "camera_view_v2"},
-    )
 
 
 def _make_observations_for_cameras(

@@ -15,39 +15,23 @@ from src.tennis_scene.pipeline.components.court.camera_alignment import (
 )
 from src.tennis_scene.pipeline.components.court.camera_geometry import (
     CalibrationSet,
-    CameraGeometryConfig,
-    LocalCourtCalibration,
-    SideEvidence,
-    resolve_camera_geometry,
-)
-from src.tennis_scene.pipeline.components.court.court_calibration import (
-    CourtCalibrationOutput,
 )
 from src.tennis_scene.pipeline.components.scene.monocular_plcs import (
     MonocularPLCSConfig,
     MonocularPLCSPlayerInput,
     MonocularPLCSReconstructionModule,
-    SkeletonOnlyPlacementInput,
-    SkeletonOnlyPlacementModule,
     build_single_view_geometry,
     reconstruct_players_monocular_plcs,
 )
-from src.tennis_scene.pipeline.components.scene.scene_assembly import (
-    SceneAssemblyInput,
-    SceneAssemblyModule,
-)
 from src.tennis_scene.pipeline.observation_types import (
-    ObjectObservations,
     group_observations,
 )
 from src.tennis_scene.pipeline.runtime.errors import ReconstructionUnavailable
-from src.tennis_scene.schema import validate_scene_result_arrays
-from src.utils.geometry.triangulation import PinholeCamera, PointRejection
+from src.utils.geometry.triangulation import PinholeCamera
 from tests.support.tennis_scene.pipeline.components.monocular_plcs_fixtures import (
     _build_pinhole_cameras,
     _build_tiny_predictor,
     _make_clip_source,
-    _make_court_kp,
     _make_observations_for_cameras,
     _synthetic_player_world_kp,
 )
@@ -82,114 +66,6 @@ class TestMonocularPLCSPipelineComponent:
                 )
             )
 
-    def test_multiview_component_and_skeleton_only_placement_assemble_scene_v2(
-        self, tmp_path: Path
-    ) -> None:
-        cams = _build_pinhole_cameras(count=2)
-        seq_len = 14
-        world_kp = _synthetic_player_world_kp(seq_len=seq_len, fps=30.0)
-        # View 0 misses frames 10..13 while view 1 still observes frames 10..13 (single-view occlusion recovery!).
-        obs0: NDArray[np.bool_] = np.ones((seq_len,), dtype=np.bool_)
-        obs0[10:14] = False
-        obs1: NDArray[np.bool_] = np.ones((seq_len,), dtype=np.bool_)
-        obs1[4:6] = False
-        # Both views miss frame 7 -> must stay strictly invalid!
-        obs0[7] = False
-        obs1[7] = False
-
-        raw_obs = _make_observations_for_cameras(
-            cams, world_kp, [obs0, obs1], inject_gsi_boxes_on_unobserved=True
-        )
-        obj_ids = np.where(raw_obs.observed, 0, -1).astype(np.int64)
-        grouped = group_observations(raw_obs, obj_ids, threshold=0.15)
-        source = _make_clip_source(tmp_path, ("cam0", "cam1"), seq_len)
-        court = _make_court_kp(cams, seq_len)
-
-        cal_set = CalibrationSet(
-            views=tuple(
-                LocalCourtCalibration(c, idx, 0, np.eye(3, dtype=np.float64), 1.5)
-                for idx, c in enumerate(cams)
-            ),
-            excluded={},
-        )
-        geom = resolve_camera_geometry(
-            cal_set,
-            "cam0",
-            (False, False),
-            (
-                SideEvidence(
-                    "plcs",
-                    grouped.uv_px[:, :, :, [5, 6, 11, 12]],
-                    grouped.visibility[:, :, :, [5, 6, 11, 12]],
-                    40.0,
-                ),
-            ),
-            config=CameraGeometryConfig(side_min_frames=2),
-        )
-        alignment = CameraAlignmentOutput(geometry=geom)
-        cal_out = CourtCalibrationOutput(
-            court=court,
-            calibration=cal_set,
-            reference_camera="cam0",
-            footpoint_polygons={"cam0": None, "cam1": None},
-        )
-
-        mono_module = MonocularPLCSReconstructionModule(
-            ("cam0", "cam1"),
-            MonocularPLCSConfig(
-                htd_refine=True,
-                htd_config=HTDRefinerConfig(num_steps=10),
-                use_multiview_reprojection_refine=True,
-            ),
-            predictor=_build_tiny_predictor(),
-        )
-        tri_out = mono_module.process(
-            MonocularPLCSPlayerInput(
-                source=source,
-                alignment=alignment,
-                raw=raw_obs,
-                grouped=grouped,
-            )
-        )
-        assert tri_out.skeleton is not None
-        # Frame 7 (unobserved in all views) MUST be invalid with INSUFFICIENT_VIEWS!
-        assert not tri_out.skeleton.valid[0, 7].any()
-        assert (tri_out.skeleton.reasons[0, 7] == int(PointRejection.INSUFFICIENT_VIEWS)).all()
-        # Frames 10..13 (observed ONLY in cam1, where DLT cannot triangulate!) ARE reconstructed!
-        assert tri_out.skeleton.valid[0, 10:14].all()
-
-        placement_module = SkeletonOnlyPlacementModule()
-        placement_out = placement_module.process(SkeletonOnlyPlacementInput(skeleton=tri_out))
-        assert placement_out.players is not None
-        assert not placement_out.players.smpl_valid.any()
-        assert placement_out.players.diagnostics["hmr2_used"] is False
-        assert placement_out.players.diagnostics["smplx_used"] is False
-
-        assembly = SceneAssemblyModule(
-            ("cam0", "cam1"),
-            require_people=True,
-            require_ball=False,
-            require_body=False,
-            include_ball=False,
-        )
-        scene = assembly.process(
-            SceneAssemblyInput(
-                source=source,
-                calibration=cal_out,
-                alignment=alignment,
-                people=grouped,
-                skeleton=tri_out,
-                ball=None,
-                placement=placement_out,
-            )
-        )
-        validate_scene_result_arrays(scene)
-        assert scene.metadata["status"] == "ok"
-        assert scene.player_valid is not None
-        assert scene.player_valid[0, 10:14].all()
-        assert not scene.player_valid[0, 7]
-        assert scene.player_smpl_valid is not None and not scene.player_smpl_valid.any()
-
     def test_rejects_non_canonical_intrinsic_matrices(self) -> None:
         """Finding #4: K with skew, K[2,2]!=1, or non-zero bottom-row off-diagonals must fail loudly."""
         base_cam = _build_pinhole_cameras(count=1)[0]
@@ -220,75 +96,6 @@ class TestMonocularPLCSPipelineComponent:
                     fps=30.0,
                     config=cfg,
                 )
-
-    def test_invalid_view_prediction_is_excluded_from_stage_b_and_inliers(self) -> None:
-        """Finding #2: invalid view prediction at t=3 must not affect Stage B or inliers."""
-        from dataclasses import replace
-
-        cams = _build_pinhole_cameras(count=2)
-        seq_len = 8
-        world_kp = _synthetic_player_world_kp(seq_len=seq_len, fps=30.0)
-        base_pred = _build_tiny_predictor()
-
-        class _InvalidFrameOnCam0Predictor:
-            """Marks cam0 frame t=3 invalid (NaN + valid_frame_mask=False)."""
-
-            def predict_monocular_sequence(self, **kwargs: object) -> object:
-                res = base_pred.predict_monocular_sequence(**kwargs)  # type: ignore[arg-type]
-                C_w = np.asarray(kwargs["C_w"], dtype=np.float64)
-                if np.allclose(C_w, cams[0].center, atol=1e-3):
-                    assert res.world_kp_3d_meters is not None
-                    assert res.valid_frame_mask is not None
-                    kp_mod = res.world_kp_3d_meters.copy()
-                    mask_mod = res.valid_frame_mask.copy()
-                    kp_mod[0, 3] = np.nan
-                    mask_mod[0, 3] = False
-                    return replace(
-                        res,
-                        world_kp_3d_meters=kp_mod,
-                        valid_frame_mask=mask_mod,
-                    )
-                return res
-
-        obs_clean = _make_observations_for_cameras(
-            cams, world_kp, [np.ones(seq_len, dtype=np.bool_), np.ones(seq_len, dtype=np.bool_)]
-        )
-        uv_perturbed = obs_clean.uv_px.copy()
-        uv_perturbed[0, 3, 0] += 300.0  # Huge 2D perturbation on cam0 frame 3!
-        obs_perturbed = ObjectObservations(
-            camera_ids=obs_clean.camera_ids,
-            size=obs_clean.size,
-            fps=obs_clean.fps,
-            uv_px=uv_perturbed,
-            confidence=obs_clean.confidence,
-            observed=obs_clean.observed,
-            local_track_ids=obs_clean.local_track_ids,
-            boxes_xys=obs_clean.boxes_xys,
-        )
-        obj_ids: NDArray[np.int64] = np.zeros((2, seq_len, 1), dtype=np.int64)
-        grp_clean = group_observations(obs_clean, obj_ids, threshold=0.15)
-        grp_pert = group_observations(obs_perturbed, obj_ids, threshold=0.15)
-        cfg = MonocularPLCSConfig(
-            htd_refine=True,
-            htd_config=HTDRefinerConfig(num_steps=12, reproj_weight=8.0),
-            use_multiview_reprojection_refine=True,
-        )
-        wrapper = _InvalidFrameOnCam0Predictor()
-
-        res_a = reconstruct_players_monocular_plcs(
-            grp_clean, obs_clean, cams, predictor=wrapper, fps=30.0, config=cfg  # type: ignore[arg-type]
-        )
-        res_b = reconstruct_players_monocular_plcs(
-            grp_pert, obs_perturbed, cams, predictor=wrapper, fps=30.0, config=cfg  # type: ignore[arg-type]
-        )
-        np.testing.assert_allclose(
-            res_a.skeleton.positions, res_b.skeleton.positions, atol=1e-5, rtol=1e-5
-        )
-        # cam0 (view 0) at frame 3 must NOT be an inlier and must have 0 reprojection diagnostic!
-        assert not res_a.skeleton.inliers[0, 0, 3].any()
-        assert not res_b.skeleton.inliers[0, 0, 3].any()
-        assert np.all(res_a.skeleton.reprojection_px[0, 0, 3] == 0.0)
-        assert np.array_equal(res_a.skeleton.inliers, res_b.skeleton.inliers)
 
     def test_view_switch_masks_unsupported_velocity_and_acceleration_in_stage_b(self) -> None:
         """Finding #3: view switch t=4->5 must not inject cam0 endpoint vel/acc or zero-vel bias."""

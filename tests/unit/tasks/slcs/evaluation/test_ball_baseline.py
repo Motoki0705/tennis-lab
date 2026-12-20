@@ -3,19 +3,33 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from pathlib import Path
 
 import numpy as np
 import pytest
 
 from src.tasks.slcs.configuration import SLCSDataRuntimeConfig
+from src.tasks.slcs.data.dataset import SLCSDataConfig
 from src.tasks.slcs.evaluation.ball_baseline import (
     TrainBallMean,
     _fit_mean,
 )
 from src.utils.schema.court import COURT_COORD_SCALE_XYZ
-from tests.support.tasks.slcs.evaluation_cases.ball_baseline_fixtures import (
-    runtime as runtime,
-)
+
+
+@pytest.fixture
+def runtime(tmp_path: Path, data_config: SLCSDataConfig) -> SLCSDataRuntimeConfig:
+    # Split rejection and metric arithmetic must work before any data is read.
+    return SLCSDataRuntimeConfig(
+        dataset_root=tmp_path / "absent",
+        split_file=tmp_path / "absent.json",
+        batch_size=2,
+        num_workers=0,
+        pin_memory=False,
+        overfit=False,
+        pipeline=data_config,
+        domain_sampling=None,
+    )
 
 
 def _labels() -> dict[str, np.ndarray]:

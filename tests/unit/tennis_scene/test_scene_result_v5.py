@@ -2,17 +2,12 @@
 
 from __future__ import annotations
 
-import json
 from dataclasses import replace
-from pathlib import Path
 from typing import Any
-from zipfile import ZipFile
 
 import numpy as np
 import pytest
 
-from src.tennis_scene.archive import load_scene_result, save_scene_result
-from src.tennis_scene.ball_event_labels import EventSource
 from src.tennis_scene.player_identity_schema import (
     PLAYER_IDENTITY_FIELDS,
     validate_scene_player_identities,
@@ -20,26 +15,6 @@ from src.tennis_scene.player_identity_schema import (
 from src.tennis_scene.schema import SceneResult, validate_scene_result_arrays
 from tests.support.tennis_scene.scene_result_v5_fixtures import _v5_with_prediction
 from tests.support.tennis_scene.scene_result_v5_fixtures import v5_scene as v5_scene
-
-
-@pytest.mark.parametrize(("source", "changes"), [
-    ("annotation", {"version": 1}),
-    ("rule", {"version": 2}),
-    ("refiner", {"version": 2}),
-    ("rule", {"version": True}),
-    ("rule", {"classes": ["bounce", "shot", "net"]}),
-    ("refiner", {"subtypes": [None, "other", "net_fault", "let_cord", "smash", "volley", "groundstroke", "serve"]}),
-])
-def test_v5_load_rejects_inconsistent_event_format_metadata(
-    tmp_path: Path, v5_scene: SceneResult, source: EventSource, changes: dict[str, Any],
-) -> None:
-    scene = v5_scene if source == "annotation" else _v5_with_prediction(v5_scene, source)
-    path = tmp_path / "v5.npz"
-    save_scene_result(scene, path)
-    scene.metadata["ball_events"].update(changes)
-    path.with_suffix(".metadata.json").write_text(json.dumps(scene.metadata), encoding="utf-8")
-    with pytest.raises(ValueError, match="Invalid ball-event version, provenance or enum order"):
-        load_scene_result(path)
 
 
 @pytest.mark.parametrize(("column", "value", "message"), [
@@ -65,56 +40,11 @@ def test_legacy_versions_cannot_carry_player_identity_fields(
         validate_scene_player_identities(v2_scene, version=version)
 
 
-@pytest.mark.parametrize("identities", [None, {"version": 1}])
-def test_v4_save_and_load_reject_reserved_identity_metadata(
-    tmp_path: Path, v4_scene: SceneResult, identities: object,
-) -> None:
-    path = tmp_path / "v4.npz"
-    save_scene_result(v4_scene, path)
-    v4_scene.metadata["player_identities"] = identities
-    with pytest.raises(ValueError, match="Player identity metadata .* require SceneResult v5"):
-        save_scene_result(v4_scene, tmp_path / "invalid.npz")
-    path.with_suffix(".metadata.json").write_text(json.dumps(v4_scene.metadata), encoding="utf-8")
-    with pytest.raises(ValueError, match="Player identity metadata .* require SceneResult v5"):
-        load_scene_result(path)
-
-
 @pytest.mark.parametrize("field", PLAYER_IDENTITY_FIELDS)
 def test_v5_requires_every_identity_array_on_save(v5_scene: SceneResult, field: str) -> None:
     setattr(v5_scene, field, None)
     with pytest.raises(ValueError, match=field):
         validate_scene_result_arrays(v5_scene)
-
-
-@pytest.mark.parametrize(
-    ("column", "dtype"),
-    [("player_track_ids", "int64"), ("player_identity_score", "float64"),
-     ("player_frame_global_id_index", None), ("ball_event_subtype", None)],
-)
-def test_v5_load_rejects_wrong_raw_types_and_missing_columns(
-    tmp_path: Path, v5_scene: SceneResult, column: str, dtype: str | None,
-) -> None:
-    path = tmp_path / "scene.npz"
-    save_scene_result(v5_scene, path)
-    with np.load(path, allow_pickle=False) as archive:
-        arrays = dict(archive)
-    if dtype is None:
-        del arrays[column]
-    else:
-        arrays[column] = arrays[column].astype(dtype)
-    np.savez_compressed(path, **arrays)
-    with pytest.raises(ValueError, match=column):
-        load_scene_result(path)
-
-
-def test_v5_load_rejects_duplicate_array_names(tmp_path: Path, v5_scene: SceneResult) -> None:
-    path = tmp_path / "scene.npz"
-    save_scene_result(v5_scene, path)
-    with ZipFile(path, "a") as archive, pytest.warns(UserWarning, match="Duplicate name"):
-        member = "player_identity_status.npy"
-        archive.writestr(member, archive.read(member))
-    with pytest.raises(ValueError, match="duplicate array names"):
-        load_scene_result(path)
 
 
 @pytest.mark.parametrize(

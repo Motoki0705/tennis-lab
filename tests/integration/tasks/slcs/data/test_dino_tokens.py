@@ -7,6 +7,7 @@ from zipfile import BadZipFile, ZipFile
 
 import numpy as np
 import pytest
+from numpy.typing import NDArray
 
 from src.tasks.slcs.data.annotation import SLCSDataIndex
 from src.tasks.slcs.data.dino_tokens import (
@@ -81,6 +82,38 @@ def test_interrupted_overwrite_invalidates_completion_marker(
     assert not has_dino_tokens(manifest.clip_dir)
 
 
+def test_non_monotonic_frame_idx_rejected(tmp_path: Path) -> None:
+    root = tmp_path / "ds"
+    index = build_slcs_dataset_fixture(
+        root, SLCSFixtureDatasetConfig(videos=("match_001",), num_cameras=1)
+    )
+    manifest = ClipManifest.load(index.clip_dir(index.clips[0]))
+    spec = DEFAULT_FIXTURE_DINO_SPEC
+    bad_frames = np.array([0, 5, 5], dtype=np.int64)
+    tokens: np.ndarray = np.zeros(
+        (3, spec.num_tokens, spec.embed_dim), dtype=np.float16
+    )
+    with pytest.raises(DatasetManifestError, match="strictly increasing"):
+        write_dino_tokens(
+            manifest, {"cam0": (tokens, bad_frames)}, spec, overwrite=True
+        )
+
+
+def test_frame_idx_out_of_range_rejected(tmp_path: Path) -> None:
+    root = tmp_path / "ds"
+    index = build_slcs_dataset_fixture(
+        root, SLCSFixtureDatasetConfig(videos=("match_001",), num_cameras=1)
+    )
+    manifest = ClipManifest.load(index.clip_dir(index.clips[0]))
+    spec = DEFAULT_FIXTURE_DINO_SPEC
+    frames = np.array([0, 10_000], dtype=np.int64)
+    tokens: np.ndarray = np.zeros(
+        (2, spec.num_tokens, spec.embed_dim), dtype=np.float16
+    )
+    with pytest.raises(DatasetManifestError, match="outside clip frames"):
+        write_dino_tokens(manifest, {"cam0": (tokens, frames)}, spec, overwrite=True)
+
+
 @pytest.mark.parametrize("frames", [[0, 9, 20], [0, 20], [0, 10]])
 def test_cache_must_contain_exact_configured_sample_indices(
     tmp_path: Path, frames: list[int],
@@ -104,6 +137,32 @@ def test_cache_must_contain_exact_configured_sample_indices(
     marker.write_text(json.dumps(document))
     with pytest.raises(DatasetManifestError, match="configured sampling"):
         load_dino_tokens(manifest, "cam0", expected_spec=spec)
+
+
+def test_writer_rejects_a_different_sampling_grid(tmp_path: Path) -> None:
+    index = build_slcs_dataset_fixture(
+        tmp_path / "ds",
+        SLCSFixtureDatasetConfig(videos=("match_001",), num_frames=21, num_cameras=1),
+    )
+    manifest = ClipManifest.load(index.clip_dir(index.clips[0]))
+    spec = DEFAULT_FIXTURE_DINO_SPEC
+    tokens: NDArray[np.float16] = np.zeros((3, spec.num_tokens, spec.embed_dim), dtype=np.float16)
+    with pytest.raises(DatasetManifestError, match="configured sampling"):
+        write_dino_tokens(
+            manifest, {"cam0": (tokens, np.asarray([0, 9, 20], dtype=np.int64))},
+            spec, overwrite=True,
+        )
+
+
+def test_missing_archive_is_error(tmp_path: Path) -> None:
+    root = tmp_path / "ds"
+    index = build_slcs_dataset_fixture(
+        root, SLCSFixtureDatasetConfig(videos=("match_001",))
+    )
+    clip_dir = index.clip_dir(index.clips[0])
+    (dino_dir(clip_dir) / "cam0.npz").unlink()
+    with pytest.raises(DatasetManifestError, match="archive missing"):
+        load_dino_tokens(ClipManifest.load(clip_dir), "cam0")
 
 
 @pytest.mark.parametrize("member", ["tokens.npy", "frame_idx.npy"])

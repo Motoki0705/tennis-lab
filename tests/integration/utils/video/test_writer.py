@@ -23,3 +23,13 @@ class TestVideoWriter:
         assert decoded.shape == frames.shape
         # Lossy codec: solid-color frames should still be close.
         assert np.abs(decoded.astype(int) - frames.astype(int)).mean() < 8
+
+
+class TestReadVideoRgb:
+    def test_scale_and_max_frames(self, tmp_path: Path) -> None:
+        frames = make_frames(n=6, height=32, width=48)
+        out = tmp_path / "scaled.mp4"
+        save_video_rgb(frames, out, fps=10.0)
+
+        decoded = read_video_rgb(out, max_frames=3, scale=0.5)
+        assert decoded.shape == (3, 16, 24, 3)
