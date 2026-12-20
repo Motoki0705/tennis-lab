@@ -16,7 +16,6 @@ from src.synthetic_data_generation.dataset.court.components.labels import (
     SEMANTIC_CLASS_NAMES_V2,
 )
 from src.synthetic_data_generation.dataset.court.schema import CourtDatasetSchemaVersion
-from src.synthetic_data_generation.dataset.runtime import LogicalRenderSample
 from src.synthetic_data_generation.visualization.sources import (
     CourtSourceFrame,
 )
@@ -46,16 +45,6 @@ _COURT_CLASS_COLORS_V2: tuple[tuple[int, int, int], ...] = (
     (200, 255, 100),
     (230, 150, 255),
     (100, 180, 230),
-)
-_IDENTITY_COLORS: tuple[tuple[int, int, int], ...] = (
-    (70, 220, 255),
-    (255, 120, 80),
-    (90, 240, 130),
-    (230, 100, 230),
-    (80, 180, 255),
-    (255, 210, 80),
-    (180, 120, 255),
-    (120, 255, 230),
 )
 _VISIBLE_COURT_BGR = (80, 220, 220)
 _INVISIBLE_BGR = (120, 120, 120)
@@ -319,85 +308,11 @@ def _court_point(value: object) -> tuple[tuple[int, int], bool, bool]:
     return _pixel(uv), in_frame, renderer_visible
 
 
-def _draw_normalized_court(
-    canvas: NDArray[np.uint8],
-    keypoints: NDArray[np.float32],
-    visible: NDArray[np.bool_],
-    *,
-    normalized: bool,
-) -> None:
-    if keypoints.shape != (20, 2) or visible.shape != (20,):
-        raise ValueError("CourtKP20 overlay requires shapes [20,2] and [20].")
-    values = np.asarray(keypoints, dtype=np.float32).copy()
-    if normalized:
-        values[:, 0] *= canvas.shape[1]
-        values[:, 1] *= canvas.shape[0]
-    points = tuple(_pixel(value) for value in values)
-    for first, second in COURT_SKELETON:
-        if visible[first] and visible[second]:
-            cv2.line(
-                canvas,
-                points[first],
-                points[second],
-                _VISIBLE_COURT_BGR,
-                1,
-                cv2.LINE_AA,
-            )
-    for index, is_visible in enumerate(visible):
-        if is_visible:
-            cv2.circle(
-                canvas,
-                points[index],
-                2,
-                _VISIBLE_COURT_BGR,
-                -1,
-                cv2.LINE_AA,
-            )
-
-
-def _draw_history(
-    canvas: NDArray[np.uint8],
-    points: deque[tuple[int, int]],
-    *,
-    color: tuple[int, int, int],
-) -> None:
-    values = tuple(points)
-    for index in range(1, len(values)):
-        cv2.line(
-            canvas,
-            values[index - 1],
-            values[index],
-            color,
-            max(1, 3 - (len(values) - index) // 5),
-            cv2.LINE_AA,
-        )
-
-
 def _header(canvas: NDArray[np.uint8], text: str, *, second_line: str) -> None:
     width = canvas.shape[1]
     cv2.rectangle(canvas, (0, 0), (width, 52), (20, 20, 20), -1)
     _outlined_text(canvas, text, (10, 20), color=_TEXT_BGR, scale=0.48)
     _outlined_text(canvas, second_line, (10, 42), color=(205, 205, 205), scale=0.42)
-
-
-def _status_panel(canvas: NDArray[np.uint8], statuses: Sequence[str]) -> None:
-    if not statuses:
-        return
-    line_height = 19
-    panel_height = 9 + line_height * len(statuses)
-    top = canvas.shape[0] - panel_height
-    cv2.rectangle(
-        canvas,
-        (0, max(0, top)),
-        (min(canvas.shape[1] - 1, 500), canvas.shape[0] - 1),
-        (20, 20, 20),
-        -1,
-    )
-    for index, status in enumerate(statuses):
-        color = _IDENTITY_COLORS[index % len(_IDENTITY_COLORS)]
-        y = max(15, top + 17 + line_height * index)
-        cv2.circle(canvas, (10, y - 4), 4, color, -1, cv2.LINE_AA)
-        _outlined_text(canvas, status, (21, y), color=_TEXT_BGR, scale=0.43)
 
 
 def _court_class_legend(
@@ -457,29 +372,6 @@ def _pixel(value: Sequence[float] | NDArray[np.floating]) -> tuple[int, int]:
     return int(round(x)), int(round(y))
 
 
-def _inside(canvas: NDArray[np.uint8], point: tuple[int, int]) -> bool:
-    return bool(0 <= point[0] < canvas.shape[1] and 0 <= point[1] < canvas.shape[0])
-
-
-def _renderer_instance_counts(render: object) -> dict[int, int]:
-    if not isinstance(render, LogicalRenderSample):
-        raise TypeError("Visualization render must be a LogicalRenderSample.")
-    instance_ids = render.instance_ids
-    if (
-        instance_ids.dtype != np.int32
-        or instance_ids.shape != render.rgb.shape[:2]
-        or np.any(instance_ids < 0)
-    ):
-        raise ValueError(
-            "Streamed renderer instance IDs must be non-negative int32 [H,W]."
-        )
-    values, counts = np.unique(instance_ids[instance_ids > 0], return_counts=True)
-    return {
-        int(instance_id): int(count)
-        for instance_id, count in zip(values, counts, strict=True)
-    }
-
-
 def _object(value: object, *, name: str) -> Mapping[str, object]:
     if not isinstance(value, Mapping) or any(not isinstance(key, str) for key in value):
         raise TypeError(f"{name} must be a string-keyed mapping.")
@@ -519,26 +411,6 @@ def _float_array(value: object, *, shape: tuple[int, ...]) -> NDArray[np.float64
     if not np.isfinite(result).all():
         raise ValueError("Numeric overlay array must be finite.")
     return result
-
-
-def _bool_array(value: object, *, shape: tuple[int, ...]) -> NDArray[np.bool_]:
-    result = np.asarray(value)
-    if result.shape != shape or result.dtype != np.bool_:
-        raise ValueError(f"Boolean overlay array must have shape {shape}.")
-    return cast(NDArray[np.bool_], result)
-
-
-def _positive_integer_array(
-    value: object, *, shape: tuple[int, ...]
-) -> NDArray[np.int64]:
-    result = np.asarray(value)
-    if (
-        result.shape != shape
-        or not np.issubdtype(result.dtype, np.integer)
-        or np.any(result <= 0)
-    ):
-        raise ValueError(f"Positive integer overlay array must have shape {shape}.")
-    return cast(NDArray[np.int64], result.astype(np.int64, copy=False))
 
 
 __all__ = ["BallHistory", "render_court_overlay"]

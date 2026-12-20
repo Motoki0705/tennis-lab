@@ -22,7 +22,6 @@ from src.utils.cuda_setup import CudaToolkit, select_toolkit
 SCENE_ENV = Path(".spin/scene.env")
 SUBMODULES = ("third_party/DINO", "third_party/dinov3")
 DINO_BINARY = "MultiScaleDeformableAttention.so"
-_SHARED_BINARY = "tennis_lab_compressed_time_local_cuda.so"
 _DINO_SOURCE_PARTS = ("DINO", "models", "dino", "ops", "src")
 _BUILD_SOURCES = (
     "pyproject.toml",
@@ -30,8 +29,6 @@ _BUILD_SOURCES = (
     "scripts/build_dino_extension.sh",
     "src/utils/configuration/operations.py",
     "src/utils/models/components/ops/build.py",
-    "src/utils/models/components/ops/compressed_time_local/bindings.cpp",
-    "src/utils/models/components/ops/compressed_time_local/kernels.cu",
 )
 
 
@@ -181,9 +178,7 @@ def _build_inputs(
 
 
 def _binaries(build: Path) -> dict[str, str]:
-    return {
-        name: _digest(build / "lib" / name) for name in (DINO_BINARY, _SHARED_BINARY)
-    }
+    return {DINO_BINARY: _digest(build / "lib" / DINO_BINARY)}
 
 
 def _recorded_build(
@@ -240,12 +235,8 @@ def _extension_environment(build: Path | None) -> dict[str, str]:
 
 def _validate_extension(log: SetupLog, build: Path) -> None:
     code = (
-        "from pathlib import Path; import os; "
         "from src.submodules.models import validate_dino_extension; "
-        "from src.utils.models.components.ops import require_compressed_time_local_cuda_extension; "
-        "dino = validate_dino_extension(); print(dino); "
-        "shared = Path(require_compressed_time_local_cuda_extension().__file__).resolve(); print(shared); "
-        "assert shared.parent == Path(os.environ['PYTHONPATH'])"
+        "print(validate_dino_extension())"
     )
     log.run(
         f"validate-dino-{build.name}",

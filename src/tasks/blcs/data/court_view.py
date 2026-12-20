@@ -26,7 +26,6 @@ from src.tasks.base.generate_dataset import (
     CourtReferenceFrameProvenance,
     CourtViewRecord,
     DatasetCourtKeypointContract,
-    align_court_keypoints_to_reference,
     build_physical_court_provenance,
 )
 from src.tasks.base.model_io import (
@@ -383,32 +382,8 @@ def resolve_blcs_sample_court_frame(
     )
 
 
-def align_blcs_court_array(
-    value: np.ndarray,
-    *,
-    source_view: CourtViewRecord | None,
-    frame: BLCSSampleCourtFrame,
-    keypoint_axis: int,
-) -> np.ndarray:
-    """Align a persisted camera-local Court array before consumer truncation."""
-    if frame.reference_view is None:
-        return value
-    if source_view is None:
-        raise ValueError("camera-view-v2 Court alignment requires camera metadata.")
-    aligned = align_court_keypoints_to_reference(
-        value,
-        source_view,
-        frame.reference_view,
-        keypoint_axis=keypoint_axis,
-    )
-    if not isinstance(aligned, np.ndarray):
-        raise TypeError("BLCS numpy Court alignment returned a non-array.")
-    return aligned
-
-
 __all__ = [
     "BLCSSampleCourtFrame",
-    "align_blcs_court_array",
     "blcs_reference_sample_fields",
     "blcs_track_query_reference_contract_document",
     "collate_blcs_reference_fields",

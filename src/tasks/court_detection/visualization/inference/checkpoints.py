@@ -14,7 +14,7 @@ rejected.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -437,11 +437,6 @@ def scan_checkpoints(
     return items
 
 
-def head_kinds(info: CourtCheckpointInfo) -> Sequence[str]:
-    """Return the checkpoint's head kinds in serialized order."""
-    return info.kinds
-
-
 __all__ = [
     "COURT_TASK",
     "CheckpointMetadataError",
@@ -449,7 +444,6 @@ __all__ = [
     "CourtHeadSpec",
     "checkpoint_roots",
     "describe_checkpoint",
-    "head_kinds",
     "resolve_checkpoint",
     "resolve_checkpoint_path",
     "scan_checkpoints",

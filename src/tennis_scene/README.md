@@ -130,7 +130,7 @@ dataset生成は実clipから入力を束縛し、設定中のサンプル動画
 |---|---|
 | [scripts/](scripts/) | 単一clip・video batch・dataset生成、モデル資産の [preflight](scripts/preflight.py)、アプリ操作のCLI |
 | [configuration/](configuration/) | 用途別の設定検証と実行設定。再構成とvideo batchは [`pipeline`](configuration/pipeline.py)、dataset生成は [`dataset`](configuration/dataset.py)、Human Annotationは [`human_annotation`](configuration/human_annotation.py)、可視化とBlenderは [`visualization`](configuration/visualization.py)・[`blender`](configuration/blender.py) を直接importする。共通の解析関数は [`common`](configuration/common.py) にある |
-| [pipeline/](pipeline/README.md) | `standard`、`fasthmr`、`ecpose` のrecipe、componentのIO宣言と入力組立、runner、clip store、execute/load |
+| [pipeline/](pipeline/README.md) | `standard` recipe、componentのIO宣言と入力組立、runner、clip store、execute/load |
 | [schema.py](schema.py)・[archive.py](archive.py) | `SceneResult` の定義と保存・読み込み。`load_scene_result` は archive、`scene.json`、clip storeを受け付ける |
 | [player_identity/](player_identity/)・[player_identity_schema.py](player_identity_schema.py) | 選手同一性サイドカーの保存と読み込み、SceneResultの同一性フィールドの検証 |
 

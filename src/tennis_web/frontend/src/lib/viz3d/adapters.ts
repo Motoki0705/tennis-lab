@@ -3,7 +3,7 @@
  * on their own prop types; these functions are the one place that knows the
  * API shape (`contract/types.ts`).
  */
-import { holdLabel, isConflictReason, reasonLabel } from "@/lib/contract/statistics-copy";
+import { estimateRuleLabel, holdLabel, isConflictReason, reasonLabel } from "@/lib/contract/statistics-copy";
 import type { MatchDetail, PlayerPosition, Point, ServeAnalysisRow, Shot, ShotTrajectory, SideId } from "@/lib/contract/types";
 import { formatValue, SERVE_COURSE_LABEL, STROKE_LABEL } from "@/lib/format";
 
@@ -52,13 +52,15 @@ function serveHold(row: ServeAnalysisRow, field: "serve_number" | "result"): str
 /** A drawable attempt and the facts used to find it from the match's statistics. */
 export type ServeAnalysisItem = ServeItem & Pick<
   ServeAnalysisRow, "result" | "practicalCourse" | "serveType" | "speedKmh" | "playerId"
->;
+> & { numberEstimate: string | null };
 
 /** Keep every attempt linkable, even if the backend could not provide a trajectory. */
 export function serveItem(row: ServeAnalysisRow, point: Point | null): ServeAnalysisItem {
   if ((point?.id ?? null) !== row.pointId) throw new Error(`Mismatched point for serve ${row.id}.`);
   const population = row.practicalPopulation === undefined ? row : row.practicalPopulation;
-  const number = row.serveNumber === null ? serveHold(row, "serve_number") : `第${row.serveNumber}サーブ`;
+  const basis = row.evidence.numberBasis;
+  const numberEstimate = row.serveNumber === 2 && basis === "second_serve_after_fault" ? estimateRuleLabel(basis) : null;
+  const number = row.serveNumber === null ? serveHold(row, "serve_number") : `第${row.serveNumber}サーブ${numberEstimate ? "（推定）" : ""}`;
   const result = row.result === null ? serveHold(row, "result") : SERVE_RESULT_LABEL[row.result];
   const reference = row.outcome.kind === "reference" ? "（参考）" : "";
   const withReason = (value: string | null, reason: string | null) => value ?? (reason === null ? "不明" : holdLabel(reason));
@@ -68,6 +70,7 @@ export function serveItem(row: ServeAnalysisRow, point: Point | null): ServeAnal
     serveSide: population?.serveSide ?? null,
     outcome: population?.pointOutcome ?? null,
     serveNumber: row.serveNumber,
+    numberEstimate,
     result: population?.result ?? null,
     practicalCourse: row.practicalCourse,
     serveType: population?.serveType ?? null,
@@ -78,6 +81,7 @@ export function serveItem(row: ServeAnalysisRow, point: Point | null): ServeAnal
     point: point && pointLink(point),
     label: `${point ? `ポイント ${point.index} · ` : ""}${number} · ${result}${reference}${row.displayName ? ` · ${row.displayName}` : ""}`,
     details: [
+      ...(numberEstimate ? [{ label: "番号の推定根拠", value: numberEstimate }] : []),
       ...(row.playerMissingReason ? [{ label: "選手の保留", value: holdLabel(row.playerMissingReason) }] : []),
       { label: "打ち方", value: withReason(row.serveType && STROKE_LABEL[row.serveType], row.serveTypeMissingReason) },
       { label: "着地コース", value: withReason(row.practicalCourse && SERVE_COURSE_LABEL[row.practicalCourse], row.courseMissingReason) },

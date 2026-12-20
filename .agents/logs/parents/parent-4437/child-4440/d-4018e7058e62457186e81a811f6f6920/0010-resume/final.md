@@ -1,5 +1,0 @@
-マージコミット `d344ba867ece36e87c61b497dc2c10993032184e` で、PR本文と同じ削除参照の `rg` と廃止manifest schemaの検索はいずれも該当なしでした。 [PRの確認記録](https://github.com/Motoki0705/tennis-lab/pull/4475#issuecomment-7654224017)
-
-3構成のHydra合成とCPU各1更新を、マージコミットを固定したworktreeで実行中です。全体CIも同じコミットを指す検証用ブランチから起動し、実行対象のSHAを確認しました。再開後にmainとの失敗差分を照合します。 [マージ後のCI](https://github.com/Motoki0705/tennis-lab/actions/runs/48991085656) · [比較用main CI](https://github.com/Motoki0705/tennis-lab/actions/runs/48975704692)
-
-PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"local","job_ids":["20261212T152339Z_63b0c576934e_issue-4440-postmerge-cpu","20261212T152339Z_26194cf686ef_issue-4440-postmerge-ci-48991085656"]},"pr":4475,"head":"ea04e15427e06247d2e99764a630c2d8c6a42d1e","verification":[{"status":"passed","summary":"統合先d344ba867ece36e87c61b497dc2c10993032184eでPR本文の削除参照検索と廃止manifest schema検索が該当なし"}]}

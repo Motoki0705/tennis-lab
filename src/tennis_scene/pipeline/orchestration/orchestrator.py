@@ -32,7 +32,7 @@ from src.tennis_scene.pipeline.recipes.assets import (
     person_pose_feature_settings,
     publication_model_identities,
 )
-from src.tennis_scene.pipeline.recipes.registry import STANDARD_RECIPE, recipe_directory
+from src.tennis_scene.pipeline.recipes.registry import recipe_directory
 from src.tennis_scene.pipeline.recipes.standard import (
     binds_appearance_media,
     check_shared_side_execution,
@@ -108,7 +108,7 @@ class TennisSceneOrchestrator:
         cfg = self.config
         event_config = cfg.require_event_detection()
         check_shared_side_execution(cfg, self.components)
-        validate_override_names(self.components or {}, cfg.recipe)
+        validate_override_names(self.components or {})
         overrides = {name: component_override_identity(cfg, component) for name, component in (self.components or {}).items()}
         shared = self.prepare_video_court()
         side = self.prepare_video_court_side(shared)
@@ -156,7 +156,6 @@ class TennisSceneOrchestrator:
             "component_overrides": overrides,
             **({"people_models": {"detector": cfg.people.detector, "pose": cfg.people.pose}}
                if cfg.people.uses_alternative_models else {}),
-            **({"recipe": cfg.recipe} if cfg.recipe != STANDARD_RECIPE else {}),
             **({"appearance_preprocessing": appearance_feature_settings(cfg.tracking.features)}
                if cfg.enabled["person_observations"] else {}),
             **({"bind_appearance_media": True} if binds_appearance_media(cfg, self.components or {}) else {}),
@@ -300,7 +299,7 @@ class TennisSceneOrchestrator:
         source_document = json_value(source)
         if match is None:
             root = self.config.cache_directory / document_digest(source_document)[:20] if store_root is None else store_root
-            root = recipe_directory(root, self.config.recipe, people_models=self.config.people.selection)
+            root = recipe_directory(root, people_models=self.config.people.selection)
         else:
             self.require_match_shared_stores(match)
             registered_match_id, clip_name = split_match_clip_id(source.clip_id)

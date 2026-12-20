@@ -171,30 +171,6 @@ class StableCameraIdTable:
 
 
 @dataclass(frozen=True, slots=True)
-class ReferenceCameraSelection:
-    """Inference camera identities, with no geometry or side-label dependency."""
-
-    camera_ids: tuple[str, ...]
-    reference_camera_id: str
-
-    def __post_init__(self) -> None:
-        _validate_camera_ids(self.camera_ids, location="camera_ids")
-        if self.reference_camera_id not in self.camera_ids:
-            raise ReferenceViewSelectionError(
-                "Reference camera is absent from selected views."
-            )
-
-    @property
-    def reference_view_index(self) -> int:
-        return self.camera_ids.index(self.reference_camera_id)
-
-    def as_tensor(self, *, device: torch.device | str = "cpu") -> Tensor:
-        return torch.tensor(
-            [self.reference_view_index], dtype=torch.int64, device=device
-        )
-
-
-@dataclass(frozen=True, slots=True)
 class ReferenceViewSelection:
     """One sample's typed reference, stable codec, views, and #799 provenance."""
 

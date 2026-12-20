@@ -2,15 +2,12 @@
 
 from __future__ import annotations
 
-import hashlib
 from dataclasses import dataclass
 from enum import IntEnum
-from pathlib import Path
 
 import numpy as np
 from numpy.typing import NDArray
 
-from src.submodules.smpl_assets import SMPL_ASSET_SOURCES, require_smpl_asset
 from src.tennis_scene.schema import SceneResult
 from src.tennis_scene.visualization.rendering.smpl_court import smpl_vertices_to_court
 from src.utils.geometry.triangulation import PinholeCamera
@@ -21,32 +18,6 @@ from src.utils.schema.player import COCO_KP_IDX, NUM_HUMAN_KP
 class SmplRegressors:
     root: NDArray[np.float32]  # (1,V), SMPL joint 0
     coco17: NDArray[np.float32]  # (17,V), COCO_KP_NAMES order
-
-
-def load_regressors(directory: Path) -> SmplRegressors:
-    """Read the byte-pinned GVHMR auxiliary assets without running inference."""
-    import torch
-
-    values = []
-    for name, rows in (
-        ("smpl_neutral_joint_regressor", 24),
-        ("smpl_coco17_regressor", NUM_HUMAN_KP),
-    ):
-        asset = SMPL_ASSET_SOURCES[name]
-        path = directory / asset.checkpoint_path.name
-        require_smpl_asset(path, name)
-        if hashlib.sha256(path.read_bytes()).hexdigest() != asset.sha256:
-            raise ValueError(
-                f"Regressor SHA-256 mismatch for {path}; expected {asset.sha256}"
-            )
-        tensor = torch.load(path, map_location="cpu", weights_only=True)
-        if not isinstance(tensor, torch.Tensor) or tensor.shape != (rows, 6890):
-            raise ValueError(f"Expected a ({rows}, 6890) regressor in {path}")
-        value = np.asarray(tensor.float().numpy(), np.float32)
-        if not np.isfinite(value).all() or not np.allclose(value.sum(-1), 1, atol=1e-4):
-            raise ValueError(f"Invalid regressor weights in {path}")
-        values.append(value)
-    return SmplRegressors(values[0][:1], values[1])
 
 
 def placed_smpl_world(

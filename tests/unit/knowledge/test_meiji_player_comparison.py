@@ -264,25 +264,6 @@ def test_accuracy_requires_the_pinned_scorer(
             summarize(report, case, cohort, verified_scorer_commit=verified_commit)
 
 
-def test_panel_keeps_source_pixels_and_does_not_draw_invalid_joints(
-    monkeypatch,
-) -> None:
-    monkeypatch.syspath_prepend(str(RUN))
-    monkeypatch.setattr(sys, "dont_write_bytecode", True)
-    draw = runpy.run_path(str(RUN / "render_comparison.py"))["draw_panel"]
-    image: NDArray[np.uint8] = np.zeros((100, 200, 3), np.uint8)
-    xy: NDArray[np.float32] = np.zeros((1, 17, 2), np.float32)
-    xy[0, 0], xy[0, 1] = [48, 40], [160, 70]
-    valid: NDArray[np.bool_] = np.zeros((1, 17), bool)
-    valid[0, 0] = True
-    panel = draw(image, "An image", np.array([[22, 20, 78, 64]]), xy, valid)
-    assert panel.shape == (84, 100, 3)
-    assert panel[34 + 20, 24, 1] > 100
-    assert panel[34 + 35, 80].tolist() == [0, 0, 0]
-    assert panel[34 + 10, 11, 1] > 100
-    assert image.sum() == 0
-
-
 def test_baseline_crops_only_detected_people_in_source_order(monkeypatch) -> None:
     monkeypatch.syspath_prepend(str(RUN))
     monkeypatch.setattr(sys, "dont_write_bytecode", True)

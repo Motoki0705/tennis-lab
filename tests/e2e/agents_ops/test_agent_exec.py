@@ -202,33 +202,6 @@ def test_research_ignored_directory_stays_private_on_git_add(tmp_path: Path) -> 
     assert tracked.read_text() == "existing"
 
 
-@pytest.mark.parametrize("option", ["--run-dir", "--log-dir"])
-def test_research_refuses_the_published_log_tree(tmp_path: Path, option: str) -> None:
-    repo = tmp_path / "repo"
-    subprocess.run(["git", "init", "-q", str(repo)], check=True)
-    (repo / ".gitignore").write_bytes((ROOT / ".gitignore").read_bytes())
-    logs = repo / ".agents/logs/parents"
-    prompt = tmp_path / "question.md"
-    prompt.write_text("private")
-    paths = (
-        ["--run-dir", str(logs / "demo-4784")]
-        if option == "--run-dir"
-        else ["--log-dir", str(logs), "--out", str(tmp_path / "answer.md")]
-    )
-    result = _run(
-        tmp_path,
-        "--profile",
-        "event_vlm",
-        "--cwd",
-        str(repo),
-        "--prompt-file",
-        str(prompt),
-        *paths,
-    )
-    assert result.returncode == 2 and "Git" in result.stderr
-    assert not logs.exists() and not (tmp_path / "args.txt").exists()
-
-
 def test_empty_git_directory_does_not_hide_an_outer_checkout(tmp_path: Path) -> None:
     repo = tmp_path / "repo"
     nested = repo / "nested"

@@ -114,27 +114,6 @@ def load_captured_cameras(
     )
 
 
-def _nested_scene_cameras(value: object, *, name: str) -> tuple[SceneCamera, ...]:
-    records = tuple(
-        _exact(
-            item,
-            name=f"{name} record",
-            keys={
-                "slot_id",
-                "court_local_center_m",
-                "court_local_look_at_m",
-                "hfov_degrees",
-                "camera",
-            },
-        )
-        for item in _sequence(value, name=name)
-    )
-    cameras = tuple(SceneCamera.from_dict(item["camera"]) for item in records)
-    if not cameras or len(cameras) != len({item.camera_id for item in cameras}):
-        raise ValueError(f"{name} must contain a non-empty unique camera inventory.")
-    return cameras
-
-
 def _contained_file(root: Path, relative: str) -> Path:
     pure = PurePosixPath(relative)
     if (

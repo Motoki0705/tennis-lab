@@ -433,11 +433,28 @@ def test_end_estimate_uses_only_the_last_adopted_in_point_annotation(source: str
     assert strict["B"].unknown_by_reason == {"player_side_unresolved": 2}
 
 
-@pytest.mark.parametrize("terminal_id", [None, 2])
-def test_unset_or_different_human_end_remains_held_even_at_low_confidence(terminal_id: int | None) -> None:
+def test_uncited_end_uses_annotation_for_positions_only_despite_disputed_decision() -> None:
+    fixture, scene = _reviewed_scene()
+    point = fixture.tables["points"][0]
+    last = fixture.event(point, 50, "bounce", kind="bounce", event_source="annotation")
+    outside = fixture.event(point, 60, "volley_forehand", event_source="annotation", in_point=False)
+    label = {
+        "label_source_kind": "human_corrected", "confidence": "low", "terminal_event_id": None,
+        "deciding_contact_event_id": outside["id"], "winner_consistency": "conflict",
+    }
+    rows = _samples(fixture, scene, label=label)[-4:]
+    assert all(row["frame"] is None and row["missing_reason"] == "point_end_unresolved" for row in rows)
+    assert _net_cells(rows, best=False)["A"].unknown_by_reason == {"player_side_unresolved": 2}
+    best = _net_cells(rows, best=True)
+    assert best["A"].record.denominator == 2 and best["A1"].record.value == 1
+    assert _inputs(best["A1"])[0]["row_id"] == last["id"]
+    assert point["end_frame"] is None and label["deciding_contact_event_id"] == outside["id"]
+
+
+def test_different_human_end_remains_held_even_at_low_confidence() -> None:
     fixture, scene = _reviewed_scene()
     label = {
-        "label_source_kind": "human_corrected", "confidence": "low", "terminal_event_id": terminal_id,
+        "label_source_kind": "human_corrected", "confidence": "low", "terminal_event_id": 2,
         "deciding_contact_event_id": fixture.tables["ball_events"][0]["id"],
     }
     rows = _samples(fixture, scene, label=label)[4:]

@@ -27,7 +27,7 @@ runtimeは具体的なcomponent・recipe・UI・CLIから独立し、pipelineの
 | `components/court/` | コート検出と資産、校正、コート向き、カメラ幾何・整列の実装とIO契約 |
 | `components/ball/` | ボール検出、観測・注釈、2D点処理、ボール三角測量の実装とIO契約 |
 | `components/people/` | 人物検出・特徴抽出・追跡・選手選別・pose・カメラ間対応・骨格三角測量の実装とIO契約 |
-| `components/body/` | 身体view選択、HMR2特徴抽出、GVHMR・FastHMR・ECPose、身体復元・配置の実装とIO契約 |
+| `components/body/` | 身体view選択、HMR2特徴抽出、GVHMR、身体復元・配置の実装とIO契約 |
 | `components/events/` | `ball_events/` を使うボールイベントcomponentの実装とIO契約 |
 | `components/scene/` | シーン組立・単眼PLCSの実装とIO契約 |
 | `input_assembly/` | 宣言済み成果物のcamera/frame/track照合とInput構築。store全体へ自由に問い合わせない |
@@ -122,12 +122,10 @@ dataset入口は`select_dataset_clips`・`resolve_dataset_clip`で選択・manif
 
 ## 経路の選択
 
-`recipe` は [`recipes/standard.py`](recipes/standard.py) のノードと依存bindingを選ぶ。省略時は `recipe=standard` を使う。FastHMRは身体復元の接続を、ECPoseは人物検出とpose特徴の接続を差し替え、他のノードは共通の宣言を使う。component overrideは選択した経路にあるノードへ適用する。
+`recipe` は `standard` だけを受け付け、[`recipes/standard.py`](recipes/standard.py) のノードと依存bindingを使う。省略時も `recipe=standard` になる。component overrideはこの経路にあるノードへ適用する。
 
-単体実行の別経路は `recipes/<recipe>` に保存する。試合内のクリップは同じ `scene/` に公開し、設定変更時は明示的に上書きする。モデル・実装・前処理の設定は該当ノードの成果の識別に使われ、下流は依存成果のdigestを参照する。
+試合内のクリップは同じ `scene/` に公開し、設定変更時は明示的に上書きする。モデル・実装・前処理の設定は該当ノードの成果の識別に使われ、下流は依存成果のdigestを参照する。
 
-`recipe=fasthmr` の入力、必要な資産、実行可能条件は [FastHMR](FASTHMR.md) を参照。
-`recipe=ecpose` の人物検出・COCO17出力の契約と設定は [ECPose](ECPOSE.md) を参照。
 [保存済み3D追跡を使う入口](../multiview_scene/README.md)は、別の入力契約で身体を再構成し、共通のruntimeとstoreを利用する。
 
 ## 横断バッチの設定

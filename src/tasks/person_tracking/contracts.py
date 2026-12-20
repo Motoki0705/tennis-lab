@@ -95,7 +95,3 @@ class TrackAssignments:
                 or len(np.unique(self.detection_rows)) != len(self.detection_rows) \
                 or len(np.unique(self.track_ids)) != len(self.track_ids):
             raise ValueError("A detection and a track may each occur only once per frame")
-
-
-class TrackCapacityExceeded(RuntimeError):
-    """Cumulative IDs exceeded the configured cap; no recycling or forced merging."""

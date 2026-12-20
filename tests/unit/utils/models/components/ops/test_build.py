@@ -12,74 +12,25 @@ from src.utils.models.components.ops import build as build_module
 
 _LEGACY_DISPATCH = "AT_DISPATCH_FLOATING_TYPES(value.type(),"
 _MODERN_DISPATCH = "AT_DISPATCH_FLOATING_TYPES(value.scalar_type(),"
-@pytest.mark.parametrize(
-    ("raw", "expected"),
-    [
-        (None, build_module.ALL_CUDA_OPS),
-        (build_module.ALL_CUDA_OPS, build_module.ALL_CUDA_OPS),
-        (
-            build_module.COMPRESSED_TIME_LOCAL_CUDA_OP,
-            build_module.COMPRESSED_TIME_LOCAL_CUDA_OP,
-        ),
-    ],
-)
-def test_cuda_ops_build_target_is_exact(raw: str | None, expected: str) -> None:
-    assert build_module.parse_cuda_ops_build_target(raw) == expected
 
 
-@pytest.mark.parametrize("raw", ["", "compressed", "ALL", " all"])
-def test_cuda_ops_build_target_rejects_unknown_values(raw: str) -> None:
-    with pytest.raises(ValueError, match=build_module.CUDA_OPS_BUILD_TARGET):
-        build_module.parse_cuda_ops_build_target(raw)
-
-
-def test_compressed_time_local_target_requires_only_its_sources(
-    tmp_path: Path,
-) -> None:
-    bindings = tmp_path / "bindings.cpp"
-    kernels = tmp_path / "kernels.cu"
-    bindings.touch()
-    kernels.touch()
-    build_paths = SimpleNamespace(
-        compressed_time_local_bindings=bindings,
-        compressed_time_local_kernels=kernels,
-        require_inputs=lambda: pytest.fail("full CUDA inputs must not be required"),
-    )
-
-    build_module._require_build_inputs(
-        build_paths,
-        build_module.COMPRESSED_TIME_LOCAL_CUDA_OP,
-    )
-
-
-def test_compressed_time_local_target_rejects_missing_selected_source(
-    tmp_path: Path,
-) -> None:
-    build_paths = SimpleNamespace(
-        compressed_time_local_bindings=tmp_path / "missing-bindings.cpp",
-        compressed_time_local_kernels=tmp_path / "missing-kernels.cu",
-    )
-
-    with pytest.raises(FileNotFoundError, match="CUDA operation source file"):
-        build_module._require_build_inputs(
-            build_paths,
-            build_module.COMPRESSED_TIME_LOCAL_CUDA_OP,
-        )
-
-
-def test_compressed_time_local_target_builds_only_selected_extension(
+def test_enabled_build_emits_only_the_dino_extension(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from torch.utils import cpp_extension
 
-    bindings = tmp_path / "bindings.cpp"
-    kernels = tmp_path / "kernels.cu"
-    bindings.touch()
-    kernels.touch()
+    source = tmp_path / "third_party_src"
+    cuda_source = source / "cuda/ms_deform_attn_cuda.cu"
+    cuda_source.parent.mkdir(parents=True)
+    cuda_source.write_text(f"{_LEGACY_DISPATCH}\n{_LEGACY_DISPATCH}\n")
+    (source / "ms_deform_attn.h").write_text("")
+    destination = tmp_path / "build_src"
+    required: list[None] = []
     build_paths = SimpleNamespace(
-        compressed_time_local_bindings=bindings,
-        compressed_time_local_kernels=kernels,
+        source=source,
+        destination=destination,
+        require_inputs=lambda: required.append(None),
     )
     captured: list[dict[str, object]] = []
 
@@ -90,16 +41,18 @@ def test_compressed_time_local_target_builds_only_selected_extension(
     monkeypatch.setattr(build_module, "_enabled_build_paths", lambda: build_paths)
     monkeypatch.setattr(cpp_extension, "CUDA_HOME", str(tmp_path))
     monkeypatch.setattr(cpp_extension, "CUDAExtension", fake_cuda_extension)
-    monkeypatch.setenv(
-        build_module.CUDA_OPS_BUILD_TARGET,
-        build_module.COMPRESSED_TIME_LOCAL_CUDA_OP,
-    )
 
     extensions = build_module.get_extensions()
 
+    assert required == [None]
     assert extensions == captured
     assert [extension["name"] for extension in captured] == [
-        "tennis_lab_compressed_time_local_cuda"
+        "MultiScaleDeformableAttention"
+    ]
+    assert captured[0]["sources"] == [
+        str(destination / "vision.cpp"),
+        str(destination / "cpu/ms_deform_attn_cpu.cpp"),
+        str(destination / "cuda/ms_deform_attn_cuda.cu"),
     ]
 
 
