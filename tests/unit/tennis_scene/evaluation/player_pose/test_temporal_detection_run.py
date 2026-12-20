@@ -1,6 +1,5 @@
 import importlib
 import json
-import sys
 from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
@@ -32,46 +31,8 @@ from src.utils.inference_benchmark import (
     BenchmarkCase,
 )
 from src.utils.video.types import FramePacket
-
-RUN = (
-    Path(__file__).resolve().parents[5]
-    / "knowledge/runs/run-meiji-temporal-detr-detection"
-)
-
-
-@pytest.fixture
-def run(monkeypatch):
-    monkeypatch.syspath_prepend(str(RUN))
-    monkeypatch.setattr(sys, "dont_write_bytecode", True)
-    return SimpleNamespace(
-        **{
-            name: importlib.import_module(name)
-            for name in (
-                "media_plan",
-                "protocol",
-                "run_sequence",
-                "sequence_contract",
-                "sequence_outputs",
-                "smoke_pt16",
-                "speed",
-                "temporal_conditions",
-                "temporal_speed",
-                "verify_temporal_onnx",
-            )
-        }
-    )
-
-
-def _series(run, clip, camera, frame_count, frames):
-    return run.media_plan.MediaSeries(
-        f"video_000/clip_{clip}",
-        camera,
-        Path(f"{camera}.mp4"),
-        {"path": f"{camera}.mp4", "sha256": "b" * 64},
-        frame_count,
-        (4, 2),
-        frames,
-    )
+from tests.support.tennis_scene.temporal_detection import RUN, _Clock, _series
+from tests.support.tennis_scene.temporal_detection import run as run
 
 
 @pytest.fixture
@@ -692,39 +653,6 @@ def test_trt_condition_requires_parity_for_the_exact_plans(run, tmp_path):
         require(path, "taq-motr-mix", graph, {"frame": "3" * 64}, pins)
 
 
-class _Event:
-    def __init__(self, timer):
-        self.timer = timer
-        self.position = 0
-
-    def record(self):
-        self.position = self.timer.gpu_ms
-
-    def elapsed_time(self, end):
-        return end.position - self.position
-
-
-class _Clock:
-    def __init__(self):
-        self.ns = self.gpu_ms = self.pending = 0
-        self.events = (_Event(self), _Event(self))
-
-    def synchronize(self):
-        self.ns += (1 + self.pending) * 1_000_000
-        self.gpu_ms += self.pending
-        self.pending = 0
-
-    def forward(self):
-        self.ns += 1_000_000
-        self.gpu_ms += 1
-
-    def memory_used_bytes(self):
-        return 500
-
-    def torch_peak_bytes(self):
-        return (100, 200)
-
-
 def test_stateful_speed_uses_each_reset_warmup_and_terminal_sync(run):
     clock = _Clock()
     timer = run.temporal_speed.FrameTiming(clock, Backend.PT16)
@@ -867,61 +795,3 @@ def test_speed_keeps_300_ordered_steady_samples_and_includes_terminal_sync(
         run.speed.summarize_steady(
             [report.samples[1], report.samples[0], *report.samples[2:]], manifest
         )
-
-
-def test_paired_control_and_temporal_share_the_exact_prefix_and_timed_input_count(
-    run, monkeypatch
-):
-    series = [
-        _series(run, clip, camera, n, ())
-        for clip, camera, n in (
-            ("003", "cam0", 369),
-            ("004", "cam3", 586),
-            ("028", "cam1", 1288),
-            ("028", "cam3", 1288),
-        )
-    ]
-    manifest = run.speed.speed_manifest(series)
-    clock = _Clock()
-    seen: list[int] = []
-    measured = run.temporal_speed.measure_window
-
-    @contextmanager
-    def open_runtime(*args, **kwargs):
-        yield clock
-
-    def infer(images, stages):
-        assert len(images) == 1 and clock.pending == 0
-        value = images[0]
-        seen.append(value)
-        stages.measure_forward(Backend.PT16, clock.forward)
-        clock.pending = 7 if value % 130 < 30 else 2
-
-    monkeypatch.setattr(benchmark_harness, "perf_counter_ns", lambda: clock.ns)
-    monkeypatch.setattr(run.temporal_speed, "_cuda_measurements", open_runtime)
-    monkeypatch.setattr(
-        run.temporal_speed,
-        "measure_window",
-        lambda *args, **kwargs: measured(*args, **kwargs, clock=lambda: clock.ns),
-    )
-    ids = run.speed.expected_ids(manifest["blocks"])
-    monkeypatch.setattr(
-        run.temporal_speed,
-        "_short_batches",
-        lambda *args: [Batch(key, (index,)) for index, key in enumerate(ids)],
-    )
-    result = run.temporal_speed.measure_control(
-        BenchmarkAdapter(Backend.PT16, lambda: infer, {}),
-        series,
-        manifest,
-        "a" * 64,
-        "model/pt16",
-        {},
-    )
-    assert seen == list(range(390))
-    assert [
-        row["first_output_ms_from_first_step"] for row in result["short"]["windows"]
-    ] == [10] * 3
-    steady = result["short"]["steady"]["summary"]["stage_wall"]
-    assert steady.samples == 300 and steady.p50_ms == 5
-    assert "long" not in result

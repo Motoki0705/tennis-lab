@@ -30,6 +30,7 @@ from src.tasks.ball_detection.data.datasets.events import ClipEvents
 from src.tasks.ball_detection.data.datasets.reader import BallDataset, decode_bgr
 from src.tasks.ball_detection.data.datasets.writer import dataset_writer
 from tests.support.tasks.ball_detection.meiji import match_events
+from tests.support.tasks.ball_detection.revision import fixed_revision as fixed_revision
 
 _DIGEST = "a" * 64
 _SIZE = (13, 7)

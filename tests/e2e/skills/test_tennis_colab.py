@@ -16,6 +16,37 @@ from typing import Any
 import pytest
 
 from tests.support.colab_modules import modules as modules
+from tests.support.time_limit import TimeLimitExceeded, time_limit
+
+
+def _wait_for_transport(pid: int, *, timeout: float) -> int:
+    # submit starts a new session. Keep ownership until the entire local
+    # transport group has been signalled, including the simulated worker.
+    try:
+        with time_limit(timeout):
+            os.waitid(os.P_PID, pid, os.WEXITED | os.WNOWAIT)
+    except TimeLimitExceeded:
+        os.killpg(pid, signal.SIGKILL)
+        with time_limit(5):
+            os.waitpid(pid, 0)
+        raise
+    return os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
+
+
+def test_transport_timeout_reaps_its_child() -> None:
+    child = subprocess.Popen(
+        [sys.executable, "-c", "import signal; signal.pause()"],
+        start_new_session=True,
+    )
+    try:
+        with pytest.raises(TimeLimitExceeded):
+            _wait_for_transport(child.pid, timeout=0.1)
+        with pytest.raises(ChildProcessError):
+            os.waitpid(child.pid, os.WNOHANG)
+    finally:
+        if child.poll() is None:
+            child.kill()
+            child.wait(timeout=5)
 
 
 @pytest.mark.parametrize("exit_code", [0, 17])
@@ -64,9 +95,9 @@ def test_submit_uses_owned_kernel_and_waits_for_real_worker_completion(
     )
     receipt = frontend.submit(args, session)
     job = session.state()["jobs"]["work"]
-    _, child_status = os.waitpid(job["transport_pid"], 0)
+    transport_exit = _wait_for_transport(job["transport_pid"], timeout=20)
     assert finished.read_text() == "finished"
-    assert (os.waitstatus_to_exitcode(child_status) == 0) == (exit_code == 0)
+    assert (transport_exit == 0) == (exit_code == 0)
     assert receipt["execution_backend"] == "notebook_kernel"
     assert job["execution_backend"] == "notebook_kernel"
     assert requests[0]["execution_backend"] == "notebook_kernel"
@@ -81,11 +112,11 @@ def test_bootstrap_fetch_failure_leaves_setup_retryable_and_preserves_edits(
 ) -> None:
     core, remote = modules
     origin = tmp_path / "origin"
-    subprocess.run(["git", "init", "-q", str(origin)], check=True)
+    subprocess.run(["git", "init", "-q", str(origin)], check=True, timeout=15)
     for value in ["requested", "newer"]:
         (origin / "model.py").write_text(value)
-        subprocess.run(["git", "-C", str(origin), "add", "model.py"], check=True)
-        subprocess.run(["git", "-C", str(origin), "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", value], check=True)
+        subprocess.run(["git", "-C", str(origin), "add", "model.py"], check=True, timeout=15)
+        subprocess.run(["git", "-C", str(origin), "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", value], check=True, timeout=15)
         if value == "requested":
             commit = subprocess.check_output(["git", "-C", str(origin), "rev-parse", "HEAD"], text=True).strip()
     root = tmp_path / "session"
@@ -186,7 +217,7 @@ def worker(
     root.mkdir()
     repo = tmp_path / "repo"
     repo.mkdir()
-    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    subprocess.run(["git", "init", "-q", str(repo)], check=True, timeout=15)
     subprocess.run(
         [
             "git",
@@ -202,6 +233,7 @@ def worker(
             "fixture",
         ],
         check=True,
+        timeout=15,
     )
     core.atomic_json(
         root / "session.json",
@@ -353,7 +385,8 @@ def test_killed_worker_orphan_can_be_recovered_saved_and_stopped(
         with pytest.raises(remote.JobBusy):
             remote.rpc({"action": "recover", "job_id": "orphan"})
         os.kill(worker_pid, signal.SIGKILL)
-        os.waitpid(worker_pid, 0)
+        with time_limit(5):
+            os.waitpid(worker_pid, 0)
         reaped = True
         assert remote.process_token(command_pid) == command_token
         assert remote.jobs()[0]["status"] == "unknown"
@@ -379,7 +412,8 @@ def test_killed_worker_orphan_can_be_recovered_saved_and_stopped(
     finally:
         if not reaped:
             os.kill(worker_pid, signal.SIGKILL)
-            os.waitpid(worker_pid, 0)
+            with time_limit(5):
+                os.waitpid(worker_pid, 0)
         if command_pid and remote.process_token(command_pid) == command_token:
             os.killpg(command_pid, signal.SIGKILL)
 
@@ -401,7 +435,7 @@ def test_recovery_never_signals_an_unverified_command(
         assert not published
     finally:
         os.killpg(process.pid, signal.SIGKILL)
-        process.wait()
+        process.wait(timeout=5)
 
 
 def test_failed_recovery_save_blocks_new_execution_and_keeps_unknown_outcome(
@@ -452,7 +486,7 @@ def test_launch_gate_does_not_run_command_when_worker_disappears_before_permissi
         f"from pathlib import Path; Path({str(marker)!r}).touch()"]})
     assert remote.__file__ is not None
     result = subprocess.run([sys.executable, remote.__file__, "launch",
-        str(remote.job_dir("gate") / "request.json")], input=b"", capture_output=True)
+        str(remote.job_dir("gate") / "request.json")], input=b"", capture_output=True, timeout=15)
     assert result.returncode == 125 and not marker.exists()
 
 

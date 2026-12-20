@@ -23,6 +23,7 @@ from src.tasks.player_detection.data.store import (
 from src.tasks.player_detection.generate_dataset.builder import build_dataset
 from tests.support.tasks.player_detection.chat_root import SyntheticRoot
 from tests.support.tasks.player_detection.store import legacy_store
+from tests.unit.tasks.player_detection.conftest import synthetic_root as synthetic_root
 
 
 def snapshot(directory: Path) -> dict[str, str]:

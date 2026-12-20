@@ -22,8 +22,8 @@ def test_cli_report_is_immutable_and_schema_is_available(tmp_path: Path) -> None
         "--test-root",
         str(fixture.layout.root),
     ]
-    first = subprocess.run(command, check=True, capture_output=True, text=True)
-    second = subprocess.run(command, check=True, capture_output=True, text=True)
+    first = subprocess.run(command, check=True, capture_output=True, text=True, timeout=30)
+    second = subprocess.run(command, check=True, capture_output=True, text=True, timeout=30)
     assert json.loads(first.stdout) == json.loads(second.stdout)
     schema = subprocess.run(
         [
@@ -37,5 +37,6 @@ def test_cli_report_is_immutable_and_schema_is_available(tmp_path: Path) -> None
         check=True,
         capture_output=True,
         text=True,
+        timeout=30,
     )
     assert json.loads(schema.stdout)["title"] == "ConditionSpec"

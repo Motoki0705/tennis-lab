@@ -14,8 +14,8 @@ from src.tasks.player_detection.data.detection_dataset import (
     select_detection_frames,
 )
 from src.tasks.player_detection.data.store import PlayerFrameStore
-from src.tasks.player_detection.generate_dataset.builder import build_dataset
 from tests.support.tasks.player_detection.chat_root import SyntheticRoot
+from tests.support.tasks.player_detection.store import build_fixture_store
 
 _AUGMENTATION = AugmentationConfig(
     hflip_prob=0.5,
@@ -27,7 +27,7 @@ _AUGMENTATION = AugmentationConfig(
 
 
 def _dataset(synthetic_root: SyntheticRoot, augmentation: AugmentationConfig | None) -> PlayerDetectionDataset:
-    store = PlayerFrameStore(build_dataset(synthetic_root.config))
+    store = PlayerFrameStore(build_fixture_store(synthetic_root.config))
     selection = select_detection_frames(
         store,
         "train",

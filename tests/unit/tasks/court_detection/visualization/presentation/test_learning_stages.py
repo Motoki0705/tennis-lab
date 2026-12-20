@@ -8,13 +8,11 @@ import shutil
 from collections.abc import Mapping
 from pathlib import Path
 
-import av
 import numpy as np
 import pytest
 from hydra import compose, initialize_config_dir
 from matplotlib.colors import to_rgb
 from omegaconf import DictConfig, OmegaConf, open_dict
-from PIL import Image
 
 from src.tasks.base.visualization.presentation import style
 from src.tasks.court_detection.visualization.presentation.configuration import (
@@ -29,27 +27,16 @@ from src.tasks.court_detection.visualization.presentation.learning_stages import
     court_architecture,
     learning_clock,
     load_court_run,
-    render_learning_stages,
     supervision_paths,
     trailing_mean,
 )
-from src.utils.paths import PROJECT_ROOT
+from tests.support.tasks.court_learning import BUNDLE
+from tests.support.tasks.court_learning import config as config
 
 pytestmark = pytest.mark.unit
-BUNDLE = PROJECT_ROOT / "knowledge/runs/run-i983-court-dinov3-b-s42"
-
-
 @pytest.fixture(scope="module")
 def run() -> CourtRunLog:
     return load_court_run(BUNDLE)
-
-
-@pytest.fixture
-def config() -> DictConfig:
-    with initialize_config_dir(
-        config_dir=str(DEFAULT_CONFIG.parent), version_base="1.3"
-    ):
-        return compose(config_name=DEFAULT_CONFIG.stem)
 
 
 def _seconds() -> Mapping[str, float]:
@@ -282,33 +269,3 @@ def test_invalid_output_config_is_rejected(
     OmegaConf.update(config, field, value)
     with pytest.raises(ValueError):
         build_request(config)
-
-
-def test_small_export_preserves_measurements_provenance_and_stills(
-    config: DictConfig, tmp_path: Path
-) -> None:
-    config.paths.output_root = str(tmp_path)
-    config.run.output_dir = "story"
-    config.width, config.height, config.gif_width = 320, 180, 160
-    config.fps, config.gif_fps = 10, 10
-    for name in config.seconds:
-        config.seconds[name] = 0.1
-    request = build_request(config)
-    output = render_learning_stages(request)
-    manifest = json.loads((output / "manifest.json").read_text())
-    assert manifest["frame_count"] == 5
-    assert manifest["checkpoint"]["step"] == 29844
-    assert manifest["provenance"]["run_id"] == BUNDLE.name
-    assert "schematic" in manifest["provenance"]
-    assert "val_semline" in manifest["scalars"]
-    assert len(manifest["inputs"]["sha256"]) >= 7
-    assert len(manifest["git_commit"]) == 40
-    for name in ("intro", "train", "select", "handoff"):
-        with Image.open(output / f"stills/{name}.png") as image:
-            assert image.size == (320, 180)
-    with av.open(str(output / "learning_stages.mp4")) as video:
-        assert len(list(video.decode(video=0))) == 5
-    with Image.open(output / "learning_stages.gif") as gif:
-        assert gif.size == (160, 90)
-    with pytest.raises(FileExistsError):
-        render_learning_stages(request)

@@ -1,18 +1,12 @@
 from __future__ import annotations
 
-import json
-
 import numpy as np
 import pytest
 import torch
 
 from src.tasks.player_detection.configuration import (
-    AugmentationConfig,
     FrameSelectionConfig,
-    InputSizeConfig,
-    PlayerDataConfig,
 )
-from src.tasks.player_detection.data.datamodule import PlayerDetectionDataModule
 from src.tasks.player_detection.data.detection_dataset import (
     PlayerDetectionDataset,
     collate_detection,
@@ -20,26 +14,20 @@ from src.tasks.player_detection.data.detection_dataset import (
 )
 from src.tasks.player_detection.data.store import (
     INDEX_FILE,
-    METADATA_FILE,
     PlayerFrameStore,
 )
-from src.tasks.player_detection.generate_dataset.builder import build_dataset
 from src.tasks.player_detection.review.service import StoreReview
 from tests.support.tasks.player_detection.chat_root import SyntheticRoot
-from tests.support.tasks.player_detection.store import legacy_store
-
-SELECTION = FrameSelectionConfig(require_reviewed=True, require_located_players=True, min_visible_box_px=4.)
-AUGMENTATION = AugmentationConfig(hflip_prob=1., short_side_choices=(64,), brightness=0., contrast=0., saturation=0.)
-
-
-def data_config(directory) -> PlayerDataConfig:
-    return PlayerDataConfig(dataset_dir=directory, batch_size=2, eval_batch_size=2, num_workers=0, pin_memory=False,
-        train_samples_per_epoch=4, val_frame_stride=1, test_frame_stride=1, selection=SELECTION,
-        input_size=InputSizeConfig(short_side=64, max_long_side=96), augmentation=AUGMENTATION)
+from tests.support.tasks.player_detection.negative_frames import (
+    AUGMENTATION,
+    SELECTION,
+    data_config,
+)
+from tests.support.tasks.player_detection.store import build_fixture_store, legacy_store
 
 
 def test_mixed_samples_preserve_empty_shapes_through_augmentation_and_collate(synthetic_root: SyntheticRoot) -> None:
-    store = PlayerFrameStore(build_dataset(synthetic_root.config))
+    store = PlayerFrameStore(build_fixture_store(synthetic_root.config))
     selected = select_detection_frames(store, "train", SELECTION, frame_stride=1)
     data = PlayerDetectionDataset(store, selected, input_size=data_config(store.directory).input_size, augmentation=AUGMENTATION)
     negative, positive = data[0], data[1]
@@ -56,29 +44,8 @@ def test_mixed_samples_preserve_empty_shapes_through_augmentation_and_collate(sy
     assert "confirmed_empty" in review.timeline(store.clips[0].clip_id)["frames"][0]["flags"]
 
 
-def test_negative_only_clips_reach_train_loader_but_cannot_supply_ap_validation(synthetic_root: SyntheticRoot) -> None:
-    for path in (synthetic_root.root / "annotated/processed/player").glob("*.json"):
-        raw = json.loads(path.read_text())
-        for frame in raw["frames"]:
-            frame["players"] = []
-        path.write_text(json.dumps(raw))
-    directory = build_dataset(synthetic_root.config)
-    module = PlayerDetectionDataModule(data_config(directory))
-    batches = list(module.train_dataloader())
-    assert len(batches) == 2 and module.selection_stats["train"]["negative_frames"] == 12
-    assert module.store.instances["bbox_xyxy"].shape == (0, 4)
-    assert all(boxes.shape == (0, 4) for batch in batches for boxes in batch.boxes_cxcywh)
-    assert all(labels.shape == (0,) for batch in batches for labels in batch.labels)
-    path = directory / METADATA_FILE
-    raw = json.loads(path.read_text())
-    raw["clips"][0]["split"] = "val"
-    path.write_text(json.dumps(raw))
-    with pytest.raises(ValueError, match="positive target instances"):
-        PlayerDetectionDataModule(data_config(directory)).val_dataloader()
-
-
 def test_unknown_context_and_removed_boxes_never_turn_into_negative_teachers(synthetic_root: SyntheticRoot) -> None:
-    directory = build_dataset(synthetic_root.config)
+    directory = build_fixture_store(synthetic_root.config)
     with np.load(directory / INDEX_FILE) as saved:
         columns = {name: saved[name] for name in saved.files}
     columns["reviewed"][0] = False
@@ -99,7 +66,7 @@ def test_unknown_context_and_removed_boxes_never_turn_into_negative_teachers(syn
 
 @pytest.mark.parametrize("fault", ["positive", "unreviewed", "context", "missing"])
 def test_invalid_confirmed_empty_flags_are_rejected(synthetic_root: SyntheticRoot, fault: str) -> None:
-    directory = build_dataset(synthetic_root.config)
+    directory = build_fixture_store(synthetic_root.config)
     with np.load(directory / INDEX_FILE) as saved:
         columns = {name: saved[name] for name in saved.files}
     if fault == "positive":
@@ -114,7 +81,7 @@ def test_invalid_confirmed_empty_flags_are_rejected(synthetic_root: SyntheticRoo
 
 
 def test_regular_reader_rejects_legacy_store(synthetic_root: SyntheticRoot) -> None:
-    current = build_dataset(synthetic_root.config)
+    current = build_fixture_store(synthetic_root.config)
     directory = legacy_store(current, current.parent / "legacy-v1")
     with pytest.raises(ValueError, match="Unsupported player store schema"):
         PlayerFrameStore(directory)

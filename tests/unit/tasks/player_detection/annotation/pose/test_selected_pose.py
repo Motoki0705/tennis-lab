@@ -18,9 +18,9 @@ from src.tasks.person_tracking.strongsort_offline import AFLink
 from src.tasks.player_detection.annotation.pose import orchestrator, selected_pose
 from src.tasks.player_detection.annotation.pose.reviews import validate_and_remap
 from src.utils.training_queue import RETENTION_NS
+from tests.support.tasks.player_detection.pose_campaign import raw_tracks
 from tests.unit.tasks.player_detection.annotation.pose.test_campaign import (
     decision,
-    raw_tracks,
     segment,
 )
 

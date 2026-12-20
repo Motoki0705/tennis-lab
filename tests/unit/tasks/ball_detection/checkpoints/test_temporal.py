@@ -35,7 +35,7 @@ def test_resume_rejects_changing_checkpoint_scope_without_touching_state(tmp_pat
 
 
 def save_artifact(path: Path, config, *, phase: str = "pretrain") -> dict:
-    artifact = temporal_model_payload(build_temporal_model(config))
+    artifact: dict = temporal_model_payload(build_temporal_model(config))
     artifact["training"] = dict(schema=RUN_SCHEMA, phase=phase, update=2,
                                 sample_position=2, cumulative_updates=2, cumulative_input_frames=256)
     torch.save(artifact, path)
@@ -82,7 +82,8 @@ def test_old_dpt_to_query_constraints_and_full_mhc_numerical_contract_stay_stric
                               config=replace(mhc, frames=128, mhc_eps=1e-5))
 
 
-def test_source_identity_records_the_shared_mhc_implementation() -> None:
+def test_source_identity_records_the_shared_mhc_implementation(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("src.tasks.ball_detection.checkpoints.provenance.git_commit", lambda: "a" * 40)
     code = source_identity()
     relative = "src/utils/models/components/mhc.py"
     expected = hashlib.sha256((Path(code["directory"]) / relative).read_bytes()).hexdigest()

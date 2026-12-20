@@ -40,14 +40,13 @@ from src.tasks.player_detection.data.store import (
     SHARDS_DIR,
     shard_name,
 )
-from src.tasks.player_detection.generate_dataset.builder import build_dataset
 from tests.support.tasks.player_detection.chat_root import (
     make_synthetic_root,
     player,
     publish_player_annotation,
     write_clip,
 )
-from tests.support.tasks.player_detection.store import legacy_store
+from tests.support.tasks.player_detection.store import build_fixture_store, legacy_store
 
 SPLITS = {"src_a": "train", "src_b": "train", "src_c": "val", "src_d": "test"}
 
@@ -81,7 +80,7 @@ def store_template(tmp_path_factory: pytest.TempPathFactory) -> Path:
         publish_player_annotation(
             synthetic_root.root, manifest, {1: [player("p1", [10.0, 10.0, 30.0, 40.0])]}
         )
-    directory: Path = build_dataset(synthetic_root.config)
+    directory: Path = build_fixture_store(synthetic_root.config)
     metadata = json.loads((directory / METADATA_FILE).read_bytes())
     for clip in metadata["clips"]:
         clip["split"] = SPLITS[clip["source_id"]]

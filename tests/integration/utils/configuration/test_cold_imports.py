@@ -25,6 +25,8 @@ def test_configuration_modules_import_cold_in_either_order(
         check=False,
         capture_output=True,
         text=True,
+        # A cold catalog import took 90 s on the original CPU baseline.
+        timeout=180,
     )
 
     assert result.returncode == 0, result.stdout + result.stderr

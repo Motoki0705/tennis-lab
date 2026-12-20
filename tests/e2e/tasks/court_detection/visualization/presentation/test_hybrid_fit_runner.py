@@ -21,6 +21,9 @@ from src.tasks.court_detection.visualization.presentation.hybrid_fit_config impo
 )
 from src.utils.data.image_record_store import ImageRecordWriter, encode_rgb_jpeg
 from src.utils.paths import PROJECT_ROOT
+from tests.unit.tasks.court_detection.visualization.presentation.conftest import (
+    hybrid_prediction as hybrid_prediction,
+)
 
 
 @pytest.fixture

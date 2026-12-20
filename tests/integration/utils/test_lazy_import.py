@@ -15,7 +15,7 @@ class RejectOpenCV:
 sys.meta_path.insert(0, RejectOpenCV())
 from src.utils.configuration import NonHydraPathBoundary
 assert 'src.utils.rendering' not in sys.modules
-"""], check=True)
+"""], check=True, timeout=30)
 
 
 def test_rendering_remains_available_on_explicit_access() -> None:
@@ -29,4 +29,4 @@ except AttributeError:
     pass
 else:
     raise AssertionError('unknown attributes must raise')
-"""], check=True)
+"""], check=True, timeout=30)

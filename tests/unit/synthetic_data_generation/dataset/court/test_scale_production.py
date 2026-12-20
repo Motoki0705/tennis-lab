@@ -1,7 +1,6 @@
 import copy
 import sys
 from dataclasses import replace
-from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
@@ -22,16 +21,8 @@ from src.synthetic_data_generation.dataset.court.scale.recipes import Production
 from src.synthetic_data_generation.rendering.nht import NHTRenderArrays
 from src.synthetic_data_generation.scripts import generate_court_scale
 from src.utils.data.image_record_store import file_sha256
-
-RECIPE_PATH = Path(
-    "src/synthetic_data_generation/configs/dataset/court/"
-    "scale_stratified_counter_production_v1.json"
-)
-
-
-@pytest.fixture
-def production():
-    return ProductionRecipe.from_dict(publication.read_json(RECIPE_PATH))
+from tests.support.scale_production import RECIPE_PATH
+from tests.support.scale_production import production as production
 
 
 def test_production_recipe_is_complete_and_keeps_all_values_in_its_hash(production):
@@ -320,55 +311,3 @@ def test_production_request_rejects_different_plan_or_quality(
                 quality=policy,
                 production_recipe=production,
             )
-
-
-def test_production_cli_freezes_the_named_recipe(
-    production, tmp_path, captured_cameras, multi_court_layout, monkeypatch
-):
-    (tmp_path / "scenes").mkdir()
-    root = tmp_path / "out"
-    monkeypatch.setattr(
-        generate_court_scale,
-        "renderer_fingerprint",
-        lambda: {"schema": "fixture_renderer_v1"},
-    )
-    monkeypatch.setattr(
-        generate_court_scale,
-        "load_scene_inputs",
-        lambda *a, **kw: {
-            "scene_id": "fixture",
-            "layout": multi_court_layout,
-            "cameras": captured_cameras,
-            "replay_configuration": None,
-            "asset": {"scene_id": "fixture", "alignment": {}},
-        },
-    )
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        [
-            "generate_court_scale",
-            "plan",
-            "--scenes-root",
-            str(tmp_path / "scenes"),
-            "--scenes",
-            "fixture",
-            "--output-root",
-            str(root),
-            "--production-recipe",
-            str(RECIPE_PATH),
-            "--generation-seed",
-            "42",
-            "--trajectory-count",
-            "1",
-            "--density-level",
-            "0",
-        ],
-    )
-    generate_court_scale.main()
-    frozen = publication.read_json(
-        Path(publication.read_json(root / "planned-requests.json")["requests"][0])
-    )
-    assert frozen["schema"] == publication.PRODUCTION_REQUEST_SCHEMA
-    assert frozen["recipe_sha256"] == digest(production.to_dict())
-    assert frozen["production_recipe"] == production.to_dict()

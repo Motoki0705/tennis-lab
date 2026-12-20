@@ -25,14 +25,12 @@ from src.tasks.player_detection.annotation.pose.storage import (
     write_json,
     write_npz,
 )
+from tests.support.tasks.player_detection.pose_campaign import raw_tracks
+from tests.support.tasks.player_detection.pose_campaign import store as store
 from tests.support.tasks.player_detection.pose_images import web_images
 from tests.unit.tasks.player_detection.annotation.pose.test_campaign import (
     decision,
-    raw_tracks,
     segment,
-)
-from tests.unit.tasks.player_detection.annotation.pose.test_campaign import (
-    store as store,
 )
 
 
