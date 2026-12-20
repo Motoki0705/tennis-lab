@@ -9,6 +9,9 @@ from src.tasks.ball_detection.configuration import validate_preview
 from src.tasks.ball_detection.visualization.preview.dataset import PreviewDataset
 from src.utils.paths import PROJECT_ROOT
 from tests.support.tasks.ball_detection.web import ball, frame, write_web_clip
+from tests.unit.tasks.ball_detection.visualization.test_preview_dataset import (
+    assert_preview_window_identity_and_masks,
+)
 
 
 @pytest.mark.parametrize("name", ["preview_heatmaps", "preview_augmentation"])
@@ -54,22 +57,7 @@ def test_preview_window_identity_and_masks(tmp_path: Path, name: str) -> None:
         )
     validate_preview(config)
     preview = PreviewDataset(config)
-    assert len(preview) == 4
-    edge_sample = preview[3]
-    assert edge_sample["supervised"].tolist() == [True, True]
-    assert edge_sample["candidate_reference"]["observed"].tolist() == [True, False]
-    assert edge_sample["candidate_reference"]["xy"][0].tolist() == [63.5, 12.0]
-    assert edge_sample["coords"][0, 0].tolist() == [63.5, 12.0]
-    assert preview.window(1) == ("chat_annotation/x__a", 1)
-    assert preview.window(2) == ("chat_annotation/y__b", 0)
-    assert preview[0]["coords"][0, 0].tolist() == [25.0, 11.0]
-    assert preview[0]["supervised"].tolist() == [True, False]
-    second = preview[2]
-    assert second["supervised"].tolist() == [False, True]
-    # The visible ball is a positive heatmap target beside an offscreen ball,
-    # but this multi-ball frame cannot supply a single-ball evaluation reference.
-    assert second["visibility"][1].sum() == 1
-    assert second["candidate_reference"]["observed"].tolist() == [False, False]
+    assert_preview_window_identity_and_masks(preview)
 
 
 def test_display_checks_the_whole_shard_before_reading_a_frame(tmp_path: Path) -> None:
