@@ -7,10 +7,8 @@ specialized APIs not listed here remain owned by their defining subpackage.
 
 from src.utils.models.components import (
     SUPPORTED_FFN_TYPES,
-    CompressedSlidingWindowSelfAttention,
     CrossAttnBlock,
     CrossAttnBlockConfig,
-    CSWAConfig,
     FFNType,
     RMSNorm,
     RotaryFrequencyComputer,
@@ -31,8 +29,6 @@ from src.utils.models.transformer_utils import (
 )
 
 __all__ = [
-    "CSWAConfig",
-    "CompressedSlidingWindowSelfAttention",
     "CrossAttnBlock",
     "CrossAttnBlockConfig",
     "FixedQueryPaddingMasks",

@@ -227,6 +227,25 @@ CLEANUP_4875_REMOVED_MODULES = (
     "src.utils.models.kimi_delta_attention",
 )
 
+CLEANUP_4875_CSWA_REMOVED_MODULES = (
+    # #4875: compressed sliding-window attention and its CUDA/Triton operators;
+    # no configuration selected attention_type="cswa".
+    "src.utils.models.components.compressor",
+    "src.utils.models.components.cswa",
+    "src.utils.models.components.ops.compressed_time_local",
+    "src.utils.models.components.ops.compressed_time_local._autograd",
+    "src.utils.models.components.ops.compressed_time_local._dispatcher",
+    "src.utils.models.components.ops.compressed_time_local.api",
+    "src.utils.models.components.ops.compressed_time_local.layout",
+    "src.utils.models.components.ops.compressed_time_local.reference",
+    "src.utils.models.components.ops.loader",
+    "src.utils.models.components.ops.token_compressor",
+    "src.utils.models.components.ops.token_compressor._triton",
+    "src.utils.models.components.ops.token_compressor.api",
+    "src.utils.models.components.ops.token_compressor.layout",
+    "src.utils.models.components.ops.token_compressor.reference",
+)
+
 PROHIBITED_SYMBOLS = frozenset(
     {
         "CLIP_MANIFEST_NAME",
@@ -2025,6 +2044,7 @@ def test_removed_modules_have_no_forwarding_path_or_owned_reference(
         *SINGLE_OBJECT_REMOVED_MODULES,
         *PERSON_TRACKING_REMOVED_MODULES,
         *CLEANUP_4875_REMOVED_MODULES,
+        *CLEANUP_4875_CSWA_REMOVED_MODULES,
     )
     unexpected = {
         module

@@ -20,17 +20,6 @@ _SMALL_MODEL = (
     "model.rope_dim=4",
 )
 _CONFIG_DIR = PROJECT_ROOT / "src/tasks/plcs/configs"
-_TRACKING_SMALL = (
-    "model.hidden_dim=16",
-    "model.num_heads=4",
-    "model.ffn_dim=32",
-    "model.rope_dim=4",
-    "model.num_stages=4",
-    "model.mhc.coefficient_dim=8",
-    "model.mhc.sinkhorn_iters=5",
-    "model.cswa.compression_ratio=2",
-    "model.cswa.window_radius=1",
-)
 
 
 @pytest.mark.parametrize(

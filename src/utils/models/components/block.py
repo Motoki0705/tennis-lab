@@ -12,33 +12,8 @@ from src.utils.models.components.attention import (
     MultiHeadCrossAttention,
     MultiHeadSelfAttention,
 )
-from src.utils.models.components.cswa import (
-    CompressedSlidingWindowSelfAttention,
-    CSWAConfig,
-)
 from src.utils.models.components.ffn_layers import FFNType, build_ffn
 from src.utils.models.components.norm import RMSNorm
-
-
-class _AttentionInvocation(Protocol):
-    def __call__(
-        self,
-        x: torch.Tensor,
-        *,
-        freqs_cis: torch.Tensor,
-        attn_mask: torch.Tensor | None,
-        state_valid: torch.Tensor | None,
-    ) -> torch.Tensor: ...
-
-
-class _AttentionArgumentValidator(Protocol):
-    def __call__(
-        self,
-        *,
-        x: torch.Tensor,
-        attn_mask: torch.Tensor | None,
-        state_valid: torch.Tensor | None,
-    ) -> None: ...
 
 
 class _TransformerBlockForward(Protocol):
@@ -50,7 +25,6 @@ class _TransformerBlockForward(Protocol):
         *,
         freqs_cis: torch.Tensor,
         attn_mask: torch.Tensor | None = None,
-        state_valid: torch.Tensor | None = None,
     ) -> torch.Tensor: ...
 
 
@@ -72,19 +46,13 @@ def _attention_argument_boundary(
         *,
         freqs_cis: torch.Tensor,
         attn_mask: torch.Tensor | None = None,
-        state_valid: torch.Tensor | None = None,
     ) -> torch.Tensor:
-        self._validate_attention_arguments(
-            x=x,
-            attn_mask=attn_mask,
-            state_valid=state_valid,
-        )
+        self._validate_attention_arguments(x=x, attn_mask=attn_mask)
         return forward(
             self,
             x,
             freqs_cis=freqs_cis,
             attn_mask=attn_mask,
-            state_valid=state_valid,
         )
 
     return cast(_TransformerBlockForwardT, validated_forward)
@@ -105,8 +73,6 @@ class TransformerBlockConfig:
         n_kv_heads: Number of key/value heads for GQA.
         rope_base: Base theta for 1D RoPE.
         ffn_type: FFN implementation to use.
-        cswa: Compressed sliding-window attention configuration. Required only
-            when ``attention_type='cswa'``.
         ffn_enabled: Whether this block owns and applies an FFN. The default
             preserves the legacy block parameter and execution contract.
     """
@@ -118,14 +84,13 @@ class TransformerBlockConfig:
     head_dim: int
     rope_dim: int
     attn_dropout: float
-    attention_type: Literal["mha", "gqa", "cswa"]
+    attention_type: Literal["mha", "gqa"]
     n_kv_heads: int | None
     # RoPE
     rope_base: float
     # FFN
     ffn_type: FFNType
     # Optional fields keep their legacy positional order; new options append.
-    cswa: CSWAConfig | None = None
     ffn_enabled: bool = True
 
 
@@ -139,16 +104,10 @@ class TransformerBlock(nn.Module):
         self.cfg = cfg
 
         self.attn_norm = RMSNorm(cfg.dim)
-        self.attn: (
-            MultiHeadSelfAttention
-            | GroupedQuerySelfAttention
-            | CompressedSlidingWindowSelfAttention
-        )
+        self.attn: MultiHeadSelfAttention | GroupedQuerySelfAttention
         if cfg.attention_type == "mha":
             if cfg.n_kv_heads is not None:
                 raise ValueError("n_kv_heads must be None when attention_type='mha'")
-            if cfg.cswa is not None:
-                raise ValueError("cswa must be None when attention_type='mha'")
             self.attn = MultiHeadSelfAttention(
                 dim=cfg.dim,
                 n_heads=cfg.n_heads,
@@ -157,15 +116,9 @@ class TransformerBlock(nn.Module):
                 attn_dropout=cfg.attn_dropout,
                 bias=False,
             )
-            self._invoke_attention: _AttentionInvocation = self._invoke_dense_attention
-            self._validate_attention_arguments: _AttentionArgumentValidator = (
-                self._validate_dense_attention_arguments
-            )
         elif cfg.attention_type == "gqa":
             if cfg.n_kv_heads is None:
                 raise ValueError("n_kv_heads must be set when attention_type='gqa'")
-            if cfg.cswa is not None:
-                raise ValueError("cswa must be None when attention_type='gqa'")
             self.attn = GroupedQuerySelfAttention(
                 dim=cfg.dim,
                 n_heads=cfg.n_heads,
@@ -175,19 +128,6 @@ class TransformerBlock(nn.Module):
                 attn_dropout=cfg.attn_dropout,
                 bias=False,
             )
-            self._invoke_attention = self._invoke_dense_attention
-            self._validate_attention_arguments = (
-                self._validate_dense_attention_arguments
-            )
-        elif cfg.attention_type == "cswa":
-            if cfg.n_kv_heads is not None:
-                raise ValueError("n_kv_heads must be None when attention_type='cswa'")
-            if cfg.cswa is None:
-                raise ValueError("cswa must be set when attention_type='cswa'")
-            self._validate_cswa_config(cfg, cfg.cswa)
-            self.attn = CompressedSlidingWindowSelfAttention(cfg.cswa)
-            self._invoke_attention = self._invoke_cswa_attention
-            self._validate_attention_arguments = self._validate_cswa_attention_arguments
         else:
             raise ValueError(f"Unsupported attention_type={cfg.attention_type}")
 
@@ -211,69 +151,11 @@ class TransformerBlock(nn.Module):
         )
 
     @staticmethod
-    def _validate_cswa_config(
-        cfg: TransformerBlockConfig,
-        cswa: CSWAConfig,
+    def _validate_attention_arguments(
+        *,
+        x: torch.Tensor,
+        attn_mask: torch.Tensor | None,
     ) -> None:
-        for field in ("dim", "n_heads", "head_dim", "rope_dim", "attn_dropout"):
-            block_value = getattr(cfg, field)
-            cswa_value = getattr(cswa, field)
-            if block_value != cswa_value:
-                raise ValueError(
-                    f"cswa.{field} must match TransformerBlockConfig.{field}: "
-                    f"{cswa_value!r} != {block_value!r}"
-                )
-
-    def _invoke_dense_attention(
-        self,
-        x: torch.Tensor,
-        *,
-        freqs_cis: torch.Tensor,
-        attn_mask: torch.Tensor | None,
-        state_valid: torch.Tensor | None,
-    ) -> torch.Tensor:
-        del state_valid
-        dense_attention = cast(
-            MultiHeadSelfAttention | GroupedQuerySelfAttention,
-            self.attn,
-        )
-        return cast(
-            torch.Tensor,
-            dense_attention(
-                x,
-                freqs_cis=freqs_cis,
-                attn_mask=cast(torch.Tensor, attn_mask),
-            ),
-        )
-
-    def _invoke_cswa_attention(
-        self,
-        x: torch.Tensor,
-        *,
-        freqs_cis: torch.Tensor,
-        attn_mask: torch.Tensor | None,
-        state_valid: torch.Tensor | None,
-    ) -> torch.Tensor:
-        del attn_mask
-        cswa_attention = cast(CompressedSlidingWindowSelfAttention, self.attn)
-        return cast(
-            torch.Tensor,
-            cswa_attention(
-                x,
-                freqs_cis=freqs_cis,
-                state_valid=cast(torch.Tensor, state_valid),
-            ),
-        )
-
-    @staticmethod
-    def _validate_dense_attention_arguments(
-        *,
-        x: torch.Tensor,
-        attn_mask: torch.Tensor | None,
-        state_valid: torch.Tensor | None,
-    ) -> None:
-        if state_valid is not None:
-            raise ValueError("state_valid is prohibited for MHA/GQA attention")
         if attn_mask is None:
             raise ValueError("attn_mask is required for MHA/GQA attention")
         if attn_mask.dtype is not torch.bool:
@@ -293,19 +175,6 @@ class TransformerBlock(nn.Module):
                 f"{expected_shape} for MHA/GQA attention, got {tuple(attn_mask.shape)}"
             )
 
-    @staticmethod
-    def _validate_cswa_attention_arguments(
-        *,
-        x: torch.Tensor,
-        attn_mask: torch.Tensor | None,
-        state_valid: torch.Tensor | None,
-    ) -> None:
-        del x
-        if attn_mask is not None:
-            raise ValueError("attn_mask is prohibited for CSWA attention")
-        if state_valid is None:
-            raise ValueError("state_valid is required for CSWA attention")
-
     def _validate_forward_arguments(
         self,
         _module: nn.Module,
@@ -316,19 +185,10 @@ class TransformerBlock(nn.Module):
             raw_attn_mask = kwargs["attn_mask"]
         except KeyError:
             raw_attn_mask = None
-        try:
-            raw_state_valid = kwargs["state_valid"]
-        except KeyError:
-            raw_state_valid = None
         raw_x = _args[0] if _args else kwargs["x"]
         x = cast(torch.Tensor, raw_x)
         attn_mask = cast(torch.Tensor | None, raw_attn_mask)
-        state_valid = cast(torch.Tensor | None, raw_state_valid)
-        self._validate_attention_arguments(
-            x=x,
-            attn_mask=attn_mask,
-            state_valid=state_valid,
-        )
+        self._validate_attention_arguments(x=x, attn_mask=attn_mask)
 
     def _forward_update_computation(
         self,
@@ -336,13 +196,14 @@ class TransformerBlock(nn.Module):
         *,
         freqs_cis: torch.Tensor,
         attn_mask: torch.Tensor | None,
-        state_valid: torch.Tensor | None,
     ) -> torch.Tensor:
-        attn_output = self._invoke_attention(
-            self.attn_norm(x),
-            freqs_cis=freqs_cis,
-            attn_mask=attn_mask,
-            state_valid=state_valid,
+        attn_output = cast(
+            torch.Tensor,
+            self.attn(
+                self.attn_norm(x),
+                freqs_cis=freqs_cis,
+                attn_mask=cast(torch.Tensor, attn_mask),
+            ),
         )
         x_attn = x + attn_output
         if self.ffn is None or self.ffn_norm is None:
@@ -356,19 +217,13 @@ class TransformerBlock(nn.Module):
         *,
         freqs_cis: torch.Tensor,
         attn_mask: torch.Tensor | None = None,
-        state_valid: torch.Tensor | None = None,
     ) -> torch.Tensor:
         """Return only the attention-plus-FFN update, without the outer residual."""
-        self._validate_attention_arguments(
-            x=x,
-            attn_mask=attn_mask,
-            state_valid=state_valid,
-        )
+        self._validate_attention_arguments(x=x, attn_mask=attn_mask)
         return self._forward_update_computation(
             x,
             freqs_cis=freqs_cis,
             attn_mask=attn_mask,
-            state_valid=state_valid,
         )
 
     @_attention_argument_boundary
@@ -378,14 +233,12 @@ class TransformerBlock(nn.Module):
         *,
         freqs_cis: torch.Tensor,
         attn_mask: torch.Tensor | None = None,
-        state_valid: torch.Tensor | None = None,
     ) -> torch.Tensor:
         """Return the residual state after the configured attention and FFN."""
         return x + self._forward_update_computation(
             x,
             freqs_cis=freqs_cis,
             attn_mask=attn_mask,
-            state_valid=state_valid,
         )
 
 
