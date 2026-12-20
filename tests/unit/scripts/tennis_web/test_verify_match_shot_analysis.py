@@ -6,6 +6,7 @@ import pytest
 
 from scripts.tennis_web.verify_match import (
     _compare_miss_numerators,
+    _compare_practical_miss_rates,
     _compare_shot_trajectory,
 )
 
@@ -92,6 +93,8 @@ def test_compare_miss_numerators_checks_the_result_exposed_for_the_shot_id() -> 
         "metric_id": "shot.out_long_rate",
         "subject_type": "team",
         "subject_id": "B",
+        "numerator": 1,
+        "denominator": 1,
         "source_ids": {
             "denominator_ball_event_ids": [50],
             "numerator_ball_event_ids": [50],
@@ -103,3 +106,59 @@ def test_compare_miss_numerators_checks_the_result_exposed_for_the_shot_id() -> 
     outcome["result"] = "out_wide"
     with pytest.raises(ValueError, match="decisions differ from miss numerator"):
         _compare_miss_numerators([row], [snapshot])
+
+
+def test_own_court_bounce_counts_only_in_overall_miss_rate_for_both_readings() -> None:
+    # Only the practical reading admits the outcome-dependent net stop.
+    shots: list[dict[str, Any]] = [
+        {
+            "id": f"s-{event_id}",
+            "hitter": {"side": "B"},
+            "outcome": {"result": result, "kind": "reference", "source": source, "holdReason": hold},
+            "practicalPopulation": {"side": "B", "stroke": "volley_forehand"},
+            "practicalOutcome": {"result": result, "sources": []},
+        }
+        for event_id, result, source, hold in (
+            (650, "other", "estimated_shot_failure", None),
+            (651, "legal", "geometry_line_call_candidate", None),
+            (652, "net_error", "annotated_net_stop", "outcome_dependent_confirmation"),
+        )
+    ]
+    snapshots = [
+        {
+            "id": index,
+            "metric_id": metric,
+            "subject_type": "team",
+            "subject_id": "B",
+            "numerator": len(misses),
+            "denominator": 2,
+            "source_ids": {"denominator_ball_event_ids": [650, 651], "numerator_ball_event_ids": misses},
+            "filters": {
+                "bins": {"stroke": "volley_forehand"},
+                "confirmation_evidence": {
+                    "practical_estimate": {"numerator": practical_misses, "denominator": 3},
+                },
+            },
+        }
+        for index, (metric, misses, practical_misses) in enumerate((
+            ("shot.miss_rate", [650], 2),
+            ("shot.net_error_rate", [], 1),
+            ("shot.out_long_rate", [], 0),
+            ("shot.out_wide_rate", [], 0),
+            ("shot.out_both_rate", [], 0),
+        ))
+    ]
+    _compare_practical_miss_rates(shots, snapshots)
+    _compare_miss_numerators(shots, snapshots)
+
+    with pytest.raises(ValueError, match="miss counts"):
+        _compare_miss_numerators(shots, [{**snapshots[0], "denominator": 3}])
+    with pytest.raises(ValueError, match="practical miss counts"):
+        _compare_practical_miss_rates([shots[0], shots[2]], snapshots)
+
+    shots[0]["practicalOutcome"]["result"] = "legal"
+    with pytest.raises(ValueError, match="practical miss counts"):
+        _compare_practical_miss_rates(shots, snapshots)
+    shots[0]["outcome"]["holdReason"] = "outcome_dependent_confirmation"
+    with pytest.raises(ValueError, match="unavailable result for s-650"):
+        _compare_miss_numerators(shots, snapshots)
