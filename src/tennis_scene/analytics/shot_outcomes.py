@@ -19,11 +19,12 @@ from src.tennis_scene.analytics.statistics_confirmation import (
     OUTCOME_DEPENDENT_CONFIRMATION,
     ConfirmationRoute,
 )
+from src.tennis_scene.analytics.statistics_estimates import EstimatedInput
 from src.tennis_scene.analytics.statistics_line_calls import (
     GeometryLineCall,
     landing_region_matches,
 )
-from src.tennis_scene.analytics.statistics_outcomes import SHOT_ERRORS
+from src.tennis_scene.analytics.statistics_outcomes import OUT_CAUSES, SHOT_ERRORS
 
 if TYPE_CHECKING:
     from src.tennis_scene.analytics.statistics_inputs import Contact
@@ -142,6 +143,29 @@ def practical_contact_sources(shot: Contact, reading: StatisticsReading) -> tupl
     )
 
 
+def reviewed_out_subtype(shot: Contact) -> EstimatedInput | None:
+    """Resolve only a disagreement between two out calls on a bound reviewed shot."""
+    call = shot.shot_analysis_line_call
+    if call is None or call.result not in OUT_CAUSES or shot.shot_analysis_line_hold is not None:
+        return None
+    if len(shot.views) != 1 or shot.analysis_exclusion or shot.eligibility_reason:
+        return None
+    [view] = shot.views
+    gt = view.outcome_gt
+    if (
+        view.immediate_route != ConfirmationRoute.GT_TERMINAL or gt is None
+        or gt.confidence != "high" or gt.source_kind not in ("human_reviewed", "human_corrected")
+        or view.immediate not in OUT_CAUSES or view.immediate == call.result
+    ):
+        return None
+    return EstimatedInput(
+        "point_outcome_gt_labels", gt.label_id, "out_subtype", GEOMETRY_OUTCOME_CONFLICT,
+        ConfirmationRoute.REVIEWED_OUT_SUBTYPE.value,
+        {"result": view.immediate, "geometry": call.result, "shot_geometry_ids": list(call.shot_geometry_ids),
+         "ball_event_id": view.id},
+    )
+
+
 def shot_analysis_outcome(shot: Contact) -> ShotOutcome:
     """Select the outcome under the non-serve miss metrics' confirmation policy."""
     reason = shot.analysis_exclusion or shot.eligibility_reason
@@ -172,6 +196,8 @@ def shot_analysis_outcome(shot: Contact) -> ShotOutcome:
     ):
         candidate = "legal" if geometry.result == "in" else geometry.result
         if result is not None and candidate != result:
+            if shot.reviewed_out is not None:
+                return ShotOutcome(cast(ShotOutcomeResult, result), "reference", ConfirmationRoute.REVIEWED_OUT_SUBTYPE)
             return ShotOutcome(None, "unavailable", None, GEOMETRY_OUTCOME_CONFLICT)
         return ShotOutcome(
             cast(ShotOutcomeResult, candidate),

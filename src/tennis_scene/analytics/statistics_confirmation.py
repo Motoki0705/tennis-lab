@@ -55,6 +55,7 @@ class ConfirmationRoute(StrEnum):
     GT_SERVE_VISUAL = "outcome_gt_visual_serve_result"
     GEOMETRY_LINE_CALL = "geometry_line_call_candidate"
     ESTIMATED_SHOT_FAILURE = "estimated_shot_failure"
+    REVIEWED_OUT_SUBTYPE = "prefer_reviewed_out_subtype"
     ESTIMATED_REPLY = "estimated_opponent_reply"
     GEOMETRY_LANDING_MISSING = "geometry_landing_missing"
     GEOMETRY_MEASUREMENT = "shot_geometry_measurement"
@@ -204,7 +205,8 @@ _ESTIMATED_SHOTS = {
 }
 _SHOT_ANALYSIS_OUTCOME = ConfirmationPolicy(
     "nonserve_contacts_in_the_selected_stroke_or_zone_with_adjudicated_outcomes",
-    {**_REVIEWED_TERMINATION, **_ESTIMATED_SHOTS, R.GEOMETRY_LINE_CALL: _GEOMETRY_SHOT_RESULT},
+    {**_REVIEWED_TERMINATION, **_ESTIMATED_SHOTS, R.GEOMETRY_LINE_CALL: _GEOMETRY_SHOT_RESULT,
+     R.REVIEWED_OUT_SUBTYPE: "S4 establishes an out. A human review supplies only the disputed subtype."},
     {**_ONE_SIDED_SHOTS, **_RULE_TERMINAL_SHOT, **_MISSING_S4_LANDING},
 )
 _SHOT_MEASUREMENT = _fixed(

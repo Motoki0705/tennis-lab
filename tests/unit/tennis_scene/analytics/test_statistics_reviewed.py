@@ -10,10 +10,12 @@ from src.tennis_scene.analytics.sequence_outcomes import (
     SEQUENCE_BINDING,
     SequenceOutcomeBinding,
 )
+from src.tennis_scene.analytics.shot_outcomes import shot_analysis_outcome
 from src.tennis_scene.analytics.statistics import Cell, aggregate_statistics
 from src.tennis_scene.analytics.statistics_inputs import statistics_input
 from src.tennis_scene.analytics.statistics_outcome_gt import OutcomeGtPolicy
 from src.tennis_scene.analytics.statistics_outcomes import PointFacts
+from src.tennis_scene.analytics.statistics_serves import serve_number_evidence
 from tests.support.tennis_scene.analytics_statistics import (
     FIXTURE_GT_SHA256,
     MatchFixture,
@@ -188,6 +190,63 @@ def test_admitted_review_overrides_projection_but_terminal_conflict_remains_a_ho
     assert held.shots[-1].immediate is None and held.unreturned_shot_id is None
 
 
+def test_only_a_reviewed_out_subtype_can_replace_a_conflicting_out_call() -> None:
+    fixture = _review(source="human_corrected")
+    line = fixture.tables["shot_geometry_features"][1]
+    line["landing_result"] = "out_both"
+    strict = statistics_input(fixture.tables, input_policy=STRICT)
+    reason = "geometry_conflicts_with_shot_outcome"
+    assert shot_analysis_outcome(strict.contacts[1]).hold_reason == reason
+    data, cells = aggregate_statistics(fixture.tables, input_policy=BEST, generation="best")
+    outcome = shot_analysis_outcome(data.contacts[1])
+    assert (outcome.result, outcome.kind, outcome.hold_reason) == ("out_long", "reference", None)
+    assert line["landing_result"] == "out_both"
+    rates = {
+        c.record.metric_id: c for c in cells if c.record.subject_id == "B"
+        and c.record.filters.get("bins") == {"stroke": "forehand"}
+    }
+    for metric, hits in (("shot.miss_rate", 1), ("shot.out_long_rate", 1), ("shot.out_both_rate", 0)):
+        cell = rates[metric]
+        assert (cell.record.numerator, cell.record.denominator, cell.unknown_by_reason) == (hits, 1, {})
+        assert cell.record.source_ids["denominator_support_outcome_gt_label_ids"] == [1]
+        [item] = [i for i in cell.record.filters["confirmation_evidence"]["estimated_inputs"] if i["reason"] == reason]
+        assert (item["row_id"], item["rule"], item["value"]["geometry"]) == (1, "prefer_reviewed_out_subtype", "out_both")
+    line["landing_result"] = "in"
+    assert shot_analysis_outcome(statistics_input(fixture.tables, input_policy=BEST).contacts[1]).hold_reason == reason
+    line["landing_result"] = "out_both"
+    fixture.tables["point_outcome_gt_labels"][0]["confidence"] = "low"
+    assert BEST.outcome_gt is not None
+    low = replace(BEST, outcome_gt=replace(BEST.outcome_gt, min_confidence="low"))
+    assert shot_analysis_outcome(statistics_input(fixture.tables, input_policy=low).contacts[1]).hold_reason == reason
+
+
+def test_unreturned_doubles_rally_excludes_individual_loss_but_keeps_team_result() -> None:
+    fixture = _review(source="human_reviewed", winner="B", cause="unreturned", projected="unreturned")
+    fixture.tables["shot_geometry_features"][1]["landing_result"] = "in"
+    for pair in fixture.tables["team_pair_assignments"]:
+        pair["evidence_json"]["players_per_side"] = 2
+
+    def losses(policy: InputPolicy) -> dict[str, Cell]:
+        _, cells = aggregate_statistics(fixture.tables, input_policy=policy, generation="rally")
+        return {
+            cell.record.subject_id: cell for cell in cells if cell.record.metric_id == "point.terminal_cause_count"
+            and cell.record.filters["terminal_cause"] == "unreturned"
+        }
+
+    strict, best = losses(STRICT), losses(BEST)
+    assert strict["A1"].unknown_by_reason == {"loss_player_unresolved": 1}
+    assert best["A"].record.value == strict["A"].record.value == 1
+    assert "exclude_unreturned_doubles_rally" not in _rules(best["A"])
+    for player in ("A1", "A2", "B1", "B2"):
+        cell = best[player]
+        assert not cell.unknown_by_reason and cell.record.denominator == 0
+        assert cell.record.excluded_by_reason == {"unreturned_doubles_rally": 1}
+        assert "exclude_unreturned_doubles_rally" in _rules(cell)
+    for pair in fixture.tables["team_pair_assignments"]:
+        pair["evidence_json"]["players_per_side"] = 1
+    assert losses(BEST)["A1"].unknown_by_reason == {"loss_player_unresolved": 1}
+
+
 @pytest.mark.parametrize(("source", "gt_result", "line", "expected"), [
     ("human_reviewed", "unknown", "in", None),
     ("human_corrected", "unknown", "out_wide", None),
@@ -238,6 +297,7 @@ def test_second_serve_needs_a_fault_even_with_an_intervening_contact(
         fixture.gt_attempt(label, serve, 1, "unknown")
     point = fixture.tables["points"][0]
     second = fixture.event(point, 50, "serve_overhead", -1)
+    fixture.attribute_to(second, "A")
     fixture.attempt(point, second, 2, "in").update(serve_number=None, source_kind="match_sequence")
     decision = fixture.event(point, 62, "volley_forehand", 1)
     label["deciding_contact_event_id"] = decision["id"]
@@ -246,9 +306,53 @@ def test_second_serve_needs_a_fault_even_with_an_intervening_contact(
     assert reply.role is None
     if number is not None:
         assert first.immediate == "fault"
-        assert {item.rule for item in delivery.number_estimates} == {"clip_serve_order", "out_call_followed_by_serve"}
+        assert {item.rule for item in delivery.number_estimates} == {"second_serve_after_fault", "out_call_followed_by_serve"}
     else:
         assert first.immediate is None and not delivery.number_estimates
+
+
+@pytest.mark.parametrize("block", [None, "different_player", "no_player", "missing_fault", "contrary_number"])
+def test_second_serve_number_is_independent_only_after_same_server_fault(block: str | None) -> None:
+    fixture = _review(source="human_reviewed")
+    [point] = fixture.tables["points"]
+    [label] = fixture.tables["point_outcome_gt_labels"]
+    first = fixture.tables["ball_events"][0]
+    if block != "missing_fault":
+        fixture.tables["serve_attempts"][0]["result"] = "fault"
+    human = fixture.gt_attempt(label, first, 1, "unknown")
+    second = fixture.event(point, 36, "serve_overhead", -1)
+    if block != "no_player":
+        fixture.attribution(second, scoring_team="A", pair_key="pair-A",
+                            global_player_id="A2" if block == "different_player" else "A1")
+    attempt = fixture.attempt(point, second, 2, "in")
+    attempt["source_kind"] = "match_sequence"
+    fixture.gt_attempt(label, second, 1 if block == "contrary_number" else None, "in")
+    before = statistics_input(fixture.tables, input_policy=STRICT).points[0].attempts[-1]
+    assert serve_number_evidence(before)[1] is not None
+    facts = _read(fixture)
+    assert human["result"] == "unknown"
+    assert facts.shots[0].immediate == (None if block == "missing_fault" else "fault")
+    retry = facts.shots[1]
+    assert retry.attempt is not None and retry.immediate == ("in" if block != "contrary_number" else None)
+    if block is not None:
+        assert not retry.number_estimates and serve_number_evidence(retry.attempt)[1] is not None
+        return
+    assert serve_number_evidence(retry.attempt) == ("second_serve_after_fault", None)
+    [item] = retry.number_estimates
+    assert item.reason == "serve_number_independence_unresolved" and item.row_id == attempt["id"]
+    assert item.value["previous_event_id"] == first["id"] and item.value["server"] == "A1"
+    assert facts.reviewed_play is not None
+    unrelated = replace(facts.shots[0], event={**first, "point_id": point["id"] + 1})
+    assert not facts.reviewed_play.allows_number(retry, 2, unrelated)
+    assert attempt["source_kind"] == "match_sequence" and "outcome_gt" not in attempt["evidence_json"]
+    _, cells = aggregate_statistics(fixture.tables, input_policy=BEST, generation="retry")
+    [win] = [c for c in cells if c.record.metric_id == "serve.second_point_win_rate" and c.record.subject_id == "A"]
+    assert win.record.denominator == 1 and "second_serve_after_fault" in _rules(win)
+    fixture.tables["point_outcome_gt_serve_attempts"].pop()
+    attempt["serve_number"] = None
+    _, cells = aggregate_statistics(fixture.tables, input_policy=BEST, generation="sequence-retry")
+    [win] = [c for c in cells if c.record.metric_id == "serve.second_point_win_rate" and c.record.subject_id == "A"]
+    assert win.record.denominator == 1 and "second_serve_after_fault" in _rules(win)
 
 
 def test_double_fault_label_blocks_conflicting_serve_and_all_later_roles() -> None:
@@ -441,6 +545,7 @@ def test_later_let_blocks_an_in_call_without_consuming_a_serve_number(annotated:
 
     fixture.tables["shot_geometry_features"][0]["landing_result"] = "out_long"
     replay = fixture.event(point, 36, "serve_overhead", -1)
+    fixture.attribute_to(replay, "A")
     fixture.attempt(point, replay, 2, "in").update(source_kind="match_sequence", serve_number=None)
     assert _read(fixture).attempts[-1]["serve_number"] == 2
 

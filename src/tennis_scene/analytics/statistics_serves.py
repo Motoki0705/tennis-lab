@@ -19,6 +19,7 @@ from src.tennis_scene.analytics.statistics_outcome_gt import (
 )
 
 OUTCOME_GT_NUMBERING = "outcome_gt_reviewed_sequence"
+SECOND_SERVE_AFTER_FAULT = "second_serve_after_fault"
 # Reviewed attempts state their own context, so S3's context holds do not apply.
 REVIEWED_ATTEMPT_SOURCES = ("manual_confirmed", OUTCOME_GT_ATTEMPT_SOURCE)
 _CONTEXT_HOLDS = {
@@ -162,6 +163,8 @@ def serve_number_evidence(attempt: Row) -> tuple[str, str | None]:
     number = attempt["serve_number"]
     if number is None:
         return basis, "serve_number_unknown"
+    if number == 2 and attempt.get("number_estimate") is not None:
+        return SECOND_SERVE_AFTER_FAULT, None
     if attempt["source_kind"] == MATCH_SEQUENCE_SOURCE:
         return MATCH_SEQUENCE_SOURCE, NUMBER_DEPENDS_ON_RESULT
     if attempt["source_kind"] == "manual_confirmed":
