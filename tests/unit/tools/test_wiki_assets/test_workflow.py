@@ -6,20 +6,22 @@ from urllib.parse import unquote, urlsplit
 import pytest
 from PIL import Image
 
-from tools.wiki_assets.__main__ import main
+from tests.support.wiki_assets import pinned_sources
 from tools.wiki_assets.chart_renderer import render_chart
 from tools.wiki_assets.chart_spec import Bars
 from tools.wiki_assets.markdown import PARSER, References, snippet, verify_markdown
 from tools.wiki_assets.pages import PAGES, Asset, asset_data, project
 from tools.wiki_assets.publication import prepare_pair, scan_public_text, verify_pair
-from tools.wiki_assets.sources import DEFAULT_REVISION, ROOT, Sources, number, string
+from tools.wiki_assets.sources import ROOT, Sources, number, string
 from tools.wiki_assets.table_spec import Column, Row, Table
 from tools.wiki_assets.typst_runner import BINARY_ENV, resolve
 from tools.wiki_assets.verify import (
+    VerifiedBundle,
     describe,
     file_digests,
     manifest_path,
     verify_bundle,
+    verify_wiki_page,
 )
 
 PAGE = "example"
@@ -163,8 +165,8 @@ def test_typst_rejects_changed_release_archive_before_extraction(
 
 
 @pytest.fixture
-def methods_transfer(tmp_path: Path) -> tuple[Path, Path]:
-    sources = Sources.from_git(ROOT, DEFAULT_REVISION)
+def methods_transfer(tmp_path: Path) -> tuple[VerifiedBundle, Path]:
+    sources = pinned_sources()
     assets = project(METHODS, sources)
     bundle = tmp_path / "bundle"
     _write_bundle(bundle, sources, assets, page=METHODS)
@@ -178,31 +180,28 @@ def methods_transfer(tmp_path: Path) -> tuple[Path, Path]:
         f"# 評価方法\n\nこの節の説明は手書き。\n\n{first}"
         f"## 速度の読み方\n\nここにも独自の説明を置く。\n\n{marker}{second}"
     )
-    return bundle, page
+    return verify_bundle(bundle, METHODS, sources, assets), page
 
 
-def _verify_methods(bundle: Path, page: Path) -> int:
-    result: int = main(
-        ["verify", "--output", str(bundle), "--page", METHODS, "--wiki-page", str(page)]
-    )
-    return result
+def _verify_methods(bundle: VerifiedBundle, page: Path) -> None:
+    verify_wiki_page(page, {METHODS: bundle})
 
 
 def test_wiki_transfer_accepts_multiple_blocks_and_handwritten_prose(
-    methods_transfer: tuple[Path, Path],
+    methods_transfer: tuple[VerifiedBundle, Path],
 ) -> None:
-    assert _verify_methods(*methods_transfer) == 0
+    _verify_methods(*methods_transfer)
 
 
 def test_wiki_transfer_accepts_one_selected_block(
-    methods_transfer: tuple[Path, Path],
+    methods_transfer: tuple[VerifiedBundle, Path],
 ) -> None:
     bundle, page = methods_transfer
     closing = f"<!-- wiki-assets:end {METHODS}/evaluation-cohort -->"
     introduction, marker, _ = page.read_text().partition(closing)
     assert marker
     page.write_text(f"{introduction}{marker}\n")
-    assert _verify_methods(bundle, page) == 0
+    _verify_methods(bundle, page)
 
 
 @pytest.mark.parametrize(
@@ -215,8 +214,7 @@ def test_wiki_transfer_accepts_one_selected_block(
     ],
 )
 def test_wiki_transfer_rejects_changed_numbers_units_states_and_rows(
-    methods_transfer: tuple[Path, Path],
-    capsys: pytest.CaptureFixture[str],
+    methods_transfer: tuple[VerifiedBundle, Path],
     before: str,
     after: str,
 ) -> None:
@@ -224,14 +222,13 @@ def test_wiki_transfer_rejects_changed_numbers_units_states_and_rows(
     source = page.read_text()
     assert before in source
     page.write_text(source.replace(before, after, 1))
-    assert _verify_methods(bundle, page) == 1
-    assert "copied block differs" in capsys.readouterr().err
+    with pytest.raises(ValueError, match="copied block differs"):
+        _verify_methods(bundle, page)
 
 
 @pytest.mark.parametrize("extension", [".svg", ".png"])
 def test_wiki_transfer_rejects_changed_image_bytes(
-    methods_transfer: tuple[Path, Path],
-    capsys: pytest.CaptureFixture[str],
+    methods_transfer: tuple[VerifiedBundle, Path],
     extension: str,
 ) -> None:
     bundle, page = methods_transfer
@@ -242,12 +239,12 @@ def test_wiki_transfer_rejects_changed_image_bytes(
         rgb = Image.new("RGB", (12, 12), "white")
         rgb.putpixel((3, 3), (7, 7, 7))
         rgb.save(image)
-    assert _verify_methods(bundle, page) == 1
-    assert "copied image SHA-256 differs" in capsys.readouterr().err
+    with pytest.raises(ValueError, match="copied image SHA-256 differs"):
+        _verify_methods(bundle, page)
 
 
 def test_wiki_transfer_rejects_unmarked_generated_asset(
-    methods_transfer: tuple[Path, Path], capsys: pytest.CaptureFixture[str]
+    methods_transfer: tuple[VerifiedBundle, Path],
 ) -> None:
     bundle, page = methods_transfer
     edited = page.read_text()
@@ -256,24 +253,24 @@ def test_wiki_transfer_rejects_unmarked_generated_asset(
             f"<!-- wiki-assets:{action} {METHODS}/timed-inputs -->\n", ""
         )
     page.write_text(edited)
-    assert _verify_methods(bundle, page) == 1
-    assert "generated images without a marked block" in capsys.readouterr().err
+    with pytest.raises(ValueError, match="generated images without a marked block"):
+        _verify_methods(bundle, page)
 
 
 def test_wiki_transfer_rejects_duplicate_blocks(
-    methods_transfer: tuple[Path, Path], capsys: pytest.CaptureFixture[str]
+    methods_transfer: tuple[VerifiedBundle, Path],
 ) -> None:
     bundle, page = methods_transfer
     marker = f"<!-- wiki-assets:begin {METHODS}/timed-inputs -->"
     source = page.read_text()
     page.write_text(source + "\n" + marker + source.split(marker, maxsplit=1)[1])
-    assert _verify_methods(bundle, page) == 1
-    assert "duplicate wiki-assets block" in capsys.readouterr().err
+    with pytest.raises(ValueError, match="duplicate wiki-assets block"):
+        _verify_methods(bundle, page)
 
 
 @pytest.mark.parametrize("page", sorted(PAGES))
 def test_public_snippet_from_real_sources_passes_path_check(page: str) -> None:
-    sources = Sources.from_git(ROOT, DEFAULT_REVISION)
+    sources = pinned_sources()
     scan_public_text(snippet(page, sources, project(page, sources)), page)
 
 
