@@ -207,25 +207,6 @@ def test_invalid_label_policy_fails_at_configuration_boundary(
         validate_data(cfg)
 
 
-def test_resume_rejects_changed_dataset_digest_for_identical_clip_ids(
-    tmp_path: Path,
-) -> None:
-    for root, x in ((tmp_path / "one", 10), (tmp_path / "two", 30)):
-        tracknet(root, ["train"], ["observed", ""], xy=(x, 20))
-    cfg = training_config(tmp_path / "one")
-    first = BallDataModule(cfg)
-    state = first.state_dict()
-    BallDataModule(cfg).load_state_dict(state)
-    cfg.paths.data_root = str(tmp_path / "two")
-    changed = BallDataModule(cfg)
-    assert (
-        changed.inputs.identity["clip_splits_sha256"]
-        == first.inputs.identity["clip_splits_sha256"]
-    )
-    with pytest.raises(ValueError, match="digest"):
-        changed.load_state_dict(state)
-
-
 def test_pack_weights_keep_resume_counter_and_unweighted_draws() -> None:
     options: dict[str, Any] = dict(
         seed=42, sources=["meiji", "web", "web"], weights={"meiji": 9.0, "web": 1.0}

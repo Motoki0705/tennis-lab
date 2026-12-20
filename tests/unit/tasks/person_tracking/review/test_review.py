@@ -5,16 +5,12 @@ from __future__ import annotations
 import json
 from dataclasses import replace
 from pathlib import Path
-from types import SimpleNamespace
-from typing import Any, cast
+from typing import Any
 
-import cv2
 import numpy as np
 import pytest
-from fastapi.testclient import TestClient
-from numpy.typing import NDArray
 
-from src.tasks.person_tracking.review.model import ReviewSequence, runs
+from src.tasks.person_tracking.review.model import runs
 from src.tasks.person_tracking.review.service import TrackingReviewService
 from src.tasks.person_tracking.review.sources import (
     CheckedFile,
@@ -22,7 +18,6 @@ from src.tasks.person_tracking.review.sources import (
     PoseSource,
     VideoFrames,
 )
-from src.tasks.person_tracking.review.web import create_app
 from src.tasks.person_tracking.scripts.review_dataset import PATH_BOUNDARY
 from src.tasks.player_association.evaluation.labels import (
     CameraLabels,
@@ -38,50 +33,9 @@ from tests.support.tasks.person_tracking.review import (
     campaign_fixture as campaign_fixture,
 )
 from tests.support.tasks.person_tracking.review import resolver, write_json
-
-
-class SolidFrames:
-    def read(self, frame: int) -> NDArray[np.uint8]:
-        return np.full((48, 64, 3), frame * 30, np.uint8)
-
-
-def sample(*, synthetic: bool = False) -> ReviewSequence:
-    observed = np.array([[True, True, False, True]], bool)
-    # Garbage outside the real-observation mask must never become a visible box.
-    boxes = np.tile(np.array([1, 2, 13, 27], np.float32), (1, 4, 1))
-    selected = observed.copy()
-    interval = {
-        "raw_track_id": 3,
-        "start_frame": 0,
-        "stop_frame": 4,
-        "role": "player",
-        "player_id": "player_1",
-        "evidence_frames": [0, 3],
-        "reason": "A reviewed interval spanning a saved observation gap",
-    }
-    return ReviewSequence(
-        "sample",
-        "clip",
-        "cam0",
-        64,
-        48,
-        np.arange(4, dtype=np.int32),
-        np.array([100, 110, 140, 150], np.int64),
-        "1/1000",
-        np.array([3], np.int64),
-        boxes,
-        observed,
-        np.array([[0, 1, -1, 2]], np.int64),
-        ((3,),),
-        boxes.copy() if synthetic else None,
-        ~observed if synthetic else None,
-        selected,
-        None,
-        (interval,),
-        None,
-        {},
-        SolidFrames(),
-    )
+from tests.support.tasks.person_tracking.review_cases.review_fixtures import (
+    sample,
+)
 
 
 def test_missing_frame_has_no_box_crop_or_id_assignment() -> None:
@@ -436,30 +390,6 @@ def test_partial_reference_is_separate_from_raw_identity_assignments(
     )
     with pytest.raises(ValueError, match="camera/frame"):
         mismatched.load(next(iter(mismatched.records)))
-
-
-def test_http_is_read_only_and_never_exposes_a_missing_box() -> None:
-    sequence = sample()
-    service = SimpleNamespace(
-        load=lambda key: (
-            sequence if key == "sample" else (_ for _ in ()).throw(KeyError(key))
-        ),
-        catalog=lambda: {"read_only": True},
-    )
-    with TestClient(create_app(cast(TrackingReviewService, service))) as client:
-        assert client.get("/api/catalog").json()["read_only"] is True
-        assert (
-            client.get("/api/sequences/sample/frames/2").json()["tracks"][0]["box"]
-            is None
-        )
-        image = client.get("/api/sequences/sample/frames/2/image")
-        decoded = cv2.imdecode(np.frombuffer(image.content, np.uint8), cv2.IMREAD_COLOR)
-        assert image.status_code == 200 and decoded is not None
-        assert decoded.shape == (48, 64, 3)
-        assert client.get("/api/sequences/sample/frames/4/image").status_code == 404
-        assert client.get("/api/sequences/unknown").status_code == 404
-        assert client.post("/api/sequences/sample").status_code == 405
-        assert client.get("/static/%2e%2e/sources.py").status_code == 404
 
 
 def test_cli_has_registered_path_boundary_and_rejects_relative_or_escaped_inputs(

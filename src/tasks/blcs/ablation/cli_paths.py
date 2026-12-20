@@ -13,10 +13,14 @@ def experiment_paths(
     checkpoint: Path | None = None,
     artifact_root: Path | None = None,
 ) -> PathResolver:
+    # An explicit worktree data directory may be the shared checkout link.
+    # Preserve the absolute-root contract before resolving its target.
+    if not data_root.is_absolute():
+        raise ValueError("data_root must be an explicit absolute path")
     return PathResolver(
         RuntimePathRoots(
             project_root=PROJECT_ROOT,
-            data_root=data_root,
+            data_root=data_root.resolve(),
             output_root=output_root,
             checkpoint_root=checkpoint.parent
             if checkpoint

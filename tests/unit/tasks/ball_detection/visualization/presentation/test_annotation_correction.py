@@ -34,7 +34,6 @@ from src.tasks.ball_detection.visualization.presentation.annotation_correction_i
     classify_frame,
     rank_clips,
 )
-from src.utils.checksum import dual_sha256 as sha256_file
 from src.utils.paths import PROJECT_ROOT
 from tests.support.tasks.ball_detection.correction import (
     Inputs,
@@ -133,25 +132,6 @@ def test_selected_material_defaults_are_reproducible(inputs: Inputs) -> None:
     assert runtime.dataset_dir == inputs.root.parent / "data/ball_detection/web"
     assert (runtime.width, runtime.height) == (1920, 1080)
     assert runtime.hold_on_change_frames == 0
-
-
-def test_reader_and_width_scaled_radius(inputs: Inputs) -> None:
-    clip = _comparison(inputs)
-    assert list(clip.corrections) == [
-        "agree",
-        "rerank",
-        "moved",
-        "added",
-        "removed",
-        "both_none",
-        "unreviewed",
-        "both_none",
-    ]
-    assert clip.radius_px == pytest.approx(8 * 160 / 1920)
-    info = clip.input_manifest()
-    assert info["checkpoint_sha256"] == "b" * 64
-    assert info["annotation"]["sha256"] == sha256_file(inputs.annotation_path)
-    assert info["candidate_cache"]["sha256"] == sha256_file(inputs.cache_path)
 
 
 @pytest.mark.parametrize(

@@ -1,9 +1,7 @@
 """CPU fixtures for the RT-DETRv4 comparison adapter's image and box contracts."""
 
 import json
-import sys
 from importlib import import_module
-from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
@@ -15,41 +13,11 @@ from torch import nn
 from torchvision.ops import box_convert
 
 from src.tennis_scene.evaluation.player_pose.scoring import FrameKey, ReferenceFrame
-
-RUN = (
-    Path(__file__).resolve().parents[5]
-    / "knowledge/runs/run-meiji-player-model-comparison"
+from tests.support.tennis_scene.evaluation.player_pose.rtdetrv4_fixtures import (
+    adapter as adapter,
 )
+
 PARITY_REASON = "PT32計測はスコープ外（ユーザー判断 2026-11-25）"
-
-
-@pytest.fixture
-def adapter(monkeypatch):
-    monkeypatch.syspath_prepend(str(RUN))
-    monkeypatch.setattr(sys, "dont_write_bytecode", True)
-    return import_module("rtdetrv4")
-
-
-def test_loads_release_serialization_and_selects_ema_weights(adapter, tmp_path):
-    class Deployable(nn.Linear):
-        def deploy(self):
-            return self
-
-    path = tmp_path / "official.pth"
-    torch.save(
-        {
-            "ema": {"module": {"weight": torch.tensor([[1.0, -2.0]])}},
-            "model": {"weight": torch.tensor([[3.0, 4.0]])},
-        },
-        path,
-        _use_new_zipfile_serialization=False,
-    )
-    assets = adapter.Assets("rtdetrv4-l", tmp_path, path)
-    config = SimpleNamespace(model=Deployable(2, 1, bias=False))
-
-    loaded = adapter._load_pt_model(assets, config)
-
-    assert loaded.model(torch.tensor([[5.0, 3.0]])).item() == -1.0
 
 
 def test_cached_positional_embeddings_move_and_do_not_enter_state_dict(adapter):

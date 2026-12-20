@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import hashlib
-import io
 import json
 from pathlib import Path
 
@@ -13,7 +12,6 @@ from src.tasks.event_vlm.db_qa.bundle import (
     load_pinned_val_bundle_entries,
     pack_db_qa_media_bundle,
 )
-from src.tasks.event_vlm.db_qa.legacy_bundle import read_v1_jpegs
 from src.tasks.event_vlm.rl.config import GrpoConfig
 from src.tasks.event_vlm.rl.rollout_generation import RolloutSampling
 from src.tasks.event_vlm.rl_readiness import __main__ as cli
@@ -173,11 +171,3 @@ def test_pinned_val_v1_bundle_uses_the_shared_payload_decoder(tmp_path: Path) ->
         load_pinned_val_bundle_entries(
             bundle, hashlib.sha256(path.read_bytes()).hexdigest(), [record]
         )
-
-
-def test_v1_jpeg_arrays_reject_data_after_the_canonical_frame_list() -> None:
-    stream = io.BytesIO()
-    frame = b"\xff\xd8example\xff\xd9"
-    np.save(stream, np.array([frame], dtype=object))
-    with pytest.raises(ValueError, match="Unexpected DB QA v1 JPEG array encoding"):
-        read_v1_jpegs(io.BytesIO(stream.getvalue() + b"unexpected trailing bytes"), 1)

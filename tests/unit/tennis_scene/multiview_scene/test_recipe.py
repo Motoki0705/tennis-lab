@@ -12,7 +12,6 @@ from src.tasks.person_tracking.features import FeatureConfig
 from src.tennis_scene.multiview_pose.schema import FramePoseCandidates, RowRejection
 from src.tennis_scene.multiview_scene.__main__ import run_recipe
 from src.tennis_scene.multiview_scene.inputs import assemble_players
-from src.tennis_scene.multiview_scene.publication import require_known_pointers
 from src.tennis_scene.multiview_scene.report import completion
 from src.tennis_scene.multiview_tracking.schema import TrackingConfig
 from src.tennis_scene.multiview_tracking.tracking import track
@@ -157,17 +156,6 @@ def test_completion_distinguishes_body_availability_from_scene_and_ball() -> Non
     assert scene["all_gvhmr_frames"] == 0
     assert scene["ball_3d_frames"] == 2 and scene["ball_3d_ratio"] == 0.4
     assert scene["reason"] == "gvhmr_missing_for_selected_id" and not scene["complete"]
-
-
-def test_publication_resume_accepts_half_switch_and_rejects_concurrent_update() -> None:
-    before = {"scene.json": "base scene", "annotation.json": "base annotation"}
-    after = {"scene.json": "new scene", "annotation.json": "new annotation"}
-    half = {**before, "scene.json": after["scene.json"]}
-    require_known_pointers(half, before, after)
-    with pytest.raises(ValueError, match="changed independently"):
-        require_known_pointers(
-            {**half, "annotation.json": "unrelated change"}, before, after
-        )
 
 
 @pytest.mark.parametrize("recipe", ["ecpose", "fasthmr"])

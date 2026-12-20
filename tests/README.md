@@ -121,9 +121,13 @@ SIGALRM を使うので main thread からだけ使え、入れ子にはでき�
 `integration`、`e2e`、`cuda`、`local_data`、`postgres`、`system_deps` は選択から外す。
 収集エラー、対象の漏れ・混入、0 件、選択した試験の skip は失敗になる。
 Unit 専用の実行では、設定ファイル・ルートと `python_files`・`python_classes`・`python_functions` を
-リポジトリの `pyproject.toml` と照合する。個別の絞り込みには通常の pytest を使う。
+リポジトリの `pyproject.toml` と照合する。収集前に対象を絞る `--lf` / `--last-failed` は拒否する。個別の絞り込みには通常の pytest を使う。
 [実行時の検査](../scripts/ci_metrics/unit_boundaries.py) は子プロセス起動、ソケットの接続・待ち受け、
-Lightning Trainer の fit・validate・test を検出する。同一プロセスで引数の拒否や代替処理への値渡しを検査する場合も、
+Starlette の TestClient、Lightning Trainer の fit・validate・test・predict と checkpoint 保存、
+LightningModule の checkpoint 復元、PyTorch の Optimizer と LRScheduler の状態復元を検出する。
+また、`torch.load` の返り値の直下または `state_dict`・`model` 直下の Tensor を
+`Module.load_state_dict` に渡す復元を検出する。メモリ内だけの重みの複製は数値比較に使える。
+独自の保存形式や複数モジュールの接続は、fixture での実行も含めてレビューする。同一プロセスで引数の拒否や代替処理への値渡しを検査する場合も、
 公開 CLI で成果物を生成・再読込する経路は E2E に分ける。
 
 Integration と E2E は定期実行せず、該当する接続・公開入口の変更時や大規模変更時に、担当者が

@@ -18,6 +18,10 @@ _modules: set[str] = set()
 
 def pytest_configure(config: pytest.Config) -> None:
     _modules.clear()
+    # The last-failed plugin can return empty file reports before our
+    # collection hook sees the items. Check pytest's parsed option here.
+    if config.getoption("lf", default=False):
+        raise pytest.UsageError("CPU Unit cannot use --lf/--last-failed")
     # The effective ini values already include -o and PYTEST_ADDOPTS. Read
     # the repository file separately before any collectors use those values.
     project = Path(__file__).resolve().parents[2] / "pyproject.toml"

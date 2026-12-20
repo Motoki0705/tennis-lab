@@ -15,22 +15,15 @@ from src.tennis_scene.pipeline.components.court.court_kp import (
     CourtKPModule,
     CourtKPResult,
 )
+from tests.support.tennis_scene.pipeline.components.court_kp_fixtures import (
+    _run_frame_zero,
+)
+from tests.support.tennis_scene.pipeline.components.court_kp_fixtures import (
+    isolate_numerical_quality_from_component_persistence as isolate_numerical_quality_from_component_persistence,
+)
 from tests.unit.tennis_scene.pipeline.config_factories import (
     make_court_kp_config,
-    materialize_model_weights,
 )
-
-
-@pytest.fixture(autouse=True)
-def isolate_numerical_quality_from_component_persistence(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Geometry quality has dedicated numerical tests; these fixtures test IO."""
-    import src.tasks.court_detection.inference.regions as regions
-
-    def assess(prediction, _config, _size):
-        ok = prediction.homography.status == "ok"
-        return CourtQuality(ok, .25 if ok else None, () if ok else ("no_homography",), {})
-
-    monkeypatch.setattr(regions, "assess_prediction_quality", assess)
 
 
 def test_pipeline_rejects_a_kp_cap_above_eight_before_model_loading(tmp_path) -> None:
@@ -111,62 +104,6 @@ def test_non_camera_view_checkpoint_schema_is_rejected(tmp_path) -> None:
     predictor = cast(Any, SimpleNamespace(predict=lambda *args, **kwargs: prediction))
     with pytest.raises(ValueError, match="camera-view KP14 checkpoint schema"):
         module._predict_frame_geometry(np.zeros((8, 12, 3), dtype=np.uint8), predictor)
-
-
-def _run_frame_zero(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, prediction: Any, *, region_search: bool = False,
-                    size: tuple[int, int] = (30, 20), acceptance_method: str = "legacy") -> tuple[CourtKPResult, list[Any], CourtKPModule]:
-    import src.tennis_scene.pipeline.components.court.court_kp as component
-    from src.tasks.court_detection.inference.regions import (
-        CourtRegionSearchConfig,
-        CourtRegionSelection,
-    )
-    from src.tennis_scene.pipeline.components.court.court_kp import CourtDetectionInput
-    from src.tennis_scene.pipeline.contracts import SourceVideo
-
-    calls: list[Any] = []
-    config = make_court_kp_config(tmp_path)
-    config = replace(config, region_search=CourtRegionSearchConfig(enabled=region_search, acceptance_method=acceptance_method))
-    module = materialize_model_weights(CourtKPModule(config))
-    def predict(image: np.ndarray, **kwargs: Any) -> Any:
-        calls.append(("predict", image.shape))
-        return prediction
-
-    def read(path: Path, index: int) -> SimpleNamespace:
-        calls.append(("read", index))
-        return SimpleNamespace(frame=np.ones((20, 30, 3), np.uint8), index=index, original_size=size)
-
-    def select(*args: Any) -> CourtRegionSelection:
-        calls.append(("region",))
-        return CourtRegionSelection((5, 4, 17, 12), ())
-
-    predictor = SimpleNamespace(predict=predict, checkpoint_identity={"checkpoint_sha256": "fixture"})
-    monkeypatch.setattr(module, "_load_predictor", lambda: predictor)
-    monkeypatch.setattr(component, "read_video_frame", read)
-    monkeypatch.setattr(component, "select_court_region", select)
-    video = SourceVideo("cam0", tmp_path / "cam0.mp4", "media_hash", 1010, 59.94, 30, 20)
-    return module.process(CourtDetectionInput(video)), calls, module
-
-
-def test_component_infers_only_frame_zero_and_normalizes_by_last_pixel(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from tests.unit.tasks.court_detection.inference.test_unified_predictor import (
-        geometry_prediction,
-    )
-
-    prediction = geometry_prediction()
-    result, calls, module = _run_frame_zero(tmp_path, monkeypatch, prediction)
-    assert calls == [("read", 0), ("predict", (20, 30, 3))]
-    points, _ = prediction.downstream_keypoints()
-    np.testing.assert_allclose(result.keypoints[0, 0], points / [29, 19], rtol=1e-6)
-    assert result.keypoints.shape == (1, 1, 14, 2) and result.frame_indices.tolist() == [0]
-    assert result.diagnostics is not None
-    assert result.diagnostics["observed_frame_indices"] == [0]
-    assert result.diagnostics["source_frame_count"] == 1010
-    assert result.diagnostics["temporal_policy"] == "static_first_frame"
-    from src.tennis_scene.pipeline.runtime.model_assets import file_identity
-    assert result.diagnostics["checkpoint"]["checkpoint_path"] == str(module.config.checkpoint)
-    assert result.diagnostics["checkpoint"]["checkpoint_sha256"] == file_identity(module.config.checkpoint)["sha256"]
-    assert result.diagnostics["cameras"][0]["frames"][0]["frame_index"] == 0
-    assert result.diagnostics["cameras"][0]["frames"][0]["kp_only_prosac_orientation"] == "identity"
 
 
 def test_failed_geometry_is_invisible_and_never_refit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

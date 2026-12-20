@@ -10,16 +10,6 @@ from src.tasks.court_side.review.diagnostics import SavedDiagnostics
 from src.tasks.court_side.review.store import StoreCase
 
 
-def test_saved_scores_and_non_scored_states(
-    stored_case: Path, saved_diagnostics: Path
-) -> None:
-    diagnosis = SavedDiagnostics(saved_diagnostics, StoreCase(stored_case))
-    assert diagnosis.frame(2)["scores"]["costs"] == [0.2, 0.8]
-    assert diagnosis.frame(2)["scores"]["cameras"] == ["cam0", "cam1"]
-    assert diagnosis.frame(0) == {"state": "fewer_than_two_views", "scores": None}
-    assert diagnosis.frame(1) == {"state": "not_sampled", "scores": None}
-
-
 def test_csv_cannot_reorder_or_invent_support_frames(
     stored_case: Path, saved_diagnostics: Path
 ) -> None:

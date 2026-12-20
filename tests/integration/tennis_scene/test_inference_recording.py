@@ -32,10 +32,12 @@ from src.tennis_scene.pipeline.runtime.execution_plan import (
 from src.tennis_scene.pipeline.runtime.runner import ComponentRunner, PlanExecutor
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.utils.inference_recording import InferenceRecorder, span
-from tests.unit.tasks.ball_detection.inference.test_x3d_dpt import (
+from tests.integration.tasks.ball_detection.inference.test_x3d_dpt import (
     artifact as artifact,
 )
-from tests.unit.tasks.ball_detection.inference.test_x3d_dpt import load as load_x3d
+from tests.integration.tasks.ball_detection.inference.test_x3d_dpt import (
+    load as load_x3d,
+)
 
 
 @dataclass(frozen=True)

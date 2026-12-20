@@ -15,7 +15,7 @@ def test_training_boundary_preserves_the_fixed_run_arguments(tmp_path, monkeypat
 
     checkout = tmp_path / "checkout"
     checkout.mkdir()
-    for name in ("ckpt", "outputs"):
+    for name in ("data", "ckpt", "outputs"):
         (tmp_path / name).mkdir()
         (checkout / name).symlink_to(tmp_path / name, target_is_directory=True)
     monkeypatch.setattr(cli_paths, "PROJECT_ROOT", checkout)
@@ -34,7 +34,7 @@ def test_training_boundary_preserves_the_fixed_run_arguments(tmp_path, monkeypat
             "--steps",
             "4000",
             "--data-root",
-            str(tmp_path),
+            str(checkout / "data"),
             "--output",
             "blcs/i1044/boundary-test",
         ],
@@ -43,7 +43,7 @@ def test_training_boundary_preserves_the_fixed_run_arguments(tmp_path, monkeypat
     assert len(received) == 1
     args = received[0]
     assert (args.arm, args.seed, args.steps) == ("rollout_velocity", 43, 4000)
-    assert args.data_root == tmp_path
+    assert args.data_root == tmp_path / "data"
     assert args.output == "blcs/i1044/boundary-test"
     assert not (args.smoke or args.chunked or args.gan)
 

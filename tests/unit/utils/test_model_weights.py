@@ -33,28 +33,6 @@ def test_release_paths_match_pipeline_and_license_documents(
         assert f"`{weight.filename}`" in licenses
 
 
-def test_download_places_verified_assets_under_pipeline_paths(
-    tmp_path: Path,
-    published: tuple[dict[str, bytes], Mock],
-) -> None:
-    content, download = published
-    root = tmp_path / "ckpt"
-    paths = weights.ensure_weights(root, revision="fixed-release")
-    assert len(paths) == 2
-    for weight, path in zip(weights.PUBLISHED_WEIGHTS, paths, strict=True):
-        assert path == root / weight.filename
-        assert path.read_bytes() == content[weight.name]
-        download.assert_any_call(
-            repo_id="Motoki098/tennis-lab-models",
-            filename=weight.filename,
-            repo_type="model",
-            revision="fixed-release",
-            force_download=True,
-        )
-    assert download.call_count == 2
-    assert not list(root.rglob("*.tmp"))
-
-
 @pytest.mark.parametrize("verify_only", [False, True])
 def test_valid_existing_files_work_offline_without_overwrite(
     tmp_path: Path,

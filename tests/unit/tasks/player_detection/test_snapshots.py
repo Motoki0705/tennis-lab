@@ -1,9 +1,6 @@
 from __future__ import annotations
 
 import json
-import shutil
-from dataclasses import dataclass
-from pathlib import Path
 
 import numpy as np
 import pytest
@@ -13,15 +10,9 @@ from src.tasks.base.annotation.artifacts import (
     read_document,
     write_document,
 )
-from src.tasks.base.annotation.contracts import ArtifactRef, content_digest
-from src.tasks.base.annotation.learning.contracts import (
-    FixedEvaluation,
-)
-from src.tasks.base.annotation.paths import AnnotationLayout
 from src.tasks.player_detection.data.migration import migrate_v1_store
 from src.tasks.player_detection.data.snapshots.contracts import (
     PlayerPartition,
-    SelectionPolicy,
     SourceBinding,
 )
 from src.tasks.player_detection.data.snapshots.partitions import (
@@ -36,111 +27,18 @@ from src.tasks.player_detection.data.snapshots.store import (
 from src.tasks.player_detection.data.store import (
     INDEX_FILE,
     METADATA_FILE,
-    SCHEMA_VERSION,
     SHARDS_DIR,
     shard_name,
 )
-from tests.support.tasks.player_detection.chat_root import (
-    make_synthetic_root,
-    player,
-    publish_player_annotation,
-    write_clip,
+from tests.support.tasks.player_detection.snapshots_fixtures import (
+    POLICY,
+    Example,
 )
-from tests.support.tasks.player_detection.store import build_fixture_store, legacy_store
-
-SPLITS = {"src_a": "train", "src_b": "train", "src_c": "val", "src_d": "test"}
-
-POLICY = SelectionPolicy(
-    require_reviewed=True,
-    require_located_players=True,
-    min_visible_box_px=4.0,
-    frame_stride=1,
+from tests.support.tasks.player_detection.snapshots_fixtures import example as example
+from tests.support.tasks.player_detection.snapshots_fixtures import (
+    store_template as store_template,
 )
-
-
-@dataclass
-class Example:
-    layout: AnnotationLayout
-    directory: Path
-    bindings: tuple[SourceBinding, ...]
-
-    def freeze(self) -> ArtifactRef:
-        result: ArtifactRef = freeze_existing_store(
-            self.layout, self.directory, self.bindings
-        )
-        return result
-
-
-@pytest.fixture(scope="module")
-def store_template(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """Encode the four source clips and build their store once per worker."""
-    synthetic_root = make_synthetic_root(tmp_path_factory.mktemp("snapshot_inputs"))
-    for source, clip in (("src_c", "f020-026"), ("src_d", "f030-036")):
-        manifest = write_clip(synthetic_root.root, source, clip)
-        publish_player_annotation(
-            synthetic_root.root, manifest, {1: [player("p1", [10.0, 10.0, 30.0, 40.0])]}
-        )
-    directory: Path = build_fixture_store(synthetic_root.config)
-    metadata = json.loads((directory / METADATA_FILE).read_bytes())
-    for clip in metadata["clips"]:
-        clip["split"] = SPLITS[clip["source_id"]]
-    for key, field in (("clips_by_split", None), ("frames_by_split", "stored_frames")):
-        metadata["counts"][key] = {
-            split: sum(
-                c[field] if field else 1
-                for c in metadata["clips"]
-                if c["split"] == split
-            )
-            for split in ("train", "val", "test")
-        }
-    (directory / METADATA_FILE).write_text(json.dumps(metadata))
-    return directory
-
-
-@pytest.fixture
-def example(tmp_path: Path, store_template: Path) -> Example:
-    # Tests corrupt individual store files and create siblings, so never link
-    # to the template or share an annotation registry between them.
-    directory = tmp_path / "data" / "player_detection" / store_template.name
-    shutil.copytree(store_template, directory)
-    layout = AnnotationLayout.testing(tmp_path / "annotation")
-    return Example(
-        layout,
-        directory,
-        tuple(
-            SourceBinding(
-                store_source_id=key, source_id=content_digest(["source", key])
-            )
-            for key in SPLITS
-        ),
-    )
-
-
-def test_freeze_preserves_files_native_rows_splits_and_negative_teachers(
-    example: Example,
-) -> None:
-    before = {
-        path: path.read_bytes()
-        for path in example.directory.rglob("*")
-        if path.is_file()
-    }
-    reference = example.freeze()
-    snapshot, store = load_snapshot(example.layout, reference)
-    assert example.freeze() == reference
-    assert all(path.read_bytes() == value for path, value in before.items())
-    assert [c.split for c in snapshot.clips] == [c.split for c in store.clips]
-    assert len(store) == 24 and store.frames["confirmed_empty"].sum() == 19
-    assert {c.source_id for c in snapshot.clips} == {
-        b.source_id for b in example.bindings
-    }
-    assert not list(example.directory.glob("**/*.mp4"))
-    from tests.support.annotation_storage import assert_expired_but_protected
-
-    assert_expired_but_protected(
-        example.layout,
-        (reference, snapshot.index, snapshot.metadata, *(clip.shard for clip in snapshot.clips)),
-        "publication",
-    )
+from tests.support.tasks.player_detection.store import legacy_store
 
 
 @pytest.mark.parametrize("kind", ["missing", "extra", "duplicate"])
@@ -205,34 +103,6 @@ def test_snapshot_cannot_reassign_clip_or_teacher_identity(
         validate_snapshot(example.layout, snapshot.model_copy(update={"clips": clips}))
 
 
-def test_migrated_sparse_store_never_fills_missing_frames_or_negative_flags(
-    example: Example,
-) -> None:
-    sparse = legacy_store(
-        example.directory, example.directory.with_name("legacy-fixture")
-    )
-    original_files = {path: path.read_bytes() for path in sparse.rglob("*") if path.is_file()}
-    migrated = migrate_v1_store(sparse, sparse.with_name("migrated-fixture"))
-    migrated_files = {path: path.read_bytes() for path in migrated.rglob("*") if path.is_file()}
-    bindings = tuple(
-        binding for binding in example.bindings if binding.store_source_id != "src_b"
-    )
-    reference = freeze_existing_store(example.layout, migrated, bindings)
-    snapshot, store = load_snapshot(example.layout, reference)
-    assert store.schema_version == SCHEMA_VERSION
-    assert snapshot.index == data_reference(example.layout, migrated / INDEX_FILE)
-    assert snapshot.metadata == data_reference(example.layout, migrated / METADATA_FILE)
-    with np.load(sparse / INDEX_FILE) as old, np.load(migrated / INDEX_FILE) as new:
-        for name in old.files:
-            np.testing.assert_array_equal(new[name], old[name])
-    assert all(path.read_bytes() == value for path, value in original_files.items())
-    assert all(path.read_bytes() == value for path, value in migrated_files.items())
-    assert len(store) == 5 and not store.frames["confirmed_empty"].any()
-    partition = freeze_partition(example.layout, reference, "train", POLICY)
-    verified = validate_partition(example.layout, partition)
-    assert verified.selected_frames == 2 and verified.negative_frames == 0
-
-
 def test_unmigrated_v1_is_rejected_by_freeze_and_load(example: Example) -> None:
     sparse = legacy_store(example.directory, example.directory.with_name("legacy-fixture"))
     bindings = tuple(b for b in example.bindings if b.store_source_id != "src_b")
@@ -258,39 +128,6 @@ def test_unmigrated_v1_is_rejected_by_freeze_and_load(example: Example) -> None:
     )
     with pytest.raises(ValueError, match="Migrate older stores explicitly"):
         load_snapshot(example.layout, legacy_reference)
-
-
-def test_fixed_partitions_pin_policy_frame_order_gt_and_source_membership(
-    example: Example,
-) -> None:
-    reference = example.freeze()
-    train = freeze_partition(example.layout, reference, "train", POLICY)
-    validation = freeze_partition(example.layout, reference, "val", POLICY)
-    test = freeze_partition(example.layout, reference, "test", POLICY)
-    fixed = FixedEvaluation(task="player", validation=validation, test=test)
-    assert not set(train.sources) & (set(fixed.validation.sources) | set(test.sources))
-    value = validate_partition(example.layout, train)
-    assert (value.selected_frames, value.selected_instances, value.negative_frames) == (
-        11,
-        3,
-        9,
-    )
-    assert validate_partition(example.layout, validation).selected_instances == 1
-    stride = freeze_partition(
-        example.layout,
-        reference,
-        "train",
-        POLICY.model_copy(update={"frame_stride": 2}),
-    )
-    assert (
-        validate_partition(example.layout, stride).support_digest
-        != value.support_digest
-    )
-    assert stride.clips == train.clips
-    with pytest.raises(ValueError, match="membership"):
-        validate_partition(
-            example.layout, train.model_copy(update={"sources": ("e" * 64,)})
-        )
 
 
 def test_forged_partition_support_or_policy_requires_recomputed_proof(

@@ -10,15 +10,10 @@ from PIL import Image
 
 from src.synthetic_data_generation.visualization.publication.datasets import (
     _render_selected_gif,
-    write_deterministic_gif,
 )
-
-
-def _frames() -> tuple[np.ndarray, ...]:
-    return tuple(
-        np.full((64, 64, 3), color, dtype=np.uint8)
-        for color in ((220, 20, 60), (20, 120, 220), (20, 180, 90))
-    )
+from tests.support.synthetic_data_generation.visualization.publication.datasets_fixtures import (
+    _frames,
+)
 
 
 def test_selected_gif_keeps_both_source_endpoints_and_reopens_deterministically(
@@ -67,17 +62,5 @@ def test_selected_gif_requires_endpoint_inclusive_indices(tmp_path: Path) -> Non
             tmp_path / "invalid.gif",
             frame_indices=(1, 2),
             size=(64, 64),
-            duration_ms=40,
-        )
-
-
-def test_write_deterministic_gif_rejects_mixed_frame_shapes(tmp_path: Path) -> None:
-    frames = _frames()
-    frames_with_bad_shape = (*frames, np.zeros((32, 64, 3), dtype=np.uint8))
-
-    with pytest.raises(ValueError, match="share one uint8 HxWx3 shape"):
-        write_deterministic_gif(
-            frames_with_bad_shape,
-            tmp_path / "invalid.gif",
             duration_ms=40,
         )

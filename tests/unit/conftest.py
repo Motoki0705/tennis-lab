@@ -1,20 +1,17 @@
-"""Use the checkout itself as the repository root in CPU-only tests."""
+"""Use the checkout itself as the repository root during each Unit."""
 
-from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
 
-@pytest.fixture(scope="session", autouse=True)
-def standalone_checkout() -> Iterator[None]:
-    # Keep DATA policy, containment and symlink validation active. Real worktree
-    # resolution is covered by integration/utils/configuration/test_storage_references.
+@pytest.fixture(autouse=True)
+def standalone_checkout(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Keep DATA policy and containment checks active. Restore Git discovery
+    # before an Integration or E2E test can run in this same pytest process.
     from src.utils.configuration import local_storage
 
     def repository(checkout: Path) -> Path:
         return checkout
 
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(local_storage, "_standard_repository", repository)
-        yield
+    monkeypatch.setattr(local_storage, "_standard_repository", repository)

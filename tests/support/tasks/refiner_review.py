@@ -38,7 +38,15 @@ from tests.support.physics.ball_record import simulated_record
 
 @pytest.fixture
 def review(tmp_path):
-    torch.set_num_threads(1)
+    previous = torch.get_num_threads()
+    try:
+        torch.set_num_threads(1)
+        yield _build_review(tmp_path)
+    finally:
+        torch.set_num_threads(previous)
+
+
+def _build_review(tmp_path):
     data = tmp_path / "single_object"
     (data / "rallies").mkdir(parents=True)
     frames, records = 96, []

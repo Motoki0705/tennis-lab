@@ -8,7 +8,6 @@ from typing import Any, cast
 import matplotlib.pyplot as plt
 import numpy as np
 import pytest
-from numpy.typing import NDArray
 
 from src.tasks.slcs.data.dataset import ClipArrays
 from src.tasks.slcs.visualization import _video, overlay_2d
@@ -19,6 +18,7 @@ from src.tasks.slcs.visualization.renderer_3d import (
 from src.utils.video.reader import probe_video_info, read_video_rgb
 from src.utils.video.types import FramePacket
 from src.utils.video.writer import VideoWriter, save_video_rgb
+from tests.support.tasks.slcs.visualization.streaming_video_fixtures import _frames
 
 
 def _scene(n: int = 3) -> SceneRenderInputs:
@@ -72,13 +72,6 @@ def _overlay(clip: ClipArrays, output: Path, n: int | None = None) -> tuple[Path
         court_visibility_threshold=0.5,
     )
     return result
-
-
-def _frames(n: int = 3) -> NDArray[np.uint8]:
-    frames: NDArray[np.uint8] = np.zeros((n, 64, 96, 3), np.uint8)
-    frames[..., 0] = np.arange(n)[:, None, None] * 35 + 60
-    frames[..., 1] = 110
-    return frames
 
 
 def test_real_overlay_preserves_count_size_fps_rgb_and_missing_homographies(
@@ -232,31 +225,6 @@ def test_streaming_failures_close_encoder_and_preserve_final(
     assert plt.get_fignums() == figures
     assert output.read_bytes() == b"previous"
     assert {path.name for path in tmp_path.iterdir()} == {"out.mp4", "source.mp4"}
-
-
-def test_atomic_writer_preserves_crf_and_publishes_after_close(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    output = tmp_path / "out.mp4"
-    output.write_bytes(b"previous")
-    original_close = VideoWriter.close
-
-    def create(path: Path, *, fps: float, crf: int) -> VideoWriter:
-        assert path.parent == output.parent and path.suffix == ".mp4" and path != output
-        assert (fps, crf) == (12, 17)
-        return VideoWriter(path, fps=fps, crf=crf)
-
-    def close(self: VideoWriter) -> None:
-        assert output.read_bytes() == b"previous"
-        original_close(self)
-        assert output.read_bytes() == b"previous"
-
-    monkeypatch.setattr(_video, "VideoWriter", create)
-    monkeypatch.setattr(VideoWriter, "close", close)
-    with _video.atomic_video_writer(output, fps=12) as writer:
-        writer.write_frame(_frames(1)[0])
-    assert probe_video_info(output).frame_count == 1
-    assert list(tmp_path.iterdir()) == [output]
 
 
 def test_writer_initialization_failure_cleans_temp(

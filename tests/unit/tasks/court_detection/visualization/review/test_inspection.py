@@ -158,26 +158,6 @@ def test_unannotated_is_explicit_and_not_court_absence(
     assert "コート不在と判断しない" in str(review["flags"])
 
 
-def test_raw_annotation_is_original_sparse_record(review_project: Path) -> None:
-    service = DetectionService(project_root=review_project)
-    for dataset in ("tennis_court_detector/train", "synthetic_court/B00/val"):
-        scene = service.scenes(dataset, limit=1)["items"][0]["id"]
-        saved = service.annotation(scene)
-        annotation = cast(dict[str, Any], saved["annotation"])
-        if dataset.startswith("tennis"):
-            assert len(annotation["kps"]) == 14
-            assert "visibility" not in annotation
-            assert annotation["split"] == "train"
-        else:
-            assert annotation["schema"] == "canonical_court_sample_v3"
-            assert annotation["split"] == "validation"
-            assert (
-                annotation["target_court"]["binding"]["court_instance_id"] == "court-b"
-            )
-            # Raw retains both courts; review/derived targets select one.
-            assert len(annotation["projection"]["courts"]) == 2
-
-
 def test_candidate_filter_combines_search_and_pagination(
     review_project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

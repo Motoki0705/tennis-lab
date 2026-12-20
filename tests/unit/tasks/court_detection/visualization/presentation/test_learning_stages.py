@@ -5,16 +5,13 @@ from __future__ import annotations
 import hashlib
 import json
 import shutil
-from collections.abc import Mapping
 from pathlib import Path
 
 import numpy as np
 import pytest
 from hydra import compose, initialize_config_dir
-from matplotlib.colors import to_rgb
 from omegaconf import DictConfig, OmegaConf, open_dict
 
-from src.tasks.base.visualization.presentation import style
 from src.tasks.court_detection.visualization.presentation.configuration import (
     DEFAULT_CONFIG,
     build_request,
@@ -30,19 +27,16 @@ from src.tasks.court_detection.visualization.presentation.learning_stages import
     supervision_paths,
     trailing_mean,
 )
+from tests.support.tasks.court_detection.visualization.presentation.learning_stages_fixtures import (
+    _seconds,
+)
+from tests.support.tasks.court_detection.visualization.presentation.learning_stages_fixtures import (
+    run as run,
+)
 from tests.support.tasks.court_learning import BUNDLE
 from tests.support.tasks.court_learning import config as config
 
 pytestmark = pytest.mark.unit
-@pytest.fixture(scope="module")
-def run() -> CourtRunLog:
-    return load_court_run(BUNDLE)
-
-
-def _seconds() -> Mapping[str, float]:
-    return {"intro": 4, "warmup": 8, "train": 26, "select": 4, "handoff": 3}
-
-
 def test_reads_all_real_measurements_and_best_checkpoint(run: CourtRunLog) -> None:
     assert run.steps_per_epoch == 1658
     assert run.warmup_steps == 4974
@@ -218,32 +212,6 @@ def test_moving_average_uses_only_observed_values() -> None:
     np.testing.assert_array_equal(trailing_mean(values, 3), [10, 15, 20, 30])
     values[-1] = 1000
     np.testing.assert_array_equal(trailing_mean(values, 3)[:3], [10, 15, 20])
-
-
-def test_three_frame_smoke_and_handoff_colors(run: CourtRunLog) -> None:
-    story = CourtLearningStory(run, seconds=_seconds(), fps=30, width=640, height=360)
-    frames = [
-        story.render_frame(story.stills[name]) for name in ("intro", "train", "handoff")
-    ]
-    for frame in frames:
-        assert frame.shape == (360, 640, 3)
-        assert frame.dtype == np.uint8
-        assert np.unique(frame.reshape(-1, 3), axis=0).shape[0] > 20
-    assert not np.array_equal(frames[0], frames[1])
-    for head in ("kp", "line"):
-        patch = next(
-            patch
-            for patch in story.diagram.patches
-            if patch.get_gid() == f"block:{head}"
-        )
-        np.testing.assert_allclose(
-            patch.get_facecolor()[:3], to_rgb(style.COURT_HEAD_COLORS[head])
-        )
-        assert patch.get_alpha() == 1
-    frozen = next(
-        patch for patch in story.diagram.patches if patch.get_gid() == "block:dinov3"
-    )
-    assert frozen.get_alpha() == pytest.approx(0.18)
 
 
 def test_validation_points_appear_only_at_cursor_and_selection_keeps_history(

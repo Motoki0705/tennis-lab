@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import json
-import os
 from pathlib import Path
 
 import numpy as np
@@ -18,58 +16,9 @@ from src.tasks.plcs.visualization.inference.service import (
     window_scene,
     yaw_error_degrees,
 )
-
-
-def _write_dataset(
-    data_root: Path,
-    family: str,
-    *,
-    selector: str,
-    objects: str,
-    cameras: int,
-    persons: int,
-    scenes: int = 1,
-    frames: int = 300,
-    fps: float = 120.0,
-) -> None:
-    root = data_root / family
-    (root / "scenes").mkdir(parents=True)
-    (root / "meta.json").write_text(
-        json.dumps(
-            {
-                "config": {
-                    "court_keypoints": {"selector": selector},
-                    "generation": {"mode": objects},
-                    "camera": {"layout": "fixed"},
-                }
-            }
-        ),
-        encoding="utf-8",
-    )
-    ids = [f"scene_{index:06d}" for index in range(scenes)]
-    (root / "val.txt").write_text("\n".join(ids) + "\n", encoding="utf-8")
-    (root / "train.txt").write_text("", encoding="utf-8")
-    (root / "test.txt").write_text("", encoding="utf-8")
-    for scene_id in ids:
-        scene_dir = root / "scenes" / scene_id
-        scene_dir.mkdir(parents=True)
-        (scene_dir / "meta.json").write_text(
-            json.dumps(
-                {
-                    "scene_id": scene_id,
-                    "fps": fps,
-                    "num_frames": frames,
-                    "court_keypoint_views": [
-                        {"camera_id": f"camera_{index}"} for index in range(cameras)
-                    ],
-                }
-            ),
-            encoding="utf-8",
-        )
-        (scene_dir / "scalars.json").write_text(
-            json.dumps({"num_cameras": cameras, "num_persons": persons}),
-            encoding="utf-8",
-        )
+from tests.support.tasks.plcs.visualization.inference.service_fixtures import (
+    _make_service,
+)
 
 
 def _write_checkpoint(
@@ -114,63 +63,6 @@ def _write_checkpoint(
         yaml.safe_dump({"config": config}), encoding="utf-8"
     )
     return f"{run}/logs/version_0/checkpoints/best.ckpt"
-
-
-def _make_service(tmp_path: Path) -> tuple[InferenceService, Path]:
-    data_root = tmp_path / "data" / "plcs"
-    checkpoint_root = tmp_path / "outputs" / "plcs"
-    checkpoint_root.mkdir(parents=True)
-    _write_dataset(
-        data_root,
-        "single_object",
-        selector="physical_v1",
-        objects="single_object",
-        cameras=6,
-        persons=1,
-        scenes=3,
-        frames=300,
-    )
-    service = InferenceService(
-        data_root=data_root, checkpoint_root=checkpoint_root, device="cpu"
-    )
-    return service, checkpoint_root
-
-
-def test_scenes_listing_filters_and_limits(tmp_path: Path) -> None:
-    service, _ = _make_service(tmp_path)
-    listing = service.scenes("single_object", split="val")
-    assert listing["total"] == 3
-    assert listing["returned"] == 3
-    assert listing["scenes"][0]["id"] == "scene_000000"
-    filtered = service.scenes("single_object", split="val", query="000002")
-    assert [item["id"] for item in filtered["scenes"]] == ["scene_000002"]
-    limited = service.scenes("single_object", split="val", limit=2)
-    assert limited["returned"] == 2
-    with pytest.raises(SceneCatalogError):
-        service.scenes("single_object", split="val", limit=0)
-    with pytest.raises(SceneCatalogError):
-        service.scenes("does_not_exist")
-
-
-def test_predictor_root_and_revision_follow_selected_checkpoint(tmp_path: Path) -> None:
-    original, checkpoint_root = _make_service(tmp_path)
-    extra = tmp_path / "ckpt" / "plcs"
-    extra.mkdir(parents=True)
-    checkpoint = extra / "model.ckpt"
-    checkpoint.write_bytes(b"model")
-    service = InferenceService(
-        data_root=original.data_root,
-        checkpoint_root=checkpoint_root,
-        checkpoint_roots=[extra],
-        device="cpu",
-    )
-    assert service._checkpoint_resolver(checkpoint).roots.checkpoint_root == extra
-    with pytest.raises(SceneCatalogError, match="outside"):
-        service._checkpoint_resolver(tmp_path / "elsewhere.ckpt")
-    first = service._predictor_key("single", checkpoint, "cpu")
-    stat = checkpoint.stat()
-    os.utime(checkpoint, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000))
-    assert first != service._predictor_key("single", checkpoint, "cpu")
 
 
 def _request(checkpoint: str, **overrides: object) -> PredictionRequest:

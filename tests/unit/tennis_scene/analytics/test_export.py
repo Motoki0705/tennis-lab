@@ -10,7 +10,7 @@ import pytest
 
 from src.tennis_scene.analytics.__main__ import main
 from src.tennis_scene.analytics.db.connection import database_url
-from src.tennis_scene.analytics.export import write_csv, write_csv_export, write_json
+from src.tennis_scene.analytics.export import write_csv, write_json
 
 
 def test_json_and_csv_preserve_evidence_and_distinguish_null_from_empty_text() -> None:
@@ -41,14 +41,6 @@ def test_json_and_csv_preserve_evidence_and_distinguish_null_from_empty_text() -
     assert row["absent"] is None and csv_row["absent"] == r"\N"
     assert row["empty"] == csv_row["empty"] == ""
     assert row["literal"] == r"\N" and csv_row["literal"] == r"\\N"
-
-
-def test_incomplete_csv_export_leaves_no_published_directory(tmp_path: Path) -> None:
-    destination = tmp_path / "export"
-    with pytest.raises(KeyError, match="source_event_id|clip_id"):
-        write_csv_export(destination, {"points": [], "ball_events": [{"id": 7}]})
-    assert not destination.exists()
-    assert list(tmp_path.iterdir()) == []
 
 
 @pytest.mark.parametrize("existing", ["directory", "dangling-symlink"])

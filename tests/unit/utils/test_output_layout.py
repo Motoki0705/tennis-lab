@@ -35,18 +35,6 @@ def test_output_identity_rejects_path_components(component: str) -> None:
         dataset_output_path("slcs", component)
 
 
-def test_run_identity_is_cached_per_config_and_frozen_when_saved(
-    tmp_path: Path,
-) -> None:
-    yaml = "a: ${tennis_run_id:}\nb: ${tennis_run_id:}\n"
-    first, second = OmegaConf.create(yaml), OmegaConf.create(yaml)
-    assert first.a == first.b
-    assert first.a != second.a
-    saved = tmp_path / "config.yaml"
-    OmegaConf.save(first, saved, resolve=True)
-    assert OmegaConf.load(saved).a == first.a
-
-
 @pytest.mark.parametrize(
     "task", ["plcs", "blcs", "court_detection", "ball_detection", "slcs"]
 )

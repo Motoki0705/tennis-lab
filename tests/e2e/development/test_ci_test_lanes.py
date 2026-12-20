@@ -361,6 +361,32 @@ def test_direct_unit_ci_rejects_collection_overrides(
     assert f"CPU Unit requires {option.split('=')[0]} from pyproject.toml" in output
 
 
+@pytest.mark.parametrize(("flag", "via_environment"), [("--lf", False), ("--last-failed", True)])
+def test_unit_ci_rejects_cached_failure_selection(
+    tmp_path: Path, flag: str, via_environment: bool
+) -> None:
+    _copy_unit_command(tmp_path)
+    for relative in ("tests/unit/test_retry.py", "src/tennis_web/tests/test_other.py"):
+        path = tmp_path / relative
+        path.parent.mkdir(parents=True)
+        path.write_text("def test_passes(): pass\n")
+    cache = tmp_path / ".pytest_cache/v/cache/lastfailed"
+    cache.parent.mkdir(parents=True)
+    cache.write_text(json.dumps({"tests/unit/test_retry.py::test_passes": True}))
+    env = headless_environment(dict(os.environ))
+    command = [sys.executable, "-m", "spin", "test", "--unit-ci", "--serial", "--no-cov"]
+    if via_environment:
+        env["PYTEST_ADDOPTS"] = flag
+    else:
+        command.append(flag)
+    result = subprocess.run(
+        command, cwd=tmp_path, env=env, capture_output=True, text=True, timeout=45
+    )
+    output = result.stdout + result.stderr
+    assert result.returncode != 0, output
+    assert "CPU Unit cannot use --lf/--last-failed" in output, output
+
+
 def _copy_unit_command(tmp_path: Path) -> None:
     (tmp_path / ".spin").mkdir()
     for source in ("pyproject.toml", ".spin/cmds.py"):
@@ -434,7 +460,11 @@ import socket
 import subprocess
 import sys
 
-from pytorch_lightning import Trainer
+import torch
+from pytorch_lightning import LightningModule, Trainer
+from starlette.testclient import TestClient
+from torch.optim import Optimizer
+from torch.optim.lr_scheduler import LRScheduler
 
 
 def test_process():
@@ -452,9 +482,34 @@ def test_server():
         listener.bind(("127.0.0.1", 0))
 
 
-@pytest.mark.parametrize("method", ["fit", "validate", "test"])
+@pytest.mark.parametrize("method", ["fit", "validate", "test", "predict", "save_checkpoint"])
 def test_trainer(method):
     getattr(Trainer, method)(None)
+
+
+def test_direct_restore(tmp_path):
+    source = torch.nn.Linear(1, 1)
+    target = torch.nn.Linear(1, 1)
+    path = tmp_path / "model.pt"
+    torch.save({"state_dict": source.state_dict()}, path)
+    target.load_state_dict(torch.load(path, weights_only=True)["state_dict"])
+
+
+def test_in_memory_equivalence():
+    torch.nn.Linear(1, 1).load_state_dict(torch.nn.Linear(1, 1).state_dict())
+
+
+def test_lightning_restore():
+    LightningModule.load_from_checkpoint("unused.ckpt")
+
+
+@pytest.mark.parametrize("owner", [Optimizer, LRScheduler])
+def test_restore_training(owner):
+    owner.load_state_dict(None, {})
+
+
+def test_loopback_http():
+    TestClient(None)
 """
     elif scenario == "collection_error":
         samples["tests/unit/test_bad.py"] = 'raise ImportError("broken unit import")'
@@ -501,10 +556,13 @@ def test_trainer(method):
         assert summary["counts"] == {"failed": 2, "passed": 3}
         assert "setup failure" in output and "AssertionError" in output
     elif scenario == "unit_boundaries":
-        assert summary["counts"] == {"passed": 3, "failed": 6}
+        assert summary["counts"] == {"passed": 4, "failed": 13}
         for operation in (
             "subprocess.Popen", "multiprocessing.Process.start", "socket.bind",
-            "Trainer.fit", "Trainer.validate", "Trainer.test",
+            "Trainer.fit", "Trainer.validate", "Trainer.test", "Trainer.predict",
+            "Trainer.save_checkpoint", "LightningModule.load_from_checkpoint",
+            "Optimizer.load_state_dict", "LRScheduler.load_state_dict", "TestClient",
+            "torch.load -> Module.load_state_dict",
         ):
             assert f"CPU Unit cannot execute {operation}" in output, output
     elif scenario == "collection_error":

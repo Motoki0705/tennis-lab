@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import importlib
 import json
-from dataclasses import fields, replace
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -13,13 +13,10 @@ import pytest
 
 import src.tennis_scene as tennis_scene_package
 from src.tennis_scene.archive import load_scene_result, save_scene_result
-from src.tennis_scene.ball_event_labels import EventSource
-from src.tennis_scene.ball_event_schema import BALL_EVENT_FIELDS
 from src.tennis_scene.schema import (
-    SCENE_MASK_FIELDS,
-    SCENE_REASON_FIELDS,
     SceneResult,
 )
+from tests.support.tennis_scene.archive_fixtures import _v3
 
 
 def test_ball_archive_contract_has_camera_time_streams_but_no_ball_ids(
@@ -142,47 +139,6 @@ def test_shared_scene_directory_io_remains_available() -> None:
     assert callable(scene_io.load_scene_payload)
 
 
-def test_v2_round_trip_preserves_arrays_and_explicit_validity(tmp_path: Path, v2_scene: SceneResult) -> None:
-    expected = replace(
-        v2_scene,
-        court_kp=np.linspace(.1, .9, v2_scene.court_kp.size, dtype=np.float32).reshape(v2_scene.court_kp.shape),
-        player_yaw=np.array([[0., 0., .5]], np.float32),
-        player_track_ids=np.array([4], np.int32),
-        ball_3d=np.array([[0., 0., 0.], [0., 0., 0.], [1., 2., 3.]], np.float32),
-        ball_3d_valid=np.array([True, False, True]),
-        ball_rejection_code=np.array([0, 1, 0], np.uint8),
-        gvhmr_aligned_player_position=np.full_like(v2_scene.player_position, 10),
-        gvhmr_aligned_player_yaw=np.full_like(v2_scene.player_yaw, .5),
-        gvhmr_aligned_smpl_global_orient=np.ones((1, 3, 3), np.float32),
-        gvhmr_aligned_smpl_vertices_local=np.full((1, 3, 5, 3), 2, np.float32),
-    )
-    save_scene_result(expected, tmp_path / "scene.npz")
-    actual = load_scene_result(tmp_path / "scene.npz")
-    assert actual.schema_version == 2
-    for field in fields(SceneResult):
-        value, restored = getattr(expected, field.name), getattr(actual, field.name)
-        if isinstance(value, np.ndarray):
-            np.testing.assert_array_equal(restored, value)
-            assert restored.dtype == value.dtype
-        else:
-            assert restored == value
-    # Identical zero coordinates represent a valid origin at frame 0 and
-    # missing geometry at frame 1. Only the stored masks/reasons distinguish them.
-    for geometry, mask, reason in (
-        ("player_position", "player_valid", "player_rejection_code"),
-        ("player_kp_3d", "player_kp_3d_vis", "player_kp_3d_rejection_code"),
-        ("ball_3d", "ball_3d_valid", "ball_rejection_code"),
-    ):
-        coordinates = getattr(actual, geometry)
-        valid = getattr(actual, mask)
-        codes = getattr(actual, reason)
-        if geometry != "ball_3d":
-            coordinates, valid, codes = coordinates[0], valid[0], codes[0]
-        assert not coordinates[:2].any()
-        assert valid[0].all() and not valid[1].any()
-        assert (codes[0] == 0).all() and (codes[1] != 0).all()
-
-
 def test_v2_save_rejects_inconsistent_validity(tmp_path: Path, v2_scene: SceneResult) -> None:
     v2_scene.player_valid = None
     path = tmp_path / "scene.npz"
@@ -190,56 +146,6 @@ def test_v2_save_rejects_inconsistent_validity(tmp_path: Path, v2_scene: SceneRe
         save_scene_result(v2_scene, path)
     assert not path.exists()
     assert not path.with_suffix(".metadata.json").exists()
-
-
-def _v3(scene: SceneResult, source: EventSource) -> SceneResult:
-    provenance: dict[str, Any] = {"code_commit": "a" * 40}
-    columns = {}
-    if source == "annotation":
-        provenance.update(annotation_sha256="b" * 64, labeler="chatgpt", labeler_original="ChatGPT")
-        columns = {
-            "ball_event_status": np.array([0, 2], np.uint8),
-            "ball_event_frame_uncertainty": np.array([3, 255], np.uint8),
-            "ball_event_in_point": np.array([True, False]),
-            "ball_event_subtype": np.array([0, 5], np.uint8),
-            "ball_event_side": np.array([-1, 0], np.int8),
-        }
-    else:
-        provenance.update({"thresholds": {"separation_s": .1}} if source == "rule" else {"checkpoint_sha256": "c" * 64})
-        columns["ball_event_score"] = np.array([.7, .2], np.float32)
-    return replace(scene,
-        metadata={**scene.metadata, "scene_schema_version": 3, "ball_events": {
-            "version": 1, "source": source, "classes": ["shot", "bounce", "net"],
-            "statuses": ["certain", "probable", "uncertain"],
-            "subtypes": ["serve", "groundstroke", "volley", "smash", "let_cord", "net_fault", "other", None],
-            "provenance": provenance,
-        }},
-        ball_event_frame=np.array([0, 2], np.int32),
-        ball_event_kind=np.array([0, 2], np.uint8),
-        ball_event_coverage=np.array([True, True, False]),
-        **columns,
-    )
-
-
-@pytest.mark.parametrize("source", ["annotation", "rule", "refiner"])
-def test_v3_roundtrip_preserves_source_columns_and_array_types(
-    source: EventSource, tmp_path: Path, v2_scene: SceneResult,
-) -> None:
-    expected = _v3(v2_scene, source)
-    path = tmp_path / "scene.npz"
-    save_scene_result(expected, path)
-    actual = load_scene_result(path)
-    assert actual.schema_version == 3
-    assert actual.metadata == expected.metadata
-    with np.load(path) as archive:
-        assert ("ball_event_score" in archive.files) == (source != "annotation")
-        for name in (*SCENE_MASK_FIELDS, *SCENE_REASON_FIELDS, *BALL_EVENT_FIELDS):
-            value = getattr(actual, name)
-            if getattr(expected, name) is None:
-                assert value is None and name not in archive.files
-            else:
-                assert value.dtype == getattr(expected, name).dtype
-                np.testing.assert_array_equal(value, getattr(expected, name))
 
 
 @pytest.mark.parametrize(("field", "value", "message"), [
@@ -345,30 +251,6 @@ def test_archive_requires_supported_scene_version(
         save_scene_result(v2_scene, output)
     assert not output.exists()
     assert not output.with_suffix(".metadata.json").exists()
-
-
-def test_v4_roundtrip_preserves_detailed_subtypes_and_omits_in_point(
-    tmp_path: Path, v4_scene: SceneResult,
-) -> None:
-    expected = v4_scene
-    path = tmp_path / "scene_v4.npz"
-    save_scene_result(expected, path)
-    actual = load_scene_result(path)
-    assert actual.schema_version == 4
-    assert actual.metadata == expected.metadata
-    assert actual.metadata["ball_events"]["version"] == 2
-    assert actual.ball_event_in_point is None
-    assert actual.ball_event_score is None
-    with np.load(path) as archive:
-        assert "ball_event_in_point" not in archive.files
-        assert "ball_event_score" not in archive.files
-        for name in (*SCENE_MASK_FIELDS, *SCENE_REASON_FIELDS, *BALL_EVENT_FIELDS):
-            value = getattr(actual, name)
-            if getattr(expected, name) is None:
-                assert value is None and name not in archive.files
-            else:
-                assert value.dtype == getattr(expected, name).dtype
-                np.testing.assert_array_equal(value, getattr(expected, name))
 
 
 @pytest.mark.parametrize(

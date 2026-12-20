@@ -1,45 +1,21 @@
 from __future__ import annotations
 
-from pathlib import Path
-from typing import Any
-
 import numpy as np
 import pytest
 
 from src.tasks.player_association.evaluation import (
-    AMBIGUOUS,
     CameraPrediction,
-    ClipLabels,
     ReviewedTrack,
     evaluate,
     materialize,
 )
-
-FRAMES = 20
-PEOPLE = {"A": {"role": "player", "description": "a"}, "B": {"role": "player", "description": "b"},
-          "X": {"role": "non_player", "description": "adjacent court"}}
-
-
-def _track(track_id: int, x: float, frames: range = range(FRAMES)) -> ReviewedTrack:
-    boxes: np.ndarray = np.zeros((FRAMES, 4), np.float32)
-    boxes[:] = (x, 10, x + 20, 60)
-    observed: np.ndarray = np.zeros(FRAMES, bool)
-    observed[list(frames)] = True
-    return ReviewedTrack(track_id, boxes, observed)
-
-
-def _scene() -> tuple[dict[str, list[ReviewedTrack]], dict[str, dict[int, Any]]]:
-    """cam0: A, B, X, and track 4 that follows X until frame 10 and then B (an ID switch)."""
-    tracks = {"cam0": [_track(1, 0), _track(2, 100), _track(3, 200), _track(4, 300)],
-              "cam1": [_track(1, 0), _track(2, 100)]}
-    review: dict[str, dict[int, Any]] = {"cam0": {1: "A", 2: "B", 3: "X", 4: [[0, 10, "X"], [10, 12, None], [12, FRAMES, "B"]]},
-              "cam1": {1: "B", 2: "A"}}
-    return tracks, review
-
-
-def _labels() -> ClipLabels:
-    tracks, review = _scene()
-    return materialize("clip", FRAMES, {"people": PEOPLE, "tracks": review}, tracks, {"source": "test"})
+from tests.support.tasks.player_association.evaluation_fixtures import (
+    FRAMES,
+    PEOPLE,
+    _labels,
+    _scene,
+    _track,
+)
 
 
 def _prediction(tracks: list[ReviewedTrack], ids: list[int] | np.ndarray) -> CameraPrediction:
@@ -49,20 +25,6 @@ def _prediction(tracks: list[ReviewedTrack], ids: list[int] | np.ndarray) -> Cam
         player_ids = np.repeat(player_ids[:, None], FRAMES, 1)
     return CameraPrediction(np.asarray([t.track_id for t in tracks], np.int64), np.stack([t.boxes_xyxy for t in tracks]).astype(np.float64),
                             np.stack([t.observed for t in tracks]), player_ids)
-
-
-def test_materialize_labels_every_observed_box_and_round_trips(tmp_path: Path) -> None:
-    labels = _labels()
-    cam0 = labels.cameras["cam0"]
-    assert len(cam0.frames) == 4 * FRAMES
-    switch_rows = cam0.boxes_xyxy[:, 0] == 300
-    persons = cam0.person_index[switch_rows]
-    assert [labels.people[i].person_id for i in persons[:10]] == ["X"] * 10
-    assert (persons[10:12] == AMBIGUOUS).all()
-    assert [labels.people[i].person_id for i in persons[12:]] == ["B"] * 8
-    labels.save(tmp_path / "v/c.json")
-    loaded = ClipLabels.load(tmp_path / "v/c.json")
-    assert loaded.to_json() == labels.to_json()
 
 
 @pytest.mark.parametrize("change", ["missing_track", "unknown_track", "gap", "unknown_person", "unused_person"])
