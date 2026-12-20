@@ -39,8 +39,8 @@ UNGUARDED = {"d-capacity"}
 # tl or the caller's environment (lib/agy_hook.py).
 # Their ``tl`` entries, the --help probes, check the launch.
 PATH_HOOKS = {"agy-tool-hook"}
-# Fixtures, and records of past runs and decisions, are not launch paths.
-RECORDS = ("tests/", ".agents/logs/", "knowledge/")
+# Fixtures and records of past runs are not launch paths.
+RECORDS = ("tests/", "knowledge/")
 WORKFLOW_DEV_LAUNCH = "TL_RUNTIME_ROOT: ${{ github.workspace }}"
 ALLOWED = {
     # The Stable Core's own verification child of a candidate generation.

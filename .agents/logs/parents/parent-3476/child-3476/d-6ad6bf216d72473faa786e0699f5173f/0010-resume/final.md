@@ -1,5 +1,0 @@
-`scene` 導入は CUDA の確認、第三者資産14件の SHA-256 照合、拡張のビルドと検査まで通りました。独立 clone に置いた同名のコート・ボール重みが公開版と異なるため、エンジン作成前の照合で停止しました。
-
-配布元で期待する SHA-256 の版を確認し、公開版の重みとサンプルの取得を開始しました。作業版 `622cdb142` の回帰テストと push 前規約テストも再実行中です。資産の照合後、同じ独立 clone で導入を再開します。[PR #4328](https://github.com/Motoki0705/tennis-lab/pull/4328)
-
-PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"local","job_ids":["20261212T140132Z_d67ea7b77828_i3476-tensorrt-published-assets","20261212T140132Z_d24b687ecc06_i3476-tensorrt-implementation-prepush-db","20261212T140132Z_0cfdbb347416_i3476-tensorrt-regressions-final"]},"pr":4328,"head":"3e7e5843aa4c6987bd2ac78e9419887875d6c077","verification":[{"status":"passed","summary":"独立環境でCUDA、第三者資産14件、DINOと共有CUDA拡張のビルド・検査を確認"},{"status":"failed","summary":"独立cloneへ置いたコート・ボール重みが公開版のSHA-256と異なり、エンジン作成前に停止"},{"status":"passed","summary":"配布元のコート・ボール重みのSHA-256がリポジトリの固定値と一致することを確認"}]}

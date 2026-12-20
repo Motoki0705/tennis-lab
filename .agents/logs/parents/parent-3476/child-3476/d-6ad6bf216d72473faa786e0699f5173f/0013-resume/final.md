@@ -1,5 +1,0 @@
-`clip_027` の標準再構成が491.95秒で完走しました。人物モデルの上書きなしで、4カメラ・235フレームのシーンを読み戻し、48コンポーネントの完了と、5モデルが TensorRT FP16 で実行されたことを確認しました。使用したエンジンの SHA-256 は生成時の記録と一致しました。[成果物と実行記録の照合](https://github.com/Motoki0705/tennis-lab/blob/28aa4568a41f8b5f3d9f950902a829cfdc41c33a/outputs/i3476-clip027-tensorrt/verification.json)
-
-導入・単体照合・再構成の証拠を `28aa4568a` にコミットしました。共有 `ckpt/` への配置・照合と、証拠コミットの push 前規約テストを実行中です。RF-DETR-L の単体照合は IoU P05 0.96425 で共通基準0.98に未達でした。後段の品質は未評価です。[PR #4328](https://github.com/Motoki0705/tennis-lab/pull/4328)
-
-PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"local","job_ids":["20261212T144059Z_9a67e8df2501_i3476-tensorrt-stage-local-bundles","20261212T144542Z_27c1b8955384_i3476-tensorrt-evidence-prepush"]},"pr":4328,"head":"622cdb14215d4a7bb47b03d52115f2d26279427d","verification":[{"status":"passed","summary":"clip_027は491.95秒で完走し、4カメラ235フレーム・48コンポーネントと5モデルのTensorRT FP16実行を照合"},{"status":"passed","summary":"knowledgeの960ノードと553件の再現入口を検査し、エラーなし"},{"status":"failed","summary":"RF-DETR-LのPyTorch FP32照合はIoU P05 0.96425で共通基準0.98に未達"}]}
