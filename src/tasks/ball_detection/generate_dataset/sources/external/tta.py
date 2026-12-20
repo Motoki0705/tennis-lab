@@ -8,7 +8,8 @@ the 0-based index of sequential decoding (the release's ``frame_extraction.py``)
 i.e. the decoded presentation order. ``frame``, the coordinates and the frame
 size are JSON integers in the release; anything else (a fraction, ``true``, a
 string) is an error rather than truncated, and so is a key repeated in one
-object. The visibility code and coordinates are kept as recorded;
+object. The visibility code and coordinates are kept as recorded (a coordinate
+is stored as the float that equals it, so one beyond 2**53 stops the build);
 ``datasets/external.py`` maps them to balls (``V0`` is unresolved).
 
 The split is the release's: ``test.json`` videos are test, ``train.json``
@@ -39,6 +40,7 @@ from .common import (
     bytes_sha256,
     check_skipped,
     check_tree,
+    exact_float,
     json_integer,
     media_versions,
     probe_all,
@@ -104,8 +106,8 @@ def _fields(entry: dict[str, Any], path: Path, stem: str) -> dict[int, dict[str,
             raise ValueError(f"{path}: {stem} labels frame {frame} twice")
         fields[frame] = {
             "visibility": point["visibility"],
-            "raw_x": float(json_integer(point["ball_x"], where)),
-            "raw_y": float(json_integer(point["ball_y"], where)),
+            "raw_x": exact_float(json_integer(point["ball_x"], where), where),
+            "raw_y": exact_float(json_integer(point["ball_y"], where), where),
         }
     return fields
 

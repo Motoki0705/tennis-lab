@@ -15,8 +15,8 @@ directory must be one of its direct entries, which the listing skips; any other
 or part written with a leading zero (``rally_07.txt`` beside ``rally_7.txt``)
 stops the build. A video too large for the release is split into
 ``<name>_(1).mp4``, ``<name>_(2).mp4``, ... whose frames continue one
-numbering; an unsplit video has no part number, so ``<name>_(0).mp4``, a gap, or
-an unsplit file beside parts stops the build. ``index`` is the 0-based decoded frame; each line is a YOLO box
+numbering; an unsplit video has no part number, so ``<name>_(0).mp4``, a gap, a lone
+``<name>_(1).mp4``, or an unsplit file beside parts stops the build. ``index`` is the 0-based decoded frame; each line is a YOLO box
 ``class cx cy w h`` normalized to the frame size (``\n`` line ends, no empty
 line, single spaces, numbers like ``0.5``, centres in ``[0, 1]``, sizes in
 ``(0, 1]``), and the ball is class ``0``. Every box of a label file is kept on
@@ -160,8 +160,9 @@ def _videos(
         else:
             ordered = sorted((part, path) for part, path in numbered if part is not None)
             numbers = [part for part, _ in ordered]
-            if numbers != list(range(1, len(numbers) + 1)):
-                raise ValueError(f"Ball-YOLO {video}: parts must be (1)..(n) without gaps, got {numbers}")
+            # A split recording has two or more parts: a lone (1) is no split video.
+            if len(numbers) < 2 or numbers != list(range(1, len(numbers) + 1)):
+                raise ValueError(f"Ball-YOLO {video}: parts must be (1)..(n) without gaps, n >= 2, got {numbers}")
             files = tuple(path for _, path in ordered)
         result.append(_Video(name, subset.sport, video, files, labels[video]))
     return result, skipped

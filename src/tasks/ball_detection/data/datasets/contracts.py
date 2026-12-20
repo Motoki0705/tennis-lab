@@ -47,6 +47,20 @@ def _exact_integer(value: object) -> object:
 
 # Validates before an integer ``Literal``: ``Annotated[Literal[0, 1], EXACT_INTEGER]``.
 EXACT_INTEGER = BeforeValidator(_exact_integer)
+
+
+def _exact_float(value: object) -> object:
+    """A stored fraction is a JSON number written with a point or an exponent: the
+    writer stores ``764.0``, and a plain ``float`` would take ``764`` (or a huge integer
+    it cannot hold) without a sign."""
+    if type(value) is not float:
+        raise ValueError(f"expected a JSON fraction such as 764.0, got {value!r}")
+    return value
+
+
+# Validates before a stored ``float`` field: ``Annotated[float, EXACT_FLOAT]``.
+EXACT_FLOAT = BeforeValidator(_exact_float)
+StoredFloat = Annotated[float, EXACT_FLOAT]
 Split = Literal["train", "val", "test"]
 SPLITS: tuple[Split, ...] = ("train", "val", "test")
 Coordinate = Annotated[tuple[float, float], Field(strict=False)]
@@ -416,8 +430,8 @@ class TtaFrame(ExternalFrame):
     """``ball_pos`` entry of the release JSON; ``None`` where the frame has none."""
 
     visibility: TtaVisibility | None
-    raw_x: float | None
-    raw_y: float | None
+    raw_x: StoredFloat | None
+    raw_y: StoredFloat | None
 
 
 class TthqFrame(ExternalFrame):
@@ -425,8 +439,8 @@ class TthqFrame(ExternalFrame):
 
     # ``None``: no keypoint row. ``0``: a row whose ball is not annotated.
     ball_flag: Annotated[Literal[0, 1, 2], EXACT_INTEGER] | None
-    raw_x: float | None
-    raw_y: float | None
+    raw_x: StoredFloat | None
+    raw_y: StoredFloat | None
     source_events: tuple[str, ...] = Field(strict=False)
     event: Event
 
@@ -435,10 +449,10 @@ class YoloBox(Document):
     """A label-file line: centre in ``[0, 1]``, size in ``(0, 1]`` of the frame."""
 
     class_id: Annotated[Literal[0], EXACT_INTEGER]
-    cx: Annotated[float, Field(ge=0, le=1)]
-    cy: Annotated[float, Field(ge=0, le=1)]
-    w: Annotated[float, Field(gt=0, le=1)]
-    h: Annotated[float, Field(gt=0, le=1)]
+    cx: Annotated[StoredFloat, Field(ge=0, le=1)]
+    cy: Annotated[StoredFloat, Field(ge=0, le=1)]
+    w: Annotated[StoredFloat, Field(gt=0, le=1)]
+    h: Annotated[StoredFloat, Field(gt=0, le=1)]
 
 
 class BallYoloFrame(ExternalFrame):

@@ -143,6 +143,15 @@ def json_integer(value: object, where: str, *, minimum: int | None = None) -> in
     return value
 
 
+def exact_float(value: int, where: str) -> float:
+    """The stored float of an original integer; refuses one a float cannot hold exactly
+    (beyond 2**53), so two different integers never store as the same value."""
+    stored = float(value)
+    if stored != value:
+        raise ValueError(f"{where}: {value} has no exact float")
+    return stored
+
+
 def read_release(path: Path) -> bytes:
     """A release file's bytes, read once: parse and hash these, never the file again."""
     version = file_version(path)

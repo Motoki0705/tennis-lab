@@ -68,6 +68,7 @@ from tests.support.tasks.ball_detection.external_sources import (
     crlf,
     seal_change,
     source_frames,
+    tthq_row,
     write_release,
     yolo_line,
 )
@@ -522,6 +523,11 @@ def _break_tta(root: Path, fault: str) -> dict[str, object]:
         return _unread("tta", "videos/train_a.MP4")
     if fault == "unconfigured video":
         (root / "videos" / "unlabelled.mp4").rename(root / "videos" / "stray.mp4")
+    if fault == "inexact integer":
+        # R8-B3: the V0 point of train_a; 2**53 + 1 and 2**53 would store as one float.
+        train = json.loads((root / "train.json").read_text())
+        train[0]["ball_pos"][3]["ball_x"] = 2**53 + 1
+        (root / "train.json").write_text(json.dumps(train))
     if fault == "unconfigured release json":
         # Labels of the unannotated video, beside the two read files.
         (root / "val.json").write_text(json.dumps([{"video": "unlabelled", "width": 64, "height": 48, "ball_pos": []}]))
@@ -529,6 +535,12 @@ def _break_tta(root: Path, fault: str) -> dict[str, object]:
 
 
 def _break_tthq(root: Path, fault: str) -> dict[str, object]:
+    if fault == "centre without a ball":
+        # R8-B4: cut frame 4 keeps a centre, but its flag says the ball is not annotated.
+        keypoints = root / "annotations/01_cut_keypoints.csv"
+        old_row, new_row = tthq_row(4, 0.0, 0.0, 0.0), tthq_row(4, 21.0, 15.0, 0.0)
+        assert keypoints.read_text().count(old_row) == 1
+        keypoints.write_bytes(keypoints.read_bytes().replace(old_row.encode(), new_row.encode()))
     if fault == "unread used csv":
         return _unread("tthq", "annotations/01_cut_keypoints.csv")
     if fault == "unknown event":
@@ -581,6 +593,10 @@ def _break_ball_yolo(root: Path, fault: str) -> dict[str, object]:
         # R7-B11: an explicit part (0) is no unsplit video.
         videos = root / "tableTennis/Videos/set"
         (videos / "serve.avi").rename(videos / "serve_(0).avi")
+    if fault == "lone part one":
+        # R8-B2: a split recording has two or more parts.
+        videos = root / "tableTennis/Videos/set"
+        (videos / "serve.avi").rename(videos / "serve_(1).avi")
     if fault == "unsplit beside a part":
         videos = root / "tableTennis/Videos/set"
         shutil.copy(videos / "serve.avi", videos / "serve_(1).avi")
@@ -612,6 +628,8 @@ FAULTS = [
     ("tta", "unconfigured video", _break_tta, "unconfigured"),
     ("tta", "unconfigured release json", _break_tta, r"unconfigured \['val.json'\]"),
     ("tta", "unread annotated video", _break_tta, r"unread entries read anyway \['videos/train_a.MP4'\]"),
+    ("tta", "inexact integer", _break_tta, r"9007199254740993 has no exact float"),
+    ("tthq", "centre without a ball", _break_tthq, r"frame 4: flag 0 marks no ball, but the centre is \(21.0, 15.0\)"),
     ("tthq", "unknown event", _break_tthq, "unknown event"),
     ("tthq", "wrong rate", _break_tthq, "fps"),
     ("tthq", "repeated event", _break_tthq, "'Hit' twice"),
@@ -626,7 +644,8 @@ FAULTS = [
     ("ball_yolo", "folder and alias", _break_ball_yolo, "both name serve"),
     ("ball_yolo", "unread label file", _break_ball_yolo, r"read anyway \['tennis/Labels/rally/rally_7.txt'\]"),
     ("ball_yolo", "linked label", _break_ball_yolo, r"symbolic links in the release \['tennis/Labels/rally/rally_7.txt'\]"),
-    ("ball_yolo", "part zero", _break_ball_yolo, r"serve: parts must be \(1\)..\(n\) without gaps, got \[0\]"),
+    ("ball_yolo", "part zero", _break_ball_yolo, r"serve: parts must be \(1\)..\(n\) without gaps, n >= 2, got \[0\]"),
+    ("ball_yolo", "lone part one", _break_ball_yolo, r"serve: parts must be \(1\)..\(n\) without gaps, n >= 2, got \[1\]"),
     ("ball_yolo", "unsplit beside a part", _break_ball_yolo, r"serve: an unsplit video and parts"),
     (
         "ball_yolo",
@@ -913,6 +932,15 @@ def test_the_reader_refuses_sealed_documents_that_break_the_release_rules(tmp_pa
     root = _resealed(latte, undetected.annotation, tmp_path / "boolean", detected)
     with pytest.raises(ValueError, match="expected an integer, got True"):
         BallDataset(root, "latte_mv").read_clip(undetected.clip_id)
+    # R8-B3: a box width written as the integer 1 is no stored fraction (the writer stores 1.0).
+
+    def whole(rows: Any) -> None:
+        box = next(row for row in rows if row["boxes"])["boxes"][0]
+        box["w"] = 1
+
+    root = _resealed(ball, clip.annotation, tmp_path / "integer", whole)
+    with pytest.raises(ValueError, match="expected a JSON fraction such as 764.0, got 1"):
+        BallDataset(root, "ball_yolo").read_clip(clip.clip_id)
 
 
 def _rows(dataset: BallDataset) -> tuple[list[ExternalClip], dict[str, tuple[ExternalFrame, ...]]]:

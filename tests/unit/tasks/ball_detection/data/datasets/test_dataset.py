@@ -25,6 +25,7 @@ from src.tasks.ball_detection.data.datasets.contracts import (
     Split,
     TrackNetClip,
     TrackNetFrame,
+    TtaFrame,
     TthqFrame,
     WebClip,
     WebFrame,
@@ -971,3 +972,20 @@ def test_integer_choices_take_json_integers_only() -> None:
     with pytest.raises(ValueError, match="expected an integer, got 0.0"):
         YoloBox.model_validate_json(json.dumps({**box, "class_id": 0.0}))
     assert YoloBox.model_validate_json(json.dumps({**box, "class_id": 0})).class_id == 0
+
+
+def test_stored_fractions_take_json_fractions_only() -> None:
+    """The writer stores external coordinates and boxes as fractions (``764.0``): a plain
+    ``float`` field would take ``764``, or an integer it cannot hold, without a sign."""
+    row = {"frame_index": 0, "pts": 0, "is_target": False}
+    tta = {**row, "visibility": "V0"}
+    tthq = {**row, "ball_flag": 2, "source_events": [], "event": "none"}
+    for model, document in ((TtaFrame, tta), (TthqFrame, tthq)):
+        assert model.model_validate_json(json.dumps({**document, "raw_x": 764.0, "raw_y": 585.0})).raw_x == 764.0
+        for written in (764, 2**53 + 1):
+            with pytest.raises(ValueError, match=f"expected a JSON fraction such as 764.0, got {written}"):
+                model.model_validate_json(json.dumps({**document, "raw_x": written, "raw_y": 585.0}))
+    box = {"class_id": 0, "cx": 0.5, "cy": 0.5, "h": 0.1}
+    assert YoloBox.model_validate_json(json.dumps({**box, "w": 1.0})).w == 1.0
+    with pytest.raises(ValueError, match="expected a JSON fraction such as 764.0, got 1"):
+        YoloBox.model_validate_json(json.dumps({**box, "w": 1}))

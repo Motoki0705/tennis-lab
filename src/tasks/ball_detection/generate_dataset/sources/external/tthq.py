@@ -16,7 +16,8 @@ like ``123.0``. A frame names an event once. Each CSV is read once and hashed
 from the bytes that were parsed.
 
 Each frame keeps the ball flag and centre of its keypoint row and the event
-names of its frame. ``event`` is ``hit``/``bounce`` for ``Hit``/``Bounce``; in
+names of its frame. A row with flag ``0`` (no ball) records the centre
+``(0.0, 0.0)``; any other centre contradicts the flag and stops the build. ``event`` is ``hit``/``bounce`` for ``Hit``/``Bounce``; in
 a video with any typed event, the other frames with a ball are ``none``;
 everything else is ``unlabeled``. Blur endpoints and the 13 table keypoints
 stay in the original CSV.
@@ -135,6 +136,8 @@ def _video(
         located = flag != 0
         where = f"{keypoint_path} frame {frame}"
         x, y = (decimal_fraction(row[f"ball center_{axis}"], where) for axis in "xy")
+        if not located and (x, y) != (0.0, 0.0):
+            raise ValueError(f"{where}: flag 0 marks no ball, but the centre is ({x}, {y})")
         flags[frame] = {
             "ball_flag": flag,
             "raw_x": x if located else None,
