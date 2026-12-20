@@ -12,7 +12,7 @@
  *   S4 ショット表で最もミス率の低い欄 ≤ 15%
  * 課題
  *   I1 ショット表で最もミス率の高い欄 ≥ 30%
- *   I2 「ミスが多い配置」のミス率が全体より 10 ポイント以上高い（配置と打球）
+ *   I2 「ミスが多い配置」がある（全体より 10 ポイント以上高い、配置と打球）
  *   I3 重要ポイントで自分のミスで終わった割合が通常より 10 ポイント以上高い
  *   I4 失点のうち自分のミス ≥ 35%
  *   I5 1stサーブの確率 < 60%
@@ -30,7 +30,7 @@ import { OWN_ERROR_LABEL, type OwnErrorKind } from "./point-finish";
 import type { Pressure } from "./pressure";
 import type { ImplementedSectionId } from "./sections";
 import type { ShotGrid } from "./shot-grid";
-import { shareText, SMALL_SAMPLE, type Share } from "./small-sample";
+import { pointsAbove, shareText, SMALL_SAMPLE, type Share } from "./small-sample";
 
 export type InsightTone = "strength" | "issue" | "practice";
 
@@ -67,8 +67,6 @@ const large = (share: Share | null | undefined): share is Share => share != null
 const atLeast = ({ n, m }: Share, percent: number) => 100 * m >= percent * n;
 const below = (share: Share, percent: number) => !atLeast(share, percent);
 const atMost = ({ n, m }: Share, percent: number) => 100 * m <= percent * n;
-/** `a` is at least `points` percentage points above `b`. */
-const above = (a: Share, b: Share, points: number) => 100 * (a.m * b.n - b.m * a.n) >= points * a.n * b.n;
 const rate = ({ n, m }: Share) => m / n;
 
 /** "81%（16本中13本）". */
@@ -114,14 +112,13 @@ function issue({ keyNumbers: k, grid, formation, pressure }: InsightInput): Play
   if (worst && atLeast(worst, 30)) {
     return { tone: "issue", rule: "I1", title: `${cellName(worst.stroke, worst.zone)}のミスが多い`, figure: `ミス${figure(worst, "本")}`, section: "shots", items: cellItems(worst) };
   }
-  const marked = formation?.mostMisses ? formationItems(formation, formation.mostMisses) : null;
-  if (marked && above(marked.group.miss, formation!.overallMiss, 10)) {
-    const { group, items } = marked;
+  if (formation?.mostMisses) {
+    const { group, items } = formationItems(formation, formation.mostMisses);
     const labels = formationLabels(group.key);
     return { tone: "issue", rule: "I2", title: `相手が${labels.opponent}のときミスが多い`, figure: `ミス${figure(group.miss, "本")}`, section: "formation", items };
   }
   const { important, normal } = pressure.ownErrors;
-  if (large(important) && large(normal) && above(important, normal, 10)) {
+  if (large(important) && large(normal) && pointsAbove(important, normal, 10)) {
     return { tone: "issue", rule: "I3", title: "重要ポイントで自分のミスが増える", figure: figure(important, "点"), section: "pressure", items: important.pointIds.map((pointId) => ({ pointId, shotId: null })) };
   }
   const own = k.own_error_share;

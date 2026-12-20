@@ -45,3 +45,8 @@ export function shareText(share: Share, unit: CountUnit): ShareText | null {
 export function countText(n: number, unit: CountUnit): string {
   return `${n}${unit}`;
 }
+
+/** `a` is at least `points` percentage points above `b`, compared in integers so a boundary is exact. */
+export function pointsAbove(a: Share, b: Share, points: number): boolean {
+  return 100 * (a.m * b.n - b.m * a.n) >= points * a.n * b.n;
+}

@@ -57,3 +57,16 @@ export function shotGrid(table: ShotMetricTable, rows: readonly ShotAnalysisRow[
   const cells = gridRows.flatMap(({ cells }) => cells);
   return { rows: gridRows, estimated: cells.some((cell) => cell.n > 0 && cell.estimated), total: cells.reduce((sum, cell) => sum + cell.n, 0) };
 }
+
+/**
+ * The grid without the strokes and zones where the player has no counted
+ * shot, in the same order. Only a grid with a counted shot is trimmed.
+ */
+export function trimGrid(grid: ShotGrid): ShotGrid {
+  if (grid.total === 0) throw new Error("An empty grid has nothing to show.");
+  const strokes = new Set(grid.rows.flatMap(({ cells }) => cells.filter(({ n }) => n > 0).map(({ stroke }) => stroke)));
+  const rows = grid.rows
+    .filter(({ cells }) => cells.some(({ n }) => n > 0))
+    .map(({ zone, cells }) => ({ zone, cells: cells.filter(({ stroke }) => strokes.has(stroke)) }));
+  return { ...grid, rows };
+}
