@@ -1,6 +1,6 @@
 # person_tracking
 
-#964のcamera内追跡。検出rowごとの特徴を保存し、同じ検出・pose・外観を複数の追跡方式で使う。
+#964のcamera内追跡。検出rowごとの特徴を保存し、採用済みの方式で追跡する。
 標準pipelineの人物sourceとコート選別は[pipeline README](../../tennis_scene/pipeline/README.md)を参照。
 [保存tracking・ID区間のデータレビューUI](review/README.md)は、元画像/crop・欠測・保存GSIを読取専用で点検する。
 [選手poseのGPTレビュー](../player_detection/annotation/pose/README.md)も、
@@ -15,20 +15,12 @@ AFLinkは論文再実装と公開重みを当面使うが、**重みの独立し
 | `features.py` | 通常profileは検出へViTPoseを適用してpose promptと外観を抽出する。生成専用profileは外観だけを抽出する。crop幾何は後段pose推論と共有。crop準備・batch推論・元rowへのscatterを分離し、sceneの別passでも同じ処理を使う |
 | `archive.py` | 連続frame・一意rowを検証してv3特徴NPZを保存/読込。元検出artifact・重みhashなどの出自は呼び出し側が渡す |
 | `migration.py` / `scripts.migrate_features` | v2特徴NPZを明示的に検証し、全観測のscore由来を`LEGACY`と記録した別のv3へ移行する |
-| `deep_ocsort_pose.py` | 公式Deep OC-SORTのobservation-centric Kalman再更新・方向速度・adaptive appearanceに共通poseコストを加えたadapter。出自・差分は`deep_ocsort_vendor/NOTICE.md` |
 | `strongsort.py` / `strongsort_offline.py` | 論文からのStrongSORT・AFLink・GSI推論再実装。明示的なpose重み（既定0）で共通pose距離を両照合段へ加算できる。GSI補間は別maskで保持。[出自と重みの制約](strongsort_NOTICE.md) |
-| `part_archive.py` | 検証済みKPR native archiveのreader。Deep OC-SORT / StrongSORTへ共通可視partのEuclidean距離を渡す |
-| `feature_tracks.py` / `evaluation.py` | 元検出rowを維持するscatter・共通外観samplingと、部分参照ラベル上のcamera内IDF1/switch/fragment |
-| `methods.py` / `sequence.py` | 比較用tracker factoryと、採用profileのproduction/文脈と生成専用profileに共通の`track_sequence`。元row・pose・CLIP、AFLink source ID、GSI syntheticを保存 |
+| `feature_tracks.py` | 保存済みの検出別CLIPへ共通のcrop samplingを適用し、track外観を作る（推論しない） |
+| `sequence.py` | 採用profileのproduction/文脈と生成専用profileに共通の`track_sequence`。元row・pose・CLIP、AFLink source ID、GSI syntheticを保存 |
 | `duplicate_boxes.py` | 検出直後の任意greedy統合（IoU>=.8）。score降順・同点元row順でkeep/dropを記録。既定off |
-| `court_candidates.py` | CPU開発診断用。全人物を追跡した後、既存プレー領域内の実観測滞在時間で候補を選び、最後に上限6を適用。scoreは使わない |
-| `court_linking.py` | 標準pipelineと開発比較で共有する固定選別。足元連続性とCLIPで断片を連結して滞在を集約する。領域はmembership判定にだけ使い、選択済み断片の全実観測を保持する。定義・限界はmodule docstring |
-| `selection_diagnosis.py` | 選択されたtrackの人物unit構成と足元座標から、人物混在と領域の誤採用を分離する事後診断。ラベルを選別へ渡さない |
+| `court_linking.py` | 標準pipelineの固定選別。足元連続性とCLIPで断片を連結して滞在を集約する。領域はmembership判定にだけ使い、選択済み断片の全実観測を保持する。定義・限界はmodule docstring |
 | `linked_timeline.py` | 選別で保持した全実観測から既存v3対応用の連結group軸を作る。handoff重複の1box化と元rowを明示 |
-| `appearance_cache.py` | 全raw trackで遮蔽検査し、coreに入るtrackのCLIP cropをCPU計算。完全一致する入力/hashだけ再利用 |
-| `selection_burden.py` | 同じcamera×近遠層でraw/選別trackの観測数・累計ID数・frame負荷を集計 |
-| `selection_metrics.py` | #933の人物/frame単位とidentity単位による選別評価。非検出と、追跡後の非選手除外を分ける |
-| `court_consistency.py` | camera間対応後、同じ予測identityの足元がz=0上でどれだけ一致するかを確認。新しい閾値やidentity補完は加えない |
 
 `DetectionFeatures.rows`はclip・cameraの元検出row。並べ替えや欠落でrowの意味を変えない。
 track出力は実観測だけを持ち、Kalman予測boxを実検出とは扱わない。raw ID数は無制限で、IDを再利用しない。
@@ -44,16 +36,14 @@ track出力は実観測だけを持ち、Kalman予測boxを実検出とは扱わ
 StrongSORTはscoreなし観測もbox・外観・設定済みposeで対応付ける。Kalman更新の測定ノイズは、
 scoreありなら従来どおり基準ノイズの `1 - score` 倍、scoreなしなら明示設定
 `unscored_measurement_noise_scale` 倍（既定1）とする。この係数は信頼度ではなく、
-`TrackingConfig.identity()` に記録される。Deep OC-SORTはscoreなし入力を
-状態更新前に拒否する。score順の重複box選別にもscoreなし観測を渡さない。
+`TrackingConfig.identity()` に記録される。score順の重複box選別にはscoreなし観測を渡さない。
 
 `TrackingConfig`は採用済み`strongsort_pp_pose`＋CLIPだけを受け付ける。
 データセット生成用の`DatasetTrackingConfig`は`strongsort_pp_appearance`＋CLIPを固定し、
 pose重み0でpose距離・更新を計算しない。`FeatureExtractor(None, UnpromptedEncoder(...))`は
 poseモデルやpromptを使わず、`DetectionFeatures.poses`と`TrackEvidence.poses`を`None`に保つ。
 pose必須の消費側は`require_poses()`で明示検証する。通常profileへposeなし入力を渡すと失敗する。
-他のtrackerは`methods.build_tracker`と`tests/benchmarks/person_tracking_*.py`の比較入口で使用する。
-標準pipelineに比較方式を指定すると停止する。
+標準pipelineに他の方式を指定すると停止する。
 名前の誤り・欠損重み・不正な特徴や状態は停止する。profileの値は`TrackingConfig.identity()`と
 [run 10定義](../../../knowledge/runs/run-i964-tracker-hybrids-r10-20260930/protocol-addendum.md)で確認できる。
 既定のpose重みは.15、低信頼poseの扱い・AFLink/GSIも固定定義どおり。Kalman潜在状態は実boxとは区別する。
@@ -91,8 +81,3 @@ sourceとdestinationは絶対パスとし、destinationは未作成の別ファ�
 
 `Pose2DFrameSequenceRequest`と共通crop処理は#935の`762348042fbd36fc77476c74aa8d45b9e7c3388a`から取り込んだ。raw動画とJPEG文脈の双方から同じ
 特徴処理を呼べる。#935 branch/worktreeは変更しておらず、積み直し時に同じ修正を重複させない。
-
-単独の実データ実行は`tests/benchmarks/person_tracking_features.py`。GPUでの特徴生成は共有training queueを使う。
-`features` phaseが元検出artifactのhash、ViTPose/CLIP重みのSHA-256、feature config、source動画、出力hashを保存し、
-`track` phaseは同じNPZをCPUで使い、`--method deep_ocsort_pose`で比較する。
-`--max-frames`を指定したrunはsmokeであり全clipの評価ではない。

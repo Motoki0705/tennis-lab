@@ -1,7 +1,5 @@
 # 研究・ローカル運用の共通部品
 
-[旧世代の固定中](../../README.md#旧世代の担当と新規の研究処理を並行する場合)は、以下の `tl` を新しいチェックアウトのルートで `tl --dev "$PWD"` に読み替える。
-
 ## 研究用の読み取り専用実行
 
 [research_run.sh](research_run.sh) は `tl research-run` を起動元と同じ世代・開発ツリーで実行する。研究の入力と出力形式に合わせて1回だけ実行し、モデルと推論強度は [agents.conf](agents.conf) で固定する。
@@ -41,7 +39,7 @@ tl local-jobs start --name focused-tests --cwd "$PWD" -- .agents/ops/pytest_lock
 tl local-jobs status <job_id>
 ```
 
-標準の保存場所は `$XDG_STATE_HOME/tennis-lab-agents/parent-sessions/local-jobs`（既定の基点は `~/.local/state`）。環境変数の記録やログを保護するため、新規ジョブの保存場所はGit作業ツリー外に置く。独自の保存場所を使う場合は `TL_LOCAL_JOBS_DIR` に以前と同じ絶対パスを指定する。終了後は `state` と `exit_code`、`log_path` を照合する。
+標準の保存場所は `$XDG_STATE_HOME/tennis-lab-agents/parent-sessions/local-jobs`（既定の基点は `~/.local/state`）。名前は旧担当運用の名残だが、既存のジョブを保つため移さない。環境変数の記録やログを保護するため、新規ジョブの保存場所はGit作業ツリー外に置く。独自の保存場所を使う場合は `TL_LOCAL_JOBS_DIR` に以前と同じ絶対パスを指定する。終了後は `state` と `exit_code`、`log_path` を照合する。
 
 `local-jobs` の公開操作は `start` と `status` のみ。停止の許可を受けた担当は、`status` が返す作業場所と unit が当該ジョブのものか確認し、`systemctl --user show "$unit" -p ExecStart -p ActiveState -p MainPID` で実体を照合する。実行中で対象が一致した場合だけ `systemctl --user stop "$unit"` を使い、unit とジョブの両方で終了・回収を確認する。
 

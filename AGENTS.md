@@ -25,7 +25,6 @@
 | `src/tasks/court_side` / `player_association` | カメラ間のコート向きの解決・同一人物の対応付け |
 | `src/submodules` | 人物検出・2D pose・画像特徴・GVHMRの推論モデル |
 | `src/tasks/blcs` / `plcs` | 複数カメラの2D観測とコートkeypointから、ボール軌道／プレーヤー位置・向きなどを推定する学習モデル |
-| `src/tasks/slcs` | 単眼の2D観測と画像特徴から、プレーヤーとボールの3D時系列を同時推定する学習モデル |
 | `src/tasks/ball_refiner_3d` | 三角測量したボール軌道の補正・欠損補完とイベント推定 |
 | `src/tasks/event_vlm` | 詳細イベント分類用の短窓、候補・教師・予測の入出力契約 |
 | `src/synthetic_data_generation` | 実映像のシーン復元・描画を利用した合成学習データ生成 |
@@ -50,7 +49,7 @@
 - **不明点は積極的に質問する**: 方針を人間に明確にしてもらう必要があれば質問する。あいまいなまま動くだけのコードは技術負債になる。時間をかけて品質を追求する。
 - **モジュラーに作る**: 再利用が見込めるものは `src/utils` へ切り出す。タスクドメインに閉じたモジュールは、該当タスクのディレクトリ配下に新しいフォルダを作って置いてよい。
 - **ドキュメントを二重管理しない**: 同じ事柄を2か所に書かない。置き場所は [.agents/README.md](.agents/README.md#ファイル地図情報の住み分け) で決める。
-- **Issueの担当**は、研究も含め全プロジェクト共通の `lead-session` を使う。`lead guide` と `lead list` を確認し、新規担当は専用worktreeで `lead start N --summary "短い担当名"`。説明・要約・起票だけなら登録しない。既に委任されたワーカーは登録・再委任しない。移行前の担当は[切替手順](.agents/README.md#担当の切替)に従う。
+- **Issueの担当**は、研究も含め全プロジェクト共通の `lead-session` を使う。`lead guide` と `lead list` を確認し、新規担当は専用worktreeで `lead start N --summary "短い担当名"`。説明・要約・起票だけなら登録しない。既に委任されたワーカーは登録・再委任しない。
 - **委任・連絡・正式レビュー**には共通の `lead work`、`lead post`、`lead review` を使う。研究の[外部知識調査](.agents/skills/research-session/references/external-knowledge.md)は、入力を隔離した読み取り専用の実験として扱う。
 - **READMEから探索する**: 大きなディレクトリには実装を簡潔にまとめたREADMEがある。まずそれを読む。
 - **リファクタリングを優先する**: 単純な追加を続けるとコードが肥大化する。有効なリファクタリング案があれば、機能実装より先に自律的に行ってよい。

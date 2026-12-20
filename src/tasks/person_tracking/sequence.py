@@ -33,8 +33,7 @@ class TrackingConfig:
 
     def __post_init__(self) -> None:
         if self.method != ADOPTED_METHOD:
-            raise ValueError(f'Production tracking requires {ADOPTED_METHOD!r}; '
-                             'other methods use tests/benchmarks/person_tracking_features.py')
+            raise ValueError(f'Production tracking requires {ADOPTED_METHOD!r}')
         if self.encoder != CLIP_ENCODER:
             raise ValueError('Production tracking profile requires explicit CLIP-ReID; other encoders use comparison adapters')
 

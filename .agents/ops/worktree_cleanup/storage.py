@@ -14,7 +14,9 @@ from pathlib import Path
 from typing import Any
 
 HOUR_NS = 3600 * 10**9
-LIFETIME_NS = 336 * HOUR_NS
+# The retention period. Deadlines are derived from it on every run.
+LIFETIME_HOURS = 168
+LIFETIME_NS = LIFETIME_HOURS * HOUR_NS
 
 
 class CleanupError(RuntimeError):

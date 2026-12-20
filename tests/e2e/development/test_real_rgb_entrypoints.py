@@ -1,22 +1,11 @@
-"""Keep real-RGB operational entrypoints in their owning src packages."""
+"""Retired real-RGB root scripts stay removed and src never imports root scripts."""
 
 from __future__ import annotations
 
 import ast
-import os
-import subprocess
-import sys
 from pathlib import Path
 
-import pytest
-
-from src.utils.configuration.inventory import EXPECTED_RUNTIME_BOUNDARIES
-
 REPO_ROOT = Path(__file__).resolve().parents[3]
-ENTRYPOINTS = (
-    "src.tasks.slcs.scripts.generate_dataset",
-    "src.tasks.slcs.scripts.evaluate_run",
-)
 REMOVED_ENTRYPOINTS = (
     "src/tasks/blcs/scripts/evaluate_real.py",
     "scripts/analysis/benchmark_vitpose_precision.py",
@@ -39,40 +28,6 @@ REMOVED_ENTRYPOINTS = (
     "scripts/visualization/README.md",
     "scripts/visualization/slcs_pr_clip.py",
 )
-
-
-@pytest.mark.parametrize("module", ENTRYPOINTS)
-def test_real_rgb_help_is_cpu_only_and_executable(module: str) -> None:
-    result = subprocess.run(
-        [sys.executable, "-m", module, "--help"],
-        cwd=REPO_ROOT,
-        env={
-            **os.environ,
-            "CUDA_VISIBLE_DEVICES": "",
-            "OMP_NUM_THREADS": "1",
-            "MKL_NUM_THREADS": "1",
-        },
-        check=False,
-        capture_output=True,
-        text=True,
-        timeout=60,
-    )
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert result.stdout.strip(), module
-
-
-def test_every_real_rgb_entrypoint_has_a_validated_runtime_boundary() -> None:
-    boundaries = {
-        boundary.module: boundary
-        for boundary in EXPECTED_RUNTIME_BOUNDARIES
-        if boundary.callable_name == "main"
-    }
-    for module in ENTRYPOINTS:
-        assert module in boundaries, module
-        boundary = boundaries[module]
-        assert boundary.executable_module, module
-        assert boundary.validator_key and boundary.validator_callable, module
-        assert boundary.configuration_authority and boundary.path_authority, module
 
 
 def test_removed_real_rgb_entrypoints_have_no_root_shims() -> None:

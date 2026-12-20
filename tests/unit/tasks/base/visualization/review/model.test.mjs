@@ -70,17 +70,6 @@ test("legacy BLCS balls retain position tracks without masks or headings", () =>
   assert.equal(ball.presence, null);
 });
 
-test("mixed root players and ball decode across unaligned presence bytes", () => {
-  const entities = [descriptor("player", 2, 1, true, true), descriptor("ball", 1, 1, false, true)];
-  const document = scene({ entities });
-  const model = buildModel(document, decodeBuffers(encode(entities), document));
-  assert.deepEqual(model.entities.map((entity) => entity.kind), ["player", "player", "ball"]);
-  assert.equal(new Set(model.entities.map((entity) => entity.id)).size, 3);
-  assert.deepEqual([...model.entities[1].roots], [9, 10, 11, 12, 13, 14, 15, 16, 17]);
-  assert.deepEqual([...model.entities[2].roots], [1000, 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008]);
-  assert.deepEqual([...model.entities[2].presence], [1, 0, 1]);
-});
-
 test("wrong timeline, truncated data and surplus bytes fail explicitly", () => {
   const entity = descriptor("ball", 1, 1, false, true);
   const document = scene({ entity });

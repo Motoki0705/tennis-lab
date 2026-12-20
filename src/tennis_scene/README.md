@@ -341,8 +341,6 @@ heading・meshは有効なrootを、3Dの人物は実2D観測を、球の3Dは�
 有効な3Dを持つsceneは `metadata.court_reference` を必須とします。検証の正本は
 `schema.validate_scene_result_arrays` です。v2では `gvhmr_aligned_*` を使いません。
 rendererはmaskに従い、mesh不足frameでは有効COCO17を描画し、軌跡・速度・bounceは欠測を跨ぎません。
-SLCSの教師maskは `player_valid AND player_heading_valid` と `ball_3d_valid` を必ずANDし、
-2D可視性で無効な3Dのweightを復活させません。
 
 ## SceneResult v3
 

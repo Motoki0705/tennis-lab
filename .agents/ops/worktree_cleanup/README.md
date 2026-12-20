@@ -1,7 +1,9 @@
-# 作成から336時間のworktree期限削除
+# worktreeの期限削除
 
 メインcheckoutの `.claude/worktrees/` 配下にある、このrepoに登録されたworktreeを、
-作成から336時間（14日）以上経過した最初の日次実行で強制削除する。
+作成から保持期間（168時間＝7日）以上経過した最初の日次実行で強制削除する。
+保持期間は [storage.py](storage.py) の `LIFETIME_HOURS` で設定する。期限は記録済みの作成時刻に
+保持期間を加えて実行ごとに求めるため、変更は既存の登録にも適用される。
 dirty・未追跡/ignored・未push/未merge・利用中・queue参照・Git操作中・通常のworktree lockは免除理由にしない。
 [担当の切替](../../README.md#担当の切替)で指定した保護ロックと、共通名簿の担当worktreeは対象外。名簿の読み取りに失敗した場合は削除を止める。
 期限内の編集・commit・利用再開で期限を延長しない。個別承認は不要。
@@ -18,8 +20,6 @@ spin ops status worktree-cleanup
 spin ops logs worktree-cleanup --lines 100
 ```
 
-旧世代の固定中は、旧版の掃除が共通名簿を見落とすため、`~/.config/agent-workflows/legacy-generation` が存在する間は日次サービスを起動しない。既に旧版が導入されたホストでは同じ条件を user unit のドロップインにも設定し、`systemctl --user daemon-reload` 後に `systemctl --user cat tennis-lab-worktree-cleanup.service` で確認する。固定中に手動の期限削除を行わない。旧版を指定する個別の ExecStart 上書きがあれば、保護に対応した版へ移すまで条件を解除しない。
-
 timerは毎日 **04:30 Asia/Tokyo**。`Persistent=true` により停止中に逃した発火を補う。
 ON/OFF/status等の契約は [ops_control](../ops_control/README.md)。`agents` 集合には含めない。
 service停止は子プロセスを含む。中断された削除は次回cleanupで再開する。
@@ -34,7 +34,7 @@ serviceと手動のspin入口は `tl worktree-cleanup` で起動する（[運用
 [inventory.py](inventory.py) が `.git/worktrees/<id>` の開いたディレクトリにLinux `statx` を実行し、
 birth timeを取得する。既存worktreeも同じ方法で移行する。取得不能のときだけ削除ツールの初観測時刻を
 `source=first_observed` として保存する。mtime/ctime・最古commit・reflogは作成日時に使わない。
-最初に記録した根拠と期限を維持し、後日のbirth timeの取得可否で期限をリセットしない。
+最初に記録した作成時刻と根拠を維持し、後日のbirth timeの取得可否で作成時刻をリセットしない。
 
 状態は `${XDG_STATE_HOME:-~/.local/state}/tennis-lab-agents/worktree-cleanup/<repo-key>/`。
 repo-keyはGit common directoryから算出し、別cloneの状態を分離する。
@@ -81,7 +81,7 @@ scanで登録消失を観測した記録は再利用せず、同じ管理名・i
 削除途中の実体の復旧記録は残し、消失した登録への操作権限だけを失効させる。
 scan/dry-runは初観測記録・レポートと対象のGit管理UUIDを永続化する。作業内容・Git参照・稼働jobは変更しない。
 対象外のworktreeにはUUIDを作らない。UUID導入前でbirth timeも不明な旧記録は再作成と区別できないため、UUID付き個体の初観測から
-14日とし、旧inodeだけを根拠に早期削除しない。UUID導入後は欠落scanの有無に依存しない。
+保持期間を数え、旧inodeだけを根拠に早期削除しない。UUID導入後は欠落scanの有無に依存しない。
 
 `report-latest.json` と標準出力のJSONは、`created_at` / `source` / `deadline` / `decided_at`、
 `target`（安全な対象範囲）/ `expired` / `selected`、`discarded_changes` を持つ。
@@ -89,20 +89,20 @@ scan/dry-runは初観測記録・レポートと対象のGit管理UUIDを永続�
 変更確認の失敗で期限を免除しない。`results` と追記型 `results.jsonl` はpath・HEAD・判定UTC・
 削除成否・エラーを残す。作業ファイルのバックアップは作らない。
 
-`cleanup --dry-run` の `stop_preflight` はrunner記録・registry・現在のprocessと観測済みPIDを
-読み取り、対象run・記録なし委任・`reference_gate`（参照と読取不能の診断）を表示する。
+`cleanup --dry-run` の `stop_preflight` はrunner記録・training queue・現在のprocessと観測済みPIDを
+読み取り、対象run・`reference_gate`（参照と読取不能の診断）を表示する。
 既に隔離されていれば隔離パスを、隔離前なら元パスを調べ、`stage=after_quarantine` / `before_quarantine`
 で区別する。関係するrunner記録の破損・来歴不明や、関連PIDの参照確認不能は非0で返す。
-関連未観測の `uninspectable` だけでは非0にしない。runnerのstatus/stop・signal・停止記録の修復・
-registry更新は行わない。実際の停止・隔離後の参照消失・削除成功はdry-runでは確定できない。
+関連未観測の `uninspectable` だけでは非0にしない。runnerのstatus/stop・signal・停止記録の修復は
+行わない。実際の停止・隔離後の参照消失・削除成功はdry-runでは確定できない。
 
 ## 停止と再実行
 
-[registry.py](registry.py) は共通名簿 `agent-workflows/leads.sqlite3` の `leads.cwd` を読み取り専用で照合する。共通名簿の保存先が異なる場合にも、Git の管理ディレクトリに `agent-workflows.active` があれば保護する。スキャン後に担当が決まる場合に備え、停止・隔離前にも照合する。旧名簿 `parent-sessions/registry.json` はv1の本体とv2の索引・本体に対応する。対象に旧担当・引継ぎ待ちの有効な作業場所、別に確保されたワーカーのworktreeや未終了ジョブがあれば停止しない。書き込み・解除・未完了トランザクションの修復は行わない。
+[registry.py](registry.py) は共通名簿 `agent-workflows/leads.sqlite3` の `leads.cwd` を読み取り専用で照合する。共通名簿の保存先が異なる場合にも、Git の管理ディレクトリに `agent-workflows.active` があれば保護する。スキャン後に担当が決まる場合に備え、停止・隔離前にも照合する。名簿への書き込み・解除は行わない。
 
-[run_records.py](run_records.py) は旧担当の解除後も、旧委任・レビュー・判定の保存先と旧名簿に登録された実行先を照合する。終了と回収を確認できない旧実行は、対象の作業場所の削除を止める。研究実行は `logs/*` と対象プロセスの `AGENT_RUNTIME_RUN_DIR` から探し、停止前に対象のcwdを、停止後に終了・回収とrunner/CLI/groupの消滅を確認する。
+[run_records.py](run_records.py) は研究実行を `logs/*` と対象プロセスの `AGENT_RUNTIME_RUN_DIR` から探し、停止前に対象のcwdを、停止後に終了・回収とrunner/CLI/groupの消滅を確認する。対象を指す記録が既知の研究プロファイルでなければ、runnerへ送らず削除を止める。
 state root全体の再帰走査や、workflow自身の `result.json` の読み込みは行わない。
-破損したrunner記録は、registryと独立した `invocation.json` のcwdから対象との関係を分類し、
+破損したrunner記録は、結果とは別に書かれる `invocation.json` のcwdから対象との関係を分類し、
 `stop_diagnostics` に場所・理由・根拠を表示する。対象外と確認できた記録はそのworktreeの削除を止めず、
 関係する記録と関係不明の記録は明示失敗にする。processが継承した環境変数だけでrunnerの所属を決めない。
 
@@ -114,7 +114,7 @@ UIDにかかわらず関連を観測したprocessについて、`/proc/<pid>/cwd
 確認不能なら非0で返す。Git登録解除・実体削除の直前にも確認する。既に隔離済みの再実行にも同じゲートを適用する。
 
 関連は、停止準備・隔離前後に対象への参照を観測したPIDとその観測済み親子連鎖、および
-担当名簿、runner、training queueの管理記録から求める。
+runnerとtraining queueの管理記録から求める。
 対象への参照を持たず外へchdirした子も、観測済みなら停止を試み、停止失敗を保持する。
 観測できず対象の参照もない孤児は削除ゲートに含めない。ホスト全体で孤児の不在を証明する処理は行わない。
 別UIDという理由だけで関連PIDを除外せず、停止権限がなければ失敗にする。世代を特定できない管理PIDは

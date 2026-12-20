@@ -191,33 +191,17 @@ def test_reused_pid_keeps_its_new_identity_when_it_references_the_worktree(
     assert result["references"][0]["identity"] != old
 
 
-@pytest.mark.parametrize(
-    "record", ["owner", "dispatcher", "runner", "queue_owner", "queue_pid"]
-)
+@pytest.mark.parametrize("record", ["runner", "queue_owner", "queue_pid"])
 def test_managed_records_make_opaque_pids_related(
     files: ProcFiles, monkeypatch: pytest.MonkeyPatch, record: str
 ) -> None:
     lifecycle = importlib.import_module("worktree_cleanup.lifecycle")
     stopper = lifecycle.Stopper(files.root.parent, root=files.root.parent / "state")
     ident = files.view[11]["identity"]
-    parent: dict[str, Any] = {"session": "codex:test", "generation": 1, "tasks": {}}
     runs = []
     names = set()
     queue = files.root.parent / "queue"
-    if record == "owner":
-        parent["owner_runtime"] = {
-            "session": "codex:test",
-            "generation": 1,
-            "cwd": str(files.root),
-            "process": ident,
-        }
-    elif record == "dispatcher":
-        parent["dispatch"] = {
-            "jobs": {
-                "job": {"phase": "running", "cwd": str(files.root), "worker": ident}
-            }
-        }
-    elif record == "runner":
+    if record == "runner":
         directory = files.root.parent / "runtime"
         directory.mkdir()
         (directory / "result.json").write_text(
@@ -231,24 +215,12 @@ def test_managed_records_make_opaque_pids_related(
             "pid=11\nstart_time=20\njob=job.job\n"
         )
         names.add("job.job")
-    monkeypatch.setattr(lifecycle, "legacy_records", lambda root: [("o/r#1", parent)])
     monkeypatch.setattr(stopper, "queue_jobs", lambda root: (queue, names))
-    if record == "dispatcher":
-        with pytest.raises(
-            importlib.import_module("worktree_cleanup.lifecycle").CleanupError,
-            match="unfinished job from a previous generation",
-        ):
-            stopper.managed_processes(files.root, files.view, runs=runs)
-        return
-    known, pids, inspections = stopper.managed_processes(
-        files.root, files.view, runs=runs
-    )
+    known, pids = stopper.managed_processes(files.root, files.view, runs=runs)
     if record == "queue_pid":
         assert known == [] and pids == {11}, (
             "a PID-only record must not authorize a signal"
         )
-    elif record == "owner":
-        assert inspections == [ident] and not known and not pids
     else:
         assert ident in known
     original = os.readlink
@@ -259,17 +231,8 @@ def test_managed_records_make_opaque_pids_related(
         return original(path, *args, **kwargs)
 
     monkeypatch.setattr(os, "readlink", link)
-    result = files.scan(related=known, managed_pids=pids, inspect_only=inspections)
+    result = files.scan(related=known, managed_pids=pids)
     assert result["errors"] and result["uninspectable"][0]["related"] is True
-    if record == "owner":
-        assert result["related"] == []
-        monkeypatch.setattr(os, "readlink", original)
-        moved = files.scan(inspect_only=inspections)
-        assert not moved["references"] and not moved["errors"] and not moved["related"]
-        (files.proc / "11/fd/3").symlink_to(files.root / "payload")
-        found = files.scan(inspect_only=inspections)
-        assert found["references"][0]["identity"] == ident
-        assert found["related"] == [ident]
 
 
 def test_sibling_prefix_is_not_a_worktree_reference(files: ProcFiles) -> None:
@@ -368,79 +331,50 @@ def test_reference_observed_before_parent_exit_keeps_the_snapshot_child_edge(
 
 
 @pytest.mark.parametrize(
-    "case",
+    "settings",
     [
-        "completed",
-        "failed",
-        "running",
-        "unconfirmed",
-        "runner",
-        "agent",
-        "group",
-        "unknown",
+        pytest.param(
+            {"profile": None, "agent": "codex", "role": "implementation"},
+            id="retired-worker",
+        ),
+        pytest.param(
+            {"profile": "review", "agent": "claude", "role": "review"},
+            id="retired-review",
+        ),
+        pytest.param({"profile": "unknown", "agent": "codex"}, id="unknown"),
+        pytest.param({"profile": "event_vlm", "agent": "claude"}, id="wrong-agent"),
     ],
 )
-@pytest.mark.parametrize(
-    "location",
-    [
-        "logs/example",
-        "parent-sessions/worker-runs/delegation/turn",
-        "parent-sessions/reviews/old/agent-runtime",
-    ],
-)
-def test_legacy_log_is_never_sent_to_research_runner(
-    files: ProcFiles, monkeypatch: pytest.MonkeyPatch, case: str, location: str
+@pytest.mark.parametrize("result", ["running", "completed"])
+def test_unknown_runner_record_is_never_sent_to_research_runner(
+    files: ProcFiles,
+    monkeypatch: pytest.MonkeyPatch,
+    settings: dict[str, Any],
+    result: str,
 ) -> None:
     records = importlib.import_module("worktree_cleanup.run_records")
-    processes = records.processes
-    files.add(12, 11, "30")
     source = files.root.parent / "state"
-    directory = source / location
+    directory = source / "logs/example"
     directory.mkdir(parents=True)
     path = directory / "result.json"
-    record: dict[str, Any] = {
-        "schema_version": 1,
-        "run_id": "12345678-1234-4123-8432-123456789abc",
-        "run_dir": str(directory),
-        "result": "running" if case == "running" else "completed",
-        "cleanup_complete": case not in ("running", "unconfirmed"),
-        "runner": files.view[11]["identity"],
-        "agent_spawned": True,
-        "process": files.view[12]["identity"],
-        "contract": {
-            "cwd": str(files.root),
-            "settings": {
-                "profile": "unknown" if case == "unknown" else None,
-                "agent": "codex",
-                "role": "implementation",
-            },
-        },
-    }
-    if directory.name == "agent-runtime" and case != "unknown":
-        del record["agent_spawned"]
-        record["contract"]["settings"].update(profile="review", role="review")
-    if case == "failed":
-        record.update(result="failed", agent_spawned=False, process=None)
-    path.write_text(json.dumps(record))
+    path.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "run_id": "12345678-1234-4123-8432-123456789abc",
+                "run_dir": str(directory),
+                "result": result,
+                "cleanup_complete": result == "completed",
+                "runner": files.view[11]["identity"],
+                "contract": {"cwd": str(files.root), "settings": settings},
+            }
+        )
+    )
     saved = path.read_bytes()
-    monkeypatch.setattr(processes, "run_directories", lambda root: set())
-    monkeypatch.setattr(
-        processes,
-        "process_identity",
-        lambda pid: (
-            files.view[pid]["identity"]
-            if (case, pid) in {("runner", 11), ("agent", 12)}
-            else None
-        ),
-    )
-    monkeypatch.setattr(
-        records,
-        "_live_group_members",
-        lambda pid: [13] if case == "group" else [],
-    )
+    monkeypatch.setattr(records.processes, "run_directories", lambda root: set())
     finder = records.RunRecords(source)
     selected, _, errors = finder.select(files.root)
-    assert selected == []
-    assert bool(errors) is (case not in ("completed", "failed"))
+    # Even a finished record of an unknown role blocks expiry of its checkout.
+    assert selected == [] and errors == [f"unknown runner profile: {directory}"]
     assert finder.select(files.root.with_name("other")) == ([], [], [])
     assert path.read_bytes() == saved

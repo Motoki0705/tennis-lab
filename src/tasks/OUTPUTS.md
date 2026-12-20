@@ -14,9 +14,8 @@ D:/E:の物理配置・ミラー・取得・保持は [ローカルストレー�
 | 可視化・preview | 入口ごとのOUTPUT/ARTIFACT（下表） | `<task>/visualize/<experiment>/<run-id>/` |
 | 分布・予測解析 | `paths.output_root` | `<task>/analyze/<experiment>/<run-id>/` |
 | 生成処理のログ | `paths.output_root` | `<task>/generate/<recipe>/<run-id>/hydra/` |
-| 特徴抽出のログ | `paths.output_root` | `<task>/precompute/<recipe>/<run-id>/hydra/` |
 | BLCS/PLCS合成データ | `paths.data_root` | `<task>/<dataset-version>/` |
-| 実クリップの教師データ・RGB特徴 | `paths.data_root` | `<dataset-version>/<manifestで指定したclip>/annotations/<producer>/` |
+| 実クリップの教師データ | `paths.data_root` | `<dataset-version>/<manifestで指定したclip>/annotations/<producer>/` |
 
 各タスクの既定 `output_root` と `artifact_root` はともに `outputs`。
 README掲載用に選別した成果物だけを `assets` へ公開する。
@@ -68,7 +67,7 @@ defaults:
   - _self_
 run:
   seed: 42
-  output_dir: ${tennis_output:slcs,train,meiji_rgb_v1,s42-001}
+  output_dir: ${tennis_output:plcs,train,monocular_v1,s42-001}
 training:
   trainer:
     max_epochs: 60
@@ -76,7 +75,7 @@ training:
 
 実験名はデータ・施策の比較単位、run-idはseed・試行の識別子とする。
 異なる設定・seedの実行には新しいrun-idを割り当てる。
-CLIで指定する場合も `run.output_dir=slcs/train/meiji_rgb_v1/s43-001` の同じ階層を守る。
+CLIで指定する場合も `run.output_dir=plcs/train/monocular_v1/s43-001` の同じ階層を守る。
 可視化は `visualization.save`、previewは `preview.output_dir`、評価は
 `evaluate.output_dir` / `evaluation.output_dir` / `run.output_dir` の各入口で同じ規約を使う。
 ファイル出力にはこの階層の下に `scene.gif` 等のファイル名を付ける。
@@ -107,8 +106,8 @@ run:
 
 
 データ内容・split・座標契約・教師checkpoint・生成seedを変える場合は新しい
-dataset-versionを作る。SLCSのscene起点生成では、既存sceneを検証し、入力・設定が一致する特徴・splitを再利用する。旧BLCS/PLCS generatorや
-各データ変換CLIに同じ再開保証があるわけではない。各入口のoverwrite/resume契約を確認する。
+dataset-versionを作る。BLCS/PLCS generatorや各データ変換CLIの再開保証は入口ごとに異なる。
+各入口のoverwrite/resume契約を確認する。
 配布元データや過去の結果を新規runの都合で改名・移動しない。
 旧成果物の利用は入力rootと旧相対パスを明示する。
 
@@ -125,7 +124,7 @@ Hydraログを有効にする入口はOUTPUT配下の対応する用途・実験
 
 | タスク・入口 | 成果物・生成データのrootと設定 |
 |---|---|
-| 全5タスク `train`、派生train | OUTPUT / `run.output_dir`。新規checkpointもこのrunの `logs/version_*/checkpoints` |
+| 全4タスク `train`、派生train | OUTPUT / `run.output_dir`。新規checkpointもこのrunの `logs/version_*/checkpoints` |
 | ball/court `preview_augmentation`、ball `preview_heatmaps` | ARTIFACT / `preview.output_dir` |
 | BLCS/PLCS `preview_augmentation` | OUTPUT / `preview.output_dir` |
 | ball `eval` | OUTPUT / `run.output_dir` |
@@ -133,8 +132,6 @@ Hydraログを有効にする入口はOUTPUT配下の対応する用途・実験
 | ball `evaluate_manifest` | OUTPUT / manifest内 `output_dir`。CLIログは `evaluate/manifest/<run-id>/hydra`、比較成果物はmanifestが独立に生成するrun-id。再開には同じmanifest出力を明示 |
 | BLCS/PLCS `visualize`（`visualization.mode=predict`を含む） | OUTPUT / `visualization.save`。GIFとHydraログは同じmode・run-id |
 | PLCS `analysis/*` | OUTPUT / `run.output_dir`（angle_velocity、dataset_distribution、loss_dominance、rotation_error_samples） |
-| SLCS `evaluate`、`predict_clip`、`analyze_predictions` | OUTPUT / `evaluate.output_dir`、`predict.output_dir`、`analysis.output_dir` |
-| `src.tasks.slcs.scripts.evaluate_run` | 明示的な絶対 `--output-root` / `--output slcs/evaluate/<experiment>/<run-id>`。選定receipt・条件別config/予測/metricsを保存。入力 `--training-run` も同じrootからの相対train階層 |
 | BLCS/PLCS `generate_dataset` | DATA / `run.output_dir`。dataset-versionは固定、生成ログだけ独立run |
 | ball_refiner_3d `generate_dataset` | DATA / `generation.dataset`。多視点で共有する3D真値・投影・split・manifest。既存datasetは拒否 |
 | ball_refiner_3d `train` | 入力はDATA / `data.dataset`、出力はOUTPUT / `run.output_dir`。共有datasetから3D回帰・Flowの学習runを作り、軌道とイベント確率を保存する |
@@ -143,18 +140,13 @@ Hydraログを有効にする入口はOUTPUT配下の対応する用途・実験
 | BLCS `evaluate_real` | OUTPUT / `run.output_dir`（evaluate run）。入力重みはCHECKPOINT / `evaluation.checkpoint`。固定test splitの結果・入力hash・展開済み設定を保存 |
 | BLCS/PLCS `generate_dataset_samples` | DATA / `samples.datasets[*].path` の `samples/`。dataset付属のGIFとmanifestであり実験runとは別 |
 | BLCS API server | ディスクdatasetを作らない。サーバーログはOUTPUT / `blcs/generate/api_server/<run-id>/hydra` |
-| SLCS `generate_dataset` | DATA / `data.dataset_root` のsceneを検証し、同datasetへDINO特徴とsplitを追記。HydraログはOUTPUTのgenerate run |
-| SLCS `make_splits` | DATA / `data.split_file` |
-| SLCS `precompute_dino_tokens` | DATA / `data.dataset_root` 内のmanifestが示すclipの特徴ファイル。ログはprecompute run |
 | tennis_scene `pipeline` | 最終NPZはOUTPUT / `output_directory` / `<output_name>.npz`。stage JSONはARTIFACT / 各stageの `output_path`。既定では同じrunの相対階層 |
 | tennis_scene `reference_clip` | OUTPUT / `output_dir`。既定はgenerate/reference_clip run |
 | tennis_scene `visualization`、`visualize_tasks` | OUTPUT / `output`・`preview_output`、`output_directory`。入力sceneはARTIFACT |
 | tennis_scene `human_annotation`、`generate_dataset` | DATAのsource/dataset/clipに付随する編集・生成データ。HydraログだけOUTPUTのgenerate run |
 
-sceneを入力とするSLCS学習準備は[生成ガイド](slcs/generate_dataset/README.md)を参照。
-これまでの学習結果・採否・残課題は[実RGB SLCS総括](../../knowledge/reports/slcs-real-rgb.md)へ集約する。
 実験履歴の旧トップレベルCLI名・command・patchは当時の実行証拠なので書き換えない。
-履歴の再実行にはそのrunが記録したcommitを使い、現在のcheckoutでは上表と生成ガイドの`src.*`入口を使う。
+履歴の再実行にはそのrunが記録したcommitを使い、現在のcheckoutでは上表の`src.*`入口を使う。
 
 配布checkpointはCHECKPOINT、既存hparamsやsceneなどの実験成果物入力は入口の
 ARTIFACT契約を使う。各入口のroot既定値はその設定ファイルを参照する。

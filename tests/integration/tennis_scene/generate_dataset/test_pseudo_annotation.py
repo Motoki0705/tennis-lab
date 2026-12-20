@@ -14,7 +14,10 @@ from src.tennis_scene.generate_dataset.pseudo_annotation import (
 )
 from src.tennis_scene.schema import SceneResult
 from src.utils.io import load_json
-from tests.support.tennis_scene.annotations import publish_scene_to_clip_store
+from tests.support.tennis_scene.annotations import (
+    publish_scene_to_clip_store,
+    read_published_scene,
+)
 from tests.unit.tennis_scene.generate_dataset.conftest import (
     structured_dataset as structured_dataset,
 )
@@ -262,11 +265,9 @@ def test_integrity_failure_propagates_without_completion_marker(structured_datas
     assert "FileIntegrityError" in load_json(annotations / "failure.json")["error"]
 
 
-def test_publication_preserves_the_store_and_slcs_follows_the_index(
+def test_publication_preserves_the_store_and_readers_follow_the_index(
     structured_dataset: Path, valid_scene_result: SceneResult,
 ) -> None:
-    from src.tasks.slcs.data.annotation import load_slcs_annotation
-    from src.tennis_scene.generate_dataset.manifest import ClipManifest
     clip = _clip(structured_dataset)
     export = publish_scene_to_clip_store(clip, CLIP_ID, valid_scene_result)
     index_before = (clip / "scene/scene.json").read_bytes()
@@ -276,7 +277,7 @@ def test_publication_preserves_the_store_and_slcs_follows_the_index(
     assert (clip / "scene/scene.json").read_bytes() == index_before
     marker = load_json(outcomes[0].annotation_path)
     assert marker["scene_result"] == str(export.relative_to(clip / "scene"))
-    loaded = load_slcs_annotation(ClipManifest.load(clip))
+    loaded = read_published_scene(clip)
     assert loaded.player_position.shape == valid_scene_result.player_position.shape
 
 

@@ -196,13 +196,6 @@ _BOUNDARY_VALIDATOR_KEYS: Mapping[str, str] = {
     "src.tasks.plcs.scripts.preview_augmentation": "plcs.preview_augmentation",
     "src.tasks.plcs.scripts.train": "plcs.train",
     "src.tasks.plcs.scripts.visualize": "plcs.visualize",
-    "src.tasks.slcs.scripts.analyze_predictions": "slcs.analyze_predictions",
-    "src.tasks.slcs.scripts.evaluate": "slcs.evaluate",
-    "src.tasks.slcs.scripts.generate_dataset": "slcs.generate_dataset",
-    "src.tasks.slcs.scripts.make_splits": "slcs.make_splits",
-    "src.tasks.slcs.scripts.precompute_dino_tokens": "slcs.precompute_dino_tokens",
-    "src.tasks.slcs.scripts.predict_clip": "slcs.predict_clip",
-    "src.tasks.slcs.scripts.train": "slcs.train",
     "src.tennis_scene.scripts.human_annotation": "tennis_scene.human_annotation",
     "src.tennis_scene.scripts.export_blender": "tennis_scene.blender_export",
     "src.tennis_scene.scripts.generate_dataset": "tennis_scene.generate_dataset",
@@ -254,13 +247,6 @@ _BOUNDARY_VALIDATOR_CALLABLES: Mapping[str, str] = {
     "src.tasks.plcs.scripts.preview_augmentation": "src.tasks.plcs.configuration._validate_preview_boundary",
     "src.tasks.plcs.scripts.train": "src.tasks.plcs.configuration._validate_training_boundary",
     "src.tasks.plcs.scripts.visualize": "src.tasks.plcs.configuration._validate_visualization_boundary",
-    "src.tasks.slcs.scripts.analyze_predictions": "src.tasks.slcs.configuration.validate_analysis_boundary",
-    "src.tasks.slcs.scripts.evaluate": "src.tasks.slcs.configuration.validate_evaluation_boundary",
-    "src.tasks.slcs.scripts.generate_dataset": "src.tasks.slcs.configuration.validate_generation_boundary",
-    "src.tasks.slcs.scripts.make_splits": "src.tasks.slcs.configuration.validate_split_boundary",
-    "src.tasks.slcs.scripts.precompute_dino_tokens": "src.tasks.slcs.configuration.validate_precompute_boundary",
-    "src.tasks.slcs.scripts.predict_clip": "src.tasks.slcs.configuration.validate_prediction_boundary",
-    "src.tasks.slcs.scripts.train": "src.tasks.slcs.configuration.validate_training_boundary",
     "src.tennis_scene.scripts.human_annotation": "src.tennis_scene.configuration.human_annotation.validate_human_annotation_boundary",
     "src.tennis_scene.scripts.export_blender": "src.tennis_scene.configuration.blender.validate_blender_export_boundary",
     "src.tennis_scene.scripts.generate_dataset": "src.tennis_scene.configuration.dataset.validate_generate_dataset_boundary",
@@ -298,9 +284,6 @@ def _runtime_boundary(
         default_authority="composed configuration only; no Python runtime default",
         precedence_authority="single composed value; no fallback or alias precedence",
     )
-
-
-_SLCS_REAL_RGB_ENTRYPOINTS = ("evaluate_run",)
 
 
 _NON_HYDRA_BOUNDARY_BINDINGS: Mapping[str, tuple[str, str]] = {
@@ -463,13 +446,6 @@ _NON_HYDRA_BOUNDARY_BINDINGS: Mapping[str, tuple[str, str]] = {
         "player_detection.annotation.pose",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
     ),
-    **{
-        f"src.tasks.slcs.scripts.{script}": (
-            f"slcs.{script}",
-            "src.utils.configuration.paths.NonHydraPathBoundary.validate",
-        )
-        for script in _SLCS_REAL_RGB_ENTRYPOINTS
-    },
     "src.tasks.court_detection.scripts.audit_hybrid_inference": (
         "court_detection.hybrid_inference_audit",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
@@ -544,10 +520,6 @@ _NON_HYDRA_BOUNDARY_BINDINGS: Mapping[str, tuple[str, str]] = {
     ),
     "src.tasks.blcs.scripts.review_dataset": (
         "blcs.dataset_scene_review",
-        "src.utils.configuration.paths.NonHydraPathBoundary.validate",
-    ),
-    "src.tasks.slcs.scripts.review_dataset": (
-        "slcs.dataset_scene_review",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
     ),
     "src.tasks.person_tracking.scripts.migrate_features": (
@@ -952,12 +924,6 @@ _RUNTIME_BOUNDARIES: tuple[RuntimeBoundary, ...] = (
         executable_module=True,
     ),
     _non_hydra_boundary(
-        "src.tasks.slcs.scripts.review_dataset",
-        "main",
-        domain="slcs",
-        executable_module=True,
-    ),
-    _non_hydra_boundary(
         "src.tasks.person_tracking.scripts.migrate_features", "main",
         domain="person_tracking", executable_module=True,
     ),
@@ -1208,13 +1174,6 @@ _RUNTIME_BOUNDARIES: tuple[RuntimeBoundary, ...] = (
     _runtime_boundary("plcs", "src.tasks.plcs.scripts.preview_augmentation"),
     _runtime_boundary("plcs", "src.tasks.plcs.scripts.train"),
     _runtime_boundary("plcs", "src.tasks.plcs.scripts.visualize"),
-    _runtime_boundary("slcs", "src.tasks.slcs.scripts.analyze_predictions"),
-    _runtime_boundary("slcs", "src.tasks.slcs.scripts.evaluate"),
-    _runtime_boundary("slcs", "src.tasks.slcs.scripts.generate_dataset"),
-    _runtime_boundary("slcs", "src.tasks.slcs.scripts.make_splits"),
-    _runtime_boundary("slcs", "src.tasks.slcs.scripts.precompute_dino_tokens"),
-    _runtime_boundary("slcs", "src.tasks.slcs.scripts.predict_clip"),
-    _runtime_boundary("slcs", "src.tasks.slcs.scripts.train"),
     _runtime_boundary("tennis_scene", "src.tennis_scene.scripts.human_annotation"),
     _runtime_boundary("tennis_scene", "src.tennis_scene.scripts.export_blender"),
     _runtime_boundary("tennis_scene", "src.tennis_scene.scripts.generate_dataset"),
@@ -1235,16 +1194,6 @@ _RUNTIME_BOUNDARIES += tuple(
     )
     for task in ("court_detection",)
     for script in ("review_dataset", "inference_ui")
-)
-
-_RUNTIME_BOUNDARIES += tuple(
-    _non_hydra_boundary(
-        f"src.tasks.slcs.scripts.{script}",
-        "main",
-        domain="slcs",
-        executable_module=True,
-    )
-    for script in _SLCS_REAL_RGB_ENTRYPOINTS
 )
 
 _RUNTIME_BOUNDARIES += tuple(
