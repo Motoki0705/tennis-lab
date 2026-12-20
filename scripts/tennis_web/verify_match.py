@@ -219,7 +219,7 @@ def _compare(cell: dict[str, Any], raw: dict[str, Any]) -> None:
 
 def _compare_outcomes(
     detail: dict[str, Any], report: dict[str, Any], match_directory: Path,
-    sequence_causes: dict[str, EstimatedInput],
+    data: StatisticsInput,
 ) -> dict[str, Any]:
     observed = read_match_observations(
         match_directory, boundaries="observed", opening="unknown",
@@ -243,7 +243,7 @@ def _compare_outcomes(
         SourceWindow(clip.clip_id, index, 0, len(clip.track.valid))
         for index, clip in enumerate(observed.match.clips)
     ))
-    return _compare_point_outcomes(detail, report, reference, sequence_causes)
+    return _compare_point_outcomes(detail, report, reference, _sequence_cause_estimates(data, report))
 
 
 def _reference_cause_hold(point: ReferencePoint, reference: References) -> str | None:
@@ -254,6 +254,28 @@ def _reference_cause_hold(point: ReferencePoint, reference: References) -> str |
     if point.confidence != "high":
         return "terminal_gt_below_min_confidence"
     return "terminal_gt_cause_unknown" if point.terminal_cause is None else None
+
+
+def _sequence_cause_estimates(data: StatisticsInput, report: Row) -> dict[str, EstimatedInput]:
+    """Check the saved substitutions against the bound points rebuilt from the pinned inputs."""
+    if not data.best_estimate or report["mode"] != REVIEWED_SEQUENCE:
+        return {}
+    results = {row["point_id"]: row for row in report["point_results"]}
+    if len(results) != len(report["point_results"]) or results.keys() != data.local_points.keys():
+        raise ValueError("Stored points differ from the statistics receipt")
+    estimates: dict[str, EstimatedInput] = {}
+    for point in data.local_points.values():
+        expected = point.play_inputs.get("terminal_cause", ())
+        saved = [
+            item for item in results[point.id].get("estimated_inputs", ())
+            if item["field"] == "terminal_cause"
+        ]
+        if saved != estimate_records(expected):
+            raise ValueError(f"Terminal cause evidence differs for point {point.id}")
+        if expected:
+            [estimate] = expected
+            estimates[point.clip["clip_id"]] = estimate
+    return estimates
 
 
 def _check_sequence_cause(ref: ReferencePoint, hold: str | None, estimate: EstimatedInput) -> None:
@@ -469,31 +491,9 @@ def _compare_practical_miss_rates(
             raise ValueError(f"Shot page decisions differ from practical miss counts for snapshot {snapshot['id']}")
 
 
-def _sequence_cause_estimates(data: StatisticsInput, report: Row) -> dict[str, EstimatedInput]:
-    """Check the saved substitutions against the bound points rebuilt from the pinned inputs."""
-    if not data.best_estimate or report["mode"] != REVIEWED_SEQUENCE:
-        return {}
-    results = {row["point_id"]: row for row in report["point_results"]}
-    if len(results) != len(report["point_results"]) or results.keys() != data.local_points.keys():
-        raise ValueError("Stored points differ from the statistics receipt")
-    estimates: dict[str, EstimatedInput] = {}
-    for point in data.local_points.values():
-        expected = point.play_inputs.get("terminal_cause", ())
-        saved = [
-            item for item in results[point.id].get("estimated_inputs", ())
-            if item["field"] == "terminal_cause"
-        ]
-        if saved != estimate_records(expected):
-            raise ValueError(f"Terminal cause evidence differs for point {point.id}")
-        if expected:
-            [estimate] = expected
-            estimates[point.clip["clip_id"]] = estimate
-    return estimates
-
-
-def _match_expectations(
+def _page_expectations(
     connection: Connection, report: Row, estimation_mode: EstimationMode,
-) -> tuple[str, dict[str, Row], dict[str, EstimatedInput]]:
+) -> tuple[str, dict[str, Row], StatisticsInput]:
     match_id, owner = report["match_context_id"], report["owner_team_id"]
     saved = read_generation(connection, {"id": match_id, "owner_team_id": owner}, estimation_mode)
     policy = saved.policy
@@ -547,8 +547,7 @@ def _match_expectations(
                 {"result": result.result, "sources": list(result.sources)} if result else None
             ),
         }
-    zone_version = contact_zone_version(geometry_bin_version(tables["shot_geometry_features"]))
-    return zone_version, expected, _sequence_cause_estimates(strict, report)
+    return contact_zone_version(geometry_bin_version(tables["shot_geometry_features"])), expected, strict
 
 
 def _compare_shot_analysis(
@@ -890,7 +889,7 @@ def main() -> None:
             raise ValueError("The requested statistics reading is unavailable")
         position_point_end_slots = _compare_position_point_ends(detail)
         with app.state.engine.connect() as connection:
-            zone_version, expected_shots, sequence_causes = _match_expectations(connection, report, estimation_mode)
+            zone_version, expected_shots, data = _page_expectations(connection, report, estimation_mode)
             stored_attempts = _stored_serve_attempts(
                 connection, owner_team_id=report["owner_team_id"], match_id=report["match_context_id"],
             )
@@ -953,7 +952,7 @@ def main() -> None:
         raise ValueError("A comparison metric is missing an unconditioned side")
     shots = [shot for point in detail["points"] for shot in point["shots"]]
     outcomes = (
-        _compare_outcomes(detail, report, args.match_directory.resolve(), sequence_causes)
+        _compare_outcomes(detail, report, args.match_directory.resolve(), data)
         if report["mode"] == REVIEWED_SEQUENCE else {}
     )
     print(
