@@ -54,8 +54,7 @@ from src.tennis_scene.pipeline.storage.scene_index import (
 from src.utils.configuration import PathRole
 from src.utils.io import write_json_atomic
 from src.utils.paths import PROJECT_ROOT
-from tests.support.tennis_scene.video_dataset import add_clip
-from tests.unit.tennis_scene.pipeline.test_auto_pipeline import (
+from tests.support.tennis_scene.pipeline.auto_pipeline import (
     TrackIdentities,
     camera_stages,
     inputs,
@@ -63,6 +62,7 @@ from tests.unit.tennis_scene.pipeline.test_auto_pipeline import (
     patch_video_probe,
     runtime,
 )
+from tests.support.tennis_scene.video_dataset import add_clip
 
 _BASELINE_STORE = Path(__file__).with_name("fixtures") / "main_fp32_cache.tar.gz"
 _CAMERAS = ("cam0", "cam1", "cam2")

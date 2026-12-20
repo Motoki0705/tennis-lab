@@ -469,14 +469,14 @@ CPU fixtureによる契約・障害注入・CLI E2E、実モデルでの少数cl
 
 | 境界 | 合成CPUテストの入口 |
 |---|---|
-| 素材取得・clip公開・準備receipt・取得/準備の並行所有 | [test_collection.py](../../../../tests/unit/tasks/base/annotation/test_collection.py) |
-| 予測成果・予測receipt・台帳commit・同一要求の並行再送 | [test_inference.py](../../../../tests/unit/tasks/ball_detection/annotation/test_inference.py) |
-| revision公開・head commit・編集receipt | [test_review_tools.py](../../../../tests/unit/tasks/base/annotation/test_review_tools.py) |
-| 採用証拠・教師mask・採用receipt・seal commit・並行seal | [test_review.py](../../../../tests/unit/tasks/ball_detection/annotation/test_review.py) |
+| 素材取得・clip公開・準備receipt・取得/準備の並行所有 | [test_collection.py](../../../../tests/integration/tasks/base/annotation/test_collection.py)・[復旧](../../../../tests/integration/tasks/base/annotation/test_collection_connections.py) |
+| 予測成果・予測receipt・台帳commit・同一要求の並行再送 | [test_inference.py](../../../../tests/integration/tasks/ball_detection/annotation/test_inference.py) |
+| revision公開・head commit・編集receipt | [test_review_tools.py](../../../../tests/integration/tasks/base/annotation/test_review_tools.py) |
+| 採用証拠・教師mask・採用receipt・seal commit・並行seal | [test_review.py](../../../../tests/integration/tasks/ball_detection/annotation/test_review.py) |
 | Web dataset・公開receipt・台帳commit | [test_publication.py](../../../../tests/integration/tasks/ball_detection/annotation/test_publication.py) |
-| queue登録の応答喪失・stage完了receipt | [test_execution.py](../../../../tests/unit/tasks/base/annotation/test_execution.py) |
+| queue登録の応答喪失・stage完了receipt | [test_execution_connections.py](../../../../tests/integration/tasks/base/annotation/test_execution_connections.py) |
 | 学習checkpoint再開・評価comparison/metrics/receipt | [test_annotation_learning.py](../../../../tests/integration/tasks/player_detection/test_annotation_learning.py) |
-| 学習/evaluation要求・完了記録・モデルpointer/receipt | [test_learning.py](../../../../tests/unit/tasks/base/annotation/test_learning.py) |
+| 学習/evaluation要求・完了記録・モデルpointer/receipt | [test_learning.py](../../../../tests/integration/tasks/base/annotation/test_learning.py) |
 | 移行・GCの実プロセス強制終了と並行再開 | [storage](storage/README.md)、[migration](storage/migration/README.md) |
 
 この範囲はplayerのID/pose工程や本番GPU campaign全体の故障試験を代替しない。

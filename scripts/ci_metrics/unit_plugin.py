@@ -22,6 +22,16 @@ def pytest_configure(config: pytest.Config) -> None:
     # collection hook sees the items. Check pytest's parsed option here.
     if config.getoption("lf", default=False):
         raise pytest.UsageError("CPU Unit cannot use --lf/--last-failed")
+    for option, flag in (
+        ("collectonly", "--collect-only"),
+        ("setupplan", "--setup-plan"),
+        ("setuponly", "--setup-only"),
+        ("showfixtures", "--fixtures"),
+        ("show_fixtures_per_test", "--fixtures-per-test"),
+        ("markers", "--markers"),
+    ):
+        if config.getoption(option, default=False):
+            raise pytest.UsageError(f"CPU Unit cannot use {flag}")
     # The effective ini values already include -o and PYTEST_ADDOPTS. Read
     # the repository file separately before any collectors use those values.
     project = Path(__file__).resolve().parents[2] / "pyproject.toml"

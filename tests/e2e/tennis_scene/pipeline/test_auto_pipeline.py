@@ -13,7 +13,7 @@ from src.tennis_scene.archive import load_scene_result, save_scene_result
 from src.tennis_scene.pipeline.orchestration.orchestrator import TennisSceneOrchestrator
 from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.utils.configuration import PathRole
-from tests.unit.tennis_scene.pipeline.test_auto_pipeline import (
+from tests.support.tennis_scene.pipeline.auto_pipeline import (
     TrackIdentities,
     _camera,
     camera_stages,

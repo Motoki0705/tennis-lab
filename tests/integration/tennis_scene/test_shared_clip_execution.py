@@ -52,12 +52,12 @@ from src.utils.configuration import PathRole
 from src.utils.inference_recording import InferenceRecorder
 from src.utils.io import json_value
 from src.utils.video.reader import OpenCVVideoFrameReader, probe_video_decoder
-from tests.support.tennis_scene.video_dataset import add_clip
-from tests.unit.tennis_scene.pipeline.test_auto_pipeline import (
+from tests.support.tennis_scene.pipeline.auto_pipeline import (
     materialize_assets,
     runtime,
     setup_pipeline,
 )
+from tests.support.tennis_scene.video_dataset import add_clip
 
 
 class EmptyInput:

@@ -41,7 +41,7 @@ def test_separate_passes_publish_reload_and_cache_without_model_overlap(tmp_path
     from src.tennis_scene.pipeline.runtime.model_assets import file_identity
     from src.tennis_scene.pipeline.runtime.runner import PlanExecutor
     from src.tennis_scene.pipeline.storage.clip_store import ClipStore
-    from tests.unit.tennis_scene.pipeline.test_auto_pipeline import FixedStage
+    from tests.support.tennis_scene.pipeline.auto_pipeline import FixedStage
 
     original = inputs(tmp_path)
     people = make_people_config(tmp_path)

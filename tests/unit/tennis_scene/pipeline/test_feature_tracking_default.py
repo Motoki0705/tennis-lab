@@ -13,12 +13,12 @@ from src.tennis_scene.pipeline.runtime.runner import ComponentRunner
 from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef, ClipStore
 from src.utils.checksum import dual_sha256
 from src.utils.io import json_value
-from tests.unit.tennis_scene.pipeline.config_factories import (
-    model_component,
-)
-from tests.unit.tennis_scene.pipeline.test_auto_pipeline import (
+from tests.support.tennis_scene.pipeline.auto_pipeline import (
     materialize_assets,
     runtime,
+)
+from tests.unit.tennis_scene.pipeline.config_factories import (
+    model_component,
 )
 from tests.unit.tennis_scene.test_pipeline_configuration import _runtime
 

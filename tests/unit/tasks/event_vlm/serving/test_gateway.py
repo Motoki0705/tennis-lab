@@ -3,16 +3,13 @@
 from __future__ import annotations
 
 import hashlib
-from io import BytesIO
 from pathlib import Path
 
-import av
 import pytest
 
 from src.tasks.event_vlm.serving.gateway.conditions import resolve
-from src.tasks.event_vlm.serving.gateway.media import encode_preview
 from src.tasks.event_vlm.serving.gateway.replay import pinned_rows
-from tests.support.tasks.event_gateway import TOOL, _raw, _video
+from tests.support.tasks.event_gateway import TOOL, _raw
 
 
 def test_pin_raw_before_parsing(tmp_path: Path) -> None:
@@ -24,16 +21,6 @@ def test_pin_raw_before_parsing(tmp_path: Path) -> None:
     path.write_bytes(serialized + b"not JSONL")
     with pytest.raises(ValueError, match="SHA-256 mismatch"):
         pinned_rows(path, pin)
-
-
-def test_preview_preserves_nonuniform_timestamps_and_rgb_order() -> None:
-    with av.open(BytesIO(encode_preview(_video()))) as video:
-        frames = list(video.decode(video=0))
-    assert [frame.time for frame in frames] == [0, 0.1, 0.35]
-    assert [
-        int(frame.to_ndarray(format="rgb24").mean(axis=(0, 1)).argmax())
-        for frame in frames
-    ] == [0, 1, 2]
 
 
 def test_run_a_condition_contains_pinned_training_sampling() -> None:

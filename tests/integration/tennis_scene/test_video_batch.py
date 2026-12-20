@@ -45,13 +45,13 @@ from tests.integration.tennis_scene.test_video_court import (
     CLIPS as SHARED_CLIPS,
 )
 from tests.integration.tennis_scene.test_video_court import shared_fixture
-from tests.support.tennis_scene.video_dataset import add_clip
-from tests.unit.tennis_scene.pipeline.test_auto_pipeline import (
+from tests.support.tennis_scene.pipeline.auto_pipeline import (
     FixedStage,
     project_fixture_player_boxes,
     runtime,
     setup_pipeline,
 )
+from tests.support.tennis_scene.video_dataset import add_clip
 
 
 class SharedStage(InferenceComponent[Any, Any]):
@@ -138,7 +138,7 @@ def test_player_only_batch_publishes_and_reuses_both_clips(tmp_path: Path, monke
 
 def shared_batch_fixture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     from src.tennis_scene.pipeline.recipes.assets import enabled_model_assets
-    from tests.unit.tennis_scene.pipeline.test_auto_pipeline import materialize_assets
+    from tests.support.tennis_scene.pipeline.auto_pipeline import materialize_assets
 
     pipeline, paths, _, _, _, artifact = shared_fixture(tmp_path, monkeypatch)
     dataset = tmp_path / "match_001"
@@ -791,7 +791,7 @@ def test_publication_and_plan_cannot_adopt_different_weight_snapshots(tmp_path, 
         portable_settings,
     )
     from src.tennis_scene.pipeline.recipes.assets import enabled_model_assets
-    from tests.unit.tennis_scene.pipeline.test_auto_pipeline import materialize_assets
+    from tests.support.tennis_scene.pipeline.auto_pipeline import materialize_assets
 
     pipeline, dataset, _, stages, events = harness(tmp_path, monkeypatch)
     materialize_assets(enabled_model_assets(pipeline.config).values(), tmp_path, court=pipeline.config.court_kp)

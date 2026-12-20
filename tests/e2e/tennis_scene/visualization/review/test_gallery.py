@@ -14,7 +14,7 @@ from src.tennis_scene.visualization.review.store import StoreReader
 from src.utils.checksum import dual_sha256
 from src.utils.configuration import PathRole
 from src.utils.video import VideoInfo
-from tests.unit.tennis_scene.pipeline.test_auto_pipeline import setup_pipeline
+from tests.support.tennis_scene.pipeline.auto_pipeline import setup_pipeline
 
 
 def test_gallery_renders_every_declared_component_without_writing_the_store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

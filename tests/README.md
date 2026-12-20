@@ -62,6 +62,10 @@ DPTとqueryの逐次更新、encoder転送、評価集合の一致は
 | `integration/` | 複数モジュールの接続、実 Trainer と model/loss/optimizer の最小更新、保存・復元など、単体では守れない境界を検証する |
 | `e2e/` | CLI、実 git、HTTP、pipeline の公開入口から、接続・終了状態・失敗伝播を代表例で検証する |
 
+一つの関数・クラスの形式や拒否条件を確認する小さな一時ファイルは Unit で使える。
+別の段階で保存物を再読込する比較・再開・引き継ぎ、公開後の台帳復旧、Controller やワーカーの再生成、
+動画の符号化・復号は、fixture で行う場合も Integration に置く。
+
 異常入力の網羅は軽い層で行い、重い公開入口で同じ異常分類を繰り返さない。入口ごとに異なる契約がある場合はそれを残し、同じ入力軸との直積を避ける。fixture や mock の有無だけで層を決めず、何を実行して何を代替したかを明記する。
 
 学習 smoke は、そのモデルの契約を踏む最小の有効構成・データ・更新回数にする。共通学習基盤の検証をモデルごとに複写せず、モデル固有の loss、勾配接続、更新、保存・再開などの不足を補う。共通基盤の成功だけで各モデルの正しさを保証したことにはしない。
@@ -121,9 +125,11 @@ SIGALRM を使うので main thread からだけ使え、入れ子にはでき�
 `integration`、`e2e`、`cuda`、`local_data`、`postgres`、`system_deps` は選択から外す。
 収集エラー、対象の漏れ・混入、0 件、選択した試験の skip は失敗になる。
 Unit 専用の実行では、設定ファイル・ルートと `python_files`・`python_classes`・`python_functions` を
-リポジトリの `pyproject.toml` と照合する。収集前に対象を絞る `--lf` / `--last-failed` は拒否する。個別の絞り込みには通常の pytest を使う。
+リポジトリの `pyproject.toml` と照合する。
+`--lf` / `--last-failed` と `--collect-only`・`--setup-only`・`--setup-plan` などは環境変数経由でも拒否し、
+選択した各 node の call がちょうど1件あることを照合する。収集調査・絞り込みには通常の pytest を使う。
 [実行時の検査](../scripts/ci_metrics/unit_boundaries.py) は子プロセス起動、ソケットの接続・待ち受け、
-Starlette の TestClient、Lightning Trainer の fit・validate・test・predict と checkpoint 保存、
+PyAV の動画ストリームと動画コーデックの encode・decode、Starlette の TestClient、Lightning Trainer の fit・validate・test・predict と checkpoint 保存、
 LightningModule の checkpoint 復元、PyTorch の Optimizer と LRScheduler の状態復元を検出する。
 また、`torch.load` の返り値の直下または `state_dict`・`model` 直下の Tensor を
 `Module.load_state_dict` に渡す復元を検出する。メモリ内だけの重みの複製は数値比較に使える。

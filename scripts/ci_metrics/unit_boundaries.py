@@ -18,6 +18,7 @@ import pytest
 def cpu_unit_boundaries() -> Iterator[None]:
     # Install after collection, inside each executing worker. In particular,
     # xdist itself needs to start processes before the suite begins.
+    import av
     import torch
     from pytorch_lightning import LightningModule, Trainer
     from starlette.testclient import TestClient
@@ -73,6 +74,10 @@ def cpu_unit_boundaries() -> Iterator[None]:
         for method in ("bind", "connect", "connect_ex", "listen"):
             forbid(socket.socket, method, f"socket.{method}")
         forbid(TestClient, "__init__", "TestClient")
+        # Keep audio and metadata inspection independent of video codecs.
+        for owner in (av.video.stream.VideoStream, av.video.codeccontext.VideoCodecContext):
+            for method in ("encode", "decode"):
+                forbid(owner, method, f"{owner.__name__}.{method}")
         for method in ("fit", "validate", "test", "predict", "save_checkpoint"):
             forbid(Trainer, method, f"Trainer.{method}")
         forbid(LightningModule, "load_from_checkpoint", "LightningModule.load_from_checkpoint")

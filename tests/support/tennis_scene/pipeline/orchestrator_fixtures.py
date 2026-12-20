@@ -4,7 +4,7 @@ from typing import Any
 
 def _runtime_with_assets(tmp_path: Path) -> Any:
     from src.tennis_scene.pipeline.recipes.assets import enabled_model_assets
-    from tests.unit.tennis_scene.pipeline.test_auto_pipeline import (
+    from tests.support.tennis_scene.pipeline.auto_pipeline import (
         materialize_assets,
         runtime,
     )

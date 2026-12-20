@@ -10,7 +10,6 @@ import torch
 
 from src.tasks.event_vlm.db_qa.schema import AnswerSpec
 from src.tasks.event_vlm.evaluation import __main__ as eval_cli
-from src.tasks.event_vlm.rl import __main__ as rl_cli
 from src.tasks.event_vlm.rl.config import GrpoConfig
 from src.tasks.event_vlm.rl.dataset import (
     convert_non_thinking_prompt_to_thinking,
@@ -34,7 +33,6 @@ from src.tasks.event_vlm.rl_readiness.records import GENERATION_PROFILE_V2
 from src.tasks.event_vlm.schema import ContactLabel
 from tests.support.tasks.event_rl import (
     _CONFIG_PATH,
-    _RoundFiles,
 )
 from tests.support.tasks.event_rl import round_files as round_files
 from tests.support.tasks.event_vlm.rl_grpo_fixtures import _tool_xml
@@ -568,23 +566,3 @@ def test_evaluation_cli_rejects_removed_readiness_commands(
         eval_cli.main([command])
     assert error.value.code == 2
     assert f"invalid choice: {command!r}" in capsys.readouterr().err
-
-
-def test_direct_train_cli_rejects_more_than_one_ppo_epoch(
-    round_files: _RoundFiles,
-) -> None:
-    output = round_files.root / "direct-run"
-    with pytest.raises(
-        ValueError, match="train requires ppo_epochs=1.*plan-round.*train-round"
-    ):
-        rl_cli.main(
-            [
-                "train",
-                *round_files.common_args(),
-                "--output",
-                str(output),
-                "--commit",
-                "c" * 40,
-            ]
-        )
-    assert not output.exists()

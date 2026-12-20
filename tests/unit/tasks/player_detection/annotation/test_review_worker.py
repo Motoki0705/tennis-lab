@@ -1,179 +1,19 @@
-from __future__ import annotations
-
-from typing import Literal
+"""A reviewed frame needs distinct image evidence, even when no player was found."""
 
 import pytest
+from pydantic import ValidationError
 
-from src.tasks.base.annotation.artifacts import read_document, write_document
-from src.tasks.base.annotation.contracts import (
-    AdoptionReceipt,
-    FrameRange,
-    ReviewEvidence,
-)
-from src.tasks.base.annotation.handoff import read_handoff
-from src.tasks.base.annotation.telemetry.capture import (
-    ImagePresentationUnavailable,
-    presented_images,
-    verify_report,
-)
-from src.tasks.base.annotation.telemetry.contracts import RenderedImage
-from src.tasks.base.annotation.workers.review.contracts import (
-    EditRequest,
-    HandoffRequest,
-    ReviewWorkerInput,
-    RowsRequest,
-)
-from src.tasks.player_detection.annotation.review.contracts import (
-    PlayerEdits,
-    PlayerReviewProof,
-)
-from src.tasks.player_detection.annotation.review.id_review import (
-    IdReviewBinding,
-)
-from src.tasks.player_detection.annotation.review.worker import PlayerRowPage
-from tests.support.tasks.player_detection.annotation_cases.review_worker_fixtures import (
-    session as session,
-)
-from tests.support.tasks.player_detection.review_worker import ReviewSession
-
-
-def test_missing_prior_proof_is_visible_and_cannot_be_reassigned(
-    session: ReviewSession,
-) -> None:
-    session.confirm(session.image(1), 1, 2)
-    session.evidence(shown=(), status="cancelled")
-    session.state("cancelled")
-    session.open(2)
-    handoff = read_handoff(
-        session.env.layout,
-        session.call(
-            "review_handoff", HandoffRequest(scope=FrameRange(start=1, stop=2))
-        ),
-    )
-    assert "image_proof=missing" in handoff.content.rows[0].detail
-    # Seeing the same image in the second worker does not rewrite the first author.
-    with pytest.raises(ValueError, match="actually shown"):
-        session.finish(session.evidence(shown=session.env.labels().images))
-
-
-def reinspect(session: ReviewSession) -> RenderedImage:
-    env = session.env
-    image = session.image(1, drawing="revision")
-    edits = PlayerEdits(
-        operations=(
-            env.replace(
-                1,
-                image,
-                observations=env.labels().frames[1].decision.observations,
-            ),
-        ),
-        images=(image,),
-    )
-    changes = write_document(
-        env.layout, session.directory / "work/reinspect.json", edits
-    )
-    session.call(
-        "review_edit",
-        EditRequest(
-            expected_revision=env.head(),
-            changes=changes,
-            reason="reinspect missing prior image proof",
-        ),
-    )
-    return image
+from src.tasks.player_detection.annotation.review.contracts import FrameDecision
 
 
 @pytest.mark.parametrize(
-    "fault, reason",
-    [
-        ("missing_model", "logged model is missing"),
-        ("conflicting_response_id", "conflicting response IDs"),
-    ],
+    ("evidence", "reason"),
+    [((), "requires image references"), (("a" * 64, "a" * 64), "must be unique")],
 )
-@pytest.mark.parametrize("reinspection", ["none", "unseen", "seen"])
-def test_unavailable_prior_proof_recovers_only_after_reinspection(
-    session: ReviewSession,
-    fault: Literal["missing_model", "conflicting_response_id"],
-    reason: str,
-    reinspection: str,
+def test_review_cannot_claim_missing_or_duplicate_images(
+    evidence: tuple[str, ...], reason: str
 ) -> None:
-    env = session.env
-    image = session.image(1)
-    session.confirm(image, 1, 2)
-    prior = session.evidence(status="cancelled", telemetry_fault=fault)
-    with pytest.raises(ImagePresentationUnavailable, match=reason):
-        presented_images(env.layout, prior)
-    session.state("cancelled")
-    session.open(2)
-    request = read_document(env.layout, session.input, ReviewWorkerInput)
-    handoff = read_handoff(env.layout, request.initial_handoff)
-    assert "image_proof=missing" in handoff.content.rows[0].detail
-    assert reason in handoff.content.rows[0].detail
-    page = read_document(
-        env.layout,
-        session.call(
-            "review_rows",
-            RowsRequest(
-                expected_revision=env.head(),
-                scope=FrameRange(start=1, stop=2),
-            ),
-        ),
-        PlayerRowPage,
-    )
-    assert page.image_proof == ("missing",)
-    missing_reason = page.image_proof_reasons[0]
-    assert missing_reason is not None and reason in missing_reason
-    if reinspection != "none":
-        image = reinspect(session)
-    report = session.evidence(shown=() if reinspection == "unseen" else (image,))
-    if reinspection != "seen":
-        with pytest.raises(ValueError, match="actually shown"):
-            session.finish(report)
-        assert env.store.current(env.context_ref, session.services)[1] is None
-    else:
-        outcome = session.finish(report)
-        assert outcome.status == "complete" and outcome.adoption is None
-        binding = read_document(env.layout, outcome.receipt, IdReviewBinding)
-        adoption = read_document(env.layout, binding.bbox_review, AdoptionReceipt)
-        evidence = read_document(env.layout, adoption.review_evidence, ReviewEvidence)
-        proof = read_document(env.layout, evidence.evidence[0], PlayerReviewProof)
-        assert set(proof.telemetry) == {prior, report}
-        assert env.labels().frames[1].review_actor == env.actor
-
-
-@pytest.mark.parametrize("boundary", ["prepare", "adoption"])
-@pytest.mark.parametrize("artifact", ["report", "page"])
-def test_unavailable_prior_proof_still_rejects_hash_corruption(
-    session: ReviewSession,
-    boundary: str,
-    artifact: str,
-) -> None:
-    env = session.env
-    session.confirm(session.image(1), 1, 2)
-    prior = session.evidence(status="cancelled", telemetry_fault="missing_model")
-    report = verify_report(env.layout, prior)
-    session.state("cancelled")
-    current = None
-    if boundary == "adoption":
-        session.open(2)
-        current = session.evidence(shown=(reinspect(session),))
-    ref = prior if artifact == "report" else report.pages[0]
-    path = env.layout.artifact_path(ref)
-    payload = bytearray(path.read_bytes())
-    payload[-1] ^= 1
-    path.write_bytes(payload)
-    with pytest.raises(ValueError, match="hash changed"):
-        if boundary == "prepare":
-            session.open(2)
-        else:
-            assert current is not None
-            session.finish(current)
-
-
-def test_worker_scratch_edits_are_frozen_before_adoption(
-    session: ReviewSession,
-) -> None:
-    session.confirm(session.image(1), 1, 2)
-    for path in (session.directory / "work").glob("*.json"):
-        path.write_text("modified scratch")
-    assert session.finish(session.evidence()).status == "complete"
+    with pytest.raises(ValidationError, match=reason):
+        FrameDecision(
+            reviewed=True, coverage="complete", observations=(), evidence=evidence, notes=()
+        )
