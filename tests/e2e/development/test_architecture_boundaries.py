@@ -246,6 +246,23 @@ CLEANUP_4875_CSWA_REMOVED_MODULES = (
     "src.utils.models.components.ops.token_compressor.reference",
 )
 
+CLEANUP_4875_RECIPES_REMOVED_MODULES = (
+    # #4875: the FastHMR and ECPose alternative body recipes; no deployment or
+    # pipeline configuration selected recipe=fasthmr or recipe=ecpose.
+    "src.submodules.models.ecpose",
+    "src.submodules.models.ecpose.inference",
+    "src.submodules.models.ecpose.releases",
+    "src.submodules.models.ecpose.runtime",
+    "src.submodules.models.fasthmr",
+    "src.submodules.models.fasthmr.assets",
+    "src.submodules.models.fasthmr.inference",
+    "src.submodules.models.fasthmr.upstream",
+    "src.tennis_scene.pipeline.components.body.ecpose",
+    "src.tennis_scene.pipeline.components.body.fasthmr",
+    "src.tennis_scene.pipeline.input_assembly.ecpose",
+    "src.tennis_scene.pipeline.orchestration.ecpose_artifacts",
+)
+
 PROHIBITED_SYMBOLS = frozenset(
     {
         "CLIP_MANIFEST_NAME",
@@ -2045,6 +2062,7 @@ def test_removed_modules_have_no_forwarding_path_or_owned_reference(
         *PERSON_TRACKING_REMOVED_MODULES,
         *CLEANUP_4875_REMOVED_MODULES,
         *CLEANUP_4875_CSWA_REMOVED_MODULES,
+        *CLEANUP_4875_RECIPES_REMOVED_MODULES,
     )
     unexpected = {
         module

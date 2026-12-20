@@ -26,13 +26,7 @@ from src.tennis_scene.pipeline.provenance.saved_configuration import (
     pipeline_config_bytes,
     portable_settings,
 )
-from src.tennis_scene.pipeline.recipes.registry import (
-    ECPOSE_RECIPE,
-    FASTHMR_RECIPE,
-    STANDARD_RECIPE,
-    RecipeName,
-    parse_recipe,
-)
+from src.tennis_scene.pipeline.recipes.registry import STANDARD_RECIPE, parse_recipe
 from src.tennis_scene.pipeline.runtime.errors import ReconstructionUnavailable
 from src.tennis_scene.pipeline.runtime.model_assets import file_identity
 from src.tennis_scene.pipeline.storage.clip_store import clip_store_lock
@@ -61,10 +55,6 @@ if TYPE_CHECKING:
 
 ANNOTATION_SCHEMA_VERSION = 1
 DECLARED_PIPELINE_CONTRACT = "declared_components_v1"
-
-
-def _publication_recipe(identity: Mapping[str, object]) -> RecipeName:
-    return parse_recipe(identity.get("recipe", STANDARD_RECIPE)) if identity.get("schema") == "declared_component_pipeline_v1" else STANDARD_RECIPE
 
 
 def scene_array_manifest(result: SceneResult) -> dict[str, dict[str, object]]:
@@ -166,16 +156,9 @@ def _required_publication_components(inputs: DatasetClipInputs, identity: Mappin
     root = inputs.scene_dir
     document = json.loads((root / 'scene.json').read_text()) if index is None else index
     reference = document['artifacts']['scene_assembly']
-    recipe = _publication_recipe(identity)
-    fasthmr_settings = None
-    if recipe == FASTHMR_RECIPE:
-        models, overrides = identity.get('models'), identity.get('component_overrides')
-        if not isinstance(models, Mapping) or recipe not in models or not isinstance(overrides, Mapping):
-            raise ValueError('FastHMR publication requires declared model settings')
-        fasthmr_settings = overrides.get(recipe, {'recipe': recipe, 'models': models[recipe]})
-    required: dict[str, Any] = require_current_body_artifacts(
-        root, reference, recipe=recipe, fasthmr_settings=fasthmr_settings, index=document,
-    )
+    # Identities that name a removed recipe are rejected, not read as standard.
+    parse_recipe(identity.get("recipe", STANDARD_RECIPE))
+    required: dict[str, Any] = require_current_body_artifacts(root, reference, index=document)
     required["scene_assembly"] = reference
     event_settings = identity.get(EVENT_DETECTION)
     if isinstance(event_settings, Mapping):
@@ -192,12 +175,6 @@ def _required_publication_components(inputs: DatasetClipInputs, identity: Mappin
                 or {key: value for key, value in actual.items() if key != "models"} != expected):
             raise ValueError("Published scene differs from its declared event_detection inputs or settings")
         required[EVENT_DETECTION] = event_ref
-    if recipe == ECPOSE_RECIPE:
-        from src.tennis_scene.pipeline.orchestration.ecpose_artifacts import (
-            require_current_ecpose_artifacts,
-        )
-
-        required.update(require_current_ecpose_artifacts(root.resolve(), document, inputs.camera_ids, identity))
     if "people_models" in identity:
         from src.tennis_scene.pipeline.orchestration.people_artifacts import (
             require_current_people_artifacts,
@@ -264,7 +241,8 @@ def _clip_publication_identity(inputs: DatasetClipInputs, identity: Mapping[str,
         identity = {**identity, EVENT_DETECTION: {**event, "annotation_sha256": file_identity(annotation)["sha256"]}}
     if identity.get("bind_appearance_media") is True:
         identity = {**identity, APPEARANCE_MEDIA: appearance_media_identity(inputs.camera_ids, inputs.video_paths)}
-    return portable_settings(identity, inputs.clip_dir.parent.parent.resolve())
+    portable: Mapping[str, object] = portable_settings(identity, inputs.clip_dir.parent.parent.resolve())
+    return portable
 
 
 def has_linked_annotation(root: Path) -> bool:
@@ -338,7 +316,8 @@ def _pipeline_config_snapshot(pipeline_config_yaml: str, match_directory: Path) 
             raise ValueError("Expanded pipeline configuration contains an undeclared absolute path")
         return value
 
-    return pipeline_config_bytes(relocate(configuration), (name for name, _ in roots))
+    saved: bytes = pipeline_config_bytes(relocate(configuration), (name for name, _ in roots))
+    return saved
 
 
 def annotation_document(inputs: DatasetClipInputs, result: SceneResult, *, pipeline_config_yaml: str,

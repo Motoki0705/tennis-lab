@@ -17,8 +17,6 @@ def test_configuration_imports_keep_saved_batch_and_visualization_isolated() -> 
         unexpected = sys.modules.keys() & {
             pipeline,
             "src.tennis_scene.configuration.dataset",
-            "src.submodules.models.ecpose.runtime",
-            "src.submodules.models.fasthmr.assets",
             "src.tennis_scene.pipeline.components.ball_detection",
         }
         assert not unexpected, sorted(unexpected)

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import runpy
 import subprocess
 import sys
 from pathlib import Path
@@ -246,39 +245,3 @@ def test_fp32_attention_uses_one_explicit_plan_for_accuracy_and_speed(
         assert speed_dir == variant / "speed-bbbbbbbbb-threads4-1/trt16"
         assert call.count("--conversion") == (0 if reuse_plan else 2)
     assert not (tmp_path / output / "trt16-trace2").exists()
-
-
-@pytest.mark.parametrize(
-    ("options", "error"),
-    [
-        (["--backend", "pt32", "--parity", "not_measured"], "invalid choice: 'pt32'"),
-        (["--backend", "pt16"], "the following arguments are required: --parity"),
-    ],
-)
-def test_accuracy_cli_requires_explicit_opt_out(
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    options: list[str],
-    error: str,
-) -> None:
-    monkeypatch.syspath_prepend(str(RUN))
-    script = str(RUN / "edgecrafter.py")
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        [
-            script,
-            "evaluate",
-            "--model",
-            "ecpose-l-o365",
-            "--manifest-sha256",
-            "a" * 64,
-            "--output",
-            "unused",
-            *options,
-        ],
-    )
-    with pytest.raises(SystemExit) as result:
-        runpy.run_path(script, run_name="__main__")
-    assert result.value.code == 2
-    assert error in capsys.readouterr().err

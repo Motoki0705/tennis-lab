@@ -7,8 +7,6 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from src.submodules.models.ecpose.inference import require_weight
-from src.submodules.models.fasthmr.assets import require_checkpoint_sha256
 from src.submodules.smpl_assets import require_smpl_asset
 from src.tasks.person_tracking.court_linking import LinkingConfig
 from src.tasks.player_association.appearance.encoders import build_encoder
@@ -18,12 +16,6 @@ from src.tennis_scene.pipeline.components.ball.ball_annotations import (
 )
 from src.tennis_scene.pipeline.components.ball.ball_detection import BallDetectionModule
 from src.tennis_scene.pipeline.components.body.body_placement import BodyPlacementModule
-from src.tennis_scene.pipeline.components.body.ecpose import (
-    ECPoseDetectionsModule,
-    ECPoseFeaturesModule,
-    ECPoseModule,
-)
-from src.tennis_scene.pipeline.components.body.fasthmr import FastHMRModule
 from src.tennis_scene.pipeline.components.body.gvhmr import GVHMRModule
 from src.tennis_scene.pipeline.components.body.hmr2_features import HMR2FeaturesModule
 from src.tennis_scene.pipeline.components.court.court_kp import CourtKPModule
@@ -49,10 +41,6 @@ from src.tennis_scene.pipeline.components.people.player_selection import (
 )
 from src.tennis_scene.pipeline.components.people.pose_estimation import (
     PoseEstimationModule,
-)
-from src.tennis_scene.pipeline.recipes.registry import (
-    ECPOSE_RECIPE,
-    FASTHMR_RECIPE,
 )
 from src.tennis_scene.pipeline.runtime.inference_runtime import (
     InferenceComponent,
@@ -112,39 +100,24 @@ def standard_model_components(
         if not people
         else appearance(cfg.tracking.encoder, cfg.tracking_encoder_weights)
     )
-    if cfg.ecpose is None:
-        pose = PersonPoseFeaturesModule(
-            cfg.people, cfg.tracking.features, enabled=people
-        )
-        pose_spec, pose_preprocessing = pose.model_specs().get("pose"), None
-        people_inference: dict[str, Any] = {
-            "person_detection": PersonDetectionModule(
-                cfg.people,
-                enabled=people,
-                merge_duplicates=cfg.merge_duplicate_person_boxes,
-            ),
-            "person_pose_features": pose,
-        }
-    else:
-        ecpose = ECPoseModule(cfg.ecpose)
-        pose_spec, pose_preprocessing = ecpose.spec, ecpose.cache_identity()
-        people_inference = {
-            ECPOSE_RECIPE: ecpose,
-            "person_detection": ECPoseDetectionsModule(),
-            "person_pose_features": ECPoseFeaturesModule(),
-        }
+    pose = PersonPoseFeaturesModule(cfg.people, cfg.tracking.features, enabled=people)
+    pose_spec = pose.model_specs().get("pose")
+    people_inference: dict[str, Any] = {
+        "person_detection": PersonDetectionModule(
+            cfg.people,
+            enabled=people,
+            merge_duplicates=cfg.merge_duplicate_person_boxes,
+        ),
+        "person_pose_features": pose,
+    }
     selection, sampling = (
         LinkingConfig(max_candidates=cfg.max_tracks_per_camera),
         CropSamplingConfig(),
     )
-    body_inference = (
-        {
-            "hmr2_features": HMR2FeaturesModule(cfg.people, enabled=body),
-            "gvhmr": GVHMRModule(cfg.people, enabled=body),
-        }
-        if cfg.fasthmr is None
-        else {FASTHMR_RECIPE: FastHMRModule(cfg.fasthmr)}
-    )
+    body_inference = {
+        "hmr2_features": HMR2FeaturesModule(cfg.people, enabled=body),
+        "gvhmr": GVHMRModule(cfg.people, enabled=body),
+    }
     return {
         "court_detection": CourtKPModule(cfg.court_kp),
         **(
@@ -169,7 +142,6 @@ def standard_model_components(
             enabled=people,
             expected_pose=pose_spec,
             expected_encoder=tracking,
-            pose_preprocessing=pose_preprocessing,
         ),
         "player_selection": PlayerSelectionModule(
             selection,
@@ -200,7 +172,6 @@ def standard_model_components(
             cfg.player_placement,
             reprojection_px=cfg.player_reprojection_px,
             enabled=body,
-            fasthmr=cfg.fasthmr,
         ),
     }
 
@@ -220,27 +191,7 @@ def declared_model_identities(
     ):
         return {}
     specs = component.model_specs()
-    file_identity = cfg.court_kp.asset_catalog.file_identity
-    if cfg.fasthmr is None or stage not in {FASTHMR_RECIPE, "body_placement"}:
-        identities = dict(model_identities(specs, file_identity))
-        if cfg.ecpose is not None and stage == ECPOSE_RECIPE:
-            checkpoint_identity = identities[ECPOSE_RECIPE]["assets"]["checkpoint"]
-            require_weight(
-                cfg.ecpose.checkpoint,
-                cfg.ecpose.release,
-                sha256=checkpoint_identity["sha256"],
-            )
-        return identities
-    pins = {path: name for name, path in cfg.fasthmr.pinned_weights.items()}
-
-    def bind_pinned_asset(path: Path) -> dict[str, Any]:
-        identity: dict[str, Any] = file_identity(path)
-        name = pins.get(path)
-        if name is not None:
-            require_checkpoint_sha256(name, path, identity["sha256"])
-        return identity
-
-    return dict(model_identities(specs, bind_pinned_asset))
+    return dict(model_identities(specs, cfg.court_kp.asset_catalog.file_identity))
 
 
 def publication_model_identities(cfg: PipelineRuntimeConfig) -> dict[str, Any]:
@@ -262,29 +213,15 @@ def enabled_model_assets(cfg: PipelineRuntimeConfig) -> dict[str, Path]:
     ``publication_model_identities`` and ``declared_model_identities`` helpers.
     """
     people, body = cfg.enabled["person_observations"], cfg.enabled["gvhmr"]
-    body_assets = (
-        cfg.people.body_assets()
-        if cfg.fasthmr is None
-        else {
-            f"fasthmr_{name}": path
-            for name, path in {
-                **cfg.fasthmr.inference_weights,
-                **cfg.fasthmr.geometry_weights,
-            }.items()
-        }
-    )
-    person_assets = (
-        {
-            "detector"
-            if cfg.people.detector == "dino"
-            else cfg.people.detector: cfg.people.detection_assets()["checkpoint"],
-            "vitpose"
-            if cfg.people.pose == "vitpose-h"
-            else cfg.people.pose: cfg.people.pose_assets()["pose"],
-        }
-        if cfg.ecpose is None
-        else {"ecpose": cfg.ecpose.checkpoint}
-    )
+    body_assets = cfg.people.body_assets()
+    person_assets = {
+        "detector"
+        if cfg.people.detector == "dino"
+        else cfg.people.detector: cfg.people.detection_assets()["checkpoint"],
+        "vitpose"
+        if cfg.people.pose == "vitpose-h"
+        else cfg.people.pose: cfg.people.pose_assets()["pose"],
+    }
     event_checkpoint = (
         None if cfg.event_detection is None else cfg.event_detection.checkpoint
     )
@@ -446,9 +383,7 @@ def gvhmr_settings(cfg: PipelineRuntimeConfig) -> dict[str, Any]:
 
 
 def body_placement_settings(cfg: PipelineRuntimeConfig) -> dict[str, Any]:
-    body = (
-        {"assets": _gvhmr_body_assets(cfg)}
-        if cfg.fasthmr is None
-        else {"recipe": cfg.recipe}
-    )
-    return {"config": cfg.player_placement.recorded_settings(), **body}
+    return {
+        "config": cfg.player_placement.recorded_settings(),
+        "assets": _gvhmr_body_assets(cfg),
+    }

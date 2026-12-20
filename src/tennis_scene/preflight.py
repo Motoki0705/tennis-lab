@@ -11,8 +11,6 @@ from omegaconf import DictConfig
 from yaml import YAMLError
 
 from src.submodules.models import validate_dino_extension
-from src.submodules.models.ecpose.releases import RELEASES as EDGECRAFTER_RELEASES
-from src.submodules.models.fasthmr.assets import CHECKPOINT_SHA256
 from src.tasks.player_association.appearance.encoders import (
     CLIP_REID_PROFILE,
     encoder_weights,
@@ -30,12 +28,7 @@ from src.tennis_scene.installation_assets import (
     LEGACY_PEOPLE_ASSETS,
 )
 from src.tennis_scene.pipeline.recipes.assets import enabled_model_assets
-from src.tennis_scene.pipeline.recipes.registry import (
-    ECPOSE_RECIPE,
-    FASTHMR_RECIPE,
-    STANDARD_RECIPE,
-    parse_recipe,
-)
+from src.tennis_scene.pipeline.recipes.registry import STANDARD_RECIPE, parse_recipe
 from src.tennis_scene.pipeline.runtime.model_assets import people_model_names
 from src.tennis_scene.pipeline.runtime.tensorrt_assets import engine_rebuild_hint
 from src.utils.checksum import FileIntegrityError, dual_sha256
@@ -109,7 +102,7 @@ def configured_requirements(cfg: DictConfig) -> tuple[AssetRequirement, ...]:
             for filename in _ENGINE_FILES:
                 add(f"{name}_engine_{index}/{filename}", PathRole.CHECKPOINT, root, filename, engine_file=True)
 
-    recipe = parse_recipe(value.get("recipe", STANDARD_RECIPE))
+    parse_recipe(value.get("recipe", STANDARD_RECIPE))
     detector, pose = people_model_names(models)
     checkpoint("court", section("court_kp")["checkpoint"])
     checkpoint("ball", section("ball_detection")["checkpoint"])
@@ -118,35 +111,22 @@ def configured_requirements(cfg: DictConfig) -> tuple[AssetRequirement, ...]:
         add("ball_event_refiner", PathRole.CHECKPOINT, cast(str, event["checkpoint"]),
             digest=cast(str | None, event.get("checkpoint_sha256")))
     if section("person_observations")["enabled"]:
-        if recipe == ECPOSE_RECIPE:
-            ecpose = section("ecpose")
-            release = EDGECRAFTER_RELEASES.get(cast(str, ecpose["model"]))
-            if release is None or not release.has_pose:
-                raise ValueError("ECPose requires ecpose-l-o365 or ecpose-x-o365")
-            add("ecpose", PathRole.CHECKPOINT, cast(str, ecpose["checkpoint"]),
-                digest=release.sha256, size_bytes=release.size)
-            add("ecpose_model_config", PathRole.EXTERNAL_ASSET,
-                cast(str, ecpose["repository"]), release.family, "configs", release.config)
-            if ecpose.get("engine") is not None:
-                for name in _ENGINE_FILES:
-                    add(f"ecpose_{name}", PathRole.CHECKPOINT, cast(str, ecpose["engine"]), name)
-        else:
-            if detector == "dino":
-                checkpoint("detector", models["dino_checkpoint"])
-                engines(detector, "dino_detector")
-            if pose == "vitpose-h":
-                checkpoint("vitpose", models["vitpose_checkpoint"])
-                engines(pose, "vitpose")
-            for selected, name, checkpoint_key, runtime_name in (
-                (detector, "rfdetr-l", "rfdetr_checkpoint", "rfdetr_l"),
-                (pose, "rtmpose-x", "rtmpose_checkpoint", "rtmpose_x"),
-            ):
-                if selected != name:
-                    continue
-                if runtime_name not in people_runtime or checkpoint_key not in models:
-                    raise ValueError(f"{name} requires {checkpoint_key} and runtime.{runtime_name}")
-                checkpoint(name, models[checkpoint_key])
-                engines(name, runtime_name)
+        if detector == "dino":
+            checkpoint("detector", models["dino_checkpoint"])
+            engines(detector, "dino_detector")
+        if pose == "vitpose-h":
+            checkpoint("vitpose", models["vitpose_checkpoint"])
+            engines(pose, "vitpose")
+        for selected, name, checkpoint_key, runtime_name in (
+            (detector, "rfdetr-l", "rfdetr_checkpoint", "rfdetr_l"),
+            (pose, "rtmpose-x", "rtmpose_checkpoint", "rtmpose_x"),
+        ):
+            if selected != name:
+                continue
+            if runtime_name not in people_runtime or checkpoint_key not in models:
+                raise ValueError(f"{name} requires {checkpoint_key} and runtime.{runtime_name}")
+            checkpoint(name, models[checkpoint_key])
+            engines(name, runtime_name)
         tracking = section("person_tracking")
         uses_clip = tracking["encoder"] == CLIP_REID_PROFILE
         tracking_path = encoder_weights(cast(str, tracking["encoder"]), checkpoint_root=roots.checkpoint_root,
@@ -171,15 +151,7 @@ def configured_requirements(cfg: DictConfig) -> tuple[AssetRequirement, ...]:
                 checkpoint("association_encoder", association_path.relative_to(roots.checkpoint_root))
         if uses_clip:
             engines("clip_reid", "clip_reid")
-    if recipe == FASTHMR_RECIPE:
-        runtime = PipelineRuntimeConfig.from_config(cfg, bind_inputs=False)
-        assert runtime.fasthmr is not None
-        fast = runtime.fasthmr
-        for name, fast_path in {**fast.inference_weights, **fast.geometry_weights}.items():
-            add(f"fasthmr_{name}", PathRole.CHECKPOINT, fast_path.relative_to(roots.checkpoint_root),
-                digest=CHECKPOINT_SHA256.get(name))
-        add("fasthmr_demo_config", PathRole.EXTERNAL_ASSET, fast.demo_config.relative_to(roots.external_asset_root))
-    elif section("gvhmr")["enabled"]:
+    if section("gvhmr")["enabled"]:
         checkpoint("hmr2", models["hmr2_checkpoint"])
         checkpoint("gvhmr", models["gvhmr_checkpoint"])
         engines("hmr2", "hmr2")
@@ -188,11 +160,10 @@ def configured_requirements(cfg: DictConfig) -> tuple[AssetRequirement, ...]:
             digest=pins["body_model"].sha256)
         for name, path in cast(Mapping[str, str], models["smpl_assets"]).items():
             checkpoint(f"smpl_{name}", path)
-    installation_only = ("dinov3", "smpl_faces", "smpl_smpl_neutral_joint_regressor") if recipe != FASTHMR_RECIPE else ("dinov3", "smpl_faces")
-    for name in installation_only:
+    for name in ("dinov3", "smpl_faces", "smpl_smpl_neutral_joint_regressor"):
         if name not in {item.name for item in requirements}:
             checkpoint(name, pins[name].filename)
-    if recipe != ECPOSE_RECIPE and detector == "dino":
+    if detector == "dino":
         for name, suffix in (("dino_models", "models/__init__.py"), ("dino_util", "util/__init__.py"),
                              ("dino_ops", "models/dino/ops/src/vision.cpp")):
             add(name, PathRole.EXTERNAL_ASSET, cast(str, models["dino_repository"]), suffix)
@@ -230,41 +201,28 @@ def standard_requirements(cfg: PipelineRuntimeConfig) -> tuple[AssetRequirement,
     pins["association_encoder"] = pins["tracking_encoder"]
     requirements = []
     for name, path in enabled_model_assets(cfg).items():
-        if name.startswith("fasthmr_"):
-            requirements.append(AssetRequirement(name, path, CHECKPOINT_SHA256.get(name.removeprefix("fasthmr_"))))
-        elif name == "ecpose" and cfg.ecpose is not None:
-            release = cfg.ecpose.release
-            requirements.append(AssetRequirement(name, path, release.sha256, size_bytes=release.size))
-        elif name == "ball_event_refiner":
+        if name == "ball_event_refiner":
             requirements.append(AssetRequirement(name, path, cfg.require_event_detection().checkpoint_sha256))
         else:
             pin = pins[name]
             requirements.append(AssetRequirement(name, path, pin.sha256, size_bytes=pin.size_bytes))
-    if cfg.fasthmr is not None:
-        requirements.append(AssetRequirement("fasthmr_demo_config", cfg.fasthmr.demo_config))
-    if cfg.ecpose is not None:
-        requirements.append(AssetRequirement("ecpose_model_config", cfg.ecpose.model_config))
-        if cfg.ecpose.engine is not None:
-            requirements.extend(AssetRequirement(f"ecpose_{name}", cfg.ecpose.engine / name)
-                                for name in _ENGINE_FILES)
     def engines(name: str, roots: tuple[Path, ...]) -> None:
         requirements.extend(AssetRequirement(f"{name}_engine_{index}/{filename}", root / filename, engine_file=True)
             for index, root in enumerate(roots) for filename in _ENGINE_FILES)
 
     if cfg.enabled["person_observations"]:
-        if cfg.ecpose is None:
-            engines(cfg.people.detector, cfg.people.detector_runtime.engines)
-            engines(cfg.people.pose, cfg.people.pose_runtime.engines)
+        engines(cfg.people.detector, cfg.people.detector_runtime.engines)
+        engines(cfg.people.pose, cfg.people.pose_runtime.engines)
         appearance = cfg.player_association.appearance
         if cfg.tracking.encoder == CLIP_REID_PROFILE or (appearance is not None and appearance.encoder == CLIP_REID_PROFILE):
             engines("clip_reid", cfg.people.runtime.clip_reid.backend.engines)
-    if cfg.enabled["gvhmr"] and cfg.fasthmr is None:
+    if cfg.enabled["gvhmr"]:
         engines("hmr2", cfg.people.runtime.hmr2.backend.engines)
         engines("gvhmr", cfg.people.runtime.gvhmr.backend.engines)
     for name in ("dinov3", "smpl_faces"):
         asset = pins[name]
         requirements.append(AssetRequirement(name, cfg.resolver.resolve(PathRole.CHECKPOINT, asset.filename), asset.sha256))
-    if cfg.fasthmr is None and "smpl_smpl_neutral_joint_regressor" not in {item.name for item in requirements}:
+    if "smpl_smpl_neutral_joint_regressor" not in {item.name for item in requirements}:
         asset = pins["smpl_smpl_neutral_joint_regressor"]
         requirements.append(AssetRequirement(asset.name, cfg.resolver.resolve(PathRole.CHECKPOINT, asset.filename), asset.sha256))
     source_files = {
@@ -274,7 +232,7 @@ def standard_requirements(cfg: PipelineRuntimeConfig) -> tuple[AssetRequirement,
         "dinov3_hub": cfg.resolver.resolve(PathRole.EXTERNAL_ASSET, "dinov3/hubconf.py"),
         "dinov3_backbones": cfg.resolver.resolve(PathRole.EXTERNAL_ASSET, "dinov3/dinov3/hub/backbones.py"),
     }
-    if cfg.ecpose is not None or cfg.people.detector != "dino":
+    if cfg.people.detector != "dino":
         source_files = {name: path for name, path in source_files.items() if not name.startswith("dino_")}
     requirements.extend(AssetRequirement(name, path) for name, path in source_files.items())
     sample_pins = {cfg.roots.data_root / "samples" / item.filename: item.sha256 for item in PUBLISHED_FILES}
