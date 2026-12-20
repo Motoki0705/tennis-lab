@@ -212,6 +212,56 @@ def test_all_pr_and_main_events_require_lint_and_cpu_units() -> None:
                 ), (path, run)
 
 
+@pytest.mark.parametrize("failure", ["install", "backend", "test", "missing_summary"])
+def test_unit_summary_distinguishes_preparation_from_test_failure(
+    tmp_path: Path, failure: str
+) -> None:
+    job = _workflow()["jobs"]["tests"]
+    steps = {step["name"]: step for step in job["steps"]}
+    summary = steps["Summarize test measurements"]
+    directory = tmp_path / steps["Upload test measurements"]["with"]["path"]
+    env = {
+        **os.environ,
+        "GITHUB_STEP_SUMMARY": str(tmp_path / "job.md"),
+        "GITHUB_SHA": "a" * 40,
+        "GITHUB_RUN_ID": "17",
+        "GITHUB_RUN_ATTEMPT": "2",
+        "RUNNER_OS": "Linux",
+        "RUNNER_ARCH": "X64",
+    }
+    preparation = failure in {"install", "backend"}
+    for name, variable in (
+        ("Checkout", "CHECKOUT"),
+        ("Set up uv and Python 3.11", "SETUP_UV"),
+        ("Install locked CPU environment", "INSTALL"),
+        ("Verify CPU backend", "BACKEND"),
+        ("Test", "TEST"),
+    ):
+        step_id = steps[name]["id"]
+        assert summary["env"][variable] == "${{ steps." + step_id + ".outcome }}"
+        env[variable] = "failure" if failure == variable.lower() else "success"
+    if preparation:
+        env["TEST"] = "skipped"
+        if failure == "install":
+            env["BACKEND"] = "skipped"
+    elif failure == "test":
+        directory.mkdir(parents=True)
+        (directory / "summary.md").write_text("1 test failed")
+    result = subprocess.run(
+        ["bash", "-c", summary["run"]], cwd=tmp_path, env=env,
+        capture_output=True, text=True, timeout=5,
+    )
+    assert (result.returncode == 0) == (failure != "missing_summary"), result.stderr
+    record = (directory / "preparation.md").read_text()
+    assert env["GITHUB_SHA"] in record
+    assert ("pytest did not start" in record) == preparation
+    if failure != "missing_summary":
+        assert f"{failure}=failure" in record
+    body = (tmp_path / "job.md").read_text()
+    assert record in body
+    assert ("1 test failed" in body) == (failure == "test")
+
+
 def test_spin_hides_cuda_only_for_direct_unit_ci(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -278,10 +328,56 @@ def test_python_check_rejects_failed_skipped_or_cancelled_jobs() -> None:
 
 
 @pytest.mark.parametrize(
+    ("option", "via_environment"),
+    [
+        ("python_files=test_preview.py", False),
+        ("python_functions=test_preview_rejects_*", True),
+        ("python_classes=TestPreview", False),
+    ],
+)
+def test_direct_unit_ci_rejects_collection_overrides(
+    tmp_path: Path, option: str, via_environment: bool
+) -> None:
+    _copy_unit_command(tmp_path)
+    for directory in ("tests/unit", "src/tennis_web/tests"):
+        (tmp_path / directory).mkdir(parents=True)
+    (tmp_path / "tests/unit/test_preview.py").write_text(
+        "def test_preview_rejects_invalid(): pass\n"
+    )
+    (tmp_path / "src/tennis_web/tests/test_web.py").write_text(
+        "class TestWeb:\n    def test_routes(self): pass\n"
+    )
+    env = headless_environment(dict(os.environ))
+    command = [sys.executable, "-m", "spin", "test", "--unit-ci", "--serial", "--no-cov"]
+    if via_environment:
+        env["PYTEST_ADDOPTS"] = f"-o {option}"
+    else:
+        command.extend(["-o", option])
+    result = subprocess.run(
+        command, cwd=tmp_path, env=env, capture_output=True, text=True, timeout=30
+    )
+    output = result.stdout + result.stderr
+    assert result.returncode != 0, output
+    assert f"CPU Unit requires {option.split('=')[0]} from pyproject.toml" in output
+
+
+def _copy_unit_command(tmp_path: Path) -> None:
+    (tmp_path / ".spin").mkdir()
+    for source in ("pyproject.toml", ".spin/cmds.py"):
+        shutil.copyfile(REPO_ROOT / source, tmp_path / source)
+    shutil.copytree(
+        REPO_ROOT / "scripts/ci_metrics",
+        tmp_path / "scripts/ci_metrics",
+        ignore=shutil.ignore_patterns("__pycache__", "node_modules"),
+    )
+
+
+@pytest.mark.parametrize(
     "scenario",
     [
         "ok",
         "test_failure",
+        "unit_boundaries",
         "collection_error",
         "zero",
         "skip",
@@ -303,14 +399,7 @@ def test_actions_unit_command_enforces_collection_and_execution(
     assert command[workers] == "4"
     # Keep the local probe within two workers while exercising cross-worker checks.
     command[workers] = "2"
-    (tmp_path / ".spin").mkdir()
-    for source in ("pyproject.toml", ".spin/cmds.py"):
-        shutil.copyfile(REPO_ROOT / source, tmp_path / source)
-    shutil.copytree(
-        REPO_ROOT / "scripts/ci_metrics",
-        tmp_path / "scripts/ci_metrics",
-        ignore=shutil.ignore_patterns("__pycache__", "node_modules"),
-    )
+    _copy_unit_command(tmp_path)
     # Exercise both filename patterns, unmarked units and a mixed Web module.
     # Accidental imports of other layers fail before marker selection.
     samples = {
@@ -337,6 +426,36 @@ def test_actions_unit_command_enforces_collection_and_execution(
             "@pytest.fixture\ndef broken(): raise RuntimeError('setup failure')\n"
             "def test_setup(broken): pass"
         )
+    elif scenario == "unit_boundaries":
+        # Each operation would reach a real boundary if its guard went missing.
+        samples["tests/unit/test_boundaries.py"] = """
+import multiprocessing
+import socket
+import subprocess
+import sys
+
+from pytorch_lightning import Trainer
+
+
+def test_process():
+    subprocess.run([sys.executable, "-c", "pass"], check=True, timeout=5)
+
+
+def test_process_pool():
+    process = multiprocessing.Process()
+    process.start()
+    process.join(timeout=5)
+
+
+def test_server():
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+
+
+@pytest.mark.parametrize("method", ["fit", "validate", "test"])
+def test_trainer(method):
+    getattr(Trainer, method)(None)
+"""
     elif scenario == "collection_error":
         samples["tests/unit/test_bad.py"] = 'raise ImportError("broken unit import")'
     elif scenario == "skip":
@@ -381,6 +500,13 @@ def test_actions_unit_command_enforces_collection_and_execution(
     elif scenario == "test_failure":
         assert summary["counts"] == {"failed": 2, "passed": 3}
         assert "setup failure" in output and "AssertionError" in output
+    elif scenario == "unit_boundaries":
+        assert summary["counts"] == {"passed": 3, "failed": 6}
+        for operation in (
+            "subprocess.Popen", "multiprocessing.Process.start", "socket.bind",
+            "Trainer.fit", "Trainer.validate", "Trainer.test",
+        ):
+            assert f"CPU Unit cannot execute {operation}" in output, output
     elif scenario == "collection_error":
         assert summary["collection_results"]
         assert "broken unit import" in output

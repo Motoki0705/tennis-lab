@@ -57,6 +57,7 @@ jobs:
       CUDA_VISIBLE_DEVICES: ""
     steps:
       - name: Checkout
+        id: checkout
         uses: actions/checkout@v7
         with:
           submodules: false
@@ -70,8 +71,10 @@ jobs:
           cache-dependency-glob: uv.lock
           cache-suffix: cpu
       - name: Install locked CPU environment
+        id: install
         run: uv sync --locked --no-group gpu --group cpu
       - name: Verify CPU backend
+        id: backend
         run: |
           .venv/bin/python - <<'PY'
           import torch
@@ -80,6 +83,7 @@ jobs:
           print(f"torch={torch.__version__}, torchvision={torchvision.__version__}")
           PY
       - name: Test
+        id: unit
         env:
           UV_CACHE_HIT: ${{ steps.setup-uv.outputs.cache-hit }}
         run: >-
@@ -87,7 +91,29 @@ jobs:
           --output .ci-metrics/unit --workers 4 -- --unit-ci
       - name: Summarize test measurements
         if: always()
-        run: cat .ci-metrics/unit/summary.md >> "$GITHUB_STEP_SUMMARY"
+        env:
+          CHECKOUT: ${{ steps.checkout.outcome }}
+          SETUP_UV: ${{ steps.setup-uv.outcome }}
+          INSTALL: ${{ steps.install.outcome }}
+          BACKEND: ${{ steps.backend.outcome }}
+          TEST: ${{ steps.unit.outcome }}
+        run: |
+          set -euo pipefail
+          dir=.ci-metrics/unit
+          mkdir -p "$dir"
+          {
+            echo "### CPU Unit preparation"
+            echo "Revision $GITHUB_SHA, run $GITHUB_RUN_ID, attempt $GITHUB_RUN_ATTEMPT"
+            echo "Runner $RUNNER_OS $RUNNER_ARCH, Python target 3.11"
+            echo "Checkout=$CHECKOUT setup-uv=$SETUP_UV install=$INSTALL backend=$BACKEND test=$TEST"
+          } > "$dir/preparation.md"
+          if [[ "$TEST" == skipped ]]; then
+            echo "pytest did not start. See preparation step outcomes above." >> "$dir/preparation.md"
+            cat "$dir/preparation.md" >> "$GITHUB_STEP_SUMMARY"
+            test "$CHECKOUT" != success || test "$SETUP_UV" != success || test "$INSTALL" != success || test "$BACKEND" != success
+          else
+            cat "$dir/preparation.md" "$dir/summary.md" >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Upload test measurements
         if: always()
         uses: actions/upload-artifact@v7

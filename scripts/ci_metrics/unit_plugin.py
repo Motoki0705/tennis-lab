@@ -2,18 +2,34 @@
 
 from __future__ import annotations
 
+import tomllib
 from collections.abc import Generator
+from pathlib import Path
 from typing import Any
 
 import pytest
+
+pytest_plugins = ("scripts.ci_metrics.unit_boundaries",)
 
 _ROOTS = ("tests/unit", "src/tennis_web/tests")
 _EXCLUDED = {"local_data", "cuda", "postgres", "system_deps", "integration", "e2e"}
 _modules: set[str] = set()
 
 
-def pytest_configure() -> None:
+def pytest_configure(config: pytest.Config) -> None:
     _modules.clear()
+    # The effective ini values already include -o and PYTEST_ADDOPTS. Read
+    # the repository file separately before any collectors use those values.
+    project = Path(__file__).resolve().parents[2] / "pyproject.toml"
+    if config.inipath != project or config.rootpath != project.parent:
+        raise pytest.UsageError("CPU Unit requires the repository pyproject.toml and root")
+    with project.open("rb") as stream:
+        canonical = tomllib.load(stream)["tool"]["pytest"]["ini_options"]
+    for name in ("python_files", "python_classes", "python_functions"):
+        if config.getini(name) != canonical[name]:
+            raise pytest.UsageError(
+                f"CPU Unit requires {name} from pyproject.toml: {canonical[name]!r}"
+            )
 
 
 def pytest_collectreport(report: pytest.CollectReport) -> None:

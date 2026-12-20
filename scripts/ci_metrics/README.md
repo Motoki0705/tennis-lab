@@ -9,6 +9,10 @@ On every worker, [unit_plugin.py](unit_plugin.py) checks file discovery and comp
 with the selection. The runner verifies the worker inventories, executed phases and JUnit results.
 The `Python` check requires both `Lint` and `CPU Unit` to succeed.
 
+Collection rules must match `pyproject.toml`. The [runtime checks](unit_boundaries.py) reject process launches,
+socket connections and listeners, and Lightning training and evaluation loops.
+The artifact includes `preparation.md` with runner details and step outcomes even when setup fails before pytest starts.
+
 [#4762 Test moves, fault injection and measured budget overruns (Japanese)](4762/evidence.md)
 
 ## Lane registry and planning

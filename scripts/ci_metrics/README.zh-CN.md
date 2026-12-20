@@ -8,6 +8,10 @@
 核对收集到的文件和筛选前后应执行的 node ID。测量工具核对各 worker 的清单、执行阶段及 JUnit 结果。
 `Python` 要求 `Lint` 和 `CPU Unit` 均成功。
 
+收集规则必须与 `pyproject.toml` 一致。[运行时检查](unit_boundaries.py) 会拒绝启动子进程、
+套接字连接与监听，以及 Lightning 训练和评估循环。
+即使环境准备失败、pytest 未启动，也会上传记录运行环境和各步骤结果的 `preparation.md`。
+
 [#4762 测试迁移、故障注入和超出预算的实测结果（日语）](4762/evidence.md)
 
 ## 通道注册表与计划

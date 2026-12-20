@@ -8,6 +8,10 @@
 収集ファイルと選択前後の対象 node ID を照合します。ランナーは worker 間の一覧、実行 phase、JUnit の一致を検証します。
 `Python` は `Lint` と `CPU Unit` の両方の成功を要求します。
 
+収集規則は `pyproject.toml` と照合し、[実行時の検査](unit_boundaries.py) で子プロセスの起動、
+ソケットの接続・待ち受け、Lightning の学習・評価ループを拒否します。
+pytest 開始前の準備失敗時にも、runner 情報と各工程の結果を `preparation.md` に記録してアップロードします。
+
 [#4762 試験移動の対応表・故障注入・基準超過の実測](4762/evidence.md)
 
 ## レーン登録表と計画

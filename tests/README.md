@@ -120,6 +120,11 @@ SIGALRM を使うので main thread からだけ使え、入れ子にはでき�
 両方とも `unit` の明示は不要。Web の統合試験には `integration`、公開入口の試験には `e2e` を付ける。
 `integration`、`e2e`、`cuda`、`local_data`、`postgres`、`system_deps` は選択から外す。
 収集エラー、対象の漏れ・混入、0 件、選択した試験の skip は失敗になる。
+Unit 専用の実行では、設定ファイル・ルートと `python_files`・`python_classes`・`python_functions` を
+リポジトリの `pyproject.toml` と照合する。個別の絞り込みには通常の pytest を使う。
+[実行時の検査](../scripts/ci_metrics/unit_boundaries.py) は子プロセス起動、ソケットの接続・待ち受け、
+Lightning Trainer の fit・validate・test を検出する。同一プロセスで引数の拒否や代替処理への値渡しを検査する場合も、
+公開 CLI で成果物を生成・再読込する経路は E2E に分ける。
 
 Integration と E2E は定期実行せず、該当する接続・公開入口の変更時や大規模変更時に、担当者が
 `bash .agents/ops/pytest_locked.sh <対象パス>` でローカル実行する。
