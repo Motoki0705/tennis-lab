@@ -149,3 +149,11 @@ def markdown(plan: dict[str, Any]) -> str:
             f"| {suite['id']} | {suite['owner']} | {suite['reason']} | {evidence} |"
         )
     return "\n".join(lines) + "\n"
+
+
+if __name__ == "__main__":
+    raise SystemExit(
+        "scripts.ci_metrics.plan was retired. CI runs spin test --unit-ci "
+        "without a lane plan. Use python -m scripts.ci_metrics.prepush --list "
+        "to preview local checks."
+    )

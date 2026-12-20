@@ -70,6 +70,11 @@ def test_local_gpu_workflows_are_manual_owner_gated_and_read_only() -> None:
 
 def test_cuda_workflow_runs_serial_marker_tests_under_shared_lock() -> None:
     workflow, text = _load_workflow("local-gpu-tests.yml")
+    job = workflow["jobs"]["cuda-tests"]
+    cuda = next(step for step in job["steps"] if "spin test --all --serial -m cuda" in step.get("run", ""))
+    assert cuda["if"] == "inputs.target == 'cuda'"
+    assert cuda["env"]["TENNIS_LAB_RUN_CUDA_TESTS"] == "1"
+    assert "TENNIS_LAB_RUN_CUDA_TESTS" not in job.get("env", {})
 
     assert "git submodule update --init --depth 1 third_party/DINO" in text
     assert "TENNIS_LAB_BUILD_CUDA_OPS=1" in text
@@ -92,6 +97,7 @@ def test_cuda_workflow_runs_serial_marker_tests_under_shared_lock() -> None:
     )
     assert local["if"] == "inputs.target == 'local-data'"
     assert local["env"]["CUDA_VISIBLE_DEVICES"] == ""
+    assert "TENNIS_LAB_RUN_CUDA_TESTS" not in local["env"]
     assert "local_data and not cuda" in local["run"]
     assert '"$ACCEPTANCE_TEST_FILE"' in local["run"]
     assert "-p scripts.ci_metrics.require_execution" in local["run"]

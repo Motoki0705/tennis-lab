@@ -69,6 +69,8 @@ jobs:
 
       - name: Run CUDA tests under the shared GPU lock
         if: inputs.target == 'cuda'
+        env:
+          TENNIS_LAB_RUN_CUDA_TESTS: "1"
         shell: bash
         run: |
           set -euo pipefail

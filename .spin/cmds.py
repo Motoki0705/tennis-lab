@@ -586,7 +586,8 @@ def test(
             coverage=coverage,
             serial=serial,
             extra_args=pytest_args,
-        )
+        ),
+        environment={**os.environ, "CUDA_VISIBLE_DEVICES": ""} if unit_ci else None,
     )
 
 

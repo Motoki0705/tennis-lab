@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import runpy
 import shlex
 import shutil
 import subprocess
@@ -14,6 +15,7 @@ from typing import Any, cast
 
 import pytest
 import yaml
+from click.testing import CliRunner
 
 from scripts.ci_metrics.runner import test_environment as headless_environment
 
@@ -126,13 +128,44 @@ def test_labeler_ignores_only_record_paths(changes: str) -> None:
         assert not any(_matches_actions_path(ordinary, pattern) for pattern in ignored)
 
 
-def test_all_pr_and_main_events_require_lint_and_cpu_units() -> None:
-    workflow = _workflow()
+def _check_triggers(workflow: dict[str, Any]) -> None:
+    # A pause must be explicit in the Actions UI. Never accept a lost trigger
+    # or a partial return to service as an intentional maintenance window.
+    if workflow.get("run-name") == "Manual CI (automatic runs paused)":
+        assert workflow["on"] == {"workflow_dispatch": None}
+        return
     assert workflow["on"] == {
         "pull_request": None,
         "push": {"branches": ["main"]},
         "workflow_dispatch": None,
     }
+
+
+def test_ci_pause_and_recovery_require_an_explicit_transition() -> None:
+    automatic = {
+        "pull_request": None,
+        "push": {"branches": ["main"]},
+        "workflow_dispatch": None,
+    }
+    manual = {"workflow_dispatch": None}
+    paused = "Manual CI (automatic runs paused)"
+    _check_triggers({"on": automatic})
+    _check_triggers({"on": manual, "run-name": paused})
+    for invalid in (
+        {"on": manual},
+        {"on": automatic, "run-name": paused},
+        {"on": {**manual, "push": automatic["push"]}},
+        {"on": {**manual, "pull_request": None}},
+        {"on": {**automatic, "pull_request": {"paths": ["src/**"]}}},
+        {"on": {}, "run-name": paused},
+    ):
+        with pytest.raises(AssertionError):
+            _check_triggers(invalid)
+
+
+def test_all_pr_and_main_events_require_lint_and_cpu_units() -> None:
+    workflow = _workflow()
+    _check_triggers(workflow)
     jobs = workflow["jobs"]
     assert set(jobs) == {"lint", "tests", "python"}
     for name in ("lint", "tests"):
@@ -177,6 +210,48 @@ def test_all_pr_and_main_events_require_lint_and_cpu_units() -> None:
                         "test:startup",
                     )
                 ), (path, run)
+
+
+def test_spin_hides_cuda_only_for_direct_unit_ci(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    test = runpy.run_path(str(REPO_ROOT / ".spin/cmds.py"))["test"]
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "0")
+    observed = []
+
+    def capture(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        env = kwargs["env"] if kwargs["env"] is not None else os.environ
+        observed.append(env["CUDA_VISIBLE_DEVICES"])
+        return subprocess.CompletedProcess(command, 0)
+
+    monkeypatch.setattr(subprocess, "run", capture)
+    for args in (["--unit-ci"], ["--all", "-m", "cuda"]):
+        result = CliRunner().invoke(test, args)
+        assert result.exit_code == 0, result.exception
+    assert observed == ["", "0"]
+    assert os.environ["CUDA_VISIBLE_DEVICES"] == "0"
+
+
+@pytest.mark.parametrize("existing", [False, True])
+def test_retired_plan_command_fails_without_writing(
+    tmp_path: Path, existing: bool
+) -> None:
+    output = tmp_path / "plan.json"
+    if existing:
+        output.write_text("previous plan")
+    result = subprocess.run(
+        [sys.executable, "-m", "scripts.ci_metrics.plan", "--output", str(output)],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+    assert result.returncode != 0
+    assert "retired" in result.stderr and "--unit-ci" in result.stderr
+    if existing:
+        assert output.read_text() == "previous plan"
+    else:
+        assert not output.exists()
 
 
 def test_python_check_rejects_failed_skipped_or_cancelled_jobs() -> None:
