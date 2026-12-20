@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import hashlib
+import json
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
@@ -10,6 +13,7 @@ from src.tasks.ball_detection.data.datasets.contracts import (
     MeijiClip,
     MeijiClipInfo,
     MeijiFrame,
+    Split,
     TrackNetClip,
     TrackNetFrame,
     WebClip,
@@ -17,6 +21,7 @@ from src.tasks.ball_detection.data.datasets.contracts import (
     clip_paths,
 )
 from src.tasks.ball_detection.data.datasets.events import ClipEvents
+from src.tasks.ball_detection.data.datasets.reader import BallDataset
 from src.tasks.ball_detection.data.datasets.writer import dataset_writer
 from tests.support.tasks.ball_detection.meiji import match_events
 from tests.support.tasks.ball_detection.revision import fixed_revision as fixed_revision
@@ -282,3 +287,89 @@ def meiji_4cam_root(tmp_path: Path) -> Path:
             records.append(header)
         writer.publish((header, "test") for header in records)
     return root
+
+
+@pytest.fixture
+def meiji_3cam_root(meiji_4cam_root: Path, tmp_path: Path) -> Path:
+    example = BallDataset(meiji_4cam_root, "meiji")
+    camera = example.read_clip(example.clips[0].clip_id)
+    assert camera.info is not None
+    info = camera.info.model_copy(
+        update={
+            "frame_count": 4,
+            "events_sha256": None,
+            "cameras": tuple(
+                source.model_copy(
+                    update={"source_frame_end": source.source_frame_start + 3}
+                )
+                for source in camera.info.cameras[:3]
+            ),
+        }
+    )
+    root = tmp_path / "3cam"
+    records: list[tuple[MeijiClip, Split]] = []
+    with dataset_writer(root, "meiji") as writer:
+        for original in example.clips[:3]:
+            assert isinstance(original, MeijiClip)
+            clip = original.model_copy(
+                update={"recording_kind": "3cam", "events": None, "frame_count": 4}
+            )
+            observed = _point(
+                "observed",
+                xy_native=(5.0, 5.0),
+                xy_image=(float(np.float32(2.6)), float(np.float32(2.6))),
+                reported_visibility="visible",
+            )
+            points = (
+                observed,
+                observed.model_copy(
+                    update={
+                        "kind": "interpolated",
+                        "reported_visibility": "not_independently_visible",
+                        "support_frames": (0, 2),
+                    }
+                ),
+                observed,
+                _point("unresolved", reported_visibility="unknown"),
+            )
+            rows = [
+                MeijiFrame.model_validate(
+                    {
+                        **camera.rows[0].model_dump(),
+                        "frame_index": i,
+                        "pts": i * 2000,
+                        "annotation_pts": i * 2000,
+                        "time_seconds": i / 30,
+                        "point": point,
+                        "normalized_xy": (5 / 25, 5 / 13) if i < 3 else None,
+                        "break_before": i == 0,
+                        "segment_id": 0,
+                    }
+                )
+                for i, point in enumerate(points)
+            ]
+            writer.encode_clip(clip, ((row, _pixels(42)) for row in rows))
+            records.append((clip, "val"))
+        writer.sidecar(clip.clip_info, info)
+        writer.publish(records)
+    return root
+
+
+def _seal_fixture_change(root: Path, changed: Path) -> None:
+    path = root / "hashes.json"
+    manifest = json.loads(path.read_bytes())
+    for entry in manifest["files"]:
+        if entry[0] == changed.relative_to(root).as_posix():
+            entry[1:] = [
+                changed.stat().st_size,
+                hashlib.sha256(changed.read_bytes()).hexdigest(),
+            ]
+    manifest["digest"] = hashlib.sha256(
+        json.dumps(manifest["files"], separators=(",", ":")).encode()
+    ).hexdigest()
+    path.write_text(json.dumps(manifest))
+
+
+def _rewrite_jsonl(root: Path, path: Path, rows: list[dict[str, Any]]) -> None:
+    path.write_text("".join(json.dumps(row) + "\n" for row in rows))
+    _seal_fixture_change(root, path)
