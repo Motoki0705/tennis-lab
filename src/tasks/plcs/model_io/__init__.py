@@ -6,9 +6,7 @@ from src.tasks.plcs.model_io.contracts import (
     PLCSInputProfile,
     PLCSPhysicalPrediction,
     PLCSPreparedBatch,
-    PLCSReferenceMetadata,
     PLCSReprojectionTarget,
-    plcs_reference_metadata_from_batch,
 )
 from src.tasks.plcs.model_io.court_keypoint_checkpoint import (
     prepare_plcs_checkpoint_court_keypoint_config,
@@ -33,12 +31,10 @@ __all__ = [
     "PLCSPhysicalPrediction",
     "PLCSPreparedBatch",
     "PLCSReprojectionTarget",
-    "PLCSReferenceMetadata",
     "PLCSStandardBoundModelIO",
     "bind_plcs_model_io",
     "build_plcs_model_io",
     "prepare_plcs_checkpoint_court_keypoint_config",
-    "plcs_reference_metadata_from_batch",
     "validate_plcs_checkpoint_court_keypoints",
     "write_plcs_checkpoint_court_keypoints",
 ]

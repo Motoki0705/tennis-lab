@@ -11,13 +11,11 @@ import torch
 from numpy.typing import NDArray
 from torch import Tensor
 
-from src.tasks.base.data import ReferenceViewSelection, StableCameraIdTable
 from src.tasks.base.generate_dataset import (
     PHYSICAL_V1_SELECTOR,
     CourtKeypointContract,
     CourtKeypointContractMismatchError,
     CourtReferenceFrameProvenance,
-    CourtViewRecord,
     build_physical_court_provenance,
     resolve_court_keypoint_contract,
 )
@@ -27,11 +25,9 @@ from src.tasks.base.model_io import (
     validate_model_artifact_court_keypoint_contract,
 )
 from src.tasks.blcs.model_io import (
-    BLCSReferenceMetadata,
     BLCSTrajectoryPrediction,
     TrajectoryBoundModelIO,
     TrajectoryModelIOAdapter,
-    blcs_reference_metadata_from_batch,
 )
 from src.tasks.blcs.model_io.checkpoints import load_checkpoint_model
 from src.utils.configuration import PathResolver
@@ -74,16 +70,20 @@ class BLCSPredictor(BasePredictor[BLCSTrajectoryPrediction]):
             device: Inference device.
 
         """
-        self.model_io = model_io
-        self.model = model_io.model.to(device)
-        self.io_adapter = cast("TrajectoryModelIOAdapter", model_io.adapter)
-        self.device = device
-        self.norm_scale_xyz = norm_scale_xyz
         self.court_keypoint_contract = (
             court_keypoint_contract
             if isinstance(court_keypoint_contract, CourtKeypointContract)
             else resolve_court_keypoint_contract(court_keypoint_contract)
         )
+        if self.court_keypoint_contract.selector != PHYSICAL_V1_SELECTOR:
+            raise CourtKeypointContractMismatchError(
+                "BLCS inference only supports physical_v1 CourtKP20."
+            )
+        self.model_io = model_io
+        self.model = model_io.model.to(device)
+        self.io_adapter = cast("TrajectoryModelIOAdapter", model_io.adapter)
+        self.device = device
+        self.norm_scale_xyz = norm_scale_xyz
         self.model.eval()
 
     @property
@@ -140,7 +140,6 @@ class BLCSPredictor(BasePredictor[BLCSTrajectoryPrediction]):
         *,
         batch_size: int,
         explicit: tuple[CourtReferenceFrameProvenance, ...] | None = None,
-        reference_metadata: BLCSReferenceMetadata | None = None,
     ) -> tuple[CourtReferenceFrameProvenance, ...]:
         batch_provenance = batch.get("court_reference_provenance")
         if (
@@ -155,23 +154,7 @@ class BLCSPredictor(BasePredictor[BLCSTrajectoryPrediction]):
                 "Explicit BLCS prediction provenance does not match the batch."
             )
         raw = explicit if explicit is not None else batch_provenance
-        if reference_metadata is not None:
-            metadata_provenance = tuple(
-                selection.provenance for selection in reference_metadata.selections
-            )
-            if raw is not None and (
-                not isinstance(raw, (tuple, list)) or tuple(raw) != metadata_provenance
-            ):
-                raise ModelInputContractError(
-                    "BLCS prediction provenance and typed reference metadata do "
-                    "not match."
-                )
-            raw = metadata_provenance
         if raw is None:
-            if self.court_keypoint_contract.selector != PHYSICAL_V1_SELECTOR:
-                raise ValueError(
-                    "camera_view_v2 prediction requires explicit reference-frame provenance."
-                )
             return tuple(build_physical_court_provenance() for _ in range(batch_size))
         if not isinstance(raw, (tuple, list)) or len(raw) != batch_size:
             raise ValueError(
@@ -192,59 +175,6 @@ class BLCSPredictor(BasePredictor[BLCSTrajectoryPrediction]):
             )
         return typed
 
-    @staticmethod
-    def _same_reference_metadata(
-        left: BLCSReferenceMetadata,
-        right: BLCSReferenceMetadata,
-    ) -> bool:
-        """Compare typed metadata without tensor truth-value coercion."""
-        return bool(
-            left.selections == right.selections
-            and left.stable_camera_id_tables == right.stable_camera_id_tables
-            and left.track_query_contract == right.track_query_contract
-            and torch.equal(left.reference_view_index, right.reference_view_index)
-            and torch.equal(left.view_camera_ids, right.view_camera_ids)
-            and torch.equal(left.reference_camera_id, right.reference_camera_id)
-            and torch.equal(
-                left.reference_from_physical,
-                right.reference_from_physical,
-            )
-            and torch.equal(
-                left.physical_from_reference,
-                right.physical_from_reference,
-            )
-        )
-
-    def _resolve_reference_metadata(
-        self,
-        batch: Mapping[str, object],
-        explicit: BLCSReferenceMetadata | None,
-    ) -> BLCSReferenceMetadata | None:
-        parsed = blcs_reference_metadata_from_batch(batch)
-        if (
-            explicit is not None
-            and parsed is not None
-            and not self._same_reference_metadata(
-                explicit,
-                parsed,
-            )
-        ):
-            raise ModelInputContractError(
-                "Explicit BLCS reference metadata does not match the batch."
-            )
-        metadata = explicit if explicit is not None else parsed
-        if self.court_keypoint_contract.selector == PHYSICAL_V1_SELECTOR:
-            if metadata is not None:
-                raise ModelInputContractError(
-                    "physical_v1 BLCS inference cannot consume reference metadata."
-                )
-        elif metadata is None:
-            raise ModelInputContractError(
-                "camera_view_v2 BLCS inference requires explicit typed "
-                "reference_metadata."
-            )
-        return metadata
-
     def _validate_direct_contract(
         self,
         document: Mapping[str, object] | None,
@@ -262,16 +192,11 @@ class BLCSPredictor(BasePredictor[BLCSTrajectoryPrediction]):
         denormalize: bool,
         court_reference_provenance: tuple[CourtReferenceFrameProvenance, ...]
         | None = None,
-        reference_metadata: BLCSReferenceMetadata | None = None,
     ) -> BLCSTrajectoryPrediction:
         """Validate, execute, and decode one typed trajectory batch."""
-        metadata = self._resolve_reference_metadata(batch, reference_metadata)
-        model_batch = dict(batch)
-        if metadata is not None:
-            model_batch.update(metadata.to_batch_fields())
         moved = {
             key: value.to(self.device) if isinstance(value, Tensor) else value
-            for key, value in model_batch.items()
+            for key, value in batch.items()
         }
         with torch.no_grad():
             prediction = self.model_io.run(moved)
@@ -281,7 +206,6 @@ class BLCSPredictor(BasePredictor[BLCSTrajectoryPrediction]):
             batch,
             batch_size=int(position.shape[0]),
             explicit=court_reference_provenance,
-            reference_metadata=metadata,
         )
         if denormalize:
             position = self._denormalize_coords(position, self.norm_scale_xyz)
@@ -302,7 +226,6 @@ class BLCSPredictor(BasePredictor[BLCSTrajectoryPrediction]):
             ),
             court_reference_provenance=provenance,
             coordinates_in_metres=denormalize,
-            reference_metadata=metadata.cpu() if metadata is not None else None,
         )
 
     def predict_multiview_arrays(
@@ -316,7 +239,6 @@ class BLCSPredictor(BasePredictor[BLCSTrajectoryPrediction]):
         court_keypoint_document: Mapping[str, object] | None = None,
         court_reference_provenance: tuple[CourtReferenceFrameProvenance, ...]
         | None = None,
-        reference_metadata: BLCSReferenceMetadata | None = None,
     ) -> BLCSTrajectoryPrediction:
         """Build and predict one explicit multiview scene-array window."""
         if self.input_profile != "multiview":
@@ -334,7 +256,6 @@ class BLCSPredictor(BasePredictor[BLCSTrajectoryPrediction]):
             batch,
             denormalize=denormalize,
             court_reference_provenance=court_reference_provenance,
-            reference_metadata=reference_metadata,
         )
 
     def predict_scene(
@@ -343,88 +264,21 @@ class BLCSPredictor(BasePredictor[BLCSTrajectoryPrediction]):
         cameras: list[int],
         *,
         denormalize: bool,
-        reference_camera_id: str | None = None,
     ) -> BLCSTrajectoryPrediction:
         """Build the selected profile from a scene and return a typed decode."""
         scene_contract = scene.get("court_keypoint_contract")
-        if scene_contract is None:
-            if self.court_keypoint_contract.selector != PHYSICAL_V1_SELECTOR:
-                raise ValueError(
-                    "camera_view_v2 scene inference requires validated CourtKP metadata."
-                )
-        elif scene_contract != self.court_keypoint_contract:
+        if (
+            scene_contract is not None
+            and scene_contract != self.court_keypoint_contract
+        ):
             raise CourtKeypointContractMismatchError(
                 "Scene and predictor CourtKP contracts do not match."
             )
-        inference_scene: Mapping[str, object] = scene
-        if self.court_keypoint_contract.selector == PHYSICAL_V1_SELECTOR:
-            if reference_camera_id is not None:
-                raise ModelInputContractError(
-                    "physical_v1 scene inference must not specify a reference camera."
-                )
-            provenance = (build_physical_court_provenance(),)
-            reference_metadata = None
-        else:
-            if reference_camera_id is None:
-                raise ValueError(
-                    "camera_view_v2 scene inference requires reference_camera_id."
-                )
-            raw_cameras = scene.get("cameras")
-            if not isinstance(raw_cameras, list):
-                raise ValueError("scene.cameras must be a list.")
-            complete_views = tuple(
-                camera.get("court_view") if isinstance(camera, Mapping) else None
-                for camera in raw_cameras
-            )
-            if any(not isinstance(view, CourtViewRecord) for view in complete_views):
-                raise ValueError(
-                    "camera_view_v2 scene cameras require validated metadata."
-                )
-            typed_complete_views = cast(
-                "tuple[CourtViewRecord, ...]",
-                complete_views,
-            )
-            selected_views: list[CourtViewRecord] = []
-            selected_cameras: list[dict[str, object]] = []
-            for camera_index in cameras:
-                raw_camera = raw_cameras[camera_index]
-                if not isinstance(raw_camera, Mapping):
-                    raise TypeError("Each scene camera must be a mapping.")
-                view = typed_complete_views[camera_index]
-                selected_views.append(view)
-                selected_cameras.append(dict(raw_camera))
-            table = StableCameraIdTable.from_complete_scene_camera_ids(
-                tuple(view.camera_id for view in typed_complete_views)
-            )
-            selection = ReferenceViewSelection.create(
-                stable_camera_id_table=table,
-                selected_views=tuple(selected_views),
-                reference_camera_id=reference_camera_id,
-            )
-            frame = selection.provenance
-            inference_scene = {**scene, "cameras": selected_cameras}
-            cameras = list(range(len(selected_cameras)))
-            provenance = (frame,)
-            fields = selection.to_tensor_fields(dtype=torch.float32)
-            forward = fields["reference_from_physical"].unsqueeze(0)
-            reference_metadata = BLCSReferenceMetadata(
-                selections=(selection,),
-                stable_camera_id_tables=(table,),
-                reference_view_index=fields["reference_view_index"].unsqueeze(0),
-                view_camera_ids=fields["view_camera_ids"].unsqueeze(0),
-                reference_camera_id=fields["reference_camera_id"].unsqueeze(0),
-                reference_from_physical=forward,
-                physical_from_reference=forward.transpose(-1, -2),
-            )
-        batch = self.io_adapter.build_inference_batch_from_scene(
-            inference_scene,
-            cameras,
-        )
+        batch = self.io_adapter.build_inference_batch_from_scene(scene, cameras)
         return self.predict_batch(
             batch,
             denormalize=denormalize,
-            court_reference_provenance=provenance,
-            reference_metadata=reference_metadata,
+            court_reference_provenance=(build_physical_court_provenance(),),
         )
 
     def predict(
@@ -438,7 +292,6 @@ class BLCSPredictor(BasePredictor[BLCSTrajectoryPrediction]):
         court_keypoint_document: Mapping[str, object] | None = None,
         court_reference_provenance: tuple[CourtReferenceFrameProvenance, ...]
         | None = None,
-        reference_metadata: BLCSReferenceMetadata | None = None,
     ) -> BLCSTrajectoryPrediction:
         """Predict and return the adapter's typed trajectory decode.
 
@@ -462,5 +315,4 @@ class BLCSPredictor(BasePredictor[BLCSTrajectoryPrediction]):
             },
             denormalize=denormalize,
             court_reference_provenance=court_reference_provenance,
-            reference_metadata=reference_metadata,
         )

@@ -4,18 +4,11 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
-from dataclasses import dataclass
 from typing import cast
 
 import torch
 from torch import Tensor
 
-from src.tasks.base.evaluation import (
-    PairedReferencePositionMetrics,
-    compute_axis_wise_position_error,
-    compute_paired_reference_position_metrics,
-    stratify_metric_by_reference_view_index,
-)
 from src.tasks.base.generate_dataset import CourtReferenceFrameProvenance
 from src.tasks.base.training.metric_logging import format_metric_threshold
 from src.tasks.plcs.court_keypoint_contract import (
@@ -81,50 +74,6 @@ def _physical_metric_values(
     )
 
 
-@dataclass(frozen=True, slots=True)
-class PLCSReferenceMetricEvidence:
-    """Target-frame PLCS training metric evidence."""
-
-    position: PairedReferencePositionMetrics
-
-    def to_flat_dict(self) -> dict[str, float]:
-        """Return stable scalar names, including local-reference strata."""
-        axis = self.position.axis_wise_position_error
-        result = {
-            "y_sign_accuracy": self.position.y_sign_accuracy,
-            "x_error_m": axis.x,
-            "y_error_m": axis.y,
-            "z_error_m": axis.z,
-        }
-        result.update(
-            {
-                f"reference_index_{index}_position_error_m": value
-                for index, value in self.position.local_reference_index_error.items()
-            }
-        )
-        return result
-
-
-def compute_plcs_reference_metric_evidence(
-    prediction_position_m: Tensor,
-    target_position_m: Tensor,
-    reference_view_index: Tensor,
-    *,
-    valid_mask: Tensor | None = None,
-    y_zero_tolerance_m: float = 0.0,
-) -> PLCSReferenceMetricEvidence:
-    """Compute PLCS position, Y-sign, axis, and local-index evidence."""
-    return PLCSReferenceMetricEvidence(
-        position=compute_paired_reference_position_metrics(
-            prediction_position_m,
-            target_position_m,
-            reference_view_index,
-            valid_mask=valid_mask,
-            zero_tolerance=y_zero_tolerance_m,
-        ),
-    )
-
-
 class PLCSMetrics:
     """Compute and track PLCS evaluation metrics.
 
@@ -169,10 +118,6 @@ class PLCSMetrics:
         self._x_errors: list[Tensor] = []
         self._y_errors: list[Tensor] = []
         self._z_errors: list[Tensor] = []
-        self._reference_index_error_sums: dict[int, float] = {}
-        self._reference_index_error_counts: dict[int, int] = {}
-        self._num_y_sign_correct = 0
-        self._num_y_sign_targets = 0
         self._canonical_error_sum = 0.0
         self._canonical_error_count = 0
         self._canonical_pck_correct = 0
@@ -469,7 +414,6 @@ class PLCSMetrics:
         frame_observed: Tensor | None = None,
         court_reference_provenance: Sequence[CourtReferenceFrameProvenance]
         | None = None,
-        reference_view_index: Tensor | None = None,
         pred_canonical_pose: Tensor | None = None,
         target_canonical_pose: Tensor | None = None,
         pred_world_kp_3d: Tensor | None = None,
@@ -490,13 +434,6 @@ class PLCSMetrics:
             dict: Current batch metrics.
 
         """
-        reference_metrics: dict[str, float] = {}
-        reference_pred_position = denormalize_court_position(pred_position)
-        reference_target_position = denormalize_court_position(target_position)
-        if not isinstance(reference_pred_position, Tensor) or not isinstance(
-            reference_target_position, Tensor
-        ):
-            raise TypeError("PLCS metric denormalization must preserve tensors.")
         frame_valid: Tensor | None = None
         if padding_mask is not None:
             frame_padding = (
@@ -528,96 +465,6 @@ class PLCSMetrics:
             frame_valid=frame_valid,
             frame_rate_hz=frame_rate_hz,
         )
-        if reference_view_index is not None:
-            sample_valid = (
-                torch.ones(
-                    pred_position.shape[0],
-                    dtype=torch.bool,
-                    device=pred_position.device,
-                )
-                if frame_valid is None
-                else frame_valid.reshape(frame_valid.shape[0], -1).any(dim=1)
-            )
-            if bool(sample_valid.any().item()):
-                reference_valid = (
-                    None if frame_valid is None else frame_valid[sample_valid]
-                )
-                valid_reference_indices = reference_view_index[sample_valid]
-                valid_reference_prediction = reference_pred_position[sample_valid]
-                valid_reference_target = reference_target_position[sample_valid]
-                y_sign_eligible = valid_reference_target[..., 1].abs() > 0.0
-                if reference_valid is not None:
-                    y_sign_eligible &= reference_valid
-                y_sign_correct = torch.sign(valid_reference_prediction[..., 1]).eq(
-                    torch.sign(valid_reference_target[..., 1])
-                )
-                if bool(y_sign_eligible.any().item()):
-                    reference_metrics = compute_plcs_reference_metric_evidence(
-                        valid_reference_prediction,
-                        valid_reference_target,
-                        valid_reference_indices,
-                        valid_mask=reference_valid,
-                    ).to_flat_dict()
-                else:
-                    axis_error = compute_axis_wise_position_error(
-                        valid_reference_prediction,
-                        valid_reference_target,
-                        valid_mask=reference_valid,
-                    )
-                    reference_metrics = {
-                        "x_error_m": axis_error.x,
-                        "y_error_m": axis_error.y,
-                        "z_error_m": axis_error.z,
-                    }
-                self._num_y_sign_correct += int(
-                    y_sign_correct[y_sign_eligible].sum().item()
-                )
-                self._num_y_sign_targets += int(y_sign_eligible.sum().item())
-                reference_metric_dtype = (
-                    torch.float64
-                    if torch.float64
-                    in (
-                        valid_reference_prediction.dtype,
-                        valid_reference_target.dtype,
-                    )
-                    else torch.float32
-                )
-                sample_errors = torch.linalg.vector_norm(
-                    valid_reference_prediction.to(dtype=reference_metric_dtype)
-                    - valid_reference_target.to(dtype=reference_metric_dtype),
-                    dim=-1,
-                ).reshape(valid_reference_indices.shape[0], -1)
-                if reference_valid is not None:
-                    flat_reference_valid = reference_valid.reshape(
-                        valid_reference_indices.shape[0], -1
-                    )
-                    sample_errors = sample_errors.masked_fill(
-                        ~flat_reference_valid, 0.0
-                    ).sum(dim=1) / flat_reference_valid.sum(dim=1)
-                else:
-                    sample_errors = sample_errors.mean(dim=1)
-                reference_metrics.update(
-                    {
-                        f"reference_index_{index}_position_error_m": value
-                        for index, value in stratify_metric_by_reference_view_index(
-                            sample_errors,
-                            valid_reference_indices,
-                        ).items()
-                    }
-                )
-                for index, sample_error in zip(
-                    valid_reference_indices.detach().cpu().tolist(),
-                    sample_errors.detach().cpu().tolist(),
-                    strict=True,
-                ):
-                    self._reference_index_error_sums[index] = (
-                        self._reference_index_error_sums.get(index, 0.0)
-                        + float(sample_error)
-                    )
-                    self._reference_index_error_counts[index] = (
-                        self._reference_index_error_counts.get(index, 0) + 1
-                    )
-
         positions_are_meters = court_reference_provenance is not None
         if court_reference_provenance is not None:
             pred_position, pred_rotation = _physical_metric_values(
@@ -695,7 +542,6 @@ class PLCSMetrics:
             "x_error_m": x_error.mean().item(),
             "y_error_m": y_error.mean().item(),
             "z_error_m": z_error.mean().item(),
-            **reference_metrics,
             **canonical_metrics,
             **world_metrics,
         }
@@ -760,18 +606,6 @@ class PLCSMetrics:
         }
         metrics[position_accuracy_key] = pos_accuracy
         metrics[angle_accuracy_key] = angle_accuracy
-        if self._num_y_sign_targets:
-            metrics["y_sign_accuracy"] = (
-                self._num_y_sign_correct / self._num_y_sign_targets
-            )
-        metrics.update(
-            {
-                f"reference_index_{index}_position_error_m": (
-                    total / self._reference_index_error_counts[index]
-                )
-                for index, total in self._reference_index_error_sums.items()
-            }
-        )
         if self.predict_canonical_pose:
             if self._canonical_error_count == 0:
                 raise RuntimeError(
@@ -821,6 +655,4 @@ __all__ = [
     "CANONICAL_POSE_DIAGNOSTIC_KEYS",
     "CANONICAL_POSE_HEADLINE_KEYS",
     "PLCSMetrics",
-    "PLCSReferenceMetricEvidence",
-    "compute_plcs_reference_metric_evidence",
 ]

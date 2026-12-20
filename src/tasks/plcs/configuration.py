@@ -224,7 +224,7 @@ class PLCSModelConfig:
     """Exact model-variant mapping, validated once before model construction."""
 
     name: str
-    input_profile: str | None
+    input_profile: str
     values: Mapping[str, object]
 
     @classmethod
@@ -243,27 +243,28 @@ class PLCSModelConfig:
             required=fields,
             allowed=fields,
         )
-        input_profile: str | None = None
         expected_profile = (
             "monocular" if name == "plcs_monocular_gvhmr" else "multiview"
         )
-        if "io" in mapping:
-            io = _exact(
-                mapping["io"],
-                path="model.io",
-                required={"input_profile"},
-                allowed={"input_profile"},
-            )
-            input_profile = _string(io, "input_profile", path="model.io")
-            if input_profile not in {"multiview", "monocular"}:
-                raise SemanticConfigurationError(
-                    "model.io.input_profile must be 'multiview' or 'monocular'."
-                )
-        if input_profile != expected_profile:
+        profile_error = (
+            f"model.name={name!r} requires model.io.input_profile="
+            f"{expected_profile!r}."
+        )
+        if "io" not in mapping:
+            raise SemanticConfigurationError(profile_error)
+        io = _exact(
+            mapping["io"],
+            path="model.io",
+            required={"input_profile"},
+            allowed={"input_profile"},
+        )
+        input_profile = _string(io, "input_profile", path="model.io")
+        if input_profile not in {"multiview", "monocular"}:
             raise SemanticConfigurationError(
-                f"model.name={name!r} requires model.io.input_profile="
-                f"{expected_profile!r}."
+                "model.io.input_profile must be 'multiview' or 'monocular'."
             )
+        if input_profile != expected_profile:
+            raise SemanticConfigurationError(profile_error)
         hidden = _integer(mapping, "hidden_dim", path="model")
         heads = _integer(mapping, "num_heads", path="model")
         if hidden <= 0 or heads <= 0 or hidden % heads:
@@ -594,7 +595,6 @@ _DATA_COMMON = {
     "augmentation",
     "adapter_camera_index",
     "min_cameras",
-    "evaluation_reference_camera_id",
 }
 
 
@@ -605,10 +605,9 @@ class PLCSDataConfig:
     batch_size: int
     num_workers: int
     pin_memory: bool
-    input_profile: str | None
+    input_profile: str
     adapter_camera_index: int
     num_court_tokens: int | None
-    evaluation_reference_camera_id: str | None
     values: Mapping[str, object]
 
     @classmethod
@@ -638,7 +637,6 @@ class PLCSDataConfig:
                     "sampling_weights",
                     "camera_candidates",
                     "min_cameras",
-                    "evaluation_reference_camera_id",
                 }
             ),
             allowed=allowed,
@@ -725,12 +723,11 @@ class PLCSDataConfig:
         ):
             raise SemanticConfigurationError("data.seq_stride must be positive.")
         mode = _string(mapping, "mode", path="data")
-        if model.input_profile == "multiview":
-            allowed_modes = {"multiview_sequence"}
-        elif model.input_profile == "monocular":
-            allowed_modes = {"monocular_sequence"}
-        else:
-            allowed_modes = {"frame", "sequence"}
+        allowed_modes = (
+            {"multiview_sequence"}
+            if model.input_profile == "multiview"
+            else {"monocular_sequence"}
+        )
         if mode not in allowed_modes:
             raise SemanticConfigurationError(
                 f"data.mode={mode!r} is incompatible with "
@@ -761,19 +758,6 @@ class PLCSDataConfig:
         num_court_tokens = _integer(mapping, "num_court_kp", path="data")
         if num_court_tokens <= 0:
             raise SemanticConfigurationError("data.num_court_kp must be positive.")
-        evaluation_reference_camera_id = (
-            _string(mapping, "evaluation_reference_camera_id", path="data")
-            if "evaluation_reference_camera_id" in mapping
-            else None
-        )
-        if (
-            evaluation_reference_camera_id is not None
-            and not evaluation_reference_camera_id.strip()
-        ):
-            raise SemanticConfigurationError(
-                "data.evaluation_reference_camera_id must be a non-empty stable "
-                "camera identity."
-            )
         resolved = dict(mapping)
         resolved["augmentation"] = augmentation
         return cls(
@@ -785,7 +769,6 @@ class PLCSDataConfig:
             input_profile=model.input_profile,
             adapter_camera_index=adapter,
             num_court_tokens=num_court_tokens,
-            evaluation_reference_camera_id=evaluation_reference_camera_id,
             values=MappingProxyType(resolved),
         )
 
@@ -1159,9 +1142,7 @@ def _validate_visualization_boundary(config: DictConfig) -> None:
             "paths",
         },
     )
-    court_keypoint_contract = PLCSCourtKeypointRuntimeConfig.from_config(
-        config
-    ).contract
+    PLCSCourtKeypointRuntimeConfig.from_config(config)
     resolver = configuration_contracts.PLCSPathConfig.from_config(config).resolver
     visualization_fields = {
         "mode",
@@ -1177,7 +1158,6 @@ def _validate_visualization_boundary(config: DictConfig) -> None:
         "device",
         "style",
         "view_3d",
-        "reference_camera_id",
     }
     visualization = _exact(
         require_config_mapping(root, "visualization", path="configuration"),
@@ -1197,19 +1177,8 @@ def _validate_visualization_boundary(config: DictConfig) -> None:
     SceneVisualizationConfig.from_mapping(
         visualization,
         resolver=resolver,
-        extension_keys={"canonical_pose_source", "reference_camera_id"},
+        extension_keys={"canonical_pose_source"},
     )
-    reference_camera_id = visualization["reference_camera_id"]
-    if court_keypoint_contract.camera_view_semantics and mode == "predict":
-        if not isinstance(reference_camera_id, str) or not reference_camera_id.strip():
-            raise SemanticConfigurationError(
-                "camera_view_v2 prediction visualization requires an explicit "
-                "visualization.reference_camera_id."
-            )
-    elif reference_camera_id is not None:
-        raise SemanticConfigurationError(
-            "visualization.reference_camera_id is only valid for camera_view_v2."
-        )
     source = _string(visualization, "canonical_pose_source", path="visualization")
     if source not in {"gt", "prediction"}:
         raise SemanticConfigurationError(
@@ -1324,14 +1293,11 @@ def _validate_script_boundary(
             raise SemanticConfigurationError("data.num_workers must be non-negative.")
         _boolean(data, "pin_memory", path="data")
         if _string(data, "mode", path="data") not in {
-            "frame",
-            "sequence",
             "multiview_sequence",
             "monocular_sequence",
         }:
             raise SemanticConfigurationError(
-                "data.mode must be 'frame', 'sequence', 'multiview_sequence', or "
-                "'monocular_sequence'."
+                "data.mode must be 'multiview_sequence' or 'monocular_sequence'."
             )
         if _integer(data, "adapter_camera_index", path="data") < 0:
             raise SemanticConfigurationError(
@@ -1587,7 +1553,7 @@ def _validate_script_boundary(
             SceneVisualizationConfig.from_mapping(
                 visualization,
                 resolver=resolver,
-                extension_keys={"canonical_pose_source", "reference_camera_id"},
+                extension_keys={"canonical_pose_source"},
             )
             parse_scene_style(visualization["style"])
             parse_view_3d(visualization["view_3d"])
@@ -1848,7 +1814,6 @@ class PLCSAnalysisRuntimeConfig:
                     "checkpoint",
                     "device",
                     "canonical_pose_source",
-                    "reference_camera_id",
                     "style",
                     "view_3d",
                 },

@@ -65,7 +65,6 @@ const dom = {
   device: byId("device"),
   cameras: byId("cameras"),
   cameraCount: byId("camera-count"),
-  referenceCamera: byId("reference-camera"),
   windowStart: byId("window-start"),
   windowLength: byId("window-length"),
   windowHint: byId("window-hint"),
@@ -90,7 +89,6 @@ const state = {
   scene: null,
   detail: null,
   cameras: new Set(),
-  reference: null,
   windowStart: 0,
   windowLength: 1,
   poseSource: "gt",
@@ -541,7 +539,6 @@ function clearSceneView() {
   state.requestToken += 1;
   state.detail = null;
   state.cameras = new Set();
-  state.reference = null;
   state.frameCount = 0;
   state.frame = 0;
   state.phase = 0;
@@ -559,8 +556,6 @@ function clearSceneView() {
   dom.togglePred.setAttribute("aria-pressed", "true");
   dom.cameras.textContent = "";
   dom.cameraCount.textContent = "0";
-  dom.referenceCamera.textContent = "";
-  dom.referenceCamera.disabled = true;
   dom.windowHint.textContent = "–";
   dom.metrics.textContent = "";
   dom.warnings.textContent = "";
@@ -635,15 +630,6 @@ function applySceneDetail(detail) {
 
   renderCameras(cameras);
 
-  if (detail.reference_required) {
-    state.reference = cameras.length ? cameras[0].id : null;
-    dom.referenceCamera.disabled = false;
-    dom.referenceCamera.value = state.reference || "";
-  } else {
-    state.reference = null;
-    dom.referenceCamera.disabled = true;
-  }
-
   const windowInfo = detail.window || {};
   const maxLength =
     Number.isFinite(windowInfo.max_length) && windowInfo.max_length > 0
@@ -674,17 +660,6 @@ function renderCameras(cameras) {
     dom.cameras.append(label);
   }
   dom.cameraCount.textContent = String(state.cameras.size);
-
-  dom.referenceCamera.textContent = "";
-  for (const camera of cameras) {
-    const option = document.createElement("option");
-    option.value = camera.id || `camera_${camera.index}`;
-    option.textContent = camera.id || `camera_${camera.index}`;
-    dom.referenceCamera.append(option);
-  }
-  if (state.reference) {
-    dom.referenceCamera.value = state.reference;
-  }
 }
 
 function toggleCamera(index, checked) {
@@ -766,12 +741,6 @@ function settingsIssue() {
   if (maxViews && cameras.length > maxViews) {
     return `このモデルは最大 ${maxViews} カメラまでです`;
   }
-  if (state.detail.reference_required) {
-    if (!state.reference) return "参照カメラを選択してください";
-    if (!cameras.includes(selectedIndexById(state.reference))) {
-      return "参照カメラは選択中のカメラから選んでください";
-    }
-  }
   if (state.windowLength < 1) return "ウィンドウ長を1以上にしてください";
   if (state.windowLength > windowCeiling()) {
     return `ウィンドウ長は最大 ${windowCeiling()} frame です`;
@@ -780,13 +749,6 @@ function settingsIssue() {
     return "ウィンドウがシーンの範囲を超えています";
   }
   return null;
-}
-
-function selectedIndexById(cameraId) {
-  const detail = state.detail;
-  if (!detail) return -1;
-  const found = (detail.cameras || []).find((camera) => camera.id === cameraId);
-  return found ? Number(found.index) : -1;
 }
 
 function updateRunState() {
@@ -870,7 +832,6 @@ async function runPrediction() {
     family: state.family,
     scene: state.scene,
     cameras: requestCameras(),
-    reference_camera_id: state.detail.reference_required ? state.reference : null,
     window_start: state.windowStart,
     window_length: state.windowLength,
     canonical_pose_source: state.poseSource,
@@ -1209,11 +1170,6 @@ dom.cameras.addEventListener("change", (event) => {
   const input = event.target.closest(".camera");
   if (!input) return;
   toggleCamera(Number(input.value), input.checked);
-});
-
-dom.referenceCamera.addEventListener("change", () => {
-  state.reference = dom.referenceCamera.value || null;
-  updateRunState();
 });
 
 dom.windowStart.addEventListener("change", () => {

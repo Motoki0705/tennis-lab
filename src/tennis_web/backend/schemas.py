@@ -42,6 +42,12 @@ from src.tennis_scene.analytics.shot_analysis import (
     TrajectoryPoint,
 )
 from src.tennis_scene.analytics.shot_outcomes import ShotOutcomeKind, ShotOutcomeResult
+from src.tennis_scene.analytics.shot_pose_contract import (
+    SHOT_POSE_VERSION,
+    ShotPoseBasis,
+    ShotPoseMissKind,
+    ShotPoseOutcome,
+)
 from src.utils.tennis_scoring import CourtEnd, Side
 
 CONTRACT_VERSION = "tennis-web.v0"
@@ -414,6 +420,178 @@ class PositionPage(ResponseModel):
     limit: int
 
 
+class ShotPoseQuery(ResponseModel):
+    estimation_mode: EstimationMode = EstimationMode.BEST_ESTIMATE
+    player_id: str | None = None
+    stroke: StrokeType | None = None
+    outcome: ShotPoseOutcome | None = None
+    offset: int = Field(default=0, ge=0)
+    limit: int = Field(default=100, ge=1, le=500)
+
+
+class ShotPoseTimingGates(ResponseModel):
+    trunk_lean_deg: float
+    knee_flexion_deg: float
+
+
+class ShotPoseDefinition(ResponseModel):
+    """Measurement windows and gates of the served pose version."""
+
+    feature_window_sec: tuple[float, float] = Field(description="Window of the feature median around the contact.")
+    skeleton_window_sec: tuple[float, float] = Field(description="Requested window of the stored skeleton.")
+    timing_gates_deg: ShotPoseTimingGates = Field(
+        description="Largest change allowed over every candidate contact frame of the annotation width.",
+    )
+    min_distribution_shots: int
+    min_distribution_points: int
+
+
+class ShotPoseFeatureValue(ResponseModel):
+    value_deg: float | None
+    missing_reason: str | None
+    window_coverage: float | None = Field(description="Share of feature-window frames with supported joints.")
+    timing_spread_deg: float | None = Field(
+        description="Largest difference from the annotated frame's value over the candidate contact frames.",
+    )
+
+
+class ShotPoseOutcomeLabel(ResponseModel):
+    group: ShotPoseOutcome
+    basis: ShotPoseBasis | None
+    miss_kind: ShotPoseMissKind | None
+    held_reason: str | None
+    routes: list[str]
+    sources: list[str]
+    outcome_gt_label_ids: list[str]
+
+
+class ShotPoseInput(ResponseModel):
+    manifest_sha256: str
+    scene_schema_version: int
+    scene_sha256: str
+    scene_index_sha256: str
+    scene_metadata_sha256: str
+    pose_version: Literal["shot_pose.v1"]
+
+
+class ShotPoseEvidence(ResponseModel):
+    source_event_id: str
+    event_status: str
+    hitter_estimate_id: str | None
+    hitter_missing_reason: str | None
+    scene_player_id: str | None = Field(description="SceneResult identity of the hitter slot at the contact frame.")
+
+
+class ShotPoseRow(ResponseModel):
+    shot_id: str = Field(description="The shot list's ID of this contact.")
+    point_id: str
+    clip_id: str
+    frame: int
+    time_sec: float
+    frame_uncertainty: int | None
+    stroke: StrokeType | None
+    player_id: str | None
+    display_name: str | None
+    side: Side | None
+    hitter_slot: int | None = Field(description="Zero-based player index on the SceneResult P axis.")
+    pose_missing_reason: str | None
+    outcome: ShotPoseOutcomeLabel
+    trunk_lean: ShotPoseFeatureValue
+    knee_flexion: ShotPoseFeatureValue
+    sequence_missing_reason: str | None = Field(
+        description="Why the shot's skeleton window cannot be drawn in the court frame; null when it can.",
+    )
+    input: ShotPoseInput
+    input_sha256: str
+    evidence: ShotPoseEvidence
+
+
+class ShotPoseDistribution(ResponseModel):
+    q1: float
+    median: float
+    q3: float
+
+
+class ShotPoseFeatureSummary(ResponseModel):
+    count: int = Field(description="Shots of the group with a feature value.")
+    point_count: int
+    distribution: ShotPoseDistribution | None
+    distribution_hold_reason: Literal["fewer_than_min_shots", "fewer_than_min_points"] | None
+    missing_by_reason: dict[str, int]
+    example_shot_id: str | None = Field(description="Shot with a stored skeleton nearest the group median.")
+
+
+class ShotPoseGroup(ResponseModel):
+    player_id: str
+    stroke: StrokeType
+    outcome: Literal["success", "miss"]
+    miss_kind: ShotPoseMissKind | None = Field(description="Null for all misses or successes; set for one miss kind.")
+    shot_count: int
+    point_count: int
+    trunk_lean: ShotPoseFeatureSummary
+    knee_flexion: ShotPoseFeatureSummary
+
+
+class ShotPoseFeatureCoverage(ResponseModel):
+    with_value: int
+    missing_by_reason: dict[str, int]
+
+
+class ShotPoseCoverage(ResponseModel):
+    shots: int
+    by_outcome: dict[str, int]
+    outcome_held_by_reason: dict[str, int]
+    pose_missing_by_reason: dict[str, int]
+    trunk_lean: ShotPoseFeatureCoverage
+    knee_flexion: ShotPoseFeatureCoverage
+
+
+class ShotPosePage(ResponseModel):
+    source: EstimationSource
+    generation: str
+    pose_version: Literal["shot_pose.v1"] = SHOT_POSE_VERSION
+    unavailable_reason: Literal["reviewed_sequence_required", "shot_pose_requires_extraction"] | None
+    definition: ShotPoseDefinition
+    rows: list[ShotPoseRow]
+    total: int
+    offset: int
+    limit: int
+    coverage: ShotPoseCoverage = Field(description="Whole-match counts before filters and paging.")
+    groups: list[ShotPoseGroup] = Field(description="Whole-match summaries before filters and paging.")
+
+
+class ShotPoseContactWindow(ResponseModel):
+    start: float
+    end: float
+
+
+class ShotPoseFrame(ResponseModel):
+    t: float = Field(description="Seconds from the annotated contact frame.")
+    joints: list[tuple[float, float, float] | None] = Field(
+        description="COCO17 joints in court metres; null where the joint is not supported by the measurement gates.",
+    )
+
+
+class ShotPoseSequence(ResponseModel):
+    coordinate_system: Literal["court_pair_a_negative_y"] = COORDINATE_SYSTEM
+    skeleton: Literal["coco17"] = "coco17"
+    fps: float
+    contact_frame: int
+    start_frame: int
+    contact_window: ShotPoseContactWindow | None
+    frames: list[ShotPoseFrame]
+    ball: list[tuple[float, float, float] | None]
+    court_end_source: CourtEndSource
+
+
+class ShotPoseDetail(ResponseModel):
+    source: EstimationSource
+    generation: str
+    pose_version: Literal["shot_pose.v1"] = SHOT_POSE_VERSION
+    shot: ShotPoseRow
+    sequence: ShotPoseSequence | None = Field(description="Null exactly when the shot names a sequence missing reason.")
+
+
 class ContactPosition(CourtPoint):
     height_m: float | None
 
@@ -717,33 +895,12 @@ class PointEndings(ResponseModel):
     excluded_points: int
 
 
-class InsightLink(ResponseModel):
-    view: Literal["court", "points"]
-    query: dict[str, str]
-
-
-class InsightEvidence(ResponseModel):
-    metric_ids: list[str]
-    link: InsightLink | None
-
-
-class Insight(ResponseModel):
-    id: str
-    side: Side
-    tone: Literal["strength", "issue", "practice"]
-    title: str
-    body: str
-    support: Literal["strong", "moderate", "weak"]
-    evidence: InsightEvidence
-
-
 class MatchDetail(MatchSummary):
     best_estimate_available: bool
     metric_definitions: list[MetricDefinition]
     metrics: list[MetricCell] = Field(
         description="Unique by (metricId, side, playerId, condition). The side comparison uses unconditioned cells."
     )
-    insights: list[Insight]
     games: list[Game]
     point_endings: PointEndings
     points: list[Point]

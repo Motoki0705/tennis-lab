@@ -9,8 +9,6 @@ from typing import Any, cast
 from torch.utils.data import Dataset
 
 from src.tasks.base.data.datamodule import SceneDirectoryDataModule
-from src.tasks.base.generate_dataset import CAMERA_VIEW_V2_SELECTOR
-from src.tasks.blcs.configuration import parse_court_keypoint_contract
 from src.tasks.blcs.data.dataset import BallTrajectoryDataset
 
 
@@ -30,7 +28,6 @@ class BLCSDataModuleHooks:
         augment: bool,
         seed: int | None = None,
     ) -> Dataset:
-        contract = parse_court_keypoint_contract(self.config)
         return BallTrajectoryDataset(
             scene_dir=scene_dir,
             split_file=split_file,
@@ -45,11 +42,6 @@ class BLCSDataModuleHooks:
                 else seed
             ),
             augment=augment,
-            reference_camera_id=(
-                str(self.config.data.evaluation_reference_camera_id)
-                if not augment and contract.selector == CAMERA_VIEW_V2_SELECTOR
-                else None
-            ),
         )
 
     def _dataset_name(self) -> str:

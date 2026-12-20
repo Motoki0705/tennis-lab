@@ -80,7 +80,7 @@ def _synthetic_service(tmp_path: Path) -> InferenceService:
     )
 
 
-def test_preview_rejects_bad_camera_window_and_reference(tmp_path: Path) -> None:
+def test_preview_rejects_bad_camera_and_window(tmp_path: Path) -> None:
     service = _synthetic_service(tmp_path)
     with pytest.raises(SceneCatalogError, match="out of range"):
         service.scene_preview("single_object", "scene_000000", cameras=(0, 9))
@@ -93,17 +93,6 @@ def test_preview_rejects_bad_camera_window_and_reference(tmp_path: Path) -> None
     with pytest.raises(SceneCatalogError, match="exceeds num_frames"):
         service.scene_preview(
             "single_object", "scene_000000", window_start=10, window_length=10
-        )
-    with pytest.raises(SceneCatalogError, match="reference_camera_id"):
-        service.scene_preview(
-            "single_object", "scene_000000", reference_camera_id="camera_9"
-        )
-    with pytest.raises(SceneCatalogError, match="selected cameras"):
-        service.scene_preview(
-            "single_object",
-            "scene_000000",
-            cameras=(0,),
-            reference_camera_id="camera_3",
         )
 
 

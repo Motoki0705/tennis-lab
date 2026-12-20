@@ -32,7 +32,7 @@ ROOT="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"
 [推論UIを開く](http://127.0.0.1:8770)。閲覧と同時に使う場合は別ターミナルで起動します。
 
 1. 左でcheckpointを選び、互換な形式・splitからシーンを選択します。
-2. 右でdevice、使用カメラ、reference camera、開始フレーム・窓長を指定します。
+2. 右でdevice、使用カメラ、開始フレーム・窓長を指定します。
 3. 推論を実行し、中央でGT・予測の軌道を重ねて再生します。
 4. single-objectでは平均位置誤差・終端誤差・0.3m以内のフレーム率を確認します。
 

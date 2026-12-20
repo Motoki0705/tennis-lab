@@ -12,13 +12,12 @@ from torch.utils.data import DataLoader, Dataset, WeightedRandomSampler
 
 from src.tasks.base.data.datamodule import SceneDirectoryDataModule
 from src.tasks.base.data.rng import seed_scene_dataset_worker
-from src.tasks.base.generate_dataset import CAMERA_VIEW_V2_SELECTOR
 from src.tasks.plcs.configuration import PLCSTrainingConfig
 from src.tasks.plcs.data.dataset import SceneDataset, collate_plcs_batch
 
 
 class PLCSDataModule(SceneDirectoryDataModule):
-    """Lightning DataModule for unified PLCS frame/sequence/multiview training."""
+    """Lightning DataModule for unified PLCS multiview/monocular training."""
 
     def __init__(self, config: object) -> None:
         self.plcs_runtime = PLCSTrainingConfig.from_config(config)
@@ -42,15 +41,6 @@ class PLCSDataModule(SceneDirectoryDataModule):
                 self._dataset_seed(scene_dir, split_file) if seed is None else seed
             ),
             augment=augment,
-            reference_camera_id=(
-                self.plcs_runtime.data.evaluation_reference_camera_id
-                if (
-                    not augment
-                    and self.plcs_runtime.court_keypoint_contract.selector
-                    == CAMERA_VIEW_V2_SELECTOR
-                )
-                else None
-            ),
         )
 
     def _dataset_name(self) -> str:

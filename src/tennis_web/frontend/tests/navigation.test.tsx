@@ -5,9 +5,7 @@ import { fileURLToPath } from "node:url";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { FeatureNav, MatchNav } from "../src/components/app/sidebar-nav";
-import { AnalysisTabsNav } from "../src/components/match/match-tabs";
-import { activeAnalysisTab, ANALYSIS_TABS, defineAnalysisTabs, matchPath } from "../src/lib/navigation/analysis-tabs";
-import { groupMatchesByMonth, sidebarMatchGroups } from "../src/lib/navigation/match-groups";
+import { groupMatchesByMonth, matchPath, sidebarMatchGroups } from "../src/lib/navigation/match-groups";
 import { defineSidebarFeatures, SIDEBAR_FEATURES, type SidebarFeature } from "../src/lib/navigation/sidebar-features";
 import { appPageRoutes, assertFeaturePages } from "./support/app-routes";
 
@@ -21,54 +19,10 @@ function links(html: string) {
   }));
 }
 
-test("every analysis tab has a page and every match page is a tab", () => {
-  const tabRoutes = ANALYSIS_TABS.map((t) => `/matches/[matchId]${t.segment ? `/${t.segment}` : ""}`);
-  const matchPages = [...routes].filter((route) => /^\/matches\/\[matchId\](?:\/[^/]+)?$/.test(route));
-  assert.deepEqual(tabRoutes.sort(), matchPages.sort());
-});
-
-test("registering one more analysis tab adds it after the existing tabs", () => {
-  const tabs = defineAnalysisTabs([...ANALYSIS_TABS, { segment: "shot-types", label: "ショット種類" }]);
-  const html = renderToStaticMarkup(<AnalysisTabsNav tabs={tabs} matchId="m-1" pathname="/matches/m-1/shot-types" />);
-  assert.deepEqual(links(html), [
-    ...ANALYSIS_TABS.map((t) => ({ href: matchPath("m-1", t.segment), current: null })),
-    { href: "/matches/m-1/shot-types", current: "page" },
-  ]);
-  assert.match(html, /ショット種類/);
-
-  const summary = renderToStaticMarkup(<AnalysisTabsNav tabs={ANALYSIS_TABS} matchId="m-1" pathname="/matches/m-1" />);
-  assert.deepEqual(links(summary).map((l) => l.current), ["page", ...ANALYSIS_TABS.slice(1).map(() => null)]);
-});
-
-test("the analysis screens have short labels and precede the point list", () => {
-  assert.deepEqual(
-    ANALYSIS_TABS.map((t) => [t.segment, t.label]),
-    [
-      ["", "まとめ"],
-      ["court", "コート分析"],
-      ["strokes", "ショット別"],
-      ["zones", "エリア別"],
-      ["serve", "サーブ分析"],
-      ["positions", "ポジショニング"],
-      ["points", "ポイントと映像"],
-    ],
-  );
-});
-
-test("the open tab follows the path, including pages below a tab", () => {
-  assert.equal(activeAnalysisTab(ANALYSIS_TABS, "m-1", "/matches/m-1")?.segment, "");
-  assert.equal(activeAnalysisTab(ANALYSIS_TABS, "m-1", "/matches/m-1/court")?.segment, "court");
-  assert.equal(activeAnalysisTab(ANALYSIS_TABS, "m-1", "/matches/m-1/court/detail")?.segment, "court");
-  assert.equal(activeAnalysisTab(ANALYSIS_TABS, "m-1", "/matches/m-1/unknown"), null);
-  assert.equal(activeAnalysisTab(ANALYSIS_TABS, "m-1", "/matches/m-10"), null);
-  assert.equal(matchPath("a b", "court"), "/matches/a%20b/court");
-});
-
-test("a broken analysis tab registration fails loudly", () => {
-  assert.throws(() => defineAnalysisTabs([{ segment: "court", label: "コート" }]), /first analysis tab/);
-  assert.throws(() => defineAnalysisTabs([...ANALYSIS_TABS, { segment: "court", label: "重複" }]), /registered twice/);
-  assert.throws(() => defineAnalysisTabs([...ANALYSIS_TABS, { segment: "Shot Types", label: "x" }]), /lowercase/);
-  assert.throws(() => defineAnalysisTabs([...ANALYSIS_TABS, { segment: "x", label: " " }]), /needs a label/);
+test("a match has one analysis page and no pages below it", () => {
+  const matchPages = [...routes].filter((route) => route.startsWith("/matches/[matchId]"));
+  assert.deepEqual(matchPages, ["/matches/[matchId]"]);
+  assert.equal(matchPath("a b"), "/matches/a%20b");
 });
 
 const Icon = ({ className }: { className?: string }) => <svg className={className} />;
@@ -141,18 +95,16 @@ test("API matches without a date stack up newest import first, then by id", () =
       ["/matches/m-1", "2026年12月5日に追加"],
     ],
   );
-  const html = renderToStaticMarkup(<MatchNav groups={[group]} pathname="/matches/m-2/court" />);
+  const html = renderToStaticMarkup(<MatchNav groups={[group]} pathname="/matches/m-2" />);
   assert.deepEqual(links(html).map((l) => [l.href, l.current]), [
     ["/matches/m-10", null],
     ["/matches/m-9", null],
-    ["/matches/m-2", "true"],
-    ["/matches/m-2/serve", null],
-    ["/matches/m-2/positions", null],
+    ["/matches/m-2", "page"],
     ["/matches/m-1", null],
   ]);
 });
 
-test("the match list shows both analysis shortcuts under the current match", () => {
+test("the match list marks the open match and has no shortcuts below it", () => {
   const groups = [{
     key: "2026-11",
     label: "2026年11月",
@@ -162,20 +114,7 @@ test("the match list shows both analysis shortcuts under the current match", () 
     ],
   }];
   const nav = (pathname: string) => links(renderToStaticMarkup(<MatchNav groups={groups} pathname={pathname} />));
-  assert.deepEqual(nav("/matches/a").map((l) => l.current), ["page", null, null, null]);
-  assert.deepEqual(nav("/matches/a/court").map((l) => l.current), ["true", null, null, null]);
-  assert.deepEqual(nav("/matches/ab/points").map((l) => l.current), [null, "true", null, null]);
+  assert.deepEqual(nav("/matches/a"), [{ href: "/matches/a", current: "page" }, { href: "/matches/ab", current: null }]);
+  assert.deepEqual(nav("/matches/ab"), [{ href: "/matches/a", current: null }, { href: "/matches/ab", current: "page" }]);
   assert.deepEqual(nav("/matches").map((l) => l.current), [null, null]);
-  assert.deepEqual(nav("/matches/ab/serve"), [
-    { href: "/matches/a", current: null },
-    { href: "/matches/ab", current: "true" },
-    { href: "/matches/ab/serve", current: "page" },
-    { href: "/matches/ab/positions", current: null },
-  ]);
-  assert.deepEqual(nav("/matches/a/positions"), [
-    { href: "/matches/a", current: "true" },
-    { href: "/matches/a/serve", current: null },
-    { href: "/matches/a/positions", current: "page" },
-    { href: "/matches/ab", current: null },
-  ]);
 });

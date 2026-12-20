@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import select
 import shutil
 import socket
@@ -31,6 +32,7 @@ from src.tennis_scene.analytics.player_observations.candidates import build_obse
 from src.tennis_scene.analytics.player_observations.inputs import (
     FrozenInputs as AnalyticsInputs,
 )
+from src.tennis_scene.analytics.point_outcome.ground_truth import ClipTimeline
 from src.tennis_scene.analytics.point_outcome.sequence.match import observe_match
 from src.tennis_scene.ball_events.annotation import read_event_annotation
 from src.tennis_scene.ball_positions import MatchBallPositions
@@ -1366,8 +1368,17 @@ def test_review_video_contains_all_five_synchronized_views(tmp_path: Path) -> No
                 "created_by": "fixture",
                 "protocol": "test",
                 "terminal_cause": "unknown",
+                "undetermined_reason": "Occluded",
+                "cause_detail": None,
                 "terminal_event_id": None,
+                "terminal_frame": None,
+                "terminal_time_s": None,
                 "deciding_contact_event_id": None,
+                "deciding_contact_side": None,
+                "winner_side": None,
+                "winner_team": None,
+                "confidence": "low",
+                "rationale": "Fixture",
                 "serve_attempts": [],
                 "evidence": {"cameras": [], "frames": [1]},
             },
@@ -1384,17 +1395,23 @@ def test_review_video_contains_all_five_synchronized_views(tmp_path: Path) -> No
     )
 
     outcome = read_match_point_outcomes(layout)
-    page = prepare_review(layout, outcome, tmp_path, (CLIP,))
+    timeline = ClipTimeline(clip_id, 3, 30.0, frozenset(camera_ids), None, None, ())
+    page = prepare_review(layout, outcome, tmp_path, (CLIP,), {clip_id: timeline})
     assert "レビューを保存" in page
     video = tmp_path / f"{CLIP}.mp4"
     frame = read_video_frame(video, 1)
-    assert frame.original_size == (1440, 540)
-    positions = [(135, 240), (135, 720), (135, 1200), (405, 240), (405, 720)]
+    assert frame.original_size == (3840, 1440)
+    # Camera i fills the tile the page draws for it; the sixth slot stays black.
+    positions = [(360, 640), (360, 1920), (360, 3200), (1080, 640), (1080, 1920), (1080, 3200)]
     np.testing.assert_allclose(
         [float(frame.frame[y, x, 0]) for y, x in positions],
-        [45, 75, 105, 135, 165],
+        [45, 75, 105, 135, 165, 0],
         atol=3,
     )
+    found = re.search(r'<script id="review-data" type="application/json">(.*?)</script>', page)
+    assert found is not None
+    (row,) = json.loads(found[1])["rows"]
+    assert row["video"]["tiles"]["cam4"] == [1280, 720, 1280, 720]
 
 
 def test_stage_deadline_records_timed_out_worker(tmp_path: Path) -> None:

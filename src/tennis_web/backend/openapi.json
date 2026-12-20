@@ -300,117 +300,6 @@
         "title": "Health",
         "type": "object"
       },
-      "Insight": {
-        "additionalProperties": false,
-        "properties": {
-          "body": {
-            "title": "Body",
-            "type": "string"
-          },
-          "evidence": {
-            "$ref": "#/components/schemas/InsightEvidence"
-          },
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "side": {
-            "enum": [
-              "A",
-              "B"
-            ],
-            "title": "Side",
-            "type": "string"
-          },
-          "support": {
-            "enum": [
-              "strong",
-              "moderate",
-              "weak"
-            ],
-            "title": "Support",
-            "type": "string"
-          },
-          "title": {
-            "title": "Title",
-            "type": "string"
-          },
-          "tone": {
-            "enum": [
-              "strength",
-              "issue",
-              "practice"
-            ],
-            "title": "Tone",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "side",
-          "tone",
-          "title",
-          "body",
-          "support",
-          "evidence"
-        ],
-        "title": "Insight",
-        "type": "object"
-      },
-      "InsightEvidence": {
-        "additionalProperties": false,
-        "properties": {
-          "link": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/InsightLink"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "metricIds": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Metricids",
-            "type": "array"
-          }
-        },
-        "required": [
-          "metricIds",
-          "link"
-        ],
-        "title": "InsightEvidence",
-        "type": "object"
-      },
-      "InsightLink": {
-        "additionalProperties": false,
-        "properties": {
-          "query": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "title": "Query",
-            "type": "object"
-          },
-          "view": {
-            "enum": [
-              "court",
-              "points"
-            ],
-            "title": "View",
-            "type": "string"
-          }
-        },
-        "required": [
-          "view",
-          "query"
-        ],
-        "title": "InsightLink",
-        "type": "object"
-      },
       "IntervalValue": {
         "additionalProperties": false,
         "properties": {
@@ -632,13 +521,6 @@
             "title": "Importedat",
             "type": "string"
           },
-          "insights": {
-            "items": {
-              "$ref": "#/components/schemas/Insight"
-            },
-            "title": "Insights",
-            "type": "array"
-          },
           "isDemo": {
             "title": "Isdemo",
             "type": "boolean"
@@ -763,7 +645,6 @@
           "bestEstimateAvailable",
           "metricDefinitions",
           "metrics",
-          "insights",
           "games",
           "pointEndings",
           "points"
@@ -4922,6 +4803,1019 @@
         "title": "ShotPage",
         "type": "object"
       },
+      "ShotPoseContactWindow": {
+        "additionalProperties": false,
+        "properties": {
+          "end": {
+            "title": "End",
+            "type": "number"
+          },
+          "start": {
+            "title": "Start",
+            "type": "number"
+          }
+        },
+        "required": [
+          "start",
+          "end"
+        ],
+        "title": "ShotPoseContactWindow",
+        "type": "object"
+      },
+      "ShotPoseCoverage": {
+        "additionalProperties": false,
+        "properties": {
+          "byOutcome": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Byoutcome",
+            "type": "object"
+          },
+          "kneeFlexion": {
+            "$ref": "#/components/schemas/ShotPoseFeatureCoverage"
+          },
+          "outcomeHeldByReason": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Outcomeheldbyreason",
+            "type": "object"
+          },
+          "poseMissingByReason": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Posemissingbyreason",
+            "type": "object"
+          },
+          "shots": {
+            "title": "Shots",
+            "type": "integer"
+          },
+          "trunkLean": {
+            "$ref": "#/components/schemas/ShotPoseFeatureCoverage"
+          }
+        },
+        "required": [
+          "shots",
+          "byOutcome",
+          "outcomeHeldByReason",
+          "poseMissingByReason",
+          "trunkLean",
+          "kneeFlexion"
+        ],
+        "title": "ShotPoseCoverage",
+        "type": "object"
+      },
+      "ShotPoseDefinition": {
+        "additionalProperties": false,
+        "description": "Measurement windows and gates of the served pose version.",
+        "properties": {
+          "featureWindowSec": {
+            "description": "Window of the feature median around the contact.",
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Featurewindowsec",
+            "type": "array"
+          },
+          "minDistributionPoints": {
+            "title": "Mindistributionpoints",
+            "type": "integer"
+          },
+          "minDistributionShots": {
+            "title": "Mindistributionshots",
+            "type": "integer"
+          },
+          "skeletonWindowSec": {
+            "description": "Requested window of the stored skeleton.",
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Skeletonwindowsec",
+            "type": "array"
+          },
+          "timingGatesDeg": {
+            "$ref": "#/components/schemas/ShotPoseTimingGates",
+            "description": "Largest change allowed over every candidate contact frame of the annotation width."
+          }
+        },
+        "required": [
+          "featureWindowSec",
+          "skeletonWindowSec",
+          "timingGatesDeg",
+          "minDistributionShots",
+          "minDistributionPoints"
+        ],
+        "title": "ShotPoseDefinition",
+        "type": "object"
+      },
+      "ShotPoseDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "generation": {
+            "title": "Generation",
+            "type": "string"
+          },
+          "poseVersion": {
+            "const": "shot_pose.v1",
+            "default": "shot_pose.v1",
+            "title": "Poseversion",
+            "type": "string"
+          },
+          "sequence": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ShotPoseSequence"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null exactly when the shot names a sequence missing reason."
+          },
+          "shot": {
+            "$ref": "#/components/schemas/ShotPoseRow"
+          },
+          "source": {
+            "$ref": "#/components/schemas/EstimationSource"
+          }
+        },
+        "required": [
+          "source",
+          "generation",
+          "poseVersion",
+          "shot",
+          "sequence"
+        ],
+        "title": "ShotPoseDetail",
+        "type": "object"
+      },
+      "ShotPoseDistribution": {
+        "additionalProperties": false,
+        "properties": {
+          "median": {
+            "title": "Median",
+            "type": "number"
+          },
+          "q1": {
+            "title": "Q1",
+            "type": "number"
+          },
+          "q3": {
+            "title": "Q3",
+            "type": "number"
+          }
+        },
+        "required": [
+          "q1",
+          "median",
+          "q3"
+        ],
+        "title": "ShotPoseDistribution",
+        "type": "object"
+      },
+      "ShotPoseEvidence": {
+        "additionalProperties": false,
+        "properties": {
+          "eventStatus": {
+            "title": "Eventstatus",
+            "type": "string"
+          },
+          "hitterEstimateId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hitterestimateid"
+          },
+          "hitterMissingReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hittermissingreason"
+          },
+          "scenePlayerId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "SceneResult identity of the hitter slot at the contact frame.",
+            "title": "Sceneplayerid"
+          },
+          "sourceEventId": {
+            "title": "Sourceeventid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sourceEventId",
+          "eventStatus",
+          "hitterEstimateId",
+          "hitterMissingReason",
+          "scenePlayerId"
+        ],
+        "title": "ShotPoseEvidence",
+        "type": "object"
+      },
+      "ShotPoseFeatureCoverage": {
+        "additionalProperties": false,
+        "properties": {
+          "missingByReason": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Missingbyreason",
+            "type": "object"
+          },
+          "withValue": {
+            "title": "Withvalue",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "withValue",
+          "missingByReason"
+        ],
+        "title": "ShotPoseFeatureCoverage",
+        "type": "object"
+      },
+      "ShotPoseFeatureSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "description": "Shots of the group with a feature value.",
+            "title": "Count",
+            "type": "integer"
+          },
+          "distribution": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ShotPoseDistribution"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "distributionHoldReason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "fewer_than_min_shots",
+                  "fewer_than_min_points"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Distributionholdreason"
+          },
+          "exampleShotId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Shot with a stored skeleton nearest the group median.",
+            "title": "Exampleshotid"
+          },
+          "missingByReason": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Missingbyreason",
+            "type": "object"
+          },
+          "pointCount": {
+            "title": "Pointcount",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "count",
+          "pointCount",
+          "distribution",
+          "distributionHoldReason",
+          "missingByReason",
+          "exampleShotId"
+        ],
+        "title": "ShotPoseFeatureSummary",
+        "type": "object"
+      },
+      "ShotPoseFeatureValue": {
+        "additionalProperties": false,
+        "properties": {
+          "missingReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Missingreason"
+          },
+          "timingSpreadDeg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Largest difference from the annotated frame's value over the candidate contact frames.",
+            "title": "Timingspreaddeg"
+          },
+          "valueDeg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valuedeg"
+          },
+          "windowCoverage": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Share of feature-window frames with supported joints.",
+            "title": "Windowcoverage"
+          }
+        },
+        "required": [
+          "valueDeg",
+          "missingReason",
+          "windowCoverage",
+          "timingSpreadDeg"
+        ],
+        "title": "ShotPoseFeatureValue",
+        "type": "object"
+      },
+      "ShotPoseFrame": {
+        "additionalProperties": false,
+        "properties": {
+          "joints": {
+            "description": "COCO17 joints in court metres; null where the joint is not supported by the measurement gates.",
+            "items": {
+              "anyOf": [
+                {
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "prefixItems": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ],
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Joints",
+            "type": "array"
+          },
+          "t": {
+            "description": "Seconds from the annotated contact frame.",
+            "title": "T",
+            "type": "number"
+          }
+        },
+        "required": [
+          "t",
+          "joints"
+        ],
+        "title": "ShotPoseFrame",
+        "type": "object"
+      },
+      "ShotPoseGroup": {
+        "additionalProperties": false,
+        "properties": {
+          "kneeFlexion": {
+            "$ref": "#/components/schemas/ShotPoseFeatureSummary"
+          },
+          "missKind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "net_error",
+                  "out_long",
+                  "out_wide",
+                  "out_both",
+                  "serve_fault"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for all misses or successes; set for one miss kind.",
+            "title": "Misskind"
+          },
+          "outcome": {
+            "enum": [
+              "success",
+              "miss"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "playerId": {
+            "title": "Playerid",
+            "type": "string"
+          },
+          "pointCount": {
+            "title": "Pointcount",
+            "type": "integer"
+          },
+          "shotCount": {
+            "title": "Shotcount",
+            "type": "integer"
+          },
+          "stroke": {
+            "enum": [
+              "forehand",
+              "backhand",
+              "volley_forehand",
+              "volley_backhand",
+              "smash",
+              "volley_center",
+              "serve_overhead",
+              "serve_underhand"
+            ],
+            "title": "Stroke",
+            "type": "string"
+          },
+          "trunkLean": {
+            "$ref": "#/components/schemas/ShotPoseFeatureSummary"
+          }
+        },
+        "required": [
+          "playerId",
+          "stroke",
+          "outcome",
+          "missKind",
+          "shotCount",
+          "pointCount",
+          "trunkLean",
+          "kneeFlexion"
+        ],
+        "title": "ShotPoseGroup",
+        "type": "object"
+      },
+      "ShotPoseInput": {
+        "additionalProperties": false,
+        "properties": {
+          "manifestSha256": {
+            "title": "Manifestsha256",
+            "type": "string"
+          },
+          "poseVersion": {
+            "const": "shot_pose.v1",
+            "title": "Poseversion",
+            "type": "string"
+          },
+          "sceneIndexSha256": {
+            "title": "Sceneindexsha256",
+            "type": "string"
+          },
+          "sceneMetadataSha256": {
+            "title": "Scenemetadatasha256",
+            "type": "string"
+          },
+          "sceneSchemaVersion": {
+            "title": "Sceneschemaversion",
+            "type": "integer"
+          },
+          "sceneSha256": {
+            "title": "Scenesha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "manifestSha256",
+          "sceneSchemaVersion",
+          "sceneSha256",
+          "sceneIndexSha256",
+          "sceneMetadataSha256",
+          "poseVersion"
+        ],
+        "title": "ShotPoseInput",
+        "type": "object"
+      },
+      "ShotPoseOutcomeLabel": {
+        "additionalProperties": false,
+        "properties": {
+          "basis": {
+            "anyOf": [
+              {
+                "enum": [
+                  "continued_play",
+                  "reviewed_unreturned",
+                  "reviewed_serve_in",
+                  "reviewed_terminal_error",
+                  "reviewed_serve_fault"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Basis"
+          },
+          "group": {
+            "enum": [
+              "success",
+              "miss",
+              "held"
+            ],
+            "title": "Group",
+            "type": "string"
+          },
+          "heldReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Heldreason"
+          },
+          "missKind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "net_error",
+                  "out_long",
+                  "out_wide",
+                  "out_both",
+                  "serve_fault"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Misskind"
+          },
+          "outcomeGtLabelIds": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Outcomegtlabelids",
+            "type": "array"
+          },
+          "routes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Routes",
+            "type": "array"
+          },
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Sources",
+            "type": "array"
+          }
+        },
+        "required": [
+          "group",
+          "basis",
+          "missKind",
+          "heldReason",
+          "routes",
+          "sources",
+          "outcomeGtLabelIds"
+        ],
+        "title": "ShotPoseOutcomeLabel",
+        "type": "object"
+      },
+      "ShotPosePage": {
+        "additionalProperties": false,
+        "properties": {
+          "coverage": {
+            "$ref": "#/components/schemas/ShotPoseCoverage",
+            "description": "Whole-match counts before filters and paging."
+          },
+          "definition": {
+            "$ref": "#/components/schemas/ShotPoseDefinition"
+          },
+          "generation": {
+            "title": "Generation",
+            "type": "string"
+          },
+          "groups": {
+            "description": "Whole-match summaries before filters and paging.",
+            "items": {
+              "$ref": "#/components/schemas/ShotPoseGroup"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "poseVersion": {
+            "const": "shot_pose.v1",
+            "default": "shot_pose.v1",
+            "title": "Poseversion",
+            "type": "string"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/ShotPoseRow"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "source": {
+            "$ref": "#/components/schemas/EstimationSource"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "unavailableReason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "reviewed_sequence_required",
+                  "shot_pose_requires_extraction"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unavailablereason"
+          }
+        },
+        "required": [
+          "source",
+          "generation",
+          "poseVersion",
+          "unavailableReason",
+          "definition",
+          "rows",
+          "total",
+          "offset",
+          "limit",
+          "coverage",
+          "groups"
+        ],
+        "title": "ShotPosePage",
+        "type": "object"
+      },
+      "ShotPoseRow": {
+        "additionalProperties": false,
+        "properties": {
+          "clipId": {
+            "title": "Clipid",
+            "type": "string"
+          },
+          "displayName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Displayname"
+          },
+          "evidence": {
+            "$ref": "#/components/schemas/ShotPoseEvidence"
+          },
+          "frame": {
+            "title": "Frame",
+            "type": "integer"
+          },
+          "frameUncertainty": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Frameuncertainty"
+          },
+          "hitterSlot": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Zero-based player index on the SceneResult P axis.",
+            "title": "Hitterslot"
+          },
+          "input": {
+            "$ref": "#/components/schemas/ShotPoseInput"
+          },
+          "inputSha256": {
+            "title": "Inputsha256",
+            "type": "string"
+          },
+          "kneeFlexion": {
+            "$ref": "#/components/schemas/ShotPoseFeatureValue"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/ShotPoseOutcomeLabel"
+          },
+          "playerId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Playerid"
+          },
+          "pointId": {
+            "title": "Pointid",
+            "type": "string"
+          },
+          "poseMissingReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Posemissingreason"
+          },
+          "sequenceMissingReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the shot's skeleton window cannot be drawn in the court frame; null when it can.",
+            "title": "Sequencemissingreason"
+          },
+          "shotId": {
+            "description": "The shot list's ID of this contact.",
+            "title": "Shotid",
+            "type": "string"
+          },
+          "side": {
+            "anyOf": [
+              {
+                "enum": [
+                  "A",
+                  "B"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Side"
+          },
+          "stroke": {
+            "anyOf": [
+              {
+                "enum": [
+                  "forehand",
+                  "backhand",
+                  "volley_forehand",
+                  "volley_backhand",
+                  "smash",
+                  "volley_center",
+                  "serve_overhead",
+                  "serve_underhand"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stroke"
+          },
+          "timeSec": {
+            "title": "Timesec",
+            "type": "number"
+          },
+          "trunkLean": {
+            "$ref": "#/components/schemas/ShotPoseFeatureValue"
+          }
+        },
+        "required": [
+          "shotId",
+          "pointId",
+          "clipId",
+          "frame",
+          "timeSec",
+          "frameUncertainty",
+          "stroke",
+          "playerId",
+          "displayName",
+          "side",
+          "hitterSlot",
+          "poseMissingReason",
+          "outcome",
+          "trunkLean",
+          "kneeFlexion",
+          "sequenceMissingReason",
+          "input",
+          "inputSha256",
+          "evidence"
+        ],
+        "title": "ShotPoseRow",
+        "type": "object"
+      },
+      "ShotPoseSequence": {
+        "additionalProperties": false,
+        "properties": {
+          "ball": {
+            "items": {
+              "anyOf": [
+                {
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "prefixItems": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ],
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Ball",
+            "type": "array"
+          },
+          "contactFrame": {
+            "title": "Contactframe",
+            "type": "integer"
+          },
+          "contactWindow": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ShotPoseContactWindow"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "coordinateSystem": {
+            "const": "court_pair_a_negative_y",
+            "default": "court_pair_a_negative_y",
+            "title": "Coordinatesystem",
+            "type": "string"
+          },
+          "courtEndSource": {
+            "enum": [
+              "match_sequence",
+              "pair_assignment",
+              "c16_player_observations"
+            ],
+            "title": "Courtendsource",
+            "type": "string"
+          },
+          "fps": {
+            "title": "Fps",
+            "type": "number"
+          },
+          "frames": {
+            "items": {
+              "$ref": "#/components/schemas/ShotPoseFrame"
+            },
+            "title": "Frames",
+            "type": "array"
+          },
+          "skeleton": {
+            "const": "coco17",
+            "default": "coco17",
+            "title": "Skeleton",
+            "type": "string"
+          },
+          "startFrame": {
+            "title": "Startframe",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "coordinateSystem",
+          "skeleton",
+          "fps",
+          "contactFrame",
+          "startFrame",
+          "contactWindow",
+          "frames",
+          "ball",
+          "courtEndSource"
+        ],
+        "title": "ShotPoseSequence",
+        "type": "object"
+      },
+      "ShotPoseTimingGates": {
+        "additionalProperties": false,
+        "properties": {
+          "kneeFlexionDeg": {
+            "title": "Kneeflexiondeg",
+            "type": "number"
+          },
+          "trunkLeanDeg": {
+            "title": "Trunkleandeg",
+            "type": "number"
+          }
+        },
+        "required": [
+          "trunkLeanDeg",
+          "kneeFlexionDeg"
+        ],
+        "title": "ShotPoseTimingGates",
+        "type": "object"
+      },
       "ShotTrajectory": {
         "additionalProperties": false,
         "properties": {
@@ -6388,6 +7282,329 @@
           }
         ],
         "summary": "Get Serves"
+      }
+    },
+    "/v0/matches/{id}/shot-poses": {
+      "get": {
+        "description": "Page through hitter posture at shot contacts with whole-match group summaries.",
+        "operationId": "get_shot_poses_v0_matches__id__shot_poses_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "title": "Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "estimationMode",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/EstimationMode",
+              "default": "best_estimate"
+            }
+          },
+          {
+            "in": "query",
+            "name": "playerId",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Playerid"
+            }
+          },
+          {
+            "in": "query",
+            "name": "stroke",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "forehand",
+                    "backhand",
+                    "volley_forehand",
+                    "volley_backhand",
+                    "smash",
+                    "volley_center",
+                    "serve_overhead",
+                    "serve_underhand"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Stroke"
+            }
+          },
+          {
+            "in": "query",
+            "name": "outcome",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "success",
+                    "miss",
+                    "held"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Outcome"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShotPosePage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Saved metrics do not match current inputs"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Shot Poses"
+      }
+    },
+    "/v0/matches/{id}/shot-poses/{shot_id}": {
+      "get": {
+        "description": "Read one shot's posture and its skeleton window in the court frame.",
+        "operationId": "get_shot_pose_v0_matches__id__shot_poses__shot_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "title": "Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "shot_id",
+            "required": true,
+            "schema": {
+              "title": "Shot Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "estimationMode",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/EstimationMode",
+              "default": "best_estimate"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShotPoseDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Saved metrics do not match current inputs"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Shot Pose"
       }
     },
     "/v0/matches/{id}/shots": {

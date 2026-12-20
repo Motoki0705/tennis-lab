@@ -3,8 +3,6 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-import { MatchLink } from "@/components/match/match-link";
-import { ANALYSIS_TABS, matchPath } from "@/lib/navigation/analysis-tabs";
 import type { SidebarMatchGroup } from "@/lib/navigation/match-groups";
 import { isWithin } from "@/lib/navigation/paths";
 import { SIDEBAR_FEATURES, type SidebarFeature } from "@/lib/navigation/sidebar-features";
@@ -50,8 +48,6 @@ export function SidebarFeatures() {
   return <FeatureNav features={SIDEBAR_FEATURES} pathname={usePathname()} />;
 }
 
-const SIDEBAR_TABS = ANALYSIS_TABS.filter((tab) => tab.showInSidebar);
-
 /** Matches grouped by month, newest first, with the open match highlighted. */
 export function MatchNav({ groups, pathname }: { groups: readonly SidebarMatchGroup[]; pathname: string }) {
   return (
@@ -62,29 +58,13 @@ export function MatchNav({ groups, pathname }: { groups: readonly SidebarMatchGr
           <ul className="flex flex-col gap-0.5">
             {group.matches.map((match) => {
               const current = currentAttr(pathname, match.href);
-              const MatchTitleLink = current ? MatchLink : Link;
               return (
                 <li key={match.id}>
-                  <MatchTitleLink href={match.href} aria-current={current} className={cn(itemClass(current !== undefined), "flex-col")}>
+                  <Link href={match.href} aria-current={current} className={cn(itemClass(current !== undefined), "flex-col")}>
                     <span className="truncate">{match.title}</span>
                     {match.roster && <span className="truncate text-xs font-normal text-muted-foreground" title={match.roster}>{match.roster}</span>}
                     <span className="truncate text-xs font-normal text-muted-foreground">{match.dateLabel}</span>
-                  </MatchTitleLink>
-                  {current && SIDEBAR_TABS.length > 0 && (
-                    <ul className="mt-1 ml-3 border-l border-sidebar-border pl-2">
-                      {SIDEBAR_TABS.map((tab) => {
-                        const href = matchPath(match.id, tab.segment);
-                        const active = currentAttr(pathname, href);
-                        return (
-                          <li key={tab.segment}>
-                            <MatchLink href={href} aria-current={active} className={itemClass(active !== undefined)}>
-                              {tab.label}
-                            </MatchLink>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  )}
+                  </Link>
                 </li>
               );
             })}

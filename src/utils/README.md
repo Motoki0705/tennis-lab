@@ -132,6 +132,8 @@ repoをimportできない外部runtime（Blender同梱Pythonのshot、隔離work
 - **`bbox.py`**: bbox の最大辺比率 `bbox_max_side_ratio()`。bbox の縦横スケール比較が必要なときに見る。
 - **`image_size.py`**: `resize_short_side_aligned()`。short side 指定 + 8 の倍数 align の画像サイズ計算。
 - **`triangulation.py`**: CPUのconfidence重み付きDLTと画素再投影誤差最小化。対応済み2D観測と同じ座標系のカメラ行列から3D点・valid maskを返す。
+- **`body_angles.py`**: NumPy の3D点列から、鉛直からの傾き `inclination_from_vertical_deg()` と関節の屈曲角 `joint_flexion_deg()` を返す。区間が指定長未満・非有限なら NaN。
+- **`reprojection_support.py`**: `supporting_views()`。3D点を各カメラへ投影し、confidence・画像内・カメラ前方・再投影残差の条件を満たす視点を `(V, ...)` の bool で返す。
 - **`temporal_smoothing.py`**: FPSと画像対角長に合わせた局所運動consensus、confidence重み付きの頑健な2次LOESS。実観測・除外・短い内側補間・平滑化のmaskを分離し、長い欠損と両端を埋めない。幾何には`accepted`の実観測だけを使う。
 
 #### Skeleton geometry contract

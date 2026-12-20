@@ -23,7 +23,6 @@ import torch
 from numpy.typing import NDArray
 
 from src.tasks.base.generate_dataset import (
-    CAMERA_VIEW_V2_SELECTOR,
     CourtKeypointContract,
     resolve_court_keypoint_contract,
 )
@@ -155,7 +154,6 @@ class PredictionRequest:
     family: str
     scene: str
     cameras: tuple[int, ...]
-    reference_camera_id: str | None
     window_start: int
     window_length: int
     canonical_pose_source: str
@@ -488,7 +486,6 @@ class InferenceService:
             "window": None,
             "mode": MODE_PREVIEW,
             "checkpoint": None,
-            "reference_required": info.selector == CAMERA_VIEW_V2_SELECTOR,
             "supported": True,
             "unsupported_reason": None,
         }
@@ -519,14 +516,10 @@ class InferenceService:
                 f"{checkpoint_info.selector!r}, scene={info.selector!r}."
             )
         else:
-            detail["reference_required"] = (
-                checkpoint_info.selector == CAMERA_VIEW_V2_SELECTOR
-            )
             detail["window"] = self._window_hint(
                 detail["num_frames"],
                 checkpoint_info.max_seq_len,
                 max_views=checkpoint_info.max_views,
-                view_range=(3, 4) if checkpoint_info.reference else None,
             )
         return detail
 
@@ -540,7 +533,6 @@ class InferenceService:
         cameras: Sequence[int] | None = None,
         window_start: int = 0,
         window_length: int | None = None,
-        reference_camera_id: str | None = None,
     ) -> PredictionResult:
         """Return GPU-free ground truth and camera geometry for one scene.
 
@@ -555,7 +547,6 @@ class InferenceService:
             cameras=cameras,
             window_start=window_start,
             window_length=window_length,
-            reference_camera_id=reference_camera_id,
         )
         scene_dir = cast("Path", resolved["scene_dir"])
         contract = resolve_court_keypoint_contract(
@@ -609,7 +600,6 @@ class InferenceService:
             "checkpoint": None,
             "request": {
                 "cameras": list(cast("tuple[int, ...]", resolved["cameras"])),
-                "reference_camera_id": resolved["reference_camera_id"],
                 "window_start": start,
                 "window_length": length,
             },
@@ -636,7 +626,6 @@ class InferenceService:
         cameras: Sequence[int] | None,
         window_start: int,
         window_length: int | None,
-        reference_camera_id: str | None,
     ) -> dict[str, Any]:
         info = self.family(family)
         scene_id = _as_path_component(scene, name="scene")
@@ -658,9 +647,6 @@ class InferenceService:
             scalars = json.load(handle)
         num_frames = int(scene_meta["num_frames"])
         num_cameras = int(scalars["num_cameras"])
-        camera_ids = [
-            entry["id"] for entry in self._camera_ids(scene_meta, num_cameras)
-        ]
         selected = (
             tuple(range(num_cameras))
             if cameras is None
@@ -674,18 +660,6 @@ class InferenceService:
             if index < 0 or index >= num_cameras:
                 raise SceneCatalogError(
                     f"camera index {index} is out of range 0..{num_cameras - 1}."
-                )
-        if reference_camera_id is not None:
-            if reference_camera_id not in camera_ids:
-                raise SceneCatalogError(
-                    f"reference_camera_id {reference_camera_id!r} is not a scene "
-                    f"camera id; available: {camera_ids!r}."
-                )
-            selected_ids = [camera_ids[index] for index in selected]
-            if reference_camera_id not in selected_ids:
-                raise SceneCatalogError(
-                    f"reference_camera_id {reference_camera_id!r} must be one of "
-                    f"the selected cameras {selected_ids!r}."
                 )
         length = num_frames if window_length is None else int(window_length)
         start, length = self._validate_window(
@@ -703,11 +677,9 @@ class InferenceService:
             "scene_dir": scene_dir,
             "num_frames": num_frames,
             "num_cameras": num_cameras,
-            "camera_ids": camera_ids,
             "fps": float(scene_meta["fps"]),
             "num_persons": int(scalars.get("num_persons", 1)),
             "cameras": selected,
-            "reference_camera_id": reference_camera_id,
             "window_start": start,
             "window_length": length,
             "warnings": warnings,
@@ -742,18 +714,9 @@ class InferenceService:
         max_seq_len: int | None,
         *,
         max_views: int | None = None,
-        view_range: tuple[int, int] | None = None,
     ) -> dict[str, Any]:
         max_length = num_frames if max_seq_len is None else min(max_seq_len, num_frames)
-        if view_range is not None:
-            min_views: int | None = int(view_range[0])
-            max_views = (
-                int(view_range[1])
-                if max_views is None
-                else min(max_views, int(view_range[1]))
-            )
-        else:
-            min_views = 1 if max_views is not None else None
+        min_views = 1 if max_views is not None else None
         return {
             "max_length": int(max_length),
             "min_length": 1,
@@ -832,18 +795,9 @@ class InferenceService:
             scalars = json.load(handle)
         num_frames = int(scene_meta["num_frames"])
         num_cameras = int(scalars["num_cameras"])
-        camera_ids = [
-            entry["id"] for entry in self._camera_ids(scene_meta, num_cameras)
-        ]
 
         cameras = self._validate_cameras(
             request.cameras, checkpoint_info, num_cameras, mode=mode
-        )
-        reference_camera_id = self._validate_reference(
-            request.reference_camera_id,
-            checkpoint_info,
-            cameras,
-            camera_ids,
         )
         start, length = self._validate_window(
             request.window_start,
@@ -868,11 +822,9 @@ class InferenceService:
             "scene_dir": scene_dir,
             "num_frames": num_frames,
             "num_cameras": num_cameras,
-            "camera_ids": camera_ids,
             "fps": float(scene_meta["fps"]),
             "num_persons": int(scalars.get("num_persons", 1)),
             "cameras": cameras,
-            "reference_camera_id": reference_camera_id,
             "window_start": start,
             "window_length": length,
         }
@@ -899,41 +851,7 @@ class InferenceService:
                 f"checkpoint accepts at most {checkpoint.max_views} cameras, "
                 f"got {len(cameras)}."
             )
-        if checkpoint.reference and not 3 <= len(cameras) <= 4:
-            raise SceneCatalogError(
-                f"reference モデルは 3〜4 カメラを要求します (received {len(cameras)})."
-            )
         return tuple(int(index) for index in cameras)
-
-    @staticmethod
-    def _validate_reference(
-        reference_camera_id: str | None,
-        checkpoint: CheckpointInfo,
-        cameras: Sequence[int],
-        camera_ids: Sequence[str],
-    ) -> str | None:
-        if checkpoint.selector != CAMERA_VIEW_V2_SELECTOR:
-            if reference_camera_id is not None:
-                raise SceneCatalogError(
-                    "physical_v1 の推論に reference_camera_id は指定できません。"
-                )
-            return None
-        if not isinstance(reference_camera_id, str) or not reference_camera_id.strip():
-            raise SceneCatalogError(
-                "camera_view_v2 の推論には reference_camera_id が必須です。"
-            )
-        if reference_camera_id not in camera_ids:
-            raise SceneCatalogError(
-                f"reference_camera_id {reference_camera_id!r} is not a scene camera id; "
-                f"available: {list(camera_ids)!r}."
-            )
-        selected_ids = [camera_ids[index] for index in cameras]
-        if reference_camera_id not in selected_ids:
-            raise SceneCatalogError(
-                f"reference_camera_id {reference_camera_id!r} must be one of the "
-                f"selected cameras {selected_ids!r}."
-            )
-        return reference_camera_id
 
     @staticmethod
     def _validate_window(
@@ -979,7 +897,6 @@ class InferenceService:
         start = cast("int", window["window_start"])
         length = cast("int", window["window_length"])
         cameras = cast("tuple[int, ...]", window["cameras"])
-        reference_camera_id = cast("str | None", window["reference_camera_id"])
 
         windowed = window_scene(scene, start, length)
         warnings = list(cast("list[str]", window.get("warnings", [])))
@@ -991,9 +908,7 @@ class InferenceService:
 
         predictor = self._predictor(checkpoint_info, contract, request.device)
         with torch.no_grad():
-            decoded = predictor.predict_scene(
-                windowed, cameras, reference_camera_id=reference_camera_id
-            )
+            decoded = predictor.predict_scene(windowed, cameras)
         provenance = decoded.court_reference_provenance
         if provenance is None or len(provenance) != 1:
             raise SceneCatalogError(
@@ -1054,7 +969,7 @@ class InferenceService:
             pred_joints_m=pred_joints_m,
         )
 
-    # ----------------------------------------------------------- track-query
+    # ----------------------------------------------------------------- headers
 
     @staticmethod
     def _scene_header(window: Mapping[str, Any]) -> dict[str, Any]:
@@ -1077,7 +992,6 @@ class InferenceService:
             "model_name": checkpoint_info.model_name,
             "selector": checkpoint_info.selector,
             "input_profile": checkpoint_info.input_profile,
-            "reference": checkpoint_info.reference,
             "max_views": checkpoint_info.max_views,
             "max_seq_len": checkpoint_info.max_seq_len,
         }
@@ -1102,7 +1016,7 @@ class InferenceService:
             self._predictor_cache.move_to_end(key)
             return cached
         resolved_device = resolve_device(device)
-        predictor = load_standard_predictor(
+        predictor: PLCSPredictor = load_standard_predictor(
             checkpoint_path=checkpoint_info.path,
             resolver=self._checkpoint_resolver(checkpoint_info.path),
             device=resolved_device,
@@ -1168,7 +1082,6 @@ class InferenceService:
             "checkpoint": self._checkpoint_header(checkpoint_info),
             "request": {
                 "cameras": list(request.cameras),
-                "reference_camera_id": request.reference_camera_id,
                 "canonical_pose_source": request.canonical_pose_source,
                 "device": request.device,
                 "window_start": window["window_start"],
@@ -1267,7 +1180,7 @@ def ground_truth_world_joints(scene: Mapping[str, Any]) -> NDArray[np.float32]:
     """Return COCO17 world joints in metres, without inventing pose data.
 
     Accepts both ``(T,17,3)`` single-object and ``(T,P,17,3)`` multi-object
-    layouts so one helper serves the single and track-query payloads.
+    layouts so one helper serves single- and multi-object scenes.
     """
     if "human_kp_3d" in scene:
         joints = np.asarray(scene["human_kp_3d"], dtype=np.float32)

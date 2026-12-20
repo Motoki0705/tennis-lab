@@ -45,6 +45,9 @@ from src.tennis_web.backend.schemas import (
     ResponseModel,
     ServeAnalysis,
     ShotPage,
+    ShotPoseDetail,
+    ShotPosePage,
+    ShotPoseQuery,
     ShotQuery,
 )
 from src.tennis_web.backend.tokens import (
@@ -420,6 +423,28 @@ def create_app(
             raise HTTPException(404, _NOT_FOUND)
         return page
 
+    def get_shot_poses(
+        id: str, query: Annotated[ShotPoseQuery, Query()], account_id: ApprovedAccount,
+        connection: Database,
+    ) -> ShotPosePage:
+        """Page through hitter posture at shot contacts with whole-match group summaries."""
+        page = matches.get_shot_poses(connection, account_id, _match_id(id), query, api.state.match_reads)
+        if page is None:
+            raise HTTPException(404, _NOT_FOUND)
+        return page
+
+    def get_shot_pose(
+        id: str, shot_id: str, account_id: ApprovedAccount, connection: Database,
+        estimation_mode: EstimationQuery = EstimationMode.BEST_ESTIMATE,
+    ) -> ShotPoseDetail:
+        """Read one shot's posture and its skeleton window in the court frame."""
+        detail = matches.get_shot_pose(
+            connection, account_id, _match_id(id), shot_id, api.state.match_reads, estimation_mode,
+        )
+        if detail is None:
+            raise HTTPException(404, _NOT_FOUND)
+        return detail
+
     def get_media(
         id: str,
         point_id: str,
@@ -566,6 +591,12 @@ def create_app(
         get_positions,
         methods=["GET"],
         responses=detail_errors,
+    )
+    api.add_api_route(
+        "/v0/matches/{id}/shot-poses", get_shot_poses, methods=["GET"], responses=detail_errors,
+    )
+    api.add_api_route(
+        "/v0/matches/{id}/shot-poses/{shot_id}", get_shot_pose, methods=["GET"], responses=detail_errors,
     )
     return api
 

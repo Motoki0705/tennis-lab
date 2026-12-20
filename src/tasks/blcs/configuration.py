@@ -1763,24 +1763,12 @@ def validate_visualization_boundary(config: object) -> None:
         },
         path="configuration",
     )
-    court_keypoint_contract = parse_court_keypoint_contract(config)
+    parse_court_keypoint_contract(config)
     visualization = require_config_mapping(root, "visualization", path="configuration")
     common = SceneVisualizationConfig.from_mapping(
         visualization,
         resolver=build_path_resolver(config),
-        extension_keys=frozenset({"reference_camera_id"}),
     )
-    reference_camera_id = visualization.get("reference_camera_id")
-    if court_keypoint_contract.camera_view_semantics and common.mode == "predict":
-        if not isinstance(reference_camera_id, str) or not reference_camera_id.strip():
-            raise SemanticConfigurationError(
-                "camera_view_v2 prediction visualization requires an explicit "
-                "visualization.reference_camera_id."
-            )
-    elif reference_camera_id is not None:
-        raise SemanticConfigurationError(
-            "visualization.reference_camera_id is only valid for camera_view_v2."
-        )
     parse_scene_style(
         require_config_mapping(visualization, "style", path="visualization")
     )
