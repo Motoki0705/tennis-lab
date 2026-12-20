@@ -1,8 +1,6 @@
 from __future__ import annotations
 
-import multiprocessing
 import os
-import signal
 import sqlite3
 from pathlib import Path
 from typing import Any
@@ -10,13 +8,11 @@ from typing import Any
 import pytest
 
 from src.tasks.base.annotation.artifacts import read_document
-from src.tasks.base.annotation.contracts import content_digest
 from src.tasks.base.annotation.paths import AnnotationLayout
 from src.tasks.base.annotation.storage import InventoryScope, inventory, plan_gc
 from src.tasks.base.annotation.storage.migration import (
     Bundle,
     BundleFile,
-    MigrationPlan,
     MigrationReceipt,
     MigrationStore,
     describe_file,
@@ -26,47 +22,8 @@ from src.tasks.base.annotation.storage.migration import (
 from src.tasks.base.annotation.storage.migration import files as file_implementation
 from src.tasks.base.annotation.storage.migration import store as implementation
 from src.tasks.base.annotation.storage.migration.files import read_file
-
-
-class Reader:
-    def inspect(self, root: Path) -> Bundle:
-        files = tuple(
-            describe_file(root, path, kind="source")
-            for path in ("payload/a.bin", "payload/b.bin")
-        )
-        return Bundle(
-            reader="synthetic",
-            selection_digest="a" * 64,
-            semantic_digest=content_digest(
-                [(item.path, item.digest) for item in files]
-            ),
-            files=files,
-        )
-
-
-@pytest.fixture
-def environment(tmp_path: Path) -> tuple[AnnotationLayout, Path, Reader, MigrationPlan]:
-    source = tmp_path / "old"
-    (source / "payload").mkdir(parents=True)
-    (source / "payload/a.bin").write_bytes(b"first source" * 1024)
-    (source / "payload/b.bin").write_bytes(b"second source" * 1024)
-    layout = AnnotationLayout.testing(tmp_path / "annotation")
-    reader = Reader()
-    plan = dry_run(
-        layout,
-        reader,
-        root_id="old-campaign",
-        source_root=source,
-        mode="copy",
-        max_files=2,
-    )
-    return layout, source, reader, plan
-
-
-def apply(store: MigrationStore, plan: MigrationPlan, reader: Reader) -> Any:
-    return store.apply(
-        plan, reader, max_copy_bytes=plan.copy_payload_bytes, max_files=2
-    )
+from tests.support.tasks.annotation_migration import apply
+from tests.support.tasks.annotation_migration import environment as environment
 
 
 def test_dry_run_does_not_create_registry_or_touch_originals(environment: Any) -> None:
@@ -289,89 +246,6 @@ def test_source_growth_never_writes_beyond_planned_copy_size(
     assert not layout.path("migration_archive", plan.sha256).exists()
     with pytest.raises(ValueError, match="no completed import"):
         imported_root(layout, plan.root_id, reader)
-
-
-@pytest.mark.parametrize("interruptions", [1, 2])
-def test_sigkill_partial_recovery_stays_within_copy_budget(
-    environment: Any, monkeypatch: pytest.MonkeyPatch, interruptions: int
-) -> None:
-    layout, source, reader, plan = environment
-    store = MigrationStore(layout)
-    staging = layout.path("migration_staging", plan.sha256, "root")
-    partials = staging.parent / "partials"
-    completed = staging / plan.bundle.files[0].path
-    other_partial = layout.path("migration_staging", "other-plan", "partials", "tmp")
-    other_partial.parent.mkdir(parents=True)
-    other_partial.write_bytes(b"another plan owns this")
-    original_temporary = file_implementation.tempfile.NamedTemporaryFile
-
-    def interrupted_copy() -> None:
-        def temporary(*args: Any, **kwargs: Any) -> Any:
-            output = original_temporary(*args, **kwargs)
-            if completed.exists():
-                write = output.write
-
-                def interrupted_write(block: bytes) -> int:
-                    write(block[: len(block) // 2])
-                    output.flush()
-                    os.fsync(output.fileno())
-                    os.kill(os.getpid(), signal.SIGKILL)
-                    raise AssertionError("SIGKILL must not return")
-
-                monkeypatch.setattr(output, "write", interrupted_write)
-            return output
-
-        monkeypatch.setattr(file_implementation.tempfile, "NamedTemporaryFile", temporary)
-        apply(store, plan, reader)
-
-    for _ in range(interruptions):
-        process = multiprocessing.get_context("fork").Process(target=interrupted_copy)
-        process.start()
-        try:
-            process.join(10)
-            assert process.exitcode == -signal.SIGKILL
-        finally:
-            if process.is_alive():
-                process.kill()
-                process.join(5)
-        assert completed.read_bytes() == (source / plan.bundle.files[0].path).read_bytes()
-        leftovers = list(partials.iterdir())
-        assert len(leftovers) == 1
-        assert 0 < leftovers[0].stat().st_size < plan.bundle.files[1].size_bytes
-
-    completed_inode = completed.stat().st_ino
-    peak_payload = 0
-
-    def budgeted_temporary(*args: Any, **kwargs: Any) -> Any:
-        output = original_temporary(*args, **kwargs)
-        write = output.write
-
-        def budgeted_write(block: bytes) -> int:
-            nonlocal peak_payload
-            count: int = write(block)
-            output.flush()
-            payload = sum(
-                path.stat().st_size
-                for path in staging.parent.rglob("*")
-                if path.is_file()
-            )
-            peak_payload = max(peak_payload, payload)
-            assert payload <= plan.copy_payload_bytes
-            return count
-
-        monkeypatch.setattr(output, "write", budgeted_write)
-        return output
-
-    monkeypatch.setattr(
-        file_implementation.tempfile, "NamedTemporaryFile", budgeted_temporary
-    )
-    apply(MigrationStore(layout), plan, reader)
-    root = imported_root(layout, plan.root_id, reader)
-    assert reader.inspect(root) == reader.inspect(source) == plan.bundle
-    assert (root / plan.bundle.files[0].path).stat().st_ino == completed_inode
-    assert peak_payload == plan.copy_payload_bytes
-    assert list(partials.iterdir()) == []
-    assert other_partial.read_bytes() == b"another plan owns this"
 
 
 def test_published_import_reclaims_partial_link_without_changing_archive(
@@ -600,65 +474,3 @@ def test_unclosed_or_duplicate_bundle_cannot_be_planned(environment: Any) -> Non
     payload["files"] = (plan.bundle.files[0], plan.bundle.files[0])
     with pytest.raises(ValueError, match="unique, sorted"):
         Bundle.model_validate(payload)
-
-
-@pytest.mark.parametrize("phase", ["receipt_before", "receipt_after", "transaction", "commit_after"])
-def test_sigkill_at_migration_publication_boundaries(environment: Any, phase: str) -> None:
-    from concurrent.futures import ThreadPoolExecutor
-
-    layout, source, reader, plan = environment
-    store = MigrationStore(layout)
-    before = reader.inspect(source)
-
-    def killed_run() -> None:
-        def stop() -> None:
-            os.kill(os.getpid(), signal.SIGKILL)
-
-        with pytest.MonkeyPatch.context() as patch:
-            if phase.startswith("receipt"):
-                original = implementation.write_document
-
-                def write(layout, path, document):
-                    if isinstance(document, MigrationReceipt) and phase == "receipt_before":
-                        stop()
-                    result = original(layout, path, document)
-                    if isinstance(document, MigrationReceipt):
-                        stop()
-                    return result
-
-                patch.setattr(implementation, "write_document", write)
-            elif phase == "transaction":
-                original_protect = store.catalog.protect
-
-                def protect(*args, **kwargs):
-                    original_protect(*args, **kwargs)
-                    stop()
-
-                patch.setattr(store.catalog, "protect", protect)
-            else:
-                original_publish = store._publish
-
-                def publish(*args, **kwargs):
-                    original_publish(*args, **kwargs)
-                    stop()
-
-                patch.setattr(store, "_publish", publish)
-            apply(store, plan, reader)
-
-    process = multiprocessing.get_context("fork").Process(target=killed_run)
-    process.start()
-    process.join(20)
-    if process.is_alive():
-        process.kill()
-        process.join(5)
-        pytest.fail("migration failpoint process did not finish")
-    assert process.exitcode == -signal.SIGKILL
-    with sqlite3.connect(layout.registry) as database:
-        rows = database.execute("SELECT * FROM storage_imported_roots").fetchall()
-        assert bool(rows) == (phase == "commit_after")
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        receipts = list(pool.map(lambda _: apply(MigrationStore(layout), plan, reader), range(2)))
-    assert receipts[0] == receipts[1]
-    assert reader.inspect(source) == before
-    assert reader.inspect(imported_root(layout, plan.root_id, reader)) == before
-    assert len(store.catalog.snapshot().protections) == 1

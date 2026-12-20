@@ -1,205 +1,24 @@
 """Review scientific identity, compatibility, and inference HTTP boundaries."""
 
-import hashlib
 import json
 import shutil
-from dataclasses import asdict
-from typing import Any, cast
 
 import numpy as np
 import pytest
 import torch
-import yaml
-from fastapi.testclient import TestClient
-from hydra import compose, initialize_config_dir
-from omegaconf import OmegaConf
 
-from src.tasks.ball_refiner_3d.configuration.data import CorruptionConfig
-from src.tasks.ball_refiner_3d.configuration.generation import CameraSampling
-from src.tasks.ball_refiner_3d.configuration.model import ModelConfig
-from src.tasks.ball_refiner_3d.data.dataset import SharedDataset
-from src.tasks.ball_refiner_3d.data.preprocessing import prepare
-from src.tasks.ball_refiner_3d.data.schema import SCHEMA
-from src.tasks.ball_refiner_3d.evaluation.evaluator import evaluate
-from src.tasks.ball_refiner_3d.generate_dataset.cameras import sample_visible_cameras
-from src.tasks.ball_refiner_3d.model_io.checkpoint import checkpoint_metadata
-from src.tasks.ball_refiner_3d.model_io.factory import build_refiner
-from src.tasks.ball_refiner_3d.physics.targets import FlightClock
 from src.tasks.ball_refiner_3d.visualization.dataset_review.artifacts import (
-    bundle_path,
-    cache_root,
     sha256,
-    write_bundle,
 )
 from src.tasks.ball_refiner_3d.visualization.dataset_review.contracts import (
     ReviewRequest,
-    evaluation_profile,
 )
 from src.tasks.ball_refiner_3d.visualization.dataset_review.prepare import (
     prepare_saved_predictions,
 )
 from src.tasks.ball_refiner_3d.visualization.dataset_review.service import ReviewService
-from src.tasks.ball_refiner_3d.visualization.dataset_review.web import create_app
 from src.tasks.base.visualization.inference_queue import execute_request
-from src.utils.paths import PROJECT_ROOT
-from tests.support.physics.ball_record import simulated_record
-
-
-@pytest.fixture
-def review(tmp_path):
-    torch.set_num_threads(1)
-    data = tmp_path / "single_object"
-    (data / "rallies").mkdir(parents=True)
-    frames, records = 96, []
-    time = np.arange(frames) / 60
-    for index, split in enumerate(("train", "val", "test")):
-        xyz = np.column_stack(
-            (np.sin(time) + index * 0.3, -4 + 5 * time, 0.5 + np.sin(3 * time) ** 2)
-        ).astype(np.float32)
-        camera_config = CameraSampling(
-            4, 1280, 720, 3, 12, 60, 120, 2, 12, 0.5, 2, 1024
-        )
-        cameras = sample_visible_cameras(
-            camera_config, xyz, np.random.default_rng(index + 88)
-        )
-        assert cameras is not None
-        _, record = simulated_record(
-            frames,
-            output_fps=60,
-            sim_fps=240,
-            hits=(15 * 4, 45 * 4, 85 * 4),
-            hit_kinds=("shot", "bounce", "shot"),
-        )
-        path = data / "rallies" / f"rally_{index:06d}.npz"
-        np.savez(
-            path,
-            xyz_m=xyz,
-            uv_px=np.stack([c.project(xyz)[0] for c in cameras]).astype(np.float32),
-            visible=np.ones((4, frames), dtype=bool),
-            projection=np.stack([c.matrix for c in cameras]),
-            time_s=time,
-            camera_centers=np.stack([c.center for c in cameras]),
-            intrinsic=np.stack([c.intrinsic for c in cameras]),
-            rotation=np.stack([c.rotation for c in cameras]),
-            **cast("dict[str, Any]", record.to_arrays()),
-        )
-        records.append(
-            {
-                "id": path.stem,
-                "path": str(path.relative_to(data)),
-                "frames": frames,
-                "split": split,
-                "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
-            }
-        )
-    (data / "manifest.json").write_text(
-        json.dumps(
-            {
-                "schema": SCHEMA,
-                "image_size_wh": [1280, 720],
-                "fps": 60,
-                "views": 4,
-                "records": records,
-            }
-        )
-    )
-    (data / "state.json").write_text(json.dumps({"status": "complete"}))
-    dataset = SharedDataset(data)
-    with initialize_config_dir(
-        version_base=None,
-        config_dir=str(PROJECT_ROOT / "src/tasks/ball_refiner_3d/configs"),
-    ):
-        raw = OmegaConf.to_container(compose(config_name="train"), resolve=True)
-    # Keep noisy review coverage as well as the new zero-noise training profile.
-    raw["augmentation"].update(
-        noise_p95_px=200.0,
-        jitter_sigma_px=3.0,
-        outlier_probability=0.1,
-        isolated_probability=0.04,
-    )
-    corruption = CorruptionConfig(**raw["augmentation"])
-    outputs = tmp_path / "outputs"
-    for dim, architecture, physics in (
-        (3, "regression", False),
-        (3, "flow", False),
-        (3, "regression", True),
-    ):
-        torch.manual_seed(len(architecture) + physics)
-        model = build_refiner(
-            ModelConfig(
-                dim, architecture, 16, 1, 2, 0.0, 3, 64, 8, 10000.0, "swiglu", physics
-            )
-        ).eval()
-        name = f"{dim}d-{architecture}" + ("-physics" if physics else "")
-        run = outputs / name / "run"
-        checkpoints = run / "logs/version_0/checkpoints"
-        checkpoints.mkdir(parents=True)
-        config = {
-            **raw,
-            "model": asdict(model.config),
-            "training": {
-                **raw["training"],
-                "gan": {**raw["training"]["gan"], "enabled": False},
-            },
-        }
-        (run / "config.yaml").write_text(yaml.safe_dump(config))
-        payload = {
-            **checkpoint_metadata(
-                model, event_sigma_frames=2.0, clock=FlightClock(9.8, 1 / 240, 4)
-            ),
-            "model": model.state_dict(),
-            "manifest_sha256": dataset.manifest_hash,
-            "fps": 60,
-            "step": 100,
-            "validation_rmse": 0.25
-            if physics
-            else 0.2
-            if architecture == "regression"
-            else 0.3,
-            "discriminator": None,
-        }
-        torch.save(payload, checkpoints / "best.ckpt")
-        torch.save(
-            {**payload, "validation_rmse": 0.4, "step": 200}, checkpoints / "last.ckpt"
-        )
-        report, predictions = evaluate(
-            model,
-            prepare(
-                dataset.split("test"), dim, corruption, 20991, event_sigma_frames=2.0
-            ),
-            torch.device("cpu"),
-            seed=20991,
-            batch_size=32,
-            physics=False,
-        )
-        (run / "predictions").mkdir()
-        np.savez(run / "predictions/pred_test.npz", allow_pickle=False, **predictions)
-        (run / "predictions/metrics.json").write_text(
-            json.dumps({**report, "best_step": 100})
-        )
-        (run / "data_contract.json").write_text(
-            json.dumps(
-                {"manifest_sha256": dataset.manifest_hash, "test_ids": ["rally_000002"]}
-            )
-        )
-        digest, profile = sha256(checkpoints / "best.ckpt"), evaluation_profile(config)
-        write_bundle(
-            bundle_path(cache_root(outputs), digest, profile),
-            predictions,
-            checkpoint=checkpoints / "best.ckpt",
-            checkpoint_hash=digest,
-            manifest_hash=dataset.manifest_hash,
-            profile=profile,
-        )
-    service = ReviewService(data, outputs, tmp_path / "curated")
-    catalog = service.catalog()
-    request = ReviewRequest(
-        rally="rally_000002",
-        manifest_sha256=catalog["manifest_sha256"],
-        checkpoint_3d=catalog["default_checkpoints"]["3"],
-        **evaluation_profile(raw),
-    )
-    return service, request
+from tests.support.tasks.refiner_review import review as review
 
 
 def test_checkpoint_suggestions_are_compatible_and_validation_selected(review):
@@ -402,43 +221,6 @@ def test_legacy_predictions_require_fresh_evaluation_in_separate_review_cache(re
     }
 
 
-def test_review_api_rejects_invalid_contract_and_uses_queue_for_cuda(
-    review, monkeypatch
-):
-    from src.tasks.ball_refiner_3d.visualization.dataset_review import web
-
-    service, request = review
-    client = TestClient(create_app(service))
-    assert client.get("/").status_code == 200
-    assert client.get("/static/no-such.js").status_code == 404
-    assert client.get("/shared/scene3d.mjs").status_code == 200
-    assert (
-        client.post(
-            "/api/preview", json=request.model_dump() | {"confidence": [1]}
-        ).status_code
-        == 422
-    )
-    wrong = request.model_dump() | {"checkpoint_2d": "retired"}
-    assert client.post("/api/infer", json=wrong).status_code == 422
-    assert (
-        client.post("/api/saved", json=request.model_dump()).json()["source"] == "saved"
-    )
-    calls = []
-
-    def queued(task, *, service, request):
-        calls.append((task, service, request))
-        return b'{"source":"gpu-proof"}'
-
-    monkeypatch.setattr(web, "run_queued_inference", queued)
-    result = client.post("/api/infer", json=request.model_dump() | {"device": "cuda"})
-    assert result.json()["source"] == "gpu-proof"
-    assert calls[0][0] == "ball_refiner_3d" and calls[0][2]["device"] == "cuda"
-    assert calls[0][1]["data_root"] == str(service.data_root)
-    monkeypatch.delenv("TENNIS_RUN_ID", raising=False)
-    with pytest.raises(RuntimeError, match="queue"):
-        service.infer(request.model_copy(update={"device": "cuda"}))
-
-
 def test_shared_queue_worker_dispatches_coordinate_review_contract(review):
     service, request = review
     result = json.loads(
@@ -456,42 +238,6 @@ def test_shared_queue_worker_dispatches_coordinate_review_contract(review):
     )
     assert result["source"] == "live" and result["scene"]["rally"] == request.rally
     assert result["scene"]["metrics"]["prediction"]["all"]["count"] == 96
-
-
-def test_review_accepts_zero_noise_event_only_profile(review):
-    service, request = review
-    augmentation = request.augmentation.model_copy(
-        update={
-            "noise_p95_px": 0.0,
-            "jitter_sigma_px": 0.0,
-            "outlier_probability": 0.0,
-            "isolated_probability": 0.0,
-        }
-    )
-    request = request.model_copy(update={"augmentation": augmentation})
-    client = TestClient(create_app(service))
-    response = client.post("/api/preview", json=request.model_dump())
-    assert response.status_code == 200
-    scene = response.json()["scene"]
-    assert scene["audit"]["noise_p95_px"] == 0
-    assert (
-        not {"gt_2d", "input_2d", "missing_2d", "court_2d", "isolated_missing"}
-        & scene.keys()
-    )
-    mask = np.asarray(scene["missing_3d"])
-    np.testing.assert_array_equal(mask, scene["event_missing"])
-    np.testing.assert_allclose(
-        np.asarray(scene["input_3d"])[~mask],
-        np.asarray(scene["gt_3d"])[~mask],
-        atol=1e-4,
-    )
-    assert response.json()["schema"] == "ball_refiner_3d.event_review.v2"
-    html = client.get("/").text
-    assert (
-        'id="view-2d"' not in html
-        and 'id="camera"' not in html
-        and 'id="graph-2d"' not in html
-    )
 
 
 def _physics_request(service, request):

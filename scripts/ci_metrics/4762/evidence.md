@@ -9,6 +9,14 @@
 - Web は node ID を維持した。`src/tennis_web/tests/test_ci_scope.py` の全17件は Git の履歴に対する E2E、`test_court_ends.py::test_app_startup_rejects_a_registered_c16_digest_mismatch` は FastAPI 起動時の登録を確かめる Integration。C16 自体の照合は同ファイルの `test_load_c16_documents_rejects_changed_bytes` で検出する。
 - パスによる CI の延期、旧ジョブの分割・集約、専用サービスの起動を前提とする試験は該当機能とともに廃止した。現在の発火条件、収集失敗と skip の拒否、集約は [workflow 試験](../../../tests/e2e/development/test_ci_test_lanes.py) が、ローカルの差分選択は [Unit](../../../tests/unit/scripts/ci_metrics/test_prepush.py) と [Git E2E](../../../tests/e2e/development/test_prepush_git.py) が検査する。
 
+### 正式レビュー2回目（R2）
+
+[旧 node・契約・新 node・所要秒の対応表](unit-r2.tsv) は `9cd35fd2c` で CPU Unit だった279件。関数名とパラメーターは維持し、移動後の全件をローカル CPU で実行した。秒は pytest 2 worker の JUnit に記録された各ケースの時間。通常の CI にこの表を使わない。
+
+- E2E 140件。シェルの終了・再実行、実 Git の履歴・版固定、HTTP 経由の画像・記録・ストアの読み書きなど。試合統計は実ループバック通信と代替 DB、選手検出の閲覧は生成・移行した小さなストアと ASGI クライアント、動画チャットは実際の API と記録処理に対して推論先をメモリ上で代替する。
+- Integration 139件。別プロセスの起動・終了・再開、プロセス間の照合、ストア移行と選別、新規インタープリターでの設定・拡張・Hub の接続など。注釈ワーカーは合成コマンドを使い、監督・停止・成果の受け取りを実行する。
+- Unit では DINO の選択とキャッシュ不一致、RT-DETRv4 の測定条件、注釈の受付と保存済み結果の同一性、選手ストアの欠測と読み取り専用ルートを検証する。BLCS・PLCS の観測値の検査はサービスを直接呼ぶ。PLCS プレビューの合成入力2件は常時実行し、実シーンを読む2件だけを `local_data` とする。
+
 ### D:/E: の中断位置
 
 [全6,255件の変換規則](storage.tsv) は旧関数ごとに、旧 node の角括弧内の先頭に追加する文字列を示す。ファイルは `tests/integration/agents_ops/test_storage_tier_{crash,recovery}_boundaries.py` のまま。たとえば `test_mirror_new_persistence_boundary[000-…]` は `test_persistence_boundary[mirror-new-000-…]` になる。全6,255件で変換後の ID を照合した。代表の識別子は操作または復旧経路と0始まりの中断位置を示し、`-` は網羅版のみ。旧版と同じ書き込み順の27件、代表中断14件、再中断5件に所有者競合2件を加えた48件を通常実行する。残る6,209位置固有の問題には [網羅版](../../../.agents/ops/storage_tier/README.ja.md) が必要。統合前に計6,257件の収集を確認した。網羅版の全件実行は未確認。
@@ -18,6 +26,8 @@
 - [公開・復元・評価の変異と検出 node](unit-faults.tsv) は `95c2de30b` で追加・復帰した35件に対する16種類の変更。プロセス内で該当関数の式を一時置換し、17件が意図した契約の違いで失敗した。元に戻した35件は成功した。旧116件すべてへの同一変異の注入は行っていない。
 - [ストレージの故障別結果](storage-faults.tsv) は `d511c0433` の比較用旧3件、代表5件、Unit 4件。restore は隔離元の復元、identity は実体の照合、successor は復元先の保護、audit は監査、archive は削除計画の保存、journal は破損末尾の退避をそれぞれ無効にした。True はその試験が故障を検出したことを表す。6種類とも代表と Unit の両方が検出し、解除後は12件すべて成功した。
 - R1 の Web は `page.tsx` の URL に既定値を入れた一時コピーで、未設定時のビルドが終了値0になり `npm run test:missing-url` が失敗した。元のソースでは変数名を含む未設定エラーで build が終了値1となり、同じ試験が成功した。
+
+- R2 の比較では `9cd35fd2c` の試験と現行の試験に同じ故障を与えた。DINO の `test_build_rejects_existing_binary_before_build` はスクリプトの一時コピーで既存バイナリ拒否の終了値を 1 から 0 に変えると両方が終了値で失敗した。PLCS の `test_preview_rejects_bad_camera_window_and_reference` は重複カメラの拒否理由を `invalid selection` に差し替えると両方が `distinct` の不一致で失敗した。故障を外して4件成功。ほかの移動対象には個別に故障を注入していない。移動した176関数は、停止期限を追加した3関数を除いて構文木が一致する。
 
 ## [試験予算](../../../tests/README.md#ケース数と実行時間)の超過
 

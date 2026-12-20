@@ -8,22 +8,15 @@ from typing import Any
 
 import numpy as np
 import pytest
-from fastapi.testclient import TestClient
-from PIL import Image
 from pydantic import ValidationError
 
 from src.synthetic_data_generation.alignment.contracts import (
     ALIGNMENT_SCHEMA,
-    AlignmentAcceptancePolicy,
-    AlignmentEvidence,
     AlignmentResult,
 )
-from src.synthetic_data_generation.alignment.fitting import fit_alignment
 from src.synthetic_data_generation.alignment.heatmaps import (
-    AlignmentLineHeatmaps,
     AlignmentLineHeatmapView,
 )
-from src.synthetic_data_generation.alignment.line_inputs import input_rgb_sha256
 from src.synthetic_data_generation.alignment.manual.artifacts import (
     read_json,
     validate_manual_outputs,
@@ -32,7 +25,6 @@ from src.synthetic_data_generation.alignment.manual.artifacts import (
 from src.synthetic_data_generation.alignment.manual.geometry import build_manual_result
 from src.synthetic_data_generation.alignment.manual.models import (
     ApplyRequest,
-    CourtPlacement,
     EditRequest,
     LayoutEdit,
 )
@@ -41,126 +33,16 @@ from src.synthetic_data_generation.alignment.manual.source import (
     import_source,
     owner_digest,
 )
-from src.synthetic_data_generation.alignment.manual.web import create_app
 from src.synthetic_data_generation.alignment.validation import (
     load_accepted_layout,
     validate_alignment_outputs,
-    write_alignment_outputs,
 )
 from src.synthetic_data_generation.pipeline.contracts import StageName, StageStatus
 from src.synthetic_data_generation.pipeline.run_manifest import (
     MutableRunManifest,
-    StageRecord,
 )
-
-
-@pytest.fixture
-def editor(
-    tmp_path: Path,
-    alignment_evidence: AlignmentEvidence,
-    alignment_policy: AlignmentAcceptancePolicy,
-) -> AlignmentEditor:
-    root = tmp_path / "B01"
-    owner = root / "alignment"
-    owner.mkdir(parents=True)
-    evidence = alignment_evidence
-    views = tuple(
-        AlignmentLineHeatmapView(
-            camera_id=camera_id,
-            input_rgb=np.zeros((8, 12, 3), dtype=np.uint8),
-            probability=np.ones((2, 2), np.float32),
-            points_uv=evidence.ground_plane_frame.to_uv(
-                evidence.metric_adapter.metric_from_nht_points(line.points_nht_scene)
-            ),
-            projected_probabilities=np.ones(len(line.points_nht_scene), np.float32),
-            proximity_weights=np.ones(len(line.points_nht_scene)),
-            included_in_aggregate=camera_id in evidence.partitions.fit_camera_ids,
-        )
-        for camera_id in evidence.diagnostics.selection.camera_prefix_ids
-        for line in evidence.measured_camera_lines
-        if camera_id == line.camera_id
-    )
-    heatmaps = AlignmentLineHeatmaps(
-        bounds_uv=evidence.ground_plane_frame.bounds_uv_metres,
-        grid_spacing=0.5,
-        proximity_scale=1.0,
-        proximity_power=2.0,
-        input_source="captured_rgb",
-        input_provenance=_input_provenance(views),
-        views=views,
-    )
-    write_alignment_outputs(
-        owner,
-        evidence=evidence,
-        result=fit_alignment(evidence, policy=alignment_policy),
-        heatmaps=heatmaps,
-    )
-    export = root / "reconstruction" / "export"
-    (export / "images").mkdir(parents=True)
-    pose = np.eye(4)
-    pose[2, 3] = -50
-    write_json(export / "scene.json", {"scene_id": "B01"})
-    write_json(
-        export / "cameras.json",
-        {
-            "cameras": [
-                {
-                    "camera_id": "camera-0",
-                    "image": "images/test.png",
-                    "width": 64,
-                    "height": 64,
-                    "intrinsics": {"matrix": [[30, 0, 32], [0, 30, 32], [0, 0, 1]]},
-                    "camera_to_scene": pose.tolist(),
-                }
-            ]
-        },
-    )
-    np.save(export / "points_scene.npy", np.zeros((4, 3)))
-    Image.new("RGB", (64, 64)).save(export / "images/test.png")
-    manifest = MutableRunManifest(
-        scene_id="B01",
-        config_schema="canonical_scene_pipeline_v1",
-        source_video="video.mp4",
-        targets=["court"],
-        stages={
-            stage: StageRecord(status=StageStatus.COMPLETED, attempt=1)
-            for stage in StageName
-        },
-    )
-    manifest.save(root / "run.json")
-    for name in (
-        "datasets/court",
-        "datasets/blcs",
-        "datasets/plcs",
-        "report",
-        "publication",
-    ):
-        path = root / name
-        path.mkdir(parents=True)
-        (path / "old.txt").write_text(name)
-    return AlignmentEditor(root)
-
-
-def edit_layout() -> LayoutEdit:
-    return LayoutEdit(
-        scale=0.55,
-        courts=[
-            CourtPlacement(
-                court_id=f"court-{index}",
-                u=100.0 + index * 12,
-                v=50.0,
-                angle_degrees=32.0,
-            )
-            for index in range(3)
-        ],
-        primary_court_id="court-2",
-    )
-
-
-def apply_request(editor: AlignmentEditor) -> ApplyRequest:
-    return ApplyRequest(
-        revision=editor.revision, layout=edit_layout(), human_confirmed=True
-    )
+from tests.support.manual_alignment import _input_provenance, apply_request, edit_layout
+from tests.support.manual_alignment import editor as editor
 
 
 def test_human_confirmation_keeps_rejected_metrics_and_round_trips(
@@ -345,48 +227,6 @@ def test_confirmation_and_geometry_tampering_rejected(editor: AlignmentEditor) -
         validate_manual_outputs(editor.owner)
 
 
-def test_api_requires_session_token_and_supports_preview_draft_apply(
-    editor: AlignmentEditor,
-) -> None:
-    with TestClient(create_app(editor)) as client:
-        assert client.get("/").status_code == 200
-        assert client.get("/static/editor.js").status_code == 200
-        assert client.get("/static/resize.mjs").status_code == 200
-        assert client.get("/api/heatmap").headers["content-type"] == "image/png"
-        assert (
-            client.post(
-                "/api/apply", json=apply_request(editor).model_dump()
-            ).status_code
-            == 403
-        )
-        headers = {"x-editor-token": client.get("/api/state").json()["token"]}
-        preview = client.post(
-            "/api/preview",
-            json={"layout": edit_layout().model_dump(), "camera_index": 0},
-            headers=headers,
-        )
-        assert preview.status_code == 200, preview.text
-        assert len(preview.json()["courts"]) == 3
-        assert client.get("/api/cameras/0/image").status_code == 200
-        assert client.get("/api/cameras/-1/image").status_code == 404
-        assert (
-            client.get("/api/state", headers={"Host": "evil.invalid"}).status_code
-            == 400
-        )
-        draft = client.post(
-            "/api/draft",
-            json=EditRequest(
-                revision=editor.revision, layout=edit_layout()
-            ).model_dump(),
-            headers=headers,
-        )
-        assert draft.status_code == 200, draft.text
-        applied = client.post(
-            "/api/apply", json=apply_request(editor).model_dump(), headers=headers
-        )
-        assert applied.status_code == 200, applied.text
-
-
 def test_missing_ground_frame_requires_explicit_import_option(
     editor: AlignmentEditor,
 ) -> None:
@@ -473,20 +313,3 @@ def test_excluded_diagnostic_views_do_not_change_manual_fit_partitions(
         result.to_dict()
         == build_manual_result(editor.source, editor.heatmaps, edit_layout()).to_dict()
     )
-
-
-def _input_provenance(
-    views: tuple[AlignmentLineHeatmapView, ...],
-) -> dict[str, object]:
-    return {
-        "schema": "alignment_line_input_batch_v1",
-        "source": "captured_rgb",
-        "provenance": {"schema": "test_captured_rgb_v1"},
-        "views": [
-            {
-                "camera_id": view.camera_id,
-                "input_rgb_sha256": input_rgb_sha256(view.input_rgb),
-            }
-            for view in views
-        ],
-    }

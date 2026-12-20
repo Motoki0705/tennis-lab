@@ -1,10 +1,7 @@
 from __future__ import annotations
 
 import json
-import math
 import sys
-import time
-from dataclasses import dataclass
 from fractions import Fraction
 from pathlib import Path
 from typing import Any
@@ -20,9 +17,7 @@ from src.tasks.annotation.contracts import (
     PredictOperation,
     PrepareOperation,
     RestoreSourceOperation,
-    Runtime,
     ScreenOperation,
-    StageCost,
 )
 from src.tasks.annotation.controller import Controller
 from src.tasks.base.annotation.artifacts import (
@@ -32,30 +27,25 @@ from src.tasks.base.annotation.artifacts import (
     write_document,
 )
 from src.tasks.base.annotation.collection.contracts import (
-    PreparationConfig,
     PreparationReceipt,
     SelectionReceipt,
-    SourceCandidate,
 )
-from src.tasks.base.annotation.collection.service import Collection, SourceExcluded
+from src.tasks.base.annotation.collection.service import SourceExcluded
 from src.tasks.base.annotation.contracts import ArtifactRef, ClipManifest
 from src.tasks.base.annotation.execution.contracts import (
-    QueueConfiguration,
     StageLaunch,
 )
 from src.tasks.base.annotation.media import encode_video, probe_video
 from src.tasks.base.annotation.paths import AnnotationLayout
-from src.tasks.base.annotation.plan import CampaignPlan, file_digest, save_plan
+from src.tasks.base.annotation.plan import save_plan
 from src.tasks.base.annotation.predictions import (
     PredictionContext,
     PredictionReceipt,
     Predictions,
 )
 from src.tasks.base.annotation.resources import (
-    BudgetLimits,
     BudgetStopped,
     CapacityUnavailable,
-    ResourceManager,
 )
 from src.tasks.base.annotation.resources.contracts import GPUUsage
 from src.tasks.base.annotation.screening.contracts import (
@@ -63,14 +53,12 @@ from src.tasks.base.annotation.screening.contracts import (
     Interval,
     PresentedImages,
     PreviewReceipt,
-    ScreeningInput,
     ScreeningPolicy,
     ScreeningRequest,
     SourceDecision,
 )
 from src.tasks.base.annotation.screening.images import make_sheets
 from src.tasks.base.annotation.screening.service import (
-    Screening,
     attempt_directory,
     request_preview,
 )
@@ -79,90 +67,20 @@ from src.tasks.base.annotation.workers.contracts import WorkOutcome, WorkRequest
 from src.tasks.base.annotation.workers.services import (
     ServiceReply,
     ServiceRequest,
-    request_service,
 )
 from src.utils.paths import PROJECT_ROOT
 from tests.support.tasks.annotation import record_stage, record_stage_exit
-
-
-@dataclass
-class Example:
-    layout: AnnotationLayout
-    screening: Screening
-    source: SourceCandidate
-    request_ref: ArtifactRef
-    request: ScreeningRequest
-    detail_ref: ArtifactRef
-    detail: PreviewReceipt
-
-    def decision(self, *, empty: bool = False) -> SourceDecision:
-        return SourceDecision(
-            source_sha256=self.request.source.media.digest,
-            requested_maximum=2,
-            status="insufficient",
-            match_type="singles",
-            surface="fixture",
-            setting="fixture",
-            camera="fixture",
-            clips=()
-            if empty
-            else (
-                ClipDecision(
-                    start=0.0,
-                    stop=15.0,
-                    normal_speed=True,
-                    in_play=(Interval(start=2.0, stop=12.0),),
-                    reason="test fixture, not a real judgment",
-                    evidence_images=tuple(
-                        page.image.path for page in self.detail.pages
-                    ),
-                ),
-            ),
-            rejected=(),
-            notes="only one fixture window qualifies" if not empty else "no play",
-        )
-
-    def finish(
-        self,
-        *,
-        decision: SourceDecision | None = None,
-        shown: tuple[ArtifactRef, ...] | None = None,
-        name: str = "normal",
-    ) -> ArtifactRef:
-        decision = self.decision() if decision is None else decision
-        directory = attempt_directory(self.layout, self.request)
-        result = write_document(
-            self.layout, directory / "work" / f"{name}.json", decision
-        )
-        overview = read_document(self.layout, self.request.overview, PreviewReceipt)
-        shown = (
-            tuple(
-                page.image
-                for preview in (overview, self.detail)
-                for page in preview.pages
-            )
-            if shown is None
-            else shown
-        )
-        events = write_asset(
-            self.layout,
-            self.layout.path("campaigns", "fixture", f"{name}.events.txt"),
-            b"SYNTHETIC TEST PRESENTATION EVENTS: no real model was used\n",
-        )
-        presentation = write_document(
-            self.layout,
-            self.layout.path("campaigns", "fixture", f"{name}.presentation.json"),
-            PresentedImages(
-                request_digest=self.request_ref.digest, events=events, images=shown
-            ),
-        )
-        return self.screening.finalize(
-            self.request_ref, result, presentation, (self.detail_ref,)
-        )
-
-
-def controller_for(example: Example) -> Controller:
-    return create_controller(example.layout, example.screening.plan)
+from tests.support.tasks.annotation_resources import (
+    no_hardware_telemetry as no_hardware_telemetry,
+)
+from tests.support.tasks.screening import (
+    Example,
+    controller_for,
+    create_controller,
+    make_example,
+    setup,
+)
+from tests.support.tasks.screening import example as example
 
 
 @pytest.mark.parametrize("stop_at", ["budget", "quota_status"])
@@ -209,252 +127,6 @@ def test_controller_stop_cancels_pending_screening(
     assert (cancelled["state"], cancelled["reason"]) == ("cancelled", reason)
     assert pool.ledger.task(request.work_id)["state"] == "cancelled"
     assert not pool.children
-
-
-def create_controller(layout: AnnotationLayout, plan: CampaignPlan) -> Controller:
-    resources = ResourceManager.create(
-        layout,
-        scope_id="preview",
-        limits=BudgetLimits.from_budget(plan.resources),
-        roots=(layout.repository,),
-        previously_allocated_bytes=0,
-        previously_used_gpu_seconds=0,
-        max_pending_per_stage=10,
-    )
-    script = layout.repository / "queue.sh"
-    script.write_text("# synthetic queue --idempotency-key\n")
-    return Controller(
-        layout,
-        Runtime(
-            plan=annotation_reference(layout, save_plan(layout, plan)),
-            scope=resources.reference,
-            queue=QueueConfiguration(
-                script=str(script),
-                script_digest=file_digest(script),
-                directory=str(layout.repository / ".training_queue"),
-                session="fixture",
-                issue=1088,
-            ),
-            codex_binary="codex",
-            codex_home=str(layout.path("cache", "codex")),
-            costs=tuple(
-                StageCost(
-                    stage=stage.stage,
-                    pss_bytes=256 * 1024**2,
-                    storage_bytes=10 * 1024**2,
-                    timeout_seconds=20.0,
-                    gpu_seconds=30.0 if stage.kind == "gpu" else 0.0,
-                )
-                for stage in plan.resources.stages
-            ),
-        ),
-    )
-
-
-def setup(
-    tmp_path: Path,
-    seconds: int = 32,
-    *,
-    fps: int | Fraction = 10,
-    frame_count: int | None = None,
-    timestamps_ms: tuple[int, ...] | None = None,
-    jpeg: bool = False,
-    acquire: bool = True,
-    videos_per_channel: int = 1,
-    maximum_unprepared_sources: int = 1,
-) -> tuple[AnnotationLayout, Screening, SourceCandidate]:
-    layout = AnnotationLayout.testing(tmp_path / "annotation")
-    inputs = layout.path("campaigns", "inputs")
-    policy = write_document(layout, inputs / "policy.json", ScreeningPolicy())
-    prep = write_document(
-        layout,
-        inputs / "preparation.json",
-        PreparationConfig(
-            format_selector="bestvideo",
-            crf=None if jpeg else 25,
-            preset=None if jpeg else "ultrafast",
-            retained_media="jpeg_q90" if jpeg else "video",
-            source_retention="delete_after_verified_frames" if jpeg else "keep",
-            excluded_source_retention="delete_after_verified_exclusion"
-            if jpeg
-            else "keep",
-            minimum_clip_frames=32,
-            maximum_unprepared_sources=maximum_unprepared_sources,
-        ),
-    )
-    reference = policy.model_dump(mode="json")
-    plan = CampaignPlan.model_validate_json(
-        json.dumps(
-            {
-                "campaign_id": "fixture",
-                "phase": "preview",
-                "annotation_root": str(layout.root),
-                "counts": {
-                    "channels": 1,
-                    "videos_per_channel": videos_per_channel,
-                    "max_clips_per_video": 2,
-                },
-                "selection": reference,
-                "preparation": prep.model_dump(),
-                "code_commit": "a" * 40,
-                "code_diff_digest": "b" * 64,
-                "agent_model": "gpt-6.1-sol",
-                "agent_effort": "max",
-                "resources": {
-                    "codex_workers": 1,
-                    "additional_storage_bytes": 30 * 1024**3,
-                    "minimum_free_bytes": 1,
-                    "total_pss_bytes": 22 * 1024**3,
-                    "gpu_seconds": 43200,
-                    "stages": [
-                        {
-                            "stage": "screen",
-                            "kind": "codex",
-                            "parallel": 1,
-                            "threads_per_process": 1,
-                        },
-                        {
-                            "stage": "render",
-                            "kind": "cpu",
-                            "parallel": 1,
-                            "threads_per_process": 1,
-                        },
-                        {
-                            "stage": "history",
-                            "kind": "io",
-                            "parallel": 1,
-                            "threads_per_process": 1,
-                        },
-                        {
-                            "stage": "prepare",
-                            "kind": "cpu",
-                            "parallel": 1,
-                            "threads_per_process": 1,
-                        },
-                        {
-                            "stage": "acquire",
-                            "kind": "io",
-                            "parallel": 1,
-                            "threads_per_process": 1,
-                        },
-                        {
-                            "stage": "infer_ball",
-                            "kind": "gpu",
-                            "parallel": 1,
-                            "threads_per_process": 1,
-                        },
-                    ],
-                },
-                "tasks": [
-                    {
-                        "task": "ball",
-                        "model": {
-                            "task": "ball",
-                            "version": "fixture",
-                            "training_weights": reference,
-                            "inference_weights": reference,
-                            "configuration": reference,
-                        },
-                        "inference": reference,
-                        "review": None,
-                        "learning": None,
-                        "products": [
-                            {
-                                "product": "ball",
-                                "dataset_task": "ball_detection",
-                                "component": "frames",
-                                "base_snapshot": None,
-                                "generation_policy": reference,
-                            }
-                        ],
-                    }
-                ],
-            }
-        )
-    )
-    media_path = inputs / "video.mp4"
-    if timestamps_ms is None:
-        time_base = 1 / Fraction(fps)
-        timestamps = tuple(
-            range(math.ceil(seconds * fps) if frame_count is None else frame_count)
-        )
-        end_pts = len(timestamps)
-    else:
-        time_base = Fraction(1, 1000)
-        timestamps = timestamps_ms
-        end_pts = seconds * 1000
-    encode_video(
-        media_path,
-        width=64,
-        height=32,
-        time_base=time_base,
-        rate=Fraction(fps),
-        frames=(
-            (
-                av.VideoFrame.from_ndarray(
-                    np.full((32, 64, 3), i % 255, np.uint8), format="rgb24"
-                ),
-                timestamp,
-                following - timestamp,
-            )
-            for i, (timestamp, following) in enumerate(
-                zip(
-                    timestamps,
-                    (*timestamps[1:], end_pts),
-                    strict=True,
-                )
-            )
-        ),
-        crf=25,
-        preset="ultrafast",
-    )
-    source = SourceCandidate(
-        provider="local",
-        channel_id="fixture",
-        video_id="fixture",
-        title="fixture",
-        origin_url="local:fixture",
-        selection_reason="synthetic fixture",
-        evidence=policy,
-        local_media=annotation_reference(layout, media_path),
-    )
-    collection = Collection(layout, plan)
-    collection.register([source])
-    if acquire:
-        collection.acquire(source.source_id)
-    return layout, Screening(collection), source
-
-
-@pytest.fixture
-def example(tmp_path: Path) -> Example:
-    layout, screening, source = setup(tmp_path)
-    return make_example(layout, screening, source)
-
-
-def make_example(
-    layout: AnnotationLayout, screening: Screening, source: SourceCandidate
-) -> Example:
-    ref = screening.request(
-        screening.prepare(source.source_id),
-        layout.path(
-            "campaigns",
-            screening.plan.campaign_id,
-            "workers",
-            source.source_id,
-            "attempt-1",
-        ),
-    )
-    request = read_document(layout, ref, ScreeningRequest)
-    detail = request_preview(layout, request, start=0.0, stop=15.0, step=0.5)
-    return Example(
-        layout,
-        screening,
-        source,
-        ref,
-        request,
-        detail,
-        read_document(layout, detail, PreviewReceipt),
-    )
 
 
 def test_real_timeline_selection_and_resume(
@@ -779,7 +451,6 @@ def excluded_worker(example: Example, selection: ArtifactRef, state: str) -> Non
         ExitReceipt,
         Launch,
         PreparedWorker,
-        WorkOutcome,
     )
     from src.tasks.base.annotation.workers.ledger import WorkerLedger
 
@@ -1141,102 +812,6 @@ def test_cli_boundary_rejects_relative_and_external_request_paths(
             PATH_BOUNDARY.validate({"request": candidate}, resolver=layout.resolver)
 
 
-def test_parent_stage_renders_worker_images_without_treating_them_as_review(
-    example: Example,
-) -> None:
-    controller = controller_for(example)
-    layout = example.layout
-    operation = OperationInput(
-        plan=controller.runtime.plan,
-        operation=ScreenOperation(source_id=example.source.source_id),
-    )
-    deadline = time.monotonic() + 15
-    while time.monotonic() < deadline:
-        state = controller.operation(operation)
-        if state["state"] == "succeeded":
-            break
-        assert state["state"] in {"running", "draining"}, state
-        time.sleep(0.02)
-    assert state["state"] == "succeeded", state
-    prepared = controller.receipt(state).results[0]
-    request = WorkRequest(
-        adapter="source_screening",
-        adapter_version="v1",
-        stage="screen",
-        subject_id=example.source.source_id,
-        payload=prepared,
-        inputs=(),
-    )
-    # This is a synthetic worker protocol. It does not call Codex or claim image inspection.
-    script = r"""
-import json, pathlib, sys
-from src.tasks.base.annotation.paths import AnnotationLayout
-from src.tasks.base.annotation.artifacts import annotation_reference
-from src.tasks.base.annotation.workers.services import ServiceRequest, request_service
-layout = AnnotationLayout.testing(pathlib.Path(sys.argv[1]))
-directory = pathlib.Path.cwd().parent
-ref = annotation_reference(layout, directory / "request.json")
-request_service(layout, directory, ServiceRequest(task_request=ref, operation="screen_preview", parameters={"start":5.0,"stop":20.0,"step":0.5}), timeout_seconds=15)
-pathlib.Path("result.json").write_text('{"synthetic":true}')
-print(json.dumps({"type":"thread.started","thread_id":"synthetic-only"}))
-print(json.dumps({"type":"turn.completed"}))
-"""
-    controller.pool.test_command = (sys.executable, "-c", script, str(layout.root))
-    controller.pool.start(request)
-    protected = {
-        ref
-        for pin in StorageCatalog(layout).snapshot().protections
-        for ref in pin.references
-    }
-    source_input = read_document(layout, prepared, ScreeningInput)
-    overview = read_document(layout, source_input.overview, PreviewReceipt)
-    assert source_input.source.media in protected
-    assert source_input.overview in protected
-    assert all(page.image in protected for page in overview.pages)
-    deadline = time.monotonic() + 20
-    row = controller.pool.reconcile(request)
-    try:
-        while row["state"] in {"running", "exited"} and time.monotonic() < deadline:
-            controller._services(request, row)
-            controller.broker.flush()
-            time.sleep(0.02)
-            row = controller.pool.reconcile(request)
-        assert row["state"] == "validation_failed", row
-        assert "actual identified rollout" in row["reason"]
-        directory = layout.path(
-            "campaigns",
-            controller.plan.campaign_id,
-            "workers",
-            request.work_id,
-            "attempt-0001",
-        )
-        (reply_path,) = (directory / "services").glob("*/reply.json")
-        reply = read_document(
-            layout, annotation_reference(layout, reply_path), ServiceReply
-        )
-        assert reply.status == "succeeded" and reply.result is not None
-        preview = read_document(layout, reply.result, PreviewReceipt)
-        assert (preview.start, preview.stop, preview.step) == (5.0, 20.0, 0.5)
-        assert all(layout.artifact_path(page.image).is_file() for page in preview.pages)
-        (service_path,) = (directory / "work/service-requests").glob("*.json")
-        service = read_document(
-            layout, annotation_reference(layout, service_path), ServiceRequest
-        )
-        assert (
-            request_service(layout, directory, service, timeout_seconds=1)
-            == reply.result
-        )
-        assert (
-            controller.collection.ledger.source(
-                controller.plan, example.source.source_id
-            )["state"]
-            == "acquired"
-        )
-    finally:
-        if row["state"] in {"running", "exited"}:
-            controller.pool.stop(request, reason="fixture cleanup")
-
-
 def test_worker_image_service_rejects_other_attempt_and_excessive_sampling(
     example: Example,
 ) -> None:
@@ -1268,165 +843,6 @@ def test_operation_cli_cannot_bypass_accounted_stage(
     monkeypatch.delenv("TENNIS_ANNOTATION_STAGE_OPERATION", raising=False)
     with pytest.raises(ValueError, match="resource-accounted stage"):
         execute(example.layout, example.request_ref)
-
-
-@pytest.mark.parametrize("remove_old", [False, True])
-def test_service_limit_survives_inbox_reordering_deletion_and_restart(
-    example: Example, monkeypatch: pytest.MonkeyPatch, remove_old: bool
-) -> None:
-    controller = controller_for(example)
-    runtime = controller.runtime.model_copy(update={"maximum_services_per_attempt": 1})
-    controller = Controller(example.layout, runtime)
-    request = WorkRequest(
-        adapter="source_screening",
-        adapter_version="v1",
-        stage="screen",
-        subject_id=example.source.source_id,
-        payload=example.request.prepared_input,
-        inputs=(),
-    )
-    controller.pool.test_command = (sys.executable, "-c", "import time; time.sleep(60)")
-    controller.pool.start(request)
-    owning_pool = controller.pool
-    row = controller.pool.ledger.task(request.work_id)
-    directory = example.layout.path(
-        "campaigns",
-        controller.plan.campaign_id,
-        "workers",
-        request.work_id,
-        "attempt-0001",
-    )
-    official = annotation_reference(example.layout, directory / "request.json")
-    services = sorted(
-        (
-            ServiceRequest(
-                task_request=official,
-                operation="screen_preview",
-                parameters={
-                    "start": float(start),
-                    "stop": float(start + 15),
-                    "step": 0.5,
-                },
-            )
-            for start in range(3)
-        ),
-        key=lambda service: service.sha256,
-        reverse=True,
-    )
-    submitted: list[OperationInput] = []
-
-    def submit(data: OperationInput) -> dict[str, Any]:
-        submitted.append(data)
-        return {"state": "succeeded"}
-
-    monkeypatch.setattr(Controller, "operation", lambda self, data: submit(data))
-    monkeypatch.setattr(
-        Controller,
-        "receipt",
-        lambda self, state: OperationReceipt(
-            operation=example.request_ref,
-            status="complete",
-            results=(example.detail_ref,),
-            reason=None,
-        ),
-    )
-    # Services now dispatch through the shared broker's bound callbacks.
-    monkeypatch.setattr(controller.broker, "operation", controller.operation)
-    monkeypatch.setattr(controller.broker, "receipt", controller.receipt)
-    try:
-        for index, service in enumerate(services):
-            path = directory / "work/service-requests" / (service.sha256 + ".json")
-            write_document(example.layout, path, service)
-            controller._services(request, row)
-            controller.broker.flush()
-            reply = read_document(
-                example.layout,
-                annotation_reference(
-                    example.layout,
-                    directory / "services" / service.sha256 / "reply.json",
-                ),
-                ServiceReply,
-            )
-            assert reply.status == ("succeeded" if index == 0 else "failed")
-            if index:
-                assert "request count" in (reply.reason or "")
-            # Reprocessing the accepted request must not consume another slot.
-            controller._services(request, row)
-            controller.broker.flush()
-            if remove_old:
-                path.unlink()
-            controller = Controller(example.layout, runtime)
-        assert len(submitted) == 1
-    finally:
-        deadline = time.monotonic() + 10
-        while not (directory / "owner.json").exists() and time.monotonic() < deadline:
-            time.sleep(0.02)
-        owning_pool.stop(request, reason="fixture cleanup")
-
-
-@pytest.mark.parametrize("empty", [False, True])
-def test_controller_recovers_worker_after_source_finalized_before_worker_receipt(
-    example: Example, monkeypatch: pytest.MonkeyPatch, empty: bool
-) -> None:
-    controller = controller_for(example)
-    request = WorkRequest(
-        adapter="source_screening",
-        adapter_version="v1",
-        stage="screen",
-        subject_id=example.source.source_id,
-        payload=example.request.prepared_input,
-        inputs=(),
-    )
-    controller.pool.test_command = (
-        sys.executable,
-        "-c",
-        "import pathlib; pathlib.Path('result.json').write_text('{}'); "
-        'print(\'{"type":"thread.started","thread_id":"synthetic"}\'); '
-        'print(\'{"type":"turn.completed"}\')',
-    )
-
-    def finalize(*args: Any) -> WorkOutcome:
-        return WorkOutcome(
-            status="not_applicable" if empty else "complete",
-            receipt=example.finish(decision=example.decision(empty=empty)),
-            reason="no play" if empty else None,
-        )
-
-    monkeypatch.setattr(
-        "src.tasks.annotation.screening.ScreeningAdapter.validate", finalize
-    )
-    controller.pool.start(request)
-    original_write = write_document
-
-    def interrupt(layout: AnnotationLayout, path: Path, value: Any) -> ArtifactRef:
-        if path.name == "result.receipt.json":
-            raise RuntimeError("controller interrupted after source finalization")
-        return original_write(layout, path, value)
-
-    with monkeypatch.context() as patch:
-        patch.setattr(
-            "src.tasks.base.annotation.workers.pool.write_document", interrupt
-        )
-        with pytest.raises(RuntimeError, match="after source finalization"):
-            deadline = time.monotonic() + 15
-            while time.monotonic() < deadline:
-                controller.pool.reconcile(request)
-                time.sleep(0.02)
-    assert controller.collection.ledger.source(
-        controller.plan, example.source.source_id
-    )["state"] == ("excluded" if empty else "screened")
-    assert controller.pool.ledger.task(request.work_id)["state"] in {
-        "running",
-        "exited",
-    }
-    restarted = Controller(example.layout, controller.runtime)
-    # Downstream processing is outside this recovery test.
-    monkeypatch.setattr(restarted, "operation", lambda data: {"state": "waiting"})
-    restarted.cycle()
-    assert restarted.pool.ledger.task(request.work_id)["state"] == (
-        "not_applicable" if empty else "complete"
-    )
-    assert restarted.status()["state"] != "running"
 
 
 
@@ -1674,7 +1090,6 @@ def sealed_screening_attempt(
         AttemptResult,
         ExitReceipt,
         Launch,
-        WorkOutcome,
     )
     from src.utils.paths import PROJECT_ROOT
 
@@ -2295,165 +1710,3 @@ def test_explicit_acquisition_retry_recovers_failed_preview(
     assert status["state"] == "preview_ready"
     assert not status["failures"]
     assert any(stage["state"] == "failed" for stage in status["stages"])
-
-
-@pytest.mark.parametrize(
-    "failure", ["timed_out", "failed", "validation_failed", "quota"]
-)
-def test_cli_retries_screening_with_new_worker_attempt(
-    example: Example,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    failure: str,
-) -> None:
-    from src.tasks.annotation import __main__ as cli
-    from src.tasks.annotation import controller as controller_module
-
-    controller = controller_for(example)
-    layout = example.layout
-    data = OperationInput(
-        plan=controller.runtime.plan,
-        operation=ScreenOperation(source_id=example.source.source_id),
-    )
-    stage = record_stage(
-        controller, data, results=(example.request.prepared_input,), exited=True
-    )
-    launch = annotation_reference(
-        layout, layout.artifact_path(stage).parent / "launch.json"
-    )
-
-    def screen_stage(self: Controller, operation: OperationInput) -> dict[str, Any]:
-        assert operation == data
-        state: dict[str, Any] = self.stages.status(launch)
-        return state
-
-    monkeypatch.setattr(Controller, "operation", screen_stage)
-    request = WorkRequest(
-        adapter="source_screening",
-        adapter_version="v1",
-        stage="screen",
-        subject_id=example.source.source_id,
-        payload=example.request.prepared_input,
-        inputs=(),
-    )
-    success = (
-        "import pathlib; pathlib.Path('result.json').write_text('{}'); "
-        'print(\'{"type":"thread.started","thread_id":"synthetic"}\'); '
-        'print(\'{"type":"turn.completed"}\')'
-    )
-    controller.pool.test_command = (
-        sys.executable,
-        "-c",
-        "import time; time.sleep(30)"
-        if failure == "timed_out"
-        else "raise SystemExit(1)"
-        if failure == "failed"
-        else 'print(\'{"type":"error","message":"usage limit exceeded"}\')'
-        if failure == "quota"
-        else success,
-    )
-    if failure == "timed_out":
-        controller.pool.timeout = 0.1
-
-    def reject(*args: Any) -> WorkOutcome:
-        raise ValueError("synthetic validation failure")
-
-    monkeypatch.setattr(
-        "src.tasks.annotation.screening.ScreeningAdapter.validate", reject
-    )
-    controller.pool.start(request)
-    deadline = time.monotonic() + 15
-    row = controller.pool.reconcile(request)
-    while row["state"] in {"running", "exited"} and time.monotonic() < deadline:
-        time.sleep(0.02)
-        row = controller.pool.reconcile(request)
-    assert row["state"] == failure
-    first_attempt = row["current_attempt"]
-    restarted = Controller(layout, controller.runtime)
-    restarted.pool.test_command = (sys.executable, "-c", success)
-    restarted.cycle()
-    assert (
-        restarted.pool.ledger.task(request.work_id)["current_attempt"] == first_attempt
-    )
-    assert restarted.status()["state"] == "blocked"
-
-    def finalize(
-        self: Any,
-        layout: AnnotationLayout,
-        plan: CampaignPlan,
-        request: WorkRequest,
-        directory: Path,
-        *args: Any,
-    ) -> WorkOutcome:
-        request_ref = annotation_reference(layout, directory / "request.json")
-        body = read_document(layout, request_ref, ScreeningRequest)
-        detail = request_preview(layout, body, start=0.0, stop=15.0, step=0.5)
-        retry_example = Example(
-            layout,
-            Screening(Collection(layout, plan)),
-            example.source,
-            request_ref,
-            body,
-            detail,
-            read_document(layout, detail, PreviewReceipt),
-        )
-        return WorkOutcome(
-            status="complete", receipt=retry_example.finish(name="worker-retry")
-        )
-
-    monkeypatch.setattr(
-        "src.tasks.annotation.screening.ScreeningAdapter.validate", finalize
-    )
-    monkeypatch.setattr(
-        controller_module, "Controller", lambda layout, runtime: restarted
-    )
-    runtime = write_document(
-        layout, layout.path("campaigns", "fixture", "runtime.json"), controller.runtime
-    )
-    argv = [
-        "annotation",
-        "retry-screen",
-        "--runtime",
-        str(layout.artifact_path(runtime)),
-        "--sha256",
-        runtime.digest,
-        "--test-root",
-        str(layout.root),
-        "--source-id",
-        example.source.source_id,
-    ]
-    monkeypatch.setattr(sys, "argv", argv)
-    if failure == "quota":
-        cli.main()
-        assert json.loads(capsys.readouterr().out)["state"] == "waiting"
-        assert (
-            restarted.pool.ledger.task(request.work_id)["current_attempt"]
-            == first_attempt
-        )
-        with restarted.pool.ledger.registry.transaction() as db:
-            assert (
-                db.execute("SELECT count(*) FROM worker_campaign_stops").fetchone()[0]
-                == 1
-            )
-        monkeypatch.setattr(sys, "argv", [*argv, "--resume-quota"])
-    cli.main()
-    assert json.loads(capsys.readouterr().out)["state"] in {"running", "complete"}
-    deadline = time.monotonic() + 15
-    row = restarted.pool.reconcile(request)
-    while row["state"] in {"running", "exited"} and time.monotonic() < deadline:
-        time.sleep(0.02)
-        row = restarted.pool.reconcile(request)
-    assert row["state"] == "complete"
-    assert row["current_attempt"] == f"{request.work_id}-0002"
-    with restarted.pool.ledger.registry.transaction() as db:
-        attempts = db.execute(
-            "SELECT number,state FROM worker_attempts WHERE work_id=? ORDER BY number",
-            (request.work_id,),
-        ).fetchall()
-        assert [tuple(attempt) for attempt in attempts] == [
-            (1, failure),
-            (2, "complete"),
-        ]
-        assert (
-            db.execute("SELECT count(*) FROM worker_campaign_stops").fetchone()[0] == 0
-        )

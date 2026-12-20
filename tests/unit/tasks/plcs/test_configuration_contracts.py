@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import subprocess
-import sys
 from copy import deepcopy
 from pathlib import Path
 
@@ -58,41 +56,6 @@ def _generation_augmentation_config() -> DictConfig:
     return OmegaConf.load(
         PROJECT_ROOT / "src/tasks/plcs/configs/data/_augmentation.yaml"
     ).augmentation
-
-
-@pytest.mark.parametrize(
-    "modules",
-    [
-        (
-            "src.tasks.plcs.configuration",
-            "src.tasks.plcs.configuration_contracts",
-            "src.tasks.plcs.generate_dataset.config",
-        ),
-        (
-            "src.tasks.plcs.generate_dataset.config",
-            "src.tasks.plcs.configuration_contracts",
-            "src.tasks.plcs.configuration",
-        ),
-        (
-            "src.tasks.plcs.configuration_contracts",
-            "src.tasks.plcs.configuration",
-            "src.tasks.plcs.generate_dataset.config",
-        ),
-    ],
-)
-def test_plcs_configuration_modules_import_cold_in_either_order(
-    modules: tuple[str, ...],
-) -> None:
-    imports = "; ".join(f"import {module}" for module in modules)
-    result = subprocess.run(
-        [sys.executable, "-c", imports],
-        cwd=PROJECT_ROOT,
-        check=False,
-        capture_output=True,
-        text=True,
-    )
-
-    assert result.returncode == 0, result.stdout + result.stderr
 
 
 def test_shared_plcs_contracts_have_one_canonical_module() -> None:
@@ -192,4 +155,3 @@ def test_generation_components_accept_broadcast_and_mixed_camera_presets(
     components = configuration_contracts.PLCSGenerationComponents.from_config(cfg)
     assert components.mode == "single_object"
     assert cfg.camera.layout == camera_preset
-

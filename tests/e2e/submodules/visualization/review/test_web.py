@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 
 from src.submodules.visualization.review.store import PoseReviewStore
 from src.submodules.visualization.review.web import create_app
+from tests.unit.submodules.visualization.review.conftest import snapshot as snapshot
 
 
 def test_web_serves_real_reader_and_only_get_routes(snapshot: Path) -> None:

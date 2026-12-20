@@ -7,9 +7,7 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
-from fastapi.testclient import TestClient
 
-from src.tasks.base.visualization.detection.web import create_detection_app
 from src.tasks.court_detection.visualization.inference.service import DetectionService
 from src.tasks.court_detection.visualization.review.datasets import (
     CourtDatasetCatalog,
@@ -27,13 +25,14 @@ def _inspection(catalog: CourtDatasetCatalog, dataset: str) -> dict[str, Any]:
     entry = catalog.entry(dataset)
     record = catalog.records(dataset)[0]
     raw = catalog.input_for(entry).load(record)
-    return sample_inspection(
+    result: dict[str, Any] = sample_inspection(
         entry,
         record,
         raw,
         catalog.input_for(entry).spec,
         GroundTruthMasks(seg=None, line=None, semantic_line=None),
     )
+    return result
 
 
 def test_real_visibility_is_unknown_even_when_kp_is_supervised(
@@ -177,66 +176,6 @@ def test_raw_annotation_is_original_sparse_record(review_project: Path) -> None:
             )
             # Raw retains both courts; review/derived targets select one.
             assert len(annotation["projection"]["courts"]) == 2
-
-
-def test_dataset_map_and_read_only_routes(review_project: Path) -> None:
-    service = DetectionService(project_root=review_project)
-    client = TestClient(
-        create_detection_app(
-            service, task="court_detection", mode="review", service_config={}
-        )
-    )
-    catalog = client.get("/api/catalog").json()
-    assert len(catalog["court_review"]["families"]) == 2
-    synthetic = catalog["court_review"]["families"][1]
-    assert synthetic["splits"]["val"]["count"] == 1
-    assert synthetic["stored_count"] == 3
-    assert synthetic["schema"] == "canonical_court_dataset_v3"
-    scene = service.scenes("tennis_court_detector/train")["items"][0]["id"]
-    assert (
-        client.get("/api/court/annotation", params={"scene": scene}).status_code == 200
-    )
-    assert (
-        client.get(
-            "/api/court/annotation", params={"scene": "../etc/passwd"}
-        ).status_code
-        == 422
-    )
-    assert (
-        client.get(
-            "/api/court/annotation",
-            params={"scene": "tennis_court_detector/train::../etc"},
-        ).status_code
-        == 404
-    )
-    assert (
-        client.post("/api/court/annotation", params={"scene": scene}).status_code == 405
-    )
-    assert client.get("/task-static/review.mjs").status_code == 200
-    assert client.get("/task-static/review.css").status_code == 200
-    assert client.get("/task-static/inspection.py").status_code == 404
-    assert client.get("/task-static/%2e%2e%2finspection.py").status_code == 404
-    assert (
-        client.get(
-            "/api/scenes",
-            params={
-                "dataset": "tennis_court_detector/train",
-                "sample_state": "out_of_frame",
-                "source": "tracknet",
-            },
-        ).status_code
-        == 422
-    )
-    assert (
-        client.get(
-            "/api/scenes",
-            params={
-                "dataset": "tennis_court_detector/train",
-                "sample_state": "occluded",
-            },
-        ).status_code
-        == 422
-    )
 
 
 def test_candidate_filter_combines_search_and_pagination(

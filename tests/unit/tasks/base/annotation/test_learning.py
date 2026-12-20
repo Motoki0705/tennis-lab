@@ -61,6 +61,9 @@ from src.tasks.base.annotation.storage import (
     inventory,
     plan_gc,
 )
+from tests.support.tasks.annotation_resources import (
+    no_hardware_telemetry as no_hardware_telemetry,
+)
 
 
 class Crash(BaseException):

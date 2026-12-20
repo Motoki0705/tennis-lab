@@ -5,39 +5,15 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 
 from src.tasks.ball_detection.visualization.inference.service import (
     DetectionRequestError,
-    DetectionService,
 )
-from src.tasks.base.visualization.detection.web import create_detection_app
+from tests.support.tasks.ball_detection.quality import quality_service
 from tests.support.tasks.ball_detection.web import (
-    SourceFrame,
-    ball,
     frame,
     write_web_clip,
 )
-
-
-def quality_service(tmp_path: Path) -> DetectionService:
-    directory = tmp_path / "data/ball_detection/web"
-    write_web_clip(directory, "chat_annotation/video__clip", [
-        frame(0, ball()),
-        frame(1, ball("occlusion_estimated")),
-        frame(2, ball("occlusion_estimated")),
-        frame(3, ball("unresolved", None)),
-        frame(4, ball("out_of_frame", None)),
-        frame(5),
-        frame(6, annotated=False),
-        frame(7, ball(), ball("unresolved", None, "b002")),
-        frame(8, ball(), ball(track="b002")),
-        SourceFrame(9, True, False, True, "unlabeled", (ball(),)),
-    ])
-    write_web_clip(directory, "chat_annotation/video-test__clip", [
-        frame(0, ball("out_of_frame", None)), frame(1),
-    ], split="test")
-    return DetectionService(tmp_path, data_root=tmp_path / "data")
 
 
 def test_catalog_counts_frames_separately_from_instances_and_stale_metadata(tmp_path: Path) -> None:
@@ -98,19 +74,6 @@ def test_clip_filters_compose_before_pagination_and_keep_source_metadata(tmp_pat
         service.scenes("web", split="unknown")
     with pytest.raises(DetectionRequestError, match="Unknown review_state"):
         service.scenes("web", review_state="unknown")
-
-
-def test_http_exposes_explicit_review_state_without_gpu_or_checkpoint(tmp_path: Path) -> None:
-    service = quality_service(tmp_path)
-    client = TestClient(create_detection_app(service, task="ball_detection", mode="review", service_config={}))
-    scenes = client.get("/api/scenes", params={"dataset": "web", "source": "web", "review_state": "unreviewed"})
-    assert scenes.status_code == 200
-    scene = scenes.json()["items"][0]["id"]
-    response = client.get("/api/review", params={"scene": scene})
-    assert response.status_code == 200
-    assert response.json()["positions"]["unreviewed"] == [6]
-    assert client.get("/api/scenes", params={"dataset": "web", "split": "invalid"}).status_code == 422
-    assert client.get("/static/review.mjs").status_code == 200
 
 
 def test_catalog_refresh_replaces_annotation_counts_and_jump_targets(tmp_path: Path) -> None:

@@ -10,11 +10,9 @@ from typing import Any, cast
 import cv2
 import numpy as np
 import pytest
-from fastapi.testclient import TestClient
 
 from src.tasks.player_association.review.reader import identity_spans
 from src.tasks.player_association.review.service import AssociationReviewService
-from src.tasks.player_association.review.web import create_app
 from src.tasks.player_association.scripts.review_dataset import PATH_BOUNDARY
 from src.utils.checksum import dual_sha256
 from src.utils.configuration import PathDirection
@@ -197,36 +195,6 @@ def test_raw_rgb_frame_and_crop_share_requested_time(
     assert float(later[:, :, 0].mean()) - float(first[:, :, 0].mean()) > 70
     with pytest.raises(ValueError, match="no observed box"):
         service.image("match_001/clip_000", "cam0", 2, 7)
-
-
-def test_http_routes_are_read_only_and_reject_unknown_ids(
-    service: AssociationReviewService,
-) -> None:
-    client = TestClient(create_app(service))
-    assert (
-        client.get("/").status_code == client.get("/static/app.js").status_code == 200
-    )
-    assert client.get("/static/secret.txt").status_code == 404
-    assert client.get("/api/clip", params={"clip": "../clip"}).status_code == 404
-    assert (
-        client.get(
-            "/api/frame", params={"clip": "match_001/clip_000", "frame": 5}
-        ).status_code
-        == 422
-    )
-    assert (
-        client.get(
-            "/api/image",
-            params={"clip": "match_001/clip_000", "camera": "missing", "frame": 0},
-        ).status_code
-        == 422
-    )
-    assert client.post("/api/frame").status_code == 405
-    response = client.get(
-        "/api/frame", params={"clip": "match_001/clip_000", "frame": 1}
-    )
-    assert response.status_code == 200
-    assert any(o["label_state"] == "ambiguous" for o in response.json()["observations"])
 
 
 def test_cli_paths_are_registered_inputs_only() -> None:

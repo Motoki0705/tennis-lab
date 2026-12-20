@@ -1,4 +1,4 @@
-"""Unit tests for the PLCS inference-UI HTTP layer."""
+"""Endpoint tests for the PLCS inference-UI HTTP layer."""
 
 from __future__ import annotations
 

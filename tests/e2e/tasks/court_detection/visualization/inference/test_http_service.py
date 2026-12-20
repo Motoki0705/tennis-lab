@@ -14,8 +14,13 @@ from PIL import Image
 from src.tasks.base.visualization.detection.web import create_detection_app
 from src.tasks.court_detection.visualization.inference import service as service_module
 from src.tasks.court_detection.visualization.inference.service import DetectionService
-
-pytestmark = pytest.mark.unit
+from tests.unit.tasks.court_detection.visualization.conftest import catalog as catalog
+from tests.unit.tasks.court_detection.visualization.conftest import (
+    materialized_catalog as materialized_catalog,
+)
+from tests.unit.tasks.court_detection.visualization.conftest import (
+    review_project as review_project,
+)
 
 
 def _client(project: Path) -> TestClient:
