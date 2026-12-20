@@ -1,0 +1,75 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "cc418507fab58d8ab536ca448471a8d1b0bd167b2e8c72f9e5a3f821cf9d50c5",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/4839"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "87cb8578437d49dea87c700973a10cd3",
+          "instruction": "Execute parent.delegate",
+          "operation": "start_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/4839"
+        }
+      ],
+      "reason": "## 親からの追加の文脈（Issue にないもの）\n\n- 基準は main ff825d7d1（統計・Web・照合ツールは 10817b5c8 と同じ）。変更前の出力は、メイン checkout の `.worktree-outputs/p4504-deploy/4504-deploy/main-10817b5c8/{strict,best}[local path]` と `compare-holds.json`。\n- 親の分類で分かっていること（確かめてから使う）:\n  - サーブ: フォルトの後の番号付けで決まらない試行が 5 本ある。人が「不明」としたのは att30・att37・att56 の 3 本で、上書きしない。att20・att60 は別の理由が残る。att56（frame 0）と att94（frame 25）は映像の頭にあり、前のサーブを否定できない（算出不能に近い）。\n  - 打球 778 は、線の判定と人の細目（subtype）が食い違う。\n  - 点 36 は、人が挙げた決め手の打球 e042 が、注釈の点の区間（e041 まで）の外にある。\n  - 点 7 は、人の確認が A の勝ち、得点の記録が B の勝ち。ボールの判定（S4）は記録の側を支持する。\n  - 終わりの出来事を挙げていない点は 14 点。出来事を挙げている 55 点では、最後に採用した出来事と挙げた出来事が全て一致した。\n- 検証用の DB は自分で作る。`match-build start-database --container tl4839-<名前> --volume tl4839-<名前> --owner tl4839-<名前>` で作り、返る port と instance を `TENNIS_WEB_DB_*` に入れて `build-match.sh data/tennis_multiview/matches/match_001 --prepare` を実行する。`metrics generate --mode reviewed_sequence --terminal-gt-sources human_reviewed,human_corrected --terminal-gt-min-confidence high` を strict と `--best-estimate` で作る。手順の例はメイン checkout の `.worktree-outputs/p4504-deploy/4504-deploy/verify-main.sh`。終わったら自分の DB だけを消す。`tennis-web-production-*` と `tl4504-*` には接続しない。\n- `verify_match` は API を TestClient で動かす。検証用アカウントは自分の DB にだけ作る。`admin approve`・`grant-match`・`media-consent <id> 1 grant` を付けてから、`src.tennis_web.backend.tokens.sign_token` で作ったトークンを `TENNIS_WEB_VERIFY_TOKEN` に入れる。\n- 共有の `.venv` に足りないものがあれば、ストレージ層の README の手順で自分の worktree の環境を用意する。メインの `.venv` に `uv sync` しない。\n- 本番（tennis-lab.net、本番 DB・API、公開ブランチ `codex/tennis-web-public-policies`）には触れない。main へのマージでは本番は変わらない（#4817）。\n- PR 本文は日本語。選手の表示名は書かない（player_01 などの ID を使う）。画面の確認は、実在の人が写らない形（文字・表の抜き出し）で示す。\n- 新しい理由・規則の名前を足すなら、画面の日本語の辞書（`src/tennis_web/frontend/src/lib/contract/statistics-ja.json`）にも説明を足す。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "7c93610950644b19a0041fd0bea24af4",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=4d6af1b8ee012fd69604ed560fdacd141a4f17718417ff904058539438fa1387; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "3ae5d68320dc4fb691fac4cc5cd958ef",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "440a6e9b193141eea6ba4a099b22b0dc",
+      "delegation": {
+        "key": "d-16fa1571b3c84bd2917ce38888a029bd",
+        "turn": 2
+      },
+      "issue": 4839,
+      "parent": 4504,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-20T05:48:01.354123+00:00"
+      },
+      "recorded_at": "2026-12-20T05:48:01.354142+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {
+      "posix": 1
+    },
+    "replacements": 1,
+    "version": 2
+  }
+}
