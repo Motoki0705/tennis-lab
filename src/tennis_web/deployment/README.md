@@ -185,6 +185,18 @@ TENNIS_WEB_VERIFY_TOKEN="$(
 | Node.js | 24.x |
 | パッケージマネージャー | npm（`package-lock.json`） |
 
+### Git 連携の自動デプロイ
+
+[frontend](../frontend/vercel.json) と [site](../site/vercel.json) の [`git.deploymentEnabled`](https://vercel.com/docs/project-configuration/git-configuration#gitdeploymentenabled) で、公開元の `codex/tennis-web-public-policies` だけに自動デプロイを許可します。公開元を切り替えるときは、両プロジェクトの本番ブランチと両ファイルの許可ブランチを同時に更新します。
+
+両プロジェクトでシステム環境変数を有効にし、[Ignored Build Step](https://vercel.com/docs/project-configuration/project-settings#ignored-build-step) の Custom に次のコマンドを設定します。`tennis-lab-home` の Root Directory は `src/tennis_web/site` です。
+
+```sh
+[ "$VERCEL_ENV" = production ] || exit 0; b=$VERCEL_GIT_PREVIOUS_SHA; [ -n "$b" ] || exit 1; git cat-file -e "$b" || git fetch --depth=1 --no-tags --filter=blob:none https://github.com/Motoki0705/tennis-lab "$b" || exit 0; git diff --quiet "$b" HEAD -- ../
+```
+
+各アプリの Root Directory から見た `../`（`src/tennis_web/` 全体）を前回の公開成功時と比較します。非本番と、Web に差分がない本番は中止します。前回の成功 SHA がない初回はビルドします。浅いクローンに前回のコミットがない場合は、公開リポジトリから比較用の履歴を取得します。取得失敗時はビルドを中止するため、ログで Git のエラーを確認し、復旧後に再デプロイしてください。設定ファイルを含まない古いブランチや本番ブランチでは、このコマンドで中止してもデプロイ枠を消費します。
+
 ### 環境変数
 
 必要な設定値を Preview・Production の対象環境、またはローカルの `.env.local` に設定します。Git には名前だけを記録し、`NEXT_PUBLIC_` は付けません。
@@ -238,5 +250,7 @@ ingress:
 ```
 
 `cloudflared tunnel ingress validate` と `cloudflared tunnel ingress rule` で各ホストの `/healthz`、`/v0/matches` と映像パスの振り分けを確認します。各ホストを `cloudflared tunnel route dns <トンネル名> <ホスト名>` で関連付け、`cloudflared tunnel run <トンネル名>` で起動します。API 側の `TENNIS_WEB_MEDIA_ORIGIN` は映像用の `https://` オリジンに設定します。停止はトンネル、API、DBの順に行います。 [Access JWTの検証設定](https://developers.cloudflare.com/tunnel/reference/origin-parameters/#access)
+
+自動プレビューは無効です。以下の確認には、対象のコミットから Vercel 管理画面で手動作成した Preview を使います。
 
 Previewで、サービス認証付きの `GET https://api.<取得ドメイン>/healthz` に `200` が返ることと、サービス認証なしでは拒否されることを確認します。承認済みログインでPreviewの `/api/access/check` が `204` を返したら、まとめ・コート分析・ポイント映像を確認します。映像のホスト名と応答コード、APIを停止したときの再試行表示を記録します。公開ドメインでの実接続と Vercel Preview の確認はドメイン取得後に行います。
