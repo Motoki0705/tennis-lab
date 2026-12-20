@@ -31,11 +31,6 @@ def ensure_dir(path: str | Path) -> Path:
     return directory
 
 
-def ensure_dirs(paths: Iterable[str | Path]) -> list[Path]:
-    """Create multiple directories and return them as ``Path`` objects."""
-    return [ensure_dir(path) for path in paths]
-
-
 def find_existing_file(
     directory: str | Path,
     stem: str,
@@ -205,7 +200,6 @@ __all__ = [
     "write_json_atomic",
     "JSONDict",
     "ensure_dir",
-    "ensure_dirs",
     "find_existing_file",
     "load_json",
     "load_json_if_exists",

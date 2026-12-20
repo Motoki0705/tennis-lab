@@ -113,13 +113,3 @@ def image_input(batch: dict[str, Any], device: torch.device) -> Tensor:
     if rgb.dtype != torch.uint8 or rgb.ndim != 5 or rgb.shape[1] < 2 or rgb.shape[2] != 3:
         raise ValueError("MDD models require RGB uint8 B,T,3,H,W with T >= 2")
     return rgb
-
-
-def prediction_batch(batch: dict[str, Any], device: torch.device) -> dict[str, Any]:
-    """Decode once, then align small metadata with RGB for input validation."""
-    rgb = image_input(batch, device) if "rgb" not in batch else batch["rgb"]
-    result = dict(batch, rgb=rgb)
-    for key in ("timestamps", "pose", "pose_valid"):
-        if key in result:
-            result[key] = result[key].to(rgb.device, non_blocking=True)
-    return result

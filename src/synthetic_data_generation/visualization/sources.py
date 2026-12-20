@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import math
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
@@ -195,21 +194,6 @@ def _object(value: object, *, name: str) -> Mapping[str, object]:
     return cast(Mapping[str, object], value)
 
 
-def _exact_object(
-    value: object,
-    *,
-    name: str,
-    keys: set[str],
-) -> Mapping[str, object]:
-    result = _object(value, name=name)
-    if set(result) != keys:
-        raise ValueError(
-            f"{name} keys differ; missing={sorted(keys - set(result))}, "
-            f"unknown={sorted(set(result) - keys)}."
-        )
-    return result
-
-
 def _array(value: object, *, name: str) -> Sequence[object]:
     if not isinstance(value, Sequence) or isinstance(value, (str, bytes)):
         raise TypeError(f"{name} must be a JSON array.")
@@ -235,21 +219,8 @@ def _positive_integer(value: object, *, name: str) -> int:
     return result
 
 
-def _positive_number(value: object, *, name: str) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise TypeError(f"{name} must be numeric.")
-    result = float(value)
-    if not math.isfinite(result) or result <= 0.0:
-        raise ValueError(f"{name} must be positive and finite.")
-    return result
-
-
 def _contained_file(root: Path, relative: str) -> Path:
     return _contained(root, relative, directory=False)
-
-
-def _contained_directory(root: Path, relative: str) -> Path:
-    return _contained(root, relative, directory=True)
 
 
 def _contained(root: Path, relative: str, *, directory: bool) -> Path:

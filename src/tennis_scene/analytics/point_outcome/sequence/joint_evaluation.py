@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Hashable, Iterable
-from dataclasses import asdict
-from math import log
 from statistics import median
 from typing import Any
 
@@ -28,7 +26,7 @@ from src.tennis_scene.analytics.point_outcome.sequence.evaluation import (
     fact_metrics,
 )
 from src.tennis_scene.analytics.point_outcome.sequence.joint import JointGraph
-from src.tennis_scene.analytics.point_outcome.sequence.lattice import Arc, WeightedPaths
+from src.tennis_scene.analytics.point_outcome.sequence.lattice import Arc
 from src.tennis_scene.analytics.point_outcome.stored import (
     SERVE_MATCH_WINDOW_S,
     match_serves,
@@ -717,71 +715,4 @@ def evaluate_joint(
             if include_split_paths
             else {}
         ),
-    }
-
-
-def weighted_diagnostics(
-    graph: JointGraph,
-    layers: Layers,
-    weighted: WeightedPaths,
-    references: References,
-    *,
-    splits: frozenset[str],
-) -> dict[str, Any]:
-    """Measure probability assigned to the correct score and score the best path."""
-    path = dict(weighted.best)
-    rows: list[dict[str, Any]] = []
-    for (first, stop), ref in zip(graph.window_layers, references.points, strict=True):
-        if ref.split not in splits:
-            continue
-        frame = _reference_frame(ref)
-        if frame is None:
-            continue
-        mass = 0.0
-        best_score = None
-        for start in range(first, stop):
-            for arc, weight in zip(
-                layers[start], weighted.marginal[start], strict=True
-            ):
-                choice = graph.choices[arc.choice]
-                if (
-                    choice.point is None
-                    or not choice.start_frame <= frame < choice.stop_frame
-                ):
-                    continue
-                count = graph.score_after(arc).match.count
-                if count == ref.after:
-                    mass += weight
-                if path.get(start) is arc:
-                    best_score = count
-        rows.append(
-            {
-                "clip_id": ref.clip_id,
-                "split": ref.split,
-                "score_after_truth_mass": min(mass, 1.0),
-                "viterbi_score_after_correct": best_score is not None
-                and best_score == ref.after,
-                "viterbi_score_after": asdict(best_score)
-                if best_score is not None
-                else None,
-            }
-        )
-    return {
-        "groups": {
-            split: {
-                "score_after_mean_negative_log_mass": sum(
-                    -log(max(row["score_after_truth_mass"], 1e-12)) for row in selected
-                )
-                / len(selected)
-                if selected
-                else None,
-                "viterbi_score_after_correct": sum(
-                    row["viterbi_score_after_correct"] for row in selected
-                ),
-                "clips": len(selected),
-            }
-            for split in sorted(splits)
-            for selected in ([row for row in rows if row["split"] == split],)
-        },
-        "rows": rows,
     }

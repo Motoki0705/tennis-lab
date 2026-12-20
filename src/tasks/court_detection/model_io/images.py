@@ -12,11 +12,11 @@ import torchvision.transforms.functional as TF
 from PIL import Image
 from torch import Tensor
 
-from src.tasks.court_detection.data.augmentation import IMAGENET_MEAN, IMAGENET_STD
 from src.tasks.court_detection.model_io.contracts import (
     CourtModelIOError,
     CourtModelSpec,
 )
+from src.utils.data.augmentation import IMAGENET_MEAN, IMAGENET_STD
 from src.utils.geometry.image_size import resize_short_side_aligned
 from src.utils.inference_recording import span
 
