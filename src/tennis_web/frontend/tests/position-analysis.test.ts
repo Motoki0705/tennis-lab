@@ -205,6 +205,27 @@ test("paired slot counts, saved zone rates and reasons remain distinct from draw
   assert.equal(analysis.coverage.unassignedByReason[END_HOLD], 4);
 });
 
+test("best-estimate zone slots affect only the rate, including individual membership and omitted contacts", () => {
+  const rows: PlayerPosition[] = ROWS.slice(0, 4).map((row) => row.playerId === "a2" ? {
+    ...row, position: null, missingReason: "player_not_observed", playerId: null, side: null, outcome: null,
+    outcomeMissingReason: "pair_assignment_unresolved", zoneMissingReason: "player_not_observed",
+    zonePopulation: {
+      side: "A", playerId: "a2", outcome: "lost", outcomeMissingReason: null,
+      zone: "behind_baseline", zoneMissingReason: null,
+    },
+  } : row);
+  const inactive = rows.map((row) => ({ ...row, shotId: "s-25", zonePopulation: "outside_play" as const }));
+  const all = [...rows, ...inactive];
+  assert.deepEqual(positionZonePopulation(all, "serve_contact", "A", "lost"), {
+    candidateCount: 2, zones: ["net_to_service_line", "behind_baseline"], unknownByReason: {},
+  });
+  assert.deepEqual(positionZonePopulation(all, "serve_contact", playerSubject("a2"), "lost"), {
+    candidateCount: 1, zones: ["behind_baseline"], unknownByReason: {},
+  });
+  assert.equal(rows[1].zone, null);
+  assert.equal(rows[1].position, null);
+});
+
 test("coverage and zone cells that disagree with complete position rows are errors", async () => {
   const analysis = await loadPositionPages(GEN, () => SMALL_PAGE);
   await assert.rejects(loadPositionPages(GEN, () => ({

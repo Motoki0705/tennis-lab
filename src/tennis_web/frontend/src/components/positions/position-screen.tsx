@@ -1,12 +1,12 @@
 "use client";
 
 import { useMatchHref } from "@/components/match/match-link";
-import { reasonLabel } from "@/lib/contract/statistics-copy";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { Segmented } from "@/components/controls/segmented";
 import { SideChip } from "@/components/match/side-chip";
+import { HoldReasons, SharedEstimateDetails } from "@/components/metrics/evidence-details";
 import { EstimateMark } from "@/components/metrics/metric-value";
 import { PositionView } from "@/components/viz3d/position-view";
 import { playerSubject, subjectPlayer, type MetricSubject } from "@/lib/contract/metric-subject";
@@ -137,15 +137,11 @@ function ZoneValue({ value, estimatedInputCount }: { value: MetricValue; estimat
 }
 
 function ZonePopulation({ label, group }: { label: string; group: PositionZoneGroup }) {
-  const missing = Object.entries(group.unknownByReason);
   return (
     <div className="mt-2">
       <p className="tabular-nums">{label}　エリア判定済み {group.denominator} / 対象 {group.candidateCount} 枠</p>
-      {missing.length > 0 && (
-        <ul className="mt-1 list-disc space-y-1 pl-5">
-          {missing.map(([reason, count]) => <li key={reason}>{reasonLabel(reason)} {count}枠</li>)}
-        </ul>
-      )}
+      <HoldReasons counts={group.unknownByReason} unit="枠" />
+      <SharedEstimateDetails cells={POSITION_ZONES.map((zone) => ({ label: POSITION_ZONE_LABEL[zone], ...group.shares[zone] }))} />
     </div>
   );
 }

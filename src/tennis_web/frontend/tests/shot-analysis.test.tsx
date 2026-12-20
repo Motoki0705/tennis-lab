@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 
+import { EstimateDetails, HoldReasons, SharedEstimateDetails } from "../src/components/metrics/evidence-details";
 import { measureDomain, measureDomains, measureFootnote, MeasureStrip } from "../src/components/shots/measure-strip";
 import { MissSummary } from "../src/components/shots/miss-summary";
 import { ShotCourt } from "../src/components/shots/shot-court";
@@ -320,14 +321,56 @@ test("a scalar miss rate keeps counts, estimates and bounds inside the disclosur
   assert.match(details, /10本未満/);
   assert.doesNotMatch(details, /^ open/);
   assert.doesNotMatch(headline, />推定</);
-  const filled = { ...miss, evidence: { ...miss.evidence, estimatedInputCount: 1 } };
+  const filled = { ...miss, evidence: { ...miss.evidence, estimatedInputCount: 1, estimatedInputBreakdown: [
+    { rule: "count_annotated_shot", table: "ball_events", reason: "contact_not_certain", count: 1 },
+  ] } };
   const marked = renderToStaticMarkup(<MissSummary cells={{ ...cells, miss: filled }} color="blue" />);
   assert.match(marked.split("<details")[0], /aria-label="推定で補った入力 1件"/);
+  assert.match(marked, /推定の根拠.*ラケットに当たった可能性のある打球を数えた.*打球・着地の注釈/);
+  assert.match(marked, /推定・自動判定を使った観測 2件/);
+  assert.doesNotMatch(html, /推定の根拠/);
 
   const empty = shotCell(unavailable, 0, 0);
   const emptyHtml = renderToStaticMarkup(<MissSummary cells={{ ...cells, miss: empty, errors: errorsOf(empty) }} color="blue" />);
   assert.match(emptyHtml.split("<details")[0], />—</);
   assert.doesNotMatch(emptyHtml, />0%</);
+});
+
+test("shared cells show each rule once, with each source and no double counting", () => {
+  const inputs = {
+    estimatedInputCount: 6,
+    estimatedInputBreakdown: [
+      { rule: "minimum_rejection_path", table: "ball_events", reason: "point_assignment_unknown", count: 2 },
+      { rule: "minimum_rejection_path", table: "match_sequence_transitions", reason: "winner_unknown", count: 3 },
+      { rule: "zone_at_annotated_frame", table: "player_position_samples", reason: "timing_window_crosses_zone", count: 1 },
+    ],
+  };
+  const html = renderToStaticMarkup(<SharedEstimateDetails cells={[{ ...inputs, label: "前" }, { ...inputs, label: "後" }]} />);
+  const text = html.replace(/<[^>]*>/g, "");
+  assert.equal(text.match(/推定で補った入力 6件/g)?.length, 1);
+  assert.equal(text.match(/記録の除外が最も少ない試合の流れから補った 5件/g)?.length, 1);
+  assert.match(text, /打球・着地の注釈（2件）.*どのポイントの打球か確認できなかった/);
+  assert.match(text, /試合系列のスコア推移（3件）.*ポイントの勝敗を確認できなかった/);
+  assert.match(text, /注釈時点の選手位置からエリアを決めた 1件.*選手の位置記録/);
+  assert.throws(() => renderToStaticMarkup(<EstimateDetails evidence={{ ...inputs, estimatedInputCount: 5 }} />), /Inconsistent/);
+});
+
+test("conflicts remain separate from ordinary holds, including combined unavailable reasons", () => {
+  const html = renderToStaticMarkup(<HoldReasons
+    counts={{ human_review_conflict: 2, winner_unknown: 5, near_line: 3, geometry_line_call_uncertain: 3 }}
+    excluded={{ geometry_conflicts_with_shot_outcome: 1 }}
+    unavailable="winner_unknown, outcome_gt_serve_conflict, human_review_conflict"
+  />);
+  assert.match(html, />ポイントの勝敗を確認できなかった</);
+  const [conflicts, other] = html.split("</div>").map((section) => section.replace(/<[^>]*>/g, ""));
+  assert.match(conflicts, /^矛盾/);
+  assert.match(conflicts, /人が確認した結果と他の記録が食い違っていた 2件/);
+  assert.match(conflicts, /サーブの確認結果と他の記録が食い違っていた/);
+  assert.match(conflicts, /着地判定と打球結果の記録が食い違っていた 1件/);
+  assert.doesNotMatch(conflicts, /勝敗を確認できなかった/);
+  assert.match(other, /ポイントの勝敗を確認できなかった 5件/);
+  assert.match(other, /ライン際でイン・アウトを判定できなかった 6件/);
+  assert.doesNotMatch(other, /食い違っていた/);
 });
 
 test("a mean says what its dots and its value each count", () => {

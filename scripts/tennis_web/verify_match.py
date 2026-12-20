@@ -61,6 +61,7 @@ from src.tennis_scene.analytics.statistics_confirmation import (
     OUTCOME_DEPENDENT_EXCLUSIONS,
 )
 from src.tennis_scene.analytics.statistics_inputs import (
+    StatisticsInput,
     align_practical_contacts,
     practical_input,
     statistics_input,
@@ -112,6 +113,19 @@ def _compare(cell: dict[str, Any], raw: dict[str, Any]) -> None:
     confirmation = raw["filters"].get("confirmation_evidence", {})
     if evidence["estimatedInputCount"] != confirmation.get("estimated_input_count", 0):
         raise ValueError(f"Snapshot {key} disagrees on its estimated inputs")
+    if confirmation.get("estimation_mode") == "best_estimate":
+        expected_groups = Counter(
+            (item["rule"], item["reason"], item["table"]) for item in confirmation["estimated_inputs"]
+        )
+        groups = evidence["estimatedInputBreakdown"]
+        if (
+            len(groups) != len(expected_groups)
+            or sum(group["count"] for group in groups) != evidence["estimatedInputCount"]
+            or {(g["rule"], g["reason"], g["table"]): g["count"] for g in groups} != expected_groups
+        ):
+            raise ValueError(f"Snapshot {key} disagrees on its estimated input breakdown")
+    elif "estimatedInputBreakdown" in evidence:
+        raise ValueError(f"Strict snapshot {key} contains an estimated input breakdown")
     if evidence["winnerSource"] != confirmation.get("winner_source"):
         raise ValueError(f"Snapshot {key} disagrees on its winner evidence")
     filters = raw["filters"].copy()
@@ -431,9 +445,9 @@ def _compare_practical_miss_rates(
             raise ValueError(f"Shot page decisions differ from practical miss counts for snapshot {snapshot['id']}")
 
 
-def _shot_page_expectations(
+def _page_expectations(
     connection: Connection, report: Row, estimation_mode: EstimationMode,
-) -> tuple[str, dict[str, Row]]:
+) -> tuple[str, dict[str, Row], StatisticsInput]:
     match_id, owner = report["match_context_id"], report["owner_team_id"]
     saved = read_generation(connection, {"id": match_id, "owner_team_id": owner}, estimation_mode)
     policy = saved.policy
@@ -487,7 +501,7 @@ def _shot_page_expectations(
                 {"result": result.result, "sources": list(result.sources)} if result else None
             ),
         }
-    return contact_zone_version(geometry_bin_version(tables["shot_geometry_features"])), expected
+    return contact_zone_version(geometry_bin_version(tables["shot_geometry_features"])), expected, strict
 
 
 def _compare_shot_analysis(
@@ -829,13 +843,13 @@ def main() -> None:
             raise ValueError("The requested statistics reading is unavailable")
         position_point_end_slots = _compare_position_point_ends(detail)
         with app.state.engine.connect() as connection:
-            zone_version, expected_shots = _shot_page_expectations(connection, report, estimation_mode)
+            zone_version, expected_shots, data = _page_expectations(connection, report, estimation_mode)
             stored_attempts = _stored_serve_attempts(
                 connection, owner_team_id=report["owner_team_id"], match_id=report["match_context_id"],
             )
             saved_positions = stored_positions(
                 connection, owner_team_id=report["owner_team_id"], match_id=report["match_context_id"],
-                input_sha256=positioning["input_sha256"],
+                input_sha256=positioning["input_sha256"], data=data,
             )
         shot_analysis = _compare_shot_analysis(
             client, f"/v0/matches/{match_id}/shots", report, detail, zone_version, expected_shots, estimation_mode,

@@ -244,6 +244,15 @@ class PracticalMetricEvidence(ResponseModel):
     unresolved_point_count: int | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
+class EstimatedInputGroup(ResponseModel):
+    """Distinct substituted fields sharing the same rule, original hold and source table."""
+
+    rule: str
+    reason: str
+    table: str
+    count: int = Field(gt=0, strict=True)
+
+
 class MetricEvidence(ResponseModel):
     snapshot_id: str
     subject_type: SubjectType
@@ -259,6 +268,9 @@ class MetricEvidence(ResponseModel):
     unknown_by_reason: dict[str, int]
     excluded_by_reason: dict[str, int]
     estimated_input_count: int = Field(ge=0, strict=True)
+    estimated_input_breakdown: list[EstimatedInputGroup] | None = Field(
+        default=None, exclude_if=lambda value: value is None, description="Omitted for strict statistics."
+    )
     winner_source: Literal["projects_json", "match_sequence"] | None = None
     strict_value: StrictMetricValue
     practical: PracticalMetricEvidence | None
@@ -336,6 +348,20 @@ class PositionQuality(ResponseModel):
     timing_spread_missing_reason: str | None
 
 
+class PositionZonePopulation(ResponseModel):
+    """Attribution and bin used for zone shares, independent of drawable coordinates."""
+
+    player_id: str | None
+    side: Side | None
+    outcome: PositionOutcome | None
+    outcome_missing_reason: str | None
+    zone: PositionZone | None
+    zone_missing_reason: str | None
+
+
+ZonePopulation = PositionZonePopulation | Literal["outside_play"]
+
+
 class PlayerPosition(ResponseModel):
     id: str
     phase: PositionPhase
@@ -356,6 +382,10 @@ class PlayerPosition(ResponseModel):
     missing_reason: str | None
     zone: PositionZone | None
     zone_missing_reason: str | None
+    zone_population: ZonePopulation | None = Field(
+        default=None, exclude_if=lambda value: value is None,
+        description="Only present when best-estimate zone statistics use a different slot or omit the moment.",
+    )
     quality: PositionQuality
     input: PositionInput
     input_sha256: str
@@ -666,10 +696,18 @@ class SidePracticalMetricEvidence(ResponseModel):
     B: PracticalMetricEvidence = Field(alias="B")
 
 
+class SideEstimatedInputBreakdown(ResponseModel):
+    A: list[EstimatedInputGroup] = Field(alias="A")
+    B: list[EstimatedInputGroup] = Field(alias="B")
+
+
 class PointEnding(ResponseModel):
     cause: TerminalCause
     lost: LostCounts
     estimated_input_count: SideCounts
+    estimated_input_breakdown: SideEstimatedInputBreakdown | None = Field(
+        default=None, exclude_if=lambda value: value is None, description="Omitted for strict statistics."
+    )
     confirmed_lost: LostCounts
     practical: SidePracticalMetricEvidence
 

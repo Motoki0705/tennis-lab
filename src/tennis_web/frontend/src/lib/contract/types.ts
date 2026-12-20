@@ -184,6 +184,8 @@ export interface PracticalMetricEvidence {
   unresolvedPointCount?: number | null;
 }
 
+export type EstimatedInputGroup = components["schemas"]["EstimatedInputGroup"];
+
 export interface MetricEvidence {
   snapshotId: string;
   subjectType: "team" | "pair" | "player" | "point";
@@ -200,6 +202,7 @@ export interface MetricEvidence {
   excludedByReason: Record<string, number>;
   /** Distinct inputs filled in this reading, independent of practical.estimatedCount. */
   estimatedInputCount: number;
+  estimatedInputBreakdown?: components["schemas"]["MetricEvidence"]["estimatedInputBreakdown"];
   winnerSource: components["schemas"]["MetricEvidence"]["winnerSource"];
   strictValue: StrictMetricValue;
   practical: PracticalMetricEvidence | null;
@@ -507,6 +510,7 @@ export interface PointEndings {
     cause: TerminalCause;
     lost: Record<SideId, number | null>;
     estimatedInputCount: Record<SideId, number>;
+    estimatedInputBreakdown?: components["schemas"]["PointEnding"]["estimatedInputBreakdown"];
     confirmedLost: Record<SideId, number | null>;
     practical: Record<SideId, PracticalMetricEvidence>;
   }[];

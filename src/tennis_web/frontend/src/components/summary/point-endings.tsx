@@ -2,7 +2,9 @@
 
 import { Bar, BarChart, CartesianGrid, LabelList, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
+import { SharedEstimateDetails } from "@/components/metrics/evidence-details";
 import { EstimateMark, PRACTICAL_SOURCE_LABEL } from "@/components/metrics/metric-value";
+import type { lossConflicts } from "@/lib/contract/statistics-copy";
 import type { MatchSide, PointEndings as PointEndingsData, PracticalSource, TerminalCause } from "@/lib/contract/types";
 import { CAUSE_LABEL } from "@/lib/format";
 
@@ -12,7 +14,11 @@ const LOSS_LABEL: Partial<Record<TerminalCause, string>> = {
 };
 
 /** How each side lost its points, as counted by the backend. */
-export function PointEndings({ sides, endings }: { sides: [MatchSide, MatchSide]; endings: PointEndingsData }) {
+export function PointEndings({ sides, endings, conflicts }: {
+  sides: [MatchSide, MatchSide];
+  endings: PointEndingsData;
+  conflicts: ReturnType<typeof lossConflicts>;
+}) {
   const data = endings.causes.map((c) => ({
     cause: LOSS_LABEL[c.cause] ?? CAUSE_LABEL[c.cause],
     estimatedInputCount: c.estimatedInputCount,
@@ -30,6 +36,17 @@ export function PointEndings({ sides, endings }: { sides: [MatchSide, MatchSide]
         <details className="text-xs text-muted-foreground">
           <summary className="cursor-pointer">集計の詳細</summary>
           <p className="mt-1">確定集計で保留 {endings.excludedPoints}ポイント</p>
+          {conflicts.total > 0 && (
+            <>
+              <div className="my-1 border-l-2 border-status-critical pl-2">
+                <p className="font-semibold text-status-critical">矛盾による保留 {conflicts.total}ポイント</p>
+                <ul>
+                  {conflicts.byReason.map(([reason, count]) => <li key={reason}>{reason} {count}ポイント</li>)}
+                </ul>
+              </div>
+              <p>その他の保留 {endings.excludedPoints - conflicts.total}ポイント</p>
+            </>
+          )}
           {sides.map((side) => {
             const evidence = endings.causes[0]?.practical[side.id];
             if (!evidence) return null;
@@ -57,6 +74,13 @@ export function PointEndings({ sides, endings }: { sides: [MatchSide, MatchSide]
               ))}
             </tbody>
           </table>
+          {sides.map(({ id, label }) => (
+            <SharedEstimateDetails key={id} subject={label} cells={endings.causes.map((row) => ({
+              label: LOSS_LABEL[row.cause] ?? CAUSE_LABEL[row.cause],
+              estimatedInputCount: row.estimatedInputCount[id],
+              estimatedInputBreakdown: row.estimatedInputBreakdown?.[id],
+            }))} />
+          ))}
         </details>
       </div>
       <div className="rounded-2xl border bg-card p-4 sm:p-5">

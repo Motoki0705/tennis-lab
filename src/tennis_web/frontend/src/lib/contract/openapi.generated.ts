@@ -346,6 +346,20 @@ export interface components {
             y: number;
         };
         /**
+         * EstimatedInputGroup
+         * @description Distinct substituted fields sharing the same rule, original hold and source table.
+         */
+        EstimatedInputGroup: {
+            /** Count */
+            count: number;
+            /** Reason */
+            reason: string;
+            /** Rule */
+            rule: string;
+            /** Table */
+            table: string;
+        };
+        /**
          * EstimationMode
          * @enum {string}
          */
@@ -738,6 +752,11 @@ export interface components {
              * @enum {string}
              */
             estimateKind: "exact" | "reference" | "bounds" | "unavailable";
+            /**
+             * Estimatedinputbreakdown
+             * @description Omitted for strict statistics.
+             */
+            estimatedInputBreakdown?: components["schemas"]["EstimatedInputGroup"][] | null;
             /** Estimatedinputcount */
             estimatedInputCount: number;
             /** Excludedbyreason */
@@ -826,6 +845,11 @@ export interface components {
             zone: ("net_to_service_line" | "service_line_to_baseline" | "behind_baseline") | null;
             /** Zonemissingreason */
             zoneMissingReason: string | null;
+            /**
+             * Zonepopulation
+             * @description Only present when best-estimate zone statistics use a different slot or omit the moment.
+             */
+            zonePopulation?: components["schemas"]["PositionZonePopulation"] | "outside_play" | null;
         };
         /** PlayerRef */
         PlayerRef: {
@@ -907,6 +931,8 @@ export interface components {
              */
             cause: "winner" | "unreturned" | "net_error" | "out_long" | "out_wide" | "out_both" | "double_fault" | "other" | "unknown";
             confirmedLost: components["schemas"]["LostCounts"];
+            /** @description Omitted for strict statistics. */
+            estimatedInputBreakdown?: components["schemas"]["SideEstimatedInputBreakdown"] | null;
             estimatedInputCount: components["schemas"]["SideCounts"];
             lost: components["schemas"]["LostCounts"];
             practical: components["schemas"]["SidePracticalMetricEvidence"];
@@ -1101,6 +1127,24 @@ export interface components {
             startFrame: number;
             /** Version */
             version: string;
+        };
+        /**
+         * PositionZonePopulation
+         * @description Attribution and bin used for zone shares, independent of drawable coordinates.
+         */
+        PositionZonePopulation: {
+            /** Outcome */
+            outcome: ("won" | "lost") | null;
+            /** Outcomemissingreason */
+            outcomeMissingReason: string | null;
+            /** Playerid */
+            playerId: string | null;
+            /** Side */
+            side: ("A" | "B") | null;
+            /** Zone */
+            zone: ("net_to_service_line" | "service_line_to_baseline" | "behind_baseline") | null;
+            /** Zonemissingreason */
+            zoneMissingReason: string | null;
         };
         /** PracticalMetricEvidence */
         PracticalMetricEvidence: {
@@ -1545,6 +1589,13 @@ export interface components {
             A: number;
             /** B */
             B: number;
+        };
+        /** SideEstimatedInputBreakdown */
+        SideEstimatedInputBreakdown: {
+            /** A */
+            A: components["schemas"]["EstimatedInputGroup"][];
+            /** B */
+            B: components["schemas"]["EstimatedInputGroup"][];
         };
         /** SidePracticalMetricEvidence */
         SidePracticalMetricEvidence: {

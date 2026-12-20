@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 
 import type { components } from "../../src/lib/contract/openapi.generated";
 import copy from "../../src/lib/contract/statistics-ja.json";
-import { metricPresentation } from "../../src/lib/contract/statistics-copy";
+import { estimateRuleLabel, estimateTableLabel, isConflictReason, metricPresentation } from "../../src/lib/contract/statistics-copy";
 import { PROXY_CONTROL, PROXY_ORIGIN } from "./app-servers";
 import { admin, apiOrigin, authorization, matchId, matchUrl, requestAccess } from "./fixture";
 
@@ -47,25 +47,59 @@ test("a stale generation is explained and the match can be retried", async ({ pa
   await expect(page.getByRole("heading", { name: "試合の流れ" })).toBeVisible();
 });
 
-test("the match comparison uses Japanese copy and accounts for every saved metric and reason", async ({ page }) => {
-  test.setTimeout(60_000);
-  const { id, sid } = await requestAccess(page);
-  const headers = authorization({ aud: "tennis-web-api", sub: id, sid });
-  const response = await page.request.get(`${apiOrigin}/v0/matches/m-${matchId}`, { headers });
-  expect(response.status()).toBe(200);
-  const match: components["schemas"]["MatchDetail"] = await response.json();
+type Detail = components["schemas"]["MatchDetail"];
+
+function checkSavedEvidence(match: Detail) {
   const metrics = new Set(match.metricDefinitions.map(({ id }) => id.replace(/:match$/, "")));
   const reasons = new Set<string>();
+  const rules = new Set<string>();
+  const tables = new Set<string>();
+  const best = match.source.estimationMode === "best_estimate";
+  const mismatches: string[] = [];
   for (const { value, evidence } of match.metrics) {
-    for (const code of Object.keys(evidence?.unknownByReason ?? {})) reasons.add(code);
-    for (const code of Object.keys(evidence?.excludedByReason ?? {})) reasons.add(code);
-    for (const item of [value, evidence?.strictValue]) {
+    if (!evidence) throw new Error("Expected saved metric evidence.");
+    const groups = evidence.estimatedInputBreakdown;
+    if (best ? !Array.isArray(groups) : groups !== undefined) mismatches.push(evidence.snapshotId);
+    if ((groups ?? []).reduce((n, g) => n + g.count, 0) !== evidence.estimatedInputCount) mismatches.push(evidence.snapshotId);
+    for (const { rule, reason, table } of groups ?? []) {
+      rules.add(rule);
+      reasons.add(reason);
+      tables.add(table);
+    }
+    for (const code of Object.keys(evidence.unknownByReason ?? {})) reasons.add(code);
+    for (const code of Object.keys(evidence.excludedByReason ?? {})) reasons.add(code);
+    for (const item of [value, evidence.strictValue]) {
       if (item?.kind !== "unavailable") continue;
       for (const code of item.reason.split(",")) reasons.add(code.trim());
     }
   }
   expect([...metrics].filter((metric) => !Object.hasOwn(copy.metrics, metric))).toEqual([]);
   expect([...reasons].filter((reason) => !Object.hasOwn(copy.reasons, reason))).toEqual([]);
+
+  expect(mismatches).toEqual([]);
+  expect([...rules].filter((rule) => !Object.hasOwn(copy.estimateRules, rule))).toEqual([]);
+  expect([...tables].filter((table) => !Object.hasOwn(copy.estimateTables, table))).toEqual([]);
+  if (best) expect(rules.size).toBeGreaterThan(0);
+  for (const ending of match.pointEndings.causes) {
+    for (const side of ["A", "B"] as const) {
+      const cell = match.metrics.find((m) => m.metricId === "point.terminal_cause_count" && m.side === side
+        && m.evidence?.filters.terminal_cause === ending.cause);
+      expect(ending.estimatedInputCount[side]).toBe(cell?.evidence?.estimatedInputCount);
+      expect(ending.estimatedInputBreakdown?.[side]).toEqual(cell?.evidence?.estimatedInputBreakdown);
+    }
+  }
+  console.log(`${match.source.estimationMode} verified ${match.metrics.length} cells, ${rules.size} rules, ${tables.size} source tables`);
+}
+
+test("the match comparison uses Japanese copy and accounts for every saved metric and reason", async ({ page }) => {
+  test.setTimeout(90_000);
+  const { id, sid } = await requestAccess(page);
+  const headers = authorization({ aud: "tennis-web-api", sub: id, sid });
+  const route = `${apiOrigin}/v0/matches/m-${matchId}`;
+  const response = await page.request.get(route, { headers });
+  expect(response.status()).toBe(200);
+  const match: Detail = await response.json();
+  checkSavedEvidence(match);
 
   await page.goto(matchUrl);
   const board = page.getByRole("region", { name: "数字で比べる" });
@@ -83,8 +117,57 @@ test("the match comparison uses Japanese copy and accounts for every saved metri
   await forced.click();
   const detail = forced.locator("..");
   await expect(detail.getByText("相手に追い込まれたミスか判定できなかった").first()).toBeVisible();
-  await expect(detail.getByText("得点したポイントは対象外").first()).toBeVisible();
   await expect(detail).not.toContainText(/error_assessment_undetermined|point_won/);
+
+  // The reviewed fixture has one held point repeated across the cause cells.
+  // The overview deliberately omits those conditioned team cells.
+  const losses = page.getByRole("region", { name: "どうやって失点したか" });
+  async function checkLossConflict(reading: Detail) {
+    const held = reading.points.filter((p) => p.terminalCauseHoldReason === "human_review_conflict");
+    expect(held).toHaveLength(1);
+    expect(held[0].winner?.status).toBe("confirmed");
+    const disclosure = losses.locator("details");
+    if (await disclosure.getAttribute("open") === null) await disclosure.locator("summary").click();
+    await expect(losses.getByText("矛盾による保留 1ポイント", { exact: true })).toBeVisible();
+    await expect(losses.getByText("人が確認した結果と他の記録が食い違っていた 1ポイント", { exact: true })).toBeVisible();
+    await expect(losses.getByText(`その他の保留 ${reading.pointEndings.excludedPoints - 1}ポイント`, { exact: true })).toBeVisible();
+  }
+  await checkLossConflict(match);
+
+  if (match.bestEstimateAvailable) {
+    await expect(detail).not.toContainText("得点したポイントは対象外");
+    const rows = match.metrics.filter((m) => m.side && m.condition === null);
+    const filled = rows.find((m) => m.evidence?.estimatedInputCount);
+    expect(filled).toBeDefined();
+    const summary = summaries.filter({ has: page.getByText(metricPresentation(filled!.metricId).label, { exact: true }) });
+    await summary.click();
+    const inputs = summary.locator("..");
+    const group = filled!.evidence!.estimatedInputBreakdown![0];
+    await expect(inputs.getByText("推定の根拠", { exact: true }).first()).toBeVisible();
+    await expect(inputs.getByText(estimateRuleLabel(group.rule)).first()).toBeVisible();
+    await expect(inputs.getByText(estimateTableLabel(group.table)).first()).toBeVisible();
+    const conflict = rows.find(({ evidence }) => Object.keys({
+      ...evidence?.unknownByReason, ...evidence?.excludedByReason,
+    }).some(isConflictReason));
+    if (conflict) {
+      const row = summaries.filter({ has: page.getByText(metricPresentation(conflict.metricId).label, { exact: true }) });
+      if (await row.locator("..").getAttribute("open") === null) await row.click();
+      await expect(row.locator("..").getByText("矛盾", { exact: true }).first()).toBeVisible();
+    }
+
+    const strict = await page.request.get(route, { headers, params: { estimationMode: "strict" } });
+    expect(strict.status()).toBe(200);
+    const unfilled: Detail = await strict.json();
+    expect(unfilled.source.estimationMode).toBe("strict");
+    checkSavedEvidence(unfilled);
+    const selector = page.getByRole("radio", { name: "strict", exact: true });
+    await selector.click();
+    await expect(selector).toBeChecked();
+    await checkLossConflict(unfilled);
+    await expect(board.getByText("推定の根拠", { exact: true })).toHaveCount(0);
+    if (await detail.getAttribute("open") === null) await forced.click();
+  }
+  await expect(detail.getByText("得点したポイントは対象外").first()).toBeVisible();
 });
 
 test("an approved player sees the match's serve metrics and rows from the API", async ({ page }) => {
@@ -153,6 +236,7 @@ test("the header follows the detail when the summary endpoint has a different ge
 });
 
 test("positioning loads all position pages after switching from the summary", async ({ page }) => {
+  test.setTimeout(60_000);
   await requestAccess(page);
   await page.goto(matchUrl);
   await expect(page.getByRole("heading", { name: "試合の流れ" })).toBeVisible();
@@ -167,6 +251,20 @@ test("positioning loads all position pages after switching from the summary", as
   await tabs.getByRole("link", { name: "ポジショニング" }).click();
   await expect(page.getByRole("heading", { name: "エリア別の位置割合" })).toBeVisible();
   expect(await countReads() - before).toBeGreaterThan(1);
+  const selector = page.getByRole("radio", { name: "strict", exact: true });
+  if (await selector.count()) {
+    const zones = page.getByRole("region", { name: "エリア別の位置割合" });
+    await page.getByRole("radio", { name: "ポイント終了" }).click();
+    await zones.getByText("集計の内訳", { exact: true }).first().click();
+    await expect(zones.getByText("推定の根拠", { exact: true }).first()).toBeVisible();
+    await expect(zones.getByText(/出所/).first()).toBeVisible();
+    const loaded = await countReads();
+    await selector.click();
+    await expect(selector).toBeChecked();
+    await expect(zones.getByRole("table")).toHaveCount(2);
+    await expect(zones.getByText("推定の根拠", { exact: true })).toHaveCount(0);
+    expect(await countReads() - loaded).toBeGreaterThan(1);
+  }
 });
 
 test("the selected point and its list row use one match response", async ({ page }) => {

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from datetime import UTC, datetime
 
 import pytest
@@ -11,10 +12,13 @@ from src.tennis_scene.analytics.facts.policy import FactPolicy, derive_policy
 from src.tennis_scene.analytics.input_policy import InputPolicy
 from src.tennis_scene.analytics.metrics import METRIC_DEFINITIONS
 from src.tennis_scene.analytics.statistics_attribution import Row
+from src.tennis_scene.analytics.statistics_estimates import EstimatedInput
+from src.tennis_scene.analytics.statistics_inputs import StatisticsInput
 from src.tennis_web.backend.app import create_app
+from src.tennis_web.backend.positioning import zone_populations
 from src.tennis_web.backend.snapshots import (
     SavedGeneration,
-    _estimated_input_count,
+    _estimated_inputs,
     metric_cells,
     metric_value,
     practical_metric_value,
@@ -288,17 +292,72 @@ def test_saved_point_rate_interval_is_optional_web_evidence(
             metric_cells(generation)
 
 
+_INPUT = {
+    "table": "ball_events", "row_id": 7, "field": "point_id", "reason": "point_assignment_unknown",
+    "rule": "minimum_rejection_path", "value": 1,
+}
+
+
+def test_estimated_inputs_group_only_matching_rules_reasons_and_tables() -> None:
+    items = [
+        _INPUT, {**_INPUT, "row_id": 8},
+        {**_INPUT, "table": "match_sequence_transitions"},
+        {**_INPUT, "field": "winner_pair", "reason": "winner_unknown"},
+        {**_INPUT, "field": "contact", "rule": "count_annotated_shot", "value": False},
+    ]
+    count, groups = _estimated_inputs(
+        {"estimation_mode": "best_estimate", "estimated_input_count": 5, "estimated_inputs": items},
+        InputPolicy.for_mode("gt", best_estimate=True),
+    )
+    assert count == 5 and groups is not None
+    assert [(g.rule, g.reason, g.table, g.count) for g in groups] == [
+        ("count_annotated_shot", "point_assignment_unknown", "ball_events", 1),
+        ("minimum_rejection_path", "point_assignment_unknown", "ball_events", 2),
+        ("minimum_rejection_path", "point_assignment_unknown", "match_sequence_transitions", 1),
+        ("minimum_rejection_path", "winner_unknown", "ball_events", 1),
+    ]
+
+
 @pytest.mark.parametrize(
     ("best", "confirmation"),
     [
         (True, {}),
         (True, {"estimation_mode": "best_estimate", "estimated_input_count": 1, "estimated_inputs": []}),
+        (True, {"estimation_mode": "best_estimate", "estimated_input_count": 1, "estimated_inputs": [{**_INPUT, "rule": ""}]}),
+        (True, {"estimation_mode": "best_estimate", "estimated_input_count": 2,
+                "estimated_inputs": [_INPUT, {**_INPUT, "reason": "winner_unknown"}]}),
+        (True, {"estimation_mode": "strict", "estimated_input_count": 0, "estimated_inputs": []}),
         (False, {"estimation_mode": "strict", "estimated_input_count": 1, "estimated_inputs": [{}]}),
     ],
 )
 def test_inconsistent_estimated_input_provenance_is_rejected(best: bool, confirmation: Row) -> None:
     with pytest.raises(ValueError, match="estimated inputs"):
-        _estimated_input_count(confirmation, InputPolicy.for_mode("gt", best_estimate=best))
+        _estimated_inputs(confirmation, InputPolicy.for_mode("gt", best_estimate=best))
+
+
+def test_zone_population_changes_only_the_estimated_and_outside_play_slots() -> None:
+    rows: list[Row] = [
+        {
+            "id": 4 * event + slot, "clip_id": 1, "point_id": 1, "event_id": event, "phase": "shot_contact",
+            "player_id": str(slot), "side": "A" if slot < 2 else "B", "winner_side": "A",
+            "outcome": "won" if slot < 2 else "lost", "outcome_missing_reason": None,
+            "zone": "behind_baseline", "zone_missing_reason": None, "missing_reason": None,
+            "evidence_json": {"source_event_id": str(event)},
+        }
+        for event in (1, 2) for slot in range(4)
+    ]
+    rows[0].update(
+        zone=None, zone_missing_reason="player_not_observed", missing_reason="player_not_observed",
+        estimation_support={"window": {"zone": "net_to_service_line"}},
+    )
+    outside = EstimatedInput("clips", 1, "inactive_ball_intervals/0", "no_active_ball", "outside_play_no_contact", [2, 3])
+    data = StatisticsInput((), (), {}, (), (), ("0", "1", "2", "3"), best_estimate=True, inactive_contacts={(1, "2"): outside})
+    assert zone_populations(rows, replace(data, best_estimate=False)) == {}
+    changes = zone_populations(rows, data)
+    slot = changes.pop(4)
+    assert slot != "outside_play" and slot.zone == "net_to_service_line"
+    assert changes == dict.fromkeys(range(8, 12), "outside_play")
+    assert rows[0]["zone"] is None
 
 
 def test_openapi_matches_live_routes() -> None:

@@ -35,6 +35,7 @@ from src.tennis_scene.analytics.statistics_confirmation import (
 )
 from src.tennis_web.backend.schemas import (
     ConfirmedValue,
+    EstimatedInputGroup,
     EstimationMode,
     IntervalValue,
     MetricCell,
@@ -155,12 +156,12 @@ def read_generation(
     )
 
 
-def _estimated_input_count(confirmation: Row, policy: InputPolicy) -> int:
+def _estimated_inputs(confirmation: Row, policy: InputPolicy) -> tuple[int, list[EstimatedInputGroup] | None]:
     # Only legacy strict cells predate the input provenance fields.
     if not policy.best_estimate and confirmation.keys().isdisjoint(
         {"estimation_mode", "estimated_input_count", "estimated_inputs"}
     ):
-        return 0
+        return 0, None
     count = confirmation.get("estimated_input_count")
     estimates = confirmation.get("estimated_inputs")
     if (
@@ -171,7 +172,31 @@ def _estimated_input_count(confirmation: Row, policy: InputPolicy) -> int:
         or (count and not policy.best_estimate)
     ):
         raise ValueError("Inconsistent saved estimated inputs for the statistics reading")
-    return count
+    if not policy.best_estimate:
+        return 0, None
+
+    # The writer stores exactly one record per (table, row_id, field). Reject
+    # duplicates before grouping so a repeated input cannot inflate the count.
+    seen: set[tuple[str, int, str]] = set()
+    groups: Counter[tuple[str, str, str]] = Counter()
+    for item in estimates:
+        if (
+            not isinstance(item, dict)
+            or type(item.get("row_id")) is not int
+            or item.get("value") is None
+            or any(not isinstance(item.get(key), str) or not item[key].strip()
+                   for key in ("table", "field", "rule", "reason"))
+        ):
+            raise ValueError("Invalid record in saved estimated inputs")
+        key = (item["table"], item["row_id"], item["field"])
+        if key in seen:
+            raise ValueError("Duplicate field in saved estimated inputs")
+        seen.add(key)
+        groups[item["rule"], item["reason"], item["table"]] += 1
+    return count, [
+        EstimatedInputGroup(rule=rule, reason=reason, table=table, count=size)
+        for (rule, reason, table), size in sorted(groups.items())
+    ]
 
 
 def metric_value(snapshot: Row, unknown_by_reason: dict[str, int]) -> StrictMetricValue:
@@ -316,6 +341,7 @@ def metric_cells(
         keys.add(key)
         unknown: Counter[str] = Counter()
         confirmation = record.filters.get("confirmation_evidence", {})
+        estimated_count, breakdown = _estimated_inputs(confirmation, generation.policy)
         for route in confirmation.get("by_route", {}).values():
             unknown.update(route["unknown_by_reason"])
         strict = metric_value(row, dict(unknown))
@@ -340,7 +366,8 @@ def metric_cells(
                         "denominator": record.denominator,
                         "candidate_count": record.candidate_count,
                         "unknown_count": record.unknown_count,
-                        "estimated_input_count": _estimated_input_count(confirmation, generation.policy),
+                        "estimated_input_count": estimated_count,
+                        "estimated_input_breakdown": breakdown,
                         "unknown_by_reason": dict(unknown),
                         "excluded_by_reason": record.excluded_by_reason,
                         "winner_source": confirmation.get("winner_source"),

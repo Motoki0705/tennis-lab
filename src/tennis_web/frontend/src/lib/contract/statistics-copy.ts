@@ -1,4 +1,5 @@
 import copy from "./statistics-ja.json";
+import type { Point } from "./types";
 
 type MetricPresentation = { label: string; description: string };
 
@@ -6,6 +7,8 @@ const metrics = new Map<string, MetricPresentation>(Object.entries(copy.metrics)
 const demoMetrics = new Map<string, MetricPresentation>(Object.entries(copy.demoMetrics));
 const demoAliases = new Map<string, string>(Object.entries(copy.demoAliases));
 const reasons = new Map(Object.entries(copy.reasons));
+const rules = new Map(Object.entries(copy.estimateRules));
+const tables = new Map(Object.entries(copy.estimateTables));
 
 const UNKNOWN_METRIC: MetricPresentation = {
   label: "未登録の指標",
@@ -21,6 +24,40 @@ export function metricPresentation(id: string): MetricPresentation {
 
 export function reasonLabel(code: string): string {
   return reasons.get(code) ?? UNKNOWN_REASON;
+}
+
+export function estimateRuleLabel(rule: string): string {
+  return rules.get(rule) ?? "未登録の推定規則";
+}
+
+export function estimateTableLabel(table: string): string {
+  return tables.get(table) ?? "未登録の出所";
+}
+
+/** Match analytics reason tokens, independently of the Japanese wording. */
+export function isConflictReason(code: string): boolean {
+  return /(^|_)(conflict|conflicts|conflicting|mismatch|disagree)(_|$)/.test(code);
+}
+
+export function holdLabel(code: string): string {
+  return isConflictReason(code) ? `矛盾　${reasonLabel(code)}` : reasonLabel(code);
+}
+
+/** Each overview point contributes once, even when both its winner and ending conflict. */
+export function lossConflicts(points: readonly Pick<Point, "winnerHoldReason" | "terminalCauseHoldReason">[]) {
+  const byReason = new Map<string, number>();
+  let total = 0;
+  for (const { winnerHoldReason, terminalCauseHoldReason } of points) {
+    const labels = new Set<string>();
+    for (const code of [winnerHoldReason, terminalCauseHoldReason]) {
+      if (code && isConflictReason(code)) labels.add(reasonLabel(code));
+    }
+    if (!labels.size) continue;
+    const reason = [...labels].join("・");
+    byReason.set(reason, (byReason.get(reason) ?? 0) + 1);
+    total++;
+  }
+  return { total, byReason: [...byReason] };
 }
 
 /** The API can concatenate several holds and exclusions in UnavailableValue.reason. */

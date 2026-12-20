@@ -9,6 +9,7 @@
 import { metricPresentation } from "@/lib/contract/statistics-copy";
 import { depthZone } from "@/lib/court/geometry";
 import type {
+  EstimatedInputGroup,
   EstimationMode,
   EstimationSource,
   Game,
@@ -487,6 +488,10 @@ function buildMatch(spec: DemoSpec, requested: EstimationMode): DemoGeneration {
 
 const ratio = (num: number, den: number) => (den > 0 ? num / den : 0);
 
+function winnerInputs(count: number): EstimatedInputGroup[] {
+  return [{ rule: "minimum_rejection_path", reason: "winner_unknown", table: "match_sequence_transitions", count }];
+}
+
 /**
  * Only confirmed outcomes constrain a statistic. Estimated winners and the
  * causes attached to them count as unresolved, like unknown ones.
@@ -514,6 +519,7 @@ function computeMetrics(match: MatchDetail, filledWinners: ReadonlySet<string>):
       const unconfirmed = points.length - confirmed.length;
       const estimatedCount = counted.length - confirmed.length;
       const unknownCount = points.length - counted.length;
+      const filled = points.filter((p) => filledWinners.has(p.id)).length;
       const numerator = wins(counted);
       const denominator = counted.length;
       const value: MetricValue = denominator === 0
@@ -535,7 +541,8 @@ function computeMetrics(match: MatchDetail, filledWinners: ReadonlySet<string>):
         unknownCount: 0,
         unknownByReason: {},
         excludedByReason: unconfirmed ? { outcome_dependent_confirmation: unconfirmed } : {},
-        estimatedInputCount: points.filter((p) => filledWinners.has(p.id)).length,
+        estimatedInputCount: filled,
+        ...(filled > 0 && { estimatedInputBreakdown: winnerInputs(filled) }),
         winnerSource: null,
         strictValue: unconfirmed === 0 ? value : {
           kind: "interval", low: strictWins / points.length, high: (strictWins + unconfirmed) / points.length,
@@ -698,6 +705,7 @@ export function computePointEndings(points: Point[], filledWinners: ReadonlySet<
       const practical = { A: estimate("A", cause), B: estimate("B", cause) };
       return {
         estimatedInputCount: { A: filledCount, B: filledCount },
+        ...(filledCount > 0 && { estimatedInputBreakdown: { A: winnerInputs(filledCount), B: winnerInputs(filledCount) } }),
         cause, practical, lost: { A: practical.A.value, B: practical.B.value },
         confirmedLost: { A: confirmedCount("A", cause), B: confirmedCount("B", cause) },
       };
