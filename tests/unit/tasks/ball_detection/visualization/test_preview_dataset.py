@@ -60,6 +60,7 @@ def test_preview_window_identity_and_masks(tmp_path: Path, name: str) -> None:
     assert edge_sample["candidate_reference"]["observed"].tolist() == [True, False]
     assert edge_sample["candidate_reference"]["xy"][0].tolist() == [63.5, 12.0]
     assert edge_sample["coords"][0, 0].tolist() == [63.5, 12.0]
+    assert edge_sample["heatmaps"][0, 8, 63].item() == pytest.approx(1.0)
     assert preview.window(1) == ("chat_annotation/x__a", 1)
     assert preview.window(2) == ("chat_annotation/y__b", 0)
     assert preview[0]["coords"][0, 0].tolist() == [25.0, 11.0]

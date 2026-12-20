@@ -10,6 +10,7 @@ from typing import Any
 import cv2
 import numpy as np
 
+from src.tasks.ball_detection.data.coordinates import pixel_center
 from src.utils.data.augmentation import (
     IMAGENET_MEAN,
     IMAGENET_STD,
@@ -195,8 +196,9 @@ class CameraRotationAugmentation(BaseAugmentation):
 class HorizontalFlipAugmentation(BaseAugmentation):
     """Apply sequence-consistent horizontal flipping."""
 
-    def __init__(self, config: dict[str, Any]) -> None:
+    def __init__(self, config: dict[str, Any], *, endpoints: bool) -> None:
         super().__init__(config)
+        self.endpoints = endpoints
         self.enabled = bool(self.config["enabled"])
         self.prob = float(self.config["prob"])
 
@@ -223,6 +225,10 @@ class HorizontalFlipAugmentation(BaseAugmentation):
             flipped_visibility: list[float] = []
             for (x, y), vis in zip(frame_coords, frame_visibility, strict=True):
                 if vis > 0:
+                    # Width-ratio points in the last strip reflect onto column
+                    # zero. Endpoint labels keep the strict post-warp bounds.
+                    if not self.endpoints:
+                        x = pixel_center(x, width)
                     flipped_coords.append(((width - 1) - x, y))
                     flipped_visibility.append(float(vis))
                 else:
@@ -652,9 +658,8 @@ class BallDetectionAugmentation:
     """Compose and apply all configured sequence augmentations."""
 
     def __init__(self, config: dict[str, Any]) -> None:
-        self.transforms: list[BaseAugmentation] = [
-            CameraRotationAugmentation(dict(config["camera_rotation"])),
-            HorizontalFlipAugmentation(dict(config["horizontal_flip"])),
+        rotation = CameraRotationAugmentation(dict(config["camera_rotation"]))
+        remaining = (
             AffineAugmentation(dict(config["affine"])),
             ScaleAndCropAugmentation(dict(config["scale_and_crop"])),
             BrightnessGainAugmentation(dict(config["brightness_gain"])),
@@ -664,7 +669,17 @@ class BallDetectionAugmentation:
             GaussianBlurAugmentation(dict(config["gaussian_blur"])),
             BallAreaZeroMaskAugmentation(dict(config["ball_area_zero_mask"])),
             ImageNetNormalizeAugmentation(dict(config["normalize_imagenet"])),
-        ]
+        )
+        # A batch can mix coordinate conventions. Only the flip depends on
+        # the convention, and must stay between rotation and affine warping.
+        self.transforms_by_endpoints: dict[bool, tuple[BaseAugmentation, ...]] = {
+            endpoints: (
+                rotation,
+                HorizontalFlipAugmentation(dict(config["horizontal_flip"]), endpoints=endpoints),
+                *remaining,
+            )
+            for endpoints in (False, True)
+        }
 
     @classmethod
     def from_eval_config(
@@ -676,7 +691,8 @@ class BallDetectionAugmentation:
         if not bool(normalize_cfg["enabled"]):
             return None
         instance = cls.__new__(cls)
-        instance.transforms = [ImageNetNormalizeAugmentation(normalize_cfg)]
+        normalization = (ImageNetNormalizeAugmentation(normalize_cfg),)
+        instance.transforms_by_endpoints = {False: normalization, True: normalization}
         return instance
 
     def forward(
@@ -686,6 +702,7 @@ class BallDetectionAugmentation:
         visibility: Visibility,
         *,
         rng: random.Random,
+        endpoints: bool,
     ) -> tuple[Frames, Coords, Visibility]:
         """Apply all configured augmentations in sequence."""
         out_frames: Frames = [frame.astype(np.float32, copy=True) for frame in frames]
@@ -693,7 +710,7 @@ class BallDetectionAugmentation:
         out_visibility: Visibility = [
             list(frame_visibility) for frame_visibility in visibility
         ]
-        for transform in self.transforms:
+        for transform in self.transforms_by_endpoints[endpoints]:
             out_frames, out_coords, out_visibility = transform.forward(
                 out_frames,
                 out_coords,

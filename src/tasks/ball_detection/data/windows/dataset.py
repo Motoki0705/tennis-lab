@@ -28,6 +28,22 @@ from src.tasks.ball_detection.data.windows.plan import (
 from src.utils.data.verification import SharedFileVerification
 
 
+def _window_uv(
+    uv: NDArray[np.float32], native_size: tuple[int, int], *, endpoints: bool
+) -> NDArray[np.float32]:
+    """Project validated width-ratio targets onto the native pixel-centre grid."""
+    if not np.isfinite(uv).all() or (uv < 0).any():
+        raise ValueError("Ball coordinates must be finite and non-negative")
+    if (uv > 1).any():
+        if endpoints or min(native_size) <= 1:
+            raise ValueError("Ball coordinates outside the native image")
+        # The reader checks the half-open bounds in pixel space. Reconstructing
+        # an upper bound from native_size would round differently from the
+        # scaled float32 denominator in clip_targets and reject valid subpixels.
+        return np.minimum(uv, 1.0)
+    return uv
+
+
 class FrozenBallWindowDataset(Dataset[dict[str, Any]]):
     """Verify regenerated membership and read native RGB, timestamps and targets."""
 
@@ -128,10 +144,8 @@ class FrozenBallWindowDataset(Dataset[dict[str, Any]]):
         codes = data.codes[indices]
         position_valid = (codes == 1) | (codes == 4)
         heatmap_valid = codes != 0
+        uv = _window_uv(data.uv[indices], clip.native_size, endpoints=selected.endpoints)
         images = self._read_images(data, start)
-        uv = data.uv[indices]
-        if not np.isfinite(uv).all() or ((uv[position_valid] < 0) | (uv[position_valid] > 1)).any():
-            raise ValueError("Observed coordinates exceed the source endpoint grid")
         pts = data.pts[indices]
         seconds = ((pts - pts[0]).astype(np.float64) * float(Fraction(clip.time_base))).astype(np.float32)
         if not np.isfinite(seconds).all() or (np.diff(seconds) <= 0).any():
