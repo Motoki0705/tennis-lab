@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 
+import { DataNotes } from "../src/components/analysis/data-notes";
+import { FormSection } from "../src/components/analysis/form-section";
 import { FormationSection } from "../src/components/analysis/formation-section";
 import { Insights } from "../src/components/analysis/insights";
 import { KeyNumbers } from "../src/components/analysis/key-numbers";
@@ -25,6 +27,7 @@ import { shareRatio, shareText, SMALL_SAMPLE } from "../src/lib/analysis/small-s
 import { ANALYSIS_STROKES, CONTACT_ZONES, shotMetricTable } from "../src/lib/contract/shot-analysis";
 import type { MatchDetail, MatchSide, MetricCell, Point, PlayerRef, ServeAnalysisRow } from "../src/lib/contract/types";
 import { demoMatches, demoPositionPage, demoServeAnalysis, demoShotPage } from "../src/lib/demo/generate";
+import { demoShotPosePage } from "../src/lib/demo/shot-poses";
 
 const matches = demoMatches();
 
@@ -32,8 +35,9 @@ function pageOf(match: MatchDetail): AnalysisPage {
   const shots = demoShotPage(match.id);
   const serves = demoServeAnalysis(match.id);
   const positions = demoPositionPage(match.id, 0, 100_000);
-  assert.ok(shots && serves && positions);
-  return buildAnalysisPage({ match, shotRows: shots.shots, shotTable: shotMetricTable(match), serves, positions });
+  const shotPoses = demoShotPosePage(match.id, 0, 100_000);
+  assert.ok(shots && serves && positions && shotPoses);
+  return buildAnalysisPage({ match, shotRows: shots.shots, shotTable: shotMetricTable(match), serves, positions, shotPoses });
 }
 const pages = matches.map(pageOf);
 
@@ -420,6 +424,7 @@ test("a match without a best estimate is marked strict-only, and the others are 
 // ---- The section registry --------------------------------------------------
 
 test("sections run in the agreed order, each implemented one with a component and the upcoming ones as empty slots", () => {
+  assert.deepEqual(ANALYSIS_SECTIONS.filter(isUpcoming), [], "フォームの違い was the last reserved place");
   assert.deepEqual(ANALYSIS_SECTIONS.map(({ id }) => id), [
     "flow", "key-numbers", "losses", "shots", "form", "formation", "pressure", "serve", "placement", "points",
   ]);
@@ -430,4 +435,67 @@ test("sections run in the agreed order, each implemented one with a component an
   assert.throws(() => defineSections([{ id: "flow", label: "a", chip: "a" }, { id: "flow", label: "b", chip: "b" }]), /registered twice/);
   assert.throws(() => defineSections([{ id: "Flow", label: "a", chip: "a" }]), /lowercase/);
   assert.throws(() => defineSections([{ id: "flow", label: "a", chip: " " }]), /chip label/);
+});
+
+// ---- フォームの違い ------------------------------------------------------------
+
+const visibleText = (html: string) => html.replace(/<[^>]*>/g, " ");
+
+test("フォームの違い draws a row per stroke the player hit, bands and dots as the rules give, and nothing the player does not read", () => {
+  let bands = 0;
+  let dots = 0;
+  for (const page of pages) {
+    assert.equal(page.form.available, true);
+    for (const player of page.players) {
+      const form = page.byPlayer[player.id].form!;
+      const html = renderToStaticMarkup(<FormSection page={page} player={player} open={() => {}} />);
+      assert.deepEqual([...html.matchAll(/data-form-row="([^"]+)"/g)].map(([, stroke]) => stroke), form.rows.map(({ stroke }) => stroke));
+      const marks = form.rows.flatMap((row) => Object.values(row.features).flatMap((feature) => (feature ? [feature.success, feature.miss] : [])));
+      const rowBands = marks.filter((m) => m.kind === "band").length;
+      const missDots = marks.flatMap((m) => (m.kind === "dots" ? m.dots : [])).filter((dot) => dot.kind !== null).length;
+      assert.equal(html.match(/data-form-band/g)?.length ?? 0, rowBands, `${page.match.id} ${player.id}`);
+      assert.equal(html.match(/data-form-dot="(net_error|out_long|out_wide|out_both)"/g)?.length ?? 0, missDots);
+      assert.equal(html.match(/data-form-reading/g)?.length ?? 0, form.rows.filter((row) => row.reading !== null).length);
+      bands += rowBands;
+      dots += missDots;
+      // No percentages, timing or coverage numbers, joint names or third feature; the 3D waits to be opened.
+      const text = visibleText(html);
+      assert.doesNotMatch(text, /%|COCO|関節|被覆|ばらつき|タイミング/);
+      assert.doesNotMatch(html, /data-testid="(viz-frame|form-compare)"/);
+      assert.match(html, /data-testid="form-compare-toggle"/);
+    }
+  }
+  assert.ok(bands > 0 && dots > 0);
+});
+
+test("フォームの違い says in one line when the match has no poses, and a counts-only stroke draws no scale", () => {
+  const page = pages[0];
+  const player = page.players[0];
+  const none: AnalysisPage = { ...page, form: { available: false }, byPlayer: Object.fromEntries(Object.entries(page.byPlayer).map(([id, a]) => [id, { ...a, form: null }])) };
+  const html = renderToStaticMarkup(<FormSection page={none} player={player} open={() => {}} />);
+  assert.equal(visibleText(html).match(/打点の姿勢の記録がありません/g)?.length, 1);
+  assert.doesNotMatch(html, /data-form-row/);
+
+  const form = page.byPlayer[player.id].form!;
+  const countsOnly = { ...form.rows[0], features: { trunkLean: null, kneeFlexion: null }, reading: null };
+  const small: AnalysisPage = { ...page, byPlayer: { ...page.byPlayer, [player.id]: { ...page.byPlayer[player.id], form: { ...form, rows: [countsOnly] } } } };
+  const row = renderToStaticMarkup(<FormSection page={small} player={player} open={() => {}} />);
+  assert.match(visibleText(row), new RegExp(`成功${countsOnly.successCount}本・ミス${countsOnly.missCount}本`));
+  assert.doesNotMatch(row, /data-form-feature|data-form-band|data-form-dot/);
+});
+
+test("「データについて」 counts the shots フォームの違い leaves out, without their reasons", () => {
+  let counted = 0;
+  for (const page of pages) {
+    for (const player of page.players) {
+      const { resultUnknown, missing } = page.byPlayer[player.id].form!.excluded;
+      const text = visibleText(renderToStaticMarkup(<DataNotes page={page} player={player} />));
+      assert.equal(text.includes(`結果がわからない打球 ${resultUnknown}本（フォームの違いに含めない）`), resultUnknown > 0);
+      assert.equal(text.includes("姿勢を測れなかった打球"), missing.trunkLean + missing.kneeFlexion > 0);
+      if (missing.kneeFlexion > 0) assert.ok(text.includes(`膝の曲がり${missing.kneeFlexion}本`));
+      assert.doesNotMatch(text, /weak_views|timing_|window_|contact_input/);
+      counted += resultUnknown;
+    }
+  }
+  assert.ok(counted > 0);
 });

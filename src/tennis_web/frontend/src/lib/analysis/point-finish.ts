@@ -21,6 +21,15 @@ export const OWN_ERROR_LABEL: Record<OwnErrorKind, string> = {
   double_fault: "ダブルフォルト",
 };
 
+/** Categorical fills in a fixed order, shared by every section that colours an error by its kind. */
+export const OWN_ERROR_FILL: Record<OwnErrorKind, string> = {
+  net_error: "var(--loss-1)",
+  out_long: "var(--loss-2)",
+  out_wide: "var(--loss-3)",
+  out_both: "var(--loss-4)",
+  double_fault: "var(--loss-5)",
+};
+
 export function isOwnErrorKind(cause: TerminalCause): cause is OwnErrorKind {
   return (OWN_ERROR_KINDS as readonly string[]).includes(cause);
 }

@@ -13,6 +13,7 @@ import {
 } from "@/lib/analysis/sections";
 import { DataNotes } from "./data-notes";
 import type { DrawerList, DrawerTarget, OpenDrawer } from "./drawer-state";
+import { FormSection } from "./form-section";
 import { FormationSection } from "./formation-section";
 import { GameFlow } from "./game-flow";
 import { Insights } from "./insights";
@@ -40,6 +41,7 @@ export const SECTION_VIEWS: Record<ImplementedSectionId, ComponentType<SectionPr
   "key-numbers": KeyNumbers,
   losses: Losses,
   shots: ShotGrid,
+  form: FormSection,
   formation: FormationSection,
   pressure: PressureSection,
   serve: ServeSection,
@@ -52,7 +54,7 @@ export const SECTION_VIEWS: Record<ImplementedSectionId, ComponentType<SectionPr
  * until it gets a component here and in `SECTION_VIEWS`, and loses its
  * `upcoming` flag in the registry.
  */
-export const UPCOMING_SLOTS: Record<UpcomingSectionId, null> = { form: null };
+export const UPCOMING_SLOTS: Record<UpcomingSectionId, null> = {};
 
 /**
  * The browser's remembered display name: undefined during the server render
@@ -237,8 +239,9 @@ export function MatchAnalysis({ page, protectedContent }: { page: AnalysisPage; 
           >
             <Insights insights={page.byPlayer[selected!.id].insights} player={selected!} open={open} jump={jump} />
             {ANALYSIS_SECTIONS.map((section) => {
-              if (isUpcoming(section)) return UPCOMING_SLOTS[section.id];
-              const View = SECTION_VIEWS[section.id];
+              // An upcoming section keeps its place in the registry and renders nothing (`UPCOMING_SLOTS`).
+              if (isUpcoming(section)) return null;
+              const View = SECTION_VIEWS[(section as Extract<typeof section, { chip: string }>).id];
               return <View key={section.id} page={page} player={selected!} open={open} />;
             })}
           </motion.div>

@@ -100,11 +100,9 @@ test("the list and the match page, before and after choosing a player, render wi
   expect(await nestedTabStops(page)).toEqual([]);
 
   await chooser(page).getByRole("button").first().click();
-  for (const heading of ["試合の流れ", "キー数値", "どう失点したか", "ショットと打った場所", "配置と打球", "重要ポイント・ラリーの長さ", "サーブ", "配球", "ポイントと映像"]) {
+  for (const heading of ["試合の流れ", "キー数値", "どう失点したか", "ショットと打った場所", "フォームの違い", "配置と打球", "重要ポイント・ラリーの長さ", "サーブ", "配球", "ポイントと映像"]) {
     await expect(page.getByRole("heading", { name: heading, exact: true })).toBeVisible();
   }
-  // The coming section reserves its place but renders nothing.
-  await expect(page.getByRole("heading", { name: "フォームの違い" })).toHaveCount(0);
   await expect(page.locator("[data-key-number]")).toHaveCount(4);
   await expect(page.getByTestId("data-notes")).toHaveCount(1);
   await page.waitForLoadState("networkidle");

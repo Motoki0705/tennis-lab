@@ -4,9 +4,11 @@
  * entry on the client. It carries no evidence, reasons or trajectories.
  */
 import type { PositionAnalysis } from "@/lib/contract/position-analysis";
+import type { ShotPoseAnalysis } from "@/lib/contract/shot-pose";
 import type { ShotMetricTable } from "@/lib/contract/shot-analysis";
 import type { Game, MatchDetail, MatchResult, Point, ServeAnalysis, ShotAnalysisRow, SideId, TerminalCause } from "@/lib/contract/types";
 import { CAUSE_LABEL, pointCall, ROLE_LABEL, shotResultLabel, STROKE_LABEL } from "@/lib/format";
+import { formAnalysis, type FormAnalysis } from "./form";
 import { formationAnalysis, type FormationAnalysis } from "./formation";
 import { playerInsights, type PlayerInsight } from "./insights";
 import { keyNumbers, type KeyNumberId, type KeyNumberValue } from "./key-numbers";
@@ -69,6 +71,8 @@ export interface PlayerAnalysis {
   placement: Placement;
   /** Null when the match generation has no positions. */
   formation: FormationAnalysis | null;
+  /** Null when the match has no shot poses (`AnalysisPage.form.available`). */
+  form: FormAnalysis | null;
   pressure: Pressure;
   /** 「今日の3つ」 of the player. */
   insights: PlayerInsight[];
@@ -85,6 +89,8 @@ export interface AnalysisPage {
     isDemo: boolean;
     result: MatchResult;
     sides: { id: SideId; label: string; labelIsPlaceholder: boolean }[];
+    /** The statistics generation every response of the page was read from; the 3D comparison checks its poses against it. */
+    generation: string;
   };
   players: PlayerCard[];
   /** The match has no best estimate, so every value is the strict reading. */
@@ -93,6 +99,8 @@ export interface AnalysisPage {
   points: PointView[];
   /** The match generation has shot analysis (the grid). */
   shotAnalysis: boolean;
+  /** The match has hitter poses at contact (フォームの違い). */
+  form: { available: boolean };
   byPlayer: Record<string, PlayerAnalysis>;
   coverage: { points: number; pointsWithWinner: number; shots: number; shotsConfirmed: number };
 }
@@ -104,6 +112,22 @@ export interface AnalysisInput {
   shotTable: ShotMetricTable | null;
   serves: ServeAnalysis;
   positions: PositionAnalysis;
+  shotPoses: ShotPoseAnalysis;
+}
+
+/** Every shot the form section links to (a dot, a representative) is a shot of a listed point. */
+function checkFormLinks(form: FormAnalysis, points: readonly PointView[], playerId: string) {
+  const shots = new Map(points.flatMap((point) => point.shots.map((shot) => [shot.id, point.id] as const)));
+  const linked = form.rows.flatMap((row) => [
+    ...[row.compare.success, row.compare.miss].filter((shot) => shot !== null),
+    ...Object.values(row.features).flatMap((feature) => (feature ? [feature.success, feature.miss] : []))
+      .flatMap((marks) => (marks.kind === "dots" ? marks.dots : [])),
+  ]);
+  for (const { shotId, pointId } of linked) {
+    if (shots.get(shotId) !== pointId) {
+      throw new Error(`The form of ${playerId} refers to shot ${shotId} of point ${pointId}, which the match does not list.`);
+    }
+  }
 }
 
 function shotView(shot: Point["shots"][number], names: ReadonlyMap<string, string>): ShotView {
@@ -149,7 +173,9 @@ function pointView(point: Point, games: ReadonlyMap<number, Game>, names: Readon
   };
 }
 
-export function buildAnalysisPage({ match, shotRows, shotTable, serves, positions }: AnalysisInput): AnalysisPage {
+export function buildAnalysisPage({ match, shotRows, shotTable, serves, positions, shotPoses }: AnalysisInput): AnalysisPage {
+  if (match.source.generation === null) throw new Error(`Match ${match.id} has no statistics generation.`);
+  const formAvailable = shotPoses.unavailableReason === null;
   const players = playerCards(match.players, match.sides);
   const names = new Map(players.map((card) => [card.id, card.name]));
   const games = new Map(match.games.map((game) => [game.index, game]));
@@ -167,9 +193,11 @@ export function buildAnalysisPage({ match, shotRows, shotTable, serves, position
       serve: serveSummary(serves.serves, card.id),
       placement: placement(shotRows, card.id),
       formation: positions.unavailableReason === null ? formationAnalysis(shotRows, positions.positions, card.id) : null,
+      form: formAvailable ? formAnalysis(shotPoses, card.id) : null,
       pressure: pressure(match.points, match.games, card.id, card.side),
       pointIds: points.filter((point) => point.players.includes(card.id)).map(({ id }) => id),
     };
+    if (analysis.form) checkFormLinks(analysis.form, points, card.id);
     return [card.id, { ...analysis, insights: playerInsights(analysis) }];
   }));
   return {
@@ -181,6 +209,7 @@ export function buildAnalysisPage({ match, shotRows, shotTable, serves, position
       isDemo: match.isDemo,
       result: match.result,
       sides: match.sides.map(({ id, label, labelIsPlaceholder }) => ({ id, label, labelIsPlaceholder })),
+      generation: match.source.generation,
     },
     players,
     strictOnly: !match.bestEstimateAvailable,
@@ -190,6 +219,7 @@ export function buildAnalysisPage({ match, shotRows, shotTable, serves, position
     })),
     points,
     shotAnalysis: shotTable !== null,
+    form: { available: formAvailable },
     byPlayer,
     coverage: {
       points: match.coverage.pointsTotal,

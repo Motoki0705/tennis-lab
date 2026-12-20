@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { cache } from "react";
 
 import { matchBackend, requireApprovedAccount } from "@/lib/auth/access";
+import type { ServerIdentity } from "@/lib/auth/token";
 import {
   checkShotPoseDetail,
   loadShotPosePages,
@@ -14,7 +15,7 @@ import {
 import type { EstimationMode } from "@/lib/contract/types";
 import { demoShotPoseDetail, demoShotPosePage } from "@/lib/demo/shot-poses";
 
-import { BackendFailure, readBackend } from "./backend";
+import { backend, BackendFailure, readBackend } from "./backend";
 import { authRequired, dataSourceKind } from "./settings";
 
 function readFound<T>(result: { data?: T; error?: unknown; response: Response }): T | null {
@@ -55,25 +56,34 @@ export const getShotPoseAnalysis = cache(async (
   }
 });
 
-/** One shot's posture and skeleton window in the court frame, or null for an unknown match or shot. */
-export const getShotPoseDetail = cache(async (
-  matchId: string, shotId: string, estimationMode: EstimationMode, expectedGeneration?: string,
-): Promise<ShotPoseDetail | null> => {
+/**
+ * One shot's posture and skeleton window in the court frame, read for the
+ * page's 3D comparison (`/api/matches/[matchId]/shot-poses/[shotId]`) with
+ * the identity the route checked. An unknown match or shot is 404, a refusal
+ * of the API keeps its status, and a detail from another generation than the
+ * page's is stale.
+ */
+export async function readShotPoseDetail(
+  identity: ServerIdentity | null, matchId: string, shotId: string, expectedGeneration: string,
+): Promise<{ detail: ShotPoseDetail } | { status: 401 | 403 | 404 }> {
   let detail: ShotPoseDetail | null;
   if (dataSourceKind() === "api") {
-    detail = readFound(await (await matchBackend()).GET("/v0/matches/{id}/shot-poses/{shot_id}", {
-      params: { path: { id: matchId, shot_id: shotId }, query: { estimationMode } },
-    }));
+    if (identity === null) throw new Error("Reading a shot pose from the API needs the account's identity.");
+    const result = await backend(identity).GET("/v0/matches/{id}/shot-poses/{shot_id}", {
+      params: { path: { id: matchId, shot_id: shotId }, query: { estimationMode: "best_estimate" } },
+    });
+    const { status } = result.response;
+    if (status === 401 || status === 403 || status === 404) return { status };
+    detail = readBackend(result);
   } else {
-    if (authRequired()) await requireApprovedAccount();
-    detail = demoShotPoseDetail(matchId, shotId, estimationMode);
+    detail = demoShotPoseDetail(matchId, shotId, "best_estimate");
   }
-  if (detail === null) return null;
+  if (detail === null) return { status: 404 };
   try {
     checkShotPoseDetail(detail, expectedGeneration);
   } catch (error) {
     if (error instanceof ShotPoseGenerationMismatch) throw new BackendFailure("stale");
     throw error;
   }
-  return detail;
-});
+  return { detail };
+}

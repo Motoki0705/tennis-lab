@@ -2,18 +2,9 @@
 
 import type { AnalysisPage } from "@/lib/analysis/page-model";
 import type { PlayerCard } from "@/lib/analysis/players";
-import { OWN_ERROR_LABEL as LOSS_KIND_LABEL, type OwnErrorKind } from "@/lib/analysis/point-finish";
+import { OWN_ERROR_FILL as KIND_FILL, OWN_ERROR_LABEL as LOSS_KIND_LABEL } from "@/lib/analysis/point-finish";
 import type { OpenDrawer } from "./drawer-state";
 import { AnalysisSection } from "./section";
-
-/** Categorical fills in a fixed order; the legend beside the bar names each kind with its count. */
-const KIND_FILL: Record<OwnErrorKind, string> = {
-  net_error: "var(--loss-1)",
-  out_long: "var(--loss-2)",
-  out_wide: "var(--loss-3)",
-  out_both: "var(--loss-4)",
-  double_fault: "var(--loss-5)",
-};
 
 /** The player's own errors by kind, as one bar; a part opens those points. */
 export function Losses({ page, player, open }: { page: AnalysisPage; player: PlayerCard; open: OpenDrawer }) {

@@ -20,7 +20,7 @@ React Three Fiber（three.js）で、試合のデータをコートの3Dに描�
 | `TrajectoryView` | 打球の軌道（`[t, x, y, z]` の点列）と着地。多数を重ね、色の組ごとに表示を切り替え、1本を強調する | `items: TrajectoryItem[]`, `categories`, `missing`, `limit`, `onOpenPoint` |
 | `ServeView` | サーブの軌道。デュース/アド×得点/失点の4枠（カメラを共有）か、重ねて表示 | `serves: ServeItem[]`, `serverSide`, `limit`, `onOpenPoint` |
 | `PositionView` | 選手の位置の点と密度。比較する組ごとの枠（4組まで）で、密度の目盛りを共有する。2Dの代替図も同じ表示切り替えと凡例に従う | `samples: PositionSample[]`, `groups`, `missing`（表示中の局面の分）, `sideLabels`, `limit` |
-| `PoseView` | 関節の骨格（COCO17、またはSMPLの22・24関節。メッシュなし）と時刻スライダー、打点の時刻幅、品質の理由。並べる/重ねる。打点の残像は2Dの代替図にも描く | `sequences: PoseSequence[]`, `ghostTimes` |
+| `PoseView` | 関節の骨格（COCO17、またはSMPLの22・24関節。メッシュなし）と時刻スライダー、打点の時刻幅、品質の理由。並べる/重ねる。打点の残像は2Dの代替図にも描く。`variant="player"`（試合ページ）は重ねる表示だけで、時刻を「打点の0.20秒前」のように示し、骨格名・関節数・品質の理由を出さない | `sequences: PoseSequence[]`, `ghostTimes`, `variant` |
 
 座標系は [coords.ts](../../lib/viz3d/coords.ts) の定義（APIの `court_pair_a_negative_y`）に従う。部品はエンドの入れ替えも、統計も計算しない。
 

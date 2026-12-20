@@ -30,7 +30,7 @@ export const ANALYSIS_SECTIONS = defineSections([
   { id: "key-numbers", label: "キー数値", chip: "数値" },
   { id: "losses", label: "どう失点したか", chip: "失点" },
   { id: "shots", label: "ショットと打った場所", chip: "ショット" },
-  { id: "form", label: "フォームの違い", upcoming: true },
+  { id: "form", label: "フォームの違い", chip: "フォーム" },
   { id: "formation", label: "配置と打球", chip: "配置" },
   { id: "pressure", label: "重要ポイント・ラリーの長さ", chip: "重要" },
   { id: "serve", label: "サーブ", chip: "サーブ" },
@@ -44,12 +44,13 @@ export type SectionId = Registered["id"];
 export type ImplementedSectionId = Implemented["id"];
 export type UpcomingSectionId = Extract<Registered, { upcoming: true }>["id"];
 
-export function isUpcoming(section: Registered): section is Extract<Registered, { upcoming: true }> {
-  return "upcoming" in section && section.upcoming;
+/** Also typed for a registry without upcoming sections, where the narrowed type is empty. */
+export function isUpcoming(section: AnalysisSection): section is Extract<AnalysisSection, { upcoming: true }> {
+  return section.upcoming === true;
 }
 
 /** Sections with a component, in page order. */
-export const IMPLEMENTED_SECTIONS: readonly Implemented[] = ANALYSIS_SECTIONS.filter((section): section is Implemented => !isUpcoming(section));
+export const IMPLEMENTED_SECTIONS: readonly Implemented[] = ANALYSIS_SECTIONS.filter((section): section is Implemented => !isUpcoming(section as AnalysisSection));
 
 /** The DOM id of a section, used by the jump chips. */
 export function sectionAnchor(id: SectionId): string {

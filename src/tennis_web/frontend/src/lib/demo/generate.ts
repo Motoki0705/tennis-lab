@@ -70,6 +70,8 @@ interface DemoSpec {
   sides: [MatchSide, MatchSide];
   /** Probability that side A wins a rally exchange, per shot. */
   edgeA: number;
+  /** A player whose rally shots of one stroke end in an error this many times as often (a weakness to find in the form section). */
+  weakStroke?: { playerId: string; stroke: StrokeType; errorFactor: number };
 }
 
 const PAIR_METRICS = new Set(["points_won_rate", "avg_rally_length", "volley_winner_rate"]);
@@ -113,6 +115,7 @@ const DEMO_SPECS: DemoSpec[] = [
       side("B", "デモペアD", ["前衛 D1", "後衛 D2"]),
     ],
     edgeA: 0.58,
+    weakStroke: { playerId: "A2", stroke: "forehand", errorFactor: 3.5 },
   },
 ];
 
@@ -278,7 +281,8 @@ function playPoint(
         : null,
     };
 
-    const errorP = (role === "return" ? 0.16 : 0.13) * (1.25 - edge);
+    const weak = spec.weakStroke?.playerId === player && spec.weakStroke.stroke === stroke && role === "rally";
+    const errorP = (role === "return" ? 0.16 : 0.13) * (1.25 - edge) * (weak ? spec.weakStroke!.errorFactor : 1);
     const winnerP = (atNet ? 0.32 : 0.07) * (0.6 + edge);
     const r = rng.next();
     const speed = maybeSpeed(atNet ? 55 : 70, stroke === "smash" ? 130 : 115);

@@ -22,8 +22,8 @@ export async function generateMetadata({ params }: PageProps<"/matches/[matchId]
 export default function MatchPage({ params, searchParams }: PageProps<"/matches/[matchId]">) {
   return withBackendFeedback(async () => {
     const [{ matchId }] = await Promise.all([params, searchParams]);
-    const { match, shots, shotTable, serves, positions } = await loadMatchAnalysis(matchId);
-    const page = buildAnalysisPage({ match, shotRows: shots.shots, shotTable, serves, positions });
+    const { match, shots, shotTable, serves, positions, shotPoses } = await loadMatchAnalysis(matchId);
+    const page = buildAnalysisPage({ match, shotRows: shots.shots, shotTable, serves, positions, shotPoses });
     return (
       <Suspense fallback={<Skeleton className="h-96 w-full rounded-2xl" />}>
         <MatchAnalysis page={page} protectedContent={authRequired()} />
